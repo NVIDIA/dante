@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Generate Kit Session API AKS"
+  short_description: "Scaffold the kit-session-api service and chart for AKS"
+  default_prompt: "Use $generate-kit-session-api-aks to scaffold the kit-session-api service, Dockerfile, and Helm chart for AKS."
+
+policy:
+  allow_implicit_invocation: true

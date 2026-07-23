@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Build Kit Session API"
+  short_description: "Build the kit-session-api image"
+  default_prompt: "Use $build-kit-session-api to build the kit-session-api Docker image."
+
+policy:
+  allow_implicit_invocation: true

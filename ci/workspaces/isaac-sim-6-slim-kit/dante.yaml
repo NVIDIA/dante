@@ -1,0 +1,69 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+k8s:
+  kubeconfig_path: "./config.yaml"
+
+global:
+  environment: nvcf
+  proxy:
+    host: "127.0.0.1"
+    port: 8844
+    mode: "broker"
+
+tasks:
+  deploy-slim-kit-task:
+    namespace: "omni-streaming"
+    image: "nvcr.io/nvidia/isaac-sim:6.0.0-dev2"
+    helm_release_name: "slim-kit"
+    replicas: 1
+    start_index: 0
+    enable_clusterip_service: true
+    enable_nodeport_service: false
+    work_dir: "slim-kit-helm-chart"
+    extra_env:
+      ACCEPT_EULA: "Y"
+
+  launch-kube-port-forward:
+    port_forwards:
+      kit-signaling:
+        target: "service/kit-clusterip-0"
+        namespace: "omni-streaming"
+        local_port: 49100
+        service_port: 443
+
+  start-dante-proxy:
+    host: "127.0.0.1"
+    port: 8844
+    mode: "broker"
+    broker:
+      user_signaling_address_map:
+        dante: "ws://127.0.0.1:49100"
+
+  validate-kas:
+    cookies:
+      - name: "dante-broker"
+        value: "dante"
+        path: "/"
+    frame_capture:
+      capture_frame: false
+      collect_scene_stats: true
+      collect_scene_stats_timeout: 300s
+    latency:
+      measure: false
+
+  destroy-slim-kit-task:
+    namespace: "omni-streaming"
+    helm_release_name: "slim-kit"
+    replicas: 1
+    start_index: 0
+    work_dir: "slim-kit-helm-chart"
+
+workflows:
+  deploy:
+    - name: deploy-slim-kit-task
+    - name: launch-kube-port-forward
+    - name: start-dante-proxy
+    - name: validate-kas
+  destroy:
+    - name: destroy-slim-kit-task

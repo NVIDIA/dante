@@ -1,0 +1,446 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Dockerfile.dante builds the local Dante runtime image used to run Dante
+# workflows from a container. It compiles Dante and bundled helper CLIs, vendors
+# web assets, preloads IaC tooling, installs cloud/provider utilities, and
+# assembles the final runtime on the NVIDIA Ubuntu base image.
+# Scope: local workflow execution and testing, not application workload images.
+
+##################################################
+# Stage 1: Build Report Visualizer & Web Streamer
+##################################################
+FROM node:22-bookworm-slim AS node-builder
+
+RUN apt update && apt install -y git curl bash python3 python3-pip
+
+WORKDIR /app/dante
+
+COPY . .
+ENV INSTALL_DIR=/bin/
+RUN /app/dante/install_just.sh
+
+RUN just install-mkdocs
+ENV PATH=$PATH:/root/.local/bin
+RUN just dante-enable-report-visualizer
+RUN just dante-enable-stream-client
+
+WORKDIR /source 
+RUN cp -r /app/dante/src/web-client/web/node_modules /source/web-client
+RUN cp -r /app/dante/src/report-visualizer/node_modules /source/report-visualizer
+
+###############################
+# Stage 2: Build the Go binary
+###############################
+FROM docker.io/library/golang:1.24 AS go-builder
+
+# Set the working directory inside the container for the Go build
+WORKDIR /app/dante
+
+# Install dependencies and build the Go binary
+COPY src/dante/go.* ./
+RUN set -eu; \
+    for attempt in 1 2 3 4 5; do \
+      if go mod download; then \
+        break; \
+      fi; \
+      if [ "$attempt" -eq 5 ]; then \
+        echo "go mod download failed after ${attempt} attempts" >&2; \
+        exit 1; \
+      fi; \
+      echo "go mod download failed on attempt ${attempt}, retrying..." >&2; \
+      sleep "$((attempt * 10))"; \
+    done
+
+# We do this copy second, to cache go mod downloads.
+COPY . .
+
+ENV INSTALL_DIR=/bin/
+RUN /app/dante/install_just.sh
+
+# Copy report visualizer and web streamer from the node stage
+COPY --from=node-builder /app/dante/src/dante/pkg/report_visualizer/build /app/dante/src/dante/pkg/report_visualizer/build
+COPY --from=node-builder /app/dante/src/dante/pkg/streamer/build/ /app/dante/src/dante/pkg/streamer/build/
+
+RUN just dante-build
+
+WORKDIR /source
+RUN cd /app/dante/src/dante && go mod vendor
+RUN cp -r /app/dante/src/dante/vendor /source/dante
+
+# Install the Playwright CLI and cache its version-matched driver for the target stage.
+ENV PLAYWRIGHT_DRIVER_PATH=/opt/ms-playwright-go/driver
+RUN set -eu; \
+    PWGO_VER="$(grep -oE "playwright-go v\S+" /app/dante/src/dante/go.mod | sed "s/playwright-go //g")"; \
+    GOBIN=/bin go install github.com/mxschmitt/playwright-go/cmd/playwright@${PWGO_VER}; \
+    test -x /bin/playwright; \
+    /bin/playwright --version
+
+###############################
+# Stage 2.5: Build udprouter
+###############################
+FROM docker.io/library/golang:1.25 AS udprouter-builder
+
+WORKDIR /app
+
+# Copy everything (need justfile and src/udprouter)
+COPY . .
+
+ENV INSTALL_DIR=/bin/
+RUN /app/install_just.sh
+
+# Build udprouter using justfile (matches local dev workflow)
+RUN set -eu; \
+    for attempt in 1 2 3 4 5; do \
+      if just udprouter-build; then \
+        break; \
+      fi; \
+      if [ "$attempt" -eq 5 ]; then \
+        echo "udprouter build failed after ${attempt} attempts" >&2; \
+        exit 1; \
+      fi; \
+      echo "udprouter build failed on attempt ${attempt}, retrying..." >&2; \
+      sleep "$((attempt * 10))"; \
+    done
+
+##########################################################
+# Stage 3: Sub-images for each CLI dep
+##########################################################
+FROM nvcr.io/nvidia/base/ubuntu:22.04_20240212 AS target
+USER root
+RUN rm -rf /root/.pip
+
+## amd64 || arm64
+RUN if [ "$(uname -m)" = "x86_64" ]; then \
+      echo "amd64" > /tmp/arch; \
+    elif [ "$(uname -m)" = "aarch64" ]; then \
+      echo "arm64" > /tmp/arch; \
+    elif [ "$(uname -m)" = "arm64" ]; then \
+      echo "arm64" > /tmp/arch; \
+    fi
+
+RUN apt update && \
+    apt install -y ca-certificates python3-pip && \
+    apt autoremove -yf && \
+    apt clean && \
+    rm -rf /var/lib/apt/lists/*
+
+# Define build arguments for version numbers
+ENV KUBECTL_VERSION=1.35.0
+ENV HELM_VERSION=v3.19.5
+ENV TERRAFORM_VERSION=1.14.3
+ENV AWS_CLI_VERSION=2.33.2
+ENV SSM_PLUGIN_VERSION=1.2.707.0
+ENV SSM_PLUGIN_SHA256_AMD64=91cc9a1a8df6f730622d5e11a8610be6e06d5858408e8029b56d0d63aedd0a68
+ENV SSM_PLUGIN_SHA256_ARM64=0f243794403cfae90d5cdb13982e0b60045488cbd29767d47ad2b22e064f83c1
+ENV YQ_CLI_VERSION=4.50.1
+ENV AZ_CLI_VERSION=2.82.0
+
+FROM target AS cloner
+
+RUN apt update && apt install -y git curl unzip file dpkg-dev
+
+RUN ls /etc/apt/sources.list.d
+RUN cat /etc/apt/sources.list
+RUN sed -i -e 's/^#\s*deb-src/deb-src/' \
+        /etc/apt/sources.list 
+
+##########################################################
+# Stage 3.1: YQ
+##########################################################
+FROM cloner AS yq
+
+WORKDIR /yq
+
+RUN curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+    https://github.com/mikefarah/yq/releases/download/v${YQ_CLI_VERSION}/yq_linux_$(cat /tmp/arch) -o "/yq/yq" && \
+    chmod +x /yq/yq
+
+WORKDIR /source
+RUN curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+    https://github.com/mikefarah/yq/archive/refs/tags/v${YQ_CLI_VERSION}.zip -o /source/yq.zip
+RUN export fname=yq && case "$(file /source/${fname}.zip -b)" in \
+    "*Zip archive data*") exit 0;; \
+    "*") echo "$(file /source/${fname}.zip -b) != Zip archive data" && exit 1;; \
+esac
+
+##########################################################
+# Stage 3.2: AWS
+##########################################################
+FROM cloner AS aws
+
+WORKDIR /aws
+
+# Install AWS CLI
+RUN export AWS_ARCH=$(case "$(cat /tmp/arch)" in amd64) echo "x86_64" ;; arm64) echo "aarch64" ;; *) cat /tmp/arch ;; esac) && \
+    curl "https://awscli.amazonaws.com/awscli-exe-linux-${AWS_ARCH}-${AWS_CLI_VERSION}.zip" -o "/aws/awscliv2.zip" && \
+    unzip /aws/awscliv2.zip -d / && \
+    rm /aws/awscliv2.zip && \
+    /aws/install -i /aws -b /aws
+
+# AWS SSM port forwarding is implemented by the AWS CLI through the separate
+# session-manager-plugin binary. Keep it in the same copied /aws tool directory
+# so CSP NemoClaw workflows can SSH to private EC2 instances without opening
+# direct TCP/22 from the operator network.
+RUN export SSM_PLUGIN_ARCH=$(case "$(cat /tmp/arch)" in amd64) echo "ubuntu_64bit" ;; arm64) echo "ubuntu_arm64" ;; *) echo "ubuntu_64bit" ;; esac) && \
+    export SSM_PLUGIN_SHA256=$(case "$(cat /tmp/arch)" in amd64) echo "${SSM_PLUGIN_SHA256_AMD64}" ;; arm64) echo "${SSM_PLUGIN_SHA256_ARM64}" ;; *) echo "${SSM_PLUGIN_SHA256_AMD64}" ;; esac) && \
+    curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+    "https://s3.amazonaws.com/session-manager-downloads/plugin/${SSM_PLUGIN_VERSION}/${SSM_PLUGIN_ARCH}/session-manager-plugin.deb" \
+    -o /aws/session-manager-plugin.deb && \
+    echo "${SSM_PLUGIN_SHA256}  /aws/session-manager-plugin.deb" | sha256sum -c - && \
+    dpkg-deb -x /aws/session-manager-plugin.deb /aws/session-manager-plugin-root && \
+    cp /aws/session-manager-plugin-root/usr/local/sessionmanagerplugin/bin/session-manager-plugin /aws/session-manager-plugin && \
+    chmod +x /aws/session-manager-plugin && \
+    rm -rf /aws/session-manager-plugin.deb /aws/session-manager-plugin-root && \
+    /aws/session-manager-plugin --version
+
+WORKDIR /source
+RUN mkdir -p /source/aws && cp /aws/THIRD_PARTY_LICENSES /source/THIRD_PARTY_LICENSES
+RUN curl -fL \
+    --retry 5 \
+    --retry-all-errors \
+    --retry-delay 5 \
+    https://github.com/aws/aws-cli/archive/refs/tags/${AWS_CLI_VERSION}.zip \
+    -o /source/awscli.zip
+RUN export fname=awscli && case "$(file /source/${fname}.zip -b)" in \
+    "*Zip archive data*") exit 0;; \
+    "*") echo "$(file /source/${fname}.zip -b) != Zip archive data" && exit 1;; \
+esac
+
+##########################################################
+# Stage 3.3: kubectl
+##########################################################
+FROM cloner AS kubectl
+
+WORKDIR /kubectl
+RUN curl -fLO --retry 5 --retry-all-errors --retry-delay 5 \
+    https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/$(cat /tmp/arch)/kubectl && \
+    chmod +x /kubectl/kubectl
+
+WORKDIR /source
+RUN curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+    https://github.com/kubernetes/kubectl/archive/refs/tags/kubernetes-${KUBECTL_VERSION}.zip -o /source/kubectl.zip
+RUN export fname=kubectl && case "$(file /source/${fname}.zip -b)" in \
+    "*Zip archive data*") exit 0;; \
+    "*") echo "$(file /source/${fname}.zip -b) != Zip archive data" && exit 1;; \
+esac
+
+##########################################################
+# Stage 3.4: helm
+##########################################################
+FROM cloner AS helm
+
+WORKDIR /helm
+
+RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 \
+    -o get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 && \
+    chmod 700 get_helm.sh && \
+    ./get_helm.sh -v ${HELM_VERSION} && \
+    cp $(which helm) /helm/helm
+
+WORKDIR /source
+RUN curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+    https://github.com/helm/helm/archive/refs/tags/${HELM_VERSION}.zip -o "/source/helm.zip"
+RUN export fname=helm && case "$(file /source/${fname}.zip -b)" in \
+    "*Zip archive data*") exit 0;; \
+    "*") echo "$(file /source/${fname}.zip -b) != Zip archive data" && exit 1;; \
+esac
+
+##########################################################
+# Stage 3.5: Terraform
+##########################################################
+FROM cloner AS terraform
+
+WORKDIR /terraform
+
+ENV IAC_ROOT_FOLDER=/iac
+COPY iac/ $IAC_ROOT_FOLDER
+RUN curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+    https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_$(cat /tmp/arch).zip -o terraform.zip && \
+    unzip terraform.zip
+# Retry terraform init to tolerate transient provider and registry fetch failures.
+RUN printf '%s\n' \
+    '#!/bin/sh' \
+    'set -eu' \
+    'attempts="${RETRY_ATTEMPTS:-5}"' \
+    'delay_seconds="${RETRY_DELAY_SECONDS:-5}"' \
+    'i=1' \
+    'while [ "$i" -le "$attempts" ]; do' \
+    '    if "$@"; then' \
+    '        echo "Command succeeded on attempt $i"' \
+    '        exit 0' \
+    '    fi' \
+    '    if [ "$i" -eq "$attempts" ]; then' \
+    '        echo "Command failed after $i attempts"' \
+    '        exit 1' \
+    '    fi' \
+    '    echo "Command failed on attempt $i, retrying in ${delay_seconds} seconds..."' \
+    '    sleep "$delay_seconds"' \
+    '    i=$((i + 1))' \
+    'done' \
+    > /usr/local/bin/with_retry && chmod +x /usr/local/bin/with_retry
+
+ENV IAC_ROOT_FOLDER=/iac
+COPY iac/k8s_deployment $IAC_ROOT_FOLDER/k8s_deployment
+WORKDIR $IAC_ROOT_FOLDER/k8s_deployment/aws/ovonsm/envs/byoc
+RUN with_retry /terraform/terraform init
+WORKDIR $IAC_ROOT_FOLDER/k8s_deployment/aks
+RUN with_retry /terraform/terraform init
+
+WORKDIR /source
+RUN curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+    https://github.com/hashicorp/terraform/archive/refs/tags/v${TERRAFORM_VERSION}.zip -o /source/terraform.zip
+RUN export fname=terraform && case "$(file /source/${fname}.zip -b)" in \
+    "*Zip archive data*") exit 0;; \
+    "*") echo "$(file /source/${fname}.zip -b) != Zip archive data" && exit 1;; \
+esac
+
+##########################################################
+# Stage 3.6: Azure CLI
+##########################################################
+FROM cloner AS az
+
+WORKDIR /az
+
+RUN set -eu; \
+    for attempt in 1 2 3 4 5; do \
+        if apt-get update && apt-get install -y apt-transport-https ca-certificates curl gnupg lsb-release; then \
+            break; \
+        fi; \
+        echo "Azure CLI prerequisites install failed on attempt ${attempt}, retrying..." >&2; \
+        sleep "$((attempt * 5))"; \
+    done; \
+    command -v curl; \
+    command -v gpg; \
+    command -v lsb_release; \
+    mkdir -p /etc/apt/keyrings; \
+    rm -f /tmp/microsoft.asc /etc/apt/keyrings/microsoft.gpg; \
+    for attempt in 1 2 3 4 5; do \
+        if curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 https://packages.microsoft.com/keys/microsoft.asc -o /tmp/microsoft.asc; then \
+            break; \
+        fi; \
+        echo "Microsoft signing key download failed on attempt ${attempt}, retrying..." >&2; \
+        sleep "$((attempt * 5))"; \
+    done; \
+    test -s /tmp/microsoft.asc; \
+    gpg --batch --yes --dearmor -o /etc/apt/keyrings/microsoft.gpg /tmp/microsoft.asc; \
+    chmod go+r /etc/apt/keyrings/microsoft.gpg; \
+    AZ_DIST="$(lsb_release -cs)"; \
+    printf 'Types: deb\nURIs: https://packages.microsoft.com/repos/azure-cli/\nSuites: %s\nComponents: main\nArchitectures: %s\nSigned-by: /etc/apt/keyrings/microsoft.gpg\n' "$AZ_DIST" "$(dpkg --print-architecture)" > /etc/apt/sources.list.d/azure-cli.sources; \
+    for attempt in 1 2 3 4 5; do \
+        if apt-get update && apt-get install -y azure-cli=${AZ_CLI_VERSION}-1~${AZ_DIST}; then \
+            break; \
+        fi; \
+        echo "Azure CLI install failed on attempt ${attempt}, retrying..." >&2; \
+        sleep "$((attempt * 5))"; \
+    done; \
+    command -v az
+
+RUN cp $(which az) /az/az
+
+WORKDIR /source
+RUN curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+    https://github.com/Azure/azure-cli/archive/refs/tags/azure-cli-${AZ_CLI_VERSION}.zip -o /source/az.zip
+RUN export fname=az && case "$(file /source/${fname}.zip -b)" in \
+    "*Zip archive data*") exit 0;; \
+    "*") echo "$(file /source/${fname}.zip -b) != Zip archive data" && exit 1;; \
+esac
+
+##########################################################
+# Stage 4.0: Produce a Docker image with all the source included
+##########################################################
+
+FROM target AS source
+
+COPY --from=node-builder /source /source/web
+COPY --from=go-builder /source /source/dante
+COPY --from=yq /source /source/yq
+COPY --from=aws /source /source/aws
+COPY --from=kubectl /source /source/kubectl
+COPY --from=terraform /source /source/terraform
+COPY --from=terraform /iac /source/nvidia/iac
+COPY --from=helm /source /source/helm
+COPY --from=az /source /source/az
+
+##########################################################
+# Stage 4.1: Base image with required tools and dependencies
+##########################################################
+
+FROM target
+
+# Set working directory
+WORKDIR /dante
+
+# Copy built Go binary from Stage 2
+COPY --from=go-builder /app/dante/src/dante/dante /bin/dante
+COPY --from=go-builder /bin/playwright /bin/playwright
+# Reuse the version-matched driver cached by go-builder so the target image and
+# Dante runtime do not download it again. Browser binaries are installed below
+# by the bundled Playwright JS CLI.
+ENV PLAYWRIGHT_DRIVER_PATH=/opt/ms-playwright-go/driver
+COPY --from=go-builder /opt/ms-playwright-go/driver /opt/ms-playwright-go/driver
+RUN set -eu; \
+    for attempt in 1 2 3 4 5; do \
+      if playwright install --with-deps && \
+        { [ "$(uname -m)" != "x86_64" ] || playwright install chrome-beta --with-deps; }; then \
+        break; \
+      fi; \
+      if [ "$attempt" -eq 5 ]; then \
+        echo "playwright browser install failed after ${attempt} attempts" >&2; \
+        exit 1; \
+      fi; \
+      echo "playwright browser install failed on attempt ${attempt}, retrying..." >&2; \
+      sleep "$((attempt * 5))"; \
+    done; \
+    rm -rf /root/.cache/ms-playwright/chromium-1169 /root/.cache/ms-playwright/chromium_headless_shell-1169 || true
+
+COPY --from=yq /yq /yq
+ENV PATH="${PATH}:/yq"
+RUN yq
+
+COPY --from=aws /aws /aws
+ENV PATH="${PATH}:/aws"
+RUN mkdir -p /root/.aws
+RUN aws configure list
+
+COPY --from=kubectl /kubectl /kubectl
+ENV PATH="${PATH}:/kubectl"
+RUN kubectl --help
+
+COPY --from=terraform /terraform /terraform
+COPY --from=terraform /iac /iac
+ENV PATH="${PATH}:/terraform"
+RUN terraform -help
+
+COPY --from=helm /helm /helm
+ENV PATH="${PATH}:/helm"
+RUN helm --help
+
+COPY --from=az /az /az
+COPY --from=az /opt/az /opt/az
+ENV PATH="${PATH}:/az"
+RUN az --help
+
+# Keep openssh-client available so
+# operators can exec into this image and open an interactive shell on provisioned
+# NemoClaw VMs through direct SSH or the SSM-backed local endpoint.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends openssh-client && \
+    rm -rf /var/lib/apt/lists/* && \
+    ssh -V
+
+COPY --from=udprouter-builder /app/src/udprouter/udprouter /udprouter/udprouter
+ENV PATH="${PATH}:/udprouter"
+RUN udprouter --help || true
+
+# Copy deploy script and configuration files
+
+COPY src/dante/.env .env
+COPY src/skills /dante/src/skills
+COPY src/dante/tasks/nemoclaw/skills /dante/src/dante/tasks/nemoclaw/skills
+ENV DANTE_SKILLS_DIR=/dante/src/skills
+
+COPY src/dante/entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+ENTRYPOINT [ "/entrypoint.sh" ]

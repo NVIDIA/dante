@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Azure VM List"
+  short_description: "List tagged Azure VM session resources"
+  default_prompt: "Use $list-container-azure-vm to list the Azure resources for a session id."
+
+policy:
+  allow_implicit_invocation: true

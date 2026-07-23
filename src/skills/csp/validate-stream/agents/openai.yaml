@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Validate Stream"
+  short_description: "Validate a signaling and media endpoint with DANTE"
+  default_prompt: "Use $validate-stream to validate my streaming endpoint with DANTE and leave the web client running."
+
+policy:
+  allow_implicit_invocation: true

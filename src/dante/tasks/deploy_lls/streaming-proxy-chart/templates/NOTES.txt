@@ -1,0 +1,23 @@
+Thank you for installing {{ .Chart.Name }}!
+
+Release: {{ .Release.Name }}
+Namespace: {{ .Release.Namespace }}
+
+To verify the deployment:
+  kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/name={{ include "streaming-proxy.name" . }}
+
+To check the service:
+  kubectl get svc -n {{ .Release.Namespace }}
+
+Health endpoint:
+  kubectl port-forward svc/{{ include "streaming-proxy.fullname" . }} 8000:8000 -n {{ .Release.Namespace }}
+  curl http://localhost:8000/v1/health
+
+Metrics endpoint:
+  curl http://localhost:8000/v1/metrics
+
+{{- if .Values.externalService.enabled }}
+
+ExternalName Service created in namespace: {{ .Values.externalService.namespace }}
+  Name: {{ .Values.externalService.name }}
+{{- end }}

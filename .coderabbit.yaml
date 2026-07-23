@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# https://docs.coderabbit.ai/guides/configure-coderabbit
+language: "en-US"
+early_access: false
+chat: { auto_reply: false }
+tone_instructions: >-
+  Use an encouraging, supportive tone that celebrates good practices while gently suggesting improvements.
+  Format your comments according to Conventional Comments https://conventionalcomments.org/ 
+
+reviews:
+  profile: chill
+  high_level_summary: true
+  poem: false
+  collapse_walkthrough: true
+  sequence_diagrams: true
+
+  path_filters:
+    - '!**/.Just'
+    - '!**/.Just.ci'
+    - '!**/*.yaml'
+    - '!**/*.yml'
+
+  path_instructions:
+    - path: '**/*.go'
+      instructions: >-
+        - Review the Go code, point out issues relative to principles of clean
+          code, expressiveness, and performance.
+        - Consider whether the code can be meaningfully simplified. Attempt to
+          match patterns elsewhere in the codebase.
+        - Pay attention to function argument struct fields that, if unset,
+          would cause the code to break. Make fix suggestions using the
+          "default" package.
+    - path: '**/*_test.go'
+      instructions: >-
+        - We are using the official "gotest.tools/v3/assert" library for testing.
+          We should always use this library.
+        - Tests should be clearly named for what they are testing.
+        - Encourage users to follow best testing practices from the Google Go
+          style guide.
+    - path: '**/*.tf'
+      instructions: >-
+        Review the terraform for readability and security. The terraform code
+        should follow best practices.
+    - path: '**/credentials.sh'
+      instructions: >-
+        Review credential helpers for least-privilege handling of user-supplied
+        environment variables. They must not embed credentials or depend on a
+        specific CI provider.
+    - path: '**/*.md'
+      instructions: >-
+        Assess the documentation for misspellings, grammatical errors, missing documentation and correctness
+
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    base_branches:
+      - main
+
+  tools:
+    # Runs on markdown - https://docs.coderabbit.ai/tools/languagetool
+    languagetool:
+      enabled: true
+      level: default
+    yamllint:
+      enabled: false
+    shellcheck:
+      enabled: false

@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Azure VM Deploy"
+  short_description: "Create an Azure VM and run a container"
+  default_prompt: "Use $deploy-container-azure-vm to create an Azure VM, run my container on it, and expose the required public ports."
+
+policy:
+  allow_implicit_invocation: true

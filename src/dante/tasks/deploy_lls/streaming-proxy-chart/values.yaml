@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Replica configuration
+replicaCount: 1
+
+# Image configuration
+image:
+  repository: ""
+  tag: ""
+  pullPolicy: Always
+
+# Image pull secrets (created externally, e.g. by dante)
+imagePullSecrets: []
+# - name: ngc-container-pull
+
+# Resource limits
+resources:
+  requests:
+    cpu: "5000m"
+    memory: "24Gi"
+  limits:
+    cpu: "5000m"
+    memory: "24Gi"
+
+# Application environment variables
+env:
+  lbPort: "5004"
+  lbDns: ""
+
+# Service configuration (in same namespace as pod)
+service:
+  enabled: true
+  type: ClusterIP
+  ports:
+    - name: http-internal
+      port: 8000
+      targetPort: 8000
+      protocol: TCP
+    - name: udp-6004
+      port: 6004
+      targetPort: 6004
+      protocol: UDP
+
+# ExternalName Service in another namespace
+externalService:
+  enabled: true
+  name: nvcf-sbs
+  namespace: nvcf-backend
+  port: 8000
+
+availabilityZones:
+  enabled: false
+  # List of AZs to deploy pods (leave empty for all AZs)
+  zones: []
+
+nodeSelector: {}
+
+tolerations:
+  - key: "node-group"
+    operator: "Equal"
+    value: "rpvm"
+    effect: "NoSchedule"

@@ -1,154 +1,137 @@
-# __NVIDIA_OSS__ Standard Repo Template
+# DANTE
 
-This README file is from the NVIDIA_OSS standard repo template of [PLC-OSS-Template](https://github.com/NVIDIA-GitHub-Management/PLC-OSS-Template?tab=readme-ov-file). It provides a list of files in the PLC-OSS-Template and guidelines on how to use (clone and customize) them.
+DANTE is a containerized workflow, validation, and diagnostics framework for
+NVIDIA-accelerated infrastructure. It helps platform teams, developers, and
+independent software vendor (ISV) engineers deploy, validate, and troubleshoot
+cloud, Kubernetes, GPU, networking, and AI workload environments through
+repeatable workflows.
 
-**Upon completing the customization for the project repo, the repo admin should replace this README template with the project specific README file.**
+DANTE supports environment bring-up and operational tasks such as validation,
+failure triage, log collection, reporting, and debugging.
 
-- Files (org-wide templates in the NVIDIA .github org repo; per-repo overrides allowed) in [PLC-OSS-Template](https://github.com/NVIDIA-GitHub-Management/PLC-OSS-Template?tab=readme-ov-file)
+## Architecture
 
-   - Root 
-     - README.md skeleton (CTA + Quickstart + Support/Security/Governance links) 
-     - LICENSE (Apache 2.0 by default)
-        - For other licenses, see the [Confluence page](https://confluence.nvidia.com/pages/viewpage.action?pageId=788418816) for other licenses
-        - CLA.md file (delete if not using MIT or BSD licenses)
-     - CODE_OF_CONDUCT.md 
-     - SECURITY.md (vuln reporting path) 
-     - CONTRIBUTING.md (base; repo can add specifics)
-     - SUPPORT.md (Support levels/channels)
-     - GOVERNANCE.md (baseline; repo may extend)
-     - CITATION.md (for projects that need citation)
+![DANTE workflow engine and task architecture](docs/DANTE.jpeg)
 
-   - .github/ 
-     - ISSUE_TEMPLATE/ (<https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/configuring-issue-templates-for-your-repository>)
-       - bug.yml, feature.yml, task.yml, config.yml 
-     - PULL_REQUEST_TEMPLATE.md (<https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/creating-a-pull-request-template-for-your-repository>)
-     - workflows/
-     - Note: workflow-templates/ for starter workflows should live in the org-level .github repo, not per-repo
+## Featured Workflow Architectures
 
-   - Repo-specific (not org-template, maintained by the team)
-     - CODEOWNERS (place at .github/CODEOWNERS or repo root)
-     - CHANGELOG.md (or RELEASE.md) 
-     - ROADMAP.md 
-     - MAINTAINERS.md 
-     - NOTICE or THIRD_PARTY_NOTICES / THIRD_PARTY_LICENSES (dependency specific)
-     - Build/package files (CMake, pyproject, Dockerfile, etc.)
+### NemoClaw: End-to-End Operationalization
 
-   - Recommended structure and hygiene
-     - docs/
-     - examples/
-     - tests/
-     - scripts/
-     - Container/dev env: Dockerfile, docker/, .devcontainer/ (optional)
-     - Build/package (language-specific):
-       - Python: pyproject.toml, setup.cfg/setup.py, requirements.txt, environment.yml
-       - C++: CMakeLists.txt, cmake/, vcpkg.json
-     - Repo hygiene: .gitignore, .gitattributes, .editorconfig, .pre-commit-config.yaml, .clang-format
+DANTE provides a repeatable lifecycle for provisioning, deploying, validating,
+observing, and destroying NemoClaw environments. The workflow connects cloud or
+local GPU infrastructure, OpenShell isolation, OpenClaw or Hermes agent
+runtimes, inference providers, messaging integrations, and operational reports.
 
+[![NemoClaw end-to-end operationalization workflow](docs/pages/docs/assets/nemoclaw_workflow.jpeg)](docs/pages/docs/Tasks/deploy-nemoclaw.md)
 
-## Usage of [PLC-OSS-Template](https://github.com/NVIDIA-GitHub-Management/PLC-OSS-Template?tab=readme-ov-file) for NEW NVIDIA OSS repos
+### Omniverse Streaming on NVIDIA Cloud Functions
 
-1. Clone the [PLC-OSS-Template](https://github.com/NVIDIA-GitHub-Management/PLC-OSS-Template?tab=readme-ov-file)
-2. Find/replace all in the clone of `___PROJECT___` and `__PROJECT_NAME__` with the name of the specific project.
-3. Inspect all files to make sure all replacements work and update text as needed
+DANTE validates the control-plane and workload-plane dependencies used to
+operate Omniverse streaming through NVIDIA Cloud Functions (NVCF), including
+cloud service provider (CSP) infrastructure, Kubernetes services, GPU
+enablement, storage, networking, secrets, observability, and low-latency
+streaming.
 
+[![Omniverse Streaming on NVCF workflow](docs/pages/docs/assets/ovs_on_nvcf_workflow.jpeg)](docs/pages/docs/Dante%20by%20Example/validate-nvcf-cluster.md)
 
-**What you can reuse immediately**
-- CODE_OF_CONDUCT.md
-- SECURITY.md
-- CONTRIBUTING.md (base)
-- .github/ISSUE_TEMPLATE/.yml (bug/feature/task + config.yml)
-- .github/PULL_REQUEST_TEMPLATE.md
-- Reusable workflows 
+## Core Features
 
-**What you must customize per repo**
-- README.md: copy the skeleton and fill in product-specific details (Quickstart, Requirements, Usage, Support level, links)
-- LICENSE: check file is correct, update year, consult Confluence for alternatives https://confluence.nvidia.com/pages/viewpage.action?pageId=788418816, add CLA.md only if your license/process requires it
-- CODEOWNERS: replace <TEAM> with your GitHub team handle(s). Place at .github/CODEOWNERS (or repo root)
-- MAINTAINERS.md: list maintainers names/roles, escalation path
-- CHANGELOG.md (or RELEASE.md): track releases/changes
-- SUPPORT.md: Update for your project
-- ROADMAP.md (optional): upcoming milestones
-- NOTICE / THIRD_PARTY_NOTICES (if you ship third‑party content)
-- Build/package files (CMake/pyproject/Dockerfile/etc.), tests/, docs/, examples/, scripts/ as appropriate
-- Workflows: Edit if you need custom behavior 
+1. **Containerized workflow runtime**
+   - Builds from the checked-in `Dockerfile.dante`.
+   - Accepts declarative YAML configuration for tasks and workflows.
+   - Packages the DANTE binary and its supported command-line tools.
 
+2. **Workflow orchestration**
+   - Runs typed tasks sequentially or in parallel.
+   - Supports retry, resume, dry-run, and lifecycle controls.
 
-4. Change git origin to point to new repo and push
-5. Remove the line break below and everything above it
+3. **Infrastructure and workload validation**
+   - Checks cloud, Kubernetes, compute, network, storage, and GPU resources.
+   - Runs functional validation against configured environments and workloads.
 
-## Usage for existing NVIDIA OSS repos
+4. **Reports and diagnostics**
+   - Collects task results, logs, statistics, and artifacts into run reports.
+   - Provides a browser-based report visualizer for live and offline analysis.
 
-1. Follow the steps above, but add the files to your existing repo and merge
+5. **Extensible integrations**
+   - Includes clients and tasks for public cloud, Kubernetes, infrastructure as
+     code, NVIDIA services, and AI inference runtimes.
+   - Provides bundled agent skills for selected AWS, Azure, and CSP workflows.
 
-<!-- REMOVE THE LINE BELOW AND EVERYTHING ABOVE -->
------------------------------------------
-# [Project Title]
-One-sentence value proposition for users. Who is it for, and why it matters. 
+## Requirements
 
-# Overview
-What the project does? Why the project is useful?
-Provide a brief overview, highlighting key features or problem-solving capabilities.
+- Git.
+- Docker with BuildKit support.
+- Sufficient local disk space for the DANTE image and workflow dependencies.
+- Credentials, network access, and target infrastructure required by the
+  selected workflow.
 
-# Getting Started
-Guide users on how they can get started with the project. This should include basic installation step, quick-start examples 
+For local source development, use the Go toolchain declared in
+[`src/dante/go.mod`](src/dante/go.mod) and install
+[`just`](https://github.com/casey/just).
+
+## Quickstart
+
+Clone the repository and build the local DANTE image:
+
 ```bash
-# Option A: Package manager (pip/conda/npm/etc.)
-<copy-paste install>
-
-# Option B: Container
-docker run <image> <args>
-
-# Verify (hello world)
-<one-liner or ~10-line example>
+git clone https://github.com/NVIDIA/dante.git
+cd dante
+docker build --progress=plain -t dante-local-run -f Dockerfile.dante .
 ```
-# Requirements
-Include a list of pre-requisites. 
-- OS/Arch: <summary or link to full matrix>
-- Runtime/Compiler: <versions>
-- GPU/Drivers (if applicable): CUDA <ver>, driver <ver>, etc.
 
-# Usage
+Verify the command-line interface:
+
 ```bash
-# Minimal runnable snippet (≤20 lines)
-<code>
+docker run --rm \
+  -e DANTE_GLOBAL_BLOCKONEXIT=never \
+  dante-local-run --help
 ```
-- More examples/tutorials: <link>
-- API reference: <link>
 
-# Performance (Optional)
-Summary of benchmarks; link to detailed results and hardware used.
+Workflows use a workspace directory containing a DANTE YAML configuration.
+Continue with the
+[workflow reference](docs/pages/docs/Using%20Dante/workflow-reference.md) or
+the [NemoClaw deployment guide](docs/pages/docs/Tasks/deploy-nemoclaw.md).
 
-## Releases & Roadmap 
-- Releases/Changelog: <link>
-- (Optional) Next milestones or link to `ROADMAP.md`.
-  
-# Contribution Guidelines
-- Start here: `CONTRIBUTING.md`
-- Code of Conduct: `CODE_OF_CONDUCT.md`
-- Development quickstart (build/test):
-```bash
-<clone> && <deps> && <build/test>
+## Project Structure
+
+```text
+src/
+├── dante/              # Workflow engine and task implementations
+├── kit-apps/           # Kit diagnostic applications
+├── report-visualizer/  # Report visualization web application
+├── skills/             # Bundled AWS, Azure, and CSP agent skills
+├── udprouter/          # UDP routing service
+└── web-client/         # Web-based streaming client
 ```
-## Governance & Maintainers
-- Governance: `GOVERNANCE.md`
-- Maintainers: <team/handles>
-- Labeling/triage policy: <link>
 
-## Security
-- Vulnerability disclosure: `SECURITY.md`
-- Do not file public issues for security reports.
+## Documentation
 
-## Support
-- Level: <Experimental | Maintained | Stable>
-- How to get help: Issues/Discussions/<channel link>
-- Response expectations (if any).
+- [Documentation index](docs/pages/docs/index.md)
+- [Workflow configuration reference](docs/pages/docs/Using%20Dante/workflow-reference.md)
+- [Task documentation](docs/pages/docs/Tasks)
+- [Client documentation](docs/pages/docs/Clients)
 
-# Community
-Provide the channel for community communications.
+## Project Status and Maintenance
 
-# References
-Provide a list of related references
+DANTE is in its initial open-source release. It is maintained by NVIDIA on a
+best-effort basis. There is no guaranteed response time or service-level
+agreement.
 
-# License
-This project is licensed under the [NAME HERE] License - see the LICENSE.md file for details
-- License: <link>
+For non-security questions and reproducible problems, see
+[Support](SUPPORT.md). Security vulnerabilities must be reported privately as
+described in the [Security Policy](SECURITY.md).
+
+## Contributions and Community
+
+This project is currently not accepting contributions. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the current contribution policy.
+
+Participation in project spaces is governed by the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+DANTE is licensed under the [Apache License 2.0](LICENSE). Third-party
+components and separately licensed files are documented in
+[THIRD_PARTY_NOTICE](THIRD_PARTY_NOTICE).

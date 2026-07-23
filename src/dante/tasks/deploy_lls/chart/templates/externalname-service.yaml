@@ -1,0 +1,23 @@
+{{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}}
+
+{{- if .Values.service.createExternalName }}
+---
+# ExternalName service in nvcf-backend namespace
+# Points to the single internal service that load-balances across all rproxy instances
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.service.name }}
+  namespace: {{ .Values.service.externalNamespace }}
+  labels:
+    {{- include "rproxy.labels" . | nindent 4 }}
+    app: nvcf-sbs
+    component: external-name-service
+spec:
+  type: ExternalName
+  externalName: {{ .Values.service.name }}.{{ .Release.Namespace }}.svc.cluster.local
+  sessionAffinity: None
+{{- end }}

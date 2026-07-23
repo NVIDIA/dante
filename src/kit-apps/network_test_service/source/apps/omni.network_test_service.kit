@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+title = 'Omni kit network test'
+version = '0.1.0'
+description = """This Simple application shows you how to make a Kit Service"""
+keywords = ["app"]  # That makes it browsable in UI with "app" filter
+template_name = "kit_service"
+
+
+[dependencies]
+"omni.kit.loop-default" = {}
+"omni.socket_extension" = {}
+
+
+[settings.log]
+fileLogLevel = "verbose" # more verbose logging
+enableStandardStreamOutput = true
+outputStreamLevel = "verbose"
+
+
+[settings.app]
+name = "Omni kit network test"
+fastShutdown = false
+
+
+[settings.app.environment]
+name = "Omni kit network test"
+
+
+[settings.app.exts]
+folders.'++' = [  # Search paths for extensions.
+    "${app}/../exts",
+    "${app}/../extscache/"
+]
+
+[template]
+type = "ApplicationTemplate" # Repo Template Metadata
+
+
+########################################################################################################################
+# BEGIN GENERATED PART (Remove from 'BEGIN' to 'END' to regenerate)
+########################################################################################################################
+
+# Kit SDK Version: 106.5.0+release.162521.d02c707b.gl
+
+# Version lock for all dependencies:
+[settings.app.exts]
+enabled = [
+]
+
+########################################################################################################################
+# END GENERATED PART
+########################################################################################################################

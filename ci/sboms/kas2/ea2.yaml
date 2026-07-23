@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+version: "1.0"
+generated_at: "2026-03-24T04:39:24Z"
+
+storage-api:
+  event-consumer-service: "1.8.16"
+  helm-event-consumer-service: "1.8.16"
+  event-aggregation-service: "1.4.31"
+  helm-event-aggregation-service: "1.4.31"
+
+ucc:
+  helm-usd-content-cache: "3.0.3"
+  usd-content-cache: "3.0.1"
+
+ddcs:
+  ddcs: "5.0.0"
+  ddcs-dist-kv: "5.0.0"
+
+nvcf-self-managed-stack:
+  admin-token-issuer-proxy: "1.0.1"
+  alpine-k8s: "1.30.12"
+  bitnami-cassandra: "5.0.6-nv-1"
+  byoo-otel-collector: "0.114.2"
+  ess-agent: "1.0.3"
+  ess-api: "v0.48.26"
+  helm-admin-token-issuer-proxy: "1.2.1"
+  helm-nvca-operator: "1.4.2"
+  helm-nvcf-api-keys: "1.0.4"
+  helm-nvcf-api: "1.10.0"
+  helm-nvcf-cassandra: "0.9.0"
+  helm-nvcf-ess-api: "1.2.1"
+  helm-nvcf-grpc-proxy: "1.3.1"
+  helm-nvcf-invocation-service: "1.2.0"
+  helm-nvcf-nats: "0.5.0"
+  helm-nvcf-notary-service: "1.1.0"
+  helm-nvcf-openbao-server: "0.22.2"
+  helm-nvcf-sis: "1.5.0"
+  helm-nvcf-state-metrics: "1.0.0"
+  helm-reval: "1.2.1"
+  nats-box: "0.19.2-nonroot"
+  nats-server-config-reloader: "0.20.0"
+  nats-server: "2.11.10-alpine3.22"
+  notary-service: "1.1.27"
+  nv-api-keys: "0.0.4"
+  nvca-operator: "1.20.0-rc.1"
+  nvcf-cassandra-migrations: "0.1.0"
+  nvcf-gateway-routes: "1.5.0"
+  nvcf-grpc-proxy: "1.24.15"
+  nvcf-invocation-service: "0.2.30"
+  nvcf-openbao-migrations: "0.0.59"
+  nvcf-openbao: "2.2.2-nv-1"
+  nvcf_worker_init: "2.8.2"
+  nvcf_worker_niclls: "1.0.1"
+  nvcf_worker_utils: "2.79.2"
+  opentelemetry-collector: "0.74.0"
+  oss-vault-k8s: "1.6.0"
+  reval-server: "0.12.0"
+  spot: "1.517.0"
+  strap: "2.224.3"
+  tritonserver: "23.04-py3"

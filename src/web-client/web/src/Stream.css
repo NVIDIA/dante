@@ -1,0 +1,21 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.stream-control-checkbox-container {
+  display: grid;
+  grid-template-columns: auto 24px; /* Creates two columns - one for label, one fixed for checkbox */
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.stream-control-label {
+  margin: 0;
+}
+
+.stream-control-input[type="checkbox"] {
+  margin: 0;
+  justify-self: end; /* Aligns checkbox to the end of its grid cell */
+} 

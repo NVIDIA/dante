@@ -1,0 +1,110 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Envoy configuration for port multiplexing
+# This routes traffic from port 49200 to different backend services based on path.
+# /tcp is proxied to a local websockify bridge on 49201, which forwards raw TCP to 8086.
+
+static_resources:
+  listeners:
+  # ── HTTP listener: path-based routing ──
+  - name: listener_0
+    address:
+      socket_address:
+        address: 0.0.0.0
+        port_value: 49200
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: ingress_http
+          codec_type: AUTO
+          upgrade_configs:
+          - upgrade_type: websocket
+          route_config:
+            name: local_route
+            virtual_hosts:
+            - name: backend
+              domains: ["*"]
+              routes:
+              # Route /tcp: WebSocket upgrade proxied to local ws<->tcp bridge on 49201
+              - match:
+                  prefix: "/tcp"
+                route:
+                  cluster: tcp_bridge_internal
+                  timeout: 0s
+                  upgrade_configs:
+                  - upgrade_type: websocket
+              # Route /sign_in to the Kit streaming signaling port
+              - match:
+                  prefix: "/sign_in"
+                route:
+                  cluster: kit_streaming
+                  timeout: 0s
+                  upgrade_configs:
+                  - upgrade_type: websocket
+              # Default route to Kit control server (port 8011)
+              - match:
+                  prefix: "/"
+                route:
+                  cluster: kit_control
+                  timeout: 0s
+                  upgrade_configs:
+                  - upgrade_type: websocket
+          http_filters:
+          - name: envoy.filters.http.router
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  clusters:
+  # Kit streaming signaling service (WebRTC signaling on port 49100)
+  - name: kit_streaming
+    connect_timeout: 0.25s
+    type: STATIC
+    lb_policy: ROUND_ROBIN
+    load_assignment:
+      cluster_name: kit_streaming
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address:
+                address: 127.0.0.1
+                port_value: 49100
+
+  # Kit control server (health checks and control API on port 8011)
+  - name: kit_control
+    connect_timeout: 0.25s
+    type: STATIC
+    lb_policy: ROUND_ROBIN
+    load_assignment:
+      cluster_name: kit_control
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address:
+                address: 127.0.0.1
+                port_value: 8011
+
+  # Local ws<->tcp bridge (websockify) on 49201, forwarding to backend 8086
+  - name: tcp_bridge_internal
+    connect_timeout: 5s
+    type: STATIC
+    lb_policy: ROUND_ROBIN
+    load_assignment:
+      cluster_name: tcp_bridge_internal
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address:
+                address: 127.0.0.1
+                port_value: 49201
+
+admin:
+  address:
+    socket_address:
+      address: 127.0.0.1
+      port_value: 9901

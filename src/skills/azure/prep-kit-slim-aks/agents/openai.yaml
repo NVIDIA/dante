@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Prep Kit Slim AKS"
+  short_description: "Prepare the kit-slim chart for public AKS deployment"
+  default_prompt: "Use $prep-kit-slim-aks to prepare the kit-slim chart for AKS with a public LoadBalancer."
+
+policy:
+  allow_implicit_invocation: true

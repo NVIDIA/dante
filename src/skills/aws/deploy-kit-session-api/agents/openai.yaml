@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Deploy Kit Session API"
+  short_description: "Deploy the kit-session-api chart to EKS"
+  default_prompt: "Use $deploy-kit-session-api to deploy the kit-session-api Helm chart to EKS."
+
+policy:
+  allow_implicit_invocation: true

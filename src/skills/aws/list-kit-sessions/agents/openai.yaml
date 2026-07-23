@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "List Kit Sessions"
+  short_description: "List active kit streaming sessions"
+  default_prompt: "Use $list-kit-sessions to list active kit streaming sessions and their endpoints."
+
+policy:
+  allow_implicit_invocation: true

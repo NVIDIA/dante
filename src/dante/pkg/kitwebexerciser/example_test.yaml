@@ -1,0 +1,102 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+test_case:
+  name: "WebRTC Test Example"
+  description: "Example test demonstrating all features"
+  generateBaseline: false
+  
+  steps:
+    # Step 1: Get application version
+    - id: "get_version"
+      name: "Get application version"
+      action: "sendJson"
+      payload:
+        type: "get_app_version"
+        request_id: 1
+        timestamp: "${timestamp()}"
+    
+    # Step 2: Wait for version response
+    - id: "version_response"
+      name: "Wait for version response"
+      action: "waitForJson"
+      timeout: 5000
+      pollInterval: 1000
+      rules:
+        - field: "type"
+          operator: "equals"
+          value: "app_version_response"
+        - field: "request_id"
+          operator: "equals"
+          value: 1
+        - field: "version"
+          operator: "notNull"
+      outputFile: "version-response.json"
+    
+    # Step 3: Take initial screenshot
+    - name: "Capture initial state"
+      action: "screenshot"
+      filepath: "screenshots/before.png"
+      description: "Initial viewport state"
+      maxThreshold: 5.0
+    
+    # Step 4: Execute a command using previous step result
+    - name: "Execute command"
+      action: "sendJson"
+      payload:
+        type: "execute_command"
+        request_id: 2
+        version: "${step('version_response').version}"
+        command: "load_scene"
+        params:
+          scene_path: "/path/to/scene.usd"
+    
+    # Step 5: Wait for command to complete
+    - name: "Wait for command completion"
+      action: "waitForJson"
+      timeout: 10000
+      rules:
+        - field: "type"
+          operator: "equals"
+          value: "command_result"
+        - field: "request_id"
+          operator: "equals"
+          value: 2
+        - field: "status"
+          operator: "equals"
+          value: "success"
+    
+    # Step 6: Wait for scene to load
+    - name: "Wait for scene loading"
+      action: "sleep"
+      duration: 3000
+    
+    # Step 7: Take screenshot after scene load
+    - name: "Capture scene loaded state"
+      action: "screenshot"
+      filepath: "screenshots/after.png"
+      description: "Scene loaded state"
+      maxThreshold: 5.0
+    
+    # Step 8: Get status
+    - name: "Get application status"
+      action: "sendJson"
+      payload:
+        type: "get_status"
+        request_id: 3
+    
+    # Step 9: Verify status
+    - name: "Wait for status response"
+      action: "waitForJson"
+      timeout: 5000
+      rules:
+        - field: "type"
+          operator: "equals"
+          value: "status_response"
+        - field: "request_id"
+          operator: "equals"
+          value: 3
+        - field: "is_ready"
+          operator: "equals"
+          value: true
+      outputFile: "status-response.json"

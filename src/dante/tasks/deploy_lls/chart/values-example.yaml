@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Example values file for UDP Router helm chart
+# Copy this file and customize it for your deployment
+
+# REQUIRED: Public IP configuration
+# Supports single or multiple public IPs for multi-AZ deployment
+# Each public IP creates a separate Deployment and LoadBalancer Service
+publicIPs:
+  - ip: "44.236.54.121"
+    aws:
+      eipAllocationId: "eipalloc-055636676c84e9660"
+      subnet: "subnet-0956f0f3261d2f264"
+      az: "us-west-2c"  # Pin pod to this AZ (optional but recommended)
+
+# Image configuration
+image:
+  repository: your-registry.example.com/your-org/udprouter
+  tag: latest
+  pullPolicy: Always
+
+# Image pull secret for private registry access (optional)
+imagePullSecretName: nvcr-secret
+
+# Service configuration
+service:
+  name: nvcf-sbs
+  internalType: ClusterIP
+  createExternalName: true
+  externalNamespace: nvcf-backend
+  healthCheck:
+    port: 8000
+
+# UDP port for STUN/LLS traffic
+env:
+  lbPort: 5004
+
+# Notary service configuration (for JWT validation)
+notary:
+  service: notary
+  namespace: nvcf
+  port: 8080
+
+# Logging configuration
+logging:
+  level: info
+  format: json
+
+# Node selector to place pods on specific nodes
+nodeSelector:
+  node-group: rpvm
+
+# Tolerations for tainted nodes
+tolerations:
+  - key: node-group
+    operator: Equal
+    value: rpvm
+    effect: NoSchedule
+
+# Security context - run as root
+securityContext:
+  runAsUser: 0
+  runAsGroup: 0
+  fsGroup: 0
+
+# Health probes configuration
+probes:
+  liveness:
+    initialDelaySeconds: 60
+    periodSeconds: 10
+    timeoutSeconds: 5
+    successThreshold: 1
+    failureThreshold: 3
+  readiness:
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 5
+    successThreshold: 1
+    failureThreshold: 3
+
+# Resource limits (optional)
+resources:
+  limits:
+    cpu: 2
+    memory: 2Gi
+  requests:
+    cpu: 500m
+    memory: 512Mi

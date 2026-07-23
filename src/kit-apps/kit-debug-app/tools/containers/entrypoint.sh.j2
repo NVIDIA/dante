@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+set -e
+set -u
+
+write_omniverse_toml() {
+  # Write out an omniverse.toml configuration file for Kit that contains a bookmark
+  # for a custom provided nucleus server.
+  local nucleus_server=$$1
+  mkdir --parents /home/ubuntu/.nvidia-omniverse/config
+  if [ ! -f "/home/ubuntu/.nvidia-omniverse/config/omniverse.toml" ]; then
+    touch "/home/ubuntu/.nvidia-omniverse/config/omniverse.toml"
+  fi
+  cat <<EOF >> /home/ubuntu/.nvidia-omniverse/config/omniverse.toml
+[bookmarks]
+"$${nucleus_server}" = "omniverse://$${nucleus_server}"
+EOF
+}
+
+
+USER_ID="$${USER_ID:-""}"
+if [ -z "$${USER_ID}" ]; then
+  echo "User id is not set"
+fi
+
+# if NVDA_KIT_NUCLEUS is set, write out the omniverse.toml value
+if [ -n "$${NVDA_KIT_NUCLEUS:-}" ]; then
+  write_omniverse_toml "$${NVDA_KIT_NUCLEUS}"
+  # Additionally set the Nucleus server address to the provided address.
+  nucleus_cmd="--/ovc/nucleus/server=$${NVDA_KIT_NUCLEUS}"
+fi
+
+if [ -n "$${NVDA_KIT_NVCF:-}" ]; then
+  enable_nvcf_ext_cmd="--enable omni.services.livestream.nvcf"
+fi
+
+if [ -n "$${NVDA_KIT_NVCF_NEW:-}" ]; then
+  enable_nvcf_ext_cmd="--enable omni.services.livestream.session"
+fi
+
+if [ -n "$${NVDA_KIT_USD_URL:-}" ]; then
+    auto_load_usd_cmd="--/exts/omni.dante/usd_url=$${NVDA_KIT_USD_URL}"
+    if [ -n "$${NVDA_KIT_PRINT_USD_URL_HASH:-}" ]; then
+        auto_load_usd_cmd="$${auto_load_usd_cmd} --/exts/omni.dante/enable_usd_hash_check=true"
+    fi
+fi
+
+if [ -n "$${NVDA_KIT_ALLOW_SHELL_EXEC:-}" ]; then
+    echo "WARNING - ALLOWING BROWSER TO EXEC ARBITRARY SHELL COMMANDS FOR DEBUG REASONS - USE AT YOUR OWN PERIL!"
+    allow_shell_cmd="--/exts/omni.dante/enable_shell_exec=true"
+fi
+
+
+if [ -n "$${NVDA_KIT_FULLSCREEN_VIEWPORT:-}" ]; then
+    fullscreen_viewport_cmd="--/exts/omni.dante/enable_fullscreen_viewport=true"
+fi
+
+if [ -n "$${NVDA_KIT_VERBOSE_STREAMSDK_LOGS:-}" ]; then
+    enable_streamsdk_logs_cmd="--/app/livestream/logLevel=debug --/log/channels/carb.livestream-rtc.plugin=verbose"
+fi
+
+CMD="/app/kit/kit"
+ARGS=(
+"/app/apps/$KIT_FILE_NAME_BREADCRUMB"
+$KIT_ARGS_BREADCRUMB
+$${NVDA_KIT_ARGS:-""}
+$${enable_nvcf_ext_cmd:=""}
+$${nucleus_cmd:-""}
+$${auto_load_usd_cmd:-""}
+$${fullscreen_viewport_cmd:-""}
+$${enable_streamsdk_logs_cmd:-""}
+$${allow_shell_cmd:-""}
+)
+
+# Emit the .kit file to be executed if kit_verbose is set
+# This prevents potentially dumping a sensitive file to a logfile
+if [ $${OM_KIT_VERBOSE:-0} = "1" ]; then
+  export KIT_FILE=/app/apps/$KIT_FILE_NAME_BREADCRUMB
+  echo "==== Print out kit config $${KIT_FILE} for debugging ===="
+  cat $${KIT_FILE}
+  echo "==== End of kit config $${KIT_FILE} ===="
+fi
+
+echo "Starting Kit with $$CMD $${ARGS[@]} $$@"
+
+# Chown the Kit caching directories to avoid permissions
+# issues between root and ubuntu user.
+chown -R ubuntu:ubuntu /home/ubuntu/.cache/ov
+chown -R ubuntu:ubuntu /home/ubuntu/.local/share/ov
+
+exec "$$CMD" "$${ARGS[@]}" "$$@"

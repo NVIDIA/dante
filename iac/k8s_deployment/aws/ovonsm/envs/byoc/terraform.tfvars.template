@@ -1,0 +1,67 @@
+# =============================================================================
+# BYOC Cluster Configuration Template
+# =============================================================================
+# This template shows ALL available parameters. 
+
+# =============================================================================
+# REQUIRED PARAMETERS (must be configured)
+# =============================================================================
+cluster_name = "your-cluster-name-here"
+
+# =============================================================================
+# OPTIONAL PARAMETERS
+# =============================================================================
+
+# Cluster Settings
+# cluster_version = "1.31"                    # Default: 1.31
+# region = "us-west-2"                        # Default: us-west-2
+# environment = "byoc"                        # Default: byoc
+
+# Node Pool Settings 
+# gpu_instance_count_override = 10
+# gpu_instance_type_override = "g6e.2xlarge"
+# compute_instance_count_override = 3
+# compute_instance_type_override = "m5.16xlarge"
+
+# AMI Configuration
+# node_ami_id = "ami-0c44a99cfe0818fe9"               # Default: "ami-0bc9e5f6e68a2ea03"
+
+# Networking Settings
+# service_ipv4_cidr = "172.20.0.0/16"          # Default: 10.0.0.0/16
+
+# VPC Configuration
+# vpc_id = null                               # Default: null (create new VPC)
+# vpc_cidr = "10.22.0.0/16"                   # Default: 10.22.0.0/16
+# availability_zones = ["us-west-2a", "us-west-2b", "us-west-2c"]  # Default: us-west-2a,b,c
+
+# Subnet Configuration (auto-generated if not specified)
+# private_subnet_cidrs = [                    # Default: auto-generated from vpc_cidr
+#   "10.22.0.0/20",
+#   "10.22.16.0/20", 
+#   "10.22.32.0/20"
+# ]
+# public_subnet_cidrs = [                     # Default: auto-generated from vpc_cidr
+#   "10.22.101.0/24",
+#   "10.22.102.0/24",
+#   "10.22.103.0/24"
+# ]
+
+# SSH Access
+# ssh_public_key = "ssh-ed25519 ..."          # Default: null (optional)
+
+# Storage Configuration
+# node_root_volume_size = 20                  # Default: 20GB for regular nodes
+# gpu_node_root_volume_size = 100             # Default: 100GB for GPU nodes
+
+# NAT Gateway Configuration
+# create_nat_gateways = true                  # Default: true
+
+# Tags
+# tags = {                                    
+#   Environment = "byoc"                      # Default: byoc
+#   Project     = "nvcf"                      # Default: nvcf
+#   ManagedBy   = "terraform"                 # Default: terraform 
+# } 
+
+# Cloudwatch Observability Stack
+enable_cloudwatch_observability = true

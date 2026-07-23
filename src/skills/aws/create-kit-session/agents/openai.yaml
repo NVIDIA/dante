@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Create Kit Session"
+  short_description: "Create a new kit streaming session"
+  default_prompt: "Use $create-kit-session to create a new kit streaming session through the kit-session-api service."
+
+policy:
+  allow_implicit_invocation: true

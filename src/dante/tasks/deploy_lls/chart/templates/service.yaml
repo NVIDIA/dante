@@ -1,0 +1,90 @@
+{{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}}
+
+{{- range $index, $pip := .Values.publicIPs }}
+---
+# Public LoadBalancer Service - Instance {{ $index }}
+# This service handles UDP traffic on port 5004 for this specific instance
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "rproxy.fullname" $ }}-public-{{ $index }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "rproxy.labels" $ | nindent 4 }}
+    component: rproxy-public
+    rproxy-instance: "{{ $index }}"
+    public-ip: {{ $pip.ip | quote }}
+  {{- if or $pip.aws $.Values.serviceAnnotations $pip.annotations }}
+  annotations:
+    {{- if $pip.aws }}
+    # AWS Load Balancer Controller annotations
+    service.beta.kubernetes.io/aws-load-balancer-type: "external"
+    service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: "ip"
+    service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
+    service.beta.kubernetes.io/aws-load-balancer-eip-allocations: {{ $pip.aws.eipAllocationId }}
+    service.beta.kubernetes.io/aws-load-balancer-subnets: {{ $pip.aws.subnet }}
+    service.beta.kubernetes.io/aws-load-balancer-target-group-attributes: preserve_client_ip.enabled=true
+    # Health check configuration (TCP)
+    service.beta.kubernetes.io/aws-load-balancer-healthcheck-protocol: TCP
+    service.beta.kubernetes.io/aws-load-balancer-healthcheck-port: {{ $.Values.service.healthCheck.port | quote }}
+    service.beta.kubernetes.io/aws-load-balancer-healthcheck-interval: "10"
+    service.beta.kubernetes.io/aws-load-balancer-healthcheck-healthy-threshold: "2"
+    service.beta.kubernetes.io/aws-load-balancer-healthcheck-unhealthy-threshold: "2"
+    {{- end }}
+    {{- /* Global service annotations (e.g., for MetalLB) */ -}}
+    {{- with $.Values.serviceAnnotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- /* Per-IP annotations (allows different IPs to have different annotations) */ -}}
+    {{- with $pip.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+spec:
+  type: LoadBalancer
+  # externalTrafficPolicy: Local preserves client source IP
+  externalTrafficPolicy: Local
+  ports:
+  - name: lls
+    port: {{ $.Values.env.lbPort }}
+    protocol: UDP
+    targetPort: {{ $.Values.env.lbPort }}
+  selector:
+    {{- include "rproxy.selectorLabels" $ | nindent 4 }}
+    rproxy-instance: "{{ $index }}"
+  sessionAffinity: None
+{{- end }}
+
+---
+# Internal Service for HTTP interface (port 8000) and UDP STUN (port 5004)
+# This service load-balances across ALL rproxy deployments
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.service.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "rproxy.labels" . | nindent 4 }}
+    app: nvcf-sbs
+    component: rproxy-internal
+spec:
+  type: {{ .Values.service.internalType }}
+  ports:
+  - name: http
+    port: 8000
+    protocol: TCP
+    targetPort: 8000
+  - name: metrics
+    port: 9090
+    protocol: TCP
+    targetPort: 9090
+  - name: stun
+    port: {{ .Values.env.lbPort }}
+    protocol: UDP
+    targetPort: {{ .Values.env.lbPort }}
+  selector:
+    {{- include "rproxy.selectorLabels" . | nindent 4 }}
+  sessionAffinity: None

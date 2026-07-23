@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Note: This app exists only to precache the NVCF extension dependencies
+[package]
+title = "Dante Kit App for Preaching Extensions"
+version = "0.0.1"
+description = ""
+keywords = []
+
+[dependencies]
+"omni.dante.app" = {}  # Application kit file
+"omni.services.livestream.nvcf" = {}  # NVCF Livestream extension for Kit < 108
+"omni.ujitso.client" = {} # Caching
+"omni.cloud.open_stage" = {}  # Nucleus Connection
+
+
+
+########################################################################################################################
+# BEGIN GENERATED PART (Remove from 'BEGIN' to 'END' to regenerate)
+########################################################################################################################
+
+# Kit SDK Version: 108.0.0+feature.221586.5941509b.gl
+
+# Version lock for all dependencies:
+[settings.app.exts]
+enabled = [
+	"omni.cloud.open_stage-1.0.11",
+	"omni.kit.livestream.app-8.1.0",
+	"omni.kit.livestream.core-8.1.0",
+	"omni.kit.livestream.messaging-1.1.1",
+	"omni.kit.livestream.webrtc-8.1.2",
+	"omni.kit.viewport.menubar.lighting-107.3.1",
+	"omni.services.core-1.9.1",
+	"omni.services.facilities.base-1.0.4",
+	"omni.services.livestream.nvcf-7.2.0",
+	"omni.services.livestream.session-8.0.2",
+	"omni.services.transport.server.base-1.1.1",
+	"omni.services.transport.server.http-1.3.1",
+	"omni.warp.core-1.9.1",
+]
+
+########################################################################################################################
+# END GENERATED PART
+########################################################################################################################

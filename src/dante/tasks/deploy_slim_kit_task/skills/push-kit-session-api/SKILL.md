@@ -1,0 +1,11 @@
+---
+name: push-kit-session-api
+description: Deprecated task-local forwarding note for push-kit-session-api; use the canonical Dante skill at src/skills/csp/push-kit-session-api.
+disable-model-invocation: true
+---
+
+# Deprecated Task-Local Skill
+
+This task-local copy is deprecated. The canonical Dante skill now lives at `src/skills/csp/push-kit-session-api`.
+
+Do not update this file with new task behavior. Update `src/skills/csp/push-kit-session-api/SKILL.md` instead so bundled skill guidance stays aligned with Dante tasks without creating a second source of truth.
