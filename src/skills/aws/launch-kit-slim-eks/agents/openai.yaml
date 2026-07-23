@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Launch Kit Slim EKS"
+  short_description: "Prep, deploy, and validate kit-slim on EKS"
+  default_prompt: "Use $launch-kit-slim-eks to set up kit-slim on EKS end to end and validate it with DANTE."
+
+policy:
+  allow_implicit_invocation: true

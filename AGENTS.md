@@ -1,0 +1,100 @@
+# Dante Agent Guide
+
+## Command Execution Defaults
+
+- Dante commands MUST set `DANTE_GLOBAL_BLOCKONEXIT=never`.
+- This requirement applies to all command types, including `execute`, `deploy`, and `destroy`.
+
+Example:
+```bash
+export DANTE_GLOBAL_BLOCKONEXIT=never
+./src/dante/dante execute -w <workflow> --workspace <workspace_path>
+```
+
+## Dry-Run Workflow Environment
+
+When running workflows locally in `dry-run` mode, set all of the following:
+
+- `DANTE_GLOBAL_BLOCKONEXIT=never` (MUST)
+- `DANTE_GLOBAL_EXECUTIONMODE=dry-run` (MUST)
+- `DANTE_TOFU_IACDIRECTORY=<repo_root>/iac` (MUST)
+
+Example:
+```bash
+export DANTE_GLOBAL_BLOCKONEXIT=never
+export DANTE_GLOBAL_EXECUTIONMODE=dry-run
+export DANTE_TOFU_IACDIRECTORY="$(pwd)/iac"
+./src/dante/dante execute -w <workflow> --workspace <workspace_path>
+```
+
+## Build, Format, Vet, and Test
+
+- Build Dante with `just dante-build` before validating non-trivial changes (SHOULD).
+- After editing Go code, run `just dante-fmt` (MUST).
+- After larger refactors, run all of the following (MUST):
+  - `just dante-build`
+  - `just dante-vet`
+  - all relevant tests
+
+## Go Conventions (`src/dante/**/*.go`)
+
+- In `Config` structs, field documentation SHOULD use `helptext:"..."` struct tags instead of per-field comments.
+- Type-level comments MAY be used above type declarations when helpful.
+- Intentional panics MUST NOT be replaced with silent returns or log-only warnings.
+
+Example:
+```go
+type Config struct {
+    Name string `yaml:"name" default:"example" helptext:"The name of the resource"`
+}
+```
+
+## `pkg` Client Usage
+
+- Task code MUST NOT call third-party CLIs/tools directly.
+- Task code MUST use internal `pkg` clients rather than shelling out to external tools.
+- New or updated `pkg` clients MUST implement explicit dry-run support.
+- Task dry-run behavior MUST flow through `pkg` clients, not custom per-task bypass logic.
+
+## Config Bool/Pointer Conventions (`**/types/*.go`)
+
+- In config structs, booleans MUST be `*bool` (not `bool`) to represent true/false/unset.
+- Every config `*bool` field MUST include a `default:"..."` tag.
+- Task-type pointers are treated as non-nil by convention; code MAY assume pointer fields are initialized before use.
+
+Example:
+```go
+type Config struct {
+    Enabled *bool `yaml:"enabled,omitempty" default:"true" helptext:"Enable feature"`
+}
+```
+
+## Task Delegation Rule (`src/dante/**/*.go`)
+
+Delegated tasks must be self-contained and independently usable.
+
+Delegated tasks SHOULD depend on:
+
+1. Their own configuration
+2. Results from non-parent tasks
+3. Global/client configuration
+
+Delegated tasks MUST NOT:
+
+- reference parent task config (`Tasks.ParentTask.*`)
+- reference parent task results (`results.ParentTask`)
+
+## Documentation Standards (`docs/pages/**/*.md`)
+
+- Task documentation SHOULD follow an Ansible-module style.
+- Documentation MUST include working examples and all parameters.
+- Parameter documentation MUST use tables.
+- New docs SHOULD follow existing documentation structure and style.
+- Markdown lists MUST be preceded by a blank line so they render correctly.
+- `.just` files SHOULD be used as a source for command examples when appropriate.
+
+## Documentation/Code Synchronization
+
+- Each task in `src/dante/tasks/` SHOULD have corresponding docs in `docs/pages/Tasks`.
+- Each client in `src/dante/clients/` SHOULD have corresponding docs in `docs/pages/Clients`.
+- Docs MUST stay aligned with behavior and API changes in code.

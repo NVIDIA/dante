@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Destroy Kit Slim EKS"
+  short_description: "Uninstall a kit-slim EKS deployment"
+  default_prompt: "Use $destroy-kit-slim-eks to uninstall the kit-slim Helm release from EKS."
+
+policy:
+  allow_implicit_invocation: true

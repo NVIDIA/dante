@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+namespace: omniverse
+image: ""
+replicas: 1
+startIndex: 1
+enableClusterIPService: true
+enableNodePortService: true
+enableEnvoyTLS: false
+tlsCert: ""
+tlsKey: ""
+extraEnv: {}
+kitMemory: 24Gi
+gpuResourceName: nvidia.com/gpu
+gpuResourceQuantity: "1"
+nodeSelector: {}
+tolerations: []
+affinity: {}

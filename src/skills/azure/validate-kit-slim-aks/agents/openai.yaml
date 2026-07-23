@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Validate Kit Slim AKS"
+  short_description: "Validate a kit-slim AKS stream with DANTE"
+  default_prompt: "Use $validate-kit-slim-aks to validate my kit-slim AKS deployment with DANTE."
+
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+global:
+  environment: "nvcf"
+  proxy:
+    host: "127.0.0.1"
+    port: 8844
+    mode: "broker"
+
+tasks:
+  start-dante-proxy:
+    host: "127.0.0.1"
+    port: 8844
+    mode: "broker"
+    broker:
+      user_signaling_address_map:
+        dante: "ws://127.0.0.1:49100"
+
+  validate-kas:
+    cookies:
+      - name: "dante-broker"
+        value: "dante"
+        path: "/"
+    latency:
+      measure: false
+      samples: 1
+    frame_capture:
+      capture_frame: true
+      capture_browsers:
+        - "chromium"
+      compare_to_golden: false
+      scene_url: "https://example.invalid/path/to/scene.usd"
+
+workflows:
+  deploy:
+    - name: start-dante-proxy
+    - name: validate-kas

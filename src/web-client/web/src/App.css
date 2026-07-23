@@ -1,0 +1,84 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#root {
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+}
+
+.card {
+  padding: 2em;
+}
+
+#video-group {
+  width: 100%;
+  height: 100%;
+}
+
+#remote-video {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  aspect-ratio: auto;
+}
+
+#stream-container {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  height: 100%;
+}
+
+#stream-video-container {
+  width: 100%;
+  height: 100%;
+}
+
+#stream-controls-container {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  padding: 20px;
+  width: 300px;
+  background-color: rgba(255,255,255, 0.8);
+  z-index: 1000;
+}
+
+.stream-control-label {
+  display: block;
+  text-align: left;
+  text-wrap: nowrap;
+}
+
+.stream-control-input {
+  display: block;
+  text-align: left;
+  width: 100%;
+  user-select: all;
+}
+
+#stream-control-buttons-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+#stream-control-buttons {
+  display: flex;
+  flex-direction: row;
+  align-items: left;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.stream-control-checkbox-container {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}

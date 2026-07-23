@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Azure VM Destroy"
+  short_description: "Capture logs and destroy tagged Azure VM session resources"
+  default_prompt: "Use $destroy-container-azure-vm to capture logs and delete the Azure resources for a session id."
+
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Delete Kit Session"
+  short_description: "Delete a kit streaming session"
+  default_prompt: "Use $delete-kit-session to delete a kit streaming session through the kit-session-api service."
+
+policy:
+  allow_implicit_invocation: true

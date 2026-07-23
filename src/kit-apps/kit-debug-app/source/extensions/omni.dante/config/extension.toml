@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+title = "Omni Dante Kit Extension"
+version = "0.0.3"  # Semantic Versionning is used: https://semver.org/
+description = "The simplest python extension example. Use it as a starting point for your extensions."
+category = "Example"  # How to categorize this in the Extension Manager
+changelog = "docs/CHANGELOG.md"
+icon = "data/icon.png"  # Icon to show in the Extension Manager
+keywords = ["kit", "example", "extension"]  # Search keywords for the Extension Manager
+preview_image = "data/preview.png"  # Preview to show in the Extension Manager
+readme  = "docs/README.md"  # Path (relative to the root) or content of readme markdown file for UI
+repository = "https://github.com/NVIDIA-Omniverse/kit-app-template"  # URL of the extension source repository
+
+
+[dependencies]
+"omni.kit.livestream.messaging" = {}
+"omni.kit.command_macro.core" = {}
+"omni.activity.ui" = {} # required to get the detailed load times per file
+
+
+[settings.exts."omni.dante"]
+# Specify a USDL URL to open on application start
+# If usd_url is not specified, or is an empty string, then a default animated cubes stage is loaded
+usd_url = ""
+enable_fps_reporting = true
+enable_command_macro = true
+enable_load_time_reporting = true
+enable_detailed_load_time_reporting = false
+enable_usd_hash_check = false
+enable_fullscreen_viewport = false
+enable_shell_exec = false
+# Forward Kit log output to the web client when enabled
+enable_log_smuggling = true
+# Output directory to save load time JSON report
+load_time_reporting_output_dir = ""
+
+
+# Main python module this extension provides, 
+# it will be publicly available as "import omni.dante"
+[[python.module]]  
+name = "omni.dante"
+
+[documentation]
+pages = [
+    "docs/Overview.md",
+    "docs/CHANGELOG.md",
+]
+
+[[test]]
+dependencies = [
+]
+
+args = [
+]

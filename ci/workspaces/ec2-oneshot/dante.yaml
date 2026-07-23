@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+global:
+  environment: "noop"
+tasks:
+  deploy-ec2:
+    name: dante-ec2-spinup
+    public_key: REPLACE_WITH_SSH_PUBLIC_KEY
+    allowed_cidrs: []
+  destroy-ec2:
+    name: dante-ec2-spinup
+    public_key: REPLACE_WITH_SSH_PUBLIC_KEY
+    allowed_cidrs: []
+workflows:
+  deploy:
+    - name: deploy-ec2
+  destroy:
+    - name: destroy-ec2

@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Exercise NemoClaw Workflows"
+  short_description: "Craft, run, validate, and benchmark DANTE NemoClaw workspaces."
+  default_prompt: "Create a DANTE workspace for NemoClaw, select an inference runtime and AIPerf profile, then run the matching containerized workflow."
