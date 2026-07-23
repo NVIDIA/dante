@@ -1,0 +1,115 @@
+# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# This app only works with versions of Kit 107 and below
+
+[package]
+title = "Omni Dante App Streaming Legacy"
+version = "0.0.1"
+description = "Configuration for streaming deployments of Omni Dante App"
+keywords = ["experience", "app", "dev", "streaming"]
+template_name = "omni.streaming_configuration"
+
+[dependencies]
+"omni.dante.app" = {}  # Application kit file
+"omni.kit.livestream.webrtc" = {}  # Livestream extension
+
+[settings.app]
+fastShutdown = true
+name = "Omni Dante App Streaming"  # Application Display Name
+ovc_deployment = true
+renderer.skipWhileMinimized = true
+renderer.resolution.height = 1080
+renderer.resolution.width = 1920
+vsync = false  # Vsync disabled by default, can be set to true for L40 or similar
+window.scaleToMonitor = true
+window.showStartup = false
+window.height = 1080
+window.width = 1920
+
+[settings]
+rtx.post.aa.op = 3
+rtx.verifyDriverVersion.enabled = false
+rtx-transient.dlssg.enabled = false  # Disable DLSS otherwise it can push the framerate above the locked limit
+
+[settings.app.extensions]
+registryEnabled = true
+supportedTargets.platform = []  # Skip checking supported platform/config when building
+
+[settings.app.exts]
+folders.'++' = [  # Search paths for extensions.
+    "${app}/../exts",
+    "${app}/../apps",
+    "${app}/../extscache"
+]
+
+[settings.app.file]
+ignoreUnsavedOnExit = true
+
+[settings.app.livestream]
+skipCapture = 1  # livestream skipCapture ON for local streaming
+webrtcEtli = true  # Only log error or critical level issues.
+
+[settings.app.rendergraph]
+maxFramesInFlight = 2
+
+[settings.app.runLoops]
+main.rateLimitEnabled = true  # Enable rate limiting on the main thread
+main.rateLimitFrequency = 60  # Lock it to 60fps
+main.rateLimitUsePrecisionSleep = true  # Use precise sleep values to ensure threads sync
+main.syncToPresent = true  # Sync with the present thread, smooths UI updates
+present.rateLimitEnabled = true  # Rate limit the present thread
+present.rateLimitFrequency = 60  # Lock it to 60fps
+present.rateLimitUsePrecisionSleep = true  # Use precise sleep values to ensure threads sync
+rendering_0.rateLimitEnabled = true  # Enable rate limiting for the rendering thread
+rendering_0.rateLimitFrequency = 60  # Lock it to 60fps
+rendering_0.rateLimitUsePrecisionSleep = true  # Use precise sleep values to ensure threads sync
+rendering_0.syncToPresent = true  # Sync with the present tread, smooths UI updates
+rendering_1.rateLimitEnabled = true  # Enable rate limiting for the rendering thread
+rendering_1.rateLimitFrequency = 60  # Lock it to 60fps
+rendering_1.rateLimitUsePrecisionSleep = true  # Use precise sleep values to ensure threads sync
+rendering_1.syncToPresent = true  # Sync with the present tread, smooths UI updates
+
+[settings.app.runLoopsGlobal]
+syncToPresent = true  # Sync everything with the present thread
+
+[settings.app.viewport]
+defaults.tickRate = 60  # Lock to 60fps[settings.app]
+
+[settings.exts."omni.kit.renderer.core"]
+present.enabled = true  # Enable the present thread
+present.presentAfterRendering = true  # Ensure the present thread waits for the rendering to complete[settings]
+
+[template]
+type = "ApplicationLayerTemplate" # Repo Template Metadata
+
+[settings.log]
+# Sets the relative path to where the log file for this application is stored.
+file = "app/out/kit.log"
+fileLogLevel = "info"
+enableStandardStreamOutput = true
+outputStreamLevel = "info"
+# Silence deprecation warnings originating from legacy carb events usage
+channels."carb*" = "warning"
+channels."carb.livestream-rtc.plugin" = "fatal"
+
+
+########################################################################################################################
+# BEGIN GENERATED PART (Remove from 'BEGIN' to 'END' to regenerate)
+########################################################################################################################
+
+# Kit SDK Version: 108.0.0+feature.221586.5941509b.gl
+
+# Version lock for all dependencies:
+[settings.app.exts]
+enabled = [
+	"omni.kit.livestream.core-8.1.0",
+	"omni.kit.livestream.messaging-1.1.1",
+	"omni.kit.livestream.webrtc-8.1.2",
+	"omni.kit.viewport.menubar.lighting-107.3.1",
+	"omni.warp.core-1.9.1",
+]
+
+########################################################################################################################
+# END GENERATED PART
+########################################################################################################################

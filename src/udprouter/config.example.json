@@ -1,0 +1,40 @@
+{
+  "udp": {
+    "listenAddr": "0.0.0.0",
+    "listenPort": 3478,
+    "publicAddr": "",
+    "numListenerThreads": 4
+  },
+  "http": {
+    "listenAddr": "127.0.0.1",
+    "listenPort": 8000,
+    "metricsPort": 9090,
+    "privateDns": "nvcf-sbs.nvcf-backend.svc.cluster.local",
+    "privateStunAddr": "nvcf-sbs.nvcf-backend.svc.cluster.local"
+  },
+  "auth": {
+    "disableAuth": false,
+    "jwtSecret": "",
+    "jwksUrl": "",
+    "jwtIssuer": "",
+    "jwtAudience": [],
+    "allowedIssuers": []
+  },
+  "binding": {
+    "backend": "memory",
+    "redisAddr": "",
+    "redisPassword": "",
+    "redisDb": 0,
+    "defaultMaxDuration": "24h",
+    "preAllocatedSessions": 100
+  },
+  "logging": {
+    "level": "info",
+    "format": "json"
+  },
+  "tuning": {
+    "bufferPoolSize": 1024,
+    "recvBufferSize": 4194304,
+    "sendBufferSize": 4194304
+  }
+}

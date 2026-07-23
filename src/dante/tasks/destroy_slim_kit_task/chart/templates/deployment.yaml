@@ -1,0 +1,101 @@
+{{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}}
+
+{{- range $i := until (int .Values.replicas) }}
+{{- $index := add (int $.Values.startIndex) $i }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "slim-kit.instanceName" (dict "index" $index) }}
+  namespace: {{ $.Values.namespace }}
+  labels:
+{{ include "slim-kit.commonLabels" (dict "index" $index) | nindent 4 }}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+{{ include "slim-kit.commonLabels" (dict "index" $index) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+{{ include "slim-kit.commonLabels" (dict "index" $index) | nindent 8 }}
+    spec:
+      imagePullSecrets:
+        - name: ngc-registry-secret
+      securityContext:
+        runAsNonRoot: false
+      runtimeClassName: nvidia
+      containers:
+        - name: envoy-sidecar
+          image: envoyproxy/envoy:v1.18-latest
+          args: ["-c", "/etc/envoy/envoy.yaml"]
+          volumeMounts:
+            - name: envoy-config
+              mountPath: /etc/envoy
+{{- if $.Values.enableEnvoyTLS }}
+            - name: envoy-tls
+              mountPath: /etc/envoy/tls
+              readOnly: true
+{{- end }}
+          ports:
+            - name: signaling
+              containerPort: 49200
+              protocol: TCP
+            - name: health
+              containerPort: 8080
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+        - name: kit-app
+          args:
+            - --merge-config=/home/ubuntu/.nvidia-omniverse/config/user_settings.toml
+            - --/structuredLog/heartbeatPeriod=60
+            - --/telemetry/pollTime=15
+          securityContext: {}
+          image: "{{ $.Values.image }}"
+          imagePullPolicy: Always
+          env:
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: USER_ID
+              value: "{{ $index }}"
+          ports:
+            - name: media
+              containerPort: 47998
+              protocol: UDP
+            - name: http
+              containerPort: 8011
+              protocol: TCP
+          resources:
+            limits:
+              cpu: "8"
+              memory: "24Gi"
+              nvidia.com/gpu: "1"
+            requests:
+              cpu: "8"
+              memory: "24Gi"
+              nvidia.com/gpu: "1"
+      volumes:
+        - name: envoy-config
+          configMap:
+            name: {{ include "slim-kit.instanceName" (dict "index" $index) }}-envoy
+{{- if $.Values.enableEnvoyTLS }}
+        - name: envoy-tls
+          secret:
+            secretName: {{ include "slim-kit.tlsSecretName" (dict "index" $index) }}
+{{- end }}
+      nodeSelector: {}
+      tolerations: []
+      affinity: {}
+---
+{{- end }}

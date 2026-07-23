@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Deploy Kit Slim EKS"
+  short_description: "Deploy the prepared kit-slim chart to EKS"
+  default_prompt: "Use $deploy-kit-slim-eks to deploy the prepared kit-slim chart to EKS."
+
+policy:
+  allow_implicit_invocation: true

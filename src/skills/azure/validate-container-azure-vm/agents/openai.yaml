@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Azure VM Validate"
+  short_description: "Validate an Azure VM stream with DANTE"
+  default_prompt: "Use $validate-container-azure-vm to validate my Azure VM deployment with DANTE and leave the web client running."
+
+policy:
+  allow_implicit_invocation: true

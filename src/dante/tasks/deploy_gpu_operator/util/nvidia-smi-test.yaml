@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nvidia-smi-test
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 60
+  template:
+    spec:
+      restartPolicy: Never
+      runtimeClassName: nvidia        # Use the NVIDIA container runtime
+      containers:
+        - name: nvidia-smi
+          image: nvidia/cuda:12.0.0-base-ubuntu22.04
+          command: ["nvidia-smi"]
+          args: ["--query-gpu=driver_version", "--format=csv,noheader"]
+          resources:
+            limits:
+              nvidia.com/gpu: 1       # Request one GPU

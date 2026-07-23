@@ -1,0 +1,72 @@
+{"kind":"exec","action":"terraform","payload":["init","-input=false","-reconfigure","-backend-config=path=/terraform.tfstate"],"task":"provision-nemoclaw-vm","attempt":1}
+{"kind":"exec","action":"terraform","payload":["apply","-input=false","-auto-approve","-no-color","-var-file","/iac/one_shots/aws/nemoclaw-vm/apply_values.tfvars.json"],"task":"provision-nemoclaw-vm","attempt":1}
+{"kind":"action","action":"aws ec2 ListInstancesByTags","payload":"{\"Tags\":{\"ManagedBy\":\"dante\",\"managed-by\":\"dante\",\"service\":\"nemoclaw\"},\"States\":[\"running\"]}","task":"provision-nemoclaw-vm","attempt":1}
+{"kind":"action","action":"aws ssm StartPortForwardingSession","payload":"{\"local_host\":\"127.0.0.1\",\"local_port\":2222,\"profile\":\"default\",\"region\":\"us-west-2\",\"remote_port\":22,\"target\":\"i-dante-dry-run-nemoclaw\"}","task":"provision-nemoclaw-vm","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"connect-nemoclaw-vm","attempt":1}
+{"kind":"action","action":"ssh local forward","payload":"{\"local\":\"127.0.0.1:18791\",\"remote\":\"127.0.0.1:18789\"}","task":"connect-nemoclaw-vm","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"connect-nemoclaw-vm","attempt":1}
+{"kind":"action","action":"ssh local forward","payload":"{\"local\":\"127.0.0.1:19121\",\"remote\":\"127.0.0.1:9119\"}","task":"connect-nemoclaw-vm","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"connect-nemoclaw-vm","attempt":1}
+{"kind":"action","action":"ssh local forward","payload":"{\"local\":\"127.0.0.1:11136\",\"remote\":\"127.0.0.1:11434\"}","task":"connect-nemoclaw-vm","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"connect-nemoclaw-vm","attempt":1}
+{"kind":"action","action":"ssh local forward","payload":"{\"local\":\"127.0.0.1:18002\",\"remote\":\"127.0.0.1:8000\"}","task":"connect-nemoclaw-vm","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"deploy-ollama","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":21365,\"script_sha256\":\"83c442c0f31be1859f7f720508567e6d406c661d3d7724d0b767ebfcc794043e\"}","task":"deploy-ollama","attempt":1}
+{"kind":"action","action":"ssh command","payload":"{\"command_bytes\":1047,\"command_sha256\":\"019c653845e4eda2b9c3a377ff0b63c610e4fb533e207a5eaebbd599dde982a8\"}","task":"deploy-ollama","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"deploy-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":91632,\"script_sha256\":\"a767bc181023fbc70b55a6ae7d4ff0822f47c89a49ddcbd0209ab3b0f8324564\"}","task":"deploy-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"validate-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":74941,\"script_sha256\":\"7f2c57514689749d0a88433f09c7c3ce0078c2dc900f60f0501fdacd74703f9c\"}","task":"validate-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh command","payload":"{\"command_bytes\":1069,\"command_sha256\":\"6686615a70222540ef3227a6059a52b418a8a424fc3913250f7105fdbbc633ed\"}","task":"validate-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"agent-eval","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":19703,\"script_sha256\":\"0f059de3dc38af7a3f213257b62b5151739966ba5e2e5e3ac35ad2d9a84e3e8c\"}","task":"agent-eval","attempt":1}
+{"kind":"action","action":"ssh command","payload":"{\"command_bytes\":1055,\"command_sha256\":\"75b456be6604512625cd6cd80e12b0dfeea9756d574296013ba1f1141c4c6440\"}","task":"agent-eval","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"aiperf","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":126853,\"script_sha256\":\"211eb28363ec24bef6d9a7c344bc0abd4e363fddf5c2e07cde7c445c9cbb8f26\"}","task":"aiperf","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"aiperf","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"archive-nemoclaw-run","attempt":1}
+{"kind":"action","action":"ssh command","payload":"{\"command_bytes\":11804,\"command_sha256\":\"5491fbc6137fa988e9623316c54ea49d886e62290802f26d38bec362e25da5b0\"}","task":"archive-nemoclaw-run","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"destroy-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":13587,\"script_sha256\":\"fecc250f493e3d35e252eb0db38aa81de59edd7cc189347e3793079dc84af8d7\"}","task":"destroy-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"destroy-ollama","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":2846,\"script_sha256\":\"fe782a57959fd36724277b916369fd07a73d4ee9313973de32342f4a170570cf\"}","task":"destroy-ollama","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"deploy-vllm","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":21916,\"script_sha256\":\"516b6af96f0553fb08fefb604f366e5c3a2030c56996bd1ae8da8748a7e2dcc2\"}","task":"deploy-vllm","attempt":1}
+{"kind":"action","action":"ssh command","payload":"{\"command_bytes\":1043,\"command_sha256\":\"e0dbc4fd5bef88c64241d52acba0e620f9df08c0ca5f6ba54ced2c85fdd9a45b\"}","task":"deploy-vllm","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"deploy-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":91667,\"script_sha256\":\"a8ed63b680caecbb770bdb0c837212f80a53f5261f6628f7c8a704298d823d31\"}","task":"deploy-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"validate-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":74941,\"script_sha256\":\"7f2c57514689749d0a88433f09c7c3ce0078c2dc900f60f0501fdacd74703f9c\"}","task":"validate-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh command","payload":"{\"command_bytes\":1069,\"command_sha256\":\"6686615a70222540ef3227a6059a52b418a8a424fc3913250f7105fdbbc633ed\"}","task":"validate-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"agent-eval","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":19739,\"script_sha256\":\"a5abc7c6507dba18b3f5c0c414e40c2583ba7fce2d77010b32ec5bdf076b86f3\"}","task":"agent-eval","attempt":1}
+{"kind":"action","action":"ssh command","payload":"{\"command_bytes\":1055,\"command_sha256\":\"75b456be6604512625cd6cd80e12b0dfeea9756d574296013ba1f1141c4c6440\"}","task":"agent-eval","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"aiperf","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":127077,\"script_sha256\":\"b5a80d868a7f75e062f6c5985a8fd0a8c60ca9bb3e81fdb8de0a0a66fb672346\"}","task":"aiperf","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"aiperf","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"archive-nemoclaw-run","attempt":1}
+{"kind":"action","action":"ssh command","payload":"{\"command_bytes\":11811,\"command_sha256\":\"1a6359cced3b1b96e1b4d04553e879dc3ca38b4bc111a898db9c0702fc1e6908\"}","task":"archive-nemoclaw-run","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"destroy-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":13587,\"script_sha256\":\"fecc250f493e3d35e252eb0db38aa81de59edd7cc189347e3793079dc84af8d7\"}","task":"destroy-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"destroy-vllm","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":2895,\"script_sha256\":\"6ff4cc83c2d3710a173a573930bbde82ae851997d7fbbc92d4ef6fd26a1a0370\"}","task":"destroy-vllm","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"deploy-nim","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":26616,\"script_sha256\":\"82cbcad7c8ab76011bf9801eebf8ff2bd43141b42621457d532dbb2237d3ab3d\"}","task":"deploy-nim","attempt":1}
+{"kind":"action","action":"ssh command","payload":"{\"command_bytes\":1041,\"command_sha256\":\"c88ab5d15d34cd295447209660b968b0c53efa88baa0330e57a4026feda6868b\"}","task":"deploy-nim","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"deploy-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":91666,\"script_sha256\":\"81ee3ea03816ca47c4088be23f4e0287947505a515307e8b0f9df7ec973d6b7d\"}","task":"deploy-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"validate-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":74941,\"script_sha256\":\"7f2c57514689749d0a88433f09c7c3ce0078c2dc900f60f0501fdacd74703f9c\"}","task":"validate-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh command","payload":"{\"command_bytes\":1069,\"command_sha256\":\"6686615a70222540ef3227a6059a52b418a8a424fc3913250f7105fdbbc633ed\"}","task":"validate-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"agent-eval","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":19735,\"script_sha256\":\"3f5d098ce32ff8752bc205a5d3f64e8eb93bf8537e06ea86fa6b07be9857ca9c\"}","task":"agent-eval","attempt":1}
+{"kind":"action","action":"ssh command","payload":"{\"command_bytes\":1055,\"command_sha256\":\"75b456be6604512625cd6cd80e12b0dfeea9756d574296013ba1f1141c4c6440\"}","task":"agent-eval","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"aiperf","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":127181,\"script_sha256\":\"40b06a6ad061a34bef9d3889d28a8f7b470d4d0a386704508aeff04dff40e770\"}","task":"aiperf","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"aiperf","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"archive-nemoclaw-run","attempt":1}
+{"kind":"action","action":"ssh command","payload":"{\"command_bytes\":11817,\"command_sha256\":\"c2b50d6a069e9b0c2c266205e3284b1598e4830935d793d8acdd0d30fbe8b76d\"}","task":"archive-nemoclaw-run","attempt":1}
+{"kind":"action","action":"ssh connect","payload":"{\"host\":\"127.0.0.1:2222\",\"port\":22,\"user\":\"ubuntu\"}","task":"destroy-nemoclaw","attempt":1}
+{"kind":"action","action":"ssh run script","payload":"{\"command\":\"bash -s\",\"script_bytes\":13587,\"script_sha256\":\"fecc250f493e3d35e252eb0db38aa81de59edd7cc189347e3793079dc84af8d7\"}","task":"destroy-nemoclaw","attempt":1}
+{"kind":"exec","action":"terraform","payload":["init","-input=false","-reconfigure","-backend-config=path=/terraform.tfstate"],"task":"deprovision-nemoclaw-vm","attempt":1}
+{"kind":"exec","action":"terraform","payload":["destroy","-input=false","-auto-approve","-no-color","-var","instance_type=g5.4xlarge","-var","name=nemoclaw-spark","-var","public_key=REPLACE_WITH_SSH_PUBLIC_KEY","-var","region=us-west-2","-var","tags={\"managed-by\":\"dante\",\"service\":\"nemoclaw\"}"],"task":"deprovision-nemoclaw-vm","attempt":1}

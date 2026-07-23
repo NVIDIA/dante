@@ -1,0 +1,2 @@
+{"kind":"exec","action":"terraform","payload":["init","-input=false","-reconfigure","-backend-config=path=/terraform.tfstate"],"task":"deploy-ec2","attempt":1}
+{"kind":"exec","action":"terraform","payload":["apply","-input=false","-auto-approve","-no-color","-var-file","/iac/one_shots/aws/test-instance/apply_values.tfvars.json"],"task":"deploy-ec2","attempt":1}

@@ -1,24 +1,35 @@
-## Security
+# Security
 
-NVIDIA is dedicated to the security and trust of our software products and services, including all source code repositories managed through our organization.
+NVIDIA is dedicated to the security and trust of its software products and
+services, including DANTE.
 
-If you need to report a security issue, please use the appropriate contact points outlined below. **Please do not report security vulnerabilities through GitHub.** If a potential security issue is inadvertently reported via a public issue or pull request, NVIDIA maintainers may limit public discussion and redirect the reporter to the appropriate private disclosure channels.
+Do not report security vulnerabilities through public GitHub issues,
+discussions, or pull requests. If a potential security issue is inadvertently
+reported publicly, NVIDIA maintainers may limit discussion and redirect the
+reporter to the private disclosure process.
 
-## Reporting Potential Security Vulnerability in an NVIDIA Product
+## Reporting a Potential Vulnerability
 
-To report a potential security vulnerability in any NVIDIA product:
-- Web: [Security Vulnerability Submission Form](https://www.nvidia.com/object/submit-security-vulnerability.html)
-- E-Mail: psirt@nvidia.com
-    - We encourage you to use the following PGP key for secure email communication: [NVIDIA public PGP Key for communication](https://www.nvidia.com/en-us/security/pgp-key)
-    - Please include the following information:
-        - Product/Driver name and version/branch that contains the vulnerability
-        - Type of vulnerability (code execution, denial of service, buffer overflow, etc.)
-        - Instructions to reproduce the vulnerability
-        - Proof-of-concept or exploit code
-        - Potential impact of the vulnerability, including how an attacker could exploit the vulnerability
+Report potential vulnerabilities to the NVIDIA Product Security Incident
+Response Team (PSIRT) using the
+[Security Vulnerability Submission Form](https://www.nvidia.com/en-us/support/submit-security-vulnerability/).
 
-While NVIDIA currently does not have a bug bounty program, we do offer acknowledgement when an externally reported security issue is addressed under our coordinated vulnerability disclosure policy. Please visit our [Product Security Incident Response Team (PSIRT)](https://www.nvidia.com/en-us/security/psirt-policies/) policies page for more information.
+Include:
+
+- The affected DANTE version, branch, or commit.
+- The vulnerability type and potential impact.
+- Reproduction instructions.
+- Proof-of-concept or exploit code, when available.
+- Relevant configuration and environment details with secrets removed.
+
+For encrypted communication, use the
+[NVIDIA public PGP key](https://www.nvidia.com/en-us/security/pgp-key).
+
+See the NVIDIA
+[PSIRT policies](https://www.nvidia.com/en-us/security/psirt-policies/) for
+coordinated vulnerability disclosure information.
 
 ## NVIDIA Product Security
 
-For all security-related concerns, please visit NVIDIA's Product Security portal at https://www.nvidia.com/en-us/security
+For NVIDIA security bulletins and additional information, visit the
+[NVIDIA Product Security portal](https://www.nvidia.com/en-us/security/).

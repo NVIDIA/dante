@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+site_name: Dante
+site_dir: public
+theme:
+  name: readthedocs
+  highlightjs: true
+  hljs_languages:
+    - "yaml"
+repo_url: https://github.com/nvidia/dante
+edit_uri: edit/main/docs/pages/docs/
+markdown_extensions:
+- admonition

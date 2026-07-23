@@ -1,0 +1,97 @@
+# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+title = "Omni Dante App Streaming"
+version = "0.0.1"
+description = "Configuration for streaming deployments of Omni Dante App"
+keywords = ["experience", "app", "dev", "streaming"]
+template_name = "omni.streaming_configuration"
+
+[dependencies]
+"omni.dante.app" = {}  # Application kit file
+"omni.kit.livestream.app" = {}  # Livestream extension
+
+[settings.app]
+fastShutdown = true
+name = "Omni Dante App Streaming"  # Application Display Name
+renderer.skipWhileMinimized = true
+renderer.resolution.height = 1080
+renderer.resolution.width = 1920
+vsync = false  # Vsync disabled by default, can be set to true for L40 or similar
+window.scaleToMonitor = true
+window.showStartup = false
+window.height = 1080
+window.width = 1920
+
+[settings]
+rtx.post.aa.op = 3
+rtx.verifyDriverVersion.enabled = false
+rtx-transient.dlssg.enabled = false  # Disable DLSS otherwise it can push the framerate above the locked limit
+exts."omni.kit.livestream.app".primaryStream.allowDynamicResize = true  # Allow dynamic resizing of the video stream
+exts."omni.kit.livestream.app".primaryStream.enableEventTracing = true  # Enable event trace logging for the stream
+exts."omni.kit.livestream.app".primaryStream.signalPort = 49100        	# TCP port for connection negotiation
+exts."omni.kit.livestream.app".primaryStream.streamPort = 47998         # UDP port for streaming media
+exts."omni.kit.livestream.app".primaryStream.streamType = "webrtc"      # Stream type (webrtc or native)
+exts."omni.kit.livestream.app".primaryStream.targetFps = 60             # Target frames per second
+# NOTE(jshrake): Disable the spectator stream functionality for now.
+# When it's enabled, dynamic resizing by the web-client doesn't appear to work correctly, need to track this down
+# [Warning] [omni.kit.livestream.webrtc.plugin] Cannot process static resize of the stream to 800x600 (likely because there are active spectator streams).
+# exts."omni.kit.livestream.app".spectatorStream.0.streamType = "webrtc"
+# exts."omni.kit.livestream.app".spectatorStream.0.signalPort = 49200
+# exts."omni.kit.livestream.app".spectatorStream.0.streamPort = 48000
+
+
+[settings.app.extensions]
+registryEnabled = true
+supportedTargets.platform = []  # Skip checking supported platform/config when building
+
+[settings.app.exts]
+folders.'++' = [  # Search paths for extensions.
+    "${app}/../exts",
+    "${app}/../apps",
+    "${app}/../extscache"
+]
+
+[settings.app.file]
+ignoreUnsavedOnExit = true
+
+[settings.log]
+# Sets the relative path to where the log file for this application is stored.
+file = "app/out/kit.log"
+fileLogLevel = "info"
+enableStandardStreamOutput = true
+outputStreamLevel = "info"
+# Silence deprecation warnings originating from legacy carb events usage
+channels."carb*" = "warning"
+channels."carb.livestream-rtc.plugin" = "fatal"
+
+
+
+########################################################################################################################
+# BEGIN GENERATED PART (Remove from 'BEGIN' to 'END' to regenerate)
+########################################################################################################################
+
+# Kit SDK Version: 110.1.0+master.267406.73574ebb.gl
+
+# Version lock for all dependencies:
+[settings.app.exts]
+enabled = [
+	"omni.kit.command_macro.core-1.6.8",
+	"omni.kit.livestream.app-10.1.0",
+	"omni.kit.livestream.core-10.0.0",
+	"omni.kit.livestream.messaging-1.2.1",
+	"omni.kit.livestream.webrtc-10.1.0",
+	"omni.kit.performance-0.3.4",
+	"omni.kit.profiler.tracy-1.2.0",
+	"omni.kit.tool.measure-200.0.7",
+	"omni.kit.viewport.menubar.lighting-107.3.2",
+	"omni.mesh_tools.libs-110.0.1",
+	"omni.scene.optimizer.core-110.0.2",
+	"omni.services.pip_archive-0.18.5",
+	"omni.warp.core-1.11.1",
+]
+
+########################################################################################################################
+# END GENERATED PART
+########################################################################################################################

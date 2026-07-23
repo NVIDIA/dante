@@ -1,0 +1,34 @@
+{{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}}
+
+{{- if .Values.enableNodePortService }}
+{{- range $i := until (int .Values.replicas) }}
+{{- $index := add (int $.Values.startIndex) $i }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "slim-kit.nodeportName" (dict "index" $index) }}
+  namespace: {{ $.Values.namespace }}
+  labels:
+{{ include "slim-kit.nodeportLabels" (dict "index" $index) | nindent 4 }}
+spec:
+  type: NodePort
+  ports:
+    - port: 80
+      protocol: UDP
+      name: media
+      targetPort: 47998
+    - port: 443
+      protocol: TCP
+      name: signaling
+      targetPort: 49200
+    - port: 8080
+      name: health
+      targetPort: 8080
+  selector:
+{{ include "slim-kit.commonLabels" (dict "index" $index) | nindent 4 }}
+---
+{{- end }}
+{{- end }}

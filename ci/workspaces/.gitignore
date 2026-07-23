@@ -1,0 +1,9 @@
+*
+!.gitignore
+!*/
+!*/README.md
+!*/dante.yaml
+!*/dante-*.yaml
+!*/credentials.sh
+!*/dante-actions.jsonl
+*/iac/

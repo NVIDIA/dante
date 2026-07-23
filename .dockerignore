@@ -1,0 +1,16 @@
+*
+!/src/dante
+!/src/skills
+!/iac
+!/install_just.sh
+!/Justfile
+!/**/Justfiles
+!/**/.Just
+!/src/report-visualizer
+!/src/web-client
+!/src/udprouter
+!/docs
+**/_backend.tf
+**/.terraform/
+**/node_modules
+.git

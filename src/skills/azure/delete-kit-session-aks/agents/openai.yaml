@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Delete Kit Session AKS"
+  short_description: "Delete a kit streaming session on AKS"
+  default_prompt: "Use $delete-kit-session-aks to delete a kit streaming session through the AKS kit-session-api service."
+
+policy:
+  allow_implicit_invocation: true

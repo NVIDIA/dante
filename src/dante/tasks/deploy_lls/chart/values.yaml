@@ -1,0 +1,121 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Default values for UDP Router helm chart
+
+# Image configuration
+image:
+  repository: your-registry.example.com/your-org/udprouter
+  tag: latest
+  pullPolicy: Always
+
+# Custom command/entrypoint override (optional)
+# Use this to run a different binary (e.g., the dante container with embedded udprouter)
+# command: ["/udprouter/udprouter"]
+# args: []
+command: []
+args: []
+
+# Security context for main container
+# Uses non-root user with all capabilities dropped
+securityContext:
+  runAsUser: 65534      # nobody user
+  runAsGroup: 65534     # nogroup
+  fsGroup: 65534
+  runAsNonRoot: true
+
+# Image pull secret name (optional)
+# If set, the deployment will reference this secret for pulling images
+imagePullSecretName: ""
+
+# Public IP configuration - REQUIRED
+# Supports multiple public IPs for multi-AZ deployment
+# Each entry creates a separate Deployment and LoadBalancer Service
+# The 'aws' block is optional - if present, AWS-specific NLB annotations are added
+publicIPs: []
+# Example (AWS with EIP):
+#   - ip: "44.236.54.121"
+#     aws:  # Optional: if present, configures AWS NLB with EIP
+#       eipAllocationId: "eipalloc-055636676c84e9660"
+#       subnet: "subnet-abc123"
+#       az: "us-west-2a"  # Optional: pin pod to this AZ
+#
+# Example (On-prem / MetalLB):
+#   - ip: "192.168.1.100"
+#     annotations:  # Optional: per-IP annotations
+#       metallb.io/loadBalancerIPs: "192.168.1.100"
+#
+# Example (simple non-AWS LoadBalancer):
+#   - ip: "203.0.113.10"
+#     # No 'aws' or 'annotations' block - creates basic LoadBalancer service
+
+# Global service annotations applied to ALL LoadBalancer services
+# Useful for on-prem load balancers like MetalLB
+serviceAnnotations: {}
+# Example (MetalLB address pool):
+#   metallb.io/address-pool: "production"
+
+# Node selector for pod placement
+nodeSelector: {}
+
+# Tolerations for pod scheduling on tainted nodes
+tolerations:
+  - key: node-group
+    operator: Equal
+    value: rpvm
+    effect: NoSchedule
+
+# Service configuration
+service:
+  name: nvcf-sbs
+  # Internal service type (ClusterIP or NodePort)
+  internalType: ClusterIP
+  # Create an ExternalName service in another namespace
+  createExternalName: false
+  externalNamespace: nvcf-backend
+  # Health check port for NLB (TCP)
+  healthCheck:
+    port: 8000
+
+# Environment configuration
+env:
+  lbPort: 5004  # UDP port for STUN/LLS traffic
+
+# Notary service configuration (for JWT validation)
+notary:
+  service: notary
+  namespace: nvcf
+  port: 8080
+
+# UDP Router logging configuration
+logging:
+  level: debug
+  format: json
+
+# Health probes
+# - liveness: Uses /v1/health (always returns OK if process is alive)
+# - readiness: Uses /v1/ready (sends UDP probe to public IP, verifies listener is working)
+probes:
+  liveness:
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 5
+    successThreshold: 1
+    failureThreshold: 3
+  readiness:
+    # Lower initial delay - the UDP probe actively verifies readiness
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    # Timeout must be > 500ms (UDP probe timeout) + network latency
+    timeoutSeconds: 2
+    successThreshold: 1
+    failureThreshold: 6
+
+# Resource limits for udprouter container (optional)
+resources: {}
+#   limits:
+#     cpu: 2
+#     memory: 4Gi
+#   requests:
+#     cpu: 1
+#     memory: 2Gi

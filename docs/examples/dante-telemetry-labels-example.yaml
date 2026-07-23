@@ -1,0 +1,97 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Example dante.yaml with comprehensive telemetry labels
+# This configuration provides label parity with PostgreSQL dashboards
+# Enables SRE to create identical Grafana dashboards in Omniverse Thanos
+
+global:
+  environment: "nvcf"
+  
+  # OpenTelemetry configuration
+  otel-collector:
+    metrics:
+      enabled: true
+      endpoint: "localhost:4317"
+      protocol: "grpc"
+      insecure: true
+      compression: "gzip"
+      timeout: "10s"
+    traces:
+      enabled: true
+      endpoint: "localhost:4317"
+      protocol: "grpc"
+      insecure: true
+      compression: "gzip"
+      timeout: "10s"
+  
+  # Telemetry labels for dashboard filtering and alerting
+  # These labels provide parity with PostgreSQL performance benchmark_session fields
+  telemetry:
+    labels:
+      # Core identification (maps to benchmark_session.ci_env)
+      ci_job_name: "dante_validation"  # Required: matches CI_JOB_NAME filter in dashboards
+      run_id: ""  # Optionally set by your automation system.
+      
+      # Stage/Scene identification (maps to benchmark_session.ci_env.DANTE_STAGE_URL)
+      stage: ""  # MUST be set for each test run - matches stage_list filter
+      
+      # Task identification (maps to dante_yaml.workflows.deploy[n].name)
+      task_name: "performance-test"  # or "validate-application", "test-reconnection"
+      workflow_name: "deploy"  # Usually "deploy"
+      
+      # Test result classification (maps to benchmark_session.omniperf_type)
+      omniperf_type: "success"  # or "fail" for failure analysis
+      
+      # Test organization (maps to benchmark_session.group_id)
+      group_id: ""  # Used for comparing test groups (empty for regular tests)
+      
+      # NVCF deployment labels (auto-populated by Dante after create-nvcf-function task)
+      # These map to dante_yaml.tasks.deploy-nvcf-function.deployment_specification
+      # DO NOT set manually - Dante adds these automatically:
+      #   nvcf_cluster: auto-set from deployment_specifications[0].clusters[0]
+      #   nvcf_instance_type: auto-set from deployment_specifications[0].instance_type
+      #   nvcf_gpu: auto-set from deployment_specifications[0].gpu
+      #   nvcf_function_id: auto-set from DeployInfra result
+      #   nvcf_version_id: auto-set from DeployInfra result
+      
+      # Additional context
+      team: "devtech"
+      hostname: ""  # Optional: for identifying test machine
+
+# Example usage in CI/CD:
+# 
+# Before running Dante, set the stage label:
+#   export DANTE_STAGE_URL="omniverse://server/path/to/scene.usd"
+#
+# Then update dante.yaml programmatically:
+#   yq eval '.global.telemetry.labels.stage = env(DANTE_STAGE_URL)' -i dante.yaml
+#   yq eval '.global.telemetry.labels.run_id = env(RUN_ID)' -i dante.yaml
+#
+# Or use environment variable substitution if supported in the future
+
+# Resulting Grafana PromQL queries (matching PostgreSQL):
+#
+# Query 1: Loading time duration filtered by stage and cluster
+#   performance_test_loading_time_duration_milliseconds{
+#     ci_job_name="dante_validation",
+#     stage=~"$stage_list",
+#     nvcf_cluster=~"$cluster",
+#     omniperf_type="success",
+#     task_name="performance-test"
+#   }
+#
+# Query 2: Stream FPS validation metrics
+#   stream_kit_reported_fps{
+#     ci_job_name="dante_validation",
+#     stage=~"$stage_list",
+#     nvcf_cluster=~"$cluster",
+#     task_name="validate-application"
+#   }
+#
+# Query 3: Reconnection test metrics
+#   test_reconnection_total_runs{
+#     ci_job_name="dante_validation",
+#     task_name="test-reconnection",
+#     omniperf_type=~"success|fail"  # Include both for failure analysis
+#   }

@@ -1,0 +1,6 @@
+dante
+kit-appstreaming**/
+dante.yaml
+!workspaces/**/dante.yaml
+output.json
+sbom_info/
