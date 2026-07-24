@@ -1,3 +1,4 @@
 _haproxy/
 tmp/
 **/.npmrc
+!web/.npmrc
