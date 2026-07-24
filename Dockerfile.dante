@@ -433,9 +433,8 @@ COPY --from=udprouter-builder /app/src/udprouter/udprouter /udprouter/udprouter
 ENV PATH="${PATH}:/udprouter"
 RUN udprouter --help || true
 
-# Copy deploy script and configuration files
-
-COPY src/dante/.env .env
+# Copy runtime skills and the container entrypoint. Environment-specific
+# configuration is supplied at runtime rather than baked into the image.
 COPY src/skills /dante/src/skills
 COPY src/dante/tasks/nemoclaw/skills /dante/src/dante/tasks/nemoclaw/skills
 ENV DANTE_SKILLS_DIR=/dante/src/skills
