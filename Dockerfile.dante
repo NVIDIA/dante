@@ -8,7 +8,7 @@
 # Scope: local workflow execution and testing, not application workload images.
 
 ##################################################
-# Stage 1: Build Report Visualizer & Web Streamer
+# Stage 1: Build Report Visualizer
 ##################################################
 FROM node:22-bookworm-slim AS node-builder
 
@@ -23,10 +23,8 @@ RUN /app/dante/install_just.sh
 RUN just install-mkdocs
 ENV PATH=$PATH:/root/.local/bin
 RUN just dante-enable-report-visualizer
-RUN just dante-enable-stream-client
 
 WORKDIR /source 
-RUN cp -r /app/dante/src/web-client/web/node_modules /source/web-client
 RUN cp -r /app/dante/src/report-visualizer/node_modules /source/report-visualizer
 
 ###############################
@@ -58,9 +56,10 @@ COPY . .
 ENV INSTALL_DIR=/bin/
 RUN /app/dante/install_just.sh
 
-# Copy report visualizer and web streamer from the node stage
+# Copy the report visualizer from the node stage. The optional web streaming
+# client depends on an artifact that is not available from the public npm
+# registry, so it is not bundled in the default public runtime image.
 COPY --from=node-builder /app/dante/src/dante/pkg/report_visualizer/build /app/dante/src/dante/pkg/report_visualizer/build
-COPY --from=node-builder /app/dante/src/dante/pkg/streamer/build/ /app/dante/src/dante/pkg/streamer/build/
 
 RUN just dante-build
 
@@ -433,9 +432,8 @@ COPY --from=udprouter-builder /app/src/udprouter/udprouter /udprouter/udprouter
 ENV PATH="${PATH}:/udprouter"
 RUN udprouter --help || true
 
-# Copy deploy script and configuration files
-
-COPY src/dante/.env .env
+# Copy runtime skills and the container entrypoint. Environment-specific
+# configuration is supplied at runtime rather than baked into the image.
 COPY src/skills /dante/src/skills
 COPY src/dante/tasks/nemoclaw/skills /dante/src/dante/tasks/nemoclaw/skills
 ENV DANTE_SKILLS_DIR=/dante/src/skills
