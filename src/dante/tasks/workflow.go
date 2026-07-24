@@ -45,6 +45,13 @@ import (
 	destroy_storage_api_discovery "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_discovery/types"
 	destroy_storage_api_storage "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_storage/types"
 	destroy_ucc "github.com/nvidia/dante/src/dante/tasks/destroy_ucc/types"
+	configure_nico "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico/types"
+	deploy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_core/types"
+	deploy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_flow/types"
+	deploy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites/types"
+	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest/types"
+	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent/types"
+	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy/types"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config/types"
 	get_kube_logs "github.com/nvidia/dante/src/dante/tasks/get_kube_logs/types"
@@ -126,6 +133,13 @@ type TasksConfig struct {
 	DestroyStorageApiDiscovery     destroy_storage_api_discovery.Config     `yaml:"destroy-storage-api-discovery"`
 	DestroyStorageApiStorage       destroy_storage_api_storage.Config       `yaml:"destroy-storage-api-storage"`
 	DestroyUcc                     destroy_ucc.Config                       `yaml:"destroy-ucc"`
+	ConfigureNico                  configure_nico.Config                    `yaml:"configure-nico"`
+	DeployNicoCore                 deploy_nico_core.Config                  `yaml:"deploy-nico-core"`
+	DeployNicoFlow                 deploy_nico_flow.Config                  `yaml:"deploy-nico-flow"`
+	DeployNicoPrerequisites        deploy_nico_prerequisites.Config         `yaml:"deploy-nico-prerequisites"`
+	DeployNicoRest                 deploy_nico_rest.Config                  `yaml:"deploy-nico-rest"`
+	DeployNicoSiteAgent            deploy_nico_site_agent.Config            `yaml:"deploy-nico-site-agent"`
+	ValidateNico                   validate_nico.Config                     `yaml:"validate-nico"`
 	Dummy                          dummy.Config                             `yaml:"dummy"`
 	GetKubeConfig                  get_kube_config.Config                   `yaml:"get-kube-config"`
 	GetKubeLogs                    get_kube_logs.Config                     `yaml:"get-kube-logs"`
@@ -207,6 +221,13 @@ type WorkflowResults struct {
 	DestroyStorageApiDiscovery     *destroy_storage_api_discovery.Result     `yaml:"destroy-storage-api-discovery"`
 	DestroyStorageApiStorage       *destroy_storage_api_storage.Result       `yaml:"destroy-storage-api-storage"`
 	DestroyUcc                     *destroy_ucc.Result                       `yaml:"destroy-ucc"`
+	ConfigureNico                  *configure_nico.Result                    `yaml:"configure-nico"`
+	DeployNicoCore                 *deploy_nico_core.Result                  `yaml:"deploy-nico-core"`
+	DeployNicoFlow                 *deploy_nico_flow.Result                  `yaml:"deploy-nico-flow"`
+	DeployNicoPrerequisites        *deploy_nico_prerequisites.Result         `yaml:"deploy-nico-prerequisites"`
+	DeployNicoRest                 *deploy_nico_rest.Result                  `yaml:"deploy-nico-rest"`
+	DeployNicoSiteAgent            *deploy_nico_site_agent.Result            `yaml:"deploy-nico-site-agent"`
+	ValidateNico                   *validate_nico.Result                     `yaml:"validate-nico"`
 	Dummy                          *dummy.Result                             `yaml:"dummy"`
 	GetKubeConfig                  *get_kube_config.Result                   `yaml:"get-kube-config"`
 	GetKubeLogs                    *get_kube_logs.Result                     `yaml:"get-kube-logs"`

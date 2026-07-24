@@ -1,0 +1,228 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package nico
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
+	"github.com/nvidia/dante/src/dante/pkg/helm"
+	"github.com/nvidia/dante/src/dante/pkg/kubectl"
+	"github.com/nvidia/dante/src/dante/pkg/log"
+)
+
+// Client owns all third-party tool usage for the DSX NICo tasks.
+type Client struct {
+	kubeconfigPath string
+}
+
+// NewClient creates a NICo client bound to one Kubernetes cluster.
+func NewClient(kubeconfigPath string) Client {
+	return Client{kubeconfigPath: kubeconfigPath}
+}
+
+// Configure validates the checkout and resolves the conventional site values files.
+func (c Client) Configure(req ConfigureRequest) (ConfigureResult, error) {
+	result := ConfigureResult{}
+	root, err := filepath.Abs(strings.TrimSpace(req.SourcePath))
+	if err != nil {
+		return result, fmt.Errorf("resolve NICo source path: %w", err)
+	}
+	if info, statErr := os.Stat(root); statErr != nil || !info.IsDir() {
+		return result, fmt.Errorf("NICo source path is not a directory: %s", root)
+	}
+	if _, err := os.Stat(filepath.Join(root, "helm", "Chart.yaml")); err != nil {
+		return result, fmt.Errorf("NICo source path does not contain helm/Chart.yaml: %s", root)
+	}
+
+	configDir := strings.TrimSpace(req.ConfigDirectory)
+	if configDir == "" {
+		configDir = filepath.Join(root, "helm-prereqs", "values")
+	} else if !filepath.IsAbs(configDir) {
+		configDir = filepath.Join(root, configDir)
+	}
+
+	result = ConfigureResult{
+		SourcePath: root,
+		Paths: ConfigPaths{
+			Prerequisites: filepath.Join(filepath.Dir(configDir), "values.yaml"),
+			Core:          filepath.Join(configDir, "nico-core.yaml"),
+			REST:          filepath.Join(configDir, "nico-rest.yaml"),
+			Flow:          filepath.Join(root, "helm", "charts", "nico-flow", "values.yaml"),
+			SiteAgent:     filepath.Join(configDir, "nico-site-agent.yaml"),
+			MetalLB:       filepath.Join(configDir, "metallb-config.yaml"),
+		},
+	}
+
+	if req.RequireAll {
+		for name, path := range map[string]string{
+			"prerequisites": result.Paths.Prerequisites,
+			"core":          result.Paths.Core,
+			"rest":          result.Paths.REST,
+			"flow":          result.Paths.Flow,
+			"site-agent":    result.Paths.SiteAgent,
+			"metallb":       result.Paths.MetalLB,
+		} {
+			if _, err := os.Stat(path); err != nil {
+				return ConfigureResult{}, fmt.Errorf("NICo %s configuration not found: %s", name, path)
+			}
+		}
+	}
+
+	return result, nil
+}
+
+// DeployPrerequisites runs the upstream prerequisites-only installation path.
+// The upstream script remains authoritative for PKI, Vault, PostgreSQL, and
+// External Secrets ordering. DANTE's exec wrapper makes this operation a
+// recorded no-op in dry-run mode.
+func (c Client) DeployPrerequisites(req PrerequisitesRequest) (PhaseResult, error) {
+	root, err := filepath.Abs(strings.TrimSpace(req.SourcePath))
+	if err != nil {
+		return PhaseResult{}, fmt.Errorf("resolve NICo source path: %w", err)
+	}
+	script := filepath.Join(root, "helm-prereqs", "setup.sh")
+	if _, err := os.Stat(script); err != nil {
+		return PhaseResult{}, fmt.Errorf("NICo prerequisites installer not found: %s", script)
+	}
+
+	args := []string{script, "-y", "--skip-core", "--skip-rest"}
+	args = append(args, req.ExtraArgs...)
+	cmd := dante_exec.Command("bash", args...)
+	cmd.Dir = filepath.Dir(script)
+	cmd.Env = filteredEnvironment(true)
+	if c.kubeconfigPath != "" {
+		cmd.Env = append(cmd.Env, "KUBECONFIG="+c.kubeconfigPath)
+	}
+	keys := make([]string, 0, len(req.Environment))
+	for key := range req.Environment {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		value := req.Environment[key]
+		if dante_exec.DefaultExecMode == "dry-run" && isSensitiveEnvironmentKey(key) {
+			value = "DRY_RUN_REDACTED"
+		}
+		cmd.Env = append(cmd.Env, key+"="+value)
+	}
+	cmd.Stdout = log.StdoutStream()
+	cmd.Stderr = log.StderrStream()
+	if err := cmd.Run(); err != nil {
+		return PhaseResult{}, fmt.Errorf("deploy NICo prerequisites: %w", err)
+	}
+
+	return PhaseResult{Phase: "prerequisites", Managed: true}, nil
+}
+
+// DeployChart performs an idempotent Helm install-or-upgrade.
+func (c Client) DeployChart(req ChartRequest) (PhaseResult, error) {
+	chartPath, err := filepath.Abs(strings.TrimSpace(req.ChartPath))
+	if err != nil {
+		return PhaseResult{}, fmt.Errorf("resolve NICo chart path: %w", err)
+	}
+	if _, err := os.Stat(filepath.Join(chartPath, "Chart.yaml")); err != nil {
+		return PhaseResult{}, fmt.Errorf("NICo chart does not contain Chart.yaml: %s", chartPath)
+	}
+	valuesPath := strings.TrimSpace(req.ValuesPath)
+	if valuesPath != "" {
+		valuesPath, err = filepath.Abs(valuesPath)
+		if err != nil {
+			return PhaseResult{}, fmt.Errorf("resolve NICo values path: %w", err)
+		}
+		if _, err := os.Stat(valuesPath); err != nil {
+			return PhaseResult{}, fmt.Errorf("NICo values file not found: %s", valuesPath)
+		}
+	}
+
+	h := helm.NewClient(helm.WithConfigPath(c.kubeconfigPath))
+	if err := h.Install(helm.InstallRequest{
+		Name:           req.Name,
+		RepoPath:       chartPath,
+		Namespace:      req.Namespace,
+		Version:        req.Version,
+		ValuesPath:     valuesPath,
+		Values:         req.Values,
+		Wait:           req.Wait,
+		WaitJobs:       req.WaitJobs,
+		TimeoutSeconds: req.TimeoutSeconds,
+	}); err != nil {
+		return PhaseResult{}, err
+	}
+
+	return PhaseResult{
+		Phase:      req.Name,
+		Release:    req.Name,
+		Namespace:  req.Namespace,
+		ChartPath:  chartPath,
+		ValuesPath: valuesPath,
+		Managed:    true,
+	}, nil
+}
+
+// Validate checks that required NICo namespaces contain pods. It deliberately
+// returns structured results so deeper API, DNS, NTP, and machine gates can be
+// added without changing the task contract.
+func (c Client) Validate(req ValidationRequest) (ValidationResult, error) {
+	k, err := kubectl.NewClient(kubectl.WithConfigPath(c.kubeconfigPath))
+	if err != nil {
+		return ValidationResult{}, err
+	}
+	result := ValidationResult{Passed: true, Namespaces: make([]NamespaceResult, 0, len(req.Namespaces))}
+	for _, check := range req.Namespaces {
+		pods, listErr := k.ListPods(check.Name)
+		nsResult := NamespaceResult{Name: check.Name, PodCount: len(pods)}
+		switch {
+		case listErr != nil:
+			nsResult.Message = listErr.Error()
+			nsResult.Passed = !check.Required
+		case len(pods) == 0:
+			nsResult.Message = "no pods found"
+			nsResult.Passed = !check.Required
+		default:
+			for _, pod := range pods {
+				status, statusErr := k.GetPodStatus(check.Name, pod.Metadata.Name)
+				if statusErr == nil && status == "Running" {
+					nsResult.ReadyPodCount++
+				}
+			}
+			nsResult.Passed = nsResult.ReadyPodCount == nsResult.PodCount || !check.Required
+			nsResult.Message = fmt.Sprintf("%d/%d pod(s) running", nsResult.ReadyPodCount, nsResult.PodCount)
+		}
+		if !nsResult.Passed {
+			result.Passed = false
+		}
+		result.Namespaces = append(result.Namespaces, nsResult)
+	}
+	return result, nil
+}
+
+// RunHealthCheck executes NICo's authoritative cross-component health check.
+// DANTE's exec wrapper records the operation without touching the cluster in dry-run.
+func (c Client) RunHealthCheck(sourcePath string) error {
+	root, err := filepath.Abs(strings.TrimSpace(sourcePath))
+	if err != nil {
+		return fmt.Errorf("resolve NICo source path: %w", err)
+	}
+	script := filepath.Join(root, "helm-prereqs", "health-check.sh")
+	if _, err := os.Stat(script); err != nil {
+		return fmt.Errorf("NICo health check not found: %s", script)
+	}
+	cmd := dante_exec.Command("bash", script)
+	cmd.Dir = filepath.Dir(script)
+	cmd.Env = filteredEnvironment(false)
+	if c.kubeconfigPath != "" {
+		cmd.Env = append(cmd.Env, "KUBECONFIG="+c.kubeconfigPath)
+	}
+	cmd.Stdout = log.StdoutStream()
+	cmd.Stderr = log.StderrStream()
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("run NICo health check: %w", err)
+	}
+	return nil
+}

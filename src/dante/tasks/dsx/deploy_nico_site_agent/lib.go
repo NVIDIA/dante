@@ -1,0 +1,86 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package deploy_nico_site_agent
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/nico"
+	"github.com/nvidia/dante/src/dante/tasks"
+	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent/types"
+	shared "github.com/nvidia/dante/src/dante/tasks/dsx/nico_chart"
+)
+
+const (
+	TaskName    = "deploy-nico-site-agent"
+	Description = "Installs or upgrades the NICo REST site-agent Helm release"
+)
+
+type Task struct {
+	conf         types.Config
+	workflowConf tasks.WorkflowConfig
+}
+
+func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
+	return &Task{conf: c.Tasks.DeployNicoSiteAgent, workflowConf: c}, nil
+}
+func (t Task) GetName() string { return TaskName }
+
+func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
+	if t.conf.Skip != nil && *t.conf.Skip {
+		log.Notice("deploy-nico-site-agent skipped")
+		return r, nil
+	}
+	source, values := t.conf.SourcePath, t.conf.ValuesPath
+	if r.ConfigureNico != nil {
+		if source == "" {
+			source = r.ConfigureNico.SourcePath
+		}
+		if values == "" {
+			values = r.ConfigureNico.SiteAgent
+		}
+	}
+	conf := t.conf
+	conf.Config.ValuesPath = values
+	client := nico.NewClient(t.workflowConf.GetKubeConfig(r))
+	chartPath := conf.ChartPath
+	if chartPath == "" {
+		chartPath = filepath.Join(source, "helm", "rest", "nico-rest-site-agent")
+	}
+	prerequisitesPath := filepath.Join(source, "helm-prereqs", "values.yaml")
+	if r.ConfigureNico != nil && r.ConfigureNico.Prerequisites != "" {
+		prerequisitesPath = r.ConfigureNico.Prerequisites
+	}
+	siteUUID := conf.SiteUUID
+	manage := conf.Manage == nil || *conf.Manage
+	if manage && (conf.PrepareDependencies == nil || *conf.PrepareDependencies) {
+		prepared, err := client.PrepareSiteAgent(nico.SiteAgentPreparationRequest{
+			SourcePath: source, ChartPath: chartPath, ValuesPath: values, PrerequisitesPath: prerequisitesPath,
+			SiteUUID: conf.SiteUUID, SiteName: conf.SiteName, Organization: conf.Organization,
+		})
+		if err != nil {
+			return r, err
+		}
+		siteUUID = prepared.SiteUUID
+	}
+	if manage && siteUUID == "" {
+		return r, fmt.Errorf("deploy-nico-site-agent requires site_uuid when prepare_dependencies is false")
+	}
+	if conf.Values == nil {
+		conf.Values = map[string]any{}
+	}
+	conf.Values["envConfig.CLUSTER_ID"] = siteUUID
+	conf.Values["envConfig.TEMPORAL_SUBSCRIBE_NAMESPACE"] = siteUUID
+	conf.Values["envConfig.TEMPORAL_SUBSCRIBE_QUEUE"] = "site"
+	flowEnabled := conf.FlowEnabled == nil || *conf.FlowEnabled
+	conf.Values["envConfig.FLOW_GRPC_ENABLED"] = flowEnabled
+	result, err := shared.Deploy(client, conf.Config, source, values, shared.Defaults{Phase: TaskName, RelativeChart: "helm/rest/nico-rest-site-agent", Release: "nico-rest-site-agent", Namespace: "nico-rest"})
+	if err != nil {
+		return r, err
+	}
+	r.DeployNicoSiteAgent = &types.Result{Result: result, SiteUUID: siteUUID}
+	return r, nil
+}

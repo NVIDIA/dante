@@ -1,0 +1,58 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package deploy_nico_prerequisites
+
+import (
+	"fmt"
+
+	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/nico"
+	"github.com/nvidia/dante/src/dante/tasks"
+	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites/types"
+)
+
+const (
+	TaskName    = "deploy-nico-prerequisites"
+	Description = "Deploys or reuses the ordered storage, PostgreSQL, MetalLB, PKI, Vault, and External Secrets prerequisites for NICo"
+)
+
+type Task struct {
+	conf         types.Config
+	workflowConf tasks.WorkflowConfig
+}
+
+func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
+	return &Task{conf: c.Tasks.DeployNicoPrerequisites, workflowConf: c}, nil
+}
+
+func (t Task) GetName() string { return TaskName }
+
+func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
+	if t.conf.Skip != nil && *t.conf.Skip {
+		log.Notice("deploy-nico-prerequisites skipped")
+		return r, nil
+	}
+	sourcePath := t.conf.SourcePath
+	if sourcePath == "" && r.ConfigureNico != nil {
+		sourcePath = r.ConfigureNico.SourcePath
+	}
+	if sourcePath == "" {
+		return r, fmt.Errorf("deploy-nico-prerequisites requires source_path or configure-nico results")
+	}
+	manage := t.conf.Manage == nil || *t.conf.Manage
+	if manage {
+		_, err := nico.NewClient(t.workflowConf.GetKubeConfig(r)).DeployPrerequisites(nico.PrerequisitesRequest{
+			SourcePath:  sourcePath,
+			Environment: t.conf.Environment,
+			ExtraArgs:   t.conf.ExtraArgs,
+		})
+		if err != nil {
+			return r, err
+		}
+	} else {
+		log.Notice("Reusing DSX-managed NICo prerequisites")
+	}
+	r.DeployNicoPrerequisites = &types.Result{SourcePath: sourcePath, Managed: manage}
+	return r, nil
+}

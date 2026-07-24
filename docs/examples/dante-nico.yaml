@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+global:
+  environment: generic-k8s
+  exec_mode: dry-run
+  block_on_exit: never
+
+k8s:
+  kubeconfig_path: ./kubeconfig.yaml
+
+tasks:
+  configure-nico:
+    source_path: ./infra-controller
+    config_directory: ./infra-controller/helm-prereqs/values
+
+  # Set manage=false when DSX already owns storage, PostgreSQL, MetalLB,
+  # cert-manager, Vault, and External Secrets.
+  deploy-nico-prerequisites:
+    manage: false
+
+  deploy-nico-core:
+    values:
+      global.image.repository: REPLACE_WITH_REGISTRY/nvmetal-carbide
+      global.image.tag: REPLACE_WITH_NICO_CORE_TAG
+  deploy-nico-rest:
+    bootstrap_dependencies: true
+    keycloak_enabled: true
+    values:
+      global.image.repository: REPLACE_WITH_REGISTRY
+      global.image.tag: REPLACE_WITH_NICO_REST_TAG
+
+  deploy-nico-flow:
+    prepare_dependencies: true
+    values:
+      global.image.repository: REPLACE_WITH_REGISTRY
+      global.image.tag: REPLACE_WITH_NICO_REST_TAG
+
+  deploy-nico-site-agent:
+    prepare_dependencies: true
+    site_name: REPLACE_WITH_SITE_NAME
+    flow_enabled: true
+    values:
+      global.image.repository: REPLACE_WITH_REGISTRY
+      global.image.tag: REPLACE_WITH_NICO_REST_TAG
+
+  validate-nico:
+    namespaces:
+      - name: postgres
+      - name: temporal
+      - name: nico-system
+      - name: nico-rest
+      - name: flow
+
+workflows:
+  configure-nico:
+    - name: configure-nico
+
+  deploy-nico:
+    - name: configure-nico
+    - name: deploy-nico-prerequisites
+    - name: deploy-nico-core
+    - name: deploy-nico-rest
+    - name: deploy-nico-flow
+    - name: deploy-nico-site-agent
+
+  validate-nico:
+    - name: validate-nico
+
+  deploy-and-validate-nico:
+    - name: configure-nico
+    - name: deploy-nico-prerequisites
+    - name: deploy-nico-core
+    - name: deploy-nico-rest
+    - name: deploy-nico-flow
+    - name: deploy-nico-site-agent
+    - name: validate-nico

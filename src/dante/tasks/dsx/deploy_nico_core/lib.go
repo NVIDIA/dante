@@ -1,0 +1,51 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package deploy_nico_core
+
+import (
+	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/nico"
+	"github.com/nvidia/dante/src/dante/tasks"
+	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_core/types"
+	shared "github.com/nvidia/dante/src/dante/tasks/dsx/nico_chart"
+)
+
+const (
+	TaskName    = "deploy-nico-core"
+	Description = "Installs or upgrades the NICo Core Helm release"
+)
+
+type Task struct {
+	conf         types.Config
+	workflowConf tasks.WorkflowConfig
+}
+
+func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
+	return &Task{conf: c.Tasks.DeployNicoCore, workflowConf: c}, nil
+}
+func (t Task) GetName() string { return TaskName }
+
+func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
+	if t.conf.Skip != nil && *t.conf.Skip {
+		log.Notice("deploy-nico-core skipped")
+		return r, nil
+	}
+	source, values := t.conf.SourcePath, t.conf.ValuesPath
+	if r.ConfigureNico != nil {
+		if source == "" {
+			source = r.ConfigureNico.SourcePath
+		}
+		if values == "" {
+			values = r.ConfigureNico.Core
+		}
+	}
+	conf := t.conf
+	conf.ValuesPath = values
+	result, err := shared.Deploy(nico.NewClient(t.workflowConf.GetKubeConfig(r)), conf, source, values, shared.Defaults{Phase: TaskName, RelativeChart: "helm", Release: "nico", Namespace: "nico-system"})
+	if err != nil {
+		return r, err
+	}
+	r.DeployNicoCore = &result
+	return r, nil
+}

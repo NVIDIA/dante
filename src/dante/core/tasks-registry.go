@@ -46,6 +46,13 @@ import (
 	destroy_storage_api_discovery "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_discovery"
 	destroy_storage_api_storage "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_storage"
 	destroy_ucc "github.com/nvidia/dante/src/dante/tasks/destroy_ucc"
+	configure_nico "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico"
+	deploy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_core"
+	deploy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_flow"
+	deploy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites"
+	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest"
+	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent"
+	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config"
 	get_kube_logs "github.com/nvidia/dante/src/dante/tasks/get_kube_logs"
@@ -169,6 +176,20 @@ var (
 		"destroy-storage-api-storage": destroy_storage_api_storage.InitTask,
 		// destroy_ucc.InitTask located at tasks/destroy_ucc/lib.go:29:1,
 		"destroy-ucc": destroy_ucc.InitTask,
+		// configure_nico.InitTask located at tasks/dsx/configure_nico/lib.go:22:1,
+		"configure-nico": configure_nico.InitTask,
+		// deploy_nico_core.InitTask located at tasks/dsx/deploy_nico_core/lib.go:24:1,
+		"deploy-nico-core": deploy_nico_core.InitTask,
+		// deploy_nico_flow.InitTask located at tasks/dsx/deploy_nico_flow/lib.go:26:1,
+		"deploy-nico-flow": deploy_nico_flow.InitTask,
+		// deploy_nico_prerequisites.InitTask located at tasks/dsx/deploy_nico_prerequisites/lib.go:25:1,
+		"deploy-nico-prerequisites": deploy_nico_prerequisites.InitTask,
+		// deploy_nico_rest.InitTask located at tasks/dsx/deploy_nico_rest/lib.go:24:1,
+		"deploy-nico-rest": deploy_nico_rest.InitTask,
+		// deploy_nico_site_agent.InitTask located at tasks/dsx/deploy_nico_site_agent/lib.go:27:1,
+		"deploy-nico-site-agent": deploy_nico_site_agent.InitTask,
+		// validate_nico.InitTask located at tasks/dsx/validate_nico/lib.go:25:1,
+		"validate-nico": validate_nico.InitTask,
 		// dummy.InitTask located at tasks/dummy/lib.go:26:1,
 		"dummy": dummy.InitTask,
 		// get_kube_config.InitTask located at tasks/get_kube_config/lib.go:25:1,

@@ -229,10 +229,16 @@ The `tasks` section contains configuration for individual tasks that can be exec
 | Agent Eval | `agent-eval` | Run deterministic task-efficacy scenarios against OpenClaw, Hermes, or direct provider endpoints |
 | AIPerf | `aiperf` | Benchmark OpenAI-compatible NemoClaw runtime endpoints and publish normalized metrics to the visualizer |
 | Archive NemoClaw Run | `archive-nemoclaw-run` | Create a self-contained NemoClaw run evidence bundle with completeness and redaction checks |
+| Configure NICo | `configure-nico` | Resolve and validate the unified NICo checkout and component values files |
 | Validate Nemo Deep Code | `validate-nemo-deep-code` | Validate NemoClaw's Deep Code Agent through the `dcode` CLI inside the OpenShell sandbox |
 | CSP Diff | `csp-diff` | Compare cloud service provider configurations |
 | Deploy Infrastructure | `setup-infra` | Deploy cloud infrastructure |
 | Deploy Kubernetes | `deploy-k8s` | Deploy Kubernetes clusters |
+| Deploy NICo Prerequisites | `deploy-nico-prerequisites` | Install or reuse common NICo cluster prerequisites |
+| Deploy NICo Core | `deploy-nico-core` | Install or upgrade the NICo Core Helm release |
+| Deploy NICo REST | `deploy-nico-rest` | Install or upgrade the NICo REST Helm release |
+| Deploy NICo Flow | `deploy-nico-flow` | Install or upgrade the NICo Flow Helm release |
+| Deploy NICo Site Agent | `deploy-nico-site-agent` | Install or upgrade the NICo site-agent Helm release |
 | Deploy OpenShell | `deploy-openshell` | Install OpenShell binaries where NemoClaw expects them |
 | Deploy NemoClaw | `deploy-nemoclaw` | Install NemoClaw on a DGX Spark or provisioned GPU VM over SSH |
 | Deploy NIM | `deploy-nim` | Run NVIDIA NIM as a Docker-hosted OpenAI-compatible local inference provider for OpenClaw |
@@ -252,6 +258,7 @@ The `tasks` section contains configuration for individual tasks that can be exec
 | Remove Infrastructure | `remove-infra` | Remove cloud infrastructure |
 | Deprovision NemoClaw VM | `deprovision-nemoclaw-vm` | Remove an AWS GPU VM created for NemoClaw |
 | Validate NemoClaw | `validate-nemoclaw` | Run Dante post-install validation independently from raw NemoClaw deploy |
+| Validate NICo | `validate-nico` | Validate NICo namespace presence and pod readiness |
 | Terraform Apply | `terraform-apply` | Apply Terraform configurations |
 | Terraform Destroy | `terraform-destroy` | Destroy Terraform-managed resources |
 | Test Streaming Network | `test-streaming-network` | Test network connectivity for streaming |
