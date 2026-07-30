@@ -1,0 +1,107 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+global:
+  environment: microk8s
+  exec_mode: standard
+  dry_run_action_log_enabled: false
+  block_on_exit: never
+  logging:
+    level: debug
+    structured: false
+    stream_capture_max_bytes: 268435456
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+    theme: light
+  streamer:
+    enabled: false
+  reporter:
+    output_mode: file
+    file:
+      directory: engine/
+
+k8s:
+  kubeconfig_path: /home/devtech1/.kube/config
+
+ssh:
+  ip_address: spark-devtech1
+  user: ""
+  ssh_key_path: ""
+  password: ""
+
+tasks:
+  destroy-nico-site-agent:
+    confirm: true
+    wait_timeout_seconds: 300
+    max_retries: 3
+    retry_duration: 15s
+
+  destroy-nico-flow:
+    confirm: true
+    wait_timeout_seconds: 300
+    max_retries: 3
+    retry_duration: 15s
+
+  destroy-nico-rest:
+    confirm: true
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    wait_timeout_seconds: 300
+    max_retries: 3
+    retry_duration: 15s
+
+  destroy-nico-core:
+    confirm: true
+    wait_timeout_seconds: 300
+    max_retries: 3
+    retry_duration: 15s
+
+  destroy-nico-prerequisites:
+    confirm: true
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    max_retries: 3
+    retry_duration: 15s
+
+  destroy-nico-lab:
+    skip: false
+    confirm: true
+    clean_nico: false
+    source_path: /home/devtech1/nico/infra-controller-fork
+    lab_source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    uninstall_k3s: false
+    remove_registry: false
+    max_retries: 3
+    retry_duration: 15s
+
+  destroy-nico-microk8s:
+    confirm: true
+    reset: true
+    remove_snap: false
+    max_retries: 3
+    retry_duration: 15s
+
+  destroy-nico-registry:
+    confirm: true
+    name: nico-registry
+    data_volume: nico-registry-data
+    remove_data_volume: true
+    max_retries: 3
+    retry_duration: 15s
+
+  analyze-nico-run:
+    title: NICo MicroK8s Spark Destroy
+    include_system_snapshot: true
+    registry_name: nico-registry
+
+workflows:
+  destroy-nico-microk8s-spark:
+    - destroy-nico-site-agent
+    - destroy-nico-flow
+    - destroy-nico-rest
+    - destroy-nico-core
+    - destroy-nico-prerequisites
+    - destroy-nico-lab
+    - destroy-nico-microk8s
+    - destroy-nico-registry
+    - analyze-nico-run

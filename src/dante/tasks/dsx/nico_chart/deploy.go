@@ -14,10 +14,12 @@ import (
 
 // Defaults identifies the upstream chart and release boundary for a task.
 type Defaults struct {
-	Phase         string
-	RelativeChart string
-	Release       string
-	Namespace     string
+	Phase              string
+	RelativeChart      string
+	RelativeValues     string
+	Release            string
+	Namespace          string
+	RequiredNamespaces []string
 }
 
 // Deploy resolves task overrides and performs one install-or-upgrade.
@@ -40,6 +42,9 @@ func DeployWith(client nico.Client, conf nico_types.Config, sourcePath, configur
 	if valuesPath == "" {
 		valuesPath = configuredValues
 	}
+	if valuesPath == "" && defaults.RelativeValues != "" {
+		valuesPath = filepath.Join(sourcePath, filepath.FromSlash(defaults.RelativeValues))
+	}
 	release := conf.ReleaseName
 	if release == "" {
 		release = defaults.Release
@@ -57,7 +62,7 @@ func DeployWith(client nico.Client, conf nico_types.Config, sourcePath, configur
 	deployed, err := deploy(nico.ChartRequest{
 		Name: release, ChartPath: chartPath, Namespace: namespace, Version: conf.Version,
 		ValuesPath: valuesPath, Values: conf.Values, Wait: wait, WaitJobs: waitJobs,
-		TimeoutSeconds: conf.TimeoutSeconds,
+		RequiredNamespaces: defaults.RequiredNamespaces, TimeoutSeconds: conf.TimeoutSeconds,
 	})
 	if err != nil {
 		return nico_types.Result{}, err

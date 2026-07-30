@@ -274,10 +274,11 @@ type BrokerProxy struct {
 type GlobalConfig struct {
 	Logging LogConfig `yaml:"logging"`
 
-	ExecutionMode    string `yaml:"exec_mode" default:"standard" helptext:"The ExecMode for Dante controls calls to 3rd parties. Valid values are 'standard' or 'dry-run'. 'record' is deprecated and treated as 'dry-run'. In dry-run mode, Dante does not mutate external systems and writes a JSONL action log."`
-	ExecutionFile    string `yaml:"-" envconfig:"-" default:"dante-actions.jsonl" path:"true" helptext:"Path to the dry-run JSONL action log file."`
-	ExitOnSuggestion *bool  `yaml:"exit_on_suggestion" default:"true" helptext:"If true, Dante exits when configuration suggestions are found. Set false to continue execution (useful for dry-run action logging with incomplete configs)."`
-	WorkspaceDir     string `yaml:"-" envconfig:"-" helptext:"The workspace directory path, set internally for report path resolution"`
+	ExecutionMode          string `yaml:"exec_mode" default:"standard" helptext:"The ExecMode for Dante controls calls to 3rd parties. Valid values are 'standard' or 'dry-run'. 'record' is deprecated and treated as 'dry-run'. In dry-run mode, Dante does not mutate external systems and writes a JSONL action log."`
+	ExecutionFile          string `yaml:"-" envconfig:"-" default:"dante-actions.jsonl" path:"true" helptext:"Path to the dry-run JSONL action log file."`
+	DryRunActionLogEnabled *bool  `yaml:"dry_run_action_log_enabled" default:"true" helptext:"If false, do not write the dry-run JSONL action log. Reports and in-memory task logs are unaffected."`
+	ExitOnSuggestion       *bool  `yaml:"exit_on_suggestion" default:"true" helptext:"If true, Dante exits when configuration suggestions are found. Set false to continue execution (useful for dry-run action logging with incomplete configs)."`
+	WorkspaceDir           string `yaml:"-" envconfig:"-" helptext:"The workspace directory path, set internally for report path resolution"`
 
 	Visualizer VisualizerConfig `yaml:"visualizer"`
 	Streamer   StreamerConfig   `yaml:"streamer"`
@@ -433,6 +434,18 @@ func generateRandomSuffix() string {
 	return string(b)
 }
 
+func validReportSuffix(suffix string) bool {
+	if len(suffix) != 16 {
+		return false
+	}
+	for _, char := range suffix {
+		if (char < 'a' || char > 'z') && (char < '0' || char > '9') {
+			return false
+		}
+	}
+	return true
+}
+
 // ResolveReportPaths resolves any paths with report="true" tag relative to reports/<timestamp>
 func (c WorkflowConfig) ResolveReportPaths(timestamp time.Time) (WorkflowConfig, error) {
 	if c.Global.WorkspaceDir == "" {
@@ -453,6 +466,8 @@ func (c WorkflowConfig) ResolveReportPaths(timestamp time.Time) (WorkflowConfig,
 		suffix := strings.TrimSpace(c.Global.Reporter.Suffix)
 		if suffix == "" {
 			suffix = generateRandomSuffix()
+		} else if !validReportSuffix(suffix) {
+			return c, fmt.Errorf("report suffix must be exactly 16 lowercase ASCII letters or digits")
 		}
 		reportDirName = timestampStr + "-" + suffix
 

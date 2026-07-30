@@ -9,6 +9,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/pkg/nico"
 	"github.com/nvidia/dante/src/dante/tasks"
+	"github.com/nvidia/dante/src/dante/tasks/dsx/nico_remote"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 )
 
@@ -32,7 +33,12 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice("validate-nico skipped")
 		return r, nil
 	}
-	client := nico.NewClient(t.workflowConf.GetKubeConfig(r))
+	sshClient, closeSSH, err := nico_remote.Connect(t.workflowConf, TaskName)
+	if err != nil {
+		return r, err
+	}
+	defer closeSSH()
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	sourcePath := t.conf.SourcePath
 	if sourcePath == "" && r.ConfigureNico != nil {
 		sourcePath = r.ConfigureNico.SourcePath
@@ -55,7 +61,10 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			{Name: "flow", Required: &required},
 		}
 	}
-	req := nico.ValidationRequest{Namespaces: make([]nico.NamespaceCheck, 0, len(checks))}
+	req := nico.ValidationRequest{
+		Namespaces:       make([]nico.NamespaceCheck, 0, len(checks)),
+		StabilitySeconds: t.conf.StabilitySeconds,
+	}
 	for _, check := range checks {
 		required := check.Required == nil || *check.Required
 		req.Namespaces = append(req.Namespaces, nico.NamespaceCheck{Name: check.Name, Required: required})

@@ -12,6 +12,7 @@ import (
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent/types"
 	shared "github.com/nvidia/dante/src/dante/tasks/dsx/nico_chart"
+	"github.com/nvidia/dante/src/dante/tasks/dsx/nico_remote"
 )
 
 const (
@@ -43,9 +44,17 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			values = r.ConfigureNico.SiteAgent
 		}
 	}
+	if values == "" && source != "" {
+		values = filepath.Join(source, "helm-prereqs", "values", "nico-site-agent.yaml")
+	}
 	conf := t.conf
 	conf.Config.ValuesPath = values
-	client := nico.NewClient(t.workflowConf.GetKubeConfig(r))
+	sshClient, closeSSH, err := nico_remote.Connect(t.workflowConf, TaskName)
+	if err != nil {
+		return r, err
+	}
+	defer closeSSH()
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	chartPath := conf.ChartPath
 	if chartPath == "" {
 		chartPath = filepath.Join(source, "helm", "rest", "nico-rest-site-agent")
@@ -77,7 +86,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	conf.Values["envConfig.TEMPORAL_SUBSCRIBE_QUEUE"] = "site"
 	flowEnabled := conf.FlowEnabled == nil || *conf.FlowEnabled
 	conf.Values["envConfig.FLOW_GRPC_ENABLED"] = flowEnabled
-	result, err := shared.Deploy(client, conf.Config, source, values, shared.Defaults{Phase: TaskName, RelativeChart: "helm/rest/nico-rest-site-agent", Release: "nico-rest-site-agent", Namespace: "nico-rest"})
+	result, err := shared.Deploy(client, conf.Config, source, values, shared.Defaults{
+		Phase: TaskName, RelativeChart: "helm/rest/nico-rest-site-agent",
+		RelativeValues: "helm-prereqs/values/nico-site-agent.yaml",
+		Release:        "nico-rest-site-agent", Namespace: "nico-rest",
+	})
 	if err != nil {
 		return r, err
 	}

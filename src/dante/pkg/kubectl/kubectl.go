@@ -201,7 +201,9 @@ func (c client) LabelNode(req LabelNodeRequest) error {
 }
 
 type CreateNamespaceRequest struct {
-	Namespace string
+	Namespace   string
+	Labels      map[string]string
+	Annotations map[string]string
 }
 
 func (c client) CreateNamespace(req CreateNamespaceRequest) error {
@@ -215,7 +217,30 @@ func (c client) CreateNamespace(req CreateNamespaceRequest) error {
 		log.Warn("kubectl namespace create failed failed", "stderr", string(se))
 		return err
 	}
+	for _, key := range sortedMapKeys(req.Labels) {
+		_, se, err = c.Exec("label", "namespace", req.Namespace, key+"="+req.Labels[key], "--overwrite")
+		if err != nil {
+			log.Warn("kubectl namespace label failed", "stderr", string(se))
+			return err
+		}
+	}
+	for _, key := range sortedMapKeys(req.Annotations) {
+		_, se, err = c.Exec("annotate", "namespace", req.Namespace, key+"="+req.Annotations[key], "--overwrite")
+		if err != nil {
+			log.Warn("kubectl namespace annotation failed", "stderr", string(se))
+			return err
+		}
+	}
 	return nil
+}
+
+func sortedMapKeys(values map[string]string) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 type DeleteNamespaceRequest struct {

@@ -46,13 +46,35 @@ import (
 	destroy_storage_api_discovery "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_discovery"
 	destroy_storage_api_storage "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_storage"
 	destroy_ucc "github.com/nvidia/dante/src/dante/tasks/destroy_ucc"
+	analyze_nico_run "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run"
+	build_nico_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images"
+	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source"
 	configure_nico "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico"
+	configure_nico_registry_trust "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico_registry_trust"
 	deploy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_core"
 	deploy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_flow"
+	deploy_nico_k3s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_k3s"
+	deploy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_microk8s"
 	deploy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites"
+	deploy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_registry"
 	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest"
 	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent"
+	destroy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_core"
+	destroy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_flow"
+	destroy_nico_lab "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_lab"
+	destroy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_microk8s"
+	destroy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_prerequisites"
+	destroy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_registry"
+	destroy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rest"
+	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_site_agent"
+	diagnose_nico "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico"
+	export_nico_kubeconfig "github.com/nvidia/dante/src/dante/tasks/dsx/export_nico_kubeconfig"
+	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico"
+	validate_nico_api "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_api"
+	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host"
+	validate_nico_hardware "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware"
+	validate_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_registry"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config"
 	get_kube_logs "github.com/nvidia/dante/src/dante/tasks/get_kube_logs"
@@ -176,20 +198,64 @@ var (
 		"destroy-storage-api-storage": destroy_storage_api_storage.InitTask,
 		// destroy_ucc.InitTask located at tasks/destroy_ucc/lib.go:29:1,
 		"destroy-ucc": destroy_ucc.InitTask,
-		// configure_nico.InitTask located at tasks/dsx/configure_nico/lib.go:22:1,
+		// analyze_nico_run.InitTask located at tasks/dsx/analyze_nico_run/lib.go:75:1,
+		"analyze-nico-run": analyze_nico_run.InitTask,
+		// build_nico_images.InitTask located at tasks/dsx/build_nico_images/lib.go:24:1,
+		"build-nico-images": build_nico_images.InitTask,
+		// checkout_nico_source.InitTask located at tasks/dsx/checkout_nico_source/lib.go:24:1,
+		"checkout-nico-source": checkout_nico_source.InitTask,
+		// configure_nico.InitTask located at tasks/dsx/configure_nico/lib.go:24:1,
 		"configure-nico": configure_nico.InitTask,
-		// deploy_nico_core.InitTask located at tasks/dsx/deploy_nico_core/lib.go:24:1,
+		// configure_nico_registry_trust.InitTask located at tasks/dsx/configure_nico_registry_trust/lib.go:24:1,
+		"configure-nico-registry-trust": configure_nico_registry_trust.InitTask,
+		// deploy_nico_core.InitTask located at tasks/dsx/deploy_nico_core/lib.go:25:1,
 		"deploy-nico-core": deploy_nico_core.InitTask,
-		// deploy_nico_flow.InitTask located at tasks/dsx/deploy_nico_flow/lib.go:26:1,
+		// deploy_nico_flow.InitTask located at tasks/dsx/deploy_nico_flow/lib.go:27:1,
 		"deploy-nico-flow": deploy_nico_flow.InitTask,
-		// deploy_nico_prerequisites.InitTask located at tasks/dsx/deploy_nico_prerequisites/lib.go:25:1,
+		// deploy_nico_k3s.InitTask located at tasks/dsx/deploy_nico_k3s/lib.go:24:1,
+		"deploy-nico-k3s": deploy_nico_k3s.InitTask,
+		// deploy_nico_microk8s.InitTask located at tasks/dsx/deploy_nico_microk8s/lib.go:24:1,
+		"deploy-nico-microk8s": deploy_nico_microk8s.InitTask,
+		// deploy_nico_prerequisites.InitTask located at tasks/dsx/deploy_nico_prerequisites/lib.go:26:1,
 		"deploy-nico-prerequisites": deploy_nico_prerequisites.InitTask,
-		// deploy_nico_rest.InitTask located at tasks/dsx/deploy_nico_rest/lib.go:24:1,
+		// deploy_nico_registry.InitTask located at tasks/dsx/deploy_nico_registry/lib.go:24:1,
+		"deploy-nico-registry": deploy_nico_registry.InitTask,
+		// deploy_nico_rest.InitTask located at tasks/dsx/deploy_nico_rest/lib.go:25:1,
 		"deploy-nico-rest": deploy_nico_rest.InitTask,
-		// deploy_nico_site_agent.InitTask located at tasks/dsx/deploy_nico_site_agent/lib.go:27:1,
+		// deploy_nico_site_agent.InitTask located at tasks/dsx/deploy_nico_site_agent/lib.go:28:1,
 		"deploy-nico-site-agent": deploy_nico_site_agent.InitTask,
-		// validate_nico.InitTask located at tasks/dsx/validate_nico/lib.go:25:1,
+		// destroy_nico_core.InitTask located at tasks/dsx/destroy_nico_core/lib.go:24:1,
+		"destroy-nico-core": destroy_nico_core.InitTask,
+		// destroy_nico_flow.InitTask located at tasks/dsx/destroy_nico_flow/lib.go:24:1,
+		"destroy-nico-flow": destroy_nico_flow.InitTask,
+		// destroy_nico_lab.InitTask located at tasks/dsx/destroy_nico_lab/lib.go:24:1,
+		"destroy-nico-lab": destroy_nico_lab.InitTask,
+		// destroy_nico_microk8s.InitTask located at tasks/dsx/destroy_nico_microk8s/lib.go:24:1,
+		"destroy-nico-microk8s": destroy_nico_microk8s.InitTask,
+		// destroy_nico_prerequisites.InitTask located at tasks/dsx/destroy_nico_prerequisites/lib.go:24:1,
+		"destroy-nico-prerequisites": destroy_nico_prerequisites.InitTask,
+		// destroy_nico_registry.InitTask located at tasks/dsx/destroy_nico_registry/lib.go:24:1,
+		"destroy-nico-registry": destroy_nico_registry.InitTask,
+		// destroy_nico_rest.InitTask located at tasks/dsx/destroy_nico_rest/lib.go:24:1,
+		"destroy-nico-rest": destroy_nico_rest.InitTask,
+		// destroy_nico_site_agent.InitTask located at tasks/dsx/destroy_nico_site_agent/lib.go:24:1,
+		"destroy-nico-site-agent": destroy_nico_site_agent.InitTask,
+		// diagnose_nico.InitTask located at tasks/dsx/diagnose_nico/lib.go:24:1,
+		"diagnose-nico": diagnose_nico.InitTask,
+		// export_nico_kubeconfig.InitTask located at tasks/dsx/export_nico_kubeconfig/lib.go:24:1,
+		"export-nico-kubeconfig": export_nico_kubeconfig.InitTask,
+		// prepare_nico_lab_config.InitTask located at tasks/dsx/prepare_nico_lab_config/lib.go:24:1,
+		"prepare-nico-lab-config": prepare_nico_lab_config.InitTask,
+		// validate_nico.InitTask located at tasks/dsx/validate_nico/lib.go:26:1,
 		"validate-nico": validate_nico.InitTask,
+		// validate_nico_api.InitTask located at tasks/dsx/validate_nico_api/lib.go:24:1,
+		"validate-nico-api": validate_nico_api.InitTask,
+		// validate_nico_build_host.InitTask located at tasks/dsx/validate_nico_build_host/lib.go:24:1,
+		"validate-nico-build-host": validate_nico_build_host.InitTask,
+		// validate_nico_hardware.InitTask located at tasks/dsx/validate_nico_hardware/lib.go:26:1,
+		"validate-nico-hardware": validate_nico_hardware.InitTask,
+		// validate_nico_registry.InitTask located at tasks/dsx/validate_nico_registry/lib.go:24:1,
+		"validate-nico-registry": validate_nico_registry.InitTask,
 		// dummy.InitTask located at tasks/dummy/lib.go:26:1,
 		"dummy": dummy.InitTask,
 		// get_kube_config.InitTask located at tasks/get_kube_config/lib.go:25:1,

@@ -21,6 +21,7 @@
 | `wait_jobs` | boolean | `true` | No | Wait for hook jobs |
 | `timeout_seconds` | integer | `600` | No | Helm timeout |
 | `prepare_dependencies` | boolean | `true` | No | Prepare certificates and wait for Vault and database credentials |
+| `direct_pod_endpoints` | boolean | `false` | No | Resolve the Temporal frontend pod IP directly for a single-node lab with an unavailable Kubernetes Service dataplane |
 
 ## Example
 
@@ -29,7 +30,12 @@ tasks:
   deploy-nico-flow:
     manage: true
     values_path: ./site/nico-flow.yaml
+    direct_pod_endpoints: true
     values:
       global.image.repository: registry.example.com/nico
       global.image.tag: v2.0.0
 ```
+
+Leave `direct_pod_endpoints` disabled on a normal Kubernetes cluster. Enable it
+only when pod networking works but traffic through the Temporal Service does
+not.

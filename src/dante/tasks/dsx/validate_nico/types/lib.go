@@ -15,6 +15,7 @@ type Config struct {
 	FailOnError            *bool            `yaml:"fail_on_error" default:"true" helptext:"Return a task error when a required NICo health gate fails"`
 	SourcePath             string           `yaml:"source_path" path:"true" helptext:"Unified NICo checkout; may come from configure-nico"`
 	RunUpstreamHealthCheck *bool            `yaml:"run_upstream_health_check" default:"true" helptext:"Run helm-prereqs/health-check.sh when a NICo source path is available"`
+	StabilitySeconds       int              `yaml:"stability_seconds" default:"30" helptext:"Seconds between readiness samples; pod counts and restart totals must remain unchanged"`
 	Namespaces             []NamespaceCheck `yaml:"namespaces" helptext:"Namespace health gates; defaults to postgres, temporal, nico-system, nico-rest, and flow"`
 }
 

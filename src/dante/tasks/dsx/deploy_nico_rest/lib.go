@@ -9,6 +9,7 @@ import (
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest/types"
 	shared "github.com/nvidia/dante/src/dante/tasks/dsx/nico_chart"
+	"github.com/nvidia/dante/src/dante/tasks/dsx/nico_remote"
 )
 
 const (
@@ -42,7 +43,12 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	conf := t.conf
 	conf.Config.ValuesPath = values
-	client := nico.NewClient(t.workflowConf.GetKubeConfig(r))
+	sshClient, closeSSH, err := nico_remote.Connect(t.workflowConf, TaskName)
+	if err != nil {
+		return r, err
+	}
+	defer closeSSH()
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	manage := conf.Manage == nil || *conf.Manage
 	if manage && (t.conf.BootstrapDependencies == nil || *t.conf.BootstrapDependencies) {
 		keycloak := t.conf.KeycloakEnabled == nil || *t.conf.KeycloakEnabled
@@ -50,8 +56,15 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			return r, err
 		}
 	}
-	result, err := shared.DeployWith(client, conf.Config, source, values, shared.Defaults{Phase: TaskName, RelativeChart: "helm/rest/nico-rest", Release: "nico-rest", Namespace: "nico-rest"}, func(request nico.ChartRequest) (nico.PhaseResult, error) {
-		return client.DeployREST(nico.RESTRequest{ChartRequest: request})
+	result, err := shared.DeployWith(client, conf.Config, source, values, shared.Defaults{
+		Phase: TaskName, RelativeChart: "helm/rest/nico-rest",
+		RelativeValues: "helm-prereqs/values/nico-rest.yaml",
+		Release:        "nico-rest", Namespace: "nico-rest",
+	}, func(request nico.ChartRequest) (nico.PhaseResult, error) {
+		return client.DeployREST(nico.RESTRequest{
+			ChartRequest:       request,
+			DirectPodEndpoints: t.conf.DirectPodEndpoints != nil && *t.conf.DirectPodEndpoints,
+		})
 	})
 	if err != nil {
 		return r, err

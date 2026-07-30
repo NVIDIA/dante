@@ -1,0 +1,43 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Build NICo Images Task
+
+## Overview
+
+`build-nico-images` runs the supported upstream `make images` or
+`make images-all` target and publishes the temporary `nvmetal-carbide` Core
+alias when requested. Command output streams into the DANTE report and live
+Visualizer.
+
+## Parameters
+
+| Parameter | Type | Default | Required | Description |
+|---|---|---|---|---|
+| `skip` | boolean | `false` | No | Skip this task |
+| `source_path` | string | — | Yes | Unified `infra-controller` checkout |
+| `registry` | string | — | Yes | Destination registry namespace |
+| `tag` | string | — | Yes | Immutable image tag |
+| `target` | string | `images` | No | `images` or `images-all` |
+| `architectures` | list of strings | `[]` | No | Core and REST service architectures to build: `amd64`, `arm64`, or both. An empty list preserves the upstream multi-architecture default. The `images-all` hardware-artifact additions still build both platforms |
+| `create_core_alias` | boolean | `true` | No | Ask the unified build to publish `nvmetal-carbide` alongside `nico` for installer compatibility |
+| `timeout_seconds` | integer | `28800` | No | Complete build timeout |
+
+## Example
+
+```yaml
+tasks:
+  build-nico-images:
+    source_path: /opt/nico/infra-controller
+    registry: spark-devtech1:5000/nico
+    tag: dev-20260724
+    target: images
+    architectures: [arm64]
+```
+
+## Output
+
+The result records the registry, tag, target, selected architectures, and
+expected published images.

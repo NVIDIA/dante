@@ -9,6 +9,7 @@ import (
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_core/types"
 	shared "github.com/nvidia/dante/src/dante/tasks/dsx/nico_chart"
+	"github.com/nvidia/dante/src/dante/tasks/dsx/nico_remote"
 )
 
 const (
@@ -42,7 +43,16 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	conf := t.conf
 	conf.ValuesPath = values
-	result, err := shared.Deploy(nico.NewClient(t.workflowConf.GetKubeConfig(r)), conf, source, values, shared.Defaults{Phase: TaskName, RelativeChart: "helm", Release: "nico", Namespace: "nico-system"})
+	sshClient, closeSSH, err := nico_remote.Connect(t.workflowConf, TaskName)
+	if err != nil {
+		return r, err
+	}
+	defer closeSSH()
+	result, err := shared.Deploy(nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)), conf, source, values, shared.Defaults{
+		Phase: TaskName, RelativeChart: "helm", RelativeValues: "helm-prereqs/values/nico-core.yaml",
+		Release: "nico", Namespace: "nico-system",
+		RequiredNamespaces: []string{"forge-system"},
+	})
 	if err != nil {
 		return r, err
 	}

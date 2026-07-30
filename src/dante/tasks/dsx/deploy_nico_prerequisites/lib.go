@@ -10,6 +10,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/nico"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites/types"
+	"github.com/nvidia/dante/src/dante/tasks/dsx/nico_remote"
 )
 
 const (
@@ -42,7 +43,12 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	manage := t.conf.Manage == nil || *t.conf.Manage
 	if manage {
-		_, err := nico.NewClient(t.workflowConf.GetKubeConfig(r)).DeployPrerequisites(nico.PrerequisitesRequest{
+		sshClient, closeSSH, err := nico_remote.Connect(t.workflowConf, TaskName)
+		if err != nil {
+			return r, err
+		}
+		defer closeSSH()
+		_, err = nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).DeployPrerequisites(nico.PrerequisitesRequest{
 			SourcePath:  sourcePath,
 			Environment: t.conf.Environment,
 			ExtraArgs:   t.conf.ExtraArgs,

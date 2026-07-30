@@ -1,0 +1,72 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package analyze_nico_run
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nvidia/dante/src/dante/pkg/nico_lab"
+	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
+	"gotest.tools/v3/assert"
+)
+
+func TestSummarizeTaskExtractsSuccessDuration(t *testing.T) {
+	started := time.Date(2026, 7, 25, 21, 0, 0, 0, time.UTC)
+	summary := summarizeTask(1, "deploy-nico-core", taskLog{
+		StartedAt: started,
+		ActionLog: map[string][]actionEntry{
+			"Run": {
+				{Level: "NOTICE", Message: "Running task deploy-nico-core", Timestamp: started.Format(time.RFC3339Nano)},
+				{Level: "NOTICE", Message: "Task deploy-nico-core completed successfully in 1m2.5s", Timestamp: started.Add(62500 * time.Millisecond).Format(time.RFC3339Nano)},
+			},
+		},
+	})
+	assert.Equal(t, summary.Status, "success")
+	assert.Equal(t, summary.DurationMS, int64(62500))
+	assert.Equal(t, summary.Phase, "deploy")
+}
+
+func TestSummarizeTaskExtractsFailureAndErrorCount(t *testing.T) {
+	summary := summarizeTask(2, "validate-nico", taskLog{
+		StartedAt: time.Now(),
+		ActionLog: map[string][]actionEntry{
+			"Run": {
+				{Level: "ERROR", Message: "Task validate-nico failed: health check failed", Timestamp: time.Now().Format(time.RFC3339Nano)},
+			},
+		},
+	})
+	assert.Equal(t, summary.Status, "failed")
+	assert.Equal(t, summary.ErrorCount, 1)
+	assert.Equal(t, summary.Phase, "validate")
+}
+
+func TestDeriveFindingsIncludesRuntimeStateAndWorkloadInventory(t *testing.T) {
+	summary := runSummary{
+		TaskCount: 3, SuccessCount: 3, TotalDurationMS: 1500,
+		SystemSnapshot: &nicoSystemSnapshotForTest,
+		Inventory: &diagnose_types.Result{
+			NodeCount: 1, ReadyNodeCount: 1, PodCount: 60, RunningPodCount: 57,
+			CompletedPodCount: 3, DeploymentCount: 30, ReadyDeploymentCount: 30,
+			StatefulSetCount: 6, ReadyStatefulSetCount: 6,
+			DaemonSetCount: 2, ReadyDaemonSetCount: 2,
+			HelmReleaseCount: 11, DeployedHelmReleaseCount: 11,
+			PVCCount: 8, BoundPVCCount: 8, JobCount: 3,
+		},
+	}
+	findings := deriveFindings(summary)
+	assert.Equal(t, len(findings), 6)
+	assert.Assert(t, strings.Contains(findings[2], "Remote host spark1"))
+	assert.Assert(t, strings.Contains(findings[3], "deployments ready: 30/30"))
+	assert.Assert(t, strings.Contains(findings[4], "Pods: 60 total"))
+	assert.Assert(t, strings.Contains(findings[5], "Helm releases deployed: 11/11"))
+}
+
+var nicoSystemSnapshotForTest = func() nico_lab.SystemSnapshotResult {
+	return nico_lab.SystemSnapshotResult{
+		Hostname: "spark1", OperatingSystem: "Linux", Architecture: "arm64",
+		ClusterRuntime: "MicroK8s", ClusterStatus: "absent", RegistryName: "nico-registry",
+	}
+}()

@@ -57,6 +57,7 @@ The `global` section contains configuration that applies to the entire workflow 
 | `logging.structured` | boolean | `null` | Enable structured logging. If not set, auto-detects strategy |
 | `logging.stream_capture_max_bytes` | integer | `1048576` | Maximum stdout/stderr bytes retained in `log.json` per task attempt |
 | `exec_mode` | string | `standard` | Execution mode. Valid values: `standard`, `dry-run`, `record` |
+| `dry_run_action_log_enabled` | boolean | `true` | Write the standalone dry-run JSONL action artifact. Set `false` when the run report is the sole required record |
 | `block_on_exit` | string | `""` | Whether to block when workflow ends. Options: `never`, `always`, or check web ports |
 | `defaults` | map | `{}` | Default values that can be inherited by task configurations |
 

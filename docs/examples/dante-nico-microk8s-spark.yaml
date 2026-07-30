@@ -1,0 +1,257 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+global:
+  environment: microk8s
+  exec_mode: standard
+  dry_run_action_log_enabled: false
+  block_on_exit: never
+  logging:
+    level: debug
+    structured: false
+    stream_capture_max_bytes: 268435456
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+    theme: light
+  streamer:
+    enabled: false
+  reporter:
+    output_mode: file
+    file:
+      directory: engine/
+
+k8s:
+  kubeconfig_path: /home/devtech1/.kube/config
+
+ssh:
+  ip_address: spark-devtech1
+  user: ""
+  ssh_key_path: ""
+  password: ""
+
+tasks:
+  checkout-nico-source:
+    repository: REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY
+    revision: REPLACE_WITH_INFRA_CONTROLLER_REVISION
+    source_path: /home/devtech1/nico/infra-controller-fork
+    update: true
+    include_submodules: true
+
+  validate-nico-build-host:
+    source_path: /home/devtech1/nico/infra-controller-fork
+    minimum_disk_gb: 150
+
+  deploy-nico-registry:
+    name: nico-registry
+    image: registry:2
+    address: spark-devtech1
+    port: 5000
+    data_volume: nico-registry-data
+
+  validate-nico-registry:
+    endpoint: spark-devtech1:5000
+    scheme: http
+    images: []
+    tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+
+  build-nico-images:
+    source_path: /home/devtech1/nico/infra-controller-fork
+    registry: spark-devtech1:5000/nico
+    tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+    target: images
+    architectures: [arm64]
+    create_core_alias: true
+    timeout_seconds: 28800
+
+  deploy-nico-microk8s:
+    install_if_missing: true
+    channel: 1.32/stable
+    restart_existing: false
+    bridge_netfilter: true
+    proxy_mode: iptables
+    enable_dns: true
+    enable_hostpath_storage: true
+    ensure_schedulable: true
+    kubeconfig_path: /home/devtech1/.kube/config
+    insecure_registries:
+      - spark-devtech1:5000
+    wait_timeout_seconds: 1800
+
+  export-nico-kubeconfig:
+    output_path: kubeconfig/nico-microk8s-spark.yaml
+
+  prepare-nico-lab-config:
+    source_path: /home/devtech1/nico/infra-controller-fork
+    output_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    replace_existing: true
+    site_name: nico-spark1-lab
+    metallb_internal_range: 192.168.49.200-192.168.49.220
+    metallb_external_range: 192.168.49.221-192.168.49.230
+    schedulable_nodes: 1
+    postgres_replicas: 1
+    vault_replicas: 1
+
+  configure-nico:
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+
+  deploy-nico-prerequisites:
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    manage: true
+    environment:
+      VAULT_STATUS_RETRIES: "120"
+      VAULT_STATUS_SLEEP_SECONDS: "5"
+      VAULT_UNSEAL_ROUNDS: "10"
+      VAULT_INIT_STABILIZE_SECONDS: "30"
+
+  deploy-nico-core:
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    values:
+      global.image.repository: spark-devtech1:5000/nico/nvmetal-carbide
+      global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+      unbound.enabled: false
+    timeout_seconds: 1800
+
+  deploy-nico-rest:
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    bootstrap_dependencies: true
+    direct_pod_endpoints: true
+    values:
+      global.image.repository: spark-devtech1:5000/nico
+      global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+    timeout_seconds: 1800
+
+  deploy-nico-flow:
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    prepare_dependencies: true
+    direct_pod_endpoints: true
+    values:
+      global.image.repository: spark-devtech1:5000/nico
+      global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+    timeout_seconds: 1800
+
+  deploy-nico-site-agent:
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    prepare_dependencies: true
+    site_name: nico-spark1-lab
+    flow_enabled: true
+    values:
+      global.image.repository: spark-devtech1:5000/nico
+      global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+    timeout_seconds: 1800
+
+  diagnose-nico:
+    namespaces:
+      - kube-system
+      - postgres
+      - local-path-storage
+      - metallb-system
+      - cert-manager
+      - vault
+      - external-secrets
+      - nico-system
+      - temporal
+      - nico-rest
+      - flow
+    tail_lines: -1
+    follow_seconds: 30
+    registry_name: nico-registry
+
+  validate-nico:
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    namespaces:
+      - name: postgres
+      - name: temporal
+      - name: nico-system
+      - name: nico-rest
+      - name: flow
+    stability_seconds: 60
+
+  destroy-nico-site-agent:
+    confirm: true
+    wait_timeout_seconds: 300
+
+  destroy-nico-flow:
+    confirm: true
+    wait_timeout_seconds: 300
+
+  destroy-nico-rest:
+    confirm: true
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    wait_timeout_seconds: 300
+
+  destroy-nico-core:
+    confirm: true
+    wait_timeout_seconds: 300
+
+  destroy-nico-prerequisites:
+    confirm: true
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+
+  destroy-nico-lab:
+    skip: false
+    confirm: true
+    clean_nico: false
+    source_path: /home/devtech1/nico/infra-controller-fork
+    lab_source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    uninstall_k3s: false
+    remove_registry: false
+
+  destroy-nico-microk8s:
+    confirm: true
+    reset: true
+    remove_snap: false
+
+  destroy-nico-registry:
+    confirm: true
+    name: nico-registry
+    data_volume: nico-registry-data
+    remove_data_volume: true
+
+  analyze-nico-run:
+    title: NICo MicroK8s Spark Deploy and Destroy
+    include_system_snapshot: true
+    registry_name: nico-registry
+
+workflows:
+  deploy-and-destroy-nico-microk8s-spark:
+    - checkout-nico-source
+    - validate-nico-build-host
+    - deploy-nico-registry
+    - build-nico-images
+    - name: validate-nico-registry
+      config:
+        images:
+          - nico/nico
+          - nico/nvmetal-carbide
+          - nico/nico-rest-api
+          - nico/nico-rest-workflow
+          - nico/nico-rest-site-manager
+          - nico/nico-rest-site-agent
+          - nico/nico-rest-db
+          - nico/nico-rest-cert-manager
+          - nico/nico-flow
+          - nico/nico-psm
+          - nico/nico-nsm
+          - nico/nico-mcp
+    - deploy-nico-microk8s
+    - export-nico-kubeconfig
+    - prepare-nico-lab-config
+    - configure-nico
+    - deploy-nico-prerequisites
+    - deploy-nico-core
+    - deploy-nico-rest
+    - deploy-nico-flow
+    - deploy-nico-site-agent
+    - diagnose-nico
+    - validate-nico
+    - destroy-nico-site-agent
+    - destroy-nico-flow
+    - destroy-nico-rest
+    - destroy-nico-core
+    - destroy-nico-prerequisites
+    - destroy-nico-lab
+    - destroy-nico-microk8s
+    - destroy-nico-registry
+    - analyze-nico-run

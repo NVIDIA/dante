@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package build_nico_images
+
+type Config struct {
+	Skip            *bool    `yaml:"skip" default:"false" helptext:"If true, skip NICo image builds"`
+	SourcePath      string   `yaml:"source_path" path:"true" helptext:"Path to the unified NVIDIA infra-controller checkout"`
+	Registry        string   `yaml:"registry" helptext:"Destination registry namespace reachable by every cluster node"`
+	Tag             string   `yaml:"tag" helptext:"Immutable image tag"`
+	Target          string   `yaml:"target" default:"images" helptext:"Supported upstream target: images or images-all"`
+	Architectures   []string `yaml:"architectures" helptext:"Optional image architectures to build; supported values are amd64 and arm64, and an empty list preserves the upstream multi-architecture default"`
+	CreateCoreAlias *bool    `yaml:"create_core_alias" default:"true" helptext:"Publish nvmetal-carbide as an alias of the nico image for current installer compatibility"`
+	TimeoutSeconds  int      `yaml:"timeout_seconds" default:"28800" helptext:"Maximum time allowed for the complete image build"`
+}
+
+type Result struct {
+	Registry      string   `yaml:"registry"`
+	Tag           string   `yaml:"tag"`
+	Target        string   `yaml:"target"`
+	Architectures []string `yaml:"architectures"`
+	Images        []string `yaml:"images"`
+}

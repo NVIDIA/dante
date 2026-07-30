@@ -1,0 +1,115 @@
+---
+name: generate-nico-microk8s-spark-workspace
+description: Generate or refresh a DANTE workspace for NICo on a DGX Spark using MicroK8s, with canonical deploy, destroy, and deploy-and-destroy workflows and run-scoped reports and kubeconfig.
+---
+
+# Generate NICo MicroK8s Spark Workspace
+
+Use this skill when asked to create, refresh, or normalize a DANTE workspace
+for NICo on a DGX Spark with MicroK8s.
+
+## Source of truth
+
+Run from a Dante checkout. Use these files as the canonical templates:
+
+- `docs/examples/dante-deploy-nico-microk8s-spark.yaml`
+- `docs/examples/dante-destroy-nico-microk8s-spark.yaml`
+- `docs/examples/dante-nico-microk8s-spark.yaml`
+- `docs/examples/NICO_SPARK_WORKSPACE.md`
+
+Do not reconstruct task configuration from memory when the templates are
+available.
+
+## Required workflow files
+
+The generated workspace must contain exactly these three workflow YAML files:
+
+| File | Workflow |
+|---|---|
+| `dante-deploy-nico-microk8s-spark.yaml` | `deploy-nico-microk8s-spark` |
+| `dante-destroy-nico-microk8s-spark.yaml` | `destroy-nico-microk8s-spark` |
+| `dante-nico-microk8s-spark.yaml` | `deploy-and-destroy-nico-microk8s-spark` |
+
+Remove superseded NICo workflow YAML names only when creating a fresh workspace
+or when the user has authorized normalization. Do not create `dante.yaml`,
+`dante-deploy-only.yaml`, reinstall-only YAML, or backup YAML files.
+
+## Generation procedure
+
+1. Resolve the target workspace and Dante checkout to absolute paths.
+2. Create the workspace and `reports/` directory.
+3. Copy the three canonical YAML templates without renaming them.
+4. Copy `NICO_SPARK_WORKSPACE.md` as `README.md`.
+5. If `.env` does not exist, create it with mode `0600` and exactly:
+
+   ```dotenv
+   SSH_USER=
+   SSH_PASSWORD=
+   ```
+
+   Do not create `.env.example`. If `.env` already exists, preserve it unless
+   the user explicitly asks to normalize it. Never copy credentials into YAML.
+6. Replace required `REPLACE_WITH_...` values only with values supplied by the
+   user or discovered from the selected repository and Spark.
+7. Validate all three YAML files by loading their named workflows with DANTE in
+   dry-run mode.
+
+Every DANTE command must set:
+
+```bash
+export DANTE_GLOBAL_BLOCKONEXIT=never
+```
+
+Dry-run validation must additionally set:
+
+```bash
+export DANTE_GLOBAL_EXECUTIONMODE=dry-run
+export DANTE_TOFU_IACDIRECTORY="<dante-repo>/iac"
+```
+
+## Artifact layout
+
+All runtime artifacts belong under the matching `reports/<run-id>/` directory.
+Do not redirect detached workflow output into workspace-root `.log` or `.exit`
+files.
+
+Run directories must use DANTE's canonical identifier format:
+
+```text
+YYYY-MM-DD_HH-MM-SS-abcdefghijklmnop
+```
+
+The suffix is exactly 16 lowercase ASCII letters or digits. Let DANTE create
+the directory; never manually prefix a run ID with a stage, sequence, hardware,
+or repair label such as `0000-arm64-regenerate-`.
+
+The kubeconfig task must use:
+
+```yaml
+tasks:
+  export-nico-kubeconfig:
+    output_path: kubeconfig/nico-microk8s-spark.yaml
+```
+
+The resulting file is
+`reports/<run-id>/kubeconfig/nico-microk8s-spark.yaml` with mode `0600`.
+
+The canonical NICo YAML files set `global.dry_run_action_log_enabled: false`
+because the run report already contains the engine log. Do not add a shell
+cleanup step for `dante-actions.jsonl`.
+
+## Validation and handoff
+
+Verify:
+
+- Only the three canonical NICo workflow YAML files exist at workspace root.
+- No root-level `*.log`, `*.exit`, `dante-actions.jsonl`, or kubeconfig exists.
+- Every immediate child of `reports/` matches
+  `^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-z0-9]{16}$`.
+- All named workflows load successfully.
+- `.env` has mode `0600` and contains only `SSH_USER` and `SSH_PASSWORD` in a
+  newly generated or explicitly normalized workspace.
+- Existing `reports/` run directories were preserved.
+
+Report the generated paths and list any unresolved placeholders. Never print
+SSH passwords, tokens, certificates, or kubeconfig credential data.

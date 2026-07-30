@@ -2,7 +2,9 @@
 
 ## Overview
 
-`deploy-nico-core` idempotently installs or upgrades the `nico` release from the unified checkout's `helm/` chart.
+`deploy-nico-core` idempotently creates the legacy `forge-system` compatibility
+namespace and installs or upgrades the `nico` release from the unified
+checkout's `helm/` chart.
 
 ## Parameters
 

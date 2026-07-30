@@ -66,20 +66,28 @@ type SiteAgentPreparationResult struct {
 
 // ChartRequest installs or upgrades one independently packaged NICo component.
 type ChartRequest struct {
-	Name           string
-	ChartPath      string
-	Namespace      string
-	Version        string
-	ValuesPath     string
-	Values         map[string]any
-	Wait           bool
-	WaitJobs       bool
-	TimeoutSeconds int
+	Name               string
+	ChartPath          string
+	Namespace          string
+	Version            string
+	ValuesPath         string
+	Values             map[string]any
+	RequiredNamespaces []string
+	Wait               bool
+	WaitJobs           bool
+	TimeoutSeconds     int
 }
 
 // RESTRequest installs REST while sourcing its database credentials securely.
 type RESTRequest struct {
 	ChartRequest
+	DirectPodEndpoints bool
+}
+
+// FlowRequest installs Flow with optional pod-level endpoints for constrained labs.
+type FlowRequest struct {
+	ChartRequest
+	DirectPodEndpoints bool
 }
 
 // PhaseResult records stable deployment information for downstream tasks.
@@ -92,6 +100,38 @@ type PhaseResult struct {
 	Managed    bool   `yaml:"managed"`
 }
 
+// DestroyReleaseRequest removes one independently packaged NICo component.
+type DestroyReleaseRequest struct {
+	Phase              string
+	Release            string
+	Namespace          string
+	DeleteNamespace    bool
+	WaitTimeoutSeconds int
+	Confirm            bool
+}
+
+// DestroyRESTRequest removes the REST, Temporal, and Keycloak application layer.
+type DestroyRESTRequest struct {
+	SourcePath         string
+	WaitTimeoutSeconds int
+	Confirm            bool
+}
+
+// DestroyPrerequisitesRequest runs the authoritative NICo prerequisite cleanup.
+type DestroyPrerequisitesRequest struct {
+	SourcePath string
+	Confirm    bool
+}
+
+// DestroyPhaseResult records a completed destructive lifecycle phase.
+type DestroyPhaseResult struct {
+	Phase            string `yaml:"phase"`
+	Release          string `yaml:"release"`
+	Namespace        string `yaml:"namespace"`
+	Removed          bool   `yaml:"removed"`
+	NamespaceRemoved bool   `yaml:"namespace_removed"`
+}
+
 // NamespaceCheck declares a namespace that must contain running NICo pods.
 type NamespaceCheck struct {
 	Name     string
@@ -100,7 +140,8 @@ type NamespaceCheck struct {
 
 // ValidationRequest describes the cluster-level NICo health gates.
 type ValidationRequest struct {
-	Namespaces []NamespaceCheck
+	Namespaces       []NamespaceCheck
+	StabilitySeconds int
 }
 
 // NamespaceResult is a stable validation summary for one namespace.

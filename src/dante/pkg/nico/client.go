@@ -14,11 +14,14 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/helm"
 	"github.com/nvidia/dante/src/dante/pkg/kubectl"
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 )
 
 // Client owns all third-party tool usage for the DSX NICo tasks.
 type Client struct {
 	kubeconfigPath string
+	sshClient      dante_ssh.Client
+	remote         bool
 }
 
 // NewClient creates a NICo client bound to one Kubernetes cluster.
@@ -26,9 +29,18 @@ func NewClient(kubeconfigPath string) Client {
 	return Client{kubeconfigPath: kubeconfigPath}
 }
 
+// NewRemoteClient creates a NICo client whose filesystem, Helm, kubectl, and
+// installer operations run through an existing SSH connection.
+func NewRemoteClient(sshClient dante_ssh.Client, kubeconfigPath string) Client {
+	return Client{kubeconfigPath: kubeconfigPath, sshClient: sshClient, remote: true}
+}
+
 // Configure validates the checkout and resolves the conventional site values files.
 func (c Client) Configure(req ConfigureRequest) (ConfigureResult, error) {
 	result := ConfigureResult{}
+	if c.remote {
+		return c.configureRemote(req)
+	}
 	root, err := filepath.Abs(strings.TrimSpace(req.SourcePath))
 	if err != nil {
 		return result, fmt.Errorf("resolve NICo source path: %w", err)
@@ -82,6 +94,22 @@ func (c Client) Configure(req ConfigureRequest) (ConfigureResult, error) {
 // External Secrets ordering. DANTE's exec wrapper makes this operation a
 // recorded no-op in dry-run mode.
 func (c Client) DeployPrerequisites(req PrerequisitesRequest) (PhaseResult, error) {
+	if c.remote {
+		root := strings.TrimSpace(req.SourcePath)
+		if root == "" {
+			return PhaseResult{}, fmt.Errorf("NICo source path is required")
+		}
+		installer := filepath.ToSlash(filepath.Join(root, "helm-prereqs", "setup.sh"))
+		args := []string{installer, "-y", "--skip-core", "--skip-rest"}
+		args = append(args, req.ExtraArgs...)
+		script := fmt.Sprintf("[ -f %s ] || { echo %s >&2; exit 1; }\ncd %s\nbash %s\n",
+			shellQuote(installer), shellQuote("NICo prerequisites installer not found: "+installer),
+			shellQuote(filepath.ToSlash(filepath.Dir(installer))), shellJoin(args))
+		if err := c.runBashWithEnv("", script, req.Environment); err != nil {
+			return PhaseResult{}, fmt.Errorf("deploy NICo prerequisites on remote host: %w", err)
+		}
+		return PhaseResult{Phase: "prerequisites", Managed: true}, nil
+	}
 	root, err := filepath.Abs(strings.TrimSpace(req.SourcePath))
 	if err != nil {
 		return PhaseResult{}, fmt.Errorf("resolve NICo source path: %w", err)
@@ -122,6 +150,9 @@ func (c Client) DeployPrerequisites(req PrerequisitesRequest) (PhaseResult, erro
 
 // DeployChart performs an idempotent Helm install-or-upgrade.
 func (c Client) DeployChart(req ChartRequest) (PhaseResult, error) {
+	if c.remote {
+		return c.deployChartRemote(req)
+	}
 	chartPath, err := filepath.Abs(strings.TrimSpace(req.ChartPath))
 	if err != nil {
 		return PhaseResult{}, fmt.Errorf("resolve NICo chart path: %w", err)
@@ -137,6 +168,28 @@ func (c Client) DeployChart(req ChartRequest) (PhaseResult, error) {
 		}
 		if _, err := os.Stat(valuesPath); err != nil {
 			return PhaseResult{}, fmt.Errorf("NICo values file not found: %s", valuesPath)
+		}
+	}
+	k, err := kubectl.NewClient(kubectl.WithConfigPath(c.kubeconfigPath))
+	if err != nil {
+		return PhaseResult{}, err
+	}
+	for _, namespace := range req.RequiredNamespaces {
+		namespace = strings.TrimSpace(namespace)
+		if namespace == "" {
+			continue
+		}
+		if err := k.CreateNamespace(kubectl.CreateNamespaceRequest{
+			Namespace: namespace,
+			Labels: map[string]string{
+				"app.kubernetes.io/managed-by": "Helm",
+			},
+			Annotations: map[string]string{
+				"meta.helm.sh/release-name":      req.Name,
+				"meta.helm.sh/release-namespace": req.Namespace,
+			},
+		}); err != nil {
+			return PhaseResult{}, fmt.Errorf("create required NICo namespace %s: %w", namespace, err)
 		}
 	}
 
@@ -169,6 +222,9 @@ func (c Client) DeployChart(req ChartRequest) (PhaseResult, error) {
 // returns structured results so deeper API, DNS, NTP, and machine gates can be
 // added without changing the task contract.
 func (c Client) Validate(req ValidationRequest) (ValidationResult, error) {
+	if c.remote {
+		return c.validateRemote(req)
+	}
 	k, err := kubectl.NewClient(kubectl.WithConfigPath(c.kubeconfigPath))
 	if err != nil {
 		return ValidationResult{}, err
@@ -176,7 +232,7 @@ func (c Client) Validate(req ValidationRequest) (ValidationResult, error) {
 	result := ValidationResult{Passed: true, Namespaces: make([]NamespaceResult, 0, len(req.Namespaces))}
 	for _, check := range req.Namespaces {
 		pods, listErr := k.ListPods(check.Name)
-		nsResult := NamespaceResult{Name: check.Name, PodCount: len(pods)}
+		nsResult := NamespaceResult{Name: check.Name}
 		switch {
 		case listErr != nil:
 			nsResult.Message = listErr.Error()
@@ -187,11 +243,15 @@ func (c Client) Validate(req ValidationRequest) (ValidationResult, error) {
 		default:
 			for _, pod := range pods {
 				status, statusErr := k.GetPodStatus(check.Name, pod.Metadata.Name)
-				if statusErr == nil && status == "Running" {
+				if statusErr != nil || status == "Succeeded" {
+					continue
+				}
+				nsResult.PodCount++
+				if status == "Running" {
 					nsResult.ReadyPodCount++
 				}
 			}
-			nsResult.Passed = nsResult.ReadyPodCount == nsResult.PodCount || !check.Required
+			nsResult.Passed = (nsResult.PodCount > 0 && nsResult.ReadyPodCount == nsResult.PodCount) || !check.Required
 			nsResult.Message = fmt.Sprintf("%d/%d pod(s) running", nsResult.ReadyPodCount, nsResult.PodCount)
 		}
 		if !nsResult.Passed {
@@ -205,6 +265,16 @@ func (c Client) Validate(req ValidationRequest) (ValidationResult, error) {
 // RunHealthCheck executes NICo's authoritative cross-component health check.
 // DANTE's exec wrapper records the operation without touching the cluster in dry-run.
 func (c Client) RunHealthCheck(sourcePath string) error {
+	if c.remote {
+		root := strings.TrimSpace(sourcePath)
+		script := filepath.ToSlash(filepath.Join(root, "helm-prereqs", "health-check.sh"))
+		if err := c.runBash("", fmt.Sprintf("[ -f %s ] || { echo %s >&2; exit 1; }\ncd %s\nbash %s\n",
+			shellQuote(script), shellQuote("NICo health check not found: "+script),
+			shellQuote(filepath.ToSlash(filepath.Dir(script))), shellQuote(script))); err != nil {
+			return fmt.Errorf("run NICo health check on remote host: %w", err)
+		}
+		return nil
+	}
 	root, err := filepath.Abs(strings.TrimSpace(sourcePath))
 	if err != nil {
 		return fmt.Errorf("resolve NICo source path: %w", err)

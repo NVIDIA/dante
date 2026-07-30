@@ -337,6 +337,7 @@ func workspaceWorkflowConfigPath(workspacePath, configFileName string) (string, 
 
 func runReportVisualizer(workspacePath *string) *cobra.Command {
 	var port int
+	var host string
 	var reportFile string
 	var statsFile string
 	cmd := &cobra.Command{
@@ -354,6 +355,7 @@ func runReportVisualizer(workspacePath *string) *cobra.Command {
 			}
 			config.Global.Environment = "noop"
 			config.Global.Visualizer.Enabled = boolPtr(true)
+			config.Global.Visualizer.Host = host
 			config.Global.Visualizer.Port = port
 			config.Global.Visualizer.ReportFile = reportFile
 			config.Global.Visualizer.StatsFile = statsFile
@@ -367,9 +369,14 @@ func runReportVisualizer(workspacePath *string) *cobra.Command {
 				return fmt.Errorf("failed to execute dante workflow: %w", err)
 			}
 
-			return nil
+			// The dedicated visualizer command is a server, so keep its process
+			// alive even when DANTE_GLOBAL_BLOCKONEXIT=never is required for
+			// workflow commands. The process exits normally when it receives a
+			// termination signal.
+			select {}
 		},
 	}
+	cmd.Flags().StringVar(&host, "host", "127.0.0.1", "The host address to bind to")
 	cmd.Flags().IntVarP(&port, "port", "p", 8888, "The port to serve the report-visualizer on")
 	cmd.Flags().StringVarP(&reportFile, "report", "r", "", "The path to the report file to visualize")
 	cmd.Flags().StringVar(&statsFile, "stats", "", "The path to the stats file to visualize")

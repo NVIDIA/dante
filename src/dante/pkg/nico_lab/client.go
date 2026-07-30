@@ -1,0 +1,1029 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+// Package nico_lab provides dry-run-aware NICo lab operations that execute on
+// an SSH-reachable Linux host while DANTE itself remains on the operator host.
+package nico_lab
+
+import (
+	"encoding/base64"
+	"fmt"
+	"net"
+	"os"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
+	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
+	"gopkg.in/yaml.v3"
+)
+
+type Client struct {
+	sshClient dante_ssh.Client
+}
+
+// NewClient creates a NICo lab client bound to an existing SSH connection. A
+// nil client is valid only in dry-run mode, where the SSH package records the
+// remote execution intent without opening a session.
+func NewClient(clients ...dante_ssh.Client) Client {
+	var client dante_ssh.Client
+	if len(clients) > 0 {
+		client = clients[0]
+	}
+	return Client{sshClient: client}
+}
+
+func (c Client) run(script string) (string, error) {
+	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
+		return "", err
+	}
+	output, err := dante_ssh.RunScriptStreaming(c.sshClient, remoteShellPrefix()+script)
+	return string(output), err
+}
+
+func (c Client) runWithEnv(script string, env map[string]string) (string, error) {
+	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
+		return "", err
+	}
+	output, err := dante_ssh.RunScriptStreamingWithEnv(c.sshClient, remoteShellPrefix()+script, env)
+	return string(output), err
+}
+
+func (c Client) CheckoutSource(req SourceCheckoutRequest) (SourceCheckoutResult, error) {
+	repository := strings.TrimSpace(req.Repository)
+	revision := strings.TrimSpace(req.Revision)
+	sourcePath := cleanRemotePath(req.SourcePath)
+	if repository == "" || revision == "" || sourcePath == "" {
+		return SourceCheckoutResult{}, fmt.Errorf("NICo repository, revision, and source path are required")
+	}
+	update := shellBool(req.Update)
+	submodules := shellBool(req.IncludeSubmodules)
+	script := fmt.Sprintf(`
+repository=%s
+revision=%s
+source_path=%s
+if [ ! -d "${source_path}/.git" ]; then
+  mkdir -p "$(dirname "${source_path}")"
+  git clone --no-checkout "${repository}" "${source_path}"
+fi
+actual_origin="$(git -C "${source_path}" remote get-url origin)"
+normalize_repository() { printf '%%s' "$1" | sed 's/\.git$//'; }
+if [ "$(normalize_repository "${actual_origin}")" != "$(normalize_repository "${repository}")" ]; then
+  echo "NICo source origin ${actual_origin} does not match configured repository ${repository}" >&2
+  exit 1
+fi
+if [ -n "$(git -C "${source_path}" status --porcelain)" ]; then
+  echo "NICo source checkout has uncommitted changes: ${source_path}" >&2
+  exit 1
+fi
+if %s; then
+  git -C "${source_path}" fetch origin "${revision}"
+  checkout_revision=FETCH_HEAD
+else
+  git -C "${source_path}" rev-parse --verify "${revision}^{commit}" >/dev/null
+  checkout_revision="${revision}"
+fi
+git -C "${source_path}" checkout --detach "${checkout_revision}"
+if %s; then
+  git -C "${source_path}" submodule update --init --recursive
+fi
+printf 'DANTE_NICO_REVISION=%%s\n' "$(git -C "${source_path}" rev-parse HEAD)"
+`, shellQuote(repository), shellQuote(revision), shellQuote(sourcePath), update, submodules)
+	output, err := c.run(script)
+	if err != nil {
+		return SourceCheckoutResult{}, fmt.Errorf("checkout NICo source on remote host: %w", err)
+	}
+	resolvedRevision := revision
+	if value := markerValue(output, "DANTE_NICO_REVISION"); value != "" {
+		resolvedRevision = value
+	}
+	return SourceCheckoutResult{Repository: repository, Revision: resolvedRevision, SourcePath: sourcePath}, nil
+}
+
+func normalizeGitRepository(repository string) string {
+	return strings.TrimSuffix(strings.TrimSpace(repository), ".git")
+}
+
+func (c Client) ValidateBuildHost(req BuildHostRequest) (BuildHostResult, error) {
+	root := cleanRemotePath(req.SourcePath)
+	if root == "" {
+		return BuildHostResult{}, fmt.Errorf("NICo source path is required")
+	}
+	requiredCommands := make([]string, 0, len(req.Commands))
+	for _, command := range req.Commands {
+		command = strings.TrimSpace(command)
+		if command == "" || strings.ContainsAny(command, "/ \t\r\n") {
+			return BuildHostResult{}, fmt.Errorf("invalid required NICo build command %q", command)
+		}
+		requiredCommands = append(requiredCommands, command)
+	}
+	var commandChecks strings.Builder
+	for _, command := range requiredCommands {
+		fmt.Fprintf(&commandChecks, "command -v %s >/dev/null || { echo %s >&2; exit 1; }\n",
+			shellQuote(command), shellQuote("required NICo build command is unavailable: "+command))
+	}
+	script := fmt.Sprintf(`
+root=%s
+os_name="$(uname -s | tr '[:upper:]' '[:lower:]')"
+architecture="$(uname -m)"
+case "${architecture}" in
+  aarch64) architecture=arm64 ;;
+  x86_64) architecture=amd64 ;;
+esac
+if %s && [ "${os_name}" != linux ]; then
+  echo "NICo build host must run Linux; found ${os_name}" >&2
+  exit 1
+fi
+for required in Makefile helm/Chart.yaml helm-prereqs/setup.sh; do
+  [ -e "${root}/${required}" ] || { echo "NICo checkout is missing ${required} under ${root}" >&2; exit 1; }
+done
+%s
+free_disk_gb="$(df -Pk "${root}" | awk 'NR==2 {print int($4/1024/1024)}')"
+if [ "${free_disk_gb}" -lt %d ]; then
+  echo "NICo build host has ${free_disk_gb} GB free; at least %d GB is required" >&2
+  exit 1
+fi
+printf 'DANTE_NICO_OS=%%s\n' "${os_name}"
+printf 'DANTE_NICO_ARCH=%%s\n' "${architecture}"
+printf 'DANTE_NICO_FREE_DISK_GB=%%s\n' "${free_disk_gb}"
+`, shellQuote(root), shellBool(req.RequireLinux), commandChecks.String(), req.MinimumDiskGB, req.MinimumDiskGB)
+	output, err := c.run(script)
+	result := BuildHostResult{
+		OperatingSystem: markerValue(output, "DANTE_NICO_OS"),
+		Architecture:    markerValue(output, "DANTE_NICO_ARCH"),
+		Commands:        requiredCommands,
+	}
+	if value := markerValue(output, "DANTE_NICO_FREE_DISK_GB"); value != "" {
+		result.FreeDiskGB, _ = strconv.ParseUint(value, 10, 64)
+	}
+	if dante_exec.DefaultExecMode == "dry-run" {
+		result.OperatingSystem = "linux"
+		result.Architecture = "remote"
+	}
+	if err != nil {
+		return result, fmt.Errorf("validate remote NICo build host: %w", err)
+	}
+	return result, nil
+}
+
+func (c Client) DeployRegistry(req RegistryRequest) (RegistryResult, error) {
+	if strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.Address) == "" || req.Port <= 0 {
+		return RegistryResult{}, fmt.Errorf("registry name, advertised address, and positive port are required")
+	}
+	image := req.Image
+	if image == "" {
+		image = "registry:2"
+	}
+	volume := req.DataVolume
+	if volume == "" {
+		volume = "nico-registry-data"
+	}
+	script := fmt.Sprintf(`
+name=%s
+created=false
+if docker container inspect "${name}" >/dev/null 2>&1; then
+  docker start "${name}" >/dev/null
+else
+  docker run -d --name "${name}" --restart unless-stopped -p %d:5000 -v %s:/var/lib/registry %s
+  created=true
+fi
+printf 'DANTE_NICO_REGISTRY_CREATED=%%s\n' "${created}"
+`, shellQuote(req.Name), req.Port, shellQuote(volume), shellQuote(image))
+	output, err := c.run(script)
+	if err != nil {
+		return RegistryResult{}, fmt.Errorf("deploy NICo registry on remote host: %w", err)
+	}
+	return RegistryResult{
+		Name: req.Name, Endpoint: net.JoinHostPort(req.Address, strconv.Itoa(req.Port)),
+		Created: markerValue(output, "DANTE_NICO_REGISTRY_CREATED") == "true" || dante_exec.DefaultExecMode == "dry-run",
+	}, nil
+}
+
+func (c Client) ValidateRegistry(req RegistryValidationRequest) (RegistryValidationResult, error) {
+	if strings.TrimSpace(req.Endpoint) == "" {
+		return RegistryValidationResult{}, fmt.Errorf("registry endpoint is required")
+	}
+	scheme := req.Scheme
+	if scheme == "" {
+		scheme = "https"
+	}
+	if scheme != "https" && scheme != "http" {
+		return RegistryValidationResult{}, fmt.Errorf("registry scheme must be https or http")
+	}
+	if len(req.Images) > 0 && strings.TrimSpace(req.Tag) == "" {
+		return RegistryValidationResult{}, fmt.Errorf("registry image validation requires a tag")
+	}
+	base := scheme + "://" + strings.TrimSuffix(req.Endpoint, "/")
+	var checks strings.Builder
+	fmt.Fprintf(&checks, "curl --fail --silent --show-error %s >/dev/null\n", shellQuote(base+"/v2/"))
+	for _, image := range req.Images {
+		image = strings.Trim(image, "/")
+		url := fmt.Sprintf("%s/v2/%s/manifests/%s", base, image, req.Tag)
+		fmt.Fprintf(&checks, "curl --fail --silent --show-error -H %s %s >/dev/null\n",
+			shellQuote("Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json"),
+			shellQuote(url))
+	}
+	if _, err := c.run(checks.String()); err != nil {
+		return RegistryValidationResult{Endpoint: base}, fmt.Errorf("validate NICo registry from remote host: %w", err)
+	}
+	verified := make([]string, 0, len(req.Images))
+	for _, image := range req.Images {
+		verified = append(verified, strings.Trim(image, "/")+":"+req.Tag)
+	}
+	return RegistryValidationResult{Endpoint: base, Reachable: true, VerifiedImages: verified}, nil
+}
+
+func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
+	if req.Target != "images" && req.Target != "images-all" {
+		return BuildImagesResult{}, fmt.Errorf("NICo build target must be images or images-all")
+	}
+	for _, architecture := range req.Architectures {
+		if architecture != "amd64" && architecture != "arm64" {
+			return BuildImagesResult{}, fmt.Errorf("NICo image architecture must be amd64 or arm64; found %q", architecture)
+		}
+	}
+	if strings.TrimSpace(req.Registry) == "" || strings.TrimSpace(req.Tag) == "" {
+		return BuildImagesResult{}, fmt.Errorf("NICo registry and immutable image tag are required")
+	}
+	root := cleanRemotePath(req.SourcePath)
+	timeout := req.Timeout
+	if timeout <= 0 {
+		timeout = 8 * 60 * 60
+	}
+	makeArgs := []string{
+		req.Target,
+		"IMAGE_REGISTRY=" + strings.TrimSuffix(req.Registry, "/"),
+		"IMAGE_TAG=" + req.Tag,
+		fmt.Sprintf("CREATE_CORE_ALIAS=%t", req.CreateCoreAlias),
+	}
+	if len(req.Architectures) > 0 {
+		makeArgs = append(makeArgs, "IMAGE_ARCHES="+strings.Join(req.Architectures, " "))
+	}
+	script := fmt.Sprintf(`
+root=%s
+[ -f "${root}/Makefile" ] || { echo "NICo Makefile not found under ${root}" >&2; exit 1; }
+cd "${root}"
+timeout --foreground %ds make %s
+`, shellQuote(root), timeout, shellJoin(makeArgs))
+	if _, err := c.run(script); err != nil {
+		return BuildImagesResult{}, fmt.Errorf("build and publish NICo images on remote host: %w", err)
+	}
+	images := []string{"nico", "nico-rest-api", "nico-rest-workflow", "nico-rest-site-manager", "nico-rest-site-agent", "nico-rest-db", "nico-rest-cert-manager", "nico-flow", "nico-psm", "nico-nsm", "nico-mcp"}
+	if req.CreateCoreAlias {
+		images = append(images, "nvmetal-carbide")
+	}
+	if req.Target == "images-all" {
+		images = append(images, "machine-validation", "boot-artifacts-x86_64", "boot-artifacts-aarch64")
+	}
+	return BuildImagesResult{
+		Registry: req.Registry, Tag: req.Tag, Target: req.Target,
+		Architectures: append([]string(nil), req.Architectures...), Images: images,
+	}, nil
+}
+
+func (c Client) ConfigureRegistryTrust(req RegistryTrustRequest) (RegistryTrustResult, error) {
+	if strings.TrimSpace(req.Endpoint) == "" || strings.Contains(req.Endpoint, "://") {
+		return RegistryTrustResult{}, fmt.Errorf("registry endpoint must be host:port without a URL scheme")
+	}
+	target := req.TargetPath
+	if target == "" {
+		target = "/etc/rancher/k3s/registries.yaml"
+	}
+	content := renderRegistryConfig(req)
+	installPrefix := ""
+	restartPrefix := ""
+	if req.UseSudo {
+		installPrefix = "sudo "
+		restartPrefix = "sudo "
+	}
+	script := fmt.Sprintf(`
+target=%s
+temporary="$(mktemp)"
+trap 'rm -f "${temporary}"' EXIT
+printf '%%s' "${DANTE_NICO_REGISTRY_CONFIG}" >"${temporary}"
+%smkdir -p "$(dirname "${target}")"
+%sinstall -m 0600 "${temporary}" "${target}"
+`, shellQuote(target), installPrefix, installPrefix)
+	if req.RestartK3s {
+		script += restartPrefix + "systemctl restart k3s\n"
+	}
+	if _, err := c.runWithEnv(script, map[string]string{"DANTE_NICO_REGISTRY_CONFIG": content}); err != nil {
+		return RegistryTrustResult{}, fmt.Errorf("configure remote K3s registry trust: %w", err)
+	}
+	return RegistryTrustResult{Endpoint: req.Endpoint, TargetPath: target, Restarted: req.RestartK3s}, nil
+}
+
+func renderRegistryConfig(req RegistryTrustRequest) string {
+	scheme := "https"
+	if req.Insecure {
+		scheme = "http"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "mirrors:\n  %q:\n    endpoint:\n      - %q\n", req.Endpoint, scheme+"://"+req.Endpoint)
+	if req.CAFile != "" {
+		fmt.Fprintf(&b, "configs:\n  %q:\n    tls:\n      ca_file: %q\n", req.Endpoint, req.CAFile)
+	}
+	return b.String()
+}
+
+func (c Client) DeployK3s(req K3sRequest) (K3sResult, error) {
+	if req.Role != "server" && req.Role != "agent" {
+		return K3sResult{}, fmt.Errorf("K3s role must be server or agent")
+	}
+	if req.Role == "agent" && (req.ServerURL == "" || req.TokenFile == "") {
+		return K3sResult{}, fmt.Errorf("K3s agent requires server_url and token_file")
+	}
+	execParts := []string{req.Role}
+	if req.NodeIP != "" {
+		execParts = append(execParts, "--node-ip", req.NodeIP)
+	}
+	if req.Role == "agent" {
+		execParts = append(execParts, "--server", req.ServerURL, "--token-file", req.TokenFile)
+	}
+	for _, component := range req.Disable {
+		execParts = append(execParts, "--disable", component)
+	}
+	sudo := ""
+	if req.UseSudo {
+		sudo = "sudo -E "
+	}
+	var installer string
+	if req.InstallScriptPath != "" {
+		installer = shellQuote(req.InstallScriptPath)
+	} else {
+		url := req.InstallScriptURL
+		if url == "" {
+			url = "https://get.k3s.io"
+		}
+		installer = `"${installer_path}"`
+	}
+	script := ""
+	if req.InstallScriptPath == "" {
+		script += fmt.Sprintf("installer_path=\"$(mktemp)\"\ntrap 'rm -f \"${installer_path}\"' EXIT\ncurl --fail --location --silent --show-error %s --output \"${installer_path}\"\nchmod 0700 \"${installer_path}\"\n", shellQuote(req.InstallScriptURLOrDefault()))
+	}
+	script += fmt.Sprintf("export INSTALL_K3S_EXEC=%s\n", shellQuote(strings.Join(execParts, " ")))
+	if req.Version != "" {
+		script += fmt.Sprintf("export INSTALL_K3S_VERSION=%s\n", shellQuote(req.Version))
+	}
+	script += sudo + "sh " + installer + "\n"
+	result := K3sResult{Role: req.Role, ServerURL: req.ServerURL}
+	if req.Role == "server" {
+		result.TokenFile = "/var/lib/rancher/k3s/server/token"
+		result.KubeconfigPath = "/etc/rancher/k3s/k3s.yaml"
+		if req.KubeconfigOutput != "" {
+			prefix := ""
+			if req.UseSudo {
+				prefix = "sudo "
+			}
+			script += fmt.Sprintf("%smkdir -p %s\n%sinstall -m 0600 %s %s\n",
+				prefix, shellQuote(path.Dir(req.KubeconfigOutput)), prefix,
+				shellQuote(result.KubeconfigPath), shellQuote(req.KubeconfigOutput))
+			result.KubeconfigPath = req.KubeconfigOutput
+		}
+	}
+	if _, err := c.run(script); err != nil {
+		return K3sResult{}, fmt.Errorf("install K3s %s on remote host: %w", req.Role, err)
+	}
+	return result, nil
+}
+
+func (req K3sRequest) InstallScriptURLOrDefault() string {
+	if req.InstallScriptURL != "" {
+		return req.InstallScriptURL
+	}
+	return "https://get.k3s.io"
+}
+
+// DeployMicrok8s installs or reuses one host-level MicroK8s cluster for NICo.
+// The client owns all direct snap, MicroK8s, containerd, kubectl, and Helm use
+// so task code remains backend-independent and dry-run behavior stays uniform.
+func (c Client) DeployMicrok8s(req Microk8sRequest) (Microk8sResult, error) {
+	channel := strings.TrimSpace(req.Channel)
+	if channel == "" {
+		channel = "1.32/stable"
+	}
+	timeout := req.WaitTimeoutSeconds
+	if timeout <= 0 {
+		timeout = 600
+	}
+	proxyMode := strings.TrimSpace(req.ProxyMode)
+	switch proxyMode {
+	case "", "iptables", "nftables", "ipvs":
+	default:
+		return Microk8sResult{}, fmt.Errorf("unsupported kube-proxy mode %q", proxyMode)
+	}
+	kubeconfigPath := strings.TrimSpace(req.KubeconfigPath)
+	if kubeconfigPath == "" {
+		kubeconfigPath = "~/.kube/config"
+	}
+
+	var registryTrustScript strings.Builder
+	for _, registry := range req.InsecureRegistries {
+		registry = strings.TrimSpace(registry)
+		if registry == "" {
+			continue
+		}
+		if _, _, err := net.SplitHostPort(registry); err != nil {
+			return Microk8sResult{}, fmt.Errorf("invalid MicroK8s insecure registry %q: %w", registry, err)
+		}
+		hostsConfig := fmt.Sprintf(`server = "http://%s"
+
+# Managed by DANTE for the NICo MicroK8s cluster.
+[host."http://%s"]
+  capabilities = ["pull", "resolve", "push"]
+`, registry, registry)
+		encodedConfig := base64.StdEncoding.EncodeToString([]byte(hostsConfig))
+		fmt.Fprintf(&registryTrustScript, `
+registry=%s
+registry_config=%s
+curl --fail --silent --show-error "http://${registry}/v2/" >/dev/null
+registry_directory="/var/snap/microk8s/current/args/certs.d/${registry}"
+registry_config_file="$(mktemp)"
+echo "${registry_config}" | base64 -d >"${registry_config_file}"
+if ! sudo_cmd test -f "${registry_directory}/hosts.toml" \
+  || ! sudo_cmd cmp -s "${registry_config_file}" "${registry_directory}/hosts.toml"; then
+  sudo_cmd mkdir -p "${registry_directory}"
+  sudo_cmd install -m 0644 "${registry_config_file}" "${registry_directory}/hosts.toml"
+  microk8s_restart_required=true
+fi
+rm -f "${registry_config_file}"
+`, shellQuote(registry), shellQuote(encodedConfig))
+	}
+
+	bridgeNetfilterScript := ""
+	if req.BridgeNetfilter {
+		bridgeNetfilterScript = `
+sudo_cmd modprobe br_netfilter
+sysctl_config="$(mktemp)"
+cat >"${sysctl_config}" <<'EOF'
+# Managed by DANTE for the NICo MicroK8s cluster.
+net.bridge.bridge-nf-call-iptables = 1
+net.bridge.bridge-nf-call-ip6tables = 1
+net.ipv4.ip_forward = 1
+EOF
+if ! sudo_cmd test -f /etc/sysctl.d/99-dante-nico-microk8s.conf \
+  || ! sudo_cmd cmp -s "${sysctl_config}" /etc/sysctl.d/99-dante-nico-microk8s.conf; then
+  sudo_cmd install -m 0644 "${sysctl_config}" /etc/sysctl.d/99-dante-nico-microk8s.conf
+fi
+rm -f "${sysctl_config}"
+sudo_cmd sysctl -p /etc/sysctl.d/99-dante-nico-microk8s.conf >/dev/null
+`
+	}
+
+	proxyModeScript := ""
+	if proxyMode != "" {
+		proxyModeScript = fmt.Sprintf(`
+proxy_mode=%s
+proxy_args=/var/snap/microk8s/current/args/kube-proxy
+if sudo_cmd grep -q '^--proxy-mode=' "${proxy_args}"; then
+  current_proxy_mode="$(sudo_cmd sed -n 's/^--proxy-mode=//p' "${proxy_args}" | tail -1)"
+  if [ "${current_proxy_mode}" != "${proxy_mode}" ]; then
+    sudo_cmd sed -i -E "s/^--proxy-mode=.*/--proxy-mode=${proxy_mode}/" "${proxy_args}"
+    microk8s_restart_required=true
+  fi
+else
+  sudo_cmd sh -c 'printf "%%s\n" "$1" >>"$2"' sh "--proxy-mode=${proxy_mode}" "${proxy_args}"
+  microk8s_restart_required=true
+fi
+`, shellQuote(proxyMode))
+	}
+
+	addons := []string{"helm3"}
+	if req.EnableDNS {
+		addons = append(addons, "dns")
+	}
+	if req.EnableHostpath {
+		addons = append(addons, "hostpath-storage")
+	}
+
+	script := fmt.Sprintf(`
+channel=%s
+kubeconfig_path=%s
+sudo_cmd() {
+  if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
+    printf '%%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
+  else
+    sudo -n "$@"
+  fi
+}
+case "${kubeconfig_path}" in
+  "~/"*) kubeconfig_path="${HOME}/${kubeconfig_path#~/}" ;;
+esac
+if ! command -v snap >/dev/null; then
+  echo "required NICo command is unavailable: snap" >&2
+  exit 1
+fi
+if ! snap list microk8s >/dev/null 2>&1; then
+  %s || { echo "MicroK8s is absent and install_if_missing is false" >&2; exit 1; }
+  sudo_cmd snap install microk8s --classic --channel="${channel}"
+fi
+command -v microk8s >/dev/null || { echo "required NICo command is unavailable: microk8s" >&2; exit 1; }
+sudo_cmd microk8s start
+sudo_cmd timeout --foreground %ds microk8s status --wait-ready
+if %s; then
+  sudo_cmd microk8s stop
+  sudo_cmd microk8s start
+  sudo_cmd timeout --foreground %ds microk8s status --wait-ready
+fi
+%s
+microk8s_restart_required=false
+%s
+%s
+if "${microk8s_restart_required}"; then
+  sudo_cmd microk8s stop
+  sudo_cmd microk8s start
+  sudo_cmd timeout --foreground %ds microk8s status --wait-ready
+fi
+for addon in %s; do
+  sudo_cmd microk8s enable "${addon}"
+done
+if %s; then
+  sudo_cmd microk8s kubectl taint nodes --all node-role.kubernetes.io/control-plane- >/dev/null 2>&1 || true
+  sudo_cmd microk8s kubectl taint nodes --all node-role.kubernetes.io/master- >/dev/null 2>&1 || true
+fi
+if %s; then
+  sudo_cmd microk8s kubectl rollout status deployment/coredns -n kube-system --timeout=%ds
+fi
+sudo_cmd usermod -a -G microk8s "${USER}"
+mkdir -p "$(dirname "${kubeconfig_path}")" "${HOME}/.local/bin"
+umask 077
+sudo_cmd microk8s config >"${kubeconfig_path}"
+cat >"${HOME}/.local/bin/kubectl" <<'EOF'
+#!/usr/bin/env bash
+exec /snap/bin/microk8s kubectl "$@"
+EOF
+cat >"${HOME}/.local/bin/helm" <<'EOF'
+#!/usr/bin/env bash
+exec /snap/bin/microk8s helm3 "$@"
+EOF
+chmod 0755 "${HOME}/.local/bin/kubectl" "${HOME}/.local/bin/helm"
+sudo_cmd timeout --foreground %ds microk8s kubectl wait --for=condition=Ready nodes --all --timeout=%ds
+sudo_cmd microk8s kubectl cluster-info
+printf 'DANTE_NICO_MICROK8S_STATUS=Running\n'
+printf 'DANTE_NICO_MICROK8S_CHANNEL=%%s\n' "${channel}"
+printf 'DANTE_NICO_KUBECONFIG=%%s\n' "${kubeconfig_path}"
+`, shellQuote(channel), shellQuote(kubeconfigPath), shellBool(req.InstallIfMissing),
+		timeout, shellBool(req.RestartExisting), timeout, bridgeNetfilterScript,
+		registryTrustScript.String(), proxyModeScript, timeout, shellJoin(addons),
+		shellBool(req.EnsureSchedulable), shellBool(req.EnableDNS), timeout,
+		timeout, timeout)
+
+	output, err := c.runWithEnv(script, map[string]string{"DANTE_NICO_SUDO_PASSWORD": req.SudoPassword})
+	result := Microk8sResult{
+		Channel:          markerValue(output, "DANTE_NICO_MICROK8S_CHANNEL"),
+		ContainerRuntime: "containerd",
+		KubeconfigPath:   markerValue(output, "DANTE_NICO_KUBECONFIG"),
+		Status:           markerValue(output, "DANTE_NICO_MICROK8S_STATUS"),
+	}
+	if dante_exec.DefaultExecMode == "dry-run" {
+		result.Channel = channel
+		result.KubeconfigPath = kubeconfigPath
+		result.Status = "dry-run"
+	}
+	if err != nil {
+		return result, fmt.Errorf("install or reuse MicroK8s on remote NICo host: %w", err)
+	}
+	return result, nil
+}
+
+// ExportMicrok8sKubeconfig captures the remote administrator kubeconfig
+// without streaming credential-bearing output and atomically stores it on the
+// DANTE operator host with owner-only permissions.
+func (c Client) ExportMicrok8sKubeconfig(req KubeconfigExportRequest) (KubeconfigExportResult, error) {
+	outputPath := strings.TrimSpace(req.OutputPath)
+	if outputPath == "" {
+		return KubeconfigExportResult{}, fmt.Errorf("local NICo kubeconfig output path is required")
+	}
+	result := KubeconfigExportResult{OutputPath: outputPath}
+	if dante_exec.DefaultExecMode == "dry-run" {
+		result.CurrentContext = "microk8s"
+		result.Server = "https://127.0.0.1:16443"
+		if _, err := dante_ssh.RunScriptCaptureWithEnv(nil, "sudo microk8s config\n", map[string]string{
+			"DANTE_NICO_SUDO_PASSWORD": req.SudoPassword,
+		}); err != nil {
+			return result, err
+		}
+		return result, nil
+	}
+	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
+		return result, err
+	}
+	script := `
+sudo_cmd() {
+  if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
+    printf '%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
+  else
+    sudo -n "$@"
+  fi
+}
+command -v microk8s >/dev/null || { echo "required NICo command is unavailable: microk8s" >&2; exit 1; }
+sudo_cmd microk8s status --wait-ready >/dev/null
+sudo_cmd microk8s config
+`
+	content, err := dante_ssh.RunScriptCaptureWithEnv(c.sshClient, remoteShellPrefix()+script, map[string]string{
+		"DANTE_NICO_SUDO_PASSWORD": req.SudoPassword,
+	})
+	if err != nil {
+		return result, fmt.Errorf("capture remote NICo MicroK8s kubeconfig: %w", err)
+	}
+	result.CurrentContext, result.Server, err = kubeconfigMetadata(content)
+	if err != nil {
+		return result, err
+	}
+	if err := writePrivateFile(outputPath, content); err != nil {
+		return result, fmt.Errorf("write local NICo kubeconfig: %w", err)
+	}
+	return result, nil
+}
+
+func kubeconfigMetadata(content []byte) (string, string, error) {
+	var document struct {
+		CurrentContext string `yaml:"current-context"`
+		Clusters       []struct {
+			Cluster struct {
+				Server string `yaml:"server"`
+			} `yaml:"cluster"`
+		} `yaml:"clusters"`
+	}
+	if err := yaml.Unmarshal(content, &document); err != nil {
+		return "", "", fmt.Errorf("decode remote NICo kubeconfig: %w", err)
+	}
+	contextName := strings.TrimSpace(document.CurrentContext)
+	if contextName == "" {
+		return "", "", fmt.Errorf("remote NICo kubeconfig has no current context")
+	}
+	if len(document.Clusters) == 0 {
+		return "", "", fmt.Errorf("remote NICo kubeconfig has no cluster")
+	}
+	server := strings.TrimSpace(document.Clusters[0].Cluster.Server)
+	if server == "" {
+		return "", "", fmt.Errorf("remote NICo kubeconfig has no Kubernetes API server")
+	}
+	return contextName, server, nil
+}
+
+func writePrivateFile(filename string, content []byte) error {
+	directory := filepath.Dir(filename)
+	if err := os.MkdirAll(directory, 0755); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(directory, "."+filepath.Base(filename)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tempPath := file.Name()
+	defer os.Remove(tempPath)
+	if err := file.Chmod(0600); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if _, err := file.Write(content); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tempPath, filename); err != nil {
+		return err
+	}
+	return os.Chmod(filename, 0600)
+}
+
+func (c Client) ValidateAPI(req APIRequest) (APIResult, error) {
+	result := APIResult{URL: req.URL}
+	if strings.TrimSpace(req.URL) == "" {
+		return result, fmt.Errorf("NICo API URL is required")
+	}
+	if req.ExpectedStatus == 0 {
+		req.ExpectedStatus = 200
+	}
+	timeout := req.TimeoutSeconds
+	if timeout <= 0 {
+		timeout = 15
+	}
+	insecure := ""
+	if req.InsecureSkipVerify {
+		insecure = "--insecure"
+	}
+	script := fmt.Sprintf(`
+started="$(date +%%s%%3N)"
+status="$(curl --silent --show-error --output /dev/null --write-out '%%{http_code}' %s --max-time %d %s)"
+duration_ms="$(( $(date +%%s%%3N) - started ))"
+printf 'DANTE_NICO_STATUS=%%s\n' "${status}"
+printf 'DANTE_NICO_DURATION_MS=%%s\n' "${duration_ms}"
+[ "${status}" -eq %d ]
+`, insecure, timeout, shellQuote(req.URL), req.ExpectedStatus)
+	output, err := c.run(script)
+	if dante_exec.DefaultExecMode == "dry-run" {
+		result.StatusCode = req.ExpectedStatus
+		return result, err
+	}
+	result.StatusCode, _ = strconv.Atoi(markerValue(output, "DANTE_NICO_STATUS"))
+	result.DurationMS, _ = strconv.ParseInt(markerValue(output, "DANTE_NICO_DURATION_MS"), 10, 64)
+	if err != nil {
+		return result, fmt.Errorf("validate NICo API from remote host: %w", err)
+	}
+	return result, nil
+}
+
+func (c Client) ValidateHardware(checks []HardwareCheck) ([]HardwareCheckResult, error) {
+	results := make([]HardwareCheckResult, 0, len(checks))
+	for index, check := range checks {
+		if strings.TrimSpace(check.Name) == "" || strings.TrimSpace(check.Address) == "" {
+			return results, fmt.Errorf("hardware checks require a name and TCP address")
+		}
+		host, portValue, err := net.SplitHostPort(check.Address)
+		if err != nil {
+			return results, fmt.Errorf("hardware check %s has invalid TCP address %q: %w", check.Name, check.Address, err)
+		}
+		timeout := check.Timeout
+		if timeout <= 0 {
+			timeout = 5
+		}
+		script := fmt.Sprintf(`
+started="$(date +%%s%%3N)"
+timeout %ds bash -c 'exec 3<>/dev/tcp/$1/$2' _ %s %s
+duration_ms="$(( $(date +%%s%%3N) - started ))"
+printf 'DANTE_NICO_HARDWARE_%d_DURATION_MS=%%s\n' "${duration_ms}"
+`, timeout, shellQuote(host), shellQuote(portValue), index)
+		output, runErr := c.run(script)
+		result := HardwareCheckResult{Name: check.Name, Address: check.Address, Reachable: runErr == nil}
+		result.DurationMS, _ = strconv.ParseInt(markerValue(output, fmt.Sprintf("DANTE_NICO_HARDWARE_%d_DURATION_MS", index)), 10, 64)
+		if dante_exec.DefaultExecMode == "dry-run" {
+			result.Reachable = true
+		}
+		results = append(results, result)
+		if runErr != nil {
+			return results, fmt.Errorf("%s hardware endpoint %s is unreachable from remote host: %w", check.Name, check.Address, runErr)
+		}
+	}
+	return results, nil
+}
+
+func (c Client) Destroy(req DestroyRequest) (DestroyResult, error) {
+	if !req.Confirm {
+		return DestroyResult{}, fmt.Errorf("destroy-nico-lab requires confirm: true")
+	}
+	result := DestroyResult{}
+	deploymentSource := req.LabSourcePath
+	if deploymentSource == "" {
+		deploymentSource = req.SourcePath
+	}
+	var script strings.Builder
+	if req.CleanNICo && deploymentSource != "" {
+		cleanScript := path.Join(cleanRemotePath(deploymentSource), "helm-prereqs", "clean.sh")
+		fmt.Fprintf(&script, "if [ -f %s ]; then (cd %s && bash %s); fi\n",
+			shellQuote(cleanScript), shellQuote(path.Dir(cleanScript)), shellQuote(cleanScript))
+		result.CleanedNICo = true
+	}
+	sudo := ""
+	if req.UseSudo {
+		sudo = "sudo "
+	}
+	if req.UninstallK3s {
+		uninstall := "/usr/local/bin/k3s-uninstall.sh"
+		if req.K3sRole == "agent" {
+			uninstall = "/usr/local/bin/k3s-agent-uninstall.sh"
+		}
+		fmt.Fprintf(&script, "%s%s\n", sudo, shellQuote(uninstall))
+		result.UninstalledK3s = true
+	}
+	if req.RemoveRegistry {
+		fmt.Fprintf(&script, "docker rm -f %s\n", shellQuote(req.RegistryName))
+		result.RemovedRegistry = true
+	}
+	if req.LabSourcePath != "" && req.SourcePath != "" {
+		fmt.Fprintf(&script, "git -C %s worktree remove --force %s\n",
+			shellQuote(cleanRemotePath(req.SourcePath)), shellQuote(cleanRemotePath(req.LabSourcePath)))
+		result.RemovedLabSource = true
+	}
+	if _, err := c.run(script.String()); err != nil {
+		return DestroyResult{}, fmt.Errorf("destroy NICo lab on remote host: %w", err)
+	}
+	return result, nil
+}
+
+// DestroyMicrok8s resets the Dante-owned NICo cluster. Snap removal is
+// separately guarded because it removes the host-level MicroK8s installation.
+func (c Client) DestroyMicrok8s(req DestroyMicrok8sRequest) (DestroyMicrok8sResult, error) {
+	result := DestroyMicrok8sResult{}
+	if !req.Confirm {
+		return result, fmt.Errorf("destroy-nico-microk8s requires confirm: true")
+	}
+	script := fmt.Sprintf(`
+sudo_cmd() {
+  if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
+    printf '%%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
+  else
+    sudo -n "$@"
+  fi
+}
+reset=%s
+remove_snap=%s
+microk8s_reset=false
+microk8s_snap_removed=false
+if snap list microk8s >/dev/null 2>&1; then
+  if "${reset}"; then
+    sudo_cmd microk8s status --wait-ready >/dev/null 2>&1 || sudo_cmd microk8s start
+    sudo_cmd microk8s reset --destroy-storage
+    microk8s_reset=true
+  fi
+  if "${remove_snap}"; then
+    sudo_cmd snap remove microk8s --purge
+    microk8s_snap_removed=true
+  fi
+fi
+if "${remove_snap}"; then
+  rm -f "${HOME}/.local/bin/kubectl" "${HOME}/.local/bin/helm"
+  rm -f "${HOME}/.kube/config"
+  sudo_cmd rm -f /etc/sysctl.d/99-dante-nico-microk8s.conf
+fi
+printf 'DANTE_NICO_MICROK8S_RESET=%%s\n' "${microk8s_reset}"
+printf 'DANTE_NICO_MICROK8S_SNAP_REMOVED=%%s\n' "${microk8s_snap_removed}"
+`, shellBool(req.Reset), shellBool(req.RemoveSnap))
+	output, err := c.runWithEnv(script, map[string]string{"DANTE_NICO_SUDO_PASSWORD": req.SudoPassword})
+	if err != nil {
+		return result, fmt.Errorf("reset MicroK8s on remote NICo host: %w", err)
+	}
+	result.Reset = markerValue(output, "DANTE_NICO_MICROK8S_RESET") == "true"
+	result.SnapRemoved = markerValue(output, "DANTE_NICO_MICROK8S_SNAP_REMOVED") == "true"
+	if dante_exec.DefaultExecMode == "dry-run" {
+		result.Reset = req.Reset
+		result.SnapRemoved = req.RemoveSnap
+	}
+	return result, nil
+}
+
+// DestroyRegistry removes the explicitly named local registry container and,
+// when requested, its explicitly named persistent data volume.
+func (c Client) DestroyRegistry(req DestroyRegistryRequest) (DestroyRegistryResult, error) {
+	result := DestroyRegistryResult{
+		Name:       strings.TrimSpace(req.Name),
+		DataVolume: strings.TrimSpace(req.DataVolume),
+	}
+	if !req.Confirm {
+		return result, fmt.Errorf("destroy-nico-registry requires confirm: true")
+	}
+	if result.Name == "" {
+		return result, fmt.Errorf("destroy-nico-registry requires a registry name")
+	}
+	if req.RemoveDataVolume && result.DataVolume == "" {
+		return result, fmt.Errorf("destroy-nico-registry requires data_volume when remove_data_volume is true")
+	}
+	volumeScript := ""
+	if req.RemoveDataVolume {
+		volumeScript = fmt.Sprintf(`
+if docker volume inspect %s >/dev/null 2>&1; then
+  docker volume rm %s
+  printf 'DANTE_NICO_REGISTRY_VOLUME_REMOVED=true\n'
+else
+  printf 'DANTE_NICO_REGISTRY_VOLUME_REMOVED=false\n'
+fi
+`, shellQuote(result.DataVolume), shellQuote(result.DataVolume))
+	}
+	script := fmt.Sprintf(`
+if docker container inspect %s >/dev/null 2>&1; then
+  docker container rm --force %s
+  printf 'DANTE_NICO_REGISTRY_REMOVED=true\n'
+else
+  printf 'DANTE_NICO_REGISTRY_REMOVED=false\n'
+fi
+%s
+`, shellQuote(result.Name), shellQuote(result.Name), volumeScript)
+	output, err := c.run(script)
+	if err != nil {
+		return result, fmt.Errorf("remove NICo registry %s on remote host: %w", result.Name, err)
+	}
+	result.Removed = markerValue(output, "DANTE_NICO_REGISTRY_REMOVED") == "true"
+	result.DataVolumeRemoved = markerValue(output, "DANTE_NICO_REGISTRY_VOLUME_REMOVED") == "true"
+	if dante_exec.DefaultExecMode == "dry-run" {
+		result.Removed = true
+		result.DataVolumeRemoved = req.RemoveDataVolume
+	}
+	return result, nil
+}
+
+// CaptureSystemSnapshot returns a bounded set of host and runtime facts for a
+// NICo report. It is read-only and remains useful after the lifecycle cleanup
+// has removed the Kubernetes profile and registry.
+func (c Client) CaptureSystemSnapshot(req SystemSnapshotRequest) (SystemSnapshotResult, error) {
+	registry := strings.TrimSpace(req.RegistryName)
+	if registry == "" {
+		registry = "nico-registry"
+	}
+	script := fmt.Sprintf(`
+registry=%s
+printf 'DANTE_NICO_SNAPSHOT_HOSTNAME=%%s\n' "$(hostname)"
+printf 'DANTE_NICO_SNAPSHOT_OS=%%s\n' "$(uname -s)"
+printf 'DANTE_NICO_SNAPSHOT_ARCH=%%s\n' "$(uname -m)"
+printf 'DANTE_NICO_SNAPSHOT_KERNEL=%%s\n' "$(uname -r)"
+printf 'DANTE_NICO_SNAPSHOT_CPUS=%%s\n' "$(getconf _NPROCESSORS_ONLN)"
+printf 'DANTE_NICO_SNAPSHOT_MEMORY_TOTAL=%%s\n' "$(awk '/^MemTotal:/ {print $2 * 1024}' /proc/meminfo | cut -d. -f1)"
+printf 'DANTE_NICO_SNAPSHOT_MEMORY_AVAILABLE=%%s\n' "$(awk '/^MemAvailable:/ {print $2 * 1024}' /proc/meminfo | cut -d. -f1)"
+printf 'DANTE_NICO_SNAPSHOT_DISK_FREE=%%s\n' "$(df -Pk "${HOME}" | awk 'NR==2 {print $4 * 1024}' | cut -d. -f1)"
+printf 'DANTE_NICO_SNAPSHOT_DOCKER=%%s\n' "$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)"
+if snap list microk8s >/dev/null 2>&1; then
+  printf 'DANTE_NICO_SNAPSHOT_CLUSTER_RUNTIME=MicroK8s\n'
+  cluster_status="$(sudo microk8s status --wait-ready 2>/dev/null | head -1 || true)"
+  if [ -z "${cluster_status}" ]; then
+    if kubectl cluster-info >/dev/null 2>&1; then
+      cluster_status="microk8s is running"
+    else
+      cluster_status="unavailable"
+    fi
+  fi
+  printf 'DANTE_NICO_SNAPSHOT_CLUSTER_STATUS=%%s\n' "${cluster_status}"
+else
+  printf 'DANTE_NICO_SNAPSHOT_CLUSTER_RUNTIME=MicroK8s\n'
+  printf 'DANTE_NICO_SNAPSHOT_CLUSTER_STATUS=absent\n'
+fi
+if docker container inspect "${registry}" >/dev/null 2>&1; then
+  printf 'DANTE_NICO_SNAPSHOT_REGISTRY=true\n'
+else
+  printf 'DANTE_NICO_SNAPSHOT_REGISTRY=false\n'
+fi
+if kubectl cluster-info >/dev/null 2>&1; then
+  printf 'DANTE_NICO_SNAPSHOT_KUBERNETES=true\n'
+else
+  printf 'DANTE_NICO_SNAPSHOT_KUBERNETES=false\n'
+fi
+`, shellQuote(registry))
+	output, err := c.run(script)
+	result := SystemSnapshotResult{
+		Hostname:            markerValue(output, "DANTE_NICO_SNAPSHOT_HOSTNAME"),
+		OperatingSystem:     markerValue(output, "DANTE_NICO_SNAPSHOT_OS"),
+		Architecture:        markerValue(output, "DANTE_NICO_SNAPSHOT_ARCH"),
+		Kernel:              markerValue(output, "DANTE_NICO_SNAPSHOT_KERNEL"),
+		DockerVersion:       markerValue(output, "DANTE_NICO_SNAPSHOT_DOCKER"),
+		ClusterRuntime:      markerValue(output, "DANTE_NICO_SNAPSHOT_CLUSTER_RUNTIME"),
+		ClusterStatus:       markerValue(output, "DANTE_NICO_SNAPSHOT_CLUSTER_STATUS"),
+		RegistryName:        registry,
+		RegistryPresent:     markerValue(output, "DANTE_NICO_SNAPSHOT_REGISTRY") == "true",
+		KubernetesReachable: markerValue(output, "DANTE_NICO_SNAPSHOT_KUBERNETES") == "true",
+	}
+	result.CPUCount, _ = strconv.Atoi(markerValue(output, "DANTE_NICO_SNAPSHOT_CPUS"))
+	result.MemoryTotalBytes, _ = strconv.ParseUint(markerValue(output, "DANTE_NICO_SNAPSHOT_MEMORY_TOTAL"), 10, 64)
+	result.MemoryAvailableBytes, _ = strconv.ParseUint(markerValue(output, "DANTE_NICO_SNAPSHOT_MEMORY_AVAILABLE"), 10, 64)
+	result.DiskFreeBytes, _ = strconv.ParseUint(markerValue(output, "DANTE_NICO_SNAPSHOT_DISK_FREE"), 10, 64)
+	if dante_exec.DefaultExecMode == "dry-run" {
+		result.Hostname = "remote-nico-host"
+		result.OperatingSystem = "Linux"
+		result.Architecture = "arm64"
+		result.ClusterRuntime = "MicroK8s"
+		result.ClusterStatus = "dry-run"
+	}
+	if err != nil {
+		return result, fmt.Errorf("capture remote NICo system snapshot: %w", err)
+	}
+	return result, nil
+}
+
+func markerValue(output, key string) string {
+	prefix := key + "="
+	lines := strings.Split(output, "\n")
+	for index := len(lines) - 1; index >= 0; index-- {
+		line := strings.TrimSpace(lines[index])
+		if strings.HasPrefix(line, prefix) {
+			return strings.TrimSpace(strings.TrimPrefix(line, prefix))
+		}
+	}
+	return ""
+}
+
+func cleanRemotePath(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	return path.Clean(value)
+}
+
+func shellBool(value bool) string {
+	if value {
+		return "true"
+	}
+	return "false"
+}
+
+func shellJoin(values []string) string {
+	quoted := make([]string, 0, len(values))
+	for _, value := range values {
+		quoted = append(quoted, shellQuote(value))
+	}
+	return strings.Join(quoted, " ")
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'"'"'`) + "'"
+}
+
+func remoteShellPrefix() string {
+	return "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n"
+}

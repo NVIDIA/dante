@@ -11,6 +11,7 @@ import (
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_flow/types"
 	shared "github.com/nvidia/dante/src/dante/tasks/dsx/nico_chart"
+	"github.com/nvidia/dante/src/dante/tasks/dsx/nico_remote"
 )
 
 const (
@@ -42,9 +43,17 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			values = r.ConfigureNico.Flow
 		}
 	}
+	if values == "" && source != "" {
+		values = filepath.Join(source, "helm", "charts", "nico-flow", "values.yaml")
+	}
 	conf := t.conf
 	conf.Config.ValuesPath = values
-	client := nico.NewClient(t.workflowConf.GetKubeConfig(r))
+	sshClient, closeSSH, err := nico_remote.Connect(t.workflowConf, TaskName)
+	if err != nil {
+		return r, err
+	}
+	defer closeSSH()
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	chartPath := conf.ChartPath
 	if chartPath == "" {
 		chartPath = filepath.Join(source, "helm", "charts", "nico-flow")
@@ -55,7 +64,16 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			return r, err
 		}
 	}
-	result, err := shared.Deploy(client, conf.Config, source, values, shared.Defaults{Phase: TaskName, RelativeChart: "helm/charts/nico-flow", Release: "flow", Namespace: "flow"})
+	result, err := shared.DeployWith(client, conf.Config, source, values, shared.Defaults{
+		Phase: TaskName, RelativeChart: "helm/charts/nico-flow",
+		RelativeValues: "helm/charts/nico-flow/values.yaml",
+		Release:        "flow", Namespace: "flow",
+	}, func(request nico.ChartRequest) (nico.PhaseResult, error) {
+		return client.DeployFlow(nico.FlowRequest{
+			ChartRequest:       request,
+			DirectPodEndpoints: t.conf.DirectPodEndpoints != nil && *t.conf.DirectPodEndpoints,
+		})
+	})
 	if err != nil {
 		return r, err
 	}

@@ -62,6 +62,23 @@ func TestDeployRESTDryRunKeepsOriginalValuesPath(t *testing.T) {
 	assert.Equal(t, result.ValuesPath, values)
 }
 
+func TestDeployFlowDryRunSupportsDirectPodEndpoints(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	chart := filepath.Join(t.TempDir(), "chart")
+	assert.NilError(t, os.MkdirAll(chart, 0o755))
+	assert.NilError(t, os.WriteFile(filepath.Join(chart, "Chart.yaml"), []byte("apiVersion: v2\nname: flow\nversion: 0.1.0\n"), 0o644))
+
+	result, err := NewClient("").DeployFlow(FlowRequest{
+		ChartRequest: ChartRequest{
+			Name: "flow", ChartPath: chart, Namespace: "flow",
+		},
+		DirectPodEndpoints: true,
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, result.Release, "flow")
+}
+
 func TestResolveSiteUUIDDryRunIsStable(t *testing.T) {
 	exec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { exec.DefaultExecMode = "" })
@@ -80,4 +97,30 @@ func TestFilteredEnvironmentRedactsDryRunSecrets(t *testing.T) {
 	environment := strings.Join(filteredEnvironment(true), "\n")
 	assert.Assert(t, !strings.Contains(environment, "must-not-appear"))
 	assert.Assert(t, strings.Contains(environment, "REGISTRY_PULL_SECRET=DRY_RUN_REDACTED"))
+}
+
+func TestDestroyReleaseRequiresConfirmation(t *testing.T) {
+	_, err := NewRemoteClient(nil, "").DestroyRelease(DestroyReleaseRequest{
+		Phase: "flow", Release: "flow", Namespace: "flow",
+	})
+	assert.ErrorContains(t, err, "confirm: true")
+}
+
+func TestDestroyReleaseDryRunSupportsNamespaceCleanup(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	result, err := NewRemoteClient(nil, "/tmp/kubeconfig").DestroyRelease(DestroyReleaseRequest{
+		Phase: "flow", Release: "flow", Namespace: "flow",
+		DeleteNamespace: true, Confirm: true,
+	})
+	assert.NilError(t, err)
+	assert.Assert(t, result.Removed)
+	assert.Assert(t, result.NamespaceRemoved)
+}
+
+func TestDestroyPrerequisitesRequiresSourcePath(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	_, err := NewRemoteClient(nil, "").DestroyPrerequisites(DestroyPrerequisitesRequest{Confirm: true})
+	assert.ErrorContains(t, err, "source_path")
 }
