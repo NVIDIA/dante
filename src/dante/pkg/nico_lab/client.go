@@ -64,9 +64,11 @@ func (c Client) CheckoutSource(req SourceCheckoutRequest) (SourceCheckoutResult,
 repository=%s
 revision=%s
 source_path=%s
+created=false
 if [ ! -d "${source_path}/.git" ]; then
   mkdir -p "$(dirname "${source_path}")"
   git clone --no-checkout "${repository}" "${source_path}"
+  created=true
 fi
 actual_origin="$(git -C "${source_path}" remote get-url origin)"
 normalize_repository() { printf '%%s' "$1" | sed 's/\.git$//'; }
@@ -74,7 +76,7 @@ if [ "$(normalize_repository "${actual_origin}")" != "$(normalize_repository "${
   echo "NICo source origin ${actual_origin} does not match configured repository ${repository}" >&2
   exit 1
 fi
-if [ -n "$(git -C "${source_path}" status --porcelain)" ]; then
+if ! "${created}" && [ -n "$(git -C "${source_path}" status --porcelain)" ]; then
   echo "NICo source checkout has uncommitted changes: ${source_path}" >&2
   exit 1
 fi
@@ -247,7 +249,12 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	if strings.TrimSpace(req.Registry) == "" || strings.TrimSpace(req.Tag) == "" {
 		return BuildImagesResult{}, fmt.Errorf("NICo registry and immutable image tag are required")
 	}
+	builderName := strings.TrimSpace(req.BuilderName)
+	if builderName == "" || strings.ContainsAny(builderName, " \t\r\n/") {
+		return BuildImagesResult{}, fmt.Errorf("NICo builder name must be a non-empty Docker builder name without whitespace or slashes")
+	}
 	root := cleanRemotePath(req.SourcePath)
+	registryEndpoint := strings.Split(strings.TrimSuffix(req.Registry, "/"), "/")[0]
 	timeout := req.Timeout
 	if timeout <= 0 {
 		timeout = 8 * 60 * 60
@@ -263,10 +270,23 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	}
 	script := fmt.Sprintf(`
 root=%s
+builder_name=%s
+registry_endpoint=%s
+builder_config="${root}/.dante-buildkitd.toml"
 [ -f "${root}/Makefile" ] || { echo "NICo Makefile not found under ${root}" >&2; exit 1; }
+builder_config_args=()
+if %s; then
+  printf '[registry."%%s"]\n  http = true\n  insecure = true\n' "${registry_endpoint}" >"${builder_config}"
+  builder_config_args=(--buildkitd-config "${builder_config}")
+fi
+if ! docker buildx inspect "${builder_name}" >/dev/null 2>&1; then
+  docker buildx create --name "${builder_name}" --driver docker-container --driver-opt network=host "${builder_config_args[@]}"
+fi
+docker buildx inspect --bootstrap "${builder_name}" >/dev/null
+export BUILDX_BUILDER="${builder_name}"
 cd "${root}"
 timeout --foreground %ds make %s
-`, shellQuote(root), timeout, shellJoin(makeArgs))
+`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), shellBool(req.RegistryInsecure), timeout, shellJoin(makeArgs))
 	if _, err := c.run(script); err != nil {
 		return BuildImagesResult{}, fmt.Errorf("build and publish NICo images on remote host: %w", err)
 	}
@@ -771,12 +791,47 @@ func (c Client) Destroy(req DestroyRequest) (DestroyResult, error) {
 	if !req.Confirm {
 		return DestroyResult{}, fmt.Errorf("destroy-nico-lab requires confirm: true")
 	}
+	source := cleanRemotePath(req.SourcePath)
+	labSource := cleanRemotePath(req.LabSourcePath)
+	if req.RemoveSource {
+		if err := validateRemovalPath(source, "source_path"); err != nil {
+			return DestroyResult{}, err
+		}
+	}
+	if labSource != "" {
+		if err := validateRemovalPath(labSource, "lab_source_path"); err != nil {
+			return DestroyResult{}, err
+		}
+	}
+	imagePrefix := strings.TrimSpace(req.ImageRepositoryPrefix)
+	if req.RemoveImages && (imagePrefix == "" || strings.ContainsAny(imagePrefix, " \t\r\n*?[]")) {
+		return DestroyResult{}, fmt.Errorf("remove_images requires an exact image_repository_prefix without whitespace or glob characters")
+	}
+	cacheFilter := strings.TrimSpace(req.BuildCacheFilter)
+	cacheBuilder := strings.TrimSpace(req.BuildCacheBuilder)
+	if req.RemoveBuildCache && cacheBuilder == "" && cacheFilter == "" {
+		return DestroyResult{}, fmt.Errorf("remove_build_cache requires build_cache_builder or build_cache_filter")
+	}
+	if cacheBuilder != "" && strings.ContainsAny(cacheBuilder, " \t\r\n/") {
+		return DestroyResult{}, fmt.Errorf("build_cache_builder must be a Docker builder name without whitespace or slashes")
+	}
 	result := DestroyResult{}
-	deploymentSource := req.LabSourcePath
+	deploymentSource := labSource
 	if deploymentSource == "" {
-		deploymentSource = req.SourcePath
+		deploymentSource = source
 	}
 	var script strings.Builder
+	if req.UseSudo {
+		script.WriteString(`
+sudo_cmd() {
+  if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
+    printf '%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
+  else
+    sudo -n "$@"
+  fi
+}
+`)
+	}
 	if req.CleanNICo && deploymentSource != "" {
 		cleanScript := path.Join(cleanRemotePath(deploymentSource), "helm-prereqs", "clean.sh")
 		fmt.Fprintf(&script, "if [ -f %s ]; then (cd %s && bash %s); fi\n",
@@ -799,15 +854,96 @@ func (c Client) Destroy(req DestroyRequest) (DestroyResult, error) {
 		fmt.Fprintf(&script, "docker rm -f %s\n", shellQuote(req.RegistryName))
 		result.RemovedRegistry = true
 	}
-	if req.LabSourcePath != "" && req.SourcePath != "" {
-		fmt.Fprintf(&script, "git -C %s worktree remove --force %s\n",
-			shellQuote(cleanRemotePath(req.SourcePath)), shellQuote(cleanRemotePath(req.LabSourcePath)))
+	if labSource != "" {
+		if req.UseSudo {
+			fmt.Fprintf(&script, `
+if [ -e %s ]; then
+  sudo_cmd chown -R -- "$(id -u):$(id -g)" %s
+fi
+`, shellQuote(labSource), shellQuote(labSource))
+		}
+		fmt.Fprintf(&script, `
+if [ -e %s ]; then
+  if [ -d %s/.git ] && git -C %s worktree list --porcelain | grep -Fqx %s; then
+    git -C %s worktree remove --force %s
+  else
+    rm -rf -- %s
+  fi
+fi
+`, shellQuote(labSource), shellQuote(source), shellQuote(source),
+			shellQuote("worktree "+labSource), shellQuote(source), shellQuote(labSource), shellQuote(labSource))
 		result.RemovedLabSource = true
 	}
-	if _, err := c.run(script.String()); err != nil {
+	if req.RemoveImages {
+		fmt.Fprintf(&script, `
+removed_images=0
+while IFS= read -r image_reference; do
+  [ -n "${image_reference}" ] || continue
+  docker image rm --force "${image_reference}"
+  removed_images=$((removed_images + 1))
+done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' | awk -v prefix=%s '$0 !~ /:<none>$/ && ($0 == prefix || index($0, prefix "/") == 1)')
+printf 'DANTE_NICO_IMAGES_REMOVED=%%s\n' "${removed_images}"
+`, shellQuote(imagePrefix))
+	}
+	if req.RemoveBuildCache {
+		if cacheBuilder != "" {
+			fmt.Fprintf(&script, `
+if docker buildx inspect %s >/dev/null 2>&1; then
+  docker buildx rm --force %s
+fi
+`, shellQuote(cacheBuilder), shellQuote(cacheBuilder))
+		}
+		if cacheFilter != "" {
+			fmt.Fprintf(&script, `
+cache_ids="$(docker buildx du --verbose --filter %s 2>/dev/null | awk '/^ID:/ {print $2}')"
+while IFS= read -r cache_id; do
+  [ -n "${cache_id}" ] || continue
+  docker builder prune --all --force --filter "id=${cache_id}"
+done <<<"${cache_ids}"
+printf 'DANTE_NICO_BUILD_CACHE_PRUNED=true\n'
+`, shellQuote(cacheFilter))
+		} else {
+			script.WriteString("printf 'DANTE_NICO_BUILD_CACHE_PRUNED=true\\n'\n")
+		}
+	}
+	if req.RemoveSource {
+		removeCommand := "rm -rf --"
+		if req.UseSudo {
+			removeCommand = "sudo_cmd rm -rf --"
+		}
+		fmt.Fprintf(&script, `
+if [ -e %s ]; then
+  %s %s
+fi
+rmdir -- %s 2>/dev/null || true
+`, shellQuote(source), removeCommand, shellQuote(source), shellQuote(path.Dir(source)))
+		result.RemovedSource = true
+	}
+	output, err := c.runWithEnv(script.String(), map[string]string{"DANTE_NICO_SUDO_PASSWORD": req.SudoPassword})
+	if err != nil {
 		return DestroyResult{}, fmt.Errorf("destroy NICo lab on remote host: %w", err)
 	}
+	result.RemovedImages, _ = strconv.Atoi(markerValue(output, "DANTE_NICO_IMAGES_REMOVED"))
+	result.PrunedBuildCache = markerValue(output, "DANTE_NICO_BUILD_CACHE_PRUNED") == "true"
+	if dante_exec.DefaultExecMode == "dry-run" {
+		result.RemovedLabSource = labSource != ""
+		result.RemovedSource = req.RemoveSource
+		if req.RemoveImages {
+			result.RemovedImages = 1
+		}
+		result.PrunedBuildCache = req.RemoveBuildCache
+	}
 	return result, nil
+}
+
+func validateRemovalPath(value, name string) error {
+	if value == "" || value == "/" || value == "." {
+		return fmt.Errorf("%s must identify a non-root absolute path", name)
+	}
+	if !path.IsAbs(value) || len(strings.Split(strings.Trim(value, "/"), "/")) < 3 {
+		return fmt.Errorf("%s must identify a deeply nested absolute path", name)
+	}
+	return nil
 }
 
 // DestroyMicrok8s resets the Dante-owned NICo cluster. Snap removal is

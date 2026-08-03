@@ -634,7 +634,14 @@ By default, NemoClaw workflow runs create a new report directory. Passing
 `--resume` reuses the latest existing `reports/<run-id>/` directory in the
 workspace and resumes from its `workflow-cursor.json` state. The cursor records
 the last completed task index, the failed task index when a task fails, and the
-next task index to run.
+next task index to run. Resumed runs restore the existing action log and record
+terminal lifecycle states for tasks already passed by the cursor, so completed
+tasks do not appear pending in the report visualizer.
+
+The standalone `dante visualize` command serves existing reports without
+creating another run directory. Its workspace report selector orders canonical
+run IDs by timestamp, newest first, while keeping an explicitly selected
+historical report distinct from the actual latest report.
 
 ### Post-Run Analysis Artifacts
 

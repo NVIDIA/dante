@@ -16,7 +16,7 @@ The generated workspace contains exactly these three workflow YAML files:
 | File | Workflow | Purpose |
 |---|---|---|
 | `dante-deploy-nico-microk8s-spark.yaml` | `deploy-nico-microk8s-spark` | Build, deploy, diagnose, validate, analyze, and export kubeconfig |
-| `dante-destroy-nico-microk8s-spark.yaml` | `destroy-nico-microk8s-spark` | Remove NICo, MicroK8s state, and the local registry, then analyze |
+| `dante-destroy-nico-microk8s-spark.yaml` | `destroy-nico-microk8s-spark` | Remove NICo workloads, source trees, scoped images, the MicroK8s snap, and local registry data, then analyze |
 | `dante-nico-microk8s-spark.yaml` | `deploy-and-destroy-nico-microk8s-spark` | Run the complete deploy-and-destroy lifecycle |
 
 Do not create alternate `dante.yaml`, `dante-deploy-only.yaml`, reinstall
@@ -27,8 +27,18 @@ templates in this directory are the source of truth.
 
 Use the bundled `generate-nico-microk8s-spark-workspace` skill, or copy the
 three canonical YAML files and this README into an empty workspace. Replace all
-`REPLACE_WITH_...` values. If `.env` does not exist, create it with mode `0600`
-and only the Spark SSH credentials:
+`REPLACE_WITH_...` values.
+
+The canonical destroy path is a clean-room reset for NICo. It removes the
+authoritative and generated source trees, Docker image tags below the configured
+NICo repository prefix, the dedicated NICo Buildx builder and its cache,
+matching legacy build cache, the MicroK8s snap and cluster storage, and the
+named registry container and data volume. It preserves unrelated host files, Docker
+artifacts outside that repository prefix, and all local `reports/<run-id>/`
+history.
+
+If `.env` does not exist, create it with mode `0600` and only the Spark SSH
+credentials:
 
 ```dotenv
 SSH_USER=
@@ -95,6 +105,11 @@ During a workflow, open `http://127.0.0.1:8888`. To inspect completed runs:
 export DANTE_GLOBAL_BLOCKONEXIT=never
 ./src/dante/dante visualize --workspace /path/to/nico-workspace
 ```
+
+The standalone `visualize` command reads existing run reports and does not
+create a new report directory. The report selector is ordered by the canonical
+run timestamp, newest first; an explicitly opened historical report remains
+selected without being mislabeled as the latest run.
 
 Detached visualizer stdout/stderr, when used, must be redirected to
 `reports/<run-id>/visualizer/visualizer.log`; do not write

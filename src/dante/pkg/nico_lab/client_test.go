@@ -77,6 +77,13 @@ func TestBuildImagesRejectsUnsupportedArchitecture(t *testing.T) {
 	assert.ErrorContains(t, err, "amd64 or arm64")
 }
 
+func TestBuildImagesRequiresDedicatedBuilder(t *testing.T) {
+	_, err := NewClient().BuildImages(BuildImagesRequest{
+		Target: "images", Registry: "spark:5000/nico", Tag: "test",
+	})
+	assert.ErrorContains(t, err, "builder name")
+}
+
 func TestConfigureRegistryTrustDryRunDoesNotCreateTargetDirectory(t *testing.T) {
 	originalMode := dante_exec.DefaultExecMode
 	dante_exec.DefaultExecMode = "dry-run"
@@ -173,6 +180,40 @@ func TestWritePrivateFileReplacesOutputWithOwnerOnlyPermissions(t *testing.T) {
 func TestDestroyMicrok8sRequiresConfirmation(t *testing.T) {
 	_, err := NewClient().DestroyMicrok8s(DestroyMicrok8sRequest{Reset: true})
 	assert.ErrorContains(t, err, "confirm: true")
+}
+
+func TestDestroyRejectsUnsafeSourceRemovalPath(t *testing.T) {
+	_, err := NewClient().Destroy(DestroyRequest{
+		Confirm: true, RemoveSource: true, SourcePath: "/",
+	})
+	assert.ErrorContains(t, err, "non-root absolute path")
+}
+
+func TestDestroyRequiresExactImageRepositoryPrefix(t *testing.T) {
+	_, err := NewClient().Destroy(DestroyRequest{
+		Confirm: true, RemoveImages: true, ImageRepositoryPrefix: "spark:5000/nico*",
+	})
+	assert.ErrorContains(t, err, "exact image_repository_prefix")
+}
+
+func TestDestroyCleanRoomDryRun(t *testing.T) {
+	originalMode := dante_exec.DefaultExecMode
+	dante_exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { dante_exec.DefaultExecMode = originalMode })
+
+	result, err := NewClient().Destroy(DestroyRequest{
+		Confirm: true, SourcePath: "/home/devtech2/nico/infra-controller-fork",
+		LabSourcePath: "/home/devtech2/nico/infra-controller-fork-dante-lab",
+		RemoveSource:  true, RemoveImages: true,
+		ImageRepositoryPrefix: "spark-devtech2:5000/nico", RemoveBuildCache: true,
+		BuildCacheBuilder: "dante-nico-spark2",
+		BuildCacheFilter:  "description~=nico|infra-controller",
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, result.RemovedLabSource, true)
+	assert.Equal(t, result.RemovedSource, true)
+	assert.Equal(t, result.RemovedImages, 1)
+	assert.Equal(t, result.PrunedBuildCache, true)
 }
 
 func TestDestroyMicrok8sDryRun(t *testing.T) {

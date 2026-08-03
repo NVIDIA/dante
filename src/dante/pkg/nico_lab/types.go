@@ -59,13 +59,15 @@ type RegistryValidationResult struct {
 }
 
 type BuildImagesRequest struct {
-	SourcePath      string
-	Registry        string
-	Tag             string
-	Target          string
-	Architectures   []string
-	CreateCoreAlias bool
-	Timeout         int
+	SourcePath       string
+	Registry         string
+	Tag              string
+	Target           string
+	BuilderName      string
+	RegistryInsecure bool
+	Architectures    []string
+	CreateCoreAlias  bool
+	Timeout          int
 }
 
 type BuildImagesResult struct {
@@ -193,20 +195,30 @@ type HardwareCheckResult struct {
 }
 
 type DestroyRequest struct {
-	Confirm        bool
-	CleanNICo      bool
-	SourcePath     string
-	LabSourcePath  string
-	UninstallK3s   bool
-	K3sRole        string
-	RemoveRegistry bool
-	RegistryName   string
-	UseSudo        bool
+	Confirm               bool
+	CleanNICo             bool
+	SourcePath            string
+	LabSourcePath         string
+	RemoveSource          bool
+	RemoveImages          bool
+	ImageRepositoryPrefix string
+	RemoveBuildCache      bool
+	BuildCacheBuilder     string
+	BuildCacheFilter      string
+	SudoPassword          string
+	UninstallK3s          bool
+	K3sRole               string
+	RemoveRegistry        bool
+	RegistryName          string
+	UseSudo               bool
 }
 
 type DestroyResult struct {
 	CleanedNICo      bool
 	RemovedLabSource bool
+	RemovedSource    bool
+	RemovedImages    int
+	PrunedBuildCache bool
 	UninstalledK3s   bool
 	RemovedRegistry  bool
 }

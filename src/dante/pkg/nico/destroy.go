@@ -92,7 +92,10 @@ for release_namespace in "nico-rest:nico-rest" "temporal:temporal"; do
 	fi
 done
 %s
-kubectl delete clusterissuer nico-rest-ca-issuer --ignore-not-found
+if kubectl api-resources --api-group=cert-manager.io --no-headers -o name 2>/dev/null \
+	| grep -qx 'clusterissuers.cert-manager.io'; then
+	kubectl delete clusterissuer nico-rest-ca-issuer --ignore-not-found
+fi
 kubectl delete namespace nico-rest temporal --ignore-not-found --wait=false
 for namespace in nico-rest temporal; do
 	kubectl wait --for=delete "namespace/${namespace}" --timeout=%s 2>/dev/null || {
@@ -126,10 +129,10 @@ func (c Client) DestroyPrerequisites(req DestroyPrerequisitesRequest) (DestroyPh
 	}
 	cleaner := filepath.ToSlash(filepath.Join(root, "helm-prereqs", "clean.sh"))
 	script := fmt.Sprintf(`
-[ -f %s ] || { echo %s >&2; exit 1; }
+[ -f %s ] || { echo %s; exit 0; }
 cd %s
 bash %s
-`, shellQuote(cleaner), shellQuote("NICo prerequisite cleaner not found: "+cleaner),
+`, shellQuote(cleaner), shellQuote("NICo prerequisite cleaner already absent; prerequisites are clean: "+cleaner),
 		shellQuote(filepath.ToSlash(filepath.Dir(cleaner))), shellQuote(cleaner))
 	if _, err := c.remoteScript(c.withRemoteKubeconfig(script), nil); err != nil {
 		return result, fmt.Errorf("destroy NICo prerequisites: %w", err)

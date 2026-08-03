@@ -61,6 +61,8 @@ tasks:
     registry: spark-devtech1:5000/nico
     tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
     target: images
+    builder_name: dante-nico-spark-devtech1
+    registry_insecure: true
     architectures: [arm64]
     create_core_alias: true
     timeout_seconds: 28800
@@ -195,13 +197,19 @@ tasks:
     clean_nico: false
     source_path: /home/devtech1/nico/infra-controller-fork
     lab_source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    remove_source: true
+    remove_images: true
+    image_repository_prefix: spark-devtech1:5000/nico
+    remove_build_cache: true
+    build_cache_builder: dante-nico-spark-devtech1
+    build_cache_filter: description~=nico|infra-controller
     uninstall_k3s: false
     remove_registry: false
 
   destroy-nico-microk8s:
     confirm: true
     reset: true
-    remove_snap: false
+    remove_snap: true
 
   destroy-nico-registry:
     confirm: true

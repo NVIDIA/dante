@@ -370,6 +370,7 @@ function DanteReportVisualizer(props: AppProps) {
 
 function preferredWorkspaceReport(reports: WorkspaceReport[]): WorkspaceReport | null {
   return (
+    reports.find((report) => report.current) ??
     reports.find((report) => report.latest) ??
     reports.find((report) => report.hasLog || report.hasStats || report.hasAnalysis) ??
     reports[0] ??

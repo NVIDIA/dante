@@ -37,9 +37,10 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	defer closeSSH()
 	result, err := nico_lab.NewClient(sshClient).BuildImages(nico_lab.BuildImagesRequest{
 		SourcePath: t.conf.SourcePath, Registry: t.conf.Registry, Tag: t.conf.Tag,
-		Target: t.conf.Target, Architectures: t.conf.Architectures,
-		CreateCoreAlias: t.conf.CreateCoreAlias == nil || *t.conf.CreateCoreAlias,
-		Timeout:         t.conf.TimeoutSeconds,
+		Target: t.conf.Target, BuilderName: t.conf.BuilderName, Architectures: t.conf.Architectures,
+		RegistryInsecure: t.conf.RegistryInsecure == nil || *t.conf.RegistryInsecure,
+		CreateCoreAlias:  t.conf.CreateCoreAlias == nil || *t.conf.CreateCoreAlias,
+		Timeout:          t.conf.TimeoutSeconds,
 	})
 	if err != nil {
 		return r, err

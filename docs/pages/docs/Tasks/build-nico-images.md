@@ -21,6 +21,8 @@ Visualizer.
 | `registry` | string | — | Yes | Destination registry namespace |
 | `tag` | string | — | Yes | Immutable image tag |
 | `target` | string | `images` | No | `images` or `images-all` |
+| `builder_name` | string | `dante-nico` | No | Dedicated Docker Buildx builder. Its cache is owned by this NICo deployment and can be removed safely during destroy |
+| `registry_insecure` | boolean | `true` | No | Configure the dedicated builder to reach the local registry over insecure HTTP |
 | `architectures` | list of strings | `[]` | No | Core and REST service architectures to build: `amd64`, `arm64`, or both. An empty list preserves the upstream multi-architecture default. The `images-all` hardware-artifact additions still build both platforms |
 | `create_core_alias` | boolean | `true` | No | Ask the unified build to publish `nvmetal-carbide` alongside `nico` for installer compatibility |
 | `timeout_seconds` | integer | `28800` | No | Complete build timeout |
@@ -34,6 +36,8 @@ tasks:
     registry: spark-devtech1:5000/nico
     tag: dev-20260724
     target: images
+    builder_name: dante-nico
+    registry_insecure: true
     architectures: [arm64]
 ```
 

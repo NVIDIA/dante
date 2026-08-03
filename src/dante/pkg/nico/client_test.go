@@ -124,3 +124,16 @@ func TestDestroyPrerequisitesRequiresSourcePath(t *testing.T) {
 	_, err := NewRemoteClient(nil, "").DestroyPrerequisites(DestroyPrerequisitesRequest{Confirm: true})
 	assert.ErrorContains(t, err, "source_path")
 }
+
+func TestDestroyRESTDryRunSupportsMissingOptionalCRDs(t *testing.T) {
+	originalMode := exec.DefaultExecMode
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = originalMode })
+
+	result, err := NewRemoteClient(nil, "/tmp/kubeconfig").DestroyREST(DestroyRESTRequest{
+		Confirm: true, SourcePath: "/srv/nico/infra-controller-dante-lab",
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, result.Removed, true)
+	assert.Equal(t, result.NamespaceRemoved, true)
+}

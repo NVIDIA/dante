@@ -19,6 +19,7 @@ import (
 	"github.com/nvidia/dante/src/dante/core"
 	"github.com/nvidia/dante/src/dante/pkg/config"
 	mergecfg "github.com/nvidia/dante/src/dante/pkg/config/merge"
+	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	"github.com/nvidia/dante/src/dante/pkg/skills"
 	"github.com/nvidia/dante/src/dante/pkg/utils"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -346,34 +347,21 @@ func runReportVisualizer(workspacePath *string) *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			config, err := config.LoadWorkflowConfigFromLiteral("{}")
-			if err != nil {
-				return fmt.Errorf("could not load config: %w", err)
-			}
+			workspaceDir := ""
 			if workspacePath != nil {
-				config.Global.WorkspaceDir = *workspacePath
+				workspaceDir = *workspacePath
 			}
-			config.Global.Environment = "noop"
-			config.Global.Visualizer.Enabled = boolPtr(true)
-			config.Global.Visualizer.Host = host
-			config.Global.Visualizer.Port = port
-			config.Global.Visualizer.ReportFile = reportFile
-			config.Global.Visualizer.StatsFile = statsFile
-			config.Global.Streamer.Enabled = boolPtr(false)
-			config.Global.BlockOnExit = "always"
-
-			// No tasks
-			config.Workflow = []string{}
-			err = core.Execute("", config)
+			server, err := report_visualizer.NewServer(report_visualizer.Config{
+				Host:         host,
+				Port:         port,
+				WorkspaceDir: workspaceDir,
+				ReportFile:   reportFile,
+				StatsFile:    statsFile,
+			})
 			if err != nil {
-				return fmt.Errorf("failed to execute dante workflow: %w", err)
+				return fmt.Errorf("failed to initialize report visualizer: %w", err)
 			}
-
-			// The dedicated visualizer command is a server, so keep its process
-			// alive even when DANTE_GLOBAL_BLOCKONEXIT=never is required for
-			// workflow commands. The process exits normally when it receives a
-			// termination signal.
-			select {}
+			return server.Listen()
 		},
 	}
 	cmd.Flags().StringVar(&host, "host", "127.0.0.1", "The host address to bind to")

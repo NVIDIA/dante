@@ -51,7 +51,31 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    the user explicitly asks to normalize it. Never copy credentials into YAML.
 6. Replace required `REPLACE_WITH_...` values only with values supplied by the
    user or discovered from the selected repository and Spark.
-7. Validate all three YAML files by loading their named workflows with DANTE in
+7. Keep the canonical NICo clean-room destroy settings enabled in both the
+   destroy-only and combined YAML:
+
+   ```yaml
+   destroy-nico-lab:
+     remove_source: true
+     remove_images: true
+     image_repository_prefix: <spark-host>:5000/nico
+     remove_build_cache: true
+     build_cache_builder: dante-nico-<spark-host>
+     build_cache_filter: description~=nico|infra-controller
+   destroy-nico-microk8s:
+     remove_snap: true
+   destroy-nico-registry:
+     remove_data_volume: true
+   ```
+
+   Set `build-nico-images.builder_name` in the deploy-only and combined YAML to
+   the same host-specific builder name used by `build_cache_builder`.
+
+   The repository prefix must match the deploy workflow's registry. Do not
+   replace the scoped image cleanup with an unscoped image prune. Keep builder
+   cache cleanup limited to identifiable NICo and infra-controller descriptions;
+   generic shared parent layers must be retained.
+8. Validate all three YAML files by loading their named workflows with DANTE in
    dry-run mode.
 
 Every DANTE command must set:

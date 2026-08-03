@@ -69,6 +69,12 @@ tasks:
     clean_nico: false
     source_path: /home/devtech1/nico/infra-controller-fork
     lab_source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    remove_source: true
+    remove_images: true
+    image_repository_prefix: spark-devtech1:5000/nico
+    remove_build_cache: true
+    build_cache_builder: dante-nico-spark-devtech1
+    build_cache_filter: description~=nico|infra-controller
     uninstall_k3s: false
     remove_registry: false
     max_retries: 3
@@ -77,7 +83,7 @@ tasks:
   destroy-nico-microk8s:
     confirm: true
     reset: true
-    remove_snap: false
+    remove_snap: true
     max_retries: 3
     retry_duration: 15s
 

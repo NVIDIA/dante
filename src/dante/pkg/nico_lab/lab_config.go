@@ -283,8 +283,37 @@ content = content.replace('at least 3 schedulable (Ready + untainted) nodes',
                           f'at least {nodes} schedulable (Ready + untainted) nodes', 1)
 content = content.replace('at least 3 schedulable nodes required',
                           f'at least {nodes} schedulable nodes required by the DANTE lab profile', 1)
+for assignment in ('_node_label', '_bridge_nf', '_ip_fwd', '_dns'):
+    pattern = re.compile(rf'^(\s*{re.escape(assignment)}=\$?\(.*\))$', re.MULTILINE)
+    content, count = pattern.subn(r'\1 || true', content, count=1)
+    if count != 1:
+        raise RuntimeError(f'NICo preflight {assignment} parser was not recognized in {preflight}')
 preflight.write_text(content)
 preflight.chmod(0o700)
+
+absolute_dns_replacements = {
+    'helm-prereqs/values/nico-site-agent.yaml': {
+        'TEMPORAL_HOST: "temporal-frontend.temporal"':
+            'TEMPORAL_HOST: "temporal-frontend-headless.temporal.svc.cluster.local."',
+    },
+    'helm/charts/nico-flow/values.yaml': {
+        'host: temporal-frontend-headless.temporal.svc.cluster.local':
+            'host: temporal-frontend-headless.temporal.svc.cluster.local.',
+    },
+    'rest-api/temporal-helm/temporal/values.yaml': {
+        'host: "postgres.postgres.svc.cluster.local"':
+            'host: "postgres.postgres.svc.cluster.local."',
+    },
+}
+for relative, replacements in absolute_dns_replacements.items():
+    path = root / relative
+    content = path.read_text()
+    for old, new in replacements.items():
+        if old in content:
+            content = content.replace(old, new)
+        elif new not in content:
+            raise RuntimeError(f'NICo lab DNS value {old!r} was not recognized in {path}')
+    path.write_text(content)
 PY
 cleanup=false
 `, shellQuote(source), shellQuote(output), strconv.FormatBool(req.ReplaceExisting),
