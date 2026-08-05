@@ -25,9 +25,19 @@ templates in this directory are the source of truth.
 
 ## Generate the workspace
 
-Use the bundled `generate-nico-microk8s-spark-workspace` skill, or copy the
-three canonical YAML files and this README into an empty workspace. Replace all
-`REPLACE_WITH_...` values.
+Use the bundled `generate-nico-microk8s-spark-workspace` skill and its generator
+script. Supply a short logical workspace name; generated Docker commands append
+it to `dante-local-run` so concurrent Spark workspaces do not share a container
+name:
+
+```bash
+python3 src/skills/csp/generate-nico-microk8s-spark-workspace/scripts/generate_workspace.py \
+  --dante-repo "$PWD" \
+  --workspace-name spark1 \
+  --visualizer-port 8888
+```
+
+Replace all `REPLACE_WITH_...` values after generation.
 
 The canonical destroy path is a clean-room reset for NICo. It removes the
 authoritative and generated source trees, Docker image tags below the configured

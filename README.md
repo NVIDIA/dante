@@ -15,6 +15,16 @@ failure triage, log collection, reporting, and debugging.
 
 ## Featured Workflow Architectures
 
+### NICo: Bare-Metal Infrastructure Lifecycle
+
+DANTE provides the repeatable workflow spine for deploying and operating
+NVIDIA Infra Controller (NICo). The workflow connects typed lifecycle tasks,
+live observability, and run reports to NICo's unified REST, workflow, Core, and
+site-control services; their host-cluster dependencies; DPF-based BlueField DPU
+operations; and the managed compute, DPU, and fabric infrastructure.
+
+[![DANTE DSX NICo workflow architecture](docs/pages/docs/assets/dante_dsx_nico_workflow.jpeg)](docs/examples/NICO_SPARK_WORKSPACE.md)
+
 ### NemoClaw: End-to-End Operationalization
 
 DANTE provides a repeatable lifecycle for provisioning, deploying, validating,
@@ -91,7 +101,7 @@ any environment file required by that workflow. For example, run the complete
 NICo deployment workflow for a generated Spark workspace with:
 
 ```bash
-WORKSPACE="$HOME/nico_workspace_spark-devtech1"
+WORKSPACE="$HOME/nico_workspace_spark1"
 
 docker run --rm -it \
   --name dante-local-run \

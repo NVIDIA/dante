@@ -58,6 +58,13 @@ dante-destroy-nico-microk8s-spark.yaml
 dante-nico-microk8s-spark.yaml
 ```
 
+The bundled `scripts/generate_workspace.py` requires a logical workspace name,
+such as `spark1` or `spark2`. It renders Docker container names as
+`dante-local-run-<workspace-name>` and keeps a selected Visualizer port aligned
+across all three YAML files, Docker port publication, and README links. The
+default output is `$HOME/nico_workspace_<workspace-name>`; `--output` accepts an
+explicit destination when needed.
+
 The deploy and combined workflows export the Lens kubeconfig to
 `reports/<run-id>/kubeconfig/nico-microk8s-spark.yaml`. Logs, diagnostics,
 and analysis stay under the same run directory. The canonical NICo workflows

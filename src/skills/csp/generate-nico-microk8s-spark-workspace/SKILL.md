@@ -36,10 +36,31 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
 
 ## Generation procedure
 
-1. Resolve the target workspace and Dante checkout to absolute paths.
-2. Create the workspace and `reports/` directory.
-3. Copy the three canonical YAML templates without renaming them.
-4. Copy `NICO_SPARK_WORKSPACE.md` as `README.md`.
+1. Resolve the target workspace, logical workspace name, and Dante checkout to
+   absolute paths. The logical name is the short operator-facing name such as
+   `spark1` or `spark2`, not necessarily the workspace directory basename.
+2. Run the bundled generator. For example:
+
+   ```bash
+   python3 src/skills/csp/generate-nico-microk8s-spark-workspace/scripts/generate_workspace.py \
+     --dante-repo "$PWD" \
+     --workspace-name spark2 \
+     --visualizer-port 8889
+   ```
+
+   With no `--output`, the generator uses the neutral path
+   `$HOME/nico_workspace_spark2`. Pass `--output /absolute/path` when the user
+   requests a different location. The generator creates the workspace and
+   `reports/` directory, copies the three canonical YAML templates without renaming them, and copies
+   `NICO_SPARK_WORKSPACE.md` as `README.md`. It renders the Visualizer port in
+   all four files and renders Docker commands with the container name
+   `dante-local-run-<workspace-name>`.
+3. If the skill is exported outside the Dante checkout, pass the checkout root
+   through `--dante-repo` so the script can locate the canonical templates.
+4. Use `--force` only when the user has authorized replacing the generated YAML
+   and README files. The generator preserves `.env` and `reports/`, but target
+   substitutions and other YAML customizations must be reapplied after a forced
+   refresh.
 5. If `.env` does not exist, create it with mode `0600` and exactly:
 
    ```dotenv
@@ -78,10 +99,17 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
 
    Keep `global.block_on_exit: always` and
    `global.visualizer.enabled: true` in all three workflows. Docker run examples
-   must publish `127.0.0.1:8888:8888` and use `--rm` so the Visualizer remains
+   must publish the configured port as
+   `127.0.0.1:<visualizer-port>:<visualizer-port>` and use `--rm` so the Visualizer remains
    available until the operator presses `Ctrl+C` and the stopped container is
    then removed automatically. Do not duplicate `global.block_on_exit` with a
    `DANTE_GLOBAL_BLOCKONEXIT` Docker environment override.
+
+   Use a distinct logical workspace name for each concurrently usable
+   workspace. Every generated Docker command must use
+   `--name dante-local-run-<workspace-name>`. Use a distinct Visualizer port for
+   each concurrently usable workspace as well; the generator keeps the YAML,
+   Docker port publication, and README links aligned.
 
    Set `run_when: always` on every `destroy-nico-*` task and the destroy
    workflow's `analyze-nico-run` task in the destroy-only and combined
