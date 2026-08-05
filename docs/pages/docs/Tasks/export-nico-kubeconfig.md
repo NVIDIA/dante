@@ -27,6 +27,9 @@ resolves inside the current run's report directory.
 ## Example
 
 ```yaml
+global:
+  block_on_exit: always
+
 tasks:
   export-nico-kubeconfig:
     output_path: kubeconfig/nico-microk8s-spark.yaml
@@ -39,7 +42,6 @@ workflows:
 Run the export with:
 
 ```bash
-export DANTE_GLOBAL_BLOCKONEXIT=never
 ./src/dante/dante execute \
   --workspace /path/to/nico-workspace \
   --workflow export-spark1-kubeconfig

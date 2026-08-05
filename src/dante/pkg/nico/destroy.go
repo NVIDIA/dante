@@ -44,11 +44,16 @@ kubectl wait --for=delete namespace/%s --timeout=%s 2>/dev/null || {
 			shellQuote(req.Namespace), shellQuote("namespace did not terminate: "+req.Namespace))
 	}
 	script := fmt.Sprintf(`
-if helm status %s --namespace %s >/dev/null 2>&1; then
+if ! command -v kubectl >/dev/null 2>&1 || ! kubectl cluster-info >/dev/null 2>&1; then
+	echo %s
+	exit 0
+fi
+if command -v helm >/dev/null 2>&1 && helm status %s --namespace %s >/dev/null 2>&1; then
 	helm uninstall %s --namespace %s --wait --timeout %s
 fi
 %s
-`, shellQuote(req.Release), shellQuote(req.Namespace), shellQuote(req.Release),
+`, shellQuote("Kubernetes is unavailable; already clean: "+req.Phase),
+		shellQuote(req.Release), shellQuote(req.Namespace), shellQuote(req.Release),
 		shellQuote(req.Namespace), shellQuote(strconv.Itoa(timeout)+"s"), deleteNamespace)
 	if _, err := c.remoteScript(c.withRemoteKubeconfig(script), nil); err != nil {
 		return result, fmt.Errorf("destroy NICo phase %s: %w", req.Phase, err)
@@ -84,10 +89,14 @@ fi
 `, shellQuote(cleaner), shellQuote(filepath.ToSlash(filepath.Dir(cleaner))), shellQuote(cleaner))
 	}
 	script := fmt.Sprintf(`
+if ! command -v kubectl >/dev/null 2>&1 || ! kubectl cluster-info >/dev/null 2>&1; then
+	echo 'Kubernetes is unavailable; NICo REST stack is already clean'
+	exit 0
+fi
 for release_namespace in "nico-rest:nico-rest" "temporal:temporal"; do
 	release="${release_namespace%%:*}"
 	namespace="${release_namespace#*:}"
-	if helm status "${release}" --namespace "${namespace}" >/dev/null 2>&1; then
+	if command -v helm >/dev/null 2>&1 && helm status "${release}" --namespace "${namespace}" >/dev/null 2>&1; then
 		helm uninstall "${release}" --namespace "${namespace}" --wait --timeout %s
 	fi
 done
@@ -130,6 +139,10 @@ func (c Client) DestroyPrerequisites(req DestroyPrerequisitesRequest) (DestroyPh
 	cleaner := filepath.ToSlash(filepath.Join(root, "helm-prereqs", "clean.sh"))
 	script := fmt.Sprintf(`
 [ -f %s ] || { echo %s; exit 0; }
+if ! command -v kubectl >/dev/null 2>&1 || ! kubectl cluster-info >/dev/null 2>&1; then
+	echo 'Kubernetes is unavailable; NICo prerequisites are already clean'
+	exit 0
+fi
 cd %s
 bash %s
 `, shellQuote(cleaner), shellQuote("NICo prerequisite cleaner already absent; prerequisites are clean: "+cleaner),

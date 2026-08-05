@@ -9,7 +9,11 @@ Dante bundles AWS, Azure, and provider-agnostic agent skills under `src/skills`:
 The CSP collection also includes
 `generate-nico-microk8s-spark-workspace`, which creates the three canonical
 NICo/MicroK8s Spark workflow files and keeps runtime artifacts under each
-`reports/<run-id>/` directory.
+`reports/<run-id>/` directory. It also copies the complete workspace README.
+The generated YAML owns stable runtime settings such as execution mode,
+Visualizer enablement/bind/port, and `block_on_exit`; Docker commands retain
+only container concerns such as mounts, credential files, host port
+publication, image, and container name.
 
 The old task-local copies under `src/dante/tasks/deploy_slim_kit_task/skills` are deprecated forwarding notes. Update the canonical files under `src/skills` when Dante task behavior changes so the skill guidance and task implementation stay aligned.
 

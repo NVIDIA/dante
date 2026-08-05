@@ -592,11 +592,19 @@ global:
     host: "0.0.0.0"
 ```
 
-Then when you run the docker container, you can port-forward the ports you specified with the following commmand:
+Then when you run the Docker container, forward the configured ports and mount
+the workspace containing `dante.yaml`:
 
 ```bash
-# Specify ports to forward in your docker run command
-docker run -p 8888:8888 -p 8080:8080 
+WORKSPACE="$PWD"
+
+docker run --rm -it \
+  -e DANTE_GLOBAL_BLOCKONEXIT=always \
+  -p 8888:8888 \
+  -p 8080:8080 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace --config dante.yaml
 ```
 
 ## Running Dante with Workflow Files

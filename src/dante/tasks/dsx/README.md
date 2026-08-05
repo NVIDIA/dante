@@ -402,9 +402,13 @@ root:
 
 ```yaml
 global:
-  environment: generic-k8s
+  environment: microk8s
   exec_mode: standard
-  block_on_exit: never
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
 
 k8s:
   kubeconfig_path: /path/to/kubeconfig
@@ -423,25 +427,33 @@ Set `deploy-nico-prerequisites.manage` to `true` when DANTE should install the
 prerequisite stack. Leave it `false` only when the target cluster already has
 the required DSX-managed prerequisites.
 
-Run the checked-in deployment workflow with blocking disabled:
+Run the canonical deployment workflow. Stable execution and Visualizer
+behavior comes from the selected YAML; the Docker command only supplies host
+credentials, mounts, and port publication:
 
 ```bash
-export DANTE_GLOBAL_BLOCKONEXIT=never
-./src/dante/dante execute \
-  --workflow deploy-and-validate-nico \
-  --workspace /path/to/nico-workspace
+WORKSPACE=/path/to/nico-workspace
+
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
+  --config dante-deploy-nico-microk8s-spark.yaml \
+  --workflow deploy-nico-microk8s-spark
 ```
 
-For a local DANTE dry run, all required dry-run environment variables must be
-set:
+For a local DANTE dry run, use a validation copy of the selected config and put
+the dry-run settings in that YAML:
 
-```bash
-export DANTE_GLOBAL_BLOCKONEXIT=never
-export DANTE_GLOBAL_EXECUTIONMODE=dry-run
-export DANTE_TOFU_IACDIRECTORY="$(pwd)/iac"
-./src/dante/dante execute \
-  --workflow deploy-and-validate-nico \
-  --workspace /path/to/nico-workspace
+```yaml
+global:
+  exec_mode: dry-run
+  block_on_exit: always
+tofu:
+  iac_directory: /iac
 ```
 
 Dry-run success proves configuration rendering and command planning; it does
@@ -475,12 +487,14 @@ Run `deploy-nico-k3s` and `configure-nico-registry-trust` once on each Spark,
 using `role: server` on Spark 1 and `role: agent` on Spark 2. The other build
 and registry tasks normally run on Spark 1.
 
-The example workspace defines a one-task workflow for every stage. DANTE
+The canonical workspace defines complete deploy, destroy, and combined
+workflows. DANTE
 creates `reports/<timestamp>-<suffix>/` under the workspace for each invocation.
 The live Visualizer shows task lifecycle duration and streams command output;
 the generated `report.json`, `log.json`, and `stats.json` preserve the same run
-for later viewing. With `block_on_exit: never`, use a second terminal to view a
-live run or use `dante visualize` against the completed workspace afterward.
+for later viewing. With `block_on_exit: always`, the workflow container keeps
+the live Visualizer available after completion until the operator presses
+`Ctrl+C`; Docker then removes it because the command uses `--rm`.
 
 The task implementation uses the internal `pkg/nico_lab` client for Docker,
 Make, K3s, filesystem, HTTP, and network operations. Dry-run mode records

@@ -76,6 +76,10 @@ if [ "$(normalize_repository "${actual_origin}")" != "$(normalize_repository "${
   echo "NICo source origin ${actual_origin} does not match configured repository ${repository}" >&2
   exit 1
 fi
+# Older DANTE image builds wrote this generated BuildKit configuration into the
+# checkout. Remove only that DANTE-owned legacy artifact before enforcing the
+# clean-checkout invariant.
+rm -f "${source_path}/.dante-buildkitd.toml"
 if ! "${created}" && [ -n "$(git -C "${source_path}" status --porcelain)" ]; then
   echo "NICo source checkout has uncommitted changes: ${source_path}" >&2
   exit 1
@@ -272,7 +276,8 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 root=%s
 builder_name=%s
 registry_endpoint=%s
-builder_config="${root}/.dante-buildkitd.toml"
+builder_config="$(mktemp)"
+trap 'rm -f "${builder_config}"' EXIT
 [ -f "${root}/Makefile" ] || { echo "NICo Makefile not found under ${root}" >&2; exit 1; }
 builder_config_args=()
 if %s; then
@@ -879,26 +884,36 @@ fi
 removed_images=0
 while IFS= read -r image_reference; do
   [ -n "${image_reference}" ] || continue
-  docker image rm --force "${image_reference}"
-  removed_images=$((removed_images + 1))
+  if docker image rm --force "${image_reference}"; then
+    removed_images=$((removed_images + 1))
+  fi
 done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' | awk -v prefix=%s '$0 !~ /:<none>$/ && ($0 == prefix || index($0, prefix "/") == 1)')
 printf 'DANTE_NICO_IMAGES_REMOVED=%%s\n' "${removed_images}"
 `, shellQuote(imagePrefix))
 	}
 	if req.RemoveBuildCache {
 		if cacheBuilder != "" {
+			// Buildx uses buildx_buildkit_<builder><node-index> for docker-container
+			// driver nodes. Remove those exact, builder-scoped containers even when
+			// an interrupted build left no usable Buildx metadata behind.
 			fmt.Fprintf(&script, `
 if docker buildx inspect %s >/dev/null 2>&1; then
-  docker buildx rm --force %s
+  docker buildx rm --force %s || true
 fi
-`, shellQuote(cacheBuilder), shellQuote(cacheBuilder))
+builder_container_prefix=%s
+while IFS= read -r builder_container; do
+  case "${builder_container}" in
+    "${builder_container_prefix}"[0-9]*) docker container rm --force "${builder_container}" || true ;;
+  esac
+done < <(docker container ls --all --format '{{.Names}}')
+`, shellQuote(cacheBuilder), shellQuote(cacheBuilder), shellQuote("buildx_buildkit_"+cacheBuilder))
 		}
 		if cacheFilter != "" {
 			fmt.Fprintf(&script, `
-cache_ids="$(docker buildx du --verbose --filter %s 2>/dev/null | awk '/^ID:/ {print $2}')"
+cache_ids="$(docker buildx du --verbose --filter %s 2>/dev/null | awk '/^ID:/ {print $2}' || true)"
 while IFS= read -r cache_id; do
   [ -n "${cache_id}" ] || continue
-  docker builder prune --all --force --filter "id=${cache_id}"
+  docker builder prune --all --force --filter "id=${cache_id}" || true
 done <<<"${cache_ids}"
 printf 'DANTE_NICO_BUILD_CACHE_PRUNED=true\n'
 `, shellQuote(cacheFilter))

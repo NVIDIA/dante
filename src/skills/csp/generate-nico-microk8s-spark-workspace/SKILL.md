@@ -71,6 +71,24 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    Set `build-nico-images.builder_name` in the deploy-only and combined YAML to
    the same host-specific builder name used by `build_cache_builder`.
 
+   Keep `deploy-nico-prerequisites.environment.NICO_SKIP_DPF: "true"` in the
+   deploy-only and combined Spark workflows. DGX Spark has no DPF control-plane
+   inputs, and upstream NICo installs the DPF stack by default unless this is
+   set explicitly.
+
+   Keep `global.block_on_exit: always` and
+   `global.visualizer.enabled: true` in all three workflows. Docker run examples
+   must publish `127.0.0.1:8888:8888` and use `--rm` so the Visualizer remains
+   available until the operator presses `Ctrl+C` and the stopped container is
+   then removed automatically. Do not duplicate `global.block_on_exit` with a
+   `DANTE_GLOBAL_BLOCKONEXIT` Docker environment override.
+
+   Set `run_when: always` on every `destroy-nico-*` task and the destroy
+   workflow's `analyze-nico-run` task in the destroy-only and combined
+   templates. Cleanup must continue through source, dedicated Buildx builder,
+   MicroK8s, registry container, and registry-volume removal even when an
+   earlier teardown phase is absent or fails after an interrupted deployment.
+
    The repository prefix must match the deploy workflow's registry. Do not
    replace the scoped image cleanup with an unscoped image prune. Keep builder
    cache cleanup limited to identifiable NICo and infra-controller descriptions;
@@ -78,17 +96,20 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
 8. Validate all three YAML files by loading their named workflows with DANTE in
    dry-run mode.
 
-Every DANTE command must set:
+Stable execution behavior belongs in each generated YAML:
 
-```bash
-export DANTE_GLOBAL_BLOCKONEXIT=never
+```yaml
+global:
+  block_on_exit: always
 ```
 
-Dry-run validation must additionally set:
+For dry-run validation, use a validation copy of the config with:
 
-```bash
-export DANTE_GLOBAL_EXECUTIONMODE=dry-run
-export DANTE_TOFU_IACDIRECTORY="<dante-repo>/iac"
+```yaml
+global:
+  exec_mode: dry-run
+tofu:
+  iac_directory: <dante-repo>/iac
 ```
 
 ## Artifact layout

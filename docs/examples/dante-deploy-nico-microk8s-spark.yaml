@@ -5,7 +5,7 @@ global:
   environment: microk8s
   exec_mode: standard
   dry_run_action_log_enabled: false
-  block_on_exit: never
+  block_on_exit: always
   logging:
     level: debug
     structured: false
@@ -125,6 +125,7 @@ tasks:
     max_retries: 3
     retry_duration: 60s
     environment:
+      NICO_SKIP_DPF: "true"
       VAULT_STATUS_RETRIES: "120"
       VAULT_STATUS_SLEEP_SECONDS: "5"
       VAULT_UNSEAL_ROUNDS: "10"

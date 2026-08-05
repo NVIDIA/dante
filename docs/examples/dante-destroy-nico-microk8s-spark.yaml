@@ -5,7 +5,7 @@ global:
   environment: microk8s
   exec_mode: standard
   dry_run_action_log_enabled: false
-  block_on_exit: never
+  block_on_exit: always
   logging:
     level: debug
     structured: false
@@ -33,18 +33,21 @@ ssh:
 
 tasks:
   destroy-nico-site-agent:
+    run_when: always
     confirm: true
     wait_timeout_seconds: 300
     max_retries: 3
     retry_duration: 15s
 
   destroy-nico-flow:
+    run_when: always
     confirm: true
     wait_timeout_seconds: 300
     max_retries: 3
     retry_duration: 15s
 
   destroy-nico-rest:
+    run_when: always
     confirm: true
     source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
     wait_timeout_seconds: 300
@@ -52,18 +55,21 @@ tasks:
     retry_duration: 15s
 
   destroy-nico-core:
+    run_when: always
     confirm: true
     wait_timeout_seconds: 300
     max_retries: 3
     retry_duration: 15s
 
   destroy-nico-prerequisites:
+    run_when: always
     confirm: true
     source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
     max_retries: 3
     retry_duration: 15s
 
   destroy-nico-lab:
+    run_when: always
     skip: false
     confirm: true
     clean_nico: false
@@ -81,6 +87,7 @@ tasks:
     retry_duration: 15s
 
   destroy-nico-microk8s:
+    run_when: always
     confirm: true
     reset: true
     remove_snap: true
@@ -88,6 +95,7 @@ tasks:
     retry_duration: 15s
 
   destroy-nico-registry:
+    run_when: always
     confirm: true
     name: nico-registry
     data_volume: nico-registry-data
@@ -96,6 +104,7 @@ tasks:
     retry_duration: 15s
 
   analyze-nico-run:
+    run_when: always
     title: NICo MicroK8s Spark Destroy
     include_system_snapshot: true
     registry_name: nico-registry

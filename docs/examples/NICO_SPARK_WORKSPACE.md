@@ -37,6 +37,12 @@ named registry container and data volume. It preserves unrelated host files, Doc
 artifacts outside that repository prefix, and all local `reports/<run-id>/`
 history.
 
+Every destroy task uses `run_when: always`. If an interrupted deployment never
+created Kubernetes or an early teardown phase fails, DANTE still proceeds to
+remove the NICo source trees, dedicated Buildx builder and driver containers,
+MicroK8s, registry container, and registry data volume. The workflow reports
+the first teardown error after attempting all cleanup stages.
+
 If `.env` does not exist, create it with mode `0600` and only the Spark SSH
 credentials:
 
@@ -48,37 +54,66 @@ SSH_PASSWORD=
 Do not create `.env.example` or place API keys, model tokens, repository paths,
 execution modes, or other settings in this file.
 
-Source `.env`, then invoke DANTE directly:
+Set the workspace path, then run DANTE from the locally built container. Docker
+loads the Spark SSH credentials from `.env`; it does not copy the file into the
+image.
 
 ```bash
-set -a
-source /path/to/nico-workspace/.env
-set +a
+WORKSPACE="$PWD"
 
-export DANTE_GLOBAL_BLOCKONEXIT=never
-
-/path/to/dante/src/dante/dante execute \
-  --workspace /path/to/nico-workspace \
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
   --config dante-deploy-nico-microk8s-spark.yaml \
   --workflow deploy-nico-microk8s-spark
 
-/path/to/dante/src/dante/dante execute \
-  --workspace /path/to/nico-workspace \
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
   --config dante-destroy-nico-microk8s-spark.yaml \
   --workflow destroy-nico-microk8s-spark
 
-/path/to/dante/src/dante/dante execute \
-  --workspace /path/to/nico-workspace \
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
   --config dante-nico-microk8s-spark.yaml \
   --workflow deploy-and-destroy-nico-microk8s-spark
 ```
 
-For dry-run, also set:
+Run these commands from the root of either generated Spark workspace. Each run
+uses the same `dante-local-run` container name; `--rm` releases the name when
+the command exits. The selected YAML owns execution mode, Visualizer settings,
+and `global.block_on_exit: always`. Docker only supplies credentials, mounts the
+workspace, and publishes the configured Visualizer port. Open
+<http://127.0.0.1:8888> while tasks are running or after the workflow completes.
+Press `Ctrl+C` when finished; Docker then removes the container. Run only one of
+these commands at a time.
 
-```bash
-export DANTE_GLOBAL_EXECUTIONMODE=dry-run
-export DANTE_TOFU_IACDIRECTORY=/path/to/dante/iac
+For an intentional dry run, change the selected YAML rather than adding Docker
+environment overrides:
+
+```yaml
+global:
+  exec_mode: dry-run
+  block_on_exit: always
+tofu:
+  iac_directory: /iac
 ```
+
+The generated Spark workspace is a live workspace and therefore uses
+`global.exec_mode: standard` by default.
 
 ## Reports, logs, and kubeconfig
 
@@ -102,7 +137,6 @@ is created with owner-only (`0600`) permissions.
 During a workflow, open `http://127.0.0.1:8888`. To inspect completed runs:
 
 ```bash
-export DANTE_GLOBAL_BLOCKONEXIT=never
 ./src/dante/dante visualize --workspace /path/to/nico-workspace
 ```
 
