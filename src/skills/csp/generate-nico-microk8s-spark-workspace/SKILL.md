@@ -111,16 +111,23 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    each concurrently usable workspace as well; the generator keeps the YAML,
    Docker port publication, and README links aligned.
 
-   Set `run_when: always` on every `destroy-nico-*` task and the destroy
-   workflow's `analyze-nico-run` task in the destroy-only and combined
-   templates. Cleanup must continue through source, dedicated Buildx builder,
-   MicroK8s, registry container, and registry-volume removal even when an
-   earlier teardown phase is absent or fails after an interrupted deployment.
+   Set `run_when: always` on every `destroy-nico-*` task and on
+   `analyze-nico-run` in all three templates. Cleanup must continue through
+   source, dedicated Buildx builder, MicroK8s, registry container, and
+   registry-volume removal even when an earlier teardown phase is absent or
+   fails after an interrupted deployment. Analysis and system evidence must
+   still be attempted after an earlier deploy, validation, or cleanup failure.
 
    The repository prefix must match the deploy workflow's registry. Do not
    replace the scoped image cleanup with an unscoped image prune. Keep builder
    cache cleanup limited to identifiable NICo and infra-controller descriptions;
    generic shared parent layers must be retained.
+
+   Keep `include_system_snapshot: true` and
+   `include_system_artifacts: true` on `analyze-nico-run`. The generated report
+   must retain best-effort host, Docker, GPU, network, and MicroK8s evidence in
+   separate `analysis/system/` subdirectories, with collection failures listed
+   in `archive-warnings.txt`.
 8. Validate all three YAML files by loading their named workflows with DANTE in
    dry-run mode.
 

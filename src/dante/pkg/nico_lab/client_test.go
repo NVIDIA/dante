@@ -4,6 +4,7 @@
 package nico_lab
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,23 @@ import (
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"gotest.tools/v3/assert"
 )
+
+func TestParseSystemArtifacts(t *testing.T) {
+	date := base64.StdEncoding.EncodeToString([]byte("2026-08-05T20:00:00Z\n"))
+	pods := base64.StdEncoding.EncodeToString([]byte("NAMESPACE NAME STATUS\n"))
+	files, err := parseSystemArtifacts(
+		"ignored\nDANTE_NICO_SYSTEM_ARTIFACT=environment/date.txt:" + date +
+			"\nDANTE_NICO_SYSTEM_ARTIFACT=microk8s/pods.txt:" + pods + "\n",
+	)
+	assert.NilError(t, err)
+	assert.Equal(t, string(files["environment/date.txt"]), "2026-08-05T20:00:00Z\n")
+	assert.Equal(t, string(files["microk8s/pods.txt"]), "NAMESPACE NAME STATUS\n")
+}
+
+func TestParseSystemArtifactsRejectsUnsafePath(t *testing.T) {
+	_, err := parseSystemArtifacts("DANTE_NICO_SYSTEM_ARTIFACT=../secret:dGVzdA==\n")
+	assert.ErrorContains(t, err, "invalid NICo system artifact record")
+}
 
 func TestCheckoutSourceDryRunRecordsRemoteOperation(t *testing.T) {
 	originalMode := dante_exec.DefaultExecMode

@@ -4,21 +4,24 @@
 package analyze_nico_run
 
 type Config struct {
-	Skip                  *bool  `yaml:"skip" default:"false" helptext:"If true, skip NICo lifecycle analysis generation"`
-	Title                 string `yaml:"title" default:"NICo Full Lifecycle Run Analysis" helptext:"Title displayed in the Visualizer Analysis tab"`
-	OutputDir             string `yaml:"output_dir" report:"true" helptext:"Analysis output directory; defaults to the analysis directory beside the active engine report"`
-	IncludeSystemSnapshot *bool  `yaml:"include_system_snapshot" default:"true" helptext:"Capture a read-only system snapshot from the remote NICo host"`
-	RegistryName          string `yaml:"registry_name" default:"nico-registry" helptext:"Registry container included in the system snapshot"`
+	Skip                   *bool  `yaml:"skip" default:"false" helptext:"If true, skip NICo lifecycle analysis generation"`
+	Title                  string `yaml:"title" default:"NICo Full Lifecycle Run Analysis" helptext:"Title displayed in the Visualizer Analysis tab"`
+	OutputDir              string `yaml:"output_dir" report:"true" helptext:"Analysis output directory; defaults to the analysis directory beside the active engine report"`
+	IncludeSystemSnapshot  *bool  `yaml:"include_system_snapshot" default:"true" helptext:"Capture a read-only system snapshot from the remote NICo host"`
+	IncludeSystemArtifacts *bool  `yaml:"include_system_artifacts" default:"true" helptext:"Capture detailed host, Docker, GPU, network, and MicroK8s command output from the remote NICo host"`
+	RegistryName           string `yaml:"registry_name" default:"nico-registry" helptext:"Registry container included in the system snapshot"`
 }
 
 type Result struct {
-	AnalysisDirectory string `yaml:"analysis_directory"`
-	Manifest          string `yaml:"manifest"`
-	SummaryJSON       string `yaml:"summary_json"`
-	SummaryHTML       string `yaml:"summary_html"`
-	TaskCount         int    `yaml:"task_count"`
-	SuccessCount      int    `yaml:"success_count"`
-	FailureCount      int    `yaml:"failure_count"`
-	SkippedCount      int    `yaml:"skipped_count"`
-	TotalDurationMS   int64  `yaml:"total_duration_ms"`
+	AnalysisDirectory   string `yaml:"analysis_directory"`
+	Manifest            string `yaml:"manifest"`
+	SummaryJSON         string `yaml:"summary_json"`
+	SummaryHTML         string `yaml:"summary_html"`
+	SystemDirectory     string `yaml:"system_directory"`
+	SystemArtifactCount int    `yaml:"system_artifact_count"`
+	TaskCount           int    `yaml:"task_count"`
+	SuccessCount        int    `yaml:"success_count"`
+	FailureCount        int    `yaml:"failure_count"`
+	SkippedCount        int    `yaml:"skipped_count"`
+	TotalDurationMS     int64  `yaml:"total_duration_ms"`
 }

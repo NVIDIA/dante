@@ -13,6 +13,7 @@ snapshot, and structured workload health collected by `diagnose-nico`.
 | `title` | string | `NICo Full Lifecycle Run Analysis` | Analysis page title. |
 | `output_dir` | string | active report's `analysis/` directory | Explicit output directory. |
 | `include_system_snapshot` | boolean | `true` | Capture read-only remote host and runtime state. |
+| `include_system_artifacts` | boolean | `true` | Capture detailed host, Docker, GPU, network, and MicroK8s command output. Individual command failures become warnings rather than failing the task. |
 | `registry_name` | string | `nico-registry` | Registry container reported in the snapshot. |
 
 ## Outputs
@@ -23,6 +24,58 @@ When `diagnose-nico` ran earlier in the same workflow, the page includes
 MicroK8s and registry health, Kubernetes readiness, pod phases and restart
 history, Helm release state, storage binding, failed Jobs, and warning events.
 
+By default, detailed command output is written beneath `analysis/system/` in
+separate folders so host and cluster evidence is easy to inspect:
+
+```text
+analysis/system/
+├── archive-warnings.txt
+├── environment/
+│   ├── date.txt
+│   ├── df.txt
+│   ├── free.txt
+│   ├── id.txt
+│   ├── lscpu.txt
+│   ├── os-release
+│   └── uname.txt
+├── docker/
+│   ├── docker-images.txt
+│   ├── docker-info.txt
+│   ├── docker-ps.json
+│   ├── docker-version.txt
+│   └── docker-volumes.txt
+├── gpu/
+│   ├── nvidia-smi.txt
+│   └── nvidia-smi-query.csv
+├── network/
+│   └── ports.txt
+└── microk8s/
+    ├── all-resources.txt
+    ├── cluster-info.txt
+    ├── cronjobs.txt
+    ├── daemonsets.txt
+    ├── deployments.txt
+    ├── events.txt
+    ├── helm-releases.txt
+    ├── ingresses.txt
+    ├── jobs.txt
+    ├── namespaces.txt
+    ├── nodes.txt
+    ├── persistent-volume-claims.txt
+    ├── persistent-volumes.txt
+    ├── pods.txt
+    ├── replicasets.txt
+    ├── services.txt
+    ├── statefulsets.txt
+    ├── storage-classes.txt
+    ├── status.txt
+    └── version.txt
+```
+
+Collection is best effort. Missing commands, unavailable Docker access, or an
+unavailable MicroK8s cluster are noted in `archive-warnings.txt`, while the
+other artifacts remain available.
+
 ## Example
 
 ```yaml
@@ -30,5 +83,6 @@ tasks:
   analyze-nico-run:
     title: NICo Spark1 Full Lifecycle Run
     include_system_snapshot: true
+    include_system_artifacts: true
     registry_name: nico-registry
 ```

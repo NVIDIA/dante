@@ -134,6 +134,13 @@ to it. DANTE engine logs, task output, diagnostics, and analysis remain under
 that directory. The canonical NICo workflows disable the redundant dry-run
 `dante-actions.jsonl` artifact in DANTE configuration.
 
+The final `analyze-nico-run` step also captures detailed remote evidence under
+`reports/<run-id>/analysis/system/`. Host facts, Docker state, NVIDIA GPU
+telemetry, listening ports, and MicroK8s inventory are separated into
+`environment/`, `docker/`, `gpu/`, `network/`, and `microk8s/` directories.
+Best-effort collection failures are listed in
+`analysis/system/archive-warnings.txt` without discarding the other files.
+
 The deploy and combined workflows run `export-nico-kubeconfig`. Its protected
 output is:
 

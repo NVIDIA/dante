@@ -34,6 +34,8 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 workflow = (output / name).read_text()
                 self.assertIn("  block_on_exit: always", workflow)
                 self.assertIn("    port: 8889", workflow)
+                self.assertIn("    include_system_artifacts: true", workflow)
+                self.assertRegex(workflow, r"(?m)^  analyze-nico-run:\n    run_when: always$")
 
             self.assertEqual((output / ".env").read_text(), "SSH_USER=\nSSH_PASSWORD=\n")
             self.assertEqual((output / ".env").stat().st_mode & 0o777, 0o600)

@@ -269,3 +269,7 @@ type SystemSnapshotResult struct {
 	RegistryPresent      bool
 	KubernetesReachable  bool
 }
+
+type SystemArtifactsResult struct {
+	Files map[string][]byte
+}

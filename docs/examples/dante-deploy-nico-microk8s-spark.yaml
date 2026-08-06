@@ -194,8 +194,10 @@ tasks:
     retry_duration: 15s
 
   analyze-nico-run:
+    run_when: always
     title: NICo Spark1 Diagnostics
     include_system_snapshot: true
+    include_system_artifacts: true
     registry_name: nico-registry
 
   validate-nico:

@@ -230,6 +230,7 @@ tasks:
     run_when: always
     title: NICo MicroK8s Spark Deploy and Destroy
     include_system_snapshot: true
+    include_system_artifacts: true
     registry_name: nico-registry
 
 workflows:

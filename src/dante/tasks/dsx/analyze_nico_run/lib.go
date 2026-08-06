@@ -98,19 +98,36 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if err != nil {
 		return r, err
 	}
-	if t.conf.IncludeSystemSnapshot == nil || *t.conf.IncludeSystemSnapshot {
+	includeSnapshot := t.conf.IncludeSystemSnapshot == nil || *t.conf.IncludeSystemSnapshot
+	includeArtifacts := t.conf.IncludeSystemArtifacts == nil || *t.conf.IncludeSystemArtifacts
+	if includeSnapshot || includeArtifacts {
 		sshClient, closeSSH, connectErr := nico_remote.Connect(t.workflowConf, TaskName)
 		if connectErr != nil {
 			return r, connectErr
 		}
-		snapshot, snapshotErr := nico_lab.NewClient(sshClient).CaptureSystemSnapshot(nico_lab.SystemSnapshotRequest{
-			RegistryName: t.conf.RegistryName,
-		})
-		closeSSH()
-		if snapshotErr != nil {
-			return r, snapshotErr
+		client := nico_lab.NewClient(sshClient)
+		if includeSnapshot {
+			snapshot, snapshotErr := client.CaptureSystemSnapshot(nico_lab.SystemSnapshotRequest{
+				RegistryName: t.conf.RegistryName,
+			})
+			if snapshotErr != nil {
+				closeSSH()
+				return r, snapshotErr
+			}
+			summary.SystemSnapshot = &snapshot
 		}
-		summary.SystemSnapshot = &snapshot
+		if includeArtifacts {
+			artifacts, artifactErr := client.CaptureSystemArtifacts()
+			if artifactErr != nil {
+				closeSSH()
+				return r, artifactErr
+			}
+			if artifactErr := writeSystemArtifacts(filepath.Join(analysisDir, "system"), artifacts.Files); artifactErr != nil {
+				closeSSH()
+				return r, artifactErr
+			}
+		}
+		closeSSH()
 	}
 	summary.Findings = deriveFindings(summary)
 
@@ -130,13 +147,43 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if err := writeJSON(manifestPath, manifest); err != nil {
 		return r, err
 	}
+	systemDir := filepath.Join(analysisDir, "system")
 	r.AnalyzeNicoRun = &types.Result{
 		AnalysisDirectory: analysisDir, Manifest: manifestPath, SummaryJSON: summaryJSON, SummaryHTML: summaryHTML,
+		SystemDirectory: systemDir, SystemArtifactCount: countFiles(systemDir),
 		TaskCount: summary.TaskCount, SuccessCount: summary.SuccessCount, FailureCount: summary.FailureCount,
 		SkippedCount: summary.SkippedCount, TotalDurationMS: summary.TotalDurationMS,
 	}
 	log.Notice("NICo lifecycle analysis is ready", "analysis_dir", analysisDir, "tasks", summary.TaskCount)
 	return r, nil
+}
+
+func writeSystemArtifacts(root string, files map[string][]byte) error {
+	for name, content := range files {
+		cleanName := filepath.Clean(name)
+		if cleanName == "." || filepath.IsAbs(cleanName) || cleanName == ".." || strings.HasPrefix(cleanName, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("invalid NICo system artifact path %q", name)
+		}
+		artifactPath := filepath.Join(root, cleanName)
+		if err := os.MkdirAll(filepath.Dir(artifactPath), 0755); err != nil {
+			return fmt.Errorf("create NICo system artifact directory: %w", err)
+		}
+		if err := os.WriteFile(artifactPath, content, 0644); err != nil {
+			return fmt.Errorf("write NICo system artifact %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func countFiles(root string) int {
+	count := 0
+	_ = filepath.Walk(root, func(_ string, info os.FileInfo, err error) error {
+		if err == nil && info != nil && !info.IsDir() {
+			count++
+		}
+		return nil
+	})
+	return count
 }
 
 func (t Task) buildSummary(r tasks.WorkflowResults) (runSummary, error) {

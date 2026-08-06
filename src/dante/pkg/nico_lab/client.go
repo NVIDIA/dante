@@ -51,6 +51,14 @@ func (c Client) runWithEnv(script string, env map[string]string) (string, error)
 	return string(output), err
 }
 
+func (c Client) runCapture(script string) (string, error) {
+	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
+		return "", err
+	}
+	output, err := dante_ssh.RunScript(c.sshClient, remoteShellPrefix()+script)
+	return string(output), err
+}
+
 func (c Client) CheckoutSource(req SourceCheckoutRequest) (SourceCheckoutResult, error) {
 	repository := strings.TrimSpace(req.Repository)
 	revision := strings.TrimSpace(req.Revision)
@@ -1134,6 +1142,159 @@ fi
 		return result, fmt.Errorf("capture remote NICo system snapshot: %w", err)
 	}
 	return result, nil
+}
+
+// CaptureSystemArtifacts collects best-effort host, Docker, GPU, network, and
+// MicroK8s command output for a NICo report. Individual command failures are
+// recorded in archive-warnings.txt and do not fail the collection.
+func (c Client) CaptureSystemArtifacts() (SystemArtifactsResult, error) {
+	output, err := c.runCapture(`
+artifact_root="$(mktemp -d "${TMPDIR:-/tmp}/dante-nico-system.XXXXXX")"
+trap 'rm -rf "$artifact_root"' EXIT
+warnings="$artifact_root/archive-warnings.txt"
+: >"$warnings"
+
+warn() {
+  printf '%s\n' "$1" >>"$warnings"
+}
+
+capture_cmd() {
+  relative="$1"
+  shift
+  destination="$artifact_root/$relative"
+  mkdir -p "$(dirname "$destination")"
+  if ! "$@" >"$destination" 2>&1; then
+    warn "failed to capture $relative"
+  fi
+}
+
+docker_cmd() {
+  if command -v docker >/dev/null 2>&1 && docker version >/dev/null 2>&1; then
+    docker "$@"
+  elif command -v sudo >/dev/null 2>&1 && sudo -n docker version >/dev/null 2>&1; then
+    sudo -n docker "$@"
+  else
+    return 127
+  fi
+}
+
+kubectl_cmd() {
+  if command -v microk8s >/dev/null 2>&1 && microk8s kubectl version --client >/dev/null 2>&1; then
+    microk8s kubectl "$@"
+  elif command -v sudo >/dev/null 2>&1 && sudo -n microk8s kubectl version --client >/dev/null 2>&1; then
+    sudo -n microk8s kubectl "$@"
+  elif command -v kubectl >/dev/null 2>&1; then
+    kubectl "$@"
+  else
+    return 127
+  fi
+}
+
+microk8s_cmd() {
+  if command -v microk8s >/dev/null 2>&1 && microk8s kubectl version --client >/dev/null 2>&1; then
+    microk8s "$@"
+  elif command -v sudo >/dev/null 2>&1 && sudo -n microk8s kubectl version --client >/dev/null 2>&1; then
+    sudo -n microk8s "$@"
+  else
+    return 127
+  fi
+}
+
+microk8s_version() {
+  if command -v snap >/dev/null 2>&1; then
+    snap list microk8s
+  else
+    microk8s_cmd version
+  fi
+}
+
+capture_docker_ps() {
+  destination="$artifact_root/docker/docker-ps.json"
+  lines="$artifact_root/docker/.docker-ps.jsonl"
+  errors="$artifact_root/docker/.docker-ps.stderr"
+  mkdir -p "$(dirname "$destination")"
+  if docker_cmd ps -a --no-trunc --format '{{json .}}' >"$lines" 2>"$errors"; then
+    awk 'BEGIN { print "[" } { if (NR > 1) printf ",\n"; printf "%s", $0 } END { print "\n]" }' "$lines" >"$destination"
+  else
+    printf '[]\n' >"$destination"
+    warn "failed to capture docker/docker-ps.json"
+  fi
+  rm -f "$lines" "$errors"
+}
+
+capture_cmd environment/date.txt date -u '+%Y-%m-%dT%H:%M:%SZ'
+capture_cmd environment/df.txt df -h
+capture_cmd environment/free.txt free -h
+capture_cmd environment/id.txt id
+capture_cmd environment/lscpu.txt lscpu
+capture_cmd environment/os-release cat /etc/os-release
+capture_cmd environment/uname.txt uname -a
+
+capture_cmd docker/docker-images.txt docker_cmd images --digests
+capture_cmd docker/docker-info.txt docker_cmd info
+capture_docker_ps
+capture_cmd docker/docker-version.txt docker_cmd version
+capture_cmd docker/docker-volumes.txt docker_cmd volume ls
+
+capture_cmd gpu/nvidia-smi.txt nvidia-smi
+capture_cmd gpu/nvidia-smi-query.csv nvidia-smi --query-gpu=name,driver_version,memory.total,memory.used,utilization.gpu,utilization.memory,power.draw,temperature.gpu --format=csv
+capture_cmd network/ports.txt sh -c 'ss -lntup 2>/dev/null || netstat -lntup 2>/dev/null || true'
+
+capture_cmd microk8s/status.txt microk8s_cmd status
+capture_cmd microk8s/version.txt microk8s_version
+capture_cmd microk8s/cluster-info.txt kubectl_cmd --request-timeout=20s cluster-info
+capture_cmd microk8s/nodes.txt kubectl_cmd --request-timeout=20s get nodes -o wide
+capture_cmd microk8s/namespaces.txt kubectl_cmd --request-timeout=20s get namespaces -o wide
+capture_cmd microk8s/all-resources.txt kubectl_cmd --request-timeout=20s get all --all-namespaces -o wide
+capture_cmd microk8s/pods.txt kubectl_cmd --request-timeout=20s get pods --all-namespaces -o wide
+capture_cmd microk8s/deployments.txt kubectl_cmd --request-timeout=20s get deployments --all-namespaces -o wide
+capture_cmd microk8s/replicasets.txt kubectl_cmd --request-timeout=20s get replicasets --all-namespaces -o wide
+capture_cmd microk8s/statefulsets.txt kubectl_cmd --request-timeout=20s get statefulsets --all-namespaces -o wide
+capture_cmd microk8s/daemonsets.txt kubectl_cmd --request-timeout=20s get daemonsets --all-namespaces -o wide
+capture_cmd microk8s/services.txt kubectl_cmd --request-timeout=20s get services --all-namespaces -o wide
+capture_cmd microk8s/ingresses.txt kubectl_cmd --request-timeout=20s get ingresses --all-namespaces -o wide
+capture_cmd microk8s/jobs.txt kubectl_cmd --request-timeout=20s get jobs --all-namespaces -o wide
+capture_cmd microk8s/cronjobs.txt kubectl_cmd --request-timeout=20s get cronjobs --all-namespaces -o wide
+capture_cmd microk8s/persistent-volume-claims.txt kubectl_cmd --request-timeout=20s get persistentvolumeclaims --all-namespaces -o wide
+capture_cmd microk8s/persistent-volumes.txt kubectl_cmd --request-timeout=20s get persistentvolumes -o wide
+capture_cmd microk8s/storage-classes.txt kubectl_cmd --request-timeout=20s get storageclasses -o wide
+capture_cmd microk8s/events.txt kubectl_cmd --request-timeout=20s get events --all-namespaces --sort-by=.metadata.creationTimestamp
+capture_cmd microk8s/helm-releases.txt microk8s_cmd helm3 list --all-namespaces
+
+find "$artifact_root" -type f -print | LC_ALL=C sort | while IFS= read -r artifact; do
+  relative="${artifact#"$artifact_root/"}"
+  encoded="$(base64 <"$artifact" | tr -d '\n')"
+  printf 'DANTE_NICO_SYSTEM_ARTIFACT=%s:%s\n' "$relative" "$encoded"
+done
+`)
+	if err != nil {
+		return SystemArtifactsResult{}, fmt.Errorf("capture NICo system artifacts: %w", err)
+	}
+	files, err := parseSystemArtifacts(output)
+	if err != nil {
+		return SystemArtifactsResult{}, err
+	}
+	return SystemArtifactsResult{Files: files}, nil
+}
+
+func parseSystemArtifacts(output string) (map[string][]byte, error) {
+	const prefix = "DANTE_NICO_SYSTEM_ARTIFACT="
+	files := make(map[string][]byte)
+	for _, line := range strings.Split(output, "\n") {
+		if !strings.HasPrefix(line, prefix) {
+			continue
+		}
+		name, encoded, ok := strings.Cut(strings.TrimPrefix(line, prefix), ":")
+		if !ok || name == "" || path.IsAbs(name) || strings.Contains(name, "..") {
+			return nil, fmt.Errorf("invalid NICo system artifact record")
+		}
+		content, decodeErr := base64.StdEncoding.DecodeString(encoded)
+		if decodeErr != nil {
+			return nil, fmt.Errorf("decode NICo system artifact %s: %w", name, decodeErr)
+		}
+		files[name] = content
+	}
+	return files, nil
 }
 
 func markerValue(output, key string) string {

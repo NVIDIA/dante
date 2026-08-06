@@ -4,6 +4,8 @@
 package analyze_nico_run
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,27 @@ import (
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
 	"gotest.tools/v3/assert"
 )
+
+func TestWriteSystemArtifactsSeparatesCategories(t *testing.T) {
+	root := t.TempDir()
+	err := writeSystemArtifacts(root, map[string][]byte{
+		"environment/date.txt":   []byte("date\n"),
+		"docker/docker-info.txt": []byte("docker\n"),
+		"microk8s/pods.txt":      []byte("pods\n"),
+	})
+	assert.NilError(t, err)
+	for _, name := range []string{"environment/date.txt", "docker/docker-info.txt", "microk8s/pods.txt"} {
+		content, readErr := os.ReadFile(filepath.Join(root, name))
+		assert.NilError(t, readErr)
+		assert.Assert(t, len(content) > 0)
+	}
+	assert.Equal(t, countFiles(root), 3)
+}
+
+func TestWriteSystemArtifactsRejectsTraversal(t *testing.T) {
+	err := writeSystemArtifacts(t.TempDir(), map[string][]byte{"../outside.txt": []byte("unsafe")})
+	assert.ErrorContains(t, err, "invalid NICo system artifact path")
+}
 
 func TestSummarizeTaskExtractsSuccessDuration(t *testing.T) {
 	started := time.Date(2026, 7, 25, 21, 0, 0, 0, time.UTC)
