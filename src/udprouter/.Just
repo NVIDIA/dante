@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # Define variables for output binary names
 export UDPROUTER_BINARY := "udprouter"
 export UDPROUTER_CLIENT_BINARY := "udprouter-client"
