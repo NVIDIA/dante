@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 export streaming_url := "http://localhost:10555/"
 export create_stream_args := '{"arguments": {  "usd_stage_uri": "/app/assets/cube.usda"},"id": "usd-viewer","profile": "default","version": "0.2.0"}'
 
