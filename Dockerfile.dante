@@ -32,7 +32,7 @@ RUN cp -r /app/dante/src/report-visualizer/node_modules /source/report-visualize
 ###############################
 # Stage 2: Build the Go binary
 ###############################
-FROM docker.io/library/golang:1.24 AS go-builder
+FROM docker.io/library/golang:1.25.12 AS go-builder
 
 # Set the working directory inside the container for the Go build
 WORKDIR /app/dante
@@ -79,7 +79,7 @@ RUN set -eu; \
 ###############################
 # Stage 2.5: Build udprouter
 ###############################
-FROM docker.io/library/golang:1.25 AS udprouter-builder
+FROM docker.io/library/golang:1.25.12 AS udprouter-builder
 
 WORKDIR /app
 

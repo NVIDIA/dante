@@ -8,8 +8,10 @@ import (
 	"embed"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"reflect"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -17,6 +19,13 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/utils"
 	"github.com/nvidia/dante/src/dante/tasks"
 )
+
+func validateEmbeddedDocumentName(name string) error {
+	if name == "" || !fs.ValidPath(name) || strings.ContainsAny(name, `/\`) {
+		return fmt.Errorf("invalid embedded document name %q", name)
+	}
+	return nil
+}
 
 // CreateMCPServer creates an MCP server with DANTE task discovery tools
 // Returns the *mcp.Server which can be used to create HTTP handlers
@@ -156,11 +165,16 @@ func RegisterMCPHandlers(mux *http.ServeMux, req MCPHandlersRequest) {
 		// Create a new server instance for each session
 		// This is required for proper session management in the MCP SDK
 		return CreateMCPServer(req)
-	}, nil)
+	}, &mcp.StreamableHTTPOptions{})
+
+	// Browser-originated MCP requests must be same-origin. This supplements the
+	// SDK's default localhost Host-header validation and prevents a malicious
+	// website from invoking DANTE tools through a user's browser.
+	protectedHandler := new(http.CrossOriginProtection).Handler(handler)
 
 	// Mount on /api/mcp endpoint
-	mux.Handle("/api/mcp", handler)
-	mux.Handle("/api/mcp/", handler) // Also handle sub-paths
+	mux.Handle("/api/mcp", protectedHandler)
+	mux.Handle("/api/mcp/", protectedHandler) // Also handle sub-paths
 
 	log.Info("DantAI MCP protocol enabled at /api/mcp (use POST for messages, GET with Accept: text/event-stream for SSE)")
 }
@@ -197,6 +211,10 @@ func listTasks() []TaskMetadata {
 
 // getTaskDefinition returns full metadata for a specific task
 func getTaskDefinition(name string, docsContent embed.FS, includeDocs bool) (*TaskMetadata, error) {
+	if err := validateEmbeddedDocumentName(name); err != nil {
+		return nil, err
+	}
+
 	description := tasks.TaskDescriptions[name]
 	if description == "" {
 		description = fmt.Sprintf("DANTE task: %s", name)
@@ -403,6 +421,10 @@ func listExamples(docsContent embed.FS) ([]ExampleMetadata, error) {
 
 // getExample returns the full documentation for a specific "Dante by Example" entry
 func getExample(name string, docsContent embed.FS) (*ExampleDetail, error) {
+	if err := validateEmbeddedDocumentName(name); err != nil {
+		return nil, err
+	}
+
 	htmlPath := fmt.Sprintf("build/docs/Dante by Example/%s/index.html", name)
 	docsFile, err := docsContent.Open(htmlPath)
 	if err != nil {
