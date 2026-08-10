@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 from pathlib import Path
 
 
@@ -17,6 +18,8 @@ WORKFLOW_FILES = (
     "dante-nico-microk8s-spark.yaml",
 )
 README_TEMPLATE = "NICO_SPARK_WORKSPACE.md"
+GIT_SHA_PLACEHOLDER = "REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA"
+FULL_GIT_SHA = re.compile(r"^[0-9a-fA-F]{40}$")
 
 
 def workspace_slug(value: str) -> str:
@@ -34,19 +37,90 @@ def default_output(workspace_name: str) -> Path:
     return Path.home() / f"nico_workspace_{workspace_name}"
 
 
-def render_visualizer_port(text: str, port: int) -> str:
+def resolve_git_sha(repository: str, revision: str, explicit_git_sha: str | None = None) -> str:
+    if explicit_git_sha:
+        if not FULL_GIT_SHA.fullmatch(explicit_git_sha.strip()):
+            raise ValueError("--git-sha must be a complete 40-character hexadecimal commit SHA")
+        return explicit_git_sha.strip().lower()
+
+    revision = revision.strip()
+    if FULL_GIT_SHA.fullmatch(revision):
+        return revision.lower()
+    if repository.startswith("REPLACE_WITH_") or revision.startswith("REPLACE_WITH_"):
+        return GIT_SHA_PLACEHOLDER
+
+    try:
+        result = subprocess.run(
+            ["git", "ls-remote", "--exit-code", repository, revision],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise ValueError(
+            f"could not resolve revision {revision!r} from {repository!r}; "
+            "pass --git-sha with the checked-out commit"
+        ) from error
+
+    candidates = [line.split()[0] for line in result.stdout.splitlines() if line.split()]
+    if not candidates or not FULL_GIT_SHA.fullmatch(candidates[0]):
+        raise ValueError(
+            f"revision {revision!r} did not resolve to a complete commit SHA; "
+            "pass --git-sha explicitly"
+        )
+    return candidates[0].lower()
+
+
+def render_workflow(
+    text: str,
+    visualizer_port: int,
+    openapi_port: int,
+    workspace_name: str,
+    spark_host: str,
+    remote_user: str,
+    repository: str,
+    revision: str,
+    git_sha: str,
+) -> str:
+    rendered, block_on_exit_count = re.subn(
+        r"(?m)^  block_on_exit:\s*\S+\s*$",
+        "  block_on_exit: always",
+        text,
+        count=1,
+    )
+    if block_on_exit_count != 1:
+        raise ValueError("canonical workflow is missing global.block_on_exit")
+
     rendered, count = re.subn(
         r"(?m)^(  visualizer:\n(?:    .*\n)*?    port:) 8888$",
-        rf"\g<1> {port}",
-        text,
+        rf"\g<1> {visualizer_port}",
+        rendered,
         count=1,
     )
     if count != 1:
         raise ValueError("canonical workflow is missing global.visualizer.port: 8888")
+    rendered = rendered.replace("dante-nico-openapi", f"dante-nico-openapi-{workspace_name}")
+    rendered = re.sub(r"(?m)^(    remote_port:) 8091$", rf"\g<1> {openapi_port}", rendered)
+    rendered = re.sub(r"(?m)^(      local_port:) 8091$", rf"\g<1> {openapi_port}", rendered)
+    rendered = rendered.replace("spark-devtech1", spark_host)
+    rendered = rendered.replace("/home/devtech1", f"/home/{remote_user}")
+    rendered = rendered.replace("nico-spark1-lab", f"nico-{workspace_name}-lab")
+    rendered = rendered.replace("REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY", repository)
+    rendered = rendered.replace("REPLACE_WITH_INFRA_CONTROLLER_REVISION", revision)
+    rendered = rendered.replace(GIT_SHA_PLACEHOLDER, git_sha)
     return rendered
 
 
-def render_readme(text: str, workspace_name: str, visualizer_port: int) -> str:
+def render_readme(
+    text: str,
+    workspace_name: str,
+    visualizer_port: int,
+    openapi_port: int,
+    spark_host: str,
+    remote_user: str,
+    repository: str,
+    revision: str,
+) -> str:
     container_name = f"dante-local-run-{workspace_name}"
     rendered = text.replace("--name dante-local-run \\", f"--name {container_name} \\")
     rendered = rendered.replace(
@@ -57,6 +131,11 @@ def render_readme(text: str, workspace_name: str, visualizer_port: int) -> str:
     rendered = rendered.replace("127.0.0.1:8888", f"127.0.0.1:{visualizer_port}")
     rendered = rendered.replace("--workspace-name spark1", f"--workspace-name {workspace_name}")
     rendered = rendered.replace("--visualizer-port 8888", f"--visualizer-port {visualizer_port}")
+    rendered = rendered.replace("--openapi-port 8091", f"--openapi-port {openapi_port}")
+    rendered = rendered.replace("--spark-host spark-devtech1", f"--spark-host {spark_host}")
+    rendered = rendered.replace("--remote-user devtech1", f"--remote-user {remote_user}")
+    rendered = rendered.replace("https://github.com/OWNER/infra-controller.git", repository)
+    rendered = rendered.replace("BRANCH_OR_COMMIT", revision)
     if "--name dante-local-run \\" in rendered:
         raise ValueError("failed to specialize the canonical Docker container name")
     return rendered
@@ -68,13 +147,21 @@ def generate_workspace(
     output: Path,
     workspace_name: str,
     visualizer_port: int,
+    openapi_port: int,
     force: bool,
+    spark_host: str = "spark-devtech1",
+    remote_user: str = "devtech1",
+    repository: str = "REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY",
+    revision: str = "REPLACE_WITH_INFRA_CONTROLLER_REVISION",
+    git_sha: str | None = None,
 ) -> None:
     examples_dir = repo_root.resolve() / "docs" / "examples"
     required_templates = [examples_dir / name for name in (*WORKFLOW_FILES, README_TEMPLATE)]
     missing = [str(path) for path in required_templates if not path.is_file()]
     if missing:
         raise FileNotFoundError(f"missing canonical NICo template(s): {', '.join(missing)}")
+
+    resolved_git_sha = resolve_git_sha(repository, revision, git_sha)
 
     output = output.expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -85,15 +172,38 @@ def generate_workspace(
     if existing and not force:
         raise FileExistsError(f"refusing to overwrite existing workspace files: {', '.join(existing)}")
 
+    rendered_workflows: dict[str, str] = {}
     for name in WORKFLOW_FILES:
         source = examples_dir / name
-        rendered = render_visualizer_port(source.read_text(), visualizer_port)
+        rendered = render_workflow(
+            source.read_text(),
+            visualizer_port,
+            openapi_port,
+            workspace_name,
+            spark_host,
+            remote_user,
+            repository,
+            revision,
+            resolved_git_sha,
+        )
+        if resolved_git_sha != GIT_SHA_PLACEHOLDER and GIT_SHA_PLACEHOLDER in rendered:
+            raise ValueError(f"failed to replace the infra-controller Git SHA in {name}")
+        if "  block_on_exit: always" not in rendered or "  block_on_exit: never" in rendered:
+            raise ValueError(f"failed to enforce global.block_on_exit: always in {name}")
+        rendered_workflows[name] = rendered
+
+    for name, rendered in rendered_workflows.items():
         (output / name).write_text(rendered)
 
     readme = render_readme(
         (examples_dir / README_TEMPLATE).read_text(),
         workspace_name,
         visualizer_port,
+        openapi_port,
+        spark_host,
+        remote_user,
+        repository,
+        revision,
     )
     (output / "README.md").write_text(readme)
 
@@ -117,11 +227,37 @@ def parse_args() -> argparse.Namespace:
         help="Logical name appended to dante-local-run, for example spark2",
     )
     parser.add_argument("--visualizer-port", type=int, default=8888, help="Visualizer host and container port")
+    parser.add_argument("--spark-host", default="spark-devtech1", help="Spark SSH and registry hostname")
+    parser.add_argument("--remote-user", default="devtech1", help="Spark login name used in remote paths")
+    parser.add_argument(
+        "--repository",
+        default="REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY",
+        help="infra-controller repository URL written to the workflow",
+    )
+    parser.add_argument(
+        "--revision",
+        default="REPLACE_WITH_INFRA_CONTROLLER_REVISION",
+        help="infra-controller branch, tag, or commit written to the workflow",
+    )
+    parser.add_argument(
+        "--git-sha",
+        help="Exact infra-controller commit used for image tags; defaults to resolving --revision with git ls-remote",
+    )
+    parser.add_argument(
+        "--openapi-port",
+        type=int,
+        default=8091,
+        help="Spark Swagger port and matching DANTE-private SSH-forward port",
+    )
     parser.add_argument("--dante-repo", type=Path, default=default_repo_root(), help="Dante repository root")
     parser.add_argument("--force", action="store_true", help="Refresh generated YAML and README files")
     args = parser.parse_args()
     if not 1 <= args.visualizer_port <= 65535:
         parser.error("--visualizer-port must be between 1 and 65535")
+    if not 1 <= args.openapi_port <= 65535:
+        parser.error("--openapi-port must be between 1 and 65535")
+    if args.openapi_port == args.visualizer_port:
+        parser.error("--openapi-port must differ from --visualizer-port")
     if args.output is None:
         args.output = default_output(args.workspace_name)
     return args
@@ -134,7 +270,13 @@ def main() -> None:
         output=args.output,
         workspace_name=args.workspace_name,
         visualizer_port=args.visualizer_port,
+        openapi_port=args.openapi_port,
         force=args.force,
+        spark_host=args.spark_host,
+        remote_user=args.remote_user,
+        repository=args.repository,
+        revision=args.revision,
+        git_sha=args.git_sha,
     )
 
 

@@ -84,10 +84,45 @@ type RESTRequest struct {
 	DirectPodEndpoints bool
 }
 
+// RESTEndpointForwardRequest describes loopback-only Kubernetes service
+// forwards created on the remote NICo host for DANTE's Visualizer proxy.
+type RESTEndpointForwardRequest struct {
+	RESTPort            int
+	RESTNamespace       string
+	RESTService         string
+	RESTServicePort     int
+	TemporalPort        int
+	TemporalNamespace   string
+	TemporalService     string
+	TemporalServicePort int
+	KeycloakPort        int
+	KeycloakNamespace   string
+	KeycloakService     string
+	KeycloakServicePort int
+	KeycloakEnabled     bool
+}
+
 // FlowRequest installs Flow with optional pod-level endpoints for constrained labs.
 type FlowRequest struct {
 	ChartRequest
 	DirectPodEndpoints bool
+}
+
+// OpenAPIRequest serves the checked-in NICo REST OpenAPI specification through Swagger UI.
+type OpenAPIRequest struct {
+	SourcePath    string
+	SpecPath      string
+	ContainerName string
+	Image         string
+	BindHost      string
+	Port          int
+}
+
+// OpenAPIResult describes the remote Swagger UI container and endpoint.
+type OpenAPIResult struct {
+	ContainerName string `yaml:"container_name"`
+	Endpoint      string `yaml:"endpoint"`
+	SpecPath      string `yaml:"spec_path"`
 }
 
 // PhaseResult records stable deployment information for downstream tasks.

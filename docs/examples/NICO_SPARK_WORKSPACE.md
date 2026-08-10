@@ -15,7 +15,7 @@ The generated workspace contains exactly these three workflow YAML files:
 
 | File | Workflow | Purpose |
 |---|---|---|
-| `dante-deploy-nico-microk8s-spark.yaml` | `deploy-nico-microk8s-spark` | Build, deploy, diagnose, validate, analyze, and export kubeconfig |
+| `dante-deploy-nico-microk8s-spark.yaml` | `deploy-nico-microk8s-spark` | Build and deploy NICo plus OpenAPI, diagnose, validate, analyze, and export kubeconfig |
 | `dante-destroy-nico-microk8s-spark.yaml` | `destroy-nico-microk8s-spark` | Remove NICo workloads, source trees, scoped images, the MicroK8s snap, and local registry data, then analyze |
 | `dante-nico-microk8s-spark.yaml` | `deploy-and-destroy-nico-microk8s-spark` | Run the complete deploy-and-destroy lifecycle |
 
@@ -34,10 +34,19 @@ name:
 python3 src/skills/csp/generate-nico-microk8s-spark-workspace/scripts/generate_workspace.py \
   --dante-repo "$PWD" \
   --workspace-name spark1 \
-  --visualizer-port 8888
+  --spark-host spark-devtech1 \
+  --remote-user devtech1 \
+  --visualizer-port 8888 \
+  --openapi-port 8091 \
+  --repository https://github.com/OWNER/infra-controller.git \
+  --revision BRANCH_OR_COMMIT
 ```
 
-Replace all `REPLACE_WITH_...` values after generation.
+For a branch or tag, the generator resolves its current 40-character commit
+with `git ls-remote` and uses that immutable value for every image tag. In an
+offline environment, pass `--git-sha COMMIT_SHA`. Alternatively, omit
+`--repository` and `--revision` to generate a template, then replace every
+`REPLACE_WITH_...` value before running a standard workflow.
 
 The canonical destroy path is a clean-room reset for NICo. It removes the
 authoritative and generated source trees, Docker image tags below the configured
@@ -81,6 +90,30 @@ docker run --rm -it \
   --config dante-deploy-nico-microk8s-spark.yaml \
   --workflow deploy-nico-microk8s-spark
 
+# Serve the checked-in NICo REST OpenAPI specification through Swagger UI Mock
+# Mode. Try it out returns stateless browser fixtures and never calls NICo REST.
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
+  --config dante-deploy-nico-microk8s-spark.yaml \
+  --workflow serve-nico-openapi
+
+# Remove the DANTE-owned Swagger UI container and mock assets on Spark. This is
+# also the first cleanup step in the full destroy workflow below.
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
+  --config dante-destroy-nico-microk8s-spark.yaml \
+  --workflow destroy-nico-openapi-only
+
 docker run --rm -it \
   --name dante-local-run \
   --env-file "$WORKSPACE/.env" \
@@ -110,6 +143,33 @@ workspace, and publishes the configured Visualizer port. Open
 <http://127.0.0.1:8888> while tasks are running or after the workflow completes.
 Press `Ctrl+C` when finished; Docker then removes the container. Run only one of
 these commands at a time.
+
+The full deploy workflow starts OpenAPI immediately after NICo REST. For the
+standalone OpenAPI workflow, open the Visualizer and select
+`NICo OpenAPI` in its **Links** section. The browser URL is
+<http://127.0.0.1:8888/proxy/nico-openapi/>. Swagger UI runs only on Spark
+loopback. DANTE keeps a private SSH forward inside its own process and exposes
+that forward through the Visualizer proxy; do not publish port `8091` from the
+outer Docker container. The standalone workflow first refreshes the remote
+`infra-controller` checkout, then mounts its specification read-only. Swagger
+rendering and **Try it out** work independently of NICo REST availability.
+Mock responses are deterministic and stateless, and the browser does not send
+requests to NICo REST or change real resources.
+
+The full deploy workflow publishes these additional NICo links after
+`deploy-nico-rest` succeeds:
+
+| Visualizer link | Browser route | Spark-side Kubernetes service |
+|---|---|---|
+| `NICo REST API` | `/proxy/nico-rest/` | `nico-rest/nico-rest-api:8388` |
+| `NICo Temporal UI` | `/proxy/nico-temporal/` | `temporal/temporal-web:8088` |
+| `NICo Keycloak` | `/proxy/nico-keycloak/` | `keycloak/keycloak:8082` |
+
+Each service remains a Kubernetes ClusterIP. DANTE creates a loopback-only
+`microk8s kubectl port-forward` on Spark, carries it through a private SSH
+forward inside the DANTE container, and exposes only the route on the
+Visualizer port. The REST destroy task stops these DANTE-owned remote forwards
+before removing the REST platform.
 
 For an intentional dry run, change the selected YAML rather than adding Docker
 environment overrides:

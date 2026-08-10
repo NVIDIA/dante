@@ -124,6 +124,10 @@ func startWorkflowEngine(c tasks.WorkflowConfig) (chan<- WorkflowEngineCommand, 
 
 			OpenClawProxy: c.Global.Visualizer.OpenClawProxy,
 			HermesProxy:   c.Global.Visualizer.HermesProxy,
+			OpenAPIProxy:  c.Global.Visualizer.OpenAPIProxy,
+			NICoRESTProxy: c.Global.Visualizer.NICoRESTProxy,
+			TemporalProxy: c.Global.Visualizer.TemporalProxy,
+			KeycloakProxy: c.Global.Visualizer.KeycloakProxy,
 
 			RunTasksCallback: func(ss []string) {
 				pipes.commandsIn <- WorkflowEngineCommand{

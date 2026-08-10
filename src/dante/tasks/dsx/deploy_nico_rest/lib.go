@@ -4,8 +4,12 @@
 package deploy_nico_rest
 
 import (
+	"fmt"
+
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/pkg/nico"
+	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
+	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest/types"
 	shared "github.com/nvidia/dante/src/dante/tasks/dsx/nico_chart"
@@ -47,7 +51,12 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if err != nil {
 		return r, err
 	}
-	defer closeSSH()
+	keepSSH := false
+	defer func() {
+		if !keepSSH {
+			closeSSH()
+		}
+	}()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	manage := conf.Manage == nil || *conf.Manage
 	if manage && (t.conf.BootstrapDependencies == nil || *t.conf.BootstrapDependencies) {
@@ -69,6 +78,83 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if err != nil {
 		return r, err
 	}
-	r.DeployNicoRest = &result
+
+	restProxy := report_visualizer.NormalizeNICoRESTProxyConfig(t.workflowConf.Global.Visualizer.NICoRESTProxy)
+	temporalProxy := report_visualizer.NormalizeTemporalProxyConfig(t.workflowConf.Global.Visualizer.TemporalProxy)
+	keycloakProxy := report_visualizer.NormalizeKeycloakProxyConfig(t.workflowConf.Global.Visualizer.KeycloakProxy)
+	keycloakEnabled := t.conf.KeycloakEnabled == nil || *t.conf.KeycloakEnabled
+	if !proxyEnabled(restProxy) && !proxyEnabled(temporalProxy) && (!keycloakEnabled || !proxyEnabled(keycloakProxy)) {
+		r.DeployNicoRest = &types.Result{Result: result}
+		return r, nil
+	}
+	if err := client.StartRESTEndpointForwards(nico.RESTEndpointForwardRequest{
+		RESTPort: restProxy.LocalPort, RESTNamespace: t.conf.RESTServiceNamespace,
+		RESTService: t.conf.RESTServiceName, RESTServicePort: t.conf.RESTServicePort,
+		TemporalPort: temporalProxy.LocalPort, TemporalNamespace: t.conf.TemporalServiceNamespace,
+		TemporalService: t.conf.TemporalServiceName, TemporalServicePort: t.conf.TemporalServicePort,
+		KeycloakPort: keycloakProxy.LocalPort, KeycloakNamespace: t.conf.KeycloakServiceNamespace,
+		KeycloakService: t.conf.KeycloakServiceName, KeycloakServicePort: t.conf.KeycloakServicePort,
+		KeycloakEnabled: keycloakEnabled,
+	}); err != nil {
+		return r, err
+	}
+
+	forwards := make([]*dante_ssh.LocalForward, 0, 3)
+	startForward := func(name string, conf tasks.VisualizerHTTPProxyConfig) error {
+		if !proxyEnabled(conf) {
+			return nil
+		}
+		forward, err := dante_ssh.StartLocalForward(sshClient, dante_ssh.LocalForwardRequest{
+			LocalHost: conf.LocalHost, LocalPort: conf.LocalPort,
+			RemoteHost: "127.0.0.1", RemotePort: conf.LocalPort,
+		})
+		if err != nil {
+			return fmt.Errorf("start %s SSH forward: %w", name, err)
+		}
+		forwards = append(forwards, forward)
+		return nil
+	}
+	cleanupForwards := func() {
+		for _, forward := range forwards {
+			_ = forward.Close()
+		}
+		_ = client.StopRESTEndpointForwards()
+	}
+	if err := startForward("NICo REST", restProxy); err != nil {
+		cleanupForwards()
+		return r, err
+	}
+	if err := startForward("NICo Temporal", temporalProxy); err != nil {
+		cleanupForwards()
+		return r, err
+	}
+	if keycloakEnabled {
+		if err := startForward("NICo Keycloak", keycloakProxy); err != nil {
+			cleanupForwards()
+			return r, err
+		}
+	}
+
+	// These forwards intentionally keep the shared SSH client alive until the
+	// DANTE process exits. The destroy task removes their remote counterparts.
+	deployedResult := &types.Result{Result: result}
+	if proxyEnabled(restProxy) {
+		deployedResult.RESTURL = report_visualizer.NICoRESTProxyURL(t.workflowConf)
+		log.LogLink(log.Link{Name: "NICo REST API", URL: deployedResult.RESTURL, Description: "NICo northbound REST API"})
+	}
+	if proxyEnabled(temporalProxy) {
+		deployedResult.TemporalURL = report_visualizer.TemporalProxyURL(t.workflowConf)
+		log.LogLink(log.Link{Name: "NICo Temporal UI", URL: deployedResult.TemporalURL, Description: "Temporal workflow console for NICo"})
+	}
+	if keycloakEnabled && proxyEnabled(keycloakProxy) {
+		deployedResult.KeycloakURL = report_visualizer.KeycloakProxyURL(t.workflowConf)
+		log.LogLink(log.Link{Name: "NICo Keycloak", URL: deployedResult.KeycloakURL, Description: "NICo development identity provider"})
+	}
+	keepSSH = true
+	r.DeployNicoRest = deployedResult
 	return r, nil
+}
+
+func proxyEnabled(conf tasks.VisualizerHTTPProxyConfig) bool {
+	return conf.Enabled != nil && *conf.Enabled
 }

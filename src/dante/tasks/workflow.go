@@ -54,6 +54,7 @@ import (
 	deploy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_flow/types"
 	deploy_nico_k3s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_k3s/types"
 	deploy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_microk8s/types"
+	deploy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_openapi/types"
 	deploy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites/types"
 	deploy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_registry/types"
 	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest/types"
@@ -62,6 +63,7 @@ import (
 	destroy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_flow/types"
 	destroy_nico_lab "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_lab/types"
 	destroy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_microk8s/types"
+	destroy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_openapi/types"
 	destroy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_prerequisites/types"
 	destroy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_registry/types"
 	destroy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rest/types"
@@ -164,6 +166,7 @@ type TasksConfig struct {
 	DeployNicoFlow                 deploy_nico_flow.Config                  `yaml:"deploy-nico-flow"`
 	DeployNicoK3s                  deploy_nico_k3s.Config                   `yaml:"deploy-nico-k3s"`
 	DeployNicoMicrok8s             deploy_nico_microk8s.Config              `yaml:"deploy-nico-microk8s"`
+	DeployNicoOpenapi              deploy_nico_openapi.Config               `yaml:"deploy-nico-openapi"`
 	DeployNicoPrerequisites        deploy_nico_prerequisites.Config         `yaml:"deploy-nico-prerequisites"`
 	DeployNicoRegistry             deploy_nico_registry.Config              `yaml:"deploy-nico-registry"`
 	DeployNicoRest                 deploy_nico_rest.Config                  `yaml:"deploy-nico-rest"`
@@ -172,6 +175,7 @@ type TasksConfig struct {
 	DestroyNicoFlow                destroy_nico_flow.Config                 `yaml:"destroy-nico-flow"`
 	DestroyNicoLab                 destroy_nico_lab.Config                  `yaml:"destroy-nico-lab"`
 	DestroyNicoMicrok8s            destroy_nico_microk8s.Config             `yaml:"destroy-nico-microk8s"`
+	DestroyNicoOpenapi             destroy_nico_openapi.Config              `yaml:"destroy-nico-openapi"`
 	DestroyNicoPrerequisites       destroy_nico_prerequisites.Config        `yaml:"destroy-nico-prerequisites"`
 	DestroyNicoRegistry            destroy_nico_registry.Config             `yaml:"destroy-nico-registry"`
 	DestroyNicoRest                destroy_nico_rest.Config                 `yaml:"destroy-nico-rest"`
@@ -274,6 +278,7 @@ type WorkflowResults struct {
 	DeployNicoFlow                 *deploy_nico_flow.Result                  `yaml:"deploy-nico-flow"`
 	DeployNicoK3s                  *deploy_nico_k3s.Result                   `yaml:"deploy-nico-k3s"`
 	DeployNicoMicrok8s             *deploy_nico_microk8s.Result              `yaml:"deploy-nico-microk8s"`
+	DeployNicoOpenapi              *deploy_nico_openapi.Result               `yaml:"deploy-nico-openapi"`
 	DeployNicoPrerequisites        *deploy_nico_prerequisites.Result         `yaml:"deploy-nico-prerequisites"`
 	DeployNicoRegistry             *deploy_nico_registry.Result              `yaml:"deploy-nico-registry"`
 	DeployNicoRest                 *deploy_nico_rest.Result                  `yaml:"deploy-nico-rest"`
@@ -282,6 +287,7 @@ type WorkflowResults struct {
 	DestroyNicoFlow                *destroy_nico_flow.Result                 `yaml:"destroy-nico-flow"`
 	DestroyNicoLab                 *destroy_nico_lab.Result                  `yaml:"destroy-nico-lab"`
 	DestroyNicoMicrok8s            *destroy_nico_microk8s.Result             `yaml:"destroy-nico-microk8s"`
+	DestroyNicoOpenapi             *destroy_nico_openapi.Result              `yaml:"destroy-nico-openapi"`
 	DestroyNicoPrerequisites       *destroy_nico_prerequisites.Result        `yaml:"destroy-nico-prerequisites"`
 	DestroyNicoRegistry            *destroy_nico_registry.Result             `yaml:"destroy-nico-registry"`
 	DestroyNicoRest                *destroy_nico_rest.Result                 `yaml:"destroy-nico-rest"`

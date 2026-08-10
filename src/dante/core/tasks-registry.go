@@ -55,6 +55,7 @@ import (
 	deploy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_flow"
 	deploy_nico_k3s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_k3s"
 	deploy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_microk8s"
+	deploy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_openapi"
 	deploy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites"
 	deploy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_registry"
 	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest"
@@ -63,6 +64,7 @@ import (
 	destroy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_flow"
 	destroy_nico_lab "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_lab"
 	destroy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_microk8s"
+	destroy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_openapi"
 	destroy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_prerequisites"
 	destroy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_registry"
 	destroy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rest"
@@ -216,11 +218,13 @@ var (
 		"deploy-nico-k3s": deploy_nico_k3s.InitTask,
 		// deploy_nico_microk8s.InitTask located at tasks/dsx/deploy_nico_microk8s/lib.go:24:1,
 		"deploy-nico-microk8s": deploy_nico_microk8s.InitTask,
+		// deploy_nico_openapi.InitTask located at tasks/dsx/deploy_nico_openapi/lib.go:28:1,
+		"deploy-nico-openapi": deploy_nico_openapi.InitTask,
 		// deploy_nico_prerequisites.InitTask located at tasks/dsx/deploy_nico_prerequisites/lib.go:26:1,
 		"deploy-nico-prerequisites": deploy_nico_prerequisites.InitTask,
 		// deploy_nico_registry.InitTask located at tasks/dsx/deploy_nico_registry/lib.go:24:1,
 		"deploy-nico-registry": deploy_nico_registry.InitTask,
-		// deploy_nico_rest.InitTask located at tasks/dsx/deploy_nico_rest/lib.go:25:1,
+		// deploy_nico_rest.InitTask located at tasks/dsx/deploy_nico_rest/lib.go:29:1,
 		"deploy-nico-rest": deploy_nico_rest.InitTask,
 		// deploy_nico_site_agent.InitTask located at tasks/dsx/deploy_nico_site_agent/lib.go:28:1,
 		"deploy-nico-site-agent": deploy_nico_site_agent.InitTask,
@@ -232,11 +236,13 @@ var (
 		"destroy-nico-lab": destroy_nico_lab.InitTask,
 		// destroy_nico_microk8s.InitTask located at tasks/dsx/destroy_nico_microk8s/lib.go:24:1,
 		"destroy-nico-microk8s": destroy_nico_microk8s.InitTask,
+		// destroy_nico_openapi.InitTask located at tasks/dsx/destroy_nico_openapi/lib.go:26:1,
+		"destroy-nico-openapi": destroy_nico_openapi.InitTask,
 		// destroy_nico_prerequisites.InitTask located at tasks/dsx/destroy_nico_prerequisites/lib.go:24:1,
 		"destroy-nico-prerequisites": destroy_nico_prerequisites.InitTask,
 		// destroy_nico_registry.InitTask located at tasks/dsx/destroy_nico_registry/lib.go:24:1,
 		"destroy-nico-registry": destroy_nico_registry.InitTask,
-		// destroy_nico_rest.InitTask located at tasks/dsx/destroy_nico_rest/lib.go:24:1,
+		// destroy_nico_rest.InitTask located at tasks/dsx/destroy_nico_rest/lib.go:27:1,
 		"destroy-nico-rest": destroy_nico_rest.InitTask,
 		// destroy_nico_site_agent.InitTask located at tasks/dsx/destroy_nico_site_agent/lib.go:24:1,
 		"destroy-nico-site-agent": destroy_nico_site_agent.InitTask,

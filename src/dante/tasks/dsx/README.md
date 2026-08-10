@@ -35,6 +35,7 @@ usable so it can produce its own timing, logs, and report.
 | [`deploy-nico-prerequisites`](./deploy_nico_prerequisites) | Deploy or reuse storage, PostgreSQL, MetalLB, PKI, Vault, and External Secrets |
 | [`deploy-nico-core`](./deploy_nico_core) | Install or upgrade the NICo Core Helm release |
 | [`deploy-nico-rest`](./deploy_nico_rest) | Bootstrap dependencies and install or upgrade NICo REST |
+| [`deploy-nico-openapi`](./deploy_nico_openapi) | Serve the NICo REST OpenAPI specification with stateless browser mocks through Swagger UI and an SSH forward |
 | [`deploy-nico-flow`](./deploy_nico_flow) | Prepare dependencies and install or upgrade Flow, PSM, and NSM |
 | [`deploy-nico-site-agent`](./deploy_nico_site_agent) | Prepare site identity and install or upgrade the REST site-agent |
 | [`validate-nico`](./validate_nico) | Run the upstream health check and return structured Kubernetes health results |
@@ -42,6 +43,7 @@ usable so it can produce its own timing, logs, and report.
 | [`validate-nico-hardware`](./validate_nico_hardware) | Measure explicit BMC, Redfish, DHCP, PXE, or DPU network gates |
 | [`destroy-nico-lab`](./destroy_nico_lab) | Perform explicitly confirmed NICo, K3s, registry, and worktree cleanup |
 | [`destroy-nico-microk8s`](./destroy_nico_microk8s) | Reset or remove the Spark MicroK8s installation |
+| [`destroy-nico-openapi`](./destroy_nico_openapi) | Remove the DANTE-owned NICo Swagger UI container and staged mock assets |
 
 The matching task documentation is under
 [`docs/pages/docs/Tasks`](../../../../docs/pages/docs/Tasks). The canonical

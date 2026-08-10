@@ -75,6 +75,7 @@ global:
 
 ```yaml
 global:
+  block_on_exit: always
   visualizer:
     enabled: true                   # Enable the visualizer service
     host: "127.0.0.1"               # Host to bind the visualizer to
@@ -586,6 +587,26 @@ global:
       path: "/proxy/nemohermes/"
       local_host: "127.0.0.1"
       local_port: 19119
+    openapi_proxy:
+      enabled: true
+      path: "/proxy/nico-openapi/"
+      local_host: "127.0.0.1"
+      local_port: 8091
+    nico_rest_proxy:
+      enabled: true
+      path: "/proxy/nico-rest/"
+      local_host: "127.0.0.1"
+      local_port: 18388
+    temporal_proxy:
+      enabled: true
+      path: "/proxy/nico-temporal/"
+      local_host: "127.0.0.1"
+      local_port: 18088
+    keycloak_proxy:
+      enabled: true
+      path: "/proxy/nico-keycloak/"
+      local_host: "127.0.0.1"
+      local_port: 18082
   streamer:
     port: 8080
     enabled: true
@@ -599,7 +620,6 @@ the workspace containing `dante.yaml`:
 WORKSPACE="$PWD"
 
 docker run --rm -it \
-  -e DANTE_GLOBAL_BLOCKONEXIT=always \
   -p 8888:8888 \
   -p 8080:8080 \
   --mount type=bind,source="$WORKSPACE",target=/workspace \

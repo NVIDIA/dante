@@ -18,6 +18,28 @@ global:
     host: 0.0.0.0
     port: 8888
     theme: light
+    openapi_proxy:
+      enabled: true
+      path: /proxy/nico-openapi/
+      # Private listener inside DANTE. Browser traffic enters only through the
+      # Visualizer port and is forwarded to Spark over the SSH tunnel.
+      local_host: 127.0.0.1
+      local_port: 8091
+    nico_rest_proxy:
+      enabled: true
+      path: /proxy/nico-rest/
+      local_host: 127.0.0.1
+      local_port: 18388
+    temporal_proxy:
+      enabled: true
+      path: /proxy/nico-temporal/
+      local_host: 127.0.0.1
+      local_port: 18088
+    keycloak_proxy:
+      enabled: true
+      path: /proxy/nico-keycloak/
+      local_host: 127.0.0.1
+      local_port: 18082
   streamer:
     enabled: false
   reporter:
@@ -145,12 +167,30 @@ tasks:
     source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
     bootstrap_dependencies: true
     direct_pod_endpoints: true
+    rest_service_namespace: nico-rest
+    rest_service_name: nico-rest-api
+    rest_service_port: 8388
+    temporal_service_namespace: temporal
+    temporal_service_name: temporal-web
+    temporal_service_port: 8080
+    keycloak_service_namespace: nico-rest
+    keycloak_service_name: keycloak
+    keycloak_service_port: 8082
     values:
       global.image.repository: spark-devtech1:5000/nico
       global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
     timeout_seconds: 1800
     max_retries: 5
     retry_duration: 30s
+
+  deploy-nico-openapi:
+    source_path: /home/devtech1/nico/infra-controller-fork
+    spec_path: rest-api/openapi/spec.yaml
+    container_name: dante-nico-openapi
+    remote_host: 127.0.0.1
+    remote_port: 8091
+    max_retries: 3
+    retry_duration: 15s
 
   deploy-nico-flow:
     source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
@@ -213,6 +253,10 @@ tasks:
     retry_duration: 30s
 
 workflows:
+  serve-nico-openapi:
+    - checkout-nico-source
+    - deploy-nico-openapi
+
   deploy-nico-microk8s-spark:
     - checkout-nico-source
     - validate-nico-build-host
@@ -240,6 +284,7 @@ workflows:
     - deploy-nico-prerequisites
     - deploy-nico-core
     - deploy-nico-rest
+    - deploy-nico-openapi
     - deploy-nico-flow
     - deploy-nico-site-agent
     - diagnose-nico

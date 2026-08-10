@@ -217,6 +217,10 @@ type VisualizerConfig struct {
 	Theme         string                        `yaml:"theme" default:"light" helptext:"Visualizer theme. Valid values are 'light' and 'dark'"`
 	OpenClawProxy VisualizerOpenClawProxyConfig `yaml:"openclaw_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local OpenClaw dashboard SSH forward"`
 	HermesProxy   VisualizerHermesProxyConfig   `yaml:"hermes_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NemoHermes dashboard SSH forward"`
+	OpenAPIProxy  VisualizerHTTPProxyConfig     `yaml:"openapi_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local OpenAPI Swagger UI SSH forward"`
+	NICoRESTProxy VisualizerHTTPProxyConfig     `yaml:"nico_rest_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo REST API SSH forward"`
+	TemporalProxy VisualizerHTTPProxyConfig     `yaml:"temporal_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo Temporal UI SSH forward"`
+	KeycloakProxy VisualizerHTTPProxyConfig     `yaml:"keycloak_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo Keycloak SSH forward"`
 	ReportFile    string                        `yaml:"report-file" helptext:"If set, visualize this static file instead of a live report"`
 	// StatsFile is paired with ReportFile for offline report analysis. Live
 	// workflow runs should leave it empty so the visualizer continues reading
@@ -236,6 +240,13 @@ type VisualizerHermesProxyConfig struct {
 	Path      string `yaml:"path" default:"/proxy/nemohermes/" helptext:"Browser-facing Visualizer path used for the NemoHermes dashboard proxy"`
 	LocalHost string `yaml:"local_host" default:"127.0.0.1" helptext:"Local host where the DANTE-owned NemoHermes SSH forward listens"`
 	LocalPort int    `yaml:"local_port" default:"19119" helptext:"Local port where the DANTE-owned NemoHermes SSH forward listens"`
+}
+
+type VisualizerHTTPProxyConfig struct {
+	Enabled   *bool  `yaml:"enabled" default:"false" helptext:"If true, serve this endpoint through the Visualizer reverse proxy"`
+	Path      string `yaml:"path" helptext:"Browser-facing Visualizer path used for the endpoint proxy"`
+	LocalHost string `yaml:"local_host" default:"127.0.0.1" helptext:"DANTE-private host where the endpoint SSH forward listens"`
+	LocalPort int    `yaml:"local_port" helptext:"DANTE-private port where the endpoint SSH forward listens"`
 }
 
 type StreamerConfig struct {

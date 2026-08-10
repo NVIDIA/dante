@@ -45,7 +45,12 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    python3 src/skills/csp/generate-nico-microk8s-spark-workspace/scripts/generate_workspace.py \
      --dante-repo "$PWD" \
      --workspace-name spark2 \
-     --visualizer-port 8889
+     --spark-host spark-devtech2 \
+     --remote-user devtech2 \
+     --visualizer-port 8889 \
+     --openapi-port 8092 \
+     --repository https://github.com/OWNER/infra-controller.git \
+     --revision BRANCH_OR_COMMIT
    ```
 
    With no `--output`, the generator uses the neutral path
@@ -54,7 +59,11 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    `reports/` directory, copies the three canonical YAML templates without renaming them, and copies
    `NICO_SPARK_WORKSPACE.md` as `README.md`. It renders the Visualizer port in
    all four files and renders Docker commands with the container name
-   `dante-local-run-<workspace-name>`.
+   `dante-local-run-<workspace-name>`. It also renders the standalone
+   `serve-nico-openapi` workflow, its DANTE-owned remote container name, and
+   its distinct DANTE-private SSH-forward port. The README must include complete
+   manual commands for deploy, standalone OpenAPI serve, standalone OpenAPI
+   destroy, full destroy, and the combined deploy-and-destroy workflow.
 3. If the skill is exported outside the Dante checkout, pass the checkout root
    through `--dante-repo` so the script can locate the canonical templates.
 4. Use `--force` only when the user has authorized replacing the generated YAML
@@ -70,8 +79,14 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
 
    Do not create `.env.example`. If `.env` already exists, preserve it unless
    the user explicitly asks to normalize it. Never copy credentials into YAML.
-6. Replace required `REPLACE_WITH_...` values only with values supplied by the
-   user or discovered from the selected repository and Spark.
+6. When concrete `--repository` and `--revision` values are supplied, resolve
+   the revision to an immutable 40-character commit with `git ls-remote` and
+   replace every `REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA` image tag. Use
+   `--git-sha COMMIT_SHA` when remote resolution is unavailable. Never leave
+   that placeholder in a runnable standard-mode workspace because Helm uses
+   the tag in RFC 1123 resource names. Replace any other required
+   `REPLACE_WITH_...` values only with values supplied by the user or discovered
+   from the selected repository and Spark.
 7. Keep the canonical NICo clean-room destroy settings enabled in both the
    destroy-only and combined YAML:
 
@@ -100,16 +115,47 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    Keep `global.block_on_exit: always` and
    `global.visualizer.enabled: true` in all three workflows. Docker run examples
    must publish the configured port as
-   `127.0.0.1:<visualizer-port>:<visualizer-port>` and use `--rm` so the Visualizer remains
-   available until the operator presses `Ctrl+C` and the stopped container is
-   then removed automatically. Do not duplicate `global.block_on_exit` with a
-   `DANTE_GLOBAL_BLOCKONEXIT` Docker environment override.
+   `127.0.0.1:<visualizer-port>:<visualizer-port>` and use `--rm` so the
+   Visualizer remains available until the operator presses `Ctrl+C` and the
+   stopped container is then removed automatically. Do not duplicate
+   `global.block_on_exit` with a `DANTE_GLOBAL_BLOCKONEXIT` Docker environment
+   override.
 
    Use a distinct logical workspace name for each concurrently usable
    workspace. Every generated Docker command must use
    `--name dante-local-run-<workspace-name>`. Use a distinct Visualizer port for
    each concurrently usable workspace as well; the generator keeps the YAML,
    Docker port publication, and README links aligned.
+
+   Keep `serve-nico-openapi` as a standalone workflow in the canonical deploy
+   YAML. It must run `checkout-nico-source` before `deploy-nico-openapi`, then
+   mount the remote unified checkout's
+   `rest-api/openapi/spec.yaml` read-only, publish the Swagger container only
+   on Spark loopback, and use a DANTE SSH forward to the generated OpenAPI
+   port. The SSH listener must bind to `127.0.0.1` inside DANTE and must not be
+   published by the outer Docker command. Browser traffic must enter through
+   the published Visualizer port and its `/proxy/nico-openapi/` reverse proxy.
+   Add the task immediately after `deploy-nico-rest` in the full deploy and
+   combined workflows so the Visualizer exposes OpenAPI together with the NICo
+   endpoint links. Keep the standalone workflow for OpenAPI browser-mock runs.
+   Swagger **Try it out** must remain stateless and browser-side: it must not
+   contact NICo REST or affect real resources.
+   The task must publish its Visualizer proxy URL as `NICo OpenAPI` in the
+   workflow-level **Links** section. Keep `destroy-nico-openapi` first in the
+   full destroy and combined teardown sequences so an interrupted lifecycle
+   cannot leave its remote Swagger container behind.
+
+   Enable the NICo REST, Temporal UI, and Keycloak Visualizer proxy routes in
+   the canonical workflows. `deploy-nico-rest` must publish their browser URLs
+   in the workflow-level **Links** section and establish only loopback-bound
+   Spark port-forwards plus private DANTE SSH forwards. Do not publish their
+   service ports from the outer Docker container. `destroy-nico-rest` must stop
+   the DANTE-owned Spark port-forward processes before removing the platform.
+   Keep the Spark service mappings explicit in `deploy-nico-rest`: REST is
+   `nico-rest/nico-rest-api:8388`, Temporal is
+   `temporal/temporal-web:8080`, and the reference Keycloak deployment is
+   `nico-rest/keycloak:8082`. The Visualizer listener ports remain separate
+   DANTE-private ports and must not be substituted for Kubernetes Service ports.
 
    Set `run_when: always` on every `destroy-nico-*` task and on
    `analyze-nico-run` in all three templates. Cleanup must continue through

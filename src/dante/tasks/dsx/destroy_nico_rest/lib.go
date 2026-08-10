@@ -4,6 +4,9 @@
 package destroy_nico_rest
 
 import (
+	"errors"
+	"fmt"
+
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/pkg/nico"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -39,13 +42,25 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	defer closeSSH()
-	result, err := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).DestroyREST(nico.DestroyRESTRequest{
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
+	forwardErr := client.StopRESTEndpointForwards()
+	result, destroyErr := client.DestroyREST(nico.DestroyRESTRequest{
 		Confirm: t.conf.Confirm != nil && *t.conf.Confirm, SourcePath: sourcePath,
 		WaitTimeoutSeconds: t.conf.WaitTimeoutSeconds,
 	})
-	if err != nil {
-		return r, err
+	if forwardErr != nil || destroyErr != nil {
+		return r, errors.Join(
+			wrapDestroyError("stop NICo REST endpoint forwards", forwardErr),
+			wrapDestroyError("destroy NICo REST platform", destroyErr),
+		)
 	}
 	r.DestroyNicoRest = &types.Result{Removed: result.Removed, NamespaceRemoved: result.NamespaceRemoved}
 	return r, nil
+}
+
+func wrapDestroyError(operation string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", operation, err)
 }

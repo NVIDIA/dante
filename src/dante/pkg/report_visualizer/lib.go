@@ -89,6 +89,10 @@ type Config struct {
 
 	OpenClawProxy tasks.VisualizerOpenClawProxyConfig `helptext:"OpenClaw dashboard reverse proxy configuration"`
 	HermesProxy   tasks.VisualizerHermesProxyConfig   `helptext:"NemoHermes dashboard reverse proxy configuration"`
+	OpenAPIProxy  tasks.VisualizerHTTPProxyConfig     `helptext:"NICo OpenAPI Swagger UI reverse proxy configuration"`
+	NICoRESTProxy tasks.VisualizerHTTPProxyConfig     `helptext:"NICo REST API reverse proxy configuration"`
+	TemporalProxy tasks.VisualizerHTTPProxyConfig     `helptext:"NICo Temporal UI reverse proxy configuration"`
+	KeycloakProxy tasks.VisualizerHTTPProxyConfig     `helptext:"NICo Keycloak reverse proxy configuration"`
 
 	UseLiveReport bool `helptext:"Use live report data from running DANTE instance"`
 
@@ -159,6 +163,22 @@ func NewServer(conf Config) (Server, error) {
 	hermesProxyEnabled := hermesProxy.Enabled == nil || *hermesProxy.Enabled
 	if hermesProxyEnabled {
 		registerHermesProxyHandlers(m, hermesProxy)
+	}
+	openAPIProxy := NormalizeOpenAPIProxyConfig(conf.OpenAPIProxy)
+	if openAPIProxy.Enabled != nil && *openAPIProxy.Enabled {
+		registerHTTPProxyHandler(m, openAPIProxy, "NICo OpenAPI")
+	}
+	nicoRESTProxy := NormalizeNICoRESTProxyConfig(conf.NICoRESTProxy)
+	if nicoRESTProxy.Enabled != nil && *nicoRESTProxy.Enabled {
+		registerHTTPProxyHandler(m, nicoRESTProxy, "NICo REST API")
+	}
+	temporalProxy := NormalizeTemporalProxyConfig(conf.TemporalProxy)
+	if temporalProxy.Enabled != nil && *temporalProxy.Enabled {
+		registerHTTPProxyHandler(m, temporalProxy, "NICo Temporal UI")
+	}
+	keycloakProxy := NormalizeKeycloakProxyConfig(conf.KeycloakProxy)
+	if keycloakProxy.Enabled != nil && *keycloakProxy.Enabled {
+		registerHTTPProxyHandler(m, keycloakProxy, "NICo Keycloak")
 	}
 	m.Handle("/visualizer-config.json", &configReporter{
 		config: ClientConfig{
