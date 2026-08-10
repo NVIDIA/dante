@@ -4,7 +4,7 @@
 ###############################
 # Stage 1: Build the Go binary
 ###############################
-FROM docker.io/library/golang:1.25 AS builder
+FROM docker.io/library/golang:1.25.12 AS builder
 
 WORKDIR /app
 
@@ -31,4 +31,3 @@ EXPOSE 3478/udp
 EXPOSE 8000/tcp
 
 ENTRYPOINT ["/udprouter"]
-

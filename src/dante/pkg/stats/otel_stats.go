@@ -30,51 +30,16 @@ const (
 	DanteVersion = "1.0.0"
 )
 
-// inMemoryExporter is a custom exporter that stores metrics for later export to JSON
-type inMemoryExporter struct {
-	mu      *sync.Mutex
-	metrics *metricdata.ResourceMetrics
-}
-
-func (e *inMemoryExporter) Temporality(k metric.InstrumentKind) metricdata.Temporality {
-	return metricdata.CumulativeTemporality
-}
-
-func (e *inMemoryExporter) Aggregation(k metric.InstrumentKind) metric.Aggregation {
-	return metric.DefaultAggregationSelector(k)
-}
-
-func (e *inMemoryExporter) Export(ctx context.Context, metrics *metricdata.ResourceMetrics) error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.metrics = metrics
-	return nil
-}
-
-func (e *inMemoryExporter) GetMetrics() *metricdata.ResourceMetrics {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.metrics
-}
-
-func (e *inMemoryExporter) ForceFlush(ctx context.Context) error {
-	return nil
-}
-
-// Shutdown is a no-op for this exporter
-func (e *inMemoryExporter) Shutdown(ctx context.Context) error {
-	return nil
-}
-
 type otelProvider struct {
-	meter          otmetric.Meter
-	tracer         trace.Tracer
-	periodicReader *metric.PeriodicReader
-	exporter       *inMemoryExporter
-	mp             *metric.MeterProvider
-	tp             *sdktrace.TracerProvider
-	otlpConfig     *OTLPConfig
-	shutdown       atomic.Bool
+	meter        otmetric.Meter
+	tracer       trace.Tracer
+	manualReader *metric.ManualReader
+	metricsMu    sync.Mutex
+	metrics      *metricdata.ResourceMetrics
+	mp           *metric.MeterProvider
+	tp           *sdktrace.TracerProvider
+	otlpConfig   *OTLPConfig
+	shutdown     atomic.Bool
 }
 
 func newOtelProvider(opts ...Option) Provider {
@@ -84,13 +49,9 @@ func newOtelProvider(opts ...Option) Provider {
 func newOtelProviderWithConfig(otlpConfig *OTLPConfig, opts ...Option) Provider {
 	ctx := context.Background()
 
-	// Create an in-memory exporter (always enabled for Export() function)
-	exporter := &inMemoryExporter{
-		mu: new(sync.Mutex),
-	}
-
-	// Create a reader that will collect metrics on demand
-	reader := metric.NewPeriodicReader(exporter)
+	// Keep an on-demand reader for the report JSON path. OTLP exporters below
+	// continue to use periodic readers for background delivery.
+	reader := metric.NewManualReader()
 
 	// Create a resource with comprehensive attributes following OpenTelemetry semantic conventions
 	resourceAttrs := []attribute.KeyValue{
@@ -157,13 +118,12 @@ func newOtelProviderWithConfig(otlpConfig *OTLPConfig, opts ...Option) Provider 
 	}
 
 	return &otelProvider{
-		meter:          meter,
-		tracer:         tracer,
-		periodicReader: reader,
-		exporter:       exporter,
-		mp:             mp,
-		tp:             tp,
-		otlpConfig:     otlpConfig,
+		meter:        meter,
+		tracer:       tracer,
+		manualReader: reader,
+		mp:           mp,
+		tp:           tp,
+		otlpConfig:   otlpConfig,
 	}
 }
 
@@ -440,19 +400,42 @@ func convertOtelAttributes(attrs attribute.Set) map[string]interface{} {
 	return result
 }
 
+func (p *otelProvider) collectMetrics(ctx context.Context) (*metricdata.ResourceMetrics, error) {
+	if p.manualReader == nil {
+		return nil, nil
+	}
+
+	p.metricsMu.Lock()
+	defer p.metricsMu.Unlock()
+
+	metrics := new(metricdata.ResourceMetrics)
+	if err := p.manualReader.Collect(ctx, metrics); err != nil {
+		return p.metrics, err
+	}
+	p.metrics = metrics
+	return metrics, nil
+}
+
+func (p *otelProvider) getMetrics() *metricdata.ResourceMetrics {
+	p.metricsMu.Lock()
+	defer p.metricsMu.Unlock()
+	return p.metrics
+}
+
 func (p *otelProvider) Export(ctx context.Context) (string, error) {
-	if p.periodicReader != nil && !p.shutdown.Load() {
-		if err := p.periodicReader.ForceFlush(ctx); err != nil {
-			metrics := p.exporter.GetMetrics()
+	metrics := p.getMetrics()
+	if !p.shutdown.Load() {
+		collected, err := p.collectMetrics(ctx)
+		if err != nil {
 			if metrics == nil {
 				return "[]", nil
 			}
-			log.Warn(fmt.Sprintf("Failed to force-flush metrics, exporting last collected metrics instead: %v", err))
-			return marshalMetrics(metrics)
+			log.Warn(fmt.Sprintf("Failed to collect metrics, exporting last collected metrics instead: %v", err))
+		} else {
+			metrics = collected
 		}
 	}
 
-	metrics := p.exporter.GetMetrics()
 	if metrics == nil {
 		return "[]", nil
 	}
@@ -711,13 +694,11 @@ func (p *otelProvider) Shutdown(ctx context.Context) error {
 
 	var errs []error
 
-	if p.periodicReader != nil {
-		// ForceFlush captures metrics recorded shortly before shutdown, even
-		// when no periodic collection tick has happened yet. This keeps
-		// stats.json complete for short-lived workflows and does not change the
-		// task execution path.
-		if err := p.periodicReader.ForceFlush(ctx); err != nil {
-			errs = append(errs, fmt.Errorf("failed to force-flush metric reader: %w", err))
+	if p.manualReader != nil {
+		// Capture metrics before the meter provider closes the reader so report
+		// export remains available after workflow teardown.
+		if _, err := p.collectMetrics(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("failed to collect metrics before shutdown: %w", err))
 		}
 	}
 
