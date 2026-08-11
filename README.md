@@ -135,3 +135,7 @@ Participation in project spaces is governed by the
 DANTE is licensed under the [Apache License 2.0](LICENSE). Third-party
 components and separately licensed files are documented in
 [THIRD_PARTY_NOTICE](THIRD_PARTY_NOTICE).
+
+The DANTE name and logo assets are separately governed NVIDIA brand assets and
+are not licensed under Apache-2.0. The Apache License does not grant trademark
+or branding rights. See [Branding and trademarks](BRANDING.md) for details.
