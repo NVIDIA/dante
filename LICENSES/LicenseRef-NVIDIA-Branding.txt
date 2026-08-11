@@ -1,0 +1,12 @@
+NVIDIA BRANDING ASSET NOTICE
+
+Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+Files identified with LicenseRef-NVIDIA-Branding are NVIDIA brand assets. They
+are not licensed under the Apache License 2.0 or any other open-source license
+distributed with this repository.
+
+No copyright, trademark, service-mark, or other branding rights are granted for
+these assets by this notice or by their inclusion in this repository. Any use
+requires separate authorization from NVIDIA where applicable and must comply
+with NVIDIA's current brand and trademark guidance.
