@@ -133,7 +133,7 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | go.uber.org/multierr | v1.11.0 | MIT | go.uber.org/multierr | OVAS CLI (locked-module fallback) |
 | go.uber.org/zap | v1.27.0 | MIT | go.uber.org/zap | OVAS CLI (locked-module fallback) |
 | golang.org/x/crypto | v0.29.0 | BSD | golang.org/x/crypto | OVAS CLI (locked-module fallback) |
-| golang.org/x/crypto | v0.54.0 | BSD-3-Clause | golang.org/x/crypto | DANTE, UDP Router (locked-module fallback) |
+| golang.org/x/crypto | v0.54.1-0.20260712151947-c1a3b97d708a | BSD-3-Clause | golang.org/x/crypto | DANTE, UDP Router (locked-module fallback) |
 | golang.org/x/exp | v0.0.0-20230725093048-515e97ebf090 | BSD | golang.org/x/exp | OVAS CLI (locked-module fallback) |
 | golang.org/x/mod | v0.22.0 | BSD | golang.org/x/mod | OVAS CLI (locked-module fallback) |
 | golang.org/x/mod | v0.37.0 | BSD-3-Clause | golang.org/x/mod | DANTE |
@@ -152,9 +152,9 @@ traceability. Dependency versions are derived from the checked-in lock/module fi
 | golang.org/x/tools | v0.27.0 | BSD | golang.org/x/tools | OVAS CLI (locked-module fallback) |
 | golang.org/x/tools | v0.6.0 | BSD | golang.org/x/tools | UDP Router (locked-module fallback) |
 | golang.org/x/xerrors | v0.0.0-20190717185122-a985d3407aa7 | BSD | golang.org/x/xerrors | UDP Router (locked-module fallback) |
-| google.golang.org/genproto/googleapis/api | v0.0.0-20260526163538-3dc84a4a5aaa | Apache-2.0 | google.golang.org/genproto/googleapis/api | DANTE |
-| google.golang.org/genproto/googleapis/rpc | v0.0.0-20260526163538-3dc84a4a5aaa | Apache-2.0 | google.golang.org/genproto/googleapis/rpc | DANTE |
-| google.golang.org/grpc | v1.83.0 | Apache-2.0 | google.golang.org/grpc | DANTE |
+| google.golang.org/genproto/googleapis/api | v0.0.0-20260706201446-f0a921348800 | Apache-2.0 | google.golang.org/genproto/googleapis/api | DANTE |
+| google.golang.org/genproto/googleapis/rpc | v0.0.0-20260706201446-f0a921348800 | Apache-2.0 | google.golang.org/genproto/googleapis/rpc | DANTE |
+| google.golang.org/grpc | v1.84.0-dev.0.20260810183524-1f4c6f36b067 | Apache-2.0 | google.golang.org/grpc | DANTE |
 | google.golang.org/protobuf | v1.36.11 | BSD-3-Clause | google.golang.org/protobuf | DANTE |
 | gopkg.in/check.v1 | v0.0.0-20161208181325-20d25e280405 | BSD | gopkg.in/check.v1 | UDP Router (locked-module fallback) |
 | gopkg.in/check.v1 | v1.0.0-20201130134442-10cb98267c6c | BSD | gopkg.in/check.v1 | OVAS CLI (locked-module fallback) |
