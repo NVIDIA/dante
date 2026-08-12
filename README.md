@@ -138,4 +138,6 @@ components and separately licensed files are documented in
 
 The DANTE name and logo assets are separately governed NVIDIA brand assets and
 are not licensed under Apache-2.0. The Apache License does not grant trademark
-or branding rights. See [Branding and trademarks](BRANDING.md) for details.
+or branding rights. See [Branding and trademarks](BRANDING.md) and the
+[NVIDIA branding asset notice](LICENSES/LicenseRef-NVIDIA-Branding.txt) for
+details.
