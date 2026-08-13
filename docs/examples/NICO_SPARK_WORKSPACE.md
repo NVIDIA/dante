@@ -90,6 +90,18 @@ docker run --rm -it \
   --config dante-deploy-nico-microk8s-spark.yaml \
   --workflow deploy-nico-microk8s-spark
 
+# Populate the deployed demo with deterministic AI factory records. First set
+# tasks.populate-mock-aifactory-data.confirm: true in the selected YAML.
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
+  --config dante-deploy-nico-microk8s-spark.yaml \
+  --workflow populate-mock-aifactory-data
+
 # Serve the checked-in NICo REST OpenAPI specification through Swagger UI Mock
 # Mode. Try it out returns stateless browser fixtures and never calls NICo REST.
 docker run --rm -it \
@@ -143,6 +155,14 @@ workspace, and publishes the configured Visualizer port. Open
 <http://127.0.0.1:8888> while tasks are running or after the workflow completes.
 Press `Ctrl+C` when finished; Docker then removes the container. Run only one of
 these commands at a time.
+
+The regular deploy workflow runs `populate-mock-aifactory-data` after the NICo
+services are deployed. It modifies `nico_rest`, `nico_system_nico`, `flow`,
+`psm`, and `nsm` directly, so this generated workflow is for isolated demo
+deployments only. Reusing the same scenario and seed is idempotent; it does not
+seed Keycloak or Temporal platform state. The regular destroy workflow runs
+`destroy-mock-aifactory-data` before PostgreSQL prerequisites are removed and
+deletes only rows belonging to the matching deterministic dataset.
 
 The full deploy workflow starts OpenAPI immediately after NICo REST. For the
 standalone OpenAPI workflow, open the Visualizer and select

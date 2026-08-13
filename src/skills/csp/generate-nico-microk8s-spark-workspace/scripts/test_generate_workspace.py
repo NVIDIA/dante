@@ -56,10 +56,10 @@ class GenerateWorkspaceTest(unittest.TestCase):
             )
 
             readme = (output / "README.md").read_text()
-            self.assertEqual(readme.count("--name dante-local-run-spark2 \\"), 5)
+            self.assertEqual(readme.count("--name dante-local-run-spark2 \\"), 6)
             self.assertNotIn("--name dante-local-run \\", readme)
             self.assertNotIn("DANTE_GLOBAL_BLOCKONEXIT", readme)
-            self.assertEqual(readme.count("127.0.0.1:8889:8889"), 5)
+            self.assertEqual(readme.count("127.0.0.1:8889:8889"), 6)
             self.assertNotIn("127.0.0.1:8888", readme)
             self.assertNotIn("127.0.0.1:8092:8092", readme)
             self.assertIn("http://127.0.0.1:8889/proxy/nico-openapi/", readme)
@@ -72,6 +72,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("--openapi-port 8092", readme)
             self.assertIn("--spark-host spark-devtech2", readme)
             self.assertIn("--remote-user devtech2", readme)
+            self.assertIn("--workflow populate-mock-aifactory-data", readme)
 
             for name in WORKFLOW_FILES:
                 workflow = (output / name).read_text()
@@ -100,15 +101,23 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("tag: 10194c3fd71b94d77edf5053fdaa8dcadb2fbdda", deploy)
             self.assertIn("temporal_service_name: temporal-web\n    temporal_service_port: 8080", deploy)
             self.assertIn("keycloak_service_namespace: nico-rest", deploy)
+            self.assertIn("  populate-mock-aifactory-data:\n    # This deploy-all template", deploy)
+            self.assertIn("    confirm: true", deploy)
+            self.assertIn("workflows:\n  populate-mock-aifactory-data:\n    - populate-mock-aifactory-data", deploy)
+            self.assertIn("    - deploy-nico-site-agent\n    - populate-mock-aifactory-data\n    - diagnose-nico", deploy)
 
             combined = (output / "dante-nico-microk8s-spark.yaml").read_text()
             self.assertIn("  deploy-nico-openapi:\n", combined)
             self.assertIn("    - deploy-nico-rest\n    - deploy-nico-openapi\n    - deploy-nico-flow", combined)
             self.assertIn("    - validate-nico\n    - destroy-nico-openapi\n", combined)
+            self.assertIn("  populate-mock-aifactory-data:\n    # This combined template", combined)
+            self.assertIn("    - deploy-nico-site-agent\n    - populate-mock-aifactory-data\n    - diagnose-nico", combined)
+            self.assertIn("    - destroy-nico-core\n    - destroy-mock-aifactory-data\n    - destroy-nico-prerequisites", combined)
 
             destroy = (output / "dante-destroy-nico-microk8s-spark.yaml").read_text()
             self.assertIn("  destroy-nico-openapi:\n", destroy)
             self.assertIn("  destroy-nico-microk8s-spark:\n    - destroy-nico-openapi\n", destroy)
+            self.assertIn("    - destroy-nico-core\n    - destroy-mock-aifactory-data\n    - destroy-nico-prerequisites", destroy)
 
             self.assertEqual((output / ".env").read_text(), "SSH_USER=\nSSH_PASSWORD=\n")
             self.assertEqual((output / ".env").stat().st_mode & 0o777, 0o600)

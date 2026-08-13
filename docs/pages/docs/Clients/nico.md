@@ -2,7 +2,7 @@
 
 ## Overview
 
-The internal NICo client provides dry-run-aware operations used by the DSX NICo tasks. It validates a unified `infra-controller` checkout, runs the upstream common-prerequisite installer, reproduces the ordered REST, Flow, and site-agent bootstrap boundaries, installs or upgrades independently packaged Helm releases, and returns structured validation results.
+The internal NICo client provides dry-run-aware operations used by the DSX NICo tasks. It validates a unified `infra-controller` checkout, runs the upstream common-prerequisite installer, reproduces the ordered REST, Flow, and site-agent bootstrap boundaries, installs or upgrades independently packaged Helm releases, populates and removes deterministic demo data across the NICo domain databases, and returns structured validation results.
 
 Task code does not invoke `helm`, `kubectl`, or NICo shell entrypoints directly. Standard execution uses DANTE's existing Helm, Kubernetes, and command clients; dry-run execution records actions without changing the cluster.
 
@@ -30,4 +30,6 @@ Set `global.exec_mode: dry-run`. Prerequisite, bootstrap, Helm, and Kubernetes o
 - `deploy-nico-rest`
 - `deploy-nico-flow`
 - `deploy-nico-site-agent`
+- `populate-mock-aifactory-data`
+- `destroy-mock-aifactory-data`
 - `validate-nico`

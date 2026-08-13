@@ -241,6 +241,8 @@ The `tasks` section contains configuration for individual tasks that can be exec
 | Deploy NICo REST | `deploy-nico-rest` | Install or upgrade the NICo REST Helm release |
 | Deploy NICo Flow | `deploy-nico-flow` | Install or upgrade the NICo Flow Helm release |
 | Deploy NICo Site Agent | `deploy-nico-site-agent` | Install or upgrade the NICo site-agent Helm release |
+| Populate Mock AI Factory Data | `populate-mock-aifactory-data` | Seed deterministic demo resources across all NICo domain PostgreSQL databases |
+| Destroy Mock AI Factory Data | `destroy-mock-aifactory-data` | Remove the matching deterministic demo resources without deleting unrelated data |
 | Deploy OpenShell | `deploy-openshell` | Install OpenShell binaries where NemoClaw expects them |
 | Deploy NemoClaw | `deploy-nemoclaw` | Install NemoClaw on a DGX Spark or provisioned GPU VM over SSH |
 | Deploy NIM | `deploy-nim` | Run NVIDIA NIM as a Docker-hosted OpenAI-compatible local inference provider for OpenClaw |

@@ -145,6 +145,16 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    full destroy and combined teardown sequences so an interrupted lifecycle
    cannot leave its remote Swagger container behind.
 
+   Add `populate-mock-aifactory-data` to the regular deploy and combined
+   workflows immediately after `deploy-nico-site-agent`. Generated NICo
+   workspaces are isolated demo environments, so keep `confirm: true` and cover
+   `nico_rest`, `nico_system_nico`, `flow`, `psm`, and `nsm`. Add
+   `destroy-mock-aifactory-data` immediately after `destroy-nico-core` and
+   before `destroy-nico-prerequisites` in regular and combined teardown. Its
+   `run_when` must be `always`, `confirm` must be `true`, and absent databases
+   must be treated as skipped so interrupted deployments remain cleanable. The
+   README must explain the deterministic, stateless demo dataset and cleanup.
+
    Enable the NICo REST, Temporal UI, and Keycloak Visualizer proxy routes in
    the canonical workflows. `deploy-nico-rest` must publish their browser URLs
    in the workflow-level **Links** section and establish only loopback-bound
