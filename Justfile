@@ -30,6 +30,7 @@ import? 'src/dante/.Just'
 import? 'src/udprouter/.Just'
 import? 'src/kit-apps/kit-debug-app/.Just'
 import? 'src/report-visualizer/.Just'
+import? 'src/dsx/nico-ui/.Just'
 import? 'tests/.Just'
 import? 'src/kit-apps/kit-debug-app/tools/containers/test/.Just'
 

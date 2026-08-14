@@ -326,7 +326,7 @@ func (h *hermesProxyHandler) ServeHTTP(w http.ResponseWriter, req *http.Request)
 }
 
 func rewriteHermesProxyResponse(resp *http.Response, proxyPath string) error {
-	rewriteHermesProxyHeaders(resp, proxyPath)
+	rewriteProxyHeaders(resp, proxyPath)
 	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
 	if !strings.Contains(contentType, "text/html") && !strings.Contains(contentType, "text/css") {
 		return nil
@@ -361,13 +361,13 @@ func rewriteHermesProxyResponse(resp *http.Response, proxyPath string) error {
 	return nil
 }
 
-func rewriteHermesProxyHeaders(resp *http.Response, proxyPath string) {
-	rewriteHermesLocationHeader(resp, proxyPath, "Location")
-	rewriteHermesLocationHeader(resp, proxyPath, "Content-Location")
-	rewriteHermesCookiePaths(resp, proxyPath)
+func rewriteProxyHeaders(resp *http.Response, proxyPath string) {
+	rewriteProxyLocationHeader(resp, proxyPath, "Location")
+	rewriteProxyLocationHeader(resp, proxyPath, "Content-Location")
+	rewriteProxyCookiePaths(resp, proxyPath)
 }
 
-func rewriteHermesLocationHeader(resp *http.Response, proxyPath, headerName string) {
+func rewriteProxyLocationHeader(resp *http.Response, proxyPath, headerName string) {
 	location := strings.TrimSpace(resp.Header.Get(headerName))
 	if location == "" {
 		return
@@ -392,18 +392,18 @@ func rewriteHermesLocationHeader(resp *http.Response, proxyPath, headerName stri
 	resp.Header.Set(headerName, parsed.String())
 }
 
-func rewriteHermesCookiePaths(resp *http.Response, proxyPath string) {
+func rewriteProxyCookiePaths(resp *http.Response, proxyPath string) {
 	values := resp.Header.Values("Set-Cookie")
 	if len(values) == 0 {
 		return
 	}
 	resp.Header.Del("Set-Cookie")
 	for _, value := range values {
-		resp.Header.Add("Set-Cookie", rewriteHermesCookiePath(value, proxyPath))
+		resp.Header.Add("Set-Cookie", rewriteProxyCookiePath(value, proxyPath))
 	}
 }
 
-func rewriteHermesCookiePath(cookie string, proxyPath string) string {
+func rewriteProxyCookiePath(cookie string, proxyPath string) string {
 	parts := strings.Split(cookie, ";")
 	for i, part := range parts {
 		trimmed := strings.TrimSpace(part)

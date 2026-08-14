@@ -1,10 +1,20 @@
 # Bundled Dante Skills
 
-Dante bundles AWS, Azure, and provider-agnostic agent skills under `src/skills`:
+Dante bundles AWS, Azure, DSX, and provider-agnostic agent skills under `src/skills`:
 
 - `src/skills/aws` for AWS and EKS workflows.
 - `src/skills/azure` for Azure and AKS workflows.
+- `src/skills/dsx` for DSX and NICo workflows.
 - `src/skills/csp` for provider-agnostic cloud workflows.
+
+The CSP collection also includes
+`generate-nico-microk8s-spark-workspace`, which creates the three canonical
+NICo/MicroK8s Spark workflow files and keeps runtime artifacts under each
+`reports/<run-id>/` directory. It also copies the complete workspace README.
+The generated YAML owns stable runtime settings such as execution mode,
+Visualizer enablement/bind/port, and `block_on_exit`; Docker commands retain
+only container concerns such as mounts, credential files, host port
+publication, image, and container name.
 
 The old task-local copies under `src/dante/tasks/deploy_slim_kit_task/skills` are deprecated forwarding notes. Update the canonical files under `src/skills` when Dante task behavior changes so the skill guidance and task implementation stay aligned.
 
@@ -37,6 +47,33 @@ Container images set `DANTE_SKILLS_DIR=/dante/src/skills`. Local builds resolve 
 ## Maintenance Rules
 
 Every skill directory must include `SKILL.md`. Optional agent metadata can live at `agents/openai.yaml`. Validation checks require `name` and `description` frontmatter, parse optional `agents/openai.yaml`, reject duplicate skill names, and guard against stale MIG examples such as `gpu.Mig` or using `+gfx` in Kubernetes workload resource request names.
+
+## NICo MicroK8s Spark Workspace
+
+Use `/generate-nico-microk8s-spark-workspace` to create or normalize a Spark
+workspace. It generates only:
+
+```text
+dante-deploy-nico-microk8s-spark.yaml
+dante-destroy-nico-microk8s-spark.yaml
+dante-nico-microk8s-spark.yaml
+```
+
+The bundled `scripts/generate_workspace.py` requires a logical workspace name,
+such as `spark1` or `spark2`. It renders Docker container names as
+`dante-local-run-<workspace-name>` and keeps a selected Visualizer port aligned
+across all three YAML files, Docker port publication, and README links. The
+default output is `$HOME/nico_workspace_<workspace-name>`; `--output` accepts an
+explicit destination when needed.
+
+The deploy and combined workflows export the Lens kubeconfig to
+`reports/<run-id>/kubeconfig/nico-microk8s-spark.yaml`. Logs, diagnostics,
+and analysis stay under the same run directory. The canonical NICo workflows
+disable the redundant root `dante-actions.jsonl` directly in DANTE
+configuration.
+Run IDs use only
+`YYYY-MM-DD_HH-MM-SS-<16 lowercase ASCII letters or digits>`; the skill never
+adds stage or hardware prefixes.
 
 When updating skills, compare the guidance with the current Dante tasks they reference, especially:
 

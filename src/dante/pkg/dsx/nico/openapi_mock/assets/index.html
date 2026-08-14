@@ -1,0 +1,75 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'"
+    >
+    <title>NICo REST API — Mock Mode</title>
+    <link rel="stylesheet" href="./swagger-ui.css">
+    <style>
+      html {
+        box-sizing: border-box;
+        overflow-y: scroll;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: inherit;
+      }
+
+      body {
+        margin: 0;
+        background: #fafafa;
+      }
+
+      .mock-mode-banner {
+        position: sticky;
+        z-index: 1000;
+        top: 0;
+        padding: 14px 24px;
+        border-bottom: 2px solid #76b900;
+        background: #eef8df;
+        color: #17210b;
+        font: 15px/1.45 Arial, sans-serif;
+        box-shadow: 0 1px 4px rgb(0 0 0 / 15%);
+      }
+
+      .mock-mode-banner strong {
+        margin-right: 6px;
+        font-size: 16px;
+      }
+
+      .mock-mode-status {
+        margin-left: 8px;
+        color: #405024;
+        white-space: nowrap;
+      }
+
+      .mock-mode-error {
+        border-color: #b42318;
+        background: #fef3f2;
+        color: #7a271a;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="mock-mode-banner" class="mock-mode-banner" role="status" aria-live="polite">
+      <strong>Mock Mode</strong>
+      Try-it-out responses are generated entirely in this browser. No request is sent to a NICo API and no real NICo resources are affected.
+      <span id="mock-mode-status" class="mock-mode-status">Loading fixtures…</span>
+    </div>
+    <div id="swagger-ui"></div>
+    <script src="./swagger-ui-bundle.js"></script>
+    <script src="./swagger-ui-standalone-preset.js"></script>
+    <script src="./mock-plugin.js"></script>
+    <script src="./mock-bootstrap.js"></script>
+  </body>
+</html>

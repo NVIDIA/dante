@@ -283,6 +283,23 @@ runtime image. Terraform is separately licensed under BUSL-1.1. Building, using,
 or distributing the resulting image is subject to Terraform's applicable license
 terms. Its exact upstream license is reproduced below for reference.
 
+## Runtime container images fetched by workflows
+
+| Component | Version | License | Source/license reference | Used by |
+|---|---:|---|---|---|
+| Swagger UI | 5.32.12 | Apache-2.0 | https://github.com/swagger-api/swagger-ui/blob/v5.32.12/LICENSE | NICo OpenAPI workflow |
+
+The DANTE source distribution does not include the Swagger UI container image.
+The NICo OpenAPI workflow fetches the digest-pinned
+`swaggerapi/swagger-ui:v5.32.12` image when users run that workflow. The
+Apache-2.0 license terms are reproduced in the root `LICENSE` file. Swagger
+UI's [upstream `NOTICE`](https://github.com/swagger-api/swagger-ui/blob/v5.32.12/NOTICE)
+attribution is:
+
+> swagger-ui
+>
+> Copyright 2020-2021 SmartBear Software Inc.
+
 ## Copied NVIDIA source under the MIT License
 
 The following copied Repoman files are separately licensed under MIT:

@@ -45,6 +45,39 @@ import (
 	destroy_storage_api_discovery "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_discovery/types"
 	destroy_storage_api_storage "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_storage/types"
 	destroy_ucc "github.com/nvidia/dante/src/dante/tasks/destroy_ucc/types"
+	analyze_nico_run "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run/types"
+	build_nico_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images/types"
+	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source/types"
+	configure_nico "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico/types"
+	configure_nico_registry_trust "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico_registry_trust/types"
+	deploy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_core/types"
+	deploy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_flow/types"
+	deploy_nico_k3s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_k3s/types"
+	deploy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_microk8s/types"
+	deploy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_openapi/types"
+	deploy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites/types"
+	deploy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_registry/types"
+	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest/types"
+	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent/types"
+	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data/types"
+	destroy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_core/types"
+	destroy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_flow/types"
+	destroy_nico_lab "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_lab/types"
+	destroy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_microk8s/types"
+	destroy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_openapi/types"
+	destroy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_prerequisites/types"
+	destroy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_registry/types"
+	destroy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rest/types"
+	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_site_agent/types"
+	diagnose_nico "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
+	export_nico_kubeconfig "github.com/nvidia/dante/src/dante/tasks/dsx/export_nico_kubeconfig/types"
+	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data/types"
+	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config/types"
+	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
+	validate_nico_api "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_api/types"
+	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host/types"
+	validate_nico_hardware "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware/types"
+	validate_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_registry/types"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy/types"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config/types"
 	get_kube_logs "github.com/nvidia/dante/src/dante/tasks/get_kube_logs/types"
@@ -126,6 +159,39 @@ type TasksConfig struct {
 	DestroyStorageApiDiscovery     destroy_storage_api_discovery.Config     `yaml:"destroy-storage-api-discovery"`
 	DestroyStorageApiStorage       destroy_storage_api_storage.Config       `yaml:"destroy-storage-api-storage"`
 	DestroyUcc                     destroy_ucc.Config                       `yaml:"destroy-ucc"`
+	AnalyzeNicoRun                 analyze_nico_run.Config                  `yaml:"analyze-nico-run"`
+	BuildNicoImages                build_nico_images.Config                 `yaml:"build-nico-images"`
+	CheckoutNicoSource             checkout_nico_source.Config              `yaml:"checkout-nico-source"`
+	ConfigureNico                  configure_nico.Config                    `yaml:"configure-nico"`
+	ConfigureNicoRegistryTrust     configure_nico_registry_trust.Config     `yaml:"configure-nico-registry-trust"`
+	DeployNicoCore                 deploy_nico_core.Config                  `yaml:"deploy-nico-core"`
+	DeployNicoFlow                 deploy_nico_flow.Config                  `yaml:"deploy-nico-flow"`
+	DeployNicoK3s                  deploy_nico_k3s.Config                   `yaml:"deploy-nico-k3s"`
+	DeployNicoMicrok8s             deploy_nico_microk8s.Config              `yaml:"deploy-nico-microk8s"`
+	DeployNicoOpenapi              deploy_nico_openapi.Config               `yaml:"deploy-nico-openapi"`
+	DeployNicoPrerequisites        deploy_nico_prerequisites.Config         `yaml:"deploy-nico-prerequisites"`
+	DeployNicoRegistry             deploy_nico_registry.Config              `yaml:"deploy-nico-registry"`
+	DeployNicoRest                 deploy_nico_rest.Config                  `yaml:"deploy-nico-rest"`
+	DeployNicoSiteAgent            deploy_nico_site_agent.Config            `yaml:"deploy-nico-site-agent"`
+	DestroyMockAifactoryData       destroy_mock_aifactory_data.Config       `yaml:"destroy-mock-aifactory-data"`
+	DestroyNicoCore                destroy_nico_core.Config                 `yaml:"destroy-nico-core"`
+	DestroyNicoFlow                destroy_nico_flow.Config                 `yaml:"destroy-nico-flow"`
+	DestroyNicoLab                 destroy_nico_lab.Config                  `yaml:"destroy-nico-lab"`
+	DestroyNicoMicrok8s            destroy_nico_microk8s.Config             `yaml:"destroy-nico-microk8s"`
+	DestroyNicoOpenapi             destroy_nico_openapi.Config              `yaml:"destroy-nico-openapi"`
+	DestroyNicoPrerequisites       destroy_nico_prerequisites.Config        `yaml:"destroy-nico-prerequisites"`
+	DestroyNicoRegistry            destroy_nico_registry.Config             `yaml:"destroy-nico-registry"`
+	DestroyNicoRest                destroy_nico_rest.Config                 `yaml:"destroy-nico-rest"`
+	DestroyNicoSiteAgent           destroy_nico_site_agent.Config           `yaml:"destroy-nico-site-agent"`
+	DiagnoseNico                   diagnose_nico.Config                     `yaml:"diagnose-nico"`
+	ExportNicoKubeconfig           export_nico_kubeconfig.Config            `yaml:"export-nico-kubeconfig"`
+	PopulateMockAifactoryData      populate_mock_aifactory_data.Config      `yaml:"populate-mock-aifactory-data"`
+	PrepareNicoLabConfig           prepare_nico_lab_config.Config           `yaml:"prepare-nico-lab-config"`
+	ValidateNico                   validate_nico.Config                     `yaml:"validate-nico"`
+	ValidateNicoApi                validate_nico_api.Config                 `yaml:"validate-nico-api"`
+	ValidateNicoBuildHost          validate_nico_build_host.Config          `yaml:"validate-nico-build-host"`
+	ValidateNicoHardware           validate_nico_hardware.Config            `yaml:"validate-nico-hardware"`
+	ValidateNicoRegistry           validate_nico_registry.Config            `yaml:"validate-nico-registry"`
 	Dummy                          dummy.Config                             `yaml:"dummy"`
 	GetKubeConfig                  get_kube_config.Config                   `yaml:"get-kube-config"`
 	GetKubeLogs                    get_kube_logs.Config                     `yaml:"get-kube-logs"`
@@ -207,6 +273,39 @@ type WorkflowResults struct {
 	DestroyStorageApiDiscovery     *destroy_storage_api_discovery.Result     `yaml:"destroy-storage-api-discovery"`
 	DestroyStorageApiStorage       *destroy_storage_api_storage.Result       `yaml:"destroy-storage-api-storage"`
 	DestroyUcc                     *destroy_ucc.Result                       `yaml:"destroy-ucc"`
+	AnalyzeNicoRun                 *analyze_nico_run.Result                  `yaml:"analyze-nico-run"`
+	BuildNicoImages                *build_nico_images.Result                 `yaml:"build-nico-images"`
+	CheckoutNicoSource             *checkout_nico_source.Result              `yaml:"checkout-nico-source"`
+	ConfigureNico                  *configure_nico.Result                    `yaml:"configure-nico"`
+	ConfigureNicoRegistryTrust     *configure_nico_registry_trust.Result     `yaml:"configure-nico-registry-trust"`
+	DeployNicoCore                 *deploy_nico_core.Result                  `yaml:"deploy-nico-core"`
+	DeployNicoFlow                 *deploy_nico_flow.Result                  `yaml:"deploy-nico-flow"`
+	DeployNicoK3s                  *deploy_nico_k3s.Result                   `yaml:"deploy-nico-k3s"`
+	DeployNicoMicrok8s             *deploy_nico_microk8s.Result              `yaml:"deploy-nico-microk8s"`
+	DeployNicoOpenapi              *deploy_nico_openapi.Result               `yaml:"deploy-nico-openapi"`
+	DeployNicoPrerequisites        *deploy_nico_prerequisites.Result         `yaml:"deploy-nico-prerequisites"`
+	DeployNicoRegistry             *deploy_nico_registry.Result              `yaml:"deploy-nico-registry"`
+	DeployNicoRest                 *deploy_nico_rest.Result                  `yaml:"deploy-nico-rest"`
+	DeployNicoSiteAgent            *deploy_nico_site_agent.Result            `yaml:"deploy-nico-site-agent"`
+	DestroyMockAifactoryData       *destroy_mock_aifactory_data.Result       `yaml:"destroy-mock-aifactory-data"`
+	DestroyNicoCore                *destroy_nico_core.Result                 `yaml:"destroy-nico-core"`
+	DestroyNicoFlow                *destroy_nico_flow.Result                 `yaml:"destroy-nico-flow"`
+	DestroyNicoLab                 *destroy_nico_lab.Result                  `yaml:"destroy-nico-lab"`
+	DestroyNicoMicrok8s            *destroy_nico_microk8s.Result             `yaml:"destroy-nico-microk8s"`
+	DestroyNicoOpenapi             *destroy_nico_openapi.Result              `yaml:"destroy-nico-openapi"`
+	DestroyNicoPrerequisites       *destroy_nico_prerequisites.Result        `yaml:"destroy-nico-prerequisites"`
+	DestroyNicoRegistry            *destroy_nico_registry.Result             `yaml:"destroy-nico-registry"`
+	DestroyNicoRest                *destroy_nico_rest.Result                 `yaml:"destroy-nico-rest"`
+	DestroyNicoSiteAgent           *destroy_nico_site_agent.Result           `yaml:"destroy-nico-site-agent"`
+	DiagnoseNico                   *diagnose_nico.Result                     `yaml:"diagnose-nico"`
+	ExportNicoKubeconfig           *export_nico_kubeconfig.Result            `yaml:"export-nico-kubeconfig"`
+	PopulateMockAifactoryData      *populate_mock_aifactory_data.Result      `yaml:"populate-mock-aifactory-data"`
+	PrepareNicoLabConfig           *prepare_nico_lab_config.Result           `yaml:"prepare-nico-lab-config"`
+	ValidateNico                   *validate_nico.Result                     `yaml:"validate-nico"`
+	ValidateNicoApi                *validate_nico_api.Result                 `yaml:"validate-nico-api"`
+	ValidateNicoBuildHost          *validate_nico_build_host.Result          `yaml:"validate-nico-build-host"`
+	ValidateNicoHardware           *validate_nico_hardware.Result            `yaml:"validate-nico-hardware"`
+	ValidateNicoRegistry           *validate_nico_registry.Result            `yaml:"validate-nico-registry"`
 	Dummy                          *dummy.Result                             `yaml:"dummy"`
 	GetKubeConfig                  *get_kube_config.Result                   `yaml:"get-kube-config"`
 	GetKubeLogs                    *get_kube_logs.Result                     `yaml:"get-kube-logs"`

@@ -22,6 +22,7 @@ RUN /app/dante/install_just.sh
 
 RUN just install-mkdocs
 ENV PATH=$PATH:/root/.local/bin
+RUN just nico-ui-embed
 RUN just dante-enable-report-visualizer
 RUN just dante-enable-stream-client
 
@@ -60,9 +61,13 @@ RUN /app/dante/install_just.sh
 
 # Copy report visualizer and web streamer from the node stage
 COPY --from=node-builder /app/dante/src/dante/pkg/report_visualizer/build /app/dante/src/dante/pkg/report_visualizer/build
+COPY --from=node-builder /app/dante/src/dante/pkg/report_visualizer/nico_ui_dist /app/dante/src/dante/pkg/report_visualizer/nico_ui_dist
 COPY --from=node-builder /app/dante/src/dante/pkg/streamer/build/ /app/dante/src/dante/pkg/streamer/build/
 
-RUN just dante-build
+# Generate the Go workflow config, format the Go sources, and compile Dante with
+# the frontend assets copied above embedded in the binary; do not rebuild those
+# assets here because that work belongs to the earlier Node builder stage.
+RUN just dante-build-from-embedded-assets
 
 WORKDIR /source
 RUN cd /app/dante/src/dante && go mod vendor

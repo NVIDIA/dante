@@ -1,30 +1,50 @@
 # Dante Agent Guide
 
-## Command Execution Defaults
+## Workflow Runtime Defaults
 
-- Dante commands MUST set `DANTE_GLOBAL_BLOCKONEXIT=never`.
-- This requirement applies to all command types, including `execute`, `deploy`, and `destroy`.
+- Stable runtime behavior MUST be configured in the workspace YAML rather than
+  repeated as environment overrides in each command.
+- Workflow configs MUST set `global.block_on_exit: always` and enable the
+  Visualizer with `global.visualizer.enabled: true`.
+- Normal Docker and host command examples MUST NOT set
+  `DANTE_GLOBAL_BLOCKONEXIT` when the selected config defines
+  `global.block_on_exit`.
+- Workflow containers MUST publish the Visualizer port configured in YAML. When
+  Docker port publication is used, configure the Visualizer to bind to
+  `0.0.0.0` inside the container and publish the port on `127.0.0.1` on the
+  host.
 
 Example:
-```bash
-export DANTE_GLOBAL_BLOCKONEXIT=never
-./src/dante/dante execute -w <workflow> --workspace <workspace_path>
+```yaml
+global:
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
 ```
 
-## Dry-Run Workflow Environment
+## Dry-Run Workflow Configuration
 
-When running workflows locally in `dry-run` mode, set all of the following:
+When running workflows locally in `dry-run` mode, configure all of the
+following in a validation copy of the selected workspace YAML:
 
-- `DANTE_GLOBAL_BLOCKONEXIT=never` (MUST)
-- `DANTE_GLOBAL_EXECUTIONMODE=dry-run` (MUST)
-- `DANTE_TOFU_IACDIRECTORY=<repo_root>/iac` (MUST)
+- `global.block_on_exit: always` (MUST)
+- `global.visualizer.enabled: true` (MUST)
+- `global.exec_mode: dry-run` (MUST)
+- `tofu.iac_directory: <repo_root>/iac` (MUST)
 
 Example:
-```bash
-export DANTE_GLOBAL_BLOCKONEXIT=never
-export DANTE_GLOBAL_EXECUTIONMODE=dry-run
-export DANTE_TOFU_IACDIRECTORY="$(pwd)/iac"
-./src/dante/dante execute -w <workflow> --workspace <workspace_path>
+```yaml
+global:
+  exec_mode: dry-run
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+tofu:
+  iac_directory: /absolute/path/to/dante/iac
 ```
 
 ## Build, Format, Vet, and Test

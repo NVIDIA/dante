@@ -18,7 +18,7 @@ type FileConfig struct {
 
 type Config struct {
 	OutputMode OutputMode `yaml:"output_mode" default:"file"`
-	Suffix     string     `yaml:"suffix" default:"" helptext:"Optional report directory suffix override. If empty, a random suffix is generated per run."`
+	Suffix     string     `yaml:"suffix" default:"" helptext:"Optional 16-character lowercase alphanumeric report directory suffix override. If empty, a random suffix is generated per run."`
 
 	// File configs
 	File FileConfig

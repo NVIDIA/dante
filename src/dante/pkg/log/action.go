@@ -194,6 +194,41 @@ func getActionLogs() string {
 	return string(jsonBytes)
 }
 
+// MergeReport restores task logs from an earlier process before a resumed
+// workflow appends new lifecycle and task output. Existing in-process entries
+// are retained after the persisted entries so status inference observes the
+// resumed transitions last.
+func MergeReport(content []byte) error {
+	persisted := map[string]TaskLog{}
+	if err := json.Unmarshal(content, &persisted); err != nil {
+		return fmt.Errorf("failed to parse persisted action log: %w", err)
+	}
+
+	actionMu.Lock()
+	defer actionMu.Unlock()
+	for taskName, restored := range persisted {
+		current, exists := taskMap[taskName]
+		if !exists {
+			taskMap[taskName] = restored
+			continue
+		}
+		if current.StartedAt.IsZero() || (!restored.StartedAt.IsZero() && restored.StartedAt.Before(current.StartedAt)) {
+			current.StartedAt = restored.StartedAt
+		}
+		mergedActions := make(map[string][]ActionLog, len(restored.ActionLog)+len(current.ActionLog))
+		for activity, entries := range restored.ActionLog {
+			mergedActions[activity] = append([]ActionLog(nil), entries...)
+		}
+		for activity, entries := range current.ActionLog {
+			mergedActions[activity] = append(mergedActions[activity], entries...)
+		}
+		current.ActionLog = mergedActions
+		current.Links = append(append([]Link(nil), restored.Links...), current.Links...)
+		taskMap[taskName] = current
+	}
+	return nil
+}
+
 func GetTimeOfLastAction() time.Time {
 	actionMu.RLock()
 	defer actionMu.RUnlock()

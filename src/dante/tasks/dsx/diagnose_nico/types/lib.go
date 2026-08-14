@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package diagnose_nico
+
+type Config struct {
+	Skip          *bool    `yaml:"skip" default:"false" helptext:"If true, skip NICo Kubernetes diagnostics"`
+	Namespaces    []string `yaml:"namespaces" helptext:"Namespaces whose resources, pod descriptions, and logs are captured"`
+	TailLines     int      `yaml:"tail_lines" default:"-1" helptext:"Maximum current and previous log lines captured per container; -1 captures all available lines"`
+	FollowSeconds int      `yaml:"follow_seconds" default:"15" helptext:"Seconds to follow live stdout and stderr from every current Kubernetes pod after the snapshot"`
+	RegistryName  string   `yaml:"registry_name" default:"nico-registry" helptext:"Remote local registry container to inspect"`
+}
+
+type Result struct {
+	Namespaces               []string `yaml:"namespaces"`
+	ClusterStatus            string   `yaml:"cluster_status"`
+	RegistryPresent          bool     `yaml:"registry_present"`
+	NodeCount                int      `yaml:"node_count"`
+	ReadyNodeCount           int      `yaml:"ready_node_count"`
+	PodCount                 int      `yaml:"pod_count"`
+	RunningPodCount          int      `yaml:"running_pod_count"`
+	CompletedPodCount        int      `yaml:"completed_pod_count"`
+	PendingPodCount          int      `yaml:"pending_pod_count"`
+	FailedPodCount           int      `yaml:"failed_pod_count"`
+	TerminatingPodCount      int      `yaml:"terminating_pod_count"`
+	RestartingPodCount       int      `yaml:"restarting_pod_count"`
+	DeploymentCount          int      `yaml:"deployment_count"`
+	ReadyDeploymentCount     int      `yaml:"ready_deployment_count"`
+	StatefulSetCount         int      `yaml:"stateful_set_count"`
+	ReadyStatefulSetCount    int      `yaml:"ready_stateful_set_count"`
+	DaemonSetCount           int      `yaml:"daemon_set_count"`
+	ReadyDaemonSetCount      int      `yaml:"ready_daemon_set_count"`
+	JobCount                 int      `yaml:"job_count"`
+	FailedJobCount           int      `yaml:"failed_job_count"`
+	PVCCount                 int      `yaml:"pvc_count"`
+	BoundPVCCount            int      `yaml:"bound_pvc_count"`
+	HelmReleaseCount         int      `yaml:"helm_release_count"`
+	DeployedHelmReleaseCount int      `yaml:"deployed_helm_release_count"`
+	WarningEventCount        int      `yaml:"warning_event_count"`
+}

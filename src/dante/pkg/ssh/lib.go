@@ -345,7 +345,19 @@ func RunScriptStreamingWithEnv(client Client, script string, env map[string]stri
 	return runScriptWithEnv(client, script, true, env)
 }
 
+// RunScriptCaptureWithEnv runs a remote script with runtime-only environment
+// values and returns its output without mirroring it to the terminal or task
+// report. Use this only for credential-bearing output that the caller will
+// validate and store securely.
+func RunScriptCaptureWithEnv(client Client, script string, env map[string]string) ([]byte, error) {
+	return runScriptWithEnvOptions(client, script, false, true, env)
+}
+
 func runScriptWithEnv(client Client, script string, streamToTaskLog bool, env map[string]string) ([]byte, error) {
+	return runScriptWithEnvOptions(client, script, streamToTaskLog, false, env)
+}
+
+func runScriptWithEnvOptions(client Client, script string, streamToTaskLog bool, captureOnly bool, env map[string]string) ([]byte, error) {
 	envNames, err := sortedShellEnvNames(env)
 	if err != nil {
 		return nil, err
@@ -364,6 +376,7 @@ func runScriptWithEnv(client Client, script string, streamToTaskLog bool, env ma
 	defer session.Close()
 
 	var output bytes.Buffer
+	var capturedOutput syncBuffer
 	if streamToTaskLog {
 		// stdout and stderr may be written concurrently by the SSH package. A
 		// shared mutex keeps the combined buffer and line recorder consistent so
@@ -375,6 +388,9 @@ func runScriptWithEnv(client Client, script string, streamToTaskLog bool, env ma
 		defer stderr.Flush()
 		session.Stdout = stdout
 		session.Stderr = stderr
+	} else if captureOnly {
+		session.Stdout = &capturedOutput
+		session.Stderr = &capturedOutput
 	} else {
 		session.Stdout = io.MultiWriter(os.Stdout, &output)
 		session.Stderr = io.MultiWriter(os.Stderr, &output)
@@ -393,9 +409,14 @@ func runScriptWithEnv(client Client, script string, streamToTaskLog bool, env ma
 	}
 	session.Stdin = strings.NewReader(stdin)
 	err = session.Run(command)
+	if captureOnly {
+		output.Write(capturedOutput.Bytes())
+	}
 	if err != nil {
 		wrappedErr := fmt.Errorf("ssh script failed: %w", err)
-		log.ErrorReason(wrappedErr, output.Bytes())
+		if !captureOnly {
+			log.ErrorReason(wrappedErr, output.Bytes())
+		}
 		return output.Bytes(), wrappedErr
 	}
 	return output.Bytes(), nil

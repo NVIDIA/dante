@@ -85,6 +85,22 @@ func TestRunScriptStreamingWithEnvDryRunRecordsHashOnly(t *testing.T) {
 	assert.Assert(t, !strings.Contains(content, "secret-value"))
 }
 
+func TestRunScriptCaptureWithEnvDryRunRecordsHashOnly(t *testing.T) {
+	recordPath := withSSHDryRunRecord(t)
+
+	output, err := RunScriptCaptureWithEnv(nil, "echo kubeconfig-secret\n", map[string]string{
+		"SUDO_PASSWORD": "sudo-secret",
+	})
+
+	assert.NilError(t, err)
+	assert.Equal(t, string(output), "")
+	content := readFile(t, recordPath)
+	assert.Assert(t, strings.Contains(content, `"action":"ssh run script"`))
+	assert.Assert(t, strings.Contains(content, "SUDO_PASSWORD"))
+	assert.Assert(t, !strings.Contains(content, "kubeconfig-secret"))
+	assert.Assert(t, !strings.Contains(content, "sudo-secret"))
+}
+
 func TestCombinedOutputDryRunRecordsCommand(t *testing.T) {
 	recordPath := withSSHDryRunRecord(t)
 

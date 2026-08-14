@@ -217,6 +217,12 @@ type VisualizerConfig struct {
 	Theme         string                        `yaml:"theme" default:"light" helptext:"Visualizer theme. Valid values are 'light' and 'dark'"`
 	OpenClawProxy VisualizerOpenClawProxyConfig `yaml:"openclaw_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local OpenClaw dashboard SSH forward"`
 	HermesProxy   VisualizerHermesProxyConfig   `yaml:"hermes_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NemoHermes dashboard SSH forward"`
+	OpenAPIProxy  VisualizerHTTPProxyConfig     `yaml:"openapi_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local OpenAPI Swagger UI SSH forward"`
+	NICoUI        VisualizerNICoUIConfig        `yaml:"nico_ui" helptext:"Optional embedded NICo UI served directly by the Visualizer"`
+	NICoK8sProxy  VisualizerHTTPProxyConfig     `yaml:"nico_kubernetes_proxy" helptext:"Optional read-only reverse proxy from the Visualizer to the NICo cluster Kubernetes API forward"`
+	NICoRESTProxy VisualizerHTTPProxyConfig     `yaml:"nico_rest_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo REST API SSH forward"`
+	TemporalProxy VisualizerHTTPProxyConfig     `yaml:"temporal_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo Temporal UI SSH forward"`
+	KeycloakProxy VisualizerHTTPProxyConfig     `yaml:"keycloak_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo Keycloak SSH forward"`
 	ReportFile    string                        `yaml:"report-file" helptext:"If set, visualize this static file instead of a live report"`
 	// StatsFile is paired with ReportFile for offline report analysis. Live
 	// workflow runs should leave it empty so the visualizer continues reading
@@ -236,6 +242,35 @@ type VisualizerHermesProxyConfig struct {
 	Path      string `yaml:"path" default:"/proxy/nemohermes/" helptext:"Browser-facing Visualizer path used for the NemoHermes dashboard proxy"`
 	LocalHost string `yaml:"local_host" default:"127.0.0.1" helptext:"Local host where the DANTE-owned NemoHermes SSH forward listens"`
 	LocalPort int    `yaml:"local_port" default:"19119" helptext:"Local port where the DANTE-owned NemoHermes SSH forward listens"`
+}
+
+type VisualizerHTTPProxyConfig struct {
+	Enabled   *bool  `yaml:"enabled" default:"false" helptext:"If true, serve this endpoint through the Visualizer reverse proxy"`
+	Path      string `yaml:"path" helptext:"Browser-facing Visualizer path used for the endpoint proxy"`
+	LocalHost string `yaml:"local_host" default:"127.0.0.1" helptext:"DANTE-private host where the endpoint SSH forward listens"`
+	LocalPort int    `yaml:"local_port" helptext:"DANTE-private port where the endpoint SSH forward listens"`
+}
+
+type VisualizerNICoUIConfig struct {
+	Enabled               *bool                               `yaml:"enabled" default:"false" helptext:"If true, serve the embedded NICo UI directly from the Visualizer"`
+	Path                  string                              `yaml:"path" default:"/nico-ui/" helptext:"Browser-facing Visualizer path used for the embedded NICo UI"`
+	DataMode              string                              `yaml:"data_mode" default:"live" helptext:"NICo UI data mode: live uses NICo APIs and mock uses checked-in development fixtures"`
+	Organization          string                              `yaml:"organization" default:"test-org" helptext:"NICo organization inserted into REST API paths"`
+	NICoAPIBasePath       string                              `yaml:"nico_api_base_path" default:"/proxy/nico-rest/" helptext:"Same-origin Visualizer route used for NICo REST API requests"`
+	KubernetesStatus      *bool                               `yaml:"kubernetes_status" default:"true" helptext:"Enable the separate read-only Kubernetes workload status view"`
+	KubernetesAPIBasePath string                              `yaml:"kubernetes_api_base_path" default:"/proxy/nico-k8s/" helptext:"Same-origin Visualizer route used for read-only Kubernetes status requests"`
+	DevelopmentAuth       VisualizerNICoDevelopmentAuthConfig `yaml:"development_auth" helptext:"Optional DANTE-managed development identity for NICo REST API requests"`
+}
+
+// VisualizerNICoDevelopmentAuthConfig enables a server-side development
+// identity. The client secret and bearer token are never sent to the browser.
+type VisualizerNICoDevelopmentAuthConfig struct {
+	Enabled       *bool  `yaml:"enabled" default:"false" helptext:"If true, inject a DANTE-managed development bearer token into NICo REST proxy requests"`
+	ClientID      string `yaml:"client_id" default:"ncx-service" helptext:"Development Keycloak service-account client ID"`
+	ClientSecret  string `yaml:"client_secret" default:"nico-local-secret" helptext:"Development Keycloak service-account client secret; never exposed to the browser"`
+	TokenPath     string `yaml:"token_path" default:"/realms/nico/protocol/openid-connect/token" helptext:"Keycloak token endpoint path used by the Visualizer"`
+	AdminUser     string `yaml:"admin_user" default:"admin" helptext:"Bundled development Keycloak administrator used to configure organization roles"`
+	AdminPassword string `yaml:"admin_password" default:"admin" helptext:"Bundled development Keycloak administrator password; never exposed to the browser"`
 }
 
 type StreamerConfig struct {
@@ -274,10 +309,11 @@ type BrokerProxy struct {
 type GlobalConfig struct {
 	Logging LogConfig `yaml:"logging"`
 
-	ExecutionMode    string `yaml:"exec_mode" default:"standard" helptext:"The ExecMode for Dante controls calls to 3rd parties. Valid values are 'standard' or 'dry-run'. 'record' is deprecated and treated as 'dry-run'. In dry-run mode, Dante does not mutate external systems and writes a JSONL action log."`
-	ExecutionFile    string `yaml:"-" envconfig:"-" default:"dante-actions.jsonl" path:"true" helptext:"Path to the dry-run JSONL action log file."`
-	ExitOnSuggestion *bool  `yaml:"exit_on_suggestion" default:"true" helptext:"If true, Dante exits when configuration suggestions are found. Set false to continue execution (useful for dry-run action logging with incomplete configs)."`
-	WorkspaceDir     string `yaml:"-" envconfig:"-" helptext:"The workspace directory path, set internally for report path resolution"`
+	ExecutionMode          string `yaml:"exec_mode" default:"standard" helptext:"The ExecMode for Dante controls calls to 3rd parties. Valid values are 'standard' or 'dry-run'. 'record' is deprecated and treated as 'dry-run'. In dry-run mode, Dante does not mutate external systems and writes a JSONL action log."`
+	ExecutionFile          string `yaml:"-" envconfig:"-" default:"dante-actions.jsonl" path:"true" helptext:"Path to the dry-run JSONL action log file."`
+	DryRunActionLogEnabled *bool  `yaml:"dry_run_action_log_enabled" default:"true" helptext:"If false, do not write the dry-run JSONL action log. Reports and in-memory task logs are unaffected."`
+	ExitOnSuggestion       *bool  `yaml:"exit_on_suggestion" default:"true" helptext:"If true, Dante exits when configuration suggestions are found. Set false to continue execution (useful for dry-run action logging with incomplete configs)."`
+	WorkspaceDir           string `yaml:"-" envconfig:"-" helptext:"The workspace directory path, set internally for report path resolution"`
 
 	Visualizer VisualizerConfig `yaml:"visualizer"`
 	Streamer   StreamerConfig   `yaml:"streamer"`
@@ -433,6 +469,18 @@ func generateRandomSuffix() string {
 	return string(b)
 }
 
+func validReportSuffix(suffix string) bool {
+	if len(suffix) != 16 {
+		return false
+	}
+	for _, char := range suffix {
+		if (char < 'a' || char > 'z') && (char < '0' || char > '9') {
+			return false
+		}
+	}
+	return true
+}
+
 // ResolveReportPaths resolves any paths with report="true" tag relative to reports/<timestamp>
 func (c WorkflowConfig) ResolveReportPaths(timestamp time.Time) (WorkflowConfig, error) {
 	if c.Global.WorkspaceDir == "" {
@@ -453,6 +501,8 @@ func (c WorkflowConfig) ResolveReportPaths(timestamp time.Time) (WorkflowConfig,
 		suffix := strings.TrimSpace(c.Global.Reporter.Suffix)
 		if suffix == "" {
 			suffix = generateRandomSuffix()
+		} else if !validReportSuffix(suffix) {
+			return c, fmt.Errorf("report suffix must be exactly 16 lowercase ASCII letters or digits")
 		}
 		reportDirName = timestampStr + "-" + suffix
 

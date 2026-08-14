@@ -18,22 +18,23 @@ import (
 const workflowCursorFileName = "workflow-cursor.json"
 
 type workflowCursor struct {
-	SchemaVersion       int    `json:"schema_version"`
-	Workflow            string `json:"workflow"`
-	WorkflowHash        string `json:"workflow_hash"`
-	ReportDir           string `json:"report_dir"`
-	Status              string `json:"status"`
-	LastSuccessfulIndex int    `json:"last_successful_index"`
-	LastSuccessfulTask  string `json:"last_successful_task,omitempty"`
-	LastCompletedIndex  int    `json:"last_completed_index"`
-	LastCompletedTask   string `json:"last_completed_task,omitempty"`
-	LastCompletion      string `json:"last_completion,omitempty"`
-	FailedIndex         int    `json:"failed_index"`
-	FailedTask          string `json:"failed_task,omitempty"`
-	FailedError         string `json:"failed_error,omitempty"`
-	NextTaskIndex       int    `json:"next_task_index"`
-	NextTask            string `json:"next_task,omitempty"`
-	UpdatedAt           string `json:"updated_at"`
+	SchemaVersion       int      `json:"schema_version"`
+	Workflow            string   `json:"workflow"`
+	WorkflowHash        string   `json:"workflow_hash"`
+	ReportDir           string   `json:"report_dir"`
+	Status              string   `json:"status"`
+	LastSuccessfulIndex int      `json:"last_successful_index"`
+	LastSuccessfulTask  string   `json:"last_successful_task,omitempty"`
+	LastCompletedIndex  int      `json:"last_completed_index"`
+	LastCompletedTask   string   `json:"last_completed_task,omitempty"`
+	LastCompletion      string   `json:"last_completion,omitempty"`
+	FailedIndex         int      `json:"failed_index"`
+	FailedTask          string   `json:"failed_task,omitempty"`
+	FailedError         string   `json:"failed_error,omitempty"`
+	NextTaskIndex       int      `json:"next_task_index"`
+	NextTask            string   `json:"next_task,omitempty"`
+	TaskCompletions     []string `json:"task_completions,omitempty"`
+	UpdatedAt           string   `json:"updated_at"`
 }
 
 type workflowCursorState struct {
@@ -79,6 +80,12 @@ func prepareWorkflowCursor(conf tasks.WorkflowConfig, workflow string, todo []ta
 		if cursor.NextTaskIndex > len(todo) {
 			cursor.NextTaskIndex = len(todo)
 		}
+		cursor.ensureTaskCompletions(len(todo))
+		for index := 0; index < cursor.NextTaskIndex; index++ {
+			if cursor.TaskCompletions[index] == "" {
+				cursor.TaskCompletions[index] = "success"
+			}
+		}
 		cursor.NextTask = taskNameAt(todo, cursor.NextTaskIndex)
 	}
 
@@ -102,6 +109,7 @@ func newWorkflowCursor(workflow, hash, reportDir string, todo []tasks.TaskInvoca
 		FailedIndex:         -1,
 		NextTaskIndex:       0,
 		NextTask:            taskNameAt(todo, 0),
+		TaskCompletions:     make([]string, len(todo)),
 		UpdatedAt:           nowCursorTime(),
 	}
 }
@@ -160,6 +168,8 @@ func (s *workflowCursorState) recordSuccess(index int, taskName string, todo []t
 	s.cursor.LastCompletedIndex = index
 	s.cursor.LastCompletedTask = taskName
 	s.cursor.LastCompletion = "success"
+	s.cursor.ensureTaskCompletions(len(todo))
+	s.cursor.TaskCompletions[index] = "success"
 	s.cursor.FailedIndex = -1
 	s.cursor.FailedTask = ""
 	s.cursor.FailedError = ""
@@ -177,10 +187,26 @@ func (s *workflowCursorState) recordExpectedSkip(index int, taskName, reason str
 	s.cursor.LastCompletedIndex = index
 	s.cursor.LastCompletedTask = taskName
 	s.cursor.LastCompletion = "skipped: " + reason
+	s.cursor.ensureTaskCompletions(len(todo))
+	s.cursor.TaskCompletions[index] = "skipped"
 	s.cursor.NextTaskIndex = index + 1
 	s.cursor.NextTask = taskNameAt(todo, s.cursor.NextTaskIndex)
 	s.cursor.UpdatedAt = nowCursorTime()
 	return s.write()
+}
+
+func (s *workflowCursorState) completedState(index int) string {
+	if !s.enabled || index < 0 || index >= len(s.cursor.TaskCompletions) {
+		return ""
+	}
+	return s.cursor.TaskCompletions[index]
+}
+
+func (c *workflowCursor) ensureTaskCompletions(taskCount int) {
+	if taskCount <= len(c.TaskCompletions) {
+		return
+	}
+	c.TaskCompletions = append(c.TaskCompletions, make([]string, taskCount-len(c.TaskCompletions))...)
 }
 
 func (s *workflowCursorState) recordFailure(index int, taskName string, err error, todo []tasks.TaskInvocation) error {

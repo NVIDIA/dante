@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nvidia/dante/src/dante/tasks"
 	"gotest.tools/v3/assert"
@@ -25,6 +26,47 @@ func nestedFunc2() {
 	Info("message from nested func 2")
 	nestedFunc3()
 	Info("another message from func 2")
+}
+
+func TestMergeReportRestoresPersistedEntriesBeforeCurrentEntries(t *testing.T) {
+	resetActionLogsForTest()
+	defer resetActionLogsForTest()
+
+	SetTaskContext("resume-task", 0)
+	Notice("current process initialized task")
+	persisted := []byte(`{
+	  "resume-task": {
+	    "started_at": "2026-07-30T12:00:00Z",
+	    "action_log": {
+	      "core.executeTasks": [
+	        {
+	          "level": "NOTICE",
+	          "message": "Task resume-task completed successfully in 1s",
+	          "timestamp": "2026-07-30T12:00:01Z"
+	        }
+	      ]
+	    },
+	    "links": []
+	  }
+	}`)
+
+	assert.NilError(t, MergeReport(persisted))
+	var report map[string]TaskLog
+	assert.NilError(t, json.Unmarshal([]byte(GetReport()), &report))
+	task := report["resume-task"]
+	assert.Equal(t, task.StartedAt.UTC().Format(time.RFC3339), "2026-07-30T12:00:00Z")
+
+	entries := make([]ActionLog, 0)
+	for _, activityEntries := range task.ActionLog {
+		entries = append(entries, activityEntries...)
+	}
+	assert.Equal(t, len(entries), 2)
+	messages := map[string]bool{}
+	for _, entry := range entries {
+		messages[entry.Message] = true
+	}
+	assert.Assert(t, messages["Task resume-task completed successfully in 1s"])
+	assert.Assert(t, messages["current process initialized task"])
 }
 
 func nestedFunc1() {

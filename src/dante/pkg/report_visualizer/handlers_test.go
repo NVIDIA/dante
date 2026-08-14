@@ -139,6 +139,7 @@ func TestWorkspaceReportsEndpointListsNewestFirst(t *testing.T) {
 	assert.Equal(t, len(reports), 3)
 	assert.Equal(t, reports[0].ID, emptyReportID)
 	assert.Equal(t, reports[0].Latest, true)
+	assert.Equal(t, reports[0].Current, false)
 	assert.Equal(t, reports[0].HasLog, false)
 	assert.Equal(t, reports[0].HasStats, false)
 	assert.Equal(t, reports[0].HasAnalysis, false)
@@ -192,9 +193,26 @@ func TestWorkspaceReportsEndpointMarksStaticReportAsLatest(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Equal(t, len(reports), 2)
 	assert.Equal(t, reports[0].ID, newerReportID)
-	assert.Equal(t, reports[0].Latest, false)
+	assert.Equal(t, reports[0].Latest, true)
+	assert.Equal(t, reports[0].Current, false)
 	assert.Equal(t, reports[1].ID, selectedReportID)
-	assert.Equal(t, reports[1].Latest, true)
+	assert.Equal(t, reports[1].Latest, false)
+	assert.Equal(t, reports[1].Current, true)
+}
+
+func TestListWorkspaceReportsSortsCanonicalTimestampsAheadOfNames(t *testing.T) {
+	workspaceDir := t.TempDir()
+	writeWorkspaceReportFile(t, workspaceDir, "0000-arm64-regenerate-2026-07-30_15-54-35-old", "log.json", `{}`)
+	writeWorkspaceReportFile(t, workspaceDir, "2026-07-30_15-54-34-canonical", "log.json", `{}`)
+	writeWorkspaceReportFile(t, workspaceDir, "2026-07-30_15-54-35-canonical", "log.json", `{}`)
+
+	reports, err := listWorkspaceReports(workspaceDir, "")
+	assert.NilError(t, err)
+	assert.Equal(t, len(reports), 3)
+	assert.Equal(t, reports[0].ID, "2026-07-30_15-54-35-canonical")
+	assert.Equal(t, reports[1].ID, "2026-07-30_15-54-34-canonical")
+	assert.Equal(t, reports[2].ID, "0000-arm64-regenerate-2026-07-30_15-54-35-old")
+	assert.Equal(t, reports[0].Latest, true)
 }
 
 func TestWorkspaceReportSelectionLoadsLogAndStats(t *testing.T) {

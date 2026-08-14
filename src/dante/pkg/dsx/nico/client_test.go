@@ -1,0 +1,161 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package nico
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/nvidia/dante/src/dante/pkg/exec"
+	"gotest.tools/v3/assert"
+)
+
+func TestConfigureResolvesConventionalPaths(t *testing.T) {
+	root := t.TempDir()
+	assert.NilError(t, os.MkdirAll(filepath.Join(root, "helm"), 0o755))
+	assert.NilError(t, os.WriteFile(filepath.Join(root, "helm", "Chart.yaml"), []byte("apiVersion: v2\n"), 0o644))
+
+	result, err := NewClient("").Configure(ConfigureRequest{SourcePath: root})
+	assert.NilError(t, err)
+	assert.Equal(t, result.Paths.Core, filepath.Join(root, "helm-prereqs", "values", "nico-core.yaml"))
+	assert.Equal(t, result.Paths.Flow, filepath.Join(root, "helm", "charts", "nico-flow", "values.yaml"))
+}
+
+func TestConfigureRejectsNonNicoCheckout(t *testing.T) {
+	_, err := NewClient("").Configure(ConfigureRequest{SourcePath: t.TempDir()})
+	assert.ErrorContains(t, err, "helm/Chart.yaml")
+}
+
+func TestBootstrapRESTDryRunUsesUnifiedAssets(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	root := t.TempDir()
+	for _, path := range []string{
+		"rest-api/scripts/gen-site-ca.sh",
+		"rest-api/temporal-helm/temporal/Chart.yaml",
+	} {
+		full := filepath.Join(root, filepath.FromSlash(path))
+		assert.NilError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		assert.NilError(t, os.WriteFile(full, []byte("test\n"), 0o644))
+	}
+	_, err := NewClient("").BootstrapREST(RESTBootstrapRequest{SourcePath: root, KeycloakEnabled: true})
+	assert.NilError(t, err)
+}
+
+func TestDeployRESTDryRunKeepsOriginalValuesPath(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	root := t.TempDir()
+	chart := filepath.Join(root, "chart")
+	assert.NilError(t, os.MkdirAll(chart, 0o755))
+	assert.NilError(t, os.WriteFile(filepath.Join(chart, "Chart.yaml"), []byte("apiVersion: v2\nname: nico-rest\nversion: 0.1.0\n"), 0o644))
+	values := filepath.Join(root, "values.yaml")
+	assert.NilError(t, os.WriteFile(values, []byte("global:\n  image:\n    tag: test\n"), 0o644))
+
+	result, err := NewClient("").DeployREST(RESTRequest{ChartRequest: ChartRequest{
+		Name: "nico-rest", ChartPath: chart, Namespace: "nico-rest", ValuesPath: values,
+	}})
+	assert.NilError(t, err)
+	assert.Equal(t, result.ValuesPath, values)
+}
+
+func TestConfigureDevelopmentAuthDryRun(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	err := NewRemoteClient(nil, "/tmp/kubeconfig").ConfigureDevelopmentAuth(DevelopmentAuthRequest{
+		Organization: "test-org", ClientID: "ncx-service", AdminUser: "admin", AdminPassword: "admin",
+	})
+	assert.NilError(t, err)
+}
+
+func TestConfigureDevelopmentAuthRejectsUnsafeOrganization(t *testing.T) {
+	err := NewRemoteClient(nil, "/tmp/kubeconfig").ConfigureDevelopmentAuth(DevelopmentAuthRequest{
+		Organization: "../test-org", ClientID: "ncx-service", AdminUser: "admin", AdminPassword: "admin",
+	})
+	assert.ErrorContains(t, err, "organization")
+}
+
+func TestRestartRESTAPIDryRun(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	assert.NilError(t, NewRemoteClient(nil, "/tmp/kubeconfig").RestartRESTAPI())
+}
+
+func TestDeployFlowDryRunSupportsDirectPodEndpoints(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	chart := filepath.Join(t.TempDir(), "chart")
+	assert.NilError(t, os.MkdirAll(chart, 0o755))
+	assert.NilError(t, os.WriteFile(filepath.Join(chart, "Chart.yaml"), []byte("apiVersion: v2\nname: flow\nversion: 0.1.0\n"), 0o644))
+
+	result, err := NewClient("").DeployFlow(FlowRequest{
+		ChartRequest: ChartRequest{
+			Name: "flow", ChartPath: chart, Namespace: "flow",
+		},
+		DirectPodEndpoints: true,
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, result.Release, "flow")
+}
+
+func TestResolveSiteUUIDDryRunIsStable(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	client := NewClient("")
+	first, err := client.resolveSiteUUID("", "test-site", "ncx")
+	assert.NilError(t, err)
+	second, err := client.resolveSiteUUID("", "test-site", "ncx")
+	assert.NilError(t, err)
+	assert.Equal(t, first, second)
+}
+
+func TestFilteredEnvironmentRedactsDryRunSecrets(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	t.Setenv("REGISTRY_PULL_SECRET", "must-not-appear")
+	environment := strings.Join(filteredEnvironment(true), "\n")
+	assert.Assert(t, !strings.Contains(environment, "must-not-appear"))
+	assert.Assert(t, strings.Contains(environment, "REGISTRY_PULL_SECRET=DRY_RUN_REDACTED"))
+}
+
+func TestDestroyReleaseRequiresConfirmation(t *testing.T) {
+	_, err := NewRemoteClient(nil, "").DestroyRelease(DestroyReleaseRequest{
+		Phase: "flow", Release: "flow", Namespace: "flow",
+	})
+	assert.ErrorContains(t, err, "confirm: true")
+}
+
+func TestDestroyReleaseDryRunSupportsNamespaceCleanup(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	result, err := NewRemoteClient(nil, "/tmp/kubeconfig").DestroyRelease(DestroyReleaseRequest{
+		Phase: "flow", Release: "flow", Namespace: "flow",
+		DeleteNamespace: true, Confirm: true,
+	})
+	assert.NilError(t, err)
+	assert.Assert(t, result.Removed)
+	assert.Assert(t, result.NamespaceRemoved)
+}
+
+func TestDestroyPrerequisitesRequiresSourcePath(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	_, err := NewRemoteClient(nil, "").DestroyPrerequisites(DestroyPrerequisitesRequest{Confirm: true})
+	assert.ErrorContains(t, err, "source_path")
+}
+
+func TestDestroyRESTDryRunSupportsMissingOptionalCRDs(t *testing.T) {
+	originalMode := exec.DefaultExecMode
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = originalMode })
+
+	result, err := NewRemoteClient(nil, "/tmp/kubeconfig").DestroyREST(DestroyRESTRequest{
+		Confirm: true, SourcePath: "/srv/nico/infra-controller-dante-lab",
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, result.Removed, true)
+	assert.Equal(t, result.NamespaceRemoved, true)
+}

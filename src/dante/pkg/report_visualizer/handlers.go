@@ -15,9 +15,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/pkg/stats"
+	"github.com/nvidia/dante/src/dante/tasks"
 )
 
 type taskRetrier struct {
@@ -181,6 +183,7 @@ type WorkspaceReport struct {
 	HasStats    bool   `json:"hasStats"`
 	HasAnalysis bool   `json:"hasAnalysis"`
 	Latest      bool   `json:"latest"`
+	Current     bool   `json:"current"`
 }
 
 func (h *workspaceReportsHandler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -309,23 +312,37 @@ func listWorkspaceReports(workspaceDir, currentReportID string) ([]WorkspaceRepo
 			HasLog:      hasLog,
 			HasStats:    hasStats,
 			HasAnalysis: hasAnalysis,
+			Current:     id == currentReportID,
 		})
 	}
 
 	sort.SliceStable(reports, func(i, j int) bool {
+		left, leftOK := workspaceReportTimestamp(reports[i].ID)
+		right, rightOK := workspaceReportTimestamp(reports[j].ID)
+		if leftOK && rightOK && !left.Equal(right) {
+			return left.After(right)
+		}
+		if leftOK != rightOK {
+			return leftOK
+		}
 		return reports[i].ID > reports[j].ID
 	})
-	latestIndex := 0
-	for i := range reports {
-		if reports[i].ID == currentReportID {
-			latestIndex = i
-			break
-		}
-	}
 	if len(reports) > 0 {
-		reports[latestIndex].Latest = true
+		reports[0].Latest = true
 	}
 	return reports, nil
+}
+
+func workspaceReportTimestamp(reportID string) (time.Time, bool) {
+	const timestampLength = len("2006-01-02_15-04-05")
+	if len(reportID) < timestampLength {
+		return time.Time{}, false
+	}
+	timestamp, err := time.ParseInLocation(tasks.ReportDirTimeFormat, reportID[:timestampLength], time.Local)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return timestamp, true
 }
 
 func readWorkspaceReportFile(workspaceDir, reportID, filename string) ([]byte, error) {
