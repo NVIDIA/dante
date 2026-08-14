@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nvidia/dante/src/dante/pkg/nico_lab"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
 	"gotest.tools/v3/assert"
 )

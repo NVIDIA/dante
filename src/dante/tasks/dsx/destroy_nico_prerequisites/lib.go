@@ -4,11 +4,11 @@
 package destroy_nico_prerequisites
 
 import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/log"
-	"github.com/nvidia/dante/src/dante/pkg/nico"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_prerequisites/types"
-	"github.com/nvidia/dante/src/dante/tasks/dsx/nico_remote"
 )
 
 const (
@@ -34,7 +34,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if sourcePath == "" && r.ConfigureNico != nil {
 		sourcePath = r.ConfigureNico.SourcePath
 	}
-	sshClient, closeSSH, err := nico_remote.Connect(t.workflowConf, TaskName)
+	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
 		return r, err
 	}

@@ -4,10 +4,10 @@
 package validate_nico_build_host
 
 import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	"github.com/nvidia/dante/src/dante/pkg/log"
-	"github.com/nvidia/dante/src/dante/pkg/nico_lab"
 	"github.com/nvidia/dante/src/dante/tasks"
-	"github.com/nvidia/dante/src/dante/tasks/dsx/nico_remote"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host/types"
 )
 
@@ -34,7 +34,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if len(commands) == 0 {
 		commands = []string{"git", "make", "docker"}
 	}
-	sshClient, closeSSH, err := nico_remote.Connect(t.workflowConf, TaskName)
+	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
 		return r, err
 	}

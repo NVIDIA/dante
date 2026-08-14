@@ -1,9 +1,10 @@
 # Bundled Dante Skills
 
-Dante bundles AWS, Azure, and provider-agnostic agent skills under `src/skills`:
+Dante bundles AWS, Azure, DSX, and provider-agnostic agent skills under `src/skills`:
 
 - `src/skills/aws` for AWS and EKS workflows.
 - `src/skills/azure` for Azure and AKS workflows.
+- `src/skills/dsx` for DSX and NICo workflows.
 - `src/skills/csp` for provider-agnostic cloud workflows.
 
 The CSP collection also includes

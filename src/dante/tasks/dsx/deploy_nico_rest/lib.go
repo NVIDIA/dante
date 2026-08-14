@@ -6,14 +6,14 @@ package deploy_nico_rest
 import (
 	"fmt"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
+	shared "github.com/nvidia/dante/src/dante/pkg/dsx/nico/release"
 	"github.com/nvidia/dante/src/dante/pkg/log"
-	"github.com/nvidia/dante/src/dante/pkg/nico"
 	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest/types"
-	shared "github.com/nvidia/dante/src/dante/tasks/dsx/nico_chart"
-	"github.com/nvidia/dante/src/dante/tasks/dsx/nico_remote"
 )
 
 const (
@@ -47,7 +47,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	conf := t.conf
 	conf.Config.ValuesPath = values
-	sshClient, closeSSH, err := nico_remote.Connect(t.workflowConf, TaskName)
+	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
 		return r, err
 	}
@@ -59,11 +59,34 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	manage := conf.Manage == nil || *conf.Manage
+	nicoUI := report_visualizer.NormalizeNICoUIConfig(t.workflowConf.Global.Visualizer.NICoUI)
+	developmentAuth := nicoUI.DevelopmentAuth.Enabled != nil && *nicoUI.DevelopmentAuth.Enabled
+	keycloakEnabled := t.conf.KeycloakEnabled == nil || *t.conf.KeycloakEnabled
+	keycloakProxy := report_visualizer.NormalizeKeycloakProxyConfig(t.workflowConf.Global.Visualizer.KeycloakProxy)
+	if developmentAuth && !keycloakEnabled {
+		return r, fmt.Errorf("NICo UI development auth requires deploy-nico-rest keycloak_enabled: true")
+	}
+	if developmentAuth && !manage {
+		return r, fmt.Errorf("NICo UI development auth requires deploy-nico-rest manage: true")
+	}
 	if manage && (t.conf.BootstrapDependencies == nil || *t.conf.BootstrapDependencies) {
-		keycloak := t.conf.KeycloakEnabled == nil || *t.conf.KeycloakEnabled
-		if _, err := client.BootstrapREST(nico.RESTBootstrapRequest{SourcePath: source, KeycloakEnabled: keycloak}); err != nil {
+		if _, err := client.BootstrapREST(nico.RESTBootstrapRequest{SourcePath: source, KeycloakEnabled: keycloakEnabled}); err != nil {
 			return r, err
 		}
+	}
+	if developmentAuth {
+		if err := client.ConfigureDevelopmentAuth(nico.DevelopmentAuthRequest{
+			Organization: nicoUI.Organization, ClientID: nicoUI.DevelopmentAuth.ClientID,
+			AdminUser: nicoUI.DevelopmentAuth.AdminUser, AdminPassword: nicoUI.DevelopmentAuth.AdminPassword,
+		}); err != nil {
+			return r, err
+		}
+		if conf.Config.Values == nil {
+			conf.Config.Values = map[string]any{}
+		}
+		conf.Config.Values["nico-rest-api.config.keycloak.externalBaseURL"] = fmt.Sprintf(
+			"http://%s:%d", keycloakProxy.LocalHost, keycloakProxy.LocalPort,
+		)
 	}
 	result, err := shared.DeployWith(client, conf.Config, source, values, shared.Defaults{
 		Phase: TaskName, RelativeChart: "helm/rest/nico-rest",
@@ -78,12 +101,20 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if err != nil {
 		return r, err
 	}
+	if developmentAuth {
+		if err := client.RestartRESTAPI(); err != nil {
+			return r, err
+		}
+	}
 
 	restProxy := report_visualizer.NormalizeNICoRESTProxyConfig(t.workflowConf.Global.Visualizer.NICoRESTProxy)
 	temporalProxy := report_visualizer.NormalizeTemporalProxyConfig(t.workflowConf.Global.Visualizer.TemporalProxy)
-	keycloakProxy := report_visualizer.NormalizeKeycloakProxyConfig(t.workflowConf.Global.Visualizer.KeycloakProxy)
-	keycloakEnabled := t.conf.KeycloakEnabled == nil || *t.conf.KeycloakEnabled
-	if !proxyEnabled(restProxy) && !proxyEnabled(temporalProxy) && (!keycloakEnabled || !proxyEnabled(keycloakProxy)) {
+	kubernetesProxy := report_visualizer.NormalizeNICoKubernetesProxyConfig(t.workflowConf.Global.Visualizer.NICoK8sProxy)
+	kubernetesStatusEnabled := nicoUI.Enabled != nil && *nicoUI.Enabled && nicoUI.KubernetesStatus != nil && *nicoUI.KubernetesStatus
+	if kubernetesStatusEnabled && !proxyEnabled(kubernetesProxy) {
+		return r, fmt.Errorf("embedded NICo UI Kubernetes status requires global.visualizer.nico_kubernetes_proxy.enabled: true")
+	}
+	if !proxyEnabled(restProxy) && !proxyEnabled(temporalProxy) && (!keycloakEnabled || !proxyEnabled(keycloakProxy)) && !kubernetesStatusEnabled {
 		r.DeployNicoRest = &types.Result{Result: result}
 		return r, nil
 	}
@@ -98,16 +129,23 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}); err != nil {
 		return r, err
 	}
+	if kubernetesStatusEnabled {
+		if err := client.StartKubernetesStatusProxy(nico.KubernetesStatusProxyRequest{Port: kubernetesProxy.LocalPort}); err != nil {
+			_ = client.StopRESTEndpointForwards()
+			return r, err
+		}
+	}
 
-	forwards := make([]*dante_ssh.LocalForward, 0, 3)
+	forwards := make([]*dante_ssh.LocalForward, 0, 4)
+	clientFactory := func() (dante_ssh.Client, error) {
+		reconnected, _, reconnectErr := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName+"-forward-reconnect")
+		return reconnected, reconnectErr
+	}
 	startForward := func(name string, conf tasks.VisualizerHTTPProxyConfig) error {
 		if !proxyEnabled(conf) {
 			return nil
 		}
-		forward, err := dante_ssh.StartLocalForward(sshClient, dante_ssh.LocalForwardRequest{
-			LocalHost: conf.LocalHost, LocalPort: conf.LocalPort,
-			RemoteHost: "127.0.0.1", RemotePort: conf.LocalPort,
-		})
+		forward, err := dante_ssh.StartLocalForward(sshClient, nicoLocalForwardRequest(conf, clientFactory))
 		if err != nil {
 			return fmt.Errorf("start %s SSH forward: %w", name, err)
 		}
@@ -119,6 +157,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			_ = forward.Close()
 		}
 		_ = client.StopRESTEndpointForwards()
+		_ = client.StopKubernetesStatusProxy()
 	}
 	if err := startForward("NICo REST", restProxy); err != nil {
 		cleanupForwards()
@@ -134,12 +173,18 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			return r, err
 		}
 	}
+	if kubernetesStatusEnabled {
+		if err := startForward("NICo Kubernetes status", kubernetesProxy); err != nil {
+			cleanupForwards()
+			return r, err
+		}
+	}
 
 	// These forwards intentionally keep the shared SSH client alive until the
 	// DANTE process exits. The destroy task removes their remote counterparts.
 	deployedResult := &types.Result{Result: result}
 	if proxyEnabled(restProxy) {
-		deployedResult.RESTURL = report_visualizer.NICoRESTProxyURL(t.workflowConf)
+		deployedResult.RESTURL = report_visualizer.NICoRESTMetadataURL(t.workflowConf)
 		log.LogLink(log.Link{Name: "NICo REST API", URL: deployedResult.RESTURL, Description: "NICo northbound REST API"})
 	}
 	if proxyEnabled(temporalProxy) {
@@ -157,4 +202,12 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 
 func proxyEnabled(conf tasks.VisualizerHTTPProxyConfig) bool {
 	return conf.Enabled != nil && *conf.Enabled
+}
+
+func nicoLocalForwardRequest(conf tasks.VisualizerHTTPProxyConfig, clientFactory func() (dante_ssh.Client, error)) dante_ssh.LocalForwardRequest {
+	return dante_ssh.LocalForwardRequest{
+		LocalHost: conf.LocalHost, LocalPort: conf.LocalPort,
+		RemoteHost: "127.0.0.1", RemotePort: conf.LocalPort,
+		ClientFactory: clientFactory,
+	}
 }

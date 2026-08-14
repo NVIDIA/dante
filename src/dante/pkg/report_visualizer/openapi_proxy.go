@@ -16,6 +16,7 @@ import (
 
 const (
 	defaultOpenAPIProxyPath  = "/proxy/nico-openapi/"
+	defaultNICoK8sProxyPath  = "/proxy/nico-k8s/"
 	defaultNICoRESTProxyPath = "/proxy/nico-rest/"
 	defaultTemporalProxyPath = "/proxy/nico-temporal/"
 	defaultKeycloakProxyPath = "/proxy/nico-keycloak/"
@@ -25,6 +26,10 @@ const (
 // tests that do not pass through DANTE's YAML/default-tag initialization.
 func NormalizeOpenAPIProxyConfig(conf tasks.VisualizerHTTPProxyConfig) tasks.VisualizerHTTPProxyConfig {
 	return normalizeHTTPProxyConfig(conf, defaultOpenAPIProxyPath, 8091)
+}
+
+func NormalizeNICoKubernetesProxyConfig(conf tasks.VisualizerHTTPProxyConfig) tasks.VisualizerHTTPProxyConfig {
+	return normalizeHTTPProxyConfig(conf, defaultNICoK8sProxyPath, 18001)
 }
 
 func NormalizeNICoRESTProxyConfig(conf tasks.VisualizerHTTPProxyConfig) tasks.VisualizerHTTPProxyConfig {
@@ -67,6 +72,14 @@ func NICoRESTProxyURL(conf tasks.WorkflowConfig) string {
 	return httpProxyURL(conf, NormalizeNICoRESTProxyConfig(conf.Global.Visualizer.NICoRESTProxy))
 }
 
+// NICoRESTMetadataURL returns a browser-useful, read-only REST endpoint. The
+// proxy root is not an API route and intentionally returns 404.
+func NICoRESTMetadataURL(conf tasks.WorkflowConfig) string {
+	base := strings.TrimRight(NICoRESTProxyURL(conf), "/")
+	organization := NormalizeNICoUIConfig(conf.Global.Visualizer.NICoUI).Organization
+	return base + "/v2/org/" + url.PathEscape(organization) + "/nico/metadata"
+}
+
 func TemporalProxyURL(conf tasks.WorkflowConfig) string {
 	return httpProxyURL(conf, NormalizeTemporalProxyConfig(conf.Global.Visualizer.TemporalProxy))
 }
@@ -81,12 +94,35 @@ func httpProxyURL(conf tasks.WorkflowConfig, proxyConf tasks.VisualizerHTTPProxy
 }
 
 type httpEndpointProxyHandler struct {
-	conf        tasks.VisualizerHTTPProxyConfig
-	serviceName string
+	conf         tasks.VisualizerHTTPProxyConfig
+	serviceName  string
+	readOnly     bool
+	allowedPaths map[string]struct{}
+	bearerTokens bearerTokenProvider
 }
 
 func registerHTTPProxyHandler(m *http.ServeMux, conf tasks.VisualizerHTTPProxyConfig, serviceName string) {
 	m.Handle(normalizeHandlerPath(conf.Path), &httpEndpointProxyHandler{conf: conf, serviceName: serviceName})
+}
+
+func registerNICoRESTProxyHandler(m *http.ServeMux, conf tasks.VisualizerHTTPProxyConfig, bearerTokens bearerTokenProvider) {
+	m.Handle(normalizeHandlerPath(conf.Path), &httpEndpointProxyHandler{
+		conf: conf, serviceName: "NICo REST API", bearerTokens: bearerTokens,
+	})
+}
+
+func registerNICoKubernetesProxyHandler(m *http.ServeMux, conf tasks.VisualizerHTTPProxyConfig) {
+	paths := map[string]struct{}{
+		"/version":                   {},
+		"/apis/apps/v1/deployments":  {},
+		"/apis/apps/v1/statefulsets": {},
+		"/apis/apps/v1/daemonsets":   {},
+		"/apis/batch/v1/jobs":        {},
+		"/api/v1/pods":               {},
+	}
+	m.Handle(normalizeHandlerPath(conf.Path), &httpEndpointProxyHandler{
+		conf: conf, serviceName: "NICo Kubernetes status", readOnly: true, allowedPaths: paths,
+	})
 }
 
 func (h *httpEndpointProxyHandler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -103,6 +139,25 @@ func (h *httpEndpointProxyHandler) ServeHTTP(w http.ResponseWriter, req *http.Re
 	} else if !strings.HasPrefix(targetPath, "/") {
 		targetPath = "/" + targetPath
 	}
+	if h.readOnly && req.Method != http.MethodGet && req.Method != http.MethodHead {
+		http.Error(w, h.serviceName+" proxy is read-only", http.StatusMethodNotAllowed)
+		return
+	}
+	if len(h.allowedPaths) > 0 {
+		if _, allowed := h.allowedPaths[targetPath]; !allowed {
+			http.Error(w, h.serviceName+" path is not allowed", http.StatusForbidden)
+			return
+		}
+	}
+	var bearerToken string
+	if h.bearerTokens != nil {
+		bearerToken, err = h.bearerTokens.Token(req.Context())
+		if err != nil {
+			log.Warn("DANTE Visualizer could not acquire NICo development token", "error", err)
+			http.Error(w, "NICo development authentication is not available", http.StatusBadGateway)
+			return
+		}
+	}
 
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.Director = func(out *http.Request) {
@@ -116,10 +171,17 @@ func (h *httpEndpointProxyHandler) ServeHTTP(w http.ResponseWriter, req *http.Re
 		out.Header.Set("X-Forwarded-Host", req.Host)
 		out.Header.Set("X-Forwarded-Prefix", strings.TrimRight(conf.Path, "/"))
 		out.Header.Set("X-Forwarded-Proto", forwardedProto(req))
+		if bearerToken != "" {
+			out.Header.Set("Authorization", "Bearer "+bearerToken)
+		}
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, req *http.Request, err error) {
 		log.Warn("DANTE Visualizer endpoint proxy request failed", "service", h.serviceName, "target", target.String(), "path", targetPath, "error", err)
 		http.Error(w, h.serviceName+" proxy is not reachable", http.StatusBadGateway)
+	}
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		rewriteProxyHeaders(resp, conf.Path)
+		return nil
 	}
 	proxy.ServeHTTP(w, req)
 }

@@ -594,6 +594,23 @@ global:
       path: "/proxy/nico-openapi/"
       local_host: "127.0.0.1"
       local_port: 8091
+    nico_ui:
+      enabled: true
+      path: "/nico-ui/"
+      data_mode: live
+      organization: test-org
+      nico_api_base_path: "/proxy/nico-rest/"
+      development_auth:
+        enabled: true
+        client_id: ncx-service
+        client_secret: nico-local-secret
+      kubernetes_status: true
+      kubernetes_api_base_path: "/proxy/nico-k8s/"
+    nico_kubernetes_proxy:
+      enabled: true
+      path: "/proxy/nico-k8s/"
+      local_host: "127.0.0.1"
+      local_port: 18001
     nico_rest_proxy:
       enabled: true
       path: "/proxy/nico-rest/"

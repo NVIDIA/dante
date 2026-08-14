@@ -1,0 +1,210 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+// Package nico provides typed, dry-run-aware operations for installing and
+// validating NVIDIA Infrastructure Controller components.
+package nico
+
+// ConfigPaths contains the site-specific files consumed by the NICo tasks.
+type ConfigPaths struct {
+	Prerequisites string `yaml:"prerequisites"`
+	Core          string `yaml:"core"`
+	REST          string `yaml:"rest"`
+	Flow          string `yaml:"flow"`
+	SiteAgent     string `yaml:"site_agent"`
+	MetalLB       string `yaml:"metallb"`
+}
+
+// ConfigureRequest describes the NICo source checkout and configuration directory.
+type ConfigureRequest struct {
+	SourcePath      string
+	ConfigDirectory string
+	RequireAll      bool
+}
+
+// ConfigureResult is the normalized output of Configure.
+type ConfigureResult struct {
+	SourcePath string      `yaml:"source_path"`
+	Paths      ConfigPaths `yaml:"paths"`
+}
+
+// PrerequisitesRequest runs the upstream, ordered prerequisites installer.
+type PrerequisitesRequest struct {
+	SourcePath  string
+	Environment map[string]string
+	ExtraArgs   []string
+}
+
+// RESTBootstrapRequest installs the platform services required by NICo REST.
+type RESTBootstrapRequest struct {
+	SourcePath      string
+	KeycloakEnabled bool
+}
+
+// DevelopmentAuthRequest configures a development Keycloak service account
+// through Keycloak's supported administration interface.
+type DevelopmentAuthRequest struct {
+	Organization  string
+	ClientID      string
+	AdminUser     string
+	AdminPassword string
+}
+
+// FlowPreparationRequest prepares resources that must exist before the Flow pod.
+type FlowPreparationRequest struct {
+	SourcePath string
+	ChartPath  string
+	ValuesPath string
+}
+
+// SiteAgentPreparationRequest prepares stable site identity and certificates.
+type SiteAgentPreparationRequest struct {
+	SourcePath        string
+	ChartPath         string
+	ValuesPath        string
+	PrerequisitesPath string
+	SiteUUID          string
+	SiteName          string
+	Organization      string
+}
+
+// SiteAgentPreparationResult contains the stable site UUID used by the chart.
+type SiteAgentPreparationResult struct {
+	SiteUUID string
+}
+
+// ChartRequest installs or upgrades one independently packaged NICo component.
+type ChartRequest struct {
+	Name               string
+	ChartPath          string
+	Namespace          string
+	Version            string
+	ValuesPath         string
+	Values             map[string]any
+	RequiredNamespaces []string
+	Wait               bool
+	WaitJobs           bool
+	TimeoutSeconds     int
+}
+
+// RESTRequest installs REST while sourcing its database credentials securely.
+type RESTRequest struct {
+	ChartRequest
+	DirectPodEndpoints bool
+}
+
+// RESTEndpointForwardRequest describes loopback-only Kubernetes service
+// forwards created on the remote NICo host for DANTE's Visualizer proxy.
+type RESTEndpointForwardRequest struct {
+	RESTPort            int
+	RESTNamespace       string
+	RESTService         string
+	RESTServicePort     int
+	TemporalPort        int
+	TemporalNamespace   string
+	TemporalService     string
+	TemporalServicePort int
+	KeycloakPort        int
+	KeycloakNamespace   string
+	KeycloakService     string
+	KeycloakServicePort int
+	KeycloakEnabled     bool
+}
+
+// KubernetesStatusProxyRequest describes the Spark-loopback-only Kubernetes
+// API proxy used by the NICo UI for workload status.
+type KubernetesStatusProxyRequest struct {
+	Port int
+}
+
+// FlowRequest installs Flow with optional pod-level endpoints for constrained labs.
+type FlowRequest struct {
+	ChartRequest
+	DirectPodEndpoints bool
+}
+
+// OpenAPIRequest serves the checked-in NICo REST OpenAPI specification through Swagger UI.
+type OpenAPIRequest struct {
+	SourcePath    string
+	SpecPath      string
+	ContainerName string
+	Image         string
+	BindHost      string
+	Port          int
+}
+
+// OpenAPIResult describes the remote Swagger UI container and endpoint.
+type OpenAPIResult struct {
+	ContainerName string `yaml:"container_name"`
+	Endpoint      string `yaml:"endpoint"`
+	SpecPath      string `yaml:"spec_path"`
+}
+
+// PhaseResult records stable deployment information for downstream tasks.
+type PhaseResult struct {
+	Phase      string `yaml:"phase"`
+	Release    string `yaml:"release"`
+	Namespace  string `yaml:"namespace"`
+	ChartPath  string `yaml:"chart_path"`
+	ValuesPath string `yaml:"values_path"`
+	Managed    bool   `yaml:"managed"`
+}
+
+// DestroyReleaseRequest removes one independently packaged NICo component.
+type DestroyReleaseRequest struct {
+	Phase              string
+	Release            string
+	Namespace          string
+	DeleteNamespace    bool
+	WaitTimeoutSeconds int
+	Confirm            bool
+}
+
+// DestroyRESTRequest removes the REST, Temporal, and Keycloak application layer.
+type DestroyRESTRequest struct {
+	SourcePath         string
+	WaitTimeoutSeconds int
+	Confirm            bool
+}
+
+// DestroyPrerequisitesRequest runs the authoritative NICo prerequisite cleanup.
+type DestroyPrerequisitesRequest struct {
+	SourcePath string
+	Confirm    bool
+}
+
+// DestroyPhaseResult records a completed destructive lifecycle phase.
+type DestroyPhaseResult struct {
+	Phase            string `yaml:"phase"`
+	Release          string `yaml:"release"`
+	Namespace        string `yaml:"namespace"`
+	Removed          bool   `yaml:"removed"`
+	NamespaceRemoved bool   `yaml:"namespace_removed"`
+}
+
+// NamespaceCheck declares a namespace that must contain running NICo pods.
+type NamespaceCheck struct {
+	Name     string
+	Required bool
+}
+
+// ValidationRequest describes the cluster-level NICo health gates.
+type ValidationRequest struct {
+	Namespaces       []NamespaceCheck
+	StabilitySeconds int
+}
+
+// NamespaceResult is a stable validation summary for one namespace.
+type NamespaceResult struct {
+	Name          string `yaml:"name"`
+	PodCount      int    `yaml:"pod_count"`
+	ReadyPodCount int    `yaml:"ready_pod_count"`
+	Passed        bool   `yaml:"passed"`
+	Message       string `yaml:"message"`
+}
+
+// ValidationResult summarizes all requested NICo validation gates.
+type ValidationResult struct {
+	Passed     bool              `yaml:"passed"`
+	Namespaces []NamespaceResult `yaml:"namespaces"`
+}

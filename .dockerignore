@@ -7,6 +7,7 @@
 !/**/Justfiles
 !/**/.Just
 !/src/report-visualizer
+!/src/dsx/nico-ui
 !/src/web-client
 !/src/udprouter
 !/docs

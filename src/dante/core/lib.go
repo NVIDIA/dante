@@ -125,6 +125,8 @@ func startWorkflowEngine(c tasks.WorkflowConfig) (chan<- WorkflowEngineCommand, 
 			OpenClawProxy: c.Global.Visualizer.OpenClawProxy,
 			HermesProxy:   c.Global.Visualizer.HermesProxy,
 			OpenAPIProxy:  c.Global.Visualizer.OpenAPIProxy,
+			NICoUI:        c.Global.Visualizer.NICoUI,
+			NICoK8sProxy:  c.Global.Visualizer.NICoK8sProxy,
 			NICoRESTProxy: c.Global.Visualizer.NICoRESTProxy,
 			TemporalProxy: c.Global.Visualizer.TemporalProxy,
 			KeycloakProxy: c.Global.Visualizer.KeycloakProxy,
@@ -145,6 +147,14 @@ func startWorkflowEngine(c tasks.WorkflowConfig) (chan<- WorkflowEngineCommand, 
 			log.Fatal(err)
 		}
 		go svr.Listen()
+		nicoUI := report_visualizer.NormalizeNICoUIConfig(c.Global.Visualizer.NICoUI)
+		if nicoUI.Enabled != nil && *nicoUI.Enabled {
+			log.LogGlobalLink(log.Link{
+				Name:        "NICo UI",
+				URL:         report_visualizer.NICoUIURL(c),
+				Description: "Incubating NICo operations UI backed by NICo APIs",
+			})
+		}
 	}
 	if *c.Global.Streamer.Enabled {
 		svr, err := streamer.NewServer(streamer.Config{

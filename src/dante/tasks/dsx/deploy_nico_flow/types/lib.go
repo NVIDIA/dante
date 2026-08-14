@@ -3,7 +3,7 @@
 
 package deploy_nico_flow
 
-import shared "github.com/nvidia/dante/src/dante/tasks/dsx/nico_types"
+import shared "github.com/nvidia/dante/src/dante/pkg/dsx/nico/release/types"
 
 // Config prepares Flow certificates and credentials before installing Flow.
 type Config struct {

@@ -6,13 +6,13 @@ package deploy_nico_openapi
 import (
 	"fmt"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/log"
-	"github.com/nvidia/dante/src/dante/pkg/nico"
 	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_openapi/types"
-	"github.com/nvidia/dante/src/dante/tasks/dsx/nico_remote"
 )
 
 const (
@@ -43,7 +43,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if proxyConf.Enabled == nil || !*proxyConf.Enabled {
 		return r, fmt.Errorf("%s requires global.visualizer.openapi_proxy.enabled: true", TaskName)
 	}
-	sshClient, closeSSH, err := nico_remote.Connect(t.workflowConf, TaskName)
+	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
 		return r, err
 	}
@@ -58,10 +58,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 
-	forward, err := dante_ssh.StartLocalForward(sshClient, dante_ssh.LocalForwardRequest{
-		LocalHost: proxyConf.LocalHost, LocalPort: proxyConf.LocalPort,
-		RemoteHost: t.conf.RemoteHost, RemotePort: t.conf.RemotePort,
-	})
+	clientFactory := func() (dante_ssh.Client, error) {
+		reconnected, _, reconnectErr := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName+"-forward-reconnect")
+		return reconnected, reconnectErr
+	}
+	forward, err := dante_ssh.StartLocalForward(sshClient, nicoOpenAPIForwardRequest(proxyConf, t.conf, clientFactory))
 	if err != nil {
 		_, _ = client.DestroyOpenAPI(deployed.ContainerName)
 		closeSSH()
@@ -82,4 +83,12 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		SpecPath:       deployed.SpecPath,
 	}
 	return r, nil
+}
+
+func nicoOpenAPIForwardRequest(proxyConf tasks.VisualizerHTTPProxyConfig, conf types.Config, clientFactory func() (dante_ssh.Client, error)) dante_ssh.LocalForwardRequest {
+	return dante_ssh.LocalForwardRequest{
+		LocalHost: proxyConf.LocalHost, LocalPort: proxyConf.LocalPort,
+		RemoteHost: conf.RemoteHost, RemotePort: conf.RemotePort,
+		ClientFactory: clientFactory,
+	}
 }

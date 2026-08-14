@@ -13,6 +13,18 @@ and `NICo Keycloak` in the Visualizer **Links** section. The Kubernetes services
 remain ClusterIP-only; only the Visualizer port needs to be published from the
 DANTE container.
 
+When `global.visualizer.nico_ui.development_auth.enabled` is true, this task
+configures organization-scoped roles for the development service account
+through Keycloak's supported administration interface and aligns NICo REST's
+trusted issuer with the private DANTE forward. The Visualizer obtains and
+refreshes the bearer token server-side. It never exposes the client secret or
+JWT to browser JavaScript, and all UI resource access remains on NICo REST.
+
+When `global.visualizer.nico_ui` enables Kubernetes status, this task also
+starts the restricted Kubernetes API proxy on Spark and its private SSH
+forward. The NICo UI itself is embedded in and served by the Visualizer at
+`/nico-ui/`; this task does not copy UI assets to Spark or run a UI container.
+
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |
@@ -47,6 +59,23 @@ DANTE container.
 ```yaml
 global:
   visualizer:
+    nico_ui:
+      enabled: true
+      path: /nico-ui/
+      data_mode: live
+      organization: test-org
+      nico_api_base_path: /proxy/nico-rest/
+      development_auth:
+        enabled: true
+        client_id: ncx-service
+        client_secret: nico-local-secret
+      kubernetes_status: true
+      kubernetes_api_base_path: /proxy/nico-k8s/
+    nico_kubernetes_proxy:
+      enabled: true
+      path: /proxy/nico-k8s/
+      local_host: 127.0.0.1
+      local_port: 18001
     nico_rest_proxy:
       enabled: true
       path: /proxy/nico-rest/
@@ -66,7 +95,7 @@ global:
 tasks:
   deploy-nico-rest:
     values_path: ./site/nico-rest.yaml
-    keycloak_enabled: false
+    keycloak_enabled: true
     direct_pod_endpoints: true
     rest_service_namespace: nico-rest
     rest_service_name: nico-rest-api
@@ -83,5 +112,6 @@ tasks:
     timeout_seconds: 900
 ```
 
-`destroy-nico-rest` stops the DANTE-owned Spark port-forward processes before
-removing the REST, Temporal, and Keycloak platform resources.
+`destroy-nico-rest` stops the DANTE-owned Spark port-forward processes and the
+restricted Kubernetes status proxy before removing the REST, Temporal, and
+Keycloak platform resources.

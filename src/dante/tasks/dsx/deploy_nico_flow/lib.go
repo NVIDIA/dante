@@ -6,12 +6,12 @@ package deploy_nico_flow
 import (
 	"path/filepath"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
+	shared "github.com/nvidia/dante/src/dante/pkg/dsx/nico/release"
 	"github.com/nvidia/dante/src/dante/pkg/log"
-	"github.com/nvidia/dante/src/dante/pkg/nico"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_flow/types"
-	shared "github.com/nvidia/dante/src/dante/tasks/dsx/nico_chart"
-	"github.com/nvidia/dante/src/dante/tasks/dsx/nico_remote"
 )
 
 const (
@@ -48,7 +48,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	conf := t.conf
 	conf.Config.ValuesPath = values
-	sshClient, closeSSH, err := nico_remote.Connect(t.workflowConf, TaskName)
+	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
 		return r, err
 	}

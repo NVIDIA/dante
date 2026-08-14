@@ -96,18 +96,18 @@ Regenerate and verify it from the Dante repository root with:
 
 ```bash
 cd src/dante
-go run ./pkg/nico/openapi_mock/cmd/generate \
+go run ./pkg/dsx/nico/openapi_mock/cmd/generate \
   --spec /path/to/infra-controller/rest-api/openapi/spec.yaml \
-  --output pkg/nico/openapi_mock/assets/mock-fixtures.json
+  --output pkg/dsx/nico/openapi_mock/assets/mock-fixtures.json
 
-go run ./pkg/nico/openapi_mock/cmd/generate \
+go run ./pkg/dsx/nico/openapi_mock/cmd/generate \
   --spec /path/to/infra-controller/rest-api/openapi/spec.yaml \
-  --output pkg/nico/openapi_mock/assets/mock-fixtures.json \
+  --output pkg/dsx/nico/openapi_mock/assets/mock-fixtures.json \
   --check
 ```
 
 Keep hand-curated demo data small and reviewable in
-`src/dante/pkg/nico/openapi_mock/assets/mock-overrides.json`. An override uses
+`src/dante/pkg/dsx/nico/openapi_mock/assets/mock-overrides.json`. An override uses
 an existing `operationId` as its key and may replace fields such as `body`,
 `status`, or `headers`:
 

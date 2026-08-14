@@ -3,7 +3,7 @@
 
 package deploy_nico_core
 
-import shared "github.com/nvidia/dante/src/dante/tasks/dsx/nico_types"
+import shared "github.com/nvidia/dante/src/dante/pkg/dsx/nico/release/types"
 
 type Config = shared.Config
 type Result = shared.Result

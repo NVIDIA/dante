@@ -96,7 +96,7 @@ The same scenario and seed produce the same primary identifiers. Inserts use
 conflict handling, so repeated requests are stable and do not create duplicate
 primary-key records. The task is additive and does not remove unrelated data.
 To customize individual records beyond the scale controls, edit the focused SQL
-fixture builders in `src/dante/pkg/nico/mock_aifactory.go` and update their
+fixture builders in `src/dante/pkg/dsx/nico/mock_aifactory.go` and update their
 tests.
 
 The row count in the result is the deterministic intended fixture count, not a

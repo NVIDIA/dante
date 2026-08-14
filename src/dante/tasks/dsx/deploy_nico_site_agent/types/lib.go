@@ -3,7 +3,7 @@
 
 package deploy_nico_site_agent
 
-import shared "github.com/nvidia/dante/src/dante/tasks/dsx/nico_types"
+import shared "github.com/nvidia/dante/src/dante/pkg/dsx/nico/release/types"
 
 // Config prepares the stable site identity and certificates before installation.
 type Config struct {

@@ -23,7 +23,7 @@ live observability, and run reports to NICo's unified REST, workflow, Core, and
 site-control services; their host-cluster dependencies; DPF-based BlueField DPU
 operations; and the managed compute, DPU, and fabric infrastructure.
 
-[![DANTE DSX NICo workflow architecture](docs/pages/docs/assets/dante_dsx_nico_workflow.jpeg)](docs/examples/NICO_SPARK_WORKSPACE.md)
+[![DANTE DSX NICo workflow architecture](docs/pages/docs/assets/dante_dsx_nico_workflow.jpeg)](docs/examples/dsx/NICO_SPARK_WORKSPACE.md)
 
 ### NemoClaw: End-to-End Operationalization
 

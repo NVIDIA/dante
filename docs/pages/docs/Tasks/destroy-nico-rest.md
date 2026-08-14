@@ -1,6 +1,9 @@
 # destroy-nico-rest
 
-Uninstalls the NICo REST and Temporal releases, performs the repository's optional Keycloak cleanup, and removes their namespaces.
+Stops DANTE-owned REST endpoint forwards and the restricted Kubernetes status
+proxy, uninstalls the NICo REST and Temporal releases, performs the repository's
+optional Keycloak cleanup, and removes their namespaces. The embedded NICo UI
+requires no separate cleanup because it is served by the Visualizer process.
 
 ## Parameters
 

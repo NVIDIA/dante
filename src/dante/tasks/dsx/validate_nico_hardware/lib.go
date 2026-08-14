@@ -6,10 +6,10 @@ package validate_nico_hardware
 import (
 	"fmt"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	"github.com/nvidia/dante/src/dante/pkg/log"
-	"github.com/nvidia/dante/src/dante/pkg/nico_lab"
 	"github.com/nvidia/dante/src/dante/tasks"
-	"github.com/nvidia/dante/src/dante/tasks/dsx/nico_remote"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware/types"
 )
 
@@ -39,7 +39,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	for _, check := range t.conf.Checks {
 		checks = append(checks, nico_lab.HardwareCheck{Name: check.Name, Address: check.Address, Timeout: check.TimeoutSeconds})
 	}
-	sshClient, closeSSH, err := nico_remote.Connect(t.workflowConf, TaskName)
+	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
 		return r, err
 	}

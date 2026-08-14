@@ -3,7 +3,7 @@
 
 package deploy_nico_rest
 
-import shared "github.com/nvidia/dante/src/dante/tasks/dsx/nico_types"
+import shared "github.com/nvidia/dante/src/dante/pkg/dsx/nico/release/types"
 
 // Config installs the REST platform dependencies and REST umbrella release.
 type Config struct {

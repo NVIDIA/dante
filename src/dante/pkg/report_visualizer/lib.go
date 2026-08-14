@@ -90,6 +90,8 @@ type Config struct {
 	OpenClawProxy tasks.VisualizerOpenClawProxyConfig `helptext:"OpenClaw dashboard reverse proxy configuration"`
 	HermesProxy   tasks.VisualizerHermesProxyConfig   `helptext:"NemoHermes dashboard reverse proxy configuration"`
 	OpenAPIProxy  tasks.VisualizerHTTPProxyConfig     `helptext:"NICo OpenAPI Swagger UI reverse proxy configuration"`
+	NICoUI        tasks.VisualizerNICoUIConfig        `helptext:"Embedded NICo UI configuration"`
+	NICoK8sProxy  tasks.VisualizerHTTPProxyConfig     `helptext:"NICo Kubernetes status reverse proxy configuration"`
 	NICoRESTProxy tasks.VisualizerHTTPProxyConfig     `helptext:"NICo REST API reverse proxy configuration"`
 	TemporalProxy tasks.VisualizerHTTPProxyConfig     `helptext:"NICo Temporal UI reverse proxy configuration"`
 	KeycloakProxy tasks.VisualizerHTTPProxyConfig     `helptext:"NICo Keycloak reverse proxy configuration"`
@@ -168,15 +170,36 @@ func NewServer(conf Config) (Server, error) {
 	if openAPIProxy.Enabled != nil && *openAPIProxy.Enabled {
 		registerHTTPProxyHandler(m, openAPIProxy, "NICo OpenAPI")
 	}
+	nicoUI := NormalizeNICoUIConfig(conf.NICoUI)
+	nicoK8sProxy := NormalizeNICoKubernetesProxyConfig(conf.NICoK8sProxy)
 	nicoRESTProxy := NormalizeNICoRESTProxyConfig(conf.NICoRESTProxy)
+	keycloakProxy := NormalizeKeycloakProxyConfig(conf.KeycloakProxy)
+	developmentTokens, err := newKeycloakDevelopmentTokenProvider(nicoUI.DevelopmentAuth, keycloakProxy)
+	if err != nil {
+		return Server{}, err
+	}
+	if nicoUI.Enabled != nil && *nicoUI.Enabled {
+		if err := validateNICoUIConfig(nicoUI); err != nil {
+			return Server{}, err
+		}
+		if nicoUI.DataMode != "mock" && (nicoRESTProxy.Enabled == nil || !*nicoRESTProxy.Enabled) {
+			return Server{}, fmt.Errorf("embedded NICo UI live mode requires the NICo REST proxy")
+		}
+		if nicoUI.KubernetesStatus != nil && *nicoUI.KubernetesStatus && (nicoK8sProxy.Enabled == nil || !*nicoK8sProxy.Enabled) {
+			return Server{}, fmt.Errorf("embedded NICo UI Kubernetes status requires the NICo Kubernetes proxy")
+		}
+		registerNICoUIHandlers(m, nicoUI)
+	}
+	if nicoK8sProxy.Enabled != nil && *nicoK8sProxy.Enabled {
+		registerNICoKubernetesProxyHandler(m, nicoK8sProxy)
+	}
 	if nicoRESTProxy.Enabled != nil && *nicoRESTProxy.Enabled {
-		registerHTTPProxyHandler(m, nicoRESTProxy, "NICo REST API")
+		registerNICoRESTProxyHandler(m, nicoRESTProxy, developmentTokens)
 	}
 	temporalProxy := NormalizeTemporalProxyConfig(conf.TemporalProxy)
 	if temporalProxy.Enabled != nil && *temporalProxy.Enabled {
 		registerHTTPProxyHandler(m, temporalProxy, "NICo Temporal UI")
 	}
-	keycloakProxy := NormalizeKeycloakProxyConfig(conf.KeycloakProxy)
 	if keycloakProxy.Enabled != nil && *keycloakProxy.Enabled {
 		registerHTTPProxyHandler(m, keycloakProxy, "NICo Keycloak")
 	}

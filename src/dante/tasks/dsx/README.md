@@ -48,7 +48,7 @@ usable so it can produce its own timing, logs, and report.
 The matching task documentation is under
 [`docs/pages/docs/Tasks`](../../../../docs/pages/docs/Tasks). The canonical
 deploy, destroy, and combined MicroK8s Spark templates are under
-[`docs/examples`](../../../../docs/examples).
+[`docs/examples/dsx`](../../../../docs/examples/dsx).
 
 ## Build scope
 
@@ -394,7 +394,7 @@ templates:
 
 ```bash
 mkdir -p /path/to/nico-workspace
-cp docs/examples/dante-{deploy-,destroy-,}nico-microk8s-spark.yaml /path/to/nico-workspace/
+cp docs/examples/dsx/dante-{deploy-,destroy-,}nico-microk8s-spark.yaml /path/to/nico-workspace/
 ```
 
 The workspace must keep those three names and must not create a second
@@ -498,6 +498,6 @@ for later viewing. With `block_on_exit: always`, the workflow container keeps
 the live Visualizer available after completion until the operator presses
 `Ctrl+C`; Docker then removes it because the command uses `--rm`.
 
-The task implementation uses the internal `pkg/nico_lab` client for Docker,
+The task implementation uses the internal `pkg/dsx/nico_lab` client for Docker,
 Make, K3s, filesystem, HTTP, and network operations. Dry-run mode records
 planned external commands without executing them.

@@ -14,7 +14,7 @@ import (
 )
 
 func TestCanonicalNicoMicrok8sSparkExamples(t *testing.T) {
-	examplesDir := filepath.Clean(filepath.Join("..", "..", "..", "..", "docs", "examples"))
+	examplesDir := filepath.Clean(filepath.Join("..", "..", "..", "..", "docs", "examples", "dsx"))
 	expected := map[string]string{
 		"dante-deploy-nico-microk8s-spark.yaml":  "deploy-nico-microk8s-spark",
 		"dante-destroy-nico-microk8s-spark.yaml": "destroy-nico-microk8s-spark",
