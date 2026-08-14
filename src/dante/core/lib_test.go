@@ -278,6 +278,7 @@ func TestExecuteTasksResumesFromWorkflowCursor(t *testing.T) {
 	assert.Equal(t, cursor.LastSuccessfulIndex, 0)
 	assert.Equal(t, cursor.NextTaskIndex, 1)
 	assert.Equal(t, cursor.NextTask, failingTask)
+	assert.DeepEqual(t, cursor.TaskCompletions, []string{"success", "", ""})
 
 	failSecondTask = false
 	ran = []string{}
@@ -292,6 +293,7 @@ func TestExecuteTasksResumesFromWorkflowCursor(t *testing.T) {
 	assert.Equal(t, cursor.Status, "completed")
 	assert.Equal(t, cursor.LastSuccessfulIndex, 2)
 	assert.Equal(t, cursor.NextTaskIndex, 3)
+	assert.DeepEqual(t, cursor.TaskCompletions, []string{"success", "success", "success"})
 }
 
 func TestExecuteTasksResumeCursorUsesTaskIndexForRepeatedTasks(t *testing.T) {

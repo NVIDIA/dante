@@ -29,6 +29,9 @@ func ConfigureExec(c tasks.WorkflowConfig) {
 	uuid.SetExecutionMode(DefaultExecMode)
 	log.Info(fmt.Sprintf("Using exec mode '%s'", DefaultExecMode))
 	DefaultRecordFile = c.Global.ExecutionFile
+	if c.Global.DryRunActionLogEnabled != nil && !*c.Global.DryRunActionLogEnabled {
+		DefaultRecordFile = ""
+	}
 	// String masking sources are added in a later feature branch.
 	stringsToMask = nil
 	stringsToTrimFromLog = make([]string, 0, 2)

@@ -28,6 +28,7 @@ import type { VisualizerTheme } from "./theme.ts";
 import { buildTaskOccurrences, taskOccurrenceMatchesReport } from "./taskOccurrences.ts";
 
 const TASK_REPORT_FETCH_ERROR = "failed to fetch task report";
+const ANALYSIS_REFETCH_INTERVAL_MS = 15 * 1000;
 const EMPTY_ENGINE_STATS: DanteEngineStats = {
   executedWorkflows: [],
   status: "unknown",
@@ -64,6 +65,7 @@ function DanteReportVisualizer(props: AppProps) {
   const [analysisManifestReportID, setAnalysisManifestReportID] =
     useState<string | null>(null);
   const [analysisManifestLoading, setAnalysisManifestLoading] = useState(false);
+  const [analysisRefetchKey, setAnalysisRefetchKey] = useState<string>("");
 
   const [selectedTask, selectTask] = useState<string>("");
 
@@ -111,6 +113,16 @@ function DanteReportVisualizer(props: AppProps) {
     }, 2 * 1000);
   }, [refetchKey]);
 
+  // Analysis is a generated artifact rather than live task output. Poll it less
+  // frequently and keep the current manifest mounted while checking for an
+  // updated one so the embedded report does not flash and reload every 2 seconds.
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      setAnalysisRefetchKey(uuidv4());
+    }, ANALYSIS_REFETCH_INTERVAL_MS);
+    return () => clearTimeout(timeout);
+  }, [analysisRefetchKey]);
+
   useEffect(() => {
     fetchWorkspaceReports(
       (reports) => {
@@ -143,7 +155,6 @@ function DanteReportVisualizer(props: AppProps) {
     const reportID = selectedWorkspaceReport;
     let ignore = false;
 
-    setAnalysisManifest(null);
     setAnalysisManifestReportID(reportID);
     setAnalysisManifestLoading(true);
     fetchAnalysisManifest(
@@ -180,7 +191,7 @@ function DanteReportVisualizer(props: AppProps) {
       ignore = true;
     };
   }, [
-    refetchKey,
+    analysisRefetchKey,
     selectedWorkspaceReport,
     viewType,
   ]);
@@ -359,6 +370,7 @@ function DanteReportVisualizer(props: AppProps) {
 
 function preferredWorkspaceReport(reports: WorkspaceReport[]): WorkspaceReport | null {
   return (
+    reports.find((report) => report.current) ??
     reports.find((report) => report.latest) ??
     reports.find((report) => report.hasLog || report.hasStats || report.hasAnalysis) ??
     reports[0] ??

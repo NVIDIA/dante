@@ -126,6 +126,7 @@ export type WorkspaceReport = {
   hasStats: boolean;
   hasAnalysis: boolean;
   latest: boolean;
+  current: boolean;
 };
 
 export type WorkspaceReportAnalysisManifest = {

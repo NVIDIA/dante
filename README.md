@@ -15,6 +15,16 @@ failure triage, log collection, reporting, and debugging.
 
 ## Featured Workflow Architectures
 
+### NICo: Bare-Metal Infrastructure Lifecycle
+
+DANTE provides the repeatable workflow spine for deploying and operating
+NVIDIA Infra Controller (NICo). The workflow connects typed lifecycle tasks,
+live observability, and run reports to NICo's unified REST, workflow, Core, and
+site-control services; their host-cluster dependencies; DPF-based BlueField DPU
+operations; and the managed compute, DPU, and fabric infrastructure.
+
+[![DANTE DSX NICo workflow architecture](docs/pages/docs/assets/dante_dsx_nico_workflow.jpeg)](docs/examples/dsx/NICO_SPARK_WORKSPACE.md)
+
 ### NemoClaw: End-to-End Operationalization
 
 DANTE provides a repeatable lifecycle for provisioning, deploying, validating,
@@ -83,13 +93,37 @@ docker build --progress=plain -t dante-local-run -f Dockerfile.dante .
 Verify the command-line interface:
 
 ```bash
-docker run --rm \
-  -e DANTE_GLOBAL_BLOCKONEXIT=never \
-  dante-local-run --help
+docker run --rm dante-local-run --help
 ```
 
-Workflows use a workspace directory containing a DANTE YAML configuration.
-Continue with the
+Workflows use a workspace directory containing a DANTE YAML configuration and
+any environment file required by that workflow. For example, run the complete
+NICo deployment workflow for a generated Spark workspace with:
+
+```bash
+WORKSPACE="$HOME/nico_workspace_spark1"
+
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute \
+  --workspace /workspace \
+  --config dante-deploy-nico-microk8s-spark.yaml \
+  --workflow deploy-nico-microk8s-spark
+```
+
+Open <http://127.0.0.1:8888> to follow tasks while the workflow runs and to
+inspect the final report. The container remains active after workflow
+completion because the workspace YAML sets `global.block_on_exit: always`;
+press `Ctrl+C` to stop it. The `--rm` option then removes the stopped container
+automatically. Visualizer enablement, bind address, and port are also defined in
+the YAML; Docker only publishes that configured container port to the host.
+
+The workspace must contain the named configuration and a `.env` file with the
+credentials required by the target. Continue with the
 [workflow reference](docs/pages/docs/Using%20Dante/workflow-reference.md) or
 the [NemoClaw deployment guide](docs/pages/docs/Tasks/deploy-nemoclaw.md).
 

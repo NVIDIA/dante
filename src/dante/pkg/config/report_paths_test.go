@@ -14,6 +14,7 @@ import (
 
 	report_generator "github.com/nvidia/dante/src/dante/pkg/report_generator/types"
 	"github.com/nvidia/dante/src/dante/tasks"
+	export_nico_kubeconfig "github.com/nvidia/dante/src/dante/tasks/dsx/export_nico_kubeconfig/types"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy/types"
 )
 
@@ -128,7 +129,7 @@ func TestResolveReportPathsConfiguredSuffix(t *testing.T) {
 	defer os.RemoveAll(workspaceDir)
 
 	timestamp := time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)
-	const suffix = "fixed-suffix"
+	const suffix = "08tbk0oal269avs4"
 
 	conf := tasks.WorkflowConfig{
 		Global: tasks.GlobalConfig{
@@ -153,6 +154,47 @@ func TestResolveReportPathsConfiguredSuffix(t *testing.T) {
 	dir2 := filepath.Dir(conf2.Tasks.Dummy.OutputFile)
 	assert.Equal(t, dir1, dir2, "Configured suffix should make report dir stable across runs")
 	assert.Assert(t, strings.HasSuffix(dir1, "-"+suffix), "Report dir should end with configured suffix")
+}
+
+func TestResolveReportPathsPlacesNicoKubeconfigInRunDirectory(t *testing.T) {
+	workspaceDir := t.TempDir()
+	timestamp := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	conf := tasks.WorkflowConfig{
+		Global: tasks.GlobalConfig{
+			WorkspaceDir: workspaceDir,
+			Reporter: report_generator.Config{
+				Suffix: "08tbk0oal269avs4",
+			},
+		},
+		Tasks: tasks.TasksConfig{
+			ExportNicoKubeconfig: export_nico_kubeconfig.Config{
+				OutputPath: "kubeconfig/nico-microk8s-spark.yaml",
+			},
+		},
+	}
+
+	got, err := conf.ResolveReportPaths(timestamp)
+	assert.NilError(t, err)
+	assert.Equal(
+		t,
+		got.Tasks.ExportNicoKubeconfig.OutputPath,
+		filepath.Join(workspaceDir, "reports", "2025-01-01_00-00-00-08tbk0oal269avs4", "kubeconfig", "nico-microk8s-spark.yaml"),
+	)
+}
+
+func TestResolveReportPathsRejectsNonCanonicalSuffix(t *testing.T) {
+	workspaceDir := t.TempDir()
+	conf := tasks.WorkflowConfig{
+		Global: tasks.GlobalConfig{
+			WorkspaceDir: workspaceDir,
+			Reporter: report_generator.Config{
+				Suffix: "0000-arm64-regenerate",
+			},
+		},
+	}
+
+	_, err := conf.ResolveReportPaths(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	assert.ErrorContains(t, err, "exactly 16 lowercase ASCII letters or digits")
 }
 
 func TestResolveReportPathsResumeUsesLatestReportDirectory(t *testing.T) {

@@ -9,6 +9,8 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -122,6 +124,12 @@ func startWorkflowEngine(c tasks.WorkflowConfig) (chan<- WorkflowEngineCommand, 
 
 			OpenClawProxy: c.Global.Visualizer.OpenClawProxy,
 			HermesProxy:   c.Global.Visualizer.HermesProxy,
+			OpenAPIProxy:  c.Global.Visualizer.OpenAPIProxy,
+			NICoUI:        c.Global.Visualizer.NICoUI,
+			NICoK8sProxy:  c.Global.Visualizer.NICoK8sProxy,
+			NICoRESTProxy: c.Global.Visualizer.NICoRESTProxy,
+			TemporalProxy: c.Global.Visualizer.TemporalProxy,
+			KeycloakProxy: c.Global.Visualizer.KeycloakProxy,
 
 			RunTasksCallback: func(ss []string) {
 				pipes.commandsIn <- WorkflowEngineCommand{
@@ -139,6 +147,14 @@ func startWorkflowEngine(c tasks.WorkflowConfig) (chan<- WorkflowEngineCommand, 
 			log.Fatal(err)
 		}
 		go svr.Listen()
+		nicoUI := report_visualizer.NormalizeNICoUIConfig(c.Global.Visualizer.NICoUI)
+		if nicoUI.Enabled != nil && *nicoUI.Enabled {
+			log.LogGlobalLink(log.Link{
+				Name:        "NICo UI",
+				URL:         report_visualizer.NICoUIURL(c),
+				Description: "Incubating NICo operations UI backed by NICo APIs",
+			})
+		}
 	}
 	if *c.Global.Streamer.Enabled {
 		svr, err := streamer.NewServer(streamer.Config{
@@ -267,6 +283,17 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 	}
 	resumeStartIndex := cursorState.resumeStartIndex()
 	if c.Resume {
+		logFile := filepath.Join(c.Global.Reporter.File.Directory, "log.json")
+		if c.Global.Reporter.File.Directory == "" {
+			logFile = filepath.Join(c.ReportDir, "engine", "log.json")
+		}
+		if content, readErr := os.ReadFile(logFile); readErr == nil {
+			if mergeErr := log.MergeReport(content); mergeErr != nil {
+				return r, fmt.Errorf("failed to restore report log for resume: %w", mergeErr)
+			}
+		} else if !stderrors.Is(readErr, os.ErrNotExist) {
+			return r, fmt.Errorf("failed to read report log for resume: %w", readErr)
+		}
 		log.Notice(fmt.Sprintf("Resume enabled; using report directory %s", c.ReportDir))
 		if cursorState.enabled {
 			if resumeStartIndex >= len(tasksList) {
@@ -290,12 +317,21 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 	for index, runnable := range tasksList {
 		t := runnable.task
 		name := t.GetName()
+		log.SetTaskContext(name, 0)
 		if c.Resume && index < resumeStartIndex {
-			log.Notice(fmt.Sprintf("Skipping task %s because workflow cursor already passed index %d", name, index))
-			publishTaskSkip(c.WorkflowName, name, "resume cursor")
+			if cursorState.completedState(index) == "skipped" {
+				log.Notice(fmt.Sprintf("Skipping task %s because workflow cursor recorded it as skipped", name))
+				publishTaskSkip(c.WorkflowName, name, "resume cursor recorded skipped")
+			} else {
+				log.Notice(fmt.Sprintf("Task %s completed successfully in 0s (restored from workflow cursor)", name))
+				tasklifecycle.Publish(name, tasklifecycle.State{
+					State:        "success",
+					Status:       "success",
+					WorkflowName: c.WorkflowName,
+				})
+			}
 			continue
 		}
-		log.SetTaskContext(name, 0)
 		log.Notice(fmt.Sprintf("Running task %s", name))
 
 		controlConfig := c.GetTaskControlConfig(name)

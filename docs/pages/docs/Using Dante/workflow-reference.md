@@ -57,6 +57,7 @@ The `global` section contains configuration that applies to the entire workflow 
 | `logging.structured` | boolean | `null` | Enable structured logging. If not set, auto-detects strategy |
 | `logging.stream_capture_max_bytes` | integer | `1048576` | Maximum stdout/stderr bytes retained in `log.json` per task attempt |
 | `exec_mode` | string | `standard` | Execution mode. Valid values: `standard`, `dry-run`, `record` |
+| `dry_run_action_log_enabled` | boolean | `true` | Write the standalone dry-run JSONL action artifact. Set `false` when the run report is the sole required record |
 | `block_on_exit` | string | `""` | Whether to block when workflow ends. Options: `never`, `always`, or check web ports |
 | `defaults` | map | `{}` | Default values that can be inherited by task configurations |
 
@@ -74,6 +75,7 @@ global:
 
 ```yaml
 global:
+  block_on_exit: always
   visualizer:
     enabled: true                   # Enable the visualizer service
     host: "127.0.0.1"               # Host to bind the visualizer to
@@ -229,10 +231,18 @@ The `tasks` section contains configuration for individual tasks that can be exec
 | Agent Eval | `agent-eval` | Run deterministic task-efficacy scenarios against OpenClaw, Hermes, or direct provider endpoints |
 | AIPerf | `aiperf` | Benchmark OpenAI-compatible NemoClaw runtime endpoints and publish normalized metrics to the visualizer |
 | Archive NemoClaw Run | `archive-nemoclaw-run` | Create a self-contained NemoClaw run evidence bundle with completeness and redaction checks |
+| Configure NICo | `configure-nico` | Resolve and validate the unified NICo checkout and component values files |
 | Validate Nemo Deep Code | `validate-nemo-deep-code` | Validate NemoClaw's Deep Code Agent through the `dcode` CLI inside the OpenShell sandbox |
 | CSP Diff | `csp-diff` | Compare cloud service provider configurations |
 | Deploy Infrastructure | `setup-infra` | Deploy cloud infrastructure |
 | Deploy Kubernetes | `deploy-k8s` | Deploy Kubernetes clusters |
+| Deploy NICo Prerequisites | `deploy-nico-prerequisites` | Install or reuse common NICo cluster prerequisites |
+| Deploy NICo Core | `deploy-nico-core` | Install or upgrade the NICo Core Helm release |
+| Deploy NICo REST | `deploy-nico-rest` | Install or upgrade the NICo REST Helm release |
+| Deploy NICo Flow | `deploy-nico-flow` | Install or upgrade the NICo Flow Helm release |
+| Deploy NICo Site Agent | `deploy-nico-site-agent` | Install or upgrade the NICo site-agent Helm release |
+| Populate Mock AI Factory Data | `populate-mock-aifactory-data` | Seed deterministic demo resources across all NICo domain PostgreSQL databases |
+| Destroy Mock AI Factory Data | `destroy-mock-aifactory-data` | Remove the matching deterministic demo resources without deleting unrelated data |
 | Deploy OpenShell | `deploy-openshell` | Install OpenShell binaries where NemoClaw expects them |
 | Deploy NemoClaw | `deploy-nemoclaw` | Install NemoClaw on a DGX Spark or provisioned GPU VM over SSH |
 | Deploy NIM | `deploy-nim` | Run NVIDIA NIM as a Docker-hosted OpenAI-compatible local inference provider for OpenClaw |
@@ -252,6 +262,7 @@ The `tasks` section contains configuration for individual tasks that can be exec
 | Remove Infrastructure | `remove-infra` | Remove cloud infrastructure |
 | Deprovision NemoClaw VM | `deprovision-nemoclaw-vm` | Remove an AWS GPU VM created for NemoClaw |
 | Validate NemoClaw | `validate-nemoclaw` | Run Dante post-install validation independently from raw NemoClaw deploy |
+| Validate NICo | `validate-nico` | Validate NICo namespace presence and pod readiness |
 | Terraform Apply | `terraform-apply` | Apply Terraform configurations |
 | Terraform Destroy | `terraform-destroy` | Destroy Terraform-managed resources |
 | Test Streaming Network | `test-streaming-network` | Test network connectivity for streaming |
@@ -578,17 +589,61 @@ global:
       path: "/proxy/nemohermes/"
       local_host: "127.0.0.1"
       local_port: 19119
+    openapi_proxy:
+      enabled: true
+      path: "/proxy/nico-openapi/"
+      local_host: "127.0.0.1"
+      local_port: 8091
+    nico_ui:
+      enabled: true
+      path: "/nico-ui/"
+      data_mode: live
+      organization: test-org
+      nico_api_base_path: "/proxy/nico-rest/"
+      development_auth:
+        enabled: true
+        client_id: ncx-service
+        client_secret: nico-local-secret
+      kubernetes_status: true
+      kubernetes_api_base_path: "/proxy/nico-k8s/"
+    nico_kubernetes_proxy:
+      enabled: true
+      path: "/proxy/nico-k8s/"
+      local_host: "127.0.0.1"
+      local_port: 18001
+    nico_rest_proxy:
+      enabled: true
+      path: "/proxy/nico-rest/"
+      local_host: "127.0.0.1"
+      local_port: 18388
+    temporal_proxy:
+      enabled: true
+      path: "/proxy/nico-temporal/"
+      local_host: "127.0.0.1"
+      local_port: 18088
+    keycloak_proxy:
+      enabled: true
+      path: "/proxy/nico-keycloak/"
+      local_host: "127.0.0.1"
+      local_port: 18082
   streamer:
     port: 8080
     enabled: true
     host: "0.0.0.0"
 ```
 
-Then when you run the docker container, you can port-forward the ports you specified with the following commmand:
+Then when you run the Docker container, forward the configured ports and mount
+the workspace containing `dante.yaml`:
 
 ```bash
-# Specify ports to forward in your docker run command
-docker run -p 8888:8888 -p 8080:8080 
+WORKSPACE="$PWD"
+
+docker run --rm -it \
+  -p 8888:8888 \
+  -p 8080:8080 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace --config dante.yaml
 ```
 
 ## Running Dante with Workflow Files
@@ -626,7 +681,14 @@ By default, NemoClaw workflow runs create a new report directory. Passing
 `--resume` reuses the latest existing `reports/<run-id>/` directory in the
 workspace and resumes from its `workflow-cursor.json` state. The cursor records
 the last completed task index, the failed task index when a task fails, and the
-next task index to run.
+next task index to run. Resumed runs restore the existing action log and record
+terminal lifecycle states for tasks already passed by the cursor, so completed
+tasks do not appear pending in the report visualizer.
+
+The standalone `dante visualize` command serves existing reports without
+creating another run directory. Its workspace report selector orders canonical
+run IDs by timestamp, newest first, while keeping an explicitly selected
+historical report distinct from the actual latest report.
 
 ### Post-Run Analysis Artifacts
 
