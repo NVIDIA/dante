@@ -75,9 +75,9 @@ tasks:
     container_name: dante-nico-openapi
 
   checkout-nico-source:
-    repository: REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY
-    revision: REPLACE_WITH_INFRA_CONTROLLER_REVISION
-    source_path: /home/devtech1/nico/infra-controller-fork
+    repository: git@github.com:ahunnargikar-nvidia/infra-controller.git
+    revision: 28555527c9eec93118299307901382973b34a310
+    source_path: /home/awrenn/Projects/infra-controller
     update: true
     include_submodules: true
 
