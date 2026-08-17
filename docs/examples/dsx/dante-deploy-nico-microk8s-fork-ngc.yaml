@@ -76,7 +76,7 @@ ssh:
 tasks:
   checkout-nico-source:
     repository: git@github.com:ahunnargikar-nvidia/infra-controller.git
-    revision: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
+    revision: acbfdb7f05e7ba940deb8881ed6d405d8cc6d183
     source_path: /home/awrenn/Projects/infra-controller
     update: true
     include_submodules: true
@@ -102,14 +102,14 @@ tasks:
     endpoint: 127.0.0.1:5000
     scheme: http
     images: []
-    tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
+    tag: acbfdb7f05e7ba940deb8881ed6d405d8cc6d183
     max_retries: 10
     retry_duration: 15s
 
   build-nico-images:
     source_path: /home/awrenn/Projects/infra-controller
     registry: nvcr.io/0494871591892252/devtech-core
-    tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
+    tag: acbfdb7f05e7ba940deb8881ed6d405d8cc6d183
     target: images
     builder_name: dante-nico-local
     registry_insecure: false
@@ -175,7 +175,7 @@ tasks:
     source_path: /home/awrenn/Projects/infra-controller-dante-lab
     values:
       global.image.repository: nvcr.io/0494871591892252/devtech-core/nvmetal-carbide
-      global.image.tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
+      global.image.tag: acbfdb7f05e7ba940deb8881ed6d405d8cc6d183
       unbound.enabled: false
     timeout_seconds: 1800
     max_retries: 5
@@ -196,7 +196,7 @@ tasks:
     keycloak_service_port: 8082
     values:
       global.image.repository: nvcr.io/0494871591892252/devtech-core
-      global.image.tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
+      global.image.tag: acbfdb7f05e7ba940deb8881ed6d405d8cc6d183
     timeout_seconds: 1800
     max_retries: 5
     retry_duration: 30s
@@ -215,7 +215,7 @@ tasks:
     prepare_dependencies: true
     values:
       global.image.repository: nvcr.io/0494871591892252/devtech-core
-      global.image.tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
+      global.image.tag: acbfdb7f05e7ba940deb8881ed6d405d8cc6d183
     timeout_seconds: 1800
     max_retries: 5
     retry_duration: 30s
@@ -227,7 +227,7 @@ tasks:
     flow_enabled: true
     values:
       global.image.repository: nvcr.io/0494871591892252/devtech-core
-      global.image.tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
+      global.image.tag: acbfdb7f05e7ba940deb8881ed6d405d8cc6d183
     timeout_seconds: 1800
 
   populate-mock-aifactory-data:

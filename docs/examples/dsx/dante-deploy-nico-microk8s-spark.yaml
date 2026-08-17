@@ -76,7 +76,7 @@ ssh:
 tasks:
   checkout-nico-source:
     repository: git@github.com:ahunnargikar-nvidia/infra-controller.git
-    revision: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
+    revision: acbfdb7f05e7ba940deb8881ed6d405d8cc6d183
     source_path: /home/awrenn/Projects/infra-controller
     update: true
     include_submodules: true
