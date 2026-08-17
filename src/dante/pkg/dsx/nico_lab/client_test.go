@@ -88,11 +88,29 @@ func TestBuildImagesRejectsUnsupportedTarget(t *testing.T) {
 	assert.ErrorContains(t, err, "images or images-all")
 }
 
-func TestBuildImagesRejectsUnsupportedArchitecture(t *testing.T) {
-	_, err := NewClient().BuildImages(BuildImagesRequest{
-		Target: "images", Architectures: []string{"riscv64"},
-	})
-	assert.ErrorContains(t, err, "amd64 or arm64")
+func TestNormalizeImageArchitecture(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{name: "x86 uname", input: "x86_64\n", expected: "amd64"},
+		{name: "ARM uname", input: "aarch64\n", expected: "arm64"},
+		{name: "Docker amd64", input: "amd64", expected: "amd64"},
+		{name: "Docker arm64", input: "arm64", expected: "arm64"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			actual, err := normalizeImageArchitecture(test.input)
+			assert.NilError(t, err)
+			assert.Equal(t, actual, test.expected)
+		})
+	}
+}
+
+func TestNormalizeImageArchitectureRejectsUnsupportedArchitecture(t *testing.T) {
+	_, err := normalizeImageArchitecture("riscv64\n")
+	assert.ErrorContains(t, err, "unsupported remote architecture")
 }
 
 func TestBuildImagesRequiresDedicatedBuilder(t *testing.T) {
@@ -100,6 +118,22 @@ func TestBuildImagesRequiresDedicatedBuilder(t *testing.T) {
 		Target: "images", Registry: "spark:5000/nico", Tag: "test",
 	})
 	assert.ErrorContains(t, err, "builder name")
+}
+
+func TestBuildImagesDryRunUsesDetectedRemoteArchitecture(t *testing.T) {
+	originalMode := dante_exec.DefaultExecMode
+	dante_exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { dante_exec.DefaultExecMode = originalMode })
+
+	result, err := NewClient().BuildImages(BuildImagesRequest{
+		SourcePath:  "/srv/nico/infra-controller",
+		Registry:    "spark:5000/nico",
+		Tag:         "test",
+		Target:      "images",
+		BuilderName: "dante-nico-test",
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, result.Architecture, "remote")
 }
 
 func TestConfigureRegistryTrustDryRunDoesNotCreateTargetDirectory(t *testing.T) {

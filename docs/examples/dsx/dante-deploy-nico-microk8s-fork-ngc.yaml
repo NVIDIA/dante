@@ -76,7 +76,7 @@ ssh:
 tasks:
   checkout-nico-source:
     repository: git@github.com:ahunnargikar-nvidia/infra-controller.git
-    revision: 28555527c9eec93118299307901382973b34a310
+    revision: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
     source_path: /home/awrenn/Projects/infra-controller
     update: true
     include_submodules: true
@@ -102,18 +102,17 @@ tasks:
     endpoint: 127.0.0.1:5000
     scheme: http
     images: []
-    tag: 28555527c9eec93118299307901382973b34a310
+    tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
     max_retries: 10
     retry_duration: 15s
 
   build-nico-images:
     source_path: /home/awrenn/Projects/infra-controller
     registry: nvcr.io/0494871591892252/devtech-core
-    tag: 28555527c9eec93118299307901382973b34a310
+    tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
     target: images
     builder_name: dante-nico-local
     registry_insecure: false
-    architectures: [amd64]
     create_core_alias: true
     timeout_seconds: 28800
     max_retries: 3
@@ -176,7 +175,7 @@ tasks:
     source_path: /home/awrenn/Projects/infra-controller-dante-lab
     values:
       global.image.repository: nvcr.io/0494871591892252/devtech-core/nvmetal-carbide
-      global.image.tag: 28555527c9eec93118299307901382973b34a310
+      global.image.tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
       unbound.enabled: false
     timeout_seconds: 1800
     max_retries: 5
@@ -197,7 +196,7 @@ tasks:
     keycloak_service_port: 8082
     values:
       global.image.repository: nvcr.io/0494871591892252/devtech-core
-      global.image.tag: 28555527c9eec93118299307901382973b34a310
+      global.image.tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
     timeout_seconds: 1800
     max_retries: 5
     retry_duration: 30s
@@ -216,7 +215,7 @@ tasks:
     prepare_dependencies: true
     values:
       global.image.repository: nvcr.io/0494871591892252/devtech-core
-      global.image.tag: 28555527c9eec93118299307901382973b34a310
+      global.image.tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
     timeout_seconds: 1800
     max_retries: 5
     retry_duration: 30s
@@ -228,7 +227,7 @@ tasks:
     flow_enabled: true
     values:
       global.image.repository: nvcr.io/0494871591892252/devtech-core
-      global.image.tag: 28555527c9eec93118299307901382973b34a310
+      global.image.tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
     timeout_seconds: 1800
 
   nico-add-machine-a-tron-instance:
@@ -236,7 +235,7 @@ tasks:
     instances: 10
     source_path: /home/awrenn/Projects/infra-controller-dante-lab
     image_registry: nvcr.io/0494871591892252/devtech-core
-    image_tag: 28555527c9eec93118299307901382973b34a310
+    image_tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
     namespace: nico-mat
     max_retries: 5
     retry_duration: 30s

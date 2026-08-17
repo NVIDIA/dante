@@ -253,11 +253,6 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	if req.Target != "images" && req.Target != "images-all" {
 		return BuildImagesResult{}, fmt.Errorf("NICo build target must be images or images-all")
 	}
-	for _, architecture := range req.Architectures {
-		if architecture != "amd64" && architecture != "arm64" {
-			return BuildImagesResult{}, fmt.Errorf("NICo image architecture must be amd64 or arm64; found %q", architecture)
-		}
-	}
 	if strings.TrimSpace(req.Registry) == "" || strings.TrimSpace(req.Tag) == "" {
 		return BuildImagesResult{}, fmt.Errorf("NICo registry and immutable image tag are required")
 	}
@@ -271,14 +266,16 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	if timeout <= 0 {
 		timeout = 8 * 60 * 60
 	}
+	architecture, err := c.detectRemoteImageArchitecture()
+	if err != nil {
+		return BuildImagesResult{}, err
+	}
 	makeArgs := []string{
 		req.Target,
 		"IMAGE_REGISTRY=" + strings.TrimSuffix(req.Registry, "/"),
 		"IMAGE_TAG=" + req.Tag,
+		"IMAGE_ARCHES=" + architecture,
 		fmt.Sprintf("CREATE_CORE_ALIAS=%t", req.CreateCoreAlias),
-	}
-	if len(req.Architectures) > 0 {
-		makeArgs = append(makeArgs, "IMAGE_ARCHES="+strings.Join(req.Architectures, " "))
 	}
 	script := fmt.Sprintf(`
 root=%s
@@ -312,8 +309,34 @@ timeout --foreground %ds make %s
 	}
 	return BuildImagesResult{
 		Registry: req.Registry, Tag: req.Tag, Target: req.Target,
-		Architectures: append([]string(nil), req.Architectures...), Images: images,
+		Architecture: architecture, Images: images,
 	}, nil
+}
+
+func (c Client) detectRemoteImageArchitecture() (string, error) {
+	output, err := c.runCapture("uname -m\n")
+	if err != nil {
+		return "", fmt.Errorf("detect remote NICo image architecture: %w", err)
+	}
+	if dante_exec.DefaultExecMode == "dry-run" {
+		return "remote", nil
+	}
+	architecture, err := normalizeImageArchitecture(output)
+	if err != nil {
+		return "", fmt.Errorf("detect remote NICo image architecture: %w", err)
+	}
+	return architecture, nil
+}
+
+func normalizeImageArchitecture(value string) (string, error) {
+	switch strings.TrimSpace(value) {
+	case "x86_64", "amd64":
+		return "amd64", nil
+	case "aarch64", "arm64":
+		return "arm64", nil
+	default:
+		return "", fmt.Errorf("unsupported remote architecture %q; expected x86_64 or aarch64", strings.TrimSpace(value))
+	}
 }
 
 func (c Client) ConfigureRegistryTrust(req RegistryTrustRequest) (RegistryTrustResult, error) {

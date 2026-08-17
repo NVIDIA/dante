@@ -76,7 +76,7 @@ tasks:
 
   checkout-nico-source:
     repository: git@github.com:ahunnargikar-nvidia/infra-controller.git
-    revision: 28555527c9eec93118299307901382973b34a310
+    revision: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
     source_path: /home/awrenn/Projects/infra-controller
     update: true
     include_submodules: true
@@ -105,7 +105,6 @@ tasks:
     target: images
     builder_name: dante-nico-spark-devtech1
     registry_insecure: true
-    architectures: [arm64]
     create_core_alias: true
     timeout_seconds: 28800
 

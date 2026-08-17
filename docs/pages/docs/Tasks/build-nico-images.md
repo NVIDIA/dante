@@ -23,7 +23,6 @@ Visualizer.
 | `target` | string | `images` | No | `images` or `images-all` |
 | `builder_name` | string | `dante-nico` | No | Dedicated Docker Buildx builder. Its cache is owned by this NICo deployment and can be removed safely during destroy |
 | `registry_insecure` | boolean | `true` | No | Configure the dedicated builder to reach the local registry over insecure HTTP |
-| `architectures` | list of strings | `[]` | No | Core and REST service architectures to build: `amd64`, `arm64`, or both. An empty list preserves the upstream multi-architecture default. The `images-all` hardware-artifact additions still build both platforms |
 | `create_core_alias` | boolean | `true` | No | Ask the unified build to publish `nvmetal-carbide` alongside `nico` for installer compatibility |
 | `timeout_seconds` | integer | `28800` | No | Complete build timeout |
 
@@ -38,12 +37,19 @@ tasks:
     target: images
     builder_name: dante-nico
     registry_insecure: true
-    architectures: [arm64]
 ```
 
 ## Output
 
-The result records the registry, tag, target, selected architectures, and
+Before building, DANTE runs `uname -m` on the SSH target. It normalizes
+`x86_64` to `amd64` and `aarch64` to `arm64`, then asks the upstream build to
+produce only that architecture for the service-only `images` target.
+Unsupported target architectures fail before the container build starts. The
+complete `images-all` hardware-artifact target retains its upstream
+multi-architecture scope because those artifacts may execute on machines that
+differ from the SSH build target.
+
+The result records the registry, tag, target, detected architecture, and
 expected published images. Downstream NICo deployment tasks (`deploy-nico-core`,
 `deploy-nico-rest`, `deploy-nico-flow`, and `deploy-nico-site-agent`) consume
 this result and use its registry/tag as defaults for `global.image.repository`
