@@ -230,16 +230,6 @@ tasks:
       global.image.tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
     timeout_seconds: 1800
 
-  nico-add-machine-a-tron-instance:
-    # Deploy a persistent machine-a-tron fleet after the NICo control plane is ready.
-    instances: 10
-    source_path: /home/awrenn/Projects/infra-controller-dante-lab
-    image_registry: nvcr.io/0494871591892252/devtech-core
-    image_tag: 48bee96c2f7741e48dae84090bc876e04f8c4a5f
-    namespace: nico-mat
-    max_retries: 5
-    retry_duration: 30s
-
   populate-mock-aifactory-data:
     # This deploy-all template is intended only for an isolated demo deployment.
     confirm: true
@@ -318,7 +308,6 @@ workflows:
     - deploy-nico-openapi
     - deploy-nico-flow
     - deploy-nico-site-agent
-    - nico-add-machine-a-tron-instance
     - populate-mock-aifactory-data
     - diagnose-nico
     - validate-nico
