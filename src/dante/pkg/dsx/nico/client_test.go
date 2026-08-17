@@ -62,6 +62,37 @@ func TestDeployRESTDryRunKeepsOriginalValuesPath(t *testing.T) {
 	assert.Equal(t, result.ValuesPath, values)
 }
 
+func TestMergeChartValuesPrecedence(t *testing.T) {
+	values := mergeChartValues(
+		map[string]any{
+			"global.image.repository": "build/repository",
+			"global.image.tag":        "build-tag",
+		},
+		map[string]any{
+			"global": map[string]any{
+				"image": map[string]any{
+					"repository": "values-file/repository",
+					"tag":        "values-file-tag",
+				},
+			},
+		},
+		map[string]any{"global.image.tag": "inline-tag"},
+	)
+	global := values["global"].(map[string]any)
+	image := global["image"].(map[string]any)
+	assert.Equal(t, image["repository"], "values-file/repository")
+	assert.Equal(t, image["tag"], "inline-tag")
+}
+
+func TestHelmValuesFilesPutBuildDefaultsBeforeExplicitValues(t *testing.T) {
+	args := helmValuesFileArguments(true, "/site/values.yaml", true)
+	assert.DeepEqual(t, args, []string{
+		"--values", `"${dante_default_values_file}"`,
+		"--values", "/site/values.yaml",
+		"--values", `"${dante_values_file}"`,
+	})
+}
+
 func TestConfigureDevelopmentAuthDryRun(t *testing.T) {
 	exec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { exec.DefaultExecMode = "" })

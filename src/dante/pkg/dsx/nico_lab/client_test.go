@@ -136,6 +136,19 @@ func TestBuildImagesDryRunUsesDetectedRemoteArchitecture(t *testing.T) {
 	assert.Equal(t, result.Architecture, "remote")
 }
 
+func TestBuildImagesMakeArgsUseArchitectureOnlyForServiceImages(t *testing.T) {
+	request := BuildImagesRequest{
+		Registry: "spark:5000/nico", Tag: "test", CreateCoreAlias: true,
+	}
+	request.Target = "images"
+	serviceArgs := strings.Join(buildImagesMakeArgs(request, "arm64"), " ")
+	assert.Assert(t, strings.Contains(serviceArgs, "IMAGE_ARCHES=arm64"))
+
+	request.Target = "images-all"
+	allArgs := strings.Join(buildImagesMakeArgs(request, "arm64"), " ")
+	assert.Assert(t, !strings.Contains(allArgs, "IMAGE_ARCHES="))
+}
+
 func TestConfigureRegistryTrustDryRunDoesNotCreateTargetDirectory(t *testing.T) {
 	originalMode := dante_exec.DefaultExecMode
 	dante_exec.DefaultExecMode = "dry-run"

@@ -201,19 +201,17 @@ func (c Client) DeployREST(req RESTRequest) (PhaseResult, error) {
 	if err != nil {
 		return PhaseResult{}, err
 	}
-	values := map[string]any{}
+	fileValues := map[string]any{}
 	if req.ValuesPath != "" {
 		content, readErr := os.ReadFile(req.ValuesPath)
 		if readErr != nil {
 			return PhaseResult{}, fmt.Errorf("read NICo REST values: %w", readErr)
 		}
-		if err := yaml.Unmarshal(content, &values); err != nil {
+		if err := yaml.Unmarshal(content, &fileValues); err != nil {
 			return PhaseResult{}, fmt.Errorf("parse NICo REST values: %w", err)
 		}
 	}
-	for key, value := range req.Values {
-		setNestedValue(values, key, value)
-	}
+	values := mergeChartValues(req.DefaultValues, fileValues, req.Values)
 	setNestedValue(values, "nico-rest-common.secrets.dbCreds.username", username)
 	setNestedValue(values, "nico-rest-common.secrets.dbCreds.password", password)
 	setNestedValue(values, "nico-rest-workflow.secrets.dbCreds", "db-creds")
@@ -240,6 +238,7 @@ func (c Client) DeployREST(req RESTRequest) (PhaseResult, error) {
 	}
 	chartReq := req.ChartRequest
 	originalValuesPath := chartReq.ValuesPath
+	chartReq.DefaultValues = nil
 	chartReq.ValuesPath = tempPath
 	chartReq.Values = nil
 	result, err := c.DeployChart(chartReq)
@@ -513,4 +512,29 @@ func setNestedValue(values map[string]any, path string, value any) {
 		cursor = next
 	}
 	cursor[parts[len(parts)-1]] = value
+}
+
+func mergeChartValues(defaultValues, fileValues, inlineValues map[string]any) map[string]any {
+	values := expandDottedValues(defaultValues)
+	mergeNestedValues(values, fileValues)
+	for key, value := range inlineValues {
+		setNestedValue(values, key, value)
+	}
+	return values
+}
+
+func mergeNestedValues(values, overrides map[string]any) {
+	for key, value := range overrides {
+		nested, nestedOK := value.(map[string]any)
+		if !nestedOK {
+			values[key] = value
+			continue
+		}
+		current, currentOK := values[key].(map[string]any)
+		if !currentOK {
+			current = map[string]any{}
+			values[key] = current
+		}
+		mergeNestedValues(current, nested)
+	}
 }

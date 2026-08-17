@@ -48,8 +48,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	conf := t.conf
 	conf.Config.ValuesPath = values
+	imageDefaults := map[string]any{}
 	if r.BuildNicoImages != nil {
-		conf.Config.Values = shared.ApplyBuildImageDefaults(conf.Config.Values, r.BuildNicoImages.Registry, r.BuildNicoImages.Tag)
+		imageDefaults = shared.BuildImageDefaults(r.BuildNicoImages.Registry, r.BuildNicoImages.Tag)
 	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
@@ -71,6 +72,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		Phase: TaskName, RelativeChart: "helm/charts/nico-flow",
 		RelativeValues: "helm/charts/nico-flow/values.yaml",
 		Release:        "flow", Namespace: "flow",
+		Values: imageDefaults,
 	}, func(request nico.ChartRequest) (nico.PhaseResult, error) {
 		return client.DeployFlow(nico.FlowRequest{
 			ChartRequest:       request,

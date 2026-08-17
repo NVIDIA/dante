@@ -49,11 +49,17 @@ complete `images-all` hardware-artifact target retains its upstream
 multi-architecture scope because those artifacts may execute on machines that
 differ from the SSH build target.
 
+The `images` target does not expose an architecture override: it always builds
+only the remote host's native architecture. Use `images-all` when the upstream
+multi-architecture hardware-artifact scope is required.
+
 The result records the registry, tag, target, detected architecture, and
 expected published images. Downstream NICo deployment tasks (`deploy-nico-core`,
 `deploy-nico-rest`, `deploy-nico-flow`, and `deploy-nico-site-agent`) consume
 this result and use its registry/tag as defaults for `global.image.repository`
-and `global.image.tag`. An explicit value in a downstream task still wins.
+and `global.image.tag`. Build-derived settings are the lowest-precedence Helm
+values; an explicit `values_path` setting wins over them, and an inline
+`values` setting wins over both.
 
 For a remote registry, set it here once rather than repeating it on every
 downstream task:

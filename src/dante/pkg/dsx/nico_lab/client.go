@@ -270,13 +270,7 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	if err != nil {
 		return BuildImagesResult{}, err
 	}
-	makeArgs := []string{
-		req.Target,
-		"IMAGE_REGISTRY=" + strings.TrimSuffix(req.Registry, "/"),
-		"IMAGE_TAG=" + req.Tag,
-		"IMAGE_ARCHES=" + architecture,
-		fmt.Sprintf("CREATE_CORE_ALIAS=%t", req.CreateCoreAlias),
-	}
+	makeArgs := buildImagesMakeArgs(req, architecture)
 	script := fmt.Sprintf(`
 root=%s
 builder_name=%s
@@ -311,6 +305,18 @@ timeout --foreground %ds make %s
 		Registry: req.Registry, Tag: req.Tag, Target: req.Target,
 		Architecture: architecture, Images: images,
 	}, nil
+}
+
+func buildImagesMakeArgs(req BuildImagesRequest, architecture string) []string {
+	makeArgs := []string{
+		req.Target,
+		"IMAGE_REGISTRY=" + strings.TrimSuffix(req.Registry, "/"),
+		"IMAGE_TAG=" + req.Tag,
+	}
+	if req.Target == "images" {
+		makeArgs = append(makeArgs, "IMAGE_ARCHES="+architecture)
+	}
+	return append(makeArgs, fmt.Sprintf("CREATE_CORE_ALIAS=%t", req.CreateCoreAlias))
 }
 
 func (c Client) detectRemoteImageArchitecture() (string, error) {
