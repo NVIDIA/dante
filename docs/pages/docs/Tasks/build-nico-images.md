@@ -44,4 +44,18 @@ tasks:
 ## Output
 
 The result records the registry, tag, target, selected architectures, and
-expected published images.
+expected published images. Downstream NICo deployment tasks (`deploy-nico-core`,
+`deploy-nico-rest`, `deploy-nico-flow`, and `deploy-nico-site-agent`) consume
+this result and use its registry/tag as defaults for `global.image.repository`
+and `global.image.tag`. An explicit value in a downstream task still wins.
+
+For a remote registry, set it here once rather than repeating it on every
+downstream task:
+
+```yaml
+tasks:
+  build-nico-images:
+    registry: nvcr.io/0494871591892252/devtech-core
+    tag: 0838a985c3c4bcd2c38471ff85812f36882968ce
+    registry_insecure: false
+```

@@ -6,6 +6,7 @@ package release
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	release_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/release/types"
@@ -20,6 +21,29 @@ type Defaults struct {
 	Release            string
 	Namespace          string
 	RequiredNamespaces []string
+}
+
+// ApplyBuildImageDefaults wires the image registry and tag published by
+// build-nico-images into a downstream NICo chart unless that chart already has
+// an explicit value override.
+func ApplyBuildImageDefaults(values map[string]any, registry, tag string) map[string]any {
+	if strings.TrimSpace(registry) == "" && strings.TrimSpace(tag) == "" {
+		return values
+	}
+	if values == nil {
+		values = map[string]any{}
+	}
+	if strings.TrimSpace(registry) != "" {
+		if _, ok := values["global.image.repository"]; !ok {
+			values["global.image.repository"] = strings.TrimSuffix(registry, "/")
+		}
+	}
+	if strings.TrimSpace(tag) != "" {
+		if _, ok := values["global.image.tag"]; !ok {
+			values["global.image.tag"] = tag
+		}
+	}
+	return values
 }
 
 // Deploy resolves task overrides and performs one install-or-upgrade.

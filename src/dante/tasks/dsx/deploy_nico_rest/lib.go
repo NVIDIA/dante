@@ -47,6 +47,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	conf := t.conf
 	conf.Config.ValuesPath = values
+	if r.BuildNicoImages != nil {
+		conf.Config.Values = shared.ApplyBuildImageDefaults(conf.Config.Values, r.BuildNicoImages.Registry, r.BuildNicoImages.Tag)
+	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
 		return r, err
