@@ -82,6 +82,11 @@ workflows:
 workflow as needed; machine-a-tron itself requires the NICo Core services
 validated by the upstream setup script.
 
+The canonical `generate-nico-microk8s-spark-workspace` skill includes this
+task in its deploy and combined workflows. It runs after `deploy-nico-site-agent`
+with ten instances in `nico-mat`, consumes the consolidated image-build result,
+and precedes diagnostics and validation of that namespace.
+
 ## Pull machine-a-tron from NGC
 
 Export the pull credential through the task's supported environment alias:
