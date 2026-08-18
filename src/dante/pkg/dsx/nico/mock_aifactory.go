@@ -227,7 +227,7 @@ func buildMockAIFactoryScript(req MockAIFactoryRequest, result MockAIFactoryResu
 		rowCounts[database.Name] = database.Rows
 	}
 	var script strings.Builder
-	script.WriteString(`
+	fmt.Fprintf(&script, `
 primary="$(kubectl get pods -n postgres -l application=spilo -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.labels.spilo-role}{"\n"}{end}' | awk '$2=="master"{print $1}' | head -1)"
 [ -n "${primary}" ] || { echo "PostgreSQL primary pod not found" >&2; exit 1; }
 missing=0
@@ -247,14 +247,14 @@ initialize_component_database() {
     username="$(kubectl get secret -n flow "${secret}" -o jsonpath='{.data.username}' | base64 -d)"
     password="$(kubectl get secret -n flow "${secret}" -o jsonpath='{.data.password}' | base64 -d)"
     kubectl exec -n flow deployment/flow -c "${container}" -- "${binary}" migrate \
-      --host nico-pg-cluster.postgres.svc.cluster.local --port 5432 \
+      --host %s --port 5432 \
       --dbname "${database}" --user "${username}" --password "${password}" \
       --certificate /var/run/secrets/spiffe.io/ca.crt
   fi
 }
 initialize_component_database psm pmc psm /app/psm psm.nico.nico-pg-cluster.credentials
 initialize_component_database nsm nvswitch nsm /app/nsm nsm.nico.nico-pg-cluster.credentials
-`)
+`, nicoPostgresServiceDNS)
 	appendMockDatabasePhase(&script, "nico_rest", rowCounts["nico_rest"], req.RequireAllDatabases, mockRESTSQL(req, result))
 	appendMockDatabasePhase(&script, "nico_system_nico", rowCounts["nico_system_nico"], req.RequireAllDatabases, mockCoreSQL(req, result))
 	appendMockDatabasePhase(&script, "flow", rowCounts["flow"], req.RequireAllDatabases, mockFlowSQL(req, result))

@@ -10,7 +10,6 @@ type Config struct {
 	shared.Config            `yaml:",inline"`
 	BootstrapDependencies    *bool  `yaml:"bootstrap_dependencies" default:"true" helptext:"Install the REST CA, issuer, reference PostgreSQL, optional Keycloak, and Temporal before the REST chart"`
 	KeycloakEnabled          *bool  `yaml:"keycloak_enabled" default:"true" helptext:"Deploy the bundled reference Keycloak identity provider during REST bootstrap"`
-	DirectPodEndpoints       *bool  `yaml:"direct_pod_endpoints" default:"false" helptext:"Resolve PostgreSQL and Temporal pod IPs for single-node labs whose Kubernetes Service dataplane cannot carry application traffic"`
 	RESTServiceNamespace     string `yaml:"rest_service_namespace" default:"nico-rest" helptext:"Kubernetes namespace containing the NICo REST API service exposed through the Visualizer"`
 	RESTServiceName          string `yaml:"rest_service_name" default:"nico-rest-api" helptext:"Kubernetes Service name for the NICo REST API Visualizer forward"`
 	RESTServicePort          int    `yaml:"rest_service_port" default:"8388" helptext:"Kubernetes Service port for the NICo REST API Visualizer forward"`

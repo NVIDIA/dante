@@ -247,7 +247,7 @@ if kubectl get deployment temporal-admintools -n temporal >/dev/null 2>&1; then
   temporal_frontend_pod_ip="$(kubectl get pods -n temporal \
     -l app.kubernetes.io/component=frontend \
     -o jsonpath='{.items[0].status.podIP}' 2>/dev/null || true)"
-  for temporal_address in temporal-frontend.temporal:7233 temporal-frontend-headless.temporal:7233 "${temporal_frontend_pod_ip}:7233"; do
+  for temporal_address in temporal-frontend.temporal.svc.cluster.local.:7233 temporal-frontend-headless.temporal.svc.cluster.local.:7233 "${temporal_frontend_pod_ip}:7233"; do
     [ "${temporal_address}" != ":7233" ] || continue
     echo "Temporal namespace-list probe address=${temporal_address}"
     timeout 15s kubectl exec -n temporal deployment/temporal-admintools -- \
@@ -274,8 +274,8 @@ temporal_frontend_pod_ip="$(kubectl get pods -n temporal \
   -o jsonpath='{.items[0].status.podIP}' 2>/dev/null || true)"
 if kubectl get deployment temporal-admintools -n temporal >/dev/null 2>&1; then
   for temporal_target in \
-    "temporal-frontend.temporal:7233" \
-    "temporal-frontend-headless.temporal:7233" \
+    "temporal-frontend.temporal.svc.cluster.local.:7233" \
+    "temporal-frontend-headless.temporal.svc.cluster.local.:7233" \
     "${temporal_service_ip}:7233" \
     "${temporal_frontend_pod_ip}:7233"; do
     [ "${temporal_target}" != ":7233" ] || continue

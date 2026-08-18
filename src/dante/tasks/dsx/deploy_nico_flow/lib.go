@@ -74,10 +74,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		Release:        "flow", Namespace: "flow",
 		Values: imageDefaults,
 	}, func(request nico.ChartRequest) (nico.PhaseResult, error) {
-		return client.DeployFlow(nico.FlowRequest{
-			ChartRequest:       request,
-			DirectPodEndpoints: t.conf.DirectPodEndpoints != nil && *t.conf.DirectPodEndpoints,
-		})
+		return client.DeployFlow(nico.FlowRequest{ChartRequest: request})
 	})
 	if err != nil {
 		return r, err

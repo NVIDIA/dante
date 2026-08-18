@@ -2,7 +2,7 @@
 
 ## Overview
 
-`deploy-nico-site-agent` idempotently installs or upgrades the site-local agent after Core, REST, and Flow are reachable. It reuses the prior site UUID or generates one, seeds the matching REST site record, pre-applies its NICo client certificate, creates the per-site Temporal namespace, and then installs the chart with the resolved identity.
+`deploy-nico-site-agent` idempotently installs or upgrades the site-local agent after Core, REST, and Flow are reachable. It reuses the prior site UUID or generates one, seeds the matching REST site record, pre-applies its NICo client certificate, creates the per-site Temporal namespace, and then installs the chart with the resolved identity. DANTE forces its PostgreSQL, Core, Flow, Temporal, and site-manager endpoints to absolute `*.svc.cluster.local.` DNS names.
 
 ## Parameters
 
