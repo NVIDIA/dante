@@ -175,9 +175,7 @@ helm template nico-rest-site-agent %s --namespace nico-rest%s --set envConfig.CL
 kubectl annotate certificate/core-grpc-client-site-agent-certs -n nico-rest meta.helm.sh/release-name=nico-rest-site-agent meta.helm.sh/release-namespace=nico-rest --overwrite
 kubectl label certificate/core-grpc-client-site-agent-certs -n nico-rest app.kubernetes.io/managed-by=Helm --overwrite
 kubectl wait --for=condition=Ready certificate/core-grpc-client-site-agent-certs -n nico-rest --timeout=120s
-temporal_frontend_ip="$(kubectl get pods -n temporal -l app.kubernetes.io/component=frontend --field-selector=status.phase=Running -o jsonpath='{.items[0].status.podIP}')"
-[ -n "${temporal_frontend_ip}" ] || { echo 'Temporal frontend pod IP is unavailable' >&2; exit 1; }
-output="$(kubectl exec -n temporal deploy/temporal-admintools -- temporal operator namespace create -n %s --retention 72h --address "${temporal_frontend_ip}:7233" --tls-cert-path /var/secrets/temporal/certs/server-interservice/tls.crt --tls-key-path /var/secrets/temporal/certs/server-interservice/tls.key --tls-ca-path /var/secrets/temporal/certs/server-interservice/ca.crt --tls-server-name interservice.server.temporal.local 2>&1)" || {
+output="$(kubectl exec -n temporal deploy/temporal-admintools -- temporal operator namespace create -n %s --retention 72h --address "temporal-frontend.temporal.svc.cluster.local.:7233" --tls-cert-path /var/secrets/temporal/certs/server-interservice/tls.crt --tls-key-path /var/secrets/temporal/certs/server-interservice/tls.key --tls-ca-path /var/secrets/temporal/certs/server-interservice/ca.crt --tls-server-name interservice.server.temporal.local 2>&1)" || {
   printf '%%s' "${output}" | grep -qi 'already exists' || { printf '%%s\n' "${output}" >&2; exit 1; }
 }
 `, organization, siteUUID, organization, siteUUID, siteName, siteName, organization, organization, siteUUID, siteUUID, siteUUID, siteUUID, shellQuote(siteUUID), shellQuote(req.ChartPath), valuesArg, shellQuote(siteUUID), shellQuote(siteUUID))
@@ -215,9 +213,9 @@ func (c Client) DeployREST(req RESTRequest) (PhaseResult, error) {
 	setNestedValue(values, "nico-rest-common.secrets.dbCreds.username", username)
 	setNestedValue(values, "nico-rest-common.secrets.dbCreds.password", password)
 	setNestedValue(values, "nico-rest-workflow.secrets.dbCreds", "db-creds")
-	setNestedValue(values, "nico-rest-workflow.config.db.host", "nico-pg-cluster.postgres.svc.cluster.local")
 	setNestedValue(values, "nico-rest-workflow.config.db.name", "nico_rest")
 	setNestedValue(values, "nico-rest-workflow.config.db.user", "nico-rest.nico")
+	forceRESTServiceDNS(values)
 	temp, err := os.CreateTemp("", "dante-nico-rest-values-*.yaml")
 	if err != nil {
 		return PhaseResult{}, err
@@ -246,41 +244,19 @@ func (c Client) DeployREST(req RESTRequest) (PhaseResult, error) {
 	return result, err
 }
 
-// DeployFlow installs Flow, optionally resolving Temporal directly to a ready
-// pod for single-node labs whose Kubernetes Service dataplane is unavailable.
+// DeployFlow installs Flow with absolute Kubernetes service DNS names.
 func (c Client) DeployFlow(req FlowRequest) (PhaseResult, error) {
-	if !req.DirectPodEndpoints {
-		return c.DeployChart(req.ChartRequest)
-	}
-	temporalHost := "DRY_RUN_TEMPORAL_POD_IP"
-	if dante_exec.DefaultExecMode != "dry-run" {
-		if c.remote {
-			output, err := c.remoteScript(c.withRemoteKubeconfig(
-				`kubectl get pods -n temporal -l app.kubernetes.io/component=frontend --field-selector=status.phase=Running -o jsonpath='{.items[0].status.podIP}'`,
-			), nil)
-			if err != nil {
-				return PhaseResult{}, fmt.Errorf("resolve Temporal frontend pod IP on remote host: %w", err)
-			}
-			temporalHost = strings.TrimSpace(output)
-		} else {
-			k, err := kubectl.NewClient(kubectl.WithConfigPath(c.kubeconfigPath))
-			if err != nil {
-				return PhaseResult{}, err
-			}
-			output, stderr, err := k.Exec("get", "pods", "-n", "temporal", "-l", "app.kubernetes.io/component=frontend", "--field-selector=status.phase=Running", "-o", "jsonpath={.items[0].status.podIP}")
-			if err != nil {
-				return PhaseResult{}, fmt.Errorf("resolve Temporal frontend pod IP: %s: %w", strings.TrimSpace(string(stderr)), err)
-			}
-			temporalHost = strings.TrimSpace(string(output))
-		}
-	}
-	if temporalHost == "" {
-		return PhaseResult{}, fmt.Errorf("Temporal frontend pod IP is unavailable")
-	}
 	chartReq := req.ChartRequest
 	chartReq.Values = cloneValues(req.Values)
-	chartReq.Values["temporal.host"] = temporalHost
+	forceFlowServiceDNS(chartReq.Values)
 	return c.DeployChart(chartReq)
+}
+
+// DeploySiteAgent installs the site-agent with absolute Kubernetes service DNS names.
+func (c Client) DeploySiteAgent(req ChartRequest) (PhaseResult, error) {
+	req.Values = cloneValues(req.Values)
+	forceSiteAgentServiceDNS(req.Values)
+	return c.DeployChart(req)
 }
 
 func cloneValues(values map[string]any) map[string]any {

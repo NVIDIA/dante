@@ -58,6 +58,7 @@ func TestBuildMockAIFactoryScriptCoversDomainDatabasesOnly(t *testing.T) {
 	assert.Assert(t, strings.Contains(script, "ON CONFLICT"))
 	assert.Assert(t, strings.Contains(script, "/app/psm psm.nico.nico-pg-cluster.credentials"))
 	assert.Assert(t, strings.Contains(script, "/app/nsm nsm.nico.nico-pg-cluster.credentials"))
+	assert.Assert(t, strings.Contains(script, "--host "+nicoPostgresServiceDNS+" --port 5432"))
 	assert.Assert(t, strings.Contains(script, "'rack',(((m-1)/18)+1)::text"))
 	assert.Assert(t, strings.Contains(script, "ON CONFLICT (id) DO UPDATE SET labels=EXCLUDED.labels"))
 }

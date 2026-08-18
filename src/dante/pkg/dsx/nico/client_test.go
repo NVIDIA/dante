@@ -115,7 +115,7 @@ func TestRestartRESTAPIDryRun(t *testing.T) {
 	assert.NilError(t, NewRemoteClient(nil, "/tmp/kubeconfig").RestartRESTAPI())
 }
 
-func TestDeployFlowDryRunSupportsDirectPodEndpoints(t *testing.T) {
+func TestDeployFlowDryRunForcesAbsoluteServiceDNS(t *testing.T) {
 	exec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { exec.DefaultExecMode = "" })
 	chart := filepath.Join(t.TempDir(), "chart")
@@ -126,7 +126,6 @@ func TestDeployFlowDryRunSupportsDirectPodEndpoints(t *testing.T) {
 		ChartRequest: ChartRequest{
 			Name: "flow", ChartPath: chart, Namespace: "flow",
 		},
-		DirectPodEndpoints: true,
 	})
 	assert.NilError(t, err)
 	assert.Equal(t, result.Release, "flow")

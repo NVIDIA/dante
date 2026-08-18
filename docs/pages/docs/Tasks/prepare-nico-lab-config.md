@@ -14,8 +14,10 @@ site identity, and creates explicit L2 MetalLB pools for a non-high-availability
 lab. When `vault_replicas` is `1`, it also removes multi-node `retry_join`
 stanzas and lowers the Raft autopilot quorum to one so the standalone lab pod
 does not wait for absent peers. The generated Core values use
-`nico-api.nico-system.svc.cluster.local` as the API hostname and certificate
-DNS name, and derive the initial site domain from `site_name`, so required
+`nico-api.nico-system.svc.cluster.local` as the API certificate DNS name and
+uses absolute `*.svc.cluster.local.` names for runtime service connections.
+It also configures the PostgreSQL operator with the absolute `cluster.local.`
+domain and derives the initial site domain from `site_name`, so required
 placeholders do not reach Helm. It also assigns deterministic service VIPs
 from the configured MetalLB ranges, supplies isolated lab-only allocator
 ranges, and creates separate `admin` and `oob` underlay network segments from

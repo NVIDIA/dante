@@ -124,7 +124,6 @@ type ChartRequest struct {
 // RESTRequest installs REST while sourcing its database credentials securely.
 type RESTRequest struct {
 	ChartRequest
-	DirectPodEndpoints bool
 }
 
 // RESTEndpointForwardRequest describes loopback-only Kubernetes service
@@ -151,10 +150,9 @@ type KubernetesStatusProxyRequest struct {
 	Port int
 }
 
-// FlowRequest installs Flow with optional pod-level endpoints for constrained labs.
+// FlowRequest installs Flow with absolute Kubernetes service DNS names.
 type FlowRequest struct {
 	ChartRequest
-	DirectPodEndpoints bool
 }
 
 // OpenAPIRequest serves the checked-in NICo REST OpenAPI specification through Swagger UI.
