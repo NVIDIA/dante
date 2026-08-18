@@ -15,7 +15,7 @@ The generated workspace contains exactly these three workflow YAML files:
 
 | File | Workflow | Purpose |
 |---|---|---|
-| `dante-deploy-nico-microk8s-spark.yaml` | `deploy-nico-microk8s-spark` | Build and deploy NICo plus OpenAPI, diagnose, validate, analyze, and export kubeconfig |
+| `dante-deploy-nico-microk8s-spark.yaml` | `deploy-nico-microk8s-spark` | Build and deploy NICo plus a persistent 10-instance Machine-a-Tron fleet, OpenAPI, diagnose, validate, analyze, and export kubeconfig |
 | `dante-destroy-nico-microk8s-spark.yaml` | `destroy-nico-microk8s-spark` | Remove NICo workloads, source trees, scoped images, the MicroK8s snap, and local registry data, then analyze |
 | `dante-nico-microk8s-spark.yaml` | `deploy-and-destroy-nico-microk8s-spark` | Run the complete deploy-and-destroy lifecycle |
 
@@ -62,6 +62,20 @@ created Kubernetes or an early teardown phase fails, DANTE still proceeds to
 remove the NICo source trees, dedicated Buildx builder and driver containers,
 MicroK8s, registry container, and registry data volume. The workflow reports
 the first teardown error after attempting all cleanup stages.
+
+The deploy and combined workflows explicitly enable the general
+`build-nico-images` task's Machine-a-Tron build and require
+`nico/machine-a-tron` during registry validation. After every NICo service is
+ready, `nico-add-machine-a-tron-instance` reuses that build result to deploy ten
+simulated hosts in `nico-mat`; diagnostics and validation include the namespace.
+The local Spark registry requires no additional image credentials. There is no
+separate Machine-a-Tron build or destroy workflow: scoped image cleanup and the
+clean-room MicroK8s reset remove its artifacts with the rest of the lab.
+
+Machine-a-Tron is built for fixed platform `linux/amd64`. On an Arm64 Spark,
+the host must support the cross-build and MicroK8s must be able to execute that
+image. A generated-workspace dry run validates configuration and task result
+flow, but it does not establish that hardware/runtime compatibility.
 
 If `.env` does not exist, create it with mode `0600` and only the Spark SSH
 credentials:

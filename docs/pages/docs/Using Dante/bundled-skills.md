@@ -7,7 +7,7 @@ Dante bundles AWS, Azure, DSX, and provider-agnostic agent skills under `src/ski
 - `src/skills/dsx` for DSX and NICo workflows.
 - `src/skills/csp` for provider-agnostic cloud workflows.
 
-The CSP collection also includes
+The DSX collection also includes
 `generate-nico-microk8s-spark-workspace`, which creates the three canonical
 NICo/MicroK8s Spark workflow files and keeps runtime artifacts under each
 `reports/<run-id>/` directory. It also copies the complete workspace README.
@@ -69,8 +69,11 @@ explicit destination when needed.
 The deploy and combined workflows export the Lens kubeconfig to
 `reports/<run-id>/kubeconfig/nico-microk8s-spark.yaml`. Logs, diagnostics,
 and analysis stay under the same run directory. The canonical NICo workflows
-disable the redundant root `dante-actions.jsonl` directly in DANTE
-configuration.
+explicitly build and registry-check the fixed-`linux/amd64` Machine-a-Tron
+image, deploy a ten-instance `nico-mat` simulator fleet, and include that
+namespace in diagnostics and validation. They disable the redundant root
+`dante-actions.jsonl` directly in DANTE configuration.
+
 Run IDs use only
 `YYYY-MM-DD_HH-MM-SS-<16 lowercase ASCII letters or digits>`; the skill never
 adds stage or hardware prefixes.
