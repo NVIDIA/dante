@@ -24,6 +24,14 @@ type Client struct {
 	sshClient dante_ssh.Client
 }
 
+const reconcileBuildxBuilderScript = `if docker buildx inspect "${builder_name}" >/dev/null 2>&1; then
+  # Recreate the dedicated builder so endpoint and TLS-mode changes take
+  # effect. Keep its BuildKit state so cached layers remain reusable.
+  docker buildx rm --force --keep-state "${builder_name}"
+fi
+docker buildx create --name "${builder_name}" --driver docker-container --driver-opt network=host "${builder_config_args[@]}"
+docker buildx inspect --bootstrap "${builder_name}" >/dev/null`
+
 // NewClient creates a NICo lab client bound to an existing SSH connection. A
 // nil client is valid only in dry-run mode, where the SSH package records the
 // remote execution intent without opening a session.
@@ -283,14 +291,12 @@ if %s; then
   printf '[registry."%%s"]\n  http = true\n  insecure = true\n' "${registry_endpoint}" >"${builder_config}"
   builder_config_args=(--buildkitd-config "${builder_config}")
 fi
-if ! docker buildx inspect "${builder_name}" >/dev/null 2>&1; then
-  docker buildx create --name "${builder_name}" --driver docker-container --driver-opt network=host "${builder_config_args[@]}"
-fi
-docker buildx inspect --bootstrap "${builder_name}" >/dev/null
+%s
 export BUILDX_BUILDER="${builder_name}"
 cd "${root}"
 timeout --foreground %ds make %s
-`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), shellBool(req.RegistryInsecure), timeout, shellJoin(makeArgs))
+`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), shellBool(req.RegistryInsecure),
+		reconcileBuildxBuilderScript, timeout, shellJoin(makeArgs))
 	if _, err := c.run(script); err != nil {
 		return BuildImagesResult{}, fmt.Errorf("build and publish NICo images on remote host: %w", err)
 	}
