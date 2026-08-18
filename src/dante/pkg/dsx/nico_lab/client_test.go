@@ -6,6 +6,7 @@ package nico_lab
 import (
 	"encoding/base64"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -71,16 +72,335 @@ func TestPrepareLabConfigDryRunAcceptsExplicitLabNetwork(t *testing.T) {
 		SourcePath:           "/srv/nico/infra-controller",
 		OutputPath:           "/srv/nico/infra-controller-dante-lab",
 		ReplaceExisting:      true,
-		SiteName:             "nico-spark1-lab",
+		SiteName:             "nico-local-lab",
 		MetalLBInternalRange: "192.168.49.200-192.168.49.220",
 		MetalLBExternalRange: "192.168.49.221-192.168.49.230",
+		LabAdminCIDR:         "192.168.176.0/24",
+		LabOOBCIDR:           "10.96.64.0/24",
 		SchedulableNodes:     1,
 		PostgresReplicas:     1,
 		VaultReplicas:        1,
 	})
 	assert.NilError(t, err)
-	assert.Equal(t, result.SiteName, "nico-spark1-lab")
+	assert.Equal(t, result.SiteName, "nico-local-lab")
 	assert.Equal(t, result.MetalLBExternalRange, "192.168.49.221-192.168.49.230")
+	assert.Equal(t, result.LabAdminCIDR, "192.168.176.0/24")
+	assert.Equal(t, result.LabOOBCIDR, "10.96.64.0/24")
+}
+
+func TestValidateLabNetworks(t *testing.T) {
+	admin, oob, err := validateLabNetworks(
+		"192.168.176.0/29",
+		"10.96.64.0/29",
+		"192.168.49.200-192.168.49.220",
+		"192.168.49.221-192.168.49.230",
+	)
+	assert.NilError(t, err)
+	assert.Equal(t, admin, "192.168.176.0/29")
+	assert.Equal(t, oob, "10.96.64.0/29")
+}
+
+func TestValidateLabNetworksRejectsInvalidIsolationOrCapacity(t *testing.T) {
+	tests := []struct {
+		name        string
+		admin       string
+		oob         string
+		internal    string
+		external    string
+		errorString string
+	}{
+		{
+			name: "ipv6", admin: "2001:db8::/64", oob: "10.96.64.0/24",
+			internal: "192.168.49.200-192.168.49.220", external: "192.168.49.221-192.168.49.230",
+			errorString: "lab_admin_cidr must be an IPv4 CIDR",
+		},
+		{
+			name: "host bits", admin: "192.168.176.1/24", oob: "10.96.64.0/24",
+			internal: "192.168.49.200-192.168.49.220", external: "192.168.49.221-192.168.49.230",
+			errorString: "must use its IPv4 network address",
+		},
+		{
+			name: "too small", admin: "192.168.176.0/30", oob: "10.96.64.0/24",
+			internal: "192.168.49.200-192.168.49.220", external: "192.168.49.221-192.168.49.230",
+			errorString: "at least one allocatable address",
+		},
+		{
+			name: "lab networks overlap", admin: "192.168.176.0/24", oob: "192.168.176.128/25",
+			internal: "192.168.49.200-192.168.49.220", external: "192.168.49.221-192.168.49.230",
+			errorString: "must not overlap",
+		},
+		{
+			name: "MetalLB overlap", admin: "192.168.49.0/24", oob: "10.96.64.0/24",
+			internal: "192.168.49.200-192.168.49.220", external: "192.168.50.221-192.168.50.230",
+			errorString: "must not overlap metallb_internal_range",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, _, err := validateLabNetworks(test.admin, test.oob, test.internal, test.external)
+			assert.ErrorContains(t, err, test.errorString)
+		})
+	}
+}
+
+func TestNicoCoreDatacenterASNCompatibilityRelocatesRootAssignmentIdempotently(t *testing.T) {
+	root := t.TempDir()
+	coreValues := filepath.Join(root, "helm-prereqs", "values", "nico-core.yaml")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(coreValues), 0o755))
+	assert.NilError(t, os.WriteFile(coreValues, []byte(`nico-api:
+  siteConfig:
+    nicoApiSiteConfig: |
+      sitename = "nico-local-lab"
+      deny_prefixes = []
+
+      # Site explorer
+      [site_explorer]
+      run_interval = "30s"
+
+      [machine_state_controller]
+      failure_retry_time = "90m"
+
+      # FNN related configuration
+      # datacenter_asn
+      # Replace 4266030000 with the ASN for the physical datacenter itself
+      datacenter_asn = 4266030000
+
+
+      [fnn.admin_vpc]
+      enabled = true
+`), 0o644))
+
+	python := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\n" +
+		nicoCoreDatacenterASNCompatibilityPython
+	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+	assert.NilError(t, err, string(output))
+	firstContent, err := os.ReadFile(coreValues)
+	assert.NilError(t, err)
+	first := string(firstContent)
+	assert.Equal(t, strings.Count(first, "datacenter_asn = 4266030000"), 1)
+	assert.Assert(t, strings.Index(first, "datacenter_asn = 4266030000") < strings.Index(first, "[site_explorer]"))
+	machineControllerStart := strings.Index(first, "[machine_state_controller]")
+	adminVPCStart := strings.Index(first, "[fnn.admin_vpc]")
+	assert.Assert(t, machineControllerStart >= 0 && adminVPCStart > machineControllerStart)
+	assert.Assert(t, !strings.Contains(first[machineControllerStart:adminVPCStart], "datacenter_asn"))
+
+	output, err = exec.Command("python3", "-c", python, root).CombinedOutput()
+	assert.NilError(t, err, string(output))
+	secondContent, err := os.ReadFile(coreValues)
+	assert.NilError(t, err)
+	assert.Equal(t, string(secondContent), first)
+}
+
+func TestNicoCoreDatacenterASNCompatibilityRejectsUnexpectedParent(t *testing.T) {
+	root := t.TempDir()
+	coreValues := filepath.Join(root, "helm-prereqs", "values", "nico-core.yaml")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(coreValues), 0o755))
+	assert.NilError(t, os.WriteFile(coreValues, []byte(`nico-api:
+  siteConfig:
+    nicoApiSiteConfig: |
+      sitename = "nico-local-lab"
+
+      [firmware_global]
+      # datacenter_asn
+      # Replace this with the site ASN
+      datacenter_asn = 4266030000
+
+      [fnn.admin_vpc]
+      enabled = true
+`), 0o644))
+
+	python := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\n" +
+		nicoCoreDatacenterASNCompatibilityPython
+	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+	assert.Assert(t, err != nil)
+	assert.Assert(t, strings.Contains(string(output), "unexpected TOML parent [firmware_global]"))
+}
+
+func TestNicoCoreInsecureDiscoveryCompatibilityAddsRootAssignmentIdempotently(t *testing.T) {
+	root := t.TempDir()
+	coreValues := filepath.Join(root, "helm-prereqs", "values", "nico-core.yaml")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(coreValues), 0o755))
+	assert.NilError(t, os.WriteFile(coreValues, []byte(`nico-api:
+  siteConfig:
+    nicoApiSiteConfig: |
+      sitename = "nico-local-lab"
+      deny_prefixes = []
+
+      # Site explorer
+      [site_explorer]
+      run_interval = "30s"
+`), 0o644))
+
+	python := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\n" +
+		nicoCoreInsecureDiscoveryCompatibilityPython
+	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+	assert.NilError(t, err, string(output))
+	firstContent, err := os.ReadFile(coreValues)
+	assert.NilError(t, err)
+	first := string(firstContent)
+	assert.Equal(t, strings.Count(first, "allow_insecure_discovery = true"), 1)
+	assert.Assert(t,
+		strings.Index(first, "allow_insecure_discovery = true") < strings.Index(first, "[site_explorer]"))
+	assert.Assert(t, strings.Contains(first,
+		"# Shared-IP machine-a-tron compatibility; test environments only.\n"+
+			"      allow_insecure_discovery = true\n"))
+
+	output, err = exec.Command("python3", "-c", python, root).CombinedOutput()
+	assert.NilError(t, err, string(output))
+	secondContent, err := os.ReadFile(coreValues)
+	assert.NilError(t, err)
+	assert.Equal(t, string(secondContent), first)
+}
+
+func TestNicoCoreInsecureDiscoveryCompatibilityRejectsUnsafeOrUnexpectedAssignments(t *testing.T) {
+	tests := []struct {
+		name        string
+		siteConfig  string
+		errorString string
+	}{
+		{
+			name: "explicit root false",
+			siteConfig: `      allow_insecure_discovery = false
+
+      [site_explorer]
+`,
+			errorString: "root allow_insecure_discovery = false conflicts",
+		},
+		{
+			name: "nested true",
+			siteConfig: `      [site_explorer]
+      allow_insecure_discovery = true
+`,
+			errorString: "must be at TOML root, found under [site_explorer]",
+		},
+		{
+			name: "duplicate root true",
+			siteConfig: `      allow_insecure_discovery = true
+      allow_insecure_discovery = true
+
+      [site_explorer]
+`,
+			errorString: "expected at most one NICo Core allow_insecure_discovery assignment",
+		},
+		{
+			name: "non-boolean value",
+			siteConfig: `      allow_insecure_discovery = "true"
+
+      [site_explorer]
+`,
+			errorString: "root allow_insecure_discovery has unexpected value",
+		},
+		{
+			name: "malformed occurrence",
+			siteConfig: `      allow_insecure_discovery true
+
+      [site_explorer]
+`,
+			errorString: "unexpected NICo Core allow_insecure_discovery occurrence",
+		},
+	}
+
+	python := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\n" +
+		nicoCoreInsecureDiscoveryCompatibilityPython
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			coreValues := filepath.Join(root, "helm-prereqs", "values", "nico-core.yaml")
+			assert.NilError(t, os.MkdirAll(filepath.Dir(coreValues), 0o755))
+			original := "nico-api:\n  siteConfig:\n    nicoApiSiteConfig: |\n" + test.siteConfig
+			assert.NilError(t, os.WriteFile(coreValues, []byte(original), 0o644))
+
+			output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+			assert.Assert(t, err != nil)
+			assert.Assert(t, strings.Contains(string(output), test.errorString), string(output))
+			content, readErr := os.ReadFile(coreValues)
+			assert.NilError(t, readErr)
+			assert.Equal(t, string(content), original)
+		})
+	}
+}
+
+func TestMachineATronMatZeroCompatibilityIsGuardedAndIdempotent(t *testing.T) {
+	root := t.TempDir()
+	chartValues := filepath.Join(root, "helm", "charts", "nico-machine-a-tron", "values.yaml")
+	labValues := filepath.Join(root, "helm-prereqs", "values", "machine-a-tron.yaml")
+	installer := filepath.Join(root, "helm-prereqs", "setup-machine-a-tron.sh")
+	for _, path := range []string{chartValues, labValues, installer} {
+		assert.NilError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	}
+	assert.NilError(t, os.WriteFile(chartValues, []byte("pods:\n  mat-0:\n    machines: {}\n"), 0o644))
+	assert.NilError(t, os.WriteFile(labValues, []byte(`# bmc_proxy = "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local:1266"
+machineATron:
+  configureBmcProxyHost: "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local"
+pods:
+  default:
+    machines: {}
+`), 0o644))
+	assert.NilError(t, os.WriteFile(installer, []byte(`RELEASE="nico-machine-a-tron"
+BMC_MOCK_SVC="nico-machine-a-tron-bmc-mock"
+pods:
+  default:
+    machines: {}
+cat > "$MERGED_VALUES" <<EOF
+image:
+  repository: "${MAT_IMAGE_REPO}"
+  tag: "${MAT_IMAGE_TAG}"
+EOF
+kubectl delete secret "${RELEASE}-certificate" -n "$MAT_NAMESPACE" --ignore-not-found
+kubectl rollout status deployment/"$RELEASE" -n "$MAT_NAMESPACE"
+kubectl wait --for=condition=Ready certificate/"${RELEASE}-certificate" -n "$MAT_NAMESPACE"
+kubectl logs -n ${MAT_NAMESPACE} deploy/${RELEASE}
+`), 0o700))
+
+	python := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\n" + machineATronCompatibilityPython
+	for range 2 {
+		output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+		assert.NilError(t, err, string(output))
+	}
+
+	valuesContent, err := os.ReadFile(labValues)
+	assert.NilError(t, err)
+	values := string(valuesContent)
+	assert.Assert(t, strings.Contains(values, "pods:\n  mat-0:"))
+	assert.Assert(t, strings.Contains(values,
+		`configureBmcProxyHost: "nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local"`))
+	assert.Assert(t, !strings.Contains(values, "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local"))
+
+	installerContent, err := os.ReadFile(installer)
+	assert.NilError(t, err)
+	setup := string(installerContent)
+	assert.Assert(t, strings.Contains(setup, `MAT_RESOURCE="${RELEASE}-mat-0"`))
+	assert.Assert(t, strings.Contains(setup, `BMC_MOCK_SVC="${MAT_RESOURCE}-bmc-mock"`))
+	assert.Assert(t, strings.Contains(setup, `machineATron:
+  configureBmcProxyHost: "${BMC_MOCK_FQDN}"`))
+	assert.Assert(t, strings.Contains(setup, `secret "${MAT_RESOURCE}-tls"`))
+	assert.Assert(t, strings.Contains(setup, `deployment/"${MAT_RESOURCE}"`))
+	assert.Assert(t, strings.Contains(setup, `certificate/"${MAT_RESOURCE}-certificate"`))
+	assert.Assert(t, strings.Contains(setup, `deploy/${MAT_RESOURCE}`))
+}
+
+func TestMachineATronNamespaceCompatibilityDoesNotRequireMatZeroChart(t *testing.T) {
+	root := t.TempDir()
+	chartValues := filepath.Join(root, "helm", "charts", "nico-machine-a-tron", "values.yaml")
+	installer := filepath.Join(root, "helm-prereqs", "setup-machine-a-tron.sh")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(chartValues), 0o755))
+	assert.NilError(t, os.MkdirAll(filepath.Dir(installer), 0o755))
+	assert.NilError(t, os.WriteFile(chartValues, []byte("pods:\n  default:\n    machines: {}\n"), 0o644))
+	assert.NilError(t, os.WriteFile(installer, []byte(`cat > "$MERGED_VALUES" <<EOF
+image:
+  repository: "${MAT_IMAGE_REPO}"
+  tag: "${MAT_IMAGE_TAG}"
+EOF
+`), 0o700))
+
+	python := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\n" + machineATronCompatibilityPython
+	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+	assert.NilError(t, err, string(output))
+
+	installerContent, err := os.ReadFile(installer)
+	assert.NilError(t, err)
+	assert.Assert(t, strings.Contains(string(installerContent), `machineATron:
+  configureBmcProxyHost: "${BMC_MOCK_FQDN}"`))
 }
 
 func TestBuildImagesRejectsUnsupportedTarget(t *testing.T) {

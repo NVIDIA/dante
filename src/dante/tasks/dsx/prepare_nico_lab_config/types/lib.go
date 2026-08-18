@@ -11,6 +11,8 @@ type Config struct {
 	SiteName             string `yaml:"site_name" helptext:"Lowercase site identifier written to NICo prerequisite values"`
 	MetalLBInternalRange string `yaml:"metallb_internal_range" helptext:"IPv4 CIDR or range for internal NICo service VIPs"`
 	MetalLBExternalRange string `yaml:"metallb_external_range" helptext:"IPv4 CIDR or range for external NICo service VIPs"`
+	LabAdminCIDR         string `yaml:"lab_admin_cidr" default:"192.168.176.0/24" helptext:"Isolated IPv4 CIDR for the generated NICo admin network"`
+	LabOOBCIDR           string `yaml:"lab_oob_cidr" default:"10.96.64.0/24" helptext:"Isolated IPv4 CIDR for the generated NICo OOB underlay network"`
 	SchedulableNodes     int    `yaml:"schedulable_nodes" default:"2" helptext:"Minimum schedulable nodes required by the generated lab preflight"`
 	PostgresReplicas     int    `yaml:"postgres_replicas" default:"1" helptext:"PostgreSQL replicas in the non-HA lab"`
 	VaultReplicas        int    `yaml:"vault_replicas" default:"1" helptext:"Vault replicas in the non-HA lab"`
@@ -21,6 +23,8 @@ type Result struct {
 	SiteName             string `yaml:"site_name"`
 	MetalLBInternalRange string `yaml:"metallb_internal_range"`
 	MetalLBExternalRange string `yaml:"metallb_external_range"`
+	LabAdminCIDR         string `yaml:"lab_admin_cidr"`
+	LabOOBCIDR           string `yaml:"lab_oob_cidr"`
 	SchedulableNodes     int    `yaml:"schedulable_nodes"`
 	PostgresReplicas     int    `yaml:"postgres_replicas"`
 	VaultReplicas        int    `yaml:"vault_replicas"`

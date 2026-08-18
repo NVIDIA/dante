@@ -18,10 +18,34 @@ does not wait for absent peers. The generated Core values use
 DNS name, and derive the initial site domain from `site_name`, so required
 placeholders do not reach Helm. It also assigns deterministic service VIPs
 from the configured MetalLB ranges, supplies isolated lab-only allocator
-ranges, bootstraps an `admin` network segment from the internal lab subnet,
-and selects the architecture-specific Kea DHCP hook path on ARM64. These
-generated ranges are for functional lab validation, not production network
-planning.
+ranges, and creates separate `admin` and `oob` underlay network segments from
+explicit CIDRs instead of reusing a MetalLB L2 subnet. Each lab network uses
+its first host as its gateway and reserves the first five addresses. The task
+rejects IPv6, non-network CIDRs, undersized CIDRs, and overlaps between the lab
+networks or MetalLB pools. It also selects the architecture-specific Kea DHCP
+hook path. For NICo revisions whose template places `datacenter_asn` under
+`[machine_state_controller]`, it relocates that assignment into TOML root scope
+so Core uses the configured FNN datacenter ASN instead of silently falling back
+to its default. These generated ranges are for functional lab validation, not
+production network planning.
+
+When the selected NICo chart uses `pods.mat-0`, the generated worktree also
+normalizes the machine-a-tron values and installer to that pod key. The BMC
+proxy FQDN, Deployment rollout, TLS Secret, Certificate readiness check, and
+diagnostic log lookup then target the actual suffixed `mat-0` resources. The
+installer injects the BMC proxy FQDN from its runtime `MAT_NAMESPACE`, so a
+custom runtime namespace remains namespace-correct.
+
+The generated Core site TOML sets the root
+`allow_insecure_discovery = true` before its first table. A Kubernetes
+machine-a-tron pod multiplexes its simulated machines through one source IP,
+so Core's production discovery check cannot associate that shared source IP
+with each simulated machine's selected interface. This setting makes Core use
+the interface ID supplied by machine-a-tron. It weakens discovery identity
+validation and is strictly for test environments; never use this generated lab
+configuration for production or real-hardware discovery. The task leaves an
+existing root `true` assignment unchanged and fails instead of rewriting root
+`false`, nested, duplicate, malformed, or non-boolean assignments.
 
 ## Parameters
 
@@ -34,6 +58,8 @@ planning.
 | `site_name` | string | — | Yes | Lowercase site identifier |
 | `metallb_internal_range` | string | — | Yes | IPv4 CIDR or range for internal service VIPs |
 | `metallb_external_range` | string | — | Yes | IPv4 CIDR or range for external service VIPs |
+| `lab_admin_cidr` | string | `192.168.176.0/24` | No | Isolated IPv4 CIDR for the generated `networks.admin` segment |
+| `lab_oob_cidr` | string | `10.96.64.0/24` | No | Isolated IPv4 CIDR for the generated `networks.oob` underlay segment |
 | `schedulable_nodes` | integer | `2` | No | Lab preflight minimum |
 | `postgres_replicas` | integer | `1` | No | Non-HA PostgreSQL replicas |
 | `vault_replicas` | integer | `1` | No | Non-HA Vault replicas |
@@ -46,13 +72,21 @@ tasks:
     source_path: /opt/nico/infra-controller
     output_path: /opt/nico/infra-controller-dante-lab
     replace_existing: true
-    site_name: nico-spark1-lab
+    site_name: nico-local-lab
     metallb_internal_range: 192.168.49.200-192.168.49.220
     metallb_external_range: 192.168.49.221-192.168.49.230
+    lab_admin_cidr: 192.168.176.0/24
+    lab_oob_cidr: 10.96.64.0/24
     schedulable_nodes: 1
 ```
 
+`reserve_first: 5` and the IPv4 broadcast address are unavailable for dynamic
+allocation. The task verifies that at least one address remains. The
+machine-a-tron installer performs the fleet-specific capacity check; for
+example, 10 hosts with two DPUs per host require at least 30 allocatable
+addresses in each lab CIDR.
+
 ## Output
 
-The result records the generated source path, site, MetalLB ranges, and
-explicit topology.
+The result records the generated source path, site, MetalLB ranges, lab admin
+and OOB CIDRs, and explicit topology.

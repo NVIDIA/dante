@@ -152,6 +152,8 @@ type LabConfigRequest struct {
 	SiteName             string
 	MetalLBInternalRange string
 	MetalLBExternalRange string
+	LabAdminCIDR         string
+	LabOOBCIDR           string
 	SchedulableNodes     int
 	PostgresReplicas     int
 	VaultReplicas        int
@@ -162,6 +164,8 @@ type LabConfigResult struct {
 	SiteName             string
 	MetalLBInternalRange string
 	MetalLBExternalRange string
+	LabAdminCIDR         string
+	LabOOBCIDR           string
 	SchedulableNodes     int
 	PostgresReplicas     int
 	VaultReplicas        int
