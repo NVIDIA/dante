@@ -113,7 +113,6 @@ tasks:
     target: images
     builder_name: dante-nico-spark-devtech1
     registry_insecure: true
-    architectures: [arm64]
     create_core_alias: true
     timeout_seconds: 28800
     max_retries: 3

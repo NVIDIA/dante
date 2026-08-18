@@ -79,6 +79,7 @@ type ChartRequest struct {
 	ChartPath          string
 	Namespace          string
 	Version            string
+	DefaultValues      map[string]any
 	ValuesPath         string
 	Values             map[string]any
 	RequiredNamespaces []string

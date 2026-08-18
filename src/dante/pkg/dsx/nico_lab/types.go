@@ -65,17 +65,16 @@ type BuildImagesRequest struct {
 	Target           string
 	BuilderName      string
 	RegistryInsecure bool
-	Architectures    []string
 	CreateCoreAlias  bool
 	Timeout          int
 }
 
 type BuildImagesResult struct {
-	Registry      string
-	Tag           string
-	Target        string
-	Architectures []string
-	Images        []string
+	Registry     string
+	Tag          string
+	Target       string
+	Architecture string
+	Images       []string
 }
 
 type RegistryTrustRequest struct {

@@ -131,9 +131,10 @@ not currently supported or validated upstream. `make images-all`, PXE
 artifacts, and DPU BlueField Bundle (BFB) artifacts require a Linux build host.
 
 DGX Spark runs an ARM64 Ubuntu-based operating system and is a reasonable build
-host. Native `linux/arm64` builds are preferable for an ARM64-only lab. Use an
-`infra-controller` revision that supports `IMAGE_ARCHES=arm64` to avoid AMD64
-emulation for the initial Core and REST service build. The complete
+host. `build-nico-images` detects the remote SSH target with `uname -m` and
+selects `IMAGE_ARCHES=arm64` on a Spark or `IMAGE_ARCHES=amd64` on an x86_64
+host, avoiding cross-architecture emulation for the initial Core and REST
+service build. The complete
 `images-all` hardware-lifecycle scope still requires both architectures because
 its machine-validation and boot artifacts may execute on managed hosts whose
 architecture differs from the Kubernetes control plane.

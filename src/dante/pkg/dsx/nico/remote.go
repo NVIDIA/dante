@@ -88,16 +88,14 @@ func (c Client) deployChartRemote(req ChartRequest) (PhaseResult, error) {
 	if req.Version != "" {
 		args = append(args, "--version", req.Version)
 	}
-	if req.ValuesPath != "" {
-		args = append(args, "--values", req.ValuesPath)
+	defaultValuesYAML := ""
+	if len(req.DefaultValues) > 0 {
+		raw, err := yaml.Marshal(expandDottedValues(req.DefaultValues))
+		if err != nil {
+			return PhaseResult{}, fmt.Errorf("encode NICo default Helm values: %w", err)
+		}
+		defaultValuesYAML = string(raw)
 	}
-	if req.Wait {
-		args = append(args, "--wait")
-	}
-	if req.WaitJobs {
-		args = append(args, "--wait-for-jobs")
-	}
-	args = append(args, "--timeout", strconv.Itoa(timeout)+"s")
 	valuesYAML := ""
 	if len(req.Values) > 0 {
 		raw, err := yaml.Marshal(expandDottedValues(req.Values))
@@ -105,8 +103,15 @@ func (c Client) deployChartRemote(req ChartRequest) (PhaseResult, error) {
 			return PhaseResult{}, fmt.Errorf("encode NICo Helm values: %w", err)
 		}
 		valuesYAML = string(raw)
-		args = append(args, "--values", `"${dante_values_file}"`)
 	}
+	args = append(args, helmValuesFileArguments(defaultValuesYAML != "", req.ValuesPath, valuesYAML != "")...)
+	if req.Wait {
+		args = append(args, "--wait")
+	}
+	if req.WaitJobs {
+		args = append(args, "--wait-for-jobs")
+	}
+	args = append(args, "--timeout", strconv.Itoa(timeout)+"s")
 	var script strings.Builder
 	fmt.Fprintf(&script, "[ -f %s ] || { echo %s >&2; exit 1; }\n", shellQuote(path.Join(chartPath, "Chart.yaml")), shellQuote("NICo chart does not contain Chart.yaml: "+chartPath))
 	if req.ValuesPath != "" {
@@ -145,13 +150,26 @@ esac
 		shellQuote(strconv.Itoa(timeout)+"s"),
 	)
 	env := map[string]string{}
+	if defaultValuesYAML != "" {
+		script.WriteString("dante_default_values_file=\"$(mktemp)\"\n")
+		env["DANTE_NICO_DEFAULT_HELM_VALUES"] = defaultValuesYAML
+	}
 	if valuesYAML != "" {
-		script.WriteString("dante_values_file=\"$(mktemp)\"\ntrap 'rm -f \"${dante_values_file}\"' EXIT\nprintf '%s' \"${DANTE_NICO_HELM_VALUES}\" >\"${dante_values_file}\"\n")
+		script.WriteString("dante_values_file=\"$(mktemp)\"\n")
 		env["DANTE_NICO_HELM_VALUES"] = valuesYAML
+	}
+	if defaultValuesYAML != "" || valuesYAML != "" {
+		script.WriteString("trap 'rm -f \"${dante_default_values_file:-}\" \"${dante_values_file:-}\"' EXIT\n")
+	}
+	if defaultValuesYAML != "" {
+		script.WriteString("printf '%s' \"${DANTE_NICO_DEFAULT_HELM_VALUES}\" >\"${dante_default_values_file}\"\n")
+	}
+	if valuesYAML != "" {
+		script.WriteString("printf '%s' \"${DANTE_NICO_HELM_VALUES}\" >\"${dante_values_file}\"\n")
 	}
 	helmArgs := make([]string, 0, len(args))
 	for _, arg := range args {
-		if arg == `"${dante_values_file}"` {
+		if arg == `"${dante_default_values_file}"` || arg == `"${dante_values_file}"` {
 			helmArgs = append(helmArgs, arg)
 		} else {
 			helmArgs = append(helmArgs, shellQuote(arg))
@@ -165,6 +183,20 @@ esac
 		Phase: req.Name, Release: req.Name, Namespace: req.Namespace,
 		ChartPath: chartPath, ValuesPath: req.ValuesPath, Managed: true,
 	}, nil
+}
+
+func helmValuesFileArguments(hasDefaults bool, valuesPath string, hasInlineValues bool) []string {
+	args := []string{}
+	if hasDefaults {
+		args = append(args, "--values", `"${dante_default_values_file}"`)
+	}
+	if valuesPath != "" {
+		args = append(args, "--values", valuesPath)
+	}
+	if hasInlineValues {
+		args = append(args, "--values", `"${dante_values_file}"`)
+	}
+	return args
 }
 
 func (c Client) validateRemote(req ValidationRequest) (ValidationResult, error) {
@@ -247,6 +279,10 @@ func (c Client) deployRESTRemote(req RESTRequest) (PhaseResult, error) {
 	if timeout <= 0 {
 		timeout = 300
 	}
+	defaultRaw, err := yaml.Marshal(expandDottedValues(req.DefaultValues))
+	if err != nil {
+		return PhaseResult{}, fmt.Errorf("encode NICo REST default values: %w", err)
+	}
 	values := expandDottedValues(req.Values)
 	setNestedValue(values, "nico-rest-workflow.secrets.dbCreds", "db-creds")
 	setNestedValue(values, "nico-rest-workflow.config.db.host", "nico-pg-cluster.postgres.svc.cluster.local")
@@ -305,10 +341,12 @@ PY
 	script := fmt.Sprintf(`
 [ -f %s ] || { echo %s >&2; exit 1; }
 base_values="$(mktemp)"
+default_values="$(mktemp)"
 secret_values="$(mktemp)"
 runtime_values="$(mktemp)"
-trap 'rm -f "${base_values}" "${secret_values}" "${runtime_values}"' EXIT
+trap 'rm -f "${base_values}" "${default_values}" "${secret_values}" "${runtime_values}"' EXIT
 printf '%%s' "${DANTE_NICO_REST_VALUES}" >"${base_values}"
+printf '%%s' "${DANTE_NICO_DEFAULT_HELM_VALUES}" >"${default_values}"
 export DANTE_NICO_DB_USERNAME="$(kubectl get secret nico-rest-pg-creds -n nico-rest -o jsonpath='{.data.username}' | base64 -d)"
 export DANTE_NICO_DB_PASSWORD="$(kubectl get secret nico-rest-pg-creds -n nico-rest -o jsonpath='{.data.password}' | base64 -d)"
 python3 - "${secret_values}" <<'PY'
@@ -328,10 +366,13 @@ with open(sys.argv[1], "w") as stream:
     }, stream)
 PY
 %s
-helm upgrade --install %s %s --namespace %s --create-namespace %s --values "${base_values}" --values "${secret_values}"%s --timeout %ds%s
+helm upgrade --install %s %s --namespace %s --create-namespace --values "${default_values}" %s --values "${base_values}" --values "${secret_values}"%s --timeout %ds%s
 `, shellQuote(path.Join(chartPath, "Chart.yaml")), shellQuote("NICo REST chart does not contain Chart.yaml: "+chartPath),
 		runtimeValuesScript, shellQuote(req.Name), shellQuote(chartPath), shellQuote(req.Namespace), valuesArg, runtimeValuesArg, timeout, waitArgs)
-	if _, err := c.remoteScript(c.withRemoteKubeconfig(script), map[string]string{"DANTE_NICO_REST_VALUES": string(raw)}); err != nil {
+	if _, err := c.remoteScript(c.withRemoteKubeconfig(script), map[string]string{
+		"DANTE_NICO_DEFAULT_HELM_VALUES": string(defaultRaw),
+		"DANTE_NICO_REST_VALUES":         string(raw),
+	}); err != nil {
 		return PhaseResult{}, fmt.Errorf("deploy NICo REST chart on remote host: %w", err)
 	}
 	return PhaseResult{
