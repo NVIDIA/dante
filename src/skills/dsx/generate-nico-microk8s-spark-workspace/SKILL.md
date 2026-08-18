@@ -1,6 +1,6 @@
 ---
 name: generate-nico-microk8s-spark-workspace
-description: Generate or refresh a DANTE workspace for NICo on a DGX Spark using MicroK8s, with canonical deploy, destroy, and deploy-and-destroy workflows and run-scoped reports and kubeconfig.
+description: Generate or refresh a DANTE workspace for NICo on a DGX Spark using MicroK8s, with canonical deploy, destroy, and deploy-and-destroy workflows that build and deploy a Machine-a-Tron simulated-host fleet and retain run-scoped reports and kubeconfig.
 ---
 
 # Generate NICo MicroK8s Spark Workspace
@@ -108,6 +108,11 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    Set `build-nico-images.builder_name` in the deploy-only and combined YAML to
    the same host-specific builder name used by `build_cache_builder`.
 
+   Set `build-nico-images.include_machine_a_tron: true` explicitly in the
+   deploy-only and combined YAML, even though the task default is `true`, and
+   require `nico/machine-a-tron` in the subsequent registry validation. The
+   canonical all-task workflow must make this build scope visible and stable.
+
    Keep `deploy-nico-prerequisites.environment.NICO_SKIP_DPF: "true"` in the
    deploy-only and combined Spark workflows. DGX Spark has no DPF control-plane
    inputs, and upstream NICo installs the DPF stack by default unless this is
@@ -162,10 +167,22 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    into NICo REST proxy requests. Never put the token in browser JavaScript or
    bypass NICo APIs to read application data.
 
-   Add `populate-mock-aifactory-data` to the regular deploy and combined
-   workflows immediately after `deploy-nico-site-agent`. Generated NICo
-   workspaces are isolated demo environments, so keep `confirm: true` and cover
-   `nico_rest`, `nico_system_nico`, `flow`, `psm`, and `nsm`. Add
+   Configure `nico-add-machine-a-tron-instance` with `instances: 10` and
+   `namespace: nico-mat`. Do not duplicate its source path, kubeconfig,
+   registry, or tag: it must consume the preceding NICo configuration,
+   MicroK8s, and consolidated image-build results. Add it to the regular deploy
+   and combined workflows immediately after `deploy-nico-site-agent`, then add
+   `populate-mock-aifactory-data`. Include `nico-mat` in both
+   `diagnose-nico.namespaces` and `validate-nico.namespaces`.
+
+   The Machine-a-Tron image always targets `linux/amd64`. A dry run verifies
+   configuration and result flow but does not prove that an Arm64 Spark can
+   cross-build or execute that image. Require standard-mode Buildx/binfmt and
+   MicroK8s pod-readiness validation before claiming Arm64 compatibility.
+
+   Generated NICo workspaces are isolated demo environments, so keep
+   `populate-mock-aifactory-data.confirm: true` and cover `nico_rest`,
+   `nico_system_nico`, `flow`, `psm`, and `nsm`. Add
    `destroy-mock-aifactory-data` immediately after `destroy-nico-core` and
    before `destroy-nico-prerequisites` in regular and combined teardown. Its
    `run_when` must be `always`, `confirm` must be `true`, and absent databases
@@ -262,6 +279,13 @@ Verify:
 - Every immediate child of `reports/` matches
   `^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-z0-9]{16}$`.
 - All named workflows load successfully.
+- Deploy and combined workflows explicitly build and registry-check
+  `nico/machine-a-tron`, configure a 10-instance `nico-mat` fleet, run it after
+  `deploy-nico-site-agent`, and include its namespace in diagnostics and
+  validation.
+- Destroy-only does not run the add task; its scoped image removal, Buildx
+  cleanup, registry-volume removal, and MicroK8s reset remove the generated
+  fleet artifacts.
 - `.env` has mode `0600` and contains only `SSH_USER` and `SSH_PASSWORD` in a
   newly generated or explicitly normalized workspace.
 - Existing `reports/` run directories were preserved.

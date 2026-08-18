@@ -10,6 +10,283 @@ import (
 	"strings"
 )
 
+const nicoCoreDatacenterASNCompatibilityPython = `# Some NICo revisions place the root datacenter_asn assignment after the
+# [machine_state_controller] header. TOML keeps that table active until the next
+# header, so Core discards the assignment as an unknown machine-controller key
+# and silently uses its default ASN. Relocate the assignment, together with its
+# comments, into the root scalar block before the first TOML table.
+core_values = root / 'helm-prereqs/values/nico-core.yaml'
+core_lines = core_values.read_text().splitlines(keepends=True)
+site_markers = [
+    index for index, line in enumerate(core_lines)
+    if line.strip() == 'nicoApiSiteConfig: |'
+]
+if len(site_markers) != 1:
+    raise RuntimeError(f'NICo Core site-config block was not recognized in {core_values}')
+
+site_marker = site_markers[0]
+site_indent = len(core_lines[site_marker]) - len(core_lines[site_marker].lstrip())
+site_end = len(core_lines)
+for index in range(site_marker + 1, len(core_lines)):
+    line = core_lines[index]
+    if line.strip() and len(line) - len(line.lstrip()) <= site_indent:
+        site_end = index
+        break
+
+table_pattern = re.compile(r'^\s*\[([^]]+)\]\s*(?:#.*)?$')
+asn_pattern = re.compile(r'^\s*datacenter_asn\s*=\s*\d+\s*(?:#.*)?$')
+current_table = None
+asn_assignments = []
+for index in range(site_marker + 1, site_end):
+    stripped = core_lines[index].rstrip('\r\n')
+    table_match = table_pattern.match(stripped)
+    if table_match:
+        current_table = table_match.group(1)
+    if asn_pattern.match(stripped):
+        asn_assignments.append((index, current_table))
+
+if len(asn_assignments) != 1:
+    raise RuntimeError(
+        f'expected exactly one NICo Core datacenter_asn assignment in {core_values}; '
+        f'found {len(asn_assignments)}'
+    )
+
+asn_index, asn_table = asn_assignments[0]
+if asn_table is not None:
+    if asn_table != 'machine_state_controller':
+        raise RuntimeError(
+            f'NICo Core datacenter_asn has unexpected TOML parent [{asn_table}] in {core_values}'
+        )
+    next_table = next(
+        (
+            table_pattern.match(core_lines[index].rstrip('\r\n')).group(1)
+            for index in range(asn_index + 1, site_end)
+            if table_pattern.match(core_lines[index].rstrip('\r\n'))
+        ),
+        None,
+    )
+    if next_table != 'fnn.admin_vpc':
+        raise RuntimeError(
+            f'NICo Core datacenter_asn relocation expected [fnn.admin_vpc] next, found [{next_table}]'
+        )
+    if asn_index < 2 or core_lines[asn_index - 2].strip() != '# datacenter_asn' \
+            or not core_lines[asn_index - 1].strip().startswith('# Replace '):
+        raise RuntimeError(f'NICo Core datacenter_asn comments were not recognized in {core_values}')
+
+    relocated_lines = core_lines[asn_index - 2:asn_index + 1]
+    del core_lines[asn_index - 2:asn_index + 1]
+
+    # Recompute the site block and first table after removing the misplaced lines.
+    site_end -= len(relocated_lines)
+    first_table = next(
+        (
+            index for index in range(site_marker + 1, site_end)
+            if table_pattern.match(core_lines[index].rstrip('\r\n'))
+        ),
+        None,
+    )
+    if first_table is None:
+        raise RuntimeError(f'NICo Core site-config has no TOML table in {core_values}')
+
+    # Insert before the comment block introducing the first table, leaving the
+    # assignment in TOML root scope and preserving the section documentation.
+    insert_at = first_table
+    while insert_at > site_marker + 1:
+        previous = core_lines[insert_at - 1].strip()
+        if previous and not previous.startswith('#'):
+            break
+        insert_at -= 1
+    core_lines[insert_at:insert_at] = relocated_lines + ['\n']
+    core_values.write_text(''.join(core_lines))
+`
+
+const nicoCoreInsecureDiscoveryCompatibilityPython = `# In the single-pod machine-a-tron lab, every simulated machine reaches
+# Core from the same Kubernetes pod IP while supplying its own DHCP-selected
+# interface ID. Secure discovery intentionally rejects that topology. Make the
+# sanctioned test-only escape hatch declarative in the generated site config so
+# Core starts with it enabled, before machine-a-tron begins discovery.
+core_values = root / 'helm-prereqs/values/nico-core.yaml'
+core_lines = core_values.read_text().splitlines(keepends=True)
+site_markers = [
+    index for index, line in enumerate(core_lines)
+    if line.strip() == 'nicoApiSiteConfig: |'
+]
+if len(site_markers) != 1:
+    raise RuntimeError(f'NICo Core site-config block was not recognized in {core_values}')
+
+site_marker = site_markers[0]
+site_indent = len(core_lines[site_marker]) - len(core_lines[site_marker].lstrip())
+site_end = len(core_lines)
+for index in range(site_marker + 1, len(core_lines)):
+    line = core_lines[index]
+    if line.strip() and len(line) - len(line.lstrip()) <= site_indent:
+        site_end = index
+        break
+
+table_pattern = re.compile(r'^\s*\[([^]]+)\]\s*(?:#.*)?$')
+insecure_pattern = re.compile(
+    r'^\s*allow_insecure_discovery\s*=\s*([^#\r\n]*?)\s*(?:#.*)?$'
+)
+insecure_key_prefix_pattern = re.compile(
+    r'^\s*allow_insecure_discovery(?=\s|=|\.|$)'
+)
+current_table = None
+insecure_assignments = []
+for index in range(site_marker + 1, site_end):
+    stripped = core_lines[index].rstrip('\r\n')
+    table_match = table_pattern.match(stripped)
+    if table_match:
+        current_table = table_match.group(1)
+    insecure_match = insecure_pattern.match(stripped)
+    if insecure_key_prefix_pattern.match(stripped) and not insecure_match:
+        raise RuntimeError(
+            f'unexpected NICo Core allow_insecure_discovery occurrence on line '
+            f'{index + 1} in {core_values}'
+        )
+    if insecure_match:
+        insecure_assignments.append(
+            (index, current_table, insecure_match.group(1).strip())
+        )
+
+if len(insecure_assignments) > 1:
+    raise RuntimeError(
+        f'expected at most one NICo Core allow_insecure_discovery assignment in '
+        f'{core_values}; found {len(insecure_assignments)}'
+    )
+
+if insecure_assignments:
+    _, insecure_table, insecure_value = insecure_assignments[0]
+    if insecure_table is not None:
+        raise RuntimeError(
+            f'NICo Core allow_insecure_discovery must be at TOML root, found under '
+            f'[{insecure_table}] in {core_values}'
+        )
+    if insecure_value == 'false':
+        raise RuntimeError(
+            f'NICo Core root allow_insecure_discovery = false conflicts with the '
+            f'shared-IP machine-a-tron lab requirement in {core_values}; refusing '
+            'to override it'
+        )
+    if insecure_value != 'true':
+        raise RuntimeError(
+            f'NICo Core root allow_insecure_discovery has unexpected value '
+            f'{insecure_value!r} in {core_values}'
+        )
+else:
+    first_table = next(
+        (
+            index for index in range(site_marker + 1, site_end)
+            if table_pattern.match(core_lines[index].rstrip('\r\n'))
+        ),
+        None,
+    )
+    if first_table is None:
+        raise RuntimeError(f'NICo Core site-config has no TOML table in {core_values}')
+
+    insert_at = first_table
+    while insert_at > site_marker + 1:
+        previous = core_lines[insert_at - 1].strip()
+        if previous and not previous.startswith('#'):
+            break
+        insert_at -= 1
+
+    indent_width = len(core_lines[first_table]) - len(core_lines[first_table].lstrip())
+    indent = core_lines[first_table][:indent_width]
+    newline = '\r\n' if core_lines[first_table].endswith('\r\n') else '\n'
+    core_lines[insert_at:insert_at] = [
+        f'{indent}# Shared-IP machine-a-tron compatibility; test environments only.{newline}',
+        f'{indent}allow_insecure_discovery = true{newline}',
+        newline,
+    ]
+    core_values.write_text(''.join(core_lines))
+`
+
+const machineATronCompatibilityPython = `# Some NICo revisions renamed the chart's built-in machine-a-tron pod from
+# "default" to "mat-0" without updating either the lab values file or the
+# installer-generated overlay and resource lookups. Helm deep-merges map keys,
+# so that mismatch creates two active pods and the chart rejects override mode
+# as a multipod deployment. Keep the inputs and installer aligned with the
+# names rendered by the chart. Always make the installer's generated values
+# use its runtime namespace when configuring the BMC proxy.
+machine_a_tron_chart_values = root / 'helm/charts/nico-machine-a-tron/values.yaml'
+machine_a_tron_values = root / 'helm-prereqs/values/machine-a-tron.yaml'
+machine_a_tron_installer = root / 'helm-prereqs/setup-machine-a-tron.sh'
+
+def replace_guarded(path, old, new, description):
+    content = path.read_text()
+    count = content.count(old)
+    if count == 1:
+        path.write_text(content.replace(old, new, 1))
+        return
+    if count > 1:
+        raise RuntimeError(f'multiple NICo machine-a-tron {description} values found in {path}')
+    if new not in content:
+        raise RuntimeError(f'NICo machine-a-tron {description} was not recognized in {path}')
+
+chart_content = machine_a_tron_chart_values.read_text()
+if re.search(r'^  mat-0:\s*$', chart_content, flags=re.MULTILINE):
+    for path in (machine_a_tron_values, machine_a_tron_installer):
+        content = path.read_text()
+        content, count = re.subn(
+            r'^pods:\n  default:\s*$',
+            'pods:\n  mat-0:',
+            content,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        if count == 0 and not re.search(r'^pods:\n  mat-0:\s*$', content, flags=re.MULTILINE):
+            raise RuntimeError(f'NICo machine-a-tron pod map was not recognized in {path}')
+        path.write_text(content)
+
+    old_bmc_fqdn = 'nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local'
+    new_bmc_fqdn = 'nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local'
+    replace_guarded(
+        machine_a_tron_values,
+        f'  configureBmcProxyHost: "{old_bmc_fqdn}"',
+        f'  configureBmcProxyHost: "{new_bmc_fqdn}"',
+        'configureBmcProxyHost',
+    )
+    content = machine_a_tron_values.read_text()
+    machine_a_tron_values.write_text(content.replace(old_bmc_fqdn, new_bmc_fqdn))
+
+    installer_replacements = (
+        (
+            'RELEASE="nico-machine-a-tron"\nBMC_MOCK_SVC="nico-machine-a-tron-bmc-mock"',
+            'RELEASE="nico-machine-a-tron"\nMAT_RESOURCE="${RELEASE}-mat-0"\nBMC_MOCK_SVC="${MAT_RESOURCE}-bmc-mock"',
+            'resource-name variables',
+        ),
+        (
+            'kubectl delete secret "${RELEASE}-certificate" -n "$MAT_NAMESPACE"',
+            'kubectl delete secret "${MAT_RESOURCE}-tls" -n "$MAT_NAMESPACE"',
+            'client certificate Secret lookup',
+        ),
+        (
+            'kubectl rollout status deployment/"$RELEASE" -n "$MAT_NAMESPACE"',
+            'kubectl rollout status deployment/"${MAT_RESOURCE}" -n "$MAT_NAMESPACE"',
+            'Deployment rollout lookup',
+        ),
+        (
+            'kubectl wait --for=condition=Ready certificate/"${RELEASE}-certificate" -n "$MAT_NAMESPACE"',
+            'kubectl wait --for=condition=Ready certificate/"${MAT_RESOURCE}-certificate" -n "$MAT_NAMESPACE"',
+            'Certificate readiness lookup',
+        ),
+        (
+            'kubectl logs -n ${MAT_NAMESPACE} deploy/${RELEASE}',
+            'kubectl logs -n ${MAT_NAMESPACE} deploy/${MAT_RESOURCE}',
+            'Deployment diagnostic lookup',
+        ),
+    )
+    for old, new, description in installer_replacements:
+        replace_guarded(machine_a_tron_installer, old, new, description)
+
+replace_guarded(
+    machine_a_tron_installer,
+    '  tag: "${MAT_IMAGE_TAG}"\nEOF',
+    '  tag: "${MAT_IMAGE_TAG}"\nmachineATron:\n  configureBmcProxyHost: "${BMC_MOCK_FQDN}"\nEOF',
+    'namespace-aware configureBmcProxyHost overlay',
+)
+`
+
 func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) {
 	if req.SchedulableNodes < 1 || req.PostgresReplicas < 1 || req.VaultReplicas < 1 {
 		return LabConfigResult{}, fmt.Errorf("schedulable_nodes, postgres_replicas, and vault_replicas must be positive")
@@ -28,6 +305,15 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	}
 	if strings.TrimSpace(req.MetalLBInternalRange) == "" || strings.TrimSpace(req.MetalLBExternalRange) == "" {
 		return LabConfigResult{}, fmt.Errorf("metallb_internal_range and metallb_external_range are required")
+	}
+	labAdminCIDR, labOOBCIDR, err := validateLabNetworks(
+		req.LabAdminCIDR,
+		req.LabOOBCIDR,
+		req.MetalLBInternalRange,
+		req.MetalLBExternalRange,
+	)
+	if err != nil {
+		return LabConfigResult{}, err
 	}
 	script := fmt.Sprintf(`
 source=%s
@@ -48,7 +334,7 @@ git -C "${source}" worktree add --detach "${output}" HEAD
 cleanup=true
 trap 'if ${cleanup}; then git -C "${source}" worktree remove --force "${output}" || true; fi' EXIT
 remote_arch="$(uname -m)"
-python3 - "${output}" %s %s %s %s %s %s "${remote_arch}" <<'PY'
+python3 - "${output}" %s %s %s %s %s %s %s %s "${remote_arch}" <<'PY'
 from pathlib import Path
 import ipaddress
 import itertools
@@ -59,10 +345,12 @@ root = Path(sys.argv[1])
 site_name = sys.argv[2]
 internal_range = sys.argv[3]
 external_range = sys.argv[4]
-nodes = int(sys.argv[5])
-postgres = int(sys.argv[6])
-vault = int(sys.argv[7])
-architecture = sys.argv[8]
+lab_admin_cidr = sys.argv[5]
+lab_oob_cidr = sys.argv[6]
+nodes = int(sys.argv[7])
+postgres = int(sys.argv[8])
+vault = int(sys.argv[9])
+architecture = sys.argv[10]
 
 def range_addresses(value, count):
     if '-' in value:
@@ -83,11 +371,10 @@ def range_addresses(value, count):
 
 internal_addresses = range_addresses(internal_range, 6)
 external_addresses = range_addresses(external_range, 3)
-if '-' in internal_range:
-    internal_network = ipaddress.ip_network(f'{internal_addresses[0]}/24', strict=False)
-else:
-    internal_network = ipaddress.ip_network(internal_range, strict=False)
-admin_gateway = str(ipaddress.ip_address(int(internal_network.network_address) + 1))
+admin_network = ipaddress.ip_network(lab_admin_cidr, strict=True)
+oob_network = ipaddress.ip_network(lab_oob_cidr, strict=True)
+admin_gateway = str(ipaddress.ip_address(int(admin_network.network_address) + 1))
+oob_gateway = str(ipaddress.ip_address(int(oob_network.network_address) + 1))
 
 def replace_scalar(file_path, key_path, value):
     path = root / file_path
@@ -181,8 +468,15 @@ required_replacements = {
     '      # -----------------------------------------------------------------------\n      # InfiniBand (disabled unless your site has an IB fabric)':
         f'''      [networks.admin]
       type = "admin"
-      prefix = "{internal_network}"
+      prefix = "{admin_network}"
       gateway = "{admin_gateway}"
+      mtu = 1500
+      reserve_first = 5
+
+      [networks.oob]
+      type = "underlay"
+      prefix = "{oob_network}"
+      gateway = "{oob_gateway}"
       mtu = 1500
       reserve_first = 5
 
@@ -314,12 +608,18 @@ for relative, replacements in absolute_dns_replacements.items():
         elif new not in content:
             raise RuntimeError(f'NICo lab DNS value {old!r} was not recognized in {path}')
     path.write_text(content)
+
+%s
 PY
 cleanup=false
 `, shellQuote(source), shellQuote(output), strconv.FormatBool(req.ReplaceExisting),
 		shellQuote(siteName), shellQuote(strings.TrimSpace(req.MetalLBInternalRange)),
-		shellQuote(strings.TrimSpace(req.MetalLBExternalRange)), strconv.Itoa(req.SchedulableNodes),
-		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas))
+		shellQuote(strings.TrimSpace(req.MetalLBExternalRange)), shellQuote(labAdminCIDR),
+		shellQuote(labOOBCIDR), strconv.Itoa(req.SchedulableNodes),
+		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas),
+		nicoCoreDatacenterASNCompatibilityPython+"\n"+
+			nicoCoreInsecureDiscoveryCompatibilityPython+"\n"+
+			machineATronCompatibilityPython)
 	if _, err := c.run(script); err != nil {
 		return LabConfigResult{}, fmt.Errorf("prepare NICo lab configuration on remote host: %w", err)
 	}
@@ -327,6 +627,8 @@ cleanup=false
 		SourcePath: output, SiteName: siteName,
 		MetalLBInternalRange: strings.TrimSpace(req.MetalLBInternalRange),
 		MetalLBExternalRange: strings.TrimSpace(req.MetalLBExternalRange),
+		LabAdminCIDR:         labAdminCIDR,
+		LabOOBCIDR:           labOOBCIDR,
 		SchedulableNodes:     req.SchedulableNodes,
 		PostgresReplicas:     req.PostgresReplicas, VaultReplicas: req.VaultReplicas,
 	}, nil

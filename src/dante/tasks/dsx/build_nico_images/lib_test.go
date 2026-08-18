@@ -1,0 +1,59 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package build_nico_images
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/creasty/defaults"
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
+	"github.com/nvidia/dante/src/dante/tasks"
+	task_types "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images/types"
+	"gotest.tools/v3/assert"
+)
+
+func TestConfigDefaults(t *testing.T) {
+	config := task_types.Config{}
+	assert.NilError(t, defaults.Set(&config))
+	assert.Equal(t, config.BuilderName, "dante-nico")
+	assert.Equal(t, config.TimeoutSeconds, 28800)
+	assert.Assert(t, config.RegistryInsecure != nil && *config.RegistryInsecure)
+	assert.Assert(t, config.IncludeMachineATron != nil && *config.IncludeMachineATron)
+}
+
+func TestBuildNicoImagesDryRunIncludesMachineATronByDefault(t *testing.T) {
+	originalMode := dante_exec.DefaultExecMode
+	dante_exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { dante_exec.DefaultExecMode = originalMode })
+	config := task_types.Config{
+		SourcePath: "/srv/nico/infra-controller", Registry: "registry.example/nico", Tag: "abc123",
+	}
+	assert.NilError(t, defaults.Set(&config))
+	task := Task{conf: config}
+
+	results, err := task.Run(tasks.WorkflowResults{})
+	assert.NilError(t, err)
+	assert.Assert(t, results.BuildNicoImages != nil)
+	assert.Equal(t, results.BuildNicoImages.SourcePath, "/srv/nico/infra-controller")
+	assert.Assert(t, slices.Contains(results.BuildNicoImages.Images, "machine-a-tron"))
+}
+
+func TestBuildNicoImagesDryRunCanExcludeMachineATron(t *testing.T) {
+	originalMode := dante_exec.DefaultExecMode
+	dante_exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { dante_exec.DefaultExecMode = originalMode })
+	includeMachineATron := false
+	config := task_types.Config{
+		SourcePath: "/srv/nico/infra-controller", Registry: "registry.example/nico", Tag: "abc123",
+		IncludeMachineATron: &includeMachineATron,
+	}
+	assert.NilError(t, defaults.Set(&config))
+	task := Task{conf: config}
+
+	results, err := task.Run(tasks.WorkflowResults{})
+	assert.NilError(t, err)
+	assert.Assert(t, results.BuildNicoImages != nil)
+	assert.Assert(t, !slices.Contains(results.BuildNicoImages.Images, "machine-a-tron"))
+}

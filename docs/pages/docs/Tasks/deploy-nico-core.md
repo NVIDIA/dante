@@ -4,7 +4,11 @@
 
 `deploy-nico-core` idempotently creates the legacy `forge-system` compatibility
 namespace and installs or upgrades the `nico` release from the unified
-checkout's `helm/` chart.
+checkout's `helm/` chart. Immediately before Helm starts Core, the task waits
+for the Patroni master to be routed by the `nico-pg-cluster` primary Service and
+for `nico_system_nico` sessions to report both recovery and transaction
+read-only modes disabled. A pod reporting Ready by itself does not satisfy this
+gate.
 
 ## Parameters
 

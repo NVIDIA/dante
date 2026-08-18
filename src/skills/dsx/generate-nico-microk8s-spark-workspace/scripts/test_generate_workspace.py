@@ -76,6 +76,8 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("--spark-host spark-devtech2", readme)
             self.assertIn("--remote-user devtech2", readme)
             self.assertIn("--workflow populate-mock-aifactory-data", readme)
+            self.assertIn("nico/machine-a-tron", readme)
+            self.assertIn("fixed platform `linux/amd64`", readme)
 
             for name in WORKFLOW_FILES:
                 workflow = (output / name).read_text()
@@ -113,21 +115,46 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("  populate-mock-aifactory-data:\n    # This deploy-all template", deploy)
             self.assertIn("    confirm: true", deploy)
             self.assertIn("workflows:\n  populate-mock-aifactory-data:\n    - populate-mock-aifactory-data", deploy)
-            self.assertIn("    - deploy-nico-site-agent\n    - populate-mock-aifactory-data\n    - diagnose-nico", deploy)
+            self.assertIn(
+                "    - deploy-nico-site-agent\n"
+                "    - nico-add-machine-a-tron-instance\n"
+                "    - populate-mock-aifactory-data\n"
+                "    - diagnose-nico",
+                deploy,
+            )
 
             combined = (output / "dante-nico-microk8s-spark.yaml").read_text()
+            for workflow in (deploy, combined):
+                self.assertIn("    create_core_alias: true\n    include_machine_a_tron: true", workflow)
+                self.assertRegex(
+                    workflow,
+                    r"(?m)^  nico-add-machine-a-tron-instance:\n"
+                    r"(?:    #.*\n)?    instances: 10\n"
+                    r"    namespace: nico-mat$",
+                )
+                self.assertEqual(workflow.count("          - nico/machine-a-tron\n"), 1)
+                self.assertIn("      - nico-mat\n", workflow)
+                self.assertIn("      - name: nico-mat\n", workflow)
+
             self.assertRegex(combined, r"(?m)^  diagnose-nico:\n    run_when: always$")
             self.assertIn("  deploy-nico-openapi:\n", combined)
             self.assertIn("    - deploy-nico-rest\n    - deploy-nico-openapi\n    - deploy-nico-flow", combined)
             self.assertIn("    - validate-nico\n    - destroy-nico-openapi\n", combined)
             self.assertIn("  populate-mock-aifactory-data:\n    # This combined template", combined)
-            self.assertIn("    - deploy-nico-site-agent\n    - populate-mock-aifactory-data\n    - diagnose-nico", combined)
+            self.assertIn(
+                "    - deploy-nico-site-agent\n"
+                "    - nico-add-machine-a-tron-instance\n"
+                "    - populate-mock-aifactory-data\n"
+                "    - diagnose-nico",
+                combined,
+            )
             self.assertIn("    - destroy-nico-core\n    - destroy-mock-aifactory-data\n    - destroy-nico-prerequisites", combined)
 
             destroy = (output / "dante-destroy-nico-microk8s-spark.yaml").read_text()
             self.assertIn("  destroy-nico-openapi:\n", destroy)
             self.assertIn("  destroy-nico-microk8s-spark:\n    - destroy-nico-openapi\n", destroy)
             self.assertIn("    - destroy-nico-core\n    - destroy-mock-aifactory-data\n    - destroy-nico-prerequisites", destroy)
+            self.assertNotIn("nico-add-machine-a-tron-instance", destroy)
 
             self.assertEqual((output / ".env").read_text(), "SSH_USER=\nSSH_PASSWORD=\n")
             self.assertEqual((output / ".env").stat().st_mode & 0o777, 0o600)

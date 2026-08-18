@@ -5,6 +5,7 @@ This is the canonical location for bundled Dante skills.
 - `aws/` contains AWS and EKS skills.
 - `azure/` contains Azure and AKS skills.
 - `csp/` contains provider-agnostic cloud skills.
+- `dsx/` contains DSX and NICo workspace skills.
 
 Use `dante skills list` to inspect the catalog, `dante skills path` to locate it, and `dante skills export --dest <dir>` to copy the bundled skills for use outside the repository. Use `dante skills export nemoclaw --workspace <workspace>` to copy the NemoClaw skill collection into `<workspace>/skills`.
 

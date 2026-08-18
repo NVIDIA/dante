@@ -106,6 +106,7 @@ tasks:
     builder_name: dante-nico-spark-devtech1
     registry_insecure: true
     create_core_alias: true
+    include_machine_a_tron: true
     timeout_seconds: 28800
 
   deploy-nico-microk8s:
@@ -201,6 +202,11 @@ tasks:
       global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
     timeout_seconds: 1800
 
+  nico-add-machine-a-tron-instance:
+    # Deploy a persistent simulator fleet after every NICo service is ready.
+    instances: 10
+    namespace: nico-mat
+
   populate-mock-aifactory-data:
     # This combined template is intended only for an isolated demo deployment.
     confirm: true
@@ -230,6 +236,7 @@ tasks:
       - vault
       - external-secrets
       - nico-system
+      - nico-mat
       - temporal
       - nico-rest
       - flow
@@ -243,6 +250,7 @@ tasks:
       - name: postgres
       - name: temporal
       - name: nico-system
+      - name: nico-mat
       - name: nico-rest
       - name: flow
     stability_seconds: 60
@@ -340,6 +348,7 @@ workflows:
         images:
           - nico/nico
           - nico/nvmetal-carbide
+          - nico/machine-a-tron
           - nico/nico-rest-api
           - nico/nico-rest-workflow
           - nico/nico-rest-site-manager
@@ -360,6 +369,7 @@ workflows:
     - deploy-nico-openapi
     - deploy-nico-flow
     - deploy-nico-site-agent
+    - nico-add-machine-a-tron-instance
     - populate-mock-aifactory-data
     - diagnose-nico
     - validate-nico
