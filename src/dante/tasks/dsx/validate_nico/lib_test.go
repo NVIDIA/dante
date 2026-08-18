@@ -20,4 +20,7 @@ func TestValidateNicoDryRunUsesSyntheticNamespaceData(t *testing.T) {
 	assert.Assert(t, result.ValidateNico != nil)
 	assert.Assert(t, result.ValidateNico.Passed)
 	assert.Equal(t, len(result.ValidateNico.Namespaces), 5)
+	assert.Equal(t, len(result.ValidateNico.Resources), len(defaultResourceChecks()))
+	assert.Assert(t, len(result.ValidateNico.Resources) > 0)
+	assert.Equal(t, result.ValidateNico.Resources[0].Component, "Core")
 }

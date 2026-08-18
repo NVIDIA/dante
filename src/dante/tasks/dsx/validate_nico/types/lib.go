@@ -9,6 +9,16 @@ type NamespaceCheck struct {
 	Required *bool  `yaml:"required" default:"true" helptext:"Fail validation when this namespace has no pods or cannot be queried"`
 }
 
+// ResourceCheck configures an exact unified-runtime readiness gate.
+type ResourceCheck struct {
+	Component        string `yaml:"component" helptext:"NICo component reported when this resource fails"`
+	Kind             string `yaml:"kind" helptext:"Kubernetes resource kind: Deployment, StatefulSet, DaemonSet, or Service"`
+	Namespace        string `yaml:"namespace" helptext:"Kubernetes namespace containing the resource"`
+	Name             string `yaml:"name" helptext:"Kubernetes resource name"`
+	Required         *bool  `yaml:"required" default:"true" helptext:"Fail validation when the resource is absent or unready"`
+	RequireEndpoints *bool  `yaml:"require_endpoints" default:"true" helptext:"For Services, require at least one ready EndpointSlice or Endpoints address"`
+}
+
 // Config controls post-deployment NICo validation.
 type Config struct {
 	Skip                   *bool            `yaml:"skip" default:"false" helptext:"If true, skip NICo validation"`
@@ -17,6 +27,7 @@ type Config struct {
 	RunUpstreamHealthCheck *bool            `yaml:"run_upstream_health_check" default:"true" helptext:"Run helm-prereqs/health-check.sh when a NICo source path is available"`
 	StabilitySeconds       int              `yaml:"stability_seconds" default:"30" helptext:"Seconds between readiness samples; pod counts and restart totals must remain unchanged"`
 	Namespaces             []NamespaceCheck `yaml:"namespaces" helptext:"Namespace health gates; defaults to postgres, temporal, nico-system, nico-rest, and flow"`
+	Resources              []ResourceCheck  `yaml:"resources" helptext:"Exact unified-runtime workload and Service readiness gates; defaults cover Core, REST, Temporal, Keycloak, Flow, and site-agent"`
 }
 
 // NamespaceResult summarizes one namespace health gate.
@@ -28,9 +39,22 @@ type NamespaceResult struct {
 	Message       string `yaml:"message"`
 }
 
+// ResourceResult identifies the exact component resource that passed or failed.
+type ResourceResult struct {
+	Component string `yaml:"component"`
+	Kind      string `yaml:"kind"`
+	Namespace string `yaml:"namespace"`
+	Name      string `yaml:"name"`
+	Desired   int    `yaml:"desired"`
+	Ready     int    `yaml:"ready"`
+	Passed    bool   `yaml:"passed"`
+	Message   string `yaml:"message"`
+}
+
 // Result summarizes all configured NICo validation gates.
 type Result struct {
 	Passed                 bool              `yaml:"passed"`
 	UpstreamHealthCheckRan bool              `yaml:"upstream_health_check_ran"`
 	Namespaces             []NamespaceResult `yaml:"namespaces"`
+	Resources              []ResourceResult  `yaml:"resources"`
 }

@@ -217,6 +217,54 @@ snapshot_namespace() {
 			END {printf "%d,%d,%d", count+0, ready+0, restarts+0}
 		'
 }
+
+snapshot_resource() {
+	kind="$1"
+	namespace="$2"
+	name="$3"
+	require_endpoints="$4"
+	resource="$(kubectl get "${kind}" "${name}" -n "${namespace}" -o json 2>/dev/null)" || {
+		printf '0,0,0,not found'
+		return
+	}
+	case "${kind,,}" in
+		deployment|statefulset)
+			desired="$(printf '%s' "${resource}" | jq -r '.spec.replicas // 0')"
+			ready="$(printf '%s' "${resource}" | jq -r '.status.readyReplicas // 0')"
+			generation="$(printf '%s' "${resource}" | jq -r '.metadata.generation // 0')"
+			observed="$(printf '%s' "${resource}" | jq -r '.status.observedGeneration // 0')"
+			passed=0
+			[ "${desired}" -gt 0 ] && [ "${ready}" -ge "${desired}" ] && [ "${observed}" -ge "${generation}" ] && passed=1
+			printf '%s,%s,%s,ready replicas %s/%s; observed generation %s/%s' "${desired}" "${ready}" "${passed}" "${ready}" "${desired}" "${observed}" "${generation}"
+			;;
+		daemonset)
+			desired="$(printf '%s' "${resource}" | jq -r '.status.desiredNumberScheduled // 0')"
+			ready="$(printf '%s' "${resource}" | jq -r '.status.numberReady // 0')"
+			updated="$(printf '%s' "${resource}" | jq -r '.status.updatedNumberScheduled // 0')"
+			generation="$(printf '%s' "${resource}" | jq -r '.metadata.generation // 0')"
+			observed="$(printf '%s' "${resource}" | jq -r '.status.observedGeneration // 0')"
+			passed=0
+			[ "${desired}" -gt 0 ] && [ "${ready}" -ge "${desired}" ] && [ "${updated}" -ge "${desired}" ] && [ "${observed}" -ge "${generation}" ] && passed=1
+			printf '%s,%s,%s,ready pods %s/%s; updated %s/%s; observed generation %s/%s' "${desired}" "${ready}" "${passed}" "${ready}" "${desired}" "${updated}" "${desired}" "${observed}" "${generation}"
+			;;
+		service)
+			if [ "${require_endpoints}" != true ]; then
+				printf '1,1,1,Service exists; endpoints not required'
+				return
+			fi
+			ready="$(kubectl get endpointslices.discovery.k8s.io -n "${namespace}" -l "kubernetes.io/service-name=${name}" -o json 2>/dev/null | jq '[.items[].endpoints[]? | select(.conditions.ready != false)] | length' 2>/dev/null || printf '0')"
+			if [ "${ready:-0}" -eq 0 ]; then
+				ready="$(kubectl get endpoints "${name}" -n "${namespace}" -o json 2>/dev/null | jq '[.subsets[]?.addresses[]?] | length' 2>/dev/null || printf '0')"
+			fi
+			passed=0
+			[ "${ready:-0}" -gt 0 ] && passed=1
+			printf '1,%s,%s,ready endpoints %s' "${ready:-0}" "${passed}" "${ready:-0}"
+			;;
+		*)
+			printf '0,0,0,unsupported resource kind'
+			;;
+	esac
+}
 `)
 	for index, check := range req.Namespaces {
 		fmt.Fprintf(&script, `
@@ -239,11 +287,19 @@ fi
 printf 'DANTE_NICO_NAMESPACE_%d=%%s,%%s\n' "${second_snapshot}" "${stable}"
 `, index, shellQuote(check.Name), index)
 	}
+	for index, check := range req.Resources {
+		fmt.Fprintf(&script, `
+printf 'DANTE_NICO_RESOURCE_%d=%%s\n' "$(snapshot_resource %s %s %s %s)"
+`, index, shellQuote(check.Kind), shellQuote(check.Namespace), shellQuote(check.Name), shellQuote(strconv.FormatBool(check.RequireEndpoints)))
+	}
 	output, err := c.remoteScript(c.withRemoteKubeconfig(script.String()), nil)
 	if err != nil {
 		return ValidationResult{}, fmt.Errorf("validate NICo namespaces on remote host: %w", err)
 	}
-	result := ValidationResult{Passed: true, Namespaces: make([]NamespaceResult, 0, len(req.Namespaces))}
+	result := ValidationResult{
+		Passed: true, Namespaces: make([]NamespaceResult, 0, len(req.Namespaces)),
+		Resources: make([]ResourceResult, 0, len(req.Resources)),
+	}
 	for index, check := range req.Namespaces {
 		podCount, readyCount := 0, 0
 		value := remoteMarker(output, fmt.Sprintf("DANTE_NICO_NAMESPACE_%d", index))
@@ -262,6 +318,29 @@ printf 'DANTE_NICO_NAMESPACE_%d=%%s,%%s\n' "${second_snapshot}" "${stable}"
 		result.Namespaces = append(result.Namespaces, NamespaceResult{
 			Name: check.Name, PodCount: podCount, ReadyPodCount: readyCount,
 			Passed: passed, Message: message,
+		})
+		if !passed {
+			result.Passed = false
+		}
+	}
+	for index, check := range req.Resources {
+		desired, ready := 0, 0
+		passed := false
+		message := "validation output was unavailable"
+		value := remoteMarker(output, fmt.Sprintf("DANTE_NICO_RESOURCE_%d", index))
+		if parts := strings.SplitN(value, ",", 4); len(parts) == 4 {
+			desired, _ = strconv.Atoi(parts[0])
+			ready, _ = strconv.Atoi(parts[1])
+			passed = parts[2] == "1"
+			message = parts[3]
+		}
+		if dante_exec.DefaultExecMode == "dry-run" {
+			desired, ready, passed, message = 1, 1, true, "dry-run resource readiness"
+		}
+		passed = passed || !check.Required
+		result.Resources = append(result.Resources, ResourceResult{
+			Component: check.Component, Kind: check.Kind, Namespace: check.Namespace, Name: check.Name,
+			Desired: desired, Ready: ready, Passed: passed, Message: message,
 		})
 		if !passed {
 			result.Passed = false
