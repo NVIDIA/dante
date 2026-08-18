@@ -15,6 +15,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/kubectl"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
+	"gopkg.in/yaml.v3"
 )
 
 // Client owns all third-party tool usage for the DSX NICo tasks.
@@ -170,6 +171,11 @@ func (c Client) DeployChart(req ChartRequest) (PhaseResult, error) {
 			return PhaseResult{}, fmt.Errorf("NICo values file not found: %s", valuesPath)
 		}
 	}
+	defaultValuesPath, cleanupDefaultValues, err := writeTemporaryHelmValues(req.DefaultValues)
+	if err != nil {
+		return PhaseResult{}, err
+	}
+	defer cleanupDefaultValues()
 	k, err := kubectl.NewClient(kubectl.WithConfigPath(c.kubeconfigPath))
 	if err != nil {
 		return PhaseResult{}, err
@@ -195,15 +201,16 @@ func (c Client) DeployChart(req ChartRequest) (PhaseResult, error) {
 
 	h := helm.NewClient(helm.WithConfigPath(c.kubeconfigPath))
 	if err := h.Install(helm.InstallRequest{
-		Name:           req.Name,
-		RepoPath:       chartPath,
-		Namespace:      req.Namespace,
-		Version:        req.Version,
-		ValuesPath:     valuesPath,
-		Values:         req.Values,
-		Wait:           req.Wait,
-		WaitJobs:       req.WaitJobs,
-		TimeoutSeconds: req.TimeoutSeconds,
+		Name:              req.Name,
+		RepoPath:          chartPath,
+		Namespace:         req.Namespace,
+		Version:           req.Version,
+		DefaultValuesPath: defaultValuesPath,
+		ValuesPath:        valuesPath,
+		Values:            req.Values,
+		Wait:              req.Wait,
+		WaitJobs:          req.WaitJobs,
+		TimeoutSeconds:    req.TimeoutSeconds,
 	}); err != nil {
 		return PhaseResult{}, err
 	}
@@ -216,6 +223,38 @@ func (c Client) DeployChart(req ChartRequest) (PhaseResult, error) {
 		ValuesPath: valuesPath,
 		Managed:    true,
 	}, nil
+}
+
+func writeTemporaryHelmValues(values map[string]any) (string, func(), error) {
+	cleanup := func() {}
+	if len(values) == 0 {
+		return "", cleanup, nil
+	}
+	raw, err := yaml.Marshal(expandDottedValues(values))
+	if err != nil {
+		return "", cleanup, fmt.Errorf("encode NICo default Helm values: %w", err)
+	}
+	temp, err := os.CreateTemp("", "dante-nico-default-values-*.yaml")
+	if err != nil {
+		return "", cleanup, fmt.Errorf("create NICo default Helm values: %w", err)
+	}
+	path := temp.Name()
+	cleanup = func() { _ = os.Remove(path) }
+	if err := temp.Chmod(0o600); err != nil {
+		_ = temp.Close()
+		cleanup()
+		return "", func() {}, fmt.Errorf("secure NICo default Helm values: %w", err)
+	}
+	if _, err := temp.Write(raw); err != nil {
+		_ = temp.Close()
+		cleanup()
+		return "", func() {}, fmt.Errorf("write NICo default Helm values: %w", err)
+	}
+	if err := temp.Close(); err != nil {
+		cleanup()
+		return "", func() {}, fmt.Errorf("close NICo default Helm values: %w", err)
+	}
+	return path, cleanup, nil
 }
 
 // Validate checks that required NICo namespaces contain pods. It deliberately

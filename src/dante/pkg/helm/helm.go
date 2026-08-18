@@ -189,11 +189,12 @@ type InstallRequest struct {
 	Namespace string
 	Version   string
 
-	ValuesPath string
-	Values     map[string]any
-	Labels     map[string]any
-	Wait       bool
-	WaitJobs   bool
+	DefaultValuesPath string
+	ValuesPath        string
+	Values            map[string]any
+	Labels            map[string]any
+	Wait              bool
+	WaitJobs          bool
 
 	// Optional helm flags
 	TimeoutSeconds int
@@ -247,6 +248,9 @@ func (c Client) Install(req InstallRequest) error {
 	}
 	if req.TimeoutSeconds > 0 {
 		command += fmt.Sprintf(" --timeout %ds", req.TimeoutSeconds)
+	}
+	if req.DefaultValuesPath != "" {
+		command += fmt.Sprintf(" -f %s", req.DefaultValuesPath)
 	}
 	if req.ValuesPath != "" {
 		command += fmt.Sprintf(" -f %s", req.ValuesPath)

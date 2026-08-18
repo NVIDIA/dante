@@ -49,6 +49,10 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	conf := t.conf
 	conf.Config.ValuesPath = values
+	imageDefaults := map[string]any{}
+	if r.BuildNicoImages != nil {
+		imageDefaults = shared.BuildImageDefaults(r.BuildNicoImages.Registry, r.BuildNicoImages.Tag)
+	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
 		return r, err
@@ -90,6 +94,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		Phase: TaskName, RelativeChart: "helm/rest/nico-rest-site-agent",
 		RelativeValues: "helm-prereqs/values/nico-site-agent.yaml",
 		Release:        "nico-rest-site-agent", Namespace: "nico-rest",
+		Values: imageDefaults,
 	})
 	if err != nil {
 		return r, err
