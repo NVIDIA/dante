@@ -55,11 +55,17 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	defer closeSSH()
-	result, err := shared.Deploy(nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)), conf, source, values, shared.Defaults{
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
+	result, err := shared.DeployWith(client, conf, source, values, shared.Defaults{
 		Phase: TaskName, RelativeChart: "helm", RelativeValues: "helm-prereqs/values/nico-core.yaml",
 		Release: "nico", Namespace: "nico-system",
 		RequiredNamespaces: []string{"forge-system"},
 		Values:             imageDefaults,
+	}, func(req nico.ChartRequest) (nico.PhaseResult, error) {
+		if err := client.WaitForPostgreSQLWritable(nico.PostgreSQLReadinessRequest{}); err != nil {
+			return nico.PhaseResult{}, err
+		}
+		return client.DeployChart(req)
 	})
 	if err != nil {
 		return r, err
