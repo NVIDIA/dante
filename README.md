@@ -66,7 +66,8 @@ streaming.
 5. **Extensible integrations**
    - Includes clients and tasks for public cloud, Kubernetes, infrastructure as
      code, NVIDIA services, and AI inference runtimes.
-   - Provides bundled agent skills for selected AWS, Azure, and CSP workflows.
+   - Provides bundled agent skills for selected AWS, Azure, CSP, and DSX
+     workflows.
 
 ## Requirements
 
@@ -143,7 +144,7 @@ src/
 ├── dante/              # Workflow engine and task implementations
 ├── kit-apps/           # Kit diagnostic applications
 ├── report-visualizer/  # Report visualization web application
-├── skills/             # Bundled AWS, Azure, and CSP agent skills
+├── skills/             # Bundled AWS, Azure, CSP, and DSX agent skills
 ├── udprouter/          # UDP routing service
 └── web-client/         # Web-based streaming client
 ```
