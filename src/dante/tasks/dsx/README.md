@@ -38,9 +38,11 @@ usable so it can produce its own timing, logs, and report.
 | [`deploy-nico-openapi`](./deploy_nico_openapi) | Serve the NICo REST OpenAPI specification with stateless browser mocks through Swagger UI and an SSH forward |
 | [`deploy-nico-flow`](./deploy_nico_flow) | Prepare dependencies and install or upgrade Flow, PSM, and NSM |
 | [`deploy-nico-site-agent`](./deploy_nico_site_agent) | Prepare site identity and install or upgrade the REST site-agent |
-| [`validate-nico`](./validate_nico) | Run the upstream health check and return structured Kubernetes health results |
+| [`validate-nico`](./validate_nico) | Run the upstream health check plus exact DSX-managed runtime and prerequisite readiness gates |
 | [`validate-nico-api`](./validate_nico_api) | Measure an explicit REST readiness or API request |
 | [`validate-nico-hardware`](./validate_nico_hardware) | Measure explicit BMC, Redfish, DHCP, PXE, or DPU network gates |
+| [`diagnose-nico`](./diagnose_nico) | Capture logs, Kubernetes state, versions, Helm releases, runtime images, and configuration hashes |
+| [`analyze-nico-run`](./analyze_nico_run) | Render lifecycle, inventory, and exact-readiness evidence for the Visualizer Analysis tab |
 | [`destroy-nico-lab`](./destroy_nico_lab) | Perform explicitly confirmed NICo, K3s, registry, and worktree cleanup |
 | [`destroy-nico-microk8s`](./destroy_nico_microk8s) | Reset or remove the Spark MicroK8s installation |
 | [`destroy-nico-openapi`](./destroy_nico_openapi) | Remove the DANTE-owned NICo Swagger UI container and staged mock assets |
@@ -465,9 +467,13 @@ hardware lifecycle operation.
 
 ## Validation boundaries
 
-The current `validate-nico` task runs the upstream Kubernetes health check and
-then evaluates the configured namespaces. It validates deployment health, not
-the complete bare-metal lifecycle.
+The current `validate-nico` task runs the upstream Kubernetes health check,
+evaluates namespace stability, and applies exact rollout-generation, replica,
+DaemonSet, and Service-endpoint gates to the complete DSX-managed NICo runtime
+and prerequisite list. Kubernetes-owned `kube-system` internals remain the
+responsibility of MicroK8s readiness and the upstream health check; they are
+not duplicated in DANTE's exact resource list. This validates deployment
+health, not the complete bare-metal lifecycle.
 
 Complete lab validation should eventually include:
 

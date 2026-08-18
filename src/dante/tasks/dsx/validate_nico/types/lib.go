@@ -26,8 +26,8 @@ type Config struct {
 	SourcePath             string           `yaml:"source_path" path:"true" helptext:"Unified NICo checkout; may come from configure-nico"`
 	RunUpstreamHealthCheck *bool            `yaml:"run_upstream_health_check" default:"true" helptext:"Run helm-prereqs/health-check.sh when a NICo source path is available"`
 	StabilitySeconds       int              `yaml:"stability_seconds" default:"30" helptext:"Seconds between readiness samples; pod counts and restart totals must remain unchanged"`
-	Namespaces             []NamespaceCheck `yaml:"namespaces" helptext:"Namespace health gates; defaults to postgres, temporal, nico-system, nico-rest, and flow"`
-	Resources              []ResourceCheck  `yaml:"resources" helptext:"Exact unified-runtime workload and Service readiness gates; defaults cover Core, REST, Temporal, Keycloak, Flow, and site-agent"`
+	Namespaces             []NamespaceCheck `yaml:"namespaces" helptext:"Namespace health gates; specifying any entries replaces the complete default namespace list"`
+	Resources              []ResourceCheck  `yaml:"resources" helptext:"Exact unified-runtime workload and Service readiness gates; specifying any entries replaces the complete default resource list"`
 }
 
 // NamespaceResult summarizes one namespace health gate.
@@ -53,8 +53,10 @@ type ResourceResult struct {
 
 // Result summarizes all configured NICo validation gates.
 type Result struct {
-	Passed                 bool              `yaml:"passed"`
-	UpstreamHealthCheckRan bool              `yaml:"upstream_health_check_ran"`
-	Namespaces             []NamespaceResult `yaml:"namespaces"`
-	Resources              []ResourceResult  `yaml:"resources"`
+	Passed                     bool              `yaml:"passed"`
+	UpstreamHealthCheckRan     bool              `yaml:"upstream_health_check_ran"`
+	UpstreamHealthCheckPassed  bool              `yaml:"upstream_health_check_passed"`
+	UpstreamHealthCheckMessage string            `yaml:"upstream_health_check_message,omitempty"`
+	Namespaces                 []NamespaceResult `yaml:"namespaces"`
+	Resources                  []ResourceResult  `yaml:"resources"`
 }

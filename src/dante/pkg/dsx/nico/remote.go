@@ -294,8 +294,12 @@ printf 'DANTE_NICO_RESOURCE_%d=%%s\n' "$(snapshot_resource %s %s %s %s)"
 	}
 	output, err := c.remoteScript(c.withRemoteKubeconfig(script.String()), nil)
 	if err != nil {
-		return ValidationResult{}, fmt.Errorf("validate NICo namespaces on remote host: %w", err)
+		return ValidationResult{}, fmt.Errorf("validate NICo readiness on remote host: %w", err)
 	}
+	return validationResultFromRemoteOutput(req, output, dante_exec.DefaultExecMode == "dry-run"), nil
+}
+
+func validationResultFromRemoteOutput(req ValidationRequest, output string, dryRun bool) ValidationResult {
 	result := ValidationResult{
 		Passed: true, Namespaces: make([]NamespaceResult, 0, len(req.Namespaces)),
 		Resources: make([]ResourceResult, 0, len(req.Resources)),
@@ -309,7 +313,7 @@ printf 'DANTE_NICO_RESOURCE_%d=%%s\n' "$(snapshot_resource %s %s %s %s)"
 			readyCount, _ = strconv.Atoi(parts[1])
 			stable = parts[3] == "1"
 		}
-		if dante_exec.DefaultExecMode == "dry-run" {
+		if dryRun {
 			podCount, readyCount = 1, 1
 			stable = true
 		}
@@ -334,7 +338,7 @@ printf 'DANTE_NICO_RESOURCE_%d=%%s\n' "$(snapshot_resource %s %s %s %s)"
 			passed = parts[2] == "1"
 			message = parts[3]
 		}
-		if dante_exec.DefaultExecMode == "dry-run" {
+		if dryRun {
 			desired, ready, passed, message = 1, 1, true, "dry-run resource readiness"
 		}
 		passed = passed || !check.Required
@@ -346,7 +350,7 @@ printf 'DANTE_NICO_RESOURCE_%d=%%s\n' "$(snapshot_resource %s %s %s %s)"
 			result.Passed = false
 		}
 	}
-	return result, nil
+	return result
 }
 
 func (c Client) deployRESTRemote(req RESTRequest) (PhaseResult, error) {

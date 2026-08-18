@@ -4,6 +4,9 @@ Creates a NICo lifecycle summary for DANTE's generic Visualizer Analysis tab.
 The summary includes task order, recorded duration, success or failure status,
 warning and error counts, selected log findings, a remote Spark system
 snapshot, and structured workload health collected by `diagnose-nico`.
+When `validate-nico` ran earlier, the summary also carries its namespace and
+per-component readiness evidence, including failures returned alongside a task
+error.
 
 ## Parameters
 
@@ -22,7 +25,12 @@ The task writes `manifest.json`, `run-summary.json`, and `run-summary.html`. The
 Visualizer discovers the manifest and displays the HTML in its Analysis tab.
 When `diagnose-nico` ran earlier in the same workflow, the page includes
 MicroK8s and registry health, Kubernetes readiness, pod phases and restart
-history, Helm release state, storage binding, failed Jobs, and warning events.
+history, storage binding, failed Jobs, and warning events. It also renders the
+infra-controller source revision, Kubernetes version, a Helm release table, a
+runtime container image and image-ID table, and selected configuration-file
+SHA-256 hashes. When `validate-nico` ran, separate namespace-stability and
+component-resource tables show desired versus ready counts, PASS/FAIL state,
+and the exact generation, replica, endpoint, or missing-resource evidence.
 
 By default, detailed command output is written beneath `analysis/system/` in
 separate folders so host and cluster evidence is easy to inspect:
