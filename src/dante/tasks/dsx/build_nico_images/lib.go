@@ -13,7 +13,7 @@ import (
 
 const (
 	TaskName    = "build-nico-images"
-	Description = "Builds and publishes the unified NICo images using the supported upstream Makefile target"
+	Description = "Builds and publishes unified NICo images, including machine-a-tron by default"
 )
 
 type Task struct {
@@ -38,15 +38,16 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	result, err := nico_lab.NewClient(sshClient).BuildImages(nico_lab.BuildImagesRequest{
 		SourcePath: t.conf.SourcePath, Registry: t.conf.Registry, Tag: t.conf.Tag,
 		Target: t.conf.Target, BuilderName: t.conf.BuilderName,
-		RegistryInsecure: t.conf.RegistryInsecure == nil || *t.conf.RegistryInsecure,
-		CreateCoreAlias:  t.conf.CreateCoreAlias == nil || *t.conf.CreateCoreAlias,
-		Timeout:          t.conf.TimeoutSeconds,
+		RegistryInsecure:    t.conf.RegistryInsecure == nil || *t.conf.RegistryInsecure,
+		CreateCoreAlias:     t.conf.CreateCoreAlias == nil || *t.conf.CreateCoreAlias,
+		IncludeMachineATron: t.conf.IncludeMachineATron == nil || *t.conf.IncludeMachineATron,
+		Timeout:             t.conf.TimeoutSeconds,
 	})
 	if err != nil {
 		return r, err
 	}
 	r.BuildNicoImages = &types.Result{
-		Registry: result.Registry, Tag: result.Tag, Target: result.Target,
+		SourcePath: result.SourcePath, Registry: result.Registry, Tag: result.Tag, Target: result.Target,
 		Architecture: result.Architecture, Images: result.Images,
 	}
 	return r, nil

@@ -59,17 +59,19 @@ type RegistryValidationResult struct {
 }
 
 type BuildImagesRequest struct {
-	SourcePath       string
-	Registry         string
-	Tag              string
-	Target           string
-	BuilderName      string
-	RegistryInsecure bool
-	CreateCoreAlias  bool
-	Timeout          int
+	SourcePath          string
+	Registry            string
+	Tag                 string
+	Target              string
+	BuilderName         string
+	RegistryInsecure    bool
+	CreateCoreAlias     bool
+	IncludeMachineATron bool
+	Timeout             int
 }
 
 type BuildImagesResult struct {
+	SourcePath   string
 	Registry     string
 	Tag          string
 	Target       string

@@ -25,7 +25,7 @@ usable so it can produce its own timing, logs, and report.
 | [`validate-nico-build-host`](./validate_nico_build_host) | Check Linux, architecture, checkout contents, tools, and free disk |
 | [`deploy-nico-registry`](./deploy_nico_registry) | Create or start a persistent lab OCI registry |
 | [`validate-nico-registry`](./validate_nico_registry) | Probe the registry and require selected image manifests |
-| [`build-nico-images`](./build_nico_images) | Run `make images` or `make images-all`, publish images, and create the Core alias |
+| [`build-nico-images`](./build_nico_images) | Run `make images` or `make images-all`, publish images, create the Core alias, and build machine-a-tron by default |
 | [`configure-nico-registry-trust`](./configure_nico_registry_trust) | Install the K3s registry configuration on the current node |
 | [`deploy-nico-k3s`](./deploy_nico_k3s) | Install the current host as a K3s server or agent |
 | [`deploy-nico-microk8s`](./deploy_nico_microk8s) | Install or reconcile a single-node MicroK8s cluster on the Spark |
@@ -38,6 +38,7 @@ usable so it can produce its own timing, logs, and report.
 | [`deploy-nico-openapi`](./deploy_nico_openapi) | Serve the NICo REST OpenAPI specification with stateless browser mocks through Swagger UI and an SSH forward |
 | [`deploy-nico-flow`](./deploy_nico_flow) | Prepare dependencies and install or upgrade Flow, PSM, and NSM |
 | [`deploy-nico-site-agent`](./deploy_nico_site_agent) | Prepare site identity and install or upgrade the REST site-agent |
+| [`nico-add-machine-a-tron-instance`](./nico_add_machine_a_tron_instance) | Add a configurable fleet of machine-a-tron simulated hosts to NICo |
 | [`validate-nico`](./validate_nico) | Run the upstream health check plus exact DSX-managed runtime and prerequisite readiness gates |
 | [`validate-nico-api`](./validate_nico_api) | Measure an explicit REST readiness or API request |
 | [`validate-nico-hardware`](./validate_nico_hardware) | Measure explicit BMC, Redfish, DHCP, PXE, or DPU network gates |
@@ -80,6 +81,13 @@ The supported top-level build has two scopes:
 - `machine-validation`
 - `boot-artifacts-x86_64`
 - `boot-artifacts-aarch64`
+
+Neither upstream target publishes the `machine-a-tron` simulator, so DANTE
+builds it from `crates/machine-a-tron/Dockerfile` by default with the shared
+registry, tag, and Buildx builder. The simulator always targets `linux/amd64`,
+and the resulting shared build result is consumed by
+`nico-add-machine-a-tron-instance`. Set
+`build-nico-images.include_machine_a_tron: false` to omit it explicitly.
 
 Use `make images` for initial Kubernetes control-plane deployment. Use
 `make images-all` when validating machine discovery, Preboot Execution

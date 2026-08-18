@@ -28,6 +28,27 @@ type ConfigureResult struct {
 	Paths      ConfigPaths `yaml:"paths"`
 }
 
+// MachineATronRequest describes one idempotent simulated-host deployment.
+type MachineATronRequest struct {
+	SourcePath           string
+	Instances            int
+	ImageRegistry        string
+	ImageTag             string
+	Namespace            string
+	RegistryPullUsername string
+	RegistryPullSecret   string
+}
+
+// MachineATronResult records the requested machine-a-tron fleet.
+type MachineATronResult struct {
+	SourcePath    string
+	Instances     int
+	ImageRegistry string
+	ImageTag      string
+	Release       string
+	Namespace     string
+}
+
 // PrerequisitesRequest runs the upstream, ordered prerequisites installer.
 type PrerequisitesRequest struct {
 	SourcePath  string

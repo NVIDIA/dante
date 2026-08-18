@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -435,9 +436,25 @@ func TestNormalizeImageArchitectureRejectsUnsupportedArchitecture(t *testing.T) 
 
 func TestBuildImagesRequiresDedicatedBuilder(t *testing.T) {
 	_, err := NewClient().BuildImages(BuildImagesRequest{
-		Target: "images", Registry: "spark:5000/nico", Tag: "test",
+		SourcePath: "/srv/nico", Target: "images", Registry: "spark:5000/nico", Tag: "test",
 	})
 	assert.ErrorContains(t, err, "builder name")
+}
+
+func TestBuildImagesValidatesRequiredConfiguration(t *testing.T) {
+	client := NewClient()
+	_, err := client.BuildImages(BuildImagesRequest{
+		Target: "images", Registry: "registry.example/nico", Tag: "abc123", BuilderName: "dante-nico",
+	})
+	assert.ErrorContains(t, err, "source path")
+	_, err = client.BuildImages(BuildImagesRequest{
+		SourcePath: "/srv/nico", Target: "images", Registry: "https://registry.example/nico", Tag: "abc123", BuilderName: "dante-nico",
+	})
+	assert.ErrorContains(t, err, "URL scheme")
+	_, err = client.BuildImages(BuildImagesRequest{
+		SourcePath: "/srv/nico", Target: "images", Registry: "registry.example/nico", Tag: "bad tag", BuilderName: "dante-nico",
+	})
+	assert.ErrorContains(t, err, "whitespace or slashes")
 }
 
 func TestBuildImagesDryRunUsesDetectedRemoteArchitecture(t *testing.T) {
@@ -446,14 +463,64 @@ func TestBuildImagesDryRunUsesDetectedRemoteArchitecture(t *testing.T) {
 	t.Cleanup(func() { dante_exec.DefaultExecMode = originalMode })
 
 	result, err := NewClient().BuildImages(BuildImagesRequest{
-		SourcePath:  "/srv/nico/infra-controller",
-		Registry:    "spark:5000/nico",
-		Tag:         "test",
-		Target:      "images",
-		BuilderName: "dante-nico-test",
+		SourcePath:          "/srv/nico/infra-controller",
+		Registry:            "spark:5000/nico",
+		Tag:                 "test",
+		Target:              "images",
+		BuilderName:         "dante-nico-test",
+		IncludeMachineATron: false,
 	})
 	assert.NilError(t, err)
+	assert.Equal(t, result.SourcePath, "/srv/nico/infra-controller")
 	assert.Equal(t, result.Architecture, "remote")
+	assert.Assert(t, !slices.Contains(result.Images, "machine-a-tron"))
+}
+
+func TestBuildImagesDryRunIncludesMachineATron(t *testing.T) {
+	originalMode := dante_exec.DefaultExecMode
+	dante_exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { dante_exec.DefaultExecMode = originalMode })
+
+	result, err := NewClient().BuildImages(BuildImagesRequest{
+		SourcePath: "/srv/nico/infra-controller", Registry: "spark:5000/nico", Tag: "test",
+		Target: "images", BuilderName: "dante-nico-test", IncludeMachineATron: true,
+	})
+	assert.NilError(t, err)
+	assert.Assert(t, slices.Contains(result.Images, "machine-a-tron"))
+	assert.DeepEqual(t, machineATronBuildArgs("dante-nico-test", "crates/machine-a-tron/Dockerfile", "spark:5000/nico/machine-a-tron:test"), []string{
+		"docker", "buildx", "build", "--builder", "dante-nico-test", "--platform", "linux/amd64",
+		"--file", "crates/machine-a-tron/Dockerfile", "--push", "--tag", "spark:5000/nico/machine-a-tron:test", ".",
+	})
+}
+
+func TestRenderBuildImagesScriptIncludesMachineATronInsideSharedTimeout(t *testing.T) {
+	req := BuildImagesRequest{
+		Registry: "spark:5000/nico", Tag: "test", Target: "images",
+		RegistryInsecure: true, IncludeMachineATron: true,
+	}
+	script := renderBuildImagesScript(req, "/srv/nico/infra-controller", "dante-nico-test", "spark:5000", 7200,
+		buildImagesMakeArgs(req, "arm64"))
+	commands := renderBuildImagesCommands(req, "/srv/nico/infra-controller", "dante-nico-test", "spark:5000",
+		buildImagesMakeArgs(req, "arm64"))
+	command := exec.Command("bash", "-n")
+	command.Stdin = strings.NewReader(commands)
+	output, err := command.CombinedOutput()
+	assert.NilError(t, err, string(output))
+	assert.Assert(t, strings.HasPrefix(script, "timeout 7200s bash -c "))
+	assert.Assert(t, strings.Contains(commands, "/srv/nico/infra-controller/crates/machine-a-tron/Dockerfile"))
+	makeIndex := strings.Index(commands, "make ")
+	machineATronIndex := strings.Index(commands, "linux/amd64")
+	assert.Assert(t, makeIndex >= 0)
+	assert.Assert(t, machineATronIndex > makeIndex)
+}
+
+func TestRenderBuildImagesScriptOmitsMachineATronWhenDisabled(t *testing.T) {
+	req := BuildImagesRequest{
+		Registry: "spark:5000/nico", Tag: "test", Target: "images", IncludeMachineATron: false,
+	}
+	script := renderBuildImagesScript(req, "/srv/nico", "dante-nico-test", "spark:5000", 7200,
+		buildImagesMakeArgs(req, "amd64"))
+	assert.Assert(t, !strings.Contains(script, "machine-a-tron"))
 }
 
 func TestBuildImagesMakeArgsUseArchitectureOnlyForServiceImages(t *testing.T) {
