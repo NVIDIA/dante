@@ -35,6 +35,18 @@ type PrerequisitesRequest struct {
 	ExtraArgs   []string
 }
 
+// PostgreSQLReadinessRequest describes the primary database gate used before
+// NICo Core starts.
+type PostgreSQLReadinessRequest struct {
+	Namespace           string
+	ClusterName         string
+	ServiceName         string
+	Database            string
+	Container           string
+	TimeoutSeconds      int
+	PollIntervalSeconds int
+}
+
 // RESTBootstrapRequest installs the platform services required by NICo REST.
 type RESTBootstrapRequest struct {
 	SourcePath      string
