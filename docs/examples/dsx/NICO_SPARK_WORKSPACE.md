@@ -247,6 +247,13 @@ telemetry, listening ports, and MicroK8s inventory are separated into
 Best-effort collection failures are listed in
 `analysis/system/archive-warnings.txt` without discarding the other files.
 
+The Visualizer Analysis tab and `analysis/run-summary.json` also retain the
+deployed infra-controller source revision, Kubernetes version, every Helm
+release and revision, runtime container image and image ID, selected
+configuration-file SHA-256 hashes, and the namespace and exact-component
+readiness evidence produced by `validate-nico`. This makes a partial deployment
+traceable to the failing component without relying only on aggregate counts.
+
 The deploy and combined workflows run `export-nico-kubeconfig`. Its protected
 output is:
 

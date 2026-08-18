@@ -219,6 +219,8 @@ tasks:
     historical_tasks: 250
 
   diagnose-nico:
+    run_when: always
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
     namespaces:
       - kube-system
       - postgres

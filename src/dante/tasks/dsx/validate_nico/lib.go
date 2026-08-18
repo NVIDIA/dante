@@ -23,6 +23,11 @@ type Task struct {
 	workflowConf tasks.WorkflowConfig
 }
 
+type validationClient interface {
+	RunHealthCheck(string) error
+	Validate(nico.ValidationRequest) (nico.ValidationResult, error)
+}
+
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	return &Task{conf: c.Tasks.ValidateNico, workflowConf: c}, nil
 }
@@ -39,47 +44,159 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
+	return t.runValidation(r, client)
+}
+
+func (t Task) runValidation(r tasks.WorkflowResults, client validationClient) (tasks.WorkflowResults, error) {
 	sourcePath := t.conf.SourcePath
 	if sourcePath == "" && r.ConfigureNico != nil {
 		sourcePath = r.ConfigureNico.SourcePath
 	}
 	healthCheckRan := false
+	var healthCheckErr error
 	if (t.conf.RunUpstreamHealthCheck == nil || *t.conf.RunUpstreamHealthCheck) && sourcePath != "" {
-		if err := client.RunHealthCheck(sourcePath); err != nil {
-			return r, err
-		}
 		healthCheckRan = true
+		healthCheckErr = client.RunHealthCheck(sourcePath)
 	}
 	checks := t.conf.Namespaces
 	if len(checks) == 0 {
-		required := true
-		checks = []types.NamespaceCheck{
-			{Name: "postgres", Required: &required},
-			{Name: "temporal", Required: &required},
-			{Name: "nico-system", Required: &required},
-			{Name: "nico-rest", Required: &required},
-			{Name: "flow", Required: &required},
-		}
+		checks = defaultNamespaceChecks()
 	}
 	req := nico.ValidationRequest{
 		Namespaces:       make([]nico.NamespaceCheck, 0, len(checks)),
+		Resources:        make([]nico.ResourceCheck, 0),
 		StabilitySeconds: t.conf.StabilitySeconds,
 	}
 	for _, check := range checks {
 		required := check.Required == nil || *check.Required
 		req.Namespaces = append(req.Namespaces, nico.NamespaceCheck{Name: check.Name, Required: required})
 	}
+	resources := t.conf.Resources
+	if len(resources) == 0 {
+		resources = defaultResourceChecks()
+	}
+	for _, check := range resources {
+		required := check.Required == nil || *check.Required
+		requireEndpoints := check.RequireEndpoints == nil || *check.RequireEndpoints
+		req.Resources = append(req.Resources, nico.ResourceCheck{
+			Component: check.Component, Kind: check.Kind, Namespace: check.Namespace, Name: check.Name,
+			Required: required, RequireEndpoints: requireEndpoints,
+		})
+	}
 	validated, err := client.Validate(req)
 	if err != nil {
 		return r, err
 	}
-	result := &types.Result{Passed: validated.Passed, UpstreamHealthCheckRan: healthCheckRan, Namespaces: make([]types.NamespaceResult, 0, len(validated.Namespaces))}
+	result := &types.Result{
+		Passed: validated.Passed && healthCheckErr == nil, UpstreamHealthCheckRan: healthCheckRan,
+		UpstreamHealthCheckPassed: healthCheckRan && healthCheckErr == nil,
+		Namespaces:                make([]types.NamespaceResult, 0, len(validated.Namespaces)),
+		Resources:                 make([]types.ResourceResult, 0, len(validated.Resources)),
+	}
+	if healthCheckErr != nil {
+		result.UpstreamHealthCheckMessage = healthCheckErr.Error()
+	}
 	for _, namespace := range validated.Namespaces {
 		result.Namespaces = append(result.Namespaces, types.NamespaceResult{Name: namespace.Name, PodCount: namespace.PodCount, ReadyPodCount: namespace.ReadyPodCount, Passed: namespace.Passed, Message: namespace.Message})
 	}
+	for _, resource := range validated.Resources {
+		result.Resources = append(result.Resources, types.ResourceResult{
+			Component: resource.Component, Kind: resource.Kind, Namespace: resource.Namespace, Name: resource.Name,
+			Desired: resource.Desired, Ready: resource.Ready, Passed: resource.Passed, Message: resource.Message,
+		})
+		if !resource.Passed {
+			log.Warn("NICo component readiness gate failed", "component", resource.Component, "kind", resource.Kind,
+				"namespace", resource.Namespace, "name", resource.Name, "message", resource.Message)
+		}
+	}
 	r.ValidateNico = result
+	if healthCheckErr != nil {
+		return r, fmt.Errorf("upstream NICo health check failed: %w", healthCheckErr)
+	}
 	if !validated.Passed && (t.conf.FailOnError == nil || *t.conf.FailOnError) {
 		return r, fmt.Errorf("one or more required NICo validation gates failed")
 	}
 	return r, nil
+}
+
+func defaultNamespaceChecks() []types.NamespaceCheck {
+	required := true
+	return []types.NamespaceCheck{
+		{Name: "postgres", Required: &required},
+		{Name: "temporal", Required: &required},
+		{Name: "nico-system", Required: &required},
+		{Name: "nico-rest", Required: &required},
+		{Name: "flow", Required: &required},
+		{Name: "vault", Required: &required},
+		{Name: "cert-manager", Required: &required},
+		{Name: "external-secrets", Required: &required},
+		{Name: "metallb-system", Required: &required},
+		{Name: "local-path-storage", Required: &required},
+	}
+}
+
+func defaultResourceChecks() []types.ResourceCheck {
+	return []types.ResourceCheck{
+		{Component: "Core", Kind: "Deployment", Namespace: "nico-system", Name: "nico-api"},
+		{Component: "Core", Kind: "Service", Namespace: "nico-system", Name: "nico-api"},
+		{Component: "Core", Kind: "Deployment", Namespace: "nico-system", Name: "nico-bmc-proxy"},
+		{Component: "Core", Kind: "Service", Namespace: "nico-system", Name: "nico-bmc-proxy"},
+		{Component: "Core", Kind: "Deployment", Namespace: "nico-system", Name: "nico-dhcp"},
+		{Component: "Core", Kind: "Service", Namespace: "nico-system", Name: "nico-dhcp"},
+		{Component: "Core", Kind: "StatefulSet", Namespace: "nico-system", Name: "nico-dns"},
+		{Component: "Core", Kind: "Service", Namespace: "nico-system", Name: "nico-dns"},
+		{Component: "Core", Kind: "Deployment", Namespace: "nico-system", Name: "nico-hardware-health"},
+		{Component: "Core", Kind: "Service", Namespace: "nico-system", Name: "nico-hardware-health"},
+		{Component: "Core", Kind: "StatefulSet", Namespace: "nico-system", Name: "nico-ntp"},
+		{Component: "Core", Kind: "Service", Namespace: "nico-system", Name: "nico-ntp"},
+		{Component: "Core", Kind: "Deployment", Namespace: "nico-system", Name: "nico-pxe"},
+		{Component: "Core", Kind: "Service", Namespace: "nico-system", Name: "nico-pxe"},
+		{Component: "Core", Kind: "Deployment", Namespace: "nico-system", Name: "nico-ssh-console-rs"},
+		{Component: "Core", Kind: "Service", Namespace: "nico-system", Name: "nico-ssh-console-rs"},
+		{Component: "REST", Kind: "Deployment", Namespace: "nico-rest", Name: "nico-rest-api"},
+		{Component: "REST", Kind: "Service", Namespace: "nico-rest", Name: "nico-rest-api"},
+		{Component: "REST workflow", Kind: "Deployment", Namespace: "nico-rest", Name: "nico-rest-cloud-worker"},
+		{Component: "REST workflow", Kind: "Deployment", Namespace: "nico-rest", Name: "nico-rest-site-worker"},
+		{Component: "REST site manager", Kind: "Deployment", Namespace: "nico-rest", Name: "nico-rest-site-manager"},
+		{Component: "REST site manager", Kind: "Service", Namespace: "nico-rest", Name: "nico-rest-site-manager"},
+		{Component: "REST certificate manager", Kind: "Deployment", Namespace: "nico-rest", Name: "nico-rest-cert-manager"},
+		{Component: "REST certificate manager", Kind: "Service", Namespace: "nico-rest", Name: "nico-rest-cert-manager"},
+		{Component: "Temporal", Kind: "Deployment", Namespace: "temporal", Name: "temporal-frontend"},
+		{Component: "Temporal", Kind: "Service", Namespace: "temporal", Name: "temporal-frontend"},
+		{Component: "Temporal history", Kind: "Deployment", Namespace: "temporal", Name: "temporal-history"},
+		{Component: "Temporal history", Kind: "Service", Namespace: "temporal", Name: "temporal-history-headless"},
+		{Component: "Temporal matching", Kind: "Deployment", Namespace: "temporal", Name: "temporal-matching"},
+		{Component: "Temporal matching", Kind: "Service", Namespace: "temporal", Name: "temporal-matching-headless"},
+		{Component: "Temporal worker", Kind: "Deployment", Namespace: "temporal", Name: "temporal-worker"},
+		{Component: "Temporal worker", Kind: "Service", Namespace: "temporal", Name: "temporal-worker-headless"},
+		{Component: "Temporal UI", Kind: "Deployment", Namespace: "temporal", Name: "temporal-web"},
+		{Component: "Temporal UI", Kind: "Service", Namespace: "temporal", Name: "temporal-web"},
+		{Component: "Temporal admin tools", Kind: "Deployment", Namespace: "temporal", Name: "temporal-admintools"},
+		{Component: "Keycloak", Kind: "Deployment", Namespace: "nico-rest", Name: "keycloak"},
+		{Component: "Keycloak", Kind: "Service", Namespace: "nico-rest", Name: "keycloak"},
+		{Component: "Flow", Kind: "Deployment", Namespace: "flow", Name: "flow"},
+		{Component: "Flow", Kind: "Service", Namespace: "flow", Name: "flow"},
+		{Component: "Site agent", Kind: "StatefulSet", Namespace: "nico-rest", Name: "nico-rest-site-agent"},
+		{Component: "Site agent", Kind: "Service", Namespace: "nico-rest", Name: "nico-rest-site-agent"},
+		{Component: "PostgreSQL operator", Kind: "Deployment", Namespace: "postgres", Name: "postgres-operator"},
+		{Component: "PostgreSQL operator", Kind: "Service", Namespace: "postgres", Name: "postgres-operator"},
+		{Component: "NICo PostgreSQL", Kind: "StatefulSet", Namespace: "postgres", Name: "nico-pg-cluster"},
+		{Component: "NICo PostgreSQL", Kind: "Service", Namespace: "postgres", Name: "nico-pg-cluster"},
+		{Component: "Platform PostgreSQL", Kind: "StatefulSet", Namespace: "postgres", Name: "postgres"},
+		{Component: "Platform PostgreSQL", Kind: "Service", Namespace: "postgres", Name: "postgres"},
+		{Component: "Vault", Kind: "StatefulSet", Namespace: "vault", Name: "vault"},
+		{Component: "Vault", Kind: "Service", Namespace: "vault", Name: "vault"},
+		{Component: "cert-manager", Kind: "Deployment", Namespace: "cert-manager", Name: "cert-manager"},
+		{Component: "cert-manager CA injector", Kind: "Deployment", Namespace: "cert-manager", Name: "cert-manager-cainjector"},
+		{Component: "cert-manager webhook", Kind: "Deployment", Namespace: "cert-manager", Name: "cert-manager-webhook"},
+		{Component: "cert-manager webhook", Kind: "Service", Namespace: "cert-manager", Name: "cert-manager-webhook"},
+		{Component: "External Secrets", Kind: "Deployment", Namespace: "external-secrets", Name: "external-secrets"},
+		{Component: "External Secrets certificate controller", Kind: "Deployment", Namespace: "external-secrets", Name: "external-secrets-cert-controller"},
+		{Component: "External Secrets webhook", Kind: "Deployment", Namespace: "external-secrets", Name: "external-secrets-webhook"},
+		{Component: "External Secrets webhook", Kind: "Service", Namespace: "external-secrets", Name: "external-secrets-webhook"},
+		{Component: "MetalLB controller", Kind: "Deployment", Namespace: "metallb-system", Name: "metallb-controller"},
+		{Component: "MetalLB speaker", Kind: "DaemonSet", Namespace: "metallb-system", Name: "metallb-speaker"},
+		{Component: "MetalLB webhook", Kind: "Service", Namespace: "metallb-system", Name: "metallb-webhook-service"},
+		{Component: "Local path storage", Kind: "Deployment", Namespace: "local-path-storage", Name: "local-path-provisioner"},
+	}
 }

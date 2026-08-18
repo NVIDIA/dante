@@ -185,11 +185,13 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    DANTE-private ports and must not be substituted for Kubernetes Service ports.
 
    Set `run_when: always` on every `destroy-nico-*` task and on
-   `analyze-nico-run` in all three templates. Cleanup must continue through
+   `diagnose-nico` and `analyze-nico-run` wherever those tasks appear in the
+   three templates. Cleanup must continue through
    source, dedicated Buildx builder, MicroK8s, registry container, and
    registry-volume removal even when an earlier teardown phase is absent or
-   fails after an interrupted deployment. Analysis and system evidence must
-   still be attempted after an earlier deploy, validation, or cleanup failure.
+   fails after an interrupted deployment. Diagnostics, analysis, and system
+   evidence must still be attempted after an earlier deploy, validation, or
+   cleanup failure.
 
    The repository prefix must match the deploy workflow's registry. Do not
    replace the scoped image cleanup with an unscoped image prune. Keep builder

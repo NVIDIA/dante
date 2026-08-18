@@ -192,7 +192,18 @@ type NamespaceCheck struct {
 // ValidationRequest describes the cluster-level NICo health gates.
 type ValidationRequest struct {
 	Namespaces       []NamespaceCheck
+	Resources        []ResourceCheck
 	StabilitySeconds int
+}
+
+// ResourceCheck declares one required workload or Service and its owning component.
+type ResourceCheck struct {
+	Component        string
+	Kind             string
+	Namespace        string
+	Name             string
+	Required         bool
+	RequireEndpoints bool
 }
 
 // NamespaceResult is a stable validation summary for one namespace.
@@ -204,8 +215,21 @@ type NamespaceResult struct {
 	Message       string `yaml:"message"`
 }
 
+// ResourceResult records readiness for one required workload or Service.
+type ResourceResult struct {
+	Component string `yaml:"component"`
+	Kind      string `yaml:"kind"`
+	Namespace string `yaml:"namespace"`
+	Name      string `yaml:"name"`
+	Desired   int    `yaml:"desired"`
+	Ready     int    `yaml:"ready"`
+	Passed    bool   `yaml:"passed"`
+	Message   string `yaml:"message"`
+}
+
 // ValidationResult summarizes all requested NICo validation gates.
 type ValidationResult struct {
 	Passed     bool              `yaml:"passed"`
 	Namespaces []NamespaceResult `yaml:"namespaces"`
+	Resources  []ResourceResult  `yaml:"resources"`
 }
