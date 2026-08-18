@@ -16,14 +16,19 @@ DANTE report.
 
 The task also records targeted diagnostics for PostgreSQL blockers, Temporal
 connectivity, kube-proxy rules, Vault and External Secrets object names, and
-cert-manager resources. It does not print Kubernetes Secret contents, Helm
-values, environment variables, SSH credentials, or registry authentication.
+cert-manager resources. Its structured deployment inventory records the exact
+infra-controller revision, Kubernetes version, Helm releases and revisions,
+container image IDs, and SHA-256 hashes of selected configuration files. It
+does not print Kubernetes Secret contents, Helm values, configuration file
+contents, environment variables, SSH credentials, or registry authentication.
 
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |
 |---|---|---|---|---|
 | `skip` | boolean | `false` | No | Skip this task |
+| `source_path` | string | `configure-nico` result | No | Unified checkout whose Git revision is captured |
+| `config_paths` | list of strings | `configure-nico` values paths | No | Configuration files recorded by path and SHA-256 hash |
 | `namespaces` | list of strings | `[]` | No | Namespaces for detailed resources, descriptions, and logs |
 | `tail_lines` | integer | `-1` | No | Current and previous lines captured per container; `-1` captures all available lines |
 | `follow_seconds` | integer | `15` | No | Seconds to follow live stdout and stderr from every current pod after the snapshot; `0` disables following |
@@ -34,6 +39,8 @@ values, environment variables, SSH credentials, or registry authentication.
 ```yaml
 tasks:
   diagnose-nico:
+    run_when: always
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
     namespaces:
       - postgres
       - vault
@@ -51,5 +58,8 @@ terminated container, and live-follow output are labeled separately.
 The structured task result includes readiness counts for nodes, pods,
 Deployments, StatefulSets, DaemonSets, Jobs, persistent volume claims, and Helm
 releases, plus the MicroK8s state, registry presence, restart history, and
-warning-event count. `analyze-nico-run` uses these fields to populate the
-Visualizer Analysis tab.
+warning-event count. It also contains source and Kubernetes versions, Helm
+release inventory, runtime image inventory, and configuration hashes.
+`analyze-nico-run` writes these fields into `analysis/run-summary.json` and
+uses them to populate the Visualizer Analysis tab. Configure `run_when: always`
+so this evidence is retained after an earlier deployment task fails.

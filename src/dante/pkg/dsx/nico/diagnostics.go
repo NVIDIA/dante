@@ -4,6 +4,8 @@
 package nico
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -16,12 +18,38 @@ type DiagnosticsRequest struct {
 	TailLines     int
 	FollowSeconds int
 	RegistryName  string
+	SourcePath    string
+	ConfigPaths   []string
+}
+
+type HelmReleaseInventory struct {
+	Name       string `json:"name" yaml:"name"`
+	Namespace  string `json:"namespace" yaml:"namespace"`
+	Revision   string `json:"revision" yaml:"revision"`
+	Status     string `json:"status" yaml:"status"`
+	Chart      string `json:"chart" yaml:"chart"`
+	AppVersion string `json:"app_version" yaml:"app_version"`
+}
+
+type ContainerImageInventory struct {
+	Namespace string `json:"namespace" yaml:"namespace"`
+	Pod       string `json:"pod" yaml:"pod"`
+	Container string `json:"container" yaml:"container"`
+	Image     string `json:"image" yaml:"image"`
+	ImageID   string `json:"image_id" yaml:"image_id"`
+}
+
+type ConfigurationVersion struct {
+	Path   string `yaml:"path"`
+	SHA256 string `yaml:"sha256"`
 }
 
 // DiagnosticsResult is a compact, machine-readable inventory derived from the
 // same read-only commands that are streamed into the DANTE report.
 type DiagnosticsResult struct {
 	ClusterStatus            string
+	KubernetesVersion        string
+	SourceRevision           string
 	RegistryPresent          bool
 	NodeCount                int
 	ReadyNodeCount           int
@@ -45,6 +73,9 @@ type DiagnosticsResult struct {
 	HelmReleaseCount         int
 	DeployedHelmReleaseCount int
 	WarningEventCount        int
+	HelmReleases             []HelmReleaseInventory
+	ContainerImages          []ContainerImageInventory
+	ConfigurationVersions    []ConfigurationVersion
 }
 
 // CollectDiagnostics streams read-only Kubernetes state and container logs.
@@ -55,9 +86,11 @@ func (c Client) CollectDiagnostics(req DiagnosticsRequest) (DiagnosticsResult, e
 	if dante_exec.DefaultExecMode == "dry-run" {
 		_, err := c.remoteScript(c.withRemoteKubeconfig("kubectl get nodes -o wide\n"), nil)
 		return DiagnosticsResult{
-			ClusterStatus: "DryRun", RegistryPresent: true,
+			ClusterStatus: "DryRun", KubernetesVersion: "dry-run", SourceRevision: "dry-run", RegistryPresent: true,
 			NodeCount: 1, ReadyNodeCount: 1, PodCount: 1, RunningPodCount: 1,
 			DeploymentCount: 1, ReadyDeploymentCount: 1,
+			HelmReleases:    []HelmReleaseInventory{{Name: "dry-run", Status: "deployed"}},
+			ContainerImages: []ContainerImageInventory{{Image: "dry-run", ImageID: "dry-run"}},
 		}, err
 	}
 	tailLines := normalizeDiagnosticsTailLines(req.TailLines)
@@ -69,6 +102,7 @@ func (c Client) CollectDiagnostics(req DiagnosticsRequest) (DiagnosticsResult, e
 	var script strings.Builder
 	fmt.Fprintf(&script, `
 registry_name=%s
+source_path=%s
 echo '=== NICo diagnostic collection metadata ==='
 date --iso-8601=seconds || true
 printf 'host='; hostname || true
@@ -283,11 +317,20 @@ kubectl get events --all-namespaces --field-selector type=Warning --sort-by=.met
 echo '=== NICo diagnostic structured inventory ==='
 inventory_json="$(kubectl get nodes,pods,deployments,statefulsets,daemonsets,jobs,persistentvolumeclaims --all-namespaces -o json 2>/dev/null || printf '{"items":[]}')"
 helm_json="$(helm list --all-namespaces --all -o json 2>/dev/null || printf '[]')"
+container_images_json="$(kubectl get pods --all-namespaces -o json 2>/dev/null | jq '[.items[] as $pod | $pod.status.containerStatuses[]? | {namespace:$pod.metadata.namespace,pod:$pod.metadata.name,container:.name,image:.image,image_id:(.imageID//"")}] | unique_by(.namespace,.pod,.container,.image,.image_id)' 2>/dev/null || printf '[]')"
 cluster_status="$(sudo microk8s status --wait-ready 2>/dev/null | head -1 || true)"
 if [ -z "${cluster_status}" ] && kubectl cluster-info >/dev/null 2>&1; then
   cluster_status="microk8s is running"
 fi
 printf 'DANTE_NICO_DIAG_CLUSTER_STATUS=%%s\n' "${cluster_status}"
+printf 'DANTE_NICO_DIAG_KUBERNETES_VERSION=%%s\n' "$(kubectl version -o json 2>/dev/null | jq -r '.serverVersion.gitVersion // ""' 2>/dev/null || true)"
+if [ -n "${source_path}" ] && git -C "${source_path}" rev-parse --verify HEAD >/dev/null 2>&1; then
+  printf 'DANTE_NICO_DIAG_SOURCE_REVISION=%%s\n' "$(git -C "${source_path}" rev-parse HEAD)"
+else
+  echo 'DANTE_NICO_DIAG_SOURCE_REVISION='
+fi
+printf 'DANTE_NICO_DIAG_HELM_RELEASES_B64=%%s\n' "$(printf '%%s' "${helm_json}" | base64 | tr -d '\n')"
+printf 'DANTE_NICO_DIAG_CONTAINER_IMAGES_B64=%%s\n' "$(printf '%%s' "${container_images_json}" | base64 | tr -d '\n')"
 if docker inspect "${registry_name}" >/dev/null 2>&1; then
   echo 'DANTE_NICO_DIAG_REGISTRY_PRESENT=1'
 else
@@ -315,7 +358,19 @@ printf 'DANTE_NICO_DIAG_BOUND_PVC_COUNT=%%s\n' "$(echo "${inventory_json}" | jq 
 printf 'DANTE_NICO_DIAG_HELM_RELEASE_COUNT=%%s\n' "$(echo "${helm_json}" | jq 'length')"
 printf 'DANTE_NICO_DIAG_DEPLOYED_HELM_RELEASE_COUNT=%%s\n' "$(echo "${helm_json}" | jq '[.[] | select(.status=="deployed")] | length')"
 printf 'DANTE_NICO_DIAG_WARNING_EVENT_COUNT=%%s\n' "$(kubectl get events --all-namespaces --field-selector type=Warning -o json 2>/dev/null | jq '.items | length' || echo 0)"
-`, shellQuote(registryName))
+`, shellQuote(registryName), shellQuote(strings.TrimSpace(req.SourcePath)))
+	for index, configPath := range req.ConfigPaths {
+		configPath = strings.TrimSpace(configPath)
+		if configPath == "" {
+			continue
+		}
+		fmt.Fprintf(&script, `
+config_path=%s
+if [ -f "${config_path}" ]; then
+  printf 'DANTE_NICO_DIAG_CONFIG_%d=%%s,%%s\n' "$(printf '%%s' "${config_path}" | base64 | tr -d '\n')" "$(sha256sum "${config_path}" | awk '{print $1}')"
+fi
+`, shellQuote(configPath), index)
+	}
 	for _, namespace := range req.Namespaces {
 		namespace = strings.TrimSpace(namespace)
 		if namespace == "" {
@@ -368,12 +423,14 @@ echo '=== NICo live container stdout/stderr follow complete ==='
 	if err != nil {
 		return DiagnosticsResult{}, fmt.Errorf("collect remote NICo Kubernetes diagnostics: %w", err)
 	}
-	return parseDiagnosticsResult(output), nil
+	return parseDiagnosticsResult(output, len(req.ConfigPaths)), nil
 }
 
-func parseDiagnosticsResult(output string) DiagnosticsResult {
-	return DiagnosticsResult{
+func parseDiagnosticsResult(output string, configPathCount int) DiagnosticsResult {
+	result := DiagnosticsResult{
 		ClusterStatus:            remoteMarker(output, "DANTE_NICO_DIAG_CLUSTER_STATUS"),
+		KubernetesVersion:        remoteMarker(output, "DANTE_NICO_DIAG_KUBERNETES_VERSION"),
+		SourceRevision:           remoteMarker(output, "DANTE_NICO_DIAG_SOURCE_REVISION"),
 		RegistryPresent:          remoteMarker(output, "DANTE_NICO_DIAG_REGISTRY_PRESENT") == "1",
 		NodeCount:                diagnosticMarkerInt(output, "DANTE_NICO_DIAG_NODE_COUNT"),
 		ReadyNodeCount:           diagnosticMarkerInt(output, "DANTE_NICO_DIAG_READY_NODE_COUNT"),
@@ -398,6 +455,32 @@ func parseDiagnosticsResult(output string) DiagnosticsResult {
 		DeployedHelmReleaseCount: diagnosticMarkerInt(output, "DANTE_NICO_DIAG_DEPLOYED_HELM_RELEASE_COUNT"),
 		WarningEventCount:        diagnosticMarkerInt(output, "DANTE_NICO_DIAG_WARNING_EVENT_COUNT"),
 	}
+	_ = decodeDiagnosticsJSONMarker(output, "DANTE_NICO_DIAG_HELM_RELEASES_B64", &result.HelmReleases)
+	_ = decodeDiagnosticsJSONMarker(output, "DANTE_NICO_DIAG_CONTAINER_IMAGES_B64", &result.ContainerImages)
+	for index := 0; index < configPathCount; index++ {
+		parts := strings.SplitN(remoteMarker(output, fmt.Sprintf("DANTE_NICO_DIAG_CONFIG_%d", index)), ",", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		path, err := base64.StdEncoding.DecodeString(parts[0])
+		if err != nil {
+			continue
+		}
+		result.ConfigurationVersions = append(result.ConfigurationVersions, ConfigurationVersion{Path: string(path), SHA256: parts[1]})
+	}
+	return result
+}
+
+func decodeDiagnosticsJSONMarker(output, name string, target any) error {
+	encoded := remoteMarker(output, name)
+	if encoded == "" {
+		return nil
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, target)
 }
 
 func diagnosticMarkerInt(output, key string) int {

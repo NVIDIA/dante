@@ -4,6 +4,7 @@
 package analyze_nico_run
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
+	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 	"gotest.tools/v3/assert"
 )
 
@@ -85,6 +87,52 @@ func TestDeriveFindingsIncludesRuntimeStateAndWorkloadInventory(t *testing.T) {
 	assert.Assert(t, strings.Contains(findings[3], "deployments ready: 30/30"))
 	assert.Assert(t, strings.Contains(findings[4], "Pods: 60 total"))
 	assert.Assert(t, strings.Contains(findings[5], "Helm releases deployed: 11/11"))
+}
+
+func TestRenderHTMLIncludesDetailedInventoryAndReadinessEvidence(t *testing.T) {
+	summary := runSummary{
+		Title: "NICo analysis", Workflow: "deploy-nico", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		Inventory: &diagnose_types.Result{
+			KubernetesVersion: "v1.32.9", SourceRevision: "acbfdb7f",
+			HelmReleases: []diagnose_types.HelmReleaseInventory{{
+				Name: "nico", Namespace: "nico-system", Revision: "2", Status: "deployed", Chart: "nico-1.2.3", AppVersion: "1.2.3",
+			}},
+			ContainerImages: []diagnose_types.ContainerImageInventory{{
+				Namespace: "nico-system", Pod: "nico-api-123", Container: "nico-api", Image: "registry/nico:acbfdb7f", ImageID: "sha256:1234",
+			}},
+			ConfigurationVersions: []diagnose_types.ConfigurationVersion{{Path: "/srv/nico/values.yaml", SHA256: "abcdef"}},
+		},
+		Readiness: &validate_types.Result{
+			Passed: false, UpstreamHealthCheckRan: true, UpstreamHealthCheckPassed: false,
+			UpstreamHealthCheckMessage: "database unavailable",
+			Resources: []validate_types.ResourceResult{{
+				Component: "NICo PostgreSQL", Kind: "StatefulSet", Namespace: "postgres", Name: "nico-pg-cluster",
+				Desired: 3, Ready: 2, Passed: false, Message: "ready replicas 2/3; observed generation 5/5",
+			}},
+		},
+	}
+	page := renderHTML(summary)
+	for _, expected := range []string{
+		"v1.32.9", "acbfdb7f", "nico-1.2.3", "registry/nico:acbfdb7f", "sha256:1234",
+		"/srv/nico/values.yaml", "abcdef", "NICo PostgreSQL", "nico-pg-cluster",
+		"ready replicas 2/3; observed generation 5/5", "database unavailable",
+	} {
+		assert.Assert(t, strings.Contains(page, expected), "analysis HTML missing %q", expected)
+	}
+	encoded, err := json.Marshal(summary)
+	assert.NilError(t, err)
+	assert.Assert(t, strings.Contains(string(encoded), `"readiness"`))
+	assert.Assert(t, strings.Contains(string(encoded), "ready replicas 2/3"))
+}
+
+func TestDeriveFindingsIncludesFailingComponentEvidence(t *testing.T) {
+	findings := deriveFindings(runSummary{Readiness: &validate_types.Result{
+		Resources: []validate_types.ResourceResult{
+			{Component: "Core", Namespace: "nico-system", Name: "nico-api", Passed: true},
+			{Component: "MetalLB speaker", Namespace: "metallb-system", Name: "metallb-speaker", Passed: false},
+		},
+	}})
+	assert.Assert(t, strings.Contains(findings[len(findings)-1], "MetalLB speaker metallb-system/metallb-speaker"))
 }
 
 var nicoSystemSnapshotForTest = func() nico_lab.SystemSnapshotResult {

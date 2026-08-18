@@ -125,7 +125,16 @@ the YAML; Docker only publishes that configured container port to the host.
 The workspace must contain the named configuration and a `.env` file with the
 credentials required by the target. Continue with the
 [workflow reference](docs/pages/docs/Using%20Dante/workflow-reference.md) or
-the [NemoClaw deployment guide](docs/pages/docs/Tasks/deploy-nemoclaw.md).
+choose one of the supported deployment guides:
+
+<details>
+<summary>Deployment guides</summary>
+
+1. [DSX NICo Deployment Guide](docs/examples/dsx/NICO_SPARK_WORKSPACE.md)
+2. [NemoClaw Deployment Guide](docs/pages/docs/Tasks/deploy-nemoclaw.md)
+3. [OVS Deployment Guide](docs/pages/docs/Dante%20by%20Example/validate-nvcf-cluster.md)
+
+</details>
 
 ## Project Structure
 

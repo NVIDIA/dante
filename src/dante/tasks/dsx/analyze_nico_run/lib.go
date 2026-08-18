@@ -19,6 +19,7 @@ import (
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run/types"
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
+	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 )
 
 const (
@@ -68,6 +69,7 @@ type runSummary struct {
 	TotalDurationMS int64                          `json:"total_duration_ms"`
 	Tasks           []taskSummary                  `json:"tasks"`
 	Inventory       *diagnose_types.Result         `json:"inventory,omitempty"`
+	Readiness       *validate_types.Result         `json:"readiness,omitempty"`
 	SystemSnapshot  *nico_lab.SystemSnapshotResult `json:"system_snapshot,omitempty"`
 	Findings        []string                       `json:"findings"`
 }
@@ -196,9 +198,9 @@ func (t Task) buildSummary(r tasks.WorkflowResults) (runSummary, error) {
 		title = "NICo Full Lifecycle Run Analysis"
 	}
 	summary := runSummary{
-		SchemaVersion: "1.0", Title: title, Workflow: t.workflowConf.WorkflowName,
+		SchemaVersion: "1.1", Title: title, Workflow: t.workflowConf.WorkflowName,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Tasks: make([]taskSummary, 0),
-		Inventory: r.DiagnoseNico,
+		Inventory: r.DiagnoseNico, Readiness: r.ValidateNico,
 	}
 	for _, invocation := range t.workflowConf.Workflows[t.workflowConf.WorkflowName] {
 		if invocation.Name == TaskName {
@@ -328,6 +330,22 @@ func deriveFindings(summary runSummary) []string {
 				inventory.FailedJobCount, inventory.JobCount, inventory.WarningEventCount),
 		)
 	}
+	if summary.Readiness != nil {
+		passed := 0
+		failed := make([]string, 0)
+		for _, resource := range summary.Readiness.Resources {
+			if resource.Passed {
+				passed++
+				continue
+			}
+			failed = append(failed, fmt.Sprintf("%s %s/%s", resource.Component, resource.Namespace, resource.Name))
+		}
+		finding := fmt.Sprintf("Exact NICo readiness gates passed: %d/%d resources.", passed, len(summary.Readiness.Resources))
+		if len(failed) > 0 {
+			finding += " Failed: " + strings.Join(failed, "; ") + "."
+		}
+		findings = append(findings, finding)
+	}
 	return findings
 }
 
@@ -356,36 +374,121 @@ func renderHTML(summary runSummary) string {
 			formatBytes(value.DiskFreeBytes), html.EscapeString(value.ClusterRuntime),
 			html.EscapeString(value.ClusterStatus), value.RegistryPresent, value.KubernetesReachable)
 	}
-	inventory := "<p>No structured Kubernetes inventory was collected.</p>"
-	if summary.Inventory != nil {
-		value := summary.Inventory
-		inventory = fmt.Sprintf(
-			`<dl><dt>Cluster</dt><dd>%s</dd><dt>Registry present</dt><dd>%t</dd><dt>Nodes ready</dt><dd>%d / %d</dd><dt>Pods</dt><dd>%d running, %d completed, %d pending, %d failed, %d terminating, %d with restart history (%d total)</dd><dt>Deployments ready</dt><dd>%d / %d</dd><dt>StatefulSets ready</dt><dd>%d / %d</dd><dt>DaemonSets ready</dt><dd>%d / %d</dd><dt>Helm releases deployed</dt><dd>%d / %d</dd><dt>PVCs bound</dt><dd>%d / %d</dd><dt>Failed Jobs</dt><dd>%d / %d</dd><dt>Warning events</dt><dd>%d</dd></dl>`,
-			html.EscapeString(value.ClusterStatus), value.RegistryPresent,
-			value.ReadyNodeCount, value.NodeCount,
-			value.RunningPodCount, value.CompletedPodCount, value.PendingPodCount,
-			value.FailedPodCount, value.TerminatingPodCount, value.RestartingPodCount, value.PodCount,
-			value.ReadyDeploymentCount, value.DeploymentCount,
-			value.ReadyStatefulSetCount, value.StatefulSetCount,
-			value.ReadyDaemonSetCount, value.DaemonSetCount,
-			value.DeployedHelmReleaseCount, value.HelmReleaseCount,
-			value.BoundPVCCount, value.PVCCount,
-			value.FailedJobCount, value.JobCount, value.WarningEventCount)
-	}
+	inventory := renderInventory(summary.Inventory)
+	readiness := renderReadiness(summary.Readiness)
 	return fmt.Sprintf(`<!doctype html><html><head><meta charset="utf-8"><title>%s</title><style>
 :root{color-scheme:light;font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;color:#1f2937;background:#f8fafc}
 body{margin:0;padding:28px}.wrap{max-width:1500px;margin:auto}.cards{display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:12px;margin:20px 0}
 .card,section{background:white;border:1px solid #dbe3ec;border-radius:10px;padding:18px;box-shadow:0 1px 2px #0000000d}.value{font-size:28px;font-weight:700}
 .label{font-size:12px;text-transform:uppercase;color:#64748b}.success{color:#15803d}.failed{color:#b91c1c}.skipped{color:#a16207}.unknown,.running{color:#475569}
-table{border-collapse:collapse;width:100%%;font-size:13px}th,td{border-bottom:1px solid #e2e8f0;padding:10px;text-align:left;vertical-align:top}th{background:#f1f5f9;position:sticky;top:0}.number{text-align:right;white-space:nowrap}
+table{border-collapse:collapse;width:100%%;font-size:13px}th,td{border-bottom:1px solid #e2e8f0;padding:10px;text-align:left;vertical-align:top}th{background:#f1f5f9;position:sticky;top:0}.number{text-align:right;white-space:nowrap}.table-scroll{overflow-x:auto;margin:12px 0 22px}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
 .status{font-weight:700;text-transform:uppercase;font-size:11px}code{font-size:12px}dl{display:grid;grid-template-columns:180px 1fr;gap:8px}dt{font-weight:700}dd{margin:0}
 </style></head><body><div class="wrap"><h1>%s</h1><p>Workflow <code>%s</code> · generated %s</p>
 <div class="cards"><div class="card"><div class="label">Tasks</div><div class="value">%d</div></div><div class="card"><div class="label">Succeeded</div><div class="value success">%d</div></div><div class="card"><div class="label">Failed</div><div class="value failed">%d</div></div><div class="card"><div class="label">Skipped</div><div class="value skipped">%d</div></div><div class="card"><div class="label">Recorded task time</div><div class="value">%s</div></div></div>
-<section><h2>Run summary</h2><ul>%s</ul></section><section><h2>NICo workload inventory</h2>%s</section><section><h2>Task timings and status</h2><table><thead><tr><th>#</th><th>Task</th><th>Phase</th><th>Status</th><th>Duration</th><th>Warnings</th><th>Errors</th><th>Log-derived highlights</th></tr></thead><tbody>%s</tbody></table></section><section><h2>Remote system snapshot</h2>%s</section>
+<section><h2>Run summary</h2><ul>%s</ul></section><section><h2>NICo workload inventory</h2>%s</section><section><h2>NICo exact readiness</h2>%s</section><section><h2>Task timings and status</h2><div class="table-scroll"><table><thead><tr><th>#</th><th>Task</th><th>Phase</th><th>Status</th><th>Duration</th><th>Warnings</th><th>Errors</th><th>Log-derived highlights</th></tr></thead><tbody>%s</tbody></table></div></section><section><h2>Remote system snapshot</h2>%s</section>
 </div></body></html>`,
 		html.EscapeString(summary.Title), html.EscapeString(summary.Title), html.EscapeString(summary.Workflow),
 		html.EscapeString(summary.CreatedAt), summary.TaskCount, summary.SuccessCount, summary.FailureCount,
-		summary.SkippedCount, formatDuration(summary.TotalDurationMS), findings.String(), inventory, rows.String(), snapshot)
+		summary.SkippedCount, formatDuration(summary.TotalDurationMS), findings.String(), inventory, readiness, rows.String(), snapshot)
+}
+
+func renderInventory(value *diagnose_types.Result) string {
+	if value == nil {
+		return "<p>No structured Kubernetes inventory was collected.</p>"
+	}
+	overview := fmt.Sprintf(
+		`<dl><dt>Cluster</dt><dd>%s</dd><dt>Kubernetes version</dt><dd class="mono">%s</dd><dt>NICo source revision</dt><dd class="mono">%s</dd><dt>Registry present</dt><dd>%t</dd><dt>Nodes ready</dt><dd>%d / %d</dd><dt>Pods</dt><dd>%d running, %d completed, %d pending, %d failed, %d terminating, %d with restart history (%d total)</dd><dt>Deployments ready</dt><dd>%d / %d</dd><dt>StatefulSets ready</dt><dd>%d / %d</dd><dt>DaemonSets ready</dt><dd>%d / %d</dd><dt>Helm releases deployed</dt><dd>%d / %d</dd><dt>PVCs bound</dt><dd>%d / %d</dd><dt>Failed Jobs</dt><dd>%d / %d</dd><dt>Warning events</dt><dd>%d</dd></dl>`,
+		html.EscapeString(value.ClusterStatus), html.EscapeString(value.KubernetesVersion), html.EscapeString(value.SourceRevision), value.RegistryPresent,
+		value.ReadyNodeCount, value.NodeCount,
+		value.RunningPodCount, value.CompletedPodCount, value.PendingPodCount,
+		value.FailedPodCount, value.TerminatingPodCount, value.RestartingPodCount, value.PodCount,
+		value.ReadyDeploymentCount, value.DeploymentCount,
+		value.ReadyStatefulSetCount, value.StatefulSetCount,
+		value.ReadyDaemonSetCount, value.DaemonSetCount,
+		value.DeployedHelmReleaseCount, value.HelmReleaseCount,
+		value.BoundPVCCount, value.PVCCount,
+		value.FailedJobCount, value.JobCount, value.WarningEventCount)
+
+	helmRows := make([][]string, 0, len(value.HelmReleases))
+	for _, release := range value.HelmReleases {
+		helmRows = append(helmRows, []string{release.Name, release.Namespace, release.Revision, release.Status, release.Chart, release.AppVersion})
+	}
+	imageRows := make([][]string, 0, len(value.ContainerImages))
+	for _, image := range value.ContainerImages {
+		imageRows = append(imageRows, []string{image.Namespace, image.Pod, image.Container, image.Image, image.ImageID})
+	}
+	configRows := make([][]string, 0, len(value.ConfigurationVersions))
+	for _, version := range value.ConfigurationVersions {
+		configRows = append(configRows, []string{version.Path, version.SHA256})
+	}
+	return overview + "<h3>Helm releases</h3>" + renderTable(
+		[]string{"Release", "Namespace", "Revision", "Status", "Chart", "App version"}, helmRows,
+	) + "<h3>Runtime images</h3>" + renderTable(
+		[]string{"Namespace", "Pod", "Container", "Image", "Image ID"}, imageRows,
+	) + "<h3>Configuration versions</h3>" + renderTable(
+		[]string{"Path", "SHA-256"}, configRows,
+	)
+}
+
+func renderReadiness(value *validate_types.Result) string {
+	if value == nil {
+		return "<p>No structured exact-resource readiness result was collected.</p>"
+	}
+	upstream := "not run"
+	if value.UpstreamHealthCheckRan {
+		upstream = "passed"
+		if !value.UpstreamHealthCheckPassed {
+			upstream = "failed: " + value.UpstreamHealthCheckMessage
+		}
+	}
+	overview := fmt.Sprintf(`<dl><dt>Overall</dt><dd>%s</dd><dt>Upstream health check</dt><dd>%s</dd></dl>`,
+		statusText(value.Passed), html.EscapeString(upstream))
+	namespaceRows := make([][]string, 0, len(value.Namespaces))
+	for _, namespace := range value.Namespaces {
+		namespaceRows = append(namespaceRows, []string{
+			namespace.Name, fmt.Sprintf("%d / %d", namespace.ReadyPodCount, namespace.PodCount), statusText(namespace.Passed), namespace.Message,
+		})
+	}
+	resourceRows := make([][]string, 0, len(value.Resources))
+	for _, resource := range value.Resources {
+		resourceRows = append(resourceRows, []string{
+			resource.Component, resource.Kind, resource.Namespace, resource.Name,
+			fmt.Sprintf("%d / %d", resource.Ready, resource.Desired), statusText(resource.Passed), resource.Message,
+		})
+	}
+	return overview + "<h3>Namespace stability</h3>" + renderTable(
+		[]string{"Namespace", "Ready / active pods", "Status", "Evidence"}, namespaceRows,
+	) + "<h3>Component resources</h3>" + renderTable(
+		[]string{"Component", "Kind", "Namespace", "Name", "Ready / desired", "Status", "Evidence"}, resourceRows,
+	)
+}
+
+func renderTable(headers []string, rows [][]string) string {
+	if len(rows) == 0 {
+		return "<p>None recorded.</p>"
+	}
+	var table strings.Builder
+	table.WriteString(`<div class="table-scroll"><table><thead><tr>`)
+	for _, header := range headers {
+		fmt.Fprintf(&table, "<th>%s</th>", html.EscapeString(header))
+	}
+	table.WriteString("</tr></thead><tbody>")
+	for _, row := range rows {
+		table.WriteString("<tr>")
+		for _, cell := range row {
+			fmt.Fprintf(&table, `<td class="mono">%s</td>`, html.EscapeString(cell))
+		}
+		table.WriteString("</tr>")
+	}
+	table.WriteString("</tbody></table></div>")
+	return table.String()
+}
+
+func statusText(passed bool) string {
+	if passed {
+		return "PASS"
+	}
+	return "FAIL"
 }
 
 func formatDuration(milliseconds int64) string {

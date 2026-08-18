@@ -88,6 +88,8 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 self.assertNotIn("REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA", workflow)
 
             deploy = (output / "dante-deploy-nico-microk8s-spark.yaml").read_text()
+            self.assertRegex(deploy, r"(?m)^  diagnose-nico:\n    run_when: always$")
+            self.assertIn("diagnose-nico:\n    run_when: always\n    source_path: /home/devtech2/nico/infra-controller-fork-dante-lab", deploy)
             self.assertIn("container_name: dante-nico-openapi-spark2", deploy)
             self.assertIn("remote_port: 8092", deploy)
             self.assertIn("local_port: 8092", deploy)
@@ -114,6 +116,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("    - deploy-nico-site-agent\n    - populate-mock-aifactory-data\n    - diagnose-nico", deploy)
 
             combined = (output / "dante-nico-microk8s-spark.yaml").read_text()
+            self.assertRegex(combined, r"(?m)^  diagnose-nico:\n    run_when: always$")
             self.assertIn("  deploy-nico-openapi:\n", combined)
             self.assertIn("    - deploy-nico-rest\n    - deploy-nico-openapi\n    - deploy-nico-flow", combined)
             self.assertIn("    - validate-nico\n    - destroy-nico-openapi\n", combined)

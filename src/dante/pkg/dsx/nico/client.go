@@ -257,9 +257,9 @@ func writeTemporaryHelmValues(values map[string]any) (string, func(), error) {
 	return path, cleanup, nil
 }
 
-// Validate checks that required NICo namespaces contain pods. It deliberately
-// returns structured results so deeper API, DNS, NTP, and machine gates can be
-// added without changing the task contract.
+// Validate checks required NICo namespaces and exact workload and Service
+// readiness gates. It returns structured namespace and per-resource evidence
+// for task errors and lifecycle analysis reports.
 func (c Client) Validate(req ValidationRequest) (ValidationResult, error) {
 	if c.remote {
 		return c.validateRemote(req)
