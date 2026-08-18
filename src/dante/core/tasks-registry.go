@@ -72,6 +72,7 @@ import (
 	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_site_agent"
 	diagnose_nico "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico"
 	export_nico_kubeconfig "github.com/nvidia/dante/src/dante/tasks/dsx/export_nico_kubeconfig"
+	nico_add_machine_a_tron_instance "github.com/nvidia/dante/src/dante/tasks/dsx/nico_add_machine_a_tron_instance"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico"
@@ -254,6 +255,8 @@ var (
 		"diagnose-nico": diagnose_nico.InitTask,
 		// export_nico_kubeconfig.InitTask located at tasks/dsx/export_nico_kubeconfig/lib.go:24:1,
 		"export-nico-kubeconfig": export_nico_kubeconfig.InitTask,
+		// nico_add_machine_a_tron_instance.InitTask located at tasks/dsx/nico_add_machine_a_tron_instance/lib.go:31:1,
+		"nico-add-machine-a-tron-instance": nico_add_machine_a_tron_instance.InitTask,
 		// populate_mock_aifactory_data.InitTask located at tasks/dsx/populate_mock_aifactory_data/lib.go:26:1,
 		"populate-mock-aifactory-data": populate_mock_aifactory_data.InitTask,
 		// prepare_nico_lab_config.InitTask located at tasks/dsx/prepare_nico_lab_config/lib.go:24:1,

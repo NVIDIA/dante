@@ -71,6 +71,7 @@ import (
 	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_site_agent/types"
 	diagnose_nico "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
 	export_nico_kubeconfig "github.com/nvidia/dante/src/dante/tasks/dsx/export_nico_kubeconfig/types"
+	nico_add_machine_a_tron_instance "github.com/nvidia/dante/src/dante/tasks/dsx/nico_add_machine_a_tron_instance/types"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data/types"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config/types"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
@@ -185,6 +186,7 @@ type TasksConfig struct {
 	DestroyNicoSiteAgent           destroy_nico_site_agent.Config           `yaml:"destroy-nico-site-agent"`
 	DiagnoseNico                   diagnose_nico.Config                     `yaml:"diagnose-nico"`
 	ExportNicoKubeconfig           export_nico_kubeconfig.Config            `yaml:"export-nico-kubeconfig"`
+	NicoAddMachineATronInstance    nico_add_machine_a_tron_instance.Config  `yaml:"nico-add-machine-a-tron-instance"`
 	PopulateMockAifactoryData      populate_mock_aifactory_data.Config      `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoLabConfig           prepare_nico_lab_config.Config           `yaml:"prepare-nico-lab-config"`
 	ValidateNico                   validate_nico.Config                     `yaml:"validate-nico"`
@@ -299,6 +301,7 @@ type WorkflowResults struct {
 	DestroyNicoSiteAgent           *destroy_nico_site_agent.Result           `yaml:"destroy-nico-site-agent"`
 	DiagnoseNico                   *diagnose_nico.Result                     `yaml:"diagnose-nico"`
 	ExportNicoKubeconfig           *export_nico_kubeconfig.Result            `yaml:"export-nico-kubeconfig"`
+	NicoAddMachineATronInstance    *nico_add_machine_a_tron_instance.Result  `yaml:"nico-add-machine-a-tron-instance"`
 	PopulateMockAifactoryData      *populate_mock_aifactory_data.Result      `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoLabConfig           *prepare_nico_lab_config.Result           `yaml:"prepare-nico-lab-config"`
 	ValidateNico                   *validate_nico.Result                     `yaml:"validate-nico"`

@@ -261,15 +261,28 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	if req.Target != "images" && req.Target != "images-all" {
 		return BuildImagesResult{}, fmt.Errorf("NICo build target must be images or images-all")
 	}
-	if strings.TrimSpace(req.Registry) == "" || strings.TrimSpace(req.Tag) == "" {
+	root := cleanRemotePath(req.SourcePath)
+	if root == "" {
+		return BuildImagesResult{}, fmt.Errorf("NICo source path is required")
+	}
+	registry := strings.TrimSuffix(strings.TrimSpace(req.Registry), "/")
+	tag := strings.TrimSpace(req.Tag)
+	if registry == "" || tag == "" {
 		return BuildImagesResult{}, fmt.Errorf("NICo registry and immutable image tag are required")
+	}
+	if strings.Contains(registry, "://") {
+		return BuildImagesResult{}, fmt.Errorf("NICo registry namespace must not include a URL scheme")
+	}
+	if strings.ContainsAny(tag, "/ \t\r\n") {
+		return BuildImagesResult{}, fmt.Errorf("NICo image tag must contain no whitespace or slashes")
 	}
 	builderName := strings.TrimSpace(req.BuilderName)
 	if builderName == "" || strings.ContainsAny(builderName, " \t\r\n/") {
 		return BuildImagesResult{}, fmt.Errorf("NICo builder name must be a non-empty Docker builder name without whitespace or slashes")
 	}
-	root := cleanRemotePath(req.SourcePath)
-	registryEndpoint := strings.Split(strings.TrimSuffix(req.Registry, "/"), "/")[0]
+	req.Registry = registry
+	req.Tag = tag
+	registryEndpoint := strings.Split(registry, "/")[0]
 	timeout := req.Timeout
 	if timeout <= 0 {
 		timeout = 8 * 60 * 60
@@ -279,24 +292,7 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 		return BuildImagesResult{}, err
 	}
 	makeArgs := buildImagesMakeArgs(req, architecture)
-	script := fmt.Sprintf(`
-root=%s
-builder_name=%s
-registry_endpoint=%s
-builder_config="$(mktemp)"
-trap 'rm -f "${builder_config}"' EXIT
-[ -f "${root}/Makefile" ] || { echo "NICo Makefile not found under ${root}" >&2; exit 1; }
-builder_config_args=()
-if %s; then
-  printf '[registry."%%s"]\n  http = true\n  insecure = true\n' "${registry_endpoint}" >"${builder_config}"
-  builder_config_args=(--buildkitd-config "${builder_config}")
-fi
-%s
-export BUILDX_BUILDER="${builder_name}"
-cd "${root}"
-timeout --foreground %ds make %s
-`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), shellBool(req.RegistryInsecure),
-		reconcileBuildxBuilderScript, timeout, shellJoin(makeArgs))
+	script := renderBuildImagesScript(req, root, builderName, registryEndpoint, timeout, makeArgs)
 	if _, err := c.run(script); err != nil {
 		return BuildImagesResult{}, fmt.Errorf("build and publish NICo images on remote host: %w", err)
 	}
@@ -307,10 +303,50 @@ timeout --foreground %ds make %s
 	if req.Target == "images-all" {
 		images = append(images, "machine-validation", "boot-artifacts-x86_64", "boot-artifacts-aarch64")
 	}
+	if req.IncludeMachineATron {
+		images = append(images, "machine-a-tron")
+	}
 	return BuildImagesResult{
-		Registry: req.Registry, Tag: req.Tag, Target: req.Target,
+		SourcePath: root, Registry: registry, Tag: tag, Target: req.Target,
 		Architecture: architecture, Images: images,
 	}, nil
+}
+
+func renderBuildImagesScript(req BuildImagesRequest, root, builderName, registryEndpoint string, timeout int, makeArgs []string) string {
+	buildCommands := renderBuildImagesCommands(req, root, builderName, registryEndpoint, makeArgs)
+	return fmt.Sprintf("timeout %ds bash -c %s\n", timeout, shellQuote(buildCommands))
+}
+
+func renderBuildImagesCommands(req BuildImagesRequest, root, builderName, registryEndpoint string, makeArgs []string) string {
+	machineATronPreflight := ""
+	machineATronBuild := ""
+	if req.IncludeMachineATron {
+		dockerfile := path.Join("crates", "machine-a-tron", "Dockerfile")
+		dockerfilePath := path.Join(root, dockerfile)
+		image := req.Registry + "/machine-a-tron:" + req.Tag
+		machineATronPreflight = fmt.Sprintf("[ -f %s ] || { echo %s >&2; exit 1; }\n",
+			shellQuote(dockerfilePath), shellQuote("machine-a-tron Dockerfile not found: "+dockerfilePath))
+		machineATronBuild = shellJoin(machineATronBuildArgs(builderName, dockerfile, image)) + "\n"
+	}
+	return fmt.Sprintf(`set -euo pipefail
+root=%s
+builder_name=%s
+registry_endpoint=%s
+builder_config="$(mktemp)"
+trap 'rm -f "${builder_config}"' EXIT
+[ -f "${root}/Makefile" ] || { echo "NICo Makefile not found under ${root}" >&2; exit 1; }
+%s
+builder_config_args=()
+if %s; then
+  printf '[registry."%%s"]\n  http = true\n  insecure = true\n' "${registry_endpoint}" >"${builder_config}"
+  builder_config_args=(--buildkitd-config "${builder_config}")
+fi
+%s
+export BUILDX_BUILDER="${builder_name}"
+cd "${root}"
+make %s
+%s`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), machineATronPreflight,
+		shellBool(req.RegistryInsecure), reconcileBuildxBuilderScript, shellJoin(makeArgs), machineATronBuild)
 }
 
 func buildImagesMakeArgs(req BuildImagesRequest, architecture string) []string {
@@ -323,6 +359,18 @@ func buildImagesMakeArgs(req BuildImagesRequest, architecture string) []string {
 		makeArgs = append(makeArgs, "IMAGE_ARCHES="+architecture)
 	}
 	return append(makeArgs, fmt.Sprintf("CREATE_CORE_ALIAS=%t", req.CreateCoreAlias))
+}
+
+func machineATronBuildArgs(builderName, dockerfile, image string) []string {
+	return []string{
+		"docker", "buildx", "build",
+		"--builder", builderName,
+		"--platform", "linux/amd64",
+		"--file", dockerfile,
+		"--push",
+		"--tag", image,
+		".",
+	}
 }
 
 func (c Client) detectRemoteImageArchitecture() (string, error) {
