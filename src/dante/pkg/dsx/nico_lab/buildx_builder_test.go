@@ -15,8 +15,7 @@ import (
 )
 
 func TestReconcileBuildxBuilderRecreatesExistingBuilderWithCurrentConfig(t *testing.T) {
-	commandLog := runBuildxReconcileScript(t, true,
-		`builder_config_args=(--buildkitd-config "/tmp/current-buildkitd.toml")`)
+	commandLog := runBuildxReconcileScript(t, true, "/tmp/current-buildkitd.toml")
 	assert.DeepEqual(t, commandLog, []string{
 		"buildx inspect dante-mat",
 		"buildx rm --force --keep-state dante-mat",
@@ -26,7 +25,7 @@ func TestReconcileBuildxBuilderRecreatesExistingBuilderWithCurrentConfig(t *test
 }
 
 func TestReconcileBuildxBuilderDropsStaleConfigForSecureRegistry(t *testing.T) {
-	commandLog := runBuildxReconcileScript(t, true, "builder_config_args=()")
+	commandLog := runBuildxReconcileScript(t, true, "")
 	assert.DeepEqual(t, commandLog, []string{
 		"buildx inspect dante-mat",
 		"buildx rm --force --keep-state dante-mat",
@@ -36,7 +35,7 @@ func TestReconcileBuildxBuilderDropsStaleConfigForSecureRegistry(t *testing.T) {
 }
 
 func TestReconcileBuildxBuilderCreatesAbsentBuilder(t *testing.T) {
-	commandLog := runBuildxReconcileScript(t, false, "builder_config_args=()")
+	commandLog := runBuildxReconcileScript(t, false, "")
 	assert.DeepEqual(t, commandLog, []string{
 		"buildx inspect dante-mat",
 		"buildx create --name dante-mat --driver docker-container --driver-opt network=host",
@@ -44,7 +43,7 @@ func TestReconcileBuildxBuilderCreatesAbsentBuilder(t *testing.T) {
 	})
 }
 
-func runBuildxReconcileScript(t *testing.T, builderExists bool, configArgs string) []string {
+func runBuildxReconcileScript(t *testing.T, builderExists bool, builderConfig string) []string {
 	t.Helper()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "docker.log")
@@ -57,7 +56,8 @@ fi
 `), 0o755)
 	assert.NilError(t, err)
 
-	script := "set -euo pipefail\nbuilder_name=dante-mat\n" + configArgs + "\n" + reconcileBuildxBuilderScript
+	script := "set -euo pipefail\nbuilder_name=dante-mat\nbuilder_config=" + shellQuote(builderConfig) +
+		"\n" + reconcileBuildxBuilderScript
 	cmd := exec.Command("bash", "-c", script)
 	cmd.Env = append(os.Environ(),
 		"PATH="+dir+":"+os.Getenv("PATH"),

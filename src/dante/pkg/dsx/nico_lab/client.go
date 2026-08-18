@@ -24,12 +24,16 @@ type Client struct {
 	sshClient dante_ssh.Client
 }
 
-const reconcileBuildxBuilderScript = `if docker buildx inspect "${builder_name}" >/dev/null 2>&1; then
+const reconcileBuildxBuilderScript = `builder_create_args=(--name "${builder_name}" --driver docker-container --driver-opt network=host)
+if [ -n "${builder_config}" ]; then
+  builder_create_args+=(--buildkitd-config "${builder_config}")
+fi
+if docker buildx inspect "${builder_name}" >/dev/null 2>&1; then
   # Recreate the dedicated builder so endpoint and TLS-mode changes take
   # effect. Keep its BuildKit state so cached layers remain reusable.
   docker buildx rm --force --keep-state "${builder_name}"
 fi
-docker buildx create --name "${builder_name}" --driver docker-container --driver-opt network=host "${builder_config_args[@]}"
+docker buildx create "${builder_create_args[@]}"
 docker buildx inspect --bootstrap "${builder_name}" >/dev/null`
 
 // NewClient creates a NICo lab client bound to an existing SSH connection. A
@@ -332,14 +336,13 @@ func renderBuildImagesCommands(req BuildImagesRequest, root, builderName, regist
 root=%s
 builder_name=%s
 registry_endpoint=%s
-builder_config="$(mktemp)"
-trap 'rm -f "${builder_config}"' EXIT
+builder_config=
 [ -f "${root}/Makefile" ] || { echo "NICo Makefile not found under ${root}" >&2; exit 1; }
 %s
-builder_config_args=()
 if %s; then
+  builder_config="$(mktemp)"
+  trap 'rm -f "${builder_config}"' EXIT
   printf '[registry."%%s"]\n  http = true\n  insecure = true\n' "${registry_endpoint}" >"${builder_config}"
-  builder_config_args=(--buildkitd-config "${builder_config}")
 fi
 %s
 export BUILDX_BUILDER="${builder_name}"
