@@ -13,7 +13,7 @@ import (
 
 const (
 	TaskName    = "prepare-nico-lab-config"
-	Description = "Creates a detached NICo worktree with explicit non-HA PostgreSQL, Vault, and preflight settings"
+	Description = "Creates a detached NICo worktree with explicit non-HA services and isolated admin and OOB networks"
 )
 
 type Task struct {
@@ -39,6 +39,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		SourcePath: t.conf.SourcePath, OutputPath: t.conf.OutputPath,
 		ReplaceExisting: *t.conf.ReplaceExisting, SiteName: t.conf.SiteName,
 		MetalLBInternalRange: t.conf.MetalLBInternalRange, MetalLBExternalRange: t.conf.MetalLBExternalRange,
+		LabAdminCIDR: t.conf.LabAdminCIDR, LabOOBCIDR: t.conf.LabOOBCIDR,
 		SchedulableNodes: t.conf.SchedulableNodes, PostgresReplicas: t.conf.PostgresReplicas,
 		VaultReplicas: t.conf.VaultReplicas,
 	})
@@ -48,6 +49,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	r.PrepareNicoLabConfig = &types.Result{
 		SourcePath: result.SourcePath, SiteName: result.SiteName,
 		MetalLBInternalRange: result.MetalLBInternalRange, MetalLBExternalRange: result.MetalLBExternalRange,
+		LabAdminCIDR: result.LabAdminCIDR, LabOOBCIDR: result.LabOOBCIDR,
 		SchedulableNodes: result.SchedulableNodes,
 		PostgresReplicas: result.PostgresReplicas, VaultReplicas: result.VaultReplicas,
 	}
