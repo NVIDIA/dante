@@ -1,5 +1,25 @@
 # Dante Agent Guide
 
+## Required Lifecycle Skills
+
+The private repository `git@github.com:NVIDIA-dev/devtech-dante-skills.git` is
+the source of truth for DANTE lifecycle policy. Install or load its current
+skills and follow the applicable workflow completely:
+
+| Operation | Required skill |
+| --- | --- |
+| Create a commit | `$validate-public-ready mode=commit-if-clean` |
+| Push to GitHub | `$validate-public-ready mode=validate` |
+| Open a draft MR | `$validate-draft-mr-readiness` |
+| Move an MR out of draft/WIP | `$validate-mr-readiness` |
+| Merge an MR | `$validate-merge-readiness` |
+| Access Jira | `$access-jira` |
+
+For a gated operation, require a current `PASS` for the exact repository state.
+If a required skill or dependency is unavailable, fail closed. Skill invocation
+and validation do not authorize Git, GitHub, Jira, credential, or other
+mutations; obtain the user's explicit authorization separately.
+
 ## Workflow Runtime Defaults
 
 - Stable runtime behavior MUST be configured in the workspace YAML rather than
