@@ -20,12 +20,18 @@
   access when required by the active environment's credential policy.
 - Before moving an MR out of draft/WIP state, run an end-to-end (E2E) validation
   on a fresh host and add explicit confirmation of that successful run to the
-  MR description.
+  MR description unless the user explicitly waives this requirement for that
+  specific MR.
 - The fresh-host E2E evidence MUST include the execution's workspace logs,
   report, and stats. Scrub all personally identifiable information (PII) from
-  these artifacts before attaching or linking them in the MR. The MR MUST
-  remain in draft/WIP state until the E2E run succeeds, its confirmation is in
-  the description, and all required PII-scrubbed artifacts are available.
+  these artifacts before attaching or linking them in the MR unless the user
+  explicitly waives some or all of this evidence for that specific MR.
+- A user MAY explicitly waive the fresh-host E2E run, its required evidence, or
+  both for a specific MR. Record exactly what was waived in the MR description
+  before moving the MR out of draft/WIP state. A general request to undraft or
+  proceed MUST NOT be treated as a waiver. Without an explicit waiver, the MR
+  MUST remain in draft/WIP state until the E2E run succeeds, its confirmation
+  is in the description, and all required PII-scrubbed artifacts are available.
 
 ## Workflow Runtime Defaults
 
