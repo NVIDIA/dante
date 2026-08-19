@@ -68,9 +68,11 @@ The deploy and combined workflows explicitly enable the general
 `nico/machine-a-tron` during registry validation. After every NICo service is
 ready, `nico-add-machine-a-tron-instance` reuses that build result to deploy ten
 simulated hosts in `nico-mat`; diagnostics and validation include the namespace.
-The local Spark registry requires no additional image credentials. There is no
-separate Machine-a-Tron build or destroy workflow: scoped image cleanup and the
-clean-room MicroK8s reset remove its artifacts with the rest of the lab.
+The local Spark registry requires no additional image credentials. The regular
+and combined teardown workflows run `destroy-nico-machine-a-tron` before NICo
+services or prerequisites are removed. That simulation-only cleanup resets the
+machine graph and BMC credentials and removes the `nico-mat` namespace; later
+host cleanup removes its images with the rest of the lab.
 
 Machine-a-Tron is built for fixed platform `linux/amd64`. On an Arm64 Spark,
 the host must support the cross-build and MicroK8s must be able to execute that

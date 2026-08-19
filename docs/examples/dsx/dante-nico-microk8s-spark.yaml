@@ -74,6 +74,14 @@ tasks:
     confirm: true
     container_name: dante-nico-openapi
 
+  destroy-nico-machine-a-tron:
+    run_when: always
+    confirm: true
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    namespace: nico-mat
+    delete_namespace: true
+    wait_timeout_seconds: 300
+
   checkout-nico-source:
     repository: REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY
     revision: REPLACE_WITH_INFRA_CONTROLLER_REVISION
@@ -374,6 +382,7 @@ workflows:
     - diagnose-nico
     - validate-nico
     - destroy-nico-openapi
+    - destroy-nico-machine-a-tron
     - destroy-nico-site-agent
     - destroy-nico-flow
     - destroy-nico-rest
