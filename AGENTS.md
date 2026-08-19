@@ -18,20 +18,17 @@
   requested, when the MR is moved out of draft/WIP state, and when the MR is
   merged. Obtain the user's current explicit authorization before each Jira
   access when required by the active environment's credential policy.
-- Before moving an MR out of draft/WIP state, run an end-to-end (E2E) validation
-  on a fresh host and add explicit confirmation of that successful run to the
-  MR description unless the user explicitly waives this requirement for that
-  specific MR.
-- The fresh-host E2E evidence MUST include the execution's workspace logs,
-  report, and stats. Scrub all personally identifiable information (PII) from
-  these artifacts before attaching or linking them in the MR unless the user
-  explicitly waives some or all of this evidence for that specific MR.
-- A user MAY explicitly waive the fresh-host E2E run, its required evidence, or
-  both for a specific MR. Record exactly what was waived in the MR description
-  before moving the MR out of draft/WIP state. A general request to undraft or
-  proceed MUST NOT be treated as a waiver. Without an explicit waiver, the MR
-  MUST remain in draft/WIP state until the E2E run succeeds, its confirmation
-  is in the description, and all required PII-scrubbed artifacts are available.
+- Before moving an MR out of draft/WIP state, satisfy the fresh-host end-to-end
+  (E2E) validation requirement. This single requirement includes a successful
+  E2E run on a fresh host, explicit confirmation of that run in the MR
+  description, and the execution's workspace logs, report, and stats attached
+  or linked after all personally identifiable information (PII) is scrubbed.
+- A user MAY explicitly waive the entire fresh-host E2E validation requirement
+  for a specific MR. That single waiver covers the run, confirmation, and
+  required evidence together and MUST be recorded in the MR description before
+  moving the MR out of draft/WIP state. A general request to undraft or proceed
+  MUST NOT be treated as a waiver. Without an explicit waiver, the MR MUST
+  remain in draft/WIP state until the complete requirement is satisfied.
 
 ## Workflow Runtime Defaults
 
