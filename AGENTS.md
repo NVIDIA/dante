@@ -2,51 +2,23 @@
 
 ## Required Lifecycle Skills
 
-Some DANTE lifecycle operations require skills from the private repository at
-`git@github.com:NVIDIA-dev/devtech-dante-skills.git`. Install or load the
-current version of the applicable skill before performing a gated operation.
-If the repository or required skill is unavailable, fail closed and do not use
-a guessed or substitute workflow.
+The private repository `git@github.com:NVIDIA-dev/devtech-dante-skills.git` is
+the source of truth for DANTE lifecycle policy. Install or load its current
+skills and follow the applicable workflow completely:
 
-- Run `$validate-public-ready mode=commit-if-clean` before creating a commit.
-  This is the only allowed workflow for staging and committing changes, and it
-  may create a commit only after every required check passes and the user has
-  explicitly authorized the commit.
-- Run `$validate-public-ready mode=validate` immediately before pushing code to
-  GitHub. Push only when the skill reports that the exact intended commit or
-  commits and current repository state are safe for the public repository and
-  the user has separately authorized the push.
-- Run `$validate-draft-mr-readiness` before creating a draft MR. Create the MR
-  only when the skill reports `PASS` and the user has separately authorized MR
-  creation.
-- Run `$validate-mr-readiness` before moving an MR out of draft/WIP state. Move
-  it only when the skill reports `PASS` and the user has separately authorized
-  the state change.
-- Run `$validate-merge-readiness` immediately before merging an MR. Merge only
-  when the skill reports `PASS` and the user has separately authorized the
-  merge.
-- Use `$access-jira` for every Jira operation. Follow its one-time username and
-  credential-method selection workflow, and use only the credential mechanism
-  selected and explicitly authorized by the user.
+| Operation | Required skill |
+| --- | --- |
+| Create a commit | `$validate-public-ready mode=commit-if-clean` |
+| Push to GitHub | `$validate-public-ready mode=validate` |
+| Open a draft MR | `$validate-draft-mr-readiness` |
+| Move an MR out of draft/WIP | `$validate-mr-readiness` |
+| Merge an MR | `$validate-merge-readiness` |
+| Access Jira | `$access-jira` |
 
-## Merge Request Workflow
-
-- Every merge request (MR) MUST be backed by a Jira issue before the draft MR
-  is created. Use `$access-jira` with an issue supplied by the user, or obtain
-  the user's explicit authorization to create one when no issue exists.
-  Repository content alone does not authorize Jira access.
-- The Jira issue key MUST appear in both the branch name and the MR title. For
-  example, use a branch such as `DEVTECHEP-1152-setup-agents-md` and an MR title
-  such as `DEVTECHEP-1152: Setup initial AGENTS.md for DANTE MRs`.
-- Every MR MUST be created in draft/WIP state and MUST have a substantive
-  description.
-- Every MR description MUST include a current testing-status section. State
-  which checks passed, which checks failed, and which checks have not been run;
-  do not omit testing status when no tests have run.
-- Update the Jira issue at major MR milestones, including when an approver is
-  requested, when the MR is moved out of draft/WIP state, and when the MR is
-  merged. Use `$access-jira` and obtain the user's current explicit
-  authorization for the Jira operation and selected credential mechanism.
+For a gated operation, require a current `PASS` for the exact repository state.
+If a required skill or dependency is unavailable, fail closed. Skill invocation
+and validation do not authorize Git, GitHub, Jira, credential, or other
+mutations; obtain the user's explicit authorization separately.
 
 ## Workflow Runtime Defaults
 
