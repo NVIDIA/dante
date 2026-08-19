@@ -66,8 +66,15 @@ func TestCanonicalNicoMicrok8sSparkExamples(t *testing.T) {
 				"%s must clean Machine-a-Tron immediately after OpenAPI", filename)
 			assert.Assert(t, siteAgentDestroyIndex == machineATronDestroyIndex+1,
 				"%s must clean Machine-a-Tron before destroying NICo services", filename)
-			assert.Assert(t, conf.Tasks.DestroyNicoMachineATron.Confirm != nil && *conf.Tasks.DestroyNicoMachineATron.Confirm)
-			assert.Assert(t, conf.Tasks.DestroyNicoMachineATron.DeleteNamespace != nil && *conf.Tasks.DestroyNicoMachineATron.DeleteNamespace)
+			destroyConf := conf.Tasks.DestroyNicoMachineATron
+			assert.Equal(t, destroyConf.Namespace, "nico-mat")
+			assert.Assert(t, destroyConf.Confirm != nil && *destroyConf.Confirm)
+			assert.Assert(t, destroyConf.DeleteNamespace != nil && *destroyConf.DeleteNamespace)
+			assert.Assert(t, destroyConf.ForceCleanupWithoutRelease != nil && !*destroyConf.ForceCleanupWithoutRelease)
+			assert.Assert(t, destroyConf.KeepDatabase != nil && !*destroyConf.KeepDatabase)
+			assert.Assert(t, destroyConf.KeepNicoCoreConfig != nil && !*destroyConf.KeepNicoCoreConfig)
+			assert.Assert(t, destroyConf.KeepVaultCredential != nil && !*destroyConf.KeepVaultCredential)
+			assert.Assert(t, destroyConf.KeepDPFCustomResources != nil && !*destroyConf.KeepDPFCustomResources)
 		}
 	}
 }

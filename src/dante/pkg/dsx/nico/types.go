@@ -196,15 +196,16 @@ type DestroyReleaseRequest struct {
 
 // DestroyMachineATronRequest runs the upstream simulation-only cleanup contract.
 type DestroyMachineATronRequest struct {
-	SourcePath             string
-	Namespace              string
-	DeleteNamespace        bool
-	WaitTimeoutSeconds     int
-	KeepDatabase           bool
-	KeepNicoCoreConfig     bool
-	KeepVaultCredential    bool
-	KeepDPFCustomResources bool
-	Confirm                bool
+	SourcePath                 string
+	Namespace                  string
+	ForceCleanupWithoutRelease bool
+	DeleteNamespace            bool
+	WaitTimeoutSeconds         int
+	KeepDatabase               bool
+	KeepNicoCoreConfig         bool
+	KeepVaultCredential        bool
+	KeepDPFCustomResources     bool
+	Confirm                    bool
 }
 
 // DestroyRESTRequest removes the REST, Temporal, and Keycloak application layer.
