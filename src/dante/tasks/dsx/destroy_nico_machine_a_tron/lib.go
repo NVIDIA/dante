@@ -40,7 +40,10 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	sourcePath := strings.TrimSpace(t.conf.SourcePath)
 	if sourcePath == "" && r.ConfigureNico != nil {
-		sourcePath = r.ConfigureNico.SourcePath
+		sourcePath = strings.TrimSpace(r.ConfigureNico.SourcePath)
+	}
+	if sourcePath == "" {
+		return r, fmt.Errorf("%s requires source_path or a configure-nico result with source_path", TaskName)
 	}
 	namespace := strings.TrimSpace(t.conf.Namespace)
 	if namespace == "" {
@@ -52,17 +55,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	defer closeSSH()
-	result, err := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).DestroyMachineATron(nico.DestroyMachineATronRequest{
-		SourcePath:             sourcePath,
-		Namespace:              namespace,
-		DeleteNamespace:        enabled(t.conf.DeleteNamespace),
-		WaitTimeoutSeconds:     t.conf.WaitTimeoutSeconds,
-		KeepDatabase:           enabled(t.conf.KeepDatabase),
-		KeepNicoCoreConfig:     enabled(t.conf.KeepNicoCoreConfig),
-		KeepVaultCredential:    enabled(t.conf.KeepVaultCredential),
-		KeepDPFCustomResources: enabled(t.conf.KeepDPFCustomResources),
-		Confirm:                enabled(t.conf.Confirm),
-	})
+	result, err := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).DestroyMachineATron(t.destroyRequest(sourcePath, namespace))
 	if err != nil {
 		return r, err
 	}
@@ -71,6 +64,21 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		Removed: result.Removed, NamespaceRemoved: result.NamespaceRemoved,
 	}
 	return r, nil
+}
+
+func (t Task) destroyRequest(sourcePath, namespace string) nico.DestroyMachineATronRequest {
+	return nico.DestroyMachineATronRequest{
+		SourcePath:                 sourcePath,
+		Namespace:                  namespace,
+		ForceCleanupWithoutRelease: enabled(t.conf.ForceCleanupWithoutRelease),
+		DeleteNamespace:            enabled(t.conf.DeleteNamespace),
+		WaitTimeoutSeconds:         t.conf.WaitTimeoutSeconds,
+		KeepDatabase:               enabled(t.conf.KeepDatabase),
+		KeepNicoCoreConfig:         enabled(t.conf.KeepNicoCoreConfig),
+		KeepVaultCredential:        enabled(t.conf.KeepVaultCredential),
+		KeepDPFCustomResources:     enabled(t.conf.KeepDPFCustomResources),
+		Confirm:                    enabled(t.conf.Confirm),
+	}
 }
 
 func enabled(value *bool) bool {
