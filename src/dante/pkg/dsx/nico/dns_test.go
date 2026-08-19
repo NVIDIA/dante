@@ -61,6 +61,24 @@ func TestForceSiteAgentServiceDNS(t *testing.T) {
 	assert.Equal(t, nestedString(t, values, "envConfig", "TEMPORAL_HOST"), temporalHeadlessServiceDNS)
 }
 
+func TestExpandDottedValuesPreservesSiteAgentIdentityWithDNSOverrides(t *testing.T) {
+	const siteUUID = "418b4051-12b6-42f2-a897-1b95991429da"
+	values := map[string]any{
+		"envConfig.CLUSTER_ID":                   siteUUID,
+		"envConfig.TEMPORAL_SUBSCRIBE_NAMESPACE": siteUUID,
+		"envConfig.DB_ADDR":                      "nico-pg-cluster.postgres",
+	}
+	forceSiteAgentServiceDNS(values)
+
+	expanded := expandDottedValues(values)
+
+	assert.Equal(t, nestedString(t, expanded, "envConfig", "CLUSTER_ID"), siteUUID)
+	assert.Equal(t, nestedString(t, expanded, "envConfig", "TEMPORAL_SUBSCRIBE_NAMESPACE"), siteUUID)
+	assert.Equal(t, nestedString(t, expanded, "envConfig", "DB_ADDR"), nicoPostgresServiceDNS)
+	assert.Equal(t, nestedString(t, expanded, "envConfig", "TEMPORAL_HOST"), temporalHeadlessServiceDNS)
+	assert.Equal(t, nestedString(t, expanded, "envConfig", "CORE_GRPC_ADDRESS"), nicoCoreServiceDNS+":1079")
+}
+
 func nestedString(t *testing.T, values map[string]any, path ...string) string {
 	t.Helper()
 	var current any = values
