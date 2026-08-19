@@ -5,6 +5,7 @@ package nico_add_machine_a_tron_instance
 
 import (
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
@@ -16,7 +17,7 @@ import (
 
 const (
 	TaskName    = "nico-add-machine-a-tron-instance"
-	Description = "Adds a configurable fleet of machine-a-tron simulated hosts to a deployed NICo control plane"
+	Description = "Deploys lifecycle-managed machine-a-tron simulated infrastructure to a NICo control plane"
 )
 
 type Task struct {
@@ -39,7 +40,40 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice(TaskName + " skipped")
 		return r, nil
 	}
-	if t.conf.Instances <= 0 {
+	valuesPath := strings.TrimSpace(t.conf.ValuesPath)
+	if valuesPath != "" && !path.IsAbs(valuesPath) {
+		return r, fmt.Errorf("nico-add-machine-a-tron-instance values_path must be an absolute path on the NICo SSH host")
+	}
+	mode := strings.ToLower(strings.TrimSpace(t.conf.Mode))
+	if mode == "" {
+		mode = "override"
+	}
+	if mode != "override" && mode != "scale" {
+		return r, fmt.Errorf("nico-add-machine-a-tron-instance mode must be %q or %q", "override", "scale")
+	}
+	if t.conf.HelmQPS < 0 {
+		return r, fmt.Errorf("nico-add-machine-a-tron-instance helm_qps must not be negative")
+	}
+	if t.conf.HelmBurstLimit < 0 {
+		return r, fmt.Errorf("nico-add-machine-a-tron-instance helm_burst_limit must not be negative")
+	}
+	lifecycleHostCountSet := t.conf.LifecycleHostCount != nil && *t.conf.LifecycleHostCount != -1
+	lifecycleDPUPerHostSet := t.conf.LifecycleDPUPerHost != nil && *t.conf.LifecycleDPUPerHost != -1
+	if lifecycleHostCountSet != lifecycleDPUPerHostSet {
+		return r, fmt.Errorf("nico-add-machine-a-tron-instance lifecycle_host_count and lifecycle_dpu_per_host must be set together")
+	}
+	if lifecycleHostCountSet {
+		if valuesPath == "" {
+			return r, fmt.Errorf("nico-add-machine-a-tron-instance lifecycle counts require values_path")
+		}
+		if *t.conf.LifecycleHostCount <= 0 {
+			return r, fmt.Errorf("nico-add-machine-a-tron-instance lifecycle_host_count must be greater than zero")
+		}
+		if *t.conf.LifecycleDPUPerHost < 0 {
+			return r, fmt.Errorf("nico-add-machine-a-tron-instance lifecycle_dpu_per_host must not be negative")
+		}
+	}
+	if valuesPath == "" && mode == "override" && t.conf.Instances <= 0 {
 		return r, fmt.Errorf("nico-add-machine-a-tron-instance instances must be greater than zero; set tasks.%s.instances", TaskName)
 	}
 	control, err := t.resolveControlPlane(r)
@@ -51,19 +85,39 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	defer closeSSH()
+	var lifecycleHostCount, lifecycleDPUPerHost *int
+	if lifecycleHostCountSet {
+		lifecycleHostCount = t.conf.LifecycleHostCount
+		lifecycleDPUPerHost = t.conf.LifecycleDPUPerHost
+	}
 	result, err := nico.NewRemoteClient(sshClient, control.kubeconfigPath).AddMachineATronInstances(nico.MachineATronRequest{
-		SourcePath: control.sourcePath, Instances: t.conf.Instances,
-		ImageRegistry: control.imageRegistry, ImageTag: control.imageTag,
-		Namespace: t.conf.Namespace, RegistryPullUsername: t.conf.RegistryPullUsername,
-		RegistryPullSecret: t.conf.RegistryPullSecret,
+		SourcePath:           control.sourcePath,
+		Instances:            t.conf.Instances,
+		ValuesPath:           valuesPath,
+		LifecycleHostCount:   lifecycleHostCount,
+		LifecycleDPUPerHost:  lifecycleDPUPerHost,
+		Mode:                 mode,
+		ImageRegistry:        control.imageRegistry,
+		ImageTag:             control.imageTag,
+		Namespace:            t.conf.Namespace,
+		RegistryPullUsername: t.conf.RegistryPullUsername,
+		RegistryPullSecret:   t.conf.RegistryPullSecret,
+		HelmQPS:              t.conf.HelmQPS,
+		HelmBurstLimit:       t.conf.HelmBurstLimit,
 	})
 	if err != nil {
 		return r, err
 	}
 	r.NicoAddMachineATronInstance = &types.Result{
-		Instances: result.Instances, SourcePath: result.SourcePath,
-		KubeconfigPath: control.kubeconfigPath, ImageRegistry: result.ImageRegistry,
-		ImageTag: result.ImageTag, Release: result.Release, Namespace: result.Namespace,
+		Instances:      result.Instances,
+		SourcePath:     result.SourcePath,
+		KubeconfigPath: control.kubeconfigPath,
+		ValuesPath:     result.ValuesPath,
+		Mode:           result.Mode,
+		ImageRegistry:  result.ImageRegistry,
+		ImageTag:       result.ImageTag,
+		Release:        result.Release,
+		Namespace:      result.Namespace,
 	}
 	return r, nil
 }
@@ -97,18 +151,18 @@ func (t Task) resolveControlPlane(r tasks.WorkflowResults) (controlPlane, error)
 			break
 		}
 	}
-	// Explicit task values allow machine-a-tron to come from a different
-	// repository (for example NGC). The shared build result is only eligible
-	// when it records that machine-a-tron was included.
+	valuesMode := strings.TrimSpace(t.conf.ValuesPath) != ""
+	// Explicit task values can select a different image even with a custom
+	// values file. Build output is used only for the built-in installer values.
 	builtMachineATron := r.BuildNicoImages != nil && includesImage(r.BuildNicoImages.Images, "machine-a-tron")
 	if strings.TrimSpace(t.conf.ImageRegistry) != "" {
 		resolved.imageRegistry = t.conf.ImageRegistry
-	} else if builtMachineATron {
+	} else if !valuesMode && builtMachineATron {
 		resolved.imageRegistry = r.BuildNicoImages.Registry
 	}
 	if strings.TrimSpace(t.conf.ImageTag) != "" {
 		resolved.imageTag = t.conf.ImageTag
-	} else if builtMachineATron {
+	} else if !valuesMode && builtMachineATron {
 		resolved.imageTag = r.BuildNicoImages.Tag
 	}
 
@@ -119,10 +173,10 @@ func (t Task) resolveControlPlane(r tasks.WorkflowResults) (controlPlane, error)
 	if strings.TrimSpace(resolved.kubeconfigPath) == "" {
 		missing = append(missing, "remote kubeconfig: run deploy-nico-microk8s/deploy-nico-k3s first, or set tasks.nico-add-machine-a-tron-instance.kubeconfig_path (or k8s.kubeconfig_path)")
 	}
-	if strings.TrimSpace(resolved.imageRegistry) == "" {
+	if !valuesMode && strings.TrimSpace(resolved.imageRegistry) == "" {
 		missing = append(missing, "image registry: run build-nico-images first without disabling machine-a-tron, or set tasks.nico-add-machine-a-tron-instance.image_registry / NICO_IMAGE_REGISTRY")
 	}
-	if strings.TrimSpace(resolved.imageTag) == "" {
+	if !valuesMode && strings.TrimSpace(resolved.imageTag) == "" {
 		missing = append(missing, "image tag: run build-nico-images first without disabling machine-a-tron, or set tasks.nico-add-machine-a-tron-instance.image_tag / MAT_IMAGE_TAG")
 	}
 	if len(missing) > 0 {

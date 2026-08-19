@@ -87,6 +87,39 @@ function baseData(overrides = {}) {
   };
 }
 
+function machineFixture(id, overrides = {}) {
+  const health = {
+    status: "Healthy",
+    source: "aggregate-host-health",
+    observedAt: "2026-08-20T11:55:00Z",
+    successes: [],
+    alerts: [],
+    alertCount: 0,
+    summary: "",
+    ...(overrides.health || {})
+  };
+  return {
+    id,
+    controllerMachineId: id,
+    controllerMachineType: "x86_64",
+    hwSkuDeviceType: "host",
+    siteId: "site-a",
+    instanceTypeId: "",
+    instanceId: null,
+    tenantId: null,
+    allocationStatus: "Unallocated",
+    isUsableByTenant: true,
+    status: "Ready",
+    placementInRack: { rackId: "", rackName: "Unplaced", rackUnit: "—" },
+    metadata: { serialNumber: id, bmcIp: "—", powerState: "Unknown" },
+    associatedDpuMachineIds: [],
+    lastSeenAt: health.observedAt,
+    updatedAt: null,
+    ...overrides,
+    health
+  };
+}
+
 function mountApplication(data, hash = "#overview", runtime = { dataMode: "live" }) {
   const previousWindow = global.window;
   const previousDocument = global.document;
@@ -159,6 +192,17 @@ function navigationBadge(sidebar, label) {
   return sidebar.slice(valueStart, sidebar.indexOf("</span>", valueStart));
 }
 
+function metricCard(main, label) {
+  const marker = `<div class="metric-top"><span>${label}</span>`;
+  const markerIndex = main.indexOf(marker);
+  assert.notEqual(markerIndex, -1, `metric ${label} was not rendered`);
+  const cardStart = main.lastIndexOf('<article class="metric-card">', markerIndex);
+  const cardEnd = main.indexOf("</article>", markerIndex);
+  assert.notEqual(cardStart, -1, `metric ${label} card start was not rendered`);
+  assert.notEqual(cardEnd, -1, `metric ${label} card end was not rendered`);
+  return main.slice(cardStart, cardEnd + "</article>".length);
+}
+
 test("successful empty collections display an exact zero", () => {
   assert.deepEqual(collectionDisplayState([], "instances", 0, "site-a"), {
     state: "complete",
@@ -223,6 +267,34 @@ test("overview render does not replace unavailable NICo collections with zero", 
   assert.match(rendered.main, /Machine health finding count unavailable/);
   assert.doesNotMatch(rendered.main, /Across 0 tenants/);
   assert.doesNotMatch(rendered.main, /0 live events/);
+});
+
+test("overview and infrastructure separate actionable issues from unknown health", () => {
+  const data = baseData({
+    machines: [
+      machineFixture("healthy-ready"),
+      machineFixture("degraded-ready", { health: { status: "Degraded" } }),
+      machineFixture("unknown-ready", { health: { status: "Unknown", observedAt: null } }),
+      machineFixture("healthy-error", { status: "Error" }),
+      machineFixture("unknown-error", { status: "Unavailable", health: { status: "Unknown", observedAt: null } }),
+      machineFixture("degraded-error", { status: "Failed", health: { status: "Degraded" } })
+    ]
+  });
+
+  for (const [hash, view] of [["#overview", "overview"], ["#machines", "infrastructure"]]) {
+    const main = renderApplication(data, hash).main;
+    const attention = metricCard(main, "Needs attention");
+    const unknown = metricCard(main, "Health unknown");
+
+    assert.match(main, /class="metric-grid fleet-metric-grid"/, `${view} should use the six-column fleet metric layout`);
+    assert.match(attention, /class="metric-icon danger"/);
+    assert.match(attention, /<div class="metric-value">4<\/div>/);
+    assert.match(attention, /Known health or lifecycle issues/);
+    assert.doesNotMatch(attention, /health unknown/i);
+    assert.match(unknown, /class="metric-icon warning"/);
+    assert.match(unknown, /<div class="metric-value">2<\/div>/);
+    assert.match(unknown, /No aggregate health result returned/);
+  }
 });
 
 test("Kubernetes navigation renders unavailable when status collection failed", () => {

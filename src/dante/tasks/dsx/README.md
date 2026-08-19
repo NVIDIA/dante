@@ -40,7 +40,7 @@ usable so it can produce its own timing, logs, and report.
 | [`deploy-nico-openapi`](./deploy_nico_openapi) | Serve the NICo REST OpenAPI specification with stateless browser mocks through Swagger UI and an SSH forward |
 | [`deploy-nico-flow`](./deploy_nico_flow) | Prepare dependencies and install or upgrade Flow, PSM, and NSM |
 | [`deploy-nico-site-agent`](./deploy_nico_site_agent) | Prepare site identity and install or upgrade the REST site-agent |
-| [`nico-add-machine-a-tron-instance`](./nico_add_machine_a_tron_instance) | Add a configurable fleet of machine-a-tron simulated hosts to NICo |
+| [`nico-add-machine-a-tron-instance`](./nico_add_machine_a_tron_instance) | Run the upstream installer for generated hosts or installer-supported homogeneous custom host topologies |
 | [`validate-nico`](./validate_nico) | Run the upstream health check, exact DSX-managed readiness gates, and optional authenticated read-only NICo API validation |
 | [`validate-nico-hardware`](./validate_nico_hardware) | Measure explicit BMC, Redfish, DHCP, PXE, or DPU network gates |
 | [`diagnose-nico`](./diagnose_nico) | Capture logs, Kubernetes state, versions, Helm releases, runtime images, and configuration hashes |

@@ -135,6 +135,8 @@
   const isMachineAvailable = (machine) => machine.allocationStatus !== "Allocated"
     && machine.isUsableByTenant !== false
     && hasStatus(machine.status, ["ready", "registered", "available"]);
+  const machineNeedsAttention = (machine) => machine.health.status === "Degraded"
+    || hasStatus(machine.status, ["error", "failed", "degraded", "notready", "not ready", "unavailable"]);
   const kubernetesStatus = data.kubernetesStatus || {
     enabled: runtime.dataMode === "mock" || data.kubernetesComponents.length > 0,
     available: runtime.dataMode === "mock" || data.kubernetesComponents.length > 0,
@@ -345,9 +347,8 @@
     const auditEvents = scoped("activity");
     const allocated = machines.filter((machine) => machine.allocationStatus === "Allocated");
     const provisioning = machines.filter((machine) => hasStatus(machine.status, ["pending", "provisioning", "configuring", "rebooting"]));
-    const degradedHealth = machines.filter((machine) => machine.health.status === "Degraded");
     const unknownHealth = machines.filter((machine) => machine.health.status === "Unknown");
-    const attention = machines.filter((machine) => machine.health.status !== "Healthy" || hasStatus(machine.status, ["error", "failed", "degraded", "notready", "not ready", "unavailable"]));
+    const attention = machines.filter(machineNeedsAttention);
     const available = machines.filter(isMachineAvailable);
     const tenantCount = new Set(allocated.map((machine) => machine.tenantId).filter(Boolean)).size;
     const activeRuns = taskRuns.filter((run) => hasStatus(run.status, ["running", "pending"]));
@@ -457,12 +458,13 @@
         <article class="lifecycle-stage"><div class="lifecycle-stage-top"><span class="stage-label">Kubernetes</span>${statusBadge(kubernetesHealth)}</div><div class="stage-title">Platform service health</div><div class="stage-detail">${escapeHTML(kubernetesDetail)}</div></article>
         <article class="lifecycle-stage"><div class="lifecycle-stage-top"><span class="stage-label">Recent operations</span>${statusBadge(operationsHealth)}</div><div class="stage-title">Task and health activity</div><div class="stage-detail">${operationsDetail} · ${repairDetail}</div></article>
       </div>
-      <div class="metric-grid">
+      <div class="metric-grid fleet-metric-grid">
         ${metric("Total machines", machineCollection.label, `${rackCollection.label} racks returned`, "", "i-server")}
         ${metric("Available", displayCount("machines", available.length), machines.length ? `${Math.round(available.length * 100 / machines.length)}% of returned fleet` : "No complete machine count", "success", "i-check")}
         ${metric("Allocated", displayCount("machines", allocated.length), tenantDetail, "", "i-users")}
         ${metric("Provisioning", displayCount("machines", provisioning.length), "Lifecycle work in progress", "warning", "i-refresh")}
-        ${metric("Needs attention", displayCount("machines", attention.length), `${displayCount("machines", degradedHealth.length)} degraded · ${displayCount("machines", unknownHealth.length)} health unknown`, "danger", "i-alert")}
+        ${metric("Needs attention", displayCount("machines", attention.length), "Known health or lifecycle issues", "danger", "i-alert")}
+        ${metric("Health unknown", displayCount("machines", unknownHealth.length), "No aggregate health result returned", "warning", "i-help")}
       </div>
       <div class="overview-grid">
         ${panel("Fleet health", `${machineCollection.label} returned machines · ${rackCollection.label} returned racks`, `<div class="rack-map">${racks}</div><div class="health-legend"><span class="legend-item"><span class="legend-dot"></span>Allocated</span><span class="legend-item"><span class="legend-dot available"></span>Not allocated</span><span class="legend-item"><span class="legend-dot error"></span>Attention</span></div>`, `<button class="text-link" data-view="machines">View machines</button>`)}
@@ -525,7 +527,6 @@
   function renderMachines() {
     const siteMachines = scoped("machines");
     const machineCollection = displayState("machines", siteMachines.length);
-    const degradedHealth = siteMachines.filter((machine) => machine.health.status === "Degraded");
     const unknownHealth = siteMachines.filter((machine) => machine.health.status === "Unknown");
     const matchingMachines = filteredMachines();
     const pageCount = Math.max(1, Math.ceil(matchingMachines.length / state.machinePageSize));
@@ -565,12 +566,13 @@
     const footer = `<div class="table-footer"><span>Showing ${firstShown}–${lastShown} of ${matchingMachines.length} matching returned machines (${machineCollection.label} site records returned)</span><div class="pagination"><label>Rows <select id="machine-page-size" class="select" aria-label="Machines per page">${[25, 50, 100].map((size) => `<option value="${size}" ${size === state.machinePageSize ? "selected" : ""}>${size}</option>`).join("")}</select></label><button class="page-button" data-machine-page="${state.machinePage - 1}" aria-label="Previous machine page" ${state.machinePage === 1 ? "disabled" : ""}>‹</button>${pageButtons}<button class="page-button" data-machine-page="${state.machinePage + 1}" aria-label="Next machine page" ${state.machinePage === pageCount ? "disabled" : ""}>›</button></div></div>`;
 
     return `${pageHeader("Infrastructure", "Search and inspect physical machines, health, placement, tenant attachment, DPU readiness, firmware, and attestation.", "Register hardware")}
-      <div class="metric-grid">
+      <div class="metric-grid fleet-metric-grid">
         ${metric("Machines", machineCollection.label, `Selected site: ${escapeHTML(activeSite().name)}`, "", "i-server")}
         ${metric("Available", displayCount("machines", siteMachines.filter(isMachineAvailable).length), "Usable and ready without an assignment", "success", "i-check")}
         ${metric("Allocated", displayCount("machines", siteMachines.filter((machine) => machine.allocationStatus === "Allocated").length), "Machine assignment present", "", "i-users")}
         ${metric("In lifecycle", displayCount("machines", siteMachines.filter((machine) => hasStatus(machine.status, ["pending", "provisioning", "configuring", "rebooting"])).length), "Provisioning or transition", "warning", "i-refresh")}
-        ${metric("Needs attention", displayCount("machines", siteMachines.filter((machine) => machine.health.status !== "Healthy" || hasStatus(machine.status, ["error", "failed", "degraded", "notready", "not ready", "unavailable"])).length), `${displayCount("machines", degradedHealth.length)} degraded · ${displayCount("machines", unknownHealth.length)} health unknown`, "danger", "i-alert")}
+        ${metric("Needs attention", displayCount("machines", siteMachines.filter(machineNeedsAttention).length), "Known health or lifecycle issues", "danger", "i-alert")}
+        ${metric("Health unknown", displayCount("machines", unknownHealth.length), "No aggregate health result returned", "warning", "i-help")}
       </div>
       ${panel("Machine inventory", `${matchingMachines.length} matching · ${machineCollection.label} ${sourceLabel} site records returned`, `${toolbar}${table(visibleColumns.map((column) => column.label), rows, "Machine inventory", machineCollection.state === "unavailable" ? "Machine inventory is unavailable for this site." : `No ${sourceLabel} machine records match the current scope and filters.`)}${footer}`, `<button class="text-link" data-view="racks">Open rack view</button>`)}`;
   }

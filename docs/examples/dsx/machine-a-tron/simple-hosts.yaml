@@ -1,0 +1,75 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Installer-compatible shared-proxy base values with one homogeneous machine
+# group. Deploy only through helm-prereqs/setup-machine-a-tron.sh.
+
+global:
+  # setup-machine-a-tron.sh creates this Secret when credentials are supplied.
+  imagePullSecrets:
+    - name: machine-a-tron-pull
+  certificate:
+    duration: 720h0m0s
+    renewBefore: 360h0m0s
+    privateKey:
+      algorithm: ECDSA
+      size: 384
+    issuerRef:
+      kind: ClusterIssuer
+      name: vault-nico-issuer
+      group: cert-manager.io
+  spiffe:
+    trustDomain: nico.local
+
+image:
+  # The setup script injects the repository and tag in its later site overlay.
+  repository: ""
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# The setup script creates the release namespace before invoking Helm. Do not
+# also render the chart-owned Namespace resource.
+createNamespace: false
+
+# NICo authorizes machine-a-tron through this client identity. Keep it aligned
+# with the service identity allowed by the nico-api RBAC configuration.
+certificate:
+  uris:
+    - "spiffe://nico.local/nico-system/sa/machine-a-tron"
+
+machineATron:
+  nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"
+  useSingleBmcMock: true
+  configureBmcProxyHost: "nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local"
+  registerExpectedMachines: true
+  cleanupOnQuit: false
+  apiRefreshInterval: "2s"
+
+machineDefaults:
+  dpuRebootDelay: 1
+  hostRebootDelay: 1
+  scoutRunInterval: "60s"
+  runIntervalWorking: "1s"
+  runIntervalIdle: "10s"
+  networkStatusRunInterval: "20s"
+
+pods:
+  mat-0:
+    machines:
+      # Remove the chart's example group so it is not deep-merged into this
+      # topology.
+      rack-machines: null
+      standalone-hosts:
+        hwType: dell_poweredge_r750
+        hostCount: 3
+        dpuPerHostCount: 2
+        oobDhcpRelayAddress: "10.96.64.1"
+        adminDhcpRelayAddress: "192.168.176.1"
+
+ufmMock:
+  # Fabric simulation is outside this topology template and must be enabled
+  # deliberately with its own authentication configuration.
+  enabled: false
+
+mat-k8s-controller:
+  enabled: false

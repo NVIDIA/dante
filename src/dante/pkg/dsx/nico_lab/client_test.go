@@ -371,14 +371,40 @@ kubectl logs -n ${MAT_NAMESPACE} deploy/${RELEASE}
 	installerContent, err := os.ReadFile(installer)
 	assert.NilError(t, err)
 	setup := string(installerContent)
+	assert.Equal(t, strings.Count(setup, `if [[ "$MAT_MODE" != "scale" ]]; then`), 1)
 	assert.Assert(t, strings.Contains(setup, `MAT_RESOURCE="${RELEASE}-mat-0"`))
 	assert.Assert(t, strings.Contains(setup, `BMC_MOCK_SVC="${BMC_MOCK_SVC:-nico-machine-a-tron-mat-0-bmc-mock}"`))
-	assert.Assert(t, strings.Contains(setup, `machineATron:
+	assert.Assert(t, strings.Contains(setup, `if [[ "$MAT_MODE" != "scale" ]]; then
+cat >> "$MERGED_VALUES" <<EOF
+machineATron:
   configureBmcProxyHost: "${BMC_MOCK_FQDN}"`))
 	assert.Assert(t, strings.Contains(setup, `secret "${MAT_RESOURCE}-tls"`))
 	assert.Assert(t, strings.Contains(setup, `deployment/"${MAT_RESOURCE}"`))
 	assert.Assert(t, strings.Contains(setup, `certificate/"${MAT_RESOURCE}-certificate"`))
 	assert.Assert(t, strings.Contains(setup, `deploy/${MAT_RESOURCE}`))
+
+	conditionalOverlay := `  tag: "${MAT_IMAGE_TAG}"  # DANTE namespace compatibility
+EOF
+if [[ "$MAT_MODE" != "scale" ]]; then
+cat >> "$MERGED_VALUES" <<EOF
+machineATron:
+  configureBmcProxyHost: "${BMC_MOCK_FQDN}"
+EOF
+fi`
+	legacyOverlay := `  tag: "${MAT_IMAGE_TAG}"
+machineATron:
+  configureBmcProxyHost: "${BMC_MOCK_FQDN}"
+EOF`
+	legacySetup := strings.Replace(setup, conditionalOverlay, legacyOverlay, 1)
+	assert.Assert(t, legacySetup != setup, "test fixture did not recreate the legacy overlay")
+	assert.NilError(t, os.WriteFile(installer, []byte(legacySetup), 0o700))
+	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+	assert.NilError(t, err, string(output))
+	migratedContent, err := os.ReadFile(installer)
+	assert.NilError(t, err)
+	migrated := string(migratedContent)
+	assert.Equal(t, strings.Count(migrated, `if [[ "$MAT_MODE" != "scale" ]]; then`), 1)
+	assert.Assert(t, !strings.Contains(migrated, legacyOverlay))
 }
 
 func TestMachineATronMatZeroCompatibilitySupportsCurrentDefaultPodValues(t *testing.T) {
@@ -450,8 +476,36 @@ EOF
 
 	installerContent, err := os.ReadFile(installer)
 	assert.NilError(t, err)
-	assert.Assert(t, strings.Contains(string(installerContent), `machineATron:
+	setup := string(installerContent)
+	assert.Assert(t, strings.Contains(setup, `if [[ "$MAT_MODE" != "scale" ]]; then
+cat >> "$MERGED_VALUES" <<EOF
+machineATron:
   configureBmcProxyHost: "${BMC_MOCK_FQDN}"`))
+
+	for _, test := range []struct {
+		mode        string
+		expectProxy bool
+	}{
+		{mode: "override", expectProxy: true},
+		{mode: "scale", expectProxy: false},
+	} {
+		t.Run(test.mode, func(t *testing.T) {
+			mergedValues := filepath.Join(t.TempDir(), "merged-values.yaml")
+			command := exec.Command("bash", installer)
+			command.Env = append(os.Environ(),
+				"MAT_MODE="+test.mode,
+				"MAT_IMAGE_REPO=registry.example/nico/machine-a-tron",
+				"MAT_IMAGE_TAG=test",
+				"BMC_MOCK_FQDN=nico-machine-a-tron.nico-mat.svc.cluster.local.",
+				"MERGED_VALUES="+mergedValues,
+			)
+			output, runErr := command.CombinedOutput()
+			assert.NilError(t, runErr, string(output))
+			contents, readErr := os.ReadFile(mergedValues)
+			assert.NilError(t, readErr)
+			assert.Equal(t, strings.Contains(string(contents), "configureBmcProxyHost"), test.expectProxy)
+		})
+	}
 }
 
 func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
@@ -482,9 +536,16 @@ func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 		`'nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local'`,
 		`'nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local'`,
 		`f'configureBmcProxyHost: "{host}."'`,
+		`if [[ "$MAT_MODE" != "scale" ]]; then`,
 		`'BMC_MOCK_FQDN="${BMC_MOCK_SVC}.${MAT_NAMESPACE}.svc.cluster.local."'`,
 		`'address: "nico-rest-site-manager.nico-rest.svc.cluster.local.:8100"'`,
 		`'host: "nico-pg-cluster.postgres.svc.cluster.local."'`,
+		`'address: https://vault.vault:8200'`,
+		`'address: https://vault.vault.svc.cluster.local:8200'`,
+		`'address: https://vault.vault.svc.cluster.local.:8200'`,
+		`'address: "https://vault.vault.svc.cluster.local:8200"'`,
+		`'address: "https://vault.vault.svc.cluster.local.:8200"'`,
+		`if isinstance(old_options, str):`,
 	} {
 		assert.Assert(t, strings.Contains(script, expected), expected)
 	}

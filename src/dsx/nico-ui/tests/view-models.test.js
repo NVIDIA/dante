@@ -276,6 +276,75 @@ test("NICo adapter distinguishes unhealthy, not-ready, and unavailable health", 
   assert.equal(data.repairs.length, 2);
 });
 
+test("NICo adapter preserves the three-state health contract and observation aliases", () => {
+  const data = adaptNICoResources({
+    sites: [{ id: "site-a" }],
+    machines: [
+      { id: "missing-health", siteId: "site-a", status: "Ready" },
+      {
+        id: "empty-health",
+        siteId: "site-a",
+        status: "Ready",
+        health: { source: "aggregate-host-health", observedAt: null, observed_at: null, successes: null, alerts: null }
+      },
+      { id: "explicit-healthy", siteId: "site-a", status: "Ready", health: { status: "Healthy" } },
+      { id: "success-health", siteId: "site-a", status: "Ready", health: { successes: [{ id: "PowerSupply" }] } },
+      {
+        id: "alert-health",
+        siteId: "site-a",
+        status: "Ready",
+        health: {
+          observedAt: "2026-08-12T00:05:00Z",
+          observed_at: "2026-08-12T00:04:00Z",
+          successes: [{ id: "PowerSupply" }],
+          alerts: [{ id: "Temperature", message: "Temperature is high" }]
+        }
+      },
+      {
+        id: "snake-observation-only",
+        siteId: "site-a",
+        status: "Ready",
+        health: { observed_at: "2026-08-12T00:03:00Z", successes: [], alerts: [] }
+      }
+    ]
+  }, "2026-08-12T01:00:00Z");
+
+  assert.deepEqual(data.machines.map((machine) => machine.health.status), [
+    "Unknown",
+    "Unknown",
+    "Healthy",
+    "Healthy",
+    "Degraded",
+    "Unknown"
+  ]);
+  assert.deepEqual(data.machines.map((machine) => machine.health.observedAt), [
+    null,
+    null,
+    null,
+    null,
+    "2026-08-12T00:05:00Z",
+    "2026-08-12T00:03:00Z"
+  ]);
+  assert.deepEqual(data.machines.map((machine) => machine.lastSeenAt), [
+    null,
+    null,
+    null,
+    null,
+    "2026-08-12T00:05:00Z",
+    "2026-08-12T00:03:00Z"
+  ]);
+  assert.deepEqual(data.sites[0].machineStats, {
+    total: 6,
+    ready: 6,
+    allocated: 0,
+    provisioning: 0,
+    attention: 1,
+    unknownHealth: 3
+  });
+  assert.equal(data.repairs.length, 1);
+  assert.equal(data.repairs[0].machineId, "alert-health");
+});
+
 test("NICo adapter does not reinterpret record updates as health observations", () => {
   const data = adaptNICoResources({
     sites: [{ id: "site-a", updated: "2026-08-12T00:05:00Z" }],

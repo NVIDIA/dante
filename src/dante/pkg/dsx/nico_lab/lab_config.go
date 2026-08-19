@@ -317,12 +317,23 @@ if re.search(r'^  mat-0:\s*$', chart_content, flags=re.MULTILINE):
     for old, new, description in installer_replacements:
         replace_guarded(machine_a_tron_installer, old, new, description)
 
-replace_guarded(
-    machine_a_tron_installer,
-    '  tag: "${MAT_IMAGE_TAG}"\nEOF',
-    '  tag: "${MAT_IMAGE_TAG}"\nmachineATron:\n  configureBmcProxyHost: "${BMC_MOCK_FQDN}"\nEOF',
-    'namespace-aware configureBmcProxyHost overlay',
-)
+installer_values_end = '  tag: "${MAT_IMAGE_TAG}"\nEOF'
+legacy_namespace_overlay = '  tag: "${MAT_IMAGE_TAG}"\nmachineATron:\n  configureBmcProxyHost: "${BMC_MOCK_FQDN}"\nEOF'
+namespace_overlay = '  tag: "${MAT_IMAGE_TAG}"  # DANTE namespace compatibility\nEOF\nif [[ "$MAT_MODE" != "scale" ]]; then\ncat >> "$MERGED_VALUES" <<EOF\nmachineATron:\n  configureBmcProxyHost: "${BMC_MOCK_FQDN}"\nEOF\nfi'
+if legacy_namespace_overlay in machine_a_tron_installer.read_text():
+    replace_guarded(
+        machine_a_tron_installer,
+        legacy_namespace_overlay,
+        namespace_overlay,
+        'legacy namespace-aware configureBmcProxyHost overlay',
+    )
+else:
+    replace_guarded(
+        machine_a_tron_installer,
+        installer_values_end,
+        namespace_overlay,
+        'namespace-aware configureBmcProxyHost overlay',
+    )
 `
 
 const machineATronAbsoluteDNSPython = `# The compatibility pass may rename the
@@ -747,7 +758,10 @@ absolute_dns_replacements = {
             'url: nico-api.nico-system.svc.cluster.local.:1079',
         'host: temporal-frontend-headless.temporal.svc.cluster.local':
             'host: temporal-frontend-headless.temporal.svc.cluster.local.',
-        'address: https://vault.vault:8200':
+        (
+            'address: https://vault.vault:8200',
+            'address: https://vault.vault.svc.cluster.local:8200',
+        ):
             'address: https://vault.vault.svc.cluster.local.:8200',
     },
     'helm/rest/nico-rest/charts/nico-rest-api/values.yaml': {
@@ -777,7 +791,10 @@ absolute_dns_replacements = {
             'host: "postgres.postgres.svc.cluster.local."',
     },
     'helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl': {
-        'address: "https://vault.vault:8200"':
+        (
+            'address: "https://vault.vault:8200"',
+            'address: "https://vault.vault.svc.cluster.local:8200"',
+        ):
             'address: "https://vault.vault.svc.cluster.local.:8200"',
     },
     'helm-prereqs/templates/postgresql.yaml': {
@@ -798,13 +815,18 @@ absolute_dns_replacements = {
 for relative, replacements in absolute_dns_replacements.items():
     path = root / relative
     content = path.read_text()
-    for old, new in replacements.items():
+    for old_options, new in replacements.items():
         if new in content:
             continue
-        if old in content:
-            content = content.replace(old, new)
-        else:
-            raise RuntimeError(f'NICo lab DNS value {old!r} was not recognized in {path}')
+        if isinstance(old_options, str):
+            old_options = (old_options,)
+        matched = False
+        for old in old_options:
+            if old in content:
+                content = content.replace(old, new)
+                matched = True
+        if not matched:
+            raise RuntimeError(f'NICo lab DNS values {old_options!r} were not recognized in {path}')
     path.write_text(content)
 
 %s

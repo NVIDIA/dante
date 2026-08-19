@@ -28,21 +28,29 @@ type ConfigureResult struct {
 	Paths      ConfigPaths `yaml:"paths"`
 }
 
-// MachineATronRequest describes one idempotent simulated-host deployment.
+// MachineATronRequest describes one idempotent machine-a-tron deployment.
 type MachineATronRequest struct {
 	SourcePath           string
 	Instances            int
+	ValuesPath           string
+	LifecycleHostCount   *int
+	LifecycleDPUPerHost  *int
+	Mode                 string
 	ImageRegistry        string
 	ImageTag             string
 	Namespace            string
 	RegistryPullUsername string
 	RegistryPullSecret   string
+	HelmQPS              int
+	HelmBurstLimit       int
 }
 
-// MachineATronResult records the requested machine-a-tron fleet.
+// MachineATronResult records the requested machine-a-tron deployment.
 type MachineATronResult struct {
 	SourcePath    string
 	Instances     int
+	ValuesPath    string
+	Mode          string
 	ImageRegistry string
 	ImageTag      string
 	Release       string

@@ -267,7 +267,7 @@ var (
 		"export-nico-kubeconfig": export_nico_kubeconfig.InitTask,
 		// install_nico_vm_prereqs.InitTask located at tasks/dsx/install_nico_vm_prereqs/lib.go:24:1,
 		"install-nico-vm-prereqs": install_nico_vm_prereqs.InitTask,
-		// nico_add_machine_a_tron_instance.InitTask located at tasks/dsx/nico_add_machine_a_tron_instance/lib.go:31:1,
+		// nico_add_machine_a_tron_instance.InitTask located at tasks/dsx/nico_add_machine_a_tron_instance/lib.go:32:1,
 		"nico-add-machine-a-tron-instance": nico_add_machine_a_tron_instance.InitTask,
 		// populate_mock_aifactory_data.InitTask located at tasks/dsx/populate_mock_aifactory_data/lib.go:26:1,
 		"populate-mock-aifactory-data": populate_mock_aifactory_data.InitTask,

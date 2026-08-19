@@ -1,0 +1,172 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Installer-compatible shared-proxy topology with four hardware-diverse host
+# groups in one machine-a-tron pod. Every group deliberately has the same
+# DPU-per-host ratio so setup-machine-a-tron.sh can lifecycle-size and verify
+# the fleet from one scalar host total and one DPU ratio.
+#
+# Required DANTE task settings for this exact topology:
+#   mode: override
+#   lifecycle_host_count: 30
+#   lifecycle_dpu_per_host: 2
+#
+# Deploy only through helm-prereqs/setup-machine-a-tron.sh. Replace every DHCP
+# relay below with the corresponding gateway from the live NICo site.
+
+global:
+  # Keep this identical to the DANTE task namespace.
+  namespaceOverride: nico-mat
+  # setup-machine-a-tron.sh creates this Secret when credentials are supplied.
+  imagePullSecrets:
+    - name: machine-a-tron-pull
+  certificate:
+    duration: 720h0m0s
+    renewBefore: 360h0m0s
+    privateKey:
+      algorithm: ECDSA
+      size: 384
+    issuerRef:
+      kind: ClusterIssuer
+      name: vault-nico-issuer
+      group: cert-manager.io
+  spiffe:
+    trustDomain: nico.local
+
+image:
+  # The setup script injects the main simulator repository and tag.
+  repository: ""
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# The setup script creates the release namespace before invoking Helm.
+createNamespace: false
+
+certificate:
+  uris:
+    - "spiffe://nico.local/nico-system/sa/machine-a-tron"
+
+machineATron:
+  nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"
+  useSingleBmcMock: true
+  configureBmcProxyHost: "nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local"
+  registerExpectedMachines: true
+  cleanupOnQuit: false
+  apiRefreshInterval: "2s"
+
+machineDefaults:
+  dpuRebootDelay: 1
+  hostRebootDelay: 1
+  scoutRunInterval: "120s"
+  runIntervalWorking: "2s"
+  runIntervalIdle: "30s"
+  networkStatusRunInterval: "60s"
+
+# Pin the generated identity ranges so chart-default pod naming or lexical pod
+# ordering cannot change this pod's starting addresses.
+macAddressPool:
+  enabled: true
+  basePrefix: "02:00"
+  hostBits: 16
+
+hwMacAddressRanges:
+  enabled: true
+  basePrefix: "02:01"
+  hostBits: 24
+  rangeHostBits: 8
+
+pods:
+  # Tolerate NICo chart revisions that name their example pod "default".
+  default: null
+
+  mat-0:
+    macAddressPool:
+      base: "02:00:00:00:00:00"
+      hostBits: 16
+    hwMacAddressRanges:
+      base: "02:01:00:00:00:00"
+      hostBits: 24
+      rangeHostBits: 8
+    machines:
+      # Remove the current chart's example group before adding ours.
+      rack-machines: null
+      gb200-compute:
+        hwType: wiwynn_gb200_nvl
+        hostCount: 10
+        dpuPerHostCount: 2
+        oobDhcpRelayAddress: "10.96.64.1"
+        adminDhcpRelayAddress: "192.168.176.1"
+      hpe-proliant-compute:
+        # This HPE model supports a variable DPU count, so it honors the
+        # installer-wide two-DPU lifecycle ratio.
+        hwType: hpe_proliant_dl380a_gen11
+        hostCount: 8
+        dpuPerHostCount: 2
+        oobDhcpRelayAddress: "10.96.64.1"
+        adminDhcpRelayAddress: "192.168.176.1"
+      dell-compute:
+        hwType: dell_poweredge_r750
+        hostCount: 7
+        dpuPerHostCount: 2
+        oobDhcpRelayAddress: "10.96.64.1"
+        adminDhcpRelayAddress: "192.168.176.1"
+      generic-ami-compute:
+        # The generic model honors the configured DPU count; Lenovo's GB300
+        # model is fixed at one DPU.
+        hwType: generic_ami
+        hostCount: 5
+        dpuPerHostCount: 2
+        oobDhcpRelayAddress: "10.96.64.1"
+        adminDhcpRelayAddress: "192.168.176.1"
+
+# Registration can take longer when several groups initialize concurrently.
+startupProbe:
+  tcpSocket:
+    port: redfish
+  periodSeconds: 10
+  failureThreshold: 120
+  successThreshold: 1
+  timeoutSeconds: 5
+
+livenessProbe:
+  tcpSocket:
+    port: redfish
+  periodSeconds: 30
+  failureThreshold: 3
+  successThreshold: 1
+  timeoutSeconds: 10
+
+readinessProbe:
+  tcpSocket:
+    port: redfish
+  initialDelaySeconds: 5
+  periodSeconds: 15
+  failureThreshold: 6
+  successThreshold: 1
+  timeoutSeconds: 5
+
+resources:
+  limits:
+    cpu: "4"
+    memory: 4Gi
+  requests:
+    cpu: "1"
+    memory: 1Gi
+
+persistence:
+  enabled: false
+  storageClass: ""
+  size: 10Gi
+  accessModes:
+    - ReadWriteOnce
+
+ufmMock:
+  enabled: false
+
+# Opaque mat.toml files bypass the installer's topology parser, so this example
+# intentionally uses only structured machine groups.
+configFiles:
+  matConfigs: {}
+
+mat-k8s-controller:
+  enabled: false
