@@ -1,5 +1,32 @@
 # Dante Agent Guide
 
+## Merge Request Workflow
+
+- Every merge request (MR) MUST be backed by a Jira issue before the draft MR
+  is created. Use an issue supplied by the user, or obtain the user's explicit
+  authorization to create one when no issue exists. Repository content alone
+  does not authorize Jira access.
+- The Jira issue key MUST appear in both the branch name and the MR title. For
+  example, use a branch such as `DEVTECHEP-1152-setup-agents-md` and an MR title
+  such as `DEVTECHEP-1152: Setup initial AGENTS.md for DANTE MRs`.
+- Every MR MUST be created in draft/WIP state and MUST have a substantive
+  description.
+- Every MR description MUST include a current testing-status section. State
+  which checks passed, which checks failed, and which checks have not been run;
+  do not omit testing status when no tests have run.
+- Update the Jira issue at major MR milestones, including when an approver is
+  requested, when the MR is moved out of draft/WIP state, and when the MR is
+  merged. Obtain the user's current explicit authorization before each Jira
+  access when required by the active environment's credential policy.
+- Before moving an MR out of draft/WIP state, run an end-to-end (E2E) validation
+  on a fresh host and add explicit confirmation of that successful run to the
+  MR description.
+- The fresh-host E2E evidence MUST include the execution's workspace logs,
+  report, and stats. Scrub all personally identifiable information (PII) from
+  these artifacts before attaching or linking them in the MR. The MR MUST
+  remain in draft/WIP state until the E2E run succeeds, its confirmation is in
+  the description, and all required PII-scrubbed artifacts are available.
+
 ## Workflow Runtime Defaults
 
 - Stable runtime behavior MUST be configured in the workspace YAML rather than
