@@ -306,6 +306,7 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	if strings.TrimSpace(req.MetalLBInternalRange) == "" || strings.TrimSpace(req.MetalLBExternalRange) == "" {
 		return LabConfigResult{}, fmt.Errorf("metallb_internal_range and metallb_external_range are required")
 	}
+<<<<<<< HEAD
 	labAdminCIDR, labOOBCIDR, err := validateLabNetworks(
 		req.LabAdminCIDR,
 		req.LabOOBCIDR,
@@ -316,6 +317,23 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 		return LabConfigResult{}, err
 	}
 	script := fmt.Sprintf(`
+=======
+	script := buildPrepareLabConfigScript(req, source, output, siteName)
+	if _, err := c.run(script); err != nil {
+		return LabConfigResult{}, fmt.Errorf("prepare NICo lab configuration on remote host: %w", err)
+	}
+	return LabConfigResult{
+		SourcePath: output, SiteName: siteName,
+		MetalLBInternalRange: strings.TrimSpace(req.MetalLBInternalRange),
+		MetalLBExternalRange: strings.TrimSpace(req.MetalLBExternalRange),
+		SchedulableNodes:     req.SchedulableNodes,
+		PostgresReplicas:     req.PostgresReplicas, VaultReplicas: req.VaultReplicas,
+	}, nil
+}
+
+func buildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName string) string {
+	return fmt.Sprintf(`
+>>>>>>> 2a5a0096 (fix(nico): root lab service DNS names)
 source=%s
 output=%s
 [ -d "${source}/.git" ] || { echo "NICo lab configuration requires a git checkout: ${source}" >&2; exit 1; }
@@ -402,8 +420,46 @@ def replace_scalar(file_path, key_path, value):
 replace_scalar('helm-prereqs/values.yaml', ['siteName'], repr(site_name))
 replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'instances'], postgres)
 replace_scalar('helm-prereqs/values.yaml', ['vault', 'address'],
-               repr('https://vault-0.vault-internal.vault.svc.cluster.local:8200'))
+               repr('https://vault-0.vault-internal.vault.svc.cluster.local.:8200'))
+replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'host'],
+               repr('nico-pg-cluster.postgres.svc.cluster.local.'))
 replace_scalar('helm-prereqs/operators/values/vault.yaml', ['server', 'ha', 'replicas'], vault)
+
+postgres_operator_values = root / 'helm-prereqs/operators/values/postgres-operator.yaml'
+content = postgres_operator_values.read_text()
+cluster_domain_value = '  cluster_domain: "cluster.local."'
+content, cluster_domain_count = re.subn(
+    r'^  cluster_domain:\s*.*$',
+    cluster_domain_value,
+    content,
+    count=1,
+    flags=re.MULTILINE,
+)
+if cluster_domain_count == 0:
+    marker = 'configKubernetes:\n'
+    if marker not in content:
+        raise RuntimeError(f'configKubernetes was not recognized in {postgres_operator_values}')
+    content = content.replace(marker, marker + cluster_domain_value + '\n', 1)
+postgres_operator_values.write_text(content)
+
+vault_values = root / 'helm-prereqs/operators/values/vault.yaml'
+content = vault_values.read_text()
+for index in range(3):
+    relative_tls_name = f'vault-{index}.vault-internal'
+    absolute_tls_name = f'vault-{index}.vault-internal.vault.svc.cluster.local.'
+    vault_dns_replacements = {
+        f'leader_tls_servername    = "{relative_tls_name}"':
+            f'leader_tls_servername    = "{absolute_tls_name}"',
+        f'leader_api_addr          = "https://{relative_tls_name}:8200"':
+            f'leader_api_addr          = "https://{absolute_tls_name}:8200"',
+    }
+    for old, new in vault_dns_replacements.items():
+        if old in content:
+            content = content.replace(old, new)
+        elif new not in content:
+            raise RuntimeError(f'Vault DNS value {old!r} was not recognized in {vault_values}')
+vault_values.write_text(content)
+
 api_hostname = 'nico-api.nico-system.svc.cluster.local'
 replace_scalar('helm-prereqs/values/nico-core.yaml', ['nico-api', 'hostname'], repr(api_hostname))
 replace_scalar('helm-prereqs/values/nico-core.yaml',
@@ -586,26 +642,104 @@ preflight.write_text(content)
 preflight.chmod(0o700)
 
 absolute_dns_replacements = {
+    'helm-prereqs/values/machine-a-tron.yaml': {
+        'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
+            'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"',
+        'configureBmcProxyHost: "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local"':
+            'configureBmcProxyHost: "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local."',
+    },
+    'helm-prereqs/values/machine-a-tron-scale.yaml': {
+        'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
+            'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"',
+    },
+    'helm-prereqs/values/machine-a-tron-scale-4500.yaml': {
+        'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
+            'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"',
+    },
+    'helm-prereqs/values/machine-a-tron-multipod.yaml': {
+        'nicoApiUrl: https://nico-api.nico-system.svc.cluster.local:1079':
+            'nicoApiUrl: https://nico-api.nico-system.svc.cluster.local.:1079',
+    },
+    'helm/charts/nico-machine-a-tron/values.yaml': {
+        'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
+            'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"',
+    },
+    'helm-prereqs/setup-machine-a-tron.sh': {
+        'BMC_MOCK_FQDN="${BMC_MOCK_SVC}.${MAT_NAMESPACE}.svc.cluster.local"':
+            'BMC_MOCK_FQDN="${BMC_MOCK_SVC}.${MAT_NAMESPACE}.svc.cluster.local."',
+    },
     'helm-prereqs/values/nico-site-agent.yaml': {
+        'address: "nico-rest-site-manager.nico-rest:8100"':
+            'address: "nico-rest-site-manager.nico-rest.svc.cluster.local.:8100"',
+        'DB_ADDR: "nico-pg-cluster.postgres.svc.cluster.local"':
+            'DB_ADDR: "nico-pg-cluster.postgres.svc.cluster.local."',
         'TEMPORAL_HOST: "temporal-frontend.temporal"':
             'TEMPORAL_HOST: "temporal-frontend-headless.temporal.svc.cluster.local."',
     },
     'helm/charts/nico-flow/values.yaml': {
+        'host: nico-pg-cluster.postgres.svc.cluster.local':
+            'host: nico-pg-cluster.postgres.svc.cluster.local.',
+        'url: nico-api.nico-system.svc.cluster.local:1079':
+            'url: nico-api.nico-system.svc.cluster.local.:1079',
         'host: temporal-frontend-headless.temporal.svc.cluster.local':
             'host: temporal-frontend-headless.temporal.svc.cluster.local.',
+        'address: https://vault.vault:8200':
+            'address: https://vault.vault.svc.cluster.local.:8200',
+    },
+    'helm/rest/nico-rest/charts/nico-rest-api/values.yaml': {
+        'host: nico-pg-cluster.postgres.svc.cluster.local':
+            'host: nico-pg-cluster.postgres.svc.cluster.local.',
+        'host: temporal-frontend.temporal':
+            'host: temporal-frontend.temporal.svc.cluster.local.',
+        'svcEndpoint: "https://nico-rest-site-manager:8100/v1/site"':
+            'svcEndpoint: "https://nico-rest-site-manager.nico-rest.svc.cluster.local.:8100/v1/site"',
+    },
+    'helm/rest/nico-rest/charts/nico-rest-db/values.yaml': {
+        'host: nico-pg-cluster.postgres.svc.cluster.local':
+            'host: nico-pg-cluster.postgres.svc.cluster.local.',
+    },
+    'helm/rest/nico-rest/charts/nico-rest-workflow/values.yaml': {
+        'host: postgres.postgres':
+            'host: nico-pg-cluster.postgres.svc.cluster.local.',
+        'host: temporal-frontend.temporal':
+            'host: temporal-frontend.temporal.svc.cluster.local.',
     },
     'rest-api/temporal-helm/temporal/values.yaml': {
         'host: "postgres.postgres.svc.cluster.local"':
             'host: "postgres.postgres.svc.cluster.local."',
+    },
+    'rest-api/temporal-helm/temporal/values-kind.yaml': {
+        'host: "postgres.postgres.svc.cluster.local"':
+            'host: "postgres.postgres.svc.cluster.local."',
+    },
+    'helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl': {
+        'address: "https://vault.vault:8200"':
+            'address: "https://vault.vault.svc.cluster.local.:8200"',
+    },
+    'helm-prereqs/templates/postgresql.yaml': {
+        'svc.cluster.local/postgres?sslmode=require':
+            'svc.cluster.local./postgres?sslmode=require',
+    },
+    'helm-prereqs/setup.sh': {
+        '_TEMPORAL_ADDR="temporal-frontend.temporal:7233"':
+            '_TEMPORAL_ADDR="temporal-frontend.temporal.svc.cluster.local.:7233"',
+        'host: "nico-pg-cluster.postgres.svc.cluster.local"':
+            'host: "nico-pg-cluster.postgres.svc.cluster.local."',
+    },
+    'helm-prereqs/health-check.sh': {
+        "printf 'https://vault.%%s.svc.cluster.local:8200'":
+            "printf 'https://vault.%%s.svc.cluster.local.:8200'",
     },
 }
 for relative, replacements in absolute_dns_replacements.items():
     path = root / relative
     content = path.read_text()
     for old, new in replacements.items():
+        if new in content:
+            continue
         if old in content:
             content = content.replace(old, new)
-        elif new not in content:
+        else:
             raise RuntimeError(f'NICo lab DNS value {old!r} was not recognized in {path}')
     path.write_text(content)
 
@@ -614,6 +748,7 @@ PY
 cleanup=false
 `, shellQuote(source), shellQuote(output), strconv.FormatBool(req.ReplaceExisting),
 		shellQuote(siteName), shellQuote(strings.TrimSpace(req.MetalLBInternalRange)),
+<<<<<<< HEAD
 		shellQuote(strings.TrimSpace(req.MetalLBExternalRange)), shellQuote(labAdminCIDR),
 		shellQuote(labOOBCIDR), strconv.Itoa(req.SchedulableNodes),
 		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas),
@@ -632,4 +767,8 @@ cleanup=false
 		SchedulableNodes:     req.SchedulableNodes,
 		PostgresReplicas:     req.PostgresReplicas, VaultReplicas: req.VaultReplicas,
 	}, nil
+=======
+		shellQuote(strings.TrimSpace(req.MetalLBExternalRange)), strconv.Itoa(req.SchedulableNodes),
+		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas))
+>>>>>>> 2a5a0096 (fix(nico): root lab service DNS names)
 }

@@ -90,12 +90,12 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	conf.Values["envConfig.TEMPORAL_SUBSCRIBE_QUEUE"] = "site"
 	flowEnabled := conf.FlowEnabled == nil || *conf.FlowEnabled
 	conf.Values["envConfig.FLOW_GRPC_ENABLED"] = flowEnabled
-	result, err := shared.Deploy(client, conf.Config, source, values, shared.Defaults{
+	result, err := shared.DeployWith(client, conf.Config, source, values, shared.Defaults{
 		Phase: TaskName, RelativeChart: "helm/rest/nico-rest-site-agent",
 		RelativeValues: "helm-prereqs/values/nico-site-agent.yaml",
 		Release:        "nico-rest-site-agent", Namespace: "nico-rest",
 		Values: imageDefaults,
-	})
+	}, client.DeploySiteAgent)
 	if err != nil {
 		return r, err
 	}
