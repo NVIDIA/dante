@@ -306,6 +306,7 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	if strings.TrimSpace(req.MetalLBInternalRange) == "" || strings.TrimSpace(req.MetalLBExternalRange) == "" {
 		return LabConfigResult{}, fmt.Errorf("metallb_internal_range and metallb_external_range are required")
 	}
+<<<<<<< HEAD
 	labAdminCIDR, labOOBCIDR, err := validateLabNetworks(
 		req.LabAdminCIDR,
 		req.LabOOBCIDR,
@@ -316,6 +317,23 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 		return LabConfigResult{}, err
 	}
 	script := fmt.Sprintf(`
+=======
+	script := buildPrepareLabConfigScript(req, source, output, siteName)
+	if _, err := c.run(script); err != nil {
+		return LabConfigResult{}, fmt.Errorf("prepare NICo lab configuration on remote host: %w", err)
+	}
+	return LabConfigResult{
+		SourcePath: output, SiteName: siteName,
+		MetalLBInternalRange: strings.TrimSpace(req.MetalLBInternalRange),
+		MetalLBExternalRange: strings.TrimSpace(req.MetalLBExternalRange),
+		SchedulableNodes:     req.SchedulableNodes,
+		PostgresReplicas:     req.PostgresReplicas, VaultReplicas: req.VaultReplicas,
+	}, nil
+}
+
+func buildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName string) string {
+	return fmt.Sprintf(`
+>>>>>>> 2a5a0096 (fix(nico): root lab service DNS names)
 source=%s
 output=%s
 [ -d "${source}/.git" ] || { echo "NICo lab configuration requires a git checkout: ${source}" >&2; exit 1; }
@@ -624,6 +642,32 @@ preflight.write_text(content)
 preflight.chmod(0o700)
 
 absolute_dns_replacements = {
+    'helm-prereqs/values/machine-a-tron.yaml': {
+        'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
+            'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"',
+        'configureBmcProxyHost: "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local"':
+            'configureBmcProxyHost: "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local."',
+    },
+    'helm-prereqs/values/machine-a-tron-scale.yaml': {
+        'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
+            'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"',
+    },
+    'helm-prereqs/values/machine-a-tron-scale-4500.yaml': {
+        'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
+            'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"',
+    },
+    'helm-prereqs/values/machine-a-tron-multipod.yaml': {
+        'nicoApiUrl: https://nico-api.nico-system.svc.cluster.local:1079':
+            'nicoApiUrl: https://nico-api.nico-system.svc.cluster.local.:1079',
+    },
+    'helm/charts/nico-machine-a-tron/values.yaml': {
+        'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
+            'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"',
+    },
+    'helm-prereqs/setup-machine-a-tron.sh': {
+        'BMC_MOCK_FQDN="${BMC_MOCK_SVC}.${MAT_NAMESPACE}.svc.cluster.local"':
+            'BMC_MOCK_FQDN="${BMC_MOCK_SVC}.${MAT_NAMESPACE}.svc.cluster.local."',
+    },
     'helm-prereqs/values/nico-site-agent.yaml': {
         'address: "nico-rest-site-manager.nico-rest:8100"':
             'address: "nico-rest-site-manager.nico-rest.svc.cluster.local.:8100"',
@@ -704,6 +748,7 @@ PY
 cleanup=false
 `, shellQuote(source), shellQuote(output), strconv.FormatBool(req.ReplaceExisting),
 		shellQuote(siteName), shellQuote(strings.TrimSpace(req.MetalLBInternalRange)),
+<<<<<<< HEAD
 		shellQuote(strings.TrimSpace(req.MetalLBExternalRange)), shellQuote(labAdminCIDR),
 		shellQuote(labOOBCIDR), strconv.Itoa(req.SchedulableNodes),
 		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas),
@@ -722,4 +767,8 @@ cleanup=false
 		SchedulableNodes:     req.SchedulableNodes,
 		PostgresReplicas:     req.PostgresReplicas, VaultReplicas: req.VaultReplicas,
 	}, nil
+=======
+		shellQuote(strings.TrimSpace(req.MetalLBExternalRange)), strconv.Itoa(req.SchedulableNodes),
+		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas))
+>>>>>>> 2a5a0096 (fix(nico): root lab service DNS names)
 }
