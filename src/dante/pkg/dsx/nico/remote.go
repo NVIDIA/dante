@@ -429,8 +429,21 @@ helm upgrade --install %s %s --namespace %s --create-namespace --values "${defau
 
 func expandDottedValues(values map[string]any) map[string]any {
 	result := map[string]any{}
+	// Expand dotted keys first, then merge already-nested values over them.
+	// Component-specific defaults use nested maps, while task configuration
+	// commonly uses dotted keys. Merging avoids dropping dotted siblings such
+	// as envConfig.CLUSTER_ID when a DNS override adds envConfig.DB_ADDR.
 	for key, value := range values {
+		if !strings.Contains(key, ".") {
+			continue
+		}
 		setNestedValue(result, key, value)
+	}
+	for key, value := range values {
+		if strings.Contains(key, ".") {
+			continue
+		}
+		mergeNestedValues(result, map[string]any{key: value})
 	}
 	return result
 }
