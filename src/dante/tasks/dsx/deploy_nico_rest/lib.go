@@ -98,10 +98,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		Release:        "nico-rest", Namespace: "nico-rest",
 		Values: imageDefaults,
 	}, func(request nico.ChartRequest) (nico.PhaseResult, error) {
-		return client.DeployREST(nico.RESTRequest{
-			ChartRequest:       request,
-			DirectPodEndpoints: t.conf.DirectPodEndpoints != nil && *t.conf.DirectPodEndpoints,
-		})
+		return client.DeployREST(nico.RESTRequest{ChartRequest: request})
 	})
 	if err != nil {
 		return r, err

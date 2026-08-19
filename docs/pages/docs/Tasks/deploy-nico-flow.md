@@ -2,7 +2,7 @@
 
 ## Overview
 
-`deploy-nico-flow` idempotently installs or upgrades the NICo Flow release containing Flow, PSM, and NSM. Before Helm installation it pre-applies the Flow and Temporal client certificates and waits for the Vault tokens and PostgreSQL credentials produced by the prerequisite stack.
+`deploy-nico-flow` idempotently installs or upgrades the NICo Flow release containing Flow, PSM, and NSM. Before Helm installation it pre-applies the Flow and Temporal client certificates and waits for the Vault tokens and PostgreSQL credentials produced by the prerequisite stack. DANTE forces the PostgreSQL, Vault, Core, and Temporal endpoints to absolute `*.svc.cluster.local.` DNS names so host search domains cannot redirect cluster-local lookups.
 
 ## Parameters
 
@@ -21,7 +21,6 @@
 | `wait_jobs` | boolean | `true` | No | Wait for hook jobs |
 | `timeout_seconds` | integer | `600` | No | Helm timeout |
 | `prepare_dependencies` | boolean | `true` | No | Prepare certificates and wait for Vault and database credentials |
-| `direct_pod_endpoints` | boolean | `false` | No | Resolve the Temporal frontend pod IP directly for a single-node lab with an unavailable Kubernetes Service dataplane |
 
 ## Example
 
@@ -30,12 +29,7 @@ tasks:
   deploy-nico-flow:
     manage: true
     values_path: ./site/nico-flow.yaml
-    direct_pod_endpoints: true
     values:
       global.image.repository: registry.example.com/nico
       global.image.tag: v2.0.0
 ```
-
-Leave `direct_pod_endpoints` disabled on a normal Kubernetes cluster. Enable it
-only when pod networking works but traffic through the Temporal Service does
-not.

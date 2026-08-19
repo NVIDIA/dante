@@ -368,9 +368,9 @@ func (c Client) deployRESTRemote(req RESTRequest) (PhaseResult, error) {
 	}
 	values := expandDottedValues(req.Values)
 	setNestedValue(values, "nico-rest-workflow.secrets.dbCreds", "db-creds")
-	setNestedValue(values, "nico-rest-workflow.config.db.host", "nico-pg-cluster.postgres.svc.cluster.local")
 	setNestedValue(values, "nico-rest-workflow.config.db.name", "nico_rest")
 	setNestedValue(values, "nico-rest-workflow.config.db.user", "nico-rest.nico")
+	forceRESTServiceDNS(values)
 	raw, err := yaml.Marshal(values)
 	if err != nil {
 		return PhaseResult{}, fmt.Errorf("encode NICo REST values: %w", err)
@@ -386,48 +386,12 @@ func (c Client) deployRESTRemote(req RESTRequest) (PhaseResult, error) {
 	if req.WaitJobs {
 		waitArgs += " --wait-for-jobs"
 	}
-	runtimeValuesArg := ""
-	runtimeValuesScript := ""
-	if req.DirectPodEndpoints {
-		runtimeValuesArg = ` --values "${runtime_values}"`
-		runtimeValuesScript = `
-export DANTE_NICO_DB_HOST="$(kubectl get pods -n postgres -l application=spilo,spilo-role=master -o jsonpath='{.items[0].status.podIP}')"
-export DANTE_NICO_TEMPORAL_HOST="$(kubectl get pods -n temporal -l app.kubernetes.io/component=frontend -o jsonpath='{.items[0].status.podIP}')"
-[ -n "${DANTE_NICO_DB_HOST}" ] || { echo "NICo PostgreSQL primary pod IP is unavailable" >&2; exit 1; }
-[ -n "${DANTE_NICO_TEMPORAL_HOST}" ] || { echo "Temporal frontend pod IP is unavailable" >&2; exit 1; }
-python3 - "${runtime_values}" <<'PY'
-import json
-import os
-import sys
-
-db_host = os.environ["DANTE_NICO_DB_HOST"]
-temporal_host = os.environ["DANTE_NICO_TEMPORAL_HOST"]
-with open(sys.argv[1], "w") as stream:
-    json.dump({
-        "nico-rest-db": {"db": {"host": db_host}},
-        "nico-rest-api": {
-            "config": {
-                "db": {"host": db_host},
-                "temporal": {"host": temporal_host},
-            },
-        },
-        "nico-rest-workflow": {
-            "config": {
-                "db": {"host": db_host},
-                "temporal": {"host": temporal_host},
-            },
-        },
-    }, stream)
-PY
-`
-	}
 	script := fmt.Sprintf(`
 [ -f %s ] || { echo %s >&2; exit 1; }
 base_values="$(mktemp)"
 default_values="$(mktemp)"
 secret_values="$(mktemp)"
-runtime_values="$(mktemp)"
-trap 'rm -f "${base_values}" "${default_values}" "${secret_values}" "${runtime_values}"' EXIT
+trap 'rm -f "${base_values}" "${default_values}" "${secret_values}"' EXIT
 printf '%%s' "${DANTE_NICO_REST_VALUES}" >"${base_values}"
 printf '%%s' "${DANTE_NICO_DEFAULT_HELM_VALUES}" >"${default_values}"
 export DANTE_NICO_DB_USERNAME="$(kubectl get secret nico-rest-pg-creds -n nico-rest -o jsonpath='{.data.username}' | base64 -d)"
@@ -448,10 +412,9 @@ with open(sys.argv[1], "w") as stream:
         }
     }, stream)
 PY
-%s
-helm upgrade --install %s %s --namespace %s --create-namespace --values "${default_values}" %s --values "${base_values}" --values "${secret_values}"%s --timeout %ds%s
+helm upgrade --install %s %s --namespace %s --create-namespace --values "${default_values}" %s --values "${base_values}" --values "${secret_values}" --timeout %ds%s
 `, shellQuote(path.Join(chartPath, "Chart.yaml")), shellQuote("NICo REST chart does not contain Chart.yaml: "+chartPath),
-		runtimeValuesScript, shellQuote(req.Name), shellQuote(chartPath), shellQuote(req.Namespace), valuesArg, runtimeValuesArg, timeout, waitArgs)
+		shellQuote(req.Name), shellQuote(chartPath), shellQuote(req.Namespace), valuesArg, timeout, waitArgs)
 	if _, err := c.remoteScript(c.withRemoteKubeconfig(script), map[string]string{
 		"DANTE_NICO_DEFAULT_HELM_VALUES": string(defaultRaw),
 		"DANTE_NICO_REST_VALUES":         string(raw),
@@ -466,8 +429,21 @@ helm upgrade --install %s %s --namespace %s --create-namespace --values "${defau
 
 func expandDottedValues(values map[string]any) map[string]any {
 	result := map[string]any{}
+	// Expand dotted keys first, then merge already-nested values over them.
+	// Component-specific defaults use nested maps, while task configuration
+	// commonly uses dotted keys. Merging avoids dropping dotted siblings such
+	// as envConfig.CLUSTER_ID when a DNS override adds envConfig.DB_ADDR.
 	for key, value := range values {
+		if !strings.Contains(key, ".") {
+			continue
+		}
 		setNestedValue(result, key, value)
+	}
+	for key, value := range values {
+		if strings.Contains(key, ".") {
+			continue
+		}
+		mergeNestedValues(result, map[string]any{key: value})
 	}
 	return result
 }

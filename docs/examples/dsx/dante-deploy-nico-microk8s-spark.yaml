@@ -183,7 +183,6 @@ tasks:
   deploy-nico-rest:
     source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
     bootstrap_dependencies: true
-    direct_pod_endpoints: true
     rest_service_namespace: nico-rest
     rest_service_name: nico-rest-api
     rest_service_port: 8388

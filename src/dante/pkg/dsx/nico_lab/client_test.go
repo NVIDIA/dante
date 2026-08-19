@@ -404,6 +404,39 @@ EOF
   configureBmcProxyHost: "${BMC_MOCK_FQDN}"`))
 }
 
+func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
+	req := LabConfigRequest{
+		ReplaceExisting:      true,
+		MetalLBInternalRange: "192.168.49.200-192.168.49.220",
+		MetalLBExternalRange: "192.168.49.221-192.168.49.230",
+		SchedulableNodes:     1,
+		PostgresReplicas:     1,
+		VaultReplicas:        1,
+	}
+	script := buildPrepareLabConfigScript(
+		req,
+		"/srv/nico/infra-controller",
+		"/srv/nico/infra-controller-dante-lab",
+		"nico-spark1-lab",
+	)
+
+	for _, expected := range []string{
+		`cluster_domain_value = '  cluster_domain: "cluster.local."'`,
+		`'helm-prereqs/values/machine-a-tron.yaml': {`,
+		`'helm-prereqs/values/machine-a-tron-scale.yaml': {`,
+		`'helm-prereqs/values/machine-a-tron-scale-4500.yaml': {`,
+		`'helm-prereqs/values/machine-a-tron-multipod.yaml': {`,
+		`'helm/charts/nico-machine-a-tron/values.yaml': {`,
+		`'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"'`,
+		`'configureBmcProxyHost: "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local."'`,
+		`'BMC_MOCK_FQDN="${BMC_MOCK_SVC}.${MAT_NAMESPACE}.svc.cluster.local."'`,
+		`'address: "nico-rest-site-manager.nico-rest.svc.cluster.local.:8100"'`,
+		`'host: "nico-pg-cluster.postgres.svc.cluster.local."'`,
+	} {
+		assert.Assert(t, strings.Contains(script, expected), expected)
+	}
+}
+
 func TestBuildImagesRejectsUnsupportedTarget(t *testing.T) {
 	_, err := NewClient().BuildImages(BuildImagesRequest{Target: "bootstrap"})
 	assert.ErrorContains(t, err, "images or images-all")
