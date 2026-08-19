@@ -61,9 +61,11 @@ import (
 	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest"
 	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data"
+	destroy_nico_cluster_state "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_cluster_state"
 	destroy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_core"
 	destroy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_flow"
 	destroy_nico_lab "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_lab"
+	destroy_nico_machine_a_tron "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_machine_a_tron"
 	destroy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_microk8s"
 	destroy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_openapi"
 	destroy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_prerequisites"
@@ -233,12 +235,16 @@ var (
 		"deploy-nico-site-agent": deploy_nico_site_agent.InitTask,
 		// destroy_mock_aifactory_data.InitTask located at tasks/dsx/destroy_mock_aifactory_data/lib.go:26:1,
 		"destroy-mock-aifactory-data": destroy_mock_aifactory_data.InitTask,
+		// destroy_nico_cluster_state.InitTask located at tasks/dsx/destroy_nico_cluster_state/lib.go:26:1,
+		"destroy-nico-cluster-state": destroy_nico_cluster_state.InitTask,
 		// destroy_nico_core.InitTask located at tasks/dsx/destroy_nico_core/lib.go:24:1,
 		"destroy-nico-core": destroy_nico_core.InitTask,
 		// destroy_nico_flow.InitTask located at tasks/dsx/destroy_nico_flow/lib.go:24:1,
 		"destroy-nico-flow": destroy_nico_flow.InitTask,
 		// destroy_nico_lab.InitTask located at tasks/dsx/destroy_nico_lab/lib.go:24:1,
 		"destroy-nico-lab": destroy_nico_lab.InitTask,
+		// destroy_nico_machine_a_tron.InitTask located at tasks/dsx/destroy_nico_machine_a_tron/lib.go:27:1,
+		"destroy-nico-machine-a-tron": destroy_nico_machine_a_tron.InitTask,
 		// destroy_nico_microk8s.InitTask located at tasks/dsx/destroy_nico_microk8s/lib.go:24:1,
 		"destroy-nico-microk8s": destroy_nico_microk8s.InitTask,
 		// destroy_nico_openapi.InitTask located at tasks/dsx/destroy_nico_openapi/lib.go:26:1,

@@ -148,12 +148,39 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 "    - diagnose-nico",
                 combined,
             )
-            self.assertIn("    - destroy-nico-core\n    - destroy-mock-aifactory-data\n    - destroy-nico-prerequisites", combined)
+            self.assertIn("    - destroy-nico-core\n    - destroy-nico-cluster-state\n    - destroy-nico-lab", combined)
 
             destroy = (output / "dante-destroy-nico-microk8s-spark.yaml").read_text()
             self.assertIn("  destroy-nico-openapi:\n", destroy)
-            self.assertIn("  destroy-nico-microk8s-spark:\n    - destroy-nico-openapi\n", destroy)
-            self.assertIn("    - destroy-nico-core\n    - destroy-mock-aifactory-data\n    - destroy-nico-prerequisites", destroy)
+            for workflow in (destroy, combined):
+                self.assertIn(
+                    "  destroy-nico-machine-a-tron:\n"
+                    "    run_when: always\n"
+                    "    confirm: true\n"
+                    "    source_path: /home/devtech2/nico/infra-controller-fork-dante-lab\n"
+                    "    namespace: nico-mat\n"
+                    "    delete_namespace: true\n"
+                    "    wait_timeout_seconds: 300",
+                    workflow,
+                )
+                self.assertIn(
+                    "    - destroy-nico-openapi\n"
+                    "    - destroy-nico-machine-a-tron\n"
+                    "    - destroy-nico-site-agent",
+                    workflow,
+                )
+                self.assertIn(
+                    "  destroy-nico-cluster-state:\n"
+                    "    run_when: always\n"
+                    "    confirm: true\n"
+                    "    wait_timeout_seconds: 600",
+                    workflow,
+                )
+                self.assertNotIn("  destroy-mock-aifactory-data:\n", workflow)
+                self.assertNotIn("  destroy-nico-prerequisites:\n", workflow)
+                self.assertNotIn("    - destroy-mock-aifactory-data\n", workflow)
+                self.assertNotIn("    - destroy-nico-prerequisites\n", workflow)
+            self.assertIn("    - destroy-nico-core\n    - destroy-nico-cluster-state\n    - destroy-nico-lab", destroy)
             self.assertNotIn("nico-add-machine-a-tron-instance", destroy)
 
             self.assertEqual((output / ".env").read_text(), "SSH_USER=\nSSH_PASSWORD=\n")

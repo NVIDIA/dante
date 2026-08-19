@@ -44,7 +44,9 @@ usable so it can produce its own timing, logs, and report.
 | [`validate-nico-hardware`](./validate_nico_hardware) | Measure explicit BMC, Redfish, DHCP, PXE, or DPU network gates |
 | [`diagnose-nico`](./diagnose_nico) | Capture logs, Kubernetes state, versions, Helm releases, runtime images, and configuration hashes |
 | [`analyze-nico-run`](./analyze_nico_run) | Render lifecycle, inventory, and exact-readiness evidence for the Visualizer Analysis tab |
+| [`destroy-nico-cluster-state`](./destroy_nico_cluster_state) | Delete and verify all NICo Kubernetes and persistent state while preserving Kubernetes and cert-manager |
 | [`destroy-nico-lab`](./destroy_nico_lab) | Perform explicitly confirmed NICo, K3s, registry, and worktree cleanup |
+| [`destroy-nico-machine-a-tron`](./destroy_nico_machine_a_tron) | Run the simulation-only Machine-a-Tron release, inventory, DPF, Core configuration, and credential cleanup |
 | [`destroy-nico-microk8s`](./destroy_nico_microk8s) | Reset or remove the Spark MicroK8s installation |
 | [`destroy-nico-openapi`](./destroy_nico_openapi) | Remove the DANTE-owned NICo Swagger UI container and staged mock assets |
 

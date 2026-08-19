@@ -175,6 +175,13 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    `populate-mock-aifactory-data`. Include `nico-mat` in both
    `diagnose-nico.namespaces` and `validate-nico.namespaces`.
 
+   Configure `destroy-nico-machine-a-tron` with `confirm: true`, the generated
+   lab checkout as `source_path`, `namespace: nico-mat`, and
+   `delete_namespace: true`. Add it immediately after `destroy-nico-openapi`
+   and before destroying site-agent, Core, or cluster state. The cleanup is
+   simulation-only and requires Core, PostgreSQL, and Vault to remain available
+   while it resets all machine inventory and BMC credentials.
+
    The Machine-a-Tron image always targets `linux/amd64`. A dry run verifies
    configuration and result flow but does not prove that an Arm64 Spark can
    cross-build or execute that image. Require standard-mode Buildx/binfmt and
@@ -182,12 +189,15 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
 
    Generated NICo workspaces are isolated demo environments, so keep
    `populate-mock-aifactory-data.confirm: true` and cover `nico_rest`,
-   `nico_system_nico`, `flow`, `psm`, and `nsm`. Add
-   `destroy-mock-aifactory-data` immediately after `destroy-nico-core` and
-   before `destroy-nico-prerequisites` in regular and combined teardown. Its
-   `run_when` must be `always`, `confirm` must be `true`, and absent databases
-   must be treated as skipped so interrupted deployments remain cleanable. The
-   README must explain the deterministic, stateless demo dataset and cleanup.
+   `nico_system_nico`, `flow`, `psm`, and `nsm`. The canonical clean-room
+   teardown deletes those databases and all other NICo persistent state with
+   `destroy-nico-cluster-state`; do not run the row-scoped mock-data cleaner or
+   the broad upstream prerequisite cleaner first. Configure the cluster-state
+   task with `run_when: always`, `confirm: true`, and
+   `wait_timeout_seconds: 600`, and place it immediately after
+   `destroy-nico-core` and before host/source cleanup. The README must explain
+   that this step deletes all NICo data while preserving Kubernetes and the
+   existing cert-manager installation until later host-level teardown runs.
 
    Enable the NICo REST, Temporal UI, and Keycloak Visualizer proxy routes in
    the canonical workflows. `deploy-nico-rest` must publish their browser URLs

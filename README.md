@@ -152,6 +152,7 @@ src/
 ## Documentation
 
 - [Documentation index](docs/pages/docs/index.md)
+- [NICo web endpoint quick reference](docs/examples/dsx/NICO_SPARK_WORKSPACE.md#web-endpoint-quick-reference)
 - [Workflow configuration reference](docs/pages/docs/Using%20Dante/workflow-reference.md)
 - [Task documentation](docs/pages/docs/Tasks)
 - [Client documentation](docs/pages/docs/Clients)

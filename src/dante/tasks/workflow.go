@@ -60,9 +60,11 @@ import (
 	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest/types"
 	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent/types"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data/types"
+	destroy_nico_cluster_state "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_cluster_state/types"
 	destroy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_core/types"
 	destroy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_flow/types"
 	destroy_nico_lab "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_lab/types"
+	destroy_nico_machine_a_tron "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_machine_a_tron/types"
 	destroy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_microk8s/types"
 	destroy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_openapi/types"
 	destroy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_prerequisites/types"
@@ -175,9 +177,11 @@ type TasksConfig struct {
 	DeployNicoRest                 deploy_nico_rest.Config                  `yaml:"deploy-nico-rest"`
 	DeployNicoSiteAgent            deploy_nico_site_agent.Config            `yaml:"deploy-nico-site-agent"`
 	DestroyMockAifactoryData       destroy_mock_aifactory_data.Config       `yaml:"destroy-mock-aifactory-data"`
+	DestroyNicoClusterState        destroy_nico_cluster_state.Config        `yaml:"destroy-nico-cluster-state"`
 	DestroyNicoCore                destroy_nico_core.Config                 `yaml:"destroy-nico-core"`
 	DestroyNicoFlow                destroy_nico_flow.Config                 `yaml:"destroy-nico-flow"`
 	DestroyNicoLab                 destroy_nico_lab.Config                  `yaml:"destroy-nico-lab"`
+	DestroyNicoMachineATron        destroy_nico_machine_a_tron.Config       `yaml:"destroy-nico-machine-a-tron"`
 	DestroyNicoMicrok8s            destroy_nico_microk8s.Config             `yaml:"destroy-nico-microk8s"`
 	DestroyNicoOpenapi             destroy_nico_openapi.Config              `yaml:"destroy-nico-openapi"`
 	DestroyNicoPrerequisites       destroy_nico_prerequisites.Config        `yaml:"destroy-nico-prerequisites"`
@@ -290,9 +294,11 @@ type WorkflowResults struct {
 	DeployNicoRest                 *deploy_nico_rest.Result                  `yaml:"deploy-nico-rest"`
 	DeployNicoSiteAgent            *deploy_nico_site_agent.Result            `yaml:"deploy-nico-site-agent"`
 	DestroyMockAifactoryData       *destroy_mock_aifactory_data.Result       `yaml:"destroy-mock-aifactory-data"`
+	DestroyNicoClusterState        *destroy_nico_cluster_state.Result        `yaml:"destroy-nico-cluster-state"`
 	DestroyNicoCore                *destroy_nico_core.Result                 `yaml:"destroy-nico-core"`
 	DestroyNicoFlow                *destroy_nico_flow.Result                 `yaml:"destroy-nico-flow"`
 	DestroyNicoLab                 *destroy_nico_lab.Result                  `yaml:"destroy-nico-lab"`
+	DestroyNicoMachineATron        *destroy_nico_machine_a_tron.Result       `yaml:"destroy-nico-machine-a-tron"`
 	DestroyNicoMicrok8s            *destroy_nico_microk8s.Result             `yaml:"destroy-nico-microk8s"`
 	DestroyNicoOpenapi             *destroy_nico_openapi.Result              `yaml:"destroy-nico-openapi"`
 	DestroyNicoPrerequisites       *destroy_nico_prerequisites.Result        `yaml:"destroy-nico-prerequisites"`

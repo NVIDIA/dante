@@ -194,6 +194,19 @@ type DestroyReleaseRequest struct {
 	Confirm            bool
 }
 
+// DestroyMachineATronRequest runs the upstream simulation-only cleanup contract.
+type DestroyMachineATronRequest struct {
+	SourcePath             string
+	Namespace              string
+	DeleteNamespace        bool
+	WaitTimeoutSeconds     int
+	KeepDatabase           bool
+	KeepNicoCoreConfig     bool
+	KeepVaultCredential    bool
+	KeepDPFCustomResources bool
+	Confirm                bool
+}
+
 // DestroyRESTRequest removes the REST, Temporal, and Keycloak application layer.
 type DestroyRESTRequest struct {
 	SourcePath         string
@@ -205,6 +218,24 @@ type DestroyRESTRequest struct {
 type DestroyPrerequisitesRequest struct {
 	SourcePath string
 	Confirm    bool
+}
+
+// DestroyClusterStateRequest removes the complete NICo footprint from a
+// Kubernetes cluster while preserving the cluster runtime and cert-manager.
+type DestroyClusterStateRequest struct {
+	WaitTimeoutSeconds int
+	SweepImage         string
+	LocalPathDirectory string
+	Confirm            bool
+}
+
+// DestroyClusterStateResult records completion of the verified deep cleanup.
+type DestroyClusterStateResult struct {
+	Removed                     bool `yaml:"removed"`
+	Verified                    bool `yaml:"verified"`
+	CertManagerPreserved        bool `yaml:"cert_manager_preserved"`
+	PersistentDataRemoved       bool `yaml:"persistent_data_removed"`
+	LocalPathProvisionerRemoved bool `yaml:"local_path_provisioner_removed"`
 }
 
 // DestroyPhaseResult records a completed destructive lifecycle phase.

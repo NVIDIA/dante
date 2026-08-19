@@ -2,6 +2,12 @@
 
 Runs `helm-prereqs/clean.sh` from the unified NICo deployment source after the application releases are removed.
 
+!!! danger
+
+    The upstream cleaner also removes cert-manager. Use
+    `destroy-nico-cluster-state` when Kubernetes and an existing cert-manager
+    installation must be preserved.
+
 ## Parameters
 
 | Parameter | Type | Default | Description |

@@ -58,5 +58,27 @@ func TestCanonicalNicoMicrok8sSparkExamples(t *testing.T) {
 		} else {
 			assert.Equal(t, slices.Index(taskNames, "nico-add-machine-a-tron-instance"), -1)
 		}
+		if filename != "dante-deploy-nico-microk8s-spark.yaml" {
+			openAPIIndex := slices.Index(taskNames, "destroy-nico-openapi")
+			machineATronDestroyIndex := slices.Index(taskNames, "destroy-nico-machine-a-tron")
+			siteAgentDestroyIndex := slices.Index(taskNames, "destroy-nico-site-agent")
+			coreDestroyIndex := slices.Index(taskNames, "destroy-nico-core")
+			clusterStateDestroyIndex := slices.Index(taskNames, "destroy-nico-cluster-state")
+			labDestroyIndex := slices.Index(taskNames, "destroy-nico-lab")
+			assert.Assert(t, openAPIIndex >= 0 && machineATronDestroyIndex == openAPIIndex+1,
+				"%s must clean Machine-a-Tron immediately after OpenAPI", filename)
+			assert.Assert(t, siteAgentDestroyIndex == machineATronDestroyIndex+1,
+				"%s must clean Machine-a-Tron before destroying NICo services", filename)
+			assert.Assert(t, coreDestroyIndex >= 0 && clusterStateDestroyIndex == coreDestroyIndex+1,
+				"%s must deep-clean NICo cluster state immediately after Core", filename)
+			assert.Assert(t, labDestroyIndex == clusterStateDestroyIndex+1,
+				"%s must deep-clean NICo cluster state before host artifacts", filename)
+			assert.Equal(t, slices.Index(taskNames, "destroy-mock-aifactory-data"), -1)
+			assert.Equal(t, slices.Index(taskNames, "destroy-nico-prerequisites"), -1)
+			assert.Assert(t, conf.Tasks.DestroyNicoMachineATron.Confirm != nil && *conf.Tasks.DestroyNicoMachineATron.Confirm)
+			assert.Assert(t, conf.Tasks.DestroyNicoMachineATron.DeleteNamespace != nil && *conf.Tasks.DestroyNicoMachineATron.DeleteNamespace)
+			assert.Assert(t, conf.Tasks.DestroyNicoClusterState.Confirm != nil && *conf.Tasks.DestroyNicoClusterState.Confirm)
+			assert.Equal(t, conf.Tasks.DestroyNicoClusterState.WaitTimeoutSeconds, 600)
+		}
 	}
 }

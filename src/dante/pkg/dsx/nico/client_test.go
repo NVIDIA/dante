@@ -159,6 +159,69 @@ func TestDestroyReleaseRequiresConfirmation(t *testing.T) {
 	assert.ErrorContains(t, err, "confirm: true")
 }
 
+func TestDestroyClusterStateRequiresConfirmation(t *testing.T) {
+	_, err := NewRemoteClient(nil, "").DestroyClusterState(DestroyClusterStateRequest{})
+	assert.ErrorContains(t, err, "confirm: true")
+}
+
+func TestDestroyClusterStateRequiresRemoteClient(t *testing.T) {
+	_, err := NewClient("").DestroyClusterState(DestroyClusterStateRequest{Confirm: true})
+	assert.ErrorContains(t, err, "remote NICo client")
+}
+
+func TestDestroyClusterStateRejectsUnsafeInputsBeforeDryRun(t *testing.T) {
+	previousMode := exec.DefaultExecMode
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = previousMode })
+
+	_, err := NewRemoteClient(nil, "").DestroyClusterState(DestroyClusterStateRequest{
+		Confirm: true, SweepImage: "busybox;touch-bad",
+	})
+	assert.ErrorContains(t, err, "sweep_image")
+	_, err = NewRemoteClient(nil, "").DestroyClusterState(DestroyClusterStateRequest{
+		Confirm: true, LocalPathDirectory: "/opt/local path",
+	})
+	assert.ErrorContains(t, err, "local_path_directory")
+}
+
+func TestDestroyClusterStateDryRunReturnsVerifiedResult(t *testing.T) {
+	previousMode := exec.DefaultExecMode
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = previousMode })
+
+	result, err := NewRemoteClient(nil, "/tmp/kubeconfig").DestroyClusterState(DestroyClusterStateRequest{
+		Confirm: true, WaitTimeoutSeconds: 601, SweepImage: "busybox",
+		LocalPathDirectory: "/opt/local-path-provisioner",
+	})
+	assert.NilError(t, err)
+	assert.Assert(t, result.Removed)
+	assert.Assert(t, result.Verified)
+	assert.Assert(t, result.CertManagerPreserved)
+	assert.Assert(t, result.PersistentDataRemoved)
+	assert.Assert(t, result.LocalPathProvisionerRemoved)
+}
+
+func TestDestroyClusterStateScriptHasStrictCleanupContract(t *testing.T) {
+	script := buildDestroyClusterStateScript()
+	for _, expected := range []string{
+		"nico-rest-db-eso", "postgres-operator-pod", "nico-lpp-sweep",
+		"target-leftovers=0", "persistentVolumeReclaimPolicy", "local-path-persistent",
+		"sites.forge.nvidia.io", "externalsecret-validate", "vault-pki-config-reader",
+		"_CM_NS_UID", "_CURRENT_CM_NS_UID", "DANTE_NICO_CLUSTER_STATE_VERIFIED=true",
+		"_namespaced_objects", "__cluster__", "_SWEEP_PV_JSON", "_DEFAULT_NICO_EVENTS",
+		`hostPath:{path:$root,type:"Directory"}`,
+	} {
+		assert.Assert(t, strings.Contains(script, expected), "deep cleanup script does not contain %q", expected)
+	}
+	for _, forbidden := range []string{
+		"helm uninstall cert-manager", "delete namespace cert-manager", "microk8s reset",
+		"rm -rf /opt/local-path-provisioner", "delete crd certificates.cert-manager.io",
+		"DirectoryOrCreate", "_LIVE_PVS=\"$(kubectl get pv -o json | jq",
+	} {
+		assert.Assert(t, !strings.Contains(script, forbidden), "deep cleanup script contains forbidden operation %q", forbidden)
+	}
+}
+
 func TestDestroyReleaseDryRunSupportsNamespaceCleanup(t *testing.T) {
 	exec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { exec.DefaultExecMode = "" })
@@ -169,6 +232,65 @@ func TestDestroyReleaseDryRunSupportsNamespaceCleanup(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Assert(t, result.Removed)
 	assert.Assert(t, result.NamespaceRemoved)
+}
+
+func TestDestroyMachineATronRequiresConfirmation(t *testing.T) {
+	_, err := NewRemoteClient(nil, "").DestroyMachineATron(DestroyMachineATronRequest{
+		SourcePath: "/srv/nico",
+	})
+	assert.ErrorContains(t, err, "confirm: true")
+	assert.ErrorContains(t, err, "simulation-only")
+}
+
+func TestDestroyMachineATronRequiresSourcePath(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	_, err := NewRemoteClient(nil, "").DestroyMachineATron(DestroyMachineATronRequest{Confirm: true})
+	assert.ErrorContains(t, err, "source_path")
+}
+
+func TestDestroyMachineATronDryRunSupportsFullCleanup(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	result, err := NewRemoteClient(nil, "/tmp/kubeconfig").DestroyMachineATron(DestroyMachineATronRequest{
+		SourcePath:      "/srv/nico",
+		Namespace:       "nico-mat-test",
+		DeleteNamespace: true,
+		Confirm:         true,
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, result.Release, "nico-machine-a-tron")
+	assert.Equal(t, result.Namespace, "nico-mat-test")
+	assert.Assert(t, result.Removed)
+	assert.Assert(t, result.NamespaceRemoved)
+}
+
+func TestBuildDestroyMachineATronScriptIncludesCleanupAndNamespaceWait(t *testing.T) {
+	script := buildDestroyMachineATronScript(DestroyMachineATronRequest{
+		DeleteNamespace:        true,
+		WaitTimeoutSeconds:     421,
+		KeepDatabase:           true,
+		KeepNicoCoreConfig:     true,
+		KeepVaultCredential:    true,
+		KeepDPFCustomResources: true,
+	}, "/srv/nico/helm-prereqs/cleanup-machine-a-tron.sh", "nico-mat-test")
+	for _, expected := range []string{
+		"--yes", "--delete-namespace", "--keep-db", "--keep-nico-core-config",
+		"--keep-vault-cred", "--keep-dpf-crs", "kubectl wait --for=delete",
+		"namespace/'nico-mat-test'", "'421s'", "every state-bearing dependency are already absent",
+		"helm list --all --all-namespaces --output json",
+		"kubectl get namespaces --output json", "_mat_release_inventory=",
+		"_mat_namespace_inventory=", "type == \"array\"", ".items | type == \"array\"",
+	} {
+		assert.Assert(t, strings.Contains(script, expected), "cleanup script does not contain %q", expected)
+	}
+	for _, forbidden := range []string{
+		"! helm status nico-machine-a-tron", "! kubectl get namespace 'nico-mat-test'",
+		"! kubectl get namespace nico-system", "! kubectl get namespace postgres",
+		"! kubectl get namespace vault", "! kubectl get namespace dpf-operator-system",
+	} {
+		assert.Assert(t, !strings.Contains(script, forbidden), "already-clean shortcut contains unchecked absence probe %q", forbidden)
+	}
 }
 
 func TestDestroyPrerequisitesRequiresSourcePath(t *testing.T) {
