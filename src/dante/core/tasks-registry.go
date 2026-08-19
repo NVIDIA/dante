@@ -64,6 +64,7 @@ import (
 	destroy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_core"
 	destroy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_flow"
 	destroy_nico_lab "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_lab"
+	destroy_nico_machine_a_tron "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_machine_a_tron"
 	destroy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_microk8s"
 	destroy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_openapi"
 	destroy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_prerequisites"
@@ -239,6 +240,8 @@ var (
 		"destroy-nico-flow": destroy_nico_flow.InitTask,
 		// destroy_nico_lab.InitTask located at tasks/dsx/destroy_nico_lab/lib.go:24:1,
 		"destroy-nico-lab": destroy_nico_lab.InitTask,
+		// destroy_nico_machine_a_tron.InitTask located at tasks/dsx/destroy_nico_machine_a_tron/lib.go:27:1,
+		"destroy-nico-machine-a-tron": destroy_nico_machine_a_tron.InitTask,
 		// destroy_nico_microk8s.InitTask located at tasks/dsx/destroy_nico_microk8s/lib.go:24:1,
 		"destroy-nico-microk8s": destroy_nico_microk8s.InitTask,
 		// destroy_nico_openapi.InitTask located at tasks/dsx/destroy_nico_openapi/lib.go:26:1,

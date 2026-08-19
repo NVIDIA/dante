@@ -171,6 +171,65 @@ func TestDestroyReleaseDryRunSupportsNamespaceCleanup(t *testing.T) {
 	assert.Assert(t, result.NamespaceRemoved)
 }
 
+func TestDestroyMachineATronRequiresConfirmation(t *testing.T) {
+	_, err := NewRemoteClient(nil, "").DestroyMachineATron(DestroyMachineATronRequest{
+		SourcePath: "/srv/nico",
+	})
+	assert.ErrorContains(t, err, "confirm: true")
+	assert.ErrorContains(t, err, "simulation-only")
+}
+
+func TestDestroyMachineATronRequiresSourcePath(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	_, err := NewRemoteClient(nil, "").DestroyMachineATron(DestroyMachineATronRequest{Confirm: true})
+	assert.ErrorContains(t, err, "source_path")
+}
+
+func TestDestroyMachineATronDryRunSupportsFullCleanup(t *testing.T) {
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = "" })
+	result, err := NewRemoteClient(nil, "/tmp/kubeconfig").DestroyMachineATron(DestroyMachineATronRequest{
+		SourcePath:      "/srv/nico",
+		Namespace:       "nico-mat-test",
+		DeleteNamespace: true,
+		Confirm:         true,
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, result.Release, "nico-machine-a-tron")
+	assert.Equal(t, result.Namespace, "nico-mat-test")
+	assert.Assert(t, result.Removed)
+	assert.Assert(t, result.NamespaceRemoved)
+}
+
+func TestBuildDestroyMachineATronScriptIncludesCleanupAndNamespaceWait(t *testing.T) {
+	script := buildDestroyMachineATronScript(DestroyMachineATronRequest{
+		DeleteNamespace:        true,
+		WaitTimeoutSeconds:     421,
+		KeepDatabase:           true,
+		KeepNicoCoreConfig:     true,
+		KeepVaultCredential:    true,
+		KeepDPFCustomResources: true,
+	}, "/srv/nico/helm-prereqs/cleanup-machine-a-tron.sh", "nico-mat-test")
+	for _, expected := range []string{
+		"--yes", "--delete-namespace", "--keep-db", "--keep-nico-core-config",
+		"--keep-vault-cred", "--keep-dpf-crs", "kubectl wait --for=delete",
+		"namespace/'nico-mat-test'", "'421s'", "every state-bearing dependency are already absent",
+		"helm list --all --all-namespaces --output json",
+		"kubectl get namespaces --output json", "_mat_release_inventory=",
+		"_mat_namespace_inventory=", "type == \"array\"", ".items | type == \"array\"",
+	} {
+		assert.Assert(t, strings.Contains(script, expected), "cleanup script does not contain %q", expected)
+	}
+	for _, forbidden := range []string{
+		"! helm status nico-machine-a-tron", "! kubectl get namespace 'nico-mat-test'",
+		"! kubectl get namespace nico-system", "! kubectl get namespace postgres",
+		"! kubectl get namespace vault", "! kubectl get namespace dpf-operator-system",
+	} {
+		assert.Assert(t, !strings.Contains(script, forbidden), "already-clean shortcut contains unchecked absence probe %q", forbidden)
+	}
+}
+
 func TestDestroyPrerequisitesRequiresSourcePath(t *testing.T) {
 	exec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { exec.DefaultExecMode = "" })
