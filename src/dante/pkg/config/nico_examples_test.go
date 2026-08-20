@@ -58,5 +58,23 @@ func TestCanonicalNicoMicrok8sSparkExamples(t *testing.T) {
 		} else {
 			assert.Equal(t, slices.Index(taskNames, "nico-add-machine-a-tron-instance"), -1)
 		}
+		if filename != "dante-deploy-nico-microk8s-spark.yaml" {
+			openAPIIndex := slices.Index(taskNames, "destroy-nico-openapi")
+			machineATronDestroyIndex := slices.Index(taskNames, "destroy-nico-machine-a-tron")
+			siteAgentDestroyIndex := slices.Index(taskNames, "destroy-nico-site-agent")
+			assert.Assert(t, openAPIIndex >= 0 && machineATronDestroyIndex == openAPIIndex+1,
+				"%s must clean Machine-a-Tron immediately after OpenAPI", filename)
+			assert.Assert(t, siteAgentDestroyIndex == machineATronDestroyIndex+1,
+				"%s must clean Machine-a-Tron before destroying NICo services", filename)
+			destroyConf := conf.Tasks.DestroyNicoMachineATron
+			assert.Equal(t, destroyConf.Namespace, "nico-mat")
+			assert.Assert(t, destroyConf.Confirm != nil && *destroyConf.Confirm)
+			assert.Assert(t, destroyConf.DeleteNamespace != nil && *destroyConf.DeleteNamespace)
+			assert.Assert(t, destroyConf.ForceCleanupWithoutRelease != nil && !*destroyConf.ForceCleanupWithoutRelease)
+			assert.Assert(t, destroyConf.KeepDatabase != nil && !*destroyConf.KeepDatabase)
+			assert.Assert(t, destroyConf.KeepNicoCoreConfig != nil && !*destroyConf.KeepNicoCoreConfig)
+			assert.Assert(t, destroyConf.KeepVaultCredential != nil && !*destroyConf.KeepVaultCredential)
+			assert.Assert(t, destroyConf.KeepDPFCustomResources != nil && !*destroyConf.KeepDPFCustomResources)
+		}
 	}
 }
