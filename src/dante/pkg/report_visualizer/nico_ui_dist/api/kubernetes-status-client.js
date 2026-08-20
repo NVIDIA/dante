@@ -21,20 +21,40 @@
 
     async list(path) {
       const response = await this.fetch(joinURL(this.basePath, path), { headers: { Accept: "application/json" } });
-      if (!response.ok) throw new Error(`Kubernetes API GET ${path} returned ${response.status}`);
+      if (!response.ok) {
+        const error = new Error(`Kubernetes API GET ${path} returned ${response.status}`);
+        error.status = response.status;
+        throw error;
+      }
       const document = await response.json();
       return Array.isArray(document.items) ? document.items : [];
     }
 
     async loadWorkloads() {
-      const resources = await Promise.all([
-        ["Deployment", await this.list("apis/apps/v1/deployments")],
-        ["StatefulSet", await this.list("apis/apps/v1/statefulsets")],
-        ["DaemonSet", await this.list("apis/apps/v1/daemonsets")],
-        ["Job", await this.list("apis/batch/v1/jobs")],
-        ["Pod", await this.list("api/v1/pods")]
-      ]);
-      return resources.flatMap(([kind, items]) => items.map((item) => ({ ...item, kind })));
+      const collections = [
+        ["Deployment", "apis/apps/v1/deployments"],
+        ["StatefulSet", "apis/apps/v1/statefulsets"],
+        ["DaemonSet", "apis/apps/v1/daemonsets"],
+        ["Job", "apis/batch/v1/jobs"],
+        ["Pod", "api/v1/pods"]
+      ];
+      const results = await Promise.allSettled(collections.map(([, path]) => this.list(path)));
+      const warnings = [];
+      const workloads = [];
+      results.forEach((result, index) => {
+        const [kind, path] = collections[index];
+        if (result.status === "fulfilled") {
+          workloads.push(...result.value.map((item) => ({ ...item, kind })));
+          return;
+        }
+        warnings.push({
+          kind,
+          path,
+          status: result.reason?.status || 0,
+          message: String(result.reason?.message || result.reason)
+        });
+      });
+      return { workloads, warnings, succeeded: collections.length - warnings.length, total: collections.length };
     }
   }
 

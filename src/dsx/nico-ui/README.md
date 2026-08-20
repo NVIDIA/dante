@@ -16,6 +16,50 @@ This independently buildable UI is incubated in DANTE for deployment convenience
 
 The API clients are separated under `api/`. `adapters/view-models.js` converts canonical NICo and Kubernetes responses into presentation models; it does not persist or invent backend state.
 
+Collection requests follow the NICo `X-Pagination` response header until every
+page is loaded. If a later page or a separate collection fails, records already
+returned remain visible and the page identifies the failed resource, site, HTTP
+status, and unavailable page. A successful empty response stays empty; live
+mode never substitutes fixture data. A successful response with a malformed
+collection shape is reported as unavailable instead of being treated as an
+empty collection. A 100-page per-collection safety limit also terminates a
+nonconforming endpoint that returns endless unique full pages without
+pagination metadata; completed pages remain visible as a partial collection.
+
+Collection counts use three distinct states: an exact `0` means the API
+successfully returned an empty collection, `—` means the first request failed
+before any records were available, and `N+` means `N` records were returned
+before a later page failed. Site-scoped warnings also retain the overall
+failure count so switching sites does not hide failures from another site.
+
+The active-site selector scopes machines, racks, instances, networks, task
+runs, audit activity, operating systems, and SSH key groups using their
+canonical site fields and associations. Records without site provenance are
+not attributed to every site. Machine allocation is derived from the machine's
+own `instanceId` and `tenantId`, with the separate instance collection used only
+to supplement missing relationships. Instance-type capacity uses canonical
+NICo `allocationStats` when returned and labels the machine-derived fallback
+when those statistics are absent. API capacity labels preserve the contract's
+distinction between machines assigned to an instance type, machines allocated
+to tenants, machines in use, and the maximum allocatable to one tenant.
+
+Task-run collection responses are treated as summaries. Opening a task issues
+one bounded, site-scoped detail request with `includeStats=true`; cumulative
+progress includes completed, failed, terminated, and skipped targets. A detail
+failure remains local to that drawer and does not turn the successful task-run
+collection into an unavailable collection.
+
+The NICo REST contract does not expose credential inventory. The Configuration
+page reports that limitation explicitly rather than presenting a successful
+empty collection or a non-functional inventory action. Credential mutation and
+rotation-convergence endpoints are not represented as credential-list data.
+
+Kubernetes controller kinds and Pods are collected independently. Successful
+controller results remain visible when another Kubernetes kind fails, and Pod
+restart counts are shown as unavailable when the Pod collection fails. A NICo
+organization-context failure does not hide independently collected Kubernetes
+health.
+
 ## Build and test
 
 ```bash
@@ -52,18 +96,21 @@ The page loads the same Kaizen UI Foundations 1.7.0 stylesheets used by DANTE's 
 - Kubernetes component management across NICo Core, REST/workflow, Temporal, data/security, MetalLB, and DOCA Platform/DPF.
 - Machine, rack, DPU, health, firmware, and attestation inspection.
 - Tenant accounts, instance types, and compute/network allocations.
-- VPC, subnet, IP, security, InfiniBand, and NVLink summaries.
+- VPC, subnet, IP, security, and NVLink summaries.
 - Instance launch, provisioning status, lifecycle actions, and termination.
-- Task runs, repair cases, audit activity, operating systems, SSH keys, and credentials.
+- Task runs, repair cases, audit activity, operating systems, and SSH keys, plus an explicit unsupported state for credential inventory.
 
 ## Included interaction
 
 - Navigate between workflow-oriented sections.
-- Filter machines by text or lifecycle status.
+- Select a site and reconcile its health, capacity, allocation, and activity.
+- Filter machines by text or lifecycle status, choose visible columns, and
+  paginate the complete result set.
+- Open stable `#machines/<machine-id>` links directly; the selected site follows
+  the linked machine's scope.
 - Filter Kubernetes components by name, state, or namespace and inspect readiness, restarts, versions, and recent observations.
 - Select resources to open operational detail drawers.
-- Search for demo machines, instances, tenants, or identifiers and press Enter.
-- Exercise guarded demo actions without changing real infrastructure.
+- Exercise guarded read-only action placeholders without changing real infrastructure.
 - Toggle light and dark themes.
 
 ## Data model
