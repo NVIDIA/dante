@@ -140,7 +140,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	lifecycleEvidence := ""
 	if summary.APIValidation != nil && summary.APIValidation.Lifecycle != nil {
 		lifecycleEvidence = filepath.Join(analysisDir, "nico-lifecycle-evidence.json")
-		if err := writeJSON(lifecycleEvidence, summary.APIValidation.Lifecycle); err != nil {
+		if err := writeJSON(lifecycleEvidence, summary.APIValidation); err != nil {
 			return r, err
 		}
 	}
@@ -208,7 +208,7 @@ func (t Task) buildSummary(r tasks.WorkflowResults) (runSummary, error) {
 		title = "NICo Full Lifecycle Run Analysis"
 	}
 	summary := runSummary{
-		SchemaVersion: "1.2", Title: title, Workflow: t.workflowConf.WorkflowName,
+		SchemaVersion: "1.3", Title: title, Workflow: t.workflowConf.WorkflowName,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Tasks: make([]taskSummary, 0),
 		Inventory: r.DiagnoseNico, Readiness: r.ValidateNico, APIValidation: r.ValidateNicoApi,
 	}
@@ -362,6 +362,12 @@ func deriveFindings(summary runSummary) []string {
 			"Authenticated NICo lifecycle: %s; environment: %s; certification: %s; operations: %d; skipped with reasons: %d.",
 			statusText(lifecycle.Passed), lifecycle.EnvironmentType, lifecycle.Certification,
 			len(lifecycle.Operations), len(lifecycle.Skipped)))
+		if deployment := summary.APIValidation.Deployment; deployment != nil {
+			findings = append(findings, fmt.Sprintf(
+				"Readiness identity correlation: source %s; OpenAPI %s; runtime images: %d; revisions matched: %t.",
+				deployment.SourceRevision, deployment.OpenAPIRevision, len(deployment.RuntimeImages),
+				deployment.SourceRevisionMatches != nil && *deployment.SourceRevisionMatches))
+		}
 	}
 	return findings
 }
@@ -415,10 +421,18 @@ func renderLifecycle(value *validate_api_types.Result) string {
 		return "<p>No authenticated NICo lifecycle result was collected.</p>"
 	}
 	lifecycle := value.Lifecycle
+	deployment := value.Deployment
+	sourceRevision, openAPIRevision, imageCount, revisionsMatch := "", "", 0, false
+	if deployment != nil {
+		sourceRevision, openAPIRevision = deployment.SourceRevision, deployment.OpenAPIRevision
+		imageCount = len(deployment.RuntimeImages)
+		revisionsMatch = deployment.SourceRevisionMatches != nil && *deployment.SourceRevisionMatches
+	}
 	overview := fmt.Sprintf(
-		`<dl><dt>Overall</dt><dd>%s</dd><dt>Authenticated</dt><dd>%t</dd><dt>Environment</dt><dd>%s</dd><dt>Certification</dt><dd>%s</dd><dt>Discovered machines</dt><dd>%d</dd></dl>`,
+		`<dl><dt>Overall</dt><dd>%s</dd><dt>Authenticated</dt><dd>%t</dd><dt>Environment</dt><dd>%s</dd><dt>Certification</dt><dd>%s</dd><dt>Readiness source revision</dt><dd class="mono">%s</dd><dt>OpenAPI source revision</dt><dd class="mono">%s</dd><dt>Source revisions matched</dt><dd>%t</dd><dt>Runtime image identities</dt><dd>%d</dd><dt>Discovered machines</dt><dd>%d</dd></dl>`,
 		statusText(lifecycle.Passed), lifecycle.Authenticated, html.EscapeString(lifecycle.EnvironmentType),
-		html.EscapeString(lifecycle.Certification), lifecycle.MachineCount)
+		html.EscapeString(lifecycle.Certification), html.EscapeString(sourceRevision), html.EscapeString(openAPIRevision),
+		revisionsMatch, imageCount, lifecycle.MachineCount)
 	rows := make([][]string, 0, len(lifecycle.Operations))
 	for _, operation := range lifecycle.Operations {
 		transitions := make([]string, 0, len(operation.Transitions))

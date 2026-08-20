@@ -91,6 +91,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
 
             deploy = (output / "dante-deploy-nico-microk8s-spark.yaml").read_text()
             self.assertRegex(deploy, r"(?m)^  diagnose-nico:\n    run_when: always$")
+            self.assertRegex(deploy, r"(?m)^  validate-nico-api:\n    run_when: always$")
             self.assertIn("diagnose-nico:\n    run_when: always\n    source_path: /home/devtech2/nico/infra-controller-fork-dante-lab", deploy)
             self.assertIn("container_name: dante-nico-openapi-spark2", deploy)
             self.assertIn("remote_port: 8092", deploy)
@@ -137,6 +138,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 self.assertIn("      - name: nico-mat\n", workflow)
 
             self.assertRegex(combined, r"(?m)^  diagnose-nico:\n    run_when: always$")
+            self.assertRegex(combined, r"(?m)^  validate-nico-api:\n    run_when: always$")
             self.assertIn("  deploy-nico-openapi:\n", combined)
             self.assertIn("    - deploy-nico-rest\n    - deploy-nico-openapi\n    - deploy-nico-flow", combined)
             self.assertIn(

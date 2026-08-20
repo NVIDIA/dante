@@ -96,3 +96,10 @@ the current generation. Service results require a ready EndpointSlice or
 Endpoints address by default. Successfully completed Job pods are excluded from
 the active count. A required namespace passes only when both readiness samples
 match, including the aggregate container restart count.
+
+The task returns the structured result alongside an error. Evidence collected
+before a failed exact-resource query is retained, and connection or collection
+failures are recorded in `validation_message`. This allows a later
+`validate-nico-api` task configured with `run_when: always` and the final
+`analyze-nico-run` task to archive the readiness failure even though lifecycle
+API operations never begin.

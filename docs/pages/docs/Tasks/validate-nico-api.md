@@ -18,10 +18,14 @@ transitions and deletion convergence. HTTP success alone is not considered a
 pass. Bearer tokens and client secrets are never included in task results or
 archived evidence.
 
-Before authentication, lifecycle mode loads the OpenAPI document and Git
-revision from the checkout used by the deployment and fails if a required
-lifecycle operation is absent. Checked-in mock fixtures are not used as the
-runtime contract.
+Before authentication or any lifecycle API operation, lifecycle mode requires
+the structured result from `validate-nico` to have passed. It then loads the
+OpenAPI document and Git revision from the checkout used by the deployment and
+requires that revision to match the deployed source revision recorded by
+`diagnose-nico`. At least one runtime container image identity from
+`diagnose-nico` is also required. The task fails closed if any prerequisite is
+missing, a required lifecycle operation is absent, or the revisions disagree.
+Checked-in mock fixtures are not used as the runtime contract.
 
 ## Parameters
 
@@ -68,6 +72,7 @@ Authenticated Machine-a-Tron lifecycle example:
 ```yaml
 tasks:
   validate-nico-api:
+    run_when: always
     validation_mode: lifecycle
     environment_type: simulator
     expected_machine_count: 10
@@ -81,9 +86,10 @@ tasks:
 ```
 
 The lifecycle mode uses the private REST and Keycloak forwards configured under
-`global.visualizer` unless explicit URLs are supplied. Run `validate-nico`
-immediately before this task; lifecycle mode fails closed without successful
-exact-workload readiness evidence.
+`global.visualizer` unless explicit URLs are supplied. Run `diagnose-nico` and
+`validate-nico` before this task. Set `run_when: always` so a failed readiness
+gate is still copied into lifecycle evidence; the task records the failure and
+stops before authentication or NICo lifecycle API operations.
 
 Machine-a-Tron results certify API and task orchestration only. They are not
 physical-machine lifecycle certification. Unsupported operations must be
@@ -93,7 +99,9 @@ explicit environment reason.
 ## Output
 
 Probe mode records the URL, status, and request duration. Lifecycle mode also
-records the environment and certification classification, authentication
-result, machine count, resource IDs, task and task-run IDs when returned,
-ordered transitions, terminal states, deletion convergence, operation status,
-and unsupported-operation reasons.
+records the full namespace and exact-workload readiness result, deployed source
+revision, OpenAPI revision, source-revision correlation, runtime image and
+image-ID identities, environment and certification classification,
+authentication result, machine count, resource IDs, task and task-run IDs when
+returned, ordered transitions, terminal states, deletion convergence,
+operation status, and unsupported-operation reasons.

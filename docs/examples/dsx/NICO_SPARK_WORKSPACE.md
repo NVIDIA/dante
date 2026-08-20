@@ -270,11 +270,14 @@ release and revision, runtime container image and image ID, selected
 configuration-file SHA-256 hashes, and the namespace and exact-component
 readiness evidence produced by `validate-nico`. This makes a partial deployment
 traceable to the failing component without relying only on aggregate counts.
-The lifecycle evidence records authenticated operations, resource identifiers,
-associated task and task-run identifiers, ordered state transitions, terminal
-states, deletion convergence, and explicit capability skip reasons. The Spark
-Machine-a-Tron profile is classified as API-orchestration evidence and is never
-reported as physical-machine certification.
+The lifecycle evidence correlates that readiness with the deployed source SHA,
+the OpenAPI SHA, and runtime image identities before recording authenticated
+operations, resource identifiers, associated task and task-run identifiers,
+ordered state transitions, terminal states, deletion convergence, and explicit
+capability skip reasons. It is also written when readiness fails and lifecycle
+API operations are skipped. The Spark Machine-a-Tron profile is classified as
+API-orchestration evidence and is never reported as physical-machine
+certification.
 
 The deploy and combined workflows run `export-nico-kubeconfig`. Its protected
 output is:

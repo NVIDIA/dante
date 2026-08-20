@@ -262,6 +262,7 @@ tasks:
     stability_seconds: 60
 
   validate-nico-api:
+    run_when: always
     validation_mode: lifecycle
     environment_type: simulator
     expected_machine_count: 10

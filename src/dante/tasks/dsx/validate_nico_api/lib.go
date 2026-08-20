@@ -16,6 +16,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	"github.com/nvidia/dante/src/dante/tasks"
+	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_api/types"
 )
 
@@ -69,27 +70,150 @@ func (t Task) runProbe(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 }
 
 func (t Task) runLifecycle(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
-	if r.ValidateNico == nil || !r.ValidateNico.Passed {
-		return r, fmt.Errorf("%s lifecycle mode requires successful validate-nico workload readiness evidence", TaskName)
+	taskResult := &types.Result{Readiness: r.ValidateNico, Deployment: deploymentIdentity(r)}
+	readinessOp, readinessErr := workloadReadinessOperation(r.ValidateNico)
+	if readinessErr != nil {
+		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated lifecycle API operations", readinessErr.Error())
+		taskResult.Lifecycle = taskLifecycleResult(result)
+		r.ValidateNicoApi = taskResult
+		return r, fmt.Errorf("%s lifecycle mode requires successful validate-nico workload readiness evidence: %w", TaskName, readinessErr)
 	}
 	request, err := t.lifecycleRequest()
 	if err != nil {
+		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated lifecycle API operations", err.Error())
+		taskResult.Lifecycle = taskLifecycleResult(result)
+		r.ValidateNicoApi = taskResult
 		return r, err
 	}
+	taskResult.URL = request.BaseURL
 	contract, err := t.loadOpenAPIContract(r)
 	if err != nil {
+		contractOp := nico.LifecycleOperationResult{Name: "load-openapi-contract", Method: "SPEC", Path: t.conf.OpenAPISpecPath, Passed: false, Message: err.Error()}
+		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated lifecycle API operations", err.Error(), contractOp)
+		taskResult.Lifecycle = taskLifecycleResult(result)
+		r.ValidateNicoApi = taskResult
 		return r, err
 	}
 	request.OpenAPISpec = contract.Document
 	request.OpenAPISource = contract.Path
 	request.OpenAPIRevision = contract.Revision
+	taskResult.Deployment.OpenAPIRevision = contract.Revision
+	identityOp, identityErr := deploymentIdentityOperation(taskResult.Deployment)
+	if identityErr != nil {
+		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated lifecycle API operations", identityErr.Error(), identityOp)
+		taskResult.Lifecycle = taskLifecycleResult(result)
+		r.ValidateNicoApi = taskResult
+		return r, fmt.Errorf("correlate NICo workload readiness with deployment identity: %w", identityErr)
+	}
 	client := nico.NewLifecycleHTTPClient(nil, t.conf.InsecureSkipVerify != nil && *t.conf.InsecureSkipVerify)
 	result, lifecycleErr := client.ValidateLifecycle(context.Background(), request)
-	r.ValidateNicoApi = &types.Result{URL: request.BaseURL, StatusCode: lifecycleStatusCode(result), Lifecycle: taskLifecycleResult(result)}
+	result.Operations = append([]nico.LifecycleOperationResult{readinessOp, identityOp}, result.Operations...)
+	taskResult.StatusCode = lifecycleStatusCode(result)
+	taskResult.Lifecycle = taskLifecycleResult(result)
+	r.ValidateNicoApi = taskResult
 	if lifecycleErr != nil {
 		return r, fmt.Errorf("validate authenticated NICo lifecycle: %w", lifecycleErr)
 	}
 	return r, nil
+}
+
+func workloadReadinessOperation(readiness *validate_types.Result) (nico.LifecycleOperationResult, error) {
+	op := nico.LifecycleOperationResult{
+		Name: "workload-readiness", Method: "ASSERT", Path: "kubernetes://nico-workloads",
+		ExpectedTerminal: []string{"Passed"},
+	}
+	if readiness == nil {
+		err := fmt.Errorf("validate-nico did not produce structured readiness evidence")
+		op.ActualTerminal, op.Message = "Missing", err.Error()
+		return op, err
+	}
+	if len(readiness.Resources) == 0 || len(readiness.Namespaces) == 0 {
+		err := fmt.Errorf("validate-nico readiness evidence is incomplete: %d exact resources and %d namespaces", len(readiness.Resources), len(readiness.Namespaces))
+		op.ActualTerminal, op.Message = "Incomplete", err.Error()
+		return op, err
+	}
+	passedResources, passedNamespaces := 0, 0
+	for _, resource := range readiness.Resources {
+		if resource.Passed {
+			passedResources++
+		}
+	}
+	for _, namespace := range readiness.Namespaces {
+		if namespace.Passed {
+			passedNamespaces++
+		}
+	}
+	op.Message = fmt.Sprintf("exact resources %d/%d; namespaces %d/%d", passedResources, len(readiness.Resources), passedNamespaces, len(readiness.Namespaces))
+	if readiness.ValidationMessage != "" {
+		op.Message += "; " + readiness.ValidationMessage
+	}
+	if !readiness.Passed || passedResources != len(readiness.Resources) || passedNamespaces != len(readiness.Namespaces) {
+		err := fmt.Errorf("validate-nico readiness result did not pass or contradicts its detailed evidence")
+		op.ActualTerminal = "Failed"
+		return op, err
+	}
+	op.ActualTerminal, op.Passed = "Passed", true
+	return op, nil
+}
+
+func deploymentIdentity(r tasks.WorkflowResults) *types.DeploymentIdentity {
+	identity := &types.DeploymentIdentity{RuntimeImages: make([]types.RuntimeImageIdentity, 0)}
+	if r.DiagnoseNico == nil {
+		return identity
+	}
+	identity.SourceRevision = strings.TrimSpace(r.DiagnoseNico.SourceRevision)
+	for _, image := range r.DiagnoseNico.ContainerImages {
+		identity.RuntimeImages = append(identity.RuntimeImages, types.RuntimeImageIdentity{
+			Namespace: image.Namespace, Pod: image.Pod, Container: image.Container, Image: image.Image, ImageID: image.ImageID,
+		})
+	}
+	return identity
+}
+
+func deploymentIdentityOperation(identity *types.DeploymentIdentity) (nico.LifecycleOperationResult, error) {
+	op := nico.LifecycleOperationResult{
+		Name: "deployment-identity-correlation", Method: "ASSERT", Path: "kubernetes://nico-runtime-images",
+		ExpectedTerminal: []string{"Source and runtime images correlated"},
+	}
+	if identity == nil || identity.SourceRevision == "" {
+		err := fmt.Errorf("diagnose-nico did not record the deployed NICo source revision")
+		op.Message = err.Error()
+		return op, err
+	}
+	if len(identity.RuntimeImages) == 0 {
+		err := fmt.Errorf("diagnose-nico did not record any NICo runtime image identities")
+		op.Message = err.Error()
+		return op, err
+	}
+	matches := identity.OpenAPIRevision != "" && identity.SourceRevision == identity.OpenAPIRevision
+	identity.SourceRevisionMatches = &matches
+	if !matches {
+		err := fmt.Errorf("readiness source revision %q does not match lifecycle OpenAPI revision %q", identity.SourceRevision, identity.OpenAPIRevision)
+		op.Message = err.Error()
+		return op, err
+	}
+	op.ActualTerminal = "Source and runtime images correlated"
+	op.Message = fmt.Sprintf("source revision %s; %d runtime image identities", identity.SourceRevision, len(identity.RuntimeImages))
+	op.Passed = true
+	return op, nil
+}
+
+func stoppedLifecycleResult(environment string, readinessOp nico.LifecycleOperationResult, skippedOperation, reason string, additional ...nico.LifecycleOperationResult) nico.LifecycleResult {
+	environment = strings.ToLower(strings.TrimSpace(environment))
+	if environment == "" {
+		environment = "simulator"
+	}
+	certification := "api-orchestration"
+	if environment == "physical" {
+		certification = "physical-partial"
+	} else if environment == "mock" {
+		certification = "mock-only"
+	}
+	operations := append([]nico.LifecycleOperationResult{readinessOp}, additional...)
+	return nico.LifecycleResult{
+		EnvironmentType: environment, Certification: certification, Passed: false, Operations: operations,
+		Skipped: []nico.LifecycleSkip{{Operation: skippedOperation, Reason: reason}},
+	}
 }
 
 func (t Task) loadOpenAPIContract(r tasks.WorkflowResults) (nico.OpenAPIContract, error) {

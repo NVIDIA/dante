@@ -6,7 +6,10 @@ warning and error counts, selected log findings, a remote Spark system
 snapshot, and structured workload health collected by `diagnose-nico`.
 When `validate-nico` ran earlier, the summary also carries its namespace and
 per-component readiness evidence, including failures returned alongside a task
-error.
+error. When `validate-nico-api` ran in lifecycle mode, the analysis also writes
+`nico-lifecycle-evidence.json`. That artifact is an evidence envelope containing
+the readiness gate, deployed source and OpenAPI revision correlation, runtime
+image identities, and lifecycle API results.
 
 ## Parameters
 
@@ -31,6 +34,9 @@ runtime container image and image-ID table, and selected configuration-file
 SHA-256 hashes. When `validate-nico` ran, separate namespace-stability and
 component-resource tables show desired versus ready counts, PASS/FAIL state,
 and the exact generation, replica, endpoint, or missing-resource evidence.
+The lifecycle evidence artifact is still written when readiness fails and the
+API lifecycle stops early. Its skipped-operation reason distinguishes this
+prerequisite failure from an attempted API operation.
 
 By default, detailed command output is written beneath `analysis/system/` in
 separate folders so host and cluster evidence is easy to inspect:

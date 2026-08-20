@@ -121,6 +121,15 @@ func TestRenderHTMLIncludesDetailedInventoryAndReadinessEvidence(t *testing.T) {
 			Skipped: []validate_api_types.LifecycleSkip{{Operation: "physical-certification", Reason: "Machine-a-Tron is a simulator"}},
 		}},
 	}
+	revisionsMatch := true
+	summary.APIValidation.Readiness = summary.Readiness
+	summary.APIValidation.Deployment = &validate_api_types.DeploymentIdentity{
+		SourceRevision: "acbfdb7f", OpenAPIRevision: "acbfdb7f", SourceRevisionMatches: &revisionsMatch,
+		RuntimeImages: []validate_api_types.RuntimeImageIdentity{{
+			Namespace: "nico-system", Pod: "nico-api-123", Container: "nico-api",
+			Image: "registry/nico:acbfdb7f", ImageID: "sha256:1234",
+		}},
+	}
 	page := renderHTML(summary)
 	for _, expected := range []string{
 		"v1.32.9", "acbfdb7f", "nico-1.2.3", "registry/nico:acbfdb7f", "sha256:1234",
@@ -134,6 +143,14 @@ func TestRenderHTMLIncludesDetailedInventoryAndReadinessEvidence(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Assert(t, strings.Contains(string(encoded), `"readiness"`))
 	assert.Assert(t, strings.Contains(string(encoded), "ready replicas 2/3"))
+
+	evidencePath := filepath.Join(t.TempDir(), "nico-lifecycle-evidence.json")
+	assert.NilError(t, writeJSON(evidencePath, summary.APIValidation))
+	evidence, err := os.ReadFile(evidencePath)
+	assert.NilError(t, err)
+	for _, expected := range []string{`"readiness"`, `"deployment"`, `"source_revision": "acbfdb7f"`, `"runtime_images"`, `"lifecycle"`} {
+		assert.Assert(t, strings.Contains(string(evidence), expected), "lifecycle evidence missing %q", expected)
+	}
 }
 
 func TestDeriveFindingsIncludesFailingComponentEvidence(t *testing.T) {

@@ -297,6 +297,7 @@ tasks:
     retry_duration: 30s
 
   validate-nico-api:
+    run_when: always
     validation_mode: lifecycle
     environment_type: simulator
     expected_machine_count: 10

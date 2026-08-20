@@ -40,6 +40,12 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
+		r.ValidateNico = &types.Result{
+			Passed:            false,
+			ValidationMessage: fmt.Sprintf("connect to collect exact NICo readiness evidence: %v", err),
+			Namespaces:        []types.NamespaceResult{},
+			Resources:         []types.ResourceResult{},
+		}
 		return r, err
 	}
 	defer closeSSH()
@@ -83,18 +89,18 @@ func (t Task) runValidation(r tasks.WorkflowResults, client validationClient) (t
 			Required: required, RequireEndpoints: requireEndpoints,
 		})
 	}
-	validated, err := client.Validate(req)
-	if err != nil {
-		return r, err
-	}
+	validated, validationErr := client.Validate(req)
 	result := &types.Result{
-		Passed: validated.Passed && healthCheckErr == nil, UpstreamHealthCheckRan: healthCheckRan,
+		Passed: validationErr == nil && validated.Passed && healthCheckErr == nil, UpstreamHealthCheckRan: healthCheckRan,
 		UpstreamHealthCheckPassed: healthCheckRan && healthCheckErr == nil,
 		Namespaces:                make([]types.NamespaceResult, 0, len(validated.Namespaces)),
 		Resources:                 make([]types.ResourceResult, 0, len(validated.Resources)),
 	}
 	if healthCheckErr != nil {
 		result.UpstreamHealthCheckMessage = healthCheckErr.Error()
+	}
+	if validationErr != nil {
+		result.ValidationMessage = validationErr.Error()
 	}
 	for _, namespace := range validated.Namespaces {
 		result.Namespaces = append(result.Namespaces, types.NamespaceResult{Name: namespace.Name, PodCount: namespace.PodCount, ReadyPodCount: namespace.ReadyPodCount, Passed: namespace.Passed, Message: namespace.Message})
@@ -110,6 +116,9 @@ func (t Task) runValidation(r tasks.WorkflowResults, client validationClient) (t
 		}
 	}
 	r.ValidateNico = result
+	if validationErr != nil {
+		return r, fmt.Errorf("collect exact NICo readiness evidence: %w", validationErr)
+	}
 	if healthCheckErr != nil {
 		return r, fmt.Errorf("upstream NICo health check failed: %w", healthCheckErr)
 	}

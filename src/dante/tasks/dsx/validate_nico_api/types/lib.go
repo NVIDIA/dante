@@ -3,6 +3,8 @@
 
 package validate_nico_api
 
+import validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
+
 type LifecycleCapabilities struct {
 	Discovery    *bool `yaml:"discovery" default:"true" helptext:"Exercise discovery and ingestion convergence"`
 	Allocation   *bool `yaml:"allocation" default:"true" helptext:"Create, validate, and delete a NICo allocation"`
@@ -37,10 +39,27 @@ type Config struct {
 }
 
 type Result struct {
-	URL        string           `yaml:"url"`
-	StatusCode int              `yaml:"status_code"`
-	DurationMS int64            `yaml:"duration_ms"`
-	Lifecycle  *LifecycleResult `yaml:"lifecycle,omitempty"`
+	URL        string                 `yaml:"url" json:"url"`
+	StatusCode int                    `yaml:"status_code" json:"status_code"`
+	DurationMS int64                  `yaml:"duration_ms" json:"duration_ms"`
+	Readiness  *validate_types.Result `yaml:"readiness,omitempty" json:"readiness,omitempty"`
+	Deployment *DeploymentIdentity    `yaml:"deployment,omitempty" json:"deployment,omitempty"`
+	Lifecycle  *LifecycleResult       `yaml:"lifecycle,omitempty" json:"lifecycle,omitempty"`
+}
+
+type RuntimeImageIdentity struct {
+	Namespace string `yaml:"namespace" json:"namespace"`
+	Pod       string `yaml:"pod" json:"pod"`
+	Container string `yaml:"container" json:"container"`
+	Image     string `yaml:"image" json:"image"`
+	ImageID   string `yaml:"image_id" json:"image_id"`
+}
+
+type DeploymentIdentity struct {
+	SourceRevision        string                 `yaml:"source_revision" json:"source_revision"`
+	OpenAPIRevision       string                 `yaml:"openapi_revision,omitempty" json:"openapi_revision,omitempty"`
+	SourceRevisionMatches *bool                  `yaml:"source_revision_matches,omitempty" json:"source_revision_matches,omitempty"`
+	RuntimeImages         []RuntimeImageIdentity `yaml:"runtime_images" json:"runtime_images"`
 }
 
 type LifecycleTransition struct {

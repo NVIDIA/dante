@@ -32,31 +32,32 @@ type Config struct {
 
 // NamespaceResult summarizes one namespace health gate.
 type NamespaceResult struct {
-	Name          string `yaml:"name"`
-	PodCount      int    `yaml:"pod_count"`
-	ReadyPodCount int    `yaml:"ready_pod_count"`
-	Passed        bool   `yaml:"passed"`
-	Message       string `yaml:"message"`
+	Name          string `yaml:"name" json:"name"`
+	PodCount      int    `yaml:"pod_count" json:"pod_count"`
+	ReadyPodCount int    `yaml:"ready_pod_count" json:"ready_pod_count"`
+	Passed        bool   `yaml:"passed" json:"passed"`
+	Message       string `yaml:"message" json:"message"`
 }
 
 // ResourceResult identifies the exact component resource that passed or failed.
 type ResourceResult struct {
-	Component string `yaml:"component"`
-	Kind      string `yaml:"kind"`
-	Namespace string `yaml:"namespace"`
-	Name      string `yaml:"name"`
-	Desired   int    `yaml:"desired"`
-	Ready     int    `yaml:"ready"`
-	Passed    bool   `yaml:"passed"`
-	Message   string `yaml:"message"`
+	Component string `yaml:"component" json:"component"`
+	Kind      string `yaml:"kind" json:"kind"`
+	Namespace string `yaml:"namespace" json:"namespace"`
+	Name      string `yaml:"name" json:"name"`
+	Desired   int    `yaml:"desired" json:"desired"`
+	Ready     int    `yaml:"ready" json:"ready"`
+	Passed    bool   `yaml:"passed" json:"passed"`
+	Message   string `yaml:"message" json:"message"`
 }
 
 // Result summarizes all configured NICo validation gates.
 type Result struct {
-	Passed                     bool              `yaml:"passed"`
-	UpstreamHealthCheckRan     bool              `yaml:"upstream_health_check_ran"`
-	UpstreamHealthCheckPassed  bool              `yaml:"upstream_health_check_passed"`
-	UpstreamHealthCheckMessage string            `yaml:"upstream_health_check_message,omitempty"`
-	Namespaces                 []NamespaceResult `yaml:"namespaces"`
-	Resources                  []ResourceResult  `yaml:"resources"`
+	Passed                     bool              `yaml:"passed" json:"passed"`
+	ValidationMessage          string            `yaml:"validation_message,omitempty" json:"validation_message,omitempty"`
+	UpstreamHealthCheckRan     bool              `yaml:"upstream_health_check_ran" json:"upstream_health_check_ran"`
+	UpstreamHealthCheckPassed  bool              `yaml:"upstream_health_check_passed" json:"upstream_health_check_passed"`
+	UpstreamHealthCheckMessage string            `yaml:"upstream_health_check_message,omitempty" json:"upstream_health_check_message,omitempty"`
+	Namespaces                 []NamespaceResult `yaml:"namespaces" json:"namespaces"`
+	Resources                  []ResourceResult  `yaml:"resources" json:"resources"`
 }
