@@ -247,7 +247,7 @@ var (
 		"destroy-nico-prerequisites": destroy_nico_prerequisites.InitTask,
 		// destroy_nico_registry.InitTask located at tasks/dsx/destroy_nico_registry/lib.go:24:1,
 		"destroy-nico-registry": destroy_nico_registry.InitTask,
-		// destroy_nico_rest.InitTask located at tasks/dsx/destroy_nico_rest/lib.go:27:1,
+		// destroy_nico_rest.InitTask located at tasks/dsx/destroy_nico_rest/lib.go:28:1,
 		"destroy-nico-rest": destroy_nico_rest.InitTask,
 		// destroy_nico_site_agent.InitTask located at tasks/dsx/destroy_nico_site_agent/lib.go:24:1,
 		"destroy-nico-site-agent": destroy_nico_site_agent.InitTask,

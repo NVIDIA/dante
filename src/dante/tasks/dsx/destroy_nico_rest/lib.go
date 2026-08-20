@@ -10,6 +10,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rest/types"
 )
@@ -44,7 +45,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	forwardErr := client.StopRESTEndpointForwards()
-	kubernetesProxyErr := client.StopKubernetesStatusProxy()
+	kubernetesProxy := report_visualizer.NormalizeNICoKubernetesProxyConfig(t.workflowConf.Global.Visualizer.NICoK8sProxy)
+	kubernetesProxyErr := client.StopKubernetesStatusProxy(nico.KubernetesStatusProxyRequest{Port: kubernetesProxy.LocalPort})
 	result, destroyErr := client.DestroyREST(nico.DestroyRESTRequest{
 		Confirm: t.conf.Confirm != nil && *t.conf.Confirm, SourcePath: sourcePath,
 		WaitTimeoutSeconds: t.conf.WaitTimeoutSeconds,
