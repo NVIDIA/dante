@@ -6,6 +6,7 @@
 
   window.NICO_MOCK_DATA = {
     generatedAt: "2026-08-07T16:42:18Z",
+    kubernetesStatus: { enabled: true, available: true, complete: true, podsAvailable: true, error: "" },
     sites: [
       {
         id: siteId,
@@ -14,7 +15,7 @@
         description: "San Jose AI factory",
         status: "Registered",
         location: { city: "San Jose", region: "us-west", country: "US" },
-        capabilities: { infiniband: true, nvLink: true, dpf: true },
+        capabilities: { nativeNetworking: true, networkSecurityGroup: true, nvLinkPartition: true, flow: true, imageBasedOperatingSystem: true },
         machineStats: { total: 128, ready: 46, allocated: 71, provisioning: 8, attention: 3 },
         agentVersion: "1.8.0",
         lastSeenAt: "2026-08-07T16:41:54Z"
@@ -26,7 +27,7 @@
         description: "Dallas expansion site",
         status: "Registering",
         location: { city: "Dallas", region: "us-central", country: "US" },
-        capabilities: { infiniband: true, nvLink: false, dpf: true },
+        capabilities: { nativeNetworking: true, networkSecurityGroup: true, nvLinkPartition: false, flow: true, imageBasedOperatingSystem: true },
         machineStats: { total: 64, ready: 38, allocated: 20, provisioning: 4, attention: 2 },
         agentVersion: "1.8.0",
         lastSeenAt: "2026-08-07T16:41:31Z"
@@ -43,21 +44,25 @@
     ],
 
     instanceTypes: [
-      { id: "it-gb200-nvl72", siteId, name: "GB200-NVL72", status: "Registered", allocationStats: { total: 72, allocated: 49, available: 23 } },
-      { id: "it-hgx-h100-8g", siteId, name: "HGX-H100-8G", status: "Registered", allocationStats: { total: 40, allocated: 19, available: 21 } },
-      { id: "it-hgx-b200-8g", siteId, name: "HGX-B200-8G", status: "Registered", allocationStats: { total: 16, allocated: 3, available: 13 } }
+      { id: "it-gb200-nvl72", siteId, name: "GB200-NVL72", status: "Registered", allocationStats: { source: "api", assigned: 72, total: 49, used: 49, unused: 0, unusedUsable: 0, maxAllocatable: 23 } },
+      { id: "it-hgx-h100-8g", siteId, name: "HGX-H100-8G", status: "Registered", allocationStats: { source: "api", assigned: 40, total: 19, used: 19, unused: 0, unusedUsable: 0, maxAllocatable: 21 } },
+      { id: "it-hgx-b200-8g", siteId, name: "HGX-B200-8G", status: "Registered", allocationStats: { source: "api", assigned: 16, total: 3, used: 3, unused: 0, unusedUsable: 0, maxAllocatable: 13 } }
     ],
 
     machines: [
       {
         id: "machine-sjc01-r03-u18",
         controllerMachineId: "sjc01-r03-u18",
+        controllerMachineType: "x86_64",
+        hwSkuDeviceType: "gpu",
         siteId,
         instanceTypeId: "it-gb200-nvl72",
         instanceId: null,
         tenantId: null,
+        allocationStatus: "Unallocated",
+        isUsableByTenant: true,
         status: "Ready",
-        health: { status: "Healthy", alertCount: 0 },
+        health: { status: "Healthy", alertCount: 0, source: "aggregate-host-health", observedAt: "2026-08-07T16:42:00Z", successes: [], alerts: [] },
         placementInRack: { rackId: "rack-sjc01-r03", rackName: "R03", rackUnit: "U18" },
         metadata: { serialNumber: "NV-SJC-032118", bmcIp: "10.48.3.118", powerState: "On" },
         associatedDpuMachineIds: ["dpu-sjc01-r03-u18-a", "dpu-sjc01-r03-u18-b"],
@@ -66,12 +71,16 @@
       {
         id: "machine-sjc01-r02-u06",
         controllerMachineId: "sjc01-r02-u06",
+        controllerMachineType: "x86_64",
+        hwSkuDeviceType: "gpu",
         siteId,
         instanceTypeId: "it-gb200-nvl72",
         instanceId: "instance-inference-042",
         tenantId: "tenant-inference-prod",
-        status: "Allocated",
-        health: { status: "Healthy", alertCount: 0 },
+        allocationStatus: "Allocated",
+        isUsableByTenant: true,
+        status: "Ready",
+        health: { status: "Healthy", alertCount: 0, source: "aggregate-host-health", observedAt: "2026-08-07T16:41:57Z", successes: [], alerts: [] },
         placementInRack: { rackId: "rack-sjc01-r02", rackName: "R02", rackUnit: "U06" },
         metadata: { serialNumber: "NV-SJC-020906", bmcIp: "10.48.2.106", powerState: "On" },
         associatedDpuMachineIds: ["dpu-sjc01-r02-u06-a", "dpu-sjc01-r02-u06-b"],
@@ -80,12 +89,16 @@
       {
         id: "machine-sjc01-r04-u27",
         controllerMachineId: "sjc01-r04-u27",
+        controllerMachineType: "x86_64",
+        hwSkuDeviceType: "gpu",
         siteId,
         instanceTypeId: "it-hgx-h100-8g",
         instanceId: "instance-research-118",
         tenantId: "tenant-applied-research",
+        allocationStatus: "Allocated",
+        isUsableByTenant: true,
         status: "Provisioning",
-        health: { status: "Healthy", alertCount: 0 },
+        health: { status: "Healthy", alertCount: 0, source: "aggregate-host-health", observedAt: "2026-08-07T16:42:11Z", successes: [], alerts: [] },
         placementInRack: { rackId: "rack-sjc01-r04", rackName: "R04", rackUnit: "U27" },
         metadata: { serialNumber: "NV-SJC-041627", bmcIp: "10.48.4.127", powerState: "On" },
         associatedDpuMachineIds: ["dpu-sjc01-r04-u27"],
@@ -94,12 +107,16 @@
       {
         id: "machine-sjc01-r05-u11",
         controllerMachineId: "sjc01-r05-u11",
+        controllerMachineType: "x86_64",
+        hwSkuDeviceType: "gpu",
         siteId,
         instanceTypeId: "it-gb200-nvl72",
         instanceId: "instance-training-204",
         tenantId: "tenant-training-west",
+        allocationStatus: "Allocated",
+        isUsableByTenant: true,
         status: "Error",
-        health: { status: "Degraded", alertCount: 2, summary: "NVLink domain warning" },
+        health: { status: "Degraded", alertCount: 2, summary: "NVLink domain warning", source: "aggregate-host-health", observedAt: "2026-08-07T16:40:58Z", successes: [], alerts: [] },
         placementInRack: { rackId: "rack-sjc01-r05", rackName: "R05", rackUnit: "U11" },
         metadata: { serialNumber: "NV-SJC-051011", bmcIp: "10.48.5.111", powerState: "On" },
         associatedDpuMachineIds: ["dpu-sjc01-r05-u11-a", "dpu-sjc01-r05-u11-b"],
@@ -108,12 +125,16 @@
       {
         id: "machine-sjc01-r01-u31",
         controllerMachineId: "sjc01-r01-u31",
+        controllerMachineType: "x86_64",
+        hwSkuDeviceType: "gpu",
         siteId,
         instanceTypeId: "it-hgx-h100-8g",
         instanceId: "instance-vision-079",
         tenantId: "tenant-vision-platform",
-        status: "Allocated",
-        health: { status: "Healthy", alertCount: 0 },
+        allocationStatus: "Allocated",
+        isUsableByTenant: true,
+        status: "Ready",
+        health: { status: "Healthy", alertCount: 0, source: "aggregate-host-health", observedAt: "2026-08-07T16:41:50Z", successes: [], alerts: [] },
         placementInRack: { rackId: "rack-sjc01-r01", rackName: "R01", rackUnit: "U31" },
         metadata: { serialNumber: "NV-SJC-012031", bmcIp: "10.48.1.131", powerState: "On" },
         associatedDpuMachineIds: ["dpu-sjc01-r01-u31"],
@@ -122,12 +143,16 @@
       {
         id: "machine-sjc01-r06-u04",
         controllerMachineId: "sjc01-r06-u04",
+        controllerMachineType: "x86_64",
+        hwSkuDeviceType: "gpu",
         siteId,
         instanceTypeId: "it-hgx-b200-8g",
         instanceId: null,
         tenantId: null,
+        allocationStatus: "Unallocated",
+        isUsableByTenant: true,
         status: "Ready",
-        health: { status: "Healthy", alertCount: 0 },
+        health: { status: "Healthy", alertCount: 0, source: "aggregate-host-health", observedAt: "2026-08-07T16:41:46Z", successes: [], alerts: [] },
         placementInRack: { rackId: "rack-sjc01-r06", rackName: "R06", rackUnit: "U04" },
         metadata: { serialNumber: "NV-SJC-060304", bmcIp: "10.48.6.104", powerState: "On" },
         associatedDpuMachineIds: ["dpu-sjc01-r06-u04"],
@@ -170,10 +195,10 @@
     ],
 
     taskRuns: [
-      { id: "run-rack-validation-882", operationCode: "RackValidation", status: "Running", targetCount: 6, completedCount: 4, failedCount: 0, startedAt: "2026-08-07T16:29:05Z", requestedBy: "ahunnargikar@nvidia.com" },
-      { id: "run-fw-441", operationCode: "RackFirmwareUpdate", status: "Completed", targetCount: 2, completedCount: 2, failedCount: 0, startedAt: "2026-08-07T14:04:22Z", requestedBy: "platform-automation" },
-      { id: "run-bmc-rotation-219", operationCode: "CredentialRotation", status: "Completed", targetCount: 16, completedCount: 16, failedCount: 0, startedAt: "2026-08-07T16:07:00Z", requestedBy: "security-automation" },
-      { id: "run-dpu-reprovision-118", operationCode: "DPUReprovision", status: "Failed", targetCount: 1, completedCount: 0, failedCount: 1, startedAt: "2026-08-07T13:18:51Z", requestedBy: "site-operator" }
+      { id: "run-rack-validation-882", siteId, operationCode: "RackValidation", status: "Running", targetCount: 6, completedCount: 4, failedCount: 0, terminatedCount: 0, skippedCount: 0, startedAt: "2026-08-07T16:29:05Z", requestedBy: "ahunnargikar@nvidia.com" },
+      { id: "run-fw-441", siteId, operationCode: "RackFirmwareUpdate", status: "Completed", targetCount: 2, completedCount: 2, failedCount: 0, terminatedCount: 0, skippedCount: 0, startedAt: "2026-08-07T14:04:22Z", requestedBy: "platform-automation" },
+      { id: "run-bmc-rotation-219", siteId, operationCode: "CredentialRotation", status: "Completed", targetCount: 16, completedCount: 16, failedCount: 0, terminatedCount: 0, skippedCount: 0, startedAt: "2026-08-07T16:07:00Z", requestedBy: "security-automation" },
+      { id: "run-dpu-reprovision-118", siteId, operationCode: "DPUReprovision", status: "Failed", targetCount: 1, completedCount: 0, failedCount: 1, terminatedCount: 0, skippedCount: 0, startedAt: "2026-08-07T13:18:51Z", requestedBy: "site-operator" }
     ],
 
     kubernetesComponents: [
@@ -237,20 +262,20 @@
     ],
 
     repairs: [
-      { id: "repair-sjc-r05-u11", machineId: "machine-sjc01-r05-u11", instanceId: "instance-training-204", category: "Network", summary: "NVLink domain health degraded", status: "AwaitingRelease", owner: "training-west", openedAt: "2026-08-07T16:24:09Z" },
-      { id: "repair-sjc-r04-u09", machineId: "machine-sjc01-r04-u09", instanceId: null, category: "Hardware", summary: "DPU NIC firmware outside baseline", status: "Repairing", owner: "platform-ops", openedAt: "2026-08-07T12:47:33Z" }
+      { id: "repair-sjc-r05-u11", siteId, machineId: "machine-sjc01-r05-u11", instanceId: "instance-training-204", summary: "NVLink domain health degraded", healthStatus: "Degraded", alertCount: 1, observedAt: "2026-08-07T16:24:09Z" },
+      { id: "repair-sjc-r04-u09", siteId, machineId: "machine-sjc01-r04-u09", instanceId: null, summary: "DPU NIC firmware outside baseline", healthStatus: "Degraded", alertCount: 1, observedAt: "2026-08-07T12:47:33Z" }
     ],
 
     operatingSystems: [
-      { id: "os-ubuntu-2404", name: "Ubuntu 24.04 LTS", status: "Registered", siteCount: 2, ipxeTemplateId: "ipxe-ubuntu-2404" },
-      { id: "os-rhel-95", name: "Red Hat Enterprise Linux 9.5", status: "Registered", siteCount: 1, ipxeTemplateId: "ipxe-rhel-95" },
-      { id: "os-dgx-711", name: "DGX OS 7.1.1", status: "Validating", siteCount: 1, ipxeTemplateId: "ipxe-dgx-711" }
+      { id: "os-ubuntu-2404", siteIds: [siteId, "6c744cf1-a2d2-48f9-b030-3141c5a527ca"], name: "Ubuntu 24.04 LTS", status: "Registered", siteCount: 2, ipxeTemplateId: "ipxe-ubuntu-2404" },
+      { id: "os-rhel-95", siteIds: [siteId], name: "Red Hat Enterprise Linux 9.5", status: "Registered", siteCount: 1, ipxeTemplateId: "ipxe-rhel-95" },
+      { id: "os-dgx-711", siteIds: [siteId], name: "DGX OS 7.1.1", status: "Validating", siteCount: 1, ipxeTemplateId: "ipxe-dgx-711" }
     ],
 
     sshKeyGroups: [
-      { id: "sshg-platform", name: "platform-operators", keyCount: 7, status: "Registered", siteCount: 2 },
-      { id: "sshg-research", name: "research-admins", keyCount: 4, status: "Registered", siteCount: 1 },
-      { id: "sshg-breakfix", name: "break-fix", keyCount: 3, status: "Updating", siteCount: 1 }
+      { id: "sshg-platform", siteIds: [siteId, "6c744cf1-a2d2-48f9-b030-3141c5a527ca"], name: "platform-operators", keyCount: 7, status: "Registered", siteCount: 2 },
+      { id: "sshg-research", siteIds: [siteId], name: "research-admins", keyCount: 4, status: "Registered", siteCount: 1 },
+      { id: "sshg-breakfix", siteIds: [siteId], name: "break-fix", keyCount: 3, status: "Updating", siteCount: 1 }
     ],
 
     credentials: [
@@ -260,10 +285,10 @@
     ],
 
     activity: [
-      { id: "event-1", kind: "success", title: "Instance infer-gb200-042 reached BootCompleted", detail: "Inference Production · sjc01-r02-u06", occurredAt: "2026-08-07T16:40:18Z" },
-      { id: "event-2", kind: "info", title: "Allocation inference-gb200 registered", detail: "16 × GB200-NVL72 · inference-prod", occurredAt: "2026-08-07T16:31:10Z" },
-      { id: "event-3", kind: "warning", title: "Machine health degraded", detail: "sjc01-r05-u11 · NVLink domain warning", occurredAt: "2026-08-07T16:24:09Z" },
-      { id: "event-4", kind: "success", title: "BMC credential rotation completed", detail: "16 machines · rack R02", occurredAt: "2026-08-07T16:08:12Z" }
+      { id: "event-1", siteId, kind: "success", title: "Instance infer-gb200-042 reached BootCompleted", detail: "Inference Production · sjc01-r02-u06", occurredAt: "2026-08-07T16:40:18Z" },
+      { id: "event-2", siteId, kind: "info", title: "Allocation inference-gb200 registered", detail: "16 × GB200-NVL72 · inference-prod", occurredAt: "2026-08-07T16:31:10Z" },
+      { id: "event-3", siteId, kind: "warning", title: "Machine health degraded", detail: "sjc01-r05-u11 · NVLink domain warning", occurredAt: "2026-08-07T16:24:09Z" },
+      { id: "event-4", siteId, kind: "success", title: "BMC credential rotation completed", detail: "16 machines · rack R02", occurredAt: "2026-08-07T16:08:12Z" }
     ]
   };
 })();

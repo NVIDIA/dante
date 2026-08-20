@@ -8,6 +8,7 @@ type Config struct {
 	Confirm                   *bool  `yaml:"confirm" default:"false" helptext:"Required acknowledgement that the deterministic mock dataset may be removed"`
 	RequireAllDatabases       *bool  `yaml:"require_all_databases" default:"false" helptext:"Fail when any expected NICo domain database is absent instead of reporting it as skipped"`
 	Scenario                  string `yaml:"scenario" default:"large-ai-factory" helptext:"Single-segment identifier identifying the deterministic mock dataset"`
+	Organization              string `yaml:"organization" default:"test-org" helptext:"NICo organization used when the mock dataset was generated"`
 	Seed                      int    `yaml:"seed" default:"20260812" helptext:"Stable integer seed used to derive deterministic UUIDs"`
 	Sites                     int    `yaml:"sites" default:"2" helptext:"Number of sites used when the mock dataset was generated"`
 	Tenants                   int    `yaml:"tenants" default:"12" helptext:"Number of tenants used when the mock dataset was generated"`
@@ -29,7 +30,8 @@ type DatabaseResult struct {
 }
 
 type Result struct {
-	Scenario  string           `yaml:"scenario"`
-	Seed      int              `yaml:"seed"`
-	Databases []DatabaseResult `yaml:"databases"`
+	Scenario     string           `yaml:"scenario"`
+	Organization string           `yaml:"organization"`
+	Seed         int              `yaml:"seed"`
+	Databases    []DatabaseResult `yaml:"databases"`
 }
