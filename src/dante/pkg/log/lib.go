@@ -130,6 +130,8 @@ func formatActionMessage(stmt string, args []any) string {
 	return fmt.Sprintf("%s %s", stmt, strings.Join(pairs, " "))
 }
 
+// SetTaskContext selects the task that receives subsequent action logs. An
+// empty state clears task attribution for workflow-level messages.
 func SetTaskContext(state string, attempt int) {
 	setActionTask(state, attempt)
 }

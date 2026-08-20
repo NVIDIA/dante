@@ -113,12 +113,26 @@ fi
 
 // StopKubernetesStatusProxy stops only the process recorded in DANTE's owned
 // PID file and verifies its command line before sending a signal.
-func (c Client) StopKubernetesStatusProxy() error {
+func (c Client) StopKubernetesStatusProxy(req KubernetesStatusProxyRequest) error {
 	if !c.remote {
 		return fmt.Errorf("NICo Kubernetes status proxy cleanup requires a remote client")
 	}
-	script := `
-port=` + fmt.Sprint(defaultKubernetesStatusProxyPort) + `
+	if req.Port == 0 {
+		req.Port = defaultKubernetesStatusProxyPort
+	}
+	if req.Port < 1 || req.Port > 65535 {
+		return fmt.Errorf("NICo Kubernetes status proxy port must be between 1 and 65535")
+	}
+	script := kubernetesStatusProxyStopScript(req.Port)
+	if _, err := c.remoteScript(script, nil); err != nil {
+		return fmt.Errorf("stop NICo Kubernetes status proxy on remote host: %w", err)
+	}
+	return nil
+}
+
+func kubernetesStatusProxyStopScript(port int) string {
+	return `
+port=` + fmt.Sprint(port) + `
 pid_file=/tmp/dante-nico-kubernetes-status.pid
 [ -f "${pid_file}" ] || exit 0
 pid="$(cat "${pid_file}" 2>/dev/null || true)"
@@ -140,8 +154,4 @@ if kill -0 "${pid}" 2>/dev/null; then
 fi
 rm -f "${pid_file}"
 `
-	if _, err := c.remoteScript(script, nil); err != nil {
-		return fmt.Errorf("stop NICo Kubernetes status proxy on remote host: %w", err)
-	}
-	return nil
 }

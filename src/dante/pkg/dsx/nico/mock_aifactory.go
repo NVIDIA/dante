@@ -152,7 +152,7 @@ func normalizeMockAIFactoryRequest(req MockAIFactoryRequest) (MockAIFactoryResul
 
 func expectedMockDatabaseResults(req MockAIFactoryRequest, result MockAIFactoryResult) []MockDatabaseResult {
 	return []MockDatabaseResult{
-		{Name: "nico_rest", Status: "dry-run", Rows: 2 + result.Sites*2 + result.Tenants*2 + result.VPCs + result.Subnets + result.Allocations + result.Machines + result.Instances},
+		{Name: "nico_rest", Status: "dry-run", Rows: 4 + result.Sites + result.Tenants*2 + result.VPCs + result.Subnets + result.Allocations + result.Machines + result.Instances},
 		{Name: "nico_system_nico", Status: "dry-run", Rows: result.Tenants + result.Racks + result.Machines*2 + result.Instances + result.VPCs + result.Racks*(req.SwitchesPerRack+req.PowerShelvesPerRack)},
 		{Name: "flow", Status: "dry-run", Rows: result.Sites + result.Racks + (result.Machines+result.Racks*req.SwitchesPerRack)*2 + result.Tasks + result.Racks + 3},
 		{Name: "psm", Status: "dry-run", Rows: result.Racks * req.PowerShelvesPerRack * 2},
@@ -187,8 +187,26 @@ func parseDatabaseResults(output, prefix string) []MockDatabaseResult {
 func buildDestroyMockAIFactoryScript(req MockAIFactoryRequest, result MockAIFactoryResult) string {
 	var script strings.Builder
 	script.WriteString(`
-primary="$(kubectl get pods -n postgres -l application=spilo -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.labels.spilo-role}{"\n"}{end}' | awk '$2=="master"{print $1}' | head -1)"
-[ -n "${primary}" ] || { echo "PostgreSQL primary pod not found" >&2; exit 1; }
+cleanup_unavailable=""
+if ! command -v kubectl >/dev/null 2>&1 || ! kubectl cluster-info >/dev/null 2>&1; then
+  cleanup_unavailable="kubernetes unavailable"
+else
+  primary="$(kubectl get pods -n postgres -l application=spilo -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.labels.spilo-role}{"\n"}{end}' 2>/dev/null | awk '$2=="master"{print $1}' | head -1 || true)"
+  [ -n "${primary}" ] || cleanup_unavailable="PostgreSQL primary pod absent"
+fi
+if [ -n "${cleanup_unavailable}" ]; then
+`)
+	for _, database := range mockAIFactoryDatabases {
+		fmt.Fprintf(&script, "  echo \"DANTE_NICO_MOCK_DESTROY_DB_%s=skipped,0,${cleanup_unavailable}\"\n", database)
+	}
+	if req.RequireAllDatabases {
+		script.WriteString(`  echo "Mock cleanup requires all NICo databases, but ${cleanup_unavailable}" >&2
+  exit 1
+`)
+	} else {
+		script.WriteString("  exit 0\n")
+	}
+	script.WriteString(`fi
 missing=0
 database_exists() {
   kubectl exec -n postgres "${primary}" -- su postgres -c "psql -X -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname='$1'\"" | grep -qx 1
@@ -301,17 +319,37 @@ INSERT INTO infrastructure_provider (id, name, display_name, org, org_display_na
 VALUES (pg_temp.dante_uuid('%[1]s-provider'), '%[1]s-provider', 'Mock AI Factory Provider', 'test-org', 'Mock AI Factory', pg_temp.dante_uuid('%[1]s-user'))
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO site (id, name, display_name, description, org, infrastructure_provider_id,
-                  site_controller_version, site_agent_version, is_serial_console_enabled,
-                  is_infinity_enabled, status, created_by, location, contact, config)
-SELECT pg_temp.dante_uuid('%[1]s-site-'||s), '%[1]s-site-'||lpad(s::text,2,'0'),
-       'AI Factory Site '||s, 'Large-scale liquid-cooled GB200 training campus', 'test-org',
-       pg_temp.dante_uuid('%[1]s-provider'), '1.0.0', '1.0.0', true, true, 'Registered',
-       pg_temp.dante_uuid('%[1]s-user'),
-       jsonb_build_object('city', (ARRAY['Santa Clara','Dallas','Ashburn','Hillsboro'])[((s-1)%%4)+1], 'state','US','country','USA'),
-       '{"email":"noc@mock.example"}'::jsonb,
-       '{"network_security_group":true,"native_networking":true,"nvlink_partition":true,"flow":true,"image_based_operating_system":true}'::jsonb
-FROM generate_series(1,%[2]d) s ON CONFLICT (id) DO NOTHING;
+WITH anchor AS (
+    SELECT id FROM site WHERE config->>'dante_mock_scenario'='%[1]s'
+    UNION ALL
+    SELECT id FROM site WHERE org <> 'test-org'
+    LIMIT 1
+)
+UPDATE site
+SET org='test-org',
+    infrastructure_provider_id=pg_temp.dante_uuid('%[1]s-provider'),
+    config=CASE WHEN config->>'dante_mock_scenario'='%[1]s' THEN config ELSE
+      COALESCE(config, '{}'::jsonb) || jsonb_build_object(
+        'dante_mock_scenario','%[1]s',
+        'dante_original_org',org,
+        'dante_original_infrastructure_provider_id',infrastructure_provider_id::text)
+    END
+WHERE id=(SELECT id FROM anchor);
+
+CREATE OR REPLACE FUNCTION pg_temp.dante_site_id() RETURNS uuid
+LANGUAGE SQL STABLE AS $fn$
+  SELECT id FROM site WHERE config->>'dante_mock_scenario'='%[1]s' LIMIT 1
+$fn$;
+
+CREATE OR REPLACE FUNCTION pg_temp.dante_tenant_id() RETURNS uuid
+LANGUAGE SQL STABLE AS $fn$
+  SELECT id FROM tenant WHERE org='test-org' ORDER BY (name='test-org') DESC, name LIMIT 1
+$fn$;
+
+INSERT INTO tenant (id, name, display_name, org, org_display_name, created_by)
+VALUES (pg_temp.dante_uuid('%[1]s-ui-tenant'), 'test-org', 'Mock AI Factory Tenant',
+        'test-org', 'Mock AI Factory', pg_temp.dante_uuid('%[1]s-user'))
+ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO tenant (id, name, display_name, org, org_display_name, created_by)
 SELECT pg_temp.dante_uuid('%[1]s-tenant-'||t), '%[1]s-tenant-'||lpad(t::text,3,'0'),
@@ -331,9 +369,9 @@ INSERT INTO vpc (id, name, description, org, infrastructure_provider_id, tenant_
                  network_virtualization_type, controller_vpc_id, active_vni, labels, status,
                  is_missing_on_site, created_by, vni)
 SELECT pg_temp.dante_uuid('%[1]s-vpc-'||s||'-'||t||'-'||v),
-       'training-vpc-'||s||'-'||t||'-'||v, 'RoCE training fabric VPC', '%[1]s-tenant-org-'||t,
-       pg_temp.dante_uuid('%[1]s-provider'), pg_temp.dante_uuid('%[1]s-tenant-'||t),
-       pg_temp.dante_uuid('%[1]s-site-'||s), 'ETHERNET_VIRTUALIZER',
+       'training-vpc-'||s||'-'||t||'-'||v, 'RoCE training fabric VPC', 'test-org',
+       pg_temp.dante_uuid('%[1]s-provider'), pg_temp.dante_tenant_id(),
+       pg_temp.dante_site_id(), 'ETHERNET_VIRTUALIZER',
        pg_temp.dante_uuid('%[1]s-vpc-'||s||'-'||t||'-'||v), 10000+s*1000+t*10+v,
        jsonb_build_object('scenario','%[1]s','fabric','roce'), 'Ready', false,
        pg_temp.dante_uuid('%[1]s-user'), 10000+s*1000+t*10+v
@@ -345,8 +383,8 @@ INSERT INTO subnet (id, name, description, org, site_id, vpc_id, tenant_id,
                     prefix_length, mtu, status, is_missing_on_site, created_by)
 SELECT pg_temp.dante_uuid('%[1]s-subnet-'||s||'-'||t||'-'||v||'-'||n),
        'training-subnet-'||s||'-'||t||'-'||v||'-'||n, 'Lossless RoCE workload subnet',
-       '%[1]s-tenant-org-'||t, pg_temp.dante_uuid('%[1]s-site-'||s),
-       pg_temp.dante_uuid('%[1]s-vpc-'||s||'-'||t||'-'||v), pg_temp.dante_uuid('%[1]s-tenant-'||t),
+       'test-org', pg_temp.dante_site_id(),
+       pg_temp.dante_uuid('%[1]s-vpc-'||s||'-'||t||'-'||v), pg_temp.dante_tenant_id(),
        pg_temp.dante_uuid('%[1]s-subnet-'||s||'-'||t||'-'||v||'-'||n), 'DIRECT',
        ('10.'||(s%%250)||'.'||(((t*%[4]d+v+n)%%250))||'.0/24'),
        ('10.'||(s%%250)||'.'||(((t*%[4]d+v+n)%%250))||'.1'), 24, 9000, 'Ready', false,
@@ -358,7 +396,7 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO allocation (id, name, description, infrastructure_provider_id, tenant_id, site_id, status, created_by)
 SELECT pg_temp.dante_uuid('%[1]s-allocation-'||s||'-'||t), 'training-capacity-'||s||'-'||t,
        'Reserved GB200 training capacity', pg_temp.dante_uuid('%[1]s-provider'),
-       pg_temp.dante_uuid('%[1]s-tenant-'||t), pg_temp.dante_uuid('%[1]s-site-'||s),
+       pg_temp.dante_tenant_id(), pg_temp.dante_site_id(),
        'Registered', pg_temp.dante_uuid('%[1]s-user')
 FROM generate_series(1,%[2]d) s CROSS JOIN generate_series(1,%[3]d) t
 ON CONFLICT (id) DO NOTHING;
@@ -367,7 +405,7 @@ INSERT INTO instance_type (id, name, display_name, description, controller_machi
                            infrastructure_provider_id, site_id, labels, status, created_by, version)
 SELECT pg_temp.dante_uuid('%[1]s-instance-type-'||s), 'gb200-nvl72-'||s, 'GB200 NVL72',
        'Large-scale Grace Blackwell training node', 'GB200-NVL72', pg_temp.dante_uuid('%[1]s-provider'),
-       pg_temp.dante_uuid('%[1]s-site-'||s), jsonb_build_object('gpu','GB200','fabric','NVLink'),
+       pg_temp.dante_site_id(), jsonb_build_object('gpu','GB200','fabric','NVLink'),
        'Ready', pg_temp.dante_uuid('%[1]s-user'), '1.0.0'
 FROM generate_series(1,%[2]d) s ON CONFLICT (id) DO NOTHING;
 
@@ -375,9 +413,9 @@ INSERT INTO machine (id, infrastructure_provider_id, site_id, instance_type_id, 
                      controller_machine_type, hw_sku_device_type, vendor, product_name,
                      serial_number, is_in_maintenance, is_usable_by_tenant, is_network_degraded,
                      health, hostname, is_assigned, labels, status, is_missing_on_site)
-SELECT '%[1]s-host-'||lpad(m::text,6,'0'), pg_temp.dante_uuid('%[1]s-provider'),
-       pg_temp.dante_uuid('%[1]s-site-'||(((m-1)/(%[5]d*%[6]d))+1)),
-       pg_temp.dante_uuid('%[1]s-instance-type-'||(((m-1)/(%[5]d*%[6]d))+1)), '%[1]s-host-'||lpad(m::text,6,'0'),
+SELECT 'fm100hs'||lpad(to_hex(m),51,'0')||'0', pg_temp.dante_uuid('%[1]s-provider'),
+       pg_temp.dante_site_id(),
+       pg_temp.dante_uuid('%[1]s-instance-type-'||(((m-1)/(%[5]d*%[6]d))+1)), 'fm100hs'||lpad(to_hex(m),51,'0')||'0',
        'COMPUTE', 'GB200-NVL72', 'NVIDIA', 'DGX GB200', 'MOCKGB200-'||lpad(m::text,8,'0'),
        false, true, false, '{"overall":"healthy"}'::jsonb, 'gpu-'||lpad(m::text,6,'0'),
        (m <= %[7]d), jsonb_build_object('scenario','%[1]s','rack',(((m-1)/%[6]d)+1)::text, 'accelerator','GB200'),
@@ -389,11 +427,11 @@ INSERT INTO instance (id, name, description, tenant_id, infrastructure_provider_
                       always_boot_with_custom_ipxe, phone_home_enabled, auto_network, labels,
                       is_update_pending, status, power_status, is_missing_on_site, created_by)
 SELECT pg_temp.dante_uuid('%[1]s-instance-'||m), 'training-node-'||lpad(m::text,6,'0'),
-       'Distributed training worker', pg_temp.dante_uuid('%[1]s-tenant-'||(((m-1)%%%[3]d)+1)),
-       pg_temp.dante_uuid('%[1]s-provider'), pg_temp.dante_uuid('%[1]s-site-'||(((m-1)/(%[5]d*%[6]d))+1)),
+       'Distributed training worker', pg_temp.dante_tenant_id(),
+       pg_temp.dante_uuid('%[1]s-provider'), pg_temp.dante_site_id(),
        pg_temp.dante_uuid('%[1]s-instance-type-'||(((m-1)/(%[5]d*%[6]d))+1)),
        pg_temp.dante_uuid('%[1]s-vpc-'||(((m-1)/(%[5]d*%[6]d))+1)||'-'||(((m-1)%%%[3]d)+1)||'-1'),
-       '%[1]s-host-'||lpad(m::text,6,'0'), pg_temp.dante_uuid('%[1]s-instance-'||m),
+       'fm100hs'||lpad(to_hex(m),51,'0')||'0', pg_temp.dante_uuid('%[1]s-instance-'||m),
        'train-'||lpad(m::text,6,'0'), false, true, true,
        jsonb_build_object('scenario','%[1]s','workload','distributed-training'), false, 'Ready', 'BootCompleted', false,
        pg_temp.dante_uuid('%[1]s-user') FROM generate_series(1,%[7]d) m
@@ -404,7 +442,7 @@ COMMIT;`, req.Scenario, req.Sites, req.Tenants, req.VPCsPerTenantPerSite, req.Ra
 func mockCoreSQL(req MockAIFactoryRequest, result MockAIFactoryResult) string {
 	return mockSQLPreamble(req) + fmt.Sprintf(`
 INSERT INTO tenants (organization_id, version, organization_name, routing_profile_type)
-SELECT '%[1]s-tenant-org-'||t, 'V1-MOCK', 'AI Research Tenant '||t, 'default'
+SELECT '%[1]s-tenant-org-'||t, 'V1-T0', 'AI Research Tenant '||t, 'default'
 FROM generate_series(1,%[2]d) t ON CONFLICT (organization_id) DO NOTHING;
 
 INSERT INTO racks (id, config, controller_state, labels, name, description, rack_profile_id)
@@ -414,72 +452,84 @@ SELECT '%[1]s-rack-'||lpad(r::text,5,'0'), jsonb_build_object('profile','GB200-N
 FROM generate_series(1,%[3]d) r ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO machines (id, controller_state, labels, name, description, hw_sku, dpf, rack_id, slot_number, tray_index, update_complete)
-SELECT '%[1]s-host-'||lpad(m::text,6,'0'), '{"state":"ready"}'::jsonb,
+SELECT 'fm100hs'||lpad(to_hex(m),51,'0')||'0', '{"state":"ready"}'::jsonb,
        jsonb_build_object('scenario','%[1]s','accelerator','GB200'), 'GPU Compute Tray '||m,
-       'Dual Grace Blackwell compute tray', 'GB200-NVL72', '{"mode":"dpu","enabled":true}'::jsonb,
+       'Dual Grace Blackwell compute tray', 'GB200-NVL72', '{"enabled":true,"used_for_ingestion":false}'::jsonb,
        '%[1]s-rack-'||lpad((((m-1)/%[5]d)+1)::text,5,'0'), ((m-1)%%%[5]d)+1, ((m-1)%%%[5]d)+1, true
 FROM generate_series(1,%[6]d) m ON CONFLICT (id) DO NOTHING;
 
+INSERT INTO power_options (host_id)
+SELECT 'fm100hs'||lpad(to_hex(m),51,'0')||'0'
+FROM generate_series(1,%[6]d) m
+WHERE NOT EXISTS (
+    SELECT 1 FROM power_options existing
+    WHERE existing.host_id='fm100hs'||lpad(to_hex(m),51,'0')||'0'
+);
+
 INSERT INTO switches (id, name, config, status, controller_state, labels, description, rack_id, slot_number, tray_index, is_primary)
-SELECT '%[1]s-switch-'||lpad(sw::text,6,'0'), 'NVSwitch Tray '||sw,
-       jsonb_build_object('model','NVLink Switch Tray','firmware','25.08'), '{"health":"healthy"}'::jsonb,
+SELECT 'sw100nt'||lpad(to_hex(sw),51,'0')||'0', 'NVSwitch Tray '||sw,
+       jsonb_build_object('name','NVSwitch Tray '||sw,'enable_nmxc',false),
+       jsonb_build_object('switch_name','NVSwitch Tray '||sw,'power_state','on','health_status','ok'),
        '{"state":"ready"}'::jsonb, jsonb_build_object('scenario','%[1]s'), 'NVLink fabric switch tray',
        '%[1]s-rack-'||lpad((((sw-1)/%[10]d)+1)::text,5,'0'), ((sw-1)%%%[10]d)+1, ((sw-1)%%%[10]d)+1,
        (((sw-1)%%%[10]d)=0) FROM generate_series(1,%[3]d*%[10]d) sw ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO power_shelves (id, name, config, status, controller_state, labels, description, rack_id)
-SELECT '%[1]s-power-shelf-'||lpad(ps::text,6,'0'), 'Power Shelf '||ps,
-       jsonb_build_object('capacityKw',33,'redundancy','N+1'), '{"health":"healthy"}'::jsonb,
+SELECT 'ps100rt'||lpad(to_hex(ps),51,'0')||'0', 'Power Shelf '||ps,
+       jsonb_build_object('name','Power Shelf '||ps,'capacity',33000,'voltage',480),
+       jsonb_build_object('shelf_name','Power Shelf '||ps,'power_state','on','health_status','ok'),
        '{"state":"ready"}'::jsonb, jsonb_build_object('scenario','%[1]s'), 'Liquid-cooled rack power shelf',
        '%[1]s-rack-'||lpad((((ps-1)/%[11]d)+1)::text,5,'0')
 FROM generate_series(1,%[3]d*%[11]d) ps ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO vpcs (id, name, organization_id, version, vni, labels, description, status)
 SELECT pg_temp.dante_uuid('%[1]s-vpc-'||s||'-'||t||'-'||v), 'training-vpc-'||s||'-'||t||'-'||v,
-       '%[1]s-tenant-org-'||t, 'V1-MOCK', 10000+s*1000+t*10+v,
+       '%[1]s-tenant-org-'||t, 'V1-T0', 10000+s*1000+t*10+v,
        jsonb_build_object('scenario','%[1]s'), 'RoCE training fabric VPC', '{"state":"ready"}'::jsonb
 FROM generate_series(1,%[7]d) s CROSS JOIN generate_series(1,%[2]d) t
 CROSS JOIN generate_series(1,%[8]d) v ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO instances (id, machine_id, tenant_org, labels, name, description, hostname)
-SELECT pg_temp.dante_uuid('%[1]s-instance-'||m), '%[1]s-host-'||lpad(m::text,6,'0'),
+INSERT INTO instances (id, machine_id, network_config, nvlink_config, tenant_org, labels, name, description, hostname)
+SELECT pg_temp.dante_uuid('%[1]s-instance-'||m), 'fm100hs'||lpad(to_hex(m),51,'0')||'0',
+       '{"interfaces":[],"auto_config":null}'::jsonb, '{"gpu_configs":[]}'::jsonb,
        '%[1]s-tenant-org-'||(((m-1)%%%[2]d)+1), jsonb_build_object('scenario','%[1]s','workload','distributed-training'),
        'training-node-'||m, 'Mock large-model training worker', 'train-'||lpad(m::text,6,'0')
 FROM generate_series(1,%[9]d) m ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO machine_validation (id, machine_id, name, end_time, description, total, completed, state, duration_to_complete)
-SELECT pg_temp.dante_uuid('%[1]s-validation-'||m), '%[1]s-host-'||lpad(m::text,6,'0'),
+SELECT pg_temp.dante_uuid('%[1]s-validation-'||m), 'fm100hs'||lpad(to_hex(m),51,'0')||'0',
        'factory-acceptance', now() - ((m%%24)||' hours')::interval, 'GPU, DPU, NVLink and fabric validation',
        24, 24, 'Completed', 420 FROM generate_series(1,%[6]d) m ON CONFLICT (id) DO NOTHING;
 COMMIT;`, req.Scenario, req.Tenants, result.Racks, req.RacksPerSite, req.ComputeTraysPerRack, result.Machines, req.Sites, req.VPCsPerTenantPerSite, result.Instances, req.SwitchesPerRack, req.PowerShelvesPerRack)
 }
 
 func mockFlowSQL(req MockAIFactoryRequest, result MockAIFactoryResult) string {
+	totalPhases := (result.Racks + 7) / 8
 	return mockSQLPreamble(req) + fmt.Sprintf(`
 INSERT INTO nvldomain (id, name)
 SELECT pg_temp.dante_uuid('%[1]s-nvldomain-'||s), 'NVLink Domain Site '||s FROM generate_series(1,%[2]d) s
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO rack (id, name, manufacturer, serial_number, description, location, nvldomain_id, status, ingested_at, external_id)
+INSERT INTO rack (id, name, manufacturer, serial_number, description, location, nvldomain_id, status, ingested_at)
 SELECT pg_temp.dante_uuid('%[1]s-rack-'||r), 'GB200 Rack '||r, 'NVIDIA', 'MOCK-RACK-'||lpad(r::text,6,'0'),
        jsonb_build_object('profile','GB200-NVL72','cooling','liquid'), jsonb_build_object('row',((r-1)/8)+1,'position',((r-1)%%8)+1),
-       pg_temp.dante_uuid('%[1]s-nvldomain-'||(((r-1)/%[4]d)+1)), 'ingested', now(), '%[1]s-rack-'||lpad(r::text,5,'0')
+       pg_temp.dante_uuid('%[1]s-nvldomain-'||(((r-1)/%[4]d)+1)), 'ingested', now()
 FROM generate_series(1,%[3]d) r ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO component (id, name, type, manufacturer, model, serial_number, description,
-                       firmware_version, rack_id, slot_id, tray_index, external_id, ingested_at)
+                       firmware_version, rack_id, slot_id, tray_index, ingested_at)
 SELECT pg_temp.dante_uuid('%[1]s-component-'||m), 'Compute Tray '||m, 'Compute', 'NVIDIA', 'GB200 Compute Tray',
        'MOCK-COMPUTE-'||lpad(m::text,7,'0'), jsonb_build_object('gpus',2,'dpus',2,'scenario','%[1]s'),
        '1.4.2', pg_temp.dante_uuid('%[1]s-rack-'||(((m-1)/%[5]d)+1)), ((m-1)%%%[5]d)+1,
-       ((m-1)%%%[5]d)+1, '%[1]s-host-'||lpad(m::text,6,'0'), now()
+       ((m-1)%%%[5]d)+1, now()
 FROM generate_series(1,%[6]d) m ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO component (id, name, type, manufacturer, model, serial_number, description,
-                       firmware_version, rack_id, slot_id, tray_index, external_id, ingested_at)
+                       firmware_version, rack_id, slot_id, tray_index, ingested_at)
 SELECT pg_temp.dante_uuid('%[1]s-switch-component-'||sw), 'NVSwitch Tray '||sw, 'NVSwitch', 'NVIDIA', 'NVLink Switch Tray',
        'MOCK-SWITCH-'||lpad(sw::text,7,'0'), jsonb_build_object('ports',72,'scenario','%[1]s'),
        '25.08', pg_temp.dante_uuid('%[1]s-rack-'||(((sw-1)/%[8]d)+1)), ((sw-1)%%%[8]d)+1,
-       ((sw-1)%%%[8]d)+1, '%[1]s-switch-'||lpad(sw::text,6,'0'), now()
+       ((sw-1)%%%[8]d)+1, now()
 FROM generate_series(1,%[3]d*%[8]d) sw ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO bmc (mac_address, type, component_id, ip_address, "user", password)
@@ -510,12 +560,12 @@ VALUES (pg_temp.dante_uuid('%[1]s-operation-rule'), 'AI Factory Rolling Health C
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO operation_run (id, name, description, status, status_reason, status_message, selector, options,
-                           operation_template, operation_type, operation_code, started_at, finished_at)
+                           operation_template, operation_type, operation_code, total_phases, started_at, finished_at)
 VALUES (pg_temp.dante_uuid('%[1]s-operation-run'), 'Weekly AI Factory Health Sweep',
         'Completed rolling validation across every mock rack', 'completed', 'none', 'All rack waves completed',
         '{"kind":"all_racks"}'::jsonb, '{"maxConcurrency":8}'::jsonb,
         '{"operationType":"health_check","operationCode":"rack_health"}'::jsonb,
-        'health_check', 'rack_health', now() - interval '3 hours', now() - interval '1 hour')
+        'health_check', 'rack_health', %[9]d, now() - interval '3 hours', now() - interval '1 hour')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO operation_run_target (id, operation_run_id, rack_id, sequence_index, phase_index, status, message)
@@ -527,7 +577,7 @@ INSERT INTO task_schedule (id, name, spec_type, spec, timezone, operation_templa
 VALUES (pg_temp.dante_uuid('%[1]s-task-schedule'), '%[1]s-weekly-health-sweep', 'cron', '0 2 * * 0', 'UTC',
         '{"operationType":"health_check","operationCode":"rack_health"}'::jsonb, 'skip', false, now() - interval '7 days')
 ON CONFLICT (id) DO NOTHING;
-COMMIT;`, req.Scenario, req.Sites, result.Racks, req.RacksPerSite, req.ComputeTraysPerRack, result.Machines, result.Tasks, req.SwitchesPerRack)
+COMMIT;`, req.Scenario, req.Sites, result.Racks, req.RacksPerSite, req.ComputeTraysPerRack, result.Machines, result.Tasks, req.SwitchesPerRack, totalPhases)
 }
 
 func mockPSMSQL(req MockAIFactoryRequest, result MockAIFactoryResult) string {
@@ -579,7 +629,26 @@ WITH d AS (DELETE FROM vpc WHERE labels->>'scenario'='%[1]s' RETURNING 1) INSERT
 WITH d AS (DELETE FROM allocation WHERE id IN (SELECT pg_temp.dante_uuid('%[1]s-allocation-'||s||'-'||t) FROM generate_series(1,%[2]d) s CROSS JOIN generate_series(1,%[3]d) t) RETURNING 1) INSERT INTO dante_removed SELECT count(*) FROM d;
 WITH d AS (DELETE FROM tenant_account WHERE id IN (SELECT pg_temp.dante_uuid('%[1]s-account-'||t) FROM generate_series(1,%[3]d) t) RETURNING 1) INSERT INTO dante_removed SELECT count(*) FROM d;
 WITH d AS (DELETE FROM tenant WHERE id IN (SELECT pg_temp.dante_uuid('%[1]s-tenant-'||t) FROM generate_series(1,%[3]d) t) RETURNING 1) INSERT INTO dante_removed SELECT count(*) FROM d;
+WITH d AS (DELETE FROM tenant WHERE id=pg_temp.dante_uuid('%[1]s-ui-tenant') RETURNING 1) INSERT INTO dante_removed SELECT count(*) FROM d;
 WITH d AS (DELETE FROM site WHERE id IN (SELECT pg_temp.dante_uuid('%[1]s-site-'||s) FROM generate_series(1,%[2]d) s) RETURNING 1) INSERT INTO dante_removed SELECT count(*) FROM d;
+WITH d AS (
+  UPDATE machine AS m
+  SET infrastructure_provider_id=(s.config->>'dante_original_infrastructure_provider_id')::uuid
+  FROM site AS s
+  WHERE s.config->>'dante_mock_scenario'='%[1]s'
+    AND m.site_id=s.id
+    AND m.infrastructure_provider_id=pg_temp.dante_uuid('%[1]s-provider')
+    AND NULLIF(s.config->>'dante_original_infrastructure_provider_id','') IS NOT NULL
+  RETURNING 1
+) INSERT INTO dante_removed SELECT count(*) FROM d;
+WITH d AS (
+  UPDATE site
+  SET org=config->>'dante_original_org',
+      infrastructure_provider_id=(config->>'dante_original_infrastructure_provider_id')::uuid,
+      config=config-'dante_mock_scenario'-'dante_original_org'-'dante_original_infrastructure_provider_id'
+  WHERE config->>'dante_mock_scenario'='%[1]s'
+  RETURNING 1
+) INSERT INTO dante_removed SELECT count(*) FROM d;
 WITH d AS (DELETE FROM infrastructure_provider WHERE id=pg_temp.dante_uuid('%[1]s-provider') RETURNING 1) INSERT INTO dante_removed SELECT count(*) FROM d;
 WITH d AS (DELETE FROM "user" WHERE id=pg_temp.dante_uuid('%[1]s-user') RETURNING 1) INSERT INTO dante_removed SELECT count(*) FROM d;
 SELECT COALESCE(sum(count),0) FROM dante_removed;

@@ -240,13 +240,22 @@ if re.search(r'^  mat-0:\s*$', chart_content, flags=re.MULTILINE):
 
     old_bmc_fqdn = 'nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local'
     new_bmc_fqdn = 'nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local'
-    replace_guarded(
-        machine_a_tron_values,
-        f'  configureBmcProxyHost: "{old_bmc_fqdn}"',
-        f'  configureBmcProxyHost: "{new_bmc_fqdn}"',
-        'configureBmcProxyHost',
-    )
     content = machine_a_tron_values.read_text()
+    old_bmc_value = f'  configureBmcProxyHost: "{old_bmc_fqdn}"'
+    new_bmc_value = f'  configureBmcProxyHost: "{new_bmc_fqdn}"'
+    old_bmc_rooted_value = f'  configureBmcProxyHost: "{old_bmc_fqdn}."'
+    new_bmc_rooted_value = f'  configureBmcProxyHost: "{new_bmc_fqdn}."'
+    if new_bmc_value not in content and new_bmc_rooted_value not in content:
+        if old_bmc_rooted_value in content:
+            content = content.replace(old_bmc_rooted_value, new_bmc_rooted_value, 1)
+        else:
+            replace_guarded(
+                machine_a_tron_values,
+                old_bmc_value,
+                new_bmc_value,
+                'configureBmcProxyHost',
+            )
+            content = machine_a_tron_values.read_text()
     machine_a_tron_values.write_text(content.replace(old_bmc_fqdn, new_bmc_fqdn))
 
     installer_replacements = (
@@ -287,6 +296,34 @@ replace_guarded(
 )
 `
 
+const machineATronAbsoluteDNSPython = `# The compatibility pass may rename the
+# default Machine-a-Tron pod to mat-0, which also changes the BMC mock Service
+# name. Root whichever guarded hostname variant survived that pass.
+machine_a_tron_bmc_hosts = (
+    'nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local',
+    'nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local',
+)
+machine_a_tron_values = root / 'helm-prereqs/values/machine-a-tron.yaml'
+content = machine_a_tron_values.read_text()
+matched_hosts = [
+    host for host in machine_a_tron_bmc_hosts
+    if f'configureBmcProxyHost: "{host}"' in content
+    or f'configureBmcProxyHost: "{host}."' in content
+]
+if len(matched_hosts) != 1:
+    raise RuntimeError(
+        f'expected one recognized NICo machine-a-tron configureBmcProxyHost in '
+        f'{machine_a_tron_values}; found {len(matched_hosts)}'
+    )
+host = matched_hosts[0]
+content = content.replace(
+    f'configureBmcProxyHost: "{host}"',
+    f'configureBmcProxyHost: "{host}."',
+    1,
+)
+machine_a_tron_values.write_text(content)
+`
+
 func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) {
 	if req.SchedulableNodes < 1 || req.PostgresReplicas < 1 || req.VaultReplicas < 1 {
 		return LabConfigResult{}, fmt.Errorf("schedulable_nodes, postgres_replicas, and vault_replicas must be positive")
@@ -306,7 +343,6 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	if strings.TrimSpace(req.MetalLBInternalRange) == "" || strings.TrimSpace(req.MetalLBExternalRange) == "" {
 		return LabConfigResult{}, fmt.Errorf("metallb_internal_range and metallb_external_range are required")
 	}
-<<<<<<< HEAD
 	labAdminCIDR, labOOBCIDR, err := validateLabNetworks(
 		req.LabAdminCIDR,
 		req.LabOOBCIDR,
@@ -316,8 +352,6 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	if err != nil {
 		return LabConfigResult{}, err
 	}
-	script := fmt.Sprintf(`
-=======
 	script := buildPrepareLabConfigScript(req, source, output, siteName)
 	if _, err := c.run(script); err != nil {
 		return LabConfigResult{}, fmt.Errorf("prepare NICo lab configuration on remote host: %w", err)
@@ -326,6 +360,8 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 		SourcePath: output, SiteName: siteName,
 		MetalLBInternalRange: strings.TrimSpace(req.MetalLBInternalRange),
 		MetalLBExternalRange: strings.TrimSpace(req.MetalLBExternalRange),
+		LabAdminCIDR:         labAdminCIDR,
+		LabOOBCIDR:           labOOBCIDR,
 		SchedulableNodes:     req.SchedulableNodes,
 		PostgresReplicas:     req.PostgresReplicas, VaultReplicas: req.VaultReplicas,
 	}, nil
@@ -333,7 +369,6 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 
 func buildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName string) string {
 	return fmt.Sprintf(`
->>>>>>> 2a5a0096 (fix(nico): root lab service DNS names)
 source=%s
 output=%s
 [ -d "${source}/.git" ] || { echo "NICo lab configuration requires a git checkout: ${source}" >&2; exit 1; }
@@ -645,8 +680,6 @@ absolute_dns_replacements = {
     'helm-prereqs/values/machine-a-tron.yaml': {
         'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
             'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"',
-        'configureBmcProxyHost: "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local"':
-            'configureBmcProxyHost: "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local."',
     },
     'helm-prereqs/values/machine-a-tron-scale.yaml': {
         'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local:1079"':
@@ -748,27 +781,11 @@ PY
 cleanup=false
 `, shellQuote(source), shellQuote(output), strconv.FormatBool(req.ReplaceExisting),
 		shellQuote(siteName), shellQuote(strings.TrimSpace(req.MetalLBInternalRange)),
-<<<<<<< HEAD
-		shellQuote(strings.TrimSpace(req.MetalLBExternalRange)), shellQuote(labAdminCIDR),
-		shellQuote(labOOBCIDR), strconv.Itoa(req.SchedulableNodes),
+		shellQuote(strings.TrimSpace(req.MetalLBExternalRange)), shellQuote(strings.TrimSpace(req.LabAdminCIDR)),
+		shellQuote(strings.TrimSpace(req.LabOOBCIDR)), strconv.Itoa(req.SchedulableNodes),
 		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas),
 		nicoCoreDatacenterASNCompatibilityPython+"\n"+
 			nicoCoreInsecureDiscoveryCompatibilityPython+"\n"+
-			machineATronCompatibilityPython)
-	if _, err := c.run(script); err != nil {
-		return LabConfigResult{}, fmt.Errorf("prepare NICo lab configuration on remote host: %w", err)
-	}
-	return LabConfigResult{
-		SourcePath: output, SiteName: siteName,
-		MetalLBInternalRange: strings.TrimSpace(req.MetalLBInternalRange),
-		MetalLBExternalRange: strings.TrimSpace(req.MetalLBExternalRange),
-		LabAdminCIDR:         labAdminCIDR,
-		LabOOBCIDR:           labOOBCIDR,
-		SchedulableNodes:     req.SchedulableNodes,
-		PostgresReplicas:     req.PostgresReplicas, VaultReplicas: req.VaultReplicas,
-	}, nil
-=======
-		shellQuote(strings.TrimSpace(req.MetalLBExternalRange)), strconv.Itoa(req.SchedulableNodes),
-		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas))
->>>>>>> 2a5a0096 (fix(nico): root lab service DNS names)
+			machineATronCompatibilityPython+"\n"+
+			machineATronAbsoluteDNSPython)
 }
