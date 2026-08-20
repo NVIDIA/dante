@@ -44,6 +44,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		Confirm:                   t.conf.Confirm != nil && *t.conf.Confirm,
 		RequireAllDatabases:       t.conf.RequireAllDatabases != nil && *t.conf.RequireAllDatabases,
 		Scenario:                  t.conf.Scenario,
+		Organization:              t.conf.Organization,
 		Seed:                      t.conf.Seed,
 		Sites:                     t.conf.Sites,
 		Tenants:                   t.conf.Tenants,
@@ -67,6 +68,6 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		})
 		log.Notice("NICo mock database cleanup", "database", database.Name, "status", database.Status, "rows", database.Rows)
 	}
-	r.DestroyMockAifactoryData = &types.Result{Scenario: result.Scenario, Seed: result.Seed, Databases: dbResults}
+	r.DestroyMockAifactoryData = &types.Result{Scenario: result.Scenario, Organization: result.Organization, Seed: result.Seed, Databases: dbResults}
 	return r, nil
 }

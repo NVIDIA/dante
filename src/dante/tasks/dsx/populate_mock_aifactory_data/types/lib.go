@@ -8,6 +8,7 @@ type Config struct {
 	Confirm                   *bool  `yaml:"confirm" default:"false" helptext:"Required acknowledgement that the target is an isolated demo environment and may be modified"`
 	RequireAllDatabases       *bool  `yaml:"require_all_databases" default:"true" helptext:"Fail when any expected NICo domain database is absent instead of reporting it as skipped"`
 	Scenario                  string `yaml:"scenario" default:"large-ai-factory" helptext:"Single-segment identifier used to label the deterministic mock dataset"`
+	Organization              string `yaml:"organization" default:"test-org" helptext:"NICo organization that owns and can list the REST fixtures"`
 	Seed                      int    `yaml:"seed" default:"20260812" helptext:"Stable integer seed used to derive deterministic UUIDs"`
 	Sites                     int    `yaml:"sites" default:"2" helptext:"Number of geographically distinct NICo sites"`
 	Tenants                   int    `yaml:"tenants" default:"12" helptext:"Number of tenant organizations"`
@@ -29,16 +30,17 @@ type DatabaseResult struct {
 }
 
 type Result struct {
-	Scenario    string           `yaml:"scenario"`
-	Seed        int              `yaml:"seed"`
-	Databases   []DatabaseResult `yaml:"databases"`
-	Sites       int              `yaml:"sites"`
-	Tenants     int              `yaml:"tenants"`
-	Racks       int              `yaml:"racks"`
-	Machines    int              `yaml:"machines"`
-	Instances   int              `yaml:"instances"`
-	VPCs        int              `yaml:"vpcs"`
-	Subnets     int              `yaml:"subnets"`
-	Allocations int              `yaml:"allocations"`
-	Tasks       int              `yaml:"tasks"`
+	Scenario     string           `yaml:"scenario"`
+	Organization string           `yaml:"organization"`
+	Seed         int              `yaml:"seed"`
+	Databases    []DatabaseResult `yaml:"databases"`
+	Sites        int              `yaml:"sites"`
+	Tenants      int              `yaml:"tenants"`
+	Racks        int              `yaml:"racks"`
+	Machines     int              `yaml:"machines"`
+	Instances    int              `yaml:"instances"`
+	VPCs         int              `yaml:"vpcs"`
+	Subnets      int              `yaml:"subnets"`
+	Allocations  int              `yaml:"allocations"`
+	Tasks        int              `yaml:"tasks"`
 }

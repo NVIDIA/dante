@@ -17,7 +17,7 @@ SPDX-License-Identifier: Apache-2.0
       href="https://webassets.nvidia.com/kaizen-ui-foundations/1.7.0/components.css"
     />
     <link rel="stylesheet" href="./v2.css" />
-    <title>NICo Control Plane — Kaizen UI Mock</title>
+    <title>NICo Control Plane</title>
     <style>
       :root {
         --nico-green: #76b900;
@@ -323,192 +323,40 @@ SPDX-License-Identifier: Apache-2.0
           <kbd>⌘ K</kbd>
         </label>
         <div class="top-actions">
-          <div class="environment-pill"><span class="live-dot"></span>Production</div>
+          <div class="environment-pill"><span class="live-dot"></span>Loading…</div>
           <button class="top-icon-button" id="theme-toggle" aria-label="Toggle theme"><svg class="icon"><use href="#i-sun"/></svg></button>
           <button class="top-icon-button" aria-label="Help"><svg class="icon"><use href="#i-help"/></svg></button>
           <button class="top-icon-button" aria-label="Notifications"><svg class="icon"><use href="#i-bell"/></svg></button>
-          <div class="avatar" aria-label="User AH">AH</div>
+          <div class="avatar" aria-label="User">—</div>
         </div>
       </header>
 
       <div class="workspace">
-        <aside class="sidebar">
+        <aside class="sidebar" aria-label="NICo navigation">
           <div class="site-card">
-            <div class="site-label">Active site</div>
-            <div class="site-select-row">
-              <svg class="icon"><use href="#i-network"/></svg>
-              <select class="site-select" aria-label="Active site">
-                <option>sjc-01 · San Jose</option>
-                <option>dfw-02 · Dallas</option>
-                <option>iad-01 · Ashburn</option>
-              </select>
-            </div>
-            <div class="site-meta"><span class="live-dot"></span>Healthy · synced 24s ago</div>
+            <div class="site-label">Inventory scope</div>
+            <div class="site-meta">Loading live NICo sites…</div>
           </div>
-
-          <div class="nav-section-label">Operate</div>
-          <button class="nav-item active" data-view="overview">
-            <svg class="icon"><use href="#i-grid"/></svg><span class="label">Overview</span>
-          </button>
-          <button class="nav-item" data-view="machines">
-            <svg class="icon"><use href="#i-server"/></svg><span class="label">Infrastructure</span><span class="nav-badge">128</span>
-          </button>
-          <div class="subnav">
-            <button class="nav-item" data-view="machines"><span class="label">Machines</span><span class="nav-badge">128</span></button>
-            <button class="nav-item" data-view="placeholder" data-title="Racks & fabrics"><span class="label">Racks & fabrics</span></button>
-            <button class="nav-item" data-view="placeholder" data-title="Allocations"><span class="label">Allocations</span><span class="nav-badge">26</span></button>
-          </div>
-          <button class="nav-item" data-view="tenants">
-            <svg class="icon"><use href="#i-users"/></svg><span class="label">Tenants</span><span class="nav-badge">12</span>
-          </button>
-
-          <div class="nav-section-label">Configure</div>
-          <button class="nav-item" data-view="placeholder" data-title="Network fabric">
-            <svg class="icon"><use href="#i-network"/></svg><span class="label">Network fabric</span>
-          </button>
-          <div class="subnav">
-            <button class="nav-item" data-view="placeholder" data-title="VPCs"><span class="label">VPCs</span><span class="nav-badge">18</span></button>
-            <button class="nav-item" data-view="placeholder" data-title="Subnets"><span class="label">Subnets</span><span class="nav-badge">42</span></button>
-            <button class="nav-item" data-view="placeholder" data-title="NVLink partitions"><span class="label">NVLink partitions</span><span class="nav-badge">8</span></button>
-          </div>
-          <button class="nav-item" data-view="activity">
-            <svg class="icon"><use href="#i-activity"/></svg><span class="label">Activity</span><span class="nav-badge">7</span>
-          </button>
-          <button class="nav-item" data-view="placeholder" data-title="Settings">
-            <svg class="icon"><use href="#i-settings"/></svg><span class="label">Settings</span>
-          </button>
-
-          <div class="sidebar-footer">NICo REST API v1.8.0<br/>Site agent connected</div>
         </aside>
-
         <main class="main" id="main-content">
-          <section id="overview-view" class="page active">
-            <div class="breadcrumb"><span>NICo</span><svg class="icon icon-sm"><use href="#i-chevron"/></svg><span>Overview</span></div>
+          <section class="page active">
+            <div class="breadcrumb"><span>NICo</span></div>
             <div class="page-head">
               <div>
-                <h1 class="page-title">Site overview</h1>
-                <p class="page-description">Operational health, capacity, and recent lifecycle activity for <strong>sjc-01</strong>.</p>
-              </div>
-              <div class="page-actions">
-                <button class="button button-ghost"><svg class="icon icon-sm"><use href="#i-refresh"/></svg>Refresh</button>
-                <button class="button button-primary"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Register machines</button>
+                <h1 class="page-title">Loading NICo inventory</h1>
+                <p class="page-description">Collecting live business resources and Kubernetes workload status.</p>
               </div>
             </div>
-
-            <div class="notice">
-              <svg class="icon icon-sm"><use href="#i-check"/></svg>
-              <span><strong>All control-plane services are healthy.</strong> Core, REST, Flow, Temporal, and site agent are reporting normally.</span>
-              <span class="notice-time">Updated 24 seconds ago</span>
-            </div>
-
-            <div class="metric-grid">
-              <article class="metric-card">
-                <div class="metric-top"><span>Total machines</span><span class="metric-icon"><svg class="icon"><use href="#i-server"/></svg></span></div>
-                <div class="metric-value">128</div><div class="metric-foot"><span class="up">↑ 8</span> this month</div>
-              </article>
-              <article class="metric-card">
-                <div class="metric-top"><span>Available</span><span class="metric-icon success"><svg class="icon"><use href="#i-check"/></svg></span></div>
-                <div class="metric-value">46</div><div class="metric-foot">35.9% of fleet</div>
-              </article>
-              <article class="metric-card">
-                <div class="metric-top"><span>Allocated</span><span class="metric-icon"><svg class="icon"><use href="#i-users"/></svg></span></div>
-                <div class="metric-value">71</div><div class="metric-foot">Across 12 tenants</div>
-              </article>
-              <article class="metric-card">
-                <div class="metric-top"><span>Provisioning</span><span class="metric-icon warning"><svg class="icon"><use href="#i-refresh"/></svg></span></div>
-                <div class="metric-value">8</div><div class="metric-foot">Median 11m 42s</div>
-              </article>
-              <article class="metric-card">
-                <div class="metric-top"><span>Needs attention</span><span class="metric-icon danger"><svg class="icon"><use href="#i-alert"/></svg></span></div>
-                <div class="metric-value">3</div><div class="metric-foot">2 health · 1 network</div>
-              </article>
-            </div>
-
-            <div class="overview-grid">
-              <section class="panel">
-                <div class="panel-head">
-                  <h2 class="panel-title">Fleet health <span class="panel-subtitle">128 machines across 6 racks</span></h2>
-                  <button class="text-link" data-jump="machines">View machine inventory</button>
-                </div>
-                <div class="rack-map" id="rack-map"></div>
-                <div class="health-legend">
-                  <span class="legend-item"><span class="legend-dot"></span>Allocated</span>
-                  <span class="legend-item"><span class="legend-dot available"></span>Available</span>
-                  <span class="legend-item"><span class="legend-dot warning"></span>Provisioning</span>
-                  <span class="legend-item"><span class="legend-dot error"></span>Attention</span>
-                </div>
-              </section>
-
-              <section class="panel">
-                <div class="panel-head">
-                  <h2 class="panel-title">Recent activity</h2>
-                  <button class="text-link" data-jump="activity">View all</button>
-                </div>
-                <ul class="activity-list">
-                  <li class="activity-item"><span class="activity-icon"><svg class="icon icon-sm"><use href="#i-check"/></svg></span><div><div class="activity-title">Instance <strong>train-gb200-042</strong> is ready</div><div class="activity-meta">Tenant: applied-research · sjc01-r03-u18</div></div><span class="activity-time">2m</span></li>
-                  <li class="activity-item"><span class="activity-icon"><svg class="icon icon-sm"><use href="#i-plus"/></svg></span><div><div class="activity-title">Allocation <strong>alloc-8f31</strong> created</div><div class="activity-meta">8× GB200 · Tenant: inference-prod</div></div><span class="activity-time">11m</span></li>
-                  <li class="activity-item"><span class="activity-icon warning"><svg class="icon icon-sm"><use href="#i-alert"/></svg></span><div><div class="activity-title">Machine health degraded</div><div class="activity-meta">sjc01-r05-u11 · NVLink domain warning</div></div><span class="activity-time">18m</span></li>
-                  <li class="activity-item"><span class="activity-icon"><svg class="icon icon-sm"><use href="#i-shield"/></svg></span><div><div class="activity-title">BMC credential rotation completed</div><div class="activity-meta">16 machines · Rack sjc01-r02</div></div><span class="activity-time">34m</span></li>
-                </ul>
-              </section>
-            </div>
-
-            <section class="panel" id="inventory-panel">
-              <div class="panel-head">
-                <h2 class="panel-title">Machine inventory <span class="panel-subtitle">Live site inventory</span></h2>
-                <button class="text-link" data-jump="machines">Open full inventory</button>
-              </div>
-              <div class="table-toolbar">
-                <div class="filter-row">
-                  <label class="input-wrap"><svg class="icon icon-sm"><use href="#i-search"/></svg><input id="machine-search" class="input" placeholder="Filter machines" /></label>
-                  <select id="status-filter" class="select" aria-label="Filter status"><option value="all">All statuses</option><option>Available</option><option>Allocated</option><option>Provisioning</option><option>Attention</option></select>
-                </div>
-                <button class="button"><svg class="icon icon-sm"><use href="#i-settings"/></svg>Columns</button>
-              </div>
-              <div class="table-wrap">
-                <table aria-label="Machine inventory">
-                  <thead><tr><th>Machine</th><th>Status</th><th>SKU</th><th>Tenant / allocation</th><th>Rack / unit</th><th>Management IP</th><th>Last seen</th></tr></thead>
-                  <tbody id="machine-tbody"></tbody>
-                </table>
-              </div>
-              <div class="table-footer"><span id="machine-count">Showing 6 of 128 machines</span><div class="pagination"><button class="page-button active">1</button><button class="page-button">2</button><button class="page-button">3</button><span>…</span><button class="page-button">22</button></div></div>
-            </section>
+            <div class="notice"><span>No fixture data is shown while live collections load.</span></div>
           </section>
-
-          <section id="machines-view" class="page simple-view"></section>
-          <section id="tenants-view" class="page simple-view"></section>
-          <section id="activity-view" class="page simple-view"></section>
-          <section id="placeholder-view" class="page simple-view"></section>
         </main>
       </div>
     </div>
 
     <div class="drawer-backdrop" id="drawer-backdrop"></div>
-    <aside class="drawer" id="machine-drawer" aria-label="Machine detail" aria-hidden="true">
-      <div class="drawer-head">
-        <div><div class="drawer-eyebrow">Machine details</div><h2 class="drawer-title" id="drawer-title">sjc01-r03-u18</h2></div>
-        <button class="close-button" id="drawer-close" aria-label="Close details"><svg class="icon"><use href="#i-close"/></svg></button>
-      </div>
-      <div class="drawer-body">
-        <div class="detail-status">
-          <span class="badge success" id="drawer-status">Available</span>
-          <div class="detail-actions"><button class="button"><svg class="icon icon-sm"><use href="#i-terminal"/></svg>Console</button><button class="button"><svg class="icon icon-sm"><use href="#i-power"/></svg>Power</button></div>
-        </div>
-        <section class="detail-section"><h3>Identity & placement</h3><dl class="kv-grid" id="drawer-identity"></dl></section>
-        <section class="detail-section">
-          <h3>Health</h3>
-          <div class="health-row"><span class="health-label">BMC / Redfish</span><div class="health-track"><div class="health-fill" style="width:100%"></div></div><span class="health-value">Healthy</span></div>
-          <div class="health-row"><span class="health-label">Compute</span><div class="health-track"><div class="health-fill" style="width:100%"></div></div><span class="health-value">Healthy</span></div>
-          <div class="health-row"><span class="health-label">DPU fabric</span><div class="health-track"><div class="health-fill" style="width:94%"></div></div><span class="health-value">Healthy</span></div>
-          <div class="health-row"><span class="health-label">NVLink domain</span><div class="health-track"><div class="health-fill" style="width:98%"></div></div><span class="health-value">Healthy</span></div>
-        </section>
-        <section class="detail-section"><h3>Security & attestation</h3><dl class="kv-grid"><div class="kv"><dt>Machine identity</dt><dd><span class="badge success">SPIFFE verified</span></dd></div><div class="kv"><dt>Measured boot</dt><dd><span class="badge success">Trusted</span></dd></div><div class="kv"><dt>BMC credentials</dt><dd>Rotated 2 days ago</dd></div><div class="kv"><dt>Firmware policy</dt><dd>gb200-prod-v4</dd></div></dl></section>
-        <section class="detail-section"><h3>Recent lifecycle events</h3><ul class="activity-list" style="padding:0"><li class="activity-item"><span class="activity-icon"><svg class="icon icon-sm"><use href="#i-check"/></svg></span><div><div class="activity-title">Validation suite passed</div><div class="activity-meta">17 checks · 42 seconds</div></div><span class="activity-time">8m</span></li><li class="activity-item"><span class="activity-icon"><svg class="icon icon-sm"><use href="#i-refresh"/></svg></span><div><div class="activity-title">Inventory reconciled</div><div class="activity-meta">DPU and BMC metadata refreshed</div></div><span class="activity-time">12m</span></li></ul></section>
-      </div>
-    </aside>
+    <aside class="drawer" id="machine-drawer" aria-label="Resource detail" aria-hidden="true"></aside>
 
     <script src="./config.js"></script>
-    <script src="./mock-data.js"></script>
     <script src="./api/nico-client.js"></script>
     <script src="./api/kubernetes-status-client.js"></script>
     <script src="./adapters/view-models.js"></script>
