@@ -111,6 +111,24 @@ func TestLogging(t *testing.T) {
 	assert.Equal(t, func3Logs[1].Message, "error from nested func 3 depth=3 attempt=0 task=task-1")
 }
 
+func TestSetTaskContextEmptyClearsCurrentTask(t *testing.T) {
+	resetActionLogsForTest()
+	defer resetActionLogsForTest()
+
+	SetTaskContext("completed-task", 1)
+	SetTaskContext("", 0)
+
+	task, attempt := GetTaskContext()
+	assert.Equal(t, task, "")
+	assert.Equal(t, attempt, 0)
+
+	Error("workflow-level failure")
+	var report map[string]TaskLog
+	assert.NilError(t, json.Unmarshal([]byte(GetReport()), &report))
+	completedTask := report["completed-task"]
+	assert.Equal(t, len(completedTask.ActionLog), 0)
+}
+
 func TestTaskLinksAreMirroredGlobally(t *testing.T) {
 	resetActionLogsForTest()
 	defer resetActionLogsForTest()

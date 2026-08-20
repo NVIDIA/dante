@@ -4,6 +4,7 @@
 package nico
 
 import (
+	"encoding/base32"
 	"strings"
 	"testing"
 
@@ -60,7 +61,62 @@ func TestBuildMockAIFactoryScriptCoversDomainDatabasesOnly(t *testing.T) {
 	assert.Assert(t, strings.Contains(script, "/app/nsm nsm.nico.nico-pg-cluster.credentials"))
 	assert.Assert(t, strings.Contains(script, "--host "+nicoPostgresServiceDNS+" --port 5432"))
 	assert.Assert(t, strings.Contains(script, "'rack',(((m-1)/18)+1)::text"))
+	assert.Assert(t, strings.Contains(script, "status, ingested_at)"))
+	assert.Assert(t, !strings.Contains(script, "status, ingested_at, external_id)"))
+	assert.Assert(t, strings.Contains(script, "firmware_version, rack_id, slot_id, tray_index, ingested_at)"))
 	assert.Assert(t, strings.Contains(script, "ON CONFLICT (id) DO UPDATE SET labels=EXCLUDED.labels"))
+	assert.Assert(t, !strings.Contains(script, "INSERT INTO site"))
+	assert.Assert(t, strings.Contains(script, "config->>'dante_mock_scenario'='large-ai-factory'"))
+	assert.Assert(t, strings.Contains(script, "CREATE OR REPLACE FUNCTION pg_temp.dante_site_id()"))
+	assert.Assert(t, strings.Contains(script, "CREATE OR REPLACE FUNCTION pg_temp.dante_tenant_id()"))
+	assert.Assert(t, strings.Contains(script, "'test-org', 'Mock AI Factory Tenant'"))
+	assert.Assert(t, strings.Contains(script, "dante_uuid('large-ai-factory-ui-tenant')"))
+	assert.Assert(t, strings.Contains(script, "'RoCE training fabric VPC', 'test-org'"))
+	assert.Assert(t, strings.Contains(script, "'Distributed training worker', pg_temp.dante_tenant_id()"))
+	assert.Assert(t, strings.Contains(script, "operation_type, operation_code, total_phases, started_at"))
+	assert.Assert(t, strings.Contains(script, "'health_check', 'rack_health', 2, now()"))
+	assert.Assert(t, strings.Contains(script, "'fm100hs'||lpad(to_hex(m),51,'0')||'0'"))
+	assert.Assert(t, !strings.Contains(script, "large-ai-factory-host-"))
+	assert.Assert(t, strings.Contains(script, "'sw100nt'||lpad(to_hex(sw),51,'0')||'0'"))
+	assert.Assert(t, !strings.Contains(script, "'large-ai-factory-switch-'||sw"))
+	assert.Assert(t, strings.Contains(script, "jsonb_build_object('name','NVSwitch Tray '||sw,'enable_nmxc',false)"))
+	assert.Assert(t, strings.Contains(script, "'ps100rt'||lpad(to_hex(ps),51,'0')||'0'"))
+	assert.Assert(t, !strings.Contains(script, "large-ai-factory-power-shelf-"))
+	assert.Assert(t, strings.Contains(script, "jsonb_build_object('name','Power Shelf '||ps,'capacity',33000,'voltage',480)"))
+	assert.Assert(t, strings.Contains(script, `'{"enabled":true,"used_for_ingestion":false}'::jsonb`))
+	assert.Assert(t, !strings.Contains(script, `"mode":"dpu"`))
+	assert.Assert(t, strings.Contains(script, "INSERT INTO power_options (host_id)"))
+	assert.Assert(t, strings.Contains(script, `'{"interfaces":[],"auto_config":null}'::jsonb`))
+	assert.Assert(t, strings.Contains(script, `'{"gpu_configs":[]}'::jsonb`))
+	assert.Assert(t, strings.Contains(script, "'V1-T0'"))
+	assert.Assert(t, !strings.Contains(script, "V1-MOCK"))
+}
+
+func TestMockMachineIDEncoding(t *testing.T) {
+	hardwareID := strings.Repeat("0", 50) + "10"
+	machineID := "fm100hs" + hardwareID
+	decoded, err := base32.HexEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(hardwareID))
+	assert.NilError(t, err)
+	assert.Equal(t, len(machineID), 59)
+	assert.Equal(t, len(decoded), 32)
+}
+
+func TestMockSwitchIDEncoding(t *testing.T) {
+	hardwareID := strings.Repeat("0", 50) + "10"
+	switchID := "sw100nt" + hardwareID
+	decoded, err := base32.HexEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(hardwareID))
+	assert.NilError(t, err)
+	assert.Equal(t, len(switchID), 59)
+	assert.Equal(t, len(decoded), 32)
+}
+
+func TestMockPowerShelfIDEncoding(t *testing.T) {
+	hardwareID := strings.Repeat("0", 50) + "10"
+	powerShelfID := "ps100rt" + hardwareID
+	decoded, err := base32.HexEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(hardwareID))
+	assert.NilError(t, err)
+	assert.Equal(t, len(powerShelfID), 59)
+	assert.Equal(t, len(decoded), 32)
 }
 
 func TestParseMockDatabaseResults(t *testing.T) {
@@ -91,6 +147,25 @@ func TestBuildDestroyMockAIFactoryScriptCoversDomainDatabasesOnly(t *testing.T) 
 	assert.Assert(t, !strings.Contains(strings.ToLower(script), "temporal_visibility"))
 	assert.Assert(t, strings.Contains(script, "DELETE FROM instance"))
 	assert.Assert(t, strings.Contains(script, "DELETE FROM nvswitch"))
+	assert.Assert(t, strings.Contains(script, "DELETE FROM site WHERE id IN"))
+	assert.Assert(t, strings.Contains(script, "UPDATE machine AS m"))
+	assert.Assert(t, strings.Contains(script, "m.infrastructure_provider_id=pg_temp.dante_uuid('"+req.Scenario+"-provider')"))
+	assert.Assert(t, strings.Contains(script, "infrastructure_provider_id=(config->>'dante_original_infrastructure_provider_id')::uuid"))
+	assert.Assert(t, strings.Contains(script, "config=config-'dante_mock_scenario'-'dante_original_org'-'dante_original_infrastructure_provider_id'"))
+	assert.Assert(t, strings.Contains(script, "! command -v kubectl"))
+	assert.Assert(t, strings.Contains(script, "DANTE_NICO_MOCK_DESTROY_DB_nico_rest=skipped,0,${cleanup_unavailable}"))
+	assert.Assert(t, strings.Index(script, "! command -v kubectl") < strings.Index(script, `primary="$(kubectl get pods`))
+	assert.Assert(t, strings.Contains(script, "exit 0"))
+}
+
+func TestBuildDestroyMockAIFactoryScriptRequiresClusterWhenAllDatabasesRequired(t *testing.T) {
+	req := validMockRequest()
+	req.RequireAllDatabases = true
+	result, err := normalizeMockAIFactoryRequest(req)
+	assert.NilError(t, err)
+	script := buildDestroyMockAIFactoryScript(req, result)
+	assert.Assert(t, strings.Contains(script, "Mock cleanup requires all NICo databases"))
+	assert.Assert(t, strings.Contains(script, "exit 1"))
 }
 
 func TestParseDestroyMockDatabaseResults(t *testing.T) {

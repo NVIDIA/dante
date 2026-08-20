@@ -296,7 +296,7 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 		return BuildImagesResult{}, err
 	}
 	makeArgs := buildImagesMakeArgs(req, architecture)
-	script := renderBuildImagesScript(req, root, builderName, registryEndpoint, timeout, makeArgs)
+	script := renderBuildImagesScript(req, root, builderName, registryEndpoint, timeout, architecture, makeArgs)
 	if _, err := c.run(script); err != nil {
 		return BuildImagesResult{}, fmt.Errorf("build and publish NICo images on remote host: %w", err)
 	}
@@ -316,12 +316,12 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	}, nil
 }
 
-func renderBuildImagesScript(req BuildImagesRequest, root, builderName, registryEndpoint string, timeout int, makeArgs []string) string {
-	buildCommands := renderBuildImagesCommands(req, root, builderName, registryEndpoint, makeArgs)
+func renderBuildImagesScript(req BuildImagesRequest, root, builderName, registryEndpoint string, timeout int, architecture string, makeArgs []string) string {
+	buildCommands := renderBuildImagesCommands(req, root, builderName, registryEndpoint, architecture, makeArgs)
 	return fmt.Sprintf("timeout %ds bash -c %s\n", timeout, shellQuote(buildCommands))
 }
 
-func renderBuildImagesCommands(req BuildImagesRequest, root, builderName, registryEndpoint string, makeArgs []string) string {
+func renderBuildImagesCommands(req BuildImagesRequest, root, builderName, registryEndpoint, architecture string, makeArgs []string) string {
 	machineATronPreflight := ""
 	machineATronBuild := ""
 	if req.IncludeMachineATron {
@@ -330,7 +330,7 @@ func renderBuildImagesCommands(req BuildImagesRequest, root, builderName, regist
 		image := req.Registry + "/machine-a-tron:" + req.Tag
 		machineATronPreflight = fmt.Sprintf("[ -f %s ] || { echo %s >&2; exit 1; }\n",
 			shellQuote(dockerfilePath), shellQuote("machine-a-tron Dockerfile not found: "+dockerfilePath))
-		machineATronBuild = shellJoin(machineATronBuildArgs(builderName, dockerfile, image)) + "\n"
+		machineATronBuild = shellJoin(machineATronBuildArgs(builderName, dockerfile, image, architecture)) + "\n"
 	}
 	return fmt.Sprintf(`set -euo pipefail
 root=%s
@@ -364,11 +364,11 @@ func buildImagesMakeArgs(req BuildImagesRequest, architecture string) []string {
 	return append(makeArgs, fmt.Sprintf("CREATE_CORE_ALIAS=%t", req.CreateCoreAlias))
 }
 
-func machineATronBuildArgs(builderName, dockerfile, image string) []string {
+func machineATronBuildArgs(builderName, dockerfile, image, architecture string) []string {
 	return []string{
 		"docker", "buildx", "build",
 		"--builder", builderName,
-		"--platform", "linux/amd64",
+		"--platform", "linux/" + architecture,
 		"--file", dockerfile,
 		"--push",
 		"--tag", image,

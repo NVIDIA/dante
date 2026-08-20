@@ -49,7 +49,7 @@ var (
 )
 
 func setActionTask(task string, attempt int) {
-	if task == "" || task == " " {
+	if task == " " {
 		return
 	}
 	actionMu.Lock()
@@ -60,6 +60,9 @@ func setActionTask(task string, attempt int) {
 	// Segment logs by the attempt number
 	// For now, append all logs to an ever-growing ActionLog
 	currentAttempt = attempt
+	if task == "" {
+		return
+	}
 
 	if _, exists := taskMap[task]; !exists {
 		taskMap[task] = TaskLog{

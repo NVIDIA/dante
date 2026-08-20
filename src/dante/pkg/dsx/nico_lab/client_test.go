@@ -353,7 +353,8 @@ kubectl wait --for=condition=Ready certificate/"${RELEASE}-certificate" -n "$MAT
 kubectl logs -n ${MAT_NAMESPACE} deploy/${RELEASE}
 `), 0o700))
 
-	python := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\n" + machineATronCompatibilityPython
+	python := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\n" +
+		machineATronCompatibilityPython + "\n" + machineATronAbsoluteDNSPython
 	for range 2 {
 		output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
 		assert.NilError(t, err, string(output))
@@ -364,7 +365,7 @@ kubectl logs -n ${MAT_NAMESPACE} deploy/${RELEASE}
 	values := string(valuesContent)
 	assert.Assert(t, strings.Contains(values, "pods:\n  mat-0:"))
 	assert.Assert(t, strings.Contains(values,
-		`configureBmcProxyHost: "nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local"`))
+		`configureBmcProxyHost: "nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local."`))
 	assert.Assert(t, !strings.Contains(values, "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local"))
 
 	installerContent, err := os.ReadFile(installer)
@@ -428,7 +429,9 @@ func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 		`'helm-prereqs/values/machine-a-tron-multipod.yaml': {`,
 		`'helm/charts/nico-machine-a-tron/values.yaml': {`,
 		`'nicoApiUrl: "https://nico-api.nico-system.svc.cluster.local.:1079"'`,
-		`'configureBmcProxyHost: "nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local."'`,
+		`'nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local'`,
+		`'nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local'`,
+		`f'configureBmcProxyHost: "{host}."'`,
 		`'BMC_MOCK_FQDN="${BMC_MOCK_SVC}.${MAT_NAMESPACE}.svc.cluster.local."'`,
 		`'address: "nico-rest-site-manager.nico-rest.svc.cluster.local.:8100"'`,
 		`'host: "nico-pg-cluster.postgres.svc.cluster.local."'`,
@@ -520,8 +523,8 @@ func TestBuildImagesDryRunIncludesMachineATron(t *testing.T) {
 	})
 	assert.NilError(t, err)
 	assert.Assert(t, slices.Contains(result.Images, "machine-a-tron"))
-	assert.DeepEqual(t, machineATronBuildArgs("dante-nico-test", "crates/machine-a-tron/Dockerfile", "spark:5000/nico/machine-a-tron:test"), []string{
-		"docker", "buildx", "build", "--builder", "dante-nico-test", "--platform", "linux/amd64",
+	assert.DeepEqual(t, machineATronBuildArgs("dante-nico-test", "crates/machine-a-tron/Dockerfile", "spark:5000/nico/machine-a-tron:test", "arm64"), []string{
+		"docker", "buildx", "build", "--builder", "dante-nico-test", "--platform", "linux/arm64",
 		"--file", "crates/machine-a-tron/Dockerfile", "--push", "--tag", "spark:5000/nico/machine-a-tron:test", ".",
 	})
 }
@@ -531,9 +534,9 @@ func TestRenderBuildImagesScriptIncludesMachineATronInsideSharedTimeout(t *testi
 		Registry: "spark:5000/nico", Tag: "test", Target: "images",
 		RegistryInsecure: true, IncludeMachineATron: true,
 	}
-	script := renderBuildImagesScript(req, "/srv/nico/infra-controller", "dante-nico-test", "spark:5000", 7200,
+	script := renderBuildImagesScript(req, "/srv/nico/infra-controller", "dante-nico-test", "spark:5000", 7200, "arm64",
 		buildImagesMakeArgs(req, "arm64"))
-	commands := renderBuildImagesCommands(req, "/srv/nico/infra-controller", "dante-nico-test", "spark:5000",
+	commands := renderBuildImagesCommands(req, "/srv/nico/infra-controller", "dante-nico-test", "spark:5000", "arm64",
 		buildImagesMakeArgs(req, "arm64"))
 	command := exec.Command("bash", "-n")
 	command.Stdin = strings.NewReader(commands)
@@ -542,7 +545,7 @@ func TestRenderBuildImagesScriptIncludesMachineATronInsideSharedTimeout(t *testi
 	assert.Assert(t, strings.HasPrefix(script, "timeout 7200s bash -c "))
 	assert.Assert(t, strings.Contains(commands, "/srv/nico/infra-controller/crates/machine-a-tron/Dockerfile"))
 	makeIndex := strings.Index(commands, "make ")
-	machineATronIndex := strings.Index(commands, "linux/amd64")
+	machineATronIndex := strings.Index(commands, "linux/arm64")
 	assert.Assert(t, makeIndex >= 0)
 	assert.Assert(t, machineATronIndex > makeIndex)
 }
@@ -551,7 +554,7 @@ func TestRenderBuildImagesScriptOmitsMachineATronWhenDisabled(t *testing.T) {
 	req := BuildImagesRequest{
 		Registry: "spark:5000/nico", Tag: "test", Target: "images", IncludeMachineATron: false,
 	}
-	script := renderBuildImagesScript(req, "/srv/nico", "dante-nico-test", "spark:5000", 7200,
+	script := renderBuildImagesScript(req, "/srv/nico", "dante-nico-test", "spark:5000", 7200, "amd64",
 		buildImagesMakeArgs(req, "amd64"))
 	assert.Assert(t, !strings.Contains(script, "machine-a-tron"))
 }
