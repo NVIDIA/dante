@@ -1,0 +1,96 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package nico
+
+import (
+	"encoding/base64"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
+	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
+)
+
+// OpenAPIContract is the deployed NICo revision's REST API contract.
+type OpenAPIContract struct {
+	Document []byte
+	Path     string
+	Revision string
+}
+
+// LoadOpenAPIContract reads the canonical REST specification from the NICo
+// checkout used by the deployment. It does not use DANTE's generated mock
+// fixtures.
+func (c Client) LoadOpenAPIContract(sourcePath, specPath string) (OpenAPIContract, error) {
+	if dante_exec.DefaultExecMode == "dry-run" {
+		return OpenAPIContract{Document: []byte(dryRunOpenAPIContract), Path: "dry-run/rest-api/openapi/spec.yaml", Revision: "dry-run"}, nil
+	}
+	sourcePath = strings.TrimSpace(sourcePath)
+	if sourcePath == "" {
+		return OpenAPIContract{}, fmt.Errorf("NICo OpenAPI contract requires the deployed source path")
+	}
+	if strings.TrimSpace(specPath) == "" {
+		specPath = "rest-api/openapi/spec.yaml"
+	}
+	if c.remote {
+		return c.loadRemoteOpenAPIContract(sourcePath, specPath)
+	}
+	resolved := specPath
+	if !filepath.IsAbs(resolved) {
+		resolved = filepath.Join(sourcePath, resolved)
+	}
+	document, err := os.ReadFile(resolved)
+	if err != nil {
+		return OpenAPIContract{}, fmt.Errorf("read deployed NICo OpenAPI contract: %w", err)
+	}
+	return OpenAPIContract{Document: document, Path: resolved, Revision: "local-checkout"}, nil
+}
+
+func (c Client) loadRemoteOpenAPIContract(sourcePath, specPath string) (OpenAPIContract, error) {
+	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
+		return OpenAPIContract{}, err
+	}
+	resolved := specPath
+	if !path.IsAbs(resolved) {
+		resolved = path.Join(path.Clean(sourcePath), resolved)
+	}
+	script := fmt.Sprintf(`set -euo pipefail
+[ -f %s ] || { echo %s >&2; exit 1; }
+git -C %s rev-parse HEAD
+base64 < %s
+`, shellQuote(resolved), shellQuote("NICo OpenAPI specification not found: "+resolved), shellQuote(sourcePath), shellQuote(resolved))
+	output, err := dante_ssh.RunScript(c.sshClient, script)
+	if err != nil {
+		return OpenAPIContract{}, fmt.Errorf("read deployed NICo OpenAPI contract: %w", err)
+	}
+	lines := strings.SplitN(strings.TrimSpace(string(output)), "\n", 2)
+	if len(lines) != 2 {
+		return OpenAPIContract{}, fmt.Errorf("read deployed NICo OpenAPI contract: missing revision or document")
+	}
+	document, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(lines[1], "\n", ""))
+	if err != nil {
+		return OpenAPIContract{}, fmt.Errorf("decode deployed NICo OpenAPI contract: %w", err)
+	}
+	return OpenAPIContract{Document: document, Path: resolved, Revision: strings.TrimSpace(lines[0])}, nil
+}
+
+const dryRunOpenAPIContract = `openapi: 3.1.0
+paths:
+  /v2/org/{org}/nico/site: {get: {}}
+  /v2/org/{org}/nico/tenant/current: {get: {}}
+  /v2/org/{org}/nico/vpc: {get: {}}
+  /v2/org/{org}/nico/instance/type: {get: {}}
+  /v2/org/{org}/nico/machine: {get: {}}
+  /v2/org/{org}/nico/operating-system: {get: {}}
+  /v2/org/{org}/nico/allocation: {post: {}}
+  /v2/org/{org}/nico/allocation/{id}: {get: {}, delete: {}}
+  /v2/org/{org}/nico/instance: {post: {}}
+  /v2/org/{org}/nico/instance/{id}: {get: {}, delete: {}}
+  /v2/org/{org}/nico/machine/{id}/power: {patch: {}}
+  /v2/org/{org}/nico/task/{id}: {get: {}}
+  /v2/org/{org}/nico/task/run/{id}: {get: {}}
+`

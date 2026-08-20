@@ -15,7 +15,7 @@ The generated workspace contains exactly these three workflow YAML files:
 
 | File | Workflow | Purpose |
 |---|---|---|
-| `dante-deploy-nico-microk8s-spark.yaml` | `deploy-nico-microk8s-spark` | Build and deploy NICo plus a persistent 10-instance Machine-a-Tron fleet, OpenAPI, diagnose, validate, analyze, and export kubeconfig |
+| `dante-deploy-nico-microk8s-spark.yaml` | `deploy-nico-microk8s-spark` | Build and deploy NICo plus a persistent 10-instance Machine-a-Tron fleet, run authenticated REST lifecycle validation, diagnose, analyze, and export kubeconfig |
 | `dante-destroy-nico-microk8s-spark.yaml` | `destroy-nico-microk8s-spark` | Remove NICo workloads, source trees, scoped images, the MicroK8s snap, and local registry data, then analyze |
 | `dante-nico-microk8s-spark.yaml` | `deploy-and-destroy-nico-microk8s-spark` | Run the complete deploy-and-destroy lifecycle |
 
@@ -263,12 +263,18 @@ telemetry, listening ports, and MicroK8s inventory are separated into
 Best-effort collection failures are listed in
 `analysis/system/archive-warnings.txt` without discarding the other files.
 
-The Visualizer Analysis tab and `analysis/run-summary.json` also retain the
+The Visualizer Analysis tab, `analysis/run-summary.json`, and
+`analysis/nico-lifecycle-evidence.json` also retain the
 deployed infra-controller source revision, Kubernetes version, every Helm
 release and revision, runtime container image and image ID, selected
 configuration-file SHA-256 hashes, and the namespace and exact-component
 readiness evidence produced by `validate-nico`. This makes a partial deployment
 traceable to the failing component without relying only on aggregate counts.
+The lifecycle evidence records authenticated operations, resource identifiers,
+associated task and task-run identifiers, ordered state transitions, terminal
+states, deletion convergence, and explicit capability skip reasons. The Spark
+Machine-a-Tron profile is classified as API-orchestration evidence and is never
+reported as physical-machine certification.
 
 The deploy and combined workflows run `export-nico-kubeconfig`. Its protected
 output is:

@@ -139,7 +139,10 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertRegex(combined, r"(?m)^  diagnose-nico:\n    run_when: always$")
             self.assertIn("  deploy-nico-openapi:\n", combined)
             self.assertIn("    - deploy-nico-rest\n    - deploy-nico-openapi\n    - deploy-nico-flow", combined)
-            self.assertIn("    - validate-nico\n    - destroy-nico-openapi\n", combined)
+            self.assertIn(
+                "    - validate-nico\n    - validate-nico-api\n    - destroy-nico-openapi\n",
+                combined,
+            )
             self.assertIn("  populate-mock-aifactory-data:\n    # This combined template", combined)
             self.assertIn(
                 "    - deploy-nico-site-agent\n"

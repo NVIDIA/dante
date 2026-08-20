@@ -14,6 +14,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
 	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
+	validate_api_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_api/types"
 	"gotest.tools/v3/assert"
 )
 
@@ -110,12 +111,22 @@ func TestRenderHTMLIncludesDetailedInventoryAndReadinessEvidence(t *testing.T) {
 				Desired: 3, Ready: 2, Passed: false, Message: "ready replicas 2/3; observed generation 5/5",
 			}},
 		},
+		APIValidation: &validate_api_types.Result{Lifecycle: &validate_api_types.LifecycleResult{
+			EnvironmentType: "simulator", Authenticated: true, Certification: "api-orchestration", Passed: true, MachineCount: 10,
+			Operations: []validate_api_types.LifecycleOperationResult{{
+				Name: "create-instance", Method: "POST", Path: "/v2/org/test-org/nico/instance", StatusCode: 201,
+				ResourceID: "instance-1", TaskRunID: "run-1", ActualTerminal: "Ready", Passed: true,
+				Transitions: []validate_api_types.LifecycleTransition{{State: "Pending", ObservedAt: "2026-08-20T00:00:00Z"}, {State: "Ready", ObservedAt: "2026-08-20T00:00:05Z"}},
+			}},
+			Skipped: []validate_api_types.LifecycleSkip{{Operation: "physical-certification", Reason: "Machine-a-Tron is a simulator"}},
+		}},
 	}
 	page := renderHTML(summary)
 	for _, expected := range []string{
 		"v1.32.9", "acbfdb7f", "nico-1.2.3", "registry/nico:acbfdb7f", "sha256:1234",
 		"/srv/nico/values.yaml", "abcdef", "NICo PostgreSQL", "nico-pg-cluster",
 		"ready replicas 2/3; observed generation 5/5", "database unavailable",
+		"api-orchestration", "create-instance", "instance-1", "run-1", "Pending @", "Machine-a-Tron is a simulator",
 	} {
 		assert.Assert(t, strings.Contains(page, expected), "analysis HTML missing %q", expected)
 	}

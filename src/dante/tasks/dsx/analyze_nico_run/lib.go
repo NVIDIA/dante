@@ -20,6 +20,7 @@ import (
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run/types"
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
 	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
+	validate_api_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_api/types"
 )
 
 const (
@@ -70,6 +71,7 @@ type runSummary struct {
 	Tasks           []taskSummary                  `json:"tasks"`
 	Inventory       *diagnose_types.Result         `json:"inventory,omitempty"`
 	Readiness       *validate_types.Result         `json:"readiness,omitempty"`
+	APIValidation   *validate_api_types.Result     `json:"api_validation,omitempty"`
 	SystemSnapshot  *nico_lab.SystemSnapshotResult `json:"system_snapshot,omitempty"`
 	Findings        []string                       `json:"findings"`
 }
@@ -135,6 +137,13 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 
 	summaryJSON := filepath.Join(analysisDir, "run-summary.json")
 	summaryHTML := filepath.Join(analysisDir, "run-summary.html")
+	lifecycleEvidence := ""
+	if summary.APIValidation != nil && summary.APIValidation.Lifecycle != nil {
+		lifecycleEvidence = filepath.Join(analysisDir, "nico-lifecycle-evidence.json")
+		if err := writeJSON(lifecycleEvidence, summary.APIValidation.Lifecycle); err != nil {
+			return r, err
+		}
+	}
 	manifestPath := filepath.Join(analysisDir, "manifest.json")
 	if err := writeJSON(summaryJSON, summary); err != nil {
 		return r, err
@@ -155,6 +164,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		SystemDirectory: systemDir, SystemArtifactCount: countFiles(systemDir),
 		TaskCount: summary.TaskCount, SuccessCount: summary.SuccessCount, FailureCount: summary.FailureCount,
 		SkippedCount: summary.SkippedCount, TotalDurationMS: summary.TotalDurationMS,
+		LifecycleEvidenceJSON: lifecycleEvidence,
 	}
 	log.Notice("NICo lifecycle analysis is ready", "analysis_dir", analysisDir, "tasks", summary.TaskCount)
 	return r, nil
@@ -198,9 +208,9 @@ func (t Task) buildSummary(r tasks.WorkflowResults) (runSummary, error) {
 		title = "NICo Full Lifecycle Run Analysis"
 	}
 	summary := runSummary{
-		SchemaVersion: "1.1", Title: title, Workflow: t.workflowConf.WorkflowName,
+		SchemaVersion: "1.2", Title: title, Workflow: t.workflowConf.WorkflowName,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Tasks: make([]taskSummary, 0),
-		Inventory: r.DiagnoseNico, Readiness: r.ValidateNico,
+		Inventory: r.DiagnoseNico, Readiness: r.ValidateNico, APIValidation: r.ValidateNicoApi,
 	}
 	for _, invocation := range t.workflowConf.Workflows[t.workflowConf.WorkflowName] {
 		if invocation.Name == TaskName {
@@ -346,6 +356,13 @@ func deriveFindings(summary runSummary) []string {
 		}
 		findings = append(findings, finding)
 	}
+	if summary.APIValidation != nil && summary.APIValidation.Lifecycle != nil {
+		lifecycle := summary.APIValidation.Lifecycle
+		findings = append(findings, fmt.Sprintf(
+			"Authenticated NICo lifecycle: %s; environment: %s; certification: %s; operations: %d; skipped with reasons: %d.",
+			statusText(lifecycle.Passed), lifecycle.EnvironmentType, lifecycle.Certification,
+			len(lifecycle.Operations), len(lifecycle.Skipped)))
+	}
 	return findings
 }
 
@@ -376,6 +393,7 @@ func renderHTML(summary runSummary) string {
 	}
 	inventory := renderInventory(summary.Inventory)
 	readiness := renderReadiness(summary.Readiness)
+	lifecycle := renderLifecycle(summary.APIValidation)
 	return fmt.Sprintf(`<!doctype html><html><head><meta charset="utf-8"><title>%s</title><style>
 :root{color-scheme:light;font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;color:#1f2937;background:#f8fafc}
 body{margin:0;padding:28px}.wrap{max-width:1500px;margin:auto}.cards{display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:12px;margin:20px 0}
@@ -385,11 +403,41 @@ table{border-collapse:collapse;width:100%%;font-size:13px}th,td{border-bottom:1p
 .status{font-weight:700;text-transform:uppercase;font-size:11px}code{font-size:12px}dl{display:grid;grid-template-columns:180px 1fr;gap:8px}dt{font-weight:700}dd{margin:0}
 </style></head><body><div class="wrap"><h1>%s</h1><p>Workflow <code>%s</code> · generated %s</p>
 <div class="cards"><div class="card"><div class="label">Tasks</div><div class="value">%d</div></div><div class="card"><div class="label">Succeeded</div><div class="value success">%d</div></div><div class="card"><div class="label">Failed</div><div class="value failed">%d</div></div><div class="card"><div class="label">Skipped</div><div class="value skipped">%d</div></div><div class="card"><div class="label">Recorded task time</div><div class="value">%s</div></div></div>
-<section><h2>Run summary</h2><ul>%s</ul></section><section><h2>NICo workload inventory</h2>%s</section><section><h2>NICo exact readiness</h2>%s</section><section><h2>Task timings and status</h2><div class="table-scroll"><table><thead><tr><th>#</th><th>Task</th><th>Phase</th><th>Status</th><th>Duration</th><th>Warnings</th><th>Errors</th><th>Log-derived highlights</th></tr></thead><tbody>%s</tbody></table></div></section><section><h2>Remote system snapshot</h2>%s</section>
+<section><h2>Run summary</h2><ul>%s</ul></section><section><h2>NICo workload inventory</h2>%s</section><section><h2>NICo exact readiness</h2>%s</section><section><h2>Authenticated NICo lifecycle</h2>%s</section><section><h2>Task timings and status</h2><div class="table-scroll"><table><thead><tr><th>#</th><th>Task</th><th>Phase</th><th>Status</th><th>Duration</th><th>Warnings</th><th>Errors</th><th>Log-derived highlights</th></tr></thead><tbody>%s</tbody></table></div></section><section><h2>Remote system snapshot</h2>%s</section>
 </div></body></html>`,
 		html.EscapeString(summary.Title), html.EscapeString(summary.Title), html.EscapeString(summary.Workflow),
 		html.EscapeString(summary.CreatedAt), summary.TaskCount, summary.SuccessCount, summary.FailureCount,
-		summary.SkippedCount, formatDuration(summary.TotalDurationMS), findings.String(), inventory, readiness, rows.String(), snapshot)
+		summary.SkippedCount, formatDuration(summary.TotalDurationMS), findings.String(), inventory, readiness, lifecycle, rows.String(), snapshot)
+}
+
+func renderLifecycle(value *validate_api_types.Result) string {
+	if value == nil || value.Lifecycle == nil {
+		return "<p>No authenticated NICo lifecycle result was collected.</p>"
+	}
+	lifecycle := value.Lifecycle
+	overview := fmt.Sprintf(
+		`<dl><dt>Overall</dt><dd>%s</dd><dt>Authenticated</dt><dd>%t</dd><dt>Environment</dt><dd>%s</dd><dt>Certification</dt><dd>%s</dd><dt>Discovered machines</dt><dd>%d</dd></dl>`,
+		statusText(lifecycle.Passed), lifecycle.Authenticated, html.EscapeString(lifecycle.EnvironmentType),
+		html.EscapeString(lifecycle.Certification), lifecycle.MachineCount)
+	rows := make([][]string, 0, len(lifecycle.Operations))
+	for _, operation := range lifecycle.Operations {
+		transitions := make([]string, 0, len(operation.Transitions))
+		for _, transition := range operation.Transitions {
+			transitions = append(transitions, transition.State+" @ "+transition.ObservedAt)
+		}
+		rows = append(rows, []string{
+			operation.Name, operation.Method, operation.Path, fmt.Sprint(operation.StatusCode),
+			operation.ResourceType, operation.ResourceID, operation.TaskID, operation.TaskRunID,
+			strings.Join(transitions, " -> "), operation.ActualTerminal, statusText(operation.Passed), operation.Message,
+		})
+	}
+	skips := make([][]string, 0, len(lifecycle.Skipped))
+	for _, skipped := range lifecycle.Skipped {
+		skips = append(skips, []string{skipped.Operation, skipped.Reason})
+	}
+	return overview + renderTable(
+		[]string{"Operation", "Method", "Path", "HTTP", "Resource", "Resource ID", "Task ID", "Task-run ID", "Transitions", "Terminal", "Status", "Evidence"}, rows,
+	) + "<h3>Unsupported operations</h3>" + renderTable([]string{"Operation", "Explicit reason"}, skips)
 }
 
 func renderInventory(value *diagnose_types.Result) string {

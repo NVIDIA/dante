@@ -296,6 +296,20 @@ tasks:
     max_retries: 10
     retry_duration: 30s
 
+  validate-nico-api:
+    validation_mode: lifecycle
+    environment_type: simulator
+    expected_machine_count: 10
+    lifecycle_timeout_seconds: 900
+    poll_interval_seconds: 5
+    require_task_identifiers: false
+    capabilities:
+      discovery: true
+      allocation: true
+      instance: true
+      provisioning: true
+      power: true
+
 workflows:
   populate-mock-aifactory-data:
     - populate-mock-aifactory-data
@@ -339,4 +353,5 @@ workflows:
     - populate-mock-aifactory-data
     - diagnose-nico
     - validate-nico
+    - validate-nico-api
     - analyze-nico-run
