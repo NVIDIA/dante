@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"strings"
-	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
@@ -22,7 +21,7 @@ import (
 
 const (
 	TaskName    = "validate-nico-api"
-	Description = "Validates a NICo REST probe or an authenticated resource lifecycle with state convergence"
+	Description = "Validates a NICo REST probe or an authenticated read-only API smoke suite"
 )
 
 type Task struct {
@@ -73,14 +72,14 @@ func (t Task) runLifecycle(r tasks.WorkflowResults) (tasks.WorkflowResults, erro
 	taskResult := &types.Result{Readiness: r.ValidateNico, Deployment: deploymentIdentity(r)}
 	readinessOp, readinessErr := workloadReadinessOperation(r.ValidateNico)
 	if readinessErr != nil {
-		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated lifecycle API operations", readinessErr.Error())
+		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated read-only NICo API operations", readinessErr.Error())
 		taskResult.Lifecycle = taskLifecycleResult(result)
 		r.ValidateNicoApi = taskResult
 		return r, fmt.Errorf("%s lifecycle mode requires successful validate-nico workload readiness evidence: %w", TaskName, readinessErr)
 	}
 	request, err := t.lifecycleRequest()
 	if err != nil {
-		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated lifecycle API operations", err.Error())
+		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated read-only NICo API operations", err.Error())
 		taskResult.Lifecycle = taskLifecycleResult(result)
 		r.ValidateNicoApi = taskResult
 		return r, err
@@ -89,7 +88,7 @@ func (t Task) runLifecycle(r tasks.WorkflowResults) (tasks.WorkflowResults, erro
 	contract, err := t.loadOpenAPIContract(r)
 	if err != nil {
 		contractOp := nico.LifecycleOperationResult{Name: "load-openapi-contract", Method: "SPEC", Path: t.conf.OpenAPISpecPath, Passed: false, Message: err.Error()}
-		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated lifecycle API operations", err.Error(), contractOp)
+		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated read-only NICo API operations", err.Error(), contractOp)
 		taskResult.Lifecycle = taskLifecycleResult(result)
 		r.ValidateNicoApi = taskResult
 		return r, err
@@ -112,7 +111,7 @@ func (t Task) runLifecycle(r tasks.WorkflowResults) (tasks.WorkflowResults, erro
 	taskResult.Lifecycle = taskLifecycleResult(result)
 	r.ValidateNicoApi = taskResult
 	if lifecycleErr != nil {
-		return r, fmt.Errorf("validate authenticated NICo lifecycle: %w", lifecycleErr)
+		return r, fmt.Errorf("validate authenticated read-only NICo APIs: %w", lifecycleErr)
 	}
 	return r, nil
 }
@@ -203,11 +202,11 @@ func stoppedLifecycleResult(environment string, readinessOp nico.LifecycleOperat
 	if environment == "" {
 		environment = "simulator"
 	}
-	certification := "api-orchestration"
+	certification := "read-only-api"
 	if environment == "physical" {
-		certification = "physical-partial"
+		certification = "physical-api-only"
 	} else if environment == "mock" {
-		certification = "mock-only"
+		certification = "mock-read-only"
 	}
 	operations := append([]nico.LifecycleOperationResult{readinessOp}, additional...)
 	return nico.LifecycleResult{
@@ -262,24 +261,12 @@ func (t Task) lifecycleRequest() (nico.LifecycleRequest, error) {
 	clientSecret := firstConfigured(t.conf.ClientSecret, nicoUI.DevelopmentAuth.ClientSecret)
 	organization := firstConfigured(t.conf.Organization, nicoUI.Organization)
 	if baseURL == "" || tokenURL == "" || clientID == "" || clientSecret == "" || organization == "" {
-		return nico.LifecycleRequest{}, fmt.Errorf("%s lifecycle mode requires REST and Keycloak endpoints, client credentials, and organization", TaskName)
+		return nico.LifecycleRequest{}, fmt.Errorf("%s lifecycle mode requires REST and Keycloak endpoints, client credentials, and organization for read-only validation", TaskName)
 	}
 	return nico.LifecycleRequest{
 		BaseURL: baseURL, TokenURL: tokenURL, ClientID: clientID, ClientSecret: clientSecret,
 		Organization: organization, EnvironmentType: t.conf.EnvironmentType,
-		ExpectedMachineCount:   t.conf.ExpectedMachineCount,
-		Timeout:                time.Duration(t.conf.LifecycleTimeoutSeconds) * time.Second,
-		PollInterval:           time.Duration(t.conf.PollIntervalSeconds) * time.Second,
-		PowerAction:            t.conf.PowerAction,
-		RequireTaskIdentifiers: t.conf.RequireTaskIdentifiers != nil && *t.conf.RequireTaskIdentifiers,
-		AllocationRequest:      t.conf.AllocationRequest, InstanceRequest: t.conf.InstanceRequest,
-		Capabilities: nico.LifecycleCapabilities{
-			Discovery:    boolDefault(t.conf.Capabilities.Discovery, true),
-			Allocation:   boolDefault(t.conf.Capabilities.Allocation, true),
-			Instance:     boolDefault(t.conf.Capabilities.Instance, true),
-			Provisioning: boolDefault(t.conf.Capabilities.Provisioning, true),
-			Power:        boolDefault(t.conf.Capabilities.Power, false),
-		},
+		ExpectedMachineCount: t.conf.ExpectedMachineCount,
 	}, nil
 }
 
@@ -290,13 +277,6 @@ func firstConfigured(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func boolDefault(value *bool, fallback bool) bool {
-	if value == nil {
-		return fallback
-	}
-	return *value
 }
 
 func taskLifecycleResult(result nico.LifecycleResult) *types.LifecycleResult {
@@ -311,13 +291,8 @@ func taskLifecycleResult(result nico.LifecycleResult) *types.LifecycleResult {
 			Name: operation.Name, Method: operation.Method, Path: operation.Path,
 			StatusCode: operation.StatusCode, DurationMS: operation.DurationMS,
 			ResourceType: operation.ResourceType, ResourceID: operation.ResourceID,
-			TaskID: operation.TaskID, TaskRunID: operation.TaskRunID,
 			ExpectedTerminal: operation.ExpectedTerminal, ActualTerminal: operation.ActualTerminal,
 			Passed: operation.Passed, Message: operation.Message,
-			Transitions: make([]types.LifecycleTransition, 0, len(operation.Transitions)),
-		}
-		for _, transition := range operation.Transitions {
-			entry.Transitions = append(entry.Transitions, types.LifecycleTransition{State: transition.State, ObservedAt: transition.ObservedAt})
 		}
 		converted.Operations = append(converted.Operations, entry)
 	}

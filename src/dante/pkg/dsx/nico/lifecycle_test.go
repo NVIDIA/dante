@@ -9,163 +9,119 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"gotest.tools/v3/assert"
 )
 
-func TestValidateLifecycleAuthenticatesConvergesAndCleansUp(t *testing.T) {
-	var mu sync.Mutex
-	instanceDeleted := false
-	allocationDeleted := false
-	seenPower := false
+func TestValidateLifecycleExercisesOnlyAuthenticatedReadAPIs(t *testing.T) {
+	seen := map[string]bool{}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/token" {
+			assert.Equal(t, r.Method, http.MethodPost)
+			assert.Equal(t, r.FormValue("grant_type"), "client_credentials")
 			assert.Equal(t, r.FormValue("client_id"), "dante")
 			assert.Equal(t, r.FormValue("client_secret"), "server-secret")
 			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"access_token": "private-token"})
 			return
 		}
+		assert.Equal(t, r.Method, http.MethodGet)
 		assert.Equal(t, r.Header.Get("Authorization"), "Bearer private-token")
+		seen[r.URL.Path+"?"+r.URL.RawQuery] = true
 		root := "/v2/org/test-org/nico"
-		switch r.Method + " " + r.URL.Path {
-		case http.MethodGet + " " + root + "/site":
-			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "site-1", "status": "Ready"}})
-		case http.MethodGet + " " + root + "/tenant/current":
+		switch r.URL.Path {
+		case root + "/service-account/current":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"clientId": "ncx-service"})
+		case root + "/metadata":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"version": "test"})
+		case root + "/tenant/current":
 			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "tenant-1"})
-		case http.MethodGet + " " + root + "/vpc":
-			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "vpc-1", "siteId": "site-1", "status": "Ready"}})
-		case http.MethodGet + " " + root + "/instance/type":
-			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "type-1", "siteId": "site-1", "status": "Ready"}})
-		case http.MethodGet + " " + root + "/machine":
-			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "machine-1", "siteId": "site-1", "status": "Ready", "isAssigned": false}})
-		case http.MethodGet + " " + root + "/operating-system":
-			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "os-1", "isActive": true}})
-		case http.MethodPost + " " + root + "/allocation":
-			var body map[string]any
-			assert.NilError(t, json.NewDecoder(r.Body).Decode(&body))
-			assert.Equal(t, body["tenantId"], "tenant-1")
-			w.Header().Set("X-Task-ID", "allocation-task")
-			writeLifecycleJSON(t, w, http.StatusCreated, map[string]any{"id": "allocation-1", "status": "Pending"})
-		case http.MethodGet + " " + root + "/allocation/allocation-1":
-			mu.Lock()
-			deleted := allocationDeleted
-			mu.Unlock()
-			if deleted {
-				w.WriteHeader(http.StatusNotFound)
-				return
-			}
+		case root + "/site":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "site-1", "status": "Registered"}})
+		case root + "/rack":
+			assert.Equal(t, r.URL.Query().Get("siteId"), "site-1")
+			assert.Equal(t, r.URL.Query().Get("includeComponents"), "true")
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "rack-1"}})
+		case root + "/expected-machine":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "expected-1"}})
+		case root + "/machine":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "machine-1", "status": "InUse"}})
+		case root + "/machine/machine-1":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "machine-1", "status": "InUse"})
+		case root + "/instance/type":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "type-1", "status": "Ready"}})
+		case root + "/allocation":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "allocation-1", "status": "Registered"}})
+		case root + "/allocation/allocation-1":
 			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "allocation-1", "status": "Registered"})
-		case http.MethodGet + " " + root + "/task/allocation-task":
-			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "allocation-task", "status": "Succeeded"})
-		case http.MethodPost + " " + root + "/instance":
-			var body map[string]any
-			assert.NilError(t, json.NewDecoder(r.Body).Decode(&body))
-			assert.Equal(t, body["machineId"], "machine-1")
-			assert.Equal(t, body["operatingSystemId"], "os-1")
-			w.Header().Set("X-Task-Run-ID", "instance-run")
-			writeLifecycleJSON(t, w, http.StatusCreated, map[string]any{"id": "instance-1", "status": "Pending"})
-		case http.MethodGet + " " + root + "/instance/instance-1":
-			mu.Lock()
-			deleted := instanceDeleted
-			mu.Unlock()
-			if deleted {
-				w.WriteHeader(http.StatusNotFound)
-				return
-			}
+		case root + "/instance":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "instance-1", "status": "Ready"}})
+		case root + "/instance/instance-1":
 			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "instance-1", "status": "Ready"})
-		case http.MethodGet + " " + root + "/task/run/instance-run":
-			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "instance-run", "status": "Completed"})
-		case http.MethodPatch + " " + root + "/machine/machine-1/power":
-			seenPower = true
-			writeLifecycleJSON(t, w, http.StatusAccepted, map[string]any{"message": "accepted"})
-		case http.MethodDelete + " " + root + "/instance/instance-1":
-			mu.Lock()
-			instanceDeleted = true
-			mu.Unlock()
-			writeLifecycleJSON(t, w, http.StatusAccepted, map[string]any{"message": "accepted"})
-		case http.MethodDelete + " " + root + "/allocation/allocation-1":
-			mu.Lock()
-			allocationDeleted = true
-			mu.Unlock()
-			writeLifecycleJSON(t, w, http.StatusAccepted, map[string]any{"message": "accepted"})
+		case root + "/operating-system":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{})
+		case root + "/vpc":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "vpc-1", "status": "Ready"}})
+		case root + "/vpc/vpc-1":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "vpc-1", "status": "Ready"})
+		case root + "/subnet":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{})
+		case root + "/task/run":
+			assert.Equal(t, r.URL.Query().Get("siteId"), "site-1")
+			writeLifecycleJSON(t, w, http.StatusOK, []any{})
+		case root + "/audit":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{})
 		default:
 			http.Error(w, "unexpected route", http.StatusNotFound)
 		}
 	})
-	httpClient := handlerHTTPClient(handler)
 
-	result, err := NewLifecycleHTTPClient(httpClient, false).ValidateLifecycle(context.Background(), LifecycleRequest{
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), LifecycleRequest{
 		BaseURL: "http://nico.test", TokenURL: "http://nico.test/token", ClientID: "dante", ClientSecret: "server-secret",
 		Organization: "test-org", EnvironmentType: "simulator", ExpectedMachineCount: 1,
-		Timeout: time.Second, PollInterval: time.Millisecond,
-		Capabilities: LifecycleCapabilities{Discovery: true, Allocation: true, Instance: true, Provisioning: true, Power: true},
-		OpenAPISpec:  []byte(dryRunOpenAPIContract), OpenAPISource: "/srv/nico/rest-api/openapi/spec.yaml", OpenAPIRevision: "abc123",
+		OpenAPISpec: []byte(dryRunOpenAPIContract), OpenAPISource: "/srv/nico/rest-api/openapi/spec.yaml", OpenAPIRevision: "abc123",
 	})
 	assert.NilError(t, err)
 	assert.Assert(t, result.Passed)
 	assert.Assert(t, result.Authenticated)
-	assert.Assert(t, operationNamed(result.Operations, "authenticate").Passed)
-	assert.Equal(t, operationNamed(result.Operations, "authenticate").Path, "/token")
-	assert.Equal(t, result.Certification, "api-orchestration")
+	assert.Equal(t, result.Certification, "read-only-api")
 	assert.Equal(t, result.MachineCount, 1)
-	assert.Assert(t, seenPower)
-	assert.Assert(t, instanceDeleted)
-	assert.Assert(t, allocationDeleted)
-	assert.Assert(t, operationNamed(result.Operations, "create-allocation").TaskID == "allocation-task")
-	assert.Assert(t, operationNamed(result.Operations, "create-instance").TaskRunID == "instance-run")
+	assert.Equal(t, len(result.Operations), 21)
+	assert.Assert(t, seen["/v2/org/test-org/nico/rack?siteId=site-1&includeComponents=true"])
+	assert.Assert(t, seen["/v2/org/test-org/nico/task/run?siteId=site-1"])
+	assert.Equal(t, operationNamed(result.Operations, "verify-operating-system-inventory").ActualTerminal, "count=0")
+	assert.Equal(t, operationNamed(result.Operations, "verify-machine-detail").ResourceID, "machine-1")
 	for _, operation := range result.Operations {
 		assert.Assert(t, !strings.Contains(operation.Path, "private-token"))
+		assert.Assert(t, !strings.Contains(operation.Path, "test-org"))
 		assert.Assert(t, operation.Passed, operation.Name+": "+operation.Message)
 	}
 }
 
-func TestValidateLifecycleFailsWhenTaskIdentifierIsRequired(t *testing.T) {
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/token" {
-			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"access_token": "token"})
-			return
-		}
-		root := "/v2/org/test-org/nico"
-		switch r.URL.Path {
-		case root + "/site":
-			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "site", "status": "Ready"}})
-		case root + "/tenant/current":
-			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "tenant"})
-		case root + "/vpc":
-			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "vpc", "status": "Ready"}})
-		case root + "/instance/type":
-			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "type", "status": "Ready"}})
-		case root + "/machine":
-			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "machine", "status": "Ready"}})
-		case root + "/operating-system":
-			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "os", "isActive": true}})
-		case root + "/allocation":
-			writeLifecycleJSON(t, w, http.StatusCreated, map[string]any{"id": "allocation", "status": "Pending"})
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
+func TestValidateLifecycleFailsOnEmptyRequiredCollection(t *testing.T) {
+	handler := successfulLifecycleHandler(t, map[string]any{
+		"/v2/org/test-org/nico/expected-machine": []any{},
 	})
-	httpClient := handlerHTTPClient(handler)
-
-	result, err := NewLifecycleHTTPClient(httpClient, false).ValidateLifecycle(context.Background(), LifecycleRequest{
-		BaseURL: "http://nico.test", TokenURL: "http://nico.test/token", ClientID: "dante", ClientSecret: "secret",
-		Organization: "test-org", RequireTaskIdentifiers: true,
-		Capabilities: LifecycleCapabilities{Discovery: true, Allocation: true},
-		OpenAPISpec:  []byte(dryRunOpenAPIContract), OpenAPISource: "/srv/nico/rest-api/openapi/spec.yaml",
-	})
-	assert.ErrorContains(t, err, "did not return a task or task-run identifier")
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), validLifecycleRequest())
+	assert.ErrorContains(t, err, "verify-expected-machine-inventory returned an empty collection")
 	assert.Assert(t, !result.Passed)
-	assert.Assert(t, !operationNamed(result.Operations, "create-allocation").Passed)
+	assert.Assert(t, !operationNamed(result.Operations, "verify-expected-machine-inventory").Passed)
+}
+
+func TestValidateLifecycleFailsWhenDetailIDDoesNotMatch(t *testing.T) {
+	handler := successfulLifecycleHandler(t, map[string]any{
+		"/v2/org/test-org/nico/machine/machine-1": map[string]any{"id": "different-machine"},
+	})
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), validLifecycleRequest())
+	assert.ErrorContains(t, err, "did not match requested id")
+	assert.Assert(t, !result.Passed)
+	assert.Assert(t, !operationNamed(result.Operations, "verify-machine-detail").Passed)
 }
 
 func TestValidateLifecycleFailsWhenDeployedContractLacksRequiredRoute(t *testing.T) {
 	result, err := NewLifecycleHTTPClient(handlerHTTPClient(http.NotFoundHandler()), false).ValidateLifecycle(context.Background(), LifecycleRequest{
 		BaseURL: "http://nico.test", TokenURL: "http://nico.test/token", ClientID: "dante", ClientSecret: "secret",
-		Organization: "test-org", Capabilities: LifecycleCapabilities{Discovery: true, Allocation: true},
-		OpenAPISpec: []byte("openapi: 3.1.0\npaths: {}\n"), OpenAPISource: "/srv/nico/rest-api/openapi/spec.yaml",
+		Organization: "test-org", OpenAPISpec: []byte("openapi: 3.1.0\npaths: {}\n"), OpenAPISource: "/srv/nico/rest-api/openapi/spec.yaml",
 	})
 	assert.ErrorContains(t, err, "missing required operations")
 	assert.Assert(t, !result.Passed)
@@ -174,10 +130,64 @@ func TestValidateLifecycleFailsWhenDeployedContractLacksRequiredRoute(t *testing
 
 func TestFinishLifecycleReturnsRecordedOperationFailure(t *testing.T) {
 	result, err := finishLifecycle(LifecycleResult{Operations: []LifecycleOperationResult{
-		{Name: "state-convergence", Passed: false, Message: "unexpected terminal state"},
+		{Name: "read-response", Passed: false, Message: "unexpected response shape"},
 	}}, nil)
-	assert.ErrorContains(t, err, "state-convergence")
+	assert.ErrorContains(t, err, "read-response")
 	assert.Assert(t, !result.Passed)
+}
+
+func successfulLifecycleHandler(t *testing.T, overrides map[string]any) http.Handler {
+	t.Helper()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"access_token": "token"})
+			return
+		}
+		root := "/v2/org/test-org/nico"
+		if override, exists := overrides[r.URL.Path]; exists {
+			writeLifecycleJSON(t, w, http.StatusOK, override)
+			return
+		}
+		collections := map[string][]any{
+			root + "/site":             {map[string]any{"id": "site-1"}},
+			root + "/rack":             {map[string]any{"id": "rack-1"}},
+			root + "/expected-machine": {map[string]any{"id": "expected-1"}},
+			root + "/machine":          {map[string]any{"id": "machine-1"}},
+			root + "/instance/type":    {map[string]any{"id": "type-1"}},
+			root + "/allocation":       {map[string]any{"id": "allocation-1"}},
+			root + "/instance":         {map[string]any{"id": "instance-1"}},
+			root + "/operating-system": {},
+			root + "/vpc":              {map[string]any{"id": "vpc-1"}},
+			root + "/subnet":           {},
+			root + "/task/run":         {},
+			root + "/audit":            {},
+		}
+		if value, exists := collections[r.URL.Path]; exists {
+			writeLifecycleJSON(t, w, http.StatusOK, value)
+			return
+		}
+		objects := map[string]map[string]any{
+			root + "/service-account/current": {"clientId": "ncx-service"},
+			root + "/metadata":                {"version": "test"},
+			root + "/tenant/current":          {"id": "tenant-1"},
+			root + "/machine/machine-1":       {"id": "machine-1"},
+			root + "/allocation/allocation-1": {"id": "allocation-1"},
+			root + "/instance/instance-1":     {"id": "instance-1"},
+			root + "/vpc/vpc-1":               {"id": "vpc-1"},
+		}
+		if value, exists := objects[r.URL.Path]; exists {
+			writeLifecycleJSON(t, w, http.StatusOK, value)
+			return
+		}
+		http.NotFound(w, r)
+	})
+}
+
+func validLifecycleRequest() LifecycleRequest {
+	return LifecycleRequest{
+		BaseURL: "http://nico.test", TokenURL: "http://nico.test/token", ClientID: "dante", ClientSecret: "secret",
+		Organization: "test-org", ExpectedMachineCount: 1, OpenAPISpec: []byte(dryRunOpenAPIContract), OpenAPISource: "spec.yaml",
+	}
 }
 
 func writeLifecycleJSON(t *testing.T, w http.ResponseWriter, status int, value any) {

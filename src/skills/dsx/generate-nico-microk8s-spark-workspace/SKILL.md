@@ -175,21 +175,21 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    `populate-mock-aifactory-data`. Include `nico-mat` in both
    `diagnose-nico.namespaces` and `validate-nico.namespaces`.
 
-	Configure `destroy-nico-machine-a-tron` with `confirm: true`, the generated
-	lab checkout as `source_path`, `namespace: nico-mat`, and
-	`delete_namespace: true`. Add it immediately after `destroy-nico-openapi`
-	and before destroying site-agent, Core, or prerequisites. The cleanup is
-	simulation-only and requires Core, PostgreSQL, and Vault to remain available
-	while it resets all machine inventory and BMC credentials.
+   Configure `destroy-nico-machine-a-tron` with `confirm: true`, the generated
+   lab checkout as `source_path`, `namespace: nico-mat`, and
+   `delete_namespace: true`. Add it immediately after `destroy-nico-openapi`
+   and before destroying site-agent, Core, or prerequisites. The cleanup is
+   simulation-only and requires Core, PostgreSQL, and Vault to remain available
+   while it resets all machine inventory and BMC credentials.
 
-	Configure the existing `validate-nico-api` task in `lifecycle` mode and run
-	it immediately after `validate-nico`. It must use the server-only Keycloak
-	development identity and the private NICo REST forward, require at least
-   the ten Machine-a-Tron hosts to be ingested, and archive resource plus
-   associated task/task-run convergence. Enable simulator-safe power coverage,
-   but classify the result as API orchestration rather than physical hardware
-	certification. Direct PostgreSQL fixtures and the stateless OpenAPI mock do
-	not satisfy this lifecycle gate.
+   Configure the existing `validate-nico-api` task in `lifecycle` mode and run
+   it immediately after `validate-nico`. It must use the server-only Keycloak
+   development identity and the private NICo REST forward, require at least
+   the ten Machine-a-Tron hosts to be ingested, and archive the authenticated
+   read-only NICo API assertions. It must not create, update, power, provision,
+   cancel, or delete NICo resources. Classify the result as read-only API
+   validation rather than physical hardware certification. Direct PostgreSQL
+   fixtures and the stateless OpenAPI mock do not satisfy this gate.
 
    The Machine-a-Tron image always targets `linux/amd64`. A dry run verifies
    configuration and result flow but does not prove that an Arm64 Spark can

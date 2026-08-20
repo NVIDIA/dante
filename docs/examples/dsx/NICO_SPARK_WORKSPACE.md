@@ -15,7 +15,7 @@ The generated workspace contains exactly these three workflow YAML files:
 
 | File | Workflow | Purpose |
 |---|---|---|
-| `dante-deploy-nico-microk8s-spark.yaml` | `deploy-nico-microk8s-spark` | Build and deploy NICo plus a persistent 10-instance Machine-a-Tron fleet, run authenticated REST lifecycle validation, diagnose, analyze, and export kubeconfig |
+| `dante-deploy-nico-microk8s-spark.yaml` | `deploy-nico-microk8s-spark` | Build and deploy NICo plus a persistent 10-instance Machine-a-Tron fleet, run authenticated read-only REST validation, diagnose, analyze, and export kubeconfig |
 | `dante-destroy-nico-microk8s-spark.yaml` | `destroy-nico-microk8s-spark` | Remove NICo workloads, source trees, scoped images, the MicroK8s snap, and local registry data, then analyze |
 | `dante-nico-microk8s-spark.yaml` | `deploy-and-destroy-nico-microk8s-spark` | Run the complete deploy-and-destroy lifecycle |
 
@@ -272,12 +272,11 @@ readiness evidence produced by `validate-nico`. This makes a partial deployment
 traceable to the failing component without relying only on aggregate counts.
 The lifecycle evidence correlates that readiness with the deployed source SHA,
 the OpenAPI SHA, and runtime image identities before recording authenticated
-operations, resource identifiers, associated task and task-run identifiers,
-ordered state transitions, terminal states, deletion convergence, and explicit
-capability skip reasons. It is also written when readiness fails and lifecycle
-API operations are skipped. The Spark Machine-a-Tron profile is classified as
-API-orchestration evidence and is never reported as physical-machine
-certification.
+read-only operations, collection counts, selected resource identifiers,
+detail-ID consistency, and assertion failures. It is also written when
+readiness fails and API operations are skipped. The Spark Machine-a-Tron
+profile is classified as read-only API evidence and is never reported as
+physical-machine certification.
 
 The deploy and combined workflows run `export-nico-kubeconfig`. Its protected
 output is:

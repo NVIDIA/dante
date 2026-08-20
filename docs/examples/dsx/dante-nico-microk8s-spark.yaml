@@ -266,15 +266,6 @@ tasks:
     validation_mode: lifecycle
     environment_type: simulator
     expected_machine_count: 10
-    lifecycle_timeout_seconds: 900
-    poll_interval_seconds: 5
-    require_task_identifiers: false
-    capabilities:
-      discovery: true
-      allocation: true
-      instance: true
-      provisioning: true
-      power: true
 
   destroy-nico-site-agent:
     run_when: always

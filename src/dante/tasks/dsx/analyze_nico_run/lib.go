@@ -359,7 +359,7 @@ func deriveFindings(summary runSummary) []string {
 	if summary.APIValidation != nil && summary.APIValidation.Lifecycle != nil {
 		lifecycle := summary.APIValidation.Lifecycle
 		findings = append(findings, fmt.Sprintf(
-			"Authenticated NICo lifecycle: %s; environment: %s; certification: %s; operations: %d; skipped with reasons: %d.",
+			"Authenticated NICo read-only APIs: %s; environment: %s; certification: %s; operations: %d; skipped with reasons: %d.",
 			statusText(lifecycle.Passed), lifecycle.EnvironmentType, lifecycle.Certification,
 			len(lifecycle.Operations), len(lifecycle.Skipped)))
 		if deployment := summary.APIValidation.Deployment; deployment != nil {
@@ -409,7 +409,7 @@ table{border-collapse:collapse;width:100%%;font-size:13px}th,td{border-bottom:1p
 .status{font-weight:700;text-transform:uppercase;font-size:11px}code{font-size:12px}dl{display:grid;grid-template-columns:180px 1fr;gap:8px}dt{font-weight:700}dd{margin:0}
 </style></head><body><div class="wrap"><h1>%s</h1><p>Workflow <code>%s</code> · generated %s</p>
 <div class="cards"><div class="card"><div class="label">Tasks</div><div class="value">%d</div></div><div class="card"><div class="label">Succeeded</div><div class="value success">%d</div></div><div class="card"><div class="label">Failed</div><div class="value failed">%d</div></div><div class="card"><div class="label">Skipped</div><div class="value skipped">%d</div></div><div class="card"><div class="label">Recorded task time</div><div class="value">%s</div></div></div>
-<section><h2>Run summary</h2><ul>%s</ul></section><section><h2>NICo workload inventory</h2>%s</section><section><h2>NICo exact readiness</h2>%s</section><section><h2>Authenticated NICo lifecycle</h2>%s</section><section><h2>Task timings and status</h2><div class="table-scroll"><table><thead><tr><th>#</th><th>Task</th><th>Phase</th><th>Status</th><th>Duration</th><th>Warnings</th><th>Errors</th><th>Log-derived highlights</th></tr></thead><tbody>%s</tbody></table></div></section><section><h2>Remote system snapshot</h2>%s</section>
+<section><h2>Run summary</h2><ul>%s</ul></section><section><h2>NICo workload inventory</h2>%s</section><section><h2>NICo exact readiness</h2>%s</section><section><h2>Authenticated NICo read-only APIs</h2>%s</section><section><h2>Task timings and status</h2><div class="table-scroll"><table><thead><tr><th>#</th><th>Task</th><th>Phase</th><th>Status</th><th>Duration</th><th>Warnings</th><th>Errors</th><th>Log-derived highlights</th></tr></thead><tbody>%s</tbody></table></div></section><section><h2>Remote system snapshot</h2>%s</section>
 </div></body></html>`,
 		html.EscapeString(summary.Title), html.EscapeString(summary.Title), html.EscapeString(summary.Workflow),
 		html.EscapeString(summary.CreatedAt), summary.TaskCount, summary.SuccessCount, summary.FailureCount,
@@ -418,7 +418,7 @@ table{border-collapse:collapse;width:100%%;font-size:13px}th,td{border-bottom:1p
 
 func renderLifecycle(value *validate_api_types.Result) string {
 	if value == nil || value.Lifecycle == nil {
-		return "<p>No authenticated NICo lifecycle result was collected.</p>"
+		return "<p>No authenticated NICo read-only API result was collected.</p>"
 	}
 	lifecycle := value.Lifecycle
 	deployment := value.Deployment
@@ -435,14 +435,10 @@ func renderLifecycle(value *validate_api_types.Result) string {
 		revisionsMatch, imageCount, lifecycle.MachineCount)
 	rows := make([][]string, 0, len(lifecycle.Operations))
 	for _, operation := range lifecycle.Operations {
-		transitions := make([]string, 0, len(operation.Transitions))
-		for _, transition := range operation.Transitions {
-			transitions = append(transitions, transition.State+" @ "+transition.ObservedAt)
-		}
 		rows = append(rows, []string{
 			operation.Name, operation.Method, operation.Path, fmt.Sprint(operation.StatusCode),
-			operation.ResourceType, operation.ResourceID, operation.TaskID, operation.TaskRunID,
-			strings.Join(transitions, " -> "), operation.ActualTerminal, statusText(operation.Passed), operation.Message,
+			operation.ResourceType, operation.ResourceID, strings.Join(operation.ExpectedTerminal, ", "),
+			operation.ActualTerminal, statusText(operation.Passed), operation.Message,
 		})
 	}
 	skips := make([][]string, 0, len(lifecycle.Skipped))
@@ -450,8 +446,8 @@ func renderLifecycle(value *validate_api_types.Result) string {
 		skips = append(skips, []string{skipped.Operation, skipped.Reason})
 	}
 	return overview + renderTable(
-		[]string{"Operation", "Method", "Path", "HTTP", "Resource", "Resource ID", "Task ID", "Task-run ID", "Transitions", "Terminal", "Status", "Evidence"}, rows,
-	) + "<h3>Unsupported operations</h3>" + renderTable([]string{"Operation", "Explicit reason"}, skips)
+		[]string{"Operation", "Method", "Path", "HTTP", "Resource", "Resource ID", "Expected", "Actual", "Status", "Evidence"}, rows,
+	) + "<h3>Skipped operations</h3>" + renderTable([]string{"Operation", "Explicit reason"}, skips)
 }
 
 func renderInventory(value *diagnose_types.Result) string {

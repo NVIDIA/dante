@@ -9,7 +9,7 @@ per-component readiness evidence, including failures returned alongside a task
 error. When `validate-nico-api` ran in lifecycle mode, the analysis also writes
 `nico-lifecycle-evidence.json`. That artifact is an evidence envelope containing
 the readiness gate, deployed source and OpenAPI revision correlation, runtime
-image identities, and lifecycle API results.
+image identities, and authenticated read-only API results.
 
 ## Parameters
 
@@ -35,7 +35,7 @@ SHA-256 hashes. When `validate-nico` ran, separate namespace-stability and
 component-resource tables show desired versus ready counts, PASS/FAIL state,
 and the exact generation, replica, endpoint, or missing-resource evidence.
 The lifecycle evidence artifact is still written when readiness fails and the
-API lifecycle stops early. Its skipped-operation reason distinguishes this
+API validation stops early. Its skipped-operation reason distinguishes this
 prerequisite failure from an attempted API operation.
 
 By default, detailed command output is written beneath `analysis/system/` in

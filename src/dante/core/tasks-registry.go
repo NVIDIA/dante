@@ -266,7 +266,7 @@ var (
 		"prepare-nico-lab-config": prepare_nico_lab_config.InitTask,
 		// validate_nico.InitTask located at tasks/dsx/validate_nico/lib.go:31:1,
 		"validate-nico": validate_nico.InitTask,
-		// validate_nico_api.InitTask located at tasks/dsx/validate_nico_api/lib.go:33:1,
+		// validate_nico_api.InitTask located at tasks/dsx/validate_nico_api/lib.go:32:1,
 		"validate-nico-api": validate_nico_api.InitTask,
 		// validate_nico_build_host.InitTask located at tasks/dsx/validate_nico_build_host/lib.go:24:1,
 		"validate-nico-build-host": validate_nico_build_host.InitTask,

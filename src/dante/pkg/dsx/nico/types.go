@@ -5,8 +5,6 @@
 // validating NVIDIA Infrastructure Controller components.
 package nico
 
-import "time"
-
 // ConfigPaths contains the site-specific files consumed by the NICo tasks.
 type ConfigPaths struct {
 	Prerequisites string `yaml:"prerequisites"`
@@ -281,62 +279,34 @@ type ValidationResult struct {
 	Resources  []ResourceResult  `yaml:"resources"`
 }
 
-// LifecycleCapabilities declares which lifecycle operations the selected
-// environment can safely exercise.
-type LifecycleCapabilities struct {
-	Discovery    bool `yaml:"discovery"`
-	Allocation   bool `yaml:"allocation"`
-	Instance     bool `yaml:"instance"`
-	Provisioning bool `yaml:"provisioning"`
-	Power        bool `yaml:"power"`
-}
-
-// LifecycleRequest describes an authenticated NICo REST lifecycle validation.
-// Request overrides are merged onto values discovered from the live API.
+// LifecycleRequest describes an authenticated, read-only NICo REST validation.
 type LifecycleRequest struct {
-	BaseURL                string
-	TokenURL               string
-	ClientID               string
-	ClientSecret           string
-	Organization           string
-	EnvironmentType        string
-	ExpectedMachineCount   int
-	Timeout                time.Duration
-	PollInterval           time.Duration
-	Capabilities           LifecycleCapabilities
-	AllocationRequest      map[string]any
-	InstanceRequest        map[string]any
-	PowerAction            string
-	RequireTaskIdentifiers bool
-	OpenAPISpec            []byte
-	OpenAPISource          string
-	OpenAPIRevision        string
+	BaseURL              string
+	TokenURL             string
+	ClientID             string
+	ClientSecret         string
+	Organization         string
+	EnvironmentType      string
+	ExpectedMachineCount int
+	OpenAPISpec          []byte
+	OpenAPISource        string
+	OpenAPIRevision      string
 }
 
-// LifecycleTransition records one distinct resource or task state observed
-// while waiting for convergence.
-type LifecycleTransition struct {
-	State      string `yaml:"state" json:"state"`
-	ObservedAt string `yaml:"observed_at" json:"observed_at"`
-}
-
-// LifecycleOperationResult records one authenticated operation and the state
-// convergence assertions associated with it.
+// LifecycleOperationResult records one authenticated read-only API operation
+// and its response assertions.
 type LifecycleOperationResult struct {
-	Name             string                `yaml:"name" json:"name"`
-	Method           string                `yaml:"method" json:"method"`
-	Path             string                `yaml:"path" json:"path"`
-	StatusCode       int                   `yaml:"status_code" json:"status_code"`
-	DurationMS       int64                 `yaml:"duration_ms" json:"duration_ms"`
-	ResourceType     string                `yaml:"resource_type,omitempty" json:"resource_type,omitempty"`
-	ResourceID       string                `yaml:"resource_id,omitempty" json:"resource_id,omitempty"`
-	TaskID           string                `yaml:"task_id,omitempty" json:"task_id,omitempty"`
-	TaskRunID        string                `yaml:"task_run_id,omitempty" json:"task_run_id,omitempty"`
-	ExpectedTerminal []string              `yaml:"expected_terminal,omitempty" json:"expected_terminal,omitempty"`
-	ActualTerminal   string                `yaml:"actual_terminal,omitempty" json:"actual_terminal,omitempty"`
-	Transitions      []LifecycleTransition `yaml:"transitions,omitempty" json:"transitions,omitempty"`
-	Passed           bool                  `yaml:"passed" json:"passed"`
-	Message          string                `yaml:"message,omitempty" json:"message,omitempty"`
+	Name             string   `yaml:"name" json:"name"`
+	Method           string   `yaml:"method" json:"method"`
+	Path             string   `yaml:"path" json:"path"`
+	StatusCode       int      `yaml:"status_code" json:"status_code"`
+	DurationMS       int64    `yaml:"duration_ms" json:"duration_ms"`
+	ResourceType     string   `yaml:"resource_type,omitempty" json:"resource_type,omitempty"`
+	ResourceID       string   `yaml:"resource_id,omitempty" json:"resource_id,omitempty"`
+	ExpectedTerminal []string `yaml:"expected_terminal,omitempty" json:"expected_terminal,omitempty"`
+	ActualTerminal   string   `yaml:"actual_terminal,omitempty" json:"actual_terminal,omitempty"`
+	Passed           bool     `yaml:"passed" json:"passed"`
+	Message          string   `yaml:"message,omitempty" json:"message,omitempty"`
 }
 
 // LifecycleSkip records an operation that the selected environment does not
