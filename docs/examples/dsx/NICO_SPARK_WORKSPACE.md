@@ -231,7 +231,9 @@ Each service remains a Kubernetes ClusterIP. DANTE creates a loopback-only
 forward inside the DANTE container, and exposes only the route on the
 Visualizer port. The REST destroy task stops these DANTE-owned remote forwards,
 including the read-only Kubernetes status proxy, before removing the REST
-platform.
+platform. The status proxy uses port-specific ownership state and a unique
+launch marker; DANTE leaves unrelated processes untouched and fails safely when
+an unowned process occupies the configured proxy port.
 
 For an intentional dry run, change the selected YAML rather than adding Docker
 environment overrides:

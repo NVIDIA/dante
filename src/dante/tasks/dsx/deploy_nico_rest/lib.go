@@ -113,6 +113,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	temporalProxy := report_visualizer.NormalizeTemporalProxyConfig(t.workflowConf.Global.Visualizer.TemporalProxy)
 	kubernetesProxy := report_visualizer.NormalizeNICoKubernetesProxyConfig(t.workflowConf.Global.Visualizer.NICoK8sProxy)
 	kubernetesProxyRequest := nico.KubernetesStatusProxyRequest{Port: kubernetesProxy.LocalPort}
+	kubernetesStatusProxy := client.KubernetesStatusProxy(kubernetesProxyRequest)
 	kubernetesStatusEnabled := nicoUI.Enabled != nil && *nicoUI.Enabled && nicoUI.KubernetesStatus != nil && *nicoUI.KubernetesStatus
 	if kubernetesStatusEnabled && !proxyEnabled(kubernetesProxy) {
 		return r, fmt.Errorf("embedded NICo UI Kubernetes status requires global.visualizer.nico_kubernetes_proxy.enabled: true")
@@ -133,7 +134,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	if kubernetesStatusEnabled {
-		if err := client.StartKubernetesStatusProxy(kubernetesProxyRequest); err != nil {
+		if err := kubernetesStatusProxy.StartProxy(); err != nil {
 			_ = client.StopRESTEndpointForwards()
 			return r, err
 		}
@@ -160,7 +161,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			_ = forward.Close()
 		}
 		_ = client.StopRESTEndpointForwards()
-		_ = client.StopKubernetesStatusProxy(kubernetesProxyRequest)
+		_ = kubernetesStatusProxy.StopProxy()
 	}
 	if err := startForward("NICo REST", restProxy); err != nil {
 		cleanupForwards()
