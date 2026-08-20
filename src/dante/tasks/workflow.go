@@ -63,6 +63,7 @@ import (
 	destroy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_core/types"
 	destroy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_flow/types"
 	destroy_nico_lab "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_lab/types"
+	destroy_nico_machine_a_tron "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_machine_a_tron/types"
 	destroy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_microk8s/types"
 	destroy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_openapi/types"
 	destroy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_prerequisites/types"
@@ -178,6 +179,7 @@ type TasksConfig struct {
 	DestroyNicoCore                destroy_nico_core.Config                 `yaml:"destroy-nico-core"`
 	DestroyNicoFlow                destroy_nico_flow.Config                 `yaml:"destroy-nico-flow"`
 	DestroyNicoLab                 destroy_nico_lab.Config                  `yaml:"destroy-nico-lab"`
+	DestroyNicoMachineATron        destroy_nico_machine_a_tron.Config       `yaml:"destroy-nico-machine-a-tron"`
 	DestroyNicoMicrok8s            destroy_nico_microk8s.Config             `yaml:"destroy-nico-microk8s"`
 	DestroyNicoOpenapi             destroy_nico_openapi.Config              `yaml:"destroy-nico-openapi"`
 	DestroyNicoPrerequisites       destroy_nico_prerequisites.Config        `yaml:"destroy-nico-prerequisites"`
@@ -293,6 +295,7 @@ type WorkflowResults struct {
 	DestroyNicoCore                *destroy_nico_core.Result                 `yaml:"destroy-nico-core"`
 	DestroyNicoFlow                *destroy_nico_flow.Result                 `yaml:"destroy-nico-flow"`
 	DestroyNicoLab                 *destroy_nico_lab.Result                  `yaml:"destroy-nico-lab"`
+	DestroyNicoMachineATron        *destroy_nico_machine_a_tron.Result       `yaml:"destroy-nico-machine-a-tron"`
 	DestroyNicoMicrok8s            *destroy_nico_microk8s.Result             `yaml:"destroy-nico-microk8s"`
 	DestroyNicoOpenapi             *destroy_nico_openapi.Result              `yaml:"destroy-nico-openapi"`
 	DestroyNicoPrerequisites       *destroy_nico_prerequisites.Result        `yaml:"destroy-nico-prerequisites"`

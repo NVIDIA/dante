@@ -175,6 +175,13 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    `populate-mock-aifactory-data`. Include `nico-mat` in both
    `diagnose-nico.namespaces` and `validate-nico.namespaces`.
 
+   Configure `destroy-nico-machine-a-tron` with `confirm: true`, the generated
+   lab checkout as `source_path`, `namespace: nico-mat`, and
+   `delete_namespace: true`. Add it immediately after `destroy-nico-openapi`
+   and before destroying site-agent, Core, or prerequisites. The cleanup is
+   simulation-only and requires Core, PostgreSQL, and Vault to remain available
+   while it resets all machine inventory and BMC credentials.
+
    The Machine-a-Tron image always targets `linux/amd64`. A dry run verifies
    configuration and result flow but does not prove that an Arm64 Spark can
    cross-build or execute that image. Require standard-mode Buildx/binfmt and
