@@ -44,6 +44,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		Confirm:                   t.conf.Confirm != nil && *t.conf.Confirm,
 		RequireAllDatabases:       t.conf.RequireAllDatabases == nil || *t.conf.RequireAllDatabases,
 		Scenario:                  t.conf.Scenario,
+		Organization:              t.conf.Organization,
 		Seed:                      t.conf.Seed,
 		Sites:                     t.conf.Sites,
 		Tenants:                   t.conf.Tenants,
@@ -68,7 +69,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice("NICo mock database population", "database", database.Name, "status", database.Status, "rows", database.Rows)
 	}
 	r.PopulateMockAifactoryData = &types.Result{
-		Scenario: result.Scenario, Seed: result.Seed, Databases: dbResults,
+		Scenario: result.Scenario, Organization: result.Organization, Seed: result.Seed, Databases: dbResults,
 		Sites: result.Sites, Tenants: result.Tenants, Racks: result.Racks,
 		Machines: result.Machines, Instances: result.Instances, VPCs: result.VPCs,
 		Subnets: result.Subnets, Allocations: result.Allocations, Tasks: result.Tasks,

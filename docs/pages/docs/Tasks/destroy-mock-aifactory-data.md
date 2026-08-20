@@ -5,6 +5,30 @@ the five NICo-owned PostgreSQL databases. The task leaves unrelated application
 and platform data untouched and safely reports absent databases as skipped by
 default, which makes it suitable for interrupted destroy lifecycles.
 
+Cleanup uses exact scenario/organization/seed identities and child-first
+deletion. It restores the reused REST site's original organization and provider
+instead of deleting the site. Optional PSM/NSM firmware-history tables may be
+absent; their owned controller/switch rows are still removed, and repeated
+cleanup remains a no-op. A live marker for the same scenario with a different
+organization or seed is rejected.
+
+Database cleanup removes Core's authoritative expected and runtime inventory
+first, then Flow inventory, and restores the REST site route last. This order
+prevents either reconciliation worker from republishing fixture rows after their
+downstream projection has already been cleaned.
+
+Cleanup also removes the fixture's exact UI tenant account and REST allocation
+constraints. REST machine-to-instance-type associations, capabilities, and
+machine/instance interfaces are removed child-first, including NVLink,
+InfiniBand, SSH-group, and DPU-extension instance associations. An unrelated
+expected-machine record is disassociated rather than deleted, and an unrelated
+machine or instance referencing a fixture-owned parent makes cleanup fail
+closed. Core expected inventory, machine discovery topologies, and the machine
+SKU are removed before the corresponding instance types and rack hierarchy.
+Flow power-shelf components and BMC rows are removed alongside the compute and
+switch fixtures, so the periodic inventory mirror cannot leave scenario-owned
+tombstones behind.
+
 ## Parameters
 
 | Parameter | Type | Default | Description |
@@ -13,6 +37,7 @@ default, which makes it suitable for interrupted destroy lifecycles.
 | `confirm` | boolean | `false` | Required acknowledgement before deleting the deterministic dataset. |
 | `require_all_databases` | boolean | `false` | Fail if an expected NICo database is absent. Keep false for resilient teardown. |
 | `scenario` | string | `large-ai-factory` | Dataset identifier used by the populate task. |
+| `organization` | string | `test-org` | NICo organization used by the populate task. |
 | `seed` | integer | `20260812` | Seed used to derive deterministic identifiers. |
 | `sites` | integer | `2` | Site count used during population. |
 | `tenants` | integer | `12` | Tenant count used during population. |
@@ -34,6 +59,7 @@ tasks:
     confirm: true
     require_all_databases: false
     scenario: large-ai-factory
+    organization: test-org
     seed: 20260812
     sites: 2
     tenants: 12
@@ -52,3 +78,9 @@ workflows:
     - destroy-mock-aifactory-data
     - destroy-nico-prerequisites
 ```
+
+Use the same scenario, organization, seed, and scale controls used for
+population. When `require_all_databases` is true, cleanup checks every required
+database and cleanup schema before beginning any deletion. When false, absent
+or incompatible databases are reported as skipped while compatible databases
+are cleaned independently.
