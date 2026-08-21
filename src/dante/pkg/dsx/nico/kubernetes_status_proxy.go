@@ -183,14 +183,25 @@ func kubernetesStatusProxyStartScript(port int) string {
 	return kubernetesStatusProxyStateScript(port) + `
 prepare_state_dir
 
+stopped_owned_proxy=false
 if [ -e "${state_file}" ]; then
   if read_owned_state && process_is_owned "${state_pid}" "${state_start}" "${state_nonce}"; then
     stop_owned_proxy "${state_pid}" "${state_start}" "${state_nonce}" || {
       echo "failed to stop the DANTE-owned NICo Kubernetes status proxy on port ${port}" >&2
       exit 1
     }
+    stopped_owned_proxy=true
   fi
   rm -f "${state_file}"
+fi
+
+if [ "${stopped_owned_proxy}" = true ]; then
+  for _ in $(seq 1 20); do
+    if ! (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null; then
+      break
+    fi
+    sleep 0.1
+  done
 fi
 
 if (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null; then

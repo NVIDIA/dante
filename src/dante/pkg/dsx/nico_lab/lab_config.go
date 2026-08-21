@@ -238,32 +238,61 @@ if re.search(r'^  mat-0:\s*$', chart_content, flags=re.MULTILINE):
             raise RuntimeError(f'NICo machine-a-tron pod map was not recognized in {path}')
         path.write_text(content)
 
-    old_bmc_fqdn = 'nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local'
+    old_bmc_fqdns = (
+        'nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local',
+        'nico-machine-a-tron-default-bmc-mock.nico-mat.svc.cluster.local',
+    )
     new_bmc_fqdn = 'nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local'
     content = machine_a_tron_values.read_text()
-    old_bmc_value = f'  configureBmcProxyHost: "{old_bmc_fqdn}"'
     new_bmc_value = f'  configureBmcProxyHost: "{new_bmc_fqdn}"'
-    old_bmc_rooted_value = f'  configureBmcProxyHost: "{old_bmc_fqdn}."'
     new_bmc_rooted_value = f'  configureBmcProxyHost: "{new_bmc_fqdn}."'
     if new_bmc_value not in content and new_bmc_rooted_value not in content:
-        if old_bmc_rooted_value in content:
-            content = content.replace(old_bmc_rooted_value, new_bmc_rooted_value, 1)
-        else:
-            replace_guarded(
-                machine_a_tron_values,
-                old_bmc_value,
-                new_bmc_value,
-                'configureBmcProxyHost',
+        recognized = []
+        for host in old_bmc_fqdns:
+            for suffix in ('', '.'):
+                value = f'  configureBmcProxyHost: "{host}{suffix}"'
+                if value in content:
+                    recognized.append((value, suffix))
+        if len(recognized) != 1:
+            raise RuntimeError(
+                f'expected one recognized NICo machine-a-tron configureBmcProxyHost in '
+                f'{machine_a_tron_values}; found {len(recognized)}'
             )
-            content = machine_a_tron_values.read_text()
-    machine_a_tron_values.write_text(content.replace(old_bmc_fqdn, new_bmc_fqdn))
+        old_value, suffix = recognized[0]
+        replacement = new_bmc_rooted_value if suffix else new_bmc_value
+        content = content.replace(old_value, replacement, 1)
+    for host in old_bmc_fqdns:
+        content = content.replace(host, new_bmc_fqdn)
+    machine_a_tron_values.write_text(content)
+
+    installer_content = machine_a_tron_installer.read_text()
+    release_value = 'RELEASE="nico-machine-a-tron"'
+    mat_resource_value = 'MAT_RESOURCE="${RELEASE}-mat-0"'
+    if mat_resource_value not in installer_content:
+        replace_guarded(
+            machine_a_tron_installer,
+            release_value,
+            release_value + '\n' + mat_resource_value,
+            'MAT_RESOURCE variable',
+        )
+        installer_content = machine_a_tron_installer.read_text()
+
+    desired_bmc_service = 'BMC_MOCK_SVC="${BMC_MOCK_SVC:-nico-machine-a-tron-mat-0-bmc-mock}"'
+    if desired_bmc_service not in installer_content:
+        bmc_service_candidates = (
+            'BMC_MOCK_SVC="nico-machine-a-tron-bmc-mock"',
+            'BMC_MOCK_SVC="${BMC_MOCK_SVC:-nico-machine-a-tron-default-bmc-mock}"',
+        )
+        recognized = [value for value in bmc_service_candidates if value in installer_content]
+        if len(recognized) != 1:
+            raise RuntimeError(
+                f'expected one recognized NICo machine-a-tron BMC_MOCK_SVC in '
+                f'{machine_a_tron_installer}; found {len(recognized)}'
+            )
+        installer_content = installer_content.replace(recognized[0], desired_bmc_service, 1)
+        machine_a_tron_installer.write_text(installer_content)
 
     installer_replacements = (
-        (
-            'RELEASE="nico-machine-a-tron"\nBMC_MOCK_SVC="nico-machine-a-tron-bmc-mock"',
-            'RELEASE="nico-machine-a-tron"\nMAT_RESOURCE="${RELEASE}-mat-0"\nBMC_MOCK_SVC="${MAT_RESOURCE}-bmc-mock"',
-            'resource-name variables',
-        ),
         (
             'kubectl delete secret "${RELEASE}-certificate" -n "$MAT_NAMESPACE"',
             'kubectl delete secret "${MAT_RESOURCE}-tls" -n "$MAT_NAMESPACE"',
@@ -301,6 +330,7 @@ const machineATronAbsoluteDNSPython = `# The compatibility pass may rename the
 # name. Root whichever guarded hostname variant survived that pass.
 machine_a_tron_bmc_hosts = (
     'nico-machine-a-tron-bmc-mock.nico-mat.svc.cluster.local',
+    'nico-machine-a-tron-default-bmc-mock.nico-mat.svc.cluster.local',
     'nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local',
 )
 machine_a_tron_values = root / 'helm-prereqs/values/machine-a-tron.yaml'

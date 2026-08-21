@@ -38,6 +38,7 @@ func TestKubernetesStatusProxyScriptsUseOwnedPortSpecificState(t *testing.T) {
 		assert.Assert(t, strings.Contains(script, `*"kubectl"*"proxy"*"--port=${port}"*`))
 	}
 	assert.Assert(t, strings.Contains(startScript, "port=18002"))
+	assert.Assert(t, strings.Contains(startScript, `if [ "${stopped_owned_proxy}" = true ]`))
 	assert.Assert(t, strings.Contains(startScript, "occupied by an unowned process"))
 	assert.Assert(t, !strings.Contains(startScript, "for proc_dir in /proc/[0-9]*"))
 }
