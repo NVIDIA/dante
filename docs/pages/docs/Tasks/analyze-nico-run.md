@@ -6,10 +6,14 @@ warning and error counts, selected log findings, a remote Spark system
 snapshot, and structured workload health collected by `diagnose-nico`.
 When `validate-nico` ran earlier, the summary also carries its namespace and
 per-component readiness evidence, including failures returned alongside a task
-error. When `validate-nico-api` ran in lifecycle mode, the analysis also writes
-`nico-lifecycle-evidence.json`. That artifact is an evidence envelope containing
-the readiness gate, deployed source and OpenAPI revision correlation, runtime
-image identities, and authenticated read-only API results.
+error. The analysis always writes the authoritative machine-readable
+`nico-lifecycle-evidence.json` artifact. It contains the environment and
+immutable source/image identity, exact readiness, authenticated secret-free API
+operations, resource identifiers, discovery and inventory evidence, and a
+scoped certification result. Lifecycle areas that the selected read-only
+workflow cannot prove are recorded as `not_exercised` or `not_evaluated` with
+an explicit reason; they are never reported as passing physical or full
+lifecycle certification.
 
 ## Parameters
 
@@ -24,8 +28,10 @@ image identities, and authenticated read-only API results.
 
 ## Outputs
 
-The task writes `manifest.json`, `run-summary.json`, and `run-summary.html`. The
-Visualizer discovers the manifest and displays the HTML in its Analysis tab.
+The task writes `manifest.json`, `run-summary.json`, `run-summary.html`, and
+`nico-lifecycle-evidence.json`. The evidence JSON is authoritative; the HTML
+renders the same evidence for reviewers. The Visualizer discovers the manifest
+and displays the HTML in its Analysis tab.
 When `diagnose-nico` ran earlier in the same workflow, the page includes
 MicroK8s and registry health, Kubernetes readiness, pod phases and restart
 history, storage binding, failed Jobs, and warning events. It also renders the
@@ -34,9 +40,14 @@ runtime container image and image-ID table, and selected configuration-file
 SHA-256 hashes. When `validate-nico` ran, separate namespace-stability and
 component-resource tables show desired versus ready counts, PASS/FAIL state,
 and the exact generation, replica, endpoint, or missing-resource evidence.
-The lifecycle evidence artifact is still written when readiness fails and the
-API validation stops early. Its skipped-operation reason distinguishes this
-prerequisite failure from an attempted API operation.
+The lifecycle evidence artifact is still written when readiness fails, API
+validation stops early, or no lifecycle API result is available. Its schema
+separately records authenticated API operations, resource IDs, empty NICo task
+and task-run transition sets, allocation and instance read coverage,
+unsupported provisioning and power operations, negative-path coverage,
+destroy-task outcomes, preservation evidence, clean-room classification, and
+first- and second-cycle residual checks. Missing evidence remains explicit and
+prevents a full-lifecycle certification claim.
 
 By default, detailed command output is written beneath `analysis/system/` in
 separate folders so host and cluster evidence is easy to inspect:

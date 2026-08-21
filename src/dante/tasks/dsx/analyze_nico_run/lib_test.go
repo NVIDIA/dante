@@ -129,12 +129,15 @@ func TestRenderHTMLIncludesDetailedInventoryAndReadinessEvidence(t *testing.T) {
 			Image: "registry/nico:acbfdb7f", ImageID: "sha256:1234",
 		}},
 	}
+	evidence := buildLifecycleEvidence(summary)
+	summary.LifecycleEvidence = &evidence
 	page := renderHTML(summary)
 	for _, expected := range []string{
 		"v1.32.9", "acbfdb7f", "nico-1.2.3", "registry/nico:acbfdb7f", "sha256:1234",
 		"/srv/nico/values.yaml", "abcdef", "NICo PostgreSQL", "nico-pg-cluster",
 		"ready replicas 2/3; observed generation 5/5", "database unavailable",
 		"read-only-api", "verify-instance-detail", "instance-1", "Matching resource ID", "Machine-a-Tron is a simulator",
+		"Full lifecycle certified", "not_exercised", "JSON artifact is authoritative",
 	} {
 		assert.Assert(t, strings.Contains(page, expected), "analysis HTML missing %q", expected)
 	}
@@ -144,12 +147,99 @@ func TestRenderHTMLIncludesDetailedInventoryAndReadinessEvidence(t *testing.T) {
 	assert.Assert(t, strings.Contains(string(encoded), "ready replicas 2/3"))
 
 	evidencePath := filepath.Join(t.TempDir(), "nico-lifecycle-evidence.json")
-	assert.NilError(t, writeJSON(evidencePath, summary.APIValidation))
-	evidence, err := os.ReadFile(evidencePath)
+	assert.NilError(t, writeJSON(evidencePath, summary.LifecycleEvidence))
+	evidenceJSON, err := os.ReadFile(evidencePath)
 	assert.NilError(t, err)
-	for _, expected := range []string{`"readiness"`, `"deployment"`, `"source_revision": "acbfdb7f"`, `"runtime_images"`, `"lifecycle"`} {
-		assert.Assert(t, strings.Contains(string(evidence), expected), "lifecycle evidence missing %q", expected)
+	for _, expected := range []string{
+		`"artifact_type": "nico-lifecycle-evidence"`, `"exact_workload_readiness"`, `"immutable_deployment"`,
+		`"source_revision": "acbfdb7f"`, `"runtime_images"`, `"authenticated_api"`,
+		`"task_ids": []`, `"ordered_transitions": []`, `"full_lifecycle_certified": false`,
+	} {
+		assert.Assert(t, strings.Contains(string(evidenceJSON), expected), "lifecycle evidence missing %q", expected)
 	}
+}
+
+func TestBuildLifecycleEvidencePassesOnlyReadOnlyCertification(t *testing.T) {
+	revisionsMatch := true
+	summary := runSummary{
+		Workflow: "deploy-nico", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		Readiness: &validate_types.Result{Passed: true, Resources: []validate_types.ResourceResult{{Name: "nico-api", Passed: true}}, Namespaces: []validate_types.NamespaceResult{{Name: "nico-system", Passed: true}}},
+		APIValidation: &validate_api_types.Result{
+			Deployment: &validate_api_types.DeploymentIdentity{
+				SourceRevision: "abc123", OpenAPIRevision: "abc123", SourceRevisionMatches: &revisionsMatch,
+				RuntimeImages: []validate_api_types.RuntimeImageIdentity{{Image: "registry/nico:abc123", ImageID: "sha256:123"}},
+			},
+			Lifecycle: &validate_api_types.LifecycleResult{
+				EnvironmentType: "simulator", Authenticated: true, Certification: "read-only-api", Passed: true, MachineCount: 20,
+				Operations: []validate_api_types.LifecycleOperationResult{
+					{Name: "authenticate", Method: "POST", Path: "/realms/nico/protocol/openid-connect/token", StatusCode: 200, Passed: true},
+					{Name: "verify-discovered-machines", Method: "GET", Path: "/v2/org/{org}/nico/machine", StatusCode: 200, Passed: true},
+					{Name: "verify-machine-detail", Method: "GET", Path: "/v2/org/{org}/nico/machine/{id}", StatusCode: 200, ResourceType: "machine", ResourceID: "machine-1", Passed: true},
+					{Name: "verify-allocations", Method: "GET", Path: "/v2/org/{org}/nico/allocation", StatusCode: 200, Passed: true},
+					{Name: "verify-allocation-detail", Method: "GET", Path: "/v2/org/{org}/nico/allocation/{id}", StatusCode: 200, ResourceType: "allocation", ResourceID: "allocation-1", Passed: true},
+					{Name: "verify-instances", Method: "GET", Path: "/v2/org/{org}/nico/instance", StatusCode: 200, Passed: true},
+					{Name: "verify-instance-detail", Method: "GET", Path: "/v2/org/{org}/nico/instance/{id}", StatusCode: 200, ResourceType: "instance", ResourceID: "instance-1", Passed: true},
+				},
+			},
+		},
+	}
+	evidence := buildLifecycleEvidence(summary)
+	assert.Assert(t, evidence.Certification.Passed)
+	assert.Equal(t, evidence.Certification.Result, "pass")
+	assert.Equal(t, evidence.Certification.Classification, "read-only-api")
+	assert.Assert(t, !evidence.Certification.FullLifecycleCertified)
+	assert.Equal(t, evidence.ResourceLifecycle.Allocations.Status, "read_only_passed")
+	assert.Equal(t, evidence.ResourceLifecycle.Instances.Status, "read_only_passed")
+	assert.Equal(t, evidence.ResourceLifecycle.Provisioning.Status, "not_exercised")
+	assert.Equal(t, evidence.AsyncTasks.Status, "not_exercised")
+	assert.Equal(t, len(evidence.Identifiers.Resources), 3)
+	assert.Equal(t, len(evidence.Identifiers.TaskIDs), 0)
+	assert.Assert(t, len(evidence.UnsupportedOperations) >= 6)
+	assert.Assert(t, len(evidence.Certification.Limitations) > 0)
+}
+
+func TestBuildLifecycleEvidencePreservesEarlyReadinessFailure(t *testing.T) {
+	readiness := &validate_types.Result{
+		Passed: false, ValidationMessage: "nico-rest unavailable",
+		Resources: []validate_types.ResourceResult{{Name: "nico-rest-api", Passed: false, Message: "0/1 ready"}},
+	}
+	evidence := buildLifecycleEvidence(runSummary{APIValidation: &validate_api_types.Result{
+		Readiness: readiness,
+		Lifecycle: &validate_api_types.LifecycleResult{
+			EnvironmentType: "simulator", Certification: "read-only-api", Passed: false,
+			Skipped: []validate_api_types.LifecycleSkip{{Operation: "authenticated read-only NICo API operations", Reason: "workload readiness failed"}},
+		},
+	}})
+	assert.Assert(t, evidence.WorkloadReadiness != nil)
+	assert.Assert(t, !evidence.WorkloadReadiness.Passed)
+	assert.Equal(t, evidence.WorkloadReadiness.ValidationMessage, "nico-rest unavailable")
+	assert.Equal(t, evidence.Certification.Result, "fail")
+	assert.Assert(t, strings.Contains(strings.Join(evidence.Certification.Reasons, " "), "readiness"))
+}
+
+func TestBuildLifecycleEvidenceDoesNotPassPartialReadCoverage(t *testing.T) {
+	evidence := buildLifecycleEvidence(runSummary{APIValidation: &validate_api_types.Result{
+		Lifecycle: &validate_api_types.LifecycleResult{Operations: []validate_api_types.LifecycleOperationResult{
+			{Name: "verify-allocations", Method: "GET", Path: "/v2/org/{org}/nico/allocation", StatusCode: 200, Passed: true},
+			{Name: "verify-discovered-machines", Method: "GET", Path: "/v2/org/{org}/nico/machine", StatusCode: 200, Passed: true},
+		}},
+	}})
+	assert.Equal(t, evidence.ResourceLifecycle.Allocations.Status, "incomplete")
+	assert.Assert(t, strings.Contains(evidence.ResourceLifecycle.Allocations.Reason, "verify-allocation-detail"))
+	assert.Equal(t, evidence.DiscoveryAndInventory.Status, "incomplete")
+	assert.Assert(t, strings.Contains(evidence.DiscoveryAndInventory.Reason, "verify-machine-detail"))
+}
+
+func TestBuildLifecycleEvidenceRecordsCleanupWithoutClaimingPreservation(t *testing.T) {
+	evidence := buildLifecycleEvidence(runSummary{Tasks: []taskSummary{
+		{Name: "destroy-nico-rest", Phase: "destroy", Status: "success"},
+		{Name: "destroy-nico-lab", Phase: "destroy", Status: "success"},
+	}})
+	assert.Equal(t, evidence.Cleanup.Status, "task_results_only")
+	assert.Equal(t, len(evidence.Cleanup.Tasks), 2)
+	assert.Equal(t, evidence.SentinelPreservation.Status, "not_evaluated")
+	assert.Equal(t, evidence.CleanRoom.Status, "selected_not_certified")
+	assert.Assert(t, !evidence.Certification.FullLifecycleCertified)
 }
 
 func TestDeriveFindingsIncludesFailingComponentEvidence(t *testing.T) {

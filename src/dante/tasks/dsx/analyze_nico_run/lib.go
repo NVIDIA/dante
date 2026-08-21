@@ -58,22 +58,23 @@ type taskSummary struct {
 }
 
 type runSummary struct {
-	SchemaVersion   string                         `json:"schema_version"`
-	Title           string                         `json:"title"`
-	Workflow        string                         `json:"workflow"`
-	CreatedAt       string                         `json:"created_at"`
-	TaskCount       int                            `json:"task_count"`
-	SuccessCount    int                            `json:"success_count"`
-	FailureCount    int                            `json:"failure_count"`
-	SkippedCount    int                            `json:"skipped_count"`
-	UnknownCount    int                            `json:"unknown_count"`
-	TotalDurationMS int64                          `json:"total_duration_ms"`
-	Tasks           []taskSummary                  `json:"tasks"`
-	Inventory       *diagnose_types.Result         `json:"inventory,omitempty"`
-	Readiness       *validate_types.Result         `json:"readiness,omitempty"`
-	APIValidation   *validate_api_types.Result     `json:"api_validation,omitempty"`
-	SystemSnapshot  *nico_lab.SystemSnapshotResult `json:"system_snapshot,omitempty"`
-	Findings        []string                       `json:"findings"`
+	SchemaVersion     string                         `json:"schema_version"`
+	Title             string                         `json:"title"`
+	Workflow          string                         `json:"workflow"`
+	CreatedAt         string                         `json:"created_at"`
+	TaskCount         int                            `json:"task_count"`
+	SuccessCount      int                            `json:"success_count"`
+	FailureCount      int                            `json:"failure_count"`
+	SkippedCount      int                            `json:"skipped_count"`
+	UnknownCount      int                            `json:"unknown_count"`
+	TotalDurationMS   int64                          `json:"total_duration_ms"`
+	Tasks             []taskSummary                  `json:"tasks"`
+	Inventory         *diagnose_types.Result         `json:"inventory,omitempty"`
+	Readiness         *validate_types.Result         `json:"readiness,omitempty"`
+	APIValidation     *validate_api_types.Result     `json:"api_validation,omitempty"`
+	LifecycleEvidence *lifecycleEvidence             `json:"lifecycle_evidence"`
+	SystemSnapshot    *nico_lab.SystemSnapshotResult `json:"system_snapshot,omitempty"`
+	Findings          []string                       `json:"findings"`
 }
 
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
@@ -133,16 +134,15 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		}
 		closeSSH()
 	}
+	evidence := buildLifecycleEvidence(summary)
+	summary.LifecycleEvidence = &evidence
 	summary.Findings = deriveFindings(summary)
 
 	summaryJSON := filepath.Join(analysisDir, "run-summary.json")
 	summaryHTML := filepath.Join(analysisDir, "run-summary.html")
-	lifecycleEvidence := ""
-	if summary.APIValidation != nil && summary.APIValidation.Lifecycle != nil {
-		lifecycleEvidence = filepath.Join(analysisDir, "nico-lifecycle-evidence.json")
-		if err := writeJSON(lifecycleEvidence, summary.APIValidation); err != nil {
-			return r, err
-		}
+	lifecycleEvidence := filepath.Join(analysisDir, "nico-lifecycle-evidence.json")
+	if err := writeJSON(lifecycleEvidence, summary.LifecycleEvidence); err != nil {
+		return r, err
 	}
 	manifestPath := filepath.Join(analysisDir, "manifest.json")
 	if err := writeJSON(summaryJSON, summary); err != nil {
@@ -153,7 +153,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	manifest := map[string]any{
 		"title": summary.Title, "type": "nico-lifecycle-analysis", "html": "run-summary.html",
-		"source": TaskName, "created_at": summary.CreatedAt,
+		"source": TaskName, "created_at": summary.CreatedAt, "evidence": "nico-lifecycle-evidence.json",
 	}
 	if err := writeJSON(manifestPath, manifest); err != nil {
 		return r, err
@@ -208,7 +208,7 @@ func (t Task) buildSummary(r tasks.WorkflowResults) (runSummary, error) {
 		title = "NICo Full Lifecycle Run Analysis"
 	}
 	summary := runSummary{
-		SchemaVersion: "1.3", Title: title, Workflow: t.workflowConf.WorkflowName,
+		SchemaVersion: "1.4", Title: title, Workflow: t.workflowConf.WorkflowName,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Tasks: make([]taskSummary, 0),
 		Inventory: r.DiagnoseNico, Readiness: r.ValidateNico, APIValidation: r.ValidateNicoApi,
 	}
@@ -369,6 +369,12 @@ func deriveFindings(summary runSummary) []string {
 				deployment.SourceRevisionMatches != nil && *deployment.SourceRevisionMatches))
 		}
 	}
+	if summary.LifecycleEvidence != nil {
+		certification := summary.LifecycleEvidence.Certification
+		findings = append(findings, fmt.Sprintf(
+			"Lifecycle evidence classification: %s; scoped result: %s; full lifecycle certified: %t.",
+			certification.Classification, certification.Result, certification.FullLifecycleCertified))
+	}
 	return findings
 }
 
@@ -399,7 +405,7 @@ func renderHTML(summary runSummary) string {
 	}
 	inventory := renderInventory(summary.Inventory)
 	readiness := renderReadiness(summary.Readiness)
-	lifecycle := renderLifecycle(summary.APIValidation)
+	lifecycle := renderLifecycleEvidence(summary.LifecycleEvidence)
 	return fmt.Sprintf(`<!doctype html><html><head><meta charset="utf-8"><title>%s</title><style>
 :root{color-scheme:light;font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;color:#1f2937;background:#f8fafc}
 body{margin:0;padding:28px}.wrap{max-width:1500px;margin:auto}.cards{display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:12px;margin:20px 0}
@@ -409,45 +415,57 @@ table{border-collapse:collapse;width:100%%;font-size:13px}th,td{border-bottom:1p
 .status{font-weight:700;text-transform:uppercase;font-size:11px}code{font-size:12px}dl{display:grid;grid-template-columns:180px 1fr;gap:8px}dt{font-weight:700}dd{margin:0}
 </style></head><body><div class="wrap"><h1>%s</h1><p>Workflow <code>%s</code> · generated %s</p>
 <div class="cards"><div class="card"><div class="label">Tasks</div><div class="value">%d</div></div><div class="card"><div class="label">Succeeded</div><div class="value success">%d</div></div><div class="card"><div class="label">Failed</div><div class="value failed">%d</div></div><div class="card"><div class="label">Skipped</div><div class="value skipped">%d</div></div><div class="card"><div class="label">Recorded task time</div><div class="value">%s</div></div></div>
-<section><h2>Run summary</h2><ul>%s</ul></section><section><h2>NICo workload inventory</h2>%s</section><section><h2>NICo exact readiness</h2>%s</section><section><h2>Authenticated NICo read-only APIs</h2>%s</section><section><h2>Task timings and status</h2><div class="table-scroll"><table><thead><tr><th>#</th><th>Task</th><th>Phase</th><th>Status</th><th>Duration</th><th>Warnings</th><th>Errors</th><th>Log-derived highlights</th></tr></thead><tbody>%s</tbody></table></div></section><section><h2>Remote system snapshot</h2>%s</section>
+<section><h2>Run summary</h2><ul>%s</ul></section><section><h2>NICo workload inventory</h2>%s</section><section><h2>NICo exact readiness</h2>%s</section><section><h2>Lifecycle evidence and certification</h2>%s</section><section><h2>Task timings and status</h2><div class="table-scroll"><table><thead><tr><th>#</th><th>Task</th><th>Phase</th><th>Status</th><th>Duration</th><th>Warnings</th><th>Errors</th><th>Log-derived highlights</th></tr></thead><tbody>%s</tbody></table></div></section><section><h2>Remote system snapshot</h2>%s</section>
 </div></body></html>`,
 		html.EscapeString(summary.Title), html.EscapeString(summary.Title), html.EscapeString(summary.Workflow),
 		html.EscapeString(summary.CreatedAt), summary.TaskCount, summary.SuccessCount, summary.FailureCount,
 		summary.SkippedCount, formatDuration(summary.TotalDurationMS), findings.String(), inventory, readiness, lifecycle, rows.String(), snapshot)
 }
 
-func renderLifecycle(value *validate_api_types.Result) string {
-	if value == nil || value.Lifecycle == nil {
-		return "<p>No authenticated NICo read-only API result was collected.</p>"
+func renderLifecycleEvidence(value *lifecycleEvidence) string {
+	if value == nil {
+		return "<p>No lifecycle evidence artifact was generated.</p>"
 	}
-	lifecycle := value.Lifecycle
-	deployment := value.Deployment
-	sourceRevision, openAPIRevision, imageCount, revisionsMatch := "", "", 0, false
-	if deployment != nil {
-		sourceRevision, openAPIRevision = deployment.SourceRevision, deployment.OpenAPIRevision
-		imageCount = len(deployment.RuntimeImages)
-		revisionsMatch = deployment.SourceRevisionMatches != nil && *deployment.SourceRevisionMatches
-	}
+	revisionsMatch := value.Deployment.SourceRevisionMatches != nil && *value.Deployment.SourceRevisionMatches
 	overview := fmt.Sprintf(
-		`<dl><dt>Overall</dt><dd>%s</dd><dt>Authenticated</dt><dd>%t</dd><dt>Environment</dt><dd>%s</dd><dt>Certification</dt><dd>%s</dd><dt>Readiness source revision</dt><dd class="mono">%s</dd><dt>OpenAPI source revision</dt><dd class="mono">%s</dd><dt>Source revisions matched</dt><dd>%t</dd><dt>Runtime image identities</dt><dd>%d</dd><dt>Discovered machines</dt><dd>%d</dd></dl>`,
-		statusText(lifecycle.Passed), lifecycle.Authenticated, html.EscapeString(lifecycle.EnvironmentType),
-		html.EscapeString(lifecycle.Certification), html.EscapeString(sourceRevision), html.EscapeString(openAPIRevision),
-		revisionsMatch, imageCount, lifecycle.MachineCount)
-	rows := make([][]string, 0, len(lifecycle.Operations))
-	for _, operation := range lifecycle.Operations {
-		rows = append(rows, []string{
-			operation.Name, operation.Method, operation.Path, fmt.Sprint(operation.StatusCode),
-			operation.ResourceType, operation.ResourceID, strings.Join(operation.ExpectedTerminal, ", "),
-			operation.ActualTerminal, statusText(operation.Passed), operation.Message,
+		`<p><strong>The JSON artifact is authoritative.</strong> This page renders the same evidence for review.</p><dl><dt>Scoped result</dt><dd>%s</dd><dt>Classification</dt><dd>%s</dd><dt>Scope</dt><dd>%s</dd><dt>Full lifecycle certified</dt><dd>%t</dd><dt>Environment</dt><dd>%s / %s / %s</dd><dt>Authenticated</dt><dd>%t</dd><dt>Source revision</dt><dd class="mono">%s</dd><dt>OpenAPI revision</dt><dd class="mono">%s</dd><dt>Revisions matched</dt><dd>%t</dd><dt>Runtime image identities</dt><dd>%d</dd><dt>Discovered machines</dt><dd>%d</dd><dt>Certification reasons</dt><dd>%s</dd><dt>Limitations</dt><dd>%s</dd></dl>`,
+		html.EscapeString(value.Certification.Result), html.EscapeString(value.Certification.Classification),
+		html.EscapeString(value.Certification.Scope), value.Certification.FullLifecycleCertified,
+		html.EscapeString(value.Environment.Type), html.EscapeString(value.Environment.OperatingSystem), html.EscapeString(value.Environment.Architecture),
+		value.AuthenticatedAPI.Authenticated, html.EscapeString(value.Deployment.SourceRevision), html.EscapeString(value.Deployment.OpenAPIRevision),
+		revisionsMatch, len(value.Deployment.RuntimeImages), value.DiscoveryAndInventory.MachineCount,
+		html.EscapeString(certificationReasonText(value.Certification)), html.EscapeString(certificationLimitationText(value.Certification)))
+	operations := make([][]string, 0, len(value.AuthenticatedAPI.Operations)+len(value.AuthenticatedAPI.Prerequisites))
+	for _, operation := range append(append([]validate_api_types.LifecycleOperationResult{}, value.AuthenticatedAPI.Prerequisites...), value.AuthenticatedAPI.Operations...) {
+		operations = append(operations, []string{
+			operation.Name, operation.Method, operation.Path, fmt.Sprint(operation.StatusCode), operation.ResourceType,
+			operation.ResourceID, strings.Join(operation.ExpectedTerminal, ", "), operation.ActualTerminal,
+			statusText(operation.Passed), operation.Message,
 		})
 	}
-	skips := make([][]string, 0, len(lifecycle.Skipped))
-	for _, skipped := range lifecycle.Skipped {
-		skips = append(skips, []string{skipped.Operation, skipped.Reason})
+	resourceRows := make([][]string, 0, len(value.Identifiers.Resources))
+	for _, resource := range value.Identifiers.Resources {
+		resourceRows = append(resourceRows, []string{resource.Type, resource.ID, resource.Operation})
 	}
-	return overview + renderTable(
-		[]string{"Operation", "Method", "Path", "HTTP", "Resource", "Resource ID", "Expected", "Actual", "Status", "Evidence"}, rows,
-	) + "<h3>Skipped operations</h3>" + renderTable([]string{"Operation", "Explicit reason"}, skips)
+	coverageRows := [][]string{
+		{"Discovery and inventory", value.DiscoveryAndInventory.Status, value.DiscoveryAndInventory.Reason},
+		{"Allocation reads", value.ResourceLifecycle.Allocations.Status, value.ResourceLifecycle.Allocations.Reason},
+		{"Instance reads", value.ResourceLifecycle.Instances.Status, value.ResourceLifecycle.Instances.Reason},
+		{"Provisioning", value.ResourceLifecycle.Provisioning.Status, value.ResourceLifecycle.Provisioning.Reason},
+		{"Power", value.ResourceLifecycle.Power.Status, value.ResourceLifecycle.Power.Reason},
+	}
+	evidenceJSON, _ := json.MarshalIndent(value, "", "  ")
+	return overview + "<h3>Authenticated operations and prerequisite assertions</h3>" + renderTable(
+		[]string{"Operation", "Method", "Redacted route", "HTTP", "Resource", "Resource ID", "Expected", "Actual", "Status", "Evidence"}, operations,
+	) + "<h3>Recorded resource identifiers</h3>" + renderTable(
+		[]string{"Resource", "ID", "Operation"}, resourceRows,
+	) + "<h3>Lifecycle coverage</h3>" + renderTable(
+		[]string{"Area", "Status", "Reason"}, coverageRows,
+	) + "<h3>Cleanup, preservation, negative paths, and cycles</h3>" + renderTable(
+		[]string{"Area", "Status", "Reason"}, lifecycleEvidenceAssessments(*value),
+	) + "<h3>Unsupported or unexercised operations</h3>" + renderTable(
+		[]string{"Operation", "Explicit reason"}, lifecycleEvidenceSkipRows(value.UnsupportedOperations),
+	) + `<details><summary>Machine-readable evidence mirror</summary><pre class="mono">` + html.EscapeString(string(evidenceJSON)) + "</pre></details>"
 }
 
 func renderInventory(value *diagnose_types.Result) string {
