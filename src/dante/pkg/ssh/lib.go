@@ -353,6 +353,55 @@ func RunScriptCaptureWithEnv(client Client, script string, env map[string]string
 	return runScriptWithEnvOptions(client, script, false, true, env)
 }
 
+// RunCommandStreamingInput executes one remote command while streaming an
+// opaque byte payload over stdin. This is intended for clients that need to
+// stage archives or executables without embedding their contents in a shell
+// command, process environment, or action log.
+func RunCommandStreamingInput(client Client, command string, input []byte) ([]byte, error) {
+	if strings.TrimSpace(command) == "" {
+		return nil, fmt.Errorf("remote command is required")
+	}
+	inputSum := sha256.Sum256(input)
+	if dante_exec.DefaultExecMode == "dry-run" {
+		if err := dante_exec.RecordActionEvent("ssh stream input", map[string]interface{}{
+			"command_sha256": scriptSHA256(command),
+			"command_bytes":  len(command),
+			"input_sha256":   hex.EncodeToString(inputSum[:]),
+			"input_bytes":    len(input),
+		}); err != nil {
+			return nil, err
+		}
+		log.Info("dry-run: would stream input to SSH command",
+			"command_sha256", scriptSHA256(command), "command_bytes", len(command),
+			"input_sha256", hex.EncodeToString(inputSum[:]), "input_bytes", len(input))
+		return nil, nil
+	}
+	if err := RequireClient(client); err != nil {
+		return nil, err
+	}
+	session, err := client.NewSession()
+	if err != nil {
+		return nil, fmt.Errorf("failed to create SSH session: %w", err)
+	}
+	defer session.Close()
+
+	var output bytes.Buffer
+	var mu sync.Mutex
+	stdout := newRemoteOutputRecorder(&mu, &output, os.Stdout, "Remote stdout")
+	stderr := newRemoteOutputRecorder(&mu, &output, os.Stderr, "Remote stderr")
+	defer stdout.Flush()
+	defer stderr.Flush()
+	session.Stdout = stdout
+	session.Stderr = stderr
+	session.Stdin = bytes.NewReader(input)
+	if err := session.Run(command); err != nil {
+		wrappedErr := fmt.Errorf("ssh input command failed: %w", err)
+		log.ErrorReason(wrappedErr, output.Bytes())
+		return output.Bytes(), wrappedErr
+	}
+	return output.Bytes(), nil
+}
+
 func runScriptWithEnv(client Client, script string, streamToTaskLog bool, env map[string]string) ([]byte, error) {
 	return runScriptWithEnvOptions(client, script, streamToTaskLog, false, env)
 }

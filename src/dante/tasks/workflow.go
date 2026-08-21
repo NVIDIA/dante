@@ -59,6 +59,7 @@ import (
 	deploy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_registry/types"
 	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest/types"
 	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent/types"
+	deploy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_vms/types"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data/types"
 	destroy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_core/types"
 	destroy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_flow/types"
@@ -70,11 +71,14 @@ import (
 	destroy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_registry/types"
 	destroy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rest/types"
 	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_site_agent/types"
+	destroy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_vms/types"
 	diagnose_nico "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
 	export_nico_kubeconfig "github.com/nvidia/dante/src/dante/tasks/dsx/export_nico_kubeconfig/types"
+	install_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/install_nico_vm_prereqs/types"
 	nico_add_machine_a_tron_instance "github.com/nvidia/dante/src/dante/tasks/dsx/nico_add_machine_a_tron_instance/types"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data/types"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config/types"
+	uninstall_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/uninstall_nico_vm_prereqs/types"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host/types"
 	validate_nico_hardware "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware/types"
@@ -174,6 +178,7 @@ type TasksConfig struct {
 	DeployNicoRegistry             deploy_nico_registry.Config              `yaml:"deploy-nico-registry"`
 	DeployNicoRest                 deploy_nico_rest.Config                  `yaml:"deploy-nico-rest"`
 	DeployNicoSiteAgent            deploy_nico_site_agent.Config            `yaml:"deploy-nico-site-agent"`
+	DeployNicoVms                  deploy_nico_vms.Config                   `yaml:"deploy-nico-vms"`
 	DestroyMockAifactoryData       destroy_mock_aifactory_data.Config       `yaml:"destroy-mock-aifactory-data"`
 	DestroyNicoCore                destroy_nico_core.Config                 `yaml:"destroy-nico-core"`
 	DestroyNicoFlow                destroy_nico_flow.Config                 `yaml:"destroy-nico-flow"`
@@ -185,11 +190,14 @@ type TasksConfig struct {
 	DestroyNicoRegistry            destroy_nico_registry.Config             `yaml:"destroy-nico-registry"`
 	DestroyNicoRest                destroy_nico_rest.Config                 `yaml:"destroy-nico-rest"`
 	DestroyNicoSiteAgent           destroy_nico_site_agent.Config           `yaml:"destroy-nico-site-agent"`
+	DestroyNicoVms                 destroy_nico_vms.Config                  `yaml:"destroy-nico-vms"`
 	DiagnoseNico                   diagnose_nico.Config                     `yaml:"diagnose-nico"`
 	ExportNicoKubeconfig           export_nico_kubeconfig.Config            `yaml:"export-nico-kubeconfig"`
+	InstallNicoVmPrereqs           install_nico_vm_prereqs.Config           `yaml:"install-nico-vm-prereqs"`
 	NicoAddMachineATronInstance    nico_add_machine_a_tron_instance.Config  `yaml:"nico-add-machine-a-tron-instance"`
 	PopulateMockAifactoryData      populate_mock_aifactory_data.Config      `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoLabConfig           prepare_nico_lab_config.Config           `yaml:"prepare-nico-lab-config"`
+	UninstallNicoVmPrereqs         uninstall_nico_vm_prereqs.Config         `yaml:"uninstall-nico-vm-prereqs"`
 	ValidateNico                   validate_nico.Config                     `yaml:"validate-nico"`
 	ValidateNicoBuildHost          validate_nico_build_host.Config          `yaml:"validate-nico-build-host"`
 	ValidateNicoHardware           validate_nico_hardware.Config            `yaml:"validate-nico-hardware"`
@@ -289,6 +297,7 @@ type WorkflowResults struct {
 	DeployNicoRegistry             *deploy_nico_registry.Result              `yaml:"deploy-nico-registry"`
 	DeployNicoRest                 *deploy_nico_rest.Result                  `yaml:"deploy-nico-rest"`
 	DeployNicoSiteAgent            *deploy_nico_site_agent.Result            `yaml:"deploy-nico-site-agent"`
+	DeployNicoVms                  *deploy_nico_vms.Result                   `yaml:"deploy-nico-vms"`
 	DestroyMockAifactoryData       *destroy_mock_aifactory_data.Result       `yaml:"destroy-mock-aifactory-data"`
 	DestroyNicoCore                *destroy_nico_core.Result                 `yaml:"destroy-nico-core"`
 	DestroyNicoFlow                *destroy_nico_flow.Result                 `yaml:"destroy-nico-flow"`
@@ -300,11 +309,14 @@ type WorkflowResults struct {
 	DestroyNicoRegistry            *destroy_nico_registry.Result             `yaml:"destroy-nico-registry"`
 	DestroyNicoRest                *destroy_nico_rest.Result                 `yaml:"destroy-nico-rest"`
 	DestroyNicoSiteAgent           *destroy_nico_site_agent.Result           `yaml:"destroy-nico-site-agent"`
+	DestroyNicoVms                 *destroy_nico_vms.Result                  `yaml:"destroy-nico-vms"`
 	DiagnoseNico                   *diagnose_nico.Result                     `yaml:"diagnose-nico"`
 	ExportNicoKubeconfig           *export_nico_kubeconfig.Result            `yaml:"export-nico-kubeconfig"`
+	InstallNicoVmPrereqs           *install_nico_vm_prereqs.Result           `yaml:"install-nico-vm-prereqs"`
 	NicoAddMachineATronInstance    *nico_add_machine_a_tron_instance.Result  `yaml:"nico-add-machine-a-tron-instance"`
 	PopulateMockAifactoryData      *populate_mock_aifactory_data.Result      `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoLabConfig           *prepare_nico_lab_config.Result           `yaml:"prepare-nico-lab-config"`
+	UninstallNicoVmPrereqs         *uninstall_nico_vm_prereqs.Result         `yaml:"uninstall-nico-vm-prereqs"`
 	ValidateNico                   *validate_nico.Result                     `yaml:"validate-nico"`
 	ValidateNicoBuildHost          *validate_nico_build_host.Result          `yaml:"validate-nico-build-host"`
 	ValidateNicoHardware           *validate_nico_hardware.Result            `yaml:"validate-nico-hardware"`

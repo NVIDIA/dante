@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+global:
+  environment: nico-vm
+  exec_mode: standard
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+  reporter:
+    output_mode: file
+    file:
+      directory: engine/
+
+ssh:
+  ip_address: nico-vm-host.example.com
+  user: ubuntu
+  ssh_key_path: /home/operator/.ssh/id_ed25519
+  password: ""
+
+tasks:
+  install-nico-vm-prereqs:
+    working_directory: /home/ubuntu/nico/vm
+    remote_vm_source_path: /home/ubuntu/src/vm
+    runtime_user_id: 0
+
+  deploy-nico-vms:
+    working_directory: /home/ubuntu/nico/vm
+    infra_controller_path: /home/ubuntu/nico/infra-controller
+    hardware_shim_path: /home/ubuntu/nico/devtech-dpu-shim
+    kubeconfig_path: /home/ubuntu/.kube/config
+    kubectl_path: /snap/microk8s/current/kubectl
+
+  destroy-nico-vms:
+    run_when: always
+    working_directory: /home/ubuntu/nico/vm
+    kubeconfig_path: /home/ubuntu/.kube/config
+    kubectl_path: /snap/microk8s/current/kubectl
+
+  uninstall-nico-vm-prereqs:
+    working_directory: /home/ubuntu/nico/vm
+    runtime_user_id: 0
+
+workflows:
+  install-nico-vm-prereqs:
+    - install-nico-vm-prereqs
+
+  deploy-nico-vms:
+    - deploy-nico-vms
+
+  destroy-nico-vms:
+    - destroy-nico-vms
+
+  uninstall-nico-vm-prereqs:
+    - uninstall-nico-vm-prereqs
+
+  deploy-and-destroy-nico-vms:
+    - install-nico-vm-prereqs
+    - deploy-nico-vms
+    - destroy-nico-vms
+    - uninstall-nico-vm-prereqs
