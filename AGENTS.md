@@ -20,6 +20,24 @@ If a required skill or dependency is unavailable, fail closed. Skill invocation
 and validation do not authorize Git, GitHub, Jira, credential, or other
 mutations; obtain the user's explicit authorization separately.
 
+## Known License Classifications
+
+When reviewing license or compliance scanner output, preserve the raw findings
+and apply these repository-specific classifications before determining the
+final verdict:
+
+- Existing `MIT` SPDX identifiers under `src/kit-apps/` are intentional for
+  those Kit component files. Do not treat the identifier alone as a mismatch
+  with DANTE's top-level Apache-2.0 license, and do not rewrite it to
+  `Apache-2.0`. Continue to report unrelated findings in that subtree.
+- `LicenseRef-NVIDIA-Branding` is the intentional license for NVIDIA branding
+  assets. Its definition is `LICENSES/LicenseRef-NVIDIA-Branding.txt`, and
+  matching `.license` sidecars must not be relabeled as `Apache-2.0` or counted
+  as license-mismatch findings.
+- These classifications guide review of scanner results; they do not authorize
+  suppressing raw tool output or ignoring new findings outside these exact
+  cases.
+
 ## Workflow Runtime Defaults
 
 - Stable runtime behavior MUST be configured in the workspace YAML rather than

@@ -40,7 +40,6 @@ type Config struct {
 	APIOrganization        string           `yaml:"api_organization" helptext:"NICo organization used in authenticated read-only API paths; defaults to the embedded NICo UI organization"`
 	EnvironmentType        string           `yaml:"environment_type" default:"simulator" helptext:"Validation environment classification: simulator, physical, or mock"`
 	ExpectedMachineCount   int              `yaml:"expected_machine_count" default:"1" helptext:"Minimum discovered-machine collection size required by the read-only API suite"`
-	OpenAPISpecPath        string           `yaml:"openapi_spec_path" default:"rest-api/openapi/spec.yaml" path:"true" helptext:"OpenAPI specification path in the deployed NICo checkout"`
 }
 
 // NamespaceResult summarizes one namespace health gate.

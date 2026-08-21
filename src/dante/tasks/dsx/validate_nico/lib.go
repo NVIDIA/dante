@@ -10,6 +10,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
@@ -59,6 +60,26 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	r, readinessErr := t.runValidation(r, client)
+	cleanupAPIForwards := func() {}
+	if readinessErr == nil && strings.EqualFold(strings.TrimSpace(t.conf.APIValidationMode), "lifecycle") && dante_exec.DefaultExecMode != "dry-run" {
+		cleanupAPIForwards, err = t.ensureLifecycleEndpointForwards(sshClient, client)
+		if err != nil {
+			if r.ValidateNico != nil {
+				r.ValidateNico.Passed = false
+				if r.ValidateNico.ValidationMessage == "" {
+					r.ValidateNico.ValidationMessage = err.Error()
+				}
+				readinessOp, readinessOpErr := workloadReadinessOperation(r.ValidateNico)
+				if readinessOpErr == nil {
+					r.ValidateNico.Lifecycle = taskLifecycleResult(stoppedLifecycleResult(
+						t.conf.EnvironmentType, readinessOp, "authenticated read-only NICo API operations", err.Error(),
+					))
+				}
+			}
+			return r, err
+		}
+	}
+	defer cleanupAPIForwards()
 	r, apiErr := t.runAPIValidation(r, client, nico_lab.NewClient(sshClient))
 	if apiErr != nil && r.ValidateNico != nil {
 		r.ValidateNico.Passed = false

@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
+	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 )
@@ -21,7 +23,80 @@ type apiProbeClient interface {
 }
 
 type openAPIContractLoader interface {
-	LoadOpenAPIContract(string, string) (nico.OpenAPIContract, error)
+	LoadOpenAPIContract(string) (nico.OpenAPIContract, error)
+}
+
+type lifecycleEndpointForwarder interface {
+	StartRESTEndpointForwards(nico.RESTEndpointForwardRequest) error
+}
+
+type lifecycleLocalEndpoint struct {
+	name string
+	host string
+	port int
+}
+
+func (t Task) ensureLifecycleEndpointForwards(sshClient dante_ssh.Client, client lifecycleEndpointForwarder) (func(), error) {
+	request, endpoints := t.lifecycleEndpointForwardPlan()
+	missing := make([]lifecycleLocalEndpoint, 0, len(endpoints))
+	for _, endpoint := range endpoints {
+		if !tcpEndpointReachable(endpoint.host, endpoint.port) {
+			missing = append(missing, endpoint)
+		}
+	}
+	if len(missing) == 0 {
+		return func() {}, nil
+	}
+	if client == nil {
+		return func() {}, fmt.Errorf("prepare NICo lifecycle endpoints: remote NICo client is unavailable")
+	}
+	if err := client.StartRESTEndpointForwards(request); err != nil {
+		return func() {}, fmt.Errorf("prepare NICo lifecycle endpoints on Spark: %w", err)
+	}
+	forwards := make([]*dante_ssh.LocalForward, 0, len(missing))
+	cleanup := func() {
+		for _, forward := range forwards {
+			_ = forward.Close()
+		}
+	}
+	for _, endpoint := range missing {
+		forward, err := dante_ssh.StartLocalForward(sshClient, dante_ssh.LocalForwardRequest{
+			LocalHost: endpoint.host, LocalPort: endpoint.port,
+			RemoteHost: "127.0.0.1", RemotePort: endpoint.port,
+		})
+		if err != nil {
+			cleanup()
+			return func() {}, fmt.Errorf("start temporary %s SSH forward for NICo lifecycle validation: %w", endpoint.name, err)
+		}
+		forwards = append(forwards, forward)
+	}
+	return cleanup, nil
+}
+
+func (t Task) lifecycleEndpointForwardPlan() (nico.RESTEndpointForwardRequest, []lifecycleLocalEndpoint) {
+	restProxy := report_visualizer.NormalizeNICoRESTProxyConfig(t.workflowConf.Global.Visualizer.NICoRESTProxy)
+	temporalProxy := report_visualizer.NormalizeTemporalProxyConfig(t.workflowConf.Global.Visualizer.TemporalProxy)
+	keycloakProxy := report_visualizer.NormalizeKeycloakProxyConfig(t.workflowConf.Global.Visualizer.KeycloakProxy)
+	endpoints := make([]lifecycleLocalEndpoint, 0, 2)
+	if strings.TrimSpace(t.conf.APIBaseURL) == "" {
+		endpoints = append(endpoints, lifecycleLocalEndpoint{name: "NICo REST", host: restProxy.LocalHost, port: restProxy.LocalPort})
+	}
+	if strings.TrimSpace(t.conf.APITokenURL) == "" {
+		endpoints = append(endpoints, lifecycleLocalEndpoint{name: "NICo Keycloak", host: keycloakProxy.LocalHost, port: keycloakProxy.LocalPort})
+	}
+	return nico.RESTEndpointForwardRequest{
+		RESTPort: restProxy.LocalPort, TemporalPort: temporalProxy.LocalPort,
+		KeycloakPort: keycloakProxy.LocalPort, KeycloakEnabled: true,
+	}, endpoints
+}
+
+func tcpEndpointReachable(host string, port int) bool {
+	connection, err := net.DialTimeout("tcp", net.JoinHostPort(host, fmt.Sprint(port)), 250*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = connection.Close()
+	return true
 }
 
 func (t Task) runAPIValidation(r tasks.WorkflowResults, loader openAPIContractLoader, probeClient apiProbeClient) (tasks.WorkflowResults, error) {
@@ -83,7 +158,7 @@ func (t Task) runLifecycle(r tasks.WorkflowResults, loader openAPIContractLoader
 	taskResult.APIURL = request.BaseURL
 	contract, err := t.loadOpenAPIContract(r, loader)
 	if err != nil {
-		contractOp := nico.LifecycleOperationResult{Name: "load-openapi-contract", Method: "SPEC", Path: t.conf.OpenAPISpecPath, Passed: false, Message: err.Error()}
+		contractOp := nico.LifecycleOperationResult{Name: "load-openapi-contract", Method: "SPEC", Path: nico.OpenAPISpecPath, Passed: false, Message: err.Error()}
 		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated read-only NICo API operations", err.Error(), contractOp)
 		taskResult.Lifecycle = taskLifecycleResult(result)
 		return r, err
@@ -216,7 +291,7 @@ func (t Task) loadOpenAPIContract(r tasks.WorkflowResults, loader openAPIContrac
 	if sourcePath == "" && r.CheckoutNicoSource != nil {
 		sourcePath = r.CheckoutNicoSource.SourcePath
 	}
-	contract, err := loader.LoadOpenAPIContract(sourcePath, t.conf.OpenAPISpecPath)
+	contract, err := loader.LoadOpenAPIContract(sourcePath)
 	if err != nil {
 		return nico.OpenAPIContract{}, fmt.Errorf("load OpenAPI contract from deployed NICo revision: %w", err)
 	}

@@ -175,6 +175,11 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    `populate-mock-aifactory-data`. Include `nico-mat` in both
    `diagnose-nico.namespaces` and `validate-nico.namespaces`.
 
+   Bound `diagnose-nico` log collection with `tail_lines: 200` and
+   `follow_seconds: 0`. Do not capture unlimited historical logs or follow live
+   logs in generated workspaces because the Visualizer polls the complete task
+   report and large pod-log payloads can make the browser unresponsive.
+
    Configure `destroy-nico-machine-a-tron` with `confirm: true`, the generated
    lab checkout as `source_path`, `namespace: nico-mat`, and
    `delete_namespace: true`. Add it immediately after `destroy-nico-openapi`

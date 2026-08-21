@@ -263,7 +263,7 @@ var (
 		"populate-mock-aifactory-data": populate_mock_aifactory_data.InitTask,
 		// prepare_nico_lab_config.InitTask located at tasks/dsx/prepare_nico_lab_config/lib.go:24:1,
 		"prepare-nico-lab-config": prepare_nico_lab_config.InitTask,
-		// validate_nico.InitTask located at tasks/dsx/validate_nico/lib.go:33:1,
+		// validate_nico.InitTask located at tasks/dsx/validate_nico/lib.go:34:1,
 		"validate-nico": validate_nico.InitTask,
 		// validate_nico_build_host.InitTask located at tasks/dsx/validate_nico_build_host/lib.go:24:1,
 		"validate-nico-build-host": validate_nico_build_host.InitTask,

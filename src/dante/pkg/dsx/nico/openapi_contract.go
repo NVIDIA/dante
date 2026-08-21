@@ -22,27 +22,24 @@ type OpenAPIContract struct {
 	Revision string
 }
 
+// OpenAPISpecPath is the canonical REST contract location within a NICo checkout.
+const OpenAPISpecPath = "rest-api/openapi/spec.yaml"
+
 // LoadOpenAPIContract reads the canonical REST specification from the NICo
 // checkout used by the deployment. It does not use DANTE's generated mock
 // fixtures.
-func (c Client) LoadOpenAPIContract(sourcePath, specPath string) (OpenAPIContract, error) {
+func (c Client) LoadOpenAPIContract(sourcePath string) (OpenAPIContract, error) {
 	if dante_exec.DefaultExecMode == "dry-run" {
-		return OpenAPIContract{Document: []byte(dryRunOpenAPIContract), Path: "dry-run/rest-api/openapi/spec.yaml", Revision: "dry-run"}, nil
+		return OpenAPIContract{Document: []byte(dryRunOpenAPIContract), Path: "dry-run/" + OpenAPISpecPath, Revision: "dry-run"}, nil
 	}
 	sourcePath = strings.TrimSpace(sourcePath)
 	if sourcePath == "" {
 		return OpenAPIContract{}, fmt.Errorf("NICo OpenAPI contract requires the deployed source path")
 	}
-	if strings.TrimSpace(specPath) == "" {
-		specPath = "rest-api/openapi/spec.yaml"
-	}
 	if c.remote {
-		return c.loadRemoteOpenAPIContract(sourcePath, specPath)
+		return c.loadRemoteOpenAPIContract(sourcePath)
 	}
-	resolved := specPath
-	if !filepath.IsAbs(resolved) {
-		resolved = filepath.Join(sourcePath, resolved)
-	}
+	resolved := resolveOpenAPIContractPath(sourcePath, false)
 	document, err := os.ReadFile(resolved)
 	if err != nil {
 		return OpenAPIContract{}, fmt.Errorf("read deployed NICo OpenAPI contract: %w", err)
@@ -50,14 +47,11 @@ func (c Client) LoadOpenAPIContract(sourcePath, specPath string) (OpenAPIContrac
 	return OpenAPIContract{Document: document, Path: resolved, Revision: "local-checkout"}, nil
 }
 
-func (c Client) loadRemoteOpenAPIContract(sourcePath, specPath string) (OpenAPIContract, error) {
+func (c Client) loadRemoteOpenAPIContract(sourcePath string) (OpenAPIContract, error) {
 	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
 		return OpenAPIContract{}, err
 	}
-	resolved := specPath
-	if !path.IsAbs(resolved) {
-		resolved = path.Join(path.Clean(sourcePath), resolved)
-	}
+	resolved := resolveOpenAPIContractPath(sourcePath, true)
 	script := fmt.Sprintf(`set -euo pipefail
 [ -f %s ] || { echo %s >&2; exit 1; }
 git -C %s rev-parse HEAD
@@ -76,6 +70,13 @@ base64 < %s
 		return OpenAPIContract{}, fmt.Errorf("decode deployed NICo OpenAPI contract: %w", err)
 	}
 	return OpenAPIContract{Document: document, Path: resolved, Revision: strings.TrimSpace(lines[0])}, nil
+}
+
+func resolveOpenAPIContractPath(sourcePath string, remote bool) string {
+	if remote {
+		return path.Join(path.Clean(sourcePath), OpenAPISpecPath)
+	}
+	return filepath.Join(sourcePath, filepath.FromSlash(OpenAPISpecPath))
 }
 
 const dryRunOpenAPIContract = `openapi: 3.1.0

@@ -100,6 +100,35 @@ func TestRejectsUnknownAPIValidationMode(t *testing.T) {
 	assert.ErrorContains(t, err, "disabled, probe, or lifecycle")
 }
 
+func TestLifecycleEndpointForwardPlanUsesVisualizerPorts(t *testing.T) {
+	enabled := true
+	task := Task{workflowConf: tasks.WorkflowConfig{Global: tasks.GlobalConfig{Visualizer: tasks.VisualizerConfig{
+		NICoRESTProxy: tasks.VisualizerHTTPProxyConfig{Enabled: &enabled, LocalHost: "127.0.0.2", LocalPort: 28388},
+		TemporalProxy: tasks.VisualizerHTTPProxyConfig{Enabled: &enabled, LocalHost: "127.0.0.3", LocalPort: 28088},
+		KeycloakProxy: tasks.VisualizerHTTPProxyConfig{Enabled: &enabled, LocalHost: "127.0.0.4", LocalPort: 28082},
+	}}}}
+	request, endpoints := task.lifecycleEndpointForwardPlan()
+	assert.Equal(t, request.RESTPort, 28388)
+	assert.Equal(t, request.TemporalPort, 28088)
+	assert.Equal(t, request.KeycloakPort, 28082)
+	assert.Assert(t, request.KeycloakEnabled)
+	assert.Equal(t, len(endpoints), 2)
+	assert.Equal(t, endpoints[0].name, "NICo REST")
+	assert.Equal(t, endpoints[0].host, "127.0.0.2")
+	assert.Equal(t, endpoints[0].port, 28388)
+	assert.Equal(t, endpoints[1].name, "NICo Keycloak")
+	assert.Equal(t, endpoints[1].host, "127.0.0.4")
+	assert.Equal(t, endpoints[1].port, 28082)
+}
+
+func TestLifecycleEndpointForwardPlanSkipsExplicitEndpoints(t *testing.T) {
+	task := Task{conf: types.Config{
+		APIBaseURL: "https://nico.example.test", APITokenURL: "https://identity.example.test/token",
+	}}
+	_, endpoints := task.lifecycleEndpointForwardPlan()
+	assert.Equal(t, len(endpoints), 0)
+}
+
 func passingReadiness() *types.Result {
 	return &types.Result{
 		Passed:     true,

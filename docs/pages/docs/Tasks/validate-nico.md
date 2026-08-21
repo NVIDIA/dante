@@ -48,7 +48,6 @@ client secrets are never included in results or archived evidence.
 | `api_organization` | string | NICo UI organization | No | Organization used in NICo API paths |
 | `environment_type` | string | `simulator` | No | `simulator`, `physical`, or `mock` evidence classification |
 | `expected_machine_count` | integer | `1` | No | Minimum discovered-machine collection size |
-| `openapi_spec_path` | string | `rest-api/openapi/spec.yaml` | No | Runtime OpenAPI document in the deployed checkout |
 
 ## Default Readiness Coverage
 
@@ -131,5 +130,12 @@ When API validation is enabled, the same result also records probe status or
 the authenticated suite's deployment identity, OpenAPI/source correlation,
 environment and certification classification, authentication result, machine
 count, selected resource IDs, operation assertions, and explicit skip reasons.
+Lifecycle validation always loads `rest-api/openapi/spec.yaml` relative to the
+deployed NICo checkout; this canonical contract location is not configurable.
+When the configured private REST and Keycloak endpoints are not already
+reachable, `validate-nico` creates the Spark-side Kubernetes port-forwards and
+temporary local SSH forwards required by the authenticated checks. This keeps
+the task independently usable without requiring `deploy-nico-rest` to run in
+the same DANTE process.
 The task retains readiness and API prerequisite failures in one result for
 `analyze-nico-run`; no separate API-validation task is required.
