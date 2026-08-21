@@ -76,7 +76,6 @@ import (
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data/types"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config/types"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
-	validate_nico_api "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_api/types"
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host/types"
 	validate_nico_hardware "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware/types"
 	validate_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_registry/types"
@@ -192,7 +191,6 @@ type TasksConfig struct {
 	PopulateMockAifactoryData      populate_mock_aifactory_data.Config      `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoLabConfig           prepare_nico_lab_config.Config           `yaml:"prepare-nico-lab-config"`
 	ValidateNico                   validate_nico.Config                     `yaml:"validate-nico"`
-	ValidateNicoApi                validate_nico_api.Config                 `yaml:"validate-nico-api"`
 	ValidateNicoBuildHost          validate_nico_build_host.Config          `yaml:"validate-nico-build-host"`
 	ValidateNicoHardware           validate_nico_hardware.Config            `yaml:"validate-nico-hardware"`
 	ValidateNicoRegistry           validate_nico_registry.Config            `yaml:"validate-nico-registry"`
@@ -308,7 +306,6 @@ type WorkflowResults struct {
 	PopulateMockAifactoryData      *populate_mock_aifactory_data.Result      `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoLabConfig           *prepare_nico_lab_config.Result           `yaml:"prepare-nico-lab-config"`
 	ValidateNico                   *validate_nico.Result                     `yaml:"validate-nico"`
-	ValidateNicoApi                *validate_nico_api.Result                 `yaml:"validate-nico-api"`
 	ValidateNicoBuildHost          *validate_nico_build_host.Result          `yaml:"validate-nico-build-host"`
 	ValidateNicoHardware           *validate_nico_hardware.Result            `yaml:"validate-nico-hardware"`
 	ValidateNicoRegistry           *validate_nico_registry.Result            `yaml:"validate-nico-registry"`

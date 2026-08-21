@@ -77,7 +77,6 @@ import (
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico"
-	validate_nico_api "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_api"
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host"
 	validate_nico_hardware "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware"
 	validate_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_registry"
@@ -204,7 +203,7 @@ var (
 		"destroy-storage-api-storage": destroy_storage_api_storage.InitTask,
 		// destroy_ucc.InitTask located at tasks/destroy_ucc/lib.go:29:1,
 		"destroy-ucc": destroy_ucc.InitTask,
-		// analyze_nico_run.InitTask located at tasks/dsx/analyze_nico_run/lib.go:77:1,
+		// analyze_nico_run.InitTask located at tasks/dsx/analyze_nico_run/lib.go:78:1,
 		"analyze-nico-run": analyze_nico_run.InitTask,
 		// build_nico_images.InitTask located at tasks/dsx/build_nico_images/lib.go:24:1,
 		"build-nico-images": build_nico_images.InitTask,
@@ -264,10 +263,8 @@ var (
 		"populate-mock-aifactory-data": populate_mock_aifactory_data.InitTask,
 		// prepare_nico_lab_config.InitTask located at tasks/dsx/prepare_nico_lab_config/lib.go:24:1,
 		"prepare-nico-lab-config": prepare_nico_lab_config.InitTask,
-		// validate_nico.InitTask located at tasks/dsx/validate_nico/lib.go:31:1,
+		// validate_nico.InitTask located at tasks/dsx/validate_nico/lib.go:34:1,
 		"validate-nico": validate_nico.InitTask,
-		// validate_nico_api.InitTask located at tasks/dsx/validate_nico_api/lib.go:24:1,
-		"validate-nico-api": validate_nico_api.InitTask,
 		// validate_nico_build_host.InitTask located at tasks/dsx/validate_nico_build_host/lib.go:24:1,
 		"validate-nico-build-host": validate_nico_build_host.InitTask,
 		// validate_nico_hardware.InitTask located at tasks/dsx/validate_nico_hardware/lib.go:26:1,

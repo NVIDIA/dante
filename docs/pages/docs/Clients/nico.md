@@ -2,9 +2,15 @@
 
 ## Overview
 
-The internal NICo client provides dry-run-aware operations used by the DSX NICo tasks. It validates a unified `infra-controller` checkout, runs the upstream common-prerequisite and machine-a-tron install and cleanup contracts, gates Core startup on a service-routed writable PostgreSQL primary, reproduces the ordered REST, Flow, and site-agent bootstrap boundaries, installs or upgrades independently packaged Helm releases, populates and removes deterministic demo data across the NICo domain databases, and returns structured component readiness and deployment-inventory results.
+The internal NICo client provides dry-run-aware operations used by the DSX NICo tasks. It validates a unified `infra-controller` checkout, runs the upstream common-prerequisite and machine-a-tron install and cleanup contracts, gates Core startup on a service-routed writable PostgreSQL primary, reproduces the ordered REST, Flow, and site-agent bootstrap boundaries, installs or upgrades independently packaged Helm releases, populates and removes deterministic demo data across the NICo domain databases, and returns structured component readiness and deployment-inventory results. Its lifecycle HTTP client also authenticates through Keycloak, exercises live NICo APIs, and records secret-free validation evidence.
 
 Task code does not invoke `helm`, `kubectl`, or NICo shell entrypoints directly. Standard execution uses DANTE's existing Helm, Kubernetes, and command clients; dry-run execution records actions without changing the cluster.
+
+Lifecycle API requests validate their routes against the OpenAPI document and
+Git revision loaded from the deployed NICo checkout, then use the private NICo
+REST and Keycloak forwards. Client secrets and bearer tokens are held only for
+the request lifetime and are never included in operation results, logs, or
+archived reports.
 
 ## Configuration
 

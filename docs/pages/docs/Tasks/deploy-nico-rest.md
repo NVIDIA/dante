@@ -112,4 +112,7 @@ tasks:
 
 `destroy-nico-rest` stops the DANTE-owned Spark port-forward processes and the
 restricted Kubernetes status proxy before removing the REST, Temporal, and
-Keycloak platform resources.
+Keycloak platform resources. The status proxy uses port-specific, owner-only
+state and a unique launch marker. Deployment replaces only a proxy whose live
+process identity matches that state and fails safely if an unowned process is
+already listening on the configured port.

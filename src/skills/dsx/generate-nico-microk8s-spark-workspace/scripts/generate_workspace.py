@@ -20,6 +20,8 @@ WORKFLOW_FILES = (
 README_TEMPLATE = "NICO_SPARK_WORKSPACE.md"
 GIT_SHA_PLACEHOLDER = "REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA"
 FULL_GIT_SHA = re.compile(r"^[0-9a-fA-F]{40}$")
+DIAGNOSE_TAIL_LINES = 200
+DIAGNOSE_FOLLOW_SECONDS = 0
 
 
 def workspace_slug(value: str) -> str:
@@ -91,6 +93,22 @@ def render_workflow(
     )
     if block_on_exit_count != 1:
         raise ValueError("canonical workflow is missing global.block_on_exit")
+
+    if "  diagnose-nico:\n" in rendered:
+        rendered, tail_lines_count = re.subn(
+            r"(?m)^    tail_lines:\s*-?\d+\s*$",
+            f"    tail_lines: {DIAGNOSE_TAIL_LINES}",
+            rendered,
+            count=1,
+        )
+        rendered, follow_seconds_count = re.subn(
+            r"(?m)^    follow_seconds:\s*\d+\s*$",
+            f"    follow_seconds: {DIAGNOSE_FOLLOW_SECONDS}",
+            rendered,
+            count=1,
+        )
+        if tail_lines_count != 1 or follow_seconds_count != 1:
+            raise ValueError("canonical diagnose-nico task is missing bounded log settings")
 
     rendered, count = re.subn(
         r"(?m)^(  visualizer:\n(?:    .*\n)*?    port:) 8888$",
@@ -196,6 +214,11 @@ def generate_workspace(
             raise ValueError(f"failed to replace the infra-controller Git SHA in {name}")
         if "  block_on_exit: always" not in rendered or "  block_on_exit: never" in rendered:
             raise ValueError(f"failed to enforce global.block_on_exit: always in {name}")
+        if "  diagnose-nico:\n" in rendered:
+            if f"    tail_lines: {DIAGNOSE_TAIL_LINES}\n" not in rendered:
+                raise ValueError(f"failed to bound diagnose-nico.tail_lines in {name}")
+            if f"    follow_seconds: {DIAGNOSE_FOLLOW_SECONDS}\n" not in rendered:
+                raise ValueError(f"failed to disable diagnose-nico live log following in {name}")
         rendered_workflows[name] = rendered
 
     for name, rendered in rendered_workflows.items():

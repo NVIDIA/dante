@@ -44,8 +44,8 @@ tasks:
     namespaces:
       - postgres
       - vault
-    tail_lines: -1
-    follow_seconds: 30
+    tail_lines: 200
+    follow_seconds: 0
     registry_name: nico-registry
 ```
 

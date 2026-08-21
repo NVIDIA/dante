@@ -128,10 +128,6 @@ printf 'DANTE_NICO_REVISION=%%s\n' "$(git -C "${source_path}" rev-parse HEAD)"
 	return SourceCheckoutResult{Repository: repository, Revision: resolvedRevision, SourcePath: sourcePath}, nil
 }
 
-func normalizeGitRepository(repository string) string {
-	return strings.TrimSuffix(strings.TrimSpace(repository), ".git")
-}
-
 func (c Client) ValidateBuildHost(req BuildHostRequest) (BuildHostResult, error) {
 	root := cleanRemotePath(req.SourcePath)
 	if root == "" {

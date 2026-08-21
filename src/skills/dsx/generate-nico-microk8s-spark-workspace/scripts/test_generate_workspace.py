@@ -38,6 +38,30 @@ class GenerateWorkspaceTest(unittest.TestCase):
         self.assertEqual(rendered.count("  block_on_exit: always"), 1)
         self.assertNotIn("  block_on_exit: never", rendered)
 
+    def test_render_workflow_bounds_diagnostic_logs(self) -> None:
+        repo_root = Path(__file__).resolve().parents[5]
+        source = (repo_root / "docs/examples/dsx/dante-deploy-nico-microk8s-spark.yaml").read_text()
+        source = source.replace("    tail_lines: 200", "    tail_lines: -1", 1)
+        source = source.replace("    follow_seconds: 0", "    follow_seconds: 30", 1)
+
+        rendered = render_workflow(
+            source,
+            visualizer_port=8888,
+            openapi_port=8091,
+            kubernetes_proxy_port=18001,
+            workspace_name="spark1",
+            spark_host="spark-devtech1",
+            remote_user="devtech1",
+            repository="https://github.com/example/infra-controller.git",
+            revision="dgx-spark-arm64",
+            git_sha="10194c3fd71b94d77edf5053fdaa8dcadb2fbdda",
+        )
+
+        self.assertIn("    tail_lines: 200\n", rendered)
+        self.assertIn("    follow_seconds: 0\n", rendered)
+        self.assertNotIn("    tail_lines: -1\n", rendered)
+        self.assertNotIn("    follow_seconds: 30\n", rendered)
+
     def test_renders_workspace_container_name_and_service_ports(self) -> None:
         repo_root = Path(__file__).resolve().parents[5]
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -91,6 +115,12 @@ class GenerateWorkspaceTest(unittest.TestCase):
 
             deploy = (output / "dante-deploy-nico-microk8s-spark.yaml").read_text()
             self.assertRegex(deploy, r"(?m)^  diagnose-nico:\n    run_when: always$")
+            self.assertRegex(deploy, r"(?m)^  validate-nico:\n    run_when: always$")
+            self.assertIn("    api_validation_mode: lifecycle", deploy)
+            self.assertNotIn("validate-nico-api", deploy)
+            self.assertNotIn("lifecycle_timeout_seconds:", deploy)
+            self.assertNotIn("require_task_identifiers:", deploy)
+            self.assertNotIn("    capabilities:\n", deploy)
             self.assertIn("diagnose-nico:\n    run_when: always\n    source_path: /home/devtech2/nico/infra-controller-fork-dante-lab", deploy)
             self.assertIn("container_name: dante-nico-openapi-spark2", deploy)
             self.assertIn("remote_port: 8092", deploy)
@@ -125,6 +155,8 @@ class GenerateWorkspaceTest(unittest.TestCase):
 
             combined = (output / "dante-nico-microk8s-spark.yaml").read_text()
             for workflow in (deploy, combined):
+                self.assertIn("    tail_lines: 200\n", workflow)
+                self.assertIn("    follow_seconds: 0\n", workflow)
                 self.assertIn("    create_core_alias: true\n    include_machine_a_tron: true", workflow)
                 self.assertRegex(
                     workflow,
@@ -137,9 +169,15 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 self.assertIn("      - name: nico-mat\n", workflow)
 
             self.assertRegex(combined, r"(?m)^  diagnose-nico:\n    run_when: always$")
+            self.assertRegex(combined, r"(?m)^  validate-nico:\n    run_when: always$")
+            self.assertIn("    api_validation_mode: lifecycle", combined)
+            self.assertNotIn("validate-nico-api", combined)
             self.assertIn("  deploy-nico-openapi:\n", combined)
             self.assertIn("    - deploy-nico-rest\n    - deploy-nico-openapi\n    - deploy-nico-flow", combined)
-            self.assertIn("    - validate-nico\n    - destroy-nico-openapi\n", combined)
+            self.assertIn(
+                "    - validate-nico\n    - destroy-nico-openapi\n",
+                combined,
+            )
             self.assertIn("  populate-mock-aifactory-data:\n    # This combined template", combined)
             self.assertIn(
                 "    - deploy-nico-site-agent\n"

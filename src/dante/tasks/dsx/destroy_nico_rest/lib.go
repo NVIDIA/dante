@@ -46,7 +46,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	forwardErr := client.StopRESTEndpointForwards()
 	kubernetesProxy := report_visualizer.NormalizeNICoKubernetesProxyConfig(t.workflowConf.Global.Visualizer.NICoK8sProxy)
-	kubernetesProxyErr := client.StopKubernetesStatusProxy(nico.KubernetesStatusProxyRequest{Port: kubernetesProxy.LocalPort})
+	kubernetesStatusProxy := client.KubernetesStatusProxy(nico.KubernetesStatusProxyRequest{Port: kubernetesProxy.LocalPort})
+	kubernetesProxyErr := kubernetesStatusProxy.StopProxy()
 	result, destroyErr := client.DestroyREST(nico.DestroyRESTRequest{
 		Confirm: t.conf.Confirm != nil && *t.conf.Confirm, SourcePath: sourcePath,
 		WaitTimeoutSeconds: t.conf.WaitTimeoutSeconds,

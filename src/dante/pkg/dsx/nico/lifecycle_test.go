@@ -1,0 +1,221 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package nico
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"gotest.tools/v3/assert"
+)
+
+func TestValidateLifecycleExercisesOnlyAuthenticatedReadAPIs(t *testing.T) {
+	seen := map[string]bool{}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			assert.Equal(t, r.Method, http.MethodPost)
+			assert.Equal(t, r.FormValue("grant_type"), "client_credentials")
+			assert.Equal(t, r.FormValue("client_id"), "dante")
+			assert.Equal(t, r.FormValue("client_secret"), "server-secret")
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"access_token": "private-token"})
+			return
+		}
+		assert.Equal(t, r.Method, http.MethodGet)
+		assert.Equal(t, r.Header.Get("Authorization"), "Bearer private-token")
+		seen[r.URL.Path+"?"+r.URL.RawQuery] = true
+		root := "/v2/org/test-org/nico"
+		switch r.URL.Path {
+		case root + "/service-account/current":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"clientId": "ncx-service"})
+		case root + "/metadata":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"version": "test"})
+		case root + "/tenant/current":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "tenant-1"})
+		case root + "/site":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "site-1", "status": "Registered"}})
+		case root + "/rack":
+			assert.Equal(t, r.URL.Query().Get("siteId"), "site-1")
+			assert.Equal(t, r.URL.Query().Get("includeComponents"), "true")
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "rack-1"}})
+		case root + "/expected-machine":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "expected-1"}})
+		case root + "/machine":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "machine-1", "status": "InUse"}})
+		case root + "/machine/machine-1":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "machine-1", "status": "InUse"})
+		case root + "/instance/type":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "type-1", "status": "Ready"}})
+		case root + "/allocation":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "allocation-1", "status": "Registered"}})
+		case root + "/allocation/allocation-1":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "allocation-1", "status": "Registered"})
+		case root + "/instance":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "instance-1", "status": "Ready"}})
+		case root + "/instance/instance-1":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "instance-1", "status": "Ready"})
+		case root + "/operating-system":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{})
+		case root + "/vpc":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "vpc-1", "status": "Ready"}})
+		case root + "/vpc/vpc-1":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "vpc-1", "status": "Ready"})
+		case root + "/subnet":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{})
+		case root + "/task/run":
+			assert.Equal(t, r.URL.Query().Get("siteId"), "site-1")
+			writeLifecycleJSON(t, w, http.StatusOK, []any{})
+		case root + "/audit":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{})
+		default:
+			http.Error(w, "unexpected route", http.StatusNotFound)
+		}
+	})
+
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), LifecycleRequest{
+		BaseURL: "http://nico.test", TokenURL: "http://nico.test/token", ClientID: "dante", ClientSecret: "server-secret",
+		Organization: "test-org", EnvironmentType: "simulator", ExpectedMachineCount: 1,
+		OpenAPISpec: []byte(dryRunOpenAPIContract), OpenAPISource: "/srv/nico/rest-api/openapi/spec.yaml", OpenAPIRevision: "abc123",
+	})
+	assert.NilError(t, err)
+	assert.Assert(t, result.Passed)
+	assert.Assert(t, result.Authenticated)
+	assert.Equal(t, result.Certification, "read-only-api")
+	assert.Equal(t, result.MachineCount, 1)
+	assert.Equal(t, len(result.Operations), 21)
+	assert.Assert(t, seen["/v2/org/test-org/nico/rack?siteId=site-1&includeComponents=true"])
+	assert.Assert(t, seen["/v2/org/test-org/nico/task/run?siteId=site-1"])
+	assert.Equal(t, operationNamed(result.Operations, "verify-operating-system-inventory").ActualTerminal, "count=0")
+	assert.Equal(t, operationNamed(result.Operations, "verify-machine-detail").ResourceID, "machine-1")
+	for _, operation := range result.Operations {
+		assert.Assert(t, !strings.Contains(operation.Path, "private-token"))
+		assert.Assert(t, !strings.Contains(operation.Path, "test-org"))
+		assert.Assert(t, operation.Passed, operation.Name+": "+operation.Message)
+	}
+}
+
+func TestValidateLifecycleFailsOnEmptyRequiredCollection(t *testing.T) {
+	handler := successfulLifecycleHandler(t, map[string]any{
+		"/v2/org/test-org/nico/expected-machine": []any{},
+	})
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), validLifecycleRequest())
+	assert.ErrorContains(t, err, "verify-expected-machine-inventory returned an empty collection")
+	assert.Assert(t, !result.Passed)
+	assert.Assert(t, !operationNamed(result.Operations, "verify-expected-machine-inventory").Passed)
+}
+
+func TestValidateLifecycleFailsWhenDetailIDDoesNotMatch(t *testing.T) {
+	handler := successfulLifecycleHandler(t, map[string]any{
+		"/v2/org/test-org/nico/machine/machine-1": map[string]any{"id": "different-machine"},
+	})
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), validLifecycleRequest())
+	assert.ErrorContains(t, err, "did not match requested id")
+	assert.Assert(t, !result.Passed)
+	assert.Assert(t, !operationNamed(result.Operations, "verify-machine-detail").Passed)
+}
+
+func TestValidateLifecycleFailsWhenDeployedContractLacksRequiredRoute(t *testing.T) {
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(http.NotFoundHandler()), false).ValidateLifecycle(context.Background(), LifecycleRequest{
+		BaseURL: "http://nico.test", TokenURL: "http://nico.test/token", ClientID: "dante", ClientSecret: "secret",
+		Organization: "test-org", OpenAPISpec: []byte("openapi: 3.1.0\npaths: {}\n"), OpenAPISource: "/srv/nico/rest-api/openapi/spec.yaml",
+	})
+	assert.ErrorContains(t, err, "missing required operations")
+	assert.Assert(t, !result.Passed)
+	assert.Assert(t, !operationNamed(result.Operations, "validate-openapi-contract").Passed)
+}
+
+func TestFinishLifecycleReturnsRecordedOperationFailure(t *testing.T) {
+	result, err := finishLifecycle(LifecycleResult{Operations: []LifecycleOperationResult{
+		{Name: "read-response", Passed: false, Message: "unexpected response shape"},
+	}}, nil)
+	assert.ErrorContains(t, err, "read-response")
+	assert.Assert(t, !result.Passed)
+}
+
+func successfulLifecycleHandler(t *testing.T, overrides map[string]any) http.Handler {
+	t.Helper()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"access_token": "token"})
+			return
+		}
+		root := "/v2/org/test-org/nico"
+		if override, exists := overrides[r.URL.Path]; exists {
+			writeLifecycleJSON(t, w, http.StatusOK, override)
+			return
+		}
+		collections := map[string][]any{
+			root + "/site":             {map[string]any{"id": "site-1"}},
+			root + "/rack":             {map[string]any{"id": "rack-1"}},
+			root + "/expected-machine": {map[string]any{"id": "expected-1"}},
+			root + "/machine":          {map[string]any{"id": "machine-1"}},
+			root + "/instance/type":    {map[string]any{"id": "type-1"}},
+			root + "/allocation":       {map[string]any{"id": "allocation-1"}},
+			root + "/instance":         {map[string]any{"id": "instance-1"}},
+			root + "/operating-system": {},
+			root + "/vpc":              {map[string]any{"id": "vpc-1"}},
+			root + "/subnet":           {},
+			root + "/task/run":         {},
+			root + "/audit":            {},
+		}
+		if value, exists := collections[r.URL.Path]; exists {
+			writeLifecycleJSON(t, w, http.StatusOK, value)
+			return
+		}
+		objects := map[string]map[string]any{
+			root + "/service-account/current": {"clientId": "ncx-service"},
+			root + "/metadata":                {"version": "test"},
+			root + "/tenant/current":          {"id": "tenant-1"},
+			root + "/machine/machine-1":       {"id": "machine-1"},
+			root + "/allocation/allocation-1": {"id": "allocation-1"},
+			root + "/instance/instance-1":     {"id": "instance-1"},
+			root + "/vpc/vpc-1":               {"id": "vpc-1"},
+		}
+		if value, exists := objects[r.URL.Path]; exists {
+			writeLifecycleJSON(t, w, http.StatusOK, value)
+			return
+		}
+		http.NotFound(w, r)
+	})
+}
+
+func validLifecycleRequest() LifecycleRequest {
+	return LifecycleRequest{
+		BaseURL: "http://nico.test", TokenURL: "http://nico.test/token", ClientID: "dante", ClientSecret: "secret",
+		Organization: "test-org", ExpectedMachineCount: 1, OpenAPISpec: []byte(dryRunOpenAPIContract), OpenAPISource: "spec.yaml",
+	}
+}
+
+func writeLifecycleJSON(t *testing.T, w http.ResponseWriter, status int, value any) {
+	t.Helper()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	assert.NilError(t, json.NewEncoder(w).Encode(value))
+}
+
+func operationNamed(operations []LifecycleOperationResult, name string) LifecycleOperationResult {
+	for _, operation := range operations {
+		if operation.Name == name {
+			return operation
+		}
+	}
+	return LifecycleOperationResult{}
+}
+
+type lifecycleRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f lifecycleRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func handlerHTTPClient(handler http.Handler) *http.Client {
+	return &http.Client{Transport: lifecycleRoundTripper(func(request *http.Request) (*http.Response, error) {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder.Result(), nil
+	})}
+}
