@@ -1397,10 +1397,10 @@ SELECT pg_temp.dante_uuid('%[1]s-nvldomain-'||s), '%[1]s NVLink Domain Site '||s
 ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, deleted_at=NULL;
 
 INSERT INTO rack (id, name, manufacturer, serial_number, description, location, nvldomain_id, status, ingested_at, external_id)
-SELECT pg_temp.dante_uuid('%[1]s-rack-'||r), '%[1]s GB200 Rack '||r, 'NVIDIA', '%[1]s-MOCK-RACK-'||lpad(r::text,6,'0'),
+SELECT pg_temp.dante_uuid('%[1]s-rack-'||r), '%[1]s GB200 Rack '||r, 'NVIDIA', '%[1]s-DANTE-MOCK-RACK-'||lpad(r::text,6,'0'),
        jsonb_build_object('profile','GB200-NVL72','cooling','liquid'), jsonb_build_object('row',((r-1)/8)+1,'position',((r-1)%%8)+1),
        pg_temp.dante_uuid('%[1]s-nvldomain-'||(((r-1)/%[4]d)+1)), 'ingested', now(),
-       '%[1]s-rack-'||lpad(r::text,5,'0')
+       '%[1]s-dante-mock-rack-'||lpad(r::text,5,'0')
 FROM generate_series(1,%[3]d) r ON CONFLICT (id) DO UPDATE SET
   name=EXCLUDED.name, manufacturer=EXCLUDED.manufacturer,
   serial_number=EXCLUDED.serial_number, description=EXCLUDED.description,
@@ -1411,9 +1411,9 @@ FROM generate_series(1,%[3]d) r ON CONFLICT (id) DO UPDATE SET
 INSERT INTO component (id, name, type, manufacturer, model, serial_number, description,
                        firmware_version, rack_id, slot_id, tray_index, ingested_at, external_id)
 SELECT pg_temp.dante_uuid('%[1]s-component-'||m), 'Compute Tray '||m, 'Compute', 'NVIDIA', 'GB200 Compute Tray',
-       'DMC-'||substr(md5('%[1]s:%[10]d:compute:'||m),1,24), jsonb_build_object('gpus',2,'dpus',2,'scenario','%[1]s'),
+       'DANTE-DMC-'||substr(md5('%[1]s:%[10]d:compute:'||m),1,24), jsonb_build_object('gpus',2,'dpus',2,'scenario','%[1]s'),
        '1.4.2', pg_temp.dante_uuid('%[1]s-rack-'||(((m-1)/%[5]d)+1)), ((m-1)%%%[5]d)+1,
-       ((m-1)%%%[5]d)+1, now(), pg_temp.dante_device_id('fm100hs',m)
+       ((m-1)%%%[5]d)+1, now(), 'dante-mock-'||pg_temp.dante_device_id('fm100hs',m)
 FROM generate_series(1,%[6]d) m ON CONFLICT (id) DO UPDATE SET
   name=EXCLUDED.name, type=EXCLUDED.type, manufacturer=EXCLUDED.manufacturer,
   model=EXCLUDED.model, serial_number=EXCLUDED.serial_number,
@@ -1424,9 +1424,9 @@ FROM generate_series(1,%[6]d) m ON CONFLICT (id) DO UPDATE SET
 INSERT INTO component (id, name, type, manufacturer, model, serial_number, description,
                        firmware_version, rack_id, slot_id, tray_index, ingested_at, external_id)
 SELECT pg_temp.dante_uuid('%[1]s-switch-component-'||sw), 'NVSwitch Tray '||sw, 'NVSwitch', 'NVIDIA', 'NVLink Switch Tray',
-       'DMS-'||substr(md5('%[1]s:%[10]d:switch:'||sw),1,24), jsonb_build_object('ports',72,'scenario','%[1]s'),
+       'DANTE-DMS-'||substr(md5('%[1]s:%[10]d:switch:'||sw),1,24), jsonb_build_object('ports',72,'scenario','%[1]s'),
        '25.08', pg_temp.dante_uuid('%[1]s-rack-'||(((sw-1)/%[8]d)+1)), ((sw-1)%%%[8]d)+1,
-       ((sw-1)%%%[8]d)+1, now(), pg_temp.dante_device_id('sw100nt',sw)
+       ((sw-1)%%%[8]d)+1, now(), 'dante-mock-'||pg_temp.dante_device_id('sw100nt',sw)
 FROM generate_series(1,%[3]d*%[8]d) sw ON CONFLICT (id) DO UPDATE SET
   name=EXCLUDED.name, type=EXCLUDED.type, manufacturer=EXCLUDED.manufacturer,
   model=EXCLUDED.model, serial_number=EXCLUDED.serial_number,
@@ -1438,11 +1438,11 @@ INSERT INTO component (id, name, type, manufacturer, model, serial_number, descr
                        firmware_version, rack_id, slot_id, tray_index, ingested_at, external_id)
 SELECT pg_temp.dante_uuid('%[1]s-powershelf-component-'||ps), 'Power Shelf '||ps,
        'PowerShelf', 'NVIDIA', 'GB200 Power Shelf',
-       'DMP-'||substr(md5('%[1]s:%[10]d:power-shelf:'||ps),1,24),
+       'DANTE-DMP-'||substr(md5('%[1]s:%[10]d:power-shelf:'||ps),1,24),
        jsonb_build_object('capacity_watts',33000,'scenario','%[1]s'),
        '1.4.2', pg_temp.dante_uuid('%[1]s-rack-'||(((ps-1)/%[11]d)+1)),
        ((ps-1)%%%[11]d)+1, ((ps-1)%%%[11]d)+1, now(),
-       pg_temp.dante_device_id('ps100rt',ps)
+       'dante-mock-'||pg_temp.dante_device_id('ps100rt',ps)
 FROM generate_series(1,%[3]d*%[11]d) ps ON CONFLICT (id) DO UPDATE SET
   name=EXCLUDED.name, type=EXCLUDED.type, manufacturer=EXCLUDED.manufacturer,
   model=EXCLUDED.model, serial_number=EXCLUDED.serial_number,
@@ -1451,7 +1451,7 @@ FROM generate_series(1,%[3]d*%[11]d) ps ON CONFLICT (id) DO UPDATE SET
   ingested_at=EXCLUDED.ingested_at, external_id=EXCLUDED.external_id, deleted_at=NULL;
 
 INSERT INTO bmc (mac_address, type, component_id, ip_address, "user", password)
-SELECT pg_temp.dante_mac('%[1]s-machine-bmc-'||m),
+SELECT pg_temp.dante_mac('%[1]s-dante-flow-machine-bmc-'||m),
        'Host', pg_temp.dante_uuid('%[1]s-component-'||m),
        '172.28.'||((m-1)/250+1)||'.'||((m-1)%%250+1), 'mock-admin', 'mock-password'
 FROM generate_series(1,%[6]d) m ON CONFLICT (mac_address) DO UPDATE SET
@@ -1459,7 +1459,7 @@ FROM generate_series(1,%[6]d) m ON CONFLICT (mac_address) DO UPDATE SET
   ip_address=EXCLUDED.ip_address, "user"=EXCLUDED."user", password=EXCLUDED.password;
 
 INSERT INTO bmc (mac_address, type, component_id, ip_address, "user", password)
-SELECT pg_temp.dante_mac('%[1]s-switch-bmc-'||sw),
+SELECT pg_temp.dante_mac('%[1]s-dante-flow-switch-bmc-'||sw),
        'Host', pg_temp.dante_uuid('%[1]s-switch-component-'||sw),
        '172.29.'||((sw-1)/250+1)||'.'||((sw-1)%%250+1), 'mock-admin', 'mock-password'
 FROM generate_series(1,%[3]d*%[8]d) sw ON CONFLICT (mac_address) DO UPDATE SET
@@ -1467,7 +1467,7 @@ FROM generate_series(1,%[3]d*%[8]d) sw ON CONFLICT (mac_address) DO UPDATE SET
   ip_address=EXCLUDED.ip_address, "user"=EXCLUDED."user", password=EXCLUDED.password;
 
 INSERT INTO bmc (mac_address, type, component_id, ip_address, "user", password)
-SELECT pg_temp.dante_mac('%[1]s-powershelf-bmc-'||ps),
+SELECT pg_temp.dante_mac('%[1]s-dante-flow-powershelf-bmc-'||ps),
        'Host', pg_temp.dante_uuid('%[1]s-powershelf-component-'||ps),
        '172.30.'||((ps-1)/250+1)||'.'||((ps-1)%%250+1), 'mock-admin', 'mock-password'
 FROM generate_series(1,%[3]d*%[11]d) ps ON CONFLICT (mac_address) DO UPDATE SET
@@ -1501,7 +1501,8 @@ ON CONFLICT (id) DO UPDATE SET
   rule_definition=EXCLUDED.rule_definition, is_default=EXCLUDED.is_default;
 
 INSERT INTO operation_run (id, name, description, status, status_reason, status_message, selector, options,
-                           operation_template, operation_type, operation_code, current_phase_index, started_at, finished_at)
+                           operation_template, operation_type, operation_code, current_phase_index, total_phases,
+                           started_at, finished_at)
 VALUES (pg_temp.dante_uuid('%[1]s-operation-run'), '%[1]s Weekly AI Factory Firmware Upgrade',
         'Completed rolling firmware upgrade across every mock rack', 'completed', 'none', 'All rack waves completed',
         jsonb_build_object('kind','percentage','payload',jsonb_build_object(
@@ -1517,14 +1518,14 @@ VALUES (pg_temp.dante_uuid('%[1]s-operation-run'), '%[1]s Weekly AI Factory Firm
           'phase_policy',jsonb_build_object('kind','equal','plan',jsonb_build_object('phase_count',%[9]d),
             'advance_policy',jsonb_build_object('auto_advance',true))),
         '{"type":"firmware_control","code":"upgrade","target_scope":{},"payload":{"operation":1}}'::jsonb,
-        'firmware_control', 'upgrade', %[9]d-1, now() - interval '3 hours', now() - interval '1 hour')
+        'firmware_control', 'upgrade', %[9]d-1, %[9]d, now() - interval '3 hours', now() - interval '1 hour')
 ON CONFLICT (id) DO UPDATE SET
   name=EXCLUDED.name, description=EXCLUDED.description, status=EXCLUDED.status,
   status_reason=EXCLUDED.status_reason, status_message=EXCLUDED.status_message,
   selector=EXCLUDED.selector, options=EXCLUDED.options,
   operation_template=EXCLUDED.operation_template,
   operation_type=EXCLUDED.operation_type, operation_code=EXCLUDED.operation_code,
-  current_phase_index=EXCLUDED.current_phase_index,
+  current_phase_index=EXCLUDED.current_phase_index, total_phases=EXCLUDED.total_phases,
   started_at=EXCLUDED.started_at, finished_at=EXCLUDED.finished_at;
 
 INSERT INTO operation_run_target (id, operation_run_id, rack_id, sequence_index, phase_index, components_by_type, status, message)

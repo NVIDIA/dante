@@ -138,3 +138,19 @@ func TestValidateNicoRetainsResultsWhenUpstreamHealthCheckFails(t *testing.T) {
 	assert.ErrorContains(t, errors.New(result.ValidateNico.UpstreamHealthCheckMessage), "database unavailable")
 	assert.Equal(t, len(result.ValidateNico.Resources), 1)
 }
+
+func TestValidateNicoRetainsEvidenceWhenCollectionFails(t *testing.T) {
+	client := fakeValidationClient{
+		validateErr: errors.New("kubectl query failed"),
+		result: nico.ValidationResult{Resources: []nico.ResourceResult{{
+			Component: "REST", Kind: "Deployment", Namespace: "nico-rest", Name: "nico-rest-api",
+			Desired: 1, Ready: 0, Passed: false, Message: "query interrupted",
+		}}},
+	}
+	result, err := (Task{}).runValidation(tasks.WorkflowResults{}, client)
+	assert.ErrorContains(t, err, "collect exact NICo readiness evidence")
+	assert.Assert(t, result.ValidateNico != nil)
+	assert.Assert(t, !result.ValidateNico.Passed)
+	assert.ErrorContains(t, errors.New(result.ValidateNico.ValidationMessage), "kubectl query failed")
+	assert.Equal(t, result.ValidateNico.Resources[0].Message, "query interrupted")
+}

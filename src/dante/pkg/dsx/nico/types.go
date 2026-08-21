@@ -278,3 +278,51 @@ type ValidationResult struct {
 	Namespaces []NamespaceResult `yaml:"namespaces"`
 	Resources  []ResourceResult  `yaml:"resources"`
 }
+
+// LifecycleRequest describes an authenticated, read-only NICo REST validation.
+type LifecycleRequest struct {
+	BaseURL              string
+	TokenURL             string
+	ClientID             string
+	ClientSecret         string
+	Organization         string
+	EnvironmentType      string
+	ExpectedMachineCount int
+	OpenAPISpec          []byte
+	OpenAPISource        string
+	OpenAPIRevision      string
+}
+
+// LifecycleOperationResult records one authenticated read-only API operation
+// and its response assertions.
+type LifecycleOperationResult struct {
+	Name             string   `yaml:"name" json:"name"`
+	Method           string   `yaml:"method" json:"method"`
+	Path             string   `yaml:"path" json:"path"`
+	StatusCode       int      `yaml:"status_code" json:"status_code"`
+	DurationMS       int64    `yaml:"duration_ms" json:"duration_ms"`
+	ResourceType     string   `yaml:"resource_type,omitempty" json:"resource_type,omitempty"`
+	ResourceID       string   `yaml:"resource_id,omitempty" json:"resource_id,omitempty"`
+	ExpectedTerminal []string `yaml:"expected_terminal,omitempty" json:"expected_terminal,omitempty"`
+	ActualTerminal   string   `yaml:"actual_terminal,omitempty" json:"actual_terminal,omitempty"`
+	Passed           bool     `yaml:"passed" json:"passed"`
+	Message          string   `yaml:"message,omitempty" json:"message,omitempty"`
+}
+
+// LifecycleSkip records an operation that the selected environment does not
+// support. A skip is evidence and must always carry a reason.
+type LifecycleSkip struct {
+	Operation string `yaml:"operation" json:"operation"`
+	Reason    string `yaml:"reason" json:"reason"`
+}
+
+// LifecycleResult is the archived, secret-free result of a NICo REST lifecycle.
+type LifecycleResult struct {
+	EnvironmentType string                     `yaml:"environment_type" json:"environment_type"`
+	Authenticated   bool                       `yaml:"authenticated" json:"authenticated"`
+	Certification   string                     `yaml:"certification" json:"certification"`
+	Passed          bool                       `yaml:"passed" json:"passed"`
+	MachineCount    int                        `yaml:"machine_count" json:"machine_count"`
+	Operations      []LifecycleOperationResult `yaml:"operations" json:"operations"`
+	Skipped         []LifecycleSkip            `yaml:"skipped,omitempty" json:"skipped,omitempty"`
+}

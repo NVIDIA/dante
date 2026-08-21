@@ -13,15 +13,16 @@ type Config struct {
 }
 
 type Result struct {
-	AnalysisDirectory   string `yaml:"analysis_directory"`
-	Manifest            string `yaml:"manifest"`
-	SummaryJSON         string `yaml:"summary_json"`
-	SummaryHTML         string `yaml:"summary_html"`
-	SystemDirectory     string `yaml:"system_directory"`
-	SystemArtifactCount int    `yaml:"system_artifact_count"`
-	TaskCount           int    `yaml:"task_count"`
-	SuccessCount        int    `yaml:"success_count"`
-	FailureCount        int    `yaml:"failure_count"`
-	SkippedCount        int    `yaml:"skipped_count"`
-	TotalDurationMS     int64  `yaml:"total_duration_ms"`
+	AnalysisDirectory     string `yaml:"analysis_directory"`
+	Manifest              string `yaml:"manifest"`
+	SummaryJSON           string `yaml:"summary_json"`
+	SummaryHTML           string `yaml:"summary_html"`
+	LifecycleEvidenceJSON string `yaml:"lifecycle_evidence_json,omitempty"`
+	SystemDirectory       string `yaml:"system_directory"`
+	SystemArtifactCount   int    `yaml:"system_artifact_count"`
+	TaskCount             int    `yaml:"task_count"`
+	SuccessCount          int    `yaml:"success_count"`
+	FailureCount          int    `yaml:"failure_count"`
+	SkippedCount          int    `yaml:"skipped_count"`
+	TotalDurationMS       int64  `yaml:"total_duration_ms"`
 }

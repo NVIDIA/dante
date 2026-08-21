@@ -5,9 +5,12 @@ package validate_nico
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
@@ -15,7 +18,7 @@ import (
 
 const (
 	TaskName    = "validate-nico"
-	Description = "Validates NICo Core, REST, Flow, and site-agent Kubernetes deployment health"
+	Description = "Validates NICo workload readiness and optional authenticated read-only API behavior"
 )
 
 type Task struct {
@@ -40,11 +43,59 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
+		r.ValidateNico = &types.Result{
+			Passed:            false,
+			ValidationMessage: fmt.Sprintf("connect to collect exact NICo readiness evidence: %v", err),
+			Namespaces:        []types.NamespaceResult{},
+			Resources:         []types.ResourceResult{},
+		}
+		if apiValidationEnabled(t.conf.APIValidationMode) {
+			readinessOp, readinessErr := workloadReadinessOperation(r.ValidateNico)
+			r.ValidateNico.Lifecycle = taskLifecycleResult(stoppedLifecycleResult(
+				t.conf.EnvironmentType, readinessOp, "NICo API validation", readinessErr.Error(),
+			))
+		}
 		return r, err
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	return t.runValidation(r, client)
+	r, readinessErr := t.runValidation(r, client)
+	cleanupAPIForwards := func() {}
+	if readinessErr == nil && strings.EqualFold(strings.TrimSpace(t.conf.APIValidationMode), "lifecycle") && dante_exec.DefaultExecMode != "dry-run" {
+		cleanupAPIForwards, err = t.ensureLifecycleEndpointForwards(sshClient, client)
+		if err != nil {
+			if r.ValidateNico != nil {
+				r.ValidateNico.Passed = false
+				if r.ValidateNico.ValidationMessage == "" {
+					r.ValidateNico.ValidationMessage = err.Error()
+				}
+				readinessOp, readinessOpErr := workloadReadinessOperation(r.ValidateNico)
+				if readinessOpErr == nil {
+					r.ValidateNico.Lifecycle = taskLifecycleResult(stoppedLifecycleResult(
+						t.conf.EnvironmentType, readinessOp, "authenticated read-only NICo API operations", err.Error(),
+					))
+				}
+			}
+			return r, err
+		}
+	}
+	defer cleanupAPIForwards()
+	r, apiErr := t.runAPIValidation(r, client, nico_lab.NewClient(sshClient))
+	if apiErr != nil && r.ValidateNico != nil {
+		r.ValidateNico.Passed = false
+		if r.ValidateNico.ValidationMessage == "" {
+			r.ValidateNico.ValidationMessage = apiErr.Error()
+		}
+	}
+	if readinessErr != nil {
+		return r, readinessErr
+	}
+	return r, apiErr
+}
+
+func apiValidationEnabled(mode string) bool {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	return mode != "" && mode != "disabled"
 }
 
 func (t Task) runValidation(r tasks.WorkflowResults, client validationClient) (tasks.WorkflowResults, error) {
@@ -83,18 +134,18 @@ func (t Task) runValidation(r tasks.WorkflowResults, client validationClient) (t
 			Required: required, RequireEndpoints: requireEndpoints,
 		})
 	}
-	validated, err := client.Validate(req)
-	if err != nil {
-		return r, err
-	}
+	validated, validationErr := client.Validate(req)
 	result := &types.Result{
-		Passed: validated.Passed && healthCheckErr == nil, UpstreamHealthCheckRan: healthCheckRan,
+		Passed: validationErr == nil && validated.Passed && healthCheckErr == nil, UpstreamHealthCheckRan: healthCheckRan,
 		UpstreamHealthCheckPassed: healthCheckRan && healthCheckErr == nil,
 		Namespaces:                make([]types.NamespaceResult, 0, len(validated.Namespaces)),
 		Resources:                 make([]types.ResourceResult, 0, len(validated.Resources)),
 	}
 	if healthCheckErr != nil {
 		result.UpstreamHealthCheckMessage = healthCheckErr.Error()
+	}
+	if validationErr != nil {
+		result.ValidationMessage = validationErr.Error()
 	}
 	for _, namespace := range validated.Namespaces {
 		result.Namespaces = append(result.Namespaces, types.NamespaceResult{Name: namespace.Name, PodCount: namespace.PodCount, ReadyPodCount: namespace.ReadyPodCount, Passed: namespace.Passed, Message: namespace.Message})
@@ -110,6 +161,9 @@ func (t Task) runValidation(r tasks.WorkflowResults, client validationClient) (t
 		}
 	}
 	r.ValidateNico = result
+	if validationErr != nil {
+		return r, fmt.Errorf("collect exact NICo readiness evidence: %w", validationErr)
+	}
 	if healthCheckErr != nil {
 		return r, fmt.Errorf("upstream NICo health check failed: %w", healthCheckErr)
 	}

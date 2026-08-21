@@ -175,12 +175,26 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    `populate-mock-aifactory-data`. Include `nico-mat` in both
    `diagnose-nico.namespaces` and `validate-nico.namespaces`.
 
+   Bound `diagnose-nico` log collection with `tail_lines: 200` and
+   `follow_seconds: 0`. Do not capture unlimited historical logs or follow live
+   logs in generated workspaces because the Visualizer polls the complete task
+   report and large pod-log payloads can make the browser unresponsive.
+
    Configure `destroy-nico-machine-a-tron` with `confirm: true`, the generated
    lab checkout as `source_path`, `namespace: nico-mat`, and
    `delete_namespace: true`. Add it immediately after `destroy-nico-openapi`
    and before destroying site-agent, Core, or prerequisites. The cleanup is
    simulation-only and requires Core, PostgreSQL, and Vault to remain available
    while it resets all machine inventory and BMC credentials.
+
+   Configure the existing `validate-nico` task with `api_validation_mode: lifecycle`.
+   It must use the server-only Keycloak
+   development identity and the private NICo REST forward, require at least
+   the ten Machine-a-Tron hosts to be ingested, and archive the authenticated
+   read-only NICo API assertions. It must not create, update, power, provision,
+   cancel, or delete NICo resources. Classify the result as read-only API
+   validation rather than physical hardware certification. Direct PostgreSQL
+   fixtures and the stateless OpenAPI mock do not satisfy this gate.
 
    The Machine-a-Tron image always targets `linux/amd64`. A dry run verifies
    configuration and result flow but does not prove that an Arm64 Spark can
@@ -209,8 +223,10 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    DANTE-private ports and must not be substituted for Kubernetes Service ports.
 
    Set `run_when: always` on every `destroy-nico-*` task and on
-   `diagnose-nico` and `analyze-nico-run` wherever those tasks appear in the
-   three templates. Cleanup must continue through
+   `diagnose-nico`, `validate-nico`, and `analyze-nico-run` wherever those
+   tasks appear in the three templates. `validate-nico` must retain a failed
+   readiness result while skipping its integrated lifecycle API calls.
+   Cleanup must continue through
    source, dedicated Buildx builder, MicroK8s, registry container, and
    registry-volume removal even when an earlier teardown phase is absent or
    fails after an interrupted deployment. Diagnostics, analysis, and system
@@ -226,7 +242,8 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    `include_system_artifacts: true` on `analyze-nico-run`. The generated report
    must retain best-effort host, Docker, GPU, network, and MicroK8s evidence in
    separate `analysis/system/` subdirectories, with collection failures listed
-   in `archive-warnings.txt`.
+   in `archive-warnings.txt`. Also retain the secret-free authenticated API
+   lifecycle in `analysis/nico-lifecycle-evidence.json`.
 8. Validate all three YAML files by loading their named workflows with DANTE in
    dry-run mode.
 
