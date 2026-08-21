@@ -182,8 +182,8 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    simulation-only and requires Core, PostgreSQL, and Vault to remain available
    while it resets all machine inventory and BMC credentials.
 
-   Configure the existing `validate-nico-api` task in `lifecycle` mode and run
-   it immediately after `validate-nico`. It must use the server-only Keycloak
+   Configure the existing `validate-nico` task with `api_validation_mode: lifecycle`.
+   It must use the server-only Keycloak
    development identity and the private NICo REST forward, require at least
    the ten Machine-a-Tron hosts to be ingested, and archive the authenticated
    read-only NICo API assertions. It must not create, update, power, provision,
@@ -218,9 +218,9 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    DANTE-private ports and must not be substituted for Kubernetes Service ports.
 
    Set `run_when: always` on every `destroy-nico-*` task and on
-   `diagnose-nico`, `validate-nico-api`, and `analyze-nico-run` wherever those
-   tasks appear in the three templates. `validate-nico-api` must retain a
-   failed `validate-nico` readiness result while skipping lifecycle API calls.
+   `diagnose-nico`, `validate-nico`, and `analyze-nico-run` wherever those
+   tasks appear in the three templates. `validate-nico` must retain a failed
+   readiness result while skipping its integrated lifecycle API calls.
    Cleanup must continue through
    source, dedicated Buildx builder, MicroK8s, registry container, and
    registry-volume removal even when an earlier teardown phase is absent or

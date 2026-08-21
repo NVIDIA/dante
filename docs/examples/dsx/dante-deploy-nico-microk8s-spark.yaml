@@ -284,6 +284,7 @@ tasks:
     registry_name: nico-registry
 
   validate-nico:
+    run_when: always
     source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
     namespaces:
       - name: postgres
@@ -295,10 +296,7 @@ tasks:
     stability_seconds: 60
     max_retries: 10
     retry_duration: 30s
-
-  validate-nico-api:
-    run_when: always
-    validation_mode: lifecycle
+    api_validation_mode: lifecycle
     environment_type: simulator
     expected_machine_count: 10
 
@@ -345,5 +343,4 @@ workflows:
     - populate-mock-aifactory-data
     - diagnose-nico
     - validate-nico
-    - validate-nico-api
     - analyze-nico-run

@@ -5,9 +5,11 @@ package validate_nico
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
@@ -15,7 +17,7 @@ import (
 
 const (
 	TaskName    = "validate-nico"
-	Description = "Validates NICo Core, REST, Flow, and site-agent Kubernetes deployment health"
+	Description = "Validates NICo workload readiness and optional authenticated read-only API behavior"
 )
 
 type Task struct {
@@ -46,11 +48,33 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			Namespaces:        []types.NamespaceResult{},
 			Resources:         []types.ResourceResult{},
 		}
+		if apiValidationEnabled(t.conf.APIValidationMode) {
+			readinessOp, readinessErr := workloadReadinessOperation(r.ValidateNico)
+			r.ValidateNico.Lifecycle = taskLifecycleResult(stoppedLifecycleResult(
+				t.conf.EnvironmentType, readinessOp, "NICo API validation", readinessErr.Error(),
+			))
+		}
 		return r, err
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	return t.runValidation(r, client)
+	r, readinessErr := t.runValidation(r, client)
+	r, apiErr := t.runAPIValidation(r, client, nico_lab.NewClient(sshClient))
+	if apiErr != nil && r.ValidateNico != nil {
+		r.ValidateNico.Passed = false
+		if r.ValidateNico.ValidationMessage == "" {
+			r.ValidateNico.ValidationMessage = apiErr.Error()
+		}
+	}
+	if readinessErr != nil {
+		return r, readinessErr
+	}
+	return r, apiErr
+}
+
+func apiValidationEnabled(mode string) bool {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	return mode != "" && mode != "disabled"
 }
 
 func (t Task) runValidation(r tasks.WorkflowResults, client validationClient) (tasks.WorkflowResults, error) {

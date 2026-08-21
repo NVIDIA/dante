@@ -91,7 +91,9 @@ class GenerateWorkspaceTest(unittest.TestCase):
 
             deploy = (output / "dante-deploy-nico-microk8s-spark.yaml").read_text()
             self.assertRegex(deploy, r"(?m)^  diagnose-nico:\n    run_when: always$")
-            self.assertRegex(deploy, r"(?m)^  validate-nico-api:\n    run_when: always$")
+            self.assertRegex(deploy, r"(?m)^  validate-nico:\n    run_when: always$")
+            self.assertIn("    api_validation_mode: lifecycle", deploy)
+            self.assertNotIn("validate-nico-api", deploy)
             self.assertNotIn("lifecycle_timeout_seconds:", deploy)
             self.assertNotIn("require_task_identifiers:", deploy)
             self.assertNotIn("    capabilities:\n", deploy)
@@ -141,11 +143,13 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 self.assertIn("      - name: nico-mat\n", workflow)
 
             self.assertRegex(combined, r"(?m)^  diagnose-nico:\n    run_when: always$")
-            self.assertRegex(combined, r"(?m)^  validate-nico-api:\n    run_when: always$")
+            self.assertRegex(combined, r"(?m)^  validate-nico:\n    run_when: always$")
+            self.assertIn("    api_validation_mode: lifecycle", combined)
+            self.assertNotIn("validate-nico-api", combined)
             self.assertIn("  deploy-nico-openapi:\n", combined)
             self.assertIn("    - deploy-nico-rest\n    - deploy-nico-openapi\n    - deploy-nico-flow", combined)
             self.assertIn(
-                "    - validate-nico\n    - validate-nico-api\n    - destroy-nico-openapi\n",
+                "    - validate-nico\n    - destroy-nico-openapi\n",
                 combined,
             )
             self.assertIn("  populate-mock-aifactory-data:\n    # This combined template", combined)

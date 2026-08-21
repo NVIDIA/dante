@@ -20,7 +20,6 @@ import (
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run/types"
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
 	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
-	validate_api_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_api/types"
 )
 
 const (
@@ -71,7 +70,6 @@ type runSummary struct {
 	Tasks             []taskSummary                  `json:"tasks"`
 	Inventory         *diagnose_types.Result         `json:"inventory,omitempty"`
 	Readiness         *validate_types.Result         `json:"readiness,omitempty"`
-	APIValidation     *validate_api_types.Result     `json:"api_validation,omitempty"`
 	LifecycleEvidence *lifecycleEvidence             `json:"lifecycle_evidence"`
 	SystemSnapshot    *nico_lab.SystemSnapshotResult `json:"system_snapshot,omitempty"`
 	Findings          []string                       `json:"findings"`
@@ -210,7 +208,7 @@ func (t Task) buildSummary(r tasks.WorkflowResults) (runSummary, error) {
 	summary := runSummary{
 		SchemaVersion: "1.4", Title: title, Workflow: t.workflowConf.WorkflowName,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Tasks: make([]taskSummary, 0),
-		Inventory: r.DiagnoseNico, Readiness: r.ValidateNico, APIValidation: r.ValidateNicoApi,
+		Inventory: r.DiagnoseNico, Readiness: r.ValidateNico,
 	}
 	for _, invocation := range t.workflowConf.Workflows[t.workflowConf.WorkflowName] {
 		if invocation.Name == TaskName {
@@ -356,13 +354,13 @@ func deriveFindings(summary runSummary) []string {
 		}
 		findings = append(findings, finding)
 	}
-	if summary.APIValidation != nil && summary.APIValidation.Lifecycle != nil {
-		lifecycle := summary.APIValidation.Lifecycle
+	if summary.Readiness != nil && summary.Readiness.Lifecycle != nil {
+		lifecycle := summary.Readiness.Lifecycle
 		findings = append(findings, fmt.Sprintf(
 			"Authenticated NICo read-only APIs: %s; environment: %s; certification: %s; operations: %d; skipped with reasons: %d.",
 			statusText(lifecycle.Passed), lifecycle.EnvironmentType, lifecycle.Certification,
 			len(lifecycle.Operations), len(lifecycle.Skipped)))
-		if deployment := summary.APIValidation.Deployment; deployment != nil {
+		if deployment := summary.Readiness.Deployment; deployment != nil {
 			findings = append(findings, fmt.Sprintf(
 				"Readiness identity correlation: source %s; OpenAPI %s; runtime images: %d; revisions matched: %t.",
 				deployment.SourceRevision, deployment.OpenAPIRevision, len(deployment.RuntimeImages),
@@ -436,7 +434,7 @@ func renderLifecycleEvidence(value *lifecycleEvidence) string {
 		revisionsMatch, len(value.Deployment.RuntimeImages), value.DiscoveryAndInventory.MachineCount,
 		html.EscapeString(certificationReasonText(value.Certification)), html.EscapeString(certificationLimitationText(value.Certification)))
 	operations := make([][]string, 0, len(value.AuthenticatedAPI.Operations)+len(value.AuthenticatedAPI.Prerequisites))
-	for _, operation := range append(append([]validate_api_types.LifecycleOperationResult{}, value.AuthenticatedAPI.Prerequisites...), value.AuthenticatedAPI.Operations...) {
+	for _, operation := range append(append([]validate_types.LifecycleOperationResult{}, value.AuthenticatedAPI.Prerequisites...), value.AuthenticatedAPI.Operations...) {
 		operations = append(operations, []string{
 			operation.Name, operation.Method, operation.Path, fmt.Sprint(operation.StatusCode), operation.ResourceType,
 			operation.ResourceID, strings.Join(operation.ExpectedTerminal, ", "), operation.ActualTerminal,

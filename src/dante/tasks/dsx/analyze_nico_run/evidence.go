@@ -10,29 +10,28 @@ import (
 
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
 	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
-	validate_api_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_api/types"
 )
 
 type lifecycleEvidence struct {
-	SchemaVersion         string                             `json:"schema_version"`
-	ArtifactType          string                             `json:"artifact_type"`
-	GeneratedAt           string                             `json:"generated_at"`
-	Workflow              string                             `json:"workflow"`
-	Environment           evidenceEnvironment                `json:"environment"`
-	Deployment            deploymentEvidence                 `json:"immutable_deployment"`
-	AuthenticatedAPI      authenticatedAPIEvidence           `json:"authenticated_api"`
-	Identifiers           identifierEvidence                 `json:"identifiers"`
-	WorkloadReadiness     *validate_types.Result             `json:"exact_workload_readiness,omitempty"`
-	DiscoveryAndInventory discoveryInventoryEvidence         `json:"discovery_and_inventory"`
-	ResourceLifecycle     resourceLifecycleEvidence          `json:"resource_lifecycle"`
-	AsyncTasks            evidenceAssessment                 `json:"nico_tasks_and_task_runs"`
-	NegativeLifecycle     evidenceAssessment                 `json:"failure_recovery_and_cancellation"`
-	UnsupportedOperations []validate_api_types.LifecycleSkip `json:"unsupported_operations"`
-	Cleanup               cleanupEvidence                    `json:"granular_cleanup"`
-	SentinelPreservation  evidenceAssessment                 `json:"sentinel_preservation"`
-	CleanRoom             evidenceAssessment                 `json:"clean_room"`
-	CycleResiduals        cycleResidualEvidence              `json:"cycle_residual_checks"`
-	Certification         certificationEvidence              `json:"certification"`
+	SchemaVersion         string                         `json:"schema_version"`
+	ArtifactType          string                         `json:"artifact_type"`
+	GeneratedAt           string                         `json:"generated_at"`
+	Workflow              string                         `json:"workflow"`
+	Environment           evidenceEnvironment            `json:"environment"`
+	Deployment            deploymentEvidence             `json:"immutable_deployment"`
+	AuthenticatedAPI      authenticatedAPIEvidence       `json:"authenticated_api"`
+	Identifiers           identifierEvidence             `json:"identifiers"`
+	WorkloadReadiness     *validate_types.Result         `json:"exact_workload_readiness,omitempty"`
+	DiscoveryAndInventory discoveryInventoryEvidence     `json:"discovery_and_inventory"`
+	ResourceLifecycle     resourceLifecycleEvidence      `json:"resource_lifecycle"`
+	AsyncTasks            evidenceAssessment             `json:"nico_tasks_and_task_runs"`
+	NegativeLifecycle     evidenceAssessment             `json:"failure_recovery_and_cancellation"`
+	UnsupportedOperations []validate_types.LifecycleSkip `json:"unsupported_operations"`
+	Cleanup               cleanupEvidence                `json:"granular_cleanup"`
+	SentinelPreservation  evidenceAssessment             `json:"sentinel_preservation"`
+	CleanRoom             evidenceAssessment             `json:"clean_room"`
+	CycleResiduals        cycleResidualEvidence          `json:"cycle_residual_checks"`
+	Certification         certificationEvidence          `json:"certification"`
 }
 
 type evidenceEnvironment struct {
@@ -45,11 +44,11 @@ type evidenceEnvironment struct {
 }
 
 type deploymentEvidence struct {
-	SourceRevision        string                                    `json:"source_revision,omitempty"`
-	OpenAPIRevision       string                                    `json:"openapi_revision,omitempty"`
-	SourceRevisionMatches *bool                                     `json:"source_revision_matches,omitempty"`
-	RuntimeImages         []validate_api_types.RuntimeImageIdentity `json:"runtime_images"`
-	Configuration         []configurationEvidence                   `json:"configuration"`
+	SourceRevision        string                                `json:"source_revision,omitempty"`
+	OpenAPIRevision       string                                `json:"openapi_revision,omitempty"`
+	SourceRevisionMatches *bool                                 `json:"source_revision_matches,omitempty"`
+	RuntimeImages         []validate_types.RuntimeImageIdentity `json:"runtime_images"`
+	Configuration         []configurationEvidence               `json:"configuration"`
 }
 
 type configurationEvidence struct {
@@ -58,10 +57,10 @@ type configurationEvidence struct {
 }
 
 type authenticatedAPIEvidence struct {
-	Authenticated bool                                          `json:"authenticated"`
-	Passed        bool                                          `json:"passed"`
-	Operations    []validate_api_types.LifecycleOperationResult `json:"operations"`
-	Prerequisites []validate_api_types.LifecycleOperationResult `json:"prerequisite_assertions"`
+	Authenticated bool                                      `json:"authenticated"`
+	Passed        bool                                      `json:"passed"`
+	Operations    []validate_types.LifecycleOperationResult `json:"operations"`
+	Prerequisites []validate_types.LifecycleOperationResult `json:"prerequisite_assertions"`
 }
 
 type identifierEvidence struct {
@@ -87,11 +86,11 @@ type stateTransition struct {
 }
 
 type discoveryInventoryEvidence struct {
-	Status       string                                        `json:"status"`
-	Reason       string                                        `json:"reason"`
-	MachineCount int                                           `json:"machine_count"`
-	Operations   []validate_api_types.LifecycleOperationResult `json:"operations"`
-	Kubernetes   kubernetesInventoryEvidence                   `json:"kubernetes"`
+	Status       string                                    `json:"status"`
+	Reason       string                                    `json:"reason"`
+	MachineCount int                                       `json:"machine_count"`
+	Operations   []validate_types.LifecycleOperationResult `json:"operations"`
+	Kubernetes   kubernetesInventoryEvidence               `json:"kubernetes"`
 }
 
 type kubernetesInventoryEvidence struct {
@@ -114,9 +113,9 @@ type resourceLifecycleEvidence struct {
 }
 
 type operationGroup struct {
-	Status     string                                        `json:"status"`
-	Reason     string                                        `json:"reason"`
-	Operations []validate_api_types.LifecycleOperationResult `json:"operations"`
+	Status     string                                    `json:"status"`
+	Reason     string                                    `json:"reason"`
+	Operations []validate_types.LifecycleOperationResult `json:"operations"`
 }
 
 type evidenceAssessment struct {
@@ -158,19 +157,19 @@ func buildLifecycleEvidence(summary runSummary) lifecycleEvidence {
 		SchemaVersion: "1.0", ArtifactType: "nico-lifecycle-evidence",
 		GeneratedAt: summary.CreatedAt, Workflow: summary.Workflow,
 		Environment:           evidenceEnvironment{Type: "unknown"},
-		Deployment:            deploymentEvidence{RuntimeImages: make([]validate_api_types.RuntimeImageIdentity, 0), Configuration: make([]configurationEvidence, 0)},
-		AuthenticatedAPI:      authenticatedAPIEvidence{Operations: make([]validate_api_types.LifecycleOperationResult, 0), Prerequisites: make([]validate_api_types.LifecycleOperationResult, 0)},
+		Deployment:            deploymentEvidence{RuntimeImages: make([]validate_types.RuntimeImageIdentity, 0), Configuration: make([]configurationEvidence, 0)},
+		AuthenticatedAPI:      authenticatedAPIEvidence{Operations: make([]validate_types.LifecycleOperationResult, 0), Prerequisites: make([]validate_types.LifecycleOperationResult, 0)},
 		Identifiers:           identifierEvidence{Resources: make([]resourceIdentifier, 0), TaskIDs: make([]string, 0), TaskRunIDs: make([]string, 0), OrderedTransitions: make([]stateTransition, 0)},
-		DiscoveryAndInventory: discoveryInventoryEvidence{Operations: make([]validate_api_types.LifecycleOperationResult, 0)},
+		DiscoveryAndInventory: discoveryInventoryEvidence{Operations: make([]validate_types.LifecycleOperationResult, 0)},
 		ResourceLifecycle: resourceLifecycleEvidence{
-			Allocations:  operationGroup{Operations: make([]validate_api_types.LifecycleOperationResult, 0)},
-			Instances:    operationGroup{Operations: make([]validate_api_types.LifecycleOperationResult, 0)},
+			Allocations:  operationGroup{Operations: make([]validate_types.LifecycleOperationResult, 0)},
+			Instances:    operationGroup{Operations: make([]validate_types.LifecycleOperationResult, 0)},
 			Provisioning: notExercised("Provisioning is a mutating operation and is outside the authenticated read-only validation scope."),
 			Power:        notExercised("Machine power operations are mutating hardware operations and are outside the authenticated read-only validation scope."),
 		},
 		AsyncTasks:            notExercised("The read-only suite verifies task-run API visibility but does not launch or poll NICo asynchronous tasks."),
 		NegativeLifecycle:     notExercised("Induced failure, retry/recovery, and cancellation require mutating lifecycle operations and are outside the current read-only scope."),
-		UnsupportedOperations: make([]validate_api_types.LifecycleSkip, 0),
+		UnsupportedOperations: make([]validate_types.LifecycleSkip, 0),
 		SentinelPreservation:  evidenceAssessment{Status: "not_evaluated", Reason: "No sentinel-preservation result is produced by the current workflow."},
 		CleanRoom:             evidenceAssessment{Status: "not_selected", Reason: "No dedicated-lab clean-room reset was selected in this analyzed workflow."},
 		CycleResiduals: cycleResidualEvidence{
@@ -193,16 +192,16 @@ func buildLifecycleEvidence(summary runSummary) lifecycleEvidence {
 	if summary.Inventory != nil {
 		evidence.Deployment.SourceRevision = summary.Inventory.SourceRevision
 		for _, image := range summary.Inventory.ContainerImages {
-			evidence.Deployment.RuntimeImages = append(evidence.Deployment.RuntimeImages, validate_api_types.RuntimeImageIdentity{
+			evidence.Deployment.RuntimeImages = append(evidence.Deployment.RuntimeImages, validate_types.RuntimeImageIdentity{
 				Namespace: image.Namespace, Pod: image.Pod, Container: image.Container, Image: image.Image, ImageID: image.ImageID,
 			})
 		}
 		evidence.Deployment.Configuration = configurationEvidenceFromInventory(summary.Inventory)
 		evidence.DiscoveryAndInventory.Kubernetes = kubernetesInventoryFromResult(summary.Inventory)
 	}
-	if summary.APIValidation != nil {
-		if summary.APIValidation.Deployment != nil {
-			deployment := summary.APIValidation.Deployment
+	if summary.Readiness != nil {
+		if summary.Readiness.Deployment != nil {
+			deployment := summary.Readiness.Deployment
 			if deployment.SourceRevision != "" {
 				evidence.Deployment.SourceRevision = deployment.SourceRevision
 			}
@@ -214,8 +213,8 @@ func buildLifecycleEvidence(summary runSummary) lifecycleEvidence {
 				evidence.Deployment.RuntimeImages = append(evidence.Deployment.RuntimeImages[:0], deployment.RuntimeImages...)
 			}
 		}
-		if summary.APIValidation.Lifecycle != nil {
-			lifecycle := summary.APIValidation.Lifecycle
+		if summary.Readiness.Lifecycle != nil {
+			lifecycle := summary.Readiness.Lifecycle
 			if lifecycle.EnvironmentType != "" {
 				evidence.Environment.Type = lifecycle.EnvironmentType
 			}
@@ -241,9 +240,14 @@ func buildLifecycleEvidence(summary runSummary) lifecycleEvidence {
 			}
 		}
 	}
-	evidence.WorkloadReadiness = summary.Readiness
-	if evidence.WorkloadReadiness == nil && summary.APIValidation != nil {
-		evidence.WorkloadReadiness = summary.APIValidation.Readiness
+	if summary.Readiness != nil {
+		readiness := *summary.Readiness
+		readiness.APIURL = ""
+		readiness.APIStatusCode = 0
+		readiness.APIDurationMS = 0
+		readiness.Deployment = nil
+		readiness.Lifecycle = nil
+		evidence.WorkloadReadiness = &readiness
 	}
 	evidence.Identifiers.Status = "resource_ids_only"
 	evidence.Identifiers.Reason = "Resource IDs returned by read-only detail operations are recorded; NICo task IDs, task-run IDs, and transitions are not collected because no asynchronous task is launched."
@@ -263,7 +267,7 @@ func notExercised(reason string) evidenceAssessment {
 	return evidenceAssessment{Status: "not_exercised", Reason: reason}
 }
 
-func classifyLifecycleOperation(evidence *lifecycleEvidence, operation validate_api_types.LifecycleOperationResult) {
+func classifyLifecycleOperation(evidence *lifecycleEvidence, operation validate_types.LifecycleOperationResult) {
 	switch operation.Name {
 	case "verify-registered-sites", "verify-site-topology", "verify-expected-machine-inventory", "verify-discovered-machines", "verify-machine-detail":
 		evidence.DiscoveryAndInventory.Operations = append(evidence.DiscoveryAndInventory.Operations, operation)
@@ -316,7 +320,7 @@ func finalizeDiscovery(discovery *discoveryInventoryEvidence) {
 	discovery.Reason = "Expected and discovered inventory presence checks passed; temporal inventory convergence was not polled."
 }
 
-func missingOperationNames(operations []validate_api_types.LifecycleOperationResult, required []string) []string {
+func missingOperationNames(operations []validate_types.LifecycleOperationResult, required []string) []string {
 	observed := make(map[string]bool, len(operations))
 	for _, operation := range operations {
 		observed[operation.Name] = true
@@ -364,8 +368,8 @@ func hasTask(tasks []taskSummary, name string) bool {
 	return false
 }
 
-func appendStandardUnsupported(skips *[]validate_api_types.LifecycleSkip) {
-	standard := []validate_api_types.LifecycleSkip{
+func appendStandardUnsupported(skips *[]validate_types.LifecycleSkip) {
+	standard := []validate_types.LifecycleSkip{
 		{Operation: "allocation mutation", Reason: "The selected validation scope permits allocation reads only."},
 		{Operation: "instance mutation", Reason: "The selected validation scope permits instance reads only."},
 		{Operation: "provisioning", Reason: "Provisioning changes resource state and is outside the read-only validation scope."},
@@ -392,7 +396,7 @@ func finalizeCertification(evidence *lifecycleEvidence, summary runSummary) {
 	if evidence.WorkloadReadiness == nil || !evidence.WorkloadReadiness.Passed {
 		reasons = append(reasons, "exact NICo workload readiness did not pass")
 	}
-	if summary.APIValidation == nil || summary.APIValidation.Lifecycle == nil || !summary.APIValidation.Lifecycle.Passed || !summary.APIValidation.Lifecycle.Authenticated {
+	if summary.Readiness == nil || summary.Readiness.Lifecycle == nil || !summary.Readiness.Lifecycle.Passed || !summary.Readiness.Lifecycle.Authenticated {
 		reasons = append(reasons, "authenticated read-only NICo API validation did not pass")
 	}
 	if evidence.Deployment.SourceRevision == "" || len(evidence.Deployment.RuntimeImages) == 0 || evidence.Deployment.SourceRevisionMatches == nil || !*evidence.Deployment.SourceRevisionMatches {
@@ -446,7 +450,7 @@ func lifecycleEvidenceAssessments(evidence lifecycleEvidence) [][]string {
 	}
 }
 
-func lifecycleEvidenceSkipRows(skips []validate_api_types.LifecycleSkip) [][]string {
+func lifecycleEvidenceSkipRows(skips []validate_types.LifecycleSkip) [][]string {
 	rows := make([][]string, 0, len(skips))
 	for _, skip := range skips {
 		rows = append(rows, []string{skip.Operation, skip.Reason})

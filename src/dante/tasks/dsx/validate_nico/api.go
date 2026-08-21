@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-package validate_nico_api
+package validate_nico
 
 import (
 	"context"
@@ -10,87 +10,82 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
-	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	"github.com/nvidia/dante/src/dante/tasks"
-	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
-	types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_api/types"
+	types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 )
 
-const (
-	TaskName    = "validate-nico-api"
-	Description = "Validates a NICo REST probe or an authenticated read-only API smoke suite"
-)
-
-type Task struct {
-	conf         types.Config
-	workflowConf tasks.WorkflowConfig
+type apiProbeClient interface {
+	ValidateAPI(nico_lab.APIRequest) (nico_lab.APIResult, error)
 }
 
-func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
-	return &Task{conf: c.Tasks.ValidateNicoApi, workflowConf: c}, nil
+type openAPIContractLoader interface {
+	LoadOpenAPIContract(string, string) (nico.OpenAPIContract, error)
 }
-func (t Task) GetName() string { return TaskName }
-func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
-	if t.conf.Skip != nil && *t.conf.Skip {
-		log.Notice(TaskName + " skipped")
+
+func (t Task) runAPIValidation(r tasks.WorkflowResults, loader openAPIContractLoader, probeClient apiProbeClient) (tasks.WorkflowResults, error) {
+	mode := strings.ToLower(strings.TrimSpace(t.conf.APIValidationMode))
+	if mode == "" || mode == "disabled" {
 		return r, nil
 	}
-	mode := strings.ToLower(strings.TrimSpace(t.conf.ValidationMode))
-	if mode == "" {
-		mode = "probe"
+	if mode == "probe" {
+		return t.runAPIProbe(r, probeClient)
 	}
-	if mode == "lifecycle" {
-		return t.runLifecycle(r)
+	if mode != "lifecycle" {
+		return r, fmt.Errorf("%s api_validation_mode must be disabled, probe, or lifecycle", TaskName)
 	}
-	if mode != "probe" {
-		return r, fmt.Errorf("%s validation_mode must be probe or lifecycle", TaskName)
-	}
-	return t.runProbe(r)
+	return t.runLifecycle(r, loader)
 }
 
-func (t Task) runProbe(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
-	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
-	if err != nil {
-		return r, err
+func (t Task) runAPIProbe(r tasks.WorkflowResults, client apiProbeClient) (tasks.WorkflowResults, error) {
+	if r.ValidateNico == nil {
+		r.ValidateNico = &types.Result{Namespaces: []types.NamespaceResult{}, Resources: []types.ResourceResult{}}
 	}
-	defer closeSSH()
-	result, err := nico_lab.NewClient(sshClient).ValidateAPI(nico_lab.APIRequest{
-		URL: t.conf.URL, ExpectedStatus: t.conf.ExpectedStatus, TimeoutSeconds: t.conf.TimeoutSeconds,
-		InsecureSkipVerify: t.conf.InsecureSkipVerify != nil && *t.conf.InsecureSkipVerify,
+	readinessOp, readinessErr := workloadReadinessOperation(r.ValidateNico)
+	if readinessErr != nil {
+		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "NICo API probe", readinessErr.Error())
+		r.ValidateNico.Lifecycle = taskLifecycleResult(result)
+		return r, fmt.Errorf("%s API validation requires successful workload readiness evidence: %w", TaskName, readinessErr)
+	}
+	result, err := client.ValidateAPI(nico_lab.APIRequest{
+		URL: t.conf.APIURL, ExpectedStatus: t.conf.APIExpectedStatus, TimeoutSeconds: t.conf.APITimeoutSeconds,
+		InsecureSkipVerify: t.conf.APIInsecureSkipVerify != nil && *t.conf.APIInsecureSkipVerify,
 	})
 	if err != nil {
 		return r, err
 	}
-	r.ValidateNicoApi = &types.Result{URL: result.URL, StatusCode: result.StatusCode, DurationMS: result.DurationMS}
+	r.ValidateNico.APIURL = result.URL
+	r.ValidateNico.APIStatusCode = result.StatusCode
+	r.ValidateNico.APIDurationMS = result.DurationMS
 	return r, nil
 }
 
-func (t Task) runLifecycle(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
-	taskResult := &types.Result{Readiness: r.ValidateNico, Deployment: deploymentIdentity(r)}
-	readinessOp, readinessErr := workloadReadinessOperation(r.ValidateNico)
+func (t Task) runLifecycle(r tasks.WorkflowResults, loader openAPIContractLoader) (tasks.WorkflowResults, error) {
+	taskResult := r.ValidateNico
+	if taskResult == nil {
+		taskResult = &types.Result{Namespaces: []types.NamespaceResult{}, Resources: []types.ResourceResult{}}
+		r.ValidateNico = taskResult
+	}
+	taskResult.Deployment = deploymentIdentity(r)
+	readinessOp, readinessErr := workloadReadinessOperation(taskResult)
 	if readinessErr != nil {
 		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated read-only NICo API operations", readinessErr.Error())
 		taskResult.Lifecycle = taskLifecycleResult(result)
-		r.ValidateNicoApi = taskResult
-		return r, fmt.Errorf("%s lifecycle mode requires successful validate-nico workload readiness evidence: %w", TaskName, readinessErr)
+		return r, fmt.Errorf("%s lifecycle API validation requires successful workload readiness evidence: %w", TaskName, readinessErr)
 	}
 	request, err := t.lifecycleRequest()
 	if err != nil {
 		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated read-only NICo API operations", err.Error())
 		taskResult.Lifecycle = taskLifecycleResult(result)
-		r.ValidateNicoApi = taskResult
 		return r, err
 	}
-	taskResult.URL = request.BaseURL
-	contract, err := t.loadOpenAPIContract(r)
+	taskResult.APIURL = request.BaseURL
+	contract, err := t.loadOpenAPIContract(r, loader)
 	if err != nil {
 		contractOp := nico.LifecycleOperationResult{Name: "load-openapi-contract", Method: "SPEC", Path: t.conf.OpenAPISpecPath, Passed: false, Message: err.Error()}
 		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated read-only NICo API operations", err.Error(), contractOp)
 		taskResult.Lifecycle = taskLifecycleResult(result)
-		r.ValidateNicoApi = taskResult
 		return r, err
 	}
 	request.OpenAPISpec = contract.Document
@@ -99,24 +94,22 @@ func (t Task) runLifecycle(r tasks.WorkflowResults) (tasks.WorkflowResults, erro
 	taskResult.Deployment.OpenAPIRevision = contract.Revision
 	identityOp, identityErr := deploymentIdentityOperation(taskResult.Deployment)
 	if identityErr != nil {
-		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated lifecycle API operations", identityErr.Error(), identityOp)
+		result := stoppedLifecycleResult(t.conf.EnvironmentType, readinessOp, "authenticated read-only NICo API operations", identityErr.Error(), identityOp)
 		taskResult.Lifecycle = taskLifecycleResult(result)
-		r.ValidateNicoApi = taskResult
 		return r, fmt.Errorf("correlate NICo workload readiness with deployment identity: %w", identityErr)
 	}
-	client := nico.NewLifecycleHTTPClient(nil, t.conf.InsecureSkipVerify != nil && *t.conf.InsecureSkipVerify)
+	client := nico.NewLifecycleHTTPClient(nil, t.conf.APIInsecureSkipVerify != nil && *t.conf.APIInsecureSkipVerify)
 	result, lifecycleErr := client.ValidateLifecycle(context.Background(), request)
 	result.Operations = append([]nico.LifecycleOperationResult{readinessOp, identityOp}, result.Operations...)
-	taskResult.StatusCode = lifecycleStatusCode(result)
+	taskResult.APIStatusCode = lifecycleStatusCode(result)
 	taskResult.Lifecycle = taskLifecycleResult(result)
-	r.ValidateNicoApi = taskResult
 	if lifecycleErr != nil {
 		return r, fmt.Errorf("validate authenticated read-only NICo APIs: %w", lifecycleErr)
 	}
 	return r, nil
 }
 
-func workloadReadinessOperation(readiness *validate_types.Result) (nico.LifecycleOperationResult, error) {
+func workloadReadinessOperation(readiness *types.Result) (nico.LifecycleOperationResult, error) {
 	op := nico.LifecycleOperationResult{
 		Name: "workload-readiness", Method: "ASSERT", Path: "kubernetes://nico-workloads",
 		ExpectedTerminal: []string{"Passed"},
@@ -215,7 +208,7 @@ func stoppedLifecycleResult(environment string, readinessOp nico.LifecycleOperat
 	}
 }
 
-func (t Task) loadOpenAPIContract(r tasks.WorkflowResults) (nico.OpenAPIContract, error) {
+func (t Task) loadOpenAPIContract(r tasks.WorkflowResults, loader openAPIContractLoader) (nico.OpenAPIContract, error) {
 	sourcePath := strings.TrimSpace(t.conf.SourcePath)
 	if sourcePath == "" && r.ConfigureNico != nil {
 		sourcePath = r.ConfigureNico.SourcePath
@@ -223,12 +216,7 @@ func (t Task) loadOpenAPIContract(r tasks.WorkflowResults) (nico.OpenAPIContract
 	if sourcePath == "" && r.CheckoutNicoSource != nil {
 		sourcePath = r.CheckoutNicoSource.SourcePath
 	}
-	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
-	if err != nil {
-		return nico.OpenAPIContract{}, err
-	}
-	defer closeSSH()
-	contract, err := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).LoadOpenAPIContract(sourcePath, t.conf.OpenAPISpecPath)
+	contract, err := loader.LoadOpenAPIContract(sourcePath, t.conf.OpenAPISpecPath)
 	if err != nil {
 		return nico.OpenAPIContract{}, fmt.Errorf("load OpenAPI contract from deployed NICo revision: %w", err)
 	}
@@ -249,19 +237,19 @@ func (t Task) lifecycleRequest() (nico.LifecycleRequest, error) {
 	restProxy := report_visualizer.NormalizeNICoRESTProxyConfig(t.workflowConf.Global.Visualizer.NICoRESTProxy)
 	keycloakProxy := report_visualizer.NormalizeKeycloakProxyConfig(t.workflowConf.Global.Visualizer.KeycloakProxy)
 
-	baseURL := strings.TrimSpace(t.conf.BaseURL)
+	baseURL := strings.TrimSpace(t.conf.APIBaseURL)
 	if baseURL == "" {
 		baseURL = "http://" + net.JoinHostPort(restProxy.LocalHost, fmt.Sprint(restProxy.LocalPort))
 	}
-	tokenURL := strings.TrimSpace(t.conf.TokenURL)
+	tokenURL := strings.TrimSpace(t.conf.APITokenURL)
 	if tokenURL == "" {
 		tokenURL = "http://" + net.JoinHostPort(keycloakProxy.LocalHost, fmt.Sprint(keycloakProxy.LocalPort)) + nicoUI.DevelopmentAuth.TokenPath
 	}
-	clientID := firstConfigured(t.conf.ClientID, nicoUI.DevelopmentAuth.ClientID)
-	clientSecret := firstConfigured(t.conf.ClientSecret, nicoUI.DevelopmentAuth.ClientSecret)
-	organization := firstConfigured(t.conf.Organization, nicoUI.Organization)
+	clientID := firstConfigured(t.conf.APIClientID, nicoUI.DevelopmentAuth.ClientID)
+	clientSecret := firstConfigured(t.conf.APIClientSecret, nicoUI.DevelopmentAuth.ClientSecret)
+	organization := firstConfigured(t.conf.APIOrganization, nicoUI.Organization)
 	if baseURL == "" || tokenURL == "" || clientID == "" || clientSecret == "" || organization == "" {
-		return nico.LifecycleRequest{}, fmt.Errorf("%s lifecycle mode requires REST and Keycloak endpoints, client credentials, and organization for read-only validation", TaskName)
+		return nico.LifecycleRequest{}, fmt.Errorf("%s lifecycle API validation requires REST and Keycloak endpoints, client credentials, and organization", TaskName)
 	}
 	return nico.LifecycleRequest{
 		BaseURL: baseURL, TokenURL: tokenURL, ClientID: clientID, ClientSecret: clientSecret,
@@ -287,14 +275,13 @@ func taskLifecycleResult(result nico.LifecycleResult) *types.LifecycleResult {
 		Skipped:    make([]types.LifecycleSkip, 0, len(result.Skipped)),
 	}
 	for _, operation := range result.Operations {
-		entry := types.LifecycleOperationResult{
+		converted.Operations = append(converted.Operations, types.LifecycleOperationResult{
 			Name: operation.Name, Method: operation.Method, Path: operation.Path,
 			StatusCode: operation.StatusCode, DurationMS: operation.DurationMS,
 			ResourceType: operation.ResourceType, ResourceID: operation.ResourceID,
 			ExpectedTerminal: operation.ExpectedTerminal, ActualTerminal: operation.ActualTerminal,
 			Passed: operation.Passed, Message: operation.Message,
-		}
-		converted.Operations = append(converted.Operations, entry)
+		})
 	}
 	for _, skipped := range result.Skipped {
 		converted.Skipped = append(converted.Skipped, types.LifecycleSkip{Operation: skipped.Operation, Reason: skipped.Reason})

@@ -14,7 +14,6 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
 	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
-	validate_api_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_api/types"
 	"gotest.tools/v3/assert"
 )
 
@@ -111,20 +110,19 @@ func TestRenderHTMLIncludesDetailedInventoryAndReadinessEvidence(t *testing.T) {
 				Desired: 3, Ready: 2, Passed: false, Message: "ready replicas 2/3; observed generation 5/5",
 			}},
 		},
-		APIValidation: &validate_api_types.Result{Lifecycle: &validate_api_types.LifecycleResult{
-			EnvironmentType: "simulator", Authenticated: true, Certification: "read-only-api", Passed: true, MachineCount: 10,
-			Operations: []validate_api_types.LifecycleOperationResult{{
-				Name: "verify-instance-detail", Method: "GET", Path: "/v2/org/{org}/nico/instance/{id}", StatusCode: 200,
-				ResourceID: "instance-1", ExpectedTerminal: []string{"Matching resource ID"}, ActualTerminal: "Resource ID matched", Passed: true,
-			}},
-			Skipped: []validate_api_types.LifecycleSkip{{Operation: "physical-certification", Reason: "Machine-a-Tron is a simulator"}},
-		}},
 	}
 	revisionsMatch := true
-	summary.APIValidation.Readiness = summary.Readiness
-	summary.APIValidation.Deployment = &validate_api_types.DeploymentIdentity{
+	summary.Readiness.Lifecycle = &validate_types.LifecycleResult{
+		EnvironmentType: "simulator", Authenticated: true, Certification: "read-only-api", Passed: true, MachineCount: 10,
+		Operations: []validate_types.LifecycleOperationResult{{
+			Name: "verify-instance-detail", Method: "GET", Path: "/v2/org/{org}/nico/instance/{id}", StatusCode: 200,
+			ResourceID: "instance-1", ExpectedTerminal: []string{"Matching resource ID"}, ActualTerminal: "Resource ID matched", Passed: true,
+		}},
+		Skipped: []validate_types.LifecycleSkip{{Operation: "physical-certification", Reason: "Machine-a-Tron is a simulator"}},
+	}
+	summary.Readiness.Deployment = &validate_types.DeploymentIdentity{
 		SourceRevision: "acbfdb7f", OpenAPIRevision: "acbfdb7f", SourceRevisionMatches: &revisionsMatch,
-		RuntimeImages: []validate_api_types.RuntimeImageIdentity{{
+		RuntimeImages: []validate_types.RuntimeImageIdentity{{
 			Namespace: "nico-system", Pod: "nico-api-123", Container: "nico-api",
 			Image: "registry/nico:acbfdb7f", ImageID: "sha256:1234",
 		}},
@@ -163,15 +161,15 @@ func TestBuildLifecycleEvidencePassesOnlyReadOnlyCertification(t *testing.T) {
 	revisionsMatch := true
 	summary := runSummary{
 		Workflow: "deploy-nico", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
-		Readiness: &validate_types.Result{Passed: true, Resources: []validate_types.ResourceResult{{Name: "nico-api", Passed: true}}, Namespaces: []validate_types.NamespaceResult{{Name: "nico-system", Passed: true}}},
-		APIValidation: &validate_api_types.Result{
-			Deployment: &validate_api_types.DeploymentIdentity{
+		Readiness: &validate_types.Result{
+			Passed: true, Resources: []validate_types.ResourceResult{{Name: "nico-api", Passed: true}}, Namespaces: []validate_types.NamespaceResult{{Name: "nico-system", Passed: true}},
+			Deployment: &validate_types.DeploymentIdentity{
 				SourceRevision: "abc123", OpenAPIRevision: "abc123", SourceRevisionMatches: &revisionsMatch,
-				RuntimeImages: []validate_api_types.RuntimeImageIdentity{{Image: "registry/nico:abc123", ImageID: "sha256:123"}},
+				RuntimeImages: []validate_types.RuntimeImageIdentity{{Image: "registry/nico:abc123", ImageID: "sha256:123"}},
 			},
-			Lifecycle: &validate_api_types.LifecycleResult{
+			Lifecycle: &validate_types.LifecycleResult{
 				EnvironmentType: "simulator", Authenticated: true, Certification: "read-only-api", Passed: true, MachineCount: 20,
-				Operations: []validate_api_types.LifecycleOperationResult{
+				Operations: []validate_types.LifecycleOperationResult{
 					{Name: "authenticate", Method: "POST", Path: "/realms/nico/protocol/openid-connect/token", StatusCode: 200, Passed: true},
 					{Name: "verify-discovered-machines", Method: "GET", Path: "/v2/org/{org}/nico/machine", StatusCode: 200, Passed: true},
 					{Name: "verify-machine-detail", Method: "GET", Path: "/v2/org/{org}/nico/machine/{id}", StatusCode: 200, ResourceType: "machine", ResourceID: "machine-1", Passed: true},
@@ -185,6 +183,9 @@ func TestBuildLifecycleEvidencePassesOnlyReadOnlyCertification(t *testing.T) {
 	}
 	evidence := buildLifecycleEvidence(summary)
 	assert.Assert(t, evidence.Certification.Passed)
+	assert.Assert(t, evidence.WorkloadReadiness != nil)
+	assert.Assert(t, evidence.WorkloadReadiness.Deployment == nil)
+	assert.Assert(t, evidence.WorkloadReadiness.Lifecycle == nil)
 	assert.Equal(t, evidence.Certification.Result, "pass")
 	assert.Equal(t, evidence.Certification.Classification, "read-only-api")
 	assert.Assert(t, !evidence.Certification.FullLifecycleCertified)
@@ -203,13 +204,11 @@ func TestBuildLifecycleEvidencePreservesEarlyReadinessFailure(t *testing.T) {
 		Passed: false, ValidationMessage: "nico-rest unavailable",
 		Resources: []validate_types.ResourceResult{{Name: "nico-rest-api", Passed: false, Message: "0/1 ready"}},
 	}
-	evidence := buildLifecycleEvidence(runSummary{APIValidation: &validate_api_types.Result{
-		Readiness: readiness,
-		Lifecycle: &validate_api_types.LifecycleResult{
-			EnvironmentType: "simulator", Certification: "read-only-api", Passed: false,
-			Skipped: []validate_api_types.LifecycleSkip{{Operation: "authenticated read-only NICo API operations", Reason: "workload readiness failed"}},
-		},
-	}})
+	readiness.Lifecycle = &validate_types.LifecycleResult{
+		EnvironmentType: "simulator", Certification: "read-only-api", Passed: false,
+		Skipped: []validate_types.LifecycleSkip{{Operation: "authenticated read-only NICo API operations", Reason: "workload readiness failed"}},
+	}
+	evidence := buildLifecycleEvidence(runSummary{Readiness: readiness})
 	assert.Assert(t, evidence.WorkloadReadiness != nil)
 	assert.Assert(t, !evidence.WorkloadReadiness.Passed)
 	assert.Equal(t, evidence.WorkloadReadiness.ValidationMessage, "nico-rest unavailable")
@@ -218,8 +217,8 @@ func TestBuildLifecycleEvidencePreservesEarlyReadinessFailure(t *testing.T) {
 }
 
 func TestBuildLifecycleEvidenceDoesNotPassPartialReadCoverage(t *testing.T) {
-	evidence := buildLifecycleEvidence(runSummary{APIValidation: &validate_api_types.Result{
-		Lifecycle: &validate_api_types.LifecycleResult{Operations: []validate_api_types.LifecycleOperationResult{
+	evidence := buildLifecycleEvidence(runSummary{Readiness: &validate_types.Result{
+		Lifecycle: &validate_types.LifecycleResult{Operations: []validate_types.LifecycleOperationResult{
 			{Name: "verify-allocations", Method: "GET", Path: "/v2/org/{org}/nico/allocation", StatusCode: 200, Passed: true},
 			{Name: "verify-discovered-machines", Method: "GET", Path: "/v2/org/{org}/nico/machine", StatusCode: 200, Passed: true},
 		}},

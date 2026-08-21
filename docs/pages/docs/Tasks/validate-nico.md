@@ -2,7 +2,20 @@
 
 ## Overview
 
-`validate-nico` runs NICo's upstream `helm-prereqs/health-check.sh` when a unified checkout is available, then returns structured namespace and exact-resource health results. The upstream check covers operators, PostgreSQL, certificates, secrets, External Secrets, Core services, Flow, TLS, DNS, and related cross-component gates. DANTE's resource gates identify the failing unified-runtime component and verify workload rollout generations, ready replicas, and Service endpoints.
+`validate-nico` is the single NICo validation task. It runs NICo's upstream
+`helm-prereqs/health-check.sh` when a unified checkout is available, returns
+structured namespace and exact-resource health results, and can then run either
+a single API probe or an authenticated read-only smoke suite against the real
+NICo REST service. API validation never begins unless exact workload readiness
+passes.
+
+The authenticated suite validates service-account initialization, metadata,
+tenant context, sites, racks, expected and discovered machines, machine detail,
+instance types, allocations and allocation detail, instances and instance
+detail, operating systems, VPCs and VPC detail, subnets, task-run visibility,
+and audit activity. It asserts response shapes, required collections, selected
+IDs, detail-ID consistency, and the minimum machine count. Bearer tokens and
+client secrets are never included in results or archived evidence.
 
 ## Parameters
 
@@ -23,6 +36,19 @@
 | `resources[].name` | string | — | Yes | Resource name |
 | `resources[].required` | boolean | `true` | No | Whether absence or unreadiness fails validation |
 | `resources[].require_endpoints` | boolean | `true` | No | Require a Service to have at least one ready endpoint |
+| `api_validation_mode` | string | `disabled` | No | `disabled`, `probe`, or `lifecycle`; lifecycle runs the authenticated read-only API suite after readiness passes |
+| `api_url` | string | — | Probe only | Complete readiness or API URL |
+| `api_expected_status` | integer | `200` | No | Required probe HTTP status |
+| `api_timeout_seconds` | integer | `15` | No | API request timeout |
+| `api_insecure_skip_verify` | boolean | `false` | No | Accept an explicitly trusted lab self-signed certificate |
+| `api_base_url` | string | Visualizer NICo REST forward | No | NICo REST base URL for lifecycle mode |
+| `api_token_url` | string | Visualizer Keycloak forward | No | Keycloak client-credentials token URL |
+| `api_client_id` | string | NICo UI development client | No | Read-only service-account client ID |
+| `api_client_secret` | string | NICo UI server-side secret | No | Read-only service-account secret; may use `NICO_LIFECYCLE_CLIENT_SECRET` |
+| `api_organization` | string | NICo UI organization | No | Organization used in NICo API paths |
+| `environment_type` | string | `simulator` | No | `simulator`, `physical`, or `mock` evidence classification |
+| `expected_machine_count` | integer | `1` | No | Minimum discovered-machine collection size |
+| `openapi_spec_path` | string | `rest-api/openapi/spec.yaml` | No | Runtime OpenAPI document in the deployed checkout |
 
 ## Default Readiness Coverage
 
@@ -69,6 +95,10 @@ readiness and NICo's upstream health check rather than duplicated here.
 ```yaml
 tasks:
   validate-nico:
+    run_when: always
+    api_validation_mode: lifecycle
+    environment_type: simulator
+    expected_machine_count: 10
     namespaces:
       - name: nico-system
       - name: nico-rest
@@ -97,9 +127,9 @@ Endpoints address by default. Successfully completed Job pods are excluded from
 the active count. A required namespace passes only when both readiness samples
 match, including the aggregate container restart count.
 
-The task returns the structured result alongside an error. Evidence collected
-before a failed exact-resource query is retained, and connection or collection
-failures are recorded in `validation_message`. This allows a later
-`validate-nico-api` task configured with `run_when: always` and the final
-`analyze-nico-run` task to archive the readiness failure even though lifecycle
-API operations never begin.
+When API validation is enabled, the same result also records probe status or
+the authenticated suite's deployment identity, OpenAPI/source correlation,
+environment and certification classification, authentication result, machine
+count, selected resource IDs, operation assertions, and explicit skip reasons.
+The task retains readiness and API prerequisite failures in one result for
+`analyze-nico-run`; no separate API-validation task is required.

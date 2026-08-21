@@ -39,8 +39,7 @@ usable so it can produce its own timing, logs, and report.
 | [`deploy-nico-flow`](./deploy_nico_flow) | Prepare dependencies and install or upgrade Flow, PSM, and NSM |
 | [`deploy-nico-site-agent`](./deploy_nico_site_agent) | Prepare site identity and install or upgrade the REST site-agent |
 | [`nico-add-machine-a-tron-instance`](./nico_add_machine_a_tron_instance) | Add a configurable fleet of machine-a-tron simulated hosts to NICo |
-| [`validate-nico`](./validate_nico) | Run the upstream health check plus exact DSX-managed runtime and prerequisite readiness gates |
-| [`validate-nico-api`](./validate_nico_api) | Probe REST readiness or validate an authenticated NICo resource lifecycle and convergence |
+| [`validate-nico`](./validate_nico) | Run the upstream health check, exact DSX-managed readiness gates, and optional authenticated read-only NICo API validation |
 | [`validate-nico-hardware`](./validate_nico_hardware) | Measure explicit BMC, Redfish, DHCP, PXE, or DPU network gates |
 | [`diagnose-nico`](./diagnose_nico) | Capture logs, Kubernetes state, versions, Helm releases, runtime images, and configuration hashes |
 | [`analyze-nico-run`](./analyze_nico_run) | Render lifecycle, inventory, and exact-readiness evidence for the Visualizer Analysis tab |
