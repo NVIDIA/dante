@@ -13,7 +13,7 @@ import (
 
 const (
 	TaskName    = "uninstall-nico-vm-prereqs"
-	Description = "Removes NICo VM apt dependencies, DANTE-owned host policy, and the configured workspace-local VM directory"
+	Description = "Removes the vm user daemon, restores owned user lingering, removes task-specific NICo VM apt dependencies and host policy, and deletes any remaining VM workspace"
 )
 
 type Task struct {
@@ -49,7 +49,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	r.UninstallNicoVmPrereqs = &types.Result{
-		WorkingDirectory: result.WorkingDirectory, PackagesRemoved: result.PackagesRemoved,
+		WorkingDirectory: result.WorkingDirectory, DaemonRemoved: result.DaemonRemoved, PackagesRemoved: result.PackagesRemoved,
 		WorkspaceRemoved: result.WorkspaceRemoved,
 	}
 	return r, nil

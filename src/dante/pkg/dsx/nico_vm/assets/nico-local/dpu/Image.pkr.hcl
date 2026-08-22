@@ -31,24 +31,14 @@ variable "nico_hardware_shim_service" {
   default = "../../../../nico-hardware-shim/packaging/systemd/nico-hardware-shim.service"
 }
 
-variable "nico_dpu_bootstrap_binary" {
-  type    = string
-  default = "../../../../nico-hardware-shim/build/linux-arm64/nico-dpu-bootstrap"
-}
-
-variable "nico_dpu_bootstrap_service" {
-  type    = string
-  default = "../../../../nico-hardware-shim/packaging/systemd/nico-dpu-bootstrap.service"
-}
-
 variable "nico_flint_binary" {
   type    = string
   default = "../../../../nico-hardware-shim/build/linux-arm64/nico-flint"
 }
 
-variable "nico_scout_binary" {
+variable "nico_forge_root_ca" {
   type    = string
-  default = "../../../../infra-controller-dante-lab/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout"
+  default = "../../../../infra-controller-dante-lab/dev/certs/forge_developer_local_only_root_cert_pem"
 }
 
 source "qemu" "dpu" {
@@ -156,7 +146,7 @@ build {
           ;;
         nico-dpu-agent)
           : "$${DPU_FABRIC_ADDRESS:?DPU_FABRIC_ADDRESS is required in agent mode}"
-          : "$${DPU_FABRIC_PEER_IP:?DPU_FABRIC_PEER_IP is required in agent mode}"
+          : "$${DPU_FABRIC_PEER_IPS:?DPU_FABRIC_PEER_IPS is required in agent mode}"
           : "$${DPU_ADMIN_MAC:?DPU_ADMIN_MAC is required in agent mode}"
           : "$${DPU_FACTORY_MAC:?DPU_FACTORY_MAC is required in agent mode}"
           : "$${NICO_CORE_API:?NICO_CORE_API is required in agent mode}"
@@ -239,7 +229,28 @@ build {
           export DPU_FABRIC_IP=$${fabric_address%/*}
           printf 'DPU_FABRIC_IP=%s\nDPU_ADMIN_CIDR=%s\nDPU_ADMIN_GATEWAY=%s\n' \
             "$DPU_FABRIC_IP" "$DPU_ADMIN_CIDR" "$DPU_ADMIN_GATEWAY" >>/etc/vm/environment
-          systemctl enable --now nico-hardware-shim.service nico-dpu-bootstrap.service vm-nico-scout.service vm-nico-dhcp-server.service vm-nico-dpu-agent.service
+          cat >/opt/forge/config.toml <<EOF
+      [forge-system]
+      api-server = "$NICO_CORE_API"
+      root-ca = "/opt/forge/forge_root.pem"
+      client-cert = "/opt/forge/machine_cert.pem"
+      client-key = "/opt/forge/machine_cert.key"
+
+      [machine]
+      is-fake-dpu = false
+
+      [hbn]
+      root-dir = "/var/lib/hbn"
+      skip-reload = true
+
+      [period]
+      main-loop-active-secs = 2
+      main-loop-idle-secs = 5
+      network-config-fetch-secs = 2
+      version-check-secs = 600
+      inventory-update-secs = 3600
+      EOF
+          systemctl enable --now nico-hardware-shim.service vm-nico-dhcp-server.service vm-nico-dpu-agent.service
           ;;
         *)
           echo "unsupported DPU_CONTROL_MODE: $DPU_CONTROL_MODE" >&2
@@ -281,28 +292,13 @@ build {
   }
 
   provisioner "file" {
-    source      = var.nico_dpu_bootstrap_binary
-    destination = "/tmp/nico-dpu-bootstrap"
-  }
-
-  provisioner "file" {
-    source      = var.nico_dpu_bootstrap_service
-    destination = "/tmp/nico-dpu-bootstrap.service"
-  }
-
-  provisioner "file" {
     source      = var.nico_flint_binary
     destination = "/tmp/nico-flint"
   }
 
   provisioner "file" {
-    source      = var.nico_scout_binary
-    destination = "/tmp/forge-scout"
-  }
-
-  provisioner "file" {
-    source      = "vm-nico-scout.service"
-    destination = "/tmp/vm-nico-scout.service"
+    source      = var.nico_forge_root_ca
+    destination = "/tmp/forge_root.pem"
   }
 
   provisioner "file" {
@@ -328,16 +324,13 @@ build {
       "echo 'network: {config: disabled}' | sudo tee /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg >/dev/null",
       "sudo rm -f /etc/netplan/50-cloud-init.yaml",
       "sudo systemctl mask systemd-networkd-wait-online.service",
-      "sudo install -d -m 0755 /usr/local/libexec",
+      "sudo install -d -m 0755 /usr/local/libexec /opt/forge /data /var/lib/hbn",
       "sudo install -m 0755 /tmp/vm-first-boot /usr/local/libexec/vm-first-boot",
       "sudo install -m 0755 /tmp/nico-hardware-shim /usr/local/bin/nico-hardware-shim",
-      "sudo install -m 0755 /tmp/nico-dpu-bootstrap /usr/local/bin/nico-dpu-bootstrap",
       "sudo install -m 0755 /tmp/nico-flint /usr/local/bin/flint",
-      "sudo install -m 0755 /tmp/forge-scout /usr/local/bin/forge-scout",
+      "sudo install -m 0644 /tmp/forge_root.pem /opt/forge/forge_root.pem",
       "sudo install -m 0644 /tmp/vm-vsock-ssh.service /etc/systemd/system/vm-vsock-ssh.service",
       "sudo install -m 0644 /tmp/nico-hardware-shim.service /etc/systemd/system/nico-hardware-shim.service",
-      "sudo install -m 0644 /tmp/nico-dpu-bootstrap.service /etc/systemd/system/nico-dpu-bootstrap.service",
-      "sudo install -m 0644 /tmp/vm-nico-scout.service /etc/systemd/system/vm-nico-scout.service",
       "sudo install -m 0644 /tmp/vm-nico-dpu-agent.service /etc/systemd/system/vm-nico-dpu-agent.service",
       "sudo install -m 0644 /tmp/vm-nico-dhcp-server.service /etc/systemd/system/vm-nico-dhcp-server.service",
       "sudo install -m 0644 /tmp/vm-nico-agent-filesystem.conf /usr/lib/tmpfiles.d/vm-nico-agent-filesystem.conf",

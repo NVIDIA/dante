@@ -16,23 +16,40 @@ The client owns four operations:
 
 | Operation | Behavior |
 | --- | --- |
-| `Install` | Installs x86 and ARM VM/PXE build dependencies, stages or builds a workspace-local `vm` executable, applies exact-path host policy, and runs `vm doctor`. |
-| `Deploy` | Stages content-addressed source assets, cross-builds the ARM64 DPU boundary, requires `vm stack build`, starts 12 VMs, exports networks, installs Multus as needed, attaches NICo, and verifies readiness. |
-| `Destroy` | Restores captured NICo resources, withdraws networks, removes DANTE-installed Multus, and destroys the VM stack while continuing after individual cleanup failures. |
-| `Uninstall` | Removes the exact apt package set, DANTE-owned host policy, HashiCorp apt configuration, and validated working directory. |
+| `Install` | Installs x86 and ARM VM/PXE build dependencies, stages or builds a workspace-local `vm` executable, applies exact-path host policy, enables owned user lingering, installs the per-user daemon, and runs `vm doctor`. |
+| `Deploy` | Verifies the installed per-user daemon, stages content-addressed source assets and bundled DPU tools, rebuilds source-derived ARM64 and container artifacts, requires `vm stack build`, starts 12 VMs, exports networks, installs Multus as needed, attaches NICo, and verifies pre-provision readiness. |
+| `Destroy` | Checks the installed daemon, restores captured NICo resources, withdraws networks, removes DANTE-installed Multus, and destroys the VM stack. Even when daemon or stack cleanup fails, it continues by removing the daemon, restoring DANTE-owned lingering, and deleting the workspace so the next install gets a fresh binary and state directory. |
+| `Uninstall` | Safely removes any remaining per-user daemon through the workspace-local `vm` executable, restores DANTE-owned lingering, then removes the task-specific apt package set, DANTE-owned host policy, HashiCorp apt configuration, and any remaining validated working directory. Shared host packages retained by policy are left installed. |
 
 ## Embedded assets
 
 Only source inputs are embedded: shell orchestration, Packer HCL, Kubernetes
-manifests, provisioning files, Dockerfiles, and the small local TFTP helper's
-Go source. Generated qcow images, Packer manifests, caches, VM runtime state,
-and the `vm` executable are excluded. The `devtech-dpu-shim` checkout remains
-an explicit deploy input; DANTE builds its hardware shim, bootstrap, modeled
-`flint`, discovery, overlay, and controller binaries in place.
+manifests, provisioning files, Dockerfiles, PXE network configuration, and the
+small local TFTP helper's Go source. Generated qcow images, Packer manifests,
+caches, and VM runtime state are excluded.
+
+The DANTE container build compiles `vm` for Linux/amd64 and Linux/arm64 from
+the vendored top-level `src/vm` module. It also compiles the arm64
+`nico-hardware-shim` and `nico-flint` payloads from
+`src/devtech-dpu-shim`. Install streams the host-architecture `vm` binary;
+deploy streams the DPU payloads. The managed host therefore requires neither
+source checkout.
 
 At runtime the client creates a gzip tar archive, computes its SHA-256 digest,
 and stages it under `<working_directory>/assets/<digest>`. A completion marker
 makes repeated staging idempotent, while incomplete content is replaced.
+
+The runtime is intentionally single-instance per SSH user and host. The
+workspace-local executable owns `vm-daemon.service`, including the native BMC
+power broker. Install owns daemon setup; deploy only validates the running
+service. VM stack names, host bridges, the local registry endpoint, and NICo
+Kubernetes resources use fixed names.
+
+The install operation enables systemd user lingering before daemon setup and
+records a workspace marker only when DANTE changed the setting. Destroy and
+uninstall disable lingering only with a valid marker for the current user.
+Daemon setup must emit `User lingering: enabled (<username>)` before it is
+accepted.
 
 ## Dry-run behavior
 

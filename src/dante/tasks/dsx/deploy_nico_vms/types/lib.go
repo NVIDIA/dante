@@ -7,7 +7,6 @@ type Config struct {
 	Skip                 *bool  `yaml:"skip" default:"false" helptext:"If true, skip NICo managed-host VM deployment"`
 	WorkingDirectory     string `yaml:"working_directory" path:"true" helptext:"Absolute remote NICo VM working directory; may come from install-nico-vm-prereqs"`
 	InfraControllerPath  string `yaml:"infra_controller_path" path:"true" helptext:"Remote unified infra-controller checkout used for BMC, ARM64 Scout, agent, DHCP, iPXE, and PXE artifact builds"`
-	HardwareShimPath     string `yaml:"hardware_shim_path" path:"true" helptext:"Remote devtech-dpu-shim checkout used to build the ARM64 hardware shim, DPU bootstrap and flint helpers, host discovery, Redfish overlay, and power controller"`
 	KubeconfigPath       string `yaml:"kubeconfig_path" path:"true" helptext:"Remote kubeconfig for the single-node NICo MicroK8s cluster"`
 	KubectlPath          string `yaml:"kubectl_path" path:"true" default:"/snap/microk8s/current/kubectl" helptext:"Remote kubectl executable used for Multus attachment and NICo readiness"`
 	BMCImage             string `yaml:"bmc_image" helptext:"BMC mock image consumed by the VM stack; the embedded builder default is used when empty"`
@@ -27,6 +26,8 @@ type Result struct {
 	StateDirectory   string `yaml:"state_directory"`
 	AssetDirectory   string `yaml:"asset_directory"`
 	AssetSHA256      string `yaml:"asset_sha256"`
+	ToolDirectory    string `yaml:"tool_directory"`
+	ToolSHA256       string `yaml:"tool_sha256"`
 	StackPath        string `yaml:"stack_path"`
 	VMCount          int    `yaml:"vm_count"`
 	MultusAttached   bool   `yaml:"multus_attached"`

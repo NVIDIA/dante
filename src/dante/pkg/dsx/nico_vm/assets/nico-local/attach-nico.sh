@@ -19,7 +19,8 @@ case "$SNAPSHOT_DIR" in
 esac
 
 kube() {
-  "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" "$@"
+  # MicroK8s 1.35 can accept watch-list requests without returning initial events.
+  KUBE_FEATURE_WatchListClient=false "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" "$@"
 }
 
 ready_pod() {
@@ -119,7 +120,11 @@ kube get configmap nico-api-site-config-files -n nico-system -o json |
     )
   ' | kube apply -f - >/dev/null
 
-kube apply -f "$example_dir/k8s/networks.yaml"
+# Server-side apply does not depend on the client-side last-applied annotation.
+# That annotation can legitimately contain server metadata when a pre-existing
+# definition was restored from the NICo snapshot, which makes a later
+# client-side apply try to clear resourceVersion and fail validation.
+kube apply --server-side --field-manager=dante-nico-vm -f "$example_dir/k8s/networks.yaml"
 
 pxe_patch=$(jq -c --arg image "$PXE_ARTIFACT_IMAGE" \
   '.spec.template.spec.initContainers[0].image = $image |
@@ -127,12 +132,6 @@ pxe_patch=$(jq -c --arg image "$PXE_ARTIFACT_IMAGE" \
   "$example_dir/k8s/pxe-patch.json")
 kube patch deployment nico-pxe -n nico-system --type strategic -p "$pxe_patch" >/dev/null
 
-existing_static_pxe_url=$(kube get configmap nico-pxe-env-config -n nico-system \
-  -o jsonpath='{.data.CARBIDE_STATIC_PXE_URL}' 2>/dev/null || true)
-if [ -n "$existing_static_pxe_url" ] && [ "$existing_static_pxe_url" != "$STATIC_PXE_URL" ]; then
-  echo "nico-pxe-env-config already has a different CARBIDE_STATIC_PXE_URL: $existing_static_pxe_url" >&2
-  exit 1
-fi
 kube get configmap nico-pxe-env-config -n nico-system -o json |
   jq --arg url "$STATIC_PXE_URL" '.data.CARBIDE_STATIC_PXE_URL = $url' |
   kube apply -f - >/dev/null

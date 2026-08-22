@@ -26,20 +26,24 @@ sudo_cmd() {
 }
 
 if ! "$example_dir/stop-power-controller.sh"; then
-  echo "warning: failed to stop the NICo VM power controller; continuing cleanup" >&2
+  echo "warning: failed to stop the legacy NICo VM power controller; continuing cleanup" >&2
   cleanup_failed=1
 fi
 if [ -d "$snapshot_dir" ] && [ ! -f "$snapshot_dir/.complete" ]; then
   rm -rf -- "$snapshot_dir"
   echo "discarded an incomplete pre-attachment snapshot; no NICo resources had been changed"
-elif [ -n "${KUBECONFIG:-}" ] && [ -r "$KUBECONFIG" ] && [ -x "${KUBECTL_BIN:-}" ]; then
-  if ! VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/detach-nico.sh"; then
-    echo "warning: failed to restore NICo Multus attachment state; continuing cleanup" >&2
+elif [ -f "$snapshot_dir/.complete" ]; then
+  if [ -n "${KUBECONFIG:-}" ] && [ -r "$KUBECONFIG" ] && [ -x "${KUBECTL_BIN:-}" ]; then
+    if ! VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/detach-nico.sh"; then
+      echo "warning: failed to restore NICo Multus attachment state; continuing cleanup" >&2
+      cleanup_failed=1
+    fi
+  else
+    echo "warning: kubeconfig or kubectl is unavailable; skipping NICo Multus restoration" >&2
     cleanup_failed=1
   fi
 else
-  echo "warning: kubeconfig or kubectl is unavailable; skipping NICo Multus restoration" >&2
-  cleanup_failed=1
+  echo "no DANTE NICo attachment snapshot exists; leaving Kubernetes resources unchanged"
 fi
 if ! VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/unexport-networks.sh"; then
   echo "warning: failed to withdraw one or more VM network exports; continuing cleanup" >&2

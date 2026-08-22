@@ -1,0 +1,399 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+// Package qemu adapts VM domain values and diagnostics to the isolated QEMU
+// tool client.
+package qemu
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"syscall"
+
+	"github.com/nvidia/dante/src/vm/internal/backend"
+	toolqemu "github.com/nvidia/dante/src/vm/internal/clients/qemu"
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
+	"github.com/nvidia/dante/src/vm/internal/domain"
+)
+
+type Backend struct {
+	Client toolqemu.Client
+}
+
+var errInvalidPIDFile = toolqemu.ErrInvalidPIDFile
+
+func New(runtimeDir string) *Backend {
+	return &Backend{Client: toolqemu.NewLive(runtimeDir)}
+}
+
+func NewWithClient(client toolqemu.Client) *Backend { return &Backend{Client: client} }
+
+type serialClient interface {
+	OpenSerial(toolqemu.Target) (io.ReadCloser, error)
+}
+
+func (b *Backend) tool() toolqemu.Client {
+	if b.Client != nil {
+		return b.Client
+	}
+	return toolqemu.NewLive("")
+}
+
+func (b *Backend) OpenConsole(machine domain.Machine) (io.ReadCloser, error) {
+	client, ok := b.tool().(serialClient)
+	if !ok {
+		return nil, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "machine serial console is unavailable", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}}, Hint: "start or restart the machine with a QEMU backend that records its serial console"}
+	}
+	reader, err := client.OpenSerial(toolqemu.Target{ID: machine.ID, Name: machine.Name})
+	if err == nil {
+		return reader, nil
+	}
+	fields := []diagnostic.Field{{Label: "machine", Value: machine.Name}}
+	var path *toolqemu.PathError
+	if errors.As(err, &path) {
+		fields = append(fields, diagnostic.Field{Label: "expected path", Value: path.Path})
+	}
+	code := diagnostic.CodeUnavailable
+	if errors.Is(err, os.ErrNotExist) {
+		code = diagnostic.CodeNotFound
+	} else if errors.Is(err, os.ErrPermission) || errors.Is(err, toolqemu.ErrUnsafeRuntimeDirectory) {
+		code = diagnostic.CodePermission
+	}
+	return nil, &diagnostic.Error{
+		Code: code, Summary: "machine serial console is unavailable", Fields: fields,
+		Hint: "start or restart the machine to create a managed serial console log", Cause: err,
+	}
+}
+
+func (b *Backend) Start(ctx context.Context, machine domain.Machine, attachment domain.NetworkAttachment, options backend.StartOptions) (_ *domain.Runtime, returnErr error) {
+	started := false
+	for _, nic := range attachment.NICs {
+		if nic.TapFile != nil {
+			defer func(file *os.File) {
+				if closeErr := file.Close(); closeErr != nil && !started && returnErr != nil {
+					returnErr = diagnostic.WithRelated(returnErr, fmt.Errorf("close TAP descriptor: %w", closeErr))
+				}
+				// QEMU duplicates the descriptor before Start returns. Once it is
+				// running, a parent close failure cannot safely make Start fail.
+			}(nic.TapFile)
+		}
+	}
+	holders := make(map[int]struct{})
+	for _, nic := range attachment.NICs {
+		if nic.NamespaceHolderPID > 0 {
+			holders[nic.NamespaceHolderPID] = struct{}{}
+		}
+	}
+	defer func() {
+		if started {
+			return
+		}
+		for pid := range holders {
+			if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) && returnErr != nil {
+				returnErr = diagnostic.WithRelated(returnErr, fmt.Errorf("stop network namespace holder %d: %w", pid, err))
+			}
+		}
+	}()
+	request := startRequest(machine, attachment, options)
+	runtime, err := b.tool().Start(ctx, request)
+	if err != nil {
+		return nil, startDiagnostic(machine, err)
+	}
+	started = true
+	result := &domain.Runtime{
+		PIDFile: runtime.PIDFile, QMPPath: runtime.QMPPath, LogPath: runtime.LogPath, BootID: runtime.BootID,
+		GuestAgentPath: runtime.GuestAgentPath, SerialPath: runtime.SerialPath, NamespacePID: attachment.NamespacePID,
+		NetworkTopologyVersion: runtime.NetworkTopologyVersion, MaxNICSlots: runtime.MaxNICSlots,
+	}
+	for _, nic := range attachment.NICs {
+		result.NICs = append(result.NICs, domain.RuntimeNIC{
+			AttachmentID: nic.AttachmentID, Slot: nic.Slot, NetworkID: nic.NetworkID, Tap: nic.Tap,
+			NamespacePID: nic.NamespacePID, DeviceID: deviceID(nic.Slot), NetdevID: netdevID(nic.Slot), Phase: domain.RuntimeNICAttached,
+		})
+		if result.NamespacePID == 0 {
+			result.NamespacePID = nic.NamespacePID
+		}
+	}
+	return result, nil
+}
+
+func startRequest(machine domain.Machine, attachment domain.NetworkAttachment, options backend.StartOptions) toolqemu.StartRequest {
+	domain.NormalizeMachineNICs(&machine)
+	diskPath := machine.DiskPath
+	if diskPath == "" {
+		diskPath = machine.Image
+	}
+	request := toolqemu.StartRequest{
+		ID: machine.ID, Name: machine.Name, Architecture: machine.Arch, MachineType: machine.MachineType,
+		CPUModel: machine.CPUModel, SMBIOSManufacturer: machine.SMBIOSManufacturer, SMBIOSProduct: machine.SMBIOSProduct, SMBIOSSerial: machine.SMBIOSSerial, NICModel: machine.NICModel, Firmware: machine.Firmware,
+		CPUs: machine.CPUs, MemoryMiB: machine.MemoryMiB, MaxNICSlots: machine.MaxNICSlots, DiskPath: diskPath, ConfigDrivePath: machine.ConfigDrivePath,
+		BootOnceNetwork: machine.BootOnceNetwork, VsockCID: machine.VsockCID,
+		GuestAgent: registeredProvider(machine, "guest-agent"), WaitForCloudInit: options.WaitForCloudInit,
+		AllowEgress: attachment.AllowEgress,
+	}
+	desiredByNetwork := make(map[string]domain.MachineNIC, len(machine.NICs))
+	for _, nic := range machine.NICs {
+		desiredByNetwork[nic.NetworkID] = nic
+	}
+	for _, attachmentNIC := range attachment.NICs {
+		desired := desiredByNetwork[attachmentNIC.NetworkID]
+		nic := toolqemu.NIC{
+			AttachmentID: desired.AttachmentID, Slot: desired.Slot, DeviceID: deviceID(desired.Slot), NetdevID: netdevID(desired.Slot),
+			Model: machine.NICModel, Tap: attachmentNIC.Tap, File: attachmentNIC.TapFile, NamespacePID: attachmentNIC.NamespacePID, MAC: desired.MAC,
+		}
+		request.NICs = append(request.NICs, nic)
+	}
+	for _, publication := range machine.Publications {
+		request.PortForwards = append(request.PortForwards, portForward(publication))
+	}
+	return request
+}
+
+func (b *Backend) AttachNetwork(ctx context.Context, machine domain.Machine, nic domain.MachineNIC, attachment domain.NICAttachment) (_ domain.RuntimeNIC, returnErr error) {
+	if machine.Runtime == nil || machine.Runtime.NetworkTopologyVersion != toolqemu.NetworkTopologyVersion ||
+		machine.Runtime.MaxNICSlots != machine.MaxNICSlots {
+		return domain.RuntimeNIC{}, &diagnostic.Error{
+			Code: diagnostic.CodeConflict, Summary: "machine runtime does not support live network attachment",
+			Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "required topology", Value: "reserved Q35 managed-NIC slots"}},
+			Hint:   fmt.Sprintf("stop and start %s once before retrying the attachment", machine.Name),
+		}
+	}
+	if nic.Slot < 0 || nic.Slot >= machine.Runtime.MaxNICSlots {
+		return domain.RuntimeNIC{}, &diagnostic.Error{
+			Code: diagnostic.CodeConflict, Summary: "managed NIC slot is unavailable",
+			Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "slot", Value: fmt.Sprint(nic.Slot)}, {Label: "runtime capacity", Value: fmt.Sprint(machine.Runtime.MaxNICSlots)}},
+			Hint:   "recreate the machine with a larger --max-nic-slots value",
+		}
+	}
+	if attachment.TapFile == nil {
+		return domain.RuntimeNIC{}, &diagnostic.Error{Code: diagnostic.CodeCorrupt, Summary: "prepared network attachment is incomplete", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "network", Value: nic.NetworkName}, {Label: "missing field", Value: "TAP descriptor"}}}
+	}
+	defer func() {
+		if closeErr := attachment.TapFile.Close(); closeErr != nil && returnErr != nil {
+			returnErr = diagnostic.WithRelated(returnErr, fmt.Errorf("close TAP descriptor: %w", closeErr))
+		}
+	}()
+	target, err := runtimeTarget(machine)
+	if err != nil {
+		return domain.RuntimeNIC{}, err
+	}
+	request := toolqemu.NIC{
+		AttachmentID: nic.AttachmentID, Slot: nic.Slot, DeviceID: deviceID(nic.Slot), NetdevID: netdevID(nic.Slot),
+		Model: machine.NICModel, Tap: attachment.Tap, File: attachment.TapFile, NamespacePID: attachment.NamespacePID, MAC: nic.MAC,
+	}
+	if err := b.tool().AttachNIC(ctx, target, request); err != nil {
+		return domain.RuntimeNIC{}, controlDiagnostic(machine, err, ctx)
+	}
+	return domain.RuntimeNIC{
+		AttachmentID: nic.AttachmentID, Slot: nic.Slot, NetworkID: nic.NetworkID, Tap: attachment.Tap,
+		NamespacePID: attachment.NamespacePID, DeviceID: request.DeviceID, NetdevID: request.NetdevID, Phase: domain.RuntimeNICAttached,
+	}, nil
+}
+
+func deviceID(slot int) string { return fmt.Sprintf("nic-device-%d", slot) }
+func netdevID(slot int) string { return fmt.Sprintf("nic-netdev-%d", slot) }
+
+func (b *Backend) Stop(ctx context.Context, machine domain.Machine) error {
+	target, err := runtimeTarget(machine)
+	if err != nil {
+		return err
+	}
+	return controlDiagnostic(machine, b.tool().Stop(ctx, target), ctx)
+}
+
+func (b *Backend) Kill(ctx context.Context, machine domain.Machine) error {
+	target, err := runtimeTarget(machine)
+	if err != nil {
+		return err
+	}
+	return controlDiagnostic(machine, b.tool().Kill(ctx, target), ctx)
+}
+
+func (b *Backend) Freeze(ctx context.Context, machine domain.Machine) error {
+	target, err := runtimeTarget(machine)
+	if err != nil {
+		return err
+	}
+	return controlDiagnostic(machine, b.tool().Pause(ctx, target), ctx)
+}
+
+func (b *Backend) Unfreeze(ctx context.Context, machine domain.Machine) error {
+	target, err := runtimeTarget(machine)
+	if err != nil {
+		return err
+	}
+	return controlDiagnostic(machine, b.tool().Resume(ctx, target), ctx)
+}
+
+func (b *Backend) Alive(ctx context.Context, machine domain.Machine) (bool, error) {
+	target, err := runtimeTarget(machine)
+	if err != nil {
+		return false, err
+	}
+	observation, err := b.tool().Observe(ctx, target)
+	if err != nil {
+		return false, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "machine process cannot be inspected", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}}, Cause: err}
+	}
+	return observation.State != toolqemu.RuntimeStopped, nil
+}
+
+func runtimeTarget(machine domain.Machine) (toolqemu.Target, error) {
+	if machine.Runtime == nil || machine.Runtime.QMPPath == "" {
+		return toolqemu.Target{}, &diagnostic.Error{Code: diagnostic.CodeCorrupt, Summary: "machine runtime information is incomplete", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "missing field", Value: "QMP endpoint"}}, Hint: "inspect the machine and recreate it if its runtime state is corrupt"}
+	}
+	return toolqemu.Target{ID: machine.ID, Name: machine.Name, Runtime: toolqemu.Runtime{
+		PIDFile: machine.Runtime.PIDFile, QMPPath: machine.Runtime.QMPPath, LogPath: machine.Runtime.LogPath,
+		BootID: machine.Runtime.BootID, GuestAgentPath: machine.Runtime.GuestAgentPath, SerialPath: machine.Runtime.SerialPath,
+	}}, nil
+}
+
+func startDiagnostic(machine domain.Machine, err error) error {
+	var architecture *toolqemu.ArchitectureError
+	if errors.As(err, &architecture) {
+		return &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "machine architecture is not supported", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "received architecture", Value: architecture.Architecture}, {Label: "supported architectures", Value: "host, x86_64, aarch64"}}, Cause: err}
+	}
+	var path *toolqemu.PathError
+	if errors.As(err, &path) {
+		if path.Operation == toolqemu.PathValidateRuntimeDirectory {
+			return &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "machine runtime directory is unsafe", Fields: []diagnostic.Field{
+				{Label: "machine", Value: machine.Name}, {Label: "expected path", Value: path.Path}, {Label: "reason", Value: path.Reason},
+			}, Hint: "set XDG_RUNTIME_DIR to an absolute directory owned by the current user with permissions 0700", Cause: err}
+		}
+		if path.Operation == toolqemu.PathCreateRuntimeDirectory {
+			return pathDiagnostic("machine runtime directory cannot be created", machine.Name, "", path.Path, path.Cause)
+		}
+		if path.Artifact == "PID file" || path.Artifact == "QMP socket" || path.Artifact == "QEMU log" {
+			return runtimePathDiagnostic("stale machine runtime path cannot be removed", machine.Name, path.Artifact, path.Path, path.Cause)
+		}
+		socket := strings.TrimSuffix(path.Artifact, " socket")
+		return pathDiagnostic("stale machine runtime socket cannot be removed", machine.Name, socket, path.Path, path.Cause)
+	}
+	var start *toolqemu.StartError
+	if errors.As(err, &start) {
+		return qemuStartError(machine, start.LogPath, err)
+	}
+	return qemuStartError(machine, "", err)
+}
+
+func qemuStartError(machine domain.Machine, logPath string, cause error) error {
+	if cause == nil {
+		cause = errors.New("QEMU startup ended without a result")
+	}
+	executable := "qemu-system-x86_64"
+	if machine.Arch == "aarch64" || machine.Arch == "arm64" {
+		executable = "qemu-system-aarch64"
+	}
+	summary, hint := "machine could not be started", ""
+	if errors.Is(cause, toolqemu.ErrNotInstalled) {
+		summary, hint = "QEMU is not installed", "install QEMU and retry"
+	}
+	fields := []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "executable", Value: executable}}
+	if logPath != "" {
+		fields = append(fields, diagnostic.Field{Label: "QEMU log", Value: logPath})
+	}
+	if os.Getenv("VM_SHOW_ORIGINAL_ERROR") != "" {
+		if original := strings.TrimSpace(cause.Error()); original != "" {
+			fields = append(fields, diagnostic.Field{Label: "original error", Value: original})
+		}
+		var detailed interface{ DebugOutput() string }
+		if errors.As(cause, &detailed) {
+			if output := strings.TrimSpace(detailed.DebugOutput()); output != "" {
+				fields = append(fields, diagnostic.Field{Label: "QEMU stderr", Value: output})
+			}
+		}
+	}
+	return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: summary, Fields: fields, Hint: hint, Cause: cause}
+}
+
+func controlDiagnostic(machine domain.Machine, err error, ctx context.Context) error {
+	if err == nil {
+		return nil
+	}
+	var wait *toolqemu.WaitError
+	if errors.As(err, &wait) {
+		return processWaitError(machine, wait.Mode, wait.Cause, ctx)
+	}
+	var control *toolqemu.ControlError
+	if errors.As(err, &control) {
+		return qmpControlError(machine, control.Operation, control.Cause)
+	}
+	return err
+}
+
+func qmpControlError(machine domain.Machine, operation string, cause error) error {
+	path := ""
+	if machine.Runtime != nil {
+		path = machine.Runtime.QMPPath
+	}
+	if errors.Is(cause, os.ErrNotExist) {
+		return &diagnostic.Error{Code: diagnostic.CodeNotFound, Summary: "machine control socket was not found", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "expected path", Value: path}}, Hint: fmt.Sprintf("run 'vm inspect %s' to check whether the machine is still running", machine.Name), Cause: cause}
+	}
+	if errors.Is(cause, os.ErrPermission) {
+		return &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "machine control socket cannot be opened", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "expected path", Value: path}, {Label: "reason", Value: "permission denied"}}, Hint: "verify ownership and permissions for the state directory", Cause: cause}
+	}
+	if errors.Is(cause, context.DeadlineExceeded) {
+		return &diagnostic.Error{Code: diagnostic.CodeTimeout, Summary: "machine control operation timed out", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "operation", Value: operation}}, Cause: cause}
+	}
+	return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "machine control channel is unavailable", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "operation", Value: operation}}, Hint: fmt.Sprintf("run 'vm inspect %s' to check the machine runtime", machine.Name), Cause: cause}
+}
+
+func processWaitError(machine domain.Machine, mode string, cause error, ctx context.Context) error {
+	if cause == nil {
+		return nil
+	}
+	pidPath := machine.Runtime.PIDFile
+	if errors.Is(cause, os.ErrNotExist) {
+		return &diagnostic.Error{Code: diagnostic.CodeNotFound, Summary: "machine process information was not found", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "expected path", Value: pidPath}}, Hint: fmt.Sprintf("run 'vm inspect %s' to reconcile its runtime state", machine.Name), Cause: cause}
+	}
+	if errors.Is(cause, errInvalidPIDFile) {
+		return &diagnostic.Error{Code: diagnostic.CodeCorrupt, Summary: "machine process information is invalid", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "source", Value: pidPath}}, Hint: "recreate the machine if its runtime state cannot be reconciled", Cause: cause}
+	}
+	if ctx.Err() != nil {
+		summary, hint := "machine did not stop before the timeout", fmt.Sprintf("run 'vm kill %s' to force the machine to stop", machine.Name)
+		if mode == "forced" {
+			summary, hint = "machine did not exit after a forced stop", "inspect the process and QEMU log before retrying"
+		}
+		return &diagnostic.Error{Code: diagnostic.CodeTimeout, Summary: summary, Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}}, Hint: hint, Cause: cause}
+	}
+	return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "machine process cannot be inspected", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}}, Cause: cause}
+}
+
+func pathDiagnostic(summary, machine, socket, path string, cause error) error {
+	reason, code := "filesystem error", diagnostic.CodeUnavailable
+	if errors.Is(cause, os.ErrPermission) {
+		reason, code = "permission denied", diagnostic.CodePermission
+	}
+	fields := []diagnostic.Field{{Label: "machine", Value: machine}}
+	if socket != "" {
+		fields = append(fields, diagnostic.Field{Label: "socket", Value: socket})
+	}
+	fields = append(fields, diagnostic.Field{Label: "expected path", Value: path}, diagnostic.Field{Label: "reason", Value: reason})
+	return &diagnostic.Error{Code: code, Summary: summary, Fields: fields, Cause: cause}
+}
+
+func runtimePathDiagnostic(summary, machine, artifact, path string, cause error) error {
+	reason, code := "filesystem error", diagnostic.CodeUnavailable
+	if errors.Is(cause, os.ErrPermission) {
+		reason, code = "permission denied", diagnostic.CodePermission
+	}
+	return &diagnostic.Error{Code: code, Summary: summary, Fields: []diagnostic.Field{
+		{Label: "machine", Value: machine}, {Label: "runtime artifact", Value: artifact},
+		{Label: "expected path", Value: path}, {Label: "reason", Value: reason},
+	}, Cause: cause}
+}
+
+func waitForExit(ctx context.Context, pidFile string) error {
+	return toolqemu.WaitForExit(ctx, pidFile)
+}
+
+func registeredProvider(machine domain.Machine, provider string) bool {
+	if machine.Probes == nil {
+		return false
+	}
+	return machine.Probes.Readiness != nil && machine.Probes.Readiness.Provider == provider ||
+		machine.Probes.Health != nil && machine.Probes.Health.Provider == provider
+}

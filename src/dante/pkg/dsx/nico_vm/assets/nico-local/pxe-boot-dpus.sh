@@ -29,10 +29,16 @@ fi
 blank_targets=
 for number in $DPU_NUMBERS; do
   machine="nico-local-dpu-$number"
-  if timeout 5 "$VM_BIN" --state-dir "$STATE_DIR" shell "$machine" -- \
-    test -f /run/vm-behavioral-dpu-ready >/dev/null 2>&1; then
+  guest_arch=$(timeout 5 "$VM_BIN" --state-dir "$STATE_DIR" shell "$machine" -- \
+    uname -m 2>/dev/null || true)
+  if [ "$guest_arch" = "aarch64" ] && \
+    timeout 5 "$VM_BIN" --state-dir "$STATE_DIR" shell "$machine" -- \
+      test -f /run/vm-behavioral-dpu-ready >/dev/null 2>&1; then
     echo "$machine already has the behavioral DPU OS; leaving it running"
     continue
+  fi
+  if [ -n "$guest_arch" ] && [ "$guest_arch" != "aarch64" ]; then
+    echo "$machine is a stale $guest_arch VM; recreating it as aarch64"
   fi
   blank_targets="$blank_targets $machine"
 done

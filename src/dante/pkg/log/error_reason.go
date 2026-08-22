@@ -34,6 +34,7 @@ var (
 		// operator sees the failed validation gate, not an unrelated log tail.
 		{re: regexp.MustCompile(`(?i)(did not answer|did not respond|did not reach|did not report|did not return)`), score: 840},
 		{re: regexp.MustCompile(`(?i)(permission denied|access denied|operation not permitted|unauthorized|forbidden)`), score: 820},
+		{re: regexp.MustCompile(`(?i)(is invalid|invalid value|error when (?:applying|patching))`), score: 780},
 		{re: regexp.MustCompile(`(?i)(no such file|command not found|not found|cannot find|could not locate)`), score: 760},
 		{re: regexp.MustCompile(`(?i)(connection refused|connection reset|network is unreachable|no route to host|i/o timeout|unavailable)`), score: 740},
 		{re: regexp.MustCompile(`(?i)(failed|failure|unable to|cannot|could not|invalid|exited with|exit status|process exited|error)`), score: 700},

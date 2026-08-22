@@ -13,7 +13,7 @@ import (
 
 const (
 	TaskName    = "destroy-nico-vms"
-	Description = "Detaches NICo Multus networks, removes exported VM bridges, and destroys the NICo managed-host VM stack"
+	Description = "Detaches NICo Multus networks, removes exported VM bridges, destroys the NICo managed-host VM stack, removes its user daemon, restores owned lingering, and deletes its DANTE workspace"
 )
 
 type Task struct {
@@ -51,6 +51,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	r.DestroyNicoVms = &types.Result{
 		WorkingDirectory: result.WorkingDirectory, StackRemoved: result.StackRemoved,
 		NetworksDetached: result.NetworksDetached, MultusRemoved: result.MultusRemoved,
+		DaemonRemoved: result.DaemonRemoved, WorkspaceRemoved: result.WorkspaceRemoved,
 	}
 	return r, nil
 }

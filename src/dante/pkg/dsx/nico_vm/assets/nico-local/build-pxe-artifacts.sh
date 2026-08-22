@@ -32,6 +32,7 @@ fi
 
 for required in \
   "$example_dir/boot-artifacts/arm64.ipxe" \
+  "$example_dir/boot-artifacts/dhcp.network" \
   "$source_dir/pxe/ipxe/local/settings.h" \
   "$source_dir/pxe/ipxe/local/general.h" \
   "$source_dir/pxe/ipxe/local/branding.h" \
@@ -82,6 +83,7 @@ make -C "$ipxe_dir/src" -j "$jobs" \
 dpu_sha=$(sha256sum "$dpu_image" | awk '{print $1}')
 install -d -m 0755 \
   "$work_dir/qcow-extra/opt/forge" \
+  "$work_dir/qcow-extra/etc/systemd/network" \
   "$work_dir/qcow-extra/etc/systemd/system/multi-user.target.wants" \
   "$work_dir/qcow-output" \
   "$mkosi_cache"
@@ -91,6 +93,8 @@ awk -v image_url="$pxe_dpu_url" -v image_sha="$dpu_sha" '
   { print }
 ' "$example_dir/boot-artifacts/disk-imaging.sh" >"$work_dir/qcow-extra/opt/forge/disk_imaging.sh"
 chmod 0755 "$work_dir/qcow-extra/opt/forge/disk_imaging.sh"
+install -m 0644 "$example_dir/boot-artifacts/dhcp.network" \
+  "$work_dir/qcow-extra/etc/systemd/network/dhcp.network"
 install -m 0644 \
   "$example_dir/boot-artifacts/nico-local-disk-imaging.service" \
   "$work_dir/qcow-extra/etc/systemd/system/nico-local-disk-imaging.service"

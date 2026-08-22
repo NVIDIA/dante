@@ -13,11 +13,12 @@ KUBECONFIG=${KUBECONFIG:-$HOME/.kube/config}
 export NICO_LOCAL_BMC_IMAGE=${NICO_LOCAL_BMC_IMAGE:-10.0.2.2:5000/nico/bmc-mock:nico-local}
 
 kube() {
-  "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" "$@"
+  # MicroK8s 1.35 can accept watch-list requests without returning initial events.
+  KUBE_FEATURE_WatchListClient=false "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" "$@"
 }
 
-systemctl --user is-active --quiet nico-local-vm-power-controller.service || {
-  echo "NICo local VM power controller is not active" >&2
+systemctl --user is-active --quiet vm-daemon.service || {
+  echo "vm user runtime daemon is not active" >&2
   exit 1
 }
 

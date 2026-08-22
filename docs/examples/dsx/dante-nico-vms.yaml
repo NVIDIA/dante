@@ -23,13 +23,11 @@ ssh:
 tasks:
   install-nico-vm-prereqs:
     working_directory: /home/ubuntu/nico/vm
-    remote_vm_source_path: /home/ubuntu/src/vm
     runtime_user_id: 0
 
   deploy-nico-vms:
     working_directory: /home/ubuntu/nico/vm
     infra_controller_path: /home/ubuntu/nico/infra-controller
-    hardware_shim_path: /home/ubuntu/nico/devtech-dpu-shim
     kubeconfig_path: /home/ubuntu/.kube/config
     kubectl_path: /snap/microk8s/current/kubectl
 
@@ -40,6 +38,7 @@ tasks:
     kubectl_path: /snap/microk8s/current/kubectl
 
   uninstall-nico-vm-prereqs:
+    run_when: always
     working_directory: /home/ubuntu/nico/vm
     runtime_user_id: 0
 

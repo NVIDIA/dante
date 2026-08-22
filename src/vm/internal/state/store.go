@@ -1,0 +1,670 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package state
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"maps"
+	"sort"
+	"strconv"
+
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
+	"github.com/nvidia/dante/src/vm/internal/domain"
+	"github.com/nvidia/dante/src/vm/internal/identifier"
+	"github.com/nvidia/dante/src/vm/internal/macaddr"
+)
+
+var (
+	ErrNameExists       = errors.New("machine name already exists")
+	ErrNetworkExists    = errors.New("network name already exists")
+	ErrNetworkInUse     = errors.New("network is in use")
+	ErrMachineRunning   = errors.New("machine must be stopped before it can be destroyed")
+	ErrMachineIDChanged = errors.New("machine ID cannot be changed")
+	ErrCIDExists        = errors.New("machine vsock CID already exists")
+	ErrMACExists        = errors.New("machine MAC address already exists on network")
+	ErrImageInUse       = errors.New("image is in use")
+)
+
+func placeholders(count int) string {
+	if count < 1 {
+		return "NULL"
+	}
+	result := "?"
+	for index := 1; index < count; index++ {
+		result += ", ?"
+	}
+	return result
+}
+
+func (s *Store) AddNetwork(ctx context.Context, network domain.Network) error {
+	return s.write(ctx, func(conn *sql.Conn) error {
+		networks, err := listNetworks(ctx, conn)
+		if err != nil {
+			return err
+		}
+		for _, existing := range networks {
+			if existing.Name == network.Name {
+				return &diagnostic.Error{
+					Code: diagnostic.CodeConflict, Summary: "network name is already in use",
+					Fields: []diagnostic.Field{
+						{Label: "requested name", Value: network.Name},
+						{Label: "existing network", Value: fmt.Sprintf("%s (%s)", existing.Name, shortReference(existing.ID))},
+					},
+					Hint: "choose a different network name", Cause: ErrNetworkExists,
+				}
+			}
+		}
+		if err := insertNetwork(ctx, conn, network); err != nil {
+			return fmt.Errorf("add network %q: %w", network.Name, err)
+		}
+		return nil
+	})
+}
+
+func (s *Store) EnsureDefaultNetwork(ctx context.Context, network domain.Network) (domain.Network, error) {
+	var result domain.Network
+	err := s.write(ctx, func(conn *sql.Conn) error {
+		networks, err := listNetworks(ctx, conn)
+		if err != nil {
+			return err
+		}
+		for _, existing := range networks {
+			if existing.Name == "default" {
+				result = existing
+				return nil
+			}
+		}
+		if err := insertNetwork(ctx, conn, network); err != nil {
+			return fmt.Errorf("add default network: %w", err)
+		}
+		result = network
+		return nil
+	})
+	return result, err
+}
+
+func (s *Store) ListNetworks(ctx context.Context) ([]domain.Network, error) {
+	return readStore(ctx, s, func(r sqlRunner) ([]domain.Network, error) { return listNetworks(ctx, r) })
+}
+
+func (s *Store) CompareAndSwapNetworkNamespacePID(ctx context.Context, id string, expected, desired int) (bool, error) {
+	swapped := false
+	err := s.write(ctx, func(conn *sql.Conn) error {
+		result, err := conn.ExecContext(ctx, `UPDATE networks SET namespace_pid = ? WHERE id = ? AND namespace_pid = ?`, desired, id, expected)
+		if err != nil {
+			return fmt.Errorf("compare and swap network namespace: %w", err)
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("inspect network namespace comparison: %w", err)
+		}
+		if rows == 1 {
+			swapped = true
+			return nil
+		}
+		if rows != 0 {
+			return fmt.Errorf("compare and swap network namespace: updated %d rows", rows)
+		}
+		var exists int
+		if err := conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM networks WHERE id = ?)`, id).Scan(&exists); err != nil {
+			return fmt.Errorf("inspect network namespace target: %w", err)
+		}
+		if exists == 0 {
+			return identifier.ErrNotFound
+		}
+		return nil
+	})
+	return swapped, err
+}
+
+func (s *Store) ClearNetworkNamespacePID(ctx context.Context, id string, pid int) error {
+	return s.write(ctx, func(conn *sql.Conn) error {
+		result, err := conn.ExecContext(ctx, `UPDATE networks SET namespace_pid = 0 WHERE id = ? AND namespace_pid = ?`, id, pid)
+		if err != nil {
+			return fmt.Errorf("clear network namespace: %w", err)
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if rows == 0 {
+			var exists int
+			if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM networks WHERE id = ?`, id).Scan(&exists); err != nil {
+				return err
+			}
+			if exists == 0 {
+				return identifier.ErrNotFound
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Store) ResolveNetwork(ctx context.Context, target string) (domain.Network, error) {
+	networks, err := s.ListNetworks(ctx)
+	if err != nil {
+		return domain.Network{}, err
+	}
+	candidate, err := resolveNetworkCandidate(target, networks)
+	if err != nil {
+		return domain.Network{}, resourceLookupError("network", target, "ID", "network list", err)
+	}
+	for _, network := range networks {
+		if network.ID == candidate.ID {
+			return network, nil
+		}
+	}
+	return domain.Network{}, resourceLookupError("network", target, "ID", "network list", identifier.ErrNotFound)
+}
+
+func (s *Store) ListNetworkExports(ctx context.Context) ([]domain.NetworkExport, error) {
+	return readStore(ctx, s, func(r sqlRunner) ([]domain.NetworkExport, error) { return listNetworkExports(ctx, r) })
+}
+
+func (s *Store) NetworkExport(ctx context.Context, networkID string) (domain.NetworkExport, error) {
+	exports, err := s.ListNetworkExports(ctx)
+	if err != nil {
+		return domain.NetworkExport{}, err
+	}
+	for _, export := range exports {
+		if export.NetworkID == networkID {
+			return export, nil
+		}
+	}
+	return domain.NetworkExport{}, identifier.ErrNotFound
+}
+
+func (s *Store) AddNetworkExport(ctx context.Context, export domain.NetworkExport) error {
+	return s.write(ctx, func(conn *sql.Conn) error {
+		if err := insertNetworkExport(ctx, conn, export); err != nil {
+			return fmt.Errorf("add network export: %w", err)
+		}
+		return nil
+	})
+}
+
+func (s *Store) UpdateNetworkExport(ctx context.Context, export domain.NetworkExport) error {
+	return s.write(ctx, func(conn *sql.Conn) error {
+		result, err := conn.ExecContext(ctx, `UPDATE network_exports SET
+host_interface = ?, network_interface = ?, host_mac = ?, mtu = ?, desired_state = ?,
+operation_state = ?, updated_at = ? WHERE id = ?`, export.HostInterface,
+			export.NetworkInterface, export.HostMAC, export.MTU, string(export.DesiredState),
+			string(export.OperationState), formatTime(export.UpdatedAt), export.ID)
+		if err != nil {
+			return fmt.Errorf("update network export: %w", err)
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("inspect network export update: %w", err)
+		}
+		if rows != 1 {
+			return identifier.ErrNotFound
+		}
+		return nil
+	})
+}
+
+func (s *Store) RemoveNetworkExport(ctx context.Context, id string) error {
+	return s.write(ctx, func(conn *sql.Conn) error {
+		_, err := conn.ExecContext(ctx, `DELETE FROM network_exports WHERE id = ?`, id)
+		if err != nil {
+			return fmt.Errorf("remove network export: %w", err)
+		}
+		return nil
+	})
+}
+
+func (s *Store) RemoveNetwork(ctx context.Context, target string) (domain.Network, error) {
+	return s.RemoveNetworkIf(ctx, target, nil)
+}
+
+// RemoveNetworkIf removes a network only when check still accepts the resolved
+// snapshot inside the catalog write transaction.
+func (s *Store) RemoveNetworkIf(ctx context.Context, target string, check func(domain.Network) error) (domain.Network, error) {
+	var removed domain.Network
+	err := s.write(ctx, func(conn *sql.Conn) error {
+		networks, err := listNetworks(ctx, conn)
+		if err != nil {
+			return err
+		}
+		candidate, err := resolveNetworkCandidate(target, networks)
+		if err != nil {
+			return resourceLookupError("network", target, "ID", "network list", err)
+		}
+		for _, network := range networks {
+			if network.ID != candidate.ID {
+				continue
+			}
+			if check != nil {
+				if err := check(network); err != nil {
+					return err
+				}
+			}
+			machines, err := listMachines(ctx, conn)
+			if err != nil {
+				return err
+			}
+			var attached []string
+			for _, machine := range machines {
+				usesNetwork := false
+				for _, nic := range machine.NICs {
+					if nic.NetworkID == network.ID || nic.NetworkName == network.Name {
+						usesNetwork = true
+						break
+					}
+				}
+				if !usesNetwork && machine.Runtime != nil {
+					for _, nic := range machine.Runtime.NICs {
+						if nic.NetworkID == network.ID {
+							usesNetwork = true
+							break
+						}
+					}
+				}
+				if usesNetwork {
+					attached = append(attached, fmt.Sprintf("%s  %s", shortReference(machine.ID), machine.Name))
+				}
+			}
+			if len(attached) != 0 {
+				sort.Strings(attached)
+				return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "network cannot be deleted while machines use it", Fields: []diagnostic.Field{{Label: "network", Value: network.Name}, {Label: "attached machines", Lines: attached}}, Hint: "destroy the attached machines before deleting the network", Cause: ErrNetworkInUse}
+			}
+			var pairID string
+			pairErr := conn.QueryRowContext(ctx, `SELECT p.id
+FROM network_pairs p
+LEFT JOIN network_pair_segments segment ON segment.pair_id = p.id
+WHERE p.local_network_id = ? OR segment.network_id = ?
+ORDER BY p.created_at, p.id LIMIT 1`, network.ID, network.ID).Scan(&pairID)
+			if pairErr == nil {
+				return &diagnostic.Error{
+					Code: diagnostic.CodeConflict, Summary: "network cannot be deleted while it belongs to a pair",
+					Fields: []diagnostic.Field{{Label: "network", Value: network.Name}, {Label: "network pair", Value: pairID}},
+					Hint:   fmt.Sprintf("run 'sudo vm --state-dir %q network pair remove %s' first, then retry deletion", s.dir, pairID),
+					Cause:  ErrNetworkInUse,
+				}
+			}
+			if !errors.Is(pairErr, sql.ErrNoRows) {
+				return fmt.Errorf("inspect network pair dependency: %w", pairErr)
+			}
+			exports, err := listNetworkExports(ctx, conn)
+			if err != nil {
+				return err
+			}
+			for _, export := range exports {
+				if export.NetworkID == network.ID && (export.DesiredState == domain.ExportVisible || export.OperationState == domain.ExportApplying) {
+					return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "network cannot be deleted while it is exported", Fields: []diagnostic.Field{{Label: "network", Value: network.Name}}, Hint: fmt.Sprintf("run 'sudo vm --state-dir %q network unexport %s' first, then retry destruction", s.dir, network.Name), Cause: ErrNetworkInUse}
+				}
+			}
+			if _, err := conn.ExecContext(ctx, `DELETE FROM networks WHERE id = ?`, network.ID); err != nil {
+				return fmt.Errorf("remove network %q: %w", network.Name, err)
+			}
+			removed = network
+			return nil
+		}
+		return resourceLookupError("network", target, "ID", "network list", identifier.ErrNotFound)
+	})
+	return removed, err
+}
+
+func (s *Store) List(ctx context.Context) ([]domain.Machine, error) {
+	return readStore(ctx, s, func(r sqlRunner) ([]domain.Machine, error) { return listMachines(ctx, r) })
+}
+
+func (s *Store) Add(ctx context.Context, machine domain.Machine) error {
+	domain.NormalizeMachineNICs(&machine)
+	return s.write(ctx, func(conn *sql.Conn) error {
+		if machine.Image != "" && machine.BackingImageID == "" {
+			images, err := listImages(ctx, conn)
+			if err != nil {
+				return err
+			}
+			for _, image := range images {
+				if image.Tag == machine.Image && image.Current {
+					machine.BackingImageID = image.ID
+					machine.BackingImageHash = image.Hash
+					break
+				}
+			}
+		}
+		machines, err := listMachines(ctx, conn)
+		if err != nil {
+			return err
+		}
+		if err := checkMachineConflicts(machine, machines, ""); err != nil {
+			return err
+		}
+		if err := insertMachine(ctx, conn, machine); err != nil {
+			return fmt.Errorf("add machine %q: %w", machine.Name, err)
+		}
+		return nil
+	})
+}
+
+// ValidateMachineRegistration checks every catalog constraint that is knowable
+// before machine storage is prepared. Add repeats the same check inside its
+// write transaction so a concurrent registration cannot race this preflight.
+func (s *Store) ValidateMachineRegistration(ctx context.Context, machine domain.Machine) error {
+	domain.NormalizeMachineNICs(&machine)
+	machines, err := s.List(ctx)
+	if err != nil {
+		return err
+	}
+	return checkMachineConflicts(machine, machines, "")
+}
+
+// ValidateMachineClone applies the source-state precondition enforced again by
+// Clone's write transaction. Keeping the diagnostic here lets every command
+// adapter use the same catalog contract.
+func (*Store) ValidateMachineClone(machine domain.Machine) error {
+	if machine.State == domain.MachineStopped {
+		return nil
+	}
+	return &diagnostic.Error{
+		Code: diagnostic.CodeConflict, Summary: "machine cannot be cloned",
+		Fields: []diagnostic.Field{
+			{Label: "machine", Value: machine.Name},
+			{Label: "current state", Value: string(machine.State)},
+			{Label: "required state", Value: "stopped"},
+		},
+		Hint: fmt.Sprintf("run 'vm stop %s' first", machine.Name), Cause: ErrMachineRunning,
+	}
+}
+
+func (s *Store) Clone(ctx context.Context, target string, clone domain.Machine) (domain.Machine, error) {
+	return s.CloneIf(ctx, target, clone, nil)
+}
+
+// CloneIf clones a source only when check still accepts the source snapshot
+// inside the catalog write transaction. Application services use this to keep
+// storage prepared from one definition from being registered against another.
+func (s *Store) CloneIf(ctx context.Context, target string, clone domain.Machine, check func(domain.Machine) error) (domain.Machine, error) {
+	var result domain.Machine
+	err := s.write(ctx, func(conn *sql.Conn) error {
+		machines, err := listMachines(ctx, conn)
+		if err != nil {
+			return err
+		}
+		candidate, err := identifier.Resolve(target, candidates(machines))
+		if err != nil {
+			return resourceLookupError("machine", target, "ID", "list", err)
+		}
+		if err := checkMachineConflicts(clone, machines, ""); err != nil {
+			return err
+		}
+		for _, source := range machines {
+			if source.ID != candidate.ID {
+				continue
+			}
+			if err := s.ValidateMachineClone(source); err != nil {
+				return err
+			}
+			if check != nil {
+				if err := check(source); err != nil {
+					return err
+				}
+			}
+			result = source
+			result.NICs = append([]domain.MachineNIC(nil), source.NICs...)
+			result.Env = maps.Clone(source.Env)
+			result.ID = clone.ID
+			result.Name = clone.Name
+			for index := range result.NICs {
+				identity := result.NICs[index].NetworkID
+				if identity == "" {
+					identity = result.NICs[index].NetworkName
+				}
+				result.NICs[index].MAC = macaddr.ForAttachment(clone.ID, identity)
+			}
+			result.VsockCID = clone.VsockCID
+			result.DiskPath = clone.DiskPath
+			result.ConfigDrivePath = clone.ConfigDrivePath
+			result.State = domain.MachineStopped
+			result.Runtime = nil
+			result.Publications = nil
+			result.ReadinessObservation = nil
+			result.HealthObservation = nil
+			result.CreatedAt = clone.CreatedAt
+			if err := checkMachineConflicts(result, machines, ""); err != nil {
+				return err
+			}
+			if err := insertMachine(ctx, conn, result); err != nil {
+				return fmt.Errorf("clone machine %q: %w", clone.Name, err)
+			}
+			return nil
+		}
+		return identifier.ErrNotFound
+	})
+	return result, err
+}
+
+func (s *Store) Update(ctx context.Context, target string, update func(*domain.Machine) error) (domain.Machine, error) {
+	var result domain.Machine
+	err := s.write(ctx, func(conn *sql.Conn) error {
+		machines, err := listMachines(ctx, conn)
+		if err != nil {
+			return err
+		}
+		candidate, err := identifier.Resolve(target, candidates(machines))
+		if err != nil {
+			return err
+		}
+		for _, machine := range machines {
+			if machine.ID != candidate.ID {
+				continue
+			}
+			oldID := machine.ID
+			if err := update(&machine); err != nil {
+				return err
+			}
+			domain.NormalizeMachineNICs(&machine)
+			if err := checkMachineConflicts(machine, machines, oldID); err != nil {
+				return err
+			}
+			if err := updateMachine(ctx, conn, oldID, machine); err != nil {
+				return fmt.Errorf("update machine %q: %w", machine.Name, err)
+			}
+			result = machine
+			return nil
+		}
+		return identifier.ErrNotFound
+	})
+	return result, err
+}
+
+func (s *Store) Resolve(ctx context.Context, target string) (domain.Machine, error) {
+	machines, err := s.List(ctx)
+	if err != nil {
+		return domain.Machine{}, err
+	}
+	candidate, err := identifier.Resolve(target, candidates(machines))
+	if err != nil {
+		return domain.Machine{}, resourceLookupError("machine", target, "ID", "list", err)
+	}
+	for _, machine := range machines {
+		if machine.ID == candidate.ID {
+			return machine, nil
+		}
+	}
+	return domain.Machine{}, resourceLookupError("machine", target, "ID", "list", identifier.ErrNotFound)
+}
+
+func (s *Store) Remove(ctx context.Context, target string) (domain.Machine, error) {
+	var removed domain.Machine
+	err := s.write(ctx, func(conn *sql.Conn) error {
+		machines, err := listMachines(ctx, conn)
+		if err != nil {
+			return err
+		}
+		candidate, err := identifier.Resolve(target, candidates(machines))
+		if err != nil {
+			return err
+		}
+		for _, machine := range machines {
+			if machine.ID != candidate.ID {
+				continue
+			}
+			if err := s.ValidateMachineRemoval(machine); err != nil {
+				return err
+			}
+			if _, err := conn.ExecContext(ctx, `DELETE FROM machines WHERE id = ?`, machine.ID); err != nil {
+				return fmt.Errorf("remove machine %q: %w", machine.Name, err)
+			}
+			removed = machine
+			return nil
+		}
+		return resourceLookupError("machine", target, "ID", "list", identifier.ErrNotFound)
+	})
+	return removed, err
+}
+
+// ValidateMachineRemoval applies the persistence preconditions enforced again
+// by Remove. Application services may use it to validate a planned post-cleanup
+// snapshot without mutating the saved machine.
+func (*Store) ValidateMachineRemoval(machine domain.Machine) error {
+	if len(machine.Publications) != 0 {
+		return &diagnostic.Error{
+			Code: diagnostic.CodeConflict, Summary: "machine cannot be destroyed while ports are published",
+			Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "published ports", Value: strconv.Itoa(len(machine.Publications))}},
+			Hint:   fmt.Sprintf("use 'vm destroy --force %s' to unpublish its ports and destroy it", machine.Name),
+		}
+	}
+	if machine.State != domain.MachineStopped {
+		return &diagnostic.Error{
+			Code: diagnostic.CodeConflict, Summary: "machine cannot be destroyed",
+			Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "current state", Value: string(machine.State)}, {Label: "required state", Value: "stopped"}},
+			Hint:   fmt.Sprintf("run 'vm stop %s' first, or use 'vm destroy --force %s'", machine.Name, machine.Name), Cause: ErrMachineRunning,
+		}
+	}
+	return nil
+}
+
+// ReconcileRuntimes atomically clears runtime records that still match a stale
+// snapshot inspected by the caller. Matching the PID file prevents an older
+// reconciliation pass from stopping a machine that has since been restarted.
+func (s *Store) ReconcileRuntimes(ctx context.Context, stale map[string]string) ([]domain.Machine, error) {
+	var reconciled []domain.Machine
+	err := s.write(ctx, func(conn *sql.Conn) error {
+		machines, err := listMachines(ctx, conn)
+		if err != nil {
+			return err
+		}
+		for _, machine := range machines {
+			pidFile, ok := stale[machine.ID]
+			if !ok || machine.Runtime == nil || machine.Runtime.PIDFile != pidFile || machine.State == domain.MachineStopped {
+				continue
+			}
+			reconciled = append(reconciled, machine)
+			result, err := conn.ExecContext(ctx, `UPDATE machines SET state = 'stopped'
+WHERE id = ? AND state != 'stopped' AND EXISTS (
+    SELECT 1 FROM machine_runtimes WHERE machine_id = machines.id AND pid_file = ?
+)`, machine.ID, pidFile)
+			if err != nil {
+				return fmt.Errorf("reconcile machine %q: %w", machine.Name, err)
+			}
+			changed, err := result.RowsAffected()
+			if err != nil {
+				return fmt.Errorf("reconcile machine %q: %w", machine.Name, err)
+			}
+			if changed == 0 {
+				reconciled = reconciled[:len(reconciled)-1]
+				continue
+			}
+			if _, err := conn.ExecContext(ctx, `DELETE FROM machine_runtimes WHERE machine_id = ?`, machine.ID); err != nil {
+				return fmt.Errorf("clear runtime for machine %q: %w", machine.Name, err)
+			}
+			if _, err := conn.ExecContext(ctx, `DELETE FROM machine_observations WHERE machine_id = ?`, machine.ID); err != nil {
+				return fmt.Errorf("clear observations for machine %q: %w", machine.Name, err)
+			}
+		}
+		return nil
+	})
+	return reconciled, err
+}
+
+func candidates(machines []domain.Machine) []identifier.Candidate {
+	result := make([]identifier.Candidate, 0, len(machines))
+	for _, machine := range machines {
+		result = append(result, identifier.Candidate{ID: machine.ID, Name: machine.Name})
+	}
+	return result
+}
+
+func resolveNetworkCandidate(target string, networks []domain.Network) (identifier.Candidate, error) {
+	items := make([]identifier.Candidate, 0, len(networks))
+	for _, network := range networks {
+		items = append(items, identifier.Candidate{ID: network.ID, Name: network.Name})
+	}
+	return identifier.Resolve(target, items)
+}
+
+func checkMachineConflicts(machine domain.Machine, existing []domain.Machine, excludeID string) error {
+	localPublications := make(map[string]struct{}, len(machine.Publications))
+	for _, publication := range machine.Publications {
+		if publication.ListenAddress != "127.0.0.1" || publication.Protocol != "tcp" || publication.HostPort < 1 || publication.HostPort > 65535 || publication.GuestPort < 1 || publication.GuestPort > 65535 {
+			return &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "port publication is invalid", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "host endpoint", Value: fmt.Sprintf("%s:%d", publication.ListenAddress, publication.HostPort)}, {Label: "guest endpoint", Value: fmt.Sprintf("%d/%s", publication.GuestPort, publication.Protocol)}}}
+		}
+		key := fmt.Sprintf("%s:%d/%s", publication.ListenAddress, publication.HostPort, publication.Protocol)
+		if _, duplicate := localPublications[key]; duplicate {
+			return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "host port is already published", Fields: []diagnostic.Field{{Label: "host endpoint", Value: fmt.Sprintf("%s:%d", publication.ListenAddress, publication.HostPort)}, {Label: "existing machine", Value: machine.Name}, {Label: "existing guest port", Value: strconv.Itoa(publication.GuestPort)}}, Hint: "choose another host port or remove the existing publication"}
+		}
+		localPublications[key] = struct{}{}
+		for _, other := range existing {
+			if other.ID == excludeID {
+				continue
+			}
+			for _, occupied := range other.Publications {
+				if publication.ListenAddress == occupied.ListenAddress && publication.Protocol == occupied.Protocol && publication.HostPort == occupied.HostPort {
+					return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "host port is already published", Fields: []diagnostic.Field{{Label: "host endpoint", Value: fmt.Sprintf("%s:%d", publication.ListenAddress, publication.HostPort)}, {Label: "existing machine", Value: other.Name}, {Label: "existing guest port", Value: strconv.Itoa(occupied.GuestPort)}}, Hint: "choose another host port or remove the existing publication"}
+				}
+			}
+		}
+	}
+	networks := make(map[string]struct{}, len(machine.NICs))
+	macs := make(map[string]struct{}, len(machine.NICs))
+	for _, nic := range machine.NICs {
+		networkIdentity := nic.NetworkID
+		if networkIdentity == "" {
+			networkIdentity = nic.NetworkName
+		}
+		if _, duplicate := networks[networkIdentity]; duplicate {
+			return &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "network is attached more than once", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "network", Value: nic.NetworkName}}, Hint: "specify each network only once"}
+		}
+		networks[networkIdentity] = struct{}{}
+		if nic.MAC != "" {
+			if _, duplicate := macs[nic.MAC]; duplicate {
+				return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "MAC address is used by more than one NIC", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "MAC address", Value: nic.MAC}}, Cause: ErrMACExists}
+			}
+			macs[nic.MAC] = struct{}{}
+		}
+	}
+	for _, current := range existing {
+		if current.ID == excludeID {
+			continue
+		}
+		if current.Name == machine.Name {
+			return &diagnostic.Error{
+				Code: diagnostic.CodeConflict, Summary: "machine name is already in use",
+				Fields: []diagnostic.Field{
+					{Label: "requested name", Value: machine.Name},
+					{Label: "existing machine", Value: fmt.Sprintf("%s (%s)", current.Name, shortReference(current.ID))},
+				},
+				Hint: "choose a different machine name", Cause: ErrNameExists,
+			}
+		}
+		if machine.VsockCID != 0 && current.VsockCID == machine.VsockCID {
+			return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "vsock CID is already in use", Fields: []diagnostic.Field{{Label: "requested CID", Value: strconv.FormatUint(uint64(machine.VsockCID), 10)}, {Label: "existing machine", Value: current.Name}}, Cause: ErrCIDExists}
+		}
+		for _, nic := range machine.NICs {
+			for _, currentNIC := range current.NICs {
+				if nic.MAC != "" && currentNIC.NetworkName == nic.NetworkName && currentNIC.MAC == nic.MAC {
+					return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "MAC address is already in use on the network", Fields: []diagnostic.Field{{Label: "network", Value: nic.NetworkName}, {Label: "MAC address", Value: nic.MAC}, {Label: "existing machine", Value: current.Name}}, Cause: ErrMACExists}
+				}
+			}
+		}
+	}
+	return nil
+}

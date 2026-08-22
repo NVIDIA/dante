@@ -295,6 +295,19 @@ func TestInferErrorReasonPrefersActionableTimeout(t *testing.T) {
 	assert.Equal(t, reason, "install.sh timed out during NemoClaw deploy")
 }
 
+func TestInferErrorReasonPrefersTerminalValidationErrorOverEarlierBuildWarning(t *testing.T) {
+	reason := InferErrorReason(
+		errors.New("ssh script failed: Process exited with status 1"),
+		[]byte(strings.Join([]string{
+			"sed: can't read /etc/modules: No such file or directory",
+			"Setting up kmod:arm64 complete",
+			`network-attachment-definitions.k8s.cni.cncf.io "vm-fabric" is invalid: metadata.resourceVersion: Invalid value: 0`,
+		}, "\n")),
+	)
+
+	assert.Equal(t, reason, `network-attachment-definitions.k8s.cni.cncf.io "vm-fabric" is invalid: metadata.resourceVersion: Invalid value: 0`)
+}
+
 func TestInferErrorReasonPrefersValidationGateOverNoisyGatewayTail(t *testing.T) {
 	reason := InferErrorReason(
 		errors.New("ssh script failed: Process exited with status 1"),

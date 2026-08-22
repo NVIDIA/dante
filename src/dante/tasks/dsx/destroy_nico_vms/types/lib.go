@@ -16,4 +16,6 @@ type Result struct {
 	StackRemoved     bool   `yaml:"stack_removed"`
 	NetworksDetached bool   `yaml:"networks_detached"`
 	MultusRemoved    bool   `yaml:"multus_removed"`
+	DaemonRemoved    bool   `yaml:"daemon_removed"`
+	WorkspaceRemoved bool   `yaml:"workspace_removed"`
 }

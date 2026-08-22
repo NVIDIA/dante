@@ -4,6 +4,7 @@
 package kubectl
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -13,6 +14,14 @@ import (
 
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
+
+func (c mockClient) PortForward(_ context.Context, req PortForwardRequest) error {
+	if req.Resource == "" {
+		return fmt.Errorf("resource name is required for port forward")
+	}
+	_ = dante_exec.RecordActionEvent("kubectl PortForward", req)
+	return nil
+}
 
 func (c mockClient) Exec(flags ...string) (stdout, stderr []byte, err error) {
 	_ = dante_exec.RecordActionEvent("kubectl Exec", normalizeFlagsForRecord(flags))

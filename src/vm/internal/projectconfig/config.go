@@ -1,0 +1,126 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package projectconfig
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
+	"gopkg.in/yaml.v3"
+)
+
+const Filename = ".vm.cfg"
+
+type Config struct {
+	Path     string
+	StateDir string
+}
+
+type fileConfig struct {
+	StateDir *string `yaml:"state-dir,omitempty"`
+}
+
+func Discover(startDir string) (Config, error) {
+	if startDir == "" {
+		var err error
+		startDir, err = os.Getwd()
+		if err != nil {
+			return Config{}, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "working directory cannot be determined", Cause: err}
+		}
+	}
+	dir, err := filepath.Abs(startDir)
+	if err != nil {
+		return Config{}, &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "project configuration search path is invalid", Fields: []diagnostic.Field{{Label: "received path", Value: startDir}}, Cause: err}
+	}
+	for {
+		path := filepath.Join(dir, Filename)
+		_, err := os.Stat(path)
+		switch {
+		case err == nil:
+			return Load(path)
+		case !os.IsNotExist(err):
+			return Config{}, fileAccessError("project configuration cannot be inspected", path, err)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return Config{}, nil
+		}
+		dir = parent
+	}
+}
+
+func Load(path string) (_ Config, returnErr error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return Config{}, fileAccessError("project configuration cannot be read", path, err)
+	}
+	defer func() {
+		if closeErr := file.Close(); closeErr != nil {
+			cleanup := fileAccessError("project configuration cannot be closed", path, closeErr)
+			if returnErr == nil {
+				returnErr = cleanup
+			} else {
+				returnErr = diagnostic.WithRelated(returnErr, cleanup)
+			}
+		}
+	}()
+
+	decoder := yaml.NewDecoder(file)
+	decoder.KnownFields(true)
+	var raw fileConfig
+	if err := decoder.Decode(&raw); err != nil {
+		if err == io.EOF {
+			return Config{}, invalidConfig(path, "configuration is empty", nil)
+		}
+		return Config{}, invalidConfig(path, normalizeYAMLProblem(err), err)
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return Config{}, invalidConfig(path, "multiple YAML documents are not supported", nil)
+		}
+		return Config{}, invalidConfig(path, normalizeYAMLProblem(err), err)
+	}
+
+	config := Config{Path: path}
+	if raw.StateDir != nil {
+		if strings.TrimSpace(*raw.StateDir) == "" {
+			return Config{}, invalidConfig(path, "state-dir must not be empty", nil)
+		}
+		config.StateDir = *raw.StateDir
+		if !filepath.IsAbs(config.StateDir) {
+			config.StateDir = filepath.Join(filepath.Dir(path), config.StateDir)
+		}
+		config.StateDir = filepath.Clean(config.StateDir)
+	}
+	return config, nil
+}
+
+func fileAccessError(summary, path string, cause error) error {
+	reason := "filesystem error"
+	code := diagnostic.CodeUnavailable
+	if os.IsPermission(cause) {
+		reason, code = "permission denied", diagnostic.CodePermission
+	}
+	return &diagnostic.Error{Code: code, Summary: summary, Fields: []diagnostic.Field{{Label: "expected path", Value: path}, {Label: "reason", Value: reason}}, Cause: cause}
+}
+
+func invalidConfig(path, problem string, cause error) error {
+	return &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "project configuration is invalid", Fields: []diagnostic.Field{{Label: "source", Value: path}, {Label: "problem", Value: problem}}, Cause: cause}
+}
+
+func normalizeYAMLProblem(err error) string {
+	message := err.Error()
+	if marker := strings.Index(message, "field "); marker >= 0 {
+		field := strings.Fields(message[marker:])
+		if len(field) >= 2 {
+			return fmt.Sprintf("field %q is not supported", field[1])
+		}
+	}
+	return "malformed YAML"
+}

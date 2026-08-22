@@ -53,13 +53,10 @@ if [ -n "${ENDPOINT_MANAGEMENT_MAC:-}" ]; then
     ip address add "$ENDPOINT_MANAGEMENT_ADDRESS" dev admin0
   elif [ "${ENDPOINT_MANAGEMENT_DHCP:-false}" = true ]; then
     dhclient -4 -nw admin0
-    : "${NICO_CORE_ADDRESS:?NICO_CORE_ADDRESS is required for host discovery}"
-    ip route replace "$NICO_CORE_ADDRESS/32" dev admin0
   else
     echo "ENDPOINT_MANAGEMENT_ADDRESS or ENDPOINT_MANAGEMENT_DHCP=true is required" >&2
     exit 1
   fi
 fi
 
-systemctl enable --now nico-host-discovery.service
 touch /run/vm-nico-local-node-ready

@@ -21,19 +21,20 @@ variable "vm_ssh_private_key_file" {
   sensitive = true
 }
 
-variable "nico_host_discovery_binary" {
-  type = string
-}
-
-variable "nico_host_discovery_service" {
-  type = string
+variable "nico_local_x86_accelerator" {
+  type    = string
+  default = "kvm"
+  validation {
+    condition     = contains(["kvm", "tcg"], var.nico_local_x86_accelerator)
+    error_message = "nico_local_x86_accelerator must be kvm or tcg"
+  }
 }
 
 source "qemu" "node" {
   iso_url              = "https://cloud-images.ubuntu.com/releases/resolute/release/ubuntu-26.04-server-cloudimg-amd64.img"
   iso_checksum         = "sha256:9dc7c5363c0146a08ba0c9aa834d82c2c6dfbb1c471ad9a2f0aba1189e21be05"
   disk_image           = true
-  accelerator          = "kvm"
+  accelerator          = var.nico_local_x86_accelerator
   headless             = true
   format               = "qcow2"
   disk_size            = "8G"
@@ -71,14 +72,6 @@ build {
     destination = "/tmp/vm-first-boot"
   }
   provisioner "file" {
-    source      = var.nico_host_discovery_binary
-    destination = "/tmp/nico-host-discovery"
-  }
-  provisioner "file" {
-    source      = var.nico_host_discovery_service
-    destination = "/tmp/nico-host-discovery.service"
-  }
-  provisioner "file" {
     destination = "/tmp/vm-vsock-ssh.service"
     content     = <<-UNIT
       [Unit]
@@ -102,8 +95,6 @@ build {
       "sudo systemctl mask systemd-networkd-wait-online.service",
       "sudo install -d -m 0755 /usr/local/bin /usr/local/libexec",
       "sudo install -m 0755 /tmp/vm-first-boot /usr/local/libexec/vm-first-boot",
-      "sudo install -m 0755 /tmp/nico-host-discovery /usr/local/bin/nico-host-discovery",
-      "sudo install -m 0644 /tmp/nico-host-discovery.service /etc/systemd/system/nico-host-discovery.service",
       "sudo install -m 0644 /tmp/vm-vsock-ssh.service /etc/systemd/system/vm-vsock-ssh.service",
       "sudo systemctl enable vm-vsock-ssh.service",
       "sudo cloud-init clean --logs",

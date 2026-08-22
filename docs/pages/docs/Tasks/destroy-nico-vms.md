@@ -11,13 +11,25 @@ SPDX-License-Identifier: Apache-2.0
 NICo control plane. It restores the ConfigMaps, Deployments, replicas,
 strategies, pod templates, and optional network resources captured before
 deployment; withdraws all five host network exports; disables Multus only when
-DANTE installed it; and runs `vm stack down --force`.
+DANTE installed it; and runs `vm stack down --force`. After teardown is
+attempted, it uses the still-present workspace-local executable to run
+`vm setup --uninstall` and disables lingering only when the DANTE ownership
+marker proves this workspace enabled it. It never reinstalls or restarts a
+missing daemon during destroy. It then removes the complete DANTE VM working
+directory.
+This deletes the workspace-local `vm` binary, embedded assets, VM state,
+images, logs, and mkosi cache so a later install and deploy start from a clean
+DANTE workspace.
 
 Cleanup is best effort across phases. A missing Kubernetes connection does not
 prevent network withdrawal or VM destruction, and an earlier cleanup failure
-does not prevent later phases from running. The task still returns an error
-when any phase cannot be completed, leaving its phase markers and snapshot for
-a safe retry.
+does not prevent later phases from running. A missing or stopped daemon is
+reported but does not prevent daemon, lingering, or workspace cleanup from
+being attempted. The task still returns an error when any phase cannot be
+completed. The workspace is removed even after an earlier phase failure so a
+later install receives a fresh binary and state directory. If no complete
+DANTE snapshot exists, Kubernetes resources are left unchanged instead of
+applying a guessed fallback configuration.
 
 ## Parameters
 
@@ -43,5 +55,5 @@ instruction to destroy the managed-host VM stack.
 
 ## Output
 
-The result records whether the stack, exported networks, and DANTE-owned
-Multus state were removed successfully.
+The result records whether the stack, exported networks, DANTE-owned Multus
+state, user daemon, and DANTE workspace were removed successfully.

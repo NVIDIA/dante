@@ -13,7 +13,7 @@ import (
 
 const (
 	TaskName    = "deploy-nico-vms"
-	Description = "Builds NICo managed-host VMs, installs Multus, exports their networks, attaches NICo workloads, and validates readiness"
+	Description = "Streams DANTE's bundled DPU simulation tools, builds NICo managed-host VMs, installs Multus, exports their networks, attaches NICo workloads, and validates pre-provision readiness"
 )
 
 type Task struct {
@@ -55,8 +55,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	result, err := nico_vm.NewClient(sshClient).Deploy(nico_vm.DeployRequest{
 		WorkingDirectory: workingDirectory, InfraControllerPath: infraControllerPath,
-		HardwareShimPath: t.conf.HardwareShimPath, KubeconfigPath: kubeconfigPath,
-		KubectlPath: t.conf.KubectlPath, BMCImage: t.conf.BMCImage, DPUAgentImage: t.conf.DPUAgentImage,
+		KubeconfigPath: kubeconfigPath, KubectlPath: t.conf.KubectlPath,
+		BMCImage: t.conf.BMCImage, DPUAgentImage: t.conf.DPUAgentImage,
 		DHCPServerImage: t.conf.DHCPServerImage, PXEArtifactImage: t.conf.PXEArtifactImage, PXEBuilderBaseImage: t.conf.PXEBuilderBaseImage,
 		PXEArtifactBaseImage: t.conf.PXEArtifactBaseImage, CoreImage: t.conf.CoreImage,
 		RuntimeImage: t.conf.RuntimeImage, SudoPassword: sudoPassword,
@@ -67,7 +67,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	r.DeployNicoVms = &types.Result{
 		WorkingDirectory: result.WorkingDirectory, VMBinaryPath: result.VMBinaryPath,
 		StateDirectory: result.StateDirectory, AssetDirectory: result.AssetDirectory,
-		AssetSHA256: result.AssetSHA256, StackPath: result.StackPath,
+		AssetSHA256: result.AssetSHA256, ToolDirectory: result.ToolDirectory,
+		ToolSHA256: result.ToolSHA256, StackPath: result.StackPath,
 		VMCount: result.VMCount, MultusAttached: result.MultusAttached,
 	}
 	return r, nil

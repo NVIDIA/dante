@@ -16,7 +16,8 @@ case "$SNAPSHOT_DIR" in
 esac
 
 kube() {
-  "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" "$@"
+  # MicroK8s 1.35 can accept watch-list requests without returning initial events.
+  KUBE_FEATURE_WatchListClient=false "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" "$@"
 }
 
 restore_resource() {
@@ -49,25 +50,29 @@ restore_resource() {
 }
 
 if [ -f "$SNAPSHOT_DIR/.complete" ]; then
-  restore_resource deployment/nico-local-dhcp-relay dhcp-relay-deployment
+  restore_failed=0
   restore_resource configmap/nico-local-dhcp-relay dhcp-relay-config
-  restore_resource network-attachment-definition.k8s.cni.cncf.io/vm-bmc-admin vm-bmc-admin-network
-  restore_resource network-attachment-definition.k8s.cni.cncf.io/vm-fabric vm-fabric-network
+  restore_resource configmap/nico-api-site-config-files api-site-config
+  restore_resource configmap/nico-pxe-env-config pxe-env-config
+  restore_resource configmap/nico-dhcp-config dhcp-config
+  restore_resource deployment/nico-local-dhcp-relay dhcp-relay-deployment
   restore_resource deployment/nico-pxe pxe-deployment
   restore_resource deployment/nico-dhcp dhcp-deployment
   restore_resource deployment/nico-bmc-proxy bmc-proxy-deployment
   restore_resource deployment/nico-api api-deployment
-  restore_resource configmap/nico-api-site-config-files api-site-config
-  restore_resource configmap/nico-pxe-env-config pxe-env-config
-  restore_resource configmap/nico-dhcp-config dhcp-config
   for deployment in nico-pxe nico-dhcp nico-bmc-proxy nico-api; do
     if kube get deployment/"$deployment" -n nico-system >/dev/null 2>&1; then
-      kube rollout status deployment/"$deployment" -n nico-system --timeout=8m
+      if ! kube rollout status deployment/"$deployment" -n nico-system --timeout=8m; then
+        echo "warning: restored deployment did not become healthy: $deployment" >&2
+        restore_failed=1
+      fi
     fi
   done
+  restore_resource network-attachment-definition.k8s.cni.cncf.io/vm-bmc-admin vm-bmc-admin-network
+  restore_resource network-attachment-definition.k8s.cni.cncf.io/vm-fabric vm-fabric-network
   rm -rf -- "$SNAPSHOT_DIR"
   echo "restored the NICo state captured before Multus attachment"
-  exit 0
+  exit "$restore_failed"
 fi
 
 kube delete deployment/nico-local-dhcp-relay configmap/nico-local-dhcp-relay \

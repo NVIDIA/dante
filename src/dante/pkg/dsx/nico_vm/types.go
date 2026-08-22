@@ -11,6 +11,7 @@ type InstallRequest struct {
 	VMBinarySHA256     string
 	RuntimeUserID      int
 	SudoPassword       string
+	UseBundledVMBinary bool
 }
 
 type InstallResult struct {
@@ -20,6 +21,7 @@ type InstallResult struct {
 	VMBinarySHA256   string
 	VMVersion        string
 	RuntimeUserID    int
+	DaemonInstalled  bool
 	DoctorOutput     string
 	Ready            bool
 }
@@ -27,7 +29,6 @@ type InstallResult struct {
 type DeployRequest struct {
 	WorkingDirectory     string
 	InfraControllerPath  string
-	HardwareShimPath     string
 	KubeconfigPath       string
 	KubectlPath          string
 	BMCImage             string
@@ -47,6 +48,8 @@ type DeployResult struct {
 	StateDirectory   string
 	AssetDirectory   string
 	AssetSHA256      string
+	ToolDirectory    string
+	ToolSHA256       string
 	StackPath        string
 	VMCount          int
 	MultusAttached   bool
@@ -64,6 +67,8 @@ type DestroyResult struct {
 	StackRemoved     bool
 	NetworksDetached bool
 	MultusRemoved    bool
+	DaemonRemoved    bool
+	WorkspaceRemoved bool
 }
 
 type UninstallRequest struct {
@@ -74,6 +79,7 @@ type UninstallRequest struct {
 
 type UninstallResult struct {
 	WorkingDirectory string
+	DaemonRemoved    bool
 	PackagesRemoved  bool
 	WorkspaceRemoved bool
 }

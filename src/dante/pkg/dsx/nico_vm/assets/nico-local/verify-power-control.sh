@@ -35,7 +35,7 @@ for attempt in $(seq 1 120); do
   if after=$($VM_BIN --state-dir "$STATE_DIR" shell "$target" -- cat /proc/sys/kernel/random/boot_id 2>/dev/null) &&
     [ "$after" != "$before" ]; then
     for report_attempt in $(seq 1 60); do
-      marker=/run/nico-host-discovery-boot-reported
+      marker=/run/vm-nico-local-node-ready
       [ "$role" = dpu ] && marker=/run/nico-hardware-shim-ready
       if $VM_BIN --state-dir "$STATE_DIR" shell "$target" -- test -f "$marker" 2>/dev/null; then
         if [ "$role" = host ]; then

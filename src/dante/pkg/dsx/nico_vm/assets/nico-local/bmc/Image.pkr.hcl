@@ -21,19 +21,20 @@ variable "vm_ssh_private_key_file" {
   sensitive = true
 }
 
-variable "nico_redfish_overlay_binary" {
-  type = string
-}
-
-variable "nico_redfish_overlay_service" {
-  type = string
+variable "nico_local_x86_accelerator" {
+  type    = string
+  default = "kvm"
+  validation {
+    condition     = contains(["kvm", "tcg"], var.nico_local_x86_accelerator)
+    error_message = "nico_local_x86_accelerator must be kvm or tcg"
+  }
 }
 
 source "qemu" "bmc" {
   iso_url              = "https://cloud-images.ubuntu.com/releases/resolute/release/ubuntu-26.04-server-cloudimg-amd64.img"
   iso_checksum         = "sha256:9dc7c5363c0146a08ba0c9aa834d82c2c6dfbb1c471ad9a2f0aba1189e21be05"
   disk_image           = true
-  accelerator          = "kvm"
+  accelerator          = var.nico_local_x86_accelerator
   headless             = true
   format               = "qcow2"
   disk_size            = "8G"
@@ -79,14 +80,6 @@ build {
     destination = "/tmp/vm-nico-bmc.service"
   }
   provisioner "file" {
-    source      = var.nico_redfish_overlay_binary
-    destination = "/tmp/nico-redfish-overlay"
-  }
-  provisioner "file" {
-    source      = var.nico_redfish_overlay_service
-    destination = "/tmp/nico-redfish-overlay.service"
-  }
-  provisioner "file" {
     destination = "/tmp/vm-vsock-ssh.service"
     content     = <<-UNIT
       [Unit]
@@ -110,9 +103,7 @@ build {
       "sudo install -d -m 0755 /usr/local/bin /usr/local/libexec /etc/containers/registries.conf.d",
       "sudo install -m 0755 /tmp/vm-first-boot /usr/local/libexec/vm-first-boot",
       "sudo install -m 0755 /tmp/run-bmc /usr/local/libexec/vm-nico-run-bmc",
-      "sudo install -m 0755 /tmp/nico-redfish-overlay /usr/local/bin/nico-redfish-overlay",
       "sudo install -m 0644 /tmp/vm-nico-bmc.service /etc/systemd/system/vm-nico-bmc.service",
-      "sudo install -m 0644 /tmp/nico-redfish-overlay.service /etc/systemd/system/nico-redfish-overlay.service",
       "sudo install -m 0644 /tmp/vm-vsock-ssh.service /etc/systemd/system/vm-vsock-ssh.service",
       "sudo systemctl enable vm-vsock-ssh.service",
       "sudo cloud-init clean --logs",

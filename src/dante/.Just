@@ -130,7 +130,7 @@ dante-regenerate-snapshot workspace:
         export DANTE_GLOBAL_BLOCKONEXIT=never; \
         export DANTE_GLOBAL_EXECUTIONMODE=dry-run; \
         export DANTE_GLOBAL_EXITONSUGGESTION=false; \
-        export DANTE_GLOBAL_REPORTER_SUFFIX=dry-run; \
+        export DANTE_GLOBAL_REPORTER_SUFFIX=dryrun0000000000; \
         export DANTE_TOFU_IACDIRECTORY="${ROOT}/iac"; \
         export DANTE_NGC_API_KEY=dante-snapshot-ngc-key; \
         export TF_S3_BUCKET=dante-dry-run-snapshot-bucket; \

@@ -22,7 +22,14 @@ var runtimePackages = []string{
 	"qemu-system-x86", "qemu-system-arm", "qemu-efi-aarch64", "qemu-utils", "ipxe-qemu", "iproute2", "openssh-client",
 	"acl", "util-linux", "wireguard-tools", "apparmor", "ovmf", "xorriso",
 	"qemu-user-static", "gcc-aarch64-linux-gnu", "ca-certificates", "curl", "gpg", "jq", "kmod", "udev", "make", "patch",
-	"golang-go", "just",
+	"golang-go",
+}
+
+var retainedRuntimePackages = map[string]struct{}{
+	"ca-certificates": {},
+	"iproute2":        {},
+	"udev":            {},
+	"util-linux":      {},
 }
 
 type Client struct {
@@ -64,11 +71,16 @@ func (c Client) Install(req InstallRequest) (InstallResult, error) {
 			sources++
 		}
 	}
+	if sources == 0 {
+		req.LocalVMBinaryPath, err = c.bundledVMBinaryPathForTarget()
+		if err != nil {
+			return InstallResult{}, err
+		}
+		req.UseBundledVMBinary = true
+		sources = 1
+	}
 	if sources > 1 {
 		return InstallResult{}, fmt.Errorf("configure only one VM binary source")
-	}
-	if sources == 0 && dante_exec.DefaultExecMode != "dry-run" {
-		return InstallResult{}, fmt.Errorf("a local VM binary, remote VM binary, or remote VM source path is required")
 	}
 	if req.RemoteVMBinaryPath != "" {
 		req.RemoteVMBinaryPath, err = validateRemotePath("remote_vm_binary_path", req.RemoteVMBinaryPath)
@@ -91,12 +103,15 @@ func (c Client) Install(req InstallRequest) (InstallResult, error) {
 	}
 	switch {
 	case req.LocalVMBinaryPath != "":
+		if dante_exec.DefaultExecMode == "dry-run" {
+			break
+		}
 		info, statErr := os.Stat(req.LocalVMBinaryPath)
 		if statErr != nil {
-			return InstallResult{}, fmt.Errorf("inspect local VM binary: %w", statErr)
+			return InstallResult{}, fmt.Errorf("inspect controller-local VM binary %s: %w", req.LocalVMBinaryPath, statErr)
 		}
 		if !info.Mode().IsRegular() {
-			return InstallResult{}, fmt.Errorf("local_vm_binary_path must be a regular file")
+			return InstallResult{}, fmt.Errorf("controller-local VM binary must be a regular file: %s", req.LocalVMBinaryPath)
 		}
 	case req.RemoteVMBinaryPath != "":
 		if _, err := c.run(fmt.Sprintf("test -f %s && test -r %s\n", shellQuote(req.RemoteVMBinaryPath), shellQuote(req.RemoteVMBinaryPath))); err != nil {
@@ -115,9 +130,12 @@ func (c Client) Install(req InstallRequest) (InstallResult, error) {
 		uidExpression = strconv.Itoa(req.RuntimeUserID)
 	}
 	packageList := shellJoin(runtimePackages)
+	trackedPackageList := shellJoin(uninstallPackages())
+	packageMarker := packageOwnershipMarker(workingDirectory)
 	installScript := fmt.Sprintf(`
 working_directory=%s
 runtime_uid=%s
+package_marker=%s
 sudo_cmd() {
   if [ -n "${SUDO_PASSWORD:-}" ]; then
     printf '%%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
@@ -125,41 +143,76 @@ sudo_cmd() {
     sudo -n -- "$@"
   fi
 }
-if [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != x86_64 ]; then
-  echo "NICo VM hosting requires Linux amd64" >&2
-  exit 1
-fi
+[ "$(uname -s)" = Linux ] || { echo "NICo VM hosting requires Linux" >&2; exit 1; }
+case "$(uname -m)" in
+  x86_64|amd64|aarch64|arm64) ;;
+  *) echo "NICo VM hosting requires Linux amd64 or arm64" >&2; exit 1 ;;
+esac
 [ "${runtime_uid}" -gt 0 ] || { echo "NICo VM runtime user must be non-root" >&2; exit 1; }
 command -v apt-get >/dev/null || { echo "apt-get is required" >&2; exit 1; }
 . /etc/os-release
 case "${ID:-}" in ubuntu) ;; *) echo "NICo VM package installation requires Ubuntu" >&2; exit 1 ;; esac
+install -d -m 0755 "${working_directory}/bin" "${working_directory}/state" "${working_directory}/logs"
+if [ -e "${package_marker}" ] || [ -L "${package_marker}" ]; then
+  [ -f "${package_marker}" ] && [ ! -L "${package_marker}" ] || {
+    echo "refusing invalid DANTE package ownership marker: ${package_marker}" >&2
+    exit 1
+  }
+else
+  temporary_marker="${package_marker}.tmp.$$"
+  trap 'rm -f -- "${temporary_marker}"' EXIT
+  : >"${temporary_marker}"
+  for package_name in %s; do
+    if ! dpkg-query -W -f='${Status}' "${package_name}" 2>/dev/null | grep -Fqx 'install ok installed'; then
+      printf '%%s\n' "${package_name}" >>"${temporary_marker}"
+    fi
+  done
+  chmod 0600 "${temporary_marker}"
+  mv -f -- "${temporary_marker}" "${package_marker}"
+  trap - EXIT
+fi
+dante_hashicorp_source=/etc/apt/sources.list.d/dante-hashicorp.list
+dante_hashicorp_key=/usr/share/keyrings/dante-hashicorp-archive-keyring.gpg
+external_hashicorp_source=false
+for source_file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+  [ -f "${source_file}" ] || continue
+  [ "${source_file}" = "${dante_hashicorp_source}" ] && continue
+  if grep -Eq 'https?://apt\.releases\.hashicorp\.com([ /]|$)' "${source_file}"; then
+    external_hashicorp_source=true
+    break
+  fi
+done
+sudo_cmd rm -f -- "${dante_hashicorp_source}" "${dante_hashicorp_key}"
 sudo_cmd apt-get update
 sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get install -y %s
-key_file="$(mktemp)"
-repository_file="$(mktemp)"
-trap 'rm -f "${key_file}" "${repository_file}"' EXIT
-curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor --yes --output "${key_file}"
-sudo_cmd install -m 0644 "${key_file}" /usr/share/keyrings/dante-hashicorp-archive-keyring.gpg
-codename="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
-[ -n "${codename}" ] || { echo "Ubuntu codename is unavailable" >&2; exit 1; }
-architecture="$(dpkg --print-architecture)"
-repository="deb [arch=${architecture} signed-by=/usr/share/keyrings/dante-hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com ${codename} main"
-printf '%%s\n' "${repository}" >"${repository_file}"
-sudo_cmd install -m 0644 "${repository_file}" /etc/apt/sources.list.d/dante-hashicorp.list
-sudo_cmd apt-get update
+if [ "${external_hashicorp_source}" != true ]; then
+  key_file="$(mktemp)"
+  repository_file="$(mktemp)"
+  trap 'rm -f "${key_file}" "${repository_file}"' EXIT
+  curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor --yes --output "${key_file}"
+  sudo_cmd install -m 0644 "${key_file}" "${dante_hashicorp_key}"
+  codename="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
+  [ -n "${codename}" ] || { echo "Ubuntu codename is unavailable" >&2; exit 1; }
+  architecture="$(dpkg --print-architecture)"
+  repository="deb [arch=${architecture} signed-by=${dante_hashicorp_key}] https://apt.releases.hashicorp.com ${codename} main"
+  printf '%%s\n' "${repository}" >"${repository_file}"
+  sudo_cmd install -m 0644 "${repository_file}" "${dante_hashicorp_source}"
+  sudo_cmd apt-get update
+fi
 sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get install -y packer
-install -d -m 0755 "${working_directory}/bin" "${working_directory}/state" "${working_directory}/logs"
 printf 'DANTE_NICO_VM_UID=%%s\n' "${runtime_uid}"
-`, shellQuote(workingDirectory), uidExpression, packageList)
+`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), trackedPackageList, packageList)
 	output, err := c.runWithEnv(installScript, map[string]string{"SUDO_PASSWORD": req.SudoPassword})
 	if err != nil {
 		return InstallResult{}, fmt.Errorf("install NICo VM host packages: %w", err)
 	}
 	runtimeUID := markerInt(output, "DANTE_NICO_VM_UID")
 	if runtimeUID == 0 {
-		if req.RuntimeUserID > 0 {
-			runtimeUID = req.RuntimeUserID
-		} else {
+		if dante_exec.DefaultExecMode != "dry-run" {
+			return InstallResult{}, fmt.Errorf("install NICo VM host packages did not report the runtime user ID")
+		}
+		runtimeUID = req.RuntimeUserID
+		if runtimeUID == 0 {
 			runtimeUID = 1000
 		}
 	}
@@ -194,6 +247,16 @@ printf 'DANTE_NICO_VM_VERSION=%%s\n' "${vm_version}"
 			binarySHA256 = "dry-run"
 		}
 		vmVersion = "dry-run"
+	}
+	if _, err := c.run(validateVMDaemonSetupRemoteScript(vmBinaryPath)); err != nil {
+		return InstallResult{
+			WorkingDirectory: workingDirectory,
+			VMBinaryPath:     vmBinaryPath,
+			VMBinarySource:   binarySource,
+			VMBinarySHA256:   binarySHA256,
+			VMVersion:        vmVersion,
+			RuntimeUserID:    runtimeUID,
+		}, fmt.Errorf("validate vm user runtime daemon support: %w", err)
 	}
 	policyScript := fmt.Sprintf(`
 vm_binary=%s
@@ -241,6 +304,26 @@ done
 	if _, err := c.runWithEnv(policyScript, map[string]string{"SUDO_PASSWORD": req.SudoPassword}); err != nil {
 		return InstallResult{}, fmt.Errorf("configure NICo VM host policy: %w", err)
 	}
+	if _, err := c.runWithEnv(enableUserLingeringRemoteScript(workingDirectory), map[string]string{"SUDO_PASSWORD": req.SudoPassword}); err != nil {
+		return InstallResult{
+			WorkingDirectory: workingDirectory,
+			VMBinaryPath:     vmBinaryPath,
+			VMBinarySource:   binarySource,
+			VMBinarySHA256:   binarySHA256,
+			VMVersion:        vmVersion,
+			RuntimeUserID:    runtimeUID,
+		}, fmt.Errorf("enable vm user lingering: %w", err)
+	}
+	if _, err := c.run(installVMDaemonRemoteScript(vmBinaryPath)); err != nil {
+		return InstallResult{
+			WorkingDirectory: workingDirectory,
+			VMBinaryPath:     vmBinaryPath,
+			VMBinarySource:   binarySource,
+			VMBinarySHA256:   binarySHA256,
+			VMVersion:        vmVersion,
+			RuntimeUserID:    runtimeUID,
+		}, fmt.Errorf("install vm user runtime daemon: %w", err)
+	}
 	doctorScript := fmt.Sprintf(`
 vm_binary=%s
 doctor_output="$("${vm_binary}" doctor 2>&1)" || {
@@ -265,20 +348,177 @@ done
 	doctorOutput, err := c.run(doctorScript)
 	if err != nil {
 		log.DebugText("vm doctor failure", doctorOutput)
-		return InstallResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinaryPath, VMBinarySource: binarySource, VMBinarySHA256: binarySHA256, VMVersion: vmVersion, RuntimeUserID: runtimeUID, DoctorOutput: doctorOutput}, fmt.Errorf("validate NICo VM host with vm doctor: %w", err)
+		return InstallResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinaryPath, VMBinarySource: binarySource, VMBinarySHA256: binarySHA256, VMVersion: vmVersion, RuntimeUserID: runtimeUID, DaemonInstalled: true, DoctorOutput: doctorOutput}, fmt.Errorf("validate NICo VM host with vm doctor: %w", err)
 	}
-	return InstallResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinaryPath, VMBinarySource: binarySource, VMBinarySHA256: binarySHA256, VMVersion: vmVersion, RuntimeUserID: runtimeUID, DoctorOutput: doctorOutput, Ready: true}, nil
+	return InstallResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinaryPath, VMBinarySource: binarySource, VMBinarySHA256: binarySHA256, VMVersion: vmVersion, RuntimeUserID: runtimeUID, DaemonInstalled: true, DoctorOutput: doctorOutput, Ready: true}, nil
+}
+
+func validateVMDaemonSetupRemoteScript(vmBinary string) string {
+	return fmt.Sprintf(`
+vm_binary=%s
+test -x "${vm_binary}" || { echo "workspace-local vm binary is unavailable: ${vm_binary}" >&2; exit 1; }
+"${vm_binary}" setup --help >/dev/null
+`, shellQuote(vmBinary))
+}
+
+func validateVMDaemonReadyRemoteScript(vmBinary, stateDirectory string) string {
+	return fmt.Sprintf(`
+vm_binary=%s
+state_directory=%s
+test -x "${vm_binary}" || { echo "workspace-local vm binary is unavailable: ${vm_binary}" >&2; exit 1; }
+systemctl --user is-active --quiet vm-daemon.service || {
+  echo "vm user runtime daemon is not active; run install-nico-vm-prereqs first" >&2
+  exit 1
+}
+"${vm_binary}" --state-dir "${state_directory}" list >/dev/null || {
+  echo "vm user runtime daemon is not ready; run install-nico-vm-prereqs first" >&2
+  exit 1
+}
+`, shellQuote(vmBinary), shellQuote(stateDirectory))
+}
+
+func installVMDaemonRemoteScript(vmBinary string) string {
+	return fmt.Sprintf(`
+vm_binary=%s
+setup_output="$("${vm_binary}" setup 2>&1)" || {
+  status=$?
+  printf '%%s\n' "${setup_output}" >&2
+  exit "${status}"
+}
+printf '%%s\n' "${setup_output}"
+expected_linger="User lingering: enabled ($(id -un))"
+printf '%%s\n' "${setup_output}" | grep -Fqx -- "${expected_linger}" || {
+  echo "vm setup did not confirm enabled user lingering: ${expected_linger}" >&2
+  exit 1
+}
+systemctl --user is-active --quiet vm-daemon.service || {
+  echo "vm user runtime daemon did not become active" >&2
+  exit 1
+}
+`, shellQuote(vmBinary))
+}
+
+func enableUserLingeringRemoteScript(workingDirectory string) string {
+	return fmt.Sprintf(`
+working_directory=%s
+linger_marker="${working_directory}/state/dante-user-linger-enabled"
+runtime_uid="$(id -u)"
+runtime_user="$(id -un)"
+[ "${runtime_uid}" -gt 0 ] || { echo "vm user lingering must not be configured for root" >&2; exit 1; }
+command -v loginctl >/dev/null || { echo "loginctl is required to configure vm user lingering" >&2; exit 1; }
+if [ -e "${linger_marker}" ] || [ -L "${linger_marker}" ]; then
+  [ -f "${linger_marker}" ] && [ ! -L "${linger_marker}" ] || {
+    echo "DANTE user-lingering ownership marker is not a regular file: ${linger_marker}" >&2
+    exit 1
+  }
+  marker_content="$(<"${linger_marker}")"
+  [ "${marker_content}" = "DANTE_NICO_VM_LINGER_USER=${runtime_user}" ] || {
+    echo "DANTE user-lingering ownership marker belongs to a different user: ${linger_marker}" >&2
+    exit 1
+  }
+fi
+sudo_cmd() {
+  if [ -n "${SUDO_PASSWORD:-}" ]; then
+    printf '%%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
+  else
+    sudo -n -- "$@"
+  fi
+}
+linger_status="$(loginctl show-user "${runtime_user}" -p Linger --value)"
+case "${linger_status}" in
+  yes) ;;
+  no)
+    sudo_cmd loginctl enable-linger "${runtime_user}"
+    install -d -m 0755 "$(dirname "${linger_marker}")"
+    temporary_marker="${linger_marker}.tmp.$$"
+    trap 'rm -f "${temporary_marker}"' EXIT
+    printf 'DANTE_NICO_VM_LINGER_USER=%%s\n' "${runtime_user}" >"${temporary_marker}"
+    chmod 0600 "${temporary_marker}"
+    mv -f "${temporary_marker}" "${linger_marker}"
+    ;;
+  *) echo "loginctl returned an invalid lingering status for ${runtime_user}: ${linger_status}" >&2; exit 1 ;;
+esac
+linger_status="$(loginctl show-user "${runtime_user}" -p Linger --value)"
+[ "${linger_status}" = yes ] || { echo "user lingering did not become enabled for ${runtime_user}" >&2; exit 1; }
+`, shellQuote(workingDirectory))
+}
+
+func disableDANTEUserLingeringRemoteScript(workingDirectory string) string {
+	return fmt.Sprintf(`
+working_directory=%s
+linger_marker="${working_directory}/state/dante-user-linger-enabled"
+if [ -e "${linger_marker}" ] || [ -L "${linger_marker}" ]; then
+  [ -f "${linger_marker}" ] && [ ! -L "${linger_marker}" ] || {
+    echo "refusing to disable user lingering from a non-regular DANTE ownership marker: ${linger_marker}" >&2
+    exit 1
+  }
+  runtime_user="$(id -un)"
+  marker_content="$(<"${linger_marker}")"
+  [ "${marker_content}" = "DANTE_NICO_VM_LINGER_USER=${runtime_user}" ] || {
+    echo "refusing to disable user lingering from an invalid DANTE ownership marker: ${linger_marker}" >&2
+    exit 1
+  }
+  sudo_cmd() {
+    if [ -n "${SUDO_PASSWORD:-}" ]; then
+      printf '%%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
+    else
+      sudo -n -- "$@"
+    fi
+  }
+  sudo_cmd loginctl disable-linger "${runtime_user}"
+  linger_status="$(loginctl show-user "${runtime_user}" -p Linger --value)"
+  [ "${linger_status}" = no ] || { echo "user lingering did not become disabled for ${runtime_user}" >&2; exit 1; }
+  rm -f -- "${linger_marker}"
+  printf 'User lingering: disabled (%%s)\n' "${runtime_user}"
+fi
+`, shellQuote(workingDirectory))
+}
+
+func uninstallVMDaemonRemoteScript(vmBinary string) string {
+	return fmt.Sprintf(`
+vm_binary=%s
+if [ -n "${XDG_CONFIG_HOME:-}" ]; then
+  config_home="${XDG_CONFIG_HOME}"
+else
+  test -n "${HOME:-}" || { echo "HOME is required to locate the vm user daemon unit" >&2; exit 1; }
+  config_home="${HOME}/.config"
+fi
+case "${config_home}" in
+  /*) ;;
+  *) echo "vm user configuration directory is not absolute: ${config_home}" >&2; exit 1 ;;
+esac
+daemon_unit="${config_home}/systemd/user/vm-daemon.service"
+if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
+  test -x "${vm_binary}" || {
+    echo "workspace-local vm binary is unavailable while ${daemon_unit} remains installed: ${vm_binary}" >&2
+    exit 1
+  }
+  "${vm_binary}" setup --uninstall
+fi
+if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
+  echo "vm user runtime daemon unit remains installed: ${daemon_unit}" >&2
+  exit 1
+fi
+if systemctl --user is-active --quiet vm-daemon.service; then
+  echo "vm user runtime daemon remains active after uninstall" >&2
+  exit 1
+fi
+`, shellQuote(vmBinary))
 }
 
 func (c Client) stageVMBinary(req InstallRequest, target string) error {
 	switch {
 	case strings.TrimSpace(req.LocalVMBinaryPath) != "":
-		content, err := os.ReadFile(req.LocalVMBinaryPath)
-		if err != nil {
-			return fmt.Errorf("read local VM binary: %w", err)
-		}
 		inputScript := fmt.Sprintf("set -euo pipefail; target=%s; temporary=\"${target}.tmp.$$\"; trap 'rm -f \"${temporary}\"' EXIT; install -d -m 0755 \"$(dirname \"${target}\")\"; umask 022; dd of=\"${temporary}\" status=none; chmod 0755 \"${temporary}\"; mv -f \"${temporary}\" \"${target}\"", shellQuote(target))
 		command := "bash -c " + shellQuote(inputScript)
+		content := []byte("DANTE dry-run vm binary")
+		if dante_exec.DefaultExecMode != "dry-run" {
+			var err error
+			content, err = os.ReadFile(req.LocalVMBinaryPath)
+			if err != nil {
+				return fmt.Errorf("read controller-local VM binary %s: %w", req.LocalVMBinaryPath, err)
+			}
+		}
 		if _, err := dante_ssh.RunCommandStreamingInput(c.sshClient, command, content); err != nil {
 			return fmt.Errorf("stage local VM binary: %w", err)
 		}
@@ -307,16 +547,47 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	if err != nil {
 		return DeployResult{}, err
 	}
-	for name, value := range map[string]string{
-		"infra_controller_path": req.InfraControllerPath,
-		"hardware_shim_path":    req.HardwareShimPath,
-		"kubeconfig_path":       req.KubeconfigPath,
+	for _, field := range []struct {
+		name  string
+		value *string
+	}{
+		{name: "infra_controller_path", value: &req.InfraControllerPath},
+		{name: "kubeconfig_path", value: &req.KubeconfigPath},
 	} {
-		if strings.TrimSpace(value) == "" {
-			return DeployResult{}, fmt.Errorf("%s is required", name)
+		*field.value = strings.TrimSpace(*field.value)
+		if *field.value == "" {
+			return DeployResult{}, fmt.Errorf("%s is required", field.name)
+		}
+		*field.value, err = validateRemotePath(field.name, *field.value)
+		if err != nil {
+			return DeployResult{}, err
 		}
 	}
+	for _, value := range []*string{
+		&req.BMCImage,
+		&req.DPUAgentImage,
+		&req.DHCPServerImage,
+		&req.PXEArtifactImage,
+		&req.PXEBuilderBaseImage,
+		&req.PXEArtifactBaseImage,
+		&req.CoreImage,
+		&req.RuntimeImage,
+	} {
+		*value = strings.TrimSpace(*value)
+	}
+	req.KubectlPath = strings.TrimSpace(req.KubectlPath)
+	if req.KubectlPath == "" {
+		req.KubectlPath = "/snap/microk8s/current/kubectl"
+	}
+	req.KubectlPath, err = validateRemotePath("kubectl_path", req.KubectlPath)
+	if err != nil {
+		return DeployResult{}, err
+	}
 	assetDirectory, err := c.stageAssets(workingDirectory)
+	if err != nil {
+		return DeployResult{}, err
+	}
+	toolDirectory, toolSHA256, err := c.stageDPUSimulationTools(workingDirectory)
 	if err != nil {
 		return DeployResult{}, err
 	}
@@ -324,18 +595,17 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	stateDirectory := path.Join(workingDirectory, "state")
 	exampleDirectory := path.Join(assetDirectory, "examples", "nico-local")
 	assetSHA256 := path.Base(assetDirectory)
-	kubectlPath := req.KubectlPath
-	if kubectlPath == "" {
-		kubectlPath = "/snap/microk8s/current/kubectl"
-	}
 	env := map[string]string{
 		"VM_BIN":                              vmBinary,
 		"VM_STATE_DIR":                        stateDirectory,
-		"KUBECTL_BIN":                         kubectlPath,
+		"KUBECTL_BIN":                         req.KubectlPath,
 		"KUBECONFIG":                          req.KubeconfigPath,
-		"NICO_HARDWARE_SHIM_SOURCE":           req.HardwareShimPath,
+		"NICO_HARDWARE_SHIM_BINARY":           path.Join(toolDirectory, "linux-arm64", "nico-hardware-shim"),
+		"NICO_FLINT_BINARY":                   path.Join(toolDirectory, "linux-arm64", "nico-flint"),
+		"NICO_HARDWARE_SHIM_SERVICE":          path.Join(toolDirectory, "systemd", "nico-hardware-shim.service"),
 		"NICO_VM_PHASE_DIR":                   path.Join(stateDirectory, "dante-phases"),
 		"NICO_VM_SNAPSHOT_DIR":                path.Join(stateDirectory, "dante-phases", "nico-attachment-snapshot"),
+		"NICO_LOCAL_MKOSI_CACHE":              path.Join(stateDirectory, "mkosi-cache"),
 		"SUDO_PASSWORD":                       req.SudoPassword,
 		"NICO_LOCAL_BMC_IMAGE":                req.BMCImage,
 		"NICO_LOCAL_SKIP_BMC_BUILD":           strconv.FormatBool(strings.TrimSpace(req.BMCImage) != ""),
@@ -350,31 +620,43 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 		"NICO_LOCAL_CORE_IMAGE":               req.CoreImage,
 		"NICO_LOCAL_RUNTIME_IMAGE":            req.RuntimeImage,
 	}
-	deployScript := fmt.Sprintf(`
+	deployScript := deployRemoteScript(assetDirectory, req.InfraControllerPath, workingDirectory)
+	if _, err := c.runWithEnv(deployScript, env); err != nil {
+		return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: path.Join(exampleDirectory, "vm.yaml"), VMCount: 12}, fmt.Errorf("deploy NICo managed-host VMs: %w", err)
+	}
+	return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: path.Join(exampleDirectory, "vm.yaml"), VMCount: 12, MultusAttached: true}, nil
+}
+
+func deployRemoteScript(assetDirectory, infraControllerPath, workingDirectory string) string {
+	return fmt.Sprintf(`
 asset_root=%s
 infra_source=%s
 install -d -m 0755 "${NICO_VM_PHASE_DIR}"
 test -x "${VM_BIN}" || { echo "workspace-local vm binary is unavailable: ${VM_BIN}" >&2; exit 1; }
-[ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || { echo "NICo VM deployment requires Linux amd64 with KVM" >&2; exit 1; }
-test -f "${infra_source}/go.mod" || { echo "infra-controller source is unavailable: ${infra_source}" >&2; exit 1; }
-test -f "${NICO_HARDWARE_SHIM_SOURCE}/go.mod" || { echo "NICo hardware shim source is unavailable: ${NICO_HARDWARE_SHIM_SOURCE}" >&2; exit 1; }
+[ "$(uname -s)" = Linux ] || { echo "NICo VM deployment requires Linux" >&2; exit 1; }
+case "$(uname -m)" in
+  x86_64|amd64) export PKR_VAR_nico_local_x86_accelerator=kvm ;;
+  aarch64|arm64) export PKR_VAR_nico_local_x86_accelerator=tcg ;;
+  *) echo "NICo VM deployment requires Linux amd64 or arm64" >&2; exit 1 ;;
+esac
 test -x "${KUBECTL_BIN}" || { echo "kubectl is unavailable: ${KUBECTL_BIN}" >&2; exit 1; }
 test -r "${KUBECONFIG}" || { echo "kubeconfig is unavailable: ${KUBECONFIG}" >&2; exit 1; }
-for command in curl docker jq just make packer; do
+for command in curl docker go jq make packer; do
   command -v "${command}" >/dev/null || { echo "required NICo VM deployment command is unavailable: ${command}" >&2; exit 1; }
 done
 docker info >/dev/null
 docker buildx version >/dev/null
+curl -fsS --connect-timeout 5 http://127.0.0.1:5000/v2/ >/dev/null || {
+  echo "a Docker registry is required on 127.0.0.1:5000" >&2
+  exit 1
+}
+%s
 "${VM_BIN}" doctor
 node_count="$("${KUBECTL_BIN}" --kubeconfig "${KUBECONFIG}" get nodes --no-headers | awk '$2 !~ /NotReady/ { count++ } END { print count+0 }')"
 [ "${node_count}" -eq 1 ] || { echo "NICo VM Multus attachment currently requires one ready Kubernetes node" >&2; exit 1; }
 "${asset_root}/examples/nico-local/run.sh" "${infra_source}"
 touch "${NICO_VM_PHASE_DIR}/deploy-complete"
-`, shellQuote(assetDirectory), shellQuote(path.Clean(req.InfraControllerPath)))
-	if _, err := c.runWithEnv(deployScript, env); err != nil {
-		return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, StackPath: path.Join(exampleDirectory, "vm.yaml"), VMCount: 12}, fmt.Errorf("deploy NICo managed-host VMs: %w", err)
-	}
-	return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, StackPath: path.Join(exampleDirectory, "vm.yaml"), VMCount: 12, MultusAttached: true}, nil
+`, shellQuote(assetDirectory), shellQuote(infraControllerPath), validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state")))
 }
 
 func (c Client) Destroy(req DestroyRequest) (DestroyResult, error) {
@@ -382,32 +664,91 @@ func (c Client) Destroy(req DestroyRequest) (DestroyResult, error) {
 	if err != nil {
 		return DestroyResult{}, err
 	}
+	req.KubeconfigPath = strings.TrimSpace(req.KubeconfigPath)
+	if req.KubeconfigPath != "" {
+		req.KubeconfigPath, err = validateRemotePath("kubeconfig_path", req.KubeconfigPath)
+		if err != nil {
+			return DestroyResult{}, err
+		}
+	}
+	req.KubectlPath = strings.TrimSpace(req.KubectlPath)
+	if req.KubectlPath == "" {
+		req.KubectlPath = "/snap/microk8s/current/kubectl"
+	}
+	req.KubectlPath, err = validateRemotePath("kubectl_path", req.KubectlPath)
+	if err != nil {
+		return DestroyResult{}, err
+	}
+	preflightOutput, err := c.run(prepareDestroyRemoteScript(workingDirectory))
+	if err != nil {
+		return DestroyResult{WorkingDirectory: workingDirectory}, fmt.Errorf("prepare NICo managed-host VM destruction: %w", err)
+	}
+	if markerValue(preflightOutput, "DANTE_NICO_VM_NOT_INSTALLED") == "true" {
+		return DestroyResult{WorkingDirectory: workingDirectory, StackRemoved: true, NetworksDetached: true, MultusRemoved: true, DaemonRemoved: true, WorkspaceRemoved: true}, nil
+	}
 	assetDirectory, err := c.stageAssets(workingDirectory)
 	if err != nil {
 		return DestroyResult{}, err
 	}
-	kubectlPath := req.KubectlPath
-	if kubectlPath == "" {
-		kubectlPath = "/snap/microk8s/current/kubectl"
-	}
 	env := map[string]string{
 		"VM_BIN":               path.Join(workingDirectory, "bin", "vm"),
 		"VM_STATE_DIR":         path.Join(workingDirectory, "state"),
-		"KUBECTL_BIN":          kubectlPath,
+		"KUBECTL_BIN":          req.KubectlPath,
 		"KUBECONFIG":           req.KubeconfigPath,
 		"NICO_VM_PHASE_DIR":    path.Join(workingDirectory, "state", "dante-phases"),
 		"NICO_VM_SNAPSHOT_DIR": path.Join(workingDirectory, "state", "dante-phases", "nico-attachment-snapshot"),
 		"SUDO_PASSWORD":        req.SudoPassword,
 	}
-	destroyScript := fmt.Sprintf(`
-asset_root=%s
-"${asset_root}/examples/nico-local/down.sh"
-rm -f "${NICO_VM_PHASE_DIR}/deploy-complete"
-`, shellQuote(assetDirectory))
+	destroyScript := destroyRemoteScript(assetDirectory, workingDirectory)
 	if _, err := c.runWithEnv(destroyScript, env); err != nil {
 		return DestroyResult{WorkingDirectory: workingDirectory}, fmt.Errorf("destroy NICo managed-host VMs: %w", err)
 	}
-	return DestroyResult{WorkingDirectory: workingDirectory, StackRemoved: true, NetworksDetached: true, MultusRemoved: true}, nil
+	return DestroyResult{WorkingDirectory: workingDirectory, StackRemoved: true, NetworksDetached: true, MultusRemoved: true, DaemonRemoved: true, WorkspaceRemoved: true}, nil
+}
+
+func prepareDestroyRemoteScript(workingDirectory string) string {
+	return fmt.Sprintf(`
+working_directory=%s
+vm_binary="${working_directory}/bin/vm"
+state_directory="${working_directory}/state"
+if [ ! -x "${vm_binary}" ]; then
+  if [ -e "${state_directory}/state.db" ] || [ -d "${state_directory}/machines" ]; then
+    echo "workspace-local vm binary is missing while VM state remains: ${state_directory}" >&2
+    exit 1
+  fi
+  rm -rf -- "${working_directory}"
+  printf 'DANTE_NICO_VM_NOT_INSTALLED=true\n'
+fi
+`, shellQuote(workingDirectory))
+}
+
+func destroyRemoteScript(assetDirectory, workingDirectory string) string {
+	return fmt.Sprintf(`
+asset_root=%s
+working_directory=%s
+cleanup_failed=0
+if ! bash -euo pipefail -c %s; then
+  echo "warning: vm user daemon is not ready; continuing task-owned cleanup" >&2
+  cleanup_failed=1
+fi
+if ! "${asset_root}/examples/nico-local/down.sh"; then
+  echo "warning: NICo VM stack cleanup reported an error; continuing task-owned cleanup" >&2
+  cleanup_failed=1
+fi
+if ! bash -euo pipefail -c %s; then
+  echo "warning: failed to uninstall the vm user daemon; continuing task-owned cleanup" >&2
+  cleanup_failed=1
+fi
+if ! bash -euo pipefail -c %s; then
+  echo "warning: failed to restore DANTE-owned user lingering; continuing task-owned cleanup" >&2
+  cleanup_failed=1
+fi
+if ! rm -rf -- "${working_directory}"; then
+  echo "warning: failed to remove the NICo VM working directory" >&2
+  cleanup_failed=1
+fi
+exit "${cleanup_failed}"
+`, shellQuote(assetDirectory), shellQuote(workingDirectory), shellQuote(validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state"))), shellQuote(uninstallVMDaemonRemoteScript(path.Join(workingDirectory, "bin", "vm"))), shellQuote(disableDANTEUserLingeringRemoteScript(workingDirectory)))
 }
 
 func (c Client) Uninstall(req UninstallRequest) (UninstallResult, error) {
@@ -418,14 +759,21 @@ func (c Client) Uninstall(req UninstallRequest) (UninstallResult, error) {
 	if req.RuntimeUserID < 0 {
 		return UninstallResult{}, fmt.Errorf("runtime user ID must not be negative")
 	}
+	vmBinaryPath := path.Join(workingDirectory, "bin", "vm")
+	if _, err := c.run(uninstallVMDaemonRemoteScript(vmBinaryPath)); err != nil {
+		return UninstallResult{WorkingDirectory: workingDirectory}, fmt.Errorf("uninstall vm user runtime daemon: %w", err)
+	}
 	uidExpression := "$(id -u)"
 	if req.RuntimeUserID > 0 {
 		uidExpression = strconv.Itoa(req.RuntimeUserID)
 	}
-	packages := append([]string{"packer"}, runtimePackages...)
+	packages := uninstallPackages()
+	packageMarker := packageOwnershipMarker(workingDirectory)
 	script := fmt.Sprintf(`
 working_directory=%s
 runtime_uid=%s
+package_marker=%s
+allowed_packages=%s
 sudo_cmd() {
   if [ -n "${SUDO_PASSWORD:-}" ]; then
     printf '%%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
@@ -433,6 +781,7 @@ sudo_cmd() {
     sudo -n -- "$@"
   fi
 }
+%s
 profile_path="/etc/apparmor.d/dante-nico-vm-${runtime_uid}"
 rule_path="/etc/udev/rules.d/70-dante-nico-vm-uaccess-${runtime_uid}.rules"
 if [ -f "${profile_path}" ]; then
@@ -445,14 +794,58 @@ for device in /dev/kvm /dev/vhost-vsock; do
   [ -e "${device}" ] || continue
   sudo_cmd setfacl -x "u:${runtime_uid}" "${device}" >/dev/null 2>&1 || true
 done
-sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get remove -y %s
+if [ -e "${package_marker}" ] || [ -L "${package_marker}" ]; then
+  [ -f "${package_marker}" ] && [ ! -L "${package_marker}" ] || {
+    echo "refusing invalid DANTE package ownership marker: ${package_marker}" >&2
+    exit 1
+  }
+  packages_to_remove=()
+  while IFS= read -r package_name || [ -n "${package_name}" ]; do
+    [ -n "${package_name}" ] || continue
+    package_allowed=false
+    for allowed_package in ${allowed_packages}; do
+      if [ "${package_name}" = "${allowed_package}" ]; then
+        package_allowed=true
+        break
+      fi
+    done
+    [ "${package_allowed}" = true ] || {
+      echo "refusing package outside the DANTE NICo VM prerequisite set: ${package_name}" >&2
+      exit 1
+    }
+    packages_to_remove+=("${package_name}")
+  done <"${package_marker}"
+  if [ "${#packages_to_remove[@]}" -gt 0 ]; then
+    removal_plan="$(LC_ALL=C apt-get -s remove -y -- "${packages_to_remove[@]}")"
+    while IFS= read -r planned_package; do
+      [ -n "${planned_package}" ] || continue
+      package_owned=false
+      for owned_package in "${packages_to_remove[@]}"; do
+        if [ "${planned_package}" = "${owned_package}" ]; then
+          package_owned=true
+          break
+        fi
+      done
+      [ "${package_owned}" = true ] || {
+        echo "refusing apt removal plan containing a non-DANTE package: ${planned_package}" >&2
+        exit 1
+      }
+    done < <(printf '%%s\n' "${removal_plan}" | awk '$1 == "Remv" { print $2 }')
+    sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get remove -y -- "${packages_to_remove[@]}"
+  else
+    echo "no apt packages were introduced by DANTE; leaving host packages unchanged"
+  fi
+  rm -f -- "${package_marker}"
+else
+  echo "no DANTE package ownership marker exists; leaving host packages unchanged"
+fi
 sudo_cmd rm -f -- /etc/apt/sources.list.d/dante-hashicorp.list /usr/share/keyrings/dante-hashicorp-archive-keyring.gpg
 sudo_cmd rm -rf -- "${working_directory}"
-`, shellQuote(workingDirectory), uidExpression, shellJoin(packages))
+`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), shellQuote(strings.Join(packages, " ")), disableDANTEUserLingeringRemoteScript(workingDirectory))
 	if _, err := c.runWithEnv(script, map[string]string{"SUDO_PASSWORD": req.SudoPassword}); err != nil {
-		return UninstallResult{WorkingDirectory: workingDirectory}, fmt.Errorf("uninstall NICo VM prerequisites: %w", err)
+		return UninstallResult{WorkingDirectory: workingDirectory, DaemonRemoved: true}, fmt.Errorf("uninstall NICo VM prerequisites: %w", err)
 	}
-	return UninstallResult{WorkingDirectory: workingDirectory, PackagesRemoved: true, WorkspaceRemoved: true}, nil
+	return UninstallResult{WorkingDirectory: workingDirectory, DaemonRemoved: true, PackagesRemoved: true, WorkspaceRemoved: true}, nil
 }
 
 func (c Client) stageAssets(workingDirectory string) (string, error) {
@@ -497,8 +890,13 @@ func validateWorkingDirectory(value string) (string, error) {
 		return "", fmt.Errorf("working_directory must be an absolute remote path")
 	}
 	components := strings.Split(strings.TrimPrefix(cleaned, "/"), "/")
-	if len(components) < 3 || cleaned == "/" || cleaned == "/home" || cleaned == "/root" || cleaned == "/opt" || cleaned == "/var" {
+	if len(components) < 3 {
 		return "", fmt.Errorf("working_directory is too broad for lifecycle cleanup: %s", cleaned)
+	}
+	for _, protected := range []string{"/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/run", "/sbin", "/sys", "/usr"} {
+		if cleaned == protected || strings.HasPrefix(cleaned, protected+"/") {
+			return "", fmt.Errorf("working_directory is under a protected system path: %s", cleaned)
+		}
 	}
 	return cleaned, nil
 }
@@ -532,6 +930,8 @@ func markerValue(output, name string) string {
 
 func vmBinarySource(req InstallRequest) string {
 	switch {
+	case req.UseBundledVMBinary:
+		return "dante-bundled-binary"
 	case strings.TrimSpace(req.LocalVMBinaryPath) != "":
 		return "local-binary"
 	case strings.TrimSpace(req.RemoteVMBinaryPath) != "":
@@ -549,6 +949,21 @@ func shellJoin(values []string) string {
 		quoted = append(quoted, shellQuote(value))
 	}
 	return strings.Join(quoted, " ")
+}
+
+func uninstallPackages() []string {
+	packages := []string{"packer"}
+	for _, packageName := range runtimePackages {
+		if _, retained := retainedRuntimePackages[packageName]; retained {
+			continue
+		}
+		packages = append(packages, packageName)
+	}
+	return packages
+}
+
+func packageOwnershipMarker(workingDirectory string) string {
+	return path.Join(path.Dir(workingDirectory), "."+path.Base(workingDirectory)+".dante-installed-packages")
 }
 
 func shellQuote(value string) string {

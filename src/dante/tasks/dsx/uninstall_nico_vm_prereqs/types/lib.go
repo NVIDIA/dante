@@ -12,6 +12,7 @@ type Config struct {
 
 type Result struct {
 	WorkingDirectory string `yaml:"working_directory"`
+	DaemonRemoved    bool   `yaml:"daemon_removed"`
 	PackagesRemoved  bool   `yaml:"packages_removed"`
 	WorkspaceRemoved bool   `yaml:"workspace_removed"`
 }

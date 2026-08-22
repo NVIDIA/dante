@@ -13,15 +13,34 @@ with `apt`, installs Packer from HashiCorp's apt repository, and places the
 `vm` executable at `<working_directory>/bin/vm`. It never writes
 `/usr/local/bin/vm`.
 
-The supported host is Ubuntu x86_64 with KVM for the x86 guests and QEMU TCG
-for the emulated ARM64 DPU guests. An ARM64 DGX Spark cannot host this stack.
+By default the executable is the Linux artifact matching the SSH target host's
+architecture, built from DANTE's vendored `src/vm` source while constructing
+the DANTE container. DANTE detects the target architecture and streams the
+matching artifact over its SSH connection, so the controller and target may
+use different architectures and the target does not need a vm source checkout.
+Explicit controller-local, remote-binary, and remote-source inputs remain
+available as development overrides.
+
+Supported hosts are Ubuntu x86_64 and ARM64. Native guest architectures use
+KVM; cross-architecture guests use QEMU TCG. On ARM64, image construction for
+the x86 host and BMC guests is substantially slower because it uses TCG.
 
 The task also installs DANTE-owned AppArmor and udev rules for the exact
 workspace-local executable, grants the selected non-root user access to KVM
-and vhost-vsock, and finishes by running `vm doctor`. A failed doctor check is
-logged and fails the task. Packer, OVMF and AAVMF firmware, the compatible
-iPXE virtio ROM, QEMU's AArch64 system emulator, and the AArch64 cross compiler
-are required because VM and PXE builds are mandatory.
+and vhost-vsock, and enables systemd user lingering for the SSH user before
+running `vm setup` without sudo to install and start the per-user
+`vm-daemon.service`. It prints the setup output and requires the exact
+confirmation `User lingering: enabled (<username>)`, then verifies that the
+daemon is active before finishing with `vm doctor`. A failed lingering,
+daemon, or doctor check fails the task.
+Packer, OVMF and AAVMF firmware, the compatible iPXE virtio ROM, QEMU's
+AArch64 system emulator, and the AArch64 cross compiler are required because
+VM and PXE builds are mandatory.
+
+When DANTE changes lingering from disabled to enabled, it records ownership in
+`<working_directory>/state/dante-user-linger-enabled`. Repeated install and
+deploy operations retain that marker. Pre-existing lingering is left
+unowned, so cleanup will not disable an operator-managed setting.
 
 ## Parameters
 
@@ -29,37 +48,44 @@ are required because VM and PXE builds are mandatory.
 | --- | --- | --- | --- | --- |
 | `skip` | boolean | `false` | No | Skip prerequisite installation. |
 | `working_directory` | string | None | Yes | Absolute remote directory containing the executable, embedded assets, build outputs, and VM state. It must be a narrow path such as `/home/devtech1/nico/vm`. |
-| `local_vm_binary_path` | string | Empty | Conditional | Operator-local `vm` executable streamed to the SSH host. Configure at most one binary source. |
-| `remote_vm_binary_path` | string | Empty | Conditional | Existing executable on the SSH host copied into the working directory. Configure at most one binary source. |
-| `remote_vm_source_path` | string | Empty | Conditional | Existing source checkout on the SSH host built with `go build ./cmd/vm`. Configure at most one binary source. |
+| `local_vm_binary_path` | string | DANTE-container-bundled `vm` | No | Controller-local `vm` executable overriding the bundled artifact. Configure at most one override source. |
+| `remote_vm_binary_path` | string | Empty | No | Existing executable on the SSH host overriding the bundled artifact. Configure at most one override source. |
+| `remote_vm_source_path` | string | Empty | No | Existing source checkout on the SSH host overriding the bundled artifact and built with `go build ./cmd/vm`. Configure at most one override source. |
 | `vm_binary_sha256` | string | Empty | No | Expected SHA-256 digest verified after the executable is staged or built. |
 | `runtime_user_id` | integer | `0` | No | Non-root UID granted KVM and vhost-vsock access. Zero uses the SSH user's UID. |
 | `sudo_password` | string | `ssh.password` | No | Password used for apt and host-policy changes. Passwordless sudo is used when empty. |
 
-Exactly one binary source is required during normal execution. Dry-run mode
-allows it to be omitted so the lifecycle can be inspected without a local or
-remote artifact.
+With no override, the task uses
+`/dante/src/nico-vm-tools/linux-<target-architecture>/vm` from the DANTE
+runtime image. `DANTE_NICO_VM_TOOLS_DIR` may point local development runs at
+an equivalent generated artifact directory.
 
 ## Installed packages
 
 The apt-managed set includes x86 and ARM QEMU, qemu-img, qemu-user-static,
 iPXE, OVMF, AAVMF, the AArch64 cross compiler, networking tools, OpenSSH, ACL,
-AppArmor, WireGuard, xorriso, Go, Just, Make, jq, and supporting host utilities.
+AppArmor, WireGuard, xorriso, Go, Make, jq, and supporting host utilities.
 Packer is installed from the HashiCorp apt repository.
+
+Before apt installation, the task records which removable direct
+prerequisites are absent. The ownership marker is a sibling of the working
+directory (for example, `/home/devtech1/nico/.vm.dante-installed-packages` for
+`/home/devtech1/nico/vm`), so `destroy-nico-vms` can remove the VM workspace
+without losing package ownership. Repeated installs preserve the original
+marker.
 
 ## Example
 
-Build `vm` from a checkout already present on the remote host:
+Use the DANTE-container-bundled executable:
 
 ```yaml
 tasks:
   install-nico-vm-prereqs:
     working_directory: /home/devtech1/nico/vm
-    remote_vm_source_path: /home/devtech1/src/vm
     runtime_user_id: 0
 ```
 
-Alternatively, stream a controller-local executable:
+For development, override it with a controller-local executable:
 
 ```yaml
 tasks:
@@ -70,6 +96,8 @@ tasks:
 
 ## Output
 
-The result records the working directory, exact executable path, source kind,
-SHA-256 digest, reported `vm` version, effective runtime UID, complete
-`vm doctor` output, and readiness status.
+The result records the working directory, exact executable path, source kind
+(`dante-bundled-binary` by default),
+SHA-256 digest, reported `vm` version, effective runtime UID, user-daemon
+installation status, complete `vm doctor` output, and readiness status. The
+streamed task log includes the verified user-lingering confirmation.

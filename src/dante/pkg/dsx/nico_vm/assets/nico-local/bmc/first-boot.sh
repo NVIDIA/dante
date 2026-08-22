@@ -43,4 +43,4 @@ netplan apply
 if [ "$BMC_MACHINE_ROLE" = host ]; then
   : "${NICO_REDFISH_HOST_MAC:?NICO_REDFISH_HOST_MAC is required for a host BMC}"
 fi
-systemctl enable --now vm-nico-bmc.service nico-redfish-overlay.service
+systemctl enable --now vm-nico-bmc.service

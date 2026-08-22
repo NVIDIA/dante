@@ -13,7 +13,7 @@ import (
 
 const (
 	TaskName    = "install-nico-vm-prereqs"
-	Description = "Installs apt-based VM host prerequisites, stages vm in a workspace-local directory, and validates readiness with vm doctor"
+	Description = "Installs apt-based VM host prerequisites, streams DANTE's bundled vm executable into a workspace-local directory, enables owned user lingering, starts its user daemon, and validates readiness with vm doctor"
 )
 
 type Task struct {
@@ -52,7 +52,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	r.InstallNicoVmPrereqs = &types.Result{
 		WorkingDirectory: result.WorkingDirectory, VMBinaryPath: result.VMBinaryPath,
 		VMBinarySource: result.VMBinarySource, VMBinarySHA256: result.VMBinarySHA256, VMVersion: result.VMVersion,
-		RuntimeUserID: result.RuntimeUserID, DoctorOutput: result.DoctorOutput, Ready: result.Ready,
+		RuntimeUserID: result.RuntimeUserID, DaemonInstalled: result.DaemonInstalled,
+		DoctorOutput: result.DoctorOutput, Ready: result.Ready,
 	}
 	return r, nil
 }
