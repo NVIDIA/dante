@@ -109,6 +109,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 self.assertNotIn("  block_on_exit: never", workflow)
                 self.assertIn("    port: 8889", workflow)
                 self.assertIn("    include_system_artifacts: true", workflow)
+                self.assertIn("    include_metrics: true", workflow)
                 self.assertRegex(workflow, r"(?m)^  analyze-nico-run:\n    run_when: always$")
                 self.assertNotIn("container_name: dante-nico-openapi\n", workflow)
                 self.assertNotIn("REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA", workflow)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
+	tasklifecycle "github.com/nvidia/dante/src/dante/pkg/task_lifecycle"
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
 	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 	"gotest.tools/v3/assert"
@@ -66,6 +67,96 @@ func TestSummarizeTaskExtractsFailureAndErrorCount(t *testing.T) {
 	assert.Equal(t, summary.Status, "failed")
 	assert.Equal(t, summary.ErrorCount, 1)
 	assert.Equal(t, summary.Phase, "validate")
+}
+
+func TestSummarizeTaskUsesStructuredLifecycleAndWarningOutcome(t *testing.T) {
+	started := time.Date(2026, 8, 21, 20, 0, 0, 0, time.UTC)
+	events := []tasklifecycle.Event{
+		{TaskName: "validate-nico", RecordedAt: started, State: tasklifecycle.State{State: "running", Attempt: 1, InvocationID: "deploy:2:1:validate-nico", InvocationIndex: 2, Occurrence: 1, StartedAt: started}},
+		{TaskName: "validate-nico", RecordedAt: started.Add(3 * time.Second), State: tasklifecycle.State{State: "success", Status: "success", Attempt: 1, InvocationID: "deploy:2:1:validate-nico", InvocationIndex: 2, Occurrence: 1, StartedAt: started, Duration: 3 * time.Second}},
+	}
+	summary := summarizeTaskWithLifecycle(2, 1, "validate-nico", taskLog{ActionLog: map[string][]actionEntry{
+		"Run": {{Level: "WARN", Message: "partial API evidence retained", Timestamp: started.Add(time.Second).Format(time.RFC3339Nano)}},
+	}}, events)
+	assert.Equal(t, summary.Status, "warning")
+	assert.Equal(t, summary.InvocationID, "deploy:2:1:validate-nico")
+	assert.Equal(t, summary.DurationMS, int64(3000))
+	assert.Equal(t, len(summary.Attempts), 1)
+	assert.Equal(t, summary.Attempts[0].Status, "warning")
+	assert.Assert(t, summary.EndedAt != "")
+}
+
+func TestSummarizeTaskDoesNotDoubleCountFinalPolicyTransition(t *testing.T) {
+	started := time.Date(2026, 8, 21, 20, 0, 0, 0, time.UTC)
+	base := tasklifecycle.State{Attempt: 1, InvocationID: "deploy:1:1:validate-nico", InvocationIndex: 1, Occurrence: 1, StartedAt: started, Duration: 2 * time.Second}
+	success := base
+	success.State = "success"
+	success.Status = "success"
+	failed := base
+	failed.State = "failed"
+	failed.Status = "failed"
+	failed.Error = "minimum successes not reached"
+	summary := summarizeTaskWithLifecycle(1, 1, "validate-nico", taskLog{}, []tasklifecycle.Event{
+		{TaskName: "validate-nico", RecordedAt: started.Add(2 * time.Second), State: success},
+		{TaskName: "validate-nico", RecordedAt: started.Add(2 * time.Second), State: failed},
+	})
+	assert.Equal(t, summary.Status, "failed")
+	assert.Equal(t, summary.DurationMS, int64(2000))
+	assert.Equal(t, len(summary.Attempts), 1)
+	assert.Equal(t, summary.Attempts[0].Error, "minimum successes not reached")
+}
+
+func TestBundleRedactsSecretsAndProducesRelativeChecksumInventory(t *testing.T) {
+	root := t.TempDir()
+	assert.NilError(t, os.MkdirAll(filepath.Join(root, "logs"), 0755))
+	assert.NilError(t, os.WriteFile(filepath.Join(root, "run-summary.json"), []byte(`{"token":"configured-secret-value"}`), 0644))
+	assert.NilError(t, os.WriteFile(filepath.Join(root, "run-summary.html"), []byte("Authorization: Bearer abcdefghijklmnop"), 0644))
+	assert.NilError(t, os.WriteFile(filepath.Join(root, "nico-lifecycle-evidence.json"), []byte(`{"status":"pass"}`), 0644))
+	assert.NilError(t, os.WriteFile(filepath.Join(root, "logs", "selected-task-log.json"), []byte(`{"password":"another-secret"}`), 0644))
+	assert.NilError(t, redactBundle(root, []string{"configured-secret-value"}))
+	manifest, err := buildPortableManifest(root, runSummary{RunID: "run-1", Workflow: "deploy-nico"})
+	assert.NilError(t, err)
+	assert.Assert(t, len(manifest.Artifacts) >= 4)
+	for _, artifact := range manifest.Artifacts {
+		assert.Assert(t, !filepath.IsAbs(artifact.Path))
+		assert.Equal(t, len(artifact.SHA256), 64)
+	}
+	assert.NilError(t, writeJSON(filepath.Join(root, "manifest.json"), manifest))
+	check := checkBundle(root, []string{"manifest.json", "run-summary.json", "run-summary.html", "nico-lifecycle-evidence.json", "logs/selected-task-log.json"})
+	assert.Equal(t, check.Status, "pass")
+	assert.Equal(t, len(check.SecretScan.Findings), 0)
+	content, err := os.ReadFile(filepath.Join(root, "run-summary.json"))
+	assert.NilError(t, err)
+	assert.Assert(t, strings.Contains(string(content), "<redacted>"))
+}
+
+func TestBundleRedactionPreservesEscapedJSONLogMessages(t *testing.T) {
+	root := t.TempDir()
+	logPath := filepath.Join(root, "selected-task-log.json")
+	content := []byte(`{"message":"Remote stdout content=secret \"vault-cluster-keys\" deleted","password":"another-secret"}`)
+	assert.NilError(t, os.WriteFile(logPath, content, 0644))
+
+	assert.NilError(t, redactBundle(root, nil))
+	redacted, err := os.ReadFile(logPath)
+	assert.NilError(t, err)
+	assert.Assert(t, json.Valid(redacted))
+	assert.Assert(t, strings.Contains(string(redacted), `secret \"vault-cluster-keys\" deleted`))
+	assert.Assert(t, strings.Contains(string(redacted), `"password":"<redacted>"`))
+}
+
+func TestSecretScanRequiresExplicitAssignment(t *testing.T) {
+	root := t.TempDir()
+	logPath := filepath.Join(root, "selected-task-log.json")
+	assert.NilError(t, os.WriteFile(logPath, []byte(`{"message":"NICo SSH auth selected method=password host=spark-devtech2"}`), 0o600))
+	assert.Equal(t, len(scanSecretFindings(root)), 0)
+
+	assert.NilError(t, os.WriteFile(logPath, []byte(`{"password":"another-secret"}`), 0o600))
+	findings := scanSecretFindings(root)
+	assert.Equal(t, len(findings), 1)
+	assert.Equal(t, findings[0].Pattern, "secret_assignment")
+
+	assert.NilError(t, redactBundle(root, nil))
+	assert.Equal(t, len(scanSecretFindings(root)), 0)
 }
 
 func TestDeriveFindingsIncludesRuntimeStateAndWorkloadInventory(t *testing.T) {

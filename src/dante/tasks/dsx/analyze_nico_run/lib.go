@@ -4,6 +4,7 @@
 package analyze_nico_run
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -16,10 +17,13 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/stats"
+	tasklifecycle "github.com/nvidia/dante/src/dante/pkg/task_lifecycle"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run/types"
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
 	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -44,16 +48,38 @@ type taskLog struct {
 }
 
 type taskSummary struct {
-	Sequence     int      `json:"sequence"`
-	Name         string   `json:"name"`
-	Phase        string   `json:"phase"`
-	Status       string   `json:"status"`
-	StartedAt    string   `json:"started_at,omitempty"`
-	EndedAt      string   `json:"ended_at,omitempty"`
-	DurationMS   int64    `json:"duration_ms"`
-	WarningCount int      `json:"warning_count"`
-	ErrorCount   int      `json:"error_count"`
-	Highlights   []string `json:"highlights,omitempty"`
+	Sequence       int            `json:"sequence"`
+	Name           string         `json:"name"`
+	Phase          string         `json:"phase"`
+	Status         string         `json:"status"`
+	InvocationID   string         `json:"invocation_id"`
+	Occurrence     int            `json:"occurrence"`
+	StartedAt      string         `json:"started_at,omitempty"`
+	EndedAt        string         `json:"ended_at,omitempty"`
+	DurationMS     int64          `json:"duration_ms"`
+	WarningCount   int            `json:"warning_count"`
+	ErrorCount     int            `json:"error_count"`
+	Attempts       []taskAttempt  `json:"attempts"`
+	ResolvedInputs map[string]any `json:"resolved_inputs"`
+	EvidenceRefs   []string       `json:"evidence_refs"`
+	Highlights     []string       `json:"highlights,omitempty"`
+}
+
+type taskAttempt struct {
+	Attempt    int    `json:"attempt"`
+	Status     string `json:"status"`
+	StartedAt  string `json:"started_at,omitempty"`
+	EndedAt    string `json:"ended_at,omitempty"`
+	DurationMS int64  `json:"duration_ms"`
+	Reason     string `json:"reason,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+type telemetrySummary struct {
+	MetricsStatus string `json:"metrics_status"`
+	MetricsRef    string `json:"metrics_ref,omitempty"`
+	TracesStatus  string `json:"traces_status"`
+	TracesReason  string `json:"traces_reason"`
 }
 
 type runSummary struct {
@@ -63,11 +89,14 @@ type runSummary struct {
 	CreatedAt         string                         `json:"created_at"`
 	TaskCount         int                            `json:"task_count"`
 	SuccessCount      int                            `json:"success_count"`
+	WarningCount      int                            `json:"warning_count"`
 	FailureCount      int                            `json:"failure_count"`
 	SkippedCount      int                            `json:"skipped_count"`
 	UnknownCount      int                            `json:"unknown_count"`
 	TotalDurationMS   int64                          `json:"total_duration_ms"`
 	Tasks             []taskSummary                  `json:"tasks"`
+	RunID             string                         `json:"run_id"`
+	Telemetry         telemetrySummary               `json:"telemetry"`
 	Inventory         *diagnose_types.Result         `json:"inventory,omitempty"`
 	Readiness         *validate_types.Result         `json:"readiness,omitempty"`
 	LifecycleEvidence *lifecycleEvidence             `json:"lifecycle_evidence"`
@@ -135,6 +164,32 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	evidence := buildLifecycleEvidence(summary)
 	summary.LifecycleEvidence = &evidence
 	summary.Findings = deriveFindings(summary)
+	logsDir := filepath.Join(analysisDir, "logs")
+	telemetryDir := filepath.Join(analysisDir, "telemetry")
+	if err := os.MkdirAll(logsDir, 0755); err != nil {
+		return r, fmt.Errorf("create NICo analysis logs directory: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(logsDir, "selected-task-log.json"), []byte(log.GetReport()), 0644); err != nil {
+		return r, fmt.Errorf("write sanitized NICo task log snapshot: %w", err)
+	}
+	metricsPath := ""
+	if boolValue(t.conf.IncludeMetrics, true) {
+		if err := os.MkdirAll(telemetryDir, 0755); err != nil {
+			return r, fmt.Errorf("create NICo analysis telemetry directory: %w", err)
+		}
+		exportedStats, exportErr := stats.Export(context.Background())
+		if exportErr != nil {
+			return r, fmt.Errorf("export DANTE metrics for NICo analysis: %w", exportErr)
+		}
+		metricsPath = filepath.Join(telemetryDir, "metrics.json")
+		if err := os.WriteFile(metricsPath, []byte(exportedStats), 0644); err != nil {
+			return r, fmt.Errorf("write NICo metrics snapshot: %w", err)
+		}
+		summary.Telemetry.MetricsStatus = "collected"
+		summary.Telemetry.MetricsRef = "telemetry/metrics.json"
+	} else {
+		summary.Telemetry.MetricsStatus = "disabled"
+	}
 
 	summaryJSON := filepath.Join(analysisDir, "run-summary.json")
 	summaryHTML := filepath.Join(analysisDir, "run-summary.html")
@@ -143,17 +198,29 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	manifestPath := filepath.Join(analysisDir, "manifest.json")
+	bundleCheckPath := filepath.Join(analysisDir, "bundle-check.json")
 	if err := writeJSON(summaryJSON, summary); err != nil {
 		return r, err
 	}
 	if err := os.WriteFile(summaryHTML, []byte(renderHTML(summary)), 0644); err != nil {
 		return r, fmt.Errorf("write NICo analysis HTML: %w", err)
 	}
-	manifest := map[string]any{
-		"title": summary.Title, "type": "nico-lifecycle-analysis", "html": "run-summary.html",
-		"source": TaskName, "created_at": summary.CreatedAt, "evidence": "nico-lifecycle-evidence.json",
+	if err := redactBundle(analysisDir, t.workflowConf.GetStringsToMask()); err != nil {
+		return r, fmt.Errorf("redact NICo analysis bundle: %w", err)
+	}
+	manifest, err := buildPortableManifest(analysisDir, summary)
+	if err != nil {
+		return r, err
 	}
 	if err := writeJSON(manifestPath, manifest); err != nil {
+		return r, err
+	}
+	required := []string{"manifest.json", "run-summary.json", "run-summary.html", "nico-lifecycle-evidence.json", "logs/selected-task-log.json"}
+	if metricsPath != "" {
+		required = append(required, "telemetry/metrics.json")
+	}
+	check := checkBundle(analysisDir, required)
+	if err := writeJSON(bundleCheckPath, check); err != nil {
 		return r, err
 	}
 	systemDir := filepath.Join(analysisDir, "system")
@@ -163,9 +230,24 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		TaskCount: summary.TaskCount, SuccessCount: summary.SuccessCount, FailureCount: summary.FailureCount,
 		SkippedCount: summary.SkippedCount, TotalDurationMS: summary.TotalDurationMS,
 		LifecycleEvidenceJSON: lifecycleEvidence,
+		BundleCheckJSON:       bundleCheckPath, MetricsJSON: metricsPath,
 	}
-	log.Notice("NICo lifecycle analysis is ready", "analysis_dir", analysisDir, "tasks", summary.TaskCount)
+	log.Notice("NICo lifecycle analysis is ready", "analysis_dir", analysisDir, "tasks", summary.TaskCount,
+		"succeeded", summary.SuccessCount, "warnings", summary.WarningCount, "failed", summary.FailureCount, "bundle_check", check.Status)
+	if check.Status == "unsafe" {
+		return r, fmt.Errorf("NICo analysis bundle failed secret scan; see %s", bundleCheckPath)
+	}
+	if check.Status == "incomplete" {
+		return r, fmt.Errorf("NICo analysis bundle is incomplete; see %s", bundleCheckPath)
+	}
 	return r, nil
+}
+
+func boolValue(value *bool, fallback bool) bool {
+	if value == nil {
+		return fallback
+	}
+	return *value
 }
 
 func writeSystemArtifacts(root string, files map[string][]byte) error {
@@ -206,20 +288,32 @@ func (t Task) buildSummary(r tasks.WorkflowResults) (runSummary, error) {
 		title = "NICo Full Lifecycle Run Analysis"
 	}
 	summary := runSummary{
-		SchemaVersion: "1.4", Title: title, Workflow: t.workflowConf.WorkflowName,
+		SchemaVersion: "2.0", Title: title, Workflow: t.workflowConf.WorkflowName,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Tasks: make([]taskSummary, 0),
-		Inventory: r.DiagnoseNico, Readiness: r.ValidateNico,
+		RunID: runID(t.workflowConf), Inventory: r.DiagnoseNico, Readiness: r.ValidateNico,
+		Telemetry: telemetrySummary{TracesStatus: "not_collected", TracesReason: "DANTE exports spans to a configured OTLP collector but does not retain a local span snapshot."},
 	}
-	for _, invocation := range t.workflowConf.Workflows[t.workflowConf.WorkflowName] {
+	events := tasklifecycle.Snapshot()
+	occurrences := map[string]int{}
+	for index, invocation := range t.workflowConf.Workflows[t.workflowConf.WorkflowName] {
 		if invocation.Name == TaskName {
 			continue
 		}
-		entry := summarizeTask(len(summary.Tasks)+1, invocation.Name, logs[invocation.Name])
+		occurrences[invocation.Name]++
+		resolvedInputs, resolveErr := t.resolvedInputs(invocation)
+		if resolveErr != nil {
+			return runSummary{}, resolveErr
+		}
+		entry := summarizeTaskWithLifecycle(index+1, occurrences[invocation.Name], invocation.Name, logs[invocation.Name], events)
+		entry.ResolvedInputs = resolvedInputs
+		entry.EvidenceRefs = evidenceReferences(invocation.Name)
 		summary.Tasks = append(summary.Tasks, entry)
 		summary.TotalDurationMS += entry.DurationMS
 		switch entry.Status {
 		case "success":
 			summary.SuccessCount++
+		case "warning":
+			summary.WarningCount++
 		case "failed":
 			summary.FailureCount++
 		case "skipped":
@@ -230,6 +324,146 @@ func (t Task) buildSummary(r tasks.WorkflowResults) (runSummary, error) {
 	}
 	summary.TaskCount = len(summary.Tasks)
 	return summary, nil
+}
+
+func runID(conf tasks.WorkflowConfig) string {
+	if value := strings.TrimSpace(conf.RunTimestamp); value != "" {
+		return value
+	}
+	if value := strings.TrimSpace(conf.ReportDir); value != "" {
+		return filepath.Base(value)
+	}
+	return strings.TrimSpace(conf.WorkflowName)
+}
+
+func (t Task) resolvedInputs(invocation tasks.TaskInvocation) (map[string]any, error) {
+	stepConfig, err := t.workflowConf.WithTaskInvocationConfig(invocation)
+	if err != nil {
+		return nil, fmt.Errorf("resolve inputs for %s: %w", invocation.Name, err)
+	}
+	raw, err := yaml.Marshal(stepConfig.Tasks)
+	if err != nil {
+		return nil, fmt.Errorf("encode resolved inputs for %s: %w", invocation.Name, err)
+	}
+	values := map[string]any{}
+	if err := yaml.Unmarshal(raw, &values); err != nil {
+		return nil, fmt.Errorf("decode resolved inputs for %s: %w", invocation.Name, err)
+	}
+	resolved, _ := values[invocation.Name].(map[string]any)
+	return redactStructuredMap(resolved), nil
+}
+
+func redactStructuredMap(values map[string]any) map[string]any {
+	out := make(map[string]any, len(values))
+	for key, value := range values {
+		lower := strings.ToLower(strings.ReplaceAll(key, "-", "_"))
+		if strings.Contains(lower, "password") || strings.Contains(lower, "secret") || strings.Contains(lower, "token") ||
+			strings.Contains(lower, "credential") || strings.Contains(lower, "api_key") || strings.Contains(lower, "private_key") || lower == "authorization" {
+			out[key] = "<redacted>"
+			continue
+		}
+		switch typed := value.(type) {
+		case map[string]any:
+			out[key] = redactStructuredMap(typed)
+		case []any:
+			redacted := make([]any, len(typed))
+			for i, item := range typed {
+				if child, ok := item.(map[string]any); ok {
+					redacted[i] = redactStructuredMap(child)
+				} else {
+					redacted[i] = item
+				}
+			}
+			out[key] = redacted
+		default:
+			out[key] = value
+		}
+	}
+	return out
+}
+
+func evidenceReferences(name string) []string {
+	refs := []string{"logs/selected-task-log.json#/" + name}
+	switch name {
+	case "diagnose-nico":
+		refs = append(refs, "run-summary.json#/inventory")
+	case "validate-nico":
+		refs = append(refs, "run-summary.json#/readiness", "nico-lifecycle-evidence.json#/authenticated_api")
+	default:
+		if strings.HasPrefix(name, "destroy-") {
+			refs = append(refs, "nico-lifecycle-evidence.json#/granular_cleanup")
+		}
+	}
+	return refs
+}
+
+func summarizeTaskWithLifecycle(sequence, occurrence int, name string, bucket taskLog, events []tasklifecycle.Event) taskSummary {
+	entry := summarizeTask(sequence, name, bucket)
+	entry.Occurrence = occurrence
+	entry.Attempts = make([]taskAttempt, 0)
+	matching := make([]tasklifecycle.Event, 0)
+	for _, event := range events {
+		if event.TaskName == name && event.State.InvocationIndex == sequence && event.State.Occurrence == occurrence {
+			matching = append(matching, event)
+		}
+	}
+	if len(matching) == 0 {
+		entry.InvocationID = fmt.Sprintf("%s:%d:%d:%s", "legacy", sequence, occurrence, name)
+		return entry
+	}
+	entry.InvocationID = matching[0].State.InvocationID
+	entry.Status = "running"
+	entry.DurationMS = 0
+	entry.StartedAt = ""
+	entry.EndedAt = ""
+	for _, event := range matching {
+		state := event.State
+		if state.State == "running" {
+			entry.Attempts = append(entry.Attempts, taskAttempt{Attempt: state.Attempt, Status: "running", StartedAt: formatLifecycleTime(state.StartedAt)})
+			continue
+		}
+		entry.Status = state.State
+		if state.Status != "" {
+			entry.Status = state.Status
+		}
+		startedAt := state.StartedAt
+		if startedAt.IsZero() {
+			startedAt = event.RecordedAt
+		}
+		attempt := taskAttempt{Attempt: state.Attempt, Status: entry.Status, StartedAt: formatLifecycleTime(startedAt), DurationMS: state.Duration.Milliseconds(), Reason: state.Reason, Error: state.Error}
+		if !startedAt.IsZero() {
+			attempt.EndedAt = formatLifecycleTime(startedAt.Add(state.Duration))
+		}
+		if len(entry.Attempts) > 0 && entry.Attempts[len(entry.Attempts)-1].Attempt == state.Attempt {
+			entry.Attempts[len(entry.Attempts)-1] = attempt
+		} else {
+			entry.Attempts = append(entry.Attempts, attempt)
+		}
+		if entry.StartedAt == "" && attempt.StartedAt != "" {
+			entry.StartedAt = attempt.StartedAt
+		}
+		if attempt.EndedAt != "" {
+			entry.EndedAt = attempt.EndedAt
+		}
+	}
+	entry.DurationMS = 0
+	for _, attempt := range entry.Attempts {
+		entry.DurationMS += attempt.DurationMS
+	}
+	if entry.Status == "success" && entry.WarningCount > 0 {
+		entry.Status = "warning"
+		if len(entry.Attempts) > 0 {
+			entry.Attempts[len(entry.Attempts)-1].Status = "warning"
+		}
+	}
+	return entry
+}
+
+func formatLifecycleTime(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+	return value.UTC().Format(time.RFC3339Nano)
 }
 
 func summarizeTask(sequence int, name string, bucket taskLog) taskSummary {
@@ -309,7 +543,7 @@ func taskPhase(name string) string {
 
 func deriveFindings(summary runSummary) []string {
 	findings := []string{
-		fmt.Sprintf("%d of %d lifecycle tasks succeeded; %d failed and %d were skipped.", summary.SuccessCount, summary.TaskCount, summary.FailureCount, summary.SkippedCount),
+		fmt.Sprintf("%d of %d lifecycle tasks succeeded cleanly; %d succeeded with warnings, %d failed, and %d were skipped.", summary.SuccessCount, summary.TaskCount, summary.WarningCount, summary.FailureCount, summary.SkippedCount),
 		fmt.Sprintf("The sum of recorded task execution time was %s.", formatDuration(summary.TotalDurationMS)),
 	}
 	if summary.SystemSnapshot != nil {
@@ -383,9 +617,11 @@ func renderHTML(summary runSummary) string {
 		if len(task.Highlights) > 0 {
 			highlights = html.EscapeString(strings.Join(task.Highlights, " | "))
 		}
-		fmt.Fprintf(&rows, `<tr><td>%d</td><td><code>%s</code></td><td>%s</td><td><span class="status %s">%s</span></td><td class="number">%s</td><td class="number">%d</td><td class="number">%d</td><td>%s</td></tr>`,
-			task.Sequence, html.EscapeString(task.Name), html.EscapeString(task.Phase), html.EscapeString(task.Status),
-			html.EscapeString(task.Status), formatDuration(task.DurationMS), task.WarningCount, task.ErrorCount, highlights)
+		resolvedInputs, _ := json.Marshal(task.ResolvedInputs)
+		fmt.Fprintf(&rows, `<tr><td>%d</td><td><code>%s</code><br><small class="mono">%s</small></td><td>%s</td><td><span class="status %s">%s</span></td><td class="mono">%s</td><td class="mono">%s</td><td class="number">%s</td><td class="number">%d</td><td class="number">%d</td><td class="mono">%s</td><td><details><summary>inputs</summary><pre class="mono">%s</pre></details></td><td>%s</td></tr>`,
+			task.Sequence, html.EscapeString(task.Name), html.EscapeString(task.InvocationID), html.EscapeString(task.Phase), html.EscapeString(task.Status),
+			html.EscapeString(task.Status), html.EscapeString(task.StartedAt), html.EscapeString(task.EndedAt), formatDuration(task.DurationMS), task.WarningCount, task.ErrorCount,
+			html.EscapeString(strings.Join(task.EvidenceRefs, " | ")), html.EscapeString(string(resolvedInputs)), highlights)
 	}
 	var findings strings.Builder
 	for _, finding := range summary.Findings {
@@ -406,17 +642,17 @@ func renderHTML(summary runSummary) string {
 	lifecycle := renderLifecycleEvidence(summary.LifecycleEvidence)
 	return fmt.Sprintf(`<!doctype html><html><head><meta charset="utf-8"><title>%s</title><style>
 :root{color-scheme:light;font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;color:#1f2937;background:#f8fafc}
-body{margin:0;padding:28px}.wrap{max-width:1500px;margin:auto}.cards{display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:12px;margin:20px 0}
+body{margin:0;padding:28px}.wrap{max-width:1500px;margin:auto}.cards{display:grid;grid-template-columns:repeat(6,minmax(130px,1fr));gap:12px;margin:20px 0}
 .card,section{background:white;border:1px solid #dbe3ec;border-radius:10px;padding:18px;box-shadow:0 1px 2px #0000000d}.value{font-size:28px;font-weight:700}
-.label{font-size:12px;text-transform:uppercase;color:#64748b}.success{color:#15803d}.failed{color:#b91c1c}.skipped{color:#a16207}.unknown,.running{color:#475569}
+.label{font-size:12px;text-transform:uppercase;color:#64748b}.success{color:#15803d}.warning{color:#a16207}.failed{color:#b91c1c}.skipped{color:#a16207}.unknown,.running{color:#475569}
 table{border-collapse:collapse;width:100%%;font-size:13px}th,td{border-bottom:1px solid #e2e8f0;padding:10px;text-align:left;vertical-align:top}th{background:#f1f5f9;position:sticky;top:0}.number{text-align:right;white-space:nowrap}.table-scroll{overflow-x:auto;margin:12px 0 22px}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
 .status{font-weight:700;text-transform:uppercase;font-size:11px}code{font-size:12px}dl{display:grid;grid-template-columns:180px 1fr;gap:8px}dt{font-weight:700}dd{margin:0}
-</style></head><body><div class="wrap"><h1>%s</h1><p>Workflow <code>%s</code> · generated %s</p>
-<div class="cards"><div class="card"><div class="label">Tasks</div><div class="value">%d</div></div><div class="card"><div class="label">Succeeded</div><div class="value success">%d</div></div><div class="card"><div class="label">Failed</div><div class="value failed">%d</div></div><div class="card"><div class="label">Skipped</div><div class="value skipped">%d</div></div><div class="card"><div class="label">Recorded task time</div><div class="value">%s</div></div></div>
-<section><h2>Run summary</h2><ul>%s</ul></section><section><h2>NICo workload inventory</h2>%s</section><section><h2>NICo exact readiness</h2>%s</section><section><h2>Lifecycle evidence and certification</h2>%s</section><section><h2>Task timings and status</h2><div class="table-scroll"><table><thead><tr><th>#</th><th>Task</th><th>Phase</th><th>Status</th><th>Duration</th><th>Warnings</th><th>Errors</th><th>Log-derived highlights</th></tr></thead><tbody>%s</tbody></table></div></section><section><h2>Remote system snapshot</h2>%s</section>
+</style></head><body><div class="wrap"><h1>%s</h1><p>Workflow <code>%s</code> · run <code>%s</code> · generated %s</p>
+<div class="cards"><div class="card"><div class="label">Tasks</div><div class="value">%d</div></div><div class="card"><div class="label">Succeeded</div><div class="value success">%d</div></div><div class="card"><div class="label">Warnings</div><div class="value warning">%d</div></div><div class="card"><div class="label">Failed</div><div class="value failed">%d</div></div><div class="card"><div class="label">Skipped</div><div class="value skipped">%d</div></div><div class="card"><div class="label">Recorded task time</div><div class="value">%s</div></div></div>
+<section><h2>Run summary</h2><ul>%s</ul></section><section><h2>NICo workload inventory</h2>%s</section><section><h2>NICo exact readiness</h2>%s</section><section><h2>Lifecycle evidence and certification</h2>%s</section><section><h2>Task timings and status</h2><div class="table-scroll"><table><thead><tr><th>#</th><th>Task / invocation</th><th>Phase</th><th>Status</th><th>Started</th><th>Ended</th><th>Duration</th><th>Warnings</th><th>Errors</th><th>Evidence</th><th>Resolved inputs</th><th>Log-derived highlights</th></tr></thead><tbody>%s</tbody></table></div></section><section><h2>Remote system snapshot</h2>%s</section>
 </div></body></html>`,
-		html.EscapeString(summary.Title), html.EscapeString(summary.Title), html.EscapeString(summary.Workflow),
-		html.EscapeString(summary.CreatedAt), summary.TaskCount, summary.SuccessCount, summary.FailureCount,
+		html.EscapeString(summary.Title), html.EscapeString(summary.Title), html.EscapeString(summary.Workflow), html.EscapeString(summary.RunID),
+		html.EscapeString(summary.CreatedAt), summary.TaskCount, summary.SuccessCount, summary.WarningCount, summary.FailureCount,
 		summary.SkippedCount, formatDuration(summary.TotalDurationMS), findings.String(), inventory, readiness, lifecycle, rows.String(), snapshot)
 }
 

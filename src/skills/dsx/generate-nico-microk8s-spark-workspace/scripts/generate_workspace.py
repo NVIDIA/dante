@@ -22,6 +22,9 @@ GIT_SHA_PLACEHOLDER = "REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA"
 FULL_GIT_SHA = re.compile(r"^[0-9a-fA-F]{40}$")
 DIAGNOSE_TAIL_LINES = 200
 DIAGNOSE_FOLLOW_SECONDS = 0
+ANALYSIS_SAFETY_SETTINGS = (
+    "    include_metrics: true\n",
+)
 
 
 def workspace_slug(value: str) -> str:
@@ -219,6 +222,13 @@ def generate_workspace(
                 raise ValueError(f"failed to bound diagnose-nico.tail_lines in {name}")
             if f"    follow_seconds: {DIAGNOSE_FOLLOW_SECONDS}\n" not in rendered:
                 raise ValueError(f"failed to disable diagnose-nico live log following in {name}")
+        if "  analyze-nico-run:\n" in rendered:
+            missing_analysis_settings = [setting.strip() for setting in ANALYSIS_SAFETY_SETTINGS if setting not in rendered]
+            if missing_analysis_settings:
+                raise ValueError(
+                    f"canonical analyze-nico-run task in {name} is missing portable-bundle settings: "
+                    + ", ".join(missing_analysis_settings)
+                )
         rendered_workflows[name] = rendered
 
     for name, rendered in rendered_workflows.items():
