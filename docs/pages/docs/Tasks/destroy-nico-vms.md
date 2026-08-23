@@ -10,8 +10,10 @@ SPDX-License-Identifier: Apache-2.0
 `destroy-nico-vms` removes the VM-backed managed hosts while preserving the
 NICo control plane. It restores the ConfigMaps, Deployments, replicas,
 strategies, pod templates, and optional network resources captured before
-deployment; withdraws all five host network exports; disables Multus only when
-DANTE installed it; and runs `vm stack down --force`. After teardown is
+deployment; withdraws all five host network exports; disables Multus and its
+community addon repository only when DANTE installed them; and runs
+`vm stack down --force --remove-orphans` so resources owned by an older
+revision of the same stack are also removed. After teardown is
 attempted, it uses the still-present workspace-local executable to run
 `vm setup --uninstall` and disables lingering only when the DANTE ownership
 marker proves this workspace enabled it. It never reinstalls or restarts a
@@ -20,6 +22,10 @@ directory.
 This deletes the workspace-local `vm` binary, embedded assets, VM state,
 images, logs, and mkosi cache so a later install and deploy start from a clean
 DANTE workspace.
+
+Restoring the captured NICo site ConfigMap also removes any test-only insecure
+discovery setting or `networks.nico-local-bmc-underlay` table that deploy added,
+while preserving values that existed before the task.
 
 Cleanup is best effort across phases. A missing Kubernetes connection does not
 prevent network withdrawal or VM destruction, and an earlier cleanup failure

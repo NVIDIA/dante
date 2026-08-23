@@ -21,6 +21,8 @@ type Listener struct {
 	fd int
 }
 
+const listenerPollMilliseconds = 100
+
 type Connection struct {
 	mu      sync.Mutex
 	fd      int
@@ -34,7 +36,7 @@ type Conn interface {
 }
 
 func Listen(port uint32) (*Listener, error) {
-	fd, err := unix.Socket(unix.AF_VSOCK, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	fd, err := unix.Socket(unix.AF_VSOCK, unix.SOCK_STREAM|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, 0)
 	if err != nil {
 		return nil, listenerError("BMC power listener socket cannot be opened", port, err)
 	}
@@ -49,25 +51,45 @@ func Listen(port uint32) (*Listener, error) {
 }
 
 func (l *Listener) Accept() (Conn, error) {
-	l.mu.Lock()
-	fd := l.fd
-	l.mu.Unlock()
-	if fd < 0 {
-		return nil, io.ErrClosedPipe
-	}
-	accepted, address, err := unix.Accept4(fd, unix.SOCK_CLOEXEC)
-	if err != nil {
-		if errors.Is(err, unix.EBADF) || errors.Is(err, unix.EINVAL) {
+	for {
+		l.mu.Lock()
+		fd := l.fd
+		l.mu.Unlock()
+		if fd < 0 {
 			return nil, io.ErrClosedPipe
 		}
-		return nil, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "BMC power listener cannot accept a guest connection", Cause: err}
+		ready := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+		count, err := unix.Poll(ready, listenerPollMilliseconds)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			return nil, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "BMC power listener readiness cannot be checked", Cause: err}
+		}
+		if count == 0 {
+			continue
+		}
+
+		l.mu.Lock()
+		if l.fd != fd {
+			l.mu.Unlock()
+			return nil, io.ErrClosedPipe
+		}
+		accepted, address, err := unix.Accept4(fd, unix.SOCK_CLOEXEC)
+		l.mu.Unlock()
+		if errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EWOULDBLOCK) || errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			return nil, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "BMC power listener cannot accept a guest connection", Cause: err}
+		}
+		peer, ok := address.(*unix.SockaddrVM)
+		if !ok {
+			closeErr := unix.Close(accepted)
+			return nil, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "BMC power peer identity violated the transport contract", Cause: errors.Join(errors.New("accepted address was not AF_VSOCK"), closeErr)}
+		}
+		return &Connection{fd: accepted, peerCID: peer.CID}, nil
 	}
-	peer, ok := address.(*unix.SockaddrVM)
-	if !ok {
-		closeErr := unix.Close(accepted)
-		return nil, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "BMC power peer identity violated the transport contract", Cause: errors.Join(errors.New("accepted address was not AF_VSOCK"), closeErr)}
-	}
-	return &Connection{fd: accepted, peerCID: peer.CID}, nil
 }
 
 func (l *Listener) Close() error {
@@ -78,7 +100,15 @@ func (l *Listener) Close() error {
 	}
 	fd := l.fd
 	l.fd = -1
-	if err := unix.Close(fd); err != nil && !errors.Is(err, unix.EBADF) {
+	shutdownErr := unix.Shutdown(fd, unix.SHUT_RDWR)
+	if errors.Is(shutdownErr, unix.ENOTCONN) || errors.Is(shutdownErr, unix.EINVAL) || errors.Is(shutdownErr, unix.EBADF) {
+		shutdownErr = nil
+	}
+	closeErr := unix.Close(fd)
+	if errors.Is(closeErr, unix.EBADF) {
+		closeErr = nil
+	}
+	if err := errors.Join(shutdownErr, closeErr); err != nil {
 		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "BMC power listener cannot be closed", Cause: err}
 	}
 	return nil

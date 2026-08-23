@@ -84,6 +84,11 @@ fi
 VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/export-networks.sh"
 
 if ! "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" get crd network-attachment-definitions.k8s.cni.cncf.io >/dev/null 2>&1; then
+  community_repos=$(sudo_cmd microk8s addons repo list)
+  if ! printf '%s\n' "$community_repos" | awk 'NR > 1 && $1 == "community" { found=1 } END { exit !found }'; then
+    sudo_cmd microk8s enable community
+    touch "$phase_dir/multus-community-installed"
+  fi
   sudo_cmd microk8s enable multus
   touch "$phase_dir/multus-installed"
 fi

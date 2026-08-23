@@ -40,6 +40,12 @@ func (osProcess) Alive(pidFile string) (bool, error) {
 func (osProcess) Wait(ctx context.Context, pidFile string) error {
 	pid, err := readPID(pidFile)
 	if err != nil {
+		// QEMU removes its PID file while exiting. The control command may
+		// complete just before that removal, so a missing file here means the
+		// requested stop has already finished successfully.
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		return err
 	}
 	ticker := time.NewTicker(100 * time.Millisecond)

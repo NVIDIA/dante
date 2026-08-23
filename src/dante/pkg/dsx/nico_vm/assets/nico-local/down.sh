@@ -11,6 +11,7 @@ STATE_DIR=${VM_STATE_DIR:-$repo_root/.state}
 phase_dir=${NICO_VM_PHASE_DIR:-$STATE_DIR/dante-phases}
 snapshot_dir=${NICO_VM_SNAPSHOT_DIR:-$phase_dir/nico-attachment-snapshot}
 cleanup_failed=0
+multus_cleanup_failed=0
 
 case "$snapshot_dir" in
   /*/nico-attachment-snapshot) ;;
@@ -55,10 +56,21 @@ if [ -f "$phase_dir/multus-installed" ]; then
   else
     echo "warning: failed to disable the DANTE-installed Multus addon; continuing cleanup" >&2
     cleanup_failed=1
+    multus_cleanup_failed=1
+  fi
+fi
+if [ -f "$phase_dir/multus-community-installed" ]; then
+  if [ "$multus_cleanup_failed" -ne 0 ]; then
+    echo "warning: retaining the DANTE-enabled MicroK8s community addon repository so Multus cleanup can be retried" >&2
+  elif sudo_cmd microk8s disable community; then
+    rm -f "$phase_dir/multus-community-installed"
+  else
+    echo "warning: failed to remove the DANTE-enabled MicroK8s community addon repository; continuing cleanup" >&2
+    cleanup_failed=1
   fi
 fi
 if [ -x "$VM_BIN" ]; then
-  if ! "$VM_BIN" --state-dir "$STATE_DIR" stack down --force -f "$example_dir/vm.yaml"; then
+  if ! "$VM_BIN" --state-dir "$STATE_DIR" stack down --force --remove-orphans -f "$example_dir/vm.yaml"; then
     echo "warning: failed to destroy the NICo VM stack" >&2
     cleanup_failed=1
   fi

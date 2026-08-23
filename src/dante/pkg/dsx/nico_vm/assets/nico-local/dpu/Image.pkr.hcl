@@ -41,14 +41,23 @@ variable "nico_forge_root_ca" {
   default = "../../../../infra-controller-dante-lab/dev/certs/forge_developer_local_only_root_cert_pem"
 }
 
+variable "nico_local_arm_accelerator" {
+  type    = string
+  default = "kvm"
+  validation {
+    condition     = contains(["kvm", "tcg"], var.nico_local_arm_accelerator)
+    error_message = "The nico_local_arm_accelerator value must be kvm or tcg."
+  }
+}
+
 source "qemu" "dpu" {
   iso_url              = "https://cloud-images.ubuntu.com/releases/resolute/release/ubuntu-26.04-server-cloudimg-arm64.img"
   iso_checksum         = "sha256:3e113fdd41f39e13729375173bb2ae793f87dc6db4294e5251ff2476971788ba"
   disk_image           = true
   qemu_binary          = "qemu-system-aarch64"
-  accelerator          = "tcg"
+  accelerator          = var.nico_local_arm_accelerator
   machine_type         = "virt"
-  cpu_model            = "max"
+  cpu_model            = var.nico_local_arm_accelerator == "kvm" ? "host" : "max"
   efi_firmware_code    = "/usr/share/AAVMF/AAVMF_CODE.fd"
   efi_firmware_vars    = "/usr/share/AAVMF/AAVMF_VARS.fd"
   efi_drop_efivars     = true

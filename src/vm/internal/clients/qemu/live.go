@@ -48,6 +48,8 @@ type Live struct {
 	Warn       func(error)
 }
 
+const transientStartAttempts = 3
+
 var _ Client = (*Live)(nil)
 
 func NewLive(runtimeDir string) *Live {
@@ -92,10 +94,11 @@ func (c *Live) Start(ctx context.Context, request StartRequest) (_ Runtime, retu
 			runtime.MaxNICSlots = 8
 		}
 	}
-	for _, stale := range []struct {
+	staleArtifacts := []struct {
 		artifact string
 		name     string
-	}{{"PID file", "qemu.pid"}, {"QMP socket", "qmp.sock"}, {"QEMU log", "qemu.log"}, {"serial console log", "serial.log"}} {
+	}{{"PID file", "qemu.pid"}, {"QMP socket", "qmp.sock"}, {"QEMU log", "qemu.log"}, {"serial console log", "serial.log"}}
+	for _, stale := range staleArtifacts {
 		if err := removeRuntimeArtifact(directory, directoryPath, stale.name, stale.artifact); err != nil {
 			return Runtime{}, err
 		}
@@ -147,11 +150,44 @@ func (c *Live) Start(ctx context.Context, request StartRequest) (_ Runtime, retu
 	if process == nil {
 		process = osProcess{}
 	}
+	run := func() error {
+		for attempt := 1; attempt <= transientStartAttempts; attempt++ {
+			runErr := runner.Run(ctx, executable, files, arguments...)
+			if runErr == nil {
+				return nil
+			}
+			alive, observeErr := process.Alive(runtime.PIDFile)
+			if observeErr != nil {
+				return errors.Join(runErr, observeErr)
+			}
+			if alive {
+				return nil
+			}
+			if attempt == transientStartAttempts || !transientARMKVMProbeFailure(runtime.LogPath) {
+				return runErr
+			}
+			log.Printf("vm: warning: transient ARM KVM SVE probe failed; retrying QEMU start (%d/%d)", attempt+1, transientStartAttempts)
+			for _, stale := range staleArtifacts {
+				if err := removeRuntimeArtifact(directory, directoryPath, stale.name, stale.artifact); err != nil {
+					return errors.Join(runErr, err)
+				}
+			}
+			delay := time.Duration(attempt) * 250 * time.Millisecond
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return errors.Join(runErr, ctx.Err())
+			case <-timer.C:
+			}
+		}
+		return nil
+	}
 	startError := func(cause error) error {
 		return &StartError{Executable: executable, LogPath: runtime.LogPath, Missing: errors.Is(cause, exec.ErrNotFound) || errors.Is(cause, os.ErrNotExist), Cause: cause}
 	}
 	if !request.WaitForCloudInit || runtime.SerialPath == "" {
-		if err := runner.Run(ctx, executable, files, arguments...); err != nil {
+		if err := run(); err != nil {
 			alive, observeErr := process.Alive(runtime.PIDFile)
 			if observeErr != nil {
 				return Runtime{}, startError(errors.Join(err, observeErr))
@@ -164,7 +200,7 @@ func (c *Live) Start(ctx context.Context, request StartRequest) (_ Runtime, retu
 		return runtime, nil
 	}
 	runErr := make(chan error, 1)
-	go func() { runErr <- runner.Run(ctx, executable, files, arguments...) }()
+	go func() { runErr <- run() }()
 	var runResult <-chan error = runErr
 	serialReady, runnerDone := false, false
 	ticker := time.NewTicker(10 * time.Millisecond)
@@ -196,6 +232,14 @@ func (c *Live) Start(ctx context.Context, request StartRequest) (_ Runtime, retu
 		case <-ticker.C:
 		}
 	}
+}
+
+func transientARMKVMProbeFailure(logPath string) bool {
+	contents, err := os.ReadFile(logPath)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(string(contents)), "failed to create scratch vcpu with sve enabled")
 }
 
 func probeKVM() (returnErr error) {

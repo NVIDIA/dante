@@ -258,49 +258,7 @@ printf 'DANTE_NICO_VM_VERSION=%%s\n' "${vm_version}"
 			RuntimeUserID:    runtimeUID,
 		}, fmt.Errorf("validate vm user runtime daemon support: %w", err)
 	}
-	policyScript := fmt.Sprintf(`
-vm_binary=%s
-runtime_uid=%d
-profile_name="dante-nico-vm-${runtime_uid}"
-profile_path="/etc/apparmor.d/${profile_name}"
-rule_path="/etc/udev/rules.d/70-dante-nico-vm-uaccess-${runtime_uid}.rules"
-sudo_cmd() {
-  if [ -n "${SUDO_PASSWORD:-}" ]; then
-    printf '%%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
-  else
-    sudo -n -- "$@"
-  fi
-}
-escaped_binary="$(printf '%%s' "${vm_binary}" | sed -e 's/[\\&|\"]/\\&/g')"
-profile_file="$(mktemp)"
-rule_file="$(mktemp)"
-trap 'rm -f "${profile_file}" "${rule_file}"' EXIT
-cat >"${profile_file}" <<EOF
-abi <abi/4.0>,
-include <tunables/global>
-
-profile ${profile_name} "${escaped_binary}" flags=(unconfined) {
-  userns,
-}
-EOF
-cat >"${rule_file}" <<EOF
-ACTION=="add|change", SUBSYSTEM=="misc", KERNEL=="kvm", TAG+="uaccess", RUN+="/usr/bin/setfacl -m u:${runtime_uid}:rw \$env{DEVNAME}"
-ACTION=="add|change", SUBSYSTEM=="misc", KERNEL=="vhost-vsock", TAG+="uaccess", RUN+="/usr/bin/setfacl -m u:${runtime_uid}:rw \$env{DEVNAME}"
-EOF
-sudo_cmd install -m 0644 "${profile_file}" "${profile_path}"
-sudo_cmd apparmor_parser -r "${profile_path}"
-sudo_cmd install -m 0644 "${rule_file}" "${rule_path}"
-sudo_cmd udevadm control --reload-rules
-sudo_cmd modprobe vhost_vsock
-for device in /dev/kvm /dev/vhost-vsock; do
-  [ -e "${device}" ] || continue
-  sudo_cmd setfacl -m "u:${runtime_uid}:rw" "${device}"
-  device_path="$(udevadm info --query=path --name="${device}" 2>/dev/null || true)"
-  if [ -n "${device_path}" ] && [ -e "/sys${device_path}" ]; then
-    sudo_cmd udevadm trigger --action=change --settle "/sys${device_path}"
-  fi
-done
-`, shellQuote(vmBinaryPath), runtimeUID)
+	policyScript := configureHostPolicyRemoteScript(vmBinaryPath, runtimeUID)
 	if _, err := c.runWithEnv(policyScript, map[string]string{"SUDO_PASSWORD": req.SudoPassword}); err != nil {
 		return InstallResult{}, fmt.Errorf("configure NICo VM host policy: %w", err)
 	}
@@ -351,6 +309,55 @@ done
 		return InstallResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinaryPath, VMBinarySource: binarySource, VMBinarySHA256: binarySHA256, VMVersion: vmVersion, RuntimeUserID: runtimeUID, DaemonInstalled: true, DoctorOutput: doctorOutput}, fmt.Errorf("validate NICo VM host with vm doctor: %w", err)
 	}
 	return InstallResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinaryPath, VMBinarySource: binarySource, VMBinarySHA256: binarySHA256, VMVersion: vmVersion, RuntimeUserID: runtimeUID, DaemonInstalled: true, DoctorOutput: doctorOutput, Ready: true}, nil
+}
+
+func configureHostPolicyRemoteScript(vmBinaryPath string, runtimeUID int) string {
+	return fmt.Sprintf(`
+vm_binary=%s
+runtime_uid=%d
+profile_name="dante-nico-vm-${runtime_uid}"
+profile_path="/etc/apparmor.d/${profile_name}"
+legacy_rule_path="/etc/udev/rules.d/70-dante-nico-vm-uaccess-${runtime_uid}.rules"
+rule_path="/etc/udev/rules.d/99-dante-nico-vm-uaccess-${runtime_uid}.rules"
+sudo_cmd() {
+  if [ -n "${SUDO_PASSWORD:-}" ]; then
+    printf '%%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
+  else
+    sudo -n -- "$@"
+  fi
+}
+escaped_binary="$(printf '%%s' "${vm_binary}" | sed -e 's/[\\&|\"]/\\&/g')"
+profile_file="$(mktemp)"
+rule_file="$(mktemp)"
+trap 'rm -f "${profile_file}" "${rule_file}"' EXIT
+cat >"${profile_file}" <<EOF
+abi <abi/4.0>,
+include <tunables/global>
+
+profile ${profile_name} "${escaped_binary}" flags=(unconfined) {
+  userns,
+}
+EOF
+cat >"${rule_file}" <<EOF
+ACTION=="add|change", SUBSYSTEM=="misc", KERNEL=="kvm", RUN+="/usr/bin/setfacl -m u:${runtime_uid}:rw \$env{DEVNAME}"
+ACTION=="add|change", SUBSYSTEM=="misc", KERNEL=="vhost-vsock", RUN+="/usr/bin/setfacl -m u:${runtime_uid}:rw \$env{DEVNAME}"
+EOF
+sudo_cmd install -m 0644 "${profile_file}" "${profile_path}"
+sudo_cmd apparmor_parser -r "${profile_path}"
+sudo_cmd rm -f -- "${legacy_rule_path}"
+sudo_cmd install -m 0644 "${rule_file}" "${rule_path}"
+sudo_cmd udevadm control --reload-rules
+sudo_cmd modprobe vhost_vsock
+for device in /dev/kvm /dev/vhost-vsock; do
+  [ -e "${device}" ] || continue
+  device_path="$(udevadm info --query=path --name="${device}" 2>/dev/null || true)"
+  if [ -n "${device_path}" ] && [ -e "/sys${device_path}" ]; then
+    sudo_cmd udevadm trigger --action=change --settle "/sys${device_path}"
+  fi
+  sudo_cmd udevadm settle
+  sudo_cmd setfacl -m "u:${runtime_uid}:rw" "${device}"
+done
+`, shellQuote(vmBinaryPath), runtimeUID)
 }
 
 func validateVMDaemonSetupRemoteScript(vmBinary string) string {
@@ -606,6 +613,7 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 		"NICO_VM_PHASE_DIR":                   path.Join(stateDirectory, "dante-phases"),
 		"NICO_VM_SNAPSHOT_DIR":                path.Join(stateDirectory, "dante-phases", "nico-attachment-snapshot"),
 		"NICO_LOCAL_MKOSI_CACHE":              path.Join(stateDirectory, "mkosi-cache"),
+		"NICO_LOCAL_CARGO_HOME":               path.Join(stateDirectory, "cargo-home"),
 		"SUDO_PASSWORD":                       req.SudoPassword,
 		"NICO_LOCAL_BMC_IMAGE":                req.BMCImage,
 		"NICO_LOCAL_SKIP_BMC_BUILD":           strconv.FormatBool(strings.TrimSpace(req.BMCImage) != ""),
@@ -635,8 +643,14 @@ install -d -m 0755 "${NICO_VM_PHASE_DIR}"
 test -x "${VM_BIN}" || { echo "workspace-local vm binary is unavailable: ${VM_BIN}" >&2; exit 1; }
 [ "$(uname -s)" = Linux ] || { echo "NICo VM deployment requires Linux" >&2; exit 1; }
 case "$(uname -m)" in
-  x86_64|amd64) export PKR_VAR_nico_local_x86_accelerator=kvm ;;
-  aarch64|arm64) export PKR_VAR_nico_local_x86_accelerator=tcg ;;
+  x86_64|amd64)
+    export PKR_VAR_nico_local_x86_accelerator=kvm
+    export PKR_VAR_nico_local_arm_accelerator=tcg
+    ;;
+  aarch64|arm64)
+    export PKR_VAR_nico_local_x86_accelerator=tcg
+    export PKR_VAR_nico_local_arm_accelerator=kvm
+    ;;
   *) echo "NICo VM deployment requires Linux amd64 or arm64" >&2; exit 1 ;;
 esac
 test -x "${KUBECTL_BIN}" || { echo "kubectl is unavailable: ${KUBECTL_BIN}" >&2; exit 1; }
@@ -783,12 +797,13 @@ sudo_cmd() {
 }
 %s
 profile_path="/etc/apparmor.d/dante-nico-vm-${runtime_uid}"
-rule_path="/etc/udev/rules.d/70-dante-nico-vm-uaccess-${runtime_uid}.rules"
+legacy_rule_path="/etc/udev/rules.d/70-dante-nico-vm-uaccess-${runtime_uid}.rules"
+rule_path="/etc/udev/rules.d/99-dante-nico-vm-uaccess-${runtime_uid}.rules"
 if [ -f "${profile_path}" ]; then
   sudo_cmd apparmor_parser -R "${profile_path}" >/dev/null 2>&1 || true
   sudo_cmd rm -f -- "${profile_path}"
 fi
-sudo_cmd rm -f -- "${rule_path}"
+sudo_cmd rm -f -- "${legacy_rule_path}" "${rule_path}"
 sudo_cmd udevadm control --reload-rules >/dev/null 2>&1 || true
 for device in /dev/kvm /dev/vhost-vsock; do
   [ -e "${device}" ] || continue
@@ -816,21 +831,6 @@ if [ -e "${package_marker}" ] || [ -L "${package_marker}" ]; then
     packages_to_remove+=("${package_name}")
   done <"${package_marker}"
   if [ "${#packages_to_remove[@]}" -gt 0 ]; then
-    removal_plan="$(LC_ALL=C apt-get -s remove -y -- "${packages_to_remove[@]}")"
-    while IFS= read -r planned_package; do
-      [ -n "${planned_package}" ] || continue
-      package_owned=false
-      for owned_package in "${packages_to_remove[@]}"; do
-        if [ "${planned_package}" = "${owned_package}" ]; then
-          package_owned=true
-          break
-        fi
-      done
-      [ "${package_owned}" = true ] || {
-        echo "refusing apt removal plan containing a non-DANTE package: ${planned_package}" >&2
-        exit 1
-      }
-    done < <(printf '%%s\n' "${removal_plan}" | awk '$1 == "Remv" { print $2 }')
     sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get remove -y -- "${packages_to_remove[@]}"
   else
     echo "no apt packages were introduced by DANTE; leaving host packages unchanged"

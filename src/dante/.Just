@@ -4,7 +4,7 @@
 # Define a variable for the output binary name
 export OVAS_BINARY := "dante"
 
-export DANTE_IMAGE_TAG := env('DANTE_IMAGE_TAG', `git rev-parse --short=8 HEAD || echo 'unknown'`)
+export DANTE_IMAGE_TAG := env('DANTE_IMAGE_TAG', `[ -e .git ] && git rev-parse --short=8 HEAD || echo 'unknown'`)
 export DANTE_IMAGE_NAME := env('DANTE_IMAGE_NAME', "dante")
 export DANTE_IMAGE_FULL := DANTE_IMAGE_NAME + ":" + DANTE_IMAGE_TAG
 

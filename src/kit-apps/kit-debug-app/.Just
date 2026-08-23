@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 export DANTE_KIT_APP_DOCKER_NAME := env('DANTE_KIT_APP_DOCKER_NAME', "dante-kit-app")
-export DANTE_KIT_APP_GIT_TAG := env('DANTE_KIT_APP_GIT_TAG', `git rev-parse --short=8 HEAD || echo 'unknown'`)
+export DANTE_KIT_APP_GIT_TAG := env('DANTE_KIT_APP_GIT_TAG', `[ -e .git ] && git rev-parse --short=8 HEAD || echo 'unknown'`)
 export DANTE_KIT_APP_HUMAN_TAG := env('DANTE_KIT_APP_HUMAN_TAG', "107.3.0")
 
 # Builds the kit-debug-app locally.

@@ -25,13 +25,21 @@ kube() {
 
 ready_pod() {
   deployment=$1
-  kube get pods -n nico-system -l "app.kubernetes.io/name=$deployment" -o json |
-    jq -er '
+  if ! pod=$(kube get pods -n nico-system -l "app.kubernetes.io/name=$deployment" -o json |
+    jq -r '
       [.items[] |
         select(.status.phase == "Running") |
         select(any(.status.conditions[]?; .type == "Ready" and .status == "True"))
-      ] | sort_by(.metadata.creationTimestamp) | last | .metadata.name
-    '
+      ] | sort_by(.metadata.creationTimestamp) | last | .metadata.name // empty
+    '); then
+    echo "failed to inspect pods for deployment $deployment" >&2
+    return 1
+  fi
+  if [ -z "$pod" ]; then
+    echo "required deployment $deployment has no Ready pod after rollout" >&2
+    return 1
+  fi
+  printf '%s\n' "$pod"
 }
 
 kube get crd network-attachment-definitions.k8s.cni.cncf.io >/dev/null 2>&1 || {
@@ -81,19 +89,11 @@ if [ ! -f "$SNAPSHOT_DIR/.complete" ]; then
   touch "$SNAPSHOT_DIR/.complete"
 fi
 
-site_config=$(kube get configmap nico-api-site-config-files -n nico-system \
-  -o jsonpath='{.data.nico-api-site-config\.toml}')
-printf '%s\n' "$site_config" | grep -F 'prefix = "192.168.50.0/24"' >/dev/null || {
-  echo "NICo site config is missing the 192.168.50.0/24 BMC underlay; see README.md" >&2
-  exit 1
-}
-printf '%s\n' "$site_config" | grep -F 'allow_insecure_discovery = true' >/dev/null || {
-  echo "NICo site config must enable insecure discovery for the local mock BMC certificates; see README.md" >&2
-  exit 1
-}
-
 # These are top-level TOML keys. Insert them immediately before the first table
-# in both compatibility copies rather than appending them inside a table.
+# in both compatibility copies rather than appending them inside a table. The
+# BMC underlay is test-only NICo VM topology and is appended as its own table
+# only when the site does not already declare that prefix. The complete
+# ConfigMap was snapshotted above, so detach restores the user's original site.
 kube get configmap nico-api-site-config-files -n nico-system -o json |
   jq --arg x86_pxe_boot_url "$X86_PXE_BOOT_URL" --arg arm_pxe_boot_url "$ARM_PXE_BOOT_URL" '
     def set_top_level($name; $value):
@@ -108,13 +108,28 @@ kube get configmap nico-api-site-config-files -n nico-system -o json |
       else
         sub("(?m)^\\["; $name + " = " + ($value | tostring) + "\n\n[")
       end;
+    def ensure_bmc_underlay:
+      if test("(?m)^prefix[[:space:]]*=[[:space:]]*\"192\\.168\\.50\\.0/24\"[[:space:]]*(#.*)?$") then .
+      elif test("(?m)^\\[networks\\.nico-local-bmc-underlay\\][[:space:]]*(#.*)?$") then
+        error("NICo site config already defines networks.nico-local-bmc-underlay with a different prefix")
+      else
+        rtrimstr("\n") +
+        "\n\n[networks.nico-local-bmc-underlay]\n" +
+        "type = \"underlay\"\n" +
+        "prefix = \"192.168.50.0/24\"\n" +
+        "gateway = \"192.168.50.1\"\n" +
+        "mtu = 1500\n" +
+        "reserve_first = 5\n"
+      end;
     .data |= with_entries(
       if (.key | endswith("site-config.toml")) then
         .value |= (
+          set_top_level_bool("allow_insecure_discovery"; true) |
           set_top_level("x86_pxe_boot_url_override"; $x86_pxe_boot_url) |
           set_top_level("arm_pxe_boot_url_override"; $arm_pxe_boot_url) |
           set_top_level("initial_dpu_agent_upgrade_policy"; "off") |
-          set_top_level_bool("tpm_required"; false)
+          set_top_level_bool("tpm_required"; false) |
+          ensure_bmc_underlay
         )
       else . end
     )

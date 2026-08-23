@@ -12,13 +12,13 @@ set -eu
 source_dir=$(CDPATH= cd -- "$1" && pwd)
 builder_image=${NICO_ARM64_BUILDER_IMAGE:-build-artifacts-container-cross-aarch64:latest}
 target_dir=$source_dir/target-arm64-local
-cargo_home=${CARGO_HOME:-$HOME/.cargo}
+cargo_home=${NICO_LOCAL_CARGO_HOME:-$target_dir/cargo-home}
 
 docker build "$source_dir/dev/docker" \
   --file "$source_dir/dev/docker/Dockerfile.build-artifacts-container-cross-aarch64" \
   --tag "$builder_image"
 
-mkdir -p "$target_dir"
+mkdir -p "$target_dir" "$cargo_home"
 docker run --rm \
   --volume "$source_dir:/carbide" \
   --user "$(id -u):$(id -g)" \

@@ -30,7 +30,8 @@ embedded in DANTE, then performs these mandatory phases:
 5. Build ARM64 PXE artifacts and run `vm stack up` for three hosts, three DPUs,
    three host BMCs, and three DPU BMCs.
 6. Export five VM networks to host bridges.
-7. Enable the MicroK8s Multus addon when it is not already present.
+7. Enable the MicroK8s community addon repository when needed, then enable the
+   Multus addon when it is not already present.
 8. Attach NICo DHCP, BMC proxy, PXE, API, and relay workloads to the exported
    BMC-admin and fabric networks.
 9. Verify all 12 VMs, five exported networks, native daemon BMC power control,
@@ -38,8 +39,13 @@ embedded in DANTE, then performs these mandatory phases:
 
 Before changing NICo, the task snapshots every ConfigMap, Deployment, and
 NetworkAttachmentDefinition it owns or patches. `destroy-nico-vms` uses that
-snapshot to restore the pre-deploy state exactly. Multus is disabled on destroy
-only when this task enabled it.
+snapshot to restore the pre-deploy state exactly. Multus and the community
+addon repository are disabled on destroy only when this task enabled them.
+After taking the snapshot, deploy enables NICo's test-only insecure discovery
+mode and adds the `networks.nico-local-bmc-underlay` site network at
+`192.168.50.0/24` when that prefix is absent. An existing underlay with that
+prefix is retained; a conflicting table with the DANTE-owned name is rejected
+instead of overwritten.
 
 The Ubuntu VM host and the single-node MicroK8s NICo host must be the same SSH
 target for this initial implementation because Multus consumes host-local
@@ -65,8 +71,8 @@ registry, and Kubernetes resource names permit one NICo VM lab per SSH host.
 | `dpu_agent_image` | string | Embedded script default | No | Existing ARM64 NICo DPU agent image consumed by DPU VMs. Setting it skips the local agent image build. |
 | `dhcp_server_image` | string | Embedded script default | No | Existing ARM64 NICo DHCP server image consumed inside the DPU VMs. Setting it skips the local DHCP image build. |
 | `pxe_artifact_image` | string | Embedded script default | No | Destination image built from the current DPU disk and injected into NICo PXE. |
-| `pxe_builder_base_image` | string | Embedded script default | No | PXE builder base image. |
-| `pxe_artifact_base_image` | string | Embedded script default | No | Generated PXE artifact base image. |
+| `pxe_builder_base_image` | string | Native Debian Trixie image | No | PXE builder base image. The multi-architecture default runs natively and supplies the recent systemd tooling mkosi requires without QEMU user emulation. |
+| `pxe_artifact_base_image` | string | Pinned NICo Core image | No | Base for the generated amd64 PXE artifact image. This remains independent from the native-architecture builder base. |
 | `core_image` | string | Embedded script default | No | NICo Core image copied into the DPU agent image. |
 | `runtime_image` | string | Embedded script default | No | Runtime base image for the DPU agent image. |
 | `sudo_password` | string | `ssh.password` | No | Password used for Multus and host bridge changes. Passwordless sudo is used when empty. |

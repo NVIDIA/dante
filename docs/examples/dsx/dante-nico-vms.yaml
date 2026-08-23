@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 global:
-  environment: nico-vm
+  environment: noop
   exec_mode: standard
   block_on_exit: always
   visualizer:

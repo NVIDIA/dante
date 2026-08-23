@@ -26,6 +26,7 @@ networks:
 vms:
   nico-local-host-1:
     image: nico-local/node
+    arch: x86_64
     nic_model: virtio-net-pci,romfile=/usr/lib/ipxe/qemu/compat-256k-efi-virtio.rom
     firmware: /usr/share/ovmf/OVMF.fd
     nics:
@@ -110,6 +111,7 @@ vms:
 
   nico-local-host-bmc-1:
     image: nico-local/bmc
+    arch: x86_64
     power_target: nico-local-host-1
     nics:
       - network: bmc-admin
@@ -132,6 +134,7 @@ vms:
 
   nico-local-dpu-bmc-1:
     image: nico-local/bmc
+    arch: x86_64
     power_target: nico-local-dpu-1
     nics:
       - network: bmc-admin
@@ -154,6 +157,7 @@ vms:
 
   nico-local-host-2:
     image: nico-local/node
+    arch: x86_64
     nic_model: virtio-net-pci,romfile=/usr/lib/ipxe/qemu/compat-256k-efi-virtio.rom
     firmware: /usr/share/ovmf/OVMF.fd
     nics:
@@ -238,6 +242,7 @@ vms:
 
   nico-local-host-bmc-2:
     image: nico-local/bmc
+    arch: x86_64
     power_target: nico-local-host-2
     nics:
       - network: bmc-admin
@@ -260,6 +265,7 @@ vms:
 
   nico-local-dpu-bmc-2:
     image: nico-local/bmc
+    arch: x86_64
     power_target: nico-local-dpu-2
     nics:
       - network: bmc-admin
@@ -282,6 +288,7 @@ vms:
 
   nico-local-host-3:
     image: nico-local/node
+    arch: x86_64
     nic_model: virtio-net-pci,romfile=/usr/lib/ipxe/qemu/compat-256k-efi-virtio.rom
     firmware: /usr/share/ovmf/OVMF.fd
     nics:
@@ -366,6 +373,7 @@ vms:
 
   nico-local-host-bmc-3:
     image: nico-local/bmc
+    arch: x86_64
     power_target: nico-local-host-3
     nics:
       - network: bmc-admin
@@ -388,6 +396,7 @@ vms:
 
   nico-local-dpu-bmc-3:
     image: nico-local/bmc
+    arch: x86_64
     power_target: nico-local-dpu-3
     nics:
       - network: bmc-admin

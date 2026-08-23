@@ -13,8 +13,8 @@ type Config struct {
 	DPUAgentImage        string `yaml:"dpu_agent_image" helptext:"ARM64 NICo DPU agent image consumed by DPU VMs; the embedded builder default is used when empty"`
 	DHCPServerImage      string `yaml:"dhcp_server_image" helptext:"ARM64 NICo DHCP server image consumed by DPU VMs; the embedded builder default is used when empty"`
 	PXEArtifactImage     string `yaml:"pxe_artifact_image" helptext:"PXE artifact image injected into nico-pxe; the embedded builder default is used when empty"`
-	PXEBuilderBaseImage  string `yaml:"pxe_builder_base_image" helptext:"Base image used to prepare the PXE build container"`
-	PXEArtifactBaseImage string `yaml:"pxe_artifact_base_image" helptext:"Base image used for the generated PXE artifact image"`
+	PXEBuilderBaseImage  string `yaml:"pxe_builder_base_image" helptext:"Base image used to prepare the native-architecture PXE build container"`
+	PXEArtifactBaseImage string `yaml:"pxe_artifact_base_image" helptext:"Base image used for the generated amd64 PXE artifact image"`
 	CoreImage            string `yaml:"core_image" helptext:"NICo Core image copied into the DPU agent image"`
 	RuntimeImage         string `yaml:"runtime_image" helptext:"Runtime base image for the DPU agent image"`
 	SudoPassword         string `yaml:"sudo_password" envalias:"NICO_VM_SUDO_PASSWORD" secret:"true" helptext:"Optional sudo password for Multus and host bridge operations; defaults to ssh.password"`

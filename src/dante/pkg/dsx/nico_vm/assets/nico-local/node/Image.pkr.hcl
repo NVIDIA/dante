@@ -26,7 +26,7 @@ variable "nico_local_x86_accelerator" {
   default = "kvm"
   validation {
     condition     = contains(["kvm", "tcg"], var.nico_local_x86_accelerator)
-    error_message = "nico_local_x86_accelerator must be kvm or tcg"
+    error_message = "The nico_local_x86_accelerator value must be kvm or tcg."
   }
 }
 
