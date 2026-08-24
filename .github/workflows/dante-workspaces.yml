@@ -14,12 +14,18 @@
 # checks that every workflow still resolves and completes. The script disables the
 # dry-run action log precisely so it cannot rewrite those committed snapshots.
 #
-# Jobs default to the linux-amd64 label on NVIDIA's shared runner pool. Override
-# it with the runner input to use a GitHub-hosted runner such as ubuntu-latest.
-# If the label ever stops resolving, jobs queue silently instead of failing;
-# check the current label at https://docs.gha-runners.nvidia.com, since the
-# nv-gha-runners fleet sometimes uses labels more specific than a bare
-# architecture.
+# Jobs default to linux-amd64-cpu4, an m7i.xlarge in the nv-cpu-general group of
+# NVIDIA's shared runner fleet. Override it with the runner input; ubuntu-latest
+# gets you a GitHub-hosted runner instead.
+#
+# There is no bare linux-amd64 label. Every label in the fleet carries a size
+# suffix (linux-amd64-cpu4/8/16/32, plus the -gpu-* variants), and asking for a
+# label that does not exist leaves the job queued forever rather than failing it,
+# which is a slow way to discover a typo. The authoritative list lives in
+# nv-gha-runners/enterprise-runner-configuration under docs/runner-groups.md.
+#
+# cpu4 is the smallest CPU runner and is ample here: this is a Go build plus
+# dry-runs that finish in seconds, with no GPU and no special hardware needed.
 #
 # Note that the pull_request trigger builds and then runs PR-authored code on
 # those shared runners. The sibling NVIDIA/NemoClaw repository avoids that by
@@ -52,7 +58,7 @@ on:
         description: "Runner label to execute on. Use ubuntu-latest for a GitHub-hosted runner."
         required: false
         type: string
-        default: linux-amd64
+        default: linux-amd64-cpu4
       workspace:
         description: "Validate only this workspace directory name, for example dsx. Empty validates all."
         required: false
@@ -64,7 +70,7 @@ on:
         description: "Runner label to execute on. Use ubuntu-latest for a GitHub-hosted runner."
         required: false
         type: string
-        default: linux-amd64
+        default: linux-amd64-cpu4
       workspace:
         description: "Validate only this workspace directory name. Empty validates all."
         required: false
@@ -84,7 +90,7 @@ jobs:
   discover:
     # `inputs` is empty for push and pull_request, so the literal is the runner
     # for those events.
-    runs-on: ${{ inputs.runner || 'linux-amd64' }}
+    runs-on: ${{ inputs.runner || 'linux-amd64-cpu4' }}
     timeout-minutes: 10
     outputs:
       workspaces: ${{ steps.discover.outputs.workspaces }}
@@ -131,7 +137,7 @@ jobs:
 
   validate:
     needs: discover
-    runs-on: ${{ inputs.runner || 'linux-amd64' }}
+    runs-on: ${{ inputs.runner || 'linux-amd64-cpu4' }}
     # A passing run takes seconds. This is a backstop for the block_on_exit
     # hazard: if the DANTE_GLOBAL_BLOCKONEXIT override ever regresses, core.Run
     # parks on `select {}` and the job would otherwise burn the 6 hour default.
