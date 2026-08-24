@@ -20,6 +20,7 @@ func TestCanonicalNicoMicrok8sSparkExamples(t *testing.T) {
 		"dante-deploy-nico-microk8s-spark.yaml":  "deploy-nico-microk8s-spark",
 		"dante-destroy-nico-microk8s-spark.yaml": "destroy-nico-microk8s-spark",
 		"dante-nico-microk8s-spark.yaml":         "deploy-and-destroy-nico-microk8s-spark",
+		"dante-nico-vms.yaml":                    "deploy-and-destroy-nico-vms",
 	}
 
 	var nicoYAMLs []string
@@ -35,6 +36,7 @@ func TestCanonicalNicoMicrok8sSparkExamples(t *testing.T) {
 		"dante-deploy-nico-microk8s-spark.yaml",
 		"dante-destroy-nico-microk8s-spark.yaml",
 		"dante-nico-microk8s-spark.yaml",
+		"dante-nico-vms.yaml",
 	})
 
 	for filename, workflow := range expected {
@@ -45,7 +47,34 @@ func TestCanonicalNicoMicrok8sSparkExamples(t *testing.T) {
 		for _, invocation := range conf.Workflows[workflow] {
 			taskNames = append(taskNames, invocation.Name)
 		}
-		if filename != "dante-destroy-nico-microk8s-spark.yaml" {
+		switch filename {
+		case "dante-nico-vms.yaml":
+			assert.Equal(t, conf.Global.BlockOnExit, "always")
+			assert.Assert(t, conf.Global.Visualizer.Enabled != nil && *conf.Global.Visualizer.Enabled)
+			assert.Equal(t, conf.Tasks.InstallNicoVmPrereqs.WorkingDirectory, "/home/ubuntu/nico/vm")
+			assert.Equal(t, conf.Tasks.DeployNicoVms.WorkingDirectory, "/home/ubuntu/nico/vm")
+			assert.Equal(t, conf.Tasks.DestroyNicoVms.WorkingDirectory, "/home/ubuntu/nico/vm")
+			assert.Equal(t, conf.Tasks.UninstallNicoVmPrereqs.WorkingDirectory, "/home/ubuntu/nico/vm")
+			for _, individualWorkflow := range []string{
+				"install-nico-vm-prereqs",
+				"deploy-nico-vms",
+				"destroy-nico-vms",
+				"uninstall-nico-vm-prereqs",
+			} {
+				invocations := conf.Workflows[individualWorkflow]
+				assert.Assert(t, invocations != nil, "%s must define %s", filename, individualWorkflow)
+				assert.Equal(t, len(invocations), 1)
+				assert.Equal(t, invocations[0].Name, individualWorkflow)
+			}
+			assert.DeepEqual(t, taskNames, []string{
+				"install-nico-vm-prereqs",
+				"deploy-nico-vms",
+				"destroy-nico-vms",
+				"uninstall-nico-vm-prereqs",
+			})
+		case "dante-destroy-nico-microk8s-spark.yaml":
+			assert.Equal(t, slices.Index(taskNames, "nico-add-machine-a-tron-instance"), -1)
+		default:
 			assert.Equal(t, conf.Tasks.ExportNicoKubeconfig.OutputPath, "kubeconfig/nico-microk8s-spark.yaml")
 			assert.Assert(t, conf.Tasks.BuildNicoImages.IncludeMachineATron != nil && *conf.Tasks.BuildNicoImages.IncludeMachineATron)
 			assert.Equal(t, conf.Tasks.NicoAddMachineATronInstance.Instances, 10)
@@ -55,10 +84,8 @@ func TestCanonicalNicoMicrok8sSparkExamples(t *testing.T) {
 			populateIndex := slices.Index(taskNames, "populate-mock-aifactory-data")
 			assert.Assert(t, siteAgentIndex >= 0 && machineATronIndex == siteAgentIndex+1, "%s must add machine-a-tron after site-agent", filename)
 			assert.Assert(t, populateIndex == machineATronIndex+1, "%s must populate mock data after machine-a-tron", filename)
-		} else {
-			assert.Equal(t, slices.Index(taskNames, "nico-add-machine-a-tron-instance"), -1)
 		}
-		if filename != "dante-deploy-nico-microk8s-spark.yaml" {
+		if filename != "dante-deploy-nico-microk8s-spark.yaml" && filename != "dante-nico-vms.yaml" {
 			openAPIIndex := slices.Index(taskNames, "destroy-nico-openapi")
 			machineATronDestroyIndex := slices.Index(taskNames, "destroy-nico-machine-a-tron")
 			siteAgentDestroyIndex := slices.Index(taskNames, "destroy-nico-site-agent")

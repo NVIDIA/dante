@@ -101,6 +101,21 @@ func TestRunScriptCaptureWithEnvDryRunRecordsHashOnly(t *testing.T) {
 	assert.Assert(t, !strings.Contains(content, "sudo-secret"))
 }
 
+func TestRunCommandStreamingInputDryRunRecordsHashesOnly(t *testing.T) {
+	recordPath := withSSHDryRunRecord(t)
+
+	output, err := RunCommandStreamingInput(nil, "install -m 0755 /dev/stdin /tmp/tool", []byte("opaque-binary-data"))
+
+	assert.NilError(t, err)
+	assert.Equal(t, string(output), "")
+	content := readFile(t, recordPath)
+	assert.Assert(t, strings.Contains(content, `"action":"ssh stream input"`))
+	assert.Assert(t, strings.Contains(content, `\"command_sha256\"`))
+	assert.Assert(t, strings.Contains(content, `\"input_sha256\"`))
+	assert.Assert(t, !strings.Contains(content, "opaque-binary-data"))
+	assert.Assert(t, !strings.Contains(content, "install -m 0755"))
+}
+
 func TestCombinedOutputDryRunRecordsCommand(t *testing.T) {
 	recordPath := withSSHDryRunRecord(t)
 

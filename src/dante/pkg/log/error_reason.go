@@ -27,13 +27,18 @@ var (
 	explicitReasonPattern   = regexp.MustCompile(`(?i)\berror reason:\s*(.+)$`)
 	failureReasonCandidates = []failureReasonPattern{
 		{re: regexp.MustCompile(`(?i)\b(fatal|panic|traceback|exception|segmentation fault)\b`), score: 900},
-		{re: regexp.MustCompile(`(?i)(timed out|timeout|deadline exceeded|exceeded timeout)`), score: 850},
+		// Require diagnostic separators around timeout phrases so successful
+		// progress such as "Downloaded wait-timeout v0.2.1" is not mistaken
+		// for a timeout failure.
+		{re: regexp.MustCompile(`(?i)(^|[[:space:]:])(timed out|timeout|deadline exceeded|exceeded timeout)([[:space:]:.!]|$)`), score: 850},
 		// Validation scripts often phrase the terminal failure as "did not
 		// answer/reach/report/return" instead of using the literal word
 		// "failed". Score those lines above generic noisy errors so the
 		// operator sees the failed validation gate, not an unrelated log tail.
 		{re: regexp.MustCompile(`(?i)(did not answer|did not respond|did not reach|did not report|did not return)`), score: 840},
 		{re: regexp.MustCompile(`(?i)(permission denied|access denied|operation not permitted|unauthorized|forbidden)`), score: 820},
+		{re: regexp.MustCompile(`(?i)\b(is missing|are missing|required|requires|must enable|must have)\b`), score: 800},
+		{re: regexp.MustCompile(`(?i)(is invalid|invalid value|error when (?:applying|patching))`), score: 780},
 		{re: regexp.MustCompile(`(?i)(no such file|command not found|not found|cannot find|could not locate)`), score: 760},
 		{re: regexp.MustCompile(`(?i)(connection refused|connection reset|network is unreachable|no route to host|i/o timeout|unavailable)`), score: 740},
 		{re: regexp.MustCompile(`(?i)(failed|failure|unable to|cannot|could not|invalid|exited with|exit status|process exited|error)`), score: 700},
@@ -179,6 +184,7 @@ func shouldIgnoreFailureReasonLine(line string) bool {
 		"openShell sandbox list:",
 		"openshell sandbox list:",
 		"live sandbox diagnostics:",
+		"kubectl.kubernetes.io/last-applied-configuration annotation",
 		"npm warn ",
 		"warning!",
 	}

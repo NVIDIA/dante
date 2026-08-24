@@ -1,0 +1,63 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package vmd
+
+import (
+	"errors"
+
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
+)
+
+const (
+	protocolVersion    = 2
+	maximumPacketBytes = 1 << 20
+	ChildEnvironment   = "VM_DAEMON_CHILD"
+)
+
+type request struct {
+	Version     int      `json:"version"`
+	Arguments   []string `json:"arguments"`
+	Directory   string   `json:"directory"`
+	Environment []string `json:"environment"`
+	StateDir    string   `json:"state_directory"`
+}
+
+type response struct {
+	Version  int        `json:"version"`
+	ExitCode int        `json:"exit_code"`
+	Error    *wireError `json:"error,omitempty"`
+}
+
+type wireError struct {
+	Code        diagnostic.Code    `json:"code"`
+	Summary     string             `json:"summary"`
+	Fields      []diagnostic.Field `json:"fields,omitempty"`
+	Hint        string             `json:"hint,omitempty"`
+	SystemError string             `json:"system_error,omitempty"`
+}
+
+func encodeError(err error) *wireError {
+	if err == nil {
+		return nil
+	}
+	if structured := diagnostic.Primary(err); structured != nil {
+		encoded := &wireError{Code: structured.Code, Summary: structured.Summary, Fields: structured.Fields, Hint: structured.Hint}
+		if structured.Hint == "" && structured.Cause != nil && !structured.CauseSensitive {
+			encoded.SystemError = structured.Cause.Error()
+		}
+		return encoded
+	}
+	return &wireError{Code: diagnostic.CodeInternal, Summary: err.Error()}
+}
+
+func (e *wireError) diagnostic() error {
+	if e == nil {
+		return nil
+	}
+	var cause error
+	if e.SystemError != "" {
+		cause = errors.New(e.SystemError)
+	}
+	return &diagnostic.Error{Code: e.Code, Summary: e.Summary, Fields: e.Fields, Hint: e.Hint, Cause: cause}
+}

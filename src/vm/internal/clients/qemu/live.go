@@ -1,0 +1,356 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package qemu
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	gort "runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nvidia/dante/src/vm/internal/subprocess"
+)
+
+type Runner interface {
+	Run(context.Context, string, []*os.File, ...string) error
+}
+
+type Monitor interface {
+	Execute(context.Context, string, string) error
+	HumanMonitorCommand(context.Context, string, string) (string, error)
+}
+
+type NICMonitor interface {
+	AttachNIC(context.Context, string, NIC) error
+}
+
+type Process interface {
+	Alive(string) (bool, error)
+	Wait(context.Context, string) error
+}
+
+type Live struct {
+	RuntimeDir string
+	Runner     Runner
+	Monitor    Monitor
+	Process    Process
+	Now        func() time.Time
+	Stat       func(string) (os.FileInfo, error)
+	KVMProbe   func() error
+	Warn       func(error)
+}
+
+const transientStartAttempts = 3
+
+var _ Client = (*Live)(nil)
+
+func NewLive(runtimeDir string) *Live {
+	return &Live{
+		RuntimeDir: runtimeDir, Runner: execRunner{}, Monitor: newMonitor(), Process: osProcess{}, Now: time.Now,
+		KVMProbe: probeKVM, Warn: warnKVMFallback,
+	}
+}
+
+type execRunner struct{}
+
+func (execRunner) Run(ctx context.Context, name string, files []*os.File, args ...string) error {
+	return subprocess.Run(ctx, subprocess.Spec{Operation: "qemu start", Executable: name, Arguments: args, ExtraFiles: files})
+}
+
+func (c *Live) Start(ctx context.Context, request StartRequest) (_ Runtime, returnErr error) {
+	directory, directoryPath, err := c.openMachineRuntimeDirectory(request.ID)
+	if err != nil {
+		return Runtime{}, err
+	}
+	defer func() {
+		if closeErr := directory.Close(); closeErr != nil && returnErr != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close QEMU runtime directory: %w", closeErr))
+		}
+		// Once QEMU has started, a directory-descriptor close failure cannot
+		// safely turn Start into a failure: callers would tear down state while
+		// the VM is already running.
+	}()
+	now := time.Now
+	if c.Now != nil {
+		now = c.Now
+	}
+	runtime := Runtime{
+		PIDFile: filepath.Join(directoryPath, "qemu.pid"), QMPPath: filepath.Join(directoryPath, "qmp.sock"),
+		LogPath: filepath.Join(directoryPath, "qemu.log"), SerialPath: filepath.Join(directoryPath, "serial.log"),
+		BootID: strconv.FormatInt(now().UTC().UnixNano(), 36),
+	}
+	if SupportsNetworkHotplug(request) {
+		runtime.NetworkTopologyVersion = NetworkTopologyVersion
+		runtime.MaxNICSlots = request.MaxNICSlots
+		if runtime.MaxNICSlots == 0 {
+			runtime.MaxNICSlots = 8
+		}
+	}
+	staleArtifacts := []struct {
+		artifact string
+		name     string
+	}{{"PID file", "qemu.pid"}, {"QMP socket", "qmp.sock"}, {"QEMU log", "qemu.log"}, {"serial console log", "serial.log"}}
+	for _, stale := range staleArtifacts {
+		if err := removeRuntimeArtifact(directory, directoryPath, stale.name, stale.artifact); err != nil {
+			return Runtime{}, err
+		}
+	}
+	if request.GuestAgent {
+		runtime.GuestAgentPath = filepath.Join(directoryPath, "guest-agent.sock")
+		if err := removeRuntimeArtifact(directory, directoryPath, "guest-agent.sock", "guest agent socket"); err != nil {
+			return Runtime{}, err
+		}
+	}
+	kvmAvailable := true
+	probeKVMForRequest, err := usesAutomaticNativeKVM(request, gort.GOARCH)
+	if err != nil {
+		received := request.Architecture
+		if received == "" || strings.EqualFold(strings.TrimSpace(received), "host") {
+			received = gort.GOARCH
+		}
+		return Runtime{}, &ArchitectureError{Architecture: received, Cause: err}
+	}
+	if probeKVMForRequest {
+		probe := c.KVMProbe
+		if probe == nil {
+			probe = probeKVM
+		}
+		if probeErr := probe(); probeErr != nil {
+			warn := c.Warn
+			if warn == nil {
+				warn = warnKVMFallback
+			}
+			warn(probeErr)
+			kvmAvailable = false
+		}
+	}
+	executable, arguments, err := commandForHostKVM(request, runtime, gort.GOARCH, kvmAvailable)
+	if err != nil {
+		return Runtime{}, err
+	}
+	files := make([]*os.File, 0, len(request.NICs))
+	for _, nic := range request.NICs {
+		if nic.File != nil {
+			files = append(files, nic.File)
+		}
+	}
+	runner := c.Runner
+	if runner == nil {
+		runner = execRunner{}
+	}
+	process := c.Process
+	if process == nil {
+		process = osProcess{}
+	}
+	run := func() error {
+		for attempt := 1; attempt <= transientStartAttempts; attempt++ {
+			runErr := runner.Run(ctx, executable, files, arguments...)
+			if runErr == nil {
+				return nil
+			}
+			alive, observeErr := process.Alive(runtime.PIDFile)
+			if observeErr != nil {
+				return errors.Join(runErr, observeErr)
+			}
+			if alive {
+				return nil
+			}
+			if attempt == transientStartAttempts || !transientARMKVMProbeFailure(runtime.LogPath) {
+				return runErr
+			}
+			log.Printf("vm: warning: transient ARM KVM SVE probe failed; retrying QEMU start (%d/%d)", attempt+1, transientStartAttempts)
+			for _, stale := range staleArtifacts {
+				if err := removeRuntimeArtifact(directory, directoryPath, stale.name, stale.artifact); err != nil {
+					return errors.Join(runErr, err)
+				}
+			}
+			delay := time.Duration(attempt) * 250 * time.Millisecond
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return errors.Join(runErr, ctx.Err())
+			case <-timer.C:
+			}
+		}
+		return nil
+	}
+	startError := func(cause error) error {
+		return &StartError{Executable: executable, LogPath: runtime.LogPath, Missing: errors.Is(cause, exec.ErrNotFound) || errors.Is(cause, os.ErrNotExist), Cause: cause}
+	}
+	if !request.WaitForCloudInit || runtime.SerialPath == "" {
+		if err := run(); err != nil {
+			alive, observeErr := process.Alive(runtime.PIDFile)
+			if observeErr != nil {
+				return Runtime{}, startError(errors.Join(err, observeErr))
+			}
+			if alive {
+				return runtime, nil
+			}
+			return Runtime{}, startError(err)
+		}
+		return runtime, nil
+	}
+	runErr := make(chan error, 1)
+	go func() { runErr <- run() }()
+	var runResult <-chan error = runErr
+	serialReady, runnerDone := false, false
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if !serialReady {
+			stat := c.Stat
+			if stat == nil {
+				stat = os.Stat
+			}
+			if _, err := stat(runtime.SerialPath); err == nil {
+				serialReady = true
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return Runtime{}, startError(fmt.Errorf("inspect serial console log: %w", err))
+			}
+		}
+		if serialReady && runnerDone {
+			return runtime, nil
+		}
+		select {
+		case err := <-runResult:
+			runResult = nil
+			if err != nil {
+				return Runtime{}, startError(err)
+			}
+			runnerDone = true
+		case <-ctx.Done():
+			return Runtime{}, startError(ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
+func transientARMKVMProbeFailure(logPath string) bool {
+	contents, err := os.ReadFile(logPath)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(string(contents)), "failed to create scratch vcpu with sve enabled")
+}
+
+func probeKVM() (returnErr error) {
+	device, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
+	if err != nil {
+		return fmt.Errorf("open /dev/kvm: %w", err)
+	}
+	defer func() {
+		if closeErr := device.Close(); closeErr != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close /dev/kvm: %w", closeErr))
+		}
+	}()
+	return nil
+}
+
+func warnKVMFallback(err error) {
+	log.Printf("vm: warning: KVM is unavailable; using QEMU software emulation: %v", err)
+}
+
+func (c *Live) Stop(ctx context.Context, target Target) error {
+	if err := c.control(ctx, target, "request shutdown", "system_powerdown"); err != nil {
+		return err
+	}
+	if err := c.process().Wait(ctx, target.Runtime.PIDFile); err != nil {
+		return &WaitError{Mode: "graceful", PIDFile: target.Runtime.PIDFile, Cause: err}
+	}
+	return nil
+}
+
+func (c *Live) Kill(ctx context.Context, target Target) error {
+	if err := c.control(ctx, target, "force stop", "quit"); err != nil {
+		return err
+	}
+	if err := c.process().Wait(ctx, target.Runtime.PIDFile); err != nil {
+		return &WaitError{Mode: "forced", PIDFile: target.Runtime.PIDFile, Cause: err}
+	}
+	return nil
+}
+
+func (c *Live) Pause(ctx context.Context, target Target) error {
+	return c.control(ctx, target, "freeze", "stop")
+}
+
+func (c *Live) Resume(ctx context.Context, target Target) error {
+	return c.control(ctx, target, "resume", "cont")
+}
+
+func (c *Live) AttachNIC(ctx context.Context, target Target, nic NIC) error {
+	monitor, ok := c.monitor().(NICMonitor)
+	if !ok {
+		return &ControlError{Operation: "attach network interface", Socket: target.Runtime.QMPPath, Cause: errors.New("QMP monitor does not support network attachment")}
+	}
+	if err := monitor.AttachNIC(ctx, target.Runtime.QMPPath, nic); err != nil {
+		return &ControlError{Operation: "attach network interface", Socket: target.Runtime.QMPPath, Cause: err}
+	}
+	return nil
+}
+
+func (c *Live) control(ctx context.Context, target Target, operation, command string) error {
+	if err := c.monitor().Execute(ctx, target.Runtime.QMPPath, command); err != nil {
+		return &ControlError{Operation: operation, Socket: target.Runtime.QMPPath, Cause: err}
+	}
+	return nil
+}
+
+func (c *Live) PublishPort(ctx context.Context, target Target, forward PortForward) error {
+	command := fmt.Sprintf("hostfwd_add egress %s:%s:%d-:%d", forward.Protocol, forward.ListenAddress, forward.HostPort, forward.GuestPort)
+	output, err := c.monitor().HumanMonitorCommand(ctx, target.Runtime.QMPPath, command)
+	if err != nil {
+		return &ControlError{Operation: "publish port", Socket: target.Runtime.QMPPath, Cause: err}
+	}
+	if strings.TrimSpace(output) != "" {
+		return &ForwardError{Operation: "publish", Forward: forward, Output: strings.TrimSpace(output), Cause: errors.New("QEMU rejected port publication")}
+	}
+	return nil
+}
+
+func (c *Live) UnpublishPort(ctx context.Context, target Target, forward PortForward) error {
+	command := fmt.Sprintf("hostfwd_remove egress %s:%s:%d", forward.Protocol, forward.ListenAddress, forward.HostPort)
+	output, err := c.monitor().HumanMonitorCommand(ctx, target.Runtime.QMPPath, command)
+	if err != nil {
+		return &ControlError{Operation: "remove port publication", Socket: target.Runtime.QMPPath, Cause: err}
+	}
+	normalized := strings.ToLower(strings.TrimSpace(output))
+	if normalized != "" && !strings.Contains(normalized, "removed") {
+		return &ForwardError{Operation: "unpublish", Forward: forward, Output: strings.TrimSpace(output), Cause: errors.New("QEMU rejected port publication removal")}
+	}
+	return nil
+}
+
+func (c *Live) Observe(_ context.Context, target Target) (Observation, error) {
+	alive, err := c.process().Alive(target.Runtime.PIDFile)
+	if err != nil {
+		return Observation{}, err
+	}
+	if alive {
+		return Observation{State: RuntimeRunning}, nil
+	}
+	return Observation{State: RuntimeStopped}, nil
+}
+
+func (c *Live) monitor() Monitor {
+	if c.Monitor != nil {
+		return c.Monitor
+	}
+	return newMonitor()
+}
+
+func (c *Live) process() Process {
+	if c.Process != nil {
+		return c.Process
+	}
+	return osProcess{}
+}

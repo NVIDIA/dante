@@ -1,0 +1,707 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package nico_vm
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
+	"gopkg.in/yaml.v3"
+)
+
+func useDryRun(t *testing.T) {
+	t.Helper()
+	previousMode := dante_exec.DefaultExecMode
+	previousRecordFile := dante_exec.DefaultRecordFile
+	dante_exec.DefaultExecMode = "dry-run"
+	dante_exec.DefaultRecordFile = ""
+	t.Cleanup(func() {
+		dante_exec.DefaultExecMode = previousMode
+		dante_exec.DefaultRecordFile = previousRecordFile
+	})
+}
+
+func TestRuntimePackagesIncludeARMBuildSupport(t *testing.T) {
+	installed := make(map[string]bool, len(runtimePackages))
+	for _, packageName := range runtimePackages {
+		installed[packageName] = true
+	}
+	for _, required := range []string{"qemu-system-arm", "qemu-efi-aarch64", "qemu-user-static", "gcc-aarch64-linux-gnu"} {
+		if !installed[required] {
+			t.Errorf("runtime package set is missing %s", required)
+		}
+	}
+}
+
+func TestUninstallRetainsSharedHostPackages(t *testing.T) {
+	installed := make(map[string]bool, len(runtimePackages))
+	for _, packageName := range runtimePackages {
+		installed[packageName] = true
+	}
+	uninstalled := make(map[string]bool)
+	for _, packageName := range uninstallPackages() {
+		uninstalled[packageName] = true
+	}
+	for packageName := range retainedRuntimePackages {
+		if !installed[packageName] {
+			t.Errorf("retained package %s is not installed by the task", packageName)
+		}
+		if uninstalled[packageName] {
+			t.Errorf("shared host package %s would be removed", packageName)
+		}
+	}
+	for _, packageName := range []string{"packer", "qemu-system-x86", "qemu-system-arm", "golang-go"} {
+		if !uninstalled[packageName] {
+			t.Errorf("task-owned package %s is missing from uninstall", packageName)
+		}
+	}
+}
+
+func TestPackageOwnershipMarkerSurvivesWorkspaceRemoval(t *testing.T) {
+	workingDirectory := "/home/devtech1/nico/vm"
+	marker := packageOwnershipMarker(workingDirectory)
+	if marker != "/home/devtech1/nico/.vm.dante-installed-packages" {
+		t.Fatalf("packageOwnershipMarker() = %q", marker)
+	}
+	if strings.HasPrefix(marker, workingDirectory+"/") {
+		t.Fatalf("package ownership marker would be removed with the VM workspace: %s", marker)
+	}
+}
+
+func TestValidateWorkingDirectory(t *testing.T) {
+	for _, valid := range []string{"/home/devtech1/nico-vm", "/opt/dante/nico-vm", "/var/lib/dante-nico-vm"} {
+		got, err := validateWorkingDirectory(valid)
+		if err != nil || got != valid {
+			t.Fatalf("validateWorkingDirectory(%q) = %q, %v", valid, got, err)
+		}
+	}
+	for _, invalid := range []string{
+		"", ".", "relative/path", "/", "/home", "/home/devtech1", "/opt/nico\nvm",
+		"/etc/dante/nico-vm", "/usr/local/dante-nico-vm", "/run/dante/nico-vm",
+	} {
+		if _, err := validateWorkingDirectory(invalid); err == nil {
+			t.Fatalf("validateWorkingDirectory(%q) unexpectedly succeeded", invalid)
+		}
+	}
+}
+
+func TestValidateRemotePath(t *testing.T) {
+	got, err := validateRemotePath("remote_vm_source_path", "/home/ubuntu/src/vm/../vm")
+	if err != nil || got != "/home/ubuntu/src/vm" {
+		t.Fatalf("validateRemotePath() = %q, %v", got, err)
+	}
+	for _, invalid := range []string{"relative/vm", "/home/ubuntu/vm\nnext"} {
+		if _, err := validateRemotePath("remote_vm_source_path", invalid); err == nil {
+			t.Fatalf("validateRemotePath(%q) unexpectedly succeeded", invalid)
+		}
+	}
+}
+
+func TestBundledVMBinaryPathMatchesTargetArchitecture(t *testing.T) {
+	directory := t.TempDir()
+	t.Setenv("DANTE_NICO_VM_TOOLS_DIR", directory)
+	for machine, want := range map[string]string{
+		"amd64":   filepath.Join(directory, "linux-amd64", "vm"),
+		"x86_64":  filepath.Join(directory, "linux-amd64", "vm"),
+		"arm64":   filepath.Join(directory, "linux-arm64", "vm"),
+		"aarch64": filepath.Join(directory, "linux-arm64", "vm"),
+	} {
+		architecture, err := normalizeLinuxArchitecture(machine)
+		if err != nil {
+			t.Errorf("normalizeLinuxArchitecture(%q): %v", machine, err)
+			continue
+		}
+		if got := bundledVMBinaryPathForArchitecture(architecture); got != want {
+			t.Errorf("bundledVMBinaryPathForArchitecture(%q) = %q, want %q", architecture, got, want)
+		}
+	}
+	if _, err := normalizeLinuxArchitecture("riscv64"); err == nil {
+		t.Fatal("normalizeLinuxArchitecture(riscv64) unexpectedly succeeded")
+	}
+}
+
+func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
+	archive, digest, err := managedHostArchive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(archive) == 0 || len(digest) != 64 {
+		t.Fatalf("archive bytes = %d, digest = %q", len(archive), digest)
+	}
+	secondArchive, secondDigest, err := managedHostArchive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secondDigest != digest || !bytes.Equal(secondArchive, archive) {
+		t.Fatal("embedded NICo VM archive is not deterministic")
+	}
+	gzipReader, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gzipReader.Close()
+
+	required := map[string]bool{
+		"examples/nico-local/run.sh":                            false,
+		"examples/nico-local/down.sh":                           false,
+		"examples/nico-local/stop-power-controller.sh":          false,
+		"examples/nico-local/verify.sh":                         false,
+		"examples/nico-local/vm.yaml":                           false,
+		"examples/nico-local/arm64-services.Dockerfile":         false,
+		"examples/nico-local/build-arm64-nico.sh":               false,
+		"examples/nico-local/build-pxe-artifacts.sh":            false,
+		"examples/nico-local/boot-artifacts/dhcp.network":       false,
+		"examples/nico-local/cmd/nico-local-tftpd/main.go":      false,
+		"examples/nico-local/bmc/Image.pkr.hcl":                 false,
+		"examples/nico-local/node/Image.pkr.hcl":                false,
+		"examples/nico-local/dpu/Image.pkr.hcl":                 false,
+		"examples/nico-local/dpu/vm-nico-dpu-agent.service":     false,
+		"examples/nico-local/dpu/vm-nico-dhcp-server.service":   false,
+		"examples/nico-local/dpu/vm-nico-agent-filesystem.conf": false,
+		"examples/nico-local/k8s/networks.yaml":                 false,
+		"examples/nico-local/k8s/dhcp-relay.yaml":               false,
+		"examples/nico-e2e/images/dpu-agent/Dockerfile":         false,
+		"examples/nico-e2e/images/dhcp-server/Dockerfile":       false,
+	}
+	contents := map[string]string{}
+	tarReader := tar.NewReader(gzipReader)
+	for {
+		header, nextErr := tarReader.Next()
+		if nextErr == io.EOF {
+			break
+		}
+		if nextErr != nil {
+			t.Fatal(nextErr)
+		}
+		name := header.Name
+		if strings.HasSuffix(name, ".qcow2") || strings.Contains(name, "/output/") || strings.HasSuffix(name, "packer-manifest.json") {
+			t.Fatalf("generated artifact embedded in DANTE: %s", name)
+		}
+		if _, ok := required[name]; ok {
+			required[name] = true
+		}
+		if strings.HasSuffix(name, ".sh") && header.Mode&0o111 == 0 {
+			t.Errorf("embedded script is not executable: %s", name)
+		}
+		if name == "examples/nico-local/run.sh" || name == "examples/nico-local/down.sh" ||
+			name == "examples/nico-local/stop-power-controller.sh" || name == "examples/nico-local/verify.sh" ||
+			name == "examples/nico-local/attach-nico.sh" ||
+			name == "examples/nico-local/detach-nico.sh" || name == "examples/nico-local/vm.yaml" ||
+			name == "examples/nico-local/k8s/dhcp-relay.yaml" ||
+			name == "examples/nico-local/bmc/Image.pkr.hcl" || name == "examples/nico-local/node/Image.pkr.hcl" ||
+			name == "examples/nico-local/dpu/Image.pkr.hcl" || name == "examples/nico-local/dpu/vm-nico-dpu-agent.service" ||
+			name == "examples/nico-local/build-pxe-artifacts.sh" || name == "examples/nico-local/boot-artifacts/dhcp.network" ||
+			name == "examples/nico-local/build-arm64-nico.sh" || name == "examples/nico-local/pxe-boot-dpus.sh" ||
+			name == "examples/nico-local/refresh-dpu-shim.sh" {
+			content, readErr := io.ReadAll(tarReader)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			contents[name] = string(content)
+		}
+	}
+	for name, found := range required {
+		if !found {
+			t.Errorf("required embedded asset is missing: %s", name)
+		}
+	}
+	if !strings.Contains(contents["examples/nico-local/run.sh"], "stack build") {
+		t.Error("deploy asset does not require a VM stack build")
+	}
+	if strings.Contains(contents["examples/nico-local/run.sh"], "go.mod") {
+		t.Error("deploy asset guesses source validity from a language manifest")
+	}
+	if strings.Contains(contents["examples/nico-local/run.sh"], "registry_has_architecture") {
+		t.Error("deploy asset reuses fixed registry tags instead of rebuilding source-derived images")
+	}
+	for _, buildScript := range []string{"build-bmc-mock.sh", "build-dhcp-server.sh", "build-dpu-agent.sh"} {
+		if !strings.Contains(contents["examples/nico-local/run.sh"], buildScript) {
+			t.Errorf("deploy asset does not invoke %s", buildScript)
+		}
+	}
+	if strings.Contains(contents["examples/nico-local/build-arm64-nico.sh"], "complete=true") ||
+		strings.Contains(contents["examples/nico-local/build-arm64-nico.sh"], "docker image inspect") {
+		t.Error("ARM64 build asset trusts fixed-name outputs without rebuilding source")
+	}
+	if !strings.Contains(contents["examples/nico-local/build-arm64-nico.sh"], "NICO_LOCAL_CARGO_HOME") ||
+		strings.Contains(contents["examples/nico-local/build-arm64-nico.sh"], "$HOME/.cargo") {
+		t.Error("ARM64 build asset must isolate its Cargo cache from the remote user's home")
+	}
+	for _, requiredContract := range []string{"build-arm64-nico.sh", "NICO_HARDWARE_SHIM_BINARY", "NICO_FLINT_BINARY", "nico_hardware_shim_binary", "nico_flint_binary", "nico_forge_root_ca"} {
+		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
+			t.Errorf("deploy asset does not build required ARM DPU input %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{"microk8s addons repo list", "microk8s enable community", "multus-community-installed", "microk8s enable multus", "multus-installed"} {
+		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
+			t.Errorf("deploy asset does not own Multus installation contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{"microk8s disable multus", "microk8s disable community", "multus-community-installed", "so Multus cleanup can be retried"} {
+		if !strings.Contains(contents["examples/nico-local/down.sh"], requiredContract) {
+			t.Errorf("destroy asset does not own Multus cleanup contract %q", requiredContract)
+		}
+	}
+	if !strings.Contains(contents["examples/nico-local/down.sh"], "stack down --force --remove-orphans") {
+		t.Error("destroy asset does not remove all resources owned by older revisions of the NICo VM stack")
+	}
+	if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], "snapshot_resource") ||
+		!strings.Contains(contents["examples/nico-local/detach-nico.sh"], "restore_resource") {
+		t.Error("Multus attachment assets do not capture and restore NICo state")
+	}
+	for _, requiredContract := range []string{
+		`set_top_level_bool("allow_insecure_discovery"; true)`,
+		`[networks.nico-local-bmc-underlay]`,
+		`prefix = \"192.168.50.0/24\"`,
+		`gateway = \"192.168.50.1\"`,
+		`reserve_first = 5`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], requiredContract) {
+			t.Errorf("Multus attachment does not reconcile test-only NICo site config %q", requiredContract)
+		}
+	}
+	for _, retiredPrecondition := range []string{
+		"NICo site config is missing the 192.168.50.0/24 BMC underlay",
+		"NICo site config must enable insecure discovery",
+	} {
+		if strings.Contains(contents["examples/nico-local/attach-nico.sh"], retiredPrecondition) {
+			t.Errorf("Multus attachment still requires externally prepared NICo site config %q", retiredPrecondition)
+		}
+	}
+	for _, asset := range []string{"attach-nico.sh", "detach-nico.sh", "verify.sh"} {
+		if !strings.Contains(contents["examples/nico-local/"+asset], "KUBE_FEATURE_WatchListClient=false") {
+			t.Errorf("%s does not disable the incompatible kubectl watch-list client", asset)
+		}
+	}
+	if strings.Contains(contents["examples/nico-local/attach-nico.sh"], "already has a different CARBIDE_STATIC_PXE_URL") ||
+		!strings.Contains(contents["examples/nico-local/attach-nico.sh"], ".data.CARBIDE_STATIC_PXE_URL = $url") {
+		t.Error("Multus attachment must apply its PXE URL after snapshotting prior NICo state")
+	}
+	if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], "apply --server-side --field-manager=dante-nico-vm") {
+		t.Error("Multus network definitions must tolerate restored client-side apply metadata")
+	}
+	if !strings.Contains(contents["examples/nico-local/k8s/dhcp-relay.yaml"], "add: [NET_BIND_SERVICE, NET_RAW]") {
+		t.Error("DHCP relay does not have the minimal capabilities needed to bind UDP/67 and use raw sockets")
+	}
+	if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], "has no Ready pod after rollout") {
+		t.Error("Multus attachment does not report an actionable error when a deployment loses readiness after rollout")
+	}
+	for _, requiredContract := range []string{"cloudimg-arm64.img", "qemu-system-aarch64", "var.nico_local_arm_accelerator", `var.nico_local_arm_accelerator == "kvm" ? "host" : "max"`, "nico_hardware_shim_binary", "nico_flint_binary", "nico_forge_root_ca", "/opt/forge/config.toml", "DPU_FABRIC_PEER_IPS", `"vm.arch"       = "aarch64"`} {
+		if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], requiredContract) {
+			t.Errorf("DPU Packer asset is missing ARM boundary contract %q", requiredContract)
+		}
+	}
+	for _, asset := range []string{"bmc/Image.pkr.hcl", "node/Image.pkr.hcl"} {
+		if !strings.Contains(contents["examples/nico-local/"+asset], "var.nico_local_x86_accelerator") {
+			t.Errorf("%s does not select KVM or TCG from the managed-host architecture", asset)
+		}
+	}
+	for _, requiredContract := range []string{`"$example_dir/cmd/nico-local-tftpd/main.go"`, "boot-artifacts/dhcp.network", "docker.io/library/debian:trixie-slim", "nico-local-$builder_arch-trixie-v1", "--tools-tree=", "openssl", "systemd-ukify", "artifact_base_image=${NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE:-$default_artifact_base_image}"} {
+		if !strings.Contains(contents["examples/nico-local/build-pxe-artifacts.sh"], requiredContract) {
+			t.Errorf("PXE artifact builder is missing contract %q", requiredContract)
+		}
+	}
+	if !strings.Contains(contents["examples/nico-local/boot-artifacts/dhcp.network"], "DHCP=yes") {
+		t.Error("PXE imaging environment does not configure DHCP")
+	}
+	if !strings.Contains(contents["examples/nico-local/dpu/vm-nico-dpu-agent.service"], "PartOf=nico-hardware-shim.service") {
+		t.Error("DPU agent is not coupled to hardware shim restarts")
+	}
+	for _, requiredContract := range []string{"init-container", "--bootstrap-ca-source=mounted", "/usr/local/bin/flint:/usr/local/bin/flint:ro", "/data:/data:Z"} {
+		if !strings.Contains(contents["examples/nico-local/dpu/vm-nico-dpu-agent.service"], requiredContract) {
+			t.Errorf("DPU agent service is missing init-container contract %q", requiredContract)
+		}
+	}
+	for _, retiredContract := range []string{"nico-dpu-bootstrap", "nico-host-discovery", "nico-redfish-overlay", "nico_dpu_bootstrap", "nico_scout_binary"} {
+		for name, content := range contents {
+			if strings.Contains(content, retiredContract) {
+				t.Errorf("embedded asset %s retains retired shim contract %q", name, retiredContract)
+			}
+		}
+	}
+	if !strings.Contains(contents["examples/nico-local/pxe-boot-dpus.sh"], `guest_arch`) ||
+		!strings.Contains(contents["examples/nico-local/refresh-dpu-shim.sh"], `guest_arch`) {
+		t.Error("DPU maintenance assets do not reject stale non-ARM guests")
+	}
+	if !strings.Contains(contents["examples/nico-local/down.sh"], "no DANTE NICo attachment snapshot exists") {
+		t.Error("destroy asset does not preserve Kubernetes state when no DANTE snapshot exists")
+	}
+	if !strings.Contains(contents["examples/nico-local/verify.sh"], "systemctl --user is-active --quiet vm-daemon.service") {
+		t.Error("verify asset does not require the native vm user daemon")
+	}
+	if strings.Contains(contents["examples/nico-local/vm.yaml"], "\n      DPU_FABRIC_PEER_IP:\n") {
+		t.Error("VM stack still includes the obsolete singular fabric peer setting")
+	}
+	for _, requiredContract := range []string{"restore_failed=0", "restored deployment did not become healthy", `exit "$restore_failed"`} {
+		if !strings.Contains(contents["examples/nico-local/detach-nico.sh"], requiredContract) {
+			t.Errorf("Multus detach asset does not preserve cleanup after an unhealthy restored rollout: missing %q", requiredContract)
+		}
+	}
+	var stack struct {
+		Networks map[string]any `yaml:"networks"`
+		VMs      map[string]struct {
+			PowerTarget string `yaml:"power_target"`
+			Arch        string `yaml:"arch"`
+			SMBIOS      struct {
+				Manufacturer string `yaml:"manufacturer"`
+				Product      string `yaml:"product"`
+				Serial       string `yaml:"serial"`
+			} `yaml:"smbios"`
+		} `yaml:"vms"`
+	}
+	if err := yaml.Unmarshal([]byte(contents["examples/nico-local/vm.yaml"]), &stack); err != nil {
+		t.Fatal(err)
+	}
+	if len(stack.Networks) != 5 || len(stack.VMs) != 12 {
+		t.Fatalf("embedded stack has %d networks and %d VMs, want 5 and 12", len(stack.Networks), len(stack.VMs))
+	}
+	for bmc, target := range map[string]string{
+		"nico-local-host-bmc-1": "nico-local-host-1", "nico-local-dpu-bmc-1": "nico-local-dpu-1",
+		"nico-local-host-bmc-2": "nico-local-host-2", "nico-local-dpu-bmc-2": "nico-local-dpu-2",
+		"nico-local-host-bmc-3": "nico-local-host-3", "nico-local-dpu-bmc-3": "nico-local-dpu-3",
+	} {
+		if got := stack.VMs[bmc].PowerTarget; got != target {
+			t.Errorf("%s power_target = %q, want %q", bmc, got, target)
+		}
+	}
+	for _, vm := range []string{
+		"nico-local-host-1", "nico-local-host-bmc-1", "nico-local-dpu-bmc-1",
+		"nico-local-host-2", "nico-local-host-bmc-2", "nico-local-dpu-bmc-2",
+		"nico-local-host-3", "nico-local-host-bmc-3", "nico-local-dpu-bmc-3",
+	} {
+		if got := stack.VMs[vm].Arch; got != "x86_64" {
+			t.Errorf("%s arch = %q, want x86_64", vm, got)
+		}
+	}
+	for index, dpu := range []string{"nico-local-dpu-1", "nico-local-dpu-2", "nico-local-dpu-3"} {
+		if got := stack.VMs[dpu].Arch; got != "aarch64" {
+			t.Errorf("%s arch = %q, want aarch64", dpu, got)
+		}
+		if got := stack.VMs[dpu].SMBIOS.Manufacturer; got != "Nvidia" {
+			t.Errorf("%s SMBIOS manufacturer = %q, want Nvidia", dpu, got)
+		}
+		if got := stack.VMs[dpu].SMBIOS.Product; got != "BlueField-3 DPU" {
+			t.Errorf("%s SMBIOS product = %q, want BlueField-3 DPU", dpu, got)
+		}
+		wantSerial := fmt.Sprintf("MT0200000%d0003", index+1)
+		if got := stack.VMs[dpu].SMBIOS.Serial; got != wantSerial {
+			t.Errorf("%s SMBIOS serial = %q, want %q", dpu, got, wantSerial)
+		}
+	}
+}
+
+func TestBundledDPUSimulationArchiveIsDeterministic(t *testing.T) {
+	directory := t.TempDir()
+	artifacts := map[string]struct {
+		content string
+		mode    os.FileMode
+	}{
+		"linux-arm64/nico-hardware-shim":     {content: "arm64-shim", mode: 0o755},
+		"linux-arm64/nico-flint":             {content: "arm64-flint", mode: 0o755},
+		"systemd/nico-hardware-shim.service": {content: "[Service]\n", mode: 0o644},
+	}
+	for name, artifact := range artifacts {
+		filename := filepath.Join(directory, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(filename), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filename, []byte(artifact.content), artifact.mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("DANTE_NICO_VM_TOOLS_DIR", directory)
+	archive, digest, err := bundledDPUSimulationArchive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondArchive, secondDigest, err := bundledDPUSimulationArchive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(digest) != 64 || digest != secondDigest || !bytes.Equal(archive, secondArchive) {
+		t.Fatalf("bundled tool archive is not deterministic: %q %q", digest, secondDigest)
+	}
+	gzipReader, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gzipReader.Close()
+	found := make(map[string]bool, len(artifacts))
+	tarReader := tar.NewReader(gzipReader)
+	for {
+		header, nextErr := tarReader.Next()
+		if nextErr == io.EOF {
+			break
+		}
+		if nextErr != nil {
+			t.Fatal(nextErr)
+		}
+		artifact, ok := artifacts[header.Name]
+		if !ok {
+			t.Fatalf("unexpected bundled tool archive member: %s", header.Name)
+		}
+		if header.Mode != int64(artifact.mode.Perm()) {
+			t.Errorf("%s mode = %#o, want %#o", header.Name, header.Mode, artifact.mode.Perm())
+		}
+		content, err := io.ReadAll(tarReader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(content) != artifact.content {
+			t.Errorf("%s content = %q, want %q", header.Name, content, artifact.content)
+		}
+		found[header.Name] = true
+	}
+	for name := range artifacts {
+		if !found[name] {
+			t.Errorf("bundled tool archive is missing %s", name)
+		}
+	}
+}
+
+func TestDeployRemoteScriptChecksConsumedPrerequisites(t *testing.T) {
+	script := deployRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/src/infra-controller", "/home/devtech1/nico/vm")
+	for _, forbidden := range []string{"infra_source}/go.mod", "NICO_HARDWARE_SHIM_SOURCE", "just --justfile", "Cargo.toml"} {
+		if strings.Contains(script, forbidden) {
+			t.Errorf("deploy preflight contains speculative source check %q", forbidden)
+		}
+	}
+	for _, required := range []string{"command in curl docker go jq make packer", "docker buildx version", "127.0.0.1:5000/v2/", "PKR_VAR_nico_local_x86_accelerator=kvm", "PKR_VAR_nico_local_x86_accelerator=tcg", "PKR_VAR_nico_local_arm_accelerator=kvm", "PKR_VAR_nico_local_arm_accelerator=tcg", "vm-daemon.service", `"${vm_binary}" --state-dir "${state_directory}" list`, `"${VM_BIN}" doctor`, "get nodes --no-headers", "examples/nico-local/run.sh"} {
+		if !strings.Contains(script, required) {
+			t.Errorf("deploy preflight is missing prerequisite %q", required)
+		}
+	}
+	if strings.Contains(script, `"${vm_binary}" setup`) || strings.Contains(script, `loginctl enable-linger "${runtime_user}"`) {
+		t.Error("deploy must consume the daemon installed by install-nico-vm-prereqs without restarting it")
+	}
+}
+
+func TestDestroyRemoteScriptRemovesWorkspaceAfterCleanup(t *testing.T) {
+	script := destroyRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/nico/vm")
+	readyIndex := strings.Index(script, `"${vm_binary}" --state-dir "${state_directory}" list`)
+	downIndex := strings.Index(script, `"${asset_root}/examples/nico-local/down.sh"`)
+	daemonIndex := strings.LastIndex(script, `"${vm_binary}" setup --uninstall`)
+	disableIndex := strings.Index(script, `loginctl disable-linger "${runtime_user}"`)
+	removeIndex := strings.Index(script, `rm -rf -- "${working_directory}"`)
+	if readyIndex < 0 || downIndex < readyIndex || daemonIndex < downIndex || disableIndex < daemonIndex || removeIndex < disableIndex {
+		t.Fatalf("destroy script does not order daemon readiness, lifecycle, and workspace cleanup safely:\n%s", script)
+	}
+	if strings.Contains(script, `setup_output="$("${vm_binary}" setup`) || strings.Contains(script, `loginctl enable-linger "${runtime_user}"`) {
+		t.Fatal("destroy must use the running daemon without reinstalling it")
+	}
+	for _, required := range []string{"cleanup_failed=0", "vm user daemon is not ready; continuing task-owned cleanup", "NICo VM stack cleanup reported an error; continuing task-owned cleanup", `exit "${cleanup_failed}"`} {
+		if !strings.Contains(script, required) {
+			t.Errorf("destroy script does not retain task-owned cleanup after a lifecycle error: missing %q", required)
+		}
+	}
+}
+
+func TestPrepareDestroyRemoteScriptOnlyRemovesIncompleteWorkspace(t *testing.T) {
+	script := prepareDestroyRemoteScript("/home/devtech1/nico/vm")
+	for _, required := range []string{`"${state_directory}/state.db"`, `"${state_directory}/machines"`, "workspace-local vm binary is missing while VM state remains", `rm -rf -- "${working_directory}"`, "DANTE_NICO_VM_NOT_INSTALLED=true"} {
+		if !strings.Contains(script, required) {
+			t.Errorf("destroy preflight is missing %q", required)
+		}
+	}
+	stateIndex := strings.Index(script, `if [ -e "${state_directory}/state.db" ]`)
+	removeIndex := strings.Index(script, `rm -rf -- "${working_directory}"`)
+	if stateIndex < 0 || removeIndex < stateIndex {
+		t.Fatalf("destroy preflight does not guard workspace removal with a VM state check:\n%s", script)
+	}
+}
+
+func TestInstallVMDaemonRemoteScriptUsesUnprivilegedUserUnit(t *testing.T) {
+	preflight := validateVMDaemonSetupRemoteScript("/home/devtech1/nico/vm/bin/vm")
+	if !strings.Contains(preflight, `"${vm_binary}" setup --help`) {
+		t.Fatal("daemon capability preflight does not validate setup support")
+	}
+	script := installVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm")
+	for _, required := range []string{`vm_binary='/home/devtech1/nico/vm/bin/vm'`, `"${vm_binary}" setup`, "User lingering: enabled ($(id -un))", "grep -Fqx", "systemctl --user is-active --quiet vm-daemon.service"} {
+		if !strings.Contains(script, required) {
+			t.Errorf("daemon install script is missing %q", required)
+		}
+	}
+	if strings.Contains(script, "sudo") {
+		t.Fatal("user daemon install must not use sudo")
+	}
+}
+
+func TestConfigureHostPolicyAppliesACLAfterUdevSettles(t *testing.T) {
+	script := configureHostPolicyRemoteScript("/home/devtech1/nico/vm/bin/vm", 1000)
+	if !strings.Contains(script, `/etc/udev/rules.d/99-dante-nico-vm-uaccess-${runtime_uid}.rules`) {
+		t.Fatal("host policy ACL rule must run after the system uaccess rule")
+	}
+	if strings.Contains(script, `TAG+="uaccess"`) {
+		t.Fatal("host policy must not delegate its persistent runtime-user ACL to logind")
+	}
+	triggerIndex := strings.Index(script, `udevadm trigger --action=change --settle`)
+	settleIndex := strings.Index(script, `sudo_cmd udevadm settle`)
+	aclIndex := strings.LastIndex(script, `sudo_cmd setfacl -m "u:${runtime_uid}:rw" "${device}"`)
+	if triggerIndex < 0 || settleIndex < triggerIndex || aclIndex < settleIndex {
+		t.Fatalf("host policy must apply the runtime-user ACL after the udev change event settles:\n%s", script)
+	}
+}
+
+func TestValidateVMDaemonReadyRemoteScriptUsesDaemonAPI(t *testing.T) {
+	script := validateVMDaemonReadyRemoteScript("/home/devtech1/nico/vm/bin/vm", "/home/devtech1/nico/vm/state")
+	for _, required := range []string{`systemctl --user is-active --quiet vm-daemon.service`, `state_directory='/home/devtech1/nico/vm/state'`, `"${vm_binary}" --state-dir "${state_directory}" list`, "run install-nico-vm-prereqs first"} {
+		if !strings.Contains(script, required) {
+			t.Errorf("daemon readiness script is missing %q", required)
+		}
+	}
+	if strings.Contains(script, `"${vm_binary}" setup`) {
+		t.Fatal("daemon readiness validation must not reinstall or restart the daemon")
+	}
+}
+
+func TestUserLingeringRemoteScriptsTrackDANTEOwnership(t *testing.T) {
+	enable := enableUserLingeringRemoteScript("/home/devtech1/nico/vm")
+	for _, required := range []string{"loginctl show-user", `loginctl enable-linger "${runtime_user}"`, "dante-user-linger-enabled", "DANTE_NICO_VM_LINGER_USER"} {
+		if !strings.Contains(enable, required) {
+			t.Errorf("lingering enable script is missing %q", required)
+		}
+	}
+	disable := disableDANTEUserLingeringRemoteScript("/home/devtech1/nico/vm")
+	for _, required := range []string{"dante-user-linger-enabled", "DANTE_NICO_VM_LINGER_USER", `loginctl disable-linger "${runtime_user}"`, "User lingering: disabled"} {
+		if !strings.Contains(disable, required) {
+			t.Errorf("lingering disable script is missing %q", required)
+		}
+	}
+}
+
+func TestUninstallVMDaemonRemoteScriptRequiresBinaryForInstalledUnit(t *testing.T) {
+	script := uninstallVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm")
+	for _, required := range []string{"XDG_CONFIG_HOME", "vm-daemon.service", `test -x "${vm_binary}"`, `"${vm_binary}" setup --uninstall`, "systemctl --user is-active --quiet vm-daemon.service"} {
+		if !strings.Contains(script, required) {
+			t.Errorf("daemon uninstall script is missing %q", required)
+		}
+	}
+	if strings.Contains(script, "rm -f") || strings.Contains(script, "sudo") {
+		t.Fatal("DANTE must delegate managed user-unit validation and removal to vm setup --uninstall")
+	}
+}
+
+func TestVMDaemonRemoteScriptsAreValidBash(t *testing.T) {
+	for name, script := range map[string]string{
+		"validate-setup":    validateVMDaemonSetupRemoteScript("/home/devtech1/nico/vm/bin/vm"),
+		"validate-ready":    validateVMDaemonReadyRemoteScript("/home/devtech1/nico/vm/bin/vm", "/home/devtech1/nico/vm/state"),
+		"enable-lingering":  enableUserLingeringRemoteScript("/home/devtech1/nico/vm"),
+		"install":           installVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm"),
+		"uninstall":         uninstallVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm"),
+		"disable-lingering": disableDANTEUserLingeringRemoteScript("/home/devtech1/nico/vm"),
+		"deploy":            deployRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/src/infra-controller", "/home/devtech1/nico/vm"),
+		"prepare-destroy":   prepareDestroyRemoteScript("/home/devtech1/nico/vm"),
+		"destroy":           destroyRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/nico/vm"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			command := exec.Command("bash", "-n")
+			command.Stdin = strings.NewReader(remoteShellPrefix() + script)
+			if output, err := command.CombinedOutput(); err != nil {
+				t.Fatalf("invalid bash: %v\n%s", err, output)
+			}
+		})
+	}
+}
+
+func TestDeployRejectsRelativeRemotePaths(t *testing.T) {
+	useDryRun(t)
+	base := DeployRequest{
+		WorkingDirectory:    "/home/devtech1/nico/vm",
+		InfraControllerPath: "/home/devtech1/src/infra-controller",
+		KubeconfigPath:      "/home/devtech1/.kube/config",
+	}
+	for name, mutate := range map[string]func(*DeployRequest){
+		"infra controller": func(req *DeployRequest) { req.InfraControllerPath = "infra-controller" },
+		"kubeconfig":       func(req *DeployRequest) { req.KubeconfigPath = ".kube/config" },
+		"kubectl":          func(req *DeployRequest) { req.KubectlPath = "kubectl" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := base
+			mutate(&req)
+			if _, err := NewClient(nil).Deploy(req); err == nil || !strings.Contains(err.Error(), "absolute remote path") {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+func TestInstallDryRun(t *testing.T) {
+	useDryRun(t)
+	result, err := NewClient(nil).Install(InstallRequest{
+		WorkingDirectory: "/home/devtech1/nico/vm",
+		RuntimeUserID:    1001,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Ready || !result.DaemonInstalled || result.VMBinaryPath != "/home/devtech1/nico/vm/bin/vm" || result.RuntimeUserID != 1001 ||
+		result.VMBinarySource != "dante-bundled-binary" || result.VMBinarySHA256 != "dry-run" || result.VMVersion != "dry-run" {
+		t.Fatalf("unexpected install result: %#v", result)
+	}
+}
+
+func TestInstallRejectsInvalidBinaryDigest(t *testing.T) {
+	useDryRun(t)
+	_, err := NewClient(nil).Install(InstallRequest{
+		WorkingDirectory: "/home/devtech1/nico/vm",
+		VMBinarySHA256:   "not-a-sha256",
+	})
+	if err == nil || !strings.Contains(err.Error(), "64-character SHA-256") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestInstallRejectsMultipleBinarySources(t *testing.T) {
+	useDryRun(t)
+	_, err := NewClient(nil).Install(InstallRequest{
+		WorkingDirectory:   "/home/devtech1/nico/vm",
+		RemoteVMBinaryPath: "/home/devtech1/vm",
+		RemoteVMSourcePath: "/home/devtech1/src/vm",
+	})
+	if err == nil || !strings.Contains(err.Error(), "only one VM binary source") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestLifecycleDryRun(t *testing.T) {
+	useDryRun(t)
+	client := NewClient(nil)
+	deploy, err := client.Deploy(DeployRequest{
+		WorkingDirectory:    "/home/devtech1/nico/vm",
+		InfraControllerPath: "/home/devtech1/nico/infra-controller",
+		KubeconfigPath:      "/home/devtech1/.kube/config",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !deploy.MultusAttached || deploy.VMCount != 12 || !strings.HasPrefix(deploy.AssetDirectory, "/home/devtech1/nico/vm/assets/") ||
+		!strings.HasSuffix(deploy.StackPath, "/examples/nico-local/vm.yaml") || len(deploy.AssetSHA256) != 64 ||
+		!strings.HasSuffix(deploy.AssetDirectory, "/"+deploy.AssetSHA256) || len(deploy.ToolSHA256) != 64 ||
+		!strings.HasSuffix(deploy.ToolDirectory, "/"+deploy.ToolSHA256) {
+		t.Fatalf("unexpected deploy result: %#v", deploy)
+	}
+	destroy, err := client.Destroy(DestroyRequest{WorkingDirectory: "/home/devtech1/nico/vm"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !destroy.StackRemoved || !destroy.NetworksDetached || !destroy.MultusRemoved || !destroy.DaemonRemoved || !destroy.WorkspaceRemoved {
+		t.Fatalf("unexpected destroy result: %#v", destroy)
+	}
+	uninstall, err := client.Uninstall(UninstallRequest{WorkingDirectory: "/home/devtech1/nico/vm", RuntimeUserID: 1001})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !uninstall.DaemonRemoved || !uninstall.PackagesRemoved || !uninstall.WorkspaceRemoved {
+		t.Fatalf("unexpected uninstall result: %#v", uninstall)
+	}
+}

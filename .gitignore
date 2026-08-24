@@ -21,6 +21,10 @@ reports/
 .env
 .claude
 
+# Generated NICo VM tool binaries. Docker and local builds compile these from
+# the vendored sources under src/vm and src/devtech-dpu-shim.
+/src/nico-vm-tools/
+
 # Python bytecode caches
 __pycache__/
 *.pyc

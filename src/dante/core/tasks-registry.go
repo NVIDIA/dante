@@ -60,6 +60,7 @@ import (
 	deploy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_registry"
 	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest"
 	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent"
+	deploy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_vms"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data"
 	destroy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_core"
 	destroy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_flow"
@@ -71,11 +72,14 @@ import (
 	destroy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_registry"
 	destroy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rest"
 	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_site_agent"
+	destroy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_vms"
 	diagnose_nico "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico"
 	export_nico_kubeconfig "github.com/nvidia/dante/src/dante/tasks/dsx/export_nico_kubeconfig"
+	install_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/install_nico_vm_prereqs"
 	nico_add_machine_a_tron_instance "github.com/nvidia/dante/src/dante/tasks/dsx/nico_add_machine_a_tron_instance"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config"
+	uninstall_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/uninstall_nico_vm_prereqs"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico"
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host"
 	validate_nico_hardware "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware"
@@ -231,6 +235,8 @@ var (
 		"deploy-nico-rest": deploy_nico_rest.InitTask,
 		// deploy_nico_site_agent.InitTask located at tasks/dsx/deploy_nico_site_agent/lib.go:28:1,
 		"deploy-nico-site-agent": deploy_nico_site_agent.InitTask,
+		// deploy_nico_vms.InitTask located at tasks/dsx/deploy_nico_vms/lib.go:24:1,
+		"deploy-nico-vms": deploy_nico_vms.InitTask,
 		// destroy_mock_aifactory_data.InitTask located at tasks/dsx/destroy_mock_aifactory_data/lib.go:26:1,
 		"destroy-mock-aifactory-data": destroy_mock_aifactory_data.InitTask,
 		// destroy_nico_core.InitTask located at tasks/dsx/destroy_nico_core/lib.go:24:1,
@@ -253,16 +259,22 @@ var (
 		"destroy-nico-rest": destroy_nico_rest.InitTask,
 		// destroy_nico_site_agent.InitTask located at tasks/dsx/destroy_nico_site_agent/lib.go:24:1,
 		"destroy-nico-site-agent": destroy_nico_site_agent.InitTask,
+		// destroy_nico_vms.InitTask located at tasks/dsx/destroy_nico_vms/lib.go:24:1,
+		"destroy-nico-vms": destroy_nico_vms.InitTask,
 		// diagnose_nico.InitTask located at tasks/dsx/diagnose_nico/lib.go:24:1,
 		"diagnose-nico": diagnose_nico.InitTask,
 		// export_nico_kubeconfig.InitTask located at tasks/dsx/export_nico_kubeconfig/lib.go:24:1,
 		"export-nico-kubeconfig": export_nico_kubeconfig.InitTask,
+		// install_nico_vm_prereqs.InitTask located at tasks/dsx/install_nico_vm_prereqs/lib.go:24:1,
+		"install-nico-vm-prereqs": install_nico_vm_prereqs.InitTask,
 		// nico_add_machine_a_tron_instance.InitTask located at tasks/dsx/nico_add_machine_a_tron_instance/lib.go:31:1,
 		"nico-add-machine-a-tron-instance": nico_add_machine_a_tron_instance.InitTask,
 		// populate_mock_aifactory_data.InitTask located at tasks/dsx/populate_mock_aifactory_data/lib.go:26:1,
 		"populate-mock-aifactory-data": populate_mock_aifactory_data.InitTask,
 		// prepare_nico_lab_config.InitTask located at tasks/dsx/prepare_nico_lab_config/lib.go:24:1,
 		"prepare-nico-lab-config": prepare_nico_lab_config.InitTask,
+		// uninstall_nico_vm_prereqs.InitTask located at tasks/dsx/uninstall_nico_vm_prereqs/lib.go:24:1,
+		"uninstall-nico-vm-prereqs": uninstall_nico_vm_prereqs.InitTask,
 		// validate_nico.InitTask located at tasks/dsx/validate_nico/lib.go:34:1,
 		"validate-nico": validate_nico.InitTask,
 		// validate_nico_build_host.InitTask located at tasks/dsx/validate_nico_build_host/lib.go:24:1,

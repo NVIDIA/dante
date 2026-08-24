@@ -1,5 +1,7 @@
 *
 !/src/dante
+!/src/vm
+!/src/devtech-dpu-shim
 !/src/skills
 !/iac
 !/install_just.sh

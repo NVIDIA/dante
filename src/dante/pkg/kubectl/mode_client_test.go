@@ -4,12 +4,30 @@
 package kubectl
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"gotest.tools/v3/assert"
 )
+
+func TestNewClientDryRunPortForwardDoesNotWaitForLivePort(t *testing.T) {
+	prevMode := dante_exec.DefaultExecMode
+	dante_exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() {
+		dante_exec.DefaultExecMode = prevMode
+	})
+
+	c, err := NewClient()
+	assert.NilError(t, err)
+	assert.NilError(t, c.PortForward(context.Background(), PortForwardRequest{
+		Resource:   "service/kit-clusterip-0",
+		Namespace:  "omni-streaming",
+		LocalPort:  49100,
+		RemotePort: 443,
+	}))
+}
 
 func TestNewClientDryRunExecReturnsDefaultJSONForJSONRequests(t *testing.T) {
 	prevMode := dante_exec.DefaultExecMode

@@ -1,0 +1,257 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package lifecycle
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+
+	"github.com/nvidia/dante/src/vm/internal/backend"
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
+	"github.com/nvidia/dante/src/vm/internal/domain"
+	"github.com/nvidia/dante/src/vm/internal/guestenv"
+)
+
+type CreationStore interface {
+	MachineStore
+	Dir() string
+	ValidateMachineRegistration(context.Context, domain.Machine) error
+	Add(context.Context, domain.Machine) error
+	Remove(context.Context, string) (domain.Machine, error)
+}
+
+type DiskPreparer interface {
+	Clone(context.Context, domain.Image, string) (string, error)
+}
+
+type CreationRequest struct {
+	Machine      domain.Machine
+	Image        *domain.Image
+	Start        bool
+	StartOptions backend.StartOptions
+}
+
+type creationChange struct {
+	prepareDisk        bool
+	prepareConfigDrive bool
+	start              bool
+	startChange        transitionChange
+}
+
+type creationService struct {
+	store     CreationStore
+	disk      DiskPreparer
+	lifecycle transitionService
+
+	createConfigDrive func(string, string, map[string]string) (string, error)
+	removeStorage     func(string) error
+}
+
+func newCreationService(store CreationStore, disk DiskPreparer, runtime transitionService) creationService {
+	runtime.Store = store
+	return creationService{
+		store: store, disk: disk, lifecycle: runtime,
+		createConfigDrive: guestenv.CreateConfigDrive,
+		removeStorage:     os.RemoveAll,
+	}
+}
+
+func (s creationService) prepare(ctx context.Context, request CreationRequest) (creationChange, error) {
+	if err := s.validateRequest(request); err != nil {
+		return creationChange{}, err
+	}
+	if err := s.store.ValidateMachineRegistration(ctx, request.Machine); err != nil {
+		return creationChange{}, err
+	}
+	change := creationChange{
+		prepareDisk:        request.Image != nil,
+		prepareConfigDrive: request.Image != nil && len(request.Machine.Env) != 0,
+		start:              request.Start,
+	}
+	if request.Start {
+		if err := s.store.VerifyMachineImage(ctx, request.Machine); err != nil {
+			return creationChange{}, err
+		}
+		change.startChange = s.lifecycle.startChange(request.Machine, request.StartOptions)
+	}
+	return change, nil
+}
+
+func (s creationService) execute(ctx context.Context, change creationChange, request CreationRequest) (domain.Machine, error) {
+	if err := s.validateRequest(request); err != nil {
+		return domain.Machine{}, err
+	}
+	if err := validateCreationChange(change, request); err != nil {
+		return domain.Machine{}, err
+	}
+	if err := s.store.ValidateMachineRegistration(ctx, request.Machine); err != nil {
+		return domain.Machine{}, err
+	}
+
+	machine := request.Machine
+	machineDir := ""
+	if change.prepareDisk {
+		machineDir = filepath.Join(s.store.Dir(), "machines", machine.ID)
+		diskPath, err := s.disk.Clone(ctx, *request.Image, machineDir)
+		if err != nil {
+			return domain.Machine{}, s.withStorageCleanup(machine, machineDir, "prepare machine disk", err)
+		}
+		machine.DiskPath = diskPath
+	}
+	if change.prepareConfigDrive {
+		configDrivePath, err := s.createConfigDrive(machineDir, machine.ID, machine.Env)
+		if err != nil {
+			return domain.Machine{}, s.withStorageCleanup(machine, machineDir, "prepare config drive", err)
+		}
+		machine.ConfigDrivePath = configDrivePath
+	}
+	if err := s.store.Add(ctx, machine); err != nil {
+		if machineDir == "" {
+			return domain.Machine{}, err
+		}
+		return domain.Machine{}, s.withStorageCleanup(machine, machineDir, "register machine", err)
+	}
+	if !request.Start {
+		return machine, nil
+	}
+
+	running, err := s.lifecycle.execute(ctx, change.startChange)
+	if err == nil {
+		return running, nil
+	}
+	if errors.Is(err, ErrRuntimeStateDisagreement) {
+		return domain.Machine{}, err
+	}
+	registrationRemoved, registrationErr := s.removeRegistration(context.WithoutCancel(ctx), machine)
+	cleanupErrs := []error{registrationErr}
+	if registrationRemoved && machineDir != "" {
+		cleanupErrs = append(cleanupErrs, s.removeMachineStorage(machine.ID, machineDir))
+	}
+	return domain.Machine{}, creationCleanupError(machine, "start machine", err, cleanupErrs...)
+}
+
+func (s creationService) validateRequest(request CreationRequest) error {
+	if s.store == nil {
+		return invalidCreationOperation("machine store is unavailable")
+	}
+	if request.Machine.ID == "" {
+		return invalidCreationOperation("machine ID is empty")
+	}
+	if request.Machine.Name == "" {
+		return invalidCreationOperation("machine name is empty")
+	}
+	if request.Machine.State != domain.MachineStopped || request.Machine.Runtime != nil {
+		return invalidCreationOperation("machine does not describe a stopped registration")
+	}
+	if request.Machine.DiskPath != "" || request.Machine.ConfigDrivePath != "" {
+		return invalidCreationOperation("prepared storage paths are already populated")
+	}
+	if request.Image == nil && request.Machine.BackingImageID != "" {
+		return invalidCreationOperation("machine backing image is unresolved")
+	}
+	if request.Image != nil && (request.Machine.Image != request.Image.Tag ||
+		request.Machine.BackingImageID != request.Image.ID ||
+		request.Machine.BackingImageHash != request.Image.Hash) {
+		return invalidCreationOperation("resolved image does not match the machine registration")
+	}
+	if request.Image != nil && s.disk == nil {
+		return invalidCreationOperation("disk preparer is unavailable")
+	}
+	if request.Image != nil && s.removeStorage == nil {
+		return invalidCreationOperation("machine storage cleanup is unavailable")
+	}
+	if request.Image != nil && len(request.Machine.Env) != 0 && s.createConfigDrive == nil {
+		return invalidCreationOperation("config drive preparer is unavailable")
+	}
+	if request.Start && request.Image == nil {
+		return invalidCreationOperation("run requires a resolved image")
+	}
+	if request.Start && s.lifecycle.Backend == nil {
+		return invalidCreationOperation("machine runtime is unavailable")
+	}
+	if err := guestenv.Validate(request.Machine.Env); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateCreationChange(change creationChange, request CreationRequest) error {
+	if change.prepareDisk != (request.Image != nil) ||
+		change.prepareConfigDrive != (request.Image != nil && len(request.Machine.Env) != 0) ||
+		change.start != request.Start {
+		return invalidCreationOperation("resolved creation inputs are inconsistent")
+	}
+	if request.Start && (change.startChange.operation != operationStart ||
+		change.startChange.target != (transitionTarget{MachineID: request.Machine.ID, CurrentState: domain.MachineStopped, ResultState: domain.MachineRunning}) ||
+		change.startChange.startOptions != request.StartOptions) {
+		return invalidCreationOperation("resolved start inputs are inconsistent")
+	}
+	return nil
+}
+
+func (s creationService) withStorageCleanup(machine domain.Machine, machineDir, stage string, primary error) error {
+	return creationCleanupError(machine, stage, primary, s.removeMachineStorage(machine.ID, machineDir))
+}
+
+func (s creationService) removeMachineStorage(machineID, machineDir string) error {
+	if machineDir == "" {
+		return nil
+	}
+	if err := s.removeStorage(machineDir); err != nil {
+		return &diagnostic.Error{
+			Code: diagnostic.CodeUnavailable, Summary: "machine storage could not be removed",
+			Fields: []diagnostic.Field{{Label: "machine", Value: machineID}, {Label: "expected path", Value: machineDir}},
+			Hint:   "inspect the machine storage directory before retrying", Cause: err,
+		}
+	}
+	return nil
+}
+
+func (s creationService) removeRegistration(ctx context.Context, machine domain.Machine) (bool, error) {
+	var cleanupErr error
+	if len(machine.Publications) != 0 {
+		if _, err := s.store.Update(ctx, machine.ID, func(current *domain.Machine) error {
+			current.Publications = nil
+			return nil
+		}); err != nil {
+			cleanupErr = errors.Join(cleanupErr, err)
+		}
+	}
+	if _, err := s.store.Remove(ctx, machine.ID); err != nil {
+		return false, errors.Join(cleanupErr, err)
+	}
+	return true, cleanupErr
+}
+
+func creationCleanupError(machine domain.Machine, stage string, primary error, cleanupErrs ...error) error {
+	related := cleanupErrs[:0]
+	for _, err := range cleanupErrs {
+		if err != nil {
+			related = append(related, err)
+		}
+	}
+	if len(related) == 0 {
+		return primary
+	}
+	return &diagnostic.Error{
+		Code: diagnostic.CodeInternal, Summary: "machine creation failed and cleanup was incomplete",
+		Fields: []diagnostic.Field{
+			{Label: "machine", Value: machine.Name},
+			{Label: "failed stage", Value: stage},
+			{Label: "recovery", Value: "machine registration or storage was preserved for inspection"},
+		},
+		Hint:  "inspect saved machine state and its storage directory before retrying",
+		Cause: primary, Related: related,
+	}
+}
+
+func invalidCreationOperation(problem string) error {
+	return &diagnostic.Error{
+		Code: diagnostic.CodeInternal, Summary: "machine creation operation is unavailable",
+		Fields: []diagnostic.Field{{Label: "problem", Value: problem}},
+		Hint:   "retry the operation",
+	}
+}

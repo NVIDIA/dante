@@ -1,0 +1,170 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package identity
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/pem"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
+)
+
+type Identity struct {
+	PrivateKeyPath string
+	PublicKey      string
+}
+
+func Ensure(dir string) (Identity, error) {
+	privatePath := filepath.Join(dir, "identity")
+	publicPath := privatePath + ".pub"
+	public, publicErr := os.ReadFile(publicPath)
+	_, privateErr := os.Stat(privatePath)
+	if publicErr == nil && privateErr == nil {
+		return Identity{PrivateKeyPath: privatePath, PublicKey: string(public)}, nil
+	}
+	publicMissing, privateMissing := os.IsNotExist(publicErr), os.IsNotExist(privateErr)
+	if publicErr != nil && !publicMissing {
+		return Identity{}, &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "managed SSH identity cannot be read", Fields: []diagnostic.Field{{Label: "expected path", Value: publicPath}}, Cause: publicErr}
+	}
+	if privateErr != nil && !privateMissing {
+		return Identity{}, &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "managed SSH identity cannot be inspected", Fields: []diagnostic.Field{{Label: "expected path", Value: privatePath}}, Cause: privateErr}
+	}
+	if publicMissing != privateMissing {
+		missing := publicPath
+		if privateMissing {
+			missing = privatePath
+		}
+		return Identity{}, &diagnostic.Error{Code: diagnostic.CodeCorrupt, Summary: "managed SSH identity is incomplete", Fields: []diagnostic.Field{{Label: "expected private key", Value: privatePath}, {Label: "expected public key", Value: publicPath}, {Label: "missing file", Value: missing}}, Hint: "restore the missing file or remove both files to generate a new identity"}
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return Identity{}, &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "managed SSH identity directory cannot be written", Fields: []diagnostic.Field{{Label: "expected path", Value: dir}}, Hint: "verify ownership and permissions for the state directory", Cause: err}
+	}
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return Identity{}, &diagnostic.Error{Code: diagnostic.CodeInternal, Summary: "managed SSH identity could not be generated", Cause: err}
+	}
+	encoded, err := marshalPrivate(public, private)
+	if err != nil {
+		return Identity{}, &diagnostic.Error{Code: diagnostic.CodeInternal, Summary: "managed SSH identity could not be generated", Cause: err}
+	}
+	privatePEM := pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: encoded})
+	publicSSH := marshalPublic(public) + " vm-managed\n"
+	if err := writeAtomic(privatePath, privatePEM, 0o600); err != nil {
+		return Identity{}, &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "managed SSH identity could not be installed", Fields: []diagnostic.Field{{Label: "expected path", Value: privatePath}}, Cause: err}
+	}
+	if err := writeAtomic(publicPath, []byte(publicSSH), 0o644); err != nil {
+		return Identity{}, &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "managed SSH identity could not be installed", Fields: []diagnostic.Field{{Label: "expected path", Value: publicPath}}, Cause: err}
+	}
+	return Identity{PrivateKeyPath: privatePath, PublicKey: publicSSH}, nil
+}
+
+func marshalPublic(key ed25519.PublicKey) string {
+	return "ssh-ed25519 " + base64.StdEncoding.EncodeToString(publicBlob(key))
+}
+
+func publicBlob(key ed25519.PublicKey) []byte {
+	const name = "ssh-ed25519"
+	wire := make([]byte, 4+len(name)+4+len(key))
+	binary.BigEndian.PutUint32(wire[0:4], uint32(len(name)))
+	copy(wire[4:], name)
+	offset := 4 + len(name)
+	binary.BigEndian.PutUint32(wire[offset:offset+4], uint32(len(key)))
+	copy(wire[offset+4:], key)
+	return wire
+}
+
+func marshalPrivate(public ed25519.PublicKey, private ed25519.PrivateKey) ([]byte, error) {
+	var checkBytes [4]byte
+	if _, err := rand.Read(checkBytes[:]); err != nil {
+		return nil, err
+	}
+	check := binary.BigEndian.Uint32(checkBytes[:])
+	privateBlock := &bytes.Buffer{}
+	for _, value := range []uint32{check, check} {
+		if err := writeUint32(privateBlock, value); err != nil {
+			return nil, err
+		}
+	}
+	for _, value := range [][]byte{[]byte("ssh-ed25519"), public, private, []byte("vm-managed")} {
+		if err := writeString(privateBlock, value); err != nil {
+			return nil, err
+		}
+	}
+	for padding := byte(1); privateBlock.Len()%8 != 0; padding++ {
+		if err := privateBlock.WriteByte(padding); err != nil {
+			return nil, err
+		}
+	}
+
+	result := &bytes.Buffer{}
+	if _, err := result.WriteString("openssh-key-v1\x00"); err != nil {
+		return nil, err
+	}
+	for _, value := range [][]byte{[]byte("none"), []byte("none"), nil} {
+		if err := writeString(result, value); err != nil {
+			return nil, err
+		}
+	}
+	if err := writeUint32(result, 1); err != nil {
+		return nil, err
+	}
+	for _, value := range [][]byte{publicBlob(public), privateBlock.Bytes()} {
+		if err := writeString(result, value); err != nil {
+			return nil, err
+		}
+	}
+	return result.Bytes(), nil
+}
+
+func writeString(buffer *bytes.Buffer, value []byte) error {
+	if err := writeUint32(buffer, uint32(len(value))); err != nil {
+		return err
+	}
+	_, err := buffer.Write(value)
+	return err
+}
+
+func writeUint32(buffer *bytes.Buffer, value uint32) error {
+	var encoded [4]byte
+	binary.BigEndian.PutUint32(encoded[:], value)
+	_, err := buffer.Write(encoded[:])
+	return err
+}
+
+func writeAtomic(path string, data []byte, mode os.FileMode) (returnErr error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".identity-*")
+	if err != nil {
+		return fmt.Errorf("create temporary identity: %w", err)
+	}
+	name := tmp.Name()
+	defer func() {
+		if cleanupErr := os.Remove(name); cleanupErr != nil && !os.IsNotExist(cleanupErr) {
+			if returnErr == nil {
+				returnErr = fmt.Errorf("remove temporary identity: %w", cleanupErr)
+			} else {
+				returnErr = diagnostic.WithRelated(returnErr, cleanupErr)
+			}
+		}
+	}()
+	if err := tmp.Chmod(mode); err != nil {
+		return diagnostic.WithRelated(err, tmp.Close())
+	}
+	if _, err := tmp.Write(data); err != nil {
+		return diagnostic.WithRelated(err, tmp.Close())
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(name, path); err != nil {
+		return fmt.Errorf("install identity: %w", err)
+	}
+	return nil
+}

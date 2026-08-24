@@ -295,6 +295,35 @@ func TestInferErrorReasonPrefersActionableTimeout(t *testing.T) {
 	assert.Equal(t, reason, "install.sh timed out during NemoClaw deploy")
 }
 
+func TestInferErrorReasonDoesNotTreatPackageNameAsTimeout(t *testing.T) {
+	reason := InferErrorReason(
+		errors.New("ssh script failed: Process exited with status 1"),
+		[]byte("Downloaded wait-timeout v0.2.1\nNICo site config is missing the BMC underlay\n"),
+	)
+	assert.Equal(t, "NICo site config is missing the BMC underlay", reason)
+}
+
+func TestInferErrorReasonIgnoresKubectlLastAppliedWarning(t *testing.T) {
+	reason := InferErrorReason(
+		errors.New("ssh script failed: Process exited with status 1"),
+		[]byte("Warning: resource configmaps/nico-dhcp-config is missing the kubectl.kubernetes.io/last-applied-configuration annotation which is required by kubectl apply.\nrequired deployment nico-api has no Ready pod after rollout\n"),
+	)
+	assert.Equal(t, "required deployment nico-api has no Ready pod after rollout", reason)
+}
+
+func TestInferErrorReasonPrefersTerminalValidationErrorOverEarlierBuildWarning(t *testing.T) {
+	reason := InferErrorReason(
+		errors.New("ssh script failed: Process exited with status 1"),
+		[]byte(strings.Join([]string{
+			"sed: can't read /etc/modules: No such file or directory",
+			"Setting up kmod:arm64 complete",
+			`network-attachment-definitions.k8s.cni.cncf.io "vm-fabric" is invalid: metadata.resourceVersion: Invalid value: 0`,
+		}, "\n")),
+	)
+
+	assert.Equal(t, reason, `network-attachment-definitions.k8s.cni.cncf.io "vm-fabric" is invalid: metadata.resourceVersion: Invalid value: 0`)
+}
+
 func TestInferErrorReasonPrefersValidationGateOverNoisyGatewayTail(t *testing.T) {
 	reason := InferErrorReason(
 		errors.New("ssh script failed: Process exited with status 1"),
