@@ -22,6 +22,7 @@ const (
 	defaultKeycloakForwardPort                = 18082
 	defaultEndpointForwardRestartInitialDelay = time.Second
 	defaultEndpointForwardRestartMaxDelay     = 30 * time.Second
+	defaultEndpointForwardStableDuration      = 30 * time.Second
 )
 
 var errEndpointForwardStopped = errors.New("NICo endpoint forward supervision stopped")
@@ -37,6 +38,7 @@ type endpointForwardSpec struct {
 type endpointForwardSupervisorConfig struct {
 	restartInitialDelay time.Duration
 	restartMaxDelay     time.Duration
+	stableDuration      time.Duration
 }
 
 type endpointForwardSupervisorHandle struct {
@@ -359,6 +361,7 @@ func startEndpointForwardSupervisor(c Client, spec endpointForwardSpec) {
 		superviseEndpointForward(ctx, spec, waitForExit, restart, endpointForwardSupervisorConfig{
 			restartInitialDelay: defaultEndpointForwardRestartInitialDelay,
 			restartMaxDelay:     defaultEndpointForwardRestartMaxDelay,
+			stableDuration:      defaultEndpointForwardStableDuration,
 		})
 	}()
 }
@@ -397,19 +400,22 @@ func superviseEndpointForward(
 	conf endpointForwardSupervisorConfig,
 ) {
 	conf = normalizeEndpointForwardSupervisorConfig(conf)
+	startedAt := time.Now()
+	failureStreak := 0
 	for {
 		err := waitForExit()
 		if ctx.Err() != nil || errors.Is(err, errEndpointForwardStopped) {
 			return
 		}
+		failureStreak = endpointForwardFailureStreak(failureStreak, time.Since(startedAt), conf)
 		if err != nil {
 			log.Warn("NICo endpoint forward monitor failed", "name", spec.name, "local", spec.localPort, "error", err)
 		} else {
 			log.Warn("NICo endpoint forward exited; restarting", "name", spec.name, "local", spec.localPort, "remote", spec.servicePort)
 		}
 
-		for attempt := 1; ; attempt++ {
-			delay := endpointForwardRestartDelay(attempt, conf)
+		for {
+			delay := endpointForwardRestartDelay(failureStreak, conf)
 			timer := time.NewTimer(delay)
 			select {
 			case <-ctx.Done():
@@ -423,10 +429,12 @@ func superviseEndpointForward(
 				return
 			}
 			if err != nil {
-				log.Warn("NICo endpoint forward restart failed", "name", spec.name, "local", spec.localPort, "remote", spec.servicePort, "attempt", attempt, "error", err)
+				log.Warn("NICo endpoint forward restart failed", "name", spec.name, "local", spec.localPort, "remote", spec.servicePort, "attempt", failureStreak, "error", err)
+				failureStreak++
 				continue
 			}
 
+			startedAt = time.Now()
 			log.Notice("NICo endpoint forward restarted", "name", spec.name, "local", spec.localPort, "remote", spec.servicePort)
 			break
 		}
@@ -443,16 +451,27 @@ func normalizeEndpointForwardSupervisorConfig(conf endpointForwardSupervisorConf
 	if conf.restartMaxDelay < conf.restartInitialDelay {
 		conf.restartMaxDelay = conf.restartInitialDelay
 	}
+	if conf.stableDuration <= 0 {
+		conf.stableDuration = defaultEndpointForwardStableDuration
+	}
 	return conf
 }
 
-func endpointForwardRestartDelay(attempt int, conf endpointForwardSupervisorConfig) time.Duration {
+func endpointForwardFailureStreak(previous int, ranFor time.Duration, conf endpointForwardSupervisorConfig) int {
 	conf = normalizeEndpointForwardSupervisorConfig(conf)
-	if attempt < 1 {
-		attempt = 1
+	if ranFor >= conf.stableDuration {
+		previous = 0
+	}
+	return previous + 1
+}
+
+func endpointForwardRestartDelay(failureStreak int, conf endpointForwardSupervisorConfig) time.Duration {
+	conf = normalizeEndpointForwardSupervisorConfig(conf)
+	if failureStreak < 1 {
+		failureStreak = 1
 	}
 	delay := conf.restartInitialDelay
-	for i := 1; i < attempt && delay < conf.restartMaxDelay; i++ {
+	for i := 1; i < failureStreak && delay < conf.restartMaxDelay; i++ {
 		if delay > conf.restartMaxDelay/2 {
 			return conf.restartMaxDelay
 		}

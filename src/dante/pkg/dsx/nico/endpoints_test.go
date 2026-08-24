@@ -102,6 +102,7 @@ func TestSuperviseEndpointForwardRestartsAndRetries(t *testing.T) {
 			endpointForwardSupervisorConfig{
 				restartInitialDelay: time.Millisecond,
 				restartMaxDelay:     2 * time.Millisecond,
+				stableDuration:      time.Hour,
 			},
 		)
 	}()
@@ -140,6 +141,7 @@ func TestEndpointForwardRestartDelayBacksOffAndCaps(t *testing.T) {
 	conf := endpointForwardSupervisorConfig{
 		restartInitialDelay: time.Second,
 		restartMaxDelay:     5 * time.Second,
+		stableDuration:      time.Minute,
 	}
 
 	assert.Equal(t, endpointForwardRestartDelay(0, conf), time.Second)
@@ -147,4 +149,15 @@ func TestEndpointForwardRestartDelayBacksOffAndCaps(t *testing.T) {
 	assert.Equal(t, endpointForwardRestartDelay(3, conf), 4*time.Second)
 	assert.Equal(t, endpointForwardRestartDelay(4, conf), 5*time.Second)
 	assert.Equal(t, endpointForwardRestartDelay(20, conf), 5*time.Second)
+}
+
+func TestEndpointForwardFailureStreakBacksOffAcrossRapidExitsAndResetsAfterStableRun(t *testing.T) {
+	conf := endpointForwardSupervisorConfig{stableDuration: 30 * time.Second}
+
+	failureStreak := endpointForwardFailureStreak(0, time.Second, conf)
+	assert.Equal(t, failureStreak, 1)
+	failureStreak = endpointForwardFailureStreak(failureStreak, time.Second, conf)
+	assert.Equal(t, failureStreak, 2)
+	failureStreak = endpointForwardFailureStreak(failureStreak, 30*time.Second, conf)
+	assert.Equal(t, failureStreak, 1)
 }
