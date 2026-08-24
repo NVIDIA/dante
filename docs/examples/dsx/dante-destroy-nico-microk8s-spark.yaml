@@ -181,6 +181,7 @@ tasks:
     title: NICo MicroK8s Spark Destroy
     include_system_snapshot: true
     include_system_artifacts: true
+    include_metrics: true
     registry_name: nico-registry
 
 workflows:

@@ -27,14 +27,25 @@ import (
 // optional because not every transition has every value: skipped tasks have a
 // reason but no attempt duration, while failed attempts usually have an error.
 type State struct {
-	State        string
-	Status       string
-	Attempt      int
-	StartedAt    time.Time
-	Duration     time.Duration
-	Reason       string
-	Error        string
-	WorkflowName string
+	State           string
+	Status          string
+	Attempt         int
+	InvocationID    string
+	InvocationIndex int
+	Occurrence      int
+	StartedAt       time.Time
+	Duration        time.Duration
+	Reason          string
+	Error           string
+	WorkflowName    string
+}
+
+// Event is a timestamped lifecycle transition retained for report consumers.
+// History is process-local and reset at the beginning of each workflow.
+type Event struct {
+	TaskName   string
+	RecordedAt time.Time
+	State      State
 }
 
 // Filter lets a subscriber opt in to a subset of task names. Keep filters
@@ -54,7 +65,23 @@ type publisherRegistration struct {
 var (
 	publishersMu sync.RWMutex
 	publishers   []publisherRegistration
+	historyMu    sync.RWMutex
+	history      []Event
 )
+
+// BeginWorkflow clears lifecycle history before a new workflow begins.
+func BeginWorkflow() {
+	historyMu.Lock()
+	defer historyMu.Unlock()
+	history = nil
+}
+
+// Snapshot returns a copy of lifecycle events recorded for the current workflow.
+func Snapshot() []Event {
+	historyMu.RLock()
+	defer historyMu.RUnlock()
+	return append([]Event(nil), history...)
+}
 
 // RegisterPublisher adds a process-local lifecycle observer. The filter should
 // keep the observer narrowly scoped because every accepted event is delivered
@@ -79,6 +106,9 @@ func Publish(taskName string, state State) {
 	if taskName == "" {
 		return
 	}
+	historyMu.Lock()
+	history = append(history, Event{TaskName: taskName, RecordedAt: time.Now().UTC(), State: state})
+	historyMu.Unlock()
 
 	publishersMu.RLock()
 	registrations := append([]publisherRegistration(nil), publishers...)
@@ -106,4 +136,7 @@ func resetForTest() {
 	publishersMu.Lock()
 	defer publishersMu.Unlock()
 	publishers = nil
+	historyMu.Lock()
+	history = nil
+	historyMu.Unlock()
 }
