@@ -1,10 +1,10 @@
 # Dante CI workspaces
 
-Each subdirectory here is a self-contained Dante workspace exercised by CI. Two
-independent checks share the directory:
+Each subdirectory here is a self-contained Dante workspace. Three things consume
+this directory:
 
 - **Dry-run validation.** The
-  [`Dante Workspaces`](../../.github/workflows/dante-workspaces.yml) workflow
+  [`Dante Validate Workspaces`](../../.github/workflows/dante-validate-workspaces.yml) workflow
   runs [`ci/validate-workspaces.sh`](../validate-workspaces.sh), which loads
   every `dante*.yaml` in a workspace and executes **every** workflow it declares
   in dry-run mode. Adding a directory is enough to get a status check; no
@@ -12,18 +12,29 @@ independent checks share the directory:
 - **Snapshot diffing.** `just dante-check-snapshots` runs a single workflow per
   workspace and diffs the resulting `dante-actions.jsonl` against the committed
   copy, so a change in *planned actions* fails the check.
+- **Actual execution.** The
+  [`Dante Run`](../../.github/workflows/dante-run.yml) workflow runs
+  [`ci/run-workspace.sh`](../run-workspace.sh) for one workspace and one workflow
+  chosen at dispatch, honouring whatever `global.exec_mode` the YAML declares.
+  See [Running a workspace for real](#running-a-workspace-for-real).
 
-The two are complementary. Snapshots catch behavioural drift in one workflow;
-dry-run validation catches configs and workflows that no snapshot covers. A
-workspace may participate in either or both.
+The first two are checks and are complementary: snapshots catch behavioural drift
+in one workflow, dry-run validation catches configs and workflows that no
+snapshot covers. The third is not a check but a tool, and is manual-dispatch
+only.
 
-| Workspace | Purpose | Snapshot |
-| --- | --- | --- |
-| [`broker-proxy-validate/`](broker-proxy-validate) | Broker proxy validation | yes |
-| [`dsx/`](dsx) | NICo on DGX Spark with MicroK8s, covering the full deploy, destroy, and combined DSX task graph | no |
-| [`ec2-oneshot/`](ec2-oneshot) | One-shot EC2 provisioning | yes |
-| [`isaac-sim-6-slim-kit/`](isaac-sim-6-slim-kit) | Isaac Sim 6 slim kit deployment | yes |
-| [`nemoclaw_scheduled/`](nemoclaw_scheduled) | NemoClaw and NemoHermes across 21 inference-provider variants | yes |
+The three share [`ci/lib/dante-workspaces.sh`](../lib/dante-workspaces.sh),
+which owns the definition of a workspace, the workflow-name parser, and the Go
+build. That parser under-reports rather than fails when it is wrong, so it is
+kept in exactly one place.
+
+| Workspace | Purpose | Snapshot | `exec_mode` |
+| --- | --- | --- | --- |
+| [`broker-proxy-validate/`](broker-proxy-validate) | Broker proxy validation | yes | unset (`standard`) |
+| [`dsx/`](dsx) | NICo on DGX Spark with MicroK8s, covering the full deploy, destroy, and combined DSX task graph | no | `dry-run` |
+| [`ec2-oneshot/`](ec2-oneshot) | One-shot EC2 provisioning | yes | unset (`standard`) |
+| [`isaac-sim-6-slim-kit/`](isaac-sim-6-slim-kit) | Isaac Sim 6 slim kit deployment | yes | unset (`standard`) |
+| [`nemoclaw_scheduled/`](nemoclaw_scheduled) | NemoClaw and NemoHermes across 21 inference-provider variants | yes | `dry-run` |
 
 ## Directory contract
 
@@ -121,6 +132,61 @@ load-bearing rather than cosmetic: `tasks.Global.ExecutionFile` is
 the workspace, and without the override a validation run rewrites the committed
 snapshot of every workspace that owns one and silently moves the baseline
 `just dante-check-snapshots` diffs against.
+
+## Running a workspace for real
+
+[`Dante Run`](../../.github/workflows/dante-run.yml) executes one workflow of one
+workspace. It appears under **Actions → Dante Run → Run workflow** with fields
+for the workspace (a dropdown), the workflow name, the config filename, the
+runner label, and a job timeout. Locally the same thing is:
+
+```bash
+./ci/run-workspace.sh dsx --workflow serve-nico-openapi
+./ci/run-workspace.sh dsx --workflow deploy-nico-microk8s-spark --teardown
+```
+
+**The workspace YAML decides whether anything real happens.**
+`ci/run-workspace.sh` deliberately does not set `DANTE_GLOBAL_EXECUTIONMODE`, so
+the `exec_mode` column in the table above tells you what a run will do. `dsx` and
+`nemoclaw_scheduled` pin `dry-run` and stay rehearsals; the other three leave
+`exec_mode` unset, take the `standard` default from `tasks.GlobalConfig`, and
+really execute. The script prints the mode it resolved before it starts.
+
+It differs from the validation path in three further ways, all deliberate:
+
+- **No environment scrub.** Validation uses `env -i` for determinism; a real run
+  needs the ambient `NGC_API_KEY`, `SSH_USER`, and AWS variables, so they are
+  passed through. `Dante Run` wires them from repository secrets of the same
+  names.
+- **No artifact cleanup.** `reports/` is the record of the run and is uploaded as
+  a job artifact, and `terraform.tfstate` must survive because a later destroy
+  needs it.
+- **Teardown on failure.** When a run fails or is cancelled, the workflow runs
+  the matching destroy workflow, derived by rewriting a leading `deploy` to
+  `destroy` and skipped when no such workflow is declared. This is a step in the
+  same job rather than a dependent job, because destroying cloud resources needs
+  the OpenTofu state the deploy just wrote into the workspace and these runners
+  are ephemeral. Treat it as best-effort: a hard runner failure defeats any
+  in-job cleanup.
+
+### What is not ready yet
+
+No workspace committed here is currently deployable, and that is policy rather
+than oversight. Hosts are non-routable (`nico-spark.invalid`) or loopback, SSH
+keys are `REPLACE_WITH_SSH_PUBLIC_KEY` placeholders, and the NemoClaw skill
+requires checked-in `ci/workspaces` configs to stay at `dry-run` while real runs
+happen in host-local workspaces under `$HOME`. The repository also has no secrets
+configured. So the workflows that do reach `standard` will attempt real work and
+then fail on a placeholder. `Dante Run` is the mechanism; a deployable workspace
+and its secrets are still to come.
+
+### Keeping the dropdown current
+
+The workspace field is a `workflow_dispatch` `choice`, which the Actions UI can
+only populate from a static list, so adding a workspace means adding a line to
+the `options:` block in `dante-run.yml`. `Dante Validate Workspaces` fails if
+that list and this directory disagree, so the drift surfaces as a failed check
+rather than a workspace you cannot select.
 
 ## Runner selection
 
