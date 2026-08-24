@@ -4,8 +4,12 @@
 package nico
 
 import (
+	"context"
+	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/exec"
 	"gotest.tools/v3/assert"
@@ -17,6 +21,23 @@ func TestEndpointForwardShellOwnsProcessGroupAndBoundsReadinessProbe(t *testing.
 	assert.Assert(t, strings.Contains(script, "nohup setsid microk8s kubectl"))
 	assert.Assert(t, strings.Contains(script, "curl --silent --show-error --max-time 2"))
 	assert.Assert(t, strings.Contains(script, `kill -- "-${forward_pid}"`))
+	assert.Assert(t, strings.Contains(script, `rm -f "${stop_file}"`))
+}
+
+func TestEndpointForwardRestartHonorsStopMarker(t *testing.T) {
+	spec := endpointForwardSpec{
+		name:        "nico-rest",
+		localPort:   18388,
+		namespace:   "nico-rest",
+		resource:    "svc/nico-rest-api",
+		servicePort: 8388,
+	}
+	restartScript := endpointForwardStartShell(spec, false)
+	waitScript := endpointForwardWaitShell(spec)
+
+	assert.Assert(t, strings.Contains(restartScript, `DANTE_NICO_ENDPOINT_FORWARD_STOPPED=%s`))
+	assert.Assert(t, strings.Contains(waitScript, `while kill -0 "${forward_pid}"`))
+	assert.Assert(t, strings.Contains(waitScript, `DANTE_NICO_ENDPOINT_FORWARD_EXITED=%s`))
 }
 
 func TestStartRESTEndpointForwardsDryRun(t *testing.T) {
@@ -51,4 +72,79 @@ func TestStopRESTEndpointForwardsDryRun(t *testing.T) {
 	t.Cleanup(func() { exec.DefaultExecMode = "" })
 
 	assert.NilError(t, NewRemoteClient(nil, "").StopRESTEndpointForwards())
+}
+
+func TestSuperviseEndpointForwardRestartsAndRetries(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var waits atomic.Int32
+	var restarts atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		superviseEndpointForward(
+			ctx,
+			endpointForwardSpec{name: "nico-rest", localPort: 18388, servicePort: 8388},
+			func() error {
+				if waits.Add(1) == 1 {
+					return nil
+				}
+				<-ctx.Done()
+				return ctx.Err()
+			},
+			func() error {
+				if restarts.Add(1) == 1 {
+					return errors.New("cluster temporarily unavailable")
+				}
+				return nil
+			},
+			endpointForwardSupervisorConfig{
+				restartInitialDelay: time.Millisecond,
+				restartMaxDelay:     2 * time.Millisecond,
+			},
+		)
+	}()
+
+	deadline := time.Now().Add(time.Second)
+	for restarts.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	assert.Equal(t, restarts.Load(), int32(2))
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("NICo endpoint supervisor did not stop after context cancellation")
+	}
+}
+
+func TestSuperviseEndpointForwardDoesNotRestartAfterStop(t *testing.T) {
+	var restarts atomic.Int32
+	superviseEndpointForward(
+		context.Background(),
+		endpointForwardSpec{name: "nico-rest", localPort: 18388, servicePort: 8388},
+		func() error { return errEndpointForwardStopped },
+		func() error {
+			restarts.Add(1)
+			return nil
+		},
+		endpointForwardSupervisorConfig{restartInitialDelay: time.Millisecond},
+	)
+
+	assert.Equal(t, restarts.Load(), int32(0))
+}
+
+func TestEndpointForwardRestartDelayBacksOffAndCaps(t *testing.T) {
+	conf := endpointForwardSupervisorConfig{
+		restartInitialDelay: time.Second,
+		restartMaxDelay:     5 * time.Second,
+	}
+
+	assert.Equal(t, endpointForwardRestartDelay(0, conf), time.Second)
+	assert.Equal(t, endpointForwardRestartDelay(2, conf), 2*time.Second)
+	assert.Equal(t, endpointForwardRestartDelay(3, conf), 4*time.Second)
+	assert.Equal(t, endpointForwardRestartDelay(4, conf), 5*time.Second)
+	assert.Equal(t, endpointForwardRestartDelay(20, conf), 5*time.Second)
 }

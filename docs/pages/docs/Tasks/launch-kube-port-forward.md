@@ -2,9 +2,9 @@
 
 ## Overview
 
-The `launch-kube-port-forward` task establishes multiple Kubernetes port-forward connections concurrently, allowing local access to services running in a Kubernetes cluster. This task launches `kubectl port-forward` commands in separate goroutines and tracks the active local ports for each named forward.
+The `launch-kube-port-forward` task establishes multiple Kubernetes port-forward connections, allowing local access to services running in a Kubernetes cluster. This task launches a supervisor goroutine for each `kubectl port-forward` command and tracks the active local ports for each named forward.
 
-The port-forward connections remain active for the duration of the Dante process and are automatically cleaned up when the process exits.
+The port-forward connections remain active for the duration of the Dante process and are automatically cleaned up when the process exits. If a `kubectl port-forward` process exits unexpectedly, Dante restarts it in the background with bounded exponential backoff.
 
 ## Configuration
 
@@ -132,7 +132,6 @@ tasks:
 To run the task using the Dante CLI:
 
 ```bash
-export DANTE_GLOBAL_BLOCKONEXIT=never && \
 ./src/dante/dante execute -w launch-kube-port-forward --workspace /path/to/workspace
 ```
 
@@ -150,11 +149,12 @@ workflow:
 
 The `launch-kube-port-forward` task:
 
-1. Launches all configured port-forward commands concurrently in separate goroutines
+1. Starts each configured port-forward command and its supervisor goroutine
 2. Waits for each port-forward to be established (up to 30 seconds per forward)
 3. Returns immediately once all forwards are established
-4. Maintains the port-forwards for the lifetime of the Dante process
-5. Automatically cleans up all port-forwards when the Dante process exits
+4. Supervises each `kubectl` process and restarts unexpected exits with a backoff from 1 to 30 seconds
+5. Maintains the port-forwards for the lifetime of the Dante process
+6. Automatically cleans up all port-forwards when the Dante process exits
 
 The port-forward connections are **non-blocking** - the task returns as soon as all forwards are established, and the connections remain active in the background.
 
@@ -186,6 +186,7 @@ if r.LaunchKubePortForward != nil {
 - Port conflicts will cause the task to fail
 - All port-forwards share the same kubeconfig and cluster context
 - The stdout and stderr of `kubectl port-forward` commands are output to the console for debugging
+- Restart delays increase after repeated failures and reset after a forward remains stable for 30 seconds
 
 ## Troubleshooting
 
@@ -215,7 +216,7 @@ Check that:
 
 ### Port forward disconnects unexpectedly
 
-Port-forwards are tied to the Dante process lifecycle. If Dante exits, all port-forwards are terminated. For long-running port-forwards, keep the Dante process running.
+Dante automatically restarts an unexpectedly disconnected `kubectl` process. Check the task log for restart failures if the local port does not recover. Port-forwards remain tied to the Dante process lifecycle, so all forwards terminate when Dante exits.
 
 ## Example Workflow
 
@@ -249,4 +250,3 @@ workflow:
 ```
 
 After running this workflow, you can interact with the NVCF API at `http://localhost:8080` and the API Keys service at `http://localhost:8081`.
-

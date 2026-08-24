@@ -4,25 +4,60 @@
 package nico
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
+
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
+	"github.com/nvidia/dante/src/dante/pkg/log"
 )
 
 const (
-	defaultNICoRESTForwardPort = 18388
-	defaultTemporalForwardPort = 18088
-	defaultKeycloakForwardPort = 18082
+	defaultNICoRESTForwardPort                = 18388
+	defaultTemporalForwardPort                = 18088
+	defaultKeycloakForwardPort                = 18082
+	defaultEndpointForwardRestartInitialDelay = time.Second
+	defaultEndpointForwardRestartMaxDelay     = 30 * time.Second
 )
+
+var errEndpointForwardStopped = errors.New("NICo endpoint forward supervision stopped")
+
+type endpointForwardSpec struct {
+	name        string
+	localPort   int
+	namespace   string
+	resource    string
+	servicePort int
+}
+
+type endpointForwardSupervisorConfig struct {
+	restartInitialDelay time.Duration
+	restartMaxDelay     time.Duration
+}
+
+type endpointForwardSupervisorHandle struct {
+	cancel context.CancelFunc
+}
+
+var endpointForwardSupervisors = struct {
+	sync.Mutex
+	handles map[string]*endpointForwardSupervisorHandle
+}{handles: make(map[string]*endpointForwardSupervisorHandle)}
 
 // StartRESTEndpointForwards creates Spark-loopback-only forwards to the NICo
 // REST platform services. DANTE adds a second, private SSH forwarding layer;
-// no Kubernetes NodePort or Spark public listener is required.
+// no Kubernetes NodePort or Spark public listener is required. Each remote
+// kubectl process is supervised and restarted after an unexpected exit.
 func (c Client) StartRESTEndpointForwards(req RESTEndpointForwardRequest) error {
 	if !c.remote {
 		return fmt.Errorf("NICo REST endpoint forwarding requires a remote client")
 	}
 	req = normalizeRESTEndpointForwardRequest(req)
+	specs := restEndpointForwardSpecs(req)
 	for name, port := range map[string]int{
 		"REST": req.RESTPort, "Temporal": req.TemporalPort, "Keycloak": req.KeycloakPort,
 	} {
@@ -47,28 +82,38 @@ func (c Client) StartRESTEndpointForwards(req RESTEndpointForwardRequest) error 
 		}
 	}
 
-	script := endpointForwardShell("nico-rest", req.RESTPort, req.RESTNamespace, "svc/"+req.RESTService, req.RESTServicePort) +
-		endpointForwardShell("temporal", req.TemporalPort, req.TemporalNamespace, "svc/"+req.TemporalService, req.TemporalServicePort)
-	if req.KeycloakEnabled {
-		script += endpointForwardShell("keycloak", req.KeycloakPort, req.KeycloakNamespace, "svc/"+req.KeycloakService, req.KeycloakServicePort)
+	cancelEndpointForwardSupervisors(c)
+	var script strings.Builder
+	for _, spec := range specs {
+		script.WriteString(endpointForwardStartShell(spec, true))
 	}
-	if _, err := c.remoteScript(c.withRemoteKubeconfig(script), nil); err != nil {
+	if _, err := c.remoteScript(c.withRemoteKubeconfig(script.String()), nil); err != nil {
 		return fmt.Errorf("start NICo REST endpoint forwards on remote host: %w", err)
+	}
+	if dante_exec.DefaultExecMode == "dry-run" {
+		return nil
+	}
+	for _, spec := range specs {
+		startEndpointForwardSupervisor(c, spec)
 	}
 	return nil
 }
 
 // StopRESTEndpointForwards stops only port-forward processes recorded in
 // DANTE-owned PID files whose command lines still match the expected service.
+// Stop markers prevent a concurrent supervisor from recreating a forward.
 func (c Client) StopRESTEndpointForwards() error {
 	if !c.remote {
 		return fmt.Errorf("NICo REST endpoint cleanup requires a remote client")
 	}
+	cancelEndpointForwardSupervisors(c)
 	script := `
 stop_forward() {
   name="$1"
   resource="$2"
   pid_file="/tmp/dante-nico-endpoint-${name}.pid"
+  stop_file="/tmp/dante-nico-endpoint-${name}.stop"
+  : > "${stop_file}"
   [ -f "${pid_file}" ] || return 0
   pid="$(cat "${pid_file}" 2>/dev/null || true)"
   case "${pid}" in
@@ -133,7 +178,50 @@ func normalizeRESTEndpointForwardRequest(req RESTEndpointForwardRequest) RESTEnd
 	return req
 }
 
+func restEndpointForwardSpecs(req RESTEndpointForwardRequest) []endpointForwardSpec {
+	specs := []endpointForwardSpec{
+		{
+			name:        "nico-rest",
+			localPort:   req.RESTPort,
+			namespace:   req.RESTNamespace,
+			resource:    "svc/" + req.RESTService,
+			servicePort: req.RESTServicePort,
+		},
+		{
+			name:        "temporal",
+			localPort:   req.TemporalPort,
+			namespace:   req.TemporalNamespace,
+			resource:    "svc/" + req.TemporalService,
+			servicePort: req.TemporalServicePort,
+		},
+	}
+	if req.KeycloakEnabled {
+		specs = append(specs, endpointForwardSpec{
+			name:        "keycloak",
+			localPort:   req.KeycloakPort,
+			namespace:   req.KeycloakNamespace,
+			resource:    "svc/" + req.KeycloakService,
+			servicePort: req.KeycloakServicePort,
+		})
+	}
+	return specs
+}
+
 func endpointForwardShell(name string, localPort int, namespace, resource string, servicePort int) string {
+	return endpointForwardStartShell(endpointForwardSpec{
+		name:        name,
+		localPort:   localPort,
+		namespace:   namespace,
+		resource:    resource,
+		servicePort: servicePort,
+	}, true)
+}
+
+func endpointForwardStartShell(spec endpointForwardSpec, clearStopMarker bool) string {
+	stopMarkerSetup := `[ -f "${stop_file}" ] && { printf 'DANTE_NICO_ENDPOINT_FORWARD_STOPPED=%s\n' "${name}"; exit 0; }`
+	if clearStopMarker {
+		stopMarkerSetup = `rm -f "${stop_file}"`
+	}
 	return fmt.Sprintf(`
 name=%s
 namespace=%s
@@ -142,6 +230,8 @@ local_port=%s
 service_port=%s
 pid_file="/tmp/dante-nico-endpoint-${name}.pid"
 log_file="/tmp/dante-nico-endpoint-${name}.log"
+stop_file="/tmp/dante-nico-endpoint-${name}.stop"
+%s
 if [ -f "${pid_file}" ]; then
   old_pid="$(cat "${pid_file}" 2>/dev/null || true)"
   case "${old_pid}" in
@@ -163,6 +253,12 @@ forward_pid=$!
 printf '%%s\n' "${forward_pid}" > "${pid_file}"
 ready=false
 for _ in $(seq 1 30); do
+  if [ -f "${stop_file}" ]; then
+    kill -- "-${forward_pid}" 2>/dev/null || kill "${forward_pid}" 2>/dev/null || true
+    rm -f "${pid_file}"
+    printf 'DANTE_NICO_ENDPOINT_FORWARD_STOPPED=%%s\n' "${name}"
+    exit 0
+  fi
   if curl --silent --show-error --max-time 2 --output /dev/null "http://127.0.0.1:${local_port}/"; then
     ready=true
     break
@@ -178,5 +274,192 @@ if [ "${ready}" != true ]; then
   rm -f "${pid_file}"
   exit 1
 fi
-`, shellQuote(name), shellQuote(namespace), shellQuote(resource), shellQuote(strconv.Itoa(localPort)), shellQuote(strconv.Itoa(servicePort)))
+printf 'DANTE_NICO_ENDPOINT_FORWARD_READY=%%s\n' "${name}"
+`, shellQuote(spec.name), shellQuote(spec.namespace), shellQuote(spec.resource), shellQuote(strconv.Itoa(spec.localPort)), shellQuote(strconv.Itoa(spec.servicePort)), stopMarkerSetup)
+}
+
+func endpointForwardWaitShell(spec endpointForwardSpec) string {
+	return fmt.Sprintf(`
+name=%s
+resource=%s
+pid_file="/tmp/dante-nico-endpoint-${name}.pid"
+stop_file="/tmp/dante-nico-endpoint-${name}.stop"
+if [ -f "${stop_file}" ]; then
+  printf 'DANTE_NICO_ENDPOINT_FORWARD_STOPPED=%%s\n' "${name}"
+  exit 0
+fi
+if [ ! -f "${pid_file}" ]; then
+  printf 'DANTE_NICO_ENDPOINT_FORWARD_EXITED=%%s\n' "${name}"
+  exit 0
+fi
+forward_pid="$(cat "${pid_file}" 2>/dev/null || true)"
+case "${forward_pid}" in
+  ''|*[!0-9]*)
+    rm -f "${pid_file}"
+    printf 'DANTE_NICO_ENDPOINT_FORWARD_EXITED=%%s\n' "${name}"
+    exit 0
+    ;;
+esac
+cmdline="$(tr '\000' ' ' < "/proc/${forward_pid}/cmdline" 2>/dev/null || true)"
+case "${cmdline}" in
+  *"kubectl"*"port-forward"*"${resource}"*) ;;
+  *)
+    rm -f "${pid_file}"
+    printf 'DANTE_NICO_ENDPOINT_FORWARD_EXITED=%%s\n' "${name}"
+    exit 0
+    ;;
+esac
+while kill -0 "${forward_pid}" 2>/dev/null; do
+  if [ -f "${stop_file}" ]; then
+    printf 'DANTE_NICO_ENDPOINT_FORWARD_STOPPED=%%s\n' "${name}"
+    exit 0
+  fi
+  sleep 1
+done
+rm -f "${pid_file}"
+printf 'DANTE_NICO_ENDPOINT_FORWARD_EXITED=%%s\n' "${name}"
+`, shellQuote(spec.name), shellQuote(spec.resource))
+}
+
+func startEndpointForwardSupervisor(c Client, spec endpointForwardSpec) {
+	key := endpointForwardSupervisorKey(c, spec)
+	ctx, cancel := context.WithCancel(context.Background())
+	handle := &endpointForwardSupervisorHandle{cancel: cancel}
+
+	endpointForwardSupervisors.Lock()
+	if existing := endpointForwardSupervisors.handles[key]; existing != nil {
+		existing.cancel()
+	}
+	endpointForwardSupervisors.handles[key] = handle
+	endpointForwardSupervisors.Unlock()
+
+	waitForExit := func() error {
+		output, err := c.remoteScript(endpointForwardWaitShell(spec), nil)
+		if strings.Contains(output, "DANTE_NICO_ENDPOINT_FORWARD_STOPPED=") {
+			return errEndpointForwardStopped
+		}
+		return err
+	}
+	restart := func() error {
+		output, err := c.remoteScript(c.withRemoteKubeconfig(endpointForwardStartShell(spec, false)), nil)
+		if strings.Contains(output, "DANTE_NICO_ENDPOINT_FORWARD_STOPPED=") {
+			return errEndpointForwardStopped
+		}
+		return err
+	}
+
+	go func() {
+		defer func() {
+			endpointForwardSupervisors.Lock()
+			if endpointForwardSupervisors.handles[key] == handle {
+				delete(endpointForwardSupervisors.handles, key)
+			}
+			endpointForwardSupervisors.Unlock()
+		}()
+		superviseEndpointForward(ctx, spec, waitForExit, restart, endpointForwardSupervisorConfig{
+			restartInitialDelay: defaultEndpointForwardRestartInitialDelay,
+			restartMaxDelay:     defaultEndpointForwardRestartMaxDelay,
+		})
+	}()
+}
+
+func cancelEndpointForwardSupervisors(c Client) {
+	prefix := endpointForwardSupervisorScope(c) + "/"
+	endpointForwardSupervisors.Lock()
+	for key, handle := range endpointForwardSupervisors.handles {
+		if strings.HasPrefix(key, prefix) {
+			handle.cancel()
+			delete(endpointForwardSupervisors.handles, key)
+		}
+	}
+	endpointForwardSupervisors.Unlock()
+}
+
+func endpointForwardSupervisorKey(c Client, spec endpointForwardSpec) string {
+	return fmt.Sprintf("%s/%s/%d", endpointForwardSupervisorScope(c), spec.name, spec.localPort)
+}
+
+func endpointForwardSupervisorScope(c Client) string {
+	if c.sshClient == nil {
+		return "dry-run"
+	}
+	if remote := c.sshClient.RemoteAddr(); remote != nil {
+		return remote.String()
+	}
+	return fmt.Sprintf("ssh-client-%p", c.sshClient)
+}
+
+func superviseEndpointForward(
+	ctx context.Context,
+	spec endpointForwardSpec,
+	waitForExit func() error,
+	restart func() error,
+	conf endpointForwardSupervisorConfig,
+) {
+	conf = normalizeEndpointForwardSupervisorConfig(conf)
+	for {
+		err := waitForExit()
+		if ctx.Err() != nil || errors.Is(err, errEndpointForwardStopped) {
+			return
+		}
+		if err != nil {
+			log.Warn("NICo endpoint forward monitor failed", "name", spec.name, "local", spec.localPort, "error", err)
+		} else {
+			log.Warn("NICo endpoint forward exited; restarting", "name", spec.name, "local", spec.localPort, "remote", spec.servicePort)
+		}
+
+		for attempt := 1; ; attempt++ {
+			delay := endpointForwardRestartDelay(attempt, conf)
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+
+			err = restart()
+			if ctx.Err() != nil || errors.Is(err, errEndpointForwardStopped) {
+				return
+			}
+			if err != nil {
+				log.Warn("NICo endpoint forward restart failed", "name", spec.name, "local", spec.localPort, "remote", spec.servicePort, "attempt", attempt, "error", err)
+				continue
+			}
+
+			log.Notice("NICo endpoint forward restarted", "name", spec.name, "local", spec.localPort, "remote", spec.servicePort)
+			break
+		}
+	}
+}
+
+func normalizeEndpointForwardSupervisorConfig(conf endpointForwardSupervisorConfig) endpointForwardSupervisorConfig {
+	if conf.restartInitialDelay <= 0 {
+		conf.restartInitialDelay = defaultEndpointForwardRestartInitialDelay
+	}
+	if conf.restartMaxDelay <= 0 {
+		conf.restartMaxDelay = defaultEndpointForwardRestartMaxDelay
+	}
+	if conf.restartMaxDelay < conf.restartInitialDelay {
+		conf.restartMaxDelay = conf.restartInitialDelay
+	}
+	return conf
+}
+
+func endpointForwardRestartDelay(attempt int, conf endpointForwardSupervisorConfig) time.Duration {
+	conf = normalizeEndpointForwardSupervisorConfig(conf)
+	if attempt < 1 {
+		attempt = 1
+	}
+	delay := conf.restartInitialDelay
+	for i := 1; i < attempt && delay < conf.restartMaxDelay; i++ {
+		if delay > conf.restartMaxDelay/2 {
+			return conf.restartMaxDelay
+		}
+		delay *= 2
+	}
+	if delay > conf.restartMaxDelay {
+		return conf.restartMaxDelay
+	}
+	return delay
 }
