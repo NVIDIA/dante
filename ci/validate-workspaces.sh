@@ -2,24 +2,31 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Validate the Dante workspaces under actions/workspaces by loading every
-# dante*.yaml they contain and executing each declared workflow in dry-run mode.
+# Validate the Dante workspaces under ci/workspaces by loading every dante*.yaml
+# they contain and executing each declared workflow in dry-run mode.
 #
 # Dry-run never mutates external systems: pkg/ssh.ConnectWithFallback returns a
 # nil client without dialing, and pkg/exec records commands instead of running
 # them. That makes the whole DSX task graph verifiable on any ordinary Linux
 # runner, with no credentials and no access to NICo hardware.
 #
-# Usage:
-#   actions/validate-workspaces.sh [workspace-dir ...]
+# This complements the snapshot suite that already lives in ci/workspaces. The
+# `just dante-check-snapshots` recipes run the single `deploy` workflow of a
+# workspace and diff the resulting dante-actions.jsonl, so they assert that
+# planned actions do not change. This script instead runs *every* declared
+# workflow and only asserts that it resolves and completes, so it covers task
+# graphs that no snapshot pins.
 #
-# With no arguments every directory under actions/workspaces holding at least one
+# Usage:
+#   ci/validate-workspaces.sh [workspace-dir ...]
+#
+# With no arguments every directory under ci/workspaces holding at least one
 # dante*.yaml is validated. Set DANTE_BIN to reuse a prebuilt binary and skip the
 # build step.
 
 set -euo pipefail
 
-readonly WORKSPACES_SUBDIR="actions/workspaces"
+readonly WORKSPACES_SUBDIR="ci/workspaces"
 # Every dante*.yaml in a workspace is treated as an entrypoint. That covers the
 # repository-wide dante.yaml default as well as the canonical NICo filenames the
 # generate-nico-microk8s-spark-workspace skill emits.
@@ -109,16 +116,24 @@ workspace_has_config() {
 
 # Print the top-level workflow names declared by a workspace config.
 #
-# The canonical Dante configs indent workflow names by exactly two spaces inside
-# a top-level `workflows:` block, which keeps this dependency-free rather than
-# requiring a YAML parser on the runner.
+# Workflow names sit at exactly two spaces inside a top-level `workflows:` block,
+# which keeps this dependency-free rather than requiring a YAML parser on the
+# runner. Dante accepts two spellings for the value and both must be matched:
+#
+#   deploy-a: task-one, task-two          # inline comma-separated form
+#   deploy-b:                             # block form, steps nested below
+#     - name: task-one
+#
+# Matching only the block form silently skips the inline ones, which under-reports
+# coverage instead of failing, so the value is deliberately left unanchored here.
+# Nested step lines are indented four spaces and so cannot match.
 discover_workflows() {
     local config="${1}"
 
     awk '
-        /^workflows:[[:space:]]*$/ { in_workflows = 1; next }
+        /^workflows:[[:space:]]*(#.*)?$/ { in_workflows = 1; next }
         in_workflows && /^[^[:space:]#]/ { in_workflows = 0 }
-        in_workflows && /^  [A-Za-z0-9_.-]+:[[:space:]]*(#.*)?$/ {
+        in_workflows && /^  [A-Za-z0-9_.-]+:([[:space:]]|$)/ {
             sub(/^  /, "")
             sub(/:.*$/, "")
             print
@@ -128,20 +143,42 @@ discover_workflows() {
 
 # Remove the artifacts a dry-run materializes inside the workspace. These are
 # execution outputs, not workspace inputs.
+#
+# The credential files are the synthetic ones a workspace's credentials.sh writes
+# for dry-run; see run_workflow. terraform.tfstate is only removed when it carries
+# the dry-run marker, which is the same guard credentials.sh applies, so a real
+# OpenTofu state left in a workspace by a human is never deleted.
 clean_workspace_artifacts() {
     local workspace="${1}"
+
     rm -rf "${workspace}/reports" "${workspace}/iac" "${workspace}/.dante"
+    rm -f "${workspace}/.aws_credentials" "${workspace}/.nemoclaw_env"
+    if grep -q 'i-dante-dry-run' "${workspace}/terraform.tfstate" 2>/dev/null; then
+        rm -f "${workspace}/terraform.tfstate"
+    fi
 }
 
 # Run one workflow in dry-run mode.
 #
 # The committed configs set global.block_on_exit: always per the AGENTS.md
 # workflow runtime defaults. With the Visualizer enabled that makes core.Run park
-# on `select {}` forever, so the override below is what keeps CI from hanging.
+# on `select {}` forever, so BLOCKONEXIT is what keeps CI from hanging.
+#
+# DRYRUNACTIONLOGENABLED=false is load-bearing now that these workspaces are
+# shared with the snapshot suite. tasks.Global.ExecutionFile is envconfig:"-", so
+# the dante-actions.jsonl path cannot be redirected out of the workspace; without
+# this override a validation run rewrites the committed snapshot of every
+# workspace that owns one and silently moves the baseline that
+# `just dante-check-snapshots` diffs against.
 #
 # The environment is scrubbed with `env -i` so ambient SSH_USER, SSH_PASSWORD,
-# and other envalias values cannot leak into the resolved config and make
-# results depend on who ran the script.
+# and other envalias values cannot leak into the resolved config and make results
+# depend on who ran the script. A workspace's credentials.sh is then sourced the
+# same way `just dante-regenerate-snapshot` sources it, which is what lets
+# credential-dependent workspaces resolve: in dry-run those scripts write
+# synthetic secrets and a mock state file rather than reading anything real.
+# `bash -c` rather than the recipe's `bash -lc` keeps a login profile from
+# undoing the scrub.
 run_workflow() {
     local binary="${1}"
     local workspace="${2}"
@@ -151,15 +188,33 @@ run_workflow() {
     env -i \
         PATH="${PATH:-/usr/bin:/bin}" \
         HOME="${HOME:-/tmp}" \
+        USER="${USER:-dante}" \
+        DANTE_BIN="${binary}" \
+        WORKSPACE="${workspace}" \
+        CONFIG="${config}" \
+        WORKFLOW="${workflow}" \
         DANTE_GLOBAL_EXECUTIONMODE=dry-run \
         DANTE_GLOBAL_BLOCKONEXIT=never \
         DANTE_GLOBAL_EXITONSUGGESTION=false \
         DANTE_GLOBAL_REPORTER_SUFFIX=dryrun0000000000 \
+        DANTE_GLOBAL_DRYRUNACTIONLOGENABLED=false \
         DANTE_TOFU_IACDIRECTORY="${ROOT}/iac" \
-        "${binary}" execute \
-        --workspace "${workspace}" \
-        --config "${config}" \
-        --workflow "${workflow}"
+        DANTE_NGC_API_KEY=dante-validate-ngc-key \
+        TF_S3_BUCKET=dante-validate-bucket \
+        DANTE_TOFU_BACKEND_S3_BUCKET=dante-validate-bucket \
+        bash -c '
+            set -euo pipefail
+            if [[ -f "${WORKSPACE}/credentials.sh" ]]; then
+                set +u
+                # shellcheck disable=SC1090
+                source "${WORKSPACE}/credentials.sh" "${WORKSPACE}"
+                set -u
+            fi
+            "${DANTE_BIN}" execute \
+                --workspace "${WORKSPACE}" \
+                --config "${CONFIG}" \
+                --workflow "${WORKFLOW}"
+        '
 }
 
 # Validate one config. Returns non-zero instead of exiting so a workspace with

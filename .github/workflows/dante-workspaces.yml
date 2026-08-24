@@ -1,23 +1,31 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Validate every Dante workspace under actions/workspaces by loading its
-# dante.yaml and executing each declared workflow in dry-run mode.
+# Validate every Dante workspace under ci/workspaces by loading each dante*.yaml
+# it contains and executing every declared workflow in dry-run mode.
 #
 # Dry-run keeps this cheap and hermetic: no SSH connection is dialed, no external
-# system is mutated, and no credentials are required. See
-# actions/validate-workspaces.sh for the details.
+# system is mutated, and no real credentials are required. See
+# ci/validate-workspaces.sh for the details.
 #
-# This runs on GitHub-hosted runners rather than NVIDIA's shared self-hosted
-# pool. A pull_request trigger builds and runs PR-authored code, which does not
-# belong on persistent shared infrastructure, and this check needs no special
-# hardware. The sibling NVIDIA/NemoClaw repository makes the same split: it keeps
-# lightweight checks on GitHub-hosted runners and gates self-hosted jobs behind
-# copy-pr-bot pushes to pull-request/<number> branches.
+# This runs alongside the `just dante-check-snapshots` suite that already owns
+# ci/workspaces. The snapshot suite executes one workflow per workspace and diffs
+# the resulting dante-actions.jsonl to catch changes in planned actions; this
+# checks that every workflow still resolves and completes. The script disables the
+# dry-run action log precisely so it cannot rewrite those committed snapshots.
 #
-# To run on the shared pool deliberately, dispatch with runner: linux-amd64.
-# Confirm the current label first at https://docs.gha-runners.nvidia.com; the
-# nv-gha-runners fleet often uses more specific labels than a bare architecture.
+# Jobs default to the linux-amd64 label on NVIDIA's shared runner pool. Override
+# it with the runner input to use a GitHub-hosted runner such as ubuntu-latest.
+# If the label ever stops resolving, jobs queue silently instead of failing;
+# check the current label at https://docs.gha-runners.nvidia.com, since the
+# nv-gha-runners fleet sometimes uses labels more specific than a bare
+# architecture.
+#
+# Note that the pull_request trigger builds and then runs PR-authored code on
+# those shared runners. The sibling NVIDIA/NemoClaw repository avoids that by
+# keeping lightweight checks on GitHub-hosted runners and gating self-hosted jobs
+# behind copy-pr-bot pushes to pull-request/<number> branches. Adopt that split
+# here if this repository ever accepts pull requests from untrusted forks.
 
 name: Dante Workspaces
 
@@ -26,23 +34,25 @@ on:
     branches:
       - main
     paths:
-      - "actions/**"
+      - "ci/workspaces/**"
+      - "ci/validate-workspaces.sh"
       - ".github/workflows/dante-workspaces.yml"
       - "src/dante/**"
       - "iac/**"
   pull_request:
     paths:
-      - "actions/**"
+      - "ci/workspaces/**"
+      - "ci/validate-workspaces.sh"
       - ".github/workflows/dante-workspaces.yml"
       - "src/dante/**"
       - "iac/**"
   workflow_dispatch:
     inputs:
       runner:
-        description: "Runner label to execute on. Use linux-amd64 for the shared self-hosted pool."
+        description: "Runner label to execute on. Use ubuntu-latest for a GitHub-hosted runner."
         required: false
         type: string
-        default: ubuntu-latest
+        default: linux-amd64
       workspace:
         description: "Validate only this workspace directory name, for example dsx. Empty validates all."
         required: false
@@ -51,10 +61,10 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: "Runner label to execute on. Use linux-amd64 for the shared self-hosted pool."
+        description: "Runner label to execute on. Use ubuntu-latest for a GitHub-hosted runner."
         required: false
         type: string
-        default: ubuntu-latest
+        default: linux-amd64
       workspace:
         description: "Validate only this workspace directory name. Empty validates all."
         required: false
@@ -69,12 +79,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Turn actions/workspaces into a matrix so each workspace reports its own
-  # status check. Contributors adding a directory get a check automatically.
+  # Turn ci/workspaces into a matrix so each workspace reports its own status
+  # check. Contributors adding a directory get a check automatically.
   discover:
     # `inputs` is empty for push and pull_request, so the literal is the runner
     # for those events.
-    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.runner || 'linux-amd64' }}
     timeout-minutes: 10
     outputs:
       workspaces: ${{ steps.discover.outputs.workspaces }}
@@ -90,9 +100,9 @@ jobs:
           set -euo pipefail
 
           names=()
-          for dir in actions/workspaces/*/; do
+          for dir in ci/workspaces/*/; do
             # Any dante*.yaml makes a directory a workspace, matching the
-            # discovery in actions/validate-workspaces.sh.
+            # discovery in ci/validate-workspaces.sh.
             compgen -G "${dir}dante*.yaml" >/dev/null || continue
             name="$(basename "${dir}")"
             if [[ -n "${WORKSPACE_FILTER}" && "${name}" != "${WORKSPACE_FILTER}" ]]; then
@@ -102,7 +112,7 @@ jobs:
           done
 
           if [[ "${#names[@]}" -eq 0 ]]; then
-            echo "No workspace with a dante*.yaml matched under actions/workspaces" >&2
+            echo "No workspace with a dante*.yaml matched under ci/workspaces" >&2
             exit 1
           fi
 
@@ -121,7 +131,7 @@ jobs:
 
   validate:
     needs: discover
-    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.runner || 'linux-amd64' }}
     # A passing run takes seconds. This is a backstop for the block_on_exit
     # hazard: if the DANTE_GLOBAL_BLOCKONEXIT override ever regresses, core.Run
     # parks on `select {}` and the job would otherwise burn the 6 hour default.
@@ -141,15 +151,15 @@ jobs:
           cache-dependency-path: src/dante/go.sum
 
       - name: Validate ${{ matrix.workspace }}
-        run: ./actions/validate-workspaces.sh "actions/workspaces/${{ matrix.workspace }}"
+        run: ./ci/validate-workspaces.sh "ci/workspaces/${{ matrix.workspace }}"
 
       - name: Confirm the workspace left no tracked changes
         run: |
           set -euo pipefail
           # A dry-run writes reports/ and .dante/ into the workspace. Those are
-          # excluded by actions/workspaces/.gitignore, so a dirty tree here means
-          # either the ignore whitelist drifted or a task wrote somewhere it
-          # should not have.
+          # excluded by ci/workspaces/.gitignore, so a dirty tree here means the
+          # ignore whitelist drifted, a task wrote somewhere it should not have,
+          # or a committed dante-actions.jsonl snapshot was overwritten.
           if [[ -n "$(git status --porcelain)" ]]; then
             echo "Validation left uncommitted changes in the working tree:" >&2
             git status --porcelain >&2
