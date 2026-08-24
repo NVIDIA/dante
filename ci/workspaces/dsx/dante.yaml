@@ -19,7 +19,7 @@
 #
 # global.block_on_exit stays "always" to satisfy the repository workflow
 # runtime defaults in AGENTS.md. Because the Visualizer is enabled, core.Run
-# would otherwise block forever on `select {}`, so actions/validate-workspaces.sh
+# would otherwise block forever on `select {}`, so ci/validate-workspaces.sh
 # exports DANTE_GLOBAL_BLOCKONEXIT=never for the duration of the CI run. Do not
 # rewrite this value to "never" to work around a hanging local run; export the
 # override instead.

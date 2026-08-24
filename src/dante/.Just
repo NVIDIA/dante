@@ -158,10 +158,17 @@ dante-regenerate-snapshots:
     set -euo pipefail
     jobs="${SNAPSHOT_JOBS:-4}"
     workspaces=()
+    # A workspace opts into snapshot testing by committing a dante-actions.jsonl
+    # baseline. ci/workspaces also holds workspaces that only take part in the
+    # dry-run validation driven by ci/validate-workspaces.sh, and those disable
+    # the action log, so selecting them here would abort below on a snapshot file
+    # that is never written. To create a baseline for a new workspace, call
+    # `just dante-regenerate-snapshot <workspace>` directly; it takes an explicit
+    # workspace and so is not subject to this filter.
     for ws_dir in ci/workspaces/*; do
       [[ -d "${ws_dir}" ]] || continue
       ws="${ws_dir}"
-      if [[ -f "${ws}/dante.yaml" || -f "${ws}/dante-ollama-nemoclaw.yaml" ]]; then
+      if [[ -f "${ws}/dante-actions.jsonl" ]] && [[ -f "${ws}/dante.yaml" || -f "${ws}/dante-ollama-nemoclaw.yaml" ]]; then
         workspaces+=("${ws}")
       fi
     done
