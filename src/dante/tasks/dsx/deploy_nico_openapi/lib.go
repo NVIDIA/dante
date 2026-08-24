@@ -58,11 +58,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 
-	clientFactory := func() (dante_ssh.Client, error) {
-		reconnected, _, reconnectErr := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName+"-forward-reconnect")
-		return reconnected, reconnectErr
-	}
-	forward, err := dante_ssh.StartLocalForward(sshClient, nicoOpenAPIForwardRequest(proxyConf, t.conf, clientFactory))
+	forward, err := dante_ssh.StartLocalForward(sshClient, nicoOpenAPIForwardRequest(proxyConf, t.conf))
 	if err != nil {
 		_, _ = client.DestroyOpenAPI(deployed.ContainerName)
 		closeSSH()
@@ -85,10 +81,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	return r, nil
 }
 
-func nicoOpenAPIForwardRequest(proxyConf tasks.VisualizerHTTPProxyConfig, conf types.Config, clientFactory func() (dante_ssh.Client, error)) dante_ssh.LocalForwardRequest {
+func nicoOpenAPIForwardRequest(proxyConf tasks.VisualizerHTTPProxyConfig, conf types.Config) dante_ssh.LocalForwardRequest {
 	return dante_ssh.LocalForwardRequest{
 		LocalHost: proxyConf.LocalHost, LocalPort: proxyConf.LocalPort,
 		RemoteHost: conf.RemoteHost, RemotePort: conf.RemotePort,
-		ClientFactory: clientFactory,
 	}
 }

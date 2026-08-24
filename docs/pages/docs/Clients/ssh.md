@@ -12,7 +12,8 @@ The `ssh` client configuration is defined under the `ssh` section of your `dante
 ssh:
   ssh_key_path: "~/.ssh/id_rsa"    # Path to SSH private key
   ip_address: "192.168.1.100"      # Remote host IP address
-  fingerprint: "SHA256:..."         # SSH host fingerprint
+  port: 22                          # SSH TCP port
+  fingerprint: "./known_hosts"     # OpenSSH known-hosts entry
   user: "horde"                     # SSH username
   password: "password"              # SSH password (optional)
 ```
@@ -23,7 +24,8 @@ ssh:
 |-----------|------|---------|----------|-------------|
 | `ssh_key_path` | string | - | No | Path to SSH private key file |
 | `ip_address` | string | - | No | IP address of the remote host |
-| `fingerprint` | string | - | No | SSH host fingerprint for verification |
+| `port` | integer | `22` | No | SSH TCP port; a port embedded in `ip_address` takes precedence |
+| `fingerprint` | string | - | No | Path to an OpenSSH known-hosts entry used for host-key verification |
 | `user` | string | `"horde"` | No | SSH username for authentication |
 | `password` | string | - | No | SSH password for authentication (alternative to key) |
 
@@ -53,7 +55,7 @@ ssh:
 ssh:
   ssh_key_path: "./keys/custom_key"
   ip_address: "10.0.0.50"
-  fingerprint: "SHA256:abcdef1234567890..."
+  fingerprint: "./keys/known_hosts"
   user: "dante"
 ```
 
@@ -112,6 +114,20 @@ The `ssh` client is used by tasks that require remote system access:
 - **deploy-infra** - Remote infrastructure deployment
 - **test-streaming-network** - Remote network testing
 
+## Long-Lived Connections
+
+The `ssh` package exposes connections through a client interface. Every
+successful `Connect` returns a logical client that owns one authenticated
+transport generation, detects when it closes, and reconnects with bounded
+exponential backoff. Existing callers continue using ordinary client methods;
+each new command or tunnel connection transparently uses the current
+generation.
+
+`deploy-nico-rest` uses this mode for both its remote endpoint supervisors and
+its local HTTP forwards. An operation already in flight when the transport
+ends can still return an error; DANTE does not replay remote commands whose
+completion state is unknown.
+
 ## Security Considerations
 
 - **Key Management** - Store SSH keys securely
@@ -124,4 +140,4 @@ The `ssh` client is used by tasks that require remote system access:
 - `validate-system` - Remote system validation
 - `get-kube-logs` - Remote log collection
 - `deploy-infra` - Remote infrastructure deployment
-- `test-streaming-network` - Remote network testing 
+- `test-streaming-network` - Remote network testing
