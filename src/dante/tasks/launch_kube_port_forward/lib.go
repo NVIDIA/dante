@@ -110,7 +110,7 @@ func (t Task) runPortForward(ctx context.Context, k kubectl.Client, name string,
 		RemotePort: pf.ServicePort,
 	}
 
-	// Start the port forward (non-blocking, will run until process exits)
+	// Start the port forward (non-blocking and supervised for the DANTE process lifetime).
 	err := k.PortForward(ctx, req)
 	if err != nil {
 		return err

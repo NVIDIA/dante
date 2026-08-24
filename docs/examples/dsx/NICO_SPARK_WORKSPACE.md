@@ -223,17 +223,19 @@ The full deploy workflow publishes these additional NICo links after
 |---|---|---|
 | `NICo REST API` | `/proxy/nico-rest/` | `nico-rest/nico-rest-api:8388` |
 | `NICo UI` | `/nico-ui/` | Embedded static assets in the DANTE Visualizer |
-| `NICo Temporal UI` | `/proxy/nico-temporal/` | `temporal/temporal-web:8088` |
-| `NICo Keycloak` | `/proxy/nico-keycloak/` | `keycloak/keycloak:8082` |
+| `NICo Temporal UI` | `/proxy/nico-temporal/` | `temporal/temporal-web:8080` |
+| `NICo Keycloak` | `/proxy/nico-keycloak/` | `nico-rest/keycloak:8082` |
 
 Each service remains a Kubernetes ClusterIP. DANTE creates a loopback-only
 `microk8s kubectl port-forward` on Spark, carries it through a private SSH
 forward inside the DANTE container, and exposes only the route on the
-Visualizer port. The REST destroy task stops these DANTE-owned remote forwards,
-including the read-only Kubernetes status proxy, before removing the REST
-platform. The status proxy uses port-specific ownership state and a unique
-launch marker; DANTE leaves unrelated processes untouched and fails safely when
-an unowned process occupies the configured proxy port.
+Visualizer port. DANTE supervises each Spark-side `kubectl` process and restarts
+unexpected exits with bounded backoff. The REST destroy task disables the
+supervisors and stops these DANTE-owned remote forwards, including the read-only
+Kubernetes status proxy, before removing the REST platform. The status proxy
+uses port-specific ownership state and a unique launch marker; DANTE leaves
+unrelated processes untouched and fails safely when an unowned process occupies
+the configured proxy port.
 
 For an intentional dry run, change the selected YAML rather than adding Docker
 environment overrides:

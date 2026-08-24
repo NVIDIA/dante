@@ -13,6 +13,13 @@ and `NICo Keycloak` in the Visualizer **Links** section. The Kubernetes services
 remain ClusterIP-only; only the Visualizer port needs to be published from the
 DANTE container.
 
+DANTE supervises each Spark-side endpoint forward for the lifetime of the
+DANTE process. Unexpected exits are restarted with bounded exponential backoff
+from 1 to 30 seconds; repeated rapid exits retain the failure streak, and the
+backoff resets after a forward remains stable for 30 seconds. Ordered teardown
+uses DANTE-owned stop markers so a concurrent supervisor cannot recreate a
+forward after `destroy-nico-rest` begins.
+
 When `global.visualizer.nico_ui.development_auth.enabled` is true, this task
 configures organization-scoped roles for the development service account
 through Keycloak's supported administration interface and aligns NICo REST's

@@ -19,8 +19,7 @@ func (c mockClient) PortForward(_ context.Context, req PortForwardRequest) error
 	if req.Resource == "" {
 		return fmt.Errorf("resource name is required for port forward")
 	}
-	_ = dante_exec.RecordActionEvent("kubectl PortForward", req)
-	return nil
+	return dante_exec.RecordActionEvent("kubectl PortForward", req)
 }
 
 func (c mockClient) Exec(flags ...string) (stdout, stderr []byte, err error) {
