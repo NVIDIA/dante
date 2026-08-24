@@ -242,6 +242,7 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 	}
 
 	log.InitLogging(c.Global.Logging)
+	tasklifecycle.BeginWorkflow()
 	for _, t := range todo {
 		// Make the workflow shape visible to the report visualizer before task
 		// initialization starts. Some task init paths can take long enough that
@@ -314,21 +315,23 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 	_ = baseCtx // Will be used when tasks accept context
 
 	var killingError error
+	taskOccurrences := make(map[string]int)
 	for index, runnable := range tasksList {
 		t := runnable.task
 		name := t.GetName()
+		taskOccurrences[name]++
+		lifecycleState := taskInvocationState(c.WorkflowName, name, index+1, taskOccurrences[name])
 		log.SetTaskContext(name, 0)
 		if c.Resume && index < resumeStartIndex {
 			if cursorState.completedState(index) == "skipped" {
 				log.Notice(fmt.Sprintf("Skipping task %s because workflow cursor recorded it as skipped", name))
-				publishTaskSkip(c.WorkflowName, name, "resume cursor recorded skipped")
+				publishTaskSkip(lifecycleState, name, "resume cursor recorded skipped")
 			} else {
 				log.Notice(fmt.Sprintf("Task %s completed successfully in 0s (restored from workflow cursor)", name))
-				tasklifecycle.Publish(name, tasklifecycle.State{
-					State:        "success",
-					Status:       "success",
-					WorkflowName: c.WorkflowName,
-				})
+				restoredState := lifecycleState
+				restoredState.State = "success"
+				restoredState.Status = "success"
+				tasklifecycle.Publish(name, restoredState)
 			}
 			continue
 		}
@@ -341,7 +344,7 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 			// because skipped tasks never enter Task.Run. This keeps lifecycle
 			// telemetry complete without making task implementations aware of
 			// skip/run_when policy.
-			publishTaskSkip(c.WorkflowName, name, "task control skip")
+			publishTaskSkip(lifecycleState, name, "task control skip")
 			if killingError == nil {
 				if err := cursorState.recordExpectedSkip(index, name, "task control skip", todo); err != nil {
 					log.Warn(fmt.Sprintf("Failed to update workflow cursor after skipping task %s: %s", name, err))
@@ -352,7 +355,7 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 		switch controlConfig.RunWhen {
 		case tasks.RunWhenNever:
 			log.Debug(fmt.Sprintf("Skipping task %s because task is set to never run", name))
-			publishTaskSkip(c.WorkflowName, name, "run_when=never")
+			publishTaskSkip(lifecycleState, name, "run_when=never")
 			if killingError == nil {
 				if err := cursorState.recordExpectedSkip(index, name, "run_when=never", todo); err != nil {
 					log.Warn(fmt.Sprintf("Failed to update workflow cursor after skipping task %s: %s", name, err))
@@ -364,7 +367,7 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 		case tasks.RunWhenUnhealthy:
 			if killingError == nil {
 				log.Debug(fmt.Sprintf("Skipping task %s because workflow is healthy", name))
-				publishTaskSkip(c.WorkflowName, name, "workflow is healthy and run_when=unhealthy")
+				publishTaskSkip(lifecycleState, name, "workflow is healthy and run_when=unhealthy")
 				if err := cursorState.recordExpectedSkip(index, name, "workflow is healthy and run_when=unhealthy", todo); err != nil {
 					log.Warn(fmt.Sprintf("Failed to update workflow cursor after skipping task %s: %s", name, err))
 				}
@@ -375,13 +378,13 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 		default:
 			if killingError != nil {
 				log.Debug(fmt.Sprintf("Skipping task %s because workflow is unhealthy", name))
-				publishTaskSkip(c.WorkflowName, name, "workflow is unhealthy")
+				publishTaskSkip(lifecycleState, name, "workflow is unhealthy")
 				continue
 			}
 		}
 
 		var taskRunDuration time.Duration
-		r, taskRunDuration, err = runTask(t, r, controlConfig, c.WorkflowName)
+		r, taskRunDuration, err = runTask(t, r, controlConfig, lifecycleState)
 		if err != nil {
 			log.Error(fmt.Sprintf("Task %s failed to complete", t.GetName()))
 			log.Error(err.Error())
@@ -419,7 +422,7 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 	return r, killingError
 }
 
-func runTask(t tasks.Task, r tasks.WorkflowResults, controlConfig tasks.TaskControlConfig, workflowName string) (outResults tasks.WorkflowResults, duration time.Duration, err error) {
+func runTask(t tasks.Task, r tasks.WorkflowResults, controlConfig tasks.TaskControlConfig, lifecycleBase tasklifecycle.State) (outResults tasks.WorkflowResults, duration time.Duration, err error) {
 	name := t.GetName()
 
 	ctx, cls := context.WithCancel(context.Background())
@@ -428,6 +431,8 @@ func runTask(t tasks.Task, r tasks.WorkflowResults, controlConfig tasks.TaskCont
 	successes := 0
 	failures := 0
 	attempt := 0
+	var lastAttemptStartedAt time.Time
+	var lastAttemptDuration time.Duration
 
 	sc := stats.NewCounter(fmt.Sprintf("%s_successes", name),
 		stats.WithDescription(fmt.Sprintf("Successes for task %s", name)))
@@ -444,15 +449,16 @@ func runTask(t tasks.Task, r tasks.WorkflowResults, controlConfig tasks.TaskCont
 		// reports. It deliberately sits outside Task.Run so every task gets the
 		// same attempt/start/final-state semantics and so publisher failures do
 		// not become task failures.
-		tasklifecycle.Publish(name, tasklifecycle.State{
-			State:        "running",
-			Attempt:      attempt,
-			StartedAt:    attemptStartedAt,
-			WorkflowName: workflowName,
-		})
+		runningState := lifecycleBase
+		runningState.State = "running"
+		runningState.Attempt = attempt
+		runningState.StartedAt = attemptStartedAt
+		tasklifecycle.Publish(name, runningState)
 
 		r, err = t.Run(r)
 		attemptDuration := time.Since(attemptStartedAt)
+		lastAttemptStartedAt = attemptStartedAt
+		lastAttemptDuration = attemptDuration
 		duration = attemptDuration
 		if err != nil {
 			// Print a concise reason before the generic task failure wrapper.
@@ -468,14 +474,11 @@ func runTask(t tasks.Task, r tasks.WorkflowResults, controlConfig tasks.TaskCont
 				stats.Attribute{Key: "task", Value: name},
 				stats.Attribute{Key: "result", Value: result},
 				stats.Attribute{Key: "error", Value: innerErr})
-			tasklifecycle.Publish(name, tasklifecycle.State{
-				State:        "failed",
-				Attempt:      attempt,
-				StartedAt:    attemptStartedAt,
-				Duration:     attemptDuration,
-				Error:        err.Error(),
-				WorkflowName: workflowName,
-			})
+			failedState := runningState
+			failedState.State = "failed"
+			failedState.Duration = attemptDuration
+			failedState.Error = err.Error()
+			tasklifecycle.Publish(name, failedState)
 		} else {
 			sc.Record(ctx, 1, stats.Attribute{Key: "task", Value: name})
 			successes += 1
@@ -483,14 +486,11 @@ func runTask(t tasks.Task, r tasks.WorkflowResults, controlConfig tasks.TaskCont
 				stats.Attribute{Key: "task", Value: name},
 				stats.Attribute{Key: "result", Value: "success"},
 				stats.Attribute{Key: "error", Value: ""})
-			tasklifecycle.Publish(name, tasklifecycle.State{
-				State:        "success",
-				Status:       "success",
-				Attempt:      attempt,
-				StartedAt:    attemptStartedAt,
-				Duration:     attemptDuration,
-				WorkflowName: workflowName,
-			})
+			successState := runningState
+			successState.State = "success"
+			successState.Status = "success"
+			successState.Duration = attemptDuration
+			tasklifecycle.Publish(name, successState)
 		}
 		ac.Record(ctx, 1, stats.Attribute{Key: "task", Value: name})
 
@@ -507,15 +507,12 @@ func runTask(t tasks.Task, r tasks.WorkflowResults, controlConfig tasks.TaskCont
 				// earlier per-attempt failure records the task's own error; this
 				// update records that core retry policy is what stopped the
 				// workflow.
-				tasklifecycle.Publish(name, tasklifecycle.State{
-					State:        "failed",
-					Status:       "failed",
-					Attempt:      attempt,
-					StartedAt:    attemptStartedAt,
-					Duration:     attemptDuration,
-					Error:        err.Error(),
-					WorkflowName: workflowName,
-				})
+				abortState := runningState
+				abortState.State = "failed"
+				abortState.Status = "failed"
+				abortState.Duration = attemptDuration
+				abortState.Error = err.Error()
+				tasklifecycle.Publish(name, abortState)
 				return r, duration, fmt.Errorf("failed to execute task %s - aborting", name)
 			}
 		}
@@ -526,13 +523,14 @@ func runTask(t tasks.Task, r tasks.WorkflowResults, controlConfig tasks.TaskCont
 		// MinSuccesses can fail even when the last attempt succeeded. Keep this
 		// lifecycle event in core so reports reflect the workflow-control
 		// failure rather than incorrectly blaming a task implementation.
-		tasklifecycle.Publish(name, tasklifecycle.State{
-			State:        "failed",
-			Status:       "failed",
-			Attempt:      attempt,
-			Error:        fmt.Sprintf("task %s didn't hit min successes after all attempts - aborting", name),
-			WorkflowName: workflowName,
-		})
+		minSuccessState := lifecycleBase
+		minSuccessState.State = "failed"
+		minSuccessState.Status = "failed"
+		minSuccessState.Attempt = attempt
+		minSuccessState.StartedAt = lastAttemptStartedAt
+		minSuccessState.Duration = lastAttemptDuration
+		minSuccessState.Error = fmt.Sprintf("task %s didn't hit min successes after all attempts - aborting", name)
+		tasklifecycle.Publish(name, minSuccessState)
 		return r, duration, fmt.Errorf("task %s didn't hit min successes after all attempts - aborting", name)
 	}
 	return r, duration, nil
@@ -599,16 +597,23 @@ func innermostError(err error) string {
 	return inner.Error()
 }
 
-func publishTaskSkip(workflowName, taskName, reason string) {
+func taskInvocationState(workflowName, taskName string, invocationIndex, occurrence int) tasklifecycle.State {
+	return tasklifecycle.State{
+		WorkflowName:    workflowName,
+		InvocationIndex: invocationIndex,
+		Occurrence:      occurrence,
+		InvocationID:    fmt.Sprintf("%s:%d:%d:%s", workflowName, invocationIndex, occurrence, taskName),
+	}
+}
+
+func publishTaskSkip(state tasklifecycle.State, taskName, reason string) {
 	// Skip publication is intentionally best-effort and one-way. The lifecycle
 	// package has no return value by design so report/metrics subscribers cannot
 	// perturb workflow execution.
-	tasklifecycle.Publish(taskName, tasklifecycle.State{
-		State:        "skipped",
-		Status:       "skipped",
-		Reason:       reason,
-		WorkflowName: workflowName,
-	})
+	state.State = "skipped"
+	state.Status = "skipped"
+	state.Reason = reason
+	tasklifecycle.Publish(taskName, state)
 }
 
 func printSuggestions(sugs []log.TaskSuggestion) error {

@@ -249,8 +249,26 @@ func buildLifecycleEvidence(summary runSummary) lifecycleEvidence {
 		readiness.Lifecycle = nil
 		evidence.WorkloadReadiness = &readiness
 	}
-	evidence.Identifiers.Status = "resource_ids_only"
-	evidence.Identifiers.Reason = "Resource IDs returned by read-only detail operations are recorded; NICo task IDs, task-run IDs, and transitions are not collected because no asynchronous task is launched."
+	for _, task := range summary.Tasks {
+		if task.InvocationID == "" {
+			continue
+		}
+		evidence.Identifiers.TaskIDs = append(evidence.Identifiers.TaskIDs, task.InvocationID)
+		for _, attempt := range task.Attempts {
+			runID := fmt.Sprintf("%s:attempt:%d", task.InvocationID, attempt.Attempt)
+			evidence.Identifiers.TaskRunIDs = append(evidence.Identifiers.TaskRunIDs, runID)
+			if attempt.StartedAt != "" {
+				evidence.Identifiers.OrderedTransitions = append(evidence.Identifiers.OrderedTransitions, stateTransition{TaskID: task.InvocationID, TaskRunID: runID, State: "running", ObservedAt: attempt.StartedAt})
+			}
+			observedAt := attempt.EndedAt
+			if observedAt == "" {
+				observedAt = summary.CreatedAt
+			}
+			evidence.Identifiers.OrderedTransitions = append(evidence.Identifiers.OrderedTransitions, stateTransition{TaskID: task.InvocationID, TaskRunID: runID, State: attempt.Status, ObservedAt: observedAt})
+		}
+	}
+	evidence.Identifiers.Status = "dante_lifecycle_collected"
+	evidence.Identifiers.Reason = "DANTE workflow invocation IDs, attempt IDs, and ordered engine transitions are recorded. NICo asynchronous task IDs remain outside read-only validation because no NICo task was launched."
 	finalizeOperationGroup(&evidence.ResourceLifecycle.Allocations, []string{"verify-allocations", "verify-allocation-detail"}, "Authenticated allocation collection and detail reads were not completed.")
 	finalizeOperationGroup(&evidence.ResourceLifecycle.Instances, []string{"verify-instances", "verify-instance-detail"}, "Authenticated instance collection and detail reads were not completed.")
 	finalizeDiscovery(&evidence.DiscoveryAndInventory)

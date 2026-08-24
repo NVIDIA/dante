@@ -207,7 +207,7 @@ var (
 		"destroy-storage-api-storage": destroy_storage_api_storage.InitTask,
 		// destroy_ucc.InitTask located at tasks/destroy_ucc/lib.go:29:1,
 		"destroy-ucc": destroy_ucc.InitTask,
-		// analyze_nico_run.InitTask located at tasks/dsx/analyze_nico_run/lib.go:78:1,
+		// analyze_nico_run.InitTask located at tasks/dsx/analyze_nico_run/lib.go:107:1,
 		"analyze-nico-run": analyze_nico_run.InitTask,
 		// build_nico_images.InitTask located at tasks/dsx/build_nico_images/lib.go:24:1,
 		"build-nico-images": build_nico_images.InitTask,

@@ -281,6 +281,7 @@ tasks:
     title: NICo Spark1 Diagnostics
     include_system_snapshot: true
     include_system_artifacts: true
+    include_metrics: true
     registry_name: nico-registry
 
   validate-nico:

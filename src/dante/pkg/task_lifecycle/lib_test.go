@@ -47,3 +47,18 @@ func TestPublishRecoversPublisherPanic(t *testing.T) {
 
 	assert.Assert(t, received)
 }
+
+func TestSnapshotRetainsInvocationEventsAndBeginWorkflowClearsThem(t *testing.T) {
+	resetForTest()
+	defer resetForTest()
+
+	Publish("validate-nico", State{State: "running", InvocationID: "workflow:2:1:validate-nico", InvocationIndex: 2, Occurrence: 1})
+	events := Snapshot()
+	assert.Equal(t, len(events), 1)
+	assert.Equal(t, events[0].TaskName, "validate-nico")
+	assert.Equal(t, events[0].State.InvocationIndex, 2)
+	assert.Assert(t, !events[0].RecordedAt.IsZero())
+
+	BeginWorkflow()
+	assert.Equal(t, len(Snapshot()), 0)
+}
