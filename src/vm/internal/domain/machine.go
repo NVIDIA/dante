@@ -1,0 +1,170 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package domain
+
+import (
+	"fmt"
+	"time"
+)
+
+type MachineState string
+
+const (
+	MachineStopped MachineState = "stopped"
+	MachineRunning MachineState = "running"
+	MachineFrozen  MachineState = "frozen"
+
+	DefaultMaxNICSlots = 8
+	MaximumMaxNICSlots = 16
+)
+
+type Machine struct {
+	ID                   string             `json:"id"`
+	Name                 string             `json:"name"`
+	Image                string             `json:"image"`
+	BackingImageID       string             `json:"-"`
+	BackingImageHash     string             `json:"image_hash,omitempty"`
+	DiskPath             string             `json:"disk_path,omitempty"`
+	ConfigDrivePath      string             `json:"config_drive_path,omitempty"`
+	Arch                 string             `json:"arch"`
+	MachineType          string             `json:"machine_type,omitempty"`
+	CPUModel             string             `json:"cpu_model,omitempty"`
+	SMBIOSManufacturer   string             `json:"smbios_manufacturer,omitempty"`
+	SMBIOSProduct        string             `json:"smbios_product,omitempty"`
+	SMBIOSSerial         string             `json:"smbios_serial,omitempty"`
+	NICModel             string             `json:"nic_model,omitempty"`
+	Firmware             string             `json:"firmware,omitempty"`
+	CPUs                 int                `json:"cpus"`
+	MemoryMiB            int                `json:"memory_mib"`
+	MaxNICSlots          int                `json:"max_nic_slots"`
+	NICs                 []MachineNIC       `json:"nics"`
+	AllowEgress          bool               `json:"allow_egress,omitempty"`
+	Publications         []PortPublication  `json:"publications,omitempty"`
+	Env                  map[string]string  `json:"env,omitempty"`
+	BootOnceNetwork      bool               `json:"boot_once_network,omitempty"`
+	VsockCID             uint32             `json:"vsock_cid"`
+	SSHUser              string             `json:"ssh_user"`
+	ImageProbes          *ProbeRegistration `json:"image_probes,omitempty"`
+	ProbeOverride        *ProbeOverride     `json:"probe_override,omitempty"`
+	Probes               *ProbeRegistration `json:"probes,omitempty"`
+	ReadinessObservation *ProbeObservation  `json:"readiness_observation,omitempty"`
+	HealthObservation    *ProbeObservation  `json:"health_observation,omitempty"`
+	State                MachineState       `json:"state"`
+	Runtime              *Runtime           `json:"runtime,omitempty"`
+	CreatedAt            time.Time          `json:"created_at"`
+	Stack                string             `json:"stack,omitempty"`
+}
+
+type PortPublication struct {
+	ListenAddress string `json:"listen_address"`
+	HostPort      int    `json:"host_port"`
+	GuestPort     int    `json:"guest_port"`
+	Protocol      string `json:"protocol"`
+}
+
+type Runtime struct {
+	PIDFile                string       `json:"pid_file"`
+	QMPPath                string       `json:"qmp_path"`
+	LogPath                string       `json:"log_path"`
+	NICs                   []RuntimeNIC `json:"nics,omitempty"`
+	BootID                 string       `json:"boot_id,omitempty"`
+	GuestAgentPath         string       `json:"guest_agent_path,omitempty"`
+	SerialPath             string       `json:"serial_path,omitempty"`
+	NamespacePID           int          `json:"namespace_pid,omitempty"`
+	NetworkTopologyVersion int          `json:"network_topology_version,omitempty"`
+	MaxNICSlots            int          `json:"max_nic_slots,omitempty"`
+}
+
+type MachineNIC struct {
+	AttachmentID string `json:"attachment_id"`
+	Slot         int    `json:"slot"`
+	NetworkID    string `json:"network_id"`
+	NetworkName  string `json:"network_name"`
+	MAC          string `json:"mac"`
+	IP           string `json:"ip,omitempty"`
+}
+
+// NormalizeMachineNICs upgrades registrations created before stable NIC slots
+// existed and canonicalizes newly resolved machine definitions. A managed
+// network can occur only once on a machine, so its durable network identity is
+// also a stable attachment identity within that machine.
+func NormalizeMachineNICs(machine *Machine) {
+	if machine.MaxNICSlots == 0 {
+		machine.MaxNICSlots = DefaultMaxNICSlots
+		if len(machine.NICs) > machine.MaxNICSlots {
+			machine.MaxNICSlots = len(machine.NICs)
+		}
+	}
+	used := make(map[int]struct{}, len(machine.NICs))
+	for index := range machine.NICs {
+		nic := &machine.NICs[index]
+		if nic.AttachmentID == "" {
+			continue
+		}
+		used[nic.Slot] = struct{}{}
+	}
+	for index := range machine.NICs {
+		nic := &machine.NICs[index]
+		if nic.AttachmentID != "" {
+			continue
+		}
+		nic.AttachmentID = nic.NetworkID
+		if nic.AttachmentID == "" {
+			nic.AttachmentID = nic.NetworkName
+		}
+		for slot := 0; ; slot++ {
+			if _, exists := used[slot]; exists {
+				continue
+			}
+			nic.Slot = slot
+			used[slot] = struct{}{}
+			break
+		}
+	}
+	if machine.Runtime == nil {
+		return
+	}
+	byNetwork := make(map[string]MachineNIC, len(machine.NICs))
+	for _, nic := range machine.NICs {
+		byNetwork[nic.NetworkID] = nic
+	}
+	for index := range machine.Runtime.NICs {
+		runtimeNIC := &machine.Runtime.NICs[index]
+		desired, exists := byNetwork[runtimeNIC.NetworkID]
+		if !exists {
+			continue
+		}
+		if runtimeNIC.AttachmentID == "" {
+			runtimeNIC.AttachmentID = desired.AttachmentID
+			runtimeNIC.Slot = desired.Slot
+		}
+		if runtimeNIC.DeviceID == "" {
+			runtimeNIC.DeviceID = fmt.Sprintf("nic-device-%d", runtimeNIC.Slot)
+		}
+		if runtimeNIC.NetdevID == "" {
+			runtimeNIC.NetdevID = fmt.Sprintf("nic-netdev-%d", runtimeNIC.Slot)
+		}
+		if runtimeNIC.Phase == "" {
+			runtimeNIC.Phase = RuntimeNICAttached
+		}
+	}
+}
+
+type RuntimeNIC struct {
+	AttachmentID string          `json:"attachment_id"`
+	Slot         int             `json:"slot"`
+	NetworkID    string          `json:"network_id"`
+	Tap          string          `json:"tap"`
+	NamespacePID int             `json:"namespace_pid,omitempty"`
+	DeviceID     string          `json:"device_id"`
+	NetdevID     string          `json:"netdev_id"`
+	Phase        RuntimeNICPhase `json:"phase"`
+}
+
+type RuntimeNICPhase string
+
+const (
+	RuntimeNICPrepared RuntimeNICPhase = "prepared"
+	RuntimeNICAttached RuntimeNICPhase = "attached"
+)

@@ -4,7 +4,7 @@
 # Define a variable for the output binary name
 export OVAS_BINARY := "dante"
 
-export DANTE_IMAGE_TAG := env('DANTE_IMAGE_TAG', `git rev-parse --short=8 HEAD || echo 'unknown'`)
+export DANTE_IMAGE_TAG := env('DANTE_IMAGE_TAG', `[ -e .git ] && git rev-parse --short=8 HEAD || echo 'unknown'`)
 export DANTE_IMAGE_NAME := env('DANTE_IMAGE_NAME', "dante")
 export DANTE_IMAGE_FULL := DANTE_IMAGE_NAME + ":" + DANTE_IMAGE_TAG
 
@@ -130,7 +130,7 @@ dante-regenerate-snapshot workspace:
         export DANTE_GLOBAL_BLOCKONEXIT=never; \
         export DANTE_GLOBAL_EXECUTIONMODE=dry-run; \
         export DANTE_GLOBAL_EXITONSUGGESTION=false; \
-        export DANTE_GLOBAL_REPORTER_SUFFIX=dry-run; \
+        export DANTE_GLOBAL_REPORTER_SUFFIX=dryrun0000000000; \
         export DANTE_TOFU_IACDIRECTORY="${ROOT}/iac"; \
         export DANTE_NGC_API_KEY=dante-snapshot-ngc-key; \
         export TF_S3_BUCKET=dante-dry-run-snapshot-bucket; \

@@ -1,0 +1,89 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+// Package dryrun provides a deterministic udev implementation.
+package dryrun
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/nvidia/dante/src/vm/internal/clients/udev"
+)
+
+type EffectPoint string
+
+const (
+	BeforeEffect EffectPoint = "before"
+	AfterEffect  EffectPoint = "after"
+)
+
+type Fault struct {
+	Occurrence int
+	Point      EffectPoint
+	Err        error
+}
+type Client struct {
+	mu      sync.Mutex
+	reloads int
+	actions []udev.Action
+	faults  []Fault
+}
+
+var _ udev.Client = (*Client)(nil)
+
+func New() *Client             { return &Client{} }
+func (c *Client) Reloads() int { c.mu.Lock(); defer c.mu.Unlock(); return c.reloads }
+func (c *Client) Actions() []udev.Action {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]udev.Action(nil), c.actions...)
+}
+func (c *Client) AddFault(fault Fault) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if fault.Occurrence < 1 {
+		fault.Occurrence = 1
+	}
+	if fault.Point == "" {
+		fault.Point = BeforeEffect
+	}
+	if fault.Err == nil {
+		fault.Err = errors.New("injected udev failure")
+	}
+	c.faults = append(c.faults, fault)
+}
+func (c *Client) ReloadRules(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	occurrence := len(c.actions) + 1
+	c.actions = append(c.actions, udev.Action{Sequence: occurrence, Operation: udev.OperationReloadRules, At: time.Date(2000, 1, 1, 0, 0, occurrence, 0, time.UTC)})
+	fault := c.fault(occurrence)
+	if fault.found && fault.value.Point == BeforeEffect {
+		return fault.value.Err
+	}
+	c.reloads++
+	if fault.found && fault.value.Point == AfterEffect {
+		return fault.value.Err
+	}
+	return nil
+}
+
+type selectedFault struct {
+	value Fault
+	found bool
+}
+
+func (c *Client) fault(occurrence int) selectedFault {
+	for _, fault := range c.faults {
+		if fault.Occurrence == occurrence {
+			return selectedFault{fault, true}
+		}
+	}
+	return selectedFault{}
+}

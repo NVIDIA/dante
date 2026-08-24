@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package domain
+
+import (
+	"os"
+	"time"
+)
+
+type Network struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Bridge       string    `json:"bridge"`
+	MTU          int       `json:"mtu"`
+	NamespacePID int       `json:"namespace_pid,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	Stack        string    `json:"stack,omitempty"`
+}
+
+type ExportDesiredState string
+
+const (
+	ExportVisible ExportDesiredState = "visible"
+	ExportHidden  ExportDesiredState = "hidden"
+)
+
+type ExportOperationState string
+
+const (
+	ExportReady    ExportOperationState = "ready"
+	ExportApplying ExportOperationState = "applying"
+)
+
+type NetworkExport struct {
+	ID               string               `json:"id"`
+	NetworkID        string               `json:"network_id"`
+	HostInterface    string               `json:"host_interface"`
+	NetworkInterface string               `json:"network_interface"`
+	HostMAC          string               `json:"host_mac"`
+	MTU              int                  `json:"mtu"`
+	DesiredState     ExportDesiredState   `json:"desired_state"`
+	OperationState   ExportOperationState `json:"operation_state"`
+	CreatedAt        time.Time            `json:"created_at"`
+	UpdatedAt        time.Time            `json:"updated_at"`
+}
+
+type ExportRuntimeState string
+
+const (
+	ExportRuntimePresent  ExportRuntimeState = "present"
+	ExportRuntimeAttached ExportRuntimeState = "attached"
+	ExportRuntimeAbsent   ExportRuntimeState = "absent"
+	ExportRuntimePartial  ExportRuntimeState = "partial"
+	ExportRuntimeConflict ExportRuntimeState = "conflict"
+)
+
+type NetworkAttachment struct {
+	NICs         []NICAttachment
+	AllowEgress  bool
+	NamespacePID int
+}
+
+type NICAttachment struct {
+	AttachmentID       string
+	Slot               int
+	NetworkID          string
+	Bridge             string
+	Tap                string
+	MTU                int
+	NamespacePID       int
+	NamespaceHolderPID int
+	TapFile            *os.File
+}

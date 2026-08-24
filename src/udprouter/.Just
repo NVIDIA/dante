@@ -8,7 +8,7 @@ export UDPROUTER_SERVER_BINARY := "udprouter-server"
 export UDPROUTER_TESTER_BINARY := "udprouter-tester"
 export UDPROUTER_FLOOD_BINARY := "udprouter-flood"
 
-export UDPROUTER_IMAGE_TAG := env('UDPROUTER_IMAGE_TAG', `git rev-parse --short=8 HEAD || echo 'unknown'`)
+export UDPROUTER_IMAGE_TAG := env('UDPROUTER_IMAGE_TAG', `[ -e .git ] && git rev-parse --short=8 HEAD || echo 'unknown'`)
 export UDPROUTER_IMAGE_NAME := env('UDPROUTER_IMAGE_NAME', "udprouter")
 export UDPROUTER_IMAGE_FULL := UDPROUTER_IMAGE_NAME + ":" + UDPROUTER_IMAGE_TAG
 
