@@ -11,6 +11,11 @@ default. DANTE opens a process-scoped SSH local forward so the UI can be
 served through the Visualizer reverse proxy. The forward stays private inside
 the DANTE process and is not published as a separate host port.
 
+The task's remote commands and local forward share one logical SSH client. If
+the transport closes, DANTE replaces it with bounded exponential backoff, and
+new commands and tunnel connections use the replacement. DANTE does not replay
+an operation that was already in flight when the transport ended.
+
 Swagger UI runs in **Mock Mode**. Its browser plugin intercepts **Try it out**
 before Swagger's request executor can perform a network request, then displays a
 status, headers, content type, and JSON body derived from the canonical OpenAPI

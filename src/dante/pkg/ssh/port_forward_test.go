@@ -46,18 +46,4 @@ func TestNormalizeLocalForwardRequestAddsRetryDefaults(t *testing.T) {
 
 	assert.Equal(t, req.RemoteDialAttempts, 5)
 	assert.Equal(t, req.RemoteDialDelay, 250*time.Millisecond)
-	assert.Equal(t, req.ReconnectInitialDelay, 2*time.Second)
-	assert.Equal(t, req.ReconnectMaxDelay, 30*time.Second)
-}
-
-func TestLocalForwardReconnectDelayBacksOffAndCaps(t *testing.T) {
-	req := normalizeLocalForwardRequest(LocalForwardRequest{
-		LocalPort:  49123,
-		RemotePort: 18789,
-	})
-
-	assert.Equal(t, localForwardReconnectDelay(0, req), 2*time.Second)
-	assert.Equal(t, localForwardReconnectDelay(2, req), 4*time.Second)
-	assert.Equal(t, localForwardReconnectDelay(5, req), 30*time.Second)
-	assert.Equal(t, localForwardReconnectDelay(20, req), 30*time.Second)
 }

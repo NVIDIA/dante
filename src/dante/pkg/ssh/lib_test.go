@@ -134,13 +134,14 @@ func TestCombinedOutputDryRunRecordsCommand(t *testing.T) {
 // wedged the NemoClaw aiperf poll loop: a remote command whose transport is
 // half-open (the server accepts the exec request but never returns an exit
 // status). Without a deadline, session.Wait blocks forever. CombinedOutputTimeout
-// must give up after the timeout and close the connection so callers reconnect.
+// must give up after the timeout and invalidate the transport so it is replaced.
 func TestCombinedOutputTimeoutAbortsUnresponsiveCommand(t *testing.T) {
 	addr, stop := startBlackHoleSSHServer(t)
 	defer stop()
 
 	client, err := Connect(types.Config{IPAddress: addr, User: "tester"})
 	assert.NilError(t, err)
+	defer CloseClient(client)
 
 	start := time.Now()
 	_, err = CombinedOutputTimeout(client, "sleep 999", 300*time.Millisecond)

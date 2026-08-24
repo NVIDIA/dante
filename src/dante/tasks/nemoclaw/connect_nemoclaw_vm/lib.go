@@ -124,21 +124,12 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			}
 			return r, fmt.Errorf("failed to connect to NemoClaw host over SSH for forward %q: %w", forward.Name, err)
 		}
-		clientFactory := func() (dante_ssh.Client, error) {
-			reconnected, reconnectErr := t.connectWithRetry(forward.Name)
-			if reconnectErr != nil {
-				return nil, reconnectErr
-			}
-			return reconnected.Client, nil
-		}
-
 		log.Notice("Starting SSH local forward", "name", forward.Name, "local", fmt.Sprintf("%s:%d", forward.LocalHost, forward.LocalPort), "remote", fmt.Sprintf("%s:%d", forward.RemoteHost, forward.RemotePort))
 		localForward, err := dante_ssh.StartLocalForward(sshResult.Client, dante_ssh.LocalForwardRequest{
-			LocalHost:     forward.LocalHost,
-			LocalPort:     forward.LocalPort,
-			RemoteHost:    forward.RemoteHost,
-			RemotePort:    forward.RemotePort,
-			ClientFactory: clientFactory,
+			LocalHost:  forward.LocalHost,
+			LocalPort:  forward.LocalPort,
+			RemoteHost: forward.RemoteHost,
+			RemotePort: forward.RemotePort,
 		})
 		if err != nil {
 			for _, activeForward := range activeForwards {
