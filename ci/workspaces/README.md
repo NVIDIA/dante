@@ -124,10 +124,40 @@ snapshot of every workspace that owns one and silently moves the baseline
 
 ## Runner selection
 
-Jobs default to `linux-amd64-cpu4`, an `m7i.xlarge` in the `nv-cpu-general` group
-of NVIDIA's shared runner fleet. Override it with the `runner` input on **Run
-workflow**, or pass `runner` when calling the workflow from another workflow;
-`ubuntu-latest` gets you a GitHub-hosted runner.
+The runner depends on the triggering event, and that split is imposed rather than
+chosen:
+
+| Event | Runner | Why |
+| --- | --- | --- |
+| `push`, `workflow_dispatch` | `linux-amd64-cpu4` | Shared NVIDIA fleet, `nv-cpu-general` group |
+| `pull_request` | `ubuntu-latest` | Shared fleet rejects `pull_request` jobs |
+
+Override either with the `runner` input on **Run workflow**, or pass `runner`
+when calling the workflow from another workflow.
+
+`linux-amd64-cpu4` is an `m7i.xlarge`. It is the smallest CPU runner and ample
+for this check, which is a Go build plus dry-runs; size up only if the matrix
+starts contending.
+
+### Why `pull_request` cannot use the shared fleet
+
+A job-started hook on the shared runners rejects PR-triggered jobs during runner
+setup, before any step executes:
+
+```text
+Workflows triggered by "pull_request" events are not allowed to run on
+self-hosted runners.
+```
+
+See <https://docs.gha-runners.nvidia.com/pull-request-testing/>. The documented
+way to get shared-fleet coverage of PR code is
+[copy-pr-bot](https://docs.gha-runners.nvidia.com/pull-request-testing/), which
+mirrors approved pull requests to `pull-request/<number>` branches that arrive as
+ordinary `push` events. `NVIDIA/NemoClaw` onboards it with a
+`.github/copy-pr-bot.yaml`; this repository has none, so PR validation stays
+GitHub-hosted until it does.
+
+### Finding a valid label
 
 There is no bare `linux-amd64` label. Every label in the fleet carries a size
 suffix, so the CPU options are `linux-amd64-cpu4`, `-cpu8`, `-cpu16`, `-cpu32`,
@@ -139,9 +169,6 @@ in `nv-gha-runners/enterprise-runner-configuration`.
 Requesting a label that does not exist leaves jobs **queued indefinitely rather
 than failing**, so a typo looks like a stuck runner rather than a bad workflow.
 If a job sits in `queued` with no runner assigned, suspect the label first.
-
-`cpu4` is the smallest CPU runner and is ample for this check, which is a Go
-build plus dry-runs. Size up only if the matrix starts contending.
 
 Be aware of the tradeoff this default carries. The `pull_request` trigger builds
 and then runs PR-authored code, which on a persistent shared runner is a
