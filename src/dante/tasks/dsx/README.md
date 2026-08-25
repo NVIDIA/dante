@@ -31,6 +31,8 @@ usable so it can produce its own timing, logs, and report.
 | [`deploy-nico-microk8s`](./deploy_nico_microk8s) | Install or reconcile a single-node MicroK8s cluster on the Spark |
 | [`install-nico-vm-prereqs`](./install_nico_vm_prereqs) | Install apt-based VM hosting dependencies, stream DANTE's bundled `vm` executable, enable owned user lingering, configure homogeneous ARM KVM affinity and refreshed daemon group access, then validate with `vm doctor` |
 | [`deploy-nico-vms`](./deploy_nico_vms) | Stream DANTE's bundled ARM64 DPU simulation tools, reuse or build and start 12 managed-host VMs, export their networks, install Multus, attach NICo, and validate pre-provision readiness |
+| [`exercise-nico-machine-flow`](./exercise_nico_machine_flow) | Register the deterministic VM Expected Machines, poll discovery and DPU enrollment, prove one NICo power action by boot ID, and poll an asynchronous Machine validation |
+| [`deregister-nico-machines`](./deregister_nico_machines) | Delete selected or explicitly all Expected Machines from one NICo Site without changing the VM stack, Multus, or control plane |
 | [`export-nico-kubeconfig`](./export_nico_kubeconfig) | Export a Lens-compatible kubeconfig under the current run report |
 | [`prepare-nico-lab-config`](./prepare_nico_lab_config) | Generate a detached, explicit non-HA two-node lab worktree |
 | [`configure-nico`](./configure_nico) | Validate the unified checkout and resolve configuration paths |
@@ -48,7 +50,7 @@ usable so it can produce its own timing, logs, and report.
 | [`destroy-nico-lab`](./destroy_nico_lab) | Perform explicitly confirmed NICo, K3s, registry, and worktree cleanup |
 | [`destroy-nico-machine-a-tron`](./destroy_nico_machine_a_tron) | Run the simulation-only Machine-a-Tron release, inventory, DPF, Core configuration, and credential cleanup |
 | [`destroy-nico-microk8s`](./destroy_nico_microk8s) | Reset or remove the Spark MicroK8s installation |
-| [`destroy-nico-vms`](./destroy_nico_vms) | Restore NICo Multus state, withdraw exported networks, destroy the managed-host VM stack, remove its user daemon, and remove its DANTE workspace |
+| [`destroy-nico-vms`](./destroy_nico_vms) | Optionally delete Expected Machines created by the Machine flow, restore NICo Multus state, withdraw networks, destroy the managed-host VM stack, and remove its daemon and workspace |
 | [`uninstall-nico-vm-prereqs`](./uninstall_nico_vm_prereqs) | Remove any remaining user daemon, task-specific VM apt dependencies, DANTE-owned host policy, and VM workspace |
 | [`destroy-nico-openapi`](./destroy_nico_openapi) | Remove the DANTE-owned NICo Swagger UI container and staged mock assets |
 

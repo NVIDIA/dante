@@ -82,22 +82,28 @@ func resolveOpenAPIContractPath(sourcePath string, remote bool) string {
 const dryRunOpenAPIContract = `openapi: 3.1.0
 paths:
   /v2/org/{org}/nico/service-account/current: {get: {}}
+  /v2/org/{org}/nico/infrastructure-provider/current: {get: {}}
   /v2/org/{org}/nico/metadata: {get: {}}
   /v2/org/{org}/nico/site: {get: {}}
   /v2/org/{org}/nico/tenant/current: {get: {}}
   /v2/org/{org}/nico/rack: {get: {}}
-  /v2/org/{org}/nico/expected-machine: {get: {}}
+  /v2/org/{org}/nico/expected-machine: {get: {}, post: {}}
+  /v2/org/{org}/nico/expected-machine/{expectedMachineId}: {get: {}, delete: {}}
   /v2/org/{org}/nico/vpc: {get: {}}
   /v2/org/{org}/nico/vpc/{id}: {get: {}}
   /v2/org/{org}/nico/subnet: {get: {}}
   /v2/org/{org}/nico/instance/type: {get: {}}
   /v2/org/{org}/nico/machine: {get: {}}
   /v2/org/{org}/nico/machine/{id}: {get: {}}
+  /v2/org/{org}/nico/machine/{machineId}/power: {patch: {}}
+  /v2/org/{org}/nico/machine/{machineId}/validation/run: {get: {}, post: {}}
   /v2/org/{org}/nico/operating-system: {get: {}}
   /v2/org/{org}/nico/allocation: {get: {}}
   /v2/org/{org}/nico/allocation/{id}: {get: {}}
   /v2/org/{org}/nico/instance: {get: {}}
   /v2/org/{org}/nico/instance/{id}: {get: {}}
   /v2/org/{org}/nico/task/run: {get: {}}
+  /v2/org/{org}/nico/task/{id}: {get: {}}
+  /v2/org/{org}/nico/task/run/{id}: {get: {}}
   /v2/org/{org}/nico/audit: {get: {}}
 `

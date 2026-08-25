@@ -53,6 +53,43 @@ type DeployResult struct {
 	StackPath        string
 	VMCount          int
 	MultusAttached   bool
+	ManagedHosts     []ManagedHostTopology
+}
+
+// ManagedHostTopology is the deterministic identity presented by one NICo VM
+// host, its host BMC, and its paired DPU.
+type ManagedHostTopology struct {
+	Number        int    `yaml:"number" json:"number"`
+	HostName      string `yaml:"host_name" json:"host_name"`
+	DPUName       string `yaml:"dpu_name" json:"dpu_name"`
+	HostBMCName   string `yaml:"host_bmc_name" json:"host_bmc_name"`
+	BMCMACAddress string `yaml:"bmc_mac_address" json:"bmc_mac_address"`
+	ChassisSerial string `yaml:"chassis_serial" json:"chassis_serial"`
+	DPUSerial     string `yaml:"dpu_serial" json:"dpu_serial"`
+}
+
+// RearmDPUsRequest recreates selected blank DPU guests for their one-shot PXE flow.
+type RearmDPUsRequest struct {
+	WorkingDirectory string
+	DPUNumbers       []int
+	BMCImage         string
+	DPUAgentImage    string
+}
+
+// DPUAgentObservation is one non-blocking observation of a DPU guest.
+type DPUAgentObservation struct {
+	Number    int    `yaml:"number" json:"number"`
+	Name      string `yaml:"name" json:"name"`
+	MachineID string `yaml:"machine_id" json:"machine_id"`
+	Ready     bool   `yaml:"ready" json:"ready"`
+}
+
+// HostBootObservation is one non-blocking observation of a host guest.
+type HostBootObservation struct {
+	Number int    `yaml:"number" json:"number"`
+	Name   string `yaml:"name" json:"name"`
+	BootID string `yaml:"boot_id" json:"boot_id"`
+	Ready  bool   `yaml:"ready" json:"ready"`
 }
 
 type DestroyRequest struct {

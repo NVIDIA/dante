@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
 # NICo Client
 
 ## Overview
@@ -11,6 +16,13 @@ Git revision loaded from the deployed NICo checkout, then use the private NICo
 REST and Keycloak forwards. Client secrets and bearer tokens are held only for
 the request lifetime and are never included in operation results, logs, or
 archived reports.
+
+The Machine-flow session adds typed, one-operation calls for Sites, Expected
+Machines, Machines, power actions, on-demand Machine validations, Tasks, and
+Task Runs. GET failures identify retryable observation errors for task-owned
+polling. POST, PATCH, and DELETE calls are never retried by the client. A shared
+endpoint helper starts only missing remote Kubernetes and local SSH forwards
+and returns handles scoped to the caller.
 
 ## Configuration
 
@@ -41,3 +53,5 @@ Set `global.exec_mode: dry-run`. Prerequisite, bootstrap, Helm, and Kubernetes o
 - `populate-mock-aifactory-data`
 - `destroy-mock-aifactory-data`
 - `validate-nico`
+- `exercise-nico-machine-flow`
+- `destroy-nico-vms`

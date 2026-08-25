@@ -1,0 +1,105 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Exercise NICo Machine Flow Task
+
+## Overview
+
+`exercise-nico-machine-flow` turns the three deterministic hosts created by
+`deploy-nico-vms` into live NICo Machines and proves the first safe asynchronous
+Machine lifecycle. The task:
+
+1. Polls until exactly one configured NICo Site is visible.
+2. Creates or reuses three exact Expected Machines using the VM topology's BMC
+   MAC addresses, chassis serials, and fallback DPU serials.
+3. Polls Expected Machine association, which proves NICo has discovered the host
+   BMC identities needed before the one-shot PXE boundary.
+4. Re-arms the three blank DPU guests for PXE, then polls their NICo-issued
+   machine certificates and agent readiness.
+5. Polls all three host Machines to `Ready` after DPU enrollment.
+6. Records the selected host's Linux boot ID, submits one NICo power action,
+   and polls both the VM boundary and NICo Machine until the new boot is Ready.
+7. Optionally submits one on-demand Machine validation and polls it to a
+   terminal state.
+
+Set `register_only: true` to stop after step 3. This mode creates or reuses the
+Expected Machines and proves that NICo associated all three host Machines,
+without rearming DPUs or submitting power and validation mutations. It is the
+fast registration half of an isolated
+`exercise-nico-machine-flow`/`deregister-nico-machines` reliability loop.
+
+All waiting is inside this task. Package clients perform single observations
+or mutations and do not sleep. The task requires one outer execution and one
+outer retry (`max_retries: 1`, `min_successes: 1`, and `num_executions` no
+greater than `1`) so an accepted mutation cannot be submitted again by the
+workflow engine. Transient GET failures are retried only by the bounded polling
+loops; POST and PATCH failures are terminal.
+
+The task validates every REST route against the OpenAPI document from the NICo
+checkout used for deployment. API credentials and bearer tokens are never
+stored in results. Expected Machines created by the task carry DANTE ownership
+labels. A later `deregister-nico-machines` task deletes only records whose
+result has `created: true` by default; exact pre-existing records are retained.
+The VM teardown task retains its compatibility cleanup, but workflows that use
+the standalone deregistration task can set
+`destroy-nico-vms.cleanup_expected_machines: false`.
+
+## Parameters
+
+| Parameter | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `skip` | boolean | `false` | No | Skip the Machine flow. |
+| `working_directory` | string | Result from `deploy-nico-vms` | Conditional | Remote VM workspace. |
+| `source_path` | string | Result from `configure-nico` or `checkout-nico-source` | Conditional | NICo checkout containing `rest-api/openapi/spec.yaml`. |
+| `site_name` | string | `nico-local-dns-lab` | No | Exact NICo Site name used for Expected Machines. |
+| `api_base_url` | string | Private Visualizer NICo REST forward | No | Explicit NICo REST base URL. |
+| `api_token_url` | string | Private Visualizer Keycloak forward | No | Explicit OAuth token URL. |
+| `api_client_id` | string | Visualizer NICo UI development client ID | No | Provider-admin service-account client ID. |
+| `api_client_secret` | string | `NICO_MACHINE_FLOW_CLIENT_SECRET`, then Visualizer NICo UI development secret | Conditional | Provider-admin service-account secret. |
+| `api_organization` | string | Visualizer NICo UI organization | No | Organization used in NICo REST paths. |
+| `api_insecure_skip_verify` | boolean | `false` | No | Trust a selected lab endpoint with a self-signed TLS certificate. |
+| `default_bmc_username` | string | `root` | No | Factory BMC username registered on Expected Machines. |
+| `default_bmc_password` | string | `factory_password` | No | Factory BMC password; may be supplied by `NICO_VM_BMC_FACTORY_PASSWORD`. |
+| `bmc_image` | string | Embedded VM default | No | BMC image used while recreating blank DPU guests. |
+| `dpu_agent_image` | string | Embedded VM default | No | DPU agent image used while recreating blank DPU guests. |
+| `register_only` | boolean | `false` | No | Stop after Expected Machine association without DPU rearming, power, or validation. |
+| `poll_interval_seconds` | integer | `5` | No | Delay between task-owned observations. |
+| `discovery_timeout_seconds` | integer | `900` | No | Site visibility, Expected Machine association, and initial Machine readiness deadline. |
+| `dpu_enrollment_timeout_seconds` | integer | `1200` | No | DPU PXE enrollment deadline. |
+| `power_timeout_seconds` | integer | `300` | No | Host reboot and post-power NICo readiness deadline. |
+| `power_machine_number` | integer | `1` | No | Host number to power: `1`, `2`, or `3`. |
+| `power_action` | string | `ForceRestart` | No | Supported NICo Machine power action. |
+| `acknowledge_attached_instance` | boolean | `false` | No | Acknowledge disruption of an attached Instance. |
+| `run_machine_validation` | boolean | `true` | No | Launch and poll one on-demand Machine validation. |
+| `validation_timeout_seconds` | integer | `7200` | No | Machine validation deadline. |
+
+## Example
+
+```yaml
+tasks:
+  exercise-nico-machine-flow:
+    working_directory: /home/devtech1/nico/vm
+    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    site_name: nico-local-dns-lab
+    api_client_id: ncx-service
+    api_organization: test-org
+    max_retries: 1
+    min_successes: 1
+```
+
+Supply `NICO_MACHINE_FLOW_CLIENT_SECRET` through the DANTE process environment
+when the Visualizer configuration does not already contain the development
+service-account secret.
+
+`api_organization` must match `deploy-nico-site-agent.organization`; otherwise
+the named Site is correctly created in a different organization and cannot
+become visible to this task.
+
+## Output
+
+The result is secret-free. It records the Site, Expected Machine ownership and
+associations, DPU machine IDs, ordered polling transitions, every API/VM
+assertion, concrete before/after host boot IDs, and the asynchronous validation
+terminal state.

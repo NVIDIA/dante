@@ -9,6 +9,10 @@ KUBECTL_BIN=${KUBECTL_BIN:-/snap/microk8s/current/kubectl}
 KUBECONFIG=${KUBECONFIG:-$HOME/.kube/config}
 STATIC_PXE_URL=${NICO_LOCAL_STATIC_PXE_URL:-http://192.168.49.202:8080}
 SNAPSHOT_DIR=${NICO_VM_SNAPSHOT_DIR:-${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}/dante-phases/nico-attachment-snapshot}
+VAULT_NAMESPACE=${NICO_LOCAL_VAULT_NAMESPACE:-vault}
+VAULT_POD=${NICO_LOCAL_VAULT_POD:-vault-0}
+VAULT_SNAPSHOT_DIR=$SNAPSHOT_DIR/vault
+HOST_BMC_VENDOR=${NICO_LOCAL_HOST_BMC_VENDOR:-dell}
 
 case "$SNAPSHOT_DIR" in
   /*/nico-attachment-snapshot) ;;
@@ -49,8 +53,71 @@ restore_resource() {
   fi
 }
 
+vault_token() {
+  token_data=$(kube get secret nico-vault-token -n nico-system -o jsonpath='{.data.token}')
+  [ -n "$token_data" ] || {
+    echo "nico-vault-token is empty" >&2
+    return 1
+  }
+  printf '%s' "$token_data" | base64 -d
+}
+
+vault_exec() {
+  token=$(vault_token)
+  {
+    printf '%s\n' "$token"
+  } | kube exec -i -n "$VAULT_NAMESPACE" "$VAULT_POD" -c vault -- sh -eu -c '
+    IFS= read -r VAULT_TOKEN
+    VAULT_ADDR=https://127.0.0.1:8200
+    VAULT_SKIP_VERIFY=true
+    export VAULT_TOKEN VAULT_ADDR VAULT_SKIP_VERIFY
+    exec "$@"
+  ' sh "$@"
+}
+
+restore_vault_path() {
+  vault_path=$1
+  filename=$2
+  snapshot=$VAULT_SNAPSHOT_DIR/$filename.json
+  absent=$VAULT_SNAPSHOT_DIR/$filename.absent
+  error_file=$VAULT_SNAPSHOT_DIR/$filename.restore-error
+  if [ -f "$absent" ]; then
+    if vault_exec vault kv metadata delete "secrets/$vault_path" >/dev/null 2>"$error_file"; then
+      rm -f "$error_file"
+    elif grep -Eqi 'No value found|not found' "$error_file"; then
+      rm -f "$error_file"
+    else
+      cat "$error_file" >&2
+      return 1
+    fi
+    return
+  fi
+  [ -f "$snapshot" ] || {
+    echo "NICo Vault attachment snapshot is incomplete: $snapshot" >&2
+    return 1
+  }
+  token=$(vault_token)
+  {
+    printf '%s\n' "$token"
+    jq -c '.data.data' "$snapshot"
+  } | kube exec -i -n "$VAULT_NAMESPACE" "$VAULT_POD" -c vault -- sh -eu -c '
+    IFS= read -r VAULT_TOKEN
+    VAULT_ADDR=https://127.0.0.1:8200
+    VAULT_SKIP_VERIFY=true
+    export VAULT_TOKEN VAULT_ADDR VAULT_SKIP_VERIFY
+    vault kv put "$1" - >/dev/null
+  ' sh "secrets/$vault_path"
+}
+
 if [ -f "$SNAPSHOT_DIR/.complete" ]; then
   restore_failed=0
+  if [ -f "$VAULT_SNAPSHOT_DIR/.complete" ]; then
+    restore_vault_path "machines/all_hosts/factory_default/bmc-metadata-items/$HOST_BMC_VENDOR" factory-host-bmc || restore_failed=1
+    restore_vault_path "machines/all_dpus/factory_default/bmc-metadata-items/root" factory-dpu-bmc || restore_failed=1
+    restore_vault_path "machines/bmc/site/root" site-bmc || restore_failed=1
+    restore_vault_path "machines/all_hosts/site_default/uefi-metadata-items/auth" site-host-uefi || restore_failed=1
+    restore_vault_path "machines/all_dpus/site_default/uefi-metadata-items/auth" site-dpu-uefi || restore_failed=1
+  fi
   restore_resource configmap/nico-local-dhcp-relay dhcp-relay-config
   restore_resource configmap/nico-api-site-config-files api-site-config
   restore_resource configmap/nico-pxe-env-config pxe-env-config
@@ -70,8 +137,12 @@ if [ -f "$SNAPSHOT_DIR/.complete" ]; then
   done
   restore_resource network-attachment-definition.k8s.cni.cncf.io/vm-bmc-admin vm-bmc-admin-network
   restore_resource network-attachment-definition.k8s.cni.cncf.io/vm-fabric vm-fabric-network
-  rm -rf -- "$SNAPSHOT_DIR"
-  echo "restored the NICo state captured before Multus attachment"
+  if [ "$restore_failed" -eq 0 ]; then
+    rm -rf -- "$SNAPSHOT_DIR"
+    echo "restored the NICo state captured before Multus attachment"
+  else
+    echo "NICo attachment restoration was incomplete; preserving $SNAPSHOT_DIR for retry" >&2
+  fi
   exit "$restore_failed"
 fi
 

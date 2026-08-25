@@ -163,10 +163,13 @@ func (c *Live) Start(ctx context.Context, request StartRequest) (_ Runtime, retu
 			if alive {
 				return nil
 			}
-			if attempt == transientStartAttempts || !transientARMKVMProbeFailure(runtime.LogPath) {
+			if attempt == transientStartAttempts || strings.TrimSpace(request.CPUModel) != "" || !transientARMKVMProbeFailure(runtime.LogPath) {
 				return runErr
 			}
-			log.Printf("vm: warning: transient ARM KVM SVE probe failed; retrying QEMU start (%d/%d)", attempt+1, transientStartAttempts)
+			if !disableSVEInCPUArgument(arguments) {
+				return runErr
+			}
+			log.Printf("vm: warning: ARM KVM SVE probe failed; retrying QEMU with SVE disabled (%d/%d)", attempt+1, transientStartAttempts)
 			for _, stale := range staleArtifacts {
 				if err := removeRuntimeArtifact(directory, directoryPath, stale.name, stale.artifact); err != nil {
 					return errors.Join(runErr, err)
@@ -240,6 +243,21 @@ func transientARMKVMProbeFailure(logPath string) bool {
 		return false
 	}
 	return strings.Contains(strings.ToLower(string(contents)), "failed to create scratch vcpu with sve enabled")
+}
+
+func disableSVEInCPUArgument(arguments []string) bool {
+	for index := 0; index+1 < len(arguments); index++ {
+		if arguments[index] != "-cpu" {
+			continue
+		}
+		model := strings.TrimSpace(arguments[index+1])
+		if model != "host" || strings.Contains(model, "sve=") {
+			return false
+		}
+		arguments[index+1] = model + ",sve=off"
+		return true
+	}
+	return false
 }
 
 func probeKVM() (returnErr error) {

@@ -21,14 +21,26 @@ type Config struct {
 }
 
 type Result struct {
-	WorkingDirectory string `yaml:"working_directory"`
-	VMBinaryPath     string `yaml:"vm_binary_path"`
-	StateDirectory   string `yaml:"state_directory"`
-	AssetDirectory   string `yaml:"asset_directory"`
-	AssetSHA256      string `yaml:"asset_sha256"`
-	ToolDirectory    string `yaml:"tool_directory"`
-	ToolSHA256       string `yaml:"tool_sha256"`
-	StackPath        string `yaml:"stack_path"`
-	VMCount          int    `yaml:"vm_count"`
-	MultusAttached   bool   `yaml:"multus_attached"`
+	WorkingDirectory string                `yaml:"working_directory"`
+	VMBinaryPath     string                `yaml:"vm_binary_path"`
+	StateDirectory   string                `yaml:"state_directory"`
+	AssetDirectory   string                `yaml:"asset_directory"`
+	AssetSHA256      string                `yaml:"asset_sha256"`
+	ToolDirectory    string                `yaml:"tool_directory"`
+	ToolSHA256       string                `yaml:"tool_sha256"`
+	StackPath        string                `yaml:"stack_path"`
+	VMCount          int                   `yaml:"vm_count"`
+	MultusAttached   bool                  `yaml:"multus_attached"`
+	ManagedHosts     []ManagedHostTopology `yaml:"managed_hosts"`
+}
+
+// ManagedHostTopology is the task-facing, dependency-free VM identity record.
+type ManagedHostTopology struct {
+	Number        int    `yaml:"number" json:"number"`
+	HostName      string `yaml:"host_name" json:"host_name"`
+	DPUName       string `yaml:"dpu_name" json:"dpu_name"`
+	HostBMCName   string `yaml:"host_bmc_name" json:"host_bmc_name"`
+	BMCMACAddress string `yaml:"bmc_mac_address" json:"bmc_mac_address"`
+	ChassisSerial string `yaml:"chassis_serial" json:"chassis_serial"`
+	DPUSerial     string `yaml:"dpu_serial" json:"dpu_serial"`
 }

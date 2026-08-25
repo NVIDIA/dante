@@ -52,6 +52,25 @@ printf '%s\n' "$site_config" | grep -Eq '^tpm_required[[:space:]]*=[[:space:]]*f
   echo "NICo site config must set tpm_required = false for the TPM-less local host VMs" >&2
   exit 1
 }
+printf '%s\n' "$site_config" | awk '
+  /^\[networks\.admin\][[:space:]]*$/ { in_admin=1; next }
+  /^\[/ { in_admin=0 }
+  in_admin && /^type[[:space:]]*=[[:space:]]*"admin"[[:space:]]*(#.*)?$/ { type_ok=1 }
+  in_admin && /^prefix[[:space:]]*=[[:space:]]*"192\.168\.49\.0\/24"[[:space:]]*(#.*)?$/ { prefix_ok=1 }
+  in_admin && /^gateway[[:space:]]*=[[:space:]]*"192\.168\.49\.1"[[:space:]]*(#.*)?$/ { gateway_ok=1 }
+  END { exit !(type_ok && prefix_ok && gateway_ok) }
+' || {
+  echo "NICo networks.admin must be the 192.168.49.0/24 VM discovery network" >&2
+  exit 1
+}
+printf '%s\n' "$site_config" | grep -Eq '^prefix[[:space:]]*=[[:space:]]*"192\.168\.50\.0/24"([[:space:]]*#.*)?$' || {
+  echo "NICo site config is missing the 192.168.50.0/24 VM BMC discovery network" >&2
+  exit 1
+}
+printf '%s\n' "$site_config" | grep -Eq '^override_target_port[[:space:]]*=[[:space:]]*8443([[:space:]]*#.*)?$' || {
+  echo "NICo Site Explorer must target the nico-local Redfish port 8443" >&2
+  exit 1
+}
 
 check_attachment() {
   deployment=$1

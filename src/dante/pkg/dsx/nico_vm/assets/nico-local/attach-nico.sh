@@ -12,6 +12,15 @@ X86_PXE_BOOT_URL=${NICO_LOCAL_X86_PXE_BOOT_URL:-http://192.168.49.202:8080/publi
 ARM_PXE_BOOT_URL=${NICO_LOCAL_ARM_PXE_BOOT_URL:-http://192.168.49.202:8080/public/blobs/internal/aarch64/ipxe.efi}
 STATIC_PXE_URL=${NICO_LOCAL_STATIC_PXE_URL:-http://192.168.49.202:8080}
 SNAPSHOT_DIR=${NICO_VM_SNAPSHOT_DIR:-${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}/dante-phases/nico-attachment-snapshot}
+VAULT_NAMESPACE=${NICO_LOCAL_VAULT_NAMESPACE:-vault}
+VAULT_POD=${NICO_LOCAL_VAULT_POD:-vault-0}
+VAULT_SNAPSHOT_DIR=$SNAPSHOT_DIR/vault
+HOST_BMC_VENDOR=${NICO_LOCAL_HOST_BMC_VENDOR:-dell}
+HOST_FACTORY_BMC_PASSWORD=${NICO_LOCAL_HOST_FACTORY_BMC_PASSWORD:-factory_password}
+DPU_FACTORY_BMC_PASSWORD=${NICO_LOCAL_DPU_FACTORY_BMC_PASSWORD:-0penBmc}
+SITE_BMC_PASSWORD=${NICO_LOCAL_SITE_BMC_PASSWORD:-NicoSiteRoot1}
+HOST_UEFI_PASSWORD=${NICO_LOCAL_HOST_UEFI_PASSWORD:-bluefield}
+DPU_UEFI_PASSWORD=${NICO_LOCAL_DPU_UEFI_PASSWORD:-bluefield}
 
 case "$SNAPSHOT_DIR" in
   /*/nico-attachment-snapshot) ;;
@@ -71,6 +80,63 @@ snapshot_resource() {
   fi
 }
 
+vault_token() {
+  token_data=$(kube get secret nico-vault-token -n nico-system -o jsonpath='{.data.token}')
+  [ -n "$token_data" ] || {
+    echo "nico-vault-token is empty" >&2
+    return 1
+  }
+  printf '%s' "$token_data" | base64 -d
+}
+
+vault_exec() {
+  token=$(vault_token)
+  {
+    printf '%s\n' "$token"
+  } | kube exec -i -n "$VAULT_NAMESPACE" "$VAULT_POD" -c vault -- sh -eu -c '
+    IFS= read -r VAULT_TOKEN
+    VAULT_ADDR=https://127.0.0.1:8200
+    VAULT_SKIP_VERIFY=true
+    export VAULT_TOKEN VAULT_ADDR VAULT_SKIP_VERIFY
+    exec "$@"
+  ' sh "$@"
+}
+
+snapshot_vault_path() {
+  vault_path=$1
+  filename=$2
+  snapshot=$VAULT_SNAPSHOT_DIR/$filename.json
+  error_file=$VAULT_SNAPSHOT_DIR/$filename.error
+  if vault_exec vault kv get -format=json "secrets/$vault_path" >"$snapshot" 2>"$error_file"; then
+    rm -f "$error_file" "$VAULT_SNAPSHOT_DIR/$filename.absent"
+  elif grep -Eqi 'No value found|not found' "$error_file"; then
+    rm -f "$error_file" "$snapshot"
+    : >"$VAULT_SNAPSHOT_DIR/$filename.absent"
+  else
+    cat "$error_file" >&2
+    rm -f "$error_file" "$snapshot"
+    return 1
+  fi
+}
+
+put_vault_username_password() {
+  vault_path=$1
+  username=$2
+  password=$3
+  token=$(vault_token)
+  {
+    printf '%s\n' "$token"
+    jq -nc --arg username "$username" --arg password "$password" \
+      '{UsernamePassword:{username:$username,password:$password}}'
+  } | kube exec -i -n "$VAULT_NAMESPACE" "$VAULT_POD" -c vault -- sh -eu -c '
+    IFS= read -r VAULT_TOKEN
+    VAULT_ADDR=https://127.0.0.1:8200
+    VAULT_SKIP_VERIFY=true
+    export VAULT_TOKEN VAULT_ADDR VAULT_SKIP_VERIFY
+    vault kv put "$1" - >/dev/null
+  ' sh "secrets/$vault_path"
+}
+
 if [ ! -f "$SNAPSHOT_DIR/.complete" ]; then
   rm -rf -- "$SNAPSHOT_DIR"
   install -d -m 0700 "$SNAPSHOT_DIR"
@@ -89,11 +155,35 @@ if [ ! -f "$SNAPSHOT_DIR/.complete" ]; then
   touch "$SNAPSHOT_DIR/.complete"
 fi
 
+# Site Explorer refuses to process DHCP discoveries until all five development
+# credential classes are populated. Preserve their exact pre-attachment state,
+# then reconcile the fixed nico-local lab values. The Vault token travels only
+# over kubectl exec stdin and is never emitted by this script.
+if [ ! -f "$VAULT_SNAPSHOT_DIR/.complete" ]; then
+  rm -rf -- "$VAULT_SNAPSHOT_DIR"
+  install -d -m 0700 "$VAULT_SNAPSHOT_DIR"
+  umask 077
+  snapshot_vault_path "machines/all_hosts/factory_default/bmc-metadata-items/$HOST_BMC_VENDOR" factory-host-bmc
+  snapshot_vault_path "machines/all_dpus/factory_default/bmc-metadata-items/root" factory-dpu-bmc
+  snapshot_vault_path "machines/bmc/site/root" site-bmc
+  snapshot_vault_path "machines/all_hosts/site_default/uefi-metadata-items/auth" site-host-uefi
+  snapshot_vault_path "machines/all_dpus/site_default/uefi-metadata-items/auth" site-dpu-uefi
+  touch "$VAULT_SNAPSHOT_DIR/.complete"
+fi
+
+put_vault_username_password "machines/all_hosts/factory_default/bmc-metadata-items/$HOST_BMC_VENDOR" root "$HOST_FACTORY_BMC_PASSWORD"
+put_vault_username_password "machines/all_dpus/factory_default/bmc-metadata-items/root" root "$DPU_FACTORY_BMC_PASSWORD"
+put_vault_username_password "machines/bmc/site/root" root "$SITE_BMC_PASSWORD"
+put_vault_username_password "machines/all_hosts/site_default/uefi-metadata-items/auth" admin "$HOST_UEFI_PASSWORD"
+put_vault_username_password "machines/all_dpus/site_default/uefi-metadata-items/auth" admin "$DPU_UEFI_PASSWORD"
+
 # These are top-level TOML keys. Insert them immediately before the first table
 # in both compatibility copies rather than appending them inside a table. The
-# BMC underlay is test-only NICo VM topology and is appended as its own table
-# only when the site does not already declare that prefix. The complete
-# ConfigMap was snapshotted above, so detach restores the user's original site.
+# The VM admin segment and BMC underlay are test-only NICo VM topology. The VM
+# host boot MAC must be learned on the same networks.admin object that Site
+# Explorer assigns from Redfish; a second 192.168.49.0/24 underlay creates a
+# segment-identity mismatch and blocks Machine creation. The complete ConfigMap
+# was snapshotted above, so detach restores the user's original site.
 kube get configmap nico-api-site-config-files -n nico-system -o json |
   jq --arg x86_pxe_boot_url "$X86_PXE_BOOT_URL" --arg arm_pxe_boot_url "$ARM_PXE_BOOT_URL" '
     def set_top_level($name; $value):
@@ -108,6 +198,19 @@ kube get configmap nico-api-site-config-files -n nico-system -o json |
       else
         sub("(?m)^\\["; $name + " = " + ($value | tostring) + "\n\n[")
       end;
+    def reconcile_admin_network:
+      ("[networks.admin]\n" +
+       "type = \"admin\"\n" +
+       "prefix = \"192.168.49.0/24\"\n" +
+       "gateway = \"192.168.49.1\"\n" +
+       "mtu = 1500\n" +
+       "reserve_first = 5\n") as $admin |
+      (if test("(?m)^\\[networks\\.admin\\][[:space:]]*(#.*)?$") then
+        sub("(?ms)^\\[networks\\.admin\\][^\\[]*"; $admin + "\n")
+      else
+        rtrimstr("\n") + "\n\n" + $admin
+      end) |
+      gsub("(?ms)^\\[networks\\.nico-local-admin-underlay\\][^\\[]*"; "");
     def ensure_bmc_underlay:
       if test("(?m)^prefix[[:space:]]*=[[:space:]]*\"192\\.168\\.50\\.0/24\"[[:space:]]*(#.*)?$") then .
       elif test("(?m)^\\[networks\\.nico-local-bmc-underlay\\][[:space:]]*(#.*)?$") then
@@ -121,6 +224,16 @@ kube get configmap nico-api-site-config-files -n nico-system -o json |
         "mtu = 1500\n" +
         "reserve_first = 5\n"
       end;
+    def set_site_explorer_port:
+      if test("(?m)^\\[site_explorer\\][[:space:]]*(#.*)?$") then
+        if test("(?ms)^\\[site_explorer\\][^\\[]*^override_target_port[[:space:]]*=") then
+          gsub("(?m)^override_target_port[[:space:]]*=.*$"; "override_target_port = 8443")
+        else
+          sub("(?m)^(?<header>\\[site_explorer\\][^\\n]*)$"; .header + "\noverride_target_port = 8443")
+        end
+      else
+        rtrimstr("\n") + "\n\n[site_explorer]\noverride_target_port = 8443\n"
+      end;
     .data |= with_entries(
       if (.key | endswith("site-config.toml")) then
         .value |= (
@@ -129,7 +242,9 @@ kube get configmap nico-api-site-config-files -n nico-system -o json |
           set_top_level("arm_pxe_boot_url_override"; $arm_pxe_boot_url) |
           set_top_level("initial_dpu_agent_upgrade_policy"; "off") |
           set_top_level_bool("tpm_required"; false) |
-          ensure_bmc_underlay
+          reconcile_admin_network |
+          ensure_bmc_underlay |
+          set_site_explorer_port
         )
       else . end
     )

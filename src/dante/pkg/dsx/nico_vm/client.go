@@ -983,9 +983,9 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	}
 	deployScript := deployRemoteScript(assetDirectory, req.InfraControllerPath, workingDirectory)
 	if _, err := c.runWithEnv(deployScript, env); err != nil {
-		return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: path.Join(exampleDirectory, "vm.yaml"), VMCount: 12}, fmt.Errorf("deploy NICo managed-host VMs: %w", err)
+		return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: path.Join(exampleDirectory, "vm.yaml"), VMCount: 12, ManagedHosts: DefaultManagedHostTopology()}, fmt.Errorf("deploy NICo managed-host VMs: %w", err)
 	}
-	return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: path.Join(exampleDirectory, "vm.yaml"), VMCount: 12, MultusAttached: true}, nil
+	return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: path.Join(exampleDirectory, "vm.yaml"), VMCount: 12, MultusAttached: true, ManagedHosts: DefaultManagedHostTopology()}, nil
 }
 
 func deployRemoteScript(assetDirectory, infraControllerPath, workingDirectory string) string {

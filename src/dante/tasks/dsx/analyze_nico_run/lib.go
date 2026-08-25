@@ -22,6 +22,7 @@ import (
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run/types"
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
+	machine_flow_types "github.com/nvidia/dante/src/dante/tasks/dsx/exercise_nico_machine_flow/types"
 	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 	"gopkg.in/yaml.v3"
 )
@@ -99,6 +100,7 @@ type runSummary struct {
 	Telemetry         telemetrySummary               `json:"telemetry"`
 	Inventory         *diagnose_types.Result         `json:"inventory,omitempty"`
 	Readiness         *validate_types.Result         `json:"readiness,omitempty"`
+	MachineFlow       *machine_flow_types.Result     `json:"machine_flow,omitempty"`
 	LifecycleEvidence *lifecycleEvidence             `json:"lifecycle_evidence"`
 	SystemSnapshot    *nico_lab.SystemSnapshotResult `json:"system_snapshot,omitempty"`
 	Findings          []string                       `json:"findings"`
@@ -291,7 +293,8 @@ func (t Task) buildSummary(r tasks.WorkflowResults) (runSummary, error) {
 		SchemaVersion: "2.0", Title: title, Workflow: t.workflowConf.WorkflowName,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Tasks: make([]taskSummary, 0),
 		RunID: runID(t.workflowConf), Inventory: r.DiagnoseNico, Readiness: r.ValidateNico,
-		Telemetry: telemetrySummary{TracesStatus: "not_collected", TracesReason: "DANTE exports spans to a configured OTLP collector but does not retain a local span snapshot."},
+		MachineFlow: r.ExerciseNicoMachineFlow,
+		Telemetry:   telemetrySummary{TracesStatus: "not_collected", TracesReason: "DANTE exports spans to a configured OTLP collector but does not retain a local span snapshot."},
 	}
 	events := tasklifecycle.Snapshot()
 	occurrences := map[string]int{}

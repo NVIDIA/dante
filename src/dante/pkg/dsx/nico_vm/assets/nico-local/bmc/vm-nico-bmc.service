@@ -6,9 +6,15 @@ Description=NICo local lab Redfish BMC hardware boundary
 After=network.target
 
 [Service]
+ExecStartPre=-/usr/bin/podman rm -f nico-bmc
+ExecStartPre=-/usr/bin/rm -f /run/vm-nico-bmc-ready
 ExecStart=/usr/local/libexec/vm-nico-run-bmc
+ExecStop=-/usr/bin/podman stop -t 10 nico-bmc
+ExecStopPost=-/usr/bin/podman rm -f nico-bmc
+ExecStopPost=-/usr/bin/rm -f /run/vm-nico-bmc-ready
 Restart=always
 RestartSec=5
+TimeoutStopSec=30
 
 [Install]
 WantedBy=multi-user.target
