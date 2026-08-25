@@ -17,11 +17,9 @@ import (
 )
 
 const (
-	defaultLocalForwardRemoteDialAttempts    = 5
-	defaultLocalForwardRemoteDialDelay       = 250 * time.Millisecond
-	defaultLocalForwardReconnectInitialDelay = 2 * time.Second
-	defaultLocalForwardReconnectMaxDelay     = 30 * time.Second
-	defaultLocalForwardTCPKeepAlive          = 30 * time.Second
+	defaultLocalForwardRemoteDialAttempts = 5
+	defaultLocalForwardRemoteDialDelay    = 250 * time.Millisecond
+	defaultLocalForwardTCPKeepAlive       = 30 * time.Second
 )
 
 // LocalForwardRequest describes a Dante-owned SSH TCP tunnel. The listener is
@@ -34,11 +32,8 @@ type LocalForwardRequest struct {
 	RemotePort int
 	DryRun     bool
 
-	RemoteDialAttempts    int
-	RemoteDialDelay       time.Duration
-	ReconnectInitialDelay time.Duration
-	ReconnectMaxDelay     time.Duration
-	ClientFactory         func() (Client, error)
+	RemoteDialAttempts int
+	RemoteDialDelay    time.Duration
 }
 
 // LocalForward owns a local listener and the SSH client used to reach the
@@ -105,9 +100,6 @@ func StartLocalForward(client Client, req LocalForwardRequest) (*LocalForward, e
 	}
 
 	go forward.serve(req)
-	if req.ClientFactory != nil {
-		go forward.monitorClient(req)
-	}
 	log.Info("SSH local forward started", "local", forward.localAddr, "remote", net.JoinHostPort(req.RemoteHost, strconv.Itoa(req.RemotePort)))
 	return forward, nil
 }
@@ -124,12 +116,6 @@ func normalizeLocalForwardRequest(req LocalForwardRequest) LocalForwardRequest {
 	}
 	if req.RemoteDialDelay <= 0 {
 		req.RemoteDialDelay = defaultLocalForwardRemoteDialDelay
-	}
-	if req.ReconnectInitialDelay <= 0 {
-		req.ReconnectInitialDelay = defaultLocalForwardReconnectInitialDelay
-	}
-	if req.ReconnectMaxDelay <= 0 {
-		req.ReconnectMaxDelay = defaultLocalForwardReconnectMaxDelay
 	}
 	return req
 }
@@ -202,72 +188,6 @@ func (f *LocalForward) dialRemoteWithRetry(req LocalForwardRequest) (net.Conn, e
 	return nil, lastErr
 }
 
-func (f *LocalForward) monitorClient(req LocalForwardRequest) {
-	for {
-		client := f.currentClient()
-		if client == nil || req.ClientFactory == nil {
-			return
-		}
-		err := client.Wait()
-		if f.isClosed() {
-			return
-		}
-		log.Warn("SSH local forward backing connection ended; reconnecting", "local", f.localAddr, "remote", f.remoteAddr, "error", err)
-
-		attempt := 1
-		for !f.isClosed() {
-			delay := localForwardReconnectDelay(attempt, req)
-			select {
-			case <-f.done:
-				return
-			case <-time.After(delay):
-			}
-			if f.isClosed() {
-				return
-			}
-			nextClient, reconnectErr := req.ClientFactory()
-			if reconnectErr != nil {
-				log.Warn("SSH local forward reconnect failed", "local", f.localAddr, "remote", f.remoteAddr, "attempt", attempt, "error", reconnectErr)
-				attempt++
-				continue
-			}
-			if nextClient == nil {
-				log.Warn("SSH local forward reconnect returned no client", "local", f.localAddr, "remote", f.remoteAddr, "attempt", attempt)
-				attempt++
-				continue
-			}
-			if f.isClosed() {
-				_ = nextClient.Close()
-				return
-			}
-			f.replaceClient(nextClient)
-			log.Notice("SSH local forward backing connection reconnected", "local", f.localAddr, "remote", f.remoteAddr)
-			break
-		}
-	}
-}
-
-func localForwardReconnectDelay(attempt int, req LocalForwardRequest) time.Duration {
-	if attempt < 1 {
-		attempt = 1
-	}
-	delay := req.ReconnectInitialDelay
-	if delay <= 0 {
-		delay = defaultLocalForwardReconnectInitialDelay
-	}
-	maxDelay := req.ReconnectMaxDelay
-	if maxDelay <= 0 {
-		maxDelay = defaultLocalForwardReconnectMaxDelay
-	}
-	for i := 1; i < attempt && delay < maxDelay; i++ {
-		delay *= 2
-	}
-	if delay > maxDelay {
-		return maxDelay
-	}
-	return delay
-}
-
 func configureTCPKeepAlive(conn net.Conn) {
 	tcp, ok := conn.(*net.TCPConn)
 	if !ok {
@@ -302,16 +222,6 @@ func (f *LocalForward) currentClient() Client {
 	f.clientMu.Lock()
 	defer f.clientMu.Unlock()
 	return f.client
-}
-
-func (f *LocalForward) replaceClient(client Client) {
-	f.clientMu.Lock()
-	oldClient := f.client
-	f.client = client
-	f.clientMu.Unlock()
-	if oldClient != nil && oldClient != client {
-		_ = oldClient.Close()
-	}
 }
 
 func (f *LocalForward) isClosed() bool {
