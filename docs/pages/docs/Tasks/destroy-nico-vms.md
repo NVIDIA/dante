@@ -13,8 +13,9 @@ IDs recorded with `created: true` by `exercise-nico-machine-flow` in the same
 workflow. Reused Expected Machines are never deleted. Before removing VM state,
 it stops any DPU Packer and QEMU image-build process tree owned by the same
 DANTE workspace. It then restores the ConfigMaps, Deployments, replicas,
-strategies, pod templates, and optional network resources captured before
-deployment; withdraws all five host network exports; and runs
+strategies, pod templates, Site Explorer Vault credentials, and optional
+network resources captured before deployment; withdraws all five host network
+exports; and runs
 `vm stack down --force --remove-orphans` so resources owned by an older
 revision of the same stack are also removed. After teardown is
 attempted, it uses the still-present workspace-local executable to run
