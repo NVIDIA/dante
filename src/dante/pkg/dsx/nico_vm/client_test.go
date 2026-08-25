@@ -487,7 +487,7 @@ func TestDeployRemoteScriptChecksConsumedPrerequisites(t *testing.T) {
 			t.Errorf("deploy preflight contains speculative source check %q", forbidden)
 		}
 	}
-	for _, required := range []string{"command in curl docker go jq make packer", "docker buildx version", "/proc/sys/fs/binfmt_misc/${required_binfmt}", "rerun install-nico-vm-prereqs", "127.0.0.1:5000/v2/", "PKR_VAR_nico_local_x86_accelerator=kvm", "PKR_VAR_nico_local_x86_accelerator=tcg", "PKR_VAR_nico_local_arm_accelerator=kvm", "PKR_VAR_nico_local_arm_accelerator=tcg", "vm-daemon.service", `"${vm_binary}" --state-dir "${state_directory}" list`, `"${VM_BIN}" doctor`, "get nodes --no-headers", "examples/nico-local/run.sh"} {
+	for _, required := range []string{"command in curl docker go jq make packer", "docker buildx version", "/proc/sys/fs/binfmt_misc/${required_binfmt}", "for build_platform in linux/amd64 linux/arm64", `docker buildx build --platform "${build_platform}" --no-cache --progress=plain --output type=cacheonly -`, "RUN /bin/true", "rerun install-nico-vm-prereqs to activate cross-architecture binfmt support", "127.0.0.1:5000/v2/", "PKR_VAR_nico_local_x86_accelerator=kvm", "PKR_VAR_nico_local_x86_accelerator=tcg", "PKR_VAR_nico_local_arm_accelerator=kvm", "PKR_VAR_nico_local_arm_accelerator=tcg", "vm-daemon.service", `"${vm_binary}" --state-dir "${state_directory}" list`, `"${VM_BIN}" doctor`, "get nodes --no-headers", "examples/nico-local/run.sh"} {
 		if !strings.Contains(script, required) {
 			t.Errorf("deploy preflight is missing prerequisite %q", required)
 		}
@@ -504,6 +504,9 @@ func TestCrossArchitectureBinfmtRemoteScript(t *testing.T) {
 		"x86_64|amd64) required_binfmt=qemu-aarch64",
 		"aarch64|arm64) required_binfmt=qemu-x86_64",
 		"/proc/sys/fs/binfmt_misc/${required_binfmt}",
+		"grep -Fqx enabled",
+		"grep -Eq '^flags:.*F'",
+		`awk '$1 == "interpreter" { print $2 }'`,
 		"rerun install-nico-vm-prereqs",
 	} {
 		if !strings.Contains(installScript, required) || !strings.Contains(deployScript, required) {
@@ -628,6 +631,7 @@ func TestVMDaemonRemoteScriptsAreValidBash(t *testing.T) {
 		"validate-setup":    validateVMDaemonSetupRemoteScript("/home/devtech1/nico/vm/bin/vm"),
 		"validate-ready":    validateVMDaemonReadyRemoteScript("/home/devtech1/nico/vm/bin/vm", "/home/devtech1/nico/vm/state"),
 		"enable-lingering":  enableUserLingeringRemoteScript("/home/devtech1/nico/vm"),
+		"configure-binfmt":  crossArchitectureBinfmtRemoteScript(true),
 		"install":           installVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm"),
 		"uninstall":         uninstallVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm"),
 		"disable-lingering": disableDANTEUserLingeringRemoteScript("/home/devtech1/nico/vm"),
