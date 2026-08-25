@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# NICo MicroK8s Spark workspace used by the dante-workspaces GitHub Actions
+# NICo MicroK8s workspace used by the dante-workspaces GitHub Actions
 # workflow. It was produced from the canonical templates in docs/examples/dsx
-# via src/skills/dsx/generate-nico-microk8s-spark-workspace, then specialized
+# via src/skills/dsx/generate-nico-microk8s-workspace, then specialized
 # for CI validation.
 #
 # This workspace exists to prove the DSX task graph still loads and resolves on
@@ -88,7 +88,7 @@ k8s:
   kubeconfig_path: /home/nico-ci/.kube/config
 
 ssh:
-  ip_address: nico-spark.invalid
+  ip_address: nico-host.invalid
   user: ""
   ssh_key_path: ""
   password: ""
@@ -121,22 +121,22 @@ tasks:
   deploy-nico-registry:
     name: nico-registry
     image: registry:2
-    address: nico-spark.invalid
+    address: nico-host.invalid
     port: 5000
     data_volume: nico-registry-data
 
   validate-nico-registry:
-    endpoint: nico-spark.invalid:5000
+    endpoint: nico-host.invalid:5000
     scheme: http
     images: []
     tag: "0000000000000000000000000000000000000000"
 
   build-nico-images:
     source_path: /home/nico-ci/nico/infra-controller-fork
-    registry: nico-spark.invalid:5000/nico
+    registry: nico-host.invalid:5000/nico
     tag: "0000000000000000000000000000000000000000"
     target: images
-    builder_name: dante-nico-nico-spark-invalid
+    builder_name: dante-nico-nico-host-invalid
     registry_insecure: true
     create_core_alias: true
     # Stated explicitly so the CI task graph makes the build scope visible even
@@ -155,11 +155,11 @@ tasks:
     ensure_schedulable: true
     kubeconfig_path: /home/nico-ci/.kube/config
     insecure_registries:
-      - nico-spark.invalid:5000
+      - nico-host.invalid:5000
     wait_timeout_seconds: 1800
 
   export-nico-kubeconfig:
-    output_path: kubeconfig/nico-microk8s-spark.yaml
+    output_path: kubeconfig/nico-microk8s.yaml
 
   prepare-nico-lab-config:
     source_path: /home/nico-ci/nico/infra-controller-fork
@@ -179,7 +179,7 @@ tasks:
     source_path: /home/nico-ci/nico/infra-controller-fork-dante-lab
     manage: true
     environment:
-      # DGX Spark has no DPF control-plane inputs, and upstream NICo installs
+      # This target has no DPF control-plane inputs, and upstream NICo installs
       # the DPF stack by default unless this is set explicitly.
       NICO_SKIP_DPF: "true"
       VAULT_STATUS_RETRIES: "120"
@@ -190,7 +190,7 @@ tasks:
   deploy-nico-core:
     source_path: /home/nico-ci/nico/infra-controller-fork-dante-lab
     values:
-      global.image.repository: nico-spark.invalid:5000/nico/nvmetal-carbide
+      global.image.repository: nico-host.invalid:5000/nico/nvmetal-carbide
       global.image.tag: "0000000000000000000000000000000000000000"
       unbound.enabled: false
     timeout_seconds: 1800
@@ -208,7 +208,7 @@ tasks:
     keycloak_service_name: keycloak
     keycloak_service_port: 8082
     values:
-      global.image.repository: nico-spark.invalid:5000/nico
+      global.image.repository: nico-host.invalid:5000/nico
       global.image.tag: "0000000000000000000000000000000000000000"
     timeout_seconds: 1800
 
@@ -223,7 +223,7 @@ tasks:
     source_path: /home/nico-ci/nico/infra-controller-fork-dante-lab
     prepare_dependencies: true
     values:
-      global.image.repository: nico-spark.invalid:5000/nico
+      global.image.repository: nico-host.invalid:5000/nico
       global.image.tag: "0000000000000000000000000000000000000000"
     timeout_seconds: 1800
 
@@ -233,7 +233,7 @@ tasks:
     site_name: nico-ci-dsx-lab
     flow_enabled: true
     values:
-      global.image.repository: nico-spark.invalid:5000/nico
+      global.image.repository: nico-host.invalid:5000/nico
       global.image.tag: "0000000000000000000000000000000000000000"
     timeout_seconds: 1800
 
@@ -349,9 +349,9 @@ tasks:
     lab_source_path: /home/nico-ci/nico/infra-controller-fork-dante-lab
     remove_source: true
     remove_images: true
-    image_repository_prefix: nico-spark.invalid:5000/nico
+    image_repository_prefix: nico-host.invalid:5000/nico
     remove_build_cache: true
-    build_cache_builder: dante-nico-nico-spark-invalid
+    build_cache_builder: dante-nico-nico-host-invalid
     # Scoped so generic shared parent layers are retained.
     build_cache_filter: description~=nico|infra-controller
     uninstall_k3s: false
@@ -372,7 +372,7 @@ tasks:
 
   analyze-nico-run:
     run_when: always
-    title: NICo MicroK8s Spark CI Validation
+    title: NICo MicroK8s CI Validation
     include_system_snapshot: true
     include_system_artifacts: true
     registry_name: nico-registry
@@ -388,7 +388,7 @@ workflows:
     - checkout-nico-source
     - deploy-nico-openapi
 
-  deploy-nico-microk8s-spark:
+  deploy-nico-microk8s:
     - checkout-nico-source
     - validate-nico-build-host
     - deploy-nico-registry
@@ -425,7 +425,7 @@ workflows:
     - validate-nico
     - analyze-nico-run
 
-  destroy-nico-microk8s-spark:
+  destroy-nico-microk8s:
     - destroy-nico-openapi
     - destroy-nico-machine-a-tron
     - destroy-nico-site-agent
@@ -439,7 +439,7 @@ workflows:
     - destroy-nico-registry
     - analyze-nico-run
 
-  deploy-and-destroy-nico-microk8s-spark:
+  deploy-and-destroy-nico-microk8s:
     - checkout-nico-source
     - validate-nico-build-host
     - deploy-nico-registry

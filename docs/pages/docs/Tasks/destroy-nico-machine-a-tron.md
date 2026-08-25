@@ -101,18 +101,18 @@ global:
     port: 8888
 
 k8s:
-  kubeconfig_path: /home/devtech1/.kube/config
+  kubeconfig_path: /home/username1/.kube/config
 
 ssh:
   ip_address: spark.example.com
-  user: devtech1
+  user: username1
   ssh_key_path: /home/local-user/.ssh/id_ed25519
 
 tasks:
   destroy-nico-machine-a-tron:
     run_when: always
     confirm: true
-    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
     namespace: nico-mat
     delete_namespace: true
     wait_timeout_seconds: 300

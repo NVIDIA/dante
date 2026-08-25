@@ -41,7 +41,7 @@ global:
 tasks:
   build-nico-images:
     source_path: /opt/nico/infra-controller
-    registry: spark-devtech1:5000/nico
+    registry: nico-host-1:5000/nico
     tag: dev-20260724
     target: images
     builder_name: dante-nico
@@ -88,7 +88,7 @@ downstream task:
 ```yaml
 tasks:
   build-nico-images:
-    registry: nvcr.io/0494871591892252/devtech-core
+    registry: nvcr.io/example/nico
     tag: 0838a985c3c4bcd2c38471ff85812f36882968ce
     registry_insecure: false
 ```

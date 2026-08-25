@@ -21,7 +21,7 @@ WORKSPACES_SUBDIR="ci/workspaces"
 
 # Every dante*.yaml in a workspace is treated as an entrypoint. That covers the
 # repository-wide dante.yaml default as well as the canonical NICo filenames the
-# generate-nico-microk8s-spark-workspace skill emits.
+# generate-nico-microk8s-workspace skill emits.
 CONFIG_GLOB="dante*.yaml"
 
 # Resolved from this file's own location so it is correct no matter which

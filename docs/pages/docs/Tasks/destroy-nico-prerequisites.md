@@ -16,5 +16,5 @@ Runs `helm-prereqs/clean.sh` from the unified NICo deployment source after the a
 tasks:
   destroy-nico-prerequisites:
     confirm: true
-    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
 ```
