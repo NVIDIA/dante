@@ -141,15 +141,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 
 	forwards := make([]*dante_ssh.LocalForward, 0, 4)
-	clientFactory := func() (dante_ssh.Client, error) {
-		reconnected, _, reconnectErr := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName+"-forward-reconnect")
-		return reconnected, reconnectErr
-	}
 	startForward := func(name string, conf tasks.VisualizerHTTPProxyConfig) error {
 		if !proxyEnabled(conf) {
 			return nil
 		}
-		forward, err := dante_ssh.StartLocalForward(sshClient, nicoLocalForwardRequest(conf, clientFactory))
+		forward, err := dante_ssh.StartLocalForward(sshClient, nicoLocalForwardRequest(conf))
 		if err != nil {
 			return fmt.Errorf("start %s SSH forward: %w", name, err)
 		}
@@ -208,10 +204,9 @@ func proxyEnabled(conf tasks.VisualizerHTTPProxyConfig) bool {
 	return conf.Enabled != nil && *conf.Enabled
 }
 
-func nicoLocalForwardRequest(conf tasks.VisualizerHTTPProxyConfig, clientFactory func() (dante_ssh.Client, error)) dante_ssh.LocalForwardRequest {
+func nicoLocalForwardRequest(conf tasks.VisualizerHTTPProxyConfig) dante_ssh.LocalForwardRequest {
 	return dante_ssh.LocalForwardRequest{
 		LocalHost: conf.LocalHost, LocalPort: conf.LocalPort,
 		RemoteHost: "127.0.0.1", RemotePort: conf.LocalPort,
-		ClientFactory: clientFactory,
 	}
 }

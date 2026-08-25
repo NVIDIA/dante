@@ -9,26 +9,22 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
-	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_openapi/types"
 	"gotest.tools/v3/assert"
 )
 
-func TestNICoOpenAPIForwardRequestEnablesContinuousSSHReconnect(t *testing.T) {
+func TestNICoOpenAPIForwardRequestUsesConfiguredPorts(t *testing.T) {
 	enabled := true
-	clientFactory := func() (dante_ssh.Client, error) { return nil, nil }
 	req := nicoOpenAPIForwardRequest(
 		tasks.VisualizerHTTPProxyConfig{Enabled: &enabled, LocalHost: "127.0.0.1", LocalPort: 8091},
 		types.Config{RemoteHost: "127.0.0.1", RemotePort: 8091},
-		clientFactory,
 	)
 
 	assert.Equal(t, req.LocalHost, "127.0.0.1")
 	assert.Equal(t, req.LocalPort, 8091)
 	assert.Equal(t, req.RemoteHost, "127.0.0.1")
 	assert.Equal(t, req.RemotePort, 8091)
-	assert.Assert(t, req.ClientFactory != nil)
 }
 
 func TestDeployNicoOpenAPIDryRunPublishesMacURL(t *testing.T) {

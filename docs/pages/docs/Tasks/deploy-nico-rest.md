@@ -20,6 +20,12 @@ backoff resets after a forward remains stable for 30 seconds. Ordered teardown
 uses DANTE-owned stop markers so a concurrent supervisor cannot recreate a
 forward after `destroy-nico-rest` begins.
 
+The remote supervisors and all private local forwards share one logical SSH
+client. If that transport closes, DANTE discards it and creates one replacement
+with bounded exponential backoff. New supervisor commands and tunnel
+connections automatically use the replacement; an operation that was already
+in flight is not replayed.
+
 When `global.visualizer.nico_ui.development_auth.enabled` is true, this task
 configures organization-scoped roles for the development service account
 through Keycloak's supported administration interface and aligns NICo REST's

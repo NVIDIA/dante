@@ -27,7 +27,16 @@ import (
 	types "github.com/nvidia/dante/src/dante/pkg/ssh/types"
 )
 
-type Client = *ssh.Client
+// Client is the SSH connection contract used by DANTE. Implementations may
+// replace their underlying transport while preserving this logical client.
+type Client interface {
+	NewSession() (*ssh.Session, error)
+	Dial(network, address string) (net.Conn, error)
+	SendRequest(name string, wantReply bool, payload []byte) (bool, []byte, error)
+	RemoteAddr() net.Addr
+	Wait() error
+	Close() error
+}
 
 const (
 	defaultSSHConnectTimeout      = 30 * time.Second
@@ -54,6 +63,21 @@ func CloseClient(client Client) {
 // Connect builds a reusable SSH client from config so callers can execute more
 // than one remote operation over a single authenticated connection.
 func Connect(conf types.Config) (Client, error) {
+	client, err := connectOnce(conf)
+	if err != nil {
+		return nil, err
+	}
+	dialAddress, err := resolveDialAddress(conf)
+	if err != nil {
+		_ = client.Close()
+		return nil, err
+	}
+	return newReconnectingClient(client, func() (Client, error) {
+		return connectOnce(conf)
+	}, reconnectingClientConfig{description: dialAddress}), nil
+}
+
+func connectOnce(conf types.Config) (Client, error) {
 	var hkc ssh.HostKeyCallback
 	if conf.Fingerprint == "" {
 		hkc = ssh.InsecureIgnoreHostKey()
@@ -273,8 +297,8 @@ func (s *syncBuffer) Bytes() []byte {
 // given timeout. The go-ssh session has no native I/O deadline, so a half-open
 // transport (for example an AWS SSM port-forward that the remote side has
 // silently dropped) would otherwise block session.Wait forever and wedge any
-// long-running poll loop. On timeout the underlying client is closed so the
-// blocked session unwinds and the caller can reconnect on a fresh connection.
+// long-running poll loop. On timeout the current transport is invalidated so
+// the blocked session unwinds and the logical client can replace it.
 func CombinedOutputTimeout(client Client, command string, timeout time.Duration) ([]byte, error) {
 	if dante_exec.DefaultExecMode == "dry-run" {
 		return CombinedOutput(client, command)
@@ -312,10 +336,10 @@ func CombinedOutputTimeout(client Client, command string, timeout time.Duration)
 	case r := <-resCh:
 		return r.out, r.err
 	case <-timer.C:
-		// Closing the client aborts a session blocked in NewSession or Wait so
-		// the worker goroutine unwinds instead of leaking. The connection is
-		// suspect after a timeout, so the caller should reconnect regardless.
-		_ = client.Close()
+		// Invalidating the current transport aborts a session blocked in
+		// NewSession or Wait so the worker goroutine unwinds instead of leaking.
+		// The logical client reconnects before it accepts another operation.
+		invalidateTransport(client)
 		return nil, fmt.Errorf("ssh command timed out after %s", timeout)
 	}
 }
