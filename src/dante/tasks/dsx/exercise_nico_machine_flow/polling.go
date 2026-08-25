@@ -1,0 +1,291 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package exercise_nico_machine_flow
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
+	"github.com/nvidia/dante/src/dante/pkg/log"
+	types "github.com/nvidia/dante/src/dante/tasks/dsx/exercise_nico_machine_flow/types"
+)
+
+func (t Task) pollSite(ctx context.Context, interval time.Duration, result *types.Result, api machineFlowSession, name string) (nico.MachineFlowSite, error) {
+	for {
+		site, operation, err := api.FindSite(ctx, name)
+		if err == nil {
+			appendOperations(result, operation)
+			recordTransition(result, "site", site.ID, "Resolved", site.Name)
+			return site, nil
+		}
+		if !nico.IsRetryableMachineFlowReadError(err) {
+			appendOperations(result, operation)
+			return nico.MachineFlowSite{}, err
+		}
+		if recordTransition(result, "site", name, "WaitingForVisibility", err.Error()) {
+			appendOperations(result, operation)
+		}
+		if waitErr := waitForPoll(ctx, interval); waitErr != nil {
+			return nico.MachineFlowSite{}, pollingTimeout("NICo Site "+name+" visibility", result.Transitions, waitErr)
+		}
+	}
+}
+
+func (t Task) pollExpectedMachineAssociations(ctx context.Context, interval time.Duration, result *types.Result, api machineFlowSession) error {
+	pending := make(map[int]bool, len(result.ExpectedMachines))
+	for index := range result.ExpectedMachines {
+		pending[index] = result.ExpectedMachines[index].MachineID == ""
+		if !pending[index] {
+			recordTransition(result, "expected-machine", result.ExpectedMachines[index].ID, "Associated", result.ExpectedMachines[index].MachineID)
+		}
+	}
+	for {
+		remaining := 0
+		for index := range result.ExpectedMachines {
+			if !pending[index] {
+				continue
+			}
+			remaining++
+			expected, operation, err := api.GetExpectedMachine(ctx, result.ExpectedMachines[index].ID)
+			if err != nil {
+				if nico.IsRetryableMachineFlowReadError(err) {
+					if recordTransition(result, "expected-machine", result.ExpectedMachines[index].ID, "ObservationRetry", err.Error()) {
+						appendOperations(result, operation)
+					}
+					continue
+				}
+				appendOperations(result, operation)
+				return fmt.Errorf("observe Expected Machine %s: %w", result.ExpectedMachines[index].Name, err)
+			}
+			if strings.TrimSpace(expected.MachineID) == "" {
+				recordTransition(result, "expected-machine", expected.ID, "WaitingForMachineID", "NICo discovery has not associated a Machine")
+				continue
+			}
+			result.ExpectedMachines[index].MachineID = expected.MachineID
+			pending[index] = false
+			remaining--
+			operation.ResourceType, operation.ResourceID = "expected-machine", expected.ID
+			operation.ActualTerminal = "Associated with Machine " + expected.MachineID
+			appendOperations(result, operation)
+			recordTransition(result, "expected-machine", expected.ID, "Associated", expected.MachineID)
+		}
+		if remaining == 0 {
+			return nil
+		}
+		if err := waitForPoll(ctx, interval); err != nil {
+			return pollingTimeout("Expected Machine association", result.Transitions, err)
+		}
+	}
+}
+
+func (t Task) pollMachineReady(ctx context.Context, interval time.Duration, result *types.Result, api machineFlowSession, machineID, operationName string) error {
+	for {
+		machine, operation, err := api.GetMachine(ctx, machineID)
+		operation.Name = operationName
+		if err != nil {
+			if nico.IsRetryableMachineFlowReadError(err) {
+				if recordTransition(result, "machine", machineID, "ObservationRetry", err.Error()) {
+					appendOperations(result, operation)
+				}
+			} else {
+				appendOperations(result, operation)
+				return fmt.Errorf("observe NICo Machine %s readiness: %w", machineID, err)
+			}
+		} else {
+			state := strings.TrimSpace(machine.Status)
+			if state == "" {
+				state = "Unknown"
+			}
+			recordTransition(result, "machine", machineID, state, machineStatusMessage(machine))
+			switch state {
+			case "Ready":
+				operation.ExpectedTerminal, operation.ActualTerminal = []string{"Ready"}, "Ready"
+				appendOperations(result, operation)
+				return nil
+			case "Error", "Decommissioned":
+				operation.Passed, operation.Message = false, machineStatusMessage(machine)
+				appendOperations(result, operation)
+				return fmt.Errorf("NICo Machine %s entered terminal state %s: %s", machineID, state, operation.Message)
+			}
+		}
+		if err := waitForPoll(ctx, interval); err != nil {
+			return pollingTimeout("NICo Machine "+machineID+" readiness", result.Transitions, err)
+		}
+	}
+}
+
+func (t Task) pollDPUEnrollment(ctx context.Context, interval time.Duration, result *types.Result, vm machineFlowVM, numbers []int) error {
+	pending := make(map[int]bool, len(numbers))
+	for _, number := range numbers {
+		pending[number] = true
+	}
+	for {
+		remaining := 0
+		for _, number := range numbers {
+			if !pending[number] {
+				continue
+			}
+			remaining++
+			observation, err := vm.ObserveDPUAgent(result.WorkingDirectory, number)
+			resourceID := fmt.Sprintf("nico-local-dpu-%d", number)
+			if err != nil || !observation.Ready || strings.TrimSpace(observation.MachineID) == "" {
+				message := "DPU agent has not enrolled"
+				if err != nil {
+					message = err.Error()
+				}
+				recordTransition(result, "dpu-vm", resourceID, "WaitingForEnrollment", message)
+				continue
+			}
+			pending[number] = false
+			remaining--
+			result.DPUAgents = append(result.DPUAgents, types.DPUAgentObservation{
+				Number: observation.Number, Name: observation.Name,
+				MachineID: observation.MachineID, Ready: observation.Ready,
+			})
+			recordTransition(result, "dpu-vm", resourceID, "Enrolled", observation.MachineID)
+			operation := localOperation("verify-dpu-agent-enrollment", "VM", "vm://"+resourceID, "Enrolled")
+			operation.ResourceType, operation.ResourceID = "dpu-machine", observation.MachineID
+			result.Operations = append(result.Operations, operation)
+		}
+		if remaining == 0 {
+			return nil
+		}
+		if err := waitForPoll(ctx, interval); err != nil {
+			return pollingTimeout("DPU agent enrollment", result.Transitions, err)
+		}
+	}
+}
+
+func (t Task) pollHostReboot(ctx context.Context, interval time.Duration, result *types.Result, vm machineFlowVM, number int, previousBootID, machineID string) (nico_vm.HostBootObservation, error) {
+	resourceID := fmt.Sprintf("nico-local-host-%d", number)
+	for {
+		observation, err := vm.ObserveHostBoot(result.WorkingDirectory, number, previousBootID)
+		if err != nil {
+			recordTransition(result, "host-vm", resourceID, "Rebooting", err.Error())
+		} else if observation.BootID == previousBootID {
+			recordTransition(result, "host-vm", resourceID, "WaitingForNewBoot", previousBootID)
+		} else if !observation.Ready {
+			recordTransition(result, "host-vm", resourceID, "Recovering", observation.BootID)
+		} else {
+			recordTransition(result, "host-vm", resourceID, "Ready", observation.BootID)
+			operation := localOperation("verify-machine-power-effect", "VM", "vm://"+resourceID+"/boot-id", "Boot ID changed and host boundary recovered")
+			operation.ResourceType, operation.ResourceID = "machine", machineID
+			result.Operations = append(result.Operations, operation)
+			return observation, nil
+		}
+		if err := waitForPoll(ctx, interval); err != nil {
+			return nico_vm.HostBootObservation{}, pollingTimeout("host reboot", result.Transitions, err)
+		}
+	}
+}
+
+func (t Task) pollMachineValidation(ctx context.Context, interval time.Duration, result *types.Result, api machineFlowSession, machineID, validationID string) (nico.MachineValidationRun, error) {
+	for {
+		runs, operation, err := api.ListMachineValidationRuns(ctx, machineID)
+		if err != nil {
+			if nico.IsRetryableMachineFlowReadError(err) {
+				if recordTransition(result, "machine-validation-run", validationID, "ObservationRetry", err.Error()) {
+					appendOperations(result, operation)
+				}
+			} else {
+				appendOperations(result, operation)
+				return nico.MachineValidationRun{}, fmt.Errorf("observe Machine validation %s: %w", validationID, err)
+			}
+		} else {
+			run, found := validationRunByID(runs, validationID)
+			if !found {
+				recordTransition(result, "machine-validation-run", validationID, "WaitingForVisibility", "accepted run is not visible yet")
+			} else {
+				state := strings.TrimSpace(run.Status.State)
+				if state == "" {
+					state = "Unknown"
+				}
+				message := fmt.Sprintf("completed %d/%d", run.Status.Completed, run.Status.Total)
+				recordTransition(result, "machine-validation-run", validationID, state, message)
+				switch state {
+				case "Success":
+					operation.ResourceType, operation.ResourceID = "machine-validation-run", validationID
+					operation.ExpectedTerminal, operation.ActualTerminal = []string{"Success"}, "Success"
+					appendOperations(result, operation)
+					return run, nil
+				case "Failed", "Skipped":
+					operation.ResourceType, operation.ResourceID = "machine-validation-run", validationID
+					operation.Passed, operation.Message = false, message
+					appendOperations(result, operation)
+					return run, fmt.Errorf("Machine validation %s reached %s: %s", validationID, state, message)
+				}
+			}
+		}
+		if err := waitForPoll(ctx, interval); err != nil {
+			return nico.MachineValidationRun{}, pollingTimeout("Machine validation "+validationID, result.Transitions, err)
+		}
+	}
+}
+
+func validationRunByID(runs []nico.MachineValidationRun, id string) (nico.MachineValidationRun, bool) {
+	for _, run := range runs {
+		if run.ValidationID == id {
+			return run, true
+		}
+	}
+	return nico.MachineValidationRun{}, false
+}
+
+func recordTransition(result *types.Result, resourceType, resourceID, state, message string) bool {
+	for index := len(result.Transitions) - 1; index >= 0; index-- {
+		previous := result.Transitions[index]
+		if previous.ResourceType == resourceType && previous.ResourceID == resourceID {
+			if previous.State == state && previous.Message == message {
+				return false
+			}
+			break
+		}
+	}
+	transition := types.Transition{ResourceType: resourceType, ResourceID: resourceID, State: state, Message: message, ObservedAt: time.Now().UTC()}
+	result.Transitions = append(result.Transitions, transition)
+	log.Info("Observed NICo machine-flow transition", "resource_type", resourceType, "resource_id", resourceID, "state", state, "message", message)
+	return true
+}
+
+func machineStatusMessage(machine nico.MachineFlowMachine) string {
+	if len(machine.StatusHistory) > 0 && strings.TrimSpace(machine.StatusHistory[0].Message) != "" {
+		return strings.TrimSpace(machine.StatusHistory[0].Message)
+	}
+	if strings.TrimSpace(machine.Updated) != "" {
+		return "updated " + strings.TrimSpace(machine.Updated)
+	}
+	return "NICo supplied no Machine status detail"
+}
+
+func waitForPoll(ctx context.Context, interval time.Duration) error {
+	if interval <= 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+			return nil
+		}
+	}
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func pollingTimeout(operation string, transitions []types.Transition, cause error) error {
+	last := "no state observed"
+	if len(transitions) > 0 {
+		transition := transitions[len(transitions)-1]
+		last = fmt.Sprintf("%s %s=%s", transition.ResourceType, transition.ResourceID, transition.State)
+	}
+	return fmt.Errorf("%s polling stopped: %w; last transition: %s", operation, cause, last)
+}

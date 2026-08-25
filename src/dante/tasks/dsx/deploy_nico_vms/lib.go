@@ -78,6 +78,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		AssetSHA256: result.AssetSHA256, ToolDirectory: result.ToolDirectory,
 		ToolSHA256: result.ToolSHA256, StackPath: result.StackPath,
 		VMCount: result.VMCount, MultusAttached: result.MultusAttached,
+		ManagedHosts: managedHostResults(result.ManagedHosts),
 	}
 	return r, nil
 }
@@ -119,4 +120,16 @@ func includesBuiltImage(images []string, expected string) bool {
 		}
 	}
 	return false
+}
+
+func managedHostResults(hosts []nico_vm.ManagedHostTopology) []types.ManagedHostTopology {
+	results := make([]types.ManagedHostTopology, 0, len(hosts))
+	for _, host := range hosts {
+		results = append(results, types.ManagedHostTopology{
+			Number: host.Number, HostName: host.HostName, DPUName: host.DPUName,
+			HostBMCName: host.HostBMCName, BMCMACAddress: host.BMCMACAddress,
+			ChassisSerial: host.ChassisSerial, DPUSerial: host.DPUSerial,
+		})
+	}
+	return results
 }

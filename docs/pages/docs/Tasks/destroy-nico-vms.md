@@ -8,11 +8,13 @@ SPDX-License-Identifier: Apache-2.0
 ## Overview
 
 `destroy-nico-vms` removes the VM-backed managed hosts while preserving the
-NICo control plane. Before removing VM state, it stops any DPU Packer and QEMU
-image-build process tree owned by the same DANTE workspace. It then restores
-the ConfigMaps, Deployments, replicas, strategies, pod templates, and optional
-network resources captured before deployment; withdraws all five host network
-exports; and runs
+NICo control plane. Before VM teardown, it deletes only the Expected Machine
+IDs recorded with `created: true` by `exercise-nico-machine-flow` in the same
+workflow. Reused Expected Machines are never deleted. Before removing VM state,
+it stops any DPU Packer and QEMU image-build process tree owned by the same
+DANTE workspace. It then restores the ConfigMaps, Deployments, replicas,
+strategies, pod templates, and optional network resources captured before
+deployment; withdraws all five host network exports; and runs
 `vm stack down --force --remove-orphans` so resources owned by an older
 revision of the same stack are also removed. After teardown is
 attempted, it uses the still-present workspace-local executable to run
@@ -23,11 +25,19 @@ retained so VM images and build inputs can be reused by a later deploy. Set
 `remove_vm_dir: true` to delete the workspace-local `vm` binary, embedded
 assets, VM state, images, logs, and build caches after teardown.
 
+Use `deregister-nico-machines` when only Expected Machine records should be
+removed while the VM stack and network attachments remain healthy. A workflow
+that runs that standalone task before VM teardown can set
+`cleanup_expected_machines: false` here to avoid repeating the idempotent
+deletes.
+
 Restoring the captured NICo site ConfigMap also removes any test-only insecure
 discovery setting or `networks.nico-local-bmc-underlay` table that deploy added,
 while preserving values that existed before the task.
 
-Cleanup is best effort across phases. A missing Kubernetes connection does not
+Expected Machine deletion fails closed before VM destruction so the NICo API
+can be retried while the managed hosts still exist. Cleanup inside the VM
+client remains best effort across phases. A missing Kubernetes connection does not
 prevent network withdrawal or VM destruction, and an earlier cleanup failure
 does not prevent later phases from running. A failed image-build process cleanup
 or a missing or stopped daemon is reported but does not prevent stack, daemon,
@@ -46,6 +56,14 @@ guessed fallback configuration.
 | `kubeconfig_path` | string | Empty | No | Remote kubeconfig used to restore NICo Multus state. If unavailable, non-Kubernetes cleanup continues and the task reports incomplete cleanup. |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | No | Remote kubectl executable. |
 | `sudo_password` | string | `ssh.password` | No | Password used for host bridge cleanup. Passwordless sudo is used when empty. |
+| `cleanup_expected_machines` | boolean | `true` | No | Delete Expected Machines recorded as created by the Machine-flow task. No deletion is attempted when that result is absent. |
+| `source_path` | string | Result from `configure-nico` or `checkout-nico-source` | Conditional | NICo checkout used to validate the OpenAPI contract when Expected Machines must be deleted. |
+| `api_base_url` | string | Private Visualizer NICo REST forward | No | Explicit NICo REST base URL. |
+| `api_token_url` | string | Private Visualizer Keycloak forward | No | Explicit OAuth token URL. |
+| `api_client_id` | string | Visualizer NICo UI development client ID | No | Provider-admin service-account client ID. |
+| `api_client_secret` | string | `NICO_MACHINE_FLOW_CLIENT_SECRET`, then Visualizer setting | Conditional | Provider-admin service-account secret used only when deleting task-created Expected Machines. |
+| `api_organization` | string | Visualizer NICo UI organization | No | Organization used in NICo REST paths. |
+| `api_insecure_skip_verify` | boolean | `false` | No | Trust a selected lab endpoint with a self-signed TLS certificate. |
 
 ## Example
 
@@ -64,4 +82,5 @@ instruction to destroy the managed-host VM stack.
 
 The result records whether the stack, exported networks, NICo-specific Multus
 attachments, user daemon, and, when requested, DANTE workspace were removed
-successfully. The generic Multus addon remains owned by the MicroK8s lifecycle.
+successfully, plus the exact Expected Machine IDs deleted before teardown. The
+generic Multus addon remains owned by the MicroK8s lifecycle.

@@ -202,6 +202,7 @@ tasks:
     source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
     prepare_dependencies: true
     site_name: dsx-nico-lab
+    organization: test-org
     flow_enabled: true
     values:
       global.image.repository: nico-host.invalid:5000/nico

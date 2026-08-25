@@ -53,6 +53,8 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 			assert.Assert(t, conf.Global.Visualizer.Enabled != nil && *conf.Global.Visualizer.Enabled)
 			assert.Equal(t, conf.Tasks.InstallNicoVmPrereqs.WorkingDirectory, "/home/ubuntu/nico/vm")
 			assert.Equal(t, conf.Tasks.DeployNicoVms.WorkingDirectory, "/home/ubuntu/nico/vm")
+			assert.Equal(t, conf.Tasks.ExerciseNicoMachineFlow.WorkingDirectory, "/home/ubuntu/nico/vm")
+			assert.Equal(t, conf.Tasks.ExerciseNicoMachineFlow.SiteName, "nico-local-dns-lab")
 			assert.Equal(t, conf.Tasks.DestroyNicoVms.WorkingDirectory, "/home/ubuntu/nico/vm")
 			assert.Assert(t, conf.Tasks.DestroyNicoVms.RemoveVMDir != nil && !*conf.Tasks.DestroyNicoVms.RemoveVMDir)
 			assert.Equal(t, conf.Tasks.UninstallNicoVmPrereqs.WorkingDirectory, "/home/ubuntu/nico/vm")
@@ -60,6 +62,7 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 			for _, individualWorkflow := range []string{
 				"install-nico-vm-prereqs",
 				"deploy-nico-vms",
+				"exercise-nico-machine-flow",
 				"destroy-nico-vms",
 				"uninstall-nico-vm-prereqs",
 			} {
@@ -71,6 +74,7 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 			assert.DeepEqual(t, taskNames, []string{
 				"install-nico-vm-prereqs",
 				"deploy-nico-vms",
+				"exercise-nico-machine-flow",
 				"destroy-nico-vms",
 				"uninstall-nico-vm-prereqs",
 			})

@@ -12,7 +12,7 @@ NICo managed-host VM tasks. Task code delegates host mutation to this client;
 the client sends bounded scripts and source archives through DANTE's SSH
 client. No task invokes a third-party CLI directly.
 
-The client owns four operations:
+The client owns lifecycle operations plus one-shot Machine-flow phases:
 
 | Operation | Behavior |
 | --- | --- |
@@ -20,6 +20,9 @@ The client owns four operations:
 | `Deploy` | Verifies the installed per-user daemon, stages content-addressed source assets and bundled DPU tools, rebuilds source-derived ARM64 and container artifacts, reuses input-matched VM images or builds missing/stale images, starts 12 VMs, exports networks, snapshots and reconciles the test-only NICo site settings, attaches NICo, and verifies pre-provision readiness. |
 | `Destroy` | Checks the installed daemon, restores captured NICo resources, withdraws networks, and destroys every resource owned by the VM stack, including older manifest orphans. Even when daemon or stack cleanup fails, it continues by removing the daemon, restoring DANTE-owned lingering, and performing any requested workspace removal. The workspace and its VM image cache are retained by default. |
 | `Uninstall` | Safely removes any remaining per-user daemon through the workspace-local `vm` executable, restores DANTE-owned lingering, then removes the task-specific apt package set, DANTE-owned host policy, and HashiCorp apt configuration. It removes the validated working directory only when requested. Shared host packages retained by policy are left installed. |
+| `RearmDPUs` | Recreates selected blank DPU guests at the PXE boundary without performing discovery sleeps. |
+| `ObserveDPUAgent` | Performs one immediate DPU service, admin-network, and NICo-issued machine-certificate observation. |
+| `ObserveHostBoot` | Performs one immediate host readiness-marker and Linux boot-ID observation. |
 
 ## Embedded assets
 

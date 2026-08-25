@@ -164,6 +164,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/stop-dpu-builds.sh":                false,
 		"examples/nico-local/stop-power-controller.sh":          false,
 		"examples/nico-local/verify.sh":                         false,
+		"examples/nico-local/verify-power-control.sh":           false,
 		"examples/nico-local/vm.yaml":                           false,
 		"examples/nico-local/arm64-services.Dockerfile":         false,
 		"examples/nico-local/build-arm64-nico.sh":               false,
@@ -171,6 +172,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/boot-artifacts/dhcp.network":       false,
 		"examples/nico-local/cmd/nico-local-tftpd/main.go":      false,
 		"examples/nico-local/bmc/Image.pkr.hcl":                 false,
+		"examples/nico-local/bmc/run-bmc.sh":                    false,
+		"examples/nico-local/bmc/vm-nico-bmc.service":           false,
 		"examples/nico-local/node/Image.pkr.hcl":                false,
 		"examples/nico-local/dpu/Image.pkr.hcl":                 false,
 		"examples/nico-local/dpu/vm-nico-dpu-agent.service":     false,
@@ -204,10 +207,12 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		if name == "examples/nico-local/run.sh" || name == "examples/nico-local/down.sh" ||
 			name == "examples/nico-local/stop-dpu-builds.sh" ||
 			name == "examples/nico-local/stop-power-controller.sh" || name == "examples/nico-local/verify.sh" ||
+			name == "examples/nico-local/verify-power-control.sh" ||
 			name == "examples/nico-local/attach-nico.sh" ||
 			name == "examples/nico-local/detach-nico.sh" || name == "examples/nico-local/vm.yaml" ||
 			name == "examples/nico-local/k8s/dhcp-relay.yaml" ||
 			name == "examples/nico-local/bmc/Image.pkr.hcl" || name == "examples/nico-local/node/Image.pkr.hcl" ||
+			name == "examples/nico-local/bmc/run-bmc.sh" || name == "examples/nico-local/bmc/vm-nico-bmc.service" ||
 			name == "examples/nico-local/dpu/Image.pkr.hcl" || name == "examples/nico-local/dpu/vm-nico-dpu-agent.service" ||
 			name == "examples/nico-local/build-pxe-artifacts.sh" || name == "examples/nico-local/boot-artifacts/dhcp.network" ||
 			name == "examples/nico-local/build-arm64-nico.sh" || name == "examples/nico-local/pxe-boot-dpus.sh" ||
@@ -305,16 +310,62 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	}
 	for _, requiredContract := range []string{
 		`set_top_level_bool("allow_insecure_discovery"; true)`,
+		`[networks.admin]`,
+		`type = \"admin\"`,
+		`prefix = \"192.168.49.0/24\"`,
+		`gateway = \"192.168.49.1\"`,
 		`[networks.nico-local-bmc-underlay]`,
 		`prefix = \"192.168.50.0/24\"`,
 		`gateway = \"192.168.50.1\"`,
 		`reserve_first = 5`,
+		`[site_explorer]`,
+		`override_target_port = 8443`,
 	} {
 		if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], requiredContract) {
 			t.Errorf("Multus attachment does not reconcile test-only NICo site config %q", requiredContract)
 		}
 	}
+	if strings.Contains(contents["examples/nico-local/attach-nico.sh"], "[networks.nico-local-admin-underlay]") {
+		t.Error("Multus attachment creates a second admin segment instead of reconciling networks.admin")
+	}
+	if !strings.Contains(contents["examples/nico-local/verify-power-control.sh"], "https://127.0.0.1:8443/redfish/v1/") {
+		t.Error("BMC power verification does not use the same Redfish port as NICo Site Explorer")
+	}
+	for _, requiredContract := range []string{"--detach --replace", "podman wait", "</dev/tcp/127.0.0.1/8443", "touch \"$ready_file\""} {
+		if !strings.Contains(contents["examples/nico-local/bmc/run-bmc.sh"], requiredContract) {
+			t.Errorf("BMC runner does not enforce self-healing readiness contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{"ExecStartPre=-/usr/bin/podman rm -f nico-bmc", "ExecStop=-/usr/bin/podman stop -t 10 nico-bmc", "ExecStopPost=-/usr/bin/podman rm -f nico-bmc", "TimeoutStopSec=30"} {
+		if !strings.Contains(contents["examples/nico-local/bmc/vm-nico-bmc.service"], requiredContract) {
+			t.Errorf("BMC service does not enforce self-healing container lifecycle contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{
+		"nico-vault-token",
+		"IFS= read -r VAULT_TOKEN",
+		"machines/all_hosts/factory_default/bmc-metadata-items/$HOST_BMC_VENDOR",
+		"machines/all_dpus/factory_default/bmc-metadata-items/root",
+		"machines/bmc/site/root",
+		"machines/all_hosts/site_default/uefi-metadata-items/auth",
+		"machines/all_dpus/site_default/uefi-metadata-items/auth",
+		"snapshot_vault_path",
+	} {
+		if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], requiredContract) {
+			t.Errorf("Multus attachment does not reconcile Site Explorer credential contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{
+		"restore_vault_path",
+		"vault kv metadata delete",
+		"preserving $SNAPSHOT_DIR for retry",
+	} {
+		if !strings.Contains(contents["examples/nico-local/detach-nico.sh"], requiredContract) {
+			t.Errorf("Multus detach does not restore Site Explorer credential contract %q", requiredContract)
+		}
+	}
 	for _, retiredPrecondition := range []string{
+		"NICo site config is missing the 192.168.49.0/24 admin underlay",
 		"NICo site config is missing the 192.168.50.0/24 BMC underlay",
 		"NICo site config must enable insecure discovery",
 	} {
@@ -325,6 +376,11 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	for _, asset := range []string{"attach-nico.sh", "detach-nico.sh", "verify.sh"} {
 		if !strings.Contains(contents["examples/nico-local/"+asset], "KUBE_FEATURE_WatchListClient=false") {
 			t.Errorf("%s does not disable the incompatible kubectl watch-list client", asset)
+		}
+	}
+	for _, requiredContract := range []string{"networks.admin", "192.168.49.0/24", "192.168.50.0/24", "VM discovery network", "8443"} {
+		if !strings.Contains(contents["examples/nico-local/verify.sh"], requiredContract) {
+			t.Errorf("VM verification does not enforce NICo discovery network contract %q", requiredContract)
 		}
 	}
 	if strings.Contains(contents["examples/nico-local/attach-nico.sh"], "already has a different CARBIDE_STATIC_PXE_URL") ||

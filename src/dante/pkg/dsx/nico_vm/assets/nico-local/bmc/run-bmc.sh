@@ -13,6 +13,19 @@ set -eu
 case "$BMC_MACHINE_ROLE" in host|dpu) ;; *) echo "invalid BMC_MACHINE_ROLE" >&2; exit 2 ;; esac
 case "$BMC_INSTANCE_INDEX" in *[!0-9]*|'') echo "invalid BMC_INSTANCE_INDEX" >&2; exit 2 ;; esac
 
+container_name=nico-bmc
+ready_file=/run/vm-nico-bmc-ready
+logs_pid=
+
+cleanup() {
+  rm -f "$ready_file"
+  if [ -n "$logs_pid" ]; then
+    kill "$logs_pid" 2>/dev/null || true
+    wait "$logs_pid" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
+
 interface_for_mac() {
   wanted=$(printf '%s' "$1" | tr 'A-F' 'a-f')
   for address_file in /sys/class/net/*/address; do
@@ -43,7 +56,6 @@ case "$registry" in
     ;;
 esac
 podman pull "$NICO_BMC_IMAGE"
-touch /run/vm-nico-bmc-ready
 set -- \
   --port 8443 \
   --machine-role "$BMC_MACHINE_ROLE" \
@@ -54,4 +66,34 @@ set -- \
 if [ "$BMC_MACHINE_ROLE" = dpu ]; then
   set -- "$@" --dpu-index 0
 fi
-exec podman run --rm --name nico-bmc --network host "$NICO_BMC_IMAGE" "$@"
+
+podman run --detach --replace --name "$container_name" --network host "$NICO_BMC_IMAGE" "$@" >/dev/null
+podman logs --follow "$container_name" &
+logs_pid=$!
+
+for attempt in $(seq 1 60); do
+  running=$(podman inspect --format '{{.State.Running}}' "$container_name" 2>/dev/null || true)
+  if [ "$running" != true ]; then
+    echo "NICo BMC container exited before its Redfish listener became ready" >&2
+    exit 1
+  fi
+  if timeout 2 bash -c '</dev/tcp/127.0.0.1/8443' 2>/dev/null; then
+    touch "$ready_file"
+    break
+  fi
+  [ "$attempt" -ne 60 ] || {
+    echo "timed out waiting for NICo BMC Redfish listener on port 8443" >&2
+    podman stop -t 5 "$container_name" >/dev/null 2>&1 || true
+    exit 1
+  }
+  sleep 1
+done
+
+container_status=$(podman wait "$container_name")
+case "$container_status" in
+  ''|*[!0-9]*)
+    echo "NICo BMC container returned invalid exit status: $container_status" >&2
+    exit 1
+    ;;
+  *) exit "$container_status" ;;
+esac

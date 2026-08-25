@@ -36,31 +36,42 @@ embedded in DANTE, then performs these mandatory phases:
    three host BMCs, and three DPU BMCs.
 6. Export five VM networks to host bridges.
 7. Attach NICo DHCP, BMC proxy, PXE, API, and relay workloads to the exported
-   BMC-admin and fabric networks.
+   BMC-admin and fabric networks, and seed the fixed development BMC and UEFI
+   credentials Site Explorer requires for the VM lab.
 8. Verify all 12 VMs, five exported networks, native daemon BMC power control,
    exact Multus addresses, NICo rollout status, and PXE artifact availability.
 
-Before changing NICo, the task snapshots every ConfigMap, Deployment, and
-NetworkAttachmentDefinition it owns or patches. `destroy-nico-vms` uses that
-snapshot to restore the pre-deploy state exactly. The generic Multus addon is
-installed and validated by `deploy-nico-microk8s`; this task owns only the
-NICo-specific attachments that consume it.
+Before changing NICo, the task snapshots every ConfigMap, Deployment,
+NetworkAttachmentDefinition, and Site Explorer Vault credential it owns or
+patches. `destroy-nico-vms` uses that snapshot to restore the pre-deploy state
+exactly. The Vault token remains inside the target host and Vault pod pipeline;
+it is never logged by DANTE. The generic Multus addon is installed and
+validated by `deploy-nico-microk8s`; this task owns only the NICo-specific
+attachments that consume it.
 After taking the snapshot, deploy enables NICo's test-only insecure discovery
-mode and adds the `networks.nico-local-bmc-underlay` site network at
-`192.168.50.0/24` when that prefix is absent. An existing underlay with that
-prefix is retained; a conflicting table with the DANTE-owned name is rejected
-instead of overwritten.
+mode, temporarily reconciles `networks.admin` to `192.168.49.0/24`, and adds
+the `networks.nico-local-bmc-underlay` site network at `192.168.50.0/24` when
+that prefix is absent. Reusing the canonical `networks.admin` identity is
+required: the VM host boot MAC is first learned through DHCP and later reported
+through Redfish, and NICo rejects those observations when they name different
+segments. These networks let NICo map the VM DHCP relay addresses to Site
+network segments during Machine discovery.
+It also sets Site Explorer's target port to `8443`, where the nico-local BMC
+mock serves Redfish.
+An existing underlay with either prefix is retained; a conflicting table with
+a DANTE-owned name is rejected instead of overwritten.
 
 The Ubuntu VM host and the single-node MicroK8s NICo host must be the same SSH
 target for this initial implementation because Multus consumes host-local
 bridges. Both x86_64 and ARM64 hosts are supported. On ARM64, the x86 host and
 BMC guest images use QEMU TCG and build more slowly; ARM64 DPU guests use KVM.
 
-This task stops at the pre-provision boundary. Expected Machine registration,
-DPU PXE installation and enrollment, Redfish reboot testing, and VPC creation
-require NICo credentials or operator-selected topology and remain explicit
-follow-up operations in the embedded example. Fixed VM, bridge, systemd-unit,
-registry, and Kubernetes resource names permit one NICo VM lab per SSH host.
+This task stops at the pre-provision boundary. The separate
+`exercise-nico-machine-flow` task uses the returned deterministic topology to
+register Expected Machines, drive DPU PXE installation and enrollment, prove a
+NICo power action, and launch an on-demand Machine validation. Fixed VM,
+bridge, systemd-unit, registry, and Kubernetes resource names permit one NICo
+VM lab per SSH host.
 
 ## Parameters
 
@@ -102,4 +113,5 @@ tasks:
 
 The result records the workspace-local executable, VM state, immutable example
 asset and DPU-tool directories with their SHA-256 digests, stack file, VM
-count, and Multus attachment status.
+count, Multus attachment status, and the three deterministic managed-host
+identity records consumed by `exercise-nico-machine-flow`.

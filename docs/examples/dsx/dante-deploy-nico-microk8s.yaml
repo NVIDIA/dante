@@ -222,6 +222,7 @@ tasks:
     source_path: /home/username1/nico/infra-controller-fork-dante-lab
     prepare_dependencies: true
     site_name: nico-workspace-1-lab
+    organization: test-org
     flow_enabled: true
     values:
       global.image.repository: nico-host-1:5000/nico
