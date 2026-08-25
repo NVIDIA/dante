@@ -29,36 +29,6 @@ handler for the foreign architecture with the fix-binary flag and a valid
 interpreter: `qemu-aarch64` on x86_64 hosts and `qemu-x86_64` on ARM64 hosts.
 This registration lets Docker Buildx execute both image build target platforms
 on either supported host architecture.
-
-## Hardware and kernel prerequisites
-
-DANTE installs the software dependencies, but it cannot add hardware
-virtualization or missing host-kernel support. On Ubuntu 22.04 or 24.04, verify
-them before starting the full workflow. If the target is itself a VM, first
-enable nested virtualization in its hypervisor.
-
-```bash
-test -c /dev/kvm
-sudo modprobe vhost_vsock
-test -c /dev/vhost-vsock
-```
-
-Both device tests must succeed. The task itself reloads `vhost_vsock`, grants
-the selected runtime user access to both devices, installs QEMU user emulation,
-and refreshes the cross-architecture binfmt registrations. Use a generated
-workspace with `--no-vm-lifecycle` when the devices cannot be provided; that
-reduced graph does not validate the 12-VM fleet.
-
-The SSH user must also be able to perform host changes. With key-only SSH,
-verify passwordless sudo before invoking DANTE:
-
-```bash
-sudo -n true
-```
-
-For password authentication, the protected SSH password is the default sudo
-password. Never place it in workflow YAML or a command line.
-
 ## Hardware and kernel prerequisites
 
 DANTE installs the software dependencies, but it cannot add hardware
@@ -163,12 +133,6 @@ AppArmor, WireGuard, xorriso, Go, Make, jq, and supporting host utilities.
 Packer is installed from the HashiCorp apt repository. The foreign-architecture
 `qemu-user-static` registration is activated and validated before installation
 continues on every supported host.
-
-These packages are DANTE-owned when they were absent at the beginning of the
-task. Do not preinstall them merely to satisfy this task: the ownership marker
-allows `uninstall-nico-vm-prereqs` to remove only what DANTE added and preserve
-operator-managed packages.
-
 These packages are DANTE-owned when they were absent at the beginning of the
 task. Do not preinstall them merely to satisfy this task: the ownership marker
 allows `uninstall-nico-vm-prereqs` to remove only what DANTE added and preserve
