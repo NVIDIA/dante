@@ -306,9 +306,22 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("%s does not select KVM or TCG from the managed-host architecture", asset)
 		}
 	}
-	for _, requiredContract := range []string{`"$example_dir/cmd/nico-local-tftpd/main.go"`, "boot-artifacts/dhcp.network", "docker.io/library/debian:trixie-slim", "nico-local-$builder_arch-trixie-v1", "--tools-tree=", "openssl", "systemd-ukify", "artifact_base_image=${NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE:-$default_artifact_base_image}"} {
+	for _, requiredContract := range []string{`"$example_dir/cmd/nico-local-tftpd/main.go"`, "boot-artifacts/dhcp.network", "docker.io/library/debian:trixie-slim", "nico-local-$builder_arch-trixie-v1", "--tools-tree=", "openssl", "systemd-ukify", "artifact_base_image=${NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE:-}", "NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE is required", `GOARCH="$builder_arch"`, `--platform "linux/$builder_arch"`} {
 		if !strings.Contains(contents["examples/nico-local/build-pxe-artifacts.sh"], requiredContract) {
 			t.Errorf("PXE artifact builder is missing contract %q", requiredContract)
+		}
+	}
+	for _, architectureContract := range []string{
+		"aarch64|arm64)\n    builder_arch=arm64",
+		"x86_64|amd64)\n    builder_arch=amd64",
+	} {
+		if !strings.Contains(contents["examples/nico-local/build-pxe-artifacts.sh"], architectureContract) {
+			t.Errorf("PXE artifact builder is missing architecture mapping %q", architectureContract)
+		}
+	}
+	for _, retiredContract := range []string{"GOARCH=amd64", "--platform linux/amd64 --push"} {
+		if strings.Contains(contents["examples/nico-local/build-pxe-artifacts.sh"], retiredContract) {
+			t.Errorf("PXE artifact builder retains fixed amd64 contract %q", retiredContract)
 		}
 	}
 	if !strings.Contains(contents["examples/nico-local/boot-artifacts/dhcp.network"], "DHCP=yes") {
@@ -476,13 +489,34 @@ func TestDeployRemoteScriptChecksConsumedPrerequisites(t *testing.T) {
 			t.Errorf("deploy preflight contains speculative source check %q", forbidden)
 		}
 	}
-	for _, required := range []string{"command in curl docker go jq make packer", "docker buildx version", "127.0.0.1:5000/v2/", "PKR_VAR_nico_local_x86_accelerator=kvm", "PKR_VAR_nico_local_x86_accelerator=tcg", "PKR_VAR_nico_local_arm_accelerator=kvm", "PKR_VAR_nico_local_arm_accelerator=tcg", "vm-daemon.service", `"${vm_binary}" --state-dir "${state_directory}" list`, `"${VM_BIN}" doctor`, "get nodes --no-headers", "examples/nico-local/run.sh"} {
+	for _, required := range []string{"command in curl docker go jq make packer", "docker buildx version", "/proc/sys/fs/binfmt_misc/${required_binfmt}", "rerun install-nico-vm-prereqs", "127.0.0.1:5000/v2/", "PKR_VAR_nico_local_x86_accelerator=kvm", "PKR_VAR_nico_local_x86_accelerator=tcg", "PKR_VAR_nico_local_arm_accelerator=kvm", "PKR_VAR_nico_local_arm_accelerator=tcg", "vm-daemon.service", `"${vm_binary}" --state-dir "${state_directory}" list`, `"${VM_BIN}" doctor`, "get nodes --no-headers", "examples/nico-local/run.sh"} {
 		if !strings.Contains(script, required) {
 			t.Errorf("deploy preflight is missing prerequisite %q", required)
 		}
 	}
 	if strings.Contains(script, `"${vm_binary}" setup`) || strings.Contains(script, `loginctl enable-linger "${runtime_user}"`) {
 		t.Error("deploy must consume the daemon installed by install-nico-vm-prereqs without restarting it")
+	}
+}
+
+func TestCrossArchitectureBinfmtRemoteScript(t *testing.T) {
+	installScript := crossArchitectureBinfmtRemoteScript(true)
+	deployScript := crossArchitectureBinfmtRemoteScript(false)
+	for _, required := range []string{
+		"x86_64|amd64) required_binfmt=qemu-aarch64",
+		"aarch64|arm64) required_binfmt=qemu-x86_64",
+		"/proc/sys/fs/binfmt_misc/${required_binfmt}",
+		"rerun install-nico-vm-prereqs",
+	} {
+		if !strings.Contains(installScript, required) || !strings.Contains(deployScript, required) {
+			t.Errorf("cross-architecture binfmt scripts are missing %q", required)
+		}
+	}
+	if !strings.Contains(installScript, "sudo_cmd systemctl restart systemd-binfmt.service") {
+		t.Fatal("install must refresh binfmt registrations after installing QEMU")
+	}
+	if strings.Contains(deployScript, "systemctl restart") {
+		t.Fatal("deploy must validate host prerequisites without mutating system services")
 	}
 }
 

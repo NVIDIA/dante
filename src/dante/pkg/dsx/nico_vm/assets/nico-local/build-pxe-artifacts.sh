@@ -14,7 +14,6 @@ source_dir=$(CDPATH= cd -- "$1" && pwd)
 vendor_source=${NICO_LOCAL_PXE_VENDOR_SOURCE:-$source_dir}
 dpu_image=${NICO_LOCAL_DPU_OS_PATH:-$example_dir/dpu/output/dpu/dpu.qcow2}
 artifact_image=${NICO_LOCAL_PXE_ARTIFACT_BUILD_IMAGE:-localhost:5000/nico/nico-local-pxe-artifacts:nico-local}
-default_artifact_base_image=localhost:5000/nico/nvmetal-carbide:dns-bringup-local-20260818
 default_builder_base_image=docker.io/library/debian:trixie-slim
 case "$(uname -m)" in
   aarch64|arm64)
@@ -30,7 +29,11 @@ case "$(uname -m)" in
 esac
 builder_base_image=${NICO_LOCAL_PXE_BUILDER_BASE_IMAGE:-$default_builder_base_image}
 builder_image=${NICO_LOCAL_PXE_BUILDER_IMAGE:-nico-local-pxe-builder:nico-local-$builder_arch-trixie-v1}
-artifact_base_image=${NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE:-$default_artifact_base_image}
+artifact_base_image=${NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE:-}
+[ -n "$artifact_base_image" ] || {
+  echo "NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE is required" >&2
+  exit 1
+}
 pxe_dpu_url=${NICO_LOCAL_PXE_DPU_URL:-http://192.168.49.202:8080/public/blobs/internal/aarch64/nico-local-dpu.qcow2}
 mkosi_cache=${NICO_LOCAL_MKOSI_CACHE:-/var/tmp/nico-local-mkosi-cache-$(id -u)}
 
@@ -159,7 +162,7 @@ docker run --rm --privileged \
 
 context_dir="$work_dir/context"
 install -d -m 0755 "$context_dir/aarch64"
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+CGO_ENABLED=0 GOOS=linux GOARCH="$builder_arch" \
   go build -trimpath -o "$context_dir/nico-local-tftpd" \
   "$example_dir/cmd/nico-local-tftpd/main.go"
 install -m 0644 \
@@ -171,7 +174,7 @@ install -m 0644 "$work_dir/qcow-output/qcow-imager.efi" \
   "$context_dir/aarch64/scout.efi"
 install -m 0644 "$dpu_image" "$context_dir/aarch64/nico-local-dpu.qcow2"
 
-docker buildx build --platform linux/amd64 --push \
+docker buildx build --platform "linux/$builder_arch" --push \
   --build-arg "ARTIFACT_BASE_IMAGE=$artifact_base_image" \
   --build-arg "DPU_IMAGE_SHA256=$dpu_sha" \
   --file "$example_dir/boot-artifacts/Dockerfile" \

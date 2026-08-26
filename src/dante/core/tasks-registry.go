@@ -235,7 +235,7 @@ var (
 		"deploy-nico-rest": deploy_nico_rest.InitTask,
 		// deploy_nico_site_agent.InitTask located at tasks/dsx/deploy_nico_site_agent/lib.go:28:1,
 		"deploy-nico-site-agent": deploy_nico_site_agent.InitTask,
-		// deploy_nico_vms.InitTask located at tasks/dsx/deploy_nico_vms/lib.go:24:1,
+		// deploy_nico_vms.InitTask located at tasks/dsx/deploy_nico_vms/lib.go:28:1,
 		"deploy-nico-vms": deploy_nico_vms.InitTask,
 		// destroy_mock_aifactory_data.InitTask located at tasks/dsx/destroy_mock_aifactory_data/lib.go:26:1,
 		"destroy-mock-aifactory-data": destroy_mock_aifactory_data.InitTask,

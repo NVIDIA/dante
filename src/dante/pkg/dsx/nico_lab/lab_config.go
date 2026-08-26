@@ -416,6 +416,7 @@ fi
 git -C "${source}" worktree add --detach "${output}" HEAD
 cleanup=true
 trap 'if ${cleanup}; then git -C "${source}" worktree remove --force "${output}" || true; fi' EXIT
+git -C "${output}" submodule update --init --recursive
 remote_arch="$(uname -m)"
 python3 - "${output}" %s %s %s %s %s %s %s %s "${remote_arch}" <<'PY'
 from pathlib import Path

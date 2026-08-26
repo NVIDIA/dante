@@ -471,6 +471,7 @@ func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 	)
 
 	for _, expected := range []string{
+		`git -C "${output}" submodule update --init --recursive`,
 		`cluster_domain_value = '  cluster_domain: "cluster.local."'`,
 		`'helm-prereqs/values/machine-a-tron.yaml': {`,
 		`'helm-prereqs/values/machine-a-tron-scale.yaml': {`,
