@@ -36,6 +36,19 @@ fi
 docker buildx create "${builder_create_args[@]}"
 docker buildx inspect --bootstrap "${builder_name}" >/dev/null`
 
+const enableMicrok8sMultusScript = `community_repos="$(sudo_cmd microk8s addons repo list)"
+if ! printf '%s\n' "${community_repos}" | awk 'NR > 1 && $1 == "community" { found=1 } END { exit !found }'; then
+  sudo_cmd microk8s enable community
+fi
+sudo_cmd microk8s enable multus
+sudo_cmd microk8s kubectl rollout status daemonset/kube-multus-ds -n kube-system --timeout="${wait_timeout_seconds}s"
+sudo_cmd timeout --foreground "${wait_timeout_seconds}s" sh -c '
+  until [ -s /var/snap/microk8s/current/args/cni-network/00-multus.conf ]; do
+    sleep 1
+  done
+'
+printf 'DANTE_NICO_MULTUS_STATUS=Ready\n'`
+
 // NewClient creates a NICo lab client bound to an existing SSH connection. A
 // nil client is valid only in dry-run mode, where the SSH package records the
 // remote execution intent without opening a session.
@@ -616,6 +629,7 @@ fi
 	script := fmt.Sprintf(`
 channel=%s
 kubeconfig_path=%s
+wait_timeout_seconds=%d
 sudo_cmd() {
   if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
     printf '%%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
@@ -654,6 +668,7 @@ fi
 for addon in %s; do
   sudo_cmd microk8s enable "${addon}"
 done
+%s
 if %s; then
   sudo_cmd microk8s kubectl taint nodes --all node-role.kubernetes.io/control-plane- >/dev/null 2>&1 || true
   sudo_cmd microk8s kubectl taint nodes --all node-role.kubernetes.io/master- >/dev/null 2>&1 || true
@@ -679,9 +694,9 @@ sudo_cmd microk8s kubectl cluster-info
 printf 'DANTE_NICO_MICROK8S_STATUS=Running\n'
 printf 'DANTE_NICO_MICROK8S_CHANNEL=%%s\n' "${channel}"
 printf 'DANTE_NICO_KUBECONFIG=%%s\n' "${kubeconfig_path}"
-`, shellQuote(channel), shellQuote(kubeconfigPath), shellBool(req.InstallIfMissing),
+`, shellQuote(channel), shellQuote(kubeconfigPath), timeout, shellBool(req.InstallIfMissing),
 		timeout, shellBool(req.RestartExisting), timeout, bridgeNetfilterScript,
-		registryTrustScript.String(), proxyModeScript, timeout, shellJoin(addons),
+		registryTrustScript.String(), proxyModeScript, timeout, shellJoin(addons), enableMicrok8sMultusScript,
 		shellBool(req.EnsureSchedulable), shellBool(req.EnableDNS), timeout,
 		timeout, timeout)
 

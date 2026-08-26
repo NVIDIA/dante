@@ -22,14 +22,6 @@ export NICO_LOCAL_DPU_AGENT_IMAGE=${NICO_LOCAL_DPU_AGENT_IMAGE:-10.0.2.2:5000/ni
 export NICO_LOCAL_DHCP_SERVER_IMAGE=${NICO_LOCAL_DHCP_SERVER_IMAGE:-10.0.2.2:5000/nico/forge-dhcp-server:$NICO_LOCAL_DHCP_SERVER_TAG}
 phase_dir=${NICO_VM_PHASE_DIR:-$STATE_DIR/dante-phases}
 
-sudo_cmd() {
-  if [ -n "${SUDO_PASSWORD:-}" ]; then
-    printf '%s\n' "$SUDO_PASSWORD" | sudo -S -p '' -- "$@"
-  else
-    sudo -n -- "$@"
-  fi
-}
-
 install -d -m 0755 "$phase_dir"
 
 [ "$#" -eq 1 ] || {
@@ -83,14 +75,5 @@ fi
 "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$example_dir/vm.yaml"
 VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/export-networks.sh"
 
-if ! "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" get crd network-attachment-definitions.k8s.cni.cncf.io >/dev/null 2>&1; then
-  community_repos=$(sudo_cmd microk8s addons repo list)
-  if ! printf '%s\n' "$community_repos" | awk 'NR > 1 && $1 == "community" { found=1 } END { exit !found }'; then
-    sudo_cmd microk8s enable community
-    touch "$phase_dir/multus-community-installed"
-  fi
-  sudo_cmd microk8s enable multus
-  touch "$phase_dir/multus-installed"
-fi
 KUBECTL_BIN="$KUBECTL_BIN" KUBECONFIG="$KUBECONFIG" "$example_dir/attach-nico.sh"
 VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" KUBECTL_BIN="$KUBECTL_BIN" KUBECONFIG="$KUBECONFIG" "$example_dir/verify.sh"

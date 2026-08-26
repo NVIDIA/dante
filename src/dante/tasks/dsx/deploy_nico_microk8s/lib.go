@@ -13,7 +13,7 @@ import (
 
 const (
 	TaskName    = "deploy-nico-microk8s"
-	Description = "Installs or reuses MicroK8s on the remote NICo host"
+	Description = "Installs or reuses MicroK8s with Multus networking on the remote NICo host"
 )
 
 type Task struct {

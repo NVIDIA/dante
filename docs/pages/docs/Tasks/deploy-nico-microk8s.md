@@ -10,8 +10,10 @@ SPDX-License-Identifier: Apache-2.0
 `deploy-nico-microk8s` connects to the configured NICo host over SSH and
 installs or reuses a host-level MicroK8s cluster. It configures the snap,
 containerd registry trust, kube-proxy, required kernel settings, DNS and
-hostpath-storage addons, kubeconfig, and the `kubectl` and `helm` entrypoints
-used by the upstream NICo installers.
+hostpath-storage addons, and the generic Multus secondary-networking
+prerequisite. It waits for the Multus DaemonSet and host CNI configuration
+before reporting the cluster ready. The task also creates the kubeconfig and
+the `kubectl` and `helm` entrypoints used by the upstream NICo installers.
 
 The selected Spark must be dedicated to this Dante-owned MicroK8s cluster.
 MicroK8s does not provide disposable named profiles.
@@ -57,4 +59,5 @@ and restarts MicroK8s only when registry trust or kube-proxy arguments change.
 ## Output
 
 The result records the snap channel, container runtime, kubeconfig path, and
-cluster status.
+cluster status. Successful completion also guarantees that Multus is ready for
+later NICo-specific `NetworkAttachmentDefinition` resources.

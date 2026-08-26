@@ -50,7 +50,7 @@ offline environment, pass `--git-sha COMMIT_SHA`. Alternatively, omit
 `REPLACE_WITH_...` value before running a standard workflow.
 
 The canonical destroy path is a clean-room reset for NICo. It removes the
-VM stack, exported VM networks, DANTE-owned Multus state and host prerequisites,
+VM stack, exported VM networks, NICo-specific Multus attachments and host prerequisites,
 authoritative and generated source trees, Docker image tags below the configured
 NICo repository prefix, the dedicated NICo Buildx builder and its cache,
 matching legacy build cache, the MicroK8s snap and cluster storage, and the

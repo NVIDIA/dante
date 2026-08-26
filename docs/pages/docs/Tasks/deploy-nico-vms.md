@@ -30,17 +30,16 @@ embedded in DANTE, then performs these mandatory phases:
 5. Build ARM64 PXE artifacts and run `vm stack up` for three hosts, three DPUs,
    three host BMCs, and three DPU BMCs.
 6. Export five VM networks to host bridges.
-7. Enable the MicroK8s community addon repository when needed, then enable the
-   Multus addon when it is not already present.
-8. Attach NICo DHCP, BMC proxy, PXE, API, and relay workloads to the exported
+7. Attach NICo DHCP, BMC proxy, PXE, API, and relay workloads to the exported
    BMC-admin and fabric networks.
-9. Verify all 12 VMs, five exported networks, native daemon BMC power control,
+8. Verify all 12 VMs, five exported networks, native daemon BMC power control,
    exact Multus addresses, NICo rollout status, and PXE artifact availability.
 
 Before changing NICo, the task snapshots every ConfigMap, Deployment, and
 NetworkAttachmentDefinition it owns or patches. `destroy-nico-vms` uses that
-snapshot to restore the pre-deploy state exactly. Multus and the community
-addon repository are disabled on destroy only when this task enabled them.
+snapshot to restore the pre-deploy state exactly. The generic Multus addon is
+installed and validated by `deploy-nico-microk8s`; this task owns only the
+NICo-specific attachments that consume it.
 After taking the snapshot, deploy enables NICo's test-only insecure discovery
 mode and adds the `networks.nico-local-bmc-underlay` site network at
 `192.168.50.0/24` when that prefix is absent. An existing underlay with that
@@ -75,7 +74,7 @@ registry, and Kubernetes resource names permit one NICo VM lab per SSH host.
 | `pxe_artifact_base_image` | string | `nvmetal-carbide` image from `build-nico-images` | Conditional | Base for the generated native-architecture PXE artifact image. The image and its TFTP binary match the build host and single-node NICo cluster architecture. Set this when the workflow does not run `build-nico-images` first or when using a separately published Core image. If DANTE deployed that registry on the build host, the final host-side Docker build uses its loopback endpoint so an insecure local registry is not mistaken for HTTPS. This remains independent from the native-architecture builder base. |
 | `core_image` | string | Embedded script default | No | NICo Core image copied into the DPU agent image. |
 | `runtime_image` | string | Embedded script default | No | Runtime base image for the DPU agent image. |
-| `sudo_password` | string | `ssh.password` | No | Password used for Multus and host bridge changes. Passwordless sudo is used when empty. |
+| `sudo_password` | string | `ssh.password` | No | Password used for host bridge changes. Passwordless sudo is used when empty. |
 
 Unless an explicit prebuilt BMC, DPU-agent, or DHCP-server image is supplied,
 deploy invokes the corresponding source build even when its fixed registry tag
