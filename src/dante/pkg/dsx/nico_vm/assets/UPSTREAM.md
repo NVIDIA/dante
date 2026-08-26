@@ -13,8 +13,8 @@ caches, runtime state, and example prose are intentionally excluded.
 The SHA-256 of the sorted `sha256sum` manifest for the included upstream files
 was `a888a9fbac21ed18547f89213c71e2889fd2c360e2adec14f0017bc980a70ca7`.
 DANTE then adapted the orchestration scripts for streamed sudo credentials,
-mandatory forced reconciliation, DANTE-owned Multus markers, exact NICo state
-snapshot and restoration, best-effort partial-state cleanup, and building the
+mandatory forced reconciliation, MicroK8s-owned Multus readiness, exact NICo
+state snapshot and restoration, best-effort partial-state cleanup, and building the
 embedded TFTP helper without depending on the sibling `vm` Go module. Default
 source-derived binaries and registry images are rebuilt instead of trusting
 fixed-name outputs left by an earlier deploy.

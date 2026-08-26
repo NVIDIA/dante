@@ -643,6 +643,24 @@ func TestDeployMicrok8sRejectsInvalidProxyMode(t *testing.T) {
 	assert.ErrorContains(t, err, "unsupported kube-proxy mode")
 }
 
+func TestDeployMicrok8sOwnsMultusReadiness(t *testing.T) {
+	for _, required := range []string{
+		"microk8s addons repo list",
+		"microk8s enable community",
+		"microk8s enable multus",
+		"rollout status daemonset/kube-multus-ds",
+		"/var/snap/microk8s/current/args/cni-network/00-multus.conf",
+		"DANTE_NICO_MULTUS_STATUS=Ready",
+	} {
+		assert.Assert(t, strings.Contains(enableMicrok8sMultusScript, required), "missing Multus readiness contract %q", required)
+	}
+	rolloutIndex := strings.Index(enableMicrok8sMultusScript, "rollout status daemonset/kube-multus-ds")
+	configIndex := strings.Index(enableMicrok8sMultusScript, "00-multus.conf")
+	readyIndex := strings.Index(enableMicrok8sMultusScript, "DANTE_NICO_MULTUS_STATUS=Ready")
+	assert.Assert(t, rolloutIndex >= 0 && configIndex > rolloutIndex && readyIndex > configIndex,
+		"Multus readiness checks are not ordered safely")
+}
+
 func TestDeployMicrok8sDryRun(t *testing.T) {
 	originalMode := dante_exec.DefaultExecMode
 	dante_exec.DefaultExecMode = "dry-run"
