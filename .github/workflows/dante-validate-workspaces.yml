@@ -45,7 +45,7 @@
 # behind copy-pr-bot pushes to pull-request/<number> branches. Adopt that split
 # here if this repository ever accepts pull requests from untrusted forks.
 
-name: Dante Workspaces
+name: Dante Validate Workspaces
 
 on:
   push:
@@ -54,14 +54,14 @@ on:
     paths:
       - "ci/workspaces/**"
       - "ci/validate-workspaces.sh"
-      - ".github/workflows/dante-workspaces.yml"
+      - ".github/workflows/dante-validate-workspaces.yml"
       - "src/dante/**"
       - "iac/**"
   pull_request:
     paths:
       - "ci/workspaces/**"
       - "ci/validate-workspaces.sh"
-      - ".github/workflows/dante-workspaces.yml"
+      - ".github/workflows/dante-validate-workspaces.yml"
       - "src/dante/**"
       - "iac/**"
   workflow_dispatch:
@@ -146,6 +146,38 @@ jobs:
 
           echo "Discovered workspaces: ${names[*]}"
           echo "workspaces=${json}" >>"${GITHUB_OUTPUT}"
+
+      # Dante Run offers the workspace as a workflow_dispatch choice, which the
+      # Actions UI can only populate from a static list. This turns the resulting
+      # drift from a confusing "why can't I select my workspace" into a failed
+      # check with the exact fix. Skipped when a filter narrowed the discovery,
+      # since the comparison would be meaningless.
+      - name: Check the Dante Run workspace dropdown is current
+        if: ${{ !inputs.workspace }}
+        run: |
+          set -euo pipefail
+
+          # Parsed without yq so the job does not depend on the runner image
+          # providing it. `options:` appears once in the file.
+          declared="$(awk '
+            /^ *options:/ { in_options = 1; next }
+            in_options && /^ *- / { sub(/^ *- /, ""); print; next }
+            in_options { exit }
+          ' .github/workflows/dante-run.yml | sort)"
+
+          actual="$(for dir in ci/workspaces/*/; do
+            compgen -G "${dir}dante*.yaml" >/dev/null || continue
+            basename "${dir}"
+          done | sort)"
+
+          if [[ "${declared}" != "${actual}" ]]; then
+            echo "The workspace dropdown in .github/workflows/dante-run.yml is out of date." >&2
+            echo "Update its 'options:' list to match ci/workspaces. Difference:" >&2
+            diff <(printf '%s\n' "${declared}") <(printf '%s\n' "${actual}") >&2 || true
+            exit 1
+          fi
+
+          echo "Dante Run dropdown matches ci/workspaces"
 
   validate:
     needs: discover
