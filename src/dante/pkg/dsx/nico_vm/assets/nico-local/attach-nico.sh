@@ -176,6 +176,7 @@ update_attachment nico-pxe "$admin_pxe"
 update_attachment nico-api "$api_networks"
 kube rollout restart deployment/nico-pxe -n nico-system >/dev/null
 kube rollout restart deployment/nico-api -n nico-system >/dev/null
+kube rollout restart deployment/nico-local-dhcp-relay -n nico-system >/dev/null
 
 for deployment in nico-pxe nico-dhcp nico-bmc-proxy nico-api nico-local-dhcp-relay; do
   kube rollout status deployment/"$deployment" -n nico-system --timeout=8m

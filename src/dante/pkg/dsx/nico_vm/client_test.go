@@ -242,14 +242,9 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("deploy asset does not build required ARM DPU input %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"microk8s addons repo list", "microk8s enable community", "multus-community-installed", "microk8s enable multus", "multus-installed"} {
-		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
-			t.Errorf("deploy asset does not own Multus installation contract %q", requiredContract)
-		}
-	}
-	for _, requiredContract := range []string{"microk8s disable multus", "microk8s disable community", "multus-community-installed", "so Multus cleanup can be retried"} {
-		if !strings.Contains(contents["examples/nico-local/down.sh"], requiredContract) {
-			t.Errorf("destroy asset does not own Multus cleanup contract %q", requiredContract)
+	for _, retiredContract := range []string{"microk8s enable multus", "microk8s enable community", "multus-installed", "multus-community-installed"} {
+		if strings.Contains(contents["examples/nico-local/run.sh"], retiredContract) || strings.Contains(contents["examples/nico-local/down.sh"], retiredContract) {
+			t.Errorf("NICo VM lifecycle still owns generic MicroK8s Multus setup %q", retiredContract)
 		}
 	}
 	if !strings.Contains(contents["examples/nico-local/down.sh"], "stack down --force --remove-orphans") {
@@ -295,6 +290,9 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	}
 	if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], "has no Ready pod after rollout") {
 		t.Error("Multus attachment does not report an actionable error when a deployment loses readiness after rollout")
+	}
+	if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], "rollout restart deployment/nico-local-dhcp-relay") {
+		t.Error("Multus attachment does not recreate a DHCP relay pod whose sandbox predates Multus readiness")
 	}
 	for _, requiredContract := range []string{"cloudimg-arm64.img", "qemu-system-aarch64", "var.nico_local_arm_accelerator", `var.nico_local_arm_accelerator == "kvm" ? "host" : "max"`, "nico_hardware_shim_binary", "nico_flint_binary", "nico_forge_root_ca", "/opt/forge/config.toml", "DPU_FABRIC_PEER_IPS", `"vm.arch"       = "aarch64"`} {
 		if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], requiredContract) {

@@ -10,8 +10,7 @@ SPDX-License-Identifier: Apache-2.0
 `destroy-nico-vms` removes the VM-backed managed hosts while preserving the
 NICo control plane. It restores the ConfigMaps, Deployments, replicas,
 strategies, pod templates, and optional network resources captured before
-deployment; withdraws all five host network exports; disables Multus and its
-community addon repository only when DANTE installed them; and runs
+deployment; withdraws all five host network exports; and runs
 `vm stack down --force --remove-orphans` so resources owned by an older
 revision of the same stack are also removed. After teardown is
 attempted, it uses the still-present workspace-local executable to run
@@ -45,7 +44,7 @@ applying a guessed fallback configuration.
 | `working_directory` | string | None | Yes | Absolute remote NICo VM workspace containing the executable and state. |
 | `kubeconfig_path` | string | Empty | No | Remote kubeconfig used to restore NICo Multus state. If unavailable, non-Kubernetes cleanup continues and the task reports incomplete cleanup. |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | No | Remote kubectl executable. |
-| `sudo_password` | string | `ssh.password` | No | Password used for Multus and host bridge cleanup. Passwordless sudo is used when empty. |
+| `sudo_password` | string | `ssh.password` | No | Password used for host bridge cleanup. Passwordless sudo is used when empty. |
 
 ## Example
 
@@ -61,5 +60,6 @@ instruction to destroy the managed-host VM stack.
 
 ## Output
 
-The result records whether the stack, exported networks, DANTE-owned Multus
-state, user daemon, and DANTE workspace were removed successfully.
+The result records whether the stack, exported networks, NICo-specific Multus
+attachments, user daemon, and DANTE workspace were removed successfully. The
+generic Multus addon remains owned by the MicroK8s lifecycle.
