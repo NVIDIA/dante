@@ -27,16 +27,39 @@
 # runner therefore needs SSH reachability to --target-host; the target needs the
 # disk, architecture support, and outbound network. See ci/workspaces/README.md.
 #
+# --self-target is an experiment for when no Spark exists yet: the machine
+# running this becomes its own target over SSH to localhost. It is not a
+# substitute for a Spark and does not prove one works. Two concessions make it
+# fit on a shared runner, and both are why its result is weaker:
+#
+#   - The VM lifecycle is dropped from the workflow sequences. Those tasks need
+#     /dev/kvm and vhost_vsock on the target, and the shared CPU fleet is
+#     non-metal EC2 with no hardware virtualization exposed.
+#   - minimum_disk_gb is lowered from the canonical 150. Every shared runner has
+#     a 150 GB disk in total, so the canonical floor can never be met.
+#
+# It also inverts the architecture: a Spark is Arm64 and Machine-a-Tron is
+# linux/amd64, so an amd64 self-target run skips the cross-build the real target
+# has to do. A pass here says the NICo control plane deploys and tears down; it
+# says nothing about Arm64.
+#
 # Usage:
 #   ci/run-dsx-nico.sh --target-host <host> --remote-user <user> \
 #       --repository <url> --revision <ref> [--workflow <name>] \
 #       [--git-sha <sha>] [--workspace-name <name>] [--workspace-dir <path>] \
 #       [--exec-mode standard|dry-run] [--teardown]
 #
+#   ci/run-dsx-nico.sh --self-target --repository <url> --revision <ref> \
+#       [--disk-floor-gb <n>] [...]
+#
 # SSH_USER and SSH_PASSWORD must be exported. DANTE reads them through the
 # ssh.user and ssh.password env aliases because the canonical templates leave
 # both empty in YAML. Without SSH_USER the ssh.user default "horde" is used,
 # which is never what a real run wants, so both are required up front.
+#
+# --self-target instead sets SSH_USER to the current user, since the target is
+# this machine, and accepts DANTE_SSH_SSHKEYPATH in place of SSH_PASSWORD so a
+# throwaway keypair can be used for the loopback connection.
 #
 # Optional pass-through credentials, all of which DANTE defaults sensibly when
 # absent: NICO_SUDO_PASSWORD, NICO_VM_SUDO_PASSWORD (both default to
@@ -53,7 +76,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/dante-workspaces.sh"
 GENERATOR="src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspace.py"
 
 usage() {
-    sed -n '5,46p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '5,69p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 # Map a workflow name to the canonical config file that declares it.
@@ -108,6 +131,36 @@ ensure_workspace() {
     python3 "${ROOT}/${GENERATOR}" "${args[@]}"
 }
 
+# Rewrite a generated workspace so it can run against the machine it was
+# generated on. See the --self-target notes in the header for why each of these
+# is a concession rather than a configuration choice.
+#
+# Only the workflow *sequences* lose the VM tasks. Their task blocks stay, at two
+# spaces, and are simply never reached: Dante runs what a workflow lists, not
+# every task defined. The sequence entries are indented four spaces, which is
+# what keeps the deletion from matching a task definition.
+#
+# Called only when the workspace was just generated, so a teardown that reuses an
+# existing workspace inherits the already-rewritten files instead of applying
+# this twice.
+apply_self_target_overrides() {
+    local dir="${1}"
+    local floor="${2}"
+    local config
+    local tmp
+
+    for config in "${dir}"/dante*.yaml; do
+        tmp="$(mktemp)"
+        sed -E \
+            -e '/^    - (install-nico-vm-prereqs|deploy-nico-vms|destroy-nico-vms|uninstall-nico-vm-prereqs)$/d' \
+            -e "s/^(    minimum_disk_gb:) [0-9]+\$/\1 ${floor}/" \
+            "${config}" >"${tmp}"
+        mv "${tmp}" "${config}"
+    done
+
+    log "Dropped the VM lifecycle and lowered minimum_disk_gb to ${floor}"
+}
+
 # Execute one workflow against the generated workspace.
 #
 # DANTE_GLOBAL_BLOCKONEXIT=never is required, not optional. The canonical
@@ -148,10 +201,14 @@ main() {
     local workspace_dir=""
     local exec_mode="standard"
     local teardown=false
+    local self_target=false
+    local disk_floor="50"
 
     while [[ $# -gt 0 ]]; do
         case "${1}" in
             --workflow) workflow="${2:-}"; shift 2 ;;
+            --self-target) self_target=true; shift ;;
+            --disk-floor-gb) disk_floor="${2:-}"; shift 2 ;;
             --target-host) target_host="${2:-}"; shift 2 ;;
             --remote-user) remote_user="${2:-}"; shift 2 ;;
             --repository) repository="${2:-}"; shift 2 ;;
@@ -166,6 +223,17 @@ main() {
         esac
     done
 
+    # In self-target mode the target is this machine, so its identity is derived
+    # rather than supplied. "localhost" rather than 127.0.0.1 because the
+    # generator also turns this value into a registry hostname, a Buildx builder
+    # name, and Helm resource names, where dots are a liability.
+    if [[ "${self_target}" == true ]]; then
+        [[ -n "${target_host}" ]] || target_host="localhost"
+        [[ -n "${remote_user}" ]] || remote_user="$(id -un)"
+        [[ "${disk_floor}" =~ ^[0-9]+$ ]] ||
+            fail "--disk-floor-gb must be a whole number of GB, got: ${disk_floor}"
+    fi
+
     [[ -n "${target_host}" ]] || fail "--target-host is required; see --help"
     [[ -n "${remote_user}" ]] || fail "--remote-user is required; see --help"
     [[ -n "${repository}" ]] || fail "--repository is required; see --help"
@@ -178,8 +246,16 @@ main() {
 
     # Checked before anything is generated or built so an unconfigured secret
     # fails in a second rather than after DANTE tries to log in as "horde".
-    [[ -n "${SSH_USER:-}" ]] || fail "SSH_USER must be exported; see --help"
-    [[ -n "${SSH_PASSWORD:-}" ]] || fail "SSH_PASSWORD must be exported; see --help"
+    if [[ "${self_target}" == true ]]; then
+        # The target is this machine, so the account is known. Any SSH_USER
+        # configured for a real target would be the wrong one here.
+        export SSH_USER="${remote_user}"
+        [[ -n "${SSH_PASSWORD:-}" || -n "${DANTE_SSH_SSHKEYPATH:-}" ]] ||
+            fail "--self-target needs DANTE_SSH_SSHKEYPATH or SSH_PASSWORD; see --help"
+    else
+        [[ -n "${SSH_USER:-}" ]] || fail "SSH_USER must be exported; see --help"
+        [[ -n "${SSH_PASSWORD:-}" ]] || fail "SSH_PASSWORD must be exported; see --help"
+    fi
 
     config_for_workflow "${workflow}" >/dev/null ||
         fail "unsupported workflow: ${workflow}; expected one of deploy-nico-microk8s, destroy-nico-microk8s, deploy-and-destroy-nico-microk8s"
@@ -210,8 +286,15 @@ main() {
     mkdir -p "${workspace_dir}"
     workspace_dir="$(cd "${workspace_dir}" && pwd)"
 
+    local generated=false
+    [[ -f "${workspace_dir}/dante-deploy-nico-microk8s.yaml" ]] || generated=true
+
     ensure_workspace "${workspace_dir}" "${workspace_name}" "${target_host}" \
         "${remote_user}" "${repository}" "${revision}" "${git_sha}"
+
+    if [[ "${self_target}" == true && "${generated}" == true ]]; then
+        apply_self_target_overrides "${workspace_dir}" "${disk_floor}"
+    fi
 
     local config_path="${workspace_dir}/${config}"
     [[ -f "${config_path}" ]] || fail "the generator did not emit ${config}"
@@ -226,6 +309,9 @@ main() {
     log "Workflow:    ${workflow}"
     log "Target host: ${target_host}"
     log "Exec mode:   ${exec_mode}"
+    if [[ "${self_target}" == true ]]; then
+        log "Self-target: this machine, without the VM lifecycle. Does not prove a Spark works."
+    fi
     if [[ "${exec_mode}" == "standard" ]]; then
         log "This run mutates ${target_host} for real."
     fi
