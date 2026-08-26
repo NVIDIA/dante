@@ -50,7 +50,7 @@ leakage because removing them can disrupt unrelated system software.
 ```yaml
 tasks:
   uninstall-nico-vm-prereqs:
-    working_directory: /home/devtech1/nico/vm
+    working_directory: /home/username1/nico/vm
     runtime_user_id: 0
 ```
 

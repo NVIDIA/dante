@@ -31,7 +31,7 @@ kept in exactly one place.
 | Workspace | Purpose | Snapshot | `exec_mode` |
 | --- | --- | --- | --- |
 | [`broker-proxy-validate/`](broker-proxy-validate) | Broker proxy validation | yes | unset (`standard`) |
-| [`dsx/`](dsx) | NICo on DGX Spark with MicroK8s, covering the full deploy, destroy, and combined DSX task graph | no | `dry-run` |
+| [`dsx/`](dsx) | NICo with MicroK8s, covering the full deploy, destroy, and combined DSX task graph | no | `dry-run` |
 | [`ec2-oneshot/`](ec2-oneshot) | One-shot EC2 provisioning | yes | unset (`standard`) |
 | [`isaac-sim-6-slim-kit/`](isaac-sim-6-slim-kit) | Isaac Sim 6 slim kit deployment | yes | unset (`standard`) |
 | [`nemoclaw_scheduled/`](nemoclaw_scheduled) | NemoClaw and NemoHermes across 21 inference-provider variants | yes | `dry-run` |
@@ -52,10 +52,10 @@ ci/workspaces/<name>/
 
 Use `dante.yaml` when one config covers the workspace. Use the canonical
 filenames that
-[`generate-nico-microk8s-spark-workspace`](../../src/skills/dsx/generate-nico-microk8s-spark-workspace)
+[`generate-nico-microk8s-workspace`](../../src/skills/dsx/generate-nico-microk8s-workspace)
 emits when you want a workspace that is a verbatim copy of the generator output,
-which is the lowest-drift option for NICo Spark. `dsx/` takes the first approach;
-see [Adding a NICo Spark workspace](#adding-a-nico-spark-workspace) for the
+which is the lowest-drift option for NICo. `dsx/` takes the first approach;
+see [Adding a NICo workspace](#adding-a-nico-workspace) for the
 tradeoff.
 
 Because every `dante*.yaml` is an entrypoint, do not commit partial or fragment
@@ -106,7 +106,7 @@ registry fails the check.
 
 It does **not** prove anything about real infrastructure. In dry-run,
 `pkg/ssh.ConnectWithFallback` returns a nil client without dialing and
-`pkg/exec` records commands instead of executing them. Nothing contacts a Spark
+`pkg/exec` records commands instead of executing them. Nothing contacts a target
 host, a registry, Kubernetes, or Helm.
 
 ## Running it locally
@@ -142,7 +142,7 @@ runner label, and a job timeout. Locally the same thing is:
 
 ```bash
 ./ci/run-workspace.sh dsx --workflow serve-nico-openapi
-./ci/run-workspace.sh dsx --workflow deploy-nico-microk8s-spark --teardown
+./ci/run-workspace.sh dsx --workflow deploy-nico-microk8s --teardown
 ```
 
 **The workspace YAML decides whether anything real happens.**
@@ -172,7 +172,7 @@ It differs from the validation path in three further ways, all deliberate:
 ### What is not ready yet
 
 No workspace committed here is currently deployable, and that is policy rather
-than oversight. Hosts are non-routable (`nico-spark.invalid`) or loopback, SSH
+than oversight. Hosts are non-routable (`nico-host.invalid`) or loopback, SSH
 keys are `REPLACE_WITH_SSH_PUBLIC_KEY` placeholders, and the NemoClaw skill
 requires checked-in `ci/workspaces` configs to stay at `dry-run` while real runs
 happen in host-local workspaces under `$HOME`. The repository also has no secrets
@@ -247,27 +247,27 @@ exposure is bounded; adopt NemoClaw's split if it ever accepts pull requests fro
 untrusted forks.
 
 Note that the runner architecture describes the machine running Dante, not the
-deployment target. The DSX workspace targets an Arm64 DGX Spark, and its
+deployment target. The DSX workspace targets an Arm64 host, and its
 Machine-a-Tron image is `linux/amd64`; neither is exercised by a dry-run.
 
-## Adding a NICo Spark workspace
+## Adding a NICo workspace
 
 Generate it from the canonical templates rather than writing it by hand:
 
 ```bash
-python3 src/skills/dsx/generate-nico-microk8s-spark-workspace/scripts/generate_workspace.py \
+python3 src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspace.py \
   --dante-repo "$PWD" \
   --workspace-name <name> \
   --output ci/workspaces/<name> \
-  --spark-host <host> \
+  --target-host <host> \
   --remote-user <user> \
   --repository <infra-controller-repo> \
   --revision <branch-or-commit>
 ```
 
 The generator emits the three canonical workflow YAML files
-(`dante-deploy-nico-microk8s-spark.yaml`,
-`dante-destroy-nico-microk8s-spark.yaml`, `dante-nico-microk8s-spark.yaml`) and
+(`dante-deploy-nico-microk8s.yaml`,
+`dante-destroy-nico-microk8s.yaml`, `dante-nico-microk8s.yaml`) and
 a README. All three are picked up and validated as-is, so committing the
 generator output unmodified is the lowest-drift option and keeps the workspace
 compliant with the skill's file layout.
@@ -277,7 +277,7 @@ destroy, and combined workflows and swaps in non-routable CI values. That reads
 more clearly as a CI fixture, at the cost of being a hand-merged copy that can
 drift from `docs/examples/dsx/` as those templates evolve. Note that the skill
 tells you not to create a `dante.yaml`; that rule is about keeping an
-operator-managed Spark workspace unambiguous about which config is authoritative,
+operator-managed NICo workspace unambiguous about which config is authoritative,
 and `dsx/` contains only one config, so there is nothing to disambiguate. Prefer
 the generator's filenames for any workspace an operator might also run by hand.
 

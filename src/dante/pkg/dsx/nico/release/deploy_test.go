@@ -21,7 +21,7 @@ func TestBuildImageDefaults(t *testing.T) {
 }
 
 func TestCoreImageRepositoryUsesPublishedAlias(t *testing.T) {
-	registry := "spark-devtech1:5000/nico"
+	registry := "nico-host-1:5000/nico"
 	aliasValues := BuildImageDefaults(CoreImageRepository(registry, []string{"nico", "nvmetal-carbide"}), "sha")
 	if got := aliasValues["global.image.repository"]; got != registry+"/nvmetal-carbide" {
 		t.Fatalf("repository with alias = %q", got)

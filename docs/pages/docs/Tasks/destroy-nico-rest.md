@@ -24,5 +24,5 @@ signaling the referenced process.
 tasks:
   destroy-nico-rest:
     confirm: true
-    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
 ```

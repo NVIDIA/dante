@@ -28,7 +28,7 @@ enabled and is intended only for an isolated lab.
 ```yaml
 tasks:
   configure-nico-registry-trust:
-    endpoint: spark-devtech1:5000
+    endpoint: nico-host-1:5000
     insecure: true
 ```
 

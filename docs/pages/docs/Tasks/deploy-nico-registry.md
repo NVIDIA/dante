@@ -26,7 +26,7 @@ registry on the current host. It retains the data volume during normal cleanup.
 ```yaml
 tasks:
   deploy-nico-registry:
-    address: spark-devtech1
+    address: nico-host-1
     port: 5000
 ```
 

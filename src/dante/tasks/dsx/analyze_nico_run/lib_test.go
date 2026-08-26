@@ -147,7 +147,7 @@ func TestBundleRedactionPreservesEscapedJSONLogMessages(t *testing.T) {
 func TestSecretScanRequiresExplicitAssignment(t *testing.T) {
 	root := t.TempDir()
 	logPath := filepath.Join(root, "selected-task-log.json")
-	assert.NilError(t, os.WriteFile(logPath, []byte(`{"message":"NICo SSH auth selected method=password host=spark-devtech2"}`), 0o600))
+	assert.NilError(t, os.WriteFile(logPath, []byte(`{"message":"NICo SSH auth selected method=password host=nico-host-2"}`), 0o600))
 	assert.Equal(t, len(scanSecretFindings(root)), 0)
 
 	assert.NilError(t, os.WriteFile(logPath, []byte(`{"password":"another-secret"}`), 0o600))

@@ -8,8 +8,8 @@ Dante bundles AWS, Azure, DSX, and provider-agnostic agent skills under `src/ski
 - `src/skills/csp` for provider-agnostic cloud workflows.
 
 The DSX collection also includes
-`generate-nico-microk8s-spark-workspace`, which creates the three canonical
-NICo/MicroK8s Spark workflow files and keeps runtime artifacts under each
+`generate-nico-microk8s-workspace`, which creates the three canonical
+NICo/MicroK8s workflow files and keeps runtime artifacts under each
 `reports/<run-id>/` directory. It also copies the complete workspace README.
 The generated YAML owns stable runtime settings such as execution mode,
 Visualizer enablement/bind/port, and `block_on_exit`; Docker commands retain
@@ -48,26 +48,26 @@ Container images set `DANTE_SKILLS_DIR=/dante/src/skills`. Local builds resolve 
 
 Every skill directory must include `SKILL.md`. Optional agent metadata can live at `agents/openai.yaml`. Validation checks require `name` and `description` frontmatter, parse optional `agents/openai.yaml`, reject duplicate skill names, and guard against stale MIG examples such as `gpu.Mig` or using `+gfx` in Kubernetes workload resource request names.
 
-## NICo MicroK8s Spark Workspace
+## NICo MicroK8s Workspace
 
-Use `/generate-nico-microk8s-spark-workspace` to create or normalize a Spark
+Use `/generate-nico-microk8s-workspace` to create or normalize a NICo
 workspace. It generates only:
 
 ```text
-dante-deploy-nico-microk8s-spark.yaml
-dante-destroy-nico-microk8s-spark.yaml
-dante-nico-microk8s-spark.yaml
+dante-deploy-nico-microk8s.yaml
+dante-destroy-nico-microk8s.yaml
+dante-nico-microk8s.yaml
 ```
 
 The bundled `scripts/generate_workspace.py` requires a logical workspace name,
-such as `spark1` or `spark2`. It renders Docker container names as
+such as `nico-workspace-1` or `nico-workspace-2`. It renders Docker container names as
 `dante-local-run-<workspace-name>` and keeps a selected Visualizer port aligned
 across all three YAML files, Docker port publication, and README links. The
-default output is `$HOME/nico_workspace_<workspace-name>`; `--output` accepts an
+default output is `$HOME/<workspace-name>`; `--output` accepts an
 explicit destination when needed.
 
 The deploy and combined workflows export the Lens kubeconfig to
-`reports/<run-id>/kubeconfig/nico-microk8s-spark.yaml`. Logs, diagnostics,
+`reports/<run-id>/kubeconfig/nico-microk8s.yaml`. Logs, diagnostics,
 and analysis stay under the same run directory. The canonical NICo workflows
 explicitly build and registry-check the fixed-`linux/amd64` Machine-a-Tron
 image, deploy a ten-instance `nico-mat` simulator fleet, and include that

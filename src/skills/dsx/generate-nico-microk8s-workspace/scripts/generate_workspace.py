@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Generate a NICo MicroK8s Spark workspace from Dante's canonical templates."""
+"""Generate a NICo MicroK8s workspace from Dante's canonical templates."""
 
 from __future__ import annotations
 
@@ -13,11 +13,11 @@ from pathlib import Path
 
 
 WORKFLOW_FILES = (
-    "dante-deploy-nico-microk8s-spark.yaml",
-    "dante-destroy-nico-microk8s-spark.yaml",
-    "dante-nico-microk8s-spark.yaml",
+    "dante-deploy-nico-microk8s.yaml",
+    "dante-destroy-nico-microk8s.yaml",
+    "dante-nico-microk8s.yaml",
 )
-README_TEMPLATE = "NICO_SPARK_WORKSPACE.md"
+README_TEMPLATE = "NICO_MICROK8S_WORKSPACE.md"
 GIT_SHA_PLACEHOLDER = "REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA"
 FULL_GIT_SHA = re.compile(r"^[0-9a-fA-F]{40}$")
 DIAGNOSE_TAIL_LINES = 200
@@ -25,6 +25,44 @@ DIAGNOSE_FOLLOW_SECONDS = 0
 ANALYSIS_SAFETY_SETTINGS = (
     "    include_metrics: true\n",
 )
+VM_LIFECYCLE_REQUIREMENTS = {
+    "dante-deploy-nico-microk8s.yaml": (
+        "  install-nico-vm-prereqs:\n",
+        "  deploy-nico-vms:\n",
+        "    - deploy-nico-site-agent\n"
+        "    - install-nico-vm-prereqs\n"
+        "    - deploy-nico-vms\n"
+        "    - nico-add-machine-a-tron-instance\n"
+        "    - populate-mock-aifactory-data\n",
+    ),
+    "dante-destroy-nico-microk8s.yaml": (
+        "  destroy-nico-vms:\n",
+        "  uninstall-nico-vm-prereqs:\n",
+        "    - destroy-nico-machine-a-tron\n"
+        "    - destroy-nico-vms\n"
+        "    - destroy-nico-site-agent\n",
+        "    - destroy-nico-registry\n"
+        "    - uninstall-nico-vm-prereqs\n"
+        "    - analyze-nico-run\n",
+    ),
+    "dante-nico-microk8s.yaml": (
+        "  install-nico-vm-prereqs:\n",
+        "  deploy-nico-vms:\n",
+        "  destroy-nico-vms:\n",
+        "  uninstall-nico-vm-prereqs:\n",
+        "    - deploy-nico-site-agent\n"
+        "    - install-nico-vm-prereqs\n"
+        "    - deploy-nico-vms\n"
+        "    - nico-add-machine-a-tron-instance\n"
+        "    - populate-mock-aifactory-data\n",
+        "    - destroy-nico-machine-a-tron\n"
+        "    - destroy-nico-vms\n"
+        "    - destroy-nico-site-agent\n",
+        "    - destroy-nico-registry\n"
+        "    - uninstall-nico-vm-prereqs\n"
+        "    - analyze-nico-run\n",
+    ),
+}
 
 
 def workspace_slug(value: str) -> str:
@@ -39,7 +77,15 @@ def default_repo_root() -> Path:
 
 
 def default_output(workspace_name: str) -> Path:
-    return Path.home() / f"nico_workspace_{workspace_name}"
+    return Path.home() / workspace_name
+
+
+def workspace_display_name(workspace_name: str) -> str:
+    return " ".join(
+        "NICo" if part == "nico" else part.capitalize()
+        for part in re.split(r"[-_.]+", workspace_name)
+        if part
+    )
 
 
 def resolve_git_sha(repository: str, revision: str, explicit_git_sha: str | None = None) -> str:
@@ -82,7 +128,7 @@ def render_workflow(
     openapi_port: int,
     kubernetes_proxy_port: int,
     workspace_name: str,
-    spark_host: str,
+    target_host: str,
     remote_user: str,
     repository: str,
     revision: str,
@@ -125,9 +171,10 @@ def render_workflow(
     rendered = rendered.replace("dante-nico-openapi", f"dante-nico-openapi-{workspace_name}")
     rendered = re.sub(r"(?m)^(    remote_port:) 8091$", rf"\g<1> {openapi_port}", rendered)
     rendered = re.sub(r"(?m)^(      local_port:) 8091$", rf"\g<1> {openapi_port}", rendered)
-    rendered = rendered.replace("spark-devtech1", spark_host)
-    rendered = rendered.replace("/home/devtech1", f"/home/{remote_user}")
-    rendered = rendered.replace("nico-spark1-lab", f"nico-{workspace_name}-lab")
+    rendered = rendered.replace("nico-host-1", target_host)
+    rendered = rendered.replace("/home/username1", f"/home/{remote_user}")
+    rendered = rendered.replace("nico-workspace-1-lab", f"{workspace_name}-lab")
+    rendered = rendered.replace("NICo Workspace 1 Diagnostics", f"{workspace_display_name(workspace_name)} Diagnostics")
     rendered = rendered.replace("REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY", repository)
     rendered = rendered.replace("REPLACE_WITH_INFRA_CONTROLLER_REVISION", revision)
     rendered = rendered.replace(GIT_SHA_PLACEHOLDER, git_sha)
@@ -140,7 +187,7 @@ def render_readme(
     visualizer_port: int,
     openapi_port: int,
     kubernetes_proxy_port: int,
-    spark_host: str,
+    target_host: str,
     remote_user: str,
     repository: str,
     revision: str,
@@ -153,17 +200,29 @@ def render_readme(
     )
     rendered = rendered.replace("127.0.0.1:8888:8888", f"127.0.0.1:{visualizer_port}:{visualizer_port}")
     rendered = rendered.replace("127.0.0.1:8888", f"127.0.0.1:{visualizer_port}")
-    rendered = rendered.replace("--workspace-name spark1", f"--workspace-name {workspace_name}")
+    rendered = rendered.replace("--workspace-name nico-workspace-1", f"--workspace-name {workspace_name}")
     rendered = rendered.replace("--visualizer-port 8888", f"--visualizer-port {visualizer_port}")
     rendered = rendered.replace("--openapi-port 8091", f"--openapi-port {openapi_port}")
     rendered = rendered.replace("--kubernetes-proxy-port 18001", f"--kubernetes-proxy-port {kubernetes_proxy_port}")
-    rendered = rendered.replace("--spark-host spark-devtech1", f"--spark-host {spark_host}")
-    rendered = rendered.replace("--remote-user devtech1", f"--remote-user {remote_user}")
+    rendered = rendered.replace("--target-host nico-host-1", f"--target-host {target_host}")
+    rendered = rendered.replace("--remote-user username1", f"--remote-user {remote_user}")
     rendered = rendered.replace("https://github.com/OWNER/infra-controller.git", repository)
     rendered = rendered.replace("BRANCH_OR_COMMIT", revision)
     if "--name dante-local-run \\" in rendered:
         raise ValueError("failed to specialize the canonical Docker container name")
     return rendered
+
+
+def validate_vm_lifecycle(name: str, rendered: str) -> None:
+    missing = [
+        requirement
+        for requirement in VM_LIFECYCLE_REQUIREMENTS[name]
+        if requirement not in rendered
+    ]
+    if missing:
+        raise ValueError(
+            f"canonical workflow {name} is missing its NICo VM lifecycle task configuration or ordering"
+        )
 
 
 def generate_workspace(
@@ -175,8 +234,8 @@ def generate_workspace(
     openapi_port: int,
     kubernetes_proxy_port: int = 18001,
     force: bool,
-    spark_host: str = "spark-devtech1",
-    remote_user: str = "devtech1",
+    target_host: str = "nico-host-1",
+    remote_user: str = "username1",
     repository: str = "REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY",
     revision: str = "REPLACE_WITH_INFRA_CONTROLLER_REVISION",
     git_sha: str | None = None,
@@ -207,7 +266,7 @@ def generate_workspace(
             openapi_port,
             kubernetes_proxy_port,
             workspace_name,
-            spark_host,
+            target_host,
             remote_user,
             repository,
             revision,
@@ -229,6 +288,7 @@ def generate_workspace(
                     f"canonical analyze-nico-run task in {name} is missing portable-bundle settings: "
                     + ", ".join(missing_analysis_settings)
                 )
+        validate_vm_lifecycle(name, rendered)
         rendered_workflows[name] = rendered
 
     for name, rendered in rendered_workflows.items():
@@ -240,7 +300,7 @@ def generate_workspace(
         visualizer_port,
         openapi_port,
         kubernetes_proxy_port,
-        spark_host,
+        target_host,
         remote_user,
         repository,
         revision,
@@ -258,23 +318,23 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output",
         type=Path,
-        help="Workspace directory; defaults to ~/nico_workspace_<workspace-name>",
+        help="Workspace directory; defaults to ~/<workspace-name>",
     )
     parser.add_argument(
         "--kubernetes-proxy-port",
         type=int,
         default=18001,
-        help="Spark read-only Kubernetes API proxy port and matching DANTE-private SSH-forward port",
+        help="Target-host read-only Kubernetes API proxy port and matching DANTE-private SSH-forward port",
     )
     parser.add_argument(
         "--workspace-name",
         type=workspace_slug,
         required=True,
-        help="Logical name appended to dante-local-run, for example spark2",
+        help="Logical workspace identity appended to DANTE-owned resources, for example nico-workspace-2",
     )
     parser.add_argument("--visualizer-port", type=int, default=8888, help="Visualizer host and container port")
-    parser.add_argument("--spark-host", default="spark-devtech1", help="Spark SSH and registry hostname")
-    parser.add_argument("--remote-user", default="devtech1", help="Spark login name used in remote paths")
+    parser.add_argument("--target-host", default="nico-host-1", help="Target SSH and registry hostname")
+    parser.add_argument("--remote-user", default="username1", help="Target-host login name used in remote paths")
     parser.add_argument(
         "--repository",
         default="REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY",
@@ -293,7 +353,7 @@ def parse_args() -> argparse.Namespace:
         "--openapi-port",
         type=int,
         default=8091,
-        help="Spark Swagger port and matching DANTE-private SSH-forward port",
+        help="Target-host Swagger port and matching DANTE-private SSH-forward port",
     )
     parser.add_argument("--dante-repo", type=Path, default=default_repo_root(), help="Dante repository root")
     parser.add_argument("--force", action="store_true", help="Refresh generated YAML and README files")
@@ -324,7 +384,7 @@ def main() -> None:
         openapi_port=args.openapi_port,
         kubernetes_proxy_port=args.kubernetes_proxy_port,
         force=args.force,
-        spark_host=args.spark_host,
+        target_host=args.target_host,
         remote_user=args.remote_user,
         repository=args.repository,
         revision=args.revision,

@@ -45,9 +45,9 @@ tasks:
     enable_dns: true
     enable_hostpath_storage: true
     ensure_schedulable: true
-    kubeconfig_path: /home/devtech1/.kube/config
+    kubeconfig_path: /home/username1/.kube/config
     insecure_registries:
-      - spark-devtech1:5000
+      - nico-host-1:5000
 ```
 
 Use a hostname or address that resolves from the Spark host and its pods. The

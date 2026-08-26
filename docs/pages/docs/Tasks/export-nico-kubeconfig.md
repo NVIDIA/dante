@@ -22,7 +22,7 @@ resolves inside the current run's report directory.
 |---|---|---|---|---|
 | `skip` | boolean | `false` | No | Skip the kubeconfig export |
 | `sudo_password` | string | SSH password | No | Sudo password used to run `microk8s config`; `NICO_SUDO_PASSWORD` may supply it |
-| `output_path` | string | `kubeconfig/nico-microk8s-spark.yaml` | No | Destination relative to `reports/<run-id>/`; use the `kubeconfig/` folder |
+| `output_path` | string | `kubeconfig/nico-microk8s.yaml` | No | Destination relative to `reports/<run-id>/`; use the `kubeconfig/` folder |
 
 ## Example
 
@@ -32,10 +32,10 @@ global:
 
 tasks:
   export-nico-kubeconfig:
-    output_path: kubeconfig/nico-microk8s-spark.yaml
+    output_path: kubeconfig/nico-microk8s.yaml
 
 workflows:
-  export-spark1-kubeconfig:
+  export-workspace-kubeconfig:
     - export-nico-kubeconfig
 ```
 
@@ -44,11 +44,11 @@ Run the export with:
 ```bash
 ./src/dante/dante execute \
   --workspace /path/to/nico-workspace \
-  --workflow export-spark1-kubeconfig
+  --workflow export-workspace-kubeconfig
 ```
 
 Import the resulting
-`reports/<run-id>/kubeconfig/nico-microk8s-spark.yaml` into Lens Desktop. The
+`reports/<run-id>/kubeconfig/nico-microk8s.yaml` into Lens Desktop. The
 kubeconfig contains administrator credentials and must not be committed or
 emailed.
 

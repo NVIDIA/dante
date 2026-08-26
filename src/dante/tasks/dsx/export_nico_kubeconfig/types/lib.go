@@ -6,7 +6,7 @@ package export_nico_kubeconfig
 type Config struct {
 	Skip         *bool  `yaml:"skip" default:"false" helptext:"If true, skip exporting the NICo MicroK8s kubeconfig"`
 	SudoPassword string `yaml:"sudo_password" envalias:"NICO_SUDO_PASSWORD" secret:"true" helptext:"Optional sudo password for the MicroK8s host; defaults to ssh.password"`
-	OutputPath   string `yaml:"output_path" default:"kubeconfig/nico-microk8s-spark.yaml" report:"true" helptext:"Lens-compatible kubeconfig path inside the current run report directory"`
+	OutputPath   string `yaml:"output_path" default:"kubeconfig/nico-microk8s.yaml" report:"true" helptext:"Lens-compatible kubeconfig path inside the current run report directory"`
 }
 
 type Result struct {

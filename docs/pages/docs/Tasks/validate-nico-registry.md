@@ -25,7 +25,7 @@ requires specific NICo image manifests.
 ```yaml
 tasks:
   validate-nico-registry:
-    endpoint: spark-devtech1:5000
+    endpoint: nico-host-1:5000
     scheme: http
     images: [nico, nvmetal-carbide, nico-rest-api]
     tag: dev
