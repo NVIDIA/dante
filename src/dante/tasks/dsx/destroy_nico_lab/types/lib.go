@@ -11,7 +11,7 @@ type Config struct {
 	LabSourcePath  string `yaml:"lab_source_path" path:"true" helptext:"Detached lab worktree created by prepare-nico-lab-config"`
 	RemoveSource   *bool  `yaml:"remove_source" default:"false" helptext:"Remove the authoritative checkout after removing its generated lab worktree"`
 	RemoveImages   *bool  `yaml:"remove_images" default:"false" helptext:"Remove Docker image tags whose repository is under image_repository_prefix"`
-	ImagePrefix    string `yaml:"image_repository_prefix" helptext:"Exact NICo Docker repository prefix to remove, for example spark-devtech1:5000/nico"`
+	ImagePrefix    string `yaml:"image_repository_prefix" helptext:"Exact NICo Docker repository prefix to remove, for example nico-host-1:5000/nico"`
 	RemoveCache    *bool  `yaml:"remove_build_cache" default:"false" helptext:"Prune unused Docker builder cache matching build_cache_filter"`
 	CacheBuilder   string `yaml:"build_cache_builder" default:"dante-nico" helptext:"Dedicated Docker Buildx builder to remove with its NICo-owned cache"`
 	CacheFilter    string `yaml:"build_cache_filter" default:"description~=nico|infra-controller" helptext:"Docker builder cache ownership filter used when remove_build_cache is true"`

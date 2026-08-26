@@ -52,8 +52,8 @@ applying a guessed fallback configuration.
 ```yaml
 tasks:
   destroy-nico-vms:
-    working_directory: /home/devtech1/nico/vm
-    kubeconfig_path: /home/devtech1/.kube/config
+    working_directory: /home/username1/nico/vm
+    kubeconfig_path: /home/username1/.kube/config
 ```
 
 No confirmation switch is provided: selecting this task is the explicit

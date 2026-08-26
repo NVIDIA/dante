@@ -293,10 +293,10 @@ DANTE:
 ```yaml
 tasks:
   export-nico-kubeconfig:
-    output_path: kubeconfig/nico-microk8s-spark.yaml
+    output_path: kubeconfig/nico-microk8s.yaml
 
 workflows:
-  export-spark1-kubeconfig: [export-nico-kubeconfig]
+  export-workspace-kubeconfig: [export-nico-kubeconfig]
 ```
 
 The output path is relative to the current `reports/<run-id>/` directory. The
@@ -403,13 +403,13 @@ air-gapped deployment, mirror their images and Helm charts separately.
 
 ## Step 9: deploy with DANTE
 
-Generate the canonical MicroK8s Spark workspace with the bundled
-`generate-nico-microk8s-spark-workspace` skill, or copy the checked-in
+Generate the canonical MicroK8s workspace with the bundled
+`generate-nico-microk8s-workspace` skill, or copy the checked-in
 templates:
 
 ```bash
 mkdir -p /path/to/nico-workspace
-cp docs/examples/dsx/dante-{deploy-,destroy-,}nico-microk8s-spark.yaml /path/to/nico-workspace/
+cp docs/examples/dsx/dante-{deploy-,destroy-,}nico-microk8s.yaml /path/to/nico-workspace/
 ```
 
 The workspace must keep those three names and must not create a second
@@ -458,8 +458,8 @@ docker run --rm -it \
   --mount type=bind,source="$WORKSPACE",target=/workspace \
   dante-local-run:latest \
   execute --workspace /workspace \
-  --config dante-deploy-nico-microk8s-spark.yaml \
-  --workflow deploy-nico-microk8s-spark
+  --config dante-deploy-nico-microk8s.yaml \
+  --workflow deploy-nico-microk8s
 ```
 
 For a local DANTE dry run, use a validation copy of the selected config and put

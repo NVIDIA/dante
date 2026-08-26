@@ -47,7 +47,7 @@ unowned, so cleanup will not disable an operator-managed setting.
 | Parameter | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `skip` | boolean | `false` | No | Skip prerequisite installation. |
-| `working_directory` | string | None | Yes | Absolute remote directory containing the executable, embedded assets, build outputs, and VM state. It must be a narrow path such as `/home/devtech1/nico/vm`. |
+| `working_directory` | string | None | Yes | Absolute remote directory containing the executable, embedded assets, build outputs, and VM state. It must be a narrow path such as `/home/username1/nico/vm`. |
 | `local_vm_binary_path` | string | DANTE-container-bundled `vm` | No | Controller-local `vm` executable overriding the bundled artifact. Configure at most one override source. |
 | `remote_vm_binary_path` | string | Empty | No | Existing executable on the SSH host overriding the bundled artifact. Configure at most one override source. |
 | `remote_vm_source_path` | string | Empty | No | Existing source checkout on the SSH host overriding the bundled artifact and built with `go build ./cmd/vm`. Configure at most one override source. |
@@ -69,8 +69,8 @@ Packer is installed from the HashiCorp apt repository.
 
 Before apt installation, the task records which removable direct
 prerequisites are absent. The ownership marker is a sibling of the working
-directory (for example, `/home/devtech1/nico/.vm.dante-installed-packages` for
-`/home/devtech1/nico/vm`), so `destroy-nico-vms` can remove the VM workspace
+directory (for example, `/home/username1/nico/.vm.dante-installed-packages` for
+`/home/username1/nico/vm`), so `destroy-nico-vms` can remove the VM workspace
 without losing package ownership. Repeated installs preserve the original
 marker.
 
@@ -81,7 +81,7 @@ Use the DANTE-container-bundled executable:
 ```yaml
 tasks:
   install-nico-vm-prereqs:
-    working_directory: /home/devtech1/nico/vm
+    working_directory: /home/username1/nico/vm
     runtime_user_id: 0
 ```
 
@@ -90,7 +90,7 @@ For development, override it with a controller-local executable:
 ```yaml
 tasks:
   install-nico-vm-prereqs:
-    working_directory: /home/devtech1/nico/vm
+    working_directory: /home/username1/nico/vm
     local_vm_binary_path: /absolute/path/to/build/bin/vm
 ```
 

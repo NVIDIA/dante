@@ -87,9 +87,9 @@ but fixed-name outputs are not accepted as proof that current source was built.
 ```yaml
 tasks:
   deploy-nico-vms:
-    working_directory: /home/devtech1/nico/vm
-    infra_controller_path: /home/devtech1/nico/infra-controller-fork
-    kubeconfig_path: /home/devtech1/.kube/config
+    working_directory: /home/username1/nico/vm
+    infra_controller_path: /home/username1/nico/infra-controller-fork
+    kubeconfig_path: /home/username1/.kube/config
 ```
 
 ## Output

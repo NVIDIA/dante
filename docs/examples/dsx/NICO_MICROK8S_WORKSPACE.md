@@ -3,11 +3,11 @@ SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All 
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# NICo MicroK8s Spark workspace
+# NICo MicroK8s workspace
 
 The workspace runs DANTE on the operator's Mac and uses DANTE's SSH client for
 NICo build, MicroK8s deployment, validation, diagnostics, and cleanup on the
-Spark. DANTE itself does not run on the Spark.
+target host. DANTE itself does not run on the target host.
 
 ## Canonical workflow files
 
@@ -15,9 +15,9 @@ The generated workspace contains exactly these three workflow YAML files:
 
 | File | Workflow | Purpose |
 |---|---|---|
-| `dante-deploy-nico-microk8s-spark.yaml` | `deploy-nico-microk8s-spark` | Build and deploy NICo plus a persistent 10-instance Machine-a-Tron fleet, run authenticated read-only REST validation, diagnose, analyze, and export kubeconfig |
-| `dante-destroy-nico-microk8s-spark.yaml` | `destroy-nico-microk8s-spark` | Remove NICo workloads, source trees, scoped images, the MicroK8s snap, and local registry data, then analyze |
-| `dante-nico-microk8s-spark.yaml` | `deploy-and-destroy-nico-microk8s-spark` | Run the complete deploy-and-destroy lifecycle |
+| `dante-deploy-nico-microk8s.yaml` | `deploy-nico-microk8s` | Build and deploy NICo, a 12-VM managed-host lab, and a persistent 10-instance Machine-a-Tron fleet; run authenticated read-only REST validation, diagnose, analyze, and export kubeconfig |
+| `dante-destroy-nico-microk8s.yaml` | `destroy-nico-microk8s` | Remove both simulated-host environments, NICo workloads, source trees, scoped images, the MicroK8s snap, VM prerequisites, and local registry data, then analyze |
+| `dante-nico-microk8s.yaml` | `deploy-and-destroy-nico-microk8s` | Run the complete deploy-and-destroy lifecycle |
 
 Do not create alternate `dante.yaml`, `dante-deploy-only.yaml`, reinstall
 workflows, or pre-MicroK8s backups in the workspace root. Git history and the
@@ -25,17 +25,17 @@ templates in this directory are the source of truth.
 
 ## Generate the workspace
 
-Use the bundled `generate-nico-microk8s-spark-workspace` skill and its generator
+Use the bundled `generate-nico-microk8s-workspace` skill and its generator
 script. Supply a short logical workspace name; generated Docker commands append
-it to `dante-local-run` so concurrent Spark workspaces do not share a container
+it to `dante-local-run` so concurrent NICo workspaces do not share a container
 name:
 
 ```bash
-python3 src/skills/dsx/generate-nico-microk8s-spark-workspace/scripts/generate_workspace.py \
+python3 src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspace.py \
   --dante-repo "$PWD" \
-  --workspace-name spark1 \
-  --spark-host spark-devtech1 \
-  --remote-user devtech1 \
+  --workspace-name nico-workspace-1 \
+  --target-host nico-host-1 \
+  --remote-user username1 \
   --visualizer-port 8888 \
   --openapi-port 8091 \
   --kubernetes-proxy-port 18001 \
@@ -50,6 +50,7 @@ offline environment, pass `--git-sha COMMIT_SHA`. Alternatively, omit
 `REPLACE_WITH_...` value before running a standard workflow.
 
 The canonical destroy path is a clean-room reset for NICo. It removes the
+VM stack, exported VM networks, DANTE-owned Multus state and host prerequisites,
 authoritative and generated source trees, Docker image tags below the configured
 NICo repository prefix, the dedicated NICo Buildx builder and its cache,
 matching legacy build cache, the MicroK8s snap and cluster storage, and the
@@ -68,18 +69,34 @@ The deploy and combined workflows explicitly enable the general
 `nico/machine-a-tron` during registry validation. After every NICo service is
 ready, `nico-add-machine-a-tron-instance` reuses that build result to deploy ten
 simulated hosts in `nico-mat`; diagnostics and validation include the namespace.
-The local Spark registry requires no additional image credentials. The regular
+The target-host registry requires no additional image credentials. The regular
 and combined teardown workflows run `destroy-nico-machine-a-tron` before NICo
 services or prerequisites are removed. That simulation-only cleanup resets the
 machine graph and BMC credentials and removes the `nico-mat` namespace; later
 host cleanup removes its images with the rest of the lab.
 
-Machine-a-Tron is built for fixed platform `linux/amd64`. On an Arm64 Spark,
+Before Machine-a-Tron and mock-data population, the same workflows install the
+workspace-local VM runtime and deploy the 12-VM NICo managed-host lab: three
+hosts, three DPUs, and their six BMC VMs. The VM deployment builds its current
+images from the generated lab checkout, exports host networks, attaches NICo
+workloads through Multus, and verifies VM and pre-provision readiness. The VM
+lab and Machine-a-Tron remain separate simulator surfaces and both are retained
+so operators can exercise their respective NICo paths in one lifecycle.
+The VM stack uses fixed resource names and supports only one NICo VM lab per
+target host; do not run two generated workspaces against the same host at once.
+
+Destroy first resets the Machine-a-Tron machine graph, then runs
+`destroy-nico-vms` while NICo and MicroK8s are still available so captured
+Kubernetes configuration and Multus state can be restored. After NICo,
+MicroK8s, and the registry are removed, `uninstall-nico-vm-prereqs` removes only
+the apt packages and host policy that DANTE recorded as owned by the VM setup.
+
+Machine-a-Tron is built for fixed platform `linux/amd64`. On an Arm64 host,
 the host must support the cross-build and MicroK8s must be able to execute that
 image. A generated-workspace dry run validates configuration and task result
 flow, but it does not establish that hardware/runtime compatibility.
 
-If `.env` does not exist, create it with mode `0600` and only the Spark SSH
+If `.env` does not exist, create it with mode `0600` and only the target-host SSH
 credentials:
 
 ```dotenv
@@ -91,7 +108,7 @@ Do not create `.env.example` or place API keys, model tokens, repository paths,
 execution modes, or other settings in this file.
 
 Set the workspace path, then run DANTE from the locally built container. Docker
-loads the Spark SSH credentials from `.env`; it does not copy the file into the
+loads the target-host SSH credentials from `.env`; it does not copy the file into the
 image.
 
 ```bash
@@ -104,8 +121,8 @@ docker run --rm -it \
   --mount type=bind,source="$WORKSPACE",target=/workspace \
   dante-local-run:latest \
   execute --workspace /workspace \
-  --config dante-deploy-nico-microk8s-spark.yaml \
-  --workflow deploy-nico-microk8s-spark
+  --config dante-deploy-nico-microk8s.yaml \
+  --workflow deploy-nico-microk8s
 
 # Populate the deployed demo with deterministic AI factory records. First set
 # tasks.populate-mock-aifactory-data.confirm: true in the selected YAML.
@@ -116,7 +133,7 @@ docker run --rm -it \
   --mount type=bind,source="$WORKSPACE",target=/workspace \
   dante-local-run:latest \
   execute --workspace /workspace \
-  --config dante-deploy-nico-microk8s-spark.yaml \
+  --config dante-deploy-nico-microk8s.yaml \
   --workflow populate-mock-aifactory-data
 
 # Serve the checked-in NICo REST OpenAPI specification through Swagger UI Mock
@@ -128,10 +145,10 @@ docker run --rm -it \
   --mount type=bind,source="$WORKSPACE",target=/workspace \
   dante-local-run:latest \
   execute --workspace /workspace \
-  --config dante-deploy-nico-microk8s-spark.yaml \
+  --config dante-deploy-nico-microk8s.yaml \
   --workflow serve-nico-openapi
 
-# Remove the DANTE-owned Swagger UI container and mock assets on Spark. This is
+# Remove the DANTE-owned Swagger UI container and mock assets on the target host. This is
 # also the first cleanup step in the full destroy workflow below.
 docker run --rm -it \
   --name dante-local-run \
@@ -140,7 +157,7 @@ docker run --rm -it \
   --mount type=bind,source="$WORKSPACE",target=/workspace \
   dante-local-run:latest \
   execute --workspace /workspace \
-  --config dante-destroy-nico-microk8s-spark.yaml \
+  --config dante-destroy-nico-microk8s.yaml \
   --workflow destroy-nico-openapi-only
 
 docker run --rm -it \
@@ -150,8 +167,8 @@ docker run --rm -it \
   --mount type=bind,source="$WORKSPACE",target=/workspace \
   dante-local-run:latest \
   execute --workspace /workspace \
-  --config dante-destroy-nico-microk8s-spark.yaml \
-  --workflow destroy-nico-microk8s-spark
+  --config dante-destroy-nico-microk8s.yaml \
+  --workflow destroy-nico-microk8s
 
 docker run --rm -it \
   --name dante-local-run \
@@ -160,11 +177,11 @@ docker run --rm -it \
   --mount type=bind,source="$WORKSPACE",target=/workspace \
   dante-local-run:latest \
   execute --workspace /workspace \
-  --config dante-nico-microk8s-spark.yaml \
-  --workflow deploy-and-destroy-nico-microk8s-spark
+  --config dante-nico-microk8s.yaml \
+  --workflow deploy-and-destroy-nico-microk8s
 ```
 
-Run these commands from the root of either generated Spark workspace. Each run
+Run these commands from the root of either generated NICo workspace. Each run
 uses the same `dante-local-run` container name; `--rm` releases the name when
 the command exits. The selected YAML owns execution mode, Visualizer settings,
 and `global.block_on_exit: always`. Docker only supplies credentials, mounts the
@@ -173,18 +190,20 @@ workspace, and publishes the configured Visualizer port. Open
 Press `Ctrl+C` when finished; Docker then removes the container. Run only one of
 these commands at a time.
 
-The regular deploy workflow runs `populate-mock-aifactory-data` after the NICo
-services are deployed. It modifies `nico_rest`, `nico_system_nico`, `flow`,
-`psm`, and `nsm` directly, so this generated workflow is for isolated demo
-deployments only. Reusing the same scenario and seed is idempotent; it does not
-seed Keycloak or Temporal platform state. The regular destroy workflow runs
+The regular deploy workflow installs and deploys the VM lab after the NICo
+services are ready, then adds Machine-a-Tron and runs
+`populate-mock-aifactory-data`. The mock-data task modifies `nico_rest`,
+`nico_system_nico`, `flow`, `psm`, and `nsm` directly, so this generated
+workflow is for isolated demo deployments only. Reusing the same scenario and
+seed is idempotent; it does not seed Keycloak or Temporal platform state. The
+regular destroy workflow runs
 `destroy-mock-aifactory-data` before PostgreSQL prerequisites are removed and
 deletes only rows belonging to the matching deterministic dataset.
 
 The full deploy workflow starts OpenAPI immediately after NICo REST. For the
 standalone OpenAPI workflow, open the Visualizer and select
 `NICo OpenAPI` in its **Links** section. The browser URL is
-<http://127.0.0.1:8888/proxy/nico-openapi/>. Swagger UI runs only on Spark
+<http://127.0.0.1:8888/proxy/nico-openapi/>. Swagger UI runs only on target-host
 loopback. DANTE keeps a private SSH forward inside its own process and exposes
 that forward through the Visualizer proxy; do not publish port `8091` from the
 outer Docker container. The standalone workflow first refreshes the remote
@@ -195,7 +214,7 @@ requests to NICo REST or change real resources.
 
 The Visualizer serves the embedded NICo UI directly at
 <http://127.0.0.1:8888/nico-ui/> and publishes it in the **Links** section.
-No UI assets or web container are copied to Spark. After `deploy-nico-rest`
+No UI assets or web container are copied to the target host. After `deploy-nico-rest`
 establishes the backend tunnels, the UI uses them for live data.
 The generated development configuration enables a DANTE-managed Keycloak
 service identity for `test-org`. The Visualizer acquires and refreshes its JWT
@@ -219,7 +238,7 @@ mutation methods are rejected by the Visualizer proxy.
 The full deploy workflow publishes these additional NICo links after
 `deploy-nico-rest` succeeds:
 
-| Visualizer link | Browser route | Spark-side Kubernetes service |
+| Visualizer link | Browser route | Target-host Kubernetes service |
 |---|---|---|
 | `NICo REST API` | `/proxy/nico-rest/` | `nico-rest/nico-rest-api:8388` |
 | `NICo UI` | `/nico-ui/` | Embedded static assets in the DANTE Visualizer |
@@ -227,9 +246,9 @@ The full deploy workflow publishes these additional NICo links after
 | `NICo Keycloak` | `/proxy/nico-keycloak/` | `nico-rest/keycloak:8082` |
 
 Each service remains a Kubernetes ClusterIP. DANTE creates a loopback-only
-`microk8s kubectl port-forward` on Spark, carries it through a private SSH
+`microk8s kubectl port-forward` on the target host, carries it through a private SSH
 forward inside the DANTE container, and exposes only the route on the
-Visualizer port. DANTE supervises each Spark-side `kubectl` process and restarts
+Visualizer port. DANTE supervises each target-host `kubectl` process and restarts
 unexpected exits with bounded backoff. The REST destroy task disables the
 supervisors and stops these DANTE-owned remote forwards, including the read-only
 Kubernetes status proxy, before removing the REST platform. The status proxy
@@ -248,7 +267,7 @@ tofu:
   iac_directory: /iac
 ```
 
-The generated Spark workspace is a live workspace and therefore uses
+The generated NICo workspace is a live workspace and therefore uses
 `global.exec_mode: standard` by default.
 
 ## Reports, logs, and kubeconfig
@@ -278,7 +297,7 @@ The lifecycle evidence correlates that readiness with the deployed source SHA,
 the OpenAPI SHA, and runtime image identities before recording authenticated
 read-only operations, collection counts, selected resource identifiers,
 detail-ID consistency, and assertion failures. It is also written when
-readiness fails and API operations are skipped. The Spark Machine-a-Tron
+readiness fails and API operations are skipped. The Machine-a-Tron
 profile is classified as read-only API evidence and is never reported as
 physical-machine certification.
 
@@ -286,7 +305,7 @@ The deploy and combined workflows run `export-nico-kubeconfig`. Its protected
 output is:
 
 ```text
-reports/<run-id>/kubeconfig/nico-microk8s-spark.yaml
+reports/<run-id>/kubeconfig/nico-microk8s.yaml
 ```
 
 Import that file into Lens Desktop. It contains administrator credentials and

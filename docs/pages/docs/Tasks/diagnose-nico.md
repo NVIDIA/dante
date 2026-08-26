@@ -40,7 +40,7 @@ contents, environment variables, SSH credentials, or registry authentication.
 tasks:
   diagnose-nico:
     run_when: always
-    source_path: /home/devtech1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
     namespaces:
       - postgres
       - vault

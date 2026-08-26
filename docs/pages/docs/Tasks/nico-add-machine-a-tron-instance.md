@@ -60,7 +60,7 @@ global:
 
 tasks:
   build-nico-images:
-    source_path: /home/devtech1/nico/infra-controller
+    source_path: /home/username1/nico/infra-controller
     registry: lab-host:5000/nico
     tag: acbfdb7f
     target: images
@@ -82,7 +82,7 @@ workflows:
 workflow as needed; machine-a-tron itself requires the NICo Core services
 validated by the upstream setup script.
 
-The canonical `generate-nico-microk8s-spark-workspace` skill includes this
+The canonical `generate-nico-microk8s-workspace` skill includes this
 task in its deploy and combined workflows. It runs after `deploy-nico-site-agent`
 with ten instances in `nico-mat`, consumes the consolidated image-build result,
 and precedes diagnostics and validation of that namespace.
@@ -92,7 +92,7 @@ and precedes diagnostics and validation of that namespace.
 Export the pull credential through the task's supported environment alias:
 
 ```bash
-export REGISTRY_PULL_SECRET="${DEVTECH_NGC_CLI_API_KEY}"
+export REGISTRY_PULL_SECRET="${NGC_CLI_API_KEY}"
 ```
 
 Then set the registry and tag on this task to override image-build results:
@@ -101,7 +101,7 @@ Then set the registry and tag on this task to override image-build results:
 tasks:
   nico-add-machine-a-tron-instance:
     instances: 10
-    image_registry: nvcr.io/example/devtech-core
+    image_registry: nvcr.io/example/nico
     image_tag: 0838a985c3c4bcd2c38471ff85812f36882968ce
     registry_pull_username: $oauthtoken
 ```
@@ -117,16 +117,16 @@ global:
     port: 8888
 
 k8s:
-  kubeconfig_path: /home/devtech1/.kube/config
+  kubeconfig_path: /home/username1/.kube/config
 
 ssh:
   ip_address: lab-host
-  user: devtech1
+  user: username1
 
 tasks:
   nico-add-machine-a-tron-instance:
     instances: 25
-    source_path: /home/devtech1/nico/infra-controller-dante-lab
+    source_path: /home/username1/nico/infra-controller-dante-lab
     image_registry: lab-host:5000/nico
     image_tag: acbfdb7f-amd64
     namespace: nico-mat

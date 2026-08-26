@@ -168,7 +168,7 @@ func TestResolveReportPathsPlacesNicoKubeconfigInRunDirectory(t *testing.T) {
 		},
 		Tasks: tasks.TasksConfig{
 			ExportNicoKubeconfig: export_nico_kubeconfig.Config{
-				OutputPath: "kubeconfig/nico-microk8s-spark.yaml",
+				OutputPath: "kubeconfig/nico-microk8s.yaml",
 			},
 		},
 	}
@@ -178,7 +178,7 @@ func TestResolveReportPathsPlacesNicoKubeconfigInRunDirectory(t *testing.T) {
 	assert.Equal(
 		t,
 		got.Tasks.ExportNicoKubeconfig.OutputPath,
-		filepath.Join(workspaceDir, "reports", "2025-01-01_00-00-00-08tbk0oal269avs4", "kubeconfig", "nico-microk8s-spark.yaml"),
+		filepath.Join(workspaceDir, "reports", "2025-01-01_00-00-00-08tbk0oal269avs4", "kubeconfig", "nico-microk8s.yaml"),
 	)
 }
 

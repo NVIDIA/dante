@@ -1,21 +1,21 @@
 ---
-name: generate-nico-microk8s-spark-workspace
-description: Generate or refresh a DANTE workspace for NICo on a DGX Spark using MicroK8s, with canonical deploy, destroy, and deploy-and-destroy workflows that build and deploy a Machine-a-Tron simulated-host fleet and retain run-scoped reports and kubeconfig.
+name: generate-nico-microk8s-workspace
+description: Generate or refresh a DANTE workspace for NICo using MicroK8s, with canonical deploy, destroy, and deploy-and-destroy workflows that build VM-backed and Machine-a-Tron simulated-host fleets and retain run-scoped reports and kubeconfig.
 ---
 
-# Generate NICo MicroK8s Spark Workspace
+# Generate NICo MicroK8s Workspace
 
 Use this skill when asked to create, refresh, or normalize a DANTE workspace
-for NICo on a DGX Spark with MicroK8s.
+for NICo on a remote host with MicroK8s.
 
 ## Source of truth
 
 Run from a Dante checkout. Use these files as the canonical templates:
 
-- `docs/examples/dsx/dante-deploy-nico-microk8s-spark.yaml`
-- `docs/examples/dsx/dante-destroy-nico-microk8s-spark.yaml`
-- `docs/examples/dsx/dante-nico-microk8s-spark.yaml`
-- `docs/examples/dsx/NICO_SPARK_WORKSPACE.md`
+- `docs/examples/dsx/dante-deploy-nico-microk8s.yaml`
+- `docs/examples/dsx/dante-destroy-nico-microk8s.yaml`
+- `docs/examples/dsx/dante-nico-microk8s.yaml`
+- `docs/examples/dsx/NICO_MICROK8S_WORKSPACE.md`
 
 Do not reconstruct task configuration from memory when the templates are
 available.
@@ -26,9 +26,9 @@ The generated workspace must contain exactly these three workflow YAML files:
 
 | File | Workflow |
 |---|---|
-| `dante-deploy-nico-microk8s-spark.yaml` | `deploy-nico-microk8s-spark` |
-| `dante-destroy-nico-microk8s-spark.yaml` | `destroy-nico-microk8s-spark` |
-| `dante-nico-microk8s-spark.yaml` | `deploy-and-destroy-nico-microk8s-spark` |
+| `dante-deploy-nico-microk8s.yaml` | `deploy-nico-microk8s` |
+| `dante-destroy-nico-microk8s.yaml` | `destroy-nico-microk8s` |
+| `dante-nico-microk8s.yaml` | `deploy-and-destroy-nico-microk8s` |
 
 Remove superseded NICo workflow YAML names only when creating a fresh workspace
 or when the user has authorized normalization. Do not create `dante.yaml`,
@@ -38,15 +38,16 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
 
 1. Resolve the target workspace, logical workspace name, and Dante checkout to
    absolute paths. The logical name is the short operator-facing name such as
-   `spark1` or `spark2`, not necessarily the workspace directory basename.
+   `nico-workspace-1` or `nico-workspace-2`. Keep this identity independent of
+   the target host name.
 2. Run the bundled generator. For example:
 
    ```bash
-   python3 src/skills/dsx/generate-nico-microk8s-spark-workspace/scripts/generate_workspace.py \
+   python3 src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspace.py \
      --dante-repo "$PWD" \
-     --workspace-name spark2 \
-     --spark-host spark-devtech2 \
-     --remote-user devtech2 \
+     --workspace-name nico-workspace-2 \
+     --target-host nico-host-2 \
+     --remote-user username2 \
      --visualizer-port 8889 \
      --openapi-port 8092 \
      --kubernetes-proxy-port 18002 \
@@ -55,10 +56,10 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    ```
 
    With no `--output`, the generator uses the neutral path
-   `$HOME/nico_workspace_spark2`. Pass `--output /absolute/path` when the user
+   `$HOME/nico-workspace-2`. Pass `--output /absolute/path` when the user
    requests a different location. The generator creates the workspace and
    `reports/` directory, copies the three canonical YAML templates without renaming them, and copies
-   `NICO_SPARK_WORKSPACE.md` as `README.md`. It renders the Visualizer port in
+   `NICO_MICROK8S_WORKSPACE.md` as `README.md`. It renders the Visualizer port in
    all four files and renders Docker commands with the container name
    `dante-local-run-<workspace-name>`. It also renders the standalone
    `serve-nico-openapi` workflow, its DANTE-owned remote container name, and
@@ -87,7 +88,7 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    that placeholder in a runnable standard-mode workspace because Helm uses
    the tag in RFC 1123 resource names. Replace any other required
    `REPLACE_WITH_...` values only with values supplied by the user or discovered
-   from the selected repository and Spark.
+   from the selected repository and target host.
 7. Keep the canonical NICo clean-room destroy settings enabled in both the
    destroy-only and combined YAML:
 
@@ -95,9 +96,9 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    destroy-nico-lab:
      remove_source: true
      remove_images: true
-     image_repository_prefix: <spark-host>:5000/nico
+     image_repository_prefix: <target-host>:5000/nico
      remove_build_cache: true
-     build_cache_builder: dante-nico-<spark-host>
+     build_cache_builder: dante-nico-<target-host>
      build_cache_filter: description~=nico|infra-controller
    destroy-nico-microk8s:
      remove_snap: true
@@ -114,9 +115,9 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    canonical all-task workflow must make this build scope visible and stable.
 
    Keep `deploy-nico-prerequisites.environment.NICO_SKIP_DPF: "true"` in the
-   deploy-only and combined Spark workflows. DGX Spark has no DPF control-plane
-   inputs, and upstream NICo installs the DPF stack by default unless this is
-   set explicitly.
+   deploy-only and combined workflows when the target environment has no DPF
+   control-plane inputs. Upstream NICo installs the DPF stack by default unless
+   this is set explicitly.
 
    Keep `global.block_on_exit: always` and
    `global.visualizer.enabled: true` in all three workflows. Docker run examples
@@ -137,7 +138,7 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    YAML. It must run `checkout-nico-source` before `deploy-nico-openapi`, then
    mount the remote unified checkout's
    `rest-api/openapi/spec.yaml` read-only, publish the Swagger container only
-   on Spark loopback, and use a DANTE SSH forward to the generated OpenAPI
+   on target-host loopback, and use a DANTE SSH forward to the generated OpenAPI
    port. The SSH listener must bind to `127.0.0.1` inside DANTE and must not be
    published by the outer Docker command. Browser traffic must enter through
    the published Visualizer port and its `/proxy/nico-openapi/` reverse proxy.
@@ -152,7 +153,7 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    cannot leave its remote Swagger container behind.
 
    Enable `global.visualizer.nico_ui` so DANTE serves the built UI directly at
-   `/nico-ui/`; do not create a UI container, copy UI assets to Spark, or add a
+   `/nico-ui/`; do not create a UI container, copy UI assets to the target host, or add a
    UI-specific deploy/destroy task. Live mode must use `/proxy/nico-rest/` for
    every hardware and resource operation; it must not read PostgreSQL or fall
    back to static fixtures. Keep Kubernetes workload status on the separate
@@ -167,13 +168,22 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    into NICo REST proxy requests. Never put the token in browser JavaScript or
    bypass NICo APIs to read application data.
 
+   Configure `install-nico-vm-prereqs` with the narrow remote working directory
+   `/home/<remote-user>/nico/vm` and `runtime_user_id: 0`. Configure
+   `deploy-nico-vms` with that same working directory, the generated lab
+   checkout, the MicroK8s kubeconfig, and
+   `/snap/microk8s/current/kubectl`. Add both tasks to the regular deploy and
+   combined workflows immediately after `deploy-nico-site-agent`. The VM task
+   owns a 12-VM managed-host lab and must finish before the other simulator and
+   validation tasks run.
+
    Configure `nico-add-machine-a-tron-instance` with `instances: 10` and
    `namespace: nico-mat`. Do not duplicate its source path, kubeconfig,
    registry, or tag: it must consume the preceding NICo configuration,
-   MicroK8s, and consolidated image-build results. Add it to the regular deploy
-   and combined workflows immediately after `deploy-nico-site-agent`, then add
-   `populate-mock-aifactory-data`. Include `nico-mat` in both
-   `diagnose-nico.namespaces` and `validate-nico.namespaces`.
+   MicroK8s, and consolidated image-build results. Add it immediately after
+   `deploy-nico-vms`, then add `populate-mock-aifactory-data`. Include
+   `nico-mat` in both `diagnose-nico.namespaces` and
+   `validate-nico.namespaces`.
 
    Bound `diagnose-nico` log collection with `tail_lines: 200` and
    `follow_seconds: 0`. Do not capture unlimited historical logs or follow live
@@ -183,9 +193,20 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    Configure `destroy-nico-machine-a-tron` with `confirm: true`, the generated
    lab checkout as `source_path`, `namespace: nico-mat`, and
    `delete_namespace: true`. Add it immediately after `destroy-nico-openapi`
-   and before destroying site-agent, Core, or prerequisites. The cleanup is
-   simulation-only and requires Core, PostgreSQL, and Vault to remain available
-   while it resets all machine inventory and BMC credentials.
+   and before destroying the VM lab, site-agent, Core, or prerequisites. The
+   cleanup is simulation-only and requires Core, PostgreSQL, and Vault to
+   remain available while it resets all machine inventory and BMC credentials.
+
+   Configure `destroy-nico-vms` with `run_when: always`, the same narrow VM
+   working directory, the MicroK8s kubeconfig, and the MicroK8s kubectl path.
+   Run it immediately after `destroy-nico-machine-a-tron` and before removing
+   any NICo service so it can restore captured Kubernetes and Multus state,
+   withdraw exported networks, and destroy the VM stack while the control plane
+   is still reachable. Configure `uninstall-nico-vm-prereqs` with
+   `run_when: always`, the same working directory, and `runtime_user_id: 0`.
+   Run it after `destroy-nico-registry` and before `analyze-nico-run` so owned
+   host packages and policy are removed after every platform teardown step has
+   been attempted.
 
    Configure the existing `validate-nico` task with `api_validation_mode: lifecycle`.
    It must use the server-only Keycloak
@@ -197,7 +218,7 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    fixtures and the stateless OpenAPI mock do not satisfy this gate.
 
    The Machine-a-Tron image always targets `linux/amd64`. A dry run verifies
-   configuration and result flow but does not prove that an Arm64 Spark can
+   configuration and result flow but does not prove that an Arm64 target can
    cross-build or execute that image. Require standard-mode Buildx/binfmt and
    MicroK8s pod-readiness validation before claiming Arm64 compatibility.
 
@@ -213,10 +234,10 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    Enable the NICo REST, Temporal UI, and Keycloak Visualizer proxy routes in
    the canonical workflows. `deploy-nico-rest` must publish their browser URLs
    in the workflow-level **Links** section and establish only loopback-bound
-   Spark port-forwards plus private DANTE SSH forwards. Do not publish their
+   target-host port-forwards plus private DANTE SSH forwards. Do not publish their
    service ports from the outer Docker container. `destroy-nico-rest` must stop
-   the DANTE-owned Spark port-forward processes before removing the platform.
-   Keep the Spark service mappings explicit in `deploy-nico-rest`: REST is
+   the DANTE-owned target-host port-forward processes before removing the platform.
+   Keep the target service mappings explicit in `deploy-nico-rest`: REST is
    `nico-rest/nico-rest-api:8388`, Temporal is
    `temporal/temporal-web:8080`, and the reference Keycloak deployment is
    `nico-rest/keycloak:8082`. The Visualizer listener ports remain separate
@@ -284,11 +305,11 @@ The kubeconfig task must use:
 ```yaml
 tasks:
   export-nico-kubeconfig:
-    output_path: kubeconfig/nico-microk8s-spark.yaml
+    output_path: kubeconfig/nico-microk8s.yaml
 ```
 
 The resulting file is
-`reports/<run-id>/kubeconfig/nico-microk8s-spark.yaml` with mode `0600`.
+`reports/<run-id>/kubeconfig/nico-microk8s.yaml` with mode `0600`.
 
 The canonical NICo YAML files set `global.dry_run_action_log_enabled: false`
 because the run report already contains the engine log. Do not add a shell
@@ -303,13 +324,15 @@ Verify:
 - Every immediate child of `reports/` matches
   `^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-z0-9]{16}$`.
 - All named workflows load successfully.
-- Deploy and combined workflows explicitly build and registry-check
-  `nico/machine-a-tron`, configure a 10-instance `nico-mat` fleet, run it after
-  `deploy-nico-site-agent`, and include its namespace in diagnostics and
-  validation.
-- Destroy-only does not run the add task; its scoped image removal, Buildx
-  cleanup, registry-volume removal, and MicroK8s reset remove the generated
-  fleet artifacts.
+- Deploy and combined workflows configure the 12-VM lifecycle immediately
+  after `deploy-nico-site-agent`, then explicitly build and registry-check
+  `nico/machine-a-tron`, configure a 10-instance `nico-mat` fleet, and include
+  its namespace in diagnostics and validation.
+- Destroy and combined workflows clean Machine-a-Tron inventory, destroy the
+  VM lab before NICo services, and uninstall VM prerequisites after registry
+  cleanup. Destroy-only does not run either simulator deployment task; scoped
+  image removal, Buildx cleanup, registry-volume removal, and MicroK8s reset
+  remove the remaining generated fleet artifacts.
 - `.env` has mode `0600` and contains only `SSH_USER` and `SSH_PASSWORD` in a
   newly generated or explicitly normalized workspace.
 - Existing `reports/` run directories were preserved.

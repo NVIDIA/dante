@@ -73,7 +73,7 @@ tasks:
     historical_tasks: 250
 
 workflows:
-  destroy-nico-microk8s-spark:
+  destroy-nico-microk8s:
     - destroy-nico-core
     - destroy-mock-aifactory-data
     - destroy-nico-prerequisites

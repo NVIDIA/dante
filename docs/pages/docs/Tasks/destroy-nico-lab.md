@@ -23,7 +23,7 @@ the registry container. The registry data volume is retained.
 | `lab_source_path` | string | — | No | Generated lab worktree |
 | `remove_source` | boolean | `false` | No | Remove the authoritative checkout after removing the generated worktree |
 | `remove_images` | boolean | `false` | No | Remove Docker image tags under the exact repository prefix |
-| `image_repository_prefix` | string | — | Required when `remove_images` is `true` | Repository prefix such as `spark-devtech1:5000/nico`; glob characters are rejected |
+| `image_repository_prefix` | string | — | Required when `remove_images` is `true` | Repository prefix such as `nico-host-1:5000/nico`; glob characters are rejected |
 | `remove_build_cache` | boolean | `false` | No | Prune unused Docker builder cache records matching `build_cache_filter` |
 | `build_cache_builder` | string | `dante-nico` | No | Remove this dedicated NICo Buildx builder and all cache it owns |
 | `build_cache_filter` | string | `description~=nico\|infra-controller` | No | Docker BuildKit ownership filter; the default matches identifiable NICo and infra-controller cache descriptions |
@@ -44,7 +44,7 @@ tasks:
     lab_source_path: /opt/nico/infra-controller-dante-lab
     remove_source: true
     remove_images: true
-    image_repository_prefix: spark-devtech1:5000/nico
+    image_repository_prefix: nico-host-1:5000/nico
     remove_build_cache: true
     build_cache_filter: description~=nico|infra-controller
     uninstall_k3s: false

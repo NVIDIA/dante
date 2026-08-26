@@ -48,8 +48,8 @@ func TestCheckoutSourceDryRunRecordsRemoteOperation(t *testing.T) {
 }
 
 func TestRenderRegistryConfigUsesExplicitHTTP(t *testing.T) {
-	rendered := renderRegistryConfig(RegistryTrustRequest{Endpoint: "spark-devtech1:5000", Insecure: true})
-	assert.Assert(t, strings.Contains(rendered, `"http://spark-devtech1:5000"`))
+	rendered := renderRegistryConfig(RegistryTrustRequest{Endpoint: "nico-host-1:5000", Insecure: true})
+	assert.Assert(t, strings.Contains(rendered, `"http://nico-host-1:5000"`))
 	assert.Assert(t, !strings.Contains(rendered, "insecure_skip_verify"))
 }
 
@@ -628,7 +628,7 @@ func TestConfigureRegistryTrustDryRunDoesNotCreateTargetDirectory(t *testing.T) 
 	targetDir := filepath.Join(t.TempDir(), "not-created")
 
 	_, err := NewClient().ConfigureRegistryTrust(RegistryTrustRequest{
-		Endpoint:   "spark-devtech1:5000",
+		Endpoint:   "nico-host-1:5000",
 		Insecure:   true,
 		TargetPath: filepath.Join(targetDir, "registries.yaml"),
 	})
@@ -655,7 +655,7 @@ func TestDeployMicrok8sDryRun(t *testing.T) {
 		EnableHostpath:    true,
 		EnsureSchedulable: true,
 		InsecureRegistries: []string{
-			"spark-devtech1:5000",
+			"nico-host-1:5000",
 		},
 		KubeconfigPath: "/home/devtech1/.kube/config",
 	})
@@ -742,7 +742,7 @@ func TestDestroyCleanRoomDryRun(t *testing.T) {
 		Confirm: true, SourcePath: "/home/devtech2/nico/infra-controller-fork",
 		LabSourcePath: "/home/devtech2/nico/infra-controller-fork-dante-lab",
 		RemoveSource:  true, RemoveImages: true,
-		ImageRepositoryPrefix: "spark-devtech2:5000/nico", RemoveBuildCache: true,
+		ImageRepositoryPrefix: "nico-host-2:5000/nico", RemoveBuildCache: true,
 		BuildCacheBuilder: "dante-nico-spark2",
 		BuildCacheFilter:  "description~=nico|infra-controller",
 	})
