@@ -39,7 +39,7 @@ usage() {
 # Derive the destroy workflow that undoes a given workflow.
 #
 # Every workspace in this repository pairs deploy-X with destroy-X: `deploy` with
-# `destroy`, `deploy-nico-microk8s-spark` with `destroy-nico-microk8s-spark`,
+# `destroy`, `deploy-nico-microk8s` with `destroy-nico-microk8s`,
 # `deploy-nemoclaw-all` with `destroy-nemoclaw-all`. Rewriting the leading verb
 # is therefore enough, and the caller checks the result actually exists rather
 # than trusting the convention.
