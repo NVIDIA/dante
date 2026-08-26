@@ -185,6 +185,7 @@ done
 sudo_cmd rm -f -- "${dante_hashicorp_source}" "${dante_hashicorp_key}"
 sudo_cmd apt-get update
 sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get install -y %s
+%s
 if [ "${external_hashicorp_source}" != true ]; then
   key_file="$(mktemp)"
   repository_file="$(mktemp)"
@@ -201,7 +202,7 @@ if [ "${external_hashicorp_source}" != true ]; then
 fi
 sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get install -y packer
 printf 'DANTE_NICO_VM_UID=%%s\n' "${runtime_uid}"
-`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), trackedPackageList, packageList)
+`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), trackedPackageList, packageList, crossArchitectureBinfmtRemoteScript(true))
 	output, err := c.runWithEnv(installScript, map[string]string{"SUDO_PASSWORD": req.SudoPassword})
 	if err != nil {
 		return InstallResult{}, fmt.Errorf("install NICo VM host packages: %w", err)
@@ -660,6 +661,7 @@ for command in curl docker go jq make packer; do
 done
 docker info >/dev/null
 docker buildx version >/dev/null
+%s
 curl -fsS --connect-timeout 5 http://127.0.0.1:5000/v2/ >/dev/null || {
   echo "a Docker registry is required on 127.0.0.1:5000" >&2
   exit 1
@@ -670,7 +672,23 @@ node_count="$("${KUBECTL_BIN}" --kubeconfig "${KUBECONFIG}" get nodes --no-heade
 [ "${node_count}" -eq 1 ] || { echo "NICo VM Multus attachment currently requires one ready Kubernetes node" >&2; exit 1; }
 "${asset_root}/examples/nico-local/run.sh" "${infra_source}"
 touch "${NICO_VM_PHASE_DIR}/deploy-complete"
-`, shellQuote(assetDirectory), shellQuote(infraControllerPath), validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state")))
+`, shellQuote(assetDirectory), shellQuote(infraControllerPath), crossArchitectureBinfmtRemoteScript(false), validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state")))
+}
+
+func crossArchitectureBinfmtRemoteScript(restart bool) string {
+	restartCommand := ""
+	if restart {
+		restartCommand = "sudo_cmd systemctl restart systemd-binfmt.service\n"
+	}
+	return restartCommand + `case "$(uname -m)" in
+  x86_64|amd64) required_binfmt=qemu-aarch64 ;;
+  aarch64|arm64) required_binfmt=qemu-x86_64 ;;
+  *) echo "NICo VM deployment requires Linux amd64 or arm64" >&2; exit 1 ;;
+esac
+test -r "/proc/sys/fs/binfmt_misc/${required_binfmt}" || {
+  echo "cross-architecture QEMU binfmt handler is unavailable: ${required_binfmt}; rerun install-nico-vm-prereqs" >&2
+  exit 1
+}`
 }
 
 func (c Client) Destroy(req DestroyRequest) (DestroyResult, error) {

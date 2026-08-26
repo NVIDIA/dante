@@ -61,7 +61,7 @@ kubectl apply -k %s
 kubectl wait --for=condition=Ready certificate/server-interservice-cert -n temporal --timeout=120s
 kubectl wait --for=condition=Ready certificate/server-cloud-cert -n temporal --timeout=120s
 kubectl wait --for=condition=Ready certificate/server-site-cert -n temporal --timeout=120s
-helm upgrade --install temporal %s --namespace temporal -f %s --timeout 300s --wait
+helm upgrade --install temporal %s --namespace temporal -f %s %s --timeout 300s --wait
 kubectl rollout status deploy/temporal-frontend -n temporal --timeout=120s
 kubectl rollout status deploy/temporal-admintools -n temporal --timeout=120s
 for namespace in cloud site flow; do
@@ -73,11 +73,18 @@ kubectl exec -n postgres "${postgres_primary}" -- \
   su postgres -c "psql -d nico_rest -v ON_ERROR_STOP=1 \
     -c 'CREATE EXTENSION IF NOT EXISTS btree_gin;' \
     -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm;'"
-`, shellQuote(restRoot), shellQuote(filepath.Join(restRoot, "deploy/kustomize/base/cert-manager-io")), shellQuote(filepath.Join(restRoot, "deploy/kustomize/base/postgres")), keycloak, shellQuote(filepath.Join(root, "helm-prereqs/keycloak")), shellQuote(filepath.Join(restRoot, "deploy/kustomize/base/temporal-helm/namespace.yaml")), shellQuote(filepath.Join(restRoot, "deploy/kustomize/base/temporal-helm")), shellQuote(filepath.Join(restRoot, "temporal-helm/temporal")), shellQuote(filepath.Join(restRoot, "temporal-helm/temporal/values-kind.yaml")), shellQuote(filepath.Join(restRoot, "scripts/setup-local.sh")))
+`, shellQuote(restRoot), shellQuote(filepath.Join(restRoot, "deploy/kustomize/base/cert-manager-io")), shellQuote(filepath.Join(restRoot, "deploy/kustomize/base/postgres")), keycloak, shellQuote(filepath.Join(root, "helm-prereqs/keycloak")), shellQuote(filepath.Join(restRoot, "deploy/kustomize/base/temporal-helm/namespace.yaml")), shellQuote(filepath.Join(restRoot, "deploy/kustomize/base/temporal-helm")), shellQuote(filepath.Join(restRoot, "temporal-helm/temporal")), shellQuote(filepath.Join(restRoot, "temporal-helm/temporal/values-kind.yaml")), temporalWebServiceHelmOverrides(), shellQuote(filepath.Join(restRoot, "scripts/setup-local.sh")))
 	if err := c.runBash(root, script); err != nil {
 		return PhaseResult{}, fmt.Errorf("bootstrap NICo REST dependencies: %w", err)
 	}
 	return PhaseResult{Phase: "rest-dependencies", Managed: true}, nil
+}
+
+func temporalWebServiceHelmOverrides() string {
+	// DANTE reaches Temporal through a Kubernetes service forward, so exposing
+	// the UI through the fixed NodePort in upstream values-kind.yaml is both
+	// unnecessary and unsafe when NICo Core already owns that port.
+	return "--set web.service.type=ClusterIP --set web.service.nodePort=null"
 }
 
 // PrepareFlow pre-applies certificates and waits for operator-managed secrets.

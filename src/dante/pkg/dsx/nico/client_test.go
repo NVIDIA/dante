@@ -53,6 +53,11 @@ func TestBootstrapRESTDryRunUsesUnifiedAssets(t *testing.T) {
 	assert.NilError(t, err)
 }
 
+func TestTemporalWebServiceHelmOverridesDisableNodePort(t *testing.T) {
+	assert.Equal(t, temporalWebServiceHelmOverrides(),
+		"--set web.service.type=ClusterIP --set web.service.nodePort=null")
+}
+
 func TestDeployRESTDryRunKeepsOriginalValuesPath(t *testing.T) {
 	exec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { exec.DefaultExecMode = "" })
