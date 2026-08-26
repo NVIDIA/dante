@@ -1,0 +1,231 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Deploy and destroy a real NICo MicroK8s lab on a DGX Spark.
+#
+# This is the only workflow in the repository that mutates real hardware.
+# "Dante Validate Workspaces" dry-runs the fixtures under ci/workspaces, and
+# "Dante Run" executes one of those fixtures as declared. Neither can perform a
+# real NICo deploy, because every committed fixture pins exec_mode: dry-run and
+# targets nico-host.invalid. So this workflow generates its workspace from the
+# canonical templates in docs/examples/dsx instead, where exec_mode is standard
+# and the task list includes the 12-VM lifecycle the fixtures omit.
+#
+# Before the first run, three things have to be true, and none of them can be
+# checked from here:
+#
+#   1. The runner must reach the Spark over SSH. DANTE runs on the runner and
+#      drives the target host remotely, so this is the binding constraint. A
+#      GitHub-hosted runner is on the public internet and the shared
+#      linux-amd64-cpu4 fleet is in NVIDIA's AWS account; neither can reach a
+#      lab host without network plumbing. Expect to need a self-hosted runner on
+#      the lab network. `runner` is a required input rather than a default
+#      because guessing here produces a job that queues forever.
+#   2. Repository secrets SSH_USER and SSH_PASSWORD must exist. The canonical
+#      templates leave ssh.user and ssh.password empty in YAML and take them
+#      from the environment; without SSH_USER, DANTE falls back to the ssh.user
+#      default "horde". ci/run-dsx-nico.sh refuses to start if either is empty.
+#   3. The Spark must be dedicated to one Dante-owned MicroK8s cluster, have
+#      >=150 GB free, and reach GitHub, Docker Hub, and nvcr.io outbound.
+#
+# On timeouts: build-nico-images alone allows up to 8 hours
+# (timeout_seconds: 28800), and a GitHub-hosted runner terminates any job at 6
+# hours. That is a second, independent reason a real run needs a self-hosted
+# runner. The default below is 600 minutes.
+#
+# Nothing here runs on push or pull_request, and it never will. A real deploy
+# costs hours of Spark time and mutates a shared host, so it stays a deliberate
+# manual action.
+
+name: Dante DSX NICo
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner label. Must have SSH reachability to the target host."
+        type: string
+        required: true
+      target_host:
+        description: "Spark hostname or IP that DANTE will SSH to."
+        type: string
+        required: true
+      remote_user:
+        description: "Login name on the target host, used in remote paths like /home/<user>/nico. Normally the same as the SSH_USER secret."
+        type: string
+        required: true
+      workflow:
+        description: "Lifecycle to run."
+        type: choice
+        required: true
+        default: deploy-and-destroy-nico-microk8s
+        options:
+          - deploy-and-destroy-nico-microk8s
+          - deploy-nico-microk8s
+          - destroy-nico-microk8s
+      exec_mode:
+        description: "standard really deploys. dry-run rehearses the whole path without touching the target."
+        type: choice
+        required: true
+        default: standard
+        options:
+          - standard
+          - dry-run
+      repository:
+        description: "infra-controller repository to build on the target host."
+        type: string
+        default: "https://github.com/NVIDIA/infra-controller.git"
+      revision:
+        description: "infra-controller branch, tag, or commit."
+        type: string
+        default: "main"
+      git_sha:
+        description: "Optional exact 40-character infra-controller commit for image tags. Resolved from revision when empty."
+        type: string
+        default: ""
+      destroy_on_failure:
+        description: "Run destroy-nico-microk8s if the deploy fails or is cancelled."
+        type: boolean
+        default: true
+      timeout_minutes:
+        description: "Job timeout. build-nico-images alone allows 8 hours."
+        type: string
+        default: "600"
+
+# One NICo lab per target host: the canonical runbook is explicit that two
+# workspaces must not target the same Spark concurrently. Queueing rather than
+# cancelling matters here, because cancelling a half-finished deploy would leave
+# the lab standing with no job left to tear it down.
+concurrency:
+  group: dante-dsx-nico-${{ inputs.target_host }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  nico:
+    name: ${{ inputs.workflow }} on ${{ inputs.target_host }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
+
+    env:
+      # Consumed through DANTE's env aliases for ssh.user and ssh.password.
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+      # All optional. The sudo passwords default to ssh.password inside DANTE,
+      # and the rest have their own documented fallbacks, so an unconfigured
+      # secret expands to an empty string and changes nothing.
+      NICO_SUDO_PASSWORD: ${{ secrets.NICO_SUDO_PASSWORD }}
+      NICO_VM_SUDO_PASSWORD: ${{ secrets.NICO_VM_SUDO_PASSWORD }}
+      NICO_LIFECYCLE_CLIENT_SECRET: ${{ secrets.NICO_LIFECYCLE_CLIENT_SECRET }}
+      REGISTRY_PULL_USERNAME: ${{ secrets.REGISTRY_PULL_USERNAME }}
+      REGISTRY_PULL_SECRET: ${{ secrets.REGISTRY_PULL_SECRET }}
+      # Dispatch inputs reach the run steps through the environment rather than
+      # by expression interpolation, so a value containing shell syntax stays
+      # data instead of becoming part of the command.
+      DSX_WORKFLOW: ${{ inputs.workflow }}
+      DSX_EXEC_MODE: ${{ inputs.exec_mode }}
+      DSX_TARGET_HOST: ${{ inputs.target_host }}
+      DSX_REMOTE_USER: ${{ inputs.remote_user }}
+      DSX_REPOSITORY: ${{ inputs.repository }}
+      DSX_REVISION: ${{ inputs.revision }}
+      DSX_GIT_SHA: ${{ inputs.git_sha }}
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      # Published to the job environment so the run, the teardown, and the
+      # artifact upload cannot disagree about where the workspace is. It gets its
+      # own step early in the job because the upload runs even on failure and
+      # still needs the path. The runner context is unavailable in job-level env,
+      # which is why this is not simply an entry above.
+      - name: Resolve the workspace directory
+        run: echo "DSX_WORKSPACE_DIR=${RUNNER_TEMP}/dante-dsx-nico" >>"${GITHUB_ENV}"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: src/dante/go.mod
+          cache-dependency-path: src/dante/go.sum
+
+      # The workspace generator is standard-library only, but a self-hosted
+      # runner is not guaranteed to have a usable python3 at all.
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Report what this run will do
+        run: |
+          set -euo pipefail
+
+          printf 'workflow:    %s\n' "${DSX_WORKFLOW}"
+          printf 'exec mode:   %s\n' "${DSX_EXEC_MODE}"
+          printf 'target host: %s\n' "${DSX_TARGET_HOST}"
+          printf 'revision:    %s\n' "${DSX_REVISION}"
+
+          if [[ "${DSX_EXEC_MODE}" == "standard" ]]; then
+            printf '\nThis run mutates %s for real.\n' "${DSX_TARGET_HOST}"
+          fi
+
+          # Checked here as well as in the script so the failure is attributable
+          # to missing repository secrets rather than to the deploy itself.
+          if [[ -z "${SSH_USER}" || -z "${SSH_PASSWORD}" ]]; then
+            echo "::error::SSH_USER and SSH_PASSWORD repository secrets are required." >&2
+            exit 1
+          fi
+
+      # An empty --git-sha is passed through rather than omitted: the script
+      # treats it as "resolve the revision", so the flag needs no conditional
+      # here.
+      - name: ${{ inputs.workflow }}
+        id: run
+        run: |
+          ci/run-dsx-nico.sh \
+            --workflow "${DSX_WORKFLOW}" \
+            --exec-mode "${DSX_EXEC_MODE}" \
+            --target-host "${DSX_TARGET_HOST}" \
+            --remote-user "${DSX_REMOTE_USER}" \
+            --repository "${DSX_REPOSITORY}" \
+            --revision "${DSX_REVISION}" \
+            --git-sha "${DSX_GIT_SHA}" \
+            --workspace-dir "${DSX_WORKSPACE_DIR}"
+
+      # Reuses the workspace the step above generated, so the teardown targets
+      # the same resolved infra-controller commit that was deployed. Every
+      # destroy-nico-* task is run_when: always, so this still makes progress
+      # after a deploy that failed partway through.
+      #
+      # The conclusion check keeps this from firing when the failure happened
+      # before the deploy ever started, such as a missing secret or a Go setup
+      # failure. There is nothing standing on the target in that case, and
+      # tearing down anyway would SSH to the Spark for no reason.
+      - name: Tear down after failure
+        if: ${{ (failure() || cancelled()) && inputs.destroy_on_failure && inputs.workflow != 'destroy-nico-microk8s' && steps.run.conclusion != 'skipped' }}
+        run: |
+          ci/run-dsx-nico.sh \
+            --workflow "${DSX_WORKFLOW}" \
+            --exec-mode "${DSX_EXEC_MODE}" \
+            --target-host "${DSX_TARGET_HOST}" \
+            --remote-user "${DSX_REMOTE_USER}" \
+            --repository "${DSX_REPOSITORY}" \
+            --revision "${DSX_REVISION}" \
+            --git-sha "${DSX_GIT_SHA}" \
+            --workspace-dir "${DSX_WORKSPACE_DIR}" \
+            --teardown
+
+      # export-nico-kubeconfig writes MicroK8s admin credentials under
+      # reports/<run-id>/kubeconfig/, so that subtree is excluded rather than
+      # published to anyone who can read the artifact.
+      - name: Upload run reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-nico-reports-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.DSX_WORKSPACE_DIR }}/reports
+            !${{ env.DSX_WORKSPACE_DIR }}/reports/**/kubeconfig/**
+          if-no-files-found: warn
+          retention-days: 14
