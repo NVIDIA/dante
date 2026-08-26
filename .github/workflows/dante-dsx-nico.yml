@@ -28,6 +28,19 @@
 #   3. The Spark must be dedicated to one Dante-owned MicroK8s cluster, have
 #      >=150 GB free, and reach GitHub, Docker Hub, and nvcr.io outbound.
 #
+# No GPU is involved anywhere. No DSX task references CUDA or nvidia-smi, and
+# validate-nico-build-host checks only Linux, git/make/docker, and free disk:
+# Machine-a-Tron simulates managed hosts and the VM fleet is QEMU. The shared
+# GPU runner groups therefore buy nothing over nv-cpu-general for this, and the
+# runner only needs to be a Go toolchain plus an SSH client.
+#
+# self_target is the interim option while no Spark exists. It makes the runner
+# its own target over loopback SSH, minus the VM lifecycle, which needs /dev/kvm
+# and vhost_vsock that non-metal EC2 does not expose. It exercises the real
+# deploy and destroy against real Docker, snap, and MicroK8s, but on amd64
+# rather than a Spark's Arm64, so it cannot show that the Arm64 cross-build
+# works. See ci/workspaces/README.md.
+#
 # On timeouts: build-nico-images alone allows up to 8 hours
 # (timeout_seconds: 28800), and a GitHub-hosted runner terminates any job at 6
 # hours. That is a second, independent reason a real run needs a self-hosted
@@ -47,13 +60,21 @@ on:
         type: string
         required: true
       target_host:
-        description: "Spark hostname or IP that DANTE will SSH to."
+        description: "Spark hostname or IP that DANTE will SSH to. Leave empty with self_target."
         type: string
-        required: true
+        default: ""
       remote_user:
-        description: "Login name on the target host, used in remote paths like /home/<user>/nico. Normally the same as the SSH_USER secret."
+        description: "Login name on the target host, used in remote paths like /home/<user>/nico. Normally the same as the SSH_USER secret. Leave empty with self_target."
         type: string
-        required: true
+        default: ""
+      self_target:
+        description: "Experiment: make this runner its own target over loopback SSH, without the VM lifecycle. Does not prove a Spark works."
+        type: boolean
+        default: false
+      disk_floor_gb:
+        description: "Free-disk floor for self_target, replacing the canonical 150. Shared runners have a 150 GB disk in total."
+        type: string
+        default: "50"
       workflow:
         description: "Lifecycle to run."
         type: choice
@@ -95,9 +116,10 @@ on:
 # One NICo lab per target host: the canonical runbook is explicit that two
 # workspaces must not target the same Spark concurrently. Queueing rather than
 # cancelling matters here, because cancelling a half-finished deploy would leave
-# the lab standing with no job left to tear it down.
+# the lab standing with no job left to tear it down. A self-target run owns its
+# own ephemeral runner and contends with nothing, so it is keyed to the run.
 concurrency:
-  group: dante-dsx-nico-${{ inputs.target_host }}
+  group: dante-dsx-nico-${{ inputs.self_target && github.run_id || inputs.target_host }}
   cancel-in-progress: false
 
 permissions:
@@ -131,6 +153,8 @@ jobs:
       DSX_REPOSITORY: ${{ inputs.repository }}
       DSX_REVISION: ${{ inputs.revision }}
       DSX_GIT_SHA: ${{ inputs.git_sha }}
+      DSX_SELF_TARGET: ${{ inputs.self_target }}
+      DSX_DISK_FLOOR_GB: ${{ inputs.disk_floor_gb }}
 
     steps:
       - name: Check out the repository
@@ -170,6 +194,18 @@ jobs:
             printf '\nThis run mutates %s for real.\n' "${DSX_TARGET_HOST}"
           fi
 
+          if [[ "${DSX_SELF_TARGET}" == "true" ]]; then
+            printf '\nSelf-target: this runner is the target, without the VM\n'
+            printf 'lifecycle and with the disk floor at %s GB. A pass does not\n' "${DSX_DISK_FLOOR_GB}"
+            printf 'show that a Spark works.\n'
+            exit 0
+          fi
+
+          if [[ -z "${DSX_TARGET_HOST}" || -z "${DSX_REMOTE_USER}" ]]; then
+            echo "::error::target_host and remote_user are required unless self_target is set." >&2
+            exit 1
+          fi
+
           # Checked here as well as in the script so the failure is attributable
           # to missing repository secrets rather than to the deploy itself.
           if [[ -z "${SSH_USER}" || -z "${SSH_PASSWORD}" ]]; then
@@ -177,21 +213,64 @@ jobs:
             exit 1
           fi
 
+      # Everything here mutates the runner, which is only reasonable because it
+      # is ephemeral. Dante drives its target over SSH with no special case for
+      # loopback, so the runner has to look like an ordinary target: sshd
+      # listening, and a key it will accept.
+      - name: Make this runner its own target
+        if: ${{ inputs.self_target }}
+        run: |
+          set -euo pipefail
+
+          if ! command -v sshd >/dev/null && ! test -x /usr/sbin/sshd; then
+            sudo apt-get update
+            sudo apt-get install -y openssh-server
+          fi
+          sudo systemctl enable --now ssh
+
+          key="${RUNNER_TEMP}/dsx-self-target-key"
+          ssh-keygen -t ed25519 -N '' -f "${key}" -C dante-self-target
+          install -d -m 700 "${HOME}/.ssh"
+          cat "${key}.pub" >>"${HOME}/.ssh/authorized_keys"
+          chmod 600 "${HOME}/.ssh/authorized_keys"
+
+          # Proven with the ssh client before Dante needs it, so a broken sshd
+          # fails here instead of inside the first NICo task.
+          ssh -o StrictHostKeyChecking=no -o BatchMode=yes -i "${key}" \
+            "$(id -un)@localhost" 'echo loopback ssh ok'
+
+          # sudo -n is what the NICo remote scripts fall back to when no sudo
+          # password is configured, so confirm it is available.
+          sudo -n true
+
+          df -h /
+
+          echo "DANTE_SSH_SSHKEYPATH=${key}" >>"${GITHUB_ENV}"
+
       # An empty --git-sha is passed through rather than omitted: the script
       # treats it as "resolve the revision", so the flag needs no conditional
       # here.
       - name: ${{ inputs.workflow }}
         id: run
         run: |
-          ci/run-dsx-nico.sh \
-            --workflow "${DSX_WORKFLOW}" \
-            --exec-mode "${DSX_EXEC_MODE}" \
-            --target-host "${DSX_TARGET_HOST}" \
-            --remote-user "${DSX_REMOTE_USER}" \
-            --repository "${DSX_REPOSITORY}" \
-            --revision "${DSX_REVISION}" \
-            --git-sha "${DSX_GIT_SHA}" \
+          set -euo pipefail
+
+          args=(
+            --workflow "${DSX_WORKFLOW}"
+            --exec-mode "${DSX_EXEC_MODE}"
+            --repository "${DSX_REPOSITORY}"
+            --revision "${DSX_REVISION}"
+            --git-sha "${DSX_GIT_SHA}"
             --workspace-dir "${DSX_WORKSPACE_DIR}"
+          )
+          if [[ "${DSX_SELF_TARGET}" == "true" ]]; then
+            # The script derives the host and the account from this machine.
+            args+=(--self-target --disk-floor-gb "${DSX_DISK_FLOOR_GB}")
+          else
+            args+=(--target-host "${DSX_TARGET_HOST}" --remote-user "${DSX_REMOTE_USER}")
+          fi
+
+          ci/run-dsx-nico.sh "${args[@]}"
 
       # Reuses the workspace the step above generated, so the teardown targets
       # the same resolved infra-controller commit that was deployed. Every
@@ -205,16 +284,24 @@ jobs:
       - name: Tear down after failure
         if: ${{ (failure() || cancelled()) && inputs.destroy_on_failure && inputs.workflow != 'destroy-nico-microk8s' && steps.run.conclusion != 'skipped' }}
         run: |
-          ci/run-dsx-nico.sh \
-            --workflow "${DSX_WORKFLOW}" \
-            --exec-mode "${DSX_EXEC_MODE}" \
-            --target-host "${DSX_TARGET_HOST}" \
-            --remote-user "${DSX_REMOTE_USER}" \
-            --repository "${DSX_REPOSITORY}" \
-            --revision "${DSX_REVISION}" \
-            --git-sha "${DSX_GIT_SHA}" \
-            --workspace-dir "${DSX_WORKSPACE_DIR}" \
+          set -euo pipefail
+
+          args=(
+            --workflow "${DSX_WORKFLOW}"
+            --exec-mode "${DSX_EXEC_MODE}"
+            --repository "${DSX_REPOSITORY}"
+            --revision "${DSX_REVISION}"
+            --git-sha "${DSX_GIT_SHA}"
+            --workspace-dir "${DSX_WORKSPACE_DIR}"
             --teardown
+          )
+          if [[ "${DSX_SELF_TARGET}" == "true" ]]; then
+            args+=(--self-target --disk-floor-gb "${DSX_DISK_FLOOR_GB}")
+          else
+            args+=(--target-host "${DSX_TARGET_HOST}" --remote-user "${DSX_REMOTE_USER}")
+          fi
+
+          ci/run-dsx-nico.sh "${args[@]}"
 
       # export-nico-kubeconfig writes MicroK8s admin credentials under
       # reports/<run-id>/kubeconfig/, so that subtree is excluded rather than

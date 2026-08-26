@@ -219,9 +219,13 @@ SSH_USER=me SSH_PASSWORD=... ./ci/run-dsx-nico.sh \
 Generating rather than committing the workspace buys two things. The committed
 fixtures stay `dry-run`, so the policy above is not weakened to get a real
 deploy; and the run uses the canonical task graph, which includes the 12-VM
-lifecycle (`install-nico-vm-prereqs`, `deploy-nico-vms`) that `dsx/` omits. The
-cost is that nothing this workflow runs is covered by dry-run validation or the
-snapshot suite. `--exec-mode dry-run` exists to cover that gap.
+lifecycle (`install-nico-vm-prereqs`, `deploy-nico-vms`) that `dsx/` omits.
+
+The cost is that none of it lives under `ci/workspaces`, so neither the matrix
+nor the snapshot suite covers it. The `dsx-nico (generated)` job in
+`Dante Validate Workspaces` closes that gap: it generates the workspace and
+dry-runs all three workflows on every pull request, so a change to the generator
+or to `docs/examples/dsx` fails there rather than at the start of a real deploy.
 
 ### Prerequisites
 
@@ -270,6 +274,47 @@ makes progress after a deploy that failed partway through.
 
 `reports/` is uploaded as a job artifact **except** `reports/*/kubeconfig/`,
 which `export-nico-kubeconfig` fills with MicroK8s admin credentials.
+
+### No GPU is involved
+
+Worth stating plainly, because the target is a DGX: nothing here needs a GPU. No
+DSX task references CUDA or `nvidia-smi`, and `validate-nico-build-host` checks
+only Linux, `git`/`make`/`docker`, and free disk. Machine-a-Tron *simulates*
+managed hosts and the VM fleet is QEMU, so the whole stack is control plane. The
+shared GPU runner groups (`nv-gpu-amd64-h100-1gpu`, `nv-gpu-amd64-a100-1gpu`)
+therefore buy nothing over `nv-cpu-general` for this workflow: the runner only
+has to be a Go toolchain plus an SSH client, which `linux-amd64-cpu4` already is.
+
+### Trying it without a Spark
+
+`self_target` makes the runner its own target over loopback SSH. It exists so the
+deploy and destroy can be exercised for real before any Spark is reachable, and
+it is an experiment rather than a substitute:
+
+```bash
+DANTE_SSH_SSHKEYPATH=~/.ssh/id_ed25519 ./ci/run-dsx-nico.sh --self-target \
+  --repository https://github.com/NVIDIA/infra-controller.git --revision main
+```
+
+Two concessions make it fit on a shared runner, and both weaken the result:
+
+- **No VM lifecycle.** `install-nico-vm-prereqs` and `deploy-nico-vms` need
+  `/dev/kvm`, `modprobe vhost_vsock`, and QEMU binfmt handlers on the target.
+  `nv-cpu-general` is non-metal EC2 (`m7i`/`m7g`), which exposes no hardware
+  virtualization, and the NVKS GPU runners are themselves KVM guests, so they
+  would need nested virt. The four VM tasks are dropped from the workflow
+  sequences; their task blocks stay and are simply never reached.
+- **A lower disk floor.** The canonical `minimum_disk_gb: 150` can never be met
+  on a runner whose whole disk is 150 GB, so `--disk-floor-gb` replaces it,
+  defaulting to 50. When the floor is still too high the task reports the actual
+  free space, so the first failure tells you the real number.
+
+It also inverts the architecture. A Spark is Arm64 and Machine-a-Tron is
+`linux/amd64`, so an amd64 self-target run never performs the cross-build the
+real target has to. **A pass shows the NICo control plane deploys and tears down;
+it says nothing about Arm64.** `linux-amd64-cpu16` (16 vCPU, 64 GB) is a more
+realistic label than `cpu4` for this, since the runner is now also building
+images and hosting MicroK8s.
 
 ## Runner selection
 
