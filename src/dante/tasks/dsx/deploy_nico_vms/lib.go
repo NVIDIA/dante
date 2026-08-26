@@ -133,3 +133,42 @@ func managedHostResults(hosts []nico_vm.ManagedHostTopology) []types.ManagedHost
 	}
 	return results
 }
+
+func resolvePXEArtifactBaseImage(configured string, r tasks.WorkflowResults) (string, error) {
+	if configured = strings.TrimSpace(configured); configured != "" {
+		return configured, nil
+	}
+	if r.BuildNicoImages != nil && includesBuiltImage(r.BuildNicoImages.Images, "nvmetal-carbide") {
+		registry := strings.TrimRight(strings.TrimSpace(r.BuildNicoImages.Registry), "/")
+		tag := strings.TrimSpace(r.BuildNicoImages.Tag)
+		if registry != "" && tag != "" {
+			registry = localRegistryReference(registry, r)
+			return fmt.Sprintf("%s/nvmetal-carbide:%s", registry, tag), nil
+		}
+	}
+	return "", fmt.Errorf("deploy-nico-vms requires pxe_artifact_base_image, or a prior build-nico-images result that published the nvmetal-carbide alias")
+}
+
+func localRegistryReference(registry string, r tasks.WorkflowResults) string {
+	if r.DeployNicoRegistry == nil {
+		return registry
+	}
+	endpoint := strings.TrimRight(strings.TrimSpace(r.DeployNicoRegistry.Endpoint), "/")
+	if endpoint == "" || (registry != endpoint && !strings.HasPrefix(registry, endpoint+"/")) {
+		return registry
+	}
+	_, port, err := net.SplitHostPort(endpoint)
+	if err != nil {
+		return registry
+	}
+	return net.JoinHostPort("127.0.0.1", port) + strings.TrimPrefix(registry, endpoint)
+}
+
+func includesBuiltImage(images []string, expected string) bool {
+	for _, image := range images {
+		if strings.TrimSpace(image) == expected {
+			return true
+		}
+	}
+	return false
+}
