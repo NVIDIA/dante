@@ -6,6 +6,7 @@
 package tasks
 
 import (
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"os"
@@ -169,6 +170,8 @@ type WorkflowConfig struct {
 	RunTimestamp string `yaml:"-" helptext:"Timestamp of when this workflow run started, used for report directory paths"`
 	ReportDir    string `yaml:"-" helptext:"Resolved root report directory for this workflow run."`
 	Resume       bool   `yaml:"-" envconfig:"-" helptext:"If true, reuse the latest report directory and resume from its workflow cursor."`
+	ResumeFrom   string `yaml:"-" envconfig:"-" helptext:"Optional task selector to resume from, using name or name#occurrence syntax."`
+	ResumeReport string `yaml:"-" envconfig:"-" helptext:"Optional exact report ID to resume instead of selecting the latest compatible incomplete run."`
 
 	Global    GlobalConfig      `yaml:"global"`
 	Tasks     TasksConfig       `yaml:"tasks"`
@@ -491,7 +494,11 @@ func (c WorkflowConfig) ResolveReportPaths(timestamp time.Time) (WorkflowConfig,
 	reportDirName := ""
 	if c.Resume {
 		var err error
-		reportDir, err = latestReportDir(c.Global.WorkspaceDir)
+		if strings.TrimSpace(c.ResumeReport) != "" {
+			reportDir, err = exactResumeReportDir(c.Global.WorkspaceDir, c.ResumeReport)
+		} else {
+			reportDir, err = latestResumeReportDir(c.Global.WorkspaceDir, c.WorkflowName)
+		}
 		if err != nil {
 			return c, err
 		}
@@ -567,7 +574,44 @@ func (c WorkflowConfig) ResolveReportPaths(timestamp time.Time) (WorkflowConfig,
 	return c, nil
 }
 
-func latestReportDir(workspaceDir string) (string, error) {
+type resumeCursorIdentity struct {
+	Workflow string `json:"workflow"`
+	Status   string `json:"status"`
+}
+
+func exactResumeReportDir(workspaceDir, reportID string) (string, error) {
+	reportID = strings.TrimSpace(reportID)
+	if reportID == "" || reportID == "." || filepath.IsAbs(reportID) || filepath.Base(reportID) != reportID {
+		return "", fmt.Errorf("resume report must be a report ID, not a path: %q", reportID)
+	}
+	reportsRoot := filepath.Join(workspaceDir, "reports")
+	reportDir := filepath.Join(reportsRoot, reportID)
+	info, err := os.Stat(reportDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", fmt.Errorf("resume report does not exist: %s", reportDir)
+		}
+		return "", fmt.Errorf("failed to inspect resume report %s: %w", reportDir, err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("resume report is not a directory: %s", reportDir)
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(reportsRoot)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve reports directory %s: %w", reportsRoot, err)
+	}
+	resolvedReport, err := filepath.EvalSymlinks(reportDir)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve resume report %s: %w", reportDir, err)
+	}
+	rel, err := filepath.Rel(resolvedRoot, resolvedReport)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("resume report is outside the current workspace: %s", reportDir)
+	}
+	return reportDir, nil
+}
+
+func latestResumeReportDir(workspaceDir, workflow string) (string, error) {
 	reportsRoot := filepath.Join(workspaceDir, "reports")
 	entries, err := os.ReadDir(reportsRoot)
 	if err != nil {
@@ -582,12 +626,20 @@ func latestReportDir(workspaceDir string) (string, error) {
 			continue
 		}
 		name := entry.Name()
+		cursorRaw, readErr := os.ReadFile(filepath.Join(reportsRoot, name, "workflow-cursor.json"))
+		if readErr != nil {
+			continue
+		}
+		var cursor resumeCursorIdentity
+		if json.Unmarshal(cursorRaw, &cursor) != nil || cursor.Workflow != workflow || cursor.Status == "completed" {
+			continue
+		}
 		if latest == "" || name > latest {
 			latest = name
 		}
 	}
 	if latest == "" {
-		return "", fmt.Errorf("resume requested but no report directories exist under %s", reportsRoot)
+		return "", fmt.Errorf("resume requested but no failed or incomplete report for workflow %q exists under %s", workflow, reportsRoot)
 	}
 	return filepath.Join(reportsRoot, latest), nil
 }

@@ -9,8 +9,6 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -242,6 +240,7 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 	}
 
 	log.InitLogging(c.Global.Logging)
+	log.BeginWorkflow()
 	tasklifecycle.BeginWorkflow()
 	for _, t := range todo {
 		// Make the workflow shape visible to the report visualizer before task
@@ -277,24 +276,19 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 		log.Warn("Config suggestions found, but continuing because global.exit_on_suggestion=false")
 	}
 
-	r = tasks.WorkflowResults{}
 	cursorState, err := prepareWorkflowCursor(c, workflow, todo)
 	if err != nil {
 		return r, err
 	}
+	r, err = cursorState.restore()
+	if err != nil {
+		return r, fmt.Errorf("failed to restore workflow boundary: %w", err)
+	}
+	for _, invocation := range todo {
+		log.RegisterTask(invocation.Name)
+	}
 	resumeStartIndex := cursorState.resumeStartIndex()
 	if c.Resume {
-		logFile := filepath.Join(c.Global.Reporter.File.Directory, "log.json")
-		if c.Global.Reporter.File.Directory == "" {
-			logFile = filepath.Join(c.ReportDir, "engine", "log.json")
-		}
-		if content, readErr := os.ReadFile(logFile); readErr == nil {
-			if mergeErr := log.MergeReport(content); mergeErr != nil {
-				return r, fmt.Errorf("failed to restore report log for resume: %w", mergeErr)
-			}
-		} else if !stderrors.Is(readErr, os.ErrNotExist) {
-			return r, fmt.Errorf("failed to read report log for resume: %w", readErr)
-		}
 		log.Notice(fmt.Sprintf("Resume enabled; using report directory %s", c.ReportDir))
 		if cursorState.enabled {
 			if resumeStartIndex >= len(tasksList) {
@@ -315,6 +309,16 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 	_ = baseCtx // Will be used when tasks accept context
 
 	var killingError error
+	recordCheckpointFailure := func(index int, taskName string, checkpointErr error) {
+		log.Error(fmt.Sprintf("Failed to persist workflow checkpoint after task %s: %s", taskName, checkpointErr))
+		if killingError != nil {
+			return
+		}
+		killingError = fmt.Errorf("failed to persist workflow checkpoint after task %s: %w", taskName, checkpointErr)
+		if cursorErr := cursorState.recordFailure(index, taskName, killingError, todo); cursorErr != nil {
+			log.Warn(fmt.Sprintf("Failed to update workflow cursor after checkpoint failure: %s", cursorErr))
+		}
+	}
 	taskOccurrences := make(map[string]int)
 	for index, runnable := range tasksList {
 		t := runnable.task
@@ -323,16 +327,10 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 		lifecycleState := taskInvocationState(c.WorkflowName, name, index+1, taskOccurrences[name])
 		log.SetTaskContext(name, 0)
 		if c.Resume && index < resumeStartIndex {
-			if cursorState.completedState(index) == "skipped" {
-				log.Notice(fmt.Sprintf("Skipping task %s because workflow cursor recorded it as skipped", name))
-				publishTaskSkip(lifecycleState, name, "resume cursor recorded skipped")
-			} else {
-				log.Notice(fmt.Sprintf("Task %s completed successfully in 0s (restored from workflow cursor)", name))
-				restoredState := lifecycleState
-				restoredState.State = "success"
-				restoredState.Status = "success"
-				tasklifecycle.Publish(name, restoredState)
-			}
+			// The checkpoint already contains the exact action-log and lifecycle
+			// prefix. Do not synthesize another completion or skip event here.
+			log.SetTaskContext("", 0)
+			log.Info(fmt.Sprintf("Restored task %s from workflow checkpoint", name))
 			continue
 		}
 		log.Notice(fmt.Sprintf("Running task %s", name))
@@ -346,8 +344,8 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 			// skip/run_when policy.
 			publishTaskSkip(lifecycleState, name, "task control skip")
 			if killingError == nil {
-				if err := cursorState.recordExpectedSkip(index, name, "task control skip", todo); err != nil {
-					log.Warn(fmt.Sprintf("Failed to update workflow cursor after skipping task %s: %s", name, err))
+				if err := cursorState.recordExpectedSkip(index, name, "task control skip", todo, r); err != nil {
+					recordCheckpointFailure(index, name, err)
 				}
 			}
 			continue
@@ -357,8 +355,8 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 			log.Debug(fmt.Sprintf("Skipping task %s because task is set to never run", name))
 			publishTaskSkip(lifecycleState, name, "run_when=never")
 			if killingError == nil {
-				if err := cursorState.recordExpectedSkip(index, name, "run_when=never", todo); err != nil {
-					log.Warn(fmt.Sprintf("Failed to update workflow cursor after skipping task %s: %s", name, err))
+				if err := cursorState.recordExpectedSkip(index, name, "run_when=never", todo, r); err != nil {
+					recordCheckpointFailure(index, name, err)
 				}
 			}
 			continue
@@ -368,8 +366,8 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 			if killingError == nil {
 				log.Debug(fmt.Sprintf("Skipping task %s because workflow is healthy", name))
 				publishTaskSkip(lifecycleState, name, "workflow is healthy and run_when=unhealthy")
-				if err := cursorState.recordExpectedSkip(index, name, "workflow is healthy and run_when=unhealthy", todo); err != nil {
-					log.Warn(fmt.Sprintf("Failed to update workflow cursor after skipping task %s: %s", name, err))
+				if err := cursorState.recordExpectedSkip(index, name, "workflow is healthy and run_when=unhealthy", todo, r); err != nil {
+					recordCheckpointFailure(index, name, err)
 				}
 				continue
 			}
@@ -397,16 +395,16 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 		} else {
 			log.Notice(fmt.Sprintf("Task %s completed successfully in %s", t.GetName(), taskRunDuration))
 			if killingError == nil {
-				if err := cursorState.recordSuccess(index, name, todo); err != nil {
-					log.Warn(fmt.Sprintf("Failed to update workflow cursor after task %s succeeded: %s", name, err))
+				// Set global attributes before checkpointing so later resumed tasks
+				// receive the same metric labels as an uninterrupted workflow.
+				if attrProvider, ok := t.(tasks.AttributeProvider); ok {
+					attrs := attrProvider.GetAttributes(r)
+					for key, value := range attrs {
+						stats.SetGlobalAttribute(key, value)
+					}
 				}
-			}
-
-			// Set global attributes if task provides them
-			if attrProvider, ok := t.(tasks.AttributeProvider); ok {
-				attrs := attrProvider.GetAttributes(r)
-				for key, value := range attrs {
-					stats.SetGlobalAttribute(key, value)
+				if err := cursorState.recordSuccess(index, name, todo, r); err != nil {
+					recordCheckpointFailure(index, name, err)
 				}
 			}
 		}

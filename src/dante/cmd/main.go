@@ -180,7 +180,7 @@ func skillsExportDestination(cmd *cobra.Command, workspacePath *string, dest str
 func runCustomWorkflow(workspacePath *string, configFileName *string) *cobra.Command {
 	var task string
 	var workflow string
-	var resume bool
+	var resume resumeOptions
 	cmd := &cobra.Command{
 		Use:          "execute [task ...]",
 		Short:        "Run a custom workflow",
@@ -204,11 +204,29 @@ func runCustomWorkflow(workspacePath *string, configFileName *string) *cobra.Com
 	}
 	cmd.Flags().StringVarP(&task, "task", "t", "", "(Optional) a task to execute. If passed, overrides tasks in the workflow config file.")
 	cmd.Flags().StringVarP(&workflow, "workflow", "w", "", "(Optional) a workflow to execute. If passed, checks from the 'workflows' key in the workflow file. If not passed, uses the 'workflow' key.")
-	cmd.Flags().BoolVar(&resume, "resume", false, "Resume the workflow from the latest existing report directory's workflow cursor instead of creating a new report directory.")
+	addResumeFlags(cmd, &resume)
 	return cmd
 }
 
-func danteExecute(workflow string, workspacePath, configFileName, optionaltask string, taskNames []string, resume bool) error {
+type resumeOptions struct {
+	Enabled  bool
+	From     string
+	ReportID string
+}
+
+func addResumeFlags(cmd *cobra.Command, resume *resumeOptions) {
+	cmd.Flags().BoolVar(&resume.Enabled, "resume", false, "Resume the selected workflow from its recorded failed or incomplete task.")
+	cmd.Flags().StringVar(&resume.From, "resume-from", "", "Resume from a task selector such as deploy-nico-vms or deploy-nico-vms#2.")
+	cmd.Flags().StringVar(&resume.ReportID, "resume-report", "", "Resume an exact report ID instead of selecting the latest compatible incomplete run.")
+}
+
+func applyResumeOptions(workflowConfig *tasks.WorkflowConfig, resume resumeOptions) {
+	workflowConfig.ResumeFrom = strings.TrimSpace(resume.From)
+	workflowConfig.ResumeReport = strings.TrimSpace(resume.ReportID)
+	workflowConfig.Resume = resume.Enabled || workflowConfig.ResumeFrom != "" || workflowConfig.ResumeReport != ""
+}
+
+func danteExecute(workflow string, workspacePath, configFileName, optionaltask string, taskNames []string, resume resumeOptions) error {
 	if optionaltask != "" && workflow != "" {
 		return fmt.Errorf("--task cannot be combined with --workflow")
 	}
@@ -225,7 +243,7 @@ func danteExecute(workflow string, workspacePath, configFileName, optionaltask s
 	if len(taskNames) > 0 {
 		workflowConfig.Workflow = taskNames
 	}
-	workflowConfig.Resume = resume
+	applyResumeOptions(&workflowConfig, resume)
 
 	err = core.Execute(workflow, workflowConfig)
 	if err != nil {
@@ -236,7 +254,7 @@ func danteExecute(workflow string, workspacePath, configFileName, optionaltask s
 }
 
 func runDeployWorkflow(workspacePath *string, configFileName *string) *cobra.Command {
-	var resume bool
+	var resume resumeOptions
 	cmd := &cobra.Command{
 		Use:          "deploy",
 		Short:        "Run a deploy workflow based on a config file",
@@ -252,16 +270,16 @@ func runDeployWorkflow(workspacePath *string, configFileName *string) *cobra.Com
 			return danteDeploy(*workspacePath, *configFileName, resume)
 		},
 	}
-	cmd.Flags().BoolVar(&resume, "resume", false, "Resume the workflow from the latest existing report directory's workflow cursor instead of creating a new report directory.")
+	addResumeFlags(cmd, &resume)
 	return cmd
 }
 
-func danteDeploy(workspacePath, configFileName string, resume bool) error {
+func danteDeploy(workspacePath, configFileName string, resume resumeOptions) error {
 	workflowConfig, err := loadWorkspaceWorkflowConfig(workspacePath, configFileName)
 	if err != nil {
 		return err
 	}
-	workflowConfig.Resume = resume
+	applyResumeOptions(&workflowConfig, resume)
 
 	err = core.Execute("deploy", workflowConfig)
 	if err != nil {
@@ -272,7 +290,7 @@ func danteDeploy(workspacePath, configFileName string, resume bool) error {
 }
 
 func runDestroyWorkflow(workspacePath *string, configFileName *string) *cobra.Command {
-	var resume bool
+	var resume resumeOptions
 	cmd := &cobra.Command{
 		Use:          "destroy",
 		Short:        "Run a destroy workflow based on a config file",
@@ -288,16 +306,16 @@ func runDestroyWorkflow(workspacePath *string, configFileName *string) *cobra.Co
 			return danteDestroy(*workspacePath, *configFileName, resume)
 		},
 	}
-	cmd.Flags().BoolVar(&resume, "resume", false, "Resume the workflow from the latest existing report directory's workflow cursor instead of creating a new report directory.")
+	addResumeFlags(cmd, &resume)
 	return cmd
 }
 
-func danteDestroy(workspacePath, configFileName string, resume bool) error {
+func danteDestroy(workspacePath, configFileName string, resume resumeOptions) error {
 	workflowConfig, err := loadWorkspaceWorkflowConfig(workspacePath, configFileName)
 	if err != nil {
 		return err
 	}
-	workflowConfig.Resume = resume
+	applyResumeOptions(&workflowConfig, resume)
 
 	err = core.Execute("destroy", workflowConfig)
 	if err != nil {

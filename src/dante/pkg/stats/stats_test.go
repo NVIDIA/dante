@@ -525,3 +525,42 @@ func TestExportSanitizesNonFiniteValues(t *testing.T) {
 	assert.Equal(t, "gauge", metric.Type)
 	assert.Equal(t, float64(0), metric.Value)
 }
+
+func TestRestoreSnapshotMergesPersistedPrefixWithLiveMetrics(t *testing.T) {
+	ResetProvider()
+	assert.NilError(t, RestoreSnapshot(nil))
+	defer func() {
+		ResetProvider()
+		assert.NilError(t, RestoreSnapshot(nil))
+	}()
+
+	restored := []metricOutput{
+		{Name: "workflow_tasks", Type: "counter", Sum: 2, Attributes: map[string]interface{}{"result": "success"}},
+		{Name: "task_duration", Type: "histogram", Sum: 4, Count: 2, Min: 1, Max: 3, Avg: 2, Buckets: []string{"1", "+Inf"}, Counts: []uint64{1, 1}},
+		{Name: "latest_state", Type: "gauge", Value: 1},
+	}
+	raw, err := json.Marshal(restored)
+	assert.NilError(t, err)
+	assert.NilError(t, RestoreSnapshot(raw))
+
+	ctx := context.Background()
+	NewCounter("workflow_tasks").Record(ctx, 1, Attribute{Key: "result", Value: "success"})
+	NewHistogram("task_duration", WithBuckets([]float64{1})).Record(ctx, 5)
+	NewGauge("latest_state").Record(ctx, 7)
+
+	output, err := Export(ctx)
+	assert.NilError(t, err)
+	var got []metricOutput
+	assert.NilError(t, json.Unmarshal([]byte(output), &got))
+	byName := map[string]metricOutput{}
+	for _, metric := range got {
+		byName[metric.Name] = metric
+	}
+	assert.Equal(t, byName["workflow_tasks"].Sum, float64(3))
+	assert.Equal(t, byName["task_duration"].Sum, float64(9))
+	assert.Equal(t, byName["task_duration"].Count, uint64(3))
+	assert.Equal(t, byName["task_duration"].Min, float64(1))
+	assert.Equal(t, byName["task_duration"].Max, float64(5))
+	assert.Equal(t, byName["task_duration"].Avg, float64(3))
+	assert.Equal(t, byName["latest_state"].Value, float64(7))
+}

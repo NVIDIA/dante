@@ -462,6 +462,29 @@ docker run --rm -it \
   --workflow deploy-nico-microk8s
 ```
 
+If that workflow fails or is interrupted, keep the same workspace and resume
+the latest compatible incomplete run. DANTE restores the successful boundary
+checkpoint and keeps the original report ID:
+
+```bash
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
+  --config dante-deploy-nico-microk8s.yaml \
+  --workflow deploy-nico-microk8s \
+  --resume
+```
+
+Use `--resume-report <run-id> --resume-from deploy-nico-vms` to select an exact
+report and rewind to that task. Repeated task names use a one-based occurrence,
+for example `deploy-nico-vms#2`. DANTE restores prior task results and history;
+the selected NICo task is responsible for safely repeating any work it already
+performed.
+
 For a local DANTE dry run, use a validation copy of the selected config and put
 the dry-run settings in that YAML:
 

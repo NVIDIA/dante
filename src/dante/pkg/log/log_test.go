@@ -69,6 +69,31 @@ func TestMergeReportRestoresPersistedEntriesBeforeCurrentEntries(t *testing.T) {
 	assert.Assert(t, messages["current process initialized task"])
 }
 
+func TestReplaceReportDiscardsCurrentEntries(t *testing.T) {
+	resetActionLogsForTest()
+	defer resetActionLogsForTest()
+
+	SetTaskContext("failed-task", 1)
+	Error("failed attempt must be discarded")
+	persisted := []byte(`{
+	  "successful-task": {
+	    "started_at": "2026-08-26T12:00:00Z",
+	    "action_log": {"run": [{"level":"NOTICE","message":"durable success","timestamp":"2026-08-26T12:00:01Z"}]},
+	    "links": []
+	  }
+	}`)
+
+	assert.NilError(t, ReplaceReport(persisted))
+	var report map[string]TaskLog
+	assert.NilError(t, json.Unmarshal([]byte(GetReport()), &report))
+	_, failedExists := report["failed-task"]
+	assert.Assert(t, !failedExists)
+	assert.Equal(t, report["successful-task"].ActionLog["run"][0].Message, "durable success")
+	task, attempt := GetTaskContext()
+	assert.Equal(t, task, "")
+	assert.Equal(t, attempt, 0)
+}
+
 func nestedFunc1() {
 	Info("message from nested func 1")
 	nestedFunc2()

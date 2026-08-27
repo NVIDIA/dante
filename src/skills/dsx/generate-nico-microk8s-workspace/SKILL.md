@@ -34,6 +34,20 @@ Remove superseded NICo workflow YAML names only when creating a fresh workspace
 or when the user has authorized normalization. Do not create `dante.yaml`,
 `dante-deploy-only.yaml`, reinstall-only YAML, or backup YAML files.
 
+## Resume guidance
+
+Generated README files must explain both supported recovery paths:
+
+- `--resume` selects the latest compatible failed or incomplete run for the
+  same workflow and restarts its recorded task.
+- `--resume-report <run-id> --resume-from <task>[#occurrence]` selects an exact
+  report boundary and reruns that task from its beginning.
+
+Do not add resume fields or duplicate checkpoint configuration in the workspace
+YAML. Boundary checkpointing is owned by the DANTE workflow engine. State that
+the ordered task list must remain compatible, corrected task configuration is
+allowed, and each task remains responsible for idempotency when rerun.
+
 ## Generation procedure
 
 1. Resolve the target workspace, logical workspace name, and Dante checkout to
@@ -65,7 +79,8 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    `serve-nico-openapi` workflow, its DANTE-owned remote container name, and
    distinct DANTE-private backend SSH-forward ports. The README must include complete
    manual commands for deploy, standalone OpenAPI serve, standalone OpenAPI
-   destroy, full destroy, and the combined deploy-and-destroy workflow.
+   destroy, full destroy, the combined deploy-and-destroy workflow, automatic
+   resume, and exact report/task rewind.
 3. If the skill is exported outside the Dante checkout, pass the checkout root
    through `--dante-repo` so the script can locate the canonical templates.
 4. Use `--force` only when the user has authorized replacing the generated YAML

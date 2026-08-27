@@ -181,6 +181,54 @@ docker run --rm -it \
   --workflow deploy-and-destroy-nico-microk8s
 ```
 
+## Resume an interrupted workflow
+
+DANTE writes an atomic checkpoint before the first task and after every
+successful or intentionally skipped task. Resume keeps the original report ID,
+restores the successful `WorkflowResults`, action-log, lifecycle, and metrics
+prefix, and reruns the selected task from its beginning. The earlier failed
+attempt is not retained in the final report history.
+
+Resume the latest compatible failed or interrupted deploy run at the task
+recorded in its `workflow-cursor.json`:
+
+```bash
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
+  --config dante-deploy-nico-microk8s.yaml \
+  --workflow deploy-nico-microk8s \
+  --resume
+```
+
+For deterministic selection or an intentional rewind, provide the original
+report ID and the task to rerun. If a task name occurs more than once, append
+its one-based occurrence, such as `deploy-nico-vms#2`:
+
+```bash
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
+  --config dante-deploy-nico-microk8s.yaml \
+  --workflow deploy-nico-microk8s \
+  --resume-report <run-id> \
+  --resume-from deploy-nico-vms
+```
+
+The ordered workflow task list must remain compatible, but task configuration
+can be corrected between attempts. Each NICo task remains responsible for
+being safe and idempotent when rerun. To resume a completed report without
+rerunning tasks, select it with `--resume-report <run-id>` and omit
+`--resume-from`.
+
 Run these commands from the root of either generated NICo workspace. Each run
 uses the same `dante-local-run` container name; `--rm` releases the name when
 the command exits. The selected YAML owns execution mode, Visualizer settings,
@@ -278,6 +326,11 @@ uses `YYYY-MM-DD_HH-MM-SS-<16 lowercase letters or digits>`, for example
 to it. DANTE engine logs, task output, diagnostics, and analysis remain under
 that directory. The canonical NICo workflows disable the redundant dry-run
 `dante-actions.jsonl` artifact in DANTE configuration.
+
+Resumable runs also contain `workflow-cursor.json` and boundary snapshots under
+`checkpoints/000000.json`, `checkpoints/000001.json`, and subsequent invocation
+indexes. These files belong to the report and must remain together when a run
+is archived or copied.
 
 The final `analyze-nico-run` step also captures detailed remote evidence under
 `reports/<run-id>/analysis/system/`. Host facts, Docker state, NVIDIA GPU

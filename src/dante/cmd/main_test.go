@@ -5,8 +5,10 @@ package cmd
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/nvidia/dante/src/dante/tasks"
 	"github.com/spf13/cobra"
 	"gotest.tools/v3/assert"
 )
@@ -102,4 +104,18 @@ func TestSkillsExportDestinationUsesWorkspaceSkillsDirectory(t *testing.T) {
 
 	assert.NilError(t, err)
 	assert.Equal(t, filepath.Join("/out/workspace", "skills"), got)
+}
+
+func TestApplyResumeOptionsSelectorsImplyResume(t *testing.T) {
+	for _, options := range []resumeOptions{
+		{Enabled: true},
+		{From: " deploy-nico-vms#2 "},
+		{ReportID: " 2026-08-26_12-00-00-abcdefghijklmnop "},
+	} {
+		config := tasks.WorkflowConfig{}
+		applyResumeOptions(&config, options)
+		assert.Assert(t, config.Resume)
+		assert.Equal(t, config.ResumeFrom, strings.TrimSpace(options.From))
+		assert.Equal(t, config.ResumeReport, strings.TrimSpace(options.ReportID))
+	}
 }

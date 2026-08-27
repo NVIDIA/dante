@@ -4,18 +4,29 @@
 package core
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/stats"
+	tasklifecycle "github.com/nvidia/dante/src/dante/pkg/task_lifecycle"
 	"github.com/nvidia/dante/src/dante/tasks"
 )
 
-const workflowCursorFileName = "workflow-cursor.json"
+const (
+	workflowCursorFileName          = "workflow-cursor.json"
+	workflowCursorSchemaVersion     = 2
+	workflowCheckpointSchemaVersion = 1
+	workflowCheckpointsDirectory    = "checkpoints"
+)
 
 type workflowCursor struct {
 	SchemaVersion       int      `json:"schema_version"`
@@ -38,9 +49,24 @@ type workflowCursor struct {
 }
 
 type workflowCursorState struct {
-	enabled bool
-	path    string
-	cursor  workflowCursor
+	enabled  bool
+	path     string
+	cursor   workflowCursor
+	restored *workflowCheckpoint
+}
+
+type workflowCheckpoint struct {
+	SchemaVersion    int                   `json:"schema_version"`
+	Workflow         string                `json:"workflow"`
+	WorkflowHash     string                `json:"workflow_hash"`
+	ReportID         string                `json:"report_id"`
+	NextTaskIndex    int                   `json:"next_task_index"`
+	Results          tasks.WorkflowResults `json:"results"`
+	ActionLog        json.RawMessage       `json:"action_log"`
+	LifecycleEvents  []tasklifecycle.Event `json:"lifecycle_events"`
+	Metrics          json.RawMessage       `json:"metrics"`
+	GlobalAttributes map[string]string     `json:"global_attributes,omitempty"`
+	CreatedAt        string                `json:"created_at"`
 }
 
 func prepareWorkflowCursor(conf tasks.WorkflowConfig, workflow string, todo []tasks.TaskInvocation) (workflowCursorState, error) {
@@ -55,6 +81,11 @@ func prepareWorkflowCursor(conf tasks.WorkflowConfig, workflow string, todo []ta
 	}
 
 	cursor := newWorkflowCursor(workflow, hash, conf.ReportDir, todo)
+	state := workflowCursorState{
+		enabled: true,
+		path:    path,
+		cursor:  cursor,
+	}
 	if conf.Resume {
 		loaded, err := readWorkflowCursor(path)
 		if err != nil {
@@ -66,40 +97,40 @@ func prepareWorkflowCursor(conf tasks.WorkflowConfig, workflow string, todo []ta
 		if loaded.WorkflowHash != hash {
 			return workflowCursorState{}, fmt.Errorf("resume cursor does not match the current workflow task list; rerun without --resume to start a new report")
 		}
-		cursor = loaded
-		loadedStatus := cursor.Status
-		cursor.ReportDir = conf.ReportDir
-		cursor.Status = "running"
-		cursor.UpdatedAt = nowCursorTime()
-		if loadedStatus == "completed" {
-			cursor.NextTaskIndex = len(todo)
-		}
-		if cursor.NextTaskIndex < 0 {
-			cursor.NextTaskIndex = 0
-		}
-		if cursor.NextTaskIndex > len(todo) {
-			cursor.NextTaskIndex = len(todo)
-		}
-		cursor.ensureTaskCompletions(len(todo))
-		for index := 0; index < cursor.NextTaskIndex; index++ {
-			if cursor.TaskCompletions[index] == "" {
-				cursor.TaskCompletions[index] = "success"
+		resumeIndex := loaded.NextTaskIndex
+		if strings.TrimSpace(conf.ResumeFrom) != "" {
+			resumeIndex, err = resolveTaskSelector(todo, conf.ResumeFrom)
+			if err != nil {
+				return workflowCursorState{}, err
 			}
+		} else if loaded.Status == "completed" {
+			resumeIndex = len(todo)
 		}
-		cursor.NextTask = taskNameAt(todo, cursor.NextTaskIndex)
+		if resumeIndex < 0 || resumeIndex > len(todo) {
+			return workflowCursorState{}, fmt.Errorf("resume checkpoint task index %d is outside workflow bounds 0..%d", resumeIndex, len(todo))
+		}
+		checkpoint, err := readWorkflowCheckpoint(conf.ReportDir, resumeIndex)
+		if err != nil {
+			return workflowCursorState{}, err
+		}
+		if err := validateWorkflowCheckpoint(checkpoint, workflow, hash, conf.ReportDir, resumeIndex); err != nil {
+			return workflowCursorState{}, err
+		}
+		cursor = rewindWorkflowCursor(loaded, conf.ReportDir, todo, resumeIndex)
+		state.cursor = cursor
+		state.restored = &checkpoint
+		return state, state.write()
 	}
 
-	state := workflowCursorState{
-		enabled: true,
-		path:    path,
-		cursor:  cursor,
+	if err := state.writeCheckpoint(0, tasks.WorkflowResults{}); err != nil {
+		return workflowCursorState{}, err
 	}
 	return state, state.write()
 }
 
 func newWorkflowCursor(workflow, hash, reportDir string, todo []tasks.TaskInvocation) workflowCursor {
 	return workflowCursor{
-		SchemaVersion:       1,
+		SchemaVersion:       workflowCursorSchemaVersion,
 		Workflow:            workflow,
 		WorkflowHash:        hash,
 		ReportDir:           reportDir,
@@ -126,7 +157,7 @@ func readWorkflowCursor(path string) (workflowCursor, error) {
 	if err := json.Unmarshal(raw, &cursor); err != nil {
 		return workflowCursor{}, fmt.Errorf("failed to parse workflow cursor %s: %w", path, err)
 	}
-	if cursor.SchemaVersion != 1 {
+	if cursor.SchemaVersion != workflowCursorSchemaVersion {
 		return workflowCursor{}, fmt.Errorf("unsupported workflow cursor schema version %d in %s", cursor.SchemaVersion, path)
 	}
 	return cursor, nil
@@ -134,11 +165,14 @@ func readWorkflowCursor(path string) (workflowCursor, error) {
 
 func workflowInvocationHash(workflow string, todo []tasks.TaskInvocation) (string, error) {
 	payload := struct {
-		Workflow string                 `json:"workflow"`
-		Tasks    []tasks.TaskInvocation `json:"tasks"`
+		Workflow string   `json:"workflow"`
+		Tasks    []string `json:"tasks"`
 	}{
 		Workflow: workflow,
-		Tasks:    todo,
+		Tasks:    make([]string, 0, len(todo)),
+	}
+	for _, invocation := range todo {
+		payload.Tasks = append(payload.Tasks, invocation.Name)
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -158,9 +192,12 @@ func (s *workflowCursorState) resumeStartIndex() int {
 	return s.cursor.NextTaskIndex
 }
 
-func (s *workflowCursorState) recordSuccess(index int, taskName string, todo []tasks.TaskInvocation) error {
+func (s *workflowCursorState) recordSuccess(index int, taskName string, todo []tasks.TaskInvocation, results tasks.WorkflowResults) error {
 	if !s.enabled {
 		return nil
+	}
+	if err := s.writeCheckpoint(index+1, results); err != nil {
+		return err
 	}
 	s.cursor.Status = "running"
 	s.cursor.LastSuccessfulIndex = index
@@ -179,9 +216,12 @@ func (s *workflowCursorState) recordSuccess(index int, taskName string, todo []t
 	return s.write()
 }
 
-func (s *workflowCursorState) recordExpectedSkip(index int, taskName, reason string, todo []tasks.TaskInvocation) error {
+func (s *workflowCursorState) recordExpectedSkip(index int, taskName, reason string, todo []tasks.TaskInvocation, results tasks.WorkflowResults) error {
 	if !s.enabled {
 		return nil
+	}
+	if err := s.writeCheckpoint(index+1, results); err != nil {
+		return err
 	}
 	s.cursor.Status = "running"
 	s.cursor.LastCompletedIndex = index
@@ -193,13 +233,6 @@ func (s *workflowCursorState) recordExpectedSkip(index int, taskName, reason str
 	s.cursor.NextTask = taskNameAt(todo, s.cursor.NextTaskIndex)
 	s.cursor.UpdatedAt = nowCursorTime()
 	return s.write()
-}
-
-func (s *workflowCursorState) completedState(index int) string {
-	if !s.enabled || index < 0 || index >= len(s.cursor.TaskCompletions) {
-		return ""
-	}
-	return s.cursor.TaskCompletions[index]
 }
 
 func (c *workflowCursor) ensureTaskCompletions(taskCount int) {
@@ -237,6 +270,174 @@ func (s *workflowCursorState) recordCompleted(todo []tasks.TaskInvocation) error
 	s.cursor.NextTask = ""
 	s.cursor.UpdatedAt = nowCursorTime()
 	return s.write()
+}
+
+func (s *workflowCursorState) restore() (tasks.WorkflowResults, error) {
+	if s.restored == nil {
+		if err := stats.RestoreSnapshot(nil); err != nil {
+			return tasks.WorkflowResults{}, err
+		}
+		return tasks.WorkflowResults{}, nil
+	}
+	checkpoint := s.restored
+	if err := log.ReplaceReport(checkpoint.ActionLog); err != nil {
+		return tasks.WorkflowResults{}, err
+	}
+	tasklifecycle.Restore(checkpoint.LifecycleEvents)
+	if err := stats.RestoreSnapshot(checkpoint.Metrics); err != nil {
+		return tasks.WorkflowResults{}, err
+	}
+	stats.RestoreGlobalAttributes(checkpoint.GlobalAttributes)
+	return checkpoint.Results, nil
+}
+
+func (s *workflowCursorState) writeCheckpoint(nextTaskIndex int, results tasks.WorkflowResults) error {
+	if !s.enabled {
+		return nil
+	}
+	metrics, err := stats.Export(context.Background())
+	if err != nil {
+		return fmt.Errorf("failed to snapshot workflow metrics at task boundary %d: %w", nextTaskIndex, err)
+	}
+	checkpoint := workflowCheckpoint{
+		SchemaVersion:    workflowCheckpointSchemaVersion,
+		Workflow:         s.cursor.Workflow,
+		WorkflowHash:     s.cursor.WorkflowHash,
+		ReportID:         filepath.Base(s.cursor.ReportDir),
+		NextTaskIndex:    nextTaskIndex,
+		Results:          results,
+		ActionLog:        json.RawMessage(log.GetReport()),
+		LifecycleEvents:  tasklifecycle.Snapshot(),
+		Metrics:          json.RawMessage(metrics),
+		GlobalAttributes: stats.SnapshotGlobalAttributes(),
+		CreatedAt:        nowCursorTime(),
+	}
+	raw, err := json.MarshalIndent(checkpoint, "", "  ")
+	if err != nil {
+		return fmt.Errorf("failed to marshal workflow checkpoint %d: %w", nextTaskIndex, err)
+	}
+	directory := filepath.Join(s.cursor.ReportDir, workflowCheckpointsDirectory)
+	if err := os.MkdirAll(directory, 0755); err != nil {
+		return fmt.Errorf("failed to create workflow checkpoints directory: %w", err)
+	}
+	path := workflowCheckpointPath(s.cursor.ReportDir, nextTaskIndex)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(raw, '\n'), 0644); err != nil {
+		return fmt.Errorf("failed to write workflow checkpoint temp file: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("failed to replace workflow checkpoint file: %w", err)
+	}
+	return nil
+}
+
+func readWorkflowCheckpoint(reportDir string, nextTaskIndex int) (workflowCheckpoint, error) {
+	path := workflowCheckpointPath(reportDir, nextTaskIndex)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return workflowCheckpoint{}, fmt.Errorf("resume checkpoint does not exist for task boundary %d: %s", nextTaskIndex, path)
+		}
+		return workflowCheckpoint{}, fmt.Errorf("failed to read resume checkpoint %s: %w", path, err)
+	}
+	var checkpoint workflowCheckpoint
+	if err := json.Unmarshal(raw, &checkpoint); err != nil {
+		return workflowCheckpoint{}, fmt.Errorf("failed to parse resume checkpoint %s: %w", path, err)
+	}
+	return checkpoint, nil
+}
+
+func validateWorkflowCheckpoint(checkpoint workflowCheckpoint, workflow, hash, reportDir string, nextTaskIndex int) error {
+	if checkpoint.SchemaVersion != workflowCheckpointSchemaVersion {
+		return fmt.Errorf("unsupported workflow checkpoint schema version %d", checkpoint.SchemaVersion)
+	}
+	if checkpoint.Workflow != workflow {
+		return fmt.Errorf("resume checkpoint workflow mismatch: checkpoint has %q, requested %q", checkpoint.Workflow, workflow)
+	}
+	if checkpoint.WorkflowHash != hash {
+		return fmt.Errorf("resume checkpoint does not match the current workflow task list")
+	}
+	if checkpoint.ReportID != filepath.Base(reportDir) {
+		return fmt.Errorf("resume checkpoint report mismatch: checkpoint has %q, selected report is %q", checkpoint.ReportID, filepath.Base(reportDir))
+	}
+	if checkpoint.NextTaskIndex != nextTaskIndex {
+		return fmt.Errorf("resume checkpoint boundary mismatch: checkpoint has %d, selected boundary is %d", checkpoint.NextTaskIndex, nextTaskIndex)
+	}
+	if len(checkpoint.ActionLog) == 0 || len(checkpoint.Metrics) == 0 {
+		return fmt.Errorf("resume checkpoint %d is incomplete", nextTaskIndex)
+	}
+	return nil
+}
+
+func workflowCheckpointPath(reportDir string, nextTaskIndex int) string {
+	return filepath.Join(reportDir, workflowCheckpointsDirectory, fmt.Sprintf("%06d.json", nextTaskIndex))
+}
+
+func resolveTaskSelector(todo []tasks.TaskInvocation, selector string) (int, error) {
+	selector = strings.TrimSpace(selector)
+	if selector == "" {
+		return 0, fmt.Errorf("resume task selector cannot be empty")
+	}
+	name := selector
+	occurrence := 0
+	if separator := strings.LastIndex(selector, "#"); separator >= 0 {
+		name = strings.TrimSpace(selector[:separator])
+		parsed, err := strconv.Atoi(strings.TrimSpace(selector[separator+1:]))
+		if err != nil || parsed < 1 {
+			return 0, fmt.Errorf("invalid resume task selector %q; occurrence must be a positive integer", selector)
+		}
+		occurrence = parsed
+	}
+	matches := make([]int, 0, 1)
+	for index, invocation := range todo {
+		if invocation.Name == name {
+			matches = append(matches, index)
+		}
+	}
+	if len(matches) == 0 {
+		return 0, fmt.Errorf("resume task %q is not present in the workflow", name)
+	}
+	if occurrence == 0 {
+		if len(matches) > 1 {
+			return 0, fmt.Errorf("resume task %q occurs %d times; select an occurrence such as %s#2", name, len(matches), name)
+		}
+		return matches[0], nil
+	}
+	if occurrence > len(matches) {
+		return 0, fmt.Errorf("resume task selector %q requests occurrence %d but the workflow contains %d", selector, occurrence, len(matches))
+	}
+	return matches[occurrence-1], nil
+}
+
+func rewindWorkflowCursor(cursor workflowCursor, reportDir string, todo []tasks.TaskInvocation, resumeIndex int) workflowCursor {
+	cursor.ReportDir = reportDir
+	cursor.Status = "running"
+	cursor.FailedIndex = -1
+	cursor.FailedTask = ""
+	cursor.FailedError = ""
+	cursor.NextTaskIndex = resumeIndex
+	cursor.NextTask = taskNameAt(todo, resumeIndex)
+	cursor.ensureTaskCompletions(len(todo))
+	for index := resumeIndex; index < len(cursor.TaskCompletions); index++ {
+		cursor.TaskCompletions[index] = ""
+	}
+	cursor.LastCompletedIndex = resumeIndex - 1
+	cursor.LastCompletedTask = taskNameAt(todo, cursor.LastCompletedIndex)
+	cursor.LastCompletion = ""
+	if cursor.LastCompletedIndex >= 0 {
+		cursor.LastCompletion = cursor.TaskCompletions[cursor.LastCompletedIndex]
+	}
+	cursor.LastSuccessfulIndex = -1
+	cursor.LastSuccessfulTask = ""
+	for index := resumeIndex - 1; index >= 0; index-- {
+		if cursor.TaskCompletions[index] == "success" {
+			cursor.LastSuccessfulIndex = index
+			cursor.LastSuccessfulTask = taskNameAt(todo, index)
+			break
+		}
+	}
+	cursor.UpdatedAt = nowCursorTime()
+	return cursor
 }
 
 func (s *workflowCursorState) write() error {

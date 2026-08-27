@@ -84,10 +84,10 @@ class GenerateWorkspaceTest(unittest.TestCase):
             )
 
             readme = (output / "README.md").read_text()
-            self.assertEqual(readme.count("--name dante-local-run-nico-workspace-2 \\"), 6)
+            self.assertEqual(readme.count("--name dante-local-run-nico-workspace-2 \\"), 8)
             self.assertNotIn("--name dante-local-run \\", readme)
             self.assertNotIn("DANTE_GLOBAL_BLOCKONEXIT", readme)
-            self.assertEqual(readme.count("127.0.0.1:8889:8889"), 6)
+            self.assertEqual(readme.count("127.0.0.1:8889:8889"), 8)
             self.assertNotIn("127.0.0.1:8888", readme)
             self.assertNotIn("127.0.0.1:8092:8092", readme)
             self.assertIn("http://127.0.0.1:8889/proxy/nico-openapi/", readme)
@@ -105,6 +105,10 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("nico/machine-a-tron", readme)
             self.assertIn("fixed platform `linux/amd64`", readme)
             self.assertIn("12-VM NICo managed-host lab", readme)
+            self.assertIn("--resume\n", readme)
+            self.assertIn("--resume-report <run-id> \\", readme)
+            self.assertIn("--resume-from deploy-nico-vms", readme)
+            self.assertIn("checkpoints/000000.json", readme)
 
             self.assertEqual(
                 sorted(path.name for path in output.glob("*.yaml")),

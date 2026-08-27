@@ -673,17 +673,37 @@ dante execute --workspace ./workspaces/my-workspace --workflow my-workflow
 # Execute a workflow from a provider-plus-agent config in the same workspace
 dante execute --workspace ./workspaces/my-workspace --config dante-vllm-nemoclaw.yaml --workflow deploy-nemoclaw-with-vllm
 
-# Resume the latest NemoClaw workflow run from its report cursor
+# Resume the latest compatible failed or interrupted run
 dante execute --workspace ./workspaces/nemoclaw-workspace --config dante-ollama-nemoclaw.yaml --workflow deploy-nemoclaw-with-ollama --resume
+
+# Rerun a selected task and everything after it in an exact report
+dante execute --workspace ./workspaces/nemoclaw-workspace --config dante-ollama-nemoclaw.yaml --workflow deploy-nemoclaw-with-ollama --resume-report <run-id> --resume-from deploy-nemoclaw
 ```
 
-By default, NemoClaw workflow runs create a new report directory. Passing
-`--resume` reuses the latest existing `reports/<run-id>/` directory in the
-workspace and resumes from its `workflow-cursor.json` state. The cursor records
-the last completed task index, the failed task index when a task fails, and the
-next task index to run. Resumed runs restore the existing action log and record
-terminal lifecycle states for tasks already passed by the cursor, so completed
-tasks do not appear pending in the report visualizer.
+By default, workflow runs create a new report directory. `--resume` selects the
+latest failed or incomplete report for the same named workflow and continues at
+the task recorded in `workflow-cursor.json`. Use `--resume-report <run-id>` to
+select an exact report. Use `--resume-from <task>` to rewind to the checkpoint
+immediately before a task; when a name is repeated, select an occurrence such
+as `deploy-nemoclaw#2`.
+
+Dante writes an atomic boundary checkpoint before the first task and after
+every successful or intentionally skipped task. Each checkpoint contains the
+workflow results, successful action-log prefix, lifecycle events, metrics, and
+the next task index. Resume restores that prefix into the same report ID,
+reruns the selected task from its beginning, and regenerates the same report
+artifacts. The earlier failed attempt and anything after the selected boundary
+are not retained in the final history. Task names and order must still match;
+task configuration can be corrected between attempts. Tasks remain responsible
+for being safe and idempotent when rerun.
+
+Only serializable workflow results survive a process restart. If a task returns
+an in-process handle such as a running proxy object, resume from the task that
+creates that handle so it can reestablish the process-local resource.
+
+Resuming a completed report without `--resume-from` is a no-op. Automatic
+selection excludes completed reports, so select one explicitly with
+`--resume-report <run-id>` when reopening an existing completed run.
 
 The standalone `dante visualize` command serves existing reports without
 creating another run directory. Its workspace report selector orders canonical
@@ -714,8 +734,8 @@ reports/<run-id>/analysis/
 }
 ```
 
-Relaunch Dante against the same workspace with `--resume`, then open the
-Visualizer `Analysis` tab. The visualizer only serves files below
+Relaunch Dante against the same workspace with `--resume-report <run-id>`, then
+open the Visualizer `Analysis` tab. The visualizer only serves files below
 `reports/<run-id>/analysis/` and only allows `.html`, `.json`, `.md`, and `.txt`
 artifacts.
 

@@ -1080,12 +1080,17 @@ run_dante dante-vllm-nemohermes.yaml destroy-nemohermes-with-vllm
 ```
 
 To resume the latest failed or interrupted workflow after fixing the issue,
-rerun the same provider config and workflow with `--resume`. Dante reuses the
-latest `reports/<run-id>/` directory and its `workflow-cursor.json`:
+rerun the same provider config and workflow with `--resume`. Dante selects the
+latest compatible incomplete `reports/<run-id>/` directory and restores the
+successful boundary checkpoint before the recorded task:
 
 ```bash
 run_dante dante-ollama-nemoclaw.yaml deploy-nemoclaw-with-ollama --resume
 ```
+
+Use `--resume-report <run-id>` for exact selection and `--resume-from
+<task>[#occurrence]` to rewind. The selected task runs again from its beginning,
+so it must be idempotent.
 
 For one-off custom task ordering, use `run_dante_exec` and pass the task
 sequence directly instead of adding another named workflow:
