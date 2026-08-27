@@ -53,7 +53,7 @@ on:
           - isaac-sim-6-slim-kit
           - nemoclaw_scheduled
       workflow:
-        description: "Workflow declared in the config, e.g. deploy-nico-microk8s-spark."
+        description: "Workflow declared in the config, e.g. deploy-nico-microk8s."
         type: string
         required: true
       config:

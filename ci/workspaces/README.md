@@ -23,6 +23,10 @@ in one workflow, dry-run validation catches configs and workflows that no
 snapshot covers. The third is not a check but a tool, and is manual-dispatch
 only.
 
+Deploying real hardware is a fourth workflow that deliberately does *not* read
+this directory, because nothing committed here is deployable. See
+[Deploying a real NICo lab](#deploying-a-real-nico-lab).
+
 The three share [`ci/lib/dante-workspaces.sh`](../lib/dante-workspaces.sh),
 which owns the definition of a workspace, the workflow-name parser, and the Go
 build. That parser under-reports rather than fails when it is wrong, so it is
@@ -169,16 +173,19 @@ It differs from the validation path in three further ways, all deliberate:
   are ephemeral. Treat it as best-effort: a hard runner failure defeats any
   in-job cleanup.
 
-### What is not ready yet
+### Real deploys live outside this directory
 
-No workspace committed here is currently deployable, and that is policy rather
-than oversight. Hosts are non-routable (`nico-host.invalid`) or loopback, SSH
-keys are `REPLACE_WITH_SSH_PUBLIC_KEY` placeholders, and the NemoClaw skill
-requires checked-in `ci/workspaces` configs to stay at `dry-run` while real runs
-happen in host-local workspaces under `$HOME`. The repository also has no secrets
-configured. So the workflows that do reach `standard` will attempt real work and
-then fail on a placeholder. `Dante Run` is the mechanism; a deployable workspace
-and its secrets are still to come.
+No workspace committed here is deployable, and that is policy rather than
+oversight. Hosts are non-routable (`nico-host.invalid`) or loopback, SSH keys are
+`REPLACE_WITH_SSH_PUBLIC_KEY` placeholders, and the NemoClaw skill requires
+checked-in `ci/workspaces` configs to stay at `dry-run` while real runs happen in
+host-local workspaces under `$HOME`. So a workflow here that does reach
+`standard` will attempt real work and then fail on a placeholder.
+
+A real NICo deploy therefore uses a different workflow,
+[`Dante DSX NICo`](../../.github/workflows/dante-dsx-nico.yml), which does not
+read this directory at all. See
+[Deploying a real NICo lab](#deploying-a-real-nico-lab).
 
 ### Keeping the dropdown current
 
@@ -187,6 +194,127 @@ only populate from a static list, so adding a workspace means adding a line to
 the `options:` block in `dante-run.yml`. `Dante Validate Workspaces` fails if
 that list and this directory disagree, so the drift surfaces as a failed check
 rather than a workspace you cannot select.
+
+## Deploying a real NICo lab
+
+[`Dante DSX NICo`](../../.github/workflows/dante-dsx-nico.yml) is the one
+workflow in this repository that mutates real hardware. It runs
+[`ci/run-dsx-nico.sh`](../run-dsx-nico.sh), which generates a workspace from the
+canonical templates in [`docs/examples/dsx`](../../docs/examples/dsx) at dispatch
+time and executes it. Locally:
+
+```bash
+# Rehearse the whole path without touching the target
+SSH_USER=me SSH_PASSWORD=... ./ci/run-dsx-nico.sh \
+  --target-host spark-1 --remote-user me \
+  --repository https://github.com/NVIDIA/infra-controller.git --revision main \
+  --exec-mode dry-run
+
+# Deploy, then destroy, for real
+SSH_USER=me SSH_PASSWORD=... ./ci/run-dsx-nico.sh \
+  --target-host spark-1 --remote-user me \
+  --repository https://github.com/NVIDIA/infra-controller.git --revision main
+```
+
+Generating rather than committing the workspace buys two things. The committed
+fixtures stay `dry-run`, so the policy above is not weakened to get a real
+deploy; and the run uses the canonical task graph, which includes the 12-VM
+lifecycle (`install-nico-vm-prereqs`, `deploy-nico-vms`) that `dsx/` omits.
+
+The cost is that none of it lives under `ci/workspaces`, so neither the matrix
+nor the snapshot suite covers it. The `dsx-nico (generated)` job in
+`Dante Validate Workspaces` closes that gap: it generates the workspace and
+dry-runs all three workflows on every pull request, so a change to the generator
+or to `docs/examples/dsx` fails there rather than at the start of a real deploy.
+
+### Prerequisites
+
+Three things must be true, and none of them can be checked from inside the
+workflow:
+
+- **The runner must reach the Spark over SSH.** Dante runs on the runner and
+  drives the target remotely, so this is the binding constraint rather than a
+  detail. GitHub-hosted runners are on the public internet and the shared
+  `linux-amd64-cpu4` fleet is in NVIDIA's AWS account, so neither reaches a lab
+  host without network plumbing; expect to need a self-hosted runner on the lab
+  network. `runner` is a required input with no default, because a label that
+  cannot serve the job [queues indefinitely rather than
+  failing](#finding-a-valid-label).
+- **`SSH_USER` and `SSH_PASSWORD` repository secrets must exist.** The canonical
+  templates leave `ssh.user` and `ssh.password` empty in YAML and take both from
+  the environment. Without `SSH_USER`, Dante falls back to the `ssh.user` default
+  `horde`, so the script refuses to start when either is empty. This repository
+  has no secrets configured yet, which is the remaining gap before a first real
+  run. `NICO_SUDO_PASSWORD`, `NICO_VM_SUDO_PASSWORD`,
+  `NICO_LIFECYCLE_CLIENT_SECRET`, `REGISTRY_PULL_USERNAME`, and
+  `REGISTRY_PULL_SECRET` are optional; the sudo passwords fall back to
+  `ssh.password`.
+- **The Spark must be dedicated, roomy, and online.** One Dante-owned MicroK8s
+  cluster per host (the canonical runbook forbids two workspaces against one
+  target, which is why `concurrency` is keyed to `target_host`), at least 150 GB
+  free for `validate-nico-build-host`, and outbound access to GitHub, Docker Hub,
+  and nvcr.io for the build that runs there.
+
+### Timeouts
+
+`build-nico-images` alone allows eight hours (`timeout_seconds: 28800`), and a
+GitHub-hosted runner terminates any job at six. That is a second, independent
+reason a real run needs a self-hosted runner. The `timeout_minutes` input
+defaults to 600.
+
+### Teardown and artifacts
+
+`destroy_on_failure` runs `destroy-nico-microk8s` when a deploy fails or is
+cancelled. It reuses the workspace the deploy generated rather than regenerating
+it, which matters because regenerating would re-resolve `--revision` through
+`git ls-remote`; if the branch moved during a long deploy, the destroy would
+target different image tags than the ones deployed and leave the old images
+behind. Every `destroy-nico-*` task is `run_when: always`, so teardown still
+makes progress after a deploy that failed partway through.
+
+`reports/` is uploaded as a job artifact **except** `reports/*/kubeconfig/`,
+which `export-nico-kubeconfig` fills with MicroK8s admin credentials.
+
+### No GPU is involved
+
+Worth stating plainly, because the target is a DGX: nothing here needs a GPU. No
+DSX task references CUDA or `nvidia-smi`, and `validate-nico-build-host` checks
+only Linux, `git`/`make`/`docker`, and free disk. Machine-a-Tron *simulates*
+managed hosts and the VM fleet is QEMU, so the whole stack is control plane. The
+shared GPU runner groups (`nv-gpu-amd64-h100-1gpu`, `nv-gpu-amd64-a100-1gpu`)
+therefore buy nothing over `nv-cpu-general` for this workflow: the runner only
+has to be a Go toolchain plus an SSH client, which `linux-amd64-cpu4` already is.
+
+### Trying it without a Spark
+
+`self_target` makes the runner its own target over loopback SSH. It exists so the
+deploy and destroy can be exercised for real before any Spark is reachable, and
+it is an experiment rather than a substitute:
+
+```bash
+DANTE_SSH_SSHKEYPATH=~/.ssh/id_ed25519 ./ci/run-dsx-nico.sh --self-target \
+  --repository https://github.com/NVIDIA/infra-controller.git --revision main
+```
+
+Two concessions make it fit on a shared runner, and both weaken the result:
+
+- **No VM lifecycle.** `install-nico-vm-prereqs` and `deploy-nico-vms` need
+  `/dev/kvm`, `modprobe vhost_vsock`, and QEMU binfmt handlers on the target.
+  `nv-cpu-general` is non-metal EC2 (`m7i`/`m7g`), which exposes no hardware
+  virtualization, and the NVKS GPU runners are themselves KVM guests, so they
+  would need nested virt. The four VM tasks are dropped from the workflow
+  sequences; their task blocks stay and are simply never reached.
+- **A lower disk floor.** The canonical `minimum_disk_gb: 150` can never be met
+  on a runner whose whole disk is 150 GB, so `--disk-floor-gb` replaces it,
+  defaulting to 50. When the floor is still too high the task reports the actual
+  free space, so the first failure tells you the real number.
+
+It also inverts the architecture. A Spark is Arm64 and Machine-a-Tron is
+`linux/amd64`, so an amd64 self-target run never performs the cross-build the
+real target has to. **A pass shows the NICo control plane deploys and tears down;
+it says nothing about Arm64.** `linux-amd64-cpu16` (16 vCPU, 64 GB) is a more
+realistic label than `cpu4` for this, since the runner is now also building
+images and hosting MicroK8s.
 
 ## Runner selection
 
