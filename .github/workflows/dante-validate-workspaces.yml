@@ -52,17 +52,21 @@ on:
     branches:
       - main
     paths:
-      - "ci/workspaces/**"
-      - "ci/validate-workspaces.sh"
+      - "ci/**"
       - ".github/workflows/dante-validate-workspaces.yml"
+      - ".github/workflows/dante-dsx-nico.yml"
+      - "docs/examples/dsx/**"
       - "src/dante/**"
+      - "src/skills/dsx/generate-nico-microk8s-workspace/**"
       - "iac/**"
   pull_request:
     paths:
-      - "ci/workspaces/**"
-      - "ci/validate-workspaces.sh"
+      - "ci/**"
       - ".github/workflows/dante-validate-workspaces.yml"
+      - ".github/workflows/dante-dsx-nico.yml"
+      - "docs/examples/dsx/**"
       - "src/dante/**"
+      - "src/skills/dsx/generate-nico-microk8s-workspace/**"
       - "iac/**"
   workflow_dispatch:
     inputs:
@@ -212,6 +216,77 @@ jobs:
           # or a committed dante-actions.jsonl snapshot was overwritten.
           if [[ -n "$(git status --porcelain)" ]]; then
             echo "Validation left uncommitted changes in the working tree:" >&2
+            git status --porcelain >&2
+            exit 1
+          fi
+
+  # `Dante DSX NICo` generates its workspace at dispatch time from
+  # docs/examples/dsx instead of reading ci/workspaces, so the matrix above
+  # cannot cover it and neither can the snapshot suite. Without this job, a
+  # change to the generator or to the canonical templates would first be noticed
+  # at the start of a real multi-hour deploy.
+  dsx-nico-generated:
+    name: dsx-nico (generated)
+    runs-on: ${{ inputs.runner || (github.event_name == 'pull_request' && 'ubuntu-latest' || 'linux-amd64-cpu4') }}
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: src/dante/go.mod
+          cache-dependency-path: src/dante/go.sum
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Dry-run every generated NICo workflow
+        env:
+          # Required by the script and consumed by the ssh.user and ssh.password
+          # env aliases. Synthetic: dry-run never opens a connection, and the
+          # host below is a reserved RFC 2606 name that cannot resolve.
+          SSH_USER: dante-ci
+          SSH_PASSWORD: dante-ci
+        run: |
+          set -euo pipefail
+
+          # All three share one workspace directory on purpose. The first call
+          # generates it and the other two take the reuse path, which is the same
+          # sequence a real deploy followed by a teardown takes.
+          workspace="${RUNNER_TEMP}/dsx-nico-validate"
+
+          for workflow in \
+            deploy-nico-microk8s \
+            destroy-nico-microk8s \
+            deploy-and-destroy-nico-microk8s
+          do
+            echo "::group::${workflow}"
+            # An explicit --git-sha keeps this hermetic. Resolving the revision
+            # instead would make the result depend on git ls-remote and on
+            # whatever infra-controller main points at today.
+            ci/run-dsx-nico.sh \
+              --workflow "${workflow}" \
+              --exec-mode dry-run \
+              --target-host nico-host.invalid \
+              --remote-user dante-ci \
+              --repository https://github.com/NVIDIA/infra-controller.git \
+              --revision main \
+              --git-sha 0000000000000000000000000000000000000000 \
+              --workspace-dir "${workspace}"
+            echo "::endgroup::"
+          done
+
+      - name: Confirm the generated workspace left no tracked changes
+        run: |
+          set -euo pipefail
+          # The workspace is generated under RUNNER_TEMP, so anything appearing
+          # in the checkout means a task wrote outside the workspace.
+          if [[ -n "$(git status --porcelain)" ]]; then
+            echo "The generated NICo run left uncommitted changes in the working tree:" >&2
             git status --porcelain >&2
             exit 1
           fi
