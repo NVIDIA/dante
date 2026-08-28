@@ -84,7 +84,7 @@ RUN set -eu; \
 ##########################################################
 # Stage 2.25: Build the bundled NICo VM host and DPU tools
 ##########################################################
-FROM docker.io/library/golang:1.27.0 AS nico-vm-tools-builder
+FROM docker.io/library/golang:1.26.7 AS nico-vm-tools-builder
 
 WORKDIR /app/dante
 COPY src/vm/go.* src/vm/
