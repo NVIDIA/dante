@@ -3,7 +3,7 @@
 
 module github.com/nvidia/dante/src/vm
 
-go 1.27.0
+go 1.26.7
 
 require (
 	github.com/diskfs/go-diskfs v1.9.2
