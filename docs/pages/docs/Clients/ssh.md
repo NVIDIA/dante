@@ -72,10 +72,12 @@ ssh:
 
 The `ssh` client can be configured using SSH environment variables:
 
-- `SSH_KEY_PATH` - Path to SSH private key
-- `SSH_HOST` - SSH host IP address or hostname
 - `SSH_USER` - SSH username
 - `SSH_PASSWORD` - SSH password
+
+Configure `ssh_key_path`, `ip_address`, `port`, and `fingerprint` in workspace
+YAML. NICo workspace generation can set and mount a key with
+`--ssh-key-path`; the key path is not read from an environment variable.
 
 ## Authentication Methods
 
@@ -84,7 +86,10 @@ The `ssh` client supports multiple authentication methods:
 1. **SSH Key** - Use SSH private key for authentication
 2. **Password** - Use password for authentication
 3. **Environment Variables** - Use SSH environment variables
-4. **SSH Agent** - Use SSH agent for key management
+
+Private keys must be unencrypted. The current client does not prompt for a key
+passphrase or use an SSH agent. NICo tasks try the configured key first, then
+workspace keys under `.dante/ssh`, and finally the configured password.
 
 ## SSH Key Setup
 
