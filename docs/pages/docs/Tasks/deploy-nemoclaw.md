@@ -389,18 +389,24 @@ docker run --rm \
 
 To resume the latest failed or interrupted NemoClaw workflow after fixing the
 issue, rerun the same workspace, config, and workflow with `--resume`. Dante
-reuses the latest `reports/<run-id>/` folder and its `workflow-cursor.json`:
+selects the latest compatible incomplete `reports/<run-id>/` folder, restores
+the successful boundary checkpoint before the failed task, and preserves the
+same report ID:
 
 ```bash
 docker run --rm \
   --name dante-local-run \
-  -e DANTE_GLOBAL_BLOCKONEXIT=never \
   --env-file "$HOME/nemoclaw_workspace/.env" \
   --env-file "$HOME/nemoclaw_workspace/.nemoclaw_env" \
   -v "$HOME/nemoclaw_workspace:/workspace" \
   dante-local-run \
   execute --workspace /workspace --config dante-ollama-nemoclaw.yaml --workflow deploy-nemoclaw-with-ollama --resume
 ```
+
+Use `--resume-report <run-id>` for exact report selection. Add
+`--resume-from <task>` to rewind to an earlier task, or `<task>#2` when the task
+name occurs more than once. The task is rerun from its beginning and must be
+idempotent.
 
 Local agents can add a post-run performance report before the resumed
 visualizer is relaunched. Write the generated HTML and metadata under

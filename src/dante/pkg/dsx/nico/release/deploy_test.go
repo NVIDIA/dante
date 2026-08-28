@@ -20,15 +20,11 @@ func TestBuildImageDefaults(t *testing.T) {
 	}
 }
 
-func TestCoreImageRepositoryUsesPublishedAlias(t *testing.T) {
+func TestCoreImageRepositoryUsesCanonicalImage(t *testing.T) {
 	registry := "nico-host-1:5000/nico"
-	aliasValues := BuildImageDefaults(CoreImageRepository(registry, []string{"nico", "nvmetal-carbide"}), "sha")
-	if got := aliasValues["global.image.repository"]; got != registry+"/nvmetal-carbide" {
-		t.Fatalf("repository with alias = %q", got)
-	}
-	nativeValues := BuildImageDefaults(CoreImageRepository(registry, []string{"nico"}), "sha")
-	if got := nativeValues["global.image.repository"]; got != registry+"/nico" {
-		t.Fatalf("repository without alias = %q", got)
+	values := BuildImageDefaults(CoreImageRepository(registry), "sha")
+	if got := values["global.image.repository"]; got != registry+"/nico" {
+		t.Fatalf("repository = %q", got)
 	}
 }
 
@@ -39,7 +35,7 @@ func TestDeployWithKeepsBuildDefaultsSeparateFromExplicitValues(t *testing.T) {
 		Values:     map[string]any{"global.image.tag": "inline-tag"},
 	}, "/srv/nico", "", Defaults{
 		Phase: "test", RelativeChart: "helm", Release: "nico", Namespace: "nico-system",
-		Values: BuildImageDefaults("spark:5000/nico/nvmetal-carbide", "build-tag"),
+		Values: BuildImageDefaults("nico-host:5000/nico/nico", "build-tag"),
 	}, func(got nico.ChartRequest) (nico.PhaseResult, error) {
 		request = got
 		return nico.PhaseResult{Release: got.Name, Namespace: got.Namespace}, nil

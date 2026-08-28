@@ -207,9 +207,13 @@ func TestResolveReportPathsResumeUsesLatestReportDirectory(t *testing.T) {
 	latestReport := filepath.Join(reportsDir, "2026-01-02_00-00-00-new")
 	assert.NilError(t, os.MkdirAll(oldReport, 0755))
 	assert.NilError(t, os.MkdirAll(latestReport, 0755))
+	for _, reportDir := range []string{oldReport, latestReport} {
+		assert.NilError(t, os.WriteFile(filepath.Join(reportDir, "workflow-cursor.json"), []byte(`{"workflow":"test-workflow","status":"failed"}`), 0644))
+	}
 
 	conf := tasks.WorkflowConfig{
-		Resume: true,
+		Resume:       true,
+		WorkflowName: "test-workflow",
 		Global: tasks.GlobalConfig{
 			WorkspaceDir: workspaceDir,
 		},
@@ -225,4 +229,66 @@ func TestResolveReportPathsResumeUsesLatestReportDirectory(t *testing.T) {
 	assert.Equal(t, got.ReportDir, latestReport)
 	assert.Equal(t, got.RunTimestamp, filepath.Base(latestReport))
 	assert.Equal(t, got.Tasks.Dummy.OutputFile, filepath.Join(latestReport, "test.txt"))
+}
+
+func TestResolveReportPathsResumeSkipsOtherWorkflowsAndCompletedRuns(t *testing.T) {
+	workspaceDir := t.TempDir()
+	reportsDir := filepath.Join(workspaceDir, "reports")
+	matching := filepath.Join(reportsDir, "2026-01-01_00-00-00-matching")
+	completed := filepath.Join(reportsDir, "2026-01-02_00-00-00-completed")
+	other := filepath.Join(reportsDir, "2026-01-03_00-00-00-other")
+	for directory, cursor := range map[string]string{
+		matching:  `{"workflow":"deploy","status":"failed"}`,
+		completed: `{"workflow":"deploy","status":"completed"}`,
+		other:     `{"workflow":"destroy","status":"failed"}`,
+	} {
+		assert.NilError(t, os.MkdirAll(directory, 0755))
+		assert.NilError(t, os.WriteFile(filepath.Join(directory, "workflow-cursor.json"), []byte(cursor), 0644))
+	}
+
+	conf := tasks.WorkflowConfig{
+		Resume:       true,
+		WorkflowName: "deploy",
+		Global:       tasks.GlobalConfig{WorkspaceDir: workspaceDir},
+	}
+	got, err := conf.ResolveReportPaths(time.Now())
+	assert.NilError(t, err)
+	assert.Equal(t, got.ReportDir, matching)
+}
+
+func TestResolveReportPathsResumeSelectsExactReportID(t *testing.T) {
+	workspaceDir := t.TempDir()
+	reportID := "2026-01-01_00-00-00-selected"
+	reportDir := filepath.Join(workspaceDir, "reports", reportID)
+	assert.NilError(t, os.MkdirAll(reportDir, 0755))
+
+	conf := tasks.WorkflowConfig{
+		Resume:       true,
+		ResumeReport: reportID,
+		Global:       tasks.GlobalConfig{WorkspaceDir: workspaceDir},
+	}
+	got, err := conf.ResolveReportPaths(time.Now())
+	assert.NilError(t, err)
+	assert.Equal(t, got.ReportDir, reportDir)
+	assert.Equal(t, got.RunTimestamp, reportID)
+}
+
+func TestResolveReportPathsResumeRejectsReportPathAndEscapingSymlink(t *testing.T) {
+	workspaceDir := t.TempDir()
+	reportsDir := filepath.Join(workspaceDir, "reports")
+	assert.NilError(t, os.MkdirAll(reportsDir, 0755))
+
+	conf := tasks.WorkflowConfig{
+		Resume:       true,
+		ResumeReport: "../outside",
+		Global:       tasks.GlobalConfig{WorkspaceDir: workspaceDir},
+	}
+	_, err := conf.ResolveReportPaths(time.Now())
+	assert.ErrorContains(t, err, "report ID, not a path")
+
+	outside := t.TempDir()
+	assert.NilError(t, os.Symlink(outside, filepath.Join(reportsDir, "escaping")))
+	conf.ResumeReport = "escaping"
+	_, err = conf.ResolveReportPaths(time.Now())
+	assert.ErrorContains(t, err, "outside the current workspace")
 }

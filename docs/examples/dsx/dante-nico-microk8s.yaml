@@ -119,7 +119,6 @@ tasks:
     target: images
     builder_name: dante-nico-nico-host-1
     registry_insecure: true
-    create_core_alias: true
     include_machine_a_tron: true
     timeout_seconds: 28800
 
@@ -167,7 +166,7 @@ tasks:
   deploy-nico-core:
     source_path: /home/username1/nico/infra-controller-fork-dante-lab
     values:
-      global.image.repository: nico-host-1:5000/nico/nvmetal-carbide
+      global.image.repository: nico-host-1:5000/nico/nico
       global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
       unbound.enabled: false
     timeout_seconds: 1800
@@ -379,7 +378,6 @@ workflows:
       config:
         images:
           - nico/nico
-          - nico/nvmetal-carbide
           - nico/machine-a-tron
           - nico/nico-rest-api
           - nico/nico-rest-workflow

@@ -1834,10 +1834,15 @@ Each Deep Code workflow sets `deploy-nemoclaw.agent_name` to
 `destroy-nemo-deep-code-with-*` workflow in the same provider config.
 
 Resume the latest failed or interrupted NemoClaw run after fixing the issue by
-rerunning the same provider config and workflow with `--resume`. Dante reuses
-the latest `reports/<run-id>/` folder and its `workflow-cursor.json`:
+rerunning the same provider config and workflow with `--resume`. Dante selects
+the latest compatible incomplete `reports/<run-id>/` folder and restores its
+successful workflow boundary checkpoint:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-with-ollama", config_file="dante-ollama-nemoclaw.yaml", include_aws_config=True, resume=True)}
+
+Use `--resume-report <run-id>` for exact report selection. Add `--resume-from
+<task>` to rewind to an earlier task, or `<task>#2` when a task name occurs more
+than once. The selected task reruns from its beginning and must be idempotent.
 
 Run all OpenClaw providers in one continuous workflow on the same VM. In the
 CSP workspace, `deploy-nemoclaw-all` starts with `provision-nemoclaw-vm`, then
@@ -1948,10 +1953,15 @@ Each Deep Code workflow sets `deploy-nemoclaw.agent_name` to
 `destroy-nemo-deep-code-with-*` workflow in the same provider config.
 
 Resume the latest failed or interrupted NemoClaw run after fixing the issue by
-rerunning the same provider config and workflow with `--resume`. Dante reuses
-the latest `reports/<run-id>/` folder and its `workflow-cursor.json`:
+rerunning the same provider config and workflow with `--resume`. Dante selects
+the latest compatible incomplete `reports/<run-id>/` folder and restores its
+successful workflow boundary checkpoint:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-with-ollama", config_file="dante-ollama-nemoclaw.yaml", include_aws_config=False, resume=True)}
+
+Use `--resume-report <run-id>` for exact report selection. Add `--resume-from
+<task>` to rewind to an earlier task, or `<task>#2` when a task name occurs more
+than once. The selected task reruns from its beginning and must be idempotent.
 
 Run all OpenClaw providers in one continuous workflow on the existing Spark VM.
 This workflow starts with `connect-nemoclaw-vm`; it does not provision or

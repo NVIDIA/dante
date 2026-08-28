@@ -41,21 +41,13 @@ func BuildImageDefaults(registry, tag string) map[string]any {
 	return values
 }
 
-// CoreImageRepository resolves the complete Core image repository. The
-// compatibility alias is preferred when build-nico-images published it.
-func CoreImageRepository(registry string, images []string) string {
+// CoreImageRepository resolves the complete canonical Core image repository.
+func CoreImageRepository(registry string) string {
 	registry = strings.TrimSuffix(strings.TrimSpace(registry), "/")
 	if registry == "" {
 		return ""
 	}
-	image := "nico"
-	for _, candidate := range images {
-		if candidate == "nvmetal-carbide" {
-			image = candidate
-			break
-		}
-	}
-	return registry + "/" + image
+	return registry + "/nico"
 }
 
 // Deploy resolves task overrides and performs one install-or-upgrade.

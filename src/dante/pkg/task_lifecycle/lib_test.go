@@ -62,3 +62,23 @@ func TestSnapshotRetainsInvocationEventsAndBeginWorkflowClearsThem(t *testing.T)
 	BeginWorkflow()
 	assert.Equal(t, len(Snapshot()), 0)
 }
+
+func TestRestoreReplacesHistoryWithoutRepublishing(t *testing.T) {
+	resetForTest()
+	defer resetForTest()
+
+	published := 0
+	RegisterPublisher(nil, func(taskName string, state State) {
+		published++
+	})
+	Publish("failed-task", State{State: "failed"})
+	restored := []Event{{
+		TaskName:   "successful-task",
+		RecordedAt: time.Unix(100, 0),
+		State:      State{State: "success", InvocationIndex: 1},
+	}}
+	Restore(restored)
+
+	assert.Equal(t, published, 1)
+	assert.DeepEqual(t, Snapshot(), restored)
+}

@@ -2,6 +2,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import json
+import shlex
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +14,7 @@ from generate_workspace import (
     generate_workspace,
     render_workflow,
     resolve_git_sha,
+    resolve_ssh_key_path,
     validate_vm_lifecycle,
     workspace_display_name,
     workspace_slug,
@@ -84,10 +87,10 @@ class GenerateWorkspaceTest(unittest.TestCase):
             )
 
             readme = (output / "README.md").read_text()
-            self.assertEqual(readme.count("--name dante-local-run-nico-workspace-2 \\"), 6)
+            self.assertEqual(readme.count("--name dante-local-run-nico-workspace-2 \\"), 8)
             self.assertNotIn("--name dante-local-run \\", readme)
             self.assertNotIn("DANTE_GLOBAL_BLOCKONEXIT", readme)
-            self.assertEqual(readme.count("127.0.0.1:8889:8889"), 6)
+            self.assertEqual(readme.count("127.0.0.1:8889:8889"), 8)
             self.assertNotIn("127.0.0.1:8888", readme)
             self.assertNotIn("127.0.0.1:8092:8092", readme)
             self.assertIn("http://127.0.0.1:8889/proxy/nico-openapi/", readme)
@@ -105,6 +108,12 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("nico/machine-a-tron", readme)
             self.assertIn("fixed platform `linux/amd64`", readme)
             self.assertIn("12-VM NICo managed-host lab", readme)
+            self.assertIn("--resume\n", readme)
+            self.assertIn("--resume-report <run-id> \\", readme)
+            self.assertIn("--resume-from deploy-nico-vms", readme)
+            self.assertIn("checkpoints/000000.json", readme)
+            self.assertNotIn("SSH_KEY_PATH=", readme)
+            self.assertNotIn('source="$SSH_KEY_PATH"', readme)
 
             self.assertEqual(
                 sorted(path.name for path in output.glob("*.yaml")),
@@ -121,6 +130,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 self.assertRegex(workflow, r"(?m)^  analyze-nico-run:\n    run_when: always$")
                 self.assertNotIn("container_name: dante-nico-openapi\n", workflow)
                 self.assertNotIn("REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA", workflow)
+                self.assertIn('  ssh_key_path: ""', workflow)
 
             deploy = (output / "dante-deploy-nico-microk8s.yaml").read_text()
             self.assertRegex(deploy, r"(?m)^  diagnose-nico:\n    run_when: always$")
@@ -170,7 +180,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
             for workflow in (deploy, combined):
                 self.assertIn("    tail_lines: 200\n", workflow)
                 self.assertIn("    follow_seconds: 0\n", workflow)
-                self.assertIn("    create_core_alias: true\n    include_machine_a_tron: true", workflow)
+                self.assertIn("    include_machine_a_tron: true", workflow)
                 self.assertRegex(
                     workflow,
                     r"(?m)^  nico-add-machine-a-tron-instance:\n"
@@ -263,6 +273,55 @@ class GenerateWorkspaceTest(unittest.TestCase):
 
             self.assertEqual((output / ".env").read_text(), "SSH_USER=\nSSH_PASSWORD=\n")
             self.assertEqual((output / ".env").stat().st_mode & 0o777, 0o600)
+
+    def test_generates_key_auth_configuration_and_read_only_mounts(self) -> None:
+        repo_root = Path(__file__).resolve().parents[5]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            ssh_key = temp_path / "operator keys" / "id_ed25519"
+            ssh_key.parent.mkdir()
+            ssh_key.write_text("test-private-key-placeholder\n")
+            ssh_key.chmod(0o600)
+            output = temp_path / "nico-workspace-key-auth"
+
+            generate_workspace(
+                repo_root=repo_root,
+                output=output,
+                workspace_name="nico-workspace-key-auth",
+                visualizer_port=8890,
+                openapi_port=8093,
+                kubernetes_proxy_port=18003,
+                force=False,
+                target_host="nico-host-key-auth",
+                remote_user="username-key-auth",
+                repository="https://github.com/example/infra-controller.git",
+                revision="arm64",
+                git_sha="10194c3fd71b94d77edf5053fdaa8dcadb2fbdda",
+                ssh_key_path=ssh_key,
+            )
+
+            resolved_key = str(ssh_key.resolve())
+            for name in WORKFLOW_FILES:
+                workflow = (output / name).read_text()
+                self.assertIn(f"  ssh_key_path: {json.dumps(resolved_key)}", workflow)
+
+            readme = (output / "README.md").read_text()
+            quoted_key = shlex.quote(resolved_key)
+            self.assertIn(f"  --ssh-key-path {quoted_key} \\", readme)
+            self.assertIn(f"SSH_KEY_PATH={quoted_key}", readme)
+            self.assertEqual(
+                readme.count(
+                    '  --mount type=bind,source="$SSH_KEY_PATH",target="$SSH_KEY_PATH",readonly \\'
+                ),
+                8,
+            )
+            self.assertEqual((output / ".env").read_text(), "SSH_USER=\nSSH_PASSWORD=\n")
+
+    def test_rejects_missing_ssh_key(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            missing_key = Path(temp_dir) / "missing-key"
+            with self.assertRaisesRegex(FileNotFoundError, "SSH private key is not a regular file"):
+                resolve_ssh_key_path(missing_key)
 
     def test_normalizes_workspace_name_for_docker(self) -> None:
         self.assertEqual(workspace_slug(" NICo Workspace 2 "), "nico-workspace-2")

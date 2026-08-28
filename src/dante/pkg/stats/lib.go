@@ -6,7 +6,9 @@ package stats
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +25,8 @@ var (
 		sync.RWMutex
 		attrs map[string]string
 	}
+	restoredMetricsMu sync.RWMutex
+	restoredMetrics   []metricOutput
 )
 
 func init() {
@@ -198,6 +202,29 @@ func ClearGlobalAttributes() {
 	globalAttrs.attrs = make(map[string]string)
 }
 
+// SnapshotGlobalAttributes returns a copy of the attributes that must survive
+// a process restart for later task metrics to retain the same labels.
+func SnapshotGlobalAttributes() map[string]string {
+	globalAttrs.RLock()
+	defer globalAttrs.RUnlock()
+	out := make(map[string]string, len(globalAttrs.attrs))
+	for key, value := range globalAttrs.attrs {
+		out[key] = value
+	}
+	return out
+}
+
+// RestoreGlobalAttributes replaces global metric attributes with a checkpoint
+// snapshot.
+func RestoreGlobalAttributes(attrs map[string]string) {
+	globalAttrs.Lock()
+	defer globalAttrs.Unlock()
+	globalAttrs.attrs = make(map[string]string, len(attrs))
+	for key, value := range attrs {
+		globalAttrs.attrs[key] = value
+	}
+}
+
 func NewCounter(name string, opts ...Option) Counter {
 	return DefaultProvider().Counter(name, opts...)
 }
@@ -215,7 +242,89 @@ func NewHistogram(name string, opts ...Option) Histogram {
 }
 
 func Export(ctx context.Context) (string, error) {
-	return DefaultProvider().Export(ctx)
+	current, err := DefaultProvider().Export(ctx)
+	if err != nil {
+		return "", err
+	}
+	restoredMetricsMu.RLock()
+	restored := append([]metricOutput(nil), restoredMetrics...)
+	restoredMetricsMu.RUnlock()
+	if len(restored) == 0 {
+		return current, nil
+	}
+	var live []metricOutput
+	if err := json.Unmarshal([]byte(current), &live); err != nil {
+		return "", fmt.Errorf("failed to parse live metric snapshot: %w", err)
+	}
+	merged := mergeMetricOutputs(restored, live)
+	raw, err := json.MarshalIndent(merged, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal merged metric snapshot: %w", err)
+	}
+	return string(raw), nil
+}
+
+// RestoreSnapshot replaces the persisted metric prefix used by Export. Live
+// metrics recorded after resume are merged with this prefix.
+func RestoreSnapshot(content []byte) error {
+	var restored []metricOutput
+	if len(strings.TrimSpace(string(content))) != 0 {
+		if err := json.Unmarshal(content, &restored); err != nil {
+			return fmt.Errorf("failed to parse checkpoint metric snapshot: %w", err)
+		}
+	}
+	restoredMetricsMu.Lock()
+	restoredMetrics = restored
+	restoredMetricsMu.Unlock()
+	return nil
+}
+
+func mergeMetricOutputs(restored, live []metricOutput) []metricOutput {
+	out := append([]metricOutput(nil), restored...)
+	indices := make(map[string]int, len(out))
+	for index := range out {
+		indices[metricIdentity(out[index])] = index
+	}
+	for _, metric := range live {
+		key := metricIdentity(metric)
+		index, ok := indices[key]
+		if !ok {
+			indices[key] = len(out)
+			out = append(out, metric)
+			continue
+		}
+		switch metric.Type {
+		case "counter":
+			out[index].Sum += metric.Sum
+		case "histogram":
+			previous := out[index]
+			out[index].Sum += metric.Sum
+			out[index].Count += metric.Count
+			for bucketIndex := range metric.Counts {
+				if bucketIndex < len(out[index].Counts) {
+					out[index].Counts[bucketIndex] += metric.Counts[bucketIndex]
+				}
+			}
+			if previous.Count == 0 || (metric.Count > 0 && metric.Min < previous.Min) {
+				out[index].Min = metric.Min
+			}
+			if previous.Count == 0 || (metric.Count > 0 && metric.Max > previous.Max) {
+				out[index].Max = metric.Max
+			}
+			if out[index].Count > 0 {
+				out[index].Avg = out[index].Sum / float64(out[index].Count)
+			}
+		default:
+			out[index] = metric
+		}
+	}
+	return out
+}
+
+func metricIdentity(metric metricOutput) string {
+	attrs, _ := json.Marshal(metric.Attributes)
+	buckets, _ := json.Marshal(metric.Buckets)
+	return metric.Name + "\x00" + metric.Type + "\x00" + metric.Unit + "\x00" + string(attrs) + "\x00" + string(buckets)
 }
 
 // StartTrace creates a new trace with a start time and returns a context containing the trace data

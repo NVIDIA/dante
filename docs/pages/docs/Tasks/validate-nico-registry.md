@@ -27,7 +27,7 @@ tasks:
   validate-nico-registry:
     endpoint: nico-host-1:5000
     scheme: http
-    images: [nico, nvmetal-carbide, nico-rest-api]
+    images: [nico, nico-rest-api]
     tag: dev
 ```
 

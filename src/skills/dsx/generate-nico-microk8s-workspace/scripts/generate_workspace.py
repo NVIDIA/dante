@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -122,6 +124,16 @@ def resolve_git_sha(repository: str, revision: str, explicit_git_sha: str | None
     return candidates[0].lower()
 
 
+def resolve_ssh_key_path(ssh_key_path: Path | None) -> str:
+    if ssh_key_path is None:
+        return ""
+
+    resolved = ssh_key_path.expanduser().resolve()
+    if not resolved.is_file():
+        raise FileNotFoundError(f"SSH private key is not a regular file: {resolved}")
+    return str(resolved)
+
+
 def render_workflow(
     text: str,
     visualizer_port: int,
@@ -133,6 +145,7 @@ def render_workflow(
     repository: str,
     revision: str,
     git_sha: str,
+    ssh_key_path: str = "",
 ) -> str:
     rendered, block_on_exit_count = re.subn(
         r"(?m)^  block_on_exit:\s*\S+\s*$",
@@ -173,6 +186,14 @@ def render_workflow(
     rendered = re.sub(r"(?m)^(      local_port:) 8091$", rf"\g<1> {openapi_port}", rendered)
     rendered = rendered.replace("nico-host-1", target_host)
     rendered = rendered.replace("/home/username1", f"/home/{remote_user}")
+    rendered, ssh_key_path_count = re.subn(
+        r'(?m)^  ssh_key_path:.*$',
+        f"  ssh_key_path: {json.dumps(ssh_key_path)}",
+        rendered,
+        count=1,
+    )
+    if ssh_key_path_count != 1:
+        raise ValueError("canonical workflow is missing ssh.ssh_key_path")
     rendered = rendered.replace("nico-workspace-1-lab", f"{workspace_name}-lab")
     rendered = rendered.replace("NICo Workspace 1 Diagnostics", f"{workspace_display_name(workspace_name)} Diagnostics")
     rendered = rendered.replace("REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY", repository)
@@ -191,6 +212,7 @@ def render_readme(
     remote_user: str,
     repository: str,
     revision: str,
+    ssh_key_path: str = "",
 ) -> str:
     container_name = f"dante-local-run-{workspace_name}"
     rendered = text.replace("--name dante-local-run \\", f"--name {container_name} \\")
@@ -208,6 +230,34 @@ def render_readme(
     rendered = rendered.replace("--remote-user username1", f"--remote-user {remote_user}")
     rendered = rendered.replace("https://github.com/OWNER/infra-controller.git", repository)
     rendered = rendered.replace("BRANCH_OR_COMMIT", revision)
+    if ssh_key_path:
+        quoted_key_path = shlex.quote(ssh_key_path)
+        remote_user_arg = f"  --remote-user {remote_user} \\\n"
+        if remote_user_arg not in rendered:
+            raise ValueError("canonical README is missing the --remote-user generator argument")
+        rendered = rendered.replace(
+            remote_user_arg,
+            remote_user_arg + f"  --ssh-key-path {quoted_key_path} \\\n",
+            1,
+        )
+
+        workspace_assignment = 'WORKSPACE="$PWD"\n'
+        if workspace_assignment not in rendered:
+            raise ValueError("canonical README is missing the workspace assignment")
+        rendered = rendered.replace(
+            workspace_assignment,
+            workspace_assignment + f"SSH_KEY_PATH={quoted_key_path}\n",
+            1,
+        )
+
+        workspace_mount = '  --mount type=bind,source="$WORKSPACE",target=/workspace \\\n'
+        if workspace_mount not in rendered:
+            raise ValueError("canonical README is missing the workspace bind mount")
+        rendered = rendered.replace(
+            workspace_mount,
+            workspace_mount
+            + '  --mount type=bind,source="$SSH_KEY_PATH",target="$SSH_KEY_PATH",readonly \\\n',
+        )
     if "--name dante-local-run \\" in rendered:
         raise ValueError("failed to specialize the canonical Docker container name")
     return rendered
@@ -239,6 +289,7 @@ def generate_workspace(
     repository: str = "REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY",
     revision: str = "REPLACE_WITH_INFRA_CONTROLLER_REVISION",
     git_sha: str | None = None,
+    ssh_key_path: Path | None = None,
 ) -> None:
     examples_dir = repo_root.resolve() / "docs" / "examples" / "dsx"
     required_templates = [examples_dir / name for name in (*WORKFLOW_FILES, README_TEMPLATE)]
@@ -247,6 +298,7 @@ def generate_workspace(
         raise FileNotFoundError(f"missing canonical NICo template(s): {', '.join(missing)}")
 
     resolved_git_sha = resolve_git_sha(repository, revision, git_sha)
+    resolved_ssh_key_path = resolve_ssh_key_path(ssh_key_path)
 
     output = output.expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -271,6 +323,7 @@ def generate_workspace(
             repository,
             revision,
             resolved_git_sha,
+            resolved_ssh_key_path,
         )
         if resolved_git_sha != GIT_SHA_PLACEHOLDER and GIT_SHA_PLACEHOLDER in rendered:
             raise ValueError(f"failed to replace the infra-controller Git SHA in {name}")
@@ -304,6 +357,7 @@ def generate_workspace(
         remote_user,
         repository,
         revision,
+        resolved_ssh_key_path,
     )
     (output / "README.md").write_text(readme)
 
@@ -335,6 +389,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--visualizer-port", type=int, default=8888, help="Visualizer host and container port")
     parser.add_argument("--target-host", default="nico-host-1", help="Target SSH and registry hostname")
     parser.add_argument("--remote-user", default="username1", help="Target-host login name used in remote paths")
+    parser.add_argument(
+        "--ssh-key-path",
+        type=Path,
+        help="Optional host path to an unencrypted SSH private key; generated Docker commands mount it read-only",
+    )
     parser.add_argument(
         "--repository",
         default="REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY",
@@ -389,6 +448,7 @@ def main() -> None:
         repository=args.repository,
         revision=args.revision,
         git_sha=args.git_sha,
+        ssh_key_path=args.ssh_key_path,
     )
 
 

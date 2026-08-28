@@ -48,6 +48,20 @@ var (
 	errorReasonLogged = make(map[string]bool)
 )
 
+// BeginWorkflow clears process-local action history before a workflow starts.
+// Resume restores the selected checkpoint prefix immediately after this reset.
+func BeginWorkflow() {
+	actionMu.Lock()
+	defer actionMu.Unlock()
+	currentAttempt = 0
+	currentTask = ""
+	timeOfLastAction = time.Time{}
+	taskMap = make(map[string]TaskLog)
+	streamCaptureBytes = make(map[string]int)
+	streamCaptureTruncated = make(map[string]bool)
+	errorReasonLogged = make(map[string]bool)
+}
+
 func setActionTask(task string, attempt int) {
 	if task == " " {
 		return
@@ -232,6 +246,28 @@ func MergeReport(content []byte) error {
 	return nil
 }
 
+// ReplaceReport restores an exact action-log prefix from a workflow boundary
+// checkpoint. Unlike MergeReport, it intentionally discards every in-process
+// entry, including logs from a failed task attempt that occurred after the
+// selected boundary.
+func ReplaceReport(content []byte) error {
+	restored := map[string]TaskLog{}
+	if err := json.Unmarshal(content, &restored); err != nil {
+		return fmt.Errorf("failed to parse checkpoint action log: %w", err)
+	}
+
+	actionMu.Lock()
+	defer actionMu.Unlock()
+	taskMap = restored
+	currentAttempt = 0
+	currentTask = ""
+	timeOfLastAction = time.Time{}
+	streamCaptureBytes = make(map[string]int)
+	streamCaptureTruncated = make(map[string]bool)
+	errorReasonLogged = make(map[string]bool)
+	return nil
+}
+
 func GetTimeOfLastAction() time.Time {
 	actionMu.RLock()
 	defer actionMu.RUnlock()
@@ -247,14 +283,5 @@ func GetTaskContext() (task string, attempt int) {
 }
 
 func resetActionLogsForTest() {
-	actionMu.Lock()
-	defer actionMu.Unlock()
-
-	currentAttempt = 0
-	currentTask = ""
-	timeOfLastAction = time.Time{}
-	taskMap = make(map[string]TaskLog)
-	streamCaptureBytes = make(map[string]int)
-	streamCaptureTruncated = make(map[string]bool)
-	errorReasonLogged = make(map[string]bool)
+	BeginWorkflow()
 }

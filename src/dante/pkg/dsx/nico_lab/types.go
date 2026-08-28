@@ -65,7 +65,6 @@ type BuildImagesRequest struct {
 	Target              string
 	BuilderName         string
 	RegistryInsecure    bool
-	CreateCoreAlias     bool
 	IncludeMachineATron bool
 	Timeout             int
 }

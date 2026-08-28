@@ -43,6 +43,19 @@ python3 src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspa
   --revision BRANCH_OR_COMMIT
 ```
 
+SSH always requires the target-host username. To authenticate with a private
+key instead of a password, also pass an existing key path:
+
+```bash
+  --ssh-key-path "$HOME/.ssh/id_ed25519"
+```
+
+The generator resolves the path, writes it to `ssh.ssh_key_path`, and adds a
+read-only bind mount for the same path to every generated Docker command. It
+does not copy the private key into the workspace or image. The key must be an
+unencrypted private key that DANTE can read. Omit `--ssh-key-path` to use
+password authentication instead.
+
 For a branch or tag, the generator resolves its current 40-character commit
 with `git ls-remote` and uses that immutable value for every image tag. In an
 offline environment, pass `--git-sha COMMIT_SHA`. Alternatively, omit
@@ -97,19 +110,25 @@ image. A generated-workspace dry run validates configuration and task result
 flow, but it does not establish that hardware/runtime compatibility.
 
 If `.env` does not exist, create it with mode `0600` and only the target-host SSH
-credentials:
+username and optional password fallback:
 
 ```dotenv
 SSH_USER=
 SSH_PASSWORD=
 ```
 
+Set `SSH_USER` for both authentication modes. For key-only authentication,
+leave `SSH_PASSWORD` empty; when a password is present, DANTE tries the
+configured key first and uses the password only if key authentication fails.
+
 Do not create `.env.example` or place API keys, model tokens, repository paths,
 execution modes, or other settings in this file.
 
 Set the workspace path, then run DANTE from the locally built container. Docker
-loads the target-host SSH credentials from `.env`; it does not copy the file into the
-image.
+loads the target-host SSH username and optional password from `.env`; it does
+not copy the file into the image. When the workspace was generated with
+`--ssh-key-path`, the generated commands also define `SSH_KEY_PATH` and mount
+that private key read-only at the path recorded in the workflow YAML.
 
 ```bash
 WORKSPACE="$PWD"
@@ -180,6 +199,54 @@ docker run --rm -it \
   --config dante-nico-microk8s.yaml \
   --workflow deploy-and-destroy-nico-microk8s
 ```
+
+## Resume an interrupted workflow
+
+DANTE writes an atomic checkpoint before the first task and after every
+successful or intentionally skipped task. Resume keeps the original report ID,
+restores the successful `WorkflowResults`, action-log, lifecycle, and metrics
+prefix, and reruns the selected task from its beginning. The earlier failed
+attempt is not retained in the final report history.
+
+Resume the latest compatible failed or interrupted deploy run at the task
+recorded in its `workflow-cursor.json`:
+
+```bash
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
+  --config dante-deploy-nico-microk8s.yaml \
+  --workflow deploy-nico-microk8s \
+  --resume
+```
+
+For deterministic selection or an intentional rewind, provide the original
+report ID and the task to rerun. If a task name occurs more than once, append
+its one-based occurrence, such as `deploy-nico-vms#2`:
+
+```bash
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
+  --config dante-deploy-nico-microk8s.yaml \
+  --workflow deploy-nico-microk8s \
+  --resume-report <run-id> \
+  --resume-from deploy-nico-vms
+```
+
+The ordered workflow task list must remain compatible, but task configuration
+can be corrected between attempts. Each NICo task remains responsible for
+being safe and idempotent when rerun. To resume a completed report without
+rerunning tasks, select it with `--resume-report <run-id>` and omit
+`--resume-from`.
 
 Run these commands from the root of either generated NICo workspace. Each run
 uses the same `dante-local-run` container name; `--rm` releases the name when
@@ -278,6 +345,11 @@ uses `YYYY-MM-DD_HH-MM-SS-<16 lowercase letters or digits>`, for example
 to it. DANTE engine logs, task output, diagnostics, and analysis remain under
 that directory. The canonical NICo workflows disable the redundant dry-run
 `dante-actions.jsonl` artifact in DANTE configuration.
+
+Resumable runs also contain `workflow-cursor.json` and boundary snapshots under
+`checkpoints/000000.json`, `checkpoints/000001.json`, and subsequent invocation
+indexes. These files belong to the report and must remain together when a run
+is archived or copied.
 
 The final `analyze-nico-run` step also captures detailed remote evidence under
 `reports/<run-id>/analysis/system/`. Host facts, Docker state, NVIDIA GPU
