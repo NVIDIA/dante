@@ -226,37 +226,13 @@ Treat the full boot-artifact build as a separate validation milestone on DGX
 Spark. The mkosi, x86_64 emulation, BlueField, and DPU artifact paths are
 substantially heavier than the Core and REST service build.
 
-## Step 4: publish the temporary Core compatibility alias
-
-The current upstream Makefile publishes:
-
-```text
-${NICO_BUILD_REGISTRY}/nico:${NICO_BUILD_TAG}
-```
-
-The current upstream `helm-prereqs/setup.sh` expects:
-
-```text
-${NICO_BUILD_REGISTRY}/nvmetal-carbide:${NICO_BUILD_TAG}
-```
-
-Until the upstream naming mismatch is fixed, create a second manifest name:
-
-```bash
-docker buildx imagetools create \
-  -t "${NICO_BUILD_REGISTRY}/nvmetal-carbide:${NICO_BUILD_TAG}" \
-  "${NICO_BUILD_REGISTRY}/nico:${NICO_BUILD_TAG}"
-```
-
-Without this alias, the NICo Core pods will fail to pull their image.
-
-## Step 5: verify the published images
+## Step 4: verify the published images
 
 Verify the deployable image manifests before modifying the cluster:
 
 ```bash
 images=(
-  nico nvmetal-carbide
+  nico
   nico-rest-api nico-rest-workflow nico-rest-site-manager
   nico-rest-site-agent nico-rest-db nico-rest-cert-manager
   nico-flow nico-psm nico-nsm nico-mcp

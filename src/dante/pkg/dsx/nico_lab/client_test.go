@@ -612,7 +612,7 @@ func TestRenderBuildImagesScriptOmitsMachineATronWhenDisabled(t *testing.T) {
 func TestBuildImagesMakeArgsUseArchitectureOnlyForServiceImages(t *testing.T) {
 	for _, architecture := range []string{"amd64", "arm64"} {
 		request := BuildImagesRequest{
-			Registry: "nico-host:5000/nico", Tag: "test", CreateCoreAlias: true,
+			Registry: "nico-host:5000/nico", Tag: "test",
 		}
 		request.Target = "images"
 		serviceArgs := strings.Join(buildImagesMakeArgs(request, architecture), " ")
@@ -621,7 +621,7 @@ func TestBuildImagesMakeArgsUseArchitectureOnlyForServiceImages(t *testing.T) {
 	}
 
 	request := BuildImagesRequest{
-		Registry: "nico-host:5000/nico", Tag: "test", CreateCoreAlias: true,
+		Registry: "nico-host:5000/nico", Tag: "test",
 	}
 	request.Target = "images-all"
 	allArgs := strings.Join(buildImagesMakeArgs(request, "arm64"), " ")

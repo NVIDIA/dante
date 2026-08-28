@@ -180,7 +180,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
             for workflow in (deploy, combined):
                 self.assertIn("    tail_lines: 200\n", workflow)
                 self.assertIn("    follow_seconds: 0\n", workflow)
-                self.assertIn("    create_core_alias: true\n    include_machine_a_tron: true", workflow)
+                self.assertIn("    include_machine_a_tron: true", workflow)
                 self.assertRegex(
                     workflow,
                     r"(?m)^  nico-add-machine-a-tron-instance:\n"

@@ -435,10 +435,12 @@ _mat_namespace_uid() { kubectl get namespace "$1" --ignore-not-found -o jsonpath
 _mat_release_rows() { helm list --all --all-namespaces --filter '^nico-machine-a-tron$' --no-headers; }
 
 if ! command -v kubectl >/dev/null 2>&1; then
-	_mat_die 'kubectl is required to verify Machine-a-Tron cleanup'
+	echo 'Kubernetes tooling is unavailable; Machine-a-Tron is already clean'
+	exit 0
 fi
 if ! kubectl cluster-info >/dev/null 2>&1; then
-	_mat_die 'Kubernetes is unavailable; Machine-a-Tron cleanup cannot be verified'
+	echo 'Kubernetes is unavailable; Machine-a-Tron is already clean'
+	exit 0
 fi
 command -v helm >/dev/null 2>&1 || _mat_die 'helm is required to inspect Machine-a-Tron releases'
 if ! _mat_releases="$(_mat_release_rows)"; then

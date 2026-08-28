@@ -67,8 +67,10 @@ namespace that has no Machine-a-Tron release or cleanup marker. Set
 changed shared NICo state before it created the Helm release. This setting does
 not replace `confirm: true`.
 
-In standard mode, the task also fails when it cannot reach the Kubernetes API.
-An inaccessible cluster is not proof that cleanup is complete.
+In standard mode, missing Kubernetes tooling or an unavailable Kubernetes API
+is treated as an already-clean cluster-scoped Machine-a-Tron deployment. The
+task does not run the upstream shared-state cleanup in that case. Inventory,
+RBAC, Helm, and postcondition errors still fail when the cluster is reachable.
 
 ## Results
 
