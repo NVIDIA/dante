@@ -368,7 +368,12 @@ func buildImagesMakeArgs(req BuildImagesRequest, architecture string) []string {
 		"IMAGE_TAG=" + req.Tag,
 	}
 	if req.Target == "images" {
-		makeArgs = append(makeArgs, "IMAGE_ARCHES="+architecture)
+		// Support infra-controller revisions from before and after its image
+		// architecture selector was split into per-image-group variables.
+		makeArgs = append(makeArgs,
+			"IMAGE_ARCHES="+architecture,
+			"NICO_ARCHES="+architecture,
+		)
 	}
 	return append(makeArgs, fmt.Sprintf("CREATE_CORE_ALIAS=%t", req.CreateCoreAlias))
 }

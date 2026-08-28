@@ -610,16 +610,23 @@ func TestRenderBuildImagesScriptOmitsMachineATronWhenDisabled(t *testing.T) {
 }
 
 func TestBuildImagesMakeArgsUseArchitectureOnlyForServiceImages(t *testing.T) {
-	request := BuildImagesRequest{
-		Registry: "spark:5000/nico", Tag: "test", CreateCoreAlias: true,
+	for _, architecture := range []string{"amd64", "arm64"} {
+		request := BuildImagesRequest{
+			Registry: "nico-host:5000/nico", Tag: "test", CreateCoreAlias: true,
+		}
+		request.Target = "images"
+		serviceArgs := strings.Join(buildImagesMakeArgs(request, architecture), " ")
+		assert.Assert(t, strings.Contains(serviceArgs, "IMAGE_ARCHES="+architecture))
+		assert.Assert(t, strings.Contains(serviceArgs, "NICO_ARCHES="+architecture))
 	}
-	request.Target = "images"
-	serviceArgs := strings.Join(buildImagesMakeArgs(request, "arm64"), " ")
-	assert.Assert(t, strings.Contains(serviceArgs, "IMAGE_ARCHES=arm64"))
 
+	request := BuildImagesRequest{
+		Registry: "nico-host:5000/nico", Tag: "test", CreateCoreAlias: true,
+	}
 	request.Target = "images-all"
 	allArgs := strings.Join(buildImagesMakeArgs(request, "arm64"), " ")
 	assert.Assert(t, !strings.Contains(allArgs, "IMAGE_ARCHES="))
+	assert.Assert(t, !strings.Contains(allArgs, "NICO_ARCHES="))
 }
 
 func TestConfigureRegistryTrustDryRunDoesNotCreateTargetDirectory(t *testing.T) {
