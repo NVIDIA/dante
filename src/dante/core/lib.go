@@ -145,14 +145,6 @@ func startWorkflowEngine(c tasks.WorkflowConfig) (chan<- WorkflowEngineCommand, 
 			log.Fatal(err)
 		}
 		go svr.Listen()
-		nicoUI := report_visualizer.NormalizeNICoUIConfig(c.Global.Visualizer.NICoUI)
-		if nicoUI.Enabled != nil && *nicoUI.Enabled {
-			log.LogGlobalLink(log.Link{
-				Name:        "NICo UI",
-				URL:         report_visualizer.NICoUIURL(c),
-				Description: "Incubating NICo operations UI backed by NICo APIs",
-			})
-		}
 	}
 	if *c.Global.Streamer.Enabled {
 		svr, err := streamer.NewServer(streamer.Config{
@@ -241,6 +233,7 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 
 	log.InitLogging(c.Global.Logging)
 	log.BeginWorkflow()
+	registerWorkflowGlobalLinks(c)
 	tasklifecycle.BeginWorkflow()
 	for _, t := range todo {
 		// Make the workflow shape visible to the report visualizer before task
@@ -284,6 +277,10 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 	if err != nil {
 		return r, fmt.Errorf("failed to restore workflow boundary: %w", err)
 	}
+	// Checkpoint restoration replaces the complete action-log prefix. Re-register
+	// configured process-level entry points so older checkpoints and checkpoints
+	// written before server startup cannot remove them from Visualizer navigation.
+	registerWorkflowGlobalLinks(c)
 	for _, invocation := range todo {
 		log.RegisterTask(invocation.Name)
 	}
@@ -418,6 +415,21 @@ func executeTasks(workflow string, c tasks.WorkflowConfig) (r tasks.WorkflowResu
 		}
 	}
 	return r, killingError
+}
+
+func registerWorkflowGlobalLinks(c tasks.WorkflowConfig) {
+	if c.Global.Visualizer.Enabled == nil || !*c.Global.Visualizer.Enabled {
+		return
+	}
+	nicoUI := report_visualizer.NormalizeNICoUIConfig(c.Global.Visualizer.NICoUI)
+	if nicoUI.Enabled == nil || !*nicoUI.Enabled {
+		return
+	}
+	log.LogGlobalLink(log.Link{
+		Name:        "NICo UI",
+		URL:         report_visualizer.NICoUIURL(c),
+		Description: "Incubating NICo operations UI backed by NICo APIs",
+	})
 }
 
 func runTask(t tasks.Task, r tasks.WorkflowResults, controlConfig tasks.TaskControlConfig, lifecycleBase tasklifecycle.State) (outResults tasks.WorkflowResults, duration time.Duration, err error) {

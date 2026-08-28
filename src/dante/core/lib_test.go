@@ -378,10 +378,23 @@ func TestExecuteTasksResumeRestoresNicoResultsAndSuccessfulPrefix(t *testing.T) 
 	assert.Assert(t, os.IsNotExist(err), "atomic checkpoint temp file should not remain after rename")
 
 	// Resume models a new Dante process: live providers are empty, while the
-	// selected boundary restores all persisted state.
+	// selected boundary restores all persisted state. Enable the NICo UI only
+	// for the resumed process so the restored checkpoint intentionally has no
+	// global NICo UI link; executeTasks must re-register it after restoration.
 	stats.ResetProvider()
 	failConsumer = false
 	conf.Resume = true
+	visualizerEnabled := true
+	nicoUIEnabled := true
+	conf.Global.Visualizer = tasks.VisualizerConfig{
+		Enabled: &visualizerEnabled,
+		Host:    "0.0.0.0",
+		Port:    8888,
+		NICoUI: tasks.VisualizerNICoUIConfig{
+			Enabled: &nicoUIEnabled,
+			Path:    "/nico-ui/",
+		},
+	}
 	results, err := executeTasks("test-workflow", conf)
 	assert.NilError(t, err)
 	assert.Assert(t, consumerSawResult)
@@ -400,6 +413,11 @@ func TestExecuteTasksResumeRestoresNicoResultsAndSuccessfulPrefix(t *testing.T) 
 	assert.Equal(t, strings.Count(allMessages, "producer durable history"), 1)
 	assert.Assert(t, !strings.Contains(allMessages, "consumer failed attempt"))
 	assert.Assert(t, strings.Contains(allMessages, "consumer resumed successfully"))
+	assert.DeepEqual(t, report["global"].Links, []danteLog.Link{{
+		Name:        "NICo UI",
+		URL:         "http://127.0.0.1:8888/nico-ui/",
+		Description: "Incubating NICo operations UI backed by NICo APIs",
+	}})
 
 	for _, event := range tasklifecycle.Snapshot() {
 		assert.Assert(t, event.State.State != "failed", "failed attempt leaked into restored lifecycle history")
