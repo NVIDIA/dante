@@ -83,6 +83,15 @@ func Snapshot() []Event {
 	return append([]Event(nil), history...)
 }
 
+// Restore replaces process-local history with the exact successful prefix
+// captured at a workflow boundary. Restored events are not republished to
+// observers; their corresponding metric state is restored independently.
+func Restore(events []Event) {
+	historyMu.Lock()
+	defer historyMu.Unlock()
+	history = append([]Event(nil), events...)
+}
+
 // RegisterPublisher adds a process-local lifecycle observer. The filter should
 // keep the observer narrowly scoped because every accepted event is delivered
 // synchronously from the workflow engine's task execution path.

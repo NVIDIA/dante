@@ -310,9 +310,6 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 		return BuildImagesResult{}, fmt.Errorf("build and publish NICo images on remote host: %w", err)
 	}
 	images := []string{"nico", "nico-rest-api", "nico-rest-workflow", "nico-rest-site-manager", "nico-rest-site-agent", "nico-rest-db", "nico-rest-cert-manager", "nico-flow", "nico-psm", "nico-nsm", "nico-mcp"}
-	if req.CreateCoreAlias {
-		images = append(images, "nvmetal-carbide")
-	}
 	if req.Target == "images-all" {
 		images = append(images, "machine-validation", "boot-artifacts-x86_64", "boot-artifacts-aarch64")
 	}
@@ -368,9 +365,14 @@ func buildImagesMakeArgs(req BuildImagesRequest, architecture string) []string {
 		"IMAGE_TAG=" + req.Tag,
 	}
 	if req.Target == "images" {
-		makeArgs = append(makeArgs, "IMAGE_ARCHES="+architecture)
+		// Support infra-controller revisions from before and after its image
+		// architecture selector was split into per-image-group variables.
+		makeArgs = append(makeArgs,
+			"IMAGE_ARCHES="+architecture,
+			"NICO_ARCHES="+architecture,
+		)
 	}
-	return append(makeArgs, fmt.Sprintf("CREATE_CORE_ALIAS=%t", req.CreateCoreAlias))
+	return makeArgs
 }
 
 func machineATronBuildArgs(builderName, dockerfile, image, architecture string) []string {

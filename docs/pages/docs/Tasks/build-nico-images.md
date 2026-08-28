@@ -8,8 +8,8 @@ SPDX-License-Identifier: Apache-2.0
 ## Overview
 
 `build-nico-images` runs the supported upstream `make images` or
-`make images-all` target, publishes the temporary `nvmetal-carbide` Core alias
-when requested, and builds `crates/machine-a-tron/Dockerfile` for the simulator
+`make images-all` target, consumes the canonical `nico` Core image name, and
+builds `crates/machine-a-tron/Dockerfile` for the simulator
 image that is not part of either upstream Makefile target. Command output
 streams into the DANTE report and live Visualizer.
 
@@ -24,7 +24,6 @@ streams into the DANTE report and live Visualizer.
 | `target` | string | `images` | No | `images` or `images-all` |
 | `builder_name` | string | `dante-nico` | No | Dedicated Docker Buildx builder. Its cache is owned by this NICo deployment and can be removed safely during destroy |
 | `registry_insecure` | boolean | `true` | No | Configure the dedicated builder to reach the local registry over insecure HTTP |
-| `create_core_alias` | boolean | `true` | No | Ask the unified build to publish `nvmetal-carbide` alongside `nico` for installer compatibility |
 | `include_machine_a_tron` | boolean | `true` | No | Build and publish `<registry>/machine-a-tron:<tag>` for the detected target architecture after the upstream target |
 | `timeout_seconds` | integer | `28800` | No | Complete build timeout |
 

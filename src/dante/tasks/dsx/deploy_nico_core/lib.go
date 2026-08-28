@@ -46,7 +46,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	imageDefaults := map[string]any{}
 	if r.BuildNicoImages != nil {
 		imageDefaults = shared.BuildImageDefaults(
-			shared.CoreImageRepository(r.BuildNicoImages.Registry, r.BuildNicoImages.Images),
+			shared.CoreImageRepository(r.BuildNicoImages.Registry),
 			r.BuildNicoImages.Tag,
 		)
 	}

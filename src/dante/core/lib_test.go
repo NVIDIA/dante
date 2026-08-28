@@ -4,6 +4,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,7 +13,10 @@ import (
 	"testing"
 
 	danteLog "github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/stats"
+	tasklifecycle "github.com/nvidia/dante/src/dante/pkg/task_lifecycle"
 	"github.com/nvidia/dante/src/dante/tasks"
+	checkoutnico "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source/types"
 	"gotest.tools/v3/assert"
 )
 
@@ -33,7 +37,20 @@ type recordingTask struct {
 	run  func() error
 }
 
-func TestPrepareWorkflowCursorNormalizesNegativeNextTaskIndex(t *testing.T) {
+type resultTask struct {
+	name string
+	run  func(tasks.WorkflowResults) (tasks.WorkflowResults, error)
+}
+
+func (t resultTask) GetName() string {
+	return t.name
+}
+
+func (t resultTask) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
+	return t.run(r)
+}
+
+func TestPrepareWorkflowCursorRejectsNegativeNextTaskIndex(t *testing.T) {
 	reportDir := t.TempDir()
 	workflow := "test-workflow"
 	todo := []tasks.TaskInvocation{{Name: "first-task"}, {Name: "second-task"}}
@@ -41,7 +58,7 @@ func TestPrepareWorkflowCursorNormalizesNegativeNextTaskIndex(t *testing.T) {
 	assert.NilError(t, err)
 
 	cursor := workflowCursor{
-		SchemaVersion: 1,
+		SchemaVersion: workflowCursorSchemaVersion,
 		Workflow:      workflow,
 		WorkflowHash:  hash,
 		Status:        "failed",
@@ -51,13 +68,11 @@ func TestPrepareWorkflowCursorNormalizesNegativeNextTaskIndex(t *testing.T) {
 	assert.NilError(t, err)
 	assert.NilError(t, os.WriteFile(filepath.Join(reportDir, workflowCursorFileName), raw, 0o600))
 
-	state, err := prepareWorkflowCursor(tasks.WorkflowConfig{
+	_, err = prepareWorkflowCursor(tasks.WorkflowConfig{
 		ReportDir: reportDir,
 		Resume:    true,
 	}, workflow, todo)
-	assert.NilError(t, err)
-	assert.Equal(t, state.cursor.NextTaskIndex, 0)
-	assert.Equal(t, state.cursor.NextTask, "first-task")
+	assert.ErrorContains(t, err, "outside workflow bounds")
 }
 
 func (t recordingTask) GetName() string {
@@ -294,6 +309,240 @@ func TestExecuteTasksResumesFromWorkflowCursor(t *testing.T) {
 	assert.Equal(t, cursor.LastSuccessfulIndex, 2)
 	assert.Equal(t, cursor.NextTaskIndex, 3)
 	assert.DeepEqual(t, cursor.TaskCompletions, []string{"success", "success", "success"})
+}
+
+func TestExecuteTasksResumeRestoresNicoResultsAndSuccessfulPrefix(t *testing.T) {
+	reportDir := t.TempDir()
+	exitOnSuggestion := false
+	producerName := "test-checkpoint-producer"
+	consumerName := "test-checkpoint-consumer"
+	failConsumer := true
+	consumerSawResult := false
+
+	previousProducer, hadProducer := initFuncNames[producerName]
+	previousConsumer, hadConsumer := initFuncNames[consumerName]
+	initFuncNames[producerName] = func(conf tasks.WorkflowConfig) (tasks.Task, error) {
+		return resultTask{name: producerName, run: func(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
+			danteLog.Notice("producer durable history")
+			r.CheckoutNicoSource = &checkoutnico.Result{Revision: "checkpoint-revision", SourcePath: "/tmp/source"}
+			return r, nil
+		}}, nil
+	}
+	initFuncNames[consumerName] = func(conf tasks.WorkflowConfig) (tasks.Task, error) {
+		return resultTask{name: consumerName, run: func(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
+			if failConsumer {
+				danteLog.Error("consumer failed attempt")
+				return r, fmt.Errorf("intentional consumer failure")
+			}
+			consumerSawResult = r.CheckoutNicoSource != nil && r.CheckoutNicoSource.Revision == "checkpoint-revision"
+			danteLog.Notice("consumer resumed successfully")
+			return r, nil
+		}}, nil
+	}
+	defer func() {
+		if hadProducer {
+			initFuncNames[producerName] = previousProducer
+		} else {
+			delete(initFuncNames, producerName)
+		}
+		if hadConsumer {
+			initFuncNames[consumerName] = previousConsumer
+		} else {
+			delete(initFuncNames, consumerName)
+		}
+		stats.ResetProvider()
+		_ = stats.RestoreSnapshot(nil)
+	}()
+
+	conf := tasks.WorkflowConfig{
+		WorkflowName: "test-workflow",
+		ReportDir:    reportDir,
+		Workflows: tasks.WorkflowMap{
+			"test-workflow": {{Name: producerName}, {Name: consumerName}},
+		},
+		Global: tasks.GlobalConfig{Environment: tasks.EnvironmentNoop, ExitOnSuggestion: &exitOnSuggestion},
+	}
+
+	_, err := executeTasks("test-workflow", conf)
+	assert.ErrorContains(t, err, "failed to execute task "+consumerName)
+
+	checkpoint, err := readWorkflowCheckpoint(reportDir, 1)
+	assert.NilError(t, err)
+	assert.Assert(t, checkpoint.Results.CheckoutNicoSource != nil)
+	assert.Equal(t, checkpoint.Results.CheckoutNicoSource.Revision, "checkpoint-revision")
+	_, err = os.Stat(workflowCheckpointPath(reportDir, 0))
+	assert.NilError(t, err)
+	_, err = os.Stat(workflowCheckpointPath(reportDir, 1))
+	assert.NilError(t, err)
+	_, err = os.Stat(workflowCheckpointPath(reportDir, 1) + ".tmp")
+	assert.Assert(t, os.IsNotExist(err), "atomic checkpoint temp file should not remain after rename")
+
+	// Resume models a new Dante process: live providers are empty, while the
+	// selected boundary restores all persisted state. Enable the NICo UI only
+	// for the resumed process so the restored checkpoint intentionally has no
+	// global NICo UI link; executeTasks must re-register it after restoration.
+	stats.ResetProvider()
+	failConsumer = false
+	conf.Resume = true
+	visualizerEnabled := true
+	nicoUIEnabled := true
+	conf.Global.Visualizer = tasks.VisualizerConfig{
+		Enabled: &visualizerEnabled,
+		Host:    "0.0.0.0",
+		Port:    8888,
+		NICoUI: tasks.VisualizerNICoUIConfig{
+			Enabled: &nicoUIEnabled,
+			Path:    "/nico-ui/",
+		},
+	}
+	results, err := executeTasks("test-workflow", conf)
+	assert.NilError(t, err)
+	assert.Assert(t, consumerSawResult)
+	assert.Assert(t, results.CheckoutNicoSource != nil)
+
+	var report map[string]danteLog.TaskLog
+	assert.NilError(t, json.Unmarshal([]byte(danteLog.GetReport()), &report))
+	allMessages := ""
+	for _, taskLog := range report {
+		for _, entries := range taskLog.ActionLog {
+			for _, entry := range entries {
+				allMessages += entry.Message + "\n"
+			}
+		}
+	}
+	assert.Equal(t, strings.Count(allMessages, "producer durable history"), 1)
+	assert.Assert(t, !strings.Contains(allMessages, "consumer failed attempt"))
+	assert.Assert(t, strings.Contains(allMessages, "consumer resumed successfully"))
+	assert.DeepEqual(t, report["global"].Links, []danteLog.Link{{
+		Name:        "NICo UI",
+		URL:         "http://127.0.0.1:8888/nico-ui/",
+		Description: "Incubating NICo operations UI backed by NICo APIs",
+	}})
+
+	for _, event := range tasklifecycle.Snapshot() {
+		assert.Assert(t, event.State.State != "failed", "failed attempt leaked into restored lifecycle history")
+	}
+
+	metrics, err := stats.Export(context.Background())
+	assert.NilError(t, err)
+	assert.Assert(t, !strings.Contains(metrics, `"result": "error"`), "failed-attempt metric leaked into restored metric history")
+}
+
+func TestExecuteTasksResumeFromRewindsCompletedWorkflow(t *testing.T) {
+	reportDir := t.TempDir()
+	exitOnSuggestion := false
+	names := []string{"test-rewind-first", "test-rewind-second", "test-rewind-third"}
+	ran := []string{}
+	cleanups := make([]func(), 0, len(names))
+	for _, name := range names {
+		name := name
+		previous, existed := initFuncNames[name]
+		initFuncNames[name] = func(conf tasks.WorkflowConfig) (tasks.Task, error) {
+			return recordingTask{name: name, run: func() error {
+				ran = append(ran, name)
+				return nil
+			}}, nil
+		}
+		cleanups = append(cleanups, func() {
+			if existed {
+				initFuncNames[name] = previous
+			} else {
+				delete(initFuncNames, name)
+			}
+		})
+	}
+	defer func() {
+		for _, cleanup := range cleanups {
+			cleanup()
+		}
+		stats.ResetProvider()
+		_ = stats.RestoreSnapshot(nil)
+	}()
+
+	conf := tasks.WorkflowConfig{
+		WorkflowName: "test-workflow",
+		ReportDir:    reportDir,
+		Workflows: tasks.WorkflowMap{
+			"test-workflow": {{Name: names[0]}, {Name: names[1]}, {Name: names[2]}},
+		},
+		Global: tasks.GlobalConfig{Environment: tasks.EnvironmentNoop, ExitOnSuggestion: &exitOnSuggestion},
+	}
+	_, err := executeTasks("test-workflow", conf)
+	assert.NilError(t, err)
+	assert.DeepEqual(t, ran, names)
+
+	stats.ResetProvider()
+	ran = nil
+	conf.Resume = true
+	conf.ResumeFrom = names[1]
+	_, err = executeTasks("test-workflow", conf)
+	assert.NilError(t, err)
+	assert.DeepEqual(t, ran, names[1:])
+
+	stats.ResetProvider()
+	ran = nil
+	conf.ResumeFrom = ""
+	_, err = executeTasks("test-workflow", conf)
+	assert.NilError(t, err)
+	assert.Equal(t, len(ran), 0, "resuming a completed workflow without rewind should be a no-op")
+}
+
+func TestResolveTaskSelectorRequiresOccurrenceForRepeatedNames(t *testing.T) {
+	todo := []tasks.TaskInvocation{{Name: "repeat"}, {Name: "middle"}, {Name: "repeat"}}
+	_, err := resolveTaskSelector(todo, "repeat")
+	assert.ErrorContains(t, err, "occurs 2 times")
+	index, err := resolveTaskSelector(todo, "repeat#2")
+	assert.NilError(t, err)
+	assert.Equal(t, index, 2)
+}
+
+func TestWorkflowInvocationHashAllowsTaskConfigurationChanges(t *testing.T) {
+	first, err := workflowInvocationHash("deploy", []tasks.TaskInvocation{{Name: "dummy", Config: map[string]any{"value": "before"}}})
+	assert.NilError(t, err)
+	second, err := workflowInvocationHash("deploy", []tasks.TaskInvocation{{Name: "dummy", Config: map[string]any{"value": "after"}}})
+	assert.NilError(t, err)
+	assert.Equal(t, first, second)
+}
+
+func TestPrepareWorkflowCursorRejectsMissingCorruptAndIncompatibleCheckpoints(t *testing.T) {
+	workflow := "test-workflow"
+	todo := []tasks.TaskInvocation{{Name: "first-task"}}
+	hash, err := workflowInvocationHash(workflow, todo)
+	assert.NilError(t, err)
+
+	for _, test := range []struct {
+		name       string
+		checkpoint []byte
+		want       string
+	}{
+		{name: "missing", want: "checkpoint does not exist"},
+		{name: "corrupt", checkpoint: []byte(`{"schema_version":`), want: "failed to parse resume checkpoint"},
+		{name: "incompatible", checkpoint: []byte(`{"schema_version":1,"workflow":"test-workflow","workflow_hash":"different","report_id":"REPORT","next_task_index":0,"action_log":{},"metrics":[]}`), want: "does not match the current workflow task list"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			reportDir := filepath.Join(t.TempDir(), "REPORT")
+			assert.NilError(t, os.MkdirAll(reportDir, 0755))
+			cursor := workflowCursor{
+				SchemaVersion: workflowCursorSchemaVersion,
+				Workflow:      workflow,
+				WorkflowHash:  hash,
+				ReportDir:     reportDir,
+				Status:        "failed",
+				FailedIndex:   0,
+				NextTaskIndex: 0,
+			}
+			raw, marshalErr := json.Marshal(cursor)
+			assert.NilError(t, marshalErr)
+			assert.NilError(t, os.WriteFile(filepath.Join(reportDir, workflowCursorFileName), raw, 0644))
+			if test.checkpoint != nil {
+				assert.NilError(t, os.MkdirAll(filepath.Join(reportDir, workflowCheckpointsDirectory), 0755))
+				assert.NilError(t, os.WriteFile(workflowCheckpointPath(reportDir, 0), test.checkpoint, 0644))
+			}
+
+			_, prepareErr := prepareWorkflowCursor(tasks.WorkflowConfig{ReportDir: reportDir, Resume: true}, workflow, todo)
+			assert.ErrorContains(t, prepareErr, test.want)
+		})
+	}
 }
 
 func TestExecuteTasksResumeCursorUsesTaskIndexForRepeatedTasks(t *testing.T) {

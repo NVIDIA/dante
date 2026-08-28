@@ -138,7 +138,6 @@ tasks:
     target: images
     builder_name: dante-nico-nico-host-invalid
     registry_insecure: true
-    create_core_alias: true
     # Stated explicitly so the CI task graph makes the build scope visible even
     # though the task default is already true.
     include_machine_a_tron: true
@@ -190,7 +189,7 @@ tasks:
   deploy-nico-core:
     source_path: /home/nico-ci/nico/infra-controller-fork-dante-lab
     values:
-      global.image.repository: nico-host.invalid:5000/nico/nvmetal-carbide
+      global.image.repository: nico-host.invalid:5000/nico/nico
       global.image.tag: "0000000000000000000000000000000000000000"
       unbound.enabled: false
     timeout_seconds: 1800
@@ -397,7 +396,6 @@ workflows:
       config:
         images:
           - nico/nico
-          - nico/nvmetal-carbide
           - nico/machine-a-tron
           - nico/nico-rest-api
           - nico/nico-rest-workflow
@@ -448,7 +446,6 @@ workflows:
       config:
         images:
           - nico/nico
-          - nico/nvmetal-carbide
           - nico/machine-a-tron
           - nico/nico-rest-api
           - nico/nico-rest-workflow

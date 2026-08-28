@@ -14,20 +14,20 @@ import (
 func TestResolvePXEArtifactBaseImage(t *testing.T) {
 	t.Run("explicit configuration wins", func(t *testing.T) {
 		got, err := resolvePXEArtifactBaseImage("registry.example/nico/core:pinned", tasks.WorkflowResults{
-			BuildNicoImages: &buildtypes.Result{Registry: "ignored", Tag: "ignored", Images: []string{"nvmetal-carbide"}},
+			BuildNicoImages: &buildtypes.Result{Registry: "ignored", Tag: "ignored", Images: []string{"nico"}},
 		})
 		if err != nil || got != "registry.example/nico/core:pinned" {
 			t.Fatalf("got %q, %v", got, err)
 		}
 	})
 
-	t.Run("uses current core alias build result", func(t *testing.T) {
+	t.Run("uses canonical core build result", func(t *testing.T) {
 		got, err := resolvePXEArtifactBaseImage("", tasks.WorkflowResults{
 			BuildNicoImages: &buildtypes.Result{
-				Registry: "localhost:5000/nico/", Tag: "immutable", Images: []string{"nico", "nvmetal-carbide"},
+				Registry: "localhost:5000/nico/", Tag: "immutable", Images: []string{"nico"},
 			},
 		})
-		if err != nil || got != "localhost:5000/nico/nvmetal-carbide:immutable" {
+		if err != nil || got != "localhost:5000/nico/nico:immutable" {
 			t.Fatalf("got %q, %v", got, err)
 		}
 	})
@@ -36,10 +36,10 @@ func TestResolvePXEArtifactBaseImage(t *testing.T) {
 		got, err := resolvePXEArtifactBaseImage("", tasks.WorkflowResults{
 			DeployNicoRegistry: &registrytypes.Result{Endpoint: "nico-workspace-2:5000"},
 			BuildNicoImages: &buildtypes.Result{
-				Registry: "nico-workspace-2:5000/nico", Tag: "immutable", Images: []string{"nvmetal-carbide"},
+				Registry: "nico-workspace-2:5000/nico", Tag: "immutable", Images: []string{"nico"},
 			},
 		})
-		if err != nil || got != "127.0.0.1:5000/nico/nvmetal-carbide:immutable" {
+		if err != nil || got != "127.0.0.1:5000/nico/nico:immutable" {
 			t.Fatalf("got %q, %v", got, err)
 		}
 	})
@@ -48,17 +48,17 @@ func TestResolvePXEArtifactBaseImage(t *testing.T) {
 		got, err := resolvePXEArtifactBaseImage("", tasks.WorkflowResults{
 			DeployNicoRegistry: &registrytypes.Result{Endpoint: "nico-workspace-2:5000"},
 			BuildNicoImages: &buildtypes.Result{
-				Registry: "registry.example/nico", Tag: "immutable", Images: []string{"nvmetal-carbide"},
+				Registry: "registry.example/nico", Tag: "immutable", Images: []string{"nico"},
 			},
 		})
-		if err != nil || got != "registry.example/nico/nvmetal-carbide:immutable" {
+		if err != nil || got != "registry.example/nico/nico:immutable" {
 			t.Fatalf("got %q, %v", got, err)
 		}
 	})
 
-	t.Run("fails without a published core alias", func(t *testing.T) {
+	t.Run("fails without a published core image", func(t *testing.T) {
 		if _, err := resolvePXEArtifactBaseImage("", tasks.WorkflowResults{
-			BuildNicoImages: &buildtypes.Result{Registry: "localhost:5000/nico", Tag: "immutable", Images: []string{"nico"}},
+			BuildNicoImages: &buildtypes.Result{Registry: "localhost:5000/nico", Tag: "immutable", Images: []string{"other"}},
 		}); err == nil {
 			t.Fatal("expected missing artifact base image error")
 		}

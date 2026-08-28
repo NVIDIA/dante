@@ -39,7 +39,6 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		SourcePath: t.conf.SourcePath, Registry: t.conf.Registry, Tag: t.conf.Tag,
 		Target: t.conf.Target, BuilderName: t.conf.BuilderName,
 		RegistryInsecure:    t.conf.RegistryInsecure == nil || *t.conf.RegistryInsecure,
-		CreateCoreAlias:     t.conf.CreateCoreAlias == nil || *t.conf.CreateCoreAlias,
 		IncludeMachineATron: t.conf.IncludeMachineATron == nil || *t.conf.IncludeMachineATron,
 		Timeout:             t.conf.TimeoutSeconds,
 	})

@@ -91,13 +91,17 @@ func (f machineATronShellFixture) setDependencyNamespaces(t *testing.T, namespac
 }
 
 func (f machineATronShellFixture) run(t *testing.T, req DestroyMachineATronRequest) (string, error) {
+	return f.runWithPath(t, req, f.binDir+":"+os.Getenv("PATH"))
+}
+
+func (f machineATronShellFixture) runWithPath(t *testing.T, req DestroyMachineATronRequest, executablePath string) (string, error) {
 	t.Helper()
 
 	script := "set -euo pipefail\n" + buildDestroyMachineATronScript(req, filepath.ToSlash(f.cleaner), req.Namespace)
 	command := osExec.Command("bash", "-c", script)
 	command.Dir = f.root
 	command.Env = append(os.Environ(),
-		"PATH="+f.binDir+":"+os.Getenv("PATH"),
+		"PATH="+executablePath,
 		"MAT_TEST_STATE="+f.stateDir,
 		"MAT_NAMESPACE="+req.Namespace,
 		"NICO_SYSTEM_NS="+machineATronNicoSystemNamespace,
@@ -418,24 +422,34 @@ func TestDestroyMachineATronShellKeptStateAuthorizesLaterFullCleanup(t *testing.
 		"later full cleanup did not delete the proven Machine-a-Tron namespace")
 }
 
-func TestDestroyMachineATronShellRejectsUnavailableClusterWithoutSource(t *testing.T) {
+func TestDestroyMachineATronShellAcceptsUnavailableClusterWithoutSource(t *testing.T) {
 	fixture := newMachineATronShellFixture(t)
 	fixture.writeState(t, "cluster", "unavailable\n")
 	assert.NilError(t, os.Remove(fixture.cleaner))
 
 	output, err := fixture.run(t, DestroyMachineATronRequest{Namespace: "nico-mat"})
-	assert.Assert(t, err != nil, "unavailable cluster was reported as already clean: %s", output)
-	assert.Assert(t, strings.Contains(output, "Kubernetes is unavailable"),
-		"unavailable-cluster failure is not actionable: %s", output)
+	assert.NilError(t, err, output)
+	assert.Assert(t, strings.Contains(output, "Kubernetes is unavailable; Machine-a-Tron is already clean"), output)
 	fixture.assertCleanerNotCalled(t)
 }
 
-func TestDestroyMachineATronShellRejectsUnavailableClusterWhenSourceRemains(t *testing.T) {
+func TestDestroyMachineATronShellAcceptsUnavailableClusterWhenSourceRemains(t *testing.T) {
 	fixture := newMachineATronShellFixture(t)
 	fixture.writeState(t, "cluster", "unavailable\n")
 
 	output, err := fixture.run(t, DestroyMachineATronRequest{Namespace: "nico-mat"})
-	assert.Assert(t, err != nil, "unavailable cluster with a remaining cleanup source unexpectedly succeeded: %s", output)
+	assert.NilError(t, err, output)
+	assert.Assert(t, strings.Contains(output, "Kubernetes is unavailable; Machine-a-Tron is already clean"), output)
+	fixture.assertCleanerNotCalled(t)
+}
+
+func TestDestroyMachineATronShellAcceptsMissingKubernetesTooling(t *testing.T) {
+	fixture := newMachineATronShellFixture(t)
+	assert.NilError(t, os.Remove(filepath.Join(fixture.binDir, "kubectl")))
+
+	output, err := fixture.runWithPath(t, DestroyMachineATronRequest{Namespace: "nico-mat"}, fixture.binDir)
+	assert.NilError(t, err, output)
+	assert.Assert(t, strings.Contains(output, "Kubernetes tooling is unavailable; Machine-a-Tron is already clean"), output)
 	fixture.assertCleanerNotCalled(t)
 }
 

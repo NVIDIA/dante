@@ -66,6 +66,12 @@ across all three YAML files, Docker port publication, and README links. The
 default output is `$HOME/<workspace-name>`; `--output` accepts an
 explicit destination when needed.
 
+The generated README includes engine-owned workflow recovery commands:
+`--resume` continues the latest compatible incomplete run, while
+`--resume-report <run-id> --resume-from <task>[#occurrence]` selects and rewinds
+an exact boundary. The generator does not add resume configuration to the YAML;
+individual NICo tasks remain responsible for idempotency when rerun.
+
 The deploy and combined workflows export the Lens kubeconfig to
 `reports/<run-id>/kubeconfig/nico-microk8s.yaml`. Logs, diagnostics,
 and analysis stay under the same run directory. The canonical NICo workflows

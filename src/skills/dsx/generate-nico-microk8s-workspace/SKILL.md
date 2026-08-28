@@ -34,6 +34,20 @@ Remove superseded NICo workflow YAML names only when creating a fresh workspace
 or when the user has authorized normalization. Do not create `dante.yaml`,
 `dante-deploy-only.yaml`, reinstall-only YAML, or backup YAML files.
 
+## Resume guidance
+
+Generated README files must explain both supported recovery paths:
+
+- `--resume` selects the latest compatible failed or incomplete run for the
+  same workflow and restarts its recorded task.
+- `--resume-report <run-id> --resume-from <task>[#occurrence]` selects an exact
+  report boundary and reruns that task from its beginning.
+
+Do not add resume fields or duplicate checkpoint configuration in the workspace
+YAML. Boundary checkpointing is owned by the DANTE workflow engine. State that
+the ordered task list must remain compatible, corrected task configuration is
+allowed, and each task remains responsible for idempotency when rerun.
+
 ## Generation procedure
 
 1. Resolve the target workspace, logical workspace name, and Dante checkout to
@@ -48,6 +62,7 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
      --workspace-name nico-workspace-2 \
      --target-host nico-host-2 \
      --remote-user username2 \
+     --ssh-key-path "$HOME/.ssh/id_ed25519" \
      --visualizer-port 8889 \
      --openapi-port 8092 \
      --kubernetes-proxy-port 18002 \
@@ -65,7 +80,18 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    `serve-nico-openapi` workflow, its DANTE-owned remote container name, and
    distinct DANTE-private backend SSH-forward ports. The README must include complete
    manual commands for deploy, standalone OpenAPI serve, standalone OpenAPI
-   destroy, full destroy, and the combined deploy-and-destroy workflow.
+   destroy, full destroy, the combined deploy-and-destroy workflow, automatic
+   resume, and exact report/task rewind.
+
+   `--remote-user` supplies the required SSH username. `--ssh-key-path` is
+   optional and selects key authentication instead of requiring a password.
+   When supplied, the generator must resolve an existing private-key file,
+   write its absolute path to `ssh.ssh_key_path` in all three workflow files,
+   and add a read-only same-path bind mount to every generated Docker command.
+   Never copy the private key into the workspace or image. The current SSH
+   client accepts unencrypted private keys; it does not prompt for a key
+   passphrase or use an SSH agent. When `--ssh-key-path` is omitted, preserve
+   the canonical empty `ssh_key_path` and password-based flow.
 3. If the skill is exported outside the Dante checkout, pass the checkout root
    through `--dante-repo` so the script can locate the canonical templates.
 4. Use `--force` only when the user has authorized replacing the generated YAML
@@ -78,6 +104,12 @@ or when the user has authorized normalization. Do not create `dante.yaml`,
    SSH_USER=
    SSH_PASSWORD=
    ```
+
+   `SSH_USER` is required for both password and key authentication. For
+   key-only authentication, leave `SSH_PASSWORD` empty. If both a key and a
+   password are configured, DANTE tries the key first and uses the password as
+   a fallback. Keep the private-key path in generated YAML and the key itself
+   in its external host location; do not add either to `.env`.
 
    Do not create `.env.example`. If `.env` already exists, preserve it unless
    the user explicitly asks to normalize it. Never copy credentials into YAML.
@@ -335,6 +367,11 @@ Verify:
   remove the remaining generated fleet artifacts.
 - `.env` has mode `0600` and contains only `SSH_USER` and `SSH_PASSWORD` in a
   newly generated or explicitly normalized workspace.
+- When `--ssh-key-path` was supplied, all three YAML files contain the same
+  resolved absolute `ssh.ssh_key_path`, every Docker command mounts that file
+  read-only at the same path, and `.env` may leave `SSH_PASSWORD` empty.
+- When `--ssh-key-path` was omitted, all three YAML files retain an empty
+  `ssh.ssh_key_path` and generated Docker commands do not add a key mount.
 - Existing `reports/` run directories were preserved.
 
 Report the generated paths and list any unresolved placeholders. Never print
