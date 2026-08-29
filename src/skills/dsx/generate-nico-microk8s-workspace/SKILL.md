@@ -207,7 +207,9 @@ allowed, and each task remains responsible for idempotency when rerun.
    `/snap/microk8s/current/kubectl`. Add both tasks to the regular deploy and
    combined workflows immediately after `deploy-nico-site-agent`. The VM task
    owns a 12-VM managed-host lab and must finish before the other simulator and
-   validation tasks run.
+   validation tasks run. When a target cannot host the fleet at all, use
+   `--no-vm-lifecycle` rather than editing the generated files; see
+   [Reduced graphs for targets without virtualization](#reduced-graphs-for-targets-without-virtualization).
 
    Configure `nico-add-machine-a-tron-instance` with `instances: 10` and
    `namespace: nico-mat`. Do not duplicate its source path, kubeconfig,
@@ -315,6 +317,32 @@ global:
 tofu:
   iac_directory: <dante-repo>/iac
 ```
+
+## Reduced graphs for targets without virtualization
+
+`--no-vm-lifecycle` emits a workspace with `install-nico-vm-prereqs`,
+`deploy-nico-vms`, `destroy-nico-vms`, and `uninstall-nico-vm-prereqs` removed,
+task definitions included rather than left defined but unreachable. Use it only
+when the target cannot host the VM fleet, which needs `/dev/kvm`, `vhost_vsock`,
+and QEMU binfmt handlers. `--minimum-disk-gb` overrides the canonical
+`minimum_disk_gb: 150` floor for the same class of target.
+
+Never remove those tasks from a generated workspace by editing it afterwards. The
+generator asserts the canonical ordering before removing anything and asserts the
+reduced ordering afterwards, so the reduced graph is checked rather than assumed.
+An edit made after generation bypasses both assertions, and because NICo tasks
+depend on side effects of earlier tasks, a graph missing a task its successors
+relied on fails confusingly or passes while proving less than it appears to.
+
+The four tasks are removed as a set and never individually: `deploy-nico-vms`
+needs the prereqs task to have installed KVM, and destroying VMs that were never
+created is a failure rather than a no-op.
+
+A reduced graph is weaker than the canonical one and should be described that way
+to the user. It exercises the NICo control plane; it says nothing about the VM
+fleet. Both shapes are snapshotted for review under
+[`ci/dsx-nico-workspace`](../../../../ci/dsx-nico-workspace), so a change to this
+generator that moves either ordering surfaces as a reviewable diff.
 
 ## Artifact layout
 

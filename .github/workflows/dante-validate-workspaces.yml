@@ -220,11 +220,42 @@ jobs:
             exit 1
           fi
 
+  # The task graph a real NICo deploy runs is committed under
+  # ci/dsx-nico-workspace, and this is the check that keeps it honest.
+  #
+  # `Dante DSX NICo` generates its workspace at dispatch time, which would
+  # otherwise leave the deployed ordering invisible to review. That matters here
+  # more than elsewhere in ci/, because NICo tasks depend on side effects of
+  # earlier tasks: the ordering is the thing under test, so it has to be
+  # reviewable. This job fails when the generator or the canonical templates stop
+  # reproducing the committed snapshot, which turns any change to that ordering
+  # into a diff someone has to look at.
+  #
+  # Python only, and no Go build, so it stays fast enough to be its own check.
+  dsx-nico-snapshot:
+    name: dsx-nico (snapshot)
+    runs-on: ${{ inputs.runner || (github.event_name == 'pull_request' && 'ubuntu-latest' || 'linux-amd64-cpu4') }}
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check the committed workspace snapshot is current
+        run: ./ci/check-dsx-nico-snapshot.sh
+
   # `Dante DSX NICo` generates its workspace at dispatch time from
   # docs/examples/dsx instead of reading ci/workspaces, so the matrix above
   # cannot cover it and neither can the snapshot suite. Without this job, a
   # change to the generator or to the canonical templates would first be noticed
   # at the start of a real multi-hour deploy.
+  #
+  # dsx-nico-snapshot above proves the generated files are the reviewed ones.
+  # This proves they still execute.
   dsx-nico-generated:
     name: dsx-nico (generated)
     runs-on: ${{ inputs.runner || (github.event_name == 'pull_request' && 'ubuntu-latest' || 'linux-amd64-cpu4') }}
@@ -273,6 +304,40 @@ jobs:
               --exec-mode dry-run \
               --target-host nico-host.invalid \
               --remote-user dante-ci \
+              --repository https://github.com/NVIDIA/infra-controller.git \
+              --revision main \
+              --git-sha 0000000000000000000000000000000000000000 \
+              --workspace-dir "${workspace}"
+            echo "::endgroup::"
+          done
+
+      # --self-target emits a different graph, with the four VM lifecycle tasks
+      # removed, and that graph is committed and reviewed like the canonical one.
+      # So it gets dry-run coverage too: removing tasks is exactly the change most
+      # likely to strand a task that depended on a removed one's side effects, and
+      # this is where that surfaces cheaply rather than mid-deploy.
+      #
+      # No sshd is provisioned here. Dry-run never dials a connection, so this
+      # exercises the generated graph rather than the loopback SSH path that a
+      # real self-target run in `Dante DSX NICo` sets up.
+      - name: Dry-run the self-target NICo workflows
+        env:
+          SSH_PASSWORD: dante-ci
+        run: |
+          set -euo pipefail
+
+          workspace="${RUNNER_TEMP}/dsx-nico-self-target"
+
+          for workflow in \
+            deploy-nico-microk8s \
+            destroy-nico-microk8s \
+            deploy-and-destroy-nico-microk8s
+          do
+            echo "::group::self-target ${workflow}"
+            ci/run-dsx-nico.sh \
+              --self-target \
+              --workflow "${workflow}" \
+              --exec-mode dry-run \
               --repository https://github.com/NVIDIA/infra-controller.git \
               --revision main \
               --git-sha 0000000000000000000000000000000000000000 \

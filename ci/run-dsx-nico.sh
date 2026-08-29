@@ -19,9 +19,25 @@
 #     target.
 #   - The task list is the canonical one, which includes the 12-VM lifecycle
 #     (install-nico-vm-prereqs, deploy-nico-vms) that the ci/workspaces fixtures
-#     omit. Nothing here is covered by the snapshot suite.
+#     omit.
 #   - deploy and destroy live in separate config files, so a teardown has to
 #     switch config as well as workflow. See config_for_workflow.
+#
+# Generating rather than committing would leave the task graph invisible to
+# review, which matters more here than anywhere else in ci/: NICo tasks depend on
+# side effects of earlier tasks, so the ordering is the thing under test. Two
+# checks close that gap, and ci/dsx-nico-workspace/README.md explains the
+# contract in full:
+#
+#   - A snapshot of the generated workspace is committed under
+#     ci/dsx-nico-workspace. ci/check-dsx-nico-snapshot.sh asserts the generator
+#     still reproduces it byte for byte from pinned inputs, so an edit to the
+#     generator or the templates surfaces as a reviewable diff of the task graph
+#     instead of silently changing what a deploy runs.
+#   - Every run re-derives the graph from the workspace it generated and compares
+#     it to that snapshot. Only values differ between the two, never the task
+#     list or the ordering, so a mismatch means the run is about to execute a
+#     graph nobody reviewed, and it stops instead.
 #
 # DANTE runs here, on the runner, and drives the target host over SSH. The
 # runner therefore needs SSH reachability to --target-host; the target needs the
@@ -32,11 +48,19 @@
 # substitute for a Spark and does not prove one works. Two concessions make it
 # fit on a shared runner, and both are why its result is weaker:
 #
-#   - The VM lifecycle is dropped from the workflow sequences. Those tasks need
-#     /dev/kvm and vhost_vsock on the target, and the shared CPU fleet is
-#     non-metal EC2 with no hardware virtualization exposed.
+#   - The VM lifecycle is dropped. Those tasks need /dev/kvm and vhost_vsock on
+#     the target, and the shared CPU fleet is non-metal EC2 with no hardware
+#     virtualization exposed.
 #   - minimum_disk_gb is lowered from the canonical 150. Every shared runner has
 #     a 150 GB disk in total, so the canonical floor can never be met.
+#
+# Both are applied by the generator, via --no-vm-lifecycle and --minimum-disk-gb,
+# rather than patched into the generated files here. That is deliberate. Dropping
+# tasks is exactly the kind of change that must not be invisible: the generator
+# asserts the canonical ordering before removing anything and asserts the reduced
+# ordering afterwards, and the reduced graph is committed as its own snapshot. So
+# a self-target run executes a graph that was reviewed, not one improvised at
+# dispatch time.
 #
 # It also inverts the architecture: a Spark is Arm64 and Machine-a-Tron is
 # linux/amd64, so an amd64 self-target run skips the cross-build the real target
@@ -76,7 +100,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/dante-workspaces.sh"
 GENERATOR="src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspace.py"
 
 usage() {
-    sed -n '5,69p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '5,93p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 # Map a workflow name to the canonical config file that declares it.
@@ -110,6 +134,8 @@ ensure_workspace() {
     local repository="${5}"
     local revision="${6}"
     local git_sha="${7}"
+    local no_vm_lifecycle="${8}"
+    local disk_floor="${9}"
 
     if [[ -f "${dir}/dante-deploy-nico-microk8s.yaml" ]]; then
         log "Reusing the workspace already generated at ${dir}"
@@ -126,39 +152,53 @@ ensure_workspace() {
         --revision "${revision}"
     )
     [[ -n "${git_sha}" ]] && args+=(--git-sha "${git_sha}")
+    if [[ "${no_vm_lifecycle}" == true ]]; then
+        args+=(--no-vm-lifecycle --minimum-disk-gb "${disk_floor}")
+    fi
 
     log "Generating the workspace at ${dir}"
     python3 "${ROOT}/${GENERATOR}" "${args[@]}"
 }
 
-# Rewrite a generated workspace so it can run against the machine it was
-# generated on. See the --self-target notes in the header for why each of these
-# is a concession rather than a configuration choice.
+# Refuse to run a task graph that does not match the committed snapshot.
 #
-# Only the workflow *sequences* lose the VM tasks. Their task blocks stay, at two
-# spaces, and are simply never reached: Dante runs what a workflow lists, not
-# every task defined. The sequence entries are indented four spaces, which is
-# what keeps the deletion from matching a task definition.
+# The snapshot under ci/dsx-nico-workspace is what a reviewer reads to know what
+# a deploy does. This is what makes reading it worthwhile: it compares the task
+# list and the workflow orderings, which are identical across runs, and ignores
+# values like the target host and the resolved image tag, which are not. So this
+# passes for any host while still failing if the graph itself moved.
 #
-# Called only when the workspace was just generated, so a teardown that reuses an
-# existing workspace inherits the already-rewritten files instead of applying
-# this twice.
-apply_self_target_overrides() {
-    local dir="${1}"
-    local floor="${2}"
+# It also covers the reuse path, where the workspace on disk was generated by an
+# earlier step rather than by this invocation, which is exactly the case a
+# teardown takes.
+assert_graph_matches_snapshot() {
+    local workspace="${1}"
+    local snapshot="${2}"
     local config
-    local tmp
+    local name
 
-    for config in "${dir}"/dante*.yaml; do
-        tmp="$(mktemp)"
-        sed -E \
-            -e '/^    - (install-nico-vm-prereqs|deploy-nico-vms|destroy-nico-vms|uninstall-nico-vm-prereqs)$/d' \
-            -e "s/^(    minimum_disk_gb:) [0-9]+\$/\1 ${floor}/" \
-            "${config}" >"${tmp}"
-        mv "${tmp}" "${config}"
+    [[ -d "${snapshot}" ]] ||
+        fail "missing workspace snapshot ${snapshot}; run ci/check-dsx-nico-snapshot.sh --update"
+
+    for config in "${workspace}"/dante*.yaml; do
+        name="$(basename "${config}")"
+        [[ -f "${snapshot}/${name}" ]] ||
+            fail "the snapshot ${snapshot} has no ${name}; run ci/check-dsx-nico-snapshot.sh --update"
+
+        if ! diff -u \
+            --label "${name} (reviewed snapshot)" \
+            --label "${name} (generated for this run)" \
+            <(print_task_graph "${snapshot}/${name}") \
+            <(print_task_graph "${config}") >&2
+        then
+            printf 'error: the generated task graph for %s does not match its reviewed snapshot\n' "${name}" >&2
+            printf 'This run would execute a graph nobody reviewed, so it stops here.\n' >&2
+            printf 'If the change is intended, run ci/check-dsx-nico-snapshot.sh --update and commit the result.\n' >&2
+            exit 1
+        fi
     done
 
-    log "Dropped the VM lifecycle and lowered minimum_disk_gb to ${floor}"
+    log "Task graph matches the reviewed snapshot in ${snapshot#"${ROOT}/"}"
 }
 
 # Execute one workflow against the generated workspace.
@@ -286,15 +326,17 @@ main() {
     mkdir -p "${workspace_dir}"
     workspace_dir="$(cd "${workspace_dir}" && pwd)"
 
-    local generated=false
-    [[ -f "${workspace_dir}/dante-deploy-nico-microk8s.yaml" ]] || generated=true
-
     ensure_workspace "${workspace_dir}" "${workspace_name}" "${target_host}" \
-        "${remote_user}" "${repository}" "${revision}" "${git_sha}"
+        "${remote_user}" "${repository}" "${revision}" "${git_sha}" \
+        "${self_target}" "${disk_floor}"
 
-    if [[ "${self_target}" == true && "${generated}" == true ]]; then
-        apply_self_target_overrides "${workspace_dir}" "${disk_floor}"
+    # Checked before the binary is built so a graph mismatch fails in seconds
+    # rather than after a Go build.
+    local snapshot="${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/canonical"
+    if [[ "${self_target}" == true ]]; then
+        snapshot="${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/no-vm-lifecycle"
     fi
+    assert_graph_matches_snapshot "${workspace_dir}" "${snapshot}"
 
     local config_path="${workspace_dir}/${config}"
     [[ -f "${config_path}" ]] || fail "the generator did not emit ${config}"

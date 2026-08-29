@@ -27,6 +27,16 @@ DIAGNOSE_FOLLOW_SECONDS = 0
 ANALYSIS_SAFETY_SETTINGS = (
     "    include_metrics: true\n",
 )
+# The tasks that own the 12-VM managed-host lab. They are dropped as a set,
+# never individually: deploy-nico-vms needs the prereqs task to have installed
+# KVM and vhost_vsock, and destroying VMs that were never created is not a no-op
+# but a failure.
+VM_LIFECYCLE_TASKS = (
+    "install-nico-vm-prereqs",
+    "deploy-nico-vms",
+    "destroy-nico-vms",
+    "uninstall-nico-vm-prereqs",
+)
 VM_LIFECYCLE_REQUIREMENTS = {
     "dante-deploy-nico-microk8s.yaml": (
         "  install-nico-vm-prereqs:\n",
@@ -62,6 +72,34 @@ VM_LIFECYCLE_REQUIREMENTS = {
         "    - destroy-nico-site-agent\n",
         "    - destroy-nico-registry\n"
         "    - uninstall-nico-vm-prereqs\n"
+        "    - analyze-nico-run\n",
+    ),
+}
+
+# The orderings --no-vm-lifecycle is expected to leave behind, asserted for the
+# same reason VM_LIFECYCLE_REQUIREMENTS is asserted for the canonical shape: a
+# reduced graph is still a graph whose order matters, and a template edit that
+# renamed or reordered a neighbouring task would otherwise silently produce a
+# different reduced graph under the same flag.
+NO_VM_LIFECYCLE_REQUIREMENTS = {
+    "dante-deploy-nico-microk8s.yaml": (
+        "    - deploy-nico-site-agent\n"
+        "    - nico-add-machine-a-tron-instance\n"
+        "    - populate-mock-aifactory-data\n",
+    ),
+    "dante-destroy-nico-microk8s.yaml": (
+        "    - destroy-nico-machine-a-tron\n"
+        "    - destroy-nico-site-agent\n",
+        "    - destroy-nico-registry\n"
+        "    - analyze-nico-run\n",
+    ),
+    "dante-nico-microk8s.yaml": (
+        "    - deploy-nico-site-agent\n"
+        "    - nico-add-machine-a-tron-instance\n"
+        "    - populate-mock-aifactory-data\n",
+        "    - destroy-nico-machine-a-tron\n"
+        "    - destroy-nico-site-agent\n",
+        "    - destroy-nico-registry\n"
         "    - analyze-nico-run\n",
     ),
 }
@@ -275,6 +313,92 @@ def validate_vm_lifecycle(name: str, rendered: str) -> None:
         )
 
 
+def remove_task_definition(text: str, task: str) -> str:
+    """Drop one task's whole block from the top-level `tasks:` mapping.
+
+    Task names sit at two spaces and their settings at four or more, so the block
+    ends at the next non-blank line that is not indented past two spaces. Trailing
+    blank lines are consumed with the block so removing a task does not leave a
+    widening gap behind. Absent tasks are not an error: the three canonical
+    configs each carry a different subset of the lifecycle.
+    """
+    lines = text.splitlines(keepends=True)
+    header = f"  {task}:\n"
+    if header not in lines:
+        return text
+
+    start = lines.index(header)
+    end = start + 1
+    while end < len(lines) and (not lines[end].strip() or lines[end].startswith("   ")):
+        end += 1
+    return "".join(lines[:start] + lines[end:])
+
+
+def remove_sequence_entries(text: str, tasks: tuple[str, ...]) -> str:
+    """Drop workflow sequence entries naming any of `tasks`.
+
+    Sequence entries are indented four spaces, which is what keeps this from
+    matching the two-space task definitions removed separately.
+    """
+    unwanted = {f"    - {task}\n" for task in tasks}
+    return "".join(
+        line for line in text.splitlines(keepends=True) if line not in unwanted
+    )
+
+
+def strip_vm_lifecycle(name: str, rendered: str) -> str:
+    """Remove the VM lifecycle from a rendered config, definitions included.
+
+    The definitions go too, rather than being left defined but unreachable, so
+    the emitted workspace lists exactly the tasks that can run. A reviewer
+    reading it should not have to cross-check a workflow sequence to know whether
+    12 VMs are about to be created.
+    """
+    rendered = remove_sequence_entries(rendered, VM_LIFECYCLE_TASKS)
+    for task in VM_LIFECYCLE_TASKS:
+        rendered = remove_task_definition(rendered, task)
+
+    # A plain substring check, because it also catches the block form
+    # (`- name: deploy-nico-vms`) and any other reference the line-oriented
+    # removals above are not looking for.
+    remaining = [task for task in VM_LIFECYCLE_TASKS if task in rendered]
+    if remaining:
+        raise ValueError(
+            f"failed to remove the NICo VM lifecycle from {name}: "
+            + ", ".join(remaining)
+        )
+
+    missing = [
+        requirement
+        for requirement in NO_VM_LIFECYCLE_REQUIREMENTS[name]
+        if requirement not in rendered
+    ]
+    if missing:
+        raise ValueError(
+            f"removing the NICo VM lifecycle from {name} did not leave the expected task ordering"
+        )
+    return rendered
+
+
+def apply_minimum_disk_gb(name: str, rendered: str, minimum_disk_gb: int) -> str:
+    """Rewrite the validate-nico-build-host disk floor.
+
+    Only the deploy and combined configs validate the build host, so a config
+    without the setting is left alone rather than treated as a failure.
+    """
+    if "    minimum_disk_gb:" not in rendered:
+        return rendered
+
+    rendered, count = re.subn(
+        r"(?m)^    minimum_disk_gb: \d+$",
+        f"    minimum_disk_gb: {minimum_disk_gb}",
+        rendered,
+    )
+    if count != 1:
+        raise ValueError(f"failed to rewrite minimum_disk_gb in {name}")
+    return rendered
+
+
 def generate_workspace(
     *,
     repo_root: Path,
@@ -290,6 +414,8 @@ def generate_workspace(
     revision: str = "REPLACE_WITH_INFRA_CONTROLLER_REVISION",
     git_sha: str | None = None,
     ssh_key_path: Path | None = None,
+    no_vm_lifecycle: bool = False,
+    minimum_disk_gb: int | None = None,
 ) -> None:
     examples_dir = repo_root.resolve() / "docs" / "examples" / "dsx"
     required_templates = [examples_dir / name for name in (*WORKFLOW_FILES, README_TEMPLATE)]
@@ -341,7 +467,13 @@ def generate_workspace(
                     f"canonical analyze-nico-run task in {name} is missing portable-bundle settings: "
                     + ", ".join(missing_analysis_settings)
                 )
+        # The canonical ordering is asserted before anything is removed, so a
+        # reduced graph is always derived from a template that was itself intact.
         validate_vm_lifecycle(name, rendered)
+        if no_vm_lifecycle:
+            rendered = strip_vm_lifecycle(name, rendered)
+        if minimum_disk_gb is not None:
+            rendered = apply_minimum_disk_gb(name, rendered, minimum_disk_gb)
         rendered_workflows[name] = rendered
 
     for name, rendered in rendered_workflows.items():
@@ -416,7 +548,19 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--dante-repo", type=Path, default=default_repo_root(), help="Dante repository root")
     parser.add_argument("--force", action="store_true", help="Refresh generated YAML and README files")
+    parser.add_argument(
+        "--no-vm-lifecycle",
+        action="store_true",
+        help="Emit a reduced graph with the 12-VM lifecycle tasks removed, for targets without hardware virtualization",
+    )
+    parser.add_argument(
+        "--minimum-disk-gb",
+        type=int,
+        help="Override the validate-nico-build-host disk floor; defaults to the canonical 150",
+    )
     args = parser.parse_args()
+    if args.minimum_disk_gb is not None and args.minimum_disk_gb < 1:
+        parser.error("--minimum-disk-gb must be a positive whole number of GB")
     if not 1 <= args.visualizer_port <= 65535:
         parser.error("--visualizer-port must be between 1 and 65535")
     if not 1 <= args.openapi_port <= 65535:
@@ -449,6 +593,8 @@ def main() -> None:
         revision=args.revision,
         git_sha=args.git_sha,
         ssh_key_path=args.ssh_key_path,
+        no_vm_lifecycle=args.no_vm_lifecycle,
+        minimum_disk_gb=args.minimum_disk_gb,
     )
 
 

@@ -1,0 +1,345 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+global:
+  environment: microk8s
+  exec_mode: standard
+  dry_run_action_log_enabled: false
+  block_on_exit: always
+  logging:
+    level: debug
+    structured: false
+    # Preserve up to 256 MiB of streamed output per task attempt so long image
+    # builds remain visible in the archived Visualizer report.
+    stream_capture_max_bytes: 268435456
+  visualizer:
+    enabled: true
+    # Publish the container port on 127.0.0.1 and bind inside it on all interfaces.
+    host: 0.0.0.0
+    port: 8888
+    theme: light
+    openapi_proxy:
+      enabled: true
+      path: /proxy/nico-openapi/
+      # Private listener inside DANTE. Browser traffic enters only through the
+      # Visualizer port and is forwarded to the target host over the SSH tunnel.
+      local_host: 127.0.0.1
+      local_port: 8091
+    nico_ui:
+      enabled: true
+      path: /nico-ui/
+      data_mode: live
+      organization: test-org
+      nico_api_base_path: /proxy/nico-rest/
+      development_auth:
+        enabled: true
+        client_id: ncx-service
+        client_secret: nico-local-secret
+      kubernetes_status: true
+      kubernetes_api_base_path: /proxy/nico-k8s/
+    nico_kubernetes_proxy:
+      enabled: true
+      path: /proxy/nico-k8s/
+      local_host: 127.0.0.1
+      local_port: 18001
+    nico_rest_proxy:
+      enabled: true
+      path: /proxy/nico-rest/
+      local_host: 127.0.0.1
+      local_port: 18388
+    temporal_proxy:
+      enabled: true
+      path: /proxy/nico-temporal/
+      local_host: 127.0.0.1
+      local_port: 18088
+    keycloak_proxy:
+      enabled: true
+      path: /proxy/nico-keycloak/
+      local_host: 127.0.0.1
+      local_port: 18082
+  streamer:
+    enabled: false
+  reporter:
+    output_mode: file
+    file:
+      directory: engine/
+
+k8s:
+  kubeconfig_path: /home/dante-ci/.kube/config
+
+ssh:
+  ip_address: nico-host.invalid
+  user: ""
+  ssh_key_path: ""
+  password: ""
+
+tasks:
+  checkout-nico-source:
+    repository: https://github.com/NVIDIA/infra-controller.git
+    revision: main
+    source_path: /home/dante-ci/nico/infra-controller-fork
+    update: true
+    include_submodules: true
+    max_retries: 5
+    retry_duration: 15s
+
+  validate-nico-build-host:
+    source_path: /home/dante-ci/nico/infra-controller-fork
+    minimum_disk_gb: 50
+    max_retries: 5
+    retry_duration: 15s
+
+  deploy-nico-registry:
+    name: nico-registry
+    image: registry:2
+    address: nico-host.invalid
+    port: 5000
+    data_volume: nico-registry-data
+    max_retries: 5
+    retry_duration: 15s
+
+  validate-nico-registry:
+    endpoint: nico-host.invalid:5000
+    scheme: http
+    images: []
+    tag: 0000000000000000000000000000000000000000
+    max_retries: 10
+    retry_duration: 15s
+
+  build-nico-images:
+    source_path: /home/dante-ci/nico/infra-controller-fork
+    registry: nico-host.invalid:5000/nico
+    tag: 0000000000000000000000000000000000000000
+    target: images
+    builder_name: dante-nico-nico-host.invalid
+    registry_insecure: true
+    include_machine_a_tron: true
+    timeout_seconds: 28800
+    max_retries: 3
+    retry_duration: 60s
+
+  deploy-nico-microk8s:
+    install_if_missing: true
+    channel: 1.32/stable
+    restart_existing: false
+    bridge_netfilter: true
+    proxy_mode: iptables
+    enable_dns: true
+    enable_hostpath_storage: true
+    ensure_schedulable: true
+    kubeconfig_path: /home/dante-ci/.kube/config
+    insecure_registries:
+      - nico-host.invalid:5000
+    wait_timeout_seconds: 1800
+    max_retries: 5
+    retry_duration: 30s
+
+  export-nico-kubeconfig:
+    output_path: kubeconfig/nico-microk8s.yaml
+    max_retries: 3
+    retry_duration: 15s
+
+  prepare-nico-lab-config:
+    source_path: /home/dante-ci/nico/infra-controller-fork
+    output_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+    replace_existing: true
+    site_name: dsx-nico-lab
+    metallb_internal_range: 192.168.49.200-192.168.49.220
+    metallb_external_range: 192.168.49.221-192.168.49.230
+    schedulable_nodes: 1
+    postgres_replicas: 1
+    vault_replicas: 1
+    max_retries: 5
+    retry_duration: 15s
+
+  configure-nico:
+    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+    max_retries: 5
+    retry_duration: 15s
+
+  deploy-nico-prerequisites:
+    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+    manage: true
+    max_retries: 3
+    retry_duration: 60s
+    environment:
+      NICO_SKIP_DPF: "true"
+      VAULT_STATUS_RETRIES: "120"
+      VAULT_STATUS_SLEEP_SECONDS: "5"
+      VAULT_UNSEAL_ROUNDS: "10"
+      VAULT_INIT_STABILIZE_SECONDS: "30"
+
+  deploy-nico-core:
+    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+    values:
+      global.image.repository: nico-host.invalid:5000/nico/nico
+      global.image.tag: 0000000000000000000000000000000000000000
+      unbound.enabled: false
+    timeout_seconds: 1800
+    max_retries: 5
+    retry_duration: 30s
+
+  deploy-nico-rest:
+    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+    bootstrap_dependencies: true
+    rest_service_namespace: nico-rest
+    rest_service_name: nico-rest-api
+    rest_service_port: 8388
+    temporal_service_namespace: temporal
+    temporal_service_name: temporal-web
+    temporal_service_port: 8080
+    keycloak_service_namespace: nico-rest
+    keycloak_service_name: keycloak
+    keycloak_service_port: 8082
+    values:
+      global.image.repository: nico-host.invalid:5000/nico
+      global.image.tag: 0000000000000000000000000000000000000000
+    timeout_seconds: 1800
+    max_retries: 5
+    retry_duration: 30s
+
+  deploy-nico-openapi:
+    source_path: /home/dante-ci/nico/infra-controller-fork
+    spec_path: rest-api/openapi/spec.yaml
+    container_name: dante-nico-openapi-dsx-nico
+    remote_host: 127.0.0.1
+    remote_port: 8091
+    max_retries: 3
+    retry_duration: 15s
+
+  deploy-nico-flow:
+    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+    prepare_dependencies: true
+    values:
+      global.image.repository: nico-host.invalid:5000/nico
+      global.image.tag: 0000000000000000000000000000000000000000
+    timeout_seconds: 1800
+    max_retries: 5
+    retry_duration: 30s
+
+  deploy-nico-site-agent:
+    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+    prepare_dependencies: true
+    site_name: dsx-nico-lab
+    flow_enabled: true
+    values:
+      global.image.repository: nico-host.invalid:5000/nico
+      global.image.tag: 0000000000000000000000000000000000000000
+    timeout_seconds: 1800
+    max_retries: 5
+    retry_duration: 30s
+
+  nico-add-machine-a-tron-instance:
+    # Deploy a persistent simulator fleet after every NICo service is ready.
+    instances: 10
+    namespace: nico-mat
+    max_retries: 5
+    retry_duration: 30s
+
+  populate-mock-aifactory-data:
+    # This deploy-all template is intended only for an isolated demo deployment.
+    confirm: true
+    require_all_databases: true
+    scenario: large-ai-factory
+    seed: 20260812
+    sites: 2
+    tenants: 12
+    racks_per_site: 8
+    compute_trays_per_rack: 18
+    switches_per_rack: 2
+    power_shelves_per_rack: 4
+    vpcs_per_tenant_per_site: 2
+    subnets_per_vpc: 4
+    machine_utilization_percent: 70
+    historical_tasks: 250
+
+  diagnose-nico:
+    run_when: always
+    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+    namespaces:
+      - kube-system
+      - postgres
+      - local-path-storage
+      - metallb-system
+      - cert-manager
+      - vault
+      - external-secrets
+      - nico-system
+      - nico-mat
+      - temporal
+      - nico-rest
+      - flow
+    tail_lines: 200
+    follow_seconds: 0
+    registry_name: nico-registry
+    max_retries: 3
+    retry_duration: 15s
+
+  analyze-nico-run:
+    run_when: always
+    title: Dsx NICo Diagnostics
+    include_system_snapshot: true
+    include_system_artifacts: true
+    include_metrics: true
+    registry_name: nico-registry
+
+  validate-nico:
+    run_when: always
+    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+    namespaces:
+      - name: postgres
+      - name: temporal
+      - name: nico-system
+      - name: nico-mat
+      - name: nico-rest
+      - name: flow
+    stability_seconds: 60
+    max_retries: 10
+    retry_duration: 30s
+    api_validation_mode: lifecycle
+    environment_type: simulator
+    expected_machine_count: 10
+
+workflows:
+  populate-mock-aifactory-data:
+    - populate-mock-aifactory-data
+
+  serve-nico-openapi:
+    - checkout-nico-source
+    - deploy-nico-openapi
+
+  deploy-nico-microk8s:
+    - checkout-nico-source
+    - validate-nico-build-host
+    - deploy-nico-registry
+    - build-nico-images
+    - name: validate-nico-registry
+      config:
+        images:
+          - nico/nico
+          - nico/machine-a-tron
+          - nico/nico-rest-api
+          - nico/nico-rest-workflow
+          - nico/nico-rest-site-manager
+          - nico/nico-rest-site-agent
+          - nico/nico-rest-db
+          - nico/nico-rest-cert-manager
+          - nico/nico-flow
+          - nico/nico-psm
+          - nico/nico-nsm
+          - nico/nico-mcp
+    - deploy-nico-microk8s
+    - export-nico-kubeconfig
+    - prepare-nico-lab-config
+    - configure-nico
+    - deploy-nico-prerequisites
+    - deploy-nico-core
+    - deploy-nico-rest
+    - deploy-nico-openapi
+    - deploy-nico-flow
+    - deploy-nico-site-agent
+    - nico-add-machine-a-tron-instance
+    - populate-mock-aifactory-data
+    - diagnose-nico
+    - validate-nico
+    - analyze-nico-run
