@@ -16,8 +16,19 @@
 # This file only defines variables and functions. Callers are expected to have
 # already set `set -euo pipefail`.
 
+# Both paths below are read by the sourcing entrypoints rather than by this file,
+# which shellcheck cannot see across a `source`, hence the disables.
+
 # Directory holding the workspaces, relative to the repository root.
+# shellcheck disable=SC2034
 WORKSPACES_SUBDIR="ci/workspaces"
+
+# Committed snapshots of the workspace that Dante DSX NICo generates, one
+# subdirectory per graph shape. Kept here because two entrypoints resolve it:
+# ci/check-dsx-nico-snapshot.sh writes it and ci/run-dsx-nico.sh checks against
+# it, and a rename that reached only one of them would silently stop comparing.
+# shellcheck disable=SC2034
+DSX_NICO_SNAPSHOT_SUBDIR="ci/dsx-nico-workspace"
 
 # Every dante*.yaml in a workspace is treated as an entrypoint. That covers the
 # repository-wide dante.yaml default as well as the canonical NICo filenames the
@@ -141,6 +152,69 @@ discover_workflows() {
             sub(/^  /, "")
             sub(/:.*$/, "")
             print
+        }
+    ' "${config}"
+}
+
+# Print a config's task graph: which tasks it defines, and the ordered steps of
+# every workflow it declares.
+#
+# This is deliberately structure only, with no settings. Two configs generated
+# for different hosts, revisions, or image tags produce identical output here,
+# which is what lets ci/run-dsx-nico.sh compare a workspace it just generated
+# against a committed snapshot without the comparison tripping over values.
+#
+# Both workflow spellings are handled, as in discover_workflows: an inline
+# comma-separated list on the workflow's own line, and a nested block whose steps
+# are either bare names or `- name: <task>` with settings below. Settings under a
+# block step are indented six spaces and so cannot match a step line.
+print_task_graph() {
+    local config="${1}"
+
+    awk '
+        /^tasks:[[:space:]]*(#.*)?$/ { section = "tasks"; print "tasks:"; next }
+        /^workflows:[[:space:]]*(#.*)?$/ { section = "workflows"; print "workflows:"; next }
+        # Any other top-level key ends the section of interest.
+        /^[^[:space:]#]/ { section = ""; next }
+        section == "" { next }
+
+        section == "tasks" && /^  [A-Za-z0-9_.-]+:([[:space:]]|$)/ {
+            name = $0
+            sub(/^  /, "", name)
+            sub(/:.*$/, "", name)
+            print "  task " name
+            next
+        }
+
+        section == "workflows" && /^  [A-Za-z0-9_.-]+:/ {
+            name = $0
+            sub(/^  /, "", name)
+            sub(/:.*$/, "", name)
+            print "  workflow " name
+
+            inline = $0
+            sub(/^  [A-Za-z0-9_.-]+:[[:space:]]*/, "", inline)
+            sub(/[[:space:]]*#.*$/, "", inline)
+            if (inline != "") {
+                count = split(inline, steps, /[[:space:]]*,[[:space:]]*/)
+                for (i = 1; i <= count; i++) {
+                    if (steps[i] != "") {
+                        print "    step " steps[i]
+                    }
+                }
+            }
+            next
+        }
+
+        section == "workflows" && /^    - / {
+            step = $0
+            sub(/^    - /, "", step)
+            sub(/^name:[[:space:]]*/, "", step)
+            sub(/[[:space:]]*#.*$/, "", step)
+            if (step != "") {
+                print "    step " step
+            }
+            next
         }
     ' "${config}"
 }

@@ -11,6 +11,13 @@
 # canonical templates in docs/examples/dsx instead, where exec_mode is standard
 # and the task list includes the 12-VM lifecycle the fixtures omit.
 #
+# Generating it does not make the task graph unreviewable. That graph is
+# committed under ci/dsx-nico-workspace, a pull request check requires the
+# generator to still reproduce it, and every run here compares what it generated
+# against it before executing anything. NICo tasks depend on side effects of
+# earlier tasks, so the ordering is the thing under test and a change to it has
+# to arrive as a diff. See ci/dsx-nico-workspace/README.md.
+#
 # Before the first run, three things have to be true, and none of them can be
 # checked from here:
 #
