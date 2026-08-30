@@ -28,6 +28,7 @@ type openAPIContractLoader interface {
 
 type lifecycleEndpointForwarder interface {
 	StartRESTEndpointForwards(nico.RESTEndpointForwardRequest) error
+	StopRESTEndpointForwardSupervision()
 }
 
 type lifecycleLocalEndpoint struct {
@@ -58,6 +59,7 @@ func (t Task) ensureLifecycleEndpointForwards(sshClient dante_ssh.Client, client
 		for _, forward := range forwards {
 			_ = forward.Close()
 		}
+		client.StopRESTEndpointForwardSupervision()
 	}
 	for _, endpoint := range missing {
 		forward, err := dante_ssh.StartLocalForward(sshClient, dante_ssh.LocalForwardRequest{
@@ -173,7 +175,11 @@ func (t Task) runLifecycle(r tasks.WorkflowResults, loader openAPIContractLoader
 		taskResult.Lifecycle = taskLifecycleResult(result)
 		return r, fmt.Errorf("correlate NICo workload readiness with deployment identity: %w", identityErr)
 	}
-	client := nico.NewLifecycleHTTPClient(nil, t.conf.APIInsecureSkipVerify != nil && *t.conf.APIInsecureSkipVerify)
+	client := nico.NewLifecycleHTTPClientWithTimeout(
+		nil,
+		t.conf.APIInsecureSkipVerify != nil && *t.conf.APIInsecureSkipVerify,
+		time.Duration(t.conf.APITimeoutSeconds)*time.Second,
+	)
 	result, lifecycleErr := client.ValidateLifecycle(context.Background(), request)
 	result.Operations = append([]nico.LifecycleOperationResult{readinessOp, identityOp}, result.Operations...)
 	taskResult.APIStatusCode = lifecycleStatusCode(result)

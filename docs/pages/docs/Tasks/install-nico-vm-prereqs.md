@@ -25,6 +25,38 @@ Supported hosts are Ubuntu x86_64 and ARM64. Native guest architectures use
 KVM; cross-architecture guests use QEMU TCG. On ARM64, image construction for
 the x86 host and BMC guests is substantially slower because it uses TCG.
 
+## Hardware and kernel prerequisites
+
+DANTE installs the software dependencies, but it cannot add hardware
+virtualization or missing host-kernel support. On Ubuntu 22.04 or 24.04, verify
+them before starting the full workflow. If the target is itself a VM, first
+enable nested virtualization in its hypervisor.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y cpu-checker
+sudo kvm-ok
+test -c /dev/kvm
+sudo modprobe vhost_vsock
+test -c /dev/vhost-vsock
+```
+
+Both device tests must succeed. The task itself reloads `vhost_vsock`, grants
+the selected runtime user access to both devices, installs QEMU user emulation,
+and refreshes the cross-architecture binfmt registrations. Use a generated
+workspace with `--no-vm-lifecycle` when the devices cannot be provided; that
+reduced graph does not validate the 12-VM fleet.
+
+The SSH user must also be able to perform host changes. With key-only SSH,
+verify passwordless sudo before invoking DANTE:
+
+```bash
+sudo -n true
+```
+
+For password authentication, the protected SSH password is the default sudo
+password. Never place it in workflow YAML or a command line.
+
 The task also installs DANTE-owned AppArmor and udev rules for the exact
 workspace-local executable, grants the selected non-root user access to KVM
 and vhost-vsock, and enables systemd user lingering for the SSH user before
@@ -66,6 +98,11 @@ The apt-managed set includes x86 and ARM QEMU, qemu-img, qemu-user-static,
 iPXE, OVMF, AAVMF, the AArch64 cross compiler, networking tools, OpenSSH, ACL,
 AppArmor, WireGuard, xorriso, Go, Make, jq, and supporting host utilities.
 Packer is installed from the HashiCorp apt repository.
+
+These packages are DANTE-owned when they were absent at the beginning of the
+task. Do not preinstall them merely to satisfy this task: the ownership marker
+allows `uninstall-nico-vm-prereqs` to remove only what DANTE added and preserve
+operator-managed packages.
 
 Before apt installation, the task records which removable direct
 prerequisites are absent. The ownership marker is a sibling of the working

@@ -31,6 +31,19 @@ func (c Client) remoteScript(script string, env map[string]string) (string, erro
 	return string(output), err
 }
 
+// remoteScriptCapture executes a control-plane helper without streaming its
+// output into the active task report. Endpoint-forward supervisors use this
+// for their long-lived wait/restart commands so an expected SSH shutdown does
+// not add false warnings or error reasons to an otherwise successful task.
+func (c Client) remoteScriptCapture(script string, env map[string]string) (string, error) {
+	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
+		return "", err
+	}
+	script = "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n" + script
+	output, err := dante_ssh.RunScriptCaptureWithEnv(c.sshClient, script, env)
+	return string(output), err
+}
+
 func (c Client) withRemoteKubeconfig(script string) string {
 	if strings.TrimSpace(c.kubeconfigPath) == "" {
 		return script

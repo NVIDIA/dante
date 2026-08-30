@@ -22,6 +22,8 @@ func TestEndpointForwardShellOwnsProcessGroupAndBoundsReadinessProbe(t *testing.
 	assert.Assert(t, strings.Contains(script, "curl --silent --show-error --max-time 2"))
 	assert.Assert(t, strings.Contains(script, `kill -- "-${forward_pid}"`))
 	assert.Assert(t, strings.Contains(script, `rm -f "${stop_file}"`))
+	assert.Assert(t, strings.Contains(script, `stop_matching_forwards`))
+	assert.Assert(t, strings.Contains(script, `*"kubectl"*"port-forward"*"${resource}"*"${local_port}:${service_port}"*`))
 }
 
 func TestEndpointForwardRestartHonorsStopMarker(t *testing.T) {
@@ -38,6 +40,8 @@ func TestEndpointForwardRestartHonorsStopMarker(t *testing.T) {
 	assert.Assert(t, strings.Contains(restartScript, `DANTE_NICO_ENDPOINT_FORWARD_STOPPED=%s`))
 	assert.Assert(t, strings.Contains(waitScript, `while kill -0 "${forward_pid}"`))
 	assert.Assert(t, strings.Contains(waitScript, `DANTE_NICO_ENDPOINT_FORWARD_EXITED=%s`))
+	assert.Assert(t, strings.Contains(waitScript, `clear_pid_file_if_owned`))
+	assert.Assert(t, strings.Contains(waitScript, `[ "$(cat "${pid_file}" 2>/dev/null || true)" = "${forward_pid}" ]`))
 }
 
 func TestStartRESTEndpointForwardsDryRun(t *testing.T) {
@@ -135,6 +139,12 @@ func TestSuperviseEndpointForwardDoesNotRestartAfterStop(t *testing.T) {
 	)
 
 	assert.Equal(t, restarts.Load(), int32(0))
+}
+
+func TestTerminalEndpointForwardErrorRecognizesClosedSSHClient(t *testing.T) {
+	assert.Assert(t, isTerminalEndpointForwardError(errors.New("failed to create SSH session: SSH client is closed")))
+	assert.Assert(t, isTerminalEndpointForwardError(errors.New("read tcp: use of closed network connection")))
+	assert.Assert(t, !isTerminalEndpointForwardError(errors.New("cluster temporarily unavailable")))
 }
 
 func TestEndpointForwardRestartDelayBacksOffAndCaps(t *testing.T) {

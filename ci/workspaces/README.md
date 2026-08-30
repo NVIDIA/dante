@@ -240,8 +240,14 @@ Briefly:
 
 ### Prerequisites
 
-Three things must be true, and none of them can be checked from inside the
-workflow:
+For copy-pasteable Ubuntu 22.04/24.04 installation, SSH-key setup,
+virtualization checks, workspace generation, and manual Docker invocation, use
+the canonical
+[NICo workspace runbook](../../docs/examples/dsx/NICO_MICROK8S_WORKSPACE.md#prepare-a-new-ubuntu-2204-or-2404-target-host).
+
+Three things must be true before a real run. The workflow can validate parts of
+them, but it cannot provision the runner-to-target network path or add missing
+hardware virtualization:
 
 - **The runner must reach the Spark over SSH.** Dante runs on the runner and
   drives the target remotely, so this is the binding constraint rather than a

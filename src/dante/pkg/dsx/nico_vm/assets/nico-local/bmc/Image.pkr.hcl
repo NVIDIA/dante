@@ -31,8 +31,8 @@ variable "nico_local_x86_accelerator" {
 }
 
 source "qemu" "bmc" {
-  iso_url              = "https://cloud-images.ubuntu.com/releases/resolute/release/ubuntu-26.04-server-cloudimg-amd64.img"
-  iso_checksum         = "sha256:9dc7c5363c0146a08ba0c9aa834d82c2c6dfbb1c471ad9a2f0aba1189e21be05"
+  iso_url              = "https://cloud-images.ubuntu.com/releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-amd64.img"
+  iso_checksum         = "sha256:6e40c07ae715f744f84af0bec76415cc1987dd115b4b8de437818561f01a3733"
   disk_image           = true
   accelerator          = var.nico_local_x86_accelerator
   headless             = true

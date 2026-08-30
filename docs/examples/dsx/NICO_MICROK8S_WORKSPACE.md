@@ -5,9 +5,9 @@ SPDX-License-Identifier: Apache-2.0
 
 # NICo MicroK8s workspace
 
-The workspace runs DANTE on the operator's Mac and uses DANTE's SSH client for
-NICo build, MicroK8s deployment, validation, diagnostics, and cleanup on the
-target host. DANTE itself does not run on the target host.
+The workspace runs DANTE on the operator's macOS or Linux workstation and uses
+DANTE's SSH client for NICo build, MicroK8s deployment, validation, diagnostics,
+and cleanup on the target host. DANTE itself does not run on the target host.
 
 ## Canonical workflow files
 
@@ -23,7 +23,140 @@ Do not create alternate `dante.yaml`, `dante-deploy-only.yaml`, reinstall
 workflows, or pre-MicroK8s backups in the workspace root. Git history and the
 templates in this directory are the source of truth.
 
+## Prepare a new Ubuntu 22.04 or 24.04 target host
+
+Run the following commands after logging in to the target as the same non-root
+user that will be passed to the generator as `--remote-user`. The account must
+be able to use `sudo`. These commands install the host-owned prerequisites that
+DANTE expects to find before it can deploy anything: SSH, Git, Make, Snap,
+Helmfile, and the official Docker Engine with Buildx.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl git make openssh-server snapd
+
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+  -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+sudo apt-get update
+sudo apt-get install -y \
+  docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now ssh docker
+sudo usermod -aG docker "$USER"
+
+NICO_HELMFILE_VERSION=1.7.4
+NICO_HELMFILE_ARCH="$(dpkg --print-architecture)"
+NICO_HELMFILE_ASSET="helmfile_${NICO_HELMFILE_VERSION}_linux_${NICO_HELMFILE_ARCH}.tar.gz"
+NICO_HELMFILE_TMP="$(mktemp -d)"
+curl -fsSL --retry 5 --retry-all-errors \
+  -o "${NICO_HELMFILE_TMP}/${NICO_HELMFILE_ASSET}" \
+  "https://github.com/helmfile/helmfile/releases/download/v${NICO_HELMFILE_VERSION}/${NICO_HELMFILE_ASSET}"
+curl -fsSL --retry 5 --retry-all-errors \
+  -o "${NICO_HELMFILE_TMP}/checksums.txt" \
+  "https://github.com/helmfile/helmfile/releases/download/v${NICO_HELMFILE_VERSION}/helmfile_${NICO_HELMFILE_VERSION}_checksums.txt"
+grep "  ${NICO_HELMFILE_ASSET}$" "${NICO_HELMFILE_TMP}/checksums.txt" \
+  >"${NICO_HELMFILE_TMP}/selected-checksum.txt"
+(cd "${NICO_HELMFILE_TMP}" && sha256sum -c selected-checksum.txt)
+tar -xzf "${NICO_HELMFILE_TMP}/${NICO_HELMFILE_ASSET}" \
+  -C "${NICO_HELMFILE_TMP}" helmfile
+sudo install -m 0755 "${NICO_HELMFILE_TMP}/helmfile" /usr/local/bin/helmfile
+rm -rf "${NICO_HELMFILE_TMP}"
+```
+
+Log out completely and reconnect so the new `docker` group membership is
+effective. Membership in the `docker` group grants root-equivalent access to
+the host; use Docker rootless mode instead if that is the host's security
+policy. DANTE only requires that the configured SSH user can run both
+`docker info` and `docker buildx version` without `sudo`.
+
+If key authentication is not already configured, create the key on the
+operator workstation and install only its public half on the target:
+
+```bash
+install -d -m 0700 "$HOME/.ssh"
+ssh-keygen -t ed25519 -N '' -f "$HOME/.ssh/id_ed25519" -C dante-nico
+ssh username1@nico-host-1 \
+  'umask 077; mkdir -p "$HOME/.ssh"; cat >> "$HOME/.ssh/authorized_keys"' \
+  <"$HOME/.ssh/id_ed25519.pub"
+ssh -i "$HOME/.ssh/id_ed25519" username1@nico-host-1
+```
+
+The private key stays on the operator workstation. DANTE currently requires an
+unencrypted private key because it does not prompt for a key passphrase or use
+an SSH agent. On the target, verify the installed commands, Docker access, Snap,
+free space, and sudo behavior after reconnecting:
+
+```bash
+command -v git
+command -v make
+command -v docker
+command -v snap
+command -v helmfile
+helmfile --version
+docker info >/dev/null
+docker buildx version
+df -h "$HOME"
+sudo -n true
+```
+
+The canonical workflow requires at least 150 GB free on the filesystem holding
+`/home/username1/nico`; adjust only through the generator's
+`--minimum-disk-gb` option. `sudo -n true` must succeed for key-only operation.
+Alternatively, password authentication can place the SSH user's sudo password
+in the workspace's protected `SSH_PASSWORD` value; DANTE uses it as the default
+for NICo sudo operations. Do not put a password in YAML or a shell command.
+
+The full workflow also needs hardware virtualization. If the Ubuntu target is
+itself a VM, enable nested virtualization in its hypervisor before continuing.
+These checks install only Ubuntu's KVM diagnostic utility; DANTE later installs
+QEMU, Packer, firmware, cross-compilers, binfmt handlers, and the VM daemon:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y cpu-checker
+sudo kvm-ok
+test -c /dev/kvm
+sudo modprobe vhost_vsock
+test -c /dev/vhost-vsock
+```
+
+Both device tests must succeed. Hardware virtualization and the host kernel's
+`vhost_vsock` support cannot be installed by DANTE. The
+`install-nico-vm-prereqs` task loads `vhost_vsock`, installs and refreshes the
+cross-architecture QEMU binfmt handlers, and grants the selected runtime user
+access to `/dev/kvm` and `/dev/vhost-vsock`. Do not preinstall MicroK8s: the
+generated workflow sets `install_if_missing: true` and installs it from the
+configured snap channel.
+
+The target also needs working DNS and outbound HTTPS access to its Ubuntu,
+Docker, HashiCorp, Snap, Git, Go, and container-image sources. The value passed
+as `--target-host` must resolve from the target itself and from MicroK8s pods
+because it is also the address of the workflow's local image registry.
+
+Use `--no-vm-lifecycle` only when `/dev/kvm` or `/dev/vhost-vsock` cannot be
+provided. That reduced graph deploys the NICo control plane and
+Machine-a-Tron, but it does not exercise the 12-VM managed-host lifecycle.
+
 ## Generate the workspace
+
+Build DANTE on the operator workstation from the checkout that contains this
+guide:
+
+```bash
+docker build --progress=plain -t dante-local-run -f Dockerfile.dante .
+docker run --rm dante-local-run:latest --help
+```
 
 Use the bundled `generate-nico-microk8s-workspace` skill and its generator
 script. Supply a short logical workspace name; generated Docker commands append
@@ -123,6 +256,17 @@ configured key first and uses the password only if key authentication fails.
 
 Do not create `.env.example` or place API keys, model tokens, repository paths,
 execution modes, or other settings in this file.
+
+The generator's default output for the example above is
+`$HOME/nico-workspace-1`. Open its protected environment file and set
+`SSH_USER` to the same value used for `--remote-user`. For key-only SSH, leave
+`SSH_PASSWORD` empty:
+
+```bash
+cd "$HOME/nico-workspace-1"
+chmod 0600 .env
+vi .env
+```
 
 Set the workspace path, then run DANTE from the locally built container. Docker
 loads the target-host SSH username and optional password from `.env`; it does

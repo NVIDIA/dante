@@ -50,6 +50,73 @@ allowed, and each task remains responsible for idempotency when rerun.
 
 ## Generation procedure
 
+Before generation, direct the operator to the canonical README section
+`Prepare a new Ubuntu 22.04 or 24.04 target host` and preserve that section in
+every generated README. The documented bootstrap must install the host-owned
+prerequisites with these commands or their current official equivalents:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl git make openssh-server snapd
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+  -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+sudo apt-get update
+sudo apt-get install -y \
+  docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now ssh docker
+sudo usermod -aG docker "$USER"
+
+NICO_HELMFILE_VERSION=1.7.4
+NICO_HELMFILE_ARCH="$(dpkg --print-architecture)"
+NICO_HELMFILE_ASSET="helmfile_${NICO_HELMFILE_VERSION}_linux_${NICO_HELMFILE_ARCH}.tar.gz"
+NICO_HELMFILE_TMP="$(mktemp -d)"
+curl -fsSL --retry 5 --retry-all-errors \
+  -o "${NICO_HELMFILE_TMP}/${NICO_HELMFILE_ASSET}" \
+  "https://github.com/helmfile/helmfile/releases/download/v${NICO_HELMFILE_VERSION}/${NICO_HELMFILE_ASSET}"
+curl -fsSL --retry 5 --retry-all-errors \
+  -o "${NICO_HELMFILE_TMP}/checksums.txt" \
+  "https://github.com/helmfile/helmfile/releases/download/v${NICO_HELMFILE_VERSION}/helmfile_${NICO_HELMFILE_VERSION}_checksums.txt"
+grep "  ${NICO_HELMFILE_ASSET}$" "${NICO_HELMFILE_TMP}/checksums.txt" \
+  >"${NICO_HELMFILE_TMP}/selected-checksum.txt"
+(cd "${NICO_HELMFILE_TMP}" && sha256sum -c selected-checksum.txt)
+tar -xzf "${NICO_HELMFILE_TMP}/${NICO_HELMFILE_ASSET}" \
+  -C "${NICO_HELMFILE_TMP}" helmfile
+sudo install -m 0755 "${NICO_HELMFILE_TMP}/helmfile" /usr/local/bin/helmfile
+rm -rf "${NICO_HELMFILE_TMP}"
+```
+
+Require a complete logout and reconnect before verification. The generated
+README must include commands that verify `git`, `make`, `docker`, `snap`, `helmfile`,
+`docker info`, Docker Buildx, free disk, and non-interactive sudo. It must also
+include the full-lifecycle hardware checks:
+
+```bash
+sudo apt-get install -y cpu-checker
+sudo kvm-ok
+test -c /dev/kvm
+sudo modprobe vhost_vsock
+test -c /dev/vhost-vsock
+```
+
+Keep the ownership boundary explicit: Git, Make, Snap, SSH, Helmfile, and usable
+Docker are preinstalled by the operator; `install-nico-vm-prereqs` installs QEMU,
+Packer, firmware, cross-compilers, binfmt handlers, and the VM daemon; and the
+generated `deploy-nico-microk8s` configuration installs MicroK8s. Do not tell
+operators to preinstall DANTE-owned packages, because ownership-aware teardown
+intentionally leaves pre-existing packages in place. Explain that key-only SSH
+requires passwordless sudo, unless a protected password is supplied for NICo
+sudo operations.
+
 1. Resolve the target workspace, logical workspace name, and Dante checkout to
    absolute paths. The logical name is the short operator-facing name such as
    `nico-workspace-1` or `nico-workspace-2`. Keep this identity independent of

@@ -54,19 +54,24 @@ type taskReporter struct {
 
 func (t *taskReporter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if reportID := workspaceReportID(req); reportID != "" {
+		if reportID == t.getCurrentReportID() {
+			report := t.reportContent
+			if report == "" {
+				report = log.GetReport()
+			}
+			if report != "" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				if _, err := w.Write([]byte(report)); err != nil {
+					log.Warn(fmt.Sprintf("failed to write current workspace report log to user: %s", err))
+				}
+				return
+			}
+		}
 		content, err := readWorkspaceReportFile(t.workspaceDir, reportID, "log.json")
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) && workspaceReportExists(t.workspaceDir, reportID) {
 				content = []byte("{}")
-				if reportID == t.getCurrentReportID() {
-					report := t.reportContent
-					if report == "" {
-						report = log.GetReport()
-					}
-					if report != "" {
-						content = []byte(report)
-					}
-				}
 			} else {
 				log.Warn(fmt.Sprintf("failed to read workspace report log: %s", err))
 				w.WriteHeader(http.StatusNotFound)
@@ -103,25 +108,28 @@ type statsReporter struct {
 
 func (t *statsReporter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if reportID := workspaceReportID(req); reportID != "" {
+		if reportID == t.getCurrentReportID() {
+			sc := t.statsContent
+			if sc == "" {
+				var exportErr error
+				sc, exportErr = stats.Export(context.Background())
+				if exportErr != nil {
+					log.Warn(fmt.Sprintf("failed to export live stats for current workspace report; returning archived stats: %s", exportErr))
+				}
+			}
+			if sc != "" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				if _, err := w.Write([]byte(sc)); err != nil {
+					log.Warn(fmt.Sprintf("failed to write current workspace report stats to user: %s", err))
+				}
+				return
+			}
+		}
 		content, err := readWorkspaceReportFile(t.workspaceDir, reportID, "stats.json")
 		if err != nil {
 			content = []byte("[]")
-			if errors.Is(err, os.ErrNotExist) && workspaceReportExists(t.workspaceDir, reportID) {
-				if reportID == t.getCurrentReportID() {
-					sc := t.statsContent
-					if sc == "" {
-						var exportErr error
-						sc, exportErr = stats.Export(context.Background())
-						if exportErr != nil {
-							log.Warn(fmt.Sprintf("failed to export live stats for current workspace report; returning empty stats: %s", exportErr))
-							sc = ""
-						}
-					}
-					if sc != "" {
-						content = []byte(sc)
-					}
-				}
-			} else {
+			if !errors.Is(err, os.ErrNotExist) || !workspaceReportExists(t.workspaceDir, reportID) {
 				log.Warn(fmt.Sprintf("failed to read workspace report stats: %s", err))
 			}
 		}

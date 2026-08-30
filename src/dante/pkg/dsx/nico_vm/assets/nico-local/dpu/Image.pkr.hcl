@@ -50,18 +50,26 @@ variable "nico_local_arm_accelerator" {
   }
 }
 
+variable "nico_dpu_serial_log" {
+  type    = string
+  default = "packer-dpu-serial.log"
+}
+
 source "qemu" "dpu" {
-  iso_url              = "https://cloud-images.ubuntu.com/releases/resolute/release/ubuntu-26.04-server-cloudimg-arm64.img"
-  iso_checksum         = "sha256:3e113fdd41f39e13729375173bb2ae793f87dc6db4294e5251ff2476971788ba"
+  iso_url              = "https://cloud-images.ubuntu.com/releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-arm64.img"
+  iso_checksum         = "sha256:4a281a921b8d7db952895ab619736f10efe9f63e111fa5b5779ed18f023818aa"
   disk_image           = true
   qemu_binary          = "qemu-system-aarch64"
   accelerator          = var.nico_local_arm_accelerator
   machine_type         = "virt"
   cpu_model            = var.nico_local_arm_accelerator == "kvm" ? "host" : "max"
+  disk_interface       = "virtio"
+  cdrom_interface      = "virtio-scsi"
+  net_device           = "virtio-net"
   efi_firmware_code    = "/usr/share/AAVMF/AAVMF_CODE.fd"
   efi_firmware_vars    = "/usr/share/AAVMF/AAVMF_VARS.fd"
   efi_drop_efivars     = true
-  qemuargs             = [["-serial", "file:output/dpu/serial.log"]]
+  qemuargs             = [["-serial", "file:${var.nico_dpu_serial_log}"]]
   headless             = true
   format               = "qcow2"
   disk_size            = "8G"
@@ -73,7 +81,7 @@ source "qemu" "dpu" {
   ssh_private_key_file = var.vm_ssh_private_key_file
   ssh_timeout          = "30m"
   shutdown_command     = "sudo shutdown -P now"
-  cd_label             = "cidata"
+  cd_label             = "CIDATA"
   cd_content = {
     "meta-data" = "instance-id: vm-dpu\nlocal-hostname: dpu\n"
     "user-data" = <<-CLOUD
@@ -328,8 +336,8 @@ build {
   provisioner "shell" {
     inline = [
       "sudo cloud-init status --wait",
-      "sudo apt-get update",
-      "sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y curl libtss2-esys-3.0.2-0t64 libtss2-tctildr0t64 openvswitch-switch openssl podman socat",
+      "sudo apt-get -o Acquire::Languages=none -o Acquire::Retries=5 -o Acquire::http::Timeout=120 -o Acquire::https::Timeout=120 -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false update",
+      "sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=120 -o Acquire::https::Timeout=120 install -y curl libtss2-esys-3.0.2-0t64 libtss2-tctildr0t64 openvswitch-switch openssl podman socat",
       "echo 'network: {config: disabled}' | sudo tee /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg >/dev/null",
       "sudo rm -f /etc/netplan/50-cloud-init.yaml",
       "sudo systemctl mask systemd-networkd-wait-online.service",

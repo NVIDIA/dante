@@ -18,7 +18,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const lifecycleResponseLimit = 4 << 20
+const (
+	lifecycleResponseLimit = 4 << 20
+	lifecycleReadAttempts  = 3
+	lifecycleRetryDelay    = time.Second
+)
 
 // LifecycleHTTPClient validates authenticated, read-only NICo REST behavior
 // through DANTE's private endpoint forwards. It never stores response bodies,
@@ -30,10 +34,19 @@ type LifecycleHTTPClient struct {
 // NewLifecycleHTTPClient returns a bounded client suitable for DANTE's private
 // NICo REST and Keycloak endpoint forwards.
 func NewLifecycleHTTPClient(client *http.Client, insecureSkipVerify bool) *LifecycleHTTPClient {
+	return NewLifecycleHTTPClientWithTimeout(client, insecureSkipVerify, 30*time.Second)
+}
+
+// NewLifecycleHTTPClientWithTimeout returns a lifecycle client with an explicit
+// per-request timeout. A non-positive timeout falls back to the bounded default.
+func NewLifecycleHTTPClientWithTimeout(client *http.Client, insecureSkipVerify bool, timeout time.Duration) *LifecycleHTTPClient {
 	if client == nil {
+		if timeout <= 0 {
+			timeout = 30 * time.Second
+		}
 		transport := http.DefaultTransport.(*http.Transport).Clone()
 		transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecureSkipVerify} //nolint:gosec // explicit lab-only configuration
-		client = &http.Client{Transport: transport, Timeout: 30 * time.Second}
+		client = &http.Client{Transport: transport, Timeout: timeout}
 	}
 	return &LifecycleHTTPClient{httpClient: client}
 }
@@ -487,30 +500,59 @@ func (c *LifecycleHTTPClient) readDetail(ctx context.Context, req LifecycleReque
 }
 
 func (c *LifecycleHTTPClient) doJSON(ctx context.Context, req LifecycleRequest, token, method, path string) (lifecycleAPIResponse, error) {
-	httpReq, err := http.NewRequestWithContext(ctx, method, req.BaseURL+path, nil)
-	if err != nil {
-		return lifecycleAPIResponse{}, fmt.Errorf("create NICo lifecycle request: %w", err)
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+token)
-	httpReq.Header.Set("Accept", "application/json")
 	started := time.Now()
-	res, err := c.httpClient.Do(httpReq)
-	response := lifecycleAPIResponse{duration: time.Since(started)}
-	if err != nil {
-		message := strings.ReplaceAll(err.Error(), req.BaseURL+path, "<nico-endpoint><redacted-route>")
-		return response, fmt.Errorf("request NICo lifecycle API %s failed: %s", method, message)
+	attempts := 1
+	if method == http.MethodGet {
+		attempts = lifecycleReadAttempts
 	}
-	defer res.Body.Close()
-	response.statusCode = res.StatusCode
-	if res.StatusCode != http.StatusOK {
+	for attempt := 1; attempt <= attempts; attempt++ {
+		httpReq, err := http.NewRequestWithContext(ctx, method, req.BaseURL+path, nil)
+		if err != nil {
+			return lifecycleAPIResponse{}, fmt.Errorf("create NICo lifecycle request: %w", err)
+		}
+		httpReq.Header.Set("Authorization", "Bearer "+token)
+		httpReq.Header.Set("Accept", "application/json")
+		res, err := c.httpClient.Do(httpReq)
+		response := lifecycleAPIResponse{duration: time.Since(started)}
+		if err != nil {
+			message := strings.ReplaceAll(err.Error(), req.BaseURL+path, "<nico-endpoint><redacted-route>")
+			return response, fmt.Errorf("request NICo lifecycle API %s failed: %s", method, message)
+		}
+		response.statusCode = res.StatusCode
+		if res.StatusCode == http.StatusOK {
+			decoder := json.NewDecoder(io.LimitReader(res.Body, lifecycleResponseLimit))
+			err = decoder.Decode(&response.body)
+			_ = res.Body.Close()
+			if err != nil {
+				return response, fmt.Errorf("decode NICo lifecycle response for %s: %w", method, err)
+			}
+			return response, nil
+		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, lifecycleResponseLimit))
-		return response, fmt.Errorf("NICo lifecycle API %s returned HTTP %d", method, res.StatusCode)
+		_ = res.Body.Close()
+		if attempt == attempts || !isTransientLifecycleStatus(res.StatusCode) {
+			return response, fmt.Errorf("NICo lifecycle API %s %s returned HTTP %d after %d attempt(s)", method, redactedLifecyclePath(req, path), res.StatusCode, attempt)
+		}
+		timer := time.NewTimer(lifecycleRetryDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return response, fmt.Errorf("retry NICo lifecycle API %s: %w", method, ctx.Err())
+		case <-timer.C:
+		}
 	}
-	decoder := json.NewDecoder(io.LimitReader(res.Body, lifecycleResponseLimit))
-	if err := decoder.Decode(&response.body); err != nil {
-		return response, fmt.Errorf("decode NICo lifecycle response for %s: %w", method, err)
+	panic("unreachable NICo lifecycle retry state")
+}
+
+func isTransientLifecycleStatus(status int) bool {
+	return status == http.StatusTooManyRequests || status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
+}
+
+func redactedLifecyclePath(req LifecycleRequest, path string) string {
+	if req.Organization == "" {
+		return path
 	}
-	return response, nil
+	return strings.ReplaceAll(path, url.PathEscape(req.Organization), "<organization>")
 }
 
 func operationFromResponse(name, method, path string, response lifecycleAPIResponse, err error) LifecycleOperationResult {

@@ -77,6 +77,9 @@ streaming.
 - Credentials, network access, and target infrastructure required by the
   selected workflow.
 
+For a NICo target, follow the complete
+[Ubuntu 22.04/24.04 host bootstrap and manual workflow runbook](docs/examples/dsx/NICO_MICROK8S_WORKSPACE.md#prepare-a-new-ubuntu-2204-or-2404-target-host).
+
 For local source development, use the Go toolchain declared in
 [`src/dante/go.mod`](src/dante/go.mod) and install
 [`just`](https://github.com/casey/just).
