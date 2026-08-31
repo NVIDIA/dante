@@ -20,6 +20,7 @@ const (
 	defaultLocalForwardRemoteDialAttempts = 5
 	defaultLocalForwardRemoteDialDelay    = 250 * time.Millisecond
 	defaultLocalForwardTCPKeepAlive       = 30 * time.Second
+	defaultLocalEndpointProbeTimeout      = 250 * time.Millisecond
 )
 
 // LocalForwardRequest describes a Dante-owned SSH TCP tunnel. The listener is
@@ -101,6 +102,43 @@ func StartLocalForward(client Client, req LocalForwardRequest) (*LocalForward, e
 	go forward.serve(req)
 	log.Info("SSH local forward started", "local", forward.localAddr, "remote", net.JoinHostPort(req.RemoteHost, strconv.Itoa(req.RemotePort)))
 	return forward, nil
+}
+
+// StartLocalForwardUnlessReachable starts a local forward only when the local
+// endpoint is not already served, and returns a nil forward when it is. A tunnel
+// whose local and remote addresses name the same socket cannot be established:
+// when DANTE runs on the target host itself, the remote listener is already
+// bound to this machine's loopback, so the listener below would fail with
+// "address already in use" while the tunnel it creates would be redundant.
+// Dry-run keeps the unconditional recording path so action logs stay
+// independent of whatever happens to be listening.
+func StartLocalForwardUnlessReachable(client Client, req LocalForwardRequest) (*LocalForward, error) {
+	normalized := normalizeLocalForwardRequest(req)
+	if err := validateLocalForwardRequest(normalized); err != nil {
+		return nil, err
+	}
+	dryRun := normalized.DryRun || dante_exec.DefaultExecMode == "dry-run"
+	if !dryRun && LocalEndpointReachable(normalized.LocalHost, normalized.LocalPort) {
+		log.Notice("Reusing the listener already serving this endpoint instead of starting an SSH local forward",
+			"local", net.JoinHostPort(normalized.LocalHost, strconv.Itoa(normalized.LocalPort)),
+			"remote", net.JoinHostPort(normalized.RemoteHost, strconv.Itoa(normalized.RemotePort)))
+		return nil, nil
+	}
+	return StartLocalForward(client, req)
+}
+
+// LocalEndpointReachable reports whether a TCP endpoint already accepts
+// connections from this machine.
+func LocalEndpointReachable(host string, port int) bool {
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), defaultLocalEndpointProbeTimeout)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
 }
 
 func normalizeLocalForwardRequest(req LocalForwardRequest) LocalForwardRequest {

@@ -58,13 +58,16 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 
-	forward, err := dante_ssh.StartLocalForward(sshClient, nicoOpenAPIForwardRequest(proxyConf, t.conf))
+	forward, err := dante_ssh.StartLocalForwardUnlessReachable(sshClient, nicoOpenAPIForwardRequest(proxyConf, t.conf))
 	if err != nil {
 		_, _ = client.DestroyOpenAPI(deployed.ContainerName)
 		closeSSH()
 		return r, fmt.Errorf("start NICo OpenAPI SSH forward: %w", err)
 	}
-	_ = forward // The forward intentionally owns the SSH client until the Dante process exits.
+	if forward == nil {
+		closeSSH()
+	}
+	_ = forward // A started forward intentionally owns the SSH client until the Dante process exits.
 	proxyURL := report_visualizer.OpenAPIProxyURL(t.workflowConf)
 	log.Notice("NICo OpenAPI UI is available through the DANTE Visualizer proxy", "url", proxyURL)
 	log.LogLink(log.Link{

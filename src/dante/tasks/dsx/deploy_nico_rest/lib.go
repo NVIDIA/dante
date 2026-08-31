@@ -145,11 +145,13 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		if !proxyEnabled(conf) {
 			return nil
 		}
-		forward, err := dante_ssh.StartLocalForward(sshClient, nicoLocalForwardRequest(conf))
+		forward, err := dante_ssh.StartLocalForwardUnlessReachable(sshClient, nicoLocalForwardRequest(conf))
 		if err != nil {
 			return fmt.Errorf("start %s SSH forward: %w", name, err)
 		}
-		forwards = append(forwards, forward)
+		if forward != nil {
+			forwards = append(forwards, forward)
+		}
 		return nil
 	}
 	cleanupForwards := func() {
