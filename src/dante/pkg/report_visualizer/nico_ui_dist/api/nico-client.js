@@ -12,6 +12,7 @@
     sites: "site",
     tenantAccounts: "tenant/account",
     allocations: "allocation",
+    ipBlocks: "ipblock",
     vpcs: "vpc",
     subnets: "subnet",
     instanceTypes: "instance/type",
@@ -119,8 +120,20 @@
       return joinURL(this.basePath, `v2/org/${encodeURIComponent(this.organization)}/nico/${path}`);
     }
 
-    initializeOrganization() {
-      return this.request("GET", this.organizationPath("service-account/current"));
+    initializeOrganization(options = {}) {
+      return this.request("GET", this.organizationPath("service-account/current"), options);
+    }
+
+    getCurrentInfrastructureProvider(options = {}) {
+      return this.request("GET", this.organizationPath("infrastructure-provider/current"), options);
+    }
+
+    getCurrentTenant(options = {}) {
+      return this.request("GET", this.organizationPath("tenant/current"), options);
+    }
+
+    getCurrentTenantStats(options = {}) {
+      return this.request("GET", this.organizationPath("tenant/current/stats"), options);
     }
 
     async requestWithMetadata(method, path, options = {}) {
@@ -155,6 +168,10 @@
     }
 
     async listAll(resource, query = {}) {
+      return this.listAllAtPath(this.resourcePath(resource), query, resource);
+    }
+
+    async listAllAtPath(path, query = {}, resource = "collection") {
       const pageSize = positiveInteger(query.pageSize, defaultPageSize);
       let pageNumber = positiveInteger(query.pageNumber, 1);
       const items = [];
@@ -173,7 +190,7 @@
         }
         let result;
         try {
-          result = await this.requestWithMetadata("GET", this.resourcePath(resource), {
+          result = await this.requestWithMetadata("GET", path, {
             query: { ...query, pageSize, pageNumber }
           });
         } catch (error) {
@@ -244,8 +261,8 @@
       return this.request("POST", this.resourcePath(resource), { body });
     }
 
-    get(resource, id) {
-      return this.request("GET", joinURL(this.resourcePath(resource), encodeURIComponent(id)));
+    get(resource, id, query) {
+      return this.request("GET", joinURL(this.resourcePath(resource), encodeURIComponent(id)), { query });
     }
 
     getTaskRunDetail(id, siteId, options = {}) {
@@ -277,12 +294,135 @@
       return this.request(method, joinURL(this.resourcePath(resource), encodeURIComponent(id)), { body });
     }
 
-    remove(resource, id) {
-      return this.request("DELETE", joinURL(this.resourcePath(resource), encodeURIComponent(id)));
+    remove(resource, id, body) {
+      return this.request("DELETE", joinURL(this.resourcePath(resource), encodeURIComponent(id)), { body });
+    }
+
+    listTenantAccounts(query) {
+      return this.list("tenantAccounts", query);
+    }
+
+    createTenantAccount(body) {
+      return this.create("tenantAccounts", body);
+    }
+
+    getTenantAccount(accountId, query) {
+      return this.get("tenantAccounts", accountId, query);
+    }
+
+    updateTenantAccount(accountId, body) {
+      return this.update("tenantAccounts", accountId, body);
+    }
+
+    deleteTenantAccount(accountId) {
+      return this.remove("tenantAccounts", accountId);
+    }
+
+    listAllocations(query) {
+      return this.list("allocations", query);
+    }
+
+    listIPBlocks(query) {
+      return this.list("ipBlocks", query);
+    }
+
+    createAllocation(body) {
+      return this.create("allocations", body);
+    }
+
+    getAllocation(allocationId, query) {
+      return this.get("allocations", allocationId, query);
+    }
+
+    updateAllocation(allocationId, body) {
+      return this.update("allocations", allocationId, body);
+    }
+
+    updateAllocationConstraint(allocationId, allocationConstraintId, body) {
+      const allocationPath = joinURL(this.resourcePath("allocations"), encodeURIComponent(allocationId));
+      const constraintPath = joinURL(joinURL(allocationPath, "constraint"), encodeURIComponent(allocationConstraintId));
+      return this.request("PATCH", constraintPath, { body });
+    }
+
+    deleteAllocation(allocationId) {
+      return this.remove("allocations", allocationId);
+    }
+
+    listInstanceTypes(query) {
+      return this.list("instanceTypes", query);
+    }
+
+    createInstanceType(body) {
+      return this.create("instanceTypes", body);
+    }
+
+    getInstanceType(instanceTypeId, query) {
+      return this.get("instanceTypes", instanceTypeId, query);
+    }
+
+    getMachine(machineId, query) {
+      return this.get("machines", machineId, query);
+    }
+
+    updateInstanceType(instanceTypeId, body) {
+      return this.update("instanceTypes", instanceTypeId, body);
+    }
+
+    deleteInstanceType(instanceTypeId) {
+      return this.remove("instanceTypes", instanceTypeId);
+    }
+
+    instanceTypeMachinePath(instanceTypeId, machineAssociationId) {
+      const instanceTypePath = joinURL(this.resourcePath("instanceTypes"), encodeURIComponent(instanceTypeId));
+      const machinePath = joinURL(instanceTypePath, "machine");
+      return machineAssociationId === undefined
+        ? machinePath
+        : joinURL(machinePath, encodeURIComponent(machineAssociationId));
+    }
+
+    getInstanceTypeMachineAssociations(instanceTypeId, query) {
+      return this.listAllAtPath(this.instanceTypeMachinePath(instanceTypeId), query, "instanceTypeMachineAssociations");
+    }
+
+    createInstanceTypeMachineAssociations(instanceTypeId, body) {
+      return this.request("POST", this.instanceTypeMachinePath(instanceTypeId), { body });
+    }
+
+    deleteInstanceTypeMachineAssociation(instanceTypeId, machineAssociationId) {
+      return this.request("DELETE", this.instanceTypeMachinePath(instanceTypeId, machineAssociationId));
+    }
+
+    listInstances(query) {
+      return this.list("instances", query);
+    }
+
+    createInstance(body) {
+      return this.create("instances", body);
+    }
+
+    batchCreateInstances(body) {
+      return this.request("POST", joinURL(this.resourcePath("instances"), "batch"), { body });
+    }
+
+    getInstance(instanceId, query) {
+      return this.get("instances", instanceId, query);
+    }
+
+    updateInstance(instanceId, body) {
+      return this.update("instances", instanceId, body);
+    }
+
+    deleteInstance(instanceId, body) {
+      return this.remove("instances", instanceId, body);
+    }
+
+    getInstanceStatusHistory(instanceId, query) {
+      const instancePath = joinURL(this.resourcePath("instances"), encodeURIComponent(instanceId));
+      return this.listAllAtPath(joinURL(instancePath, "status-history"), query, "instanceStatusHistory");
     }
 
     async loadDashboardResources() {
-      const initialNames = ["sites", "tenantAccounts", "allocations", "vpcs", "subnets", "instanceTypes", "instances", "operatingSystems", "machines", "sshKeyGroups", "activity"];
+      const initialNames = ["sites", "tenantAccounts", "allocations", "ipBlocks", "vpcs", "subnets", "instanceTypes", "instances", "operatingSystems", "machines", "sshKeyGroups", "activity"];
       const warnings = [];
       const loadCollection = async (resource, query, scope = {}) => {
         try {
@@ -293,7 +433,7 @@
             resource,
             ...scope,
             status: error.status || 0,
-            message: error.body?.message || error.message,
+            message: error.status === 403 ? "Forbidden for the current API authorization context" : error.body?.message || error.message,
             ...(partialItems.length ? { partialCount: partialItems.length, failedPage: error.pageNumber } : {})
           });
           return partialItems;
@@ -302,10 +442,11 @@
       // NICo service-account mode initializes the provider and tenant context
       // for this organization through its current-service-account endpoint.
       // Tenant-scoped collection calls fail until this bootstrap completes.
+      let serviceAccount;
       try {
-        await this.initializeOrganization();
+        serviceAccount = await this.initializeOrganization();
       } catch (error) {
-        const message = error.body?.message || error.message;
+        const message = error.status === 403 ? "Forbidden for the current API authorization context" : error.body?.message || error.message;
         warnings.push({ resource: "serviceAccount", status: error.status || 0, message });
         [...initialNames, "racks", "taskRuns"].forEach((resource) => warnings.push({
           resource,
@@ -317,15 +458,61 @@
           ...Object.fromEntries(initialNames.map((name) => [name, []])),
           racks: [],
           taskRuns: [],
+          serviceAccount: null,
+          currentProvider: null,
+          currentTenant: null,
+          tenantStats: null,
           loadWarnings: warnings
         };
       }
-      const entries = await Promise.all(initialNames.map(async (name) => [name, await loadCollection(name, {
-        pageSize: defaultPageSize,
-        ...(name === "instanceTypes" ? { includeAllocationStats: true } : {}),
-        ...(name === "machines" ? { includeMetadata: true, orderBy: "ID_ASC" } : {})
-      })]));
-      const resources = { ...Object.fromEntries(entries), loadWarnings: warnings };
+      const loadRoleContext = async (resource, loader, forbiddenIsAbsence = false) => {
+        try {
+          return await loader();
+        } catch (error) {
+          // A current-org role endpoint returns 403 when the caller belongs to
+          // the other NICo role. That is capability context, not a load fault.
+          if (error.status !== 403 || !forbiddenIsAbsence) warnings.push({
+            resource,
+            status: error.status || 0,
+            message: error.status === 403 ? "Forbidden for the current API authorization context" : error.body?.message || error.message
+          });
+          return null;
+        }
+      };
+      const currentProviderPromise = loadRoleContext("currentProvider", () => this.getCurrentInfrastructureProvider(), true);
+      const currentTenantPromise = loadRoleContext("currentTenant", () => this.getCurrentTenant(), true);
+      const entriesPromise = Promise.all(initialNames.map(async (name) => {
+        // Machine metadata is provider-only. Tenant callers must omit this
+        // query flag or NICo rejects the otherwise authorized inventory call.
+        const providerContext = name === "machines" ? await currentProviderPromise : null;
+        const hasProviderContext = Boolean(providerContext && typeof providerContext === "object" && !Array.isArray(providerContext));
+        // Allocation statistics are tenant-only. Provider callers can list
+        // Instance Types, but NICo rejects this query flag for that role.
+        const tenantContext = name === "instanceTypes" ? await currentTenantPromise : null;
+        const hasTenantContext = Boolean(tenantContext && typeof tenantContext === "object"
+          && !Array.isArray(tenantContext) && tenantContext.id);
+        return [name, await loadCollection(name, {
+          pageSize: defaultPageSize,
+          ...(name === "instanceTypes" && hasTenantContext ? { includeAllocationStats: true } : {}),
+          ...(name === "machines" ? { ...(hasProviderContext ? { includeMetadata: true } : {}), orderBy: "ID_ASC" } : {})
+        })];
+      }));
+      const [currentProvider, currentTenant, entries] = await Promise.all([
+        currentProviderPromise,
+        currentTenantPromise,
+        entriesPromise
+      ]);
+      const tenantStats = currentTenant
+        ? await loadRoleContext("tenantStats", () => this.getCurrentTenantStats())
+        : null;
+      const resources = {
+        ...Object.fromEntries(entries),
+        serviceAccount,
+        currentProvider,
+        currentTenant,
+        tenantStats,
+        loadWarnings: warnings
+      };
       const sites = Array.isArray(resources.sites) ? resources.sites : [];
       const siteCollectionWarning = warnings.find((warning) => warning.resource === "sites");
       const returnedSiteIds = sites.map(siteIdentifier).filter(Boolean);

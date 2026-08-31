@@ -22,6 +22,256 @@
     const key = keys.find((candidate) => Object.prototype.hasOwnProperty.call(value || {}, candidate));
     return key === undefined ? null : Boolean(value[key]);
   };
+  const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key);
+  const stringArray = (value) => asArray(value).filter((item) => typeof item === "string");
+
+  function adaptDeprecations(value) {
+    return asArray(value).map((deprecation) => ({
+      attribute: deprecation?.attribute || "",
+      replacedBy: deprecation?.replacedBy || "",
+      takeActionBy: deprecation?.takeActionBy || null,
+      notice: deprecation?.notice || ""
+    }));
+  }
+
+  function adaptStatusDetail(detail) {
+    return {
+      status: statusName(detail?.status),
+      message: detail?.message ?? "",
+      createdAt: createdAt(detail),
+      updatedAt: detail?.updated || detail?.updatedAt || null
+    };
+  }
+
+  function adaptStatusHistory(value) {
+    return asArray(value).map(adaptStatusDetail);
+  }
+
+  function adaptCurrentTenant(tenant) {
+    if (!tenant || typeof tenant !== "object" || Array.isArray(tenant)) return null;
+    const capabilities = tenant.capabilities || {};
+    const targetedInstanceCreation = optionalBoolean(capabilities, "targetedInstanceCreation");
+    return {
+      id: identifier(tenant),
+      org: tenant.org || "",
+      displayName: tenant.orgDisplayName || tenant.displayName || tenant.org || identifier(tenant),
+      targetedInstanceCreation,
+      capabilities: {
+        targetedInstanceCreation
+      },
+      deprecations: adaptDeprecations(tenant.deprecations),
+      createdAt: createdAt(tenant),
+      updatedAt: tenant.updated || tenant.updatedAt || null
+    };
+  }
+
+  function adaptCurrentProvider(provider) {
+    if (!provider || typeof provider !== "object" || Array.isArray(provider)) return null;
+    return {
+      id: identifier(provider),
+      org: provider.org || "",
+      displayName: provider.orgDisplayName || provider.displayName || provider.org || identifier(provider),
+      createdAt: createdAt(provider),
+      updatedAt: provider.updated || provider.updatedAt || null
+    };
+  }
+
+  function adaptServiceAccount(serviceAccount) {
+    if (!serviceAccount || typeof serviceAccount !== "object" || Array.isArray(serviceAccount)) return null;
+    return {
+      enabled: optionalBoolean(serviceAccount, "enabled"),
+      infrastructureProviderId: serviceAccount.infrastructureProviderId || "",
+      tenantId: serviceAccount.tenantId || "",
+      ...(hasOwn(serviceAccount, "roles") ? {
+        roles: typeof serviceAccount.roles === "string"
+          ? serviceAccount.roles.split(/[\s,]+/).filter(Boolean)
+          : stringArray(serviceAccount.roles)
+      } : {})
+    };
+  }
+
+  function adaptAuthorization(authorization) {
+    if (!authorization || typeof authorization !== "object" || Array.isArray(authorization)) return null;
+    return Object.fromEntries(Object.entries(authorization).map(([key, value]) => {
+      if (Array.isArray(value)) return [key, [...value]];
+      if (value && typeof value === "object") return [key, { ...value }];
+      return [key, value];
+    }));
+  }
+
+  function adaptCountGroup(value, fields) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    return Object.fromEntries(fields.map((field) => [field, optionalNumber(value[field])]));
+  }
+
+  function adaptTenantStats(stats) {
+    if (!stats || typeof stats !== "object" || Array.isArray(stats)) return null;
+    return {
+      instance: adaptCountGroup(stats.instance, ["total", "pending", "provisioning", "configuring", "ready", "rebooting", "repairing", "terminating", "error", "updating", "unknown"]),
+      vpc: adaptCountGroup(stats.vpc, ["total", "pending", "provisioning", "ready", "deleting", "error"]),
+      subnet: adaptCountGroup(stats.subnet, ["total", "pending", "provisioning", "ready", "deleting", "error"]),
+      tenantAccount: adaptCountGroup(stats.tenantAccount, ["total", "pending", "invited", "ready", "error"])
+    };
+  }
+
+  function adaptMachineInstanceTypes(value, defaultInstanceTypeId = "") {
+    return asArray(value).map((association) => ({
+      id: identifier(association),
+      instanceTypeId: association?.instanceTypeId || defaultInstanceTypeId,
+      machineId: association?.machineId || "",
+      deprecations: adaptDeprecations(association?.deprecations),
+      createdAt: createdAt(association),
+      updatedAt: association?.updated || association?.updatedAt || null
+    }));
+  }
+
+  function adaptAllocationConstraint(constraint, defaultAllocationId = "") {
+    const resourceType = constraint?.resourceType || "";
+    const resourceTypeId = constraint?.resourceTypeId || "";
+    const instanceType = constraint?.instanceType;
+    const ipBlock = constraint?.ipBlock;
+    return {
+      id: identifier(constraint),
+      allocationId: constraint?.allocationId || defaultAllocationId,
+      resourceType,
+      resourceTypeId,
+      constraintType: constraint?.constraintType || "",
+      constraintValue: optionalNumber(constraint?.constraintValue),
+      derivedResourceId: constraint?.derivedResourceId ?? null,
+      instanceType: instanceType && typeof instanceType === "object" ? {
+        id: identifier(instanceType) || (resourceType === "InstanceType" ? resourceTypeId : ""),
+        name: instanceType.name || "",
+        infrastructureProviderId: instanceType.infrastructureProviderId || "",
+        siteId: instanceType.siteId || "",
+        status: statusName(instanceType.status)
+      } : null,
+      ipBlock: ipBlock && typeof ipBlock === "object" ? {
+        id: identifier(ipBlock) || (resourceType === "IPBlock" ? resourceTypeId : ""),
+        name: ipBlock.name || "",
+        routingType: ipBlock.routingType || "",
+        prefix: ipBlock.prefix || "",
+        prefixLength: optionalNumber(ipBlock.prefixLength),
+        status: statusName(ipBlock.status)
+      } : null,
+      deprecations: adaptDeprecations(constraint?.deprecations),
+      createdAt: createdAt(constraint),
+      updatedAt: constraint?.updated || constraint?.updatedAt || null
+    };
+  }
+
+  function adaptAllocation(allocation, options = {}) {
+    const id = identifier(allocation);
+    const constraints = asArray(allocation?.allocationConstraints).map((constraint) => adaptAllocationConstraint(constraint, id));
+    const instanceTypeConstraints = constraints.filter((constraint) => constraint.resourceType === "InstanceType" && constraint.constraintValue !== null);
+    const instancesAvailable = options.instances !== undefined;
+    const relatedInstances = asArray(options.instances).filter((instance) => {
+      if (allocation?.tenantId && instance?.tenantId !== allocation.tenantId) return false;
+      if (allocation?.siteId && instance?.siteId !== allocation.siteId) return false;
+      const allocatedInstanceTypeIds = constraints
+        .filter((constraint) => constraint.resourceType === "InstanceType")
+        .map((constraint) => constraint.resourceTypeId)
+        .filter(Boolean);
+      return allocatedInstanceTypeIds.includes(instance?.instanceTypeId);
+    }).map(identifier).filter(Boolean);
+    return {
+      id,
+      name: allocation?.name || id,
+      description: allocation?.description ?? "",
+      infrastructureProviderId: allocation?.infrastructureProviderId || "",
+      tenantId: allocation?.tenantId || "",
+      siteId: allocation?.siteId || "",
+      status: statusName(allocation?.status),
+      statusHistory: adaptStatusHistory(allocation?.statusHistory),
+      allocationConstraints: constraints,
+      constraintCount: constraints.length,
+      instanceTypeCapacity: instanceTypeConstraints.length
+        ? instanceTypeConstraints.reduce((sum, constraint) => sum + constraint.constraintValue, 0)
+        : null,
+      relatedInstanceIds: relatedInstances,
+      loadedInstanceCount: instancesAvailable ? relatedInstances.length : null,
+      instanceCollectionComplete: instancesAvailable && !asArray(options.loadWarnings).some((warning) => warning.resource === "instances"),
+      deprecations: adaptDeprecations(allocation?.deprecations),
+      createdAt: createdAt(allocation),
+      updatedAt: allocation?.updated || allocation?.updatedAt || null
+    };
+  }
+
+  function adaptIPBlock(ipBlock) {
+    return {
+      id: identifier(ipBlock),
+      name: ipBlock?.name || identifier(ipBlock),
+      description: ipBlock?.description ?? "",
+      siteId: ipBlock?.siteId || identifier(ipBlock?.site),
+      infrastructureProviderId: ipBlock?.infrastructureProviderId || "",
+      tenantId: ipBlock?.tenantId || "",
+      tenantIdKnown: Boolean(ipBlock && Object.prototype.hasOwnProperty.call(ipBlock, "tenantId")),
+      isRoot: Boolean(ipBlock && Object.prototype.hasOwnProperty.call(ipBlock, "tenantId") && ipBlock.tenantId === null),
+      routingType: ipBlock?.routingType || "",
+      prefix: ipBlock?.prefix || "",
+      prefixLength: optionalNumber(ipBlock?.prefixLength),
+      protocolVersion: ipBlock?.protocolVersion || "",
+      status: statusName(ipBlock?.status),
+      statusHistory: adaptStatusHistory(ipBlock?.statusHistory),
+      usageStats: ipBlock?.usageStats && typeof ipBlock.usageStats === "object"
+        ? { ...ipBlock.usageStats } : null,
+      createdAt: createdAt(ipBlock),
+      updatedAt: ipBlock?.updated || ipBlock?.updatedAt || null
+    };
+  }
+
+  function adaptTenantAccount(account, options = {}) {
+    const capabilityEntries = asArray(account?.siteCapabilities).filter((capability) => capability && typeof capability === "object");
+    const legacySites = asArray(account?.sites);
+    const siteIds = [...new Set([
+      ...capabilityEntries.flatMap((capability) => asArray(capability.siteIds)),
+      ...legacySites.map((site) => identifier(site) || (typeof site === "string" ? site : ""))
+    ].filter(Boolean))];
+    const accountDefault = capabilityEntries.find((capability) => asArray(capability.siteIds).length === 0)?.targetedInstanceCreation;
+    const accountTenantId = account?.tenantId || account?.tenant?.id || "";
+    const accountProviderId = account?.infrastructureProviderId || "";
+    const allocationsAvailable = options.allocations !== undefined;
+    const matchedAllocationCount = asArray(options.allocations).filter((allocation) => allocation?.tenantId
+      && allocation.tenantId === accountTenantId
+      && (!accountProviderId || !allocation.infrastructureProviderId || allocation.infrastructureProviderId === accountProviderId)).length;
+    const apiAllocationCount = optionalNumber(account?.allocationCount);
+    const normalizedCapabilityEntries = capabilityEntries.map((capability) => ({
+      siteIds: stringArray(capability.siteIds),
+      targetedInstanceCreation: optionalBoolean(capability, "targetedInstanceCreation")
+    }));
+    return {
+      id: identifier(account),
+      infrastructureProviderId: accountProviderId,
+      infrastructureProviderOrg: account?.infrastructureProviderOrg || "",
+      tenantId: accountTenantId,
+      tenantOrg: account?.tenantOrg || account?.tenant?.org || "",
+      displayName: account?.tenant?.orgDisplayName || account?.tenant?.displayName || account?.tenant?.org || account?.tenantOrg || account?.displayName || account?.accountNumber || identifier(account),
+      tenantContact: account?.tenantContact && typeof account.tenantContact === "object" ? {
+        id: identifier(account.tenantContact),
+        email: account.tenantContact.email || "",
+        firstName: account.tenantContact.firstName || "",
+        lastName: account.tenantContact.lastName || "",
+        createdAt: createdAt(account.tenantContact),
+        updatedAt: account.tenantContact.updated || account.tenantContact.updatedAt || null
+      } : null,
+      status: statusName(account?.status),
+      statusHistory: adaptStatusHistory(account?.statusHistory),
+      allocationCount: apiAllocationCount ?? (allocationsAvailable && !asArray(options.loadWarnings).some((warning) => warning.resource === "allocations") ? matchedAllocationCount : null),
+      loadedAllocationCount: allocationsAvailable ? matchedAllocationCount : null,
+      allocationCollectionComplete: allocationsAvailable && !asArray(options.loadWarnings).some((warning) => warning.resource === "allocations"),
+      siteCapabilitiesAvailable: Object.prototype.hasOwnProperty.call(account || {}, "siteCapabilities"),
+      siteCapabilities: siteIds,
+      siteCapabilityEntries: normalizedCapabilityEntries,
+      targetedInstanceCreation: {
+        accountDefault: typeof accountDefault === "boolean" ? accountDefault : null,
+        siteOverrides: normalizedCapabilityEntries
+          .filter((capability) => capability.siteIds.length)
+          .map((capability) => ({ siteIds: capability.siteIds, enabled: capability.targetedInstanceCreation }))
+      },
+      deprecations: adaptDeprecations(account?.deprecations),
+      createdAt: createdAt(account),
+      updatedAt: account?.updated || account?.updatedAt || null
+    };
+  }
 
   function associatedSiteIds(value) {
     return asArray(value?.siteAssociations || value?.sites)
@@ -127,6 +377,227 @@
     };
   }
 
+  function adaptNetworkInterface(networkInterface) {
+    const ipAddresses = stringArray(networkInterface?.ipAddresses);
+    const explicitAddress = networkInterface?.ipAddress || networkInterface?.address || "";
+    if (explicitAddress && !ipAddresses.includes(explicitAddress)) ipAddresses.unshift(explicitAddress);
+    return {
+      id: identifier(networkInterface),
+      instanceId: networkInterface?.instanceId || "",
+      subnetId: networkInterface?.subnetId || identifier(networkInterface?.subnet),
+      vpcId: networkInterface?.vpcId || "",
+      vpcPrefixId: networkInterface?.vpcPrefixId || "",
+      ipFamilies: stringArray(networkInterface?.ipFamilies),
+      requestedIpAddress: networkInterface?.requestedIpAddress ?? networkInterface?.ipAddress ?? null,
+      inlineRoutingProfile: networkInterface?.inlineRoutingProfile && typeof networkInterface.inlineRoutingProfile === "object"
+        ? { ...networkInterface.inlineRoutingProfile } : null,
+      isPhysical: optionalBoolean(networkInterface, "isPhysical"),
+      virtualFunctionId: networkInterface?.virtualFunctionId ?? null,
+      device: networkInterface?.device ?? null,
+      deviceInstance: optionalNumber(networkInterface?.deviceInstance),
+      macAddress: networkInterface?.macAddress ?? null,
+      ipAddresses,
+      ipAddress: explicitAddress || ipAddresses[0] || null,
+      address: ipAddresses[0] || "Not returned",
+      status: statusName(networkInterface?.status),
+      createdAt: createdAt(networkInterface),
+      updatedAt: networkInterface?.updated || networkInterface?.updatedAt || null
+    };
+  }
+
+  function adaptInfiniBandInterface(networkInterface) {
+    return {
+      id: identifier(networkInterface),
+      instanceId: networkInterface?.instanceId || "",
+      partitionId: networkInterface?.partitionId || "",
+      device: networkInterface?.device || "",
+      vendor: networkInterface?.vendor ?? null,
+      deviceInstance: optionalNumber(networkInterface?.deviceInstance),
+      isPhysical: optionalBoolean(networkInterface, "isPhysical"),
+      virtualFunctionId: networkInterface?.virtualFunctionId ?? null,
+      guid: networkInterface?.guid || "",
+      status: statusName(networkInterface?.status),
+      createdAt: createdAt(networkInterface),
+      updatedAt: networkInterface?.updated || networkInterface?.updatedAt || null
+    };
+  }
+
+  function adaptNVLinkInterface(networkInterface) {
+    return {
+      id: identifier(networkInterface),
+      instanceId: networkInterface?.instanceId || "",
+      nvLinkLogicalPartitionId: networkInterface?.nvLinkLogicalPartitionId || "",
+      nvLinkDomainId: networkInterface?.nvLinkDomainId || "",
+      deviceInstance: optionalNumber(networkInterface?.deviceInstance),
+      status: statusName(networkInterface?.status),
+      createdAt: createdAt(networkInterface),
+      updatedAt: networkInterface?.updated || networkInterface?.updatedAt || null
+    };
+  }
+
+  function adaptDpuExtensionServiceDeployment(deployment) {
+    const service = deployment?.dpuExtensionService || {};
+    return {
+      id: identifier(deployment),
+      dpuExtensionServiceId: deployment?.dpuExtensionServiceId || identifier(service),
+      name: service.name || deployment?.name || "",
+      serviceType: service.serviceType || deployment?.serviceType || "",
+      latestVersion: service.latestVersion || "",
+      version: deployment?.version || "",
+      serviceStatus: statusName(service.status),
+      status: statusName(deployment?.status),
+      createdAt: createdAt(deployment),
+      updatedAt: deployment?.updated || deployment?.updatedAt || null
+    };
+  }
+
+  function adaptInstance(instance, options = {}) {
+    const id = identifier(instance);
+    const status = statusName(instance?.status);
+    const normalizedStatus = status.trim().toLowerCase();
+    const historySource = options.statusHistory === undefined ? instance?.statusHistory : options.statusHistory;
+    const statusHistory = adaptStatusHistory(historySource);
+    const relatedAllocationIds = asArray(options.allocations).filter((allocation) => {
+      if (allocation?.tenantId && instance?.tenantId !== allocation.tenantId) return false;
+      if (allocation?.siteId && instance?.siteId !== allocation.siteId) return false;
+      const allocatedInstanceTypeIds = asArray(allocation?.allocationConstraints)
+        .filter((constraint) => constraint?.resourceType === "InstanceType")
+        .map((constraint) => constraint?.resourceTypeId)
+        .filter(Boolean);
+      return allocatedInstanceTypeIds.includes(instance?.instanceTypeId);
+    }).map(identifier).filter(Boolean);
+    const interfaces = asArray(instance?.interfaces).map(adaptNetworkInterface);
+    const infinibandInterfaces = asArray(instance?.infinibandInterfaces).map(adaptInfiniBandInterface);
+    const nvLinkInterfaces = asArray(instance?.nvLinkInterfaces).map(adaptNVLinkInterface);
+    const dpuExtensionServiceDeployments = asArray(instance?.dpuExtensionServiceDeployments).map(adaptDpuExtensionServiceDeployment);
+    const sshKeyGroups = asArray(instance?.sshKeyGroups).map((group) => ({
+      id: identifier(group),
+      name: group?.name || identifier(group),
+      description: group?.description || "",
+      version: group?.version || "",
+      status: statusName(group?.status),
+      createdAt: createdAt(group),
+      updatedAt: group?.updated || group?.updatedAt || null
+    }));
+    const sshKeyGroupIds = [...new Set([
+      ...stringArray(instance?.sshKeyGroupIds),
+      ...sshKeyGroups.map((group) => group.id)
+    ].filter(Boolean))];
+    const propagation = instance?.networkSecurityGroupPropagationDetails;
+    return {
+      id,
+      name: instance?.name || id,
+      description: instance?.description ?? "",
+      tenantId: instance?.tenantId || "",
+      infrastructureProviderId: instance?.infrastructureProviderId || "",
+      siteId: instance?.siteId || "",
+      machineId: instance?.machineId || identifier(instance?.machine) || null,
+      instanceTypeId: instance?.instanceTypeId || "",
+      vpcId: instance?.vpcId || "",
+      secondaryVpcIds: stringArray(instance?.secondaryVpcIds),
+      operatingSystemId: instance?.operatingSystemId || "",
+      networkSecurityGroupId: instance?.networkSecurityGroupId ?? null,
+      networkSecurityGroupInherited: optionalBoolean(instance, "networkSecurityGroupInherited"),
+      networkSecurityGroupPropagationDetails: propagation && typeof propagation === "object" ? {
+        objectId: propagation.objectId || "",
+        detailedStatus: propagation.detailedStatus || "",
+        status: statusName(propagation.status),
+        details: propagation.details || "",
+        unpropagatedInstanceIds: stringArray(propagation.unpropagatedInstanceIds),
+        relatedInstanceIds: stringArray(propagation.relatedInstanceIds)
+      } : null,
+      controllerInstanceId: instance?.controllerInstanceId ?? null,
+      powerProfile: instance?.powerProfile ?? null,
+      ipxeScript: instance?.ipxeScript ?? null,
+      alwaysBootWithCustomIpxe: optionalBoolean(instance, "alwaysBootWithCustomIpxe"),
+      phoneHomeEnabled: optionalBoolean(instance, "phoneHomeEnabled"),
+      userData: instance?.userData ?? null,
+      labels: instance?.labels && typeof instance.labels === "object" && !Array.isArray(instance.labels) ? { ...instance.labels } : {},
+      isUpdatePending: optionalBoolean(instance, "isUpdatePending"),
+      autoNetwork: optionalBoolean(instance, "autoNetwork"),
+      serialConsoleUrl: instance?.serialConsoleUrl ?? null,
+      interfaces,
+      infinibandInterfaces,
+      nvLinkInterfaces,
+      dpuExtensionServiceDeployments,
+      sshKeyGroupIds,
+      sshKeyGroups,
+      status,
+      statusHistory,
+      lifecycle: {
+        isReady: normalizedStatus === "ready",
+        isError: normalizedStatus === "error",
+        isTerminating: normalizedStatus === "terminating",
+        isSettled: ["ready", "error"].includes(normalizedStatus),
+        shouldPoll: !["ready", "error"].includes(normalizedStatus),
+        latest: statusHistory.find((detail) => detail.status.toLowerCase() === normalizedStatus) || statusHistory[0] || null
+      },
+      statusHistoryAvailable: historySource !== undefined,
+      relatedAllocationIds,
+      allocationRelationshipsAvailable: options.allocations !== undefined,
+      deprecations: adaptDeprecations(instance?.deprecations),
+      createdAt: createdAt(instance),
+      updatedAt: instance?.updated || instance?.updatedAt || null
+    };
+  }
+
+  function adaptInstanceType(instanceType, options = {}) {
+    const id = identifier(instanceType);
+    const machinesAvailable = options.machines !== undefined;
+    const typeMachines = asArray(options.machines).filter((machine) => machine?.instanceTypeId === id);
+    const allocated = typeMachines.filter((machine) => machine?.allocationStatus === "Allocated").length;
+    const apiAllocationStats = instanceType?.allocationStats;
+    const canonicalAllocationFields = ["assigned", "total", "used", "unused", "unusedUsable", "maxAllocatable"];
+    const hasApiAllocationStats = apiAllocationStats && typeof apiAllocationStats === "object"
+      && canonicalAllocationFields.some((field) => hasOwn(apiAllocationStats, field));
+    const hasEmbeddedAssociations = hasOwn(instanceType, "machineInstanceTypes") || hasOwn(instanceType, "machineAssociations");
+    const hasExplicitAssociations = options.machineAssociations !== undefined;
+    const associationSource = hasExplicitAssociations
+      ? options.machineAssociations
+      : instanceType?.machineInstanceTypes || instanceType?.machineAssociations;
+    const machineInstanceTypes = adaptMachineInstanceTypes(associationSource, id);
+    return {
+      id,
+      siteId: instanceType?.siteId || "",
+      infrastructureProviderId: instanceType?.infrastructureProviderId || "",
+      name: instanceType?.displayName || instanceType?.name || id,
+      description: instanceType?.description ?? "",
+      controllerMachineType: instanceType?.controllerMachineType ?? null,
+      labels: instanceType?.labels && typeof instanceType.labels === "object" && !Array.isArray(instanceType.labels) ? { ...instanceType.labels } : {},
+      machineCapabilities: asArray(instanceType?.machineCapabilities).map((capability) => ({
+        ...capability,
+        inactiveDevices: asArray(capability?.inactiveDevices)
+          .map(Number)
+          .filter((device) => Number.isInteger(device) && device >= 0)
+      })),
+      status: statusName(instanceType?.status),
+      statusHistory: adaptStatusHistory(instanceType?.statusHistory),
+      allocationStats: hasApiAllocationStats ? {
+        source: "api",
+        assigned: optionalNumber(apiAllocationStats.assigned),
+        total: optionalNumber(apiAllocationStats.total),
+        used: optionalNumber(apiAllocationStats.used),
+        unused: optionalNumber(apiAllocationStats.unused),
+        unusedUsable: optionalNumber(apiAllocationStats.unusedUsable),
+        maxAllocatable: optionalNumber(apiAllocationStats.maxAllocatable)
+      } : {
+        source: "machine-derived",
+        matchedMachines: typeMachines.length,
+        allocatedMachines: allocated,
+        unallocatedMachines: typeMachines.length - allocated,
+        collectionComplete: machinesAvailable && !asArray(options.loadWarnings).some((warning) => warning.resource === "machines")
+      },
+      machineAssociationsVisible: hasEmbeddedAssociations || hasExplicitAssociations,
+      machineInstanceTypes,
+      machineAssociations: machineInstanceTypes,
+      machineIds: machineInstanceTypes.map((association) => association.machineId).filter(Boolean),
+      machineCount: hasEmbeddedAssociations || hasExplicitAssociations ? machineInstanceTypes.length : null,
+      deprecations: adaptDeprecations(instanceType?.deprecations),
+      createdAt: createdAt(instanceType),
+      updatedAt: instanceType?.updated || instanceType?.updatedAt || null
+    };
+  }
+
   function adaptNICoResources(raw, generatedAt = new Date().toISOString()) {
     const machines = asArray(raw.machines);
     const instances = asArray(raw.instances);
@@ -206,7 +677,9 @@
           networkSecurityGroup: optionalBoolean(capabilities, "networkSecurityGroup"),
           nvLinkPartition: optionalBoolean(capabilities, "nvLinkPartition"),
           flow: optionalBoolean(capabilities, "flow"),
-          imageBasedOperatingSystem: optionalBoolean(capabilities, "imageBasedOperatingSystem")
+          imageBasedOperatingSystem: optionalBoolean(capabilities, "imageBasedOperatingSystem"),
+          vpcSlaac: optionalBoolean(capabilities, "vpcSlaac"),
+          dpsPowerManagement: optionalBoolean(capabilities, "dpsPowerManagement")
         },
         machineStats: {
           total: siteMachines.length,
@@ -241,88 +714,50 @@
       };
     });
 
-    const adaptedInstances = instances.map((instance) => ({
-      id: identifier(instance),
-      name: instance.name || identifier(instance),
-      tenantId: instance.tenantId || "",
-      siteId: instance.siteId || "",
-      machineId: instance.machineId || instance.machine?.id || null,
-      instanceTypeId: instance.instanceTypeId || "",
-      vpcId: instance.vpcId || "",
-      operatingSystemId: instance.operatingSystemId || "",
-      status: statusName(instance.status),
-      interfaces: asArray(instance.interfaces).map((networkInterface) => ({
-        subnetId: networkInterface.subnetId || networkInterface.subnet?.id || "",
-        address: networkInterface.ipAddress || networkInterface.address || asArray(networkInterface.ipAddresses)[0] || "Not returned"
-      })),
-      createdAt: createdAt(instance)
+    const adaptedInstances = instances.map((instance) => adaptInstance(instance, { allocations: raw.allocations }));
+    const adaptedAllocations = asArray(raw.allocations).map((allocation) => adaptAllocation(allocation, {
+      instances,
+      loadWarnings: raw.loadWarnings
+    }));
+    const instanceTypes = asArray(raw.instanceTypes).map((instanceType) => adaptInstanceType(instanceType, {
+      machines: adaptedMachines,
+      loadWarnings: raw.loadWarnings
     }));
 
-    const instanceTypes = asArray(raw.instanceTypes).map((instanceType) => {
-      const id = identifier(instanceType);
-      const typeMachines = adaptedMachines.filter((machine) => machine.instanceTypeId === id);
-      const allocated = typeMachines.filter((machine) => machine.allocationStatus === "Allocated").length;
-      const apiAllocationStats = instanceType.allocationStats;
-      const canonicalAllocationFields = ["assigned", "total", "used", "unused", "unusedUsable", "maxAllocatable"];
-      const hasApiAllocationStats = apiAllocationStats && typeof apiAllocationStats === "object"
-        && canonicalAllocationFields.some((field) => Object.prototype.hasOwnProperty.call(apiAllocationStats, field));
-      return {
-        id,
-        siteId: instanceType.siteId || "",
-        name: instanceType.displayName || instanceType.name || id,
-        status: statusName(instanceType.status),
-        allocationStats: hasApiAllocationStats ? {
-          source: "api",
-          assigned: optionalNumber(apiAllocationStats.assigned),
-          total: optionalNumber(apiAllocationStats.total),
-          used: optionalNumber(apiAllocationStats.used),
-          unused: optionalNumber(apiAllocationStats.unused),
-          unusedUsable: optionalNumber(apiAllocationStats.unusedUsable),
-          maxAllocatable: optionalNumber(apiAllocationStats.maxAllocatable)
-        } : {
-          source: "machine-derived",
-          matchedMachines: typeMachines.length,
-          allocatedMachines: allocated,
-          unallocatedMachines: typeMachines.length - allocated,
-          collectionComplete: !asArray(raw.loadWarnings).some((warning) => warning.resource === "machines")
-        }
-      };
-    });
+    const tenantAccounts = asArray(raw.tenantAccounts).map((account) => adaptTenantAccount(account, {
+      allocations: adaptedAllocations,
+      loadWarnings: raw.loadWarnings
+    }));
 
-    const tenantAccounts = asArray(raw.tenantAccounts).map((account) => {
-      const capabilityEntries = asArray(account.siteCapabilities);
-      const legacySites = asArray(account.sites);
-      const siteIds = [...new Set([
-        ...capabilityEntries.flatMap((capability) => asArray(capability.siteIds)),
-        ...legacySites.map((site) => identifier(site) || (typeof site === "string" ? site : ""))
-      ].filter(Boolean))];
-      const accountDefault = capabilityEntries.find((capability) => asArray(capability.siteIds).length === 0)?.targetedInstanceCreation;
-      return {
-        id: identifier(account),
-        tenantId: account.tenantId || account.tenant?.id || "",
-        tenantOrg: account.tenantOrg || account.tenant?.org || "",
-        displayName: account.tenant?.orgDisplayName || account.tenant?.displayName || account.tenant?.org || account.tenantOrg || account.displayName || account.accountNumber || identifier(account),
-        status: statusName(account.status),
-        siteCapabilities: siteIds,
-        targetedInstanceCreation: {
-          accountDefault: typeof accountDefault === "boolean" ? accountDefault : null,
-          siteOverrides: capabilityEntries
-            .filter((capability) => asArray(capability.siteIds).length)
-            .map((capability) => ({ siteIds: asArray(capability.siteIds), enabled: Boolean(capability.targetedInstanceCreation) }))
-        },
-        createdAt: createdAt(account)
-      };
-    });
+    const currentTenant = adaptCurrentTenant(raw.currentTenant);
+    const currentProvider = adaptCurrentProvider(raw.currentProvider);
+    const serviceAccount = adaptServiceAccount(raw.serviceAccount);
+    const tenantStats = adaptTenantStats(raw.tenantStats ?? raw.currentTenantStats);
 
     return {
       generatedAt,
       loadWarnings: asArray(raw.loadWarnings),
+      serviceAccount,
+      currentProvider,
+      currentTenant,
+      tenantStats,
+      authorization: adaptAuthorization(raw.authorization),
+      context: {
+        ...(raw.context && typeof raw.context === "object" && !Array.isArray(raw.context) ? raw.context : {}),
+        serviceAccount,
+        providerId: currentProvider?.id || serviceAccount?.infrastructureProviderId || "",
+        infrastructureProviderId: currentProvider?.id || serviceAccount?.infrastructureProviderId || "",
+        tenantId: currentTenant?.id || serviceAccount?.tenantId || "",
+        hasProviderContext: Boolean(currentProvider),
+        hasTenantContext: Boolean(currentTenant)
+      },
       sites: adaptedSites,
       racks: adaptedRacks,
       instanceTypes,
       machines: adaptedMachines,
       tenantAccounts,
-      allocations: asArray(raw.allocations),
+      allocations: adaptedAllocations,
+      ipBlocks: asArray(raw.ipBlocks).map(adaptIPBlock),
       vpcs: asArray(raw.vpcs),
       subnets: asArray(raw.subnets).map((subnet) => ({ ...subnet, prefix: subnet.prefix || subnet.ipv4Prefix || "—" })),
       instances: adaptedInstances,
@@ -340,10 +775,13 @@
       })),
       operatingSystems: asArray(raw.operatingSystems).map((os) => ({
         id: identifier(os),
+        infrastructureProviderId: os.infrastructureProviderId || "",
+        tenantId: os.tenantId || "",
         siteIds: associatedSiteIds(os),
         name: os.name || identifier(os),
         description: os.description || "",
         type: os.type || "Not returned",
+        allowOverride: optionalBoolean(os, "allowOverride"),
         status: statusName(os.status),
         isActive: typeof os.isActive === "boolean" ? os.isActive : null,
         siteCount: associatedSiteIds(os).length,
@@ -449,5 +887,19 @@
     });
   }
 
-  return Object.freeze({ adaptNICoResources, adaptTaskRun, adaptKubernetesWorkloads, workloadPlane });
+  return Object.freeze({
+    adaptNICoResources,
+    adaptCurrentTenant,
+    adaptTenantStats,
+    adaptTenantAccount,
+    adaptAllocation,
+    adaptIPBlock,
+    adaptInstanceType,
+    adaptMachineInstanceTypes,
+    adaptInstance,
+    adaptStatusHistory,
+    adaptTaskRun,
+    adaptKubernetesWorkloads,
+    workloadPlane
+  });
 });
