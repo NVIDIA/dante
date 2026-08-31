@@ -375,10 +375,32 @@ kubectl logs -n ${MAT_NAMESPACE} deploy/${RELEASE}
 	assert.Assert(t, strings.Contains(setup, `BMC_MOCK_SVC="${BMC_MOCK_SVC:-nico-machine-a-tron-mat-0-bmc-mock}"`))
 	assert.Assert(t, strings.Contains(setup, `machineATron:
   configureBmcProxyHost: "${BMC_MOCK_FQDN}"`))
+	assert.Assert(t, strings.Contains(setup, `pullPolicy: Always`))
 	assert.Assert(t, strings.Contains(setup, `secret "${MAT_RESOURCE}-tls"`))
 	assert.Assert(t, strings.Contains(setup, `deployment/"${MAT_RESOURCE}"`))
 	assert.Assert(t, strings.Contains(setup, `certificate/"${MAT_RESOURCE}-certificate"`))
 	assert.Assert(t, strings.Contains(setup, `deploy/${MAT_RESOURCE}`))
+}
+
+func TestMetalLBReleaseParserCompatibilityIsIdempotent(t *testing.T) {
+	root := t.TempDir()
+	setup := filepath.Join(root, "helm-prereqs", "setup.sh")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(setup), 0o755))
+	oldMatch := `    /^  - name:[[:space:]]*metallb[[:space:]]*$/ { release=1; next }
+    release && /^  - name:/ { exit }`
+	content := "METALLB_CHART=\"$(awk '\n" + oldMatch + "\n' helmfile.yaml)\"\n" +
+		"METALLB_CHART_VERSION=\"$(awk '\n" + oldMatch + "\n' helmfile.yaml)\"\n"
+	assert.NilError(t, os.WriteFile(setup, []byte(content), 0o700))
+
+	python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" + metalLBReleaseParserCompatibilityPython
+	for range 2 {
+		output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+		assert.NilError(t, err, string(output))
+	}
+
+	updated, err := os.ReadFile(setup)
+	assert.NilError(t, err)
+	assert.Equal(t, strings.Count(string(updated), `releases && /^  - name:[[:space:]]*metallb`), 2)
 }
 
 func TestMachineATronMatZeroCompatibilitySupportsCurrentDefaultPodValues(t *testing.T) {
@@ -454,6 +476,46 @@ EOF
   configureBmcProxyHost: "${BMC_MOCK_FQDN}"`))
 }
 
+func TestMachineATronRedfishSerialConsoleCompatibilityAddsDisabledIPMIIdempotently(t *testing.T) {
+	root := t.TempDir()
+	serialConsole := filepath.Join(root, "crates", "bmc-mock", "src", "redfish", "serial_console.rs")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(serialConsole), 0o755))
+	assert.NilError(t, os.WriteFile(serialConsole, []byte(`pub(crate) fn simulated_ssh(port: u16) -> SerialConsole {
+    builder()
+        .ssh(&protocol_builder().service_enabled(true).port(port).build())
+        .build()
+}
+`), 0o644))
+
+	python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" +
+		machineATronRedfishSerialConsoleCompatibilityPython
+	for range 2 {
+		output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+		assert.NilError(t, err, string(output))
+	}
+
+	content, err := os.ReadFile(serialConsole)
+	assert.NilError(t, err)
+	assert.Equal(t, strings.Count(string(content), ".ipmi(&protocol_builder().service_enabled(false).build())"), 1)
+	assert.Assert(t, strings.Contains(string(content), ".ssh(&protocol_builder().service_enabled(true).port(port).build())"))
+}
+
+func TestMachineATronRedfishSerialConsoleCompatibilityRejectsUnknownVariant(t *testing.T) {
+	root := t.TempDir()
+	serialConsole := filepath.Join(root, "crates", "bmc-mock", "src", "redfish", "serial_console.rs")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(serialConsole), 0o755))
+	assert.NilError(t, os.WriteFile(serialConsole, []byte(`pub(crate) fn simulated_ssh(port: u16) -> SerialConsole {
+    unrecognized_builder(port)
+}
+`), 0o644))
+
+	python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" +
+		machineATronRedfishSerialConsoleCompatibilityPython
+	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+	assert.Assert(t, err != nil)
+	assert.Assert(t, strings.Contains(string(output), "simulated SSH SerialConsole source was not recognized"), string(output))
+}
+
 func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 	req := LabConfigRequest{
 		ReplaceExisting:      true,
@@ -483,6 +545,7 @@ func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 		`'nico-machine-a-tron-mat-0-bmc-mock.nico-mat.svc.cluster.local'`,
 		`f'configureBmcProxyHost: "{host}."'`,
 		`'BMC_MOCK_FQDN="${BMC_MOCK_SVC}.${MAT_NAMESPACE}.svc.cluster.local."'`,
+		`.ipmi(&protocol_builder().service_enabled(false).build())`,
 		`'address: "nico-rest-site-manager.nico-rest.svc.cluster.local.:8100"'`,
 		`'host: "nico-pg-cluster.postgres.svc.cluster.local."'`,
 	} {
@@ -594,9 +657,16 @@ func TestRenderBuildImagesScriptIncludesMachineATronInsideSharedTimeout(t *testi
 	assert.NilError(t, err, string(output))
 	assert.Assert(t, strings.HasPrefix(script, "timeout 7200s bash -c "))
 	assert.Assert(t, strings.Contains(commands, "/srv/nico/infra-controller/crates/machine-a-tron/Dockerfile"))
+	assert.Assert(t, strings.Contains(commands, "/run/systemd/resolve/resolv.conf"))
+	assert.Assert(t, strings.Contains(commands, "[dns]"))
+	assert.Assert(t, strings.Contains(commands, "BuildKit cannot resolve deb.debian.org after 5 attempts"))
+	assert.Assert(t, strings.Contains(commands, `docker buildx build --builder "${builder_name}" --progress plain --network default -`))
 	makeIndex := strings.Index(commands, "make ")
+	dnsPreflightIndex := strings.Index(commands, "dns_preflight_dockerfile=")
 	machineATronIndex := strings.Index(commands, "linux/arm64")
 	assert.Assert(t, makeIndex >= 0)
+	assert.Assert(t, dnsPreflightIndex >= 0)
+	assert.Assert(t, dnsPreflightIndex < makeIndex)
 	assert.Assert(t, machineATronIndex > makeIndex)
 }
 

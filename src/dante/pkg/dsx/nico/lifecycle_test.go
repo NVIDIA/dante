@@ -10,9 +10,57 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"gotest.tools/v3/assert"
 )
+
+func TestNewLifecycleHTTPClientWithTimeoutUsesConfiguredTimeout(t *testing.T) {
+	client := NewLifecycleHTTPClientWithTimeout(nil, false, 2*time.Minute)
+
+	assert.Equal(t, client.httpClient.Timeout, 2*time.Minute)
+}
+
+func TestDoJSONRetriesTransientGatewayFailure(t *testing.T) {
+	requests := 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		if requests == 1 {
+			http.Error(w, "gateway timeout", http.StatusGatewayTimeout)
+			return
+		}
+		writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "machine-1"})
+	})
+
+	response, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).doJSON(
+		context.Background(),
+		LifecycleRequest{BaseURL: "http://nico.test", Organization: "private-org"},
+		"private-token",
+		http.MethodGet,
+		"/v2/org/private-org/nico/machine/machine-1",
+	)
+
+	assert.NilError(t, err)
+	assert.Equal(t, requests, 2)
+	assert.Equal(t, response.statusCode, http.StatusOK)
+}
+
+func TestDoJSONReportsRedactedPathAfterTransientRetries(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "gateway timeout", http.StatusGatewayTimeout)
+	})
+
+	_, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).doJSON(
+		context.Background(),
+		LifecycleRequest{BaseURL: "http://nico.test", Organization: "private-org"},
+		"private-token",
+		http.MethodGet,
+		"/v2/org/private-org/nico/machine",
+	)
+
+	assert.ErrorContains(t, err, "/v2/org/<organization>/nico/machine returned HTTP 504 after 3 attempt(s)")
+	assert.Assert(t, !strings.Contains(err.Error(), "private-org"))
+}
 
 func TestValidateLifecycleExercisesOnlyAuthenticatedReadAPIs(t *testing.T) {
 	seen := map[string]bool{}

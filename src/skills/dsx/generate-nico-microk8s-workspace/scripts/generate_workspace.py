@@ -266,6 +266,9 @@ def render_readme(
     rendered = rendered.replace("--kubernetes-proxy-port 18001", f"--kubernetes-proxy-port {kubernetes_proxy_port}")
     rendered = rendered.replace("--target-host nico-host-1", f"--target-host {target_host}")
     rendered = rendered.replace("--remote-user username1", f"--remote-user {remote_user}")
+    rendered = rendered.replace("username1@nico-host-1", f"{remote_user}@{target_host}")
+    rendered = rendered.replace("/home/username1", f"/home/{remote_user}")
+    rendered = rendered.replace("$HOME/nico-workspace-1", f"$HOME/{workspace_name}")
     rendered = rendered.replace("https://github.com/OWNER/infra-controller.git", repository)
     rendered = rendered.replace("BRANCH_OR_COMMIT", revision)
     if ssh_key_path:

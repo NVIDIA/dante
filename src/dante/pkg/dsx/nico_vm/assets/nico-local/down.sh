@@ -17,6 +17,10 @@ case "$snapshot_dir" in
   *) echo "refusing unsafe NICo attachment snapshot directory: $snapshot_dir" >&2; exit 1 ;;
 esac
 
+if ! "$example_dir/stop-dpu-builds.sh"; then
+  echo "warning: failed to stop DANTE-owned DPU image builds; continuing cleanup" >&2
+  cleanup_failed=1
+fi
 if ! "$example_dir/stop-power-controller.sh"; then
   echo "warning: failed to stop the legacy NICo VM power controller; continuing cleanup" >&2
   cleanup_failed=1

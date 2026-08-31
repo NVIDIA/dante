@@ -350,6 +350,32 @@ func TestCurrentWorkspaceReportSelectionUsesBufferedContentBeforeArchiveExists(t
 	assert.Equal(t, statsResp.Body.String(), `[{"name":"buffered_metric"}]`)
 }
 
+func TestCurrentWorkspaceReportSelectionPrefersLiveContentOverExistingArchive(t *testing.T) {
+	workspaceDir := t.TempDir()
+	reportID := "2026-05-22_03-14-41-resumed"
+	writeWorkspaceReportFile(t, workspaceDir, reportID, "log.json", `{"archived-log":true}`)
+	writeWorkspaceReportFile(t, workspaceDir, reportID, "stats.json", `[{"name":"archived_metric"}]`)
+
+	req := httptest.NewRequest(http.MethodGet, "/task-report.json?workspace_report="+reportID, nil)
+	logResp := httptest.NewRecorder()
+	(&taskReporter{
+		reportContent:   `{"live-log":true}`,
+		workspaceDir:    workspaceDir,
+		currentReportID: func() string { return reportID },
+	}).ServeHTTP(logResp, req)
+	assert.Equal(t, logResp.Code, http.StatusOK)
+	assert.Equal(t, logResp.Body.String(), `{"live-log":true}`)
+
+	statsResp := httptest.NewRecorder()
+	(&statsReporter{
+		statsContent:    `[{"name":"live_metric"}]`,
+		workspaceDir:    workspaceDir,
+		currentReportID: func() string { return reportID },
+	}).ServeHTTP(statsResp, req)
+	assert.Equal(t, statsResp.Code, http.StatusOK)
+	assert.Equal(t, statsResp.Body.String(), `[{"name":"live_metric"}]`)
+}
+
 func TestCurrentWorkspaceReportProviderCanChangeAfterServerStarts(t *testing.T) {
 	workspaceDir := t.TempDir()
 	currentReportDir := ""

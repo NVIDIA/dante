@@ -320,9 +320,28 @@ if re.search(r'^  mat-0:\s*$', chart_content, flags=re.MULTILINE):
 replace_guarded(
     machine_a_tron_installer,
     '  tag: "${MAT_IMAGE_TAG}"\nEOF',
-    '  tag: "${MAT_IMAGE_TAG}"\nmachineATron:\n  configureBmcProxyHost: "${BMC_MOCK_FQDN}"\nEOF',
+    '  tag: "${MAT_IMAGE_TAG}"\n  pullPolicy: Always\nmachineATron:\n  configureBmcProxyHost: "${BMC_MOCK_FQDN}"\nEOF',
     'namespace-aware configureBmcProxyHost overlay',
 )
+`
+
+const metalLBReleaseParserCompatibilityPython = `# helmfile.yaml contains both a
+# metallb repository and a metallb release. Scope setup.sh's chart/version
+# lookup to the releases section so it cannot stop at the next repository.
+setup_script = root / 'helm-prereqs/setup.sh'
+setup_content = setup_script.read_text()
+old_release_match = '''    /^  - name:[[:space:]]*metallb[[:space:]]*$/ { release=1; next }
+    release && /^  - name:/ { exit }'''
+new_release_match = '''    /^releases:[[:space:]]*$/ { releases=1; next }
+    releases && /^  - name:[[:space:]]*metallb[[:space:]]*$/ { release=1; next }
+    release && /^  - name:/ { exit }'''
+match_count = setup_content.count(old_release_match)
+if match_count == 2:
+    setup_script.write_text(setup_content.replace(old_release_match, new_release_match))
+elif match_count != 0 or setup_content.count(new_release_match) != 2:
+    raise RuntimeError(
+        f'NICo MetalLB helmfile release parser was not recognized in {setup_script}'
+    )
 `
 
 const machineATronAbsoluteDNSPython = `# The compatibility pass may rename the
@@ -352,6 +371,35 @@ content = content.replace(
     1,
 )
 machine_a_tron_values.write_text(content)
+`
+
+const machineATronRedfishSerialConsoleCompatibilityPython = `# nv-redfish 0.15
+# requires both protocol members when a Redfish SerialConsole object is
+# present. Machine-a-Tron's dynamically injected SSH console used to emit only
+# SSH, which makes NICo reject otherwise healthy simulated BMCs before
+# pre-ingestion. Preserve the live SSH port and explicitly report IPMI as
+# disabled for this SSH-only simulator path.
+serial_console_source = root / 'crates/bmc-mock/src/redfish/serial_console.rs'
+if serial_console_source.exists():
+    content = serial_console_source.read_text()
+    old = '''pub(crate) fn simulated_ssh(port: u16) -> SerialConsole {
+    builder()
+        .ssh(&protocol_builder().service_enabled(true).port(port).build())
+        .build()
+}'''
+    new = '''pub(crate) fn simulated_ssh(port: u16) -> SerialConsole {
+    builder()
+        .ssh(&protocol_builder().service_enabled(true).port(port).build())
+        .ipmi(&protocol_builder().service_enabled(false).build())
+        .build()
+}'''
+    if old in content:
+        serial_console_source.write_text(content.replace(old, new, 1))
+    elif new not in content:
+        raise RuntimeError(
+            f'NICo machine-a-tron simulated SSH SerialConsole source was not '
+            f'recognized in {serial_console_source}'
+        )
 `
 
 func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) {
@@ -817,6 +865,8 @@ cleanup=false
 		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas),
 		nicoCoreDatacenterASNCompatibilityPython+"\n"+
 			nicoCoreInsecureDiscoveryCompatibilityPython+"\n"+
+			metalLBReleaseParserCompatibilityPython+"\n"+
 			machineATronCompatibilityPython+"\n"+
+			machineATronRedfishSerialConsoleCompatibilityPython+"\n"+
 			machineATronAbsoluteDNSPython)
 }

@@ -130,6 +130,7 @@ stop_forward() {
   fi
   rm -f "${pid_file}"
 }
+
 stop_forward nico-rest svc/nico-rest-api
 stop_forward temporal svc/temporal-web
 stop_forward keycloak svc/keycloak
@@ -138,6 +139,14 @@ stop_forward keycloak svc/keycloak
 		return fmt.Errorf("stop NICo REST endpoint forwards on remote host: %w", err)
 	}
 	return nil
+}
+
+// StopRESTEndpointForwardSupervision stops this client's in-process monitor
+// goroutines without removing the remote port forwards they supervise. Tasks
+// call this before closing their shared SSH client so expected shutdown is not
+// reported as an endpoint failure.
+func (c Client) StopRESTEndpointForwardSupervision() {
+	cancelEndpointForwardSupervisors(c)
 }
 
 func normalizeRESTEndpointForwardRequest(req RESTEndpointForwardRequest) RESTEndpointForwardRequest {
@@ -234,6 +243,19 @@ pid_file="/tmp/dante-nico-endpoint-${name}.pid"
 log_file="/tmp/dante-nico-endpoint-${name}.log"
 stop_file="/tmp/dante-nico-endpoint-${name}.stop"
 %s
+stop_matching_forwards() {
+  for cmdline_file in /proc/[0-9]*/cmdline; do
+    [ -r "${cmdline_file}" ] || continue
+    candidate_pid="${cmdline_file#/proc/}"
+    candidate_pid="${candidate_pid%%/*}"
+    cmdline="$(tr '\000' ' ' < "${cmdline_file}" 2>/dev/null || true)"
+    case "${cmdline}" in
+      *"kubectl"*"port-forward"*"${resource}"*"${local_port}:${service_port}"*)
+        kill -- "-${candidate_pid}" 2>/dev/null || kill "${candidate_pid}" 2>/dev/null || true
+        ;;
+    esac
+  done
+}
 if [ -f "${pid_file}" ]; then
   old_pid="$(cat "${pid_file}" 2>/dev/null || true)"
   case "${old_pid}" in
@@ -250,6 +272,10 @@ if [ -f "${pid_file}" ]; then
       ;;
   esac
 fi
+# A canceled supervisor can still have a remote waiter unwinding. If that
+# waiter removed the replacement PID file, recover by stopping only processes
+# whose full command line matches this DANTE-owned forward exactly.
+stop_matching_forwards
 nohup setsid microk8s kubectl --namespace "${namespace}" port-forward --address 127.0.0.1 "${resource}" "${local_port}:${service_port}" >"${log_file}" 2>&1 &
 forward_pid=$!
 printf '%%s\n' "${forward_pid}" > "${pid_file}"
@@ -286,6 +312,9 @@ name=%s
 resource=%s
 pid_file="/tmp/dante-nico-endpoint-${name}.pid"
 stop_file="/tmp/dante-nico-endpoint-${name}.stop"
+clear_pid_file_if_owned() {
+  [ "$(cat "${pid_file}" 2>/dev/null || true)" = "${forward_pid}" ] && rm -f "${pid_file}"
+}
 if [ -f "${stop_file}" ]; then
   printf 'DANTE_NICO_ENDPOINT_FORWARD_STOPPED=%%s\n' "${name}"
   exit 0
@@ -297,7 +326,7 @@ fi
 forward_pid="$(cat "${pid_file}" 2>/dev/null || true)"
 case "${forward_pid}" in
   ''|*[!0-9]*)
-    rm -f "${pid_file}"
+    clear_pid_file_if_owned
     printf 'DANTE_NICO_ENDPOINT_FORWARD_EXITED=%%s\n' "${name}"
     exit 0
     ;;
@@ -306,7 +335,7 @@ cmdline="$(tr '\000' ' ' < "/proc/${forward_pid}/cmdline" 2>/dev/null || true)"
 case "${cmdline}" in
   *"kubectl"*"port-forward"*"${resource}"*) ;;
   *)
-    rm -f "${pid_file}"
+    clear_pid_file_if_owned
     printf 'DANTE_NICO_ENDPOINT_FORWARD_EXITED=%%s\n' "${name}"
     exit 0
     ;;
@@ -318,7 +347,7 @@ while kill -0 "${forward_pid}" 2>/dev/null; do
   fi
   sleep 1
 done
-rm -f "${pid_file}"
+clear_pid_file_if_owned
 printf 'DANTE_NICO_ENDPOINT_FORWARD_EXITED=%%s\n' "${name}"
 `, shellQuote(spec.name), shellQuote(spec.resource))
 }
@@ -336,15 +365,21 @@ func startEndpointForwardSupervisor(c Client, spec endpointForwardSpec) {
 	endpointForwardSupervisors.Unlock()
 
 	waitForExit := func() error {
-		output, err := c.remoteScript(endpointForwardWaitShell(spec), nil)
+		output, err := c.remoteScriptCapture(endpointForwardWaitShell(spec), nil)
 		if strings.Contains(output, "DANTE_NICO_ENDPOINT_FORWARD_STOPPED=") {
+			return errEndpointForwardStopped
+		}
+		if isTerminalEndpointForwardError(err) {
 			return errEndpointForwardStopped
 		}
 		return err
 	}
 	restart := func() error {
-		output, err := c.remoteScript(c.withRemoteKubeconfig(endpointForwardStartShell(spec, false)), nil)
+		output, err := c.remoteScriptCapture(c.withRemoteKubeconfig(endpointForwardStartShell(spec, false)), nil)
 		if strings.Contains(output, "DANTE_NICO_ENDPOINT_FORWARD_STOPPED=") {
+			return errEndpointForwardStopped
+		}
+		if isTerminalEndpointForwardError(err) {
 			return errEndpointForwardStopped
 		}
 		return err
@@ -364,6 +399,14 @@ func startEndpointForwardSupervisor(c Client, spec endpointForwardSpec) {
 			stableDuration:      defaultEndpointForwardStableDuration,
 		})
 	}()
+}
+
+func isTerminalEndpointForwardError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "ssh client is closed") || strings.Contains(message, "use of closed network connection")
 }
 
 func cancelEndpointForwardSupervisors(c Client) {

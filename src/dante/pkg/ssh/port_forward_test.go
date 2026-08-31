@@ -38,6 +38,19 @@ func TestStartLocalForwardRejectsInvalidRemotePort(t *testing.T) {
 	assert.ErrorContains(t, err, "remote port must be between 1 and 65535")
 }
 
+func TestLocalForwardCloseDoesNotCloseBorrowedSSHClient(t *testing.T) {
+	client := newFakeSSHClient("borrowed")
+	forward, err := StartLocalForward(client, LocalForwardRequest{
+		LocalPort:  49123,
+		RemotePort: 18789,
+		DryRun:     true,
+	})
+	assert.NilError(t, err)
+
+	assert.NilError(t, forward.Close())
+	assert.Equal(t, client.closeCalls.Load(), int32(0))
+}
+
 func TestNormalizeLocalForwardRequestAddsRetryDefaults(t *testing.T) {
 	req := normalizeLocalForwardRequest(LocalForwardRequest{
 		LocalPort:  49123,
