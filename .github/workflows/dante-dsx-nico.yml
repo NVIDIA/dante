@@ -99,14 +99,28 @@ on:
         options:
           - standard
           - dry-run
+      # Pinned to a commit, not a branch, and deliberately not to a moving main.
+      #
+      # prepare-nico-lab-config rewrites NICo's shipped values files by matching
+      # literal strings and aborts when a match fails, so the deploy is coupled
+      # to the exact tree it runs against. Tracking main made that unworkable:
+      # three commits landed there in the three hours spanning two runs, each
+      # run tested a different tree, and a fix for one was already stale against
+      # the next. The Vault address moved out from under the rewrite table twice
+      # in one afternoon, the second time by being deleted outright.
+      #
+      # The commit below satisfies every one of those string contracts, which is
+      # not true of either fork main or upstream main today. Moving this pin
+      # means re-checking them rather than assuming, because a miss costs an
+      # hour of build time before it surfaces.
       repository:
         description: "infra-controller repository to build on the target host."
         type: string
-        default: "https://github.com/NVIDIA/infra-controller.git"
+        default: "https://github.com/ahunnargikar-nvidia/infra-controller.git"
       revision:
-        description: "infra-controller branch, tag, or commit."
+        description: "infra-controller commit to build. Pinned; see the comment above before changing."
         type: string
-        default: "main"
+        default: "956544eb66ab86b60df9452d9ec649a711f82304"
       git_sha:
         description: "Optional exact 40-character infra-controller commit for image tags. Resolved from revision when empty."
         type: string
