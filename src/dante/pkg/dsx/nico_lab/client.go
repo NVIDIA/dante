@@ -699,7 +699,9 @@ sudo_cmd() {
   if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
     printf '%%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
   else
-    sudo -n "$@"
+    # This script reaches bash on stdin, so a child inheriting stdin would
+    # consume the unparsed remainder. The password branch already pipes stdin.
+    sudo -n "$@" </dev/null
   fi
 }
 case "${kubeconfig_path}" in
@@ -810,7 +812,9 @@ sudo_cmd() {
   if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
     printf '%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
   else
-    sudo -n "$@"
+    # This script reaches bash on stdin, so a child inheriting stdin would
+    # consume the unparsed remainder. The password branch already pipes stdin.
+    sudo -n "$@" </dev/null
   fi
 }
 command -v microk8s >/dev/null || { echo "required NICo command is unavailable: microk8s" >&2; exit 1; }
@@ -1002,7 +1006,9 @@ sudo_cmd() {
   if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
     printf '%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
   else
-    sudo -n "$@"
+    # This script reaches bash on stdin, so a child inheriting stdin would
+    # consume the unparsed remainder. The password branch already pipes stdin.
+    sudo -n "$@" </dev/null
   fi
 }
 `)
@@ -1143,7 +1149,9 @@ sudo_cmd() {
   if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
     printf '%%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
   else
-    sudo -n "$@"
+    # This script reaches bash on stdin, so a child inheriting stdin would
+    # consume the unparsed remainder. The password branch already pipes stdin.
+    sudo -n "$@" </dev/null
   fi
 }
 reset=%s
