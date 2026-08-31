@@ -3,18 +3,70 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { adaptNICoResources, adaptTaskRun, adaptKubernetesWorkloads } = require("../adapters/view-models.js");
+const {
+  adaptNICoResources,
+  adaptIPBlock,
+  adaptInstanceType,
+  adaptMachineInstanceTypes,
+  adaptInstance,
+  adaptStatusHistory,
+  adaptTaskRun,
+  adaptKubernetesWorkloads
+} = require("../adapters/view-models.js");
 
 test("NICo adapter derives display aggregates without database access", () => {
   const data = adaptNICoResources({
     sites: [{ id: "site-1", name: "spark", status: "Registered" }],
     machines: [{ id: "host-1", siteId: "site-1", status: "Ready", health: { overall: "healthy" } }],
-    instances: [], racks: [], instanceTypes: [], tenantAccounts: [], allocations: [], vpcs: [], subnets: [],
+    instances: [], racks: [], instanceTypes: [], tenantAccounts: [], allocations: [], ipBlocks: [], vpcs: [], subnets: [],
     operatingSystems: [], sshKeyGroups: [], activity: [], taskRuns: []
   }, "2026-08-12T00:00:00Z");
   assert.equal(data.sites[0].machineStats.total, 1);
   assert.equal(data.machines[0].health.status, "Healthy");
   assert.deepEqual(data.credentials, []);
+});
+
+test("NICo adapter preserves canonical IP Block selector fields", () => {
+  const block = adaptIPBlock({
+    id: "ip-block-a",
+    name: "Public pool",
+    description: "Provider source block",
+    siteId: "site-a",
+    infrastructureProviderId: "provider-a",
+    tenantId: null,
+    routingType: "Public",
+    prefix: "192.0.2.0",
+    prefixLength: 24,
+    protocolVersion: "IPv4",
+    status: "Ready",
+    usageStats: { availableIPs: 128 },
+    created: "2026-08-01T00:00:00Z",
+    updated: "2026-08-02T00:00:00Z"
+  });
+
+  assert.deepEqual(block, {
+    id: "ip-block-a",
+    name: "Public pool",
+    description: "Provider source block",
+    siteId: "site-a",
+    infrastructureProviderId: "provider-a",
+    tenantId: "",
+    tenantIdKnown: true,
+    isRoot: true,
+    routingType: "Public",
+    prefix: "192.0.2.0",
+    prefixLength: 24,
+    protocolVersion: "IPv4",
+    status: "Ready",
+    statusHistory: [],
+    usageStats: { availableIPs: 128 },
+    createdAt: "2026-08-01T00:00:00Z",
+    updatedAt: "2026-08-02T00:00:00Z"
+  });
+
+  const incompleteScope = adaptIPBlock({ id: "ip-block-unknown-scope", status: "Ready" });
+  assert.equal(incompleteScope.tenantIdKnown, false);
+  assert.equal(incompleteScope.isRoot, false);
 });
 
 test("NICo adapter preserves all canonical site capability booleans without legacy aliases", () => {
@@ -40,7 +92,9 @@ test("NICo adapter preserves all canonical site capability booleans without lega
     networkSecurityGroup: false,
     nvLinkPartition: true,
     flow: false,
-    imageBasedOperatingSystem: true
+    imageBasedOperatingSystem: true,
+    vpcSlaac: null,
+    dpsPowerManagement: null
   });
   assert.equal(data.sites[0].isOnline, false);
 });
@@ -377,6 +431,336 @@ test("NICo adapter represents canonical tenant capabilities and task summary omi
   });
 });
 
+test("NICo adapter exposes current tenant statistics and server-supplied actor context", () => {
+  const data = adaptNICoResources({
+    serviceAccount: {
+      enabled: true,
+      infrastructureProviderId: "provider-a",
+      tenantId: "tenant-a"
+    },
+    currentProvider: {
+      id: "provider-a",
+      org: "provider-org",
+      orgDisplayName: "Provider A",
+      created: "2026-08-01T00:00:00Z",
+      updated: "2026-08-02T00:00:00Z"
+    },
+    currentTenant: {
+      id: "tenant-a",
+      org: "tenant-org",
+      orgDisplayName: "Tenant A",
+      capabilities: { targetedInstanceCreation: false },
+      deprecations: [{
+        attribute: "capabilities.targetedInstanceCreation",
+        replacedBy: "tenantAccount.siteCapabilities",
+        takeActionBy: "2026-10-01T00:00:00Z",
+        notice: "Use account capabilities"
+      }],
+      created: "2026-08-03T00:00:00Z",
+      updated: "2026-08-04T00:00:00Z"
+    },
+    tenantStats: {
+      instance: { total: "18", pending: 2, provisioning: 1, configuring: 2, ready: 8, rebooting: 1, repairing: 1, terminating: 2, error: 1, updating: 0, unknown: 0 },
+      vpc: { total: 4, pending: 1, provisioning: 1, ready: 2, deleting: 0, error: 0 },
+      subnet: { total: 4, pending: 1, provisioning: 1, ready: 2, deleting: 0, error: 0 },
+      tenantAccount: { total: 8, pending: 0, invited: 3, ready: 5, error: 0 }
+    },
+    authorization: { role: "tenant", permissions: ["instance:create"], capabilities: { targetedInstanceCreation: false } },
+    context: { actorRole: "tenant" }
+  }, "2026-08-12T00:00:00Z");
+
+  assert.deepEqual(data.serviceAccount, {
+    enabled: true,
+    infrastructureProviderId: "provider-a",
+    tenantId: "tenant-a"
+  });
+  assert.deepEqual(data.currentProvider, {
+    id: "provider-a",
+    org: "provider-org",
+    displayName: "Provider A",
+    createdAt: "2026-08-01T00:00:00Z",
+    updatedAt: "2026-08-02T00:00:00Z"
+  });
+  assert.equal(data.currentTenant.displayName, "Tenant A");
+  assert.equal(data.currentTenant.targetedInstanceCreation, false);
+  assert.equal(data.currentTenant.capabilities.targetedInstanceCreation, false);
+  assert.equal(data.currentTenant.deprecations[0].replacedBy, "tenantAccount.siteCapabilities");
+  assert.equal(data.tenantStats.instance.total, 18);
+  assert.equal(data.tenantStats.instance.updating, 0);
+  assert.equal(data.tenantStats.tenantAccount.invited, 3);
+  assert.deepEqual(data.authorization, {
+    role: "tenant",
+    permissions: ["instance:create"],
+    capabilities: { targetedInstanceCreation: false }
+  });
+  assert.deepEqual(data.context, {
+    serviceAccount: data.serviceAccount,
+    providerId: "provider-a",
+    infrastructureProviderId: "provider-a",
+    tenantId: "tenant-a",
+    hasProviderContext: true,
+    hasTenantContext: true,
+    actorRole: "tenant"
+  });
+});
+
+test("NICo adapter accepts currentTenantStats fallback and preserves unavailable count groups", () => {
+  const data = adaptNICoResources({
+    currentTenantStats: {
+      instance: { total: 0, ready: 0 }
+    }
+  }, "2026-08-12T00:00:00Z");
+
+  assert.equal(data.tenantStats.instance.total, 0);
+  assert.equal(data.tenantStats.instance.ready, 0);
+  assert.equal(data.tenantStats.instance.error, null);
+  assert.equal(data.tenantStats.vpc, null);
+});
+
+test("NICo adapter models tenant accounts and rich allocation constraints without conflating totals", () => {
+  const data = adaptNICoResources({
+    tenantAccounts: [{
+      id: "account-a",
+      infrastructureProviderId: "provider-a",
+      infrastructureProviderOrg: "provider-org",
+      tenantId: "tenant-a",
+      tenantOrg: "tenant-org",
+      tenantContact: {
+        id: "contact-a",
+        email: "tenant@example.com",
+        firstName: "Tess",
+        lastName: "Tenant"
+      },
+      allocationCount: 2,
+      status: "Ready",
+      statusHistory: [{ status: "Ready", message: "Invite accepted", created: "2026-08-01T00:00:00Z" }],
+      siteCapabilities: [
+        { siteIds: [], targetedInstanceCreation: true },
+        { siteIds: ["site-a"], targetedInstanceCreation: false }
+      ],
+      updated: "2026-08-02T00:00:00Z"
+    }],
+    allocations: [{
+      id: "allocation-a",
+      name: "GPU capacity",
+      description: "Reserved capacity",
+      infrastructureProviderId: "provider-a",
+      tenantId: "tenant-a",
+      siteId: "site-a",
+      status: "Registered",
+      statusHistory: [{ status: "Registered", message: "Ready", created: "2026-08-01T00:00:00Z" }],
+      allocationConstraints: [
+        {
+          id: "constraint-type",
+          resourceType: "InstanceType",
+          resourceTypeId: "type-a",
+          constraintType: "Reserved",
+          constraintValue: "4",
+          instanceType: { name: "gpu.large", siteId: "site-a", status: "Ready" }
+        },
+        {
+          id: "constraint-ip",
+          resourceType: "IPBlock",
+          resourceTypeId: "ip-block-a",
+          constraintType: "Reserved",
+          constraintValue: 24,
+          derivedResourceId: "tenant-ip-block-a",
+          ipBlock: { name: "public-a", routingType: "Public", prefix: "192.0.2.0", prefixLength: 24, status: "Ready" }
+        }
+      ],
+      updated: "2026-08-02T00:00:00Z"
+    }],
+    instances: [
+      { id: "instance-a", tenantId: "tenant-a", siteId: "site-a", instanceTypeId: "type-a" },
+      { id: "instance-b", tenantId: "tenant-a", siteId: "site-a", instanceTypeId: "type-b" }
+    ]
+  }, "2026-08-12T00:00:00Z");
+
+  const account = data.tenantAccounts[0];
+  assert.equal(account.infrastructureProviderId, "provider-a");
+  assert.equal(account.tenantContact.email, "tenant@example.com");
+  assert.equal(account.statusHistory[0].message, "Invite accepted");
+  assert.equal(account.allocationCount, 2);
+  assert.equal(account.loadedAllocationCount, 1);
+  assert.deepEqual(account.siteCapabilityEntries, [
+    { siteIds: [], targetedInstanceCreation: true },
+    { siteIds: ["site-a"], targetedInstanceCreation: false }
+  ]);
+
+  const allocation = data.allocations[0];
+  assert.equal(allocation.constraintCount, 2);
+  assert.equal(allocation.instanceTypeCapacity, 4);
+  assert.deepEqual(allocation.relatedInstanceIds, ["instance-a"]);
+  assert.equal(allocation.loadedInstanceCount, 1);
+  assert.equal(allocation.allocationConstraints[0].allocationId, "allocation-a");
+  assert.deepEqual(allocation.allocationConstraints[0].instanceType, {
+    id: "type-a",
+    name: "gpu.large",
+    infrastructureProviderId: "",
+    siteId: "site-a",
+    status: "Ready"
+  });
+  assert.equal(allocation.allocationConstraints[1].derivedResourceId, "tenant-ip-block-a");
+  assert.equal(allocation.allocationConstraints[1].ipBlock.prefixLength, 24);
+  assert.equal(data.instances[0].relatedAllocationIds[0], "allocation-a");
+  assert.deepEqual(data.instances[1].relatedAllocationIds, []);
+});
+
+test("instance type adapter distinguishes provider machine associations from tenant omission", () => {
+  const providerType = adaptInstanceType({
+    id: "type-a",
+    name: "gpu.large",
+    description: "GPU hosts",
+    siteId: "site-a",
+    infrastructureProviderId: "provider-a",
+    controllerMachineType: "gpu-host",
+    labels: { family: "gpu" },
+    machineCapabilities: [{ type: "GPU", name: "H100", count: 8, inactiveDevices: [1, "3"] }],
+    machineInstanceTypes: [{
+      id: "association-a",
+      machineId: "machine-a",
+      instanceTypeId: "type-a",
+      created: "2026-08-01T00:00:00Z"
+    }],
+    status: "Ready",
+    statusHistory: [{ status: "Ready", message: "Registered" }]
+  });
+  const tenantType = adaptInstanceType({ id: "type-a", name: "gpu.large", status: "Ready" });
+  const onDemandAssociations = adaptMachineInstanceTypes({ items: [{ id: "association-b", machineId: "machine-b" }] }, "type-a");
+
+  assert.equal(providerType.machineAssociationsVisible, true);
+  assert.equal(providerType.machineCount, 1);
+  assert.deepEqual(providerType.machineIds, ["machine-a"]);
+  assert.equal(providerType.machineInstanceTypes[0].id, "association-a");
+  assert.deepEqual(providerType.machineCapabilities[0].inactiveDevices, [1, 3]);
+  assert.equal(providerType.statusHistory[0].status, "Ready");
+  assert.equal(tenantType.machineAssociationsVisible, false);
+  assert.equal(tenantType.machineCount, null);
+  assert.deepEqual(tenantType.machineInstanceTypes, []);
+  assert.deepEqual(onDemandAssociations.map(({ instanceTypeId, machineId }) => ({ instanceTypeId, machineId })), [
+    { instanceTypeId: "type-a", machineId: "machine-b" }
+  ]);
+});
+
+test("instance adapter exposes mutable configuration, relationships, and polling lifecycle", () => {
+  const secretCertificate = "private-tpm-certificate";
+  const instance = adaptInstance({
+    id: "instance-a",
+    name: "gpu-worker",
+    description: "Training worker",
+    tenantId: "tenant-a",
+    infrastructureProviderId: "provider-a",
+    siteId: "site-a",
+    machineId: "machine-a",
+    instanceTypeId: "type-a",
+    vpcId: "vpc-a",
+    secondaryVpcIds: ["vpc-b"],
+    operatingSystemId: "os-a",
+    networkSecurityGroupId: "nsg-a",
+    networkSecurityGroupInherited: false,
+    networkSecurityGroupPropagationDetails: {
+      objectId: "instance-a",
+      detailedStatus: "Partial",
+      status: "Synchronizing",
+      details: "One peer remains",
+      unpropagatedInstanceIds: ["instance-b"],
+      relatedInstanceIds: ["instance-a", "instance-b"]
+    },
+    controllerInstanceId: "controller-instance-a",
+    powerProfile: "balanced",
+    ipxeScript: "#!ipxe",
+    alwaysBootWithCustomIpxe: false,
+    phoneHomeEnabled: true,
+    userData: "#cloud-config",
+    labels: { workload: "training" },
+    isUpdatePending: true,
+    autoNetwork: false,
+    serialConsoleUrl: "ssh://console/instance-a",
+    interfaces: [{
+      id: "interface-a",
+      subnetId: "subnet-a",
+      ipAddresses: ["192.0.2.10"],
+      macAddress: "00:11:22:33:44:55",
+      isPhysical: true,
+      status: "Ready"
+    }],
+    infinibandInterfaces: [{ id: "ib-a", partitionId: "partition-a", deviceInstance: 0, isPhysical: true, status: "Ready" }],
+    nvLinkInterfaces: [{ id: "nvlink-a", nvLinkLogicalPartitionId: "nvpartition-a", nvLinkDomainId: "domain-a", deviceInstance: 2, status: "Ready" }],
+    dpuExtensionServiceDeployments: [{
+      id: "deployment-a",
+      dpuExtensionService: { id: "service-a", name: "telemetry", serviceType: "KubernetesPod", latestVersion: "v2", status: "Ready" },
+      version: "v1",
+      status: "Running"
+    }],
+    sshKeyGroupIds: ["ssh-a"],
+    sshKeyGroups: [{ id: "ssh-b", name: "operators", status: "Ready" }],
+    status: "Rebooting",
+    tpmEkCertificate: secretCertificate,
+    updated: "2026-08-02T00:00:00Z"
+  }, {
+    statusHistory: { items: [
+      { status: "Rebooting", message: "Power cycle requested", created: "2026-08-02T00:00:00Z" },
+      { status: "Ready", message: "Previously ready", created: "2026-08-01T00:00:00Z" }
+    ] },
+    allocations: [{
+      id: "allocation-a",
+      tenantId: "tenant-a",
+      siteId: "site-a",
+      allocationConstraints: [{ resourceType: "InstanceType", resourceTypeId: "type-a" }]
+    }]
+  });
+
+  assert.equal(instance.description, "Training worker");
+  assert.deepEqual(instance.secondaryVpcIds, ["vpc-b"]);
+  assert.equal(instance.networkSecurityGroupInherited, false);
+  assert.equal(instance.networkSecurityGroupPropagationDetails.status, "Synchronizing");
+  assert.equal(instance.alwaysBootWithCustomIpxe, false);
+  assert.equal(instance.phoneHomeEnabled, true);
+  assert.equal(instance.isUpdatePending, true);
+  assert.equal(instance.interfaces[0].address, "192.0.2.10");
+  assert.equal(instance.interfaces[0].ipAddress, "192.0.2.10");
+  assert.equal(instance.interfaces[0].macAddress, "00:11:22:33:44:55");
+  assert.equal(instance.infinibandInterfaces[0].partitionId, "partition-a");
+  assert.equal(instance.nvLinkInterfaces[0].deviceInstance, 2);
+  assert.equal(instance.dpuExtensionServiceDeployments[0].dpuExtensionServiceId, "service-a");
+  assert.deepEqual(instance.sshKeyGroupIds, ["ssh-a", "ssh-b"]);
+  assert.deepEqual(instance.relatedAllocationIds, ["allocation-a"]);
+  assert.deepEqual(instance.lifecycle, {
+    isReady: false,
+    isError: false,
+    isTerminating: false,
+    isSettled: false,
+    shouldPoll: true,
+    latest: {
+      status: "Rebooting",
+      message: "Power cycle requested",
+      createdAt: "2026-08-02T00:00:00Z",
+      updatedAt: null
+    }
+  });
+  assert.equal(JSON.stringify(instance).includes(secretCertificate), false);
+});
+
+test("status-history adapter preserves API order and terminal Ready/Error states", () => {
+  const history = adaptStatusHistory([
+    { status: "Error", message: null, created: "2026-08-02T00:00:00Z", updated: "2026-08-02T00:01:00Z" },
+    { status: "Terminating", message: "Deleting", created: "2026-08-01T00:00:00Z" }
+  ]);
+  const ready = adaptInstance({ id: "ready", status: "Ready", statusHistory: [{ status: "Ready" }] });
+  const error = adaptInstance({ id: "error", status: "Error", statusHistory: history });
+  const terminating = adaptInstance({ id: "terminating", status: "Terminating" });
+
+  assert.deepEqual(history.map((detail) => detail.status), ["Error", "Terminating"]);
+  assert.equal(history[0].message, "");
+  assert.equal(history[0].updatedAt, "2026-08-02T00:01:00Z");
+  assert.equal(ready.lifecycle.isSettled, true);
+  assert.equal(ready.lifecycle.shouldPoll, false);
+  assert.equal(error.lifecycle.isError, true);
+  assert.equal(error.lifecycle.shouldPoll, false);
+  assert.equal(terminating.lifecycle.isTerminating, true);
+  assert.equal(terminating.lifecycle.shouldPoll, true);
+});
+
 test("task detail adapter preserves canonical lifecycle fields and every terminal outcome", () => {
   const run = adaptTaskRun({
     id: "run-a",
@@ -478,6 +862,8 @@ test("NICo adapter excludes operating-system secrets from the presentation model
   const data = adaptNICoResources({
     operatingSystems: [{
       id: "os-a",
+      infrastructureProviderId: "provider-a",
+      tenantId: "tenant-a",
       name: "safe-os",
       description: "Safe description",
       type: "Image",
@@ -492,12 +878,15 @@ test("NICo adapter excludes operating-system secrets from the presentation model
 
   assert.deepEqual(data.operatingSystems[0], {
     id: "os-a",
+    infrastructureProviderId: "provider-a",
+    tenantId: "tenant-a",
     siteIds: ["site-a"],
     name: "safe-os",
     description: "Safe description",
     type: "Image",
     status: "Ready",
     isActive: null,
+    allowOverride: null,
     siteCount: 1,
     ipxeTemplateId: "template-a",
     createdAt: null,

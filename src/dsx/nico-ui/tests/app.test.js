@@ -10,7 +10,11 @@ const {
   scopeLoadWarnings,
   taskProgress,
   hasCompleteTaskDetail,
-  structuredTaskDetailError
+  structuredTaskDetailError,
+  developmentAuthorizationRoles,
+  deriveOperatorContext,
+  effectiveTargetedInstanceCreation,
+  reconciledTotal
 } = require("../app.js");
 const { adaptTaskRun } = require("../adapters/view-models.js");
 
@@ -85,6 +89,178 @@ function baseData(overrides = {}) {
     },
     ...overrides
   };
+}
+
+function capacityWorkflowData(overrides = {}) {
+  const ownTenantId = "tenant-own";
+  const foreignTenantId = "tenant-foreign-secret";
+  return baseData({
+    authorization: { roles: [] },
+    currentProvider: { id: "provider-a", org: "provider-org" },
+    currentTenant: null,
+    tenantStats: { tenantAccount: { total: 2 }, instance: { total: 3 } },
+    tenantAccounts: [
+      {
+        id: "account-own",
+        tenantId: ownTenantId,
+        tenantOrg: "tenant-own-org",
+        displayName: "Authorized Tenant",
+        infrastructureProviderId: "provider-a",
+        status: "Ready",
+        targetedInstanceCreation: {
+          accountDefault: true,
+          siteOverrides: [{ enabled: false, siteIds: ["site-a"] }]
+        },
+        siteCapabilities: ["site-a"],
+        createdAt: "2026-08-19T12:00:00Z"
+      },
+      {
+        id: "account-foreign-secret",
+        tenantId: foreignTenantId,
+        tenantOrg: "foreign-secret-org",
+        displayName: "Foreign Secret Tenant",
+        infrastructureProviderId: "provider-a",
+        status: "Ready",
+        targetedInstanceCreation: { accountDefault: true, siteOverrides: [] },
+        siteCapabilities: ["site-a"],
+        createdAt: "2026-08-19T12:00:00Z"
+      }
+    ],
+    allocations: [
+      {
+        id: "allocation-own",
+        name: "Authorized Allocation",
+        description: "Own capacity",
+        tenantId: ownTenantId,
+        siteId: "site-a",
+        status: "Registered",
+        allocationConstraints: [{
+          id: "constraint-own",
+          resourceType: "InstanceType",
+          resourceTypeId: "type-a",
+          constraintType: "Reserved",
+          constraintValue: 2
+        }]
+      },
+      {
+        id: "allocation-foreign-secret",
+        name: "Foreign Secret Allocation",
+        description: "Must never render to tenant",
+        tenantId: foreignTenantId,
+        siteId: "site-a",
+        status: "Registered",
+        allocationConstraints: [{
+          id: "constraint-foreign-secret",
+          resourceType: "InstanceType",
+          resourceTypeId: "type-a",
+          constraintType: "Reserved",
+          constraintValue: 1
+        }]
+      }
+    ],
+    vpcs: [
+      { id: "vpc-own", name: "Authorized VPC", tenantId: ownTenantId, siteId: "site-a", status: "Ready", routingProfile: "Default" },
+      { id: "vpc-foreign-secret", name: "Foreign Secret VPC", tenantId: foreignTenantId, siteId: "site-a", status: "Ready", routingProfile: "Default" }
+    ],
+    instanceTypes: [{
+      id: "type-a",
+      siteId: "site-a",
+      name: "GPU type",
+      description: "Test type",
+      status: "Ready",
+      controllerMachineType: "x86_64",
+      machineAssociations: [
+        { id: "association-own", machineId: "machine-own" },
+        { id: "association-foreign-secret", machineId: "machine-foreign-secret" }
+      ],
+      allocationStats: { source: "api", assigned: 3, total: 3, used: 3, unused: 0, unusedUsable: 0, maxAllocatable: 2 }
+    }],
+    machines: [
+      {
+        id: "machine-own",
+        controllerMachineId: "controller-own",
+        controllerMachineType: "x86_64",
+        hwSkuDeviceType: "gpu",
+        siteId: "site-a",
+        instanceTypeId: "type-a",
+        instanceId: "instance-own-a",
+        tenantId: ownTenantId,
+        allocationStatus: "Allocated",
+        isUsableByTenant: true,
+        status: "Ready",
+        health: { status: "Healthy", source: "test", successes: [], alerts: [], alertCount: 0, summary: "" },
+        placementInRack: { rackId: "rack-a", rackName: "Rack A", rackUnit: "U1" },
+        metadata: { serialNumber: "serial-own", bmcIp: "192.0.2.1", powerState: "On" },
+        associatedDpuMachineIds: [],
+        lastSeenAt: null,
+        updatedAt: null
+      },
+      {
+        id: "machine-foreign-secret",
+        controllerMachineId: "controller-foreign-secret",
+        controllerMachineType: "x86_64",
+        hwSkuDeviceType: "gpu",
+        siteId: "site-a",
+        instanceTypeId: "type-a",
+        instanceId: "instance-foreign-secret",
+        tenantId: foreignTenantId,
+        allocationStatus: "Allocated",
+        isUsableByTenant: true,
+        status: "Ready",
+        health: { status: "Healthy", source: "test", successes: [], alerts: [], alertCount: 0, summary: "" },
+        placementInRack: { rackId: "rack-a", rackName: "Rack A", rackUnit: "U2" },
+        metadata: { serialNumber: "serial-foreign-secret", bmcIp: "192.0.2.2", powerState: "On" },
+        associatedDpuMachineIds: [],
+        lastSeenAt: null,
+        updatedAt: null
+      }
+    ],
+    instances: [
+      {
+        id: "instance-own-a",
+        name: "Authorized Instance A",
+        description: "Own workload A",
+        tenantId: ownTenantId,
+        siteId: "site-a",
+        instanceTypeId: "type-a",
+        machineId: "machine-own",
+        vpcId: "vpc-own",
+        status: "Ready",
+        interfaces: [{ address: "192.0.2.10" }],
+        createdAt: "2026-08-20T10:00:00Z",
+        updatedAt: "2026-08-20T11:00:00Z"
+      },
+      {
+        id: "instance-own-b",
+        name: "Authorized Instance B",
+        description: "Own workload B",
+        tenantId: ownTenantId,
+        siteId: "site-a",
+        instanceTypeId: "type-a",
+        machineId: null,
+        vpcId: "vpc-own",
+        status: "Provisioning",
+        interfaces: [],
+        createdAt: "2026-08-20T10:00:00Z",
+        updatedAt: "2026-08-20T11:00:00Z"
+      },
+      {
+        id: "instance-foreign-secret",
+        name: "Foreign Secret Instance",
+        description: "Must never render to tenant",
+        tenantId: foreignTenantId,
+        siteId: "site-a",
+        instanceTypeId: "type-a",
+        machineId: "machine-foreign-secret",
+        vpcId: "vpc-foreign-secret",
+        status: "Ready",
+        interfaces: [{ address: "198.51.100.99" }],
+        createdAt: "2026-08-20T10:00:00Z",
+        updatedAt: "2026-08-20T11:00:00Z"
+      }
+    ],
+    ...overrides
+  });
 }
 
 function mountApplication(data, hash = "#overview", runtime = { dataMode: "live" }) {
@@ -267,6 +443,251 @@ test("warning render separates failed requests from skipped dependent collection
   assert.doesNotMatch(rendered.main, /2 unavailable requests/);
 });
 
+test("operator context derives provider and tenant perspectives only from authorized roles", () => {
+  const data = capacityWorkflowData({
+    currentTenant: { id: "tenant-own", org: "tenant-own-org", displayName: "Authorized Tenant" }
+  });
+
+  const provider = deriveOperatorContext(data, { roles: ["PROVIDER_ADMIN"] });
+  assert.equal(provider.activePerspective, "provider");
+  assert.equal(provider.providerAdmin, true);
+  assert.equal(provider.tenantAdmin, false);
+  assert.deepEqual(provider.availablePerspectives, ["provider"]);
+
+  const tenant = deriveOperatorContext(data, { authorizationRoles: ["scope:TENANT_ADMIN"] });
+  assert.equal(tenant.activePerspective, "tenant");
+  assert.equal(tenant.providerAdmin, false);
+  assert.equal(tenant.tenantAdmin, true);
+  assert.equal(tenant.currentTenantId, "tenant-own");
+  assert.deepEqual(tenant.availablePerspectives, ["tenant"]);
+
+  const viewer = deriveOperatorContext(data, { roles: ["PROVIDER_VIEWER"] });
+  assert.equal(viewer.activePerspective, "provider");
+  assert.equal(viewer.providerAdmin, false);
+  assert.equal(viewer.providerViewer, true);
+
+  const unscoped = deriveOperatorContext({
+    ...data,
+    currentProvider: { id: "provider-a" }
+  }, { dataMode: "live" });
+  assert.equal(unscoped.activePerspective, "read-only");
+  assert.equal(unscoped.providerAdmin, false);
+  assert.equal(unscoped.tenantAdmin, false);
+  assert.deepEqual(unscoped.availablePerspectives, []);
+});
+
+test("DANTE development auth exposes only its fixed provider-and-tenant admin contract", () => {
+  const resources = { currentProvider: { id: "provider-a" }, currentTenant: { id: "tenant-a" } };
+  assert.deepEqual(developmentAuthorizationRoles({ developmentAuthEnabled: false, organization: "test-org" }, resources), []);
+  assert.deepEqual(developmentAuthorizationRoles({ developmentAuthEnabled: true, organization: "test-org" }, {}), []);
+  assert.deepEqual(developmentAuthorizationRoles({ developmentAuthEnabled: true, organization: "test-org" }, {
+    currentProvider: { id: "provider-a" }
+  }), ["test-org:NICO_PROVIDER_ADMIN"]);
+  const roles = developmentAuthorizationRoles({ developmentAuthEnabled: true, organization: "test-org" }, resources);
+  assert.deepEqual(roles, ["test-org:NICO_PROVIDER_ADMIN", "test-org:NICO_TENANT_ADMIN"]);
+
+  const context = deriveOperatorContext(capacityWorkflowData(), { authorizationRoles: roles });
+  assert.equal(context.providerAdmin, true);
+  assert.equal(context.tenantAdmin, true);
+  assert.deepEqual(context.availablePerspectives, ["provider", "tenant"]);
+});
+
+test("live resource presence without authoritative roles remains read-only", () => {
+  const mounted = mountApplication(capacityWorkflowData({
+    currentProvider: { id: "provider-a" },
+    currentTenant: { id: "tenant-own", org: "tenant-own-org", displayName: "Authorized Tenant" }
+  }), "#tenants", { dataMode: "live", nicoClient: {} });
+
+  try {
+    assert.match(mounted.sidebar.innerHTML, /Read only/);
+    assert.doesNotMatch(mounted.main.innerHTML, /data-workflow-action=/);
+    mounted.controller.openDrawer("tenant", "account-own");
+    assert.doesNotMatch(mounted.drawer.innerHTML, /data-workflow-action=/);
+  } finally {
+    mounted.restore();
+  }
+});
+
+test("targeted instance creation resolves the selected site override before the account default", () => {
+  const account = {
+    targetedInstanceCreation: {
+      accountDefault: true,
+      siteOverrides: [
+        { enabled: false, siteIds: ["site-a", "site-a-secondary"] },
+        { enabled: true, siteIds: ["site-b"] }
+      ]
+    }
+  };
+
+  assert.equal(effectiveTargetedInstanceCreation(account, "site-a"), false);
+  assert.equal(effectiveTargetedInstanceCreation(account, "site-b"), true);
+  assert.equal(effectiveTargetedInstanceCreation(account, "site-without-override"), true);
+  assert.equal(effectiveTargetedInstanceCreation({ targetedInstanceCreation: { accountDefault: null, siteOverrides: [] } }, "site-a"), null);
+  assert.equal(effectiveTargetedInstanceCreation(null, "site-a"), null);
+});
+
+test("provider admin renders tenant-account, allocation, instance-type, and association CRUD but not tenant instance mutations", async () => {
+  const machineAssociations = capacityWorkflowData().instanceTypes[0].machineAssociations;
+  const mounted = mountApplication(capacityWorkflowData(), "#tenants", {
+    dataMode: "live",
+    roles: ["PROVIDER_ADMIN"],
+    nicoClient: {
+      getInstanceTypeMachineAssociations: async () => machineAssociations
+    }
+  });
+
+  try {
+    assert.match(mounted.sidebar.innerHTML, /Provider admin/);
+    assert.match(mounted.main.innerHTML, /data-workflow-action="create-tenant-account"/);
+    assert.match(mounted.main.innerHTML, /data-workflow-action="create-allocation"/);
+    assert.match(mounted.main.innerHTML, /data-workflow-action="create-instance-type"/);
+    assert.doesNotMatch(mounted.main.innerHTML, /data-workflow-action="(?:create-instance|batch-create-instances)"/);
+
+    mounted.controller.openDrawer("tenant", "account-own");
+    assert.match(mounted.drawer.innerHTML, /data-workflow-action="edit-tenant-account"/);
+    assert.match(mounted.drawer.innerHTML, /data-workflow-action="create-allocation"/);
+    assert.match(mounted.drawer.innerHTML, /data-workflow-action="delete-tenant-account"/);
+    assert.doesNotMatch(mounted.drawer.innerHTML, /data-workflow-action="accept-tenant-account"/);
+
+    mounted.controller.openDrawer("allocation", "allocation-own");
+    assert.match(mounted.drawer.innerHTML, /data-workflow-action="edit-allocation"/);
+    assert.match(mounted.drawer.innerHTML, /data-workflow-action="edit-allocation-constraint"/);
+    assert.match(mounted.drawer.innerHTML, /data-secondary-id="constraint-own"/);
+    assert.match(mounted.drawer.innerHTML, /data-workflow-action="delete-allocation"/);
+
+    await mounted.controller.openDrawer("instanceType", "type-a");
+    assert.match(mounted.drawer.innerHTML, /data-workflow-action="edit-instance-type"/);
+    assert.match(mounted.drawer.innerHTML, /data-workflow-action="associate-machines"/);
+    assert.match(mounted.drawer.innerHTML, /data-workflow-action="delete-instance-type"/);
+    assert.match(mounted.drawer.innerHTML, /data-workflow-action="delete-machine-association"/);
+    assert.match(mounted.drawer.innerHTML, /data-workflow-action="delete-machine-association"[^>]*data-secondary-id="machine-own"/);
+
+    mounted.controller.openDrawer("instance", "instance-own-a");
+    assert.doesNotMatch(mounted.drawer.innerHTML, /data-workflow-action="(?:edit-instance|reboot-instance|delete-instance)"/);
+  } finally {
+    mounted.restore();
+  }
+});
+
+test("tenant admin renders only own invitation and instance CRUD actions", () => {
+  const data = capacityWorkflowData({
+    currentTenant: { id: "tenant-own", org: "tenant-own-org", displayName: "Authorized Tenant", targetedInstanceCreation: false },
+    tenantStats: { tenantAccount: { total: 1 }, instance: { total: 2 } }
+  });
+  data.tenantAccounts[0].status = "Invited";
+  const tenantRuntime = { dataMode: "live", roles: ["TENANT_ADMIN"], nicoClient: {} };
+  const tenants = mountApplication(data, "#tenants", tenantRuntime);
+
+  try {
+    assert.match(tenants.sidebar.innerHTML, /Tenant admin/);
+    assert.doesNotMatch(tenants.main.innerHTML, /data-workflow-action="(?:create-tenant-account|create-allocation|create-instance-type)"/);
+    tenants.controller.openDrawer("tenant", "account-own");
+    assert.match(tenants.drawer.innerHTML, /data-workflow-action="accept-tenant-account"/);
+    assert.doesNotMatch(tenants.drawer.innerHTML, /data-workflow-action="(?:edit-tenant-account|create-allocation|delete-tenant-account)"/);
+  } finally {
+    tenants.restore();
+  }
+
+  const instances = mountApplication(data, "#instances", tenantRuntime);
+  try {
+    assert.match(instances.main.innerHTML, /data-workflow-action="create-instance"/);
+    assert.match(instances.main.innerHTML, /data-workflow-action="batch-create-instances"/);
+    instances.controller.openDrawer("instance", "instance-own-a");
+    assert.match(instances.drawer.innerHTML, /data-workflow-action="edit-instance"/);
+    assert.match(instances.drawer.innerHTML, /data-workflow-action="reboot-instance"/);
+    assert.match(instances.drawer.innerHTML, /data-workflow-action="delete-instance"/);
+  } finally {
+    instances.restore();
+  }
+});
+
+test("tenant rendering and detail lookup do not expose cross-tenant identifiers or actions", () => {
+  const data = capacityWorkflowData({
+    currentTenant: { id: "tenant-own", org: "tenant-own-org", displayName: "Authorized Tenant", targetedInstanceCreation: false },
+    tenantStats: { tenantAccount: { total: 1 }, instance: { total: 2 } }
+  });
+  const runtime = { dataMode: "live", roles: ["TENANT_ADMIN"], nicoClient: {} };
+
+  for (const hash of ["#tenants", "#instances", "#machines", "#network"]) {
+    const rendered = renderApplication(data, hash, runtime);
+    assert.doesNotMatch(rendered.main, /foreign-secret/i, `${hash} leaked a foreign identifier`);
+    assert.doesNotMatch(rendered.main, /Foreign Secret/, `${hash} leaked a foreign display value`);
+    assert.doesNotMatch(rendered.main, /198\.51\.100\.99/, `${hash} leaked a foreign address`);
+  }
+
+  const mounted = mountApplication(data, "#instances", runtime);
+  try {
+    mounted.controller.openDrawer("tenant", "account-foreign-secret");
+    assert.equal(mounted.drawer.innerHTML, "");
+    mounted.controller.openDrawer("allocation", "allocation-foreign-secret");
+    assert.equal(mounted.drawer.innerHTML, "");
+    mounted.controller.openDrawer("instance", "instance-foreign-secret");
+    assert.equal(mounted.drawer.innerHTML, "");
+    mounted.controller.openDrawer("machine", "machine-foreign-secret", { updateRoute: false });
+    assert.equal(mounted.drawer.innerHTML, "");
+    mounted.controller.openDrawer("instanceType", "type-a");
+    assert.doesNotMatch(mounted.drawer.innerHTML, /foreign-secret/i);
+  } finally {
+    mounted.restore();
+  }
+});
+
+test("null or absent TenantStats totals remain unavailable rather than becoming zero", () => {
+  assert.deepEqual(reconciledTotal(0, null), { state: "unavailable", returned: 0, apiTotal: null });
+  assert.deepEqual(reconciledTotal(0, undefined), { state: "unavailable", returned: 0, apiTotal: null });
+
+  const data = capacityWorkflowData({
+    currentTenant: { id: "tenant-own", org: "tenant-own-org", displayName: "Authorized Tenant", targetedInstanceCreation: false },
+    tenantStats: { tenantAccount: { total: 1 }, instance: { total: null } }
+  });
+  const rendered = renderApplication(data, "#instances", {
+    dataMode: "live",
+    roles: ["TENANT_ADMIN"],
+    nicoClient: {}
+  }).main;
+
+  assert.match(rendered, /TenantStats total unavailable/);
+  assert.match(rendered, /<span>TenantStats total<\/span><strong>Not returned<\/strong>/);
+  assert.doesNotMatch(rendered, /Reconciled with TenantStats \(0\)/);
+});
+
+test("authorized allocation and instance totals reconcile across list, summary, and detail views", () => {
+  const data = capacityWorkflowData({
+    currentTenant: { id: "tenant-own", org: "tenant-own-org", displayName: "Authorized Tenant", targetedInstanceCreation: false },
+    tenantStats: { tenantAccount: { total: 1 }, instance: { total: 2 } }
+  });
+  const runtime = { dataMode: "live", roles: ["TENANT_ADMIN"], nicoClient: {} };
+
+  const tenants = mountApplication(data, "#tenants", runtime);
+  try {
+    assert.match(tenants.main.innerHTML, /data-testid="tenant-account-total" data-total="1"/);
+    assert.match(tenants.main.innerHTML, /data-testid="allocation-total" data-total="1"/);
+    tenants.controller.openDrawer("tenant", "account-own");
+    assert.match(tenants.drawer.innerHTML, /<dt>Allocations<\/dt><dd[^>]*>1<\/dd>/);
+    assert.match(tenants.drawer.innerHTML, /<dt>Instances<\/dt><dd[^>]*>2<\/dd>/);
+
+    tenants.controller.openDrawer("allocation", "allocation-own");
+    assert.match(tenants.drawer.innerHTML, /<dt>Matching type instances<\/dt><dd[^>]*>2<\/dd>/);
+    assert.match(tenants.drawer.innerHTML, /Matching type instance: Authorized Instance A/);
+    assert.match(tenants.drawer.innerHTML, /Matching type instance: Authorized Instance B/);
+  } finally {
+    tenants.restore();
+  }
+
+  const instances = mountApplication(data, "#instances", runtime);
+  try {
+    assert.match(instances.main.innerHTML, /data-testid="instance-total" data-total="2"/);
+    assert.match(instances.main.innerHTML, /Reconciled with TenantStats \(2\)/);
+    assert.match(instances.main.innerHTML, /<span>All authorized instances<\/span><strong>2<\/strong>/);
+    assert.match(instances.main.innerHTML, /<span>TenantStats total<\/span><strong>2<\/strong>/);
+    instances.controller.openDrawer("instance", "instance-own-a");
+    assert.match(instances.drawer.innerHTML, /Matching allocation constraint: Authorized Allocation/);
+    assert.match(instances.drawer.innerHTML, /<dt>Instance ID<\/dt><dd[^>]*>instance-own-a<\/dd>/);
+  } finally {
+    instances.restore();
+  }
+});
+
 test("task progress counts every canonical terminal outcome", () => {
   assert.deepEqual(taskProgress({
     targetCount: 10,
@@ -363,9 +784,18 @@ test("site, machine, and allocation rendering uses canonical NICo meanings", () 
   assert.match(machines, /gpu · x86_64/);
   assert.match(machines, /GPU type · Healthy/);
 
-  const capacity = renderApplication(data, "#tenants").main;
-  assert.match(capacity, /Allocated to tenants 10 \/ assigned to type 30/);
-  assert.match(capacity, /maximum allocatable to one tenant: 20/);
+  const providerCapacity = renderApplication(data, "#tenants").main;
+  assert.match(providerCapacity, /Provider-authorized machine inventory/);
+  assert.match(providerCapacity, /Allocated to tenants 0 \/ assigned to type 1/);
+  assert.doesNotMatch(providerCapacity, /maximum allocatable to one tenant: 20/);
+
+  const tenantCapacity = renderApplication({ ...data, currentTenant: { id: "tenant-a", org: "tenant-a" } }, "#tenants", {
+    dataMode: "live",
+    authorizationRoles: ["TENANT_ADMIN"],
+    operatorPerspective: "tenant"
+  }).main;
+  assert.match(tenantCapacity, /Allocated to tenants 10 \/ assigned to type 30/);
+  assert.match(tenantCapacity, /maximum allocatable to one tenant: 20/);
 });
 
 test("instance lifecycle counts Provisioning and preserves returned extension states", () => {
