@@ -52,36 +52,47 @@ func TestLocalForwardCloseDoesNotCloseBorrowedSSHClient(t *testing.T) {
 	assert.Equal(t, client.closeCalls.Load(), int32(0))
 }
 
-func TestStartLocalForwardUnlessReachableSkipsAnAlreadyServedEndpoint(t *testing.T) {
+func TestStartLocalForwardUnlessSelfLoopSkipsWhenTargetingThisHost(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	assert.NilError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 	port := listener.Addr().(*net.TCPAddr).Port
 
-	forward, err := StartLocalForwardUnlessReachable(nil, LocalForwardRequest{
+	forward, err := StartLocalForwardUnlessSelfLoop(nil, LocalForwardRequest{
 		LocalHost: "127.0.0.1", LocalPort: port,
 		RemoteHost: "127.0.0.1", RemotePort: port,
-	})
+	}, "localhost")
 
 	assert.NilError(t, err)
 	assert.Assert(t, forward == nil)
 }
 
-func TestStartLocalForwardUnlessReachableStartsWhenNothingIsListening(t *testing.T) {
+// An occupied local port against a remote target is a real conflict, so the
+// forward must still be attempted and still fail on the bind.
+func TestStartLocalForwardUnlessSelfLoopStartsWhenTargetIsRemote(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	assert.NilError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
 	port := listener.Addr().(*net.TCPAddr).Port
-	assert.NilError(t, listener.Close())
 
-	_, err = StartLocalForwardUnlessReachable(nil, LocalForwardRequest{
+	_, err = StartLocalForwardUnlessSelfLoop(nil, LocalForwardRequest{
 		LocalHost: "127.0.0.1", LocalPort: port,
 		RemoteHost: "127.0.0.1", RemotePort: port,
-	})
+	}, "nico-host.invalid")
 
 	assert.ErrorContains(t, err, "ssh client is required")
 }
 
-func TestStartLocalForwardUnlessReachableRecordsIntentInDryRun(t *testing.T) {
+func TestStartLocalForwardUnlessSelfLoopStartsWhenPortsDiffer(t *testing.T) {
+	_, err := StartLocalForwardUnlessSelfLoop(nil, LocalForwardRequest{
+		LocalHost: "127.0.0.1", LocalPort: 8091,
+		RemoteHost: "127.0.0.1", RemotePort: 9000,
+	}, "localhost")
+
+	assert.ErrorContains(t, err, "ssh client is required")
+}
+
+func TestStartLocalForwardUnlessSelfLoopRecordsIntentInDryRun(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	assert.NilError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
@@ -91,13 +102,37 @@ func TestStartLocalForwardUnlessReachableRecordsIntentInDryRun(t *testing.T) {
 	dante_exec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { dante_exec.DefaultExecMode = previousMode })
 
-	forward, err := StartLocalForwardUnlessReachable(nil, LocalForwardRequest{
+	forward, err := StartLocalForwardUnlessSelfLoop(nil, LocalForwardRequest{
 		LocalHost: "127.0.0.1", LocalPort: port,
 		RemoteHost: "127.0.0.1", RemotePort: port,
-	})
+	}, "localhost")
 
 	assert.NilError(t, err)
 	assert.Assert(t, forward != nil)
+}
+
+func TestTargetsThisHost(t *testing.T) {
+	for _, testCase := range []struct {
+		host string
+		want bool
+	}{
+		{"localhost", true},
+		{"LocalHost", true},
+		{"localhost:22", true},
+		{"127.0.0.1", true},
+		{"127.0.1.1", true},
+		{"::1", true},
+		{"[::1]:22", true},
+		{"", false},
+		{"   ", false},
+		{"nico-host.invalid", false},
+		{"10.0.115.205", false},
+		{"spark.example.com:22", false},
+	} {
+		t.Run(testCase.host, func(t *testing.T) {
+			assert.Equal(t, TargetsThisHost(testCase.host), testCase.want)
+		})
+	}
 }
 
 func TestNormalizeLocalForwardRequestAddsRetryDefaults(t *testing.T) {

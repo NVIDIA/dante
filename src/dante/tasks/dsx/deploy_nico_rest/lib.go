@@ -145,7 +145,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		if !proxyEnabled(conf) {
 			return nil
 		}
-		forward, err := dante_ssh.StartLocalForwardUnlessReachable(sshClient, nicoLocalForwardRequest(conf))
+		forward, err := dante_ssh.StartLocalForwardUnlessSelfLoop(
+			sshClient, nicoLocalForwardRequest(conf), t.workflowConf.SSH.IPAddress)
 		if err != nil {
 			return fmt.Errorf("start %s SSH forward: %w", name, err)
 		}

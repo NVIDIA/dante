@@ -58,7 +58,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 
-	forward, err := dante_ssh.StartLocalForwardUnlessReachable(sshClient, nicoOpenAPIForwardRequest(proxyConf, t.conf))
+	forward, err := dante_ssh.StartLocalForwardUnlessSelfLoop(
+		sshClient, nicoOpenAPIForwardRequest(proxyConf, t.conf), t.workflowConf.SSH.IPAddress)
 	if err != nil {
 		_, _ = client.DestroyOpenAPI(deployed.ContainerName)
 		closeSSH()

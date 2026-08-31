@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,7 +21,6 @@ const (
 	defaultLocalForwardRemoteDialAttempts = 5
 	defaultLocalForwardRemoteDialDelay    = 250 * time.Millisecond
 	defaultLocalForwardTCPKeepAlive       = 30 * time.Second
-	defaultLocalEndpointProbeTimeout      = 250 * time.Millisecond
 )
 
 // LocalForwardRequest describes a Dante-owned SSH TCP tunnel. The listener is
@@ -104,41 +104,60 @@ func StartLocalForward(client Client, req LocalForwardRequest) (*LocalForward, e
 	return forward, nil
 }
 
-// StartLocalForwardUnlessReachable starts a local forward only when the local
-// endpoint is not already served, and returns a nil forward when it is. A tunnel
-// whose local and remote addresses name the same socket cannot be established:
-// when DANTE runs on the target host itself, the remote listener is already
-// bound to this machine's loopback, so the listener below would fail with
-// "address already in use" while the tunnel it creates would be redundant.
-// Dry-run keeps the unconditional recording path so action logs stay
-// independent of whatever happens to be listening.
-func StartLocalForwardUnlessReachable(client Client, req LocalForwardRequest) (*LocalForward, error) {
+// StartLocalForwardUnlessSelfLoop starts a local forward unless the tunnel it
+// describes would loop back to its own listener, in which case it returns a nil
+// forward. That happens when targetHost names the machine Dante runs on and the
+// request names one socket on both ends: the remote helper publishing that port
+// has already bound this machine's loopback, so the listener would fail with
+// "address already in use" and the tunnel would carry traffic to itself.
+// Skipping is gated on the target rather than on whether the port answers,
+// because against a remote target an occupied local port is a genuine conflict
+// that must keep failing loudly instead of silently proxying to whatever else
+// is listening. Dry-run keeps the unconditional recording path so action logs
+// stay independent of the target.
+func StartLocalForwardUnlessSelfLoop(client Client, req LocalForwardRequest, targetHost string) (*LocalForward, error) {
 	normalized := normalizeLocalForwardRequest(req)
 	if err := validateLocalForwardRequest(normalized); err != nil {
 		return nil, err
 	}
 	dryRun := normalized.DryRun || dante_exec.DefaultExecMode == "dry-run"
-	if !dryRun && LocalEndpointReachable(normalized.LocalHost, normalized.LocalPort) {
+	if !dryRun && TargetsThisHost(targetHost) && namesOneSocket(normalized) {
 		log.Notice("Reusing the listener already serving this endpoint instead of starting an SSH local forward",
 			"local", net.JoinHostPort(normalized.LocalHost, strconv.Itoa(normalized.LocalPort)),
-			"remote", net.JoinHostPort(normalized.RemoteHost, strconv.Itoa(normalized.RemotePort)))
+			"remote", net.JoinHostPort(normalized.RemoteHost, strconv.Itoa(normalized.RemotePort)),
+			"target", targetHost)
 		return nil, nil
 	}
 	return StartLocalForward(client, req)
 }
 
-// LocalEndpointReachable reports whether a TCP endpoint already accepts
-// connections from this machine.
-func LocalEndpointReachable(host string, port int) bool {
+// TargetsThisHost reports whether an SSH target host names the machine Dante is
+// running on. Only literal loopback forms count. Names are deliberately not
+// resolved: an SSM tunnel or a jump host makes a remote target reachable
+// through this machine's loopback, so anything beyond a literal would read a
+// genuinely remote target as local. An empty host reads as remote for the same
+// reason, leaving callers on the side that keeps failures visible.
+func TargetsThisHost(host string) bool {
+	host = strings.TrimSpace(host)
 	if host == "" {
-		host = "127.0.0.1"
-	}
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), defaultLocalEndpointProbeTimeout)
-	if err != nil {
 		return false
 	}
-	_ = conn.Close()
-	return true
+	if bare, _, err := net.SplitHostPort(host); err == nil {
+		host = bare
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
+// namesOneSocket reports whether both ends of a request resolve to the same
+// socket once the target host is known to be this machine.
+func namesOneSocket(req LocalForwardRequest) bool {
+	return req.LocalPort == req.RemotePort &&
+		TargetsThisHost(req.LocalHost) &&
+		TargetsThisHost(req.RemoteHost)
 }
 
 func normalizeLocalForwardRequest(req LocalForwardRequest) LocalForwardRequest {
