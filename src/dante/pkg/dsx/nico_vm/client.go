@@ -662,6 +662,14 @@ done
 docker info >/dev/null
 docker buildx version >/dev/null
 %s
+build_probe_image=docker.io/library/debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
+for build_platform in linux/amd64 linux/arm64; do
+  if ! printf 'FROM %%s\nRUN /bin/true\n' "${build_probe_image}" |
+    docker buildx build --platform "${build_platform}" --no-cache --progress=plain --output type=cacheonly -; then
+    echo "Docker Buildx cannot execute ${build_platform} build containers; rerun install-nico-vm-prereqs to activate cross-architecture binfmt support" >&2
+    exit 1
+  fi
+done
 curl -fsS --connect-timeout 5 http://127.0.0.1:5000/v2/ >/dev/null || {
   echo "a Docker registry is required on 127.0.0.1:5000" >&2
   exit 1
@@ -685,8 +693,22 @@ func crossArchitectureBinfmtRemoteScript(restart bool) string {
   aarch64|arm64) required_binfmt=qemu-x86_64 ;;
   *) echo "NICo VM deployment requires Linux amd64 or arm64" >&2; exit 1 ;;
 esac
-test -r "/proc/sys/fs/binfmt_misc/${required_binfmt}" || {
+binfmt_handler="/proc/sys/fs/binfmt_misc/${required_binfmt}"
+test -r "${binfmt_handler}" || {
   echo "cross-architecture QEMU binfmt handler is unavailable: ${required_binfmt}; rerun install-nico-vm-prereqs" >&2
+  exit 1
+}
+grep -Fqx enabled "${binfmt_handler}" || {
+  echo "cross-architecture QEMU binfmt handler is not enabled: ${required_binfmt}; rerun install-nico-vm-prereqs" >&2
+  exit 1
+}
+grep -Eq '^flags:.*F' "${binfmt_handler}" || {
+  echo "cross-architecture QEMU binfmt handler lacks the fix-binary flag required by Docker Buildx: ${required_binfmt}; rerun install-nico-vm-prereqs" >&2
+  exit 1
+}
+binfmt_interpreter="$(awk '$1 == "interpreter" { print $2 }' "${binfmt_handler}")"
+[ -n "${binfmt_interpreter}" ] && [ -x "${binfmt_interpreter}" ] || {
+  echo "cross-architecture QEMU binfmt interpreter is unavailable: ${required_binfmt}; rerun install-nico-vm-prereqs" >&2
   exit 1
 }`
 }

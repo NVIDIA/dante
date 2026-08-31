@@ -22,8 +22,13 @@ Explicit controller-local, remote-binary, and remote-source inputs remain
 available as development overrides.
 
 Supported hosts are Ubuntu x86_64 and ARM64. Native guest architectures use
-KVM; cross-architecture guests use QEMU TCG. On ARM64, image construction for
-the x86 host and BMC guests is substantially slower because it uses TCG.
+KVM; cross-architecture guests use QEMU TCG. Cross-architecture image
+construction is substantially slower because it uses TCG. After installing
+`qemu-user-static`, the task restarts `systemd-binfmt` and requires an enabled
+handler for the foreign architecture with the fix-binary flag and a valid
+interpreter: `qemu-aarch64` on x86_64 hosts and `qemu-x86_64` on ARM64 hosts.
+This registration lets Docker Buildx execute both image build target platforms
+on either supported host architecture.
 
 ## Hardware and kernel prerequisites
 
@@ -94,7 +99,9 @@ an equivalent generated artifact directory.
 The apt-managed set includes x86 and ARM QEMU, qemu-img, qemu-user-static,
 iPXE, OVMF, AAVMF, the AArch64 cross compiler, networking tools, OpenSSH, ACL,
 AppArmor, WireGuard, xorriso, Go, Make, jq, and supporting host utilities.
-Packer is installed from the HashiCorp apt repository.
+Packer is installed from the HashiCorp apt repository. The foreign-architecture
+`qemu-user-static` registration is activated and validated before installation
+continues on every supported host.
 
 These packages are DANTE-owned when they were absent at the beginning of the
 task. Do not preinstall them merely to satisfy this task: the ownership marker

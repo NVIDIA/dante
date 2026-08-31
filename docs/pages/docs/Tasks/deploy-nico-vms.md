@@ -18,9 +18,12 @@ active. Deploy does not reinstall or restart the daemon.
 The task stages content-addressed, source-only Packer and orchestration assets
 embedded in DANTE, then performs these mandatory phases:
 
-1. Validate the workspace-local `vm` executable and user daemon, Docker Buildx, Packer, the
-   registry on `127.0.0.1:5000`, Kubernetes access, and exactly one ready
-   Kubernetes node.
+1. Validate the workspace-local `vm` executable and user daemon, Docker Buildx,
+   Packer, the registry on `127.0.0.1:5000`, Kubernetes access, and exactly one
+   ready Kubernetes node. On every supported host, run no-cache Buildx stages
+   that execute `/bin/true` in pinned amd64 and arm64 Debian build containers
+   to prove the active builder can execute both image-build target platforms
+   before starting image builds.
 2. Rebuild the real ARM64 NICo Scout, DPU agent, and DHCP server from the
    configured source checkout, replacing fixed `nico-local` registry tags.
 3. Stream the Linux/arm64 `nico-hardware-shim`, `nico-flint`, and systemd unit
