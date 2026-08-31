@@ -32,7 +32,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	commands := t.conf.Commands
 	if len(commands) == 0 {
-		commands = []string{"git", "make", "docker"}
+		commands = []string{"git", "make", "docker", "helmfile"}
 	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {

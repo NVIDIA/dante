@@ -36,9 +36,8 @@ type LocalForwardRequest struct {
 	RemoteDialDelay    time.Duration
 }
 
-// LocalForward owns a local listener and the SSH client used to reach the
-// remote endpoint. Callers that keep the forward beyond the current task should
-// keep this handle, or intentionally let it live until process exit.
+// LocalForward owns a local listener and borrows the SSH client used to reach
+// the remote endpoint. Callers remain responsible for the SSH client lifetime.
 type LocalForward struct {
 	listener   net.Listener
 	clientMu   sync.Mutex
@@ -230,22 +229,18 @@ func (f *LocalForward) isClosed() bool {
 	return f.closed
 }
 
-// Close stops the local listener and closes the SSH client that backs it.
+// Close stops the local listener. It does not close the caller-owned SSH client.
 func (f *LocalForward) Close() error {
 	var err error
 	f.closeOnce.Do(func() {
 		f.clientMu.Lock()
 		f.closed = true
-		client := f.client
 		f.clientMu.Unlock()
 		if f.done != nil {
 			close(f.done)
 		}
 		if f.listener != nil {
 			err = f.listener.Close()
-		}
-		if client != nil {
-			_ = client.Close()
 		}
 	})
 	return err

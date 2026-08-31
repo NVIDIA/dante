@@ -8,7 +8,7 @@ type Config struct {
 	SourcePath    string   `yaml:"source_path" path:"true" helptext:"Path to the unified NVIDIA infra-controller checkout"`
 	MinimumDiskGB int      `yaml:"minimum_disk_gb" default:"150" helptext:"Minimum free disk space required on the build filesystem"`
 	RequireLinux  *bool    `yaml:"require_linux" default:"true" helptext:"Require a Linux build host"`
-	Commands      []string `yaml:"commands" helptext:"Commands that must be available; defaults to git, make, and docker"`
+	Commands      []string `yaml:"commands" helptext:"Commands that must be available; defaults to git, make, docker, and helmfile"`
 }
 
 type Result struct {

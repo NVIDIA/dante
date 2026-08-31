@@ -18,6 +18,24 @@ the `kubectl` and `helm` entrypoints used by the upstream NICo installers.
 The selected Spark must be dedicated to this Dante-owned MicroK8s cluster.
 MicroK8s does not provide disposable named profiles.
 
+## Ubuntu prerequisite
+
+The task installs MicroK8s when `install_if_missing: true`, as it is in the
+generated NICo workspace, but it requires Ubuntu's `snap` command to exist. On
+a minimal Ubuntu 22.04 or 24.04 target, install and verify Snap first:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y snapd
+command -v snap
+```
+
+Do not preinstall MicroK8s for a new DANTE-owned target. The generated workflow
+installs the configured channel, then configures registry trust, networking,
+addons, kubeconfig, `kubectl`, and Helm consistently. The configured SSH user
+must have passwordless sudo for key-only operation, or a protected sudo
+password must be available to the task.
+
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |

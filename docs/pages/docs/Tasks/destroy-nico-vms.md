@@ -8,9 +8,11 @@ SPDX-License-Identifier: Apache-2.0
 ## Overview
 
 `destroy-nico-vms` removes the VM-backed managed hosts while preserving the
-NICo control plane. It restores the ConfigMaps, Deployments, replicas,
-strategies, pod templates, and optional network resources captured before
-deployment; withdraws all five host network exports; and runs
+NICo control plane. Before removing VM state, it stops any DPU Packer and QEMU
+image-build process tree owned by the same DANTE workspace. It then restores
+the ConfigMaps, Deployments, replicas, strategies, pod templates, and optional
+network resources captured before deployment; withdraws all five host network
+exports; and runs
 `vm stack down --force --remove-orphans` so resources owned by an older
 revision of the same stack are also removed. After teardown is
 attempted, it uses the still-present workspace-local executable to run
@@ -28,13 +30,13 @@ while preserving values that existed before the task.
 
 Cleanup is best effort across phases. A missing Kubernetes connection does not
 prevent network withdrawal or VM destruction, and an earlier cleanup failure
-does not prevent later phases from running. A missing or stopped daemon is
-reported but does not prevent daemon, lingering, or workspace cleanup from
-being attempted. The task still returns an error when any phase cannot be
-completed. The workspace is removed even after an earlier phase failure so a
-later install receives a fresh binary and state directory. If no complete
-DANTE snapshot exists, Kubernetes resources are left unchanged instead of
-applying a guessed fallback configuration.
+does not prevent later phases from running. A failed image-build process cleanup
+or a missing or stopped daemon is reported but does not prevent stack, daemon,
+lingering, or workspace cleanup from being attempted. The task still returns an
+error when any phase cannot be completed. The workspace is removed even after
+an earlier phase failure so a later install receives a fresh binary and state
+directory. If no complete DANTE snapshot exists, Kubernetes resources are left
+unchanged instead of applying a guessed fallback configuration.
 
 ## Parameters
 

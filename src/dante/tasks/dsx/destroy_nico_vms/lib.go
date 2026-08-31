@@ -13,7 +13,7 @@ import (
 
 const (
 	TaskName    = "destroy-nico-vms"
-	Description = "Detaches NICo Multus networks, removes exported VM bridges, destroys the NICo managed-host VM stack, removes its user daemon, restores owned lingering, and deletes its DANTE workspace"
+	Description = "Stops workspace-owned DPU image builds, detaches NICo Multus networks, removes exported VM bridges, destroys the NICo managed-host VM stack, removes its user daemon, restores owned lingering, and deletes its DANTE workspace"
 )
 
 type Task struct {

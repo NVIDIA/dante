@@ -13,6 +13,14 @@ builds `crates/machine-a-tron/Dockerfile` for the simulator
 image that is not part of either upstream Makefile target. Command output
 streams into the DANTE report and live Visualizer.
 
+Before starting the full image build, DANTE configures the dedicated BuildKit
+builder with the target host's non-loopback DNS resolvers. On Ubuntu hosts that
+use `systemd-resolved`, it reads the upstream resolvers from
+`/run/systemd/resolve/resolv.conf` rather than passing the local stub resolver
+into BuildKit. DANTE then retries a small BuildKit lookup of
+`deb.debian.org` five times. If that preflight fails, check the target host's
+DNS configuration; the task stops before running the long NICo build.
+
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |

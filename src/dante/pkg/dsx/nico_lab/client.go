@@ -36,6 +36,36 @@ fi
 docker buildx create "${builder_create_args[@]}"
 docker buildx inspect --bootstrap "${builder_name}" >/dev/null`
 
+const configureBuildkitDNSScript = `dns_source=
+for candidate in /run/systemd/resolve/resolv.conf /etc/resolv.conf; do
+  if [ -r "${candidate}" ] && awk '$1 == "nameserver" && $2 !~ /^(127\.|::1$)/ && $2 ~ /^[0-9A-Fa-f:.]+$/ { found=1 } END { exit !found }' "${candidate}"; then
+    dns_source="${candidate}"
+    break
+  fi
+done
+if [ -n "${dns_source}" ]; then
+  dns_nameservers="$(awk '$1 == "nameserver" && $2 !~ /^(127\.|::1$)/ && $2 ~ /^[0-9A-Fa-f:.]+$/ && !seen[$2]++ { printf "%s\"%s\"", separator, $2; separator=", " }' "${dns_source}")"
+  printf '\n[dns]\n  nameservers = [%s]\n' "${dns_nameservers}" >>"${builder_config}"
+fi`
+
+const validateBuildkitDNSScript = `dns_preflight_dockerfile='FROM debian:bookworm-slim
+RUN getent ahosts deb.debian.org >/dev/null'
+dns_preflight_ok=false
+for dns_attempt in 1 2 3 4 5; do
+  if printf '%s\n' "${dns_preflight_dockerfile}" | docker buildx build --builder "${builder_name}" --progress plain --network default -; then
+    dns_preflight_ok=true
+    break
+  fi
+  if [ "${dns_attempt}" -lt 5 ]; then
+    echo "BuildKit DNS preflight attempt ${dns_attempt}/5 failed; retrying in 5 seconds" >&2
+    sleep 5
+  fi
+done
+if ! "${dns_preflight_ok}"; then
+  echo "BuildKit cannot resolve deb.debian.org after 5 attempts; check the target host's upstream DNS configuration" >&2
+  exit 1
+fi`
+
 const enableMicrok8sMultusScript = `community_repos="$(sudo_cmd microk8s addons repo list)"
 if ! printf '%s\n' "${community_repos}" | awk 'NR > 1 && $1 == "community" { found=1 } END { exit !found }'; then
   sudo_cmd microk8s enable community
@@ -342,20 +372,22 @@ func renderBuildImagesCommands(req BuildImagesRequest, root, builderName, regist
 root=%s
 builder_name=%s
 registry_endpoint=%s
-builder_config=
+builder_config="$(mktemp)"
+trap 'rm -f "${builder_config}"' EXIT
 [ -f "${root}/Makefile" ] || { echo "NICo Makefile not found under ${root}" >&2; exit 1; }
 %s
 if %s; then
-  builder_config="$(mktemp)"
-  trap 'rm -f "${builder_config}"' EXIT
   printf '[registry."%%s"]\n  http = true\n  insecure = true\n' "${registry_endpoint}" >"${builder_config}"
 fi
+%s
+%s
 %s
 export BUILDX_BUILDER="${builder_name}"
 cd "${root}"
 make %s
 %s`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), machineATronPreflight,
-		shellBool(req.RegistryInsecure), reconcileBuildxBuilderScript, shellJoin(makeArgs), machineATronBuild)
+		shellBool(req.RegistryInsecure), configureBuildkitDNSScript, reconcileBuildxBuilderScript,
+		validateBuildkitDNSScript, shellJoin(makeArgs), machineATronBuild)
 }
 
 func buildImagesMakeArgs(req BuildImagesRequest, architecture string) []string {

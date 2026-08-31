@@ -6,6 +6,7 @@ set -eu
 
 example_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(CDPATH= cd -- "$example_dir/../.." && pwd)
+assets_root=$(CDPATH= cd -- "$repo_root/.." && pwd)
 VM_BIN=${VM_BIN:-$repo_root/build/bin/vm}
 STATE_DIR=${VM_STATE_DIR:-$repo_root/.state}
 KUBECTL_BIN=${KUBECTL_BIN:-/snap/microk8s/current/kubectl}
@@ -24,18 +25,88 @@ phase_dir=${NICO_VM_PHASE_DIR:-$STATE_DIR/dante-phases}
 
 install -d -m 0755 "$phase_dir"
 
+dpu_image_exists() {
+  "$VM_BIN" --state-dir "$STATE_DIR" image list | awk '
+    NR > 1 && $2 == "nico-local/dpu-os" && $NF == "yes" { found = 1 }
+    END { exit(found ? 0 : 1) }
+  '
+}
+
+calculate_dpu_input_digest() {
+  {
+    (
+      cd "$example_dir/dpu"
+      find . -type f ! -path './output/*' ! -name packer-manifest.json -print |
+        LC_ALL=C sort |
+        while IFS= read -r input_file; do
+          sha256sum "$input_file" | awk '{ print $1 }'
+        done
+    )
+    for input_file in \
+      "$PKR_VAR_nico_hardware_shim_binary" \
+      "$PKR_VAR_nico_hardware_shim_service" \
+      "$PKR_VAR_nico_flint_binary" \
+      "$PKR_VAR_nico_forge_root_ca"; do
+      sha256sum "$input_file" | awk '{ print $1 }'
+    done
+  } | sha256sum | awk '{ print $1 }'
+}
+
+can_bootstrap_dpu_cache_stamp() {
+  tools_root=$(dirname "$assets_root")/tools
+  staged_tool_count=$(find "$tools_root" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+  [ "$staged_tool_count" -eq 1 ] || return 1
+
+  for prior_dpu_dir in "$assets_root/"*/examples/nico-local/dpu; do
+    [ "$prior_dpu_dir" != "$example_dir/dpu" ] || continue
+    [ -f "$prior_dpu_dir/packer-manifest.json" ] || continue
+    [ -f "$prior_dpu_dir/output/dpu/dpu.qcow2" ] || continue
+    if diff -qr --exclude=output --exclude=packer-manifest.json \
+      "$prior_dpu_dir" "$example_dir/dpu" >/dev/null; then
+      echo "Reusing DANTE-owned DPU image from identical successful inputs: $prior_dpu_dir" >&2
+      return 0
+    fi
+  done
+  return 1
+}
+
+materialize_cached_dpu_pxe_input() {
+  current_dpu_image="$example_dir/dpu/output/dpu/dpu.qcow2"
+  [ -f "$current_dpu_image" ] && return 0
+
+  for prior_dpu_dir in "$assets_root/"*/examples/nico-local/dpu; do
+    [ "$prior_dpu_dir" != "$example_dir/dpu" ] || continue
+    prior_dpu_image="$prior_dpu_dir/output/dpu/dpu.qcow2"
+    [ -f "$prior_dpu_dir/packer-manifest.json" ] || continue
+    [ -f "$prior_dpu_image" ] || continue
+    if diff -qr --exclude=output --exclude=packer-manifest.json \
+      "$prior_dpu_dir" "$example_dir/dpu" >/dev/null; then
+      echo "Materializing cached DPU qcow2 for PXE artifacts from: $prior_dpu_image" >&2
+      install -d -m 0755 "$(dirname "$current_dpu_image")"
+      cp --reflink=auto "$prior_dpu_image" "$current_dpu_image"
+      return 0
+    fi
+  done
+
+  echo "cached NICo DPU image exists, but its matching DANTE-owned qcow2 could not be found" >&2
+  return 1
+}
+
 [ "$#" -eq 1 ] || {
   echo "usage: $0 /path/to/infra-controller" >&2
   exit 2
 }
 infra_source=$(CDPATH= cd -- "$1" && pwd)
 
+"$example_dir/stop-dpu-builds.sh"
 "$example_dir/build-arm64-nico.sh" "$infra_source"
 
 export PKR_VAR_nico_hardware_shim_binary="$NICO_HARDWARE_SHIM_BINARY"
 export PKR_VAR_nico_hardware_shim_service="$NICO_HARDWARE_SHIM_SERVICE"
 export PKR_VAR_nico_flint_binary="$NICO_FLINT_BINARY"
 export PKR_VAR_nico_forge_root_ca="$infra_source/dev/certs/forge_developer_local_only_root_cert_pem"
+dpu_serial_log="$phase_dir/packer-dpu-serial.log"
+export PKR_VAR_nico_dpu_serial_log="$dpu_serial_log"
 
 for binary in \
   "$PKR_VAR_nico_hardware_shim_binary" \
@@ -68,11 +139,50 @@ if [ "${NICO_LOCAL_SKIP_DPU_AGENT_BUILD:-false}" != true ]; then
     "$example_dir/build-dpu-agent.sh" "$infra_source"
 fi
 
-"$VM_BIN" --state-dir "$STATE_DIR" build -t nico-local/dpu-os \
-  "$example_dir/dpu"
+dpu_input_digest=$(calculate_dpu_input_digest)
+dpu_cache_stamp="$phase_dir/dpu-os-input.sha256"
+dpu_cache_hit=false
+if dpu_image_exists; then
+  if [ -f "$dpu_cache_stamp" ] && [ "$(cat "$dpu_cache_stamp")" = "$dpu_input_digest" ]; then
+    dpu_cache_hit=true
+  elif [ ! -e "$dpu_cache_stamp" ] && can_bootstrap_dpu_cache_stamp; then
+    printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"
+    dpu_cache_hit=true
+  fi
+fi
+
+if [ "$dpu_cache_hit" = true ]; then
+  echo "Reusing NICo DPU image for input digest $dpu_input_digest" >&2
+  materialize_cached_dpu_pxe_input
+else
+  rm -f "$dpu_serial_log"
+  if ! "$VM_BIN" --state-dir "$STATE_DIR" build -t nico-local/dpu-os \
+    "$example_dir/dpu"; then
+    if [ -s "$dpu_serial_log" ]; then
+      echo "=== DPU Packer guest serial log (last 400 lines) ===" >&2
+      tail -n 400 "$dpu_serial_log" >&2
+    else
+      echo "DPU Packer guest serial log was not created: $dpu_serial_log" >&2
+    fi
+    exit 1
+  fi
+  printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"
+fi
 "$VM_BIN" --state-dir "$STATE_DIR" stack build -f "$example_dir/vm.yaml"
 "$example_dir/build-pxe-artifacts.sh" "$infra_source"
-"$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$example_dir/vm.yaml"
+stack_up_log="$phase_dir/stack-up.log"
+if "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$example_dir/vm.yaml" >"$stack_up_log" 2>&1; then
+  cat "$stack_up_log"
+elif grep -q "stack machine configuration changed" "$stack_up_log"; then
+  cat "$stack_up_log" >&2
+  echo "Recreating the DANTE-owned NICo VM stack after its image configuration changed" >&2
+  VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/unexport-networks.sh"
+  "$VM_BIN" --state-dir "$STATE_DIR" stack down --force --remove-orphans -f "$example_dir/vm.yaml"
+  "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$example_dir/vm.yaml"
+else
+  cat "$stack_up_log" >&2
+  exit 1
+fi
 VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/export-networks.sh"
 
 KUBECTL_BIN="$KUBECTL_BIN" KUBECONFIG="$KUBECONFIG" "$example_dir/attach-nico.sh"
