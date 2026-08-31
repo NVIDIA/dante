@@ -6,6 +6,22 @@
 
   const config = window.NICO_UI_CONFIG || {};
 
+  function jwtRoles(token) {
+    const explicit = Array.isArray(config.authorizationRoles) ? config.authorizationRoles : [];
+    if (explicit.length) return explicit;
+    const encoded = String(token || "").replace(/^Bearer\s+/i, "").split(".")[1];
+    if (!encoded) return [];
+    try {
+      const normalized = encoded.replaceAll("-", "+").replaceAll("_", "/");
+      const payload = JSON.parse(atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=")));
+      const nestedResourceRoles = Object.values(payload.resource_access || {}).flatMap((entry) => Array.isArray(entry?.roles) ? entry.roles : []);
+      const values = [payload.roles, payload.role, payload.realm_access?.roles, nestedResourceRoles].flatMap((value) => Array.isArray(value) ? value : typeof value === "string" ? [value] : []);
+      return [...new Set(values.map((role) => String(role).toUpperCase()).filter((role) => /(?:PROVIDER_ADMIN|PROVIDER_VIEWER|TENANT_ADMIN)$/.test(role)))];
+    } catch {
+      return [];
+    }
+  }
+
   function escapeHTML(value) {
     return String(value ?? "")
       .replaceAll("&", "&amp;")
@@ -47,6 +63,13 @@
       organization: config.organization,
       tokenProvider
     });
+    const resolveAuthorizationRoles = async (resources) => {
+      const roles = jwtRoles(await tokenProvider());
+      if (!roles.length && config.developmentAuthEnabled === true) {
+        roles.push(...window.NICO_APP.developmentAuthorizationRoles(config, resources));
+      }
+      return roles;
+    };
     const kubernetesResultPromise = config.kubernetesStatusEnabled
       ? new window.NICO_KUBERNETES.KubernetesStatusClient({ basePath: config.kubernetesApiBasePath })
         .loadWorkloads()
@@ -72,6 +95,8 @@
         ]
       };
     }
+    const authorizationRoles = await resolveAuthorizationRoles(rawNICoResources);
+    rawNICoResources.authorization = { roles: authorizationRoles };
     const data = window.NICO_ADAPTERS.adaptNICoResources(rawNICoResources);
     data.kubernetesStatus = {
       enabled: Boolean(config.kubernetesStatusEnabled),
@@ -117,6 +142,15 @@
     window.NICO_RUNTIME = Object.freeze({ nicoClient });
     window.NICO_APP.initialize(data, {
       ...config,
+      nicoClient,
+      authorizationRoles,
+      reloadNICoResources: async () => {
+        const refreshed = await nicoClient.loadDashboardResources();
+        const refreshedRoles = await resolveAuthorizationRoles(refreshed);
+        authorizationRoles.splice(0, authorizationRoles.length, ...refreshedRoles);
+        refreshed.authorization = { roles: refreshedRoles };
+        return window.NICO_ADAPTERS.adaptNICoResources(refreshed);
+      },
       loadTaskRunDetail: async (id, siteId, options = {}) => {
         const detail = await nicoClient.getTaskRunDetail(id, siteId, options);
         if (!detail || typeof detail !== "object" || Array.isArray(detail)) return detail;
