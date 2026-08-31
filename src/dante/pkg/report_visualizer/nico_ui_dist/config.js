@@ -10,5 +10,6 @@ window.NICO_UI_CONFIG = Object.freeze({
   nicoApiBasePath: "/proxy/nico-rest/",
   kubernetesApiBasePath: "/proxy/nico-k8s/",
   kubernetesStatusEnabled: true,
-  bearerTokenStorageKey: "nico.jwt"
+  bearerTokenStorageKey: "nico.jwt",
+  authorizationRoles: []
 });

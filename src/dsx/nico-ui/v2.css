@@ -409,6 +409,298 @@ button.resource-card:hover {
   display: none;
 }
 
+.operator-context {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 11px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #343a41;
+  color: #fff;
+  font-size: 12px;
+}
+
+.operator-context strong {
+  font-size: 12px;
+}
+
+.operator-perspective {
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid #414850;
+  border-radius: 4px;
+  background: #20242a;
+  color: #fff;
+}
+
+.capacity-resource {
+  cursor: pointer;
+}
+
+.capacity-resource:hover,
+.capacity-resource:focus-visible {
+  outline: 1px solid var(--nico-green-dark);
+  outline-offset: 4px;
+}
+
+.button-danger {
+  border-color: color-mix(in srgb, var(--nico-red) 65%, var(--border-color-base));
+  background: var(--background-color-feedback-danger);
+  color: var(--text-color-feedback-danger);
+}
+
+.button-danger:hover {
+  border-color: var(--nico-red);
+  background: color-mix(in srgb, var(--nico-red) 15%, var(--background-color-surface-base));
+}
+
+.button-small {
+  height: 28px;
+  padding-inline: 9px;
+  font-size: 11px;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(9, 12, 15, .62);
+}
+
+.modal-card {
+  width: min(760px, 100%);
+  max-height: min(900px, calc(100vh - 48px));
+  overflow: auto;
+  border: 1px solid var(--border-color-base);
+  border-radius: 7px;
+  background: var(--background-color-surface-raised);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .34);
+}
+
+.modal-head,
+.modal-actions {
+  position: sticky;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-color-base);
+  background: var(--background-color-surface-raised);
+}
+
+.modal-head {
+  top: 0;
+}
+
+.modal-head h2 {
+  margin: 3px 0 0;
+  font-size: 19px;
+}
+
+.modal-body {
+  padding: 20px;
+}
+
+.modal-actions {
+  bottom: 0;
+  justify-content: flex-end;
+  border-top: 1px solid var(--border-color-base);
+  border-bottom: 0;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+
+.form-field {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  color: var(--text-color-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.form-field-wide,
+.form-fieldset,
+.form-note,
+.form-grid > p {
+  grid-column: 1 / -1;
+}
+
+.form-field small,
+.form-check small {
+  display: block;
+  color: var(--text-color-secondary);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.form-input,
+.form-select,
+.form-textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border-color-base);
+  border-radius: 4px;
+  background: var(--background-color-surface-base);
+  color: var(--text-color-primary);
+  font: inherit;
+  font-weight: 400;
+}
+
+.form-input,
+.form-select {
+  height: 36px;
+  padding: 0 10px;
+}
+
+.form-select[multiple] {
+  height: auto;
+  min-height: 108px;
+  padding: 6px;
+}
+
+.form-select[multiple] option {
+  padding: 6px 8px;
+}
+
+.form-textarea {
+  padding: 9px 10px;
+  resize: vertical;
+}
+
+.form-input:focus,
+.form-select:focus,
+.form-textarea:focus {
+  border-color: var(--nico-green-dark);
+  outline: 1px solid var(--nico-green-dark);
+}
+
+.form-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--text-color-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.form-check input {
+  margin-top: 3px;
+}
+
+.form-fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+  padding: 14px;
+  border: 1px solid var(--border-color-base);
+  border-radius: 5px;
+}
+
+.form-fieldset legend {
+  padding: 0 5px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.allocation-constraint-list {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 12px;
+}
+
+.allocation-constraint-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border-color-subtle);
+  border-radius: 4px;
+  background: var(--background-color-surface-base);
+}
+
+.allocation-constraint-row > .form-field-wide {
+  grid-column: 1 / -1;
+}
+
+.allocation-constraint-remove {
+  grid-column: 1 / -1;
+  justify-self: end;
+}
+
+.form-note,
+.inline-alert {
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: var(--background-color-surface-sunken);
+  color: var(--text-color-secondary);
+  font-size: 11px;
+}
+
+.inline-alert {
+  margin-top: 14px;
+  border: 1px solid color-mix(in srgb, var(--nico-red) 40%, var(--border-color-base));
+  background: var(--background-color-feedback-danger);
+  color: var(--text-color-feedback-danger);
+}
+
+.inline-alert[hidden] {
+  display: none;
+}
+
+.related-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.status-history,
+.association-list {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.status-history li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border-color-subtle);
+  font-size: 11px;
+}
+
+.status-history li > span,
+.status-history li > strong {
+  min-width: 0;
+}
+
+.status-history li > span {
+  color: var(--text-color-secondary);
+  white-space: nowrap;
+}
+
+.association-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-color-subtle);
+}
+
 @media (max-width: 1150px) {
   .resource-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .platform-plane-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -419,4 +711,11 @@ button.resource-card:hover {
   .lifecycle-strip, .resource-grid, .platform-plane-grid { grid-template-columns: 1fr; }
   .capacity-bar { grid-template-columns: 1fr; gap: 6px; }
   .capacity-value { text-align: left; }
+  .form-grid,
+  .form-fieldset { grid-template-columns: 1fr; }
+  .form-fieldset > * { grid-column: 1; }
+  .allocation-constraint-row { grid-template-columns: 1fr; }
+  .allocation-constraint-row > * { grid-column: 1; }
+  .modal-backdrop { padding: 8px; }
+  .modal-card { max-height: calc(100vh - 16px); }
 }

@@ -143,12 +143,14 @@ test("dashboard preserves successful empty collections without fallback records"
   assert.deepEqual(resources.loadWarnings, []);
 });
 
-test("dashboard requests canonical allocation statistics for instance types", async () => {
+test("tenant dashboard requests canonical allocation statistics for instance types", async () => {
   let instanceTypeRequest;
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
       if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/infrastructure-provider/current")) return new Response('{"id":"provider-1"}');
+      if (url.endsWith("/tenant/current")) return new Response('{"id":"tenant-1"}');
       const requestURL = new URL(url, "http://nico.test");
       if (requestURL.pathname.endsWith("/instance/type")) instanceTypeRequest = requestURL;
       return new Response("[]", {
@@ -162,11 +164,33 @@ test("dashboard requests canonical allocation statistics for instance types", as
   assert.equal(instanceTypeRequest.searchParams.get("includeAllocationStats"), "true");
 });
 
+test("provider-only dashboard omits tenant-only instance-type allocation statistics", async () => {
+  let instanceTypeRequest;
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url) => {
+      if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/infrastructure-provider/current")) return new Response('{"id":"provider-1"}');
+      if (url.endsWith("/tenant/current")) return new Response('{"message":"forbidden"}', { status: 403 });
+      const requestURL = new URL(url, "http://nico.test");
+      if (requestURL.pathname.endsWith("/instance/type")) instanceTypeRequest = requestURL;
+      return new Response("[]", {
+        headers: { "X-Pagination": JSON.stringify({ pageNumber: 1, pageSize: 100, total: 0 }) }
+      });
+    }
+  });
+
+  await client.loadDashboardResources();
+
+  assert.equal(instanceTypeRequest.searchParams.has("includeAllocationStats"), false);
+});
+
 test("dashboard distinguishes a malformed successful payload from an empty collection", async () => {
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
       if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/infrastructure-provider/current")) return new Response('{"id":"provider-1"}');
       const requestURL = new URL(url, "http://nico.test");
       return requestURL.pathname.endsWith("/vpc")
         ? new Response('{"message":"proxy returned the wrong shape"}', { status: 200 })
@@ -191,6 +215,7 @@ test("dashboard loading retrieves every machine page", async () => {
     organization: "test-org",
     fetch: async (url) => {
       if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/infrastructure-provider/current")) return new Response('{"id":"provider-1"}');
       const requestURL = new URL(url, "http://nico.test");
       if (requestURL.pathname.endsWith("/machine")) {
         const pageNumber = Number(requestURL.searchParams.get("pageNumber"));
@@ -453,6 +478,235 @@ test("dashboard preserves an explicit unavailable model when organization initia
   assert.equal(resources.loadWarnings.some((warning) => warning.resource === "machines" && warning.dependency === "serviceAccount"), true);
   assert.equal(resources.loadWarnings.some((warning) => warning.resource === "racks" && warning.dependency === "serviceAccount"), true);
   assert.equal(resources.loadWarnings.some((warning) => warning.resource === "taskRuns" && warning.dependency === "serviceAccount"), true);
+});
+
+test("dashboard exposes provider role context and treats tenant 403 as an expected absence", async () => {
+  const calls = [];
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url) => {
+      calls.push(url);
+      const pathname = new URL(url, "http://nico.test").pathname;
+      if (pathname.endsWith("/service-account/current")) return new Response('{"enabled":true,"mode":"service-account"}');
+      if (pathname.endsWith("/infrastructure-provider/current")) return new Response('{"id":"provider-1","org":"test-org"}');
+      if (pathname.endsWith("/tenant/current")) return new Response('{"message":"provider org has no tenant role"}', { status: 403 });
+      return new Response("[]");
+    }
+  });
+
+  const resources = await client.loadDashboardResources();
+
+  assert.deepEqual(resources.serviceAccount, { enabled: true, mode: "service-account" });
+  assert.deepEqual(resources.currentProvider, { id: "provider-1", org: "test-org" });
+  assert.equal(resources.currentTenant, null);
+  assert.equal(resources.tenantStats, null);
+  assert.equal(calls.some((url) => url.endsWith("/tenant/current/stats")), false);
+  assert.deepEqual(resources.loadWarnings, []);
+});
+
+test("dashboard loads tenant stats independently and reports a stats-only failure", async () => {
+  const calls = [];
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url) => {
+      calls.push(url);
+      const pathname = new URL(url, "http://nico.test").pathname;
+      if (pathname.endsWith("/service-account/current")) return new Response('{"enabled":true}');
+      if (pathname.endsWith("/infrastructure-provider/current")) return new Response('{"message":"tenant org has no provider role"}', { status: 403 });
+      if (pathname.endsWith("/tenant/current/stats")) return new Response('{"message":"tenant stats unavailable"}', { status: 503 });
+      if (pathname.endsWith("/tenant/current")) return new Response('{"id":"tenant-1","capabilities":{"targetedInstanceCreation":true}}');
+      return new Response("[]");
+    }
+  });
+
+  const resources = await client.loadDashboardResources();
+
+  assert.equal(resources.currentProvider, null);
+  assert.deepEqual(resources.currentTenant, { id: "tenant-1", capabilities: { targetedInstanceCreation: true } });
+  assert.equal(resources.tenantStats, null);
+  assert.deepEqual(resources.loadWarnings, [{
+    resource: "tenantStats",
+    status: 503,
+    message: "tenant stats unavailable"
+  }]);
+  const machineRequest = calls.find((url) => new URL(url, "http://nico.test").pathname.endsWith("/machine"));
+  assert.ok(machineRequest);
+  assert.equal(new URL(machineRequest, "http://nico.test").searchParams.has("includeMetadata"), false);
+});
+
+test("tenant account helpers use the canonical role-scoped endpoints", async () => {
+  const calls = [];
+  const client = new NicoApiClient({
+    organization: "test org",
+    fetch: async (url, options) => {
+      calls.push({ url, method: options.method, body: options.body });
+      return new Response("{}");
+    }
+  });
+
+  await client.getCurrentInfrastructureProvider();
+  await client.getCurrentTenant();
+  await client.getCurrentTenantStats();
+  await client.listTenantAccounts({ tenantId: "tenant/1", includeRelation: "Tenant" });
+  await client.createTenantAccount({ tenantOrg: "tenant-org" });
+  await client.getTenantAccount("account/1", { includeRelation: "InfrastructureProvider" });
+  await client.updateTenantAccount("account/1", { siteCapabilities: [
+    { siteIds: [], targetedInstanceCreation: false },
+    { siteIds: ["site-1"], targetedInstanceCreation: true }
+  ] });
+  await client.deleteTenantAccount("account/1");
+
+  assert.deepEqual(calls, [
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/infrastructure-provider/current", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/tenant/current", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/tenant/current/stats", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/tenant/account?tenantId=tenant%2F1&includeRelation=Tenant", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/tenant/account", method: "POST", body: '{"tenantOrg":"tenant-org"}' },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/tenant/account/account%2F1?includeRelation=InfrastructureProvider", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/tenant/account/account%2F1", method: "PATCH", body: '{"siteCapabilities":[{"siteIds":[],"targetedInstanceCreation":false},{"siteIds":["site-1"],"targetedInstanceCreation":true}]}' },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/tenant/account/account%2F1", method: "DELETE", body: undefined }
+  ]);
+});
+
+test("allocation helpers preserve update and nested constraint request bodies", async () => {
+  const calls = [];
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url, options) => {
+      calls.push({ url, method: options.method, body: options.body });
+      return new Response("{}");
+    }
+  });
+  const createBody = {
+    name: "Training capacity",
+    tenantId: "tenant-1",
+    siteId: "site-1",
+    allocationConstraints: [{
+      resourceType: "InstanceType",
+      resourceTypeId: "type-1",
+      constraintType: "Reserved",
+      constraintValue: 4
+    }]
+  };
+
+  await client.listAllocations({ tenantId: "tenant-1" });
+  await client.createAllocation(createBody);
+  await client.getAllocation("allocation/1", { includeRelation: "Tenant" });
+  await client.updateAllocation("allocation/1", { name: "Updated capacity", description: null });
+  await client.updateAllocationConstraint("allocation/1", "constraint/1", { constraintValue: 8 });
+  await client.deleteAllocation("allocation/1");
+
+  assert.deepEqual(calls, [
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/allocation?tenantId=tenant-1", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/allocation", method: "POST", body: JSON.stringify(createBody) },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/allocation/allocation%2F1?includeRelation=Tenant", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/allocation/allocation%2F1", method: "PATCH", body: '{"name":"Updated capacity","description":null}' },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/allocation/allocation%2F1/constraint/constraint%2F1", method: "PATCH", body: '{"constraintValue":8}' },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/allocation/allocation%2F1", method: "DELETE", body: undefined }
+  ]);
+});
+
+test("IP block inventory uses the canonical paginated collection endpoint", async () => {
+  const calls = [];
+  const client = new NicoApiClient({
+    organization: "test org",
+    fetch: async (url, options) => {
+      calls.push({ url, method: options.method });
+      return new Response("[]");
+    }
+  });
+
+  await client.listIPBlocks({ siteId: "site/1", status: "Ready" });
+
+  assert.deepEqual(calls, [{
+    url: "/proxy/nico-rest/v2/org/test%20org/nico/ipblock?siteId=site%2F1&status=Ready",
+    method: "GET"
+  }]);
+});
+
+test("instance type helpers support CRUD and machine associations", async () => {
+  const calls = [];
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url, options) => {
+      calls.push({ url, method: options.method, body: options.body });
+      return new Response(options.method === "GET" && /\/machine(?:\?|$)/.test(url) ? "[]" : "{}");
+    }
+  });
+
+  await client.listInstanceTypes({ includeAllocationStats: true });
+  await client.createInstanceType({ name: "gpu.large", siteId: "site-1" });
+  await client.getInstanceType("type/1", { includeMachineAssociation: true });
+  await client.updateInstanceType("type/1", { description: "Updated type", labels: { tier: "gpu" } });
+  await client.getInstanceTypeMachineAssociations("type/1", { pageNumber: 2, pageSize: 20 });
+  await client.createInstanceTypeMachineAssociations("type/1", { machineIds: ["machine-1", "machine-2"] });
+  await client.deleteInstanceTypeMachineAssociation("type/1", "machine/1");
+  await client.deleteInstanceType("type/1");
+
+  assert.deepEqual(calls, [
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/type?includeAllocationStats=true", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/type", method: "POST", body: '{"name":"gpu.large","siteId":"site-1"}' },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/type/type%2F1?includeMachineAssociation=true", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/type/type%2F1", method: "PATCH", body: '{"description":"Updated type","labels":{"tier":"gpu"}}' },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/type/type%2F1/machine?pageNumber=2&pageSize=20", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/type/type%2F1/machine", method: "POST", body: '{"machineIds":["machine-1","machine-2"]}' },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/type/type%2F1/machine/machine%2F1", method: "DELETE", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/type/type%2F1", method: "DELETE", body: undefined }
+  ]);
+});
+
+test("instance helpers support single, batch, lifecycle, and optional delete payloads", async () => {
+  const calls = [];
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url, options) => {
+      calls.push({ url, method: options.method, body: options.body });
+      return new Response(options.method === "GET" && url.includes("/status-history?") ? "[]" : "{}");
+    }
+  });
+
+  await client.listInstances({ tenantId: "tenant-1", status: ["Ready", "Error"] });
+  await client.createInstance({ name: "worker-1", tenantId: "tenant-1", vpcId: "vpc-1", instanceTypeId: "type-1" });
+  await client.batchCreateInstances({ namePrefix: "worker", count: 2, tenantId: "tenant-1", instanceTypeId: "type-1", vpcId: "vpc-1" });
+  await client.getInstance("instance/1", { includeRelation: ["Tenant", "Machine"] });
+  await client.updateInstance("instance/1", { triggerReboot: true, applyUpdatesOnReboot: true });
+  await client.getInstanceStatusHistory("instance/1", { pageNumber: 1, pageSize: 50, orderBy: "CREATED_DESC" });
+  await client.deleteInstance("instance/1", { isRepairTenant: false });
+  await client.deleteInstance("instance/2");
+
+  assert.deepEqual(calls, [
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance?tenantId=tenant-1&status=Ready&status=Error", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance", method: "POST", body: '{"name":"worker-1","tenantId":"tenant-1","vpcId":"vpc-1","instanceTypeId":"type-1"}' },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/batch", method: "POST", body: '{"namePrefix":"worker","count":2,"tenantId":"tenant-1","instanceTypeId":"type-1","vpcId":"vpc-1"}' },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/instance%2F1?includeRelation=Tenant&includeRelation=Machine", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/instance%2F1", method: "PATCH", body: '{"triggerReboot":true,"applyUpdatesOnReboot":true}' },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/instance%2F1/status-history?pageNumber=1&pageSize=50&orderBy=CREATED_DESC", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/instance%2F1", method: "DELETE", body: '{"isRepairTenant":false}' },
+    { url: "/proxy/nico-rest/v2/org/test-org/nico/instance/instance%2F2", method: "DELETE", body: undefined }
+  ]);
+});
+
+test("nested association and status-history helpers retrieve every canonical page", async () => {
+  const associationItems = Array.from({ length: 105 }, (_, index) => ({ id: `association-${index}`, machineId: `machine-${index}` }));
+  const historyItems = Array.from({ length: 205 }, (_, index) => ({ status: index === 204 ? "Ready" : "Provisioning", created: `2026-08-28T00:${String(index % 60).padStart(2, "0")}:00Z` }));
+  const requested = [];
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url) => {
+      const requestURL = new URL(url, "http://nico.test");
+      const pageNumber = Number(requestURL.searchParams.get("pageNumber"));
+      const pageSize = Number(requestURL.searchParams.get("pageSize"));
+      const source = requestURL.pathname.endsWith("/status-history") ? historyItems : associationItems;
+      requested.push([requestURL.pathname, pageNumber]);
+      return new Response(JSON.stringify(source.slice((pageNumber - 1) * pageSize, pageNumber * pageSize)), {
+        headers: { "X-Pagination": JSON.stringify({ pageNumber, pageSize, total: source.length }) }
+      });
+    }
+  });
+
+  assert.equal((await client.getInstanceTypeMachineAssociations("type-1")).length, 105);
+  assert.equal((await client.getInstanceStatusHistory("instance-1")).length, 205);
+  assert.deepEqual(requested.map((entry) => entry[1]), [1, 2, 1, 2, 3]);
 });
 
 test("CRUD methods preserve the NICo resource boundary", async () => {
