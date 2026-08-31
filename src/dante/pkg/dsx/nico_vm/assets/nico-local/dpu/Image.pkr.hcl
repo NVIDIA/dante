@@ -63,7 +63,9 @@ source "qemu" "dpu" {
   accelerator          = var.nico_local_arm_accelerator
   machine_type         = "virt"
   cpu_model            = var.nico_local_arm_accelerator == "kvm" ? "host" : "max"
-  disk_interface       = "virtio"
+  # The Ubuntu ARM64 cloud image stores BOOT and UEFI in GPT partitions 16
+  # and 15. virtio-blk does not expose those high-numbered partitions.
+  disk_interface       = "virtio-scsi"
   cdrom_interface      = "virtio-scsi"
   net_device           = "virtio-net"
   efi_firmware_code    = "/usr/share/AAVMF/AAVMF_CODE.fd"

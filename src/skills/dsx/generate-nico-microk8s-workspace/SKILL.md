@@ -56,8 +56,9 @@ every generated README. The documented bootstrap must install the host-owned
 prerequisites with these commands or their current official equivalents:
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y ca-certificates curl git make openssh-server snapd
+sudo apt-get -o DPkg::Lock::Timeout=300 update &&
+sudo apt-get -o DPkg::Lock::Timeout=300 install -y \
+  ca-certificates curl git make openssh-server snapd
 sudo install -m 0755 -d /etc/apt/keyrings
 sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
   -o /etc/apt/keyrings/docker.asc
@@ -70,10 +71,11 @@ Components: stable
 Architectures: $(dpkg --print-architecture)
 Signed-By: /etc/apt/keyrings/docker.asc
 EOF
-sudo apt-get update
+sudo apt-get -o DPkg::Lock::Timeout=300 update &&
 sudo apt-get install -y \
-  docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-sudo systemctl enable --now ssh docker
+  -o DPkg::Lock::Timeout=300 \
+  docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin &&
+sudo systemctl enable --now ssh docker &&
 sudo usermod -aG docker "$USER"
 
 NICO_HELMFILE_VERSION=1.7.4
@@ -101,12 +103,19 @@ README must include commands that verify `git`, `make`, `docker`, `snap`, `helmf
 include the full-lifecycle hardware checks:
 
 ```bash
-sudo apt-get install -y cpu-checker
+sudo apt-get -o DPkg::Lock::Timeout=300 update &&
+sudo apt-get -o DPkg::Lock::Timeout=300 install -y cpu-checker
 sudo kvm-ok
 test -c /dev/kvm
 sudo modprobe vhost_vsock
 test -c /dev/vhost-vsock
 ```
+
+All documented APT operations must use `DPkg::Lock::Timeout=300` so a newly
+booted Ubuntu host can wait for `unattended-upgrades`. Chain Docker package
+installation, service enablement, and group membership with `&&` so later
+steps cannot run after an incomplete install. Tell operators to diagnose and
+retry after a timeout and never to delete APT or dpkg lock files.
 
 Keep the ownership boundary explicit: Git, Make, Snap, SSH, Helmfile, and usable
 Docker are preinstalled by the operator; `install-nico-vm-prereqs` installs QEMU,
@@ -116,6 +125,16 @@ operators to preinstall DANTE-owned packages, because ownership-aware teardown
 intentionally leaves pre-existing packages in place. Explain that key-only SSH
 requires passwordless sudo, unless a protected password is supplied for NICo
 sudo operations.
+
+Keep SSH key setup in an explicitly operator-workstation-only subsection after
+the target package installation commands. State that operators whose selected
+private key already reaches the target must skip key generation and reuse that
+key. The optional commands must use named `TARGET_SSH` and `SSH_KEY_PATH`
+variables, must refuse to overwrite an existing private or public key, and
+must install only the public key on the target. Explicitly tell the operator
+when to return to or reconnect to the target before running host verification;
+never present example target placeholders as if they should resolve on the
+target host itself.
 
 1. Resolve the target workspace, logical workspace name, and Dante checkout to
    absolute paths. The logical name is the short operator-facing name such as

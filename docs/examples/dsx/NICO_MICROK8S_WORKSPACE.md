@@ -32,8 +32,9 @@ DANTE expects to find before it can deploy anything: SSH, Git, Make, Snap,
 Helmfile, and the official Docker Engine with Buildx.
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y ca-certificates curl git make openssh-server snapd
+sudo apt-get -o DPkg::Lock::Timeout=300 update &&
+sudo apt-get -o DPkg::Lock::Timeout=300 install -y \
+  ca-certificates curl git make openssh-server snapd
 
 sudo install -m 0755 -d /etc/apt/keyrings
 sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
@@ -49,10 +50,11 @@ Architectures: $(dpkg --print-architecture)
 Signed-By: /etc/apt/keyrings/docker.asc
 EOF
 
-sudo apt-get update
+sudo apt-get -o DPkg::Lock::Timeout=300 update &&
 sudo apt-get install -y \
-  docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-sudo systemctl enable --now ssh docker
+  -o DPkg::Lock::Timeout=300 \
+  docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin &&
+sudo systemctl enable --now ssh docker &&
 sudo usermod -aG docker "$USER"
 
 NICO_HELMFILE_VERSION=1.7.4
@@ -74,28 +76,52 @@ sudo install -m 0755 "${NICO_HELMFILE_TMP}/helmfile" /usr/local/bin/helmfile
 rm -rf "${NICO_HELMFILE_TMP}"
 ```
 
+The 300-second APT lock timeout accommodates a newly booted Ubuntu host while
+`unattended-upgrades` finishes. The `&&` boundaries intentionally prevent
+Docker service and group configuration from running when package installation
+did not complete. If either APT command still fails after the timeout, diagnose
+the package manager process and rerun this block; do not delete APT or dpkg
+lock files.
+
 Log out completely and reconnect so the new `docker` group membership is
 effective. Membership in the `docker` group grants root-equivalent access to
 the host; use Docker rootless mode instead if that is the host's security
 policy. DANTE only requires that the configured SSH user can run both
 `docker info` and `docker buildx version` without `sudo`.
 
-If key authentication is not already configured, create the key on the
-operator workstation and install only its public half on the target:
+Stop here and return to the operator workstation before configuring SSH. Do
+not run the following optional block from the target host. If the SSH command
+you used to reach the target already works with the private key that you will
+pass to the workspace generator, skip this block and reuse that key.
+
+If key authentication is not already configured, run the following commands
+on the operator workstation. Set `TARGET_SSH` to the real target user and
+hostname or IP address. The overwrite check intentionally stops instead of
+replacing an existing private key:
 
 ```bash
+TARGET_SSH=username1@nico-host-1
+SSH_KEY_PATH="$HOME/.ssh/id_ed25519"
+
 install -d -m 0700 "$HOME/.ssh"
-ssh-keygen -t ed25519 -N '' -f "$HOME/.ssh/id_ed25519" -C dante-nico
-ssh username1@nico-host-1 \
+if test -e "$SSH_KEY_PATH" || test -e "${SSH_KEY_PATH}.pub"; then
+  echo "Refusing to overwrite an existing SSH key: $SSH_KEY_PATH" >&2
+  echo "Reuse it or choose a different SSH_KEY_PATH." >&2
+  exit 1
+fi
+ssh-keygen -t ed25519 -N '' -f "$SSH_KEY_PATH" -C dante-nico
+ssh "$TARGET_SSH" \
   'umask 077; mkdir -p "$HOME/.ssh"; cat >> "$HOME/.ssh/authorized_keys"' \
-  <"$HOME/.ssh/id_ed25519.pub"
-ssh -i "$HOME/.ssh/id_ed25519" username1@nico-host-1
+  <"${SSH_KEY_PATH}.pub"
+ssh -i "$SSH_KEY_PATH" "$TARGET_SSH"
 ```
 
 The private key stays on the operator workstation. DANTE currently requires an
 unencrypted private key because it does not prompt for a key passphrase or use
-an SSH agent. On the target, verify the installed commands, Docker access, Snap,
-free space, and sudo behavior after reconnecting:
+an SSH agent. After the key test opens a target shell, or after reconnecting
+with the key that already worked, run the following verification commands on
+the target host. Verify the installed commands, Docker access, Snap, free
+space, and sudo behavior:
 
 ```bash
 command -v git
@@ -123,8 +149,8 @@ These checks install only Ubuntu's KVM diagnostic utility; DANTE later installs
 QEMU, Packer, firmware, cross-compilers, binfmt handlers, and the VM daemon:
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y cpu-checker
+sudo apt-get -o DPkg::Lock::Timeout=300 update &&
+sudo apt-get -o DPkg::Lock::Timeout=300 install -y cpu-checker
 sudo kvm-ok
 test -c /dev/kvm
 sudo modprobe vhost_vsock
