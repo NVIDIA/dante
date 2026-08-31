@@ -254,6 +254,54 @@ jobs:
 
           echo "DANTE_SSH_SSHKEYPATH=${key}" >>"${GITHUB_ENV}"
 
+      # validate-nico-build-host requires helmfile, and NICo's helm-prereqs
+      # setup.sh documents helm, kubectl, and jq alongside it. A real NICo build
+      # host has these from the runbook; an ephemeral runner standing in as its
+      # own target does not, so they are installed up front instead of being
+      # discovered missing an hour into a deploy.
+      #
+      # Pinned rather than resolved to latest, for three reasons: setup.sh's own
+      # helmfile fallback resolves "latest" through the unauthenticated GitHub
+      # API and is rate limited on shared runners, kubectl has to stay within one
+      # minor of the MicroK8s channel the workspace pins, and helm 4 is not what
+      # the NICo charts were written against.
+      - name: Install the NICo build-host toolchain
+        if: ${{ inputs.self_target }}
+        env:
+          HELM_VERSION: "3.21.4"
+          HELMFILE_VERSION: "1.7.4"
+          KUBECTL_VERSION: "1.32.13"
+        run: |
+          set -euo pipefail
+
+          arch="$(dpkg --print-architecture)"
+
+          if ! command -v jq >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y jq
+          fi
+
+          if ! command -v helm >/dev/null; then
+            curl -fsSL "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${arch}.tar.gz" \
+              | sudo tar -xz -C /usr/local/bin --strip-components=1 "linux-${arch}/helm"
+          fi
+
+          if ! command -v helmfile >/dev/null; then
+            curl -fsSL "https://github.com/helmfile/helmfile/releases/download/v${HELMFILE_VERSION}/helmfile_${HELMFILE_VERSION}_linux_${arch}.tar.gz" \
+              | sudo tar -xz -C /usr/local/bin helmfile
+          fi
+
+          if ! command -v kubectl >/dev/null; then
+            sudo curl -fsSLo /usr/local/bin/kubectl \
+              "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/${arch}/kubectl"
+            sudo chmod +x /usr/local/bin/kubectl
+          fi
+
+          helm version --short
+          helmfile --version
+          kubectl version --client=true 2>&1 | head -2
+          jq --version
+
       # An empty --git-sha is passed through rather than omitted: the script
       # treats it as "resolve the revision", so the flag needs no conditional
       # here.
