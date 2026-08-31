@@ -103,9 +103,6 @@ README must include commands that verify `git`, `make`, `docker`, `snap`, `helmf
 include the full-lifecycle hardware checks:
 
 ```bash
-sudo apt-get -o DPkg::Lock::Timeout=300 update &&
-sudo apt-get -o DPkg::Lock::Timeout=300 install -y cpu-checker
-sudo kvm-ok
 test -c /dev/kvm
 sudo modprobe vhost_vsock
 test -c /dev/vhost-vsock

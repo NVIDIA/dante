@@ -145,13 +145,11 @@ for NICo sudo operations. Do not put a password in YAML or a shell command.
 
 The full workflow also needs hardware virtualization. If the Ubuntu target is
 itself a VM, enable nested virtualization in its hypervisor before continuing.
-These checks install only Ubuntu's KVM diagnostic utility; DANTE later installs
-QEMU, Packer, firmware, cross-compilers, binfmt handlers, and the VM daemon:
+For the full VM lifecycle, verify the required host devices. DANTE later
+installs QEMU, Packer, firmware, cross-compilers, binfmt handlers, and the VM
+daemon:
 
 ```bash
-sudo apt-get -o DPkg::Lock::Timeout=300 update &&
-sudo apt-get -o DPkg::Lock::Timeout=300 install -y cpu-checker
-sudo kvm-ok
 test -c /dev/kvm
 sudo modprobe vhost_vsock
 test -c /dev/vhost-vsock

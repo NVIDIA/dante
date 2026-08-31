@@ -25,67 +25,6 @@ phase_dir=${NICO_VM_PHASE_DIR:-$STATE_DIR/dante-phases}
 
 install -d -m 0755 "$phase_dir"
 
-collect_process_tree() {
-  process_id=$1
-  [ -r "/proc/$process_id/task/$process_id/children" ] || return 0
-  case " $stale_process_ids " in
-    *" $process_id "*) return 0 ;;
-  esac
-  stale_process_ids="$stale_process_ids $process_id"
-  for child_id in $(cat "/proc/$process_id/task/$process_id/children"); do
-    collect_process_tree "$child_id"
-  done
-}
-
-stop_stale_dpu_builds() {
-  stale_process_ids=
-  for proc_dir in /proc/[0-9]*; do
-    process_id=${proc_dir#/proc/}
-    [ -r "$proc_dir/cmdline" ] || continue
-    [ -L "$proc_dir/cwd" ] || continue
-    process_cwd=$(readlink "$proc_dir/cwd" 2>/dev/null || true)
-    process_cwd=${process_cwd% (deleted)}
-    process_command=$(tr '\000' ' ' <"$proc_dir/cmdline" 2>/dev/null || true)
-    matched_process=false
-    case "$process_cwd" in
-      "$assets_root/"*/examples/nico-local/dpu)
-        case "$process_command" in
-          "packer build -force Image.pkr.hcl "|"/usr/bin/packer build -force Image.pkr.hcl ")
-            matched_process=true
-            ;;
-        esac
-        ;;
-    esac
-    case "$process_command" in
-      "/usr/bin/qemu-system-aarch64 -serial file:$phase_dir/packer-dpu-serial.log "*)
-        matched_process=true
-        ;;
-    esac
-    [ "$matched_process" = true ] && collect_process_tree "$process_id"
-  done
-
-  [ -n "$stale_process_ids" ] || return 0
-  echo "Stopping stale DANTE-owned DPU Packer process tree:$stale_process_ids" >&2
-  for process_id in $stale_process_ids; do
-    kill -TERM "$process_id" 2>/dev/null || true
-  done
-  remaining_process_ids=$stale_process_ids
-  attempt=0
-  while [ -n "$remaining_process_ids" ] && [ "$attempt" -lt 10 ]; do
-    attempt=$((attempt + 1))
-    sleep 1
-    next_remaining=
-    for process_id in $remaining_process_ids; do
-      [ -d "/proc/$process_id" ] && next_remaining="$next_remaining $process_id"
-    done
-    remaining_process_ids=$next_remaining
-  done
-  for process_id in $remaining_process_ids; do
-    echo "Force-stopping stale DANTE-owned DPU Packer process $process_id" >&2
-    kill -KILL "$process_id" 2>/dev/null || true
-  done
-}
-
 dpu_image_exists() {
   "$VM_BIN" --state-dir "$STATE_DIR" image list | awk '
     NR > 1 && $2 == "nico-local/dpu-os" && $NF == "yes" { found = 1 }
@@ -159,7 +98,7 @@ materialize_cached_dpu_pxe_input() {
 }
 infra_source=$(CDPATH= cd -- "$1" && pwd)
 
-stop_stale_dpu_builds
+"$example_dir/stop-dpu-builds.sh"
 "$example_dir/build-arm64-nico.sh" "$infra_source"
 
 export PKR_VAR_nico_hardware_shim_binary="$NICO_HARDWARE_SHIM_BINARY"

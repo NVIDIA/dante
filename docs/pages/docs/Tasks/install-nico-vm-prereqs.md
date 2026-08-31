@@ -33,9 +33,6 @@ them before starting the full workflow. If the target is itself a VM, first
 enable nested virtualization in its hypervisor.
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y cpu-checker
-sudo kvm-ok
 test -c /dev/kvm
 sudo modprobe vhost_vsock
 test -c /dev/vhost-vsock

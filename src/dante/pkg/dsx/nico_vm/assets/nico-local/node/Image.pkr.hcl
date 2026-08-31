@@ -32,7 +32,7 @@ variable "nico_local_x86_accelerator" {
 
 source "qemu" "node" {
   iso_url              = "https://cloud-images.ubuntu.com/releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-amd64.img"
-  iso_checksum         = "sha256:6e40c07ae715f744f84af0bec76415cc1987dd115b4b8de437818561f01a3733"
+  iso_checksum         = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"
   disk_image           = true
   accelerator          = var.nico_local_x86_accelerator
   headless             = true

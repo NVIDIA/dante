@@ -154,6 +154,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	required := map[string]bool{
 		"examples/nico-local/run.sh":                            false,
 		"examples/nico-local/down.sh":                           false,
+		"examples/nico-local/stop-dpu-builds.sh":                false,
 		"examples/nico-local/stop-power-controller.sh":          false,
 		"examples/nico-local/verify.sh":                         false,
 		"examples/nico-local/vm.yaml":                           false,
@@ -194,6 +195,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("embedded script is not executable: %s", name)
 		}
 		if name == "examples/nico-local/run.sh" || name == "examples/nico-local/down.sh" ||
+			name == "examples/nico-local/stop-dpu-builds.sh" ||
 			name == "examples/nico-local/stop-power-controller.sh" || name == "examples/nico-local/verify.sh" ||
 			name == "examples/nico-local/attach-nico.sh" ||
 			name == "examples/nico-local/detach-nico.sh" || name == "examples/nico-local/vm.yaml" ||
@@ -239,10 +241,16 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("deploy asset is missing DPU Packer diagnostic contract %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"stop_stale_dpu_builds", `process_cwd=${process_cwd% (deleted)}`, `"$assets_root/"*/examples/nico-local/dpu`, `"packer build -force Image.pkr.hcl "`, `qemu-system-aarch64 -serial file:$phase_dir/packer-dpu-serial.log`, `kill -TERM "$process_id"`, `kill -KILL "$process_id"`, "stop_stale_dpu_builds\n\"$example_dir/build-arm64-nico.sh\""} {
-		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
-			t.Errorf("deploy asset is missing scoped stale Packer cleanup contract %q", requiredContract)
+	cleanupAsset := contents["examples/nico-local/stop-dpu-builds.sh"]
+	for _, requiredContract := range []string{`process_cwd=${process_cwd% (deleted)}`, `"$assets_root/"*/examples/nico-local/dpu`, `"packer build -force Image.pkr.hcl "`, `qemu-system-aarch64 -serial file:$phase_dir/packer-dpu-serial.log`, `kill -TERM "$process_id"`, `kill -KILL "$process_id"`} {
+		if !strings.Contains(cleanupAsset, requiredContract) {
+			t.Errorf("shared DPU build cleanup asset is missing ownership contract %q", requiredContract)
 		}
+	}
+	deployCleanup := `"$example_dir/stop-dpu-builds.sh"`
+	armBuild := `"$example_dir/build-arm64-nico.sh" "$infra_source"`
+	if cleanupIndex, buildIndex := strings.Index(contents["examples/nico-local/run.sh"], deployCleanup), strings.Index(contents["examples/nico-local/run.sh"], armBuild); cleanupIndex < 0 || buildIndex < 0 || cleanupIndex > buildIndex {
+		t.Error("deploy asset does not stop prior workspace-owned DPU builds before starting expensive image work")
 	}
 	for _, requiredContract := range []string{"calculate_dpu_input_digest", "dpu-os-input.sha256", "dpu_image_exists", "can_bootstrap_dpu_cache_stamp", "materialize_cached_dpu_pxe_input", "cp --reflink=auto", "--exclude=packer-manifest.json", "Reusing NICo DPU image for input digest", `printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"`} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
@@ -274,6 +282,10 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	}
 	if !strings.Contains(contents["examples/nico-local/down.sh"], "stack down --force --remove-orphans") {
 		t.Error("destroy asset does not remove all resources owned by older revisions of the NICo VM stack")
+	}
+	destroyCleanup := `"$example_dir/stop-dpu-builds.sh"`
+	if cleanupIndex, stackDownIndex := strings.Index(contents["examples/nico-local/down.sh"], destroyCleanup), strings.Index(contents["examples/nico-local/down.sh"], "stack down --force --remove-orphans"); cleanupIndex < 0 || stackDownIndex < 0 || cleanupIndex > stackDownIndex {
+		t.Error("destroy asset does not stop workspace-owned DPU builds before tearing down the VM stack")
 	}
 	if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], "snapshot_resource") ||
 		!strings.Contains(contents["examples/nico-local/detach-nico.sh"], "restore_resource") {
@@ -319,7 +331,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], "rollout restart deployment/nico-local-dhcp-relay") {
 		t.Error("Multus attachment does not recreate a DHCP relay pod whose sandbox predates Multus readiness")
 	}
-	for _, requiredContract := range []string{"releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-arm64.img", `iso_checksum         = "sha256:4a281a921b8d7db952895ab619736f10efe9f63e111fa5b5779ed18f023818aa"`, `disk_interface       = "virtio-scsi"`, `cdrom_interface      = "virtio-scsi"`, `net_device           = "virtio-net"`, `cd_label             = "CIDATA"`, "nico_dpu_serial_log", "qemu-system-aarch64", "var.nico_local_arm_accelerator", `var.nico_local_arm_accelerator == "kvm" ? "host" : "max"`, "nico_hardware_shim_binary", "nico_flint_binary", "nico_forge_root_ca", "/opt/forge/config.toml", "DPU_FABRIC_PEER_IPS", `"vm.arch"       = "aarch64"`} {
+	for _, requiredContract := range []string{"releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-arm64.img", `iso_checksum         = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"`, `disk_interface       = "virtio-scsi"`, `cdrom_interface      = "virtio-scsi"`, `net_device           = "virtio-net"`, `cd_label             = "CIDATA"`, "nico_dpu_serial_log", "qemu-system-aarch64", "var.nico_local_arm_accelerator", `var.nico_local_arm_accelerator == "kvm" ? "host" : "max"`, "nico_hardware_shim_binary", "nico_flint_binary", "nico_forge_root_ca", "/opt/forge/config.toml", "DPU_FABRIC_PEER_IPS", `"vm.arch"       = "aarch64"`} {
 		if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], requiredContract) {
 			t.Errorf("DPU Packer asset is missing ARM boundary contract %q", requiredContract)
 		}
@@ -335,7 +347,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		}
 		for _, imageContract := range []string{
 			"releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-amd64.img",
-			`iso_checksum         = "sha256:6e40c07ae715f744f84af0bec76415cc1987dd115b4b8de437818561f01a3733"`,
+			`iso_checksum         = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"`,
 		} {
 			if !strings.Contains(contents["examples/nico-local/"+asset], imageContract) {
 				t.Errorf("%s does not pin the validated x86 base image contract %q", asset, imageContract)

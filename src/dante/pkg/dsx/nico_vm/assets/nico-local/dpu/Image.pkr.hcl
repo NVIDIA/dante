@@ -57,7 +57,7 @@ variable "nico_dpu_serial_log" {
 
 source "qemu" "dpu" {
   iso_url              = "https://cloud-images.ubuntu.com/releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-arm64.img"
-  iso_checksum         = "sha256:4a281a921b8d7db952895ab619736f10efe9f63e111fa5b5779ed18f023818aa"
+  iso_checksum         = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"
   disk_image           = true
   qemu_binary          = "qemu-system-aarch64"
   accelerator          = var.nico_local_arm_accelerator
