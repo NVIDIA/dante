@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -515,8 +516,18 @@ func (c *LifecycleHTTPClient) doJSON(ctx context.Context, req LifecycleRequest, 
 		res, err := c.httpClient.Do(httpReq)
 		response := lifecycleAPIResponse{duration: time.Since(started)}
 		if err != nil {
+			if attempt < attempts && isTransientLifecycleTransportError(ctx, err) {
+				timer := time.NewTimer(lifecycleRetryDelay)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return response, fmt.Errorf("retry NICo lifecycle API %s: %w", method, ctx.Err())
+				case <-timer.C:
+				}
+				continue
+			}
 			message := strings.ReplaceAll(err.Error(), req.BaseURL+path, "<nico-endpoint><redacted-route>")
-			return response, fmt.Errorf("request NICo lifecycle API %s failed: %s", method, message)
+			return response, fmt.Errorf("request NICo lifecycle API %s failed after %d attempt(s): %s", method, attempt, message)
 		}
 		response.statusCode = res.StatusCode
 		if res.StatusCode == http.StatusOK {
@@ -542,6 +553,14 @@ func (c *LifecycleHTTPClient) doJSON(ctx context.Context, req LifecycleRequest, 
 		}
 	}
 	panic("unreachable NICo lifecycle retry state")
+}
+
+func isTransientLifecycleTransportError(ctx context.Context, err error) bool {
+	// A caller cancellation is terminal. A client-side deadline, connection
+	// reset, EOF, or similar transport failure on these read-only GETs is safe
+	// to retry. Keep the classification deliberately broad: attempts are
+	// bounded, while net/http wraps several transient failures differently.
+	return ctx.Err() == nil && !errors.Is(err, context.Canceled)
 }
 
 func isTransientLifecycleStatus(status int) bool {

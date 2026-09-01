@@ -45,6 +45,31 @@ func TestDoJSONRetriesTransientGatewayFailure(t *testing.T) {
 	assert.Equal(t, response.statusCode, http.StatusOK)
 }
 
+func TestDoJSONRetriesTransientTransportFailure(t *testing.T) {
+	requests := 0
+	client := &http.Client{Transport: lifecycleRoundTripper(func(_ *http.Request) (*http.Response, error) {
+		requests++
+		if requests == 1 {
+			return nil, context.DeadlineExceeded
+		}
+		recorder := httptest.NewRecorder()
+		writeLifecycleJSON(t, recorder, http.StatusOK, map[string]any{"id": "machine-1"})
+		return recorder.Result(), nil
+	})}
+
+	response, err := NewLifecycleHTTPClient(client, false).doJSON(
+		context.Background(),
+		LifecycleRequest{BaseURL: "http://nico.test", Organization: "private-org"},
+		"private-token",
+		http.MethodGet,
+		"/v2/org/private-org/nico/machine/machine-1",
+	)
+
+	assert.NilError(t, err)
+	assert.Equal(t, requests, 2)
+	assert.Equal(t, response.statusCode, http.StatusOK)
+}
+
 func TestDoJSONReportsRedactedPathAfterTransientRetries(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "gateway timeout", http.StatusGatewayTimeout)
