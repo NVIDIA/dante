@@ -15,6 +15,7 @@ from generate_workspace import (
     render_workflow,
     resolve_git_sha,
     resolve_ssh_key_path,
+    validate_core_image_contract,
     validate_vm_lifecycle,
     workspace_display_name,
     workspace_slug,
@@ -203,6 +204,14 @@ class GenerateWorkspaceTest(unittest.TestCase):
 
             combined = (output / "dante-nico-microk8s.yaml").read_text()
             for workflow in (deploy, combined):
+                self.assertNotIn("create_core_alias", workflow)
+                self.assertNotIn("nvmetal-carbide", workflow)
+                self.assertIn("    registry: nico-host-2:5000/nico\n", workflow)
+                self.assertIn(
+                    "      global.image.repository: nico-host-2:5000/nico/nico\n",
+                    workflow,
+                )
+                self.assertEqual(workflow.count("          - nico/nico\n"), 1)
                 self.assertIn("    tail_lines: 200\n", workflow)
                 self.assertIn("    follow_seconds: 0\n", workflow)
                 self.assertIn("    include_machine_a_tron: true", workflow)
@@ -369,6 +378,28 @@ class GenerateWorkspaceTest(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "missing its NICo VM lifecycle"):
             validate_vm_lifecycle(name, source)
+
+    def test_rejects_retired_core_image_alias(self) -> None:
+        repo_root = Path(__file__).resolve().parents[5]
+        name = "dante-deploy-nico-microk8s.yaml"
+        source = (repo_root / "docs/examples/dsx" / name).read_text()
+        source = source.replace(
+            "      global.image.repository: nico-host-1:5000/nico/nico",
+            "      global.image.repository: nico-host-1:5000/nico/nvmetal-carbide",
+            1,
+        )
+
+        with self.assertRaisesRegex(ValueError, "retired NICo Core image settings"):
+            validate_core_image_contract(name, source, "nico-host-1")
+
+    def test_rejects_missing_canonical_core_image_validation(self) -> None:
+        repo_root = Path(__file__).resolve().parents[5]
+        name = "dante-deploy-nico-microk8s.yaml"
+        source = (repo_root / "docs/examples/dsx" / name).read_text()
+        source = source.replace("          - nico/nico\n", "", 1)
+
+        with self.assertRaisesRegex(ValueError, "missing canonical NICo Core image settings"):
+            validate_core_image_contract(name, source, "nico-host-1")
 
 
 if __name__ == "__main__":

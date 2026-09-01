@@ -229,6 +229,13 @@ target host itself.
    require `nico/machine-a-tron` in the subsequent registry validation. The
    canonical all-task workflow must make this build scope visible and stable.
 
+   Build, registry validation, and Core deployment must use the canonical Core
+   image consistently: build beneath `<target-host>:5000/nico`, validate
+   `nico/nico`, and set `deploy-nico-core.values.global.image.repository` to
+   `<target-host>:5000/nico/nico`. The generator must fail closed if a template
+   contains the retired `create_core_alias` option or `nvmetal-carbide`
+   repository name.
+
    Keep `deploy-nico-prerequisites.environment.NICO_SKIP_DPF: "true"` in the
    deploy-only and combined workflows when the target environment has no DPF
    control-plane inputs. Upstream NICo installs the DPF stack by default unless

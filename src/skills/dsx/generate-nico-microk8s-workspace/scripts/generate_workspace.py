@@ -316,6 +316,41 @@ def validate_vm_lifecycle(name: str, rendered: str) -> None:
         )
 
 
+def validate_core_image_contract(name: str, rendered: str, target_host: str) -> None:
+    """Require generated workflows to use the canonical NICo Core image.
+
+    The retired nvmetal-carbide alias is not built anymore. Keeping either its
+    old build switch or repository name in a generated workspace causes registry
+    validation to fail after a successful image build, then causes Core deploys
+    to pull the same missing manifest.
+    """
+    retired_settings = (
+        "create_core_alias",
+        "nvmetal-carbide",
+    )
+    present_retired_settings = [setting for setting in retired_settings if setting in rendered]
+    if present_retired_settings:
+        raise ValueError(
+            f"canonical workflow {name} contains retired NICo Core image settings: "
+            + ", ".join(present_retired_settings)
+        )
+
+    if "  build-nico-images:\n" not in rendered:
+        return
+
+    required_settings = (
+        f"    registry: {target_host}:5000/nico\n",
+        f"      global.image.repository: {target_host}:5000/nico/nico\n",
+        "          - nico/nico\n",
+    )
+    missing = [setting.strip() for setting in required_settings if setting not in rendered]
+    if missing:
+        raise ValueError(
+            f"canonical workflow {name} is missing canonical NICo Core image settings: "
+            + ", ".join(missing)
+        )
+
+
 def remove_task_definition(text: str, task: str) -> str:
     """Drop one task's whole block from the top-level `tasks:` mapping.
 
@@ -470,6 +505,7 @@ def generate_workspace(
                     f"canonical analyze-nico-run task in {name} is missing portable-bundle settings: "
                     + ", ".join(missing_analysis_settings)
                 )
+        validate_core_image_contract(name, rendered, target_host)
         # The canonical ordering is asserted before anything is removed, so a
         # reduced graph is always derived from a template that was itself intact.
         validate_vm_lifecycle(name, rendered)
