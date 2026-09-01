@@ -53,6 +53,61 @@ func TestRenderRegistryConfigUsesExplicitHTTP(t *testing.T) {
 	assert.Assert(t, !strings.Contains(rendered, "insecure_skip_verify"))
 }
 
+func TestRegistryValidationBypassesProxyAndReportsFailingURL(t *testing.T) {
+	binDir := t.TempDir()
+	curlLog := filepath.Join(t.TempDir(), "curl.log")
+	fakeCurl := filepath.Join(binDir, "curl")
+	assert.NilError(t, os.WriteFile(fakeCurl, []byte(`#!/bin/sh
+printf '%s\n' "$*" >>"${DANTE_TEST_CURL_LOG}"
+printf '404'
+`), 0o755))
+
+	req := RegistryValidationRequest{
+		Endpoint: "nico-host-1:5000",
+		Scheme:   "http",
+		Images:   []string{"nico/nico"},
+		Tag:      "immutable-tag",
+	}
+	base := req.Scheme + "://" + req.Endpoint
+	script := renderRegistryValidationScript(base, req.Images, req.Tag)
+
+	command := exec.Command("bash", "-c", script)
+	command.Env = append(os.Environ(),
+		"PATH="+binDir+":"+os.Getenv("PATH"),
+		"HTTP_PROXY=http://proxy.invalid:3128",
+		"HTTPS_PROXY=http://proxy.invalid:3128",
+		"DANTE_TEST_CURL_LOG="+curlLog,
+	)
+	output, err := command.CombinedOutput()
+	assert.ErrorContains(t, err, "exit status 22")
+	assert.Assert(t, strings.Contains(string(output), "url=http://nico-host-1:5000/v2/"))
+	assert.Assert(t, strings.Contains(string(output), "http_status=404"))
+
+	loggedArgs, err := os.ReadFile(curlLog)
+	assert.NilError(t, err)
+	assert.Assert(t, strings.Contains(string(loggedArgs), "--noproxy *"))
+}
+
+func TestRegistryProbeIsSharedWithMicrok8sRegistryTrust(t *testing.T) {
+	assert.Assert(t, strings.Contains(registryHTTPProbeFunction, "--noproxy '*'"))
+	assert.Assert(t, strings.Contains(registryHTTPProbeFunction, "url=%s http_status=%s"))
+}
+
+func TestRenderRegistryValidationScriptIncludesManifestProbe(t *testing.T) {
+	script := renderRegistryValidationScript(
+		"http://nico-host-1:5000",
+		[]string{"nico/nico-rest-api"},
+		"immutable-tag",
+	)
+	command := exec.Command("bash", "-n")
+	command.Stdin = strings.NewReader(script)
+	output, err := command.CombinedOutput()
+	assert.NilError(t, err, string(output))
+	assert.Assert(t, strings.Contains(script,
+		"http://nico-host-1:5000/v2/nico/nico-rest-api/manifests/immutable-tag"))
+	assert.Assert(t, strings.Contains(script, "application/vnd.oci.image.index.v1+json"))
+}
+
 func TestPrepareLabConfigRejectsHAReplicasOnTwoNodes(t *testing.T) {
 	_, err := NewClient().PrepareLabConfig(LabConfigRequest{
 		SourcePath:       "/unused",
