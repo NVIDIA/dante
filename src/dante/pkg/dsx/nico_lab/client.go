@@ -714,11 +714,11 @@ if ! snap list microk8s >/dev/null 2>&1; then
   sudo_cmd snap install microk8s --classic --channel="${channel}"
 fi
 command -v microk8s >/dev/null || { echo "required NICo command is unavailable: microk8s" >&2; exit 1; }
-sudo_cmd microk8s start
+sudo_cmd snap start microk8s
 sudo_cmd timeout --foreground %ds microk8s status --wait-ready
 if %s; then
-  sudo_cmd microk8s stop
-  sudo_cmd microk8s start
+  sudo_cmd snap stop microk8s
+  sudo_cmd snap start microk8s
   sudo_cmd timeout --foreground %ds microk8s status --wait-ready
 fi
 %s
@@ -726,8 +726,8 @@ microk8s_restart_required=false
 %s
 %s
 if "${microk8s_restart_required}"; then
-  sudo_cmd microk8s stop
-  sudo_cmd microk8s start
+  sudo_cmd snap stop microk8s
+  sudo_cmd snap start microk8s
   sudo_cmd timeout --foreground %ds microk8s status --wait-ready
 fi
 for addon in %s; do
@@ -1152,7 +1152,7 @@ microk8s_reset=false
 microk8s_snap_removed=false
 if snap list microk8s >/dev/null 2>&1; then
   if "${reset}"; then
-    sudo_cmd microk8s status --wait-ready >/dev/null 2>&1 || sudo_cmd microk8s start
+    sudo_cmd microk8s status --wait-ready >/dev/null 2>&1 || sudo_cmd snap start microk8s
     sudo_cmd microk8s reset --destroy-storage
     microk8s_reset=true
   fi

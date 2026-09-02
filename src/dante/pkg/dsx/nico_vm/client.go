@@ -313,9 +313,11 @@ done
 }
 
 func configureHostPolicyRemoteScript(vmBinaryPath string, runtimeUID int) string {
+	workingDirectory := path.Dir(path.Dir(vmBinaryPath))
 	return fmt.Sprintf(`
 vm_binary=%s
 runtime_uid=%d
+kvm_group_marker=%s
 profile_name="dante-nico-vm-${runtime_uid}"
 profile_path="/etc/apparmor.d/${profile_name}"
 legacy_rule_path="/etc/udev/rules.d/70-dante-nico-vm-uaccess-${runtime_uid}.rules"
@@ -330,7 +332,8 @@ sudo_cmd() {
 escaped_binary="$(printf '%%s' "${vm_binary}" | sed -e 's/[\\&|\"]/\\&/g')"
 profile_file="$(mktemp)"
 rule_file="$(mktemp)"
-trap 'rm -f "${profile_file}" "${rule_file}"' EXIT
+temporary_marker=""
+trap 'rm -f "${profile_file}" "${rule_file}" "${temporary_marker:-}"' EXIT
 cat >"${profile_file}" <<EOF
 abi <abi/4.0>,
 include <tunables/global>
@@ -358,7 +361,63 @@ for device in /dev/kvm /dev/vhost-vsock; do
   sudo_cmd udevadm settle
   sudo_cmd setfacl -m "u:${runtime_uid}:rw" "${device}"
 done
-`, shellQuote(vmBinaryPath), runtimeUID)
+case "$(uname -m)" in
+  aarch64|arm64)
+    [ "${runtime_uid}" -eq "$(id -u)" ] || {
+      echo "ARM KVM runtime_user_id must match the SSH user that owns vm-daemon.service" >&2
+      exit 1
+    }
+    runtime_user="$(id -un)"
+    getent group kvm >/dev/null || { echo "the kvm group is required for stable ARM KVM device access" >&2; exit 1; }
+    if [ -e "${kvm_group_marker}" ] || [ -L "${kvm_group_marker}" ]; then
+      [ -f "${kvm_group_marker}" ] && [ ! -L "${kvm_group_marker}" ] || {
+        echo "refusing invalid DANTE KVM group ownership marker: ${kvm_group_marker}" >&2
+        exit 1
+      }
+      marker_content="$(<"${kvm_group_marker}")"
+      [ "${marker_content}" = "DANTE_NICO_VM_KVM_GROUP_USER=${runtime_user}:${runtime_uid}" ] || {
+        echo "DANTE KVM group ownership marker belongs to a different user: ${kvm_group_marker}" >&2
+        exit 1
+      }
+    fi
+    if ! id -nG "${runtime_user}" | tr ' ' '\n' | grep -Fqx kvm; then
+      sudo_cmd usermod -a -G kvm "${runtime_user}"
+      temporary_marker="${kvm_group_marker}.tmp.$$"
+      printf 'DANTE_NICO_VM_KVM_GROUP_USER=%%s:%%s\n' "${runtime_user}" "${runtime_uid}" >"${temporary_marker}"
+      chmod 0600 "${temporary_marker}"
+      mv -f -- "${temporary_marker}" "${kvm_group_marker}"
+      temporary_marker=""
+    fi
+    id -nG "${runtime_user}" | tr ' ' '\n' | grep -Fqx kvm || {
+      echo "failed to add ${runtime_user} to the kvm group" >&2
+      exit 1
+    }
+    ;;
+esac
+`, shellQuote(vmBinaryPath), runtimeUID, shellQuote(kvmGroupOwnershipMarker(workingDirectory)))
+}
+
+func removeDANTEKVMGroupAccessRemoteScript(workingDirectory string) string {
+	return fmt.Sprintf(`
+kvm_group_marker=%s
+if [ -e "${kvm_group_marker}" ] || [ -L "${kvm_group_marker}" ]; then
+  [ -f "${kvm_group_marker}" ] && [ ! -L "${kvm_group_marker}" ] || {
+    echo "refusing invalid DANTE KVM group ownership marker: ${kvm_group_marker}" >&2
+    exit 1
+  }
+  runtime_user="$(getent passwd "${runtime_uid}" | awk -F: 'NR == 1 { print $1 }')"
+  [ -n "${runtime_user}" ] || { echo "runtime user ${runtime_uid} cannot be resolved for KVM group cleanup" >&2; exit 1; }
+  marker_content="$(<"${kvm_group_marker}")"
+  [ "${marker_content}" = "DANTE_NICO_VM_KVM_GROUP_USER=${runtime_user}:${runtime_uid}" ] || {
+    echo "refusing to remove KVM group membership from an invalid DANTE ownership marker: ${kvm_group_marker}" >&2
+    exit 1
+  }
+  if getent group kvm >/dev/null && id -nG "${runtime_user}" | tr ' ' '\n' | grep -Fqx kvm; then
+    sudo_cmd gpasswd -d "${runtime_user}" kvm
+  fi
+  rm -f -- "${kvm_group_marker}"
+fi
+`, shellQuote(kvmGroupOwnershipMarker(workingDirectory)))
 }
 
 func validateVMDaemonSetupRemoteScript(vmBinary string) string {
@@ -385,9 +444,215 @@ systemctl --user is-active --quiet vm-daemon.service || {
 `, shellQuote(vmBinary), shellQuote(stateDirectory))
 }
 
+func configureARMVMDaemonKVMRemoteScript(vmBinary, cpuRoot, sgBinary string) string {
+	launcherPath := path.Join(path.Dir(vmBinary), "vm-daemon-kvm-launcher")
+	launcherExecStart := strings.ReplaceAll(strconv.Quote(launcherPath), "%", "%%")
+	return fmt.Sprintf(`
+dante_kvm_affinity=""
+case "$(uname -m)" in
+  aarch64|arm64)
+    vm_binary=%s
+    cpu_root=%s
+    sg_binary=%s
+    launcher_path=%s
+    launcher_exec_start=%s
+    command -v qemu-system-aarch64 >/dev/null || { echo "qemu-system-aarch64 is required to probe ARM KVM CPU affinity" >&2; exit 1; }
+    command -v taskset >/dev/null || { echo "taskset is required to probe ARM KVM CPU affinity" >&2; exit 1; }
+    command -v timeout >/dev/null || { echo "timeout is required to probe ARM KVM CPU affinity" >&2; exit 1; }
+    test -x "${sg_binary}" || { echo "${sg_binary} is required to refresh ARM KVM daemon groups" >&2; exit 1; }
+    test -x /usr/bin/setsid || { echo "/usr/bin/setsid is required to supervise the ARM KVM daemon launcher" >&2; exit 1; }
+    runtime_user="$(id -un)"
+    runtime_primary_group="$(id -gn)"
+    id -nG "${runtime_user}" | tr ' ' '\n' | grep -Fqx kvm || {
+      echo "${runtime_user} is not a member of the kvm group" >&2
+      exit 1
+    }
+    run_with_refreshed_kvm_group() {
+      local command_line primary_group_command
+      printf -v command_line '%%q ' "$@"
+      printf -v primary_group_command 'exec %%q %%q -c %%q' \
+        "${sg_binary}" "${runtime_primary_group}" "exec ${command_line}"
+      "${sg_binary}" kvm -c "${primary_group_command}"
+    }
+    declare -A kvm_group_cpus=()
+    declare -A kvm_group_counts=()
+    declare -A kvm_group_capacities=()
+    allowed_core_count=0
+    passing_core_count=0
+    mapfile -t cpu_paths < <(printf '%%s\n' "${cpu_root}"/cpu[0-9]* | sort -V)
+    for cpu_path in "${cpu_paths[@]}"; do
+      [ -d "${cpu_path}" ] || continue
+      cpu="${cpu_path##*cpu}"
+      [[ "${cpu}" =~ ^[0-9]+$ ]] || continue
+      taskset -c "${cpu}" true 2>/dev/null || continue
+      allowed_core_count=$((allowed_core_count + 1))
+      midr_path="${cpu_path}/regs/identification/midr_el1"
+      [ -r "${midr_path}" ] || {
+        echo "ARM CPU ${cpu} identity is unavailable: ${midr_path}" >&2
+        exit 1
+      }
+      midr="$(<"${midr_path}")"
+      [[ "${midr}" =~ ^0x[0-9a-fA-F]+$ ]] || {
+        echo "ARM CPU ${cpu} has an invalid MIDR: ${midr}" >&2
+        exit 1
+      }
+      probe_output="$(
+        printf '%%s\n%%s\n' '{"execute":"qmp_capabilities"}' '{"execute":"quit"}' |
+          run_with_refreshed_kvm_group timeout --signal=TERM --kill-after=2s 10s \
+            taskset -c "${cpu}" qemu-system-aarch64 \
+              -machine virt,accel=kvm -cpu host -smp 1 -m 128 \
+              -display none -nodefaults -S -qmp stdio 2>&1
+      )" || {
+        echo "ARM KVM core probe failed on CPU ${cpu} (${midr})" >&2
+        printf '%%s\n' "${probe_output}" >&2
+        continue
+      }
+      passing_core_count=$((passing_core_count + 1))
+      capacity=1
+      for capacity_path in "${cpu_path}/cpu_capacity" "${cpu_path}/cpufreq/cpuinfo_max_freq"; do
+        if [ -r "${capacity_path}" ]; then
+          candidate="$(<"${capacity_path}")"
+          if [[ "${candidate}" =~ ^[0-9]+$ ]] && [ "${candidate}" -gt 0 ]; then
+            capacity="${candidate}"
+            break
+          fi
+        fi
+      done
+      existing_cpus="${kvm_group_cpus[${midr}]:-}"
+      kvm_group_cpus["${midr}"]="${existing_cpus}${existing_cpus:+ }${cpu}"
+      kvm_group_counts["${midr}"]=$(( ${kvm_group_counts[${midr}]:-0} + 1 ))
+      kvm_group_capacities["${midr}"]=$(( ${kvm_group_capacities[${midr}]:-0} + capacity ))
+      printf 'ARM KVM core probe: CPU %%s ok (MIDR %%s)\n' "${cpu}" "${midr}"
+    done
+    [ "${allowed_core_count}" -gt 0 ] || { echo "no allowed online ARM CPUs were found" >&2; exit 1; }
+    [ "${passing_core_count}" -gt 0 ] || { echo "KVM host CPU probing failed on every allowed ARM CPU" >&2; exit 1; }
+
+    selected_midr=""
+    selected_count=0
+    selected_capacity=0
+    for midr in "${!kvm_group_cpus[@]}"; do
+      count="${kvm_group_counts[${midr}]}"
+      capacity="${kvm_group_capacities[${midr}]}"
+      if [ "${count}" -gt "${selected_count}" ] || {
+        [ "${count}" -eq "${selected_count}" ] && [ "${capacity}" -gt "${selected_capacity}" ];
+      }; then
+        selected_midr="${midr}"
+        selected_count="${count}"
+        selected_capacity="${capacity}"
+      fi
+    done
+    selected_cpus="$(printf '%%s\n' ${kvm_group_cpus[${selected_midr}]} | sort -n | paste -sd' ' -)"
+    selected_cpu_csv="${selected_cpus// /,}"
+    selected_probe_output="$(
+      printf '%%s\n%%s\n' '{"execute":"qmp_capabilities"}' '{"execute":"quit"}' |
+        run_with_refreshed_kvm_group timeout --signal=TERM --kill-after=2s 10s \
+          taskset -c "${selected_cpu_csv}" qemu-system-aarch64 \
+            -machine virt,accel=kvm -cpu host -smp "${selected_count}" -m 128 \
+            -display none -nodefaults -S -qmp stdio 2>&1
+    )" || {
+      echo "ARM KVM group probe failed for CPUs ${selected_cpu_csv} (${selected_midr})" >&2
+      printf '%%s\n' "${selected_probe_output}" >&2
+      exit 1
+    }
+
+    if [ -n "${XDG_CONFIG_HOME:-}" ]; then
+      config_home="${XDG_CONFIG_HOME}"
+    else
+      test -n "${HOME:-}" || { echo "HOME is required to configure vm-daemon.service CPU affinity" >&2; exit 1; }
+      config_home="${HOME}/.config"
+    fi
+    case "${config_home}" in
+      /*) ;;
+      *) echo "vm user configuration directory is not absolute: ${config_home}" >&2; exit 1 ;;
+    esac
+    affinity_directory="${config_home}/systemd/user/vm-daemon.service.d"
+    affinity_dropin="${affinity_directory}/50-dante-kvm-affinity.conf"
+    affinity_marker="# Managed by DANTE install-nico-vm-prereqs."
+    launcher_marker="# Managed by DANTE install-nico-vm-prereqs for refreshed KVM group access."
+    if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
+      [ -f "${affinity_dropin}" ] && [ ! -L "${affinity_dropin}" ] || {
+        echo "refusing invalid DANTE KVM affinity drop-in: ${affinity_dropin}" >&2
+        exit 1
+      }
+      IFS= read -r installed_marker < "${affinity_dropin}"
+      [ "${installed_marker}" = "${affinity_marker}" ] || {
+        echo "refusing unmanaged KVM affinity drop-in: ${affinity_dropin}" >&2
+        exit 1
+      }
+    fi
+    if [ -e "${launcher_path}" ] || [ -L "${launcher_path}" ]; then
+      [ -f "${launcher_path}" ] && [ ! -L "${launcher_path}" ] || {
+        echo "refusing invalid DANTE KVM daemon launcher: ${launcher_path}" >&2
+        exit 1
+      }
+      installed_launcher_marker="$(sed -n '2p' "${launcher_path}")"
+      [ "${installed_launcher_marker}" = "${launcher_marker}" ] || {
+        echo "refusing unmanaged KVM daemon launcher: ${launcher_path}" >&2
+        exit 1
+      }
+    fi
+    install -d -m 0755 "${affinity_directory}"
+    install -d -m 0755 "$(dirname "${launcher_path}")"
+    launcher_temporary="$(mktemp "$(dirname "${launcher_path}")/.vm-daemon-kvm-launcher.XXXXXX")"
+    affinity_temporary="$(mktemp "${affinity_directory}/.50-dante-kvm-affinity.conf.XXXXXX")"
+    trap 'rm -f -- "${launcher_temporary:-}" "${affinity_temporary:-}"' EXIT
+    cat >"${launcher_temporary}" <<'DANTE_KVM_LAUNCHER'
+#!/usr/bin/env bash
+# Managed by DANTE install-nico-vm-prereqs for refreshed KVM group access.
+set -euo pipefail
+vm_binary=%s
+sg_binary=%s
+runtime_primary_group="$(id -gn)"
+daemon_command="$(printf 'exec %%q daemon' "${vm_binary}")"
+primary_group_command="$(printf 'exec %%q %%q -c %%q' "${sg_binary}" "${runtime_primary_group}" "${daemon_command}")"
+daemon_group_pid=""
+termination_requested=false
+forward_termination() {
+  termination_requested=true
+  if [[ "${daemon_group_pid}" =~ ^[1-9][0-9]*$ ]]; then
+    kill -TERM -- "-${daemon_group_pid}" 2>/dev/null || true
+  fi
+}
+trap forward_termination TERM INT HUP
+/usr/bin/setsid "${sg_binary}" kvm -c "${primary_group_command}" &
+daemon_group_pid=$!
+if [ "${termination_requested}" = true ]; then
+  forward_termination
+fi
+set +e
+wait "${daemon_group_pid}"
+daemon_status=$?
+while kill -0 "${daemon_group_pid}" 2>/dev/null; do
+  wait "${daemon_group_pid}"
+  daemon_status=$?
+done
+set -e
+trap - TERM INT HUP
+exit "${daemon_status}"
+DANTE_KVM_LAUNCHER
+    chmod 0755 "${launcher_temporary}"
+    mv -f -- "${launcher_temporary}" "${launcher_path}"
+    launcher_temporary=""
+    printf '%%s\n[Service]\nExecStart=\nExecStart=%%s\nCPUAffinity=%%s\nKillMode=process\n' \
+      "${affinity_marker}" "${launcher_exec_start}" "${selected_cpus}" > "${affinity_temporary}"
+    chmod 0644 "${affinity_temporary}"
+    mv -f -- "${affinity_temporary}" "${affinity_dropin}"
+    affinity_temporary=""
+    dante_kvm_affinity="$(
+      taskset -c "${selected_cpu_csv}" sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status
+    )"
+    printf 'VM daemon ARM KVM affinity: CPUs %%s (MIDR %%s; %%s of %%s allowed cores)\n' \
+      "${dante_kvm_affinity}" "${selected_midr}" "${selected_count}" "${allowed_core_count}"
+    ;;
+esac
+`, shellQuote(vmBinary), shellQuote(cpuRoot), shellQuote(sgBinary), shellQuote(launcherPath), shellQuote(launcherExecStart), shellQuote(vmBinary), shellQuote(sgBinary))
+}
+
 func installVMDaemonRemoteScript(vmBinary string) string {
+	affinityScript := configureARMVMDaemonKVMRemoteScript(vmBinary, "/sys/devices/system/cpu", "/usr/bin/sg")
 	return fmt.Sprintf(`
 vm_binary=%s
+%s
 setup_output="$("${vm_binary}" setup 2>&1)" || {
   status=$?
   printf '%%s\n' "${setup_output}" >&2
@@ -403,7 +668,57 @@ systemctl --user is-active --quiet vm-daemon.service || {
   echo "vm user runtime daemon did not become active" >&2
   exit 1
 }
-`, shellQuote(vmBinary))
+if [ -n "${dante_kvm_affinity}" ]; then
+  main_pid="$(systemctl --user show vm-daemon.service -p MainPID --value)"
+  [[ "${main_pid}" =~ ^[1-9][0-9]*$ ]] || { echo "vm user runtime daemon did not report a main process" >&2; exit 1; }
+  expected_vm_binary="$(readlink -f "${vm_binary}")"
+  daemon_pid=""
+  for attempt in {1..50}; do
+    process_queue=("${main_pid}")
+    queue_index=0
+    daemon_pid=""
+    while [ "${queue_index}" -lt "${#process_queue[@]}" ]; do
+      candidate_pid="${process_queue[${queue_index}]}"
+      queue_index=$((queue_index + 1))
+      if [ -r "/proc/${candidate_pid}/cmdline" ]; then
+        candidate_executable="$(readlink -f "/proc/${candidate_pid}/exe" 2>/dev/null || true)"
+        candidate_arguments=()
+        mapfile -d '' -t candidate_arguments < "/proc/${candidate_pid}/cmdline" || true
+        if [ "${candidate_executable}" = "${expected_vm_binary}" ] && [ "${candidate_arguments[1]:-}" = daemon ]; then
+          daemon_pid="${candidate_pid}"
+          break
+        fi
+      fi
+      children_path="/proc/${candidate_pid}/task/${candidate_pid}/children"
+      if [ -r "${children_path}" ]; then
+        for child_pid in $(<"${children_path}"); do
+          [[ "${child_pid}" =~ ^[1-9][0-9]*$ ]] && process_queue+=("${child_pid}")
+        done
+      fi
+    done
+    [ -n "${daemon_pid}" ] && break
+    sleep 0.1
+  done
+  [ -n "${daemon_pid}" ] || { echo "vm user runtime daemon process was not found below service MainPID ${main_pid}" >&2; exit 1; }
+  actual_affinity="$(awk '$1 == "Cpus_allowed_list:" { print $2 }' "/proc/${daemon_pid}/status")"
+  [ "${actual_affinity}" = "${dante_kvm_affinity}" ] || {
+    echo "vm user runtime daemon CPU affinity mismatch: expected ${dante_kvm_affinity}, found ${actual_affinity:-none}" >&2
+    exit 1
+  }
+  expected_primary_gid="$(id -g)"
+  actual_primary_gid="$(awk '$1 == "Gid:" { print $2 }' "/proc/${daemon_pid}/status")"
+  [ "${actual_primary_gid}" = "${expected_primary_gid}" ] || {
+    echo "vm user runtime daemon primary group mismatch: expected ${expected_primary_gid}, found ${actual_primary_gid:-none}" >&2
+    exit 1
+  }
+  kvm_gid="$(getent group kvm | awk -F: 'NR == 1 { print $3 }')"
+  [[ "${kvm_gid}" =~ ^[0-9]+$ ]] || { echo "the kvm group ID could not be resolved" >&2; exit 1; }
+  awk -v expected_gid="${kvm_gid}" '$1 == "Groups:" { for (field_index = 2; field_index <= NF; field_index++) if ($field_index == expected_gid) found = 1 } END { exit found ? 0 : 1 }' "/proc/${daemon_pid}/status" || {
+    echo "vm user runtime daemon does not have effective kvm group ${kvm_gid}" >&2
+    exit 1
+  }
+fi
+`, shellQuote(vmBinary), affinityScript)
 }
 
 func enableUserLingeringRemoteScript(workingDirectory string) string {
@@ -496,12 +811,48 @@ case "${config_home}" in
   *) echo "vm user configuration directory is not absolute: ${config_home}" >&2; exit 1 ;;
 esac
 daemon_unit="${config_home}/systemd/user/vm-daemon.service"
+affinity_directory="${config_home}/systemd/user/vm-daemon.service.d"
+affinity_dropin="${affinity_directory}/50-dante-kvm-affinity.conf"
+affinity_marker="# Managed by DANTE install-nico-vm-prereqs."
+launcher_path="$(dirname "${vm_binary}")/vm-daemon-kvm-launcher"
+launcher_marker="# Managed by DANTE install-nico-vm-prereqs for refreshed KVM group access."
 if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
   test -x "${vm_binary}" || {
     echo "workspace-local vm binary is unavailable while ${daemon_unit} remains installed: ${vm_binary}" >&2
     exit 1
   }
   "${vm_binary}" setup --uninstall
+fi
+managed_runtime_removed=false
+if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
+  [ -f "${affinity_dropin}" ] && [ ! -L "${affinity_dropin}" ] || {
+    echo "refusing invalid DANTE KVM affinity drop-in: ${affinity_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_marker < "${affinity_dropin}"
+  [ "${installed_marker}" = "${affinity_marker}" ] || {
+    echo "refusing unmanaged KVM affinity drop-in: ${affinity_dropin}" >&2
+    exit 1
+  }
+  rm -f -- "${affinity_dropin}"
+  managed_runtime_removed=true
+fi
+if [ -e "${launcher_path}" ] || [ -L "${launcher_path}" ]; then
+  [ -f "${launcher_path}" ] && [ ! -L "${launcher_path}" ] || {
+    echo "refusing invalid DANTE KVM daemon launcher: ${launcher_path}" >&2
+    exit 1
+  }
+  installed_launcher_marker="$(sed -n '2p' "${launcher_path}")"
+  [ "${installed_launcher_marker}" = "${launcher_marker}" ] || {
+    echo "refusing unmanaged KVM daemon launcher: ${launcher_path}" >&2
+    exit 1
+  }
+  rm -f -- "${launcher_path}"
+  managed_runtime_removed=true
+fi
+if [ "${managed_runtime_removed}" = true ]; then
+  rmdir "${affinity_directory}" 2>/dev/null || true
+  systemctl --user daemon-reload
 fi
 if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
   echo "vm user runtime daemon unit remains installed: ${daemon_unit}" >&2
@@ -844,6 +1195,7 @@ sudo_cmd() {
   fi
 }
 %s
+%s
 profile_path="/etc/apparmor.d/dante-nico-vm-${runtime_uid}"
 legacy_rule_path="/etc/udev/rules.d/70-dante-nico-vm-uaccess-${runtime_uid}.rules"
 rule_path="/etc/udev/rules.d/99-dante-nico-vm-uaccess-${runtime_uid}.rules"
@@ -891,7 +1243,7 @@ sudo_cmd rm -f -- /etc/apt/sources.list.d/dante-hashicorp.list /usr/share/keyrin
 if [ "${remove_vm_dir}" = true ]; then
   sudo_cmd rm -rf -- "${working_directory}"
 fi
-`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), shellQuote(strings.Join(packages, " ")), req.RemoveVMDir, disableDANTEUserLingeringRemoteScript(workingDirectory))
+`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), shellQuote(strings.Join(packages, " ")), req.RemoveVMDir, disableDANTEUserLingeringRemoteScript(workingDirectory), removeDANTEKVMGroupAccessRemoteScript(workingDirectory))
 	if _, err := c.runWithEnv(script, map[string]string{"SUDO_PASSWORD": req.SudoPassword}); err != nil {
 		return UninstallResult{WorkingDirectory: workingDirectory, DaemonRemoved: true}, fmt.Errorf("uninstall NICo VM prerequisites: %w", err)
 	}
@@ -1014,6 +1366,10 @@ func uninstallPackages() []string {
 
 func packageOwnershipMarker(workingDirectory string) string {
 	return path.Join(path.Dir(workingDirectory), "."+path.Base(workingDirectory)+".dante-installed-packages")
+}
+
+func kvmGroupOwnershipMarker(workingDirectory string) string {
+	return path.Join(path.Dir(workingDirectory), "."+path.Base(workingDirectory)+".dante-kvm-group-added")
 }
 
 func shellQuote(value string) string {
