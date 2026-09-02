@@ -15,8 +15,8 @@ The generated workspace contains exactly these three workflow YAML files:
 
 | File | Workflow | Purpose |
 |---|---|---|
-| `dante-deploy-nico-microk8s.yaml` | `deploy-nico-microk8s` | Build and deploy NICo, a 12-VM managed-host lab, and a persistent 10-instance Machine-a-Tron fleet; run authenticated read-only REST validation, diagnose, analyze, and export kubeconfig |
-| `dante-destroy-nico-microk8s.yaml` | `destroy-nico-microk8s` | Remove both simulated-host environments, NICo workloads, source trees, scoped images, the MicroK8s snap, VM prerequisites, and local registry data, then analyze |
+| `dante-deploy-nico-microk8s.yaml` | `deploy-nico-microk8s`, `deploy-nico-microk8s-cached` | Build and deploy NICo, or deploy the exact configured immutable tag after proving every required manifest is already cached; deploy both simulated-host environments, validate, diagnose, analyze, and export kubeconfig |
+| `dante-destroy-nico-microk8s.yaml` | `destroy-nico-microk8s`, `destroy-nico-microk8s-warm` | Perform a clean-room reset, or remove workloads and simulated hosts while retaining registry data, images, Buildx cache, source, MicroK8s, and VM prerequisite packages for a faster repeat deployment |
 | `dante-nico-microk8s.yaml` | `deploy-and-destroy-nico-microk8s` | Run the complete deploy-and-destroy lifecycle |
 
 Do not create alternate `dante.yaml`, `dante-deploy-only.yaml`, reinstall
@@ -219,6 +219,12 @@ offline environment, pass `--git-sha COMMIT_SHA`. Alternatively, omit
 `--repository` and `--revision` to generate a template, then replace every
 `REPLACE_WITH_...` value before running a standard workflow.
 
+The generated Spark lab workflows explicitly set `NICO_SKIP_DPF: "true"` and
+`NICO_SKIP_RMS: "true"` in the prerequisite task. These environments do not
+provide the DPF control-plane or RMS image, registry credentials, and rack
+management inputs that upstream NICo now installs by default. Remove an opt-out
+only after supplying and validating the corresponding integration inputs.
+
 The canonical destroy path is a clean-room reset for NICo. It removes the
 VM stack, exported VM networks, NICo-specific Multus attachments and host prerequisites,
 authoritative and generated source trees, Docker image tags below the configured
@@ -233,6 +239,18 @@ created Kubernetes or an early teardown phase fails, DANTE still proceeds to
 remove the NICo source trees, dedicated Buildx builder and driver containers,
 MicroK8s, registry container, and registry data volume. The workflow reports
 the first teardown error after attempting all cleanup stages.
+
+For repeat deployments of the same immutable image tag, use
+`destroy-nico-microk8s-warm` followed by `deploy-nico-microk8s-cached`. Warm
+destroy still removes the Machine-a-Tron inventory, VM fleet, NICo workloads,
+mock data, prerequisites, and generated lab worktree. It deliberately retains
+the authoritative checkout, scoped Docker tags, dedicated Buildx cache,
+running registry and its data volume, MicroK8s installation and cluster
+storage, and VM prerequisite packages. The cached deploy starts or reuses the
+registry and validates every required manifest before changing MicroK8s. It
+does not fall back to a build: if any manifest is absent, run the regular
+`deploy-nico-microk8s` workflow instead. Always use the regular workflow after
+changing the configured source revision or immutable image tag.
 
 The deploy and combined workflows explicitly enable the general
 `build-nico-images` task's Machine-a-Tron build and require
@@ -311,6 +329,18 @@ docker run --rm -it \
   --config dante-deploy-nico-microk8s.yaml \
   --workflow deploy-nico-microk8s
 
+# Repeat deployment only: require every image for the exact configured tag to
+# be present in the retained registry, then skip the full service image build.
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
+  --config dante-deploy-nico-microk8s.yaml \
+  --workflow deploy-nico-microk8s-cached
+
 # Populate the deployed demo with deterministic AI factory records. First set
 # tasks.populate-mock-aifactory-data.confirm: true in the selected YAML.
 docker run --rm -it \
@@ -346,6 +376,19 @@ docker run --rm -it \
   execute --workspace /workspace \
   --config dante-destroy-nico-microk8s.yaml \
   --workflow destroy-nico-openapi-only
+
+# Repeat deployment only: remove NICo workloads and simulated hosts while
+# retaining the registry, images, source, Buildx cache, MicroK8s, and VM host
+# packages. Follow this with deploy-nico-microk8s-cached for the same tag.
+docker run --rm -it \
+  --name dante-local-run \
+  --env-file "$WORKSPACE/.env" \
+  -p 127.0.0.1:8888:8888 \
+  --mount type=bind,source="$WORKSPACE",target=/workspace \
+  dante-local-run:latest \
+  execute --workspace /workspace \
+  --config dante-destroy-nico-microk8s.yaml \
+  --workflow destroy-nico-microk8s-warm
 
 docker run --rm -it \
   --name dante-local-run \
@@ -428,9 +471,12 @@ these commands at a time.
 The regular deploy workflow installs and deploys the VM lab after the NICo
 services are ready, then adds Machine-a-Tron and runs
 `populate-mock-aifactory-data`. The mock-data task modifies `nico_rest`,
-`nico_system_nico`, `flow`, `psm`, and `nsm` directly, so this generated
-workflow is for isolated demo deployments only. Reusing the same scenario and
-seed is idempotent; it does not seed Keycloak or Temporal platform state. The
+`nico_system_nico`, `flow`, and any compatible `psm` or `nsm` PostgreSQL
+database that is present. Current Flow defaults keep PSM and NSM in memory, so
+their PostgreSQL databases can be absent and are reported as skipped rather
+than failing mock population. This generated workflow is for isolated demo
+deployments only. Reusing the same scenario and seed is idempotent; it does not
+seed Keycloak or Temporal platform state. The
 regular destroy workflow runs
 `destroy-mock-aifactory-data` before PostgreSQL prerequisites are removed and
 deletes only rows belonging to the matching deterministic dataset.

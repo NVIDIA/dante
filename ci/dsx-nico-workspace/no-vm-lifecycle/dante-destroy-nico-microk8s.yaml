@@ -201,3 +201,26 @@ workflows:
     - destroy-nico-microk8s
     - destroy-nico-registry
     - analyze-nico-run
+
+  # Remove deployed NICo workloads and both simulated-host environments while
+  # retaining the expensive host-side inputs needed by a repeat deployment.
+  # The clean-room destroy workflow above remains the recovery path.
+  destroy-nico-microk8s-warm:
+    - destroy-nico-openapi
+    - destroy-nico-machine-a-tron
+    - destroy-nico-site-agent
+    - destroy-nico-flow
+    - destroy-nico-rest
+    - destroy-nico-core
+    - destroy-mock-aifactory-data
+    - destroy-nico-prerequisites
+    - name: destroy-nico-lab
+      config:
+        remove_source: false
+        remove_images: false
+        remove_build_cache: false
+    - name: destroy-nico-microk8s
+      config:
+        reset: false
+        remove_snap: false
+    - analyze-nico-run
