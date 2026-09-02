@@ -621,13 +621,102 @@ func TestInstallVMDaemonRemoteScriptUsesUnprivilegedUserUnit(t *testing.T) {
 		t.Fatal("daemon capability preflight does not validate setup support")
 	}
 	script := installVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm")
-	for _, required := range []string{`vm_binary='/home/devtech1/nico/vm/bin/vm'`, `"${vm_binary}" setup`, "User lingering: enabled ($(id -un))", "grep -Fqx", "systemctl --user is-active --quiet vm-daemon.service"} {
+	for _, required := range []string{`vm_binary='/home/devtech1/nico/vm/bin/vm'`, `"${vm_binary}" setup`, "User lingering: enabled ($(id -un))", "grep -Fqx", "systemctl --user is-active --quiet vm-daemon.service", "50-dante-kvm-affinity.conf", "CPUAffinity=", `-machine virt,accel=kvm`, `-cpu host`, `Cpus_allowed_list:`} {
 		if !strings.Contains(script, required) {
 			t.Errorf("daemon install script is missing %q", required)
 		}
 	}
 	if strings.Contains(script, "sudo") {
 		t.Fatal("user daemon install must not use sudo")
+	}
+}
+
+func TestConfigureARMVMDaemonKVMAffinitySelectsBestHomogeneousGroup(t *testing.T) {
+	cpuRoot := t.TempDir()
+	for _, cpu := range []struct {
+		index    string
+		midr     string
+		capacity string
+	}{
+		{index: "0", midr: "0x00000000410fd871", capacity: "700"},
+		{index: "1", midr: "0x00000000410fd871", capacity: "700"},
+		{index: "2", midr: "0x00000000410fd851", capacity: "1000"},
+		{index: "3", midr: "0x00000000410fd851", capacity: "1000"},
+	} {
+		directory := filepath.Join(cpuRoot, "cpu"+cpu.index, "regs", "identification")
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(directory, "midr_el1"), []byte(cpu.midr+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cpuRoot, "cpu"+cpu.index, "cpu_capacity"), []byte(cpu.capacity+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	commandDirectory := t.TempDir()
+	probeLog := filepath.Join(t.TempDir(), "probes")
+	commands := map[string]string{
+		"uname": `#!/usr/bin/env bash
+if [ "${1:-}" = -m ]; then printf 'aarch64\n'; else exec /usr/bin/uname "$@"; fi
+`,
+		"taskset": `#!/usr/bin/env bash
+[ "${1:-}" = -c ] || exit 2
+cpu_set="${2:-}"
+shift 2
+export DANTE_TEST_CPU_SET="${cpu_set}"
+exec "$@"
+`,
+		"timeout": `#!/usr/bin/env bash
+shift 3
+exec "$@"
+`,
+		"qemu-system-aarch64": `#!/usr/bin/env bash
+printf '%s\n' "${DANTE_TEST_CPU_SET}" >> "${DANTE_TEST_PROBE_LOG}"
+while IFS= read -r line; do :; done
+`,
+	}
+	for name, content := range commands {
+		if err := os.WriteFile(filepath.Join(commandDirectory, name), []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	configHome := filepath.Join(t.TempDir(), "config")
+	command := exec.Command("bash", "-c", remoteShellPrefix()+configureARMVMDaemonKVMAffinityRemoteScript(cpuRoot))
+	command.Env = append(os.Environ(),
+		"PATH="+commandDirectory+":"+os.Getenv("PATH"),
+		"HOME="+t.TempDir(),
+		"XDG_CONFIG_HOME="+configHome,
+		"DANTE_TEST_PROBE_LOG="+probeLog,
+	)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("configure ARM KVM affinity: %v\n%s", err, output)
+	}
+	dropinPath := filepath.Join(configHome, "systemd", "user", "vm-daemon.service.d", "50-dante-kvm-affinity.conf")
+	dropin, err := os.ReadFile(dropinPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDropin := "# Managed by DANTE install-nico-vm-prereqs.\n[Service]\nCPUAffinity=2 3\n"
+	if string(dropin) != wantDropin {
+		t.Fatalf("affinity drop-in = %q, want %q", dropin, wantDropin)
+	}
+	probes, err := os.ReadFile(probeLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(probes) != "0\n1\n2\n3\n2,3\n" {
+		t.Fatalf("KVM probe CPU sets = %q, want every core followed by the selected group", probes)
+	}
+	for _, expected := range []string{
+		"ARM KVM core probe: CPU 0 ok", "ARM KVM core probe: CPU 3 ok",
+		"VM daemon ARM KVM affinity:", "MIDR 0x00000000410fd851", "2 of 4 allowed cores",
+	} {
+		if !strings.Contains(string(output), expected) {
+			t.Errorf("affinity output is missing %q:\n%s", expected, output)
+		}
 	}
 }
 
@@ -676,28 +765,32 @@ func TestUserLingeringRemoteScriptsTrackDANTEOwnership(t *testing.T) {
 
 func TestUninstallVMDaemonRemoteScriptRequiresBinaryForInstalledUnit(t *testing.T) {
 	script := uninstallVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm")
-	for _, required := range []string{"XDG_CONFIG_HOME", "vm-daemon.service", `test -x "${vm_binary}"`, `"${vm_binary}" setup --uninstall`, "systemctl --user is-active --quiet vm-daemon.service"} {
+	for _, required := range []string{"XDG_CONFIG_HOME", "vm-daemon.service", `test -x "${vm_binary}"`, `"${vm_binary}" setup --uninstall`, "systemctl --user is-active --quiet vm-daemon.service", "50-dante-kvm-affinity.conf", "Managed by DANTE install-nico-vm-prereqs", `rm -f -- "${affinity_dropin}"`} {
 		if !strings.Contains(script, required) {
 			t.Errorf("daemon uninstall script is missing %q", required)
 		}
 	}
-	if strings.Contains(script, "rm -f") || strings.Contains(script, "sudo") {
-		t.Fatal("DANTE must delegate managed user-unit validation and removal to vm setup --uninstall")
+	if strings.Contains(script, "sudo") {
+		t.Fatal("user daemon uninstall must not use sudo")
+	}
+	if strings.Contains(script, `rm -f -- "${daemon_unit}"`) {
+		t.Fatal("DANTE must delegate managed base-unit validation and removal to vm setup --uninstall")
 	}
 }
 
 func TestVMDaemonRemoteScriptsAreValidBash(t *testing.T) {
 	for name, script := range map[string]string{
-		"validate-setup":    validateVMDaemonSetupRemoteScript("/home/devtech1/nico/vm/bin/vm"),
-		"validate-ready":    validateVMDaemonReadyRemoteScript("/home/devtech1/nico/vm/bin/vm", "/home/devtech1/nico/vm/state"),
-		"enable-lingering":  enableUserLingeringRemoteScript("/home/devtech1/nico/vm"),
-		"configure-binfmt":  crossArchitectureBinfmtRemoteScript(true),
-		"install":           installVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm"),
-		"uninstall":         uninstallVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm"),
-		"disable-lingering": disableDANTEUserLingeringRemoteScript("/home/devtech1/nico/vm"),
-		"deploy":            deployRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/src/infra-controller", "/home/devtech1/nico/vm"),
-		"prepare-destroy":   prepareDestroyRemoteScript("/home/devtech1/nico/vm", false),
-		"destroy":           destroyRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/nico/vm", false),
+		"validate-setup":     validateVMDaemonSetupRemoteScript("/home/devtech1/nico/vm/bin/vm"),
+		"validate-ready":     validateVMDaemonReadyRemoteScript("/home/devtech1/nico/vm/bin/vm", "/home/devtech1/nico/vm/state"),
+		"configure-affinity": configureARMVMDaemonKVMAffinityRemoteScript("/sys/devices/system/cpu"),
+		"enable-lingering":   enableUserLingeringRemoteScript("/home/devtech1/nico/vm"),
+		"configure-binfmt":   crossArchitectureBinfmtRemoteScript(true),
+		"install":            installVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm"),
+		"uninstall":          uninstallVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm"),
+		"disable-lingering":  disableDANTEUserLingeringRemoteScript("/home/devtech1/nico/vm"),
+		"deploy":             deployRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/src/infra-controller", "/home/devtech1/nico/vm"),
+		"prepare-destroy":    prepareDestroyRemoteScript("/home/devtech1/nico/vm", false),
+		"destroy":            destroyRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/nico/vm", false),
 	} {
 		t.Run(name, func(t *testing.T) {
 			command := exec.Command("bash", "-n")

@@ -63,10 +63,25 @@ The task also installs DANTE-owned AppArmor and udev rules for the exact
 workspace-local executable, grants the selected non-root user access to KVM
 and vhost-vsock, and enables systemd user lingering for the SSH user before
 running `vm setup` without sudo to install and start the per-user
-`vm-daemon.service`. It prints the setup output and requires the exact
+`vm-daemon.service`. On ARM64 hosts, DANTE first launches a paused, diskless
+one-vCPU KVM probe on every online CPU available to the SSH user. Successful
+cores are grouped by their ARM MIDR, and DANTE selects the largest homogeneous
+group, using the group's total CPU capacity as the tie-breaker. It then writes
+the selected CPUs to the DANTE-owned
+`vm-daemon.service.d/50-dante-kvm-affinity.conf` drop-in as `CPUAffinity=`.
+This keeps the daemon and newly launched QEMU children on one compatible ARM
+CPU class while preserving all usable cores in that class. The selected group
+is also probed together before the daemon starts, and the live daemon affinity
+is verified afterward. Failure on every allowed core or failure of the selected
+group stops the task; the affinity preflight never treats TCG as a successful
+native ARM KVM result.
+
+The task prints the setup output and requires the exact
 confirmation `User lingering: enabled (<username>)`, then verifies that the
 daemon is active before finishing with `vm doctor`. A failed lingering,
-daemon, or doctor check fails the task.
+KVM affinity, daemon, or doctor check fails the task. The DANTE-owned affinity
+drop-in is removed by `uninstall-nico-vm-prereqs` after `vm setup --uninstall`
+removes the managed base unit.
 Packer, OVMF and AAVMF firmware, the compatible iPXE virtio ROM, QEMU's
 AArch64 system emulator, and the AArch64 cross compiler are required because
 VM and PXE builds are mandatory.
