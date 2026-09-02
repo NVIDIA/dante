@@ -38,7 +38,7 @@ usable so it can produce its own timing, logs, and report.
 | [`deploy-nico-core`](./deploy_nico_core) | Install or upgrade the NICo Core Helm release |
 | [`deploy-nico-rest`](./deploy_nico_rest) | Bootstrap dependencies and install or upgrade NICo REST |
 | [`deploy-nico-openapi`](./deploy_nico_openapi) | Serve the NICo REST OpenAPI specification with stateless browser mocks through Swagger UI and an SSH forward |
-| [`deploy-nico-flow`](./deploy_nico_flow) | Prepare dependencies and install or upgrade Flow, PSM, and NSM |
+| [`deploy-nico-flow`](./deploy_nico_flow) | Prepare dependencies and install or upgrade NICo Flow |
 | [`deploy-nico-site-agent`](./deploy_nico_site_agent) | Prepare site identity and install or upgrade the REST site-agent |
 | [`nico-add-machine-a-tron-instance`](./nico_add_machine_a_tron_instance) | Add a configurable fleet of machine-a-tron simulated hosts to NICo |
 | [`validate-nico`](./validate_nico) | Run the upstream health check, exact DSX-managed readiness gates, and optional authenticated read-only NICo API validation |

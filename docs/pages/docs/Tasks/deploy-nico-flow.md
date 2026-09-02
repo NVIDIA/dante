@@ -2,7 +2,7 @@
 
 ## Overview
 
-`deploy-nico-flow` idempotently installs or upgrades the NICo Flow release containing Flow, PSM, and NSM. Before Helm installation it pre-applies the Flow and Temporal client certificates and waits for the Vault tokens and PostgreSQL credentials produced by the prerequisite stack. DANTE forces the PostgreSQL, Vault, Core, and Temporal endpoints to absolute `*.svc.cluster.local.` DNS names so host search domains cannot redirect cluster-local lookups.
+`deploy-nico-flow` idempotently installs or upgrades the current Flow-only NICo release. Before Helm installation it pre-applies the Flow and Temporal client certificates and waits for the Flow PostgreSQL credentials produced by the prerequisite stack. Infra-controller revisions beginning with `856d2e2` removed PSM and NSM from this release, so DANTE does not wait for their retired Vault tokens or database credentials. DANTE forces the PostgreSQL, Vault, Core, and Temporal endpoints to absolute `*.svc.cluster.local.` DNS names so host search domains cannot redirect cluster-local lookups.
 
 ## Parameters
 
@@ -20,7 +20,7 @@
 | `wait` | boolean | `true` | No | Wait for readiness |
 | `wait_jobs` | boolean | `true` | No | Wait for hook jobs |
 | `timeout_seconds` | integer | `600` | No | Helm timeout |
-| `prepare_dependencies` | boolean | `true` | No | Prepare certificates and wait for Vault and database credentials |
+| `prepare_dependencies` | boolean | `true` | No | Prepare certificates and wait for the Flow database credentials |
 
 ## Example
 
