@@ -17,9 +17,9 @@ The client owns four operations:
 | Operation | Behavior |
 | --- | --- |
 | `Install` | Installs x86 and ARM VM/PXE build dependencies, stages or builds a workspace-local `vm` executable, applies exact-path host policy, enables owned user lingering, installs the per-user daemon, and runs `vm doctor`. |
-| `Deploy` | Verifies the installed per-user daemon, stages content-addressed source assets and bundled DPU tools, rebuilds source-derived ARM64 and container artifacts, requires `vm stack build`, starts 12 VMs, exports networks, installs the MicroK8s community addon repository and Multus as needed, snapshots and reconciles the test-only NICo site settings, attaches NICo, and verifies pre-provision readiness. |
-| `Destroy` | Checks the installed daemon, restores captured NICo resources, withdraws networks, removes DANTE-installed Multus and its community addon repository, and destroys every resource owned by the VM stack, including older manifest orphans. Even when daemon or stack cleanup fails, it continues by removing the daemon, restoring DANTE-owned lingering, and deleting the workspace so the next install gets a fresh binary and state directory. |
-| `Uninstall` | Safely removes any remaining per-user daemon through the workspace-local `vm` executable, restores DANTE-owned lingering, then removes the task-specific apt package set, DANTE-owned host policy, HashiCorp apt configuration, and any remaining validated working directory. Shared host packages retained by policy are left installed. |
+| `Deploy` | Verifies the installed per-user daemon, stages content-addressed source assets and bundled DPU tools, rebuilds source-derived ARM64 and container artifacts, reuses input-matched VM images or builds missing/stale images, starts 12 VMs, exports networks, snapshots and reconciles the test-only NICo site settings, attaches NICo, and verifies pre-provision readiness. |
+| `Destroy` | Checks the installed daemon, restores captured NICo resources, withdraws networks, and destroys every resource owned by the VM stack, including older manifest orphans. Even when daemon or stack cleanup fails, it continues by removing the daemon, restoring DANTE-owned lingering, and performing any requested workspace removal. The workspace and its VM image cache are retained by default. |
+| `Uninstall` | Safely removes any remaining per-user daemon through the workspace-local `vm` executable, restores DANTE-owned lingering, then removes the task-specific apt package set, DANTE-owned host policy, and HashiCorp apt configuration. It removes the validated working directory only when requested. Shared host packages retained by policy are left installed. |
 
 ## Embedded assets
 
@@ -38,6 +38,10 @@ source checkout.
 At runtime the client creates a gzip tar archive, computes its SHA-256 digest,
 and stages it under `<working_directory>/assets/<digest>`. A completion marker
 makes repeated staging idempotent, while incomplete content is replaced.
+Published VM images remain under `<working_directory>/state`. Deploy records
+the embedded asset digest used for stack images and reuses the current images
+when that digest and the host architecture still match. Destroy and uninstall
+preserve this directory unless `remove_vm_dir` is explicitly enabled.
 
 The runtime is intentionally single-instance per SSH user and host. The
 workspace-local executable owns `vm-daemon.service`, including the native BMC

@@ -29,7 +29,9 @@ embedded in DANTE, then performs these mandatory phases:
 3. Stream the Linux/arm64 `nico-hardware-shim`, `nico-flint`, and systemd unit
    built from DANTE's vendored `src/devtech-dpu-shim` source. The real DPU-agent
    image performs its own init-container bootstrap and registration.
-4. Run `vm build` and the required `vm stack build`.
+4. Reuse matching VM images from the workspace state when available. Otherwise,
+   run `vm build` and `vm stack build`, then record input digests for subsequent
+   DANTE runs.
 5. Build ARM64 PXE artifacts and run `vm stack up` for three hosts, three DPUs,
    three host BMCs, and three DPU BMCs.
 6. Export five VM networks to host bridges.
@@ -79,10 +81,12 @@ registry, and Kubernetes resource names permit one NICo VM lab per SSH host.
 | `runtime_image` | string | Embedded script default | No | Runtime base image for the DPU agent image. |
 | `sudo_password` | string | `ssh.password` | No | Password used for host bridge changes. Passwordless sudo is used when empty. |
 
-Unless an explicit prebuilt BMC, DPU-agent, or DHCP-server image is supplied,
-deploy invokes the corresponding source build even when its fixed registry tag
-already exists. Compiler and container-layer caches may accelerate the build,
-but fixed-name outputs are not accepted as proof that current source was built.
+Unless an explicit prebuilt BMC, DPU-agent, or DHCP-server container image is
+supplied, deploy invokes the corresponding source build even when its fixed
+registry tag already exists. VM disk images are different: DPU and stack images
+in `<working_directory>/state` are reused when their recorded inputs still
+match. Removing the VM directory clears those cached images and forces a clean
+VM rebuild.
 
 ## Example
 
