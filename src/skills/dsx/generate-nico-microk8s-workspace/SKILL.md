@@ -162,9 +162,9 @@ target host itself.
    `dante-local-run-<workspace-name>`. It also renders the standalone
    `serve-nico-openapi` workflow, its DANTE-owned remote container name, and
    distinct DANTE-private backend SSH-forward ports. The README must include complete
-   manual commands for deploy, standalone OpenAPI serve, standalone OpenAPI
-   destroy, full destroy, the combined deploy-and-destroy workflow, automatic
-   resume, and exact report/task rewind.
+   manual commands for deploy, immutable cached deploy, standalone OpenAPI
+   serve, standalone OpenAPI destroy, warm destroy, full destroy, the combined
+   deploy-and-destroy workflow, automatic resume, and exact report/task rewind.
 
    `--remote-user` supplies the required SSH username. `--ssh-key-path` is
    optional and selects key authentication instead of requiring a password.
@@ -220,6 +220,25 @@ target host itself.
    destroy-nico-registry:
      remove_data_volume: true
    ```
+
+   Keep the regular clean-room workflows unchanged and add these named repeat
+   deployment paths within the same canonical deploy and destroy YAML files:
+
+   - `destroy-nico-microk8s-warm` must remove workloads, mock data, the VM
+     fleet, Machine-a-Tron inventory, and the generated lab worktree, but set
+     `remove_source`, `remove_images`, `remove_build_cache`, `reset`, and
+     `remove_snap` to `false`. It must omit `destroy-nico-registry` and
+     `uninstall-nico-vm-prereqs` so the registry/data and owned host packages
+     remain available.
+   - `deploy-nico-microk8s-cached` must start or reuse the registry and validate
+     the complete required manifest list before changing MicroK8s. It must omit
+     `build-nico-images`, configure the VM PXE base from
+     `127.0.0.1:5000/nico/nico:<immutable-tag>`, and pass the retained registry
+     and immutable tag explicitly to Machine-a-Tron. A missing manifest must
+     fail the cached workflow; it must never silently fall back to a build.
+
+   Document that these paths are only for the same immutable image tag and that
+   a revision or tag change requires the regular build workflow.
 
    Set `build-nico-images.builder_name` in the deploy-only and combined YAML to
    the same host-specific builder name used by `build_cache_builder`.

@@ -343,3 +343,45 @@ workflows:
     - diagnose-nico
     - validate-nico
     - analyze-nico-run
+
+  # Fast repeat deployment for the exact immutable image tag configured above.
+  # Registry validation is intentionally first: a missing cached manifest fails
+  # before MicroK8s or any NICo workload is changed. Use deploy-nico-microk8s
+  # when the source revision or image tag changes.
+  deploy-nico-microk8s-cached:
+    - checkout-nico-source
+    - validate-nico-build-host
+    - deploy-nico-registry
+    - name: validate-nico-registry
+      config:
+        images:
+          - nico/nico
+          - nico/machine-a-tron
+          - nico/nico-rest-api
+          - nico/nico-rest-workflow
+          - nico/nico-rest-site-manager
+          - nico/nico-rest-site-agent
+          - nico/nico-rest-db
+          - nico/nico-rest-cert-manager
+          - nico/nico-flow
+          - nico/nico-psm
+          - nico/nico-nsm
+          - nico/nico-mcp
+    - deploy-nico-microk8s
+    - export-nico-kubeconfig
+    - prepare-nico-lab-config
+    - configure-nico
+    - deploy-nico-prerequisites
+    - deploy-nico-core
+    - deploy-nico-rest
+    - deploy-nico-openapi
+    - deploy-nico-flow
+    - deploy-nico-site-agent
+    - name: nico-add-machine-a-tron-instance
+      config:
+        image_registry: nico-host.invalid:5000/nico
+        image_tag: 0000000000000000000000000000000000000000
+    - populate-mock-aifactory-data
+    - diagnose-nico
+    - validate-nico
+    - analyze-nico-run
