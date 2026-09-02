@@ -15,6 +15,9 @@ from generate_workspace import (
     render_workflow,
     resolve_git_sha,
     resolve_ssh_key_path,
+    validate_core_image_contract,
+    validate_prerequisite_opt_outs,
+    validate_repeat_deployment_contract,
     validate_vm_lifecycle,
     workspace_display_name,
     workspace_slug,
@@ -87,10 +90,10 @@ class GenerateWorkspaceTest(unittest.TestCase):
             )
 
             readme = (output / "README.md").read_text()
-            self.assertEqual(readme.count("--name dante-local-run-nico-workspace-2 \\"), 8)
+            self.assertEqual(readme.count("--name dante-local-run-nico-workspace-2 \\"), 10)
             self.assertNotIn("--name dante-local-run \\", readme)
             self.assertNotIn("DANTE_GLOBAL_BLOCKONEXIT", readme)
-            self.assertEqual(readme.count("127.0.0.1:8889:8889"), 8)
+            self.assertEqual(readme.count("127.0.0.1:8889:8889"), 10)
             self.assertNotIn("127.0.0.1:8888", readme)
             self.assertNotIn("127.0.0.1:8092:8092", readme)
             self.assertIn("http://127.0.0.1:8889/proxy/nico-openapi/", readme)
@@ -105,6 +108,8 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("--target-host nico-host-2", readme)
             self.assertIn("--remote-user username2", readme)
             self.assertIn("--workflow populate-mock-aifactory-data", readme)
+            self.assertIn("--workflow deploy-nico-microk8s-cached", readme)
+            self.assertIn("--workflow destroy-nico-microk8s-warm", readme)
             self.assertIn("nico/machine-a-tron", readme)
             self.assertIn("fixed platform `linux/amd64`", readme)
             self.assertIn("12-VM NICo managed-host lab", readme)
@@ -180,6 +185,19 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("path: /proxy/nico-temporal/", deploy)
             self.assertIn("path: /proxy/nico-keycloak/", deploy)
             self.assertIn("serve-nico-openapi:\n    - checkout-nico-source\n    - deploy-nico-openapi", deploy)
+            self.assertIn("  deploy-nico-microk8s-cached:\n", deploy)
+            cached = deploy.split("  deploy-nico-microk8s-cached:\n", 1)[1]
+            self.assertNotIn("build-nico-images", cached)
+            self.assertIn(
+                "    - deploy-nico-registry\n    - name: validate-nico-registry\n",
+                cached,
+            )
+            self.assertIn(
+                "        pxe_artifact_base_image: 127.0.0.1:5000/nico/nico:10194c3fd71b94d77edf5053fdaa8dcadb2fbdda",
+                cached,
+            )
+            self.assertIn("        image_registry: nico-host-2:5000/nico", cached)
+            self.assertIn("        image_tag: 10194c3fd71b94d77edf5053fdaa8dcadb2fbdda", cached)
             self.assertIn("    - deploy-nico-rest\n    - deploy-nico-openapi\n    - deploy-nico-flow", deploy)
             self.assertIn("ip_address: nico-host-2", deploy)
             self.assertIn("repository: https://github.com/example/infra-controller.git", deploy)
@@ -190,6 +208,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("keycloak_service_namespace: nico-rest", deploy)
             self.assertIn("  populate-mock-aifactory-data:\n    # This deploy-all template", deploy)
             self.assertIn("    confirm: true", deploy)
+            self.assertIn("    require_all_databases: false", deploy)
             self.assertIn("workflows:\n  populate-mock-aifactory-data:\n    - populate-mock-aifactory-data", deploy)
             self.assertIn(
                 "    - deploy-nico-site-agent\n"
@@ -202,7 +221,15 @@ class GenerateWorkspaceTest(unittest.TestCase):
             )
 
             combined = (output / "dante-nico-microk8s.yaml").read_text()
-            for workflow in (deploy, combined):
+            for workflow, expected_validations in ((deploy, 2), (combined, 1)):
+                self.assertNotIn("create_core_alias", workflow)
+                self.assertNotIn("nvmetal-carbide", workflow)
+                self.assertIn("    registry: nico-host-2:5000/nico\n", workflow)
+                self.assertIn(
+                    "      global.image.repository: nico-host-2:5000/nico/nico\n",
+                    workflow,
+                )
+                self.assertEqual(workflow.count("          - nico/nico\n"), expected_validations)
                 self.assertIn("    tail_lines: 200\n", workflow)
                 self.assertIn("    follow_seconds: 0\n", workflow)
                 self.assertIn("    include_machine_a_tron: true", workflow)
@@ -212,7 +239,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                     r"(?:    #.*\n)?    instances: 10\n"
                     r"    namespace: nico-mat$",
                 )
-                self.assertEqual(workflow.count("          - nico/machine-a-tron\n"), 1)
+                self.assertEqual(workflow.count("          - nico/machine-a-tron\n"), expected_validations)
                 self.assertIn("      - nico-mat\n", workflow)
                 self.assertIn("      - name: nico-mat\n", workflow)
                 self.assertIn(
@@ -241,6 +268,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 combined,
             )
             self.assertIn("  populate-mock-aifactory-data:\n    # This combined template", combined)
+            self.assertIn("    require_all_databases: false", combined)
             self.assertIn(
                 "    - deploy-nico-site-agent\n"
                 "    - install-nico-vm-prereqs\n"
@@ -295,6 +323,14 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 )
             self.assertIn("    - destroy-nico-core\n    - destroy-mock-aifactory-data\n    - destroy-nico-prerequisites", destroy)
             self.assertNotIn("nico-add-machine-a-tron-instance", destroy)
+            warm = destroy.split("  destroy-nico-microk8s-warm:\n", 1)[1]
+            self.assertNotIn("destroy-nico-registry", warm)
+            self.assertNotIn("uninstall-nico-vm-prereqs", warm)
+            self.assertIn("        remove_source: false", warm)
+            self.assertIn("        remove_images: false", warm)
+            self.assertIn("        remove_build_cache: false", warm)
+            self.assertIn("        reset: false", warm)
+            self.assertIn("        remove_snap: false", warm)
 
             self.assertEqual((output / ".env").read_text(), "SSH_USER=\nSSH_PASSWORD=\n")
             self.assertEqual((output / ".env").stat().st_mode & 0o777, 0o600)
@@ -338,7 +374,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 readme.count(
                     '  --mount type=bind,source="$SSH_KEY_PATH",target="$SSH_KEY_PATH",readonly \\'
                 ),
-                8,
+                10,
             )
             self.assertEqual((output / ".env").read_text(), "SSH_USER=\nSSH_PASSWORD=\n")
 
@@ -369,6 +405,72 @@ class GenerateWorkspaceTest(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "missing its NICo VM lifecycle"):
             validate_vm_lifecycle(name, source)
+
+    def test_reduced_workspace_removes_configured_cached_vm_invocation(self) -> None:
+        repo_root = Path(__file__).resolve().parents[5]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "nico-reduced"
+            generate_workspace(
+                repo_root=repo_root,
+                output=output,
+                workspace_name="nico-reduced",
+                visualizer_port=8894,
+                openapi_port=8096,
+                force=False,
+                target_host="nico-reduced-host",
+                remote_user="reduced",
+                repository="https://github.com/example/infra-controller.git",
+                revision="arm64",
+                git_sha="10194c3fd71b94d77edf5053fdaa8dcadb2fbdda",
+                no_vm_lifecycle=True,
+            )
+            for name in WORKFLOW_FILES:
+                workflow = (output / name).read_text()
+                for task in ("install-nico-vm-prereqs", "deploy-nico-vms", "destroy-nico-vms", "uninstall-nico-vm-prereqs"):
+                    self.assertNotIn(task, workflow)
+
+    def test_rejects_cached_deploy_that_builds_images(self) -> None:
+        repo_root = Path(__file__).resolve().parents[5]
+        name = "dante-deploy-nico-microk8s.yaml"
+        source = (repo_root / "docs/examples/dsx" / name).read_text()
+        source = source.replace(
+            "  deploy-nico-microk8s-cached:\n    - checkout-nico-source\n",
+            "  deploy-nico-microk8s-cached:\n    - build-nico-images\n    - checkout-nico-source\n",
+            1,
+        )
+        with self.assertRaisesRegex(ValueError, "must not build images"):
+            validate_repeat_deployment_contract(name, source, "nico-host-1")
+
+    def test_rejects_retired_core_image_alias(self) -> None:
+        repo_root = Path(__file__).resolve().parents[5]
+        name = "dante-deploy-nico-microk8s.yaml"
+        source = (repo_root / "docs/examples/dsx" / name).read_text()
+        source = source.replace(
+            "      global.image.repository: nico-host-1:5000/nico/nico",
+            "      global.image.repository: nico-host-1:5000/nico/nvmetal-carbide",
+            1,
+        )
+
+        with self.assertRaisesRegex(ValueError, "retired NICo Core image settings"):
+            validate_core_image_contract(name, source, "nico-host-1")
+
+    def test_rejects_missing_canonical_core_image_validation(self) -> None:
+        repo_root = Path(__file__).resolve().parents[5]
+        name = "dante-deploy-nico-microk8s.yaml"
+        source = (repo_root / "docs/examples/dsx" / name).read_text()
+        source = source.replace("          - nico/nico\n", "", 1)
+
+        with self.assertRaisesRegex(ValueError, "missing canonical NICo Core image settings"):
+            validate_core_image_contract(name, source, "nico-host-1")
+
+    def test_rejects_missing_rms_opt_out(self) -> None:
+        repo_root = Path(__file__).resolve().parents[5]
+        name = "dante-deploy-nico-microk8s.yaml"
+        source = (repo_root / "docs/examples/dsx" / name).read_text()
+        source = source.replace('      NICO_SKIP_RMS: "true"\n', "", 1)
+
+        with self.assertRaisesRegex(ValueError, "missing prerequisite opt-outs"):
+            validate_prerequisite_opt_outs(name, source)
 
 
 if __name__ == "__main__":

@@ -66,6 +66,27 @@ if ! "${dns_preflight_ok}"; then
   exit 1
 fi`
 
+const registryHTTPProbeFunction = `probe_registry_url() {
+  registry_url="$1"
+  shift
+  http_status=
+  curl_status=0
+  http_status="$(curl --noproxy '*' --silent --show-error --output /dev/null --write-out '%{http_code}' "$@" "${registry_url}")" || curl_status=$?
+  if [ "${curl_status}" -ne 0 ]; then
+    printf 'NICo registry request failed: url=%s http_status=%s curl_exit=%s\n' \
+      "${registry_url}" "${http_status:-unknown}" "${curl_status}" >&2
+    return "${curl_status}"
+  fi
+  case "${http_status}" in
+    2??) ;;
+    *)
+      printf 'NICo registry request failed: url=%s http_status=%s curl_exit=0\n' \
+        "${registry_url}" "${http_status:-unknown}" >&2
+      return 22
+      ;;
+  esac
+}`
+
 const enableMicrok8sMultusScript = `community_repos="$(sudo_cmd microk8s addons repo list)"
 if ! printf '%s\n' "${community_repos}" | awk 'NR > 1 && $1 == "community" { found=1 } END { exit !found }'; then
   sudo_cmd microk8s enable community
@@ -281,16 +302,8 @@ func (c Client) ValidateRegistry(req RegistryValidationRequest) (RegistryValidat
 		return RegistryValidationResult{}, fmt.Errorf("registry image validation requires a tag")
 	}
 	base := scheme + "://" + strings.TrimSuffix(req.Endpoint, "/")
-	var checks strings.Builder
-	fmt.Fprintf(&checks, "curl --fail --silent --show-error %s >/dev/null\n", shellQuote(base+"/v2/"))
-	for _, image := range req.Images {
-		image = strings.Trim(image, "/")
-		url := fmt.Sprintf("%s/v2/%s/manifests/%s", base, image, req.Tag)
-		fmt.Fprintf(&checks, "curl --fail --silent --show-error -H %s %s >/dev/null\n",
-			shellQuote("Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json"),
-			shellQuote(url))
-	}
-	if _, err := c.run(checks.String()); err != nil {
+	checks := renderRegistryValidationScript(base, req.Images, req.Tag)
+	if _, err := c.run(checks); err != nil {
 		return RegistryValidationResult{Endpoint: base}, fmt.Errorf("validate NICo registry from remote host: %w", err)
 	}
 	verified := make([]string, 0, len(req.Images))
@@ -298,6 +311,20 @@ func (c Client) ValidateRegistry(req RegistryValidationRequest) (RegistryValidat
 		verified = append(verified, strings.Trim(image, "/")+":"+req.Tag)
 	}
 	return RegistryValidationResult{Endpoint: base, Reachable: true, VerifiedImages: verified}, nil
+}
+
+func renderRegistryValidationScript(base string, images []string, tag string) string {
+	checks := strings.Builder{}
+	checks.WriteString(registryHTTPProbeFunction)
+	checks.WriteString("\n")
+	fmt.Fprintf(&checks, "probe_registry_url %s\n", shellQuote(base+"/v2/"))
+	for _, image := range images {
+		image = strings.Trim(image, "/")
+		url := fmt.Sprintf("%s/v2/%s/manifests/%s", base, image, tag)
+		fmt.Fprintf(&checks, "probe_registry_url %s -H %s\n", shellQuote(url),
+			shellQuote("Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json"))
+	}
+	return checks.String()
 }
 
 func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
@@ -590,6 +617,10 @@ func (c Client) DeployMicrok8s(req Microk8sRequest) (Microk8sResult, error) {
 		if _, _, err := net.SplitHostPort(registry); err != nil {
 			return Microk8sResult{}, fmt.Errorf("invalid MicroK8s insecure registry %q: %w", registry, err)
 		}
+		if registryTrustScript.Len() == 0 {
+			registryTrustScript.WriteString(registryHTTPProbeFunction)
+			registryTrustScript.WriteString("\n")
+		}
 		hostsConfig := fmt.Sprintf(`server = "http://%s"
 
 # Managed by DANTE for the NICo MicroK8s cluster.
@@ -600,7 +631,7 @@ func (c Client) DeployMicrok8s(req Microk8sRequest) (Microk8sResult, error) {
 		fmt.Fprintf(&registryTrustScript, `
 registry=%s
 registry_config=%s
-curl --fail --silent --show-error "http://${registry}/v2/" >/dev/null
+probe_registry_url "http://${registry}/v2/"
 registry_directory="/var/snap/microk8s/current/args/certs.d/${registry}"
 registry_config_file="$(mktemp)"
 echo "${registry_config}" | base64 -d >"${registry_config_file}"

@@ -316,6 +316,121 @@ def validate_vm_lifecycle(name: str, rendered: str) -> None:
         )
 
 
+def validate_core_image_contract(name: str, rendered: str, target_host: str) -> None:
+    """Require generated workflows to use the canonical NICo Core image.
+
+    The retired nvmetal-carbide alias is not built anymore. Keeping either its
+    old build switch or repository name in a generated workspace causes registry
+    validation to fail after a successful image build, then causes Core deploys
+    to pull the same missing manifest.
+    """
+    retired_settings = (
+        "create_core_alias",
+        "nvmetal-carbide",
+    )
+    present_retired_settings = [setting for setting in retired_settings if setting in rendered]
+    if present_retired_settings:
+        raise ValueError(
+            f"canonical workflow {name} contains retired NICo Core image settings: "
+            + ", ".join(present_retired_settings)
+        )
+
+    if "  build-nico-images:\n" not in rendered:
+        return
+
+    required_settings = (
+        f"    registry: {target_host}:5000/nico\n",
+        f"      global.image.repository: {target_host}:5000/nico/nico\n",
+    )
+    missing = [setting.strip() for setting in required_settings if setting not in rendered]
+    expected_core_validations = 2 if name == "dante-deploy-nico-microk8s.yaml" else 1
+    if rendered.count("          - nico/nico\n") != expected_core_validations:
+        missing.append(
+            f"nico/nico validation in all {expected_core_validations} image-consuming workflow(s)"
+        )
+    if missing:
+        raise ValueError(
+            f"canonical workflow {name} is missing canonical NICo Core image settings: "
+            + ", ".join(missing)
+        )
+
+
+def validate_prerequisite_opt_outs(name: str, rendered: str) -> None:
+    """Require explicit opt-outs for unsupported default prerequisite stacks."""
+    if "  deploy-nico-prerequisites:\n" not in rendered:
+        return
+
+    required_settings = (
+        '      NICO_SKIP_DPF: "true"\n',
+        '      NICO_SKIP_RMS: "true"\n',
+    )
+    missing = [setting.strip() for setting in required_settings if setting not in rendered]
+    if missing:
+        raise ValueError(
+            f"canonical workflow {name} is missing prerequisite opt-outs: "
+            + ", ".join(missing)
+        )
+
+
+def named_workflow_body(rendered: str, workflow_name: str) -> str:
+    match = re.search(
+        rf"(?ms)^  {re.escape(workflow_name)}:\n(?P<body>.*?)(?=^  [a-z0-9][^:\n]*:\n|\Z)",
+        rendered,
+    )
+    if match is None:
+        raise ValueError(f"canonical workflow is missing {workflow_name}")
+    return match.group("body")
+
+
+def validate_repeat_deployment_contract(name: str, rendered: str, target_host: str) -> None:
+    """Validate the opt-in warm teardown and immutable cached deployment.
+
+    The regular workflows remain clean-room paths. These additional named
+    workflows are safe only when the cached deploy proves every expected
+    manifest exists before changing MicroK8s, and when warm teardown leaves
+    the registry, source, builder cache, cluster, and owned packages intact.
+    """
+    if name == "dante-deploy-nico-microk8s.yaml":
+        body = named_workflow_body(rendered, "deploy-nico-microk8s-cached")
+        required = (
+            "    - deploy-nico-registry\n"
+            "    - name: validate-nico-registry\n",
+            "          - nico/nico\n",
+            "          - nico/machine-a-tron\n",
+            "        pxe_artifact_base_image: 127.0.0.1:5000/nico/nico:",
+            f"        image_registry: {target_host}:5000/nico\n",
+            "        image_tag: ",
+        )
+        missing = [setting.strip() for setting in required if setting not in body]
+        if missing or "build-nico-images" in body:
+            details = missing + (["cached workflow must not build images"] if "build-nico-images" in body else [])
+            raise ValueError(
+                "canonical cached deploy workflow violates its immutable image contract: "
+                + ", ".join(details)
+            )
+    elif name == "dante-destroy-nico-microk8s.yaml":
+        body = named_workflow_body(rendered, "destroy-nico-microk8s-warm")
+        required = (
+            "        remove_source: false\n",
+            "        remove_images: false\n",
+            "        remove_build_cache: false\n",
+            "        reset: false\n",
+            "        remove_snap: false\n",
+        )
+        missing = [setting.strip() for setting in required if setting not in body]
+        forbidden = [
+            task
+            for task in ("destroy-nico-registry", "uninstall-nico-vm-prereqs")
+            if task in body
+        ]
+        if missing or forbidden:
+            details = missing + [f"must retain {task}" for task in forbidden]
+            raise ValueError(
+                "canonical warm destroy workflow violates its retention contract: "
+                + ", ".join(details)
+            )
+
+
 def remove_task_definition(text: str, task: str) -> str:
     """Drop one task's whole block from the top-level `tasks:` mapping.
 
@@ -338,15 +453,28 @@ def remove_task_definition(text: str, task: str) -> str:
 
 
 def remove_sequence_entries(text: str, tasks: tuple[str, ...]) -> str:
-    """Drop workflow sequence entries naming any of `tasks`.
-
-    Sequence entries are indented four spaces, which is what keeps this from
-    matching the two-space task definitions removed separately.
-    """
-    unwanted = {f"    - {task}\n" for task in tasks}
-    return "".join(
-        line for line in text.splitlines(keepends=True) if line not in unwanted
-    )
+    """Drop plain and configured workflow invocations naming `tasks`."""
+    lines = text.splitlines(keepends=True)
+    unwanted_plain = {f"    - {task}\n" for task in tasks}
+    unwanted_named = {f"    - name: {task}\n" for task in tasks}
+    kept: list[str] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if line in unwanted_plain:
+            index += 1
+            continue
+        if line in unwanted_named:
+            index += 1
+            while index < len(lines):
+                candidate = lines[index]
+                if candidate.strip() and len(candidate) - len(candidate.lstrip()) <= 4:
+                    break
+                index += 1
+            continue
+        kept.append(line)
+        index += 1
+    return "".join(kept)
 
 
 def strip_vm_lifecycle(name: str, rendered: str) -> str:
@@ -470,6 +598,9 @@ def generate_workspace(
                     f"canonical analyze-nico-run task in {name} is missing portable-bundle settings: "
                     + ", ".join(missing_analysis_settings)
                 )
+        validate_core_image_contract(name, rendered, target_host)
+        validate_prerequisite_opt_outs(name, rendered)
+        validate_repeat_deployment_contract(name, rendered, target_host)
         # The canonical ordering is asserted before anything is removed, so a
         # reduced graph is always derived from a template that was itself intact.
         validate_vm_lifecycle(name, rendered)

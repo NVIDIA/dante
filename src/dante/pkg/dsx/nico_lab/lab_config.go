@@ -843,6 +843,13 @@ absolute_dns_replacements = {
             "printf 'https://vault.%%s.svc.cluster.local.:8200'",
     },
 }
+# Flow revisions before infra-controller 856d2e2 configured Vault directly in
+# the chart. Current revisions use the chart-managed data-encryption Secret and
+# no longer contain that value. Keep rewriting the legacy value when present,
+# but do not require an obsolete setting to be reintroduced.
+optional_absolute_dns_replacements = {
+    ('helm/charts/nico-flow/values.yaml', 'address: https://vault.vault:8200'),
+}
 for relative, replacements in absolute_dns_replacements.items():
     path = root / relative
     content = path.read_text()
@@ -851,6 +858,8 @@ for relative, replacements in absolute_dns_replacements.items():
             continue
         if old in content:
             content = content.replace(old, new)
+        elif (relative, old) in optional_absolute_dns_replacements:
+            continue
         else:
             raise RuntimeError(f'NICo lab DNS value {old!r} was not recognized in {path}')
     path.write_text(content)

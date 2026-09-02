@@ -8,7 +8,9 @@ SPDX-License-Identifier: Apache-2.0
 ## Overview
 
 `validate-nico-registry` probes the OCI Distribution API and optionally
-requires specific NICo image manifests.
+requires specific NICo image manifests. Registry probes are always direct and
+bypass HTTP proxy environment variables. Failures report the exact registry
+URL, HTTP status, and curl exit status without including response bodies.
 
 ## Parameters
 

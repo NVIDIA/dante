@@ -121,18 +121,25 @@ wait_for_certificate() {
 for certificate in flow-certificate temporal-client-certs; do
   wait_for_certificate "${certificate}"
 done
-for secret in psm-vault-token nsm-vault-token flow.nico.nico-pg-cluster.credentials psm.nico.nico-pg-cluster.credentials nsm.nico.nico-pg-cluster.credentials; do
+for secret in %s; do
   for attempt in $(seq 1 24); do
     kubectl get secret "${secret}" -n flow >/dev/null 2>&1 && break
     [ "${attempt}" -eq 24 ] && { echo "secret/${secret} not ready in flow" >&2; exit 1; }
     sleep 5
   done
 done
-`, shellQuote(chart), valuesArg, shellQuote(chart), valuesArg)
+`, shellQuote(chart), valuesArg, shellQuote(chart), valuesArg, strings.Join(flowDependencySecrets(), " "))
 	if err := c.runBash(req.SourcePath, script); err != nil {
 		return fmt.Errorf("prepare NICo Flow dependencies: %w", err)
 	}
 	return nil
+}
+
+func flowDependencySecrets() []string {
+	// infra-controller 856d2e2 removed PSM and NSM from the Flow release and
+	// retired their Vault tokens and database credentials. Flow's database
+	// credential is the only operator-managed Secret the current chart needs.
+	return []string{"flow.nico.nico-pg-cluster.credentials"}
 }
 
 // PrepareSiteAgent resolves a stable UUID, seeds its REST record, pre-applies

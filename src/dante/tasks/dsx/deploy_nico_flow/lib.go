@@ -16,7 +16,7 @@ import (
 
 const (
 	TaskName    = "deploy-nico-flow"
-	Description = "Installs or upgrades the NICo Flow, PSM, and NSM Helm release"
+	Description = "Installs or upgrades the NICo Flow Helm release"
 )
 
 type Task struct {

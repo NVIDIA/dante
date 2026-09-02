@@ -58,6 +58,12 @@ func TestTemporalWebServiceHelmOverridesDisableNodePort(t *testing.T) {
 		"--set web.service.type=ClusterIP --set web.service.nodePort=null")
 }
 
+func TestFlowDependencySecretsMatchCurrentFlowOnlyChart(t *testing.T) {
+	assert.DeepEqual(t, flowDependencySecrets(), []string{
+		"flow.nico.nico-pg-cluster.credentials",
+	})
+}
+
 func TestDeployRESTDryRunKeepsOriginalValuesPath(t *testing.T) {
 	exec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { exec.DefaultExecMode = "" })
