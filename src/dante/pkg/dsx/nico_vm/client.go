@@ -385,9 +385,142 @@ systemctl --user is-active --quiet vm-daemon.service || {
 `, shellQuote(vmBinary), shellQuote(stateDirectory))
 }
 
+func configureARMVMDaemonKVMAffinityRemoteScript(cpuRoot string) string {
+	return fmt.Sprintf(`
+dante_kvm_affinity=""
+case "$(uname -m)" in
+  aarch64|arm64)
+    cpu_root=%s
+    command -v qemu-system-aarch64 >/dev/null || { echo "qemu-system-aarch64 is required to probe ARM KVM CPU affinity" >&2; exit 1; }
+    command -v taskset >/dev/null || { echo "taskset is required to probe ARM KVM CPU affinity" >&2; exit 1; }
+    command -v timeout >/dev/null || { echo "timeout is required to probe ARM KVM CPU affinity" >&2; exit 1; }
+    declare -A kvm_group_cpus=()
+    declare -A kvm_group_counts=()
+    declare -A kvm_group_capacities=()
+    allowed_core_count=0
+    passing_core_count=0
+    mapfile -t cpu_paths < <(printf '%%s\n' "${cpu_root}"/cpu[0-9]* | sort -V)
+    for cpu_path in "${cpu_paths[@]}"; do
+      [ -d "${cpu_path}" ] || continue
+      cpu="${cpu_path##*cpu}"
+      [[ "${cpu}" =~ ^[0-9]+$ ]] || continue
+      taskset -c "${cpu}" true 2>/dev/null || continue
+      allowed_core_count=$((allowed_core_count + 1))
+      midr_path="${cpu_path}/regs/identification/midr_el1"
+      [ -r "${midr_path}" ] || {
+        echo "ARM CPU ${cpu} identity is unavailable: ${midr_path}" >&2
+        exit 1
+      }
+      midr="$(<"${midr_path}")"
+      [[ "${midr}" =~ ^0x[0-9a-fA-F]+$ ]] || {
+        echo "ARM CPU ${cpu} has an invalid MIDR: ${midr}" >&2
+        exit 1
+      }
+      probe_output="$(
+        printf '%%s\n%%s\n' '{"execute":"qmp_capabilities"}' '{"execute":"quit"}' |
+          timeout --signal=TERM --kill-after=2s 10s \
+            taskset -c "${cpu}" qemu-system-aarch64 \
+              -machine virt,accel=kvm -cpu host -smp 1 -m 128 \
+              -display none -nodefaults -S -qmp stdio 2>&1
+      )" || {
+        echo "ARM KVM core probe failed on CPU ${cpu} (${midr})" >&2
+        printf '%%s\n' "${probe_output}" >&2
+        continue
+      }
+      passing_core_count=$((passing_core_count + 1))
+      capacity=1
+      for capacity_path in "${cpu_path}/cpu_capacity" "${cpu_path}/cpufreq/cpuinfo_max_freq"; do
+        if [ -r "${capacity_path}" ]; then
+          candidate="$(<"${capacity_path}")"
+          if [[ "${candidate}" =~ ^[0-9]+$ ]] && [ "${candidate}" -gt 0 ]; then
+            capacity="${candidate}"
+            break
+          fi
+        fi
+      done
+      existing_cpus="${kvm_group_cpus[${midr}]:-}"
+      kvm_group_cpus["${midr}"]="${existing_cpus}${existing_cpus:+ }${cpu}"
+      kvm_group_counts["${midr}"]=$(( ${kvm_group_counts[${midr}]:-0} + 1 ))
+      kvm_group_capacities["${midr}"]=$(( ${kvm_group_capacities[${midr}]:-0} + capacity ))
+      printf 'ARM KVM core probe: CPU %%s ok (MIDR %%s)\n' "${cpu}" "${midr}"
+    done
+    [ "${allowed_core_count}" -gt 0 ] || { echo "no allowed online ARM CPUs were found" >&2; exit 1; }
+    [ "${passing_core_count}" -gt 0 ] || { echo "KVM host CPU probing failed on every allowed ARM CPU" >&2; exit 1; }
+
+    selected_midr=""
+    selected_count=0
+    selected_capacity=0
+    for midr in "${!kvm_group_cpus[@]}"; do
+      count="${kvm_group_counts[${midr}]}"
+      capacity="${kvm_group_capacities[${midr}]}"
+      if [ "${count}" -gt "${selected_count}" ] || {
+        [ "${count}" -eq "${selected_count}" ] && [ "${capacity}" -gt "${selected_capacity}" ];
+      }; then
+        selected_midr="${midr}"
+        selected_count="${count}"
+        selected_capacity="${capacity}"
+      fi
+    done
+    selected_cpus="$(printf '%%s\n' ${kvm_group_cpus[${selected_midr}]} | sort -n | paste -sd' ' -)"
+    selected_cpu_csv="${selected_cpus// /,}"
+    selected_probe_output="$(
+      printf '%%s\n%%s\n' '{"execute":"qmp_capabilities"}' '{"execute":"quit"}' |
+        timeout --signal=TERM --kill-after=2s 10s \
+          taskset -c "${selected_cpu_csv}" qemu-system-aarch64 \
+            -machine virt,accel=kvm -cpu host -smp "${selected_count}" -m 128 \
+            -display none -nodefaults -S -qmp stdio 2>&1
+    )" || {
+      echo "ARM KVM group probe failed for CPUs ${selected_cpu_csv} (${selected_midr})" >&2
+      printf '%%s\n' "${selected_probe_output}" >&2
+      exit 1
+    }
+
+    if [ -n "${XDG_CONFIG_HOME:-}" ]; then
+      config_home="${XDG_CONFIG_HOME}"
+    else
+      test -n "${HOME:-}" || { echo "HOME is required to configure vm-daemon.service CPU affinity" >&2; exit 1; }
+      config_home="${HOME}/.config"
+    fi
+    case "${config_home}" in
+      /*) ;;
+      *) echo "vm user configuration directory is not absolute: ${config_home}" >&2; exit 1 ;;
+    esac
+    affinity_directory="${config_home}/systemd/user/vm-daemon.service.d"
+    affinity_dropin="${affinity_directory}/50-dante-kvm-affinity.conf"
+    affinity_marker="# Managed by DANTE install-nico-vm-prereqs."
+    if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
+      [ -f "${affinity_dropin}" ] && [ ! -L "${affinity_dropin}" ] || {
+        echo "refusing invalid DANTE KVM affinity drop-in: ${affinity_dropin}" >&2
+        exit 1
+      }
+      IFS= read -r installed_marker < "${affinity_dropin}"
+      [ "${installed_marker}" = "${affinity_marker}" ] || {
+        echo "refusing unmanaged KVM affinity drop-in: ${affinity_dropin}" >&2
+        exit 1
+      }
+    fi
+    install -d -m 0755 "${affinity_directory}"
+    affinity_temporary="$(mktemp "${affinity_directory}/.50-dante-kvm-affinity.conf.XXXXXX")"
+    trap 'rm -f -- "${affinity_temporary:-}"' EXIT
+    printf '%%s\n[Service]\nCPUAffinity=%%s\n' "${affinity_marker}" "${selected_cpus}" > "${affinity_temporary}"
+    chmod 0644 "${affinity_temporary}"
+    mv -f -- "${affinity_temporary}" "${affinity_dropin}"
+    affinity_temporary=""
+    dante_kvm_affinity="$(
+      taskset -c "${selected_cpu_csv}" sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status
+    )"
+    printf 'VM daemon ARM KVM affinity: CPUs %%s (MIDR %%s; %%s of %%s allowed cores)\n' \
+      "${dante_kvm_affinity}" "${selected_midr}" "${selected_count}" "${allowed_core_count}"
+    ;;
+esac
+`, shellQuote(cpuRoot))
+}
+
 func installVMDaemonRemoteScript(vmBinary string) string {
+	affinityScript := configureARMVMDaemonKVMAffinityRemoteScript("/sys/devices/system/cpu")
 	return fmt.Sprintf(`
 vm_binary=%s
+%s
 setup_output="$("${vm_binary}" setup 2>&1)" || {
   status=$?
   printf '%%s\n' "${setup_output}" >&2
@@ -403,7 +536,16 @@ systemctl --user is-active --quiet vm-daemon.service || {
   echo "vm user runtime daemon did not become active" >&2
   exit 1
 }
-`, shellQuote(vmBinary))
+if [ -n "${dante_kvm_affinity}" ]; then
+  daemon_pid="$(systemctl --user show vm-daemon.service -p MainPID --value)"
+  [[ "${daemon_pid}" =~ ^[1-9][0-9]*$ ]] || { echo "vm user runtime daemon did not report a main process" >&2; exit 1; }
+  actual_affinity="$(awk '$1 == "Cpus_allowed_list:" { print $2 }' "/proc/${daemon_pid}/status")"
+  [ "${actual_affinity}" = "${dante_kvm_affinity}" ] || {
+    echo "vm user runtime daemon CPU affinity mismatch: expected ${dante_kvm_affinity}, found ${actual_affinity:-none}" >&2
+    exit 1
+  }
+fi
+`, shellQuote(vmBinary), affinityScript)
 }
 
 func enableUserLingeringRemoteScript(workingDirectory string) string {
@@ -496,12 +638,29 @@ case "${config_home}" in
   *) echo "vm user configuration directory is not absolute: ${config_home}" >&2; exit 1 ;;
 esac
 daemon_unit="${config_home}/systemd/user/vm-daemon.service"
+affinity_directory="${config_home}/systemd/user/vm-daemon.service.d"
+affinity_dropin="${affinity_directory}/50-dante-kvm-affinity.conf"
+affinity_marker="# Managed by DANTE install-nico-vm-prereqs."
 if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
   test -x "${vm_binary}" || {
     echo "workspace-local vm binary is unavailable while ${daemon_unit} remains installed: ${vm_binary}" >&2
     exit 1
   }
   "${vm_binary}" setup --uninstall
+fi
+if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
+  [ -f "${affinity_dropin}" ] && [ ! -L "${affinity_dropin}" ] || {
+    echo "refusing invalid DANTE KVM affinity drop-in: ${affinity_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_marker < "${affinity_dropin}"
+  [ "${installed_marker}" = "${affinity_marker}" ] || {
+    echo "refusing unmanaged KVM affinity drop-in: ${affinity_dropin}" >&2
+    exit 1
+  }
+  rm -f -- "${affinity_dropin}"
+  rmdir "${affinity_directory}" 2>/dev/null || true
+  systemctl --user daemon-reload
 fi
 if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
   echo "vm user runtime daemon unit remains installed: ${daemon_unit}" >&2
