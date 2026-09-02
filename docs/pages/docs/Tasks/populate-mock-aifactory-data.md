@@ -33,6 +33,11 @@ The reference NICo Flow chart currently starts PSM and NSM with their default
 in-memory stores, so PostgreSQL fixtures in those two databases are available
 for database-oriented demos but are not reflected by those running gRPC
 services unless the deployment is separately configured for PostgreSQL.
+Generated NICo MicroK8s demo workspaces therefore set
+`require_all_databases: false`: compatible databases that exist are populated,
+while absent PSM or NSM PostgreSQL databases are reported as skipped. Use
+`require_all_databases: true` only when the deployment explicitly provisions
+all five PostgreSQL stores.
 
 The REST fixture reuses one live, Flow-enabled site. It prefers an unclaimed
 site already in `organization`, records that site's original organization and

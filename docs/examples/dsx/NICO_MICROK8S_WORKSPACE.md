@@ -471,9 +471,12 @@ these commands at a time.
 The regular deploy workflow installs and deploys the VM lab after the NICo
 services are ready, then adds Machine-a-Tron and runs
 `populate-mock-aifactory-data`. The mock-data task modifies `nico_rest`,
-`nico_system_nico`, `flow`, `psm`, and `nsm` directly, so this generated
-workflow is for isolated demo deployments only. Reusing the same scenario and
-seed is idempotent; it does not seed Keycloak or Temporal platform state. The
+`nico_system_nico`, `flow`, and any compatible `psm` or `nsm` PostgreSQL
+database that is present. Current Flow defaults keep PSM and NSM in memory, so
+their PostgreSQL databases can be absent and are reported as skipped rather
+than failing mock population. This generated workflow is for isolated demo
+deployments only. Reusing the same scenario and seed is idempotent; it does not
+seed Keycloak or Temporal platform state. The
 regular destroy workflow runs
 `destroy-mock-aifactory-data` before PostgreSQL prerequisites are removed and
 deletes only rows belonging to the matching deterministic dataset.

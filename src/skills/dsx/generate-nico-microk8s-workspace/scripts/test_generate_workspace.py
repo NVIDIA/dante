@@ -208,6 +208,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("keycloak_service_namespace: nico-rest", deploy)
             self.assertIn("  populate-mock-aifactory-data:\n    # This deploy-all template", deploy)
             self.assertIn("    confirm: true", deploy)
+            self.assertIn("    require_all_databases: false", deploy)
             self.assertIn("workflows:\n  populate-mock-aifactory-data:\n    - populate-mock-aifactory-data", deploy)
             self.assertIn(
                 "    - deploy-nico-site-agent\n"
@@ -267,6 +268,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 combined,
             )
             self.assertIn("  populate-mock-aifactory-data:\n    # This combined template", combined)
+            self.assertIn("    require_all_databases: false", combined)
             self.assertIn(
                 "    - deploy-nico-site-agent\n"
                 "    - install-nico-vm-prereqs\n"
