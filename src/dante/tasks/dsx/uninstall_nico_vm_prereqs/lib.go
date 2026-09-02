@@ -13,7 +13,7 @@ import (
 
 const (
 	TaskName    = "uninstall-nico-vm-prereqs"
-	Description = "Removes the vm user daemon, restores owned user lingering, removes task-specific NICo VM apt dependencies and host policy, and deletes any remaining VM workspace"
+	Description = "Removes the vm user daemon, restores owned user lingering, removes task-specific NICo VM apt dependencies and host policy, and optionally deletes the VM workspace"
 )
 
 type Task struct {
@@ -42,8 +42,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		sudoPassword = t.workflowConf.SSH.Password
 	}
 	result, err := nico_vm.NewClient(sshClient).Uninstall(nico_vm.UninstallRequest{
-		WorkingDirectory: t.conf.WorkingDirectory, RuntimeUserID: t.conf.RuntimeUserID,
-		SudoPassword: sudoPassword,
+		WorkingDirectory: t.conf.WorkingDirectory, RemoveVMDir: t.conf.RemoveVMDir != nil && *t.conf.RemoveVMDir,
+		RuntimeUserID: t.conf.RuntimeUserID,
+		SudoPassword:  sudoPassword,
 	})
 	if err != nil {
 		return r, err

@@ -25,11 +25,34 @@ phase_dir=${NICO_VM_PHASE_DIR:-$STATE_DIR/dante-phases}
 
 install -d -m 0755 "$phase_dir"
 
-dpu_image_exists() {
-  "$VM_BIN" --state-dir "$STATE_DIR" image list | awk '
-    NR > 1 && $2 == "nico-local/dpu-os" && $NF == "yes" { found = 1 }
+image_exists() {
+  image_name=$1
+  "$VM_BIN" --state-dir "$STATE_DIR" image list | awk -v name="$image_name" '
+    NR > 1 && $2 == name && $NF == "yes" { found = 1 }
     END { exit(found ? 0 : 1) }
   '
+}
+
+dpu_image_exists() {
+  image_exists nico-local/dpu-os
+}
+
+stack_images_exist() {
+  for image_name in nico-local/node nico-local/bmc nico-local/dpu-target; do
+    image_exists "$image_name" || return 1
+  done
+}
+
+stack_build_outputs_exist() {
+  for artifact in \
+    "$example_dir/node/packer-manifest.json" \
+    "$example_dir/node/output/node/node.qcow2" \
+    "$example_dir/bmc/packer-manifest.json" \
+    "$example_dir/bmc/output/bmc/bmc.qcow2" \
+    "$example_dir/dpu-target/packer-manifest.json" \
+    "$example_dir/dpu-target/output/dpu-target/dpu-target.qcow2"; do
+    [ -f "$artifact" ] || return 1
+  done
 }
 
 calculate_dpu_input_digest() {
@@ -168,7 +191,26 @@ else
   fi
   printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"
 fi
-"$VM_BIN" --state-dir "$STATE_DIR" stack build -f "$example_dir/vm.yaml"
+
+: "${NICO_VM_ASSET_SHA256:?DANTE must provide the embedded NICo VM asset digest}"
+stack_input_digest="$NICO_VM_ASSET_SHA256:$(uname -m)"
+stack_cache_stamp="$phase_dir/stack-images-input.sha256"
+stack_cache_hit=false
+if stack_images_exist; then
+  if [ -f "$stack_cache_stamp" ] && [ "$(cat "$stack_cache_stamp")" = "$stack_input_digest" ]; then
+    stack_cache_hit=true
+  elif [ ! -e "$stack_cache_stamp" ] && stack_build_outputs_exist; then
+    printf '%s\n' "$stack_input_digest" >"$stack_cache_stamp"
+    stack_cache_hit=true
+  fi
+fi
+
+if [ "$stack_cache_hit" = true ]; then
+  echo "Reusing NICo VM stack images for input digest $stack_input_digest" >&2
+else
+  "$VM_BIN" --state-dir "$STATE_DIR" stack build -f "$example_dir/vm.yaml"
+  printf '%s\n' "$stack_input_digest" >"$stack_cache_stamp"
+fi
 "$example_dir/build-pxe-artifacts.sh" "$infra_source"
 stack_up_log="$phase_dir/stack-up.log"
 if "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$example_dir/vm.yaml" >"$stack_up_log" 2>&1; then

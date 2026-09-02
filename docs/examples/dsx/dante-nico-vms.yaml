@@ -34,12 +34,14 @@ tasks:
   destroy-nico-vms:
     run_when: always
     working_directory: /home/ubuntu/nico/vm
+    remove_vm_dir: false
     kubeconfig_path: /home/ubuntu/.kube/config
     kubectl_path: /snap/microk8s/current/kubectl
 
   uninstall-nico-vm-prereqs:
     run_when: always
     working_directory: /home/ubuntu/nico/vm
+    remove_vm_dir: false
     runtime_user_id: 0
 
 workflows:

@@ -30,7 +30,7 @@ usable so it can produce its own timing, logs, and report.
 | [`deploy-nico-k3s`](./deploy_nico_k3s) | Install the current host as a K3s server or agent |
 | [`deploy-nico-microk8s`](./deploy_nico_microk8s) | Install or reconcile a single-node MicroK8s cluster on the Spark |
 | [`install-nico-vm-prereqs`](./install_nico_vm_prereqs) | Install apt-based VM hosting dependencies, stream DANTE's bundled `vm` executable, enable owned user lingering, start its user daemon, and validate it with `vm doctor` |
-| [`deploy-nico-vms`](./deploy_nico_vms) | Stream DANTE's bundled ARM64 DPU simulation tools, build and start 12 managed-host VMs, export their networks, install Multus, attach NICo, and validate pre-provision readiness |
+| [`deploy-nico-vms`](./deploy_nico_vms) | Stream DANTE's bundled ARM64 DPU simulation tools, reuse or build and start 12 managed-host VMs, export their networks, install Multus, attach NICo, and validate pre-provision readiness |
 | [`export-nico-kubeconfig`](./export_nico_kubeconfig) | Export a Lens-compatible kubeconfig under the current run report |
 | [`prepare-nico-lab-config`](./prepare_nico_lab_config) | Generate a detached, explicit non-HA two-node lab worktree |
 | [`configure-nico`](./configure_nico) | Validate the unified checkout and resolve configuration paths |
