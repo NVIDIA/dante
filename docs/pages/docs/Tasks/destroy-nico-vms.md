@@ -18,11 +18,10 @@ revision of the same stack are also removed. After teardown is
 attempted, it uses the still-present workspace-local executable to run
 `vm setup --uninstall` and disables lingering only when the DANTE ownership
 marker proves this workspace enabled it. It never reinstalls or restarts a
-missing daemon during destroy. It then removes the complete DANTE VM working
-directory.
-This deletes the workspace-local `vm` binary, embedded assets, VM state,
-images, logs, and mkosi cache so a later install and deploy start from a clean
-DANTE workspace.
+missing daemon during destroy. By default, the DANTE VM working directory is
+retained so VM images and build inputs can be reused by a later deploy. Set
+`remove_vm_dir: true` to delete the workspace-local `vm` binary, embedded
+assets, VM state, images, logs, and build caches after teardown.
 
 Restoring the captured NICo site ConfigMap also removes any test-only insecure
 discovery setting or `networks.nico-local-bmc-underlay` table that deploy added,
@@ -32,11 +31,10 @@ Cleanup is best effort across phases. A missing Kubernetes connection does not
 prevent network withdrawal or VM destruction, and an earlier cleanup failure
 does not prevent later phases from running. A failed image-build process cleanup
 or a missing or stopped daemon is reported but does not prevent stack, daemon,
-lingering, or workspace cleanup from being attempted. The task still returns an
-error when any phase cannot be completed. The workspace is removed even after
-an earlier phase failure so a later install receives a fresh binary and state
-directory. If no complete DANTE snapshot exists, Kubernetes resources are left
-unchanged instead of applying a guessed fallback configuration.
+lingering, or requested workspace cleanup from being attempted. The task still
+returns an error when any phase cannot be completed. If no complete DANTE
+snapshot exists, Kubernetes resources are left unchanged instead of applying a
+guessed fallback configuration.
 
 ## Parameters
 
@@ -44,6 +42,7 @@ unchanged instead of applying a guessed fallback configuration.
 | --- | --- | --- | --- | --- |
 | `skip` | boolean | `false` | No | Skip VM destruction. |
 | `working_directory` | string | None | Yes | Absolute remote NICo VM workspace containing the executable and state. |
+| `remove_vm_dir` | boolean | `false` | No | Remove the complete VM workspace and cached images after teardown. Leave false to reuse VM builds in later DANTE runs. |
 | `kubeconfig_path` | string | Empty | No | Remote kubeconfig used to restore NICo Multus state. If unavailable, non-Kubernetes cleanup continues and the task reports incomplete cleanup. |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | No | Remote kubectl executable. |
 | `sudo_password` | string | `ssh.password` | No | Password used for host bridge cleanup. Passwordless sudo is used when empty. |
@@ -54,6 +53,7 @@ unchanged instead of applying a guessed fallback configuration.
 tasks:
   destroy-nico-vms:
     working_directory: /home/username1/nico/vm
+    remove_vm_dir: false
     kubeconfig_path: /home/username1/.kube/config
 ```
 
@@ -63,5 +63,5 @@ instruction to destroy the managed-host VM stack.
 ## Output
 
 The result records whether the stack, exported networks, NICo-specific Multus
-attachments, user daemon, and DANTE workspace were removed successfully. The
-generic Multus addon remains owned by the MicroK8s lifecycle.
+attachments, user daemon, and, when requested, DANTE workspace were removed
+successfully. The generic Multus addon remains owned by the MicroK8s lifecycle.

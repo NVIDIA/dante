@@ -17,7 +17,7 @@ import (
 
 const (
 	TaskName    = "deploy-nico-vms"
-	Description = "Streams DANTE's bundled DPU simulation tools, builds NICo managed-host VMs, installs Multus, exports their networks, attaches NICo workloads, and validates pre-provision readiness"
+	Description = "Streams DANTE's bundled DPU simulation tools, reuses or builds NICo managed-host VM images, installs Multus, exports their networks, attaches NICo workloads, and validates pre-provision readiness"
 )
 
 type Task struct {

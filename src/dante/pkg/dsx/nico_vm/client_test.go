@@ -257,6 +257,11 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("deploy asset is missing content-scoped DPU image cache contract %q", requiredContract)
 		}
 	}
+	for _, requiredContract := range []string{"stack_images_exist", "stack_build_outputs_exist", "NICO_VM_ASSET_SHA256", "stack-images-input.sha256", "Reusing NICo VM stack images for input digest"} {
+		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
+			t.Errorf("deploy asset is missing content-scoped stack image cache contract %q", requiredContract)
+		}
+	}
 	for _, buildScript := range []string{"build-bmc-mock.sh", "build-dhcp-server.sh", "build-dpu-agent.sh"} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], buildScript) {
 			t.Errorf("deploy asset does not invoke %s", buildScript)
@@ -571,8 +576,8 @@ func TestCrossArchitectureBinfmtRemoteScript(t *testing.T) {
 	}
 }
 
-func TestDestroyRemoteScriptRemovesWorkspaceAfterCleanup(t *testing.T) {
-	script := destroyRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/nico/vm")
+func TestDestroyRemoteScriptMakesWorkspaceRemovalOptional(t *testing.T) {
+	script := destroyRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/nico/vm", false)
 	readyIndex := strings.Index(script, `"${vm_binary}" --state-dir "${state_directory}" list`)
 	downIndex := strings.Index(script, `"${asset_root}/examples/nico-local/down.sh"`)
 	daemonIndex := strings.LastIndex(script, `"${vm_binary}" setup --uninstall`)
@@ -580,6 +585,11 @@ func TestDestroyRemoteScriptRemovesWorkspaceAfterCleanup(t *testing.T) {
 	removeIndex := strings.Index(script, `rm -rf -- "${working_directory}"`)
 	if readyIndex < 0 || downIndex < readyIndex || daemonIndex < downIndex || disableIndex < daemonIndex || removeIndex < disableIndex {
 		t.Fatalf("destroy script does not order daemon readiness, lifecycle, and workspace cleanup safely:\n%s", script)
+	}
+	for _, required := range []string{`remove_vm_dir=false`, `if [ "${remove_vm_dir}" = true ]`} {
+		if !strings.Contains(script, required) {
+			t.Errorf("destroy script is missing optional workspace-removal contract %q", required)
+		}
 	}
 	if strings.Contains(script, `setup_output="$("${vm_binary}" setup`) || strings.Contains(script, `loginctl enable-linger "${runtime_user}"`) {
 		t.Fatal("destroy must use the running daemon without reinstalling it")
@@ -592,7 +602,7 @@ func TestDestroyRemoteScriptRemovesWorkspaceAfterCleanup(t *testing.T) {
 }
 
 func TestPrepareDestroyRemoteScriptOnlyRemovesIncompleteWorkspace(t *testing.T) {
-	script := prepareDestroyRemoteScript("/home/devtech1/nico/vm")
+	script := prepareDestroyRemoteScript("/home/devtech1/nico/vm", false)
 	for _, required := range []string{`"${state_directory}/state.db"`, `"${state_directory}/machines"`, "workspace-local vm binary is missing while VM state remains", `rm -rf -- "${working_directory}"`, "DANTE_NICO_VM_NOT_INSTALLED=true"} {
 		if !strings.Contains(script, required) {
 			t.Errorf("destroy preflight is missing %q", required)
@@ -686,8 +696,8 @@ func TestVMDaemonRemoteScriptsAreValidBash(t *testing.T) {
 		"uninstall":         uninstallVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm"),
 		"disable-lingering": disableDANTEUserLingeringRemoteScript("/home/devtech1/nico/vm"),
 		"deploy":            deployRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/src/infra-controller", "/home/devtech1/nico/vm"),
-		"prepare-destroy":   prepareDestroyRemoteScript("/home/devtech1/nico/vm"),
-		"destroy":           destroyRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/nico/vm"),
+		"prepare-destroy":   prepareDestroyRemoteScript("/home/devtech1/nico/vm", false),
+		"destroy":           destroyRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/nico/vm", false),
 	} {
 		t.Run(name, func(t *testing.T) {
 			command := exec.Command("bash", "-n")
@@ -780,14 +790,22 @@ func TestLifecycleDryRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !destroy.StackRemoved || !destroy.NetworksDetached || !destroy.MultusRemoved || !destroy.DaemonRemoved || !destroy.WorkspaceRemoved {
+	if !destroy.StackRemoved || !destroy.NetworksDetached || !destroy.MultusRemoved || !destroy.DaemonRemoved || destroy.WorkspaceRemoved {
 		t.Fatalf("unexpected destroy result: %#v", destroy)
 	}
 	uninstall, err := client.Uninstall(UninstallRequest{WorkingDirectory: "/home/devtech1/nico/vm", RuntimeUserID: 1001})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !uninstall.DaemonRemoved || !uninstall.PackagesRemoved || !uninstall.WorkspaceRemoved {
+	if !uninstall.DaemonRemoved || !uninstall.PackagesRemoved || uninstall.WorkspaceRemoved {
 		t.Fatalf("unexpected uninstall result: %#v", uninstall)
+	}
+	destroyWithRemoval, err := client.Destroy(DestroyRequest{WorkingDirectory: "/home/devtech1/nico/vm", RemoveVMDir: true})
+	if err != nil || !destroyWithRemoval.WorkspaceRemoved {
+		t.Fatalf("unexpected destroy-with-removal result: %#v, %v", destroyWithRemoval, err)
+	}
+	uninstallWithRemoval, err := client.Uninstall(UninstallRequest{WorkingDirectory: "/home/devtech1/nico/vm", RemoveVMDir: true, RuntimeUserID: 1001})
+	if err != nil || !uninstallWithRemoval.WorkspaceRemoved {
+		t.Fatalf("unexpected uninstall-with-removal result: %#v, %v", uninstallWithRemoval, err)
 	}
 }

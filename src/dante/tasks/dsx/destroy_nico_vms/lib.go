@@ -13,7 +13,7 @@ import (
 
 const (
 	TaskName    = "destroy-nico-vms"
-	Description = "Stops workspace-owned DPU image builds, detaches NICo Multus networks, removes exported VM bridges, destroys the NICo managed-host VM stack, removes its user daemon, restores owned lingering, and deletes its DANTE workspace"
+	Description = "Stops workspace-owned DPU image builds, detaches NICo Multus networks, removes exported VM bridges, destroys the NICo managed-host VM stack, removes its user daemon, restores owned lingering, and optionally deletes its DANTE workspace"
 )
 
 type Task struct {
@@ -42,8 +42,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		sudoPassword = t.workflowConf.SSH.Password
 	}
 	result, err := nico_vm.NewClient(sshClient).Destroy(nico_vm.DestroyRequest{
-		WorkingDirectory: t.conf.WorkingDirectory, KubeconfigPath: t.conf.KubeconfigPath,
-		KubectlPath: t.conf.KubectlPath, SudoPassword: sudoPassword,
+		WorkingDirectory: t.conf.WorkingDirectory, RemoveVMDir: t.conf.RemoveVMDir != nil && *t.conf.RemoveVMDir,
+		KubeconfigPath: t.conf.KubeconfigPath,
+		KubectlPath:    t.conf.KubectlPath, SudoPassword: sudoPassword,
 	})
 	if err != nil {
 		return r, err
