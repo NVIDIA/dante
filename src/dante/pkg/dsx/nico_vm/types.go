@@ -57,6 +57,7 @@ type DeployResult struct {
 
 type DestroyRequest struct {
 	WorkingDirectory string
+	RemoveVMDir      bool
 	KubeconfigPath   string
 	KubectlPath      string
 	SudoPassword     string
@@ -73,6 +74,7 @@ type DestroyResult struct {
 
 type UninstallRequest struct {
 	WorkingDirectory string
+	RemoveVMDir      bool
 	RuntimeUserID    int
 	SudoPassword     string
 }

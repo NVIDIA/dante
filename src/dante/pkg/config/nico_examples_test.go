@@ -54,7 +54,9 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 			assert.Equal(t, conf.Tasks.InstallNicoVmPrereqs.WorkingDirectory, "/home/ubuntu/nico/vm")
 			assert.Equal(t, conf.Tasks.DeployNicoVms.WorkingDirectory, "/home/ubuntu/nico/vm")
 			assert.Equal(t, conf.Tasks.DestroyNicoVms.WorkingDirectory, "/home/ubuntu/nico/vm")
+			assert.Assert(t, conf.Tasks.DestroyNicoVms.RemoveVMDir != nil && !*conf.Tasks.DestroyNicoVms.RemoveVMDir)
 			assert.Equal(t, conf.Tasks.UninstallNicoVmPrereqs.WorkingDirectory, "/home/ubuntu/nico/vm")
+			assert.Assert(t, conf.Tasks.UninstallNicoVmPrereqs.RemoveVMDir != nil && !*conf.Tasks.UninstallNicoVmPrereqs.RemoveVMDir)
 			for _, individualWorkflow := range []string{
 				"install-nico-vm-prereqs",
 				"deploy-nico-vms",
@@ -118,7 +120,9 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 			assert.Assert(t, destroyConf.KeepDPFCustomResources != nil && !*destroyConf.KeepDPFCustomResources)
 			assert.Equal(t, conf.Tasks.DestroyNicoVms.WorkingDirectory, "/home/username1/nico/vm")
 			assert.Equal(t, conf.Tasks.DestroyNicoVms.KubeconfigPath, "/home/username1/.kube/config")
+			assert.Assert(t, conf.Tasks.DestroyNicoVms.RemoveVMDir != nil && !*conf.Tasks.DestroyNicoVms.RemoveVMDir)
 			assert.Equal(t, conf.Tasks.UninstallNicoVmPrereqs.WorkingDirectory, "/home/username1/nico/vm")
+			assert.Assert(t, conf.Tasks.UninstallNicoVmPrereqs.RemoveVMDir != nil && !*conf.Tasks.UninstallNicoVmPrereqs.RemoveVMDir)
 			registryDestroyIndex := slices.Index(taskNames, "destroy-nico-registry")
 			uninstallVMPrereqsIndex := slices.Index(taskNames, "uninstall-nico-vm-prereqs")
 			analyzeIndex := slices.Index(taskNames, "analyze-nico-run")

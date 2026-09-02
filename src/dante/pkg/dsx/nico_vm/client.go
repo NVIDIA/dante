@@ -292,7 +292,7 @@ doctor_output="$("${vm_binary}" doctor 2>&1)" || {
 }
 printf '%%s\n' "${doctor_output}"
 printf '%%s\n' "${doctor_output}" | awk '$1 == "packer" && $2 == "ok" { found=1 } END { exit found ? 0 : 1 }' || {
-  echo "packer is required because deploy-nico-vms always builds the stack" >&2
+  echo "packer is required because deploy-nico-vms may build missing or stale stack images" >&2
   exit 1
 }
 test -r /usr/share/ovmf/OVMF.fd || { echo "/usr/share/ovmf/OVMF.fd is required" >&2; exit 1; }
@@ -606,6 +606,7 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	env := map[string]string{
 		"VM_BIN":                              vmBinary,
 		"VM_STATE_DIR":                        stateDirectory,
+		"NICO_VM_ASSET_SHA256":                assetSHA256,
 		"KUBECTL_BIN":                         req.KubectlPath,
 		"KUBECONFIG":                          req.KubeconfigPath,
 		"NICO_HARDWARE_SHIM_BINARY":           path.Join(toolDirectory, "linux-arm64", "nico-hardware-shim"),
@@ -733,12 +734,12 @@ func (c Client) Destroy(req DestroyRequest) (DestroyResult, error) {
 	if err != nil {
 		return DestroyResult{}, err
 	}
-	preflightOutput, err := c.run(prepareDestroyRemoteScript(workingDirectory))
+	preflightOutput, err := c.run(prepareDestroyRemoteScript(workingDirectory, req.RemoveVMDir))
 	if err != nil {
 		return DestroyResult{WorkingDirectory: workingDirectory}, fmt.Errorf("prepare NICo managed-host VM destruction: %w", err)
 	}
 	if markerValue(preflightOutput, "DANTE_NICO_VM_NOT_INSTALLED") == "true" {
-		return DestroyResult{WorkingDirectory: workingDirectory, StackRemoved: true, NetworksDetached: true, MultusRemoved: true, DaemonRemoved: true, WorkspaceRemoved: true}, nil
+		return DestroyResult{WorkingDirectory: workingDirectory, StackRemoved: true, NetworksDetached: true, MultusRemoved: true, DaemonRemoved: true, WorkspaceRemoved: req.RemoveVMDir}, nil
 	}
 	assetDirectory, err := c.stageAssets(workingDirectory)
 	if err != nil {
@@ -753,16 +754,17 @@ func (c Client) Destroy(req DestroyRequest) (DestroyResult, error) {
 		"NICO_VM_SNAPSHOT_DIR": path.Join(workingDirectory, "state", "dante-phases", "nico-attachment-snapshot"),
 		"SUDO_PASSWORD":        req.SudoPassword,
 	}
-	destroyScript := destroyRemoteScript(assetDirectory, workingDirectory)
+	destroyScript := destroyRemoteScript(assetDirectory, workingDirectory, req.RemoveVMDir)
 	if _, err := c.runWithEnv(destroyScript, env); err != nil {
 		return DestroyResult{WorkingDirectory: workingDirectory}, fmt.Errorf("destroy NICo managed-host VMs: %w", err)
 	}
-	return DestroyResult{WorkingDirectory: workingDirectory, StackRemoved: true, NetworksDetached: true, MultusRemoved: true, DaemonRemoved: true, WorkspaceRemoved: true}, nil
+	return DestroyResult{WorkingDirectory: workingDirectory, StackRemoved: true, NetworksDetached: true, MultusRemoved: true, DaemonRemoved: true, WorkspaceRemoved: req.RemoveVMDir}, nil
 }
 
-func prepareDestroyRemoteScript(workingDirectory string) string {
+func prepareDestroyRemoteScript(workingDirectory string, removeVMDir bool) string {
 	return fmt.Sprintf(`
 working_directory=%s
+remove_vm_dir=%t
 vm_binary="${working_directory}/bin/vm"
 state_directory="${working_directory}/state"
 if [ ! -x "${vm_binary}" ]; then
@@ -770,16 +772,19 @@ if [ ! -x "${vm_binary}" ]; then
     echo "workspace-local vm binary is missing while VM state remains: ${state_directory}" >&2
     exit 1
   fi
-  rm -rf -- "${working_directory}"
+  if [ "${remove_vm_dir}" = true ]; then
+    rm -rf -- "${working_directory}"
+  fi
   printf 'DANTE_NICO_VM_NOT_INSTALLED=true\n'
 fi
-`, shellQuote(workingDirectory))
+`, shellQuote(workingDirectory), removeVMDir)
 }
 
-func destroyRemoteScript(assetDirectory, workingDirectory string) string {
+func destroyRemoteScript(assetDirectory, workingDirectory string, removeVMDir bool) string {
 	return fmt.Sprintf(`
 asset_root=%s
 working_directory=%s
+remove_vm_dir=%t
 cleanup_failed=0
 if ! bash -euo pipefail -c %s; then
   echo "warning: vm user daemon is not ready; continuing task-owned cleanup" >&2
@@ -797,12 +802,14 @@ if ! bash -euo pipefail -c %s; then
   echo "warning: failed to restore DANTE-owned user lingering; continuing task-owned cleanup" >&2
   cleanup_failed=1
 fi
-if ! rm -rf -- "${working_directory}"; then
-  echo "warning: failed to remove the NICo VM working directory" >&2
-  cleanup_failed=1
+if [ "${remove_vm_dir}" = true ]; then
+  if ! rm -rf -- "${working_directory}"; then
+    echo "warning: failed to remove the NICo VM working directory" >&2
+    cleanup_failed=1
+  fi
 fi
 exit "${cleanup_failed}"
-`, shellQuote(assetDirectory), shellQuote(workingDirectory), shellQuote(validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state"))), shellQuote(uninstallVMDaemonRemoteScript(path.Join(workingDirectory, "bin", "vm"))), shellQuote(disableDANTEUserLingeringRemoteScript(workingDirectory)))
+`, shellQuote(assetDirectory), shellQuote(workingDirectory), removeVMDir, shellQuote(validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state"))), shellQuote(uninstallVMDaemonRemoteScript(path.Join(workingDirectory, "bin", "vm"))), shellQuote(disableDANTEUserLingeringRemoteScript(workingDirectory)))
 }
 
 func (c Client) Uninstall(req UninstallRequest) (UninstallResult, error) {
@@ -828,6 +835,7 @@ working_directory=%s
 runtime_uid=%s
 package_marker=%s
 allowed_packages=%s
+remove_vm_dir=%t
 sudo_cmd() {
   if [ -n "${SUDO_PASSWORD:-}" ]; then
     printf '%%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
@@ -880,12 +888,14 @@ else
   echo "no DANTE package ownership marker exists; leaving host packages unchanged"
 fi
 sudo_cmd rm -f -- /etc/apt/sources.list.d/dante-hashicorp.list /usr/share/keyrings/dante-hashicorp-archive-keyring.gpg
-sudo_cmd rm -rf -- "${working_directory}"
-`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), shellQuote(strings.Join(packages, " ")), disableDANTEUserLingeringRemoteScript(workingDirectory))
+if [ "${remove_vm_dir}" = true ]; then
+  sudo_cmd rm -rf -- "${working_directory}"
+fi
+`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), shellQuote(strings.Join(packages, " ")), req.RemoveVMDir, disableDANTEUserLingeringRemoteScript(workingDirectory))
 	if _, err := c.runWithEnv(script, map[string]string{"SUDO_PASSWORD": req.SudoPassword}); err != nil {
 		return UninstallResult{WorkingDirectory: workingDirectory, DaemonRemoved: true}, fmt.Errorf("uninstall NICo VM prerequisites: %w", err)
 	}
-	return UninstallResult{WorkingDirectory: workingDirectory, DaemonRemoved: true, PackagesRemoved: true, WorkspaceRemoved: true}, nil
+	return UninstallResult{WorkingDirectory: workingDirectory, DaemonRemoved: true, PackagesRemoved: true, WorkspaceRemoved: req.RemoveVMDir}, nil
 }
 
 func (c Client) stageAssets(workingDirectory string) (string, error) {
