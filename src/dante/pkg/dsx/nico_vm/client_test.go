@@ -76,6 +76,13 @@ func TestPackageOwnershipMarkerSurvivesWorkspaceRemoval(t *testing.T) {
 	if strings.HasPrefix(marker, workingDirectory+"/") {
 		t.Fatalf("package ownership marker would be removed with the VM workspace: %s", marker)
 	}
+	kvmMarker := kvmGroupOwnershipMarker(workingDirectory)
+	if kvmMarker != "/home/devtech1/nico/.vm.dante-kvm-group-added" {
+		t.Fatalf("kvmGroupOwnershipMarker() = %q", kvmMarker)
+	}
+	if strings.HasPrefix(kvmMarker, workingDirectory+"/") {
+		t.Fatalf("KVM group ownership marker would be removed with the VM workspace: %s", kvmMarker)
+	}
 }
 
 func TestValidateWorkingDirectory(t *testing.T) {
@@ -621,13 +628,16 @@ func TestInstallVMDaemonRemoteScriptUsesUnprivilegedUserUnit(t *testing.T) {
 		t.Fatal("daemon capability preflight does not validate setup support")
 	}
 	script := installVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm")
-	for _, required := range []string{`vm_binary='/home/devtech1/nico/vm/bin/vm'`, `"${vm_binary}" setup`, "User lingering: enabled ($(id -un))", "grep -Fqx", "systemctl --user is-active --quiet vm-daemon.service", "50-dante-kvm-affinity.conf", "CPUAffinity=", `-machine virt,accel=kvm`, `-cpu host`, `Cpus_allowed_list:`} {
+	for _, required := range []string{`vm_binary='/home/devtech1/nico/vm/bin/vm'`, `"${vm_binary}" setup`, "User lingering: enabled ($(id -un))", "grep -Fqx", "systemctl --user is-active --quiet vm-daemon.service", "50-dante-kvm-affinity.conf", "vm-daemon-kvm-launcher", "ExecStart=", "CPUAffinity=", "KillMode=process", `-machine virt,accel=kvm`, `-cpu host`, `run_with_refreshed_kvm_group`, `/usr/bin/sg`, `/usr/bin/setsid`, `candidate_arguments[1]`, `does not have effective kvm group`, `Cpus_allowed_list:`, `for (field_index = 2; field_index <= NF; field_index++)`} {
 		if !strings.Contains(script, required) {
 			t.Errorf("daemon install script is missing %q", required)
 		}
 	}
 	if strings.Contains(script, "sudo") {
 		t.Fatal("user daemon install must not use sudo")
+	}
+	if strings.Contains(script, "for (index =") {
+		t.Fatal("daemon install script must not use awk's built-in index name as a loop variable")
 	}
 }
 
@@ -668,6 +678,19 @@ shift 2
 export DANTE_TEST_CPU_SET="${cpu_set}"
 exec "$@"
 `,
+		"id": `#!/usr/bin/env bash
+case "${1:-}" in
+  -un) printf 'devtech1\n' ;;
+  -gn) printf 'devtech1\n' ;;
+  -nG) printf 'devtech1 kvm\n' ;;
+  *) exec /usr/bin/id "$@" ;;
+esac
+`,
+		"sg": `#!/usr/bin/env bash
+[ "${2:-}" = -c ] || exit 2
+[ -z "${DANTE_TEST_SG_LOG:-}" ] || printf '%s\n' "${1:-}" >> "${DANTE_TEST_SG_LOG}"
+exec bash -c "${3:-}"
+`,
 		"timeout": `#!/usr/bin/env bash
 shift 3
 exec "$@"
@@ -683,25 +706,94 @@ while IFS= read -r line; do :; done
 		}
 	}
 	configHome := filepath.Join(t.TempDir(), "config")
-	command := exec.Command("bash", "-c", remoteShellPrefix()+configureARMVMDaemonKVMAffinityRemoteScript(cpuRoot))
-	command.Env = append(os.Environ(),
-		"PATH="+commandDirectory+":"+os.Getenv("PATH"),
-		"HOME="+t.TempDir(),
-		"XDG_CONFIG_HOME="+configHome,
-		"DANTE_TEST_PROBE_LOG="+probeLog,
-	)
-	output, err := command.CombinedOutput()
-	if err != nil {
-		t.Fatalf("configure ARM KVM affinity: %v\n%s", err, output)
+	vmBinary := filepath.Join(t.TempDir(), "bin", "vm")
+	if err := os.MkdirAll(filepath.Dir(vmBinary), 0o755); err != nil {
+		t.Fatal(err)
 	}
+	if err := os.WriteFile(vmBinary, []byte("#!/usr/bin/env bash\nprintf '%s\\n' \"$*\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sgLog := filepath.Join(t.TempDir(), "sg-groups")
+	testHome := t.TempDir()
+	runConfigure := func() []byte {
+		t.Helper()
+		command := exec.Command("bash", "-c", remoteShellPrefix()+configureARMVMDaemonKVMRemoteScript(vmBinary, cpuRoot, filepath.Join(commandDirectory, "sg")))
+		command.Env = append(os.Environ(),
+			"PATH="+commandDirectory+":"+os.Getenv("PATH"),
+			"HOME="+testHome,
+			"XDG_CONFIG_HOME="+configHome,
+			"DANTE_TEST_PROBE_LOG="+probeLog,
+			"DANTE_TEST_SG_LOG="+sgLog,
+		)
+		output, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("configure ARM KVM affinity: %v\n%s", err, output)
+		}
+		return output
+	}
+	output := runConfigure()
 	dropinPath := filepath.Join(configHome, "systemd", "user", "vm-daemon.service.d", "50-dante-kvm-affinity.conf")
 	dropin, err := os.ReadFile(dropinPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantDropin := "# Managed by DANTE install-nico-vm-prereqs.\n[Service]\nCPUAffinity=2 3\n"
+	launcherPath := filepath.Join(filepath.Dir(vmBinary), "vm-daemon-kvm-launcher")
+	wantDropin := fmt.Sprintf("# Managed by DANTE install-nico-vm-prereqs.\n[Service]\nExecStart=\nExecStart=%q\nCPUAffinity=2 3\nKillMode=process\n", launcherPath)
 	if string(dropin) != wantDropin {
 		t.Fatalf("affinity drop-in = %q, want %q", dropin, wantDropin)
+	}
+	launcher, err := os.ReadFile(launcherPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, required := range []string{"Managed by DANTE install-nico-vm-prereqs for refreshed KVM group access", "runtime_primary_group", `/usr/bin/setsid "${sg_binary}" kvm`, "forward_termination", vmBinary} {
+		if !strings.Contains(string(launcher), required) {
+			t.Errorf("KVM daemon launcher is missing %q:\n%s", required, launcher)
+		}
+	}
+	launcherInfo, err := os.Stat(launcherPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if launcherInfo.Mode().Perm() != 0o755 {
+		t.Fatalf("KVM daemon launcher mode = %o, want 755", launcherInfo.Mode().Perm())
+	}
+	if err := os.WriteFile(probeLog, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runConfigure()
+	secondDropin, err := os.ReadFile(dropinPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondLauncher, err := os.ReadFile(launcherPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(secondDropin, dropin) || !bytes.Equal(secondLauncher, launcher) {
+		t.Fatal("repeated ARM KVM configuration changed the managed runtime files")
+	}
+	if err := os.WriteFile(sgLog, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	launcherCommand := exec.Command(launcherPath)
+	launcherCommand.Env = append(os.Environ(),
+		"PATH="+commandDirectory+":"+os.Getenv("PATH"),
+		"DANTE_TEST_SG_LOG="+sgLog,
+	)
+	launcherOutput, err := launcherCommand.CombinedOutput()
+	if err != nil {
+		t.Fatalf("run KVM daemon launcher: %v\n%s", err, launcherOutput)
+	}
+	if string(launcherOutput) != "daemon\n" {
+		t.Fatalf("KVM daemon launcher arguments = %q, want daemon", launcherOutput)
+	}
+	launcherGroups, err := os.ReadFile(sgLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(launcherGroups) != "kvm\ndevtech1\n" {
+		t.Fatalf("KVM daemon launcher group transitions = %q, want kvm then primary group", launcherGroups)
 	}
 	probes, err := os.ReadFile(probeLog)
 	if err != nil {
@@ -734,6 +826,25 @@ func TestConfigureHostPolicyAppliesACLAfterUdevSettles(t *testing.T) {
 	if triggerIndex < 0 || settleIndex < triggerIndex || aclIndex < settleIndex {
 		t.Fatalf("host policy must apply the runtime-user ACL after the udev change event settles:\n%s", script)
 	}
+	for _, required := range []string{`.vm.dante-kvm-group-added`, `usermod -a -G kvm "${runtime_user}"`, `DANTE_NICO_VM_KVM_GROUP_USER`, `runtime_user_id must match the SSH user`} {
+		if !strings.Contains(script, required) {
+			t.Errorf("host policy is missing KVM group ownership behavior %q", required)
+		}
+	}
+}
+
+func TestRemoveDANTEKVMGroupAccessOnlyRemovesOwnedMembership(t *testing.T) {
+	script := removeDANTEKVMGroupAccessRemoteScript("/home/devtech1/nico/vm")
+	for _, required := range []string{`kvm_group_marker='/home/devtech1/nico/.vm.dante-kvm-group-added'`, `DANTE_NICO_VM_KVM_GROUP_USER=${runtime_user}:${runtime_uid}`, `sudo_cmd gpasswd -d "${runtime_user}" kvm`, `rm -f -- "${kvm_group_marker}"`} {
+		if !strings.Contains(script, required) {
+			t.Errorf("KVM group cleanup is missing %q", required)
+		}
+	}
+	markerCheck := strings.Index(script, `DANTE_NICO_VM_KVM_GROUP_USER=${runtime_user}:${runtime_uid}`)
+	removeIndex := strings.Index(script, `sudo_cmd gpasswd -d "${runtime_user}" kvm`)
+	if markerCheck < 0 || removeIndex < markerCheck {
+		t.Fatalf("KVM group cleanup does not validate ownership before membership removal:\n%s", script)
+	}
 }
 
 func TestValidateVMDaemonReadyRemoteScriptUsesDaemonAPI(t *testing.T) {
@@ -765,7 +876,7 @@ func TestUserLingeringRemoteScriptsTrackDANTEOwnership(t *testing.T) {
 
 func TestUninstallVMDaemonRemoteScriptRequiresBinaryForInstalledUnit(t *testing.T) {
 	script := uninstallVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm")
-	for _, required := range []string{"XDG_CONFIG_HOME", "vm-daemon.service", `test -x "${vm_binary}"`, `"${vm_binary}" setup --uninstall`, "systemctl --user is-active --quiet vm-daemon.service", "50-dante-kvm-affinity.conf", "Managed by DANTE install-nico-vm-prereqs", `rm -f -- "${affinity_dropin}"`} {
+	for _, required := range []string{"XDG_CONFIG_HOME", "vm-daemon.service", `test -x "${vm_binary}"`, `"${vm_binary}" setup --uninstall`, "systemctl --user is-active --quiet vm-daemon.service", "50-dante-kvm-affinity.conf", "vm-daemon-kvm-launcher", "Managed by DANTE install-nico-vm-prereqs", `rm -f -- "${affinity_dropin}"`, `rm -f -- "${launcher_path}"`} {
 		if !strings.Contains(script, required) {
 			t.Errorf("daemon uninstall script is missing %q", required)
 		}
@@ -782,7 +893,9 @@ func TestVMDaemonRemoteScriptsAreValidBash(t *testing.T) {
 	for name, script := range map[string]string{
 		"validate-setup":     validateVMDaemonSetupRemoteScript("/home/devtech1/nico/vm/bin/vm"),
 		"validate-ready":     validateVMDaemonReadyRemoteScript("/home/devtech1/nico/vm/bin/vm", "/home/devtech1/nico/vm/state"),
-		"configure-affinity": configureARMVMDaemonKVMAffinityRemoteScript("/sys/devices/system/cpu"),
+		"configure-policy":   configureHostPolicyRemoteScript("/home/devtech1/nico/vm/bin/vm", 1000),
+		"configure-affinity": configureARMVMDaemonKVMRemoteScript("/home/devtech1/nico/vm/bin/vm", "/sys/devices/system/cpu", "/usr/bin/sg"),
+		"remove-kvm-group":   "runtime_uid=1000\nsudo_cmd() { :; }\n" + removeDANTEKVMGroupAccessRemoteScript("/home/devtech1/nico/vm"),
 		"enable-lingering":   enableUserLingeringRemoteScript("/home/devtech1/nico/vm"),
 		"configure-binfmt":   crossArchitectureBinfmtRemoteScript(true),
 		"install":            installVMDaemonRemoteScript("/home/devtech1/nico/vm/bin/vm"),

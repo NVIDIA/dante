@@ -63,25 +63,42 @@ The task also installs DANTE-owned AppArmor and udev rules for the exact
 workspace-local executable, grants the selected non-root user access to KVM
 and vhost-vsock, and enables systemd user lingering for the SSH user before
 running `vm setup` without sudo to install and start the per-user
-`vm-daemon.service`. On ARM64 hosts, DANTE first launches a paused, diskless
-one-vCPU KVM probe on every online CPU available to the SSH user. Successful
-cores are grouped by their ARM MIDR, and DANTE selects the largest homogeneous
-group, using the group's total CPU capacity as the tie-breaker. It then writes
-the selected CPUs to the DANTE-owned
+`vm-daemon.service`. On ARM64 hosts, `runtime_user_id` must identify that SSH
+user. DANTE ensures the account is a member of the `kvm` group, recording an
+ownership marker only when it adds the membership. This group-based access is
+stable across KVM device-change events, unlike a device ACL that udev may
+briefly replace while QEMU performs consecutive host-CPU probes.
+
+On ARM64 hosts, DANTE first launches a paused, diskless one-vCPU KVM probe on
+every online CPU available to the SSH user. Both these probes and the daemon
+launcher refresh the process group list from the host account database while
+retaining the user's normal primary group. This lets an existing
+`systemd --user` manager acquire newly configured `kvm` membership without a
+logout or reboot. Successful cores are grouped by their ARM MIDR, and DANTE
+selects the largest homogeneous group, using the group's total CPU capacity as
+the tie-breaker. It then writes the selected CPUs to the DANTE-owned
 `vm-daemon.service.d/50-dante-kvm-affinity.conf` drop-in as `CPUAffinity=`.
 This keeps the daemon and newly launched QEMU children on one compatible ARM
-CPU class while preserving all usable cores in that class. The selected group
-is also probed together before the daemon starts, and the live daemon affinity
-is verified afterward. Failure on every allowed core or failure of the selected
-group stops the task; the affinity preflight never treats TCG as a successful
-native ARM KVM result.
+CPU class while preserving all usable cores in that class. The same drop-in
+starts the service through the managed `vm-daemon-kvm-launcher` and uses
+`KillMode=process`. The launcher supervises the nested group-refresh processes
+and forwards service termination to their process group; daemonized QEMU guests
+retain the existing behavior of surviving a daemon restart. The selected group
+is also probed together before the daemon starts. After startup, DANTE locates
+the actual `vm daemon` descendant and verifies its CPU affinity, restored
+primary group, and effective `kvm` supplementary group. Failure on every
+allowed core, failure of the selected group, or a daemon runtime mismatch stops
+the task; the affinity preflight never treats TCG as a successful native ARM
+KVM result.
 
 The task prints the setup output and requires the exact
 confirmation `User lingering: enabled (<username>)`, then verifies that the
 daemon is active before finishing with `vm doctor`. A failed lingering,
 KVM affinity, daemon, or doctor check fails the task. The DANTE-owned affinity
-drop-in is removed by `uninstall-nico-vm-prereqs` after `vm setup --uninstall`
-removes the managed base unit.
+drop-in and launcher are removed by `uninstall-nico-vm-prereqs` after
+`vm setup --uninstall` removes the managed base unit. If DANTE added the SSH
+user to `kvm`, uninstall also removes that membership; pre-existing membership
+is preserved.
 Packer, OVMF and AAVMF firmware, the compatible iPXE virtio ROM, QEMU's
 AArch64 system emulator, and the AArch64 cross compiler are required because
 VM and PXE builds are mandatory.
