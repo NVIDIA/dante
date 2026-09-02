@@ -158,6 +158,7 @@ tasks:
     manage: true
     environment:
       NICO_SKIP_DPF: "true"
+      NICO_SKIP_RMS: "true"
       VAULT_STATUS_RETRIES: "120"
       VAULT_STATUS_SLEEP_SECONDS: "5"
       VAULT_UNSEAL_ROUNDS: "10"

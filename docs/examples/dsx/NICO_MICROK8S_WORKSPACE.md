@@ -219,6 +219,12 @@ offline environment, pass `--git-sha COMMIT_SHA`. Alternatively, omit
 `--repository` and `--revision` to generate a template, then replace every
 `REPLACE_WITH_...` value before running a standard workflow.
 
+The generated Spark lab workflows explicitly set `NICO_SKIP_DPF: "true"` and
+`NICO_SKIP_RMS: "true"` in the prerequisite task. These environments do not
+provide the DPF control-plane or RMS image, registry credentials, and rack
+management inputs that upstream NICo now installs by default. Remove an opt-out
+only after supplying and validating the corresponding integration inputs.
+
 The canonical destroy path is a clean-room reset for NICo. It removes the
 VM stack, exported VM networks, NICo-specific Multus attachments and host prerequisites,
 authoritative and generated source trees, Docker image tags below the configured

@@ -260,6 +260,11 @@ target host itself.
    control-plane inputs. Upstream NICo installs the DPF stack by default unless
    this is set explicitly.
 
+   Keep `deploy-nico-prerequisites.environment.NICO_SKIP_RMS: "true"` in the
+   deploy-only and combined workflows when the target environment has no RMS
+   image, registry credentials, or rack-management inputs. Upstream NICo
+   installs RMS by default unless this is set explicitly.
+
    Keep `global.block_on_exit: always` and
    `global.visualizer.enabled: true` in all three workflows. Docker run examples
    must publish the configured port as

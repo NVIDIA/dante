@@ -16,6 +16,7 @@ from generate_workspace import (
     resolve_git_sha,
     resolve_ssh_key_path,
     validate_core_image_contract,
+    validate_prerequisite_opt_outs,
     validate_repeat_deployment_contract,
     validate_vm_lifecycle,
     workspace_display_name,
@@ -459,6 +460,15 @@ class GenerateWorkspaceTest(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "missing canonical NICo Core image settings"):
             validate_core_image_contract(name, source, "nico-host-1")
+
+    def test_rejects_missing_rms_opt_out(self) -> None:
+        repo_root = Path(__file__).resolve().parents[5]
+        name = "dante-deploy-nico-microk8s.yaml"
+        source = (repo_root / "docs/examples/dsx" / name).read_text()
+        source = source.replace('      NICO_SKIP_RMS: "true"\n', "", 1)
+
+        with self.assertRaisesRegex(ValueError, "missing prerequisite opt-outs"):
+            validate_prerequisite_opt_outs(name, source)
 
 
 if __name__ == "__main__":

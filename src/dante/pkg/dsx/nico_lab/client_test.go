@@ -608,6 +608,55 @@ func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 	}
 }
 
+func TestPrepareLabConfigScriptAllowsRemovedLegacyFlowVaultAddress(t *testing.T) {
+	req := LabConfigRequest{
+		ReplaceExisting:      true,
+		MetalLBInternalRange: "192.168.49.200-192.168.49.220",
+		MetalLBExternalRange: "192.168.49.221-192.168.49.230",
+		SchedulableNodes:     1,
+		PostgresReplicas:     1,
+		VaultReplicas:        1,
+	}
+	script := buildPrepareLabConfigScript(
+		req,
+		"/srv/nico/infra-controller",
+		"/srv/nico/infra-controller-dante-lab",
+		"nico-spark1-lab",
+	)
+
+	start := strings.Index(script, "absolute_dns_replacements = {")
+	assert.Assert(t, start >= 0)
+	loopMarker := "for relative, replacements in absolute_dns_replacements.items():"
+	loopOffset := strings.Index(script[start:], loopMarker)
+	assert.Assert(t, loopOffset >= 0)
+	endMarker := "    path.write_text(content)\n"
+	endOffset := strings.Index(script[start+loopOffset:], endMarker)
+	assert.Assert(t, endOffset >= 0)
+
+	definitions := script[start : start+loopOffset]
+	rewriteLoop := script[start+loopOffset : start+loopOffset+endOffset+len(endMarker)]
+	root := t.TempDir()
+	python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" + definitions + `
+for relative, replacements in absolute_dns_replacements.items():
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    values = list(replacements)
+    if relative == 'helm/charts/nico-flow/values.yaml':
+        values.remove('address: https://vault.vault:8200')
+    path.write_text('\n'.join(values))
+` + rewriteLoop
+	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+	assert.NilError(t, err, string(output))
+
+	flowValues, err := os.ReadFile(filepath.Join(root, "helm/charts/nico-flow/values.yaml"))
+	assert.NilError(t, err)
+	assert.Assert(t, !strings.Contains(string(flowValues), "address: https://vault.vault"))
+	assert.Assert(t, strings.Contains(
+		string(flowValues),
+		"host: nico-pg-cluster.postgres.svc.cluster.local.",
+	))
+}
+
 func TestBuildImagesRejectsUnsupportedTarget(t *testing.T) {
 	_, err := NewClient().BuildImages(BuildImagesRequest{Target: "bootstrap"})
 	assert.ErrorContains(t, err, "images or images-all")

@@ -355,6 +355,23 @@ def validate_core_image_contract(name: str, rendered: str, target_host: str) -> 
         )
 
 
+def validate_prerequisite_opt_outs(name: str, rendered: str) -> None:
+    """Require explicit opt-outs for unsupported default prerequisite stacks."""
+    if "  deploy-nico-prerequisites:\n" not in rendered:
+        return
+
+    required_settings = (
+        '      NICO_SKIP_DPF: "true"\n',
+        '      NICO_SKIP_RMS: "true"\n',
+    )
+    missing = [setting.strip() for setting in required_settings if setting not in rendered]
+    if missing:
+        raise ValueError(
+            f"canonical workflow {name} is missing prerequisite opt-outs: "
+            + ", ".join(missing)
+        )
+
+
 def named_workflow_body(rendered: str, workflow_name: str) -> str:
     match = re.search(
         rf"(?ms)^  {re.escape(workflow_name)}:\n(?P<body>.*?)(?=^  [a-z0-9][^:\n]*:\n|\Z)",
@@ -582,6 +599,7 @@ def generate_workspace(
                     + ", ".join(missing_analysis_settings)
                 )
         validate_core_image_contract(name, rendered, target_host)
+        validate_prerequisite_opt_outs(name, rendered)
         validate_repeat_deployment_contract(name, rendered, target_host)
         # The canonical ordering is asserted before anything is removed, so a
         # reduced graph is always derived from a template that was itself intact.
