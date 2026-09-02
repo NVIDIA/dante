@@ -13,9 +13,12 @@ Before optionally deleting the workspace, it delegates safe,
 idempotent removal of the per-user daemon to the workspace-local
 `vm setup --uninstall` command. It also removes the HashiCorp apt source, the
 DANTE-owned AppArmor and udev policy for the selected UID, current device ACLs,
-and, when `remove_vm_dir` is true, the configured working directory. If the workspace has a
-valid DANTE user-lingering ownership marker, the task disables lingering and
-removes the marker; pre-existing operator-managed lingering remains enabled.
+AArch64 daemon CPU-affinity drop-in and group-refresh launcher, and, when
+`remove_vm_dir` is true, the configured working directory. If DANTE added the
+runtime account to the `kvm` group, the task removes that membership using its
+ownership marker; pre-existing `kvm` membership is preserved. If the workspace
+has a valid DANTE user-lingering ownership marker, the task disables lingering
+and removes the marker; pre-existing operator-managed lingering remains enabled.
 A successful `destroy-nico-vms` normally performs the daemon and lingering
 cleanup first. Both tasks retain the VM directory by default so cached images
 survive a complete deploy-and-destroy workflow.
