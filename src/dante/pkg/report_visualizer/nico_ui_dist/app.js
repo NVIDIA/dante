@@ -55,6 +55,7 @@
     providerViewer: "PROVIDER_VIEWER",
     tenantAdmin: "TENANT_ADMIN"
   });
+  const vpcRoutingProfiles = Object.freeze(["internal", "external", "privileged-internal"]);
 
   function asStringArray(value) {
     if (Array.isArray(value)) return value.flatMap(asStringArray);
@@ -173,6 +174,7 @@
   const relatedMachineGenerations = new Map();
   const resourceDetailStates = new Map();
   const resourceDetailGenerations = new Map();
+  const canonicalDetailKinds = new Set(["tenant", "allocation", "instanceType", "instance", "vpc", "subnet", "vpcPrefix", "infinibandPartition", "nvLinkLogicalPartition"]);
   const providerPollGenerations = new Map();
   const associationPollGenerations = new Map();
   let convergenceGeneration = 0;
@@ -202,7 +204,7 @@
   };
 
   const operatorContext = () => deriveOperatorContext(data, runtime, state.operatorPerspective);
-  const tenantScopedCollections = new Set(["sites", "racks", "taskRuns", "activity", "tenantAccounts", "allocations", "ipBlocks", "instances", "instanceTypes", "vpcs", "subnets", "machines", "repairs", "operatingSystems", "sshKeyGroups"]);
+  const tenantScopedCollections = new Set(["sites", "racks", "taskRuns", "activity", "tenantAccounts", "allocations", "ipBlocks", "networkSecurityGroups", "instances", "instanceTypes", "vpcs", "subnets", "vpcPrefixes", "infinibandPartitions", "nvLinkLogicalPartitions", "machines", "repairs", "operatingSystems", "sshKeyGroups"]);
   const tenantRelatedSiteIds = (tenantId) => {
     const accounts = (data.tenantAccounts || []).filter((account) => account.tenantId === tenantId);
     const defaultTargetedSites = (data.sites || []).filter((site) => accounts.some((account) => account.status === "Ready"
@@ -215,7 +217,8 @@
       ...(data.allocations || []).filter((allocation) => allocation.tenantId === tenantId).map((allocation) => allocation.siteId),
       ...(data.instances || []).filter((instance) => instance.tenantId === tenantId).map((instance) => instance.siteId),
       ...(data.vpcs || []).filter((vpc) => vpc.tenantId === tenantId).map((vpc) => vpc.siteId),
-      ...(data.machines || []).filter((machine) => machine.tenantId === tenantId).map((machine) => machine.siteId)
+      ...(data.machines || []).filter((machine) => machine.tenantId === tenantId).map((machine) => machine.siteId),
+      ...(data.sites || []).filter((site) => site.tenantAssociated === true).map((site) => site.id)
     ].filter(Boolean));
   };
   const tenantRelatedInstanceTypeIds = (tenantId) => new Set([
@@ -230,7 +233,7 @@
     if (!tenantScopedCollections.has(collection)) return true;
     const dualRole = context.availablePerspectives.includes("provider") && context.availablePerspectives.includes("tenant");
     if (context.activePerspective === "provider") {
-      if (["instances", "vpcs", "subnets", "sshKeyGroups"].includes(collection)) return false;
+      if (["instances", "vpcs", "subnets", "vpcPrefixes", "infinibandPartitions", "nvLinkLogicalPartitions", "sshKeyGroups"].includes(collection)) return false;
       if (!dualRole) return true;
       const providerId = context.currentProviderId;
       if (!providerId) return false;
@@ -259,11 +262,15 @@
     if (collection === "tenantAccounts") {
       return item.tenantId === tenantId || (context.currentTenantOrg && item.tenantOrg === context.currentTenantOrg);
     }
-    if (["allocations", "instances", "vpcs"].includes(collection)) return item.tenantId === tenantId;
+    if (["allocations", "networkSecurityGroups", "instances", "vpcs", "infinibandPartitions", "nvLinkLogicalPartitions"].includes(collection)) return item.tenantId === tenantId;
     if (collection === "ipBlocks") return item.tenantId === tenantId;
     if (collection === "subnets") {
       const vpc = (data.vpcs || []).find((candidate) => candidate.id === item.vpcId);
       return vpc?.tenantId === tenantId;
+    }
+    if (collection === "vpcPrefixes") {
+      const vpc = (data.vpcs || []).find((candidate) => candidate.id === item.vpcId);
+      return item.tenantId ? item.tenantId === tenantId : vpc?.tenantId === tenantId;
     }
     if (collection === "sites") return !dualRole || tenantRelatedSiteIds(tenantId).has(item.id);
     if (["racks", "taskRuns", "activity"].includes(collection)) return !dualRole;
@@ -313,7 +320,17 @@
       }
     };
   };
-  const collectionResourceKind = { tenantAccounts: "tenant", allocations: "allocation", instanceTypes: "instanceType", instances: "instance" };
+  const collectionResourceKind = {
+    tenantAccounts: "tenant",
+    allocations: "allocation",
+    instanceTypes: "instanceType",
+    instances: "instance",
+    vpcs: "vpc",
+    subnets: "subnet",
+    vpcPrefixes: "vpcPrefix",
+    infinibandPartitions: "infinibandPartition",
+    nvLinkLogicalPartitions: "nvLinkLogicalPartition"
+  };
   const visibleItems = (collection) => (data[collection] || [])
     .filter((item) => !resourceDeletionTombstones.has(resourceDetailKey(collectionResourceKind[collection], item.id)))
     .filter((item) => belongsToCurrentTenant(collection, item))
@@ -332,6 +349,8 @@
   };
   const instanceTypeName = (id) => id ? byId("instanceTypes", id)?.name || id : "Unassigned";
   const vpcName = (id) => id ? byId("vpcs", id)?.name || id : "—";
+  const infinibandPartitionName = (id) => id ? byId("infinibandPartitions", id)?.name || id : "—";
+  const nvLinkPartitionName = (id) => id ? byId("nvLinkLogicalPartitions", id)?.name || id : "—";
   const osName = (id) => id ? byId("operatingSystems", id)?.name || id : "No managed OS";
   const icon = (id, className = "icon icon-sm") => `<svg class="${className}" aria-hidden="true"><use href="#${id}"/></svg>`;
   const activeSite = () => state.activeSiteId === allSitesScope ? unavailableSite : byId("sites", state.activeSiteId) || unavailableSite;
@@ -356,7 +375,12 @@
       allocation: "allocations",
       instanceType: "instanceTypes",
       machineAssociation: "instanceTypes",
-      instance: "instances"
+      instance: "instances",
+      vpc: "vpcs",
+      subnet: "subnets",
+      vpcPrefix: "vpcPrefixes",
+      infinibandPartition: "infinibandPartitions",
+      nvLinkLogicalPartition: "nvLinkLogicalPartitions"
     };
     const itemRequired = action !== "read" && (action !== "create" || resource === "machineAssociation");
     if (itemRequired && (!item?.id || byId(resourceCollections[resource], item.id)?.id !== item.id)) return false;
@@ -365,7 +389,12 @@
         tenantAccount: "tenant",
         allocation: "allocation",
         instanceType: "instanceType",
-        machineAssociation: "instanceType"
+        machineAssociation: "instanceType",
+        vpc: "vpc",
+        subnet: "subnet",
+        vpcPrefix: "vpcPrefix",
+        infinibandPartition: "infinibandPartition",
+        nvLinkLogicalPartition: "nvLinkLogicalPartition"
       };
       const providerKind = providerKinds[resource];
       const providerBusy = providerKind && providerPollGenerations.has(resourceDetailKey(providerKind, item.id));
@@ -405,6 +434,31 @@
       return context.activePerspective === "tenant" && context.tenantAdmin
         && (action === "create" || (belongsToCurrentTenant("instances", item)
           && !hasStatus(item.status, ["terminating", "terminated"])));
+    }
+    const tenantCollections = {
+      vpc: "vpcs",
+      subnet: "subnets",
+      vpcPrefix: "vpcPrefixes",
+      infinibandPartition: "infinibandPartitions",
+      nvLinkLogicalPartition: "nvLinkLogicalPartitions"
+    };
+    if (tenantCollections[resource]) {
+      if (context.activePerspective !== "tenant" || !context.tenantAdmin) return false;
+      if (action === "create") {
+        if (["vpc", "infinibandPartition"].includes(resource)) return tenantAllocationSiteOptions().length > 0;
+        if (resource === "nvLinkLogicalPartition") {
+          return tenantAssociatedSiteOptions().some((option) => byId("sites", option.value)?.capabilities?.nvLinkPartition === true);
+        }
+        return true;
+      }
+      if (!item || !belongsToCurrentTenant(tenantCollections[resource], item)) return false;
+      if (action === "delete") return !hasStatus(item.status, ["deleting"]);
+      if (action === "convert" && resource === "vpc") {
+        return tenantAssociatedSiteIds().has(item.siteId) && hasStatus(item.status, ["ready", "error"]);
+      }
+      if (action === "update" && ["vpc", "infinibandPartition"].includes(resource)
+        && !tenantAllocationSiteIds().has(item.siteId)) return false;
+      return hasStatus(item.status, ["ready", "error"]);
     }
     return false;
   };
@@ -449,6 +503,14 @@
     if (kind === "instance" && collectionComplete("instances")) {
       const apiTotal = data.tenantStats?.instance?.total;
       if (apiTotal !== null && apiTotal !== undefined && Number(apiTotal) !== visibleItems("instances").length) return false;
+    }
+    if (kind === "vpc" && collectionComplete("vpcs")) {
+      const apiTotal = data.tenantStats?.vpc?.total;
+      if (apiTotal !== null && apiTotal !== undefined && Number(apiTotal) !== visibleItems("vpcs").length) return false;
+    }
+    if (kind === "subnet" && collectionComplete("subnets")) {
+      const apiTotal = data.tenantStats?.subnet?.total;
+      if (apiTotal !== null && apiTotal !== undefined && Number(apiTotal) !== visibleItems("subnets").length) return false;
     }
     if (kind === "tenant" && operatorContext().activePerspective === "tenant" && collectionComplete("tenantAccounts")) {
       const apiTotal = data.tenantStats?.tenantAccount?.total;
@@ -558,8 +620,12 @@
     tenantAccounts: "Tenant accounts",
     allocations: "Allocations",
     ipBlocks: "IP blocks",
+    networkSecurityGroups: "Network security groups",
     vpcs: "VPCs",
     subnets: "Subnets",
+    vpcPrefixes: "VPC prefixes",
+    infinibandPartitions: "InfiniBand partitions",
+    nvLinkLogicalPartitions: "NVLink logical partitions",
     instanceTypes: "Instance types",
     instances: "Instances",
     operatingSystems: "Operating systems",
@@ -1088,21 +1154,63 @@
   function renderNetwork() {
     const vpcs = scoped("vpcs");
     const siteSubnets = scoped("subnets");
+    const siteVpcPrefixes = scoped("vpcPrefixes");
+    const infinibandPartitions = scoped("infinibandPartitions");
+    const nvLinkPartitions = scoped("nvLinkLogicalPartitions");
     const siteInstances = scoped("instances");
     const vpcCollection = displayState("vpcs", vpcs.length);
     const subnetCollection = displayState("subnets", siteSubnets.length);
+    const vpcPrefixCollection = displayState("vpcPrefixes", siteVpcPrefixes.length);
+    const infinibandCollection = displayState("infinibandPartitions", infinibandPartitions.length);
+    const nvLinkCollection = displayState("nvLinkLogicalPartitions", nvLinkPartitions.length);
     const vpcCards = vpcs.map((vpc) => {
       const subnets = siteSubnets.filter((subnet) => subnet.vpcId === vpc.id);
-      const instances = siteInstances.filter((instance) => instance.vpcId === vpc.id);
-      return `<button class="resource-card" ${detailAttributes("vpc", vpc.id)}><div class="resource-card-top"><h2>${escapeHTML(vpc.name)}</h2>${statusBadge(vpc.status)}</div><p>${escapeHTML(tenantName(vpc.tenantId))} · ${escapeHTML(vpc.routingProfile)} routing</p><div class="summary-list"><div class="summary-row"><span>Subnets</span><strong>${displayCount("subnets", subnets.length)}</strong></div><div class="summary-row"><span>Instances</span><strong>${displayCount("instances", instances.length)}</strong></div><div class="summary-row"><span>NVLink partition</span><strong>${vpc.nvLinkLogicalPartitionId ? "Attached" : "None"}</strong></div></div></button>`;
+      const prefixes = siteVpcPrefixes.filter((prefix) => prefix.vpcId === vpc.id);
+      const instances = siteInstances.filter((instance) => instance.vpcId === vpc.id || (instance.secondaryVpcIds || []).includes(vpc.id));
+      const virtualization = vpc.networkVirtualizationType || "Site default";
+      return `<button class="resource-card" ${detailAttributes("vpc", vpc.id)}><div class="resource-card-top"><h2>${escapeHTML(vpc.name)}</h2>${statusBadge(vpc.status)}</div><p>${escapeHTML(tenantName(vpc.tenantId))} · ${escapeHTML(virtualization)}</p><div class="summary-list"><div class="summary-row"><span>Address spaces</span><strong>${subnets.length + prefixes.length}</strong></div><div class="summary-row"><span>Instances</span><strong>${displayCount("instances", instances.length)}</strong></div><div class="summary-row"><span>NVLink default</span><strong>${escapeHTML(vpc.nvLinkLogicalPartitionId ? nvLinkPartitionName(vpc.nvLinkLogicalPartitionId) : "None")}</strong></div></div></button>`;
     }).join("");
-    const subnetRows = siteSubnets.map((subnet) => ({ attrs: detailAttributes("subnet", subnet.id), cells: [resourceTitle(subnet.name, subnet.id), escapeHTML(vpcName(subnet.vpcId)), `<span class="mono">${escapeHTML(subnet.prefix)}</span>`, statusBadge(subnet.status), displayCount("instances", siteInstances.filter((instance) => instance.interfaces.some((iface) => iface.subnetId === subnet.id)).length)] }));
-    return `${pageHeader("Network", "Build tenant connectivity from allocated IP space through VPCs, prefixes, interfaces, security, and managed fabrics.", "Create VPC")}
-      <div class="resource-grid" style="margin-bottom:18px">${vpcCards || `<div class="empty-state">${emptyCollectionMessage("vpcs", "The API returned no VPC records for this site.", "VPC inventory is unavailable for this site.")}</div>`}</div>
+    const addressRows = [
+      ...siteSubnets.map((subnet) => ({
+        attrs: detailAttributes("subnet", subnet.id),
+        cells: [resourceTitle(subnet.name, subnet.id), "Subnet", escapeHTML(vpcName(subnet.vpcId)), `<span class="mono">${escapeHTML(subnet.prefix)}</span>`, statusBadge(subnet.status), displayCount("instances", siteInstances.filter((instance) => instance.interfaces.some((iface) => iface.subnetId === subnet.id)).length)]
+      })),
+      ...siteVpcPrefixes.map((prefix) => ({
+        attrs: detailAttributes("vpcPrefix", prefix.id),
+        cells: [resourceTitle(prefix.name, prefix.id), "FNN prefix", escapeHTML(vpcName(prefix.vpcId)), `<span class="mono">${escapeHTML(prefix.prefix)}</span>`, statusBadge(prefix.status), displayCount("instances", siteInstances.filter((instance) => instance.interfaces.some((iface) => iface.vpcPrefixId === prefix.id)).length)]
+      }))
+    ];
+    const addressUnavailable = subnetCollection.state === "unavailable" && vpcPrefixCollection.state === "unavailable";
+    const addressSummary = `${subnetCollection.label} subnets · ${vpcPrefixCollection.label} FNN prefixes`;
+    const addressAction = canMutate("subnet", "create")
+      ? workflowButton("Create address space", "create-address-space", { className: "text-link" }) : "";
+    const infinibandRows = infinibandPartitions.map((partition) => ({
+      attrs: detailAttributes("infinibandPartition", partition.id),
+      cells: [resourceTitle(partition.name, partition.id), statusBadge(partition.status), escapeHTML(tenantName(partition.tenantId)), partition.interfaceCount ?? "Not returned", partition.instanceCount ?? "Not returned", `<span class="mono">${escapeHTML(partition.partitionKey || "Not assigned")}</span>`]
+    }));
+    const nvLinkRows = nvLinkPartitions.map((partition) => {
+      const apiStats = partition.nvLinkLogicalPartitionStats || partition.stats;
+      return {
+        attrs: detailAttributes("nvLinkLogicalPartition", partition.id),
+        cells: [resourceTitle(partition.name, partition.id), statusBadge(partition.status), escapeHTML(tenantName(partition.tenantId)), apiStats?.totalGpus ?? partition.totalGpus ?? "Not returned", apiStats?.totalDistinctInstances ?? partition.totalDistinctInstances ?? partition.instanceCount ?? "Not returned", partition.vpcCount ?? "Not returned", partition.relatedNVLinkDomainIds?.length ? partition.relatedNVLinkDomainIds.map((domain) => `<span class="mono">${escapeHTML(domain)}</span>`).join("<br/>") : "Not returned"]
+      };
+    });
+    const infinibandAction = canMutate("infinibandPartition", "create")
+      ? workflowButton("Create InfiniBand partition", "create-infiniband-partition", { className: "text-link" }) : "";
+    const nvLinkAction = canMutate("nvLinkLogicalPartition", "create")
+      ? workflowButton("Create NVLink partition", "create-nvlink-logical-partition", { className: "text-link" }) : "";
+    const createVpcAllowed = canMutate("vpc", "create");
+    return `${pageHeader("Network", "Build tenant connectivity from allocated IP space through VPCs, prefixes, interfaces, security, and managed fabrics.", createVpcAllowed ? "Create VPC" : "", "i-plus", createVpcAllowed ? "create-vpc" : "")}
+      <div data-testid="vpc-total" data-total="${vpcs.length}" class="resource-grid" style="margin-bottom:18px">${vpcCards || `<div class="empty-state">${emptyCollectionMessage("vpcs", "The API returned no VPC records for this site.", "VPC inventory is unavailable for this site.")}</div>`}</div>
       <div class="content-grid">
-        ${panel("Subnets and prefixes", subnetCollection.state === "partial" ? `${subnetCollection.label} records returned · partial collection` : "VPC-scoped address space", table(["Subnet", "VPC", "Prefix", "State", "Instances"], subnetRows, "Subnets and prefixes", emptyCollectionMessage("subnets", "The API returned no subnet records for this site.", "Subnet inventory is unavailable for this site.")), `<button class="text-link" data-demo-action="Create subnet">Create subnet</button>`)}
-        ${panel("Network inventory", "Selected site", `<div class="panel-body summary-list" style="margin-top:0"><div class="summary-row"><span>VPCs returned</span><strong>${vpcCollection.label}</strong></div><div class="summary-row"><span>Subnets returned</span><strong>${subnetCollection.label}</strong></div><div class="summary-row"><span>Attached instances</span><strong>${displayCount("instances", siteInstances.filter((instance) => instance.vpcId).length)}</strong></div><div class="summary-row"><span>NVLink partitions referenced</span><strong>${displayCount("vpcs", vpcs.filter((vpc) => vpc.nvLinkLogicalPartitionId).length)}</strong></div><div class="summary-row"><span>Security groups referenced</span><strong>${displayCount("vpcs", vpcs.filter((vpc) => vpc.networkSecurityGroupId).length)}</strong></div></div>`)}
-      </div>`;
+        ${panel("Address spaces", addressUnavailable ? "Collections unavailable" : addressSummary, `<div data-testid="address-space-total" data-total="${addressRows.length}">${table(["Address space", "Kind", "VPC", "Prefix", "State", "Instances"], addressRows, "Address spaces", addressUnavailable ? "Subnet and VPC-prefix inventory is unavailable for this site." : "The API returned no subnet or VPC-prefix records for this site.")}</div>`, addressAction)}
+        ${panel("Topology validation", "Checked again by NICo on submission", `<div class="panel-body summary-list" style="margin-top:0"><div class="summary-row"><span>VPCs returned</span><strong>${vpcCollection.label}</strong></div><div class="summary-row"><span>Classic subnets</span><strong>${subnetCollection.label}</strong></div><div class="summary-row"><span>FNN prefixes</span><strong>${vpcPrefixCollection.label}</strong></div><div class="summary-row"><span>Attached instances</span><strong>${displayCount("instances", siteInstances.filter((instance) => instance.vpcId).length)}</strong></div><div class="summary-row"><span>Validation source</span><strong>Loaded topology + NICo API</strong></div></div>`)}
+      </div>
+      <div class="content-grid" style="margin-top:18px">
+        ${panel("InfiniBand partitions", collectionSummary(infinibandCollection), `<div data-testid="infiniband-partition-total" data-total="${infinibandPartitions.length}">${table(["Partition", "State", "Tenant", "Interfaces", "Instances", "Partition key"], infinibandRows, "InfiniBand partitions", emptyCollectionMessage("infinibandPartitions", "The API returned no InfiniBand partitions for this site.", "InfiniBand partition inventory is unavailable for this site."))}</div>`, infinibandAction)}
+        ${panel("NVLink logical partitions", collectionSummary(nvLinkCollection), `<div data-testid="nvlink-partition-total" data-total="${nvLinkPartitions.length}">${table(["Partition", "State", "Tenant", "GPUs", "Instances", "VPC defaults", "Observed domains"], nvLinkRows, "NVLink logical partitions", emptyCollectionMessage("nvLinkLogicalPartitions", "The API returned no NVLink logical partitions for this site.", "NVLink logical partition inventory is unavailable for this site."))}</div>`, nvLinkAction)}
+      </div>
+      <div class="notice"><strong>Lifecycle tracking:</strong> these NICo mutations do not return Task IDs. The UI polls each canonical resource until <span class="mono">Ready</span>, <span class="mono">Error</span>, or deletion is confirmed by <span class="mono">404</span>.</div>`;
   }
 
   function renderOperations() {
@@ -1541,6 +1649,31 @@
           machines: operatorContext().activePerspective === "tenant" ? visibleItems("machines") : data.machines,
           loadWarnings: data.loadWarnings
         }
+      },
+      vpc: {
+        collection: "vpcs",
+        adapter: "adaptVPC",
+        options: { instances: data.instances, subnets: data.subnets, vpcPrefixes: data.vpcPrefixes, loadWarnings: data.loadWarnings }
+      },
+      subnet: {
+        collection: "subnets",
+        adapter: "adaptSubnet",
+        options: { instances: data.instances, vpcs: data.vpcs, loadWarnings: data.loadWarnings }
+      },
+      vpcPrefix: {
+        collection: "vpcPrefixes",
+        adapter: "adaptVPCPrefix",
+        options: { instances: data.instances, vpcs: data.vpcs, loadWarnings: data.loadWarnings }
+      },
+      infinibandPartition: {
+        collection: "infinibandPartitions",
+        adapter: "adaptInfiniBandPartition",
+        options: { instances: data.instances, loadWarnings: data.loadWarnings }
+      },
+      nvLinkLogicalPartition: {
+        collection: "nvLinkLogicalPartitions",
+        adapter: "adaptNVLinkLogicalPartition",
+        options: { instances: data.instances, vpcs: data.vpcs, loadWarnings: data.loadWarnings }
       }
     };
     if (kind === "instance") {
@@ -1556,7 +1689,10 @@
     if (!definition) return null;
     const previous = byId(definition.collection, expectedId);
     const adapter = globalThis.NICO_ADAPTERS?.[definition.adapter];
-    const adapted = adapter ? adapter(raw, definition.options) : raw;
+    const adapterOptions = kind === "nvLinkLogicalPartition" && previous
+      ? { ...definition.options, associationPartition: previous }
+      : definition.options;
+    const adapted = adapter ? adapter(raw, adapterOptions) : raw;
     if (!adapted?.id || (expectedId && adapted.id !== expectedId)) return null;
     if (kind === "instanceType" && operatorContext().activePerspective === "provider"
       && !Object.prototype.hasOwnProperty.call(raw, "allocationStats") && previous?.allocationStats?.source === "api") {
@@ -1579,7 +1715,23 @@
       tenant: mutationClient?.getTenantAccount ? () => mutationClient.getTenantAccount(id) : null,
       allocation: mutationClient?.getAllocation ? () => mutationClient.getAllocation(id) : null,
       instanceType: mutationClient?.getInstanceType ? () => mutationClient.getInstanceType(id, operatorContext().activePerspective === "tenant" ? { includeAllocationStats: true } : undefined) : null,
-      instance: mutationClient?.getInstance ? () => mutationClient.getInstance(id) : null
+      instance: mutationClient?.getInstance ? async () => {
+        const detail = await mutationClient.getInstance(id);
+        const [infinibandInterfaces, nvLinkInterfaces] = await Promise.all([
+          mutationClient.getInstanceInfiniBandInterfaces ? mutationClient.getInstanceInfiniBandInterfaces(id) : detail?.infinibandInterfaces,
+          mutationClient.getInstanceNVLinkInterfaces ? mutationClient.getInstanceNVLinkInterfaces(id) : detail?.nvLinkInterfaces
+        ]);
+        return {
+          ...detail,
+          ...(Array.isArray(infinibandInterfaces) ? { infinibandInterfaces } : {}),
+          ...(Array.isArray(nvLinkInterfaces) ? { nvLinkInterfaces } : {})
+        };
+      } : null,
+      vpc: mutationClient?.getVPC ? () => mutationClient.getVPC(id) : null,
+      subnet: mutationClient?.getSubnet ? () => mutationClient.getSubnet(id, { includeUsageStats: true }) : null,
+      vpcPrefix: mutationClient?.getVPCPrefix ? () => mutationClient.getVPCPrefix(id, { includeUsageStats: true }) : null,
+      infinibandPartition: mutationClient?.getInfiniBandPartition ? () => mutationClient.getInfiniBandPartition(id) : null,
+      nvLinkLogicalPartition: mutationClient?.getNVLinkLogicalPartition ? () => mutationClient.getNVLinkLogicalPartition(id, { includeStats: true, includeInterfaces: true, includeVpcs: true }) : null
     };
     const loader = loaders[kind];
     if (!loader || !id) return null;
@@ -1664,13 +1816,126 @@
       );
       const links = [
         machine ? { label: "Open machine", kind: "machine", id: machine.id } : null,
-        ...allocations.map((allocation) => ({ label: `Matching allocation constraint: ${allocation.name}`, kind: "allocation", id: allocation.id }))
+        ...allocations.map((allocation) => ({ label: `Matching allocation constraint: ${allocation.name}`, kind: "allocation", id: allocation.id })),
+        ...(instance.infinibandInterfaces || []).map((networkInterface) => ({ label: `InfiniBand: ${infinibandPartitionName(networkInterface.partitionId)}`, kind: "infinibandPartition", id: networkInterface.partitionId })),
+        ...(instance.nvLinkInterfaces || []).map((networkInterface) => ({ label: `NVLink: ${nvLinkPartitionName(networkInterface.nvLinkLogicalPartitionId)}`, kind: "nvLinkLogicalPartition", id: networkInterface.nvLinkLogicalPartitionId }))
       ].filter(Boolean);
       return { eyebrow: "Instance details", title: instance.name, status: instance.status, actions, links, history: historyState, sections: [
         ["Ownership & capacity", [["Instance ID", instance.id], ["Tenant", tenantName(instance.tenantId)], ["Instance type", instanceTypeName(instance.instanceTypeId)], ["Machine", machine?.controllerMachineId || instance.machineId || "Not returned"]]],
-        ["Network & OS", [["VPC", vpcName(instance.vpcId)], ["Address", instance.interfaces?.[0]?.address || "Not returned"], ["Operating system", osName(instance.operatingSystemId)], ["Created", relativeTime(instance.createdAt)]]],
+        ["Network & OS", [["VPC", vpcName(instance.vpcId)], ["Address", instance.interfaces?.[0]?.address || "Not returned"], ["Ethernet interfaces", instance.interfaces?.length ?? "Not returned"], ["InfiniBand interfaces", instance.infinibandInterfaces?.length ?? "Not returned"], ["NVLink interfaces", instance.nvLinkInterfaces?.length ?? "Not returned"], ["Operating system", osName(instance.operatingSystemId)], ["Created", relativeTime(instance.createdAt)]]],
         ["Lifecycle", [["Current state", instance.status], ["Updated", relativeTime(instance.updatedAt)], ["Status observations", historyState.items?.length ?? 0]]]
       ] };
+    }
+    if (kind === "vpc") {
+      const vpc = byId("vpcs", id);
+      if (!vpc) return null;
+      const subnets = visibleItems("subnets").filter((item) => item.vpcId === id);
+      const prefixes = visibleItems("vpcPrefixes").filter((item) => item.vpcId === id);
+      const instances = visibleItems("instances").filter((instance) => instance.vpcId === id || (instance.secondaryVpcIds || []).includes(id));
+      const topologyComplete = !["subnets", "vpcPrefixes", "instances"].some((resource) => (data.loadWarnings || [])
+        .some((warning) => warning.resource === resource && (!warning.siteId || warning.siteId === vpc.siteId)));
+      const blockers = [...subnets.map((item) => `Subnet ${item.name}`), ...prefixes.map((item) => `VPC prefix ${item.name}`), ...instances.map((item) => `Instance ${item.name}`)];
+      if (!topologyComplete) blockers.push("Topology collections are incomplete");
+      const actions = [];
+      if (canMutate("vpc", "update", vpc)) actions.push({ label: "Update", workflow: "edit-vpc", id });
+      const site = byId("sites", vpc.siteId);
+      if (canMutate("vpc", "convert", vpc) && vpc.networkVirtualizationType !== "FNN"
+        && site?.capabilities?.nativeNetworking === true && topologyComplete && !subnets.length && !prefixes.length && !instances.length) {
+        actions.push({ label: "Convert to FNN", workflow: "convert-vpc-to-fnn", id });
+      }
+      if (canMutate("vpc", "delete", vpc)) actions.push({ label: "Delete", workflow: "delete-vpc", id, danger: true });
+      return {
+        eyebrow: "VPC details",
+        title: vpc.name,
+        status: vpc.status,
+        actions,
+        history: { status: "loaded", items: vpc.statusHistory || [] },
+        links: [
+          ...subnets.map((item) => ({ label: `Subnet: ${item.name}`, kind: "subnet", id: item.id })),
+          ...prefixes.map((item) => ({ label: `FNN prefix: ${item.name}`, kind: "vpcPrefix", id: item.id })),
+          ...instances.map((item) => ({ label: `Instance: ${item.name}`, kind: "instance", id: item.id })),
+          vpc.nvLinkLogicalPartitionId ? { label: `NVLink default: ${nvLinkPartitionName(vpc.nvLinkLogicalPartitionId)}`, kind: "nvLinkLogicalPartition", id: vpc.nvLinkLogicalPartitionId } : null
+        ].filter(Boolean),
+        sections: [
+          ["Identity & ownership", [["VPC ID", vpc.id], ["Tenant", tenantName(vpc.tenantId)], ["Site", byId("sites", vpc.siteId)?.name || vpc.siteId], ["Description", vpc.description || "Not returned"]]],
+          ["Virtualization", [["Type", vpc.networkVirtualizationType || "Site default"], ["Routing profile", vpc.routingProfile || "Not configured"], ["Requested VNI", vpc.requestedVni ?? "Not returned"], ["Active VNI", vpc.vni ?? "Not assigned"]]],
+          ["Topology", [["Subnets", subnets.length], ["FNN prefixes", prefixes.length], ["Instances", instances.length], ["Mutation blockers", blockers.join("; ") || "None in complete loaded topology"]]],
+          ["Policy & fabric", [["Network security group", vpc.networkSecurityGroupId || "None"], ["NVLink logical partition", vpc.nvLinkLogicalPartitionId ? nvLinkPartitionName(vpc.nvLinkLogicalPartitionId) : "None"], ["Labels", Object.keys(vpc.labels || {}).length ? JSON.stringify(vpc.labels) : "None"]]]
+        ]
+      };
+    }
+    if (kind === "subnet" || kind === "vpcPrefix") {
+      const collection = kind === "subnet" ? "subnets" : "vpcPrefixes";
+      const resource = byId(collection, id);
+      if (!resource) return null;
+      const instances = visibleItems("instances").filter((instance) => (instance.interfaces || []).some((networkInterface) => kind === "subnet"
+        ? networkInterface.subnetId === id : networkInterface.vpcPrefixId === id));
+      const actions = [];
+      if (canMutate(kind, "update", resource)) actions.push({ label: "Update", workflow: kind === "subnet" ? "edit-subnet" : "edit-vpc-prefix", id });
+      if (canMutate(kind, "delete", resource)) actions.push({ label: "Delete", workflow: kind === "subnet" ? "delete-subnet" : "delete-vpc-prefix", id, danger: true });
+      return {
+        eyebrow: kind === "subnet" ? "Subnet details" : "FNN prefix details",
+        title: resource.name,
+        status: resource.status,
+        actions,
+        history: { status: "loaded", items: resource.statusHistory || [] },
+        links: [
+          { label: `VPC: ${vpcName(resource.vpcId)}`, kind: "vpc", id: resource.vpcId },
+          ...instances.map((instance) => ({ label: `Instance: ${instance.name}`, kind: "instance", id: instance.id }))
+        ].filter((link) => link.id),
+        sections: [
+          ["Address space", [["ID", resource.id], ["Kind", kind === "subnet" ? "Classic subnet" : "FNN VPC prefix"], ["VPC", vpcName(resource.vpcId)], ["Site", byId("sites", resource.siteId)?.name || resource.siteId], ["Prefix", resource.prefix || "Not assigned"], ["Prefix length", resource.prefixLength ?? "Not returned"], ["Routing type", resource.routingType || "Not returned"]]],
+          ["Backing allocation", kind === "subnet" ? [["IPv4 block", resource.ipv4BlockId || "None"], ["IPv6 block", resource.ipv6BlockId || "None"], ["IPv4 gateway", resource.ipv4Gateway || "Not assigned"], ["IPv6 gateway", resource.ipv6Gateway || "Not assigned"]] : [["IP block", resource.ipBlockId || "Not returned"]]],
+          ["Topology & usage", [["Attached instances", instances.length], ["Available IPs", resource.usageStats?.availableIPs ?? "Not returned"], ["Acquired IPs", resource.usageStats?.acquiredIPs ?? "Not returned"], ["Mutation blockers", instances.length ? instances.map((instance) => `Instance ${instance.name}`).join("; ") : "None in loaded topology"]]]
+        ]
+      };
+    }
+    if (kind === "infinibandPartition") {
+      const partition = byId("infinibandPartitions", id);
+      if (!partition) return null;
+      const instanceIds = partition.relatedInstanceIds || [];
+      const actions = [];
+      if (canMutate("infinibandPartition", "update", partition)) actions.push({ label: "Update", workflow: "edit-infiniband-partition", id });
+      if (canMutate("infinibandPartition", "delete", partition)) actions.push({ label: "Delete", workflow: "delete-infiniband-partition", id, danger: true });
+      return {
+        eyebrow: "InfiniBand partition",
+        title: partition.name,
+        status: partition.status,
+        actions,
+        history: { status: "loaded", items: partition.statusHistory || [] },
+        links: instanceIds.map((instanceId) => ({ label: `Instance: ${byId("instances", instanceId)?.name || instanceId}`, kind: "instance", id: instanceId })),
+        sections: [
+          ["Scope", [["Partition ID", partition.id], ["Site", byId("sites", partition.siteId)?.name || partition.siteId], ["Tenant", tenantName(partition.tenantId)], ["Description", partition.description || "Not returned"]]],
+          ["Fabric configuration", [["Controller partition", partition.controllerIBPartitionId || "Not assigned"], ["Partition key", partition.partitionKey || "Not assigned"], ["Partition name", partition.partitionName || "Not assigned"], ["Service level", partition.serviceLevel ?? "Not returned"], ["Rate limit", partition.rateLimit ?? "Not returned"], ["MTU", partition.mtu ?? "Not returned"], ["SHARP", partition.enableSharp === null || partition.enableSharp === undefined ? "Not returned" : partition.enableSharp ? "Enabled" : "Disabled"]]],
+          ["Associations", [["Interfaces", partition.interfaceCount ?? "Not returned"], ["Instances", instanceIds.length], ["Mutation blockers", instanceIds.length ? `${instanceIds.length} attached instance(s)` : "None in loaded topology"]]]
+        ]
+      };
+    }
+    if (kind === "nvLinkLogicalPartition") {
+      const partition = byId("nvLinkLogicalPartitions", id);
+      if (!partition) return null;
+      const instanceIds = partition.relatedInstanceIds || [];
+      const vpcIds = partition.relatedVpcIds || [];
+      const domainIds = partition.relatedNVLinkDomainIds || [];
+      const apiStats = partition.nvLinkLogicalPartitionStats || partition.stats;
+      const actions = [];
+      if (canMutate("nvLinkLogicalPartition", "update", partition)) actions.push({ label: "Update", workflow: "edit-nvlink-logical-partition", id });
+      if (canMutate("nvLinkLogicalPartition", "delete", partition)) actions.push({ label: "Delete", workflow: "delete-nvlink-logical-partition", id, danger: true });
+      return {
+        eyebrow: "NVLink logical partition",
+        title: partition.name,
+        status: partition.status,
+        actions,
+        history: { status: "loaded", items: partition.statusHistory || [] },
+        links: [
+          ...vpcIds.map((vpcId) => ({ label: `VPC default: ${vpcName(vpcId)}`, kind: "vpc", id: vpcId })),
+          ...instanceIds.map((instanceId) => ({ label: `Instance: ${byId("instances", instanceId)?.name || instanceId}`, kind: "instance", id: instanceId }))
+        ],
+        sections: [
+          ["Scope", [["Partition ID", partition.id], ["Site", byId("sites", partition.siteId)?.name || partition.siteId], ["Tenant", tenantName(partition.tenantId)], ["Description", partition.description || "Not returned"]]],
+          ["Topology", [["GPUs", apiStats?.totalGpus ?? partition.totalGpus ?? "Not returned"], ["Distinct instances", apiStats?.totalDistinctInstances ?? partition.totalDistinctInstances ?? instanceIds.length], ["Loaded instance associations", instanceIds.length], ["VPC defaults", vpcIds.length], ["Observed NVLink domains", domainIds.join(", ") || "Not returned"], ["Mutation blockers", instanceIds.length || vpcIds.length ? `${instanceIds.length} instance and ${vpcIds.length} VPC association(s)` : "None in loaded topology"]]]
+        ]
+      };
     }
     if (kind === "site") {
       const site = byId("sites", id);
@@ -1840,6 +2105,12 @@
   function renderDrawer(kind, id) {
     const details = detailsFor(kind, id);
     if (!details) return;
+    const canonicalDetailState = canonicalDetailKinds.has(kind) ? resourceDetailStates.get(resourceDetailKey(kind, id)) : null;
+    const canonicalDetailNotice = canonicalDetailState?.status === "loading"
+      ? '<div class="empty-state" data-testid="canonical-detail-state">Loading canonical NICo detail…</div>'
+      : canonicalDetailState?.status === "error"
+        ? `<div class="inline-alert" role="alert" data-testid="canonical-detail-state"><strong>Canonical detail unavailable.</strong> ${canonicalDetailState.error?.status ? `HTTP ${escapeHTML(canonicalDetailState.error.status)} · ` : ""}${escapeHTML(canonicalDetailState.error?.message || "NICo detail request failed")}</div>`
+        : "";
     const sections = details.sections.map(([title, fields]) => `<section class="detail-section"><h3>${escapeHTML(title)}</h3><dl class="kv-grid">${fields.map(([label, value]) => `<div class="kv"><dt>${escapeHTML(label)}</dt><dd class="${String(value).includes("-") && String(value).length > 16 ? "mono" : ""}">${escapeHTML(value ?? "—")}</dd></div>`).join("")}</dl></section>`).join("");
     const actionButtons = (details.actions || []).map((action) => typeof action === "string"
       ? runtime.dataMode === "mock" ? `<button class="button" data-demo-action="${escapeHTML(action)}">${escapeHTML(action)}</button>` : ""
@@ -1848,7 +2119,7 @@
     const history = details.history ? `<section class="detail-section" data-testid="instance-status-history"><h3>Status history</h3>${details.history.status === "loading" ? '<div class="empty-state">Loading status history…</div>' : details.history.error ? `<div class="inline-alert" role="alert">${escapeHTML(details.history.error.message || details.history.error)}</div>` : details.history.items?.length ? `<ol class="status-history">${details.history.items.map((entry) => `<li><div>${statusBadge(entry.status)}</div><strong>${escapeHTML(entry.message || "No message returned")}</strong><span>${relativeTime(entry.createdAt || entry.created)}</span></li>`).join("")}</ol>` : '<div class="empty-state">The API returned no status history.</div>'}</section>` : "";
     const associations = details.associations ? `<section class="detail-section"><h3>Machine associations</h3>${details.associations.status === "loading" ? '<div class="empty-state">Loading machine associations…</div>' : details.associations.error ? `<div class="inline-alert" role="alert">${escapeHTML(details.associations.error.message || details.associations.error)}</div>` : details.associations.items?.length ? `<ul class="association-list">${details.associations.items.map((association) => { const machineId = association.machineId || ""; return machineId ? `<li><button class="text-link" data-related-kind="machine" data-related-id="${escapeHTML(machineId)}">${escapeHTML(machineId)}</button>${canMutate("machineAssociation", "delete", byId("instanceTypes", id)) ? workflowButton("Remove", "delete-machine-association", { id, secondaryId: machineId, className: "button button-small button-danger" }) : ""}</li>` : '<li><span class="empty-value">Malformed association: machineId was not returned</span></li>'; }).join("")}</ul>` : '<div class="empty-state">No machines are associated.</div>'}</section>` : "";
     const drawer = document.getElementById("machine-drawer");
-    drawer.innerHTML = `<div class="drawer-head"><div><div class="drawer-eyebrow">${escapeHTML(details.eyebrow)}</div><h2 class="drawer-title">${escapeHTML(details.title)}</h2></div><button class="close-button" id="drawer-close-v2" aria-label="Close details">${icon("i-close", "icon")}</button></div><div class="drawer-body"><div class="detail-status">${statusBadge(details.status)}<div class="detail-actions">${actionButtons}</div></div>${sections}${links}${history}${associations}</div>`;
+    drawer.innerHTML = `<div class="drawer-head"><div><div class="drawer-eyebrow">${escapeHTML(details.eyebrow)}</div><h2 class="drawer-title">${escapeHTML(details.title)}</h2></div><button class="close-button" id="drawer-close-v2" aria-label="Close details">${icon("i-close", "icon")}</button></div><div class="drawer-body">${canonicalDetailNotice}<div class="detail-status">${statusBadge(details.status)}<div class="detail-actions">${actionButtons}</div></div>${sections}${links}${history}${associations}</div>`;
     document.body.classList.add("drawer-open");
     drawer.setAttribute("aria-hidden", "false");
     document.getElementById("drawer-close-v2").addEventListener("click", closeDrawer);
@@ -1868,7 +2139,7 @@
     }
     if (activeDrawer && (activeDrawer.kind !== kind || activeDrawer.id !== id)) cancelTaskDetailRequest();
     activeDrawer = { kind, id };
-    const canonicalDetail = ["tenant", "allocation", "instanceType", "instance"].includes(kind)
+    const canonicalDetail = canonicalDetailKinds.has(kind)
       ? requestResourceDetail(kind, id) : null;
     const detailRequest = kind === "task" ? requestTaskDetail(byId("taskRuns", id))
       : kind === "instance" ? Promise.all([
@@ -1913,7 +2184,7 @@
     const selectedValues = new Set((Array.isArray(selected) ? selected : [selected]).map((value) => String(value)));
     return `<label class="form-field${settings.wide ? " form-field-wide" : ""}"${settings.hidden ? " hidden" : ""}><span>${escapeHTML(label)}${settings.required ? " *" : ""}</span><select class="form-select" name="${escapeHTML(name)}"${settings.required ? " required" : ""}${settings.disabled ? " disabled" : ""}${settings.multiple ? " multiple" : ""}${settings.size ? ` size="${escapeHTML(settings.size)}"` : ""}>${settings.emptyLabel !== undefined ? `<option value="">${escapeHTML(settings.emptyLabel)}</option>` : ""}${options.map((option) => { const value = typeof option === "object" ? option.value : option; const labelValue = typeof option === "object" ? option.label : option; return `<option value="${escapeHTML(value)}" ${selectedValues.has(String(value)) ? "selected" : ""}>${escapeHTML(labelValue)}</option>`; }).join("")}</select>${settings.help ? `<small>${escapeHTML(settings.help)}</small>` : ""}</label>`;
   };
-  const checkboxField = (label, name, checked = false, help = "") => `<label class="form-check form-field-wide"><input type="checkbox" name="${escapeHTML(name)}" ${checked ? "checked" : ""}/><span>${escapeHTML(label)}${help ? `<small>${escapeHTML(help)}</small>` : ""}</span></label>`;
+  const checkboxField = (label, name, checked = false, help = "", options = {}) => `<label class="form-check form-field-wide"><input type="checkbox" name="${escapeHTML(name)}" ${checked ? "checked" : ""} ${options.disabled ? "disabled" : ""}/><span>${escapeHTML(label)}${help ? `<small>${escapeHTML(help)}</small>` : ""}</span></label>`;
   const prettyJSON = (value, fallback) => JSON.stringify(value === undefined || value === null ? fallback : value, null, 2);
   const requestFields = (value) => Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined && entry !== null && entry !== ""));
   const projectInterfaceRequest = (networkInterface = {}) => {
@@ -1954,6 +2225,27 @@
     nvLinkLogicalPartitionId: networkInterface.nvLinkLogicalPartitionId,
     deviceInstance: Number.isFinite(networkInterface.deviceInstance) ? networkInterface.deviceInstance : undefined
   });
+  const requestKeysFitExisting = (requested, existing, keyFor) => {
+    const remaining = new Map();
+    existing.forEach((item) => {
+      const key = keyFor(item);
+      remaining.set(key, (remaining.get(key) || 0) + 1);
+    });
+    return requested.every((item) => {
+      const key = keyFor(item);
+      const count = remaining.get(key) || 0;
+      if (!count) return false;
+      remaining.set(key, count - 1);
+      return true;
+    });
+  };
+  const requestKeysAreExistingSubset = (requested, existing, keyFor) => requested.length < existing.length
+    && requestKeysFitExisting(requested, existing, keyFor);
+  const requestKeyMultisetsMatch = (left, right, keyFor) => left.length === right.length
+    && requestKeysFitExisting(left, right, keyFor);
+  const infiniBandRequestKey = (networkInterface = {}) => `${networkInterface.partitionId || ""}\u0000${networkInterface.device || ""}\u0000${networkInterface.deviceInstance}`;
+  const nvLinkRequestKey = (networkInterface = {}) => `${networkInterface.nvLinkLogicalPartitionId || ""}\u0000${networkInterface.deviceInstance}`;
+  const desiredFabricInterfaces = (interfaces = []) => interfaces.filter((networkInterface) => !hasStatus(networkInterface?.status, ["deleting"]));
   const projectDpuServiceRequest = (deployment = {}) => requestFields({
     dpuExtensionServiceId: deployment.dpuExtensionServiceId,
     version: deployment.version
@@ -1987,24 +2279,149 @@
   function validateNetworkConfiguration(payload, options = {}) {
     const interfaces = payload.interfaces || [];
     const secondaryVpcIds = payload.secondaryVpcIds || [];
+    const infinibandInterfaces = payload.infinibandInterfaces || [];
+    const nvLinkInterfaces = payload.nvLinkInterfaces || [];
+    const vpc = byId("vpcs", payload.vpcId || options.primaryVpcId);
+    const instanceSiteId = payload.siteId || vpc?.siteId || options.instance?.siteId || "";
+    const placementCapabilityInventory = (predicate) => {
+      const instanceType = byId("instanceTypes", payload.instanceTypeId || options.instance?.instanceTypeId);
+      const machine = byId("machines", payload.machineId || options.instance?.machineId);
+      if (payload.machineId) {
+        return {
+          known: machine?.machineCapabilitiesAvailable === true,
+          capabilities: (machine?.machineCapabilities || []).filter(predicate)
+        };
+      }
+      const instanceTypeCapabilities = (instanceType?.machineCapabilities || []).filter(predicate);
+      if (instanceTypeCapabilities.length) return { known: true, capabilities: instanceTypeCapabilities };
+      if (machine?.machineCapabilitiesAvailable === true) {
+        return { known: true, capabilities: (machine.machineCapabilities || []).filter(predicate) };
+      }
+      return { known: false, capabilities: [] };
+    };
+    const infiniBandInventory = placementCapabilityInventory((capability) => String(capability?.type || "").toLowerCase() === "infiniband");
+    const nvLinkInventory = placementCapabilityInventory((capability) => String(capability?.type || "").toLowerCase() === "gpu"
+      && String(capability?.deviceType || "").toLowerCase() === "nvlink");
+
+    const infinibandAssignments = new Set();
+    infinibandInterfaces.forEach((networkInterface, index) => {
+      const partition = byId("infinibandPartitions", networkInterface?.partitionId);
+      if (!partition || partition.siteId !== instanceSiteId || !hasStatus(partition.status, ["ready"])) {
+        throw new Error(`InfiniBand interface ${index + 1} requires a known Ready tenant partition at the Instance site`);
+      }
+      if (!String(networkInterface.device || "").trim()) throw new Error(`InfiniBand interface ${index + 1} requires device`);
+      if (!Number.isInteger(networkInterface.deviceInstance) || networkInterface.deviceInstance < 0) {
+        throw new Error(`InfiniBand interface ${index + 1} deviceInstance must be a non-negative integer`);
+      }
+      if (networkInterface.isPhysical !== true) {
+        throw new Error(`InfiniBand interface ${index + 1} must set isPhysical to true; virtual functions are not supported`);
+      }
+      if (Object.prototype.hasOwnProperty.call(networkInterface, "virtualFunctionId")) {
+        throw new Error(`InfiniBand interface ${index + 1} cannot specify virtualFunctionId`);
+      }
+      const assignment = `${networkInterface.device}\u0000${networkInterface.deviceInstance}`;
+      if (infinibandAssignments.has(assignment)) throw new Error("InfiniBand device assignments must be unique");
+      infinibandAssignments.add(assignment);
+      if (infiniBandInventory.known) {
+        const capability = infiniBandInventory.capabilities.find((candidate) => candidate.name === networkInterface.device);
+        if (!capability) throw new Error(`InfiniBand interface ${index + 1} device is not advertised by the selected Machine or Instance Type`);
+        const advertisedVendors = new Set(infiniBandInventory.capabilities.map((candidate) => candidate.vendor).filter(Boolean));
+        if (networkInterface.vendor && !advertisedVendors.has(networkInterface.vendor)) {
+          throw new Error(`InfiniBand interface ${index + 1} vendor is not advertised by the selected Machine or Instance Type`);
+        }
+        const count = Number(capability.count);
+        if (Number.isInteger(count) && networkInterface.deviceInstance >= count) {
+          throw new Error(`InfiniBand interface ${index + 1} deviceInstance exceeds the advertised device count of ${count}`);
+        }
+        if ((capability.inactiveDevices || []).includes(networkInterface.deviceInstance)) {
+          throw new Error(`InfiniBand interface ${index + 1} selects an inactive deviceInstance`);
+        }
+      }
+    });
+
+    const nvLinkDeviceInstances = new Set();
+    nvLinkInterfaces.forEach((networkInterface, index) => {
+      const partition = byId("nvLinkLogicalPartitions", networkInterface?.nvLinkLogicalPartitionId);
+      if (!partition || partition.siteId !== instanceSiteId || !hasStatus(partition.status, ["ready"])) {
+        throw new Error(`NVLink interface ${index + 1} requires a known Ready tenant logical partition at the Instance site`);
+      }
+      if (!Number.isInteger(networkInterface.deviceInstance) || networkInterface.deviceInstance < 0 || networkInterface.deviceInstance > 3) {
+        throw new Error(`NVLink interface ${index + 1} deviceInstance must be an integer from 0 through 3`);
+      }
+      if (nvLinkDeviceInstances.has(networkInterface.deviceInstance)) throw new Error("NVLink deviceInstance assignments must be unique");
+      nvLinkDeviceInstances.add(networkInterface.deviceInstance);
+    });
+    if (nvLinkInterfaces.length && nvLinkInventory.known) {
+      const counts = nvLinkInventory.capabilities.map((capability) => Number(capability.count))
+        .filter((count) => Number.isInteger(count) && count >= 0);
+      if (!nvLinkInventory.capabilities.length) {
+        throw new Error("The selected Machine does not advertise an NVLink GPU capability");
+      }
+      if (counts.length) {
+        const availableCount = Math.min(...counts);
+        if (nvLinkInterfaces.length > availableCount
+          || nvLinkInterfaces.some((networkInterface) => networkInterface.deviceInstance >= availableCount)) {
+          throw new Error(`NVLink deviceInstance must be within the advertised GPU range 0 through ${Math.max(0, availableCount - 1)}`);
+        }
+      }
+    }
+    if (nvLinkInterfaces.length && vpc?.nvLinkLogicalPartitionId
+      && nvLinkInterfaces.some((networkInterface) => networkInterface.nvLinkLogicalPartitionId !== vpc.nvLinkLogicalPartitionId)) {
+      throw new Error("Explicit NVLink interfaces must use the selected VPC's default NVLink logical partition");
+    }
+
     if (new Set(secondaryVpcIds).size !== secondaryVpcIds.length) throw new Error("Secondary VPC IDs must be unique");
     if (secondaryVpcIds.includes(payload.vpcId || options.primaryVpcId)) throw new Error("Secondary VPC IDs cannot include the primary VPC");
     if (payload.autoNetwork) {
       if (interfaces.length || secondaryVpcIds.length) throw new Error("Auto network cannot be combined with Interfaces, a Subnet, or Secondary VPC IDs");
-      const vpc = byId("vpcs", payload.vpcId || options.primaryVpcId);
       if (vpc?.networkVirtualizationType && vpc.networkVirtualizationType !== "FLAT") throw new Error("Auto network requires a FLAT VPC");
       return;
     }
     if (options.requireInterfaces && !interfaces.length) throw new Error("Select a Subnet, provide Interfaces JSON, or enable Auto network");
     const backingKinds = new Set(interfaces.map((networkInterface) => networkInterface.subnetId ? "subnet" : "vpc"));
     if (backingKinds.size > 1) throw new Error("Interfaces must be all Subnet-backed or all VPC-backed");
-    const vpc = byId("vpcs", payload.vpcId || options.primaryVpcId);
     if (vpc?.networkVirtualizationType === "FNN" && backingKinds.has("subnet")) throw new Error("FNN VPCs require VPC-backed Interfaces");
     if (vpc?.networkVirtualizationType === "ETHERNET_VIRTUALIZER" && backingKinds.has("vpc")) throw new Error("Ethernet virtualizer VPCs require Subnet-backed Interfaces");
     if (secondaryVpcIds.length && backingKinds.has("subnet")) throw new Error("Secondary VPC IDs require VPC-backed Interfaces");
     if (interfaces.filter((networkInterface) => networkInterface.isPhysical === true).length > 1) throw new Error("Only one network interface can be physical");
   }
-  const siteOptions = () => visibleItems("sites").filter((site) => hasStatus(site.status, ["registered", "ready"])).map((site) => ({ value: site.id, label: `${site.name} · ${site.location?.city || site.id}` }));
+  const registeredSiteBlocker = (siteId) => {
+    const site = byId("sites", siteId);
+    if (!site) return "Site registration state is unavailable; refresh the Site inventory before continuing.";
+    return hasStatus(site.status, ["registered"])
+      ? ""
+      : `NICo requires Site ${site.name || site.id} to be Registered; its current state is ${site.status || "not returned"}.`;
+  };
+  const firstBlocker = (...reasons) => reasons.find(Boolean) || "";
+  const siteOptions = () => visibleItems("sites").filter((site) => hasStatus(site.status, ["registered"])).map((site) => ({ value: site.id, label: `${site.name} · ${site.location?.city || site.id}` }));
+  const tenantAllocationSiteIds = () => {
+    const tenantId = operatorContext().currentTenantId;
+    return new Set(visibleItems("allocations")
+      .filter((allocation) => allocation.tenantId === tenantId && hasStatus(allocation.status, ["registered"]))
+      .map((allocation) => allocation.siteId)
+      .filter(Boolean));
+  };
+  const tenantAssociatedSiteIds = () => {
+    const tenantId = operatorContext().currentTenantId;
+    const siteIds = tenantAllocationSiteIds();
+    ["ipBlocks", "instances", "vpcs", "infinibandPartitions", "nvLinkLogicalPartitions"].forEach((collection) => {
+      visibleItems(collection).filter((item) => item.tenantId === tenantId && item.siteId).forEach((item) => siteIds.add(item.siteId));
+    });
+    visibleItems("tenantAccounts")
+      .filter((account) => account.tenantId === tenantId)
+      .flatMap((account) => account.siteCapabilities || [])
+      .forEach((siteId) => siteIds.add(siteId));
+    visibleItems("sites").filter((site) => site.tenantAssociated === true).forEach((site) => siteIds.add(site.id));
+    return siteIds;
+  };
+  const tenantAllocationSiteOptions = () => {
+    const eligible = tenantAllocationSiteIds();
+    return siteOptions().filter((option) => eligible.has(option.value));
+  };
+  const tenantAssociatedSiteOptions = () => {
+    const eligible = tenantAssociatedSiteIds();
+    return siteOptions().filter((option) => eligible.has(option.value));
+  };
   const accountOptions = () => visibleItems("tenantAccounts").filter((account) => account.tenantId && hasStatus(account.status, ["ready"])).map((account) => ({ value: account.tenantId, label: `${account.displayName} · ${account.tenantOrg}` }));
   const instanceTypeOptions = (siteId = "") => {
     const context = operatorContext();
@@ -2021,7 +2438,73 @@
         && (!allocatedTypeIds || allocatedTypeIds.has(type.id)))
       .map((type) => ({ value: type.id, label: type.name }));
   };
-  const vpcOptions = (siteId = "") => visibleItems("vpcs").filter((vpc) => (!siteId || vpc.siteId === siteId) && hasStatus(vpc.status, ["ready"])).map((vpc) => ({ value: vpc.id, label: vpc.name }));
+  const vpcOptions = (siteId = "") => visibleItems("vpcs").filter((vpc) => (!siteId || vpc.siteId === siteId) && hasStatus(vpc.status, ["ready"])).map((vpc) => ({ value: vpc.id, label: `${vpc.name} · ${vpc.networkVirtualizationType || "type not returned"}` }));
+  const routingProfileOptions = () => [
+    { value: "", label: "Use site default" },
+    ...vpcRoutingProfiles.map((profile) => ({ value: profile, label: profile }))
+  ];
+  const addressSpaceVpcOptions = (siteId = "") => vpcOptions(siteId).filter((option) => {
+    const vpc = byId("vpcs", option.value);
+    return !vpc?.networkVirtualizationType || ["ETHERNET_VIRTUALIZER", "FNN"].includes(vpc.networkVirtualizationType);
+  });
+  const nvLinkPartitionOptions = (siteId = "", preserveId = "") => {
+    const options = visibleItems("nvLinkLogicalPartitions")
+      .filter((partition) => partition.id === preserveId || ((!siteId || partition.siteId === siteId) && hasStatus(partition.status, ["ready"])))
+      .map((partition) => ({ value: partition.id, label: `${partition.name} · ${partition.id}` }));
+    if (preserveId && !options.some((option) => option.value === preserveId)) {
+      options.unshift({ value: preserveId, label: `Current partition · ${preserveId}` });
+    }
+    return options;
+  };
+  const networkSecurityGroupOptions = (siteId = "", preserveId = "") => {
+    const options = visibleItems("networkSecurityGroups")
+      .filter((group) => group.id === preserveId || ((!siteId || group.siteId === siteId) && hasStatus(group.status, ["ready"])))
+      .map((group) => ({ value: group.id, label: `${group.name} · ${group.id}` }));
+    if (preserveId && !options.some((option) => option.value === preserveId)) {
+      options.unshift({ value: preserveId, label: `Current network security group · ${preserveId}` });
+    }
+    return options;
+  };
+  const tenantIPBlockOptions = (siteId = "", protocolVersion = "", preserveId = "") => {
+    const tenantId = operatorContext().currentTenantId;
+    const normalizedProtocol = protocolVersion.toLowerCase();
+    const options = visibleItems("ipBlocks")
+      .filter((block) => block.id === preserveId || ((!siteId || block.siteId === siteId)
+        && block.tenantId === tenantId
+        && hasStatus(block.status, ["ready"])
+        && (!normalizedProtocol || String(block.protocolVersion || "").toLowerCase() === normalizedProtocol)))
+      .map((block) => ({
+        value: block.id,
+        label: `${block.name} · ${block.prefix || "prefix unavailable"}${block.prefixLength === null || block.prefixLength === undefined ? "" : `/${block.prefixLength}`} · ${block.id}`
+      }));
+    if (preserveId && !options.some((option) => option.value === preserveId)) options.unshift({ value: preserveId, label: `Current IP block · ${preserveId}` });
+    return options.sort((left, right) => left.label.localeCompare(right.label));
+  };
+  const collectionCompleteAtSite = (resource, siteId) => !(data.loadWarnings || []).some((warning) => warning.resource === resource
+    && (!warning.siteId || !siteId || warning.siteId === siteId));
+  const vpcTopology = (vpc) => {
+    if (!vpc) return { subnets: [], prefixes: [], instances: [], complete: false };
+    return {
+      subnets: visibleItems("subnets").filter((item) => item.vpcId === vpc.id),
+      prefixes: visibleItems("vpcPrefixes").filter((item) => item.vpcId === vpc.id),
+      instances: visibleItems("instances").filter((instance) => instance.vpcId === vpc.id || (instance.secondaryVpcIds || []).includes(vpc.id)),
+      complete: ["subnets", "vpcPrefixes", "instances"].every((resource) => collectionCompleteAtSite(resource, vpc.siteId))
+    };
+  };
+  const vpcNVLinkConsumers = (vpc) => visibleItems("instances")
+    .filter((candidate) => candidate.vpcId === vpc?.id && (candidate.nvLinkInterfaces || []).length);
+  const vpcDefaultNVLinkChangeBlocker = (vpc) => {
+    if (!vpc) return "";
+    if (!collectionCompleteAtSite("instances", vpc.siteId)) {
+      return "Instance topology is incomplete, so the default NVLink partition cannot be changed safely.";
+    }
+    const consumers = vpcNVLinkConsumers(vpc);
+    return consumers.length
+      ? `${consumers.length} primary-VPC Instance(s) already have NVLink interfaces; current NICo requires those associations to be removed before changing the default.`
+      : "";
+  };
+  const addressSpaceInstances = (kind, id) => visibleItems("instances").filter((instance) => (instance.interfaces || []).some((networkInterface) => kind === "subnet"
+    ? networkInterface.subnetId === id : networkInterface.vpcPrefixId === id));
   const operatingSystemOptions = (siteId = "", preserveId = "") => {
     const site = byId("sites", siteId);
     return visibleItems("operatingSystems")
@@ -2113,7 +2596,13 @@
     const allocation = byId("allocations", id);
     const instanceType = byId("instanceTypes", id);
     const instance = byId("instances", id);
-    const siteId = instance?.siteId || instanceType?.siteId || allocation?.siteId || selectedSiteId();
+    const vpc = byId("vpcs", id);
+    const subnet = byId("subnets", id);
+    const vpcPrefix = byId("vpcPrefixes", id);
+    const infinibandPartition = byId("infinibandPartitions", id);
+    const nvLinkLogicalPartition = byId("nvLinkLogicalPartitions", id);
+    const siteId = instance?.siteId || instanceType?.siteId || allocation?.siteId || vpc?.siteId || subnet?.siteId
+      || vpcPrefix?.siteId || infinibandPartition?.siteId || nvLinkLogicalPartition?.siteId || selectedSiteId();
     const tenantId = account?.tenantId || instance?.tenantId || allocation?.tenantId || operatorContext().currentTenantId || accountOptions()[0]?.value || "";
     const vpcs = vpcOptions(siteId);
     const selectedVpcId = instance?.vpcId || vpcs[0]?.value || "";
@@ -2155,7 +2644,7 @@
       ${inputField("Network security group ID", "networkSecurityGroupId", "", { hidden: selectedSite?.capabilities?.networkSecurityGroup !== true, disabled: selectedSite?.capabilities?.networkSecurityGroup !== true })}
       ${inputField("Power profile", "powerProfile", "", { hidden: selectedSite?.capabilities?.dpsPowerManagement !== true, disabled: selectedSite?.capabilities?.dpsPowerManagement !== true })}
       ${textareaField("InfiniBand interfaces JSON", "infinibandInterfaces", "", { rows: 3, mono: true })}
-      ${textareaField("NVLink interfaces JSON", "nvLinkInterfaces", "", { rows: 3, mono: true, hidden: selectedSite?.capabilities?.nvLinkPartition !== true, disabled: selectedSite?.capabilities?.nvLinkPartition !== true })}
+      ${textareaField("NVLink interfaces JSON", "nvLinkInterfaces", "", { rows: 3, mono: true, hidden: selectedSite?.capabilities?.nvLinkPartition !== true, disabled: selectedSite?.capabilities?.nvLinkPartition !== true, help: "Optional GPU subset. With a VPC default partition, every entry must use that partition; leave blank for NICo to attach every NVLink GPU." })}
       ${textareaField("DPU service deployments JSON", "dpuExtensionServiceDeployments", "", { rows: 3, mono: true })}
       ${textareaField("SSH key group IDs JSON", "sshKeyGroupIds", "[]", { rows: 2, mono: true })}
       ${textareaField("Labels JSON", "labels", "{}", { rows: 3, mono: true })}
@@ -2166,13 +2655,45 @@
       ${siteCapabilityNote(siteId)}`;
 
     const editableInterfaces = instance?.autoNetwork === true ? [] : (instance?.interfaces || []).map(projectInterfaceRequest);
-    const editableInfiniBand = (instance?.infinibandInterfaces || []).map(projectInfiniBandRequest);
-    const editableNVLink = (instance?.nvLinkInterfaces || []).map(projectNVLinkRequest);
+    const editableInfiniBand = desiredFabricInterfaces(instance?.infinibandInterfaces || []).map(projectInfiniBandRequest);
+    const editableNVLink = desiredFabricInterfaces(instance?.nvLinkInterfaces || []).map(projectNVLinkRequest);
     const editableDpuServices = (instance?.dpuExtensionServiceDeployments || []).map(projectDpuServiceRequest);
     const instanceVpc = byId("vpcs", instance?.vpcId);
-    const nvLinkUpdateAllowed = selectedSite?.capabilities?.nvLinkPartition === true && !instanceVpc?.nvLinkLogicalPartitionId;
+    const nvLinkUpdateBlockedByDefault = Boolean(instanceVpc?.nvLinkLogicalPartitionId && editableNVLink.length);
+    const nvLinkUpdateAllowed = selectedSite?.capabilities?.nvLinkPartition === true && !nvLinkUpdateBlockedByDefault;
+    const fabricDetachLimitationNote = editableInfiniBand.length || editableNVLink.length
+      ? '<div class="form-note form-field-wide"><strong>Detach limitation:</strong> current NICo does not remove existing InfiniBand or NVLink rows from an empty replacement array. This UI blocks that false-success path; VPC-default NVLink rows remain read-only until server-side detach is fixed.</div>'
+      : "";
     const associationOptions = machineAssociationOptions(instanceType);
     const associationInventoryNote = machineAssociationInventoryNote(instanceType, associationOptions);
+    const topology = vpcTopology(vpc);
+    const topologyDependencies = [...topology.subnets, ...topology.prefixes, ...topology.instances];
+    const vpcTopologyBlocker = !topology.complete
+      ? "VPC topology is incomplete; refresh successful Subnet, VPC Prefix, and Instance collections before this operation."
+      : topologyDependencies.length
+        ? `Remove ${topology.subnets.length} subnet(s), ${topology.prefixes.length} FNN prefix(es), and ${topology.instances.length} instance association(s) first.`
+        : "";
+    const vpcDefaultNVLinkLockReason = vpcDefaultNVLinkChangeBlocker(vpc);
+    const vpcDefaultNVLinkCapabilityReason = vpc?.nvLinkLogicalPartitionId
+      && selectedSite?.capabilities?.nvLinkPartition !== true
+      ? "This site no longer advertises NVLink partition support, so NICo will reject changing or clearing the VPC default."
+      : "";
+    const vpcDefaultNVLinkEditBlocker = firstBlocker(vpcDefaultNVLinkCapabilityReason, vpcDefaultNVLinkLockReason);
+    const addressResource = subnet || vpcPrefix;
+    const addressKind = subnet ? "subnet" : "vpcPrefix";
+    const addressInstances = addressResource ? addressSpaceInstances(addressKind, addressResource.id) : [];
+    const addressDeleteBlocker = addressResource && !collectionCompleteAtSite("instances", addressResource.siteId)
+      ? "Instance topology is incomplete; refresh it before deleting this address space."
+      : addressInstances.length ? `Detach ${addressInstances.length} instance interface(s) before deleting this address space.` : "";
+    const infinibandInstanceIds = infinibandPartition?.relatedInstanceIds || [];
+    const infinibandDeleteBlocker = infinibandPartition && !collectionCompleteAtSite("instances", infinibandPartition.siteId)
+      ? "Instance topology is incomplete; refresh it before deleting this InfiniBand partition."
+      : infinibandInstanceIds.length ? `Detach ${infinibandInstanceIds.length} instance association(s) before deleting this InfiniBand partition.` : "";
+    const nvLinkInstanceIds = nvLinkLogicalPartition?.relatedInstanceIds || [];
+    const nvLinkVpcIds = nvLinkLogicalPartition?.relatedVpcIds || [];
+    const nvLinkDeleteBlocker = nvLinkLogicalPartition && (!["instances", "vpcs"].every((resource) => collectionCompleteAtSite(resource, nvLinkLogicalPartition.siteId)))
+      ? "VPC or Instance topology is incomplete; refresh it before deleting this NVLink partition."
+      : nvLinkInstanceIds.length || nvLinkVpcIds.length ? `Detach ${nvLinkInstanceIds.length} instance and ${nvLinkVpcIds.length} VPC association(s) before deleting this NVLink partition.` : "";
 
     const definitions = {
       "create-tenant-account": { title: "Create tenant account", resource: "tenantAccount", action: "create", submit: "Create invitation", fields: inputField("Tenant organization", "tenantOrg", "", { required: true, pattern: "[A-Za-z0-9_-]+", minLength: 1, wide: true }) },
@@ -2188,13 +2709,32 @@
       "associate-machines": { title: "Associate machines", resource: "machineAssociation", action: "create", submit: "Associate machines", item: instanceType, fields: `${selectField("Machines", "machineIds", associationOptions, [], { required: true, multiple: true, size: Math.max(3, Math.min(8, associationOptions.length || 3)), wide: true, help: "Select one or more known Ready/Reset, unassociated Machines at this Instance Type's site. Use Ctrl/Command or Shift for multiple selection; NICo validates required capabilities." })}<div class="form-note form-field-wide">${escapeHTML(associationInventoryNote)}</div>` },
       "delete-machine-association": { title: "Delete machine association", resource: "machineAssociation", action: "delete", submit: "Remove association", danger: true, item: instanceType, secondaryId, fields: `<p>Remove machine <strong class="mono">${escapeHTML(secondaryId)}</strong> from <strong>${escapeHTML(instanceType?.name || id)}</strong>?</p>` },
       "delete-instance-type": { title: "Delete instance type", resource: "instanceType", action: "delete", submit: "Delete instance type", danger: true, item: instanceType, fields: `<p>Delete <strong>${escapeHTML(instanceType?.name || id)}</strong>? Associated or allocated machines can prevent deletion.</p>` },
+      "create-vpc": { title: "Create VPC", resource: "vpc", action: "create", submit: "Create VPC", fields: `${inputField("Name", "name", "", { required: true, minLength: 2 })}${inputField("Description", "description")}${selectField("Site", "siteId", tenantAllocationSiteOptions(), siteId, { required: true, help: "NICo requires a Registered allocation for this tenant at the selected site." })}${selectField("Network virtualization", "networkVirtualizationType", [{ value: "", label: "Use site default" }, { value: "ETHERNET_VIRTUALIZER", label: "Ethernet virtualizer" }, { value: "FNN", label: "FNN native networking" }, { value: "FLAT", label: "Flat underlay" }], "")}${selectField("Routing profile", "routingProfile", routingProfileOptions(siteId), "", { help: "FNN only. Choices are the enum accepted by the deployed REST API; omission uses the site's default." })}${textareaField("Routing profile overrides JSON", "routingProfileOverrides", "", { rows: 4, mono: true, help: "Optional FNN-only object. Omit to inherit the named profile." })}${inputField("Requested VNI", "vni", "", { type: "number", min: 0, max: 65535 })}${selectField("Network security group", "networkSecurityGroupId", networkSecurityGroupOptions(siteId), "", { emptyLabel: "No network security group", hidden: selectedSite?.capabilities?.networkSecurityGroup !== true, disabled: selectedSite?.capabilities?.networkSecurityGroup !== true, help: "Only known Ready groups for this tenant and site are selectable." })}${selectField("Default NVLink logical partition", "nvLinkLogicalPartitionId", nvLinkPartitionOptions(siteId), "", { emptyLabel: "No default partition", hidden: selectedSite?.capabilities?.nvLinkPartition !== true, disabled: selectedSite?.capabilities?.nvLinkPartition !== true })}${textareaField("Labels JSON", "labels", "{}", { rows: 3, mono: true })}${siteCapabilityNote(siteId)}` },
+      "edit-vpc": { title: "Update VPC", resource: "vpc", action: "update", submit: "Save VPC", item: vpc, fields: `${inputField("Name", "name", vpc?.name, { required: true, minLength: 2 })}${inputField("Description", "description", vpc?.description || "")}${selectField("Network security group", "networkSecurityGroupId", networkSecurityGroupOptions(vpc?.siteId, vpc?.networkSecurityGroupId), vpc?.networkSecurityGroupId || "", { emptyLabel: "No network security group", hidden: selectedSite?.capabilities?.networkSecurityGroup !== true, disabled: selectedSite?.capabilities?.networkSecurityGroup !== true, help: "Only known Ready groups for this tenant and site are selectable; use Clear to detach the current group." })}${checkboxField("Clear network security group", "clearNetworkSecurityGroup")}${selectField("Default NVLink logical partition", "nvLinkLogicalPartitionId", nvLinkPartitionOptions(vpc?.siteId, vpc?.nvLinkLogicalPartitionId), vpc?.nvLinkLogicalPartitionId || "", { emptyLabel: "Detach default partition", hidden: selectedSite?.capabilities?.nvLinkPartition !== true, disabled: selectedSite?.capabilities?.nvLinkPartition !== true || Boolean(vpcDefaultNVLinkEditBlocker), help: vpcDefaultNVLinkEditBlocker || "Only known Ready partitions at this VPC's site are selectable." })}${checkboxField("Clear default NVLink logical partition", "clearNVLinkLogicalPartition", false, vpcDefaultNVLinkEditBlocker, { disabled: Boolean(vpcDefaultNVLinkEditBlocker) || !vpc?.nvLinkLogicalPartitionId })}${textareaField("Routing profile overrides JSON", "routingProfileOverrides", vpc?.routingProfileOverrides ? prettyJSON(vpc.routingProfileOverrides, {}) : "", { rows: 4, mono: true, help: "Optional. An empty object restores inheritance; blank preserves an absent definition." })}${textareaField("Labels JSON", "labels", prettyJSON(vpc?.labels, {}), { rows: 3, mono: true })}<div class="form-note"><strong>Immutable here:</strong> site, VNI, and virtualization type. Eligible non-FNN VPCs expose the separate FNN conversion workflow.</div>` },
+      "convert-vpc-to-fnn": { title: "Convert VPC to FNN", resource: "vpc", action: "convert", submit: "Convert to FNN", item: vpc, blockedReason: firstBlocker(vpc?.networkVirtualizationType === "FNN" ? "This VPC already uses FNN." : "", byId("sites", vpc?.siteId)?.capabilities?.nativeNetworking !== true ? "Native networking is not enabled for this VPC's site." : "", registeredSiteBlocker(vpc?.siteId), vpcTopologyBlocker), fields: `<p>Convert <strong>${escapeHTML(vpc?.name || id)}</strong> to FNN native networking?</p><div class="form-note">NICo permits one-way conversion from a non-FNN VPC to <span class="mono">FNN</span>, and only while the VPC has no Subnets or Instances.</div>` },
+      "delete-vpc": { title: "Delete VPC", resource: "vpc", action: "delete", submit: "Delete VPC", danger: true, item: vpc, blockedReason: firstBlocker(registeredSiteBlocker(vpc?.siteId), vpcTopologyBlocker), fields: `<p>Delete <strong>${escapeHTML(vpc?.name || id)}</strong>?</p><div class="form-note">Deletion is asynchronous and remains visible until NICo returns 404.</div>` },
+      "create-address-space": { title: "Create address space", resource: "subnet", action: "create", submit: "Create address space", blockedReason: registeredSiteBlocker(siteId), fields: `${selectField("VPC", "vpcId", addressSpaceVpcOptions(siteId), addressSpaceVpcOptions(siteId)[0]?.value || "", { required: true, help: "The VPC type selects the canonical Subnet or FNN VPC Prefix endpoint." })}${inputField("Name", "name", "", { required: true, minLength: 2 })}${inputField("Description", "description")}${inputField("Prefix length", "prefixLength", "", { type: "number", required: true, min: 8, max: 31 })}${selectField("IPv4 allocation", "ipv4BlockId", tenantIPBlockOptions(siteId, "IPv4"), "", { emptyLabel: "Select a tenant IPv4 block", help: "Required for Ethernet virtualizer Subnets. NICo does not currently support IPv6 Subnet creation." })}${selectField("IP allocation", "ipBlockId", tenantIPBlockOptions(siteId), "", { emptyLabel: "Select a tenant IP block", hidden: true, disabled: true, help: "FNN VPC prefix only." })}<div class="form-note" data-address-space-note>Select a VPC to validate its virtualization type and available tenant IP allocations.</div>` },
+      "edit-subnet": { title: "Update subnet", resource: "subnet", action: "update", submit: "Save subnet", item: subnet, fields: `${inputField("Name", "name", subnet?.name, { required: true, minLength: 2 })}${inputField("Description", "description", subnet?.description || "")}<div class="form-note">VPC, IP block allocations, and prefix length are immutable.</div>` },
+      "delete-subnet": { title: "Delete subnet", resource: "subnet", action: "delete", submit: "Delete subnet", danger: true, item: subnet, blockedReason: firstBlocker(registeredSiteBlocker(subnet?.siteId), addressDeleteBlocker), fields: `<p>Delete <strong>${escapeHTML(subnet?.name || id)}</strong>?</p><div class="form-note">Deletion is complete only after NICo no longer returns the Subnet.</div>` },
+      "edit-vpc-prefix": { title: "Update FNN prefix", resource: "vpcPrefix", action: "update", submit: "Save FNN prefix", item: vpcPrefix, fields: `${inputField("Name", "name", vpcPrefix?.name, { required: true, minLength: 2 })}<div class="form-note">The backing VPC, IP block, and prefix length are immutable.</div>` },
+      "delete-vpc-prefix": { title: "Delete FNN prefix", resource: "vpcPrefix", action: "delete", submit: "Delete FNN prefix", danger: true, item: vpcPrefix, blockedReason: firstBlocker(registeredSiteBlocker(vpcPrefix?.siteId), addressDeleteBlocker), fields: `<p>Delete <strong>${escapeHTML(vpcPrefix?.name || id)}</strong>?</p><div class="form-note">Deletion is complete only after NICo no longer returns the VPC Prefix.</div>` },
+      "create-infiniband-partition": { title: "Create InfiniBand partition", resource: "infinibandPartition", action: "create", submit: "Create partition", fields: `${inputField("Name", "name", "", { required: true, minLength: 2 })}${inputField("Description", "description")}${selectField("Site", "siteId", tenantAllocationSiteOptions(), siteId, { required: true, help: "NICo requires a Registered allocation for this tenant at the selected site." })}${textareaField("Labels JSON", "labels", "{}", { rows: 3, mono: true })}<div class="form-note">NICo assigns the partition key, service level, rate, MTU, and SHARP configuration through its fabric controller.</div>` },
+      "edit-infiniband-partition": { title: "Update InfiniBand partition", resource: "infinibandPartition", action: "update", submit: "Save partition", item: infinibandPartition, fields: `${inputField("Name", "name", infinibandPartition?.name, { required: true, minLength: 2 })}${inputField("Description", "description", infinibandPartition?.description || "")}${textareaField("Labels JSON", "labels", prettyJSON(infinibandPartition?.labels, {}), { rows: 3, mono: true })}` },
+      "delete-infiniband-partition": { title: "Delete InfiniBand partition", resource: "infinibandPartition", action: "delete", submit: "Delete partition", danger: true, item: infinibandPartition, blockedReason: infinibandDeleteBlocker, fields: `<p>Delete <strong>${escapeHTML(infinibandPartition?.name || id)}</strong>?</p><div class="form-note">Detach every Instance InfiniBand interface first.</div>` },
+      "create-nvlink-logical-partition": { title: "Create NVLink logical partition", resource: "nvLinkLogicalPartition", action: "create", submit: "Create partition", fields: `${inputField("Name", "name", "", { required: true, minLength: 2 })}${inputField("Description", "description")}${selectField("Site", "siteId", tenantAssociatedSiteOptions().filter((option) => byId("sites", option.value)?.capabilities?.nvLinkPartition === true), siteId, { required: true, help: "Only known tenant-associated sites that explicitly advertise NVLink partition support are selectable." })}` },
+      "edit-nvlink-logical-partition": { title: "Update NVLink logical partition", resource: "nvLinkLogicalPartition", action: "update", submit: "Save partition", item: nvLinkLogicalPartition, fields: `${inputField("Name", "name", nvLinkLogicalPartition?.name, { required: true, minLength: 2 })}${inputField("Description", "description", nvLinkLogicalPartition?.description || "")}` },
+      "delete-nvlink-logical-partition": { title: "Delete NVLink logical partition", resource: "nvLinkLogicalPartition", action: "delete", submit: "Delete partition", danger: true, item: nvLinkLogicalPartition, blockedReason: nvLinkDeleteBlocker, fields: `<p>Delete <strong>${escapeHTML(nvLinkLogicalPartition?.name || id)}</strong>?</p><div class="form-note">Detach every Instance GPU interface and VPC default first.</div>` },
       "create-instance": { title: "Create instance", resource: "instance", action: "create", submit: "Launch instance", fields: commonCreateInstanceFields(false) },
       "batch-create-instances": { title: "Create instance batch", resource: "instance", action: "create", submit: "Launch batch", fields: commonCreateInstanceFields(true) },
-      "edit-instance": { title: "Edit instance", resource: "instance", action: "update", submit: "Save instance", item: instance, fields: `${inputField("Name", "name", instance?.name, { required: true, minLength: 2 })}${inputField("Description", "description", instance?.description || "")}${selectField("Operating system", "operatingSystemId", operatingSystemOptions(siteId, instance?.operatingSystemId), instance?.operatingSystemId || "", { emptyLabel: "No managed operating system" })}${checkboxField("Clear managed operating system", "clearOperatingSystem")}${textareaField("iPXE script", "ipxeScript", instance?.ipxeScript || "", { rows: 3, mono: true })}${checkboxField("Clear iPXE script", "clearIpxeScript")}${textareaField("User data", "userData", instance?.userData || "", { rows: 3, mono: true })}${checkboxField("Clear user data", "clearUserData")}${inputField("Network security group ID", "networkSecurityGroupId", instance?.networkSecurityGroupId || "", { hidden: selectedSite?.capabilities?.networkSecurityGroup !== true, disabled: selectedSite?.capabilities?.networkSecurityGroup !== true, help: "Omit to preserve the current group." })}${checkboxField("Clear network security group", "clearNetworkSecurityGroup")}${inputField("Power profile", "powerProfile", instance?.powerProfile || "", { hidden: selectedSite?.capabilities?.dpsPowerManagement !== true, disabled: selectedSite?.capabilities?.dpsPowerManagement !== true })}${checkboxField("Clear power profile", "clearPowerProfile")}${textareaField("SSH key group IDs JSON", "sshKeyGroupIds", prettyJSON(instance?.sshKeyGroupIds, []), { rows: 2, mono: true })}${textareaField("Labels JSON", "labels", prettyJSON(instance?.labels, {}), { rows: 3, mono: true })}${textareaField("Secondary VPC IDs JSON", "secondaryVpcIds", prettyJSON(instance?.secondaryVpcIds, []), { rows: 2, mono: true })}${textareaField("Interfaces JSON", "interfaces", prettyJSON(editableInterfaces, []), { rows: 4, mono: true })}${textareaField("InfiniBand interfaces JSON", "infinibandInterfaces", prettyJSON(editableInfiniBand, []), { rows: 4, mono: true })}${textareaField("NVLink interfaces JSON", "nvLinkInterfaces", prettyJSON(editableNVLink, []), { rows: 4, mono: true, hidden: !nvLinkUpdateAllowed, disabled: !nvLinkUpdateAllowed, help: instanceVpc?.nvLinkLogicalPartitionId ? "NICo does not allow NVLink interface replacement when the Instance VPC already has an NVLink logical partition." : "Omit to preserve when this site capability is unavailable." })}${textareaField("DPU service deployments JSON", "dpuExtensionServiceDeployments", prettyJSON(editableDpuServices, []), { rows: 4, mono: true })}${selectField("Auto network", "autoNetwork", [{ value: "preserve", label: "Preserve" }, { value: "true", label: "Enable" }, { value: "false", label: "Disable" }], "preserve")}${selectField("Always boot with custom iPXE", "alwaysBootWithCustomIpxe", [{ value: "preserve", label: "Preserve" }, { value: "true", label: "Enable" }, { value: "false", label: "Disable" }], "preserve")}${selectField("Phone home", "phoneHomeEnabled", [{ value: "preserve", label: "Preserve" }, { value: "true", label: "Enable" }, { value: "false", label: "Disable" }], "preserve")}${checkboxField("Trigger reboot", "triggerReboot")}${checkboxField("Reboot with custom iPXE", "rebootWithCustomIpxe")}${checkboxField("Apply pending updates on reboot", "applyUpdatesOnReboot")}<div class="form-note"><strong>Replace semantics:</strong> labels, keys, interfaces, InfiniBand, and supported NVLink/DPU service arrays replace their current values. Response-only IDs, status, MAC, GUID, and assigned IP fields are excluded.</div>` },
+      "edit-instance": { title: "Edit instance", resource: "instance", action: "update", submit: "Save instance", item: instance, fields: `${inputField("Name", "name", instance?.name, { required: true, minLength: 2 })}${inputField("Description", "description", instance?.description || "")}${selectField("Operating system", "operatingSystemId", operatingSystemOptions(siteId, instance?.operatingSystemId), instance?.operatingSystemId || "", { emptyLabel: "No managed operating system" })}${checkboxField("Clear managed operating system", "clearOperatingSystem")}${textareaField("iPXE script", "ipxeScript", instance?.ipxeScript || "", { rows: 3, mono: true })}${checkboxField("Clear iPXE script", "clearIpxeScript")}${textareaField("User data", "userData", instance?.userData || "", { rows: 3, mono: true })}${checkboxField("Clear user data", "clearUserData")}${inputField("Network security group ID", "networkSecurityGroupId", instance?.networkSecurityGroupId || "", { hidden: selectedSite?.capabilities?.networkSecurityGroup !== true, disabled: selectedSite?.capabilities?.networkSecurityGroup !== true, help: "Omit to preserve the current group." })}${checkboxField("Clear network security group", "clearNetworkSecurityGroup")}${inputField("Power profile", "powerProfile", instance?.powerProfile || "", { hidden: selectedSite?.capabilities?.dpsPowerManagement !== true, disabled: selectedSite?.capabilities?.dpsPowerManagement !== true })}${checkboxField("Clear power profile", "clearPowerProfile")}${textareaField("SSH key group IDs JSON", "sshKeyGroupIds", prettyJSON(instance?.sshKeyGroupIds, []), { rows: 2, mono: true })}${textareaField("Labels JSON", "labels", prettyJSON(instance?.labels, {}), { rows: 3, mono: true })}${textareaField("Secondary VPC IDs JSON", "secondaryVpcIds", prettyJSON(instance?.secondaryVpcIds, []), { rows: 2, mono: true })}${textareaField("Interfaces JSON", "interfaces", prettyJSON(editableInterfaces, []), { rows: 4, mono: true })}${textareaField("InfiniBand interfaces JSON", "infinibandInterfaces", prettyJSON(editableInfiniBand, []), { rows: 4, mono: true })}${textareaField("NVLink interfaces JSON", "nvLinkInterfaces", prettyJSON(editableNVLink, []), { rows: 4, mono: true, hidden: !nvLinkUpdateAllowed, disabled: !nvLinkUpdateAllowed, help: nvLinkUpdateBlockedByDefault ? "NICo does not allow NVLink replacement while this default-partition VPC already has NVLink interface rows." : instanceVpc?.nvLinkLogicalPartitionId ? "A matching subset may be attached because this Instance has no current NVLink rows." : "The supplied array replaces current NVLink interfaces." })}${textareaField("DPU service deployments JSON", "dpuExtensionServiceDeployments", prettyJSON(editableDpuServices, []), { rows: 4, mono: true })}${selectField("Auto network", "autoNetwork", [{ value: "preserve", label: "Preserve" }, { value: "true", label: "Enable" }, { value: "false", label: "Disable" }], "preserve")}${selectField("Always boot with custom iPXE", "alwaysBootWithCustomIpxe", [{ value: "preserve", label: "Preserve" }, { value: "true", label: "Enable" }, { value: "false", label: "Disable" }], "preserve")}${selectField("Phone home", "phoneHomeEnabled", [{ value: "preserve", label: "Preserve" }, { value: "true", label: "Enable" }, { value: "false", label: "Disable" }], "preserve")}${checkboxField("Trigger reboot", "triggerReboot")}${checkboxField("Reboot with custom iPXE", "rebootWithCustomIpxe")}${checkboxField("Apply pending updates on reboot", "applyUpdatesOnReboot")}<div class="form-note"><strong>Replace semantics:</strong> labels, keys, interfaces, InfiniBand, and supported NVLink/DPU service arrays replace their current values. Response-only IDs, status, MAC, GUID, and assigned IP fields are excluded.</div>` },
       "reboot-instance": { title: "Reboot instance", resource: "instance", action: "update", submit: "Reboot instance", item: instance, fields: `${checkboxField("Reboot with custom iPXE", "rebootWithCustomIpxe")}${checkboxField("Apply pending updates on reboot", "applyUpdatesOnReboot", true)}<p>NICo will report lifecycle progression through <span class="mono">Rebooting</span> and back to <span class="mono">Ready</span> or <span class="mono">Error</span>.</p>` },
       "delete-instance": { title: "Delete instance", resource: "instance", action: "delete", submit: "Terminate instance", danger: true, item: instance, fields: `${selectField("Machine health category", "healthCategory", ["Hardware", "Network", "Performance", "Storage", "Software", "Other"], "", { emptyLabel: "No health issue" })}${inputField("Machine health summary", "healthSummary", "")}${textareaField("Machine health details", "healthDetails", "", { rows: 3 })}${canTargetMachineAtSite(instance?.siteId) ? checkboxField("Repair tenant", "isRepairTenant") : '<div class="form-note">Repair-tenant termination is unavailable because targeted instance creation is not effective for this Tenant Account and site.</div>'}<p>Deletion is asynchronous. The inventory will track <span class="mono">Terminating</span> until NICo removes the instance.</p>` }
     };
-    return definitions[workflow] || null;
+    const definition = definitions[workflow] || null;
+    if (definition && workflow === "edit-instance" && fabricDetachLimitationNote) {
+      definition.fields += fabricDetachLimitationNote;
+    }
+    return definition;
   }
 
   function ensureModalRoot() {
@@ -2248,10 +2788,15 @@
         if (!hasMachine) checkbox.checked = false;
       }
     };
-    const updateSubnets = () => replaceSelectOptions(field("subnetId"), subnetOptions(field("vpcId")?.value), {
-      emptyLabel: "Use Interfaces JSON or auto network",
-      selectFirst: true
-    });
+    const updateVpcDependencies = () => {
+      const selectedVpc = byId("vpcs", field("vpcId")?.value);
+      replaceSelectOptions(field("subnetId"), subnetOptions(selectedVpc?.id), {
+        emptyLabel: "Use Interfaces JSON or auto network",
+        selectFirst: true
+      });
+      const site = byId("sites", field("siteId")?.value);
+      toggleCapabilityField("nvLinkInterfaces", site?.capabilities?.nvLinkPartition === true);
+    };
     const updateSiteDependencies = () => {
       const siteId = field("siteId")?.value || "";
       const site = byId("sites", siteId);
@@ -2261,7 +2806,7 @@
       });
       replaceSelectOptions(field("operatingSystemId"), operatingSystemOptions(siteId), { emptyLabel: "Use custom iPXE only" });
       replaceSelectOptions(field("vpcId"), vpcOptions(siteId), { emptyLabel: "Select an authorized VPC", selectFirst: true });
-      updateSubnets();
+      updateVpcDependencies();
 
       if (!batch) {
         const targeted = canTargetMachineAtSite(siteId);
@@ -2273,7 +2818,6 @@
         updateUnhealthyMachineField();
       }
 
-      toggleCapabilityField("nvLinkInterfaces", site?.capabilities?.nvLinkPartition === true);
       toggleCapabilityField("networkSecurityGroupId", site?.capabilities?.networkSecurityGroup === true);
       toggleCapabilityField("powerProfile", site?.capabilities?.dpsPowerManagement === true);
       const note = form.querySelector?.("[data-site-capability-note]");
@@ -2283,7 +2827,7 @@
     };
 
     field("siteId")?.addEventListener?.("change", updateSiteDependencies);
-    field("vpcId")?.addEventListener?.("change", updateSubnets);
+    field("vpcId")?.addEventListener?.("change", updateVpcDependencies);
     if (!batch) {
       field("instanceTypeId")?.addEventListener?.("change", () => {
         if (field("instanceTypeId")?.value && field("machineId")) field("machineId").value = "";
@@ -2404,13 +2948,116 @@
     updateSubmit();
   }
 
+  function bindVPCCreationDependencies(form) {
+    const field = (name) => form.elements?.namedItem(name);
+    const toggleField = (name, enabled, options = {}) => {
+      const control = field(name);
+      const label = control?.closest?.("label");
+      if (!control || !label) return;
+      label.hidden = !enabled;
+      control.disabled = !enabled;
+      if (!enabled && options.clear !== false) control.value = "";
+    };
+    const update = () => {
+      const siteId = field("siteId")?.value || "";
+      const site = byId("sites", siteId);
+      const requestedType = field("networkVirtualizationType")?.value || "";
+      const effectiveType = requestedType || (site?.capabilities?.nativeNetworking === true ? "FNN" : "ETHERNET_VIRTUALIZER");
+      const fnn = effectiveType === "FNN";
+      const routingProfileAuthorized = canTargetMachineAtSite(siteId);
+      replaceSelectOptions(field("routingProfile"), routingProfileOptions(siteId));
+      toggleField("routingProfile", fnn);
+      if (field("routingProfile")) field("routingProfile").disabled = !fnn || !routingProfileAuthorized;
+      toggleField("routingProfileOverrides", fnn);
+      if (field("routingProfileOverrides")) field("routingProfileOverrides").disabled = !fnn || !routingProfileAuthorized;
+      const networkSecurityGroupEnabled = site?.capabilities?.networkSecurityGroup === true;
+      toggleField("networkSecurityGroupId", networkSecurityGroupEnabled);
+      replaceSelectOptions(field("networkSecurityGroupId"), networkSecurityGroupEnabled ? networkSecurityGroupOptions(siteId) : [], {
+        emptyLabel: networkSecurityGroupEnabled ? "No network security group" : "Network security groups unsupported at this site"
+      });
+      const nvLinkEnabled = site?.capabilities?.nvLinkPartition === true;
+      toggleField("nvLinkLogicalPartitionId", nvLinkEnabled);
+      replaceSelectOptions(field("nvLinkLogicalPartitionId"), nvLinkEnabled ? nvLinkPartitionOptions(siteId) : [], {
+        emptyLabel: nvLinkEnabled ? "No default partition" : "NVLink unsupported at this site"
+      });
+      const note = form.querySelector?.("[data-site-capability-note]");
+      if (note) note.innerHTML = site
+        ? `<strong>Site capabilities for ${escapeHTML(site.name)}:</strong> native networking ${capabilityLabel(site.capabilities?.nativeNetworking)}; NVLink ${capabilityLabel(site.capabilities?.nvLinkPartition)}; network security groups ${capabilityLabel(site.capabilities?.networkSecurityGroup)}; explicit routing profiles ${routingProfileAuthorized ? "authorized" : "require targeted instance creation"}.`
+        : "<strong>Site capabilities:</strong> Select an authorized site.";
+    };
+    field("siteId")?.addEventListener?.("change", update);
+    field("networkVirtualizationType")?.addEventListener?.("change", update);
+    update();
+  }
+
+  function bindAddressSpaceCreationDependencies(form) {
+    const field = (name) => form.elements?.namedItem(name);
+    const toggleField = (name, enabled, required = false) => {
+      const control = field(name);
+      const label = control?.closest?.("label");
+      if (!control || !label) return;
+      label.hidden = !enabled;
+      control.disabled = !enabled;
+      control.required = Boolean(enabled && required);
+      if (!enabled) control.value = "";
+    };
+    const update = () => {
+      const vpc = byId("vpcs", field("vpcId")?.value);
+      const siteId = vpc?.siteId || "";
+      const classic = Boolean(vpc && (!vpc.networkVirtualizationType || vpc.networkVirtualizationType === "ETHERNET_VIRTUALIZER"));
+      const fnn = vpc?.networkVirtualizationType === "FNN";
+      replaceSelectOptions(field("ipv4BlockId"), classic ? tenantIPBlockOptions(siteId, "IPv4") : [], {
+        emptyLabel: classic ? "Select a tenant IPv4 block" : "Ethernet virtualizer VPC required"
+      });
+      replaceSelectOptions(field("ipBlockId"), fnn ? tenantIPBlockOptions(siteId) : [], {
+        emptyLabel: fnn ? "Select a tenant IP block" : "FNN VPC required",
+        selectFirst: fnn
+      });
+      toggleField("ipv4BlockId", classic);
+      toggleField("ipBlockId", fnn, fnn);
+      const prefixLength = field("prefixLength");
+      if (prefixLength) {
+        prefixLength.min = "8";
+        prefixLength.max = fnn ? "31" : "30";
+      }
+      const description = field("description");
+      if (description) {
+        const label = description.closest?.("label");
+        if (label) label.hidden = fnn;
+        description.disabled = fnn;
+        if (fnn) description.value = "";
+      }
+      const note = form.querySelector?.("[data-address-space-note]");
+      if (note) note.textContent = !vpc
+        ? "Select a Ready VPC to choose its canonical address-space endpoint."
+        : classic
+          ? "This Ethernet virtualizer VPC creates a Subnet from one required tenant IPv4 allocation; NICo does not currently support IPv6 Subnets."
+          : fnn
+            ? "This native-networking VPC creates a VPC Prefix from one known tenant IP allocation."
+            : "FLAT VPCs do not support Subnet or VPC Prefix creation.";
+    };
+    field("vpcId")?.addEventListener?.("change", update);
+    update();
+  }
+
   async function openWorkflowDialog(workflow, id = "", secondaryId = "") {
     const detailKinds = {
       "edit-tenant-account": "tenant",
       "edit-allocation": "allocation",
       "edit-allocation-constraint": "allocation",
       "edit-instance-type": "instanceType",
-      "edit-instance": "instance"
+      "edit-instance": "instance",
+      "edit-vpc": "vpc",
+      "convert-vpc-to-fnn": "vpc",
+      "delete-vpc": "vpc",
+      "edit-subnet": "subnet",
+      "delete-subnet": "subnet",
+      "edit-vpc-prefix": "vpcPrefix",
+      "delete-vpc-prefix": "vpcPrefix",
+      "edit-infiniband-partition": "infinibandPartition",
+      "delete-infiniband-partition": "infinibandPartition",
+      "edit-nvlink-logical-partition": "nvLinkLogicalPartition",
+      "delete-nvlink-logical-partition": "nvLinkLogicalPartition"
     };
     const detailKind = detailKinds[workflow];
     if (detailKind && id) {
@@ -2453,7 +3100,7 @@
     }
     const root = ensureModalRoot();
     if (!root) return;
-    root.innerHTML = `<div class="modal-backdrop" data-modal-close><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="nico-dialog-title" data-workflow="${escapeHTML(workflow)}"><div class="modal-head"><div><div class="drawer-eyebrow">Authorized NICo workflow</div><h2 id="nico-dialog-title">${escapeHTML(definition.title)}</h2></div><button type="button" class="close-button" data-modal-close aria-label="Close dialog">${icon("i-close", "icon")}</button></div><form class="workflow-form"><div class="modal-body"><div class="form-grid">${definition.fields}</div><div class="inline-alert" role="alert" hidden></div></div><div class="modal-actions"><button type="button" class="button" data-modal-close>Cancel</button><button type="submit" class="button ${definition.danger ? "button-danger" : "button-primary"}">${escapeHTML(definition.submit)}</button></div></form></section></div>`;
+    root.innerHTML = `<div class="modal-backdrop" data-modal-close><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="nico-dialog-title" data-workflow="${escapeHTML(workflow)}"><div class="modal-head"><div><div class="drawer-eyebrow">Authorized NICo workflow</div><h2 id="nico-dialog-title">${escapeHTML(definition.title)}</h2></div><button type="button" class="close-button" data-modal-close aria-label="Close dialog">${icon("i-close", "icon")}</button></div><form class="workflow-form"><div class="modal-body"><div class="form-grid">${definition.fields}</div><div class="inline-alert" role="alert"${definition.blockedReason ? "" : " hidden"}>${escapeHTML(definition.blockedReason || "")}</div></div><div class="modal-actions"><button type="button" class="button" data-modal-close>Cancel</button><button type="submit" class="button ${definition.danger ? "button-danger" : "button-primary"}"${definition.blockedReason ? " disabled" : ""}>${escapeHTML(definition.submit)}</button></div></form></section></div>`;
     root.querySelectorAll?.("[data-modal-close]").forEach((element) => element.addEventListener("click", (event) => {
       if (event.currentTarget === event.target || event.currentTarget.matches?.("button")) closeWorkflowDialog();
     }));
@@ -2463,6 +3110,8 @@
     }
     if (form && workflow === "create-allocation") bindAllocationCreationDependencies(form);
     if (form && workflow === "associate-machines") bindMachineAssociationSelection(form);
+    if (form && workflow === "create-vpc") bindVPCCreationDependencies(form);
+    if (form && workflow === "create-address-space") bindAddressSpaceCreationDependencies(form);
     form?.addEventListener("submit", (event) => {
       event.preventDefault();
       submitWorkflow(workflow, id, definition.secondaryId || secondaryId, form);
@@ -2542,10 +3191,15 @@
     const subnetId = formValue(form, "subnetId");
     payload.interfaces = normalizeInterfaceRequests(explicitInterfaces || (subnetId ? [{ subnetId, isPhysical: true }] : []), { batch });
     ["secondaryVpcIds", "infinibandInterfaces", "nvLinkInterfaces", "dpuExtensionServiceDeployments", "sshKeyGroupIds"].forEach((name) => {
-      if (form.elements?.namedItem(name)) payload[name] = parseJSONField(form, name, "array", []);
+      const control = form.elements?.namedItem(name);
+      if (control && !control.disabled && (name !== "nvLinkInterfaces" || formValue(form, name).trim())) {
+        payload[name] = parseJSONField(form, name, "array", []);
+      }
     });
     payload.infinibandInterfaces = (payload.infinibandInterfaces || []).map(projectInfiniBandRequest);
-    payload.nvLinkInterfaces = (payload.nvLinkInterfaces || []).map(projectNVLinkRequest);
+    if (Object.prototype.hasOwnProperty.call(payload, "nvLinkInterfaces")) {
+      payload.nvLinkInterfaces = payload.nvLinkInterfaces.map(projectNVLinkRequest);
+    }
     payload.dpuExtensionServiceDeployments = (payload.dpuExtensionServiceDeployments || []).map(projectDpuServiceRequest);
     validateNetworkConfiguration(payload, { requireInterfaces: true });
     const operatingSystem = byId("operatingSystems", payload.operatingSystemId);
@@ -2561,6 +3215,11 @@
     if (workflow.includes("machine")) return "machineAssociation";
     if (workflow.includes("instance-type")) return "instanceType";
     if (workflow.includes("instance")) return "instance";
+    if (workflow.includes("vpc-prefix")) return "vpcPrefix";
+    if (workflow.includes("infiniband-partition")) return "infinibandPartition";
+    if (workflow.includes("nvlink-logical-partition")) return "nvLinkLogicalPartition";
+    if (workflow.includes("address-space") || workflow.includes("subnet")) return "subnet";
+    if (workflow.includes("vpc")) return "vpc";
     return "unknown";
   }
 
@@ -2575,8 +3234,27 @@
     if (Number(error?.status) === 403) return "The current API identity is not authorized for this action or resource scope";
     const body = error?.body;
     if (typeof body === "string") return body;
-    const detail = body?.message || body?.detail || body?.error;
-    return String(detail || error?.message || "NICo rejected the request");
+    const fieldDetails = [];
+    const collectFieldDetails = (value, path = "", depth = 0) => {
+      if (fieldDetails.length >= 12 || depth > 4 || value === undefined || value === null) return;
+      if (typeof value !== "object") {
+        const rendered = String(value).trim();
+        if (rendered) fieldDetails.push(`${path || "validation"}: ${rendered}`);
+        return;
+      }
+      const entries = Array.isArray(value) ? value.map((entry, index) => [String(index + 1), entry]) : Object.entries(value);
+      entries.slice(0, 12 - fieldDetails.length).forEach(([name, entry]) => {
+        const childPath = path ? `${path}.${name}` : name;
+        collectFieldDetails(entry, childPath, depth + 1);
+      });
+    };
+    collectFieldDetails(body?.data);
+    const errors = Array.isArray(body?.errors) ? body.errors.map((entry) => (
+      typeof entry === "string" ? entry : entry?.message || entry?.detail || entry?.error
+    )).filter(Boolean).join("; ") : "";
+    const detail = body?.message || body?.detail || body?.error || errors || error?.message || "NICo rejected the request";
+    const fieldSummary = fieldDetails.join("; ");
+    return `${String(detail)}${fieldSummary ? ` — ${fieldSummary}` : ""}`.slice(0, 2000);
   }
 
   function validateMutationResponse(workflow, id, secondaryId, response, form, submittedRequestBody) {
@@ -2586,7 +3264,7 @@
       }
       return response;
     };
-    if (["delete-tenant-account", "delete-allocation", "delete-instance-type", "delete-machine-association", "delete-instance"].includes(workflow)) return;
+    if (["delete-tenant-account", "delete-allocation", "delete-instance-type", "delete-machine-association", "delete-instance", "delete-vpc", "delete-subnet", "delete-vpc-prefix", "delete-infiniband-partition", "delete-nvlink-logical-partition"].includes(workflow)) return;
     if (workflow === "associate-machines") {
       if (!Array.isArray(response)) throw new Error("NICo returned an invalid Machine association response");
       const requested = formValues(form, "machineIds").sort();
@@ -2631,6 +3309,16 @@
     if (workflow === "create-instance" && (object.tenantId !== submittedRequestBody?.tenantId || object.vpcId !== submittedRequestBody?.vpcId)) {
       throw new Error("NICo returned an Instance response outside the requested Tenant or VPC");
     }
+    if (workflow === "create-vpc" && object.siteId !== submittedRequestBody?.siteId) {
+      throw new Error("NICo returned a VPC response outside the requested Site");
+    }
+    if (workflow === "create-address-space" && object.vpcId !== submittedRequestBody?.vpcId) {
+      throw new Error("NICo returned an address-space response for a different VPC");
+    }
+    if (["create-infiniband-partition", "create-nvlink-logical-partition"].includes(workflow)
+      && object.siteId !== submittedRequestBody?.siteId) {
+      throw new Error("NICo returned a fabric partition response outside the requested Site");
+    }
   }
 
   async function submitWorkflow(workflow, id, secondaryId, form) {
@@ -2646,8 +3334,23 @@
       }
       return;
     }
+    if (currentDefinition.blockedReason) {
+      if (alert) {
+        alert.textContent = currentDefinition.blockedReason;
+        alert.hidden = false;
+      }
+      return;
+    }
     mutationBusy = true;
     if (submit) submit.disabled = true;
+    // The accepted response closes this dialog before refresh and convergence
+    // tracking finish installing. Disable the action controls already rendered
+    // behind it so a fast follow-up click waits for the canonical post-mutation
+    // render instead of being discarded while the resource is provider-busy.
+    document.querySelectorAll?.("[data-workflow-action]").forEach((button) => {
+      button.disabled = true;
+      button.setAttribute("aria-disabled", "true");
+    });
     let response;
     let submittedRequestBody;
     try {
@@ -2700,6 +3403,184 @@
         response = await mutationClient.createInstanceTypeMachineAssociations(id, { machineIds });
       } else if (workflow === "delete-machine-association") response = await mutationClient.deleteInstanceTypeMachineAssociation(id, secondaryId);
       else if (workflow === "delete-instance-type") response = await mutationClient.deleteInstanceType(id);
+      else if (workflow === "create-vpc") {
+        const siteId = formValue(form, "siteId");
+        const site = byId("sites", siteId);
+        const networkVirtualizationType = formValue(form, "networkVirtualizationType");
+        const effectiveType = networkVirtualizationType || (site?.capabilities?.nativeNetworking === true ? "FNN" : "ETHERNET_VIRTUALIZER");
+        if (!site || !tenantAllocationSiteOptions().some((option) => option.value === siteId)) throw new Error("Select a Registered site with a known tenant allocation");
+        if (site.isOnline === false) throw new Error("The selected site is offline; NICo cannot reconcile a new VPC");
+        if (effectiveType === "FNN" && site.capabilities?.nativeNetworking !== true) throw new Error("FNN requires a site that advertises native networking");
+        const body = { name: formValue(form, "name").trim(), siteId, labels: parseJSONField(form, "labels", "object", {}) };
+        optionalText(body, form, "description");
+        if (networkVirtualizationType) body.networkVirtualizationType = networkVirtualizationType;
+        const routingProfile = formValue(form, "routingProfile");
+        if (routingProfile) {
+          if (effectiveType !== "FNN") throw new Error("Routing profile is available only for FNN VPCs");
+          if (!canTargetMachineAtSite(siteId)) throw new Error("Explicit routing profiles require targeted instance creation at this site");
+          if (!vpcRoutingProfiles.includes(routingProfile)) throw new Error("Select a routing profile supported by the NICo REST contract");
+          body.routingProfile = routingProfile;
+        }
+        const routingProfileOverrides = formValue(form, "routingProfileOverrides").trim();
+        if (routingProfileOverrides) {
+          if (effectiveType !== "FNN") throw new Error("Routing profile overrides are available only for FNN VPCs");
+          if (!canTargetMachineAtSite(siteId)) throw new Error("Routing profile overrides require targeted instance creation at this site");
+          body.routingProfileOverrides = parseJSONField(form, "routingProfileOverrides", "object", {});
+        }
+        const rawVni = formValue(form, "vni").trim();
+        if (rawVni) {
+          const vni = Number(rawVni);
+          if (!Number.isInteger(vni) || vni < 0 || vni > 65535) throw new Error("Requested VNI must be an integer from 0 through 65535");
+          body.vni = vni;
+        }
+        const networkSecurityGroupId = formValue(form, "networkSecurityGroupId").trim();
+        if (networkSecurityGroupId) {
+          if (site.capabilities?.networkSecurityGroup !== true) throw new Error("The selected site does not advertise network security group support");
+          if (!networkSecurityGroupOptions(siteId).some((option) => option.value === networkSecurityGroupId)) {
+            throw new Error("Select a known Ready network security group for this tenant and site");
+          }
+          body.networkSecurityGroupId = networkSecurityGroupId;
+        }
+        const nvLinkLogicalPartitionId = formValue(form, "nvLinkLogicalPartitionId");
+        if (nvLinkLogicalPartitionId) {
+          const partition = byId("nvLinkLogicalPartitions", nvLinkLogicalPartitionId);
+          if (site.capabilities?.nvLinkPartition !== true || partition?.siteId !== siteId || !hasStatus(partition?.status, ["ready"])) {
+            throw new Error("Select a known Ready NVLink logical partition at this site");
+          }
+          body.nvLinkLogicalPartitionId = nvLinkLogicalPartitionId;
+        }
+        submittedRequestBody = body;
+        response = await mutationClient.createVPC(body);
+      } else if (workflow === "edit-vpc") {
+        const currentVpc = byId("vpcs", id);
+        const site = byId("sites", currentVpc?.siteId);
+        const body = {
+          name: formValue(form, "name").trim(),
+          description: formValue(form, "description").trim(),
+          labels: parseJSONField(form, "labels", "object", {})
+        };
+        const networkSecurityGroupControl = form.elements?.namedItem("networkSecurityGroupId");
+        if (checked(form, "clearNetworkSecurityGroup") && currentVpc?.networkSecurityGroupId) body.networkSecurityGroupId = "";
+        else if (networkSecurityGroupControl && !networkSecurityGroupControl.disabled
+          && formValue(form, "networkSecurityGroupId").trim() !== (currentVpc?.networkSecurityGroupId || "")) {
+          const networkSecurityGroupId = formValue(form, "networkSecurityGroupId").trim();
+          if (networkSecurityGroupId) {
+            if (site?.capabilities?.networkSecurityGroup !== true
+              || !networkSecurityGroupOptions(currentVpc?.siteId, currentVpc?.networkSecurityGroupId)
+                .some((option) => option.value === networkSecurityGroupId)) {
+              throw new Error("Select a known Ready network security group for this tenant and site");
+            }
+            body.networkSecurityGroupId = networkSecurityGroupId;
+          }
+        }
+        const nvLinkControl = form.elements?.namedItem("nvLinkLogicalPartitionId");
+        const clearNVLinkLogicalPartition = checked(form, "clearNVLinkLogicalPartition");
+        const requestedNVLinkChange = clearNVLinkLogicalPartition || (nvLinkControl && !nvLinkControl.disabled
+          && formValue(form, "nvLinkLogicalPartitionId") !== (currentVpc?.nvLinkLogicalPartitionId || ""));
+        if (requestedNVLinkChange) {
+          if (site?.capabilities?.nvLinkPartition !== true) {
+            throw new Error("This site does not advertise NVLink partition support, so NICo will reject changing or clearing the VPC default");
+          }
+          const blocker = vpcDefaultNVLinkChangeBlocker(currentVpc);
+          if (blocker) throw new Error(blocker);
+        }
+        if (clearNVLinkLogicalPartition && currentVpc?.nvLinkLogicalPartitionId) body.nvLinkLogicalPartitionId = "";
+        else if (nvLinkControl && !nvLinkControl.disabled) {
+          const partitionId = formValue(form, "nvLinkLogicalPartitionId");
+          if (partitionId) {
+            const partition = byId("nvLinkLogicalPartitions", partitionId);
+            if (site?.capabilities?.nvLinkPartition !== true || partition?.siteId !== currentVpc?.siteId || !hasStatus(partition?.status, ["ready"])) {
+              throw new Error("Select a known Ready NVLink logical partition at this VPC's site");
+            }
+          }
+          if (partitionId !== (currentVpc?.nvLinkLogicalPartitionId || "")) body.nvLinkLogicalPartitionId = partitionId;
+        }
+        if (formValue(form, "routingProfileOverrides").trim()) {
+          const overrides = parseJSONField(form, "routingProfileOverrides", "object", {});
+          if (!sameValue(overrides, currentVpc?.routingProfileOverrides || {})) {
+            if (currentVpc?.networkVirtualizationType !== "FNN") throw new Error("Routing profile overrides are available only for FNN VPCs");
+            if (!canTargetMachineAtSite(currentVpc.siteId)) throw new Error("Routing profile overrides require targeted instance creation at this site");
+            body.routingProfileOverrides = overrides;
+          }
+        }
+        submittedRequestBody = body;
+        response = await mutationClient.updateVPC(id, body);
+      } else if (workflow === "convert-vpc-to-fnn") {
+        submittedRequestBody = { networkVirtualizationType: "FNN" };
+        response = await mutationClient.updateVPCVirtualization(id, submittedRequestBody);
+      } else if (workflow === "delete-vpc") response = await mutationClient.deleteVPC(id);
+      else if (workflow === "create-address-space") {
+        const vpcId = formValue(form, "vpcId");
+        const targetVpc = byId("vpcs", vpcId);
+        if (!targetVpc || !hasStatus(targetVpc.status, ["ready"]) || !belongsToCurrentTenant("vpcs", targetVpc)) {
+          throw new Error("Select a known Ready VPC in the active tenant context");
+        }
+        const registrationBlocker = registeredSiteBlocker(targetVpc.siteId);
+        if (registrationBlocker) throw new Error(registrationBlocker);
+        const targetVirtualizationType = targetVpc.networkVirtualizationType || "ETHERNET_VIRTUALIZER";
+        if (!["ETHERNET_VIRTUALIZER", "FNN"].includes(targetVirtualizationType)) {
+          throw new Error("Address spaces require an Ethernet virtualizer or FNN VPC");
+        }
+        const prefixLength = Number(formValue(form, "prefixLength"));
+        if (!Number.isInteger(prefixLength)) throw new Error("Prefix length must be an integer");
+        const body = { name: formValue(form, "name").trim(), vpcId, prefixLength };
+        const eligibleBlock = (blockId, protocolVersion = "") => tenantIPBlockOptions(targetVpc.siteId, protocolVersion).some((option) => option.value === blockId);
+        const validatePrefixAgainstBlock = (blockId, maximum) => {
+          const block = byId("ipBlocks", blockId);
+          if (Number.isFinite(block?.prefixLength) && prefixLength < block.prefixLength) throw new Error(`Prefix length must be at least the selected block's /${block.prefixLength}`);
+          if (prefixLength > maximum) throw new Error(`Prefix length must be between 8 and ${maximum}`);
+        };
+        if (targetVirtualizationType === "FNN") {
+          const ipBlockId = formValue(form, "ipBlockId");
+          if (!ipBlockId || !eligibleBlock(ipBlockId)) throw new Error("Select a known Ready tenant IP block at this VPC's site");
+          if (prefixLength < 8 || prefixLength > 31) throw new Error("FNN prefix length must be an integer from 8 through 31");
+          validatePrefixAgainstBlock(ipBlockId, 31);
+          body.ipBlockId = ipBlockId;
+          submittedRequestBody = body;
+          response = await mutationClient.createVPCPrefix(body);
+        } else {
+          const ipv4BlockId = formValue(form, "ipv4BlockId");
+          if (!ipv4BlockId || !eligibleBlock(ipv4BlockId, "IPv4")) throw new Error("Select a known Ready tenant IPv4 block at this VPC's site");
+          if (prefixLength < 8 || prefixLength > 30) throw new Error("Subnet prefix length must be an integer from 8 through 30");
+          validatePrefixAgainstBlock(ipv4BlockId, 30);
+          body.ipv4BlockId = ipv4BlockId;
+          optionalText(body, form, "description");
+          submittedRequestBody = body;
+          response = await mutationClient.createSubnet(body);
+        }
+      } else if (workflow === "edit-subnet") {
+        submittedRequestBody = { name: formValue(form, "name").trim(), description: formValue(form, "description").trim() };
+        response = await mutationClient.updateSubnet(id, submittedRequestBody);
+      } else if (workflow === "delete-subnet") response = await mutationClient.deleteSubnet(id);
+      else if (workflow === "edit-vpc-prefix") {
+        submittedRequestBody = { name: formValue(form, "name").trim() };
+        response = await mutationClient.updateVPCPrefix(id, submittedRequestBody);
+      } else if (workflow === "delete-vpc-prefix") response = await mutationClient.deleteVPCPrefix(id);
+      else if (workflow === "create-infiniband-partition") {
+        const body = { name: formValue(form, "name").trim(), siteId: formValue(form, "siteId"), labels: parseJSONField(form, "labels", "object", {}) };
+        optionalText(body, form, "description");
+        if (!tenantAllocationSiteOptions().some((option) => option.value === body.siteId) || byId("sites", body.siteId)?.isOnline === false) {
+          throw new Error("Select an online Registered site with a known tenant allocation");
+        }
+        submittedRequestBody = body;
+        response = await mutationClient.createInfiniBandPartition(body);
+      } else if (workflow === "edit-infiniband-partition") {
+        submittedRequestBody = { name: formValue(form, "name").trim(), description: formValue(form, "description").trim(), labels: parseJSONField(form, "labels", "object", {}) };
+        response = await mutationClient.updateInfiniBandPartition(id, submittedRequestBody);
+      } else if (workflow === "delete-infiniband-partition") response = await mutationClient.deleteInfiniBandPartition(id);
+      else if (workflow === "create-nvlink-logical-partition") {
+        const body = { name: formValue(form, "name").trim(), siteId: formValue(form, "siteId") };
+        optionalText(body, form, "description");
+        const site = byId("sites", body.siteId);
+        if (!site || site.isOnline === false || site.capabilities?.nvLinkPartition !== true || !tenantAssociatedSiteOptions().some((option) => option.value === body.siteId)) {
+          throw new Error("Select a known tenant-associated, online Registered site that advertises NVLink partition support");
+        }
+        submittedRequestBody = body;
+        response = await mutationClient.createNVLinkLogicalPartition(body);
+      } else if (workflow === "edit-nvlink-logical-partition") {
+        submittedRequestBody = { name: formValue(form, "name").trim(), description: formValue(form, "description").trim() };
+        response = await mutationClient.updateNVLinkLogicalPartition(id, submittedRequestBody);
+      } else if (workflow === "delete-nvlink-logical-partition") response = await mutationClient.deleteNVLinkLogicalPartition(id);
       else if (workflow === "create-instance") {
         submittedRequestBody = createInstancePayload(form, false);
         response = await mutationClient.createInstance(submittedRequestBody);
@@ -2719,8 +3600,31 @@
           infinibandInterfaces: parseJSONField(form, "infinibandInterfaces", "array", []).map(projectInfiniBandRequest),
           dpuExtensionServiceDeployments: parseJSONField(form, "dpuExtensionServiceDeployments", "array", []).map(projectDpuServiceRequest)
         };
+        const currentInfiniBandRequests = desiredFabricInterfaces(currentInstance?.infinibandInterfaces || []).map(projectInfiniBandRequest);
+        if (currentInfiniBandRequests.length && !body.infinibandInterfaces.length) {
+          throw new Error("Current NICo does not remove existing InfiniBand interfaces from an empty replacement array");
+        }
+        if (requestKeysAreExistingSubset(body.infinibandInterfaces, currentInfiniBandRequests, infiniBandRequestKey)) {
+          throw new Error("Current NICo ignores an InfiniBand replacement that only omits existing rows; include a new assignment or preserve every current row");
+        }
+        if (requestKeyMultisetsMatch(body.infinibandInterfaces, currentInfiniBandRequests, infiniBandRequestKey)
+          && body.infinibandInterfaces.some((networkInterface) => {
+            const current = currentInfiniBandRequests.find((candidate) => infiniBandRequestKey(candidate) === infiniBandRequestKey(networkInterface));
+            return (networkInterface.vendor || "") !== (current?.vendor || "");
+          })) {
+          throw new Error("Current NICo ignores an InfiniBand vendor-only replacement unless an interface identity also changes");
+        }
         const nvLinkControl = form.elements?.namedItem("nvLinkInterfaces");
-        if (nvLinkControl && !nvLinkControl.disabled) body.nvLinkInterfaces = parseJSONField(form, "nvLinkInterfaces", "array", []).map(projectNVLinkRequest);
+        if (nvLinkControl && !nvLinkControl.disabled) {
+          body.nvLinkInterfaces = parseJSONField(form, "nvLinkInterfaces", "array", []).map(projectNVLinkRequest);
+          const currentNVLinkRequests = desiredFabricInterfaces(currentInstance?.nvLinkInterfaces || []).map(projectNVLinkRequest);
+          if (currentNVLinkRequests.length && !body.nvLinkInterfaces.length) {
+            throw new Error("Current NICo does not remove existing NVLink interfaces from an empty replacement array");
+          }
+          if (requestKeysAreExistingSubset(body.nvLinkInterfaces, currentNVLinkRequests, nvLinkRequestKey)) {
+            throw new Error("Current NICo ignores an NVLink replacement that only omits existing rows; include a new assignment or preserve every current row");
+          }
+        }
         const clearable = [
           ["operatingSystemId", "clearOperatingSystem", null],
           ["ipxeScript", "clearIpxeScript", null],
@@ -2747,6 +3651,7 @@
         }
         const effectiveAutoNetwork = body.autoNetwork ?? currentInstance?.autoNetwork === true;
         validateNetworkConfiguration({ ...body, autoNetwork: effectiveAutoNetwork, vpcId: currentInstance?.vpcId }, {
+          instance: currentInstance,
           primaryVpcId: currentInstance?.vpcId,
           requireInterfaces: !effectiveAutoNetwork
         });
@@ -2980,6 +3885,20 @@
     return value;
   };
   const sameValue = (left, right) => JSON.stringify(stableValue(left)) === JSON.stringify(stableValue(right));
+  const withoutNullishObjectFields = (value) => {
+    if (Array.isArray(value)) return value.map(withoutNullishObjectFields);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(Object.entries(value)
+        .filter(([, child]) => child !== null && child !== undefined)
+        .map(([key, child]) => [key, withoutNullishObjectFields(child)]));
+    }
+    return value;
+  };
+  const normalizedVPCRequestExpectation = (request = {}) => Object.fromEntries(Object.entries(request).map(([key, value]) => (
+    ["networkSecurityGroupId", "nvLinkLogicalPartitionId", "powerResourceGroup"].includes(key) && value === ""
+      ? [key, null]
+      : [key, value]
+  )));
   const submittedSubset = (actual, expected) => {
     if (Array.isArray(expected)) {
       if (!Array.isArray(actual) || actual.length !== expected.length) return false;
@@ -2998,6 +3917,12 @@
     }
     return actual === expected;
   };
+  const submittedSubsetWithExactFields = (actual, expected, exactFields = [], fieldNormalizers = {}) => submittedSubset(actual, expected)
+    && exactFields.filter((field) => Object.prototype.hasOwnProperty.call(expected || {}, field))
+      .every((field) => {
+        const normalize = fieldNormalizers[field] || ((value) => value);
+        return sameValue(normalize(actual?.[field]), normalize(expected[field]));
+      });
   const instanceRequestArrayProjectors = {
     interfaces: projectInterfaceRequest,
     infinibandInterfaces: projectInfiniBandRequest,
@@ -3013,7 +3938,10 @@
     return Object.entries(request).every(([key, expected]) => {
       if (ignored.has(key)) return true;
       if (instanceRequestArrayProjectors[key]) {
-        const actual = (instance[key] || []).map(instanceRequestArrayProjectors[key]);
+        const rows = ["infinibandInterfaces", "nvLinkInterfaces"].includes(key)
+          ? desiredFabricInterfaces(instance[key] || [])
+          : (instance[key] || []);
+        const actual = rows.map(instanceRequestArrayProjectors[key]);
         return submittedSubset(actual, expected || []);
       }
       if (["sshKeyGroupIds", "secondaryVpcIds"].includes(key)) {
@@ -3073,16 +4001,25 @@
     providerPollGenerations.set(key, generation);
     resourceDeletionTombstones.delete(key);
     const intervalMs = Math.max(50, Number(runtime.providerPollIntervalMs) || Number(runtime.instancePollIntervalMs) || 3000);
-    const maxAttempts = Math.max(1, Number(runtime.providerPollMaxAttempts) || Number(runtime.instancePollMaxAttempts) || 100);
+    // Core can intentionally drain Network Segment addresses for five minutes,
+    // followed by the REST inventory publication interval. Keep the default
+    // provider window long enough to observe the resulting terminal 404.
+    const maxAttempts = Math.max(1, Number(runtime.providerPollMaxAttempts) || Number(runtime.instancePollMaxAttempts) || 240);
     const definitions = {
       tenant: { getter: mutationClient?.getTenantAccount?.bind(mutationClient), collection: "tenantAccounts", label: "Tenant Account" },
       allocation: { getter: mutationClient?.getAllocation?.bind(mutationClient), collection: "allocations", label: "Allocation" },
-      instanceType: { getter: mutationClient?.getInstanceType?.bind(mutationClient), collection: "instanceTypes", label: "Instance Type" }
+      instanceType: { getter: mutationClient?.getInstanceType?.bind(mutationClient), collection: "instanceTypes", label: "Instance Type" },
+      vpc: { getter: mutationClient?.getVPC?.bind(mutationClient), collection: "vpcs", label: "VPC" },
+      subnet: { getter: mutationClient?.getSubnet ? (resourceId) => mutationClient.getSubnet(resourceId, { includeUsageStats: true }) : null, collection: "subnets", label: "Subnet" },
+      vpcPrefix: { getter: mutationClient?.getVPCPrefix ? (resourceId) => mutationClient.getVPCPrefix(resourceId, { includeUsageStats: true }) : null, collection: "vpcPrefixes", label: "VPC Prefix" },
+      infinibandPartition: { getter: mutationClient?.getInfiniBandPartition?.bind(mutationClient), collection: "infinibandPartitions", label: "InfiniBand Partition" },
+      nvLinkLogicalPartition: { getter: mutationClient?.getNVLinkLogicalPartition ? (resourceId) => mutationClient.getNVLinkLogicalPartition(resourceId, { includeStats: true, includeInterfaces: true, includeVpcs: true }) : null, collection: "nvLinkLogicalPartitions", label: "NVLink Logical Partition" }
     };
     const definition = definitions[spec.kind];
     if (!definition?.getter) return;
     let attempt = 0;
-    let observedTransition = false;
+    let observedTransition = Boolean(spec.baselineStatus && spec.responseStatus
+      && normalizedStatus(spec.responseStatus) !== normalizedStatus(spec.baselineStatus));
     const finishDelete = async () => {
       resourceDeletionTombstones.add(key);
       data[definition.collection] = data[definition.collection].filter((item) => item.id !== spec.id);
@@ -3136,7 +4073,11 @@
         }
         const stableStatus = (spec.successStates || []).some((status) => normalizedStatus(status) === normalizedStatus(adapted.status));
         if (!spec.deleting && stableStatus && (!spec.expected || spec.expected(adapted, raw))) {
-          clearResourceDetailStates();
+          // The detail response above is already canonical for this resource.
+          // Do not invalidate every detail request here: an operator may start
+          // the next action while this background convergence pass refreshes
+          // collection aggregates, and cancelling that request would silently
+          // swallow the action before its dialog can open.
           let refreshed = false;
           await refreshResources().then(() => { refreshed = true; }).catch(() => null);
           if (generation !== providerPollGenerations.get(key)) return;
@@ -3262,12 +4203,13 @@
   }
 
   function buildWorkflowConvergence(workflow, id, secondaryId, response, form, submittedRequestBody) {
-    const responseId = ["create-tenant-account", "create-allocation", "create-instance-type"].includes(workflow)
+    const responseId = ["create-tenant-account", "create-allocation", "create-instance-type", "create-vpc", "create-address-space", "create-infiniband-partition", "create-nvlink-logical-partition"].includes(workflow)
       && !Array.isArray(response) && response?.id ? response.id : id;
     const responseStatus = typeof response?.status === "string"
       ? response.status : response?.status?.status || response?.status?.state || "";
     const providerBarrier = (collection) => ({
       baselineStatus: byId(collection, id)?.status,
+      responseStatus,
       errorObserved: hasStatus(responseStatus, ["error"])
     });
     if (workflow === "create-tenant-account") return {
@@ -3322,6 +4264,61 @@
           // replace-style list cardinality and every submitted field while
           // allowing response-only hardware facts and arbitrary list order.
           && submittedSubset(instanceType.machineCapabilities || [], expectedCapabilities)
+      };
+    }
+    if (["create-vpc", "edit-vpc", "convert-vpc-to-fnn", "delete-vpc"].includes(workflow)) {
+      if (workflow === "delete-vpc") return { kind: "vpc", id, deleting: true, ...providerBarrier("vpcs") };
+      const expected = workflow === "convert-vpc-to-fnn"
+        ? (candidate) => candidate.networkVirtualizationType === "FNN"
+        : (candidate) => submittedSubsetWithExactFields(
+          candidate,
+          normalizedVPCRequestExpectation(submittedRequestBody),
+          ["labels", "routingProfileOverrides"],
+          { routingProfileOverrides: withoutNullishObjectFields }
+        );
+      return {
+        kind: "vpc",
+        id: responseId,
+        successStates: ["Ready"],
+        expected,
+        openOnFirstSeen: workflow === "create-vpc",
+        ...(workflow === "create-vpc" ? {} : providerBarrier("vpcs"))
+      };
+    }
+    if (workflow === "create-address-space") {
+      const prefix = Object.prototype.hasOwnProperty.call(submittedRequestBody || {}, "ipBlockId");
+      return {
+        kind: prefix ? "vpcPrefix" : "subnet",
+        id: responseId,
+        successStates: ["Ready"],
+        expected: (candidate) => submittedSubset(candidate, submittedRequestBody || {}),
+        openOnFirstSeen: true
+      };
+    }
+    if (["edit-subnet", "delete-subnet"].includes(workflow)) {
+      if (workflow === "delete-subnet") return { kind: "subnet", id, deleting: true, ...providerBarrier("subnets") };
+      return { kind: "subnet", id, successStates: ["Ready"], expected: (candidate) => submittedSubset(candidate, submittedRequestBody || {}), ...providerBarrier("subnets") };
+    }
+    if (["edit-vpc-prefix", "delete-vpc-prefix"].includes(workflow)) {
+      if (workflow === "delete-vpc-prefix") return { kind: "vpcPrefix", id, deleting: true, ...providerBarrier("vpcPrefixes") };
+      return { kind: "vpcPrefix", id, successStates: ["Ready"], expected: (candidate) => submittedSubset(candidate, submittedRequestBody || {}), ...providerBarrier("vpcPrefixes") };
+    }
+    if (["create-infiniband-partition", "edit-infiniband-partition", "delete-infiniband-partition"].includes(workflow)) {
+      if (workflow === "delete-infiniband-partition") return { kind: "infinibandPartition", id, deleting: true, ...providerBarrier("infinibandPartitions") };
+      return {
+        kind: "infinibandPartition", id: responseId, successStates: ["Ready"],
+        expected: (candidate) => submittedSubsetWithExactFields(candidate, submittedRequestBody || {}, ["labels"]),
+        openOnFirstSeen: workflow === "create-infiniband-partition",
+        ...(workflow === "create-infiniband-partition" ? {} : providerBarrier("infinibandPartitions"))
+      };
+    }
+    if (["create-nvlink-logical-partition", "edit-nvlink-logical-partition", "delete-nvlink-logical-partition"].includes(workflow)) {
+      if (workflow === "delete-nvlink-logical-partition") return { kind: "nvLinkLogicalPartition", id, deleting: true, ...providerBarrier("nvLinkLogicalPartitions") };
+      return {
+        kind: "nvLinkLogicalPartition", id: responseId, successStates: ["Ready"],
+        expected: (candidate) => submittedSubset(candidate, submittedRequestBody || {}),
+        openOnFirstSeen: workflow === "create-nvlink-logical-partition",
+        ...(workflow === "create-nvlink-logical-partition" ? {} : providerBarrier("nvLinkLogicalPartitions"))
       };
     }
     if (["create-instance", "batch-create-instances", "edit-instance", "reboot-instance", "delete-instance"].includes(workflow)) {
@@ -3388,6 +4385,7 @@
       const id = button.dataset.relatedId;
       if (kind === "machine") navigate("machines");
       else if (kind === "instance") navigate("instances");
+      else if (["vpc", "subnet", "vpcPrefix", "infinibandPartition", "nvLinkLogicalPartition"].includes(kind)) navigate("network");
       else navigate("tenants");
       openDrawer(kind, id);
     }));
@@ -3402,7 +4400,8 @@
     document.querySelectorAll("[data-detail-kind]").forEach((element) => {
       const activate = (event) => {
         if (event.type === "keydown" && !["Enter", " "].includes(event.key)) return;
-        if (event.target.closest?.("a, button, input, select, textarea")) return;
+        const interactiveTarget = event.target.closest?.("a, button, input, select, textarea");
+        if (interactiveTarget && interactiveTarget !== element) return;
         if (event.type === "keydown") event.preventDefault();
         openDrawer(element.dataset.detailKind, element.dataset.detailId);
       };

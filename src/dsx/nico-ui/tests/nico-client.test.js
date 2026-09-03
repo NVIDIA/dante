@@ -534,6 +534,37 @@ test("dashboard loads tenant stats independently and reports a stats-only failur
   assert.equal(new URL(machineRequest, "http://nico.test").searchParams.has("includeMetadata"), false);
 });
 
+test("dashboard does not call the unsupported tenant routing-profile inventory route", async () => {
+  const calls = [];
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url) => {
+      calls.push(url);
+      const requestURL = new URL(url, "http://nico.test");
+      const pathname = requestURL.pathname;
+      if (pathname.endsWith("/service-account/current")) return new Response("{}");
+      if (pathname.endsWith("/infrastructure-provider/current")) return new Response('{"message":"forbidden"}', { status: 403 });
+      if (pathname.endsWith("/tenant/current/routing-profile")) return new Response("not found", { status: 404 });
+      if (pathname.endsWith("/tenant/current/stats")) return new Response("{}");
+      if (pathname.endsWith("/tenant/current")) return new Response('{"id":"tenant-1"}');
+      if (pathname.endsWith("/site")) {
+        return new Response('[{"id":"site-a","status":"Registered","capabilities":{"nativeNetworking":true}},{"id":"site-b","status":"Registered","capabilities":{"nativeNetworking":true}}]');
+      }
+      if (pathname.endsWith("/allocation")) {
+        return new Response('[{"id":"allocation-a","tenantId":"tenant-1","siteId":"site-a","status":"Registered"}]');
+      }
+      return new Response("[]");
+    }
+  });
+
+  const resources = await client.loadDashboardResources();
+
+  assert.equal(Object.hasOwn(resources, "routingProfilesBySite"), false);
+  const profileCalls = calls.filter((url) => new URL(url, "http://nico.test").pathname.endsWith("/tenant/current/routing-profile"));
+  assert.equal(profileCalls.length, 0);
+  assert.equal(resources.loadWarnings.some((warning) => warning.resource === "routingProfiles"), false);
+});
+
 test("tenant account helpers use the canonical role-scoped endpoints", async () => {
   const calls = [];
   const client = new NicoApiClient({
@@ -624,6 +655,113 @@ test("IP block inventory uses the canonical paginated collection endpoint", asyn
   }]);
 });
 
+test("network and fabric helpers use canonical CRUD endpoints and preserve request bodies", async () => {
+  const calls = [];
+  const client = new NicoApiClient({
+    organization: "test org",
+    fetch: async (url, options) => {
+      calls.push({ url, method: options.method, body: options.body });
+      return new Response(options.method === "GET" && !url.match(/\/(?:vpc|subnet|vpc-prefix|infiniband-partition|nvlink-logical-partition)\/[^?]+/) ? "[]" : "{}");
+    }
+  });
+
+  await client.listNetworkSecurityGroups({ siteId: "site/1", status: "Ready" });
+  await client.listVPCs({ siteId: "site/1" });
+  await client.createVPC({ name: "training", siteId: "site-1" });
+  await client.getVPC("vpc/1", { includeRelation: "Site" });
+  await client.updateVPC("vpc/1", { description: null, labels: { env: "prod" } });
+  await client.updateVPCVirtualization("vpc/1", { networkVirtualizationType: "FNN" });
+  await client.deleteVPC("vpc/1");
+
+  await client.listSubnets({ vpcId: "vpc/1" });
+  await client.createSubnet({ name: "compute", vpcId: "vpc-1", prefixLength: 24, ipv4BlockId: "block-4", ipv6BlockId: null });
+  await client.getSubnet("subnet/1");
+  await client.updateSubnet("subnet/1", { name: "compute-a", description: null });
+  await client.deleteSubnet("subnet/1");
+
+  await client.listVPCPrefixes({ vpcId: "vpc/1" });
+  await client.createVPCPrefix({ name: "fnn-prefix", vpcId: "vpc-1", ipBlockId: "block-1", prefixLength: 24 });
+  await client.getVPCPrefix("prefix/1");
+  await client.updateVPCPrefix("prefix/1", { name: "fnn-prefix-a" });
+  await client.deleteVPCPrefix("prefix/1");
+
+  await client.listInfiniBandPartitions({ siteId: "site/1" });
+  await client.createInfiniBandPartition({ name: "training-ib", siteId: "site-1", labels: { tier: "training" } });
+  await client.getInfiniBandPartition("partition/1");
+  await client.updateInfiniBandPartition("partition/1", { description: null });
+  await client.deleteInfiniBandPartition("partition/1");
+
+  await client.listNVLinkLogicalPartitions({ siteId: "site/1", includeStats: true });
+  await client.createNVLinkLogicalPartition({ name: "training-nvlink", siteId: "site-1" });
+  await client.getNVLinkLogicalPartition("logical/1");
+  await client.updateNVLinkLogicalPartition("logical/1", { description: null });
+  await client.deleteNVLinkLogicalPartition("logical/1");
+
+  assert.deepEqual(calls, [
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/network-security-group?siteId=site%2F1&status=Ready", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/vpc?siteId=site%2F1", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/vpc", method: "POST", body: '{"name":"training","siteId":"site-1"}' },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/vpc/vpc%2F1?includeRelation=Site", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/vpc/vpc%2F1", method: "PATCH", body: '{"description":null,"labels":{"env":"prod"}}' },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/vpc/vpc%2F1/virtualization", method: "PATCH", body: '{"networkVirtualizationType":"FNN"}' },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/vpc/vpc%2F1", method: "DELETE", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/subnet?vpcId=vpc%2F1", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/subnet", method: "POST", body: '{"name":"compute","vpcId":"vpc-1","prefixLength":24,"ipv4BlockId":"block-4","ipv6BlockId":null}' },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/subnet/subnet%2F1", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/subnet/subnet%2F1", method: "PATCH", body: '{"name":"compute-a","description":null}' },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/subnet/subnet%2F1", method: "DELETE", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/vpc-prefix?vpcId=vpc%2F1", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/vpc-prefix", method: "POST", body: '{"name":"fnn-prefix","vpcId":"vpc-1","ipBlockId":"block-1","prefixLength":24}' },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/vpc-prefix/prefix%2F1", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/vpc-prefix/prefix%2F1", method: "PATCH", body: '{"name":"fnn-prefix-a"}' },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/vpc-prefix/prefix%2F1", method: "DELETE", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/infiniband-partition?siteId=site%2F1", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/infiniband-partition", method: "POST", body: '{"name":"training-ib","siteId":"site-1","labels":{"tier":"training"}}' },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/infiniband-partition/partition%2F1", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/infiniband-partition/partition%2F1", method: "PATCH", body: '{"description":null}' },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/infiniband-partition/partition%2F1", method: "DELETE", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/nvlink-logical-partition?siteId=site%2F1&includeStats=true", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/nvlink-logical-partition", method: "POST", body: '{"name":"training-nvlink","siteId":"site-1"}' },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/nvlink-logical-partition/logical%2F1", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/nvlink-logical-partition/logical%2F1", method: "PATCH", body: '{"description":null}' },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/nvlink-logical-partition/logical%2F1", method: "DELETE", body: undefined }
+  ]);
+});
+
+test("dashboard loads network-prefix and fabric collections with isolated warnings", async () => {
+  let nvLinkRequest;
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url) => {
+      const requestURL = new URL(url, "http://nico.test");
+      if (requestURL.pathname.endsWith("/service-account/current")) return new Response("{}");
+      if (requestURL.pathname.endsWith("/vpc-prefix")) return new Response('[{"id":"prefix-a"}]');
+      if (requestURL.pathname.endsWith("/infiniband-partition")) {
+        return new Response('{"message":"fabric controller unavailable"}', { status: 503 });
+      }
+      if (requestURL.pathname.endsWith("/nvlink-logical-partition")) {
+        nvLinkRequest = requestURL;
+        return new Response('[{"id":"nvlink-a"}]');
+      }
+      return new Response("[]");
+    }
+  });
+
+  const resources = await client.loadDashboardResources();
+
+  assert.deepEqual(resources.vpcPrefixes, [{ id: "prefix-a" }]);
+  assert.deepEqual(resources.infinibandPartitions, []);
+  assert.deepEqual(resources.nvLinkLogicalPartitions, [{ id: "nvlink-a" }]);
+  assert.equal(nvLinkRequest.searchParams.get("includeStats"), "true");
+  assert.equal(nvLinkRequest.searchParams.get("includeInterfaces"), "true");
+  assert.equal(nvLinkRequest.searchParams.get("includeVpcs"), "true");
+  assert.deepEqual(resources.loadWarnings, [{
+    resource: "infinibandPartitions",
+    status: 503,
+    message: "fabric controller unavailable"
+  }]);
+});
+
 test("instance type helpers support CRUD and machine associations", async () => {
   const calls = [];
   const client = new NicoApiClient({
@@ -707,6 +845,41 @@ test("nested association and status-history helpers retrieve every canonical pag
   assert.equal((await client.getInstanceTypeMachineAssociations("type-1")).length, 105);
   assert.equal((await client.getInstanceStatusHistory("instance-1")).length, 205);
   assert.deepEqual(requested.map((entry) => entry[1]), [1, 2, 1, 2, 3]);
+});
+
+test("nested instance fabric helpers retrieve every canonical interface page", async () => {
+  const infinibandInterfaces = Array.from({ length: 101 }, (_, index) => ({
+    id: `ib-${index + 1}`,
+    partitionId: "ib-partition-a"
+  }));
+  const nvLinkInterfaces = Array.from({ length: 201 }, (_, index) => ({
+    id: `nvlink-${index + 1}`,
+    nvLinkLogicalPartitionId: "nvlink-partition-a"
+  }));
+  const requested = [];
+  const client = new NicoApiClient({
+    organization: "test org",
+    fetch: async (url) => {
+      const requestURL = new URL(url, "http://nico.test");
+      const pageNumber = Number(requestURL.searchParams.get("pageNumber"));
+      const pageSize = Number(requestURL.searchParams.get("pageSize"));
+      const source = requestURL.pathname.endsWith("/infiniband-interface") ? infinibandInterfaces : nvLinkInterfaces;
+      requested.push([requestURL.pathname, pageNumber]);
+      return new Response(JSON.stringify(source.slice((pageNumber - 1) * pageSize, pageNumber * pageSize)), {
+        headers: { "X-Pagination": JSON.stringify({ pageNumber, pageSize, total: source.length }) }
+      });
+    }
+  });
+
+  assert.equal((await client.getInstanceInfiniBandInterfaces("instance/1")).length, 101);
+  assert.equal((await client.getInstanceNVLinkInterfaces("instance/1")).length, 201);
+  assert.deepEqual(requested, [
+    ["/proxy/nico-rest/v2/org/test%20org/nico/instance/instance%2F1/infiniband-interface", 1],
+    ["/proxy/nico-rest/v2/org/test%20org/nico/instance/instance%2F1/infiniband-interface", 2],
+    ["/proxy/nico-rest/v2/org/test%20org/nico/instance/instance%2F1/nvlink-interface", 1],
+    ["/proxy/nico-rest/v2/org/test%20org/nico/instance/instance%2F1/nvlink-interface", 2],
+    ["/proxy/nico-rest/v2/org/test%20org/nico/instance/instance%2F1/nvlink-interface", 3]
+  ]);
 });
 
 test("CRUD methods preserve the NICo resource boundary", async () => {
