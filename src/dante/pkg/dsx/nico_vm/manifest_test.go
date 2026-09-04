@@ -201,12 +201,27 @@ fi
 	if err := yaml.Unmarshal(recreateContent, &recreateManifest); err != nil {
 		t.Fatalf("parse selected DPU manifest: %v\n%s", err, recreateContent)
 	}
-	if len(recreateManifest.VMs) != 2 {
-		t.Fatalf("selected manifest has %d VMs, want 2", len(recreateManifest.VMs))
+	if len(recreateManifest.VMs) != 4 {
+		t.Fatalf("selected manifest has %d VMs, want 4", len(recreateManifest.VMs))
 	}
-	for _, name := range []string{"nico-local-dpu-2", "nico-local-dpu-3"} {
+	for _, name := range []string{
+		"nico-local-dpu-2", "nico-local-dpu-bmc-2",
+		"nico-local-dpu-3", "nico-local-dpu-bmc-3",
+	} {
 		if _, ok := recreateManifest.VMs[name]; !ok {
 			t.Errorf("selected manifest is missing %s", name)
+		}
+	}
+	for bmc, target := range map[string]string{
+		"nico-local-dpu-bmc-2": "nico-local-dpu-2",
+		"nico-local-dpu-bmc-3": "nico-local-dpu-3",
+	} {
+		definition, ok := recreateManifest.VMs[bmc].(map[string]any)
+		if !ok {
+			t.Fatalf("%s definition has type %T, want map", bmc, recreateManifest.VMs[bmc])
+		}
+		if got, _ := definition["power_target"].(string); got != target {
+			t.Errorf("%s power_target = %q, want %q", bmc, got, target)
 		}
 	}
 

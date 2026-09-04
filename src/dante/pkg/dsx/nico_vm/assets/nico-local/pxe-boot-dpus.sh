@@ -95,6 +95,9 @@ if ! awk -v targets="$blank_targets" '
       wanted[machines[item_index]] = 1
       number = machines[item_index]
       sub(/^nico-local-dpu-/, "", number)
+      # Retain the matching BMC definition so stack up reconciles its
+      # power_target to the recreated DPU UUID without touching other groups.
+      wanted["nico-local-dpu-bmc-" number] = 1
       print "  host-link-" number ":"
       print "    mtu: 1500"
     }
