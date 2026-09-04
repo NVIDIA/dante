@@ -249,15 +249,30 @@ func TestDestroyMachineATronShellRejectsRealDPFOperatorBeforeCleanup(t *testing.
 	fixture.assertCleanerNotCalled(t)
 }
 
-func TestDestroyMachineATronShellNoReleaseRejectsResidualSharedState(t *testing.T) {
+// Residual machine rows are reported and not fatal. NICo re-explores the
+// simulated BMCs once the destroy restarts nico-api, which refills the graph
+// after the reset has already emptied it, so requiring empty tables here fails
+// runs that cleaned up correctly. The counts still have to reach the log.
+func TestDestroyMachineATronShellNoReleaseReportsResidualSharedState(t *testing.T) {
 	fixture := newMachineATronShellFixture(t)
 	fixture.writeState(t, "database_counts", "1/0/0/0/0/1\n")
 
 	output, err := fixture.run(t, DestroyMachineATronRequest{Namespace: "nico-mat"})
-	assert.Assert(t, err != nil, "residual database state passed verification-only cleanup: %s", output)
+	assert.NilError(t, err, output)
 	assert.Assert(t, strings.Contains(output, "machine database is not clean"),
-		"residual database failure is not actionable: %s", output)
+		"residual database counts were not reported: %s", output)
+	assert.Assert(t, strings.Contains(output, "1/0/0/0/0/1"),
+		"residual database report omits the observed counts: %s", output)
 	fixture.assertCleanerNotCalled(t)
+}
+
+func TestDestroyMachineATronShellNoReleaseReportsCleanSharedState(t *testing.T) {
+	fixture := newMachineATronShellFixture(t)
+
+	output, err := fixture.run(t, DestroyMachineATronRequest{Namespace: "nico-mat"})
+	assert.NilError(t, err, output)
+	assert.Assert(t, strings.Contains(output, "machine database is clean"),
+		"clean database state was not reported: %s", output)
 }
 
 func TestDestroyMachineATronShellRejectsKeptStateWithoutNamespaceMarker(t *testing.T) {
@@ -681,10 +696,14 @@ func TestDestroyMachineATronShellChecksEveryRequestedPostcondition(t *testing.T)
 		residual string
 		keepFlag string
 		keep     func(*DestroyMachineATronRequest)
+		// Reported instead of enforced: see
+		// TestDestroyMachineATronShellNoReleaseReportsResidualSharedState.
+		reportOnly bool
 	}{
 		{
 			name: "database", state: "database_counts", residual: "1/0/0/0/0/1\n",
 			keepFlag: "--keep-db", keep: func(req *DestroyMachineATronRequest) { req.KeepDatabase = true },
+			reportOnly: true,
 		},
 		{
 			name: "DPF custom resources", state: "dpf_resources", residual: "dpudevice.provisioning.dpu.nvidia.com/test-device\n",
@@ -719,6 +738,9 @@ func TestDestroyMachineATronShellChecksEveryRequestedPostcondition(t *testing.T)
 
 	for _, test := range tests {
 		t.Run(test.name+" rejected", func(t *testing.T) {
+			if test.reportOnly {
+				t.Skip("reported rather than enforced; see TestDestroyMachineATronShellNoReleaseReportsResidualSharedState")
+			}
 			fixture := newMachineATronShellFixture(t)
 			fixture.setInventory(t,
 				"nico-machine-a-tron\tnico-mat",

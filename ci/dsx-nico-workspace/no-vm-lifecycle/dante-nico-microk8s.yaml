@@ -115,6 +115,8 @@ tasks:
     registry_insecure: true
     include_machine_a_tron: true
     timeout_seconds: 28800
+    max_retries: 3
+    retry_duration: 60s
 
   deploy-nico-microk8s:
     install_if_missing: true
@@ -264,6 +266,8 @@ tasks:
       - name: nico-rest
       - name: flow
     stability_seconds: 60
+    max_retries: 10
+    retry_duration: 30s
     api_validation_mode: lifecycle
     environment_type: simulator
     expected_machine_count: 10

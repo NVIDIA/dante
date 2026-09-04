@@ -51,18 +51,35 @@ fi`
 const validateBuildkitDNSScript = `dns_preflight_dockerfile='FROM debian:bookworm-slim
 RUN getent ahosts deb.debian.org >/dev/null'
 dns_preflight_ok=false
+dns_preflight_failure=dns
 for dns_attempt in 1 2 3 4 5; do
-  if printf '%s\n' "${dns_preflight_dockerfile}" | docker buildx build --builder "${builder_name}" --progress plain --network default -; then
+  : >"${preflight_log}"
+  if printf '%s\n' "${dns_preflight_dockerfile}" | docker buildx build --builder "${builder_name}" --progress plain --network default - 2>&1 | tee "${preflight_log}"; then
     dns_preflight_ok=true
     break
   fi
+  if grep -Fq '429 Too Many Requests' "${preflight_log}"; then
+    dns_preflight_failure=dockerhub-rate-limit
+  else
+    dns_preflight_failure=dns
+  fi
   if [ "${dns_attempt}" -lt 5 ]; then
-    echo "BuildKit DNS preflight attempt ${dns_attempt}/5 failed; retrying in 5 seconds" >&2
-    sleep 5
+    retry_delay=5
+    if [ "${dns_preflight_failure}" = dockerhub-rate-limit ]; then
+      retry_delay=$((30 << (dns_attempt - 1)))
+      echo "Docker Hub rate limited BuildKit preflight attempt ${dns_attempt}/5; retrying in ${retry_delay} seconds" >&2
+    else
+      echo "BuildKit DNS preflight attempt ${dns_attempt}/5 failed; retrying in ${retry_delay} seconds" >&2
+    fi
+    sleep "${retry_delay}"
   fi
 done
 if ! "${dns_preflight_ok}"; then
-  echo "BuildKit cannot resolve deb.debian.org after 5 attempts; check the target host's upstream DNS configuration" >&2
+  if [ "${dns_preflight_failure}" = dockerhub-rate-limit ]; then
+    echo "Docker Hub rate limited BuildKit after 5 attempts; authenticate Docker Hub pulls or configure a registry mirror" >&2
+  else
+    echo "BuildKit cannot resolve deb.debian.org after 5 attempts; check the target host's upstream DNS configuration" >&2
+  fi
   exit 1
 fi`
 
@@ -400,7 +417,8 @@ root=%s
 builder_name=%s
 registry_endpoint=%s
 builder_config="$(mktemp)"
-trap 'rm -f "${builder_config}"' EXIT
+preflight_log="$(mktemp)"
+trap 'rm -f "${builder_config}" "${preflight_log}"' EXIT
 [ -f "${root}/Makefile" ] || { echo "NICo Makefile not found under ${root}" >&2; exit 1; }
 %s
 if %s; then
@@ -699,7 +717,9 @@ sudo_cmd() {
   if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
     printf '%%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
   else
-    sudo -n "$@"
+    # This script reaches bash on stdin, so a child inheriting stdin would
+    # consume the unparsed remainder. The password branch already pipes stdin.
+    sudo -n "$@" </dev/null
   fi
 }
 case "${kubeconfig_path}" in
@@ -810,7 +830,9 @@ sudo_cmd() {
   if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
     printf '%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
   else
-    sudo -n "$@"
+    # This script reaches bash on stdin, so a child inheriting stdin would
+    # consume the unparsed remainder. The password branch already pipes stdin.
+    sudo -n "$@" </dev/null
   fi
 }
 command -v microk8s >/dev/null || { echo "required NICo command is unavailable: microk8s" >&2; exit 1; }
@@ -1002,7 +1024,9 @@ sudo_cmd() {
   if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
     printf '%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
   else
-    sudo -n "$@"
+    # This script reaches bash on stdin, so a child inheriting stdin would
+    # consume the unparsed remainder. The password branch already pipes stdin.
+    sudo -n "$@" </dev/null
   fi
 }
 `)
@@ -1143,7 +1167,9 @@ sudo_cmd() {
   if [ -n "${DANTE_NICO_SUDO_PASSWORD:-}" ]; then
     printf '%%s\n' "${DANTE_NICO_SUDO_PASSWORD}" | sudo -S -p '' "$@"
   else
-    sudo -n "$@"
+    # This script reaches bash on stdin, so a child inheriting stdin would
+    # consume the unparsed remainder. The password branch already pipes stdin.
+    sudo -n "$@" </dev/null
   fi
 }
 reset=%s

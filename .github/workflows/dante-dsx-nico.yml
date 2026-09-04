@@ -99,14 +99,28 @@ on:
         options:
           - standard
           - dry-run
+      # Pinned to a commit, not a branch, and deliberately not to a moving main.
+      #
+      # prepare-nico-lab-config rewrites NICo's shipped values files by matching
+      # literal strings and aborts when a match fails, so the deploy is coupled
+      # to the exact tree it runs against. Tracking main made that unworkable:
+      # three commits landed there in the three hours spanning two runs, each
+      # run tested a different tree, and a fix for one was already stale against
+      # the next. The Vault address moved out from under the rewrite table twice
+      # in one afternoon, the second time by being deleted outright.
+      #
+      # The commit below satisfies every one of those string contracts, which is
+      # not true of either fork main or upstream main today. Moving this pin
+      # means re-checking them rather than assuming, because a miss costs an
+      # hour of build time before it surfaces.
       repository:
         description: "infra-controller repository to build on the target host."
         type: string
-        default: "https://github.com/NVIDIA/infra-controller.git"
+        default: "https://github.com/ahunnargikar-nvidia/infra-controller.git"
       revision:
-        description: "infra-controller branch, tag, or commit."
+        description: "infra-controller commit to build. Pinned; see the comment above before changing."
         type: string
-        default: "main"
+        default: "956544eb66ab86b60df9452d9ec649a711f82304"
       git_sha:
         description: "Optional exact 40-character infra-controller commit for image tags. Resolved from revision when empty."
         type: string
@@ -253,6 +267,65 @@ jobs:
           df -h /
 
           echo "DANTE_SSH_SSHKEYPATH=${key}" >>"${GITHUB_ENV}"
+
+      # Buildx runs through loopback SSH as this same runner user, so it reads
+      # the Docker config written here from the same home directory. Keep this
+      # scoped to self-target: logging into the Actions runner would not pass
+      # credentials to a separate remote Spark host.
+      - name: Log in to Docker Hub
+        if: ${{ inputs.self_target && inputs.exec_mode == 'standard' }}
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_LOGIN }}
+          password: ${{ secrets.DOCKER_PAT }}
+
+      # validate-nico-build-host requires helmfile, and NICo's helm-prereqs
+      # setup.sh documents helm, kubectl, and jq alongside it. A real NICo build
+      # host has these from the runbook; an ephemeral runner standing in as its
+      # own target does not, so they are installed up front instead of being
+      # discovered missing an hour into a deploy.
+      #
+      # Pinned rather than resolved to latest, for three reasons: setup.sh's own
+      # helmfile fallback resolves "latest" through the unauthenticated GitHub
+      # API and is rate limited on shared runners, kubectl has to stay within one
+      # minor of the MicroK8s channel the workspace pins, and helm 4 is not what
+      # the NICo charts were written against.
+      - name: Install the NICo build-host toolchain
+        if: ${{ inputs.self_target }}
+        env:
+          HELM_VERSION: "3.21.4"
+          HELMFILE_VERSION: "1.7.4"
+          KUBECTL_VERSION: "1.32.13"
+        run: |
+          set -euo pipefail
+
+          arch="$(dpkg --print-architecture)"
+
+          if ! command -v jq >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y jq
+          fi
+
+          if ! command -v helm >/dev/null; then
+            curl -fsSL "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${arch}.tar.gz" \
+              | sudo tar -xz -C /usr/local/bin --strip-components=1 "linux-${arch}/helm"
+          fi
+
+          if ! command -v helmfile >/dev/null; then
+            curl -fsSL "https://github.com/helmfile/helmfile/releases/download/v${HELMFILE_VERSION}/helmfile_${HELMFILE_VERSION}_linux_${arch}.tar.gz" \
+              | sudo tar -xz -C /usr/local/bin helmfile
+          fi
+
+          if ! command -v kubectl >/dev/null; then
+            sudo curl -fsSLo /usr/local/bin/kubectl \
+              "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/${arch}/kubectl"
+            sudo chmod +x /usr/local/bin/kubectl
+          fi
+
+          helm version --short
+          helmfile --version
+          kubectl version --client=true 2>&1 | head -2
+          jq --version
 
       # An empty --git-sha is passed through rather than omitted: the script
       # treats it as "resolve the revision", so the flag needs no conditional
