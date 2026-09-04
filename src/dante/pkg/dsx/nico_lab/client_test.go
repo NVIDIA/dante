@@ -764,6 +764,8 @@ func TestRenderBuildImagesScriptIncludesMachineATronInsideSharedTimeout(t *testi
 	assert.Assert(t, strings.Contains(commands, "/run/systemd/resolve/resolv.conf"))
 	assert.Assert(t, strings.Contains(commands, "[dns]"))
 	assert.Assert(t, strings.Contains(commands, "BuildKit cannot resolve deb.debian.org after 5 attempts"))
+	assert.Assert(t, strings.Contains(commands, "Docker Hub rate limited BuildKit after 5 attempts"))
+	assert.Assert(t, strings.Contains(commands, `retry_delay=$((30 << (dns_attempt - 1)))`))
 	assert.Assert(t, strings.Contains(commands, `docker buildx build --builder "${builder_name}" --progress plain --network default -`))
 	makeIndex := strings.Index(commands, "make ")
 	dnsPreflightIndex := strings.Index(commands, "dns_preflight_dockerfile=")
@@ -772,6 +774,41 @@ func TestRenderBuildImagesScriptIncludesMachineATronInsideSharedTimeout(t *testi
 	assert.Assert(t, dnsPreflightIndex >= 0)
 	assert.Assert(t, dnsPreflightIndex < makeIndex)
 	assert.Assert(t, machineATronIndex > makeIndex)
+}
+
+func TestBuildkitPreflightBacksOffExponentiallyForDockerHubRateLimit(t *testing.T) {
+	dir := t.TempDir()
+	docker := filepath.Join(dir, "docker")
+	sleep := filepath.Join(dir, "sleep")
+	attempts := filepath.Join(dir, "attempts")
+	delays := filepath.Join(dir, "delays")
+	assert.NilError(t, os.WriteFile(docker, []byte(`#!/usr/bin/env bash
+attempt="$(cat "${DANTE_ATTEMPTS}" 2>/dev/null || echo 0)"
+attempt=$((attempt + 1))
+printf '%s\n' "${attempt}" >"${DANTE_ATTEMPTS}"
+if [ "${attempt}" -lt 3 ]; then
+  echo 'unexpected status: 429 Too Many Requests' >&2
+  exit 1
+fi
+`), 0o755))
+	assert.NilError(t, os.WriteFile(sleep, []byte(`#!/usr/bin/env bash
+printf '%s\n' "$1" >>"${DANTE_DELAYS}"
+`), 0o755))
+
+	preflightLog := filepath.Join(dir, "preflight.log")
+	script := "set -euo pipefail\nbuilder_name=test\npreflight_log=" + shellQuote(preflightLog) +
+		"\n" + validateBuildkitDNSScript
+	command := exec.Command("bash", "-c", script)
+	command.Env = append(os.Environ(),
+		"PATH="+dir+":"+os.Getenv("PATH"),
+		"DANTE_ATTEMPTS="+attempts,
+		"DANTE_DELAYS="+delays,
+	)
+	output, err := command.CombinedOutput()
+	assert.NilError(t, err, string(output))
+	delayLog, err := os.ReadFile(delays)
+	assert.NilError(t, err)
+	assert.Equal(t, string(delayLog), "30\n60\n")
 }
 
 func TestRenderBuildImagesScriptOmitsMachineATronWhenDisabled(t *testing.T) {

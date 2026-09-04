@@ -508,9 +508,7 @@ oob_network = ipaddress.ip_network(lab_oob_cidr, strict=True)
 admin_gateway = str(ipaddress.ip_address(int(admin_network.network_address) + 1))
 oob_gateway = str(ipaddress.ip_address(int(oob_network.network_address) + 1))
 
-def replace_scalar(file_path, key_path, value):
-    path = root / file_path
-    lines = path.read_text().splitlines(keepends=True)
+def scan_scalars(lines):
     stack = {}
     pattern = re.compile(r'^(\s*)([A-Za-z0-9_./-]+):(?:\s*(.*?))?(\n?)$')
     for index, line in enumerate(lines):
@@ -520,16 +518,56 @@ def replace_scalar(file_path, key_path, value):
         indent = len(match.group(1))
         stack = {level: key for level, key in stack.items() if level < indent}
         stack[indent] = match.group(2)
-        keys = [stack[level] for level in sorted(stack)]
+        yield index, indent, [stack[level] for level in sorted(stack)], match
+
+def set_scalar_line(lines, index, match, value):
+    suffix = match.group(3) or ''
+    comment = ''
+    if ' #' in suffix:
+        comment = suffix[suffix.index(' #'):]
+    lines[index] = f"{match.group(1)}{match.group(2)}: {value}{comment}{match.group(4)}"
+
+def replace_scalar(file_path, key_path, value):
+    path = root / file_path
+    lines = path.read_text().splitlines(keepends=True)
+    for index, _indent, keys, match in scan_scalars(lines):
         if keys == key_path:
-            suffix = match.group(3) or ''
-            comment = ''
-            if ' #' in suffix:
-                comment = suffix[suffix.index(' #'):]
-            lines[index] = f"{match.group(1)}{match.group(2)}: {value}{comment}{match.group(4)}"
+            set_scalar_line(lines, index, match, value)
             path.write_text(''.join(lines))
             return
     raise RuntimeError(f"NICo lab configuration key {'.'.join(key_path)} not found in {path}")
+
+def upsert_scalar(file_path, key_path, value):
+    # Some keys the charts still honour are no longer pre-seeded in the values
+    # files NICo ships, so an absent key means "the chart default applies", not
+    # "this file is unrecognized". Grafting it under its parent keeps the
+    # override in force. The parent must exist: without it the schema moved
+    # somewhere this cannot guess, which is worth failing over.
+    path = root / file_path
+    lines = path.read_text().splitlines(keepends=True)
+    parent_path = key_path[:-1]
+    parent_index = None
+    parent_indent = None
+    child_indent = None
+    for index, indent, keys, match in scan_scalars(lines):
+        if keys == key_path:
+            set_scalar_line(lines, index, match, value)
+            path.write_text(''.join(lines))
+            return
+        if keys == parent_path:
+            parent_index = index
+            parent_indent = indent
+            child_indent = None
+        elif (parent_index is not None and child_indent is None
+                and keys[:-1] == parent_path and indent > parent_indent):
+            child_indent = indent
+    if parent_index is None:
+        raise RuntimeError(
+            f"NICo lab configuration parent {'.'.join(parent_path)} not found in {path}"
+        )
+    insert_indent = child_indent if child_indent is not None else parent_indent + 2
+    lines.insert(parent_index + 1, f"{' ' * insert_indent}{key_path[-1]}: {value}\n")
+    path.write_text(''.join(lines))
 
 replace_scalar('helm-prereqs/values.yaml', ['siteName'], repr(site_name))
 replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'instances'], postgres)
@@ -603,9 +641,9 @@ elif architecture == 'x86_64':
     dhcp_hook_path = '/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp.so'
 else:
     raise RuntimeError(f'unsupported NICo DHCP architecture: {architecture}')
-replace_scalar('helm-prereqs/values/nico-core.yaml',
-               ['nico-dhcp', 'config', 'kea', 'hookLibraryPath'],
-               repr(dhcp_hook_path))
+upsert_scalar('helm-prereqs/values/nico-core.yaml',
+              ['nico-dhcp', 'config', 'kea', 'hookLibraryPath'],
+              repr(dhcp_hook_path))
 core_values = root / 'helm-prereqs/values/nico-core.yaml'
 content = core_values.read_text()
 required_replacements = {
