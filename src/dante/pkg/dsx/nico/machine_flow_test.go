@@ -47,6 +47,12 @@ func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
 			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "expected-1", "machineId": "machine-1"})
 		case http.MethodDelete + " " + root + "/expected-machine/expected-1":
 			w.WriteHeader(http.StatusNoContent)
+		case http.MethodGet + " " + root + "/machine":
+			assert.Equal(t, r.URL.Query().Get("includeMetadata"), "true")
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{
+				"id": "machine-1", "siteId": "site-1", "serialNumber": "020000010004", "status": "Ready",
+				"metadata": map[string]any{"dmiData": map[string]any{"chassisSerial": "020000010004"}, "bmcInfo": map[string]any{"mac": "02:00:00:01:00:04"}},
+			}})
 		case http.MethodGet + " " + root + "/machine/machine-1":
 			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "machine-1", "status": "Ready"})
 		case http.MethodPatch + " " + root + "/machine/machine-1/power":
@@ -84,6 +90,10 @@ func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
 	machine, _, err := session.GetMachine(context.Background(), expected.MachineID)
 	assert.NilError(t, err)
 	assert.Equal(t, machine.Status, "Ready")
+	machines, _, err := session.ListMachines(context.Background())
+	assert.NilError(t, err)
+	assert.Equal(t, len(machines), 1)
+	assert.Equal(t, machines[0].Metadata.BMCInfo.MACAddress, "02:00:00:01:00:04")
 	_, err = session.PowerMachine(context.Background(), expected.MachineID, "ForceRestart", false)
 	assert.NilError(t, err)
 	validation, _, err := session.StartMachineValidation(context.Background(), expected.MachineID)

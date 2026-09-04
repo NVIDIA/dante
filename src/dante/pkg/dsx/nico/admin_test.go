@@ -1,0 +1,374 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package nico
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/types/dynamicpb"
+	"gotest.tools/v3/assert"
+)
+
+func TestClientCertificateAndForgeDryRunDoNotRecordSecrets(t *testing.T) {
+	previousMode := dante_exec.DefaultExecMode
+	previousRecordFile := dante_exec.DefaultRecordFile
+	dante_exec.DefaultExecMode = "dry-run"
+	dante_exec.DefaultRecordFile = filepath.Join(t.TempDir(), "actions.jsonl")
+	t.Cleanup(func() {
+		dante_exec.DefaultExecMode = previousMode
+		dante_exec.DefaultRecordFile = previousRecordFile
+	})
+
+	client := NewRemoteClient(nil, "/remote/kubeconfig")
+	certificate, err := client.CreateClientCertificate(ClientCertificateRequest{})
+	assert.NilError(t, err)
+	err = client.ReconcileBMCRootCredentials(context.Background(), certificate, ForgeAdminRequest{
+		Credentials: []BMCRootCredential{{
+			MACAddress: "02:00:00:01:00:01",
+			Username:   "root",
+			Password:   "do-not-record-this",
+		}},
+	})
+	assert.NilError(t, err)
+	assert.NilError(t, client.SetSiteExplorerMachineCreation(context.Background(), certificate, true))
+	links, err := client.GetExpectedMachineLinks(context.Background(), certificate, ExpectedMachineLinksRequest{
+		ExpectedMachines: []ExpectedMachineLinkIdentity{{
+			ExpectedMachineID: "dry-run-expected-1", BMCMACAddress: "02:00:00:01:01:01", ChassisSerialNumber: "chassis-1",
+		}},
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, len(links), 1)
+	assert.Equal(t, links[0].MachineID, "dry-run-core-machine-1")
+	assert.NilError(t, client.RevokeClientCertificate(certificate))
+
+	record, err := os.ReadFile(dante_exec.DefaultRecordFile)
+	assert.NilError(t, err)
+	assert.Assert(t, strings.Contains(string(record), "nico create client certificate"))
+	assert.Assert(t, strings.Contains(string(record), "nico forge create BMC credential"))
+	assert.Assert(t, strings.Contains(string(record), "nico set Site Explorer machine creation"))
+	assert.Assert(t, strings.Contains(string(record), "nico forge observe Expected Machine link"))
+	assert.Assert(t, strings.Contains(string(record), "nico revoke client certificate"))
+	assert.Assert(t, !strings.Contains(string(record), "do-not-record-this"))
+}
+
+func TestNormalizeForgeAdminRequestRejectsInvalidOrDuplicateCredentials(t *testing.T) {
+	_, err := normalizeForgeAdminRequest(ForgeAdminRequest{Credentials: []BMCRootCredential{{
+		MACAddress: "not-a-mac", Username: "root", Password: "secret",
+	}}})
+	assert.ErrorContains(t, err, "invalid NICo BMC credential MAC address")
+
+	_, err = normalizeForgeAdminRequest(ForgeAdminRequest{Credentials: []BMCRootCredential{
+		{MACAddress: "02:00:00:01:00:01", Username: "root", Password: "secret"},
+		{MACAddress: "02:00:00:01:00:01", Username: "root", Password: "secret"},
+	}})
+	assert.ErrorContains(t, err, "duplicate NICo BMC credential")
+}
+
+func TestInvokeDynamicUnaryBuildsForgeCredentialRequest(t *testing.T) {
+	service := testForgeServiceDescriptor(t)
+	connection := &captureGRPCConnection{}
+	err := invokeDynamicUnary(context.Background(), connection, service, forgeCreateCredentialMethod, map[protoreflect.Name]any{
+		"credential_type": rootBMCByMACCredentialType,
+		"username":        "root",
+		"password":        "factory-password",
+		"mac_address":     "02:00:00:01:00:01",
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, connection.method, "/forge.Forge/CreateCredential")
+
+	message, ok := connection.request.(*dynamicpb.Message)
+	assert.Assert(t, ok)
+	fields := message.Descriptor().Fields()
+	assert.Equal(t, message.Get(fields.ByName("credential_type")).Enum(), protoreflect.EnumNumber(8))
+	assert.Equal(t, message.Get(fields.ByName("username")).String(), "root")
+	assert.Equal(t, message.Get(fields.ByName("password")).String(), "factory-password")
+	assert.Equal(t, message.Get(fields.ByName("mac_address")).String(), "02:00:00:01:00:01")
+}
+
+func TestInvokeDynamicUnaryBuildsDynamicConfigRequest(t *testing.T) {
+	service := testForgeServiceDescriptor(t)
+	connection := &captureGRPCConnection{}
+	err := invokeDynamicUnary(context.Background(), connection, service, forgeSetDynamicConfigMethod, map[protoreflect.Name]any{
+		"setting": createMachinesConfigSetting,
+		"value":   "true",
+		"expiry":  "60h",
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, connection.method, "/forge.Forge/SetDynamicConfig")
+
+	message, ok := connection.request.(*dynamicpb.Message)
+	assert.Assert(t, ok)
+	fields := message.Descriptor().Fields()
+	assert.Equal(t, message.Get(fields.ByName("setting")).Enum(), protoreflect.EnumNumber(1))
+	assert.Equal(t, message.Get(fields.ByName("value")).String(), "true")
+	assert.Equal(t, message.Get(fields.ByName("expiry")).String(), "60h")
+}
+
+func TestInvokeDynamicUnaryBuildsNestedDPUMachineDiscovery(t *testing.T) {
+	service := testForgeServiceDescriptor(t)
+	connection := &captureGRPCConnection{}
+	machine := DPUMachineDiscovery{
+		MachineInterfaceID: "d0f13e06-3640-4dfe-b0ba-34f0b86ed31f",
+		ProductSerial:      "MT020000010003",
+		BoardSerial:        "Unspecified Base Board Serial Number",
+		ChassisSerial:      "Unspecified Chassis Board Serial Number",
+		FactoryMACAddress:  "02:00:00:01:00:02",
+	}
+	_, err := invokeDynamicUnaryResponse(context.Background(), connection, service, forgeDiscoverMachineMethod, dpuMachineDiscoveryValues(machine))
+	assert.NilError(t, err)
+	assert.Equal(t, connection.method, "/forge.Forge/DiscoverMachine")
+
+	message, ok := connection.request.(*dynamicpb.Message)
+	assert.Assert(t, ok)
+	fields := message.Descriptor().Fields()
+	assert.Equal(t, message.Get(fields.ByName("create_machine")).Bool(), true)
+	assert.Equal(t, message.Get(fields.ByName("discovery_reporter")).Enum(), protoreflect.EnumNumber(2))
+	interfaceMessage := message.Get(fields.ByName("machine_interface_id")).Message()
+	assert.Equal(t, interfaceMessage.Get(interfaceMessage.Descriptor().Fields().ByName("value")).String(), machine.MachineInterfaceID)
+	info := message.Get(fields.ByName("info")).Message()
+	dmi := info.Get(info.Descriptor().Fields().ByName("dmi_data")).Message()
+	assert.Equal(t, dmi.Get(dmi.Descriptor().Fields().ByName("product_serial")).String(), machine.ProductSerial)
+	dpu := info.Get(info.Descriptor().Fields().ByName("dpu_info")).Message()
+	assert.Equal(t, dpu.Get(dpu.Descriptor().Fields().ByName("factory_mac_address")).String(), machine.FactoryMACAddress)
+	assert.Equal(t, info.Get(info.Descriptor().Fields().ByName("cpu_info")).List().Len(), 1)
+	assert.Equal(t, info.Get(info.Descriptor().Fields().ByName("memory_device_groups")).List().Len(), 1)
+}
+
+func TestLinkedExpectedMachinesFromDynamicResponse(t *testing.T) {
+	service := testForgeServiceDescriptor(t)
+	method := service.Methods().ByName(forgeGetExpectedMachineLinksMethod)
+	response := dynamicpb.NewMessage(method.Output())
+	err := setDynamicMessageFields(response, map[protoreflect.Name]any{
+		"expected_machines": []map[protoreflect.Name]any{{
+			"chassis_serial_number":     "chassis-2",
+			"bmc_mac_address":           "02:00:00:02:01:01",
+			"interface_id":              "interface-2",
+			"explored_endpoint_address": "192.168.32.12",
+			"machine_id":                map[protoreflect.Name]any{"id": "predicted-host-2"},
+			"expected_machine_id":       map[protoreflect.Name]any{"value": "expected-2"},
+		}, {
+			"chassis_serial_number": "chassis-3",
+			"bmc_mac_address":       "02:00:00:03:01:01",
+			"expected_machine_id":   map[protoreflect.Name]any{"value": "expected-3"},
+		}},
+	})
+	assert.NilError(t, err)
+	links, err := linkedExpectedMachinesFromDynamic(response)
+	assert.NilError(t, err)
+	assert.Equal(t, len(links), 2)
+	assert.Equal(t, links[0].ExpectedMachineID, "expected-2")
+	assert.Equal(t, links[0].MachineID, "predicted-host-2")
+	assert.Equal(t, links[0].MachineInterfaceID, "interface-2")
+	assert.Equal(t, links[0].ExploredEndpointAddress, "192.168.32.12")
+	assert.Equal(t, links[1].ExpectedMachineID, "expected-3")
+	assert.Equal(t, links[1].MachineID, "")
+}
+
+func TestInvokeDynamicUnaryUsesExpectedMachineLinkMethod(t *testing.T) {
+	service := testForgeServiceDescriptor(t)
+	connection := &captureGRPCConnection{}
+	response, err := invokeDynamicUnaryResponse(context.Background(), connection, service, forgeGetExpectedMachineLinksMethod, nil)
+	assert.NilError(t, err)
+	assert.Equal(t, connection.method, "/forge.Forge/GetAllExpectedMachinesLinked")
+	links, err := linkedExpectedMachinesFromDynamic(response)
+	assert.NilError(t, err)
+	assert.Equal(t, len(links), 0)
+}
+
+func TestNormalizeExpectedMachineLinksRequestRejectsInvalidIdentity(t *testing.T) {
+	_, _, err := normalizeExpectedMachineLinksRequest(ExpectedMachineLinksRequest{ExpectedMachines: []ExpectedMachineLinkIdentity{{
+		ExpectedMachineID: "expected-1", BMCMACAddress: "not-a-mac",
+	}}})
+	assert.ErrorContains(t, err, "invalid NICo Expected Machine BMC MAC address")
+
+	_, _, err = normalizeExpectedMachineLinksRequest(ExpectedMachineLinksRequest{ExpectedMachines: []ExpectedMachineLinkIdentity{
+		{ExpectedMachineID: "expected-1"}, {ExpectedMachineID: " expected-1 "},
+	}})
+	assert.ErrorContains(t, err, "duplicate NICo Expected Machine id")
+}
+
+func TestDiscoverDPUMachinesDryRunValidatesAndRecordsDirectCreation(t *testing.T) {
+	previousMode := dante_exec.DefaultExecMode
+	previousRecordFile := dante_exec.DefaultRecordFile
+	dante_exec.DefaultExecMode = "dry-run"
+	dante_exec.DefaultRecordFile = filepath.Join(t.TempDir(), "actions.jsonl")
+	t.Cleanup(func() {
+		dante_exec.DefaultExecMode = previousMode
+		dante_exec.DefaultRecordFile = previousRecordFile
+	})
+	client := NewRemoteClient(nil, "/remote/kubeconfig")
+	certificate, err := client.CreateClientCertificate(ClientCertificateRequest{})
+	assert.NilError(t, err)
+	results, err := client.DiscoverDPUMachines(context.Background(), certificate, DPUMachineDiscoveryRequest{Machines: []DPUMachineDiscovery{{
+		MachineInterfaceID: "D0F13E06-3640-4DFE-B0BA-34F0B86ED31F",
+		ProductSerial:      "MT020000010003",
+		BoardSerial:        "Unspecified Base Board Serial Number",
+		ChassisSerial:      "Unspecified Chassis Board Serial Number",
+		FactoryMACAddress:  "02:00:00:01:00:02",
+	}}})
+	assert.NilError(t, err)
+	assert.Equal(t, len(results), 1)
+	assert.Equal(t, results[0].MachineInterfaceID, "d0f13e06-3640-4dfe-b0ba-34f0b86ed31f")
+	record, err := os.ReadFile(dante_exec.DefaultRecordFile)
+	assert.NilError(t, err)
+	assert.Assert(t, strings.Contains(string(record), "nico forge discover DPU Machine"))
+	assert.Assert(t, strings.Contains(string(record), "create_machine"))
+}
+
+type captureGRPCConnection struct {
+	method  string
+	request any
+}
+
+func (c *captureGRPCConnection) Invoke(_ context.Context, method string, args, _ any, _ ...grpc.CallOption) error {
+	c.method = method
+	c.request = args
+	return nil
+}
+
+func (c *captureGRPCConnection) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.CallOption) (grpc.ClientStream, error) {
+	return nil, errors.New("unexpected stream")
+}
+
+func testForgeServiceDescriptor(t *testing.T) protoreflect.ServiceDescriptor {
+	t.Helper()
+	optional := descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL
+	repeated := descriptorpb.FieldDescriptorProto_LABEL_REPEATED
+	stringType := descriptorpb.FieldDescriptorProto_TYPE_STRING
+	enumType := descriptorpb.FieldDescriptorProto_TYPE_ENUM
+	messageType := descriptorpb.FieldDescriptorProto_TYPE_MESSAGE
+	boolType := descriptorpb.FieldDescriptorProto_TYPE_BOOL
+	uint32Type := descriptorpb.FieldDescriptorProto_TYPE_UINT32
+	file, err := protodesc.NewFile(&descriptorpb.FileDescriptorProto{
+		Name:    proto.String("forge_test.proto"),
+		Package: proto.String("forge"),
+		Syntax:  proto.String("proto3"),
+		EnumType: []*descriptorpb.EnumDescriptorProto{{
+			Name: proto.String("CredentialType"),
+			Value: []*descriptorpb.EnumValueDescriptorProto{
+				{Name: proto.String("Unspecified"), Number: proto.Int32(0)},
+				{Name: proto.String("RootBmcByMacAddress"), Number: proto.Int32(8)},
+			},
+		}, {
+			Name: proto.String("ConfigSetting"),
+			Value: []*descriptorpb.EnumValueDescriptorProto{
+				{Name: proto.String("LOG_FILTER"), Number: proto.Int32(0)},
+				{Name: proto.String("CREATE_MACHINES"), Number: proto.Int32(1)},
+			},
+		}, {
+			Name: proto.String("MachineDiscoveryReporter"),
+			Value: []*descriptorpb.EnumValueDescriptorProto{
+				{Name: proto.String("MACHINE_DISCOVERY_REPORTER_UNSPECIFIED"), Number: proto.Int32(0)},
+				{Name: proto.String("MACHINE_DISCOVERY_REPORTER_SCOUT"), Number: proto.Int32(1)},
+				{Name: proto.String("MACHINE_DISCOVERY_REPORTER_DPU_AGENT"), Number: proto.Int32(2)},
+			},
+		}, {
+			Name: proto.String("CpuArchitecture"),
+			Value: []*descriptorpb.EnumValueDescriptorProto{
+				{Name: proto.String("AARCH64"), Number: proto.Int32(0)},
+				{Name: proto.String("X86_64"), Number: proto.Int32(1)},
+			},
+		}},
+		MessageType: []*descriptorpb.DescriptorProto{
+			{Name: proto.String("Empty")},
+			{Name: proto.String("MachineId"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("id"), Number: proto.Int32(1), Label: &optional, Type: &stringType},
+			}},
+			{Name: proto.String("UUID"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("value"), Number: proto.Int32(1), Label: &optional, Type: &stringType},
+			}},
+			{Name: proto.String("LinkedExpectedMachine"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("chassis_serial_number"), Number: proto.Int32(1), Label: &optional, Type: &stringType},
+				{Name: proto.String("bmc_mac_address"), Number: proto.Int32(2), Label: &optional, Type: &stringType},
+				{Name: proto.String("interface_id"), Number: proto.Int32(3), Label: &optional, Type: &stringType},
+				{Name: proto.String("explored_endpoint_address"), Number: proto.Int32(4), Label: &optional, Type: &stringType},
+				{Name: proto.String("machine_id"), Number: proto.Int32(5), Label: &optional, Type: &messageType, TypeName: proto.String(".forge.MachineId")},
+				{Name: proto.String("expected_machine_id"), Number: proto.Int32(6), Label: &optional, Type: &messageType, TypeName: proto.String(".forge.UUID")},
+			}},
+			{Name: proto.String("LinkedExpectedMachineList"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("expected_machines"), Number: proto.Int32(1), Label: &repeated, Type: &messageType, TypeName: proto.String(".forge.LinkedExpectedMachine")},
+			}},
+			{Name: proto.String("MachineInterfaceId"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("value"), Number: proto.Int32(1), Label: &optional, Type: &stringType},
+			}},
+			{Name: proto.String("DmiData"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("board_name"), Number: proto.Int32(1), Label: &optional, Type: &stringType},
+				{Name: proto.String("board_version"), Number: proto.Int32(2), Label: &optional, Type: &stringType},
+				{Name: proto.String("product_serial"), Number: proto.Int32(4), Label: &optional, Type: &stringType},
+				{Name: proto.String("board_serial"), Number: proto.Int32(5), Label: &optional, Type: &stringType},
+				{Name: proto.String("chassis_serial"), Number: proto.Int32(6), Label: &optional, Type: &stringType},
+				{Name: proto.String("product_name"), Number: proto.Int32(8), Label: &optional, Type: &stringType},
+				{Name: proto.String("sys_vendor"), Number: proto.Int32(9), Label: &optional, Type: &stringType},
+			}},
+			{Name: proto.String("DpuData"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("part_number"), Number: proto.Int32(1), Label: &optional, Type: &stringType},
+				{Name: proto.String("part_description"), Number: proto.Int32(2), Label: &optional, Type: &stringType},
+				{Name: proto.String("product_version"), Number: proto.Int32(3), Label: &optional, Type: &stringType},
+				{Name: proto.String("factory_mac_address"), Number: proto.Int32(4), Label: &optional, Type: &stringType},
+				{Name: proto.String("firmware_version"), Number: proto.Int32(5), Label: &optional, Type: &stringType},
+				{Name: proto.String("firmware_date"), Number: proto.Int32(6), Label: &optional, Type: &stringType},
+			}},
+			{Name: proto.String("CpuInfo"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("model"), Number: proto.Int32(1), Label: &optional, Type: &stringType},
+				{Name: proto.String("vendor"), Number: proto.Int32(2), Label: &optional, Type: &stringType},
+				{Name: proto.String("sockets"), Number: proto.Int32(3), Label: &optional, Type: &uint32Type},
+				{Name: proto.String("cores"), Number: proto.Int32(4), Label: &optional, Type: &uint32Type},
+				{Name: proto.String("threads"), Number: proto.Int32(5), Label: &optional, Type: &uint32Type},
+			}},
+			{Name: proto.String("MemoryDeviceGroup"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("size_mb"), Number: proto.Int32(1), Label: &optional, Type: &uint32Type},
+				{Name: proto.String("mem_type"), Number: proto.Int32(2), Label: &optional, Type: &stringType},
+				{Name: proto.String("count"), Number: proto.Int32(3), Label: &optional, Type: &uint32Type},
+			}},
+			{Name: proto.String("DiscoveryInfo"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("machine_type"), Number: proto.Int32(4), Label: &optional, Type: &stringType},
+				{Name: proto.String("dmi_data"), Number: proto.Int32(8), Label: &optional, Type: &messageType, TypeName: proto.String(".forge.DmiData")},
+				{Name: proto.String("dpu_info"), Number: proto.Int32(10), Label: &optional, Type: &messageType, TypeName: proto.String(".forge.DpuData")},
+				{Name: proto.String("machine_arch"), Number: proto.Int32(14), Label: &optional, Type: &enumType, TypeName: proto.String(".forge.CpuArchitecture")},
+				{Name: proto.String("cpu_info"), Number: proto.Int32(16), Label: &repeated, Type: &messageType, TypeName: proto.String(".forge.CpuInfo")},
+				{Name: proto.String("memory_device_groups"), Number: proto.Int32(17), Label: &repeated, Type: &messageType, TypeName: proto.String(".forge.MemoryDeviceGroup")},
+			}},
+			{Name: proto.String("MachineDiscoveryInfo"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("machine_interface_id"), Number: proto.Int32(1), Label: &optional, Type: &messageType, TypeName: proto.String(".forge.MachineInterfaceId")},
+				{Name: proto.String("info"), Number: proto.Int32(2), Label: &optional, Type: &messageType, TypeName: proto.String(".forge.DiscoveryInfo")},
+				{Name: proto.String("create_machine"), Number: proto.Int32(3), Label: &optional, Type: &boolType},
+				{Name: proto.String("discovery_reporter"), Number: proto.Int32(4), Label: &optional, Type: &enumType, TypeName: proto.String(".forge.MachineDiscoveryReporter")},
+			}},
+			{Name: proto.String("CredentialCreationRequest"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("credential_type"), Number: proto.Int32(1), Label: &optional, Type: &enumType, TypeName: proto.String(".forge.CredentialType")},
+				{Name: proto.String("username"), Number: proto.Int32(2), Label: &optional, Type: &stringType},
+				{Name: proto.String("password"), Number: proto.Int32(3), Label: &optional, Type: &stringType},
+				{Name: proto.String("mac_address"), Number: proto.Int32(5), Label: &optional, Type: &stringType},
+			}},
+			{Name: proto.String("SetDynamicConfigRequest"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("setting"), Number: proto.Int32(1), Label: &optional, Type: &enumType, TypeName: proto.String(".forge.ConfigSetting")},
+				{Name: proto.String("value"), Number: proto.Int32(2), Label: &optional, Type: &stringType},
+				{Name: proto.String("expiry"), Number: proto.Int32(3), Label: &optional, Type: &stringType},
+			}},
+		},
+		Service: []*descriptorpb.ServiceDescriptorProto{{
+			Name: proto.String("Forge"),
+			Method: []*descriptorpb.MethodDescriptorProto{
+				{Name: proto.String("GetRouteServers"), InputType: proto.String(".forge.Empty"), OutputType: proto.String(".forge.Empty")},
+				{Name: proto.String("CreateCredential"), InputType: proto.String(".forge.CredentialCreationRequest"), OutputType: proto.String(".forge.Empty")},
+				{Name: proto.String("SetDynamicConfig"), InputType: proto.String(".forge.SetDynamicConfigRequest"), OutputType: proto.String(".forge.Empty")},
+				{Name: proto.String("DiscoverMachine"), InputType: proto.String(".forge.MachineDiscoveryInfo"), OutputType: proto.String(".forge.Empty")},
+				{Name: proto.String("GetAllExpectedMachinesLinked"), InputType: proto.String(".forge.Empty"), OutputType: proto.String(".forge.LinkedExpectedMachineList")},
+			},
+		}},
+	}, nil)
+	assert.NilError(t, err)
+	return file.Services().ByName("Forge")
+}

@@ -4,10 +4,13 @@
 package deploy_nico_vms
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -17,7 +20,7 @@ import (
 
 const (
 	TaskName    = "deploy-nico-vms"
-	Description = "Streams DANTE's bundled DPU simulation tools, reuses or builds NICo managed-host VM images, installs Multus, exports their networks, attaches NICo workloads, and validates pre-provision readiness"
+	Description = "Creates a scalable NICo managed-host VM lab, directly registers a configurable leading population, and reserves the remaining population for full lifecycle onboarding"
 )
 
 type Task struct {
@@ -48,6 +51,20 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if kubeconfigPath == "" && r.DeployNicoMicrok8s != nil {
 		kubeconfigPath = r.DeployNicoMicrok8s.KubeconfigPath
 	}
+	machines := t.conf.Machines
+	if machines == 0 {
+		machines = 3
+	}
+	if machines < 1 || machines > 99 {
+		return r, fmt.Errorf("deploy-nico-vms machines must be between 1 and 99")
+	}
+	if t.conf.ForceInject < 0 || t.conf.ForceInject > machines {
+		return r, fmt.Errorf("deploy-nico-vms force_inject must be between 0 and machines (%d)", machines)
+	}
+	pxeArtifactBaseImage, err := resolvePXEArtifactBaseImage(t.conf.PXEArtifactBaseImage, r)
+	if err != nil {
+		return r, err
+	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
 		return r, err
@@ -57,19 +74,34 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if sudoPassword == "" {
 		sudoPassword = t.workflowConf.SSH.Password
 	}
-	pxeArtifactBaseImage, err := resolvePXEArtifactBaseImage(t.conf.PXEArtifactBaseImage, r)
-	if err != nil {
-		return r, err
+	dpuFactoryBMCPassword := t.conf.DPUFactoryBMCPassword
+	if dpuFactoryBMCPassword == "" {
+		dpuFactoryBMCPassword = "0penBmc"
 	}
-	result, err := nico_vm.NewClient(sshClient).Deploy(nico_vm.DeployRequest{
+	vmClient := nico_vm.NewClient(sshClient)
+	result, err := vmClient.Deploy(nico_vm.DeployRequest{
 		WorkingDirectory: workingDirectory, InfraControllerPath: infraControllerPath,
 		KubeconfigPath: kubeconfigPath, KubectlPath: t.conf.KubectlPath,
 		BMCImage: t.conf.BMCImage, DPUAgentImage: t.conf.DPUAgentImage,
 		DHCPServerImage: t.conf.DHCPServerImage, PXEArtifactImage: t.conf.PXEArtifactImage, PXEBuilderBaseImage: t.conf.PXEBuilderBaseImage,
 		PXEArtifactBaseImage: pxeArtifactBaseImage, CoreImage: t.conf.CoreImage,
-		RuntimeImage: t.conf.RuntimeImage, SudoPassword: sudoPassword,
+		RuntimeImage: t.conf.RuntimeImage, Machines: machines, ForceInject: t.conf.ForceInject,
+		DPUFactoryBMCPassword: dpuFactoryBMCPassword,
+		SudoPassword:          sudoPassword,
 	})
 	if err != nil {
+		return r, err
+	}
+	if t.conf.ForceInject > 0 {
+		remoteNICo := nico.NewRemoteClient(sshClient, kubeconfigPath)
+		if _, err := directlyDiscoverDPUs(context.Background(), remoteNICo, vmClient, workingDirectory, result.ManagedHosts); err != nil {
+			return r, err
+		}
+	}
+	if err := vmClient.Verify(nico_vm.VerifyRequest{
+		WorkingDirectory: workingDirectory, KubeconfigPath: kubeconfigPath, KubectlPath: t.conf.KubectlPath,
+		BMCImage: t.conf.BMCImage, Machines: machines, ForceInject: t.conf.ForceInject,
+	}); err != nil {
 		return r, err
 	}
 	r.DeployNicoVms = &types.Result{
@@ -77,7 +109,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		StateDirectory: result.StateDirectory, AssetDirectory: result.AssetDirectory,
 		AssetSHA256: result.AssetSHA256, ToolDirectory: result.ToolDirectory,
 		ToolSHA256: result.ToolSHA256, StackPath: result.StackPath,
-		VMCount: result.VMCount, MultusAttached: result.MultusAttached,
+		VMCount: result.VMCount, MachineCount: result.MachineCount,
+		ForceInjected: result.ForceInjected, MultusAttached: result.MultusAttached,
 		ManagedHosts: managedHostResults(result.ManagedHosts),
 	}
 	return r, nil
@@ -128,8 +161,72 @@ func managedHostResults(hosts []nico_vm.ManagedHostTopology) []types.ManagedHost
 		results = append(results, types.ManagedHostTopology{
 			Number: host.Number, HostName: host.HostName, DPUName: host.DPUName,
 			HostBMCName: host.HostBMCName, BMCMACAddress: host.BMCMACAddress,
-			ChassisSerial: host.ChassisSerial, DPUSerial: host.DPUSerial,
+			DPUBMCMACAddress:     host.DPUBMCMACAddress,
+			DPUFactoryMACAddress: host.DPUFactoryMACAddress,
+			ChassisSerial:        host.ChassisSerial, DPUSerial: host.DPUSerial,
+			ForceInjected: host.ForceInjected,
 		})
 	}
 	return results
+}
+
+type directDiscoveryAPI interface {
+	CreateClientCertificate(nico.ClientCertificateRequest) (*nico.ClientCertificate, error)
+	RevokeClientCertificate(*nico.ClientCertificate) error
+	DiscoverDPUMachines(context.Context, *nico.ClientCertificate, nico.DPUMachineDiscoveryRequest) ([]nico.DPUMachineDiscoveryResult, error)
+}
+
+type directDiscoveryVM interface {
+	WaitForDPUDiscovery(nico_vm.DPUDiscoveryRequest) ([]nico_vm.DPUDiscoveryObservation, error)
+}
+
+func directlyDiscoverDPUs(ctx context.Context, api directDiscoveryAPI, vm directDiscoveryVM, workingDirectory string, topology []nico_vm.ManagedHostTopology) (results []nico.DPUMachineDiscoveryResult, err error) {
+	forced := make([]nico_vm.ManagedHostTopology, 0, len(topology))
+	numbers := make([]int, 0, len(topology))
+	for _, host := range topology {
+		if !host.ForceInjected {
+			continue
+		}
+		forced = append(forced, host)
+		numbers = append(numbers, host.Number)
+	}
+	if len(forced) == 0 {
+		return nil, nil
+	}
+	observations, err := vm.WaitForDPUDiscovery(nico_vm.DPUDiscoveryRequest{
+		WorkingDirectory: workingDirectory, DPUNumbers: numbers,
+	})
+	if err != nil {
+		return nil, err
+	}
+	interfaces := make(map[int]string, len(observations))
+	for _, observation := range observations {
+		interfaces[observation.Number] = observation.MachineInterfaceID
+	}
+	machines := make([]nico.DPUMachineDiscovery, 0, len(forced))
+	for _, host := range forced {
+		interfaceID := interfaces[host.Number]
+		if interfaceID == "" {
+			return nil, fmt.Errorf("direct NICo DPU discovery did not observe a Machine interface for %s", host.DPUName)
+		}
+		machines = append(machines, nico.DPUMachineDiscovery{
+			MachineInterfaceID: interfaceID, ProductSerial: host.DPUSerial,
+			BoardSerial: "Unspecified Base Board Serial Number", ChassisSerial: "Unspecified Chassis Board Serial Number",
+			FactoryMACAddress: host.DPUFactoryMACAddress,
+		})
+	}
+	certificate, err := api.CreateClientCertificate(nico.ClientCertificateRequest{})
+	if err != nil {
+		return nil, fmt.Errorf("create NICo Forge client certificate for direct DPU discovery: %w", err)
+	}
+	defer func() {
+		if revokeErr := api.RevokeClientCertificate(certificate); revokeErr != nil {
+			err = errors.Join(err, fmt.Errorf("revoke NICo Forge client certificate after direct DPU discovery: %w", revokeErr))
+		}
+	}()
+	results, err = api.DiscoverDPUMachines(ctx, certificate, nico.DPUMachineDiscoveryRequest{Machines: machines})
+	if err != nil {
+		return nil, fmt.Errorf("directly discover force-injected NICo DPUs: %w", err)
+	}
+	return results, nil
 }

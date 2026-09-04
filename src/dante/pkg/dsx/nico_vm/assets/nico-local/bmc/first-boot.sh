@@ -24,6 +24,21 @@ interface=$(interface_for_mac "$BMC_MAC") || {
   echo "BMC interface with MAC $BMC_MAC was not found" >&2
   exit 1
 }
+egress_interface=
+for address_file in /sys/class/net/*/address; do
+  candidate=$(basename "$(dirname "$address_file")")
+  [ "$candidate" != lo ] || continue
+  [ "$candidate" != "$interface" ] || continue
+  [ -z "$egress_interface" ] || {
+    echo "expected exactly one BMC egress interface, found $egress_interface and $candidate" >&2
+    exit 1
+  }
+  egress_interface=$candidate
+done
+[ -n "$egress_interface" ] || {
+  echo "BMC egress interface was not found" >&2
+  exit 1
+}
 cat >/etc/netplan/90-vm-nico-bmc.yaml <<EOF
 network:
   version: 2
@@ -31,6 +46,13 @@ network:
     $interface:
       dhcp4: true
       dhcp-identifier: mac
+      dhcp4-overrides:
+        route-metric: 100
+    $egress_interface:
+      dhcp4: true
+      dhcp-identifier: mac
+      dhcp4-overrides:
+        route-metric: 500
 EOF
 if [ "$BMC_MACHINE_ROLE" = dpu ]; then
   install -d -m 0755 "/etc/systemd/network/10-netplan-$interface.network.d"

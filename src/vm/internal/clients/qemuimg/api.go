@@ -16,6 +16,14 @@ import (
 type Client interface {
 	CreateOverlay(context.Context, OverlayRequest) error
 	Convert(context.Context, ConvertRequest) error
+	Inspect(context.Context, string) (Info, error)
+	Rebase(context.Context, RebaseRequest) error
+}
+
+// SharedInspector reads metadata from a disk that may be open by a running VM.
+// Implementations must not obtain write access or mutate the disk.
+type SharedInspector interface {
+	InspectShared(context.Context, string) (Info, error)
 }
 
 type OverlayRequest struct {
@@ -29,6 +37,24 @@ type ConvertRequest struct {
 	Source      string
 	Destination string
 	Format      string
+	Sparse      bool
+}
+
+type Info struct {
+	Path                string
+	Format              string
+	VirtualSizeBytes    int64
+	ActualSizeBytes     int64
+	BackingFilename     string
+	FullBackingFilename string
+}
+
+type RebaseRequest struct {
+	Path          string
+	Format        string
+	BackingPath   string
+	BackingFormat string
+	Unsafe        bool
 }
 
 type Operation string
@@ -36,6 +62,8 @@ type Operation string
 const (
 	OperationCreateOverlay Operation = "qemu-img.create-overlay"
 	OperationConvert       Operation = "qemu-img.convert"
+	OperationInspect       Operation = "qemu-img.inspect"
+	OperationRebase        Operation = "qemu-img.rebase"
 )
 
 var ErrNotInstalled = errors.New("qemu-img is not installed")
@@ -62,5 +90,7 @@ type Action struct {
 	Operation Operation
 	Overlay   *OverlayRequest
 	Convert   *ConvertRequest
+	Inspect   string
+	Rebase    *RebaseRequest
 	At        time.Time
 }

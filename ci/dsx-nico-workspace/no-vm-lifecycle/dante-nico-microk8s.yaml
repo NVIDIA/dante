@@ -138,8 +138,10 @@ tasks:
     output_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
     replace_existing: true
     site_name: dsx-nico-lab
-    metallb_internal_range: 192.168.49.200-192.168.49.220
-    metallb_external_range: 192.168.49.221-192.168.49.230
+    metallb_internal_range: 192.168.176.200-192.168.176.220
+    metallb_external_range: 192.168.176.221-192.168.176.230
+    lab_admin_cidr: 192.168.49.0/24
+    lab_oob_cidr: 192.168.50.0/24
     schedulable_nodes: 1
     postgres_replicas: 1
     vault_replicas: 1

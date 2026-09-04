@@ -106,6 +106,7 @@ COPY src/devtech-dpu-shim/ src/devtech-dpu-shim/
 RUN mkdir -p /out/linux-amd64 /out/linux-arm64 /out/systemd && \
     cd /app/dante/src/vm && \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o /out/linux-amd64/vm ./cmd/vm && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o /out/linux-amd64/vm-bmc-virsh ./library/bmc/shims/virsh/cmd/vm-bmc-virsh && \
     CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false -o /out/linux-arm64/vm ./cmd/vm && \
     cd /app/dante/src/devtech-dpu-shim && \
     CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false -o /out/linux-arm64/nico-hardware-shim ./cmd/nico-hardware-shim && \
@@ -475,6 +476,7 @@ RUN udprouter --help || true
 # executable to the managed host and installs the DPU tools into ARM64 guests.
 COPY --from=nico-vm-tools-builder /out /dante/src/nico-vm-tools
 RUN test -x /dante/src/nico-vm-tools/linux-amd64/vm && \
+    test -x /dante/src/nico-vm-tools/linux-amd64/vm-bmc-virsh && \
     test -x /dante/src/nico-vm-tools/linux-arm64/vm && \
     test -x /dante/src/nico-vm-tools/linux-arm64/nico-hardware-shim && \
     test -x /dante/src/nico-vm-tools/linux-arm64/nico-flint && \

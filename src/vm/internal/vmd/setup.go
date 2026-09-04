@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
 	toolloginctl "github.com/nvidia/dante/src/vm/internal/clients/loginctl"
 	toolsystemd "github.com/nvidia/dante/src/vm/internal/clients/systemd"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
@@ -23,17 +24,35 @@ const ServiceName = "vm-daemon.service"
 
 const managedUnitMarker = "# Managed by vm setup.\n"
 
-const serviceUnitPrefix = "[Unit]\n" +
+const serviceUnitHeader = "[Unit]\n" +
 	"Description=vm user runtime daemon\n" +
 	"After=default.target\n\n" +
-	"[Service]\n" +
+	"[Service]\n"
+
+const serviceUnitPrefix = serviceUnitHeader +
+	"Type=notify\n" +
+	"NotifyAccess=main\n" +
+	"TimeoutStartSec=30s\n" +
+	"ExecStart="
+
+const legacyServiceUnitPrefix = serviceUnitHeader +
 	"Type=simple\n" +
 	"ExecStart="
+
+const legacyServiceUnitSuffix = " daemon\n" +
+	"Restart=on-failure\n" +
+	"RestartSec=1s\n" +
+	"UMask=0077\n" +
+	"KillMode=process\n\n" +
+	"[Install]\n" +
+	"WantedBy=default.target\n"
 
 const serviceUnitSuffix = " daemon\n" +
 	"Restart=on-failure\n" +
 	"RestartSec=1s\n" +
 	"UMask=0077\n" +
+	"StateDirectory=vm\n" +
+	"StateDirectoryMode=0700\n" +
 	"KillMode=process\n\n" +
 	"[Install]\n" +
 	"WantedBy=default.target\n"
@@ -111,14 +130,18 @@ func (m *SetupManager) Install(ctx context.Context) (SetupResult, error) {
 		return SetupResult{}, err
 	}
 	unitDirectory := filepath.Dir(unitPath)
-	if err := os.MkdirAll(unitDirectory, 0o755); err != nil {
+	if err := action.Do(ctx, "create user service directory", func() error {
+		return os.MkdirAll(unitDirectory, 0o755) // #nosec G301 -- systemd user unit directories are intentionally owner-writable and publicly traversable
+	}); err != nil {
 		return SetupResult{}, &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "user service directory cannot be created", Fields: []diagnostic.Field{{Label: "expected path", Value: unitDirectory}}, Cause: err}
 	}
 	content, err := serviceUnit(path)
 	if err != nil {
 		return SetupResult{}, err
 	}
-	if err := writeUnitAtomic(unitPath, []byte(content)); err != nil {
+	if err := action.Do(ctx, "publish vm daemon user service", func() error {
+		return writeUnitAtomic(unitPath, []byte(content))
+	}); err != nil {
 		return SetupResult{}, &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "vm daemon user service cannot be installed", Fields: []diagnostic.Field{{Label: "expected path", Value: unitPath}}, Cause: err}
 	}
 	if m.Systemd == nil {
@@ -158,7 +181,7 @@ func (m *SetupManager) Uninstall(ctx context.Context) (UninstallResult, error) {
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return UninstallResult{}, unmanagedUnitError(unitPath, "the path is not a regular file")
 	}
-	content, err := os.ReadFile(unitPath)
+	content, err := os.ReadFile(unitPath) // #nosec G304 -- unitPath is the validated systemd user unit destination
 	if err != nil {
 		return UninstallResult{}, &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "vm daemon user service cannot be read", Fields: []diagnostic.Field{{Label: "expected path", Value: unitPath}}, Cause: err}
 	}
@@ -171,10 +194,14 @@ func (m *SetupManager) Uninstall(ctx context.Context) (UninstallResult, error) {
 	if err := m.Systemd.DisableUserNow(ctx, ServiceName); err != nil {
 		return UninstallResult{}, systemdUninstallError("disable and stop the user daemon", unitPath, err)
 	}
-	if err := os.Remove(unitPath); err != nil {
+	if err := action.Do(ctx, "remove vm daemon user service", func() error {
+		return os.Remove(unitPath)
+	}); err != nil {
 		return UninstallResult{}, &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "vm daemon user service cannot be removed", Fields: []diagnostic.Field{{Label: "expected path", Value: unitPath}, {Label: "stage", Value: "remove the disabled unit file"}}, Hint: "repair the unit path permissions, then retry 'vm setup --uninstall'", Cause: err}
 	}
-	if err := syncParentDirectory(unitPath); err != nil {
+	if err := action.Do(ctx, "sync user service removal", func() error {
+		return syncParentDirectory(unitPath)
+	}); err != nil {
 		return UninstallResult{}, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "vm daemon user service removal could not be synchronized", Fields: []diagnostic.Field{{Label: "removed path", Value: unitPath}}, Hint: "run 'systemctl --user daemon-reload' before retrying or reinstalling", Cause: err}
 	}
 	if err := m.Systemd.ReloadUser(ctx); err != nil {
@@ -230,13 +257,17 @@ func serviceUnit(executable string) (string, error) {
 
 func isManagedUnit(content []byte) bool {
 	unit := string(content)
-	if strings.HasPrefix(unit, managedUnitMarker) {
-		unit = strings.TrimPrefix(unit, managedUnitMarker)
-	}
-	if !strings.HasPrefix(unit, serviceUnitPrefix) || !strings.HasSuffix(unit, serviceUnitSuffix) {
+	unit = strings.TrimPrefix(unit, managedUnitMarker)
+	return isManagedUnitShape(unit, serviceUnitPrefix, serviceUnitSuffix) ||
+		isManagedUnitShape(unit, serviceUnitPrefix, legacyServiceUnitSuffix) ||
+		isManagedUnitShape(unit, legacyServiceUnitPrefix, legacyServiceUnitSuffix)
+}
+
+func isManagedUnitShape(unit, prefix, suffix string) bool {
+	if !strings.HasPrefix(unit, prefix) || !strings.HasSuffix(unit, suffix) {
 		return false
 	}
-	quoted := strings.TrimSuffix(strings.TrimPrefix(unit, serviceUnitPrefix), serviceUnitSuffix)
+	quoted := strings.TrimSuffix(strings.TrimPrefix(unit, prefix), suffix)
 	if quoted == "" || strings.ContainsAny(quoted, "\r\n") {
 		return false
 	}
@@ -261,9 +292,9 @@ func quoteSystemdArgument(value string) (string, error) {
 }
 
 func writeUnitAtomic(path string, content []byte) (returnErr error) {
-	current, err := os.ReadFile(path)
+	current, err := os.ReadFile(path) // #nosec G304 -- path is the validated systemd user unit destination
 	if err == nil && bytes.Equal(current, content) {
-		return os.Chmod(path, 0o644)
+		return os.Chmod(path, 0o644) // #nosec G302 -- systemd unit files are intentionally non-secret and publicly readable
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -336,7 +367,7 @@ func (r SetupResult) String() string {
 	if r.LingerEnabled {
 		return output + fmt.Sprintf("User lingering: enabled (%s)\n", r.Username)
 	}
-	return output + fmt.Sprintf("User lingering: disabled (%s)\nBMC power control will stop when this user's service manager exits and will not start at boot.\nhint: enable lingering and verify it:\n    sudo loginctl enable-linger %s\n    loginctl show-user %s -p Linger\n  disable it later with:\n    sudo loginctl disable-linger %s\n", r.Username, r.Username, r.Username, r.Username)
+	return output + fmt.Sprintf("User lingering: disabled (%s)\nVM and network runtimes plus BMC power control may stop when this user's service manager exits; the daemon will not start at boot.\nhint: enable lingering and verify it:\n    sudo loginctl enable-linger %s\n    loginctl show-user %s -p Linger\n  disable it later with:\n    sudo loginctl disable-linger %s\n", r.Username, r.Username, r.Username, r.Username)
 }
 
 func (r UninstallResult) String() string {

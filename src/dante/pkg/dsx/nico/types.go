@@ -7,6 +7,104 @@ package nico
 
 import "time"
 
+// ClientCertificateRequest describes a short-lived certificate issued by the
+// NICo prerequisite Vault for direct administrative API calls.
+type ClientCertificateRequest struct {
+	CommonName           string
+	TTL                  time.Duration
+	TokenSecretName      string
+	TokenSecretNamespace string
+	VaultNamespace       string
+	VaultPod             string
+	PKIMount             string
+	Role                 string
+}
+
+// ClientCertificate holds an ephemeral client identity in memory. Its key and
+// certificate material are deliberately private so callers cannot serialize
+// them into task results or logs.
+type ClientCertificate struct {
+	certificatePEM []byte
+	privateKeyPEM  []byte
+	issuingCAPEM   []byte
+	serialNumber   string
+	request        ClientCertificateRequest
+	dryRun         bool
+}
+
+// BMCRootCredential is one Forge root-BMC credential keyed by MAC address.
+type BMCRootCredential struct {
+	MACAddress string
+	Username   string
+	Password   string
+}
+
+// ForgeAdminRequest describes direct access to NICo Core's Forge service.
+type ForgeAdminRequest struct {
+	Namespace   string
+	ServiceName string
+	ServicePort int
+	ServerName  string
+	Credentials []BMCRootCredential
+}
+
+// ExpectedMachineLinkIdentity identifies one Expected Machine that a caller
+// wants to observe in NICo Core's Site Explorer linkage table.
+type ExpectedMachineLinkIdentity struct {
+	ExpectedMachineID   string
+	BMCMACAddress       string
+	ChassisSerialNumber string
+}
+
+// ExpectedMachineLinksRequest describes a read-only Forge linkage
+// observation. The identities scope the returned records and make dry-run
+// observations deterministic.
+type ExpectedMachineLinksRequest struct {
+	Namespace        string
+	ServiceName      string
+	ServicePort      int
+	ServerName       string
+	ExpectedMachines []ExpectedMachineLinkIdentity
+}
+
+// LinkedExpectedMachine is the secret-free portion of NICo Core's linkage
+// between an Expected Machine and its current Machine candidate.
+type LinkedExpectedMachine struct {
+	ExpectedMachineID       string `yaml:"expected_machine_id" json:"expected_machine_id"`
+	MachineID               string `yaml:"machine_id" json:"machine_id"`
+	BMCMACAddress           string `yaml:"bmc_mac_address" json:"bmc_mac_address"`
+	ChassisSerialNumber     string `yaml:"chassis_serial_number" json:"chassis_serial_number"`
+	MachineInterfaceID      string `yaml:"machine_interface_id" json:"machine_interface_id"`
+	ExploredEndpointAddress string `yaml:"explored_endpoint_address" json:"explored_endpoint_address"`
+}
+
+// DPUMachineDiscovery is the hardware identity submitted for one DPU through
+// Forge's direct discovery API.
+type DPUMachineDiscovery struct {
+	MachineInterfaceID string
+	ProductSerial      string
+	BoardSerial        string
+	ChassisSerial      string
+	FactoryMACAddress  string
+}
+
+// DPUMachineDiscoveryRequest describes direct DPU Machine creation through
+// Forge. It uses the same service defaults as ForgeAdminRequest.
+type DPUMachineDiscoveryRequest struct {
+	Namespace   string
+	ServiceName string
+	ServicePort int
+	ServerName  string
+	Machines    []DPUMachineDiscovery
+}
+
+// DPUMachineDiscoveryResult identifies the Machine and interface returned by
+// Forge without retaining the issued Machine certificate.
+type DPUMachineDiscoveryResult struct {
+	MachineInterfaceID string `yaml:"machine_interface_id" json:"machine_interface_id"`
+	MachineID          string `yaml:"machine_id" json:"machine_id"`
+}
+
 // ConfigPaths contains the site-specific files consumed by the NICo tasks.
 type ConfigPaths struct {
 	Prerequisites string `yaml:"prerequisites"`
@@ -379,9 +477,30 @@ type MachineFlowMachine struct {
 	ID            string                 `json:"id" yaml:"id"`
 	SiteID        string                 `json:"siteId" yaml:"site_id"`
 	SerialNumber  string                 `json:"serialNumber" yaml:"serial_number"`
+	Metadata      MachineFlowMetadata    `json:"metadata" yaml:"metadata"`
 	Status        string                 `json:"status" yaml:"status"`
 	Updated       string                 `json:"updated" yaml:"updated"`
 	StatusHistory []MachineStatusHistory `json:"statusHistory" yaml:"status_history"`
+}
+
+// MachineFlowMetadata is the hardware identity exposed by a Machine detail or
+// collection response when includeMetadata is requested.
+type MachineFlowMetadata struct {
+	DMIData MachineFlowDMIData `json:"dmiData" yaml:"dmi_data"`
+	BMCInfo MachineFlowBMCInfo `json:"bmcInfo" yaml:"bmc_info"`
+}
+
+// MachineFlowDMIData contains the serial identities used to match discovered
+// Machines when an Expected Machine association has not reached REST yet.
+type MachineFlowDMIData struct {
+	ProductSerial string `json:"productSerial" yaml:"product_serial"`
+	ChassisSerial string `json:"chassisSerial" yaml:"chassis_serial"`
+}
+
+// MachineFlowBMCInfo contains the BMC identity used as an independent Machine
+// association match.
+type MachineFlowBMCInfo struct {
+	MACAddress string `json:"mac" yaml:"mac_address"`
 }
 
 // MachineStatusHistory records one NICo Machine state observation.

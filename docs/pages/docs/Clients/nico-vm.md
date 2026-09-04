@@ -16,12 +16,14 @@ The client owns lifecycle operations plus one-shot Machine-flow phases:
 
 | Operation | Behavior |
 | --- | --- |
-| `Install` | Installs x86 and ARM VM/PXE build dependencies, stages or builds a workspace-local `vm` executable, applies exact-path host policy, enables owned user lingering, installs the per-user daemon, and runs `vm doctor`. |
-| `Deploy` | Verifies the installed per-user daemon, stages content-addressed source assets and bundled DPU tools, rebuilds source-derived ARM64 and container artifacts, reuses input-matched VM images or builds missing/stale images, starts 12 VMs, exports networks, snapshots and reconciles the test-only NICo site settings, attaches NICo, and verifies pre-provision readiness. |
+| `Install` | Installs x86 and ARM VM/PXE build dependencies, stages or builds a workspace-local `vm` executable, applies exact-path host policy, enables owned user lingering, installs the per-user daemon, and runs `vm doctor`, including a real rootless user/network namespace policy probe. |
+| `Deploy` | Verifies the installed per-user daemon, stages content-addressed source assets and bundled DPU tools, rebuilds source-derived ARM64 and container artifacts, and reuses input-matched VM images or builds missing/stale images. It starts a bootstrap topology, exports `M+2` networks, snapshots and reconciles the test-only NICo site settings, disables Site Explorer Machine creation, attaches NICo, publishes the live `site-root` certificate through NICo PXE, and only then starts the directly injected DPUs and their BMCs from the complete `4M`-VM manifest. |
+| `WaitForDPUDiscovery` | Waits only for selected DPU guests to obtain their DHCP-created NICo Machine-interface IDs, returning no certificate material. |
+| `Verify` | Checks complete VM, network, Multus, BMC, PXE, and NICo readiness after the task has made any required direct Forge discovery calls, including NICo-issued agent certificates for the first `N` groups. |
 | `Destroy` | Checks the installed daemon, restores captured NICo resources, withdraws networks, and destroys every resource owned by the VM stack, including older manifest orphans. Even when daemon or stack cleanup fails, it continues by removing the daemon, restoring DANTE-owned lingering, and performing any requested workspace removal. The workspace and its VM image cache are retained by default. |
-| `Uninstall` | Safely removes any remaining per-user daemon through the workspace-local `vm` executable, restores DANTE-owned lingering, then removes the task-specific apt package set, DANTE-owned host policy, and HashiCorp apt configuration. It removes the validated working directory only when requested. Shared host packages retained by policy are left installed. |
-| `RearmDPUs` | Recreates selected blank DPU guests at the PXE boundary without performing discovery sleeps. |
-| `ObserveDPUAgent` | Performs one immediate DPU service, admin-network, and NICo-issued machine-certificate observation. |
+| `Uninstall` | Safely removes any remaining per-user daemon and current or legacy DANTE-owned affinity artifacts, restores DANTE-owned lingering, then removes the task-specific apt package set, DANTE-owned host policy, and HashiCorp apt configuration. It removes the validated working directory only when requested. Shared host packages retained by policy are left installed. |
+| `RearmDPUs` | Recreates selected blank DPU guests at the PXE boundary without performing discovery sleeps. It supplies every image required by the selected DPU definitions, accepts generated manifests regardless of YAML indentation, and fails if any requested DPU definition is absent. |
+| `ObserveDPUAgent` | Performs one immediate DPU service, admin-network, active-root certificate-chain, and agent-produced DHCP configuration observation. |
 | `ObserveHostBoot` | Performs one immediate host readiness-marker and Linux boot-ID observation. |
 
 ## Embedded assets
@@ -32,11 +34,12 @@ small local TFTP helper's Go source. Generated qcow images, Packer manifests,
 caches, and VM runtime state are excluded.
 
 The DANTE container build compiles `vm` for Linux/amd64 and Linux/arm64 from
-the vendored top-level `src/vm` module. It also compiles the arm64
+the vendored top-level `src/vm` module, plus the amd64 `vm-bmc-virsh` adapter
+used inside each x86 BMC guest. It also compiles the arm64
 `nico-hardware-shim` and `nico-flint` payloads from
 `src/devtech-dpu-shim`. Install streams the host-architecture `vm` binary;
-deploy streams the DPU payloads. The managed host therefore requires neither
-source checkout.
+deploy streams the BMC adapter and DPU payloads. The managed host therefore
+requires neither vm nor hardware-shim source checkout.
 
 At runtime the client creates a gzip tar archive, computes its SHA-256 digest,
 and stages it under `<working_directory>/assets/<digest>`. A completion marker
@@ -48,15 +51,30 @@ preserve this directory unless `remove_vm_dir` is explicitly enabled.
 
 The runtime is intentionally single-instance per SSH user and host. The
 workspace-local executable owns `vm-daemon.service`, including the native BMC
-power broker. Install owns daemon setup; deploy only validates the running
-service. VM stack names, host bridges, the local registry endpoint, and NICo
-Kubernetes resources use fixed names.
+power and one-shot PXE broker. `bmc-mock` uses its libvirt backend with the
+strict `power-target` adapter; arbitrary guest-selected libvirt commands or
+domains are rejected. Install owns daemon setup; deploy only validates the
+running service. VM stack names, host bridges, the local registry endpoint,
+and NICo Kubernetes resources use fixed names.
+
+The behavioral DPU disk does not embed a control-plane CA. After attaching
+NICo, deploy copies the public certificate from `cert-manager/site-root` to
+`nico-pxe` as `/forge-boot-artifacts/blobs/internal/site-root.pem`. On its first
+boot, the PXE-installed DPU downloads that certificate, validates it as the
+live NICo API trust root, and atomically installs it before starting the DHCP
+server and DPU agent. Enrollment readiness also requires the issued Machine
+certificate to verify against that root and the agent to have delivered its
+DHCP and host configurations.
 
 The install operation enables systemd user lingering before daemon setup and
 records a workspace marker only when DANTE changed the setting. Destroy and
 uninstall disable lingering only with a valid marker for the current user.
 Daemon setup must emit `User lingering: enabled (<username>)` before it is
-accepted.
+accepted. On ARM64 hosts, install probes KVM on each available CPU, selects a
+homogeneous MIDR group, applies that group to the daemon with a systemd
+`CPUAffinity=` drop-in, and verifies the running daemon inherited the expected
+affinity. Uninstall removes the DANTE-owned drop-in and any launcher left by
+the older affinity implementation.
 
 ## Dry-run behavior
 

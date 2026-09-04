@@ -12,6 +12,8 @@ X86_PXE_BOOT_URL=${NICO_LOCAL_X86_PXE_BOOT_URL:-http://192.168.49.202:8080/publi
 ARM_PXE_BOOT_URL=${NICO_LOCAL_ARM_PXE_BOOT_URL:-http://192.168.49.202:8080/public/blobs/internal/aarch64/ipxe.efi}
 STATIC_PXE_URL=${NICO_LOCAL_STATIC_PXE_URL:-http://192.168.49.202:8080}
 SNAPSHOT_DIR=${NICO_VM_SNAPSHOT_DIR:-${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}/dante-phases/nico-attachment-snapshot}
+MACHINE_COUNT=${NICO_LOCAL_MACHINE_COUNT:-$(cat "${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}/dante-phases/machine-count" 2>/dev/null || printf '3')}
+FORCE_INJECT=${NICO_LOCAL_FORCE_INJECT:-$(cat "${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}/dante-phases/force-inject-count" 2>/dev/null || printf '0')}
 VAULT_NAMESPACE=${NICO_LOCAL_VAULT_NAMESPACE:-vault}
 VAULT_POD=${NICO_LOCAL_VAULT_POD:-vault-0}
 VAULT_SNAPSHOT_DIR=$SNAPSHOT_DIR/vault
@@ -61,6 +63,28 @@ ip link show nico-vm-admin >/dev/null 2>&1 || {
 }
 ip link show nico-vm-fabric >/dev/null 2>&1 || {
   echo "host bridge nico-vm-fabric is missing; run ./export-networks.sh first" >&2
+  exit 1
+}
+
+# NICo materializes configured NetworkSegments only during initial database
+# bootstrap. Rewriting these prefixes after Core has started changes the file
+# but cannot make DHCP aware of the VM relay links. Require the generated lab
+# configuration to declare the VM topology before Core's first deployment.
+site_config=$(kube get configmap nico-api-site-config-files -n nico-system \
+  -o jsonpath='{.data.nico-api-site-config\.toml}')
+printf '%s\n' "$site_config" | awk '
+  /^\[networks\.admin\][[:space:]]*$/ { in_admin=1; next }
+  /^\[/ { in_admin=0 }
+  in_admin && /^type[[:space:]]*=[[:space:]]*"admin"[[:space:]]*(#.*)?$/ { type_ok=1 }
+  in_admin && /^prefix[[:space:]]*=[[:space:]]*"192\.168\.49\.0\/24"[[:space:]]*(#.*)?$/ { prefix_ok=1 }
+  in_admin && /^gateway[[:space:]]*=[[:space:]]*"192\.168\.49\.1"[[:space:]]*(#.*)?$/ { gateway_ok=1 }
+  END { exit !(type_ok && prefix_ok && gateway_ok) }
+' || {
+  echo "NICo Core must be initially deployed with networks.admin=192.168.49.0/24; set prepare-nico-lab-config.lab_admin_cidr before retrying" >&2
+  exit 1
+}
+printf '%s\n' "$site_config" | grep -Eq '^prefix[[:space:]]*=[[:space:]]*"192\.168\.50\.0/24"([[:space:]]*#.*)?$' || {
+  echo "NICo Core must be initially deployed with a 192.168.50.0/24 underlay; set prepare-nico-lab-config.lab_oob_cidr before retrying" >&2
   exit 1
 }
 
@@ -157,8 +181,12 @@ fi
 
 # Site Explorer refuses to process DHCP discoveries until all five development
 # credential classes are populated. Preserve their exact pre-attachment state,
-# then reconcile the fixed nico-local lab values. The Vault token travels only
-# over kubectl exec stdin and is never emitted by this script.
+# along with the per-MAC DPU credentials that NICo uses to track authentication
+# failures, then reconcile the fixed nico-local lab values. The subsequent
+# exercise-nico-machine-flow task reconciles the per-MAC values for the hosts
+# assigned to full lifecycle onboarding through Forge's API. The Vault token
+# and credential values travel only over kubectl exec stdin and are never
+# emitted by this script.
 if [ ! -f "$VAULT_SNAPSHOT_DIR/.complete" ]; then
   rm -rf -- "$VAULT_SNAPSHOT_DIR"
   install -d -m 0700 "$VAULT_SNAPSHOT_DIR"
@@ -168,6 +196,12 @@ if [ ! -f "$VAULT_SNAPSHOT_DIR/.complete" ]; then
   snapshot_vault_path "machines/bmc/site/root" site-bmc
   snapshot_vault_path "machines/all_hosts/site_default/uefi-metadata-items/auth" site-host-uefi
   snapshot_vault_path "machines/all_dpus/site_default/uefi-metadata-items/auth" site-dpu-uefi
+  number=1
+  while [ "$number" -le "$MACHINE_COUNT" ]; do
+    mac_address=$(printf '02:00:00:%02x:00:01' "$number")
+    snapshot_vault_path "machines/bmc/$mac_address/root" "dpu-bmc-$number-root"
+    number=$((number + 1))
+  done
   touch "$VAULT_SNAPSHOT_DIR/.complete"
 fi
 
@@ -179,7 +213,7 @@ put_vault_username_password "machines/all_dpus/site_default/uefi-metadata-items/
 
 # These are top-level TOML keys. Insert them immediately before the first table
 # in both compatibility copies rather than appending them inside a table. The
-# The VM admin segment and BMC underlay are test-only NICo VM topology. The VM
+# VM admin segment and BMC underlay are test-only NICo VM topology. The VM
 # host boot MAC must be learned on the same networks.admin object that Site
 # Explorer assigns from Redfish; a second 192.168.49.0/24 underlay creates a
 # segment-identity mismatch and blocks Machine creation. The complete ConfigMap
@@ -234,6 +268,14 @@ kube get configmap nico-api-site-config-files -n nico-system -o json |
       else
         rtrimstr("\n") + "\n\n[site_explorer]\noverride_target_port = 8443\n"
       end;
+    def disable_site_explorer_machine_creation:
+      sub("(?ms)^(?<section>\\[site_explorer\\][^\\[]*)";
+        (.section |
+          if test("(?m)^create_machines[[:space:]]*=") then
+            gsub("(?m)^create_machines[[:space:]]*=.*$"; "create_machines = false")
+          else
+            sub("(?m)^(?<header>\\[site_explorer\\][^\\n]*)$"; .header + "\ncreate_machines = false")
+          end));
     .data |= with_entries(
       if (.key | endswith("site-config.toml")) then
         .value |= (
@@ -244,7 +286,8 @@ kube get configmap nico-api-site-config-files -n nico-system -o json |
           set_top_level_bool("tpm_required"; false) |
           reconcile_admin_network |
           ensure_bmc_underlay |
-          set_site_explorer_port
+          set_site_explorer_port |
+          disable_site_explorer_machine_creation
         )
       else . end
     )
@@ -267,7 +310,10 @@ kube get configmap nico-pxe-env-config -n nico-system -o json |
   kube apply -f - >/dev/null
 
 dhcp_image=$(kube get deployment nico-dhcp -n nico-system -o jsonpath='{.spec.template.spec.containers[0].image}')
-sed "s|NICO_DHCP_IMAGE|$dhcp_image|" "$example_dir/k8s/dhcp-relay.yaml" | kube apply -f -
+sed -e "s|NICO_DHCP_IMAGE|$dhcp_image|" \
+  -e "s|DANTE_MACHINE_COUNT_VALUE|$MACHINE_COUNT|" \
+  -e "s|DANTE_FORCE_INJECT_VALUE|$FORCE_INJECT|" \
+  "$example_dir/k8s/dhcp-relay.yaml" | kube apply -f -
 
 update_attachment() {
   deployment=$1
@@ -289,6 +335,25 @@ update_attachment nico-dhcp "$admin_dhcp"
 update_attachment nico-bmc-proxy "$admin_proxy"
 update_attachment nico-pxe "$admin_pxe"
 update_attachment nico-api "$api_networks"
+# The upstream nico-api deployment has no readiness probe, so Kubernetes can
+# complete its rollout before the gRPC listener accepts connections. NICo REST
+# sends mutating machine-flow requests to this port and correctly does not
+# retry them. The deployment snapshot above lets detach restore the original
+# probe configuration exactly.
+nico_api_readiness_patch=$(jq -nc '
+  {spec:{template:{spec:{containers:[{
+    name:"nico-api",
+    readinessProbe:{
+      tcpSocket:{port:"grpc"},
+      initialDelaySeconds:0,
+      periodSeconds:2,
+      timeoutSeconds:1,
+      successThreshold:1,
+      failureThreshold:30
+    }
+  }]}}}}
+')
+kube patch deployment nico-api -n nico-system --type strategic -p "$nico_api_readiness_patch" >/dev/null
 kube rollout restart deployment/nico-pxe -n nico-system >/dev/null
 kube rollout restart deployment/nico-api -n nico-system >/dev/null
 kube rollout restart deployment/nico-local-dhcp-relay -n nico-system >/dev/null

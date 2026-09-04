@@ -10,6 +10,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/acceleration"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 	"github.com/nvidia/dante/src/vm/internal/identifier"
@@ -25,6 +26,12 @@ type Store interface {
 	ResolveNetwork(context.Context, string) (domain.Network, error)
 	List(context.Context) ([]domain.Machine, error)
 	ListNetworks(context.Context) ([]domain.Network, error)
+	ListStackRegistrations(context.Context) ([]domain.StackRegistration, error)
+	StackRegistration(context.Context, string) (domain.StackRegistration, error)
+	UpsertStackRegistration(context.Context, domain.StackRegistration) error
+	RemoveStackRegistration(context.Context, string) error
+	ListNetworkLinks(context.Context) ([]domain.NetworkLink, error)
+	NetworkLink(context.Context, string) (domain.NetworkLink, error)
 	ListNetworkPairs(context.Context) ([]domain.NetworkPair, error)
 }
 
@@ -33,11 +40,15 @@ type Store interface {
 // implementations without imposing one lifecycle interface on every resource.
 type Runtime interface {
 	CreateNetwork(context.Context, domain.Network) error
+	PreflightNetworkLink(context.Context, domain.Network, string, string, string) error
+	EnsureNetworkLink(context.Context, domain.Network, string, string, string) (domain.NetworkLink, error)
+	RemoveNetworkLink(context.Context, domain.Network, string, DownOptions) error
 	CreateMachine(context.Context, ResolvedMachine) (domain.Machine, error)
 	ConfigurePowerBinding(context.Context, string, string) error
 	AttachMachineNetwork(context.Context, string, string, domain.MachineNIC) (domain.Machine, error)
+	UpdateMachineResources(context.Context, string, string, MachineResources, MachineResources) (domain.Machine, error)
 	UpdateMachineNetworks(context.Context, string, string, []domain.MachineNIC, []domain.MachineNIC) (domain.Machine, error)
-	StartMachine(context.Context, string, bool) (domain.Machine, error)
+	StartMachine(context.Context, string, bool, acceleration.Policy) (domain.Machine, error)
 	WaitMachineReady(context.Context, string, string) error
 	StopMachine(context.Context, string) (domain.Machine, error)
 	KillMachine(context.Context, string) (domain.Machine, error)
@@ -62,7 +73,15 @@ type UpTargets struct {
 	stackName  string
 	networks   map[string]domain.Network
 	networkNew map[string]bool
+	links      map[string]NetworkLinkTarget
+	linkChecks map[string]*domain.NetworkLink
 	machines   map[string]MachineTarget
+}
+
+type NetworkLinkTarget struct {
+	Network   domain.Network
+	Interface string
+	existing  *domain.NetworkLink
 }
 
 type MachineTarget struct {
@@ -90,8 +109,14 @@ func (t UpTargets) Machine(name string) (MachineTarget, bool) {
 type ResolvedMachine struct {
 	Spec         machinespec.ResolvedMachineSpec
 	Image        domain.Image
+	Accelerator  acceleration.Policy
 	WaitReady    bool
 	ReadyTimeout string
+}
+
+type MachineResources struct {
+	CPUs      int
+	MemoryMiB int
 }
 
 type UpRequest struct {
@@ -102,19 +127,21 @@ type UpRequest struct {
 }
 
 // GuestRestartRequiredError is returned only after stack-up has validated all
-// machine network deltas and before it performs a resource mutation.
+// machine changes and before it performs a resource mutation.
 type GuestRestartRequiredError struct {
 	Machines []string
 }
 
 func (e *GuestRestartRequiredError) Error() string {
-	return "stack network changes require guest restart authorization"
+	return "stack changes require guest restart authorization"
 }
 
 type DownOptions struct {
-	Force         bool
-	RemoveOrphans bool
-	Source        string
+	Force           bool
+	RemoveOrphans   bool
+	Source          string
+	RegisteredStack string
+	machineOrder    []string
 }
 
 type Result struct {
@@ -138,7 +165,18 @@ func (s StackService) ResolveUp(ctx context.Context, config Config) (UpTargets, 
 	targets := UpTargets{
 		valid: true, stackName: config.Name,
 		networks: make(map[string]domain.Network), networkNew: make(map[string]bool),
+		links: make(map[string]NetworkLinkTarget), linkChecks: make(map[string]*domain.NetworkLink),
 		machines: make(map[string]MachineTarget),
+	}
+	links, err := s.Store.ListNetworkLinks(ctx)
+	if err != nil {
+		return UpTargets{}, err
+	}
+	linksByNetwork := make(map[string]domain.NetworkLink, len(links))
+	linksByInterface := make(map[string]domain.NetworkLink, len(links))
+	for _, link := range links {
+		linksByNetwork[link.NetworkID] = link
+		linksByInterface[link.ExternalInterface] = link
 	}
 	for _, localName := range SortedKeys(config.Networks) {
 		configured := config.Networks[localName]
@@ -150,6 +188,22 @@ func (s StackService) ResolveUp(ctx context.Context, config Config) (UpTargets, 
 			}
 			if !configured.External && existing.MTU != configured.MTU {
 				return UpTargets{}, networkChanged(existing, configured.MTU)
+			}
+			if !configured.External {
+				link, linked := linksByNetwork[existing.ID]
+				if err := validateStackNetworkLink(config.Name, existing, configured, link, linked); err != nil {
+					return UpTargets{}, err
+				}
+				if linked {
+					copy := link
+					targets.linkChecks[existing.ID] = &copy
+				} else {
+					targets.linkChecks[existing.ID] = nil
+				}
+				if configured.Link != nil {
+					copy := link
+					targets.links[existing.Name] = NetworkLinkTarget{Network: existing, Interface: configured.Link.Interface, existing: &copy}
+				}
 			}
 			targets.networks[name] = existing
 			continue
@@ -169,6 +223,13 @@ func (s StackService) ResolveUp(ctx context.Context, config Config) (UpTargets, 
 			Stack: config.Name, CreatedAt: now().UTC(),
 		}
 		targets.networkNew[name] = true
+		targets.linkChecks[id] = nil
+		if configured.Link != nil {
+			if conflict, exists := linksByInterface[configured.Link.Interface]; exists {
+				return UpTargets{}, linkInterfaceInUse(configured.Link.Interface, conflict)
+			}
+			targets.links[name] = NetworkLinkTarget{Network: targets.networks[name], Interface: configured.Link.Interface}
+		}
 	}
 	for _, machineName := range SortedKeys(config.VMs) {
 		for _, nic := range config.VMs[machineName].NICs {
@@ -220,6 +281,44 @@ func (s StackService) ResolveUp(ctx context.Context, config Config) (UpTargets, 
 	return targets, nil
 }
 
+func validateStackNetworkLink(stackName string, network domain.Network, configured NetworkConfig, saved domain.NetworkLink, linked bool) error {
+	if configured.Link == nil {
+		if !linked {
+			return nil
+		}
+		return stackNetworkLinkChanged(network, saved, "the stack no longer declares its saved link")
+	}
+	if !linked {
+		return stackNetworkLinkChanged(network, saved, "the existing stack network has no saved link")
+	}
+	if saved.OwnerStack != stackName {
+		owner := saved.OwnerStack
+		if owner == "" {
+			owner = "imperative"
+		}
+		return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "stack cannot adopt an existing network link", Fields: []diagnostic.Field{{Label: "network", Value: network.Name}, {Label: "saved owner", Value: owner}, {Label: "requested stack", Value: stackName}}, Hint: "remove the existing link with its owning workflow, then run 'vm stack down' before retrying"}
+	}
+	if saved.DesiredState != domain.NetworkLinkPresent {
+		return stackNetworkLinkChanged(network, saved, "the saved link is being removed")
+	}
+	if saved.ExternalInterface != configured.Link.Interface || saved.MTU != network.MTU {
+		return stackNetworkLinkChanged(network, saved, "the saved link interface or MTU differs from the stack")
+	}
+	return nil
+}
+
+func stackNetworkLinkChanged(network domain.Network, saved domain.NetworkLink, change string) error {
+	fields := []diagnostic.Field{{Label: "network", Value: network.Name}, {Label: "change", Value: change}}
+	if saved.ExternalInterface != "" {
+		fields = append(fields, diagnostic.Field{Label: "saved interface", Value: saved.ExternalInterface})
+	}
+	return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "stack network link configuration changed", Fields: fields, Hint: "run 'vm stack down' before changing managed network link intent"}
+}
+
+func linkInterfaceInUse(externalInterface string, saved domain.NetworkLink) error {
+	return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "stack network link interface is already in use", Fields: []diagnostic.Field{{Label: "external interface", Value: externalInterface}, {Label: "saved network ID", Value: saved.NetworkID}}, Hint: "remove the existing managed link before retrying stack up"}
+}
+
 func (s StackService) validateNetworkDependencies(ctx context.Context, ownedMachines map[string]domain.Machine, ownedNetworks map[string]domain.Network, allMachines []domain.Machine, stackName string, removeOrphans bool) error {
 	pairs, err := s.Store.ListNetworkPairs(ctx)
 	if err != nil {
@@ -261,10 +360,14 @@ func (s StackService) validateNetworkDependencies(ctx context.Context, ownedMach
 	return nil
 }
 
-func orderedOwnedMachines(config Config, owned map[string]domain.Machine) ([]domain.Machine, error) {
-	order, err := config.VMOrder()
-	if err != nil {
-		return nil, err
+func orderedOwnedMachines(config Config, owned map[string]domain.Machine, savedOrder []string) ([]domain.Machine, error) {
+	order := append([]string(nil), savedOrder...)
+	if len(order) == 0 {
+		var err error
+		order, err = config.VMOrder()
+		if err != nil {
+			return nil, err
+		}
 	}
 	result := make([]domain.Machine, 0, len(owned))
 	used := make(map[string]bool, len(owned))
@@ -297,7 +400,11 @@ func pairUsesNetwork(pair domain.NetworkPair, networkID string) bool {
 }
 
 func invalidStackOperation(problem string) error {
-	return &diagnostic.Error{Code: diagnostic.CodeInternal, Summary: "stack operation is unavailable", Fields: []diagnostic.Field{{Label: "problem", Value: problem}}}
+	return invalidStackOperationCause(problem, nil)
+}
+
+func invalidStackOperationCause(problem string, cause error) error {
+	return &diagnostic.Error{Code: diagnostic.CodeInternal, Summary: "stack operation is unavailable", Fields: []diagnostic.Field{{Label: "problem", Value: problem}}, Cause: cause}
 }
 
 func staleStack(resource, name, problem string) error {
@@ -330,7 +437,7 @@ func adoptionError(resource, name, owner, requestedStack string) error {
 	if owner == "" {
 		return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "stack cannot adopt an existing " + resource, Fields: []diagnostic.Field{{Label: resource, Value: name}, {Label: "existing owner", Value: "unmanaged"}, {Label: "requested stack", Value: requestedStack}}, Hint: "rename or destroy the existing " + resource}
 	}
-	return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "stack cannot adopt a resource owned by another stack", Fields: []diagnostic.Field{{Label: resource, Value: name}, {Label: "existing stack", Value: owner}, {Label: "requested stack", Value: requestedStack}}, Hint: "use the owning stack file to remove or rename the existing resource"}
+	return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "stack cannot adopt a resource owned by another stack", Fields: []diagnostic.Field{{Label: resource, Value: name}, {Label: "existing stack", Value: owner}, {Label: "requested stack", Value: requestedStack}}, Hint: fmt.Sprintf("use 'vm stack inspect %q' to find and manage the owning stack", owner)}
 }
 
 func networkChanged(existing domain.Network, requestedMTU int) error {
@@ -391,7 +498,7 @@ func stackMachineNotFound(stackName, machine string) error {
 }
 
 func machineOwnershipError(machine, requested, existing string) error {
-	return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "machine is owned by another stack", Fields: []diagnostic.Field{{Label: "machine", Value: machine}, {Label: "requested stack", Value: requested}, {Label: "existing stack", Value: existing}}, Hint: "use the owning stack file to manage the machine"}
+	return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "machine is owned by another stack", Fields: []diagnostic.Field{{Label: "machine", Value: machine}, {Label: "requested stack", Value: requested}, {Label: "existing stack", Value: existing}}, Hint: fmt.Sprintf("use 'vm stack inspect %q' to find and manage the owning stack", existing)}
 }
 
 func networkPairDependency(stateDir, network, pairID string) error {

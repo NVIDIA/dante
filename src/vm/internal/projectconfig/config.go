@@ -8,21 +8,45 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
+	"github.com/nvidia/dante/src/vm/internal/logging"
+	"github.com/nvidia/dante/src/vm/internal/machineview"
+	"github.com/nvidia/dante/src/vm/internal/registryhost"
+	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
 	"gopkg.in/yaml.v3"
 )
 
 const Filename = ".vm.cfg"
 
 type Config struct {
-	Path     string
-	StateDir string
+	Path      string
+	StateDir  string
+	Output    *OutputConfig
+	VMDConfig vmdconfig.VMDConfig
+}
+
+type OutputConfig struct {
+	PSColumns []machineview.Column
 }
 
 type fileConfig struct {
-	StateDir *string `yaml:"state-dir,omitempty"`
+	StateDir        *string           `yaml:"state-dir,omitempty"`
+	LogLevel        *string           `yaml:"log-level,omitempty"`
+	DefaultRegistry *string           `yaml:"default-registry,omitempty"`
+	Output          *fileOutputConfig `yaml:"output,omitempty"`
+	Timeouts        map[string]string `yaml:"timeouts,omitempty"`
+}
+
+type fileOutputConfig struct {
+	PS *filePSOutputConfig `yaml:"ps,omitempty"`
+}
+
+type filePSOutputConfig struct {
+	Columns []string `yaml:"columns,omitempty"`
 }
 
 func Discover(startDir string) (Config, error) {
@@ -55,7 +79,7 @@ func Discover(startDir string) (Config, error) {
 }
 
 func Load(path string) (_ Config, returnErr error) {
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- reading the discovered or user-selected project configuration is the purpose of this loader
 	if err != nil {
 		return Config{}, fileAccessError("project configuration cannot be read", path, err)
 	}
@@ -87,7 +111,14 @@ func Load(path string) (_ Config, returnErr error) {
 		return Config{}, invalidConfig(path, normalizeYAMLProblem(err), err)
 	}
 
-	config := Config{Path: path}
+	config := Config{Path: path, VMDConfig: vmdconfig.Default()}
+	if raw.LogLevel != nil {
+		level, err := logging.ParseLevel(*raw.LogLevel)
+		if err != nil {
+			return Config{}, invalidConfig(path, "log-level must be debug, info, warn, or error", err)
+		}
+		config.VMDConfig.LogLevel = level
+	}
 	if raw.StateDir != nil {
 		if strings.TrimSpace(*raw.StateDir) == "" {
 			return Config{}, invalidConfig(path, "state-dir must not be empty", nil)
@@ -98,7 +129,97 @@ func Load(path string) (_ Config, returnErr error) {
 		}
 		config.StateDir = filepath.Clean(config.StateDir)
 	}
+	if raw.DefaultRegistry != nil {
+		if strings.TrimSpace(*raw.DefaultRegistry) == "" {
+			return Config{}, invalidConfig(path, "default-registry must not be empty", nil)
+		}
+		if _, err := registryhost.Parse(*raw.DefaultRegistry); err != nil {
+			return Config{}, invalidConfig(path, "default-registry must be an explicit registry host without a scheme or path", err)
+		}
+		config.VMDConfig.DefaultImageRegistry = *raw.DefaultRegistry
+	}
+	if raw.Output != nil && raw.Output.PS != nil && raw.Output.PS.Columns != nil {
+		columns, err := machineview.Parse(raw.Output.PS.Columns)
+		if err != nil {
+			return Config{}, invalidConfig(path, "output.ps.columns "+err.Error(), err)
+		}
+		config.Output = &OutputConfig{PSColumns: columns}
+	}
+	keys := make([]string, 0, len(raw.Timeouts))
+	for key := range raw.Timeouts {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		received := strings.TrimSpace(raw.Timeouts[key])
+		duration, parseErr := time.ParseDuration(received)
+		if parseErr != nil || duration <= 0 {
+			return Config{}, invalidConfig(path, "timeouts."+key+" must be a duration greater than zero", parseErr)
+		}
+		if !setTimeout(&config.VMDConfig, key, duration) {
+			return Config{}, invalidConfig(path, "timeouts."+key+" is not supported", nil)
+		}
+	}
+	if err := config.VMDConfig.Validate(); err != nil {
+		return Config{}, invalidConfig(path, "timeout settings are inconsistent", err)
+	}
 	return config, nil
+}
+
+func setTimeout(config *vmdconfig.VMDConfig, name string, duration time.Duration) bool {
+	switch name {
+	case "request":
+		config.RequestTimeout = duration
+	case "action":
+		config.ActionTimeout = duration
+	case "reconciliation":
+		config.ReconciliationTimeout = duration
+	case "startup-reconciliation":
+		config.StartupReconciliationTimeout = duration
+	case "image-validation":
+		config.ImageValidationTimeout = duration
+	case "image-build":
+		config.ImageBuildTimeout = duration
+	case "image-pack":
+		config.ImagePackTimeout = duration
+	case "image-unpack":
+		config.ImageUnpackTimeout = duration
+	case "image-pull":
+		config.ImagePullTimeout = duration
+	case "image-push":
+		config.ImagePushTimeout = duration
+	case "disk-clone":
+		config.DiskCloneTimeout = duration
+	case "runtime-launch":
+		config.RuntimeLaunchTimeout = duration
+	case "graceful-shutdown":
+		config.GracefulShutdownTimeout = duration
+	case "forced-shutdown":
+		config.ForcedShutdownTimeout = duration
+	case "runtime-control":
+		config.RuntimeControlTimeout = duration
+	case "runtime-observation":
+		config.RuntimeObservationTimeout = duration
+	case "network-operation":
+		config.NetworkOperationTimeout = duration
+	case "network-namespace-stop":
+		config.NetworkNamespaceStopTimeout = duration
+	case "database-lock":
+		config.DatabaseLockTimeout = duration
+	case "publication":
+		config.PublicationTimeout = duration
+	case "power-request":
+		config.PowerRequestTimeout = duration
+	case "cleanup":
+		config.CleanupTimeout = duration
+	case "finalization":
+		config.FinalizationTimeout = duration
+	case "worker-termination":
+		config.WorkerTerminationTimeout = duration
+	default:
+		return false
+	}
+	return true
 }
 
 func fileAccessError(summary, path string, cause error) error {

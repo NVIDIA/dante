@@ -10,6 +10,7 @@ VM_BIN=${VM_BIN:-$repo_root/build/bin/vm}
 STATE_DIR=${VM_STATE_DIR:-$repo_root/.state}
 shim_binary=${NICO_HARDWARE_SHIM_BINARY:?DANTE must stage the arm64 nico-hardware-shim binary}
 flint_binary=${NICO_FLINT_BINARY:?DANTE must stage the arm64 nico-flint binary}
+machine_count=${NICO_LOCAL_MACHINE_COUNT:-$(cat "$STATE_DIR/dante-phases/machine-count" 2>/dev/null || printf '3')}
 [ -x "$shim_binary" ] && [ -x "$flint_binary" ] || {
   echo "NICo DPU boundary binaries are missing" >&2
   echo "shim: $shim_binary" >&2
@@ -17,11 +18,21 @@ flint_binary=${NICO_FLINT_BINARY:?DANTE must stage the arm64 nico-flint binary}
   exit 1
 }
 
-[ "$#" -gt 0 ] || set -- 1 2 3
+if [ "$#" -eq 0 ]; then
+  set --
+  number=1
+  while [ "$number" -le "$machine_count" ]; do
+    set -- "$@" "$number"
+    number=$((number + 1))
+  done
+fi
 for number in "$@"; do
   case "$number" in
-    1|2|3) ;;
-    *) echo "DPU number must be 1, 2, or 3: $number" >&2; exit 1 ;;
+    *[!0-9]*|'') echo "DPU number must be between 1 and $machine_count: $number" >&2; exit 1 ;;
+    *) [ "$number" -ge 1 ] && [ "$number" -le "$machine_count" ] || {
+      echo "DPU number must be between 1 and $machine_count: $number" >&2
+      exit 1
+    } ;;
   esac
   machine="nico-local-dpu-$number"
   guest_arch=$(

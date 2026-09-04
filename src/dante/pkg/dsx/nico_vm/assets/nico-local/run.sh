@@ -17,13 +17,51 @@ NICO_LOCAL_DHCP_SERVER_TAG=${NICO_LOCAL_DHCP_SERVER_TAG:-nico-local}
 : "${NICO_HARDWARE_SHIM_BINARY:?DANTE must stage the arm64 nico-hardware-shim binary}"
 : "${NICO_FLINT_BINARY:?DANTE must stage the arm64 nico-flint binary}"
 : "${NICO_HARDWARE_SHIM_SERVICE:?DANTE must stage the nico-hardware-shim systemd unit}"
+: "${NICO_BMC_VIRSH_BINARY:?DANTE must stage the amd64 vm-bmc-virsh binary}"
 export NICO_LOCAL_BMC_TAG
 export NICO_LOCAL_BMC_IMAGE=${NICO_LOCAL_BMC_IMAGE:-10.0.2.2:5000/nico/bmc-mock:$NICO_LOCAL_BMC_TAG}
-export NICO_LOCAL_DPU_AGENT_IMAGE=${NICO_LOCAL_DPU_AGENT_IMAGE:-10.0.2.2:5000/nico/forge-dpu-agent:$NICO_LOCAL_DPU_AGENT_TAG}
-export NICO_LOCAL_DHCP_SERVER_IMAGE=${NICO_LOCAL_DHCP_SERVER_IMAGE:-10.0.2.2:5000/nico/forge-dhcp-server:$NICO_LOCAL_DHCP_SERVER_TAG}
+export NICO_LOCAL_DPU_AGENT_IMAGE=${NICO_LOCAL_DPU_AGENT_IMAGE:-192.168.49.1:5000/nico/forge-dpu-agent:$NICO_LOCAL_DPU_AGENT_TAG}
+export NICO_LOCAL_DHCP_SERVER_IMAGE=${NICO_LOCAL_DHCP_SERVER_IMAGE:-192.168.49.1:5000/nico/forge-dhcp-server:$NICO_LOCAL_DHCP_SERVER_TAG}
 phase_dir=${NICO_VM_PHASE_DIR:-$STATE_DIR/dante-phases}
+MACHINE_COUNT=${NICO_LOCAL_MACHINE_COUNT:-3}
+FORCE_INJECT=${NICO_LOCAL_FORCE_INJECT:-0}
+VM_MANIFEST=${NICO_LOCAL_VM_MANIFEST:-$example_dir/vm.yaml}
+BOOTSTRAP_VM_MANIFEST=${NICO_LOCAL_BOOTSTRAP_VM_MANIFEST:-$VM_MANIFEST}
+DEFERRED_VM_MANIFEST=${NICO_LOCAL_DEFERRED_VM_MANIFEST:-$VM_MANIFEST}
 
 install -d -m 0755 "$phase_dir"
+case "$MACHINE_COUNT:$FORCE_INJECT" in
+  *[!0-9:]*|:*|*:) echo "machine count and force injection count must be integers" >&2; exit 2 ;;
+esac
+[ "$MACHINE_COUNT" -ge 1 ] && [ "$FORCE_INJECT" -le "$MACHINE_COUNT" ] || {
+  echo "force injection count must be between 0 and machine count" >&2
+  exit 2
+}
+[ -s "$VM_MANIFEST" ] || { echo "generated NICo VM manifest is missing: $VM_MANIFEST" >&2; exit 1; }
+manifest_digest=$(sha256sum "$VM_MANIFEST" | awk '{ print $1 }')
+deploy_complete_marker=$phase_dir/deploy-complete
+deployment_complete=false
+if [ -f "$deploy_complete_marker" ] && [ "$(cat "$deploy_complete_marker")" = "$manifest_digest" ]; then
+  deployment_complete=true
+else
+  rm -f "$deploy_complete_marker"
+fi
+initial_vm_manifest=$VM_MANIFEST
+reset_deferred_vms=false
+if [ "$FORCE_INJECT" -gt 0 ] && [ "$deployment_complete" != true ]; then
+  [ -s "$BOOTSTRAP_VM_MANIFEST" ] || {
+    echo "generated NICo VM bootstrap manifest is missing: $BOOTSTRAP_VM_MANIFEST" >&2
+    exit 1
+  }
+  [ -s "$DEFERRED_VM_MANIFEST" ] || {
+    echo "generated NICo VM deferred manifest is missing: $DEFERRED_VM_MANIFEST" >&2
+    exit 1
+  }
+  initial_vm_manifest=$BOOTSTRAP_VM_MANIFEST
+  reset_deferred_vms=true
+fi
+printf '%s\n' "$MACHINE_COUNT" >"$phase_dir/machine-count"
+printf '%s\n' "$FORCE_INJECT" >"$phase_dir/force-inject-count"
 
 image_exists() {
   image_name=$1
@@ -69,7 +107,7 @@ calculate_dpu_input_digest() {
       "$PKR_VAR_nico_hardware_shim_binary" \
       "$PKR_VAR_nico_hardware_shim_service" \
       "$PKR_VAR_nico_flint_binary" \
-      "$PKR_VAR_nico_forge_root_ca"; do
+      "$PKR_VAR_forge_scout_binary"; do
       sha256sum "$input_file" | awk '{ print $1 }'
     done
   } | sha256sum | awk '{ print $1 }'
@@ -127,24 +165,23 @@ infra_source=$(CDPATH= cd -- "$1" && pwd)
 export PKR_VAR_nico_hardware_shim_binary="$NICO_HARDWARE_SHIM_BINARY"
 export PKR_VAR_nico_hardware_shim_service="$NICO_HARDWARE_SHIM_SERVICE"
 export PKR_VAR_nico_flint_binary="$NICO_FLINT_BINARY"
-export PKR_VAR_nico_forge_root_ca="$infra_source/dev/certs/forge_developer_local_only_root_cert_pem"
+export PKR_VAR_nico_bmc_virsh_binary="$NICO_BMC_VIRSH_BINARY"
+export PKR_VAR_forge_scout_binary="$infra_source/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout"
 dpu_serial_log="$phase_dir/packer-dpu-serial.log"
 export PKR_VAR_nico_dpu_serial_log="$dpu_serial_log"
 
 for binary in \
+  "$PKR_VAR_nico_bmc_virsh_binary" \
   "$PKR_VAR_nico_hardware_shim_binary" \
-  "$PKR_VAR_nico_flint_binary"; do
+  "$PKR_VAR_nico_flint_binary" \
+  "$PKR_VAR_forge_scout_binary"; do
   [ -x "$binary" ] || {
     echo "required NICo VM binary is missing or not executable: $binary" >&2
     exit 1
   }
 done
 [ -f "$PKR_VAR_nico_hardware_shim_service" ] || {
-    echo "required NICo VM service unit is missing: $PKR_VAR_nico_hardware_shim_service" >&2
-    exit 1
-}
-[ -f "$PKR_VAR_nico_forge_root_ca" ] || {
-  echo "NICo development Forge root CA is missing: $PKR_VAR_nico_forge_root_ca" >&2
+  echo "required NICo VM service unit is missing: $PKR_VAR_nico_hardware_shim_service" >&2
   exit 1
 }
 
@@ -193,7 +230,7 @@ else
 fi
 
 : "${NICO_VM_ASSET_SHA256:?DANTE must provide the embedded NICo VM asset digest}"
-stack_input_digest="$NICO_VM_ASSET_SHA256:$(uname -m)"
+stack_input_digest="$NICO_VM_ASSET_SHA256:$(uname -m):$(sha256sum "$VM_MANIFEST" "$initial_vm_manifest" | sha256sum | awk '{ print $1 }')"
 stack_cache_stamp="$phase_dir/stack-images-input.sha256"
 stack_cache_hit=false
 if stack_images_exist; then
@@ -208,19 +245,23 @@ fi
 if [ "$stack_cache_hit" = true ]; then
   echo "Reusing NICo VM stack images for input digest $stack_input_digest" >&2
 else
-  "$VM_BIN" --state-dir "$STATE_DIR" stack build -f "$example_dir/vm.yaml"
+  "$VM_BIN" --state-dir "$STATE_DIR" stack build -f "$VM_MANIFEST"
   printf '%s\n' "$stack_input_digest" >"$stack_cache_stamp"
 fi
 "$example_dir/build-pxe-artifacts.sh" "$infra_source"
+if [ "$reset_deferred_vms" = true ]; then
+  echo "Removing any incomplete directly injected DPU first boots before NICo attachment"
+  "$VM_BIN" --state-dir "$STATE_DIR" stack down --force -f "$DEFERRED_VM_MANIFEST"
+fi
 stack_up_log="$phase_dir/stack-up.log"
-if "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$example_dir/vm.yaml" >"$stack_up_log" 2>&1; then
+if "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$initial_vm_manifest" >"$stack_up_log" 2>&1; then
   cat "$stack_up_log"
 elif grep -q "stack machine configuration changed" "$stack_up_log"; then
   cat "$stack_up_log" >&2
   echo "Recreating the DANTE-owned NICo VM stack after its image configuration changed" >&2
   VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/unexport-networks.sh"
-  "$VM_BIN" --state-dir "$STATE_DIR" stack down --force --remove-orphans -f "$example_dir/vm.yaml"
-  "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$example_dir/vm.yaml"
+  "$VM_BIN" --state-dir "$STATE_DIR" stack down --force --remove-orphans -f "$initial_vm_manifest"
+  "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$initial_vm_manifest"
 else
   cat "$stack_up_log" >&2
   exit 1
@@ -228,4 +269,9 @@ fi
 VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/export-networks.sh"
 
 KUBECTL_BIN="$KUBECTL_BIN" KUBECONFIG="$KUBECONFIG" "$example_dir/attach-nico.sh"
-VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" KUBECTL_BIN="$KUBECTL_BIN" KUBECONFIG="$KUBECONFIG" "$example_dir/verify.sh"
+KUBECTL_BIN="$KUBECTL_BIN" KUBECONFIG="$KUBECONFIG" "$example_dir/publish-site-root.sh"
+
+if [ "$FORCE_INJECT" -gt 0 ]; then
+  echo "NICo attachment is ready; starting $FORCE_INJECT directly injected DPU group(s)"
+  "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$VM_MANIFEST"
+fi

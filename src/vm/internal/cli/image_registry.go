@@ -7,116 +7,110 @@ import (
 	"context"
 	"strings"
 
+	"github.com/nvidia/dante/src/vm/internal/app"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/ociregistry"
 )
 
-func (c *CLI) imageLogin(ctx context.Context, args []string, username string, passwordStdin bool) int {
+func (c *CLI) imageLogin(ctx context.Context, args []string, username string, passwordStdin bool, commandName string) int {
 	if len(args) == 0 {
-		return c.usageFail(requiredInput("registry host", "vm image login", "vm image login <registry> --username <user> --password-stdin"))
+		return c.usageFail(requiredInput("registry host", commandName, commandName+" <registry> --username <user> --password-stdin"))
 	}
 	if len(args) > 1 {
-		return c.usageFail(unexpectedArguments("vm image login", []string{args[1]}, "vm image login <registry> --username <user> --password-stdin"))
+		return c.usageFail(unexpectedArguments(commandName, []string{args[1]}, commandName+" <registry> --username <user> --password-stdin"))
 	}
 	registryHost := args[0]
 	if username == "" {
-		return c.usageFail(requiredInput("registry username", "vm image login", "vm image login <registry> --username <user> --password-stdin"))
+		return c.usageFail(requiredInput("registry username", commandName, commandName+" <registry> --username <user> --password-stdin"))
 	}
 	if strings.ContainsAny(username, "\x00\r\n") {
-		return c.usageFail(&diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "registry username is invalid", Fields: []diagnostic.Field{{Label: "command", Value: "vm image login"}, {Label: "expected", Value: "one non-empty line"}}})
+		return c.usageFail(&diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "registry username is invalid", Fields: []diagnostic.Field{{Label: "command", Value: commandName}, {Label: "expected", Value: "one non-empty line"}}})
 	}
 	registry, err := ociregistry.ParseRegistry(registryHost)
 	if err != nil {
-		return c.usageFail(registryInputError("vm image login", registryHost, err))
+		return c.usageFail(registryInputError(commandName, registryHost, err))
 	}
 	if !passwordStdin {
-		return c.usageFail(&diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "registry secret source is required", Fields: []diagnostic.Field{{Label: "command", Value: "vm image login"}, {Label: "expected option", Value: "--password-stdin"}}, Hint: "pipe the registry token or password through standard input"})
+		return c.usageFail(&diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "registry secret source is required", Fields: []diagnostic.Field{{Label: "command", Value: commandName}, {Label: "expected option", Value: "--password-stdin"}}, Hint: "pipe the registry token or password through standard input"})
 	}
-	result, err := ociregistry.NewCredentialService().Login(ctx, ociregistry.LoginRequest{
-		Registry: registry.Name(), Username: username, Secret: c.Stdin,
-	})
+	service := c.imageApplicationService()
+	if service.Login == nil {
+		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "image registry login capability is unavailable"})
+	}
+	result, err := service.Login(ctx, app.LoginImageRegistryRequest{Registry: registry.Name(), Username: username, Secret: c.Stdin})
 	if err != nil {
 		return c.fail(err)
 	}
-	c.printStdout(result)
+	c.printStdout(result.Registry)
 	return 0
 }
 
-func (c *CLI) imageLogout(ctx context.Context, args []string) int {
+func (c *CLI) imageLogout(ctx context.Context, args []string, commandName string) int {
 	if len(args) != 1 {
-		return c.usageFail(requiredInput("registry host", "vm image logout", "vm image logout <registry>"))
+		return c.usageFail(requiredInput("registry host", commandName, commandName+" <registry>"))
 	}
 	registry, err := ociregistry.ParseRegistry(args[0])
 	if err != nil {
-		return c.usageFail(registryInputError("vm image logout", args[0], err))
+		return c.usageFail(registryInputError(commandName, args[0], err))
 	}
-	result, err := ociregistry.NewCredentialService().Logout(ctx, registry.Name())
+	service := c.imageApplicationService()
+	if service.Logout == nil {
+		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "image registry logout capability is unavailable"})
+	}
+	result, err := service.Logout(ctx, app.LogoutImageRegistryRequest{Registry: registry.Name()})
 	if err != nil {
 		return c.fail(err)
 	}
-	c.printStdout(result)
+	c.printStdout(result.Registry)
 	return 0
 }
 
-func (c *CLI) imagePush(ctx context.Context, args []string, replace bool) int {
+func (c *CLI) imagePush(ctx context.Context, args []string, replace bool, commandName string) int {
 	if len(args) < 2 {
-		return c.usageFail(requiredInput("image and remote reference", "vm image push", "vm image push <name|hash> <registry/repository:tag> [--replace]"))
+		return c.usageFail(requiredInput("image and remote reference", commandName, commandName+" <name|hash> <[registry/]repository[:tag]> [--replace]"))
 	}
 	if len(args) > 2 {
-		return c.usageFail(unexpectedArguments("vm image push", []string{args[2]}, "vm image push <name|hash> <registry/repository:tag> [--replace]"))
+		return c.usageFail(unexpectedArguments(commandName, []string{args[2]}, commandName+" <name|hash> <[registry/]repository[:tag]> [--replace]"))
 	}
 	target, rawReference := args[0], args[1]
-	reference, err := ociregistry.ParseReference(rawReference, true)
+	reference, err := ociregistry.ParseReferenceWithDefaultRegistry(rawReference, true, c.VMDConfig.DefaultImageRegistry)
 	if err != nil {
-		return c.usageFail(registryInputError("vm image push", rawReference, err))
+		return c.usageFail(registryInputError(commandName, rawReference, err))
 	}
-	metadata, err := c.registryTransferService().Push(ctx, ociregistry.PushRequest{
-		Target: target, Reference: reference, Replace: replace, Progress: registryProgress(c),
-	})
+	service := c.imageApplicationService()
+	if service.Push == nil {
+		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "image push capability is unavailable"})
+	}
+	response, err := service.Push(ctx, app.PushImageRequest{Target: target, Reference: reference, Replace: replace})
 	if err != nil {
 		return c.fail(err)
 	}
-	c.printStdout(metadata.ManifestDigest)
+	c.printStdout(response.Metadata.ManifestDigest)
 	return 0
 }
 
-func (c *CLI) imagePull(ctx context.Context, args []string, tag string, replace bool) int {
+func (c *CLI) imagePull(ctx context.Context, args []string, tag string, replace bool, commandName string) int {
 	if len(args) == 0 {
-		return c.usageFail(requiredInput("remote image reference", "vm image pull", "vm image pull <registry/repository:tag|@digest> [--tag <name>] [--replace]"))
+		return c.usageFail(requiredInput("remote image reference", commandName, commandName+" <[registry/]repository[:tag|@digest]> [--tag <name>] [--replace]"))
 	}
 	if len(args) > 1 {
-		return c.usageFail(unexpectedArguments("vm image pull", []string{args[1]}, "vm image pull <registry/repository:tag|@digest> [--tag <name>] [--replace]"))
+		return c.usageFail(unexpectedArguments(commandName, []string{args[1]}, commandName+" <[registry/]repository[:tag|@digest]> [--tag <name>] [--replace]"))
 	}
 	rawReference := args[0]
-	reference, err := ociregistry.ParseReference(rawReference, false)
+	reference, err := ociregistry.ParseReferenceWithDefaultRegistry(rawReference, false, c.VMDConfig.DefaultImageRegistry)
 	if err != nil {
-		return c.usageFail(registryInputError("vm image pull", rawReference, err))
+		return c.usageFail(registryInputError(commandName, rawReference, err))
 	}
-	result, err := c.registryTransferService().Pull(ctx, ociregistry.PullRequest{
-		Reference: reference, Tag: tag, Replace: replace, Progress: registryProgress(c),
-	})
+	service := c.imageApplicationService()
+	if service.Pull == nil {
+		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "image pull capability is unavailable"})
+	}
+	result, err := service.Pull(ctx, app.PullImageRequest{Reference: reference, Tag: tag, Replace: replace})
 	if err != nil {
 		return c.fail(err)
 	}
 	c.printStdout(result.Image.Hash)
 	return 0
-}
-
-func (c *CLI) registryTransferService() ociregistry.TransferService {
-	return ociregistry.NewTransferService(c.Store.Dir(), c.imageService())
-}
-
-func registryProgress(c *CLI) ociregistry.ProgressObserver {
-	return func(progress ociregistry.TransferProgress) {
-		switch progress.Phase {
-		case ociregistry.TransferExporting:
-			c.printStderrf("Exporting %s for %s\n", progress.Target, progress.Reference)
-		case ociregistry.TransferPushing:
-			c.printStderrf("Pushing %s\n", progress.Reference)
-		case ociregistry.TransferPulling:
-			c.printStderrf("Pulling %s\n", progress.Reference)
-		}
-	}
 }
 
 func registryInputError(command, received string, cause error) error {

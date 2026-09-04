@@ -12,14 +12,25 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/tasks"
+	deploytypes "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_vms/types"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/exercise_nico_machine_flow/types"
 )
 
 type fakeMachineFlowAPI struct {
 	powerCalls      int
 	validationCalls int
+	ensureCalls     int
+	expectedCalls   int
+	machineCalls    int
+	listCalls       int
 	siteCalls       int
 	siteFailures    int
+	beforeExpected  func() error
+	expectedResult  *nico.ExpectedMachine
+	machineResult   *nico.MachineFlowMachine
+	machineError    error
+	machinesResult  []nico.MachineFlowMachine
+	machinesError   error
 }
 
 func (f *fakeMachineFlowAPI) FindSite(context.Context, string) (nico.MachineFlowSite, nico.LifecycleOperationResult, error) {
@@ -33,20 +44,47 @@ func (f *fakeMachineFlowAPI) FindSite(context.Context, string) (nico.MachineFlow
 }
 
 func (f *fakeMachineFlowAPI) EnsureExpectedMachine(_ context.Context, spec nico.ExpectedMachineSpec) (nico.ExpectedMachine, bool, []nico.LifecycleOperationResult, error) {
+	f.ensureCalls++
 	number := spec.Name[len(spec.Name)-1:]
 	return nico.ExpectedMachine{
 		ID: "expected-" + number, Name: spec.Name, SiteID: spec.SiteID,
 		BMCMACAddress: spec.BMCMACAddress, ChassisSerialNumber: spec.ChassisSerialNumber,
-		FallbackDPUSerialNumbers: spec.FallbackDPUSerialNumbers, MachineID: "host-machine-" + number,
+		FallbackDPUSerialNumbers: spec.FallbackDPUSerialNumbers,
 	}, true, []nico.LifecycleOperationResult{passedOperation("ensure-expected-machine")}, nil
 }
 
 func (f *fakeMachineFlowAPI) GetExpectedMachine(_ context.Context, id string) (nico.ExpectedMachine, nico.LifecycleOperationResult, error) {
+	f.expectedCalls++
+	if f.beforeExpected != nil {
+		if err := f.beforeExpected(); err != nil {
+			return nico.ExpectedMachine{}, nico.LifecycleOperationResult{}, err
+		}
+	}
+	if f.expectedResult != nil {
+		result := *f.expectedResult
+		if result.ID == "" {
+			result.ID = id
+		}
+		return result, passedOperation("observe-expected-machine"), nil
+	}
 	return nico.ExpectedMachine{ID: id, MachineID: "host-machine-" + id[len(id)-1:]}, passedOperation("observe-expected-machine"), nil
 }
 
 func (f *fakeMachineFlowAPI) GetMachine(_ context.Context, id string) (nico.MachineFlowMachine, nico.LifecycleOperationResult, error) {
+	f.machineCalls++
+	if f.machineResult != nil || f.machineError != nil {
+		result := nico.MachineFlowMachine{}
+		if f.machineResult != nil {
+			result = *f.machineResult
+		}
+		return result, passedOperation("observe-machine"), f.machineError
+	}
 	return nico.MachineFlowMachine{ID: id, Status: "Ready"}, passedOperation("observe-machine"), nil
+}
+
+func (f *fakeMachineFlowAPI) ListMachines(context.Context) ([]nico.MachineFlowMachine, nico.LifecycleOperationResult, error) {
+	f.listCalls++
+	return append([]nico.MachineFlowMachine(nil), f.machinesResult...), passedOperation("list-machines"), f.machinesError
 }
 
 func (f *fakeMachineFlowAPI) PowerMachine(_ context.Context, id, action string, acknowledge bool) (nico.LifecycleOperationResult, error) {
@@ -64,11 +102,14 @@ func (f *fakeMachineFlowAPI) ListMachineValidationRuns(_ context.Context, machin
 }
 
 type fakeMachineFlowVM struct {
-	rearmCalls int
+	rearmCalls      int
+	enrollmentCalls int
+	lastRearm       nico_vm.RearmDPUsRequest
 }
 
 func (f *fakeMachineFlowVM) RearmDPUs(req nico_vm.RearmDPUsRequest) error {
 	f.rearmCalls++
+	f.lastRearm = req
 	if len(req.DPUNumbers) != 3 {
 		return fmt.Errorf("got %d DPU numbers", len(req.DPUNumbers))
 	}
@@ -76,6 +117,7 @@ func (f *fakeMachineFlowVM) RearmDPUs(req nico_vm.RearmDPUsRequest) error {
 }
 
 func (f *fakeMachineFlowVM) ObserveDPUAgent(_ string, number int) (nico_vm.DPUAgentObservation, error) {
+	f.enrollmentCalls++
 	return nico_vm.DPUAgentObservation{Number: number, Name: fmt.Sprintf("nico-local-dpu-%d", number), MachineID: fmt.Sprintf("dpu-machine-%d", number), Ready: true}, nil
 }
 
@@ -94,21 +136,45 @@ func TestRunMachineFlowOwnsPollingAndSubmitsMutationsOnce(t *testing.T) {
 		DiscoveryTimeoutSeconds: 1, DPUEnrollmentTimeoutSeconds: 1,
 		PowerTimeoutSeconds: 1, ValidationTimeoutSeconds: 1,
 		PowerMachineNumber: 1, PowerAction: "ForceRestart", RunMachineValidation: &runValidation,
+		DHCPServerImage: "registry.example.test/nico/forge-dhcp-server:test",
 	}}
 	topology := nico_vm.DefaultManagedHostTopology()
 	api := &fakeMachineFlowAPI{}
 	vm := &fakeMachineFlowVM{}
+	api.beforeExpected = func() error {
+		if vm.rearmCalls != 1 || vm.enrollmentCalls != len(topology) {
+			return fmt.Errorf("REST association observed before DPU enrollment: rearm=%d enrollment=%d", vm.rearmCalls, vm.enrollmentCalls)
+		}
+		return nil
+	}
+	enableCalls := 0
+	coreLinkCalls := 0
 	result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{
 		workingDirectory: "/home/devtech1/nico/vm", topology: topology,
-	}), api, vm, topology)
+	}), api, vm, topology, func(context.Context) error {
+		if api.ensureCalls != len(topology) {
+			return fmt.Errorf("enabled Site Explorer after %d of %d Expected Machines", api.ensureCalls, len(topology))
+		}
+		enableCalls++
+		return nil
+	}, func(_ context.Context, _ *types.Result) error {
+		if enableCalls != 1 || vm.rearmCalls != 0 {
+			return fmt.Errorf("Core link barrier ran out of order: enable=%d rearm=%d", enableCalls, vm.rearmCalls)
+		}
+		coreLinkCalls++
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !result.Passed || len(result.ExpectedMachines) != 3 || len(result.DPUAgents) != 3 {
 		t.Fatalf("unexpected result: %#v", result)
 	}
-	if api.powerCalls != 1 || api.validationCalls != 1 || vm.rearmCalls != 1 {
-		t.Fatalf("calls: power=%d validation=%d rearm=%d", api.powerCalls, api.validationCalls, vm.rearmCalls)
+	if api.powerCalls != 1 || api.validationCalls != 1 || api.expectedCalls != len(topology) || vm.rearmCalls != 1 || enableCalls != 1 || coreLinkCalls != 1 {
+		t.Fatalf("calls: power=%d validation=%d expected=%d rearm=%d enable=%d core_links=%d", api.powerCalls, api.validationCalls, api.expectedCalls, vm.rearmCalls, enableCalls, coreLinkCalls)
+	}
+	if vm.lastRearm.DHCPServerImage != "registry.example.test/nico/forge-dhcp-server:test" {
+		t.Fatalf("DHCP server image was not passed to VM rearm: %#v", vm.lastRearm)
 	}
 	if result.Power == nil || !result.Power.Passed || result.Power.BeforeBootID == result.Power.AfterBootID {
 		t.Fatalf("power evidence: %#v", result.Power)
@@ -118,7 +184,7 @@ func TestRunMachineFlowOwnsPollingAndSubmitsMutationsOnce(t *testing.T) {
 	}
 }
 
-func TestRunMachineFlowRegisterOnlyStopsAfterAssociation(t *testing.T) {
+func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 	registerOnly := true
 	task := Task{conf: types.Config{
 		SiteName: "nico-local-dns-lab", PollIntervalSeconds: 1,
@@ -127,17 +193,28 @@ func TestRunMachineFlowRegisterOnlyStopsAfterAssociation(t *testing.T) {
 	topology := nico_vm.DefaultManagedHostTopology()
 	api := &fakeMachineFlowAPI{}
 	vm := &fakeMachineFlowVM{}
+	enableCalls := 0
+	coreLinkCalls := 0
 	result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{
 		workingDirectory: "/home/devtech1/nico/vm", topology: topology,
-	}), api, vm, topology)
+	}), api, vm, topology, func(context.Context) error {
+		if api.ensureCalls != len(topology) {
+			return fmt.Errorf("enabled Site Explorer after %d of %d Expected Machines", api.ensureCalls, len(topology))
+		}
+		enableCalls++
+		return nil
+	}, func(_ context.Context, _ *types.Result) error {
+		coreLinkCalls++
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !result.Passed || len(result.ExpectedMachines) != 3 {
 		t.Fatalf("unexpected registration result: %#v", result)
 	}
-	if vm.rearmCalls != 0 || api.powerCalls != 0 || api.validationCalls != 0 {
-		t.Fatalf("register-only mutations: rearm=%d power=%d validation=%d", vm.rearmCalls, api.powerCalls, api.validationCalls)
+	if vm.rearmCalls != 0 || api.expectedCalls != 0 || api.powerCalls != 0 || api.validationCalls != 0 || enableCalls != 1 || coreLinkCalls != 1 {
+		t.Fatalf("register-only calls: rearm=%d expected=%d power=%d validation=%d enable=%d core_links=%d", vm.rearmCalls, api.expectedCalls, api.powerCalls, api.validationCalls, enableCalls, coreLinkCalls)
 	}
 	if result.Power != nil || result.Validation != nil || len(result.DPUAgents) != 0 {
 		t.Fatalf("register-only recorded post-registration evidence: %#v", result)
@@ -157,6 +234,174 @@ func TestPollSiteWaitsForVisibility(t *testing.T) {
 	}
 	if len(result.Transitions) != 2 || result.Transitions[0].State != "WaitingForVisibility" || result.Transitions[1].State != "Resolved" {
 		t.Fatalf("unexpected transitions: %#v", result.Transitions)
+	}
+}
+
+func TestPollExpectedMachineCoreLinksWaitsForEveryMachineWithoutPublishingPredictedIDs(t *testing.T) {
+	task := Task{}
+	result := newResult(resolvedInputs{})
+	result.ExpectedMachines = []types.ExpectedMachineResult{
+		{ID: "expected-1", BMCMACAddress: "02:00:00:01:01:01", ChassisSerial: "chassis-1"},
+		{ID: "expected-2", BMCMACAddress: "02:00:00:02:01:01", ChassisSerial: "chassis-2"},
+	}
+	calls := 0
+	err := task.pollExpectedMachineCoreLinks(context.Background(), 0, result, func(context.Context) ([]nico.LinkedExpectedMachine, error) {
+		calls++
+		links := []nico.LinkedExpectedMachine{{
+			ExpectedMachineID: "expected-1", BMCMACAddress: "02:00:00:01:01:01", ChassisSerialNumber: "chassis-1",
+		}}
+		if calls > 1 {
+			links[0].MachineID = "predicted-host-1"
+			links = append(links, nico.LinkedExpectedMachine{
+				ExpectedMachineID: "expected-2", MachineID: "predicted-host-2",
+				BMCMACAddress: "02:00:00:02:01:01", ChassisSerialNumber: "chassis-2",
+			})
+		}
+		return links, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("link observations = %d, want 2", calls)
+	}
+	for _, expected := range result.ExpectedMachines {
+		if expected.MachineID != "" {
+			t.Fatalf("Core predicted Machine id leaked into REST result: %#v", result.ExpectedMachines)
+		}
+		if expected.CoreMachineCandidateID == "" {
+			t.Fatalf("Core Machine candidate was not retained: %#v", result.ExpectedMachines)
+		}
+	}
+	linked := 0
+	for _, transition := range result.Transitions {
+		if transition.State == "CoreMachineLinked" {
+			linked++
+		}
+	}
+	if linked != len(result.ExpectedMachines) {
+		t.Fatalf("Core linkage transitions = %#v", result.Transitions)
+	}
+}
+
+func TestPollExpectedMachineAssociationsMatchesUniqueRESTMachineIdentity(t *testing.T) {
+	result := newResult(resolvedInputs{})
+	result.SiteID = "site-1"
+	result.ExpectedMachines = []types.ExpectedMachineResult{{
+		ID: "expected-1", Name: "nico-local-host-1", CoreMachineCandidateID: "predicted-machine-1",
+		BMCMACAddress: "02:00:00:01:00:04", ChassisSerial: "chassis-1",
+	}}
+	api := &fakeMachineFlowAPI{
+		expectedResult: &nico.ExpectedMachine{},
+		machinesResult: []nico.MachineFlowMachine{{
+			ID: "actual-machine-1", SiteID: "site-1", Status: "DPUInitializing",
+			Metadata: nico.MachineFlowMetadata{DMIData: nico.MachineFlowDMIData{ChassisSerial: "chassis-1"}},
+		}},
+	}
+	if err := (Task{}).pollExpectedMachineAssociations(context.Background(), 0, result, api); err != nil {
+		t.Fatal(err)
+	}
+	if result.ExpectedMachines[0].MachineID != "actual-machine-1" || api.listCalls != 1 || api.machineCalls != 0 {
+		t.Fatalf("association result=%#v list calls=%d Machine calls=%d", result.ExpectedMachines[0], api.listCalls, api.machineCalls)
+	}
+	if len(result.Operations) != 1 || result.Operations[0].Name != "resolve-machine-association-by-identity" || !result.Operations[0].Passed {
+		t.Fatalf("candidate confirmation evidence=%#v", result.Operations)
+	}
+	if result.Transitions[len(result.Transitions)-1].State != "AssociatedByIdentity" {
+		t.Fatalf("candidate confirmation transitions=%#v", result.Transitions)
+	}
+}
+
+func TestMatchingRESTMachinesRequiresSiteAndHardwareIdentity(t *testing.T) {
+	result := newResult(resolvedInputs{})
+	result.SiteID = "site-1"
+	result.ExpectedMachines = []types.ExpectedMachineResult{{
+		ID: "expected-1", BMCMACAddress: "02:00:00:01:00:04", ChassisSerial: "chassis-1",
+	}}
+	for name, machine := range map[string]nico.MachineFlowMachine{
+		"serial number": {ID: "machine-1", SiteID: "site-1", SerialNumber: "chassis-1"},
+		"DMI product": {
+			ID: "machine-1", SiteID: "site-1",
+			Metadata: nico.MachineFlowMetadata{DMIData: nico.MachineFlowDMIData{ProductSerial: "chassis-1"}},
+		},
+		"DMI chassis": {
+			ID: "machine-1", SiteID: "site-1",
+			Metadata: nico.MachineFlowMetadata{DMIData: nico.MachineFlowDMIData{ChassisSerial: "chassis-1"}},
+		},
+		"BMC MAC": {
+			ID: "machine-1", SiteID: "site-1",
+			Metadata: nico.MachineFlowMetadata{BMCInfo: nico.MachineFlowBMCInfo{MACAddress: "02:00:00:01:00:04"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			matches := matchingRESTMachines(result, 0, []nico.MachineFlowMachine{machine})
+			if len(matches) != 1 {
+				t.Fatalf("matching identity was rejected: %#v", machine)
+			}
+		})
+	}
+	for name, machine := range map[string]nico.MachineFlowMachine{
+		"wrong site":     {ID: "machine-1", SiteID: "site-other", SerialNumber: "chassis-1"},
+		"wrong identity": {ID: "machine-1", SiteID: "site-1", SerialNumber: "chassis-other"},
+		"empty id":       {SiteID: "site-1", SerialNumber: "chassis-1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if matches := matchingRESTMachines(result, 0, []nico.MachineFlowMachine{machine}); len(matches) != 0 {
+				t.Fatalf("mismatched REST Machine was accepted: %#v", machine)
+			}
+		})
+	}
+}
+
+func TestPollExpectedMachineAssociationsUsesAuthoritativeRESTAssociation(t *testing.T) {
+	result := newResult(resolvedInputs{})
+	result.SiteID = "site-1"
+	result.ExpectedMachines = []types.ExpectedMachineResult{{
+		ID: "expected-1", Name: "nico-local-host-1", CoreMachineCandidateID: "predicted-machine-core", ChassisSerial: "chassis-1",
+	}}
+	api := &fakeMachineFlowAPI{expectedResult: &nico.ExpectedMachine{MachineID: "machine-rest"}}
+	if err := (Task{}).pollExpectedMachineAssociations(context.Background(), 0, result, api); err != nil {
+		t.Fatal(err)
+	}
+	if result.ExpectedMachines[0].MachineID != "machine-rest" || api.listCalls != 0 {
+		t.Fatalf("REST association result=%#v list calls=%d", result.ExpectedMachines[0], api.listCalls)
+	}
+}
+
+func TestPollExpectedMachineAssociationsRejectsAmbiguousIdentity(t *testing.T) {
+	result := newResult(resolvedInputs{})
+	result.SiteID = "site-1"
+	result.ExpectedMachines = []types.ExpectedMachineResult{{
+		ID: "expected-1", Name: "nico-local-host-1", CoreMachineCandidateID: "predicted-machine-1", ChassisSerial: "chassis-1",
+	}}
+	api := &fakeMachineFlowAPI{
+		expectedResult: &nico.ExpectedMachine{},
+		machinesResult: []nico.MachineFlowMachine{
+			{ID: "machine-1", SiteID: "site-1", SerialNumber: "chassis-1"},
+			{ID: "machine-2", SiteID: "site-1", SerialNumber: "chassis-1"},
+		},
+	}
+	if err := (Task{}).pollExpectedMachineAssociations(context.Background(), 0, result, api); err == nil {
+		t.Fatal("accepted ambiguous REST Machine identity")
+	}
+	if result.ExpectedMachines[0].MachineID != "" || len(result.Operations) != 1 || result.Operations[0].Passed {
+		t.Fatalf("ambiguous association evidence=%#v result=%#v", result.Operations, result.ExpectedMachines[0])
+	}
+}
+
+func TestPollExpectedMachineCoreLinksRejectsIdentityMismatch(t *testing.T) {
+	result := newResult(resolvedInputs{})
+	result.ExpectedMachines = []types.ExpectedMachineResult{{
+		ID: "expected-1", BMCMACAddress: "02:00:00:01:01:01", ChassisSerial: "chassis-1",
+	}}
+	err := (Task{}).pollExpectedMachineCoreLinks(context.Background(), 0, result, func(context.Context) ([]nico.LinkedExpectedMachine, error) {
+		return []nico.LinkedExpectedMachine{{
+			ExpectedMachineID: "expected-1", MachineID: "predicted-host-1",
+			BMCMACAddress: "02:00:00:09:09:09", ChassisSerialNumber: "chassis-1",
+		}}, nil
+	})
+	if err == nil {
+		t.Fatal("Core linkage accepted the wrong BMC identity")
 	}
 }
 
@@ -181,6 +426,77 @@ func TestInitTaskAcceptsSingleAttemptControls(t *testing.T) {
 	}})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestResolveInputsSelectsOnlyFullLifecyclePopulation(t *testing.T) {
+	task := Task{conf: types.Config{SourcePath: "/src"}}
+	deployed := nico_vm.ManagedHostTopologyForCount(5, 2)
+	hosts := make([]deploytypes.ManagedHostTopology, 0, len(deployed))
+	for _, host := range deployed {
+		hosts = append(hosts, deploytypes.ManagedHostTopology{
+			Number: host.Number, HostName: host.HostName, DPUName: host.DPUName,
+			HostBMCName: host.HostBMCName, BMCMACAddress: host.BMCMACAddress,
+			DPUBMCMACAddress: host.DPUBMCMACAddress, ChassisSerial: host.ChassisSerial,
+			DPUSerial: host.DPUSerial, ForceInjected: host.ForceInjected,
+		})
+	}
+	resolved, err := task.resolveInputs(tasks.WorkflowResults{
+		DeployNicoVms: &deploytypes.Result{WorkingDirectory: "/vm", ManagedHosts: hosts},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resolved.topology) != 3 {
+		t.Fatalf("resolved %d lifecycle hosts, want M-N = 3", len(resolved.topology))
+	}
+	for index, host := range resolved.topology {
+		if host.Number != index+3 {
+			t.Errorf("lifecycle host %d has number %d, want %d", index, host.Number, index+3)
+		}
+	}
+}
+
+func TestResolveInputsAllowsAllForceInjectedPopulationWithoutSource(t *testing.T) {
+	deployed := nico_vm.ManagedHostTopologyForCount(2, 2)
+	hosts := make([]deploytypes.ManagedHostTopology, 0, len(deployed))
+	for _, host := range deployed {
+		hosts = append(hosts, deploytypes.ManagedHostTopology{Number: host.Number, ForceInjected: host.ForceInjected})
+	}
+	resolved, err := (Task{}).resolveInputs(tasks.WorkflowResults{
+		DeployNicoVms: &deploytypes.Result{WorkingDirectory: "/vm", ManagedHosts: hosts},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resolved.topology) != 0 {
+		t.Fatalf("resolved lifecycle hosts for all-force-injected population: %#v", resolved.topology)
+	}
+}
+
+func TestTaskRunAllForceInjectedRestoresSiteExplorerMode(t *testing.T) {
+	previousMode := dante_exec.DefaultExecMode
+	dante_exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { dante_exec.DefaultExecMode = previousMode })
+
+	deployed := nico_vm.ManagedHostTopologyForCount(2, 2)
+	hosts := make([]deploytypes.ManagedHostTopology, 0, len(deployed))
+	for _, host := range deployed {
+		hosts = append(hosts, deploytypes.ManagedHostTopology{Number: host.Number, ForceInjected: host.ForceInjected})
+	}
+	results, err := (Task{}).Run(tasks.WorkflowResults{DeployNicoVms: &deploytypes.Result{
+		WorkingDirectory: "/home/devtech1/nico/vm",
+		ManagedHosts:     hosts,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := results.ExerciseNicoMachineFlow
+	if result == nil || !result.Passed || len(result.ExpectedMachines) != 0 || len(result.Operations) != 1 {
+		t.Fatalf("all-force-injected result = %#v", result)
+	}
+	if result.Operations[0].Name != "enable-site-explorer-machine-creation" {
+		t.Fatalf("unexpected mode-restoration evidence: %#v", result.Operations)
 	}
 }
 

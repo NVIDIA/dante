@@ -37,6 +37,8 @@ tasks:
     infra_controller_path: /home/ubuntu/nico/infra-controller
     kubeconfig_path: /home/ubuntu/.kube/config
     kubectl_path: /snap/microk8s/current/kubectl
+    machines: 3
+    force_inject: 1
 
   exercise-nico-machine-flow:
     working_directory: /home/ubuntu/nico/vm

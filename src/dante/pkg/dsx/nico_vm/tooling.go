@@ -71,6 +71,7 @@ printf 'DANTE_NICO_VM_HOST_ARCH=%s\n' "$(uname -m)"
 func bundledDPUSimulationTools() []bundledTool {
 	directory := bundledToolDirectory()
 	return []bundledTool{
+		{sourcePath: path.Join(directory, "linux-amd64", "vm-bmc-virsh"), archivePath: "linux-amd64/vm-bmc-virsh", mode: 0o755},
 		{sourcePath: path.Join(directory, "linux-arm64", "nico-hardware-shim"), archivePath: "linux-arm64/nico-hardware-shim", mode: 0o755},
 		{sourcePath: path.Join(directory, "linux-arm64", "nico-flint"), archivePath: "linux-arm64/nico-flint", mode: 0o755},
 		{sourcePath: path.Join(directory, "systemd", "nico-hardware-shim.service"), archivePath: "systemd/nico-hardware-shim.service", mode: 0o644},

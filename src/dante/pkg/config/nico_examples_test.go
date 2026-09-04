@@ -53,8 +53,13 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 			assert.Assert(t, conf.Global.Visualizer.Enabled != nil && *conf.Global.Visualizer.Enabled)
 			assert.Equal(t, conf.Tasks.InstallNicoVmPrereqs.WorkingDirectory, "/home/ubuntu/nico/vm")
 			assert.Equal(t, conf.Tasks.DeployNicoVms.WorkingDirectory, "/home/ubuntu/nico/vm")
+			assert.Equal(t, conf.Tasks.DeployNicoVms.Machines, 3)
+			assert.Equal(t, conf.Tasks.DeployNicoVms.ForceInject, 1)
 			assert.Equal(t, conf.Tasks.ExerciseNicoMachineFlow.WorkingDirectory, "/home/ubuntu/nico/vm")
 			assert.Equal(t, conf.Tasks.ExerciseNicoMachineFlow.SiteName, "nico-local-dns-lab")
+			assert.Equal(t, conf.Tasks.DeregisterNicoMachines.SourcePath, "/home/ubuntu/nico/infra-controller")
+			assert.Equal(t, conf.Tasks.DeregisterNicoMachines.SiteName, "nico-local-dns-lab")
+			assert.Assert(t, conf.Tasks.DeregisterNicoMachines.DeregisterAll != nil && *conf.Tasks.DeregisterNicoMachines.DeregisterAll)
 			assert.Equal(t, conf.Tasks.DestroyNicoVms.WorkingDirectory, "/home/ubuntu/nico/vm")
 			assert.Assert(t, conf.Tasks.DestroyNicoVms.RemoveVMDir != nil && !*conf.Tasks.DestroyNicoVms.RemoveVMDir)
 			assert.Equal(t, conf.Tasks.UninstallNicoVmPrereqs.WorkingDirectory, "/home/ubuntu/nico/vm")
@@ -63,6 +68,7 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 				"install-nico-vm-prereqs",
 				"deploy-nico-vms",
 				"exercise-nico-machine-flow",
+				"deregister-nico-machines",
 				"destroy-nico-vms",
 				"uninstall-nico-vm-prereqs",
 			} {
@@ -75,6 +81,7 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 				"install-nico-vm-prereqs",
 				"deploy-nico-vms",
 				"exercise-nico-machine-flow",
+				"deregister-nico-machines",
 				"destroy-nico-vms",
 				"uninstall-nico-vm-prereqs",
 			})
@@ -88,29 +95,37 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 			siteAgentIndex := slices.Index(taskNames, "deploy-nico-site-agent")
 			installVMPrereqsIndex := slices.Index(taskNames, "install-nico-vm-prereqs")
 			deployVMsIndex := slices.Index(taskNames, "deploy-nico-vms")
+			exerciseMachineFlowIndex := slices.Index(taskNames, "exercise-nico-machine-flow")
 			machineATronIndex := slices.Index(taskNames, "nico-add-machine-a-tron-instance")
 			populateIndex := slices.Index(taskNames, "populate-mock-aifactory-data")
 			assert.Assert(t, siteAgentIndex >= 0 && installVMPrereqsIndex == siteAgentIndex+1,
 				"%s must install VM prerequisites after site-agent", filename)
 			assert.Assert(t, deployVMsIndex == installVMPrereqsIndex+1,
 				"%s must deploy VMs after installing their prerequisites", filename)
-			assert.Assert(t, machineATronIndex == deployVMsIndex+1,
-				"%s must add machine-a-tron after the VM lab", filename)
+			assert.Assert(t, exerciseMachineFlowIndex == deployVMsIndex+1,
+				"%s must exercise the full Machine lifecycle after deploying VMs", filename)
+			assert.Assert(t, machineATronIndex == exerciseMachineFlowIndex+1,
+				"%s must add machine-a-tron after the VM lifecycle", filename)
 			assert.Assert(t, populateIndex == machineATronIndex+1, "%s must populate mock data after machine-a-tron", filename)
 			assert.Equal(t, conf.Tasks.InstallNicoVmPrereqs.WorkingDirectory, "/home/username1/nico/vm")
 			assert.Equal(t, conf.Tasks.DeployNicoVms.WorkingDirectory, "/home/username1/nico/vm")
 			assert.Equal(t, conf.Tasks.DeployNicoVms.InfraControllerPath, "/home/username1/nico/infra-controller-fork-dante-lab")
 			assert.Equal(t, conf.Tasks.DeployNicoVms.KubeconfigPath, "/home/username1/.kube/config")
+			assert.Equal(t, conf.Tasks.DeployNicoVms.Machines, 3)
+			assert.Equal(t, conf.Tasks.DeployNicoVms.ForceInject, 1)
 		}
 		if filename != "dante-deploy-nico-microk8s.yaml" && filename != "dante-nico-vms.yaml" {
 			openAPIIndex := slices.Index(taskNames, "destroy-nico-openapi")
 			machineATronDestroyIndex := slices.Index(taskNames, "destroy-nico-machine-a-tron")
+			deregisterMachinesIndex := slices.Index(taskNames, "deregister-nico-machines")
 			destroyVMsIndex := slices.Index(taskNames, "destroy-nico-vms")
 			siteAgentDestroyIndex := slices.Index(taskNames, "destroy-nico-site-agent")
 			assert.Assert(t, openAPIIndex >= 0 && machineATronDestroyIndex == openAPIIndex+1,
 				"%s must clean Machine-a-Tron immediately after OpenAPI", filename)
-			assert.Assert(t, destroyVMsIndex == machineATronDestroyIndex+1,
-				"%s must destroy the VM lab after cleaning Machine-a-Tron", filename)
+			assert.Assert(t, deregisterMachinesIndex == machineATronDestroyIndex+1,
+				"%s must deregister VM-backed Machines after cleaning Machine-a-Tron", filename)
+			assert.Assert(t, destroyVMsIndex == deregisterMachinesIndex+1,
+				"%s must destroy the VM lab after deregistering its Machines", filename)
 			assert.Assert(t, siteAgentDestroyIndex == destroyVMsIndex+1,
 				"%s must destroy VM networking before NICo services", filename)
 			destroyConf := conf.Tasks.DestroyNicoMachineATron

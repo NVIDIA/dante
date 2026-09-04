@@ -8,15 +8,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
+	registrytransport "github.com/google/go-containerregistry/pkg/v1/remote/transport"
+	"github.com/nvidia/dante/src/vm/internal/action"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 	vmimage "github.com/nvidia/dante/src/vm/internal/image"
+	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
 )
 
 type ImageTransfer interface {
@@ -66,9 +71,10 @@ type PullResult struct {
 }
 
 type TransferService struct {
-	StateDir string
-	Images   ImageTransfer
-	Timeout  time.Duration
+	StateDir    string
+	Images      ImageTransfer
+	PushTimeout time.Duration
+	PullTimeout time.Duration
 
 	newTransport func() (Transport, error)
 	mkdirAll     func(string, os.FileMode) error
@@ -78,9 +84,13 @@ type TransferService struct {
 	open         func(string) (*os.File, error)
 }
 
-func NewTransferService(stateDir string, images ImageTransfer) TransferService {
+func NewTransferService(stateDir string, images ImageTransfer, configs ...vmdconfig.VMDConfig) TransferService {
+	config := vmdconfig.Default()
+	if len(configs) > 0 && configs[0] != (vmdconfig.VMDConfig{}) {
+		config = configs[0]
+	}
 	return TransferService{
-		StateDir: stateDir, Images: images, Timeout: 2 * time.Hour,
+		StateDir: stateDir, Images: images, PushTimeout: config.ImagePushTimeout, PullTimeout: config.ImagePullTimeout,
 		newTransport: defaultTransport, mkdirAll: os.MkdirAll, mkdirTemp: os.MkdirTemp,
 		removeAll: os.RemoveAll, openFile: os.OpenFile, open: os.Open,
 	}
@@ -101,7 +111,7 @@ func (s TransferService) Push(ctx context.Context, request PushRequest) (_ Metad
 	if request.Target == "" {
 		return Metadata{}, invalidTransfer("image push target is empty")
 	}
-	operationContext, cancel := s.operationContext(ctx)
+	operationContext, cancel := s.operationContext(ctx, s.PushTimeout)
 	defer cancel()
 	image, err := s.Images.ResolveExport(operationContext, request.Target)
 	if err != nil {
@@ -140,7 +150,9 @@ func (s TransferService) Push(ctx context.Context, request PushRequest) (_ Metad
 		return Metadata{}, credentialError("registry credentials could not be loaded", request.Reference.Context().RegistryStr(), err)
 	}
 	observe(request.Progress, TransferProgress{Phase: TransferPushing, Target: request.Target, Reference: request.Reference.Name()})
-	metadata, err := transport.Push(operationContext, request.Reference, artifactPath, image.Hash, image.Arch, request.Replace)
+	metadata, err := action.DoValue(operationContext, "publish image to OCI registry", func() (Metadata, error) {
+		return transport.Push(operationContext, request.Reference, artifactPath, image.Hash, image.Arch, request.Replace)
+	})
 	if err != nil {
 		return Metadata{}, operationError("image could not be pushed", request.Reference, err)
 	}
@@ -151,7 +163,7 @@ func (s TransferService) Pull(ctx context.Context, request PullRequest) (_ PullR
 	if err := s.validate(request.Reference); err != nil {
 		return PullResult{}, err
 	}
-	operationContext, cancel := s.operationContext(ctx)
+	operationContext, cancel := s.operationContext(ctx, s.PullTimeout)
 	defer cancel()
 	temporary, err := s.temporaryDirectory("pull")
 	if err != nil {
@@ -173,7 +185,9 @@ func (s TransferService) Pull(ctx context.Context, request PullRequest) (_ PullR
 	}
 	observe(request.Progress, TransferProgress{Phase: TransferPulling, Reference: request.Reference.Name()})
 	artifactPath := filepath.Join(temporary, "image.vmi")
-	metadata, err := transport.Pull(operationContext, request.Reference, artifactPath)
+	metadata, err := action.DoValue(operationContext, "download image from OCI registry", func() (Metadata, error) {
+		return transport.Pull(operationContext, request.Reference, artifactPath)
+	})
 	if err != nil {
 		return PullResult{}, operationError("image could not be pulled", request.Reference, err)
 	}
@@ -215,11 +229,11 @@ func (s TransferService) validate(reference name.Reference) error {
 	return nil
 }
 
-func (s TransferService) operationContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if s.Timeout <= 0 {
+func (s TransferService) operationContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if timeout <= 0 {
 		return context.WithCancel(ctx)
 	}
-	return context.WithTimeout(ctx, s.Timeout)
+	return context.WithTimeout(ctx, timeout)
 }
 
 func (s TransferService) temporaryDirectory(operation string) (string, error) {
@@ -272,21 +286,111 @@ func transferCleanupError(path string, cause error) error {
 }
 
 func operationError(summary string, reference name.Reference, cause error) error {
-	code := diagnostic.CodeUnavailable
-	hint := "verify registry reachability and retry"
+	code, hint := registryFailurePresentation(reference, cause)
 	fields := []diagnostic.Field{{Label: "remote reference", Value: reference.Name()}}
+	fields = append(fields, registryResponseFields(cause)...)
 	var conflict *TagConflictError
-	switch {
-	case errors.As(cause, &conflict):
+	if errors.As(cause, &conflict) {
 		code, hint = diagnostic.CodeConflict, "retry with '--replace' to move the existing remote tag"
 		fields = append(fields,
 			diagnostic.Field{Label: "existing manifest", Value: conflict.Existing},
 			diagnostic.Field{Label: "requested manifest", Value: conflict.Wanted})
-	case IsUnauthorized(cause):
-		code = diagnostic.CodePermission
-		hint = fmt.Sprintf("run 'vm image login %s' with credentials authorized for this repository", reference.Context().RegistryStr())
-	case IsNotFound(cause):
-		code, hint = diagnostic.CodeNotFound, "verify the repository, tag, or digest and retry"
 	}
 	return &diagnostic.Error{Code: code, Summary: summary, Fields: fields, Hint: hint, Cause: cause}
+}
+
+func registryFailurePresentation(reference name.Reference, cause error) (diagnostic.Code, string) {
+	switch {
+	case IsUnauthorized(cause):
+		return diagnostic.CodePermission, fmt.Sprintf("run 'vm image login %s' with credentials authorized for this repository", reference.Context().RegistryStr())
+	case IsNotFound(cause):
+		return diagnostic.CodeNotFound, "verify the repository, tag, or digest and retry"
+	case errors.Is(cause, context.DeadlineExceeded):
+		return diagnostic.CodeTimeout, "verify registry reachability and retry"
+	}
+
+	var response *registrytransport.Error
+	if !errors.As(cause, &response) {
+		// No safe, specific remediation is known. Leaving the hint empty makes
+		// the diagnostic renderer include the wrapped system error.
+		return diagnostic.CodeUnavailable, ""
+	}
+
+	switch {
+	case response.StatusCode == http.StatusTooManyRequests || registryResponseHasCode(response, registrytransport.TooManyRequestsErrorCode):
+		return diagnostic.CodeUnavailable, "wait for the registry rate limit to reset and retry"
+	case response.StatusCode == http.StatusRequestTimeout || response.StatusCode == http.StatusGatewayTimeout:
+		return diagnostic.CodeTimeout, "verify registry reachability and retry"
+	case response.StatusCode >= http.StatusInternalServerError || registryResponseHasCode(response, registrytransport.UnavailableErrorCode):
+		return diagnostic.CodeUnavailable, "retry after the registry service recovers"
+	case response.StatusCode == http.StatusRequestEntityTooLarge || registryResponseHasCode(response, registrytransport.SizeInvalidErrorCode):
+		return diagnostic.CodeInvalidInput, "verify the registry image and layer size limits"
+	case registryResponseHasCode(response,
+		registrytransport.NameInvalidErrorCode,
+		registrytransport.TagInvalidErrorCode,
+	):
+		return diagnostic.CodeInvalidInput, "verify the remote repository and tag and retry"
+	case response.StatusCode == http.StatusUnsupportedMediaType || response.StatusCode == http.StatusNotImplemented || registryResponseHasCode(response, registrytransport.UnsupportedErrorCode):
+		return diagnostic.CodeUnavailable, "verify the registry supports OCI image manifests"
+	case registryResponseHasCode(response,
+		registrytransport.BlobUploadInvalidErrorCode,
+		registrytransport.DigestInvalidErrorCode,
+		registrytransport.ManifestBlobUnknownErrorCode,
+		registrytransport.ManifestInvalidErrorCode,
+		registrytransport.ManifestUnverifiedErrorCode,
+	):
+		return diagnostic.CodeCorrupt, "rebuild the local image and verify the registry accepts OCI image manifests"
+	}
+
+	// The HTTP status and registry error codes are rendered as structured
+	// context. With no trustworthy remediation, also retain the wrapped error
+	// in the human-readable diagnostic.
+	return diagnostic.CodeUnavailable, ""
+}
+
+func registryResponseFields(cause error) []diagnostic.Field {
+	var response *registrytransport.Error
+	if !errors.As(cause, &response) {
+		return nil
+	}
+	fields := make([]diagnostic.Field, 0, 2)
+	if response.StatusCode != 0 {
+		status := fmt.Sprintf("HTTP %d", response.StatusCode)
+		if text := http.StatusText(response.StatusCode); text != "" {
+			status += " " + text
+		}
+		fields = append(fields, diagnostic.Field{Label: "registry response", Value: status})
+	}
+	codes := registryResponseCodes(response)
+	if len(codes) != 0 {
+		fields = append(fields, diagnostic.Field{Label: "registry error codes", Value: strings.Join(codes, ", ")})
+	}
+	return fields
+}
+
+func registryResponseCodes(response *registrytransport.Error) []string {
+	seen := make(map[registrytransport.ErrorCode]struct{}, len(response.Errors))
+	codes := make([]string, 0, len(response.Errors))
+	for _, registryError := range response.Errors {
+		if registryError.Code == "" {
+			continue
+		}
+		if _, exists := seen[registryError.Code]; exists {
+			continue
+		}
+		seen[registryError.Code] = struct{}{}
+		codes = append(codes, string(registryError.Code))
+	}
+	return codes
+}
+
+func registryResponseHasCode(response *registrytransport.Error, codes ...registrytransport.ErrorCode) bool {
+	for _, registryError := range response.Errors {
+		for _, code := range codes {
+			if registryError.Code == code {
+				return true
+			}
+		}
+	}
+	return false
 }
