@@ -36,7 +36,7 @@ func (Dialer) DialContext(ctx context.Context, cid, port uint32) (net.Conn, erro
 		return nil, fmt.Errorf("create vsock: %w", err)
 	}
 	address := rawSockaddrVM{Family: afVsock, CID: cid, Port: port}
-	_, _, errno := syscall.Syscall(syscall.SYS_CONNECT, uintptr(fd), uintptr(unsafe.Pointer(&address)), unsafe.Sizeof(address))
+	_, _, errno := syscall.Syscall(syscall.SYS_CONNECT, uintptr(fd), uintptr(unsafe.Pointer(&address)), unsafe.Sizeof(address)) // #nosec G103 -- audited Linux AF_VSOCK sockaddr syscall boundary
 	if errno != 0 && errno != syscall.EINPROGRESS {
 		primary := fmt.Errorf("connect vsock %d:%d: %w", cid, port, errno)
 		return nil, errors.Join(primary, closeVsock(fd))
@@ -47,7 +47,15 @@ func (Dialer) DialContext(ctx context.Context, cid, port uint32) (net.Conn, erro
 			return nil, errors.Join(primary, closeVsock(fd))
 		}
 	}
-	if err := syscall.SetNonblock(fd, false); err != nil {
+	return newConn(fd, cid, port)
+}
+
+func newConn(fd int, cid, port uint32) (*Conn, error) {
+	// Keep the descriptor non-blocking when handing it to os.NewFile. That
+	// registers the file with Go's network poller, which makes deadlines and
+	// Close interrupt blocked reads and writes without changing their blocking
+	// behavior to callers.
+	if err := syscall.SetNonblock(fd, true); err != nil {
 		return nil, errors.Join(fmt.Errorf("configure vsock: %w", err), closeVsock(fd))
 	}
 	file := os.NewFile(uintptr(fd), fmt.Sprintf("vsock-%d-%d", cid, port))

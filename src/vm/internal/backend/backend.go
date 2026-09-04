@@ -7,6 +7,7 @@ import (
 	"context"
 	"io"
 
+	"github.com/nvidia/dante/src/vm/internal/acceleration"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 )
 
@@ -18,8 +19,27 @@ type VM interface {
 	Unfreeze(context.Context, domain.Machine) error
 }
 
+// StartPreparer resolves the durable runtime locator and network attachment
+// metadata before a VM process is launched. Lifecycle services persist this
+// incomplete runtime while the machine remains stopped so a replacement
+// worker can clean up a launch whose owner exits before acknowledging it.
+type StartPreparer interface {
+	PrepareStart(context.Context, domain.Machine, domain.NetworkAttachment, StartOptions) (*domain.Runtime, error)
+}
+
+type RuntimeDiscovery struct {
+	Runtime       domain.Runtime
+	Alive         bool
+	LaunchPresent bool
+}
+
+type RuntimeDiscoverer interface {
+	DiscoverRuntimes(context.Context, domain.Machine) ([]RuntimeDiscovery, error)
+}
+
 type StartOptions struct {
 	WaitForCloudInit bool
+	Accelerator      acceleration.Policy
 }
 
 type PortPublisher interface {
@@ -27,10 +47,40 @@ type PortPublisher interface {
 	Unpublish(context.Context, domain.Machine, domain.PortPublication) error
 }
 
+// PortPublicationObserver reports the applied runtime state of one exact
+// publication. Services use it to resolve an ambiguous publish or unpublish
+// result before compensating or retrying a mutation.
+type PortPublicationObserver interface {
+	PublicationPresent(context.Context, domain.Machine, domain.PortPublication) (bool, error)
+}
+
 type NetworkAttacher interface {
 	AttachNetwork(context.Context, domain.Machine, domain.MachineNIC, domain.NICAttachment) (domain.RuntimeNIC, error)
 }
 
+// NetworkAttachmentObservation reports the independently observable QEMU
+// effects for one VM-owned managed NIC identity.
+type NetworkAttachmentObservation struct {
+	DevicePresent bool
+	NetdevID      string
+}
+
+// NetworkAttachmentObserver inspects one managed NIC without changing it.
+type NetworkAttachmentObserver interface {
+	ObserveNetworkAttachment(context.Context, domain.Machine, domain.RuntimeNIC) (NetworkAttachmentObservation, error)
+}
+
+// NetworkAttachmentCleaner removes an unreferenced netdev-only QEMU effect.
+// Callers must first prove that the corresponding frontend device is absent.
+type NetworkAttachmentCleaner interface {
+	RemoveNetworkAttachmentBackend(context.Context, domain.Machine, domain.RuntimeNIC) error
+}
+
 type ConsoleOpener interface {
 	OpenConsole(domain.Machine) (io.ReadCloser, error)
+}
+
+// ConsoleConnector opens a live, bidirectional machine serial console.
+type ConsoleConnector interface {
+	ConnectConsole(context.Context, domain.Machine) (io.ReadWriteCloser, error)
 }

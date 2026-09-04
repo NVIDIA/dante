@@ -90,6 +90,12 @@ machine-a-tron installer performs the fleet-specific capacity check; for
 example, 10 hosts with two DPUs per host require at least 30 allocatable
 addresses in each lab CIDR.
 
+The canonical VM-backed NICo workspace overrides these generic defaults with
+`lab_admin_cidr: 192.168.49.0/24` and `lab_oob_cidr: 192.168.50.0/24`, while
+placing MetalLB on `192.168.176.0/24`. This must happen before Core's first
+deployment because NICo bootstraps configuration-defined NetworkSegments only
+when it initializes the site database.
+
 ## Output
 
 The result records the generated source path, site, MetalLB ranges, lab admin

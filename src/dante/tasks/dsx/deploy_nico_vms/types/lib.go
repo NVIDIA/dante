@@ -4,31 +4,51 @@
 package deploy_nico_vms
 
 type Config struct {
-	Skip                 *bool  `yaml:"skip" default:"false" helptext:"If true, skip NICo managed-host VM deployment"`
-	WorkingDirectory     string `yaml:"working_directory" path:"true" helptext:"Absolute remote NICo VM working directory; may come from install-nico-vm-prereqs"`
-	InfraControllerPath  string `yaml:"infra_controller_path" path:"true" helptext:"Remote unified infra-controller checkout used for BMC, ARM64 Scout, agent, DHCP, iPXE, and PXE artifact builds"`
-	KubeconfigPath       string `yaml:"kubeconfig_path" path:"true" helptext:"Remote kubeconfig for the single-node NICo MicroK8s cluster"`
-	KubectlPath          string `yaml:"kubectl_path" path:"true" default:"/snap/microk8s/current/kubectl" helptext:"Remote kubectl executable used for Multus attachment and NICo readiness"`
-	BMCImage             string `yaml:"bmc_image" helptext:"BMC mock image consumed by the VM stack; the embedded builder default is used when empty"`
-	DPUAgentImage        string `yaml:"dpu_agent_image" helptext:"ARM64 NICo DPU agent image consumed by DPU VMs; the embedded builder default is used when empty"`
-	DHCPServerImage      string `yaml:"dhcp_server_image" helptext:"ARM64 NICo DHCP server image consumed by DPU VMs; the embedded builder default is used when empty"`
-	PXEArtifactImage     string `yaml:"pxe_artifact_image" helptext:"PXE artifact image injected into nico-pxe; the embedded builder default is used when empty"`
-	PXEBuilderBaseImage  string `yaml:"pxe_builder_base_image" helptext:"Base image used to prepare the native-architecture PXE build container"`
-	PXEArtifactBaseImage string `yaml:"pxe_artifact_base_image" helptext:"Base image used for the generated native-architecture PXE artifact image; defaults to the canonical nico image published by build-nico-images, using loopback when DANTE deployed the registry on the build host"`
-	CoreImage            string `yaml:"core_image" helptext:"NICo Core image copied into the DPU agent image"`
-	RuntimeImage         string `yaml:"runtime_image" helptext:"Runtime base image for the DPU agent image"`
-	SudoPassword         string `yaml:"sudo_password" envalias:"NICO_VM_SUDO_PASSWORD" secret:"true" helptext:"Optional sudo password for Multus and host bridge operations; defaults to ssh.password"`
+	Skip                  *bool  `yaml:"skip" default:"false" helptext:"If true, skip NICo managed-host VM deployment"`
+	WorkingDirectory      string `yaml:"working_directory" path:"true" helptext:"Absolute remote NICo VM working directory; may come from install-nico-vm-prereqs"`
+	InfraControllerPath   string `yaml:"infra_controller_path" path:"true" helptext:"Remote unified infra-controller checkout used for BMC, ARM64 Scout, agent, DHCP, iPXE, and PXE artifact builds"`
+	KubeconfigPath        string `yaml:"kubeconfig_path" path:"true" helptext:"Remote kubeconfig for the single-node NICo MicroK8s cluster"`
+	KubectlPath           string `yaml:"kubectl_path" path:"true" default:"/snap/microk8s/current/kubectl" helptext:"Remote kubectl executable used for Multus attachment and NICo readiness"`
+	BMCImage              string `yaml:"bmc_image" helptext:"BMC mock image consumed by the VM stack; the embedded builder default is used when empty"`
+	DPUAgentImage         string `yaml:"dpu_agent_image" helptext:"ARM64 NICo DPU agent image consumed by DPU VMs; the embedded builder default is used when empty"`
+	DHCPServerImage       string `yaml:"dhcp_server_image" helptext:"ARM64 NICo DHCP server image consumed by DPU VMs; the embedded builder default is used when empty"`
+	PXEArtifactImage      string `yaml:"pxe_artifact_image" helptext:"PXE artifact image injected into nico-pxe; the embedded builder default is used when empty"`
+	PXEBuilderBaseImage   string `yaml:"pxe_builder_base_image" helptext:"Base image used to prepare the native-architecture PXE build container"`
+	PXEArtifactBaseImage  string `yaml:"pxe_artifact_base_image" helptext:"Base image used for the generated native-architecture PXE artifact image; defaults to the canonical nico image published by build-nico-images, using loopback when DANTE deployed the registry on the build host"`
+	CoreImage             string `yaml:"core_image" helptext:"NICo Core image copied into the DPU agent image"`
+	RuntimeImage          string `yaml:"runtime_image" helptext:"Runtime base image for the DPU agent image"`
+	Machines              int    `yaml:"machines" default:"3" helptext:"Number of managed-host groups to create; each group contains one host, one DPU, one host BMC, and one DPU BMC"`
+	ForceInject           int    `yaml:"force_inject" default:"0" helptext:"Number of leading managed-host groups to inject through the direct agent-registration path; remaining groups are reserved for full lifecycle onboarding"`
+	DPUFactoryBMCPassword string `yaml:"dpu_factory_bmc_password" envalias:"NICO_VM_DPU_FACTORY_BMC_PASSWORD" secret:"true" default:"0penBmc" helptext:"Factory root password exposed by disposable DPU BMCs and seeded as NICo's global DPU factory default"`
+	SudoPassword          string `yaml:"sudo_password" envalias:"NICO_VM_SUDO_PASSWORD" secret:"true" helptext:"Optional sudo password for Multus and host bridge operations; defaults to ssh.password"`
 }
 
 type Result struct {
-	WorkingDirectory string `yaml:"working_directory"`
-	VMBinaryPath     string `yaml:"vm_binary_path"`
-	StateDirectory   string `yaml:"state_directory"`
-	AssetDirectory   string `yaml:"asset_directory"`
-	AssetSHA256      string `yaml:"asset_sha256"`
-	ToolDirectory    string `yaml:"tool_directory"`
-	ToolSHA256       string `yaml:"tool_sha256"`
-	StackPath        string `yaml:"stack_path"`
-	VMCount          int    `yaml:"vm_count"`
-	MultusAttached   bool   `yaml:"multus_attached"`
+	WorkingDirectory string                `yaml:"working_directory"`
+	VMBinaryPath     string                `yaml:"vm_binary_path"`
+	StateDirectory   string                `yaml:"state_directory"`
+	AssetDirectory   string                `yaml:"asset_directory"`
+	AssetSHA256      string                `yaml:"asset_sha256"`
+	ToolDirectory    string                `yaml:"tool_directory"`
+	ToolSHA256       string                `yaml:"tool_sha256"`
+	StackPath        string                `yaml:"stack_path"`
+	VMCount          int                   `yaml:"vm_count"`
+	MachineCount     int                   `yaml:"machine_count"`
+	ForceInjected    int                   `yaml:"force_injected"`
+	MultusAttached   bool                  `yaml:"multus_attached"`
+	ManagedHosts     []ManagedHostTopology `yaml:"managed_hosts"`
+}
+
+// ManagedHostTopology is the task-facing, dependency-free VM identity record.
+type ManagedHostTopology struct {
+	Number               int    `yaml:"number" json:"number"`
+	HostName             string `yaml:"host_name" json:"host_name"`
+	DPUName              string `yaml:"dpu_name" json:"dpu_name"`
+	HostBMCName          string `yaml:"host_bmc_name" json:"host_bmc_name"`
+	BMCMACAddress        string `yaml:"bmc_mac_address" json:"bmc_mac_address"`
+	DPUBMCMACAddress     string `yaml:"dpu_bmc_mac_address" json:"dpu_bmc_mac_address"`
+	DPUFactoryMACAddress string `yaml:"dpu_factory_mac_address" json:"dpu_factory_mac_address"`
+	ChassisSerial        string `yaml:"chassis_serial" json:"chassis_serial"`
+	DPUSerial            string `yaml:"dpu_serial" json:"dpu_serial"`
+	ForceInjected        bool   `yaml:"force_injected" json:"force_injected"`
 }

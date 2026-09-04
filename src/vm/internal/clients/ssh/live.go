@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/nvidia/dante/src/vm/internal/action"
 )
 
 const maximumCapturedOutput = 4096
@@ -35,7 +37,7 @@ type processRunner interface {
 type execRunner struct{}
 
 func (execRunner) Run(ctx context.Context, spec processSpec) (processResult, error) {
-	command := exec.CommandContext(ctx, spec.executable, spec.arguments...)
+	command := exec.CommandContext(ctx, spec.executable, spec.arguments...) // #nosec G204 -- the client constructs a fixed ssh executable and argv without a shell
 	command.Stdin, command.Stdout, command.Stderr = spec.stdin, spec.stdout, spec.stderr
 	err := command.Run()
 	if err == nil {
@@ -61,9 +63,11 @@ func NewLive(stdin io.Reader, stdout, stderr io.Writer) *Live {
 }
 
 func (c *Live) Open(ctx context.Context, request SessionRequest) error {
-	result, err := c.processRunner().Run(ctx, processSpec{
-		executable: "ssh", arguments: buildArguments(request, false, len(request.Command) == 0),
-		stdin: c.stdin, stdout: c.stdout, stderr: c.stderr,
+	result, err := action.DoValue(ctx, "open guest SSH session", func() (processResult, error) {
+		return c.processRunner().Run(ctx, processSpec{
+			executable: "ssh", arguments: buildArguments(request, false, len(request.Command) == 0),
+			stdin: c.stdin, stdout: c.stdout, stderr: c.stderr,
+		})
 	})
 	if err == nil {
 		return nil
@@ -76,9 +80,11 @@ func (c *Live) Open(ctx context.Context, request SessionRequest) error {
 
 func (c *Live) Run(ctx context.Context, request SessionRequest) (Result, error) {
 	var stdout, stderr cappedBuffer
-	process, err := c.processRunner().Run(ctx, processSpec{
-		executable: "ssh", arguments: buildArguments(request, true, false),
-		stdout: &stdout, stderr: &stderr,
+	process, err := action.DoValue(ctx, "run guest SSH command", func() (processResult, error) {
+		return c.processRunner().Run(ctx, processSpec{
+			executable: "ssh", arguments: buildArguments(request, true, false),
+			stdout: &stdout, stderr: &stderr,
+		})
 	})
 	result := Result{ExitCode: process.exitCode, Stdout: stdout.String(), Stderr: stderr.String()}
 	if err == nil || process.exited {

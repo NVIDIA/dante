@@ -13,7 +13,7 @@ import (
 
 const (
 	TaskName    = "destroy-nico-vms"
-	Description = "Stops workspace-owned DPU image builds, detaches NICo Multus networks, removes exported VM bridges, destroys the NICo managed-host VM stack, removes its user daemon, restores owned lingering, and optionally deletes its DANTE workspace"
+	Description = "Removes task-created Expected Machines, stops workspace-owned DPU image builds, detaches NICo Multus networks, removes exported VM bridges, destroys the managed-host VM stack, removes its user daemon, restores owned lingering, and optionally deletes its DANTE workspace"
 )
 
 type Task struct {
@@ -37,6 +37,13 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	defer closeSSH()
+	removedExpectedMachines, err := t.cleanupExpectedMachines(sshClient, r)
+	if err != nil {
+		return r, err
+	}
+	if len(removedExpectedMachines) > 0 {
+		log.Notice("Removed DANTE-owned NICo Expected Machines", "count", len(removedExpectedMachines))
+	}
 	sudoPassword := t.conf.SudoPassword
 	if sudoPassword == "" {
 		sudoPassword = t.workflowConf.SSH.Password
@@ -53,6 +60,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		WorkingDirectory: result.WorkingDirectory, StackRemoved: result.StackRemoved,
 		NetworksDetached: result.NetworksDetached, MultusRemoved: result.MultusRemoved,
 		DaemonRemoved: result.DaemonRemoved, WorkspaceRemoved: result.WorkspaceRemoved,
+		ExpectedMachinesRemoved: len(removedExpectedMachines), RemovedExpectedMachineIDs: removedExpectedMachines,
 	}
 	return r, nil
 }

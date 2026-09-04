@@ -27,19 +27,22 @@ type InstallResult struct {
 }
 
 type DeployRequest struct {
-	WorkingDirectory     string
-	InfraControllerPath  string
-	KubeconfigPath       string
-	KubectlPath          string
-	BMCImage             string
-	DPUAgentImage        string
-	DHCPServerImage      string
-	PXEArtifactImage     string
-	PXEBuilderBaseImage  string
-	PXEArtifactBaseImage string
-	CoreImage            string
-	RuntimeImage         string
-	SudoPassword         string
+	WorkingDirectory      string
+	InfraControllerPath   string
+	KubeconfigPath        string
+	KubectlPath           string
+	BMCImage              string
+	DPUAgentImage         string
+	DHCPServerImage       string
+	PXEArtifactImage      string
+	PXEBuilderBaseImage   string
+	PXEArtifactBaseImage  string
+	CoreImage             string
+	RuntimeImage          string
+	Machines              int
+	ForceInject           int
+	DPUFactoryBMCPassword string
+	SudoPassword          string
 }
 
 type DeployResult struct {
@@ -52,7 +55,78 @@ type DeployResult struct {
 	ToolSHA256       string
 	StackPath        string
 	VMCount          int
+	MachineCount     int
+	ForceInjected    int
 	MultusAttached   bool
+	ManagedHosts     []ManagedHostTopology
+}
+
+// VerifyRequest checks the VM lab after any required direct Machine discovery
+// calls have completed.
+type VerifyRequest struct {
+	WorkingDirectory string
+	KubeconfigPath   string
+	KubectlPath      string
+	BMCImage         string
+	Machines         int
+	ForceInject      int
+}
+
+// ManagedHostTopology is the deterministic identity presented by one NICo VM
+// host, its host BMC, and its paired DPU.
+type ManagedHostTopology struct {
+	Number               int    `yaml:"number" json:"number"`
+	HostName             string `yaml:"host_name" json:"host_name"`
+	DPUName              string `yaml:"dpu_name" json:"dpu_name"`
+	HostBMCName          string `yaml:"host_bmc_name" json:"host_bmc_name"`
+	BMCMACAddress        string `yaml:"bmc_mac_address" json:"bmc_mac_address"`
+	DPUBMCMACAddress     string `yaml:"dpu_bmc_mac_address" json:"dpu_bmc_mac_address"`
+	DPUFactoryMACAddress string `yaml:"dpu_factory_mac_address" json:"dpu_factory_mac_address"`
+	ChassisSerial        string `yaml:"chassis_serial" json:"chassis_serial"`
+	DPUSerial            string `yaml:"dpu_serial" json:"dpu_serial"`
+	ForceInjected        bool   `yaml:"force_injected" json:"force_injected"`
+}
+
+// RearmDPUsRequest recreates selected blank DPU guests for their one-shot PXE flow.
+type RearmDPUsRequest struct {
+	WorkingDirectory string
+	DPUNumbers       []int
+	BMCImage         string
+	DPUAgentImage    string
+	DHCPServerImage  string
+}
+
+// DPUAgentObservation is one non-blocking observation of a DPU guest.
+type DPUAgentObservation struct {
+	Number    int    `yaml:"number" json:"number"`
+	Name      string `yaml:"name" json:"name"`
+	MachineID string `yaml:"machine_id" json:"machine_id"`
+	Ready     bool   `yaml:"ready" json:"ready"`
+}
+
+// DPUDiscoveryRequest waits for selected DPU guests to obtain their NICo
+// Machine interface identities from PXE cloud-init data.
+type DPUDiscoveryRequest struct {
+	WorkingDirectory string
+	DPUNumbers       []int
+	TimeoutSeconds   int
+}
+
+// DPUDiscoveryObservation is the direct-discovery identity exposed by one DPU
+// before its agent has received a Machine certificate.
+type DPUDiscoveryObservation struct {
+	Number             int    `yaml:"number" json:"number"`
+	Name               string `yaml:"name" json:"name"`
+	MachineInterfaceID string `yaml:"machine_interface_id" json:"machine_interface_id"`
+	Ready              bool   `yaml:"ready" json:"ready"`
+}
+
+// HostBootObservation is one non-blocking observation of a host guest.
+type HostBootObservation struct {
+	Number int    `yaml:"number" json:"number"`
+	Name   string `yaml:"name" json:"name"`
+	BootID string `yaml:"boot_id" json:"boot_id"`
+	Ready  bool   `yaml:"ready" json:"ready"`
 }
 
 type DestroyRequest struct {

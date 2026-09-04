@@ -1,0 +1,184 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package nico
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"testing"
+
+	"gotest.tools/v3/assert"
+)
+
+func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
+	seen := map[string]int{}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen[r.Method+" "+r.URL.Path]++
+		if r.URL.Path == "/token" {
+			assert.Equal(t, r.FormValue("client_secret"), "server-secret")
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"access_token": "private-token"})
+			return
+		}
+		assert.Equal(t, r.Header.Get("Authorization"), "Bearer private-token")
+		root := "/v2/org/test-org/nico"
+		switch r.Method + " " + r.URL.Path {
+		case http.MethodGet + " " + root + "/service-account/current":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"clientId": "ncx-service"})
+		case http.MethodGet + " " + root + "/infrastructure-provider/current":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "provider-1"})
+		case http.MethodGet + " " + root + "/site":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "site-1", "name": "nico-local-dns-lab"}})
+		case http.MethodGet + " " + root + "/expected-machine":
+			assert.Equal(t, r.URL.Query().Get("siteId"), "site-1")
+			if seen[r.Method+" "+r.URL.Path] == 1 {
+				writeLifecycleJSON(t, w, http.StatusOK, []any{})
+			} else {
+				writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "expected-1", "siteId": "site-1"}})
+			}
+		case http.MethodPost + " " + root + "/expected-machine":
+			writeLifecycleJSON(t, w, http.StatusCreated, map[string]any{
+				"id": "expected-1", "name": "nico-local-host-1", "siteId": "site-1",
+				"bmcMacAddress": "02:00:00:01:00:04", "chassisSerialNumber": "020000010004",
+				"fallbackDPUSerialNumbers": []string{"MT020000010003"},
+			})
+		case http.MethodGet + " " + root + "/expected-machine/expected-1":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "expected-1", "machineId": "machine-1"})
+		case http.MethodDelete + " " + root + "/expected-machine/expected-1":
+			w.WriteHeader(http.StatusNoContent)
+		case http.MethodGet + " " + root + "/machine":
+			assert.Equal(t, r.URL.Query().Get("includeMetadata"), "true")
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{
+				"id": "machine-1", "siteId": "site-1", "serialNumber": "020000010004", "status": "Ready",
+				"metadata": map[string]any{"dmiData": map[string]any{"chassisSerial": "020000010004"}, "bmcInfo": map[string]any{"mac": "02:00:00:01:00:04"}},
+			}})
+		case http.MethodGet + " " + root + "/machine/machine-1":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "machine-1", "status": "Ready"})
+		case http.MethodPatch + " " + root + "/machine/machine-1/power":
+			writeLifecycleJSON(t, w, http.StatusAccepted, map[string]any{"message": "accepted"})
+		case http.MethodPost + " " + root + "/machine/machine-1/validation/run":
+			writeLifecycleJSON(t, w, http.StatusAccepted, map[string]any{"validationID": "validation-1", "machineID": "machine-1", "status": map[string]any{"state": "Started"}})
+		case http.MethodGet + " " + root + "/machine/machine-1/validation/run":
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"validationID": "validation-1", "machineID": "machine-1", "status": map[string]any{"state": "Success", "total": 1, "completed": 1}}})
+		case http.MethodGet + " " + root + "/task/task-1":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "task-1", "status": "Succeeded"})
+		case http.MethodGet + " " + root + "/task/run/run-1":
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "run-1", "status": "Completed"})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	session, operations, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).OpenMachineFlow(context.Background(), validMachineFlowRequest([]byte(dryRunOpenAPIContract)))
+	assert.NilError(t, err)
+	assert.Equal(t, len(operations), 4)
+	site, _, err := session.FindSite(context.Background(), "nico-local-dns-lab")
+	assert.NilError(t, err)
+	spec := expectedMachineTestSpec(site.ID)
+	expected, created, _, err := session.EnsureExpectedMachine(context.Background(), spec)
+	assert.NilError(t, err)
+	assert.Assert(t, created)
+	assert.Equal(t, expected.ID, "expected-1")
+	expected, _, err = session.GetExpectedMachine(context.Background(), expected.ID)
+	assert.NilError(t, err)
+	assert.Equal(t, expected.MachineID, "machine-1")
+	listed, _, err := session.ListExpectedMachines(context.Background(), site.ID)
+	assert.NilError(t, err)
+	assert.Equal(t, len(listed), 1)
+	assert.Equal(t, listed[0].ID, "expected-1")
+	machine, _, err := session.GetMachine(context.Background(), expected.MachineID)
+	assert.NilError(t, err)
+	assert.Equal(t, machine.Status, "Ready")
+	machines, _, err := session.ListMachines(context.Background())
+	assert.NilError(t, err)
+	assert.Equal(t, len(machines), 1)
+	assert.Equal(t, machines[0].Metadata.BMCInfo.MACAddress, "02:00:00:01:00:04")
+	_, err = session.PowerMachine(context.Background(), expected.MachineID, "ForceRestart", false)
+	assert.NilError(t, err)
+	validation, _, err := session.StartMachineValidation(context.Background(), expected.MachineID)
+	assert.NilError(t, err)
+	assert.Equal(t, validation.ValidationID, "validation-1")
+	runs, _, err := session.ListMachineValidationRuns(context.Background(), expected.MachineID)
+	assert.NilError(t, err)
+	assert.Equal(t, runs[0].Status.State, "Success")
+	task, _, err := session.GetTask(context.Background(), site.ID, "task-1")
+	assert.NilError(t, err)
+	assert.Equal(t, task.Status, "Succeeded")
+	taskRun, _, err := session.GetTaskRun(context.Background(), site.ID, "run-1")
+	assert.NilError(t, err)
+	assert.Equal(t, taskRun.Status, "Completed")
+	_, err = session.DeleteExpectedMachine(context.Background(), expected.ID)
+	assert.NilError(t, err)
+	assert.Equal(t, seen[http.MethodPatch+" /v2/org/test-org/nico/machine/machine-1/power"], 1)
+	assert.Equal(t, seen[http.MethodPost+" /v2/org/test-org/nico/machine/machine-1/validation/run"], 1)
+}
+
+func TestMachineFlowReadErrorsAreRetryableButMutationsAreNot(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"access_token": "token"})
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/service-account/current") {
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"clientId": "ncx-service"})
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/infrastructure-provider/current") {
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "provider-1"})
+			return
+		}
+		http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+	})
+	session, _, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).OpenMachineFlow(context.Background(), validMachineFlowRequest([]byte(dryRunOpenAPIContract)))
+	assert.NilError(t, err)
+	_, _, readErr := session.GetMachine(context.Background(), "machine-1")
+	assert.Assert(t, IsRetryableMachineFlowReadError(readErr))
+	_, mutationErr := session.PowerMachine(context.Background(), "machine-1", "ForceRestart", false)
+	assert.Assert(t, !IsRetryableMachineFlowReadError(mutationErr))
+}
+
+func TestMachineFlowContractMergesCanonicalParameterRoutes(t *testing.T) {
+	spec := strings.ReplaceAll(dryRunOpenAPIContract,
+		"/v2/org/{org}/nico/expected-machine/{expectedMachineId}: {get: {}, delete: {}}",
+		"/v2/org/{org}/nico/expected-machine/{id}: {get: {}}\n  /v2/org/{organization}/nico/expected-machine/{expectedMachineId}: {delete: {}}")
+	operation, err := validateMachineFlowOpenAPIContract(LifecycleRequest{OpenAPISpec: []byte(spec), OpenAPISource: "spec.yaml"})
+	assert.NilError(t, err)
+	assert.Assert(t, operation.Passed)
+}
+
+func TestMachineFlowContractRejectsMissingMutation(t *testing.T) {
+	spec := strings.Replace(dryRunOpenAPIContract, "  /v2/org/{org}/nico/machine/{machineId}/power: {patch: {}}\n", "", 1)
+	operation, err := validateMachineFlowOpenAPIContract(LifecycleRequest{OpenAPISpec: []byte(spec), OpenAPISource: "spec.yaml"})
+	assert.ErrorContains(t, err, "PATCH /v2/org/{org}/nico/machine/{machineId}/power")
+	assert.Assert(t, !operation.Passed)
+}
+
+func TestMachineFlowOperationsRejectEmptyResourceIDs(t *testing.T) {
+	session := &MachineFlowSession{dryRun: true}
+	if _, err := session.DeleteExpectedMachine(context.Background(), ""); err == nil {
+		t.Fatal("DeleteExpectedMachine accepted an empty id")
+	}
+	if _, _, err := session.GetMachine(context.Background(), ""); err == nil {
+		t.Fatal("GetMachine accepted an empty id")
+	}
+	if _, _, err := session.StartMachineValidation(context.Background(), ""); err == nil {
+		t.Fatal("StartMachineValidation accepted an empty id")
+	}
+}
+
+func validMachineFlowRequest(spec []byte) MachineFlowRequest {
+	return MachineFlowRequest{
+		BaseURL: "http://nico.test", TokenURL: "http://nico.test/token",
+		ClientID: "dante", ClientSecret: "server-secret", Organization: "test-org",
+		OpenAPISpec: spec, OpenAPISource: "spec.yaml",
+	}
+}
+
+func expectedMachineTestSpec(siteID string) ExpectedMachineSpec {
+	return ExpectedMachineSpec{
+		Name: "nico-local-host-1", SiteID: siteID, BMCMACAddress: "02:00:00:01:00:04",
+		DefaultBMCUsername: "root", DefaultBMCPassword: "factory_password",
+		ChassisSerialNumber: "020000010004", FallbackDPUSerialNumbers: []string{"MT020000010003"},
+	}
+}

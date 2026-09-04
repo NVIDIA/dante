@@ -15,8 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
+	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
 	"golang.org/x/sys/unix"
 )
 
@@ -44,10 +46,14 @@ type PairingService struct {
 	ObserveTimeout   time.Duration
 }
 
-func NewService(store Store, runtime Runtime) PairingService {
+func NewService(store Store, runtime Runtime, configs ...vmdconfig.VMDConfig) PairingService {
+	config := vmdconfig.Default()
+	if len(configs) > 0 && configs[0] != (vmdconfig.VMDConfig{}) {
+		config = configs[0]
+	}
 	return PairingService{
 		Store: store, Runtime: runtime,
-		ReconcileTimeout: defaultPairReconcileTimeout, ObserveTimeout: defaultPairObserveTimeout,
+		ReconcileTimeout: config.ReconciliationTimeout, ObserveTimeout: config.RuntimeObservationTimeout,
 	}
 }
 
@@ -79,7 +85,7 @@ func (s PairingService) Accept(ctx context.Context, network domain.Network, offe
 	return s.executeAccept(ctx, change)
 }
 
-func (s PairingService) materializePair(pair domain.NetworkPair) (domain.NetworkPair, error) {
+func (s PairingService) materializePair(ctx context.Context, pair domain.NetworkPair) (domain.NetworkPair, error) {
 	keys := s.Keys
 	if keys == nil {
 		keys = X25519KeyGenerator{}
@@ -88,8 +94,16 @@ func (s PairingService) materializePair(pair domain.NetworkPair) (domain.Network
 	if err != nil {
 		return domain.NetworkPair{}, err
 	}
-	keyPath, err := writePrivateKey(s.Store.Dir(), pair.ID, keyPair.Private)
+	keyPath, err := action.DoValue(ctx, "write network pair private key", func() (string, error) {
+		return writePrivateKey(ctx, s.Store.Dir(), pair.ID, keyPair.Private)
+	})
 	if err != nil {
+		if keyPath != "" {
+			cleanupErr := action.Do(context.WithoutCancel(ctx), "remove unacknowledged network pair private key", func() error {
+				return removePrivateKey(s.Store.Dir(), pair.ID, keyPath)
+			})
+			err = diagnostic.WithRelated(err, cleanupErr)
+		}
 		return domain.NetworkPair{}, err
 	}
 	now := s.now()
@@ -100,8 +114,11 @@ func (s PairingService) materializePair(pair domain.NetworkPair) (domain.Network
 	return pair, nil
 }
 
-func (s PairingService) cleanupUnregisteredPair(pair domain.NetworkPair, cause error) error {
-	if cleanupErr := removePrivateKey(s.Store.Dir(), pair.ID, pair.PrivateKeyPath); cleanupErr != nil {
+func (s PairingService) cleanupUnregisteredPair(ctx context.Context, pair domain.NetworkPair, cause error) error {
+	cleanupErr := action.Do(context.WithoutCancel(ctx), "remove unregistered network pair private key", func() error {
+		return removePrivateKey(s.Store.Dir(), pair.ID, pair.PrivateKeyPath)
+	})
+	if cleanupErr != nil {
 		return pairRegistrationCompensationError(pair.ID, cause, cleanupErr)
 	}
 	return cause
@@ -127,7 +144,9 @@ func (s PairingService) cancel(ctx context.Context, pair domain.NetworkPair) err
 	if pair.ExchangeState != domain.PairOfferPending {
 		return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "configured network pair cannot be cancelled", Fields: []diagnostic.Field{{Label: "pair", Value: pair.ID}, {Label: "exchange state", Value: string(pair.ExchangeState)}}, Hint: "use 'sudo vm network pair remove <pair>' to remove a configured pair"}
 	}
-	if err := removePrivateKey(s.Store.Dir(), pair.ID, pair.PrivateKeyPath); err != nil {
+	if err := action.Do(ctx, "remove canceled network pair private key", func() error {
+		return removePrivateKey(s.Store.Dir(), pair.ID, pair.PrivateKeyPath)
+	}); err != nil {
 		return err
 	}
 	return s.Store.RemoveNetworkPair(ctx, pair.ID)
@@ -142,7 +161,9 @@ func (s PairingService) Remove(ctx context.Context, pair domain.NetworkPair) err
 }
 
 func (s PairingService) remove(ctx context.Context, pair domain.NetworkPair) error {
-	if err := removePrivateKey(s.Store.Dir(), pair.ID, pair.PrivateKeyPath); err != nil {
+	if err := action.Do(ctx, "remove network pair private key", func() error {
+		return removePrivateKey(s.Store.Dir(), pair.ID, pair.PrivateKeyPath)
+	}); err != nil {
 		return err
 	}
 	return s.Store.RemoveNetworkPair(ctx, pair.ID)
@@ -237,7 +258,7 @@ func interfaceName(pairID string) string {
 	return "vmp" + strings.ReplaceAll(pairID, "-", "")[:8]
 }
 
-func writePrivateKey(stateDir, pairID, key string) (string, error) {
+func writePrivateKey(ctx context.Context, stateDir, pairID, key string) (string, error) {
 	if stateDir == "" {
 		return "", errors.New("state directory is empty")
 	}
@@ -250,7 +271,7 @@ func writePrivateKey(stateDir, pairID, key string) (string, error) {
 		return "", fmt.Errorf("create pair key directory: %w", err)
 	}
 	path := filepath.Join(directory, "private.key")
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- path is fixed beneath the secured pair state directory
 	if err != nil {
 		return "", fmt.Errorf("create pair private key: %w", err)
 	}
@@ -266,10 +287,16 @@ func writePrivateKey(stateDir, pairID, key string) (string, error) {
 	}
 	if err != nil {
 		primary := fmt.Errorf("write pair private key: %w", err)
-		return "", diagnostic.WithRelated(primary, removePrivateKey(stateDir, pairID, path))
+		cleanupErr := action.Do(context.WithoutCancel(ctx), "remove incomplete network pair private key", func() error {
+			return removePrivateKey(stateDir, pairID, path)
+		})
+		return "", diagnostic.WithRelated(primary, cleanupErr)
 	}
 	if err := restoreArtifactOwner(pairRoot, directory, path); err != nil {
-		return "", diagnostic.WithRelated(err, removePrivateKey(stateDir, pairID, path))
+		cleanupErr := action.Do(context.WithoutCancel(ctx), "remove incomplete network pair private key", func() error {
+			return removePrivateKey(stateDir, pairID, path)
+		})
+		return "", diagnostic.WithRelated(err, cleanupErr)
 	}
 	return path, nil
 }
@@ -285,7 +312,7 @@ func secureDirectory(path string) error {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("refuse non-directory pair state path %s", path)
 	}
-	return os.Chmod(path, 0o700)
+	return os.Chmod(path, 0o700) // #nosec G302 -- directories require execute permission and 0700 is owner-only
 }
 
 func restoreArtifactOwner(paths ...string) error {

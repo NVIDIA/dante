@@ -82,11 +82,18 @@ tasks:
     delete_namespace: true
     wait_timeout_seconds: 300
 
+  deregister-nico-machines:
+    run_when: always
+    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+    site_name: dsx-nico-lab
+    deregister_all: true
+
   destroy-nico-vms:
     run_when: always
     working_directory: /home/dante-ci/nico/vm
     kubeconfig_path: /home/dante-ci/.kube/config
     kubectl_path: /snap/microk8s/current/kubectl
+    cleanup_expected_machines: false
 
   checkout-nico-source:
     repository: https://github.com/NVIDIA/infra-controller.git
@@ -146,8 +153,10 @@ tasks:
     output_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
     replace_existing: true
     site_name: dsx-nico-lab
-    metallb_internal_range: 192.168.49.200-192.168.49.220
-    metallb_external_range: 192.168.49.221-192.168.49.230
+    metallb_internal_range: 192.168.176.200-192.168.176.220
+    metallb_external_range: 192.168.176.221-192.168.176.230
+    lab_admin_cidr: 192.168.49.0/24
+    lab_oob_cidr: 192.168.50.0/24
     schedulable_nodes: 1
     postgres_replicas: 1
     vault_replicas: 1
@@ -210,6 +219,7 @@ tasks:
     source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
     prepare_dependencies: true
     site_name: dsx-nico-lab
+    organization: test-org
     flow_enabled: true
     values:
       global.image.repository: nico-host.invalid:5000/nico
@@ -225,6 +235,16 @@ tasks:
     infra_controller_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
     kubeconfig_path: /home/dante-ci/.kube/config
     kubectl_path: /snap/microk8s/current/kubectl
+    machines: 3
+    force_inject: 1
+
+  exercise-nico-machine-flow:
+    working_directory: /home/dante-ci/nico/vm
+    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+    site_name: dsx-nico-lab
+    register_only: false
+    max_retries: 1
+    min_successes: 1
 
   nico-add-machine-a-tron-instance:
     # Deploy a persistent simulator fleet after every NICo service is ready.
@@ -286,7 +306,7 @@ tasks:
     retry_duration: 30s
     api_validation_mode: lifecycle
     environment_type: simulator
-    expected_machine_count: 10
+    expected_machine_count: 13
 
   destroy-nico-site-agent:
     run_when: always
@@ -409,12 +429,14 @@ workflows:
     - deploy-nico-site-agent
     - install-nico-vm-prereqs
     - deploy-nico-vms
+    - exercise-nico-machine-flow
     - nico-add-machine-a-tron-instance
     - populate-mock-aifactory-data
     - diagnose-nico
     - validate-nico
     - destroy-nico-openapi
     - destroy-nico-machine-a-tron
+    - deregister-nico-machines
     - destroy-nico-vms
     - destroy-nico-site-agent
     - destroy-nico-flow

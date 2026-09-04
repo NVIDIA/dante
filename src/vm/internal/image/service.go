@@ -14,11 +14,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
+	"github.com/nvidia/dante/src/vm/internal/clients/qemuimg"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 	"github.com/nvidia/dante/src/vm/internal/identifier"
 	"github.com/nvidia/dante/src/vm/internal/identity"
 	"github.com/nvidia/dante/src/vm/internal/lifecycle"
+	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
+	"golang.org/x/sync/errgroup"
 )
 
 var (
@@ -26,14 +30,20 @@ var (
 	ErrImageChanged = errors.New("image catalog changed during operation")
 )
 
+const parallelImageValidationJobs = 4
+
 type Store interface {
 	Dir() string
 	CheckImageBuild(context.Context, string) error
 	PublishImage(context.Context, domain.Image) (domain.Image, error)
+	PublishImageArtifact(context.Context, domain.Image) (domain.Image, error)
 	PublishImportedImage(context.Context, domain.Image, bool) (domain.Image, error)
 	ListImages(context.Context) ([]domain.Image, error)
+	ListImageArtifacts(context.Context) ([]domain.Image, error)
 	ResolveImage(context.Context, string) (domain.Image, error)
-	VerifyImage(domain.Image) error
+	ResolveImageChain(context.Context, domain.Image) ([]domain.Image, error)
+	VerifyImageContext(context.Context, domain.Image) error
+	PruneImageArtifacts(context.Context) ([]domain.Image, error)
 	InspectImageRemoval(context.Context, string) ([]domain.Image, []identifier.Candidate, error)
 	RemoveImageIf(context.Context, string, func([]domain.Image, []identifier.Candidate) error) ([]domain.Image, error)
 	InspectImagePrune(context.Context) ([]domain.Image, error)
@@ -41,7 +51,13 @@ type Store interface {
 }
 
 type Builder interface {
-	Build(context.Context, string, map[string]string) (domain.Image, error)
+	Build(context.Context, string, map[string]string, *domain.Image) (domain.Image, error)
+}
+
+// RecipeInspector is optional so alternate builders can remain recipe-agnostic.
+// The Packer builder implements it to expose metadata owned by Image.pkr.hcl.
+type RecipeInspector interface {
+	Inspect(context.Context, string) (domain.ImageRecipe, error)
 }
 
 type MachineDestroyer interface {
@@ -52,18 +68,51 @@ type ImageService struct {
 	Store    Store
 	Machines MachineDestroyer
 	Builder  Builder
+	Disks    qemuimg.Client
 
 	MachineTimeout time.Duration
-	ensureIdentity func(string) (identity.Identity, error)
+	ensureIdentity func(context.Context, string) (identity.Identity, error)
 	newIdentifier  func() (string, error)
 	now            func() time.Time
 	remove         func(string) error
 	removeAll      func(string) error
 }
 
-func NewImageService(store Store, machines MachineDestroyer, builder Builder) ImageService {
+func verifyImageChain(ctx context.Context, store Store, chain []domain.Image) error {
+	return verifyImageChainWithJobs(ctx, store, chain, parallelImageValidationJobs)
+}
+
+func verifyImageChainWithJobs(ctx context.Context, store Store, chain []domain.Image, jobs int) error {
+	if jobs < 1 {
+		return invalidOperation("image validation concurrency must be positive")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	group, groupContext := errgroup.WithContext(ctx)
+	group.SetLimit(jobs)
+	for index := range chain {
+		layer := chain[index]
+		group.Go(func() error {
+			if err := groupContext.Err(); err != nil {
+				return nil
+			}
+			return store.VerifyImageContext(groupContext, layer)
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	return ctx.Err()
+}
+
+func NewImageService(store Store, machines MachineDestroyer, builder Builder, configs ...vmdconfig.VMDConfig) ImageService {
+	config := vmdconfig.Default()
+	if len(configs) > 0 && configs[0] != (vmdconfig.VMDConfig{}) {
+		config = configs[0]
+	}
 	return ImageService{
-		Store: store, Machines: machines, Builder: builder, MachineTimeout: 30 * time.Second,
+		Store: store, Machines: machines, Builder: builder, Disks: qemuimg.NewLive(), MachineTimeout: config.CleanupTimeout,
 		ensureIdentity: identity.Ensure, newIdentifier: identifier.New,
 		now: time.Now, remove: os.Remove, removeAll: os.RemoveAll,
 	}
@@ -129,7 +178,17 @@ func (s ImageService) Delete(ctx context.Context, request DeletionRequest) ([]do
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		// A durable removal can complete even when its acknowledgement is
+		// lost. The store preserves the resolved versions in removed, so
+		// confirm the catalog no longer resolves the target before completing
+		// artifact cleanup instead of orphaning known managed storage.
+		if len(removed) == 0 {
+			return nil, err
+		}
+		_, _, inspectErr := s.Store.InspectImageRemoval(ctx, request.Target)
+		if !errors.Is(inspectErr, identifier.ErrNotFound) {
+			return nil, diagnostic.WithRelated(err, inspectErr)
+		}
 	}
 	if err := s.removeArtifacts(ctx, removed, false); err != nil {
 		return nil, err
@@ -165,27 +224,39 @@ func (s ImageService) Prune(ctx context.Context) ([]domain.Image, error) {
 }
 
 func (s ImageService) removeArtifacts(ctx context.Context, images []domain.Image, pruned bool) error {
-	remaining, err := s.Store.ListImages(ctx)
+	artifacts, err := s.Store.PruneImageArtifacts(ctx)
+	if err != nil {
+		return err
+	}
+	remaining, err := s.Store.ListImageArtifacts(ctx)
 	if err != nil {
 		return err
 	}
 	retainedPaths := make(map[string]struct{}, len(remaining))
-	for _, image := range remaining {
-		if image.DiskPath != "" {
-			retainedPaths[image.DiskPath] = struct{}{}
-		}
+	for _, artifact := range remaining {
+		retainedPaths[artifact.DiskPath] = struct{}{}
 	}
-	removedPaths := make(map[string]struct{}, len(images))
+	metadata := make(map[string]domain.Image, len(images)*2)
 	for _, image := range images {
+		metadata[image.Hash] = image
+		metadata[image.DiskPath] = image
+	}
+	removedPaths := make(map[string]struct{}, len(artifacts))
+	for _, image := range artifacts {
 		path := image.DiskPath
 		if path == "" {
+			continue
+		}
+		if _, removed := removedPaths[path]; removed {
 			continue
 		}
 		if _, retained := retainedPaths[path]; retained {
 			continue
 		}
-		if _, removed := removedPaths[path]; removed {
-			continue
+		if catalog, found := metadata[image.Hash]; found {
+			image.ID, image.Tag, image.Version, image.CreatedAt = catalog.ID, catalog.Tag, catalog.Version, catalog.CreatedAt
+		} else if catalog, found := metadata[path]; found {
+			image.ID, image.Tag, image.Version, image.CreatedAt = catalog.ID, catalog.Tag, catalog.Version, catalog.CreatedAt
 		}
 		if image.Managed {
 			expected := filepath.Join(s.Store.Dir(), "images", strings.TrimPrefix(image.Hash, "sha256:"))
@@ -196,11 +267,16 @@ func (s ImageService) removeArtifacts(ctx context.Context, images []domain.Image
 					Hint:   "inspect the state database and image storage; no artifact was removed",
 				}
 			}
-			if err := s.removeAll(expected); err != nil {
+			if err := action.Do(ctx, "remove managed image artifact", func() error {
+				return s.removeAll(expected)
+			}); err != nil {
 				return deletedArtifactError(image, expected, pruned, err)
 			}
-		} else if err := s.remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return deletedArtifactError(image, path, pruned, err)
+		} else {
+			err := action.Do(ctx, "remove legacy image artifact", func() error { return s.remove(path) })
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return deletedArtifactError(image, path, pruned, err)
+			}
 		}
 		removedPaths[path] = struct{}{}
 	}
@@ -226,7 +302,7 @@ func imageInUseError(target string, blockers []identifier.Candidate) error {
 	return &diagnostic.Error{
 		Code: diagnostic.CodeConflict, Summary: "image cannot be deleted while machines use it",
 		Fields: []diagnostic.Field{{Label: "requested image", Value: target}, {Label: "dependent machines", Lines: lines}},
-		Hint:   fmt.Sprintf("destroy the machines first, or use 'vm image delete --force %s'", target),
+		Hint:   fmt.Sprintf("remove the machines first, or use 'vm rmi --force %s'", target),
 		Cause:  &ImageInUseError{Target: target, Machines: append([]identifier.Candidate(nil), blockers...)},
 	}
 }

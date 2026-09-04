@@ -9,6 +9,13 @@ global:
     enabled: true
     host: 0.0.0.0
     port: 8888
+    nico_ui:
+      enabled: true
+      organization: test-org
+      development_auth:
+        enabled: true
+        client_id: ncx-service
+        client_secret: ""
   reporter:
     output_mode: file
     file:
@@ -30,6 +37,22 @@ tasks:
     infra_controller_path: /home/ubuntu/nico/infra-controller
     kubeconfig_path: /home/ubuntu/.kube/config
     kubectl_path: /snap/microk8s/current/kubectl
+    machines: 3
+    force_inject: 1
+
+  exercise-nico-machine-flow:
+    working_directory: /home/ubuntu/nico/vm
+    source_path: /home/ubuntu/nico/infra-controller
+    site_name: nico-local-dns-lab
+    register_only: true
+    max_retries: 1
+    min_successes: 1
+
+  deregister-nico-machines:
+    run_when: always
+    source_path: /home/ubuntu/nico/infra-controller
+    site_name: nico-local-dns-lab
+    deregister_all: true
 
   destroy-nico-vms:
     run_when: always
@@ -37,6 +60,8 @@ tasks:
     remove_vm_dir: false
     kubeconfig_path: /home/ubuntu/.kube/config
     kubectl_path: /snap/microk8s/current/kubectl
+    source_path: /home/ubuntu/nico/infra-controller
+    cleanup_expected_machines: false
 
   uninstall-nico-vm-prereqs:
     run_when: always
@@ -51,6 +76,12 @@ workflows:
   deploy-nico-vms:
     - deploy-nico-vms
 
+  exercise-nico-machine-flow:
+    - exercise-nico-machine-flow
+
+  deregister-nico-machines:
+    - deregister-nico-machines
+
   destroy-nico-vms:
     - destroy-nico-vms
 
@@ -60,5 +91,7 @@ workflows:
   deploy-and-destroy-nico-vms:
     - install-nico-vm-prereqs
     - deploy-nico-vms
+    - exercise-nico-machine-flow
+    - deregister-nico-machines
     - destroy-nico-vms
     - uninstall-nico-vm-prereqs

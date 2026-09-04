@@ -5,7 +5,9 @@ package vmworker
 
 import (
 	"context"
+	"os"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/subprocess"
 )
@@ -13,18 +15,20 @@ import (
 const childEnvironment = "VM_DAEMON_CHILD=1"
 
 type Client interface {
-	Output(context.Context, string, string, []string) ([]byte, error)
+	Output(context.Context, string, string, []string, []string, []*os.File) ([]byte, error)
 }
 
 type Live struct{}
 
 func NewLive() *Live { return &Live{} }
 
-func (*Live) Output(ctx context.Context, executable, stateDirectory string, arguments []string) ([]byte, error) {
+func (*Live) Output(ctx context.Context, executable, stateDirectory string, arguments, environment []string, extraFiles []*os.File) ([]byte, error) {
 	workerArguments := append([]string{"--state-dir", stateDirectory}, arguments...)
-	output, err := subprocess.Output(ctx, subprocess.Spec{
-		Operation: "execute BMC power worker", Executable: executable,
-		Arguments: workerArguments, Environment: []string{childEnvironment},
+	output, err := action.DoValue(ctx, "execute BMC power worker", func() ([]byte, error) {
+		return subprocess.Output(ctx, subprocess.Spec{
+			Operation: "execute BMC power worker", Executable: executable,
+			Arguments: workerArguments, Environment: append([]string{childEnvironment}, environment...), ExtraFiles: extraFiles,
+		})
 	})
 	if err != nil {
 		return nil, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "vm worker process failed", Fields: []diagnostic.Field{{Label: "operation", Value: "BMC power"}}, Cause: err, CauseSensitive: true}

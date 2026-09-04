@@ -15,29 +15,94 @@ import (
 
 const runtimeDirectoryMode = 0o700
 
+func (c *Live) machineRuntimeRootPath(machineID string) (string, error) {
+	if c.RuntimeDir == "" {
+		return "", runtimeValidationError("$XDG_RUNTIME_DIR/vm", "XDG_RUNTIME_DIR is not set", ErrUnsafeRuntimeDirectory)
+	}
+	runtimePath := filepath.Clean(c.RuntimeDir)
+	if !filepath.IsAbs(runtimePath) {
+		return "", runtimeValidationError(runtimePath, "runtime directory path is not absolute", ErrUnsafeRuntimeDirectory)
+	}
+	if !singlePathComponent(machineID) {
+		return "", runtimeValidationError(filepath.Join(runtimePath, machineID), "machine ID is not a single path component", ErrUnsafeRuntimeDirectory)
+	}
+	return filepath.Join(runtimePath, machineID), nil
+}
+
+func (c *Live) machineRuntimePath(machineID, generation string) (string, error) {
+	machinePath, err := c.machineRuntimeRootPath(machineID)
+	if err != nil {
+		return "", err
+	}
+	if generation == "" || generation == "legacy" {
+		return machinePath, nil
+	}
+	if !singlePathComponent(generation) {
+		return "", runtimeValidationError(filepath.Join(machinePath, generation), "runtime generation is not a single path component", ErrUnsafeRuntimeDirectory)
+	}
+	return filepath.Join(machinePath, generation), nil
+}
+
+func (c *Live) plannedMachineRuntimePath(machineID, generation string) (string, error) {
+	machinePath, err := c.machineRuntimePath(machineID, generation)
+	if err != nil {
+		return "", err
+	}
+	machineRootPath, err := c.machineRuntimeRootPath(machineID)
+	if err != nil {
+		return "", err
+	}
+	runtimePath := filepath.Dir(machineRootPath)
+	parentPath := filepath.Dir(runtimePath)
+	parent, err := openRuntimeDirectoryPath(parentPath)
+	if err != nil {
+		return "", err
+	}
+	if err := validateOwnerOnlyRuntimeDirectory(parent, parentPath); err != nil {
+		return "", errors.Join(err, closePlannedRuntimeDirectory(parent, parentPath))
+	}
+	runtimeDirectory, err := openRuntimeDirectoryAt(parent, filepath.Base(runtimePath), runtimePath, false)
+	if err != nil {
+		if errors.Is(err, unix.ENOENT) {
+			return machinePath, closePlannedRuntimeDirectory(parent, parentPath)
+		}
+		return "", errors.Join(err, closePlannedRuntimeDirectory(parent, parentPath))
+	}
+	return machinePath, errors.Join(
+		closePlannedRuntimeDirectory(runtimeDirectory, runtimePath),
+		closePlannedRuntimeDirectory(parent, parentPath),
+	)
+}
+
+func closePlannedRuntimeDirectory(directory *os.File, path string) error {
+	if err := directory.Close(); err != nil {
+		return runtimeValidationError(path, "runtime directory cannot be closed", err)
+	}
+	return nil
+}
+
 // openMachineRuntimeDirectory validates the XDG runtime parent and walks the
 // QEMU runtime path one component at a time. Holding each parent descriptor
 // while opening or creating its child prevents path replacement, and
 // O_NOFOLLOW rejects symlinks at every component.
-func (c *Live) openMachineRuntimeDirectory(machineID string) (*os.File, string, error) {
-	return c.openMachineRuntimeDirectoryMode(machineID, true)
+func (c *Live) openMachineRuntimeDirectory(machineID, generation string) (*os.File, string, error) {
+	return c.openMachineRuntimeDirectoryMode(machineID, generation, true)
 }
 
-func (c *Live) openExistingMachineRuntimeDirectory(machineID string) (*os.File, string, error) {
-	return c.openMachineRuntimeDirectoryMode(machineID, false)
+func (c *Live) openExistingMachineRuntimeDirectory(machineID, generation string) (*os.File, string, error) {
+	return c.openMachineRuntimeDirectoryMode(machineID, generation, false)
 }
 
-func (c *Live) openMachineRuntimeDirectoryMode(machineID string, create bool) (*os.File, string, error) {
-	if c.RuntimeDir == "" {
-		return nil, "", runtimeValidationError("$XDG_RUNTIME_DIR/vm", "XDG_RUNTIME_DIR is not set", ErrUnsafeRuntimeDirectory)
+func (c *Live) openMachineRuntimeDirectoryMode(machineID, generation string, create bool) (*os.File, string, error) {
+	machinePath, err := c.machineRuntimePath(machineID, generation)
+	if err != nil {
+		return nil, "", err
 	}
-	runtimePath := filepath.Clean(c.RuntimeDir)
-	if !filepath.IsAbs(runtimePath) {
-		return nil, "", runtimeValidationError(runtimePath, "runtime directory path is not absolute", ErrUnsafeRuntimeDirectory)
+	machineRootPath, err := c.machineRuntimeRootPath(machineID)
+	if err != nil {
+		return nil, "", err
 	}
-	if !singlePathComponent(machineID) {
-		return nil, "", runtimeValidationError(filepath.Join(runtimePath, machineID), "machine ID is not a single path component", ErrUnsafeRuntimeDirectory)
-	}
+	runtimePath := filepath.Dir(machineRootPath)
 
 	parentPath := filepath.Dir(runtimePath)
 	parent, err := openRuntimeDirectoryPath(parentPath)
@@ -56,13 +121,22 @@ func (c *Live) openMachineRuntimeDirectoryMode(machineID string, create bool) (*
 		return nil, "", errors.Join(runtimeValidationError(parentPath, "runtime directory cannot be closed", err), runtimeDirectory.Close())
 	}
 
-	machinePath := filepath.Join(runtimePath, machineID)
-	machineDirectory, err := openRuntimeDirectoryAt(runtimeDirectory, machineID, machinePath, create)
+	machineDirectory, err := openRuntimeDirectoryAt(runtimeDirectory, machineID, machineRootPath, create)
 	if err != nil {
 		return nil, "", errors.Join(err, runtimeDirectory.Close())
 	}
 	if err := runtimeDirectory.Close(); err != nil {
 		return nil, "", errors.Join(runtimeValidationError(runtimePath, "runtime directory cannot be closed", err), machineDirectory.Close())
+	}
+	if generation != "" && generation != "legacy" {
+		generationDirectory, generationErr := openRuntimeDirectoryAt(machineDirectory, generation, machinePath, create)
+		if generationErr != nil {
+			return nil, "", errors.Join(generationErr, machineDirectory.Close())
+		}
+		if err := machineDirectory.Close(); err != nil {
+			return nil, "", errors.Join(runtimeValidationError(machineRootPath, "machine runtime directory cannot be closed", err), generationDirectory.Close())
+		}
+		machineDirectory = generationDirectory
 	}
 	return machineDirectory, machinePath, nil
 }
@@ -159,7 +233,7 @@ func openOrCreateRuntimeDirectoryAt(parent *os.File, name, displayPath string) (
 }
 
 func validateOwnerOnlyRuntimeDirectory(directory *os.File, displayPath string) error {
-	return validateOwnerOnlyRuntimeDirectoryForUID(directory, displayPath, uint32(os.Geteuid()))
+	return validateOwnerOnlyRuntimeDirectoryForUID(directory, displayPath, uint32(os.Geteuid())) // #nosec G115 -- Linux user IDs are unsigned 32-bit values
 }
 
 func validateOwnerOnlyRuntimeDirectoryForUID(directory *os.File, displayPath string, expectedUID uint32) error {
@@ -201,6 +275,8 @@ func runtimePathTypeAt(directoryFD int, name string) (string, bool, error) {
 		return "regular file", true, nil
 	case unix.S_IFLNK:
 		return "symbolic link", true, nil
+	case unix.S_IFSOCK:
+		return "socket", true, nil
 	default:
 		return "special file", true, nil
 	}

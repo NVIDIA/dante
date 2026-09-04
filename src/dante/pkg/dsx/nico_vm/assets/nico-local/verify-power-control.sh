@@ -29,7 +29,7 @@ $VM_BIN --state-dir "$STATE_DIR" shell "$bmc" -- \
     --header 'Content-Type: application/json' \
     --request POST \
     --data '{"ResetType":"ForceRestart"}' \
-    "https://127.0.0.1/redfish/v1/Systems/$system_id/Actions/ComputerSystem.Reset" >/dev/null
+    "https://127.0.0.1:8443/redfish/v1/Systems/$system_id/Actions/ComputerSystem.Reset" >/dev/null
 
 for attempt in $(seq 1 120); do
   if after=$($VM_BIN --state-dir "$STATE_DIR" shell "$target" -- cat /proc/sys/kernel/random/boot_id 2>/dev/null) &&

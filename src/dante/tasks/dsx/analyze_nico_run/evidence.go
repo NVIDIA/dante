@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
+	machine_flow_types "github.com/nvidia/dante/src/dante/tasks/dsx/exercise_nico_machine_flow/types"
 	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 )
 
@@ -79,10 +81,13 @@ type resourceIdentifier struct {
 }
 
 type stateTransition struct {
-	TaskID     string `json:"task_id,omitempty"`
-	TaskRunID  string `json:"task_run_id,omitempty"`
-	State      string `json:"state"`
-	ObservedAt string `json:"observed_at"`
+	TaskID       string `json:"task_id,omitempty"`
+	TaskRunID    string `json:"task_run_id,omitempty"`
+	ResourceType string `json:"resource_type,omitempty"`
+	ResourceID   string `json:"resource_id,omitempty"`
+	State        string `json:"state"`
+	Message      string `json:"message,omitempty"`
+	ObservedAt   string `json:"observed_at"`
 }
 
 type discoveryInventoryEvidence struct {
@@ -267,8 +272,19 @@ func buildLifecycleEvidence(summary runSummary) lifecycleEvidence {
 			evidence.Identifiers.OrderedTransitions = append(evidence.Identifiers.OrderedTransitions, stateTransition{TaskID: task.InvocationID, TaskRunID: runID, State: attempt.Status, ObservedAt: observedAt})
 		}
 	}
-	evidence.Identifiers.Status = "dante_lifecycle_collected"
-	evidence.Identifiers.Reason = "DANTE workflow invocation IDs, attempt IDs, and ordered engine transitions are recorded. NICo asynchronous task IDs remain outside read-only validation because no NICo task was launched."
+	powerExercised, asyncExercised := addMachineFlowEvidence(&evidence, summary.MachineFlow)
+	if summary.MachineFlow != nil {
+		if len(evidence.Identifiers.OrderedTransitions) > 0 {
+			evidence.Identifiers.Status = "resource_ids_and_transitions"
+			evidence.Identifiers.Reason = "DANTE workflow transitions and NICo resource IDs with task-owned state observations are recorded for the VM-backed Machine flow."
+		} else {
+			evidence.Identifiers.Status = "resource_ids_only"
+			evidence.Identifiers.Reason = "Resource IDs from the VM-backed Machine flow are recorded; no ordered transition evidence was supplied."
+		}
+	} else {
+		evidence.Identifiers.Status = "dante_lifecycle_collected"
+		evidence.Identifiers.Reason = "DANTE workflow invocation IDs, attempt IDs, and ordered engine transitions are recorded. NICo asynchronous task IDs remain outside read-only validation because no NICo task was launched."
+	}
 	finalizeOperationGroup(&evidence.ResourceLifecycle.Allocations, []string{"verify-allocations", "verify-allocation-detail"}, "Authenticated allocation collection and detail reads were not completed.")
 	finalizeOperationGroup(&evidence.ResourceLifecycle.Instances, []string{"verify-instances", "verify-instance-detail"}, "Authenticated instance collection and detail reads were not completed.")
 	finalizeDiscovery(&evidence.DiscoveryAndInventory)
@@ -276,7 +292,7 @@ func buildLifecycleEvidence(summary runSummary) lifecycleEvidence {
 	if hasTask(summary.Tasks, "destroy-nico-lab") {
 		evidence.CleanRoom = evidenceAssessment{Status: "selected_not_certified", Reason: "The clean-room task was selected, but this artifact does not independently establish dedicated-lab ownership or sentinel preservation."}
 	}
-	appendStandardUnsupported(&evidence.UnsupportedOperations)
+	appendStandardUnsupported(&evidence.UnsupportedOperations, powerExercised, asyncExercised)
 	finalizeCertification(&evidence, summary)
 	return evidence
 }
@@ -294,6 +310,107 @@ func classifyLifecycleOperation(evidence *lifecycleEvidence, operation validate_
 	case "verify-instances", "verify-instance-detail":
 		evidence.ResourceLifecycle.Instances.Operations = append(evidence.ResourceLifecycle.Instances.Operations, operation)
 	}
+}
+
+func addMachineFlowEvidence(evidence *lifecycleEvidence, result *machine_flow_types.Result) (bool, bool) {
+	if result == nil {
+		return false, false
+	}
+	hadAuthenticatedEvidence := evidence.AuthenticatedAPI.Authenticated || len(evidence.AuthenticatedAPI.Operations) > 0
+	flowAuthenticated := false
+	flowAPIPassed := true
+	flowAPICount := 0
+	for _, operation := range result.Operations {
+		converted := machineFlowOperationEvidence(operation)
+		switch operation.Method {
+		case "GET", "POST", "PATCH", "DELETE":
+			flowAPICount++
+			flowAPIPassed = flowAPIPassed && operation.Passed
+			evidence.AuthenticatedAPI.Operations = append(evidence.AuthenticatedAPI.Operations, converted)
+		default:
+			evidence.AuthenticatedAPI.Prerequisites = append(evidence.AuthenticatedAPI.Prerequisites, converted)
+		}
+		if operation.Name == "authenticate-machine-flow" && operation.Passed {
+			flowAuthenticated = true
+		}
+		if operation.ResourceID != "" {
+			appendResourceIdentifier(&evidence.Identifiers, operation.ResourceType, operation.ResourceID, operation.Name)
+		}
+	}
+	if flowAuthenticated {
+		evidence.AuthenticatedAPI.Authenticated = true
+	}
+	if flowAPICount > 0 {
+		if hadAuthenticatedEvidence {
+			evidence.AuthenticatedAPI.Passed = evidence.AuthenticatedAPI.Passed && flowAPIPassed
+		} else {
+			evidence.AuthenticatedAPI.Passed = flowAuthenticated && flowAPIPassed
+		}
+	}
+	for _, expected := range result.ExpectedMachines {
+		appendResourceIdentifier(&evidence.Identifiers, "expected-machine", expected.ID, "exercise-nico-machine-flow")
+		appendResourceIdentifier(&evidence.Identifiers, "machine", expected.MachineID, "expected-machine-association")
+	}
+	for _, dpu := range result.DPUAgents {
+		appendResourceIdentifier(&evidence.Identifiers, "dpu-machine", dpu.MachineID, "dpu-agent-enrollment")
+	}
+	for _, transition := range result.Transitions {
+		evidence.Identifiers.OrderedTransitions = append(evidence.Identifiers.OrderedTransitions, stateTransition{
+			ResourceType: transition.ResourceType, ResourceID: transition.ResourceID,
+			State: transition.State, Message: transition.Message,
+			ObservedAt: transition.ObservedAt.UTC().Format(time.RFC3339Nano),
+		})
+	}
+	powerExercised := result.Power != nil
+	if result.Power != nil {
+		status := "failed"
+		if result.Power.Passed {
+			status = "passed"
+		}
+		evidence.ResourceLifecycle.Power = evidenceAssessment{
+			Status: status,
+			Reason: fmt.Sprintf("NICo %s was submitted once for Machine %s; host boot identity changed from %s to %s and NICo reached %s.",
+				result.Power.Action, result.Power.MachineID, result.Power.BeforeBootID, result.Power.AfterBootID, result.Power.TerminalState),
+		}
+	}
+	asyncExercised := result.Validation != nil
+	if result.Validation != nil {
+		status := "failed"
+		if result.Validation.Passed {
+			status = "passed"
+		}
+		evidence.AsyncTasks = evidenceAssessment{
+			Status: status,
+			Reason: fmt.Sprintf("On-demand Machine validation %s for Machine %s was launched once and polled to %s.", result.Validation.ValidationID, result.Validation.MachineID, result.Validation.TerminalState),
+		}
+		appendResourceIdentifier(&evidence.Identifiers, "machine-validation-run", result.Validation.ValidationID, "start-machine-validation")
+	}
+	if result.Passed {
+		evidence.Certification.Scope = "authenticated NICo API, exact workload readiness, and VM-backed Machine power and validation flow"
+	}
+	return powerExercised, asyncExercised
+}
+
+func machineFlowOperationEvidence(operation machine_flow_types.OperationResult) validate_types.LifecycleOperationResult {
+	return validate_types.LifecycleOperationResult{
+		Name: operation.Name, Method: operation.Method, Path: operation.Path,
+		StatusCode: operation.StatusCode, DurationMS: operation.DurationMS,
+		ResourceType: operation.ResourceType, ResourceID: operation.ResourceID,
+		ExpectedTerminal: append([]string(nil), operation.ExpectedTerminal...),
+		ActualTerminal:   operation.ActualTerminal, Passed: operation.Passed, Message: operation.Message,
+	}
+}
+
+func appendResourceIdentifier(identifiers *identifierEvidence, resourceType, id, operation string) {
+	if id == "" {
+		return
+	}
+	for _, existing := range identifiers.Resources {
+		if existing.Type == resourceType && existing.ID == id && existing.Operation == operation {
+			return
+		}
+	}
+	identifiers.Resources = append(identifiers.Resources, resourceIdentifier{Type: resourceType, ID: id, Operation: operation})
 }
 
 func finalizeOperationGroup(group *operationGroup, required []string, incompleteReason string) {
@@ -386,15 +503,30 @@ func hasTask(tasks []taskSummary, name string) bool {
 	return false
 }
 
-func appendStandardUnsupported(skips *[]validate_types.LifecycleSkip) {
+func appendStandardUnsupported(skips *[]validate_types.LifecycleSkip, powerExercised, asyncExercised bool) {
 	standard := []validate_types.LifecycleSkip{
 		{Operation: "allocation mutation", Reason: "The selected validation scope permits allocation reads only."},
 		{Operation: "instance mutation", Reason: "The selected validation scope permits instance reads only."},
 		{Operation: "provisioning", Reason: "Provisioning changes resource state and is outside the read-only validation scope."},
-		{Operation: "power operations", Reason: "Power operations change hardware state and are outside the read-only validation scope."},
-		{Operation: "NICo task transition certification", Reason: "No asynchronous NICo task is launched by the read-only validation suite."},
 		{Operation: "failure retry and cancellation", Reason: "Negative lifecycle orchestration is outside the current read-only validation scope."},
 	}
+	if !powerExercised {
+		standard = append(standard, validate_types.LifecycleSkip{Operation: "power operations", Reason: "Power operations change hardware state and are outside the read-only validation scope."})
+	}
+	if !asyncExercised {
+		standard = append(standard, validate_types.LifecycleSkip{Operation: "NICo task transition certification", Reason: "No asynchronous NICo task is launched by the read-only validation suite."})
+	}
+	filtered := (*skips)[:0]
+	for _, skip := range *skips {
+		if powerExercised && skip.Operation == "power operations" {
+			continue
+		}
+		if asyncExercised && skip.Operation == "NICo task transition certification" {
+			continue
+		}
+		filtered = append(filtered, skip)
+	}
+	*skips = filtered
 	existing := make(map[string]bool, len(*skips))
 	for _, skip := range *skips {
 		existing[skip.Operation] = true

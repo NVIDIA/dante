@@ -15,7 +15,11 @@ import (
 	"github.com/nvidia/dante/src/vm/internal/domain"
 )
 
-var ErrPublicationChanged = errors.New("machine changed during port publication")
+var (
+	ErrPublicationChanged  = errors.New("machine changed during port publication")
+	ErrPublicationExists   = errors.New("host port is already published")
+	ErrPublicationNotFound = errors.New("host port is not published")
+)
 
 type publicationChange struct {
 	operation     operation
@@ -76,7 +80,7 @@ func (s publicationService) preparePublish(ctx context.Context, target string, p
 			return publicationChange{}, &diagnostic.Error{
 				Code: diagnostic.CodeConflict, Summary: "host port is already published",
 				Fields: []diagnostic.Field{{Label: "host endpoint", Value: endpoint(existing)}, {Label: "existing machine", Value: machine.Name}, {Label: "existing guest port", Value: strconv.Itoa(existing.GuestPort)}},
-				Hint:   "choose another host port or remove the existing publication",
+				Hint:   "choose another host port or remove the existing publication", Cause: ErrPublicationExists,
 			}
 		}
 	}
@@ -143,7 +147,9 @@ func (s publicationService) execute(ctx context.Context, change publicationChang
 func (s publicationService) executePublish(ctx context.Context, change publicationChange, machine domain.Machine) (PublicationResult, error) {
 	runtime := s.Runtime
 	if err := runtime.Publish(ctx, machine, change.publication); err != nil {
-		return PublicationResult{}, err
+		if !s.runtimePublicationMatches(ctx, machine, change.publication, true) {
+			return PublicationResult{}, err
+		}
 	}
 	updated, err := s.Store.Update(ctx, machine.ID, func(current *domain.Machine) error {
 		current.Publications = append(current.Publications, change.publication)
@@ -151,6 +157,9 @@ func (s publicationService) executePublish(ctx context.Context, change publicati
 	})
 	if err == nil {
 		return PublicationResult{Machine: updated, Publication: change.publication}, nil
+	}
+	if observed, observeErr := s.Store.Resolve(ctx, machine.ID); observeErr == nil && publicationSaved(observed, change.publication) {
+		return PublicationResult{Machine: observed, Publication: change.publication}, nil
 	}
 	rollbackErr := runtime.Unpublish(ctx, machine, change.publication)
 	if rollbackErr == nil {
@@ -168,7 +177,9 @@ func (s publicationService) executeUnpublish(ctx context.Context, change publica
 	if change.updateRuntime {
 		runtime := s.Runtime
 		if err := runtime.Unpublish(ctx, machine, change.publication); err != nil {
-			return PublicationResult{}, err
+			if !s.runtimePublicationMatches(ctx, machine, change.publication, false) {
+				return PublicationResult{}, err
+			}
 		}
 		runtimeRemoved = true
 	}
@@ -182,6 +193,11 @@ func (s publicationService) executeUnpublish(ctx context.Context, change publica
 		current.Publications = kept
 		return nil
 	})
+	if err != nil {
+		if observed, observeErr := s.Store.Resolve(ctx, machine.ID); observeErr == nil && !publicationSaved(observed, change.publication) {
+			return PublicationResult{Machine: observed, Publication: change.publication}, nil
+		}
+	}
 	if err != nil && runtimeRemoved {
 		return PublicationResult{}, publicationStateDisagreement(machine, change.publication, "remove port publication", "port is published", "port is not published", err)
 	}
@@ -189,6 +205,24 @@ func (s publicationService) executeUnpublish(ctx context.Context, change publica
 		return PublicationResult{}, err
 	}
 	return PublicationResult{Machine: updated, Publication: change.publication}, nil
+}
+
+func (s publicationService) runtimePublicationMatches(ctx context.Context, machine domain.Machine, publication domain.PortPublication, want bool) bool {
+	observer, ok := s.Runtime.(backend.PortPublicationObserver)
+	if !ok {
+		return false
+	}
+	present, err := observer.PublicationPresent(ctx, machine, publication)
+	return err == nil && present == want
+}
+
+func publicationSaved(machine domain.Machine, publication domain.PortPublication) bool {
+	for _, candidate := range machine.Publications {
+		if reflect.DeepEqual(candidate, publication) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s publicationService) List(ctx context.Context, target string) ([]PublicationResult, error) {
@@ -301,7 +335,7 @@ func publicationNotFound(hostPort int) error {
 	return &diagnostic.Error{
 		Code: diagnostic.CodeNotFound, Summary: "host port is not published",
 		Fields: []diagnostic.Field{{Label: "host endpoint", Value: fmt.Sprintf("127.0.0.1:%d", hostPort)}},
-		Hint:   "run 'vm publish list' to see active publications",
+		Hint:   "run 'vm publish list' to see active publications", Cause: ErrPublicationNotFound,
 	}
 }
 

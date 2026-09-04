@@ -15,6 +15,7 @@ import (
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 	"github.com/nvidia/dante/src/vm/internal/identifier"
+	"github.com/nvidia/dante/src/vm/internal/logging"
 	"github.com/nvidia/dante/src/vm/internal/macaddr"
 )
 
@@ -41,7 +42,7 @@ func placeholders(count int) string {
 }
 
 func (s *Store) AddNetwork(ctx context.Context, network domain.Network) error {
-	return s.write(ctx, func(conn *sql.Conn) error {
+	return s.write(ctx, "add network state", func(conn *sql.Conn) error {
 		networks, err := listNetworks(ctx, conn)
 		if err != nil {
 			return err
@@ -67,7 +68,7 @@ func (s *Store) AddNetwork(ctx context.Context, network domain.Network) error {
 
 func (s *Store) EnsureDefaultNetwork(ctx context.Context, network domain.Network) (domain.Network, error) {
 	var result domain.Network
-	err := s.write(ctx, func(conn *sql.Conn) error {
+	err := s.write(ctx, "ensure default network state", func(conn *sql.Conn) error {
 		networks, err := listNetworks(ctx, conn)
 		if err != nil {
 			return err
@@ -91,10 +92,18 @@ func (s *Store) ListNetworks(ctx context.Context) ([]domain.Network, error) {
 	return readStore(ctx, s, func(r sqlRunner) ([]domain.Network, error) { return listNetworks(ctx, r) })
 }
 
-func (s *Store) CompareAndSwapNetworkNamespacePID(ctx context.Context, id string, expected, desired int) (bool, error) {
+func (s *Store) CompareAndSwapNetworkNamespacePID(ctx context.Context, id string, expected, desired int, identity ...domain.ProcessIdentity) (bool, error) {
 	swapped := false
-	err := s.write(ctx, func(conn *sql.Conn) error {
-		result, err := conn.ExecContext(ctx, `UPDATE networks SET namespace_pid = ? WHERE id = ? AND namespace_pid = ?`, desired, id, expected)
+	process := domain.ProcessIdentity{PID: desired}
+	if len(identity) != 0 {
+		process = identity[0]
+	}
+	if desired == 0 {
+		process = domain.ProcessIdentity{}
+	}
+	err := s.write(ctx, "compare and swap network namespace state", func(conn *sql.Conn) error {
+		result, err := conn.ExecContext(ctx, `UPDATE networks SET namespace_pid = ?, namespace_process_start_time = ?, namespace_host_boot_id = ? WHERE id = ? AND namespace_pid = ?`,
+			desired, process.StartTime, process.HostBootID, id, expected)
 		if err != nil {
 			return fmt.Errorf("compare and swap network namespace: %w", err)
 		}
@@ -122,8 +131,8 @@ func (s *Store) CompareAndSwapNetworkNamespacePID(ctx context.Context, id string
 }
 
 func (s *Store) ClearNetworkNamespacePID(ctx context.Context, id string, pid int) error {
-	return s.write(ctx, func(conn *sql.Conn) error {
-		result, err := conn.ExecContext(ctx, `UPDATE networks SET namespace_pid = 0 WHERE id = ? AND namespace_pid = ?`, id, pid)
+	return s.write(ctx, "clear network namespace state", func(conn *sql.Conn) error {
+		result, err := conn.ExecContext(ctx, `UPDATE networks SET namespace_pid = 0, namespace_process_start_time = 0, namespace_host_boot_id = '' WHERE id = ? AND namespace_pid = ?`, id, pid)
 		if err != nil {
 			return fmt.Errorf("clear network namespace: %w", err)
 		}
@@ -142,6 +151,72 @@ func (s *Store) ClearNetworkNamespacePID(ctx context.Context, id string, pid int
 		}
 		return nil
 	})
+}
+
+func (s *Store) CompareAndClearNetworkNamespaceIdentity(ctx context.Context, id string, identity domain.ProcessIdentity) (bool, error) {
+	if !identity.Complete() {
+		return false, errors.New("network namespace process identity is incomplete")
+	}
+	cleared := false
+	err := s.write(ctx, "compare and clear network namespace state", func(conn *sql.Conn) error {
+		result, err := conn.ExecContext(ctx, `UPDATE networks
+SET namespace_pid = 0, namespace_process_start_time = 0, namespace_host_boot_id = ''
+WHERE id = ? AND namespace_pid = ? AND namespace_process_start_time = ? AND namespace_host_boot_id = ?`,
+			id, identity.PID, identity.StartTime, identity.HostBootID)
+		if err != nil {
+			return fmt.Errorf("compare and clear network namespace: %w", err)
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("inspect network namespace clear comparison: %w", err)
+		}
+		if rows == 1 {
+			cleared = true
+			return nil
+		}
+		if rows != 0 {
+			return fmt.Errorf("compare and clear network namespace: updated %d rows", rows)
+		}
+		var exists int
+		if err := conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM networks WHERE id = ?)`, id).Scan(&exists); err != nil {
+			return fmt.Errorf("inspect network namespace clear target: %w", err)
+		}
+		if exists == 0 {
+			return identifier.ErrNotFound
+		}
+		return nil
+	})
+	return cleared, err
+}
+
+// CompareAndSwapMachineRuntimeIdentity backfills process identity only while
+// the same incomplete acknowledged PID-file runtime remains saved.
+func (s *Store) CompareAndSwapMachineRuntimeIdentity(ctx context.Context, id, generation, pidFile string, identity domain.ProcessIdentity) (bool, error) {
+	swapped := false
+	err := s.write(ctx, "compare and swap machine runtime process identity", func(conn *sql.Conn) error {
+		result, err := conn.ExecContext(ctx, `UPDATE machine_runtimes
+SET pid = ?, process_start_time = ?, host_boot_id = ?
+WHERE machine_id = ? AND generation = ? AND pid_file = ?
+  AND (pid = 0 OR process_start_time = 0 OR host_boot_id = '')`, identity.PID, identity.StartTime, identity.HostBootID, id, generation, pidFile)
+		if err != nil {
+			return fmt.Errorf("compare and swap machine runtime process identity: %w", err)
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("inspect machine runtime identity comparison: %w", err)
+		}
+		if rows > 1 {
+			return fmt.Errorf("compare and swap machine runtime process identity: updated %d rows", rows)
+		}
+		swapped = rows == 1
+		return nil
+	})
+	if err == nil {
+		arguments := []any{"machine_id", id, "runtime_generation", generation, "pid_file", pidFile, "updated", swapped}
+		arguments = append(arguments, logging.ProcessIdentity("saved", identity.PID, identity.StartTime, identity.HostBootID)...)
+		logging.Debug(ctx, "machine runtime identity compare-and-swap committed", arguments...)
+	}
+	return swapped, err
 }
 
 func (s *Store) ResolveNetwork(ctx context.Context, target string) (domain.Network, error) {
@@ -179,7 +254,7 @@ func (s *Store) NetworkExport(ctx context.Context, networkID string) (domain.Net
 }
 
 func (s *Store) AddNetworkExport(ctx context.Context, export domain.NetworkExport) error {
-	return s.write(ctx, func(conn *sql.Conn) error {
+	return s.write(ctx, "add network export state", func(conn *sql.Conn) error {
 		if err := insertNetworkExport(ctx, conn, export); err != nil {
 			return fmt.Errorf("add network export: %w", err)
 		}
@@ -188,7 +263,7 @@ func (s *Store) AddNetworkExport(ctx context.Context, export domain.NetworkExpor
 }
 
 func (s *Store) UpdateNetworkExport(ctx context.Context, export domain.NetworkExport) error {
-	return s.write(ctx, func(conn *sql.Conn) error {
+	return s.write(ctx, "update network export state", func(conn *sql.Conn) error {
 		result, err := conn.ExecContext(ctx, `UPDATE network_exports SET
 host_interface = ?, network_interface = ?, host_mac = ?, mtu = ?, desired_state = ?,
 operation_state = ?, updated_at = ? WHERE id = ?`, export.HostInterface,
@@ -209,10 +284,74 @@ operation_state = ?, updated_at = ? WHERE id = ?`, export.HostInterface,
 }
 
 func (s *Store) RemoveNetworkExport(ctx context.Context, id string) error {
-	return s.write(ctx, func(conn *sql.Conn) error {
+	return s.write(ctx, "remove network export state", func(conn *sql.Conn) error {
 		_, err := conn.ExecContext(ctx, `DELETE FROM network_exports WHERE id = ?`, id)
 		if err != nil {
 			return fmt.Errorf("remove network export: %w", err)
+		}
+		return nil
+	})
+}
+
+func (s *Store) ListNetworkLinks(ctx context.Context) ([]domain.NetworkLink, error) {
+	return readStore(ctx, s, func(r sqlRunner) ([]domain.NetworkLink, error) { return listNetworkLinks(ctx, r) })
+}
+
+func (s *Store) NetworkLink(ctx context.Context, networkID string) (domain.NetworkLink, error) {
+	links, err := s.ListNetworkLinks(ctx)
+	if err != nil {
+		return domain.NetworkLink{}, err
+	}
+	for _, link := range links {
+		if link.NetworkID == networkID || link.ID == networkID {
+			return link, nil
+		}
+	}
+	return domain.NetworkLink{}, identifier.ErrNotFound
+}
+
+func (s *Store) AddNetworkLink(ctx context.Context, link domain.NetworkLink) error {
+	return s.write(ctx, "add network link state", func(conn *sql.Conn) error {
+		if err := insertNetworkLink(ctx, conn, link); err != nil {
+			return fmt.Errorf("add network link: %w", err)
+		}
+		return nil
+	})
+}
+
+func (s *Store) UpdateNetworkLink(ctx context.Context, link domain.NetworkLink) error {
+	return s.write(ctx, "update network link state", func(conn *sql.Conn) error {
+		result, err := conn.ExecContext(ctx, `UPDATE network_links SET
+external_interface = ?, bridge = ?, mtu = ?, owner_stack = ?, desired_state = ?,
+operation_state = ?, updated_at = ? WHERE id = ?`, link.ExternalInterface,
+			link.Bridge, link.MTU, link.OwnerStack, string(link.DesiredState),
+			string(link.OperationState), formatTime(link.UpdatedAt), link.ID)
+		if err != nil {
+			return fmt.Errorf("update network link: %w", err)
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("inspect network link update: %w", err)
+		}
+		if rows != 1 {
+			return identifier.ErrNotFound
+		}
+		return nil
+	})
+}
+
+func (s *Store) RemoveNetworkLink(ctx context.Context, id string) error {
+	return s.write(ctx, "remove network link state", func(conn *sql.Conn) error {
+		result, err := conn.ExecContext(ctx, `DELETE FROM network_links WHERE id = ?`, id)
+		if err != nil {
+			return fmt.Errorf("remove network link: %w", err)
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("inspect network link removal: %w", err)
+		}
+		if rows != 1 {
+			return identifier.ErrNotFound
 		}
 		return nil
 	})
@@ -226,7 +365,7 @@ func (s *Store) RemoveNetwork(ctx context.Context, target string) (domain.Networ
 // snapshot inside the catalog write transaction.
 func (s *Store) RemoveNetworkIf(ctx context.Context, target string, check func(domain.Network) error) (domain.Network, error) {
 	var removed domain.Network
-	err := s.write(ctx, func(conn *sql.Conn) error {
+	err := s.write(ctx, "remove network state", func(conn *sql.Conn) error {
 		networks, err := listNetworks(ctx, conn)
 		if err != nil {
 			return err
@@ -290,6 +429,15 @@ ORDER BY p.created_at, p.id LIMIT 1`, network.ID, network.ID).Scan(&pairID)
 			if !errors.Is(pairErr, sql.ErrNoRows) {
 				return fmt.Errorf("inspect network pair dependency: %w", pairErr)
 			}
+			links, err := listNetworkLinks(ctx, conn)
+			if err != nil {
+				return err
+			}
+			for _, link := range links {
+				if link.NetworkID == network.ID {
+					return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "network cannot be deleted while it has a managed link", Fields: []diagnostic.Field{{Label: "network", Value: network.Name}, {Label: "external interface", Value: link.ExternalInterface}}, Hint: fmt.Sprintf("run 'sudo vm --state-dir %q network link remove %s' first, then retry destruction", s.dir, network.Name), Cause: ErrNetworkInUse}
+				}
+			}
 			exports, err := listNetworkExports(ctx, conn)
 			if err != nil {
 				return err
@@ -316,7 +464,7 @@ func (s *Store) List(ctx context.Context) ([]domain.Machine, error) {
 
 func (s *Store) Add(ctx context.Context, machine domain.Machine) error {
 	domain.NormalizeMachineNICs(&machine)
-	return s.write(ctx, func(conn *sql.Conn) error {
+	err := s.write(ctx, "add machine state", func(conn *sql.Conn) error {
 		if machine.Image != "" && machine.BackingImageID == "" {
 			images, err := listImages(ctx, conn)
 			if err != nil {
@@ -342,6 +490,10 @@ func (s *Store) Add(ctx context.Context, machine domain.Machine) error {
 		}
 		return nil
 	})
+	if err == nil && machine.Runtime != nil {
+		logMachineRuntimeTransition(ctx, "machine runtime state added", machine, runtimeLogState{}, runtimeLogStateOf(machine.Runtime))
+	}
+	return err
 }
 
 // ValidateMachineRegistration checks every catalog constraint that is knowable
@@ -361,7 +513,14 @@ func (s *Store) ValidateMachineRegistration(ctx context.Context, machine domain.
 // adapter use the same catalog contract.
 func (*Store) ValidateMachineClone(machine domain.Machine) error {
 	if machine.State == domain.MachineStopped {
-		return nil
+		if machine.Runtime == nil {
+			return nil
+		}
+		return &diagnostic.Error{
+			Code: diagnostic.CodeConflict, Summary: "machine cannot be cloned while runtime recovery is required",
+			Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "runtime generation", Value: machine.Runtime.Generation}, {Label: "runtime phase", Value: string(machine.Runtime.Phase)}},
+			Hint:   "inspect and reconcile the machine runtime before cloning", Cause: ErrMachineRunning,
+		}
 	}
 	return &diagnostic.Error{
 		Code: diagnostic.CodeConflict, Summary: "machine cannot be cloned",
@@ -383,7 +542,7 @@ func (s *Store) Clone(ctx context.Context, target string, clone domain.Machine) 
 // storage prepared from one definition from being registered against another.
 func (s *Store) CloneIf(ctx context.Context, target string, clone domain.Machine, check func(domain.Machine) error) (domain.Machine, error) {
 	var result domain.Machine
-	err := s.write(ctx, func(conn *sql.Conn) error {
+	err := s.write(ctx, "clone machine state", func(conn *sql.Conn) error {
 		machines, err := listMachines(ctx, conn)
 		if err != nil {
 			return err
@@ -424,6 +583,7 @@ func (s *Store) CloneIf(ctx context.Context, target string, clone domain.Machine
 			result.ConfigDrivePath = clone.ConfigDrivePath
 			result.State = domain.MachineStopped
 			result.Runtime = nil
+			result.PendingBootOnceNetwork = false
 			result.Publications = nil
 			result.ReadinessObservation = nil
 			result.HealthObservation = nil
@@ -443,7 +603,8 @@ func (s *Store) CloneIf(ctx context.Context, target string, clone domain.Machine
 
 func (s *Store) Update(ctx context.Context, target string, update func(*domain.Machine) error) (domain.Machine, error) {
 	var result domain.Machine
-	err := s.write(ctx, func(conn *sql.Conn) error {
+	var before runtimeLogState
+	err := s.write(ctx, "update machine state", func(conn *sql.Conn) error {
 		machines, err := listMachines(ctx, conn)
 		if err != nil {
 			return err
@@ -457,6 +618,7 @@ func (s *Store) Update(ctx context.Context, target string, update func(*domain.M
 				continue
 			}
 			oldID := machine.ID
+			before = runtimeLogStateOf(machine.Runtime)
 			if err := update(&machine); err != nil {
 				return err
 			}
@@ -472,6 +634,12 @@ func (s *Store) Update(ctx context.Context, target string, update func(*domain.M
 		}
 		return identifier.ErrNotFound
 	})
+	if err == nil {
+		after := runtimeLogStateOf(result.Runtime)
+		if before != after {
+			logMachineRuntimeTransition(ctx, "machine runtime state committed", result, before, after)
+		}
+	}
 	return result, err
 }
 
@@ -494,7 +662,7 @@ func (s *Store) Resolve(ctx context.Context, target string) (domain.Machine, err
 
 func (s *Store) Remove(ctx context.Context, target string) (domain.Machine, error) {
 	var removed domain.Machine
-	err := s.write(ctx, func(conn *sql.Conn) error {
+	err := s.write(ctx, "remove machine state", func(conn *sql.Conn) error {
 		machines, err := listMachines(ctx, conn)
 		if err != nil {
 			return err
@@ -518,6 +686,9 @@ func (s *Store) Remove(ctx context.Context, target string) (domain.Machine, erro
 		}
 		return resourceLookupError("machine", target, "ID", "list", identifier.ErrNotFound)
 	})
+	if err == nil && removed.Runtime != nil {
+		logMachineRuntimeTransition(ctx, "machine runtime state removed", removed, runtimeLogStateOf(removed.Runtime), runtimeLogState{})
+	}
 	return removed, err
 }
 
@@ -529,45 +700,123 @@ func (*Store) ValidateMachineRemoval(machine domain.Machine) error {
 		return &diagnostic.Error{
 			Code: diagnostic.CodeConflict, Summary: "machine cannot be destroyed while ports are published",
 			Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "published ports", Value: strconv.Itoa(len(machine.Publications))}},
-			Hint:   fmt.Sprintf("use 'vm destroy --force %s' to unpublish its ports and destroy it", machine.Name),
+			Hint:   fmt.Sprintf("use 'vm rm --force %s' to unpublish its ports and remove it", machine.Name),
 		}
 	}
 	if machine.State != domain.MachineStopped {
 		return &diagnostic.Error{
 			Code: diagnostic.CodeConflict, Summary: "machine cannot be destroyed",
 			Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "current state", Value: string(machine.State)}, {Label: "required state", Value: "stopped"}},
-			Hint:   fmt.Sprintf("run 'vm stop %s' first, or use 'vm destroy --force %s'", machine.Name, machine.Name), Cause: ErrMachineRunning,
+			Hint:   fmt.Sprintf("run 'vm stop %s' first, or use 'vm rm --force %s'", machine.Name, machine.Name), Cause: ErrMachineRunning,
+		}
+	}
+	if machine.Runtime != nil {
+		return &diagnostic.Error{
+			Code: diagnostic.CodeConflict, Summary: "machine cannot be destroyed while runtime recovery is required",
+			Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "runtime generation", Value: machine.Runtime.Generation}, {Label: "runtime phase", Value: string(machine.Runtime.Phase)}},
+			Hint:   "inspect the machine runtime or use force destruction to terminate it first", Cause: ErrMachineRunning,
 		}
 	}
 	return nil
 }
 
-// ReconcileRuntimes atomically clears runtime records that still match a stale
-// snapshot inspected by the caller. Matching the PID file prevents an older
-// reconciliation pass from stopping a machine that has since been restarted.
-func (s *Store) ReconcileRuntimes(ctx context.Context, stale map[string]string) ([]domain.Machine, error) {
+// RuntimeSnapshot identifies the exact saved runtime generation inspected by a
+// reconciliation pass.
+type RuntimeSnapshot struct {
+	Generation       string
+	Phase            domain.RuntimePhase
+	PIDFile          string
+	PID              int
+	ProcessStartTime uint64
+	HostBootID       string
+}
+
+// PreparePendingRuntimeCleanup atomically claims an exact pending runtime for
+// cleanup and records the observed process identity. The machine must still be
+// stopped and the complete saved runtime snapshot must still match, so a
+// runtime promoted by a concurrent lifecycle operation cannot be terminated
+// from an older reconciliation observation.
+func (s *Store) PreparePendingRuntimeCleanup(ctx context.Context, id string, expected RuntimeSnapshot, identity domain.ProcessIdentity) (bool, error) {
+	prepared := false
+	err := s.write(ctx, "prepare pending machine runtime cleanup", func(conn *sql.Conn) error {
+		result, err := conn.ExecContext(ctx, `UPDATE machine_runtimes
+SET phase = 'cleaning', pid = ?, process_start_time = ?, host_boot_id = ?
+WHERE machine_id = ? AND generation = ? AND phase = ? AND pid_file = ?
+  AND pid = ? AND process_start_time = ? AND host_boot_id = ?
+  AND EXISTS (SELECT 1 FROM machines WHERE id = machine_runtimes.machine_id AND state = 'stopped')`,
+			identity.PID, identity.StartTime, identity.HostBootID,
+			id, expected.Generation, string(expected.Phase), expected.PIDFile,
+			expected.PID, expected.ProcessStartTime, expected.HostBootID)
+		if err != nil {
+			return fmt.Errorf("prepare pending machine runtime cleanup: %w", err)
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("inspect pending machine runtime cleanup comparison: %w", err)
+		}
+		if rows > 1 {
+			return fmt.Errorf("prepare pending machine runtime cleanup: updated %d rows", rows)
+		}
+		prepared = rows == 1
+		if prepared {
+			return nil
+		}
+		var exists int
+		if err := conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM machines WHERE id = ?)`, id).Scan(&exists); err != nil {
+			return fmt.Errorf("inspect pending machine runtime cleanup target: %w", err)
+		}
+		if exists == 0 {
+			return identifier.ErrNotFound
+		}
+		return nil
+	})
+	if err == nil {
+		arguments := []any{
+			"machine_id", id, "runtime_generation", expected.Generation,
+			"runtime_phase", expected.Phase, "pid_file", expected.PIDFile, "updated", prepared,
+		}
+		arguments = append(arguments, logging.ProcessIdentity("observed", identity.PID, identity.StartTime, identity.HostBootID)...)
+		logging.Debug(ctx, "pending machine runtime cleanup compare-and-swap committed", arguments...)
+	}
+	return prepared, err
+}
+
+// ReconcileRuntimes atomically clears active or pending runtime records that
+// still match a stale snapshot inspected by the caller. Matching the full
+// process identity prevents an older reconciliation pass from stopping a
+// machine that has since restarted. A pending runtime already belongs to a
+// stopped machine, so only its runtime and observations need removal.
+func (s *Store) ReconcileRuntimes(ctx context.Context, stale map[string]RuntimeSnapshot) ([]domain.Machine, error) {
 	var reconciled []domain.Machine
-	err := s.write(ctx, func(conn *sql.Conn) error {
+	err := s.write(ctx, "reconcile machine runtime state", func(conn *sql.Conn) error {
 		machines, err := listMachines(ctx, conn)
 		if err != nil {
 			return err
 		}
 		for _, machine := range machines {
-			pidFile, ok := stale[machine.ID]
-			if !ok || machine.Runtime == nil || machine.Runtime.PIDFile != pidFile || machine.State == domain.MachineStopped {
+			snapshot, ok := stale[machine.ID]
+			if !ok || machine.Runtime == nil ||
+				machine.Runtime.Generation != snapshot.Generation || machine.Runtime.Phase != snapshot.Phase ||
+				machine.Runtime.PIDFile != snapshot.PIDFile || machine.Runtime.PID != snapshot.PID ||
+				machine.Runtime.ProcessStartTime != snapshot.ProcessStartTime || machine.Runtime.HostBootID != snapshot.HostBootID {
 				continue
 			}
 			reconciled = append(reconciled, machine)
-			result, err := conn.ExecContext(ctx, `UPDATE machines SET state = 'stopped'
+			changed := int64(1)
+			if machine.State != domain.MachineStopped {
+				result, err := conn.ExecContext(ctx, `UPDATE machines SET state = 'stopped'
 WHERE id = ? AND state != 'stopped' AND EXISTS (
-    SELECT 1 FROM machine_runtimes WHERE machine_id = machines.id AND pid_file = ?
-)`, machine.ID, pidFile)
-			if err != nil {
-				return fmt.Errorf("reconcile machine %q: %w", machine.Name, err)
-			}
-			changed, err := result.RowsAffected()
-			if err != nil {
-				return fmt.Errorf("reconcile machine %q: %w", machine.Name, err)
+    SELECT 1 FROM machine_runtimes
+	WHERE machine_id = machines.id AND generation = ? AND phase = ? AND pid_file = ? AND pid = ?
+      AND process_start_time = ? AND host_boot_id = ?
+				)`, machine.ID, snapshot.Generation, string(snapshot.Phase), snapshot.PIDFile, snapshot.PID, snapshot.ProcessStartTime, snapshot.HostBootID)
+				if err != nil {
+					return fmt.Errorf("reconcile machine %q: %w", machine.Name, err)
+				}
+				changed, err = result.RowsAffected()
+				if err != nil {
+					return fmt.Errorf("reconcile machine %q: %w", machine.Name, err)
+				}
 			}
 			if changed == 0 {
 				reconciled = reconciled[:len(reconciled)-1]
@@ -582,7 +831,43 @@ WHERE id = ? AND state != 'stopped' AND EXISTS (
 		}
 		return nil
 	})
+	if err == nil {
+		for _, machine := range reconciled {
+			logMachineRuntimeTransition(ctx, "stale machine runtime state cleared", machine, runtimeLogStateOf(machine.Runtime), runtimeLogState{})
+		}
+	}
 	return reconciled, err
+}
+
+type runtimeLogState struct {
+	Present          bool
+	Generation       string
+	Phase            domain.RuntimePhase
+	PIDFile          string
+	PID              int
+	ProcessStartTime uint64
+	HostBootID       string
+}
+
+func runtimeLogStateOf(runtime *domain.Runtime) runtimeLogState {
+	if runtime == nil {
+		return runtimeLogState{}
+	}
+	return runtimeLogState{
+		Present: true, Generation: runtime.Generation, Phase: runtime.Phase, PIDFile: runtime.PIDFile, PID: runtime.PID,
+		ProcessStartTime: runtime.ProcessStartTime, HostBootID: runtime.HostBootID,
+	}
+}
+
+func logMachineRuntimeTransition(ctx context.Context, message string, machine domain.Machine, before, after runtimeLogState) {
+	arguments := []any{
+		"machine", machine.Name, "machine_id", machine.ID, "state", machine.State,
+		"previous_present", before.Present, "previous_generation", before.Generation, "previous_phase", before.Phase, "previous_pid_file", before.PIDFile,
+	}
+	arguments = append(arguments, logging.ProcessIdentity("previous", before.PID, before.ProcessStartTime, before.HostBootID)...)
+	arguments = append(arguments, "current_present", after.Present, "current_generation", after.Generation, "current_phase", after.Phase, "current_pid_file", after.PIDFile)
+	arguments = append(arguments, logging.ProcessIdentity("current", after.PID, after.ProcessStartTime, after.HostBootID)...)
+	logging.Debug(ctx, message, arguments...)
 }
 
 func candidates(machines []domain.Machine) []identifier.Candidate {

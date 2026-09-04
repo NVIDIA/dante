@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/acceleration"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 )
 
@@ -23,7 +24,7 @@ type sqlRunner interface {
 
 const machineColumns = `id, name, image, backing_image_id, backing_image_hash, disk_path, arch, machine_type,
 cpu_model, smbios_manufacturer, smbios_product, smbios_serial, nic_model, firmware, cpus, memory_mib, allow_egress, boot_once_network,
-vsock_cid, ssh_user, state, created_at, stack,
+pending_boot_once_network, vsock_cid, ssh_user, state, created_at, stack,
 config_drive_path, max_nic_slots`
 
 var errInvalidStateRow = errors.New("invalid saved state row")
@@ -68,14 +69,14 @@ type scanner interface{ Scan(...any) error }
 func scanMachine(row scanner) (domain.Machine, error) {
 	var machine domain.Machine
 	var backingImageID sql.NullString
-	var allowEgress, bootOnce int
+	var allowEgress, bootOnce, pendingBootOnce int
 	var state, createdAt string
 	err := row.Scan(
 		&machine.ID, &machine.Name, &machine.Image, &backingImageID, &machine.BackingImageHash,
 		&machine.DiskPath, &machine.Arch,
 		&machine.MachineType, &machine.CPUModel, &machine.SMBIOSManufacturer, &machine.SMBIOSProduct, &machine.SMBIOSSerial, &machine.NICModel,
 		&machine.Firmware, &machine.CPUs, &machine.MemoryMiB,
-		&allowEgress, &bootOnce, &machine.VsockCID,
+		&allowEgress, &bootOnce, &pendingBootOnce, &machine.VsockCID,
 		&machine.SSHUser, &state, &createdAt, &machine.Stack,
 		&machine.ConfigDrivePath, &machine.MaxNICSlots,
 	)
@@ -87,6 +88,7 @@ func scanMachine(row scanner) (domain.Machine, error) {
 	}
 	machine.AllowEgress = allowEgress != 0
 	machine.BootOnceNetwork = bootOnce != 0
+	machine.PendingBootOnceNetwork = pendingBootOnce != 0
 	machine.State = domain.MachineState(state)
 	machine.CreatedAt, err = parseTime(createdAt)
 	if err != nil {
@@ -157,13 +159,27 @@ FROM machine_nics WHERE machine_id = ? ORDER BY ordinal`, machine.ID)
 		return fmt.Errorf("read NICs for machine %q: %w", machine.Name, err)
 	}
 	var runtime domain.Runtime
-	err = r.QueryRowContext(ctx, `SELECT pid_file, qmp_path, log_path, boot_id,
-guest_agent_path, serial_path, namespace_pid, network_topology_version, max_nic_slots FROM machine_runtimes WHERE machine_id = ?`, machine.ID).Scan(
-		&runtime.PIDFile, &runtime.QMPPath, &runtime.LogPath, &runtime.BootID,
+	var runtimeAccelerator sql.NullString
+	var runtimeStartedAt string
+	err = r.QueryRowContext(ctx, `SELECT generation, phase, pid_file, pid, process_start_time, host_boot_id, qmp_path, log_path, boot_id,
+	guest_agent_path, serial_path, namespace_pid, network_topology_version, max_nic_slots, accelerator, started_at FROM machine_runtimes WHERE machine_id = ?`, machine.ID).Scan(
+		&runtime.Generation, &runtime.Phase,
+		&runtime.PIDFile, &runtime.PID, &runtime.ProcessStartTime, &runtime.HostBootID,
+		&runtime.QMPPath, &runtime.LogPath, &runtime.BootID,
 		&runtime.GuestAgentPath, &runtime.SerialPath, &runtime.NamespacePID,
-		&runtime.NetworkTopologyVersion, &runtime.MaxNICSlots,
+		&runtime.NetworkTopologyVersion, &runtime.MaxNICSlots, &runtimeAccelerator, &runtimeStartedAt,
 	)
 	if err == nil {
+		runtime.Accelerator, err = decodeAccelerator(runtimeAccelerator)
+		if err != nil {
+			return stateDecodeError(fmt.Errorf("decode runtime accelerator for machine %q: %w", machine.Name, err))
+		}
+		if runtimeStartedAt != "" {
+			runtime.StartedAt, err = parseTime(runtimeStartedAt)
+			if err != nil {
+				return stateDecodeError(fmt.Errorf("decode runtime start time for machine %q: %w", machine.Name, err))
+			}
+		}
 		runtimeRows, rowsErr := r.QueryContext(ctx, `SELECT attachment_id, slot, network_id, tap, namespace_pid, device_id, netdev_id, phase
 FROM machine_runtime_nics WHERE machine_id = ? ORDER BY ordinal`, machine.ID)
 		if rowsErr != nil {
@@ -186,6 +202,21 @@ FROM machine_runtime_nics WHERE machine_id = ? ORDER BY ordinal`, machine.ID)
 		machine.Runtime = &runtime
 	} else if err != sql.ErrNoRows {
 		return fmt.Errorf("load runtime for machine %q: %w", machine.Name, err)
+	}
+
+	var restartForce int
+	var restartAccelerator string
+	err = r.QueryRowContext(ctx, `SELECT force, accelerator FROM machine_restarts WHERE machine_id = ?`, machine.ID).Scan(
+		&restartForce, &restartAccelerator,
+	)
+	if err == nil {
+		accelerator, decodeErr := acceleration.Parse(restartAccelerator)
+		if decodeErr != nil {
+			return stateDecodeError(fmt.Errorf("decode restart accelerator for machine %q: %w", machine.Name, decodeErr))
+		}
+		machine.Restart = &domain.MachineRestart{Force: restartForce != 0, Accelerator: accelerator}
+	} else if err != sql.ErrNoRows {
+		return fmt.Errorf("load restart intent for machine %q: %w", machine.Name, err)
 	}
 
 	var imageProbes, override, probes sql.NullString
@@ -253,12 +284,12 @@ func closeRows(primary error, rows *sql.Rows) error {
 
 func insertMachine(ctx context.Context, r sqlRunner, machine domain.Machine) error {
 	_, err := r.ExecContext(ctx, `INSERT INTO machines (`+machineColumns+`) VALUES (
-?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		machine.ID, machine.Name, machine.Image, nullString(machine.BackingImageID), machine.BackingImageHash,
 		machine.DiskPath, machine.Arch,
 		machine.MachineType, machine.CPUModel, machine.SMBIOSManufacturer, machine.SMBIOSProduct, machine.SMBIOSSerial, machine.NICModel,
 		machine.Firmware, machine.CPUs, machine.MemoryMiB,
-		boolInt(machine.AllowEgress), boolInt(machine.BootOnceNetwork),
+		boolInt(machine.AllowEgress), boolInt(machine.BootOnceNetwork), boolInt(machine.PendingBootOnceNetwork),
 		machine.VsockCID, machine.SSHUser, string(machine.State), formatTime(machine.CreatedAt), machine.Stack,
 		machine.ConfigDrivePath, machine.MaxNICSlots,
 	)
@@ -272,14 +303,14 @@ func updateMachineRow(ctx context.Context, r sqlRunner, machine domain.Machine) 
 	result, err := r.ExecContext(ctx, `UPDATE machines SET
 name = ?, image = ?, backing_image_id = ?, backing_image_hash = ?, disk_path = ?,
 arch = ?, machine_type = ?, cpu_model = ?, smbios_manufacturer = ?, smbios_product = ?, smbios_serial = ?, nic_model = ?, firmware = ?, cpus = ?,
-memory_mib = ?, allow_egress = ?, boot_once_network = ?, vsock_cid = ?,
+memory_mib = ?, allow_egress = ?, boot_once_network = ?, pending_boot_once_network = ?, vsock_cid = ?,
 ssh_user = ?, state = ?, created_at = ?,
 stack = ?, config_drive_path = ?, max_nic_slots = ?
 WHERE id = ?`,
 		machine.Name, machine.Image, nullString(machine.BackingImageID), machine.BackingImageHash,
 		machine.DiskPath, machine.Arch, machine.MachineType, machine.CPUModel, machine.SMBIOSManufacturer, machine.SMBIOSProduct, machine.SMBIOSSerial, machine.NICModel,
 		machine.Firmware, machine.CPUs, machine.MemoryMiB,
-		boolInt(machine.AllowEgress), boolInt(machine.BootOnceNetwork), machine.VsockCID,
+		boolInt(machine.AllowEgress), boolInt(machine.BootOnceNetwork), boolInt(machine.PendingBootOnceNetwork), machine.VsockCID,
 		machine.SSHUser, string(machine.State), formatTime(machine.CreatedAt), machine.Stack,
 		machine.ConfigDrivePath, machine.MaxNICSlots, machine.ID,
 	)
@@ -309,10 +340,28 @@ func syncMachineChildren(ctx context.Context, r sqlRunner, machine domain.Machin
 	if err := syncMachineRuntime(ctx, r, machine); err != nil {
 		return err
 	}
+	if err := syncMachineRestart(ctx, r, machine); err != nil {
+		return err
+	}
 	if err := syncMachineProbeConfig(ctx, r, machine); err != nil {
 		return err
 	}
 	return syncMachineObservations(ctx, r, machine)
+}
+
+func syncMachineRestart(ctx context.Context, r sqlRunner, machine domain.Machine) error {
+	if machine.Restart == nil {
+		_, err := r.ExecContext(ctx, `DELETE FROM machine_restarts WHERE machine_id = ?`, machine.ID)
+		return err
+	}
+	accelerator, err := acceleration.Parse(string(machine.Restart.Accelerator))
+	if err != nil {
+		return stateDecodeError(fmt.Errorf("encode restart accelerator for machine %q: %w", machine.Name, err))
+	}
+	_, err = r.ExecContext(ctx, `INSERT INTO machine_restarts (machine_id, force, accelerator)
+VALUES (?, ?, ?) ON CONFLICT(machine_id) DO UPDATE SET
+force = excluded.force, accelerator = excluded.accelerator`, machine.ID, boolInt(machine.Restart.Force), accelerator)
+	return err
 }
 
 func syncMachineEnvironment(ctx context.Context, r sqlRunner, machine domain.Machine) error {
@@ -362,19 +411,28 @@ func syncMachineRuntime(ctx context.Context, r sqlRunner, machine domain.Machine
 		return err
 	}
 	runtime := machine.Runtime
+	accelerator, err := acceleration.Parse(string(runtime.Accelerator))
+	if err != nil {
+		return stateDecodeError(fmt.Errorf("encode runtime accelerator for machine %q: %w", machine.Name, err))
+	}
 	if _, err := r.ExecContext(ctx, `INSERT INTO machine_runtimes (
-machine_id, pid_file, qmp_path, log_path, boot_id, guest_agent_path, serial_path, namespace_pid,
-network_topology_version, max_nic_slots
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(machine_id) DO UPDATE SET
-pid_file = excluded.pid_file, qmp_path = excluded.qmp_path,
+	machine_id, generation, phase, pid_file, pid, process_start_time, host_boot_id, qmp_path, log_path, boot_id, guest_agent_path, serial_path, namespace_pid,
+	network_topology_version, max_nic_slots, accelerator, started_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT(machine_id) DO UPDATE SET
+	generation = excluded.generation, phase = excluded.phase,
+	pid_file = excluded.pid_file, pid = excluded.pid,
+	process_start_time = excluded.process_start_time, host_boot_id = excluded.host_boot_id,
+	qmp_path = excluded.qmp_path,
 log_path = excluded.log_path, boot_id = excluded.boot_id,
-guest_agent_path = excluded.guest_agent_path, serial_path = excluded.serial_path,
+	guest_agent_path = excluded.guest_agent_path, serial_path = excluded.serial_path,
 namespace_pid = excluded.namespace_pid,
 network_topology_version = excluded.network_topology_version,
-max_nic_slots = excluded.max_nic_slots`, machine.ID, runtime.PIDFile, runtime.QMPPath,
+		max_nic_slots = excluded.max_nic_slots,
+		accelerator = excluded.accelerator,
+		started_at = excluded.started_at`, machine.ID, runtime.Generation, runtime.Phase, runtime.PIDFile, runtime.PID, runtime.ProcessStartTime, runtime.HostBootID, runtime.QMPPath,
 		runtime.LogPath, runtime.BootID, runtime.GuestAgentPath, runtime.SerialPath,
-		runtime.NamespacePID, runtime.NetworkTopologyVersion, runtime.MaxNICSlots); err != nil {
+		runtime.NamespacePID, runtime.NetworkTopologyVersion, runtime.MaxNICSlots, accelerator, formatOptionalTime(runtime.StartedAt)); err != nil {
 		return err
 	}
 	if _, err := r.ExecContext(ctx, `DELETE FROM machine_runtime_nics WHERE machine_id = ?`, machine.ID); err != nil {
@@ -390,6 +448,13 @@ machine_id, ordinal, attachment_id, slot, network_id, tap, namespace_pid, device
 		}
 	}
 	return nil
+}
+
+func decodeAccelerator(value sql.NullString) (acceleration.Policy, error) {
+	if !value.Valid {
+		return acceleration.Auto, nil
+	}
+	return acceleration.Parse(value.String)
 }
 
 func syncMachineProbeConfig(ctx context.Context, r sqlRunner, machine domain.Machine) error {
@@ -460,7 +525,7 @@ func updateMachine(ctx context.Context, r sqlRunner, oldID string, machine domai
 }
 
 func listNetworks(ctx context.Context, r sqlRunner) ([]domain.Network, error) {
-	rows, err := r.QueryContext(ctx, `SELECT id, name, bridge, mtu, namespace_pid, created_at, stack
+	rows, err := r.QueryContext(ctx, `SELECT id, name, bridge, mtu, namespace_pid, namespace_process_start_time, namespace_host_boot_id, created_at, stack
 FROM networks ORDER BY created_at, id`)
 	if err != nil {
 		return nil, fmt.Errorf("query networks: %w", err)
@@ -469,7 +534,8 @@ FROM networks ORDER BY created_at, id`)
 	for rows.Next() {
 		var network domain.Network
 		var createdAt string
-		if err := rows.Scan(&network.ID, &network.Name, &network.Bridge, &network.MTU, &network.NamespacePID, &createdAt, &network.Stack); err != nil {
+		if err := rows.Scan(&network.ID, &network.Name, &network.Bridge, &network.MTU, &network.NamespacePID,
+			&network.NamespaceProcessStartTime, &network.NamespaceHostBootID, &createdAt, &network.Stack); err != nil {
 			return nil, closeRows(stateDecodeError(fmt.Errorf("decode network row: %w", err)), rows)
 		}
 		network.CreatedAt, err = parseTime(createdAt)
@@ -489,8 +555,9 @@ FROM networks ORDER BY created_at, id`)
 
 func insertNetwork(ctx context.Context, r sqlRunner, network domain.Network) error {
 	_, err := r.ExecContext(ctx, `INSERT INTO networks
-(id, name, bridge, mtu, namespace_pid, created_at, stack) VALUES (?, ?, ?, ?, ?, ?, ?)`, network.ID,
-		network.Name, network.Bridge, network.MTU, network.NamespacePID, formatTime(network.CreatedAt), network.Stack)
+	(id, name, bridge, mtu, namespace_pid, namespace_process_start_time, namespace_host_boot_id, created_at, stack) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, network.ID,
+		network.Name, network.Bridge, network.MTU, network.NamespacePID, network.NamespaceProcessStartTime,
+		network.NamespaceHostBootID, formatTime(network.CreatedAt), network.Stack)
 	return err
 }
 
@@ -541,10 +608,58 @@ operation_state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	return err
 }
 
+func listNetworkLinks(ctx context.Context, r sqlRunner) ([]domain.NetworkLink, error) {
+	rows, err := r.QueryContext(ctx, `SELECT id, network_id, external_interface, bridge,
+mtu, owner_stack, desired_state, operation_state, created_at, updated_at
+FROM network_links ORDER BY created_at, id`)
+	if err != nil {
+		return nil, fmt.Errorf("query network links: %w", err)
+	}
+	var links []domain.NetworkLink
+	for rows.Next() {
+		var link domain.NetworkLink
+		var desired, operation, createdAt, updatedAt string
+		if err := rows.Scan(&link.ID, &link.NetworkID, &link.ExternalInterface,
+			&link.Bridge, &link.MTU, &link.OwnerStack, &desired, &operation,
+			&createdAt, &updatedAt); err != nil {
+			return nil, closeRows(stateDecodeError(fmt.Errorf("decode network link row: %w", err)), rows)
+		}
+		link.DesiredState = domain.NetworkLinkDesiredState(desired)
+		link.OperationState = domain.NetworkLinkOperationState(operation)
+		link.CreatedAt, err = parseTime(createdAt)
+		if err != nil {
+			return nil, closeRows(stateDecodeError(fmt.Errorf("decode network link creation time: %w", err)), rows)
+		}
+		link.UpdatedAt, err = parseTime(updatedAt)
+		if err != nil {
+			return nil, closeRows(stateDecodeError(fmt.Errorf("decode network link update time: %w", err)), rows)
+		}
+		links = append(links, link)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close network link rows: %w", err)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read network links: %w", err)
+	}
+	return links, nil
+}
+
+func insertNetworkLink(ctx context.Context, r sqlRunner, link domain.NetworkLink) error {
+	_, err := r.ExecContext(ctx, `INSERT INTO network_links (
+id, network_id, external_interface, bridge, mtu, owner_stack, desired_state,
+operation_state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		link.ID, link.NetworkID, link.ExternalInterface, link.Bridge, link.MTU,
+		link.OwnerStack, string(link.DesiredState), string(link.OperationState),
+		formatTime(link.CreatedAt), formatTime(link.UpdatedAt))
+	return err
+}
+
 func listImages(ctx context.Context, r sqlRunner) ([]domain.Image, error) {
 	rows, err := r.QueryContext(ctx, `SELECT v.id, v.name, v.version, a.hash,
-a.disk_path, a.format, a.arch, a.cpus, a.memory_mib, a.boot_once_network, a.ssh_user,
-a.probes_json, a.size_bytes, a.content_digest, a.managed, a.identity_version, v.created_at,
+a.disk_path, a.format, a.arch, a.cpu_model, a.cpus, a.memory_mib, a.boot_once_network, a.ssh_user,
+	a.probes_json, a.size_bytes, a.content_digest, a.parent_hash, a.virtual_size_bytes,
+	a.managed, a.identity_version, v.created_at,
 CASE WHEN t.version_id = v.id THEN 1 ELSE 0 END
 FROM image_versions v JOIN image_artifacts a ON a.hash = v.artifact_hash
 LEFT JOIN image_tags t ON t.name = v.name
@@ -556,16 +671,18 @@ ORDER BY v.name, v.version`)
 	for rows.Next() {
 		var image domain.Image
 		var bootOnce, managed, current int
-		var probes sql.NullString
+		var probes, parentHash sql.NullString
 		var createdAt string
 		if err := rows.Scan(&image.ID, &image.Tag, &image.Version, &image.Hash, &image.DiskPath,
-			&image.Format, &image.Arch, &image.CPUs, &image.MemoryMiB, &bootOnce,
-			&image.SSHUser, &probes, &image.SizeBytes, &image.ContentDigest, &managed,
+			&image.Format, &image.Arch, &image.CPUModel, &image.CPUs, &image.MemoryMiB, &bootOnce,
+			&image.SSHUser, &probes, &image.SizeBytes, &image.ContentDigest, &parentHash,
+			&image.VirtualSizeBytes, &managed,
 			&image.IdentityVersion, &createdAt, &current); err != nil {
 			return nil, closeRows(stateDecodeError(fmt.Errorf("decode image row: %w", err)), rows)
 		}
 		image.BootOnceNetwork = bootOnce != 0
 		image.Managed = managed != 0
+		image.ParentHash = parentHash.String
 		image.Current = current != 0
 		if err := decodeOptionalJSON(probes, &image.Probes); err != nil {
 			return nil, closeRows(stateDecodeError(fmt.Errorf("decode probes for image %q: %w", image.Tag, err)), rows)
@@ -586,17 +703,11 @@ ORDER BY v.name, v.version`)
 }
 
 func insertImage(ctx context.Context, r sqlRunner, image domain.Image) error {
-	probes, err := encodeOptionalJSON(image.Probes)
-	if err != nil {
+	if err := insertImageArtifact(ctx, r, image); err != nil {
 		return err
 	}
-	if _, err = r.ExecContext(ctx, `INSERT INTO image_artifacts (
-hash, disk_path, format, arch, cpus, memory_mib, boot_once_network, ssh_user,
-probes_json, size_bytes, content_digest, managed, identity_version
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(hash) DO NOTHING`,
-		image.Hash, image.DiskPath, image.Format, image.Arch, image.CPUs, image.MemoryMiB,
-		boolInt(image.BootOnceNetwork), image.SSHUser, probes, image.SizeBytes,
-		image.ContentDigest, boolInt(image.Managed), image.IdentityVersion); err != nil {
+	probes, err := encodeOptionalJSON(image.Probes)
+	if err != nil {
 		return err
 	}
 	versionKey := image.ID
@@ -608,6 +719,25 @@ ssh_user, probes_json, size_bytes, content_digest, managed, created_at, artifact
 		image.MemoryMiB, boolInt(image.BootOnceNetwork), image.SSHUser, probes,
 		image.SizeBytes, image.ContentDigest, boolInt(image.Managed), formatTime(image.CreatedAt), image.Hash)
 	return err
+}
+
+func insertImageArtifact(ctx context.Context, r sqlRunner, image domain.Image) error {
+	probes, err := encodeOptionalJSON(image.Probes)
+	if err != nil {
+		return err
+	}
+	if _, err = r.ExecContext(ctx, `INSERT INTO image_artifacts (
+hash, disk_path, format, arch, cpu_model, cpus, memory_mib, boot_once_network, ssh_user,
+	probes_json, size_bytes, content_digest, parent_hash, virtual_size_bytes,
+	managed, identity_version
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(hash) DO NOTHING`,
+		image.Hash, image.DiskPath, image.Format, image.Arch, image.CPUModel, image.CPUs, image.MemoryMiB,
+		boolInt(image.BootOnceNetwork), image.SSHUser, probes, image.SizeBytes,
+		image.ContentDigest, nullString(image.ParentHash), image.VirtualSizeBytes,
+		boolInt(image.Managed), image.IdentityVersion); err != nil {
+		return err
+	}
+	return nil
 }
 
 func nullString(value string) any {
@@ -649,5 +779,12 @@ func boolInt(value bool) int {
 }
 
 func formatTime(value time.Time) string { return value.UTC().Format(time.RFC3339Nano) }
+
+func formatOptionalTime(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+	return formatTime(value)
+}
 
 func parseTime(value string) (time.Time, error) { return time.Parse(time.RFC3339Nano, value) }

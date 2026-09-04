@@ -170,7 +170,7 @@ because it is also the address of the workflow's local image registry.
 
 Use `--no-vm-lifecycle` only when `/dev/kvm` or `/dev/vhost-vsock` cannot be
 provided. That reduced graph deploys the NICo control plane and
-Machine-a-Tron, but it does not exercise the 12-VM managed-host lifecycle.
+Machine-a-Tron, but it does not exercise the managed-host VM lifecycle.
 
 ## Generate the workspace
 
@@ -196,6 +196,8 @@ python3 src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspa
   --visualizer-port 8888 \
   --openapi-port 8091 \
   --kubernetes-proxy-port 18001 \
+  --machines 3 \
+  --force-inject 1 \
   --repository https://github.com/OWNER/infra-controller.git \
   --revision BRANCH_OR_COMMIT
 ```
@@ -212,6 +214,26 @@ read-only bind mount for the same path to every generated Docker command. It
 does not copy the private key into the workspace or image. The key must be an
 unencrypted private key that DANTE can read. Omit `--ssh-key-path` to use
 password authentication instead.
+
+`--machines M` creates `M` managed-host groups as `4M` guests on `M+2`
+networks. `--force-inject N` assigns the first `N` groups to the existing
+direct DPU-agent registration path and the remaining `M-N` groups to the full
+Expected Machine, Site Explorer/Redfish, PXE/Scout, and DPU enrollment flow.
+Deploy holds Site Explorer Machine creation off until all `N` direct agents
+have registered. The Machine-flow task creates every remaining Expected
+Machine and then enables Site Explorer creation through Forge before polling
+Core's predicted-host links. It re-arms those DPUs only after every link is
+present, then waits for DPU enrollment before requiring the final REST
+Expected Machine associations.
+The generated `validate-nico.expected_machine_count` is `10+M`, including the
+ten Machine-a-Tron instances. The default `M=3`, `N=1` exercises both paths.
+
+The generated lab config declares the VM admin and BMC relay networks as
+`192.168.49.0/24` and `192.168.50.0/24` before NICo Core first starts, because
+NICo materializes configuration-defined NetworkSegments during database
+bootstrap. MetalLB uses the separate `192.168.176.0/24` range. During VM
+deployment, the relay forwards DPU registry requests from
+`192.168.49.1:5000` to the target host's local registry.
 
 For a branch or tag, the generator resolves its current 40-character commit
 with `git ls-remote` and uses that immutable value for every image tag. In an

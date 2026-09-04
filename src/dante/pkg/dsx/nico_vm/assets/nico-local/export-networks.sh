@@ -8,6 +8,7 @@ example_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(CDPATH= cd -- "$example_dir/../.." && pwd)
 VM_BIN=${VM_BIN:-$repo_root/build/bin/vm}
 STATE_DIR=${VM_STATE_DIR:-$repo_root/.state}
+MACHINE_COUNT=${NICO_LOCAL_MACHINE_COUNT:-$(cat "$STATE_DIR/dante-phases/machine-count" 2>/dev/null || printf '3')}
 
 sudo_cmd() {
   if [ -n "${SUDO_PASSWORD:-}" ]; then
@@ -32,6 +33,8 @@ export_network() {
 
 export_network bmc-admin nico-vm-admin
 export_network fabric nico-vm-fabric
-export_network host-link-1 nico-vm-host-1
-export_network host-link-2 nico-vm-host-2
-export_network host-link-3 nico-vm-host-3
+number=1
+while [ "$number" -le "$MACHINE_COUNT" ]; do
+  export_network "host-link-$number" "nico-vm-host-$number"
+  number=$((number + 1))
+done

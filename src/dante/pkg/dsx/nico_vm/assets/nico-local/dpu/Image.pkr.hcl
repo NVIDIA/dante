@@ -36,9 +36,8 @@ variable "nico_flint_binary" {
   default = "../../../../nico-hardware-shim/build/linux-arm64/nico-flint"
 }
 
-variable "nico_forge_root_ca" {
-  type    = string
-  default = "../../../../infra-controller-dante-lab/dev/certs/forge_developer_local_only_root_cert_pem"
+variable "forge_scout_binary" {
+  type = string
 }
 
 variable "nico_local_arm_accelerator" {
@@ -56,13 +55,13 @@ variable "nico_dpu_serial_log" {
 }
 
 source "qemu" "dpu" {
-  iso_url              = "https://cloud-images.ubuntu.com/releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-arm64.img"
-  iso_checksum         = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"
-  disk_image           = true
-  qemu_binary          = "qemu-system-aarch64"
-  accelerator          = var.nico_local_arm_accelerator
-  machine_type         = "virt"
-  cpu_model            = var.nico_local_arm_accelerator == "kvm" ? "host" : "max"
+  iso_url      = "https://cloud-images.ubuntu.com/releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-arm64.img"
+  iso_checksum = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"
+  disk_image   = true
+  qemu_binary  = "qemu-system-aarch64"
+  accelerator  = var.nico_local_arm_accelerator
+  machine_type = "virt"
+  cpu_model    = var.nico_local_arm_accelerator == "kvm" ? "host" : "max"
   # The Ubuntu ARM64 cloud image stores BOOT and UEFI in GPT partitions 16
   # and 15. virtio-blk does not expose those high-numbered partitions.
   disk_interface       = "virtio-scsi"
@@ -111,6 +110,7 @@ build {
       set -eu
       trap 'printf "%s\\n" "VM-BEHAVIORAL-DPU/1 ERROR" >/dev/ttyS0' EXIT
       . /etc/vm/environment
+      . /usr/local/libexec/vm-machine-interface-id
 
       : "$${DPU_HOST_MAC:?DPU_HOST_MAC is required}"
       : "$${DPU_FABRIC_MAC:?DPU_FABRIC_MAC is required}"
@@ -234,6 +234,17 @@ build {
       UseRoutes=no
       EOF
           systemctl restart systemd-networkd
+          if [ -z "$${DPU_MACHINE_INTERFACE_ID:-}" ]; then
+            DPU_MACHINE_INTERFACE_ID=$(
+              curl --fail --silent --show-error \
+                --retry 12 --retry-all-errors --retry-delay 2 --connect-timeout 5 \
+                "$${NICO_PXE_URL%/}/api/v0/cloud-init/dpu/user-data" |
+                nico_machine_interface_id_from_user_data
+            ) || {
+              echo "DPU machine interface ID could not be resolved from NICo" >&2
+              exit 1
+            }
+          fi
           grep -q '[[:space:]]carbide-api\.forge\([[:space:]]\|$\)' /etc/hosts ||
             printf '%s\n' '10.120.0.176 carbide-api.forge nico-api.lab.nico' >>/etc/hosts
           grep -q '[[:space:]]carbide-pxe\.forge\([[:space:]]\|$\)' /etc/hosts ||
@@ -246,8 +257,38 @@ build {
           ovs-vsctl --if-exists del-br "$DPU_BRIDGE"
           ovs-vsctl --if-exists del-br br-vpc
           export DPU_FABRIC_IP=$${fabric_address%/*}
-          printf 'DPU_FABRIC_IP=%s\nDPU_ADMIN_CIDR=%s\nDPU_ADMIN_GATEWAY=%s\n' \
-            "$DPU_FABRIC_IP" "$DPU_ADMIN_CIDR" "$DPU_ADMIN_GATEWAY" >>/etc/vm/environment
+          printf 'DPU_FABRIC_IP=%s\nDPU_ADMIN_CIDR=%s\nDPU_ADMIN_GATEWAY=%s\nDPU_MACHINE_INTERFACE_ID=%s\n' \
+            "$DPU_FABRIC_IP" "$DPU_ADMIN_CIDR" "$DPU_ADMIN_GATEWAY" "$DPU_MACHINE_INTERFACE_ID" >>/etc/vm/environment
+          site_root_url=$${NICO_PXE_URL%/}/public/blobs/internal/site-root.pem
+          site_root_tmp=/opt/forge/site-root.pem.tmp.$$
+          rm -f -- "$site_root_tmp"
+          if ! curl --fail --silent --show-error \
+            --retry 12 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 2 --max-time 10 \
+            --output "$site_root_tmp" "$site_root_url"; then
+            rm -f -- "$site_root_tmp"
+            echo "active NICo site root could not be downloaded from PXE" >&2
+            exit 1
+          fi
+          test -s "$site_root_tmp"
+          openssl x509 -in "$site_root_tmp" -noout
+          openssl verify -CAfile "$site_root_tmp" "$site_root_tmp"
+          chmod 0644 "$site_root_tmp"
+          mv -f -- "$site_root_tmp" /opt/forge/forge_root.pem
+          attempt=1
+          while [ "$attempt" -le 120 ]; do
+            if curl --silent --show-error --output /dev/null \
+              --connect-timeout 2 --max-time 5 \
+              --cacert /opt/forge/forge_root.pem "$NICO_CORE_API"; then
+              break
+            fi
+            if [ "$attempt" -eq 120 ]; then
+              echo "NICo API did not become reachable with the PXE-published site root" >&2
+              exit 1
+            fi
+            attempt=$((attempt + 1))
+            sleep 5
+          done
           cat >/opt/forge/config.toml <<EOF
       [forge-system]
       api-server = "$NICO_CORE_API"
@@ -256,6 +297,7 @@ build {
       client-key = "/opt/forge/machine_cert.key"
 
       [machine]
+      interface-id = "$DPU_MACHINE_INTERFACE_ID"
       is-fake-dpu = false
 
       [hbn]
@@ -269,7 +311,7 @@ build {
       version-check-secs = 600
       inventory-update-secs = 3600
       EOF
-          systemctl enable --now nico-hardware-shim.service vm-nico-dhcp-server.service vm-nico-dpu-agent.service
+          systemctl enable --now nico-hardware-shim.service vm-nico-dpu-scout.service vm-nico-dhcp-server.service vm-nico-dpu-agent.service
           ;;
         *)
           echo "unsupported DPU_CONTROL_MODE: $DPU_CONTROL_MODE" >&2
@@ -301,6 +343,11 @@ build {
   }
 
   provisioner "file" {
+    source      = "machine-interface-id.sh"
+    destination = "/tmp/vm-machine-interface-id"
+  }
+
+  provisioner "file" {
     source      = var.nico_hardware_shim_binary
     destination = "/tmp/nico-hardware-shim"
   }
@@ -316,8 +363,23 @@ build {
   }
 
   provisioner "file" {
-    source      = var.nico_forge_root_ca
-    destination = "/tmp/forge_root.pem"
+    source      = var.forge_scout_binary
+    destination = "/tmp/forge-scout"
+  }
+
+  provisioner "file" {
+    source      = "run-scout.sh"
+    destination = "/tmp/run-nico-dpu-scout"
+  }
+
+  provisioner "file" {
+    source      = "vm-nico-dpu-scout.service"
+    destination = "/tmp/vm-nico-dpu-scout.service"
+  }
+
+  provisioner "file" {
+    source      = "vm-nico-dpu-agent-scout.conf"
+    destination = "/tmp/vm-nico-dpu-agent-scout.conf"
   }
 
   provisioner "file" {
@@ -343,14 +405,18 @@ build {
       "echo 'network: {config: disabled}' | sudo tee /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg >/dev/null",
       "sudo rm -f /etc/netplan/50-cloud-init.yaml",
       "sudo systemctl mask systemd-networkd-wait-online.service",
-      "sudo install -d -m 0755 /usr/local/libexec /opt/forge /data /var/lib/hbn",
+      "sudo install -d -m 0755 /usr/local/libexec /opt/forge /data /var/lib/hbn /etc/systemd/system/vm-nico-dpu-agent.service.d",
       "sudo install -m 0755 /tmp/vm-first-boot /usr/local/libexec/vm-first-boot",
+      "sudo install -m 0644 /tmp/vm-machine-interface-id /usr/local/libexec/vm-machine-interface-id",
       "sudo install -m 0755 /tmp/nico-hardware-shim /usr/local/bin/nico-hardware-shim",
       "sudo install -m 0755 /tmp/nico-flint /usr/local/bin/flint",
-      "sudo install -m 0644 /tmp/forge_root.pem /opt/forge/forge_root.pem",
+      "sudo install -m 0755 /tmp/forge-scout /opt/forge/forge-scout",
+      "sudo install -m 0755 /tmp/run-nico-dpu-scout /usr/local/libexec/run-nico-dpu-scout",
       "sudo install -m 0644 /tmp/vm-vsock-ssh.service /etc/systemd/system/vm-vsock-ssh.service",
       "sudo install -m 0644 /tmp/nico-hardware-shim.service /etc/systemd/system/nico-hardware-shim.service",
+      "sudo install -m 0644 /tmp/vm-nico-dpu-scout.service /etc/systemd/system/vm-nico-dpu-scout.service",
       "sudo install -m 0644 /tmp/vm-nico-dpu-agent.service /etc/systemd/system/vm-nico-dpu-agent.service",
+      "sudo install -m 0644 /tmp/vm-nico-dpu-agent-scout.conf /etc/systemd/system/vm-nico-dpu-agent.service.d/10-scout.conf",
       "sudo install -m 0644 /tmp/vm-nico-dhcp-server.service /etc/systemd/system/vm-nico-dhcp-server.service",
       "sudo install -m 0644 /tmp/vm-nico-agent-filesystem.conf /usr/lib/tmpfiles.d/vm-nico-agent-filesystem.conf",
       "sudo systemd-tmpfiles --create /usr/lib/tmpfiles.d/vm-nico-agent-filesystem.conf",
@@ -359,7 +425,7 @@ build {
       "sudo openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=nico-hardware-shim -keyout /etc/nico-hardware-shim/tls.key -out /etc/nico-hardware-shim/tls.crt",
       "sudo chmod 0600 /etc/nico-hardware-shim/tls.key",
       "sudo install -d -m 0755 /etc/containers/registries.conf.d",
-      "printf '%s\n' '[[registry]]' 'location = \"10.120.0.1:5000\"' 'insecure = true' | sudo tee /etc/containers/registries.conf.d/nico-lab.conf >/dev/null",
+      "printf '%s\n' '[[registry]]' 'location = \"192.168.49.1:5000\"' 'insecure = true' | sudo tee /etc/containers/registries.conf.d/nico-lab.conf >/dev/null",
       "sudo systemctl enable vm-vsock-ssh.service",
       "sudo cloud-init clean --logs",
       "sudo rm -f /var/lib/dbus/machine-id",

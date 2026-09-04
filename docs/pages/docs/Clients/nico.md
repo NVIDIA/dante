@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
 # NICo Client
 
 ## Overview
@@ -11,6 +16,34 @@ Git revision loaded from the deployed NICo checkout, then use the private NICo
 REST and Keycloak forwards. Client secrets and bearer tokens are held only for
 the request lifetime and are never included in operation results, logs, or
 archived reports.
+
+The client also issues and revokes short-lived identities from NICo's dedicated
+`nico-cli-client` Vault role. `exercise-nico-machine-flow` uses those identities
+to call Forge directly over a local mTLS tunnel, reconcile the DPU BMC
+credentials for the population assigned to full lifecycle onboarding, and
+enable Site Explorer Machine creation only after all corresponding Expected
+Machines exist. The client also reads Forge's
+`GetAllExpectedMachinesLinked` result so the task can wait for Core's predicted
+host links before allowing the DPUs to cross the one-shot PXE boundary. Vault
+tokens stay on the remote host, private keys remain in memory, and API
+descriptors are discovered from the running server rather than copied from
+NICo's private generated Go module.
+
+`deploy-nico-vms` uses the same in-memory identity and reflected Forge contract
+to call `DiscoverMachine(create_machine=true)` for exactly the leading
+`force_inject` population. Dante supplies each DPU's real DHCP-created
+Machine-interface ID and deterministic BlueField hardware identity, discards
+the unused certificate in the discovery response, and lets the stock DPU agent
+repeat discovery to obtain its own certificate. This direct path does not invoke
+the NICo CLI, Site Explorer, Redfish, or Scout. Dry-run records the intended
+Machine creations without opening a tunnel or issuing persistent credentials.
+
+The Machine-flow session adds typed, one-operation calls for Sites, Expected
+Machines, Machines, power actions, on-demand Machine validations, Tasks, and
+Task Runs. GET failures identify retryable observation errors for task-owned
+polling. POST, PATCH, and DELETE calls are never retried by the client. A shared
+endpoint helper starts only missing remote Kubernetes and local SSH forwards
+and returns handles scoped to the caller.
 
 ## Configuration
 
@@ -41,3 +74,5 @@ Set `global.exec_mode: dry-run`. Prerequisite, bootstrap, Helm, and Kubernetes o
 - `populate-mock-aifactory-data`
 - `destroy-mock-aifactory-data`
 - `validate-nico`
+- `exercise-nico-machine-flow`
+- `destroy-nico-vms`
