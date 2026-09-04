@@ -7,26 +7,52 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
-`exercise-nico-machine-flow` turns the three deterministic hosts created by
-`deploy-nico-vms` into live NICo Machines and proves the first safe asynchronous
+`exercise-nico-machine-flow` fully onboards only the managed-host groups that
+`deploy-nico-vms` did not directly inject. For `machines: M` and
+`force_inject: N`, this task owns groups `N+1..M` and proves a safe asynchronous
 Machine lifecycle. The task:
 
-1. Polls until exactly one configured NICo Site is visible.
-2. Creates or reuses three exact Expected Machines using the VM topology's BMC
+1. Issues a short-lived client certificate, reconciles the selected DPU BMC
+   per-MAC credentials through Forge's API, and immediately revokes the
+   certificate.
+2. Polls until exactly one configured NICo Site is visible.
+3. Creates or reuses `M-N` exact Expected Machines using the VM topology's BMC
    MAC addresses, chassis serials, and fallback DPU serials.
-3. Polls Expected Machine association, which proves NICo has discovered the host
-   BMC identities needed before the one-shot PXE boundary.
-4. Re-arms the three blank DPU guests for PXE, then polls their NICo-issued
-   machine certificates and agent readiness.
-5. Polls all three host Machines to `Ready` after DPU enrollment.
-6. Records the selected host's Linux boot ID, submits one NICo power action,
+4. Issues another short-lived client certificate and enables Site Explorer
+   Machine creation through Forge's `SetDynamicConfig` API, then immediately
+   revokes it.
+5. Issues a fresh short-lived certificate and polls Forge's read-only
+   `GetAllExpectedMachinesLinked` API until Core has linked every exact
+   Expected Machine to its predicted host candidate, then revokes the
+   certificate. This is the pre-PXE Site Explorer readiness barrier.
+6. Re-arms the selected blank DPU guests for PXE, then polls their NICo-issued
+   machine certificates and agent readiness. The installed DPU runs the real
+   Forge Scout exactly once before the DPU agent. Readiness requires Scout
+   discovery to have completed, the Machine certificate to verify against the
+   live site root installed from PXE, and the agent to have delivered its DHCP
+   and host configuration.
+7. Polls the REST Expected Machines for their final `machineId` associations
+   after DPU enrollment. When that field has not converged, the task follows
+   the vmctl flow by listing REST Machines and requiring exactly one record
+   from the same Site whose chassis/DMI serial or BMC MAC matches the Expected
+   Machine. The pre-PXE predicted Core ID remains evidence and is never treated
+   as a REST Machine ID. It then polls the confirmed host Machines to `Ready`.
+8. Records the selected host's Linux boot ID, submits one NICo power action,
    and polls both the VM boundary and NICo Machine until the new boot is Ready.
-7. Optionally submits one on-demand Machine validation and polls it to a
+9. Optionally submits one on-demand Machine validation and polls it to a
    terminal state.
 
-Set `register_only: true` to stop after step 3. This mode creates or reuses the
-Expected Machines and proves that NICo associated all three host Machines,
-without rearming DPUs or submitting power and validation mutations. It is the
+The credential operation uses the internal NICo package client rather than the
+legacy CLI. Rewriting the selected credentials also clears stale NICo
+authentication lockouts left by earlier VM runs, while teardown restores their
+exact prior Vault state. If `N == M`, there are no groups to onboard through
+the full flow; the task skips REST and VM work but still restores live Site
+Explorer Machine creation through Forge for downstream simulator tasks.
+
+Set `register_only: true` to stop after step 5. This mode creates or reuses the
+Expected Machines and proves that Core linked every selected predicted host,
+without rearming DPUs, waiting for REST association, or submitting power and
+validation mutations. It is the
 fast registration half of an isolated
 `exercise-nico-machine-flow`/`deregister-nico-machines` reliability loop.
 
@@ -62,14 +88,16 @@ the standalone deregistration task can set
 | `api_insecure_skip_verify` | boolean | `false` | No | Trust a selected lab endpoint with a self-signed TLS certificate. |
 | `default_bmc_username` | string | `root` | No | Factory BMC username registered on Expected Machines. |
 | `default_bmc_password` | string | `factory_password` | No | Factory BMC password; may be supplied by `NICO_VM_BMC_FACTORY_PASSWORD`. |
+| `dpu_factory_bmc_password` | string | `0penBmc` | No | Factory DPU BMC root password reconciled through Forge for the `M-N` lifecycle groups. |
 | `bmc_image` | string | Embedded VM default | No | BMC image used while recreating blank DPU guests. |
 | `dpu_agent_image` | string | Embedded VM default | No | DPU agent image used while recreating blank DPU guests. |
-| `register_only` | boolean | `false` | No | Stop after Expected Machine association without DPU rearming, power, or validation. |
+| `dhcp_server_image` | string | Embedded VM default | No | DHCP server image used while recreating blank DPU guests. |
+| `register_only` | boolean | `false` | No | Stop after direct Core Expected Machine linkage without DPU rearming, REST association, power, or validation. |
 | `poll_interval_seconds` | integer | `5` | No | Delay between task-owned observations. |
-| `discovery_timeout_seconds` | integer | `900` | No | Site visibility, Expected Machine association, and initial Machine readiness deadline. |
+| `discovery_timeout_seconds` | integer | `900` | No | Site visibility, direct Core linkage, REST Expected Machine association, and initial Machine readiness deadline. |
 | `dpu_enrollment_timeout_seconds` | integer | `1200` | No | DPU PXE enrollment deadline. |
 | `power_timeout_seconds` | integer | `300` | No | Host reboot and post-power NICo readiness deadline. |
-| `power_machine_number` | integer | `1` | No | Host number to power: `1`, `2`, or `3`. |
+| `power_machine_number` | integer | `0` | No | Lifecycle-group host number to power. Zero selects the first group not directly injected. |
 | `power_action` | string | `ForceRestart` | No | Supported NICo Machine power action. |
 | `acknowledge_attached_instance` | boolean | `false` | No | Acknowledge disruption of an attached Instance. |
 | `run_machine_validation` | boolean | `true` | No | Launch and poll one on-demand Machine validation. |
@@ -99,7 +127,7 @@ become visible to this task.
 
 ## Output
 
-The result is secret-free. It records the Site, Expected Machine ownership and
-associations, DPU machine IDs, ordered polling transitions, every API/VM
-assertion, concrete before/after host boot IDs, and the asynchronous validation
-terminal state.
+The result is secret-free. It records the Site, Expected Machine ownership,
+Core Machine candidate IDs, confirmed associations, DPU machine IDs, ordered
+polling transitions, every API/VM assertion, concrete before/after host boot
+IDs, and the asynchronous validation terminal state.

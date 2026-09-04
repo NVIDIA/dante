@@ -19,14 +19,16 @@ type Config struct {
 	APIInsecureSkipVerify       *bool  `yaml:"api_insecure_skip_verify" default:"false" helptext:"Allow an explicitly trusted lab endpoint with a self-signed TLS certificate"`
 	DefaultBMCUsername          string `yaml:"default_bmc_username" default:"root" helptext:"Factory BMC username registered on the disposable NICo VM Expected Machines"`
 	DefaultBMCPassword          string `yaml:"default_bmc_password" envalias:"NICO_VM_BMC_FACTORY_PASSWORD" secret:"true" default:"factory_password" helptext:"Factory BMC password registered on the disposable NICo VM Expected Machines"`
+	DPUFactoryBMCPassword       string `yaml:"dpu_factory_bmc_password" envalias:"NICO_VM_DPU_FACTORY_BMC_PASSWORD" secret:"true" default:"0penBmc" helptext:"Factory root password reconciled through Forge for DPU BMCs entering the full Site Explorer lifecycle"`
 	BMCImage                    string `yaml:"bmc_image" helptext:"BMC image used when a blank DPU guest must be recreated"`
 	DPUAgentImage               string `yaml:"dpu_agent_image" helptext:"DPU agent image used when a blank DPU guest must be recreated"`
-	RegisterOnly                *bool  `yaml:"register_only" default:"false" helptext:"Stop after Expected Machine creation or reuse and Machine association without DPU rearming, power, or validation"`
+	DHCPServerImage             string `yaml:"dhcp_server_image" helptext:"DHCP server image used when a blank DPU guest must be recreated"`
+	RegisterOnly                *bool  `yaml:"register_only" default:"false" helptext:"Stop after Expected Machine creation or reuse and direct Core linkage without DPU rearming, REST association, power, or validation"`
 	PollIntervalSeconds         int    `yaml:"poll_interval_seconds" default:"5" helptext:"Seconds between task-owned NICo and VM observations"`
-	DiscoveryTimeoutSeconds     int    `yaml:"discovery_timeout_seconds" default:"900" helptext:"Maximum seconds to wait for Site visibility, Expected Machine association, and host readiness"`
+	DiscoveryTimeoutSeconds     int    `yaml:"discovery_timeout_seconds" default:"900" helptext:"Maximum seconds to wait for Site visibility, direct Core linkage, REST Expected Machine association, and host readiness"`
 	DPUEnrollmentTimeoutSeconds int    `yaml:"dpu_enrollment_timeout_seconds" default:"1200" helptext:"Maximum seconds to wait for all PXE-installed DPU agents to enroll"`
 	PowerTimeoutSeconds         int    `yaml:"power_timeout_seconds" default:"300" helptext:"Maximum seconds to observe the selected host reboot and return to Ready"`
-	PowerMachineNumber          int    `yaml:"power_machine_number" default:"1" helptext:"Disposable NICo VM host number to exercise: 1, 2, or 3"`
+	PowerMachineNumber          int    `yaml:"power_machine_number" default:"0" helptext:"Disposable NICo VM host number to exercise; zero selects the first host reserved for full lifecycle onboarding"`
 	PowerAction                 string `yaml:"power_action" default:"ForceRestart" helptext:"NICo Machine power action submitted exactly once"`
 	AcknowledgeAttachedInstance *bool  `yaml:"acknowledge_attached_instance" default:"false" helptext:"Acknowledge disruption when the selected Machine has an attached Instance"`
 	RunMachineValidation        *bool  `yaml:"run_machine_validation" default:"true" helptext:"Launch and poll an asynchronous on-demand Machine validation run"`
@@ -35,14 +37,15 @@ type Config struct {
 
 // ExpectedMachineResult records one exact Expected Machine and its ownership.
 type ExpectedMachineResult struct {
-	Number        int    `yaml:"number" json:"number"`
-	Name          string `yaml:"name" json:"name"`
-	ID            string `yaml:"id" json:"id"`
-	MachineID     string `yaml:"machine_id" json:"machine_id"`
-	BMCMACAddress string `yaml:"bmc_mac_address" json:"bmc_mac_address"`
-	ChassisSerial string `yaml:"chassis_serial" json:"chassis_serial"`
-	DPUSerial     string `yaml:"dpu_serial" json:"dpu_serial"`
-	Created       bool   `yaml:"created" json:"created"`
+	Number                 int    `yaml:"number" json:"number"`
+	Name                   string `yaml:"name" json:"name"`
+	ID                     string `yaml:"id" json:"id"`
+	MachineID              string `yaml:"machine_id" json:"machine_id"`
+	CoreMachineCandidateID string `yaml:"core_machine_candidate_id" json:"core_machine_candidate_id"`
+	BMCMACAddress          string `yaml:"bmc_mac_address" json:"bmc_mac_address"`
+	ChassisSerial          string `yaml:"chassis_serial" json:"chassis_serial"`
+	DPUSerial              string `yaml:"dpu_serial" json:"dpu_serial"`
+	Created                bool   `yaml:"created" json:"created"`
 }
 
 // PowerResult records both the NICo and concrete VM sides of a power action.

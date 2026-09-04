@@ -19,6 +19,9 @@ fi
 api_root=${NICO_REST_URL:-http://127.0.0.1:18388/v2/org/ncx/nico}
 site_name=${NICO_SITE_NAME:-nico-local-dns-lab}
 curl_args="--connect-timeout 5 --max-time 30"
+STATE_DIR=${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}
+MACHINE_COUNT=${NICO_LOCAL_MACHINE_COUNT:-$(cat "$STATE_DIR/dante-phases/machine-count" 2>/dev/null || printf '3')}
+FORCE_INJECT=${NICO_LOCAL_FORCE_INJECT:-$(cat "$STATE_DIR/dante-phases/force-inject-count" 2>/dev/null || printf '0')}
 
 api() {
   method=$1
@@ -52,8 +55,9 @@ sites=$(api GET '/site?pageSize=100')
 site_id=$(printf '%s' "$sites" | jq -er --arg name "$site_name" '.[] | select(.name == $name) | .id' | head -n1)
 
 expected=$(api GET "/expected-machine?siteId=$site_id&pageSize=100")
-for number in 1 2 3; do
-  host_bmc_mac=$(printf '02:00:00:%02d:00:04' "$number")
+number=$((FORCE_INJECT + 1))
+while [ "$number" -le "$MACHINE_COUNT" ]; do
+  host_bmc_mac=$(printf '02:00:00:%02x:00:04' "$number")
   if printf '%s' "$expected" | jq -e --arg mac "$host_bmc_mac" 'any(.[]; (.bmcMacAddress | ascii_downcase) == ($mac | ascii_downcase))' >/dev/null; then
     continue
   fi
@@ -63,6 +67,7 @@ for number in 1 2 3; do
     --arg chassis "$chassis_serial" --arg dpu "$dpu_serial" --arg name "nico-local-host-$number" \
     '{siteId:$site,bmcMacAddress:$mac,defaultBmcUsername:"root",defaultBmcPassword:"factory_password",chassisSerialNumber:$chassis,fallbackDPUSerialNumbers:[$dpu],name:$name,description:"vm NICo local Multus lab",isDpfEnabled:false,hostLifecycleProfile:{disableLockdown:true}}')
   api POST /expected-machine "$request" >/dev/null
+  number=$((number + 1))
 done
 
-echo "registered three Expected Machines for site $site_name ($site_id)"
+echo "registered $((MACHINE_COUNT - FORCE_INJECT)) Expected Machines for full lifecycle onboarding at site $site_name ($site_id)"

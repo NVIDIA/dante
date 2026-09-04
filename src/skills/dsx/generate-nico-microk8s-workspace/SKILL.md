@@ -149,6 +149,8 @@ target host itself.
      --visualizer-port 8889 \
      --openapi-port 8092 \
      --kubernetes-proxy-port 18002 \
+     --machines 3 \
+     --force-inject 1 \
      --repository https://github.com/OWNER/infra-controller.git \
      --revision BRANCH_OR_COMMIT
    ```
@@ -175,6 +177,17 @@ target host itself.
    client accepts unencrypted private keys; it does not prompt for a key
    passphrase or use an SSH agent. When `--ssh-key-path` is omitted, preserve
    the canonical empty `ssh_key_path` and password-based flow.
+   `--machines M` sets the managed-host count. `deploy-nico-vms` must create
+   `4M` guests and `M+2` networks. `--force-inject N` must be in `0..M`; the
+   first `N` groups use direct DPU-agent registration and
+   `exercise-nico-machine-flow` fully onboards groups `N+1..M`. Deploy must
+   disable Site Explorer Machine creation and wait for all `N` direct agents
+   to receive Machine certificates. The Machine-flow task must create all
+   `M-N` Expected Machines before enabling Site Explorer creation through
+   Forge and polling their associations. Render
+   `validate-nico.expected_machine_count` as `10+M` for the ten
+   Machine-a-Tron instances plus the `M` VM-backed Machines. Defaults `M=3`
+   and `N=1` intentionally cover both onboarding paths.
 3. If the skill is exported outside the Dante checkout, pass the checkout root
    through `--dante-repo` so the script can locate the canonical templates.
 4. Use `--force` only when the user has authorized replacing the generated YAML
@@ -316,12 +329,19 @@ target host itself.
 
    Configure `install-nico-vm-prereqs` with the narrow remote working directory
    `/home/<remote-user>/nico/vm` and `runtime_user_id: 0`. Configure
+   `prepare-nico-lab-config` with `lab_admin_cidr: 192.168.49.0/24` and
+   `lab_oob_cidr: 192.168.50.0/24`, before Core is first deployed, so NICo
+   materializes the VM relay networks in its database during bootstrap. Keep
+   both MetalLB ranges outside those CIDRs.
+   Configure
    `deploy-nico-vms` with that same working directory, the generated lab
    checkout, the MicroK8s kubeconfig, and
-   `/snap/microk8s/current/kubectl`. Add both tasks to the regular deploy and
-   combined workflows immediately after `deploy-nico-site-agent`. The VM task
-   owns a 12-VM managed-host lab and must finish before the other simulator and
-   validation tasks run. When a target cannot host the fleet at all, use
+   `/snap/microk8s/current/kubectl`, `machines: M`, and `force_inject: N`. Add
+   `install-nico-vm-prereqs`, `deploy-nico-vms`, and
+   `exercise-nico-machine-flow` to the regular deploy and combined workflows
+   immediately after `deploy-nico-site-agent`. The VM lifecycle must finish
+   before the other simulator and validation tasks run. When a target cannot
+   host the fleet at all, use
    `--no-vm-lifecycle` rather than editing the generated files; see
    [Reduced graphs for targets without virtualization](#reduced-graphs-for-targets-without-virtualization).
 
@@ -329,7 +349,7 @@ target host itself.
    `namespace: nico-mat`. Do not duplicate its source path, kubeconfig,
    registry, or tag: it must consume the preceding NICo configuration,
    MicroK8s, and consolidated image-build results. Add it immediately after
-   `deploy-nico-vms`, then add `populate-mock-aifactory-data`. Include
+   `exercise-nico-machine-flow`, then add `populate-mock-aifactory-data`. Include
    `nico-mat` in both `diagnose-nico.namespaces` and
    `validate-nico.namespaces`.
 
@@ -435,8 +455,10 @@ tofu:
 ## Reduced graphs for targets without virtualization
 
 `--no-vm-lifecycle` emits a workspace with `install-nico-vm-prereqs`,
-`deploy-nico-vms`, `destroy-nico-vms`, and `uninstall-nico-vm-prereqs` removed,
-task definitions included rather than left defined but unreachable. Use it only
+`deploy-nico-vms`, `exercise-nico-machine-flow`,
+`deregister-nico-machines`, `destroy-nico-vms`, and
+`uninstall-nico-vm-prereqs` removed, task definitions included rather than
+left defined but unreachable. Use it only
 when the target cannot host the VM fleet, which needs `/dev/kvm`, `vhost_vsock`,
 and QEMU binfmt handlers. `--minimum-disk-gb` overrides the canonical
 `minimum_disk_gb: 150` floor for the same class of target.
@@ -448,9 +470,10 @@ An edit made after generation bypasses both assertions, and because NICo tasks
 depend on side effects of earlier tasks, a graph missing a task its successors
 relied on fails confusingly or passes while proving less than it appears to.
 
-The four tasks are removed as a set and never individually: `deploy-nico-vms`
-needs the prereqs task to have installed KVM, and destroying VMs that were never
-created is a failure rather than a no-op.
+The six tasks are removed as a set and never individually: `deploy-nico-vms`
+needs the prerequisites task to have installed KVM, the Machine flow needs the
+deployed topology, deregistration owns records created by that flow, and
+destroying VMs that were never created is a failure rather than a no-op.
 
 A reduced graph is weaker than the canonical one and should be described that way
 to the user. It exercises the NICo control plane; it says nothing about the VM
@@ -498,7 +521,8 @@ Verify:
 - Every immediate child of `reports/` matches
   `^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-z0-9]{16}$`.
 - All named workflows load successfully.
-- Deploy and combined workflows configure the 12-VM lifecycle immediately
+- Deploy and combined workflows configure the scalable `M`-machine,
+  `4M`-guest lifecycle immediately
   after `deploy-nico-site-agent`, then explicitly build and registry-check
   `nico/machine-a-tron`, configure a 10-instance `nico-mat` fleet, and include
   its namespace in diagnostics and validation.

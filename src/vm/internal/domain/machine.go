@@ -6,6 +6,8 @@ package domain
 import (
 	"fmt"
 	"time"
+
+	"github.com/nvidia/dante/src/vm/internal/acceleration"
 )
 
 type MachineState string
@@ -20,40 +22,49 @@ const (
 )
 
 type Machine struct {
-	ID                   string             `json:"id"`
-	Name                 string             `json:"name"`
-	Image                string             `json:"image"`
-	BackingImageID       string             `json:"-"`
-	BackingImageHash     string             `json:"image_hash,omitempty"`
-	DiskPath             string             `json:"disk_path,omitempty"`
-	ConfigDrivePath      string             `json:"config_drive_path,omitempty"`
-	Arch                 string             `json:"arch"`
-	MachineType          string             `json:"machine_type,omitempty"`
-	CPUModel             string             `json:"cpu_model,omitempty"`
-	SMBIOSManufacturer   string             `json:"smbios_manufacturer,omitempty"`
-	SMBIOSProduct        string             `json:"smbios_product,omitempty"`
-	SMBIOSSerial         string             `json:"smbios_serial,omitempty"`
-	NICModel             string             `json:"nic_model,omitempty"`
-	Firmware             string             `json:"firmware,omitempty"`
-	CPUs                 int                `json:"cpus"`
-	MemoryMiB            int                `json:"memory_mib"`
-	MaxNICSlots          int                `json:"max_nic_slots"`
-	NICs                 []MachineNIC       `json:"nics"`
-	AllowEgress          bool               `json:"allow_egress,omitempty"`
-	Publications         []PortPublication  `json:"publications,omitempty"`
-	Env                  map[string]string  `json:"env,omitempty"`
-	BootOnceNetwork      bool               `json:"boot_once_network,omitempty"`
-	VsockCID             uint32             `json:"vsock_cid"`
-	SSHUser              string             `json:"ssh_user"`
-	ImageProbes          *ProbeRegistration `json:"image_probes,omitempty"`
-	ProbeOverride        *ProbeOverride     `json:"probe_override,omitempty"`
-	Probes               *ProbeRegistration `json:"probes,omitempty"`
-	ReadinessObservation *ProbeObservation  `json:"readiness_observation,omitempty"`
-	HealthObservation    *ProbeObservation  `json:"health_observation,omitempty"`
-	State                MachineState       `json:"state"`
-	Runtime              *Runtime           `json:"runtime,omitempty"`
-	CreatedAt            time.Time          `json:"created_at"`
-	Stack                string             `json:"stack,omitempty"`
+	ID                     string             `json:"id"`
+	Name                   string             `json:"name"`
+	Image                  string             `json:"image"`
+	BackingImageID         string             `json:"-"`
+	BackingImageHash       string             `json:"image_hash,omitempty"`
+	DiskPath               string             `json:"disk_path,omitempty"`
+	Disk                   *MachineDisk       `json:"disk,omitempty"`
+	ConfigDrivePath        string             `json:"config_drive_path,omitempty"`
+	Arch                   string             `json:"arch"`
+	MachineType            string             `json:"machine_type,omitempty"`
+	CPUModel               string             `json:"cpu_model,omitempty"`
+	SMBIOSManufacturer     string             `json:"smbios_manufacturer,omitempty"`
+	SMBIOSProduct          string             `json:"smbios_product,omitempty"`
+	SMBIOSSerial           string             `json:"smbios_serial,omitempty"`
+	NICModel               string             `json:"nic_model,omitempty"`
+	Firmware               string             `json:"firmware,omitempty"`
+	CPUs                   int                `json:"cpus"`
+	MemoryMiB              int                `json:"memory_mib"`
+	MaxNICSlots            int                `json:"max_nic_slots"`
+	NICs                   []MachineNIC       `json:"nics"`
+	AllowEgress            bool               `json:"allow_egress,omitempty"`
+	Publications           []PortPublication  `json:"publications,omitempty"`
+	Env                    map[string]string  `json:"env,omitempty"`
+	BootOnceNetwork        bool               `json:"boot_once_network,omitempty"`
+	PendingBootOnceNetwork bool               `json:"pending_boot_once_network,omitempty"`
+	VsockCID               uint32             `json:"vsock_cid"`
+	SSHUser                string             `json:"ssh_user"`
+	ImageProbes            *ProbeRegistration `json:"image_probes,omitempty"`
+	ProbeOverride          *ProbeOverride     `json:"probe_override,omitempty"`
+	Probes                 *ProbeRegistration `json:"probes,omitempty"`
+	ReadinessObservation   *ProbeObservation  `json:"readiness_observation,omitempty"`
+	HealthObservation      *ProbeObservation  `json:"health_observation,omitempty"`
+	State                  MachineState       `json:"state"`
+	Runtime                *Runtime           `json:"runtime,omitempty"`
+	CreatedAt              time.Time          `json:"created_at"`
+	Stack                  string             `json:"stack,omitempty"`
+}
+
+// MachineDisk is a fresh observation of one machine's writable disk. Allocated
+// bytes cover only the machine-owned overlay, not shared backing-image layers.
+type MachineDisk struct {
+	AllocatedSizeBytes int64 `json:"allocated_size_bytes"`
+	VirtualSizeBytes   int64 `json:"virtual_size_bytes"`
 }
 
 type PortPublication struct {
@@ -64,17 +75,36 @@ type PortPublication struct {
 }
 
 type Runtime struct {
-	PIDFile                string       `json:"pid_file"`
-	QMPPath                string       `json:"qmp_path"`
-	LogPath                string       `json:"log_path"`
-	NICs                   []RuntimeNIC `json:"nics,omitempty"`
-	BootID                 string       `json:"boot_id,omitempty"`
-	GuestAgentPath         string       `json:"guest_agent_path,omitempty"`
-	SerialPath             string       `json:"serial_path,omitempty"`
-	NamespacePID           int          `json:"namespace_pid,omitempty"`
-	NetworkTopologyVersion int          `json:"network_topology_version,omitempty"`
-	MaxNICSlots            int          `json:"max_nic_slots,omitempty"`
+	Generation             string              `json:"generation"`
+	Phase                  RuntimePhase        `json:"phase"`
+	Accelerator            acceleration.Policy `json:"accelerator,omitempty"`
+	PIDFile                string              `json:"pid_file"`
+	PID                    int                 `json:"pid,omitempty"`
+	ProcessStartTime       uint64              `json:"process_start_time,omitempty"`
+	HostBootID             string              `json:"host_boot_id,omitempty"`
+	QMPPath                string              `json:"qmp_path"`
+	LogPath                string              `json:"log_path"`
+	NICs                   []RuntimeNIC        `json:"nics,omitempty"`
+	BootID                 string              `json:"boot_id,omitempty"`
+	GuestAgentPath         string              `json:"guest_agent_path,omitempty"`
+	SerialPath             string              `json:"serial_path,omitempty"`
+	NamespacePID           int                 `json:"namespace_pid,omitempty"`
+	NetworkTopologyVersion int                 `json:"network_topology_version,omitempty"`
+	MaxNICSlots            int                 `json:"max_nic_slots,omitempty"`
+	StartedAt              time.Time           `json:"started_at,omitempty"`
 }
+
+type RuntimePhase string
+
+const (
+	RuntimePrepared  RuntimePhase = "prepared"
+	RuntimeLaunching RuntimePhase = "launching"
+	RuntimeRunning   RuntimePhase = "running"
+	RuntimeCleaning  RuntimePhase = "cleaning"
+	RuntimeOrphaned  RuntimePhase = "orphaned"
+
+	LegacyRuntimeGeneration = "legacy"
+)
 
 type MachineNIC struct {
 	AttachmentID string `json:"attachment_id"`
@@ -124,6 +154,16 @@ func NormalizeMachineNICs(machine *Machine) {
 	}
 	if machine.Runtime == nil {
 		return
+	}
+	if machine.Runtime.Generation == "" {
+		machine.Runtime.Generation = LegacyRuntimeGeneration
+	}
+	if machine.Runtime.Phase == "" {
+		if machine.State == MachineStopped {
+			machine.Runtime.Phase = RuntimeLaunching
+		} else {
+			machine.Runtime.Phase = RuntimeRunning
+		}
 	}
 	byNetwork := make(map[string]MachineNIC, len(machine.NICs))
 	for _, nic := range machine.NICs {

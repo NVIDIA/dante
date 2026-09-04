@@ -437,7 +437,7 @@ systemctl --user is-active --quiet vm-daemon.service || {
   echo "vm user runtime daemon is not active; run install-nico-vm-prereqs first" >&2
   exit 1
 }
-"${vm_binary}" --state-dir "${state_directory}" list >/dev/null || {
+"${vm_binary}" --state-dir "${state_directory}" ps >/dev/null || {
   echo "vm user runtime daemon is not ready; run install-nico-vm-prereqs first" >&2
   exit 1
 }
@@ -633,7 +633,7 @@ DANTE_KVM_LAUNCHER
     chmod 0755 "${launcher_temporary}"
     mv -f -- "${launcher_temporary}" "${launcher_path}"
     launcher_temporary=""
-    printf '%%s\n[Service]\nExecStart=\nExecStart=%%s\nCPUAffinity=%%s\nKillMode=process\n' \
+    printf '%%s\n[Service]\nExecStart=\nExecStart=%%s\nNotifyAccess=all\nCPUAffinity=%%s\nKillMode=process\n' \
       "${affinity_marker}" "${launcher_exec_start}" "${selected_cpus}" > "${affinity_temporary}"
     chmod 0644 "${affinity_temporary}"
     mv -f -- "${affinity_temporary}" "${affinity_dropin}"
@@ -664,41 +664,52 @@ printf '%%s\n' "${setup_output}" | grep -Fqx -- "${expected_linger}" || {
   echo "vm setup did not confirm enabled user lingering: ${expected_linger}" >&2
   exit 1
 }
-systemctl --user is-active --quiet vm-daemon.service || {
-  echo "vm user runtime daemon did not become active" >&2
-  exit 1
-}
 if [ -n "${dante_kvm_affinity}" ]; then
-  main_pid="$(systemctl --user show vm-daemon.service -p MainPID --value)"
-  [[ "${main_pid}" =~ ^[1-9][0-9]*$ ]] || { echo "vm user runtime daemon did not report a main process" >&2; exit 1; }
   expected_vm_binary="$(readlink -f "${vm_binary}")"
+  service_active=false
+  main_pid=""
   daemon_pid=""
   for attempt in {1..50}; do
-    process_queue=("${main_pid}")
-    queue_index=0
-    daemon_pid=""
-    while [ "${queue_index}" -lt "${#process_queue[@]}" ]; do
-      candidate_pid="${process_queue[${queue_index}]}"
-      queue_index=$((queue_index + 1))
-      if [ -r "/proc/${candidate_pid}/cmdline" ]; then
-        candidate_executable="$(readlink -f "/proc/${candidate_pid}/exe" 2>/dev/null || true)"
-        candidate_arguments=()
-        mapfile -d '' -t candidate_arguments < "/proc/${candidate_pid}/cmdline" || true
-        if [ "${candidate_executable}" = "${expected_vm_binary}" ] && [ "${candidate_arguments[1]:-}" = daemon ]; then
-          daemon_pid="${candidate_pid}"
-          break
-        fi
-      fi
-      children_path="/proc/${candidate_pid}/task/${candidate_pid}/children"
-      if [ -r "${children_path}" ]; then
-        for child_pid in $(<"${children_path}"); do
-          [[ "${child_pid}" =~ ^[1-9][0-9]*$ ]] && process_queue+=("${child_pid}")
+    main_pid=""
+    if systemctl --user is-active --quiet vm-daemon.service; then
+      service_active=true
+      main_pid="$(systemctl --user show vm-daemon.service -p MainPID --value)"
+      if [[ "${main_pid}" =~ ^[1-9][0-9]*$ ]]; then
+        process_queue=("${main_pid}")
+        queue_index=0
+        daemon_pid=""
+        while [ "${queue_index}" -lt "${#process_queue[@]}" ]; do
+          candidate_pid="${process_queue[${queue_index}]}"
+          queue_index=$((queue_index + 1))
+          if [ -r "/proc/${candidate_pid}/cmdline" ]; then
+            candidate_executable="$(readlink -f "/proc/${candidate_pid}/exe" 2>/dev/null || true)"
+            candidate_arguments=()
+            mapfile -d '' -t candidate_arguments < "/proc/${candidate_pid}/cmdline" || true
+            if [ "${candidate_executable}" = "${expected_vm_binary}" ] && [ "${candidate_arguments[1]:-}" = daemon ]; then
+              daemon_pid="${candidate_pid}"
+              break
+            fi
+          fi
+          children_path="/proc/${candidate_pid}/task/${candidate_pid}/children"
+          if [ -r "${children_path}" ]; then
+            for child_pid in $(<"${children_path}"); do
+              [[ "${child_pid}" =~ ^[1-9][0-9]*$ ]] && process_queue+=("${child_pid}")
+            done
+          fi
         done
+        [ -n "${daemon_pid}" ] && break
       fi
-    done
-    [ -n "${daemon_pid}" ] && break
+    fi
     sleep 0.1
   done
+  [ "${service_active}" = true ] || {
+    echo "vm user runtime daemon did not become active" >&2
+    exit 1
+  }
+  [[ "${main_pid}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "vm user runtime daemon did not report a main process" >&2
+    exit 1
+  }
   [ -n "${daemon_pid}" ] || { echo "vm user runtime daemon process was not found below service MainPID ${main_pid}" >&2; exit 1; }
   actual_affinity="$(awk '$1 == "Cpus_allowed_list:" { print $2 }' "/proc/${daemon_pid}/status")"
   [ "${actual_affinity}" = "${dante_kvm_affinity}" ] || {
@@ -824,6 +835,7 @@ if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
   "${vm_binary}" setup --uninstall
 fi
 managed_runtime_removed=false
+managed_affinity_removed=false
 if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
   [ -f "${affinity_dropin}" ] && [ ! -L "${affinity_dropin}" ] || {
     echo "refusing invalid DANTE KVM affinity drop-in: ${affinity_dropin}" >&2
@@ -836,6 +848,7 @@ if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
   }
   rm -f -- "${affinity_dropin}"
   managed_runtime_removed=true
+  managed_affinity_removed=true
 fi
 if [ -e "${launcher_path}" ] || [ -L "${launcher_path}" ]; then
   [ -f "${launcher_path}" ] && [ ! -L "${launcher_path}" ] || {
@@ -843,10 +856,10 @@ if [ -e "${launcher_path}" ] || [ -L "${launcher_path}" ]; then
     exit 1
   }
   installed_launcher_marker="$(sed -n '2p' "${launcher_path}")"
-  [ "${installed_launcher_marker}" = "${launcher_marker}" ] || {
-    echo "refusing unmanaged KVM daemon launcher: ${launcher_path}" >&2
+  if [ "${installed_launcher_marker}" != "${launcher_marker}" ] && [ "${managed_affinity_removed}" != true ]; then
+    echo "refusing unmanaged KVM daemon launcher without a managed affinity drop-in: ${launcher_path}" >&2
     exit 1
-  }
+  fi
   rm -f -- "${launcher_path}"
   managed_runtime_removed=true
 fi
@@ -906,6 +919,12 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	if err != nil {
 		return DeployResult{}, err
 	}
+	if req.Machines == 0 {
+		req.Machines = defaultMachineCount
+	}
+	if err := validateMachinePartition(req.Machines, req.ForceInject); err != nil {
+		return DeployResult{}, err
+	}
 	for _, field := range []struct {
 		name  string
 		value *string
@@ -946,13 +965,40 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	if err != nil {
 		return DeployResult{}, err
 	}
+	manifest, err := renderStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"))
+	if err != nil {
+		return DeployResult{}, err
+	}
+	stackPath, err := c.stageStackManifest(workingDirectory, "vm.yaml", manifest)
+	if err != nil {
+		return DeployResult{}, err
+	}
+	bootstrapStackPath := stackPath
+	deferredStackPath := stackPath
+	if req.ForceInject > 0 {
+		bootstrapManifest, renderErr := renderBootstrapStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"))
+		if renderErr != nil {
+			return DeployResult{}, renderErr
+		}
+		bootstrapStackPath, err = c.stageStackManifest(workingDirectory, "bootstrap-vm.yaml", bootstrapManifest)
+		if err != nil {
+			return DeployResult{}, err
+		}
+		deferredManifest, renderErr := renderDeferredStackManifest(req.Machines, req.ForceInject)
+		if renderErr != nil {
+			return DeployResult{}, renderErr
+		}
+		deferredStackPath, err = c.stageStackManifest(workingDirectory, "deferred-vm.yaml", deferredManifest)
+		if err != nil {
+			return DeployResult{}, err
+		}
+	}
 	toolDirectory, toolSHA256, err := c.stageDPUSimulationTools(workingDirectory)
 	if err != nil {
 		return DeployResult{}, err
 	}
 	vmBinary := path.Join(workingDirectory, "bin", "vm")
 	stateDirectory := path.Join(workingDirectory, "state")
-	exampleDirectory := path.Join(assetDirectory, "examples", "nico-local")
 	assetSHA256 := path.Base(assetDirectory)
 	env := map[string]string{
 		"VM_BIN":                              vmBinary,
@@ -960,6 +1006,7 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 		"NICO_VM_ASSET_SHA256":                assetSHA256,
 		"KUBECTL_BIN":                         req.KubectlPath,
 		"KUBECONFIG":                          req.KubeconfigPath,
+		"NICO_BMC_VIRSH_BINARY":               path.Join(toolDirectory, "linux-amd64", "vm-bmc-virsh"),
 		"NICO_HARDWARE_SHIM_BINARY":           path.Join(toolDirectory, "linux-arm64", "nico-hardware-shim"),
 		"NICO_FLINT_BINARY":                   path.Join(toolDirectory, "linux-arm64", "nico-flint"),
 		"NICO_HARDWARE_SHIM_SERVICE":          path.Join(toolDirectory, "systemd", "nico-hardware-shim.service"),
@@ -980,12 +1027,68 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 		"NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE":  req.PXEArtifactBaseImage,
 		"NICO_LOCAL_CORE_IMAGE":               req.CoreImage,
 		"NICO_LOCAL_RUNTIME_IMAGE":            req.RuntimeImage,
+		"NICO_LOCAL_DPU_FACTORY_BMC_PASSWORD": req.DPUFactoryBMCPassword,
+		"NICO_LOCAL_MACHINE_COUNT":            strconv.Itoa(req.Machines),
+		"NICO_LOCAL_FORCE_INJECT":             strconv.Itoa(req.ForceInject),
+		"NICO_LOCAL_VM_MANIFEST":              stackPath,
+		"NICO_LOCAL_BOOTSTRAP_VM_MANIFEST":    bootstrapStackPath,
+		"NICO_LOCAL_DEFERRED_VM_MANIFEST":     deferredStackPath,
 	}
 	deployScript := deployRemoteScript(assetDirectory, req.InfraControllerPath, workingDirectory)
 	if _, err := c.runWithEnv(deployScript, env); err != nil {
-		return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: path.Join(exampleDirectory, "vm.yaml"), VMCount: 12, ManagedHosts: DefaultManagedHostTopology()}, fmt.Errorf("deploy NICo managed-host VMs: %w", err)
+		return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: stackPath, VMCount: 4 * req.Machines, MachineCount: req.Machines, ForceInjected: req.ForceInject, ManagedHosts: ManagedHostTopologyForCount(req.Machines, req.ForceInject)}, fmt.Errorf("deploy NICo managed-host VMs: %w", err)
 	}
-	return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: path.Join(exampleDirectory, "vm.yaml"), VMCount: 12, MultusAttached: true, ManagedHosts: DefaultManagedHostTopology()}, nil
+	return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: stackPath, VMCount: 4 * req.Machines, MachineCount: req.Machines, ForceInjected: req.ForceInject, MultusAttached: true, ManagedHosts: ManagedHostTopologyForCount(req.Machines, req.ForceInject)}, nil
+}
+
+// Verify checks the attached VM lab after the caller has completed any direct
+// Forge Machine discovery required by the force-injected population.
+func (c Client) Verify(req VerifyRequest) error {
+	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
+	if err != nil {
+		return err
+	}
+	if req.Machines == 0 {
+		req.Machines = defaultMachineCount
+	}
+	if err := validateMachinePartition(req.Machines, req.ForceInject); err != nil {
+		return err
+	}
+	req.KubeconfigPath = strings.TrimSpace(req.KubeconfigPath)
+	if req.KubeconfigPath == "" {
+		return fmt.Errorf("kubeconfig_path is required")
+	}
+	req.KubeconfigPath, err = validateRemotePath("kubeconfig_path", req.KubeconfigPath)
+	if err != nil {
+		return err
+	}
+	req.KubectlPath = strings.TrimSpace(req.KubectlPath)
+	if req.KubectlPath == "" {
+		req.KubectlPath = "/snap/microk8s/current/kubectl"
+	}
+	req.KubectlPath, err = validateRemotePath("kubectl_path", req.KubectlPath)
+	if err != nil {
+		return err
+	}
+	assetDirectory, err := c.stageAssets(workingDirectory)
+	if err != nil {
+		return err
+	}
+	env := map[string]string{
+		"VM_BIN":                   path.Join(workingDirectory, "bin", "vm"),
+		"VM_STATE_DIR":             path.Join(workingDirectory, "state"),
+		"KUBECTL_BIN":              req.KubectlPath,
+		"KUBECONFIG":               req.KubeconfigPath,
+		"NICO_LOCAL_BMC_IMAGE":     strings.TrimSpace(req.BMCImage),
+		"NICO_LOCAL_MACHINE_COUNT": strconv.Itoa(req.Machines),
+		"NICO_LOCAL_FORCE_INJECT":  strconv.Itoa(req.ForceInject),
+		"NICO_LOCAL_VM_MANIFEST":   path.Join(workingDirectory, "state", "dante-phases", "vm.yaml"),
+	}
+	script := fmt.Sprintf("%s\nsha256sum %s | awk '{ print $1 }' >%s\n", shellQuote(path.Join(assetDirectory, "examples", "nico-local", "verify.sh")), shellQuote(path.Join(workingDirectory, "state", "dante-phases", "vm.yaml")), shellQuote(path.Join(workingDirectory, "state", "dante-phases", "deploy-complete")))
+	if _, err := c.runWithEnv(script, env); err != nil {
+		return fmt.Errorf("verify NICo managed-host VMs: %w", err)
+	}
+	return nil
 }
 
 func deployRemoteScript(assetDirectory, infraControllerPath, workingDirectory string) string {
@@ -1008,7 +1111,7 @@ case "$(uname -m)" in
 esac
 test -x "${KUBECTL_BIN}" || { echo "kubectl is unavailable: ${KUBECTL_BIN}" >&2; exit 1; }
 test -r "${KUBECONFIG}" || { echo "kubeconfig is unavailable: ${KUBECONFIG}" >&2; exit 1; }
-for command in curl docker go jq make packer; do
+for command in curl docker go jq make packer patch tar; do
   command -v "${command}" >/dev/null || { echo "required NICo VM deployment command is unavailable: ${command}" >&2; exit 1; }
 done
 docker info >/dev/null
@@ -1031,7 +1134,6 @@ curl -fsS --connect-timeout 5 http://127.0.0.1:5000/v2/ >/dev/null || {
 node_count="$("${KUBECTL_BIN}" --kubeconfig "${KUBECONFIG}" get nodes --no-headers | awk '$2 !~ /NotReady/ { count++ } END { print count+0 }')"
 [ "${node_count}" -eq 1 ] || { echo "NICo VM Multus attachment currently requires one ready Kubernetes node" >&2; exit 1; }
 "${asset_root}/examples/nico-local/run.sh" "${infra_source}"
-touch "${NICO_VM_PHASE_DIR}/deploy-complete"
 `, shellQuote(assetDirectory), shellQuote(infraControllerPath), crossArchitectureBinfmtRemoteScript(false), validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state")))
 }
 

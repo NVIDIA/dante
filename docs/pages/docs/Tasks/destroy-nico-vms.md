@@ -14,7 +14,7 @@ workflow. Reused Expected Machines are never deleted. Before removing VM state,
 it stops any DPU Packer and QEMU image-build process tree owned by the same
 DANTE workspace. It then restores the ConfigMaps, Deployments, replicas,
 strategies, pod templates, Site Explorer Vault credentials, and optional
-network resources captured before deployment; withdraws all five host network
+network resources captured before deployment; withdraws all `M+2` host network
 exports; and runs
 `vm stack down --force --remove-orphans` so resources owned by an older
 revision of the same stack are also removed. After teardown is
@@ -34,7 +34,10 @@ deletes.
 
 Restoring the captured NICo site ConfigMap also removes any test-only insecure
 discovery setting or `networks.nico-local-bmc-underlay` table that deploy added,
-while preserving values that existed before the task.
+while preserving values that existed before the task. The restored Vault state
+includes all `M` deterministic per-MAC DPU credential locations. The lifecycle
+task temporarily reconciles the selected `M-N` locations to clear stale NICo
+authentication lockouts.
 
 Expected Machine deletion fails closed before VM destruction so the NICo API
 can be retried while the managed hosts still exist. Cleanup inside the VM

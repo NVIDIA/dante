@@ -30,8 +30,8 @@ usable so it can produce its own timing, logs, and report.
 | [`deploy-nico-k3s`](./deploy_nico_k3s) | Install the current host as a K3s server or agent |
 | [`deploy-nico-microk8s`](./deploy_nico_microk8s) | Install or reconcile a single-node MicroK8s cluster on the Spark |
 | [`install-nico-vm-prereqs`](./install_nico_vm_prereqs) | Install apt-based VM hosting dependencies, stream DANTE's bundled `vm` executable, enable owned user lingering, configure homogeneous ARM KVM affinity and refreshed daemon group access, then validate with `vm doctor` |
-| [`deploy-nico-vms`](./deploy_nico_vms) | Stream DANTE's bundled ARM64 DPU simulation tools, reuse or build and start 12 managed-host VMs, export their networks, install Multus, attach NICo, and validate pre-provision readiness |
-| [`exercise-nico-machine-flow`](./exercise_nico_machine_flow) | Register the deterministic VM Expected Machines, poll discovery and DPU enrollment, prove one NICo power action by boot ID, and poll an asynchronous Machine validation |
+| [`deploy-nico-vms`](./deploy_nico_vms) | Create `M` managed-host groups as `4M` VMs on `M+2` networks, directly register the first `N`, attach NICo, and reserve the rest for full lifecycle onboarding |
+| [`exercise-nico-machine-flow`](./exercise_nico_machine_flow) | Reconcile credentials and fully onboard VM groups `N+1..M`, then prove one NICo power action by boot ID and poll an asynchronous Machine validation |
 | [`deregister-nico-machines`](./deregister_nico_machines) | Delete selected or explicitly all Expected Machines from one NICo Site without changing the VM stack, Multus, or control plane |
 | [`export-nico-kubeconfig`](./export_nico_kubeconfig) | Export a Lens-compatible kubeconfig under the current run report |
 | [`prepare-nico-lab-config`](./prepare_nico_lab_config) | Generate a detached, explicit non-HA two-node lab worktree |

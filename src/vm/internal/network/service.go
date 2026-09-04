@@ -6,6 +6,7 @@ package network
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strconv"
 	"time"
@@ -125,7 +126,16 @@ func (s NetworkService) Destroy(ctx context.Context, request DestructionRequest)
 		return nil
 	})
 	if err != nil {
-		return domain.Network{}, err
+		_, observeErr := s.Store.ResolveNetwork(ctx, network.ID)
+		if removed.ID != network.ID || !errors.Is(observeErr, identifier.ErrNotFound) {
+			if observeErr != nil && !errors.Is(observeErr, identifier.ErrNotFound) {
+				err = diagnostic.WithRelated(err, observeErr)
+			}
+			return domain.Network{}, err
+		}
+		if !reflect.DeepEqual(removed, network) {
+			return domain.Network{}, networkChanged(network, "catalog removal returned a different network")
+		}
 	}
 	if s.Runtime == nil {
 		return removed, nil
@@ -184,6 +194,6 @@ func managedNetworkError(network domain.Network) error {
 	return &diagnostic.Error{
 		Code: diagnostic.CodeConflict, Summary: "network is managed by a stack",
 		Fields: []diagnostic.Field{{Label: "network", Value: network.Name}, {Label: "stack", Value: network.Stack}},
-		Hint:   "use 'vm stack down -f <path>' with the owning stack file",
+		Hint:   fmt.Sprintf("use 'vm stack rm %q' to destroy the owning stack", network.Stack),
 	}
 }

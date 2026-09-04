@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
 	"github.com/nvidia/dante/src/vm/internal/clients/acl"
 )
 
@@ -85,6 +86,7 @@ func sentinel(err error) error {
 		acl.ErrFailure,
 		acl.ErrPermissionDenied,
 		acl.ErrOperationNotSupported,
+		acl.ErrVerificationFailed,
 		acl.ErrInformational,
 		acl.ErrLocalResource,
 		acl.ErrRetry:
@@ -104,14 +106,16 @@ func (c *Client) GrantReadWrite(ctx context.Context, userID int, paths []string)
 	copied := append([]string(nil), paths...)
 	c.actions = append(c.actions, acl.Action{Sequence: sequence, Operation: acl.OperationGrantReadWrite, UserID: userID, Paths: copied, At: time.Date(2000, 1, 1, 0, 0, sequence, 0, time.UTC)})
 	fault := c.fault()
-	if fault.found && fault.value.Point == BeforeEffect {
-		return fault.value.Err
-	}
-	c.grants = append(c.grants, Grant{UserID: userID, Paths: copied})
-	if fault.found && fault.value.Point == AfterEffect {
-		return fault.value.Err
-	}
-	return nil
+	return action.Do(ctx, "grant VM device access", func() error {
+		if fault.found && fault.value.Point == BeforeEffect {
+			return fault.value.Err
+		}
+		c.grants = append(c.grants, Grant{UserID: userID, Paths: copied})
+		if fault.found && fault.value.Point == AfterEffect {
+			return fault.value.Err
+		}
+		return nil
+	})
 }
 
 type selectedFault struct {

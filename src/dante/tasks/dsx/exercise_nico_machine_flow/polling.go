@@ -62,23 +62,138 @@ func (t Task) pollExpectedMachineAssociations(ctx context.Context, interval time
 				appendOperations(result, operation)
 				return fmt.Errorf("observe Expected Machine %s: %w", result.ExpectedMachines[index].Name, err)
 			}
-			if strings.TrimSpace(expected.MachineID) == "" {
-				recordTransition(result, "expected-machine", expected.ID, "WaitingForMachineID", "NICo discovery has not associated a Machine")
-				continue
+			machineID := strings.TrimSpace(expected.MachineID)
+			candidateID := strings.TrimSpace(result.ExpectedMachines[index].CoreMachineCandidateID)
+			if machineID == "" {
+				if candidateID == "" {
+					recordTransition(result, "expected-machine", expected.ID, "WaitingForMachineID", "NICo discovery has not associated a Machine")
+					continue
+				}
+				machines, listOperation, listErr := api.ListMachines(ctx)
+				listOperation.Name = "resolve-machine-association-by-identity"
+				if listErr != nil {
+					if nico.IsRetryableMachineFlowReadError(listErr) {
+						if recordTransition(result, "expected-machine", expected.ID, "ObservationRetry", listErr.Error()) {
+							appendOperations(result, listOperation)
+						}
+						continue
+					}
+					appendOperations(result, listOperation)
+					return fmt.Errorf("list REST Machines for Expected Machine %s identity resolution: %w", result.ExpectedMachines[index].Name, listErr)
+				}
+				matches := matchingRESTMachines(result, index, machines)
+				if len(matches) == 0 {
+					message := "no REST Machine has the matching Site and chassis/BMC identity; validated Core candidate " + candidateID
+					if recordTransition(result, "expected-machine", expected.ID, "WaitingForMachineVisibility", message) {
+						listOperation.ActualTerminal = "No matching REST Machine"
+						appendOperations(result, listOperation)
+					}
+					continue
+				}
+				if len(matches) != 1 {
+					identityErr := fmt.Errorf("NICo Expected Machine %s identity matched %d REST Machines; expected exactly one", expected.ID, len(matches))
+					listOperation.Passed = false
+					listOperation.Message = identityErr.Error()
+					appendOperations(result, listOperation)
+					return identityErr
+				}
+				machineID = strings.TrimSpace(matches[0].ID)
+				listOperation.ResourceType, listOperation.ResourceID = "machine", machineID
+				listOperation.ExpectedTerminal = []string{"One Machine matching Site and chassis/BMC identity"}
+				listOperation.ActualTerminal = "Unique Machine identity confirmed"
+				appendOperations(result, listOperation)
+				recordTransition(result, "expected-machine", expected.ID, "AssociatedByIdentity", machineID)
+			} else {
+				operation.ResourceType, operation.ResourceID = "expected-machine", expected.ID
+				operation.ActualTerminal = "Associated with Machine " + machineID
+				appendOperations(result, operation)
+				recordTransition(result, "expected-machine", expected.ID, "Associated", machineID)
 			}
-			result.ExpectedMachines[index].MachineID = expected.MachineID
+			result.ExpectedMachines[index].MachineID = machineID
 			pending[index] = false
 			remaining--
-			operation.ResourceType, operation.ResourceID = "expected-machine", expected.ID
-			operation.ActualTerminal = "Associated with Machine " + expected.MachineID
-			appendOperations(result, operation)
-			recordTransition(result, "expected-machine", expected.ID, "Associated", expected.MachineID)
 		}
 		if remaining == 0 {
 			return nil
 		}
 		if err := waitForPoll(ctx, interval); err != nil {
 			return pollingTimeout("Expected Machine association", result.Transitions, err)
+		}
+	}
+}
+
+func matchingRESTMachines(result *types.Result, index int, machines []nico.MachineFlowMachine) []nico.MachineFlowMachine {
+	expected := result.ExpectedMachines[index]
+	expectedSerial := strings.TrimSpace(expected.ChassisSerial)
+	expectedBMCMAC := strings.TrimSpace(expected.BMCMACAddress)
+	matches := make([]nico.MachineFlowMachine, 0, 1)
+	for _, machine := range machines {
+		if strings.TrimSpace(machine.ID) == "" || strings.TrimSpace(machine.SiteID) != strings.TrimSpace(result.SiteID) {
+			continue
+		}
+		serialMatches := false
+		for _, serial := range []string{machine.SerialNumber, machine.Metadata.DMIData.ProductSerial, machine.Metadata.DMIData.ChassisSerial} {
+			if expectedSerial != "" && strings.TrimSpace(serial) == expectedSerial {
+				serialMatches = true
+				break
+			}
+		}
+		bmcMatches := expectedBMCMAC != "" && strings.EqualFold(strings.TrimSpace(machine.Metadata.BMCInfo.MACAddress), expectedBMCMAC)
+		if serialMatches || bmcMatches {
+			matches = append(matches, machine)
+		}
+	}
+	return matches
+}
+
+type expectedMachineLinkObserver func(context.Context) ([]nico.LinkedExpectedMachine, error)
+
+func (t Task) pollExpectedMachineCoreLinks(ctx context.Context, interval time.Duration, result *types.Result, observe expectedMachineLinkObserver) error {
+	pending := make(map[string]bool, len(result.ExpectedMachines))
+	for _, expected := range result.ExpectedMachines {
+		pending[expected.ID] = true
+	}
+	for {
+		links, err := observe(ctx)
+		if err != nil {
+			return fmt.Errorf("observe NICo Core Expected Machine links: %w", err)
+		}
+		byExpectedID := make(map[string]nico.LinkedExpectedMachine, len(links))
+		for _, link := range links {
+			byExpectedID[strings.TrimSpace(link.ExpectedMachineID)] = link
+		}
+		remaining := 0
+		for index := range result.ExpectedMachines {
+			expected := result.ExpectedMachines[index]
+			if !pending[expected.ID] {
+				continue
+			}
+			link, exists := byExpectedID[expected.ID]
+			if !exists {
+				remaining++
+				recordTransition(result, "expected-machine", expected.ID, "WaitingForCoreMachineLink", "Site Explorer has not linked a Core Machine candidate")
+				continue
+			}
+			if link.BMCMACAddress != "" && !strings.EqualFold(strings.TrimSpace(link.BMCMACAddress), strings.TrimSpace(expected.BMCMACAddress)) {
+				return fmt.Errorf("NICo Core linked Expected Machine %s to BMC MAC %s, want %s", expected.ID, link.BMCMACAddress, expected.BMCMACAddress)
+			}
+			if link.ChassisSerialNumber != "" && strings.TrimSpace(link.ChassisSerialNumber) != strings.TrimSpace(expected.ChassisSerial) {
+				return fmt.Errorf("NICo Core linked Expected Machine %s to chassis serial %s, want %s", expected.ID, link.ChassisSerialNumber, expected.ChassisSerial)
+			}
+			if strings.TrimSpace(link.MachineID) == "" {
+				remaining++
+				recordTransition(result, "expected-machine", expected.ID, "WaitingForCoreMachineLink", "Core link has no Machine candidate")
+				continue
+			}
+			pending[expected.ID] = false
+			result.ExpectedMachines[index].CoreMachineCandidateID = strings.TrimSpace(link.MachineID)
+			recordTransition(result, "expected-machine", expected.ID, "CoreMachineLinked", link.MachineID)
+		}
+		if remaining == 0 {
+			return nil
+		}
+		if err := waitForPoll(ctx, interval); err != nil {
+			return pollingTimeout("NICo Core Expected Machine linkage", result.Transitions, err)
 		}
 	}
 }

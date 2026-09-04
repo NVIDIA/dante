@@ -6,11 +6,13 @@ package lifecycle
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 )
@@ -85,7 +87,7 @@ func (s destructionService) prepare(ctx context.Context, request DestructionRequ
 		(machine.State == domain.MachineRunning || machine.State == domain.MachineFrozen) && s.Publications.Runtime == nil {
 		return destructionChange{}, publicationUnsupported()
 	}
-	if request.Force && (machine.State == domain.MachineRunning || machine.State == domain.MachineFrozen) && s.Transitions.Backend == nil {
+	if request.Force && machine.Runtime != nil && s.Transitions.Backend == nil {
 		return destructionChange{}, invalidDestructionOperation("machine runtime is unavailable")
 	}
 
@@ -99,7 +101,7 @@ func (s destructionService) prepare(ctx context.Context, request DestructionRequ
 		allowStackManaged: request.AllowStackManaged,
 		clearPublications: request.RemovePublications && len(machine.Publications) != 0,
 	}
-	if request.Force && (machine.State == domain.MachineRunning || machine.State == domain.MachineFrozen) {
+	if request.Force && machine.Runtime != nil {
 		killChange, err := s.Transitions.prepareKill(ctx, machine.ID)
 		if err != nil {
 			return destructionChange{}, err
@@ -140,7 +142,9 @@ func (s destructionService) execute(ctx context.Context, change destructionChang
 	if removeStorage == nil {
 		removeStorage = os.RemoveAll
 	}
-	if err := removeStorage(change.storagePath); err != nil {
+	if err := action.Do(ctx, "remove machine storage", func() error {
+		return removeStorage(change.storagePath)
+	}); err != nil {
 		return domain.Machine{}, deletedMachineStorageError(removed, change.storagePath, err)
 	}
 	return removed, nil
@@ -215,7 +219,7 @@ func managedMachineError(machine domain.Machine) error {
 	return &diagnostic.Error{
 		Code: diagnostic.CodeConflict, Summary: "machine is managed by a stack",
 		Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "stack", Value: machine.Stack}},
-		Hint:   "use 'vm stack down -f <path>' with the owning stack file",
+		Hint:   fmt.Sprintf("use 'vm stack rm %q' to destroy the owning stack", machine.Stack),
 	}
 }
 

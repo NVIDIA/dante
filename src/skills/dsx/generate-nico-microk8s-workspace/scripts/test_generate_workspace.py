@@ -9,7 +9,11 @@ import unittest
 from pathlib import Path
 
 from generate_workspace import (
+    FULL_EXPECTED_MACHINE_COUNT,
+    REDUCED_EXPECTED_MACHINE_COUNT,
+    VM_LIFECYCLE_TASKS,
     WORKFLOW_FILES,
+    apply_vm_partition,
     default_output,
     generate_workspace,
     render_workflow,
@@ -113,6 +117,8 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("nico/machine-a-tron", readme)
             self.assertIn("fixed platform `linux/amd64`", readme)
             self.assertIn("12-VM NICo managed-host lab", readme)
+            self.assertIn("192.168.49.1:5000", readme)
+            self.assertIn("MetalLB uses the separate `192.168.176.0/24` range", readme)
             self.assertIn("Prepare a new Ubuntu 22.04 or 24.04 target host", readme)
             self.assertIn("docker-ce docker-ce-cli containerd.io docker-buildx-plugin", readme)
             self.assertGreaterEqual(readme.count("DPkg::Lock::Timeout=300"), 4)
@@ -214,6 +220,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 "    - deploy-nico-site-agent\n"
                 "    - install-nico-vm-prereqs\n"
                 "    - deploy-nico-vms\n"
+                "    - exercise-nico-machine-flow\n"
                 "    - nico-add-machine-a-tron-instance\n"
                 "    - populate-mock-aifactory-data\n"
                 "    - diagnose-nico",
@@ -249,11 +256,39 @@ class GenerateWorkspaceTest(unittest.TestCase):
                     workflow,
                 )
                 self.assertIn(
+                    "  prepare-nico-lab-config:\n"
+                    "    source_path: /home/username2/nico/infra-controller-fork\n"
+                    "    output_path: /home/username2/nico/infra-controller-fork-dante-lab\n"
+                    "    replace_existing: true\n"
+                    "    site_name: nico-workspace-2-lab\n"
+                    "    metallb_internal_range: 192.168.176.200-192.168.176.220\n"
+                    "    metallb_external_range: 192.168.176.221-192.168.176.230\n"
+                    "    lab_admin_cidr: 192.168.49.0/24\n"
+                    "    lab_oob_cidr: 192.168.50.0/24\n",
+                    workflow,
+                )
+                self.assertIn(
                     "  deploy-nico-vms:\n"
                     "    working_directory: /home/username2/nico/vm\n"
                     "    infra_controller_path: /home/username2/nico/infra-controller-fork-dante-lab\n"
                     "    kubeconfig_path: /home/username2/.kube/config\n"
-                    "    kubectl_path: /snap/microk8s/current/kubectl\n",
+                    "    kubectl_path: /snap/microk8s/current/kubectl\n"
+                    "    machines: 3\n"
+                    "    force_inject: 1\n",
+                    workflow,
+                )
+                self.assertIn(
+                    "  exercise-nico-machine-flow:\n"
+                    "    working_directory: /home/username2/nico/vm\n"
+                    "    source_path: /home/username2/nico/infra-controller-fork-dante-lab\n"
+                    "    site_name: nico-workspace-2-lab\n"
+                    "    register_only: false\n"
+                    "    max_retries: 1\n"
+                    "    min_successes: 1\n",
+                    workflow,
+                )
+                self.assertIn(
+                    f"    expected_machine_count: {FULL_EXPECTED_MACHINE_COUNT}\n",
                     workflow,
                 )
 
@@ -273,6 +308,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 "    - deploy-nico-site-agent\n"
                 "    - install-nico-vm-prereqs\n"
                 "    - deploy-nico-vms\n"
+                "    - exercise-nico-machine-flow\n"
                 "    - nico-add-machine-a-tron-instance\n"
                 "    - populate-mock-aifactory-data\n"
                 "    - diagnose-nico",
@@ -296,6 +332,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 self.assertIn(
                     "    - destroy-nico-openapi\n"
                     "    - destroy-nico-machine-a-tron\n"
+                    "    - deregister-nico-machines\n"
                     "    - destroy-nico-vms\n"
                     "    - destroy-nico-site-agent",
                     workflow,
@@ -383,6 +420,19 @@ class GenerateWorkspaceTest(unittest.TestCase):
             missing_key = Path(temp_dir) / "missing-key"
             with self.assertRaisesRegex(FileNotFoundError, "SSH private key is not a regular file"):
                 resolve_ssh_key_path(missing_key)
+
+    def test_apply_vm_partition_scales_validation_count(self) -> None:
+        source = (
+            "  deploy-nico-vms:\n"
+            "    machines: 3\n"
+            "    force_inject: 1\n"
+            "  validate-nico:\n"
+            "    expected_machine_count: 13\n"
+        )
+        rendered = apply_vm_partition("test.yaml", source, machines=5, force_inject=2)
+        self.assertIn("    machines: 5\n", rendered)
+        self.assertIn("    force_inject: 2\n", rendered)
+        self.assertIn("    expected_machine_count: 15\n", rendered)
 
     def test_normalizes_workspace_name_for_docker(self) -> None:
         self.assertEqual(workspace_slug(" NICo Workspace 2 "), "nico-workspace-2")

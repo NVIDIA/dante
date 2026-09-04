@@ -17,23 +17,33 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
+	"github.com/nvidia/dante/src/vm/internal/contextio"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 	"github.com/nvidia/dante/src/vm/internal/identifier"
 	"github.com/nvidia/dante/src/vm/internal/imageartifact"
+	"github.com/nvidia/dante/src/vm/internal/sparsefile"
 )
 
 // PublishImage copies a completed builder artifact into immutable state-owned
 // storage before atomically advancing the image name to the new version.
 func (s *Store) PublishImage(ctx context.Context, image domain.Image) (domain.Image, error) {
-	return s.publishImage(ctx, image, nil)
+	return s.publishImage(ctx, image, nil, false)
 }
 
 func (s *Store) PublishImportedImage(ctx context.Context, image domain.Image, replace bool) (domain.Image, error) {
-	return s.publishImage(ctx, image, &replace)
+	return s.publishImage(ctx, image, &replace, false)
 }
 
-func (s *Store) publishImage(ctx context.Context, image domain.Image, replace *bool) (_ domain.Image, returnErr error) {
+// PublishImageArtifact installs an immutable layer without adding a local image
+// name. Layered imports use it for ancestors before publishing the selected top
+// layer into the image catalog.
+func (s *Store) PublishImageArtifact(ctx context.Context, image domain.Image) (domain.Image, error) {
+	return s.publishImage(ctx, image, nil, true)
+}
+
+func (s *Store) publishImage(ctx context.Context, image domain.Image, replace *bool, artifactOnly bool) (_ domain.Image, returnErr error) {
 	if err := ctx.Err(); err != nil {
 		return domain.Image{}, err
 	}
@@ -54,17 +64,30 @@ func (s *Store) publishImage(ctx context.Context, image domain.Image, replace *b
 	if !info.Mode().IsRegular() {
 		return domain.Image{}, builtArtifactError(image.DiskPath, "expected a regular file", nil)
 	}
-	if err := os.MkdirAll(filepath.Join(s.dir, "images"), 0o700); err != nil {
+	imageStorage := filepath.Join(s.dir, "images")
+	if err := action.Do(ctx, "create image storage directory", func() error {
+		return os.MkdirAll(imageStorage, 0o700)
+	}); err != nil {
 		return domain.Image{}, fmt.Errorf("create image storage: %w", err)
 	}
-	temporary, err := os.MkdirTemp(filepath.Join(s.dir, "images"), ".publish-")
+	temporary, err := action.DoValue(ctx, "create temporary image publication directory", func() (string, error) {
+		return os.MkdirTemp(imageStorage, ".publish-")
+	})
 	if err != nil {
+		if temporary != "" {
+			err = diagnostic.WithRelated(err, action.Do(context.WithoutCancel(ctx), "remove unacknowledged image publication directory", func() error {
+				return os.RemoveAll(temporary)
+			}))
+		}
 		return domain.Image{}, fmt.Errorf("create temporary image storage: %w", err)
 	}
 	cleanup := true
 	defer func() {
 		if cleanup {
-			if cleanupErr := os.RemoveAll(temporary); cleanupErr != nil {
+			cleanupErr := action.Do(context.WithoutCancel(ctx), "remove temporary image publication directory", func() error {
+				return os.RemoveAll(temporary)
+			})
+			if cleanupErr != nil {
 				failure := imageStorageCleanupError(temporary, cleanupErr)
 				if returnErr == nil {
 					returnErr = failure
@@ -79,12 +102,16 @@ func (s *Store) publishImage(ctx context.Context, image domain.Image, replace *b
 		extension = "disk"
 	}
 	temporaryDisk := filepath.Join(temporary, "disk."+extension)
-	destination, err := os.OpenFile(temporaryDisk, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	destination, err := os.OpenFile(temporaryDisk, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- temporaryDisk is derived from the private store staging directory and a sanitized extension
 	if err != nil {
 		return domain.Image{}, fmt.Errorf("create immutable image artifact: %w", err)
 	}
 	hasher := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(destination, hasher), source)
+	sparseDestination := sparsefile.NewWriter(destination)
+	written, copyErr := contextio.Copy(ctx, io.MultiWriter(sparseDestination, hasher), source)
+	if copyErr == nil {
+		copyErr = sparseDestination.Finish()
+	}
 	if closeErr := source.Close(); copyErr == nil {
 		copyErr = closeErr
 	} else if closeErr != nil {
@@ -96,6 +123,8 @@ func (s *Store) publishImage(ctx context.Context, image domain.Image, replace *b
 	}
 	if closeErr := destination.Close(); copyErr == nil {
 		copyErr = closeErr
+	} else if closeErr != nil {
+		copyErr = errors.Join(copyErr, closeErr)
 	}
 	if copyErr != nil {
 		return domain.Image{}, fmt.Errorf("publish immutable image artifact: %w", copyErr)
@@ -105,7 +134,7 @@ func (s *Store) publishImage(ctx context.Context, image domain.Image, replace *b
 	if image.IdentityVersion == 0 {
 		image.IdentityVersion = imageartifact.IdentityVersion
 	}
-	if image.IdentityVersion == imageartifact.IdentityVersion {
+	if image.IdentityVersion == imageartifact.IdentityVersion || image.IdentityVersion == imageartifact.LayeredIdentityVersion || image.IdentityVersion == imageartifact.LegacyIdentityVersion {
 		calculated, hashErr := imageartifact.Hash(image)
 		if hashErr != nil {
 			return domain.Image{}, hashErr
@@ -120,38 +149,65 @@ func (s *Store) publishImage(ctx context.Context, image domain.Image, replace *b
 	finalDirectory := filepath.Join(s.dir, "images", strings.TrimPrefix(image.Hash, "sha256:"))
 	image.DiskPath = filepath.Join(finalDirectory, filepath.Base(temporaryDisk))
 	image.Managed = true
-	if err := syncDirectory(temporary); err != nil {
+	if err := action.Do(ctx, "sync temporary image publication", func() error {
+		return syncDirectory(temporary)
+	}); err != nil {
 		return domain.Image{}, err
 	}
 	createdArtifact := false
-	if err := os.Rename(temporary, finalDirectory); err != nil {
+	if err := action.Do(ctx, "publish immutable image artifact", func() error {
+		return os.Rename(temporary, finalDirectory)
+	}); err != nil {
 		if _, statErr := os.Stat(finalDirectory); statErr != nil {
 			return domain.Image{}, fmt.Errorf("publish image directory: %w", err)
 		}
-		if verifyErr := verifyDiskFile(image.DiskPath, image.SizeBytes, image.ContentDigest); verifyErr != nil {
+		if verifyErr := verifyDiskFile(ctx, image.DiskPath, image.SizeBytes, image.ContentDigest); verifyErr != nil {
 			return domain.Image{}, &diagnostic.Error{Code: diagnostic.CodeCorrupt, Summary: "existing image artifact conflicts with published content", Fields: []diagnostic.Field{{Label: "hash", Value: image.Hash}, {Label: "expected path", Value: image.DiskPath}}, Hint: "preserve the existing artifact and inspect the state directory", Cause: verifyErr}
 		}
 	} else {
 		createdArtifact = true
 		cleanup = false
 	}
-	if err := syncDirectory(filepath.Join(s.dir, "images")); err != nil {
+	if err := action.Do(ctx, "sync published image storage", func() error {
+		return syncDirectory(imageStorage)
+	}); err != nil {
 		if createdArtifact {
-			err = diagnostic.WithRelated(err, removePublishedImage(finalDirectory))
+			err = diagnostic.WithRelated(err, action.Do(context.WithoutCancel(ctx), "roll back published image artifact", func() error {
+				return removePublishedImage(finalDirectory)
+			}))
 		}
 		return domain.Image{}, err
 	}
 	var addErr error
-	if replace == nil {
+	if artifactOnly {
+		addErr = s.addImageArtifact(ctx, image)
+	} else if replace == nil {
 		addErr = s.addBuiltImage(ctx, image)
 	} else {
 		_, addErr = s.AddImportedImage(ctx, image, *replace)
 	}
 	if addErr != nil {
+		if artifactOnly {
+			if createdArtifact {
+				addErr = diagnostic.WithRelated(addErr, action.Do(context.WithoutCancel(ctx), "roll back published image artifact", func() error {
+					return removePublishedImage(finalDirectory)
+				}))
+			}
+			return domain.Image{}, addErr
+		}
+		published, resolveErr := s.ResolveImage(ctx, image.Tag)
+		if resolveErr == nil && published.ID == image.ID && published.Hash == image.Hash {
+			return published, nil
+		}
 		if createdArtifact {
-			addErr = diagnostic.WithRelated(addErr, removePublishedImage(finalDirectory))
+			addErr = diagnostic.WithRelated(addErr, action.Do(context.WithoutCancel(ctx), "roll back published image artifact", func() error {
+				return removePublishedImage(finalDirectory)
+			}))
 		}
 		return domain.Image{}, addErr
+	}
+	if artifactOnly {
+		return image, nil
 	}
 	published, err := s.ResolveImage(ctx, image.Tag)
 	if err != nil {
@@ -160,13 +216,25 @@ func (s *Store) publishImage(ctx context.Context, image domain.Image, replace *b
 	return published, nil
 }
 
-func verifyDiskFile(path string, expectedSize int64, expectedDigest string) error {
-	file, err := os.Open(path)
+func (s *Store) addImageArtifact(ctx context.Context, image domain.Image) error {
+	return s.write(ctx, "add image artifact state", func(conn *sql.Conn) error {
+		if err := validateImageArtifactCollision(ctx, conn, image); err != nil {
+			return err
+		}
+		if err := insertImageArtifact(ctx, conn, image); err != nil {
+			return fmt.Errorf("add image artifact %q: %w", image.Hash, err)
+		}
+		return nil
+	})
+}
+
+func verifyDiskFile(ctx context.Context, path string, expectedSize int64, expectedDigest string) error {
+	file, err := os.Open(path) // #nosec G304 -- path is the managed disk path being verified against stored size and digest metadata
 	if err != nil {
 		return err
 	}
 	hasher := sha256.New()
-	size, err := io.Copy(hasher, file)
+	size, err := contextio.Copy(ctx, hasher, file)
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	} else if closeErr != nil {
@@ -183,6 +251,12 @@ func verifyDiskFile(path string, expectedSize int64, expectedDigest string) erro
 }
 
 func (s *Store) VerifyImage(image domain.Image) error {
+	return s.VerifyImageContext(context.Background(), image)
+}
+
+// VerifyImageContext verifies one image artifact while observing request
+// cancellation between disk reads.
+func (s *Store) VerifyImageContext(ctx context.Context, image domain.Image) error {
 	if !image.Managed {
 		info, err := os.Stat(image.DiskPath)
 		if err != nil {
@@ -198,7 +272,7 @@ func (s *Store) VerifyImage(image domain.Image) error {
 		return imageArtifactUnavailable(image, "managed image artifact is unavailable", "rebuild the image or recreate this version", err)
 	}
 	hasher := sha256.New()
-	size, err := io.Copy(hasher, file)
+	size, err := contextio.Copy(ctx, hasher, file)
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	} else if closeErr != nil {
@@ -224,7 +298,16 @@ func (s *Store) VerifyMachineImage(ctx context.Context, machine domain.Machine) 
 	}
 	for _, image := range images {
 		if image.ID == machine.BackingImageID {
-			return s.VerifyImage(image)
+			chain, err := s.ResolveImageChain(ctx, image)
+			if err != nil {
+				return err
+			}
+			for _, artifact := range chain {
+				if err := s.VerifyImageContext(ctx, artifact); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 	}
 	return &diagnostic.Error{Code: diagnostic.CodeCorrupt, Summary: "machine backing image record is missing", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "image hash", Value: machine.BackingImageHash}}, Hint: "restore the image state record or recreate the machine"}
@@ -239,7 +322,7 @@ func imageArtifactUnavailable(image domain.Image, summary, hint string, cause er
 }
 
 func syncDirectory(path string) error {
-	directory, err := os.Open(path)
+	directory, err := os.Open(path) // #nosec G304 -- path is the managed image store directory being durably synchronized
 	if err != nil {
 		return fmt.Errorf("open image storage for sync: %w", err)
 	}
@@ -280,7 +363,7 @@ func (e *ImageInUseError) Error() string {
 func (e *ImageInUseError) Unwrap() error { return ErrImageInUse }
 
 func (s *Store) AddImage(ctx context.Context, image domain.Image) error {
-	return s.write(ctx, func(conn *sql.Conn) error {
+	return s.write(ctx, "add image state", func(conn *sql.Conn) error {
 		return addImageVersion(ctx, conn, image)
 	})
 }
@@ -289,7 +372,7 @@ func (s *Store) AddImage(ctx context.Context, image domain.Image) error {
 // transaction that publishes the new catalog version. CheckImageBuild remains
 // the early, read-only preflight; this is the authoritative apply-time check.
 func (s *Store) addBuiltImage(ctx context.Context, image domain.Image) error {
-	return s.write(ctx, func(conn *sql.Conn) error {
+	return s.write(ctx, "add built image state", func(conn *sql.Conn) error {
 		images, err := listImages(ctx, conn)
 		if err != nil {
 			return err
@@ -301,6 +384,19 @@ func (s *Store) addBuiltImage(ctx context.Context, image domain.Image) error {
 		if err := checkImageBuildSafety(image.Tag, images, machines); err != nil {
 			return err
 		}
+		for _, existing := range images {
+			if existing.ID != image.ID {
+				continue
+			}
+			if existing.Tag == image.Tag && existing.Hash == image.Hash {
+				return validateImageArtifactCollision(ctx, conn, image)
+			}
+			return &diagnostic.Error{
+				Code: diagnostic.CodeConflict, Summary: "image version identity is already in use",
+				Fields: []diagnostic.Field{{Label: "image ID", Value: image.ID}, {Label: "requested image", Value: image.Tag}, {Label: "saved image", Value: existing.Tag}},
+				Hint:   "retry with a new image build identity",
+			}
+		}
 		return addImageVersion(ctx, conn, image)
 	})
 }
@@ -310,7 +406,7 @@ func (s *Store) addBuiltImage(ctx context.Context, image domain.Image) error {
 // the artifact already selected by that name.
 func (s *Store) AddImportedImage(ctx context.Context, image domain.Image, replace bool) (bool, error) {
 	added := false
-	err := s.write(ctx, func(conn *sql.Conn) error {
+	err := s.write(ctx, "add imported image state", func(conn *sql.Conn) error {
 		if err := validateImageArtifactCollision(ctx, conn, image); err != nil {
 			return err
 		}
@@ -365,6 +461,77 @@ updated_at = excluded.updated_at`, image.Tag, image.ID, formatTime(image.Created
 
 func (s *Store) ListImages(ctx context.Context) ([]domain.Image, error) {
 	return readStore(ctx, s, func(r sqlRunner) ([]domain.Image, error) { return listImages(ctx, r) })
+}
+
+func (s *Store) ListImageArtifacts(ctx context.Context) ([]domain.Image, error) {
+	return readStore(ctx, s, func(r sqlRunner) ([]domain.Image, error) { return listImageArtifacts(ctx, r) })
+}
+
+func listImageArtifacts(ctx context.Context, r sqlRunner) ([]domain.Image, error) {
+	rows, err := r.QueryContext(ctx, `SELECT hash, disk_path, format, arch, cpu_model, cpus,
+memory_mib, boot_once_network, ssh_user, probes_json, size_bytes, content_digest,
+parent_hash, virtual_size_bytes, managed, identity_version
+FROM image_artifacts ORDER BY hash`)
+	if err != nil {
+		return nil, fmt.Errorf("query image artifacts: %w", err)
+	}
+	var artifacts []domain.Image
+	for rows.Next() {
+		var artifact domain.Image
+		var bootOnce, managed int
+		var probes, parentHash sql.NullString
+		if err := rows.Scan(&artifact.Hash, &artifact.DiskPath, &artifact.Format, &artifact.Arch,
+			&artifact.CPUModel, &artifact.CPUs, &artifact.MemoryMiB, &bootOnce, &artifact.SSHUser, &probes,
+			&artifact.SizeBytes, &artifact.ContentDigest, &parentHash, &artifact.VirtualSizeBytes,
+			&managed, &artifact.IdentityVersion); err != nil {
+			return nil, closeRows(stateDecodeError(fmt.Errorf("decode image artifact row: %w", err)), rows)
+		}
+		artifact.BootOnceNetwork = bootOnce != 0
+		artifact.Managed = managed != 0
+		artifact.ParentHash = parentHash.String
+		if err := decodeOptionalJSON(probes, &artifact.Probes); err != nil {
+			return nil, closeRows(stateDecodeError(fmt.Errorf("decode image artifact %q probes: %w", artifact.Hash, err)), rows)
+		}
+		artifacts = append(artifacts, artifact)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close image artifact rows: %w", err)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read image artifacts: %w", err)
+	}
+	return artifacts, nil
+}
+
+// ResolveImageChain returns immutable artifacts from the root through image.
+func (s *Store) ResolveImageChain(ctx context.Context, image domain.Image) ([]domain.Image, error) {
+	artifacts, err := s.ListImageArtifacts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byHash := make(map[string]domain.Image, len(artifacts))
+	for _, artifact := range artifacts {
+		byHash[artifact.Hash] = artifact
+	}
+	current := image.Hash
+	seen := make(map[string]struct{}, len(artifacts))
+	chain := make([]domain.Image, 0, 1)
+	for current != "" {
+		if _, duplicate := seen[current]; duplicate {
+			return nil, &diagnostic.Error{Code: diagnostic.CodeCorrupt, Summary: "image layer chain contains a cycle", Fields: []diagnostic.Field{{Label: "image hash", Value: image.Hash}, {Label: "repeated parent", Value: current}}, Hint: "preserve the state database and inspect the image artifact references"}
+		}
+		seen[current] = struct{}{}
+		artifact, found := byHash[current]
+		if !found {
+			return nil, &diagnostic.Error{Code: diagnostic.CodeCorrupt, Summary: "image layer parent record is missing", Fields: []diagnostic.Field{{Label: "image hash", Value: image.Hash}, {Label: "missing artifact", Value: current}}, Hint: "restore the image artifact state or pull the image again"}
+		}
+		chain = append(chain, artifact)
+		current = artifact.ParentHash
+	}
+	for left, right := 0, len(chain)-1; left < right; left, right = left+1, right-1 {
+		chain[left], chain[right] = chain[right], chain[left]
+	}
+	return chain, nil
 }
 
 func (s *Store) ResolveImage(ctx context.Context, target string) (domain.Image, error) {
@@ -475,7 +642,7 @@ func (s *Store) InspectImageRemoval(ctx context.Context, target string) ([]domai
 // transaction, then invokes check before deleting any catalog record.
 func (s *Store) RemoveImageIf(ctx context.Context, target string, check func([]domain.Image, []identifier.Candidate) error) ([]domain.Image, error) {
 	var removed []domain.Image
-	err := s.write(ctx, func(conn *sql.Conn) error {
+	err := s.write(ctx, "remove image state", func(conn *sql.Conn) error {
 		images, err := listImages(ctx, conn)
 		if err != nil {
 			return err
@@ -498,12 +665,14 @@ func (s *Store) RemoveImageIf(ctx context.Context, target string, check func([]d
 		if len(blockers) != 0 {
 			return imageInUseDiagnostic(target, blockers)
 		}
-		if _, err := conn.ExecContext(ctx, `DELETE FROM image_tags
-WHERE version_id IN (`+placeholders(len(removed))+`)`, imageIDs(removed)...); err != nil {
+		deleteTagsSQL := `DELETE FROM image_tags
+WHERE version_id IN (` + placeholders(len(removed)) + `)` // #nosec G202 -- placeholders emits only a fixed count of SQL parameter markers
+		if _, err := conn.ExecContext(ctx, deleteTagsSQL, imageIDs(removed)...); err != nil {
 			return fmt.Errorf("untag image %q: %w", target, err)
 		}
-		if _, err := conn.ExecContext(ctx, `DELETE FROM image_versions
-WHERE id IN (`+placeholders(len(removed))+`)`, imageIDs(removed)...); err != nil {
+		deleteVersionsSQL := `DELETE FROM image_versions
+WHERE id IN (` + placeholders(len(removed)) + `)` // #nosec G202 -- placeholders emits only a fixed count of SQL parameter markers
+		if _, err := conn.ExecContext(ctx, deleteVersionsSQL, imageIDs(removed)...); err != nil {
 			return fmt.Errorf("remove image %q: %w", target, err)
 		}
 		if !deletingByName {
@@ -518,9 +687,6 @@ SELECT name, id, created_at FROM image_versions WHERE name = ? ORDER BY version 
 					return fmt.Errorf("retag image %q: %w", name, err)
 				}
 			}
-		}
-		if err := removeUnreferencedImageArtifacts(ctx, conn, removed); err != nil {
-			return err
 		}
 		return nil
 	})
@@ -551,7 +717,7 @@ func (s *Store) InspectImagePrune(ctx context.Context) ([]domain.Image, error) {
 // invokes check before deleting any version.
 func (s *Store) PruneImagesIf(ctx context.Context, check func([]domain.Image) error) ([]domain.Image, error) {
 	var removed []domain.Image
-	err := s.write(ctx, func(conn *sql.Conn) error {
+	err := s.write(ctx, "prune image state", func(conn *sql.Conn) error {
 		images, err := listImages(ctx, conn)
 		if err != nil {
 			return err
@@ -570,9 +736,6 @@ func (s *Store) PruneImagesIf(ctx context.Context, check func([]domain.Image) er
 			if _, err := conn.ExecContext(ctx, `DELETE FROM image_versions WHERE id = ?`, image.ID); err != nil {
 				return fmt.Errorf("prune image %q: %w", image.Tag, err)
 			}
-		}
-		if err := removeUnreferencedImageArtifacts(ctx, conn, removed); err != nil {
-			return err
 		}
 		return nil
 	})
@@ -622,7 +785,7 @@ func imageInUseDiagnostic(target string, blockers []identifier.Candidate) error 
 	for _, blocker := range blockers {
 		lines = append(lines, fmt.Sprintf("%s  %s", shortReference(blocker.ID), blocker.Name))
 	}
-	return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "image cannot be deleted while machines use it", Fields: []diagnostic.Field{{Label: "requested image", Value: target}, {Label: "dependent machines", Lines: lines}}, Hint: fmt.Sprintf("destroy the machines first, or use 'vm image delete --force %s'", target), Cause: cause}
+	return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "image cannot be removed while machines use it", Fields: []diagnostic.Field{{Label: "requested image", Value: target}, {Label: "dependent machines", Lines: lines}}, Hint: fmt.Sprintf("remove the machines first, or use 'vm rmi --force %s'", target), Cause: cause}
 }
 
 func prunableImages(images []domain.Image, machines []domain.Machine) []domain.Image {
@@ -663,13 +826,15 @@ func resolveImageVersionCandidate(target string, images []domain.Image) (identif
 func validateImageArtifactCollision(ctx context.Context, conn *sql.Conn, image domain.Image) error {
 	var existing domain.Image
 	var bootOnce, managed int
-	var probes sql.NullString
-	err := conn.QueryRowContext(ctx, `SELECT disk_path, format, arch, cpus,
-memory_mib, boot_once_network, ssh_user, probes_json, size_bytes, content_digest,
-managed, identity_version FROM image_artifacts WHERE hash = ?`, image.Hash).Scan(
-		&existing.DiskPath, &existing.Format, &existing.Arch, &existing.CPUs,
+	var probes, parentHash sql.NullString
+	err := conn.QueryRowContext(ctx, `SELECT disk_path, format, arch, cpu_model, cpus,
+	memory_mib, boot_once_network, ssh_user, probes_json, size_bytes, content_digest,
+	parent_hash, virtual_size_bytes, managed, identity_version
+	FROM image_artifacts WHERE hash = ?`, image.Hash).Scan(
+		&existing.DiskPath, &existing.Format, &existing.Arch, &existing.CPUModel, &existing.CPUs,
 		&existing.MemoryMiB, &bootOnce, &existing.SSHUser, &probes, &existing.SizeBytes,
-		&existing.ContentDigest, &managed, &existing.IdentityVersion)
+		&existing.ContentDigest, &parentHash, &existing.VirtualSizeBytes, &managed,
+		&existing.IdentityVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -677,40 +842,49 @@ managed, identity_version FROM image_artifacts WHERE hash = ?`, image.Hash).Scan
 		return fmt.Errorf("inspect image artifact %q: %w", image.Hash, err)
 	}
 	existing.BootOnceNetwork, existing.Managed = bootOnce != 0, managed != 0
+	existing.ParentHash = parentHash.String
 	if err := decodeOptionalJSON(probes, &existing.Probes); err != nil {
 		return stateDecodeError(fmt.Errorf("decode image artifact %q probes: %w", image.Hash, err))
 	}
 	left, err := json.Marshal(struct {
-		Format          string
-		Arch            string
-		CPUs            int
-		MemoryMiB       int
-		BootOnceNetwork bool
-		SSHUser         string
-		Probes          *domain.ProbeRegistration
-		SizeBytes       int64
-		ContentDigest   string
-		Managed         bool
-		IdentityVersion int
-	}{image.Format, image.Arch, image.CPUs, image.MemoryMiB, image.BootOnceNetwork,
-		image.SSHUser, image.Probes, image.SizeBytes, image.ContentDigest, image.Managed, image.IdentityVersion})
+		Format           string
+		Arch             string
+		CPUModel         string
+		CPUs             int
+		MemoryMiB        int
+		BootOnceNetwork  bool
+		SSHUser          string
+		Probes           *domain.ProbeRegistration
+		SizeBytes        int64
+		ContentDigest    string
+		ParentHash       string
+		VirtualSizeBytes int64
+		Managed          bool
+		IdentityVersion  int
+	}{image.Format, image.Arch, image.CPUModel, image.CPUs, image.MemoryMiB, image.BootOnceNetwork,
+		image.SSHUser, image.Probes, image.SizeBytes, image.ContentDigest, image.ParentHash,
+		image.VirtualSizeBytes, image.Managed, image.IdentityVersion})
 	if err != nil {
 		return &diagnostic.Error{Code: diagnostic.CodeInternal, Summary: "image artifact identity could not be compared", Fields: []diagnostic.Field{{Label: "hash", Value: image.Hash}, {Label: "side", Value: "requested image"}}, Cause: err}
 	}
 	right, err := json.Marshal(struct {
-		Format          string
-		Arch            string
-		CPUs            int
-		MemoryMiB       int
-		BootOnceNetwork bool
-		SSHUser         string
-		Probes          *domain.ProbeRegistration
-		SizeBytes       int64
-		ContentDigest   string
-		Managed         bool
-		IdentityVersion int
-	}{existing.Format, existing.Arch, existing.CPUs, existing.MemoryMiB, existing.BootOnceNetwork,
-		existing.SSHUser, existing.Probes, existing.SizeBytes, existing.ContentDigest, existing.Managed, existing.IdentityVersion})
+		Format           string
+		Arch             string
+		CPUModel         string
+		CPUs             int
+		MemoryMiB        int
+		BootOnceNetwork  bool
+		SSHUser          string
+		Probes           *domain.ProbeRegistration
+		SizeBytes        int64
+		ContentDigest    string
+		ParentHash       string
+		VirtualSizeBytes int64
+		Managed          bool
+		IdentityVersion  int
+	}{existing.Format, existing.Arch, existing.CPUModel, existing.CPUs, existing.MemoryMiB, existing.BootOnceNetwork,
+		existing.SSHUser, existing.Probes, existing.SizeBytes, existing.ContentDigest,
+		existing.ParentHash, existing.VirtualSizeBytes, existing.Managed, existing.IdentityVersion})
 	if err != nil {
 		return &diagnostic.Error{Code: diagnostic.CodeInternal, Summary: "image artifact identity could not be compared", Fields: []diagnostic.Field{{Label: "hash", Value: image.Hash}, {Label: "side", Value: "saved image"}}, Cause: err}
 	}
@@ -720,19 +894,43 @@ managed, identity_version FROM image_artifacts WHERE hash = ?`, image.Hash).Scan
 	return nil
 }
 
-func removeUnreferencedImageArtifacts(ctx context.Context, conn *sql.Conn, images []domain.Image) error {
-	seen := make(map[string]struct{}, len(images))
-	for _, image := range images {
-		if _, exists := seen[image.Hash]; exists {
-			continue
+// PruneImageArtifacts removes unreferenced leaf artifacts, then repeats so an
+// ancestor is removed after its last child. The returned records remain the
+// authoritative list of filesystem artifacts that the image service may
+// safely delete.
+func (s *Store) PruneImageArtifacts(ctx context.Context) ([]domain.Image, error) {
+	var removed []domain.Image
+	err := s.write(ctx, "prune image artifact state", func(conn *sql.Conn) error {
+		for {
+			artifacts, err := listImageArtifacts(ctx, conn)
+			if err != nil {
+				return err
+			}
+			var leaves []domain.Image
+			for _, artifact := range artifacts {
+				var referenced int
+				if err := conn.QueryRowContext(ctx, `SELECT EXISTS(
+SELECT 1 FROM image_versions WHERE artifact_hash = ?
+UNION ALL SELECT 1 FROM image_artifacts WHERE parent_hash = ?
+)`, artifact.Hash, artifact.Hash).Scan(&referenced); err != nil {
+					return fmt.Errorf("inspect image artifact %q references: %w", artifact.Hash, err)
+				}
+				if referenced == 0 {
+					leaves = append(leaves, artifact)
+				}
+			}
+			if len(leaves) == 0 {
+				return nil
+			}
+			for _, artifact := range leaves {
+				if _, err := conn.ExecContext(ctx, `DELETE FROM image_artifacts WHERE hash = ?`, artifact.Hash); err != nil {
+					return fmt.Errorf("remove image artifact %q: %w", artifact.Hash, err)
+				}
+				removed = append(removed, artifact)
+			}
 		}
-		seen[image.Hash] = struct{}{}
-		if _, err := conn.ExecContext(ctx, `DELETE FROM image_artifacts
-WHERE hash = ? AND NOT EXISTS (SELECT 1 FROM image_versions WHERE artifact_hash = ?)`, image.Hash, image.Hash); err != nil {
-			return fmt.Errorf("remove image artifact %q: %w", image.Hash, err)
-		}
-	}
-	return nil
+	})
+	return removed, err
 }
 
 func imageIDs(images []domain.Image) []any {

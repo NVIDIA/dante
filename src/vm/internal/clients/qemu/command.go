@@ -9,8 +9,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nvidia/dante/src/vm/internal/acceleration"
 	"github.com/nvidia/dante/src/vm/internal/architecture"
 )
+
+const oneShotNetworkBootDeviceID = "vm-network-boot-device"
 
 func command(request StartRequest, qemuRuntime Runtime) (string, []string, error) {
 	return commandForHostKVM(request, qemuRuntime, runtime.GOARCH, true)
@@ -30,37 +33,67 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 		}
 		return "", nil, &ArchitectureError{Architecture: received, Cause: err}
 	}
-	guestArchitecture, err := architecture.GOARCH(guestISA)
-	if err != nil {
-		return "", nil, &ArchitectureError{Architecture: request.Architecture, Cause: err}
-	}
 	switch guestISA {
 	case architecture.X86_64:
-		executable, machineType, guestArchitecture = "qemu-system-x86_64", "q35", "amd64"
+		executable, machineType = "qemu-system-x86_64", "q35"
 	case architecture.AArch64:
-		executable, machineType, guestArchitecture = "qemu-system-aarch64", "virt", "arm64"
+		executable, machineType = "qemu-system-aarch64", "virt"
 	}
 	if request.MachineType != "" {
 		machineType = request.MachineType
 	}
-	acceleration := "tcg"
+	selectedAcceleration := "tcg"
 	hostISA, hostErr := architecture.Canonical(hostArchitecture)
 	if hostErr != nil {
 		return "", nil, &ArchitectureError{Architecture: hostArchitecture, Cause: hostErr}
 	}
-	if guestISA == hostISA && kvmAvailable {
-		acceleration = "kvm"
+	policy, err := acceleration.Parse(string(request.Accelerator))
+	if err != nil {
+		return "", nil, err
 	}
-	if configured := configuredAcceleration(machineType); configured != "" {
-		acceleration = configured
+	configured := configuredAcceleration(machineType)
+	if policy != acceleration.Auto && configured != "" && configured != string(policy) {
+		return "", nil, &AccelerationError{
+			Policy: policy, Reason: fmt.Sprintf("machine type requests %s", configured), Kind: ErrAccelerationConflict,
+		}
+	}
+	switch policy {
+	case acceleration.KVM:
+		if guestISA != hostISA {
+			return "", nil, &AccelerationError{
+				Policy: policy, Reason: "guest architecture differs from the host architecture", Kind: ErrKVMUnavailable,
+			}
+		}
+		if !kvmAvailable {
+			return "", nil, &AccelerationError{Policy: policy, Reason: "KVM is unavailable on this host", Kind: ErrKVMUnavailable}
+		}
+		selectedAcceleration = "kvm"
+	case acceleration.TCG:
+		selectedAcceleration = "tcg"
+	case acceleration.Auto:
+		if guestISA == hostISA && kvmAvailable {
+			selectedAcceleration = "kvm"
+		}
+	}
+	if configured != "" {
+		selectedAcceleration = configured
 	} else {
-		machineType += ",accel=" + acceleration
+		machineType += ",accel=" + selectedAcceleration
 	}
 	cpuModel := request.CPUModel
 	if cpuModel == "" {
-		cpuModel = "max"
-		if acceleration == "kvm" {
+		switch {
+		case selectedAcceleration == "kvm":
 			cpuModel = "host"
+		case guestISA == architecture.AArch64:
+			// QEMU 10 TCG can leave AAVMF spinning before disk boot with the
+			// synthetic max CPU. Cortex-A72 is the portable ARM virt baseline.
+			cpuModel = "cortex-a72"
+		default:
+			// Keep x86 TCG aligned with QEMU's portable default. The synthetic
+			// max CPU can leave newer Linux kernels stalled while bringing up
+			// secondary CPUs on older supported QEMU releases.
+			cpuModel = "qemu64"
 		}
 	}
 	args := []string{
@@ -95,17 +128,32 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 	if request.Firmware != "" {
 		args = append(args, "-bios", request.Firmware)
 	}
+	networkBootDeviceID, networkBootAssigned := oneShotNetworkBootDevice(request, hostArchitecture)
+	indexedNetworkBoot := request.BootOnceNetwork && networkBootAssigned
+	indexedDiskBoot := request.DiskPath != "" && (guestISA == architecture.AArch64 || guestISA == architecture.X86_64)
 	if request.DiskPath != "" {
-		args = append(args, "-drive", "file="+request.DiskPath+",if=virtio,format=qcow2")
+		if indexedDiskBoot {
+			bootIndex := 1
+			if indexedNetworkBoot {
+				bootIndex = 2
+			}
+			args = append(args,
+				"-drive", "file="+request.DiskPath+",if=none,id=vm-root-disk,format=qcow2",
+				"-device", "virtio-blk-pci,id=vm-root-device,drive=vm-root-disk,bootindex="+strconv.Itoa(bootIndex))
+		} else {
+			args = append(args, "-drive", "file="+request.DiskPath+",if=virtio,format=qcow2")
+		}
 	}
 	if request.ConfigDrivePath != "" {
 		args = append(args, "-drive", "file="+request.ConfigDrivePath+",if=virtio,format=raw,readonly=on")
 	}
-	// ARM virt firmware discovers the network after an empty target disk and
-	// the flashed EFI disk after reboot. QEMU does not implement the legacy
-	// boot-device list used by -boot once/order for this architecture.
-	if request.BootOnceNetwork && guestArchitecture == "amd64" {
-		args = append(args, "-boot", "once=n,order=cn")
+	if indexedDiskBoot {
+		// AAVMF consumes per-device boot indexes. Strict mode prevents an
+		// unbootable blank disk from falling through to an attached NIC before
+		// its BMC has explicitly armed a network boot. OVMF requires the same
+		// explicit disk priority after a one-shot network boot, and it also honors
+		// indexed PCI devices more reliably than QEMU's legacy -boot letters.
+		args = append(args, "-boot", "strict=on")
 	}
 	if request.VsockCID >= 3 {
 		args = append(args, "-device", "vhost-vsock-pci,addr=0x5,guest-cid="+strconv.FormatUint(uint64(request.VsockCID), 10))
@@ -116,9 +164,9 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 			"-chardev", "socket,id=probe-qga,path="+qemuRuntime.GuestAgentPath+",server=on,wait=off",
 			"-device", "virtserialport,bus=probe-serial-bus.0,chardev=probe-qga,name=org.qemu.guest_agent.0")
 	}
-	if qemuRuntime.SerialPath != "" {
+	if qemuRuntime.SerialPath != "" && qemuRuntime.ConsolePath != "" {
 		args = append(args,
-			"-chardev", "file,id=serial-console,path="+qemuRuntime.SerialPath,
+			"-chardev", "socket,id=serial-console,path="+qemuRuntime.ConsolePath+",server=on,wait=off,logfile="+qemuRuntime.SerialPath+",logappend=on",
 			"-serial", "chardev:serial-console")
 	}
 	if supportsNetworkHotplugForHost(request, hostArchitecture) {
@@ -135,6 +183,7 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 		nicModel = "virtio-net-pci"
 	}
 	nextFD := 3
+	indexedNetworkBootAssigned := false
 	for index, nic := range request.NICs {
 		if nic.Tap == "" {
 			continue
@@ -157,6 +206,13 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 		if nic.MAC != "" {
 			device += ",mac=" + nic.MAC
 		}
+		if indexedNetworkBoot && !indexedNetworkBootAssigned {
+			if !supportsNetworkHotplugForHost(request, hostArchitecture) {
+				device += ",id=" + networkBootDeviceID
+			}
+			device += ",bootindex=1"
+			indexedNetworkBootAssigned = true
+		}
 		tapBackend := "tap,id=" + backendID + ",ifname=" + nic.Tap + ",script=no,downscript=no"
 		if nic.File != nil {
 			tapBackend = "tap,id=" + backendID + ",fd=" + strconv.Itoa(nextFD)
@@ -169,24 +225,86 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 		for _, publication := range request.PortForwards {
 			usernet += fmt.Sprintf(",hostfwd=%s:%s:%d-:%d", publication.Protocol, publication.ListenAddress, publication.HostPort, publication.GuestPort)
 		}
-		args = append(args, "-netdev", usernet, "-device", nicModel+",addr="+pciAddress(len(request.NICs))+",netdev=egress")
+		device := nicModel + ",addr=" + pciAddress(len(request.NICs)) + ",netdev=egress"
+		if indexedNetworkBoot && !indexedNetworkBootAssigned {
+			device += ",id=" + networkBootDeviceID + ",bootindex=1"
+			indexedNetworkBootAssigned = true
+		}
+		args = append(args, "-netdev", usernet, "-device", device)
+	}
+	if indexedNetworkBoot && request.DiskPath != "" && indexedNetworkBootAssigned {
+		// QEMU snapshots the indexed device list into fw_cfg during its
+		// initial reset. Keep the CPUs paused until Start removes the NIC's
+		// runtime index; the snapshot boots from network now, while the next
+		// reset regenerates a disk-only order.
+		args = append(args, "-S")
 	}
 	return executable, args, nil
 }
 
-func usesAutomaticNativeKVM(request StartRequest, hostArchitecture string) (bool, error) {
-	if configuredAcceleration(request.MachineType) != "" {
-		return false, nil
+func needsOneShotNetworkBootDisarm(request StartRequest, hostArchitecture string) bool {
+	if !request.BootOnceNetwork || request.DiskPath == "" {
+		return false
+	}
+	_, assigned := oneShotNetworkBootDevice(request, hostArchitecture)
+	return assigned
+}
+
+func oneShotNetworkBootDevice(request StartRequest, hostArchitecture string) (string, bool) {
+	hotplug := supportsNetworkHotplugForHost(request, hostArchitecture)
+	for _, nic := range request.NICs {
+		if nic.Tap == "" {
+			continue
+		}
+		if !hotplug {
+			return oneShotNetworkBootDeviceID, true
+		}
+		if nic.DeviceID != "" {
+			return nic.DeviceID, true
+		}
+		return "nic-device-" + strconv.Itoa(nic.Slot), true
+	}
+	if request.AllowEgress {
+		return oneShotNetworkBootDeviceID, true
+	}
+	return "", false
+}
+
+func kvmProbeForRequest(request StartRequest, hostArchitecture string) (probe, required bool, returnErr error) {
+	policy, err := acceleration.Parse(string(request.Accelerator))
+	if err != nil {
+		return false, false, err
+	}
+	configured := configuredAcceleration(request.MachineType)
+	if policy != acceleration.Auto && configured != "" && configured != string(policy) {
+		return false, false, &AccelerationError{
+			Policy: policy, Reason: fmt.Sprintf("machine type requests %s", configured), Kind: ErrAccelerationConflict,
+		}
+	}
+	if policy == acceleration.TCG || policy == acceleration.Auto && configured != "" {
+		return false, false, nil
 	}
 	guestISA, err := architecture.Resolve(request.Architecture, hostArchitecture)
 	if err != nil {
-		return false, err
+		received := request.Architecture
+		if received == "" || strings.EqualFold(strings.TrimSpace(received), "host") {
+			received = hostArchitecture
+		}
+		return false, false, &ArchitectureError{Architecture: received, Cause: err}
 	}
 	hostISA, err := architecture.Canonical(hostArchitecture)
 	if err != nil {
-		return false, err
+		return false, false, &ArchitectureError{Architecture: hostArchitecture, Cause: err}
 	}
-	return guestISA == hostISA, nil
+	if policy == acceleration.KVM {
+		if guestISA != hostISA {
+			return false, true, &AccelerationError{
+				Policy: policy, Reason: "guest architecture differs from the host architecture", Kind: ErrKVMUnavailable,
+			}
+		}
+		return true, true, nil
+	}
+	return guestISA == hostISA, false, nil
 }
 
 func configuredAcceleration(machineType string) string {

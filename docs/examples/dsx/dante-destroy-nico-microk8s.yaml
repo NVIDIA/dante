@@ -86,11 +86,18 @@ tasks:
     max_retries: 3
     retry_duration: 15s
 
+  deregister-nico-machines:
+    run_when: always
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    site_name: nico-workspace-1-lab
+    deregister_all: true
+
   destroy-nico-vms:
     run_when: always
     working_directory: /home/username1/nico/vm
     kubeconfig_path: /home/username1/.kube/config
     kubectl_path: /snap/microk8s/current/kubectl
+    cleanup_expected_machines: false
 
   destroy-nico-site-agent:
     run_when: always
@@ -202,6 +209,7 @@ workflows:
   destroy-nico-microk8s:
     - destroy-nico-openapi
     - destroy-nico-machine-a-tron
+    - deregister-nico-machines
     - destroy-nico-vms
     - destroy-nico-site-agent
     - destroy-nico-flow
@@ -221,6 +229,7 @@ workflows:
   destroy-nico-microk8s-warm:
     - destroy-nico-openapi
     - destroy-nico-machine-a-tron
+    - deregister-nico-machines
     - destroy-nico-vms
     - destroy-nico-site-agent
     - destroy-nico-flow

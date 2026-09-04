@@ -24,6 +24,7 @@ func TestEndpointForwardShellOwnsProcessGroupAndBoundsReadinessProbe(t *testing.
 	assert.Assert(t, strings.Contains(script, `rm -f "${stop_file}"`))
 	assert.Assert(t, strings.Contains(script, `stop_matching_forwards`))
 	assert.Assert(t, strings.Contains(script, `*"kubectl"*"port-forward"*"${resource}"*"${local_port}:${service_port}"*`))
+	assert.Assert(t, strings.Contains(script, `pid_file="/tmp/dante-nico-endpoint-${name}-${local_port}.pid"`))
 }
 
 func TestEndpointForwardRestartHonorsStopMarker(t *testing.T) {
@@ -42,6 +43,7 @@ func TestEndpointForwardRestartHonorsStopMarker(t *testing.T) {
 	assert.Assert(t, strings.Contains(waitScript, `DANTE_NICO_ENDPOINT_FORWARD_EXITED=%s`))
 	assert.Assert(t, strings.Contains(waitScript, `clear_pid_file_if_owned`))
 	assert.Assert(t, strings.Contains(waitScript, `[ "$(cat "${pid_file}" 2>/dev/null || true)" = "${forward_pid}" ]`))
+	assert.Assert(t, strings.Contains(waitScript, `pid_file="/tmp/dante-nico-endpoint-${name}-${local_port}.pid"`))
 }
 
 func TestStartRESTEndpointForwardsDryRun(t *testing.T) {

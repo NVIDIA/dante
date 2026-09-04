@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
 	"github.com/nvidia/dante/src/vm/internal/clients/packer"
 )
 
@@ -35,6 +36,7 @@ type Client struct {
 	artifacts map[string]packer.Artifact
 	faults    []Fault
 	calls     int
+	recipes   map[string]packer.Recipe
 }
 
 var _ packer.Client = (*Client)(nil)
@@ -43,7 +45,23 @@ func New(artifact packer.Artifact) *Client {
 	return &Client{
 		now: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), artifact: artifact,
 		artifacts: make(map[string]packer.Artifact),
+		recipes:   make(map[string]packer.Recipe),
 	}
+}
+
+func (c *Client) SetRecipe(directory string, recipe packer.Recipe) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.recipes[directory] = recipe
+}
+
+func (c *Client) Inspect(ctx context.Context, request packer.InspectRequest) (packer.Recipe, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return packer.Recipe{}, err
+	}
+	return c.recipes[request.Directory], nil
 }
 
 func (c *Client) SetArtifact(artifact packer.Artifact) {
@@ -100,15 +118,20 @@ func (c *Client) Build(ctx context.Context, request packer.BuildRequest) (packer
 		Request: cloneRequest(request), At: c.now.Add(time.Duration(sequence) * time.Second),
 	})
 	fault := c.selectedFault()
-	if err := fault.at(BeforeEffect); err != nil {
+	if err := action.Do(ctx, "initialize Packer build", func() error { return nil }); err != nil {
 		return packer.Artifact{}, err
 	}
-	artifact := c.artifact
-	c.artifacts[request.Directory] = artifact
-	if err := fault.at(AfterEffect); err != nil {
-		return packer.Artifact{}, err
-	}
-	return artifact, nil
+	return action.DoValue(ctx, "build VM image with Packer", func() (packer.Artifact, error) {
+		if err := fault.at(BeforeEffect); err != nil {
+			return packer.Artifact{}, err
+		}
+		artifact := c.artifact
+		c.artifacts[request.Directory] = artifact
+		if err := fault.at(AfterEffect); err != nil {
+			return packer.Artifact{}, err
+		}
+		return artifact, nil
+	})
 }
 
 type selectedFault struct {

@@ -8,9 +8,11 @@ package dryrun
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
 	"github.com/nvidia/dante/src/vm/internal/clients/qemuimg"
 )
 
@@ -41,6 +43,7 @@ type Client struct {
 	now       time.Time
 	actions   []qemuimg.Action
 	artifacts map[string]Artifact
+	infos     map[string]qemuimg.Info
 	faults    []Fault
 	calls     map[qemuimg.Operation]int
 }
@@ -50,8 +53,16 @@ var _ qemuimg.Client = (*Client)(nil)
 func New() *Client {
 	return &Client{
 		now:       time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC),
-		artifacts: make(map[string]Artifact), calls: make(map[qemuimg.Operation]int),
+		artifacts: make(map[string]Artifact), infos: make(map[string]qemuimg.Info),
+		calls: make(map[qemuimg.Operation]int),
 	}
+}
+
+func (c *Client) SetInfo(path string, info qemuimg.Info) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	info.Path = path
+	c.infos[path] = info
 }
 
 func (c *Client) AddFault(fault Fault) {
@@ -95,15 +106,17 @@ func (c *Client) CreateOverlay(ctx context.Context, request qemuimg.OverlayReque
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	fault := c.begin(qemuimg.OperationCreateOverlay, &request, nil)
-	if err := fault.at(BeforeEffect); err != nil {
-		return err
-	}
-	c.artifacts[request.Destination] = Artifact{
-		Path: request.Destination, Format: request.Format,
-		BackingPath: request.BackingPath, BackingFormat: request.BackingFormat,
-	}
-	return fault.at(AfterEffect)
+	fault := c.begin(qemuimg.OperationCreateOverlay, &request, nil, "", nil)
+	return action.Do(ctx, "create QEMU image overlay", func() error {
+		if err := fault.at(BeforeEffect); err != nil {
+			return err
+		}
+		c.artifacts[request.Destination] = Artifact{
+			Path: request.Destination, Format: request.Format,
+			BackingPath: request.BackingPath, BackingFormat: request.BackingFormat,
+		}
+		return fault.at(AfterEffect)
+	})
 }
 
 func (c *Client) Convert(ctx context.Context, request qemuimg.ConvertRequest) error {
@@ -112,14 +125,58 @@ func (c *Client) Convert(ctx context.Context, request qemuimg.ConvertRequest) er
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	fault := c.begin(qemuimg.OperationConvert, nil, &request)
-	if err := fault.at(BeforeEffect); err != nil {
+	fault := c.begin(qemuimg.OperationConvert, nil, &request, "", nil)
+	return action.Do(ctx, "convert QEMU image", func() error {
+		if err := fault.at(BeforeEffect); err != nil {
+			return err
+		}
+		c.artifacts[request.Destination] = Artifact{
+			Path: request.Destination, Format: request.Format, Source: request.Source,
+		}
+		return fault.at(AfterEffect)
+	})
+}
+
+func (c *Client) Inspect(ctx context.Context, path string) (qemuimg.Info, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return qemuimg.Info{}, err
+	}
+	fault := c.begin(qemuimg.OperationInspect, nil, nil, path, nil)
+	var result qemuimg.Info
+	err := action.Do(ctx, "inspect QEMU image", func() error {
+		if err := fault.at(BeforeEffect); err != nil {
+			return err
+		}
+		var found bool
+		result, found = c.infos[path]
+		if !found {
+			return fmt.Errorf("no dry-run qemu-img info for %s", path)
+		}
+		return fault.at(AfterEffect)
+	})
+	return result, err
+}
+
+func (c *Client) Rebase(ctx context.Context, request qemuimg.RebaseRequest) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	c.artifacts[request.Destination] = Artifact{
-		Path: request.Destination, Format: request.Format, Source: request.Source,
-	}
-	return fault.at(AfterEffect)
+	fault := c.begin(qemuimg.OperationRebase, nil, nil, "", &request)
+	return action.Do(ctx, "canonicalize QEMU image backing reference", func() error {
+		if err := fault.at(BeforeEffect); err != nil {
+			return err
+		}
+		info := c.infos[request.Path]
+		info.Path = request.Path
+		info.BackingFilename = request.BackingPath
+		info.FullBackingFilename = request.BackingPath
+		c.infos[request.Path] = info
+		return fault.at(AfterEffect)
+	})
 }
 
 type selectedFault struct {
@@ -134,7 +191,7 @@ func (f selectedFault) at(point EffectPoint) error {
 	return nil
 }
 
-func (c *Client) begin(operation qemuimg.Operation, overlay *qemuimg.OverlayRequest, convert *qemuimg.ConvertRequest) selectedFault {
+func (c *Client) begin(operation qemuimg.Operation, overlay *qemuimg.OverlayRequest, convert *qemuimg.ConvertRequest, inspect string, rebase *qemuimg.RebaseRequest) selectedFault {
 	c.calls[operation]++
 	sequence := len(c.actions) + 1
 	action := qemuimg.Action{Sequence: sequence, Operation: operation, At: c.now.Add(time.Duration(sequence) * time.Second)}
@@ -145,6 +202,11 @@ func (c *Client) begin(operation qemuimg.Operation, overlay *qemuimg.OverlayRequ
 	if convert != nil {
 		copy := *convert
 		action.Convert = &copy
+	}
+	action.Inspect = inspect
+	if rebase != nil {
+		copy := *rebase
+		action.Rebase = &copy
 	}
 	c.actions = append(c.actions, action)
 	for _, fault := range c.faults {
@@ -163,6 +225,10 @@ func cloneAction(action qemuimg.Action) qemuimg.Action {
 	if action.Convert != nil {
 		copy := *action.Convert
 		action.Convert = &copy
+	}
+	if action.Rebase != nil {
+		copy := *action.Rebase
+		action.Rebase = &copy
 	}
 	return action
 }

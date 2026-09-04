@@ -5,6 +5,7 @@ package exercise_nico_machine_flow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -19,7 +20,7 @@ import (
 
 const (
 	TaskName    = "exercise-nico-machine-flow"
-	Description = "Registers NICo VM Expected Machines and exercises live Machine power and asynchronous validation with task-owned polling"
+	Description = "Fully onboards the VM groups not directly injected by deploy-nico-vms, then exercises live Machine power and asynchronous validation with task-owned polling"
 )
 
 type Task struct {
@@ -31,6 +32,7 @@ type machineFlowSession interface {
 	FindSite(context.Context, string) (nico.MachineFlowSite, nico.LifecycleOperationResult, error)
 	EnsureExpectedMachine(context.Context, nico.ExpectedMachineSpec) (nico.ExpectedMachine, bool, []nico.LifecycleOperationResult, error)
 	GetExpectedMachine(context.Context, string) (nico.ExpectedMachine, nico.LifecycleOperationResult, error)
+	ListMachines(context.Context) ([]nico.MachineFlowMachine, nico.LifecycleOperationResult, error)
 	GetMachine(context.Context, string) (nico.MachineFlowMachine, nico.LifecycleOperationResult, error)
 	PowerMachine(context.Context, string, string, bool) (nico.LifecycleOperationResult, error)
 	StartMachineValidation(context.Context, string) (nico.MachineValidationRun, nico.LifecycleOperationResult, error)
@@ -67,7 +69,22 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return t.finish(r, newResult(resolved), err)
 	}
 	defer closeSSH()
-	remoteNICo := nico.NewRemoteClient(sshClient, "")
+	remoteNICo := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
+	if len(resolved.topology) == 0 {
+		result := newResult(resolved)
+		if err := enableSiteExplorerMachineCreation(context.Background(), remoteNICo); err != nil {
+			return t.finish(r, result, fmt.Errorf("restore NICo Site Explorer machine creation after direct registration: %w", err))
+		}
+		result.Operations = append(result.Operations, localOperation(
+			"enable-site-explorer-machine-creation", "gRPC", "forge.Forge/SetDynamicConfig", "Enabled",
+		))
+		result.Passed = true
+		log.Notice(TaskName + " has no managed hosts reserved for full lifecycle onboarding; Site Explorer machine creation restored")
+		return t.finish(r, result, nil)
+	}
+	if err := reconcileDPUBMCCredentials(context.Background(), remoteNICo, resolved.topology, normalizedConfig(t.conf).DPUFactoryBMCPassword); err != nil {
+		return t.finish(r, newResult(resolved), err)
+	}
 	cleanupForwards, err := t.ensureEndpointForwards(sshClient, remoteNICo)
 	if err != nil {
 		return t.finish(r, newResult(resolved), err)
@@ -89,7 +106,13 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return t.finish(r, result, fmt.Errorf("open authenticated NICo machine-flow session: %w", err))
 	}
 	vmClient := nico_vm.NewClient(sshClient)
-	result, err = t.runMachineFlow(context.Background(), result, session, vmClient, resolved.topology)
+	result, err = t.runMachineFlow(
+		context.Background(), result, session, vmClient, resolved.topology,
+		func(ctx context.Context) error { return enableSiteExplorerMachineCreation(ctx, remoteNICo) },
+		func(ctx context.Context, result *types.Result) error {
+			return t.pollExpectedMachineCoreLinksWithClient(ctx, time.Duration(normalizedConfig(t.conf).PollIntervalSeconds)*time.Second, result, remoteNICo)
+		},
+	)
 	return t.finish(r, result, err)
 }
 
@@ -101,19 +124,24 @@ type resolvedInputs struct {
 
 func (t Task) resolveInputs(r tasks.WorkflowResults) (resolvedInputs, error) {
 	resolved := resolvedInputs{workingDirectory: strings.TrimSpace(t.conf.WorkingDirectory), sourcePath: strings.TrimSpace(t.conf.SourcePath)}
-	if r.DeployNicoVms != nil {
+	hasDeployTopology := r.DeployNicoVms != nil
+	if hasDeployTopology {
 		if resolved.workingDirectory == "" {
 			resolved.workingDirectory = strings.TrimSpace(r.DeployNicoVms.WorkingDirectory)
 		}
 		for _, host := range r.DeployNicoVms.ManagedHosts {
+			if host.ForceInjected {
+				continue
+			}
 			resolved.topology = append(resolved.topology, nico_vm.ManagedHostTopology{
 				Number: host.Number, HostName: host.HostName, DPUName: host.DPUName,
 				HostBMCName: host.HostBMCName, BMCMACAddress: host.BMCMACAddress,
+				DPUBMCMACAddress: host.DPUBMCMACAddress, DPUFactoryMACAddress: host.DPUFactoryMACAddress,
 				ChassisSerial: host.ChassisSerial, DPUSerial: host.DPUSerial,
 			})
 		}
 	}
-	if len(resolved.topology) == 0 {
+	if len(resolved.topology) == 0 && !hasDeployTopology {
 		resolved.topology = nico_vm.DefaultManagedHostTopology()
 	}
 	for _, candidate := range []string{
@@ -126,6 +154,9 @@ func (t Task) resolveInputs(r tasks.WorkflowResults) (resolvedInputs, error) {
 			break
 		}
 	}
+	if hasDeployTopology && len(resolved.topology) == 0 {
+		return resolved, nil
+	}
 	missing := make([]string, 0, 2)
 	if resolved.workingDirectory == "" {
 		missing = append(missing, "working directory: run deploy-nico-vms first or set tasks.exercise-nico-machine-flow.working_directory")
@@ -136,14 +167,22 @@ func (t Task) resolveInputs(r tasks.WorkflowResults) (resolvedInputs, error) {
 	if len(missing) > 0 {
 		return resolved, fmt.Errorf("%s cannot resolve required inputs:\n- %s", TaskName, strings.Join(missing, "\n- "))
 	}
-	if len(resolved.topology) != 3 {
-		return resolved, fmt.Errorf("%s requires the exact three-host nico-local topology; got %d hosts", TaskName, len(resolved.topology))
-	}
 	return resolved, nil
 }
 
-func (t Task) runMachineFlow(ctx context.Context, result *types.Result, api machineFlowSession, vm machineFlowVM, topology []nico_vm.ManagedHostTopology) (*types.Result, error) {
+func (t Task) runMachineFlow(
+	ctx context.Context,
+	result *types.Result,
+	api machineFlowSession,
+	vm machineFlowVM,
+	topology []nico_vm.ManagedHostTopology,
+	enableMachineCreation func(context.Context) error,
+	waitForCoreLinks func(context.Context, *types.Result) error,
+) (*types.Result, error) {
 	conf := normalizedConfig(t.conf)
+	if conf.PowerMachineNumber == 0 {
+		conf.PowerMachineNumber = topology[0].Number
+	}
 	discoveryCtx, cancelDiscovery := context.WithTimeout(ctx, time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
 	site, err := t.pollSite(discoveryCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, api, conf.SiteName)
 	cancelDiscovery()
@@ -151,7 +190,6 @@ func (t Task) runMachineFlow(ctx context.Context, result *types.Result, api mach
 		return result, fmt.Errorf("resolve NICo machine-flow site: %w", err)
 	}
 	result.SiteID, result.SiteName = site.ID, site.Name
-
 	for _, host := range topology {
 		spec := expectedMachineSpec(conf, site.ID, host)
 		expected, created, operations, ensureErr := api.EnsureExpectedMachine(ctx, spec)
@@ -165,13 +203,28 @@ func (t Task) runMachineFlow(ctx context.Context, result *types.Result, api mach
 			return result, fmt.Errorf("ensure Expected Machine %s: %w", host.HostName, ensureErr)
 		}
 	}
+	if enableMachineCreation == nil {
+		return result, errors.New("enable NICo Site Explorer machine creation: callback is required")
+	}
+	if waitForCoreLinks == nil {
+		return result, errors.New("observe NICo Core Expected Machine links: callback is required")
+	}
+	if err := enableMachineCreation(ctx); err != nil {
+		return result, fmt.Errorf("enable NICo Site Explorer machine creation: %w", err)
+	}
+	result.Operations = append(result.Operations, localOperation(
+		"enable-site-explorer-machine-creation", "gRPC", "forge.Forge/SetDynamicConfig", "Enabled",
+	))
 
 	discoveryCtx, cancelDiscovery = context.WithTimeout(ctx, time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
-	err = t.pollExpectedMachineAssociations(discoveryCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, api)
+	err = waitForCoreLinks(discoveryCtx, result)
 	cancelDiscovery()
 	if err != nil {
 		return result, err
 	}
+	result.Operations = append(result.Operations, localOperation(
+		"observe-core-expected-machine-links", "gRPC", "forge.Forge/GetAllExpectedMachinesLinked", "All Expected Machines linked in Core",
+	))
 	if conf.RegisterOnly != nil && *conf.RegisterOnly {
 		result.Passed = true
 		return result, nil
@@ -181,7 +234,10 @@ func (t Task) runMachineFlow(ctx context.Context, result *types.Result, api mach
 	for _, host := range topology {
 		numbers = append(numbers, host.Number)
 	}
-	if err := vm.RearmDPUs(nico_vm.RearmDPUsRequest{WorkingDirectory: result.WorkingDirectory, DPUNumbers: numbers, BMCImage: conf.BMCImage, DPUAgentImage: conf.DPUAgentImage}); err != nil {
+	if err := vm.RearmDPUs(nico_vm.RearmDPUsRequest{
+		WorkingDirectory: result.WorkingDirectory, DPUNumbers: numbers,
+		BMCImage: conf.BMCImage, DPUAgentImage: conf.DPUAgentImage, DHCPServerImage: conf.DHCPServerImage,
+	}); err != nil {
 		return result, err
 	}
 	result.Operations = append(result.Operations, localOperation("rearm-dpus-for-pxe", "VM", "vm://nico-local/dpu", "DPUs re-armed for NICo PXE"))
@@ -189,6 +245,13 @@ func (t Task) runMachineFlow(ctx context.Context, result *types.Result, api mach
 	enrollmentCtx, cancelEnrollment := context.WithTimeout(ctx, time.Duration(conf.DPUEnrollmentTimeoutSeconds)*time.Second)
 	err = t.pollDPUEnrollment(enrollmentCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, vm, numbers)
 	cancelEnrollment()
+	if err != nil {
+		return result, err
+	}
+
+	discoveryCtx, cancelDiscovery = context.WithTimeout(ctx, time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
+	err = t.pollExpectedMachineAssociations(discoveryCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, api)
+	cancelDiscovery()
 	if err != nil {
 		return result, err
 	}
@@ -283,6 +346,9 @@ func normalizedConfig(conf types.Config) types.Config {
 	if conf.DefaultBMCPassword == "" {
 		conf.DefaultBMCPassword = "factory_password"
 	}
+	if conf.DPUFactoryBMCPassword == "" {
+		conf.DPUFactoryBMCPassword = "0penBmc"
+	}
 	if conf.PollIntervalSeconds <= 0 {
 		conf.PollIntervalSeconds = 5
 	}
@@ -298,13 +364,74 @@ func normalizedConfig(conf types.Config) types.Config {
 	if conf.ValidationTimeoutSeconds <= 0 {
 		conf.ValidationTimeoutSeconds = 7200
 	}
-	if conf.PowerMachineNumber == 0 {
-		conf.PowerMachineNumber = 1
-	}
 	if strings.TrimSpace(conf.PowerAction) == "" {
 		conf.PowerAction = "ForceRestart"
 	}
 	return conf
+}
+
+func reconcileDPUBMCCredentials(ctx context.Context, client nico.Client, hosts []nico_vm.ManagedHostTopology, password string) (err error) {
+	certificate, err := client.CreateClientCertificate(nico.ClientCertificateRequest{})
+	if err != nil {
+		return fmt.Errorf("create NICo Forge-admin client certificate: %w", err)
+	}
+	defer func() {
+		if revokeErr := client.RevokeClientCertificate(certificate); revokeErr != nil {
+			err = errors.Join(err, revokeErr)
+		}
+	}()
+
+	credentials := make([]nico.BMCRootCredential, 0, len(hosts))
+	for _, host := range hosts {
+		credentials = append(credentials, nico.BMCRootCredential{
+			MACAddress: host.DPUBMCMACAddress,
+			Username:   "root",
+			Password:   password,
+		})
+	}
+	if err := client.ReconcileBMCRootCredentials(ctx, certificate, nico.ForgeAdminRequest{Credentials: credentials}); err != nil {
+		return fmt.Errorf("reconcile NICo DPU BMC credentials through Forge: %w", err)
+	}
+	return nil
+}
+
+func enableSiteExplorerMachineCreation(ctx context.Context, client nico.Client) (err error) {
+	certificate, err := client.CreateClientCertificate(nico.ClientCertificateRequest{})
+	if err != nil {
+		return fmt.Errorf("create NICo Forge-admin client certificate: %w", err)
+	}
+	defer func() {
+		if revokeErr := client.RevokeClientCertificate(certificate); revokeErr != nil {
+			err = errors.Join(err, revokeErr)
+		}
+	}()
+	if err := client.SetSiteExplorerMachineCreation(ctx, certificate, true); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (t Task) pollExpectedMachineCoreLinksWithClient(ctx context.Context, interval time.Duration, result *types.Result, client nico.Client) (err error) {
+	certificate, err := client.CreateClientCertificate(nico.ClientCertificateRequest{})
+	if err != nil {
+		return fmt.Errorf("create NICo Forge-admin client certificate for Expected Machine link observation: %w", err)
+	}
+	defer func() {
+		if revokeErr := client.RevokeClientCertificate(certificate); revokeErr != nil {
+			err = errors.Join(err, revokeErr)
+		}
+	}()
+
+	expected := make([]nico.ExpectedMachineLinkIdentity, 0, len(result.ExpectedMachines))
+	for _, machine := range result.ExpectedMachines {
+		expected = append(expected, nico.ExpectedMachineLinkIdentity{
+			ExpectedMachineID: machine.ID, BMCMACAddress: machine.BMCMACAddress, ChassisSerialNumber: machine.ChassisSerial,
+		})
+	}
+	request := nico.ExpectedMachineLinksRequest{ExpectedMachines: expected}
+	return t.pollExpectedMachineCoreLinks(ctx, interval, result, func(observationCtx context.Context) ([]nico.LinkedExpectedMachine, error) {
+		return client.GetExpectedMachineLinks(observationCtx, certificate, request)
+	})
 }
 
 func expectedMachineSpec(conf types.Config, siteID string, host nico_vm.ManagedHostTopology) nico.ExpectedMachineSpec {

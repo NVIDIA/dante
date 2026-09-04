@@ -5,6 +5,7 @@ package ociregistry
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 
 	"github.com/google/go-containerregistry/pkg/authn"
+	"github.com/nvidia/dante/src/vm/internal/action"
 )
 
 type Credential struct {
@@ -44,7 +46,7 @@ func (s CredentialStore) Load(registry string) (Credential, bool, error) {
 	return credential, ok, nil
 }
 
-func (s CredentialStore) Save(registry string, credential Credential) error {
+func (s CredentialStore) Save(ctx context.Context, registry string, credential Credential) error {
 	contents, err := s.read()
 	if err != nil {
 		return err
@@ -54,10 +56,10 @@ func (s CredentialStore) Save(registry string, credential Credential) error {
 	}
 	contents.Version = 1
 	contents.Registries[registry] = credential
-	return s.write(contents)
+	return action.Do(ctx, "publish registry credentials", func() error { return s.write(contents) })
 }
 
-func (s CredentialStore) Delete(registry string) (bool, error) {
+func (s CredentialStore) Delete(ctx context.Context, registry string) (bool, error) {
 	contents, err := s.read()
 	if err != nil {
 		return false, err
@@ -66,7 +68,7 @@ func (s CredentialStore) Delete(registry string) (bool, error) {
 		return false, nil
 	}
 	delete(contents.Registries, registry)
-	return true, s.write(contents)
+	return true, action.Do(ctx, "publish registry credential removal", func() error { return s.write(contents) })
 }
 
 func (s CredentialStore) read() (credentialFile, error) {
@@ -104,7 +106,7 @@ func (s CredentialStore) write(contents credentialFile) (returnErr error) {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return fmt.Errorf("create registry credential directory: %w", err)
 	}
-	if err := os.Chmod(directory, 0o700); err != nil {
+	if err := os.Chmod(directory, 0o700); err != nil { // #nosec G302 -- directories require execute permission and 0700 is owner-only
 		return fmt.Errorf("secure registry credential directory: %w", err)
 	}
 	data, err := json.MarshalIndent(contents, "", "  ")
@@ -141,7 +143,7 @@ func (s CredentialStore) write(contents credentialFile) (returnErr error) {
 	if err := os.Rename(temporaryPath, s.Path); err != nil {
 		return fmt.Errorf("publish registry credential file: %w", err)
 	}
-	directoryFile, err := os.Open(directory)
+	directoryFile, err := os.Open(directory) // #nosec G304 -- directory is the parent of the configured credential store being durably synchronized
 	if err != nil {
 		return fmt.Errorf("open registry credential directory: %w", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
 	"github.com/nvidia/dante/src/vm/internal/clients/wireguard"
 )
 
@@ -97,12 +98,14 @@ func (c *Client) Configure(ctx context.Context, request wireguard.ConfigureReque
 		return err
 	}
 	fault := c.begin(wireguard.OperationConfigure, request.PairID)
-	if err := fault.at(BeforeEffect); err != nil {
-		return err
-	}
-	request.Segments = append([]wireguard.Segment(nil), request.Segments...)
-	c.runtimes[request.PairID] = Runtime{Request: request, Observation: wireguard.Observation{Runtime: wireguard.RuntimeReady}}
-	return fault.at(AfterEffect)
+	return action.Do(ctx, "configure WireGuard runtime", func() error {
+		if err := fault.at(BeforeEffect); err != nil {
+			return err
+		}
+		request.Segments = append([]wireguard.Segment(nil), request.Segments...)
+		c.runtimes[request.PairID] = Runtime{Request: request, Observation: wireguard.Observation{Runtime: wireguard.RuntimeReady}}
+		return fault.at(AfterEffect)
+	})
 }
 
 func (c *Client) Observe(ctx context.Context, request wireguard.ObserveRequest) (wireguard.Observation, error) {
@@ -129,11 +132,13 @@ func (c *Client) Remove(ctx context.Context, request wireguard.RemoveRequest) er
 		return err
 	}
 	fault := c.begin(wireguard.OperationRemove, request.PairID)
-	if err := fault.at(BeforeEffect); err != nil {
-		return err
-	}
-	delete(c.runtimes, request.PairID)
-	return fault.at(AfterEffect)
+	return action.Do(ctx, "remove WireGuard runtime", func() error {
+		if err := fault.at(BeforeEffect); err != nil {
+			return err
+		}
+		delete(c.runtimes, request.PairID)
+		return fault.at(AfterEffect)
+	})
 }
 
 type selectedFault struct {

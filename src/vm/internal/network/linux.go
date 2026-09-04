@@ -20,6 +20,7 @@ import (
 	"github.com/nvidia/dante/src/vm/internal/identifier"
 	"github.com/nvidia/dante/src/vm/internal/macaddr"
 	"github.com/nvidia/dante/src/vm/internal/state"
+	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
 )
 
 type namespaceRuntime struct {
@@ -34,11 +35,12 @@ type AttachmentService struct {
 type RuntimeServices struct {
 	Attachments *AttachmentService
 	Exports     *ExportRuntime
+	Links       *LinkRuntime
 	Pairs       *PairRuntime
 }
 
-func NewRuntimeServices(store *state.Store) RuntimeServices {
-	client := toolip.NewLive()
+func NewRuntimeServices(store *state.Store, configs ...vmdconfig.VMDConfig) RuntimeServices {
+	client := toolip.NewLive(configs...)
 	return NewRuntimeServicesWithClients(store, client, toolwireguard.NewLive(client))
 }
 
@@ -47,6 +49,7 @@ func NewRuntimeServicesWithClients(store *state.Store, client toolip.Client, wir
 	return RuntimeServices{
 		Attachments: &AttachmentService{namespaceRuntime: runtime},
 		Exports:     &ExportRuntime{namespaceRuntime: runtime},
+		Links:       &LinkRuntime{IP: client},
 		Pairs:       &PairRuntime{namespaceRuntime: runtime, WireGuard: wireguard},
 	}
 }
@@ -120,6 +123,18 @@ func (m *AttachmentService) prepareNIC(ctx context.Context, machine domain.Machi
 
 func (m *AttachmentService) ReleaseNIC(ctx context.Context, nic domain.NICAttachment) error {
 	return m.Release(ctx, domain.NetworkAttachment{NICs: []domain.NICAttachment{nic}})
+}
+
+func (m *AttachmentService) ObserveNIC(ctx context.Context, nic domain.RuntimeNIC) (NICRuntimeObservation, error) {
+	observation, err := m.ipClient().ObserveTap(ctx, nic.NamespacePID, nic.NetworkID, nic.Tap)
+	if err != nil {
+		return NICRuntimeObservation{}, &diagnostic.Error{
+			Code: diagnostic.CodeUnavailable, Summary: "machine TAP interface could not be inspected",
+			Fields: []diagnostic.Field{{Label: "network ID", Value: nic.NetworkID}, {Label: "interface", Value: nic.Tap}, {Label: "namespace PID", Value: strconv.Itoa(nic.NamespacePID)}},
+			Hint:   "inspect the machine network namespace before retrying", Cause: err,
+		}
+	}
+	return NICRuntimeObservation{NamespaceAlive: observation.NamespaceAlive, NamespaceOwned: observation.NamespaceOwned, TapPresent: observation.Present}, nil
 }
 
 func networkPreparationError(machine domain.Machine, stage, network, iface string, cause error) error {
@@ -211,16 +226,24 @@ func tapDescriptorCleanupFailure(nic domain.NICAttachment, cause error) attachme
 	}
 }
 
-func (m *AttachmentService) stopOwnedNamespace(pid int, networkID string) (bool, error) {
-	err := m.ipClient().StopNamespace(pid)
-	if err == nil {
+func (m *AttachmentService) stopOwnedNamespace(ctx context.Context, pid int, networkID string) (bool, error) {
+	observation, err := m.ipClient().ObserveNamespace(pid, networkID)
+	if err != nil {
+		return false, err
+	}
+	if !observation.Alive {
 		return true, nil
 	}
-	observation, observeErr := m.ipClient().ObserveNamespace(pid, networkID)
-	if observeErr != nil {
-		return false, diagnostic.WithRelated(err, observeErr)
+	if !observation.Owned {
+		return false, nil
 	}
-	if !observation.Alive || !observation.Owned {
+	if networkID != "" {
+		if identityErr := m.validateSavedNetworkNamespace(ctx, pid, networkID, observation); identityErr != nil {
+			return false, identityErr
+		}
+	}
+	err = m.ipClient().StopNamespace(ctx, pid)
+	if err == nil || errors.Is(err, syscall.ESRCH) {
 		return true, nil
 	}
 	return false, err
@@ -262,7 +285,7 @@ func (m *AttachmentService) cleanupPrepared(ctx context.Context, nics []domain.N
 	sort.Ints(holderPIDs)
 	for _, pid := range holderPIDs {
 		networkID := holders[pid]
-		stopped, err := m.stopOwnedNamespace(pid, networkID)
+		stopped, err := m.stopOwnedNamespace(ctx, pid, networkID)
 		if !stopped {
 			failures = append(failures, pendingTapFailures[pid]...)
 			failures = append(failures, stopNamespaceCleanupFailure(pid, networkID, err))
@@ -298,6 +321,12 @@ func (m *AttachmentService) Release(ctx context.Context, attachment domain.Netwo
 			}
 			continue
 		}
+		if nic.NamespacePID > 0 && observation.Alive && observation.Owned {
+			if identityErr := m.validateSavedNetworkNamespace(ctx, anchor, nic.NetworkID, observation); identityErr != nil {
+				failures = append(failures, consumerInspectionCleanupFailure(nic.NetworkID, identityErr))
+				continue
+			}
+		}
 		var tapFailure *attachmentCleanupFailure
 		if anchor > 0 && observation.Alive && nic.Tap != "" {
 			if err := m.releaseTap(ctx, anchor, nic.Tap); err != nil {
@@ -326,7 +355,7 @@ func (m *AttachmentService) Release(ctx context.Context, attachment domain.Netwo
 			continue
 		}
 		if anchor > 0 {
-			stopped, stopErr := m.stopOwnedNamespace(anchor, nic.NetworkID)
+			stopped, stopErr := m.stopOwnedNamespace(context.WithoutCancel(ctx), anchor, nic.NetworkID)
 			if !stopped {
 				if tapFailure != nil {
 					failures = append(failures, *tapFailure)
@@ -346,7 +375,7 @@ func (m *AttachmentService) Release(ctx context.Context, attachment domain.Netwo
 			return attachmentCleanupError(failures)
 		}
 		if !retain {
-			stopped, stopErr := m.stopOwnedNamespace(attachment.NamespacePID, "")
+			stopped, stopErr := m.stopOwnedNamespace(context.WithoutCancel(ctx), attachment.NamespacePID, "")
 			if !stopped {
 				failures = append(failures, stopNamespaceCleanupFailure(attachment.NamespacePID, "", stopErr))
 			}
@@ -389,13 +418,16 @@ func (m *AttachmentService) Destroy(ctx context.Context, network domain.Network)
 	if !observation.Alive || !observation.Owned {
 		return nil
 	}
+	if err := validateNetworkProcessIdentity(network, observation); err != nil {
+		return err
+	}
 	if err := m.ipClient().DeleteBridge(ctx, anchor, network.Bridge); err != nil {
 		if isPermissionError(err) {
 			return &HostPrivilegeError{Network: network.Name, Operation: "delete managed bridge", Capability: "CAP_SYS_ADMIN", Err: syscall.EPERM}
 		}
 		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "network runtime cleanup failed", Fields: []diagnostic.Field{{Label: "network", Value: network.Name}, {Label: "stage", Value: "delete bridge"}}, Hint: "inspect the network namespace before retrying", Cause: err}
 	}
-	if err := m.ipClient().StopNamespace(anchor); err != nil {
+	if err := m.ipClient().StopNamespace(ctx, anchor); err != nil {
 		if isPermissionError(err) {
 			return &HostPrivilegeError{Network: network.Name, Operation: "stop managed network namespace", Capability: "CAP_SYS_ADMIN", Err: syscall.EPERM}
 		}
@@ -415,6 +447,20 @@ func (m *namespaceRuntime) networkNamespace(ctx context.Context, network domain.
 			return 0, 0, err
 		}
 		if current.NamespacePID > 0 && observation.Alive && observation.Owned {
+			observedIdentity := domain.ProcessIdentity{PID: current.NamespacePID, StartTime: observation.ProcessStartTime, HostBootID: observation.HostBootID}
+			savedIdentity := domain.ProcessIdentity{PID: current.NamespacePID, StartTime: current.NamespaceProcessStartTime, HostBootID: current.NamespaceHostBootID}
+			if err := validateNetworkProcessIdentity(current, observation); err != nil {
+				return 0, 0, err
+			}
+			if !savedIdentity.Complete() && observedIdentity.Complete() {
+				updated, updateErr := m.Store.CompareAndSwapNetworkNamespacePID(ctx, current.ID, current.NamespacePID, current.NamespacePID, observedIdentity)
+				if updateErr != nil {
+					return 0, 0, updateErr
+				}
+				if !updated {
+					continue
+				}
+			}
 			return current.NamespacePID, 0, nil
 		}
 		if current.NamespacePID > 0 {
@@ -441,15 +487,24 @@ func (m *namespaceRuntime) networkNamespace(ctx context.Context, network domain.
 		if err != nil {
 			return 0, 0, namespaceStartError(err)
 		}
-		claimed, err := m.Store.CompareAndSwapNetworkNamespacePID(ctx, current.ID, 0, holder)
+		started, err := m.ipClient().ObserveNamespace(holder, current.ID)
+		identity := domain.ProcessIdentity{PID: holder, StartTime: started.ProcessStartTime, HostBootID: started.HostBootID}
+		if err != nil || !started.Alive || !started.Owned || !identity.Complete() {
+			cleanupErr := m.ipClient().StopNamespace(context.WithoutCancel(ctx), holder)
+			if err == nil {
+				err = errors.New("started network namespace identity is unavailable")
+			}
+			return 0, 0, diagnostic.WithRelated(err, cleanupErr)
+		}
+		claimed, err := m.Store.CompareAndSwapNetworkNamespacePID(ctx, current.ID, 0, holder, identity)
 		if err != nil {
-			cleanupErr := m.ipClient().StopNamespace(holder)
+			cleanupErr := m.ipClient().StopNamespace(context.WithoutCancel(ctx), holder)
 			return 0, 0, diagnostic.WithRelated(err, cleanupErr)
 		}
 		if claimed {
 			return holder, holder, nil
 		}
-		if err := m.ipClient().StopNamespace(holder); err != nil {
+		if err := m.ipClient().StopNamespace(context.WithoutCancel(ctx), holder); err != nil {
 			return 0, 0, fmt.Errorf("stop superseded network namespace: %w", err)
 		}
 	}
@@ -526,12 +581,68 @@ func (m *namespaceRuntime) networkRuntimeInUse(ctx context.Context, networkID, e
 	return false, nil
 }
 
-func (m *namespaceRuntime) networkAnchorOwned(pid int, networkID string) (bool, error) {
+func (m *namespaceRuntime) networkAnchorOwned(ctx context.Context, pid int, networkID string) (bool, error) {
 	observation, err := m.ipClient().ObserveNamespace(pid, networkID)
 	if err != nil {
 		return false, err
 	}
-	return observation.Owned, nil
+	if !observation.Owned {
+		return false, nil
+	}
+	network, err := m.Store.ResolveNetwork(ctx, networkID)
+	if err != nil {
+		return false, err
+	}
+	if network.NamespacePID != pid {
+		return false, nil
+	}
+	if err := validateNetworkProcessIdentity(network, observation); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (m *namespaceRuntime) validateSavedNetworkNamespace(ctx context.Context, pid int, networkID string, observation toolip.NamespaceObservation) error {
+	network, err := m.Store.ResolveNetwork(ctx, networkID)
+	if err != nil {
+		return err
+	}
+	if network.NamespacePID != pid {
+		return networkProcessIdentityConflict(network, pid, "the saved namespace PID changed before use")
+	}
+	return validateNetworkProcessIdentity(network, observation)
+}
+
+func validateNetworkProcessIdentity(network domain.Network, observation toolip.NamespaceObservation) error {
+	if !observation.Alive || !observation.Owned {
+		return nil
+	}
+	saved := domain.ProcessIdentity{
+		PID: network.NamespacePID, StartTime: network.NamespaceProcessStartTime, HostBootID: network.NamespaceHostBootID,
+	}
+	if !saved.Complete() {
+		return nil
+	}
+	observed := domain.ProcessIdentity{
+		PID: network.NamespacePID, StartTime: observation.ProcessStartTime, HostBootID: observation.HostBootID,
+	}
+	if observed.Complete() && observed == saved {
+		return nil
+	}
+	return networkProcessIdentityConflict(network, network.NamespacePID, "the saved PID was reused by another network anchor")
+}
+
+func networkProcessIdentityConflict(network domain.Network, observedPID int, reason string) error {
+	return &diagnostic.Error{
+		Code: diagnostic.CodeConflict, Summary: "network namespace process identity does not match saved state",
+		Fields: []diagnostic.Field{
+			{Label: "network", Value: network.Name},
+			{Label: "saved PID", Value: strconv.Itoa(network.NamespacePID)},
+			{Label: "observed PID", Value: strconv.Itoa(observedPID)},
+			{Label: "reason", Value: reason},
+		},
+		Hint: "inspect the saved network namespace before retrying",
+	}
 }
 
 func (m *namespaceRuntime) ensureBridge(ctx context.Context, anchor int, network domain.Network) error {
@@ -555,7 +666,7 @@ func namespaceStartError(err error) error {
 		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "a required networking tool is not installed", Fields: []diagnostic.Field{{Label: "required executable", Value: start.Executable}, {Label: "provided by", Value: "util-linux"}}, Hint: "install util-linux and retry", Cause: err}
 	}
 	if start.Policy {
-		return &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "rootless network namespace could not start", Fields: []diagnostic.Field{{Label: "executable", Value: start.Executable}, {Label: "reason", Value: "blocked by host security policy"}}, Hint: "run 'just setup-dev' to authorize the repository-built vm executable", Cause: err}
+		return &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "rootless network namespace could not start", Fields: []diagnostic.Field{{Label: "executable", Value: start.Executable}, {Label: "reason", Value: "blocked by host security policy"}}, Hint: "run 'sudo vm host setup --apply --development --skip-deps' to authorize the vm executable", Cause: err}
 	}
 	code := diagnostic.CodeUnavailable
 	fields := []diagnostic.Field{{Label: "executable", Value: start.Executable}}

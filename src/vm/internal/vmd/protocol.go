@@ -10,23 +10,32 @@ import (
 )
 
 const (
-	protocolVersion    = 2
-	maximumPacketBytes = 1 << 20
-	ChildEnvironment   = "VM_DAEMON_CHILD"
+	protocolVersion              = 6
+	maximumPacketBytes           = 1 << 20
+	ChildEnvironment             = "VM_DAEMON_CHILD"
+	DaemonGenerationEnvironment  = "VM_DAEMON_GENERATION"
+	requestOperationCommand      = ""
+	requestOperationStateList    = "state-list"
+	requestOperationStateDefault = "state-default"
+	requestOperationStateRemove  = "state-remove"
 )
 
 type request struct {
-	Version     int      `json:"version"`
-	Arguments   []string `json:"arguments"`
-	Directory   string   `json:"directory"`
-	Environment []string `json:"environment"`
-	StateDir    string   `json:"state_directory"`
+	Version       int                   `json:"version"`
+	Operation     string                `json:"operation,omitempty"`
+	Target        string                `json:"target,omitempty"`
+	Arguments     []string              `json:"arguments"`
+	Directory     string                `json:"directory"`
+	Environment   []string              `json:"environment"`
+	StateDir      string                `json:"state_directory"`
+	Configuration configurationSnapshot `json:"configuration"`
 }
 
 type response struct {
-	Version  int        `json:"version"`
-	ExitCode int        `json:"exit_code"`
-	Error    *wireError `json:"error,omitempty"`
+	Version  int               `json:"version"`
+	ExitCode int               `json:"exit_code"`
+	Error    *wireError        `json:"error,omitempty"`
+	States   []RegisteredState `json:"states,omitempty"`
 }
 
 type wireError struct {

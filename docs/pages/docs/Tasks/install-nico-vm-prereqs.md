@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
-`install-nico-vm-prereqs` prepares the configured SSH host to run the 12-VM
+`install-nico-vm-prereqs` prepares the configured SSH host to run the scalable
 NICo managed-host lab. It installs the VM runtime and image-build dependencies
 with `apt`, installs Packer from HashiCorp's apt repository, and places the
 `vm` executable at `<working_directory>/bin/vm`. It never writes
@@ -46,7 +46,7 @@ Both device tests must succeed. The task itself reloads `vhost_vsock`, grants
 the selected runtime user access to both devices, installs QEMU user emulation,
 and refreshes the cross-architecture binfmt registrations. Use a generated
 workspace with `--no-vm-lifecycle` when the devices cannot be provided; that
-reduced graph does not validate the 12-VM fleet.
+reduced graph does not validate the managed-host VM fleet.
 
 The SSH user must also be able to perform host changes. With key-only SSH,
 verify passwordless sudo before invoking DANTE:
@@ -92,8 +92,10 @@ KVM result.
 
 The task prints the setup output and requires the exact
 confirmation `User lingering: enabled (<username>)`, then verifies that the
-daemon is active before finishing with `vm doctor`. A failed lingering,
-KVM affinity, daemon, or doctor check fails the task. The DANTE-owned affinity
+daemon is active before finishing with `vm doctor`. Doctor starts and stops a
+real rootless user/network namespace, so an unloaded or ineffective AppArmor
+policy fails before DANTE builds images or launches VMs. A failed lingering,
+KVM affinity, daemon, namespace, or doctor check fails the task. The DANTE-owned affinity
 drop-in and launcher are removed by `uninstall-nico-vm-prereqs` after
 `vm setup --uninstall` removes the managed base unit. If DANTE added the SSH
 user to `kvm`, uninstall also removes that membership; pre-existing membership

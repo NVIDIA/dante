@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
 	"github.com/nvidia/dante/src/vm/internal/subprocess"
 )
 
@@ -38,7 +39,9 @@ func (c *Live) OpenTap(ctx context.Context, namespacePID int, tap string) (tapFi
 		return nil, err
 	}
 	arguments := []string{"--target", strconv.Itoa(namespacePID), "--user", "--preserve-credentials", "--net", "--", executable, "_tap-open", tap, "3"}
-	if _, err := c.commandRunner().Output(ctx, subprocess.Spec{Operation: "open TAP interface", Executable: "nsenter", Arguments: arguments, ExtraFiles: []*os.File{child}}); err != nil {
+	if _, err := action.DoValue(ctx, "open TAP interface", func() ([]byte, error) {
+		return c.commandRunner().Output(ctx, subprocess.Spec{Operation: "open TAP interface", Executable: "nsenter", Arguments: arguments, ExtraFiles: []*os.File{child}})
+	}); err != nil {
 		return nil, fmt.Errorf("open TAP helper: %w", err)
 	}
 	message := make([]byte, 1)
@@ -74,8 +77,8 @@ func SendTapFile(tap string, socketFD int) (returnErr error) {
 	}()
 	request := make([]byte, 40)
 	copy(request[:16], tap)
-	*(*uint16)(unsafe.Pointer(&request[16])) = 0x0002 | 0x1000 // IFF_TAP | IFF_NO_PI
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, file.Fd(), 0x400454ca, uintptr(unsafe.Pointer(&request[0])))
+	*(*uint16)(unsafe.Pointer(&request[16])) = 0x0002 | 0x1000                                                     // #nosec G103 -- audited Linux ifreq layout for IFF_TAP | IFF_NO_PI
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, file.Fd(), 0x400454ca, uintptr(unsafe.Pointer(&request[0]))) // #nosec G103 -- audited TUNSETIFF syscall boundary
 	if errno != 0 {
 		return errno
 	}

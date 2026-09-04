@@ -24,10 +24,22 @@ the DANTE adaptations. The adapted copies in this directory are DANTE source
 files licensed under Apache-2.0, as declared by their SPDX headers and the
 repository's root `LICENSE` file.
 
-The production source for `vm`, `nico-hardware-shim`, and `nico-flint` now
+On 2026-09-04 the BMC path was aligned with the current `vm` implementation.
+`bmc-mock/configurable-dpu-firmware.patch` is the current vmctl downstream
+patch (SHA-256
+`1c7bdc9bcc96640c12c9c82b201e2e2318770cebe47e31332b948c880203b2e6`).
+The builder copies the configured infra-controller checkout into an isolated
+temporary directory and applies that patch with fuzz disabled, leaving the
+operator's source checkout unchanged. The patch makes generated DPU firmware
+inventory configurable and synchronizes persistent Redfish boot order with
+the bounded libvirt backend. The BMC guest runs that backend through the
+vendored `vm-bmc-virsh` adapter and the native VM daemon's vsock protocol.
+The retired `nico-redfish-overlay` is intentionally absent.
+
+The production source for `vm`, `vm-bmc-virsh`, `nico-hardware-shim`, and `nico-flint` now
 lives under DANTE's top-level `src/` tree. `Dockerfile.dante` cross-compiles
 those tools into `/dante/src/nico-vm-tools`; the lifecycle client streams the
-`vm` executable matching the controller/managed-host architecture and the
-arm64 DPU simulation artifacts to the managed host and records their content
-digests. No vm or hardware-shim source checkout is required on the target
-host.
+`vm` executable matching the controller/managed-host architecture, the amd64
+BMC adapter, and the arm64 DPU simulation artifacts to the managed host and
+records their content digests. No vm or hardware-shim source checkout is
+required on the target host.

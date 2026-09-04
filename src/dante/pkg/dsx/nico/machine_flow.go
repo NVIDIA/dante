@@ -255,6 +255,22 @@ func (s *MachineFlowSession) GetMachine(ctx context.Context, id string) (Machine
 	return result, op, err
 }
 
+// ListMachines performs one live Machine collection observation with hardware
+// metadata. Callers own identity matching and bounded polling.
+func (s *MachineFlowSession) ListMachines(ctx context.Context) ([]MachineFlowMachine, LifecycleOperationResult, error) {
+	if s.dryRun {
+		machine := MachineFlowMachine{
+			ID: "dry-run-machine-1", SiteID: "dry-run-site", SerialNumber: "dry-run-chassis-1", Status: "Ready",
+			Updated: time.Now().UTC().Format(time.RFC3339),
+		}
+		return []MachineFlowMachine{machine}, dryRunMachineFlowOperation("list-machines", http.MethodGet, "/v2/org/{org}/nico/machine?includeMetadata=true&pageSize=100", "machine", ""), nil
+	}
+	var result []MachineFlowMachine
+	op, err := s.doJSON(ctx, "list-machines", http.MethodGet, "/machine?includeMetadata=true&pageSize=100", "/v2/org/{org}/nico/machine?includeMetadata=true&pageSize=100", nil, []int{http.StatusOK}, &result)
+	op.ResourceType = "machine"
+	return result, op, err
+}
+
 // PowerMachine submits exactly one live power mutation.
 func (s *MachineFlowSession) PowerMachine(ctx context.Context, id, action string, acknowledgeAttachedInstance bool) (LifecycleOperationResult, error) {
 	id, action = strings.TrimSpace(id), strings.TrimSpace(action)
@@ -412,6 +428,7 @@ func validateMachineFlowOpenAPIContract(req LifecycleRequest) (LifecycleOperatio
 		{http.MethodPost, "/v2/org/{org}/nico/expected-machine"},
 		{http.MethodGet, "/v2/org/{org}/nico/expected-machine/{expectedMachineId}"},
 		{http.MethodDelete, "/v2/org/{org}/nico/expected-machine/{expectedMachineId}"},
+		{http.MethodGet, "/v2/org/{org}/nico/machine"},
 		{http.MethodGet, "/v2/org/{org}/nico/machine/{machineId}"},
 		{http.MethodPatch, "/v2/org/{org}/nico/machine/{machineId}/power"},
 		{http.MethodGet, "/v2/org/{org}/nico/machine/{machineId}/validation/run"},

@@ -11,23 +11,11 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
-	"github.com/nvidia/dante/src/vm/internal/projectconfig"
-	"github.com/nvidia/dante/src/vm/internal/state"
-	"github.com/nvidia/dante/src/vm/internal/vmd"
 	urfavecli "github.com/urfave/cli/v3"
 )
 
 func boolOption(name, usage string, aliases ...string) urfavecli.Flag {
 	return &urfavecli.BoolFlag{Name: name, Aliases: aliases, Usage: usage}
-}
-
-func completionUsesState(arguments []string) bool {
-	for _, argument := range arguments {
-		if argument == "__complete" {
-			return true
-		}
-	}
-	return false
 }
 
 func stringOption(name, value, usage string, aliases ...string) urfavecli.Flag {
@@ -175,34 +163,14 @@ func (c *CLI) harness() *urfavecli.Command {
 					Fields: []diagnostic.Field{{Label: "option", Value: "--state-dir"}, {Label: "expected", Value: "a non-empty path after '--state-dir='"}},
 				}}
 			}
-			if !vmd.UsesDaemon(c.arguments) && !completionUsesState(c.arguments) {
-				return ctx, nil
-			}
-			if stateDir == "" {
-				config, err := projectconfig.Discover("")
-				if err != nil {
-					return ctx, &commandExit{code: 2, cause: err}
-				}
-				stateDir = config.StateDir
-			}
-			if stateDir == "" && c.Store != nil {
-				stateDir = c.Store.Dir()
-			}
-			if stateDir == "" {
-				var err error
-				stateDir, err = state.DefaultDir()
-				if err != nil {
-					return ctx, &commandExit{code: 1, cause: err}
-				}
-			}
-			if err := c.initializeState(stateDir); err != nil {
-				return ctx, &commandExit{code: 1, cause: err}
-			}
+			c.requestedStateDirectory = stateDir
 			return ctx, nil
 		},
-		Action: func(_ context.Context, command *urfavecli.Command) error {
+		Action: c.localAction(func(_ context.Context, command *urfavecli.Command) error {
 			if command.Bool("version") {
-				c.printStdoutf("vm %s\n", version)
+				if code := c.printVersion("text"); code != 0 {
+					return &commandExit{code: code}
+				}
 				return nil
 			}
 			if command.Args().Present() {
@@ -217,7 +185,7 @@ func (c *CLI) harness() *urfavecli.Command {
 				Fields: []diagnostic.Field{{Label: "usage", Value: "vm [--state-dir <path>] <command> [options]"}},
 				Hint:   "run 'vm help' to see available commands",
 			}}
-		},
+		}),
 		OnUsageError: frameworkUsageError,
 		ExitErrHandler: func(context.Context, *urfavecli.Command, error) {
 			// CLI.Run renders commandExit exactly once after the harness returns.

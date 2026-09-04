@@ -22,7 +22,7 @@ type manifestBuild struct {
 
 func ReadManifest(directory string) (Artifact, error) {
 	path := filepath.Join(directory, ManifestName)
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- path is the fixed Packer manifest within the caller-selected build directory
 	if err != nil {
 		return Artifact{}, &ManifestError{Problem: ManifestNotFound, Path: path, Cause: err}
 	}
@@ -60,6 +60,7 @@ func ReadManifest(directory string) (Artifact, error) {
 		Source: path, DiskPath: disk,
 		Format:       value(selected.CustomData, "vm.format", "qcow2"),
 		Architecture: value(selected.CustomData, "vm.arch", "x86_64"),
+		CPUModel:     selected.CustomData["vm.cpu_model"],
 		CPUs:         cpus, MemoryMiB: memory,
 		BootOnceNetwork:   selected.CustomData["vm.boot_once"] == "network",
 		SSHUser:           selected.CustomData["vm.ssh_user"],

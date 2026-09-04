@@ -9,6 +9,7 @@ KUBECTL_BIN=${KUBECTL_BIN:-/snap/microk8s/current/kubectl}
 KUBECONFIG=${KUBECONFIG:-$HOME/.kube/config}
 STATIC_PXE_URL=${NICO_LOCAL_STATIC_PXE_URL:-http://192.168.49.202:8080}
 SNAPSHOT_DIR=${NICO_VM_SNAPSHOT_DIR:-${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}/dante-phases/nico-attachment-snapshot}
+MACHINE_COUNT=${NICO_LOCAL_MACHINE_COUNT:-$(cat "${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}/dante-phases/machine-count" 2>/dev/null || printf '3')}
 VAULT_NAMESPACE=${NICO_LOCAL_VAULT_NAMESPACE:-vault}
 VAULT_POD=${NICO_LOCAL_VAULT_POD:-vault-0}
 VAULT_SNAPSHOT_DIR=$SNAPSHOT_DIR/vault
@@ -117,6 +118,12 @@ if [ -f "$SNAPSHOT_DIR/.complete" ]; then
     restore_vault_path "machines/bmc/site/root" site-bmc || restore_failed=1
     restore_vault_path "machines/all_hosts/site_default/uefi-metadata-items/auth" site-host-uefi || restore_failed=1
     restore_vault_path "machines/all_dpus/site_default/uefi-metadata-items/auth" site-dpu-uefi || restore_failed=1
+    number=1
+    while [ "$number" -le "$MACHINE_COUNT" ]; do
+      mac_address=$(printf '02:00:00:%02x:00:01' "$number")
+      restore_vault_path "machines/bmc/$mac_address/root" "dpu-bmc-$number-root" || restore_failed=1
+      number=$((number + 1))
+    done
   fi
   restore_resource configmap/nico-local-dhcp-relay dhcp-relay-config
   restore_resource configmap/nico-api-site-config-files api-site-config
