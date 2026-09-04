@@ -6,7 +6,8 @@ SPDX-License-Identifier: Apache-2.0
 # Vendored vm source
 
 This production-only source snapshot was imported from NVIDIA's `vmctl`
-development source on 2026-09-04. DANTE rehomes its Go module path under
+`main` branch at commit `e73aaa5a24d86314d2e188a9957c9f50aab6e82a` on
+2026-09-04. DANTE rehomes its Go module path under
 `github.com/nvidia/dante/src/vm`, builds `cmd/vm` for Linux/amd64 and
 Linux/arm64, and stores the matching controller payloads under
 `/dante/src/nico-vm-tools` in the runtime container.
@@ -20,4 +21,4 @@ Apache-2.0 SPDX headers.
 
 Before this provenance file and the DANTE module-path adaptation were added,
 the SHA-256 of the sorted `sha256sum` manifest for the vendored tree was
-`9f931e760ce67e7fc373f74b5d5f26bf822ca148f3fbe42b83587daa96c568ff`.
+`e7837237b138ce048081e871cdad65c8ef7d54f1811a3f0b3ee54ef4fffb9749`.
