@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
 	toolip "github.com/nvidia/dante/src/vm/internal/clients/ip"
 )
 
@@ -42,14 +43,25 @@ type Namespace struct {
 }
 
 type Client struct {
-	mu         sync.Mutex
-	now        time.Time
-	nextPID    int
-	actions    []toolip.Action
-	namespaces map[int]Namespace
-	exports    map[string]exportState
-	faults     []Fault
-	calls      map[toolip.Operation]int
+	mu             sync.Mutex
+	now            time.Time
+	nextPID        int
+	actions        []toolip.Action
+	namespaces     map[int]Namespace
+	exports        map[string]exportState
+	hostInterfaces map[string]HostInterface
+	hostLinks      map[string]toolip.HostNetworkLink
+	faults         []Fault
+	calls          map[toolip.Operation]int
+}
+
+type HostInterface struct {
+	Name   string
+	Kind   string
+	MTU    int
+	Up     bool
+	HasL3  bool
+	Master string
 }
 
 type exportState struct {
@@ -64,12 +76,32 @@ var _ toolip.Client = (*Client)(nil)
 
 func New() *Client {
 	return &Client{
-		now:        time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC),
-		nextPID:    4242,
-		namespaces: make(map[int]Namespace),
-		exports:    make(map[string]exportState),
-		calls:      make(map[toolip.Operation]int),
+		now:            time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC),
+		nextPID:        4242,
+		namespaces:     make(map[int]Namespace),
+		exports:        make(map[string]exportState),
+		hostInterfaces: make(map[string]HostInterface),
+		hostLinks:      make(map[string]toolip.HostNetworkLink),
+		calls:          make(map[toolip.Operation]int),
 	}
+}
+
+func (c *Client) AddHostInterface(iface HostInterface) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if iface.Kind == "" {
+		iface.Kind = "veth"
+	}
+	if iface.MTU == 0 {
+		iface.MTU = 1500
+	}
+	c.hostInterfaces[iface.Name] = iface
+}
+
+func (c *Client) HostInterfaces() map[string]HostInterface {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return cloneMap(c.hostInterfaces)
 }
 
 func (c *Client) SetNextPID(pid int) {
@@ -145,37 +177,41 @@ func (c *Client) StartNamespace(ctx context.Context, owner string) (int, error) 
 		return 0, err
 	}
 	fault := c.begin(toolip.OperationStartNamespace, 0, owner, "")
-	if err := fault.at(BeforeEffect); err != nil {
-		return 0, err
-	}
-	pid := c.nextPID
-	for {
-		if _, exists := c.namespaces[pid]; !exists {
-			break
+	return action.DoValue(ctx, toolip.DescribeOperation(toolip.OperationStartNamespace), func() (int, error) {
+		if err := fault.at(BeforeEffect); err != nil {
+			return 0, err
 		}
-		pid++
-	}
-	c.nextPID = pid + 1
-	c.namespaces[pid] = newNamespace(pid, owner)
-	if err := fault.at(AfterEffect); err != nil {
-		return 0, err
-	}
-	return pid, nil
+		pid := c.nextPID
+		for {
+			if _, exists := c.namespaces[pid]; !exists {
+				break
+			}
+			pid++
+		}
+		c.nextPID = pid + 1
+		c.namespaces[pid] = newNamespace(pid, owner)
+		if err := fault.at(AfterEffect); err != nil {
+			return 0, err
+		}
+		return pid, nil
+	})
 }
 
-func (c *Client) StopNamespace(pid int) error {
+func (c *Client) StopNamespace(ctx context.Context, pid int) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	fault := c.begin(toolip.OperationStopNamespace, pid, "", "")
 	if err := fault.at(BeforeEffect); err != nil {
 		return err
 	}
-	namespace, ok := c.namespaces[pid]
-	if ok {
-		namespace.Alive = false
-		c.namespaces[pid] = namespace
-	}
-	return fault.at(AfterEffect)
+	return action.Do(ctx, "stop network namespace anchor", func() error {
+		namespace, ok := c.namespaces[pid]
+		if ok {
+			namespace.Alive = false
+			c.namespaces[pid] = namespace
+		}
+		return fault.at(AfterEffect)
+	})
 }
 
 func (c *Client) ObserveNamespace(pid int, owner string) (toolip.NamespaceObservation, error) {
@@ -187,7 +223,10 @@ func (c *Client) ObserveNamespace(pid int, owner string) (toolip.NamespaceObserv
 	}
 	namespace, ok := c.namespaces[pid]
 	alive := ok && namespace.Alive
-	observation := toolip.NamespaceObservation{Alive: alive, Owned: alive && (owner == "" || namespace.Owner == owner)}
+	observation := toolip.NamespaceObservation{
+		Alive: alive, Owned: alive && (owner == "" || namespace.Owner == owner),
+		ProcessStartTime: uint64(pid), HostBootID: "dry-run-host-boot", // #nosec G115 -- dry-run namespace PIDs are generated as non-negative values
+	}
 	return observation, fault.at(AfterEffect)
 }
 
@@ -215,6 +254,24 @@ func (c *Client) DeleteTap(ctx context.Context, pid int, name string) error {
 	})
 }
 
+func (c *Client) ObserveTap(ctx context.Context, pid int, owner, name string) (toolip.TapObservation, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return toolip.TapObservation{}, err
+	}
+	fault := c.begin(toolip.OperationObserveTap, pid, owner, name)
+	if err := fault.at(BeforeEffect); err != nil {
+		return toolip.TapObservation{}, err
+	}
+	namespace, ok := c.namespaces[pid]
+	alive := ok && namespace.Alive
+	owned := alive && (owner == "" || namespace.Owner == owner)
+	_, present := namespace.Taps[name]
+	observation := toolip.TapObservation{NamespaceAlive: alive, NamespaceOwned: owned, Present: owned && present}
+	return observation, fault.at(AfterEffect)
+}
+
 func (c *Client) changeLink(ctx context.Context, operation toolip.Operation, pid int, link string, effect func(*Namespace)) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -222,16 +279,18 @@ func (c *Client) changeLink(ctx context.Context, operation toolip.Operation, pid
 		return err
 	}
 	fault := c.begin(operation, pid, "", link)
-	if err := fault.at(BeforeEffect); err != nil {
-		return err
-	}
-	namespace, ok := c.namespaces[pid]
-	if !ok || !namespace.Alive {
-		return fmt.Errorf("network namespace %d is absent", pid)
-	}
-	effect(&namespace)
-	c.namespaces[pid] = namespace
-	return fault.at(AfterEffect)
+	return action.Do(ctx, toolip.DescribeOperation(operation), func() error {
+		if err := fault.at(BeforeEffect); err != nil {
+			return err
+		}
+		namespace, ok := c.namespaces[pid]
+		if !ok || !namespace.Alive {
+			return fmt.Errorf("network namespace %d is absent", pid)
+		}
+		effect(&namespace)
+		c.namespaces[pid] = namespace
+		return fault.at(AfterEffect)
+	})
 }
 
 func (c *Client) OpenTap(ctx context.Context, pid int, name string) (*os.File, error) {
@@ -241,21 +300,21 @@ func (c *Client) OpenTap(ctx context.Context, pid int, name string) (*os.File, e
 		return nil, err
 	}
 	fault := c.begin(toolip.OperationOpenTap, pid, "", name)
-	if err := fault.at(BeforeEffect); err != nil {
-		c.mu.Unlock()
-		return nil, err
-	}
 	namespace, ok := c.namespaces[pid]
 	_, tapExists := namespace.Taps[name]
-	after := fault.at(AfterEffect)
 	c.mu.Unlock()
-	if !ok || !namespace.Alive || !tapExists {
-		return nil, fmt.Errorf("TAP %s is absent from network namespace %d", name, pid)
-	}
-	if after != nil {
-		return nil, after
-	}
-	return os.Open(os.DevNull)
+	return action.DoValue(ctx, toolip.DescribeOperation(toolip.OperationOpenTap), func() (*os.File, error) {
+		if err := fault.at(BeforeEffect); err != nil {
+			return nil, err
+		}
+		if !ok || !namespace.Alive || !tapExists {
+			return nil, fmt.Errorf("TAP %s is absent from network namespace %d", name, pid)
+		}
+		if after := fault.at(AfterEffect); after != nil {
+			return nil, after
+		}
+		return os.Open(os.DevNull)
+	})
 }
 
 func (c *Client) ObserveExport(ctx context.Context, pid int, export toolip.Export) (toolip.ExportObservation, error) {
@@ -270,9 +329,10 @@ func (c *Client) ObserveExport(ctx context.Context, pid int, export toolip.Expor
 	}
 	current, exists := c.exports[export.HostInterface]
 	state := toolip.ExportAbsent
+	owned := false
 	if exists {
 		switch {
-		case !current.identityValid || current.spec != export:
+		case current.spec != export:
 			state = toolip.ExportConflict
 		case current.hostPresent && current.peerPresent:
 			state = toolip.ExportPresent
@@ -281,8 +341,9 @@ func (c *Client) ObserveExport(ctx context.Context, pid int, export toolip.Expor
 		case current.hostPresent && !current.peerPresent:
 			state = toolip.ExportPartial
 		}
+		owned = current.spec == export
 	}
-	return toolip.ExportObservation{State: state}, fault.at(AfterEffect)
+	return toolip.ExportObservation{State: state, Owned: owned}, fault.at(AfterEffect)
 }
 
 func (c *Client) PublishExport(ctx context.Context, pid int, export toolip.Export) error {
@@ -302,7 +363,52 @@ func (c *Client) PublishExport(ctx context.Context, pid int, export toolip.Expor
 	if _, ok := namespace.Bridges[export.Bridge]; !ok {
 		return fmt.Errorf("bridge %s is absent from network namespace %d", export.Bridge, pid)
 	}
-	c.exports[export.HostInterface] = exportState{spec: export, namespacePID: pid, hostPresent: true, peerPresent: true, identityValid: true}
+	apply := func(description string, effect func(*exportState)) error {
+		return action.Do(ctx, description, func() error {
+			current := c.exports[export.HostInterface]
+			effect(&current)
+			c.exports[export.HostInterface] = current
+			return nil
+		})
+	}
+	rollback := func() error {
+		return action.Do(context.WithoutCancel(ctx), toolip.DescribeExportRollback, func() error {
+			delete(c.exports, export.HostInterface)
+			return nil
+		})
+	}
+	created := false
+	if err := apply(toolip.DescribeExportCreateVeth, func(current *exportState) {
+		*current = exportState{spec: export, namespacePID: pid, hostPresent: true}
+		created = true
+	}); err != nil {
+		if created {
+			return errors.Join(err, rollback())
+		}
+		return err
+	}
+	steps := []struct {
+		id     string
+		effect func(*exportState)
+	}{
+		{id: toolip.DescribeExportEnterNamespace, effect: func(*exportState) {}},
+		{id: toolip.DescribeExportIdentifyHost, effect: func(*exportState) {}},
+		{id: toolip.DescribeExportMovePeer, effect: func(current *exportState) { current.peerPresent = true }},
+		{id: toolip.DescribeExportIdentifyPeer, effect: func(current *exportState) { current.identityValid = true }},
+		{id: toolip.DescribeExportAttachPeer, effect: func(*exportState) {}},
+		{id: toolip.DescribeExportEnableHost, effect: func(*exportState) {}},
+		{id: toolip.DescribeExportLeaveNamespace, effect: func(*exportState) {}},
+	}
+	for _, step := range steps {
+		if err := apply(step.id, step.effect); err != nil {
+			if step.id == toolip.DescribeExportLeaveNamespace {
+				if retryErr := apply(step.id, step.effect); retryErr != nil && !errors.Is(err, retryErr) {
+					err = errors.Join(err, retryErr)
+				}
+			}
+			return errors.Join(err, rollback())
+		}
+	}
 	return fault.at(AfterEffect)
 }
 
@@ -314,11 +420,123 @@ func (c *Client) HideExport(ctx context.Context, hostInterface string) error {
 	}
 	current := c.exports[hostInterface]
 	fault := c.begin(toolip.OperationHideExport, current.namespacePID, "", hostInterface)
+	return action.Do(ctx, toolip.DescribeOperation(toolip.OperationHideExport), func() error {
+		if err := fault.at(BeforeEffect); err != nil {
+			return err
+		}
+		delete(c.exports, hostInterface)
+		return fault.at(AfterEffect)
+	})
+}
+
+func (c *Client) ObserveHostNetworkLink(ctx context.Context, link toolip.HostNetworkLink) (toolip.HostNetworkLinkObservation, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return toolip.HostNetworkLinkObservation{}, err
+	}
+	fault := c.begin(toolip.OperationObserveHostNetworkLink, 0, "", link.Bridge)
 	if err := fault.at(BeforeEffect); err != nil {
+		return toolip.HostNetworkLinkObservation{}, err
+	}
+	observed := c.observeHostNetworkLinkLocked(link)
+	return observed, fault.at(AfterEffect)
+}
+
+func (c *Client) observeHostNetworkLinkLocked(link toolip.HostNetworkLink) toolip.HostNetworkLinkObservation {
+	observed := toolip.HostNetworkLinkObservation{}
+	target, targetExists := c.hostInterfaces[link.ExternalInterface]
+	if targetExists {
+		observed.ExternalPresent = true
+		observed.ExternalMaster = target.Master
+	}
+	export, exportExists := c.exports[link.ExportInterface]
+	exportExists = exportExists && export.hostPresent
+	if exportExists {
+		observed.ExportPresent = true
+	}
+	current, bridgeExists := c.hostLinks[link.Bridge]
+	if bridgeExists {
+		observed.BridgePresent = true
+		observed.BridgeOwned = current.Alias == link.Alias
+		if current.ExportInterface == link.ExportInterface && exportExists {
+			observed.ExportMaster = link.Bridge
+		}
+	}
+	switch {
+	case !targetExists:
+		observed.State, observed.Detail = toolip.HostNetworkLinkTargetMissing, "external interface is absent"
+	case target.Kind != "veth" && target.Kind != "physical":
+		observed.State, observed.Detail = toolip.HostNetworkLinkConflict, "external interface is not an Ethernet endpoint"
+	case target.MTU != link.MTU:
+		observed.State, observed.Detail = toolip.HostNetworkLinkConflict, fmt.Sprintf("external interface MTU is %d; expected %d", target.MTU, link.MTU)
+	case !target.Up:
+		observed.State, observed.Detail = toolip.HostNetworkLinkConflict, "external interface is down"
+	case target.HasL3:
+		observed.State, observed.Detail = toolip.HostNetworkLinkConflict, "external interface has an address or route"
+	case target.Master != "" && target.Master != link.Bridge:
+		observed.State, observed.Detail = toolip.HostNetworkLinkConflict, fmt.Sprintf("external interface is attached to master %s", target.Master)
+	case !exportExists:
+		observed.State, observed.Detail = toolip.HostNetworkLinkPartial, "network export interface is absent"
+	case export.spec.Alias != link.ExportAlias || export.spec.MTU != link.MTU:
+		observed.State, observed.Detail = toolip.HostNetworkLinkConflict, "network export identity does not match"
+	case bridgeExists && current != link:
+		observed.State, observed.Detail = toolip.HostNetworkLinkConflict, "bridge ownership or configuration does not match"
+	case bridgeExists && target.Master == link.Bridge:
+		observed.State = toolip.HostNetworkLinkReady
+	case !bridgeExists && target.Master == "":
+		observed.State = toolip.HostNetworkLinkAbsent
+	default:
+		observed.State, observed.Detail = toolip.HostNetworkLinkPartial, "owned bridge membership is incomplete"
+	}
+	return observed
+}
+
+func (c *Client) EnsureHostNetworkLink(ctx context.Context, link toolip.HostNetworkLink) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	delete(c.exports, hostInterface)
-	return fault.at(AfterEffect)
+	fault := c.begin(toolip.OperationEnsureHostNetworkLink, 0, "", link.Bridge)
+	return action.Do(ctx, toolip.DescribeOperation(toolip.OperationEnsureHostNetworkLink), func() error {
+		if err := fault.at(BeforeEffect); err != nil {
+			return err
+		}
+		observed := c.observeHostNetworkLinkLocked(link)
+		if observed.State == toolip.HostNetworkLinkTargetMissing || observed.State == toolip.HostNetworkLinkConflict {
+			return &toolip.HostNetworkLinkConflictError{Link: link.Bridge, Detail: observed.Detail}
+		}
+		c.hostLinks[link.Bridge] = link
+		target := c.hostInterfaces[link.ExternalInterface]
+		target.Master = link.Bridge
+		c.hostInterfaces[link.ExternalInterface] = target
+		return fault.at(AfterEffect)
+	})
+}
+
+func (c *Client) RemoveHostNetworkLink(ctx context.Context, link toolip.HostNetworkLink) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	fault := c.begin(toolip.OperationRemoveHostNetworkLink, 0, "", link.Bridge)
+	return action.Do(ctx, toolip.DescribeOperation(toolip.OperationRemoveHostNetworkLink), func() error {
+		if err := fault.at(BeforeEffect); err != nil {
+			return err
+		}
+		current, exists := c.hostLinks[link.Bridge]
+		if exists && current.Alias != link.Alias {
+			return &toolip.HostNetworkLinkConflictError{Link: link.Bridge, Detail: "bridge ownership does not match"}
+		}
+		if target, ok := c.hostInterfaces[link.ExternalInterface]; ok && target.Master == link.Bridge {
+			target.Master = ""
+			c.hostInterfaces[link.ExternalInterface] = target
+		}
+		delete(c.hostLinks, link.Bridge)
+		return fault.at(AfterEffect)
+	})
 }
 
 func (c *Client) EnsureWireGuardLink(ctx context.Context, pid int, link toolip.WireGuardLink) error {

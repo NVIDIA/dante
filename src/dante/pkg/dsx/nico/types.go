@@ -5,6 +5,106 @@
 // validating NVIDIA Infrastructure Controller components.
 package nico
 
+import "time"
+
+// ClientCertificateRequest describes a short-lived certificate issued by the
+// NICo prerequisite Vault for direct administrative API calls.
+type ClientCertificateRequest struct {
+	CommonName           string
+	TTL                  time.Duration
+	TokenSecretName      string
+	TokenSecretNamespace string
+	VaultNamespace       string
+	VaultPod             string
+	PKIMount             string
+	Role                 string
+}
+
+// ClientCertificate holds an ephemeral client identity in memory. Its key and
+// certificate material are deliberately private so callers cannot serialize
+// them into task results or logs.
+type ClientCertificate struct {
+	certificatePEM []byte
+	privateKeyPEM  []byte
+	issuingCAPEM   []byte
+	serialNumber   string
+	request        ClientCertificateRequest
+	dryRun         bool
+}
+
+// BMCRootCredential is one Forge root-BMC credential keyed by MAC address.
+type BMCRootCredential struct {
+	MACAddress string
+	Username   string
+	Password   string
+}
+
+// ForgeAdminRequest describes direct access to NICo Core's Forge service.
+type ForgeAdminRequest struct {
+	Namespace   string
+	ServiceName string
+	ServicePort int
+	ServerName  string
+	Credentials []BMCRootCredential
+}
+
+// ExpectedMachineLinkIdentity identifies one Expected Machine that a caller
+// wants to observe in NICo Core's Site Explorer linkage table.
+type ExpectedMachineLinkIdentity struct {
+	ExpectedMachineID   string
+	BMCMACAddress       string
+	ChassisSerialNumber string
+}
+
+// ExpectedMachineLinksRequest describes a read-only Forge linkage
+// observation. The identities scope the returned records and make dry-run
+// observations deterministic.
+type ExpectedMachineLinksRequest struct {
+	Namespace        string
+	ServiceName      string
+	ServicePort      int
+	ServerName       string
+	ExpectedMachines []ExpectedMachineLinkIdentity
+}
+
+// LinkedExpectedMachine is the secret-free portion of NICo Core's linkage
+// between an Expected Machine and its current Machine candidate.
+type LinkedExpectedMachine struct {
+	ExpectedMachineID       string `yaml:"expected_machine_id" json:"expected_machine_id"`
+	MachineID               string `yaml:"machine_id" json:"machine_id"`
+	BMCMACAddress           string `yaml:"bmc_mac_address" json:"bmc_mac_address"`
+	ChassisSerialNumber     string `yaml:"chassis_serial_number" json:"chassis_serial_number"`
+	MachineInterfaceID      string `yaml:"machine_interface_id" json:"machine_interface_id"`
+	ExploredEndpointAddress string `yaml:"explored_endpoint_address" json:"explored_endpoint_address"`
+}
+
+// DPUMachineDiscovery is the hardware identity submitted for one DPU through
+// Forge's direct discovery API.
+type DPUMachineDiscovery struct {
+	MachineInterfaceID string
+	ProductSerial      string
+	BoardSerial        string
+	ChassisSerial      string
+	FactoryMACAddress  string
+}
+
+// DPUMachineDiscoveryRequest describes direct DPU Machine creation through
+// Forge. It uses the same service defaults as ForgeAdminRequest.
+type DPUMachineDiscoveryRequest struct {
+	Namespace   string
+	ServiceName string
+	ServicePort int
+	ServerName  string
+	Machines    []DPUMachineDiscovery
+}
+
+// DPUMachineDiscoveryResult identifies the Machine and interface returned by
+// Forge without retaining the issued Machine certificate.
+type DPUMachineDiscoveryResult struct {
+	MachineInterfaceID string `yaml:"machine_interface_id" json:"machine_interface_id"`
+	MachineID          string `yaml:"machine_id" json:"machine_id"`
+}
+
 // ConfigPaths contains the site-specific files consumed by the NICo tasks.
 type ConfigPaths struct {
 	Prerequisites string `yaml:"prerequisites"`
@@ -325,4 +425,140 @@ type LifecycleResult struct {
 	MachineCount    int                        `yaml:"machine_count" json:"machine_count"`
 	Operations      []LifecycleOperationResult `yaml:"operations" json:"operations"`
 	Skipped         []LifecycleSkip            `yaml:"skipped,omitempty" json:"skipped,omitempty"`
+}
+
+// MachineFlowRequest configures an authenticated NICo machine-flow API session.
+type MachineFlowRequest struct {
+	BaseURL         string
+	TokenURL        string
+	ClientID        string
+	ClientSecret    string
+	Organization    string
+	OpenAPISpec     []byte
+	OpenAPISource   string
+	OpenAPIRevision string
+}
+
+// MachineFlowSite is the stable site identity required by site-scoped APIs.
+type MachineFlowSite struct {
+	ID   string `json:"id" yaml:"id"`
+	Name string `json:"name" yaml:"name"`
+}
+
+// ExpectedMachineSpec contains the identity NICo uses to anticipate discovery.
+type ExpectedMachineSpec struct {
+	Name                     string            `json:"name"`
+	SiteID                   string            `json:"siteId"`
+	BMCMACAddress            string            `json:"bmcMacAddress"`
+	DefaultBMCUsername       string            `json:"defaultBmcUsername"`
+	DefaultBMCPassword       string            `json:"defaultBmcPassword"`
+	ChassisSerialNumber      string            `json:"chassisSerialNumber"`
+	FallbackDPUSerialNumbers []string          `json:"fallbackDPUSerialNumbers"`
+	Description              string            `json:"description,omitempty"`
+	IsDPFEnabled             bool              `json:"isDpfEnabled"`
+	HostLifecycleProfile     map[string]any    `json:"hostLifecycleProfile,omitempty"`
+	Labels                   map[string]string `json:"labels,omitempty"`
+}
+
+// ExpectedMachine is the secret-free portion of a NICo Expected Machine.
+type ExpectedMachine struct {
+	ID                       string            `json:"id" yaml:"id"`
+	Name                     string            `json:"name" yaml:"name"`
+	SiteID                   string            `json:"siteId" yaml:"site_id"`
+	BMCMACAddress            string            `json:"bmcMacAddress" yaml:"bmc_mac_address"`
+	ChassisSerialNumber      string            `json:"chassisSerialNumber" yaml:"chassis_serial_number"`
+	FallbackDPUSerialNumbers []string          `json:"fallbackDPUSerialNumbers" yaml:"fallback_dpu_serial_numbers"`
+	MachineID                string            `json:"machineId" yaml:"machine_id"`
+	Labels                   map[string]string `json:"labels" yaml:"labels"`
+}
+
+// MachineFlowMachine is the stable subset of a live NICo Machine response.
+type MachineFlowMachine struct {
+	ID            string                 `json:"id" yaml:"id"`
+	SiteID        string                 `json:"siteId" yaml:"site_id"`
+	SerialNumber  string                 `json:"serialNumber" yaml:"serial_number"`
+	Metadata      MachineFlowMetadata    `json:"metadata" yaml:"metadata"`
+	Status        string                 `json:"status" yaml:"status"`
+	Updated       string                 `json:"updated" yaml:"updated"`
+	StatusHistory []MachineStatusHistory `json:"statusHistory" yaml:"status_history"`
+}
+
+// MachineFlowMetadata is the hardware identity exposed by a Machine detail or
+// collection response when includeMetadata is requested.
+type MachineFlowMetadata struct {
+	DMIData MachineFlowDMIData `json:"dmiData" yaml:"dmi_data"`
+	BMCInfo MachineFlowBMCInfo `json:"bmcInfo" yaml:"bmc_info"`
+}
+
+// MachineFlowDMIData contains the serial identities used to match discovered
+// Machines when an Expected Machine association has not reached REST yet.
+type MachineFlowDMIData struct {
+	ProductSerial string `json:"productSerial" yaml:"product_serial"`
+	ChassisSerial string `json:"chassisSerial" yaml:"chassis_serial"`
+}
+
+// MachineFlowBMCInfo contains the BMC identity used as an independent Machine
+// association match.
+type MachineFlowBMCInfo struct {
+	MACAddress string `json:"mac" yaml:"mac_address"`
+}
+
+// MachineStatusHistory records one NICo Machine state observation.
+type MachineStatusHistory struct {
+	Status  string `json:"status" yaml:"status"`
+	Message string `json:"message" yaml:"message"`
+	Created string `json:"created" yaml:"created"`
+	Updated string `json:"updated" yaml:"updated"`
+}
+
+// MachineValidationStatus is the progress summary of one validation run.
+type MachineValidationStatus struct {
+	State     string `json:"state" yaml:"state"`
+	Total     int    `json:"total" yaml:"total"`
+	Completed int    `json:"completed" yaml:"completed"`
+}
+
+// MachineValidationRun is an asynchronous validation launched against one Machine.
+type MachineValidationRun struct {
+	ValidationID           string                  `json:"validationID" yaml:"validation_id"`
+	MachineID              string                  `json:"machineID" yaml:"machine_id"`
+	Name                   string                  `json:"name" yaml:"name"`
+	Context                string                  `json:"context" yaml:"context"`
+	StartTime              string                  `json:"startTime" yaml:"start_time"`
+	EndTime                *string                 `json:"endTime" yaml:"end_time"`
+	Status                 MachineValidationStatus `json:"status" yaml:"status"`
+	DurationToCompleteSecs int                     `json:"durationToCompleteSecs" yaml:"duration_to_complete_seconds"`
+}
+
+// MachineFlowTask is the state returned by NICo's asynchronous Task API.
+type MachineFlowTask struct {
+	ID          string `json:"id" yaml:"id"`
+	Status      string `json:"status" yaml:"status"`
+	Description string `json:"description" yaml:"description"`
+	Message     string `json:"message" yaml:"message"`
+}
+
+// MachineFlowTaskRun is the state returned by NICo's phased Task Run API.
+type MachineFlowTaskRun struct {
+	ID            string  `json:"id" yaml:"id"`
+	Name          string  `json:"name" yaml:"name"`
+	OperationType string  `json:"operationType" yaml:"operation_type"`
+	OperationCode string  `json:"operationCode" yaml:"operation_code"`
+	Status        string  `json:"status" yaml:"status"`
+	StatusReason  string  `json:"statusReason" yaml:"status_reason"`
+	StatusMessage string  `json:"statusMessage" yaml:"status_message"`
+	TotalPhases   int     `json:"totalPhases" yaml:"total_phases"`
+	Created       string  `json:"created" yaml:"created"`
+	Updated       string  `json:"updated" yaml:"updated"`
+	Started       *string `json:"started" yaml:"started"`
+	Finished      *string `json:"finished" yaml:"finished"`
+}
+
+// MachineFlowTransition records a deduplicated state observed by task polling.
+type MachineFlowTransition struct {
+	ResourceType string    `json:"resource_type" yaml:"resource_type"`
+	ResourceID   string    `json:"resource_id" yaml:"resource_id"`
+	State        string    `json:"state" yaml:"state"`
+	Message      string    `json:"message,omitempty" yaml:"message,omitempty"`
+	ObservedAt   time.Time `json:"observed_at" yaml:"observed_at"`
 }

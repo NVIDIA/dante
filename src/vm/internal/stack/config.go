@@ -5,6 +5,7 @@ package stack
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -12,54 +13,177 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/acceleration"
 	"github.com/nvidia/dante/src/vm/internal/architecture"
 	vmbuild "github.com/nvidia/dante/src/vm/internal/build"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 	"github.com/nvidia/dante/src/vm/internal/guestenv"
+	vmimage "github.com/nvidia/dante/src/vm/internal/image"
 	vmprobe "github.com/nvidia/dante/src/vm/internal/probe"
 	"gopkg.in/yaml.v3"
 )
 
 type Config struct {
-	Name     string                   `yaml:"name,omitempty"`
-	Images   map[string]ImageConfig   `yaml:"images,omitempty"`
-	Networks map[string]NetworkConfig `yaml:"networks,omitempty"`
-	VMs      map[string]VMConfig      `yaml:"vms,omitempty"`
-	Source   string                   `yaml:"-"`
+	Version      string                   `yaml:"version"`
+	Name         string                   `yaml:"name,omitempty"`
+	Images       map[string]ImageConfig   `yaml:"images,omitempty"`
+	Networks     map[string]NetworkConfig `yaml:"networks,omitempty"`
+	VMs          map[string]VMConfig      `yaml:"vms,omitempty"`
+	Source       string                   `yaml:"-"`
+	SourceDigest string                   `yaml:"-"`
 }
+
+const (
+	FormatVersion   = "0.1"
+	FormatVersionV2 = "0.2"
+	FormatVersionV3 = "0.3"
+)
 
 type ImageConfig struct {
 	Build string `yaml:"build"`
 }
 
-type NetworkConfig struct {
-	Name     string `yaml:"name,omitempty"`
-	MTU      int    `yaml:"mtu,omitempty"`
-	External bool   `yaml:"external,omitempty"`
+type VMImageBuildConfig struct {
+	Path string            `yaml:"path"`
+	Args map[string]string `yaml:"args,omitempty"`
 }
 
+type vmImageObject struct {
+	Tag   string              `yaml:"tag,omitempty"`
+	Build *VMImageBuildConfig `yaml:"build"`
+}
+
+type ImageBuildDefinition struct {
+	Tag       string
+	Path      string
+	Arguments map[string]string
+}
+
+var yamlLine = regexp.MustCompile(`\bline ([0-9]+)\b`)
+
+type NetworkConfig struct {
+	Name     string             `yaml:"name,omitempty"`
+	MTU      int                `yaml:"mtu,omitempty"`
+	External bool               `yaml:"external,omitempty"`
+	Link     *NetworkLinkConfig `yaml:"link,omitempty"`
+}
+
+type NetworkLinkConfig struct {
+	Interface string `yaml:"interface"`
+}
+
+// VMConfig describes a VM declared by a stack. Its stackdiff tags record the
+// effect that changing each normalized field has on an existing guest: none is
+// orchestration-only, reconcile has field-specific behavior, restart preserves
+// the machine but recycles an active guest, and recreate requires stack teardown.
 type VMConfig struct {
-	Image        string                  `yaml:"image,omitempty"`
-	Arch         string                  `yaml:"arch,omitempty"`
-	SMBIOS       *SMBIOSConfig           `yaml:"smbios,omitempty"`
-	NICModel     string                  `yaml:"nic_model,omitempty"`
-	Firmware     string                  `yaml:"firmware,omitempty"`
-	CPUs         int                     `yaml:"cpus,omitempty"`
-	MemoryMiB    int                     `yaml:"memory_mib,omitempty"`
-	MaxNICSlots  *int                    `yaml:"max_nic_slots,omitempty"`
-	NICs         []NICConfig             `yaml:"nics,omitempty"`
-	AllowEgress  bool                    `yaml:"allow_egress,omitempty"`
-	Publish      []PortPublicationConfig `yaml:"publish,omitempty"`
-	Env          map[string]EnvValue     `yaml:"env,omitempty"`
-	WaitReady    bool                    `yaml:"wait_ready,omitempty"`
-	ReadyTimeout string                  `yaml:"ready_timeout,omitempty"`
-	Probes       *ProbeConfig            `yaml:"probes,omitempty"`
-	DependsOn    []string                `yaml:"depends_on,omitempty"`
-	PowerTarget  string                  `yaml:"power_target,omitempty"`
+	Image        string                  `yaml:"-" stackdiff:"recreate"`
+	ImageBuild   *VMImageBuildConfig     `yaml:"-" stackdiff:"recreate"`
+	imageObject  bool                    `yaml:"-"`
+	imageTagSet  bool                    `yaml:"-"`
+	Arch         string                  `yaml:"arch,omitempty" stackdiff:"recreate"`
+	Accelerator  string                  `yaml:"accelerator,omitempty" stackdiff:"restart"`
+	CPUModel     string                  `yaml:"cpu_model,omitempty" stackdiff:"recreate"`
+	SMBIOS       *SMBIOSConfig           `yaml:"smbios,omitempty" stackdiff:"recreate"`
+	NICModel     string                  `yaml:"nic_model,omitempty" stackdiff:"recreate"`
+	Firmware     string                  `yaml:"firmware,omitempty" stackdiff:"recreate"`
+	CPUs         int                     `yaml:"cpus,omitempty" stackdiff:"restart"`
+	MemoryMiB    int                     `yaml:"memory_mib,omitempty" stackdiff:"restart"`
+	MaxNICSlots  *int                    `yaml:"max_nic_slots,omitempty" stackdiff:"recreate"`
+	NICs         []NICConfig             `yaml:"nics,omitempty" stackdiff:"reconcile"`
+	AllowEgress  bool                    `yaml:"allow_egress,omitempty" stackdiff:"recreate"`
+	Publish      []PortPublicationConfig `yaml:"publish,omitempty" stackdiff:"recreate"`
+	Env          map[string]EnvValue     `yaml:"env,omitempty" stackdiff:"recreate"`
+	WaitReady    bool                    `yaml:"wait_ready,omitempty" stackdiff:"none"`
+	ReadyTimeout string                  `yaml:"ready_timeout,omitempty" stackdiff:"none"`
+	Probes       *ProbeConfig            `yaml:"probes,omitempty" stackdiff:"recreate"`
+	DependsOn    []string                `yaml:"depends_on,omitempty" stackdiff:"none"`
+	PowerTarget  string                  `yaml:"power_target,omitempty" stackdiff:"none"`
+}
+
+func (vm *VMConfig) UnmarshalYAML(node *yaml.Node) error {
+	type plainVMConfig VMConfig
+	type wire struct {
+		plainVMConfig `yaml:",inline"`
+		Image         yaml.Node `yaml:"image"`
+	}
+	data, err := yaml.Marshal(node)
+	if err != nil {
+		return err
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	var decoded wire
+	if err := decoder.Decode(&decoded); err != nil {
+		message := strings.ReplaceAll(err.Error(), "stack.wire", "stack.VMConfig")
+		return errors.New(offsetYAMLLines(message, node.Line-1))
+	}
+	result := VMConfig(decoded.plainVMConfig)
+	switch decoded.Image.Kind {
+	case 0:
+	case yaml.ScalarNode:
+		if decoded.Image.Tag != "!!str" {
+			return fmt.Errorf("line %d: field %q must be a string or build mapping", decoded.Image.Line, "image")
+		}
+		result.Image = decoded.Image.Value
+	case yaml.MappingNode:
+		result.imageObject = true
+		for index := 0; index+1 < len(decoded.Image.Content); index += 2 {
+			if decoded.Image.Content[index].Value == "tag" {
+				result.imageTagSet = true
+				break
+			}
+		}
+		imageData, err := yaml.Marshal(&decoded.Image)
+		if err != nil {
+			return err
+		}
+		imageDecoder := yaml.NewDecoder(bytes.NewReader(imageData))
+		imageDecoder.KnownFields(true)
+		var image vmImageObject
+		if err := imageDecoder.Decode(&image); err != nil {
+			return errors.New(offsetYAMLLines(err.Error(), decoded.Image.Line-1))
+		}
+		result.Image = image.Tag
+		result.ImageBuild = image.Build
+	default:
+		return fmt.Errorf("line %d: field %q must be a string or build mapping", decoded.Image.Line, "image")
+	}
+	*vm = result
+	return nil
+}
+
+func offsetYAMLLines(message string, offset int) string {
+	if offset == 0 {
+		return message
+	}
+	return yamlLine.ReplaceAllStringFunc(message, func(match string) string {
+		parts := strings.Split(match, " ")
+		line, err := strconv.Atoi(parts[1])
+		if err != nil {
+			return match
+		}
+		return "line " + strconv.Itoa(line+offset)
+	})
+}
+
+func (vm VMConfig) MarshalYAML() (any, error) {
+	type plainVMConfig VMConfig
+	type wire struct {
+		plainVMConfig `yaml:",inline"`
+		Image         any `yaml:"image,omitempty"`
+	}
+	image := any(vm.Image)
+	if vm.imageObject || vm.ImageBuild != nil {
+		image = vmImageObject{Tag: vm.Image, Build: vm.ImageBuild}
+	}
+	return wire{plainVMConfig: plainVMConfig(vm), Image: image}, nil
 }
 
 type SMBIOSConfig struct {
@@ -191,7 +315,7 @@ func Load(path string) (Config, error) {
 	if !info.Mode().IsRegular() {
 		return Config{}, stackFileTypeError(abs, info)
 	}
-	data, err := os.ReadFile(abs)
+	data, err := os.ReadFile(abs) // #nosec G304 -- reading the user-selected stack file is the purpose of this loader
 	if err != nil {
 		return Config{}, stackFileAccessError(abs, err)
 	}
@@ -210,7 +334,14 @@ func decode(abs string, data []byte) (Config, error) {
 	if err := rejectAliases(&document); err != nil {
 		return Config{}, err
 	}
+	declaredVersion, versionDeclared, err := declaredStackVersion(&document)
+	if err != nil {
+		return Config{}, err
+	}
 	if err := validateSMBIOSMappings(&document); err != nil {
+		return Config{}, err
+	}
+	if err := validateNetworkLinkMappings(&document); err != nil {
 		return Config{}, err
 	}
 	if err := rejectCoercedStrings(&document); err != nil {
@@ -222,6 +353,11 @@ func decode(abs string, data []byte) (Config, error) {
 	if err := decoder.Decode(&config); err != nil {
 		return Config{}, err
 	}
+	if versionDeclared {
+		config.Version = declaredVersion
+	} else {
+		config.Version = FormatVersion
+	}
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		if err == nil {
@@ -230,7 +366,11 @@ func decode(abs string, data []byte) (Config, error) {
 		return Config{}, err
 	}
 	config.Source = abs
+	config.SourceDigest = ManifestDigest(data)
 	base := filepath.Dir(abs)
+	if config.Name == "" {
+		config.Name = filepath.Base(base)
+	}
 	for tag, image := range config.Images {
 		image.Build = resolvePath(base, image.Build)
 		config.Images[tag] = image
@@ -242,12 +382,25 @@ func decode(abs string, data []byte) (Config, error) {
 		config.Networks[name] = network
 	}
 	for name, vm := range config.VMs {
+		if vm.ImageBuild != nil {
+			vm.ImageBuild.Path = resolvePath(base, vm.ImageBuild.Path)
+			if vm.Image == "" && !vm.imageTagSet {
+				vm.Image = config.Name + "/" + name
+			}
+		}
 		if vm.Arch != "" {
 			selectedArchitecture, archErr := architecture.Selection(vm.Arch)
 			if archErr != nil {
 				return Config{}, fmt.Errorf("VM %q architecture: %w", name, archErr)
 			}
 			vm.Arch = selectedArchitecture
+		}
+		if vm.Accelerator != "" {
+			selectedAccelerator, acceleratorErr := acceleration.Parse(vm.Accelerator)
+			if acceleratorErr != nil {
+				return Config{}, fmt.Errorf("VM %q accelerator: %w", name, acceleratorErr)
+			}
+			vm.Accelerator = string(selectedAccelerator)
 		}
 		if vm.Firmware != "" {
 			vm.Firmware = resolvePath(base, vm.Firmware)
@@ -291,13 +444,48 @@ func decode(abs string, data []byte) (Config, error) {
 		})
 		config.VMs[name] = vm
 	}
-	if config.Name == "" {
-		config.Name = filepath.Base(base)
-	}
 	if err := config.Validate(); err != nil {
 		return Config{}, err
 	}
 	return config, nil
+}
+
+// ManifestDigest returns the stable content identity recorded for an accepted
+// stack manifest.
+func ManifestDigest(data []byte) string {
+	return fmt.Sprintf("sha256:%x", sha256.Sum256(data))
+}
+
+func declaredStackVersion(document *yaml.Node) (string, bool, error) {
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 {
+		return "", false, nil
+	}
+	root := document.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return "", false, nil
+	}
+	for index := 0; index+1 < len(root.Content); index += 2 {
+		key, value := root.Content[index], root.Content[index+1]
+		if key.Value != "version" {
+			continue
+		}
+		if value.Kind != yaml.ScalarNode || value.Tag != "!!str" {
+			return "", true, fmt.Errorf("line %d: field %q must be a string", value.Line, "version")
+		}
+		if !supportedFormatVersion(value.Value) {
+			return "", true, fmt.Errorf("line %d: stack format version %q is unsupported; supported versions are %s", value.Line, value.Value, supportedFormatVersionsDescription())
+		}
+		return value.Value, true, nil
+	}
+	return "", false, nil
+}
+
+func supportedFormatVersion(version string) bool {
+	return version == FormatVersion || version == FormatVersionV2 || version == FormatVersionV3
+}
+
+func supportedFormatVersionsDescription() string {
+	return fmt.Sprintf("%q, %q, and %q", FormatVersion, FormatVersionV2, FormatVersionV3)
 }
 
 func resolvePath(base, path string) string {
@@ -354,11 +542,46 @@ func validateSMBIOSMappings(document *yaml.Node) error {
 	return nil
 }
 
+func validateNetworkLinkMappings(document *yaml.Node) error {
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 {
+		return nil
+	}
+	root := document.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return nil
+	}
+	for index := 0; index+1 < len(root.Content); index += 2 {
+		if root.Content[index].Value != "networks" {
+			continue
+		}
+		networks := root.Content[index+1]
+		if networks.Kind != yaml.MappingNode {
+			return nil
+		}
+		for networkIndex := 0; networkIndex+1 < len(networks.Content); networkIndex += 2 {
+			name, network := networks.Content[networkIndex].Value, networks.Content[networkIndex+1]
+			if network.Kind != yaml.MappingNode {
+				continue
+			}
+			for fieldIndex := 0; fieldIndex+1 < len(network.Content); fieldIndex += 2 {
+				if network.Content[fieldIndex].Value != "link" {
+					continue
+				}
+				value := network.Content[fieldIndex+1]
+				if value.Kind != yaml.MappingNode {
+					return fmt.Errorf("line %d: network %q link must be a mapping", value.Line, name)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func rejectCoercedStrings(node *yaml.Node) error {
 	stringFields := map[string]bool{
-		"name":  true,
-		"build": true, "image": true, "network": true,
-		"ip": true, "mac": true, "arch": true, "nic_model": true, "manufacturer": true, "product": true, "serial": true, "firmware": true, "ready_timeout": true, "segment": true, "power_target": true,
+		"name": true, "tag": true, "path": true,
+		"build": true, "image": true, "network": true, "interface": true,
+		"ip": true, "mac": true, "arch": true, "accelerator": true, "cpu_model": true, "nic_model": true, "manufacturer": true, "product": true, "serial": true, "firmware": true, "ready_timeout": true, "segment": true, "power_target": true,
 	}
 	if node.Kind == yaml.MappingNode {
 		for index := 0; index+1 < len(node.Content); index += 2 {
@@ -370,6 +593,17 @@ func rejectCoercedStrings(node *yaml.Node) error {
 				for _, dependency := range value.Content {
 					if dependency.Kind != yaml.ScalarNode || dependency.Tag != "!!str" {
 						return fmt.Errorf("line %d: depends_on entries must be strings", dependency.Line)
+					}
+				}
+			}
+			if key.Value == "args" && value.Kind == yaml.MappingNode {
+				for argumentIndex := 0; argumentIndex+1 < len(value.Content); argumentIndex += 2 {
+					argumentName, argumentValue := value.Content[argumentIndex], value.Content[argumentIndex+1]
+					if argumentName.Kind != yaml.ScalarNode || argumentName.Tag != "!!str" {
+						return fmt.Errorf("line %d: image build argument names must be strings", argumentName.Line)
+					}
+					if argumentValue.Kind != yaml.ScalarNode || argumentValue.Tag != "!!str" {
+						return fmt.Errorf("line %d: image build argument %q must be a string", argumentValue.Line, argumentName.Value)
 					}
 				}
 			}
@@ -411,51 +645,100 @@ func rejectCoercedStrings(node *yaml.Node) error {
 }
 
 func (c Config) Validate() error {
+	version := c.Version
+	if version == "" {
+		version = FormatVersion
+	}
+	if !supportedFormatVersion(version) {
+		return fmt.Errorf("stack format version %q is unsupported; supported versions are %s", c.Version, supportedFormatVersionsDescription())
+	}
 	if strings.TrimSpace(c.Name) == "" {
 		return errors.New("stack name must not be empty")
 	}
 	if len(c.Images) == 0 && len(c.Networks) == 0 && len(c.VMs) == 0 {
 		return errors.New("stack must define at least one image, network, or VM")
 	}
+	if version != FormatVersion && len(c.Images) != 0 {
+		return fmt.Errorf("stack format %s does not support top-level images; declare builds under each VM image", version)
+	}
 	for tag, image := range c.Images {
 		if strings.TrimSpace(tag) == "" || image.Build == "" {
 			return fmt.Errorf("image %q requires build", tag)
 		}
-		directoryInfo, err := os.Stat(image.Build)
-		if err != nil {
-			return fmt.Errorf("image %q build directory %q: %w", tag, image.Build, err)
-		}
-		if !directoryInfo.IsDir() {
-			return fmt.Errorf("image %q build directory %q is not a directory", tag, image.Build)
-		}
-		entrypoint := filepath.Join(image.Build, vmbuild.Entrypoint)
-		fileInfo, err := os.Stat(entrypoint)
-		if err != nil {
-			return fmt.Errorf("image %q build entrypoint %q: %w", tag, entrypoint, err)
-		}
-		if fileInfo.IsDir() {
-			return fmt.Errorf("image %q build entrypoint %q is not a file", tag, entrypoint)
+		if err := validateBuildDirectory(tag, image.Build); err != nil {
+			return err
 		}
 	}
-	for name, network := range c.Networks {
+	linkOwners := make(map[string]string)
+	for _, name := range SortedKeys(c.Networks) {
+		network := c.Networks[name]
 		if network.MTU != 0 && (network.MTU < 576 || network.MTU > 65535) {
 			return fmt.Errorf("network %q MTU must be between 576 and 65535", name)
 		}
 		if network.External && network.Name == "" {
 			return fmt.Errorf("external network %q requires name", name)
 		}
+		if network.Link == nil {
+			continue
+		}
+		if version != FormatVersionV3 {
+			return fmt.Errorf("network %q link requires stack format 0.3", name)
+		}
+		if network.External {
+			return fmt.Errorf("external network %q cannot declare a managed link", name)
+		}
+		iface := network.Link.Interface
+		if iface == "" || strings.TrimSpace(iface) != iface || len(iface) > 15 {
+			return fmt.Errorf("network %q link interface must be a Linux interface name of 1–15 characters", name)
+		}
+		if owner, exists := linkOwners[iface]; exists {
+			return fmt.Errorf("networks %q and %q both link interface %q", owner, name, iface)
+		}
+		linkOwners[iface] = name
 	}
 	published := make(map[string]string)
 	powerOwners := make(map[string]string)
-	for name, vm := range c.VMs {
-		if vm.Image == "" {
+	builds := make(map[string]ImageBuildDefinition)
+	buildOwners := make(map[string]string)
+	for _, name := range SortedKeys(c.VMs) {
+		vm := c.VMs[name]
+		if strings.TrimSpace(vm.Image) == "" {
+			if vm.imageTagSet {
+				return fmt.Errorf("VM %q image tag must not be empty", name)
+			}
 			return fmt.Errorf("VM %q requires image", name)
+		}
+		if version == FormatVersion && vm.imageObject {
+			return fmt.Errorf("VM %q image build requires stack format 0.2", name)
+		}
+		if vm.imageObject && vm.ImageBuild == nil {
+			return fmt.Errorf("VM %q image mapping requires build", name)
+		}
+		if vm.ImageBuild != nil {
+			if strings.TrimSpace(vm.ImageBuild.Path) == "" {
+				return fmt.Errorf("VM %q image build requires path", name)
+			}
+			if err := vmimage.ValidateBuildArguments(vm.ImageBuild.Args); err != nil {
+				return fmt.Errorf("VM %q image build arguments: %w", name, err)
+			}
+			if err := validateBuildDirectory(vm.Image, vm.ImageBuild.Path); err != nil {
+				return err
+			}
+			definition := ImageBuildDefinition{Tag: vm.Image, Path: vm.ImageBuild.Path, Arguments: vm.ImageBuild.Args}
+			if existing, exists := builds[vm.Image]; exists && !sameImageBuild(existing, definition) {
+				return fmt.Errorf("VM %q and VM %q declare different builds for image %q", buildOwners[vm.Image], name, vm.Image)
+			}
+			builds[vm.Image] = definition
+			buildOwners[vm.Image] = name
 		}
 		if vm.SMBIOS != nil && vm.SMBIOS.Manufacturer == "" && vm.SMBIOS.Product == "" && vm.SMBIOS.Serial == "" {
 			return fmt.Errorf("VM %q smbios must set at least one of manufacturer, product, or serial", name)
 		}
 		if _, err := architecture.Selection(vm.Arch); err != nil {
 			return fmt.Errorf("VM %q architecture: %w", name, err)
+		}
+		if _, err := acceleration.Parse(vm.Accelerator); err != nil {
+			return fmt.Errorf("VM %q accelerator: %w", name, err)
 		}
 		if _, err := vm.ResolveEnv(func(string) (string, bool) { return "", true }); err != nil {
 			return fmt.Errorf("VM %q env: %w", name, err)
@@ -527,6 +810,59 @@ func (c Config) Validate() error {
 	return err
 }
 
+func validateBuildDirectory(tag, directory string) error {
+	directoryInfo, err := os.Stat(directory)
+	if err != nil {
+		return fmt.Errorf("image %q build directory %q: %w", tag, directory, err)
+	}
+	if !directoryInfo.IsDir() {
+		return fmt.Errorf("image %q build directory %q is not a directory", tag, directory)
+	}
+	entrypoint := filepath.Join(directory, vmbuild.Entrypoint)
+	fileInfo, err := os.Stat(entrypoint)
+	if err != nil {
+		return fmt.Errorf("image %q build entrypoint %q: %w", tag, entrypoint, err)
+	}
+	if fileInfo.IsDir() {
+		return fmt.Errorf("image %q build entrypoint %q is not a file", tag, entrypoint)
+	}
+	return nil
+}
+
+func sameImageBuild(left, right ImageBuildDefinition) bool {
+	if left.Path != right.Path || len(left.Arguments) != len(right.Arguments) {
+		return false
+	}
+	for name, value := range left.Arguments {
+		rightValue, exists := right.Arguments[name]
+		if !exists || rightValue != value {
+			return false
+		}
+	}
+	return true
+}
+
+func (c Config) ImageBuilds() map[string]ImageBuildDefinition {
+	result := make(map[string]ImageBuildDefinition)
+	if c.Version == "" || c.Version == FormatVersion {
+		for tag, image := range c.Images {
+			result[tag] = ImageBuildDefinition{Tag: tag, Path: image.Build}
+		}
+		return result
+	}
+	for _, vm := range c.VMs {
+		if vm.ImageBuild == nil {
+			continue
+		}
+		arguments := make(map[string]string, len(vm.ImageBuild.Args))
+		for name, value := range vm.ImageBuild.Args {
+			arguments[name] = value
+		}
+		result[vm.Image] = ImageBuildDefinition{Tag: vm.Image, Path: vm.ImageBuild.Path, Arguments: arguments}
+	}
+	return result
+}
+
 func (c Config) VMOrder() ([]string, error) {
 	remaining := make(map[string]int, len(c.VMs))
 	children := make(map[string][]string, len(c.VMs))
@@ -595,6 +931,12 @@ func SortedKeys[V any](items map[string]V) []string {
 }
 
 func Marshal(config Config) ([]byte, error) {
+	if config.Version != "" && !supportedFormatVersion(config.Version) {
+		return nil, fmt.Errorf("stack format version %q is unsupported; supported versions are %s", config.Version, supportedFormatVersionsDescription())
+	}
+	if config.Version == "" {
+		config.Version = FormatVersion
+	}
 	config.Source = ""
 	return yaml.Marshal(config)
 }

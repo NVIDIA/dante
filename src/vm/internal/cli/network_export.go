@@ -11,8 +11,8 @@ import (
 	"os"
 	"strings"
 	"text/tabwriter"
-	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/app"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 	vmnetwork "github.com/nvidia/dante/src/vm/internal/network"
@@ -28,20 +28,17 @@ func (c *CLI) networkExport(ctx context.Context, args []string, format string) i
 	if len(args) != 1 || (format != "text" && format != "json") {
 		return c.usageFail(requiredInput("network", "vm network export", "vm network export [--format text|json] <network>"))
 	}
-	if err := c.reconcileRuntimeState(ctx); err != nil {
-		return c.fail(err)
+	service := c.networkApplicationService()
+	if service.Export == nil {
+		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "network export capability is unavailable"})
 	}
-	network, err := c.resolveNetwork(ctx, args[0])
+	result, err := service.Export(ctx, app.NetworkTargetRequest{Target: args[0]})
 	if err != nil {
-		return c.fail(err)
-	}
-	manager := c.networkExportManager()
-	service := vmnetwork.NewExportService(c.Store, manager)
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	result, err := service.Export(ctx, network)
-	if err != nil {
-		return c.exportFailure(err, network.Name, "export")
+		name := args[0]
+		if result.Network.Name != "" {
+			name = result.Network.Name
+		}
+		return c.exportFailure(err, name, "export")
 	}
 	return c.printNetworkExport(result.Network, result.Export, result.Observed, format)
 }
@@ -50,21 +47,19 @@ func (c *CLI) networkHide(ctx context.Context, args []string) int {
 	if len(args) != 1 {
 		return c.usageFail(requiredInput("network", "vm network unexport", "vm network unexport <network>"))
 	}
-	if err := c.reconcileRuntimeState(ctx); err != nil {
-		return c.fail(err)
+	service := c.networkApplicationService()
+	if service.Unexport == nil {
+		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "network unexport capability is unavailable"})
 	}
-	network, err := c.resolveNetwork(ctx, args[0])
+	response, err := service.Unexport(ctx, app.NetworkTargetRequest{Target: args[0]})
 	if err != nil {
-		return c.fail(err)
+		name := args[0]
+		if response.Network.Name != "" {
+			name = response.Network.Name
+		}
+		return c.exportFailure(err, name, "unexport")
 	}
-	manager := c.networkExportManager()
-	service := vmnetwork.NewExportService(c.Store, manager)
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if _, err := service.Unexport(ctx, network); err != nil {
-		return c.exportFailure(err, network.Name, "unexport")
-	}
-	c.printStdout(network.Name)
+	c.printStdout(response.Network.Name)
 	return 0
 }
 
@@ -72,10 +67,15 @@ func (c *CLI) networkInspect(ctx context.Context, args []string, format string) 
 	if len(args) != 1 || (format != "text" && format != "json") {
 		return c.usageFail(requiredInput("network", "vm network inspect", "vm network inspect [--format text|json] <network>"))
 	}
-	observation, err := c.networkObservationService().Inspect(ctx, args[0])
+	service := c.networkApplicationService()
+	if service.Inspect == nil {
+		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "network inspect capability is unavailable"})
+	}
+	response, err := service.Inspect(ctx, app.NetworkTargetRequest{Target: args[0]})
 	if err != nil {
 		return c.fail(err)
 	}
+	observation := response.Observation
 	if observation.Export == nil {
 		if format == "json" {
 			return c.writeJSON(struct {
@@ -93,15 +93,36 @@ func (c *CLI) networkInspect(ctx context.Context, args []string, format string) 
 	return c.printNetworkExport(observation.Network, *observation.Export, observation.Runtime, format)
 }
 
-func (c *CLI) networkReconcile(ctx context.Context, args []string) int {
+func (c *CLI) networkReconcile(ctx context.Context, args []string, machine string) int {
 	if len(args) != 0 {
-		return c.usageFail(unexpectedArguments("vm network reconcile", args, "vm network reconcile"))
+		return c.usageFail(unexpectedArguments("vm network reconcile", args, "vm network reconcile [--machine <machine>]"))
 	}
-	observations, err := c.networkObservationService().Reconcile(ctx)
+	service := c.networkApplicationService()
+	if service.Reconcile == nil {
+		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "network reconcile capability is unavailable"})
+	}
+	response, err := service.Reconcile(ctx, app.ReconcileNetworksRequest{Machine: machine})
 	if err != nil {
 		return c.fail(err)
 	}
-	for _, observation := range observations {
+	if response.Machine != nil {
+		machine := *response.Machine
+		names := make(map[string]string, len(machine.NICs))
+		for _, nic := range machine.NICs {
+			names[nic.AttachmentID] = nic.NetworkName
+		}
+		if machine.Runtime != nil {
+			for _, nic := range machine.Runtime.NICs {
+				name := names[nic.AttachmentID]
+				if name == "" {
+					name = nic.NetworkID
+				}
+				c.printStdoutf("%s\t%s\t%s\n", machine.Name, name, nic.Phase)
+			}
+		}
+		return 0
+	}
+	for _, observation := range response.Observations {
 		if observation.Export == nil {
 			continue
 		}
@@ -110,16 +131,8 @@ func (c *CLI) networkReconcile(ctx context.Context, args []string) int {
 	return 0
 }
 
-func (c *CLI) networkObservationService() vmnetwork.ObservationService {
-	manager := c.networkExportManager()
-	return vmnetwork.NewObservationService(c.Store, manager, c.Reconciler)
-}
-
-func (c *CLI) networkExportManager() vmnetwork.ExportManager {
-	if manager, ok := c.Network.(vmnetwork.ExportManager); ok {
-		return manager
-	}
-	return c.NetworkExports
+func (c *CLI) networkApplicationService() app.NetworkService {
+	return c.application.Networks
 }
 
 func (c *CLI) printNetworkExport(network domain.Network, export domain.NetworkExport, observed domain.ExportRuntimeState, format string) int {
@@ -155,7 +168,7 @@ func (c *CLI) exportFailure(err error, network, command string) int {
 		if executableErr != nil {
 			executable = "vm"
 		}
-		retry := fmt.Sprintf("sudo %s --state-dir %s network %s %s", shellArgument(executable), shellArgument(c.Store.Dir()), command, shellArgument(network))
+		retry := fmt.Sprintf("sudo %s --state-dir %s network %s %s", shellArgument(executable), shellArgument(c.stateDirectory()), command, shellArgument(network))
 		return c.fail(&diagnostic.Error{Code: diagnostic.CodePermission, Summary: "host privileges are required to " + map[string]string{"export": "export the network", "unexport": "unexport the network"}[command], Fields: []diagnostic.Field{{Label: "network", Value: network}, {Label: "required capability", Value: privilege.RequiredCapability()}}, Hint: "retry with '" + retry + "'", Cause: err, Related: []error{executableErr}})
 	}
 	return c.fail(err)
@@ -166,11 +179,4 @@ func shellArgument(value string) string {
 		return value
 	}
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
-}
-
-func (c *CLI) resolveNetwork(ctx context.Context, target string) (domain.Network, error) {
-	if target == "default" {
-		return c.ensureDefaultNetwork(ctx)
-	}
-	return c.Store.ResolveNetwork(ctx, target)
 }

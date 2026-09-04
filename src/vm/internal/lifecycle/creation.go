@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
 	"github.com/nvidia/dante/src/vm/internal/backend"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
@@ -46,7 +47,7 @@ type creationService struct {
 	disk      DiskPreparer
 	lifecycle transitionService
 
-	createConfigDrive func(string, string, map[string]string) (string, error)
+	createConfigDrive func(context.Context, string, string, map[string]string) (string, error)
 	removeStorage     func(string) error
 }
 
@@ -72,10 +73,14 @@ func (s creationService) prepare(ctx context.Context, request CreationRequest) (
 		start:              request.Start,
 	}
 	if request.Start {
-		if err := s.store.VerifyMachineImage(ctx, request.Machine); err != nil {
+		if err := s.lifecycle.verifyMachineImage(ctx, request.Machine); err != nil {
 			return creationChange{}, err
 		}
-		change.startChange = s.lifecycle.startChange(request.Machine, request.StartOptions)
+		startChange, err := s.lifecycle.startChange(request.Machine, request.StartOptions)
+		if err != nil {
+			return creationChange{}, err
+		}
+		change.startChange = startChange
 	}
 	return change, nil
 }
@@ -97,14 +102,14 @@ func (s creationService) execute(ctx context.Context, change creationChange, req
 		machineDir = filepath.Join(s.store.Dir(), "machines", machine.ID)
 		diskPath, err := s.disk.Clone(ctx, *request.Image, machineDir)
 		if err != nil {
-			return domain.Machine{}, s.withStorageCleanup(machine, machineDir, "prepare machine disk", err)
+			return domain.Machine{}, s.withStorageCleanup(ctx, machine, machineDir, "prepare machine disk", err)
 		}
 		machine.DiskPath = diskPath
 	}
 	if change.prepareConfigDrive {
-		configDrivePath, err := s.createConfigDrive(machineDir, machine.ID, machine.Env)
+		configDrivePath, err := s.createConfigDrive(ctx, machineDir, machine.ID, machine.Env)
 		if err != nil {
-			return domain.Machine{}, s.withStorageCleanup(machine, machineDir, "prepare config drive", err)
+			return domain.Machine{}, s.withStorageCleanup(ctx, machine, machineDir, "prepare config drive", err)
 		}
 		machine.ConfigDrivePath = configDrivePath
 	}
@@ -112,7 +117,7 @@ func (s creationService) execute(ctx context.Context, change creationChange, req
 		if machineDir == "" {
 			return domain.Machine{}, err
 		}
-		return domain.Machine{}, s.withStorageCleanup(machine, machineDir, "register machine", err)
+		return domain.Machine{}, s.withStorageCleanup(ctx, machine, machineDir, "register machine", err)
 	}
 	if !request.Start {
 		return machine, nil
@@ -128,7 +133,7 @@ func (s creationService) execute(ctx context.Context, change creationChange, req
 	registrationRemoved, registrationErr := s.removeRegistration(context.WithoutCancel(ctx), machine)
 	cleanupErrs := []error{registrationErr}
 	if registrationRemoved && machineDir != "" {
-		cleanupErrs = append(cleanupErrs, s.removeMachineStorage(machine.ID, machineDir))
+		cleanupErrs = append(cleanupErrs, s.removeMachineStorage(context.WithoutCancel(ctx), machine.ID, machineDir))
 	}
 	return domain.Machine{}, creationCleanupError(machine, "start machine", err, cleanupErrs...)
 }
@@ -179,6 +184,10 @@ func (s creationService) validateRequest(request CreationRequest) error {
 }
 
 func validateCreationChange(change creationChange, request CreationRequest) error {
+	normalizedOptions, err := normalizedStartOptions(request.StartOptions)
+	if err != nil {
+		return err
+	}
 	if change.prepareDisk != (request.Image != nil) ||
 		change.prepareConfigDrive != (request.Image != nil && len(request.Machine.Env) != 0) ||
 		change.start != request.Start {
@@ -186,21 +195,23 @@ func validateCreationChange(change creationChange, request CreationRequest) erro
 	}
 	if request.Start && (change.startChange.operation != operationStart ||
 		change.startChange.target != (transitionTarget{MachineID: request.Machine.ID, CurrentState: domain.MachineStopped, ResultState: domain.MachineRunning}) ||
-		change.startChange.startOptions != request.StartOptions) {
+		change.startChange.startOptions != normalizedOptions) {
 		return invalidCreationOperation("resolved start inputs are inconsistent")
 	}
 	return nil
 }
 
-func (s creationService) withStorageCleanup(machine domain.Machine, machineDir, stage string, primary error) error {
-	return creationCleanupError(machine, stage, primary, s.removeMachineStorage(machine.ID, machineDir))
+func (s creationService) withStorageCleanup(ctx context.Context, machine domain.Machine, machineDir, stage string, primary error) error {
+	return creationCleanupError(machine, stage, primary, s.removeMachineStorage(context.WithoutCancel(ctx), machine.ID, machineDir))
 }
 
-func (s creationService) removeMachineStorage(machineID, machineDir string) error {
+func (s creationService) removeMachineStorage(ctx context.Context, machineID, machineDir string) error {
 	if machineDir == "" {
 		return nil
 	}
-	if err := s.removeStorage(machineDir); err != nil {
+	if err := action.Do(ctx, "remove incomplete machine storage", func() error {
+		return s.removeStorage(machineDir)
+	}); err != nil {
 		return &diagnostic.Error{
 			Code: diagnostic.CodeUnavailable, Summary: "machine storage could not be removed",
 			Fields: []diagnostic.Field{{Label: "machine", Value: machineID}, {Label: "expected path", Value: machineDir}},

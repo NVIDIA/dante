@@ -12,7 +12,7 @@ import (
 
 const (
 	Model      = "BlueField-3 DPU"
-	NICVersion = "32.47.2682"
+	NICVersion = "32.47.3576"
 )
 
 // FlintQuery returns the minimal BlueField VPD report consumed by NICo Scout.

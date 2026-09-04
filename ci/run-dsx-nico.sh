@@ -17,9 +17,9 @@
 #   - The generated YAML declares exec_mode: standard, so a run really executes.
 #     Pass --exec-mode dry-run to rehearse the whole path without touching the
 #     target.
-#   - The task list is the canonical one, which includes the 12-VM lifecycle
-#     (install-nico-vm-prereqs, deploy-nico-vms) that the ci/workspaces fixtures
-#     omit.
+#   - The task list is the canonical one, which includes the scalable VM
+#     lifecycle (install-nico-vm-prereqs, deploy-nico-vms, and
+#     exercise-nico-machine-flow) that the ci/workspaces fixtures omit.
 #   - deploy and destroy live in separate config files, so a teardown has to
 #     switch config as well as workflow. See config_for_workflow.
 #
@@ -71,6 +71,7 @@
 #   ci/run-dsx-nico.sh --target-host <host> --remote-user <user> \
 #       --repository <url> --revision <ref> [--workflow <name>] \
 #       [--git-sha <sha>] [--workspace-name <name>] [--workspace-dir <path>] \
+#       [--machines <M>] [--force-inject <N>] \
 #       [--exec-mode standard|dry-run] [--teardown]
 #
 #   ci/run-dsx-nico.sh --self-target --repository <url> --revision <ref> \
@@ -136,6 +137,8 @@ ensure_workspace() {
     local git_sha="${7}"
     local no_vm_lifecycle="${8}"
     local disk_floor="${9}"
+    local machines="${10}"
+    local force_inject="${11}"
 
     if [[ -f "${dir}/dante-deploy-nico-microk8s.yaml" ]]; then
         log "Reusing the workspace already generated at ${dir}"
@@ -150,6 +153,8 @@ ensure_workspace() {
         --remote-user "${remote_user}"
         --repository "${repository}"
         --revision "${revision}"
+        --machines "${machines}"
+        --force-inject "${force_inject}"
     )
     [[ -n "${git_sha}" ]] && args+=(--git-sha "${git_sha}")
     if [[ "${no_vm_lifecycle}" == true ]]; then
@@ -243,12 +248,16 @@ main() {
     local teardown=false
     local self_target=false
     local disk_floor="50"
+    local machines="3"
+    local force_inject="1"
 
     while [[ $# -gt 0 ]]; do
         case "${1}" in
             --workflow) workflow="${2:-}"; shift 2 ;;
             --self-target) self_target=true; shift ;;
             --disk-floor-gb) disk_floor="${2:-}"; shift 2 ;;
+            --machines) machines="${2:-}"; shift 2 ;;
+            --force-inject) force_inject="${2:-}"; shift 2 ;;
             --target-host) target_host="${2:-}"; shift 2 ;;
             --remote-user) remote_user="${2:-}"; shift 2 ;;
             --repository) repository="${2:-}"; shift 2 ;;
@@ -278,6 +287,10 @@ main() {
     [[ -n "${remote_user}" ]] || fail "--remote-user is required; see --help"
     [[ -n "${repository}" ]] || fail "--repository is required; see --help"
     [[ -n "${revision}" ]] || fail "--revision is required; see --help"
+    [[ "${machines}" =~ ^[0-9]+$ ]] && (( machines >= 1 && machines <= 99 )) ||
+        fail "--machines must be between 1 and 99, got: ${machines}"
+    [[ "${force_inject}" =~ ^[0-9]+$ ]] && (( force_inject <= machines )) ||
+        fail "--force-inject must be between 0 and --machines, got: ${force_inject}"
 
     case "${exec_mode}" in
         standard | dry-run) ;;
@@ -328,7 +341,7 @@ main() {
 
     ensure_workspace "${workspace_dir}" "${workspace_name}" "${target_host}" \
         "${remote_user}" "${repository}" "${revision}" "${git_sha}" \
-        "${self_target}" "${disk_floor}"
+        "${self_target}" "${disk_floor}" "${machines}" "${force_inject}"
 
     # Checked before the binary is built so a graph mismatch fails in seconds
     # rather than after a Go build.
@@ -350,6 +363,7 @@ main() {
     log "Config:      ${config}"
     log "Workflow:    ${workflow}"
     log "Target host: ${target_host}"
+    log "VM groups:   ${machines} (${force_inject} direct, $((machines - force_inject)) full lifecycle)"
     log "Exec mode:   ${exec_mode}"
     if [[ "${self_target}" == true ]]; then
         log "Self-target: this machine, without the VM lifecycle. Does not prove a Spark works."

@@ -27,30 +27,51 @@ DIAGNOSE_FOLLOW_SECONDS = 0
 ANALYSIS_SAFETY_SETTINGS = (
     "    include_metrics: true\n",
 )
-# The tasks that own the 12-VM managed-host lab. They are dropped as a set,
-# never individually: deploy-nico-vms needs the prereqs task to have installed
-# KVM and vhost_vsock, and destroying VMs that were never created is not a no-op
-# but a failure.
+# The tasks that own the scalable managed-host lab and its NICo Machines. They
+# are dropped as a set, never individually: deploy-nico-vms
+# needs the prereqs task to have installed KVM and vhost_vsock, the Machine flow
+# needs the deployed topology, and deregistration must not outlive that flow.
 VM_LIFECYCLE_TASKS = (
     "install-nico-vm-prereqs",
     "deploy-nico-vms",
+    "exercise-nico-machine-flow",
+    "deregister-nico-machines",
     "destroy-nico-vms",
     "uninstall-nico-vm-prereqs",
 )
+FULL_EXPECTED_MACHINE_COUNT = 13
+REDUCED_EXPECTED_MACHINE_COUNT = 10
+DEFAULT_VM_MACHINE_COUNT = 3
+DEFAULT_FORCE_INJECT_COUNT = 1
 VM_LIFECYCLE_REQUIREMENTS = {
     "dante-deploy-nico-microk8s.yaml": (
         "  install-nico-vm-prereqs:\n",
         "  deploy-nico-vms:\n",
+        "  exercise-nico-machine-flow:\n",
+        "    metallb_internal_range: 192.168.176.200-192.168.176.220\n",
+        "    metallb_external_range: 192.168.176.221-192.168.176.230\n",
+        "    lab_admin_cidr: 192.168.49.0/24\n",
+        "    lab_oob_cidr: 192.168.50.0/24\n",
+        "    machines: 3\n",
+        "    force_inject: 1\n",
+        "    expected_machine_count: 13\n",
         "    - deploy-nico-site-agent\n"
         "    - install-nico-vm-prereqs\n"
         "    - deploy-nico-vms\n"
+        "    - exercise-nico-machine-flow\n"
         "    - nico-add-machine-a-tron-instance\n"
         "    - populate-mock-aifactory-data\n",
+        "    - exercise-nico-machine-flow\n"
+        "    - name: nico-add-machine-a-tron-instance\n",
     ),
     "dante-destroy-nico-microk8s.yaml": (
+        "  deregister-nico-machines:\n",
         "  destroy-nico-vms:\n",
         "  uninstall-nico-vm-prereqs:\n",
+        "    deregister_all: true\n",
+        "    cleanup_expected_machines: false\n",
         "    - destroy-nico-machine-a-tron\n"
+        "    - deregister-nico-machines\n"
         "    - destroy-nico-vms\n"
         "    - destroy-nico-site-agent\n",
         "    - destroy-nico-registry\n"
@@ -60,14 +81,27 @@ VM_LIFECYCLE_REQUIREMENTS = {
     "dante-nico-microk8s.yaml": (
         "  install-nico-vm-prereqs:\n",
         "  deploy-nico-vms:\n",
+        "  exercise-nico-machine-flow:\n",
+        "    metallb_internal_range: 192.168.176.200-192.168.176.220\n",
+        "    metallb_external_range: 192.168.176.221-192.168.176.230\n",
+        "    lab_admin_cidr: 192.168.49.0/24\n",
+        "    lab_oob_cidr: 192.168.50.0/24\n",
+        "    machines: 3\n",
+        "    force_inject: 1\n",
+        "  deregister-nico-machines:\n",
         "  destroy-nico-vms:\n",
         "  uninstall-nico-vm-prereqs:\n",
+        "    expected_machine_count: 13\n",
+        "    deregister_all: true\n",
+        "    cleanup_expected_machines: false\n",
         "    - deploy-nico-site-agent\n"
         "    - install-nico-vm-prereqs\n"
         "    - deploy-nico-vms\n"
+        "    - exercise-nico-machine-flow\n"
         "    - nico-add-machine-a-tron-instance\n"
         "    - populate-mock-aifactory-data\n",
         "    - destroy-nico-machine-a-tron\n"
+        "    - deregister-nico-machines\n"
         "    - destroy-nico-vms\n"
         "    - destroy-nico-site-agent\n",
         "    - destroy-nico-registry\n"
@@ -83,6 +117,7 @@ VM_LIFECYCLE_REQUIREMENTS = {
 # different reduced graph under the same flag.
 NO_VM_LIFECYCLE_REQUIREMENTS = {
     "dante-deploy-nico-microk8s.yaml": (
+        "    expected_machine_count: 10\n",
         "    - deploy-nico-site-agent\n"
         "    - nico-add-machine-a-tron-instance\n"
         "    - populate-mock-aifactory-data\n",
@@ -94,6 +129,7 @@ NO_VM_LIFECYCLE_REQUIREMENTS = {
         "    - analyze-nico-run\n",
     ),
     "dante-nico-microk8s.yaml": (
+        "    expected_machine_count: 10\n",
         "    - deploy-nico-site-agent\n"
         "    - nico-add-machine-a-tron-instance\n"
         "    - populate-mock-aifactory-data\n",
@@ -251,6 +287,8 @@ def render_readme(
     repository: str,
     revision: str,
     ssh_key_path: str = "",
+    machine_count: int = DEFAULT_VM_MACHINE_COUNT,
+    force_inject: int = DEFAULT_FORCE_INJECT_COUNT,
 ) -> str:
     container_name = f"dante-local-run-{workspace_name}"
     rendered = text.replace("--name dante-local-run \\", f"--name {container_name} \\")
@@ -264,6 +302,8 @@ def render_readme(
     rendered = rendered.replace("--visualizer-port 8888", f"--visualizer-port {visualizer_port}")
     rendered = rendered.replace("--openapi-port 8091", f"--openapi-port {openapi_port}")
     rendered = rendered.replace("--kubernetes-proxy-port 18001", f"--kubernetes-proxy-port {kubernetes_proxy_port}")
+    rendered = rendered.replace("--machines 3", f"--machines {machine_count}")
+    rendered = rendered.replace("--force-inject 1", f"--force-inject {force_inject}")
     rendered = rendered.replace("--target-host nico-host-1", f"--target-host {target_host}")
     rendered = rendered.replace("--remote-user username1", f"--remote-user {remote_user}")
     rendered = rendered.replace("username1@nico-host-1", f"{remote_user}@{target_host}")
@@ -271,6 +311,11 @@ def render_readme(
     rendered = rendered.replace("$HOME/nico-workspace-1", f"$HOME/{workspace_name}")
     rendered = rendered.replace("https://github.com/OWNER/infra-controller.git", repository)
     rendered = rendered.replace("BRANCH_OR_COMMIT", revision)
+    rendered = rendered.replace("12-VM NICo managed-host lab", f"{4 * machine_count}-VM NICo managed-host lab")
+    rendered = rendered.replace(
+        "three\nhosts, three DPUs, and their six BMC VMs",
+        f"{machine_count}\nhosts, {machine_count} DPUs, and their {2 * machine_count} BMC VMs",
+    )
     if ssh_key_path:
         quoted_key_path = shlex.quote(ssh_key_path)
         remote_user_arg = f"  --remote-user {remote_user} \\\n"
@@ -489,6 +534,18 @@ def strip_vm_lifecycle(name: str, rendered: str) -> str:
     for task in VM_LIFECYCLE_TASKS:
         rendered = remove_task_definition(rendered, task)
 
+    if name != "dante-destroy-nico-microk8s.yaml":
+        rendered, count = re.subn(
+            rf"(?m)^    expected_machine_count: {FULL_EXPECTED_MACHINE_COUNT}$",
+            f"    expected_machine_count: {REDUCED_EXPECTED_MACHINE_COUNT}",
+            rendered,
+            count=1,
+        )
+        if count != 1:
+            raise ValueError(
+                f"failed to reduce validate-nico.expected_machine_count in {name}"
+            )
+
     # A plain substring check, because it also catches the block form
     # (`- name: deploy-nico-vms`) and any other reference the line-oriented
     # removals above are not looking for.
@@ -530,6 +587,34 @@ def apply_minimum_disk_gb(name: str, rendered: str, minimum_disk_gb: int) -> str
     return rendered
 
 
+def apply_vm_partition(name: str, rendered: str, machines: int, force_inject: int) -> str:
+    """Set the scalable VM topology and its two onboarding populations."""
+    if "  deploy-nico-vms:\n" not in rendered:
+        return rendered
+
+    rendered, machine_count = re.subn(
+        r"(?m)^    machines: \d+$",
+        f"    machines: {machines}",
+        rendered,
+        count=1,
+    )
+    rendered, force_count = re.subn(
+        r"(?m)^    force_inject: \d+$",
+        f"    force_inject: {force_inject}",
+        rendered,
+        count=1,
+    )
+    rendered, validation_count = re.subn(
+        rf"(?m)^    expected_machine_count: {FULL_EXPECTED_MACHINE_COUNT}$",
+        f"    expected_machine_count: {REDUCED_EXPECTED_MACHINE_COUNT + machines}",
+        rendered,
+        count=1,
+    )
+    if machine_count != 1 or force_count != 1 or validation_count != 1:
+        raise ValueError(f"failed to apply the NICo VM machine partition in {name}")
+    return rendered
+
+
 def generate_workspace(
     *,
     repo_root: Path,
@@ -547,7 +632,14 @@ def generate_workspace(
     ssh_key_path: Path | None = None,
     no_vm_lifecycle: bool = False,
     minimum_disk_gb: int | None = None,
+    machines: int = DEFAULT_VM_MACHINE_COUNT,
+    force_inject: int = DEFAULT_FORCE_INJECT_COUNT,
 ) -> None:
+    if not 1 <= machines <= 99:
+        raise ValueError("machines must be between 1 and 99")
+    if not 0 <= force_inject <= machines:
+        raise ValueError("force_inject must be between 0 and machines")
+
     examples_dir = repo_root.resolve() / "docs" / "examples" / "dsx"
     required_templates = [examples_dir / name for name in (*WORKFLOW_FILES, README_TEMPLATE)]
     missing = [str(path) for path in required_templates if not path.is_file()]
@@ -606,6 +698,8 @@ def generate_workspace(
         validate_vm_lifecycle(name, rendered)
         if no_vm_lifecycle:
             rendered = strip_vm_lifecycle(name, rendered)
+        else:
+            rendered = apply_vm_partition(name, rendered, machines, force_inject)
         if minimum_disk_gb is not None:
             rendered = apply_minimum_disk_gb(name, rendered, minimum_disk_gb)
         rendered_workflows[name] = rendered
@@ -624,6 +718,8 @@ def generate_workspace(
         repository,
         revision,
         resolved_ssh_key_path,
+        machines,
+        force_inject,
     )
     (output / "README.md").write_text(readme)
 
@@ -685,16 +781,32 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--no-vm-lifecycle",
         action="store_true",
-        help="Emit a reduced graph with the 12-VM lifecycle tasks removed, for targets without hardware virtualization",
+        help="Emit a reduced graph with the managed-host VM lifecycle tasks removed, for targets without hardware virtualization",
     )
     parser.add_argument(
         "--minimum-disk-gb",
         type=int,
         help="Override the validate-nico-build-host disk floor; defaults to the canonical 150",
     )
+    parser.add_argument(
+        "--machines",
+        type=int,
+        default=DEFAULT_VM_MACHINE_COUNT,
+        help="Managed hosts to model; deploy-nico-vms creates four guests per host",
+    )
+    parser.add_argument(
+        "--force-inject",
+        type=int,
+        default=DEFAULT_FORCE_INJECT_COUNT,
+        help="Leading managed hosts to register directly; the lifecycle task fully onboards the remainder",
+    )
     args = parser.parse_args()
     if args.minimum_disk_gb is not None and args.minimum_disk_gb < 1:
         parser.error("--minimum-disk-gb must be a positive whole number of GB")
+    if not 1 <= args.machines <= 99:
+        parser.error("--machines must be between 1 and 99")
+    if not 0 <= args.force_inject <= args.machines:
+        parser.error("--force-inject must be between 0 and --machines")
     if not 1 <= args.visualizer_port <= 65535:
         parser.error("--visualizer-port must be between 1 and 65535")
     if not 1 <= args.openapi_port <= 65535:
@@ -729,6 +841,8 @@ def main() -> None:
         ssh_key_path=args.ssh_key_path,
         no_vm_lifecycle=args.no_vm_lifecycle,
         minimum_disk_gb=args.minimum_disk_gb,
+        machines=args.machines,
+        force_inject=args.force_inject,
     )
 
 

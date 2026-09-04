@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/acceleration"
 	"github.com/nvidia/dante/src/vm/internal/architecture"
 )
 
@@ -29,8 +30,74 @@ type Client interface {
 	Observe(context.Context, Target) (Observation, error)
 }
 
+// StartPlanner resolves owner-controlled runtime paths without launching a
+// process. The returned runtime has no process identity, but its logical boot
+// ID is allocated before launch so recovery can persist it.
+type StartPlanner interface {
+	PlanStart(context.Context, StartRequest) (Runtime, error)
+}
+
+// PortForwardObserver reports whether one exact forwarding rule is present in
+// the QEMU userspace network backend.
+type PortForwardObserver interface {
+	PortForwardPresent(context.Context, Target, PortForward) (bool, error)
+}
+
+// RuntimeStateObserver distinguishes running and paused QEMU processes. The
+// ordinary Observe method remains the inexpensive liveness boundary used by
+// reconciliation.
+type RuntimeStateObserver interface {
+	RuntimeState(context.Context, Target) (RuntimeState, error)
+}
+
+// ProcessObserver reports the exact durable identity behind a QEMU PID file.
+type ProcessObserver interface {
+	ObserveProcess(context.Context, Target) (ProcessObservation, error)
+}
+
+// LaunchObserver reports whether an unresolved runtime locator still belongs
+// to a QEMU launcher or daemon, even before its PID file is published.
+type LaunchObserver interface {
+	ObserveLaunch(context.Context, Target) (LaunchObservation, error)
+}
+
+type RuntimeDiscoverer interface {
+	DiscoverRuntimes(context.Context, string) ([]RuntimeDiscovery, error)
+}
+
+type RuntimeDiscovery struct {
+	Runtime       Runtime
+	Alive         bool
+	LaunchPresent bool
+}
+
+type ProcessObservation struct {
+	Alive      bool
+	PID        int
+	StartTime  uint64
+	HostBootID string
+}
+
+type LaunchObservation struct {
+	Present bool
+}
+
+// NICObserver reports whether a VM-owned PCI frontend exists and, when it
+// does, which network backend it references.
+type NICObserver interface {
+	ObserveNIC(context.Context, Target, NIC) (NICObservation, error)
+}
+
+// NICBackendCleaner removes a VM-owned network backend after its frontend has
+// been proven absent.
+type NICBackendCleaner interface {
+	RemoveNICBackend(context.Context, Target, NIC) error
+}
+
 type StartRequest struct {
 	ID                 string
+	Generation         string
+	BootID             string
 	Name               string
 	Architecture       string
 	MachineType        string
@@ -49,6 +116,7 @@ type StartRequest struct {
 	VsockCID           uint32
 	GuestAgent         bool
 	WaitForCloudInit   bool
+	Accelerator        acceleration.Policy
 	NICs               []NIC
 	AllowEgress        bool
 	PortForwards       []PortForward
@@ -66,6 +134,11 @@ type NIC struct {
 	NamespacePID int
 }
 
+type NICObservation struct {
+	DevicePresent bool
+	NetdevID      string
+}
+
 type PortForward struct {
 	ListenAddress string
 	HostPort      int
@@ -74,12 +147,18 @@ type PortForward struct {
 }
 
 type Runtime struct {
+	Generation             string
+	Accelerator            acceleration.Policy
 	PIDFile                string
+	PID                    int
+	ProcessStartTime       uint64
+	HostBootID             string
 	QMPPath                string
 	LogPath                string
 	BootID                 string
 	GuestAgentPath         string
 	SerialPath             string
+	ConsolePath            string
 	NetworkTopologyVersion int
 	MaxNICSlots            int
 }
@@ -98,6 +177,33 @@ const (
 	RuntimePaused  RuntimeState = "paused"
 )
 
+func DescribeOperation(operation Operation) string {
+	switch operation {
+	case OperationStart:
+		return "start QEMU process"
+	case OperationStop:
+		return "request QEMU shutdown"
+	case OperationKill:
+		return "force QEMU stop"
+	case OperationPause:
+		return "pause QEMU execution"
+	case OperationResume:
+		return "resume QEMU execution"
+	case OperationAttachNIC:
+		return "attach QEMU network interface"
+	case OperationObserveNIC:
+		return "inspect QEMU network interface"
+	case OperationRemoveNICBackend:
+		return "remove QEMU network backend"
+	case OperationPublishPort:
+		return "publish QEMU port forward"
+	case OperationUnpublishPort:
+		return "remove QEMU port forward"
+	default:
+		return "perform QEMU mutation"
+	}
+}
+
 type Observation struct {
 	State RuntimeState
 }
@@ -105,26 +211,81 @@ type Observation struct {
 type Operation string
 
 const (
-	OperationStart         Operation = "qemu.start"
-	OperationStop          Operation = "qemu.stop"
-	OperationKill          Operation = "qemu.kill"
-	OperationPause         Operation = "qemu.pause"
-	OperationResume        Operation = "qemu.resume"
-	OperationAttachNIC     Operation = "qemu.attach-nic"
-	OperationPublishPort   Operation = "qemu.publish-port"
-	OperationUnpublishPort Operation = "qemu.unpublish-port"
-	OperationObserve       Operation = "qemu.observe"
+	OperationStart            Operation = "qemu.start"
+	OperationStop             Operation = "qemu.stop"
+	OperationKill             Operation = "qemu.kill"
+	OperationPause            Operation = "qemu.pause"
+	OperationResume           Operation = "qemu.resume"
+	OperationAttachNIC        Operation = "qemu.attach-nic"
+	OperationObserveNIC       Operation = "qemu.observe-nic"
+	OperationRemoveNICBackend Operation = "qemu.remove-nic-backend"
+	OperationPublishPort      Operation = "qemu.publish-port"
+	OperationUnpublishPort    Operation = "qemu.unpublish-port"
+	OperationObserve          Operation = "qemu.observe"
 )
 
+// QMPCommandError preserves the structured QMP error class at the protocol
+// boundary so callers never need to parse human-oriented descriptions.
+type QMPCommandError struct {
+	Command     string
+	Class       string
+	Description string
+}
+
+func (e *QMPCommandError) Error() string {
+	return fmt.Sprintf("QMP %s failed (%s): %s", e.Command, e.Class, e.Description)
+}
+
 var (
-	ErrInvalidPIDFile         = errors.New("invalid QEMU PID file")
-	ErrNotInstalled           = errors.New("QEMU is not installed")
-	ErrUnsupportedArch        = errors.New("unsupported QEMU architecture")
-	ErrRuntimeAlreadyPresent  = errors.New("QEMU runtime already exists")
-	ErrRuntimeNotFound        = errors.New("QEMU runtime was not found")
-	ErrInvalidTransition      = errors.New("invalid QEMU runtime transition")
-	ErrUnsafeRuntimeDirectory = errors.New("unsafe QEMU runtime directory")
+	ErrInvalidPIDFile          = errors.New("invalid QEMU PID file")
+	ErrKVMInitialization       = errors.New("QEMU could not initialize KVM on this host")
+	ErrKVMUnavailable          = errors.New("KVM acceleration is unavailable")
+	ErrAccelerationConflict    = errors.New("QEMU accelerator policy conflicts with the machine type")
+	ErrNotInstalled            = errors.New("QEMU is not installed")
+	ErrUnsupportedArch         = errors.New("unsupported QEMU architecture")
+	ErrRuntimeAlreadyPresent   = errors.New("QEMU runtime already exists")
+	ErrRuntimeNotFound         = errors.New("QEMU runtime was not found")
+	ErrInvalidTransition       = errors.New("invalid QEMU runtime transition")
+	ErrUnsafeRuntimeDirectory  = errors.New("unsafe QEMU runtime directory")
+	ErrProcessIdentityMismatch = errors.New("QEMU process identity does not match saved runtime")
 )
+
+type AccelerationError struct {
+	Policy acceleration.Policy
+	Reason string
+	Kind   error
+	Cause  error
+}
+
+func (e *AccelerationError) Error() string {
+	return fmt.Sprintf("QEMU accelerator %s cannot be used: %s", e.Policy, e.Reason)
+}
+
+func (e *AccelerationError) Unwrap() []error {
+	var causes []error
+	if e.Kind != nil {
+		causes = append(causes, e.Kind)
+	}
+	if e.Cause != nil {
+		causes = append(causes, e.Cause)
+	}
+	return causes
+}
+
+type ProcessIdentityError struct {
+	SavedPID           int
+	SavedStartTime     uint64
+	SavedHostBootID    string
+	ObservedPID        int
+	ObservedStartTime  uint64
+	ObservedHostBootID string
+}
+
+func (e *ProcessIdentityError) Error() string {
+	return fmt.Sprintf("%v: saved PID %d, observed PID %d", ErrProcessIdentityMismatch, e.SavedPID, e.ObservedPID)
+}
+
+func (e *ProcessIdentityError) Unwrap() error { return ErrProcessIdentityMismatch }
 
 type PathOperation string
 

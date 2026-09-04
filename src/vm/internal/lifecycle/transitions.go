@@ -5,8 +5,12 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
+	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/acceleration"
 	"github.com/nvidia/dante/src/vm/internal/backend"
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 )
 
@@ -22,6 +26,7 @@ const (
 	operationCreate    operation = "create"
 	operationClone     operation = "clone"
 	operationStart     operation = "start"
+	operationRestart   operation = "restart"
 	operationStop      operation = "stop"
 	operationKill      operation = "kill"
 	operationFreeze    operation = "freeze"
@@ -51,19 +56,63 @@ func (s transitionService) prepareStart(ctx context.Context, target string, opti
 	if err != nil {
 		return transitionChange{}, err
 	}
-	if err := s.Store.VerifyMachineImage(ctx, machine); err != nil {
+	if err := s.verifyMachineImage(ctx, machine); err != nil {
 		return transitionChange{}, err
 	}
-	return s.startChange(machine, options...), nil
+	return s.startChange(machine, options...)
 }
 
-func (s transitionService) startChange(machine domain.Machine, options ...backend.StartOptions) transitionChange {
+func (s transitionService) verifyMachineImage(ctx context.Context, machine domain.Machine) error {
+	timeout := s.config().ImageValidationTimeout
+	validationCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	err := s.Store.VerifyMachineImage(validationCtx, machine)
+	return s.phaseTimeout(ctx, validationCtx, machine.Name, "image validation", timeout, err)
+}
+
+func (s transitionService) phaseTimeout(parent, phase context.Context, machine, phaseName string, timeout time.Duration, err error) error {
+	if err == nil || parent.Err() != nil || !errors.Is(context.Cause(phase), context.DeadlineExceeded) {
+		return err
+	}
+	return &diagnostic.Error{
+		Code: diagnostic.CodeTimeout, Summary: "machine operation phase timed out",
+		Fields: []diagnostic.Field{
+			{Label: "machine", Value: machine},
+			{Label: "phase", Value: phaseName},
+			{Label: "configured timeout", Value: timeout.String()},
+		},
+		Cause: err,
+	}
+}
+
+func (s transitionService) startChange(machine domain.Machine, options ...backend.StartOptions) (transitionChange, error) {
 	change := newTransition(operationStart, machine, domain.MachineRunning)
 	if len(options) != 0 {
 		change.startOptions = options[0]
 	}
+	normalized, err := normalizedStartOptions(change.startOptions)
+	if err != nil {
+		return transitionChange{}, err
+	}
+	change.startOptions = normalized
 	change.prepareNetwork = s.Network != nil
-	return change
+	return change, nil
+}
+
+func normalizedStartOptions(options backend.StartOptions) (backend.StartOptions, error) {
+	policy, err := acceleration.Parse(string(options.Accelerator))
+	if err != nil {
+		return backend.StartOptions{}, &diagnostic.Error{
+			Code: diagnostic.CodeInvalidInput, Summary: "machine accelerator policy is invalid",
+			Fields: []diagnostic.Field{
+				{Label: "received accelerator", Value: string(options.Accelerator)},
+				{Label: "supported accelerators", Value: "auto, kvm, tcg"},
+			},
+			Cause: err,
+		}
+	}
+	options.Accelerator = policy
+	return options, nil
 }
 
 func (s transitionService) prepareStop(ctx context.Context, target string) (transitionChange, error) {
@@ -116,6 +165,29 @@ func (s transitionService) resolveTransition(ctx context.Context, target string,
 		return domain.Machine{}, err
 	}
 	want := requiredState(operation)
+	if machine.State == domain.MachineStopped && machine.Runtime != nil {
+		if operation == operationKill {
+			return machine, nil
+		}
+		return domain.Machine{}, &diagnostic.Error{
+			Code: diagnostic.CodeConflict, Summary: "machine runtime recovery is required",
+			Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "requested operation", Value: operationLabel(operation)}, {Label: "runtime generation", Value: machine.Runtime.Generation}, {Label: "runtime phase", Value: string(machine.Runtime.Phase)}},
+			Hint:   "inspect the machine runtime before retrying",
+		}
+	}
+	if operation == operationKill && machine.State == domain.MachineStopped {
+		return domain.Machine{}, invalid(operationLabel(operation), &machine, "running or frozen, or a stopped machine with an unresolved runtime")
+	}
+	if machine.Runtime != nil && machine.Runtime.Phase != domain.RuntimeRunning {
+		if operation == operationKill || operation == operationStop && machine.Runtime.Phase == domain.RuntimeCleaning {
+			return machine, nil
+		}
+		return domain.Machine{}, &diagnostic.Error{
+			Code: diagnostic.CodeConflict, Summary: "machine runtime recovery is required",
+			Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "requested operation", Value: operationLabel(operation)}, {Label: "runtime generation", Value: machine.Runtime.Generation}, {Label: "runtime phase", Value: string(machine.Runtime.Phase)}},
+			Hint:   "inspect the machine runtime before retrying",
+		}
+	}
 	if !stateAllowed(operation, machine.State) {
 		return domain.Machine{}, invalid(operationLabel(operation), &machine, want)
 	}
@@ -124,10 +196,12 @@ func (s transitionService) resolveTransition(ctx context.Context, target string,
 
 func stateAllowed(operation operation, current domain.MachineState) bool {
 	switch operation {
-	case operationStart:
+	case operationStart, operationRestart:
 		return current == domain.MachineStopped
-	case operationStop, operationKill:
+	case operationStop:
 		return current == domain.MachineRunning || current == domain.MachineFrozen
+	case operationKill:
+		return current == domain.MachineStopped || current == domain.MachineRunning || current == domain.MachineFrozen
 	case operationFreeze:
 		return current == domain.MachineRunning
 	case operationUnfreeze:
@@ -139,7 +213,7 @@ func stateAllowed(operation operation, current domain.MachineState) bool {
 
 func requiredState(operation operation) string {
 	switch operation {
-	case operationStart:
+	case operationStart, operationRestart:
 		return "stopped"
 	case operationStop, operationKill:
 		return "running or frozen"

@@ -17,8 +17,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
+	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
 	_ "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
@@ -34,18 +37,32 @@ type Store struct {
 	db        *sql.DB
 	directory *os.File
 	lock      *os.File
+	config    vmdconfig.VMDConfig
 
 	resolveSudoOwner func() (sudoOwner, bool, error)
 	chownFile        stateFileChown
+	backupMigration  schemaMigrationBackup
 }
+
+type schemaMigrationBackup func(sourceVersion, targetVersion int64) (string, error)
 
 type sudoOwner struct {
 	uid int
 	gid int
 }
 
-func New(dir string) (*Store, error) {
-	return newStore(dir, filepath.Abs)
+func New(dir string, configs ...vmdconfig.VMDConfig) (*Store, error) {
+	store, err := newStore(dir, filepath.Abs)
+	if err != nil {
+		return nil, err
+	}
+	if len(configs) > 0 && configs[0] != (vmdconfig.VMDConfig{}) {
+		if err := configs[0].Validate(); err != nil {
+			return nil, err
+		}
+		store.config = configs[0]
+	}
+	return store, nil
 }
 
 func newStore(dir string, absolutePath func(string) (string, error)) (*Store, error) {
@@ -59,13 +76,13 @@ func newStore(dir string, absolutePath func(string) (string, error)) (*Store, er
 		}
 		dir = absolute
 	}
-	return &Store{dir: dir}, nil
+	return &Store{dir: dir, config: vmdconfig.Default()}, nil
 }
 
 // MustNew handles construction failure by panicking. It is intended for test
 // setup where a path-resolution failure makes the test environment unusable.
-func MustNew(dir string) *Store {
-	store, err := New(dir)
+func MustNew(dir string, configs ...vmdconfig.VMDConfig) *Store {
+	store, err := New(dir, configs...)
 	if err != nil {
 		panic(err)
 	}
@@ -73,6 +90,14 @@ func MustNew(dir string) *Store {
 }
 
 func (s *Store) Dir() string { return s.dir }
+
+func (s *Store) databaseLockTimeout() time.Duration {
+	timeout := s.config.DatabaseLockTimeout
+	if timeout <= 0 {
+		timeout = vmdconfig.Default().DatabaseLockTimeout
+	}
+	return timeout
+}
 
 func (s *Store) Close() error {
 	s.accessMu.Lock()
@@ -224,7 +249,8 @@ func (s *Store) initialize(ctx context.Context) (database *sql.DB, returnErr err
 	if err := lock.Chmod(0o600); err != nil {
 		return nil, &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "state lock permissions cannot be secured", Fields: []diagnostic.Field{{Label: "expected path", Value: filepath.Join(s.dir, lockName)}, {Label: "expected permissions", Value: "0600"}, {Label: "reason", Value: normalizedFilesystemReason(err)}}, Cause: err}
 	}
-	lockDeadline := time.Now().Add(5 * time.Second)
+	lockTimeout := s.databaseLockTimeout()
+	lockDeadline := time.Now().Add(lockTimeout)
 	for {
 		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
@@ -232,7 +258,7 @@ func (s *Store) initialize(ctx context.Context) (database *sql.DB, returnErr err
 			break
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) || time.Now().After(lockDeadline) {
-			return nil, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "state database is busy", Fields: []diagnostic.Field{{Label: "expected path", Value: filepath.Join(s.dir, lockName)}, {Label: "timeout", Value: "5s"}}, Hint: "wait for the other vm operation to finish and retry", Cause: err}
+			return nil, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "state database is busy", Fields: []diagnostic.Field{{Label: "expected path", Value: filepath.Join(s.dir, lockName)}, {Label: "configured timeout", Value: lockTimeout.String()}}, Hint: "wait for the other vm operation to finish and retry", Cause: err}
 		}
 		select {
 		case <-ctx.Done():
@@ -251,12 +277,22 @@ func (s *Store) initialize(ctx context.Context) (database *sql.DB, returnErr err
 	if err := databaseFile.Chmod(0o600); err != nil {
 		return nil, &diagnostic.Error{Code: diagnostic.CodePermission, Summary: "state database permissions cannot be secured", Fields: []diagnostic.Field{{Label: "expected path", Value: databasePath}, {Label: "expected permissions", Value: "0600"}, {Label: "reason", Value: normalizedFilesystemReason(err)}}, Cause: err}
 	}
+	databaseInfo, err := databaseFile.Stat()
+	if err != nil {
+		return nil, statePathError("state database cannot be accessed", databasePath, err)
+	}
 
-	db, err := openDatabaseAt(ctx, stateDatabaseAccessPath(directory), databasePath)
+	db, err := openDatabaseAt(ctx, stateDatabaseAccessPath(directory), databasePath, databaseInfo.Size() != 0)
 	if err != nil {
 		return nil, err
 	}
-	if err := initializeSchemaAt(ctx, db, databasePath); err != nil {
+	backupMigration := s.backupMigration
+	if backupMigration == nil {
+		backupMigration = func(sourceVersion, targetVersion int64) (string, error) {
+			return createMigrationBackup(ctx, db, directory, s.dir, sourceVersion, targetVersion, owner, sudo, s.stateFileChown())
+		}
+	}
+	if err := initializeSchemaAt(ctx, db, databasePath, backupMigration); err != nil {
 		closeErr := db.Close()
 		if diagnostic.Primary(err) != nil {
 			return nil, diagnostic.WithRelated(err, closeErr)
@@ -309,6 +345,13 @@ func normalizedFilesystemReason(err error) string {
 }
 
 func normalizedDatabaseReason(err error) string {
+	type sqliteErrorCoder interface {
+		Code() int
+	}
+	var sqliteError sqliteErrorCoder
+	if errors.As(err, &sqliteError) && sqliteError.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY {
+		return "foreign key constraint failed"
+	}
 	message := strings.ToLower(err.Error())
 	switch {
 	case errors.Is(err, os.ErrPermission):
@@ -433,10 +476,10 @@ func combineStateCleanupErrors(cleanup []error) error {
 }
 
 func openDatabase(ctx context.Context, path string) (*sql.DB, error) {
-	return openDatabaseAt(ctx, path, path)
+	return openDatabaseAt(ctx, path, path, true)
 }
 
-func openDatabaseAt(ctx context.Context, accessPath, displayPath string) (*sql.DB, error) {
+func openDatabaseAt(ctx context.Context, accessPath, displayPath string, checkIntegrity bool) (*sql.DB, error) {
 	dsn := "file:" + filepath.ToSlash(accessPath) + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -447,13 +490,18 @@ func openDatabaseAt(ctx context.Context, accessPath, displayPath string) (*sql.D
 	if err := db.PingContext(ctx); err != nil {
 		return nil, diagnostic.WithRelated(databaseOpenError(displayPath, err), db.Close())
 	}
+	if checkIntegrity {
+		if err := verifyDatabaseIntegrity(ctx, db, displayPath); err != nil {
+			return nil, diagnostic.WithRelated(err, db.Close())
+		}
+	}
 	return db, nil
 }
 
 func databaseOpenError(path string, cause error) error {
 	reason := normalizedDatabaseReason(cause)
 	if reason == "database is corrupt" {
-		return &diagnostic.Error{Code: diagnostic.CodeCorrupt, Summary: "state database is invalid", Fields: []diagnostic.Field{{Label: "source", Value: path}, {Label: "problem", Value: "file is not a SQLite database"}}, Hint: "restore a valid state database or move this file aside to create new state", Cause: cause}
+		return stateDatabaseCorruptionError(path, "open database", cause, nil)
 	}
 	code := diagnostic.CodeUnavailable
 	if reason == "permission denied" {
@@ -462,11 +510,76 @@ func databaseOpenError(path string, cause error) error {
 	return &diagnostic.Error{Code: code, Summary: "state database cannot be opened", Fields: []diagnostic.Field{{Label: "expected path", Value: path}, {Label: "reason", Value: reason}}, Hint: "verify ownership and permissions for the state directory", Cause: cause}
 }
 
-func initializeSchema(ctx context.Context, db *sql.DB) error {
-	return initializeSchemaAt(ctx, db, databaseName)
+func verifyDatabaseIntegrity(ctx context.Context, db *sql.DB, path string) error {
+	rows, err := db.QueryContext(ctx, `PRAGMA quick_check(10)`)
+	if err != nil {
+		return databaseIntegrityCheckFailure(path, "run SQLite quick check", err)
+	}
+	var problems []string
+	for rows.Next() {
+		var problem string
+		if err := rows.Scan(&problem); err != nil {
+			readErr := databaseIntegrityCheckFailure(path, "read SQLite quick check result", err)
+			return diagnostic.WithRelated(readErr, rows.Close())
+		}
+		problems = append(problems, problem)
+	}
+	if err := rows.Err(); err != nil {
+		readErr := databaseIntegrityCheckFailure(path, "read SQLite quick check results", err)
+		return diagnostic.WithRelated(readErr, rows.Close())
+	}
+	if err := rows.Close(); err != nil {
+		return databaseIntegrityCheckFailure(path, "close SQLite quick check results", err)
+	}
+	if len(problems) == 1 && problems[0] == "ok" {
+		return nil
+	}
+	if len(problems) == 0 {
+		problems = []string{"SQLite quick check returned no result"}
+	}
+	return stateDatabaseCorruptionError(path, "check integrity",
+		fmt.Errorf("SQLite quick check reported inconsistent database state: %s", strings.Join(problems, "; ")), problems)
 }
 
-func initializeSchemaAt(ctx context.Context, db *sql.DB, path string) error {
+func databaseIntegrityCheckFailure(path, stage string, cause error) error {
+	if isSQLiteCorruption(cause) {
+		return stateDatabaseCorruptionError(path, "check integrity", cause, nil)
+	}
+	return &diagnostic.Error{
+		Code: diagnostic.CodeUnavailable, Summary: "state database integrity could not be checked",
+		Fields: []diagnostic.Field{{Label: "state database", Value: path}, {Label: "stage", Value: stage}},
+		Hint:   "retry after the current vm operation finishes", Cause: cause,
+	}
+}
+
+func stateDatabaseCorruptionError(path, operation string, cause error, problems []string) error {
+	fields := []diagnostic.Field{{Label: "operation", Value: operation}, {Label: "state database", Value: path}}
+	if len(problems) != 0 {
+		fields = append(fields, diagnostic.Field{Label: "integrity check", Value: "failed"})
+	}
+	return &diagnostic.Error{
+		Code: diagnostic.CodeCorrupt, Summary: "saved state is corrupt", Fields: fields,
+		Hint: "stop vm operations, preserve the database, and restore a verified backup before retrying", Cause: cause,
+	}
+}
+
+func isSQLiteCorruption(err error) bool {
+	type sqliteErrorCoder interface {
+		Code() int
+	}
+	var sqliteError sqliteErrorCoder
+	if !errors.As(err, &sqliteError) {
+		return false
+	}
+	code := sqliteError.Code() & 0xff
+	return code == sqlite3.SQLITE_CORRUPT || code == sqlite3.SQLITE_NOTADB
+}
+
+func initializeSchema(ctx context.Context, db *sql.DB) error {
+	return initializeSchemaAt(ctx, db, databaseName, nil)
+}
+
+func initializeSchemaAt(ctx context.Context, db *sql.DB, path string, backupMigration schemaMigrationBackup) error {
 	var legacy, gooseTable int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'`).Scan(&legacy); err != nil {
 		return fmt.Errorf("inspect legacy state schema: %w", err)
@@ -474,13 +587,14 @@ func initializeSchemaAt(ctx context.Context, db *sql.DB, path string) error {
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'goose_db_version'`).Scan(&gooseTable); err != nil {
 		return fmt.Errorf("inspect Goose state schema: %w", err)
 	}
+	var sourceVersion int64
+	hasExistingSchema := legacy != 0 || gooseTable != 0
 	if legacy != 0 && gooseTable == 0 {
-		var version int
-		if err := db.QueryRowContext(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&version); err != nil {
+		if err := db.QueryRowContext(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&sourceVersion); err != nil {
 			return fmt.Errorf("read legacy state schema version: %w", err)
 		}
-		if version != 1 {
-			return &diagnostic.Error{Code: diagnostic.CodeCorrupt, Summary: "legacy state database version is not supported", Fields: []diagnostic.Field{{Label: "source", Value: path}, {Label: "database version", Value: strconv.Itoa(version)}, {Label: "supported legacy version", Value: "1"}}, Hint: "migrate the database with a compatible older vm version first"}
+		if sourceVersion != 1 {
+			return &diagnostic.Error{Code: diagnostic.CodeCorrupt, Summary: "legacy state database version is not supported", Fields: []diagnostic.Field{{Label: "source", Value: path}, {Label: "database version", Value: strconv.FormatInt(sourceVersion, 10)}, {Label: "supported legacy version", Value: "1"}}, Hint: "migrate the database with a compatible older vm version first"}
 		}
 	}
 	if legacy == 0 && gooseTable == 0 {
@@ -505,8 +619,36 @@ func initializeSchemaAt(ctx context.Context, db *sql.DB, path string) error {
 		return &diagnostic.Error{Code: diagnostic.CodeInternal, Summary: "this vm executable is incomplete", Fields: []diagnostic.Field{{Label: "missing component", Value: "embedded state migrations"}}, Hint: "reinstall or rebuild vm"}
 	}
 	targetVersion := sources[len(sources)-1].Version
+	if gooseTable != 0 {
+		sourceVersion, err = provider.GetDBVersion(ctx)
+		if err != nil {
+			return fmt.Errorf("read state database migration version: %w", err)
+		}
+	}
+	if sourceVersion > targetVersion {
+		return &diagnostic.Error{
+			Code: diagnostic.CodeConflict, Summary: "state database schema is newer than this vm version",
+			Fields: []diagnostic.Field{
+				{Label: "source", Value: path},
+				{Label: "database version", Value: strconv.FormatInt(sourceVersion, 10)},
+				{Label: "supported version", Value: strconv.FormatInt(targetVersion, 10)},
+			},
+			Hint: "use a compatible newer vm version or restore the matching pre-migration backup while the daemon is stopped",
+		}
+	}
+	backupPath := ""
+	if hasExistingSchema && sourceVersion < targetVersion && backupMigration != nil {
+		backupPath, err = backupMigration(sourceVersion, targetVersion)
+		if err != nil {
+			return err
+		}
+	}
 	if _, err := provider.Up(ctx); err != nil {
-		return &diagnostic.Error{Code: diagnostic.CodeCorrupt, Summary: "state database migration failed", Fields: []diagnostic.Field{{Label: "source", Value: path}, {Label: "target version", Value: strconv.FormatInt(targetVersion, 10)}}, Hint: "preserve the database and retry with a compatible vm version", Cause: err}
+		fields := []diagnostic.Field{{Label: "source", Value: path}, {Label: "target version", Value: strconv.FormatInt(targetVersion, 10)}}
+		if backupPath != "" {
+			fields = append(fields, diagnostic.Field{Label: "migration backup", Value: backupPath})
+		}
+		return &diagnostic.Error{Code: diagnostic.CodeCorrupt, Summary: "state database migration failed", Fields: fields, Hint: "preserve the database and retry with a compatible vm version", Cause: err}
 	}
 	version, err := provider.GetDBVersion(ctx)
 	if err != nil {
@@ -607,45 +749,72 @@ func databaseRecoveryHint(err error) string {
 	case "filesystem is read-only":
 		return "make the state filesystem writable and retry"
 	default:
-		return "retry the operation"
+		return ""
 	}
 }
 
-func (s *Store) write(ctx context.Context, fn func(*sql.Conn) error) error {
+func (s *Store) write(ctx context.Context, description string, fn func(*sql.Conn) error) error {
 	db, err := s.database(ctx)
 	if err != nil {
 		return err
 	}
-	return s.withDatabaseLock(ctx, func() error { return withImmediate(ctx, db, fn) })
+	return action.Do(ctx, description, func() error {
+		return s.withDatabaseLock(ctx, db, func(current *sql.DB) error { return withImmediate(ctx, current, fn) })
+	})
 }
 
 func readStore[T any](ctx context.Context, store *Store, fn func(sqlRunner) (T, error)) (result T, err error) {
-	db, err := store.database(ctx)
-	if err != nil {
+	read := func() (T, error) {
+		var current T
+		db, err := store.database(ctx)
+		if err != nil {
+			return current, err
+		}
+		err = store.withDatabaseLock(ctx, db, func(currentDB *sql.DB) error {
+			var readErr error
+			current, readErr = withRead(ctx, currentDB, fn)
+			return readErr
+		})
+		return current, err
+	}
+	return readWithCorruptionRecovery(filepath.Join(store.dir, databaseName), read, store.Close)
+}
+
+func readWithCorruptionRecovery[T any](databasePath string, read func() (T, error), reset func() error) (result T, err error) {
+	result, err = read()
+	if err == nil || !isSQLiteCorruption(err) {
 		return result, err
 	}
-	err = store.withDatabaseLock(ctx, func() error {
-		var readErr error
-		result, readErr = withRead(ctx, db, fn)
-		return readErr
-	})
+	if resetErr := reset(); resetErr != nil {
+		return result, diagnostic.WithRelated(
+			stateDatabaseCorruptionError(databasePath, "read records", err, nil), resetErr)
+	}
+	result, err = read()
+	if err != nil && isSQLiteCorruption(err) {
+		return result, stateDatabaseCorruptionError(databasePath, "read records", err, nil)
+	}
 	return result, err
 }
 
-func (s *Store) withDatabaseLock(ctx context.Context, operation func() error) (returnErr error) {
+func (s *Store) withDatabaseLock(ctx context.Context, expected *sql.DB, operation func(*sql.DB) error) (returnErr error) {
 	s.accessMu.Lock()
 	defer s.accessMu.Unlock()
+	db, err := s.databaseForAccess(ctx, expected)
+	if err != nil {
+		return err
+	}
 	if s.lock == nil {
 		return &diagnostic.Error{Code: diagnostic.CodeInternal, Summary: "state database lock is unavailable", Fields: []diagnostic.Field{{Label: "expected path", Value: filepath.Join(s.dir, lockName)}}}
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	lockTimeout := s.databaseLockTimeout()
+	deadline := time.Now().Add(lockTimeout)
 	for {
 		err := syscall.Flock(int(s.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
 			break
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) || time.Now().After(deadline) {
-			return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "state database is busy", Fields: []diagnostic.Field{{Label: "expected path", Value: filepath.Join(s.dir, lockName)}, {Label: "timeout", Value: "5s"}}, Hint: "wait for the other vm operation to finish and retry", Cause: err}
+			return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "state database is busy", Fields: []diagnostic.Field{{Label: "expected path", Value: filepath.Join(s.dir, lockName)}, {Label: "configured timeout", Value: lockTimeout.String()}}, Hint: "wait for the other vm operation to finish and retry", Cause: err}
 		}
 		timer := time.NewTimer(25 * time.Millisecond)
 		select {
@@ -670,5 +839,15 @@ func (s *Store) withDatabaseLock(ctx context.Context, operation func() error) (r
 			}
 		}
 	}()
-	return operation()
+	return operation(db)
+}
+
+func (s *Store) databaseForAccess(ctx context.Context, expected *sql.DB) (*sql.DB, error) {
+	s.mu.Lock()
+	current := s.db
+	s.mu.Unlock()
+	if current == expected {
+		return current, nil
+	}
+	return s.database(ctx)
 }

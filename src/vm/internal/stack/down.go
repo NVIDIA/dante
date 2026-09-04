@@ -5,9 +5,12 @@ package stack
 
 import (
 	"context"
+	"errors"
 	"sort"
 
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
+	"github.com/nvidia/dante/src/vm/internal/identifier"
 )
 
 // Down validates stack ownership and network dependencies, then stops and
@@ -16,11 +19,20 @@ func (s StackService) Down(ctx context.Context, config Config, options DownOptio
 	if s.Store == nil {
 		return Result{}, invalidStackOperation("stack store is unavailable")
 	}
+	_, registrationErr := s.Store.StackRegistration(ctx, config.Name)
+	registered := registrationErr == nil
+	if registrationErr != nil && !errors.Is(registrationErr, identifier.ErrNotFound) {
+		return Result{}, registrationErr
+	}
 	machines, err := s.Store.List(ctx)
 	if err != nil {
 		return Result{}, err
 	}
 	networks, err := s.Store.ListNetworks(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	links, err := s.Store.ListNetworkLinks(ctx)
 	if err != nil {
 		return Result{}, err
 	}
@@ -77,11 +89,30 @@ func (s StackService) Down(ctx context.Context, config Config, options DownOptio
 	}
 	sort.Strings(orphanMachines)
 	sort.Strings(orphanNetworks)
+	linksByNetwork := make(map[string]domain.NetworkLink, len(links))
+	for _, link := range links {
+		linksByNetwork[link.NetworkID] = link
+	}
+	ownedLinks := make(map[string]domain.NetworkLink)
+	for name, network := range ownedNetworks {
+		link, exists := linksByNetwork[network.ID]
+		if !exists {
+			continue
+		}
+		if link.OwnerStack != config.Name {
+			owner := link.OwnerStack
+			if owner == "" {
+				owner = "imperative"
+			}
+			return Result{}, &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "stack network has a link owned by another workflow", Fields: []diagnostic.Field{{Label: "network", Value: network.Name}, {Label: "link owner", Value: owner}}, Hint: "remove the link with its owning workflow before retrying stack down"}
+		}
+		ownedLinks[name] = link
+	}
 
 	if err := s.validateNetworkDependencies(ctx, ownedMachines, ownedNetworks, machines, config.Name, options.RemoveOrphans); err != nil {
 		return Result{}, err
 	}
-	orderedMachines, err := orderedOwnedMachines(config, ownedMachines)
+	orderedMachines, err := orderedOwnedMachines(config, ownedMachines, options.machineOrder)
 	if err != nil {
 		return Result{}, err
 	}
@@ -93,8 +124,11 @@ func (s StackService) Down(ctx context.Context, config Config, options DownOptio
 	}
 	result := Result{OrphanMachines: orphanMachines, OrphanNetworks: orphanNetworks}
 	for _, machine := range orderedMachines {
-		if machine.State == domain.MachineStopped {
+		if machine.State == domain.MachineStopped && machine.Runtime == nil {
 			continue
+		}
+		if machine.State == domain.MachineStopped && !options.Force {
+			return result, &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "stack machine runtime recovery is required", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "runtime generation", Value: machine.Runtime.Generation}}, Hint: "retry stack down with force to terminate the unresolved runtime"}
 		}
 		var stopped domain.Machine
 		if options.Force {
@@ -115,11 +149,26 @@ func (s StackService) Down(ctx context.Context, config Config, options DownOptio
 		result.ResourceIDs = append(result.ResourceIDs, destroyed.ID)
 	}
 	for _, name := range networkNames {
+		link, exists := ownedLinks[name]
+		if !exists {
+			continue
+		}
+		if err := s.Runtime.RemoveNetworkLink(ctx, ownedNetworks[name], config.Name, options); err != nil {
+			return result, err
+		}
+		result.ResourceIDs = append(result.ResourceIDs, link.ID)
+	}
+	for _, name := range networkNames {
 		network := ownedNetworks[name]
 		if err := s.Runtime.DestroyNetwork(ctx, network, options); err != nil {
 			return result, err
 		}
 		result.ResourceIDs = append(result.ResourceIDs, network.ID)
+	}
+	if registered && len(result.OrphanMachines) == 0 && len(result.OrphanNetworks) == 0 {
+		if err := s.Store.RemoveStackRegistration(ctx, config.Name); err != nil && !errors.Is(err, identifier.ErrNotFound) {
+			return result, err
+		}
 	}
 	return result, nil
 }

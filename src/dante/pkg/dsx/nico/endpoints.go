@@ -113,22 +113,23 @@ func (c Client) StopRESTEndpointForwards() error {
 stop_forward() {
   name="$1"
   resource="$2"
-  pid_file="/tmp/dante-nico-endpoint-${name}.pid"
-  stop_file="/tmp/dante-nico-endpoint-${name}.stop"
-  : > "${stop_file}"
-  [ -f "${pid_file}" ] || return 0
-  pid="$(cat "${pid_file}" 2>/dev/null || true)"
-  case "${pid}" in
-    ''|*[!0-9]*) rm -f "${pid_file}"; return 0 ;;
-  esac
-  if kill -0 "${pid}" 2>/dev/null; then
-    cmdline="$(tr '\000' ' ' < "/proc/${pid}/cmdline" 2>/dev/null || true)"
-    case "${cmdline}" in
-      *"kubectl"*"port-forward"*"${resource}"*) kill -- "-${pid}" 2>/dev/null || kill "${pid}" 2>/dev/null || true ;;
-      *) echo "refusing to stop PID ${pid}: it is not the DANTE ${name} forward" >&2; return 1 ;;
+  for pid_file in "/tmp/dante-nico-endpoint-${name}.pid" /tmp/dante-nico-endpoint-${name}-*.pid; do
+    [ -f "${pid_file}" ] || continue
+    stop_file="${pid_file%.pid}.stop"
+    : > "${stop_file}"
+    pid="$(cat "${pid_file}" 2>/dev/null || true)"
+    case "${pid}" in
+      ''|*[!0-9]*) rm -f "${pid_file}"; continue ;;
     esac
-  fi
-  rm -f "${pid_file}"
+    if kill -0 "${pid}" 2>/dev/null; then
+      cmdline="$(tr '\000' ' ' < "/proc/${pid}/cmdline" 2>/dev/null || true)"
+      case "${cmdline}" in
+        *"kubectl"*"port-forward"*"${resource}"*) kill -- "-${pid}" 2>/dev/null || kill "${pid}" 2>/dev/null || true ;;
+        *) echo "refusing to stop PID ${pid}: it is not the DANTE ${name} forward" >&2; return 1 ;;
+      esac
+    fi
+    rm -f "${pid_file}"
+  done
 }
 
 stop_forward nico-rest svc/nico-rest-api
@@ -239,9 +240,9 @@ namespace=%s
 resource=%s
 local_port=%s
 service_port=%s
-pid_file="/tmp/dante-nico-endpoint-${name}.pid"
-log_file="/tmp/dante-nico-endpoint-${name}.log"
-stop_file="/tmp/dante-nico-endpoint-${name}.stop"
+pid_file="/tmp/dante-nico-endpoint-${name}-${local_port}.pid"
+log_file="/tmp/dante-nico-endpoint-${name}-${local_port}.log"
+stop_file="/tmp/dante-nico-endpoint-${name}-${local_port}.stop"
 %s
 stop_matching_forwards() {
   for cmdline_file in /proc/[0-9]*/cmdline; do
@@ -310,8 +311,9 @@ func endpointForwardWaitShell(spec endpointForwardSpec) string {
 	return fmt.Sprintf(`
 name=%s
 resource=%s
-pid_file="/tmp/dante-nico-endpoint-${name}.pid"
-stop_file="/tmp/dante-nico-endpoint-${name}.stop"
+local_port=%s
+pid_file="/tmp/dante-nico-endpoint-${name}-${local_port}.pid"
+stop_file="/tmp/dante-nico-endpoint-${name}-${local_port}.stop"
 clear_pid_file_if_owned() {
   [ "$(cat "${pid_file}" 2>/dev/null || true)" = "${forward_pid}" ] && rm -f "${pid_file}"
 }
@@ -349,7 +351,7 @@ while kill -0 "${forward_pid}" 2>/dev/null; do
 done
 clear_pid_file_if_owned
 printf 'DANTE_NICO_ENDPOINT_FORWARD_EXITED=%%s\n' "${name}"
-`, shellQuote(spec.name), shellQuote(spec.resource))
+`, shellQuote(spec.name), shellQuote(spec.resource), shellQuote(strconv.Itoa(spec.localPort)))
 }
 
 func startEndpointForwardSupervisor(c Client, spec endpointForwardSpec) {

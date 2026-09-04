@@ -33,6 +33,7 @@ tasks:
   deploy-nico-site-agent:
     values_path: ./site/nico-site-agent.yaml
     site_name: dsx-site-01
+    organization: test-org
     values:
       global.image.repository: registry.example.com/nico
       global.image.tag: v2.0.0

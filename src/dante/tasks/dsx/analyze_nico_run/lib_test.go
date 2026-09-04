@@ -14,6 +14,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	tasklifecycle "github.com/nvidia/dante/src/dante/pkg/task_lifecycle"
 	diagnose_types "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
+	machine_flow_types "github.com/nvidia/dante/src/dante/tasks/dsx/exercise_nico_machine_flow/types"
 	validate_types "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 	"gotest.tools/v3/assert"
 )
@@ -305,6 +306,41 @@ func TestBuildLifecycleEvidencePreservesEarlyReadinessFailure(t *testing.T) {
 	assert.Equal(t, evidence.WorkloadReadiness.ValidationMessage, "nico-rest unavailable")
 	assert.Equal(t, evidence.Certification.Result, "fail")
 	assert.Assert(t, strings.Contains(strings.Join(evidence.Certification.Reasons, " "), "readiness"))
+}
+
+func TestBuildLifecycleEvidenceIncludesVMBackedMachineFlow(t *testing.T) {
+	now := time.Now().UTC()
+	evidence := buildLifecycleEvidence(runSummary{MachineFlow: &machine_flow_types.Result{
+		Passed:           true,
+		ExpectedMachines: []machine_flow_types.ExpectedMachineResult{{ID: "expected-1", MachineID: "machine-1"}},
+		DPUAgents:        []machine_flow_types.DPUAgentObservation{{MachineID: "dpu-machine-1", Ready: true}},
+		Operations: []machine_flow_types.OperationResult{
+			{Name: "authenticate-machine-flow", Method: "POST", Passed: true},
+			{Name: "power-machine", Method: "PATCH", ResourceType: "machine", ResourceID: "machine-1", Passed: true},
+		},
+		Transitions: []machine_flow_types.Transition{{ResourceType: "machine", ResourceID: "machine-1", State: "Ready", ObservedAt: now}},
+		Power: &machine_flow_types.PowerResult{
+			MachineID: "machine-1", Action: "ForceRestart", BeforeBootID: "before", AfterBootID: "after", TerminalState: "Ready", Passed: true,
+		},
+		Validation: &machine_flow_types.ValidationResult{ValidationID: "validation-1", MachineID: "machine-1", TerminalState: "Success", Passed: true},
+	}})
+	assert.Assert(t, evidence.AuthenticatedAPI.Authenticated)
+	assert.Assert(t, evidence.AuthenticatedAPI.Passed)
+	assert.Equal(t, evidence.ResourceLifecycle.Power.Status, "passed")
+	assert.Equal(t, evidence.AsyncTasks.Status, "passed")
+	assert.Equal(t, evidence.Identifiers.Status, "resource_ids_and_transitions")
+	assert.Equal(t, len(evidence.Identifiers.OrderedTransitions), 1)
+	assert.Assert(t, !hasUnsupportedOperation(evidence.UnsupportedOperations, "power operations"))
+	assert.Assert(t, !hasUnsupportedOperation(evidence.UnsupportedOperations, "NICo task transition certification"))
+}
+
+func hasUnsupportedOperation(skips []validate_types.LifecycleSkip, operation string) bool {
+	for _, skip := range skips {
+		if skip.Operation == operation {
+			return true
+		}
+	}
+	return false
 }
 
 func TestBuildLifecycleEvidenceDoesNotPassPartialReadCoverage(t *testing.T) {

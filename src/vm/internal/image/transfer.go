@@ -5,11 +5,18 @@ package image
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/nvidia/dante/src/vm/internal/action"
+	"github.com/nvidia/dante/src/vm/internal/clients/qemuimg"
+	"github.com/nvidia/dante/src/vm/internal/contextio"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 	"github.com/nvidia/dante/src/vm/internal/imageartifact"
@@ -19,6 +26,7 @@ type ExportRequest struct {
 	Target      string
 	Destination string
 	Output      io.Writer
+	Flatten     bool
 }
 
 type ExportResult struct {
@@ -42,7 +50,7 @@ type ArtifactImportRequest struct {
 	ExpectedArch string
 }
 
-func (s ImageService) Export(ctx context.Context, request ExportRequest) (ExportResult, error) {
+func (s ImageService) Export(ctx context.Context, request ExportRequest) (result ExportResult, returnErr error) {
 	if s.Store == nil {
 		return ExportResult{}, invalidOperation("image store is unavailable")
 	}
@@ -55,22 +63,54 @@ func (s ImageService) Export(ctx context.Context, request ExportRequest) (Export
 	if err := ctx.Err(); err != nil {
 		return ExportResult{}, err
 	}
-	image, err := s.ResolveExport(ctx, request.Target)
+	image, chain, err := s.resolveExportChain(ctx, request.Target)
 	if err != nil {
 		return ExportResult{}, err
 	}
+	var cleanup func() error
+	if request.Flatten {
+		image, cleanup, err = s.prepareFlattenedExport(ctx, request.Target, image, chain)
+		if err != nil {
+			return ExportResult{}, err
+		}
+		chain = []domain.Image{image}
+	}
+	defer func() {
+		if cleanup != nil {
+			if cleanupErr := cleanup(); cleanupErr != nil {
+				if returnErr == nil {
+					returnErr = cleanupErr
+				} else {
+					returnErr = diagnostic.WithRelated(returnErr, cleanupErr)
+				}
+			}
+		}
+	}()
 	if request.Destination == "-" {
 		if request.Output == nil {
 			return ExportResult{}, invalidOperation("image export stream is unavailable")
 		}
-		if err := s.WriteArtifact(ctx, image, request.Output); err != nil {
+		if err := writeResolvedArtifact(ctx, image, chain, request.Output); err != nil {
 			return ExportResult{}, exportError(request.Target, "standard output", err)
 		}
 		return ExportResult{Image: image, Streamed: true}, nil
 	}
-	if err := writeArtifactFile(request.Destination, func(writer io.Writer) error {
-		return s.WriteArtifact(ctx, image, writer)
+	if err := writeArtifactFile(ctx, request.Destination, func(writer io.Writer) error {
+		if err := writeResolvedArtifact(ctx, image, chain, writer); err != nil {
+			return err
+		}
+		if cleanup == nil {
+			return nil
+		}
+		cleanupErr := cleanup()
+		if cleanupErr == nil {
+			cleanup = nil
+		}
+		return cleanupErr
 	}); err != nil {
+		if diagnostic.Primary(err) != nil {
+			return ExportResult{}, err
+		}
 		return ExportResult{}, exportError(request.Target, request.Destination, err)
 	}
 	return ExportResult{Image: image}, nil
@@ -91,33 +131,260 @@ func (s ImageService) ExportArtifact(ctx context.Context, target string, output 
 }
 
 func (s ImageService) ResolveExport(ctx context.Context, target string) (domain.Image, error) {
+	image, _, err := s.resolveExportChain(ctx, target)
+	return image, err
+}
+
+func (s ImageService) resolveExportChain(ctx context.Context, target string) (domain.Image, []domain.Image, error) {
 	if s.Store == nil {
-		return domain.Image{}, invalidOperation("image store is unavailable")
+		return domain.Image{}, nil, invalidOperation("image store is unavailable")
 	}
 	if target == "" {
-		return domain.Image{}, invalidOperation("image export target is empty")
+		return domain.Image{}, nil, invalidOperation("image export target is empty")
 	}
 	if err := ctx.Err(); err != nil {
-		return domain.Image{}, err
+		return domain.Image{}, nil, err
 	}
 	image, err := s.Store.ResolveImage(ctx, target)
 	if err != nil {
-		return domain.Image{}, err
+		return domain.Image{}, nil, err
 	}
-	if err := s.Store.VerifyImage(image); err != nil {
-		return domain.Image{}, err
+	chain, err := s.Store.ResolveImageChain(ctx, image)
+	if err != nil {
+		return domain.Image{}, nil, err
 	}
-	return image, nil
+	if err := verifyImageChain(ctx, s.Store, chain); err != nil {
+		return domain.Image{}, nil, err
+	}
+	return image, chain, nil
 }
 
 func (s ImageService) WriteArtifact(ctx context.Context, image domain.Image, output io.Writer) error {
+	if s.Store == nil {
+		return invalidOperation("image store is unavailable")
+	}
 	if output == nil {
 		return invalidOperation("image export stream is unavailable")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return imageartifact.Write(output, image)
+	chain, err := s.Store.ResolveImageChain(ctx, image)
+	if err != nil {
+		return err
+	}
+	return writeResolvedArtifact(ctx, image, chain, output)
+}
+
+func writeResolvedArtifact(ctx context.Context, image domain.Image, chain []domain.Image, output io.Writer) error {
+	if output == nil {
+		return invalidOperation("image export stream is unavailable")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return imageartifact.Write(output, image, chain)
+}
+
+func (s ImageService) prepareFlattenedExport(ctx context.Context, target string, source domain.Image, chain []domain.Image) (_ domain.Image, _ func() error, returnErr error) {
+	if s.Disks == nil {
+		return domain.Image{}, nil, invalidOperation("image layer transformation is unavailable")
+	}
+	if s.removeAll == nil {
+		return domain.Image{}, nil, invalidOperation("image export cleanup is unavailable")
+	}
+	topInfo, err := s.inspectLocalExportChain(ctx, chain)
+	if err != nil {
+		return domain.Image{}, nil, flattenSourceError(target, err)
+	}
+	temporary, err := action.DoValue(ctx, "create temporary flattened image storage", func() (string, error) {
+		return os.MkdirTemp(s.Store.Dir(), ".export-flatten-")
+	})
+	if err != nil {
+		primary := &diagnostic.Error{
+			Code: diagnostic.CodeUnavailable, Summary: "temporary flattened image storage could not be created",
+			Fields: []diagnostic.Field{{Label: "expected path", Value: s.Store.Dir()}}, Cause: err,
+		}
+		if temporary != "" {
+			return domain.Image{}, nil, diagnostic.WithRelated(primary, s.cleanupFlattenedExport(ctx, temporary))
+		}
+		return domain.Image{}, nil, primary
+	}
+	cleanup := func() error { return s.cleanupFlattenedExport(ctx, temporary) }
+	cleanupOwnedByCaller := false
+	defer func() {
+		if !cleanupOwnedByCaller {
+			if cleanupErr := cleanup(); cleanupErr != nil {
+				if returnErr == nil {
+					returnErr = cleanupErr
+				} else {
+					returnErr = diagnostic.WithRelated(returnErr, cleanupErr)
+				}
+			}
+		}
+	}()
+
+	diskPath := filepath.Join(temporary, "disk.qcow2")
+	if err := s.Disks.Convert(ctx, qemuimg.ConvertRequest{Source: source.DiskPath, Destination: diskPath, Format: "qcow2", Sparse: true}); err != nil {
+		return domain.Image{}, nil, flattenTransformError(target, "convert image chain", err)
+	}
+	info, err := s.Disks.Inspect(ctx, diskPath)
+	if err != nil {
+		return domain.Image{}, nil, flattenTransformError(target, "inspect flattened disk", err)
+	}
+	if info.Format != "qcow2" {
+		return domain.Image{}, nil, invalidFlattenedDisk(target, fmt.Sprintf("disk format is %q; expected %q", info.Format, "qcow2"))
+	}
+	if info.BackingFilename != "" || info.FullBackingFilename != "" {
+		return domain.Image{}, nil, invalidFlattenedDisk(target, "disk still references a backing file")
+	}
+	if info.VirtualSizeBytes != topInfo.VirtualSizeBytes {
+		return domain.Image{}, nil, invalidFlattenedDisk(target, fmt.Sprintf("virtual size is %d; expected %d", info.VirtualSizeBytes, topInfo.VirtualSizeBytes))
+	}
+	size, contentDigest, err := digestExportDisk(ctx, diskPath)
+	if err != nil {
+		return domain.Image{}, nil, flattenTransformError(target, "verify flattened disk content", err)
+	}
+	flattened := source
+	flattened.ID = ""
+	flattened.Hash = ""
+	flattened.Current = false
+	flattened.DiskPath = diskPath
+	flattened.Format = "qcow2"
+	flattened.SizeBytes = size
+	flattened.ContentDigest = contentDigest
+	flattened.ParentHash = ""
+	flattened.VirtualSizeBytes = info.VirtualSizeBytes
+	flattened.Managed = true
+	flattened.IdentityVersion = imageartifact.IdentityVersion
+	flattened.Hash, err = imageartifact.Hash(flattened)
+	if err != nil {
+		return domain.Image{}, nil, flattenTransformError(target, "calculate flattened image identity", err)
+	}
+	cleanupOwnedByCaller = true
+	return flattened, cleanup, nil
+}
+
+func (s ImageService) inspectLocalExportChain(ctx context.Context, chain []domain.Image) (qemuimg.Info, error) {
+	if len(chain) == 0 {
+		return qemuimg.Info{}, errors.New("resolved image chain is empty")
+	}
+	var top qemuimg.Info
+	for index, layer := range chain {
+		info, err := s.Disks.Inspect(ctx, layer.DiskPath)
+		if err != nil {
+			return qemuimg.Info{}, fmt.Errorf("inspect image layer %q: %w", layer.Hash, err)
+		}
+		if info.Format != layer.Format {
+			return qemuimg.Info{}, fmt.Errorf("image layer %q disk format is %q; expected %q", layer.Hash, info.Format, layer.Format)
+		}
+		if layer.VirtualSizeBytes > 0 && info.VirtualSizeBytes != layer.VirtualSizeBytes {
+			return qemuimg.Info{}, fmt.Errorf("image layer %q virtual size is %d; expected %d", layer.Hash, info.VirtualSizeBytes, layer.VirtualSizeBytes)
+		}
+		if index == 0 {
+			if info.BackingFilename != "" || info.FullBackingFilename != "" {
+				return qemuimg.Info{}, fmt.Errorf("image root layer %q unexpectedly has a backing file", layer.Hash)
+			}
+		} else {
+			parent := chain[index-1]
+			canonical := filepath.Join("..", strings.TrimPrefix(parent.Hash, "sha256:"), filepath.Base(parent.DiskPath))
+			if filepath.Clean(info.BackingFilename) != filepath.Clean(canonical) {
+				return qemuimg.Info{}, fmt.Errorf("image layer %q backing reference is %q; expected %q", layer.Hash, info.BackingFilename, canonical)
+			}
+			if filepath.Clean(info.FullBackingFilename) != filepath.Clean(parent.DiskPath) {
+				return qemuimg.Info{}, fmt.Errorf("image layer %q resolves backing file %q; expected %q", layer.Hash, info.FullBackingFilename, parent.DiskPath)
+			}
+		}
+		top = info
+	}
+	return top, nil
+}
+
+func digestExportDisk(ctx context.Context, path string) (_ int64, _ string, returnErr error) {
+	file, err := os.Open(path) // #nosec G304 -- path is the private flattened-export artifact created by vm
+	if err != nil {
+		return 0, "", err
+	}
+	defer func() { returnErr = errors.Join(returnErr, file.Close()) }()
+	info, err := file.Stat()
+	if err != nil {
+		return 0, "", err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, "", errors.New("flattened disk is not a regular file")
+	}
+	hasher := sha256.New()
+	written, err := contextio.Copy(ctx, hasher, file)
+	if err != nil {
+		return 0, "", err
+	}
+	if written != info.Size() {
+		return 0, "", fmt.Errorf("flattened disk size is %d; expected %d", written, info.Size())
+	}
+	return written, "sha256:" + hex.EncodeToString(hasher.Sum(nil)), nil
+}
+
+func (s ImageService) cleanupFlattenedExport(ctx context.Context, path string) error {
+	cleanupContext := context.WithoutCancel(ctx)
+	removeErr := action.Do(cleanupContext, "remove temporary flattened image storage", func() error {
+		return s.removeAll(path)
+	})
+	syncErr := action.Do(cleanupContext, "sync temporary flattened image cleanup", func() error {
+		return syncExportDirectory(filepath.Dir(path))
+	})
+	if cause := errors.Join(removeErr, syncErr); cause != nil {
+		return &diagnostic.Error{
+			Code: diagnostic.CodeUnavailable, Summary: "temporary flattened image storage could not be durably removed",
+			Fields: []diagnostic.Field{{Label: "expected path", Value: path}}, Cause: cause,
+		}
+	}
+	return nil
+}
+
+func syncExportDirectory(path string) error {
+	directory, err := os.Open(path) // #nosec G304 -- path is the managed state directory containing temporary export storage
+	if err != nil {
+		return err
+	}
+	syncErr := directory.Sync()
+	if errors.Is(syncErr, os.ErrInvalid) {
+		syncErr = nil
+	}
+	return errors.Join(syncErr, directory.Close())
+}
+
+func flattenSourceError(target string, cause error) error {
+	code := diagnostic.CodeCorrupt
+	summary := "image layer chain is invalid"
+	hint := "rebuild or re-import the image before retrying with '--flatten'"
+	if errors.Is(cause, qemuimg.ErrNotInstalled) {
+		code = diagnostic.CodeUnavailable
+		summary = "image layer chain could not be inspected"
+		hint = "install qemu-utils and retry"
+	}
+	return &diagnostic.Error{
+		Code: code, Summary: summary,
+		Fields: []diagnostic.Field{{Label: "image", Value: target}}, Hint: hint, Cause: cause,
+	}
+}
+
+func flattenTransformError(target, stage string, cause error) error {
+	hint := "verify the source image chain and available temporary storage, then retry"
+	if errors.Is(cause, qemuimg.ErrNotInstalled) {
+		hint = "install qemu-utils and retry"
+	}
+	return &diagnostic.Error{
+		Code: diagnostic.CodeUnavailable, Summary: "image could not be flattened",
+		Fields: []diagnostic.Field{{Label: "image", Value: target}, {Label: "stage", Value: stage}}, Hint: hint, Cause: cause,
+	}
+}
+
+func invalidFlattenedDisk(target, problem string) error {
+	return &diagnostic.Error{
+		Code: diagnostic.CodeCorrupt, Summary: "flattened image disk is invalid",
+		Fields: []diagnostic.Field{{Label: "image", Value: target}, {Label: "problem", Value: problem}},
+		Hint:   "inspect the source image chain and retry",
+	}
 }
 
 func (s ImageService) Import(ctx context.Context, request ImportRequest) (domain.Image, error) {
@@ -198,7 +465,7 @@ func (s ImageService) ImportArtifact(ctx context.Context, request ArtifactImport
 			}
 		}
 	}()
-	image, provenance, err := imageartifact.Read(request.Source, filepath.Join(temporary, "disk.import"))
+	bundle, err := imageartifact.ReadBundle(request.Source, temporary)
 	if err != nil {
 		return domain.Image{}, &diagnostic.Error{
 			Code: diagnostic.CodeCorrupt, Summary: "image artifact is invalid",
@@ -206,6 +473,10 @@ func (s ImageService) ImportArtifact(ctx context.Context, request ArtifactImport
 			Hint:   "obtain a complete artifact exported by a compatible vm version", Cause: err,
 		}
 	}
+	if err := s.validateImportedLayers(ctx, bundle.Layers); err != nil {
+		return domain.Image{}, importedLayerError(request.SourceLabel, err)
+	}
+	image, provenance := bundle.Image, bundle.Source
 	if request.ExpectedHash != "" && image.Hash != request.ExpectedHash {
 		return domain.Image{}, &diagnostic.Error{
 			Code: diagnostic.CodeCorrupt, Summary: "remote image metadata does not match its artifact",
@@ -233,6 +504,17 @@ func (s ImageService) ImportArtifact(ctx context.Context, request ArtifactImport
 	if err := ctx.Err(); err != nil {
 		return domain.Image{}, err
 	}
+	for _, layer := range bundle.Layers[:len(bundle.Layers)-1] {
+		if _, err := s.Store.PublishImageArtifact(ctx, layer); err != nil {
+			if diagnostic.Primary(err) != nil {
+				return domain.Image{}, err
+			}
+			return domain.Image{}, &diagnostic.Error{
+				Code: diagnostic.CodeUnavailable, Summary: "image parent layer could not be published",
+				Fields: []diagnostic.Field{{Label: "source", Value: request.SourceLabel}, {Label: "layer hash", Value: layer.Hash}}, Cause: err,
+			}
+		}
+	}
 	published, err := s.Store.PublishImportedImage(ctx, image, request.Replace)
 	if err != nil {
 		if diagnostic.Primary(err) != nil {
@@ -246,7 +528,55 @@ func (s ImageService) ImportArtifact(ctx context.Context, request ArtifactImport
 	return published, nil
 }
 
-func writeArtifactFile(path string, write func(io.Writer) error) (returnErr error) {
+func (s ImageService) validateImportedLayers(ctx context.Context, layers []domain.Image) error {
+	if len(layers) < 2 {
+		return nil
+	}
+	if s.Disks == nil {
+		return invalidOperation("image layer inspection is unavailable")
+	}
+	for index, layer := range layers {
+		info, err := s.Disks.Inspect(ctx, layer.DiskPath)
+		if err != nil {
+			return fmt.Errorf("inspect image layer %q: %w", layer.Hash, err)
+		}
+		if info.Format != layer.Format {
+			return fmt.Errorf("image layer %q disk format is %q; expected %q", layer.Hash, info.Format, layer.Format)
+		}
+		if layer.VirtualSizeBytes > 0 && info.VirtualSizeBytes != layer.VirtualSizeBytes {
+			return fmt.Errorf("image layer %q virtual size is %d; expected %d", layer.Hash, info.VirtualSizeBytes, layer.VirtualSizeBytes)
+		}
+		if index == 0 {
+			if info.BackingFilename != "" {
+				return fmt.Errorf("image root layer %q unexpectedly has backing file %q", layer.Hash, info.BackingFilename)
+			}
+			continue
+		}
+		parent := layers[index-1]
+		canonical := filepath.Join("..", strings.TrimPrefix(parent.Hash, "sha256:"), filepath.Base(parent.DiskPath))
+		if filepath.Clean(info.BackingFilename) != filepath.Clean(canonical) {
+			return fmt.Errorf("image layer %q backing reference is %q; expected %q", layer.Hash, info.BackingFilename, canonical)
+		}
+		if filepath.Clean(info.FullBackingFilename) != filepath.Clean(parent.DiskPath) {
+			return fmt.Errorf("image layer %q resolves backing file %q; expected %q", layer.Hash, info.FullBackingFilename, parent.DiskPath)
+		}
+	}
+	return nil
+}
+
+func importedLayerError(source string, cause error) error {
+	code := diagnostic.CodeCorrupt
+	summary := "image artifact layer chain is invalid"
+	hint := "obtain a complete artifact exported by a compatible vm version"
+	if errors.Is(cause, qemuimg.ErrNotInstalled) {
+		code = diagnostic.CodeUnavailable
+		summary = "image artifact layer chain could not be inspected"
+		hint = "install qemu-utils and retry"
+	}
+	return &diagnostic.Error{Code: code, Summary: summary, Fields: []diagnostic.Field{{Label: "source", Value: source}}, Hint: hint, Cause: cause}
+}
+
+func writeArtifactFile(ctx context.Context, path string, write func(io.Writer) error) (returnErr error) {
 	directory := filepath.Dir(path)
 	temporary, err := os.CreateTemp(directory, ".vm-image-export-")
 	if err != nil {
@@ -271,17 +601,23 @@ func writeArtifactFile(path string, write func(io.Writer) error) (returnErr erro
 	if writeErr != nil {
 		return writeErr
 	}
-	if err := os.Link(temporaryPath, path); err != nil {
+	if err := action.Do(ctx, "publish exported image artifact", func() error {
+		return os.Link(temporaryPath, path)
+	}); err != nil {
 		return err
 	}
-	if err := os.Remove(temporaryPath); err != nil {
-		rollbackErr := os.Remove(path)
+	if err := action.Do(ctx, "remove temporary exported image artifact", func() error {
+		return os.Remove(temporaryPath)
+	}); err != nil {
+		rollbackErr := action.Do(context.WithoutCancel(ctx), "roll back exported image artifact", func() error {
+			return os.Remove(path)
+		})
 		if errors.Is(rollbackErr, os.ErrNotExist) {
 			rollbackErr = nil
 		}
 		return diagnostic.WithRelated(err, rollbackErr)
 	}
-	directoryFile, err := os.Open(directory)
+	directoryFile, err := os.Open(directory) // #nosec G304 -- directory is the managed export destination being durably synchronized
 	if err != nil {
 		return err
 	}

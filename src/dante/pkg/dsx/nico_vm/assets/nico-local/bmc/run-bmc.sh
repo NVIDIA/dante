@@ -5,13 +5,48 @@
 set -eu
 
 . /etc/vm/environment
+. /etc/vm/nico-local-defaults
 : "${BMC_MAC:?BMC_MAC is required}"
 : "${BMC_MACHINE_ROLE:?BMC_MACHINE_ROLE is required}"
 : "${BMC_INSTANCE_INDEX:?BMC_INSTANCE_INDEX is required}"
 : "${NICO_BMC_IMAGE:?NICO_BMC_IMAGE is required}"
+: "${BMC_HARDWARE_PROFILE:?BMC_HARDWARE_PROFILE is required}"
+: "${BMC_DPU_BMC_FIRMWARE:?BMC_DPU_BMC_FIRMWARE is required}"
+: "${BMC_DPU_UEFI_FIRMWARE:?BMC_DPU_UEFI_FIRMWARE is required}"
+: "${BMC_DPU_CEC_FIRMWARE:?BMC_DPU_CEC_FIRMWARE is required}"
+: "${BMC_DPU_NIC_FIRMWARE:?BMC_DPU_NIC_FIRMWARE is required}"
 
+BMC_DPU_COUNT=${BMC_DPU_COUNT:-1}
+BMC_DPU_INDEX=${BMC_DPU_INDEX:-0}
+
+case "$NICO_BMC_IMAGE" in *[!A-Za-z0-9._:/@-]*|'') echo "invalid NICO_BMC_IMAGE" >&2; exit 2 ;; esac
+case "$BMC_HARDWARE_PROFILE" in *[!A-Za-z0-9_-]*|'') echo "invalid BMC_HARDWARE_PROFILE" >&2; exit 2 ;; esac
 case "$BMC_MACHINE_ROLE" in host|dpu) ;; *) echo "invalid BMC_MACHINE_ROLE" >&2; exit 2 ;; esac
-case "$BMC_INSTANCE_INDEX" in *[!0-9]*|'') echo "invalid BMC_INSTANCE_INDEX" >&2; exit 2 ;; esac
+for numeric in "$BMC_INSTANCE_INDEX" "$BMC_DPU_COUNT" "$BMC_DPU_INDEX"; do
+  case "$numeric" in *[!0-9]*|'') echo "invalid numeric BMC configuration" >&2; exit 2 ;; esac
+done
+for firmware in \
+  "$BMC_DPU_BMC_FIRMWARE" \
+  "$BMC_DPU_UEFI_FIRMWARE" \
+  "$BMC_DPU_CEC_FIRMWARE" \
+  "$BMC_DPU_NIC_FIRMWARE"; do
+  case "$firmware" in
+    *[!A-Za-z0-9_./,:=@-]*|'') echo "invalid DPU firmware configuration" >&2; exit 2 ;;
+  esac
+done
+
+container_name=nico-bmc
+ready_file=/run/vm-nico-bmc-ready
+logs_pid=
+
+cleanup() {
+  rm -f "$ready_file"
+  if [ -n "$logs_pid" ]; then
+    kill "$logs_pid" 2>/dev/null || true
+    wait "$logs_pid" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
 
 interface_for_mac() {
   wanted=$(printf '%s' "$1" | tr 'A-F' 'a-f')
@@ -42,16 +77,57 @@ case "$registry" in
       >/etc/containers/registries.conf.d/nico-local.conf
     ;;
 esac
-podman pull "$NICO_BMC_IMAGE"
-touch /run/vm-nico-bmc-ready
+if ! podman image exists "$NICO_BMC_IMAGE"; then
+  podman pull "$NICO_BMC_IMAGE"
+fi
 set -- \
   --port 8443 \
   --machine-role "$BMC_MACHINE_ROLE" \
-  --state-backend internal \
-  --hardware-profile generic_ami \
-  --dpu-count 1 \
-  --instance-index "$BMC_INSTANCE_INDEX"
+  --state-backend libvirt \
+  --hardware-profile "$BMC_HARDWARE_PROFILE" \
+  --dpu-count "$BMC_DPU_COUNT" \
+  --instance-index "$BMC_INSTANCE_INDEX" \
+  --dpu-bmc-firmware "$BMC_DPU_BMC_FIRMWARE" \
+  --dpu-uefi-firmware "$BMC_DPU_UEFI_FIRMWARE" \
+  --dpu-cec-firmware "$BMC_DPU_CEC_FIRMWARE" \
+  --dpu-nic-firmware "$BMC_DPU_NIC_FIRMWARE" \
+  --libvirt-domain power-target \
+  --libvirt-uri vm:///system \
+  --virsh-path /usr/local/libexec/vm-bmc-virsh
 if [ "$BMC_MACHINE_ROLE" = dpu ]; then
-  set -- "$@" --dpu-index 0
+  set -- "$@" --dpu-index "$BMC_DPU_INDEX"
 fi
-exec podman run --rm --name nico-bmc --network host "$NICO_BMC_IMAGE" "$@"
+
+podman run --detach --replace --name "$container_name" --network host \
+  --security-opt seccomp=unconfined \
+  --volume /usr/local/libexec/vm-bmc-virsh:/usr/local/libexec/vm-bmc-virsh:ro \
+  "$NICO_BMC_IMAGE" "$@" >/dev/null
+podman logs --follow "$container_name" &
+logs_pid=$!
+
+for attempt in $(seq 1 60); do
+  running=$(podman inspect --format '{{.State.Running}}' "$container_name" 2>/dev/null || true)
+  if [ "$running" != true ]; then
+    echo "NICo BMC container exited before its Redfish listener became ready" >&2
+    exit 1
+  fi
+  if timeout 2 bash -c '</dev/tcp/127.0.0.1/8443' 2>/dev/null; then
+    touch "$ready_file"
+    break
+  fi
+  [ "$attempt" -ne 60 ] || {
+    echo "timed out waiting for NICo BMC Redfish listener on port 8443" >&2
+    podman stop -t 5 "$container_name" >/dev/null 2>&1 || true
+    exit 1
+  }
+  sleep 1
+done
+
+container_status=$(podman wait "$container_name")
+case "$container_status" in
+  ''|*[!0-9]*)
+    echo "NICo BMC container returned invalid exit status: $container_status" >&2
+    exit 1
+    ;;
+  *) exit "$container_status" ;;
+esac

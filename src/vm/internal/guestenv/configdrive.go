@@ -4,6 +4,7 @@
 package guestenv
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -13,16 +14,18 @@ import (
 
 	filebackend "github.com/diskfs/go-diskfs/backend/file"
 	"github.com/diskfs/go-diskfs/filesystem/fat12"
+	"github.com/nvidia/dante/src/vm/internal/action"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 )
 
 const (
-	ConfigDriveName = "config-drive.img"
-	EnvironmentPath = "/etc/vm/environment"
-	FirstBootHook   = "/usr/local/libexec/vm-first-boot"
-	configDriveSize = 2 * 1024 * 1024
-	maxVariables    = 256
-	maxEncodedSize  = 64 * 1024
+	ConfigDriveName             = "config-drive.img"
+	EnvironmentPath             = "/etc/vm/environment"
+	FirstBootHook               = "/usr/local/libexec/vm-first-boot"
+	SSHAuthorizedKeyEnvironment = "VM_SSH_AUTHORIZED_KEY"
+	configDriveSize             = 2 * 1024 * 1024
+	maxVariables                = 256
+	maxEncodedSize              = 64 * 1024
 )
 
 func RenderEnvironment(values map[string]string) (string, error) {
@@ -111,7 +114,7 @@ func RenderUserData(values map[string]string) (string, error) {
 	return result.String(), nil
 }
 
-func CreateConfigDrive(machineDir, machineID string, values map[string]string) (destination string, returnErr error) {
+func CreateConfigDrive(ctx context.Context, machineDir, machineID string, values map[string]string) (destination string, returnErr error) {
 	if len(values) == 0 {
 		return "", nil
 	}
@@ -122,7 +125,9 @@ func CreateConfigDrive(machineDir, machineID string, values map[string]string) (
 	if err != nil {
 		return "", configDriveError(machineID, "render", machineDir, err)
 	}
-	if err := os.MkdirAll(machineDir, 0o700); err != nil {
+	if err := action.Do(ctx, "create machine config-drive directory", func() error {
+		return os.MkdirAll(machineDir, 0o700)
+	}); err != nil {
 		return "", configDriveError(machineID, "create", machineDir, err)
 	}
 	temporary, err := os.CreateTemp(machineDir, ".config-drive-*")
@@ -189,7 +194,9 @@ func CreateConfigDrive(machineDir, machineID string, values map[string]string) (
 		return "", configDriveError(machineID, "protect", temporaryPath, err)
 	}
 	destination = filepath.Join(machineDir, ConfigDriveName)
-	if err := os.Rename(temporaryPath, destination); err != nil {
+	if err := action.Do(ctx, "publish machine config drive", func() error {
+		return os.Rename(temporaryPath, destination)
+	}); err != nil {
 		return "", configDriveError(machineID, "install", destination, err)
 	}
 	return destination, nil

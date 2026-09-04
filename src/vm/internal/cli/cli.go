@@ -9,142 +9,67 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
 
-	"github.com/nvidia/dante/src/vm/internal/backend"
-	qemubackend "github.com/nvidia/dante/src/vm/internal/backend/qemu"
-	vmbuild "github.com/nvidia/dante/src/vm/internal/build"
+	"github.com/nvidia/dante/src/vm/internal/app"
+	"github.com/nvidia/dante/src/vm/internal/buildinfo"
 	toolip "github.com/nvidia/dante/src/vm/internal/clients/ip"
-	toolqemuimg "github.com/nvidia/dante/src/vm/internal/clients/qemuimg"
-	toolssh "github.com/nvidia/dante/src/vm/internal/clients/ssh"
-	toolsystemd "github.com/nvidia/dante/src/vm/internal/clients/systemd"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
-	"github.com/nvidia/dante/src/vm/internal/disk"
 	"github.com/nvidia/dante/src/vm/internal/domain"
-	"github.com/nvidia/dante/src/vm/internal/host"
-	"github.com/nvidia/dante/src/vm/internal/identifier"
-	vmimage "github.com/nvidia/dante/src/vm/internal/image"
-	"github.com/nvidia/dante/src/vm/internal/lifecycle"
-	vmnetwork "github.com/nvidia/dante/src/vm/internal/network"
-	"github.com/nvidia/dante/src/vm/internal/pairing"
-	vmprobe "github.com/nvidia/dante/src/vm/internal/probe"
-	"github.com/nvidia/dante/src/vm/internal/projectconfig"
-	"github.com/nvidia/dante/src/vm/internal/readiness"
-	vmreconcile "github.com/nvidia/dante/src/vm/internal/reconcile"
+	"github.com/nvidia/dante/src/vm/internal/machineview"
 	"github.com/nvidia/dante/src/vm/internal/state"
 	"github.com/nvidia/dante/src/vm/internal/vmd"
-	"github.com/nvidia/dante/src/vm/internal/vsock"
+	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
 )
 
-const version = "0.0.0-dev"
-
 type CLI struct {
-	Stdout            io.Writer
-	Stderr            io.Writer
-	stdout            *trackedWriter
-	stderr            *trackedWriter
-	command           string
-	arguments         []string
-	Store             *state.Store
-	Backend           backend.VM
-	Console           backend.ConsoleOpener
-	Network           vmnetwork.Manager
-	NetworkExports    vmnetwork.ExportManager
-	Builder           vmimage.Builder
-	Disk              disk.Cloner
-	Dialer            readiness.Dialer
-	Ready             ReadyWaiter
-	Probes            ProbeRunner
-	ShellSSH          toolssh.Client
-	Stdin             io.Reader
-	Reconciler        RuntimeReconciler
-	PairRuntime       pairing.Runtime
-	PairEndpoints     pairing.EndpointDiscoverer
-	PairEndpointCheck pairing.EndpointAvailabilityChecker
-	HostSetup         HostSetupManager
-	HostReadiness     HostReadinessInspector
-	DaemonSetup       UserDaemonSetupManager
-	DaemonServer      UserDaemonServer
-	HostArchitecture  string
-	networkRuntimes   *vmnetwork.RuntimeServices
-}
-
-type ReadyWaiter interface {
-	Wait(context.Context, domain.Machine) error
-}
-
-type ProbeRunner interface {
-	Check(context.Context, domain.Machine, string) (domain.ProbeObservation, error)
-	Wait(context.Context, domain.Machine, string) (domain.ProbeObservation, error)
-}
-
-type RuntimeReconciler interface {
-	Reconcile(context.Context) error
-}
-
-type runtimeReconcilerFunc func(context.Context) error
-
-func (fn runtimeReconcilerFunc) Reconcile(ctx context.Context) error { return fn(ctx) }
-
-type deferredNetworkManager struct{}
-
-var defaultNetworkManager vmnetwork.Manager = deferredNetworkManager{}
-
-func (deferredNetworkManager) Prepare(context.Context, domain.Machine) (domain.NetworkAttachment, error) {
-	return domain.NetworkAttachment{}, errors.New("network manager used before state initialization")
-}
-
-func (deferredNetworkManager) Release(context.Context, domain.NetworkAttachment) error {
-	return errors.New("network manager used before state initialization")
-}
-
-func (deferredNetworkManager) Destroy(context.Context, domain.Network) error {
-	return errors.New("network manager used before state initialization")
+	Stdout                  io.Writer
+	Stderr                  io.Writer
+	stdout                  *trackedWriter
+	stderr                  *trackedWriter
+	command                 string
+	arguments               []string
+	Stdin                   io.Reader
+	BuildInfo               buildinfo.Info
+	VMDConfig               vmdconfig.VMDConfig
+	Now                     func() time.Time
+	RuntimeFactory          app.RuntimeFactory
+	application             app.Runtime
+	applicationDir          string
+	applicationOpen         bool
+	executionMode           executionMode
+	daemonDispatch          daemonDispatch
+	requestedStateDirectory string
+	resolvedStateDirectory  string
+	stateDirectoryResolved  bool
+	stateDirectorySelected  func(string) error
+	stateList               func(context.Context) ([]vmd.RegisteredState, error)
+	stateDefault            func(context.Context, string) (vmd.RegisteredState, error)
+	stateRemove             func(context.Context, string) (vmd.RegisteredState, error)
+	defaultStateDirectory   func() (string, bool, error)
+	psColumns               []machineview.Column
 }
 
 func New(stdout, stderr io.Writer) *CLI {
-	runtimeDir := defaultQEMURuntimeDir()
-	dialer := vsock.Dialer{}
-	qemuBackend := qemubackend.New(runtimeDir)
 	trackedStdout := newTrackedWriter(stdout)
 	trackedStderr := newTrackedWriter(stderr)
-	c := &CLI{
+	return &CLI{
 		Stdin: os.Stdin, Stdout: trackedStdout, Stderr: trackedStderr,
 		stdout: trackedStdout, stderr: trackedStderr,
-		HostArchitecture: runtime.GOARCH,
-		Backend:          qemuBackend, Console: qemuBackend,
-		Network: defaultNetworkManager,
-		Builder: vmbuild.NewPacker(), Disk: disk.NewCloner(toolqemuimg.NewLive()),
-		Dialer: dialer, ShellSSH: toolssh.NewLive(os.Stdin, trackedStdout, trackedStderr),
-		PairEndpoints:     pairing.HostEndpointDiscoverer{},
-		PairEndpointCheck: pairing.HostEndpointAvailabilityChecker{},
+		BuildInfo: buildinfo.Current(), VMDConfig: vmdconfig.Default(), Now: time.Now,
 	}
-	c.HostSetup = host.NewSetupManager(trackedStdout, trackedStderr)
-	c.HostReadiness = host.NewReadinessService()
-	c.DaemonSetup = vmd.NewSetupManager(toolsystemd.NewLive())
-	c.DaemonServer = vmd.NewServer(trackedStderr)
-	c.Reconciler = runtimeReconcilerFunc(func(ctx context.Context) error {
-		var observers []vmreconcile.RuntimeObserver
-		if observer, ok := c.Backend.(vmreconcile.RuntimeObserver); ok {
-			observers = append(observers, observer)
-		}
-		reconciler := vmreconcile.New(c.Store, c.Network, observers...)
-		return reconciler.Reconcile(ctx)
-	})
-	return c
 }
 
-func defaultQEMURuntimeDir() string {
-	base := os.Getenv("XDG_RUNTIME_DIR")
-	if base == "" {
-		return ""
-	}
-	return filepath.Join(base, "vm")
+// NewWithRuntimeFactory constructs a CLI that opens application services
+// through the supplied typed factory. A nil factory intentionally leaves
+// stateful application capabilities unavailable.
+func NewWithRuntimeFactory(stdout, stderr io.Writer, factory app.RuntimeFactory) *CLI {
+	c := New(stdout, stderr)
+	c.RuntimeFactory = factory
+	return c
 }
 
 func (c *CLI) Run(ctx context.Context, args []string) (exitCode int) {
@@ -152,10 +77,14 @@ func (c *CLI) Run(ctx context.Context, args []string) (exitCode int) {
 	c.stderr.reset()
 	c.command = "vm"
 	c.arguments = append(c.arguments[:0], args...)
+	c.requestedStateDirectory = ""
+	c.resolvedStateDirectory = ""
+	c.stateDirectoryResolved = false
+	c.psColumns = nil
 	ctx = context.WithValue(ctx, commandNameSinkKey{}, func(command string) { c.command = command })
 	defer func() {
-		if c.Store != nil {
-			if err := c.Store.Close(); err != nil && exitCode == 0 {
+		if c.applicationOpen {
+			if err := c.closeApplicationRuntime(); err != nil && exitCode == 0 {
 				exitCode = c.fail(err)
 			}
 		}
@@ -188,58 +117,88 @@ func networkAnchor(ctx context.Context, args []string) int {
 	return 0
 }
 
-func (c *CLI) initializeState(dir string) error {
-	requested, err := state.New(dir)
+func (c *CLI) initializeState(ctx context.Context, dir string) error {
+	requested, err := state.New(dir, c.VMDConfig)
 	if err != nil {
 		return err
 	}
-	if c.Store != nil && c.Store.Dir() == requested.Dir() {
-		c.initializeStateDependencies(c.Store)
+	if err := requested.Close(); err != nil {
+		return err
+	}
+	return c.initializeApplicationRuntime(ctx, requested.Dir())
+}
+
+func (c *CLI) initializeApplicationRuntime(ctx context.Context, stateDir string) error {
+	if c.RuntimeFactory == nil {
+		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "application runtime is unavailable"}
+	}
+	if c.applicationOpen && c.applicationDir == stateDir {
 		return nil
 	}
-	if c.Store != nil {
-		if err := c.Store.Close(); err != nil {
+	if c.applicationOpen {
+		if err := c.closeApplicationRuntime(); err != nil {
 			return err
 		}
 	}
-	c.Store = requested
-	c.initializeStateDependencies(requested)
+	workingDir, err := os.Getwd()
+	if err != nil {
+		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "command working directory cannot be determined", Cause: err}
+	}
+	runtime, err := c.RuntimeFactory(ctx, app.Scope{
+		StateDir: stateDir, WorkingDir: workingDir,
+		VMDConfig: c.VMDConfig,
+		Stdin:     c.Stdin, Stdout: c.Stdout, Stderr: c.Stderr, Emit: c.emitApplicationEvent,
+	})
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(runtime.StateDir) == "" {
+		if runtime.Close != nil {
+			if closeErr := runtime.Close(); closeErr != nil {
+				return errors.Join(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "application runtime did not provide state"}, closeErr)
+			}
+		}
+		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "application runtime did not provide state"}
+	}
+	c.application = runtime
+	c.applicationDir = runtime.StateDir
+	c.applicationOpen = true
 	return nil
 }
 
-func (c *CLI) initializeStateDependencies(store *state.Store) {
-	previous := c.networkRuntimes
-	runtimes := vmnetwork.NewRuntimeServices(store)
-	c.networkRuntimes = &runtimes
-	if c.Network == defaultNetworkManager || previous != nil && c.Network == previous.Attachments {
-		c.Network = runtimes.Attachments
+func (c *CLI) closeApplicationRuntime() error {
+	closeRuntime := c.application.Close
+	c.application = app.Runtime{}
+	c.applicationDir = ""
+	c.applicationOpen = false
+	if closeRuntime == nil {
+		return nil
 	}
-	if c.NetworkExports == nil || previous != nil && c.NetworkExports == previous.Exports {
-		c.NetworkExports = runtimes.Exports
-	}
-	if c.PairRuntime == nil || previous != nil && c.PairRuntime == previous.Pairs {
-		c.PairRuntime = runtimes.Pairs
-	}
-	if c.Probes == nil {
-		c.Probes = defaultProbeRunner(c.Dialer, store.Dir(), c.probeWarning)
-		return
-	}
-	switch runner := c.Probes.(type) {
-	case vmprobe.Runner:
-		setSSHProbeStateDir(runner, store.Dir())
-		c.Probes = runner
-	case *vmprobe.Runner:
-		setSSHProbeStateDir(*runner, store.Dir())
-	}
+	return closeRuntime()
 }
 
-func defaultProbeRunner(dialer readiness.Dialer, dir string, warn func(error) error) vmprobe.Runner {
-	return vmprobe.Runner{Providers: map[string]vmprobe.Provider{
-		"ssh":         vmprobe.SSHProvider{Dialer: dialer, StateDir: dir, SSH: toolssh.NewLive(nil, nil, nil)},
-		"guest-agent": vmprobe.GuestAgentProvider{},
-		"http":        vmprobe.HTTPProvider{Dialer: dialer},
-		"cloud-init":  vmprobe.CloudInitProvider{},
-	}, Warn: warn}
+func (c *CLI) initializeProcessApplication(ctx context.Context) error {
+	if c.RuntimeFactory == nil {
+		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "application runtime is unavailable"}
+	}
+	workingDir, err := os.Getwd()
+	if err != nil {
+		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "command working directory cannot be determined", Cause: err}
+	}
+	runtime, err := c.RuntimeFactory(ctx, app.Scope{
+		WorkingDir: workingDir, ProcessOnly: true, VMDConfig: c.VMDConfig,
+		Stdin: c.Stdin, Stdout: c.Stdout, Stderr: c.Stderr, Emit: c.emitApplicationEvent,
+	})
+	if err != nil {
+		return err
+	}
+	c.application = runtime
+	c.applicationOpen = true
+	return nil
+}
+
+func (c *CLI) stateDirectory() string {
+	return c.applicationDir
 }
 
 func (c *CLI) probeWarning(err error) error {
@@ -247,13 +206,35 @@ func (c *CLI) probeWarning(err error) error {
 	return c.writeStderr("warning: probe cleanup failed; retrying\n  %s\n", detail)
 }
 
-func setSSHProbeStateDir(runner vmprobe.Runner, dir string) {
-	provider, ok := runner.Providers["ssh"].(vmprobe.SSHProvider)
-	if !ok {
-		return
+func (c *CLI) emitApplicationEvent(ctx context.Context, event app.Event) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	provider.StateDir = dir
-	runner.Providers["ssh"] = provider
+	switch event.Kind {
+	case app.EventMachineWaiting:
+		return c.writeStderr("Waiting for vm %s to be ready...\n", event.Machine)
+	case app.EventMachineHealthWaiting:
+		return c.writeStderr("Waiting for vm %s to be healthy...\n", event.Machine)
+	case app.EventWarning:
+		if event.Err == nil {
+			return &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "application warning is empty"}
+		}
+		return c.probeWarning(event.Err)
+	case app.EventImageExporting:
+		return c.writeStderr("Exporting %s for %s\n", event.Target, event.Reference)
+	case app.EventImagePushing:
+		return c.writeStderr("Pushing %s\n", event.Reference)
+	case app.EventImagePulling:
+		return c.writeStderr("Pulling %s\n", event.Reference)
+	case app.EventNetworkExportDrift:
+		return c.writeStderr("warning: network %q was exported but its host veth is %s; run `vm network export %s` to repair it\n",
+			event.Network, event.State, event.Network)
+	default:
+		return &diagnostic.Error{
+			Code: diagnostic.CodeInvalidInput, Summary: "application event is unsupported",
+			Fields: []diagnostic.Field{{Label: "event kind", Value: string(event.Kind)}},
+		}
+	}
 }
 
 func (c *CLI) tapOpen(_ context.Context, args []string) int {
@@ -270,29 +251,11 @@ func (c *CLI) tapOpen(_ context.Context, args []string) int {
 	return 0
 }
 
-func (c *CLI) reconcileRuntimeState(ctx context.Context) error {
-	if c.Reconciler == nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	if err := c.Reconciler.Reconcile(ctx); err != nil {
-		if diagnostic.Primary(err) != nil {
-			return err
-		}
-		if diagnostic.IsPrimary(err, context.Canceled) || diagnostic.IsPrimary(err, context.DeadlineExceeded) {
-			return err
-		}
-		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "runtime state could not be reconciled", Hint: "inspect machine and network state before retrying", Cause: err}
-	}
-	return nil
-}
-
 func (c *CLI) network(_ context.Context, args []string) int {
 	if len(args) == 0 {
-		return c.usageFail(requiredInput("network command", "vm network", "vm network <create|list|inspect|export|unexport|reconcile|destroy|pair> [options]"))
+		return c.usageFail(requiredInput("network command", "vm network", "vm network <create|list|inspect|export|unexport|reconcile|destroy|link|pair> [options]"))
 	}
-	return c.usageFail(unknownSubcommand("network", args[0], "create, list, inspect, export, unexport, reconcile, destroy, or pair"))
+	return c.usageFail(unknownSubcommand("network", args[0], "create, list, inspect, export, unexport, reconcile, destroy, link, or pair"))
 }
 
 func (c *CLI) networkCreate(ctx context.Context, args []string, mtu int) int {
@@ -302,16 +265,15 @@ func (c *CLI) networkCreate(ctx context.Context, args []string, mtu int) int {
 	if mtu < 576 || mtu > 65535 {
 		return c.usageFail(&diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "network MTU is invalid", Fields: []diagnostic.Field{{Label: "received MTU", Value: strconv.Itoa(mtu)}, {Label: "expected range", Value: "576–65535"}}})
 	}
-	if err := c.reconcileRuntimeState(ctx); err != nil {
-		return c.fail(err)
+	service := c.networkApplicationService()
+	if service.Create == nil {
+		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "network create capability is unavailable"})
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	network, err := c.networkService().Create(ctx, vmnetwork.CreationRequest{Name: args[0], MTU: mtu})
+	response, err := service.Create(ctx, app.CreateNetworkRequest{Name: args[0], MTU: mtu})
 	if err != nil {
 		return c.fail(err)
 	}
-	c.printStdout(network.ID)
+	c.printStdout(response.Network.ID)
 	return 0
 }
 
@@ -319,13 +281,17 @@ func (c *CLI) networkList(ctx context.Context, args []string) int {
 	if len(args) != 0 {
 		return c.usageFail(unexpectedArguments("vm network list", args, "vm network list"))
 	}
-	observations, err := c.networkObservationService().List(ctx)
+	service := c.networkApplicationService()
+	if service.List == nil {
+		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "network list capability is unavailable"})
+	}
+	response, err := service.List(ctx, app.ListNetworksRequest{})
 	if err != nil {
 		return c.fail(err)
 	}
 	w := tabwriter.NewWriter(c.Stdout, 0, 4, 2, ' ', 0)
 	c.printTable(w, "ID\tNAME\tBRIDGE\tMTU\tEXPORT\tRUNTIME\tHOST IFACE\tMAC")
-	for _, observation := range observations {
+	for _, observation := range response.Observations {
 		network := observation.Network
 		if observation.Export == nil {
 			c.printTablef(w, "%s\t%s\t%s\t%d\t-\t-\t-\t-\n", shortID(network.ID), network.Name, network.Bridge, network.MTU)
@@ -345,64 +311,69 @@ func (c *CLI) networkDestroy(ctx context.Context, args []string) int {
 	if len(args) != 1 {
 		return c.usageFail(requiredInput("network", "vm network destroy", "vm network destroy <network>"))
 	}
-	if err := c.reconcileRuntimeState(ctx); err != nil {
-		return c.fail(err)
+	service := c.networkApplicationService()
+	if service.Destroy == nil {
+		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "network destroy capability is unavailable"})
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	network, err := c.networkService().Destroy(ctx, vmnetwork.DestructionRequest{Target: args[0]})
+	response, err := service.Destroy(ctx, app.NetworkTargetRequest{Target: args[0]})
 	if err != nil {
 		return c.fail(err)
 	}
-	c.printStdout(network.ID)
+	c.printStdout(response.Network.ID)
 	return 0
 }
 
-func (c *CLI) ensureDefaultNetwork(ctx context.Context) (domain.Network, error) {
-	id, err := identifier.New()
-	if err != nil {
-		return domain.Network{}, err
+func (c *CLI) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
 	}
-	network := domain.Network{ID: id, Name: "default", Bridge: vmnetwork.BridgeNameForID(id), MTU: 1500, CreatedAt: time.Now().UTC()}
-	return c.Store.EnsureDefaultNetwork(ctx, network)
+	return time.Now()
 }
 
-func (c *CLI) networkService() vmnetwork.NetworkService {
-	return vmnetwork.NewNetworkService(c.Store, c.Network)
+func machineStatus(machine domain.Machine, now time.Time) string {
+	suffix := ""
+	if machine.Runtime != nil && !machine.Runtime.StartedAt.IsZero() {
+		suffix = " " + conciseDuration(now.Sub(machine.Runtime.StartedAt))
+	}
+	switch machine.State {
+	case domain.MachineRunning:
+		return "Up" + suffix
+	case domain.MachineFrozen:
+		return "Up" + suffix + " (Frozen)"
+	case domain.MachineStopped:
+		return "Stopped"
+	default:
+		return string(machine.State)
+	}
 }
 
-func (c *CLI) list(ctx context.Context, args []string, quiet bool) int {
-	if len(args) != 0 {
-		return c.usageFail(unexpectedArguments("vm list", args, "vm list [-q]"))
+func conciseDuration(duration time.Duration) string {
+	if duration < 0 {
+		duration = 0
 	}
-	if err := c.reconcileRuntimeState(ctx); err != nil {
-		return c.fail(err)
+	if duration < time.Second {
+		return "<1s"
 	}
-	machines, err := c.Store.List(ctx)
-	if err != nil {
-		return c.fail(err)
+	if duration < time.Minute {
+		return duration.Truncate(time.Second).String()
 	}
-	if quiet {
-		for _, machine := range machines {
-			c.printStdout(machine.ID)
+	if duration < 24*time.Hour {
+		hours := duration / time.Hour
+		minutes := duration % time.Hour / time.Minute
+		if hours == 0 {
+			return fmt.Sprintf("%dm", minutes)
 		}
-		return 0
-	}
-	w := tabwriter.NewWriter(c.Stdout, 0, 4, 2, ' ', 0)
-	c.printTable(w, "ID\tNAME\tSTATE\tHEALTH\tIMAGE\tCPUS\tMEMORY\tNETWORKS\tIPS")
-	for _, machine := range machines {
-		health := "unknown"
-		if machine.HealthObservation != nil {
-			health = fmt.Sprintf("%s (%s ago)", machine.HealthObservation.Status, time.Since(machine.HealthObservation.ObservedAt).Round(time.Second))
+		if minutes == 0 {
+			return fmt.Sprintf("%dh", hours)
 		}
-		c.printTablef(w, "%s\t%s\t%s\t%s\t%s\t%d\t%dMiB\t%s\t%s\n",
-			shortID(machine.ID), machine.Name, machine.State, health, valueOrDash(machine.Image),
-			machine.CPUs, machine.MemoryMiB, machineNetworks(machine), machineIPs(machine))
+		return fmt.Sprintf("%dh%dm", hours, minutes)
 	}
-	if err := w.Flush(); err != nil {
-		return c.fail(err)
+	days := duration / (24 * time.Hour)
+	hours := duration % (24 * time.Hour) / time.Hour
+	if hours == 0 {
+		return fmt.Sprintf("%dd", days)
 	}
-	return 0
+	return fmt.Sprintf("%dd%dh", days, hours)
 }
 
 func machineNetworks(machine domain.Machine) string {
@@ -427,37 +398,32 @@ func (c *CLI) clone(ctx context.Context, args []string, name string) int {
 	if len(args) != 1 || name == "" {
 		return c.usageFail(&diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "clone source and name are required", Fields: []diagnostic.Field{{Label: "command", Value: "vm clone"}, {Label: "usage", Value: "vm clone <machine> --name <new-name>"}}})
 	}
-	if err := c.reconcileRuntimeState(ctx); err != nil {
-		return c.fail(err)
+	service := c.machineApplicationService()
+	if service.Clone == nil {
+		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "machine clone capability is unavailable"})
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
-	defer cancel()
-	clone, err := c.machineService().Clone(ctx, lifecycle.CloneRequest{Source: args[0], Name: name})
+	response, err := service.Clone(ctx, app.CloneMachineRequest{Source: args[0], Name: name})
 	if err != nil {
 		return c.fail(err)
 	}
-	c.printStdout(clone.ID)
+	c.printStdout(response.Machine.ID)
 	return 0
 }
 
-func (c *CLI) destroy(ctx context.Context, args []string, force bool) int {
+func (c *CLI) destroy(ctx context.Context, args []string, force bool, commandName string) int {
 	if len(args) == 0 {
-		return c.usageFail(requiredInput("machine", "vm destroy", "vm destroy [-f] <machine> [machine...]"))
+		return c.usageFail(requiredInput("machine", commandName, commandName+" [-f] <machine> [machine...]"))
 	}
-	if err := c.reconcileRuntimeState(ctx); err != nil {
-		return c.fail(err)
+	service := c.machineApplicationService()
+	if service.Destroy == nil {
+		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "machine destroy capability is unavailable"})
 	}
-	service := c.machineService()
-	for _, target := range args {
-		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		machine, err := service.Destroy(ctx, lifecycle.DestructionRequest{
-			Target: target, Force: force, RemovePublications: force,
-		})
-		cancel()
-		if err != nil {
-			return c.fail(err)
-		}
+	response, err := service.Destroy(ctx, app.DestroyMachinesRequest{Targets: args, Force: force})
+	for _, machine := range response.Machines {
 		c.printStdout(machine.ID)
+	}
+	if err != nil {
+		return c.fail(err)
 	}
 	return 0
 }
@@ -575,64 +541,56 @@ func Main(ctx context.Context) {
 }
 
 func ExitCode(ctx context.Context) int {
+	return ExitCodeWithRuntimeFactory(ctx, nil)
+}
+
+// ExitCodeWithRuntimeFactory executes the process arguments with an injected
+// application runtime factory.
+func ExitCodeWithRuntimeFactory(ctx context.Context, factory app.RuntimeFactory) int {
+	return ExitCodeWithRuntimeFactoryAndConfig(ctx, factory, vmdconfig.Default())
+}
+
+// ExitCodeWithRuntimeFactoryAndConfig executes one process with an immutable
+// vm daemon configuration snapshot.
+func ExitCodeWithRuntimeFactoryAndConfig(ctx context.Context, factory app.RuntimeFactory, config vmdconfig.VMDConfig) int {
 	arguments := os.Args[1:]
-	if shouldUseDaemon(arguments, os.Geteuid(), os.Getenv(vmd.ChildEnvironment)) {
-		stateDirectory, err := resolveDaemonStateDirectory(arguments)
-		if err != nil {
-			command := New(os.Stdout, os.Stderr)
-			return command.fail(err)
+	command := NewWithRuntimeFactory(os.Stdout, os.Stderr, factory)
+	command.VMDConfig = config
+	registry := vmd.NewFileStateRegistry()
+	command.defaultStateDirectory = registry.DefaultDirectory
+	switch {
+	case os.Geteuid() == 0:
+		command.executionMode = executionLocal
+		command.stateList = func(context.Context) ([]vmd.RegisteredState, error) { return registry.States() }
+		command.stateDefault = registry.SetDefault
+		command.stateRemove = func(removeCtx context.Context, id string) (vmd.RegisteredState, error) {
+			return registry.Remove(removeCtx, id, vmd.RemoveRegisteredStateDirectory)
 		}
-		client := vmd.NewClient()
-		client.StateDirectory = stateDirectory
-		code, err := client.Execute(ctx, arguments, os.Stdin, os.Stdout, os.Stderr)
-		if err != nil {
-			command := New(os.Stdout, os.Stderr)
-			return command.fail(err)
+	case os.Getenv(vmd.ChildEnvironment) == "1":
+		command.executionMode = executionDaemonWorker
+	default:
+		command.executionMode = executionClient
+		command.daemonDispatch = func(dispatchCtx context.Context, dispatchArguments []string, stateDirectory string, config vmdconfig.VMDConfig) (int, error) {
+			client := vmd.NewClient()
+			client.StateDirectory = stateDirectory
+			client.Config = config
+			return client.Execute(dispatchCtx, dispatchArguments, os.Stdin, os.Stdout, os.Stderr)
 		}
-		return code
-	}
-	return New(os.Stdout, os.Stderr).Run(ctx, arguments)
-}
-
-func resolveDaemonStateDirectory(arguments []string) (string, error) {
-	var directory string
-	for index := 0; index < len(arguments); index++ {
-		argument := arguments[index]
-		switch {
-		case argument == "--state-dir":
-			if index+1 >= len(arguments) || strings.TrimSpace(arguments[index+1]) == "" {
-				return "", &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "state directory path is required", Fields: []diagnostic.Field{{Label: "option", Value: "--state-dir"}, {Label: "expected", Value: "a non-empty path after '--state-dir'"}}}
-			}
-			index++
-			directory = arguments[index]
-		case strings.HasPrefix(argument, "--state-dir="):
-			directory = strings.TrimPrefix(argument, "--state-dir=")
-			if strings.TrimSpace(directory) == "" {
-				return "", &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "state directory path is required", Fields: []diagnostic.Field{{Label: "option", Value: "--state-dir"}, {Label: "expected", Value: "a non-empty path after '--state-dir='"}}}
-			}
+		command.stateList = func(stateCtx context.Context) ([]vmd.RegisteredState, error) {
+			client := vmd.NewClient()
+			client.Config = command.VMDConfig
+			return client.States(stateCtx)
 		}
-	}
-	if directory == "" {
-		config, err := projectconfig.Discover("")
-		if err != nil {
-			return "", err
+		command.stateDefault = func(stateCtx context.Context, target string) (vmd.RegisteredState, error) {
+			client := vmd.NewClient()
+			client.Config = command.VMDConfig
+			return client.SetDefaultState(stateCtx, target)
 		}
-		directory = config.StateDir
-	}
-	if directory == "" {
-		var err error
-		directory, err = state.DefaultDir()
-		if err != nil {
-			return "", err
+		command.stateRemove = func(stateCtx context.Context, id string) (vmd.RegisteredState, error) {
+			client := vmd.NewClient()
+			client.Config = command.VMDConfig
+			return client.RemoveState(stateCtx, id)
 		}
 	}
-	absolute, err := filepath.Abs(directory)
-	if err != nil {
-		return "", &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "state directory path is invalid", Fields: []diagnostic.Field{{Label: "received path", Value: directory}}, Cause: err}
-	}
-	return filepath.Clean(absolute), nil
-}
-
-func shouldUseDaemon(arguments []string, effectiveUID int, childMarker string) bool {
-	return effectiveUID != 0 && childMarker != "1" && vmd.UsesDaemon(arguments)
+	return command.Run(ctx, arguments)
 }
