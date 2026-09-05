@@ -4,22 +4,22 @@
 package deploy_stratum_sim
 
 import (
-	"context"
+	"fmt"
+	"net"
+	"time"
 
-	"github.com/nvidia/dante/src/dante/pkg/dsx/imagebuild"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/kube"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim"
-	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
+	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
 )
 
 const (
 	TaskName    = "deploy-stratum-sim"
-	Description = "Deploys StratumSIM and publishes observed device management endpoints"
+	Description = "Deploys one registry-backed StratumSIM instance in MicroK8s and establishes private DANTE access"
 )
 
 type Task struct {
@@ -38,40 +38,78 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice(TaskName + " skipped")
 		return r, nil
 	}
+	if t.workflowConf.Global.Visualizer.Enabled != nil && !*t.workflowConf.Global.Visualizer.Enabled {
+		return r, fmt.Errorf("%s requires the DANTE Visualizer to be enabled", TaskName)
+	}
+	proxyConf := report_visualizer.NormalizeStratumSIMProxyConfig(t.workflowConf.Global.Visualizer.StratumSIMProxy)
+	if proxyConf.Enabled == nil || !*proxyConf.Enabled {
+		return r, fmt.Errorf("%s requires global.visualizer.stratumsim_proxy.enabled: true", TaskName)
+	}
+	if proxyConf.LocalHost != "127.0.0.1" {
+		return r, fmt.Errorf("%s requires the StratumSIM proxy local_host to be 127.0.0.1", TaskName)
+	}
+	if t.conf.RemoteForwardPort < 1 || t.conf.RemoteForwardPort > 65535 {
+		return r, fmt.Errorf("StratumSIM remote forward port must be between 1 and 65535")
+	}
+	if err := nico.StopRetainedStratumSIMTunnel(proxyConf.LocalHost, proxyConf.LocalPort); err != nil {
+		return r, fmt.Errorf("replace prior StratumSIM SSH forward: %w", err)
+	}
+
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
 		return r, err
 	}
-	defer closeSSH()
-	dryRun := danteexec.DefaultExecMode == "dry-run"
-	cluster := kube.NewRemote(sshClient, t.workflowConf.GetKubeConfig(r), dryRun)
-	httpClient := cluster.HTTPClient()
-	defer httpClient.CloseIdleConnections()
-	client := stratumsim.NewClient(cluster, httpClient, dryRun)
-	datasetFile, image := t.conf.DatasetFile, t.conf.Image
-	if datasetFile == "" && r.PrepareNicoSimulatorInventory != nil {
-		datasetFile = r.PrepareNicoSimulatorInventory.DatasetFile
-	}
-	if t.conf.BuildImage != nil && *t.conf.BuildImage {
-		built, err := imagebuild.PrepareStratumSim(nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)), t.conf.BuildImage, t.conf.Build)
-		if err != nil {
-			return r, err
+	retained := false
+	defer func() {
+		if !retained {
+			closeSSH()
 		}
-		image = built
-	} else if image == "" && r.DeployNico != nil && r.DeployNico.BuildNicoSimulatorImages != nil {
-		image = r.DeployNico.BuildNicoSimulatorImages.StratumImage
-	}
-	result, err := client.Deploy(context.Background(), stratumsim.Request{
-		Workspace: t.workflowConf.Global.WorkspaceDir, Namespace: t.conf.Namespace, Name: t.conf.Name,
-		Image: image, DatasetFile: datasetFile, Racks: t.conf.Racks,
-		RedfishSerialFormat: t.conf.RedfishSerialFormat,
-		EndpointMode:        t.conf.EndpointMode,
-		ImagePullSecrets:    t.conf.ImagePullSecrets, CPURequest: t.conf.CPURequest, CPULimit: t.conf.CPULimit,
-		MemoryRequest: t.conf.MemoryRequest, MemoryLimit: t.conf.MemoryLimit, TimeoutSeconds: t.conf.TimeoutSeconds,
+	}()
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
+	deployed, err := client.DeployStratumSIM(nico.StratumSIMRequest{
+		Image: t.conf.Image, Namespace: t.conf.Namespace, Name: t.conf.Name,
+		APIHost: t.conf.APIHost, APIPort: t.conf.APIPort, WebTransportPort: t.conf.WebTransportPort,
+		DatabaseMode: t.conf.DatabaseMode, RunAsUser: t.conf.RunAsUser,
+		RegistryInsecure: t.conf.RegistryInsecure != nil && *t.conf.RegistryInsecure,
+		TimeoutSeconds:   t.conf.WaitTimeoutSeconds,
 	})
 	if err != nil {
 		return r, err
 	}
-	r.DeployStratumSim = &result
+	forwardRequest := nico.StratumSIMEndpointForwardRequest{
+		Namespace: deployed.Namespace, Service: deployed.Service,
+		LocalPort: t.conf.RemoteForwardPort, ServicePort: t.conf.APIPort,
+	}
+	if err := client.StartStratumSIMEndpointForward(forwardRequest); err != nil {
+		return r, err
+	}
+	forward, err := dante_ssh.StartLocalForwardUnlessSelfLoop(sshClient, dante_ssh.LocalForwardRequest{
+		LocalHost: proxyConf.LocalHost, LocalPort: proxyConf.LocalPort,
+		RemoteHost: "127.0.0.1", RemotePort: t.conf.RemoteForwardPort,
+	}, t.workflowConf.SSH.IPAddress)
+	if err != nil {
+		_ = client.StopStratumSIMEndpointForward(forwardRequest)
+		return r, fmt.Errorf("start StratumSIM SSH forward: %w", err)
+	}
+	privateEndpoint := "http://" + net.JoinHostPort(proxyConf.LocalHost, fmt.Sprint(proxyConf.LocalPort))
+	if err := client.CheckStratumSIMHealth(privateEndpoint, 15*time.Second); err != nil {
+		if forward != nil {
+			_ = forward.Close()
+		}
+		_ = client.StopStratumSIMEndpointForward(forwardRequest)
+		return r, err
+	}
+	if err := nico.RetainStratumSIMTunnel(proxyConf.LocalHost, proxyConf.LocalPort, forward, closeSSH); err != nil {
+		_ = client.StopStratumSIMEndpointForward(forwardRequest)
+		return r, err
+	}
+	retained = true
+	url := report_visualizer.StratumSIMProxyURL(t.workflowConf)
+	log.LogLink(log.Link{Name: "StratumSIM API", URL: url, Description: "StratumSIM Swagger UI for the NICo simulation environment"})
+	log.Notice("StratumSIM API is available through the DANTE Visualizer proxy", "url", url)
+	r.DeployStratumSim = &types.Result{
+		Namespace: deployed.Namespace, Name: deployed.Name, Service: deployed.Service, Image: deployed.Image,
+		InClusterEndpoint: deployed.InClusterEndpoint, PrivateEndpoint: privateEndpoint, URL: url,
+	}
 	return r, nil
 }

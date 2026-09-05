@@ -4,21 +4,20 @@
 package destroy_stratum_sim
 
 import (
-	"context"
+	"errors"
 	"fmt"
 
-	"github.com/nvidia/dante/src/dante/pkg/dsx/kube"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim"
-	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim/types"
 )
 
 const (
 	TaskName    = "destroy-stratum-sim"
-	Description = "Removes one owned StratumSIM instance while retaining its namespace"
+	Description = "Stops DANTE-owned StratumSIM forwards and removes the owned MicroK8s namespace"
 )
 
 type Task struct {
@@ -40,31 +39,35 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if t.conf.Confirm == nil || !*t.conf.Confirm {
 		return r, fmt.Errorf("%s requires confirm: true", TaskName)
 	}
+	proxyConf := report_visualizer.NormalizeStratumSIMProxyConfig(t.workflowConf.Global.Visualizer.StratumSIMProxy)
+	localErr := nico.StopRetainedStratumSIMTunnel(proxyConf.LocalHost, proxyConf.LocalPort)
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
-		return r, err
+		return r, errors.Join(localErr, err)
 	}
 	defer closeSSH()
-	dryRun := danteexec.DefaultExecMode == "dry-run"
-	cluster := kube.NewRemote(sshClient, t.workflowConf.GetKubeConfig(r), dryRun)
-	if t.conf.SkipIfMicroK8sAbsent != nil && *t.conf.SkipIfMicroK8sAbsent {
-		absent, err := cluster.MicroK8sAbsent(context.Background())
-		if err != nil {
-			return r, err
-		}
-		if absent {
-			log.Notice(TaskName + " skipped: remote MicroK8s installation and data directories are absent")
-			r.DestroyStratumSim = &types.Result{Removed: []string{}, SkipReason: "microk8s-absent"}
-			return r, nil
-		}
-	}
-	client := stratumsim.NewClient(cluster, nil, dryRun)
-	result, err := client.Destroy(context.Background(), stratumsim.DestroyRequest{
-		Namespace: t.conf.Namespace, Name: t.conf.Name, Confirm: t.conf.Confirm != nil && *t.conf.Confirm,
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
+	forwardErr := client.StopStratumSIMEndpointForward(nico.StratumSIMEndpointForwardRequest{
+		Namespace: t.conf.Namespace, Service: t.conf.Service,
+		LocalPort: t.conf.RemoteForwardPort, ServicePort: t.conf.ServicePort,
 	})
-	if err != nil {
-		return r, err
+	destroyed, destroyErr := client.DestroyStratumSIM(nico.DestroyStratumSIMRequest{
+		Confirm: true, Namespace: t.conf.Namespace, WaitTimeoutSeconds: t.conf.WaitTimeoutSeconds,
+	})
+	if localErr != nil || forwardErr != nil || destroyErr != nil {
+		return r, errors.Join(
+			wrapError("stop StratumSIM local SSH forward", localErr),
+			wrapError("stop StratumSIM target-host port-forward", forwardErr),
+			wrapError("destroy StratumSIM", destroyErr),
+		)
 	}
-	r.DestroyStratumSim = &result
+	r.DestroyStratumSim = &types.Result{Namespace: destroyed.Namespace, Removed: destroyed.Removed}
 	return r, nil
+}
+
+func wrapError(operation string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", operation, err)
 }

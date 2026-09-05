@@ -33,6 +33,7 @@ type endpointForwardSpec struct {
 	namespace   string
 	resource    string
 	servicePort int
+	healthPath  string
 }
 
 type endpointForwardSupervisorConfig struct {
@@ -84,7 +85,9 @@ func (c Client) StartRESTEndpointForwards(req RESTEndpointForwardRequest) error 
 		}
 	}
 
-	cancelEndpointForwardSupervisors(c)
+	for _, spec := range specs {
+		cancelEndpointForwardSupervisor(c, spec)
+	}
 	var script strings.Builder
 	for _, spec := range specs {
 		script.WriteString(endpointForwardStartShell(spec, true))
@@ -108,7 +111,9 @@ func (c Client) StopRESTEndpointForwards() error {
 	if !c.remote {
 		return fmt.Errorf("NICo REST endpoint cleanup requires a remote client")
 	}
-	cancelEndpointForwardSupervisors(c)
+	for _, spec := range restEndpointForwardSpecs(normalizeRESTEndpointForwardRequest(RESTEndpointForwardRequest{KeycloakEnabled: true})) {
+		cancelEndpointForwardSupervisor(c, spec)
+	}
 	script := `
 stop_forward() {
   name="$1"
@@ -230,6 +235,10 @@ func endpointForwardShell(name string, localPort int, namespace, resource string
 }
 
 func endpointForwardStartShell(spec endpointForwardSpec, clearStopMarker bool) string {
+	healthPath := strings.TrimSpace(spec.healthPath)
+	if healthPath == "" {
+		healthPath = "/"
+	}
 	stopMarkerSetup := `[ -f "${stop_file}" ] && { printf 'DANTE_NICO_ENDPOINT_FORWARD_STOPPED=%s\n' "${name}"; exit 0; }`
 	if clearStopMarker {
 		stopMarkerSetup = `rm -f "${stop_file}"`
@@ -240,6 +249,7 @@ namespace=%s
 resource=%s
 local_port=%s
 service_port=%s
+health_path=%s
 pid_file="/tmp/dante-nico-endpoint-${name}-${local_port}.pid"
 log_file="/tmp/dante-nico-endpoint-${name}-${local_port}.log"
 stop_file="/tmp/dante-nico-endpoint-${name}-${local_port}.stop"
@@ -288,7 +298,7 @@ for _ in $(seq 1 30); do
     printf 'DANTE_NICO_ENDPOINT_FORWARD_STOPPED=%%s\n' "${name}"
     exit 0
   fi
-  if curl --silent --show-error --max-time 2 --output /dev/null "http://127.0.0.1:${local_port}/"; then
+  if curl --silent --show-error --max-time 2 --fail --output /dev/null "http://127.0.0.1:${local_port}${health_path}"; then
     ready=true
     break
   fi
@@ -304,7 +314,7 @@ if [ "${ready}" != true ]; then
   exit 1
 fi
 printf 'DANTE_NICO_ENDPOINT_FORWARD_READY=%%s\n' "${name}"
-`, shellQuote(spec.name), shellQuote(spec.namespace), shellQuote(spec.resource), shellQuote(strconv.Itoa(spec.localPort)), shellQuote(strconv.Itoa(spec.servicePort)), stopMarkerSetup)
+`, shellQuote(spec.name), shellQuote(spec.namespace), shellQuote(spec.resource), shellQuote(strconv.Itoa(spec.localPort)), shellQuote(strconv.Itoa(spec.servicePort)), shellQuote(healthPath), stopMarkerSetup)
 }
 
 func endpointForwardWaitShell(spec endpointForwardSpec) string {
@@ -419,6 +429,16 @@ func cancelEndpointForwardSupervisors(c Client) {
 			handle.cancel()
 			delete(endpointForwardSupervisors.handles, key)
 		}
+	}
+	endpointForwardSupervisors.Unlock()
+}
+
+func cancelEndpointForwardSupervisor(c Client, spec endpointForwardSpec) {
+	key := endpointForwardSupervisorKey(c, spec)
+	endpointForwardSupervisors.Lock()
+	if handle := endpointForwardSupervisors.handles[key]; handle != nil {
+		handle.cancel()
+		delete(endpointForwardSupervisors.handles, key)
 	}
 	endpointForwardSupervisors.Unlock()
 }

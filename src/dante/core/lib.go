@@ -129,6 +129,7 @@ func startWorkflowEngine(c tasks.WorkflowConfig) (chan<- WorkflowEngineCommand, 
 			NICoRESTProxy: c.Global.Visualizer.NICoRESTProxy,
 			TemporalProxy: c.Global.Visualizer.TemporalProxy,
 			KeycloakProxy: c.Global.Visualizer.KeycloakProxy,
+			StratumSIMProxy: c.Global.Visualizer.StratumSIMProxy,
 
 			RunTasksCallback: func(ss []string) {
 				pipes.commandsIn <- WorkflowEngineCommand{
