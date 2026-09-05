@@ -229,6 +229,7 @@ type VisualizerConfig struct {
 	TemporalProxy VisualizerHTTPProxyConfig     `yaml:"temporal_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo Temporal UI SSH forward"`
 	KeycloakProxy VisualizerHTTPProxyConfig     `yaml:"keycloak_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo Keycloak SSH forward"`
 	ReportFile    string                        `yaml:"report-file" helptext:"If set, visualize this static file instead of a live report"`
+	StratumSIMProxy VisualizerHTTPProxyConfig     `yaml:"stratumsim_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local StratumSIM SSH forward"`
 	// StatsFile is paired with ReportFile for offline report analysis. Live
 	// workflow runs should leave it empty so the visualizer continues reading
 	// process-local stats from the active run.

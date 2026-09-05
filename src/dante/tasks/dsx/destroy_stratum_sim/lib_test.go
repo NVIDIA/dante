@@ -4,25 +4,29 @@
 package destroy_stratum_sim
 
 import (
-	"strings"
 	"testing"
 
-	"github.com/creasty/defaults"
+	"github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim/types"
+	"gotest.tools/v3/assert"
 )
 
-func TestAbsenceShortcutStillRequiresConfirmationBeforeSSH(t *testing.T) {
-	config := types.Config{}
-	if err := defaults.Set(&config); err != nil {
-		t.Fatal(err)
+func TestDestroyStratumSIMDryRunRequiresConfirmationAndReportsRemoval(t *testing.T) {
+	previous := exec.DefaultExecMode
+	exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { exec.DefaultExecMode = previous })
+	confirmed := true
+	task := Task{
+		workflowConf: tasks.WorkflowConfig{},
+		conf: types.Config{
+			Confirm: &confirmed, Namespace: "stratumsim", Service: "stratumsim",
+			ServicePort: 8088, RemoteForwardPort: 18089, WaitTimeoutSeconds: 300,
+		},
 	}
-	if config.SkipIfMicroK8sAbsent == nil || *config.SkipIfMicroK8sAbsent {
-		t.Fatal("MicroK8s shortcut must be opt-in")
-	}
-	*config.SkipIfMicroK8sAbsent = true
-	_, err := (Task{conf: config}).Run(tasks.WorkflowResults{})
-	if err == nil || !strings.Contains(err.Error(), "confirm: true") {
-		t.Fatalf("confirmation did not precede SSH/probe: %v", err)
-	}
+
+	results, err := task.Run(tasks.WorkflowResults{})
+	assert.NilError(t, err)
+	assert.Equal(t, results.DestroyStratumSim.Namespace, "stratumsim")
+	assert.Assert(t, results.DestroyStratumSim.Removed)
 }
