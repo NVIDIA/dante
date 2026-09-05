@@ -1,16 +1,19 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-package destroy_stratum_sim
-
-import stratumsim "github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/types"
+package types
 
 type Config struct {
-	Skip                 *bool  `yaml:"skip" default:"false" helptext:"Skip simulator cleanup"`
-	SkipIfMicroK8sAbsent *bool  `yaml:"skip_if_microk8s_absent" default:"false" helptext:"MicroK8s lab only: skip cluster cleanup when remote installation and data directories are proven absent"`
-	Confirm              *bool  `yaml:"confirm" default:"false" helptext:"Required acknowledgement to remove this simulator and its device Services"`
-	Namespace            string `yaml:"namespace" default:"stratumsim" helptext:"Namespace containing the simulator; retained after cleanup"`
-	Name                 string `yaml:"name" default:"stratumsim" helptext:"Exact instance name created by deploy-stratum-sim"`
+	Skip               *bool  `yaml:"skip" default:"false" helptext:"If true, skip StratumSIM cleanup"`
+	Confirm            *bool  `yaml:"confirm" default:"false" helptext:"Required confirmation before removing the DANTE-owned StratumSIM namespace"`
+	Namespace          string `yaml:"namespace" default:"stratumsim" helptext:"Dedicated DANTE-owned StratumSIM namespace to remove"`
+	Service            string `yaml:"service" default:"stratumsim" helptext:"StratumSIM Service used by the owned target-host port-forward"`
+	ServicePort        int    `yaml:"service_port" default:"8088" helptext:"StratumSIM control API Service port"`
+	RemoteForwardPort  int    `yaml:"remote_forward_port" default:"18089" helptext:"Spark-loopback StratumSIM port-forward to stop"`
+	WaitTimeoutSeconds int    `yaml:"wait_timeout_seconds" default:"300" helptext:"Maximum wait for namespace deletion"`
 }
 
-type Result = stratumsim.DestroyResult
+type Result struct {
+	Namespace string `yaml:"namespace"`
+	Removed   bool   `yaml:"removed"`
+}

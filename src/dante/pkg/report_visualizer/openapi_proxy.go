@@ -15,11 +15,12 @@ import (
 )
 
 const (
-	defaultOpenAPIProxyPath  = "/proxy/nico-openapi/"
-	defaultNICoK8sProxyPath  = "/proxy/nico-k8s/"
-	defaultNICoRESTProxyPath = "/proxy/nico-rest/"
-	defaultTemporalProxyPath = "/proxy/nico-temporal/"
-	defaultKeycloakProxyPath = "/proxy/nico-keycloak/"
+	defaultOpenAPIProxyPath    = "/proxy/nico-openapi/"
+	defaultNICoK8sProxyPath    = "/proxy/nico-k8s/"
+	defaultNICoRESTProxyPath   = "/proxy/nico-rest/"
+	defaultTemporalProxyPath   = "/proxy/nico-temporal/"
+	defaultKeycloakProxyPath   = "/proxy/nico-keycloak/"
+	defaultStratumSIMProxyPath = "/proxy/stratumsim/"
 )
 
 // NormalizeOpenAPIProxyConfig applies defaults for direct API callers and
@@ -42,6 +43,11 @@ func NormalizeTemporalProxyConfig(conf tasks.VisualizerHTTPProxyConfig) tasks.Vi
 
 func NormalizeKeycloakProxyConfig(conf tasks.VisualizerHTTPProxyConfig) tasks.VisualizerHTTPProxyConfig {
 	return normalizeHTTPProxyConfig(conf, defaultKeycloakProxyPath, 18082)
+}
+
+// NormalizeStratumSIMProxyConfig applies private defaults for the simulator API.
+func NormalizeStratumSIMProxyConfig(conf tasks.VisualizerHTTPProxyConfig) tasks.VisualizerHTTPProxyConfig {
+	return normalizeHTTPProxyConfig(conf, defaultStratumSIMProxyPath, 18089)
 }
 
 func normalizeHTTPProxyConfig(conf tasks.VisualizerHTTPProxyConfig, defaultPath string, defaultPort int) tasks.VisualizerHTTPProxyConfig {
@@ -88,17 +94,24 @@ func KeycloakProxyURL(conf tasks.WorkflowConfig) string {
 	return httpProxyURL(conf, NormalizeKeycloakProxyConfig(conf.Global.Visualizer.KeycloakProxy))
 }
 
+// StratumSIMProxyURL returns the browser-facing Swagger UI URL.
+func StratumSIMProxyURL(conf tasks.WorkflowConfig) string {
+	proxyURL := httpProxyURL(conf, NormalizeStratumSIMProxyConfig(conf.Global.Visualizer.StratumSIMProxy))
+	return strings.TrimRight(proxyURL, "/") + "/docs/"
+}
+
 func httpProxyURL(conf tasks.WorkflowConfig, proxyConf tasks.VisualizerHTTPProxyConfig) string {
 	base := visualizerBrowserBaseURL(conf.Global.Visualizer.Host, conf.Global.Visualizer.Port)
 	return strings.TrimRight(base, "/") + proxyConf.Path
 }
 
 type httpEndpointProxyHandler struct {
-	conf         tasks.VisualizerHTTPProxyConfig
-	serviceName  string
-	readOnly     bool
-	allowedPaths map[string]struct{}
-	bearerTokens bearerTokenProvider
+	conf           tasks.VisualizerHTTPProxyConfig
+	serviceName    string
+	readOnly       bool
+	allowedPaths   map[string]struct{}
+	bearerTokens   bearerTokenProvider
+	modifyResponse func(*http.Response, string) error
 }
 
 func registerHTTPProxyHandler(m *http.ServeMux, conf tasks.VisualizerHTTPProxyConfig, serviceName string) {
@@ -181,6 +194,9 @@ func (h *httpEndpointProxyHandler) ServeHTTP(w http.ResponseWriter, req *http.Re
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		rewriteProxyHeaders(resp, conf.Path)
+		if h.modifyResponse != nil {
+			return h.modifyResponse(resp, conf.Path)
+		}
 		return nil
 	}
 	proxy.ServeHTTP(w, req)
