@@ -39,8 +39,8 @@ VM_LIFECYCLE_TASKS = (
     "destroy-nico-vms",
     "uninstall-nico-vm-prereqs",
 )
-FULL_EXPECTED_MACHINE_COUNT = 13
-REDUCED_EXPECTED_MACHINE_COUNT = 10
+FULL_EXPECTED_MACHINE_COUNT = 3
+REDUCED_EXPECTED_MACHINE_COUNT = 0
 DEFAULT_VM_MACHINE_COUNT = 3
 DEFAULT_FORCE_INJECT_COUNT = 1
 VM_LIFECYCLE_REQUIREMENTS = {
@@ -54,15 +54,12 @@ VM_LIFECYCLE_REQUIREMENTS = {
         "    lab_oob_cidr: 192.168.50.0/24\n",
         "    machines: 3\n",
         "    force_inject: 1\n",
-        "    expected_machine_count: 13\n",
+        "    expected_machine_count: 3\n",
         "    - deploy-nico-site-agent\n"
         "    - install-nico-vm-prereqs\n"
         "    - deploy-nico-vms\n"
         "    - exercise-nico-machine-flow\n"
-        "    - nico-add-machine-a-tron-instance\n"
         "    - populate-mock-aifactory-data\n",
-        "    - exercise-nico-machine-flow\n"
-        "    - name: nico-add-machine-a-tron-instance\n",
     ),
     "dante-destroy-nico-microk8s.yaml": (
         "  deregister-nico-machines:\n",
@@ -70,7 +67,6 @@ VM_LIFECYCLE_REQUIREMENTS = {
         "  uninstall-nico-vm-prereqs:\n",
         "    deregister_all: true\n",
         "    cleanup_expected_machines: false\n",
-        "    - destroy-nico-machine-a-tron\n"
         "    - deregister-nico-machines\n"
         "    - destroy-nico-vms\n"
         "    - destroy-nico-site-agent\n",
@@ -91,16 +87,14 @@ VM_LIFECYCLE_REQUIREMENTS = {
         "  deregister-nico-machines:\n",
         "  destroy-nico-vms:\n",
         "  uninstall-nico-vm-prereqs:\n",
-        "    expected_machine_count: 13\n",
+        "    expected_machine_count: 3\n",
         "    deregister_all: true\n",
         "    cleanup_expected_machines: false\n",
         "    - deploy-nico-site-agent\n"
         "    - install-nico-vm-prereqs\n"
         "    - deploy-nico-vms\n"
         "    - exercise-nico-machine-flow\n"
-        "    - nico-add-machine-a-tron-instance\n"
         "    - populate-mock-aifactory-data\n",
-        "    - destroy-nico-machine-a-tron\n"
         "    - deregister-nico-machines\n"
         "    - destroy-nico-vms\n"
         "    - destroy-nico-site-agent\n",
@@ -117,23 +111,19 @@ VM_LIFECYCLE_REQUIREMENTS = {
 # different reduced graph under the same flag.
 NO_VM_LIFECYCLE_REQUIREMENTS = {
     "dante-deploy-nico-microk8s.yaml": (
-        "    expected_machine_count: 10\n",
+        "    expected_machine_count: 0\n",
         "    - deploy-nico-site-agent\n"
-        "    - nico-add-machine-a-tron-instance\n"
         "    - populate-mock-aifactory-data\n",
     ),
     "dante-destroy-nico-microk8s.yaml": (
-        "    - destroy-nico-machine-a-tron\n"
         "    - destroy-nico-site-agent\n",
         "    - destroy-nico-registry\n"
         "    - analyze-nico-run\n",
     ),
     "dante-nico-microk8s.yaml": (
-        "    expected_machine_count: 10\n",
+        "    expected_machine_count: 0\n",
         "    - deploy-nico-site-agent\n"
-        "    - nico-add-machine-a-tron-instance\n"
         "    - populate-mock-aifactory-data\n",
-        "    - destroy-nico-machine-a-tron\n"
         "    - destroy-nico-site-agent\n",
         "    - destroy-nico-registry\n"
         "    - analyze-nico-run\n",
@@ -441,10 +431,7 @@ def validate_repeat_deployment_contract(name: str, rendered: str, target_host: s
             "    - deploy-nico-registry\n"
             "    - name: validate-nico-registry\n",
             "          - nico/nico\n",
-            "          - nico/machine-a-tron\n",
             "        pxe_artifact_base_image: 127.0.0.1:5000/nico/nico:",
-            f"        image_registry: {target_host}:5000/nico\n",
-            "        image_tag: ",
         )
         missing = [setting.strip() for setting in required if setting not in body]
         if missing or "build-nico-images" in body:
