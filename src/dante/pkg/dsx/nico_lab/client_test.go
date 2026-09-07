@@ -614,6 +614,10 @@ func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 		`.ipmi(&protocol_builder().service_enabled(false).build())`,
 		`'address: "nico-rest-site-manager.nico-rest.svc.cluster.local.:8100"'`,
 		`'host: "nico-pg-cluster.postgres.svc.cluster.local."'`,
+		`unseal_vault = root / 'helm-prereqs/unseal_vault.sh'`,
+		`'for POD in vault-0 vault-1 vault-2; do':`,
+		`'for POD in vault-0; do'`,
+		`unseal_pod vault-1`,
 	} {
 		assert.Assert(t, strings.Contains(script, expected), expected)
 	}
