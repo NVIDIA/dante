@@ -138,6 +138,7 @@ func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory
 			if hostArchitecture == "arm64" && strings.HasPrefix(baseName, "nico-local-host-") && !strings.Contains(baseName, "-bmc-") {
 				vm["image"] = nodeImage
 				vm["arch"] = "aarch64"
+				vm["memory_mib"] = 16384
 				vm["nic_model"] = "virtio-net-pci"
 				vm["firmware"] = "/usr/share/qemu-efi-aarch64/QEMU_EFI.fd"
 			}
@@ -196,6 +197,7 @@ func rewriteNumberedValue(value any, number int) any {
 			"host-link-1", fmt.Sprintf("host-link-%d", number),
 			"02:00:00:01:", fmt.Sprintf("02:00:00:%02x:", number),
 			"MT020000010003", fmt.Sprintf("MT020000%02d0003", number),
+			"020000010004", fmt.Sprintf("020000%02d0004", number),
 			"52:54:00:21:00:11", fmt.Sprintf("52:54:00:21:00:%02x", 16+number),
 			"52:54:00:20:00:21", fmt.Sprintf("52:54:00:20:00:%02x", 32+number),
 			"52:54:00:21:00:21", fmt.Sprintf("52:54:00:21:00:%02x", 32+number),

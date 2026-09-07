@@ -44,6 +44,15 @@ data:
     PXE_TFTP_BOOT_FILE = b"ipxe.efi"
     REGISTRY_LISTEN = ("192.168.49.1", 5000)
     REGISTRY_UPSTREAM = (os.environ["NICO_LOCAL_REGISTRY_UPSTREAM_IP"], 5000)
+    API_LISTEN = ("192.168.49.1", 443)
+    API_UPSTREAM = ("192.168.49.176", 1079)
+    DNS_LISTEN = (("192.168.49.1", 53), ("192.168.50.1", 53))
+    DNS_UPSTREAM = (os.environ["NICO_DNS_SERVICE_HOST"], 53)
+    DNS_RECORDS = {
+      "carbide-api.forge": ADMIN_LINK_SELECTION,
+      "carbide-pxe.forge": PXE_SERVER,
+      "carbide-static-pxe.forge": PXE_SERVER,
+    }
 
     def option_end(message):
       offset = 240
@@ -117,11 +126,11 @@ data:
         return None
       return message[:end] + bytes((code, len(value))) + value + message[end:]
 
-    def proxy_registry(client, client_address):
+    def proxy_stream(client, client_address, upstream_address, service):
       try:
         with client:
-          with socket.create_connection(REGISTRY_UPSTREAM, timeout=10) as registry:
-            peers = {client: registry, registry: client}
+          with socket.create_connection(upstream_address, timeout=10) as upstream_service:
+            peers = {client: upstream_service, upstream_service: client}
             while True:
               readable, _, _ = select.select(tuple(peers), (), (), 60)
               if not readable:
@@ -133,9 +142,50 @@ data:
                 peers[source].sendall(data)
       except OSError as error:
         print(
-          f"warning: registry proxy connection from {client_address} failed: {error}",
+          f"warning: {service} proxy connection from {client_address} failed: {error}",
           flush=True,
         )
+
+    def local_dns_response(packet):
+      if len(packet) < 12 or struct.unpack("!H", packet[4:6])[0] != 1:
+        return None
+      offset = 12
+      labels = []
+      while offset < len(packet) and packet[offset]:
+        length = packet[offset]
+        offset += 1
+        if length > 63 or offset + length > len(packet):
+          return None
+        labels.append(packet[offset:offset + length].decode("ascii", errors="ignore"))
+        offset += length
+      if offset + 5 > len(packet):
+        return None
+      question_end = offset + 5
+      record = DNS_RECORDS.get(".".join(labels).lower())
+      query_type, query_class = struct.unpack("!HH", packet[offset + 1:question_end])
+      if record is None or query_class != 1:
+        return None
+      flags = struct.unpack("!H", packet[2:4])[0]
+      answer_count = 1 if query_type == 1 else 0
+      response = packet[:2] + struct.pack("!HHHHH", 0x8400 | (flags & 0x0100), 1, answer_count, 0, 0)
+      response += packet[12:question_end]
+      if answer_count:
+        response += b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 300, len(record)) + record
+      return response
+
+    def proxy_dns(listener, packet, client_address):
+      try:
+        response = local_dns_response(packet)
+        if response is not None:
+          listener.sendto(response, client_address)
+          return
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as resolver:
+          resolver.settimeout(10)
+          resolver.sendto(packet, DNS_UPSTREAM)
+          response, _ = resolver.recvfrom(65535)
+          listener.sendto(response, client_address)
+      except OSError as error:
+        print(f"warning: DNS proxy request from {client_address} failed: {error}", flush=True)
 
     server_id_by_link = {}
     metadata_by_client = {}
@@ -153,15 +203,51 @@ data:
     registry_listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     registry_listener.bind(REGISTRY_LISTEN)
     registry_listener.listen()
+    api_listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    api_listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    api_listener.bind(API_LISTEN)
+    api_listener.listen()
+    stream_proxies = {
+      registry_listener: (REGISTRY_UPSTREAM, "registry"),
+      api_listener: (API_UPSTREAM, "API"),
+    }
+    dns_clients = []
+    dns_listeners = []
+    for listen_address in DNS_LISTEN:
+      listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+      listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+      listener.bind(listen_address)
+      dns_clients.append(listener)
+      listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+      listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+      listener.bind(listen_address)
+      listener.listen()
+      dns_listeners.append(listener)
 
     while True:
-      readable, _, _ = select.select((upstream, clients, registry_listener), (), ())
+      readable, _, _ = select.select(
+        (*stream_proxies, *dns_clients, *dns_listeners, upstream, clients), (), ()
+      )
       source = readable[0]
-      if source is registry_listener:
-        client, client_address = registry_listener.accept()
+      if source in stream_proxies or source in dns_listeners:
+        if source in dns_listeners:
+          client, client_address = source.accept()
+          upstream_address = DNS_UPSTREAM
+          service = "DNS"
+        else:
+          client, client_address = source.accept()
+          upstream_address, service = stream_proxies[source]
         threading.Thread(
-          target=proxy_registry,
-          args=(client, client_address),
+          target=proxy_stream,
+          args=(client, client_address, upstream_address, service),
+          daemon=True,
+        ).start()
+        continue
+      if source in dns_clients:
+        packet, client_address = source.recvfrom(65535)
+        threading.Thread(
+          target=proxy_dns,
+          args=(source, packet, client_address),
           daemon=True,
         ).start()
         continue
@@ -213,6 +299,13 @@ data:
         if server_id is not None:
           server_id_by_link[link_selection] = server_id
           replace_option(message, 54, link_selection)
+        for code in (5, 6):
+          message = remove_option(message, code)
+          message = append_option(message, code, link_selection)
+          if message is None:
+            break
+        if message is None:
+          continue
         message = remove_option(message, 82)
         message[24:28] = b"\x00\x00\x00\x00"
         if (

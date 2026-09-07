@@ -108,7 +108,7 @@ build {
     content     = <<-SCRIPT
       #!/bin/sh
       set -eu
-      trap 'printf "%s\\n" "VM-BEHAVIORAL-DPU/1 ERROR" >/dev/ttyS0' EXIT
+      trap 'printf "%s\\n" "VM-BEHAVIORAL-DPU/1 ERROR" >/dev/ttyAMA0' EXIT
       . /etc/vm/environment
       . /usr/local/libexec/vm-machine-interface-id
 
@@ -320,7 +320,7 @@ build {
       esac
 
       : > /run/vm-behavioral-dpu-ready
-      printf "%s\\n" "VM-BEHAVIORAL-DPU/1 READY" >/dev/ttyS0
+      printf "%s\\n" "VM-BEHAVIORAL-DPU/1 READY" >/dev/ttyAMA0
       trap - EXIT
     SCRIPT
   }

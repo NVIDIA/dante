@@ -4,6 +4,7 @@
 package nico_vm
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -134,6 +135,17 @@ func TestRenderStackManifestUsesNativeARM64PXEHosts(t *testing.T) {
 			if vm[key] != want {
 				t.Errorf("%s %s = %v, want %s", name, key, vm[key], want)
 			}
+		}
+		if vm["memory_mib"] != 16384 {
+			t.Errorf("%s memory_mib = %v, want 16384", name, vm["memory_mib"])
+		}
+		smbios, ok := vm["smbios"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s smbios = %T, want object", name, vm["smbios"])
+		}
+		wantSerial := fmt.Sprintf("020000%02d0004", number)
+		if smbios["serial"] != wantSerial {
+			t.Errorf("%s smbios serial = %v, want %s", name, smbios["serial"], wantSerial)
 		}
 	}
 }

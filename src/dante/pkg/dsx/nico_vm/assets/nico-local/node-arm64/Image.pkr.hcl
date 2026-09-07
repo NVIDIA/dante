@@ -31,7 +31,7 @@ build {
         "vm.format"     = "qcow2"
         "vm.arch"       = "aarch64"
         "vm.cpus"       = "4"
-        "vm.memory_mib" = "8192"
+        "vm.memory_mib" = "16384"
         "vm.boot_once"  = "network"
       }
     }
