@@ -41,7 +41,7 @@ build {
         "vm.format"     = "qcow2"
         "vm.arch"       = "aarch64"
         "vm.cpus"       = "4"
-        "vm.memory_mib" = "4096"
+        "vm.memory_mib" = "8192"
         "vm.boot_once"  = "network"
         "vm.ssh_user"   = "vm"
         "vm.probes"     = jsonencode({ version = 1, readiness = { provider = "ssh", user = "vm", command = ["test", "-f", "/run/vm-behavioral-dpu-ready"], attempts = 100, interval = "3s", timeout = "3s" } })
