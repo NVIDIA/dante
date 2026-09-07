@@ -55,6 +55,8 @@ for required in \
   "$source_dir/pxe/ipxe/local/branding.h" \
   "$source_dir/pxe/ipxe/local/0001-efi-Add-TPM-measurement-API-via-TCG-v1-and-TCG-v2-EF.patch" \
   "$source_dir/pxe/ipxe/local/0003-efi-prevent-load-image-watchdog-timeout.patch" \
+  "$source_dir/pxe/static/blobs/internal/aarch64/scout.efi" \
+  "$source_dir/pxe/static/blobs/internal/aarch64/scout.squashfs" \
   "$vendor_source/pxe/ipxe/upstream/src/Makefile" \
   "$vendor_source/pxe/mkosi/bin/mkosi" \
   "$example_dir/boot-artifacts/disk-imaging.sh" \
@@ -170,8 +172,10 @@ install -m 0644 \
   "$context_dir/aarch64/ipxe.efi"
 install -m 0644 "$work_dir/qcow-output/qcow-imager.efi" \
   "$context_dir/aarch64/qcow-imager.efi"
-install -m 0644 "$work_dir/qcow-output/qcow-imager.efi" \
+install -m 0644 "$source_dir/pxe/static/blobs/internal/aarch64/scout.efi" \
   "$context_dir/aarch64/scout.efi"
+install -m 0644 "$source_dir/pxe/static/blobs/internal/aarch64/scout.squashfs" \
+  "$context_dir/aarch64/scout.squashfs"
 install -m 0644 "$dpu_image" "$context_dir/aarch64/nico-local-dpu.qcow2"
 
 docker buildx build --platform "linux/$builder_arch" --push \

@@ -16,7 +16,7 @@ import (
 
 func TestRenderStackManifestScalesAndPartitionsManagedHosts(t *testing.T) {
 	exampleDirectory := "/home/devtech1/nico/vm/assets/test/examples/nico-local"
-	content, err := renderStackManifest(5, 2, exampleDirectory)
+	content, err := renderStackManifest(5, 2, exampleDirectory, "amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +66,8 @@ func TestRenderStackManifestScalesAndPartitionsManagedHosts(t *testing.T) {
 	}
 }
 
-func TestRenderBootstrapStackManifestDefersForcedDPUs(t *testing.T) {
-	content, err := renderBootstrapStackManifest(5, 2, "/home/devtech1/nico/vm/assets/test/examples/nico-local")
+func TestRenderBootstrapStackManifestDefersPXEGuests(t *testing.T) {
+	content, err := renderBootstrapStackManifest(5, 2, "/home/devtech1/nico/vm/assets/test/examples/nico-local", "amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,8 +78,8 @@ func TestRenderBootstrapStackManifestDefersForcedDPUs(t *testing.T) {
 	if len(manifest.Networks) != 7 {
 		t.Fatalf("rendered %d bootstrap networks, want M+2 = 7", len(manifest.Networks))
 	}
-	if len(manifest.VMs) != 16 {
-		t.Fatalf("rendered %d bootstrap VMs, want 4M-2N = 16", len(manifest.VMs))
+	if len(manifest.VMs) != 6 {
+		t.Fatalf("rendered %d bootstrap VMs, want 2(M-N) = 6", len(manifest.VMs))
 	}
 	for number := 1; number <= 5; number++ {
 		dpuName := "nico-local-dpu-" + strconv.Itoa(number)
@@ -90,16 +90,20 @@ func TestRenderBootstrapStackManifestDefersForcedDPUs(t *testing.T) {
 		if hasDPU != wantPresent || hasDPUBMC != wantPresent {
 			t.Errorf("group %d bootstrap DPU/DPU BMC presence = %t/%t, want %t/%t", number, hasDPU, hasDPUBMC, wantPresent, wantPresent)
 		}
-		for _, retained := range []string{"nico-local-host-" + strconv.Itoa(number), "nico-local-host-bmc-" + strconv.Itoa(number)} {
-			if _, ok := manifest.VMs[retained]; !ok {
-				t.Errorf("bootstrap manifest omitted %s", retained)
-			}
+		hostName := "nico-local-host-" + strconv.Itoa(number)
+		if _, ok := manifest.VMs[hostName]; ok {
+			t.Errorf("bootstrap manifest retained PXE guest %s", hostName)
+		}
+		hostBMCName := "nico-local-host-bmc-" + strconv.Itoa(number)
+		if _, ok := manifest.VMs[hostBMCName]; ok {
+			t.Errorf("bootstrap manifest retained host-dependent guest %s", hostBMCName)
 		}
 	}
 }
 
-func TestRenderDeferredStackManifestSelectsOnlyForcedDPUs(t *testing.T) {
-	content, err := renderDeferredStackManifest(5, 2)
+func TestRenderStackManifestUsesNativeARM64PXEHosts(t *testing.T) {
+	exampleDirectory := "/home/devtech1/nico/vm/assets/test/examples/nico-local"
+	content, err := renderStackManifest(3, 0, exampleDirectory, "arm64")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,14 +111,66 @@ func TestRenderDeferredStackManifestSelectsOnlyForcedDPUs(t *testing.T) {
 	if err := yaml.Unmarshal(content, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if len(manifest.Networks) != 0 || len(manifest.VMs) != 4 {
-		t.Fatalf("deferred manifest has %d networks and %d VMs, want 0 and 4", len(manifest.Networks), len(manifest.VMs))
+	if _, present := manifest.Images["nico-local/node"]; present {
+		t.Fatal("ARM64 manifest contains the amd64 node image")
+	}
+	image, ok := manifest.Images["nico-local/node-arm64"].(map[string]any)
+	if !ok {
+		t.Fatal("ARM64 manifest is missing the ARM64 node image")
+	}
+	if want := exampleDirectory + "/node-arm64"; image["build"] != want {
+		t.Errorf("ARM64 node build = %v, want %s", image["build"], want)
+	}
+	for number := 1; number <= 3; number++ {
+		name := "nico-local-host-" + strconv.Itoa(number)
+		vm, ok := manifest.VMs[name].(map[string]any)
+		if !ok {
+			t.Fatalf("missing %s", name)
+		}
+		for key, want := range map[string]string{
+			"image": "nico-local/node-arm64", "arch": "aarch64", "nic_model": "virtio-net-pci",
+			"firmware": "/usr/share/qemu-efi-aarch64/QEMU_EFI.fd",
+		} {
+			if vm[key] != want {
+				t.Errorf("%s %s = %v, want %s", name, key, vm[key], want)
+			}
+		}
+	}
+}
+
+func TestRenderDeferredStackManifestSelectsPXEGuests(t *testing.T) {
+	content, err := renderDeferredStackManifest(5, 2, "arm64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest stackManifest
+	if err := yaml.Unmarshal(content, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if len(manifest.Networks) != 0 || len(manifest.VMs) != 14 {
+		t.Fatalf("deferred manifest has %d networks and %d VMs, want 0 and 14", len(manifest.Networks), len(manifest.VMs))
 	}
 	for number := 1; number <= 5; number++ {
+		hostName := "nico-local-host-" + strconv.Itoa(number)
+		host, ok := manifest.VMs[hostName].(map[string]any)
+		if !ok || host["image"] != "nico-local/node-arm64" {
+			t.Errorf("%s is not selected with its ARM64 image", hostName)
+		}
+		hostBMCName := "nico-local-host-bmc-" + strconv.Itoa(number)
+		hostBMC, ok := manifest.VMs[hostBMCName].(map[string]any)
+		if !ok || hostBMC["arch"] != "x86_64" || hostBMC["power_target"] != hostName {
+			t.Errorf("%s is not selected with power target %s", hostBMCName, hostName)
+		}
 		for _, name := range []string{"nico-local-dpu-" + strconv.Itoa(number), "nico-local-dpu-bmc-" + strconv.Itoa(number)} {
 			_, present := manifest.VMs[name]
 			if present != (number <= 2) {
 				t.Errorf("%s presence = %t, want %t", name, present, number <= 2)
+			}
+		}
+		if number <= 2 {
+			dpuBMC := manifest.VMs["nico-local-dpu-bmc-"+strconv.Itoa(number)].(map[string]any)
+			if dpuBMC["arch"] != "x86_64" {
+				t.Errorf("nico-local-dpu-bmc-%d arch = %v, want x86_64", number, dpuBMC["arch"])
 			}
 		}
 	}
@@ -125,14 +181,17 @@ func TestRenderStackManifestRejectsInvalidPartition(t *testing.T) {
 		machines int
 		forced   int
 	}{{0, 0}, {100, 0}, {3, -1}, {3, 4}} {
-		if _, err := renderStackManifest(test.machines, test.forced, "/home/devtech1/nico/vm/assets/test/examples/nico-local"); err == nil {
+		if _, err := renderStackManifest(test.machines, test.forced, "/home/devtech1/nico/vm/assets/test/examples/nico-local", "amd64"); err == nil {
 			t.Errorf("renderStackManifest(%d, %d) succeeded", test.machines, test.forced)
 		}
+	}
+	if _, err := renderStackManifest(3, 0, "/opt/nico-local", "riscv64"); err == nil {
+		t.Fatal("renderStackManifest accepted an unsupported host architecture")
 	}
 }
 
 func TestPXEBootDPUsSelectsGeneratedManifestAndRejectsMissingTargets(t *testing.T) {
-	manifestContent, err := renderStackManifest(3, 1, "/opt/nico-local")
+	manifestContent, err := renderStackManifest(3, 1, "/opt/nico-local", "amd64")
 	if err != nil {
 		t.Fatal(err)
 	}

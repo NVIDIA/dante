@@ -10,7 +10,7 @@
             "command": [
               "/bin/sh",
               "-c",
-              "set -eu; destination=/forge-boot-artifacts/blobs/internal/aarch64; mkdir -p \"$destination\"; cp -a /aarch64/. \"$destination/\"; for artifact in ipxe.efi qcow-imager.efi scout.efi nico-local-dpu.qcow2; do test -s \"$destination/$artifact\"; done"
+              "set -eu; destination=/forge-boot-artifacts/blobs/internal/aarch64; mkdir -p \"$destination\"; cp -a /aarch64/. \"$destination/\"; for artifact in ipxe.efi qcow-imager.efi scout.efi scout.squashfs nico-local-dpu.qcow2; do test -s \"$destination/$artifact\"; done"
             ],
             "volumeMounts": [
               {

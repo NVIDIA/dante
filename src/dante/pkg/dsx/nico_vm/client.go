@@ -965,7 +965,11 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	if err != nil {
 		return DeployResult{}, err
 	}
-	manifest, err := renderStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"))
+	hostArchitecture, err := c.targetArchitecture()
+	if err != nil {
+		return DeployResult{}, err
+	}
+	manifest, err := renderStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture)
 	if err != nil {
 		return DeployResult{}, err
 	}
@@ -975,23 +979,21 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	}
 	bootstrapStackPath := stackPath
 	deferredStackPath := stackPath
-	if req.ForceInject > 0 {
-		bootstrapManifest, renderErr := renderBootstrapStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"))
-		if renderErr != nil {
-			return DeployResult{}, renderErr
-		}
-		bootstrapStackPath, err = c.stageStackManifest(workingDirectory, "bootstrap-vm.yaml", bootstrapManifest)
-		if err != nil {
-			return DeployResult{}, err
-		}
-		deferredManifest, renderErr := renderDeferredStackManifest(req.Machines, req.ForceInject)
-		if renderErr != nil {
-			return DeployResult{}, renderErr
-		}
-		deferredStackPath, err = c.stageStackManifest(workingDirectory, "deferred-vm.yaml", deferredManifest)
-		if err != nil {
-			return DeployResult{}, err
-		}
+	bootstrapManifest, renderErr := renderBootstrapStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture)
+	if renderErr != nil {
+		return DeployResult{}, renderErr
+	}
+	bootstrapStackPath, err = c.stageStackManifest(workingDirectory, "bootstrap-vm.yaml", bootstrapManifest)
+	if err != nil {
+		return DeployResult{}, err
+	}
+	deferredManifest, renderErr := renderDeferredStackManifest(req.Machines, req.ForceInject, hostArchitecture)
+	if renderErr != nil {
+		return DeployResult{}, renderErr
+	}
+	deferredStackPath, err = c.stageStackManifest(workingDirectory, "deferred-vm.yaml", deferredManifest)
+	if err != nil {
+		return DeployResult{}, err
 	}
 	toolDirectory, toolSHA256, err := c.stageDPUSimulationTools(workingDirectory)
 	if err != nil {
