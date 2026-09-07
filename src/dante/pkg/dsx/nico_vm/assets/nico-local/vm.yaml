@@ -29,6 +29,8 @@ vms:
   nico-local-host-1:
     image: nico-local/node
     arch: x86_64
+    smbios:
+      serial: "020000010004"
     nic_model: virtio-net-pci,romfile=/usr/lib/ipxe/qemu/compat-256k-efi-virtio.rom
     firmware: /usr/share/ovmf/OVMF.fd
     nics:

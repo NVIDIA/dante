@@ -363,8 +363,19 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("PXE deployment does not verify required ARM64 artifact %q", requiredArtifact)
 		}
 	}
+	for _, requiredContract := range []string{
+		`cp /nico-local-site-root/ca.crt /forge-boot-artifacts/blobs/internal/site-root.pem`,
+		`"secretName": "nico-pxe-certificate"`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/k8s/pxe-patch.json"], requiredContract) {
+			t.Errorf("PXE deployment is missing durable site-root contract %q", requiredContract)
+		}
+	}
 	if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], `location = \"192.168.49.1:5000\"`) {
 		t.Error("DPU Packer asset does not trust the relayed registry endpoint")
+	}
+	if !strings.Contains(contents["examples/nico-local/node-arm64/Image.pkr.hcl"], `"vm.memory_mib" = "16384"`) {
+		t.Error("ARM64 PXE host does not reserve enough memory to unpack Scout")
 	}
 	for _, requiredContract := range []string{
 		`/api/v0/cloud-init/dpu/user-data`,
@@ -570,11 +581,36 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	for _, requiredContract := range []string{
 		`REGISTRY_LISTEN = ("192.168.49.1", 5000)`,
 		`REGISTRY_UPSTREAM = (os.environ["NICO_LOCAL_REGISTRY_UPSTREAM_IP"], 5000)`,
-		"def proxy_registry",
+		"def proxy_stream",
 		"fieldPath: status.hostIP",
 	} {
 		if !strings.Contains(contents["examples/nico-local/k8s/dhcp-relay.yaml"], requiredContract) {
 			t.Errorf("DHCP relay is missing registry proxy contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{
+		`DNS_LISTEN = (("192.168.49.1", 53), ("192.168.50.1", 53))`,
+		`DNS_UPSTREAM = (os.environ["NICO_DNS_SERVICE_HOST"], 53)`,
+		`API_UPSTREAM = ("192.168.49.176", 1079)`,
+		"def proxy_dns",
+		`"carbide-api.forge": ADMIN_LINK_SELECTION`,
+		`"carbide-static-pxe.forge": PXE_SERVER`,
+		"for code in (5, 6)",
+		"message = append_option(message, code, link_selection)",
+	} {
+		if !strings.Contains(contents["examples/nico-local/k8s/dhcp-relay.yaml"], requiredContract) {
+			t.Errorf("DHCP relay is missing DNS proxy contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{
+		`"name": "nico-local-pxe-port-80"`,
+		`"name": "PXE_BIND_PORT"`,
+		`"value": "80"`,
+		`--arg pxe_image "$pxe_image"`,
+		`select(.name == "nico-local-pxe-port-80")`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/k8s/pxe-patch.json"]+contents["examples/nico-local/attach-nico.sh"], requiredContract) {
+			t.Errorf("PXE deployment is missing port 80 compatibility contract %q", requiredContract)
 		}
 	}
 	for _, requiredContract := range []string{
