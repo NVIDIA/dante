@@ -863,7 +863,7 @@ absolute_dns_replacements = {
             'host: "postgres.postgres.svc.cluster.local."',
     },
     'helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl': {
-        'address: "https://vault.vault:8200"':
+        'address: "https://vault.vault.svc.cluster.local:8200"':
             'address: "https://vault.vault.svc.cluster.local.:8200"',
     },
     'helm-prereqs/templates/postgresql.yaml': {
