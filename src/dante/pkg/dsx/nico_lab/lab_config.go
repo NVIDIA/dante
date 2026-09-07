@@ -573,6 +573,8 @@ def upsert_scalar(file_path, key_path, value):
 
 replace_scalar('helm-prereqs/values.yaml', ['siteName'], repr(site_name))
 replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'instances'], postgres)
+if postgres == 1:
+    replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'synchronousMode'], False)
 replace_scalar('helm-prereqs/values.yaml', ['vault', 'address'],
                repr('https://vault-0.vault-internal.vault.svc.cluster.local.:8200'))
 replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'host'],
