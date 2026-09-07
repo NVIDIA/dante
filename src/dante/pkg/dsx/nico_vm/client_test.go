@@ -172,6 +172,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/build-bmc-mock.sh":                        false,
 		"examples/nico-local/build-pxe-artifacts.sh":                   false,
 		"examples/nico-local/publish-site-root.sh":                     false,
+		"examples/nico-local/boot-artifacts/arm64.ipxe":                false,
 		"examples/nico-local/boot-artifacts/dhcp.network":              false,
 		"examples/nico-local/cmd/nico-local-tftpd/main.go":             false,
 		"examples/nico-local/bmc/Image.pkr.hcl":                        false,
@@ -233,7 +234,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/dpu/vm-nico-dpu-agent-scout.conf" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-scout.service" ||
 			name == "examples/nico-local/dpu/vm-nico-agent-filesystem.conf" ||
-			name == "examples/nico-local/build-pxe-artifacts.sh" || name == "examples/nico-local/boot-artifacts/dhcp.network" ||
+			name == "examples/nico-local/build-pxe-artifacts.sh" || name == "examples/nico-local/boot-artifacts/arm64.ipxe" ||
+			name == "examples/nico-local/boot-artifacts/dhcp.network" ||
 			name == "examples/nico-local/build-arm64-nico.sh" || name == "examples/nico-local/pxe-boot-dpus.sh" ||
 			name == "examples/nico-local/refresh-dpu-shim.sh" {
 			content, readErr := io.ReadAll(tarReader)
@@ -321,7 +323,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	for _, requiredContract := range []string{
 		`$source_dir/pxe/static/blobs/internal/aarch64/scout.efi`,
 		`$source_dir/pxe/static/blobs/internal/aarch64/scout.squashfs`,
-		`EMBED="$source_dir/pxe/ipxe/local/embed.ipxe"`,
+		`EMBED="$example_dir/boot-artifacts/arm64.ipxe"`,
 	} {
 		if !strings.Contains(pxeBuild, requiredContract) {
 			t.Errorf("PXE artifact builder is missing native Scout artifact %q", requiredContract)
@@ -342,6 +344,14 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
 			t.Errorf("deploy asset is missing relayed DPU image reference %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{
+		`http://${next-server}:8080/api/v0/pxe/boot`,
+		"nico-retry-provisioning",
+	} {
+		if !strings.Contains(contents["examples/nico-local/boot-artifacts/arm64.ipxe"], requiredContract) {
+			t.Errorf("ARM64 iPXE profile is missing NICo boot contract %q", requiredContract)
 		}
 	}
 	if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], `location = \"192.168.49.1:5000\"`) {
