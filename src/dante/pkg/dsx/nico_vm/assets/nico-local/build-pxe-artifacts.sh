@@ -57,6 +57,8 @@ for required in \
   "$source_dir/pxe/ipxe/local/0003-efi-prevent-load-image-watchdog-timeout.patch" \
   "$source_dir/pxe/static/blobs/internal/aarch64/scout.efi" \
   "$source_dir/pxe/static/blobs/internal/aarch64/scout.squashfs" \
+  "$source_dir/pxe/static/blobs/internal/aarch64/carbide.efi" \
+  "$source_dir/pxe/static/blobs/internal/aarch64/carbide.root" \
   "$vendor_source/pxe/ipxe/upstream/src/Makefile" \
   "$vendor_source/pxe/mkosi/bin/mkosi" \
   "$example_dir/boot-artifacts/disk-imaging.sh" \
@@ -176,6 +178,10 @@ install -m 0644 "$source_dir/pxe/static/blobs/internal/aarch64/scout.efi" \
   "$context_dir/aarch64/scout.efi"
 install -m 0644 "$source_dir/pxe/static/blobs/internal/aarch64/scout.squashfs" \
   "$context_dir/aarch64/scout.squashfs"
+install -m 0644 "$source_dir/pxe/static/blobs/internal/aarch64/carbide.efi" \
+  "$context_dir/aarch64/carbide.efi"
+install -m 0644 "$source_dir/pxe/static/blobs/internal/aarch64/carbide.root" \
+  "$context_dir/aarch64/carbide.root"
 install -m 0644 "$dpu_image" "$context_dir/aarch64/nico-local-dpu.qcow2"
 
 docker buildx build --platform "linux/$builder_arch" --push \

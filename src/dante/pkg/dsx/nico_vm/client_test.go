@@ -192,6 +192,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/dpu/vm-nico-agent-filesystem.conf":        false,
 		"examples/nico-local/k8s/networks.yaml":                        false,
 		"examples/nico-local/k8s/dhcp-relay.yaml":                      false,
+		"examples/nico-local/k8s/pxe-patch.json":                       false,
 		"examples/nico-e2e/images/dpu-agent/Dockerfile":                false,
 		"examples/nico-e2e/images/dhcp-server/Dockerfile":              false,
 	}
@@ -225,6 +226,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/publish-site-root.sh" ||
 			name == "examples/nico-local/detach-nico.sh" || name == "examples/nico-local/vm.yaml" ||
 			name == "examples/nico-local/k8s/dhcp-relay.yaml" ||
+			name == "examples/nico-local/k8s/pxe-patch.json" ||
 			name == "examples/nico-local/bmc/Image.pkr.hcl" || name == "examples/nico-local/bmc/first-boot.sh" ||
 			name == "examples/nico-local/node/Image.pkr.hcl" || name == "examples/nico-local/node-arm64/Image.pkr.hcl" ||
 			name == "examples/nico-local/bmc/run-bmc.sh" || name == "examples/nico-local/bmc/vm-nico-bmc.service" ||
@@ -323,6 +325,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	for _, requiredContract := range []string{
 		`$source_dir/pxe/static/blobs/internal/aarch64/scout.efi`,
 		`$source_dir/pxe/static/blobs/internal/aarch64/scout.squashfs`,
+		`$source_dir/pxe/static/blobs/internal/aarch64/carbide.efi`,
+		`$source_dir/pxe/static/blobs/internal/aarch64/carbide.root`,
 		`EMBED="$example_dir/boot-artifacts/arm64.ipxe"`,
 	} {
 		if !strings.Contains(pxeBuild, requiredContract) {
@@ -352,6 +356,11 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	} {
 		if !strings.Contains(contents["examples/nico-local/boot-artifacts/arm64.ipxe"], requiredContract) {
 			t.Errorf("ARM64 iPXE profile is missing NICo boot contract %q", requiredContract)
+		}
+	}
+	for _, requiredArtifact := range []string{"scout.efi", "scout.squashfs", "carbide.efi", "carbide.root"} {
+		if !strings.Contains(contents["examples/nico-local/k8s/pxe-patch.json"], requiredArtifact) {
+			t.Errorf("PXE deployment does not verify required ARM64 artifact %q", requiredArtifact)
 		}
 	}
 	if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], `location = \"192.168.49.1:5000\"`) {
