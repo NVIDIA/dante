@@ -96,7 +96,7 @@ make -C "$ipxe_dir/src" -j "$jobs" \
   bin-arm64-efi/ipxe.efi \
   CROSS_COMPILE=aarch64-linux-gnu- \
   VERSION=nico-local \
-  EMBED="$source_dir/pxe/ipxe/local/embed.ipxe" \
+  EMBED="$example_dir/boot-artifacts/arm64.ipxe" \
   DEBUG=tls
 
 dpu_sha=$(sha256sum "$dpu_image" | awk '{print $1}')
