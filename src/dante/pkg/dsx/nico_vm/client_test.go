@@ -180,6 +180,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/bmc/vm-nico-bmc.service":                  false,
 		"examples/nico-local/bmc-mock/configurable-dpu-firmware.patch": false,
 		"examples/nico-local/node/Image.pkr.hcl":                       false,
+		"examples/nico-local/node-arm64/Image.pkr.hcl":                 false,
 		"examples/nico-local/dpu/Image.pkr.hcl":                        false,
 		"examples/nico-local/dpu/machine-interface-id.sh":              false,
 		"examples/nico-local/dpu/run-scout.sh":                         false,
@@ -224,7 +225,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/detach-nico.sh" || name == "examples/nico-local/vm.yaml" ||
 			name == "examples/nico-local/k8s/dhcp-relay.yaml" ||
 			name == "examples/nico-local/bmc/Image.pkr.hcl" || name == "examples/nico-local/bmc/first-boot.sh" ||
-			name == "examples/nico-local/node/Image.pkr.hcl" ||
+			name == "examples/nico-local/node/Image.pkr.hcl" || name == "examples/nico-local/node-arm64/Image.pkr.hcl" ||
 			name == "examples/nico-local/bmc/run-bmc.sh" || name == "examples/nico-local/bmc/vm-nico-bmc.service" ||
 			name == "examples/nico-local/bmc-mock/configurable-dpu-firmware.patch" ||
 			name == "examples/nico-local/dpu/Image.pkr.hcl" || name == "examples/nico-local/dpu/machine-interface-id.sh" || name == "examples/nico-local/dpu/run-scout.sh" ||
@@ -315,6 +316,19 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
 			t.Errorf("deploy asset is missing content-scoped stack image cache contract %q", requiredContract)
 		}
+	}
+	pxeBuild := contents["examples/nico-local/build-pxe-artifacts.sh"]
+	for _, requiredContract := range []string{
+		`$source_dir/pxe/static/blobs/internal/aarch64/scout.efi`,
+		`$source_dir/pxe/static/blobs/internal/aarch64/scout.squashfs`,
+	} {
+		if !strings.Contains(pxeBuild, requiredContract) {
+			t.Errorf("PXE artifact builder is missing native Scout artifact %q", requiredContract)
+		}
+	}
+	if strings.Contains(pxeBuild, `"$work_dir/qcow-output/qcow-imager.efi" \
+  "$context_dir/aarch64/scout.efi"`) {
+		t.Error("PXE artifact builder still publishes the qcow imager as Scout")
 	}
 	for _, buildScript := range []string{"build-bmc-mock.sh", "build-dhcp-server.sh", "build-dpu-agent.sh"} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], buildScript) {
@@ -522,6 +536,16 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	}
 	if !strings.Contains(contents["examples/nico-local/k8s/dhcp-relay.yaml"], "add: [NET_BIND_SERVICE, NET_RAW]") {
 		t.Error("DHCP relay does not have the minimal capabilities needed to bind UDP/67 and use raw sockets")
+	}
+	for _, requiredContract := range []string{
+		"PXE_BOOT_CLIENT_MACS = HOST_CLIENT_MACS | BLANK_DPU_CLIENT_MACS",
+		"client_mac in PXE_BOOT_CLIENT_MACS",
+		"PXE_HTTP_BOOT_URL",
+		`SERVER = (os.environ["NICO_DHCP_SERVICE_HOST"], 67)`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/k8s/dhcp-relay.yaml"], requiredContract) {
+			t.Errorf("DHCP relay is missing host PXE bootstrap contract %q", requiredContract)
+		}
 	}
 	for _, requiredContract := range []string{
 		`REGISTRY_LISTEN = ("192.168.49.1", 5000)`,

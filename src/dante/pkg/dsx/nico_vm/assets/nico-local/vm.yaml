@@ -6,6 +6,8 @@ name: nico-local
 images:
   nico-local/node:
     build: node
+  nico-local/node-arm64:
+    build: node-arm64
   nico-local/bmc:
     build: bmc
   nico-local/dpu-target:

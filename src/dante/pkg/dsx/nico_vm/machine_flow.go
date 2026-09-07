@@ -212,7 +212,7 @@ machine=%s
 	return DPUAgentObservation{Number: number, Name: name, MachineID: machineID, Ready: true}, nil
 }
 
-// ObserveHostBoot performs one immediate host boot-ID and boundary observation.
+// ObserveHostBoot performs one immediate VM runtime boot-ID and boundary observation.
 // previousBootID is used only to make dry-run convergence explicit.
 func (c Client) ObserveHostBoot(workingDirectory string, number int, previousBootID string) (HostBootObservation, error) {
 	workingDirectory, err := validateWorkingDirectory(workingDirectory)
@@ -235,12 +235,12 @@ func (c Client) ObserveHostBoot(workingDirectory string, number int, previousBoo
 vm_binary=%s
 state_directory=%s
 machine=%s
-"${vm_binary}" --state-dir "${state_directory}" shell "${machine}" -- sh -ec '
-  test -f /run/vm-nico-local-node-ready
-  boot_id=$(cat /proc/sys/kernel/random/boot_id)
-  test -n "$boot_id"
-  printf "DANTE_HOST_BOOT_ID=%%s\n" "$boot_id"
-'
+inspection=$("${vm_binary}" --state-dir "${state_directory}" inspect "${machine}")
+[ "$(printf '%%s\n' "${inspection}" | jq -r '.state')" = running ]
+[ "$(printf '%%s\n' "${inspection}" | jq -r '.runtime.phase')" = running ]
+boot_id=$(printf '%%s\n' "${inspection}" | jq -r '.runtime.boot_id // empty')
+test -n "$boot_id"
+printf "DANTE_HOST_BOOT_ID=%%s\n" "$boot_id"
 `, shellQuote(path.Join(workingDirectory, "bin", "vm")), shellQuote(path.Join(workingDirectory, "state")), shellQuote(name))
 	output, err := c.run(script)
 	if err != nil {
