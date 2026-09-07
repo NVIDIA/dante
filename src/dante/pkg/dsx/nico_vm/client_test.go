@@ -321,6 +321,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	for _, requiredContract := range []string{
 		`$source_dir/pxe/static/blobs/internal/aarch64/scout.efi`,
 		`$source_dir/pxe/static/blobs/internal/aarch64/scout.squashfs`,
+		`EMBED="$source_dir/pxe/ipxe/local/embed.ipxe"`,
 	} {
 		if !strings.Contains(pxeBuild, requiredContract) {
 			t.Errorf("PXE artifact builder is missing native Scout artifact %q", requiredContract)
@@ -540,7 +541,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	for _, requiredContract := range []string{
 		"PXE_BOOT_CLIENT_MACS = HOST_CLIENT_MACS | BLANK_DPU_CLIENT_MACS",
 		"client_mac in PXE_BOOT_CLIENT_MACS",
-		"PXE_HTTP_BOOT_URL",
+		`PXE_HTTP_BOOT_URL = b"http://192.168.49.202:8080/public/blobs/internal/aarch64/ipxe.efi"`,
 		`SERVER = (os.environ["NICO_DHCP_SERVICE_HOST"], 67)`,
 	} {
 		if !strings.Contains(contents["examples/nico-local/k8s/dhcp-relay.yaml"], requiredContract) {
