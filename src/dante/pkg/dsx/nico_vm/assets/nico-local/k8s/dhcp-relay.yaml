@@ -40,7 +40,7 @@ data:
     CLIENT_BROADCAST = ("255.255.255.255", 68)
     PXE_SERVER = ipaddress.IPv4Address("192.168.49.202").packed
     PXE_TFTP_SERVER_NAME = b"192.168.49.202"
-    PXE_HTTP_BOOT_URL = b"http://192.168.49.202:8080/public/blobs/internal/aarch64/scout.efi"
+    PXE_HTTP_BOOT_URL = b"http://192.168.49.202:8080/public/blobs/internal/aarch64/ipxe.efi"
     PXE_TFTP_BOOT_FILE = b"ipxe.efi"
     REGISTRY_LISTEN = ("192.168.49.1", 5000)
     REGISTRY_UPSTREAM = (os.environ["NICO_LOCAL_REGISTRY_UPSTREAM_IP"], 5000)
