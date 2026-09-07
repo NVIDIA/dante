@@ -730,6 +730,27 @@ if vault == 1:
         raise RuntimeError(f'Vault min_quorum was not recognized in {vault_values}')
     vault_values.write_text(content)
 
+    unseal_vault = root / 'helm-prereqs/unseal_vault.sh'
+    content = unseal_vault.read_text()
+    replacements = {
+        'Waiting for all 3 Vault pods to be initialized':
+            'Waiting for the Vault pod to be initialized',
+        'for POD in vault-0 vault-1 vault-2; do':
+            'for POD in vault-0; do',
+        'All Vault pods are initialized':
+            'Vault pod is initialized',
+        '''# Wait for vault-0 (leader) to be elected before unsealing followers
+sleep 10
+unseal_pod vault-1
+unseal_pod vault-2
+''': '',
+    }
+    for old, new in replacements.items():
+        if old not in content:
+            raise RuntimeError(f'Vault unseal value {old!r} was not recognized in {unseal_vault}')
+        content = content.replace(old, new, 1)
+    unseal_vault.write_text(content)
+
 metallb = root / 'helm-prereqs/values/metallb-config.yaml'
 metallb.write_text(f'''apiVersion: metallb.io/v1beta1
 kind: IPAddressPool
