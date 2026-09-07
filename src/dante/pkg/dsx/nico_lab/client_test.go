@@ -458,6 +458,17 @@ func TestMetalLBReleaseParserCompatibilityIsIdempotent(t *testing.T) {
 	assert.Equal(t, strings.Count(string(updated), `releases && /^  - name:[[:space:]]*metallb`), 2)
 }
 
+func TestMetalLBReleaseParserCompatibilityAcceptsCurrentSetup(t *testing.T) {
+	root := t.TempDir()
+	setup := filepath.Join(root, "helm-prereqs", "setup.sh")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(setup), 0o755))
+	assert.NilError(t, os.WriteFile(setup, []byte("\nhelmfile sync -l name=metallb\n"), 0o700))
+
+	python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" + metalLBReleaseParserCompatibilityPython
+	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+	assert.NilError(t, err, string(output))
+}
+
 func TestMachineATronMatZeroCompatibilitySupportsCurrentDefaultPodValues(t *testing.T) {
 	root := t.TempDir()
 	chartValues := filepath.Join(root, "helm", "charts", "nico-machine-a-tron", "values.yaml")
