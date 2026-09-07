@@ -338,7 +338,7 @@ new_release_match = '''    /^releases:[[:space:]]*$/ { releases=1; next }
 match_count = setup_content.count(old_release_match)
 if match_count == 2:
     setup_script.write_text(setup_content.replace(old_release_match, new_release_match))
-elif '\nhelmfile sync -l name=metallb\n' in setup_content:
+elif 'chart: metallb\\/metallb' in setup_content:
     pass
 elif match_count != 0 or setup_content.count(new_release_match) != 2:
     raise RuntimeError(
