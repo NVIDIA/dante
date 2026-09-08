@@ -36,6 +36,11 @@ the bounded libvirt backend. The BMC guest runs that backend through the
 vendored `vm-bmc-virsh` adapter and the native VM daemon's vsock protocol.
 The retired `nico-redfish-overlay` is intentionally absent.
 
+On 2026-09-08 the embedded Packer recipes were aligned with vmctl's current
+recipe metadata contract. Runtime image metadata now uses reserved top-level
+`local.vm_*` values, and the retired manifest post-processor and
+`packer-manifest.json` cache dependency are intentionally absent.
+
 The production source for `vm`, `vm-bmc-virsh`, `nico-hardware-shim`, and `nico-flint` now
 lives under DANTE's top-level `src/` tree. `Dockerfile.dante` cross-compiles
 those tools into `/dante/src/nico-vm-tools`; the lifecycle client streams the
