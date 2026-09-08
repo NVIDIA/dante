@@ -14,7 +14,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strings"
 	"sync"
 	"time"
 )
@@ -142,7 +141,7 @@ func (s *Service) authorized(writer http.ResponseWriter, request *http.Request) 
 func (s *Service) nvue(writer http.ResponseWriter, request *http.Request, target string) {
 	switch request.Method {
 	case http.MethodGet:
-		s.nvueGet(writer, target)
+		s.nvueGet(writer, request)
 	case http.MethodPost:
 		s.nvuePost(writer, target)
 	case http.MethodDelete:
@@ -154,13 +153,12 @@ func (s *Service) nvue(writer http.ResponseWriter, request *http.Request, target
 	}
 }
 
-func (s *Service) nvueGet(writer http.ResponseWriter, target string) {
-	if target == "/nvue_v1/system" {
+func (s *Service) nvueGet(writer http.ResponseWriter, request *http.Request) {
+	if request.URL.Path == "/nvue_v1/system" {
 		s.writeJSON(writer, http.StatusOK, map[string]any{"build": "HBN 3.2.0"})
 		return
 	}
-	requestPath, _, _ := strings.Cut(target, "?")
-	if requestPath == "/nvue_v1/vrf/default/router/bgp/neighbor" {
+	if request.URL.Path == "/nvue_v1/vrf/default/router/bgp/neighbor" {
 		// The behavioral dataplane represents both simulated fabric peers as
 		// established. The real DPU agent uses these HBN interface names to
 		// gate host state transitions after enrollment.
@@ -170,7 +168,15 @@ func (s *Service) nvueGet(writer http.ResponseWriter, target string) {
 		})
 		return
 	}
-	if target != revisionPath {
+	query := request.URL.Query()
+	if request.URL.Path == "/nvue_v1/" &&
+		query.Get("diff") == "applied" && query.Get("rev") == revisionID {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.writeJSON(writer, http.StatusOK, s.pending)
+		return
+	}
+	if request.URL.Path != revisionPath {
 		s.notFound(writer)
 		return
 	}

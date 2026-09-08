@@ -324,10 +324,11 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	}
 	pxeBuild := contents["examples/nico-local/build-pxe-artifacts.sh"]
 	for _, requiredContract := range []string{
-		`$source_dir/pxe/static/blobs/internal/aarch64/scout.efi`,
-		`$source_dir/pxe/static/blobs/internal/aarch64/scout.squashfs`,
-		`$source_dir/pxe/static/blobs/internal/aarch64/carbide.efi`,
-		`$source_dir/pxe/static/blobs/internal/aarch64/carbide.root`,
+		`docker cp "$artifact_container:/aarch64/$artifact" "$artifact_input_dir/$artifact"`,
+		`$artifact_input_dir/scout.efi`,
+		`$artifact_input_dir/scout.squashfs`,
+		`$artifact_input_dir/carbide.efi`,
+		`$artifact_input_dir/carbide.root`,
 		`EMBED="$example_dir/boot-artifacts/arm64.ipxe"`,
 	} {
 		if !strings.Contains(pxeBuild, requiredContract) {
@@ -377,6 +378,18 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	}
 	if !strings.Contains(contents["examples/nico-local/node-arm64/Image.pkr.hcl"], `"vm.memory_mib" = "16384"`) {
 		t.Error("ARM64 PXE host does not reserve enough memory to unpack Scout")
+	}
+	for _, requiredContract := range []string{
+		"ubuntu-24.04-server-cloudimg-arm64.img",
+		`qemu_binary          = "qemu-system-aarch64"`,
+		`disk_interface       = "virtio-scsi"`,
+		`source      = "../node/first-boot.sh"`,
+		`vm_arch       = "aarch64"`,
+		`"vm.ssh_user"   = "vm"`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/node-arm64/Image.pkr.hcl"], requiredContract) {
+			t.Errorf("ARM64 PXE host is missing bootable disk contract %q", requiredContract)
+		}
 	}
 	for _, requiredContract := range []string{
 		`/api/v0/cloud-init/dpu/user-data`,
@@ -748,14 +761,12 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		t.Error("DPU maintenance assets do not reject stale non-ARM guests")
 	}
 	for _, requiredContract := range []string{
-		`/^[[:space:]]+nico-local-[^:]+:$/`,
-		`sub(/^[[:space:]]+/, "", machine)`,
-		`requested DPU definition missing from VM manifest`,
-		`failed to select every requested DPU`,
-		`stack up -f "$recreate_manifest"`,
+		`bmc="nico-local-dpu-bmc-$number"`,
+		`"ResetType":"ForceRestart"`,
+		`/redfish/v1/Systems/Bluefield/Actions/ComputerSystem.Reset`,
 	} {
 		if !strings.Contains(contents["examples/nico-local/pxe-boot-dpus.sh"], requiredContract) {
-			t.Errorf("PXE DPU rearm asset is missing manifest selection contract %q", requiredContract)
+			t.Errorf("PXE DPU rearm asset is missing Redfish power-control contract %q", requiredContract)
 		}
 	}
 	if !strings.Contains(contents["examples/nico-local/down.sh"], "no DANTE NICo attachment snapshot exists") {
@@ -1030,6 +1041,9 @@ func TestConfigureARMVMDaemonKVMAffinitySelectsBestHomogeneousGroup(t *testing.T
 	commandDirectory := t.TempDir()
 	probeLog := filepath.Join(t.TempDir(), "probes")
 	commands := map[string]string{
+		"setsid": `#!/usr/bin/env bash
+exec "$@"
+`,
 		"uname": `#!/usr/bin/env bash
 if [ "${1:-}" = -m ]; then printf 'aarch64\n'; else exec /usr/bin/uname "$@"; fi
 `,

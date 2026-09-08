@@ -4,7 +4,6 @@
 package nico_vm
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -203,22 +202,10 @@ func TestRenderStackManifestRejectsInvalidPartition(t *testing.T) {
 	}
 }
 
-func TestPXEBootDPUsSelectsGeneratedManifestAndRejectsMissingTargets(t *testing.T) {
-	manifestContent, err := renderStackManifest(3, 1, "/opt/nico-local", "amd64")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(manifestContent), "\n    nico-local-dpu-2:\n") {
-		t.Fatal("generated manifest no longer exercises indented VM definitions")
-	}
-
+func TestPXEBootDPUsUsesRedfishPowerControl(t *testing.T) {
 	testDirectory := t.TempDir()
 	stateDirectory := filepath.Join(testDirectory, "state")
-	if err := os.Mkdir(stateDirectory, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	manifestPath := filepath.Join(testDirectory, "vm.yaml")
-	if err := os.WriteFile(manifestPath, manifestContent, 0o600); err != nil {
+	if err := os.MkdirAll(stateDirectory, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	pxeScript, err := managedHostAssets.ReadFile("assets/nico-local/pxe-boot-dpus.sh")
@@ -235,91 +222,44 @@ printf '%s\n' "$*" >>"$VM_TEST_LOG"
 if [ "$1" = "--state-dir" ]; then
   shift 2
 fi
-if [ "$1" = "stack" ] && [ "$2" = "up" ]; then
-  cp "$4" "$VM_TEST_RECREATE"
+if [ "$1" = "shell" ] && echo "$2" | grep -q '^nico-local-dpu-[0-9][0-9]*$'; then
+  printf 'aarch64\n'
 fi
 `
 	if err := os.WriteFile(fakeVMPath, []byte(fakeVM), 0o700); err != nil {
 		t.Fatal(err)
 	}
 
-	run := func(numbers, machineCount, logPath, recreatePath string) ([]byte, error) {
-		command := exec.Command("/bin/sh", pxeScriptPath)
-		command.Env = append(os.Environ(),
-			"VM_BIN="+fakeVMPath,
-			"VM_STATE_DIR="+stateDirectory,
-			"VM_TEST_LOG="+logPath,
-			"VM_TEST_RECREATE="+recreatePath,
-			"NICO_LOCAL_VM_MANIFEST="+manifestPath,
-			"NICO_LOCAL_DISCOVERY_WAIT_SECONDS=0",
-			"NICO_LOCAL_MACHINE_COUNT="+machineCount,
-			"NICO_LOCAL_DPU_NUMBERS="+numbers,
-			"NICO_LOCAL_BMC_IMAGE=test-bmc",
-			"NICO_LOCAL_DPU_AGENT_IMAGE=test-dpu-agent",
-		)
-		return command.CombinedOutput()
-	}
-
 	logPath := filepath.Join(testDirectory, "success.log")
-	recreatePath := filepath.Join(testDirectory, "recreate.yaml")
-	if output, err := run("2 3", "3", logPath, recreatePath); err != nil {
-		t.Fatalf("PXE DPU rearm failed for generated manifest: %v\n%s", err, output)
+	command := exec.Command("/bin/sh", pxeScriptPath)
+	command.Env = append(os.Environ(),
+		"VM_BIN="+fakeVMPath,
+		"VM_STATE_DIR="+stateDirectory,
+		"VM_TEST_LOG="+logPath,
+		"NICO_LOCAL_DISCOVERY_WAIT_SECONDS=0",
+		"NICO_LOCAL_MACHINE_COUNT=3",
+		"NICO_LOCAL_DPU_NUMBERS=2 3",
+	)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("PXE DPU Redfish restart failed: %v\n%s", err, output)
 	}
-	recreateContent, err := os.ReadFile(recreatePath)
+	logContent, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var recreateManifest stackManifest
-	if err := yaml.Unmarshal(recreateContent, &recreateManifest); err != nil {
-		t.Fatalf("parse selected DPU manifest: %v\n%s", err, recreateContent)
-	}
-	if len(recreateManifest.VMs) != 4 {
-		t.Fatalf("reconciled manifest has %d VMs, want 4", len(recreateManifest.VMs))
-	}
-	for _, name := range []string{
-		"nico-local-dpu-2", "nico-local-dpu-bmc-2",
-		"nico-local-dpu-3", "nico-local-dpu-bmc-3",
+	log := string(logContent)
+	for _, required := range []string{
+		"shell nico-local-dpu-2 -- sh -c uname -m 2>/dev/null || true",
+		"shell nico-local-dpu-bmc-2 -- curl",
+		"shell nico-local-dpu-bmc-3 -- curl",
+		"/redfish/v1/Systems/Bluefield/Actions/ComputerSystem.Reset",
 	} {
-		if _, ok := recreateManifest.VMs[name]; !ok {
-			t.Errorf("selected manifest is missing %s", name)
+		if !strings.Contains(log, required) {
+			t.Errorf("PXE DPU Redfish log is missing %q:\n%s", required, log)
 		}
 	}
-	for _, name := range []string{"nico-local-dpu-1", "nico-local-dpu-bmc-1"} {
-		if _, ok := recreateManifest.VMs[name]; ok {
-			t.Errorf("selected manifest unexpectedly includes %s", name)
-		}
-	}
-	for bmc, target := range map[string]string{
-		"nico-local-dpu-bmc-2": "nico-local-dpu-2",
-		"nico-local-dpu-bmc-3": "nico-local-dpu-3",
-	} {
-		definition, ok := recreateManifest.VMs[bmc].(map[string]any)
-		if !ok {
-			t.Fatalf("%s definition has type %T, want map", bmc, recreateManifest.VMs[bmc])
-		}
-		if got, _ := definition["power_target"].(string); got != target {
-			t.Errorf("%s power_target = %q, want %q", bmc, got, target)
-		}
-	}
-
-	missingLogPath := filepath.Join(testDirectory, "missing.log")
-	output, err := run("4", "4", missingLogPath, filepath.Join(testDirectory, "missing-recreate.yaml"))
-	if err == nil {
-		t.Fatalf("PXE DPU rearm accepted a missing target:\n%s", output)
-	}
-	for _, message := range []string{
-		"requested DPU definition missing from VM manifest: nico-local-dpu-4",
-		"failed to select every requested DPU",
-	} {
-		if !strings.Contains(string(output), message) {
-			t.Errorf("missing-target failure did not contain %q:\n%s", message, output)
-		}
-	}
-	missingLog, err := os.ReadFile(missingLogPath)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(missingLog), "stack down") || strings.Contains(string(missingLog), "stack up") {
-		t.Fatalf("missing-target failure mutated VM state:\n%s", missingLog)
+	if strings.Contains(log, "stack down") || strings.Contains(log, "stack up") {
+		t.Fatalf("PXE DPU restart recreated guests:\n%s", log)
 	}
 }
