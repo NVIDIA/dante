@@ -29,6 +29,21 @@ VM_MANIFEST=${NICO_LOCAL_VM_MANIFEST:-$example_dir/vm.yaml}
 BOOTSTRAP_VM_MANIFEST=${NICO_LOCAL_BOOTSTRAP_VM_MANIFEST:-$VM_MANIFEST}
 DEFERRED_VM_MANIFEST=${NICO_LOCAL_DEFERRED_VM_MANIFEST:-$VM_MANIFEST}
 
+case "$(uname -m)" in
+  aarch64|arm64)
+    node_image=nico-local/node-arm64
+    node_build_directory=node-arm64
+    ;;
+  x86_64|amd64)
+    node_image=nico-local/node
+    node_build_directory=node
+    ;;
+  *)
+    echo "NICo VM hosting requires Linux amd64 or arm64" >&2
+    exit 1
+    ;;
+esac
+
 install -d -m 0755 "$phase_dir"
 case "$MACHINE_COUNT:$FORCE_INJECT" in
   *[!0-9:]*|:*|*:) echo "machine count and force injection count must be integers" >&2; exit 2 ;;
@@ -48,7 +63,7 @@ else
 fi
 initial_vm_manifest=$VM_MANIFEST
 reset_deferred_vms=false
-if [ "$FORCE_INJECT" -gt 0 ] && [ "$deployment_complete" != true ]; then
+if [ "$deployment_complete" != true ]; then
   [ -s "$BOOTSTRAP_VM_MANIFEST" ] || {
     echo "generated NICo VM bootstrap manifest is missing: $BOOTSTRAP_VM_MANIFEST" >&2
     exit 1
@@ -76,14 +91,14 @@ dpu_image_exists() {
 }
 
 stack_images_exist() {
-  for image_name in nico-local/node nico-local/bmc nico-local/dpu-target; do
+  for image_name in "$node_image" nico-local/bmc nico-local/dpu-target; do
     image_exists "$image_name" || return 1
   done
 }
 
 stack_build_outputs_exist() {
   for artifact in \
-    "$example_dir/node/output/node/node.qcow2" \
+    "$example_dir/$node_build_directory/output/$node_build_directory/$node_build_directory.qcow2" \
     "$example_dir/bmc/output/bmc/bmc.qcow2" \
     "$example_dir/dpu-target/output/dpu-target/dpu-target.qcow2"; do
     [ -f "$artifact" ] || return 1
@@ -266,7 +281,7 @@ VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/export-networks.sh"
 KUBECTL_BIN="$KUBECTL_BIN" KUBECONFIG="$KUBECONFIG" "$example_dir/attach-nico.sh"
 KUBECTL_BIN="$KUBECTL_BIN" KUBECONFIG="$KUBECONFIG" "$example_dir/publish-site-root.sh"
 
-if [ "$FORCE_INJECT" -gt 0 ]; then
-  echo "NICo attachment is ready; starting $FORCE_INJECT directly injected DPU group(s)"
+if [ "$deployment_complete" != true ]; then
+  echo "NICo attachment is ready; starting host PXE guests and $FORCE_INJECT directly injected DPU group(s)"
   "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$VM_MANIFEST"
 fi

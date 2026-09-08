@@ -120,15 +120,15 @@ func resolvePXEArtifactBaseImage(configured string, r tasks.WorkflowResults) (st
 	if configured = strings.TrimSpace(configured); configured != "" {
 		return configured, nil
 	}
-	if r.BuildNicoImages != nil && includesBuiltImage(r.BuildNicoImages.Images, "nico") {
+	if r.BuildNicoImages != nil && includesBuiltImage(r.BuildNicoImages.Images, "boot-artifacts-aarch64") {
 		registry := strings.TrimRight(strings.TrimSpace(r.BuildNicoImages.Registry), "/")
 		tag := strings.TrimSpace(r.BuildNicoImages.Tag)
 		if registry != "" && tag != "" {
 			registry = localRegistryReference(registry, r)
-			return fmt.Sprintf("%s/nico:%s", registry, tag), nil
+			return fmt.Sprintf("%s/boot-artifacts-aarch64:%s", registry, tag), nil
 		}
 	}
-	return "", fmt.Errorf("deploy-nico-vms requires pxe_artifact_base_image, or a prior build-nico-images result that published the nico image")
+	return "", fmt.Errorf("deploy-nico-vms requires pxe_artifact_base_image, or a prior build-nico-images result that published boot-artifacts-aarch64")
 }
 
 func localRegistryReference(registry string, r tasks.WorkflowResults) string {

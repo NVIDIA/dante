@@ -51,6 +51,10 @@ func TestClientCertificateAndForgeDryRunDoNotRecordSecrets(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Equal(t, len(links), 1)
 	assert.Equal(t, links[0].MachineID, "dry-run-core-machine-1")
+	assert.NilError(t, client.SetMachineBootOverrides(context.Background(), certificate, MachineBootOverrideRequest{
+		MACAddresses: []string{"02:00:00:01:00:03"},
+		CustomPXE:    "chain ${base-url}/internal/aarch64/qcow-imager.efi",
+	}))
 	assert.NilError(t, client.RevokeClientCertificate(certificate))
 
 	record, err := os.ReadFile(dante_exec.DefaultRecordFile)
@@ -59,8 +63,21 @@ func TestClientCertificateAndForgeDryRunDoNotRecordSecrets(t *testing.T) {
 	assert.Assert(t, strings.Contains(string(record), "nico forge create BMC credential"))
 	assert.Assert(t, strings.Contains(string(record), "nico set Site Explorer machine creation"))
 	assert.Assert(t, strings.Contains(string(record), "nico forge observe Expected Machine link"))
+	assert.Assert(t, strings.Contains(string(record), "nico set Machine boot override"))
 	assert.Assert(t, strings.Contains(string(record), "nico revoke client certificate"))
 	assert.Assert(t, !strings.Contains(string(record), "do-not-record-this"))
+}
+
+func TestNormalizeMachineBootOverrideRequestRejectsInvalidOrDuplicateMACs(t *testing.T) {
+	_, _, err := normalizeMachineBootOverrideRequest(MachineBootOverrideRequest{
+		MACAddresses: []string{"not-a-mac"}, CustomPXE: "chain image.efi",
+	})
+	assert.ErrorContains(t, err, "invalid NICo boot override MAC address")
+
+	_, _, err = normalizeMachineBootOverrideRequest(MachineBootOverrideRequest{
+		MACAddresses: []string{"02:00:00:01:00:03", " 02:00:00:01:00:03 "}, CustomPXE: "chain image.efi",
+	})
+	assert.ErrorContains(t, err, "duplicate NICo boot override MAC address")
 }
 
 func TestNormalizeForgeAdminRequestRejectsInvalidOrDuplicateCredentials(t *testing.T) {

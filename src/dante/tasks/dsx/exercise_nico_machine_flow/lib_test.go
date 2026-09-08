@@ -116,6 +116,8 @@ func (f *fakeMachineFlowVM) RearmDPUs(req nico_vm.RearmDPUsRequest) error {
 	return nil
 }
 
+func (f *fakeMachineFlowVM) RearmHosts(_ nico_vm.RearmHostsRequest) error { return nil }
+
 func (f *fakeMachineFlowVM) ObserveDPUAgent(_ string, number int) (nico_vm.DPUAgentObservation, error) {
 	f.enrollmentCalls++
 	return nico_vm.DPUAgentObservation{Number: number, Name: fmt.Sprintf("nico-local-dpu-%d", number), MachineID: fmt.Sprintf("dpu-machine-%d", number), Ready: true}, nil
@@ -163,6 +165,11 @@ func TestRunMachineFlowOwnsPollingAndSubmitsMutationsOnce(t *testing.T) {
 		}
 		coreLinkCalls++
 		return nil
+	}, func(_ context.Context, _ *types.Result) error {
+		if coreLinkCalls != 1 || vm.rearmCalls != 0 {
+			return fmt.Errorf("DPU boot override ran out of order: core_links=%d rearm=%d", coreLinkCalls, vm.rearmCalls)
+		}
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -206,6 +213,8 @@ func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 	}, func(_ context.Context, _ *types.Result) error {
 		coreLinkCalls++
 		return nil
+	}, func(context.Context, *types.Result) error {
+		return fmt.Errorf("register-only flow must not set DPU boot overrides")
 	})
 	if err != nil {
 		t.Fatal(err)

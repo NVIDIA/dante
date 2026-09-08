@@ -48,6 +48,8 @@ const (
 	forgeSetDynamicConfigMethod        = protoreflect.Name("SetDynamicConfig")
 	forgeDiscoverMachineMethod         = protoreflect.Name("DiscoverMachine")
 	forgeGetExpectedMachineLinksMethod = protoreflect.Name("GetAllExpectedMachinesLinked")
+	forgeIdentifyMACMethod             = protoreflect.Name("IdentifyMac")
+	forgeSetMachineBootOverrideMethod  = protoreflect.Name("SetMachineBootOverride")
 	rootBMCByMACCredentialType         = protoreflect.Name("RootBmcByMacAddress")
 	createMachinesConfigSetting        = protoreflect.Name("CREATE_MACHINES")
 	dpuAgentDiscoveryReporter          = protoreflect.Name("MACHINE_DISCOVERY_REPORTER_DPU_AGENT")
@@ -355,6 +357,74 @@ func (c Client) DiscoverDPUMachines(ctx context.Context, certificate *ClientCert
 		return nil, err
 	}
 	return results, nil
+}
+
+// SetMachineBootOverrides resolves each MAC through Forge, then sets the
+// supplied iPXE instructions on the corresponding Machine interface.
+func (c Client) SetMachineBootOverrides(ctx context.Context, certificate *ClientCertificate, req MachineBootOverrideRequest) error {
+	macAddresses, customPXE, err := normalizeMachineBootOverrideRequest(req)
+	if err != nil {
+		return err
+	}
+	if certificate == nil {
+		return errors.New("NICo client certificate is required")
+	}
+	if certificate.dryRun || dante_exec.DefaultExecMode == "dry-run" {
+		for _, macAddress := range macAddresses {
+			if err := dante_exec.RecordActionEvent("nico set Machine boot override", map[string]any{"mac_address": macAddress}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	target, err := normalizeForgeAdminTarget("", "", 0, "")
+	if err != nil {
+		return err
+	}
+	return c.withForgeAdmin(ctx, certificate, target, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
+		for _, macAddress := range macAddresses {
+			response, err := invokeDynamicUnaryResponse(callCtx, connection, service, forgeIdentifyMACMethod, map[protoreflect.Name]any{"mac_address": macAddress})
+			if err != nil {
+				return fmt.Errorf("resolve NICo Machine interface for %s: Forge RPC returned %s: %w", macAddress, status.Code(err), err)
+			}
+			interfaceID := dynamicOptionalString(response, "primary_key")
+			if interfaceID == "" {
+				return fmt.Errorf("resolve NICo Machine interface for %s: Forge returned an empty id", macAddress)
+			}
+			values := map[protoreflect.Name]any{
+				"machine_interface_id": map[protoreflect.Name]any{"value": interfaceID},
+				"custom_pxe":           customPXE,
+			}
+			if err := invokeDynamicUnary(callCtx, connection, service, forgeSetMachineBootOverrideMethod, values); err != nil {
+				return fmt.Errorf("set NICo DPU boot override for interface %s: Forge RPC returned %s: %w", interfaceID, status.Code(err), err)
+			}
+		}
+		return nil
+	})
+}
+
+func normalizeMachineBootOverrideRequest(req MachineBootOverrideRequest) ([]string, string, error) {
+	customPXE := strings.TrimSpace(req.CustomPXE)
+	if customPXE == "" {
+		return nil, "", errors.New("NICo boot override requires custom iPXE instructions")
+	}
+	macAddresses := make([]string, 0, len(req.MACAddresses))
+	seen := make(map[string]struct{}, len(req.MACAddresses))
+	for _, value := range req.MACAddresses {
+		macAddress := strings.ToLower(strings.TrimSpace(value))
+		if !macAddressPattern.MatchString(macAddress) {
+			return nil, "", errors.New("invalid NICo boot override MAC address")
+		}
+		if _, exists := seen[macAddress]; exists {
+			return nil, "", fmt.Errorf("duplicate NICo boot override MAC address %s", macAddress)
+		}
+		seen[macAddress] = struct{}{}
+		macAddresses = append(macAddresses, macAddress)
+	}
+	if len(macAddresses) == 0 {
+		return nil, "", errors.New("NICo boot override requires at least one MAC address")
+	}
+	return macAddresses, customPXE, nil
 }
 
 func normalizeDPUMachineDiscoveryRequest(req DPUMachineDiscoveryRequest) (DPUMachineDiscoveryRequest, forgeAdminTarget, error) {

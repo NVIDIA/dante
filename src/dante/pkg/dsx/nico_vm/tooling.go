@@ -51,6 +51,14 @@ func normalizeLinuxArchitecture(machine string) (string, error) {
 }
 
 func (c Client) bundledVMBinaryPathForTarget() (string, error) {
+	architecture, err := c.targetArchitecture()
+	if err != nil {
+		return "", err
+	}
+	return bundledVMBinaryPathForArchitecture(architecture), nil
+}
+
+func (c Client) targetArchitecture() (string, error) {
 	machine := runtime.GOARCH
 	if dante_exec.DefaultExecMode != "dry-run" {
 		output, err := c.run(`[ "$(uname -s)" = Linux ] || { echo "NICo VM hosting requires Linux" >&2; exit 1; }
@@ -65,7 +73,7 @@ printf 'DANTE_NICO_VM_HOST_ARCH=%s\n' "$(uname -m)"
 	if err != nil {
 		return "", err
 	}
-	return bundledVMBinaryPathForArchitecture(architecture), nil
+	return architecture, nil
 }
 
 func bundledDPUSimulationTools() []bundledTool {
