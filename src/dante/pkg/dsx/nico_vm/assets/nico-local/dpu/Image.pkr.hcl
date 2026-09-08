@@ -426,6 +426,7 @@ build {
       "sudo chmod 0600 /etc/nico-hardware-shim/tls.key",
       "sudo install -d -m 0755 /etc/containers/registries.conf.d",
       "printf '%s\n' '[[registry]]' 'location = \"192.168.49.1:5000\"' 'insecure = true' | sudo tee /etc/containers/registries.conf.d/nico-lab.conf >/dev/null",
+      "sudo podman system reset --force",
       "sudo systemctl enable vm-vsock-ssh.service",
       "sudo cloud-init clean --logs",
       "sudo rm -f /var/lib/dbus/machine-id",

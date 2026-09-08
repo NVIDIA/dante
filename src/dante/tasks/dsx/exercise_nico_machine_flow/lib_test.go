@@ -116,6 +116,8 @@ func (f *fakeMachineFlowVM) RearmDPUs(req nico_vm.RearmDPUsRequest) error {
 	return nil
 }
 
+func (f *fakeMachineFlowVM) RearmHosts(_ nico_vm.RearmHostsRequest) error { return nil }
+
 func (f *fakeMachineFlowVM) ObserveDPUAgent(_ string, number int) (nico_vm.DPUAgentObservation, error) {
 	f.enrollmentCalls++
 	return nico_vm.DPUAgentObservation{Number: number, Name: fmt.Sprintf("nico-local-dpu-%d", number), MachineID: fmt.Sprintf("dpu-machine-%d", number), Ready: true}, nil

@@ -4,6 +4,7 @@
 package nico_vm
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -273,7 +274,7 @@ fi
 		t.Fatalf("parse selected DPU manifest: %v\n%s", err, recreateContent)
 	}
 	if len(recreateManifest.VMs) != 4 {
-		t.Fatalf("selected manifest has %d VMs, want 4", len(recreateManifest.VMs))
+		t.Fatalf("reconciled manifest has %d VMs, want 4", len(recreateManifest.VMs))
 	}
 	for _, name := range []string{
 		"nico-local-dpu-2", "nico-local-dpu-bmc-2",
@@ -281,6 +282,11 @@ fi
 	} {
 		if _, ok := recreateManifest.VMs[name]; !ok {
 			t.Errorf("selected manifest is missing %s", name)
+		}
+	}
+	for _, name := range []string{"nico-local-dpu-1", "nico-local-dpu-bmc-1"} {
+		if _, ok := recreateManifest.VMs[name]; ok {
+			t.Errorf("selected manifest unexpectedly includes %s", name)
 		}
 	}
 	for bmc, target := range map[string]string{
@@ -310,7 +316,7 @@ fi
 		}
 	}
 	missingLog, err := os.ReadFile(missingLogPath)
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(missingLog), "stack down") || strings.Contains(string(missingLog), "stack up") {

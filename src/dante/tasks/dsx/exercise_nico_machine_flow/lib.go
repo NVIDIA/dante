@@ -41,6 +41,7 @@ type machineFlowSession interface {
 
 type machineFlowVM interface {
 	RearmDPUs(nico_vm.RearmDPUsRequest) error
+	RearmHosts(nico_vm.RearmHostsRequest) error
 	ObserveDPUAgent(string, int) (nico_vm.DPUAgentObservation, error)
 	ObserveHostBoot(string, int, string) (nico_vm.HostBootObservation, error)
 }
@@ -82,7 +83,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice(TaskName + " has no managed hosts reserved for full lifecycle onboarding; Site Explorer machine creation restored")
 		return t.finish(r, result, nil)
 	}
-	if err := reconcileDPUBMCCredentials(context.Background(), remoteNICo, resolved.topology, normalizedConfig(t.conf).DPUFactoryBMCPassword); err != nil {
+	conf := normalizedConfig(t.conf)
+	if err := reconcileBMCRootCredentials(context.Background(), remoteNICo, resolved.topology, conf.DefaultBMCPassword, conf.DPUFactoryBMCPassword); err != nil {
 		return t.finish(r, newResult(resolved), err)
 	}
 	cleanupForwards, err := t.ensureEndpointForwards(sshClient, remoteNICo)
@@ -261,6 +263,13 @@ func (t Task) runMachineFlow(
 	if err != nil {
 		return result, err
 	}
+	if err := vm.RearmHosts(nico_vm.RearmHostsRequest{
+		WorkingDirectory: result.WorkingDirectory, HostNumbers: numbers,
+		BMCImage: conf.BMCImage, DPUAgentImage: conf.DPUAgentImage, DHCPServerImage: conf.DHCPServerImage,
+	}); err != nil {
+		return result, err
+	}
+	result.Operations = append(result.Operations, localOperation("rearm-hosts-for-pxe", "VM", "vm://nico-local/host", "Hosts re-armed for NICo PXE"))
 
 	discoveryCtx, cancelDiscovery = context.WithTimeout(ctx, time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
 	err = t.pollExpectedMachineAssociations(discoveryCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, api)
@@ -403,7 +412,7 @@ func normalizedConfig(conf types.Config) types.Config {
 	return conf
 }
 
-func reconcileDPUBMCCredentials(ctx context.Context, client nico.Client, hosts []nico_vm.ManagedHostTopology, password string) (err error) {
+func reconcileBMCRootCredentials(ctx context.Context, client nico.Client, hosts []nico_vm.ManagedHostTopology, hostPassword, dpuPassword string) (err error) {
 	certificate, err := client.CreateClientCertificate(nico.ClientCertificateRequest{})
 	if err != nil {
 		return fmt.Errorf("create NICo Forge-admin client certificate: %w", err)
@@ -414,16 +423,21 @@ func reconcileDPUBMCCredentials(ctx context.Context, client nico.Client, hosts [
 		}
 	}()
 
-	credentials := make([]nico.BMCRootCredential, 0, len(hosts))
+	credentials := make([]nico.BMCRootCredential, 0, 2*len(hosts))
 	for _, host := range hosts {
+		credentials = append(credentials, nico.BMCRootCredential{
+			MACAddress: host.BMCMACAddress,
+			Username:   "root",
+			Password:   hostPassword,
+		})
 		credentials = append(credentials, nico.BMCRootCredential{
 			MACAddress: host.DPUBMCMACAddress,
 			Username:   "root",
-			Password:   password,
+			Password:   dpuPassword,
 		})
 	}
 	if err := client.ReconcileBMCRootCredentials(ctx, certificate, nico.ForgeAdminRequest{Credentials: credentials}); err != nil {
-		return fmt.Errorf("reconcile NICo DPU BMC credentials through Forge: %w", err)
+		return fmt.Errorf("reconcile NICo BMC credentials through Forge: %w", err)
 	}
 	return nil
 }
