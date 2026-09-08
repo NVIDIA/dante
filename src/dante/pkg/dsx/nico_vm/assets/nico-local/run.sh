@@ -83,11 +83,8 @@ stack_images_exist() {
 
 stack_build_outputs_exist() {
   for artifact in \
-    "$example_dir/node/packer-manifest.json" \
     "$example_dir/node/output/node/node.qcow2" \
-    "$example_dir/bmc/packer-manifest.json" \
     "$example_dir/bmc/output/bmc/bmc.qcow2" \
-    "$example_dir/dpu-target/packer-manifest.json" \
     "$example_dir/dpu-target/output/dpu-target/dpu-target.qcow2"; do
     [ -f "$artifact" ] || return 1
   done
@@ -97,7 +94,7 @@ calculate_dpu_input_digest() {
   {
     (
       cd "$example_dir/dpu"
-      find . -type f ! -path './output/*' ! -name packer-manifest.json -print |
+      find . -type f ! -path './output/*' -print |
         LC_ALL=C sort |
         while IFS= read -r input_file; do
           sha256sum "$input_file" | awk '{ print $1 }'
@@ -120,9 +117,8 @@ can_bootstrap_dpu_cache_stamp() {
 
   for prior_dpu_dir in "$assets_root/"*/examples/nico-local/dpu; do
     [ "$prior_dpu_dir" != "$example_dir/dpu" ] || continue
-    [ -f "$prior_dpu_dir/packer-manifest.json" ] || continue
     [ -f "$prior_dpu_dir/output/dpu/dpu.qcow2" ] || continue
-    if diff -qr --exclude=output --exclude=packer-manifest.json \
+    if diff -qr --exclude=output \
       "$prior_dpu_dir" "$example_dir/dpu" >/dev/null; then
       echo "Reusing DANTE-owned DPU image from identical successful inputs: $prior_dpu_dir" >&2
       return 0
@@ -138,9 +134,8 @@ materialize_cached_dpu_pxe_input() {
   for prior_dpu_dir in "$assets_root/"*/examples/nico-local/dpu; do
     [ "$prior_dpu_dir" != "$example_dir/dpu" ] || continue
     prior_dpu_image="$prior_dpu_dir/output/dpu/dpu.qcow2"
-    [ -f "$prior_dpu_dir/packer-manifest.json" ] || continue
     [ -f "$prior_dpu_image" ] || continue
-    if diff -qr --exclude=output --exclude=packer-manifest.json \
+    if diff -qr --exclude=output \
       "$prior_dpu_dir" "$example_dir/dpu" >/dev/null; then
       echo "Materializing cached DPU qcow2 for PXE artifacts from: $prior_dpu_image" >&2
       install -d -m 0755 "$(dirname "$current_dpu_image")"

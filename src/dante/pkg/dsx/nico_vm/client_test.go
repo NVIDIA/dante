@@ -225,6 +225,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/k8s/dhcp-relay.yaml" ||
 			name == "examples/nico-local/bmc/Image.pkr.hcl" || name == "examples/nico-local/bmc/first-boot.sh" ||
 			name == "examples/nico-local/node/Image.pkr.hcl" ||
+			name == "examples/nico-local/dpu-target/Image.pkr.hcl" ||
 			name == "examples/nico-local/bmc/run-bmc.sh" || name == "examples/nico-local/bmc/vm-nico-bmc.service" ||
 			name == "examples/nico-local/bmc-mock/configurable-dpu-firmware.patch" ||
 			name == "examples/nico-local/dpu/Image.pkr.hcl" || name == "examples/nico-local/dpu/machine-interface-id.sh" || name == "examples/nico-local/dpu/run-scout.sh" ||
@@ -306,9 +307,42 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if cleanupIndex, buildIndex := strings.Index(contents["examples/nico-local/run.sh"], deployCleanup), strings.Index(contents["examples/nico-local/run.sh"], armBuild); cleanupIndex < 0 || buildIndex < 0 || cleanupIndex > buildIndex {
 		t.Error("deploy asset does not stop prior workspace-owned DPU builds before starting expensive image work")
 	}
-	for _, requiredContract := range []string{"calculate_dpu_input_digest", "dpu-os-input.sha256", "dpu_image_exists", "can_bootstrap_dpu_cache_stamp", "materialize_cached_dpu_pxe_input", "cp --reflink=auto", "--exclude=packer-manifest.json", "Reusing NICo DPU image for input digest", `printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"`} {
+	for _, requiredContract := range []string{"calculate_dpu_input_digest", "dpu-os-input.sha256", "dpu_image_exists", "can_bootstrap_dpu_cache_stamp", "materialize_cached_dpu_pxe_input", "cp --reflink=auto", "--exclude=output", "Reusing NICo DPU image for input digest", `printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"`} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
 			t.Errorf("deploy asset is missing content-scoped DPU image cache contract %q", requiredContract)
+		}
+	}
+	if strings.Contains(contents["examples/nico-local/run.sh"], "packer-manifest.json") {
+		t.Error("deploy asset still depends on the retired Packer manifest sidecar")
+	}
+	imageMetadata := map[string][]string{
+		"bmc/Image.pkr.hcl": {
+			`vm_format     = "qcow2"`, `vm_arch       = "x86_64"`, `vm_cpus       = "1"`,
+			`vm_memory_mib = "1024"`, `vm_ssh_user   = "vm"`, "/run/vm-nico-bmc-ready",
+		},
+		"node/Image.pkr.hcl": {
+			`vm_format     = "qcow2"`, `vm_arch       = "x86_64"`, `vm_cpus       = "1"`,
+			`vm_memory_mib = "1024"`, `vm_ssh_user   = "vm"`, "/run/vm-nico-local-node-ready",
+		},
+		"dpu/Image.pkr.hcl": {
+			`vm_format     = "qcow2"`, `vm_arch       = "aarch64"`, `vm_cpus       = "4"`,
+			`vm_memory_mib = "4096"`, `vm_ssh_user   = "vm"`, "/run/vm-behavioral-dpu-ready",
+		},
+		"dpu-target/Image.pkr.hcl": {
+			`vm_format     = "qcow2"`, `vm_arch       = "aarch64"`, `vm_cpus       = "4"`,
+			`vm_memory_mib = "4096"`, `vm_boot_once  = "network"`, `vm_ssh_user   = "vm"`,
+			"/run/vm-behavioral-dpu-ready",
+		},
+	}
+	for image, requiredContracts := range imageMetadata {
+		content := contents["examples/nico-local/"+image]
+		if strings.Contains(content, `post-processor "manifest"`) || strings.Contains(content, `"vm.`) {
+			t.Errorf("%s still uses the retired Packer manifest metadata format", image)
+		}
+		for _, requiredContract := range requiredContracts {
+			if !strings.Contains(content, requiredContract) {
+				t.Errorf("%s is missing vm recipe metadata %q", image, requiredContract)
+			}
 		}
 	}
 	for _, requiredContract := range []string{"stack_images_exist", "stack_build_outputs_exist", "NICO_VM_ASSET_SHA256", "stack-images-input.sha256", "Reusing NICo VM stack images for input digest"} {
@@ -566,7 +600,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], "rollout restart deployment/nico-local-dhcp-relay") {
 		t.Error("Multus attachment does not recreate a DHCP relay pod whose sandbox predates Multus readiness")
 	}
-	for _, requiredContract := range []string{"releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-arm64.img", `iso_checksum = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"`, `disk_interface       = "virtio-scsi"`, `cdrom_interface      = "virtio-scsi"`, `net_device           = "virtio-net"`, `cd_label             = "CIDATA"`, "nico_dpu_serial_log", "qemu-system-aarch64", "var.nico_local_arm_accelerator", `var.nico_local_arm_accelerator == "kvm" ? "host" : "max"`, "nico_hardware_shim_binary", "nico_flint_binary", "forge_scout_binary", "/opt/forge/forge-scout", "vm-nico-dpu-scout.service", "/opt/forge/config.toml", "DPU_FABRIC_PEER_IPS", `"vm.arch"       = "aarch64"`} {
+	for _, requiredContract := range []string{"releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-arm64.img", `iso_checksum = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"`, `disk_interface       = "virtio-scsi"`, `cdrom_interface      = "virtio-scsi"`, `net_device           = "virtio-net"`, `cd_label             = "CIDATA"`, "nico_dpu_serial_log", "qemu-system-aarch64", "var.nico_local_arm_accelerator", `var.nico_local_arm_accelerator == "kvm" ? "host" : "max"`, "nico_hardware_shim_binary", "nico_flint_binary", "forge_scout_binary", "/opt/forge/forge-scout", "vm-nico-dpu-scout.service", "/opt/forge/config.toml", "DPU_FABRIC_PEER_IPS", `vm_arch       = "aarch64"`} {
 		if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], requiredContract) {
 			t.Errorf("DPU Packer asset is missing ARM boundary contract %q", requiredContract)
 		}
