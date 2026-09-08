@@ -110,7 +110,7 @@ tasks:
     source_path: /home/username1/nico/infra-controller-fork
     registry: nico-host-1:5000/nico
     tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
-    target: images-all
+    target: images-arm64
     builder_name: dante-nico-nico-host-1
     registry_insecure: true
     include_machine_a_tron: true

@@ -110,7 +110,7 @@ tasks:
     source_path: /home/dante-ci/nico/infra-controller-fork
     registry: nico-host.invalid:5000/nico
     tag: 0000000000000000000000000000000000000000
-    target: images-all
+    target: images-arm64
     builder_name: dante-nico-nico-host.invalid
     registry_insecure: true
     include_machine_a_tron: true
