@@ -14,7 +14,7 @@ type Config struct {
 	DHCPServerImage       string `yaml:"dhcp_server_image" helptext:"ARM64 NICo DHCP server image consumed by DPU VMs; the embedded builder default is used when empty"`
 	PXEArtifactImage      string `yaml:"pxe_artifact_image" helptext:"PXE artifact image injected into nico-pxe; the embedded builder default is used when empty"`
 	PXEBuilderBaseImage   string `yaml:"pxe_builder_base_image" helptext:"Base image used to prepare the native-architecture PXE build container"`
-	PXEArtifactBaseImage  string `yaml:"pxe_artifact_base_image" helptext:"Base image used for the generated native-architecture PXE artifact image; defaults to the canonical nico image published by build-nico-images, using loopback when DANTE deployed the registry on the build host"`
+	PXEArtifactBaseImage  string `yaml:"pxe_artifact_base_image" helptext:"ARM64 boot-artifact image used by the generated native-architecture PXE artifact image; defaults to boot-artifacts-aarch64 published by build-nico-images, using loopback when DANTE deployed the registry on the build host"`
 	CoreImage             string `yaml:"core_image" helptext:"NICo Core image copied into the DPU agent image"`
 	RuntimeImage          string `yaml:"runtime_image" helptext:"Runtime base image for the DPU agent image"`
 	Machines              int    `yaml:"machines" default:"3" helptext:"Number of managed-host groups to create; each group contains one host, one DPU, one host BMC, and one DPU BMC"`

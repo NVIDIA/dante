@@ -48,3 +48,26 @@ func TestNVUEReportsSimulatedFabricPeersEstablished(t *testing.T) {
 		})
 	}
 }
+
+func TestNVUEReportsPendingRevisionDiff(t *testing.T) {
+	config := Config{NVUEUsername: "carbide", NVUEPassword: "test-password"}
+	service := &Service{
+		Config:  config,
+		Logger:  log.New(io.Discard, "", 0),
+		pending: map[string]any{"interface": map[string]any{"swp0": map[string]any{}}},
+	}
+	request := httptest.NewRequest(http.MethodGet, "/nvue_v1/?filled=false&rev=1&diff=applied", nil)
+	request.SetBasicAuth(config.NVUEUsername, config.NVUEPassword)
+	response := httptest.NewRecorder()
+	service.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d: %s", response.Code, http.StatusOK, response.Body.String())
+	}
+	var diff map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &diff); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := diff["interface"]; !ok {
+		t.Fatalf("diff = %#v, want pending interface configuration", diff)
+	}
+}

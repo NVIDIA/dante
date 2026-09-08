@@ -47,6 +47,30 @@ if [ ! -f "$vendor_source/pxe/ipxe/upstream/src/Makefile" ] ||
   fi
 fi
 
+work_dir=$(mktemp -d -p /tmp nico-local-pxe.XXXXXX)
+prep_container=
+artifact_container=
+cleanup() {
+  if [ -n "$artifact_container" ]; then
+    docker rm -f "$artifact_container" >/dev/null 2>&1 || true
+  fi
+  if [ -n "$prep_container" ]; then
+    docker rm -f "$prep_container" >/dev/null 2>&1 || true
+  fi
+  rm -rf -- "$work_dir"
+}
+trap cleanup EXIT
+
+artifact_input_dir="$work_dir/artifact-input"
+install -d -m 0755 "$artifact_input_dir"
+artifact_container="nico-local-pxe-artifacts-$(id -u)-$$"
+docker create --name "$artifact_container" "$artifact_base_image" >/dev/null
+for artifact in scout.efi scout.squashfs carbide.efi carbide.root; do
+  docker cp "$artifact_container:/aarch64/$artifact" "$artifact_input_dir/$artifact"
+done
+docker rm "$artifact_container" >/dev/null
+artifact_container=
+
 for required in \
   "$example_dir/boot-artifacts/arm64.ipxe" \
   "$example_dir/boot-artifacts/dhcp.network" \
@@ -55,10 +79,10 @@ for required in \
   "$source_dir/pxe/ipxe/local/branding.h" \
   "$source_dir/pxe/ipxe/local/0001-efi-Add-TPM-measurement-API-via-TCG-v1-and-TCG-v2-EF.patch" \
   "$source_dir/pxe/ipxe/local/0003-efi-prevent-load-image-watchdog-timeout.patch" \
-  "$source_dir/pxe/static/blobs/internal/aarch64/scout.efi" \
-  "$source_dir/pxe/static/blobs/internal/aarch64/scout.squashfs" \
-  "$source_dir/pxe/static/blobs/internal/aarch64/carbide.efi" \
-  "$source_dir/pxe/static/blobs/internal/aarch64/carbide.root" \
+  "$artifact_input_dir/scout.efi" \
+  "$artifact_input_dir/scout.squashfs" \
+  "$artifact_input_dir/carbide.efi" \
+  "$artifact_input_dir/carbide.root" \
   "$vendor_source/pxe/ipxe/upstream/src/Makefile" \
   "$vendor_source/pxe/mkosi/bin/mkosi" \
   "$example_dir/boot-artifacts/disk-imaging.sh" \
@@ -69,16 +93,6 @@ for required in \
     exit 1
   }
 done
-
-work_dir=$(mktemp -d -p /tmp nico-local-pxe.XXXXXX)
-prep_container=
-cleanup() {
-  if [ -n "$prep_container" ]; then
-    docker rm -f "$prep_container" >/dev/null 2>&1 || true
-  fi
-  rm -rf -- "$work_dir"
-}
-trap cleanup EXIT
 
 ipxe_dir="$work_dir/ipxe"
 install -d -m 0755 "$ipxe_dir"
@@ -174,13 +188,13 @@ install -m 0644 \
   "$context_dir/aarch64/ipxe.efi"
 install -m 0644 "$work_dir/qcow-output/qcow-imager.efi" \
   "$context_dir/aarch64/qcow-imager.efi"
-install -m 0644 "$source_dir/pxe/static/blobs/internal/aarch64/scout.efi" \
+install -m 0644 "$artifact_input_dir/scout.efi" \
   "$context_dir/aarch64/scout.efi"
-install -m 0644 "$source_dir/pxe/static/blobs/internal/aarch64/scout.squashfs" \
+install -m 0644 "$artifact_input_dir/scout.squashfs" \
   "$context_dir/aarch64/scout.squashfs"
-install -m 0644 "$source_dir/pxe/static/blobs/internal/aarch64/carbide.efi" \
+install -m 0644 "$artifact_input_dir/carbide.efi" \
   "$context_dir/aarch64/carbide.efi"
-install -m 0644 "$source_dir/pxe/static/blobs/internal/aarch64/carbide.root" \
+install -m 0644 "$artifact_input_dir/carbide.root" \
   "$context_dir/aarch64/carbide.root"
 install -m 0644 "$dpu_image" "$context_dir/aarch64/nico-local-dpu.qcow2"
 
