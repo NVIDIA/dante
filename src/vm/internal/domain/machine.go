@@ -42,6 +42,7 @@ type Machine struct {
 	MemoryMiB              int                `json:"memory_mib"`
 	MaxNICSlots            int                `json:"max_nic_slots"`
 	NICs                   []MachineNIC       `json:"nics"`
+	Volumes                []VolumeAttachment `json:"volumes,omitempty"`
 	AllowEgress            bool               `json:"allow_egress,omitempty"`
 	Publications           []PortPublication  `json:"publications,omitempty"`
 	Env                    map[string]string  `json:"env,omitempty"`
@@ -64,9 +65,12 @@ type Machine struct {
 // MachineRestart is the durable intent for an in-progress restart. It remains
 // persisted across the shutdown and replacement-launch legs so reconciliation
 // never has to infer the user's requested outcome from process state alone.
+// BootOnceNetwork belongs to this restart; PendingBootOnceNetwork may therefore
+// accept an independent request for the following boot.
 type MachineRestart struct {
-	Force       bool                `json:"force"`
-	Accelerator acceleration.Policy `json:"accelerator"`
+	Force           bool                `json:"force"`
+	Accelerator     acceleration.Policy `json:"accelerator"`
+	BootOnceNetwork bool                `json:"boot_once_network"`
 }
 
 // MachineDisk is a fresh observation of one machine's writable disk. Allocated
