@@ -675,7 +675,7 @@ for relative, replacements in absolute_dns_replacements.items():
 
 func TestBuildImagesRejectsUnsupportedTarget(t *testing.T) {
 	_, err := NewClient().BuildImages(BuildImagesRequest{Target: "bootstrap"})
-	assert.ErrorContains(t, err, "images or images-all")
+	assert.ErrorContains(t, err, "images, images-all, or images-arm64")
 }
 
 func TestNormalizeImageArchitecture(t *testing.T) {
