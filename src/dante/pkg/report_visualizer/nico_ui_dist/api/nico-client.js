@@ -15,6 +15,10 @@
     ipBlocks: "ipblock",
     vpcs: "vpc",
     subnets: "subnet",
+    vpcPrefixes: "vpc-prefix",
+    networkSecurityGroups: "network-security-group",
+    infinibandPartitions: "infiniband-partition",
+    nvLinkLogicalPartitions: "nvlink-logical-partition",
     instanceTypes: "instance/type",
     instances: "instance",
     operatingSystems: "operating-system",
@@ -326,6 +330,115 @@
       return this.list("ipBlocks", query);
     }
 
+    listVPCs(query) {
+      return this.list("vpcs", query);
+    }
+
+    createVPC(body) {
+      return this.create("vpcs", body);
+    }
+
+    getVPC(vpcId, query) {
+      return this.get("vpcs", vpcId, query);
+    }
+
+    updateVPC(vpcId, body) {
+      return this.update("vpcs", vpcId, body);
+    }
+
+    updateVPCVirtualization(vpcId, body) {
+      const vpcPath = joinURL(this.resourcePath("vpcs"), encodeURIComponent(vpcId));
+      return this.request("PATCH", joinURL(vpcPath, "virtualization"), { body });
+    }
+
+    deleteVPC(vpcId) {
+      return this.remove("vpcs", vpcId);
+    }
+
+    listSubnets(query) {
+      return this.list("subnets", query);
+    }
+
+    createSubnet(body) {
+      return this.create("subnets", body);
+    }
+
+    getSubnet(subnetId, query) {
+      return this.get("subnets", subnetId, query);
+    }
+
+    updateSubnet(subnetId, body) {
+      return this.update("subnets", subnetId, body);
+    }
+
+    deleteSubnet(subnetId) {
+      return this.remove("subnets", subnetId);
+    }
+
+    listVPCPrefixes(query) {
+      return this.list("vpcPrefixes", query);
+    }
+
+    listNetworkSecurityGroups(query) {
+      return this.list("networkSecurityGroups", query);
+    }
+
+    createVPCPrefix(body) {
+      return this.create("vpcPrefixes", body);
+    }
+
+    getVPCPrefix(vpcPrefixId, query) {
+      return this.get("vpcPrefixes", vpcPrefixId, query);
+    }
+
+    updateVPCPrefix(vpcPrefixId, body) {
+      return this.update("vpcPrefixes", vpcPrefixId, body);
+    }
+
+    deleteVPCPrefix(vpcPrefixId) {
+      return this.remove("vpcPrefixes", vpcPrefixId);
+    }
+
+    listInfiniBandPartitions(query) {
+      return this.list("infinibandPartitions", query);
+    }
+
+    createInfiniBandPartition(body) {
+      return this.create("infinibandPartitions", body);
+    }
+
+    getInfiniBandPartition(infiniBandPartitionId, query) {
+      return this.get("infinibandPartitions", infiniBandPartitionId, query);
+    }
+
+    updateInfiniBandPartition(infiniBandPartitionId, body) {
+      return this.update("infinibandPartitions", infiniBandPartitionId, body);
+    }
+
+    deleteInfiniBandPartition(infiniBandPartitionId) {
+      return this.remove("infinibandPartitions", infiniBandPartitionId);
+    }
+
+    listNVLinkLogicalPartitions(query) {
+      return this.list("nvLinkLogicalPartitions", query);
+    }
+
+    createNVLinkLogicalPartition(body) {
+      return this.create("nvLinkLogicalPartitions", body);
+    }
+
+    getNVLinkLogicalPartition(nvLinkLogicalPartitionId, query) {
+      return this.get("nvLinkLogicalPartitions", nvLinkLogicalPartitionId, query);
+    }
+
+    updateNVLinkLogicalPartition(nvLinkLogicalPartitionId, body) {
+      return this.update("nvLinkLogicalPartitions", nvLinkLogicalPartitionId, body);
+    }
+
+    deleteNVLinkLogicalPartition(nvLinkLogicalPartitionId) {
+      return this.remove("nvLinkLogicalPartitions", nvLinkLogicalPartitionId);
+    }
+
     createAllocation(body) {
       return this.create("allocations", body);
     }
@@ -421,8 +534,18 @@
       return this.listAllAtPath(joinURL(instancePath, "status-history"), query, "instanceStatusHistory");
     }
 
+    getInstanceInfiniBandInterfaces(instanceId, query) {
+      const instancePath = joinURL(this.resourcePath("instances"), encodeURIComponent(instanceId));
+      return this.listAllAtPath(joinURL(instancePath, "infiniband-interface"), query, "instanceInfiniBandInterfaces");
+    }
+
+    getInstanceNVLinkInterfaces(instanceId, query) {
+      const instancePath = joinURL(this.resourcePath("instances"), encodeURIComponent(instanceId));
+      return this.listAllAtPath(joinURL(instancePath, "nvlink-interface"), query, "instanceNVLinkInterfaces");
+    }
+
     async loadDashboardResources() {
-      const initialNames = ["sites", "tenantAccounts", "allocations", "ipBlocks", "vpcs", "subnets", "instanceTypes", "instances", "operatingSystems", "machines", "sshKeyGroups", "activity"];
+      const initialNames = ["sites", "tenantAccounts", "allocations", "ipBlocks", "vpcs", "subnets", "vpcPrefixes", "networkSecurityGroups", "infinibandPartitions", "nvLinkLogicalPartitions", "instanceTypes", "instances", "operatingSystems", "machines", "sshKeyGroups", "activity"];
       const warnings = [];
       const loadCollection = async (resource, query, scope = {}) => {
         try {
@@ -494,6 +617,7 @@
         return [name, await loadCollection(name, {
           pageSize: defaultPageSize,
           ...(name === "instanceTypes" && hasTenantContext ? { includeAllocationStats: true } : {}),
+          ...(name === "nvLinkLogicalPartitions" ? { includeStats: true, includeInterfaces: true, includeVpcs: true } : {}),
           ...(name === "machines" ? { ...(hasProviderContext ? { includeMetadata: true } : {}), orderBy: "ID_ASC" } : {})
         })];
       }));

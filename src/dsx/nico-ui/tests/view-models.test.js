@@ -6,6 +6,12 @@ const assert = require("node:assert/strict");
 const {
   adaptNICoResources,
   adaptIPBlock,
+  adaptNetworkSecurityGroup,
+  adaptVPC,
+  adaptSubnet,
+  adaptVPCPrefix,
+  adaptInfiniBandPartition,
+  adaptNVLinkLogicalPartition,
   adaptInstanceType,
   adaptMachineInstanceTypes,
   adaptInstance,
@@ -69,11 +75,296 @@ test("NICo adapter preserves canonical IP Block selector fields", () => {
   assert.equal(incompleteScope.isRoot, false);
 });
 
+test("NICo adapter preserves network security group scope for selectors", () => {
+  const group = adaptNetworkSecurityGroup({
+    id: "network-security-group-a",
+    name: "Training firewall",
+    tenantId: "tenant-a",
+    siteId: "site-a",
+    status: "Ready",
+    rules: [{ name: "allow-https", action: "PERMIT" }],
+    created: "2026-08-01T00:00:00Z",
+    updated: "2026-08-02T00:00:00Z"
+  });
+
+  assert.equal(group.id, "network-security-group-a");
+  assert.equal(group.tenantId, "tenant-a");
+  assert.equal(group.siteId, "site-a");
+  assert.equal(group.status, "Ready");
+  assert.equal(group.rules[0].name, "allow-https");
+  assert.equal(group.createdAt, "2026-08-01T00:00:00Z");
+});
+
+test("network and fabric adapters preserve configuration and derive only API-backed associations", () => {
+  const data = adaptNICoResources({
+    vpcs: [{
+      id: "vpc-a",
+      name: "training-vpc",
+      description: null,
+      org: "tenant-org",
+      tenantId: "tenant-a",
+      siteId: "site-a",
+      controllerVpcId: "controller-vpc-a",
+      labels: { environment: "training" },
+      networkVirtualizationType: "FNN",
+      networkSecurityGroupId: null,
+      networkSecurityGroupPropagationDetails: null,
+      nvLinkLogicalPartitionId: "nvlink-a",
+      requestedVni: 12001,
+      vni: 12001,
+      status: "Ready",
+      statusHistory: [{ status: "Ready", message: "VPC reconciled", created: "2026-09-01T00:00:00Z" }]
+    }],
+    subnets: [{
+      id: "subnet-a",
+      name: "compute",
+      vpcId: "vpc-a",
+      siteId: "site-a",
+      controllerNetworkSegmentId: "segment-a",
+      ipv4BlockId: "block-v4",
+      ipv4Gateway: "192.0.2.1",
+      ipv4Prefix: "192.0.2.0",
+      ipv6BlockId: null,
+      ipv6Gateway: null,
+      ipv6Prefix: null,
+      prefixLength: 24,
+      routingType: "Public",
+      status: "Provisioning",
+      statusHistory: [{ status: "Provisioning", message: "Programming switch", created: "2026-09-01T00:01:00Z" }]
+    }],
+    vpcPrefixes: [{
+      id: "prefix-a",
+      name: "fnn-compute",
+      vpcId: "vpc-a",
+      siteId: "site-a",
+      ipBlockId: "block-fnn",
+      prefix: "198.51.100.0",
+      prefixLength: 24,
+      usageStats: { acquiredIPs: 2, availableIPs: 254 },
+      status: "Ready",
+      statusHistory: [{ status: "Ready", message: "Prefix ready", created: "2026-09-01T00:02:00Z" }]
+    }],
+    infinibandPartitions: [{
+      id: "ib-a",
+      name: "training-ib",
+      description: "SHARP partition",
+      tenantId: "tenant-a",
+      siteId: "site-a",
+      controllerIBPartitionId: "controller-ib-a",
+      partitionKey: "0x1",
+      partitionName: "training-ib",
+      enableSharp: true,
+      mtu: 4000,
+      rateLimit: 40,
+      serviceLevel: 5,
+      labels: { workload: "training" },
+      status: "Pending",
+      statusHistory: [{ status: "Pending", message: "Queued", created: "2026-09-01T00:03:00Z" }]
+    }],
+    nvLinkLogicalPartitions: [{
+      id: "nvlink-a",
+      name: "training-nvlink",
+      description: null,
+      tenantId: "tenant-a",
+      siteId: "site-a",
+      nvLinkLogicalPartitionStats: { totalGpus: 8, totalDistinctInstances: 2 },
+      status: "Ready",
+      statusHistory: [{ status: "Ready", message: "Topology ready", created: "2026-09-01T00:04:00Z" }]
+    }],
+    instances: [{
+      id: "instance-a",
+      tenantId: "tenant-a",
+      siteId: "site-a",
+      vpcId: "vpc-a",
+      interfaces: [
+        { id: "interface-subnet-a", subnetId: "subnet-a" },
+        { id: "interface-prefix-a", vpcPrefixId: "prefix-a" }
+      ],
+      infinibandInterfaces: [
+        { id: "ib-interface-a", partitionId: "ib-a", deviceInstance: 0 },
+        { id: "ib-interface-b", partitionId: "ib-a", deviceInstance: 1 }
+      ],
+      nvLinkInterfaces: [{
+        id: "nvlink-interface-a",
+        nvLinkLogicalPartitionId: "nvlink-a",
+        nvLinkDomainId: "domain-a",
+        gpuGuid: "gpu-a",
+        deviceInstance: 0
+      }]
+    }, {
+      id: "instance-b",
+      tenantId: "tenant-a",
+      siteId: "site-a",
+      secondaryVpcIds: ["vpc-a"],
+      interfaces: [],
+      infinibandInterfaces: [],
+      nvLinkInterfaces: []
+    }, {
+      id: "instance-c",
+      tenantId: "tenant-a",
+      siteId: "site-a",
+      vpcId: "vpc-a",
+      interfaces: [],
+      infinibandInterfaces: [],
+      nvLinkInterfaces: []
+    }],
+    allocations: [],
+    loadWarnings: []
+  }, "2026-09-01T01:00:00Z");
+
+  assert.deepEqual({
+    id: data.vpcs[0].id,
+    controllerVpcId: data.vpcs[0].controllerVpcId,
+    description: data.vpcs[0].description,
+    networkVirtualizationType: data.vpcs[0].networkVirtualizationType,
+    networkSecurityGroupId: data.vpcs[0].networkSecurityGroupId,
+    requestedVni: data.vpcs[0].requestedVni,
+    vni: data.vpcs[0].vni,
+    relatedSubnetIds: data.vpcs[0].relatedSubnetIds,
+    relatedVpcPrefixIds: data.vpcs[0].relatedVpcPrefixIds,
+    relatedInstanceIds: data.vpcs[0].relatedInstanceIds
+  }, {
+    id: "vpc-a",
+    controllerVpcId: "controller-vpc-a",
+    description: null,
+    networkVirtualizationType: "FNN",
+    networkSecurityGroupId: null,
+    requestedVni: 12001,
+    vni: 12001,
+    relatedSubnetIds: ["subnet-a"],
+    relatedVpcPrefixIds: ["prefix-a"],
+    relatedInstanceIds: ["instance-a", "instance-b", "instance-c"]
+  });
+  assert.equal(data.vpcs[0].statusHistory[0].message, "VPC reconciled");
+  assert.equal(data.vpcs[0].lifecycle.isReady, true);
+
+  assert.deepEqual({
+    tenantId: data.subnets[0].tenantId,
+    controllerNetworkSegmentId: data.subnets[0].controllerNetworkSegmentId,
+    ipv4BlockId: data.subnets[0].ipv4BlockId,
+    ipv6BlockId: data.subnets[0].ipv6BlockId,
+    prefix: data.subnets[0].prefix,
+    relatedInterfaceIds: data.subnets[0].relatedInterfaceIds,
+    relatedInstanceIds: data.subnets[0].relatedInstanceIds
+  }, {
+    tenantId: "tenant-a",
+    controllerNetworkSegmentId: "segment-a",
+    ipv4BlockId: "block-v4",
+    ipv6BlockId: null,
+    prefix: "192.0.2.0/24",
+    relatedInterfaceIds: ["interface-subnet-a"],
+    relatedInstanceIds: ["instance-a"]
+  });
+  assert.equal(data.vpcPrefixes[0].prefix, "198.51.100.0/24");
+  assert.deepEqual(data.vpcPrefixes[0].usageStats, { acquiredIPs: 2, availableIPs: 254 });
+  assert.deepEqual(data.vpcPrefixes[0].relatedInstanceIds, ["instance-a"]);
+
+  assert.equal(data.infinibandPartitions[0].enableSharp, true);
+  assert.equal(data.infinibandPartitions[0].mtu, 4000);
+  assert.equal(data.infinibandPartitions[0].interfaceCount, 2);
+  assert.deepEqual(data.infinibandPartitions[0].relatedInstanceIds, ["instance-a"]);
+
+  assert.deepEqual(data.nvLinkLogicalPartitions[0].nvLinkLogicalPartitionStats, { totalGpus: 8, totalDistinctInstances: 2 });
+  assert.deepEqual(data.nvLinkLogicalPartitions[0].relatedVpcIds, ["vpc-a"]);
+  assert.deepEqual(data.nvLinkLogicalPartitions[0].explicitInstanceIds, ["instance-a"]);
+  assert.deepEqual(data.nvLinkLogicalPartitions[0].defaultVpcInstanceIds, ["instance-a", "instance-c"]);
+  assert.deepEqual(data.nvLinkLogicalPartitions[0].relatedInstanceIds, ["instance-a", "instance-c"]);
+  assert.deepEqual(data.nvLinkLogicalPartitions[0].relatedNVLinkDomainIds, ["domain-a"]);
+  assert.equal(data.instances[0].nvLinkInterfaces[0].gpuGuid, "gpu-a");
+  [...data.vpcs, ...data.subnets, ...data.vpcPrefixes, ...data.infinibandPartitions, ...data.nvLinkLogicalPartitions].forEach((resource) => {
+    assert.equal(Object.hasOwn(resource, "taskId"), false);
+    assert.equal(Object.hasOwn(resource, "allocationIds"), false);
+    assert.equal(Object.hasOwn(resource, "relatedAllocationIds"), false);
+  });
+});
+
+test("network adapters distinguish returned nulls from omitted optional configuration", () => {
+  const withNulls = adaptSubnet({
+    id: "subnet-null",
+    ipv4BlockId: null,
+    ipv6BlockId: null,
+    status: "Ready"
+  });
+  const omitted = adaptSubnet({ id: "subnet-omitted", status: "Ready" });
+  const vpcWithNullDescription = adaptVPC({ id: "vpc-null", description: null, status: "Ready" });
+  const vpcWithOmittedDescription = adaptVPC({ id: "vpc-omitted", status: "Ready" });
+
+  assert.equal(withNulls.ipv4BlockId, null);
+  assert.equal(withNulls.ipv6BlockId, null);
+  assert.equal(Object.hasOwn(omitted, "ipv4BlockId"), false);
+  assert.equal(Object.hasOwn(omitted, "ipv6BlockId"), false);
+  assert.equal(vpcWithNullDescription.description, null);
+  assert.equal(Object.hasOwn(vpcWithOmittedDescription, "description"), false);
+});
+
+test("standalone network and fabric adapters expose unavailable association counts", () => {
+  assert.equal(adaptVPC({ id: "vpc-a" }).instanceCount, null);
+  assert.equal(adaptSubnet({ id: "subnet-a" }).instanceCount, null);
+  assert.equal(adaptVPCPrefix({ id: "prefix-a" }).instanceCount, null);
+  assert.equal(adaptInfiniBandPartition({ id: "ib-a" }).instanceCount, null);
+  assert.equal(adaptNVLinkLogicalPartition({ id: "nvlink-a" }).vpcCount, null);
+});
+
+test("NVLink partition associations use the unbounded embedded API collections", () => {
+  const nvLinkInterfaces = Array.from({ length: 25 }, (_, index) => ({
+    id: `nvlink-interface-${index}`,
+    instanceId: `instance-${index}`,
+    nvLinkLogicalPartitionId: "nvlink-a",
+    deviceInstance: index % 4,
+    status: "Ready"
+  }));
+  const collectionPartition = adaptNVLinkLogicalPartition({
+    id: "nvlink-a",
+    status: "Ready",
+    nvLinkInterfaces,
+    vpcs: [{ id: "vpc-a", name: "Default VPC" }]
+  }, {
+    instances: [],
+    vpcs: [],
+    embeddedAssociationsComplete: true,
+    loadWarnings: [{ resource: "instances", status: 503 }, { resource: "vpcs", status: 503 }]
+  });
+
+  assert.equal(collectionPartition.interfaceCount, 25);
+  assert.equal(collectionPartition.instanceCount, 25);
+  assert.equal(collectionPartition.vpcCount, 1);
+  assert.equal(collectionPartition.instanceCollectionComplete, true);
+  assert.equal(collectionPartition.vpcCollectionComplete, true);
+  assert.deepEqual(collectionPartition.relatedInterfaceIds, nvLinkInterfaces.map((networkInterface) => networkInterface.id));
+
+  const truncatedDetail = adaptNVLinkLogicalPartition({
+    id: "nvlink-a",
+    status: "Ready",
+    nvLinkInterfaces: nvLinkInterfaces.slice(0, 20),
+    vpcs: []
+  }, {
+    associationPartition: collectionPartition,
+    instances: [],
+    vpcs: []
+  });
+  assert.equal(truncatedDetail.interfaceCount, 25);
+  assert.equal(truncatedDetail.vpcCount, 1);
+  assert.equal(truncatedDetail.nvLinkInterfaces.length, 25);
+  assert.equal(truncatedDetail.vpcs.length, 1);
+  assert.equal(truncatedDetail.instanceCollectionComplete, true);
+  assert.equal(truncatedDetail.vpcCollectionComplete, true);
+
+  const standaloneDetail = adaptNVLinkLogicalPartition({
+    id: "nvlink-a",
+    status: "Ready",
+    nvLinkInterfaces: nvLinkInterfaces.slice(0, 20),
+    vpcs: []
+  });
+  assert.equal(standaloneDetail.instanceCollectionComplete, false);
+  assert.equal(standaloneDetail.vpcCollectionComplete, false);
+});
+
 test("NICo adapter preserves all canonical site capability booleans without legacy aliases", () => {
   const data = adaptNICoResources({
     sites: [{
       id: "site-1",
       isOnline: false,
+      isSerialConsoleSSHKeysEnabled: false,
       capabilities: {
         nativeNetworking: true,
         networkSecurityGroup: false,
@@ -97,6 +388,8 @@ test("NICo adapter preserves all canonical site capability booleans without lega
     dpsPowerManagement: null
   });
   assert.equal(data.sites[0].isOnline, false);
+  assert.equal(data.sites[0].tenantAssociated, true);
+  assert.equal(data.sites[0].isSerialConsoleSSHKeysEnabled, false);
 });
 
 test("NICo adapter preserves machine allocation fields when instances are unavailable", () => {
