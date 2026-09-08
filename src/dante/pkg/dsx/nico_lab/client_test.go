@@ -458,6 +458,17 @@ func TestMetalLBReleaseParserCompatibilityIsIdempotent(t *testing.T) {
 	assert.Equal(t, strings.Count(string(updated), `releases && /^  - name:[[:space:]]*metallb`), 2)
 }
 
+func TestMetalLBReleaseParserCompatibilityAcceptsCurrentSetup(t *testing.T) {
+	root := t.TempDir()
+	setup := filepath.Join(root, "helm-prereqs", "setup.sh")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(setup), 0o755))
+	assert.NilError(t, os.WriteFile(setup, []byte(`METALLB_CHART_VERSION="$(awk '/chart: metallb\/metallb/{found=1}' helmfile.yaml)"`), 0o700))
+
+	python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" + metalLBReleaseParserCompatibilityPython
+	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+	assert.NilError(t, err, string(output))
+}
+
 func TestMachineATronMatZeroCompatibilitySupportsCurrentDefaultPodValues(t *testing.T) {
 	root := t.TempDir()
 	chartValues := filepath.Join(root, "helm", "charts", "nico-machine-a-tron", "values.yaml")
@@ -603,6 +614,11 @@ func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 		`.ipmi(&protocol_builder().service_enabled(false).build())`,
 		`'address: "nico-rest-site-manager.nico-rest.svc.cluster.local.:8100"'`,
 		`'host: "nico-pg-cluster.postgres.svc.cluster.local."'`,
+		`replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'synchronousMode'], False)`,
+		`unseal_vault = root / 'helm-prereqs/unseal_vault.sh'`,
+		`'for POD in vault-0 vault-1 vault-2; do':`,
+		`'for POD in vault-0; do'`,
+		`unseal_pod vault-1`,
 	} {
 		assert.Assert(t, strings.Contains(script, expected), expected)
 	}
@@ -659,7 +675,7 @@ for relative, replacements in absolute_dns_replacements.items():
 
 func TestBuildImagesRejectsUnsupportedTarget(t *testing.T) {
 	_, err := NewClient().BuildImages(BuildImagesRequest{Target: "bootstrap"})
-	assert.ErrorContains(t, err, "images or images-all")
+	assert.ErrorContains(t, err, "images, images-all, or images-arm64")
 }
 
 func TestNormalizeImageArchitecture(t *testing.T) {

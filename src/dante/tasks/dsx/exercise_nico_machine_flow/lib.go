@@ -41,6 +41,7 @@ type machineFlowSession interface {
 
 type machineFlowVM interface {
 	RearmDPUs(nico_vm.RearmDPUsRequest) error
+	RearmHosts(nico_vm.RearmHostsRequest) error
 	ObserveDPUAgent(string, int) (nico_vm.DPUAgentObservation, error)
 	ObserveHostBoot(string, int, string) (nico_vm.HostBootObservation, error)
 }
@@ -82,7 +83,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice(TaskName + " has no managed hosts reserved for full lifecycle onboarding; Site Explorer machine creation restored")
 		return t.finish(r, result, nil)
 	}
-	if err := reconcileDPUBMCCredentials(context.Background(), remoteNICo, resolved.topology, normalizedConfig(t.conf).DPUFactoryBMCPassword); err != nil {
+	conf := normalizedConfig(t.conf)
+	if err := reconcileBMCRootCredentials(context.Background(), remoteNICo, resolved.topology, conf.DefaultBMCPassword, conf.DPUFactoryBMCPassword); err != nil {
 		return t.finish(r, newResult(resolved), err)
 	}
 	cleanupForwards, err := t.ensureEndpointForwards(sshClient, remoteNICo)
@@ -111,6 +113,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		func(ctx context.Context) error { return enableSiteExplorerMachineCreation(ctx, remoteNICo) },
 		func(ctx context.Context, result *types.Result) error {
 			return t.pollExpectedMachineCoreLinksWithClient(ctx, time.Duration(normalizedConfig(t.conf).PollIntervalSeconds)*time.Second, result, remoteNICo)
+		},
+		func(ctx context.Context, result *types.Result) error {
+			return setDPUBootOverrides(ctx, result, remoteNICo)
 		},
 	)
 	return t.finish(r, result, err)
@@ -178,6 +183,7 @@ func (t Task) runMachineFlow(
 	topology []nico_vm.ManagedHostTopology,
 	enableMachineCreation func(context.Context) error,
 	waitForCoreLinks func(context.Context, *types.Result) error,
+	setBootOverrides func(context.Context, *types.Result) error,
 ) (*types.Result, error) {
 	conf := normalizedConfig(t.conf)
 	if conf.PowerMachineNumber == 0 {
@@ -229,6 +235,15 @@ func (t Task) runMachineFlow(
 		result.Passed = true
 		return result, nil
 	}
+	if setBootOverrides == nil {
+		return result, errors.New("set NICo DPU boot overrides: callback is required")
+	}
+	if err := setBootOverrides(ctx, result); err != nil {
+		return result, fmt.Errorf("set NICo DPU boot overrides: %w", err)
+	}
+	result.Operations = append(result.Operations, localOperation(
+		"set-dpu-boot-overrides", "gRPC", "forge.Forge/SetMachineBootOverride", "Configured",
+	))
 
 	numbers := make([]int, 0, len(topology))
 	for _, host := range topology {
@@ -248,6 +263,13 @@ func (t Task) runMachineFlow(
 	if err != nil {
 		return result, err
 	}
+	if err := vm.RearmHosts(nico_vm.RearmHostsRequest{
+		WorkingDirectory: result.WorkingDirectory, HostNumbers: numbers,
+		BMCImage: conf.BMCImage, DPUAgentImage: conf.DPUAgentImage, DHCPServerImage: conf.DHCPServerImage,
+	}); err != nil {
+		return result, err
+	}
+	result.Operations = append(result.Operations, localOperation("rearm-hosts-for-pxe", "VM", "vm://nico-local/host", "Hosts re-armed for NICo PXE"))
 
 	discoveryCtx, cancelDiscovery = context.WithTimeout(ctx, time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
 	err = t.pollExpectedMachineAssociations(discoveryCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, api)
@@ -314,6 +336,26 @@ func (t Task) runMachineFlow(
 	return result, nil
 }
 
+func setDPUBootOverrides(ctx context.Context, result *types.Result, client nico.Client) (err error) {
+	certificate, err := client.CreateClientCertificate(nico.ClientCertificateRequest{})
+	if err != nil {
+		return fmt.Errorf("create NICo Forge-admin client certificate for DPU boot overrides: %w", err)
+	}
+	defer func() {
+		if revokeErr := client.RevokeClientCertificate(certificate); revokeErr != nil {
+			err = errors.Join(err, revokeErr)
+		}
+	}()
+	macAddresses := make([]string, 0, len(result.ExpectedMachines))
+	for _, machine := range result.ExpectedMachines {
+		macAddresses = append(macAddresses, fmt.Sprintf("02:00:00:%02x:00:03", machine.Number))
+	}
+	return client.SetMachineBootOverrides(ctx, certificate, nico.MachineBootOverrideRequest{
+		MACAddresses: macAddresses,
+		CustomPXE:    "chain ${base-url}/internal/aarch64/qcow-imager.efi loglevel=7 console=tty0 console=ttyAMA0",
+	})
+}
+
 func (t Task) finish(r tasks.WorkflowResults, result *types.Result, err error) (tasks.WorkflowResults, error) {
 	if result == nil {
 		result = &types.Result{}
@@ -370,7 +412,7 @@ func normalizedConfig(conf types.Config) types.Config {
 	return conf
 }
 
-func reconcileDPUBMCCredentials(ctx context.Context, client nico.Client, hosts []nico_vm.ManagedHostTopology, password string) (err error) {
+func reconcileBMCRootCredentials(ctx context.Context, client nico.Client, hosts []nico_vm.ManagedHostTopology, hostPassword, dpuPassword string) (err error) {
 	certificate, err := client.CreateClientCertificate(nico.ClientCertificateRequest{})
 	if err != nil {
 		return fmt.Errorf("create NICo Forge-admin client certificate: %w", err)
@@ -381,16 +423,21 @@ func reconcileDPUBMCCredentials(ctx context.Context, client nico.Client, hosts [
 		}
 	}()
 
-	credentials := make([]nico.BMCRootCredential, 0, len(hosts))
+	credentials := make([]nico.BMCRootCredential, 0, 2*len(hosts))
 	for _, host := range hosts {
+		credentials = append(credentials, nico.BMCRootCredential{
+			MACAddress: host.BMCMACAddress,
+			Username:   "root",
+			Password:   hostPassword,
+		})
 		credentials = append(credentials, nico.BMCRootCredential{
 			MACAddress: host.DPUBMCMACAddress,
 			Username:   "root",
-			Password:   password,
+			Password:   dpuPassword,
 		})
 	}
 	if err := client.ReconcileBMCRootCredentials(ctx, certificate, nico.ForgeAdminRequest{Credentials: credentials}); err != nil {
-		return fmt.Errorf("reconcile NICo DPU BMC credentials through Forge: %w", err)
+		return fmt.Errorf("reconcile NICo BMC credentials through Forge: %w", err)
 	}
 	return nil
 }

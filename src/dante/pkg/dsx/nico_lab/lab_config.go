@@ -338,6 +338,8 @@ new_release_match = '''    /^releases:[[:space:]]*$/ { releases=1; next }
 match_count = setup_content.count(old_release_match)
 if match_count == 2:
     setup_script.write_text(setup_content.replace(old_release_match, new_release_match))
+elif 'chart: metallb\\/metallb' in setup_content:
+    pass
 elif match_count != 0 or setup_content.count(new_release_match) != 2:
     raise RuntimeError(
         f'NICo MetalLB helmfile release parser was not recognized in {setup_script}'
@@ -571,6 +573,8 @@ def upsert_scalar(file_path, key_path, value):
 
 replace_scalar('helm-prereqs/values.yaml', ['siteName'], repr(site_name))
 replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'instances'], postgres)
+if postgres == 1:
+    replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'synchronousMode'], False)
 replace_scalar('helm-prereqs/values.yaml', ['vault', 'address'],
                repr('https://vault-0.vault-internal.vault.svc.cluster.local.:8200'))
 replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'host'],
@@ -728,6 +732,27 @@ if vault == 1:
         raise RuntimeError(f'Vault min_quorum was not recognized in {vault_values}')
     vault_values.write_text(content)
 
+    unseal_vault = root / 'helm-prereqs/unseal_vault.sh'
+    content = unseal_vault.read_text()
+    replacements = {
+        'Waiting for all 3 Vault pods to be initialized':
+            'Waiting for the Vault pod to be initialized',
+        'for POD in vault-0 vault-1 vault-2; do':
+            'for POD in vault-0; do',
+        'All Vault pods are initialized':
+            'Vault pod is initialized',
+        '''# Wait for vault-0 (leader) to be elected before unsealing followers
+sleep 10
+unseal_pod vault-1
+unseal_pod vault-2
+''': '',
+    }
+    for old, new in replacements.items():
+        if old not in content:
+            raise RuntimeError(f'Vault unseal value {old!r} was not recognized in {unseal_vault}')
+        content = content.replace(old, new, 1)
+    unseal_vault.write_text(content)
+
 metallb = root / 'helm-prereqs/values/metallb-config.yaml'
 metallb.write_text(f'''apiVersion: metallb.io/v1beta1
 kind: IPAddressPool
@@ -863,7 +888,7 @@ absolute_dns_replacements = {
             'host: "postgres.postgres.svc.cluster.local."',
     },
     'helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl': {
-        'address: "https://vault.vault:8200"':
+        'address: "https://vault.vault.svc.cluster.local:8200"':
             'address: "https://vault.vault.svc.cluster.local.:8200"',
     },
     'helm-prereqs/templates/postgresql.yaml': {

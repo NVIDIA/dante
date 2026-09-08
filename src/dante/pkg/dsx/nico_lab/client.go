@@ -345,8 +345,8 @@ func renderRegistryValidationScript(base string, images []string, tag string) st
 }
 
 func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
-	if req.Target != "images" && req.Target != "images-all" {
-		return BuildImagesResult{}, fmt.Errorf("NICo build target must be images or images-all")
+	if req.Target != "images" && req.Target != "images-all" && req.Target != "images-arm64" {
+		return BuildImagesResult{}, fmt.Errorf("NICo build target must be images, images-all, or images-arm64")
 	}
 	root := cleanRemotePath(req.SourcePath)
 	if root == "" {
@@ -378,6 +378,10 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	if err != nil {
 		return BuildImagesResult{}, err
 	}
+	architecture, err = buildImagesArchitecture(req.Target, architecture)
+	if err != nil {
+		return BuildImagesResult{}, err
+	}
 	makeArgs := buildImagesMakeArgs(req, architecture)
 	script := renderBuildImagesScript(req, root, builderName, registryEndpoint, timeout, architecture, makeArgs)
 	if _, err := c.run(script); err != nil {
@@ -386,6 +390,9 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	images := []string{"nico", "nico-rest-api", "nico-rest-workflow", "nico-rest-site-manager", "nico-rest-site-agent", "nico-rest-db", "nico-rest-cert-manager", "nico-flow", "nico-psm", "nico-nsm", "nico-mcp"}
 	if req.Target == "images-all" {
 		images = append(images, "machine-validation", "boot-artifacts-x86_64", "boot-artifacts-aarch64")
+	}
+	if req.Target == "images-arm64" {
+		images = append(images, "boot-artifacts-aarch64")
 	}
 	if req.IncludeMachineATron {
 		images = append(images, "machine-a-tron")
@@ -404,6 +411,16 @@ func renderBuildImagesScript(req BuildImagesRequest, root, builderName, registry
 func renderBuildImagesCommands(req BuildImagesRequest, root, builderName, registryEndpoint, architecture string, makeArgs []string) string {
 	machineATronPreflight := ""
 	machineATronBuild := ""
+	architecturePreflight := ""
+	if req.Target == "images-arm64" {
+		architecturePreflight = `for selector in NICO_ARCHES DPU_ARCHES; do
+  grep -Eq "^${selector}[[:space:]]*\\?=" "${root}/Makefile" || {
+    echo "images-arm64 requires an infra-controller revision supporting ${selector}; update the source revision" >&2
+    exit 1
+  }
+done
+`
+	}
 	if req.IncludeMachineATron {
 		dockerfile := path.Join("crates", "machine-a-tron", "Dockerfile")
 		dockerfilePath := path.Join(root, dockerfile)
@@ -421,6 +438,7 @@ preflight_log="$(mktemp)"
 trap 'rm -f "${builder_config}" "${preflight_log}"' EXIT
 [ -f "${root}/Makefile" ] || { echo "NICo Makefile not found under ${root}" >&2; exit 1; }
 %s
+%s
 if %s; then
   printf '[registry."%%s"]\n  http = true\n  insecure = true\n' "${registry_endpoint}" >"${builder_config}"
 fi
@@ -430,12 +448,29 @@ fi
 export BUILDX_BUILDER="${builder_name}"
 cd "${root}"
 make %s
-%s`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), machineATronPreflight,
+%s`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), architecturePreflight, machineATronPreflight,
 		shellBool(req.RegistryInsecure), configureBuildkitDNSScript, reconcileBuildxBuilderScript,
 		validateBuildkitDNSScript, shellJoin(makeArgs), machineATronBuild)
 }
 
+func buildImagesArchitecture(target, detected string) (string, error) {
+	if target == "images-arm64" {
+		if detected != "arm64" && detected != "remote" {
+			return "", fmt.Errorf("images-arm64 requires an aarch64 build host; detected %s", detected)
+		}
+		return "arm64", nil
+	}
+	return detected, nil
+}
+
 func buildImagesMakeArgs(req BuildImagesRequest, architecture string) []string {
+	if req.Target == "images-arm64" {
+		return []string{
+			"images", "images-bfb",
+			"IMAGE_REGISTRY=" + strings.TrimSuffix(req.Registry, "/"), "IMAGE_TAG=" + req.Tag,
+			"IMAGE_ARCHES=arm64", "NICO_ARCHES=arm64", "DPU_ARCHES=arm64",
+		}
+	}
 	makeArgs := []string{
 		req.Target,
 		"IMAGE_REGISTRY=" + strings.TrimSuffix(req.Registry, "/"),

@@ -38,6 +38,9 @@ func TestMachineFlowVMActionsSupportDryRun(t *testing.T) {
 	if err := client.RearmDPUs(RearmDPUsRequest{WorkingDirectory: "/home/devtech1/nico/vm", DPUNumbers: []int{1, 2, 3}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := client.RearmHosts(RearmHostsRequest{WorkingDirectory: "/home/devtech1/nico/vm", HostNumbers: []int{1, 2, 3}}); err != nil {
+		t.Fatal(err)
+	}
 	agent, err := client.ObserveDPUAgent("/home/devtech1/nico/vm", 2)
 	if err != nil || !agent.Ready || agent.MachineID != "dry-run-dpu-machine-2" {
 		t.Fatalf("DPU observation = %#v, %v", agent, err)
@@ -52,7 +55,7 @@ func TestMachineFlowVMActionsSupportDryRun(t *testing.T) {
 	}
 }
 
-func TestRearmDPUsPassesEveryRequiredImageEnvironment(t *testing.T) {
+func TestRearmVMsPassEveryRequiredImageEnvironment(t *testing.T) {
 	previousMode := dante_exec.DefaultExecMode
 	previousRecordFile := dante_exec.DefaultRecordFile
 	dante_exec.DefaultExecMode = "dry-run"
@@ -66,6 +69,12 @@ func TestRearmDPUsPassesEveryRequiredImageEnvironment(t *testing.T) {
 	if err := NewClient(nil).RearmDPUs(RearmDPUsRequest{
 		WorkingDirectory: "/home/devtech1/nico/vm",
 		DPUNumbers:       []int{2, 3},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewClient(nil).RearmHosts(RearmHostsRequest{
+		WorkingDirectory: "/home/devtech1/nico/vm",
+		HostNumbers:      []int{2, 3},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -111,6 +120,9 @@ func TestMachineFlowVMRejectsOutOfRangeMachines(t *testing.T) {
 	}
 	if err := client.RearmDPUs(RearmDPUsRequest{WorkingDirectory: "/home/devtech1/nico/vm", DPUNumbers: []int{0}}); err == nil {
 		t.Fatal("RearmDPUs accepted machine 0")
+	}
+	if err := client.RearmHosts(RearmHostsRequest{WorkingDirectory: "/home/devtech1/nico/vm", HostNumbers: []int{0}}); err == nil {
+		t.Fatal("RearmHosts accepted machine 0")
 	}
 }
 

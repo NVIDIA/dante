@@ -105,6 +105,13 @@ type DPUMachineDiscoveryResult struct {
 	MachineID          string `yaml:"machine_id" json:"machine_id"`
 }
 
+// MachineBootOverrideRequest describes custom iPXE instructions for Machine
+// interfaces selected by MAC address.
+type MachineBootOverrideRequest struct {
+	MACAddresses []string
+	CustomPXE    string
+}
+
 // ConfigPaths contains the site-specific files consumed by the NICo tasks.
 type ConfigPaths struct {
 	Prerequisites string `yaml:"prerequisites"`

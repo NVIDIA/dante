@@ -41,7 +41,7 @@ locals {
   vm_format     = "qcow2"
   vm_arch       = "aarch64"
   vm_cpus       = "4"
-  vm_memory_mib = "4096"
+  vm_memory_mib = "8192"
   vm_boot_once  = "network"
   vm_ssh_user   = "vm"
   vm_probes     = jsonencode({ version = 1, readiness = { provider = "ssh", user = "vm", command = ["test", "-f", "/run/vm-behavioral-dpu-ready"], attempts = 100, interval = "3s", timeout = "3s" } })
