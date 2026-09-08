@@ -239,6 +239,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/build-pxe-artifacts.sh" || name == "examples/nico-local/boot-artifacts/arm64.ipxe" ||
 			name == "examples/nico-local/boot-artifacts/dhcp.network" ||
 			name == "examples/nico-local/build-arm64-nico.sh" || name == "examples/nico-local/pxe-boot-dpus.sh" ||
+			name == "examples/nico-local/pxe-boot-hosts.sh" ||
 			name == "examples/nico-local/refresh-dpu-shim.sh" {
 			content, readErr := io.ReadAll(tarReader)
 			if readErr != nil {
@@ -646,7 +647,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], "rollout restart deployment/nico-local-dhcp-relay") {
 		t.Error("Multus attachment does not recreate a DHCP relay pod whose sandbox predates Multus readiness")
 	}
-	for _, requiredContract := range []string{"releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-arm64.img", `iso_checksum = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"`, `disk_interface       = "virtio-scsi"`, `cdrom_interface      = "virtio-scsi"`, `net_device           = "virtio-net"`, `cd_label             = "CIDATA"`, "nico_dpu_serial_log", "qemu-system-aarch64", "var.nico_local_arm_accelerator", `var.nico_local_arm_accelerator == "kvm" ? "host" : "max"`, "nico_hardware_shim_binary", "nico_flint_binary", "forge_scout_binary", "/opt/forge/forge-scout", "vm-nico-dpu-scout.service", "/opt/forge/config.toml", "DPU_FABRIC_PEER_IPS", `"vm.arch"       = "aarch64"`} {
+	for _, requiredContract := range []string{"releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-arm64.img", `iso_checksum = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"`, `disk_interface       = "virtio-scsi"`, `cdrom_interface      = "virtio-scsi"`, `net_device           = "virtio-net"`, `cd_label             = "CIDATA"`, "nico_dpu_serial_log", "qemu-system-aarch64", "var.nico_local_arm_accelerator", `var.nico_local_arm_accelerator == "kvm" ? "host" : "max"`, "nico_hardware_shim_binary", "nico_flint_binary", "forge_scout_binary", "/opt/forge/forge-scout", "vm-nico-dpu-scout.service", "sudo podman system reset --force", "/opt/forge/config.toml", "DPU_FABRIC_PEER_IPS", `"vm.arch"       = "aarch64"`} {
 		if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], requiredContract) {
 			t.Errorf("DPU Packer asset is missing ARM boundary contract %q", requiredContract)
 		}
@@ -751,6 +752,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		`sub(/^[[:space:]]+/, "", machine)`,
 		`requested DPU definition missing from VM manifest`,
 		`failed to select every requested DPU`,
+		`stack up -f "$recreate_manifest"`,
 	} {
 		if !strings.Contains(contents["examples/nico-local/pxe-boot-dpus.sh"], requiredContract) {
 			t.Errorf("PXE DPU rearm asset is missing manifest selection contract %q", requiredContract)

@@ -80,6 +80,45 @@ func (c Client) RearmDPUs(req RearmDPUsRequest) error {
 	return nil
 }
 
+// RearmHosts recreates selected hosts after DPU enrollment so their one-shot
+// firmware PXE attempt reaches NICo when the paired DPU is ready.
+func (c Client) RearmHosts(req RearmHostsRequest) error {
+	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
+	if err != nil {
+		return err
+	}
+	numbers, err := normalizeDPUNumbers(req.HostNumbers)
+	if err != nil {
+		return err
+	}
+	assetDirectory, err := c.stageAssets(workingDirectory)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(req.BMCImage) == "" {
+		req.BMCImage = "10.0.2.2:5000/nico/bmc-mock:nico-local"
+	}
+	if strings.TrimSpace(req.DPUAgentImage) == "" {
+		req.DPUAgentImage = "192.168.49.1:5000/nico/forge-dpu-agent:nico-local"
+	}
+	if strings.TrimSpace(req.DHCPServerImage) == "" {
+		req.DHCPServerImage = "192.168.49.1:5000/nico/forge-dhcp-server:nico-local"
+	}
+	env := map[string]string{
+		"VM_BIN":                       path.Join(workingDirectory, "bin", "vm"),
+		"VM_STATE_DIR":                 path.Join(workingDirectory, "state"),
+		"NICO_LOCAL_HOST_NUMBERS":      numbers,
+		"NICO_LOCAL_BMC_IMAGE":         req.BMCImage,
+		"NICO_LOCAL_DPU_AGENT_IMAGE":   req.DPUAgentImage,
+		"NICO_LOCAL_DHCP_SERVER_IMAGE": req.DHCPServerImage,
+	}
+	script := fmt.Sprintf("%s\n", shellQuote(path.Join(assetDirectory, "examples", "nico-local", "pxe-boot-hosts.sh")))
+	if _, err := c.runWithEnv(script, env); err != nil {
+		return fmt.Errorf("re-arm NICo host VMs for PXE: %w", err)
+	}
+	return nil
+}
+
 // WaitForDPUDiscovery waits only for the selected DPUs to obtain the
 // Machine-interface IDs required by Forge's direct discovery call.
 func (c Client) WaitForDPUDiscovery(req DPUDiscoveryRequest) ([]DPUDiscoveryObservation, error) {
