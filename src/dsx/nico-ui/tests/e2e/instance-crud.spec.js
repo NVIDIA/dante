@@ -68,7 +68,6 @@ test.describe("tenant instance CRUD and lifecycle", () => {
       autoNetwork: false,
       interfaces: [{ subnetId: "subnet-a", isPhysical: true }],
       infinibandInterfaces: [],
-      nvLinkInterfaces: [],
       dpuExtensionServiceDeployments: [],
       sshKeyGroupIds: [],
       secondaryVpcIds: [],
@@ -171,8 +170,7 @@ test.describe("tenant instance CRUD and lifecycle", () => {
         device: "MT2910 Family [ConnectX-7]",
         vendor: "NVIDIA",
         deviceInstance: 0,
-        isPhysical: false,
-        virtualFunctionId: 3
+        isPhysical: true
       }
     ];
     const nvLinkInterfaces = [
@@ -323,6 +321,53 @@ test.describe("tenant instance CRUD and lifecycle", () => {
     await expect(page.getByRole("heading", { name: "alpha-advanced-e2e-updated" })).toBeVisible();
   });
 
+  test("omits blank NVLink input so NICo can apply the VPC default partition", async ({ page, nicoApi }) => {
+    await openMockNICo(page, nicoApi, "tenant");
+    await navigateTo(page, "instances");
+    await workflowAction(page, "create-instance").click();
+    const dialog = workflowDialog(page, "Create instance");
+
+    await control(dialog, "name").fill("alpha-default-nvlink-e2e");
+    await control(dialog, "tenantId").selectOption("tenant-a");
+    await control(dialog, "siteId").selectOption("site-a");
+    await control(dialog, "instanceTypeId").selectOption("instance-type-a");
+    await control(dialog, "vpcId").selectOption("vpc-secondary");
+    await control(dialog, "operatingSystemId").selectOption("os-a");
+    await control(dialog, "interfaces").fill('[{"vpcPrefixId":"vpc-prefix-primary-a","isPhysical":true,"device":"eth0","deviceInstance":0}]');
+    await expect(control(dialog, "nvLinkInterfaces")).toBeEnabled();
+    await submit(dialog, "Launch instance");
+
+    const request = nicoApi.lastRequest("POST", "instance")?.body;
+    expect(Object.prototype.hasOwnProperty.call(request, "nvLinkInterfaces")).toBe(false);
+    const instance = nicoApi.state.instances.find((candidate) => candidate.name === "alpha-default-nvlink-e2e");
+    expect(instance.nvLinkInterfaces).toHaveLength(1);
+    expect(instance.nvLinkInterfaces[0].nvLinkLogicalPartitionId).toBe("nvlink-logical-partition-a");
+    await expect.poll(() => nicoApi.state.instances.find((candidate) => candidate.id === instance.id)?.status).toBe("Ready");
+  });
+
+  test("allows an advertised NVLink subset that matches the VPC default", async ({ page, nicoApi }) => {
+    await openMockNICo(page, nicoApi, "tenant");
+    await navigateTo(page, "instances");
+    await workflowAction(page, "create-instance").click();
+    const dialog = workflowDialog(page, "Create instance");
+
+    await control(dialog, "name").fill("alpha-nvlink-subset-e2e");
+    await control(dialog, "tenantId").selectOption("tenant-a");
+    await control(dialog, "siteId").selectOption("site-a");
+    await control(dialog, "instanceTypeId").selectOption("instance-type-a");
+    await control(dialog, "vpcId").selectOption("vpc-secondary");
+    await control(dialog, "operatingSystemId").selectOption("os-a");
+    await control(dialog, "interfaces").fill('[{"vpcPrefixId":"vpc-prefix-primary-a","isPhysical":true,"device":"eth0","deviceInstance":0}]');
+    await control(dialog, "nvLinkInterfaces").fill('[{"nvLinkLogicalPartitionId":"nvlink-logical-partition-a","deviceInstance":3}]');
+    await submit(dialog, "Launch instance");
+
+    expect(nicoApi.lastRequest("POST", "instance")?.body.nvLinkInterfaces).toEqual([
+      { nvLinkLogicalPartitionId: "nvlink-logical-partition-a", deviceInstance: 3 }
+    ]);
+    const instance = nicoApi.state.instances.find((candidate) => candidate.name === "alpha-nvlink-subset-e2e");
+    expect(instance.nvLinkInterfaces[0].deviceInstance).toBe(3);
+  });
+
   test("preserves executable iPXE and user-data bytes in PATCH requests", async ({ page, nicoApi }) => {
     const ipxeScript = "\n#!ipxe\nset source tenant-a\nchain https://boot.example/preserve.ipxe\n\n";
     const userData = "  #cloud-config\nwrite_files:\n  - path: /tmp/e2e\n    content: preserved\n";
@@ -384,7 +429,6 @@ test.describe("tenant instance CRUD and lifecycle", () => {
       interfaces: [{ subnetId: "subnet-a", isPhysical: true }],
       secondaryVpcIds: [],
       infinibandInterfaces: [],
-      nvLinkInterfaces: [],
       dpuExtensionServiceDeployments: [],
       sshKeyGroupIds: [],
       labels: {}
@@ -486,6 +530,20 @@ test.describe("tenant instance CRUD and lifecycle", () => {
 
     await expect(dialog.getByRole("alert")).toContainText(/ipAddress.*vpcPrefixId/i);
     await expect(dialog).toBeVisible();
+    expect(nicoApi.matchingRequests("POST", "instance")).toHaveLength(initialCreates);
+
+    await control(dialog, "interfaces").fill('[{"subnetId":"subnet-a"}]');
+    await control(dialog, "instanceTypeId").selectOption("");
+    await control(dialog, "machineId").selectOption("machine-free");
+    await control(dialog, "nvLinkInterfaces").fill('[{"nvLinkLogicalPartitionId":"nvlink-logical-partition-a","deviceInstance":2}]');
+    await dialog.getByRole("button", { name: "Launch instance", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toContainText(/advertised GPU range 0 through 1/i);
+    expect(nicoApi.matchingRequests("POST", "instance")).toHaveLength(initialCreates);
+
+    await control(dialog, "nvLinkInterfaces").fill("");
+    await control(dialog, "infinibandInterfaces").fill('[{"partitionId":"ib-partition-a","device":"MT2910 Family [ConnectX-7]","vendor":"NVIDIA","deviceInstance":1,"isPhysical":true}]');
+    await dialog.getByRole("button", { name: "Launch instance", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toContainText(/inactive deviceInstance/i);
     expect(nicoApi.matchingRequests("POST", "instance")).toHaveLength(initialCreates);
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   });
