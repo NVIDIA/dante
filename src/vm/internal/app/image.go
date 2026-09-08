@@ -17,6 +17,7 @@ import (
 )
 
 type BuildImage func(context.Context, BuildImageRequest) (ImageResponse, error)
+type TagImage func(context.Context, TagImageRequest) (ImageResponse, error)
 type ListImages func(context.Context, ListImagesRequest) (ListImagesResponse, error)
 type ListImageLayers func(context.Context, ImageTargetRequest) (ListImagesResponse, error)
 type DeleteImages func(context.Context, DeleteImagesRequest) (ListImagesResponse, error)
@@ -27,8 +28,10 @@ type LoginImageRegistry func(context.Context, LoginImageRegistryRequest) (Regist
 type LogoutImageRegistry func(context.Context, LogoutImageRegistryRequest) (RegistryResponse, error)
 type PushImage func(context.Context, PushImageRequest) (PushImageResponse, error)
 type PullImage func(context.Context, PullImageRequest) (PullImageResponse, error)
+type InspectRemoteImage func(context.Context, InspectRemoteImageRequest) (InspectRemoteImageResponse, error)
 
 type BuildResolvedImage func(context.Context, vmimage.BuildRequest) (domain.Image, error)
+type TagResolvedImage func(context.Context, vmimage.TagRequest) (domain.Image, error)
 type ListResolvedImages func(context.Context) ([]domain.Image, error)
 type ResolveImage func(context.Context, string) (domain.Image, error)
 type ResolveImageChain func(context.Context, domain.Image) ([]domain.Image, error)
@@ -40,37 +43,42 @@ type LoginResolvedImageRegistry func(context.Context, ociregistry.LoginRequest) 
 type LogoutResolvedImageRegistry func(context.Context, string) (string, error)
 type PushResolvedImage func(context.Context, ociregistry.PushRequest) (ociregistry.Metadata, error)
 type PullResolvedImage func(context.Context, ociregistry.PullRequest) (ociregistry.PullResult, error)
+type InspectResolvedImage func(context.Context, ociregistry.InspectRequest) (ociregistry.Metadata, error)
 
 type ImageService struct {
-	Build  BuildImage
-	List   ListImages
-	Layers ListImageLayers
-	Delete DeleteImages
-	Prune  PruneImages
-	Export ExportImage
-	Import ImportImage
-	Login  LoginImageRegistry
-	Logout LogoutImageRegistry
-	Push   PushImage
-	Pull   PullImage
+	Build         BuildImage
+	Tag           TagImage
+	List          ListImages
+	Layers        ListImageLayers
+	Delete        DeleteImages
+	Prune         PruneImages
+	Export        ExportImage
+	Import        ImportImage
+	Login         LoginImageRegistry
+	Logout        LogoutImageRegistry
+	Push          PushImage
+	Pull          PullImage
+	InspectRemote InspectRemoteImage
 }
 
 type ImageServiceConfig struct {
-	VMDConfig      vmdconfig.VMDConfig
-	BuildResolved  BuildResolvedImage
-	ListResolved   ListResolvedImages
-	Resolve        ResolveImage
-	ResolveChain   ResolveImageChain
-	DeleteResolved DeleteResolvedImages
-	PruneResolved  PruneResolvedImages
-	ExportResolved ExportResolvedImage
-	ImportResolved ImportResolvedImage
-	LoginResolved  LoginResolvedImageRegistry
-	LogoutResolved LogoutResolvedImageRegistry
-	PushResolved   PushResolvedImage
-	PullResolved   PullResolvedImage
-	Emit           EmitEvent
-	Reconcile      ReconcileRuntime
+	VMDConfig       vmdconfig.VMDConfig
+	BuildResolved   BuildResolvedImage
+	TagResolved     TagResolvedImage
+	ListResolved    ListResolvedImages
+	Resolve         ResolveImage
+	ResolveChain    ResolveImageChain
+	DeleteResolved  DeleteResolvedImages
+	PruneResolved   PruneResolvedImages
+	ExportResolved  ExportResolvedImage
+	ImportResolved  ImportResolvedImage
+	LoginResolved   LoginResolvedImageRegistry
+	LogoutResolved  LogoutResolvedImageRegistry
+	PushResolved    PushResolvedImage
+	PullResolved    PullResolvedImage
+	InspectResolved InspectResolvedImage
+	Emit            EmitEvent
+	Reconcile       ReconcileRuntime
 }
 
 type BuildImageRequest struct {
@@ -78,6 +86,12 @@ type BuildImageRequest struct {
 	Directory string
 	Parent    string
 	Arguments map[string]string
+	NoCache   bool
+}
+
+type TagImageRequest struct {
+	Source string
+	Target string
 }
 
 type ListImagesRequest struct{}
@@ -128,6 +142,10 @@ type PullImageRequest struct {
 	Replace   bool
 }
 
+type InspectRemoteImageRequest struct {
+	Reference name.Reference
+}
+
 type ImageResponse struct {
 	Image domain.Image
 }
@@ -154,14 +172,18 @@ type PullImageResponse struct {
 	Metadata ociregistry.Metadata
 }
 
+type InspectRemoteImageResponse struct {
+	Metadata ociregistry.Metadata
+}
+
 func NewImageService(config ImageServiceConfig) ImageService {
 	config.VMDConfig = normalizedVMDConfig(config.VMDConfig)
 	service := imageApplication{config: config}
 	return ImageService{
-		Build: service.build, List: service.list, Layers: service.layers,
+		Build: service.build, Tag: service.tag, List: service.list, Layers: service.layers,
 		Delete: service.delete, Prune: service.prune,
 		Export: service.export, Import: service.importImage,
-		Login: service.login, Logout: service.logout, Push: service.push, Pull: service.pull,
+		Login: service.login, Logout: service.logout, Push: service.push, Pull: service.pull, InspectRemote: service.inspectRemote,
 	}
 }
 
@@ -176,12 +198,20 @@ func (s imageApplication) build(ctx context.Context, request BuildImageRequest) 
 	operationCtx, cancel := context.WithTimeout(ctx, s.config.VMDConfig.ImageBuildTimeout)
 	defer cancel()
 	image, err := s.config.BuildResolved(operationCtx, vmimage.BuildRequest{
-		Tag: request.Tag, Directory: request.Directory, Parent: request.Parent, Arguments: request.Arguments,
+		Tag: request.Tag, Directory: request.Directory, Parent: request.Parent, Arguments: request.Arguments, NoCache: request.NoCache,
 	})
 	if err != nil {
 		return ImageResponse{}, err
 	}
 	return ImageResponse{Image: image}, nil
+}
+
+func (s imageApplication) tag(ctx context.Context, request TagImageRequest) (ImageResponse, error) {
+	if s.config.TagResolved == nil {
+		return ImageResponse{}, unavailableImageOperation("tag")
+	}
+	image, err := s.config.TagResolved(ctx, vmimage.TagRequest{Source: request.Source, Target: request.Target})
+	return ImageResponse{Image: image}, err
 }
 
 func (s imageApplication) list(ctx context.Context, _ ListImagesRequest) (ListImagesResponse, error) {
@@ -302,6 +332,16 @@ func (s imageApplication) pull(ctx context.Context, request PullImageRequest) (P
 		Reference: request.Reference, Tag: request.Tag, Replace: request.Replace, Progress: progress.observe,
 	})
 	return PullImageResponse{Image: result.Image, Metadata: result.Metadata}, progress.result(operationErr)
+}
+
+func (s imageApplication) inspectRemote(ctx context.Context, request InspectRemoteImageRequest) (InspectRemoteImageResponse, error) {
+	if s.config.InspectResolved == nil {
+		return InspectRemoteImageResponse{}, unavailableImageOperation("remote inspect")
+	}
+	operationCtx, cancel := context.WithTimeout(ctx, s.config.VMDConfig.ImagePullTimeout)
+	defer cancel()
+	metadata, err := s.config.InspectResolved(operationCtx, ociregistry.InspectRequest{Reference: request.Reference})
+	return InspectRemoteImageResponse{Metadata: metadata}, err
 }
 
 type imageProgress struct {

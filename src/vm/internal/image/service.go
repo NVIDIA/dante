@@ -35,6 +35,7 @@ const parallelImageValidationJobs = 4
 type Store interface {
 	Dir() string
 	CheckImageBuild(context.Context, string) error
+	TagImage(context.Context, string, string, string, time.Time) (domain.Image, error)
 	PublishImage(context.Context, domain.Image) (domain.Image, error)
 	PublishImageArtifact(context.Context, domain.Image) (domain.Image, error)
 	PublishImportedImage(context.Context, domain.Image, bool) (domain.Image, error)
@@ -51,13 +52,13 @@ type Store interface {
 }
 
 type Builder interface {
-	Build(context.Context, string, map[string]string, *domain.Image) (domain.Image, error)
+	Build(context.Context, string, map[string]string, *domain.Image, domain.ImageRecipe) (domain.Image, error)
 }
 
 // RecipeInspector is optional so alternate builders can remain recipe-agnostic.
 // The Packer builder implements it to expose metadata owned by Image.pkr.hcl.
 type RecipeInspector interface {
-	Inspect(context.Context, string) (domain.ImageRecipe, error)
+	Inspect(context.Context, string, map[string]string) (domain.ImageRecipe, error)
 }
 
 type MachineDestroyer interface {
@@ -121,6 +122,31 @@ func NewImageService(store Store, machines MachineDestroyer, builder Builder, co
 type DeletionRequest struct {
 	Target string
 	Force  bool
+}
+
+type TagRequest struct {
+	Source string
+	Target string
+}
+
+func (s ImageService) Tag(ctx context.Context, request TagRequest) (domain.Image, error) {
+	if s.Store == nil {
+		return domain.Image{}, invalidOperation("image store is unavailable")
+	}
+	if request.Source == "" {
+		return domain.Image{}, invalidOperation("image tag source is empty")
+	}
+	if request.Target == "" {
+		return domain.Image{}, invalidOperation("image tag target is empty")
+	}
+	if s.newIdentifier == nil || s.now == nil {
+		return domain.Image{}, invalidOperation("image tag dependencies are unavailable")
+	}
+	id, err := s.newIdentifier()
+	if err != nil {
+		return domain.Image{}, err
+	}
+	return s.Store.TagImage(ctx, request.Source, request.Target, id, s.now().UTC())
 }
 
 type imageSnapshot struct {
