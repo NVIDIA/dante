@@ -267,7 +267,7 @@ var (
 		"destroy-nico-vms": destroy_nico_vms.InitTask,
 		// diagnose_nico.InitTask located at tasks/dsx/diagnose_nico/lib.go:24:1,
 		"diagnose-nico": diagnose_nico.InitTask,
-		// exercise_nico_machine_flow.InitTask located at tasks/dsx/exercise_nico_machine_flow/lib.go:48:1,
+		// exercise_nico_machine_flow.InitTask located at tasks/dsx/exercise_nico_machine_flow/lib.go:49:1,
 		"exercise-nico-machine-flow": exercise_nico_machine_flow.InitTask,
 		// export_nico_kubeconfig.InitTask located at tasks/dsx/export_nico_kubeconfig/lib.go:24:1,
 		"export-nico-kubeconfig": export_nico_kubeconfig.InitTask,

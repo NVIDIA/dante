@@ -121,16 +121,4 @@ build {
     ]
   }
 
-  post-processor "manifest" {
-    output = "packer-manifest.json"
-    custom_data = {
-      "vm.disk_path"  = "output/node-arm64/node-arm64.qcow2"
-      "vm.format"     = "qcow2"
-      "vm.arch"       = "aarch64"
-      "vm.cpus"       = "4"
-      "vm.memory_mib" = "16384"
-      "vm.ssh_user"   = "vm"
-      "vm.probes"     = jsonencode({ version = 1, readiness = { provider = "ssh", user = "vm", command = ["test", "-f", "/run/vm-nico-local-node-ready"], attempts = 100, interval = "2s", timeout = "3s" } })
-    }
-  }
 }

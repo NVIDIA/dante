@@ -223,6 +223,9 @@ if [ "$1" = "--state-dir" ]; then
   shift 2
 fi
 if [ "$1" = "shell" ] && echo "$2" | grep -q '^nico-local-dpu-[0-9][0-9]*$'; then
+  if [ "$4" = "test" ]; then
+    exit 1
+  fi
   printf 'aarch64\n'
 fi
 `
@@ -250,7 +253,8 @@ fi
 	}
 	log := string(logContent)
 	for _, required := range []string{
-		"shell nico-local-dpu-2 -- sh -c uname -m 2>/dev/null || true",
+		"shell nico-local-dpu-2 -- uname -m",
+		"shell nico-local-dpu-2 -- test -f /run/vm-behavioral-dpu-ready",
 		"shell nico-local-dpu-bmc-2 -- curl",
 		"shell nico-local-dpu-bmc-3 -- curl",
 		"/redfish/v1/Systems/Bluefield/Actions/ComputerSystem.Reset",
