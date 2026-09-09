@@ -486,9 +486,8 @@ func expectedMachineSpec(conf types.Config, siteID string, host nico_vm.ManagedH
 		Name: host.HostName, SiteID: siteID, BMCMACAddress: host.BMCMACAddress,
 		DefaultBMCUsername: conf.DefaultBMCUsername, DefaultBMCPassword: conf.DefaultBMCPassword,
 		ChassisSerialNumber: host.ChassisSerial, FallbackDPUSerialNumbers: []string{host.DPUSerial},
-		Description: "DANTE VM-backed NICo managed host", IsDPFEnabled: false,
-		HostLifecycleProfile: map[string]any{"disableLockdown": true},
-		Labels:               map[string]string{"dante.nvidia.com/owner": TaskName, "dante.nvidia.com/topology": "nico-local"},
+		Description: "DANTE VM-backed NICo managed host",
+		Labels:      map[string]string{"dante.nvidia.com/owner": TaskName, "dante.nvidia.com/topology": "nico-local"},
 	}
 }
 

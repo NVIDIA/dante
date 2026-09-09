@@ -90,6 +90,21 @@ build {
     destination = "/tmp/vm-first-boot"
   }
   provisioner "file" {
+    destination = "/tmp/vm-first-boot.service"
+    content     = <<-UNIT
+      [Unit]
+      Description=Configure the NICo local host endpoint
+      After=cloud-final.service
+      Wants=cloud-final.service
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/libexec/vm-first-boot
+      RemainAfterExit=yes
+      [Install]
+      WantedBy=cloud-init.target
+    UNIT
+  }
+  provisioner "file" {
     destination = "/tmp/vm-vsock-ssh.service"
     content     = <<-UNIT
       [Unit]
@@ -113,7 +128,9 @@ build {
       "sudo systemctl mask systemd-networkd-wait-online.service",
       "sudo install -d -m 0755 /usr/local/bin /usr/local/libexec",
       "sudo install -m 0755 /tmp/vm-first-boot /usr/local/libexec/vm-first-boot",
+      "sudo install -m 0644 /tmp/vm-first-boot.service /etc/systemd/system/vm-first-boot.service",
       "sudo install -m 0644 /tmp/vm-vsock-ssh.service /etc/systemd/system/vm-vsock-ssh.service",
+      "sudo systemctl enable vm-first-boot.service",
       "sudo systemctl enable vm-vsock-ssh.service",
       "sudo cloud-init clean --logs",
       "sudo rm -f /var/lib/dbus/machine-id",
