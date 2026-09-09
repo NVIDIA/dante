@@ -1,0 +1,71 @@
+# DH tier. Layered as: base values.yaml -> this file (no values-csc.yaml --
+# app-event-bus.yaml only applies that overlay when clusterRole == csc).
+global:
+  eventBus:
+    clusterType: "cpc"
+    clusterId: "1"
+    # See values/nats-event-bus-csc.yaml for why this override is needed.
+    gateway:
+      routes:
+        mqtt:
+          gatewayNamespace: event-bus-dh
+        natsClient:
+          gatewayNamespace: event-bus-dh
+        natsLeafnode:
+          gatewayNamespace: event-bus-dh
+        mqttMtls:
+          gatewayNamespace: event-bus-dh
+    # CSC's Gateway LoadBalancer IP (values/event-bus-resources-csc.yaml's
+    # envoyProxy.loadBalancerIP), nats-leafnode TCPRoute, port 7422 -- same
+    # pattern ytl-dev1-dh1's real config uses (its own cscEndpoint points at
+    # ytl-dev1's Gateway hostname on this same port). TLS itself comes from
+    # the base upstream-event-bus-values.yaml's cpcLeafClientTLS block
+    # (handshake_first + insecure, since the chart doesn't support arbitrary
+    # cert chains here), not from the URL scheme.
+    cscEndpoint: "nats://192.168.49.224:7422"
+    auth:
+      permissions:
+        oauth2:
+          launchlayer-lab:
+            azp: "launchlayer"
+            account: "LaunchLayer"
+            permissions:
+              pub:
+                allow: [">"]
+              sub:
+                allow: [">"]
+          csc-admin-lab:
+            azp: "csc-admin-test"
+            account: "CPC"
+            permissions:
+              pub:
+                allow: ["test.>", "perf.>"]
+              sub:
+                allow: ["test.>", "perf.>"]
+        mtls:
+          mqtt-client:
+            identity: "CN=event-bus-dh.local"
+            account: "CPC"
+          bms-client:
+            identity: "CN=client-bms-event-bus-dh.local"
+            account: "CPC"
+            permissions:
+              pub:
+                allow: ["BMS.v1.>"]
+              sub:
+                allow: ["BMS.v1.>", "BMS.v1"]
+
+auth-callout:
+  # See values/nats-event-bus-csc.yaml for why this override is needed.
+  image:
+    repository: nvcr.io/0837451325059433/components-dev/auth-callout
+    tag: "2.9.0"
+  imagePullSecrets:
+    - name: ngc-dsx-registry-creds
+  serviceConfig:
+    jwks:
+      url: "http://10.152.183.44:8082/realms/event-bus/protocol/openid-connect/certs"
+      issuer: "http://10.152.183.44:8082/realms/event-bus"
+      audience: "account"
+      signing-algorithms:
+        - RS256

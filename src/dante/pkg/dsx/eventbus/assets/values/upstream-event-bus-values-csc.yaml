@@ -1,0 +1,11 @@
+global:
+  eventBus:
+    alerts:
+      enabled: true
+      team: dsx
+    grafanaDashboard:
+      enabled: true
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        grafana.com/dashboard-folder: DSX Event Bus

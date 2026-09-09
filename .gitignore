@@ -28,3 +28,4 @@ reports/
 # Python bytecode caches
 __pycache__/
 *.pyc
+dante.yaml
