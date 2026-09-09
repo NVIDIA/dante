@@ -1,0 +1,43 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: event-bus-proxy-config
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        container:
+          resources:
+            limits:
+              memory: 8192Mi
+            requests:
+              cpu: 256m
+              memory: 1024Mi
+      envoyService:
+        type: LoadBalancer
+        {{- with .Values.envoyProxy.externalTrafficPolicy }}
+        externalTrafficPolicy: {{ . | quote }}
+        {{- end }}
+        annotations:
+          # Next available IP in the pool
+          metallb.universe.tf/loadBalancerIPs: {{ .Values.envoyProxy.loadBalancerIP }}
+      envoyHpa:
+        minReplicas: {{ .Values.envoyHpa.minReplicas | default 3 }}
+        maxReplicas: {{ .Values.envoyHpa.maxReplicas | default 6 }}
+        metrics:
+          - type: Resource
+            resource:
+              name: cpu
+              target:
+                type: Utilization
+                averageUtilization: 50
+          - type: Resource
+            resource:
+              name: memory
+              target:
+                type: Utilization
+                averageUtilization: 50
+  shutdown:
+    drainTimeout: 30s
+    minDrainDuration: 5s
