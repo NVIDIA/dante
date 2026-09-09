@@ -225,6 +225,37 @@
     };
   }
 
+  function adaptExpectedMachine(expectedMachine) {
+    const value = expectedMachine && typeof expectedMachine === "object" && !Array.isArray(expectedMachine)
+      ? expectedMachine : {};
+    const id = identifier(value);
+    return {
+      id,
+      name: value.name || id,
+      description: value.description ?? "",
+      siteId: value.siteId || identifier(value.site),
+      bmcMacAddress: value.bmcMacAddress || "",
+      bmcIpAddress: value.bmcIpAddress ?? null,
+      chassisSerialNumber: value.chassisSerialNumber || "",
+      fallbackDPUSerialNumbers: stringArray(value.fallbackDPUSerialNumbers),
+      rackId: value.rackId || null,
+      skuId: value.skuId || identifier(value.sku) || null,
+      machineId: value.machineId || identifier(value.machine) || null,
+      manufacturer: value.manufacturer ?? null,
+      model: value.model ?? null,
+      slotId: optionalNumber(value.slotId),
+      trayIdx: optionalNumber(value.trayIdx),
+      hostId: optionalNumber(value.hostId),
+      isDpfEnabled: optionalBoolean(value, "isDpfEnabled"),
+      labels: value.labels && typeof value.labels === "object" && !Array.isArray(value.labels)
+        ? { ...value.labels } : {},
+      ...(hasOwn(value, "status") ? { status: statusName(value.status) } : {}),
+      ...(hasOwn(value, "statusHistory") ? { statusHistory: adaptStatusHistory(value.statusHistory) } : {}),
+      createdAt: createdAt(value),
+      updatedAt: value.updated || value.updatedAt || null
+    };
+  }
+
   function adaptNetworkSecurityGroup(group) {
     const value = group && typeof group === "object" && !Array.isArray(group) ? group : {};
     return {
@@ -580,6 +611,52 @@
     return asArray(value?.siteAssociations || value?.sites)
       .map((association) => identifier(association?.site || association))
       .filter(Boolean);
+  }
+
+  function adaptOperatingSystemSiteAssociation(association) {
+    const value = association && typeof association === "object" && !Array.isArray(association)
+      ? association : {};
+    return {
+      siteId: value.siteId || identifier(value.site) || identifier(value),
+      siteName: value.site?.name || value.site?.displayName || "",
+      status: statusName(value.status),
+      version: value.version ?? null,
+      createdAt: createdAt(value),
+      updatedAt: value.updated || value.updatedAt || null
+    };
+  }
+
+  function adaptOperatingSystem(operatingSystem) {
+    const value = operatingSystem && typeof operatingSystem === "object" && !Array.isArray(operatingSystem)
+      ? operatingSystem : {};
+    const siteAssociations = asArray(value.siteAssociations).map(adaptOperatingSystemSiteAssociation);
+    const siteIds = uniqueIdentifiers([
+      ...stringArray(value.siteIds),
+      ...associatedSiteIds(value),
+      ...siteAssociations.map((association) => association.siteId)
+    ]);
+    return {
+      id: identifier(value),
+      infrastructureProviderId: value.infrastructureProviderId || "",
+      tenantId: value.tenantId || "",
+      siteIds,
+      name: value.name || identifier(value),
+      description: value.description ?? "",
+      type: value.type || "Not returned",
+      ipxeTemplateId: value.ipxeTemplateId || value.ipxeTemplate?.id || "—",
+      isCloudInit: optionalBoolean(value, "isCloudInit"),
+      phoneHomeEnabled: optionalBoolean(value, "phoneHomeEnabled"),
+      allowOverride: optionalBoolean(value, "allowOverride"),
+      enableBlockStorage: optionalBoolean(value, "enableBlockStorage"),
+      status: statusName(value.status),
+      statusHistory: adaptStatusHistory(value.statusHistory),
+      isActive: optionalBoolean(value, "isActive"),
+      deactivationNote: value.deactivationNote ?? null,
+      siteAssociations,
+      siteCount: siteIds.length,
+      createdAt: createdAt(value),
+      updatedAt: value.updated || value.updatedAt || null
+    };
   }
 
   function queryParam(value, name) {
@@ -1098,6 +1175,7 @@
       sites: adaptedSites,
       racks: adaptedRacks,
       instanceTypes,
+      expectedMachines: asArray(raw.expectedMachines).map(adaptExpectedMachine),
       machines: adaptedMachines,
       tenantAccounts,
       allocations: adaptedAllocations,
@@ -1121,22 +1199,7 @@
         alertCount: machine.health.alertCount,
         observedAt: machine.lastSeenAt
       })),
-      operatingSystems: asArray(raw.operatingSystems).map((os) => ({
-        id: identifier(os),
-        infrastructureProviderId: os.infrastructureProviderId || "",
-        tenantId: os.tenantId || "",
-        siteIds: associatedSiteIds(os),
-        name: os.name || identifier(os),
-        description: os.description || "",
-        type: os.type || "Not returned",
-        allowOverride: optionalBoolean(os, "allowOverride"),
-        status: statusName(os.status),
-        isActive: typeof os.isActive === "boolean" ? os.isActive : null,
-        siteCount: associatedSiteIds(os).length,
-        ipxeTemplateId: os.ipxeTemplateId || os.ipxeTemplate?.id || "—",
-        createdAt: createdAt(os),
-        updatedAt: os.updated || os.updatedAt || null
-      })),
+      operatingSystems: asArray(raw.operatingSystems).map(adaptOperatingSystem),
       sshKeyGroups: asArray(raw.sshKeyGroups).map((group) => ({
         ...group,
         id: identifier(group),
@@ -1242,6 +1305,8 @@
     adaptTenantAccount,
     adaptAllocation,
     adaptIPBlock,
+    adaptExpectedMachine,
+    adaptOperatingSystem,
     adaptNetworkSecurityGroup,
     adaptVPC,
     adaptSubnet,
