@@ -127,7 +127,8 @@ become visible to this task.
 
 ## Output
 
-The result is secret-free. It records the Site, Expected Machine ownership,
-Core Machine candidate IDs, confirmed associations, DPU machine IDs, ordered
-polling transitions, every API/VM assertion, concrete before/after host boot
-IDs, and the asynchronous validation terminal state.
+The result is secret-free. It records the Site, Expected Machine ownership and
+`reconciliation_action` (`created`, `unchanged`, `patched`, or
+`conflict-recovered`), Core Machine candidate IDs, confirmed associations, DPU
+machine IDs, ordered polling transitions, every API/VM assertion, concrete
+before/after host boot IDs, and the asynchronous validation terminal state.
