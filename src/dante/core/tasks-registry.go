@@ -66,6 +66,7 @@ import (
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim"
+	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/integrate_nico_stratum_sim"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site"
@@ -246,6 +247,8 @@ var (
 		"destroy-rms-tests": destroy_rms_tests.InitTask,
 		// destroy_stratum_sim.InitTask located at tasks/dsx/destroy_stratum_sim/lib.go:29:1,
 		"destroy-stratum-sim": destroy_stratum_sim.InitTask,
+		// integrate_nico_stratum_sim.InitTask located at tasks/dsx/integrate_nico_stratum_sim/lib.go:34:1,
+		"integrate-nico-stratum-sim": integrate_nico_stratum_sim.InitTask,
 		// populate_mock_aifactory_data.InitTask located at tasks/dsx/populate_mock_aifactory_data/lib.go:26:1,
 		"populate-mock-aifactory-data": populate_mock_aifactory_data.InitTask,
 		// prepare_nico_simulator_inventory.InitTask located at tasks/dsx/prepare_nico_simulator_inventory/lib.go:20:1,

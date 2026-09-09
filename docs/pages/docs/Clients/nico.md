@@ -50,6 +50,27 @@ NICo's private generated Go module.
 performs one observation per call; this classification must never be used to
 replay a Forge mutation.
 
+The client also owns the StratumSIM MicroK8s lifecycle. It validates the
+configured image manifest in the Spark registry, applies the dedicated
+single-instance Kubernetes resources, waits for exactly one ready endpoint,
+loads the NICo-facing DGX H100 Redfish fixture, exposes its deterministic
+listener, and supervises the Spark-loopback Service port-forward. It also uses
+Forge's dynamic configuration and Expected Machine APIs to verify that NICo
+discovers the simulator. Destruction is guarded
+by confirmation and the namespace ownership label. These operations support
+dry-run without invoking `kubectl` directly from task code.
+
+The opt-in StratumSIM host client checks the exact Expected Machine/BMC link
+and requires an existing `HOST_INBAND` network for its configured DHCP relay.
+It sends a DHCP discovery packet through the site's DHCP service, uses
+anonymous TLS for `DiscoverMachine(create_machine=false)`, and keeps the returned
+machine-scoped scout certificate in memory for subsequent scout calls. It does
+not borrow a DHCP or Machine-a-Tron service identity, change RBAC, create network
+segments, or claim physical boot, TPM attestation, or media-erasure verification.
+Unsupported scout actions fail explicitly. `GetForgeMachineSnapshot` and
+`GetForgeNetworkSegments` expose read-only lifecycle/network evidence; all these
+client operations support explicit dry-run.
+
 The `deploy-nico-vms` stage uses the same in-memory identity and reflected Forge contract
 to call `DiscoverMachine(create_machine=true)` for exactly the leading
 `force_inject` population. Dante supplies each DPU's real DHCP-created

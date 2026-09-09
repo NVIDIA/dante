@@ -43,6 +43,8 @@ func (t stage) run(prior *stages.Results) error {
 	request := nico_lab.LabConfigRequest{
 		RMSAPIURL: t.conf.RMS.APIURL, RMSEnforceTLS: t.conf.RMS.EnforceTLS == nil || *t.conf.RMS.EnforceTLS,
 		SourcePath: t.conf.SourcePath, OutputPath: t.conf.OutputPath,
+		StratumSIMHostLifecycle: t.conf.StratumSIMHostLifecycle != nil && *t.conf.StratumSIMHostLifecycle,
+		StratumSIMBMCProxy:      t.conf.StratumSIMBMCProxy != nil && *t.conf.StratumSIMBMCProxy,
 		ReplaceExisting: *t.conf.ReplaceExisting, SiteName: t.conf.SiteName,
 		DPFEnabled:           t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled,
 		MetalLBInternalRange: t.conf.MetalLBInternalRange, MetalLBExternalRange: t.conf.MetalLBExternalRange,

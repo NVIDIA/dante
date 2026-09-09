@@ -27,3 +27,9 @@ func TestResolveRemoteOpenAPIContractPathNeverUsesLocalWorkspace(t *testing.T) {
 	resolved := resolveOpenAPIContractPath("/home/devtech2/nico/infra-controller-fork-dante-lab", true)
 	assert.Equal(t, resolved, "/home/devtech2/nico/infra-controller-fork-dante-lab/rest-api/openapi/spec.yaml")
 }
+
+func TestDryRunOpenAPIContractSupportsStratumSIMUIData(t *testing.T) {
+	op, err := validateNICoUIDataOpenAPIContract(LifecycleRequest{OpenAPISpec: []byte(dryRunOpenAPIContract), OpenAPISource: "dry-run"})
+	assert.NilError(t, err)
+	assert.Assert(t, op.Passed)
+}

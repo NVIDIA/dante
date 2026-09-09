@@ -156,6 +156,8 @@ type KubeconfigExportResult struct {
 type LabConfigRequest struct {
 	RMSAPIURL            string
 	RMSEnforceTLS        bool
+	StratumSIMHostLifecycle bool
+	StratumSIMBMCProxy bool
 	DPFEnabled           bool
 	DPFServiceRegistry   string
 	DPFHelmRepository    string

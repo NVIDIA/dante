@@ -5,16 +5,21 @@ package nico
 
 // StratumSIMRequest describes one registry-backed StratumSIM deployment.
 type StratumSIMRequest struct {
-	Image            string
-	Namespace        string
-	Name             string
-	APIHost          string
-	APIPort          int
-	WebTransportPort int
-	DatabaseMode     string
-	RunAsUser        int64
-	RegistryInsecure bool
-	TimeoutSeconds   int
+	Image             string
+	Namespace         string
+	Name              string
+	APIHost           string
+	APIPort           int
+	WebTransportPort  int
+	RedfishPort       int
+	RedfishProxyImage string
+	RedfishLabel      string
+	RedfishType       string
+	EnableRedfish     bool
+	DatabaseMode      string
+	RunAsUser         int64
+	RegistryInsecure  bool
+	TimeoutSeconds    int
 }
 
 // StratumSIMResult identifies the single in-cluster simulator instance.
@@ -24,6 +29,16 @@ type StratumSIMResult struct {
 	Service           string
 	Image             string
 	InClusterEndpoint string
+	RedfishEndpoint   string
+	RedfishLabel      string
+}
+
+// StratumSIMNICoIdentity is the BMC identity exposed by one simulated system.
+type StratumSIMNICoIdentity struct {
+	SystemUUID           string
+	BMCMACAddress        string
+	ChassisSerialNumber  string
+	ExpectedSerialNumber string
 }
 
 // StratumSIMEndpointForwardRequest describes the Spark-loopback service forward.

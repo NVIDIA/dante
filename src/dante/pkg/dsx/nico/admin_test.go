@@ -32,6 +32,11 @@ func TestClientCertificateAndForgeDryRunDoNotRecordSecrets(t *testing.T) {
 	})
 
 	client := NewRemoteClient(nil, "/remote/kubeconfig")
+	assert.NilError(t, client.ReconcileSiteExplorerCredentials(SiteExplorerCredentialsRequest{
+		SiteRootUsername: "root", SiteRootPassword: "site-root-do-not-record",
+		UEFIUsername: "admin", DPUUEFIPassword: "dpu-uefi-do-not-record",
+		HostUEFIPassword: "host-uefi-do-not-record",
+	}))
 	certificate, err := client.CreateClientCertificate(ClientCertificateRequest{})
 	assert.NilError(t, err)
 	err = client.ReconcileBMCRootCredentials(context.Background(), certificate, ForgeAdminRequest{
@@ -60,12 +65,24 @@ func TestClientCertificateAndForgeDryRunDoNotRecordSecrets(t *testing.T) {
 	record, err := os.ReadFile(dante_exec.DefaultRecordFile)
 	assert.NilError(t, err)
 	assert.Assert(t, strings.Contains(string(record), "nico create client certificate"))
+	assert.Assert(t, strings.Contains(string(record), "nico reconcile Site Explorer credentials"))
 	assert.Assert(t, strings.Contains(string(record), "nico forge create BMC credential"))
 	assert.Assert(t, strings.Contains(string(record), "nico set Site Explorer machine creation"))
 	assert.Assert(t, strings.Contains(string(record), "nico forge observe Expected Machine link"))
 	assert.Assert(t, strings.Contains(string(record), "nico set Machine boot override"))
 	assert.Assert(t, strings.Contains(string(record), "nico revoke client certificate"))
 	assert.Assert(t, !strings.Contains(string(record), "do-not-record-this"))
+	for _, secret := range []string{"site-root-do-not-record", "dpu-uefi-do-not-record", "host-uefi-do-not-record"} {
+		assert.Assert(t, !strings.Contains(string(record), secret))
+	}
+}
+
+func TestNormalizeSiteExplorerCredentialsRequiresCompleteValues(t *testing.T) {
+	_, err := normalizeSiteExplorerCredentialsRequest(SiteExplorerCredentialsRequest{
+		SiteRootUsername: "root", SiteRootPassword: "site-root",
+		UEFIUsername: "admin", DPUUEFIPassword: "bluefield",
+	})
+	assert.ErrorContains(t, err, "non-empty usernames and passwords")
 }
 
 func TestNormalizeMachineBootOverrideRequestRejectsInvalidOrDuplicateMACs(t *testing.T) {
@@ -131,6 +148,24 @@ func TestInvokeDynamicUnaryBuildsDynamicConfigRequest(t *testing.T) {
 	assert.Equal(t, message.Get(fields.ByName("setting")).Enum(), protoreflect.EnumNumber(1))
 	assert.Equal(t, message.Get(fields.ByName("value")).String(), "true")
 	assert.Equal(t, message.Get(fields.ByName("expiry")).String(), "60h")
+}
+
+func TestInvokeDynamicUnaryBuildsLockdownRequest(t *testing.T) {
+	service := testForgeServiceDescriptor(t)
+	connection := &captureGRPCConnection{}
+	err := invokeDynamicUnary(context.Background(), connection, service, forgeLockdownMethod, map[protoreflect.Name]any{
+		"bmc_endpoint_request": map[protoreflect.Name]any{"ip_address": "192.168.50.250"},
+		"action":               forgeEnableLockdownAction,
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, connection.method, "/forge.Forge/Lockdown")
+
+	message, ok := connection.request.(*dynamicpb.Message)
+	assert.Assert(t, ok)
+	fields := message.Descriptor().Fields()
+	endpoint := message.Get(fields.ByName("bmc_endpoint_request")).Message()
+	assert.Equal(t, endpoint.Get(endpoint.Descriptor().Fields().ByName("ip_address")).String(), "192.168.50.250")
+	assert.Equal(t, message.Get(fields.ByName("action")).Enum(), protoreflect.EnumNumber(0))
 }
 
 func TestInvokeDynamicUnaryBuildsNestedDPUMachineDiscovery(t *testing.T) {
@@ -229,6 +264,45 @@ func TestCoreMachineStatesDistinguishesCandidateFromActualMachine(t *testing.T) 
 	assert.ErrorContains(t, err, "unrequested Machine")
 }
 
+func TestForgeMachineStateFromDynamicResponse(t *testing.T) {
+	service := testForgeServiceDescriptor(t)
+	method := service.Methods().ByName(forgeFindMachinesByIDsMethod)
+	response := dynamicpb.NewMessage(method.Output())
+	err := setDynamicMessageFields(response, map[protoreflect.Name]any{
+		"machines": []map[protoreflect.Name]any{{
+			"id": map[protoreflect.Name]any{"id": "fm100predicted"}, "state": "ConfigureAstra/EnableNics",
+		}},
+	})
+	assert.NilError(t, err)
+	state, found, err := forgeMachineStateFromDynamic(response, "fm100predicted")
+	assert.NilError(t, err)
+	assert.Assert(t, found)
+	assert.Equal(t, state, "ConfigureAstra/EnableNics")
+}
+
+func TestInvokeDynamicUnaryBuildsDeleteExpectedMachineRequest(t *testing.T) {
+	service := testForgeServiceDescriptor(t)
+	connection := &captureGRPCConnection{}
+	expectedMachineID := "307285a9-5c1c-4330-94c8-e5d8a3fd9b57"
+	err := invokeDynamicUnary(context.Background(), connection, service, forgeDeleteExpectedMachineMethod, map[protoreflect.Name]any{
+		"id": map[protoreflect.Name]any{"value": expectedMachineID},
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, connection.method, "/forge.Forge/DeleteExpectedMachine")
+
+	message, ok := connection.request.(*dynamicpb.Message)
+	assert.Assert(t, ok)
+	id := message.Get(message.Descriptor().Fields().ByName("id")).Message()
+	assert.Equal(t, id.Get(id.Descriptor().Fields().ByName("value")).String(), expectedMachineID)
+}
+
+func TestDeleteForgeExpectedMachineValidatesIDInDryRun(t *testing.T) {
+	client := NewClient("")
+	certificate := &ClientCertificate{dryRun: true}
+	assert.ErrorContains(t, client.DeleteForgeExpectedMachine(context.Background(), certificate, "not-a-uuid"), "must be a UUID")
+	assert.NilError(t, client.DeleteForgeExpectedMachine(context.Background(), certificate, "307285a9-5c1c-4330-94c8-e5d8a3fd9b57"))
+}
+
 func TestNormalizeExpectedMachineLinksRequestRejectsInvalidIdentity(t *testing.T) {
 	_, _, err := normalizeExpectedMachineLinksRequest(ExpectedMachineLinksRequest{ExpectedMachines: []ExpectedMachineLinkIdentity{{
 		ExpectedMachineID: "expected-1", BMCMACAddress: "not-a-mac",
@@ -239,6 +313,52 @@ func TestNormalizeExpectedMachineLinksRequestRejectsInvalidIdentity(t *testing.T
 		{ExpectedMachineID: "expected-1"}, {ExpectedMachineID: " expected-1 "},
 	}})
 	assert.ErrorContains(t, err, "duplicate NICo Expected Machine id")
+}
+
+func TestStratumSIMForgeOperationsSupportDryRun(t *testing.T) {
+	previous := dante_exec.DefaultExecMode
+	dante_exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { dante_exec.DefaultExecMode = previous })
+	client := NewRemoteClient(nil, "/tmp/kubeconfig")
+	certificate, err := client.CreateClientCertificate(ClientCertificateRequest{})
+	assert.NilError(t, err)
+	assert.NilError(t, client.SetSiteExplorerBMCProxy(context.Background(), certificate, "stratumsim.stratumsim.svc.cluster.local:10000"))
+	assert.NilError(t, client.ClearSiteExplorerError(context.Background(), certificate, "192.168.50.250"))
+	assert.NilError(t, client.EnableSiteExplorerEndpointLockdown(context.Background(), certificate, "192.168.50.250"))
+	expected, created, err := client.EnsureForgeExpectedMachine(context.Background(), certificate, ForgeExpectedMachineRequest{
+		BMCMACAddress: "AA:BB:CC:DD:EE:01", BMCIPAddress: "192.168.50.250",
+		BMCUsername: "root", BMCPassword: "0penBmc", ChassisSerialNumber: "STRATUMSIM-DGX-1",
+	})
+	assert.NilError(t, err)
+	assert.Assert(t, created)
+	assert.Equal(t, expected.ExpectedMachineID, "dry-run-stratumsim-expected")
+	assert.NilError(t, client.ForceDeleteForgeMachine(context.Background(), certificate, "fm100stale"))
+	state, found, err := client.GetForgeMachineState(context.Background(), certificate, "fm100active")
+	assert.NilError(t, err)
+	assert.Assert(t, found)
+	assert.Equal(t, state, "Ready")
+}
+
+func TestForgeExpectedMachineValuesUseHostPoliciesForStratumSIM(t *testing.T) {
+	values := forgeExpectedMachineValues(ForgeExpectedMachineRequest{
+		BMCMACAddress: "aa:bb:cc:dd:ee:01", BMCIPAddress: "192.168.50.250",
+		BMCUsername: "root", BMCPassword: "0penBmc", ChassisSerialNumber: "STRATUMSIM-DGX-1",
+	})
+	assert.Equal(t, values["dpu_mode"], noDPUMode)
+	hostNICs := values["host_nics"].([]map[protoreflect.Name]any)
+	assert.Equal(t, len(hostNICs), 1)
+	assert.Equal(t, hostNICs[0]["mac_address"], StratumSIMHostMACAddress)
+	assert.Equal(t, hostNICs[0]["primary"], true)
+	assert.Equal(t, values["replace_host_nics"], true)
+	assert.Equal(t, values["bmc_ip_allocation"], fixedBMCIPAllocation)
+	assert.Equal(t, values["bmc_retain_credentials"], true)
+	profile, ok := values["host_lifecycle_profile"].(map[protoreflect.Name]any)
+	assert.Assert(t, ok)
+	assert.Equal(t, profile["disable_lockdown"], false)
+}
+
+func TestClearSiteExplorerErrorRejectsInvalidIP(t *testing.T) {
+	assert.ErrorContains(t, NewClient("").ClearSiteExplorerError(context.Background(), &ClientCertificate{dryRun: true}, "not-an-ip"), "valid BMC IP address")
 }
 
 func TestDiscoverDPUMachinesDryRunValidatesAndRecordsDirectCreation(t *testing.T) {
@@ -322,9 +442,29 @@ func testForgeServiceDescriptor(t *testing.T) protoreflect.ServiceDescriptor {
 				{Name: proto.String("AARCH64"), Number: proto.Int32(0)},
 				{Name: proto.String("X86_64"), Number: proto.Int32(1)},
 			},
+		}, {
+			Name: proto.String("LockdownAction"),
+			Value: []*descriptorpb.EnumValueDescriptorProto{
+				{Name: proto.String("ENABLE"), Number: proto.Int32(0)},
+				{Name: proto.String("DISABLE"), Number: proto.Int32(1)},
+			},
 		}},
 		MessageType: []*descriptorpb.DescriptorProto{
 			{Name: proto.String("Empty")},
+			{Name: proto.String("MachinesByIdsRequest"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("machine_ids"), Number: proto.Int32(1), Label: &repeated, Type: &messageType, TypeName: proto.String(".forge.MachineId")},
+				{Name: proto.String("include_history"), Number: proto.Int32(2), Label: &optional, Type: &boolType},
+			}},
+			{Name: proto.String("Machine"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("id"), Number: proto.Int32(1), Label: &optional, Type: &messageType, TypeName: proto.String(".forge.MachineId")},
+				{Name: proto.String("state"), Number: proto.Int32(7), Label: &optional, Type: &stringType},
+			}},
+			{Name: proto.String("MachineList"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("machines"), Number: proto.Int32(1), Label: &repeated, Type: &messageType, TypeName: proto.String(".forge.Machine")},
+			}},
+			{Name: proto.String("ExpectedMachineRequest"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("id"), Number: proto.Int32(1), Label: &optional, Type: &messageType, TypeName: proto.String(".forge.UUID")},
+			}},
 			{Name: proto.String("MachineId"), Field: []*descriptorpb.FieldDescriptorProto{
 				{Name: proto.String("id"), Number: proto.Int32(1), Label: &optional, Type: &stringType},
 			}},
@@ -409,6 +549,13 @@ func testForgeServiceDescriptor(t *testing.T) protoreflect.ServiceDescriptor {
 				{Name: proto.String("value"), Number: proto.Int32(2), Label: &optional, Type: &stringType},
 				{Name: proto.String("expiry"), Number: proto.Int32(3), Label: &optional, Type: &stringType},
 			}},
+			{Name: proto.String("BmcEndpointRequest"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("ip_address"), Number: proto.Int32(1), Label: &optional, Type: &stringType},
+			}},
+			{Name: proto.String("LockdownRequest"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("bmc_endpoint_request"), Number: proto.Int32(1), Label: &optional, Type: &messageType, TypeName: proto.String(".forge.BmcEndpointRequest")},
+				{Name: proto.String("action"), Number: proto.Int32(3), Label: &optional, Type: &enumType, TypeName: proto.String(".forge.LockdownAction")},
+			}},
 		},
 		Service: []*descriptorpb.ServiceDescriptorProto{{
 			Name: proto.String("Forge"),
@@ -419,6 +566,8 @@ func testForgeServiceDescriptor(t *testing.T) protoreflect.ServiceDescriptor {
 				{Name: proto.String("DiscoverMachine"), InputType: proto.String(".forge.MachineDiscoveryInfo"), OutputType: proto.String(".forge.Empty")},
 				{Name: proto.String("GetAllExpectedMachinesLinked"), InputType: proto.String(".forge.Empty"), OutputType: proto.String(".forge.LinkedExpectedMachineList")},
 				{Name: proto.String("FindMachinesByIds"), InputType: proto.String(".forge.MachinesByIdsRequest"), OutputType: proto.String(".forge.MachineList")},
+				{Name: proto.String("DeleteExpectedMachine"), InputType: proto.String(".forge.ExpectedMachineRequest"), OutputType: proto.String(".forge.Empty")},
+				{Name: proto.String("Lockdown"), InputType: proto.String(".forge.LockdownRequest"), OutputType: proto.String(".forge.Empty")},
 			},
 		}},
 	}, nil)

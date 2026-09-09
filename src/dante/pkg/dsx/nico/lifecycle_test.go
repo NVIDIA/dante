@@ -152,7 +152,8 @@ func TestValidateLifecycleExercisesOnlyAuthenticatedReadAPIs(t *testing.T) {
 	result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), LifecycleRequest{
 		BaseURL: "http://nico.test", TokenURL: "http://nico.test/token", ClientID: "dante", ClientSecret: "server-secret",
 		Organization: "test-org", EnvironmentType: "simulator", ExpectedMachineCount: 1,
-		OpenAPISpec: []byte(dryRunOpenAPIContract), OpenAPISource: "/srv/nico/rest-api/openapi/spec.yaml", OpenAPIRevision: "abc123",
+		ExpectedMachineID: "machine-1",
+		OpenAPISpec:       []byte(dryRunOpenAPIContract), OpenAPISource: "/srv/nico/rest-api/openapi/spec.yaml", OpenAPIRevision: "abc123",
 	})
 	assert.NilError(t, err)
 	assert.Assert(t, result.Passed)
@@ -169,6 +170,16 @@ func TestValidateLifecycleExercisesOnlyAuthenticatedReadAPIs(t *testing.T) {
 		assert.Assert(t, !strings.Contains(operation.Path, "test-org"))
 		assert.Assert(t, operation.Passed, operation.Name+": "+operation.Message)
 	}
+}
+
+func TestValidateLifecycleRequiresIntegratedMachineDetail(t *testing.T) {
+	req := validLifecycleRequest()
+	req.ExpectedMachineID = "stratumsim-machine"
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(successfulLifecycleHandler(t, nil)), false).ValidateLifecycle(context.Background(), req)
+
+	assert.ErrorContains(t, err, "/machine/stratumsim-machine returned HTTP 404")
+	assert.Assert(t, !result.Passed)
+	assert.Assert(t, !operationNamed(result.Operations, "verify-machine-detail").Passed)
 }
 
 func TestValidateLifecycleFailsOnEmptyRequiredCollection(t *testing.T) {
