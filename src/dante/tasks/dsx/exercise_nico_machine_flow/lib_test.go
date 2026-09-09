@@ -50,6 +50,7 @@ func (f *fakeMachineFlowAPI) EnsureExpectedMachine(_ context.Context, spec nico.
 		ID: "expected-" + number, Name: spec.Name, SiteID: spec.SiteID,
 		BMCMACAddress: spec.BMCMACAddress, ChassisSerialNumber: spec.ChassisSerialNumber,
 		FallbackDPUSerialNumbers: spec.FallbackDPUSerialNumbers,
+		ReconciliationAction:     nico.ExpectedResourceCreated,
 	}, true, []nico.LifecycleOperationResult{passedOperation("ensure-expected-machine")}, nil
 }
 
@@ -176,6 +177,11 @@ func TestRunMachineFlowOwnsPollingAndSubmitsMutationsOnce(t *testing.T) {
 	}
 	if !result.Passed || len(result.ExpectedMachines) != 3 || len(result.DPUAgents) != 3 {
 		t.Fatalf("unexpected result: %#v", result)
+	}
+	for _, expected := range result.ExpectedMachines {
+		if expected.ReconciliationAction != string(nico.ExpectedResourceCreated) {
+			t.Fatalf("reconciliation action was not recorded: %#v", expected)
+		}
 	}
 	if api.powerCalls != 1 || api.validationCalls != 1 || api.expectedCalls != len(topology) || vm.rearmCalls != 1 || enableCalls != 1 || coreLinkCalls != 1 {
 		t.Fatalf("calls: power=%d validation=%d expected=%d rearm=%d enable=%d core_links=%d", api.powerCalls, api.validationCalls, api.expectedCalls, vm.rearmCalls, enableCalls, coreLinkCalls)

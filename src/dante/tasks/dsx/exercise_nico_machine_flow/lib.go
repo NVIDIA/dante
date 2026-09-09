@@ -201,8 +201,15 @@ func (t Task) runMachineFlow(
 		expected, created, operations, ensureErr := api.EnsureExpectedMachine(ctx, spec)
 		appendOperations(result, operations...)
 		entry := types.ExpectedMachineResult{
-			Number: host.Number, Name: host.HostName, ID: expected.ID, MachineID: expected.MachineID,
-			BMCMACAddress: host.BMCMACAddress, ChassisSerial: host.ChassisSerial, DPUSerial: host.DPUSerial, Created: created,
+			Number:               host.Number,
+			Name:                 host.HostName,
+			ID:                   expected.ID,
+			MachineID:            expected.MachineID,
+			BMCMACAddress:        host.BMCMACAddress,
+			ChassisSerial:        host.ChassisSerial,
+			DPUSerial:            host.DPUSerial,
+			Created:              created,
+			ReconciliationAction: string(expected.ReconciliationAction),
 		}
 		result.ExpectedMachines = append(result.ExpectedMachines, entry)
 		if ensureErr != nil {
