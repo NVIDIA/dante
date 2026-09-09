@@ -69,6 +69,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	deployed, err := client.DeployStratumSIM(nico.StratumSIMRequest{
 		Image: t.conf.Image, Namespace: t.conf.Namespace, Name: t.conf.Name,
 		APIHost: t.conf.APIHost, APIPort: t.conf.APIPort, WebTransportPort: t.conf.WebTransportPort,
+		EnableRedfish: t.conf.RedfishEnabled != nil && *t.conf.RedfishEnabled,
+		RedfishPort:   t.conf.RedfishPort, RedfishProxyImage: t.conf.RedfishProxyImage,
+		RedfishLabel: t.conf.RedfishLabel, RedfishType: t.conf.RedfishType,
 		DatabaseMode: t.conf.DatabaseMode, RunAsUser: t.conf.RunAsUser,
 		RegistryInsecure: t.conf.RegistryInsecure != nil && *t.conf.RegistryInsecure,
 		TimeoutSeconds:   t.conf.WaitTimeoutSeconds,
@@ -109,7 +112,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	log.Notice("StratumSIM API is available through the DANTE Visualizer proxy", "url", url)
 	r.DeployStratumSim = &types.Result{
 		Namespace: deployed.Namespace, Name: deployed.Name, Service: deployed.Service, Image: deployed.Image,
-		InClusterEndpoint: deployed.InClusterEndpoint, PrivateEndpoint: privateEndpoint, URL: url,
+		InClusterEndpoint: deployed.InClusterEndpoint, RedfishEndpoint: deployed.RedfishEndpoint,
+		RedfishLabel: deployed.RedfishLabel, PrivateEndpoint: privateEndpoint,
+		RemoteForwardPort: t.conf.RemoteForwardPort, URL: url,
 	}
 	return r, nil
 }

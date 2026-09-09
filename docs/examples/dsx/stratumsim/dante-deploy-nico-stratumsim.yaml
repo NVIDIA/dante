@@ -1,0 +1,413 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+global:
+  environment: microk8s
+  exec_mode: standard
+  dry_run_action_log_enabled: false
+  block_on_exit: always
+  logging:
+    level: debug
+    structured: false
+    # Preserve up to 256 MiB of streamed output per task attempt so long image
+    # builds remain visible in the archived Visualizer report.
+    stream_capture_max_bytes: 268435456
+  visualizer:
+    enabled: true
+    # Publish the container port on 127.0.0.1 and bind inside it on all interfaces.
+    host: 0.0.0.0
+    port: 8888
+    theme: light
+    openapi_proxy:
+      enabled: true
+      path: /proxy/nico-openapi/
+      # Private listener inside DANTE. Browser traffic enters only through the
+      # Visualizer port and is forwarded to the target host over the SSH tunnel.
+      local_host: 127.0.0.1
+      local_port: 8091
+    nico_ui:
+      enabled: true
+      path: /nico-ui/
+      data_mode: live
+      organization: test-org
+      nico_api_base_path: /proxy/nico-rest/
+      development_auth:
+        enabled: true
+        client_id: ncx-service
+        client_secret: nico-local-secret
+      kubernetes_status: true
+      kubernetes_api_base_path: /proxy/nico-k8s/
+    nico_kubernetes_proxy:
+      enabled: true
+      path: /proxy/nico-k8s/
+      local_host: 127.0.0.1
+      local_port: 18001
+    nico_rest_proxy:
+      enabled: true
+      path: /proxy/nico-rest/
+      local_host: 127.0.0.1
+      local_port: 18388
+    temporal_proxy:
+      enabled: true
+      path: /proxy/nico-temporal/
+      local_host: 127.0.0.1
+      local_port: 18088
+    keycloak_proxy:
+      enabled: true
+      path: /proxy/nico-keycloak/
+      local_host: 127.0.0.1
+      local_port: 18082
+      remote_port: 18082
+    stratumsim_proxy:
+      enabled: true
+      path: /proxy/stratumsim/
+      local_host: 127.0.0.1
+      local_port: 18089
+  streamer:
+    enabled: false
+  reporter:
+    output_mode: file
+    file:
+      directory: engine/
+
+k8s:
+  kubeconfig_path: /home/username1/.kube/config
+
+ssh:
+  ip_address: nico-host-1
+  user: ""
+  ssh_key_path: ""
+  password: ""
+
+tasks:
+  checkout-nico-source:
+    repository: REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY
+    revision: REPLACE_WITH_INFRA_CONTROLLER_REVISION
+    source_path: /home/username1/nico/infra-controller-fork
+    update: true
+    include_submodules: true
+    max_retries: 5
+    retry_duration: 15s
+
+  validate-nico-build-host:
+    source_path: /home/username1/nico/infra-controller-fork
+    minimum_disk_gb: 150
+    max_retries: 5
+    retry_duration: 15s
+
+  deploy-nico-registry:
+    name: nico-registry
+    image: registry:2
+    address: nico-host-1
+    port: 5000
+    data_volume: nico-registry-data
+    max_retries: 5
+    retry_duration: 15s
+
+  validate-nico-registry:
+    endpoint: nico-host-1:5000
+    scheme: http
+    images: []
+    tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+    max_retries: 10
+    retry_duration: 15s
+
+  build-nico-images:
+    source_path: /home/username1/nico/infra-controller-fork
+    registry: nico-host-1:5000/nico
+    tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+    target: images
+    builder_name: dante-nico-nico-host-1
+    registry_insecure: true
+    include_machine_a_tron: false
+    timeout_seconds: 28800
+    max_retries: 3
+    retry_duration: 60s
+
+  deploy-nico-microk8s:
+    install_if_missing: true
+    channel: 1.32/stable
+    restart_existing: false
+    bridge_netfilter: true
+    proxy_mode: iptables
+    enable_dns: true
+    enable_hostpath_storage: true
+    ensure_schedulable: true
+    kubeconfig_path: /home/username1/.kube/config
+    insecure_registries:
+      - nico-host-1:5000
+    wait_timeout_seconds: 1800
+    max_retries: 5
+    retry_duration: 30s
+
+  export-nico-kubeconfig:
+    output_path: kubeconfig/nico-microk8s.yaml
+    max_retries: 3
+    retry_duration: 15s
+
+  deploy-stratum-sim:
+    image: nico-host-1:5000/dante/stratumsim:v0.2.0-rc10-arm64
+    redfish_proxy_image: nico-host-1:5000/nico/nico-runtime-container:REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA-arm64
+    namespace: stratumsim
+    name: stratumsim
+    registry_insecure: true
+    remote_forward_port: 18089
+    redfish_enabled: true
+    redfish_port: 10000
+    redfish_label: nico-dgx-h100
+    redfish_type: dgx-h100
+    wait_timeout_seconds: 300
+
+  prepare-nico-lab-config:
+    stratumsim_host_lifecycle: true
+    stratumsim_bmc_proxy: true
+    source_path: /home/username1/nico/infra-controller-fork
+    output_path: /home/username1/nico/infra-controller-fork-dante-lab
+    replace_existing: true
+    site_name: nico-workspace-1-lab
+    metallb_internal_range: 192.168.176.200-192.168.176.220
+    metallb_external_range: 192.168.176.221-192.168.176.230
+    lab_admin_cidr: 192.168.49.0/24
+    lab_oob_cidr: 192.168.50.0/24
+    schedulable_nodes: 1
+    postgres_replicas: 1
+    vault_replicas: 1
+    max_retries: 5
+    retry_duration: 15s
+
+  configure-nico:
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    max_retries: 5
+    retry_duration: 15s
+
+  deploy-nico-prerequisites:
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    manage: true
+    max_retries: 3
+    retry_duration: 60s
+    environment:
+      NICO_SKIP_DPF: "true"
+      NICO_SKIP_RMS: "true"
+      VAULT_STATUS_RETRIES: "120"
+      VAULT_STATUS_SLEEP_SECONDS: "5"
+      VAULT_UNSEAL_ROUNDS: "10"
+      VAULT_INIT_STABILIZE_SECONDS: "30"
+
+  deploy-nico-core:
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    values:
+      global.image.repository: nico-host-1:5000/nico/nico
+      global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+      unbound.enabled: false
+    timeout_seconds: 1800
+    max_retries: 5
+    retry_duration: 30s
+
+  deploy-nico-rest:
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    bootstrap_dependencies: true
+    rest_service_namespace: nico-rest
+    rest_service_name: nico-rest-api
+    rest_service_port: 8388
+    temporal_service_namespace: temporal
+    temporal_service_name: temporal-web
+    temporal_service_port: 8080
+    keycloak_service_namespace: nico-rest
+    keycloak_service_name: keycloak
+    keycloak_service_port: 8082
+    values:
+      global.image.repository: nico-host-1:5000/nico
+      global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+    timeout_seconds: 1800
+    max_retries: 5
+    retry_duration: 30s
+
+  deploy-nico-openapi:
+    source_path: /home/username1/nico/infra-controller-fork
+    spec_path: rest-api/openapi/spec.yaml
+    container_name: dante-nico-openapi
+    remote_host: 127.0.0.1
+    remote_port: 8091
+    max_retries: 3
+    retry_duration: 15s
+
+  deploy-nico-flow:
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    prepare_dependencies: true
+    values:
+      global.image.repository: nico-host-1:5000/nico
+      global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+    timeout_seconds: 1800
+    max_retries: 5
+    retry_duration: 30s
+
+  deploy-nico-site-agent:
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    prepare_dependencies: true
+    site_name: nico-workspace-1-lab
+    organization: test-org
+    flow_enabled: true
+    values:
+      global.image.repository: nico-host-1:5000/nico
+      global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
+    timeout_seconds: 1800
+    max_retries: 5
+    retry_duration: 30s
+
+  integrate-nico-stratum-sim:
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    site_name: nico-workspace-1-lab
+    bmc_ip_address: 192.168.50.250
+    bmc_username: root
+    bmc_password: 0penBmc
+    site_root_username: root
+    site_root_password: NicoSiteRoot1
+    uefi_username: admin
+    uefi_password: bluefield
+    stratumsim_namespace: stratumsim
+    stratumsim_service: stratumsim
+    stratumsim_redfish_port: 10000
+    stratumsim_simulator_label: nico-dgx-h100
+    poll_interval_seconds: 5
+    discovery_timeout_seconds: 1200
+    recreate_linked_machine: false
+    simulate_host_lifecycle: true
+    host_network_cidr: 198.18.0.0/24
+    host_dhcp_relay_address: 198.18.0.1
+    host_transit_cidr: 169.254.254.252/30
+    populate_ui_data: true
+    create_instance: true
+    resource_prefix: nvidia-ai-dc-001
+    ip_block_prefix: 10.250.0.0
+    ip_block_prefix_length: 24
+    subnet_prefix_length: 28
+    max_retries: 5
+    retry_duration: 30s
+
+  diagnose-nico:
+    run_when: always
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    namespaces:
+      - kube-system
+      - postgres
+      - local-path-storage
+      - metallb-system
+      - cert-manager
+      - vault
+      - external-secrets
+      - nico-system
+      - stratumsim
+      - temporal
+      - nico-rest
+      - flow
+    tail_lines: 200
+    follow_seconds: 0
+    registry_name: nico-registry
+    max_retries: 3
+    retry_duration: 15s
+
+  analyze-nico-run:
+    run_when: always
+    title: NICo Workspace 1 Diagnostics
+    include_system_snapshot: true
+    include_system_artifacts: true
+    include_metrics: true
+    registry_name: nico-registry
+
+  validate-nico:
+    run_when: always
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    namespaces:
+      - name: postgres
+      - name: temporal
+      - name: nico-system
+      - name: stratumsim
+      - name: nico-rest
+      - name: flow
+    stability_seconds: 60
+    max_retries: 10
+    retry_duration: 30s
+    api_validation_mode: lifecycle
+    environment_type: simulator
+    expected_machine_count: 1
+
+workflows:
+  deploy-stratum-sim-only:
+    - deploy-stratum-sim
+
+  serve-nico-openapi:
+    - checkout-nico-source
+    - deploy-nico-openapi
+
+  deploy-nico-stratumsim:
+    - checkout-nico-source
+    - validate-nico-build-host
+    - deploy-nico-registry
+    - build-nico-images
+    - name: validate-nico-registry
+      config:
+        images:
+          - nico/nico
+          - nico/nico-rest-api
+          - nico/nico-rest-workflow
+          - nico/nico-rest-site-manager
+          - nico/nico-rest-site-agent
+          - nico/nico-rest-db
+          - nico/nico-rest-cert-manager
+          - nico/nico-flow
+          - nico/nico-psm
+          - nico/nico-nsm
+          - nico/nico-mcp
+    - deploy-nico-microk8s
+    - export-nico-kubeconfig
+    - deploy-stratum-sim
+    - prepare-nico-lab-config
+    - configure-nico
+    - deploy-nico-prerequisites
+    - deploy-nico-core
+    - deploy-nico-rest
+    - deploy-nico-openapi
+    - deploy-nico-flow
+    - deploy-nico-site-agent
+    - integrate-nico-stratum-sim
+    - diagnose-nico
+    - validate-nico
+    - analyze-nico-run
+
+  # Fast repeat deployment for the exact immutable image tag configured above.
+  # Registry validation is intentionally first: a missing cached manifest fails
+  # before MicroK8s or any NICo workload is changed. Use deploy-nico-stratumsim
+  # when the source revision or image tag changes.
+  deploy-nico-stratumsim-cached:
+    - checkout-nico-source
+    - validate-nico-build-host
+    - deploy-nico-registry
+    - name: validate-nico-registry
+      config:
+        images:
+          - nico/nico
+          - nico/nico-rest-api
+          - nico/nico-rest-workflow
+          - nico/nico-rest-site-manager
+          - nico/nico-rest-site-agent
+          - nico/nico-rest-db
+          - nico/nico-rest-cert-manager
+          - nico/nico-flow
+          - nico/nico-psm
+          - nico/nico-nsm
+          - nico/nico-mcp
+    - deploy-nico-microk8s
+    - export-nico-kubeconfig
+    - deploy-stratum-sim
+    - prepare-nico-lab-config
+    - configure-nico
+    - deploy-nico-prerequisites
+    - deploy-nico-core
+    - deploy-nico-rest
+    - deploy-nico-openapi
+    - deploy-nico-flow
+    - deploy-nico-site-agent
+    - integrate-nico-stratum-sim
+    - diagnose-nico
+    - validate-nico
+    - analyze-nico-run

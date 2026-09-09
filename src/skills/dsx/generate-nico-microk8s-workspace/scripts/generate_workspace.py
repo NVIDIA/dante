@@ -974,6 +974,9 @@ def generate_workspace(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--stratumsim-only", action="store_true",
+                        help="Generate the separate NICo with StratumSIM deploy/destroy family; no VM, Machine-a-Tron, or mock-data tasks")
+    parser.add_argument("--stratumsim-image", help="Explicit version tag or digest for the StratumSIM-only deployment")
     parser.add_argument(
         "--output",
         type=Path,
@@ -1067,6 +1070,8 @@ def parse_args() -> argparse.Namespace:
         help="Leading managed hosts to register directly; the machine-flow stage fully onboards the remainder",
     )
     args = parser.parse_args()
+    if args.stratumsim_image and not args.stratumsim_only:
+        parser.error("--stratumsim-image requires --stratumsim-only")
     if args.minimum_disk_gb is not None and args.minimum_disk_gb < 1:
         parser.error("--minimum-disk-gb must be a positive whole number of GB")
     if not 1 <= args.machines <= 99:
@@ -1102,6 +1107,10 @@ def main() -> None:
             ssh_port=args.ssh_port,
             visualizer_port=args.visualizer_port,
         )
+        return
+    if args.stratumsim_only:
+        from generate_stratumsim_workspace import generate_stratumsim_workspace
+        generate_stratumsim_workspace(args)
         return
     generate_workspace(
         repo_root=args.dante_repo,

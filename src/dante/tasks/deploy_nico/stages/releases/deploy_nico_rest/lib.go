@@ -126,11 +126,11 @@ func (t stage) run(prior *stages.Results) error {
 		return nil
 	}
 	if err := client.StartRESTEndpointForwards(nico.RESTEndpointForwardRequest{
-		RESTPort: restProxy.LocalPort, RESTNamespace: t.conf.RESTServiceNamespace,
+		RESTPort: restProxy.RemotePort, RESTNamespace: t.conf.RESTServiceNamespace,
 		RESTService: t.conf.RESTServiceName, RESTServicePort: t.conf.RESTServicePort,
-		TemporalPort: temporalProxy.LocalPort, TemporalNamespace: t.conf.TemporalServiceNamespace,
+		TemporalPort: temporalProxy.RemotePort, TemporalNamespace: t.conf.TemporalServiceNamespace,
 		TemporalService: t.conf.TemporalServiceName, TemporalServicePort: t.conf.TemporalServicePort,
-		KeycloakPort: keycloakProxy.LocalPort, KeycloakNamespace: t.conf.KeycloakServiceNamespace,
+		KeycloakPort: keycloakProxy.RemotePort, KeycloakNamespace: t.conf.KeycloakServiceNamespace,
 		KeycloakService: t.conf.KeycloakServiceName, KeycloakServicePort: t.conf.KeycloakServicePort,
 		KeycloakEnabled: keycloakEnabled,
 	}); err != nil {
@@ -142,7 +142,6 @@ func (t stage) run(prior *stages.Results) error {
 			return err
 		}
 	}
-
 	forwards := make([]*dante_ssh.LocalForward, 0, 4)
 	startForward := func(name string, conf tasks.VisualizerHTTPProxyConfig) error {
 		if !proxyEnabled(conf) {
@@ -185,6 +184,10 @@ func (t stage) run(prior *stages.Results) error {
 			return err
 		}
 	}
+	nico.RetainEndpointTunnelCleanup("nico-ui", func() {
+		cleanupForwards()
+		closeSSH()
+	})
 
 	// These forwards intentionally keep the shared SSH client alive until the
 	// DANTE process exits. The destroy task removes their remote counterparts.
@@ -211,8 +214,12 @@ func proxyEnabled(conf tasks.VisualizerHTTPProxyConfig) bool {
 }
 
 func nicoLocalForwardRequest(conf tasks.VisualizerHTTPProxyConfig) dante_ssh.LocalForwardRequest {
+	remotePort := conf.RemotePort
+	if remotePort == 0 {
+		remotePort = conf.LocalPort
+	}
 	return dante_ssh.LocalForwardRequest{
 		LocalHost: conf.LocalHost, LocalPort: conf.LocalPort,
-		RemoteHost: "127.0.0.1", RemotePort: conf.LocalPort,
+		RemoteHost: "127.0.0.1", RemotePort: remotePort,
 	}
 }
