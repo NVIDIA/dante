@@ -223,10 +223,10 @@ fi
 
 if [ "$dpu_cache_hit" = true ]; then
   echo "Reusing NICo DPU image for input digest $dpu_input_digest" >&2
-  materialize_cached_dpu_pxe_input
 else
   rm -f "$dpu_serial_log"
-  if ! "$VM_BIN" --state-dir "$STATE_DIR" build -t nico-local/dpu-os \
+  # DANTE's digest includes external binaries that vmctl's cache does not.
+  if ! "$VM_BIN" --state-dir "$STATE_DIR" build --no-cache -t nico-local/dpu-os \
     "$example_dir/dpu"; then
     if [ -s "$dpu_serial_log" ]; then
       echo "=== DPU Packer guest serial log (last 400 lines) ===" >&2
@@ -238,6 +238,7 @@ else
   fi
   printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"
 fi
+materialize_cached_dpu_pxe_input
 
 : "${NICO_VM_ASSET_SHA256:?DANTE must provide the embedded NICo VM asset digest}"
 stack_input_digest="$NICO_VM_ASSET_SHA256:$(uname -m):$(sha256sum "$VM_MANIFEST" "$initial_vm_manifest" | sha256sum | awk '{ print $1 }')"

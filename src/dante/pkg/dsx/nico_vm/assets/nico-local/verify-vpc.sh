@@ -28,6 +28,13 @@ host_ping() {
     ping -c 3 -W 1 "$destination" >/dev/null 2>&1
 }
 
+host_no_ping() {
+  source=$1
+  destination=$2
+  "$VM_BIN" --state-dir "$STATE_DIR" shell "nico-local-host-$source" -- \
+    sh -c 'ping -c 3 -W 1 "$1" >/dev/null 2>&1; [ "$?" -eq 1 ]' sh "$destination"
+}
+
 deadline=$(( $(date +%s) + WAIT_SECONDS ))
 while :; do
   vni1=$(dpu_vni 1 2>/dev/null || printf 'null')
@@ -40,8 +47,9 @@ while :; do
     "$VM_BIN" --state-dir "$STATE_DIR" shell nico-local-host-3 -- \
       sudo -n ip neigh flush dev host0 >/dev/null 2>&1 || true
     if host_ping 1 10.123.0.12 && \
-      ! host_ping 1 10.123.0.13 && \
-      ! host_ping 3 10.123.0.11; then
+      host_ping 3 10.123.0.13 && \
+      host_no_ping 1 10.123.0.13 && \
+      host_no_ping 3 10.123.0.11; then
       break
     fi
   fi
