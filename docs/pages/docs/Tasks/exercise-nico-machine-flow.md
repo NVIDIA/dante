@@ -16,8 +16,8 @@ Machine lifecycle. The task:
    per-MAC credentials through Forge's API, and immediately revokes the
    certificate.
 2. Polls until exactly one configured NICo Site is visible.
-3. Creates or reuses `M-N` exact Expected Machines using the VM topology's BMC
-   MAC addresses, chassis serials, and fallback DPU serials.
+3. Creates, reuses, or updates `M-N` exact Expected Machines using the VM
+   topology's BMC MAC addresses, chassis serials, and fallback DPU serials.
 4. Issues another short-lived client certificate and enables Site Explorer
    Machine creation through Forge's `SetDynamicConfig` API, then immediately
    revokes it.
@@ -49,8 +49,9 @@ exact prior Vault state. If `N == M`, there are no groups to onboard through
 the full flow; the task skips REST and VM work but still restores live Site
 Explorer Machine creation through Forge for downstream simulator tasks.
 
-Set `register_only: true` to stop after step 5. This mode creates or reuses the
-Expected Machines and proves that Core linked every selected predicted host,
+Set `register_only: true` to stop after step 5. This mode creates, reuses, or
+updates the Expected Machines and proves that Core linked every selected
+predicted host,
 without rearming DPUs, waiting for REST association, or submitting power and
 validation mutations. It is the
 fast registration half of an isolated
