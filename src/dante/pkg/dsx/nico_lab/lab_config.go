@@ -24,6 +24,28 @@ func nicoLabVPCVNIRangesPython() string {
 	return strings.Join(lines, `\n`)
 }
 
+func stratumSIMBMCProxyCompatibility(enabled bool) string {
+	if !enabled {
+		return ""
+	}
+	return nicoCoreMutableBMCProxyCompatibilityPython
+}
+
+func stratumSIMHostLifecycleCompatibility(enabled bool) string {
+	if !enabled {
+		return ""
+	}
+	return `# Dedicated StratumSIM lab: physical validation is skipped, never forged.
+core_values = root / 'helm-prereqs/values/nico-core.yaml'
+content = core_values.read_text()
+pattern = r'(?m)^(\s*\[machine_validation_config\][ \t]*\n)([ \t]*enabled[ \t]*=[ \t]*)(true|false)([ \t]*(?:#[^\n]*)?$)'
+content, count = re.subn(pattern, r'\g<1>\g<2>false\g<4>', content)
+if count != 1:
+    raise RuntimeError('StratumSIM requires one recognized machine_validation_config enabled setting')
+core_values.write_text(content)
+`
+}
+
 const nicoCoreDatacenterASNCompatibilityPython = `# Some NICo revisions place the root datacenter_asn assignment after the
 # [machine_state_controller] header. TOML keeps that table active until the next
 # header, so Core discards the assignment as an unknown machine-controller key
@@ -242,6 +264,72 @@ else:
     ]
     core_lines[insert_at:insert_at] = inserted_lines
     site_end += len(inserted_lines)
+    core_values.write_text(''.join(core_lines))
+`
+
+const nicoCoreMutableBMCProxyCompatibilityPython = `# StratumSIM is deployed after the lab worktree is generated, so DANTE
+# reconciles Site Explorer's BMC proxy through Forge after NICo starts. The
+# server rejects that scoped dynamic setting unless the lab configuration opts
+# in explicitly.
+core_values = root / 'helm-prereqs/values/nico-core.yaml'
+core_lines = core_values.read_text().splitlines(keepends=True)
+site_markers = [
+    index for index, line in enumerate(core_lines)
+    if line.strip() == 'nicoApiSiteConfig: |'
+]
+if len(site_markers) != 1:
+    raise RuntimeError(f'NICo Core site-config block was not recognized in {core_values}')
+
+site_marker = site_markers[0]
+site_indent = len(core_lines[site_marker]) - len(core_lines[site_marker].lstrip())
+site_end = len(core_lines)
+for index in range(site_marker + 1, len(core_lines)):
+    line = core_lines[index]
+    if line.strip() and len(line) - len(line.lstrip()) <= site_indent:
+        site_end = index
+        break
+
+table_pattern = re.compile(r'^\s*\[([^]]+)\]\s*(?:#.*)?$')
+setting_pattern = re.compile(
+    r'^\s*allow_changing_bmc_proxy\s*=\s*([^#\r\n]*?)\s*(?:#.*)?$'
+)
+site_table = None
+site_table_end = None
+assignments = []
+current_table = None
+for index in range(site_marker + 1, site_end):
+    stripped = core_lines[index].rstrip('\r\n')
+    table_match = table_pattern.match(stripped)
+    if table_match:
+        if current_table == 'site_explorer' and site_table_end is None:
+            site_table_end = index
+        current_table = table_match.group(1)
+        if current_table == 'site_explorer':
+            if site_table is not None:
+                raise RuntimeError(f'multiple [site_explorer] tables found in {core_values}')
+            site_table = index
+    setting_match = setting_pattern.match(stripped)
+    if setting_match:
+        assignments.append((index, current_table, setting_match.group(1).strip()))
+if current_table == 'site_explorer' and site_table_end is None:
+    site_table_end = site_end
+if site_table is None:
+    raise RuntimeError(f'NICo Core [site_explorer] table was not found in {core_values}')
+if len(assignments) > 1:
+    raise RuntimeError(f'multiple allow_changing_bmc_proxy settings found in {core_values}')
+if assignments:
+    _, parent, value = assignments[0]
+    if parent != 'site_explorer' or value != 'true':
+        raise RuntimeError(
+            f'NICo Core allow_changing_bmc_proxy must be true under [site_explorer] in {core_values}'
+        )
+else:
+    indent_width = len(core_lines[site_table]) - len(core_lines[site_table].lstrip())
+    indent = core_lines[site_table][:indent_width]
+    newline = '\r\n' if core_lines[site_table].endswith('\r\n') else '\n'
+    core_lines[site_table + 1:site_table + 1] = [
+        f'{indent}allow_changing_bmc_proxy = true{newline}'
+    ]
     core_values.write_text(''.join(core_lines))
 `
 
@@ -1050,6 +1138,8 @@ cleanup=false
 		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas),
 		nicoCoreDatacenterASNCompatibilityPython+"\n"+
 			coreProvisioningConfig+"\n"+serviceConfig+"\n"+
+			stratumSIMBMCProxyCompatibility(req.StratumSIMBMCProxy)+"\n"+
+			stratumSIMHostLifecycleCompatibility(req.StratumSIMHostLifecycle)+"\n"+
 			metalLBReleaseParserCompatibilityPython+"\n"+
 			machineATronCompatibilityPython+"\n"+
 			machineATronRedfishSerialConsoleCompatibilityPython+"\n"+

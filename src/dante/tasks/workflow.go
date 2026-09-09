@@ -65,6 +65,7 @@ import (
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms/types"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests/types"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim/types"
+	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/integrate_nico_stratum_sim/types"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data/types"
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory/types"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site/types"
@@ -411,6 +412,8 @@ type WorkflowResults struct {
 	ProvisionVmaasVm                 *provision_vmaas_vm.Result                  `yaml:"provision-vmaas-vm"`
 	ValidateVmaasBootstrap           *validate_vmaas_bootstrap.Result            `yaml:"validate-vmaas-bootstrap"`
 	ValidateVmaasTenant              *validate_vmaas_tenant.Result               `yaml:"validate-vmaas-tenant"`
+	IntegrateNicoStratumSim        integrate_nico_stratum_sim.Config        `yaml:"integrate-nico-stratum-sim"`
+	IntegrateNicoStratumSim        *integrate_nico_stratum_sim.Result        `yaml:"integrate-nico-stratum-sim"`
 }
 
 var (

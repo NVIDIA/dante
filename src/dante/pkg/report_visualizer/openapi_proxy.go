@@ -65,6 +65,9 @@ func normalizeHTTPProxyConfig(conf tasks.VisualizerHTTPProxyConfig, defaultPath 
 	if conf.LocalPort == 0 {
 		conf.LocalPort = defaultPort
 	}
+	if conf.RemotePort == 0 {
+		conf.RemotePort = conf.LocalPort
+	}
 	return conf
 }
 

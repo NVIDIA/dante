@@ -298,7 +298,10 @@ for _ in $(seq 1 30); do
     printf 'DANTE_NICO_ENDPOINT_FORWARD_STOPPED=%%s\n' "${name}"
     exit 0
   fi
-  if curl --silent --show-error --max-time 2 --fail --output /dev/null "http://127.0.0.1:${local_port}${health_path}"; then
+  # These browser services do not share a health route. Any HTTP response,
+  # including a root-path 404, proves that the Service accepted the forwarded
+  # connection; curl still fails for connection and transport errors.
+  if curl --silent --show-error --max-time 2 --output /dev/null "http://127.0.0.1:${local_port}${health_path}"; then
     ready=true
     break
   fi

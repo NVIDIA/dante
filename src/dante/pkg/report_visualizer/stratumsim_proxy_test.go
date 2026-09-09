@@ -40,6 +40,9 @@ func TestStratumSIMProxyPreservesAPIPathsAndRewritesSwaggerAssets(t *testing.T) 
 		case "/docs/":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write([]byte(`<link href="/docs/style.css"><script src="/docs/app.js"></script><script>url: '/api-docs/openapi.json'; oauth2RedirectUrl: window.location.origin + '/docs/oauth2-redirect'</script>`))
+		case "/docs/swagger-initializer.js":
+			w.Header().Set("Content-Type", "application/javascript")
+			_, _ = w.Write([]byte(`SwaggerUIBundle({"url": "/api-docs/openapi.json"})`))
 		default:
 			http.NotFound(w, req)
 		}
@@ -65,6 +68,11 @@ func TestStratumSIMProxyPreservesAPIPathsAndRewritesSwaggerAssets(t *testing.T) 
 	assert.Assert(t, strings.Contains(docs.Body.String(), `src="/proxy/stratumsim/docs/app.js"`))
 	assert.Assert(t, strings.Contains(docs.Body.String(), `url: '/proxy/stratumsim/api-docs/openapi.json'`))
 	assert.Assert(t, strings.Contains(docs.Body.String(), `window.location.origin + '/proxy/stratumsim/docs/oauth2-redirect'`))
+
+	initializer := httptest.NewRecorder()
+	handler.ServeHTTP(initializer, httptest.NewRequest(http.MethodGet, "/proxy/stratumsim/docs/swagger-initializer.js", nil))
+	assert.Equal(t, initializer.Code, http.StatusOK)
+	assert.Assert(t, strings.Contains(initializer.Body.String(), `"url": "/proxy/stratumsim/api-docs/openapi.json"`))
 }
 
 func TestVisualizerRejectsDuplicateEnabledHTTPProxyPorts(t *testing.T) {

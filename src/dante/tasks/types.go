@@ -251,10 +251,11 @@ type VisualizerHermesProxyConfig struct {
 }
 
 type VisualizerHTTPProxyConfig struct {
-	Enabled   *bool  `yaml:"enabled" default:"false" helptext:"If true, serve this endpoint through the Visualizer reverse proxy"`
-	Path      string `yaml:"path" helptext:"Browser-facing Visualizer path used for the endpoint proxy"`
-	LocalHost string `yaml:"local_host" default:"127.0.0.1" helptext:"DANTE-private host where the endpoint SSH forward listens"`
-	LocalPort int    `yaml:"local_port" helptext:"DANTE-private port where the endpoint SSH forward listens"`
+	Enabled    *bool  `yaml:"enabled" default:"false" helptext:"If true, serve this endpoint through the Visualizer reverse proxy"`
+	Path       string `yaml:"path" helptext:"Browser-facing Visualizer path used for the endpoint proxy"`
+	LocalHost  string `yaml:"local_host" default:"127.0.0.1" helptext:"DANTE-private host where the endpoint SSH forward listens"`
+	LocalPort  int    `yaml:"local_port" helptext:"DANTE-private port where the endpoint SSH forward listens"`
+	RemotePort int    `yaml:"remote_port,omitempty" helptext:"Optional managed-host loopback port used as the SSH-forward target; defaults to local_port"`
 }
 
 type VisualizerNICoUIConfig struct {

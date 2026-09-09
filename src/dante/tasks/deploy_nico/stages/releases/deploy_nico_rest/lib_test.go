@@ -12,11 +12,11 @@ import (
 
 func TestNICoLocalForwardRequestUsesConfiguredPorts(t *testing.T) {
 	req := nicoLocalForwardRequest(tasks.VisualizerHTTPProxyConfig{
-		LocalHost: "127.0.0.1", LocalPort: 18388,
+		LocalHost: "127.0.0.1", LocalPort: 18388, RemotePort: 28388,
 	})
 
 	assert.Equal(t, req.LocalHost, "127.0.0.1")
 	assert.Equal(t, req.LocalPort, 18388)
 	assert.Equal(t, req.RemoteHost, "127.0.0.1")
-	assert.Equal(t, req.RemotePort, 18388)
+	assert.Equal(t, req.RemotePort, 28388)
 }

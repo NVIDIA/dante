@@ -23,7 +23,8 @@ func registerStratumSIMProxyHandler(m *http.ServeMux, conf tasks.VisualizerHTTPP
 
 func rewriteStratumSIMResponse(resp *http.Response, proxyPath string) error {
 	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
-	if !strings.Contains(contentType, "text/html") {
+	if !strings.Contains(contentType, "text/html") &&
+		!strings.Contains(contentType, "javascript") {
 		return nil
 	}
 	originalBody := resp.Body
@@ -52,6 +53,8 @@ func rewriteStratumSIMResponse(resp *http.Response, proxyPath string) error {
 		{`url: '/`, `url: '` + prefix + `/`},
 		{`url:"/`, `url:"` + prefix + `/`},
 		{`url:'/`, `url:'` + prefix + `/`},
+		{`"url": "/`, `"url": "` + prefix + `/`},
+		{`'url': '/`, `'url': '` + prefix + `/`},
 		{`window.location.origin + "/`, `window.location.origin + "` + prefix + `/`},
 		{`window.location.origin + '/`, `window.location.origin + '` + prefix + `/`},
 	}

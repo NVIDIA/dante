@@ -152,9 +152,12 @@ func (c *LifecycleHTTPClient) ValidateLifecycle(ctx context.Context, req Lifecyc
 	if err != nil {
 		return finishLifecycle(result, err)
 	}
-	machineID, err := firstResourceID(machines, "machine")
-	if err != nil {
-		return failLastOperation(result, err.Error())
+	machineID := strings.TrimSpace(req.ExpectedMachineID)
+	if machineID == "" {
+		machineID, err = firstResourceID(machines, "machine")
+		if err != nil {
+			return failLastOperation(result, err.Error())
+		}
 	}
 	op, err = c.readDetail(ctx, req, token, "verify-machine-detail", apiRoot+"/machine/"+url.PathEscape(machineID), evidenceRoot+"/machine/{id}", "machine", machineID)
 	result.Operations = append(result.Operations, op)

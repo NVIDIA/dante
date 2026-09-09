@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -186,6 +187,9 @@ func (s *MachineFlowSession) EnsureExpectedMachine(ctx context.Context, spec Exp
 	if spec.Description != "" {
 		desired["description"] = spec.Description
 	}
+	if spec.BMCIPAddress != "" {
+		desired["bmcIpAddress"] = spec.BMCIPAddress
+	}
 	if spec.HostLifecycleProfile != nil {
 		desired["hostLifecycleProfile"] = spec.HostLifecycleProfile
 	}
@@ -260,6 +264,21 @@ func (s *MachineFlowSession) GetMachine(ctx context.Context, id string) (Machine
 	op, err := s.doJSON(ctx, "observe-machine", http.MethodGet, "/machine/"+url.PathEscape(id)+"?includeMetadata=true", "/v2/org/{org}/nico/machine/{id}?includeMetadata=true", nil, []int{http.StatusOK}, &result)
 	op.ResourceType, op.ResourceID = "machine", id
 	return result, op, err
+}
+
+// DeleteMachine requests deletion of one explicitly identified Machine through
+// NICo REST. The asynchronous deletion remains owned by NICo Core.
+func (s *MachineFlowSession) DeleteMachine(ctx context.Context, id string) (LifecycleOperationResult, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return LifecycleOperationResult{}, fmt.Errorf("delete Machine requires an id")
+	}
+	if s.dryRun {
+		return dryRunMachineFlowOperation("delete-machine", http.MethodDelete, "/v2/org/{org}/nico/machine/{id}", "machine", id), nil
+	}
+	op, err := s.doJSON(ctx, "delete-machine", http.MethodDelete, "/machine/"+url.PathEscape(id), "/v2/org/{org}/nico/machine/{id}", nil, []int{http.StatusAccepted, http.StatusNotFound}, nil)
+	op.ResourceType, op.ResourceID = "machine", id
+	return op, err
 }
 
 // ListMachines performs one live Machine collection observation with hardware
@@ -411,9 +430,22 @@ func (s *MachineFlowSession) doJSON(ctx context.Context, name, method, requestPa
 	defer response.Body.Close()
 	op.StatusCode = response.StatusCode
 	if !slices.Contains(expectedStatuses, response.StatusCode) {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, lifecycleResponseLimit))
+		responseBody, _ := io.ReadAll(io.LimitReader(response.Body, lifecycleResponseLimit))
 		retryable := method == http.MethodGet && (response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500)
-		apiErr := &MachineFlowAPIError{StatusCode: response.StatusCode, Retryable: retryable, message: fmt.Sprintf("NICo machine-flow API %s returned HTTP %d", method, response.StatusCode)}
+		message := fmt.Sprintf("NICo machine-flow API %s returned HTTP %d", method, response.StatusCode)
+		var apiResponse struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(responseBody, &apiResponse) == nil {
+			detail := strings.TrimSpace(apiResponse.Message)
+			if len(detail) > 512 {
+				detail = detail[:512]
+			}
+			if detail != "" {
+				message += ": " + detail
+			}
+		}
+		apiErr := &MachineFlowAPIError{StatusCode: response.StatusCode, Retryable: retryable, message: message}
 		op.Message = apiErr.Error()
 		return op, apiErr
 	}
@@ -443,7 +475,10 @@ func validateMachineFlowOpenAPIContract(req LifecycleRequest) (LifecycleOperatio
 			{http.MethodGet, "/v2/org/{org}/nico/expected-machine"},
 			{http.MethodPost, "/v2/org/{org}/nico/expected-machine"},
 			{http.MethodGet, "/v2/org/{org}/nico/expected-machine/{expectedMachineId}"},
+			{http.MethodPatch, "/v2/org/{org}/nico/expected-machine/{expectedMachineId}"},
 			{http.MethodDelete, "/v2/org/{org}/nico/expected-machine/{expectedMachineId}"},
+			{http.MethodGet, "/v2/org/{org}/nico/site-explorer/endpoint"},
+			{http.MethodPost, "/v2/org/{org}/nico/site-explorer/endpoint/action"},
 			{http.MethodGet, "/v2/org/{org}/nico/machine"},
 			{http.MethodGet, "/v2/org/{org}/nico/machine/{machineId}"},
 			{http.MethodPatch, "/v2/org/{org}/nico/machine/{machineId}/power"},
@@ -511,6 +546,7 @@ func validateMachineFlowOpenAPIOperations(
 		op.Message = err.Error()
 		return op, fmt.Errorf("decode deployed NICo OpenAPI specification: %w", err)
 	}
+
 	available := make(map[string]map[string]bool)
 	// Different OpenAPI versions name path parameters differently. Compare only
 	// their canonical paths.
@@ -549,15 +585,19 @@ func validateMachineFlowOpenAPIOperations(
 func normalizeExpectedMachineSpec(spec *ExpectedMachineSpec) error {
 	spec.Name, spec.SiteID = strings.TrimSpace(spec.Name), strings.TrimSpace(spec.SiteID)
 	spec.BMCMACAddress = strings.ToLower(strings.TrimSpace(spec.BMCMACAddress))
+	spec.BMCIPAddress = strings.TrimSpace(spec.BMCIPAddress)
 	spec.ChassisSerialNumber = strings.TrimSpace(spec.ChassisSerialNumber)
-	if spec.Name == "" || spec.SiteID == "" || spec.BMCMACAddress == "" || spec.ChassisSerialNumber == "" || len(spec.FallbackDPUSerialNumbers) == 0 {
-		return fmt.Errorf("expected Machine requires name, site ID, BMC MAC, chassis serial, and at least one fallback DPU serial")
+	if spec.Name == "" || spec.SiteID == "" || spec.BMCMACAddress == "" || spec.ChassisSerialNumber == "" {
+		return fmt.Errorf("Expected Machine requires name, site ID, BMC MAC, and chassis serial")
+	}
+	if spec.BMCIPAddress != "" && net.ParseIP(spec.BMCIPAddress) == nil {
+		return fmt.Errorf("Expected Machine BMC IP address must be valid")
 	}
 	return nil
 }
 
 func expectedMachineFromSpec(id, machineID string, spec ExpectedMachineSpec) ExpectedMachine {
-	return ExpectedMachine{ID: id, Name: spec.Name, SiteID: spec.SiteID, BMCMACAddress: spec.BMCMACAddress, ChassisSerialNumber: spec.ChassisSerialNumber, FallbackDPUSerialNumbers: append([]string(nil), spec.FallbackDPUSerialNumbers...), MachineID: machineID, Labels: spec.Labels, DPFEnabled: spec.IsDPFEnabled}
+	return ExpectedMachine{ID: id, Name: spec.Name, SiteID: spec.SiteID, BMCMACAddress: spec.BMCMACAddress, BMCIPAddress: spec.BMCIPAddress, ChassisSerialNumber: spec.ChassisSerialNumber, FallbackDPUSerialNumbers: append([]string(nil), spec.FallbackDPUSerialNumbers...), MachineID: machineID, Labels: spec.Labels, DPFEnabled: spec.IsDPFEnabled, HostLifecycleProfile: spec.HostLifecycleProfile}
 }
 
 // dryRunMachineFlowOperation records a successful simulated HTTP operation.
