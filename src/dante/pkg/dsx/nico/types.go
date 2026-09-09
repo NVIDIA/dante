@@ -462,8 +462,6 @@ type ExpectedMachineSpec struct {
 	ChassisSerialNumber      string            `json:"chassisSerialNumber"`
 	FallbackDPUSerialNumbers []string          `json:"fallbackDPUSerialNumbers"`
 	Description              string            `json:"description,omitempty"`
-	IsDPFEnabled             bool              `json:"isDpfEnabled"`
-	HostLifecycleProfile     map[string]any    `json:"hostLifecycleProfile,omitempty"`
 	Labels                   map[string]string `json:"labels,omitempty"`
 }
 

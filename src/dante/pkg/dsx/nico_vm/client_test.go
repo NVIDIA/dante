@@ -313,7 +313,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if cleanupIndex, buildIndex := strings.Index(contents["examples/nico-local/run.sh"], deployCleanup), strings.Index(contents["examples/nico-local/run.sh"], armBuild); cleanupIndex < 0 || buildIndex < 0 || cleanupIndex > buildIndex {
 		t.Error("deploy asset does not stop prior workspace-owned DPU builds before starting expensive image work")
 	}
-	for _, requiredContract := range []string{"calculate_dpu_input_digest", "dpu-os-input.sha256", "dpu_image_exists", "can_bootstrap_dpu_cache_stamp", "materialize_cached_dpu_pxe_input", "cp --reflink=auto", "--exclude=output", "Reusing NICo DPU image for input digest", `printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"`} {
+	for _, requiredContract := range []string{"calculate_dpu_input_digest", "dpu-os-input.sha256", "dpu_image_exists", "can_bootstrap_dpu_cache_stamp", "materialize_cached_dpu_pxe_input", "cp --reflink=auto", "--exclude=output", "Reusing NICo DPU image for input digest", "build --no-cache -t nico-local/dpu-os", `printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"`} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
 			t.Errorf("deploy asset is missing content-scoped DPU image cache contract %q", requiredContract)
 		}
@@ -417,6 +417,11 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if !strings.Contains(contents["examples/nico-local/node-arm64/Image.pkr.hcl"], `vm_memory_mib = "16384"`) {
 		t.Error("ARM64 PXE host does not reserve enough memory to unpack Scout")
 	}
+	for recipe, architecture := range map[string]string{"bmc": "x86_64", "node": "x86_64", "node-arm64": "aarch64", "dpu": "aarch64", "dpu-target": "aarch64"} {
+		if !strings.Contains(contents["examples/nico-local/"+recipe+"/Image.pkr.hcl"], `vm_arch       = "`+architecture+`"`) {
+			t.Errorf("%s recipe is missing vmctl architecture metadata", recipe)
+		}
+	}
 	for _, requiredContract := range []string{
 		"ubuntu-24.04-server-cloudimg-arm64.img",
 		`qemu_binary          = "qemu-system-aarch64"`,
@@ -424,6 +429,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		`source      = "../node/first-boot.sh"`,
 		`vm_arch       = "aarch64"`,
 		`vm_ssh_user   = "vm"`,
+		`WantedBy=cloud-init.target`,
+		`sudo systemctl enable vm-first-boot.service`,
 	} {
 		if !strings.Contains(contents["examples/nico-local/node-arm64/Image.pkr.hcl"], requiredContract) {
 			t.Errorf("ARM64 PXE host is missing bootable disk contract %q", requiredContract)

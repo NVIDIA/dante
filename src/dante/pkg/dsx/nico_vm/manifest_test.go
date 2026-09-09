@@ -15,6 +15,53 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func TestVerifyVPCRejectsUnavailableEndpoint(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		t.Run(strconv.FormatBool(broken), func(t *testing.T) {
+			dir := t.TempDir()
+			script, err := managedHostAssets.ReadFile("assets/nico-local/verify-vpc.sh")
+			if err != nil {
+				t.Fatal(err)
+			}
+			scriptPath := filepath.Join(dir, "verify-vpc.sh")
+			if err := os.WriteFile(scriptPath, script, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			fakeVM := `#!/bin/sh
+shift 3
+machine=$1
+export VM_TEST_MACHINE=$machine
+shift 2
+case "$machine" in
+  nico-local-dpu-1|nico-local-dpu-2) [ "$1" != sh ] || echo 60005; exit 0 ;;
+  nico-local-dpu-3) [ "$1" != sh ] || echo 60006; exit 0 ;;
+  nico-local-host-3) [ "$BROKEN_ENDPOINT" != true ] || exit 255 ;;
+esac
+exec "$@"
+`
+			fakePing := `#!/bin/sh
+for arg do destination=$arg; done
+case "$destination" in
+  10.123.0.12) exit 0 ;;
+  10.123.0.13) [ "$VM_TEST_MACHINE" = nico-local-host-3 ]; exit $? ;;
+  *) exit 1 ;;
+esac
+`
+			for name, content := range map[string]string{"vm": fakeVM, "ping": fakePing} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			command := exec.Command("sh", scriptPath)
+			command.Env = append(os.Environ(), "VM_BIN="+filepath.Join(dir, "vm"), "PATH="+dir+":"+os.Getenv("PATH"), "NICO_LOCAL_VPC_WAIT_SECONDS=0", "BROKEN_ENDPOINT="+strconv.FormatBool(broken))
+			output, err := command.CombinedOutput()
+			if (err != nil) != broken {
+				t.Fatalf("broken endpoint %t: error %v, output %s", broken, err, output)
+			}
+		})
+	}
+}
+
 func TestRenderStackManifestScalesAndPartitionsManagedHosts(t *testing.T) {
 	exampleDirectory := "/home/devtech1/nico/vm/assets/test/examples/nico-local"
 	content, err := renderStackManifest(5, 2, exampleDirectory, "amd64")
