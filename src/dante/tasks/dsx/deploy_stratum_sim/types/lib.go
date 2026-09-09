@@ -11,6 +11,11 @@ type Config struct {
 	APIHost            string `yaml:"api_host" default:"0.0.0.0" helptext:"Address StratumSIM binds inside its pod"`
 	APIPort            int    `yaml:"api_port" default:"8088" helptext:"StratumSIM control API service port"`
 	WebTransportPort   int    `yaml:"webtransport_port" default:"8089" helptext:"StratumSIM WebTransport UDP service port"`
+	RedfishEnabled     *bool  `yaml:"redfish_enabled" default:"true" helptext:"Load and start the DANTE-owned DGX H100 Redfish fixture for NICo"`
+	RedfishPort        int    `yaml:"redfish_port" default:"10000" helptext:"In-cluster HTTPS port for the NICo-facing StratumSIM Redfish listener"`
+	RedfishProxyImage  string `yaml:"redfish_proxy_image" helptext:"Immutable NICo runtime image containing nginx and openssl, used to normalize Redfish collection trailing slashes for NICo"`
+	RedfishLabel       string `yaml:"redfish_label" default:"nico-dgx-h100" helptext:"Stable simulator label used for NICo identity observation"`
+	RedfishType        string `yaml:"redfish_type" default:"dgx-h100" helptext:"StratumSIM equipment type used for the NICo Redfish fixture"`
 	DatabaseMode       string `yaml:"database_mode" default:"memory" helptext:"Single-instance StratumSIM database mode"`
 	RunAsUser          int64  `yaml:"run_as_user" default:"10001" helptext:"Non-root UID used by the StratumSIM container"`
 	RegistryInsecure   *bool  `yaml:"registry_insecure" default:"true" helptext:"Use HTTP for the target Spark registry manifest preflight"`
@@ -24,6 +29,9 @@ type Result struct {
 	Service           string `yaml:"service"`
 	Image             string `yaml:"image"`
 	InClusterEndpoint string `yaml:"in_cluster_endpoint"`
+	RedfishEndpoint   string `yaml:"redfish_endpoint"`
+	RedfishLabel      string `yaml:"redfish_label"`
 	PrivateEndpoint   string `yaml:"private_endpoint"`
+	RemoteForwardPort int    `yaml:"remote_forward_port"`
 	URL               string `yaml:"url"`
 }

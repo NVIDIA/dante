@@ -7,9 +7,11 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"regexp"
 	"strconv"
 	"strings"
@@ -39,6 +41,7 @@ const (
 	defaultVaultPod                    = "vault-0"
 	defaultVaultTokenSecret            = "nico-vault-token"
 	defaultVaultPKIMount               = "nicoca"
+	defaultVaultKVMount                = "secrets"
 	defaultVaultClientRole             = "nico-cli-client"
 	defaultForgeService                = "nico-api"
 	defaultForgeServicePort            = 1079
@@ -51,10 +54,21 @@ const (
 	forgeGetExpectedMachineLinksMethod = protoreflect.Name("GetAllExpectedMachinesLinked")
 	forgeIdentifyMACMethod             = protoreflect.Name("IdentifyMac")
 	forgeSetMachineBootOverrideMethod  = protoreflect.Name("SetMachineBootOverride")
+	forgeFindMachinesByIDsMethod       = protoreflect.Name("FindMachinesByIds")
+	forgeAddExpectedMachineMethod      = protoreflect.Name("AddExpectedMachine")
+	forgeUpdateExpectedMachineMethod   = protoreflect.Name("UpdateExpectedMachine")
+	forgeDeleteExpectedMachineMethod   = protoreflect.Name("DeleteExpectedMachine")
+	forgeAdminForceDeleteMachineMethod = protoreflect.Name("AdminForceDeleteMachine")
+	forgeClearSiteExplorationMethod    = protoreflect.Name("ClearSiteExplorationError")
+	forgeLockdownMethod                = protoreflect.Name("Lockdown")
 	rootBMCByMACCredentialType         = protoreflect.Name("RootBmcByMacAddress")
 	createMachinesConfigSetting        = protoreflect.Name("CREATE_MACHINES")
+	bmcProxyConfigSetting              = protoreflect.Name("BMC_PROXY")
+	noDPUMode                          = protoreflect.Name("NO_DPU")
+	fixedBMCIPAllocation               = protoreflect.Name("BMC_IP_ALLOCATION_TYPE_FIXED")
 	dpuAgentDiscoveryReporter          = protoreflect.Name("MACHINE_DISCOVERY_REPORTER_DPU_AGENT")
 	aarch64MachineArchitecture         = protoreflect.Name("AARCH64")
+	forgeEnableLockdownAction          = protoreflect.Name("ENABLE")
 )
 
 var (
@@ -70,6 +84,111 @@ type vaultIssueResponse struct {
 		IssuingCA    string `json:"issuing_ca"`
 		SerialNumber string `json:"serial_number"`
 	} `json:"data"`
+}
+
+// DeleteForgeExpectedMachine removes one exactly identified Core Expected
+// Machine. It is used only to migrate a legacy DANTE registration that was
+// created directly through Forge before REST owned the onboarding workflow.
+func (c Client) DeleteForgeExpectedMachine(ctx context.Context, certificate *ClientCertificate, expectedMachineID string) error {
+	expectedMachineID = strings.TrimSpace(expectedMachineID)
+	if certificate == nil {
+		return errors.New("NICo client certificate is required")
+	}
+	if _, err := uuid.Parse(expectedMachineID); err != nil {
+		return errors.New("NICo Expected Machine id must be a UUID")
+	}
+	target, err := normalizeForgeAdminTarget("", "", 0, "")
+	if err != nil {
+		return err
+	}
+	if certificate.dryRun || dante_exec.DefaultExecMode == "dry-run" {
+		return dante_exec.RecordActionEvent("nico forge delete legacy StratumSIM Expected Machine", map[string]any{"expected_machine_id": expectedMachineID})
+	}
+	return c.withForgeAdmin(ctx, certificate, target, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
+		values := map[protoreflect.Name]any{"id": map[protoreflect.Name]any{"value": expectedMachineID}}
+		if err := invokeDynamicUnary(callCtx, connection, service, forgeDeleteExpectedMachineMethod, values); err != nil {
+			return fmt.Errorf("delete legacy NICo StratumSIM Expected Machine: Forge RPC returned %s: %w", status.Code(err), err)
+		}
+		return nil
+	})
+}
+
+// ReconcileSiteExplorerCredentials writes the site-wide BMC rotation target
+// and non-empty UEFI defaults that Site Explorer validates before every run.
+// Credential payloads are streamed through SSH and kubectl stdin and are never
+// placed in a command argument, task log, or task result.
+func (c Client) ReconcileSiteExplorerCredentials(req SiteExplorerCredentialsRequest) error {
+	req, err := normalizeSiteExplorerCredentialsRequest(req)
+	if err != nil {
+		return err
+	}
+	if dante_exec.DefaultExecMode == "dry-run" {
+		return dante_exec.RecordActionEvent("nico reconcile Site Explorer credentials", map[string]any{
+			"paths": []string{
+				"machines/bmc/site/root",
+				"machines/all_dpus/site_default/uefi-metadata-items/auth",
+				"machines/all_hosts/site_default/uefi-metadata-items/auth",
+			},
+		})
+	}
+	if !c.remote {
+		return errors.New("NICo Site Explorer credential reconciliation requires a remote client")
+	}
+	payload := func(username, password string) (string, error) {
+		encoded, err := json.Marshal(map[string]any{"UsernamePassword": map[string]string{
+			"username": username, "password": password,
+		}})
+		if err != nil {
+			return "", err
+		}
+		return base64.StdEncoding.EncodeToString(encoded), nil
+	}
+	siteRoot, err := payload(req.SiteRootUsername, req.SiteRootPassword)
+	if err != nil {
+		return fmt.Errorf("encode NICo site-root credential: %w", err)
+	}
+	dpuUEFI, err := payload(req.UEFIUsername, req.DPUUEFIPassword)
+	if err != nil {
+		return fmt.Errorf("encode NICo DPU UEFI credential: %w", err)
+	}
+	hostUEFI, err := payload(req.UEFIUsername, req.HostUEFIPassword)
+	if err != nil {
+		return fmt.Errorf("encode NICo host UEFI credential: %w", err)
+	}
+	script := c.withRemoteKubeconfig(fmt.Sprintf(`
+token_data="$(KUBE_FEATURE_WatchListClient=false kubectl get secret %s -n %s -o jsonpath='{.data.token}')"
+[ -n "${token_data}" ] || { echo 'NICo Vault token is empty' >&2; exit 1; }
+vault_token="$(printf '%%s' "${token_data}" | base64 -d)"
+{
+  printf '%%s\n' "${vault_token}"
+  printf '%%s\n' "${DANTE_NICO_SITE_ROOT_B64}"
+  printf '%%s\n' "${DANTE_NICO_DPU_UEFI_B64}"
+  printf '%%s\n' "${DANTE_NICO_HOST_UEFI_B64}"
+} | KUBE_FEATURE_WatchListClient=false kubectl exec -i -n %s %s -c vault -- sh -eu -c '
+  IFS= read -r VAULT_TOKEN
+  IFS= read -r site_root
+  IFS= read -r dpu_uefi
+  IFS= read -r host_uefi
+  VAULT_ADDR=https://127.0.0.1:8200
+  VAULT_SKIP_VERIFY=true
+  export VAULT_TOKEN VAULT_ADDR VAULT_SKIP_VERIFY
+  put_credential() {
+    printf "%%s" "$1" | base64 -d | vault kv put "$2/$3" - >/dev/null
+  }
+  put_credential "${site_root}" "$1" machines/bmc/site/root
+  put_credential "${dpu_uefi}" "$1" machines/all_dpus/site_default/uefi-metadata-items/auth
+  put_credential "${host_uefi}" "$1" machines/all_hosts/site_default/uefi-metadata-items/auth
+' sh %s
+`, shellQuote(req.TokenSecretName), shellQuote(req.TokenSecretNamespace),
+		shellQuote(req.VaultNamespace), shellQuote(req.VaultPod), shellQuote(req.KVMount)))
+	if _, err := c.remoteScriptCapture(script, map[string]string{
+		"DANTE_NICO_SITE_ROOT_B64": siteRoot,
+		"DANTE_NICO_DPU_UEFI_B64":  dpuUEFI,
+		"DANTE_NICO_HOST_UEFI_B64": hostUEFI,
+	}); err != nil {
+		return fmt.Errorf("reconcile NICo Site Explorer credentials: %w", err)
+	}
+	return nil
 }
 
 // CreateClientCertificate issues a short-lived, client-only identity from the
@@ -251,6 +370,268 @@ func (c Client) SetSiteExplorerMachineCreation(ctx context.Context, certificate 
 // replay mutations, whose outcome may be unknown after a transport failure.
 func IsRetryableForgeReadError(err error) bool {
 	return errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded || status.Code(err) == codes.Unavailable
+}
+
+// SetSiteExplorerBMCProxy points NICo's live Redfish client at a simulator
+// proxy. The target is supplied by workspace configuration and never inferred
+// from an unrelated task result.
+func (c Client) SetSiteExplorerBMCProxy(ctx context.Context, certificate *ClientCertificate, target string) error {
+	target = strings.TrimSpace(target)
+	if certificate == nil {
+		return errors.New("NICo client certificate is required")
+	}
+	if target == "" || strings.ContainsAny(target, " \t\r\n/;") {
+		return errors.New("NICo Site Explorer BMC proxy must be a host:port value")
+	}
+	if certificate.dryRun || dante_exec.DefaultExecMode == "dry-run" {
+		return dante_exec.RecordActionEvent("nico set Site Explorer BMC proxy", map[string]any{"target": target})
+	}
+	targetConfig, err := normalizeForgeAdminTarget("", "", 0, "")
+	if err != nil {
+		return err
+	}
+	return c.withForgeAdmin(ctx, certificate, targetConfig, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
+		values := map[protoreflect.Name]any{
+			"setting": bmcProxyConfigSetting,
+			"value":   target,
+			"expiry":  "60h",
+		}
+		if err := invokeDynamicUnary(callCtx, connection, service, forgeSetDynamicConfigMethod, values); err != nil {
+			return fmt.Errorf("set NICo Site Explorer BMC proxy: Forge RPC returned %s: %w", status.Code(err), err)
+		}
+		return nil
+	})
+}
+
+// ClearSiteExplorerError resets a failed preingestion state for one BMC after
+// its simulator compatibility or credentials have been reconciled.
+func (c Client) ClearSiteExplorerError(ctx context.Context, certificate *ClientCertificate, ipAddress string) error {
+	ipAddress = strings.TrimSpace(ipAddress)
+	if certificate == nil {
+		return errors.New("NICo client certificate is required")
+	}
+	if net.ParseIP(ipAddress) == nil {
+		return errors.New("NICo Site Explorer error reset requires a valid BMC IP address")
+	}
+	if certificate.dryRun || dante_exec.DefaultExecMode == "dry-run" {
+		return dante_exec.RecordActionEvent("nico clear Site Explorer error", map[string]any{"ip_address": ipAddress})
+	}
+	target, err := normalizeForgeAdminTarget("", "", 0, "")
+	if err != nil {
+		return err
+	}
+	return c.withForgeAdmin(ctx, certificate, target, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
+		if err := invokeDynamicUnary(callCtx, connection, service, forgeClearSiteExplorationMethod, map[protoreflect.Name]any{"ip_address": ipAddress}); err != nil {
+			return fmt.Errorf("clear NICo Site Explorer error for %s: Forge RPC returned %s: %w", ipAddress, status.Code(err), err)
+		}
+		return nil
+	})
+}
+
+// EnableSiteExplorerEndpointLockdown asks NICo Forge to bring one discovered
+// BMC into the setup state required before Site Explorer will link a Machine.
+// The operation is performed through NICo; DANTE does not mutate simulator
+// state or NICo persistence directly.
+func (c Client) EnableSiteExplorerEndpointLockdown(ctx context.Context, certificate *ClientCertificate, ipAddress string) error {
+	ipAddress = strings.TrimSpace(ipAddress)
+	if certificate == nil {
+		return errors.New("NICo client certificate is required")
+	}
+	if net.ParseIP(ipAddress) == nil {
+		return errors.New("NICo Site Explorer lockdown requires a valid BMC IP address")
+	}
+	if certificate.dryRun || dante_exec.DefaultExecMode == "dry-run" {
+		return dante_exec.RecordActionEvent("nico enable Site Explorer endpoint lockdown", map[string]any{"ip_address": ipAddress})
+	}
+	target, err := normalizeForgeAdminTarget("", "", 0, "")
+	if err != nil {
+		return err
+	}
+	return c.withForgeAdmin(ctx, certificate, target, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
+		values := map[protoreflect.Name]any{
+			"bmc_endpoint_request": map[protoreflect.Name]any{"ip_address": ipAddress},
+			"action":               forgeEnableLockdownAction,
+		}
+		if err := invokeDynamicUnary(callCtx, connection, service, forgeLockdownMethod, values); err != nil {
+			return fmt.Errorf("enable NICo Site Explorer lockdown for %s: Forge RPC returned %s: %w", ipAddress, status.Code(err), err)
+		}
+		return nil
+	})
+}
+
+// EnsureForgeExpectedMachine reconciles an exact Core identity or creates a
+// static BMC-backed Expected Machine. It returns only secret-free linkage metadata.
+func (c Client) EnsureForgeExpectedMachine(ctx context.Context, certificate *ClientCertificate, req ForgeExpectedMachineRequest) (ExpectedMachineLinkIdentity, bool, error) {
+	req.BMCMACAddress = strings.ToLower(strings.TrimSpace(req.BMCMACAddress))
+	req.BMCIPAddress = strings.TrimSpace(req.BMCIPAddress)
+	req.BMCUsername = strings.TrimSpace(req.BMCUsername)
+	req.ChassisSerialNumber = strings.TrimSpace(req.ChassisSerialNumber)
+	if certificate == nil {
+		return ExpectedMachineLinkIdentity{}, false, errors.New("NICo client certificate is required")
+	}
+	if !macAddressPattern.MatchString(req.BMCMACAddress) || net.ParseIP(req.BMCIPAddress) == nil || req.BMCUsername == "" || req.BMCPassword == "" || req.ChassisSerialNumber == "" {
+		return ExpectedMachineLinkIdentity{}, false, errors.New("NICo Expected Machine requires valid BMC MAC, IP, credentials, and chassis serial")
+	}
+	target, err := normalizeForgeAdminTarget(req.Namespace, req.ServiceName, req.ServicePort, req.ServerName)
+	if err != nil {
+		return ExpectedMachineLinkIdentity{}, false, err
+	}
+	if certificate.dryRun || dante_exec.DefaultExecMode == "dry-run" {
+		if err := dante_exec.RecordActionEvent("nico forge ensure StratumSIM Expected Machine", map[string]any{
+			"bmc_mac_address": req.BMCMACAddress, "bmc_ip_address": req.BMCIPAddress, "chassis_serial_number": req.ChassisSerialNumber,
+		}); err != nil {
+			return ExpectedMachineLinkIdentity{}, false, err
+		}
+		return ExpectedMachineLinkIdentity{ExpectedMachineID: "dry-run-stratumsim-expected", BMCMACAddress: req.BMCMACAddress, ChassisSerialNumber: req.ChassisSerialNumber}, true, nil
+	}
+	find := func() (ExpectedMachineLinkIdentity, bool, error) {
+		links, err := c.GetExpectedMachineLinks(ctx, certificate, ExpectedMachineLinksRequest{
+			Namespace: target.namespace, ServiceName: target.serviceName, ServicePort: target.servicePort, ServerName: target.serverName,
+		})
+		if err != nil {
+			return ExpectedMachineLinkIdentity{}, false, err
+		}
+		matches := make([]LinkedExpectedMachine, 0, 1)
+		for _, link := range links {
+			if strings.EqualFold(link.BMCMACAddress, req.BMCMACAddress) || link.ChassisSerialNumber == req.ChassisSerialNumber {
+				matches = append(matches, link)
+			}
+		}
+		if len(matches) > 1 {
+			return ExpectedMachineLinkIdentity{}, false, fmt.Errorf("StratumSIM identity matched %d NICo Expected Machines", len(matches))
+		}
+		if len(matches) == 0 {
+			return ExpectedMachineLinkIdentity{}, false, nil
+		}
+		match := matches[0]
+		if !strings.EqualFold(match.BMCMACAddress, req.BMCMACAddress) || match.ChassisSerialNumber != req.ChassisSerialNumber {
+			return ExpectedMachineLinkIdentity{}, false, errors.New("existing NICo Expected Machine does not exactly match the StratumSIM identity")
+		}
+		return ExpectedMachineLinkIdentity{ExpectedMachineID: match.ExpectedMachineID, BMCMACAddress: match.BMCMACAddress, ChassisSerialNumber: match.ChassisSerialNumber}, true, nil
+	}
+	if existing, found, err := find(); err != nil {
+		return ExpectedMachineLinkIdentity{}, false, err
+	} else if found {
+		err = c.withForgeAdmin(ctx, certificate, target, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
+			values := forgeExpectedMachineValues(req)
+			values["id"] = map[protoreflect.Name]any{"value": existing.ExpectedMachineID}
+			if err := invokeDynamicUnary(callCtx, connection, service, forgeUpdateExpectedMachineMethod, values); err != nil {
+				return fmt.Errorf("reconcile NICo StratumSIM Expected Machine: Forge RPC returned %s: %w", status.Code(err), err)
+			}
+			return nil
+		})
+		return existing, false, err
+	}
+	err = c.withForgeAdmin(ctx, certificate, target, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
+		values := forgeExpectedMachineValues(req)
+		if err := invokeDynamicUnary(callCtx, connection, service, forgeAddExpectedMachineMethod, values); err != nil {
+			return fmt.Errorf("create NICo StratumSIM Expected Machine: Forge RPC returned %s: %w", status.Code(err), err)
+		}
+		return nil
+	})
+	if err != nil {
+		return ExpectedMachineLinkIdentity{}, false, err
+	}
+	created, found, err := find()
+	if err != nil {
+		return ExpectedMachineLinkIdentity{}, false, err
+	}
+	if !found || created.ExpectedMachineID == "" {
+		return ExpectedMachineLinkIdentity{}, false, errors.New("created NICo StratumSIM Expected Machine was not observable through Forge")
+	}
+	return created, true, nil
+}
+
+func forgeExpectedMachineValues(req ForgeExpectedMachineRequest) map[protoreflect.Name]any {
+	return map[protoreflect.Name]any{
+		"bmc_mac_address":        req.BMCMACAddress,
+		"bmc_username":           req.BMCUsername,
+		"bmc_password":           req.BMCPassword,
+		"chassis_serial_number":  req.ChassisSerialNumber,
+		"dpf_enabled":            false,
+		"is_dpf_enabled":         false,
+		"bmc_ip_address":         req.BMCIPAddress,
+		"bmc_retain_credentials": true,
+		"dpu_mode":               noDPUMode,
+		"host_nics": []map[protoreflect.Name]any{{
+			"mac_address":   StratumSIMHostMACAddress,
+			"primary":       true,
+			"role":          protoreflect.Name("EXPECTED_INTERFACE_ROLE_HOST"),
+			"ip_allocation": protoreflect.Name("EXPECTED_INTERFACE_IP_ALLOCATION_DYNAMIC"),
+		}},
+		"replace_host_nics":      true,
+		"host_lifecycle_profile": map[protoreflect.Name]any{"disable_lockdown": false},
+		"bmc_ip_allocation":      fixedBMCIPAllocation,
+	}
+}
+
+// ForceDeleteForgeMachine removes one verified stale Machine collision through
+// NICo Core while preserving BMC interfaces, credentials, and suppressions.
+func (c Client) ForceDeleteForgeMachine(ctx context.Context, certificate *ClientCertificate, machineID string) error {
+	machineID = strings.TrimSpace(machineID)
+	if certificate == nil {
+		return errors.New("NICo client certificate is required")
+	}
+	if machineID == "" {
+		return errors.New("NICo Machine id is required")
+	}
+	if certificate.dryRun || dante_exec.DefaultExecMode == "dry-run" {
+		return dante_exec.RecordActionEvent("nico forge force-delete stale Machine collision", map[string]any{"machine_id": machineID})
+	}
+	target, err := normalizeForgeAdminTarget("", "", 0, "")
+	if err != nil {
+		return err
+	}
+	return c.withForgeAdmin(ctx, certificate, target, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
+		values := map[protoreflect.Name]any{
+			"host_query": machineID, "delete_interfaces": true,
+			"delete_bmc_interfaces": false, "delete_bmc_credentials": false,
+			"allow_delete_with_orphaned_dpf_crds": false,
+			"delete_bmc_suppressions":             false,
+			"delete_retained_boot_interfaces":     false,
+		}
+		if err := invokeDynamicUnary(callCtx, connection, service, forgeAdminForceDeleteMachineMethod, values); err != nil {
+			return fmt.Errorf("force-delete stale NICo Machine %s: Forge RPC returned %s: %w", machineID, status.Code(err), err)
+		}
+		return nil
+	})
+}
+
+// GetForgeMachineState returns the current Core lifecycle state for one exact
+// Machine. Predicted zero-DPU hosts are intentionally queried by ID because
+// they are omitted from Forge's default Machine collection.
+func (c Client) GetForgeMachineState(ctx context.Context, certificate *ClientCertificate, machineID string) (string, bool, error) {
+	machineID = strings.TrimSpace(machineID)
+	if certificate == nil {
+		return "", false, errors.New("NICo client certificate is required")
+	}
+	if machineID == "" {
+		return "", false, errors.New("NICo Machine id is required")
+	}
+	if certificate.dryRun || dante_exec.DefaultExecMode == "dry-run" {
+		if err := dante_exec.RecordActionEvent("nico forge observe Machine state", map[string]any{"machine_id": machineID}); err != nil {
+			return "", false, err
+		}
+		return "Ready", true, nil
+	}
+	target, err := normalizeForgeAdminTarget("", "", 0, "")
+	if err != nil {
+		return "", false, err
+	}
+	var state string
+	var found bool
+	err = c.withForgeAdmin(ctx, certificate, target, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
+		response, callErr := invokeDynamicUnaryResponse(callCtx, connection, service, forgeFindMachinesByIDsMethod, map[protoreflect.Name]any{
+			"machine_ids":     []map[protoreflect.Name]any{{"id": machineID}},
+			"include_history": false,
+		})
+		if callErr != nil {
+			return fmt.Errorf("observe NICo Machine %s: Forge RPC returned %s: %w", machineID, status.Code(callErr), callErr)
+		}
+		state, found, callErr = forgeMachineStateFromDynamic(response, machineID)
+		return callErr
+	})
+	return state, found, err
 }
 
 // GetExpectedMachineLinks performs one read-only observation of NICo Core's
@@ -644,6 +1025,41 @@ func normalizeClientCertificateRequest(req ClientCertificateRequest) (ClientCert
 	return req, nil
 }
 
+func normalizeSiteExplorerCredentialsRequest(req SiteExplorerCredentialsRequest) (SiteExplorerCredentialsRequest, error) {
+	if req.TokenSecretName = strings.TrimSpace(req.TokenSecretName); req.TokenSecretName == "" {
+		req.TokenSecretName = defaultVaultTokenSecret
+	}
+	if req.TokenSecretNamespace = strings.TrimSpace(req.TokenSecretNamespace); req.TokenSecretNamespace == "" {
+		req.TokenSecretNamespace = defaultNICoNamespace
+	}
+	if req.VaultNamespace = strings.TrimSpace(req.VaultNamespace); req.VaultNamespace == "" {
+		req.VaultNamespace = defaultVaultNamespace
+	}
+	if req.VaultPod = strings.TrimSpace(req.VaultPod); req.VaultPod == "" {
+		req.VaultPod = defaultVaultPod
+	}
+	if req.KVMount = strings.TrimSpace(req.KVMount); req.KVMount == "" {
+		req.KVMount = defaultVaultKVMount
+	}
+	for name, value := range map[string]string{
+		"token secret name": req.TokenSecretName, "token secret namespace": req.TokenSecretNamespace,
+		"Vault namespace": req.VaultNamespace, "Vault pod": req.VaultPod,
+	} {
+		if !kubernetesNamePattern.MatchString(value) {
+			return req, fmt.Errorf("invalid NICo Site Explorer credential %s", name)
+		}
+	}
+	if !vaultPathComponentPattern.MatchString(req.KVMount) {
+		return req, errors.New("invalid NICo Site Explorer credential Vault KV mount")
+	}
+	req.SiteRootUsername = strings.TrimSpace(req.SiteRootUsername)
+	req.UEFIUsername = strings.TrimSpace(req.UEFIUsername)
+	if req.SiteRootUsername == "" || req.SiteRootPassword == "" || req.UEFIUsername == "" || req.DPUUEFIPassword == "" || req.HostUEFIPassword == "" {
+		return req, errors.New("NICo Site Explorer credentials require non-empty usernames and passwords")
+	}
+	return req, nil
+}
+
 func normalizeForgeAdminRequest(req ForgeAdminRequest) (ForgeAdminRequest, error) {
 	target, err := normalizeForgeAdminTarget(req.Namespace, req.ServiceName, req.ServicePort, req.ServerName)
 	if err != nil {
@@ -753,6 +1169,10 @@ func (certificate *ClientCertificate) clear() {
 	certificate.privateKeyPEM = nil
 	certificate.issuingCAPEM = nil
 	certificate.serialNumber = ""
+	if certificate.stratumSIMHost != nil {
+		certificate.stratumSIMHost.certificate.clear()
+		certificate.stratumSIMHost = nil
+	}
 }
 
 func (c Client) resolveServiceClusterIP(namespace, service string) (string, error) {
@@ -988,6 +1408,29 @@ func linkedExpectedMachinesFromDynamic(message *dynamicpb.Message) ([]LinkedExpe
 		})
 	}
 	return links, nil
+}
+
+func forgeMachineStateFromDynamic(message *dynamicpb.Message, machineID string) (string, bool, error) {
+	field := message.Descriptor().Fields().ByName("machines")
+	if field == nil || !field.IsList() || field.Kind() != protoreflect.MessageKind {
+		return "", false, errors.New("Forge Machine response omitted machines")
+	}
+	list := message.Get(field).List()
+	if list.Len() == 0 {
+		return "", false, nil
+	}
+	if list.Len() != 1 {
+		return "", false, fmt.Errorf("Forge returned %d Machines for exact id %s", list.Len(), machineID)
+	}
+	machine := list.Get(0).Message()
+	observedID, err := dynamicOptionalNestedString(machine, "id", "id")
+	if err != nil {
+		return "", false, err
+	}
+	if observedID != machineID {
+		return "", false, fmt.Errorf("Forge returned Machine %s for exact id %s", observedID, machineID)
+	}
+	return dynamicOptionalString(machine, "state"), true, nil
 }
 
 func dynamicOptionalString(message protoreflect.Message, name protoreflect.Name) string {

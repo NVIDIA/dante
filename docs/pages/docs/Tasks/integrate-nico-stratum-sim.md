@@ -1,0 +1,237 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# integrate-nico-stratum-sim
+
+Connects NICo Site Explorer to the DANTE-owned StratumSIM DGX H100 Redfish
+listener. The task observes the simulator's BMC MAC and chassis serial through
+the private control-API tunnel, registers the corresponding credential through
+NICo Forge, and registers or updates the Expected Machine through Forge's
+supported APIs. DANTE waits for Site Agent to project that exact record through
+NICo REST; Site Explorer reads Redfish
+directly from the in-cluster Service, links the discovered Core Machine, and
+NICo projects that Machine through REST for the UI. The task waits for both the
+Core link and the exact REST Machine detail before succeeding. It never writes
+the StratumSIM Machine or Expected Machine directly into PostgreSQL.
+Expected Machine registration uses a deterministic 32-character-compatible
+alias because the deployed NICo database may have that limit even when Forge's
+request validator accepts longer values. The dedicated Redfish sidecar exposes
+the same alias to NICo; DANTE retains the full upstream serial in its result.
+Matching both representations avoids the `SerialNumberMismatch` health alert
+that prevents allocations without changing the NICo database schema.
+
+The task re-establishes the private StratumSIM endpoint forward from the
+`deploy-stratum-sim` result before reading that identity. This makes a resumed
+workflow independent of process-local SSH tunnel state from the original run.
+REST and Keycloak forwards are created only for DANTE's controller-side API
+client. Site Explorer does not use them; it reaches
+`stratumsim.stratumsim.svc.cluster.local:10000` inside MicroK8s.
+
+REST projection is asynchronous. DANTE retries observations of the exact
+Expected Machine ID without replaying registration or deleting the machine.
+
+After Machine discovery, the same authenticated session creates or reuses the
+logical records needed by the NICo UI: the current Tenant context, its Tenant
+Account, an Instance Type associated with the discovered Machine, compute and
+IP Allocations, the provider IP Block and derived Tenant IP Block, Ethernet and
+flat VPCs, a Subnet, a diagnostic raw-iPXE Operating System, an empty SSH Key
+Group, and an optionally targeted Instance. All writes go through documented
+NICo REST endpoints. StratumSIM remains the source of physical inventory; it
+does not synthesize NICo tenant or workload objects. Racks are shown only when
+NICo discovery reports them, while audit and task collections are natural
+records of these NICo API workflows.
+
+Targeted instance creation sends only `machineId`, not `instanceTypeId`:
+NICo requires these placement selectors to be mutually exclusive. The Machine
+remains associated with the Instance Type and its compute allocation. In the
+UI, select the Tenant perspective to view tenant-owned instances and networks.
+
+The client waits for each parent VPC to become `Ready` before creating dependent
+resources. The task then continues simulated Scout reconciliation through
+instance provisioning and reads back every created resource by its exact ID.
+Success requires `Ready` resources, `Registered` allocations, and a `Synced`
+SSH Key Group, not merely successful POST responses. The task logs the observed
+statuses and fails on timeout without rewriting NICo state to mark success.
+Native PXE receives the UUID observed from StratumSIM's System resource.
+After a simulator pod replacement, DANTE waits for the private API forward to
+reconnect and restores the initial Redfish profile only if both simulator and
+network catalogs are empty. Existing native equipment and leases are preserved.
+The DANTE pod-local adapter maintains simulated BIOS and Host Interface state
+for the native support-only DGX profile. Authenticated NICo PATCH requests
+change the subsequent GET representation, including both AMI and Viking
+lockdown attributes; unsupported attributes are rejected. On recovery, DANTE
+may reapply the exact lockdown-disable operation NICo is already polling for
+through Forge's `Lockdown` API. It never edits the machine's lifecycle state.
+The adapter also accepts authenticated AMI/Viking `Bios.ChangePassword`
+requests, validates the old simulated password, and retains only an in-memory
+digest. It does not expose password material through Redfish or task results.
+The unmodified simulator can retain its UDP relay socket after a failed DHCP
+exchange. Only the specific address-in-use error triggers an ownership-checked
+restart of the StratumSIM pod, followed by the normal bounded task retry.
+That clears in-memory simulator state; it does not delete NICo machines,
+interfaces, or networks, restart MicroK8s, or change vmctl resources.
+
+A DANTE-owned DHCP compatibility sidecar listens on pod loopback port 1067.
+It forwards only the configured simulated MAC to NICo's ready DHCP endpoint,
+using the second reserved address in the dedicated host subnet as its relay.
+It narrows NICo's known four-byte PXE discovery-control value to the one-byte
+encoding required by native StratumSIM and adds the PXE vendor terminator.
+NICo still issues every lease; server identifiers, assigned addresses, and
+expiry evidence are preserved. Other DHCP clients and the NICo DHCP deployment
+are untouched. No simulator source patch, host firewall rule, or database write
+is involved.
+
+The task must run after `deploy-stratum-sim` and the NICo control plane.
+The separate workflow contains no Machine-a-Tron tasks. It uses internal NICo and SSH
+clients, short-lived Vault-issued mTLS credentials, and emits no BMC password.
+Before enabling discovery it reconciles the three site-wide Vault credentials
+that NICo validates as preconditions: the BMC rotation target and the host and
+DPU UEFI defaults. Their lab values are streamed through SSH and Kubernetes
+stdin and are not written to commands, logs, or task results. The site-root
+password must differ from the simulated factory BMC password.
+After the BMC proxy is active, the task clears any prior failure for only the
+configured simulator endpoint through Forge's `ClearSiteExplorationError` RPC,
+then calls Forge's `Lockdown` RPC for that BMC. This lets NICo perform the
+Redfish changes its Site Explorer requires before it will associate the
+Expected Machine. The task then requests re-exploration through NICo REST.
+These are NICo API operations; DANTE does not patch StratumSIM state directly.
+The separate workflow explicitly enables `prepare-nico-lab-config.stratumsim_bmc_proxy`; its lab worktree sets
+`site_explorer.allow_changing_bmc_proxy = true`; without that explicit lab-only
+opt-in, NICo correctly rejects the Forge dynamic setting with
+`PermissionDenied`.
+
+## Parameters
+
+With `simulate_host_lifecycle: true`, the internal NICo client emulates scout
+hardware discovery, discovery completion, simulated cleanup, and reboot completion
+for the exact linked StratumSIM identity. StratumSIM itself performs external
+DHCP and PXE fetch validation through its native APIs. DANTE creates or reuses
+one dedicated `HOST_INBAND` segment through Forge, checks lease MAC/IP against
+NICo, and requires `boot_fetch_validated` before enrollment. A DANTE-owned
+Multus bridge/static-IPAM attachment and exact return route preserve the
+simulated source IP without changing Calico or vmctl networks. This mode
+currently requires a dedicated single-node Linux lab.
+Only the native StratumSIM container runs as UID 0 with `NET_ADMIN` and
+`NET_BIND_SERVICE`; all other capabilities are dropped and privilege escalation
+stays disabled. The proxy remains non-root, with no host networking or privileged
+container required.
+It also requires Calico's existing address detection to be
+`kubernetes-internal-ip`; `first-found` is rejected before network mutations
+because it can select the new bridge as the node address. The client does not
+change this cluster-wide setting.
+Transit must be a link-local IPv4 /30 (default `169.254.254.252/30`).
+MicroK8s includes global bridge addresses in API certificate detection; adding
+or removing one can regenerate certificates and restart all containers.
+Link-local transit avoids that trigger without disabling certificate management.
+An existing connected link-local /16 is allowed, but specific overlapping routes
+or assigned transit addresses are rejected. The simulated host subnet is unchanged.
+Anonymous discovery returns the machine-scoped certificate used for
+scout updates. NICo performs the resulting state transitions and
+promotes its predicted host ID through the normal discovery API. This mode
+uses a reproducible, explicitly simulated, self-signed EK certificate for the
+lab discovery contract; it does not register a trusted TPM CA or claim hardware
+attestation. Physical boot, storage erasure, and workload execution are not
+performed. Unsupported measurement, validation, or firmware actions fail
+explicitly instead of reporting success. VM lifecycle and Machine-a-Tron are
+not required by this mode.
+
+| Parameter | Type | Default | Required | Description |
+|---|---|---:|:---:|---|
+| `skip` | boolean | `false` | No | Skip the integration when `true`. |
+| `simulate_host_lifecycle` | boolean | `false` | No | Explicitly emulate the scout protocol for this StratumSIM host. |
+| `host_dhcp_relay_address` | string | `198.18.0.1` | No | First usable address of the dedicated host CIDR; never an admin/OOB gateway. |
+| `host_network_cidr` | string | `198.18.0.0/24` | No | Canonical non-overlapping IPv4 /24 through /28 for native host leases. |
+| `host_transit_cidr` | string | `169.254.254.252/30` | No | Link-local IPv4 /30 for the single simulator's secondary interface; globally scoped ranges are rejected. |
+| `source_path` | string | none | Yes* | Unified NICo checkout used to validate the deployed REST OpenAPI contract. May be supplied by the earlier `configure-nico` result. |
+| `site_name` | string | none | Yes | Exact NICo REST Site that owns the simulator Expected Machine. |
+| `api_base_url` | string | Visualizer NICo REST local endpoint | No | Optional direct NICo REST base URL. |
+| `api_token_url` | string | Visualizer Keycloak local endpoint | No | Optional Keycloak token URL. |
+| `api_client_id` | string | NICo UI development-auth client ID | No | Provider-admin service-account client ID. |
+| `api_client_secret` | string | NICo UI development-auth client secret | No | Provider-admin secret; may also be supplied with `NICO_STRATUMSIM_API_CLIENT_SECRET`. |
+| `api_organization` | string | NICo UI organization | No | Organization used in NICo REST paths. |
+| `api_insecure_skip_verify` | boolean | `false` | No | Permit an explicitly trusted lab REST endpoint with a self-signed TLS certificate. |
+| `bmc_ip_address` | string | `192.168.50.250` | No | Static address inside the generated lab OOB network. |
+| `bmc_username` | string | `root` | No | Simulated factory BMC username. |
+| `bmc_password` | string | `0penBmc` | No | Simulated factory BMC password; treated as secret configuration. |
+| `site_root_username` | string | `root` | No | Lab-only username for NICo's site-wide BMC rotation credential. |
+| `site_root_password` | string | `NicoSiteRoot1` | No | Lab-only site BMC rotation password; must differ from `bmc_password` and is treated as secret. |
+| `uefi_username` | string | `admin` | No | Username for the required host and DPU UEFI defaults. |
+| `uefi_password` | string | `bluefield` | No | Non-empty lab-only host and DPU UEFI password; treated as secret. |
+| `stratumsim_namespace` | string | `stratumsim` | No | DANTE-owned simulator namespace. |
+| `stratumsim_service` | string | `stratumsim` | No | Simulator ClusterIP Service. |
+| `stratumsim_redfish_port` | integer | `10000` | No | Simulator HTTPS Redfish Service port. |
+| `stratumsim_simulator_label` | string | `nico-dgx-h100` | No | Simulator whose Redfish identity is registered. |
+| `poll_interval_seconds` | integer | `5` | No | Linkage observation interval. |
+| `discovery_timeout_seconds` | integer | `600` | No | Maximum wait for NICo discovery and linkage. |
+| `recreate_linked_machine` | boolean | `false` | No | One-time recovery that force-deletes the currently linked simulated Machine through NICo Forge before rediscovery. Leave disabled during normal idempotent runs. |
+| `populate_ui_data` | boolean | `true` | No | Create or reuse the complementary logical UI inventory through NICo REST. |
+| `create_instance` | boolean | `true` | No | Create a targeted Instance on the StratumSIM-discovered Machine. |
+| `resource_prefix` | string | `dante-stratumsim` | No | Stable prefix used for idempotent exact-name API reconciliation. |
+| `ip_block_prefix` | string | `10.250.0.0` | No | Network-aligned site IPv4 prefix created through NICo. |
+| `ip_block_prefix_length` | integer | `24` | No | Site IPv4 block prefix length. |
+| `subnet_prefix_length` | integer | `28` | No | Tenant allocation and Subnet prefix length. |
+
+## Results
+
+| Field | Description |
+|---|---|
+| `site_id` | Exact NICo REST Site ID used for onboarding. |
+| `expected_machine_id` | REST-owned NICo Expected Machine ID. |
+| `machine_id` | NICo REST Machine ID consumed by the UI. The task fails if exact detail lookup does not succeed. |
+| `core_machine_candidate_id` | Machine ID linked to the Expected Machine in NICo Core. |
+| `bmc_mac_address` | BMC MAC observed from StratumSIM Redfish. |
+| `bmc_ip_address` | Static lab OOB address registered with NICo. |
+| `chassis_serial_number` | Chassis serial observed from StratumSIM Redfish. |
+| `expected_serial_number` | NICo-compatible Expected Machine serial or stable alias. |
+| `explored_endpoint_address` | NICo endpoint linkage proving Redfish discovery. |
+| `bmc_proxy` | In-cluster StratumSIM Redfish target configured in NICo. |
+| `created` | Whether this run created the Expected Machine. |
+| `tenant_id` | Current NICo Tenant used for tenant-owned resources. |
+| `tenant_account_id` | Provider-to-Tenant account reconciled through NICo. |
+| `instance_type_id` | Instance Type associated with the discovered Machine. |
+| `compute_allocation_id` | Compute Allocation for the Instance Type. |
+| `ip_block_id` | Provider Site IP Block. |
+| `ip_allocation_id` | Tenant network Allocation. |
+| `tenant_ip_block_id` | Derived Tenant IP Block returned by NICo. |
+| `vpc_id` | Ethernet-virtualizer VPC used by the Subnet. |
+| `subnet_id` | Tenant Subnet. |
+| `flat_vpc_id` | Flat VPC used for zero-DPU automatic networking. |
+| `operating_system_id` | Diagnostic raw-iPXE Operating System. |
+| `ssh_key_group_id` | Empty operator SSH Key Group. |
+| `instance_id` | Optional targeted Instance. |
+| `created_resources` | Per-resource map distinguishing newly created records from exact existing records reused during resume. |
+
+## Example
+
+```yaml
+tasks:
+  integrate-nico-stratum-sim:
+    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    site_name: nico-workspace-1-lab
+    bmc_ip_address: 192.168.50.250
+    stratumsim_redfish_port: 10000
+    populate_ui_data: true
+    create_instance: true
+    resource_prefix: nvidia-ai-dc-001
+    ip_block_prefix: 10.250.0.0
+    ip_block_prefix_length: 24
+    subnet_prefix_length: 28
+
+workflows:
+  deploy-nico:
+    - deploy-stratum-sim
+    - deploy-nico-core
+    - integrate-nico-stratum-sim
+```
+
+## Native DHCP domain prerequisite
+
+DANTE creates the dedicated `HOST_INBAND` segment through NICo's API with the
+domain ID of the NICo network containing the simulator's BMC address. The exact
+domain is checked through NICo's API; other site and reverse-DNS domains are
+not selected. Missing or ambiguous BMC networks fail closed.
+An existing segment without a domain link is rejected:
+NICo can allocate its interface an IP but cannot serve its DHCP record. DANTE
+does not repair this by editing the database or deleting the attached machine.

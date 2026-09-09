@@ -10,6 +10,12 @@ for NICo on a remote host with MicroK8s.
 
 ## Source of truth
 
+For NICo with StratumSIM only, read [StratumSIM-only workspaces](references/stratumsim.md)
+and use `--stratumsim-only`. That mode uses separate templates and emits two
+distinctly named YAML files. Do not apply the legacy three-file requirement or
+VM/Machine-a-Tron/mock-data requirements below to that mode. Do not modify the
+legacy templates, snapshot check, or existing no-VM snapshots to accommodate it.
+
 Run from a Dante checkout. Use these files as the canonical templates:
 
 - `docs/examples/dsx/dante-deploy-nico-microk8s.yaml`

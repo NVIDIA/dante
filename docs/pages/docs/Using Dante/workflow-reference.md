@@ -625,6 +625,7 @@ global:
       path: "/proxy/nico-keycloak/"
       local_host: "127.0.0.1"
       local_port: 18082
+      remote_port: 18082
   streamer:
     port: 8080
     enabled: true

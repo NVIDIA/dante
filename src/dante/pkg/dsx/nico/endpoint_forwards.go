@@ -20,9 +20,10 @@ type EndpointForwarder interface {
 
 // LocalEndpoint identifies one controller-local endpoint required by a NICo client.
 type LocalEndpoint struct {
-	Name string
-	Host string
-	Port int
+	Name       string
+	Host       string
+	Port       int
+	RemotePort int
 }
 
 // EnsureLocalEndpointForwards starts only the missing remote and SSH forwards.
@@ -53,9 +54,13 @@ func EnsureLocalEndpointForwards(sshClient dante_ssh.Client, client EndpointForw
 		}
 	}
 	for _, endpoint := range missing {
+		remotePort := endpoint.RemotePort
+		if remotePort == 0 {
+			remotePort = endpoint.Port
+		}
 		forward, err := dante_ssh.StartLocalForward(sshClient, dante_ssh.LocalForwardRequest{
 			LocalHost: endpoint.Host, LocalPort: endpoint.Port,
-			RemoteHost: "127.0.0.1", RemotePort: endpoint.Port,
+			RemoteHost: "127.0.0.1", RemotePort: remotePort,
 		})
 		if err != nil {
 			cleanup()

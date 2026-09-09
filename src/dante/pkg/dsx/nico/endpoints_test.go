@@ -20,6 +20,8 @@ func TestEndpointForwardShellOwnsProcessGroupAndBoundsReadinessProbe(t *testing.
 
 	assert.Assert(t, strings.Contains(script, "nohup setsid microk8s kubectl"))
 	assert.Assert(t, strings.Contains(script, "curl --silent --show-error --max-time 2"))
+	assert.Assert(t, !strings.Contains(script, "--fail --output"))
+	assert.Assert(t, strings.Contains(script, "including a root-path 404"))
 	assert.Assert(t, strings.Contains(script, `kill -- "-${forward_pid}"`))
 	assert.Assert(t, strings.Contains(script, `rm -f "${stop_file}"`))
 	assert.Assert(t, strings.Contains(script, `stop_matching_forwards`))
