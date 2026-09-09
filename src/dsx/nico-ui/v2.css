@@ -1,6 +1,83 @@
 /* SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved. */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+.top-icon-button {
+  text-decoration: none;
+}
+
+.top-icon-button:focus-visible,
+.documentation-link:focus-visible {
+  outline: 2px solid var(--nico-green);
+  outline-offset: 2px;
+}
+
+.page-head,
+.page-actions,
+.documentation-links {
+  flex-wrap: wrap;
+}
+
+.documentation-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.documentation-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 27px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  color: var(--text-color-link);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+.documentation-link:hover {
+  background: var(--background-color-feedback-info);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.documentation-link-external {
+  flex: none;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.documentation-links-page {
+  justify-content: flex-end;
+}
+
+.documentation-links-page .documentation-link {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-color-base);
+  background: var(--background-color-surface-base);
+  font-size: 11px;
+}
+
+.documentation-links-page .documentation-link:hover {
+  border-color: color-mix(in srgb, var(--text-color-link) 45%, var(--border-color-base));
+  background: var(--background-color-feedback-info);
+}
+
+.documentation-links-drawer {
+  margin-top: 10px;
+}
+
+.documentation-links-modal {
+  margin-top: 6px;
+}
+
+.onboarding-step-docs {
+  margin-top: 6px;
+}
+
 .lifecycle-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -910,6 +987,9 @@ button.resource-card:hover {
 }
 
 @media (max-width: 720px) {
+  .page-head { flex-direction: column; }
+  .page-actions { justify-content: flex-start; width: 100%; }
+  .documentation-links-page { justify-content: flex-start; }
   .lifecycle-strip, .resource-grid, .platform-plane-grid { grid-template-columns: 1fr; }
   .capacity-bar { grid-template-columns: 1fr; gap: 6px; }
   .capacity-value { text-align: left; }

@@ -5,6 +5,75 @@
   "use strict";
 
   const browserWindow = typeof window === "undefined" ? null : window;
+  const officialNICoDocumentationOrigin = "https://docs.nvidia.com/infra-controller";
+  const officialNICoDocumentation = Object.freeze({
+    home: `${officialNICoDocumentationOrigin}/documentation/home`,
+    quickStart: `${officialNICoDocumentationOrigin}/documentation/getting-started/quick-start-guide`,
+    quickStartPods: `${officialNICoDocumentationOrigin}/documentation/getting-started/quick-start-guide#check-that-all-pods-are-running`,
+    apiGettingStarted: `${officialNICoDocumentationOrigin}/rest-api-reference/getting-started`,
+    resourceOverview: `${officialNICoDocumentationOrigin}/rest-api-reference/resource-overview`,
+    exampleWorkflows: `${officialNICoDocumentationOrigin}/rest-api-reference/example-rest-api-workflows`,
+    authentication: `${officialNICoDocumentationOrigin}/rest-api-reference/authentication-and-authorization`,
+    ingestingHosts: `${officialNICoDocumentationOrigin}/documentation/provisioning-day-0/ingesting-hosts-rest-api`,
+    tenantManagement: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management`,
+    monitoringAndHealth: `${officialNICoDocumentationOrigin}/documentation/operations-day-2/monitoring-and-health`,
+    rackAdministration: `${officialNICoDocumentationOrigin}/documentation/operations-day-2/rack-level-administration`,
+    siteApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/site`,
+    machineApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/machine`,
+    rackApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/rack`,
+    taskRunApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/task-run`,
+    tenantAccountApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/tenant-account`,
+    allocationApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/allocation`,
+    ipBlockApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/ip-block`,
+    expectedMachineApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/expected-machine`,
+    instanceTypeApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/instance-type`,
+    instanceApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/instance`,
+    vpcApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/vpc`,
+    vpcPrefixApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/vpc-prefix`,
+    subnetApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/subnet`,
+    infiniBandPartitionApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/infini-band-partition`,
+    nvLinkLogicalPartitionApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/nv-link-logical-partition`,
+    operatingSystemApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/operating-system`,
+    networkSecurityGroupApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/network-security-group`,
+    sshKeyGroupApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/ssh-key-group`,
+    auditApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/audit`,
+    siteVerification: `${officialNICoDocumentationOrigin}/documentation/getting-started/quick-start-guide#6-verify-your-site`,
+    siteIPBlocks: `${officialNICoDocumentationOrigin}/rest-api-reference/getting-started#creating-site-level-ip-blocks`,
+    createIPBlock: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/ip-block/create-ipblock`,
+    expectedMachineIngestion: `${officialNICoDocumentationOrigin}/documentation/provisioning-day-0/ingesting-hosts-rest-api#registering-expected-machines`,
+    createExpectedMachine: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/expected-machine/create-expected-machine`,
+    machineIngestionLifecycle: `${officialNICoDocumentationOrigin}/documentation/provisioning-day-0/ingesting-hosts-rest-api#what-happens-after-approval-ingestion-to-ready`,
+    tenantAccountEstablish: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#establishing-a-tenant-account`,
+    createTenantAccount: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/tenant-account/create-tenant-account`,
+    acceptTenantAccount: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/tenant-account/update-tenant-account`,
+    instanceTypesGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#instance-types`,
+    createInstanceType: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/instance-type/create-instance-type`,
+    assignInstanceTypes: `${officialNICoDocumentationOrigin}/rest-api-reference/example-rest-api-workflows#assigning-instance-types-to-machines`,
+    createMachineAssociation: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/instance-type/create-instance-type-machine-association`,
+    computeAllocationGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#creating-a-compute-allocation`,
+    networkAllocationGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#creating-a-network-allocation`,
+    createAllocation: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/allocation/create-allocation`,
+    infiniBandPartitionGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/infini-band/infini-band-partitioning#tenant-per-partition`,
+    createInfiniBandPartition: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/infini-band-partition/create-infiniband-partition`,
+    nvLinkPartitionGuide: `${officialNICoDocumentationOrigin}/documentation/operations-day-2/nv-link-partitioning#creating-a-nvlink-logical-partition`,
+    createNVLinkLogicalPartition: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/nv-link-logical-partition/create-nvlink-logical-partition`,
+    vpcCreationGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#vpc-creation`,
+    createVPC: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/vpc/create-vpc`,
+    addressSpacesGuide: `${officialNICoDocumentationOrigin}/rest-api-reference/example-rest-api-workflows#managing-subnets-and-vpc-prefixes`,
+    createVPCPrefix: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/vpc-prefix/create-vpc-prefix`,
+    createSubnet: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/subnet/create-subnet`,
+    operatingSystemsWorkflow: `${officialNICoDocumentationOrigin}/rest-api-reference/example-rest-api-workflows#managing-operating-systems`,
+    createOperatingSystem: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/operating-system/create-operating-system`,
+    launchInstanceGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#launching-an-instance`,
+    createInstance: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/instance/create-instance`,
+    instanceRunningGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#verifying-an-instance-is-running`,
+    instanceStatusHistory: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/instance/get-instance-status-history`
+  });
+
+  function officialNICoDocumentationURL(key) {
+    return Object.prototype.hasOwnProperty.call(officialNICoDocumentation, key)
+      ? officialNICoDocumentation[key] : "";
+  }
 
   function scopeLoadWarnings(loadWarnings, siteId = "") {
     const warnings = Array.isArray(loadWarnings) ? loadWarnings : [];
@@ -588,6 +657,88 @@
     return `<span class="badge ${badgeClass(status)}">${escapeHTML(status)}</span>`;
   }
 
+  const pageDocumentation = Object.freeze({
+    onboarding: [["apiGettingStarted", "REST onboarding"], ["ingestingHosts", "Day 0 host guide"]],
+    overview: [["resourceOverview", "Resource model"]],
+    platform: [["quickStartPods", "Platform checks"]],
+    sites: [["siteApi", "Site API"]],
+    machines: [["machineApi", "Machine API"], ["ingestingHosts", "Host ingestion"]],
+    racks: [["rackApi", "Rack API"], ["rackAdministration", "Rack operations"]],
+    tenants: [["tenantManagement", "Tenant lifecycle"]],
+    instances: [["instanceApi", "Instance API"]],
+    network: [["exampleWorkflows", "Network workflows"]],
+    operations: [["taskRunApi", "Task Run API"], ["monitoringAndHealth", "Monitoring guide"]],
+    configuration: [["resourceOverview", "Resource reference"]]
+  });
+  const drawerDocumentation = Object.freeze({
+    component: [["quickStartPods", "Platform checks"]],
+    site: [["siteApi", "Site API"]],
+    machine: [["machineApi", "Machine API"]],
+    rack: [["rackApi", "Rack API"]],
+    tenant: [["tenantAccountApi", "Tenant Account API"]],
+    allocation: [["allocationApi", "Allocation API"]],
+    instanceType: [["instanceTypeApi", "Instance Type API"]],
+    instance: [["instanceApi", "Instance API"]],
+    vpc: [["vpcApi", "VPC API"]],
+    subnet: [["subnetApi", "Subnet API"]],
+    vpcPrefix: [["vpcPrefixApi", "VPC Prefix API"]],
+    infinibandPartition: [["infiniBandPartitionApi", "InfiniBand Partition API"]],
+    nvLinkLogicalPartition: [["nvLinkLogicalPartitionApi", "NVLink Partition API"]],
+    task: [["taskRunApi", "Task Run API"]],
+    repair: [["monitoringAndHealth", "Monitoring guide"]],
+    os: [["operatingSystemApi", "Operating System API"]],
+    ssh: [["sshKeyGroupApi", "SSH Key Group API"]],
+    credential: [["authentication", "Authentication guide"]]
+  });
+  const mutationDocumentation = Object.freeze({
+    expectedMachine: [["expectedMachineApi", "Expected Machine API"]],
+    ipBlock: [["ipBlockApi", "IP Block API"]],
+    operatingSystem: [["operatingSystemApi", "Operating System API"]],
+    tenantAccount: [["tenantAccountApi", "Tenant Account API"]],
+    allocation: [["allocationApi", "Allocation API"]],
+    machineAssociation: [["instanceTypeApi", "Machine association API"]],
+    instanceType: [["instanceTypeApi", "Instance Type API"]],
+    instance: [["instanceApi", "Instance API"]],
+    vpcPrefix: [["vpcPrefixApi", "VPC Prefix API"]],
+    infinibandPartition: [["infiniBandPartitionApi", "InfiniBand Partition API"]],
+    nvLinkLogicalPartition: [["nvLinkLogicalPartitionApi", "NVLink Partition API"]],
+    subnet: [["subnetApi", "Subnet API"]],
+    vpc: [["vpcApi", "VPC API"]]
+  });
+  const workflowDocumentation = Object.freeze({
+    "create-ip-block": [["createIPBlock", "Create IP Block API"]],
+    "create-expected-machine": [["createExpectedMachine", "Create Expected Machine API"]],
+    "create-tenant-account": [["createTenantAccount", "Create Tenant Account API"]],
+    "accept-tenant-account": [["acceptTenantAccount", "Accept Tenant Account API"]],
+    "create-instance-type": [["createInstanceType", "Create Instance Type API"]],
+    "associate-machines": [["createMachineAssociation", "Machine association API"]],
+    "create-allocation": [["createAllocation", "Create Allocation API"]],
+    "create-compute-allocation": [["createAllocation", "Create Allocation API"]],
+    "create-network-allocation": [["createAllocation", "Create Allocation API"]],
+    "create-vpc": [["createVPC", "Create VPC API"]],
+    "create-address-space": [["createVPCPrefix", "Create VPC Prefix API"], ["createSubnet", "Create Subnet API"]],
+    "create-infiniband-partition": [["createInfiniBandPartition", "Create InfiniBand Partition API"]],
+    "create-nvlink-logical-partition": [["createNVLinkLogicalPartition", "Create NVLink Partition API"]],
+    "create-operating-system": [["createOperatingSystem", "Create Operating System API"]],
+    "create-instance": [["createInstance", "Create Instance API"]]
+  });
+
+  function documentationLink(key, label, className = "") {
+    const href = officialNICoDocumentationURL(key);
+    if (!href) return "";
+    const classes = ["documentation-link", className].filter(Boolean).join(" ");
+    return `<a class="${escapeHTML(classes)}" href="${escapeHTML(href)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" data-doc-link data-doc-key="${escapeHTML(key)}" aria-label="${escapeHTML(`${label}, official NICo documentation (opens in a new tab)`)}"><span>${escapeHTML(label)}</span><span class="documentation-link-external" aria-hidden="true">↗</span></a>`;
+  }
+
+  function documentationLinks(entries, className = "") {
+    const links = (entries || []).map(([key, label]) => documentationLink(key, label)).filter(Boolean).join("");
+    return links ? `<div class="documentation-links${className ? ` ${escapeHTML(className)}` : ""}">${links}</div>` : "";
+  }
+
+  function documentationForWorkflow(workflow, resource) {
+    return workflowDocumentation[workflow] || mutationDocumentation[resource] || [];
+  }
+
   function pageHeader(title, description, actionLabel, actionIcon = "i-plus", actionWorkflow = "") {
     const showAction = actionLabel && (actionWorkflow || runtime.dataMode === "mock");
     return `
@@ -596,6 +747,7 @@
         <div><h1 class="page-title">${escapeHTML(title)}</h1><p class="page-description">${description}</p></div>
         <div class="page-actions">
           <button class="button button-ghost" data-refresh>${icon("i-refresh")}Refresh</button>
+          ${documentationLinks(pageDocumentation[state.view] || [], "documentation-links-page")}
           ${showAction ? `<button class="button button-primary" ${actionWorkflow ? `data-workflow-action="${escapeHTML(actionWorkflow)}"` : `data-demo-action="${escapeHTML(actionLabel)}"`}>${icon(actionIcon)}${escapeHTML(actionLabel)}</button>` : ""}
         </div>
       </div>`;
@@ -837,13 +989,14 @@
     const acceptAction = invitation && canMutate("tenantAccount", "accept", invitation)
       ? workflowButton("Accept invitation", "accept-tenant-account", { id: invitation.id, className: "button button-small button-primary" })
       : "";
-    const step = (number, id, title, detail, done, stepAction = "", meta = "", optional = false) => `
+    const step = (number, id, title, detail, done, stepAction = "", meta = "", optional = false, docs = []) => `
       <article class="onboarding-step${done ? " complete" : ""}" data-onboarding-step="${escapeHTML(id)}">
         <div class="onboarding-step-index">${optional ? "Optional" : escapeHTML(number)}</div>
         <div class="onboarding-step-copy">
           <div class="onboarding-step-heading"><h3>${escapeHTML(title)}</h3>${statusBadge(done ? "Completed" : stepAction ? "Ready" : "Waiting")}</div>
           <p>${detail}</p>
           ${meta ? `<div class="onboarding-step-meta">${meta}</div>` : ""}
+          ${documentationLinks(docs, "onboarding-step-docs")}
         </div>
         <div class="onboarding-step-action">${stepAction}</div>
       </article>`;
@@ -871,31 +1024,31 @@
         <section class="onboarding-phase" data-onboarding-phase="foundation">
           <div class="onboarding-phase-head"><div><span class="stage-label">Phase 1 · Provider foundation</span><h2>Register capacity sources</h2><p>Prepare the provider overlay and turn a hardware manifest into a discovered Machine.</p></div>${providerHint}</div>
           <div class="onboarding-step-list">
-            ${step("1", "site", "Use the registered Site", "The Site agent registers this scope during deployment; onboarding must not create a second Site for the same agent.", Boolean(siteId && hasStatus(site.status, ["registered"])), "", `<strong>${escapeHTML(site.status || "Not returned")}</strong> · ${site.isOnline === true ? "online" : "connection not returned"}`)}
-            ${step("2", "ip-block", "Create the provider root IP Block", "Define the Site overlay that the later network Allocation will subdivide for the tenant. Repeat this for every network overlay configured for the Site.", readyRootIPBlocks.length > 0, action("Create IP Block", "create-ip-block", "ipBlock"), `${plural(readyRootIPBlocks.length, "Ready root block")} returned`)}
-            ${step("3", "expected-machine", "Declare an Expected Machine", "Send BMC identity and one-time credentials, approve measured boot out of band, then let NICo discover and link the physical Machine.", expectedMachines.length > 0, action("Add expected machine", "create-expected-machine", "expectedMachine"), `${plural(expectedMachines.length, "manifest")} · ${plural(linkedExpectedMachines.length, "linked Machine")}`)}
-            ${step("4", "machine-discovery", "Verify Machine discovery", "The Machine is created by discovery—not by a direct UI create call—and must reach Ready or Reset before Instance Type association.", discoveredReadyMachines.length > 0, "", `${plural(discoveredReadyMachines.length, "discovered Ready / Reset Machine")}`)}
+            ${step("1", "site", "Use the registered Site", "The Site agent registers this scope during deployment; onboarding must not create a second Site for the same agent.", Boolean(siteId && hasStatus(site.status, ["registered"])), "", `<strong>${escapeHTML(site.status || "Not returned")}</strong> · ${site.isOnline === true ? "online" : "connection not returned"}`, false, [["siteVerification", "Site verification"], ["siteApi", "Site API"]])}
+            ${step("2", "ip-block", "Create the provider root IP Block", "Define the Site overlay that the later network Allocation will subdivide for the tenant. Repeat this for every network overlay configured for the Site.", readyRootIPBlocks.length > 0, action("Create IP Block", "create-ip-block", "ipBlock"), `${plural(readyRootIPBlocks.length, "Ready root block")} returned`, false, [["siteIPBlocks", "IP Block guide"], ["createIPBlock", "Create API"]])}
+            ${step("3", "expected-machine", "Declare an Expected Machine", "Send BMC identity and one-time credentials, approve measured boot out of band, then let NICo discover and link the physical Machine.", expectedMachines.length > 0, action("Add expected machine", "create-expected-machine", "expectedMachine"), `${plural(expectedMachines.length, "manifest")} · ${plural(linkedExpectedMachines.length, "linked Machine")}`, false, [["expectedMachineIngestion", "Host ingestion guide"], ["createExpectedMachine", "Create API"]])}
+            ${step("4", "machine-discovery", "Verify Machine discovery", "The Machine is created by discovery—not by a direct UI create call—and must reach Ready or Reset before Instance Type association.", discoveredReadyMachines.length > 0, "", `${plural(discoveredReadyMachines.length, "discovered Ready / Reset Machine")}`, false, [["machineIngestionLifecycle", "Discovery lifecycle"], ["machineApi", "Machine API"]])}
           </div>
         </section>
         <section class="onboarding-phase" data-onboarding-phase="capacity">
           <div class="onboarding-phase-head"><div><span class="stage-label">Phase 2 · Provider → tenant handoff</span><h2>Grant compute and network capacity</h2><p>Establish the relationship first, describe eligible hardware, then reserve each capacity source separately.</p></div><span class="onboarding-role-hint">Provider creates · Tenant accepts</span></div>
           <div class="onboarding-step-list">
-            ${step("5", "tenant-account", "Invite and accept the Tenant Account", "A Provider admin creates the invitation. The matching Tenant admin changes perspective and accepts it before allocations are granted.", Boolean(readyAccount), acceptAction || action("Invite tenant", "create-tenant-account", "tenantAccount"), readyAccount ? `<strong>${escapeHTML(readyAccount.tenantOrg)}</strong> · Ready` : invitation ? `<strong>${escapeHTML(invitation.tenantOrg)}</strong> · Invited` : "No matching relationship returned")}
-            ${step("6", "instance-type", "Create an Instance Type", "Describe the Site-local machine shape and the GPU or fabric capabilities that tenant workloads may request.", siteInstanceTypes.length > 0, action("Create instance type", "create-instance-type", "instanceType"), `${plural(siteInstanceTypes.length, "Ready type")}`)}
-            ${step("7", "machine-association", "Associate Ready Machines", "Bind discovered, unassigned Machines to the Instance Type. This is an explicit REST lifecycle operation.", associatedMachines.length > 0, associationType ? action("Associate machines", "associate-machines", "machineAssociation", associationType) : "", `${plural(associatedMachines.length, "associated Machine")}`)}
-            ${step("8", "compute-allocation", "Create the compute Allocation", "Reserve Instance Type units for the accepted tenant and wait for the Allocation to reach Registered.", computeAllocations.length > 0, action("Create compute allocation", "create-compute-allocation", "allocation"), `${plural(computeAllocations.length, "registered reservation")}`)}
-            ${step("9", "network-allocation", "Create the network Allocation", "Reserve a child prefix from the root IP Block. Registration produces the tenant IP Block used by VPC address space.", networkAllocations.length > 0 && tenantIPBlocks.length > 0, action("Create network allocation", "create-network-allocation", "allocation"), `${plural(networkAllocations.length, "registered reservation")} · ${plural(tenantIPBlocks.length, "tenant block")}`)}
+            ${step("5", "tenant-account", "Invite and accept the Tenant Account", "A Provider admin creates the invitation. The matching Tenant admin changes perspective and accepts it before allocations are granted.", Boolean(readyAccount), acceptAction || action("Invite tenant", "create-tenant-account", "tenantAccount"), readyAccount ? `<strong>${escapeHTML(readyAccount.tenantOrg)}</strong> · Ready` : invitation ? `<strong>${escapeHTML(invitation.tenantOrg)}</strong> · Invited` : "No matching relationship returned", false, [["tenantAccountEstablish", "Tenant Account guide"], ["tenantAccountApi", "Tenant Account API"]])}
+            ${step("6", "instance-type", "Create an Instance Type", "Describe the Site-local machine shape and the GPU or fabric capabilities that tenant workloads may request.", siteInstanceTypes.length > 0, action("Create instance type", "create-instance-type", "instanceType"), `${plural(siteInstanceTypes.length, "Ready type")}`, false, [["instanceTypesGuide", "Instance Types guide"], ["instanceTypeApi", "Instance Type API"]])}
+            ${step("7", "machine-association", "Associate Ready Machines", "Bind discovered, unassigned Machines to the Instance Type. This is an explicit REST lifecycle operation.", associatedMachines.length > 0, associationType ? action("Associate machines", "associate-machines", "machineAssociation", associationType) : "", `${plural(associatedMachines.length, "associated Machine")}`, false, [["assignInstanceTypes", "Association guide"], ["createMachineAssociation", "Association API"]])}
+            ${step("8", "compute-allocation", "Create the compute Allocation", "Reserve Instance Type units for the accepted tenant and wait for the Allocation to reach Registered.", computeAllocations.length > 0, action("Create compute allocation", "create-compute-allocation", "allocation"), `${plural(computeAllocations.length, "registered reservation")}`, false, [["computeAllocationGuide", "Compute allocation guide"], ["createAllocation", "Create API"]])}
+            ${step("9", "network-allocation", "Create the network Allocation", "Reserve a child prefix from the root IP Block. Registration produces the tenant IP Block used by VPC address space.", networkAllocations.length > 0 && tenantIPBlocks.length > 0, action("Create network allocation", "create-network-allocation", "allocation"), `${plural(networkAllocations.length, "registered reservation")} · ${plural(tenantIPBlocks.length, "tenant block")}`, false, [["networkAllocationGuide", "Network allocation guide"], ["createAllocation", "Create API"]])}
           </div>
         </section>
         <section class="onboarding-phase" data-onboarding-phase="workload">
           <div class="onboarding-phase-head"><div><span class="stage-label">Phase 3 · Tenant workload</span><h2>Build and boot the tenant environment</h2><p>Create optional fabric defaults before the VPC, add address space, register the boot definition, then launch the Instance.</p></div>${tenantHint}</div>
           <div class="onboarding-step-list">
-            ${step("", "infiniband", "Create an InfiniBand partition", "Create before launch when the Instance will attach a physical InfiniBand interface.", infinibandPartitions.length > 0, action("Create partition", "create-infiniband-partition", "infinibandPartition"), `${plural(infinibandPartitions.length, "partition")}`, true)}
-            ${step("", "nvlink", "Create an NVLink logical partition", "Create before the VPC when it will be selected as that VPC's default GPU fabric partition.", nvLinkPartitions.length > 0, action("Create partition", "create-nvlink-logical-partition", "nvLinkLogicalPartition"), `${plural(nvLinkPartitions.length, "logical partition")}`, true)}
-            ${step("10", "vpc", "Create the VPC", "Select FNN for native networking or Ethernet virtualizer for classic Subnets. NICo validates Site capability and Registered allocation state.", vpcs.some((vpc) => hasStatus(vpc.status, ["ready"])), action("Create VPC", "create-vpc", "vpc"), `${plural(vpcs.length, "VPC")}`)}
-            ${step("11", "address-space", "Create VPC address space", "Use a VPC Prefix for FNN or an IPv4 Subnet for Ethernet virtualizer, backed by the derived tenant IP Block.", addressSpaces.some((address) => hasStatus(address.status, ["ready"])), action("Create address space", "create-address-space", "subnet"), `${plural(addressSpaces.length, "address space")} · ${escapeHTML(addressKinds)}`)}
-            ${step("12", "operating-system", "Register an Operating System", "Create a raw iPXE boot definition with optional cloud-init user data. Boot content and authentication material are never retained in browser presentation state.", operatingSystems.some((os) => hasStatus(os.status, ["ready"])), action("Register OS", "create-operating-system", "operatingSystem"), `${plural(operatingSystems.length, "boot definition")}`)}
-            ${step("13", "instance", "Launch the Instance", "Choose exactly one capacity source, the VPC and interface, and the Operating System. Wait for top-level Ready; when phone-home is enabled, verify the separate BootCompleted status-history event.", instances.some((instance) => hasStatus(instance.status, ["ready"])), action("Launch instance", "create-instance", "instance"), `${plural(instances.length, "Instance")}`)}
+            ${step("", "infiniband", "Create an InfiniBand partition", "Create before launch when the Instance will attach a physical InfiniBand interface.", infinibandPartitions.length > 0, action("Create partition", "create-infiniband-partition", "infinibandPartition"), `${plural(infinibandPartitions.length, "partition")}`, true, [["infiniBandPartitionGuide", "InfiniBand guide"], ["createInfiniBandPartition", "Create API"]])}
+            ${step("", "nvlink", "Create an NVLink logical partition", "Create before the VPC when it will be selected as that VPC's default GPU fabric partition.", nvLinkPartitions.length > 0, action("Create partition", "create-nvlink-logical-partition", "nvLinkLogicalPartition"), `${plural(nvLinkPartitions.length, "logical partition")}`, true, [["nvLinkPartitionGuide", "NVLink guide"], ["createNVLinkLogicalPartition", "Create API"]])}
+            ${step("10", "vpc", "Create the VPC", "Select FNN for native networking or Ethernet virtualizer for classic Subnets. NICo validates Site capability and Registered allocation state.", vpcs.some((vpc) => hasStatus(vpc.status, ["ready"])), action("Create VPC", "create-vpc", "vpc"), `${plural(vpcs.length, "VPC")}`, false, [["vpcCreationGuide", "VPC guide"], ["createVPC", "Create API"]])}
+            ${step("11", "address-space", "Create VPC address space", "Use a VPC Prefix for FNN or an IPv4 Subnet for Ethernet virtualizer, backed by the derived tenant IP Block.", addressSpaces.some((address) => hasStatus(address.status, ["ready"])), action("Create address space", "create-address-space", "subnet"), `${plural(addressSpaces.length, "address space")} · ${escapeHTML(addressKinds)}`, false, [["addressSpacesGuide", "Address-space guide"], ["createVPCPrefix", "VPC Prefix API"], ["createSubnet", "Subnet API"]])}
+            ${step("12", "operating-system", "Register an Operating System", "Create a raw iPXE boot definition with optional cloud-init user data. Boot content and authentication material are never retained in browser presentation state.", operatingSystems.some((os) => hasStatus(os.status, ["ready"])), action("Register OS", "create-operating-system", "operatingSystem"), `${plural(operatingSystems.length, "boot definition")}`, false, [["operatingSystemsWorkflow", "Operating System guide"], ["createOperatingSystem", "Create API"]])}
+            ${step("13", "instance", "Launch the Instance", "Choose exactly one capacity source, the VPC and interface, and the Operating System. Wait for top-level Ready; when phone-home is enabled, verify the separate BootCompleted status-history event.", instances.some((instance) => hasStatus(instance.status, ["ready"])), action("Launch instance", "create-instance", "instance"), `${plural(instances.length, "Instance")}`, false, [["launchInstanceGuide", "Launch guide"], ["createInstance", "Create API"], ["instanceStatusHistory", "Status history API"]])}
           </div>
         </section>
       </div>
@@ -2284,11 +2437,12 @@
     const actionButtons = (details.actions || []).map((action) => typeof action === "string"
       ? runtime.dataMode === "mock" ? `<button class="button" data-demo-action="${escapeHTML(action)}">${escapeHTML(action)}</button>` : ""
       : workflowButton(action.label, action.workflow, { id: action.id, secondaryId: action.secondaryId, className: `button${action.danger ? " button-danger" : ""}` })).join("");
+    const docs = documentationLinks(drawerDocumentation[kind] || [], "documentation-links-drawer");
     const links = details.links?.length ? `<section class="detail-section"><h3>Related resources</h3><div class="related-links">${details.links.map((link) => `<button class="text-link" data-related-kind="${escapeHTML(link.kind)}" data-related-id="${escapeHTML(link.id)}">${escapeHTML(link.label)}</button>`).join("")}</div></section>` : "";
     const history = details.history ? `<section class="detail-section" data-testid="instance-status-history"><h3>Status history</h3>${details.history.status === "loading" ? '<div class="empty-state">Loading status history…</div>' : details.history.error ? `<div class="inline-alert" role="alert">${escapeHTML(details.history.error.message || details.history.error)}</div>` : details.history.items?.length ? `<ol class="status-history">${details.history.items.map((entry) => `<li><div>${statusBadge(entry.status)}</div><strong>${escapeHTML(entry.message || "No message returned")}</strong><span>${relativeTime(entry.createdAt || entry.created)}</span></li>`).join("")}</ol>` : '<div class="empty-state">The API returned no status history.</div>'}</section>` : "";
     const associations = details.associations ? `<section class="detail-section"><h3>Machine associations</h3>${details.associations.status === "loading" ? '<div class="empty-state">Loading machine associations…</div>' : details.associations.error ? `<div class="inline-alert" role="alert">${escapeHTML(details.associations.error.message || details.associations.error)}</div>` : details.associations.items?.length ? `<ul class="association-list">${details.associations.items.map((association) => { const machineId = association.machineId || ""; return machineId ? `<li><button class="text-link" data-related-kind="machine" data-related-id="${escapeHTML(machineId)}">${escapeHTML(machineId)}</button>${canMutate("machineAssociation", "delete", byId("instanceTypes", id)) ? workflowButton("Remove", "delete-machine-association", { id, secondaryId: machineId, className: "button button-small button-danger" }) : ""}</li>` : '<li><span class="empty-value">Malformed association: machineId was not returned</span></li>'; }).join("")}</ul>` : '<div class="empty-state">No machines are associated.</div>'}</section>` : "";
     const drawer = document.getElementById("machine-drawer");
-    drawer.innerHTML = `<div class="drawer-head"><div><div class="drawer-eyebrow">${escapeHTML(details.eyebrow)}</div><h2 class="drawer-title">${escapeHTML(details.title)}</h2></div><button class="close-button" id="drawer-close-v2" aria-label="Close details">${icon("i-close", "icon")}</button></div><div class="drawer-body">${canonicalDetailNotice}<div class="detail-status">${statusBadge(details.status)}<div class="detail-actions">${actionButtons}</div></div>${sections}${links}${history}${associations}</div>`;
+    drawer.innerHTML = `<div class="drawer-head"><div><div class="drawer-eyebrow">${escapeHTML(details.eyebrow)}</div><h2 class="drawer-title">${escapeHTML(details.title)}</h2></div><button class="close-button" id="drawer-close-v2" aria-label="Close details">${icon("i-close", "icon")}</button></div><div class="drawer-body">${canonicalDetailNotice}<div class="detail-status">${statusBadge(details.status)}<div class="detail-actions">${actionButtons}</div></div>${docs}${sections}${links}${history}${associations}</div>`;
     document.body.classList.add("drawer-open");
     drawer.setAttribute("aria-hidden", "false");
     document.getElementById("drawer-close-v2").addEventListener("click", closeDrawer);
@@ -3284,7 +3438,8 @@
     }
     const root = ensureModalRoot();
     if (!root) return;
-    root.innerHTML = `<div class="modal-backdrop" data-modal-close><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="nico-dialog-title" data-workflow="${escapeHTML(workflow)}"><div class="modal-head"><div><div class="drawer-eyebrow">Authorized NICo workflow</div><h2 id="nico-dialog-title">${escapeHTML(definition.title)}</h2></div><button type="button" class="close-button" data-modal-close aria-label="Close dialog">${icon("i-close", "icon")}</button></div><form class="workflow-form"><div class="modal-body"><div class="form-grid">${definition.fields}</div><div class="inline-alert" role="alert"${definition.blockedReason ? "" : " hidden"}>${escapeHTML(definition.blockedReason || "")}</div></div><div class="modal-actions"><button type="button" class="button" data-modal-close>Cancel</button><button type="submit" class="button ${definition.danger ? "button-danger" : "button-primary"}"${definition.blockedReason ? " disabled" : ""}>${escapeHTML(definition.submit)}</button></div></form></section></div>`;
+    const workflowDocs = documentationLinks(documentationForWorkflow(workflow, definition.resource), "documentation-links-modal");
+    root.innerHTML = `<div class="modal-backdrop" data-modal-close><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="nico-dialog-title" data-workflow="${escapeHTML(workflow)}"><div class="modal-head"><div><div class="drawer-eyebrow">Authorized NICo workflow</div><h2 id="nico-dialog-title">${escapeHTML(definition.title)}</h2>${workflowDocs}</div><button type="button" class="close-button" data-modal-close aria-label="Close dialog">${icon("i-close", "icon")}</button></div><form class="workflow-form"><div class="modal-body"><div class="form-grid">${definition.fields}</div><div class="inline-alert" role="alert"${definition.blockedReason ? "" : " hidden"}>${escapeHTML(definition.blockedReason || "")}</div></div><div class="modal-actions"><button type="button" class="button" data-modal-close>Cancel</button><button type="submit" class="button ${definition.danger ? "button-danger" : "button-primary"}"${definition.blockedReason ? " disabled" : ""}>${escapeHTML(definition.submit)}</button></div></form></section></div>`;
     root.querySelectorAll?.("[data-modal-close]").forEach((element) => element.addEventListener("click", (event) => {
       if (event.currentTarget === event.target || event.currentTarget.matches?.("button")) closeWorkflowDialog();
     }));
@@ -4928,7 +5083,10 @@
     developmentAuthorizationRoles,
     deriveOperatorContext,
     effectiveTargetedInstanceCreation,
-    reconciledTotal
+    reconciledTotal,
+    officialNICoDocumentationOrigin,
+    officialNICoDocumentation,
+    officialNICoDocumentationURL
   });
   if (browserWindow) browserWindow.NICO_APP = application;
   if (typeof module !== "undefined" && module.exports) module.exports = application;

@@ -16,6 +16,17 @@ This independently buildable UI is incubated in DANTE for deployment convenience
 
 The API clients are separated under `api/`. `adapters/view-models.js` converts canonical NICo and Kubernetes responses into presentation models; it does not persist or invent backend state.
 
+### Official documentation links
+
+The global Help control, major page headers, resource detail drawers, mutation
+dialogs, and every guided-onboarding step link to the canonical NVIDIA Infra
+Controller documentation at `https://docs.nvidia.com/infra-controller`.
+Destinations are selected from the fixed registry in `app.js`; they are never
+derived from API data or runtime configuration. Links open in a new tab with
+opener and referrer isolation. Page and drawer links use durable guide or API
+resource pages, while onboarding cards use the most relevant lifecycle section
+and exact create-operation reference.
+
 Collection requests follow the NICo `X-Pagination` response header until every
 page is loaded. If a later page or a separate collection fails, records already
 returned remain visible and the page identifies the failed resource, site, HTTP
