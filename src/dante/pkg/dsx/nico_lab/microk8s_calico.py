@@ -162,14 +162,17 @@ def configure(microk8s, timeout, manifest=MANIFEST):
     kubectl("wait", "--for=condition=Ready", "node/" + name, "--timeout=" + str(timeout) + "s")
     deadline = time.monotonic() + timeout
     while True:
-        if node_identity(get("nodes")) != (name, address):
+        nodes = get("nodes")
+        if node_identity(nodes) != (name, address):
             raise RuntimeError("Kubernetes node identity changed during Calico setup")
         configured = calico_container(get("daemonset", "calico-node", "-n", "kube-system"))
         values = {e["name"]: e.get("value") for e in configured.get("env", [])}
         if any(values.get(key) != value for key, value in DESIRED.items()):
             raise RuntimeError("Calico configuration changed during setup")
-        calico_node = get("nodes.crd.projectcalico.org", name)
-        actual = calico_node.get("spec", {}).get("bgp", {}).get("ipv4Address", "")
+        # MicroK8s uses Calico's Kubernetes datastore. Calico stores its Node
+        # IPv4 address on the core Kubernetes Node, not a nodes CRD. Wait for
+        # that annotation to converge after the daemonset rollout.
+        actual = nodes["items"][0]["metadata"].get("annotations", {}).get("projectcalico.org/IPv4Address", "")
         if actual and str(ipaddress.ip_interface(actual).ip) == address:
             break
         if time.monotonic() >= deadline:

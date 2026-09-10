@@ -155,6 +155,12 @@ func (c Client) ReconcileStratumSIMHost(ctx context.Context, certificate *Client
 	if machine.BMCInfo.IP != req.BMCIPAddress || !strings.EqualFold(machine.BMCInfo.MAC, req.Identity.BMCMACAddress) {
 		return result, fmt.Errorf("refusing simulated scout for mismatched Machine BMC")
 	}
+	// A retry has a fresh certificate and no process-local Scout session.
+	// These exact settled states require no Scout action. Re-enrolling here
+	// would incorrectly validate the tenant's PXE response as a Scout image.
+	if !stratumSIMHostNeedsScout(machine.State) {
+		return result, nil
+	}
 	// A pod replacement resets the DANTE compatibility state. Reapply only
 	// the exact disable operation NICo is already polling for, through NICo's
 	// own Redfish API path; never rewrite the machine's lifecycle state.
@@ -274,6 +280,10 @@ func (c Client) ReconcileStratumSIMHost(ctx context.Context, certificate *Client
 		return nil
 	})
 	return result, err
+}
+
+func stratumSIMHostNeedsScout(state string) bool {
+	return state != "Ready" && state != "Assigned/Ready"
 }
 
 func invokeStratumSIMHostJSON(ctx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor, name string, values any) (map[string]json.RawMessage, error) {
