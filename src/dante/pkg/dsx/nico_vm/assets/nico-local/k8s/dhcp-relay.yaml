@@ -24,11 +24,7 @@ data:
       bytes.fromhex(f"020000{number:02x}0002")
       for number in range(1, MACHINE_COUNT + 1)
     }
-    DPU_CLIENT_MACS = {
-      bytes.fromhex(f"020000{number:02x}0003")
-      for number in range(1, MACHINE_COUNT + 1)
-    }
-    ADMIN_CLIENT_MACS = HOST_CLIENT_MACS | DPU_CLIENT_MACS
+    ADMIN_CLIENT_MACS = HOST_CLIENT_MACS
     BLANK_DPU_CLIENT_MACS = {
       bytes.fromhex(f"020000{number:02x}0003")
       for number in range(FORCE_INJECT + 1, MACHINE_COUNT + 1)
@@ -361,6 +357,12 @@ spec:
       annotations:
         k8s.v1.cni.cncf.io/networks: '[{"name":"vm-bmc-admin","interface":"bmcadmin","ips":["192.168.49.1/24","192.168.50.1/24"]}]'
     spec:
+      initContainers:
+        - name: management-routing
+          image: NICO_DHCP_IMAGE
+          command: [sysctl, -w, net.ipv4.ip_forward=1]
+          securityContext:
+            privileged: true
       containers:
         - name: relay
           image: NICO_DHCP_IMAGE

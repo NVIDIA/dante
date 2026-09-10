@@ -361,6 +361,24 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		}
 	}
 	pxeBuild := contents["examples/nico-local/build-pxe-artifacts.sh"]
+	for _, contract := range []string{
+		`for artifact in scout.efi scout.squashfs carbide.efi carbide.root qcow-imager.efi; do`,
+		`install -m 0644 "$artifact_input_dir/qcow-imager.efi" \
+  "$context_dir/aarch64/qcow-imager.efi"`,
+		`install -m 0644 "$work_dir/qcow-output/qcow-imager.efi" \
+  "$context_dir/aarch64/nico-local-dpu-imager.efi"`,
+	} {
+		if !strings.Contains(pxeBuild, contract) {
+			t.Errorf("PXE builder must keep tenant and DPU installers separate: missing %q", contract)
+		}
+	}
+	for _, asset := range []string{"examples/nico-local/verify.sh", "examples/nico-local/k8s/pxe-patch.json"} {
+		for _, artifact := range []string{"qcow-imager.efi", "nico-local-dpu-imager.efi"} {
+			if !strings.Contains(contents[asset], artifact) {
+				t.Errorf("%s must verify installer %s", asset, artifact)
+			}
+		}
+	}
 	for _, requiredContract := range []string{
 		`docker cp "$artifact_container:/aarch64/$artifact" "$artifact_input_dir/$artifact"`,
 		`$artifact_input_dir/scout.efi`,
@@ -446,8 +464,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("DPU Packer asset is missing machine-interface identity contract %q", requiredContract)
 		}
 	}
-	if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], "UseRoutes=no\n      EOF\n          systemctl restart systemd-networkd") {
-		t.Error("DPU admin network heredoc must close before first-boot discovery setup")
+	if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], "UseRoutes=no\n\n      [Route]\n      Destination=$DPU_ADMIN_CIDR\n      Gateway=_dhcp4\n      EOF\n          systemctl restart systemd-networkd") {
+		t.Error("DPU admin network must route management services through its DHCP gateway before discovery")
 	}
 	for _, requiredContract := range []string{
 		`--machine-interface-id=\([0-9A-Fa-f]`,
@@ -628,6 +646,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		t.Error("DHCP relay does not have the minimal capabilities needed to bind UDP/67 and use raw sockets")
 	}
 	for _, requiredContract := range []string{
+		"ADMIN_CLIENT_MACS = HOST_CLIENT_MACS\n",
+		"command: [sysctl, -w, net.ipv4.ip_forward=1]",
 		"PXE_BOOT_CLIENT_MACS = HOST_CLIENT_MACS | BLANK_DPU_CLIENT_MACS",
 		"client_mac in PXE_BOOT_CLIENT_MACS",
 		`PXE_HTTP_BOOT_URL = b"http://192.168.49.202:8080/public/blobs/internal/aarch64/ipxe.efi"`,
