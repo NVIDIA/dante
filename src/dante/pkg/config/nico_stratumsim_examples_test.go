@@ -36,6 +36,7 @@ func TestSeparateStratumSIMWorkflows(t *testing.T) {
 		assert.Equal(t, conf.Global.BlockOnExit, "always")
 		assert.Assert(t, *conf.Global.Visualizer.Enabled)
 		if phase == "deploy" {
+			assert.Equal(t, conf.Tasks.DeployStratumSim.RedfishProxyImage, "")
 			assert.Assert(t, *conf.Tasks.IntegrateNicoStratumSim.SimulateHostLifecycle)
 			assert.Assert(t, !*conf.Tasks.IntegrateNicoStratumSim.RecreateLinkedMachine)
 			assert.Assert(t, *conf.Tasks.PrepareNicoLabConfig.StratumSIMBMCProxy)

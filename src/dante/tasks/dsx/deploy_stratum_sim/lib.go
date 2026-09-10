@@ -51,6 +51,10 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if t.conf.RemoteForwardPort < 1 || t.conf.RemoteForwardPort > 65535 {
 		return r, fmt.Errorf("StratumSIM remote forward port must be between 1 and 65535")
 	}
+	proxyImage, err := t.redfishProxyImage(r)
+	if err != nil {
+		return r, err
+	}
 	if err := nico.StopRetainedStratumSIMTunnel(proxyConf.LocalHost, proxyConf.LocalPort); err != nil {
 		return r, fmt.Errorf("replace prior StratumSIM SSH forward: %w", err)
 	}
@@ -70,7 +74,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		Image: t.conf.Image, Namespace: t.conf.Namespace, Name: t.conf.Name,
 		APIHost: t.conf.APIHost, APIPort: t.conf.APIPort, WebTransportPort: t.conf.WebTransportPort,
 		EnableRedfish: t.conf.RedfishEnabled != nil && *t.conf.RedfishEnabled,
-		RedfishPort:   t.conf.RedfishPort, RedfishProxyImage: t.conf.RedfishProxyImage,
+		RedfishPort:   t.conf.RedfishPort, RedfishProxyImage: proxyImage,
 		RedfishLabel: t.conf.RedfishLabel, RedfishType: t.conf.RedfishType,
 		DatabaseMode: t.conf.DatabaseMode, RunAsUser: t.conf.RunAsUser,
 		RegistryInsecure: t.conf.RegistryInsecure != nil && *t.conf.RegistryInsecure,
@@ -113,8 +117,20 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	r.DeployStratumSim = &types.Result{
 		Namespace: deployed.Namespace, Name: deployed.Name, Service: deployed.Service, Image: deployed.Image,
 		InClusterEndpoint: deployed.InClusterEndpoint, RedfishEndpoint: deployed.RedfishEndpoint,
-		RedfishLabel: deployed.RedfishLabel, PrivateEndpoint: privateEndpoint,
+		RedfishProxyImage: deployed.RedfishProxyImage,
+		RedfishLabel:      deployed.RedfishLabel, PrivateEndpoint: privateEndpoint,
 		RemoteForwardPort: t.conf.RemoteForwardPort, URL: url,
 	}
 	return r, nil
+}
+
+func (t Task) redfishProxyImage(r tasks.WorkflowResults) (string, error) {
+	if t.conf.RedfishEnabled == nil || !*t.conf.RedfishEnabled {
+		return "", nil
+	}
+	var registry, tag, architecture string
+	if build := r.BuildNicoImages; build != nil {
+		registry, tag, architecture = build.Registry, build.Tag, build.Architecture
+	}
+	return nico.ResolveStratumSIMRedfishProxyImage(t.conf.RedfishProxyImage, registry, tag, architecture)
 }

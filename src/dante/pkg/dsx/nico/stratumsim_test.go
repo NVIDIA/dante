@@ -15,6 +15,45 @@ import (
 	"gotest.tools/v3/assert"
 )
 
+func TestResolveStratumSIMRedfishProxyImage(t *testing.T) {
+	previous := exec.DefaultExecMode
+	exec.DefaultExecMode = "standard"
+	t.Cleanup(func() { exec.DefaultExecMode = previous })
+	digestImage := "registry.example/custom/proxy@sha256:" + strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		name, override, registry, tag, architecture, want, errorContains string
+	}{
+		{name: "arm64 build", registry: "arm-host:5000/nico", tag: "revision1", architecture: "arm64", want: "arm-host:5000/nico/nico-runtime-container:revision1-arm64"},
+		{name: "amd64 build", registry: "x86-host:5000/nico", tag: "revision2", architecture: "amd64", want: "x86-host:5000/nico/nico-runtime-container:revision2-amd64"},
+		{name: "normalized build", registry: " registry.example/team/ ", tag: " revision3 ", architecture: "amd64", want: "registry.example/team/nico-runtime-container:revision3-amd64"},
+		{name: "standalone override", override: "registry.example/custom/proxy:v1", want: "registry.example/custom/proxy:v1"},
+		{name: "override wins", override: digestImage, registry: "ignored", tag: "latest", architecture: "invalid", want: digestImage},
+		{name: "missing result", errorContains: "completed build-nico-images result"},
+		{name: "missing registry", tag: "revision1", architecture: "arm64", errorContains: "completed build-nico-images result"},
+		{name: "missing tag", registry: "registry.example/nico", architecture: "arm64", errorContains: "completed build-nico-images result"},
+		{name: "missing architecture", registry: "registry.example/nico", tag: "revision1", errorContains: "completed build-nico-images result"},
+		{name: "invalid architecture", registry: "registry.example/nico", tag: "revision1", architecture: "riscv64", errorContains: "supported build architecture"},
+		{name: "dry-run placeholder rejected live", registry: "registry.example/nico", tag: "revision1", architecture: "remote", errorContains: "supported build architecture"},
+		{name: "latest build", registry: "registry.example/nico", tag: "latest", architecture: "arm64", errorContains: "versioned tag"},
+		{name: "invalid tag", registry: "registry.example/nico", tag: "bad/tag", architecture: "arm64", errorContains: "versioned tag"},
+		{name: "registry URL", registry: "https://registry.example/nico", tag: "revision1", architecture: "arm64", errorContains: "valid build registry"},
+		{name: "untagged override", override: "registry.example/proxy", errorContains: "invalid StratumSIM redfish_proxy_image"},
+		{name: "latest override", override: "registry.example/proxy:latest", errorContains: "invalid StratumSIM redfish_proxy_image"},
+		{name: "override URL", override: "https://registry.example/proxy:v1", errorContains: "without a URL scheme"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			image, err := ResolveStratumSIMRedfishProxyImage(tc.override, tc.registry, tc.tag, tc.architecture)
+			if tc.errorContains != "" {
+				assert.ErrorContains(t, err, tc.errorContains)
+				assert.Equal(t, image, "")
+				return
+			}
+			assert.NilError(t, err)
+			assert.Equal(t, image, tc.want)
+		})
+	}
+}
+
 func TestStratumSIMManifestDefinesSingleSecureServiceBackedInstance(t *testing.T) {
 	req := normalizeStratumSIMRequest(StratumSIMRequest{
 		Image:             "spark-devtech2:5000/dante/stratumsim:v0.2.0-rc10-arm64",

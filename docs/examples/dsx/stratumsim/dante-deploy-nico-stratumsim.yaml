@@ -147,7 +147,6 @@ tasks:
 
   deploy-stratum-sim:
     image: nico-host-1:5000/dante/stratumsim:v0.2.0-rc10-arm64
-    redfish_proxy_image: nico-host-1:5000/nico/nico-runtime-container:REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA-arm64
     namespace: stratumsim
     name: stratumsim
     registry_insecure: true
