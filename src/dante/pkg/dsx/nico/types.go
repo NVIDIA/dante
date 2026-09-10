@@ -522,7 +522,6 @@ type ExpectedMachineSpec struct {
 	Name                     string            `json:"name"`
 	SiteID                   string            `json:"siteId"`
 	BMCMACAddress            string            `json:"bmcMacAddress"`
-	BMCIPAddress             string            `json:"bmcIpAddress,omitempty"`
 	DefaultBMCUsername       string            `json:"defaultBmcUsername"`
 	DefaultBMCPassword       string            `json:"defaultBmcPassword"`
 	ChassisSerialNumber      string            `json:"chassisSerialNumber"`
@@ -540,12 +539,10 @@ type ExpectedMachine struct {
 	Name                     string            `json:"name" yaml:"name"`
 	SiteID                   string            `json:"siteId" yaml:"site_id"`
 	BMCMACAddress            string            `json:"bmcMacAddress" yaml:"bmc_mac_address"`
-	BMCIPAddress             string            `json:"bmcIpAddress" yaml:"bmc_ip_address"`
 	ChassisSerialNumber      string            `json:"chassisSerialNumber" yaml:"chassis_serial_number"`
 	FallbackDPUSerialNumbers []string          `json:"fallbackDPUSerialNumbers" yaml:"fallback_dpu_serial_numbers"`
 	MachineID                string            `json:"machineId" yaml:"machine_id"`
 	Labels                   map[string]string `json:"labels" yaml:"labels"`
-	HostLifecycleProfile     map[string]any    `json:"hostLifecycleProfile" yaml:"host_lifecycle_profile"`
 	// ReconciliationAction says whether the machine was created, unchanged,
 	// patched, or recovered.
 	ReconciliationAction ExpectedResourceAction `json:"-" yaml:"-"`
@@ -637,25 +634,6 @@ type MachineFlowMachine struct {
 	Status        string                 `json:"status" yaml:"status"`
 	Updated       string                 `json:"updated" yaml:"updated"`
 	StatusHistory []MachineStatusHistory `json:"statusHistory" yaml:"status_history"`
-}
-
-// SiteExplorerEndpoint is the operator-visible state of one BMC endpoint.
-type SiteExplorerEndpoint struct {
-	Address              string                     `json:"address" yaml:"address"`
-	Report               SiteExplorerEndpointReport `json:"report" yaml:"report"`
-	ReportVersion        string                     `json:"reportVersion" yaml:"report_version"`
-	ExplorationRequested bool                       `json:"explorationRequested" yaml:"exploration_requested"`
-	PreingestionState    string                     `json:"preingestionState" yaml:"preingestion_state"`
-}
-
-// SiteExplorerEndpointReport contains the discovery outcome used to correlate
-// an endpoint with a Core Machine without exposing any credential material.
-type SiteExplorerEndpointReport struct {
-	EndpointType           string `json:"endpointType" yaml:"endpoint_type"`
-	LastExplorationError   string `json:"lastExplorationError" yaml:"last_exploration_error"`
-	MachineID              string `json:"machineId" yaml:"machine_id"`
-	LastExplorationLatency string `json:"lastExplorationLatency" yaml:"last_exploration_latency"`
-	Vendor                 string `json:"vendor" yaml:"vendor"`
 }
 
 // MachineFlowMetadata is the hardware identity exposed by a Machine detail or

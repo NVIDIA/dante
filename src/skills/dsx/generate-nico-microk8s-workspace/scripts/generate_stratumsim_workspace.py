@@ -50,8 +50,10 @@ def generate_stratumsim_workspace(args):
     files = {}
     for name in WORKFLOW_FILES:
         text = render_workflow((source / name).read_text(), args.visualizer_port, args.openapi_port,
-                               args.kubernetes_proxy_port, args.stratumsim_proxy_port, args.workspace_name,
+                               args.kubernetes_proxy_port, args.workspace_name,
                                args.target_host, args.remote_user, args.repository, args.revision, sha, key)
+        text = re.sub(r"(?m)^(      local_port: |    remote_forward_port: )18089$",
+                      lambda match: match[1] + str(args.stratumsim_proxy_port), text)
         if image and name == WORKFLOW_FILES[0]:
             text, count = re.subn(r"(?m)^    image: [^\n]+/dante/stratumsim:[^\n]+$", "    image: " + image, text)
             if count != 1:

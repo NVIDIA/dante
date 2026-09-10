@@ -157,10 +157,11 @@ for NICo sudo operations. Do not put a password in YAML or a shell command.
 
 No KVM, VM daemon, or Machine-a-Tron is required. Native StratumSIM DHCP/PXE
 requires a single-node Linux target with Multus and bridge/static CNI plugins.
-The current numbered-transit implementation additionally requires Calico to
-already use `kubernetes-internal-ip` address detection. It refuses `first-found`
-without changing it: an added bridge can otherwise become Calico's node address.
-This prerequisite is not automatically configured by the workflow.
+The workflow's `deploy-nico-microk8s` task configures and verifies Calico's
+`kubernetes-internal-ip` address detection before simulator integration.
+The numbered-transit helper retains its safety check and refuses `first-found`
+without changing shared networking itself. No manual Calico configuration is
+required when running the complete setup workflow.
 The transit must use link-local IPv4 (`169.254.254.252/30` by default), which
 MicroK8s excludes from its certificate address detection. Global bridge addresses
 can trigger certificate regeneration and a cluster-wide container restart and
@@ -229,3 +230,11 @@ YYYY-MM-DD_HH-MM-SS-abcdefghijklmnop. Do not create workspace-root log, exit,
 or kubeconfig files. The live UI is http://127.0.0.1:8888/nico-ui/.
 Native PXE fetch validation is not Scout execution. DANTE's optional simulated
 Scout adapter does not certify physical boot, erasure, TPM, or validation.
+The standalone DGX fixture contains no racks. Validation accepts a successful
+empty rack collection and records `count=0` without a configuration override.
+Rack API errors and malformed responses still fail validation. Dataset import
+completeness must be checked against the selected dataset's expected inventory.
+When resuming at `validate-nico`, DANTE restores missing REST, Keycloak,
+Temporal, and Kubernetes-status UI tunnels alongside the StratumSIM tunnel.
+These private listeners remain alive after validation while the runner stays
+open; restoring them does not redeploy NICo services.
