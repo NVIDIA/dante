@@ -114,8 +114,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertIn("--workflow populate-mock-aifactory-data", readme)
             self.assertIn("--workflow deploy-nico-microk8s-cached", readme)
             self.assertIn("--workflow destroy-nico-microk8s-warm", readme)
-            self.assertIn("nico/machine-a-tron", readme)
-            self.assertIn("fixed platform `linux/amd64`", readme)
+            self.assertNotIn("Machine-a-Tron", readme)
             self.assertIn("12-VM NICo managed-host lab", readme)
             self.assertIn("192.168.49.1:5000", readme)
             self.assertIn("MetalLB uses the separate `192.168.176.0/24` range", readme)
@@ -202,8 +201,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 "        pxe_artifact_base_image: 127.0.0.1:5000/nico/nico:10194c3fd71b94d77edf5053fdaa8dcadb2fbdda",
                 cached,
             )
-            self.assertIn("        image_registry: nico-host-2:5000/nico", cached)
-            self.assertIn("        image_tag: 10194c3fd71b94d77edf5053fdaa8dcadb2fbdda", cached)
+            self.assertNotIn("nico-add-machine-a-tron-instance", cached)
             self.assertIn("    - deploy-nico-rest\n    - deploy-nico-openapi\n    - deploy-nico-flow", deploy)
             self.assertIn("ip_address: nico-host-2", deploy)
             self.assertIn("repository: https://github.com/example/infra-controller.git", deploy)
@@ -221,7 +219,6 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 "    - install-nico-vm-prereqs\n"
                 "    - deploy-nico-vms\n"
                 "    - exercise-nico-machine-flow\n"
-                "    - nico-add-machine-a-tron-instance\n"
                 "    - populate-mock-aifactory-data\n"
                 "    - diagnose-nico",
                 deploy,
@@ -239,16 +236,11 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 self.assertEqual(workflow.count("          - nico/nico\n"), expected_validations)
                 self.assertIn("    tail_lines: 200\n", workflow)
                 self.assertIn("    follow_seconds: 0\n", workflow)
-                self.assertIn("    include_machine_a_tron: true", workflow)
-                self.assertRegex(
-                    workflow,
-                    r"(?m)^  nico-add-machine-a-tron-instance:\n"
-                    r"(?:    #.*\n)?    instances: 10\n"
-                    r"    namespace: nico-mat$",
-                )
-                self.assertEqual(workflow.count("          - nico/machine-a-tron\n"), expected_validations)
-                self.assertIn("      - nico-mat\n", workflow)
-                self.assertIn("      - name: nico-mat\n", workflow)
+                self.assertIn("    include_machine_a_tron: false", workflow)
+                self.assertNotIn("nico-add-machine-a-tron-instance", workflow)
+                self.assertNotIn("          - nico/machine-a-tron\n", workflow)
+                self.assertNotIn("      - nico-mat\n", workflow)
+                self.assertNotIn("      - name: nico-mat\n", workflow)
                 self.assertIn(
                     "  install-nico-vm-prereqs:\n"
                     "    working_directory: /home/username2/nico/vm\n"
@@ -309,7 +301,6 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 "    - install-nico-vm-prereqs\n"
                 "    - deploy-nico-vms\n"
                 "    - exercise-nico-machine-flow\n"
-                "    - nico-add-machine-a-tron-instance\n"
                 "    - populate-mock-aifactory-data\n"
                 "    - diagnose-nico",
                 combined,
@@ -319,19 +310,9 @@ class GenerateWorkspaceTest(unittest.TestCase):
             destroy = (output / "dante-destroy-nico-microk8s.yaml").read_text()
             self.assertIn("  destroy-nico-openapi:\n", destroy)
             for workflow in (destroy, combined):
-                self.assertIn(
-                    "  destroy-nico-machine-a-tron:\n"
-                    "    run_when: always\n"
-                    "    confirm: true\n"
-                    "    source_path: /home/username2/nico/infra-controller-fork-dante-lab\n"
-                    "    namespace: nico-mat\n"
-                    "    delete_namespace: true\n"
-                    "    wait_timeout_seconds: 300",
-                    workflow,
-                )
+                self.assertNotIn("destroy-nico-machine-a-tron", workflow)
                 self.assertIn(
                     "    - destroy-nico-openapi\n"
-                    "    - destroy-nico-machine-a-tron\n"
                     "    - deregister-nico-machines\n"
                     "    - destroy-nico-vms\n"
                     "    - destroy-nico-site-agent",
@@ -427,12 +408,12 @@ class GenerateWorkspaceTest(unittest.TestCase):
             "    machines: 3\n"
             "    force_inject: 1\n"
             "  validate-nico:\n"
-            "    expected_machine_count: 13\n"
+            "    expected_machine_count: 3\n"
         )
         rendered = apply_vm_partition("test.yaml", source, machines=5, force_inject=2)
         self.assertIn("    machines: 5\n", rendered)
         self.assertIn("    force_inject: 2\n", rendered)
-        self.assertIn("    expected_machine_count: 15\n", rendered)
+        self.assertIn("    expected_machine_count: 5\n", rendered)
 
     def test_normalizes_workspace_name_for_docker(self) -> None:
         self.assertEqual(workspace_slug(" NICo Workspace 2 "), "nico-workspace-2")
