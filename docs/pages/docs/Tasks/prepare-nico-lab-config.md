@@ -13,9 +13,18 @@ one replica, changes the upstream schedulable-node preflight gate, assigns a
 site identity, and creates explicit L2 MetalLB pools for a non-high-availability
 lab. When `vault_replicas` is `1`, it also removes multi-node `retry_join`
 stanzas and lowers the Raft autopilot quorum to one so the standalone lab pod
-does not wait for absent peers. The generated Core values use
+does not wait for absent peers. For Vault unsealing, it rewrites the legacy
+fixed-three-pod script for one pod, or preserves the recognized replica-aware
+script that derives pod ordinals from the Vault StatefulSet. Unknown or
+partially matching unseal scripts fail preparation instead of silently leaving
+multi-pod assumptions in a single-replica lab. The generated Core values use
 `nico-api.nico-system.svc.cluster.local` as the API certificate DNS name and
 uses absolute `*.svc.cluster.local.` names for runtime service connections.
+The dynamic prerequisites template accepts either `https://vault.vault:8200`
+or `https://vault.vault.svc.cluster.local:8200` and normalizes it to
+`https://vault.vault.svc.cluster.local.:8200`, leaving the token lookup template
+unchanged. An already-absolute address is preserved; unrecognized addresses
+still fail preparation.
 It also configures the PostgreSQL operator with the absolute `cluster.local.`
 domain, and rewrites REST, mock-data, and Machine-a-Tron runtime endpoints,
 including the Machine-a-Tron BMC mock, to rooted service names. It derives the

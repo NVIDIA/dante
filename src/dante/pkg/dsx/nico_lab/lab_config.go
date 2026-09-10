@@ -769,24 +769,55 @@ if vault == 1:
 
     unseal_vault = root / 'helm-prereqs/unseal_vault.sh'
     content = unseal_vault.read_text()
-    replacements = {
-        'Waiting for all 3 Vault pods to be initialized':
-            'Waiting for the Vault pod to be initialized',
-        'for POD in vault-0 vault-1 vault-2; do':
-            'for POD in vault-0; do',
-        'All Vault pods are initialized':
-            'Vault pod is initialized',
-        '''# Wait for vault-0 (leader) to be elected before unsealing followers
+    if 'VAULT_REPLICAS' in content:
+        # The spark-arm64 fork already derives its pod ordinals from the
+        # StatefulSet. Preserve that script rather than applying the legacy
+        # three-pod rewrite. Require the known lookup and both replica-bounded
+        # loops; a partial match must not silently leave absent-peer waits.
+        active_content = '\n'.join(
+            line for line in content.splitlines()
+            if not line.lstrip().startswith('#')
+        ) + '\n'
+        replica_aware_blocks = (
+            '''VAULT_REPLICAS="$(kubectl get statefulset vault -n "${NAMESPACE}" -o jsonpath='{.spec.replicas}')"
+''',
+            '''for ORDINAL in $(seq 0 "$((VAULT_REPLICAS - 1))"); do
+    POD="vault-${ORDINAL}"
+''',
+            '''unseal_pod vault-0
+if (( VAULT_REPLICAS > 1 )); then
+    sleep 10
+    for ORDINAL in $(seq 1 "$((VAULT_REPLICAS - 1))"); do
+        unseal_pod "vault-${ORDINAL}"
+    done
+fi
+''',
+        )
+        for block in replica_aware_blocks:
+            if len(re.findall('^' + re.escape(block), active_content, re.MULTILINE)) != 1:
+                raise RuntimeError(f'Vault unseal replica-aware control flow was not recognized in {unseal_vault}')
+        if (len(re.findall(r'^\s*(?:export\s+)?VAULT_REPLICAS=', active_content, re.MULTILINE)) != 1
+                or re.search(r'\bvault-[1-9][0-9]*\b', active_content)):
+            raise RuntimeError(f'Vault unseal has conflicting replica or fixed-pod configuration in {unseal_vault}')
+    else:
+        replacements = {
+            'Waiting for all 3 Vault pods to be initialized':
+                'Waiting for the Vault pod to be initialized',
+            'for POD in vault-0 vault-1 vault-2; do':
+                'for POD in vault-0; do',
+            'All Vault pods are initialized':
+                'Vault pod is initialized',
+            '''# Wait for vault-0 (leader) to be elected before unsealing followers
 sleep 10
 unseal_pod vault-1
 unseal_pod vault-2
 ''': '',
-    }
-    for old, new in replacements.items():
-        if old not in content:
-            raise RuntimeError(f'Vault unseal value {old!r} was not recognized in {unseal_vault}')
-        content = content.replace(old, new, 1)
-    unseal_vault.write_text(content)
+        }
+        for old, new in replacements.items():
+            if old not in content:
+                raise RuntimeError(f'Vault unseal value {old!r} was not recognized in {unseal_vault}')
+            content = content.replace(old, new, 1)
+        unseal_vault.write_text(content)
 
 metallb = root / 'helm-prereqs/values/metallb-config.yaml'
 metallb.write_text(f'''apiVersion: metallb.io/v1beta1
@@ -951,6 +982,14 @@ optional_absolute_dns_replacements = {
 for relative, replacements in absolute_dns_replacements.items():
     path = root / relative
     content = path.read_text()
+    if relative == 'helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl':
+        # The spark-arm64 fork uses the namespace-qualified short name here.
+        # Expand that known alias before the existing absolute-DNS rewrite;
+        # leave the live-token template untouched and reject unknown addresses.
+        content = content.replace(
+            'address: "https://vault.vault:8200"',
+            'address: "https://vault.vault.svc.cluster.local:8200"',
+        )
     for old, new in replacements.items():
         if new in content:
             continue
