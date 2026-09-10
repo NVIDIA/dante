@@ -10,6 +10,8 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	"github.com/nvidia/dante/src/dante/tasks"
+	"github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images"
+	buildtypes "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images/types"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
 	"gotest.tools/v3/assert"
 )
@@ -37,12 +39,74 @@ func TestDeployStratumSIMDryRunReturnsSharedEndpoints(t *testing.T) {
 		Namespace: "stratumsim", Name: "stratumsim", APIHost: "0.0.0.0",
 		APIPort: 8088, WebTransportPort: 8089, DatabaseMode: "memory", RunAsUser: 10001,
 		RegistryInsecure: &enabled, RemoteForwardPort: 18089, WaitTimeoutSeconds: 300,
+		RedfishEnabled: &enabled,
 	}}
 
-	results, err := task.Run(tasks.WorkflowResults{})
+	disabled := false
+	conf.Tasks.BuildNicoImages = buildtypes.Config{
+		SourcePath: "/tmp/nico-source", Registry: "registry.example/nico", Tag: "revision1",
+		Target: "images", BuilderName: "dante-nico", IncludeMachineATron: &disabled,
+	}
+	buildTask, err := build_nico_images.InitTask(conf)
 	assert.NilError(t, err)
+	built, err := buildTask.Run(tasks.WorkflowResults{})
+	assert.NilError(t, err)
+	assert.Equal(t, built.BuildNicoImages.Architecture, "remote")
+	results, err := task.Run(built)
+	assert.NilError(t, err)
+	t.Cleanup(func() { assert.NilError(t, nico.StopRetainedStratumSIMTunnel("127.0.0.1", 18089)) })
+	assert.Equal(t, results.DeployStratumSim.RedfishProxyImage, "registry.example/nico/nico-runtime-container:revision1-remote")
 	assert.Equal(t, results.DeployStratumSim.InClusterEndpoint, "http://stratumsim.stratumsim.svc.cluster.local:8088")
 	assert.Equal(t, results.DeployStratumSim.PrivateEndpoint, "http://127.0.0.1:18089")
 	assert.Equal(t, results.DeployStratumSim.URL, "http://127.0.0.1:8888/proxy/stratumsim/docs/")
 	assert.NilError(t, nico.StopRetainedStratumSIMTunnel("127.0.0.1", 18089))
+}
+
+func TestRedfishProxyImageTaskSelection(t *testing.T) {
+	enabled, disabled := true, false
+	for _, tc := range []struct {
+		name          string
+		enabled       *bool
+		override      string
+		build         *buildtypes.Result
+		want          string
+		errorContains string
+	}{
+		{name: "disabled without build", enabled: &disabled},
+		{name: "unset without build"},
+		{name: "disabled ignores override", enabled: &disabled, override: "invalid"},
+		{name: "missing build", enabled: &enabled, errorContains: "explicit redfish_proxy_image"},
+		{name: "incomplete build", enabled: &enabled, build: &buildtypes.Result{Registry: "registry.example/nico"}, errorContains: "completed build-nico-images result"},
+		{name: "build result", enabled: &enabled, build: &buildtypes.Result{Registry: "registry.example/nico", Tag: "revision1", Architecture: "arm64"}, want: "registry.example/nico/nico-runtime-container:revision1-arm64"},
+		{name: "standalone override", enabled: &enabled, override: "registry.example/custom:v2", want: "registry.example/custom:v2"},
+		{name: "override wins", enabled: &enabled, override: "registry.example/custom:v2", build: &buildtypes.Result{Registry: "registry.example/nico", Tag: "revision1", Architecture: "arm64"}, want: "registry.example/custom:v2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := Task{conf: types.Config{RedfishEnabled: tc.enabled, RedfishProxyImage: tc.override}}
+			image, err := task.redfishProxyImage(tasks.WorkflowResults{BuildNicoImages: tc.build})
+			if tc.errorContains != "" {
+				assert.ErrorContains(t, err, tc.errorContains)
+				return
+			}
+			assert.NilError(t, err)
+			assert.Equal(t, image, tc.want)
+		})
+	}
+}
+
+func TestMissingRedfishProxyImageFailsBeforeReplacingTunnel(t *testing.T) {
+	enabled := true
+	closed := false
+	const port = 18090
+	assert.NilError(t, nico.RetainStratumSIMTunnel("127.0.0.1", port, nil, func() { closed = true }))
+	t.Cleanup(func() { assert.NilError(t, nico.StopRetainedStratumSIMTunnel("127.0.0.1", port)) })
+	task := Task{
+		conf: types.Config{RedfishEnabled: &enabled, RemoteForwardPort: port},
+		workflowConf: tasks.WorkflowConfig{Global: tasks.GlobalConfig{Visualizer: tasks.VisualizerConfig{
+			Enabled: &enabled, StratumSIMProxy: tasks.VisualizerHTTPProxyConfig{Enabled: &enabled, LocalPort: port},
+		}}},
+	}
+	_, err := task.Run(tasks.WorkflowResults{})
+	assert.ErrorContains(t, err, "completed build-nico-images result")
+	assert.Assert(t, !closed, "missing image must not replace a retained tunnel or attempt SSH")
 }
