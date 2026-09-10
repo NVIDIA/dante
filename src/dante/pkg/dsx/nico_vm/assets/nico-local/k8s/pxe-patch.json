@@ -10,7 +10,7 @@
             "command": [
               "/bin/sh",
               "-c",
-              "set -eu; destination=/forge-boot-artifacts/blobs/internal/aarch64; mkdir -p \"$destination\"; cp -a /aarch64/. \"$destination/\"; cp /nico-local-site-root/ca.crt /forge-boot-artifacts/blobs/internal/site-root.pem; for artifact in ipxe.efi qcow-imager.efi scout.efi scout.squashfs carbide.efi carbide.root nico-local-dpu.qcow2; do test -s \"$destination/$artifact\"; done; test -s /forge-boot-artifacts/blobs/internal/site-root.pem"
+              "set -eu; destination=/forge-boot-artifacts/blobs/internal/aarch64; mkdir -p \"$destination\"; cp -a /aarch64/. \"$destination/\"; cp /nico-local-site-root/ca.crt /forge-boot-artifacts/blobs/internal/site-root.pem; for artifact in ipxe.efi qcow-imager.efi nico-local-dpu-imager.efi scout.efi scout.squashfs carbide.efi carbide.root nico-local-dpu.qcow2; do test -s \"$destination/$artifact\"; done; test -s /forge-boot-artifacts/blobs/internal/site-root.pem"
             ],
             "volumeMounts": [
               {
@@ -23,6 +23,12 @@
                 "readOnly": true
               }
             ]
+          },
+          {
+            "name": "nico-local-tenant-routes",
+            "image": "127.0.0.1:5000/nico/nico-local-router@sha256:1bc948d98c089e0d99dfc55b3230b1a65fa869c60de4b784cbda7c0f1227ad11",
+            "securityContext": {"capabilities": {"add": ["NET_ADMIN"]}},
+            "command": ["sh", "-ec", "ip route replace 192.168.49.0/24 dev bmcadmin mtu 1450; ip route replace 192.168.50.0/24 via 192.168.49.1 dev bmcadmin; ip route replace 10.123.0.0/16 via 192.168.49.254 dev bmcadmin mtu 1450"]
           }
         ],
         "containers": [

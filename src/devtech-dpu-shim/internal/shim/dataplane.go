@@ -7,14 +7,22 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 // Projection is the concrete OVS state derived from one NICo/NVUE revision.
 type Projection struct {
-	VLAN int `json:"vlan,omitempty"`
-	VNI  int `json:"vni"`
+	VLAN      int      `json:"vlan,omitempty"`
+	VNI       int      `json:"vni"`
+	VRF       string   `json:"vrf,omitempty"`
+	Addresses []string `json:"addresses,omitempty"`
+	ASN       int      `json:"asn,omitempty"`
+	RouterID  string   `json:"router_id,omitempty"`
+	ImportRTs []string `json:"import_rts,omitempty"`
+	ExportRTs []string `json:"export_rts,omitempty"`
 }
 
 // Dataplane is the extension boundary for development implementations of HBN.
@@ -30,6 +38,9 @@ type OVSDataplane struct {
 }
 
 func (d OVSDataplane) Apply(ctx context.Context, projection *Projection) error {
+	if err := d.removeRoutedLinks(ctx, projection); err != nil {
+		return err
+	}
 	if projection == nil {
 		return d.run(ctx, "ovs-vsctl", "--if-exists", "del-br", bridgeName)
 	}
@@ -59,6 +70,9 @@ func (d OVSDataplane) Apply(ctx context.Context, projection *Projection) error {
 				return err
 			}
 		}
+	}
+	if projection.VRF != "" {
+		return d.applyRouted(ctx, projection)
 	}
 	tunnelPorts := make([]string, 0, len(remoteIPs))
 	for index, peer := range remoteIPs {
@@ -169,7 +183,56 @@ func extractRoutedDataplane(config map[string]any, interfaces map[string]any) (*
 		if err != nil {
 			return nil, fmt.Errorf("NVUE VNI %q is not numeric", vniText)
 		}
-		return &Projection{VNI: vni}, nil
+		if vni < 1 || vni > 16777215 {
+			return nil, fmt.Errorf("NVUE VNI must be between 1 and 16777215")
+		}
+		if len(vrfName) > 15 {
+			return nil, fmt.Errorf("host routed VRF exceeds the Linux interface name limit")
+		}
+		projection := &Projection{VNI: vni, VRF: vrfName}
+		projection.ASN, err = integerValue(nestedValue(config, "router", "bgp", "autonomous-system"))
+		if err != nil || projection.ASN < 1 || uint64(projection.ASN) > 4294967295 {
+			return nil, fmt.Errorf("routed NVUE configuration requires a valid BGP ASN")
+		}
+		projection.RouterID, _ = nestedValue(config, "router", "bgp", "router-id").(string)
+		if address, err := netip.ParseAddr(projection.RouterID); err != nil || !address.Is4() {
+			return nil, fmt.Errorf("routed NVUE configuration requires an IPv4 BGP router ID")
+		}
+		bgp := nestedObject(config, "vrf", vrfName, "router", "bgp")
+		for _, direction := range []struct {
+			path        []string
+			destination *[]string
+		}{
+			{[]string{"route-import", "from-evpn", "route-target"}, &projection.ImportRTs},
+			{[]string{"route-export", "to-evpn", "route-target"}, &projection.ExportRTs},
+		} {
+			for target := range nestedObject(bgp, direction.path...) {
+				if target == "auto" {
+					continue
+				}
+				asn, number, ok := strings.Cut(target, ":")
+				if !ok {
+					return nil, fmt.Errorf("invalid EVPN route target %q", target)
+				}
+				if _, err := strconv.ParseUint(asn, 10, 32); err != nil {
+					return nil, fmt.Errorf("invalid EVPN route target %q", target)
+				}
+				if _, err := strconv.ParseUint(number, 10, 32); err != nil {
+					return nil, fmt.Errorf("invalid EVPN route target %q", target)
+				}
+				*direction.destination = append(*direction.destination, target)
+			}
+			slices.Sort(*direction.destination)
+		}
+		for address := range nestedObject(hostInterface, "ip", "address") {
+			prefix, err := netip.ParsePrefix(address)
+			if err != nil {
+				return nil, fmt.Errorf("host routed address %q is invalid: %w", address, err)
+			}
+			projection.Addresses = append(projection.Addresses, prefix.String())
+		}
+		slices.Sort(projection.Addresses)
+		return projection, nil
 	}
 	return nil, nil
 }
