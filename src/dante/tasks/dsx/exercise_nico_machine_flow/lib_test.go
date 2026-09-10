@@ -6,8 +6,10 @@ package exercise_nico_machine_flow
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/creasty/defaults"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
@@ -26,6 +28,7 @@ type fakeMachineFlowAPI struct {
 	siteCalls       int
 	siteFailures    int
 	beforeExpected  func() error
+	expectedSpecs   []nico.ExpectedMachineSpec
 	expectedResult  *nico.ExpectedMachine
 	machineResult   *nico.MachineFlowMachine
 	machineError    error
@@ -45,12 +48,14 @@ func (f *fakeMachineFlowAPI) FindSite(context.Context, string) (nico.MachineFlow
 
 func (f *fakeMachineFlowAPI) EnsureExpectedMachine(_ context.Context, spec nico.ExpectedMachineSpec) (nico.ExpectedMachine, bool, []nico.LifecycleOperationResult, error) {
 	f.ensureCalls++
+	f.expectedSpecs = append(f.expectedSpecs, spec)
 	number := spec.Name[len(spec.Name)-1:]
 	return nico.ExpectedMachine{
 		ID: "expected-" + number, Name: spec.Name, SiteID: spec.SiteID,
 		BMCMACAddress: spec.BMCMACAddress, ChassisSerialNumber: spec.ChassisSerialNumber,
 		FallbackDPUSerialNumbers: spec.FallbackDPUSerialNumbers,
 		ReconciliationAction:     nico.ExpectedResourceCreated,
+		DPFEnabled:               spec.DPFEnabled,
 	}, true, []nico.LifecycleOperationResult{passedOperation("ensure-expected-machine")}, nil
 }
 
@@ -199,9 +204,11 @@ func TestRunMachineFlowOwnsPollingAndSubmitsMutationsOnce(t *testing.T) {
 
 func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 	registerOnly := true
+	dpfEnabled := true
 	task := Task{conf: types.Config{
 		SiteName: "nico-local-dns-lab", PollIntervalSeconds: 1,
 		DiscoveryTimeoutSeconds: 1, RegisterOnly: &registerOnly,
+		DPFEnabled: &dpfEnabled,
 	}}
 	topology := nico_vm.DefaultManagedHostTopology()
 	api := &fakeMachineFlowAPI{}
@@ -233,6 +240,26 @@ func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 	}
 	if result.Power != nil || result.Validation != nil || len(result.DPUAgents) != 0 {
 		t.Fatalf("register-only recorded post-registration evidence: %#v", result)
+	}
+	for _, spec := range api.expectedSpecs {
+		if !spec.DPFEnabled {
+			t.Fatal("DPF registration did not reach the NICo client")
+		}
+	}
+}
+
+func TestDPFConfigDefaultsAndRejectsPXEFlow(t *testing.T) {
+	conf := types.Config{}
+	if err := defaults.Set(&conf); err != nil {
+		t.Fatal(err)
+	}
+	if conf.DPFEnabled == nil || *conf.DPFEnabled {
+		t.Fatal("DPF must default to false")
+	}
+	*conf.DPFEnabled = true
+	_, err := (Task{conf: conf}).Run(tasks.WorkflowResults{})
+	if err == nil || !strings.Contains(err.Error(), "dpf_enabled requires register_only") {
+		t.Fatalf("expected rejection before any external work, got %v", err)
 	}
 }
 

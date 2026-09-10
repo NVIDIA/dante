@@ -20,6 +20,28 @@ into BuildKit. DANTE then retries a small BuildKit lookup of
 `deb.debian.org` five times. If that preflight fails, check the target host's
 DNS configuration; the task stops before running the long NICo build.
 
+Set `dpf_enabled: true` to additionally build the `nico-local-dpf` lab's ARM64
+service images (`forge-dpu-agent`, `forge-dhcp-server`, `carbide-fmds`,
+`otelcol-contrib`, and `transceiver-exporter`) and publish four OCI charts:
+`nico-dpu-agent`, `nico-dhcp-server`, `nico-fmds`, and `nico-otelcol`.
+The service binaries are cross-compiled from the selected NICo checkout with
+`cargo build --locked`; DPF does not require a Core compiler feature flag.
+The build follows vmctl's `library/nico/images/build-arm64-nico.sh`,
+`build-dpu-agent.sh`, `build-dhcp-server.sh`, and `build-dpf-services.sh`, used
+by `examples/nico-local-dpf`. It compiles FMDS, the DPU agent, DHCP, and Scout,
+strips all four binaries, and checks the embedded version in FMDS, the agent,
+and Scout before publishing. Scout remains available in the build output for
+the later VM-image workflow. Runtime images use the reference
+`arm64-services.Dockerfile` layout and cross-compiler-provided ARM64 libudev;
+Helm packages a temporary copy of the reference charts.
+The DPU agent image includes the reference lab's `flint` firmware-query adapter
+and is intended for the modeled DPU hardware, not physical BlueField devices.
+
+This build prepares service images and charts. It does not install the DPF
+operator or build the example's VM-compatible DPU OS/BFB, HBN/OVS-CNI adapters,
+or firmware media. `images-arm64` still produces upstream ARM boot artifacts;
+those are not a substitute for the example's VM-compatible DPF OS/BFB.
+
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |
@@ -32,6 +54,9 @@ DNS configuration; the task stops before running the long NICo build.
 | `builder_name` | string | `dante-nico` | No | Dedicated Docker Buildx builder. Its cache is owned by this NICo deployment and can be removed safely during destroy |
 | `registry_insecure` | boolean | `true` | No | Configure the dedicated builder to reach the local registry over insecure HTTP |
 | `include_machine_a_tron` | boolean | `true` | No | Build and publish `<registry>/machine-a-tron:<tag>` for the detected target architecture after the upstream target |
+| `dpf_enabled` | boolean | `false` | No | Additionally build and publish the five ARM64 DPF lab service images and four OCI charts |
+| `dpf_chart_version` | string | `0.1.0` | No | Complete SemVer version for all four charts; use a new version when publishing changed charts |
+| `dpf_build_version` | string | `v0.0.0-dante` | No | Version embedded in cross-compiled service binaries; must be SemVer with a `v` prefix |
 | `timeout_seconds` | integer | `28800` | No | Complete build timeout |
 
 ## Example
@@ -52,6 +77,9 @@ tasks:
     target: images-arm64
     builder_name: dante-nico
     registry_insecure: true
+    dpf_enabled: true
+    dpf_chart_version: 0.1.0
+    dpf_build_version: v0.0.0-dante
 
 workflows:
   build-nico:
@@ -98,6 +126,33 @@ this result and use its registry/tag as defaults for `global.image.repository`
 and `global.image.tag`. Build-derived settings are the lowest-precedence Helm
 values; an explicit `values_path` setting wins over them, and an inline
 `values` setting wins over both.
+
+With DPF enabled, `images` also includes the five DPF service image names, and
+`dpf_charts` contains their complete OCI chart references and versions.
+`dpf_enabled` records whether that artifact group was built. Images use the
+normal `<registry>/<image>:<tag>` convention; charts use `dpf_chart_version`
+with `tag` recorded as their application version.
+
+DPF service images always target `linux/arm64`, including on AMD64 build hosts.
+The builder must support ARM64 container execution (native ARM64 or configured
+emulation). DANTE does not install emulation during this task. Helm with OCI
+support and binutils `strings` must be installed on the build host.
+`registry_insecure` also controls
+Helm's `--plain-http` transport; TLS registry builds omit it.
+
+Required source files and chart names are checked before starting any image
+build. Temporary build contexts and chart packages are removed on success or
+failure. Cargo outputs remain under `<source_path>/target-arm64-local`, matching
+the reference example; DANTE's isolated Cargo cache uses
+`<source_path>/target/dante-dpf/cargo`,
+and the local cross-compiler image is named `<builder_name>-dpf-cross:<tag>`.
+The existing Buildx builder and overall timeout cover the additional builds.
+Dry-run records these operations and returns the expected artifact inventory
+without compiling or publishing them.
+
+Set Core's `[dpf.services.*]` image repositories/tags and chart repositories/
+versions to these published artifacts before deployment. The existing Core
+`global.image` defaults do not configure these DPF service tables automatically.
 
 For a remote registry, set it here once rather than repeating it on every
 downstream task:

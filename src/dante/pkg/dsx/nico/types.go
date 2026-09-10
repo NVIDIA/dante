@@ -454,6 +454,7 @@ type MachineFlowSite struct {
 
 // ExpectedMachineSpec contains the identity NICo uses to anticipate discovery.
 type ExpectedMachineSpec struct {
+	DPFEnabled               bool              `json:"isDpfEnabled"`
 	Name                     string            `json:"name"`
 	SiteID                   string            `json:"siteId"`
 	BMCMACAddress            string            `json:"bmcMacAddress"`
@@ -467,6 +468,7 @@ type ExpectedMachineSpec struct {
 
 // ExpectedMachine is the secret-free portion of a NICo Expected Machine.
 type ExpectedMachine struct {
+	DPFEnabled               bool              `json:"isDpfEnabled" yaml:"dpf_enabled"`
 	ID                       string            `json:"id" yaml:"id"`
 	Name                     string            `json:"name" yaml:"name"`
 	SiteID                   string            `json:"siteId" yaml:"site_id"`
