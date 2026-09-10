@@ -25,7 +25,7 @@ type Config struct {
 	StratumSIMRedfishPort    int    `yaml:"stratumsim_redfish_port" default:"10000" helptext:"HTTPS Redfish port exposed by the StratumSIM Service"`
 	StratumSIMSimulatorLabel string `yaml:"stratumsim_simulator_label" default:"nico-dgx-h100" helptext:"Simulator label whose Redfish identity is registered with NICo"`
 	PollIntervalSeconds      int    `yaml:"poll_interval_seconds" default:"5" helptext:"Seconds between NICo Expected Machine linkage observations"`
-	DiscoveryTimeoutSeconds  int    `yaml:"discovery_timeout_seconds" default:"600" helptext:"Maximum wait for NICo to discover and link the StratumSIM machine"`
+	DiscoveryTimeoutSeconds  int    `yaml:"discovery_timeout_seconds" default:"600" helptext:"Independent timeout for each phase: machine discovery and enrollment, then logical-resource creation and readiness"`
 	RecreateLinkedMachine    *bool  `yaml:"recreate_linked_machine" default:"false" helptext:"One-time recovery: force-delete the currently linked simulated Machine through Forge so Site Explorer can rediscover it from the reconciled Expected Machine"`
 	SimulateHostLifecycle    *bool  `yaml:"simulate_host_lifecycle" default:"false" helptext:"Explicit lab-only scout protocol emulation for the exact StratumSIM machine; does not execute physical boots, erasure, or attestations"`
 	HostDHCPRelayAddress     string `yaml:"host_dhcp_relay_address" default:"198.18.0.1" helptext:"First usable address of the dedicated native StratumSIM HOST_INBAND network"`

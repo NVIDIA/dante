@@ -11,6 +11,19 @@ import (
 	"testing"
 )
 
+func TestStratumSIMScoutRetryLeavesOnlySettledStatesAlone(t *testing.T) {
+	for _, state := range []string{"Ready", "Assigned/Ready"} {
+		t.Run(state, func(t *testing.T) {
+			assert.Assert(t, !stratumSIMHostNeedsScout(state))
+		})
+	}
+	for _, state := range []string{"", "HostInitializing/WaitingForDiscovery", "WaitingForCleanup/HostCleanup", "Assigned/WaitingForReboot", "WaitingForRebootToReady", "PollingLockdownStatus", "Failed", "Unknown/Ready"} {
+		t.Run(state, func(t *testing.T) {
+			assert.Assert(t, stratumSIMHostNeedsScout(state))
+		})
+	}
+}
+
 func TestStratumSIMScoutCertificateIsStableAndExplicitlySimulated(t *testing.T) {
 	identity := StratumSIMNICoIdentity{ChassisSerialNumber: "STRATUMSIM-SYS-NICO-DGX-H100-DGX-C3B714BE3A0F6878"}
 	first, err := stratumSIMScoutDiscovery(identity, "test-interface")
