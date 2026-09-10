@@ -135,23 +135,6 @@ func TestRegistryProbeIsSharedWithMicrok8sRegistryTrust(t *testing.T) {
 	assert.Assert(t, strings.Contains(registryHTTPProbeFunction, "url=%s http_status=%s"))
 }
 
-func TestDeployRegistryUsesPersistentVolumeAndRestartPolicy(t *testing.T) {
-	script := renderDeployRegistryScript(
-		RegistryRequest{Name: "nico-registry", Port: 5000},
-		"registry:2",
-		"nico-registry-data",
-	)
-	command := exec.Command("bash", "-n")
-	command.Stdin = strings.NewReader(script)
-	output, err := command.CombinedOutput()
-	assert.NilError(t, err, string(output))
-	assert.Assert(t, strings.Contains(script, "--restart unless-stopped"))
-	assert.Assert(t, strings.Contains(script, "nico-registry-data"))
-	assert.Assert(t, strings.Contains(script, ":/var/lib/registry"))
-	assert.Assert(t, strings.Contains(script, "docker update --restart unless-stopped"))
-	assert.Assert(t, strings.Contains(script, `.Destination "/var/lib/registry"`))
-}
-
 func TestRenderRegistryValidationScriptIncludesManifestProbe(t *testing.T) {
 	script := renderRegistryValidationScript(
 		"http://nico-host-1:5000",
@@ -1067,6 +1050,7 @@ func TestDeployMicrok8sDryRun(t *testing.T) {
 	assert.Equal(t, result.ContainerRuntime, "containerd")
 	assert.Equal(t, result.KubeconfigPath, "/home/devtech1/.kube/config")
 	assert.Equal(t, result.Status, "dry-run")
+	assert.Equal(t, result.CalicoAutodetectionMethod, "kubernetes-internal-ip")
 }
 
 func TestExportMicrok8sKubeconfigDryRunDoesNotWriteCredentials(t *testing.T) {

@@ -280,29 +280,6 @@ func TestForgeMachineStateFromDynamicResponse(t *testing.T) {
 	assert.Equal(t, state, "ConfigureAstra/EnableNics")
 }
 
-func TestInvokeDynamicUnaryBuildsDeleteExpectedMachineRequest(t *testing.T) {
-	service := testForgeServiceDescriptor(t)
-	connection := &captureGRPCConnection{}
-	expectedMachineID := "307285a9-5c1c-4330-94c8-e5d8a3fd9b57"
-	err := invokeDynamicUnary(context.Background(), connection, service, forgeDeleteExpectedMachineMethod, map[protoreflect.Name]any{
-		"id": map[protoreflect.Name]any{"value": expectedMachineID},
-	})
-	assert.NilError(t, err)
-	assert.Equal(t, connection.method, "/forge.Forge/DeleteExpectedMachine")
-
-	message, ok := connection.request.(*dynamicpb.Message)
-	assert.Assert(t, ok)
-	id := message.Get(message.Descriptor().Fields().ByName("id")).Message()
-	assert.Equal(t, id.Get(id.Descriptor().Fields().ByName("value")).String(), expectedMachineID)
-}
-
-func TestDeleteForgeExpectedMachineValidatesIDInDryRun(t *testing.T) {
-	client := NewClient("")
-	certificate := &ClientCertificate{dryRun: true}
-	assert.ErrorContains(t, client.DeleteForgeExpectedMachine(context.Background(), certificate, "not-a-uuid"), "must be a UUID")
-	assert.NilError(t, client.DeleteForgeExpectedMachine(context.Background(), certificate, "307285a9-5c1c-4330-94c8-e5d8a3fd9b57"))
-}
-
 func TestNormalizeExpectedMachineLinksRequestRejectsInvalidIdentity(t *testing.T) {
 	_, _, err := normalizeExpectedMachineLinksRequest(ExpectedMachineLinksRequest{ExpectedMachines: []ExpectedMachineLinkIdentity{{
 		ExpectedMachineID: "expected-1", BMCMACAddress: "not-a-mac",
@@ -566,7 +543,6 @@ func testForgeServiceDescriptor(t *testing.T) protoreflect.ServiceDescriptor {
 				{Name: proto.String("DiscoverMachine"), InputType: proto.String(".forge.MachineDiscoveryInfo"), OutputType: proto.String(".forge.Empty")},
 				{Name: proto.String("GetAllExpectedMachinesLinked"), InputType: proto.String(".forge.Empty"), OutputType: proto.String(".forge.LinkedExpectedMachineList")},
 				{Name: proto.String("FindMachinesByIds"), InputType: proto.String(".forge.MachinesByIdsRequest"), OutputType: proto.String(".forge.MachineList")},
-				{Name: proto.String("DeleteExpectedMachine"), InputType: proto.String(".forge.ExpectedMachineRequest"), OutputType: proto.String(".forge.Empty")},
 				{Name: proto.String("Lockdown"), InputType: proto.String(".forge.LockdownRequest"), OutputType: proto.String(".forge.Empty")},
 			},
 		}},

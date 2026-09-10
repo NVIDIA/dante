@@ -57,7 +57,6 @@ const (
 	forgeFindMachinesByIDsMethod       = protoreflect.Name("FindMachinesByIds")
 	forgeAddExpectedMachineMethod      = protoreflect.Name("AddExpectedMachine")
 	forgeUpdateExpectedMachineMethod   = protoreflect.Name("UpdateExpectedMachine")
-	forgeDeleteExpectedMachineMethod   = protoreflect.Name("DeleteExpectedMachine")
 	forgeAdminForceDeleteMachineMethod = protoreflect.Name("AdminForceDeleteMachine")
 	forgeClearSiteExplorationMethod    = protoreflect.Name("ClearSiteExplorationError")
 	forgeLockdownMethod                = protoreflect.Name("Lockdown")
@@ -84,33 +83,6 @@ type vaultIssueResponse struct {
 		IssuingCA    string `json:"issuing_ca"`
 		SerialNumber string `json:"serial_number"`
 	} `json:"data"`
-}
-
-// DeleteForgeExpectedMachine removes one exactly identified Core Expected
-// Machine. It is used only to migrate a legacy DANTE registration that was
-// created directly through Forge before REST owned the onboarding workflow.
-func (c Client) DeleteForgeExpectedMachine(ctx context.Context, certificate *ClientCertificate, expectedMachineID string) error {
-	expectedMachineID = strings.TrimSpace(expectedMachineID)
-	if certificate == nil {
-		return errors.New("NICo client certificate is required")
-	}
-	if _, err := uuid.Parse(expectedMachineID); err != nil {
-		return errors.New("NICo Expected Machine id must be a UUID")
-	}
-	target, err := normalizeForgeAdminTarget("", "", 0, "")
-	if err != nil {
-		return err
-	}
-	if certificate.dryRun || dante_exec.DefaultExecMode == "dry-run" {
-		return dante_exec.RecordActionEvent("nico forge delete legacy StratumSIM Expected Machine", map[string]any{"expected_machine_id": expectedMachineID})
-	}
-	return c.withForgeAdmin(ctx, certificate, target, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
-		values := map[protoreflect.Name]any{"id": map[protoreflect.Name]any{"value": expectedMachineID}}
-		if err := invokeDynamicUnary(callCtx, connection, service, forgeDeleteExpectedMachineMethod, values); err != nil {
-			return fmt.Errorf("delete legacy NICo StratumSIM Expected Machine: Forge RPC returned %s: %w", status.Code(err), err)
-		}
-		return nil
-	})
 }
 
 // ReconcileSiteExplorerCredentials writes the site-wide BMC rotation target

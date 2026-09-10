@@ -136,10 +136,12 @@ type Microk8sRequest struct {
 }
 
 type Microk8sResult struct {
-	Channel          string
-	ContainerRuntime string
-	KubeconfigPath   string
-	Status           string
+	CalicoAutodetectionMethod string
+	CalicoNodeIP              string
+	Channel                   string
+	ContainerRuntime          string
+	KubeconfigPath            string
+	Status                    string
 }
 
 type KubeconfigExportRequest struct {

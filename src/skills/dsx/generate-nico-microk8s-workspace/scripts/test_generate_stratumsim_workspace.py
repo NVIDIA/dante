@@ -27,11 +27,14 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
                 for task in FORBIDDEN:
                     self.assertNotIn(task,text)
                 self.assertIn("port: 8899",text)
+                self.assertIn("local_port: 18090",text)
+                self.assertIn("remote_forward_port: 18090",text)
                 self.assertIn("/home/lab/",text)
                 self.assertNotIn("REPLACE_WITH_",text)
             self.assertEqual((output/".env").stat().st_mode & 0o777,0o600)
             self.assertIn("127.0.0.1:8899:8899",(output/"README.md").read_text())
             self.assertFalse((output/"patches").exists())
+            self.assertNotIn("allow_empty_site_topology", (output/WORKFLOW_FILES[0]).read_text())
 
     def test_refuses_mixed_family_even_with_force(self):
         with tempfile.TemporaryDirectory() as directory:

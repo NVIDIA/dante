@@ -225,7 +225,6 @@ python3 src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspa
   --visualizer-port 8888 \
   --openapi-port 8091 \
   --kubernetes-proxy-port 18001 \
-  --stratumsim-proxy-port 18089 \
   --machines 3 \
   --force-inject 1 \
   --repository https://github.com/OWNER/infra-controller.git \
@@ -310,39 +309,6 @@ before the MicroK8s stage runs. It
 does not fall back to a build: if any manifest is absent, run the regular
 `deploy-nico-microk8s` workflow instead. Always use the regular workflow after
 changing the configured source revision or immutable image tag.
-
-Registry manifests and layers are stored in the named Docker volume
-`nico-registry-data`, mounted at `/var/lib/registry`. The registry container
-uses Docker's `unless-stopped` restart policy, so it starts again with the same
-content after Docker or the Spark reboots. A normal container restart and the
-warm destroy workflow preserve this volume. The full clean-room destroy is the
-intentional exception: `destroy-nico-registry.remove_data_volume: true` removes
-both the registry container and its stored content.
-
-The StratumSIM image is an input rather than a DANTE build artifact. Before
-deployment, push the configured immutable image to the Spark registry. DANTE
-validates that registry manifest, deploys exactly one StratumSIM replica in the
-dedicated `stratumsim` namespace, and exposes its control API to NICo as
-`http://stratumsim.stratumsim.svc.cluster.local:8088`. The browser and DANTE
-clients reach that same instance through a Spark-loopback `kubectl port-forward`
-and DANTE's managed loopback SSH forward. The Visualizer Links tab publishes
-`StratumSIM API` at `/proxy/stratumsim/docs/`; port 8088 is never published
-directly on the operator workstation.
-
-The canonical deploy and cached-deploy workflows launch StratumSIM immediately
-after `deploy-nico-microk8s` and `export-nico-kubeconfig`, and before lab
-configuration, prerequisites, or any NICo service. This makes the stable
-in-cluster endpoint ready before NICo consumers are configured. Teardown uses
-the reverse dependency order: NICo services are removed first, then StratumSIM,
-then prerequisites, MicroK8s, and—only on a full destroy—the registry volume.
-
-The ClusterIP Service includes only the control API on TCP 8088 and
-WebTransport on UDP 8089. Simulated Redfish, NVOS, Modbus, MQTT, or dynamically
-assigned device ports require deterministic Service declarations before NICo
-can use those surfaces. Do not run a second host-Docker StratumSIM instance for
-normal validation because it would maintain independent topology and fault
-state. Both clean and warm destroy remove the StratumSIM namespace; the warm
-path retains the Spark registry image, so the next deployment reuses its layers.
 
 The deploy and combined workflows build only the images required by the NICo
 control plane and VM-backed lifecycle. They install the workspace-local VM

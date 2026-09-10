@@ -95,7 +95,6 @@ paths:
   /v2/org/{org}/nico/expected-switch/{expectedSwitchId}: {get: {}, patch: {}}
   /v2/org/{org}/nico/expected-power-shelf: {get: {}, post: {}}
   /v2/org/{org}/nico/expected-power-shelf/{expectedPowerShelfId}: {get: {}, patch: {}}
-  /v2/org/{org}/nico/site-explorer/endpoint: {get: {}}
   /v2/org/{org}/nico/site-explorer/endpoint/action: {post: {}}
   /v2/org/{org}/nico/tenant/account: {get: {}, post: {}}
   /v2/org/{org}/nico/tenant/account/{accountId}: {patch: {}}

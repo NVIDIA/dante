@@ -48,10 +48,11 @@ Native networking currently requires a single-node Linux lab with Multus and
 bridge/static CNI plugins already available. Do not silently enable a
 cluster-wide CNI option, modify vmctl bridges, or install VM prerequisites.
 Refuse overlapping network ranges and foreign ownership.
-The numbered-transit adapter currently also requires Calico to already use
-`kubernetes-internal-ip`. Reject `first-found` before mutations; do not change
-Calico to satisfy this prerequisite without separate authorization. This
-prerequisite is distinct from successful simulator lifecycle verification.
+The MicroK8s setup task configures Calico to use `kubernetes-internal-ip`
+before installing Multus, preserving the node's existing InternalIP. The
+numbered-transit adapter verifies this prerequisite and rejects `first-found`
+before mutations; it does not modify Calico itself. Successful setup is
+distinct from successful simulator lifecycle verification.
 Use a link-local IPv4 /30 transit (`169.254.254.252/30` by default). MicroK8s
 ignores link-local IPs when detecting API certificate changes; a global bridge
 address can trigger certificate regeneration and restart all containers,
