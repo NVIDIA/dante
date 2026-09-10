@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+[Unit]
+Description=Tenant-facing transport for the real DPU agent metadata service
+PartOf=nico-hardware-shim.service
+
+[Service]
+# Only the host-facing interface may reach the metadata endpoint. The backend
+# is Nico's real agent; this transport does not generate metadata or callbacks.
+ExecStart=/usr/bin/socat TCP4-LISTEN:80,bind=169.254.169.254,so-bindtodevice=pf0hpf_if,reuseaddr,fork TCP4:127.0.0.1:7777
+Restart=on-failure
+RestartSec=5

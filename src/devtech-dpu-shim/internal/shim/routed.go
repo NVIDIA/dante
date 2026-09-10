@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -30,6 +31,9 @@ func (d OVSDataplane) removeRoutedLinks(ctx context.Context, projection *Project
 	for _, link := range links {
 		if link.Owner != routedLinkOwner || (projection != nil && link.Name == projection.VRF) {
 			continue
+		}
+		if err := d.run(ctx, "systemctl", "stop", "vm-nico-metadata.service"); err != nil {
+			return err
 		}
 		if err := d.run(ctx, "ip", "address", "flush", "dev", dhcpPort, "scope", "global"); err != nil {
 			return err
@@ -104,6 +108,19 @@ func (d OVSDataplane) applyRouted(ctx context.Context, projection *Projection) e
 		if err := d.run(ctx, command...); err != nil {
 			return err
 		}
+	}
+	// A VM has no physical metadata subfunction. Expose the real agent's
+	// loopback listener only to this host, when Nico requests an FMDS gateway.
+	// Avoid adding a connected /32 route for EVPN redistribution.
+	if slices.Contains(projection.Addresses, "169.254.169.253/30") {
+		if err := d.run(ctx, "ip", "address", "add", "169.254.169.254/32", "dev", dhcpPort, "noprefixroute"); err != nil {
+			return err
+		}
+		if err := d.run(ctx, "systemctl", "start", "vm-nico-metadata.service"); err != nil {
+			return err
+		}
+	} else if err := d.run(ctx, "systemctl", "stop", "vm-nico-metadata.service"); err != nil {
+		return err
 	}
 	return d.applyEVPN(ctx, projection)
 }

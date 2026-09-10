@@ -67,6 +67,8 @@ func TestApplyRoutedGatewayIsIsolated(t *testing.T) {
 		"ip link set dev pf0hpf_if master vpc_60005",
 		"ip address add 10.123.0.12/31 dev pf0hpf_if",
 		"ip address add 169.254.169.253/30 dev pf0hpf_if",
+		"ip address add 169.254.169.254/32 dev pf0hpf_if noprefixroute",
+		"systemctl start vm-nico-metadata.service",
 		"ip route replace table 10060005 unreachable default",
 		"in_port=host0,actions=output:pf0hpf_if",
 		"in_port=pf0hpf_if,actions=output:host0",
@@ -91,10 +93,26 @@ func TestClearRoutedGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	commands := strings.Join(runner.commands, "\n")
-	if !strings.Contains(commands, "ip address flush dev pf0hpf_if scope global\nip link delete vpc_60005") {
+	if !strings.Contains(commands, "systemctl stop vm-nico-metadata.service\nip address flush dev pf0hpf_if scope global\nip link delete vpc_60005") {
 		t.Fatalf("old tenant addresses must be removed before deleting its VRF:\n%s", commands)
 	}
 	if strings.Contains(commands, "delete management") {
 		t.Fatal("modified an unrelated VRF")
+	}
+}
+
+func TestRoutedMetadataRequiresNicoGateway(t *testing.T) {
+	runner := &recordingRunner{}
+	dataplane := OVSDataplane{Runner: runner, Config: Config{FabricIP: netip.MustParseAddr("10.120.0.25")}}
+	projection := &Projection{VNI: 60005, VRF: "vpc_60005", Addresses: []string{"10.123.0.12/31"}}
+	if err := dataplane.Apply(context.Background(), projection); err != nil {
+		t.Fatal(err)
+	}
+	commands := strings.Join(runner.commands, "\n")
+	if strings.Contains(commands, "169.254.169.254") || strings.Contains(commands, "start vm-nico-metadata") {
+		t.Fatalf("metadata was exposed without Nico requesting its gateway:\n%s", commands)
+	}
+	if !strings.Contains(commands, "systemctl stop vm-nico-metadata.service") {
+		t.Fatal("metadata must stop when no longer requested")
 	}
 }
