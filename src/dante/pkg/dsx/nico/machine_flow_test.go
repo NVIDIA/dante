@@ -116,12 +116,9 @@ func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
 				writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "expected-1", "siteId": "site-1"}})
 			}
 		case http.MethodPost + " " + root + "/expected-machine":
-			var request ExpectedMachineSpec
-			assert.NilError(t, json.NewDecoder(r.Body).Decode(&request))
-			assert.Equal(t, request.BMCIPAddress, "192.168.50.250")
 			writeLifecycleJSON(t, w, http.StatusCreated, map[string]any{
 				"id": "expected-1", "name": "nico-local-host-1", "siteId": "site-1",
-				"bmcMacAddress": "02:00:00:01:00:04", "bmcIpAddress": "192.168.50.250", "chassisSerialNumber": "020000010004",
+				"bmcMacAddress": "02:00:00:01:00:04", "chassisSerialNumber": "020000010004",
 				"fallbackDPUSerialNumbers": []string{"MT020000010003"},
 			})
 		case http.MethodGet + " " + root + "/expected-machine/expected-1":
@@ -131,16 +128,12 @@ func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
 				"siteId":                   "site-1",
 				"machineId":                "machine-1",
 				"bmcMacAddress":            "02:00:00:01:00:04",
-				"bmcIpAddress":             "192.168.50.250",
 				"chassisSerialNumber":      "020000010004",
 				"fallbackDPUSerialNumbers": []string{"MT020000010003"},
 				"isDpfEnabled":             false,
 			})
 		case http.MethodDelete + " " + root + "/expected-machine/expected-1":
 			w.WriteHeader(http.StatusNoContent)
-		case http.MethodGet + " " + root + "/site-explorer/endpoint":
-			assert.Equal(t, r.URL.Query().Get("siteId"), "site-1")
-			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"address": "192.168.50.250", "report": map[string]any{"machineId": "machine-1"}}})
 		case http.MethodPost + " " + root + "/site-explorer/endpoint/action":
 			var request map[string]any
 			assert.NilError(t, json.NewDecoder(r.Body).Decode(&request))
@@ -187,10 +180,7 @@ func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Equal(t, len(listed), 1)
 	assert.Equal(t, listed[0].ID, "expected-1")
-	endpoints, _, err := session.ListSiteExplorerEndpoints(context.Background(), site.ID)
-	assert.NilError(t, err)
-	assert.Equal(t, endpoints[0].Address, "192.168.50.250")
-	_, err = session.TriggerSiteExplorerEndpointAction(context.Background(), site.ID, endpoints[0].Address, "ReExplore")
+	_, err = session.TriggerSiteExplorerEndpointAction(context.Background(), site.ID, "192.168.50.250", "ReExplore")
 	assert.NilError(t, err)
 	machine, _, err := session.GetMachine(context.Background(), expected.MachineID)
 	assert.NilError(t, err)
@@ -344,19 +334,6 @@ func TestMachineFlowOperationsRejectEmptyResourceIDs(t *testing.T) {
 	}
 }
 
-func TestExpectedMachineReconciliationPreservesStratumSIMFields(t *testing.T) {
-	spec := expectedMachineTestSpec("site-1")
-	spec.FallbackDPUSerialNumbers = nil
-	spec.HostLifecycleProfile = map[string]any{"skipMachineValidation": true}
-	machine, _, _, err := (&MachineFlowSession{dryRun: true}).EnsureExpectedMachine(context.Background(), spec)
-	assert.NilError(t, err)
-	assert.Equal(t, machine.BMCIPAddress, spec.BMCIPAddress)
-	assert.DeepEqual(t, machine.HostLifecycleProfile, spec.HostLifecycleProfile)
-	assert.Equal(t, len(machine.FallbackDPUSerialNumbers), 0)
-	spec.BMCIPAddress = "invalid"
-	assert.ErrorContains(t, normalizeExpectedMachineSpec(&spec), "BMC IP address must be valid")
-}
-
 func validMachineFlowRequest(spec []byte) MachineFlowRequest {
 	return MachineFlowRequest{
 		BaseURL: "http://nico.test", TokenURL: "http://nico.test/token",
@@ -368,7 +345,6 @@ func validMachineFlowRequest(spec []byte) MachineFlowRequest {
 func expectedMachineTestSpec(siteID string) ExpectedMachineSpec {
 	return ExpectedMachineSpec{
 		Name: "nico-local-host-1", SiteID: siteID, BMCMACAddress: "02:00:00:01:00:04",
-		BMCIPAddress:       "192.168.50.250",
 		DefaultBMCUsername: "root", DefaultBMCPassword: "factory_password",
 		ChassisSerialNumber: "020000010004", FallbackDPUSerialNumbers: []string{"MT020000010003"},
 	}

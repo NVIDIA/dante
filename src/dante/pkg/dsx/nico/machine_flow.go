@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -186,9 +185,6 @@ func (s *MachineFlowSession) EnsureExpectedMachine(ctx context.Context, spec Exp
 	}
 	if spec.Description != "" {
 		desired["description"] = spec.Description
-	}
-	if spec.BMCIPAddress != "" {
-		desired["bmcIpAddress"] = spec.BMCIPAddress
 	}
 	if spec.HostLifecycleProfile != nil {
 		desired["hostLifecycleProfile"] = spec.HostLifecycleProfile
@@ -475,10 +471,7 @@ func validateMachineFlowOpenAPIContract(req LifecycleRequest) (LifecycleOperatio
 			{http.MethodGet, "/v2/org/{org}/nico/expected-machine"},
 			{http.MethodPost, "/v2/org/{org}/nico/expected-machine"},
 			{http.MethodGet, "/v2/org/{org}/nico/expected-machine/{expectedMachineId}"},
-			{http.MethodPatch, "/v2/org/{org}/nico/expected-machine/{expectedMachineId}"},
 			{http.MethodDelete, "/v2/org/{org}/nico/expected-machine/{expectedMachineId}"},
-			{http.MethodGet, "/v2/org/{org}/nico/site-explorer/endpoint"},
-			{http.MethodPost, "/v2/org/{org}/nico/site-explorer/endpoint/action"},
 			{http.MethodGet, "/v2/org/{org}/nico/machine"},
 			{http.MethodGet, "/v2/org/{org}/nico/machine/{machineId}"},
 			{http.MethodPatch, "/v2/org/{org}/nico/machine/{machineId}/power"},
@@ -585,19 +578,15 @@ func validateMachineFlowOpenAPIOperations(
 func normalizeExpectedMachineSpec(spec *ExpectedMachineSpec) error {
 	spec.Name, spec.SiteID = strings.TrimSpace(spec.Name), strings.TrimSpace(spec.SiteID)
 	spec.BMCMACAddress = strings.ToLower(strings.TrimSpace(spec.BMCMACAddress))
-	spec.BMCIPAddress = strings.TrimSpace(spec.BMCIPAddress)
 	spec.ChassisSerialNumber = strings.TrimSpace(spec.ChassisSerialNumber)
-	if spec.Name == "" || spec.SiteID == "" || spec.BMCMACAddress == "" || spec.ChassisSerialNumber == "" {
-		return fmt.Errorf("Expected Machine requires name, site ID, BMC MAC, and chassis serial")
-	}
-	if spec.BMCIPAddress != "" && net.ParseIP(spec.BMCIPAddress) == nil {
-		return fmt.Errorf("Expected Machine BMC IP address must be valid")
+	if spec.Name == "" || spec.SiteID == "" || spec.BMCMACAddress == "" || spec.ChassisSerialNumber == "" || len(spec.FallbackDPUSerialNumbers) == 0 {
+		return fmt.Errorf("expected Machine requires name, site ID, BMC MAC, chassis serial, and at least one fallback DPU serial")
 	}
 	return nil
 }
 
 func expectedMachineFromSpec(id, machineID string, spec ExpectedMachineSpec) ExpectedMachine {
-	return ExpectedMachine{ID: id, Name: spec.Name, SiteID: spec.SiteID, BMCMACAddress: spec.BMCMACAddress, BMCIPAddress: spec.BMCIPAddress, ChassisSerialNumber: spec.ChassisSerialNumber, FallbackDPUSerialNumbers: append([]string(nil), spec.FallbackDPUSerialNumbers...), MachineID: machineID, Labels: spec.Labels, DPFEnabled: spec.IsDPFEnabled, HostLifecycleProfile: spec.HostLifecycleProfile}
+	return ExpectedMachine{ID: id, Name: spec.Name, SiteID: spec.SiteID, BMCMACAddress: spec.BMCMACAddress, ChassisSerialNumber: spec.ChassisSerialNumber, FallbackDPUSerialNumbers: append([]string(nil), spec.FallbackDPUSerialNumbers...), MachineID: machineID, Labels: spec.Labels, DPFEnabled: spec.IsDPFEnabled}
 }
 
 // dryRunMachineFlowOperation records a successful simulated HTTP operation.

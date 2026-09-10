@@ -129,7 +129,9 @@ func (c *LifecycleHTTPClient) ValidateLifecycle(ctx context.Context, req Lifecyc
 	}
 
 	rackPath := apiRoot + "/rack?siteId=" + url.QueryEscape(siteID) + "&includeComponents=true"
-	_, op, err = c.readCollection(ctx, req, token, "verify-site-topology", rackPath, evidenceRoot+"/rack?siteId={siteId}&includeComponents=true", "rack", true)
+	// Rack inventory is optional: standalone machines need not belong to racks.
+	// Still require a successful, well-formed collection and record its count.
+	_, op, err = c.readCollection(ctx, req, token, "verify-site-topology", rackPath, evidenceRoot+"/rack?siteId={siteId}&includeComponents=true", "rack", false)
 	result.Operations = append(result.Operations, op)
 	if err != nil {
 		return finishLifecycle(result, err)

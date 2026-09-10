@@ -192,6 +192,35 @@ func TestValidateLifecycleFailsOnEmptyRequiredCollection(t *testing.T) {
 	assert.Assert(t, !operationNamed(result.Operations, "verify-expected-machine-inventory").Passed)
 }
 
+func TestValidateLifecycleAllowsEmptyRackInventoryWithoutConfiguration(t *testing.T) {
+	handler := successfulLifecycleHandler(t, map[string]any{"/v2/org/test-org/nico/rack": []any{}})
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), validLifecycleRequest())
+	assert.NilError(t, err)
+	assert.Assert(t, result.Passed)
+	op := operationNamed(result.Operations, "verify-site-topology")
+	assert.Assert(t, op.Passed)
+	assert.Equal(t, op.StatusCode, http.StatusOK)
+	assert.Equal(t, op.ActualTerminal, "count=0")
+}
+
+func TestValidateLifecycleRacklessFixtureStillFailsBrokenRackAPI(t *testing.T) {
+	for _, code := range []int{http.StatusForbidden, http.StatusOK} {
+		req := validLifecycleRequest()
+		fallback := successfulLifecycleHandler(t, nil)
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v2/org/test-org/nico/rack" {
+				writeLifecycleJSON(t, w, code, map[string]any{"message": "not a collection"})
+				return
+			}
+			fallback.ServeHTTP(w, r)
+		})
+		result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), req)
+		assert.Assert(t, err != nil)
+		assert.Assert(t, !result.Passed)
+		assert.Assert(t, !operationNamed(result.Operations, "verify-site-topology").Passed)
+	}
+}
+
 func TestValidateLifecycleFailsWhenDetailIDDoesNotMatch(t *testing.T) {
 	handler := successfulLifecycleHandler(t, map[string]any{
 		"/v2/org/test-org/nico/machine/machine-1": map[string]any{"id": "different-machine"},
