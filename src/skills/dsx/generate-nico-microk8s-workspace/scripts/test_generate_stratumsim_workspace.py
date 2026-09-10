@@ -68,7 +68,8 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
             generate_stratumsim_workspace(args)
             text = (args.output / WORKFLOW_FILES[0]).read_text()
             self.assertIn("    image: " + args.stratumsim_image, text)
-            self.assertIn("nico-runtime-container:" + "a" * 40, text)
+            self.assertNotIn("redfish_proxy_image:", text)
+            self.assertNotIn("nico-runtime-container:", text)
 
     def test_invalid_simulator_image_leaves_output_absent(self):
         for image in ("stratumsim", "registry:5000/stratumsim", "stratumsim:latest", "stratumsim:v1\nother: true"):

@@ -6,6 +6,19 @@ Generate with `--stratumsim-only`; use `--stratumsim-image` to select a tested
 versioned image or digest. The generator does not build or publish that image.
 Do not use full destroy on a shared NICo/vmctl site: it removes NICo infrastructure.
 
+The full deploy workflow derives its Redfish compatibility image from the
+`build-nico-images` result (registry, tag, and detected architecture), so the
+generated YAML does not pin a second copy of the NICo runtime image reference.
+For `deploy-stratum-sim-only` without build results, explicitly set
+`tasks.deploy-stratum-sim.redfish_proxy_image` to an existing versioned image
+or digest containing `nginx`, `openssl`, and `python3`.
+
+In the DANTE checkout, see `docs/pages/docs/Tasks/deploy-stratum-sim.md` for
+manual StratumSIM application packaging and build/push verification,
+runtime-image provenance and Dockerfiles, registry naming, both DANTE-owned
+sidecars, MicroK8s startup, and Redfish port routing. There is no separately
+built or pushed Redfish image: both sidecars reuse the NICo runtime image.
+
 ## Native simulator compatibility
 
 Use the unmodified StratumSIM image. DANTE's StratumSIM-only Redfish adapter

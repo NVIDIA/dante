@@ -17,7 +17,7 @@ publishes `StratumSIM API` in the Visualizer Links tab. It never starts an
 unmanaged `ssh -L` process or exposes the Spark API directly on the workstation.
 By default it also loads and starts one `dgx-h100` simulator and exposes its
 HTTPS Redfish listener at TCP 10000 for the NICo integration task. A small
-sidecar built from the matching immutable NICo runtime image normalizes a
+sidecar launched from the matching versioned NICo runtime image normalizes a
 trailing slash on Redfish collection paths before forwarding to StratumSIM;
 this covers NICo clients that request `/Managers/` while the simulator serves
 its advertised `/Managers` resource. The same compatibility sidecar normalizes
@@ -61,6 +61,309 @@ The System serial is normalized to the same deterministic short serial used
 by NICo's Expected Machine registration; the upstream simulator serial remains
 available through the control API and in DANTE's integration result.
 
+## Images and build provenance
+
+`redfish_proxy_image` is not the StratumSIM image and does not identify a
+separately built Redfish product. The task uses two image references to launch
+three containers when Redfish is enabled:
+
+| Configuration | Image source | Containers using it |
+|---|---|---|
+| `image` | Operator-built or otherwise pre-published StratumSIM image in the target registry. This task does not build or push it. | `stratumsim` (or the configured `name`). |
+| `redfish_proxy_image` | Existing `nico-runtime-container` image built and pushed by `build-nico-images`, unless explicitly overridden. | Both `redfish-path-proxy` and `bmc-identity-proxy`. |
+
+The full workflow first checks out the configured `infra-controller` revision
+and runs [build-nico-images](build-nico-images.md) on the SSH build host.
+That task invokes the checkout's `make images` target with the configured
+registry, image tag, and detected target architecture. The upstream
+`images-core` target invokes `images-base`, which builds and pushes the NICo
+runtime image with Docker Buildx:
+
+| Target architecture | Dockerfile relative to the `infra-controller` checkout | Base image in the inspected Dockerfile |
+|---|---|---|
+| `arm64` (DGX Spark) | `dev/docker/Dockerfile.runtime-container-aarch64` | `arm64v8/debian:12-slim` |
+| `amd64` | `dev/docker/Dockerfile.runtime-container-x86_64` | `debian:12-slim` |
+
+The Dockerfiles belong to NICo, not DANTE or StratumSIM. Their contents are
+determined by the selected NICo revision. DANTE reuses the runtime environment
+for `nginx`, `openssl`, and `python3`; an explicit override must provide those
+tools as well.
+
+For ARM64, the runtime-image portion of the upstream build is equivalent to
+the following command, run from that checkout after setting
+`NICO_IMAGE_REGISTRY` to the registry namespace and `NICO_IMAGE_TAG` to the
+selected version tag. This illustrates what `build-nico-images` already
+triggers; it is not an additional step required by `deploy-stratum-sim`.
+
+```bash
+docker buildx build \
+  --platform linux/arm64 \
+  --push \
+  --file dev/docker/Dockerfile.runtime-container-aarch64 \
+  --tag "${NICO_IMAGE_REGISTRY}/nico-runtime-container:${NICO_IMAGE_TAG}-arm64" \
+  .
+```
+
+The destination is `<registry>/nico-runtime-container:<tag>-<architecture>`.
+Here, `registry` is the complete namespace returned by `build-nico-images`,
+including any host, port, and repository prefix; for example, a registry
+namespace ending in `/nico` produces repository `nico/nico-runtime-container`.
+Neither a Spark hostname nor a NICo revision is hardcoded in this task's
+default image selection.
+
+There are no separate image builds or registry pushes named
+`redfish-path-proxy` or `bmc-identity-proxy`. Those are container names in the
+pod. DANTE supplies their compatibility code at deployment time:
+
+- `src/dante/pkg/dsx/nico/stratumsim.go` generates the nginx configuration and
+  startup command, and embeds the Python adapter into the manifest.
+- `src/dante/pkg/dsx/nico/stratumsim_bmc_proxy.py` implements the BMC identity
+  and simulated BIOS/Host Interface adapter. It is mounted from a ConfigMap,
+  not baked into the NICo runtime image.
+
+Updating this adapter requires deploying the updated DANTE-generated
+configuration and restarting the affected processes, not rebuilding the NICo
+runtime image unless its tool requirements change. A ConfigMap-only update
+does not itself trigger a Kubernetes Deployment rollout. No StratumSIM source
+modification is required for these adapters.
+
+## Manually build and publish the StratumSIM application image
+
+This manual lab packaging procedure uses the runtime Dockerfile below and an
+existing Spark2 registry. It builds the StratumSIM application image,
+independently of `build-nico-images` and the shared NICo runtime image used by
+the two proxies. These commands are instructions; adding this documentation
+does not execute a build, push, or deployment.
+
+### Prepare the Linux ARM64 binaries and build context
+
+Run the build and push commands on Spark2 through your existing SSH access.
+Use a directory containing exactly the Dockerfile below and the two trusted
+release binaries named `stratumsim` and `stratumsimctl`. Both binaries must be
+Linux aarch64/ARM64 builds of `v0.2.0-rc10` for the example tag. An ARM64 macOS
+binary will not work. Docker `--platform` selects the image platform; this
+Dockerfile only copies binaries and does not cross-compile Rust.
+
+Obtain the two binaries from the matching StratumSIM Linux ARM64 release or
+build both from the selected source revision on a configured native Linux
+ARM64 development host. The source-build alternative is:
+
+```bash
+cargo build --locked --release -p stratumsim -p stratumsimctl --bins
+```
+
+For a source build, copy `target/release/stratumsim` and
+`target/release/stratumsimctl` into the separate image directory. Use the
+checkout's required Rust toolchain, native build dependencies, and existing
+authenticated access to private dependencies. Use a new version/source-specific
+tag when building a revision other than the release shown here. Keep source
+packaging outside the upstream product workflow; `Dockerfile.registry` builds
+a different registry service, not this simulator.
+
+```bash
+file stratumsim stratumsimctl
+sha256sum stratumsim stratumsimctl
+```
+
+Require ELF aarch64/ARM64 binaries and retain their checksums and source/release
+revision. The build directory should contain `Dockerfile`, `stratumsim`, and
+`stratumsimctl`.
+
+### Save this runtime Dockerfile
+
+```dockerfile
+FROM ubuntu:24.04
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates curl libssl3 libsqlite3-0 \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --system --uid 10001 --create-home stratumsim
+
+COPY stratumsim /usr/local/bin/stratumsim
+COPY stratumsimctl /usr/local/bin/stratumsimctl
+
+RUN chmod 0755 /usr/local/bin/stratumsim* \
+ && mkdir -p /etc/stratumsim /var/lib/stratumsim \
+ && chown -R stratumsim:stratumsim /var/lib/stratumsim
+
+USER stratumsim
+WORKDIR /var/lib/stratumsim
+
+EXPOSE 8088/tcp
+EXPOSE 8089/udp
+
+HEALTHCHECK --interval=10s --timeout=3s --retries=12 \
+  CMD curl --fail http://127.0.0.1:8088/api/v1/health || exit 1
+
+ENTRYPOINT ["/usr/local/bin/stratumsim"]
+CMD ["--simulator-config", "/etc/stratumsim/config.yaml", \
+     "--db-mode", "file", \
+     "--db-path", "/var/lib/stratumsim/state.db"]
+```
+
+The binaries are supplied at build time; simulator configuration is supplied
+at deployment time. DANTE mounts `/etc/stratumsim/config.yaml` and the writable
+state directory, and supplies Kubernetes arguments as described under
+[How MicroK8s launches the containers](#how-microk8s-launches-the-containers).
+The image's `CMD` is its default and may be replaced by those pod arguments.
+Kubernetes readiness uses the probe in the pod manifest; the Dockerfile
+`HEALTHCHECK` is not automatically a Kubernetes readiness probe.
+
+### Build and check the local ARM64 image
+
+From the image directory on Spark2, run:
+
+```bash
+docker build --platform linux/arm64 \
+  --tag dante/stratumsim:v0.2.0-rc10-arm64 .
+
+STRATUMSIM_LOCAL_IMAGE=dante/stratumsim:v0.2.0-rc10-arm64
+docker image inspect "$STRATUMSIM_LOCAL_IMAGE" \
+  --format '{{.Os}}/{{.Architecture}}'
+docker run --rm --platform linux/arm64 \
+  "$STRATUMSIM_LOCAL_IMAGE" --version
+docker run --rm --platform linux/arm64 \
+  --entrypoint /usr/local/bin/stratumsimctl \
+  "$STRATUMSIM_LOCAL_IMAGE" --version
+```
+
+Require `linux/arm64` and the expected release version from both executables.
+These short-lived `docker run` commands check binary startup; DANTE still
+deploys the service through Kubernetes. Resolve missing shared libraries before
+publishing. These checks do not prove simulator startup with the mounted
+configuration or NICo registration.
+
+### Tag and push to the Spark2 registry
+
+This Spark2 example uses `spark-devtech2:5000` with `registry_insecure: true`.
+For that HTTP lab registry, Docker Engine must already allow the exact registry
+endpoint in its existing `insecure-registries` configuration; preserve other
+daemon settings. DANTE's YAML flag alone does not configure an arbitrary Docker
+client. For a TLS registry, use its HTTPS endpoint and trusted CA configuration
+instead. MicroK8s image-pull trust is configured separately.
+
+```bash
+STRATUMSIM_REGISTRY=spark-devtech2:5000
+STRATUMSIM_TAG=v0.2.0-rc10-arm64
+STRATUMSIM_REMOTE_IMAGE="${STRATUMSIM_REGISTRY}/dante/stratumsim:${STRATUMSIM_TAG}"
+
+curl --fail --silent --show-error \
+  --noproxy spark-devtech2 \
+  "http://${STRATUMSIM_REGISTRY}/v2/"
+docker tag "$STRATUMSIM_LOCAL_IMAGE" "$STRATUMSIM_REMOTE_IMAGE"
+docker push "$STRATUMSIM_REMOTE_IMAGE"
+```
+
+Destination: registry `spark-devtech2:5000`; repository `dante/stratumsim`;
+tag `v0.2.0-rc10-arm64`. Preserve an existing published tag; use a new tag for
+rebuilt or changed binaries because the deployment uses
+`imagePullPolicy: IfNotPresent`.
+
+### Verify publication and configure DANTE
+
+```bash
+docker image inspect "$STRATUMSIM_REMOTE_IMAGE" \
+  --format '{{json .RepoDigests}}'
+curl --fail --silent --show-error --head \
+  --noproxy spark-devtech2 \
+  -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
+  "http://${STRATUMSIM_REGISTRY}/v2/dante/stratumsim/manifests/${STRATUMSIM_TAG}"
+```
+
+Require successful push output, a repository digest, and HTTP 200 for the
+manifest. Record the image reference, digest, binary checksums, and source
+revision. Set the deployment's StratumSIM application image to the published
+reference. Leave `redfish_proxy_image` derived from the NICo build results, or
+keep its explicit override pointing to the NICo runtime image for a standalone
+run without those results:
+
+```yaml
+tasks:
+  deploy-stratum-sim:
+    image: spark-devtech2:5000/dante/stratumsim:v0.2.0-rc10-arm64
+    registry_insecure: true
+```
+
+Apply the image choice through the workspace's canonical configuration/generator
+rather than editing only rendered workflow output. The StratumSIM-only generator
+exposes `--stratumsim-image` together with `--stratumsim-only`. Keep the remaining
+workspace settings and the selected release's fixture/API contract consistent.
+Then run the existing `deploy-stratum-sim-only` workflow and verify rollout,
+readiness, and the running container image ID. Pushing an image does not change
+an existing pod by itself. On the MicroK8s host, inspect each container's image
+reference and resolved image ID with:
+
+```bash
+microk8s kubectl -n stratumsim get pods -l app=stratumsim \
+  -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{range .status.containerStatuses[*]}{.name}{"\t"}{.image}{"\t"}{.imageID}{"\n"}{end}{end}'
+```
+
+## How MicroK8s launches the containers
+
+The task connects to the target over SSH and its NICo package client generates
+and applies the following resources. Names below use the defaults:
+
+| Resource | Name | Purpose |
+|---|---|---|
+| Namespace | `stratumsim` | Dedicated namespace labeled as DANTE-owned; an existing namespace with a different owner is rejected. |
+| ConfigMap | `stratumsim-config` | Simulator configuration and DANTE adapter scripts, mounted read-only at `/etc/stratumsim`. |
+| Deployment | `stratumsim` | One replica with the simulator and, when enabled, both compatibility containers in the same pod. |
+| ClusterIP Service | `stratumsim` | Stable in-cluster API, WebTransport, and NICo-facing Redfish endpoints. |
+
+DANTE sends the generated YAML to `microk8s kubectl apply -f -` on the target;
+it does not start these containers with `docker run`. MicroK8s schedules the
+pod and its container runtime pulls the referenced images from the registry
+as needed. All three containers use `imagePullPolicy: IfNotPresent`, so cached
+images can be reused. Registry reachability and any insecure-registry trust
+must already be configured for MicroK8s; this task's `registry_insecure`
+parameter controls its HTTP manifest preflight, not container-runtime trust.
+
+| Container | Startup command or arguments | Role |
+|---|---|---|
+| `stratumsim` | Image entrypoint with `--simulator-config /etc/stratumsim/config.yaml --db-mode <database_mode>`. | Runs the actual simulator. |
+| `redfish-path-proxy` | `/bin/sh -ec <DANTE-generated command>`; generates a self-signed TLS certificate and nginx configuration under `/tmp`, then runs `nginx -c /tmp/redfish-proxy.conf -g 'daemon off;'`. | NICo-facing HTTPS and Redfish compatibility handling. |
+| `bmc-identity-proxy` | `python3 /etc/stratumsim/bmc-proxy.py --api-port <api_port> --redfish-port <redfish_port> --label <redfish_label>`. | Native BMC identity projection and supported simulated lifecycle state. |
+
+Both helper containers explicitly override the image startup command; they do
+not launch another NICo server. The pod runs non-root (UID `10001` by default),
+and its containers share a network namespace, permitting localhost traffic.
+With `redfish_enabled: false`, only the simulator container is created and no
+Redfish proxy image is required.
+
+### Service ports and request routing
+
+The default NICo Redfish endpoint is
+`https://stratumsim.stratumsim.svc.cluster.local:10000`. Service port 10000
+targets the nginx container's named `redfish-proxy` port, **10001**, rather
+than directly exposing the simulator's native Redfish listener.
+
+| Entry point | Pod destination | Behavior |
+|---|---|---|
+| Service TCP `8088` | Simulator TCP `8088` | StratumSIM control API and health endpoint. |
+| Service UDP `8089` | Simulator UDP `8089` | WebTransport. |
+| Service TCP `10000` | nginx HTTPS TCP `10001` | NICo-facing Redfish requests receive DANTE compatibility handling. |
+| nginx native forwarding | Simulator HTTPS `127.0.0.1:10000` | Native Redfish requests, with the configured normalization. |
+| nginx adapter forwarding | Python HTTP `127.0.0.1:10002` | Selected BMC identity and BIOS/Host Interface operations; this port is not exposed by the Service. |
+
+Some compatibility resources are answered directly by nginx. NICo-to-simulator
+traffic stays inside the cluster and does not require an SSH forward. The
+separate managed forwards described above provide operator/Visualizer access
+to the simulator control API.
+
+After applying the resources, DANTE waits for the Deployment rollout, checks
+that the Service has exactly one ready endpoint, and reconciles simulator
+configuration/loading until Redfish is available. It then establishes and
+checks its managed operator access path. To inspect the resources without
+changing them, run on the MicroK8s host:
+
+```bash
+microk8s kubectl -n stratumsim get deployment,pods,service
+microk8s kubectl -n stratumsim get deployment stratumsim -o yaml
+microk8s kubectl -n stratumsim logs deployment/stratumsim -c redfish-path-proxy --tail=100
+microk8s kubectl -n stratumsim logs deployment/stratumsim -c bmc-identity-proxy --tail=100
+```
+
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |
@@ -74,7 +377,7 @@ available through the control API and in DANTE's integration result.
 | `webtransport_port` | integer | `8089` | No | WebTransport UDP Service port. |
 | `redfish_enabled` | boolean | `true` | No | Load and start the DANTE-owned NICo Redfish fixture. |
 | `redfish_port` | integer | `10000` | No | In-cluster HTTPS Redfish Service port. |
-| `redfish_proxy_image` | string | — | Yes when Redfish is enabled | Immutable matching NICo runtime image containing `nginx`, `openssl`, and `python3`; used only for Redfish compatibility and native BMC identity projection. |
+| `redfish_proxy_image` | string | Derived from `build-nico-images` results | Only for Redfish runs without build results | Optional versioned image or digest containing `nginx`, `openssl`, and `python3`; overrides the built NICo runtime image used for Redfish compatibility and native BMC identity projection. |
 | `redfish_label` | string | `nico-dgx-h100` | No | Stable simulator label used for identity observation. |
 | `redfish_type` | string | `dgx-h100` | No | NICo-facing StratumSIM equipment type. |
 | `database_mode` | string | `memory` | No | Database mode for the single shared instance. |
@@ -93,11 +396,25 @@ available through the control API and in DANTE's integration result.
 | `image` | Deployed registry image. |
 | `in_cluster_endpoint` | Stable endpoint used by NICo pods. |
 | `redfish_endpoint` | Stable in-cluster HTTPS Redfish endpoint. |
+| `redfish_proxy_image` | Resolved compatibility image when Redfish is enabled. |
 | `redfish_label` | Simulator label containing the NICo-facing identity. |
 | `private_endpoint` | DANTE-local managed SSH-forward endpoint. |
+| `remote_forward_port` | Target-loopback port used by the managed Service forward. |
 | `url` | Browser-facing Visualizer Swagger URL. |
 
 ## Example
+
+The full StratumSIM workflow omits `redfish_proxy_image`: DANTE derives
+`<registry>/nico-runtime-container:<tag>-<architecture>` from the preceding
+`build-nico-images` result, including the detected target architecture.
+An explicit override takes precedence. Standalone runs without that result
+must supply the override; otherwise the task fails before changing deployment
+state or forwards. No proxy image is required when Redfish is disabled.
+Dry-run retains the build client's `remote` architecture placeholder without
+probing the host; standard execution requires a resolved `arm64` or `amd64` result.
+
+For this standalone example, replace the image placeholders with existing
+registry images and versioned tags or digests:
 
 ```yaml
 global:
@@ -114,8 +431,8 @@ global:
 
 tasks:
   deploy-stratum-sim:
-    image: spark-devtech2:5000/dante/stratumsim:v0.2.0-rc10-arm64
-    redfish_proxy_image: spark-devtech2:5000/nico/nico-runtime-container:0123456789abcdef0123456789abcdef01234567-arm64
+    image: REGISTRY/STRATUMSIM_REPOSITORY:VERSION
+    redfish_proxy_image: REGISTRY/PROXY_REPOSITORY:VERSION
     registry_insecure: true
     remote_forward_port: 18089
 
