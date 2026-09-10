@@ -229,7 +229,7 @@ var (
 		"deploy-nico-microk8s": deploy_nico_microk8s.InitTask,
 		// deploy_nico_openapi.InitTask located at tasks/dsx/deploy_nico_openapi/lib.go:28:1,
 		"deploy-nico-openapi": deploy_nico_openapi.InitTask,
-		// deploy_nico_prerequisites.InitTask located at tasks/dsx/deploy_nico_prerequisites/lib.go:26:1,
+		// deploy_nico_prerequisites.InitTask located at tasks/dsx/deploy_nico_prerequisites/lib.go:45:1,
 		"deploy-nico-prerequisites": deploy_nico_prerequisites.InitTask,
 		// deploy_nico_registry.InitTask located at tasks/dsx/deploy_nico_registry/lib.go:24:1,
 		"deploy-nico-registry": deploy_nico_registry.InitTask,
