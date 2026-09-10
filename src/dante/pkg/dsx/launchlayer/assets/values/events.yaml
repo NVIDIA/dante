@@ -1,0 +1,26 @@
+# Overrides for the `events` service (CSC tier). Real config:
+# reference/ytl-dev1-launchLayer-MERGED.yaml, `events:` block.
+# v1.1.34 confirmed intact (docker export shows /app/events-service,
+# /app/migrate, real /app/migrations/*.sql; image ENTRYPOINT matches).
+events:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-events
+  dbMigrate:
+    enabled: true
+  postgres:
+    existingSecret: events-db-credentials
+  # Real prod's own `events:` block has no `vault:` section -- no outbound
+  # serviceauth targets, pure metering-write API. Matching that exactly.
+  envoy:
+    enabled: false
+  serviceConfig:
+    database:
+      # Chart default is `provider: memory` -- real prod overrides to
+      # postgres with a real DB, matching that.
+      provider: postgres
+      postgres:
+        host: dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local
+        port: 5432
+        database: ll_events
+        sslmode: disable

@@ -1,0 +1,21 @@
+# Global overrides for the `csc` helmfile release -- a SEPARATE Helm
+# release from `inventory`, so it does not inherit `inventory`'s own
+# `global:` block (values/inventory.yaml) and needs the identical set
+# repeated here. Missing this caused a real first-apply bug: the chart's
+# own baked-in default for global.registry.server already includes
+# "nvcr.io/fcypcg1knhby/vmaas-dev", and every service's image.repository
+# ALSO includes "fcypcg1knhby/vmaas-dev/mono-<service>" -- without
+# overriding registry.server down to just the bare host, every image
+# reference doubled up
+# ("nvcr.io/fcypcg1knhby/vmaas-dev/fcypcg1knhby/vmaas-dev/mono-compute-api")
+# and ImagePullBackOff'd on the first real deploy attempt.
+global:
+  registry:
+    server: nvcr.io
+  imagePullSecrets:
+    - name: ngc-launchlayer-vmaas-dev-registry-creds
+  vault:
+    role: launch-layer-vault-agent
+    authPath: auth/kubernetes
+    config:
+      address: https://vault.vault.svc.cluster.local:8200

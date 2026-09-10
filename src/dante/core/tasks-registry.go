@@ -86,14 +86,27 @@ import (
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host"
 	validate_nico_hardware "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware"
 	validate_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_registry"
+	apply_cnpg_resources "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_cnpg_resources"
+	apply_csc_resources "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_csc_resources"
 	apply_event_bus_cert_resources "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_event_bus_cert_resources"
 	apply_event_bus_jetstream_crds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_event_bus_jetstream_crds"
+	apply_launch_layer_dh_resources "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_launch_layer_dh_resources"
 	bootstrap_event_bus_vault "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/bootstrap_event_bus_vault"
 	configure_event_bus_keycloak_realm "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/configure_event_bus_keycloak_realm"
+	create_launchlayer_nats_streams "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/create_launchlayer_nats_streams"
+	deploy_cnpg_operator "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_cnpg_operator"
+	deploy_cnpg_shared_cluster "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_cnpg_shared_cluster"
 	deploy_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_event_bus"
+	deploy_launch_layer_csc "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_launch_layer_csc"
+	deploy_launch_layer_dh "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_launch_layer_dh"
+	fix_nico_vpc_vni_pool "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/fix_nico_vpc_vni_pool"
 	generate_event_bus_nkeys "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/generate_event_bus_nkeys"
+	seed_csc_db_credentials "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_csc_db_credentials"
 	seed_event_bus_ngc_creds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds"
+	seed_launch_layer_dh_credentials "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_launch_layer_dh_credentials"
 	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus"
+	validate_launch_layer_csc "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_launch_layer_csc"
+	validate_launch_layer_dh "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_launch_layer_dh"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config"
 	get_kube_logs "github.com/nvidia/dante/src/dante/tasks/get_kube_logs"
@@ -297,22 +310,48 @@ var (
 "validate-nico-hardware": validate_nico_hardware.InitTask,
 // validate_nico_registry.InitTask located at tasks/dsx/validate_nico_registry/lib.go:24:1, 
 "validate-nico-registry": validate_nico_registry.InitTask,
+// apply_cnpg_resources.InitTask located at tasks/dsx-exchange/apply_cnpg_resources/lib.go:25:1, 
+"apply-cnpg-resources": apply_cnpg_resources.InitTask,
+// apply_csc_resources.InitTask located at tasks/dsx-exchange/apply_csc_resources/lib.go:25:1, 
+"apply-csc-resources": apply_csc_resources.InitTask,
 // apply_event_bus_cert_resources.InitTask located at tasks/dsx-exchange/apply_event_bus_cert_resources/lib.go:25:1, 
 "apply-event-bus-cert-resources": apply_event_bus_cert_resources.InitTask,
 // apply_event_bus_jetstream_crds.InitTask located at tasks/dsx-exchange/apply_event_bus_jetstream_crds/lib.go:25:1, 
 "apply-event-bus-jetstream-crds": apply_event_bus_jetstream_crds.InitTask,
+// apply_launch_layer_dh_resources.InitTask located at tasks/dsx-exchange/apply_launch_layer_dh_resources/lib.go:25:1, 
+"apply-launch-layer-dh-resources": apply_launch_layer_dh_resources.InitTask,
 // bootstrap_event_bus_vault.InitTask located at tasks/dsx-exchange/bootstrap_event_bus_vault/lib.go:25:1, 
 "bootstrap-event-bus-vault": bootstrap_event_bus_vault.InitTask,
 // configure_event_bus_keycloak_realm.InitTask located at tasks/dsx-exchange/configure_event_bus_keycloak_realm/lib.go:25:1, 
 "configure-event-bus-keycloak-realm": configure_event_bus_keycloak_realm.InitTask,
+// create_launchlayer_nats_streams.InitTask located at tasks/dsx-exchange/create_launchlayer_nats_streams/lib.go:26:1, 
+"create-launchlayer-nats-streams": create_launchlayer_nats_streams.InitTask,
+// deploy_cnpg_operator.InitTask located at tasks/dsx-exchange/deploy_cnpg_operator/lib.go:25:1, 
+"deploy-cnpg-operator": deploy_cnpg_operator.InitTask,
+// deploy_cnpg_shared_cluster.InitTask located at tasks/dsx-exchange/deploy_cnpg_shared_cluster/lib.go:25:1, 
+"deploy-cnpg-shared-cluster": deploy_cnpg_shared_cluster.InitTask,
 // deploy_event_bus.InitTask located at tasks/dsx-exchange/deploy_event_bus/lib.go:25:1, 
 "deploy-event-bus": deploy_event_bus.InitTask,
+// deploy_launch_layer_csc.InitTask located at tasks/dsx-exchange/deploy_launch_layer_csc/lib.go:25:1, 
+"deploy-launch-layer-csc": deploy_launch_layer_csc.InitTask,
+// deploy_launch_layer_dh.InitTask located at tasks/dsx-exchange/deploy_launch_layer_dh/lib.go:25:1, 
+"deploy-launch-layer-dh": deploy_launch_layer_dh.InitTask,
+// fix_nico_vpc_vni_pool.InitTask located at tasks/dsx-exchange/fix_nico_vpc_vni_pool/lib.go:25:1, 
+"fix-nico-vpc-vni-pool": fix_nico_vpc_vni_pool.InitTask,
 // generate_event_bus_nkeys.InitTask located at tasks/dsx-exchange/generate_event_bus_nkeys/lib.go:25:1, 
 "generate-event-bus-nkeys": generate_event_bus_nkeys.InitTask,
+// seed_csc_db_credentials.InitTask located at tasks/dsx-exchange/seed_csc_db_credentials/lib.go:25:1, 
+"seed-csc-db-credentials": seed_csc_db_credentials.InitTask,
 // seed_event_bus_ngc_creds.InitTask located at tasks/dsx-exchange/seed_event_bus_ngc_creds/lib.go:27:1, 
 "seed-event-bus-ngc-creds": seed_event_bus_ngc_creds.InitTask,
+// seed_launch_layer_dh_credentials.InitTask located at tasks/dsx-exchange/seed_launch_layer_dh_credentials/lib.go:28:1, 
+"seed-launch-layer-dh-credentials": seed_launch_layer_dh_credentials.InitTask,
 // validate_event_bus.InitTask located at tasks/dsx-exchange/validate_event_bus/lib.go:25:1, 
 "validate-event-bus": validate_event_bus.InitTask,
+// validate_launch_layer_csc.InitTask located at tasks/dsx-exchange/validate_launch_layer_csc/lib.go:25:1, 
+"validate-launch-layer-csc": validate_launch_layer_csc.InitTask,
+// validate_launch_layer_dh.InitTask located at tasks/dsx-exchange/validate_launch_layer_dh/lib.go:25:1, 
+"validate-launch-layer-dh": validate_launch_layer_dh.InitTask,
 // dummy.InitTask located at tasks/dummy/lib.go:26:1, 
 "dummy": dummy.InitTask,
 // get_kube_config.InitTask located at tasks/get_kube_config/lib.go:25:1, 
