@@ -1140,6 +1140,7 @@ cleanup=false
 			coreProvisioningConfig+"\n"+serviceConfig+"\n"+
 			stratumSIMBMCProxyCompatibility(req.StratumSIMBMCProxy)+"\n"+
 			stratumSIMHostLifecycleCompatibility(req.StratumSIMHostLifecycle)+"\n"+
+			stratumSIMHealthCheckCompatibility(req.StratumSIMHostLifecycle)+"\n"+
 			metalLBReleaseParserCompatibilityPython+"\n"+
 			machineATronCompatibilityPython+"\n"+
 			machineATronRedfishSerialConsoleCompatibilityPython+"\n"+

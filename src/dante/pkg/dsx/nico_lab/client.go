@@ -379,7 +379,17 @@ func (c Client) DeployRegistry(req RegistryRequest) (RegistryResult, error) {
 	if volume == "" {
 		volume = "nico-registry-data"
 	}
-	script := renderDeployRegistryScript(req, image, volume)
+	script := fmt.Sprintf(`
+name=%s
+created=false
+if docker container inspect "${name}" >/dev/null 2>&1; then
+  docker start "${name}" >/dev/null
+else
+  docker run -d --name "${name}" --restart unless-stopped -p %d:5000 -v %s:/var/lib/registry %s
+  created=true
+fi
+printf 'DANTE_NICO_REGISTRY_CREATED=%%s\n' "${created}"
+`, shellQuote(req.Name), req.Port, shellQuote(volume), shellQuote(image))
 	output, err := c.run(script)
 	if err != nil {
 		return RegistryResult{}, fmt.Errorf("deploy NICo registry on remote host: %w", err)
@@ -388,27 +398,6 @@ func (c Client) DeployRegistry(req RegistryRequest) (RegistryResult, error) {
 		Name: req.Name, Endpoint: net.JoinHostPort(req.Address, strconv.Itoa(req.Port)),
 		Created: markerValue(output, "DANTE_NICO_REGISTRY_CREATED") == "true" || dante_exec.DefaultExecMode == "dry-run",
 	}, nil
-}
-
-func renderDeployRegistryScript(req RegistryRequest, image string, volume string) string {
-	return fmt.Sprintf(`
-name=%s
-expected_volume=%s
-created=false
-if docker container inspect "${name}" >/dev/null 2>&1; then
-  actual_volume="$(docker container inspect --format '{{range .Mounts}}{{if and (eq .Type "volume") (eq .Destination "/var/lib/registry")}}{{.Name}}{{end}}{{end}}' "${name}")"
-  if [ "${actual_volume}" != "${expected_volume}" ]; then
-    printf 'existing registry container %%s uses volume %%s at /var/lib/registry; expected %%s\n' "${name}" "${actual_volume:-<none>}" "${expected_volume}" >&2
-    exit 1
-  fi
-  docker update --restart unless-stopped "${name}" >/dev/null
-  docker start "${name}" >/dev/null
-else
-  docker run -d --name "${name}" --restart unless-stopped -p %d:5000 -v %s:/var/lib/registry %s
-  created=true
-fi
-printf 'DANTE_NICO_REGISTRY_CREATED=%%s\n' "${created}"
-`, shellQuote(req.Name), shellQuote(volume), req.Port, shellQuote(volume), shellQuote(image))
 }
 
 func (c Client) ValidateRegistry(req RegistryValidationRequest) (RegistryValidationResult, error) {
@@ -974,22 +963,25 @@ printf 'DANTE_NICO_MICROK8S_CHANNEL=%%s\n' "${channel}"
 printf 'DANTE_NICO_KUBECONFIG=%%s\n' "${kubeconfig_path}"
 `, shellQuote(channel), shellQuote(kubeconfigPath), timeout, shellBool(req.InstallIfMissing),
 		timeout, shellBool(req.RestartExisting), timeout, bridgeNetfilterScript,
-		registryTrustScript.String(), proxyModeScript, timeout, shellJoin(addons), enableMicrok8sMultusScript,
+		registryTrustScript.String(), proxyModeScript, timeout, shellJoin(addons), configureMicrok8sCalicoScript(timeout)+enableMicrok8sMultusScript,
 		ipamBlockLimitScript,
 		shellBool(req.EnsureSchedulable), shellBool(req.EnableDNS), timeout,
 		timeout, timeout)
 
 	output, err := c.runWithEnv(script, map[string]string{"DANTE_NICO_SUDO_PASSWORD": req.SudoPassword})
 	result := Microk8sResult{
-		Channel:          markerValue(output, "DANTE_NICO_MICROK8S_CHANNEL"),
-		ContainerRuntime: "containerd",
-		KubeconfigPath:   markerValue(output, "DANTE_NICO_KUBECONFIG"),
-		Status:           markerValue(output, "DANTE_NICO_MICROK8S_STATUS"),
+		Channel:                   markerValue(output, "DANTE_NICO_MICROK8S_CHANNEL"),
+		ContainerRuntime:          "containerd",
+		KubeconfigPath:            markerValue(output, "DANTE_NICO_KUBECONFIG"),
+		Status:                    markerValue(output, "DANTE_NICO_MICROK8S_STATUS"),
+		CalicoAutodetectionMethod: markerValue(output, "DANTE_NICO_CALICO_AUTODETECTION"),
+		CalicoNodeIP:              markerValue(output, "DANTE_NICO_CALICO_NODE_IP"),
 	}
 	if dante_exec.DefaultExecMode == "dry-run" {
 		result.Channel = channel
 		result.KubeconfigPath = kubeconfigPath
 		result.Status = "dry-run"
+		result.CalicoAutodetectionMethod = "kubernetes-internal-ip"
 	}
 	if err != nil {
 		return result, fmt.Errorf("install or reuse MicroK8s on remote NICo host: %w", err)

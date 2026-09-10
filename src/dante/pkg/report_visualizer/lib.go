@@ -266,6 +266,10 @@ func NewServer(conf Config) (Server, error) {
 }
 
 func validateVisualizerEndpoints(conf Config) error {
+	sim := NormalizeStratumSIMProxyConfig(conf.StratumSIMProxy)
+	if sim.Enabled == nil || !*sim.Enabled {
+		return nil
+	}
 	type endpoint struct {
 		name    string
 		enabled bool

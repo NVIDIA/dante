@@ -85,6 +85,14 @@ func TestVisualizerRejectsDuplicateEnabledHTTPProxyPorts(t *testing.T) {
 	assert.ErrorContains(t, err, "enabled proxy ports must be distinct")
 }
 
+func TestStratumSIMValidationLeavesOtherWorkflowsUnchanged(t *testing.T) {
+	enabled := true
+	assert.NilError(t, validateVisualizerEndpoints(Config{
+		OpenAPIProxy:  tasks.VisualizerHTTPProxyConfig{Enabled: &enabled, LocalPort: 18089},
+		NICoRESTProxy: tasks.VisualizerHTTPProxyConfig{Enabled: &enabled, LocalPort: 18089},
+	}))
+}
+
 func TestVisualizerRejectsNonLoopbackStratumSIMUpstream(t *testing.T) {
 	enabled := true
 	_, err := NewServer(Config{
