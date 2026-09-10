@@ -147,8 +147,13 @@ func (t Task) Run(r tasks.WorkflowResults) (results tasks.WorkflowResults, err e
 			err = errors.Join(err, revokeErr)
 		}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(t.conf.DiscoveryTimeoutSeconds)*time.Second)
-	defer cancel()
+	ctx, cancel := stratumSIMPhaseContext(time.Duration(t.conf.DiscoveryTimeoutSeconds)*time.Second, "discovery and enrollment")
+	defer func() {
+		if err != nil && ctx.Err() != nil {
+			err = errors.Join(context.Cause(ctx), err)
+		}
+		cancel()
+	}()
 	if err := client.ReconcileBMCRootCredentials(ctx, certificate, nico.ForgeAdminRequest{Credentials: []nico.BMCRootCredential{{
 		MACAddress: identity.BMCMACAddress, Username: t.conf.BMCUsername, Password: t.conf.BMCPassword,
 	}}}); err != nil {
@@ -230,6 +235,10 @@ func (t Task) Run(r tasks.WorkflowResults) (results tasks.WorkflowResults, err e
 	}
 	uiData := nico.NICoUIDataResult{Created: map[string]bool{}}
 	if t.conf.PopulateUIData == nil || *t.conf.PopulateUIData {
+		// REST inventory convergence gets its own bounded budget, independent
+		// of time already spent discovering and enrolling the machine.
+		cancel()
+		ctx, cancel = stratumSIMPhaseContext(time.Duration(t.conf.DiscoveryTimeoutSeconds)*time.Second, "logical-resource creation and readiness")
 		uiData, err = session.EnsureNICoUIData(ctx, nico.NICoUIDataSpec{
 			SiteID: site.ID, MachineID: machineID, ResourcePrefix: t.conf.ResourcePrefix,
 			IPBlockPrefix: t.conf.IPBlockPrefix, IPBlockPrefixLength: t.conf.IPBlockPrefixLength,
@@ -256,6 +265,10 @@ func (t Task) Run(r tasks.WorkflowResults) (results tasks.WorkflowResults, err e
 	}
 	log.Notice("NICo REST and Core onboarded the StratumSIM Redfish machine and complementary UI data", "site_id", site.ID, "expected_machine_id", expected.ID, "core_machine_candidate_id", coreMachineID, "machine_id", machineID, "instance_id", uiData.InstanceID, "explored_endpoint_address", exploredEndpointAddress)
 	return r, nil
+}
+
+func stratumSIMPhaseContext(timeout time.Duration, phase string) (context.Context, context.CancelFunc) {
+	return context.WithTimeoutCause(context.Background(), timeout, fmt.Errorf("StratumSIM %s phase exceeded %s: %w", phase, timeout, context.DeadlineExceeded))
 }
 
 func stratumSIMEndpointHostPort(endpoint string) (string, int, error) {

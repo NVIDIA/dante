@@ -4,7 +4,10 @@
 package integrate_nico_stratum_sim
 
 import (
+	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -12,6 +15,31 @@ import (
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/integrate_nico_stratum_sim/types"
 	"gotest.tools/v3/assert"
 )
+
+func TestStratumSIMPhasesHaveIndependentDeadlines(t *testing.T) {
+	discovery, stopDiscovery := stratumSIMPhaseContext(time.Nanosecond, "discovery and enrollment")
+	defer stopDiscovery()
+	<-discovery.Done()
+	assert.Assert(t, errors.Is(context.Cause(discovery), context.DeadlineExceeded))
+	assert.ErrorContains(t, context.Cause(discovery), "discovery and enrollment phase")
+
+	readiness, stopReadiness := stratumSIMPhaseContext(time.Minute, "logical-resource creation and readiness")
+	defer stopReadiness()
+	stopDiscovery()
+	assert.NilError(t, readiness.Err())
+	deadline, ok := readiness.Deadline()
+	assert.Assert(t, ok && time.Until(deadline) > 50*time.Second)
+	stopReadiness()
+	assert.Assert(t, errors.Is(readiness.Err(), context.Canceled))
+}
+
+func TestStratumSIMReadinessDeadlineIdentifiesPhase(t *testing.T) {
+	ctx, cancel := stratumSIMPhaseContext(time.Nanosecond, "logical-resource creation and readiness")
+	defer cancel()
+	<-ctx.Done()
+	assert.Assert(t, errors.Is(context.Cause(ctx), context.DeadlineExceeded))
+	assert.ErrorContains(t, context.Cause(ctx), "logical-resource creation and readiness phase")
+}
 
 func TestIntegrationRequiresRedfishDeploymentResult(t *testing.T) {
 	_, err := (Task{}).Run(tasks.WorkflowResults{})
@@ -45,10 +73,12 @@ func TestStratumSIMMachineReadyRequiresMachineAndExactEndpoint(t *testing.T) {
 	assert.Assert(t, !stratumSIMMachineReady("fm100hs123", "192.168.50.251", "192.168.50.250"))
 }
 
-func TestStratumSIMMachineUsableForUIRequiresReadyOrReset(t *testing.T) {
+func TestStratumSIMMachineUsableForUIAllowsExistingInstanceOnRetry(t *testing.T) {
 	assert.Assert(t, stratumSIMMachineUsableForUI(nico.MachineFlowMachine{Status: "Ready"}))
 	assert.Assert(t, stratumSIMMachineUsableForUI(nico.MachineFlowMachine{Status: "Reset"}))
+	assert.Assert(t, stratumSIMMachineUsableForUI(nico.MachineFlowMachine{Status: "InUse"}))
 	assert.Assert(t, !stratumSIMMachineUsableForUI(nico.MachineFlowMachine{Status: "Error"}))
+	assert.Assert(t, !stratumSIMMachineUsableForUI(nico.MachineFlowMachine{Status: "Pending"}))
 }
 
 func TestStaleStratumSIMMachineCollisionRequiresMissingHardwareIdentity(t *testing.T) {

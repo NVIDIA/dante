@@ -54,6 +54,17 @@ instance provisioning and reads back every created resource by its exact ID.
 Success requires `Ready` resources, `Registered` allocations, and a `Synced`
 SSH Key Group, not merely successful POST responses. The task logs the observed
 statuses and fails on timeout without rewriting NICo state to mark success.
+`discovery_timeout_seconds` is applied independently to discovery/enrollment
+and, after that succeeds, to logical-resource creation/readiness. For example,
+`1200` allows up to 20 minutes per phase, not 20 minutes shared across both.
+Timeout errors identify the phase and include the last observed readiness
+state. Retries reuse existing resources. After verifying the exact linked
+machine and BMC identity, Scout reconciliation leaves `Ready` and
+`Assigned/Ready` machines alone; it does not repeat enrollment or validate a
+tenant PXE response as a Scout boot. Initial enrollment still validates native
+DHCP and PXE. REST Machine linkage also accepts `InUse` on retry so an existing
+instance does not prevent reconciliation. Instance reuse still validates the
+tenant and exact target Machine, and final resource readiness checks still apply.
 Native PXE receives the UUID observed from StratumSIM's System resource.
 After a simulator pod replacement, DANTE waits for the private API forward to
 reconnect and restores the initial Redfish profile only if both simulator and
@@ -164,7 +175,7 @@ not required by this mode.
 | `stratumsim_redfish_port` | integer | `10000` | No | Simulator HTTPS Redfish Service port. |
 | `stratumsim_simulator_label` | string | `nico-dgx-h100` | No | Simulator whose Redfish identity is registered. |
 | `poll_interval_seconds` | integer | `5` | No | Linkage observation interval. |
-| `discovery_timeout_seconds` | integer | `600` | No | Maximum wait for NICo discovery and linkage. |
+| `discovery_timeout_seconds` | integer | `600` | No | Independent timeout in seconds for each phase: discovery/enrollment, then logical-resource creation/readiness. |
 | `recreate_linked_machine` | boolean | `false` | No | One-time recovery that force-deletes the currently linked simulated Machine through NICo Forge before rediscovery. Leave disabled during normal idempotent runs. |
 | `populate_ui_data` | boolean | `true` | No | Create or reuse the complementary logical UI inventory through NICo REST. |
 | `create_instance` | boolean | `true` | No | Create a targeted Instance on the StratumSIM-discovered Machine. |

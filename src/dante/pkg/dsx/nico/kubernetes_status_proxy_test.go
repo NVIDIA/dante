@@ -58,3 +58,44 @@ func TestKubernetesStatusProxyScriptsHaveValidBashSyntax(t *testing.T) {
 		assert.NilError(t, err, "%s script: %s", name, output)
 	}
 }
+
+func TestKubernetesStatusProxyReadinessWaitsForOwnedWrapper(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is unavailable on this controller")
+	}
+	script := kubernetesStatusProxyStartScript(18002)
+	start := strings.Index(script, "ready=false\n")
+	end := strings.Index(script[start:], "trap - EXIT HUP INT TERM") + start
+	readiness := script[start:end]
+	for _, test := range []struct {
+		name        string
+		owned       string
+		alive       string
+		health      string
+		wantSuccess bool
+	}{
+		{"wrapper-transition", `checks=$((checks + 1)); [ "$checks" -gt 1 ]`, "return 0", `calls=$((calls + 1)); [ "$calls" -gt 1 ]`, true},
+		{"unowned-healthy-listener", "return 1", "return 0", "return 0", false},
+		{"owned-unhealthy-listener", "return 0", "return 0", "return 1", false},
+		{"exited-process", "return 1", "return 1", "return 0", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Stub every process/network operation: this tests the wait policy
+			// without signaling processes or starting a real proxy.
+			setup := "set -eu\nport=18002\nproxy_pid=123\nproxy_start=456\nnonce=test\nlog_file=/dev/null\nchecks=0\ncalls=0\n" +
+				"process_is_owned() { " + test.owned + "; }\n" +
+				"kill() { " + test.alive + "; }\n" +
+				"curl() { " + test.health + "; }\n" +
+				"sleep() { :; }\n"
+			cmd := exec.Command(bash, "-c", setup+readiness)
+			output, err := cmd.CombinedOutput()
+			if test.wantSuccess {
+				assert.NilError(t, err, "%s", output)
+			} else {
+				assert.ErrorContains(t, err, "exit status")
+				assert.Assert(t, strings.Contains(string(output), "did not become ready"))
+			}
+		})
+	}
+}
