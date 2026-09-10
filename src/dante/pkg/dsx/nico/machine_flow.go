@@ -523,18 +523,8 @@ func normalizeExpectedMachineSpec(spec *ExpectedMachineSpec) error {
 	return nil
 }
 
-func validateExpectedMachineIdentity(machine ExpectedMachine, spec ExpectedMachineSpec) error {
-	if machine.DPFEnabled != spec.DPFEnabled {
-		return fmt.Errorf("existing Expected Machine matching %q has conflicting DPF mode: isDpfEnabled=%t, requested %t", spec.Name, machine.DPFEnabled, spec.DPFEnabled)
-	}
-	if machine.Name != spec.Name || machine.SiteID != spec.SiteID || !strings.EqualFold(machine.BMCMACAddress, spec.BMCMACAddress) || machine.ChassisSerialNumber != spec.ChassisSerialNumber || !slices.Equal(machine.FallbackDPUSerialNumbers, spec.FallbackDPUSerialNumbers) {
-		return fmt.Errorf("existing Expected Machine matching %q has conflicting immutable identity", spec.Name)
-	}
-	return nil
-}
-
 func expectedMachineFromSpec(id, machineID string, spec ExpectedMachineSpec) ExpectedMachine {
-	return ExpectedMachine{ID: id, Name: spec.Name, SiteID: spec.SiteID, BMCMACAddress: spec.BMCMACAddress, ChassisSerialNumber: spec.ChassisSerialNumber, FallbackDPUSerialNumbers: append([]string(nil), spec.FallbackDPUSerialNumbers...), MachineID: machineID, Labels: spec.Labels, DPFEnabled: spec.DPFEnabled}
+	return ExpectedMachine{ID: id, Name: spec.Name, SiteID: spec.SiteID, BMCMACAddress: spec.BMCMACAddress, ChassisSerialNumber: spec.ChassisSerialNumber, FallbackDPUSerialNumbers: append([]string(nil), spec.FallbackDPUSerialNumbers...), MachineID: machineID, Labels: spec.Labels, DPFEnabled: spec.IsDPFEnabled}
 }
 
 // dryRunMachineFlowOperation records a successful simulated HTTP operation.

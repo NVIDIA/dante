@@ -55,7 +55,7 @@ func (f *fakeMachineFlowAPI) EnsureExpectedMachine(_ context.Context, spec nico.
 		BMCMACAddress: spec.BMCMACAddress, ChassisSerialNumber: spec.ChassisSerialNumber,
 		FallbackDPUSerialNumbers: spec.FallbackDPUSerialNumbers,
 		ReconciliationAction:     nico.ExpectedResourceCreated,
-		DPFEnabled:               spec.DPFEnabled,
+		DPFEnabled:               spec.IsDPFEnabled,
 	}, true, []nico.LifecycleOperationResult{passedOperation("ensure-expected-machine")}, nil
 }
 
@@ -242,7 +242,7 @@ func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 		t.Fatalf("register-only recorded post-registration evidence: %#v", result)
 	}
 	for _, spec := range api.expectedSpecs {
-		if !spec.DPFEnabled {
+		if !spec.IsDPFEnabled {
 			t.Fatal("DPF registration did not reach the NICo client")
 		}
 	}

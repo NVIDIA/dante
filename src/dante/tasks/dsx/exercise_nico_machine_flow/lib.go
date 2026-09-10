@@ -493,8 +493,8 @@ func (t Task) pollExpectedMachineCoreLinksWithClient(ctx context.Context, interv
 
 func expectedMachineSpec(conf types.Config, siteID string, host nico_vm.ManagedHostTopology) nico.ExpectedMachineSpec {
 	return nico.ExpectedMachineSpec{
-		DPFEnabled: conf.DPFEnabled != nil && *conf.DPFEnabled,
-		Name:       host.HostName, SiteID: siteID, BMCMACAddress: host.BMCMACAddress,
+		IsDPFEnabled: conf.DPFEnabled != nil && *conf.DPFEnabled,
+		Name:         host.HostName, SiteID: siteID, BMCMACAddress: host.BMCMACAddress,
 		DefaultBMCUsername: conf.DefaultBMCUsername, DefaultBMCPassword: conf.DefaultBMCPassword,
 		ChassisSerialNumber: host.ChassisSerial, FallbackDPUSerialNumbers: []string{host.DPUSerial},
 		Description: "DANTE VM-backed NICo managed host",
