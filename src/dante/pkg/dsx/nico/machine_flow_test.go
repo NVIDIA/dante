@@ -44,7 +44,16 @@ func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
 				"fallbackDPUSerialNumbers": []string{"MT020000010003"},
 			})
 		case http.MethodGet + " " + root + "/expected-machine/expected-1":
-			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "expected-1", "machineId": "machine-1"})
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{
+				"id":                       "expected-1",
+				"name":                     "nico-local-host-1",
+				"siteId":                   "site-1",
+				"machineId":                "machine-1",
+				"bmcMacAddress":            "02:00:00:01:00:04",
+				"chassisSerialNumber":      "020000010004",
+				"fallbackDPUSerialNumbers": []string{"MT020000010003"},
+				"isDpfEnabled":             false,
+			})
 		case http.MethodDelete + " " + root + "/expected-machine/expected-1":
 			w.WriteHeader(http.StatusNoContent)
 		case http.MethodGet + " " + root + "/machine":
@@ -140,18 +149,47 @@ func TestMachineFlowReadErrorsAreRetryableButMutationsAreNot(t *testing.T) {
 
 func TestMachineFlowContractMergesCanonicalParameterRoutes(t *testing.T) {
 	spec := strings.ReplaceAll(dryRunOpenAPIContract,
-		"/v2/org/{org}/nico/expected-machine/{expectedMachineId}: {get: {}, delete: {}}",
-		"/v2/org/{org}/nico/expected-machine/{id}: {get: {}}\n  /v2/org/{organization}/nico/expected-machine/{expectedMachineId}: {delete: {}}")
-	operation, err := validateMachineFlowOpenAPIContract(LifecycleRequest{OpenAPISpec: []byte(spec), OpenAPISource: "spec.yaml"})
+		"/v2/org/{org}/nico/expected-machine/{expectedMachineId}: {get: {}, patch: {}, delete: {}}",
+		"/v2/org/{org}/nico/expected-machine/{id}: {get: {}}\n"+
+			"  /v2/org/{organization}/nico/expected-machine/{expectedMachineId}: {patch: {}, delete: {}}")
+	operation, err := validateExpectedResourceOpenAPIContract(
+		LifecycleRequest{OpenAPISpec: []byte(spec), OpenAPISource: "spec.yaml"},
+		expectedResourceDefinitions[ExpectedMachineResource],
+	)
 	assert.NilError(t, err)
 	assert.Assert(t, operation.Passed)
+	assert.Equal(t, operation.ActualTerminal, "Required Expected Machine reconciliation operations present")
 }
 
 func TestMachineFlowContractRejectsMissingMutation(t *testing.T) {
-	spec := strings.Replace(dryRunOpenAPIContract, "  /v2/org/{org}/nico/machine/{machineId}/power: {patch: {}}\n", "", 1)
-	operation, err := validateMachineFlowOpenAPIContract(LifecycleRequest{OpenAPISpec: []byte(spec), OpenAPISource: "spec.yaml"})
-	assert.ErrorContains(t, err, "PATCH /v2/org/{org}/nico/machine/{machineId}/power")
+	spec := strings.Replace(
+		dryRunOpenAPIContract,
+		"  /v2/org/{org}/nico/expected-rack/{id}: {get: {}, patch: {}}\n",
+		"  /v2/org/{org}/nico/expected-rack/{id}: {get: {}}\n",
+		1,
+	)
+	operation, err := validateExpectedResourceOpenAPIContract(
+		LifecycleRequest{OpenAPISpec: []byte(spec), OpenAPISource: "spec.yaml"},
+		expectedResourceDefinitions[ExpectedRackResource],
+	)
+	assert.ErrorContains(t, err, "PATCH /v2/org/{org}/nico/expected-rack/{id}")
 	assert.Assert(t, !operation.Passed)
+}
+
+func TestMachineFlowContractDoesNotRequireUnselectedExpectedResources(t *testing.T) {
+	spec := strings.ReplaceAll(dryRunOpenAPIContract,
+		"  /v2/org/{org}/nico/expected-rack: {get: {}, post: {}}\n"+
+			"  /v2/org/{org}/nico/expected-rack/{id}: {get: {}, patch: {}}\n",
+		"",
+	)
+
+	operation, err := validateMachineFlowOpenAPIContract(LifecycleRequest{
+		OpenAPISpec:   []byte(spec),
+		OpenAPISource: "spec.yaml",
+	})
+
+	assert.NilError(t, err)
+	assert.Assert(t, operation.Passed)
 }
 
 func TestMachineFlowOperationsRejectEmptyResourceIDs(t *testing.T) {
