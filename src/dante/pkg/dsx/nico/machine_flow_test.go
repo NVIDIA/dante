@@ -5,12 +5,75 @@ package nico
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	"gotest.tools/v3/assert"
 )
+
+func TestExpectedMachineDPFMode(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		for _, existingMode := range []string{"new", "matching", "conflicting"} {
+			t.Run(fmt.Sprintf("enabled=%t/%s", enabled, existingMode), func(t *testing.T) {
+				spec := expectedMachineTestSpec("site-1")
+				spec.DPFEnabled = enabled
+				existing := expectedMachineFromSpec("expected-1", "", spec)
+				if existingMode == "conflicting" {
+					existing.DPFEnabled = !enabled
+				}
+				posts := 0
+				handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch {
+					case r.URL.Path == "/token":
+						writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"access_token": "test-token"})
+					case strings.HasSuffix(r.URL.Path, "/expected-machine") && r.Method == http.MethodGet:
+						machines := []ExpectedMachine{}
+						if existingMode != "new" {
+							machines = append(machines, existing)
+						}
+						writeLifecycleJSON(t, w, http.StatusOK, machines)
+					case strings.HasSuffix(r.URL.Path, "/expected-machine") && r.Method == http.MethodPost:
+						posts++
+						var body map[string]any
+						assert.NilError(t, json.NewDecoder(r.Body).Decode(&body))
+						value, ok := body["isDpfEnabled"].(bool)
+						assert.Assert(t, ok, "isDpfEnabled must be an explicit boolean, including false")
+						assert.Equal(t, value, enabled)
+						writeLifecycleJSON(t, w, http.StatusCreated, existing)
+					default:
+						writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "provider-1", "clientId": "dante"})
+					}
+				})
+				session, _, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).OpenMachineFlow(context.Background(), validMachineFlowRequest([]byte(dryRunOpenAPIContract)))
+				assert.NilError(t, err)
+				machine, created, _, err := session.EnsureExpectedMachine(context.Background(), spec)
+				if existingMode == "conflicting" {
+					assert.ErrorContains(t, err, "conflicting DPF mode")
+					assert.Equal(t, posts, 0)
+					return
+				}
+				assert.NilError(t, err)
+				assert.Equal(t, machine.DPFEnabled, enabled)
+				assert.Equal(t, created, existingMode == "new")
+				if created {
+					assert.Equal(t, posts, 1)
+				} else {
+					assert.Equal(t, posts, 0)
+				}
+			})
+		}
+		t.Run(fmt.Sprintf("dry-run/enabled=%t", enabled), func(t *testing.T) {
+			spec := expectedMachineTestSpec("site-1")
+			spec.DPFEnabled = enabled
+			machine, _, _, err := (&MachineFlowSession{dryRun: true}).EnsureExpectedMachine(context.Background(), spec)
+			assert.NilError(t, err)
+			assert.Equal(t, machine.DPFEnabled, enabled)
+		})
+	}
+}
 
 func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
 	seen := map[string]int{}
