@@ -52,6 +52,9 @@ func renderDeferredStackManifest(machineCount, forceInject int, hostArchitecture
 	for number := 1; number <= machineCount; number++ {
 		hostName := fmt.Sprintf("nico-local-host-%d", number)
 		result.VMs[hostName] = map[string]any{"image": hostImage}
+		if hostArchitecture == "arm64" && number > forceInject {
+			result.VMs[hostName] = map[string]any{"image": "nico-local/blank-host"}
+		}
 		result.VMs[fmt.Sprintf("nico-local-host-bmc-%d", number)] = map[string]any{
 			"image": "nico-local/bmc", "arch": "x86_64", "power_target": hostName,
 		}
@@ -107,6 +110,12 @@ func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory
 		image["build"] = path.Join(exampleDirectory, buildDirectory)
 	}
 	baseNames := []string{"nico-local-host-1", "nico-local-dpu-1", "nico-local-host-bmc-1", "nico-local-dpu-bmc-1"}
+	if hostArchitecture == "arm64" && forceInject < machineCount {
+		result.Images["nico-local/blank-host"] = map[string]any{"build": path.Join(exampleDirectory, "blank-host")}
+		if forceInject == 0 {
+			delete(result.Images, nodeImage)
+		}
+	}
 	for number := 1; number <= machineCount; number++ {
 		result.Networks[fmt.Sprintf("host-link-%d", number)] = map[string]any{"mtu": 1500}
 		for _, baseName := range baseNames {
@@ -134,6 +143,9 @@ func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory
 					vm["image"] = "nico-local/dpu-os"
 				}
 				setEnvironmentValue(vm, "DPU_FABRIC_PEER_IPS", dpuFabricPeers(machineCount, number))
+				if hostArchitecture == "arm64" && number > forceInject {
+					setEnvironmentValue(vm, "DPU_FABRIC_PEER_IPS", "10.120.0.1")
+				}
 			}
 			if hostArchitecture == "arm64" && strings.HasPrefix(baseName, "nico-local-host-") && !strings.Contains(baseName, "-bmc-") {
 				vm["image"] = nodeImage
@@ -141,9 +153,17 @@ func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory
 				vm["memory_mib"] = 16384
 				vm["nic_model"] = "virtio-net-pci"
 				vm["firmware"] = "/usr/share/qemu-efi-aarch64/QEMU_EFI.fd"
+				if number > forceInject {
+					vm["image"] = "nico-local/blank-host"
+					delete(vm, "env")
+					vm["nics"] = []any{map[string]any{"network": fmt.Sprintf("host-link-%d", number), "mac": fmt.Sprintf("02:00:00:%02x:00:02", number)}}
+				}
 			}
 			if strings.Contains(baseName, "-bmc-") {
 				setEnvironmentValue(vm, "BMC_INSTANCE_INDEX", strconv.Itoa(number))
+				if baseName == "nico-local-host-bmc-1" && hostArchitecture == "arm64" && number > forceInject {
+					setEnvironmentValue(vm, "NICO_REDFISH_HOST_MAC", fmt.Sprintf("02:00:00:%02x:00:02", number))
+				}
 			}
 			result.VMs[name] = vm
 		}

@@ -189,6 +189,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/dpu/vm-nico-dpu-agent-scout.conf":         false,
 		"examples/nico-local/dpu/vm-nico-dpu-scout.service":            false,
 		"examples/nico-local/dpu/vm-nico-dhcp-server.service":          false,
+		"examples/nico-local/dpu/vm-nico-metadata.service":             false,
 		"examples/nico-local/dpu/vm-nico-agent-filesystem.conf":        false,
 		"examples/nico-local/k8s/networks.yaml":                        false,
 		"examples/nico-local/k8s/dhcp-relay.yaml":                      false,
@@ -234,6 +235,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/bmc-mock/configurable-dpu-firmware.patch" ||
 			name == "examples/nico-local/dpu/Image.pkr.hcl" || name == "examples/nico-local/dpu/machine-interface-id.sh" || name == "examples/nico-local/dpu/run-scout.sh" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-agent.service" ||
+			name == "examples/nico-local/dpu/vm-nico-metadata.service" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-agent-scout.conf" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-scout.service" ||
 			name == "examples/nico-local/dpu/vm-nico-agent-filesystem.conf" ||
@@ -361,6 +363,30 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		}
 	}
 	pxeBuild := contents["examples/nico-local/build-pxe-artifacts.sh"]
+	if strings.Contains(pxeBuild, "nico-local-disk-imaging.service") {
+		t.Error("PXE builder must reuse the upstream imaging service, not start a second disk writer")
+	}
+	if _, exists := contents["examples/nico-local/boot-artifacts/nico-local-disk-imaging.service"]; exists {
+		t.Error("archive must not include a duplicate disk imaging service")
+	}
+	for _, contract := range []string{
+		`for artifact in scout.efi scout.squashfs carbide.efi carbide.root qcow-imager.efi; do`,
+		`install -m 0644 "$artifact_input_dir/qcow-imager.efi" \
+  "$context_dir/aarch64/qcow-imager.efi"`,
+		`install -m 0644 "$work_dir/qcow-output/qcow-imager.efi" \
+  "$context_dir/aarch64/nico-local-dpu-imager.efi"`,
+	} {
+		if !strings.Contains(pxeBuild, contract) {
+			t.Errorf("PXE builder must keep tenant and DPU installers separate: missing %q", contract)
+		}
+	}
+	for _, asset := range []string{"examples/nico-local/verify.sh", "examples/nico-local/k8s/pxe-patch.json"} {
+		for _, artifact := range []string{"qcow-imager.efi", "nico-local-dpu-imager.efi"} {
+			if !strings.Contains(contents[asset], artifact) {
+				t.Errorf("%s must verify installer %s", asset, artifact)
+			}
+		}
+	}
 	for _, requiredContract := range []string{
 		`docker cp "$artifact_container:/aarch64/$artifact" "$artifact_input_dir/$artifact"`,
 		`$artifact_input_dir/scout.efi`,
@@ -446,8 +472,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("DPU Packer asset is missing machine-interface identity contract %q", requiredContract)
 		}
 	}
-	if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], "UseRoutes=no\n      EOF\n          systemctl restart systemd-networkd") {
-		t.Error("DPU admin network heredoc must close before first-boot discovery setup")
+	if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], "UseRoutes=no\n\n      [Route]\n      Destination=$DPU_ADMIN_CIDR\n      Gateway=_dhcp4\n      EOF\n          systemctl restart systemd-networkd") {
+		t.Error("DPU admin network must route management services through its DHCP gateway before discovery")
 	}
 	for _, requiredContract := range []string{
 		`--machine-interface-id=\([0-9A-Fa-f]`,
@@ -628,6 +654,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		t.Error("DHCP relay does not have the minimal capabilities needed to bind UDP/67 and use raw sockets")
 	}
 	for _, requiredContract := range []string{
+		"ADMIN_CLIENT_MACS = HOST_CLIENT_MACS\n",
+		"command: [sysctl, -w, net.ipv4.ip_forward=1]",
 		"PXE_BOOT_CLIENT_MACS = HOST_CLIENT_MACS | BLANK_DPU_CLIENT_MACS",
 		"client_mac in PXE_BOOT_CLIENT_MACS",
 		`PXE_HTTP_BOOT_URL = b"http://192.168.49.202:8080/public/blobs/internal/aarch64/ipxe.efi"`,
@@ -676,6 +704,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"Core must be initially deployed with networks.admin=192.168.49.0/24",
 		"prepare-nico-lab-config.lab_admin_cidr",
 		"prepare-nico-lab-config.lab_oob_cidr",
+		`."nico-provisioning-server-ipv4" = "192.168.49.202"`,
+		`."carbide-provisioning-server-ipv4" = "192.168.49.202"`,
 	} {
 		if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], requiredContract) {
 			t.Errorf("NICo attachment is missing bootstrap network guard %q", requiredContract)
@@ -768,6 +798,19 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	}
 	if !strings.Contains(contents["examples/nico-local/dpu/vm-nico-dpu-agent.service"], "PartOf=nico-hardware-shim.service") {
 		t.Error("DPU agent is not coupled to hardware shim restarts")
+	}
+	if !strings.Contains(contents["examples/nico-local/dpu/vm-nico-dpu-agent.service"], "--enable-metadata-service") {
+		t.Error("the real DPU agent metadata service must be enabled")
+	}
+	for _, contract := range []string{`[metadata-service]`, `address = "127.0.0.1:7777"`, `source      = "vm-nico-metadata.service"`, `/etc/systemd/system/vm-nico-metadata.service`} {
+		if !strings.Contains(dpuImage, contract) {
+			t.Errorf("DPU image is missing metadata contract %q", contract)
+		}
+	}
+	for _, contract := range []string{"bind=169.254.169.254", "so-bindtodevice=pf0hpf_if", "TCP4:127.0.0.1:7777", "PartOf=nico-hardware-shim.service"} {
+		if !strings.Contains(contents["examples/nico-local/dpu/vm-nico-metadata.service"], contract) {
+			t.Errorf("metadata transport is missing contract %q", contract)
+		}
 	}
 	for _, requiredContract := range []string{"Requires=vm-nico-dpu-scout.service", "After=vm-nico-dpu-scout.service"} {
 		if !strings.Contains(contents["examples/nico-local/dpu/vm-nico-dpu-agent-scout.conf"], requiredContract) {
