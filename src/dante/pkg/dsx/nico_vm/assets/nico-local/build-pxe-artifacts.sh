@@ -87,7 +87,7 @@ for required in \
   "$vendor_source/pxe/ipxe/upstream/src/Makefile" \
   "$vendor_source/pxe/mkosi/bin/mkosi" \
   "$example_dir/boot-artifacts/disk-imaging.sh" \
-  "$example_dir/boot-artifacts/nico-local-disk-imaging.service" \
+  "$source_dir/pxe/mkosi.profiles/qcow-imager-aarch64/mkosi.extra/etc/systemd/system/disk-imaging.service" \
   "$dpu_image"; do
   [ -f "$required" ] || {
     echo "required PXE input is missing: $required" >&2
@@ -120,7 +120,6 @@ dpu_sha=$(sha256sum "$dpu_image" | awk '{print $1}')
 install -d -m 0755 \
   "$work_dir/qcow-extra/opt/forge" \
   "$work_dir/qcow-extra/etc/systemd/network" \
-  "$work_dir/qcow-extra/etc/systemd/system/multi-user.target.wants" \
   "$work_dir/qcow-output" \
   "$mkosi_cache"
 awk -v image_url="$pxe_dpu_url" -v image_sha="$dpu_sha" '
@@ -131,11 +130,8 @@ awk -v image_url="$pxe_dpu_url" -v image_sha="$dpu_sha" '
 chmod 0755 "$work_dir/qcow-extra/opt/forge/disk_imaging.sh"
 install -m 0644 "$example_dir/boot-artifacts/dhcp.network" \
   "$work_dir/qcow-extra/etc/systemd/network/dhcp.network"
-install -m 0644 \
-  "$example_dir/boot-artifacts/nico-local-disk-imaging.service" \
-  "$work_dir/qcow-extra/etc/systemd/system/nico-local-disk-imaging.service"
-ln -s ../nico-local-disk-imaging.service \
-  "$work_dir/qcow-extra/etc/systemd/system/multi-user.target.wants/nico-local-disk-imaging.service"
+# The upstream profile already enables disk-imaging.service for this script.
+# A second service would write the same disk concurrently.
 
 if ! docker image inspect "$builder_image" >/dev/null 2>&1; then
   prep_container="nico-local-pxe-builder-$(id -u)-$$"

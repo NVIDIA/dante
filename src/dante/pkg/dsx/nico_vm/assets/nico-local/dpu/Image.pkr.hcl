@@ -304,6 +304,9 @@ build {
       interface-id = "$DPU_MACHINE_INTERFACE_ID"
       is-fake-dpu = false
 
+      [metadata-service]
+      address = "127.0.0.1:7777"
+
       [hbn]
       root-dir = "/var/lib/hbn"
       skip-reload = true
@@ -397,6 +400,11 @@ build {
   }
 
   provisioner "file" {
+    source      = "vm-nico-metadata.service"
+    destination = "/tmp/vm-nico-metadata.service"
+  }
+
+  provisioner "file" {
     source      = "vm-nico-agent-filesystem.conf"
     destination = "/tmp/vm-nico-agent-filesystem.conf"
   }
@@ -425,6 +433,7 @@ build {
       "sudo install -m 0644 /tmp/vm-nico-dpu-agent.service /etc/systemd/system/vm-nico-dpu-agent.service",
       "sudo install -m 0644 /tmp/vm-nico-dpu-agent-scout.conf /etc/systemd/system/vm-nico-dpu-agent.service.d/10-scout.conf",
       "sudo install -m 0644 /tmp/vm-nico-dhcp-server.service /etc/systemd/system/vm-nico-dhcp-server.service",
+      "sudo install -m 0644 /tmp/vm-nico-metadata.service /etc/systemd/system/vm-nico-metadata.service",
       "sudo install -m 0644 /tmp/vm-nico-agent-filesystem.conf /usr/lib/tmpfiles.d/vm-nico-agent-filesystem.conf",
       "sudo systemd-tmpfiles --create /usr/lib/tmpfiles.d/vm-nico-agent-filesystem.conf",
       "sudo install -d -m 0700 /opt/forge",

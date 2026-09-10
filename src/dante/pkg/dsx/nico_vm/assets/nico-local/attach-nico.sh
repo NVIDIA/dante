@@ -332,7 +332,12 @@ admin_pxe='[{"name":"vm-bmc-admin","interface":"bmcadmin","ips":["192.168.49.202
 api_networks='[{"name":"vm-fabric","interface":"fabric","ips":["10.120.0.176/24"]},{"name":"vm-bmc-admin","interface":"bmcadmin","ips":["192.168.49.176/24","192.168.50.176/24"]}]'
 
 kube get configmap nico-dhcp-config -n nico-system -o json |
-  jq '.data["kea_config.json"] |= (fromjson | .Dhcp4["interfaces-config"].interfaces = ["eth0", "bmcadmin"] | tojson)' |
+  jq '.data["kea_config.json"] |= (fromjson |
+    .Dhcp4["interfaces-config"].interfaces = ["eth0", "bmcadmin"] |
+    (.Dhcp4["hooks-libraries"][] | select(.parameters != null) | .parameters) |=
+      (."nico-provisioning-server-ipv4" = "192.168.49.202" |
+       ."carbide-provisioning-server-ipv4" = "192.168.49.202") |
+    tojson)' |
   kube apply -f - >/dev/null
 kube scale deployment/nico-bmc-proxy -n nico-system --replicas=1 >/dev/null
 update_attachment nico-dhcp "$admin_dhcp"

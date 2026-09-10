@@ -16,13 +16,18 @@ for number in ${NICO_LOCAL_HOST_NUMBERS:?NICO_LOCAL_HOST_NUMBERS is required}; d
   case "$number" in *[!0-9]*|'') exit 2 ;; esac
   projection=$("$VM_BIN" --state-dir "$VM_STATE_DIR" shell "nico-local-dpu-$number" -- sudo -n cat /var/lib/nico-hardware-shim/state.json)
   vni=$(printf '%s' "$projection" | jq -er 'select((.vrf // "") == "") | .vni | select(. > 0 and . <= 16777215)')
-  vlan=$((100 + number))
+  vlan=$(sudo -n nsenter -t "$pid" -n bridge -j vlan tunnelshow dev vxlan-evpn |
+    jq -r --argjson vni "$vni" '[.[].tunnels[] | select(.tunid == $vni) | .vlan] | first // empty')
+  vlan=${vlan:-$((100 + number))}
   remote="10.120.0.$((20 + number))"
   host_link="nico-a$number"
   router_link="nico-r$number"
   sudo -n nsenter -t "$pid" -n bridge vlan add dev br-evpn vid "$vlan" self
   sudo -n nsenter -t "$pid" -n bridge vlan add dev vxlan-evpn vid "$vlan"
-  sudo -n nsenter -t "$pid" -n bridge vni add dev vxlan-evpn vni "$vni"
+  if ! sudo -n nsenter -t "$pid" -n bridge -j vni show dev vxlan-evpn |
+    jq -e --argjson vni "$vni" 'any(.[].vnis[]; .vni == $vni)' >/dev/null; then
+    sudo -n nsenter -t "$pid" -n bridge vni add dev vxlan-evpn vni "$vni"
+  fi
   if ! sudo -n nsenter -t "$pid" -n bridge -j vlan tunnelshow dev vxlan-evpn |
     jq -e --argjson vlan "$vlan" --argjson vni "$vni" 'any(.[].tunnels[]; .vlan == $vlan and .tunid == $vni)' >/dev/null; then
     sudo -n nsenter -t "$pid" -n bridge vlan add dev vxlan-evpn vid "$vlan" tunnel_info id "$vni"
@@ -30,6 +35,16 @@ for number in ${NICO_LOCAL_HOST_NUMBERS:?NICO_LOCAL_HOST_NUMBERS is required}; d
   if ! sudo -n nsenter -t "$pid" -n bridge -j fdb show dev vxlan-evpn |
     jq -e --arg remote "$remote" --argjson vni "$vni" 'any(.[]; .mac == "00:00:00:00:00:00" and .dst == $remote and .src_vni == $vni and .vni == $vni)' >/dev/null; then
     sudo -n nsenter -t "$pid" -n bridge fdb append 00:00:00:00:00:00 dev vxlan-evpn dst "$remote" src_vni "$vni" vni "$vni" self permanent
+  fi
+  # Multiple DPUs share the admin VNI. Reuse its existing uplink rather than
+  # bridging the same two networks twice and creating a forwarding loop.
+  existing_router_link=$(sudo -n nsenter -t "$pid" -n bridge -j vlan show |
+    jq -r --argjson vlan "$vlan" '[.[] | select(.ifname | startswith("nico-r")) |
+      select(any(.vlans[]; .vlan == $vlan and ((.flags // []) | index("PVID") != null))) |
+      .ifname] | first // empty')
+  if [ -n "$existing_router_link" ]; then
+    printf 'Connected DPU %s admin VNI %s through existing uplink %s\n' "$number" "$vni" "$existing_router_link"
+    continue
   fi
   if ! ip link show "$host_link" >/dev/null 2>&1; then
     sudo -n ip link add "$host_link" type veth peer name "$router_link"
