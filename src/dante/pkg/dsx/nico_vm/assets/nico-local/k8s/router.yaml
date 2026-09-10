@@ -1,0 +1,108 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nico-local-router
+  namespace: nico-system
+data:
+  frr.conf: |
+    frr defaults datacenter
+    log stdout informational
+    service integrated-vtysh-config
+    !
+    vrf services
+     vni 50100
+    exit-vrf
+    !
+    router bgp 4266030000
+     bgp router-id 10.120.0.1
+     no bgp default ipv4-unicast
+     neighbor DPUS peer-group
+     neighbor DPUS remote-as external
+     bgp listen range 10.120.0.0/24 peer-group DPUS
+     address-family l2vpn evpn
+      neighbor DPUS activate
+      advertise-all-vni
+     exit-address-family
+    exit
+    !
+    router bgp 4266030000 vrf services
+     bgp router-id 10.120.0.1
+     address-family ipv4 unicast
+      network 192.168.49.202/32
+     exit-address-family
+     address-family l2vpn evpn
+      advertise ipv4 unicast
+      route-target import 4266030000:50200
+      route-target export 4266030000:50100
+     exit-address-family
+    exit
+  start.sh: |
+    #!/bin/sh
+    set -eux
+    ip link show services >/dev/null 2>&1 || ip link add services type vrf table 10050100
+    ip link set services up
+    ip link set bmcadmin master services
+    ip route replace table 10050100 unreachable default metric 4278198272
+    ip route replace table 10050100 192.168.49.202/32 dev bmcadmin
+    ip link show br-evpn >/dev/null 2>&1 || ip link add br-evpn type bridge vlan_filtering 1 vlan_default_pvid 0
+    ip link set br-evpn address 02:00:00:50:10:01 addrgenmode none
+    ip link show vxlan-evpn >/dev/null 2>&1 || ip link add vxlan-evpn type vxlan local 10.120.0.1 dstport 4789 external vnifilter nolearning
+    ip link set vxlan-evpn master br-evpn address 02:00:00:50:10:01 addrgenmode none
+    bridge link set dev vxlan-evpn vlan_tunnel on neigh_suppress on learning off
+    bridge vlan add dev br-evpn vid 100 self
+    bridge vlan add dev vxlan-evpn vid 100
+    bridge vni add dev vxlan-evpn vni 50100
+    bridge vlan add dev vxlan-evpn vid 100 tunnel_info id 50100
+    ip link show svi50100 >/dev/null 2>&1 || ip link add svi50100 link br-evpn type vlan id 100
+    ip link set svi50100 master services address 02:00:00:50:10:01 addrgenmode none
+    ip link set vxlan-evpn mtu 1450
+    ip link set svi50100 mtu 1450
+    ip link set vxlan-evpn up
+    ip link set br-evpn up
+    ip link set svi50100 up
+    sysctl -w net.ipv4.ip_forward=1
+    sysctl -w net.ipv4.conf.all.rp_filter=0
+    sysctl -w net.ipv4.conf.default.rp_filter=0
+    sysctl -w net.ipv4.conf.svi50100.rp_filter=0
+    sysctl -w net.ipv4.conf.services.rp_filter=0
+    install -m 0644 /configuration/frr.conf /etc/frr/frr.conf
+    sed -i 's/^bgpd=no$/bgpd=yes/' /etc/frr/daemons
+    install -d -o frr -g frr /var/run/frr
+    exec /usr/lib/frr/watchfrr zebra mgmtd bgpd staticd
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nico-local-router
+  namespace: nico-system
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nico-local-router
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nico-local-router
+      annotations:
+        k8s.v1.cni.cncf.io/networks: '[{"name":"vm-fabric","interface":"fabric","ips":["10.120.0.1/24"]},{"name":"vm-bmc-admin","interface":"bmcadmin","ips":["192.168.49.254/24"]}]'
+    spec:
+      containers:
+        - name: router
+          image: 127.0.0.1:5000/nico/nico-local-router@sha256:1bc948d98c089e0d99dfc55b3230b1a65fa869c60de4b784cbda7c0f1227ad11
+          command: [sh, /configuration/start.sh]
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - name: configuration
+              mountPath: /configuration
+              readOnly: true
+      volumes:
+        - name: configuration
+          configMap:
+            name: nico-local-router

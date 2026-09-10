@@ -65,7 +65,7 @@ artifact_input_dir="$work_dir/artifact-input"
 install -d -m 0755 "$artifact_input_dir"
 artifact_container="nico-local-pxe-artifacts-$(id -u)-$$"
 docker create --name "$artifact_container" "$artifact_base_image" >/dev/null
-for artifact in scout.efi scout.squashfs carbide.efi carbide.root; do
+for artifact in scout.efi scout.squashfs carbide.efi carbide.root qcow-imager.efi; do
   docker cp "$artifact_container:/aarch64/$artifact" "$artifact_input_dir/$artifact"
 done
 docker rm "$artifact_container" >/dev/null
@@ -83,6 +83,7 @@ for required in \
   "$artifact_input_dir/scout.squashfs" \
   "$artifact_input_dir/carbide.efi" \
   "$artifact_input_dir/carbide.root" \
+  "$artifact_input_dir/qcow-imager.efi" \
   "$vendor_source/pxe/ipxe/upstream/src/Makefile" \
   "$vendor_source/pxe/mkosi/bin/mkosi" \
   "$example_dir/boot-artifacts/disk-imaging.sh" \
@@ -187,6 +188,8 @@ install -m 0644 \
   "$ipxe_dir/src/bin-arm64-efi/ipxe.efi" \
   "$context_dir/aarch64/ipxe.efi"
 install -m 0644 "$work_dir/qcow-output/qcow-imager.efi" \
+  "$context_dir/aarch64/nico-local-dpu-imager.efi"
+install -m 0644 "$artifact_input_dir/qcow-imager.efi" \
   "$context_dir/aarch64/qcow-imager.efi"
 install -m 0644 "$artifact_input_dir/scout.efi" \
   "$context_dir/aarch64/scout.efi"

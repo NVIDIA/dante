@@ -213,7 +213,7 @@ if [ "$FORCE_INJECT" -gt 0 ]; then
   done
 fi
 
-for artifact in ipxe.efi qcow-imager.efi scout.efi scout.squashfs nico-local-dpu.qcow2; do
+for artifact in ipxe.efi qcow-imager.efi nico-local-dpu-imager.efi scout.efi scout.squashfs nico-local-dpu.qcow2; do
   kube exec -n nico-system "$pxe_pod" -- test -s "/forge-boot-artifacts/blobs/internal/aarch64/$artifact"
 done
 
