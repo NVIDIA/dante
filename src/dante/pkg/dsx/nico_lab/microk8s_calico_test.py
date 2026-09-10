@@ -34,6 +34,7 @@ class CalicoSetupTests(unittest.TestCase):
         self.assigned = "192.0.2.10"
         self.actual = "192.0.2.10/24"
         self.fail_rollout = False
+        self.annotation_pending_reads = 0
 
     def run_command(self, command, **kwargs):
         self.commands.append(command)
@@ -41,7 +42,12 @@ class CalicoSetupTests(unittest.TestCase):
             return json.dumps([{"addr_info": [{"local": self.assigned}]}])
         args = command[3:]
         if args[:2] == ["get", "nodes"]:
-            return json.dumps(self.nodes)
+            nodes = copy.deepcopy(self.nodes)
+            if self.annotation_pending_reads > 0:
+                self.annotation_pending_reads -= 1
+            else:
+                nodes["items"][0]["metadata"]["annotations"] = {"projectcalico.org/IPv4Address": self.actual}
+            return json.dumps(nodes)
         if args[0] == "create":
             self.assertIn("--dry-run=client", args)
             text = self.manifest.read_text()
@@ -51,8 +57,6 @@ class CalicoSetupTests(unittest.TestCase):
             return json.dumps(saved)
         if args[:2] == ["get", "daemonset"]:
             return json.dumps(self.live)
-        if args[:2] == ["get", "nodes.crd.projectcalico.org"]:
-            return json.dumps({"spec": {"bgp": {"ipv4Address": self.actual}}})
         if args[0] == "patch":
             changes = json.loads(args[-1])
             calico.calico_container(self.live)["env"] = changes["spec"]["template"]["spec"]["containers"][0]["env"]
@@ -123,6 +127,19 @@ class CalicoSetupTests(unittest.TestCase):
 
     def test_wrong_calico_address_fails_convergence(self):
         self.actual = "198.18.0.1/24"
+        with patch.object(calico.time, "monotonic", side_effect=[0, 2]):
+            with self.assertRaisesRegex(RuntimeError, "did not converge"):
+                self.configure()
+
+    def test_delayed_node_annotation_is_retried_without_a_calico_node_crd(self):
+        self.annotation_pending_reads = 3
+        with patch.object(calico.time, "sleep"):
+            self.configure()
+        self.assertEqual(self.annotation_pending_reads, 0)
+        self.assertFalse(any("nodes.crd.projectcalico.org" in command for command in self.commands))
+
+    def test_missing_node_annotation_fails_convergence(self):
+        self.annotation_pending_reads = 10**9
         with patch.object(calico.time, "monotonic", side_effect=[0, 2]):
             with self.assertRaisesRegex(RuntimeError, "did not converge"):
                 self.configure()

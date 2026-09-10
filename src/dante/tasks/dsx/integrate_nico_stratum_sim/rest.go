@@ -116,7 +116,7 @@ func (t Task) ensureRESTExpectedMachine(ctx context.Context, session *nico.Machi
 	return expected, created, nil
 }
 
-func (t Task) waitForCoreAndRESTMachine(ctx context.Context, session *nico.MachineFlowSession, client nico.Client, certificate *nico.ClientCertificate, site nico.MachineFlowSite, expected nico.ExpectedMachine, identity nico.StratumSIMNICoIdentity, nativeEndpoint string) (string, string, string, error) {
+func (t Task) waitForCoreAndRESTMachine(ctx context.Context, session *nico.MachineFlowSession, client nico.Client, certificate *nico.ClientCertificate, site nico.MachineFlowSite, expected nico.ExpectedMachine, identity nico.StratumSIMNICoIdentity, nativeEndpoint string) (restID, coreID, endpoint string, err error) {
 	ticker := time.NewTicker(time.Duration(t.conf.PollIntervalSeconds) * time.Second)
 	defer ticker.Stop()
 	request := nico.ExpectedMachineLinksRequest{ExpectedMachines: []nico.ExpectedMachineLinkIdentity{{
@@ -126,6 +126,11 @@ func (t Task) waitForCoreAndRESTMachine(ctx context.Context, session *nico.Machi
 	var exploredEndpoint string
 	var lastMachineStatus string
 	var lastMachineMessage string
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("StratumSIM machine readiness: core_machine_id=%q explored_endpoint_address=%q machine_status=%q machine_message=%q: %w", coreMachineID, exploredEndpoint, lastMachineStatus, lastMachineMessage, err)
+		}
+	}()
 	staleCollisionDeleted := false
 	for {
 		if t.conf.SimulateHostLifecycle != nil && *t.conf.SimulateHostLifecycle {
@@ -208,15 +213,21 @@ func (t Task) waitForCoreAndRESTMachine(ctx context.Context, session *nico.Machi
 		}
 		select {
 		case <-ctx.Done():
-			return "", coreMachineID, exploredEndpoint, fmt.Errorf("wait for NICo REST Expected Machine %s and a Ready or Reset Machine: core_machine_id=%q explored_endpoint_address=%q machine_status=%q machine_message=%q: %w", expected.ID, coreMachineID, exploredEndpoint, lastMachineStatus, lastMachineMessage, ctx.Err())
+			return "", coreMachineID, exploredEndpoint, fmt.Errorf("wait for NICo REST Expected Machine %s and a Ready, Reset, or InUse Machine: %w", expected.ID, ctx.Err())
 		case <-ticker.C:
 		}
 	}
 }
 
-func (t Task) waitForUIData(ctx context.Context, session *nico.MachineFlowSession, client nico.Client, certificate *nico.ClientCertificate, expected nico.ExpectedMachine, identity nico.StratumSIMNICoIdentity, endpoint string, result nico.NICoUIDataResult) error {
+func (t Task) waitForUIData(ctx context.Context, session *nico.MachineFlowSession, client nico.Client, certificate *nico.ClientCertificate, expected nico.ExpectedMachine, identity nico.StratumSIMNICoIdentity, endpoint string, result nico.NICoUIDataResult) (err error) {
 	ticker := time.NewTicker(time.Duration(t.conf.PollIntervalSeconds) * time.Second)
 	defer ticker.Stop()
+	var statuses map[string]string
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("StratumSIM logical-resource readiness (last=%v): %w", statuses, err)
+		}
+	}()
 	for {
 		if t.conf.SimulateHostLifecycle != nil && *t.conf.SimulateHostLifecycle {
 			_, err := client.ReconcileStratumSIMHost(ctx, certificate, nico.StratumSIMHostRequest{
@@ -228,7 +239,11 @@ func (t Task) waitForUIData(ctx context.Context, session *nico.MachineFlowSessio
 				return err
 			}
 		}
-		statuses, ready, err := session.ObserveNICoUIData(ctx, result)
+		observed, ready, observeErr := session.ObserveNICoUIData(ctx, result)
+		if observed != nil {
+			statuses = observed
+		}
+		err = observeErr
 		if err != nil && !nico.IsRetryableMachineFlowReadError(err) {
 			return err
 		}
@@ -253,7 +268,8 @@ func staleStratumSIMMachineCollision(machine nico.MachineFlowMachine) bool {
 
 func stratumSIMMachineUsableForUI(machine nico.MachineFlowMachine) bool {
 	return strings.EqualFold(strings.TrimSpace(machine.Status), "Ready") ||
-		strings.EqualFold(strings.TrimSpace(machine.Status), "Reset")
+		strings.EqualFold(strings.TrimSpace(machine.Status), "Reset") ||
+		strings.EqualFold(strings.TrimSpace(machine.Status), "InUse")
 }
 
 func latestMachineStatusMessage(machine nico.MachineFlowMachine) string {
