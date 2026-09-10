@@ -30,6 +30,7 @@ type StratumSIMResult struct {
 	Image             string
 	InClusterEndpoint string
 	RedfishEndpoint   string
+	RedfishProxyImage string
 	RedfishLabel      string
 }
 

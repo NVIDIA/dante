@@ -43,6 +43,35 @@ const (
 // before an in-band DHCP lease exists.
 const StratumSIMHostMACAddress = "02:00:00:00:20:01"
 
+// ResolveStratumSIMRedfishProxyImage selects an explicit override or the runtime
+// image produced by build-nico-images. Resolution performs no I/O in either mode.
+func ResolveStratumSIMRedfishProxyImage(override, registry, tag, architecture string) (string, error) {
+	image := strings.TrimSpace(override)
+	if image == "" {
+		registry = strings.TrimRight(strings.TrimSpace(registry), "/")
+		tag = strings.TrimSpace(tag)
+		if registry == "" || tag == "" || architecture == "" {
+			return "", fmt.Errorf("StratumSIM Redfish proxy image requires a completed build-nico-images result or an explicit redfish_proxy_image for standalone runs")
+		}
+		if strings.Contains(registry, "://") || strings.ContainsAny(registry, " \t\r\n") || strings.ContainsAny(tag, "/:@ \t\r\n") || tag == "latest" {
+			return "", fmt.Errorf("StratumSIM Redfish proxy image requires a valid build registry and versioned tag")
+		}
+		// The build client deliberately does not probe the host during dry-run.
+		unresolvedDryRun := dante_exec.DefaultExecMode == "dry-run" && architecture == "remote"
+		if architecture != "arm64" && architecture != "amd64" && !unresolvedDryRun {
+			return "", fmt.Errorf("StratumSIM Redfish proxy image requires a supported build architecture, got %q", architecture)
+		}
+		image = registry + "/nico-runtime-container:" + tag + "-" + architecture
+	}
+	if strings.Contains(image, "://") {
+		return "", fmt.Errorf("invalid StratumSIM redfish_proxy_image: use an image reference without a URL scheme")
+	}
+	if _, _, err := stratumSIMManifestURL(image, false); err != nil {
+		return "", fmt.Errorf("invalid StratumSIM redfish_proxy_image: %w", err)
+	}
+	return image, nil
+}
+
 // DeployStratumSIM deploys one DANTE-owned StratumSIM instance into MicroK8s.
 func (c Client) DeployStratumSIM(req StratumSIMRequest) (StratumSIMResult, error) {
 	if !c.remote {
@@ -146,6 +175,7 @@ printf 'DANTE_STRATUMSIM_IMAGE=%%s\n' %s
 	result.Service = req.Name
 	result.InClusterEndpoint = fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", req.Name, req.Namespace, req.APIPort)
 	if req.EnableRedfish {
+		result.RedfishProxyImage = req.RedfishProxyImage
 		result.RedfishEndpoint = fmt.Sprintf("https://%s.%s.svc.cluster.local:%d", req.Name, req.Namespace, req.RedfishPort)
 		result.RedfishLabel = req.RedfishLabel
 	}
