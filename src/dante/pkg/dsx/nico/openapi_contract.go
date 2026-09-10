@@ -88,7 +88,13 @@ paths:
   /v2/org/{org}/nico/tenant/current: {get: {}}
   /v2/org/{org}/nico/rack: {get: {}}
   /v2/org/{org}/nico/expected-machine: {get: {}, post: {}}
-  /v2/org/{org}/nico/expected-machine/{expectedMachineId}: {get: {}, delete: {}}
+  /v2/org/{org}/nico/expected-machine/{expectedMachineId}: {get: {}, patch: {}, delete: {}}
+  /v2/org/{org}/nico/expected-rack: {get: {}, post: {}}
+  /v2/org/{org}/nico/expected-rack/{id}: {get: {}, patch: {}}
+  /v2/org/{org}/nico/expected-switch: {get: {}, post: {}}
+  /v2/org/{org}/nico/expected-switch/{expectedSwitchId}: {get: {}, patch: {}}
+  /v2/org/{org}/nico/expected-power-shelf: {get: {}, post: {}}
+  /v2/org/{org}/nico/expected-power-shelf/{expectedPowerShelfId}: {get: {}, patch: {}}
   /v2/org/{org}/nico/vpc: {get: {}}
   /v2/org/{org}/nico/vpc/{id}: {get: {}}
   /v2/org/{org}/nico/subnet: {get: {}}

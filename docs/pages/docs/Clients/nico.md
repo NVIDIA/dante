@@ -45,6 +45,43 @@ polling. POST, PATCH, and DELETE calls are never retried by the client. A shared
 endpoint helper starts only missing remote Kubernetes and local SSH forwards
 and returns handles scoped to the caller.
 
+## Expected-resource reconciliation
+
+`MachineFlowSession.ReconcileExpectedResource` reconciles one Expected Machine,
+Expected Rack, Expected Switch, or Expected Power Shelf through the deployed
+NICo REST contract. It pages through the selected Site, requires exactly one
+stable identity match, creates only a missing record, PATCHes only changed
+response-visible fields, and reads back every create or patch. A POST conflict
+causes a fresh list and readback; it is never interpreted as an upsert.
+
+```go
+result, operations, err := session.ReconcileExpectedResource(ctx, nico.ExpectedResourceSpec{
+    Kind:          nico.ExpectedSwitchResource,
+    SiteID:        siteID,
+    ManagementMAC: "02:00:00:00:00:02",
+    Desired: map[string]any{
+        "switchSerialNumber": "switch-serial",
+        "nvosMacAddresses":  []string{"02:00:00:00:00:12"},
+        "rackId":            "rack-01",
+    },
+    CreateCredentials: &nico.ExpectedResourceCredentials{
+        DefaultBMCUsername: "admin",
+        DefaultBMCPassword: bmcPassword,
+        NvOSUsername:       "nvadmin",
+        NvOSPassword:       nvOSPassword,
+    },
+})
+// result.Action is created, unchanged, patched, or conflict-recovered.
+// operations never retain credential values or HTTP response bodies.
+```
+
+The stable key is Site plus management MAC for Machines, Switches, and Power
+Shelves; it is Site plus operator rack ID for Racks. Site and lookup values are
+intentionally outside `Desired`, so they cannot be sent in PATCH payloads.
+Serial numbers remain desired mutable fields and are not alternate lookup keys.
+Credentials are write-only: `CreateCredentials` are sent only to POST, while
+`RotateCredentials` must be explicitly set before a PATCH includes them.
+
 ## Configuration
 
 The NICo client uses existing workflow configuration rather than adding a new top-level client block.

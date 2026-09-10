@@ -46,6 +46,9 @@ type ExpectedMachineResult struct {
 	ChassisSerial          string `yaml:"chassis_serial" json:"chassis_serial"`
 	DPUSerial              string `yaml:"dpu_serial" json:"dpu_serial"`
 	Created                bool   `yaml:"created" json:"created"`
+	// ReconciliationAction says whether the Expected Machine was created,
+	// unchanged, patched, or recovered.
+	ReconciliationAction string `yaml:"reconciliation_action" json:"reconciliation_action"`
 }
 
 // PowerResult records both the NICo and concrete VM sides of a power action.
