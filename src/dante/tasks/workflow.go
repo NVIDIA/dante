@@ -85,14 +85,27 @@ import (
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host/types"
 	validate_nico_hardware "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware/types"
 	validate_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_registry/types"
+	apply_cnpg_resources "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_cnpg_resources/types"
+	apply_csc_resources "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_csc_resources/types"
 	apply_event_bus_cert_resources "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_event_bus_cert_resources/types"
 	apply_event_bus_jetstream_crds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_event_bus_jetstream_crds/types"
+	apply_launch_layer_dh_resources "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_launch_layer_dh_resources/types"
 	bootstrap_event_bus_vault "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/bootstrap_event_bus_vault/types"
 	configure_event_bus_keycloak_realm "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/configure_event_bus_keycloak_realm/types"
+	create_launchlayer_nats_streams "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/create_launchlayer_nats_streams/types"
+	deploy_cnpg_operator "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_cnpg_operator/types"
+	deploy_cnpg_shared_cluster "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_cnpg_shared_cluster/types"
 	deploy_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_event_bus/types"
+	deploy_launch_layer_csc "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_launch_layer_csc/types"
+	deploy_launch_layer_dh "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_launch_layer_dh/types"
+	fix_nico_vpc_vni_pool "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/fix_nico_vpc_vni_pool/types"
 	generate_event_bus_nkeys "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/generate_event_bus_nkeys/types"
+	seed_csc_db_credentials "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_csc_db_credentials/types"
 	seed_event_bus_ngc_creds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds/types"
+	seed_launch_layer_dh_credentials "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_launch_layer_dh_credentials/types"
 	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus/types"
+	validate_launch_layer_csc "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_launch_layer_csc/types"
+	validate_launch_layer_dh "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_launch_layer_dh/types"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy/types"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config/types"
 	get_kube_logs "github.com/nvidia/dante/src/dante/tasks/get_kube_logs/types"
@@ -214,14 +227,27 @@ type TasksConfig struct {
 	ValidateNicoBuildHost          validate_nico_build_host.Config           `yaml:"validate-nico-build-host"`
 	ValidateNicoHardware           validate_nico_hardware.Config             `yaml:"validate-nico-hardware"`
 	ValidateNicoRegistry           validate_nico_registry.Config             `yaml:"validate-nico-registry"`
+	ApplyCnpgResources             apply_cnpg_resources.Config               `yaml:"apply-cnpg-resources"`
+	ApplyCscResources              apply_csc_resources.Config                `yaml:"apply-csc-resources"`
 	ApplyEventBusCertResources     apply_event_bus_cert_resources.Config     `yaml:"apply-event-bus-cert-resources"`
 	ApplyEventBusJetstreamCrds     apply_event_bus_jetstream_crds.Config     `yaml:"apply-event-bus-jetstream-crds"`
+	ApplyLaunchLayerDhResources    apply_launch_layer_dh_resources.Config    `yaml:"apply-launch-layer-dh-resources"`
 	BootstrapEventBusVault         bootstrap_event_bus_vault.Config          `yaml:"bootstrap-event-bus-vault"`
 	ConfigureEventBusKeycloakRealm configure_event_bus_keycloak_realm.Config `yaml:"configure-event-bus-keycloak-realm"`
+	CreateLaunchlayerNatsStreams   create_launchlayer_nats_streams.Config    `yaml:"create-launchlayer-nats-streams"`
+	DeployCnpgOperator             deploy_cnpg_operator.Config               `yaml:"deploy-cnpg-operator"`
+	DeployCnpgSharedCluster        deploy_cnpg_shared_cluster.Config         `yaml:"deploy-cnpg-shared-cluster"`
 	DeployEventBus                 deploy_event_bus.Config                   `yaml:"deploy-event-bus"`
+	DeployLaunchLayerCsc           deploy_launch_layer_csc.Config            `yaml:"deploy-launch-layer-csc"`
+	DeployLaunchLayerDh            deploy_launch_layer_dh.Config             `yaml:"deploy-launch-layer-dh"`
+	FixNicoVpcVniPool              fix_nico_vpc_vni_pool.Config              `yaml:"fix-nico-vpc-vni-pool"`
 	GenerateEventBusNkeys          generate_event_bus_nkeys.Config           `yaml:"generate-event-bus-nkeys"`
+	SeedCscDbCredentials           seed_csc_db_credentials.Config            `yaml:"seed-csc-db-credentials"`
 	SeedEventBusNgcCreds           seed_event_bus_ngc_creds.Config           `yaml:"seed-event-bus-ngc-creds"`
+	SeedLaunchLayerDhCredentials   seed_launch_layer_dh_credentials.Config   `yaml:"seed-launch-layer-dh-credentials"`
 	ValidateEventBus               validate_event_bus.Config                 `yaml:"validate-event-bus"`
+	ValidateLaunchLayerCsc         validate_launch_layer_csc.Config          `yaml:"validate-launch-layer-csc"`
+	ValidateLaunchLayerDh          validate_launch_layer_dh.Config           `yaml:"validate-launch-layer-dh"`
 	Dummy                          dummy.Config                              `yaml:"dummy"`
 	GetKubeConfig                  get_kube_config.Config                    `yaml:"get-kube-config"`
 	GetKubeLogs                    get_kube_logs.Config                      `yaml:"get-kube-logs"`
@@ -343,14 +369,27 @@ type WorkflowResults struct {
 	ValidateNicoBuildHost          *validate_nico_build_host.Result           `yaml:"validate-nico-build-host"`
 	ValidateNicoHardware           *validate_nico_hardware.Result             `yaml:"validate-nico-hardware"`
 	ValidateNicoRegistry           *validate_nico_registry.Result             `yaml:"validate-nico-registry"`
+	ApplyCnpgResources             *apply_cnpg_resources.Result               `yaml:"apply-cnpg-resources"`
+	ApplyCscResources              *apply_csc_resources.Result                `yaml:"apply-csc-resources"`
 	ApplyEventBusCertResources     *apply_event_bus_cert_resources.Result     `yaml:"apply-event-bus-cert-resources"`
 	ApplyEventBusJetstreamCrds     *apply_event_bus_jetstream_crds.Result     `yaml:"apply-event-bus-jetstream-crds"`
+	ApplyLaunchLayerDhResources    *apply_launch_layer_dh_resources.Result    `yaml:"apply-launch-layer-dh-resources"`
 	BootstrapEventBusVault         *bootstrap_event_bus_vault.Result          `yaml:"bootstrap-event-bus-vault"`
 	ConfigureEventBusKeycloakRealm *configure_event_bus_keycloak_realm.Result `yaml:"configure-event-bus-keycloak-realm"`
+	CreateLaunchlayerNatsStreams   *create_launchlayer_nats_streams.Result    `yaml:"create-launchlayer-nats-streams"`
+	DeployCnpgOperator             *deploy_cnpg_operator.Result               `yaml:"deploy-cnpg-operator"`
+	DeployCnpgSharedCluster        *deploy_cnpg_shared_cluster.Result         `yaml:"deploy-cnpg-shared-cluster"`
 	DeployEventBus                 *deploy_event_bus.Result                   `yaml:"deploy-event-bus"`
+	DeployLaunchLayerCsc           *deploy_launch_layer_csc.Result            `yaml:"deploy-launch-layer-csc"`
+	DeployLaunchLayerDh            *deploy_launch_layer_dh.Result             `yaml:"deploy-launch-layer-dh"`
+	FixNicoVpcVniPool              *fix_nico_vpc_vni_pool.Result              `yaml:"fix-nico-vpc-vni-pool"`
 	GenerateEventBusNkeys          *generate_event_bus_nkeys.Result           `yaml:"generate-event-bus-nkeys"`
+	SeedCscDbCredentials           *seed_csc_db_credentials.Result            `yaml:"seed-csc-db-credentials"`
 	SeedEventBusNgcCreds           *seed_event_bus_ngc_creds.Result           `yaml:"seed-event-bus-ngc-creds"`
+	SeedLaunchLayerDhCredentials   *seed_launch_layer_dh_credentials.Result   `yaml:"seed-launch-layer-dh-credentials"`
 	ValidateEventBus               *validate_event_bus.Result                 `yaml:"validate-event-bus"`
+	ValidateLaunchLayerCsc         *validate_launch_layer_csc.Result          `yaml:"validate-launch-layer-csc"`
+	ValidateLaunchLayerDh          *validate_launch_layer_dh.Result           `yaml:"validate-launch-layer-dh"`
 	Dummy                          *dummy.Result                              `yaml:"dummy"`
 	GetKubeConfig                  *get_kube_config.Result                    `yaml:"get-kube-config"`
 	GetKubeLogs                    *get_kube_logs.Result                      `yaml:"get-kube-logs"`
