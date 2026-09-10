@@ -162,11 +162,11 @@ func TestRenderStackManifestUsesNativeARM64PXEHosts(t *testing.T) {
 	if _, present := manifest.Images["nico-local/node"]; present {
 		t.Fatal("ARM64 manifest contains the amd64 node image")
 	}
-	image, ok := manifest.Images["nico-local/node-arm64"].(map[string]any)
+	image, ok := manifest.Images["nico-local/blank-host"].(map[string]any)
 	if !ok {
 		t.Fatal("ARM64 manifest is missing the ARM64 node image")
 	}
-	if want := exampleDirectory + "/node-arm64"; image["build"] != want {
+	if want := exampleDirectory + "/blank-host"; image["build"] != want {
 		t.Errorf("ARM64 node build = %v, want %s", image["build"], want)
 	}
 	for number := 1; number <= 3; number++ {
@@ -176,7 +176,7 @@ func TestRenderStackManifestUsesNativeARM64PXEHosts(t *testing.T) {
 			t.Fatalf("missing %s", name)
 		}
 		for key, want := range map[string]string{
-			"image": "nico-local/node-arm64", "arch": "aarch64", "nic_model": "virtio-net-pci",
+			"image": "nico-local/blank-host", "arch": "aarch64", "nic_model": "virtio-net-pci",
 			"firmware": "/usr/share/qemu-efi-aarch64/QEMU_EFI.fd",
 		} {
 			if vm[key] != want {
@@ -185,6 +185,13 @@ func TestRenderStackManifestUsesNativeARM64PXEHosts(t *testing.T) {
 		}
 		if vm["memory_mib"] != 16384 {
 			t.Errorf("%s memory_mib = %v, want 16384", name, vm["memory_mib"])
+		}
+		if _, present := vm["env"]; present {
+			t.Errorf("%s must not contain preconfigured tenant settings", name)
+		}
+		nics := vm["nics"].([]any)
+		if len(nics) != 1 || nics[0].(map[string]any)["network"] != fmt.Sprintf("host-link-%d", number) || nics[0].(map[string]any)["mac"] != fmt.Sprintf("02:00:00:%02x:00:02", number) {
+			t.Errorf("%s must boot through its DPU with its managed-host MAC: %v", name, nics)
 		}
 		smbios, ok := vm["smbios"].(map[string]any)
 		if !ok {
@@ -212,7 +219,11 @@ func TestRenderDeferredStackManifestSelectsPXEGuests(t *testing.T) {
 	for number := 1; number <= 5; number++ {
 		hostName := "nico-local-host-" + strconv.Itoa(number)
 		host, ok := manifest.VMs[hostName].(map[string]any)
-		if !ok || host["image"] != "nico-local/node-arm64" {
+		wantImage := "nico-local/node-arm64"
+		if number > 2 {
+			wantImage = "nico-local/blank-host"
+		}
+		if !ok || host["image"] != wantImage {
 			t.Errorf("%s is not selected with its ARM64 image", hostName)
 		}
 		hostBMCName := "nico-local-host-bmc-" + strconv.Itoa(number)
