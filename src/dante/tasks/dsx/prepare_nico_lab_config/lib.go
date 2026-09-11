@@ -38,6 +38,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	result, err := nico_lab.NewClient(sshClient).PrepareLabConfig(nico_lab.LabConfigRequest{
 		SourcePath: t.conf.SourcePath, OutputPath: t.conf.OutputPath,
 		ReplaceExisting: *t.conf.ReplaceExisting, SiteName: t.conf.SiteName,
+		DPFEnabled:           t.conf.DPFEnabled != nil && *t.conf.DPFEnabled,
 		MetalLBInternalRange: t.conf.MetalLBInternalRange, MetalLBExternalRange: t.conf.MetalLBExternalRange,
 		LabAdminCIDR: t.conf.LabAdminCIDR, LabOOBCIDR: t.conf.LabOOBCIDR,
 		SchedulableNodes: t.conf.SchedulableNodes, PostgresReplicas: t.conf.PostgresReplicas,
@@ -47,6 +48,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	r.PrepareNicoLabConfig = &types.Result{
+		DPFEnabled: result.DPFEnabled,
 		SourcePath: result.SourcePath, SiteName: result.SiteName,
 		MetalLBInternalRange: result.MetalLBInternalRange, MetalLBExternalRange: result.MetalLBExternalRange,
 		LabAdminCIDR: result.LabAdminCIDR, LabOOBCIDR: result.LabOOBCIDR,

@@ -523,6 +523,10 @@ func normalizeExpectedMachineSpec(spec *ExpectedMachineSpec) error {
 	return nil
 }
 
+func expectedMachineFromSpec(id, machineID string, spec ExpectedMachineSpec) ExpectedMachine {
+	return ExpectedMachine{ID: id, Name: spec.Name, SiteID: spec.SiteID, BMCMACAddress: spec.BMCMACAddress, ChassisSerialNumber: spec.ChassisSerialNumber, FallbackDPUSerialNumbers: append([]string(nil), spec.FallbackDPUSerialNumbers...), MachineID: machineID, Labels: spec.Labels, DPFEnabled: spec.IsDPFEnabled}
+}
+
 // dryRunMachineFlowOperation records a successful simulated HTTP operation.
 func dryRunMachineFlowOperation(name, method, path, resourceType, resourceID string) LifecycleOperationResult {
 	return LifecycleOperationResult{

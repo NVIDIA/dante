@@ -462,11 +462,14 @@ type ExpectedMachineSpec struct {
 	ChassisSerialNumber      string            `json:"chassisSerialNumber"`
 	FallbackDPUSerialNumbers []string          `json:"fallbackDPUSerialNumbers"`
 	Description              string            `json:"description,omitempty"`
+	IsDPFEnabled             bool              `json:"isDpfEnabled"`
+	HostLifecycleProfile     map[string]any    `json:"hostLifecycleProfile,omitempty"`
 	Labels                   map[string]string `json:"labels,omitempty"`
 }
 
 // ExpectedMachine is the secret-free portion of a NICo Expected Machine.
 type ExpectedMachine struct {
+	DPFEnabled               bool              `json:"isDpfEnabled" yaml:"dpf_enabled"`
 	ID                       string            `json:"id" yaml:"id"`
 	Name                     string            `json:"name" yaml:"name"`
 	SiteID                   string            `json:"siteId" yaml:"site_id"`
