@@ -10,20 +10,18 @@ empty-Spark, unattended rebuild.
 
 | Change | PR / destination | Status and next action |
 |---|---|---|
-| Blank managed hosts, separate DPU installer, tenant routing and metadata | [DANTE #63](https://github.com/NVIDIA/dante/pull/63) | Open, approved; needs current-head lifecycle validation. |
-| VM-backed default workflow instead of Machine-a-tron | [DANTE #48](https://github.com/NVIDIA/dante/pull/48) | Open; this behavior is also present in the integration branch. Reconcile the overlap before merging. |
-| Current Nico Vault FQDN | [DANTE #46](https://github.com/NVIDIA/dante/pull/46) | Open draft; check against current main before retaining as a separate requirement. |
-| LL event-bus and deployment tasks, local-image setup, database waits | DANTE follow-up PR needed | Integration includes Will's four task commits and the six local runtime fixes. No LL product source was modified. |
-| TCP DNS relay and DPU EVPN cleanup | DANTE follow-up PR needed | Regression tests and fixes are in the integration checkout; required for the successful LL install/delete cycle. |
-| Pinned runner builds, QA workflows, local service routes, Helm values and handoff | DANTE follow-up PR needed | Included under this directory; retain the limitations in the README. |
+| All DANTE integration changes: tenant provisioning, VM-only workflows, LL deployment, DNS/EVPN fixes and QA reproduction | [DANTE #66](https://github.com/NVIDIA/dante/pull/66) | Open draft against main; the single consolidated DANTE merge target. Includes Will's task commits and the local fixes. No LL product source was modified. |
+| Earlier tenant and VM-only PRs | [DANTE #63](https://github.com/NVIDIA/dante/pull/63), [DANTE #48](https://github.com/NVIDIA/dante/pull/48) | Their changes are included in #66. They remain open; do not merge them as additional requirements for this branch. |
+| Current Nico Vault FQDN | [DANTE #46](https://github.com/NVIDIA/dante/pull/46) | Older draft; compare with current main before retaining it. Not a separate requirement established by this report. |
 | Native ARM TestWave artifact uploader | [TestWave source](https://gitlab-master.nvidia.com/testwave/testwave) | One-line Dockerfile patch is preserved in `qa/testwave-native-arm.patch`; still needs an upstream MR. |
 | Explicit virtio OS image disk | [Nico #5948](https://github.com/dsx-ai-factory/infra-controller/pull/5948) | Merged September 11. No duplicate implementation PR needed. |
 | Document blank virtio disk selection | [Nico #6002](https://github.com/dsx-ai-factory/infra-controller/pull/6002) | Open; documentation follow-up. |
 | Detach bootstrap config drive before tenant provisioning | [vmctl #171](https://github.com/NVIDIA-dev/vmctl/pull/171) | Merged. DANTE still needs its vendored vmctl updated to include it. |
 
-Suggested order: finish #63 and reconcile #48, then merge the LL/setup and
-QA follow-ups. Update DANTE's vendored vmctl before claiming a clean rebuild.
-Do not replace #63 with a duplicate PR containing the same tenant changes.
+Kyle requested one PR per repository: review DANTE #66 as the consolidated
+change and Nico #6002 as the remaining Nico documentation follow-up. Older
+overlapping DANTE PRs have not been closed. Update DANTE's vendored vmctl
+before claiming a clean rebuild.
 The TestWave patch is available here for reproduction, but that does not mean
 it is merged into TestWave.
 
