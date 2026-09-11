@@ -1,0 +1,452 @@
+# Overrides for the `settings` service (CSC tier). Real config:
+# reference/ytl-dev1-launchLayer-MERGED.yaml, `settings:` block.
+# v1.1.34 confirmed intact (docker export shows /app/settings-service,
+# /app/migrate, /app/migrations/*.sql all present; image ENTRYPOINT already
+# matches, no container.command override needed).
+#
+# bootstrapJob is now ENABLED with real prod's own payload verbatim
+# (dsx-sbom/components/launch-layer/values-csc.yaml's settings.bootstrapJob,
+# confirmed identical to what reference/ytl-dev1-launchLayer-MERGED.yaml
+# resolves to -- ytl-dev1 doesn't override this, it's the shared CSC-role
+# default every real CSC site uses, including az51-dev4's). Includes real
+# host_os_profiles (`ubuntu:26.04` -- literally described in the real
+# payload as "Ubuntu 26.04 for az51 L40S hosts", exactly matching our lab's
+# own l40s instance-type host-os-profile field from Step 3), `nke:*`/
+# `nke-qcow:*` profiles, vm_profiles, join_cluster_settings, and RBAC
+# routes/scopes -- copied verbatim, including the unresolved
+# `${cloudinit-url}` placeholder in each profile (a shell-style token
+# distinct from the Go template `{{.Hostname}}` syntax also present in the
+# same payload; real prod stores it unresolved too, it's filled in by
+# whatever serves the actual iPXE chain, out of scope here -- not
+# something to invent a resolved value for).
+# internalService.enabled: true renders the `settings-internal` Service the
+# bootstrap Job's own BS_BOOTSTRAP_SETTINGS_BASE_URL points at
+# (http://settings-internal:8080) -- real prod's own value, no substitution
+# needed since job and service are in the same namespace either way.
+settings:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-settings
+  dbMigrate:
+    enabled: true
+  postgres:
+    existingSecret: settings-db-credentials
+  envoy:
+    enabled: false
+  internalService:
+    enabled: true
+  serviceConfig:
+    database:
+      provider: postgres
+      postgres:
+        host: dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local
+        port: 5432
+        database: ll_settings
+        sslmode: disable
+  bootstrapJob:
+    enabled: true
+    env:
+      BS_BOOTSTRAP_SETTINGS_BASE_URL: http://settings-internal:8080
+    payloadYaml: "##############################################################################\n# Section:\
+      \ yaml anchors\n# The settings service drops unknown top-level keys when it unmarshals the\n# merged\
+      \ document into its typed struct, so these never persist.\n##############################################################################\n\
+      \n\n_nke_userdata: &nke_userdata |\n  #cloud-config\n  hostname: {{.Hostname}}\n  preserve_hostname:\
+      \ false\n  manage_etc_hosts: true\n\n  users:\n    - name: {{.SshUsername}}\n      lock_passwd:\
+      \ true\n      sudo: ALL=(ALL) NOPASSWD:ALL\n      shell: /bin/bash\n      ssh_authorized_keys: {{.SshAuthorizedKeys}}\n\
+      \n  package_update: true\n  package_upgrade: false\n  packages:\n    - nfs-common\n\n  ntp:\n  \
+      \  enabled: true\n    ntp_client: chrony\n    servers:\n      - {{.NTPServer}}\n\n  write_files:\n\
+      \    - path: /usr/local/bin/bf3-vf-setup.sh\n      owner: root:root\n      permissions: '0755'\n\
+      \      content: |\n        #!/usr/bin/env bash\n        # bf3-vf-setup.sh \u2014 create the 48-VF\
+      \ layout on GB200 BF3 PFs and bind 42-47 to vfio-pci.\n        #\n        # Installed to /usr/local/bin/bf3-vf-setup.sh\
+      \ and driven by bf3-vf-setup.service,\n        # which is ordered After=network-online.target and\
+      \ Before=containerd/kubelet so the\n        # VFs exist before sriov-device-plugin enumerates them.\n\
+      \        #\n        # PF selection is by PCI vendor/device ID (0x15b3/0xa2dc = BF3 integrated CX7\
+      \ PF).\n        # Deliberately NOT by \"has an IP\" \u2014 on OVS/OVN hosts the PF is enslaved to\
+      \ a bridge\n        # and carries no address, so an IP-based rule matches nothing there.\n     \
+      \   #\n        # VF count and layout are FIXED at 48 by the design doc, NOT derived from\n     \
+      \   # sriov_totalvfs \u2014 the sriov-dp config pins the index ranges.\n        #\n        # Env\
+      \ overrides:\n        #   BF3_PF_FILTER   glob matched against ID_PATH, e.g. 'pci-0006:*' to touch\
+      \ one PF\n        #   BF3_NUM_VFS     total VFs to create (default 48, per design doc)\n       \
+      \ #   BF3_VFIO_START  first VF bound to vfio-pci (default 42)\n        #   BF3_VFIO_END    last\
+      \  VF bound to vfio-pci (default 47)\n        #   BF3_DRY_RUN=1   print intended actions, write\
+      \ nothing\n        \n        set -uo pipefail\n        \n        # The sriov-dp selectors pin the\
+      \ index ranges (#6-13, #14-41, #42-47), so numvfs must\n        # be exactly 48 with 42-47 bound\
+      \ to vfio-pci; 0-5 are left unclaimed on purpose.\n        # sriov_totalvfs is the firmware ceiling,\
+      \ read only as a guard \u2014 never as the count.\n        NUM_VFS=\"${BF3_NUM_VFS:-48}\"\n    \
+      \    VFIO_START=\"${BF3_VFIO_START:-42}\"\n        VFIO_END=\"${BF3_VFIO_END:-47}\"\n        PF_FILTER=\"\
+      ${BF3_PF_FILTER:-}\"\n        DRY_RUN=\"${BF3_DRY_RUN:-0}\"\n        \n        log()  { echo \"\
+      [bf3-vf-setup] $*\"; }\n        die()  { echo \"[bf3-vf-setup] ERROR: $*\" >&2; exit 1; }\n    \
+      \    run()  { if [ \"$DRY_RUN\" = \"1\" ]; then echo \"[dry-run] $*\"; else eval \"$@\"; fi; }\n\
+      \        \n        # --- discover BF3 PFs ------------------------------------------------------\n\
+      \        BF3_PFS=()\n        for iface in $(ls /sys/class/net/ 2>/dev/null); do\n            vendor=$(cat\
+      \ \"/sys/class/net/$iface/device/vendor\" 2>/dev/null) || continue\n            device=$(cat \"\
+      /sys/class/net/$iface/device/device\" 2>/dev/null) || continue\n            [ \"$vendor\" = \"0x15b3\"\
+      \ ] && [ \"$device\" = \"0xa2dc\" ] || continue\n        \n            if [ -n \"$PF_FILTER\" ];\
+      \ then\n                id_path=$(udevadm info \"/sys/class/net/$iface\" 2>/dev/null \\\n      \
+      \                    | awk -F= '/^E: ID_PATH=/{print $2}')\n                # shellcheck disable=SC2053\n\
+      \                [[ \"$id_path\" == $PF_FILTER ]] || continue\n            fi\n        \n      \
+      \      # Skip PFs with no link. A carrier-less BF3 serves no traffic, so 64 VFs on it\n        \
+      \    # are wasted and sriov-dp would advertise devices nothing can reach.\n            # Note: carrier,\
+      \ NOT \"has an IP\" \u2014 on OVS hosts the address lives on the bridge,\n            # so the uplink\
+      \ PF itself legitimately shows no address.\n            if [ \"${BF3_REQUIRE_CARRIER:-1}\" = \"\
+      1\" ]; then\n                carrier=$(cat \"/sys/class/net/$iface/carrier\" 2>/dev/null || echo\
+      \ 0)\n                if [ \"$carrier\" != \"1\" ]; then\n                    log \"skipping $iface\
+      \ \u2014 no carrier (override: BF3_REQUIRE_CARRIER=0)\"\n                    continue\n        \
+      \        fi\n            fi\n            BF3_PFS+=(\"$iface\")\n        done\n\n        # Exactly\
+      \ one PF is the uplink. Cloud-init already picked it -- by the PCI\n        # domain the default\
+      \ route resolved to -- and udev renamed it en0. Configure\n        # only that one: a second cabled\
+      \ BF3 would otherwise also get 48 VFs and its\n        # VFs would collide on the same en0v<N> names.\n\
+      \        if [ ${#BF3_PFS[@]} -gt 1 ]; then\n            # en0 is the gate's decision made concrete:\
+      \ it wrote a .link for one\n            # PCI domain and udev renamed that PF. Prefer it, so the\
+      \ VFs we rename\n            # to en0v<N> always belong to the interface actually called en0.\n\
+      \            UPLINK=\"\"\n            for p in \"${BF3_PFS[@]}\"; do [ \"$p\" = \"en0\" ] && UPLINK=\"\
+      en0\"; done\n            # No en0 (pre-VMAAS-1779 node, or the .link did not apply): fall back to\n\
+      \            # the default route. Taking the FIRST one would not be deterministic --\n         \
+      \   # with two equal-metric defaults the kernel's ordering follows route\n            # insertion\
+      \ and can differ across boots -- so only accept it when it\n            # identifies exactly one\
+      \ BF3 PF.\n            hits=0\n            if [ -z \"$UPLINK\" ]; then\n                for d in\
+      \ $(ip route show default 2>/dev/null | awk '/default/ {print $5}'); do\n                    for\
+      \ p in \"${BF3_PFS[@]}\"; do\n                        [ \"$p\" = \"$d\" ] && { UPLINK=\"$p\"; hits=$((hits+1));\
+      \ }\n                    done\n                done\n                [ \"$hits\" -eq 1 ] || UPLINK=\"\
+      \"\n            fi\n            # 0 hits (default route on a bridge or not up yet) or >1 (both PFs\
+      \ hold a\n            # default route): fall back to the lowest PCI domain, which is stable.\n \
+      \           if [ -z \"$UPLINK\" ]; then\n                UPLINK=$(for p in \"${BF3_PFS[@]}\"; do\n\
+      \                             d=$(basename \"$(readlink -f \"/sys/class/net/$p/device\")\")\n  \
+      \                           echo \"${d%%:*} $p\"\n                         done | sort | head -n1\
+      \ | cut -d' ' -f2)\n                log \"default route does not identify one BF3 PF ($hits match);\
+      \ lowest domain: $UPLINK\"\n            fi\n            log \"${#BF3_PFS[@]} carrier-up BF3 PFs;\
+      \ configuring uplink $UPLINK only\"\n            BF3_PFS=(\"$UPLINK\")\n        fi\n        \n \
+      \       # No BF3 is not an error. This unit ships in the common data-hall userdata, which also\n\
+      \        # provisions H100/B200 nodes, so it has to no-op there rather than leave a failed unit.\n\
+      \        if [ ${#BF3_PFS[@]} -eq 0 ]; then\n            log \"no BF3 PFs found${PF_FILTER:+ matching\
+      \ ID_PATH '$PF_FILTER'} \u2014 nothing to do\"\n            exit 0\n        fi\n        log \"BF3\
+      \ PFs: ${BF3_PFS[*]}\"\n        \n        # --- vfio-pci module -------------------------------------------------------\n\
+      \        if ! lsmod 2>/dev/null | grep -q '^vfio_pci'; then\n            run \"modprobe vfio-pci\"\
+      \ || die \"failed to load vfio-pci\"\n        fi\n        \n        # --- per-PF: enable VFs, bind\
+      \ trailing VFs to vfio-pci ---------------------\n        for pf in \"${BF3_PFS[@]}\"; do\n    \
+      \        sysfs=\"/sys/class/net/${pf}/device\"\n            total=$(cat \"${sysfs}/sriov_totalvfs\"\
+      \ 2>/dev/null || echo 0)\n            [ \"$total\" -gt 0 ] || die \"$pf: sriov_totalvfs=0 \u2014\
+      \ SR-IOV not enabled in firmware\"\n        \n            want=\"$NUM_VFS\"\n            [ \"$want\"\
+      \ -le \"$total\" ] || die \"$pf: design requires $want VFs but sriov_totalvfs=$total (firmware NUM_OF_VFS\
+      \ too low)\"\n            [ \"$VFIO_END\" -lt \"$want\" ] || die \"$pf: vfio range ${VFIO_START}-${VFIO_END}\
+      \ exceeds VF count $want\"\n            [ \"$VFIO_START\" -le \"$VFIO_END\" ] || die \"$pf: BF3_VFIO_START\
+      \ ($VFIO_START) > BF3_VFIO_END ($VFIO_END)\"\n        \n            current=$(cat \"${sysfs}/sriov_numvfs\"\
+      \ 2>/dev/null || echo 0)\n            if [ \"$current\" -ne \"$want\" ]; then\n                #\
+      \ sriov_numvfs must be zeroed before it can be changed\n                if [ \"$current\" -ne 0\
+      \ ]; then\n                    log \"$pf: resetting sriov_numvfs $current -> 0\"\n             \
+      \       run \"echo 0 > ${sysfs}/sriov_numvfs\" || die \"$pf: failed to reset VFs\"\n           \
+      \     fi\n                log \"$pf: enabling $want VFs (sriov_totalvfs=$total)\"\n            \
+      \    run \"echo $want > ${sysfs}/sriov_numvfs\" || die \"$pf: failed to enable VFs\"\n        \n\
+      \                if [ \"$DRY_RUN\" != \"1\" ]; then\n                    for _ in $(seq 1 30); do\n\
+      \                        [ -e \"${sysfs}/virtfn$((want - 1))\" ] && break\n                    \
+      \    sleep 1\n                    done\n                    [ -e \"${sysfs}/virtfn$((want - 1))\"\
+      \ ] || die \"$pf: VFs did not appear\"\n                fi\n            else\n                log\
+      \ \"$pf: already has $want VFs\"\n            fi\n        \n            # fixed vfio window from\
+      \ the design doc (42-47), NOT \"to the last VF\"\n            start=$VFIO_START\n            end=$VFIO_END\n\
+      \            log \"$pf: binding VFs ${start}-${end} to vfio-pci\"\n        \n            for i in\
+      \ $(seq \"$start\" \"$end\"); do\n                vf_path=\"${sysfs}/virtfn${i}\"\n            \
+      \    if [ \"$DRY_RUN\" = \"1\" ]; then\n                    echo \"[dry-run] bind VF $i ($vf_path)\
+      \ to vfio-pci\"\n                    continue\n                fi\n                [ -e \"$vf_path\"\
+      \ ] || die \"$pf: VF $i missing\"\n                pci_addr=$(basename \"$(readlink -f \"$vf_path\"\
+      )\")\n        \n                if [ -d \"/sys/bus/pci/drivers/vfio-pci/${pci_addr}\" ]; then\n\
+      \                    log \"$pf: VF $i ($pci_addr) already bound\"\n                    continue\n\
+      \                fi\n                echo \"vfio-pci\" > \"/sys/bus/pci/devices/${pci_addr}/driver_override\"\
+      \n                if [ -e \"/sys/bus/pci/devices/${pci_addr}/driver\" ]; then\n                \
+      \    echo \"$pci_addr\" > \"/sys/bus/pci/devices/${pci_addr}/driver/unbind\"\n                fi\n\
+      \                echo \"$pci_addr\" > /sys/bus/pci/drivers/vfio-pci/bind\n                log \"\
+      $pf: VF $i ($pci_addr) -> vfio-pci\"\n            done\n\n            # udev names VFs from the\
+      \ VF's own PCI path, never from the PF's\n            # assigned name, so a PF rename does not propagate\
+      \ -- do it here.\n            # settle: the sriov_numvfs write returns when uevents are QUEUED.\n\
+      \            command -v udevadm >/dev/null 2>&1 && udevadm settle --timeout=60\n            for\
+      \ i in $(seq 0 $((start - 1))); do\n                vf_path=\"${sysfs}/virtfn${i}\"\n          \
+      \      cur_name=$(ls \"${vf_path}/net\" 2>/dev/null | head -1)\n                [ -n \"${cur_name}\"\
+      \ ] || continue     # vfio-bound VFs have no netdev\n                new_name=\"en0v${i}\"\n   \
+      \             [ \"${cur_name}\" = \"${new_name}\" ] && continue\n                if [ \"$DRY_RUN\"\
+      \ = \"1\" ]; then\n                    echo \"[dry-run] rename ${cur_name} -> ${new_name}\"\n  \
+      \                  continue\n                fi\n                ip link set dev \"${cur_name}\"\
+      \ down 2>/dev/null\n                if ip link set dev \"${cur_name}\" name \"${new_name}\"; then\n\
+      \                    log \"$pf: VF $i ${cur_name} -> ${new_name}\"\n                else\n     \
+      \               log \"$pf: VF $i rename ${cur_name} -> ${new_name} FAILED (continuing)\"\n     \
+      \           fi\n            done\n        done\n        \n        log \"done\"\n    - path: /etc/systemd/system/bf3-vf-setup.service\n\
+      \      owner: root:root\n      permissions: '0644'\n      content: |\n        [Unit]\n        Description=BF3\
+      \ VF enable and vfio-pci binding\n        After=network-online.target systemd-networkd.service\n\
+      \        Wants=network-online.target\n        Before=containerd.service kubelet.service\n\n    \
+      \    [Service]\n        Type=oneshot\n        RemainAfterExit=yes\n        ExecStart=/usr/local/bin/bf3-vf-setup.sh\n\
+      \        StandardOutput=journal\n        StandardError=journal\n        SyslogIdentifier=bf3-vf-setup\n\
+      \        TimeoutStartSec=180\n\n        [Install]\n        WantedBy=multi-user.target\n    - path:\
+      \ /etc/sudoers.d/launchlayer-ssh\n      owner: root:root\n      permissions: '0440'\n      content:\
+      \ |\n        {{.SshUsername}} ALL=(ALL) NOPASSWD: ALL\n    - path: /opt/nke/check-kernel-reboot.sh\n\
+      \      owner: root:root\n      permissions: '0755'\n      content: |\n        #!/bin/bash\n    \
+      \    set -euo pipefail\n        TARGET_KERNEL=\"6.8.0-100-generic\"\n        FLAG=\"/var/lib/nke/.reboot-complete\"\
+      \n        if [ \"$(uname -r)\" = \"${TARGET_KERNEL}\" ]; then\n          mkdir -p \"$(dirname \"\
+      ${FLAG}\")\"\n          touch \"${FLAG}\"\n          echo \"Running ${TARGET_KERNEL}; dropped ${FLAG}\"\
+      \n        else\n          echo \"Running $(uname -r), expected ${TARGET_KERNEL}; flag not dropped\"\
+      \n        fi\n    - path: /etc/systemd/system/kernel-reboot-check.service\n      owner: root:root\n\
+      \      permissions: '0644'\n      content: |\n        [Unit]\n        Description=Signal reboot\
+      \ completion once running target kernel\n        ConditionPathExists=!/var/lib/nke/.reboot-complete\n\
+      \        After=local-fs.target\n\n        [Service]\n        Type=oneshot\n        ExecStart=/opt/nke/check-kernel-reboot.sh\n\
+      \n        [Install]\n        WantedBy=multi-user.target\n    - path: /etc/modules-load.d/nke-extra.conf\n\
+      \      owner: root:root\n      permissions: '0644'\n      content: |\n        vrf\n    - path: /etc/modprobe.d/blacklist-nouveau.conf\n\
+      \      owner: root:root\n      permissions: '0644'\n      content: |\n        blacklist nouveau\n\
+      \        blacklist nvidiafb\n        install nouveau /bin/false\n        install nvidiafb /bin/false\n\
+      \        options nouveau modeset=0\n\n    - path: /opt/nke/configure-openvswitch.sh\n      owner:\
+      \ root:root\n      permissions: '0755'\n      content: |\n        #!/bin/bash\n\n        # Source:\
+      \ https://gitlab-master.nvidia.com/nke/site-workflow-engine/-/blob/main/runbooks/configure-openvswitch/execute.sh?ref_type=heads\n\
+      \n        # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights\
+      \ reserved.\n        # SPDX-License-Identifier: LicenseRef-NvidiaProprietary\n        #\n      \
+      \  # NVIDIA CORPORATION, its affiliates and licensors retain all intellectual\n        # property\
+      \ and proprietary rights in and to this material, related\n        # documentation and any modifications\
+      \ thereto. Any use, reproduction,\n        # disclosure or distribution of this material and related\
+      \ documentation\n        # without an express license agreement from NVIDIA CORPORATION or\n   \
+      \     # its affiliates is strictly prohibited.\n\n        # Script to configure Open vSwitch bridge\n\
+      \n        set -e\n\n        # Function to display an error message and exit\n        error_exit()\
+      \ {\n          echo \"Error: $1\" >&2\n          exit 1\n        }\n\n        # Function to generate\
+      \ explicit netplan config from running interface\n        generate_explicit_config() {\n       \
+      \   local interface=\"$1\"\n          local netplan_file=\"$2\"\n          local mtu=\"$3\"\n  \
+      \        echo \"Extracting network settings from running interface $interface...\"\n\n         \
+      \ # Get DNS servers and search domains from resolvectl\n          local dns_servers=$(resolvectl\
+      \ status \"$interface\" 2>/dev/null | awk '/DNS Servers:/ {for(i=3;i<=NF;i++) print $i}')\n    \
+      \      local search_domains=$(resolvectl status \"$interface\" 2>/dev/null | awk '/DNS Domain:/\
+      \ {for(i=3;i<=NF;i++) print $i}')\n\n          # Generate explicit netplan configuration\n     \
+      \     cat > \"$netplan_file\" << EOF\n        network:\n          version: 2\n          ethernets:\n\
+      \            $interface:\n              mtu: ${mtu}\n              dhcp4: true\n              dhcp-identifier:\
+      \ mac\n        EOF\n\n          # Add nameservers if found\n          if [ -n \"$dns_servers\" ];\
+      \ then\n            echo \"      nameservers:\" >> \"$netplan_file\"\n            echo \"      \
+      \  addresses:\" >> \"$netplan_file\"\n            while IFS= read -r server; do\n              echo\
+      \ \"          - $server\" >> \"$netplan_file\"\n            done <<< \"$dns_servers\"\n\n      \
+      \      # Add search domains if found\n            if [ -n \"$search_domains\" ]; then\n        \
+      \      echo \"        search:\" >> \"$netplan_file\"\n              while IFS= read -r domain; do\n\
+      \                echo \"          - $domain\" >> \"$netplan_file\"\n              done <<< \"$search_domains\"\
+      \n            fi\n          fi\n        }\n\n        # Install Open vSwitch if it's not installed\n\
+      \        if ! dpkg -l | grep -qw -e \"^ii.*openvswitch-switch\"; then\n          echo \"openvswitch-switch\
+      \ is not installed.\"\n          exit 1\n        fi\n        systemctl enable --now openvswitch-switch\n\
+      \n        # Get the default network interface\n        DEFAULT_IF=$(ip route show default | awk\
+      \ '/default/ {print $5}' | head -n1)\n        if [ -z \"$DEFAULT_IF\" ]; then\n          error_exit\
+      \ \"Could not determine the default network interface.\"\n        fi\n        echo \"Default interface:\
+      \ $DEFAULT_IF\"\n\n        # Determine MTU - use from environment, or get from interface, or default\
+      \ to 1500\n        if [ -n \"$UPLINK_MTU\" ]; then\n          echo \"Using MTU from environment:\
+      \ $UPLINK_MTU\"\n        else\n          DETECTED_MTU=$(ip link show \"$DEFAULT_IF\" 2>/dev/null\
+      \ | awk '/mtu/ {print $5}')\n          if [ -n \"$DETECTED_MTU\" ]; then\n            UPLINK_MTU=\"\
+      $DETECTED_MTU\"\n            echo \"Detected MTU from $DEFAULT_IF: $UPLINK_MTU\"\n          else\n\
+      \            UPLINK_MTU=1500\n            echo \"Using default MTU: $UPLINK_MTU\"\n          fi\n\
+      \        fi\n\n        if [[ \"$DEFAULT_IF\" =~ ^br.*$ ]]; then\n            ovs-vsctl list-br \
+      \ | grep $DEFAULT_IF\n            if [[ $? -eq 0 ]]; then\n                echo \"Open vSwitch bridge\
+      \ $DEFAULT_IF has already been configured.\"\n                exit 0\n            fi\n        fi\n\
+      \n        # Regenerate OpenVSwitch system-id to ensure uniqueness\n        # The system-id may have\
+      \ been baked into the image during the build process,\n        # so we remove existing UUID files\
+      \ and let ovs-ctl generate a new unique ID\n        echo \"Removing existing OpenVSwitch system\
+      \ ID files to ensure uniqueness...\"\n        rm -f /etc/openvswitch/system-id.conf /etc/openvswitch/install_uuid.conf\n\
+      \        echo \"Restarting ovs-vswitchd to generate new system ID...\"\n        systemctl restart\
+      \ ovs-vswitchd\n\n        # Define variables for the netplan configuration\n        NETPLAN_DIR=\"\
+      /etc/netplan\"\n        BRIDGE_NAME=\"br${DEFAULT_IF}\"\n\n        # Check for explicit interface\
+      \ configuration\n        NETPLAN_FILE=\"$(grep -rl ${DEFAULT_IF} ${NETPLAN_DIR} || true)\"\n   \
+      \     if [ -z \"$NETPLAN_FILE\" ]; then\n            # No explicit config found, check for all-en\
+      \ match pattern\n            echo \"No explicit configuration found for $DEFAULT_IF, checking for\
+      \ all-en section...\"\n            ALL_EN_CONFIG=$(netplan get \"network.ethernets.all-en\" 2>/dev/null\
+      \ || echo \"\")\n\n            if [ -n \"$ALL_EN_CONFIG\" ] && [ \"$ALL_EN_CONFIG\" != \"null\"\
+      \ ]; then\n                echo \"Found all-en match pattern, regenerating explicit config from\
+      \ running interface...\"\n                NETPLAN_FILE=$(grep -rl \"^[[:space:]]*all-en:\" \"$NETPLAN_DIR\"\
+      \ | head -1)\n\n                if [ -z \"$NETPLAN_FILE\" ]; then\n                    error_exit\
+      \ \"Could not find netplan file for all-en\"\n                fi\n\n                # Generate explicit\
+      \ config from running interface (this replaces the file)\n                generate_explicit_config\
+      \ \"$DEFAULT_IF\" \"$NETPLAN_FILE\" \"$UPLINK_MTU\"\n            else\n                error_exit\
+      \ \"Could not find netplan configuration for interface $DEFAULT_IF\"\n            fi\n        elif\
+      \ [ $(echo \"$NETPLAN_FILE\" | wc -l) -gt 1 ]; then\n            error_exit \"Found multiple netplan\
+      \ config files for $DEFAULT_IF:\\n$(echo \"$NETPLAN_FILE\")\"\n        fi\n\n        # At this point\
+      \ we have a netplan file with explicit interface config\n        echo \"Using netplan config: $NETPLAN_FILE\"\
+      \n\n        sed -i 's/ethernets/bridges/' $NETPLAN_FILE\n        sed -i 's/'\"$DEFAULT_IF\"'/'\"\
+      $BRIDGE_NAME\"'/' $NETPLAN_FILE\n        cat >> \"$NETPLAN_FILE\" << EOF\n          ethernets:\n\
+      \            $DEFAULT_IF:\n              mtu: $UPLINK_MTU\n        EOF\n        netplan set bridges.$BRIDGE_NAME.interfaces=[$DEFAULT_IF]\n\
+      \        netplan set bridges.$BRIDGE_NAME.openvswitch={}\n\n        # Validate the netplan configuration\
+      \ before applying\n        echo \"Validating netplan configuration...\"\n        if ! netplan generate;\
+      \ then\n          echo \"Netplan configuration validation failed.\"\n          error_exit \"Invalid\
+      \ netplan configuration generated.\"\n        fi\n\n        # Apply the new netplan configuration\n\
+      \        echo \"Applying netplan configuration...\"\n        netplan apply\n\n        # Give network\
+      \ time to settle\n        sleep 2\n\n        # Verify the bridge was created\n        if ! ovs-vsctl\
+      \ list-br | grep -q \"^${BRIDGE_NAME}$\"; then\n          error_exit \"Bridge $BRIDGE_NAME was not\
+      \ created successfully\"\n        fi\n\n        # Verify the default route is now using the bridge\n\
+      \        NEW_DEFAULT_IF=$(ip route show default | awk '/default/ {print $5}' | head -n1)\n     \
+      \   if [ \"$NEW_DEFAULT_IF\" != \"$BRIDGE_NAME\" ]; then\n          error_exit \"Default route is\
+      \ not using bridge $BRIDGE_NAME (currently using $NEW_DEFAULT_IF)\"\n        fi\n\n        echo\
+      \ \"Open vSwitch bridge $BRIDGE_NAME has been created and configured.\"\n        echo \"Default\
+      \ route is now using bridge interface: $BRIDGE_NAME\"\n        exit 0\n\n  runcmd:\n    - systemctl\
+      \ daemon-reload\n    - systemctl enable bf3-vf-setup.service\n    - sysctl --system\n    - update-initramfs\
+      \ -u\n    - DEBIAN_FRONTEND=noninteractive apt-get install -y nke-agent nke-kubeadm-distro-1.36.0\
+      \ spire-agent\n    - DEBIAN_FRONTEND=noninteractive apt-get install -y nke-cni-ovn-images-1.4.0\n\
+      \    - systemctl disable --now nke-attestation\n    - printf 'AGENT_ARGS=\"--secure-server-port\
+      \ {{ .NodeAgentPort }}\"\\n' > /etc/default/nke-agent\n    - systemctl daemon-reload\n    - systemctl\
+      \ restart nke-agent.service\n    - 'systemctl restart procps || echo \"Warning: procps restart failed\
+      \ but continuing\" >> /var/log/cloud-init-teleport.log'\n    - systemctl enable kernel-reboot-check.service\n\
+      \    - |\n      # GB200 BF3 hosts pin PF names with systemd .link and need no host OVS\n      #\
+      \ bridge: configure-openvswitch.sh bakes the pre-rename name into netplan\n      # and udev cannot\
+      \ rename a live interface. This file is common to every\n      # data hall, so the rename, the netplan\
+      \ and the bridge skip are applied\n      # together under one gate - never a subset. Applying the\
+      \ rename without\n      # the bridge skip would leave netplan pointing at a name that stops\n  \
+      \    # existing at the next boot.\n      #\n      # The gate is: a BF3 (PCI device 0xa2dc) whose\
+      \ default route sits on PCI\n      # domain 0006 or 0016. Either DPU may hold the cable and it varies\
+      \ per\n      # host, so the .link is generated from the domain the default route\n      # resolves\
+      \ to. That detection cannot move into the .link [Match]: udev\n      # names devices on the add\
+      \ uevent, where carrier reads EINVAL. The case\n      # globs match pre-rename names and en0 alike,\
+      \ so the test holds on either\n      # side of the reboot that applies the rename. Other topologies\
+      \ and non-BF3\n      # hardware keep the stock bridge and get nothing written at all.\n      # Resolve\
+      \ every default route to a BF3 PCI domain and take the lowest. With\n      # two equal-metric defaults\
+      \ the kernel's ordering follows route insertion and\n      # can differ across boots, so picking\
+      \ the first route listed would not be\n      # stable. bf3-vf-setup.sh then follows this choice\
+      \ by preferring en0.\n      DEF=$(ip route show default 2>/dev/null | awk '/default/ {print $5}'\
+      \ | head -n1)\n      ACTIVE_DOM=$(for d in $(ip route show default 2>/dev/null | awk '/default/\
+      \ {print $5}'); do\n                     case \"$d\" in enP6*np0|enP22*np0|en0) ;; *) continue ;;\
+      \ esac\n                     b=$(basename \"$(readlink -f \"/sys/class/net/${d}/device\" 2>/dev/null)\"\
+      \ 2>/dev/null)\n                     case \"${b%%:*}\" in 0006|0016) echo \"${b%%:*}\" ;; esac\n\
+      \                   done | sort -u | head -n1)\n      if [ -n \"$ACTIVE_DOM\" ]; then BF3_UPLINK=1;\
+      \ else BF3_UPLINK=0; fi\n      if [ \"$BF3_UPLINK\" = 1 ] && grep -qx 0xa2dc /sys/bus/pci/devices/*/device\
+      \ 2>/dev/null; then\n        echo \"BF3 uplink $DEF on domain $ACTIVE_DOM: naming it en0, skipping\
+      \ host OVS bridge\"\n        cat > /etc/systemd/network/10-bf3-uplink.link <<LINK\n      [Match]\n\
+      \      Driver=mlx5_core\n      Property=ID_VENDOR_ID=0x15b3 ID_MODEL_ID=0xa2dc\n      Path=pci-${ACTIVE_DOM}:*\n\
+      \n      [Link]\n      Name=en0\n      LINK\n        chmod 644 /etc/systemd/network/10-bf3-uplink.link\n\
+      \        # No mtu here on purpose: networkd takes it from the DHCP lease\n        # (option 26),\
+      \ which the fabric serves as 9000. Pinning it caps jumbo.\n        cat > /etc/netplan/00-dhcp-all.yaml\
+      \ <<'NETPLAN'\n      network:\n        version: 2\n        ethernets:\n          bf3-pf:\n     \
+      \       match:\n              name: \"en0\"\n            dhcp4: true\n            dhcp-identifier:\
+      \ \"mac\"\n          bf3-vfs:\n            match:\n              name: \"en0v[0-3]\"\n         \
+      \   dhcp4: true\n            dhcp-identifier: \"mac\"\n            dhcp4-overrides:\n          \
+      \    route-metric: 1000\n      NETPLAN\n        chmod 600 /etc/netplan/00-dhcp-all.yaml\n      \
+      \  # netplan renders ethernets key <k> as /run/systemd/network/10-netplan-<k>.network;\n       \
+      \ # a drop-in under /etc overrides a unit generated into /run.\n        mkdir -p /etc/systemd/network/10-netplan-bf3-pf.network.d\n\
+      \        cat > /etc/systemd/network/10-netplan-bf3-pf.network.d/no-dns-ntp-routes.conf <<'DROPIN'\n\
+      \      [DHCPv4]\n      RoutesToDNS=no\n      RoutesToNTP=no\n      DROPIN\n        chmod 644 /etc/systemd/network/10-netplan-bf3-pf.network.d/no-dns-ntp-routes.conf\n\
+      \        mkdir -p /etc/systemd/network/10-netplan-bf3-vfs.network.d\n        cat > /etc/systemd/network/10-netplan-bf3-vfs.network.d/no-dns-ntp-routes.conf\
+      \ <<'DROPIN'\n      [DHCPv4]\n      RoutesToDNS=no\n      RoutesToNTP=no\n      DROPIN\n       \
+      \ chmod 644 /etc/systemd/network/10-netplan-bf3-vfs.network.d/no-dns-ntp-routes.conf\n        if\
+      \ ! netplan generate; then\n          echo \"netplan generate failed - reverting to stock bridge\"\
+      \n          rm -f /etc/netplan/00-dhcp-all.yaml \\\n                /etc/systemd/network/10-bf3-uplink.link\n\
+      \          rm -rf /etc/systemd/network/10-netplan-bf3-pf.network.d \\\n                 /etc/systemd/network/10-netplan-bf3-vfs.network.d\n\
+      \          UPLINK_MTU=1500 /opt/nke/configure-openvswitch.sh\n        fi\n      else\n        echo\
+      \ \"no BF3 uplink on domain 0006/0016 (default dev: ${DEF:-none}) - stock bridge\"\n        UPLINK_MTU=1500\
+      \ /opt/nke/configure-openvswitch.sh\n      fi\n    - mkdir -p /etc/containerd\n    - containerd\
+      \ config default > /etc/containerd/config.toml\n    - sed -i 's/SystemdCgroup = false/SystemdCgroup\
+      \ = true/' /etc/containerd/config.toml\n    - sed -i 's/device_ownership_from_security_context =\
+      \ false/device_ownership_from_security_context = true/' /etc/containerd/config.toml\n    - systemctl\
+      \ enable containerd\n    - systemctl restart containerd\n    - apt-mark hold kubelet kubeadm kubectl\
+      \ containerd\n    - echo 'KUBELET_EXTRA_ARGS=\"--cpu-manager-policy=static --reserved-cpus=0-1\"\
+      ' > /etc/default/kubelet\n    - systemctl enable kubelet\n    - |\n      set -e\n      TARGET_KERNEL=\"\
+      6.8.0-100-generic\"\n\n      if [ \"$(uname -r)\" = \"${TARGET_KERNEL}\" ]; then\n        echo \"\
+      Already running target kernel ${TARGET_KERNEL}, skipping downgrade\"\n      else\n        echo \"\
+      === Kernel downgrade: $(uname -r) -> ${TARGET_KERNEL} ===\"\n\n        apt-get update -q\n     \
+      \   DEBIAN_FRONTEND=noninteractive apt-get install -y \\\n          linux-image-${TARGET_KERNEL}\
+      \ \\\n          linux-headers-${TARGET_KERNEL} \\\n          linux-modules-extra-${TARGET_KERNEL}\n\
+      \n        sed -i \"s|^GRUB_DEFAULT=.*|GRUB_DEFAULT=\\\"Advanced options for Ubuntu>Ubuntu, with\
+      \ Linux ${TARGET_KERNEL}\\\"|\" /etc/default/grub\n        update-grub\n\n        DEBIAN_FRONTEND=noninteractive\
+      \ apt-get remove --purge -y \\\n          'linux-nvidia*' \\\n          'linux-image-*-nvidia*'\
+      \ \\\n          'linux-headers-*-nvidia*' \\\n          'linux-modules-*-nvidia*' || true\n    \
+      \    DEBIAN_FRONTEND=noninteractive apt-get autoremove --purge -y || true\n\n        echo \"===\
+      \ Kernel downgrade complete, reboot pending ===\"\n      fi\n    - touch /run/cloud-init.done\n\n\
+      \  phone_home:\n      post: all\n      tries: 10\n      url: http://169.254.169.254/latest/meta-data/phone_home\n\
+      \n  power_state:\n    delay: \"now\"\n    mode: reboot\n    message: \"Rebooting after kernel downgrade\
+      \ to 6.8.0-100-generic\"\n    condition:\n      - \"sh\"\n      - \"-c\"\n      - \"[ \\\"$(uname\
+      \ -r)\\\" != '6.8.0-100-generic' ]\"\n\n\n_nke_ipxe_iso: &nke_ipxe_iso |\n  set base-url {{.BaseImageURL}}\n\
+      \n  kernel ${base-url}-vmlinuz console=tty0 console=ttyS1,115200 ip=dhcp fb=false interface={{.NetworkInterface}}\
+      \ url=${base-url}.iso autoinstall ds=nocloud-net;s={{.CloudInitURL}} initrd=initrd.magic\n  initrd\
+      \ ${base-url}-initrd\n  boot\n\n\n_nke_ipxe_qcow: &nke_ipxe_qcow |\n  #!ipxe\n  set boot-loader\
+      \ https://d1veq6e8nuk2fy.cloudfront.net/nke-isos/qcow/efi/aarch64/2026-06-10/1781128122/qcow-imager.efi\n\
+      \  set image-url https://d1veq6e8nuk2fy.cloudfront.net/nke-isos/qcow/images/24.04/aarch64/lvm/2026-06-10/950/nke-24.04-aarch64-lvm-2026-06-10-950.qcow2\n\
+      \n  set disk-strategy smallest\n\n  # You probably don't need to change these\n  set console-config\
+      \ console=tty0 console=ttyS1,115200\n  set kernel-params pci=realloc=off reboot=pci loglevel=1 iommu=pt\
+      \ intel_iommu=on\n  set luks-key luks.key=changeit\n  set cloud-init-ds ds=nocloud-net;s=${cloudinit-url}\n\
+      \n  chain ${boot-loader} ${console-config} ${kernel-params} ${luks-key} image_url=${image-url} disk_strategy=${disk-strategy}\
+      \ ${cloud-init-ds} update_grub_template=yes update_grub_cfg=yes\n  boot\n\n\n##############################################################################\n\
+      # Section: Settings service\n##############################################################################\n\
+      \nhost_os_profiles:\n  \"nke:2025.09.11\":\n    description: \"NKE 2025.09.11 (GB200, aarch64)\"\
+      \n    base_image_url: \"https://nke-dev.s3.us-west-2.amazonaws.com/BaseOS-images/nke/v1.32.8/2025.09.11/forge_nke-2025.09.11\"\
+      \n    network_interface: \"ens1np0\"\n    host_pf_mtu: \"1500\"\n    cloudinit_url: \"${cloudinit-url}\"\
+      \n    ntp_server: \"129.6.15.32\"\n    ipxe_script_template: *nke_ipxe_iso\n    userdata_template:\
+      \ *nke_userdata\n  \"ubuntu:26.04\":\n    description: \"Ubuntu 26.04 for az51 L40S hosts\"\n  \
+      \  base_image_url: \"https://da52yxv51171h.cloudfront.net/x86_64/ubuntu/26.04\"\n    network_interface:\
+      \ \"\"\n    host_pf_mtu: \"1500\"\n    cloudinit_url: \"${cloudinit-url}\"\n    ntp_server: \"129.6.15.32\"\
+      \n    ipxe_script_template: |\n      #!ipxe\n      set baseurl {{.BaseImageURL}}\n      set iso\
+      \ ubuntu-26.04-live-server-amd64.iso\n      set kernel boot/vmlinuz\n      set initrd boot/initrd\n\
+      \      kernel ${baseurl}/${kernel} fb=false autoinstall ip=dhcp BOOTIF=01-${netX/mac:hexhyp} url=${baseurl}/${iso}\
+      \ console=tty0 console=ttyS1,115200 ds=nocloud-net;s={{.CloudInitURL}} initrd=initrd.magic\n   \
+      \   initrd ${baseurl}/${initrd}\n      boot\n    userdata_template: |\n      #cloud-config\n   \
+      \   autoinstall:\n        version: 1\n        debconf-selections: |\n          tasksel tasksel/first\
+      \ multiselect standard, ssh-server\n          popularity-contest popularity-contest/participate\
+      \ boolean false\n        packages:\n          - ssh\n          - curl\n          - debconf-utils\n\
+      \          - net-tools\n          - lsscsi\n          - sysstat\n          - lldpd\n          -\
+      \ sg3-utils\n          - bzip2\n          - nvme-cli\n        keyboard:\n          layout: us\n\
+      \          variant: \"\"\n        locale: en_US.UTF-8\n        ssh:\n          install-server: true\n\
+      \          allow-pw: false\n        user-data:\n          hostname: {{.Hostname}}\n          manage_etc_hosts:\
+      \ false\n          disable_root: true\n          ssh_pwauth: false\n          users:\n         \
+      \   - name: {{.SshUsername}}\n              groups: sudo\n              sudo: \"ALL=(ALL) NOPASSWD:ALL\"\
+      \n              shell: /bin/bash\n              lock_passwd: true\n              ssh_authorized_keys:\
+      \ {{.SshAuthorizedKeys}}\n          timezone: Etc/UTC\n  # The qcow flow: installs a prebuilt image\
+      \ via qcow-imager.efi instead of\n  # running the ISO autoinstall, so the script chains a boot loader\
+      \ rather\n  # than a kernel and reads neither {{.BaseImageURL}} nor\n  # {{.NetworkInterface}}.\
+      \ Its own name rather than a version of nke, so a\n  # bare \"nke\" selector cannot resolve across\
+      \ boot flows.\n  \"nke-qcow:2026.06.10\":\n    description: \"NKE 24.04 aarch64 LVM qcow image,\
+      \ 2026-06-10 build (GB200)\"\n    base_image_url: \"https://d1veq6e8nuk2fy.cloudfront.net/nke-isos/qcow/images/24.04/aarch64/lvm/2026-06-10/950/nke-24.04-aarch64-lvm-2026-06-10-950.qcow2\"\
+      \n    network_interface: \"ens1np0\"\n    host_pf_mtu: \"1500\"\n    cloudinit_url: \"${cloudinit-url}\"\
+      \n    ntp_server: \"129.6.15.32\"\n    ipxe_script_template: *nke_ipxe_qcow\n    userdata_template:\
+      \ *nke_userdata\nvm_profiles:\n  \"b200:1.0.0\":\n    description: \"GPU VM profile for B200 nodes\
+      \ without hugepages (root disk cloned from the golden ubuntu-24 image)\"\n    root_disk_source_pvc:\
+      \ \"ubuntu-24\"\n    root_disk_storage: \"50Gi\"\n    virtual_machine_template: |\n      apiVersion:\
+      \ kubevirt.io/v1\n      kind: VirtualMachine\n      metadata:\n        # REPLACED at runtime: set\
+      \ to vm-<instanceID>\n        name: template\n      spec:\n        runStrategy: Always\n       \
+      \ dataVolumeTemplates:\n          # REPLACED at runtime: name is prefixed to vm-<instanceID>-template-root\n\
+      \          # (and the matching volumes[].dataVolume.name reference is updated) so each\n       \
+      \   # VM gets a unique DataVolume/PVC\n          - metadata:\n              name: template-root\n\
+      \            spec:\n              source:\n                pvc:\n                  # REPLACED at\
+      \ runtime: namespace comes from controller.golden_namespace\n                  # (tenant golden\
+      \ ns, not the VPC ID).\n                  namespace: placeholder\n                  # REPLACED at\
+      \ runtime: name comes from the VM profile\n                  # root_disk_source_pvc (the golden\
+      \ PVC name).\n                  name: test\n              storage:\n                accessModes:\
+      \ [ReadWriteOnce]\n                storageClassName: longhorn\n                volumeMode: Block\n\
+      \                resources:\n                  # TODO: must be >= the source PVC size. Derive from\
+      \ the instance\n                  # type / request rather than a fixed value.\n                \
+      \  requests:\n                    storage: 50Gi\n        template:\n          metadata:\n      \
+      \      labels:\n              kubevirt.io/size: medium\n              kubevirt.io/domain: ibvms\n\
+      \            annotations:\n              # TODO: dev hook sidecar image, pinned tag\n          \
+      \    hooks.kubevirt.io/hookSidecars: '[{\"image\": \"nvcr.io/fcypcg1knhby/vmaas-dev/vmaas-primary-udn-cloudinit-sidecar:0.1.0\"\
+      }]'\n              kubevirt.io/pci-topology-version: \"v3\"\n              # vcmdq is disabled because\
+      \ we need or hugepages or egm: true\n              # hugepages are disabled right now in the B200\
+      \ nodes\n              # Yihan reported issues with egm.\n              alpha.kubevirt.io/graceVirtualization:\
+      \ '{\"smmuv3\":true,\"vcmdq\":false}'\n              alpha.kubevirt.io/pciHole64Size: \"8589934592\"\
+      \   # 8 GiB firmware hole\n              qemuargs.vm.kubevirt.io/args: '-fw_cfg name=opt/ovmf/X-PciMmio64Mb,string=262144'\n\
+      \          spec:\n            domain:\n              # TODO: memory/cpu are fixed here\n       \
+      \       memory:\n                guest: 32Gi\n                # hugepages:\n                #  pageSize:\
+      \ 2Mi\n              cpu:\n                cores: 56\n                sockets: 2\n             \
+      \   threads: 1\n                dedicatedCpuPlacement: true\n              firmware:\n         \
+      \       bootloader:\n                  efi:\n                    secureBoot: false\n           \
+      \   devices:\n                disks:\n                  - name: disk0\n                    cache:\
+      \ writethrough\n                    io: threads\n                    disk:\n                   \
+      \   bus: virtio\n                  - name: cloudinitdisk\n                    disk:\n          \
+      \            bus: virtio\n                interfaces:\n                  - name: default\n     \
+      \               binding:\n                      name: l2bridge\n                gpus:\n        \
+      \          - name: gpu1\n                    deviceName: nvidia.com/GB100_HGX_GB200\n          \
+      \        - name: gpu2\n                    deviceName: nvidia.com/GB100_HGX_GB200\n            \
+      \      - name: gpu3\n                    deviceName: nvidia.com/GB100_HGX_GB200\n              \
+      \    - name: gpu4\n                    deviceName: nvidia.com/GB100_HGX_GB200\n              resources:\n\
+      \                requests:\n                  ephemeral-storage: 50Gi\n                limits:\n\
+      \                  ephemeral-storage: 50Gi\n            networks:\n              - multus:\n   \
+      \               networkName: default/ovn-primary\n                  default: true\n            \
+      \    name: default\n            volumes:\n              - name: disk0\n                dataVolume:\n\
+      \                  # REPLACED at runtime: updated to match the renamed dataVolumeTemplate\n    \
+      \              # (vm-<instanceID>-template-root)\n                  name: template-root\n      \
+      \        - name: cloudinitdisk\n                cloudInitNoCloud:\n                  # MERGED at\
+      \ runtime: applyCloudInit injects hostname (vm-<instanceID>)\n                  # and the request's\
+      \ ssh_authorized_keys. The base config below is preserved.\n                  userData: |-\n   \
+      \                 #cloud-config\n                    password: ubuntu\n                    chpasswd:\
+      \ { expire: False }\n                    growpart:\n                      mode: auto\n         \
+      \             devices: ['/']\n                      ignore_growroot_disabled: false\n          \
+      \          resize_rootfs: true\n                    bootcmd:\n                      - mkdir -p /etc/systemd/resolved.conf.d\n\
+      \                      - printf \"[Resolve]\\nDNS=8.8.8.8 1.1.1.1\\n\" > /etc/systemd/resolved.conf.d/dns_servers.conf\n\
+      \                      - systemctl restart systemd-resolved\n                    packages:\n   \
+      \                   - qemu-guest-agent\n                    runcmd:\n                      - systemctl\
+      \ enable --now qemu-guest-agent\n# Join GB200 workers (BareMetalNode path); v1.0.x: join_cluster_settings\
+      \ is a sibling of host_provisioning in the settings payload, string script fields, no node_labels.\n\
+      join_cluster_settings:\n  GPU:\n    node_pool_id: ll-secondary-gpu # free label: names baremetalnode-configmap-<id>\
+      \ + the BareMetalNode nodePoolRef (not a carbide pool UUID)\n    join_cluster_secret:\n      namespace:\
+      \ dsx-ll-tenant-0\n      name: tenant-admin-kubeconfig\n      key: admin.conf\n    install_setup_script:\
+      \ \"\" # empty: node-prep is done by the host OS profile cloud-init (NKE bundles + OVS)\n    pre_join_setup_script:\
+      \ |\n      #!/usr/bin/env bash\n      set -euo pipefail\n      # Wait for cloud-init node-prep (incl.\
+      \ kernel-downgrade reboot) before kubeadm join.\n      FLAG=\"/var/lib/nke/.reboot-complete\"\n\
+      \      while [ ! -e \"$FLAG\" ]; do echo \"bmn-wait: waiting for $FLAG\"; sleep 10; done\n     \
+      \ echo \"bmn-wait: host ready\"\n    post_join_setup_script: \"\"\n"

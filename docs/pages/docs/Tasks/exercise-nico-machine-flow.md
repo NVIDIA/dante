@@ -16,8 +16,8 @@ Machine lifecycle. The task:
    per-MAC credentials through Forge's API, and immediately revokes the
    certificate.
 2. Polls until exactly one configured NICo Site is visible.
-3. Creates or reuses `M-N` exact Expected Machines using the VM topology's BMC
-   MAC addresses, chassis serials, and fallback DPU serials.
+3. Creates, reuses, or updates `M-N` exact Expected Machines using the VM
+   topology's BMC MAC addresses, chassis serials, and fallback DPU serials.
 4. Issues another short-lived client certificate and enables Site Explorer
    Machine creation through Forge's `SetDynamicConfig` API, then immediately
    revokes it.
@@ -49,12 +49,22 @@ exact prior Vault state. If `N == M`, there are no groups to onboard through
 the full flow; the task skips REST and VM work but still restores live Site
 Explorer Machine creation through Forge for downstream simulator tasks.
 
-Set `register_only: true` to stop after step 5. This mode creates or reuses the
-Expected Machines and proves that Core linked every selected predicted host,
+Set `register_only: true` to stop after step 5. This mode creates, reuses, or
+updates the Expected Machines and proves that Core linked every selected
+predicted host,
 without rearming DPUs, waiting for REST association, or submitting power and
 validation mutations. It is the
 fast registration half of an isolated
 `exercise-nico-machine-flow`/`deregister-nico-machines` reliability loop.
+
+Set `dpf_enabled: true` with `register_only: true` to enroll Expected Machines
+with NICo REST's `isDpfEnabled: true`. The default sends `false` explicitly.
+Reuse requires the existing record's DPF mode to match; a mismatch fails
+without updating or recreating that record. DPF currently requires
+`register_only` because the full flow still owns PXE DPU provisioning.
+Configure Core for DPF separately (for generated lab values, use
+`prepare-nico-lab-config.dpf_enabled: true`) and install the DPF stack before
+starting enrollment.
 
 All waiting is inside this task. Package clients perform single observations
 or mutations and do not sleep. The task requires one outer execution and one
@@ -93,6 +103,7 @@ the standalone deregistration task can set
 | `dpu_agent_image` | string | Embedded VM default | No | DPU agent image used while recreating blank DPU guests. |
 | `dhcp_server_image` | string | Embedded VM default | No | DHCP server image used while recreating blank DPU guests. |
 | `register_only` | boolean | `false` | No | Stop after direct Core Expected Machine linkage without DPU rearming, REST association, power, or validation. |
+| `dpf_enabled` | boolean | `false` | No | Enroll Expected Machines with DPF provisioning enabled; requires `register_only: true`. |
 | `poll_interval_seconds` | integer | `5` | No | Delay between task-owned observations. |
 | `discovery_timeout_seconds` | integer | `900` | No | Site visibility, direct Core linkage, REST Expected Machine association, and initial Machine readiness deadline. |
 | `dpu_enrollment_timeout_seconds` | integer | `1200` | No | DPU PXE enrollment deadline. |
@@ -127,7 +138,8 @@ become visible to this task.
 
 ## Output
 
-The result is secret-free. It records the Site, Expected Machine ownership,
-Core Machine candidate IDs, confirmed associations, DPU machine IDs, ordered
-polling transitions, every API/VM assertion, concrete before/after host boot
-IDs, and the asynchronous validation terminal state.
+The result is secret-free. It records the Site, Expected Machine ownership and
+`reconciliation_action` (`created`, `unchanged`, `patched`, or
+`conflict-recovered`), Core Machine candidate IDs, confirmed associations, DPU
+machine IDs, ordered polling transitions, every API/VM assertion, concrete
+before/after host boot IDs, and the asynchronous validation terminal state.

@@ -1,0 +1,7 @@
+apiVersion: v2
+name: event-bus-resources
+description: Event Bus resources
+type: application
+## Version here is meaningless
+version: 0.1.0
+appVersion: "1.0.0"

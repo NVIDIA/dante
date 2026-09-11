@@ -1,0 +1,46 @@
+# Overrides for the `eventsMonitor` service (CSC tier, a DaemonSet --
+# chart default workloadType, fine on this single-node lab, just one pod).
+# Real config: reference/ytl-dev1-launchLayer-MERGED.yaml,
+# `eventsMonitor:` block. v1.1.34 confirmed intact (docker export shows
+# /app/events-monitor-service; image ENTRYPOINT/CMD is
+# [/app/events-monitor-service] [server], no container.command override
+# needed).
+eventsMonitor:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-events-monitor
+  envoy:
+    enabled: false
+  vault:
+    enabled: true
+    agentInitFirst: true
+    annotations:
+      vault.hashicorp.com/tls-skip-verify: "true"
+    secrets:
+      ssaCreds: kv/components/nico/inventory-serviceauth
+      config-secrets.yaml: kv/components/nico/inventory-serviceauth
+    template:
+      filename: config-secrets.yaml
+      # First use of oauthSingle (flat, single static credential) instead
+      # of oauthDistributed (targets map) anywhere in this lab. Confirmed
+      # by adversarial review this is purely an application-config-format
+      # difference, not a chart-rendering one -- the Vault Agent template
+      # content is injected verbatim regardless of which shape the app
+      # expects, same as every other service. Matches real prod's own
+      # exact shape (MERGED.yaml lines 1284-1298), just with the real
+      # dynamic-creds Vault path substituted for this lab's static
+      # nico-realm credential.
+      content: |
+        nv-serviceauth:
+          enabled: true
+          method: oauthSingle
+          oauthsingle:
+            issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+            {{ with secret "kv/components/nico/inventory-serviceauth" }}
+            clientid: "{{ .Data.data.client_id }}"
+            clientsecret: "{{ .Data.data.client_secret }}"
+            {{ end }}
+            scopes: ["profile"]
+  serviceConfig:
+    service:
+      metering_url: http://events:8080

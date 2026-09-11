@@ -1,0 +1,16 @@
+# Mirrors dsx-sbom/components/envoy-gateway/values.yaml (the org's canonical
+# Envoy Gateway values), pulled from a public OCI chart (docker.io), not a
+# private NGC registry -- no pull credentials needed for this one.
+config:
+  envoyGateway:
+    gateway:
+      controllerName: gateway.envoyproxy.io/gatewayclass-controller
+    provider:
+      type: Kubernetes
+    logging:
+      level:
+        default: info
+
+deployment:
+  # Org's canonical value is 2 (HA); 1 is enough for our single-node lab.
+  replicas: 1

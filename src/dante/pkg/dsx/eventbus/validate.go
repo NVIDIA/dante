@@ -1,0 +1,135 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package eventbus
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+)
+
+// Validate runs the full event-bus post-deploy check suite (pod readiness,
+// JetStream stream health, Gateway route attachment, CSC<->DH leafnode
+// federation, an OAuth2 auth + pub/sub round trip, NICo<->event-bus wiring,
+// and mTLS enforcement on the MQTT listener) and returns a real error --
+// not just a logged warning -- if any check fails. Ported from
+// dsx-exchange's scripts/06-validate-event-bus.sh, which was itself
+// designed to double as a task's own success gate. Non-destructive: creates
+// and deletes its own throwaway test pod only.
+//
+// secretsDir must match whatever ConfigureKeycloakRealm was run with (the
+// OAuth2 check reads launchlayer.secret from it); pass "" to use
+// DefaultKeycloakSecretsDir.
+func Validate(client nico.Client, secretsDir string) error {
+	if strings.TrimSpace(secretsDir) == "" {
+		secretsDir = DefaultKeycloakSecretsDir
+	}
+	output, err := client.RunScriptCapture(validateEventBusScript, map[string]string{
+		"DANTE_EVENT_BUS_KEYCLOAK_SECRETS_DIR": secretsDir,
+	})
+	if err != nil {
+		return fmt.Errorf("event-bus validation failed:\n%s\n%w", output, err)
+	}
+	return nil
+}
+
+const validateEventBusScript = `
+export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
+SECRETS_DIR="${DANTE_EVENT_BUS_KEYCLOAK_SECRETS_DIR}"
+KC="microk8s kubectl"
+FAILURES=0
+
+check() {
+  local desc="$1"; shift
+  if "$@" >/tmp/validate-event-bus.out 2>&1; then
+    echo "PASS: $desc"
+  else
+    echo "FAIL: $desc"
+    sed 's/^/    /' /tmp/validate-event-bus.out
+    FAILURES=$((FAILURES + 1))
+  fi
+}
+
+echo "== pod readiness =="
+# Exclude Completed pods (one-shot Jobs like the *-nats-streams stream
+# creators) -- a finished Job pod correctly reports 0 ready containers
+# forever, that's success, not a readiness failure. The upstream script
+# this was ported from didn't account for this and would perma-fail once
+# any such Job existed in the namespace.
+for ns in event-bus-csc event-bus-dh; do
+  check "$ns: all pods Ready" bash -c "
+    [ -z \"\$($KC -n $ns get pods --no-headers | awk '\$3 != \"Completed\" {print \$2}' | grep -v -E '^([0-9]+)/\1\$')\" ]
+  "
+done
+
+echo "== JetStream streams =="
+for ns in event-bus-csc event-bus-dh; do
+  check "$ns: all JetStream streams Ready" bash -c "
+    [ -z \"\$($KC -n $ns get streams.jetstream.nats.io -o jsonpath='{range .items[*]}{.status.conditions[?(@.type==\"Ready\")].status}{\"\n\"}{end}' | grep -v True)\" ] && \
+    [ -n \"\$($KC -n $ns get streams.jetstream.nats.io --no-headers | head -1)\" ]
+  "
+done
+
+echo "== Gateway routes attached =="
+for ns in event-bus-csc event-bus-dh; do
+  check "$ns: all Gateway listeners have attachedRoutes > 0" bash -c "
+    [ -z \"\$($KC get gateway -n $ns event-bus-gateway -o jsonpath='{range .status.listeners[*]}{.attachedRoutes}{\"\n\"}{end}' | grep -x 0)\" ]
+  "
+done
+
+echo "== CSC<->DH leafnode federation =="
+check "CSC sees leaf connections from DH" bash -c "
+  n=\$($KC -n event-bus-csc exec nats-0 -c nats -- wget -qO- http://localhost:8222/leafz | \
+    python3 -c 'import json,sys; print(json.load(sys.stdin)[\"leafnodes\"])')
+  [ \"\$n\" -gt 0 ]
+"
+
+echo "== OAuth2 (Keycloak) auth + pub/sub round trip =="
+check "launchlayer client-credentials token authenticates and round-trips a message" bash -c "
+  SECRET=\$(cat ${SECRETS_DIR}/launchlayer.secret)
+  TOKEN=\$(curl -sf -X POST 'http://10.152.183.44:8082/realms/event-bus/protocol/openid-connect/token' \
+    -d grant_type=client_credentials -d client_id=launchlayer -d client_secret=\"\$SECRET\" \
+    | sed -n 's/.*\"access_token\":\"\([^\"]*\).*/\1/p')
+  [ -n \"\$TOKEN\" ] || exit 1
+  $KC -n event-bus-csc run natsvalidate --rm -i --restart=Never --image=natsio/nats-box:0.14.5 --command -- \
+    nats --server nats://nats.event-bus-csc.svc.cluster.local:4222 --user=\"\$TOKEN\" pub validate.smoke ok \
+    2>&1 | grep -q 'Published'
+"
+
+echo "== NICo (nico-api) <-> event-bus wiring =="
+check "nico-api successfully authenticates to event-bus as carbide-event-bus" bash -c "
+  $KC -n event-bus-csc logs -l app.kubernetes.io/name=auth-callout --tail=5000 | \
+    grep -q '\"azp\":\"carbide-event-bus\"'
+"
+
+echo "== mTLS client cert auth (MQTT listener, nats-mtls) =="
+check "server rejects connection without a client cert" bash -c "
+  CIP=\$($KC -n event-bus-csc get svc nats-mtls -o jsonpath='{.spec.clusterIP}')
+  CRT=\$(mktemp -d)
+  $KC -n event-bus-csc get secret event-bus-mtls-certificate-generic-client -o jsonpath='{.data.ca\.crt}' | base64 -d > \$CRT/ca.crt
+  out=\$(echo | timeout 5 openssl s_client -connect \$CIP:1883 -CAfile \$CRT/ca.crt 2>&1)
+  rm -rf \$CRT
+  echo \"\$out\" | grep -q 'certificate required'
+"
+check "server accepts connection with a valid client cert" bash -c "
+  CIP=\$($KC -n event-bus-csc get svc nats-mtls -o jsonpath='{.spec.clusterIP}')
+  CRT=\$(mktemp -d)
+  $KC -n event-bus-csc get secret event-bus-mtls-certificate-generic-client -o jsonpath='{.data.tls\.crt}' | base64 -d > \$CRT/tls.crt
+  $KC -n event-bus-csc get secret event-bus-mtls-certificate-generic-client -o jsonpath='{.data.tls\.key}' | base64 -d > \$CRT/tls.key
+  $KC -n event-bus-csc get secret event-bus-mtls-certificate-generic-client -o jsonpath='{.data.ca\.crt}' | base64 -d > \$CRT/ca.crt
+  out=\$(echo | timeout 5 openssl s_client -connect \$CIP:1883 -cert \$CRT/tls.crt -key \$CRT/tls.key -CAfile \$CRT/ca.crt 2>&1)
+  rm -rf \$CRT
+  echo \"\$out\" | grep -q 'Verify return code: 0'
+"
+
+echo
+if [ "$FAILURES" -eq 0 ]; then
+  echo "All checks passed."
+  exit 0
+else
+  echo "$FAILURES check(s) failed."
+  exit 1
+fi
+`
