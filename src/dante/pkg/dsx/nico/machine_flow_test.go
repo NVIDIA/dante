@@ -5,12 +5,83 @@ package nico
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	"gotest.tools/v3/assert"
 )
+
+func TestExpectedMachineDPFMode(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		for _, existingMode := range []string{"new", "new-mismatched", "matching", "different"} {
+			t.Run(fmt.Sprintf("enabled=%t/%s", enabled, existingMode), func(t *testing.T) {
+				spec := expectedMachineTestSpec("site-1")
+				spec.IsDPFEnabled = enabled
+				existing := expectedMachineFromSpec("expected-1", "", spec)
+				if existingMode == "new-mismatched" || existingMode == "different" {
+					existing.DPFEnabled = !enabled
+				}
+				posts := 0
+				patches := 0
+				handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch {
+					case r.URL.Path == "/token":
+						writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"access_token": "test-token"})
+					case strings.HasSuffix(r.URL.Path, "/expected-machine") && r.Method == http.MethodGet:
+						machines := []ExpectedMachine{}
+						if existingMode != "new" && existingMode != "new-mismatched" {
+							machines = append(machines, existing)
+						}
+						writeLifecycleJSON(t, w, http.StatusOK, machines)
+					case strings.HasSuffix(r.URL.Path, "/expected-machine") && r.Method == http.MethodPost:
+						posts++
+						var body map[string]any
+						assert.NilError(t, json.NewDecoder(r.Body).Decode(&body))
+						value, ok := body["isDpfEnabled"].(bool)
+						assert.Assert(t, ok, "isDpfEnabled must be an explicit boolean, including false")
+						assert.Equal(t, value, enabled)
+						writeLifecycleJSON(t, w, http.StatusCreated, existing)
+					case strings.HasSuffix(r.URL.Path, "/expected-machine/expected-1") && r.Method == http.MethodPatch:
+						patches++
+						var body map[string]any
+						assert.NilError(t, json.NewDecoder(r.Body).Decode(&body))
+						value, ok := body["isDpfEnabled"].(bool)
+						assert.Assert(t, ok, "DPF reconciliation must patch isDpfEnabled")
+						existing.DPFEnabled = value
+						writeLifecycleJSON(t, w, http.StatusOK, existing)
+					case strings.HasSuffix(r.URL.Path, "/expected-machine/expected-1") && r.Method == http.MethodGet:
+						writeLifecycleJSON(t, w, http.StatusOK, existing)
+					default:
+						writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "provider-1", "clientId": "dante"})
+					}
+				})
+				session, _, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).OpenMachineFlow(context.Background(), validMachineFlowRequest([]byte(dryRunOpenAPIContract)))
+				assert.NilError(t, err)
+				machine, created, _, err := session.EnsureExpectedMachine(context.Background(), spec)
+				if existingMode == "new-mismatched" {
+					assert.ErrorContains(t, err, "does not match desired fields: isDpfEnabled")
+					assert.Equal(t, posts, 1)
+					return
+				}
+				assert.NilError(t, err)
+				assert.Equal(t, machine.DPFEnabled, enabled)
+				assert.Equal(t, created, existingMode == "new")
+				assert.Equal(t, posts, map[bool]int{true: 1, false: 0}[created])
+				assert.Equal(t, patches, map[bool]int{true: 1, false: 0}[existingMode == "different"])
+			})
+		}
+		t.Run(fmt.Sprintf("dry-run/enabled=%t", enabled), func(t *testing.T) {
+			spec := expectedMachineTestSpec("site-1")
+			spec.IsDPFEnabled = enabled
+			machine, _, _, err := (&MachineFlowSession{dryRun: true}).EnsureExpectedMachine(context.Background(), spec)
+			assert.NilError(t, err)
+			assert.Equal(t, machine.DPFEnabled, enabled)
+		})
+	}
+}
 
 func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
 	seen := map[string]int{}

@@ -61,6 +61,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice(TaskName + " skipped")
 		return r, nil
 	}
+	if t.conf.DPFEnabled != nil && *t.conf.DPFEnabled && (t.conf.RegisterOnly == nil || !*t.conf.RegisterOnly) {
+		return r, fmt.Errorf("%s dpf_enabled requires register_only: DPF provisioning is not yet supported by the PXE machine flow", TaskName)
+	}
 	resolved, err := t.resolveInputs(r)
 	if err != nil {
 		return t.finish(r, newResult(resolved), err)
@@ -490,7 +493,8 @@ func (t Task) pollExpectedMachineCoreLinksWithClient(ctx context.Context, interv
 
 func expectedMachineSpec(conf types.Config, siteID string, host nico_vm.ManagedHostTopology) nico.ExpectedMachineSpec {
 	return nico.ExpectedMachineSpec{
-		Name: host.HostName, SiteID: siteID, BMCMACAddress: host.BMCMACAddress,
+		IsDPFEnabled: conf.DPFEnabled != nil && *conf.DPFEnabled,
+		Name:         host.HostName, SiteID: siteID, BMCMACAddress: host.BMCMACAddress,
 		DefaultBMCUsername: conf.DefaultBMCUsername, DefaultBMCPassword: conf.DefaultBMCPassword,
 		ChassisSerialNumber: host.ChassisSerial, FallbackDPUSerialNumbers: []string{host.DPUSerial},
 		Description: "DANTE VM-backed NICo managed host",

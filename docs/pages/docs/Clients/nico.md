@@ -82,6 +82,11 @@ Serial numbers remain desired mutable fields and are not alternate lookup keys.
 Credentials are write-only: `CreateCredentials` are sent only to POST, while
 `RotateCredentials` must be explicitly set before a PATCH includes them.
 
+Expected Machine requests send an explicit `isDpfEnabled` boolean, including
+`false`. Existing records are reconciled to the requested DPF mode and read
+back after a write. Dry-run Expected Machine results preserve that mode without
+sending requests.
+
 ## Configuration
 
 The NICo client uses existing workflow configuration rather than adding a new top-level client block.

@@ -345,6 +345,9 @@ func renderRegistryValidationScript(base string, images []string, tag string) st
 }
 
 func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
+	if err := normalizeDPFBuild(&req); err != nil {
+		return BuildImagesResult{}, err
+	}
 	if req.Target != "images" && req.Target != "images-all" && req.Target != "images-arm64" {
 		return BuildImagesResult{}, fmt.Errorf("NICo build target must be images, images-all, or images-arm64")
 	}
@@ -369,6 +372,7 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	}
 	req.Registry = registry
 	req.Tag = tag
+	req.BuilderName = builderName
 	registryEndpoint := strings.Split(registry, "/")[0]
 	timeout := req.Timeout
 	if timeout <= 0 {
@@ -397,9 +401,17 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	if req.IncludeMachineATron {
 		images = append(images, "machine-a-tron")
 	}
+	var charts []string
+	if req.DPFEnabled {
+		images = append(images, dpfServiceImages...)
+		for _, chart := range dpfServiceCharts {
+			charts = append(charts, "oci://"+registry+"/"+chart+":"+strings.ReplaceAll(req.DPFChartVersion, "+", "_"))
+		}
+	}
 	return BuildImagesResult{
 		SourcePath: root, Registry: registry, Tag: tag, Target: req.Target,
 		Architecture: architecture, Images: images,
+		DPFEnabled: req.DPFEnabled, DPFCharts: charts,
 	}, nil
 }
 
@@ -411,6 +423,11 @@ func renderBuildImagesScript(req BuildImagesRequest, root, builderName, registry
 func renderBuildImagesCommands(req BuildImagesRequest, root, builderName, registryEndpoint, architecture string, makeArgs []string) string {
 	machineATronPreflight := ""
 	machineATronBuild := ""
+	dpfPreflight, dpfBuild := "", ""
+	if req.DPFEnabled {
+		dpfPreflight = renderDPFBuildPreflight()
+		dpfBuild = renderDPFBuildCommands(req, architecture)
+	}
 	architecturePreflight := ""
 	if req.Target == "images-arm64" {
 		architecturePreflight = `for selector in NICO_ARCHES DPU_ARCHES; do
@@ -439,6 +456,7 @@ trap 'rm -f "${builder_config}" "${preflight_log}"' EXIT
 [ -f "${root}/Makefile" ] || { echo "NICo Makefile not found under ${root}" >&2; exit 1; }
 %s
 %s
+%s
 if %s; then
   printf '[registry."%%s"]\n  http = true\n  insecure = true\n' "${registry_endpoint}" >"${builder_config}"
 fi
@@ -448,9 +466,10 @@ fi
 export BUILDX_BUILDER="${builder_name}"
 cd "${root}"
 make %s
-%s`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), architecturePreflight, machineATronPreflight,
+%s
+%s`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), dpfPreflight, architecturePreflight, machineATronPreflight,
 		shellBool(req.RegistryInsecure), configureBuildkitDNSScript, reconcileBuildxBuilderScript,
-		validateBuildkitDNSScript, shellJoin(makeArgs), machineATronBuild)
+		validateBuildkitDNSScript, shellJoin(makeArgs), machineATronBuild, dpfBuild)
 }
 
 func buildImagesArchitecture(target, detected string) (string, error) {
