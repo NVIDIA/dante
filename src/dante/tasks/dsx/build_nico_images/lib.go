@@ -40,6 +40,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		Target: t.conf.Target, BuilderName: t.conf.BuilderName,
 		RegistryInsecure:    t.conf.RegistryInsecure == nil || *t.conf.RegistryInsecure,
 		IncludeMachineATron: t.conf.IncludeMachineATron == nil || *t.conf.IncludeMachineATron,
+		DPFEnabled:          t.conf.DPFEnabled != nil && *t.conf.DPFEnabled,
+		DPFChartVersion:     t.conf.DPFChartVersion,
+		DPFBuildVersion:     t.conf.DPFBuildVersion,
 		Timeout:             t.conf.TimeoutSeconds,
 	})
 	if err != nil {
@@ -48,6 +51,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	r.BuildNicoImages = &types.Result{
 		SourcePath: result.SourcePath, Registry: result.Registry, Tag: result.Tag, Target: result.Target,
 		Architecture: result.Architecture, Images: result.Images,
+		DPFEnabled: result.DPFEnabled, DPFCharts: result.DPFCharts,
 	}
 	return r, nil
 }

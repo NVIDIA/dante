@@ -24,6 +24,7 @@ type Config struct {
 	DPUAgentImage               string `yaml:"dpu_agent_image" helptext:"DPU agent image used when a blank DPU guest must be recreated"`
 	DHCPServerImage             string `yaml:"dhcp_server_image" helptext:"DHCP server image used when a blank DPU guest must be recreated"`
 	RegisterOnly                *bool  `yaml:"register_only" default:"false" helptext:"Stop after Expected Machine creation or reuse and direct Core linkage without DPU rearming, REST association, power, or validation"`
+	DPFEnabled                  *bool  `yaml:"dpf_enabled" default:"false" helptext:"Register Expected Machines with DPF provisioning enabled; currently requires register_only"`
 	PollIntervalSeconds         int    `yaml:"poll_interval_seconds" default:"5" helptext:"Seconds between task-owned NICo and VM observations"`
 	DiscoveryTimeoutSeconds     int    `yaml:"discovery_timeout_seconds" default:"900" helptext:"Maximum seconds to wait for Site visibility, direct Core linkage, REST Expected Machine association, and host readiness"`
 	DPUEnrollmentTimeoutSeconds int    `yaml:"dpu_enrollment_timeout_seconds" default:"1200" helptext:"Maximum seconds to wait for all PXE-installed DPU agents to enroll"`
@@ -46,6 +47,9 @@ type ExpectedMachineResult struct {
 	ChassisSerial          string `yaml:"chassis_serial" json:"chassis_serial"`
 	DPUSerial              string `yaml:"dpu_serial" json:"dpu_serial"`
 	Created                bool   `yaml:"created" json:"created"`
+	// ReconciliationAction says whether the Expected Machine was created,
+	// unchanged, patched, or recovered.
+	ReconciliationAction string `yaml:"reconciliation_action" json:"reconciliation_action"`
 }
 
 // PowerResult records both the NICo and concrete VM sides of a power action.

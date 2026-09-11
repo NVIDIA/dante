@@ -13,6 +13,25 @@ import (
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites/types"
 )
 
+func prerequisitesEnvironment(config types.Config) map[string]string {
+	environment := make(map[string]string, len(config.Environment)+3)
+	for key, value := range config.Environment {
+		environment[key] = value
+	}
+	if config.DPFEnabled != nil && *config.DPFEnabled {
+		environment["NICO_SKIP_DPF"] = "false"
+		if config.DPUInterface != "" {
+			environment["NICO_DPF_DPU_INTERFACE"] = config.DPUInterface
+		}
+		if config.DPUClusterVIP != "" {
+			environment["NICO_DPF_DPU_CLUSTER_VIP"] = config.DPUClusterVIP
+		}
+	} else {
+		environment["NICO_SKIP_DPF"] = "true"
+	}
+	return environment
+}
+
 const (
 	TaskName    = "deploy-nico-prerequisites"
 	Description = "Deploys or reuses the ordered storage, PostgreSQL, MetalLB, PKI, Vault, and External Secrets prerequisites for NICo"
@@ -50,7 +69,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		defer closeSSH()
 		_, err = nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).DeployPrerequisites(nico.PrerequisitesRequest{
 			SourcePath:  sourcePath,
-			Environment: t.conf.Environment,
+			Environment: prerequisitesEnvironment(t.conf),
 			ExtraArgs:   t.conf.ExtraArgs,
 		})
 		if err != nil {

@@ -1,0 +1,54 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: event-bus-gateway
+spec:
+  gatewayClassName: eg
+  listeners:
+    - name: mqtt
+      protocol: TLS
+      port: 1883
+      allowedRoutes:
+        namespaces:
+          from: All
+      tls:
+        mode: Terminate
+        certificateRefs:
+        - kind: Secret
+          name: nats-mtls-server-tls
+    - name: nats-client
+      protocol: TLS
+      port: 4222
+      allowedRoutes:
+        namespaces:
+          from: All
+      tls:
+        mode: Terminate
+        certificateRefs:
+        - kind: Secret
+          name: nats-mtls-server-tls
+    - name: nats-leafnode
+      protocol: TLS
+      port: 7422
+      allowedRoutes:
+        namespaces:
+          from: All
+      tls:
+        mode: Terminate
+        certificateRefs:
+        - kind: Secret
+          name: nats-mtls-server-tls
+    - name: mqtt-mtls
+      protocol: TLS
+      port: 8883
+      allowedRoutes:
+        namespaces:
+          from: All
+      tls:
+        # TLS Termination happens in the application instead because we need to verify the client certificate
+        mode: Passthrough
+  infrastructure:
+    parametersRef:
+      group: gateway.envoyproxy.io
+      kind: EnvoyProxy
+      name: event-bus-proxy-config

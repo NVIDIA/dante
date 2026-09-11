@@ -1,0 +1,102 @@
+# CSC tier. Layered by helmfile as: base values.yaml -> values-csc.yaml
+# (upstream, from the chart's own defaults, both pulled at install time) ->
+# this file, mirroring how app-event-bus.yaml layers valueFiles + valuesObject.
+#
+# We do NOT reuse the base values.yaml's existing "launchlayer"/"bms"/etc.
+# oauth2 entries (they match on `subject: nvssa-prd-...`, real SSA client
+# IDs we can't produce tokens for). Instead we ADD new entries keyed
+# differently ("launchlayer-lab" etc.) matching via `azp` against our
+# Keycloak substitute, each still granting the SAME target `account` the
+# real entry would (LaunchLayer, CSC) so nothing downstream needs to know
+# the difference. The real nvssa-prd-* entries stay in place, inert.
+global:
+  eventBus:
+    cpcIds: ["1"]
+    # Base upstream-event-bus-values.yaml hardcodes gatewayNamespace: "event-bus"
+    # for all 4 routes -- real sites run one shared Gateway per site in that
+    # namespace. Our single-cluster collapse gives CSC and DH each their own
+    # Gateway in their own tier namespace instead, so every route's parentRef
+    # must point there or the TCPRoute/TLSRoute never attaches (Gateway shows
+    # attachedRoutes: 0, connections silently time out at the LB).
+    gateway:
+      routes:
+        mqtt:
+          gatewayNamespace: event-bus-csc
+        natsClient:
+          gatewayNamespace: event-bus-csc
+        natsLeafnode:
+          gatewayNamespace: event-bus-csc
+        mqttMtls:
+          gatewayNamespace: event-bus-csc
+    auth:
+      permissions:
+        oauth2:
+          launchlayer-lab:
+            azp: "launchlayer"
+            account: "LaunchLayer"
+            permissions:
+              pub:
+                allow: [">"]
+              sub:
+                allow: [">"]
+          csc-admin-lab:
+            azp: "csc-admin-test"
+            account: "CSC"
+            permissions:
+              pub:
+                allow: ["test.>", "perf.>"]
+              sub:
+                allow: ["test.>", "perf.>"]
+          carbide-event-bus-lab:
+            # NICo (nico-api)'s own publisher identity. Permissions copied
+            # from the real base "carbide-event-bus" entry above (subject-
+            # keyed, unreachable for us) rather than invented -- same grant,
+            # just matched via azp against our Keycloak client instead.
+            azp: "carbide-event-bus"
+            account: "CSC"
+            permissions:
+              pub:
+                allow: ["BMS.v1.NICO.>", "NICO.v1.>"]
+              sub:
+                allow: ["BMS.v1.PUB.Metadata.>"]
+        mtls:
+          mqtt-client:
+            identity: "CN=event-bus-csc.local"
+            account: "CSC"
+          bms-client:
+            identity: "CN=client-bms-event-bus-csc.local"
+            account: "CSC"
+            permissions:
+              pub:
+                allow: ["BMS.v1.>"]
+              sub:
+                allow: ["BMS.v1.>", "BMS.v1"]
+          phaidra-client:
+            identity: "CN=client-phaidra-event-bus-csc.local"
+            account: "CSC"
+            permissions:
+              pub:
+                allow: ["BMS.v1.>"]
+              sub:
+                allow: ["BMS.v1.>", "BMS.v1"]
+
+auth-callout:
+  # Chart's own default (registry.example.com/dsx-exchange/auth-callout) is a
+  # placeholder -- its README says the image must be built from source and
+  # pushed to your own registry, and that source isn't checked out anywhere
+  # in this workspace. Reused the real image ytl-dev1 actually runs (read
+  # live off its cluster via kubectl, not from any tracked config -- the
+  # site's values.yaml never overrides this, so it must be set out-of-repo
+  # by their CD pipeline), same NGC private org we already have creds for.
+  image:
+    repository: nvcr.io/0837451325059433/components-dev/auth-callout
+    tag: "2.9.0"
+  imagePullSecrets:
+    - name: ngc-dsx-registry-creds
+  serviceConfig:
+    jwks:
+      url: "http://10.152.183.44:8082/realms/event-bus/protocol/openid-connect/certs"
+      issuer: "http://10.152.183.44:8082/realms/event-bus"
+      audience: "account"
+      signing-algorithms:
+        - RS256

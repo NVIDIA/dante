@@ -46,8 +46,8 @@ func IsRetryableMachineFlowReadError(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.Retryable
 }
 
-// OpenMachineFlow validates the deployed mutation contract and authenticates
-// a session used by the task's individual machine-flow operations.
+// OpenMachineFlow validates the deployed baseline machine-flow contract and
+// authenticates a session used by the task's individual machine-flow operations.
 func (c *LifecycleHTTPClient) OpenMachineFlow(ctx context.Context, request MachineFlowRequest) (*MachineFlowSession, []LifecycleOperationResult, error) {
 	req := LifecycleRequest{
 		BaseURL: request.BaseURL, TokenURL: request.TokenURL, ClientID: request.ClientID,
@@ -154,60 +154,51 @@ func (s *MachineFlowSession) ListExpectedMachines(ctx context.Context, siteID st
 	return result, operation, err
 }
 
-// EnsureExpectedMachine reuses an exact identity match or creates it once.
+// EnsureExpectedMachine preserves the machine-flow API while delegating to the
+// generic Expected Resource reconciler. Existing callers receive the same
+// created flag, while changed returned fields are now patched and verified.
 func (s *MachineFlowSession) EnsureExpectedMachine(ctx context.Context, spec ExpectedMachineSpec) (ExpectedMachine, bool, []LifecycleOperationResult, error) {
 	if err := normalizeExpectedMachineSpec(&spec); err != nil {
 		return ExpectedMachine{}, false, nil, err
 	}
-	if s.dryRun {
-		id := "dry-run-expected-" + strings.TrimPrefix(spec.Name, "nico-local-host-")
-		machine := expectedMachineFromSpec(id, "dry-run-machine-"+strings.TrimPrefix(spec.Name, "nico-local-host-"), spec)
-		return machine, true, []LifecycleOperationResult{
-			dryRunMachineFlowOperation("list-expected-machines", http.MethodGet, "/v2/org/{org}/nico/expected-machine?siteId={siteId}&pageSize=100", "expected-machine", ""),
-			dryRunMachineFlowOperation("create-expected-machine", http.MethodPost, "/v2/org/{org}/nico/expected-machine", "expected-machine", id),
-		}, nil
+	desired := map[string]any{
+		"name":                     spec.Name,
+		"chassisSerialNumber":      spec.ChassisSerialNumber,
+		"fallbackDPUSerialNumbers": spec.FallbackDPUSerialNumbers,
+		"isDpfEnabled":             spec.IsDPFEnabled,
 	}
-	requestPath := "/expected-machine?siteId=" + url.QueryEscape(spec.SiteID) + "&pageSize=100"
-	var existing []ExpectedMachine
-	listOp, err := s.doJSON(ctx, "list-expected-machines", http.MethodGet, requestPath, "/v2/org/{org}/nico/expected-machine?siteId={siteId}&pageSize=100", nil, []int{http.StatusOK}, &existing)
-	operations := []LifecycleOperationResult{listOp}
+	if spec.Description != "" {
+		desired["description"] = spec.Description
+	}
+	if spec.HostLifecycleProfile != nil {
+		desired["hostLifecycleProfile"] = spec.HostLifecycleProfile
+	}
+	if spec.Labels != nil {
+		desired["labels"] = spec.Labels
+	}
+	result, operations, err := s.ReconcileExpectedResource(ctx, ExpectedResourceSpec{
+		Kind:          ExpectedMachineResource,
+		SiteID:        spec.SiteID,
+		ManagementMAC: spec.BMCMACAddress,
+		Desired:       desired,
+		CreateCredentials: &ExpectedResourceCredentials{
+			DefaultBMCUsername: spec.DefaultBMCUsername,
+			DefaultBMCPassword: spec.DefaultBMCPassword,
+		},
+	})
 	if err != nil {
 		return ExpectedMachine{}, false, operations, err
 	}
-	matches := make([]ExpectedMachine, 0, 1)
-	for _, candidate := range existing {
-		if strings.EqualFold(candidate.BMCMACAddress, spec.BMCMACAddress) || candidate.ChassisSerialNumber == spec.ChassisSerialNumber || candidate.Name == spec.Name {
-			matches = append(matches, candidate)
-		}
-	}
-	if len(matches) > 1 {
-		err := fmt.Errorf("Expected Machine %q identity matched %d existing records", spec.Name, len(matches))
-		operations[len(operations)-1].Passed, operations[len(operations)-1].Message = false, err.Error()
-		return ExpectedMachine{}, false, operations, err
-	}
-	if len(matches) == 1 {
-		if err := validateExpectedMachineIdentity(matches[0], spec); err != nil {
-			operations[len(operations)-1].Passed, operations[len(operations)-1].Message = false, err.Error()
-			return ExpectedMachine{}, false, operations, err
-		}
-		operations[len(operations)-1].ResourceType = "expected-machine"
-		operations[len(operations)-1].ResourceID = matches[0].ID
-		operations[len(operations)-1].ActualTerminal = "Exact existing identity reused"
-		return matches[0], false, operations, nil
-	}
-	var created ExpectedMachine
-	createOp, err := s.doJSON(ctx, "create-expected-machine", http.MethodPost, "/expected-machine", "/v2/org/{org}/nico/expected-machine", spec, []int{http.StatusCreated}, &created)
-	operations = append(operations, createOp)
+	encoded, err := json.Marshal(result.Resource)
 	if err != nil {
-		return ExpectedMachine{}, false, operations, err
+		return ExpectedMachine{}, false, operations, fmt.Errorf("encode reconciled Expected Machine: %w", err)
 	}
-	if strings.TrimSpace(created.ID) == "" {
-		err := fmt.Errorf("create Expected Machine %q returned an empty id", spec.Name)
-		operations[len(operations)-1].Passed, operations[len(operations)-1].Message = false, err.Error()
-		return ExpectedMachine{}, false, operations, err
+	var machine ExpectedMachine
+	if err := json.Unmarshal(encoded, &machine); err != nil {
+		return ExpectedMachine{}, false, operations, fmt.Errorf("decode reconciled Expected Machine: %w", err)
 	}
-	operations[len(operations)-1].ResourceType, operations[len(operations)-1].ResourceID = "expected-machine", created.ID
-	return created, true, operations, nil
+	machine.ReconciliationAction = result.Action
+	return machine, result.Action == ExpectedResourceCreated, operations, nil
 }
 
 // GetExpectedMachine performs one Expected Machine observation.
@@ -407,7 +398,74 @@ func (s *MachineFlowSession) doJSON(ctx context.Context, name, method, requestPa
 }
 
 func validateMachineFlowOpenAPIContract(req LifecycleRequest) (LifecycleOperationResult, error) {
-	op := LifecycleOperationResult{Name: "validate-machine-flow-openapi-contract", Method: "SPEC", Path: req.OpenAPISource, ExpectedTerminal: []string{"Required machine-flow operations present"}}
+	return validateMachineFlowOpenAPIOperations(
+		req,
+		"validate-machine-flow-openapi-contract",
+		"Required machine-flow operations present",
+		"machine-flow",
+		[]machineFlowOpenAPIOperation{
+			{http.MethodGet, "/v2/org/{org}/nico/service-account/current"},
+			{http.MethodGet, "/v2/org/{org}/nico/infrastructure-provider/current"},
+			{http.MethodGet, "/v2/org/{org}/nico/site"},
+			{http.MethodGet, "/v2/org/{org}/nico/expected-machine"},
+			{http.MethodPost, "/v2/org/{org}/nico/expected-machine"},
+			{http.MethodGet, "/v2/org/{org}/nico/expected-machine/{expectedMachineId}"},
+			{http.MethodDelete, "/v2/org/{org}/nico/expected-machine/{expectedMachineId}"},
+			{http.MethodGet, "/v2/org/{org}/nico/machine"},
+			{http.MethodGet, "/v2/org/{org}/nico/machine/{machineId}"},
+			{http.MethodPatch, "/v2/org/{org}/nico/machine/{machineId}/power"},
+			{http.MethodGet, "/v2/org/{org}/nico/machine/{machineId}/validation/run"},
+			{http.MethodPost, "/v2/org/{org}/nico/machine/{machineId}/validation/run"},
+			{http.MethodGet, "/v2/org/{org}/nico/task/{id}"},
+			{http.MethodGet, "/v2/org/{org}/nico/task/run/{id}"},
+		},
+	)
+}
+
+// validateExpectedResourceOpenAPIContract checks only the routes needed by one
+// Expected Resource reconciliation.
+func validateExpectedResourceOpenAPIContract(
+	req LifecycleRequest,
+	definition expectedResourceDefinition,
+) (LifecycleOperationResult, error) {
+	displayName := expectedResourceDisplayName(definition.kind)
+	return validateMachineFlowOpenAPIOperations(
+		req,
+		"validate-"+string(definition.kind)+"-openapi-contract",
+		"Required "+displayName+" reconciliation operations present",
+		strings.ToLower(displayName)+" reconciliation",
+		[]machineFlowOpenAPIOperation{
+			{method: http.MethodGet, route: definition.collectionRoute},
+			{method: http.MethodPost, route: definition.collectionRoute},
+			{method: http.MethodGet, route: definition.detailRoute},
+			{method: http.MethodPatch, route: definition.detailRoute},
+		},
+	)
+}
+
+// machineFlowOpenAPIOperation names one HTTP method and path required by NICo.
+type machineFlowOpenAPIOperation struct {
+	// method is the required HTTP method.
+	method string
+	// route is the required OpenAPI path.
+	route string
+}
+
+// validateMachineFlowOpenAPIOperations checks required methods against the
+// deployed OpenAPI document and records any missing route.
+func validateMachineFlowOpenAPIOperations(
+	req LifecycleRequest,
+	name string,
+	expectedTerminal string,
+	requiredOperationName string,
+	required []machineFlowOpenAPIOperation,
+) (LifecycleOperationResult, error) {
+	op := LifecycleOperationResult{
+		Name:             name,
+		Method:           "SPEC",
+		Path:             req.OpenAPISource,
+		ExpectedTerminal: []string{expectedTerminal},
+	}
 	var document struct {
 		Paths map[string]map[string]any `yaml:"paths"`
 	}
@@ -420,23 +478,9 @@ func validateMachineFlowOpenAPIContract(req LifecycleRequest) (LifecycleOperatio
 		op.Message = err.Error()
 		return op, fmt.Errorf("decode deployed NICo OpenAPI specification: %w", err)
 	}
-	required := []struct{ method, route string }{
-		{http.MethodGet, "/v2/org/{org}/nico/service-account/current"},
-		{http.MethodGet, "/v2/org/{org}/nico/infrastructure-provider/current"},
-		{http.MethodGet, "/v2/org/{org}/nico/site"},
-		{http.MethodGet, "/v2/org/{org}/nico/expected-machine"},
-		{http.MethodPost, "/v2/org/{org}/nico/expected-machine"},
-		{http.MethodGet, "/v2/org/{org}/nico/expected-machine/{expectedMachineId}"},
-		{http.MethodDelete, "/v2/org/{org}/nico/expected-machine/{expectedMachineId}"},
-		{http.MethodGet, "/v2/org/{org}/nico/machine"},
-		{http.MethodGet, "/v2/org/{org}/nico/machine/{machineId}"},
-		{http.MethodPatch, "/v2/org/{org}/nico/machine/{machineId}/power"},
-		{http.MethodGet, "/v2/org/{org}/nico/machine/{machineId}/validation/run"},
-		{http.MethodPost, "/v2/org/{org}/nico/machine/{machineId}/validation/run"},
-		{http.MethodGet, "/v2/org/{org}/nico/task/{id}"},
-		{http.MethodGet, "/v2/org/{org}/nico/task/run/{id}"},
-	}
 	available := make(map[string]map[string]bool)
+	// Different OpenAPI versions name path parameters differently. Compare only
+	// their canonical paths.
 	for route, methods := range document.Paths {
 		canonical := canonicalOpenAPIPath(route)
 		if available[canonical] == nil {
@@ -453,38 +497,47 @@ func validateMachineFlowOpenAPIContract(req LifecycleRequest) (LifecycleOperatio
 		}
 	}
 	if len(missing) > 0 {
-		err := fmt.Errorf("deployed NICo OpenAPI specification is missing required machine-flow operations: %s", strings.Join(missing, ", "))
+		err := fmt.Errorf(
+			"deployed NICo OpenAPI specification is missing required %s operations: %s",
+			requiredOperationName,
+			strings.Join(missing, ", "),
+		)
 		op.Message = err.Error()
 		return op, err
 	}
-	op.Passed, op.ActualTerminal = true, "Required machine-flow operations present"
+	op.Passed, op.ActualTerminal = true, expectedTerminal
 	if req.OpenAPIRevision != "" {
 		op.Message = "deployed revision " + req.OpenAPIRevision
 	}
 	return op, nil
 }
 
+// normalizeExpectedMachineSpec trims and checks the legacy machine wrapper input.
 func normalizeExpectedMachineSpec(spec *ExpectedMachineSpec) error {
 	spec.Name, spec.SiteID = strings.TrimSpace(spec.Name), strings.TrimSpace(spec.SiteID)
 	spec.BMCMACAddress = strings.ToLower(strings.TrimSpace(spec.BMCMACAddress))
 	spec.ChassisSerialNumber = strings.TrimSpace(spec.ChassisSerialNumber)
 	if spec.Name == "" || spec.SiteID == "" || spec.BMCMACAddress == "" || spec.ChassisSerialNumber == "" || len(spec.FallbackDPUSerialNumbers) == 0 {
-		return fmt.Errorf("Expected Machine requires name, site ID, BMC MAC, chassis serial, and at least one fallback DPU serial")
-	}
-	return nil
-}
-
-func validateExpectedMachineIdentity(machine ExpectedMachine, spec ExpectedMachineSpec) error {
-	if machine.Name != spec.Name || machine.SiteID != spec.SiteID || !strings.EqualFold(machine.BMCMACAddress, spec.BMCMACAddress) || machine.ChassisSerialNumber != spec.ChassisSerialNumber || !slices.Equal(machine.FallbackDPUSerialNumbers, spec.FallbackDPUSerialNumbers) {
-		return fmt.Errorf("existing Expected Machine matching %q has conflicting immutable identity", spec.Name)
+		return fmt.Errorf("expected Machine requires name, site ID, BMC MAC, chassis serial, and at least one fallback DPU serial")
 	}
 	return nil
 }
 
 func expectedMachineFromSpec(id, machineID string, spec ExpectedMachineSpec) ExpectedMachine {
-	return ExpectedMachine{ID: id, Name: spec.Name, SiteID: spec.SiteID, BMCMACAddress: spec.BMCMACAddress, ChassisSerialNumber: spec.ChassisSerialNumber, FallbackDPUSerialNumbers: append([]string(nil), spec.FallbackDPUSerialNumbers...), MachineID: machineID, Labels: spec.Labels}
+	return ExpectedMachine{ID: id, Name: spec.Name, SiteID: spec.SiteID, BMCMACAddress: spec.BMCMACAddress, ChassisSerialNumber: spec.ChassisSerialNumber, FallbackDPUSerialNumbers: append([]string(nil), spec.FallbackDPUSerialNumbers...), MachineID: machineID, Labels: spec.Labels, DPFEnabled: spec.IsDPFEnabled}
 }
 
+// dryRunMachineFlowOperation records a successful simulated HTTP operation.
 func dryRunMachineFlowOperation(name, method, path, resourceType, resourceID string) LifecycleOperationResult {
-	return LifecycleOperationResult{Name: name, Method: method, Path: path, StatusCode: http.StatusOK, ResourceType: resourceType, ResourceID: resourceID, ExpectedTerminal: []string{"HTTP success"}, ActualTerminal: "dry-run", Passed: true}
+	return LifecycleOperationResult{
+		Name:             name,
+		Method:           method,
+		Path:             path,
+		StatusCode:       http.StatusOK,
+		ResourceType:     resourceType,
+		ResourceID:       resourceID,
+		ExpectedTerminal: []string{"HTTP success"},
+		ActualTerminal:   "dry-run",
+		Passed:           true,
+	}
 }

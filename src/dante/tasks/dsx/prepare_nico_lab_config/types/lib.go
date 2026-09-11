@@ -8,6 +8,7 @@ type Config struct {
 	SourcePath           string `yaml:"source_path" path:"true" helptext:"Path to the authoritative unified NVIDIA infra-controller checkout"`
 	OutputPath           string `yaml:"output_path" path:"true" helptext:"Detached git worktree containing the explicit lab-only configuration"`
 	ReplaceExisting      *bool  `yaml:"replace_existing" default:"false" helptext:"Replace output only when it is a registered worktree of source_path"`
+	DPFEnabled           *bool  `yaml:"dpf_enabled" default:"false" helptext:"Enable NICo Core DPF provisioning and secure discovery in generated lab values; requires an installed DPF stack"`
 	SiteName             string `yaml:"site_name" helptext:"Lowercase site identifier written to NICo prerequisite values"`
 	MetalLBInternalRange string `yaml:"metallb_internal_range" helptext:"IPv4 CIDR or range for internal NICo service VIPs"`
 	MetalLBExternalRange string `yaml:"metallb_external_range" helptext:"IPv4 CIDR or range for external NICo service VIPs"`
@@ -19,6 +20,7 @@ type Config struct {
 }
 
 type Result struct {
+	DPFEnabled           bool   `yaml:"dpf_enabled"`
 	SourcePath           string `yaml:"source_path"`
 	SiteName             string `yaml:"site_name"`
 	MetalLBInternalRange string `yaml:"metallb_internal_range"`

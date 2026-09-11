@@ -1,0 +1,68 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Launch Layer task build guide
+
+This directory contains the DANTE tasks that port the Launch Layer
+project's manual deployment scripts and Helm values into idempotent,
+live-verified Go tasks. Each task wraps its own shell logic (from
+`pkg/dsx/launchlayer`) against an existing NICo/MicroK8s cluster over
+SSH, the same way the `tasks/dsx` NICo tasks do.
+
+Launch Layer is a separate project from `tasks/dsx-exchange` (the NATS
+event bus) -- it's the CSC/DH provisioning services that run on top of
+that event bus. Run `deploy-dsx-exchange` before `deploy-launch-layer`;
+the latter assumes the former is already up.
+
+## Tasks (`deploy-launch-layer` workflow)
+
+Deploys the shared CloudNativePG Postgres prerequisites, the DH-tier
+`inventory` Helm release (`baremetal-instance-controller`,
+`shard-allocation`, `shard-allocation-pool`, `compute-provisioning`,
+`vpc-shard`), and the CSC-tier `csc` Helm release (`settings`,
+`tenant-mgmt`, `vpc`, `compute-api`, `events`, `events-monitor`).
+
+| Task | Purpose |
+|---|---|
+| [`deploy-cnpg-operator`](./deploy_cnpg_operator) | Installs or upgrades the shared CloudNativePG operator Helm release |
+| [`deploy-cnpg-shared-cluster`](./deploy_cnpg_shared_cluster) | Installs or upgrades the shared CloudNativePG Postgres cluster backing shardAllocation and the CSC-tier services |
+| [`apply-cnpg-resources`](./apply_cnpg_resources) | Seeds the `ll_shard_allocation` Postgres password into Vault and applies the namespaces/VaultAuth/VaultStaticSecret mirror the shared CNPG cluster needs |
+| [`seed-launch-layer-dh-credentials`](./seed_launch_layer_dh_credentials) | Applies the Calico/nico-rest-api infra fixes and seeds the NGC creds, NICo serviceAuth, NATS serviceAuth, and SSH keypair the launchlayer-dh services need |
+| [`apply-launch-layer-dh-resources`](./apply_launch_layer_dh_resources) | Applies the launchlayer-dh namespace, InventorySync CRD, VaultAuth ServiceAccounts, and NGC-pull/serviceAuth secrets the inventory Helm release needs |
+| [`create-launchlayer-nats-streams`](./create_launchlayer_nats_streams) | Runs the real compute-api and vpc create-nats-streams.sh scripts against event-bus-csc as one-shot Pods |
+| [`deploy-launch-layer-dh`](./deploy_launch_layer_dh) | Installs or upgrades the DH-tier "inventory" Helm release with the full layered values stack (inventory, baremetal-instance-controller, shard-allocation, shard-allocation-pool, compute-provisioning, vpc-shard) |
+| [`fix-nico-vpc-vni-pool`](./fix_nico_vpc_vni_pool) | Fixes NICo's vpc-vni resource pool so it has `auto_assign=false` rows, required for VPC creation's explicit-VNI allocation |
+| [`validate-launch-layer-dh`](./validate_launch_layer_dh) | Runs the full launchlayer-dh post-deploy check suite and fails the task if any check fails |
+| [`seed-csc-db-credentials`](./seed_csc_db_credentials) | Seeds fresh random Postgres passwords for the five CSC-tier service roles into Vault |
+| [`apply-csc-resources`](./apply_csc_resources) | Applies the launchlayer-csc namespace, VaultAuth ServiceAccounts, and the DB/NGC/NATS secrets the csc Helm release needs |
+| [`deploy-launch-layer-csc`](./deploy_launch_layer_csc) | Installs or upgrades the CSC-tier "csc" Helm release (settings, tenant-mgmt, vpc, compute-api, events, events-monitor) |
+| [`validate-launch-layer-csc`](./validate_launch_layer_csc) | Runs a post-deploy check suite for the launchlayer-csc release and fails the task if any check fails |
+
+Out of scope for this port: scripts 24-26 and the hostinband/zero-DPU
+segment fix, which are tracked separately and are not required for
+`deploy-launch-layer` to succeed.
+
+## Real infrastructure quirks found while building these tasks
+
+- **CNPG's managed-role reconciler doesn't watch `passwordSecret` for
+  changes on its own.** `apply-cnpg-resources` and `apply-csc-resources`
+  both explicitly annotate the `Cluster` object
+  (`cnpg.io/reconciliationLoop=forced-<timestamp>`) after seeding a new
+  password, then poll with a real `psql` connection before returning --
+  a bare wait, without the annotation, never converges.
+- **Two independent VaultStaticSecrets mirror the same password into two
+  namespaces on separate sync schedules** (one CNPG's `Cluster` spec
+  reads, one the app's Deployment/migrate Job reads). Both tasks wait for
+  both copies to match before returning; waiting on only one let a
+  deploy step race ahead against a still-stale mirror.
+- **CNPG can re-apply a stale, cached password on its own periodic
+  reconcile** well after a manual force-reconcile already fixed it.
+  `deploy-launch-layer-dh` and `deploy-launch-layer-csc` re-run their
+  corresponding `apply-*-resources` step immediately before every Helm
+  attempt instead of trusting an earlier check.
+- **Helm's default hook-delete-policy leaves a failed pre-upgrade hook
+  Job in place.** Both deploy tasks clear all Jobs in the target
+  namespace before every attempt, so a retry gets a genuinely fresh pod
+  instead of re-observing the same already-failed one.
