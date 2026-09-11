@@ -111,6 +111,39 @@ func (s MachineService) NetworkDetachRequiresRestart(ctx context.Context, target
 	return s.attachments.DetachRequiresRestart(ctx, target, networkID)
 }
 
+// DetachConfigDrive prevents a stopped machine's generated configuration
+// drive from being attached on its next boot. The generated file is retained
+// with the machine's storage so the operation does not discard user data.
+func (s MachineService) DetachConfigDrive(ctx context.Context, target string) (domain.Machine, error) {
+	return withExistingMachineOperationClaim(ctx, s.store, target, func(machineID string) (domain.Machine, error) {
+		machine, err := s.store.Resolve(ctx, machineID)
+		if err != nil {
+			return domain.Machine{}, err
+		}
+		if machine.State != domain.MachineStopped || machine.Runtime != nil {
+			return domain.Machine{}, &diagnostic.Error{
+				Code: diagnostic.CodeConflict, Summary: "machine config drive cannot be detached while the machine is running",
+				Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}, {Label: "current state", Value: string(machine.State)}},
+				Hint:   "stop or kill the machine before detaching its config drive",
+			}
+		}
+		if machine.ConfigDrivePath == "" {
+			return machine, nil
+		}
+		return s.store.Update(ctx, machineID, func(current *domain.Machine) error {
+			if current.State != domain.MachineStopped || current.Runtime != nil {
+				return &diagnostic.Error{
+					Code: diagnostic.CodeConflict, Summary: "machine config drive cannot be detached while the machine is running",
+					Fields: []diagnostic.Field{{Label: "machine", Value: current.Name}, {Label: "current state", Value: string(current.State)}},
+					Hint:   "stop or kill the machine before detaching its config drive",
+				}
+			}
+			current.ConfigDrivePath = ""
+			return nil
+		})
+	})
+}
+
 func (s MachineService) Clone(ctx context.Context, request CloneRequest) (domain.Machine, error) {
 	return withExistingMachineOperationClaim(ctx, s.store, request.Source, func(machineID string) (domain.Machine, error) {
 		request.Source = machineID

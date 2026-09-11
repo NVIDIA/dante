@@ -151,6 +151,10 @@ func (s machineApplication) unfreeze(ctx context.Context, request MachineTargetR
 	return s.changeState(ctx, "unfreeze", request.Target, s.config.UnfreezeResolved)
 }
 
+func (s machineApplication) detachConfigDrive(ctx context.Context, request MachineTargetRequest) (MachineResponse, error) {
+	return s.changeState(ctx, "detach config drive", request.Target, s.config.DetachConfigDriveResolved)
+}
+
 func (s machineApplication) changeState(ctx context.Context, operation, target string, change ChangeResolvedMachineState) (MachineResponse, error) {
 	if change == nil {
 		return MachineResponse{}, unavailableMachineOperation(operation)

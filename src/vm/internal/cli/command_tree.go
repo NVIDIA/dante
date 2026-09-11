@@ -355,6 +355,7 @@ func (c *CLI) machineCommand() *urfavecli.Command {
 		Name: "machine", Usage: "interact with machines", OnUsageError: frameworkUsageError,
 		Commands: []*urfavecli.Command{
 			leaf("console", "attach to a machine serial console", "<machine>", c.machineConsole),
+			leaf("detach-config-drive", "detach a stopped machine's config drive", "<machine>", c.machineDetachConfigDrive),
 		},
 	}
 }

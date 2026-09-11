@@ -266,6 +266,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"Recreating the DANTE-owned NICo VM stack",
 		`stack down --force -f "$DEFERRED_VM_MANIFEST"`,
 		`[ "$deployment_complete" != true ]`,
+		`machine detach-config-drive "$machine"`,
 	} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
 			t.Errorf("deploy asset is missing changed-stack recovery contract %q", requiredContract)
