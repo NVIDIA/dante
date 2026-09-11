@@ -1,0 +1,39 @@
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "name": "spark-qa-local-only",
+    "namespace": "spark-qa"
+  },
+  "spec": {
+    "egress": [
+      {
+        "to": [
+          {
+            "namespaceSelector": {
+              "matchExpressions": [
+                {
+                  "key": "kubernetes.io/metadata.name",
+                  "operator": "In",
+                  "values": [
+                    "kube-system",
+                    "testwave-system",
+                    "spark-qa",
+                    "launchlayer-csc",
+                    "launchlayer-dh",
+                    "nico-rest",
+                    "nico-system"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "podSelector": {},
+    "policyTypes": [
+      "Egress"
+    ]
+  }
+}

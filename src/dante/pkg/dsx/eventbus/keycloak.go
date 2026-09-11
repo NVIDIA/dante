@@ -39,7 +39,8 @@ func ConfigureKeycloakRealm(client nico.Client, secretsDir string) error {
 }
 
 const configureKeycloakRealmScript = `
-KC_BASE="http://10.152.183.44:8082"
+KC_IP=$(microk8s kubectl -n nico-rest get service keycloak -o jsonpath='{.spec.clusterIP}')
+KC_BASE="http://${KC_IP}:8082"
 REALM="event-bus"
 SECRETS_DIR="${DANTE_EVENT_BUS_KEYCLOAK_SECRETS_DIR}"
 
@@ -84,7 +85,7 @@ create_client() {
 }
 
 echo "== client scope 'mqtt' =="
-existing_scope=$(kc "$KC_BASE/admin/realms/$REALM/client-scopes" | grep -o '"name":"mqtt"')
+existing_scope=$(kc "$KC_BASE/admin/realms/$REALM/client-scopes" | grep -o '"name":"mqtt"' || true)
 if [ -z "$existing_scope" ]; then
   kc -X POST "$KC_BASE/admin/realms/$REALM/client-scopes" -d '{
     "name": "mqtt",

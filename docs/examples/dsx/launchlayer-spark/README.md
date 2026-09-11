@@ -1,0 +1,291 @@
+# Launch Layer on SP15: reviewer handoff
+
+This is a working, locally repaired demo, not a verified clean-install recipe.
+On September 11, 2026 (UTC), Launch Layer completed a bare-metal request against
+Nico in DANTE. Nico's standard installer wrote Rocky Linux 10.2 ARM64 onto a
+blank VM disk. Rocky booted, configured both requested SSH keys through
+cloud-init, and sent its own successful phone-home request. Launch Layer then
+reported `RUNNING` and `SSHReachable=True`. No Machine-a-tron, raw SQL tenant
+provisioning, guest key injection, or simulated installation callback was used.
+
+Start with the read-only check below. Do not tear down the existing demo or run
+the installation commands just to review it. Kyle's existing tenant VMs remain
+in use. This handoff contains no private keys, tokens, or registry credentials.
+
+This directory accompanies the runtime changes on Kyle's private DANTE
+`codex/spark-tenant-integration` branch. Use the complete branch rather than
+the earlier standalone handoff patch. It includes LL setup, TCP DNS relay,
+and simulated DPU EVPN cleanup changes. It does not change LL product code
+or the QA test assertions.
+
+## Check the running demo
+
+Use your approved SSH access to `sp15@10.111.74.254`. Copy this directory to the
+Spark, then run:
+
+```bash
+bash verify.sh
+```
+
+The script reads the LL APIs and VM configuration, then SSHes through DPU 3's
+tenant VRF. It checks Rocky 10.2, ARM64, `/dev/vda3` as the root filesystem,
+Nico's metadata instance ID, and cloud-init's real HTTP 200 phone-home result.
+It does not create an instance or change a guest. `TENANT_SSH_KEY` can override
+the existing Spark-local management key path; do not copy that key into Git.
+
+For an interactive session, from Spark with this directory as the working directory:
+
+```bash
+ssh -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+  -o UserKnownHostsFile="$PWD/tenant-known-hosts" \
+  -i /home/sp15/ll-source-20260910/secrets/baremetalnode-ssh-key \
+  -o 'ProxyCommand=/home/sp15/nico/vm/bin/vm --state-dir /home/sp15/nico/vm/state shell nico-local-dpu-3 -- sudo ip vrf exec vpc_61226 nc %h %p' \
+  rocky@7.243.100.1
+```
+
+The public host key in `tenant-known-hosts` was checked against the VM serial
+console. It is specific to this installation; verify a new console fingerprint
+after a reinstall rather than disabling host-key checking.
+
+| Object | ID |
+| --- | --- |
+| LL request | `01a08eae-5d84-7303-8273-0eefab747931` |
+| LL instance | `3672f927-b437-4536-a798-c7275e964f48` |
+| Nico instance (metadata returns this) | `72ad5c15-2673-41db-8160-501ce7d91d6e` |
+| LL VPC | `01a08e88-bbd4-7b91-b71f-9ef75dc396c0` |
+| Tenant / DPU gateway | `7.243.100.1` / `7.243.100.0` |
+
+## Code and exact versions
+
+DANTE base: `cc44e3494d2d6fd11b71a64edeb0d167ba5c23cf` on Kyle's
+`codex/spark-tenant-integration` branch, plus the changes accompanying this example. The six setup
+fixes discover Keycloak's service IP, tolerate a missing MQTT scope on first
+setup, allow local images without an NGC pull secret, explicitly select the
+Vault connection, and keep both database password waits from exiting on their
+first failed connection under `set -e`.
+
+| Component | Validated version |
+| --- | --- |
+| LL services | `ncp/vmaas/services` tag `v1.1.0-rc.1`, commit `54078340389e952969b718559ef6e2e8dba12bdf` |
+| LL chart | In that same source tree, `deploy/launch-layer`, version `0.2.1` |
+| Auth callout | `NVIDIA/dsx-exchange` tag `v2.9.0`, commit `e0ce1b38c831fc107700caef948c35c1debaa262` |
+| Nico running image | `10.111.74.254:5000/nico/nico:5dcd69f722834ce2e2624955f85ccfd9ec2361f2` |
+| MicroK8s | `1.32.13` on Ubuntu 24.04 ARM64 |
+| Vault secrets operator / injector chart | `0.10.0` / `0.25.0` (injector only; existing Vault retained) |
+| CNPG operator / cluster chart / PostgreSQL | `0.27.1` / `0.8.1` / `18.1` |
+| Envoy Gateway | `1.8.0`, GatewayClass `eg` |
+
+This does not validate the NGC `v1.1.34` distribution. That version has a
+different service layout. The source build avoids the unavailable NGC image
+credentials, but still needs access to the source repositories and build bases.
+
+## Build the LL images locally
+
+Run on native ARM64 Linux with Docker and MicroK8s. Use clean source checkouts:
+
+```bash
+git clone --depth 1 --branch v1.1.0-rc.1 \
+  ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git services
+git clone --depth 1 --branch v2.9.0 https://github.com/NVIDIA/dsx-exchange.git dsx-exchange
+bash build-images.sh "$PWD/services" "$PWD/dsx-exchange"
+```
+
+The script checks exact commits, uses the upstream Dockerfiles, builds 11 LL
+images plus auth-callout, checks ARM64 architecture, and imports them directly
+into MicroK8s. `localhost:5000` is an image name here, not a registry push.
+It does not deploy or restart services. Shard allocation's image also contains
+the nodepool and migration binaries. The existing Spark source directories at
+`/home/sp15/ll-source-20260910/` are archive extractions, not Git checkouts;
+use fresh clones for the revision-checked build script.
+
+## Reapply the captured LL configuration
+
+These are SP15-specific values, not portable defaults. JSON is accepted by Helm.
+`dh-values.json` includes the controller's Multus attachment and route using
+the chart's existing `podAnnotations` and `initContainers` fields. No LL chart
+source change is needed. Other values capture CSC, both event buses, and the
+single-instance PostgreSQL setup. Credentials remain references to existing
+Vault/Kubernetes secrets. Service IPs, site ID, organization, and certificates
+must be regenerated for a different cluster.
+
+First render without changing the cluster:
+
+```bash
+microk8s helm3 dependency build services/deploy/launch-layer --skip-refresh
+microk8s helm3 template inventory services/deploy/launch-layer -n launchlayer-dh -f dh-values.json
+microk8s helm3 template csc services/deploy/launch-layer -n launchlayer-csc -f csc-values.json
+```
+
+Only when intentionally redeploying LL on this existing Spark setup:
+
+```bash
+microk8s helm3 upgrade --install inventory services/deploy/launch-layer \
+  -n launchlayer-dh -f dh-values.json --wait --timeout 10m
+microk8s helm3 upgrade --install csc services/deploy/launch-layer \
+  -n launchlayer-csc -f csc-values.json --wait --timeout 10m
+microk8s kubectl -n nico-system patch deployment nico-pxe --type=strategic \
+  --patch-file pxe-dpu-installer-patch.json
+bash apply-network.sh --apply
+settings_ip=$(microk8s kubectl -n launchlayer-csc get service settings-internal -o jsonpath='{.spec.clusterIP}')
+curl -fsS -X PATCH -H 'Content-Type: application/json' \
+  --data-binary @rocky-settings.json "http://$settings_ip:8080/v1/settings"
+```
+
+These commands can restart LL/PXE pods and run normal chart database migrations.
+They assume the existing namespaces, CRDs, Vault roles, synchronized database
+secrets, event buses, Rocky image, and Nico lab are already present. They are
+not a substitute for the missing clean-bootstrap validation.
+
+`apply-network.sh` adds the LL controller's service address to the DANTE
+router's BGP configuration and a tenant return route to PXE. It preserves the
+existing tenant routes. It does not use NAT, a flat tenant network, or changes
+inside Rocky. The controller reaches the tenant through the simulated DPU.
+
+## Reproduce the allocation through LL
+
+A new attempt needs another Scout-discovered, initialized, available host and
+appropriate quota; the current test host is already allocated. Use DANTE's VM
+workflow, which detaches the bootstrap config drive before tenant provisioning.
+Do not reuse an allocated machine or submit another request against exhausted
+capacity. The API request shape used for the successful allocation is:
+
+```bash
+compute_ip=$(microk8s kubectl -n launchlayer-csc get service compute-api -o jsonpath='{.spec.clusterIP}')
+jq -n --rawfile key "$HOME/.ssh/id_ed25519.pub" \
+  --arg vpc '01a08e88-bbd4-7b91-b71f-9ef75dc396c0' \
+  '{instance_type:"spark-arm",num_instances:1,vpc_id:$vpc,
+    ssh_public_key:($key|rtrimstr("\n")),fulfillment_strategy:"BEST_EFFORT",
+    owner:{org_id:"ncx",user_id:"kfelter",username:"kfelter"},
+    security_groups:{primary_network_interface:[],gpu_network_interface:[]},
+    host_os_profile:"rocky:10.2"}' |
+  curl -fsS -H 'Content-Type: application/json' --data-binary @- "http://$compute_ip:8080/v1/requests"
+```
+
+Use the submitting user's approved identity and public key for a new test.
+LL creates the Nico instance with a custom iPXE script pointing at Nico's
+standard qcow installer; it does not create a Nico OperatingSystem object.
+Nico downloads the selected image and cloud-init data, writes the disk, then
+boots Rocky. LL waits for Nico and verifies SSH itself.
+
+## Local repairs and remaining limits
+
+1. The first manual VM creation missed DANTE's existing config-drive detach
+   step. Cloud-init took bootstrap user-data instead of Nico's SSH keys.
+   After detaching it, Nico's supported `instance reboot --custom-pxe` command
+   reran the installer. Nothing was injected into the guest. This was not a
+   one-shot clean deployment.
+2. PXE keeps the normal tenant installer and DANTE's DPU installer separate.
+   The live DPU installer is supplied by an additional init container from
+   `nico-local-pxe-artifacts@sha256:def6046e6fccece54abe7a13898dfccf0c01c2904782c42a9f09f44ec668a58e`.
+   `pxe-dpu-installer-patch.json` preserves its position after the original
+   artifact copy. Its build uses only the upstream
+   `disk-imaging.service`, avoiding two writers to the DPU disk. The current
+   DANTE build script already contains that correction; a rebuilt combined
+   artifact still needs clean-deployment validation.
+3. The Rocky image is already hosted on Spark. Its SHA256 is
+   `457c8375e19496f43a25c4a6169fa11237536c53cef6f85a20ea3c5a751aa0f5`.
+   The standard tenant installer SHA256 is
+   `18e1f7920b40bb62fccc244a7c90d341eb3bb506702dd6a3a19ec0dc0a5e228e`.
+   Installer logs contain GRUB-path and unmount warnings, although Rocky boots.
+4. LL's rendered cloud-init data causes a recoverable `tries` warning and uses
+   the default ten attempts. Real phone-home succeeded on its first attempt.
+   The DPU proxy can print `sudo: unable to resolve host dpu`, and vmctl can
+   report an SSH close warning after the outer SSH command succeeds.
+5. LL images, Scout, DPU, and tenant OS are ARM64. The simulated BMC helper VMs
+   still use x86 emulation. This is not validation of physical DPU hardware,
+   all LL features, tenant Internet access, or zero-emulation for every helper.
+6. Additional existing lab prerequisites: Calico XDP is disabled; kubelet DNS
+   uses the corrected resolver file; Nico's canonical Keycloak issuer uses
+   the cluster service name; LL's VNI pool includes 61226-61258. These remain
+   lab setup, not a tested empty-Spark bootstrap in this example.
+
+## What to review next
+
+Check the running instance first, then review the DANTE fixes and the lab
+values/routes. The automated BM lifecycle subsequently passed on a separate
+blank host without manual intervention during that run, including image
+installation, SSH, instance deletion, and VPC cleanup. This still does not
+prove a clean teardown/rebuild with every latest fix.
+
+Handoff checks passed: `just dante-fmt`, `just dante-build`, focused Go tests
+under `tasks/launch-layer` and `tasks/dsx-exchange`, shell syntax checks, both
+LL chart renders, the registry-credential flag's two chart branches, and the
+new read-only `verify.sh` on SP15. The DPU artifact patch's container order was
+checked with Kubernetes client-side dry-run. The new image-build wrapper was
+syntax-checked; the 12 image builds were performed during the preceding run,
+not repeated for this handoff. No packaged redeployment or clean rebuild was
+executed as part of these handoff checks.
+
+## QA coverage and reproduction
+
+The earlier 84 passes came from five selected suites, not either complete QA
+repository: Nico site CLI (26), VPC CLI (23), OS CLI (22), LL VPC (5), and LL
+bare-metal lifecycle (8). Earlier failed attempts are not included in that
+number. Both complete repositories were collected on September 11: 2,017 Nico
+tests and 1,669 LL tests. Complete execution is now underway; do not describe
+those repositories as fully passing.
+
+Exact test sources:
+
+- Nico: `https://gitlab-master.nvidia.com/forgeqa/forge-qa-automation`,
+  commit `6af1fee864ff6ca771a108128d4fb9c227ab19ea`.
+- LL: `https://gitlab-master.nvidia.com/cstockeriv/vmaas-api-test`,
+  commit `663c19aaf8103cac1f4216358f0ca204531c6b2a` on
+  `task/test-milestone4-with-testwave`.
+- TestWave: `https://gitlab-master.nvidia.com/testwave/testwave`,
+  commit `bc0c051c6968bd61f210a96dd903fde35d10bb3e`, with the native ARM
+  artifact-uploader patch in `qa/testwave-native-arm.patch`.
+
+`qa/` contains the original runner Dockerfiles, selected-suite workflows,
+complete-suite workflows, TestWave Helm values, QA identity setup, and the
+additional Scout service routes. These are captured SP15 settings, not an
+automatic empty-cluster installer. Build on ARM64 Linux. For the Nico image,
+place the matching native `nicocli` executable at the root of the Nico QA build
+context; do not commit that binary. The tested executable reports version
+2.0.0 and SHA256 `a7e4ba14a74d36a91bccb544304a6d8df92fb9b21c9ef1d985809bfae7c73173`.
+From this directory, with the clean pinned
+QA checkouts in `NICO_QA_SOURCE` and `LL_QA_SOURCE`:
+
+```bash
+docker build -f qa/Dockerfile.nico-qa -t localhost:5000/nico-qa:6af1fee-arm "$NICO_QA_SOURCE"
+docker build -f qa/Dockerfile.vmaas-qa -t localhost:5000/vmaas-qa:663c19a-arm "$LL_QA_SOURCE"
+docker save localhost:5000/nico-qa:6af1fee-arm localhost:5000/vmaas-qa:663c19a-arm |
+  microk8s ctr image import -
+```
+
+On the existing lab, `qa/setup-testwave-qa.py` reads
+`KEYCLOAK_ADMIN_PASSWORD` from the environment, creates the dedicated QA
+client/tenant through APIs, and stores credentials in Kubernetes Secrets.
+It never prints credentials. Its four scopes support the selected LL demo
+tests, not the full role/permission matrix. `qa/testwave-scout-service-routes.sh`
+adds the lab DNS routes and restarts the DNS relay. Review these mutations
+before using them on another environment.
+
+To launch the full suites against this lab:
+
+```bash
+microk8s kubectl apply -f qa/local-only-networkpolicy.json
+microk8s kubectl apply -f qa/testwave-full-qa.json
+microk8s kubectl annotate task -n spark-qa launchlayer-full-qa \
+  'k8s.v1.cni.cncf.io/networks=[{"name":"vm-bmc-admin","namespace":"nico-system","interface":"bmcadmin","ips":["192.168.49.206/24"]}]' --overwrite
+curl -fsS -X POST http://127.0.0.1:18895/taskrun/create -H 'Content-Type: application/json' \
+  --data '{"taskName":"nico-full-qa","namespace":"spark-qa"}'
+curl -fsS -X POST http://127.0.0.1:18895/taskrun/create -H 'Content-Type: application/json' \
+  --data '{"taskName":"launchlayer-full-qa","namespace":"spark-qa"}'
+```
+
+The TestWave API must be forwarded to localhost:18895. Only one LL BM/full
+runner may use the static address 192.168.49.206 at a time. Keep the existing
+`spark-qa-local-only` NetworkPolicy: tests must not reach their default company
+environments. JUnit is written to `/artifacts/junit-test-report.xml`, including
+failures, errors, and skips. Do not use a pass-only filtered report.
+
+Known full-suite gaps already observed: Nico's API fixtures choose NGC auth
+for an unlisted site, while SP15 uses local Keycloak; broad LL tests require
+additional scopes and services such as block-device that are not deployed.
+The Nico QA repository also has an upstream `pytest_runtest_call` hook that
+suppresses `requests.exceptions.HTTPError`; investigate every corresponding
+log warning rather than treating that result as a verified pass. This hook
+was not added for Spark. The LL runner emits warnings because pytest-timeout
+is not installed; task-level timeouts still apply. No test source or assertion
+was changed for these runs.
