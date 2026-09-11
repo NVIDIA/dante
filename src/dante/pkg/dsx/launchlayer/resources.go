@@ -186,9 +186,8 @@ for triple in settings:ll_settings:settings tenant-mgmt:ll_tenant_mgmt:tenant-mg
     # just reconciled against -- not the launchlayer-csc app-facing mirror,
     # which syncs independently and may still be stale at this point.
     PASS=$(microk8s kubectl -n cnpg-shared get secret "$cnpg_secret" -o jsonpath='{.data.password}' | base64 -d)
-    PSQL_OUT="$(microk8s kubectl -n cnpg-shared exec "$CHECK_POD" -- env PGPASSWORD="$PASS" \
-      psql -h dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local -U "$role" -d "$role" -c 'SELECT 1' 2>&1)"
-    if [ $? -eq 0 ]; then
+    if PSQL_OUT="$(microk8s kubectl -n cnpg-shared exec "$CHECK_POD" -- env PGPASSWORD="$PASS" \
+      psql -h dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local -U "$role" -d "$role" -c 'SELECT 1' 2>&1)"; then
       echo "$role: password sync confirmed against Postgres"
       break
     fi

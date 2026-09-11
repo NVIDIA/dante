@@ -1,0 +1,31 @@
+{
+  "spec": {
+    "template": {
+      "spec": {
+        "$setElementOrder/initContainers": [
+          {"name": "nico-local-pxe-artifacts"},
+          {"name": "nico-local-tenant-routes"},
+          {"name": "nico-local-dpu-installer"}
+        ],
+        "initContainers": [
+          {
+            "name": "nico-local-dpu-installer",
+            "image": "127.0.0.1:5000/nico/nico-local-pxe-artifacts@sha256:def6046e6fccece54abe7a13898dfccf0c01c2904782c42a9f09f44ec668a58e",
+            "imagePullPolicy": "IfNotPresent",
+            "command": [
+              "sh",
+              "-ec",
+              "cp /aarch64/nico-local-dpu-imager.efi /forge-boot-artifacts/blobs/internal/aarch64/nico-local-dpu-imager.efi"
+            ],
+            "volumeMounts": [
+              {
+                "mountPath": "/forge-boot-artifacts",
+                "name": "nico-local-boot-artifacts"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

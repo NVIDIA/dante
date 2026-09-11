@@ -37,12 +37,16 @@ func TestExtractRoutedGateway(t *testing.T) {
 type recordingRunner struct {
 	commands []string
 	vrfs     string
+	links    string
 }
 
 func (r *recordingRunner) Run(_ context.Context, command string, args ...string) (string, error) {
 	line := strings.Join(append([]string{command}, args...), " ")
 	r.commands = append(r.commands, line)
 	if line == "ip -j link show" {
+		if r.links != "" {
+			return r.links, nil
+		}
 		return "[]", nil
 	}
 	if line == "ip -j link show type vrf" {
@@ -52,6 +56,27 @@ func (r *recordingRunner) Run(_ context.Context, command string, args ...string)
 		return "[]", nil
 	}
 	return "", nil
+}
+
+func TestReturnToAdminReleasesEVPNTunnel(t *testing.T) {
+	for _, vrfs := range []string{`[]`, `[{"ifname":"vpc_60005","ifalias":"nico-hardware-shim"}]`} {
+		runner := &recordingRunner{vrfs: vrfs, links: `[{"ifname":"nico-evpn-svi"},{"ifname":"nico-evpn-vx"},{"ifname":"nico-evpn-br"},{"ifname":"management"}]`}
+		dataplane := OVSDataplane{Runner: runner, Config: Config{FabricIP: netip.MustParseAddr("10.120.0.25"), FabricPeerIPs: []netip.Addr{netip.MustParseAddr("10.120.0.1")}}}
+		if err := dataplane.Apply(context.Background(), &Projection{VLAN: 2067, VNI: 1024548}); err != nil {
+			t.Fatal(err)
+		}
+		commands := strings.Join(runner.commands, "\n")
+		create := strings.Index(commands, "add-port br-vpc vxlan0")
+		for _, name := range []string{"nico-evpn-svi", "nico-evpn-vx", "nico-evpn-br"} {
+			remove := strings.Index(commands, "ip link delete "+name)
+			if remove < 0 || create < remove {
+				t.Fatalf("EVPN link %s must be removed before the OVS tunnel is created:\n%s", name, commands)
+			}
+		}
+		if strings.Contains(commands, "delete management") {
+			t.Fatal("modified an unrelated interface")
+		}
+	}
 }
 
 func TestApplyRoutedGatewayIsIsolated(t *testing.T) {

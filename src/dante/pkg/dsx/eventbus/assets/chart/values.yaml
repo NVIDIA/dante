@@ -1,4 +1,5 @@
 vaultAuthClusterName: "cluster-name"
+registryCredentialsEnabled: true
 dnsName: "event-bus-site-environment.dev.dsx.nvidia.com"
 mtlsCertificates:
   - bms

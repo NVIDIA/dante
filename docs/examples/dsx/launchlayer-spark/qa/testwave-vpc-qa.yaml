@@ -1,0 +1,62 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: spark-qa-local-only
+  namespace: spark-qa
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [kube-system, testwave-system, spark-qa, launchlayer-csc, launchlayer-dh, nico-rest, nico-system]
+---
+apiVersion: testwave.nvidia.com/v1
+kind: TestWorkflow
+metadata:
+  name: launchlayer-vpc-qa
+  namespace: spark-qa
+spec:
+  targetCluster: sp15
+  trigger:
+    type: manual
+  taskRunSpec:
+    timeout: 30m
+  taskSpec:
+    steps:
+      - name: qa-vpc-lifecycle
+        image: localhost:5000/vmaas-qa:663c19a-arm
+        imagePullPolicy: IfNotPresent
+        workingDir: /tests
+        envFrom:
+          - secretRef:
+              name: vmaas-qa-credentials
+        env:
+          - name: CLOUDIA_TEST_ENV
+            value: staging
+          - name: ENABLE_KUBE_ACCESS_PROXY
+            value: "0"
+          - name: ENABLE_VAULT_ACCESS_PROXY
+            value: "0"
+          - name: VMAAS_VPC_HOST_OVERRIDDEN
+            value: http://vpc.launchlayer-csc.svc.cluster.local:8080
+          - name: VMAAS_COMPUTE_API_HOST_OVERRIDDEN
+            value: http://compute-api.launchlayer-csc.svc.cluster.local:8080
+          - name: VMAAS_STARFLEET_HOST_OVERRIDDEN
+            value: http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus/protocol/openid-connect
+          - name: VMAAS_VPC_READY_TIMEOUT
+            value: "600"
+          - name: VMAAS_VPC_DELETE_TIMEOUT
+            value: "900"
+        command: [pytest]
+        args:
+          - testcases/vpc_service/test_vpc_crud_testwave.py
+          - --color=no
+          - -o
+          - log_cli=true
+          - -o
+          - log_cli_level=INFO
+          - --junitxml=/artifacts/junit-test-report.xml

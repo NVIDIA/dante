@@ -111,9 +111,8 @@ trap cleanup_check_pod EXIT
 
 DEADLINE=$((SECONDS + 420))
 while :; do
-  PSQL_OUT="$(microk8s kubectl -n launchlayer-dh exec "$CHECK_POD" -- env PGPASSWORD="$PASSWORD" \
-    psql -h dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local -U ll_shard_allocation -d ll_shard_allocation -c 'SELECT 1' 2>&1)"
-  if [ $? -eq 0 ]; then
+  if PSQL_OUT="$(microk8s kubectl -n launchlayer-dh exec "$CHECK_POD" -- env PGPASSWORD="$PASSWORD" \
+    psql -h dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local -U ll_shard_allocation -d ll_shard_allocation -c 'SELECT 1' 2>&1)"; then
     echo "password sync confirmed -- real psql connection succeeded"
     break
   fi

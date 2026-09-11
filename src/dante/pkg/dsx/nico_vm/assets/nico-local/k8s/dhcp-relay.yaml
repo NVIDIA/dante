@@ -183,6 +183,34 @@ data:
       except OSError as error:
         print(f"warning: DNS proxy request from {client_address} failed: {error}", flush=True)
 
+    def proxy_dns_tcp(client, client_address):
+      try:
+        with client, client.makefile("rb") as stream:
+          client.settimeout(60)
+          while True:
+            header = stream.read(2)
+            if len(header) != 2:
+              return
+            size = struct.unpack("!H", header)[0]
+            packet = stream.read(size)
+            if len(packet) != size:
+              return
+            response = local_dns_response(packet)
+            if response is None:
+              with socket.create_connection(DNS_UPSTREAM, timeout=10) as resolver:
+                resolver.sendall(header + packet)
+                with resolver.makefile("rb") as upstream_stream:
+                  header = upstream_stream.read(2)
+                  if len(header) != 2:
+                    return
+                  size = struct.unpack("!H", header)[0]
+                  response = upstream_stream.read(size)
+                  if len(response) != size:
+                    return
+            client.sendall(struct.pack("!H", len(response)) + response)
+      except OSError as error:
+        print(f"warning: DNS TCP proxy request from {client_address} failed: {error}", flush=True)
+
     server_id_by_link = {}
     metadata_by_client = {}
     upstream = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -228,8 +256,12 @@ data:
       if source in stream_proxies or source in dns_listeners:
         if source in dns_listeners:
           client, client_address = source.accept()
-          upstream_address = DNS_UPSTREAM
-          service = "DNS"
+          threading.Thread(
+            target=proxy_dns_tcp,
+            args=(client, client_address),
+            daemon=True,
+          ).start()
+          continue
         else:
           client, client_address = source.accept()
           upstream_address, service = stream_proxies[source]

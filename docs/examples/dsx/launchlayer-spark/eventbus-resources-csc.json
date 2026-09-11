@@ -1,0 +1,36 @@
+{
+  "clusterType": "csc",
+  "dnsName": "event-bus-csc.local",
+  "envoyHpa": {
+    "maxReplicas": 1,
+    "minReplicas": 1
+  },
+  "envoyProxy": {
+    "loadBalancerIP": "192.168.176.224"
+  },
+  "issuerTokenJob": {
+    "enabled": false
+  },
+  "mtlsCertificates": [
+    "phaidra",
+    "bms"
+  ],
+  "nkeys": {
+    "csc": [
+      "nats-auth-signing",
+      "nats-xkey",
+      "nats-authx-user",
+      "auth-callout-keys",
+      "nats-nack-user",
+      "nats-mtls-leaf",
+      "nats-mtls-authx-leaf",
+      "nats-mtls-sys-leaf",
+      "nats-surveyor",
+      "nats-leaf-cpc-1",
+      "nats-leaf-launchlayer-cpc-1",
+      "nats-leaf-agentgatewaybridge-cpc-1",
+      "nats-leaf-dsxidentitykeys-cpc-1"
+    ]
+  },
+  "registryCredentialsEnabled": false
+}

@@ -1,0 +1,61 @@
+apiVersion: testwave.nvidia.com/v1
+kind: TestWorkflow
+metadata:
+  name: launchlayer-bm-qa
+  namespace: spark-qa
+spec:
+  targetCluster: sp15
+  trigger:
+    type: manual
+  taskRunSpec:
+    timeout: 100m
+  taskSpec:
+    steps:
+      - name: tenant-route
+        image: 127.0.0.1:5000/nico/nico-local-router@sha256:1bc948d98c089e0d99dfc55b3230b1a65fa869c60de4b784cbda7c0f1227ad11
+        securityContext:
+          capabilities:
+            add: [NET_ADMIN]
+        command: [sh, -ec]
+        args: ['ip route replace 7.243.100.0/25 via 192.168.49.254 dev bmcadmin src 192.168.49.206 mtu 1450']
+      - name: qa-bm-lifecycle
+        image: localhost:5000/vmaas-qa:663c19a-arm
+        imagePullPolicy: IfNotPresent
+        workingDir: /tests
+        envFrom:
+          - secretRef:
+              name: vmaas-qa-credentials
+        env:
+          - name: CLOUDIA_TEST_ENV
+            value: staging
+          - name: ENABLE_KUBE_ACCESS_PROXY
+            value: "0"
+          - name: ENABLE_VAULT_ACCESS_PROXY
+            value: "0"
+          - name: VMAAS_VPC_HOST_OVERRIDDEN
+            value: http://vpc.launchlayer-csc.svc.cluster.local:8080
+          - name: VMAAS_COMPUTE_API_HOST_OVERRIDDEN
+            value: http://compute-api.launchlayer-csc.svc.cluster.local:8080
+          - name: VMAAS_STARFLEET_HOST_OVERRIDDEN
+            value: http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus/protocol/openid-connect
+          - name: VMAAS_VPC_READY_TIMEOUT
+            value: "600"
+          - name: VMAAS_VPC_DELETE_TIMEOUT
+            value: "900"
+          - name: VMAAS_BM_INSTANCE_TYPE
+            value: spark-arm
+          - name: LL_BM_SSH_USER
+            value: rocky
+          - name: VMAAS_BM_SSH_BEST_EFFORT
+            value: "0"
+          - name: LL_BM_EMPTY_SECURITY_GROUPS
+            value: "1"
+        command: [pytest]
+        args:
+          - testcases/e2e/test_e2e_bm_lifecycle.py::Test_E2E_BM_Lifecycle
+          - --color=no
+          - -o
+          - log_cli=true
+          - -o
+          - log_cli_level=INFO
+          - --junitxml=/artifacts/junit-test-report.xml

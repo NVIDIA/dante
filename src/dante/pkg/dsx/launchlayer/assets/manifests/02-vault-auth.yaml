@@ -15,6 +15,7 @@ metadata:
   name: vault-dgxc-dsx-auth
   namespace: vault-secrets-operator-system
 spec:
+  vaultConnectionRef: default
   method: kubernetes
   mount: kubernetes
   kubernetes:
