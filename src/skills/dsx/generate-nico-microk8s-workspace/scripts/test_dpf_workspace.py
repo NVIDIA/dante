@@ -63,7 +63,6 @@ class DPFWorkspaceTest(unittest.TestCase):
                         self.assertEqual(tasks["build-nico-images"]["target"], target)
                         self.assertEqual(tasks["install-nico-vm-prereqs"]["remote_vm_binary_path"], "/opt/current vmctl/bin/vm")
                         self.assertFalse(tasks["deploy-nico-microk8s"]["install_if_missing"])
-                        self.assertEqual(tasks["deploy-nico-vms"]["force_inject"], 0)
                         self.assertEqual(tasks["deploy-nico-vms"]["machines"], 3)
                         self.assertFalse(tasks["exercise-nico-machine-flow"]["register_only"])
                         self.assertNotIn("NICO_SKIP_DPF", tasks["deploy-nico-prerequisites"]["environment"])
@@ -93,7 +92,7 @@ class DPFWorkspaceTest(unittest.TestCase):
             {"dpf": True}, {"dpf_vm_binary_path": "/opt/vm"}, {"dpf_host_arch": "amd64"},
             {"dpf": True, "dpf_vm_binary_path": "relative/vm"},
             *({"dpf": True, "dpf_vm_binary_path": "/opt/vm", **extra} for extra in (
-                {"machines": 4}, {"force_inject": 1}, {"no_vm_lifecycle": True}, {"dpf_host_arch": "riscv64"},
+                {"machines": 4}, {"no_vm_lifecycle": True}, {"dpf_host_arch": "riscv64"},
             )),
         ):
             with self.subTest(options=options), self.assertRaises(ValueError):
@@ -122,11 +121,10 @@ class DPFWorkspaceTest(unittest.TestCase):
         self.assertEqual((self.output / "reports" / "keep.txt").read_text(), "previous run")
 
     def test_cli_default_and_dpf_opt_out(self):
-        for flags, expected, injection in (([], False, 1), (["--dpf"], True, 0), (["--no-dpf"], False, 1)):
+        for flags, expected in (([], False), (["--dpf"], True), (["--no-dpf"], False)):
             with patch("sys.argv", ["generator", "--workspace-name", "fixture", *flags]):
                 args = parse_args()
                 self.assertEqual(args.dpf, expected)
-                self.assertEqual(args.force_inject, injection)
 
 
 if __name__ == "__main__":

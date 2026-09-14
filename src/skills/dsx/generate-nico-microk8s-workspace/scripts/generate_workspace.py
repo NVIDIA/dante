@@ -634,20 +634,18 @@ def generate_workspace(
     no_vm_lifecycle: bool = False,
     minimum_disk_gb: int | None = None,
     machines: int = DEFAULT_VM_MACHINE_COUNT,
-    force_inject: int | None = None,
+    force_inject: int = DEFAULT_FORCE_INJECT_COUNT,
     dpf: bool = False,
     dpf_host_arch: str | None = None,
     dpf_vm_binary_path: str | None = None,
 ) -> None:
-    if force_inject is None:
-        force_inject = 0 if dpf else DEFAULT_FORCE_INJECT_COUNT
     if not 1 <= machines <= 99:
         raise ValueError("machines must be between 1 and 99")
-    if not 0 <= force_inject <= machines:
+    if not dpf and not 0 <= force_inject <= machines:
         raise ValueError("force_inject must be between 0 and machines")
     if dpf:
-        if no_vm_lifecycle or machines != 3 or force_inject != 0:
-            raise ValueError("--dpf requires the VM lifecycle, --machines 3, and --force-inject 0")
+        if no_vm_lifecycle or machines != 3:
+            raise ValueError("--dpf requires the VM lifecycle and --machines 3")
         if not dpf_vm_binary_path or not dpf_vm_binary_path.startswith("/") or "\n" in dpf_vm_binary_path:
             raise ValueError("--dpf requires --dpf-vm-binary-path with an absolute target-host path to a current vmctl binary")
         if dpf_host_arch not in (None, "arm64", "amd64"):
@@ -834,16 +832,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--force-inject",
         type=int,
-        help="Leading managed hosts to register directly; defaults to 1, or 0 with DPF",
+        default=DEFAULT_FORCE_INJECT_COUNT,
+        help="Leading managed hosts to register directly; the lifecycle task fully onboards the remainder",
     )
     args = parser.parse_args()
-    if args.force_inject is None:
-        args.force_inject = 0 if args.dpf else DEFAULT_FORCE_INJECT_COUNT
     if args.minimum_disk_gb is not None and args.minimum_disk_gb < 1:
         parser.error("--minimum-disk-gb must be a positive whole number of GB")
     if not 1 <= args.machines <= 99:
         parser.error("--machines must be between 1 and 99")
-    if not 0 <= args.force_inject <= args.machines:
+    if not args.dpf and not 0 <= args.force_inject <= args.machines:
         parser.error("--force-inject must be between 0 and --machines")
     if not 1 <= args.visualizer_port <= 65535:
         parser.error("--visualizer-port must be between 1 and 65535")

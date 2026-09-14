@@ -508,8 +508,7 @@ DPF lab configuration and waits for the selected BFB. Then run
 `exercise-nico-machine-flow` with `register_only: false` to enroll Expected
 Machines and observe controller-driven DPF provisioning and verification.
 
-The example requires `--machines 3`, `--force-inject 0` (selected automatically
-with DPF), and the VM lifecycle. Reject other counts, direct injection, and
+The example requires `--machines 3` and the VM lifecycle. Reject other counts and
 `--no-vm-lifecycle`. It uses a dedicated NICo site and does not add Machine-a-Tron
 or mock data. The generated minimum disk floor is 300 GB by default.
 

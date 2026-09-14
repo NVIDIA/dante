@@ -77,7 +77,6 @@ The key stays on the workstation and is mounted read-only into DANTE.
 | `--dpf-vm-binary-path` | Required with DPF | Absolute target-host path to the current vmctl binary. |
 | `--dpf-host-arch` | `arm64` | `arm64` selects `images-arm64`; `amd64` selects `images-all` to include x86 host PXE artifacts. DPF builds its own modeled ARM firmware. |
 | `--machines` | `3` | The DPF example supports exactly three managed hosts. |
-| `--force-inject` | `0` with DPF | DPF requires Expected Machine enrollment; direct injection is unavailable. |
 | `--minimum-disk-gb` | `300` with DPF | Free-space floor for the remote build checkout. |
 
 All task feature switches are nested under `dpf.enabled`. Service image and

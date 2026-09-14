@@ -63,14 +63,14 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if machines < 1 || machines > 99 {
 		return r, fmt.Errorf("deploy-nico-vms machines must be between 1 and 99")
 	}
-	if t.conf.ForceInject < 0 || t.conf.ForceInject > machines {
-		return r, fmt.Errorf("deploy-nico-vms force_inject must be between 0 and machines (%d)", machines)
-	}
 	if t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled {
-		if machines != 3 || t.conf.ForceInject != 0 {
-			return r, fmt.Errorf("DPF modeled hardware requires machines: 3 and force_inject: 0")
+		if machines != 3 {
+			return r, fmt.Errorf("DPF modeled hardware requires machines: 3")
 		}
 		return t.deployDPF(r, workingDirectory)
+	}
+	if t.conf.ForceInject < 0 || t.conf.ForceInject > machines {
+		return r, fmt.Errorf("deploy-nico-vms force_inject must be between 0 and machines (%d)", machines)
 	}
 	if r.PrepareNicoDpf != nil {
 		return r, fmt.Errorf("deploy-nico-vms must set dpf.enabled when using prepare-nico-dpf results")
@@ -139,7 +139,7 @@ func (t Task) deployDPF(r tasks.WorkflowResults, workingDirectory string) (tasks
 	if err := nico_dpf.NewClient(sshClient).Phase(workingDirectory, "deploy"); err != nil {
 		return r, err
 	}
-	hosts := nico_vm.ManagedHostTopologyForCount(3, 0)
+	hosts := nico_vm.DefaultManagedHostTopology()
 	for index := range hosts {
 		host := &hosts[index]
 		host.HostName = strings.Replace(host.HostName, "nico-local-", "nico-local-dpf-", 1)
