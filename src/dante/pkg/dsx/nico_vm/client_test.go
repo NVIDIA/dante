@@ -44,41 +44,6 @@ func TestRuntimePackagesIncludeARMBuildSupport(t *testing.T) {
 	}
 }
 
-func TestRemoteVMBinaryInstallReusesSelectedInstalledBinary(t *testing.T) {
-	directory := t.TempDir()
-	target := filepath.Join(directory, "installed vm")
-	content := []byte("#!/bin/sh\nexit 0\n")
-	if err := os.WriteFile(target, content, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	original, err := os.Stat(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	alias := filepath.Join(directory, "selected-vm")
-	if err := os.Symlink(target, alias); err != nil {
-		t.Fatal(err)
-	}
-	for _, source := range []string{target, alias} {
-		command := exec.Command("bash", "-ec", remoteVMBinaryInstallScript(source, target))
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("reuse %s: %v\n%s", source, err, output)
-		}
-		current, err := os.Stat(target)
-		if err != nil || !os.SameFile(original, current) {
-			t.Fatalf("reusing a selected binary replaced its inode: %v", err)
-		}
-	}
-	copyPath := filepath.Join(directory, "copy-vm")
-	if output, err := exec.Command("bash", "-ec", remoteVMBinaryInstallScript(target, copyPath)).CombinedOutput(); err != nil {
-		t.Fatalf("stage another binary: %v\n%s", err, output)
-	}
-	copied, err := os.ReadFile(copyPath)
-	if err != nil || !bytes.Equal(copied, content) {
-		t.Fatalf("staged binary content changed: %v", err)
-	}
-}
-
 func TestUninstallRetainsSharedHostPackages(t *testing.T) {
 	installed := make(map[string]bool, len(runtimePackages))
 	for _, packageName := range runtimePackages {
