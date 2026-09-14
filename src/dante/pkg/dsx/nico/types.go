@@ -5,7 +5,10 @@
 // validating NVIDIA Infrastructure Controller components.
 package nico
 
-import "time"
+import (
+	"sync"
+	"time"
+)
 
 // ClientCertificateRequest describes a short-lived certificate issued by the
 // NICo prerequisite Vault for direct administrative API calls.
@@ -24,13 +27,15 @@ type ClientCertificateRequest struct {
 // certificate material are deliberately private so callers cannot serialize
 // them into task results or logs.
 type ClientCertificate struct {
-	certificatePEM []byte
-	privateKeyPEM  []byte
-	issuingCAPEM   []byte
-	serialNumber   string
-	request        ClientCertificateRequest
-	dryRun         bool
-	stratumSIMHost *stratumSIMScoutSession
+	certificatePEM    []byte
+	privateKeyPEM     []byte
+	issuingCAPEM      []byte
+	serialNumber      string
+	request           ClientCertificateRequest
+	dryRun            bool
+	stratumSIMHostsMu sync.Mutex
+	stratumSIMPassMu  sync.Mutex
+	stratumSIMHosts   map[string]*stratumSIMScoutSession
 }
 
 // BMCRootCredential is one Forge root-BMC credential keyed by MAC address.
@@ -496,6 +501,10 @@ type NICoUIDataSpec struct {
 	IPBlockPrefixLength int
 	SubnetPrefixLength  int
 	CreateInstance      bool
+	// Optional dataset identities. Empty values preserve the single-H100 API.
+	Machines            map[string]string
+	HardwareName        string
+	HardwareDescription string
 }
 
 // NICoUIDataResult contains stable IDs for the cohesive API-created dataset.
@@ -513,6 +522,7 @@ type NICoUIDataResult struct {
 	OperatingSystemID   string
 	SSHKeyGroupID       string
 	InstanceID          string
+	InstanceIDs         map[string]string
 	Created             map[string]bool
 	Operations          []LifecycleOperationResult
 }

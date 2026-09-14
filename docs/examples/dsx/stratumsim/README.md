@@ -9,6 +9,9 @@ Do not use full destroy on a shared NICo/vmctl site: it removes NICo infrastruct
 The full deploy workflow derives its Redfish compatibility image from the
 `build-nico-images` result (registry, tag, and detected architecture), so the
 generated YAML does not pin a second copy of the NICo runtime image reference.
+Cached deployment derives that same companion image from the registry-verified
+NICo core revision and build-host architecture, and verifies its manifest before
+deploying the simulator. It does not require rerunning the image build.
 For `deploy-stratum-sim-only` without build results, explicitly set
 `tasks.deploy-stratum-sim.redfish_proxy_image` to an existing versioned image
 or digest containing `nginx`, `openssl`, and `python3`.

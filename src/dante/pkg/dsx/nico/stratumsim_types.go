@@ -5,6 +5,7 @@ package nico
 
 // StratumSIMRequest describes one registry-backed StratumSIM deployment.
 type StratumSIMRequest struct {
+	DatasetSHA256     string
 	Image             string
 	Namespace         string
 	Name              string
@@ -40,6 +41,9 @@ type StratumSIMNICoIdentity struct {
 	BMCMACAddress        string
 	ChassisSerialNumber  string
 	ExpectedSerialNumber string
+	HostMACAddress       string
+	MachineArchitecture  string
+	ProductName          string
 }
 
 // StratumSIMEndpointForwardRequest describes the Spark-loopback service forward.

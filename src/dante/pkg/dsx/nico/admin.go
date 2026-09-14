@@ -896,6 +896,17 @@ func (c Client) withForgeAdmin(ctx context.Context, certificate *ClientCertifica
 }
 
 func (c Client) withForgeAdminDeadline(ctx context.Context, certificate *ClientCertificate, target forgeAdminTarget, timeout time.Duration, operation func(context.Context, grpc.ClientConnInterface, protoreflect.ServiceDescriptor) error) error {
+	if session := c.datasetSession; session != nil {
+		if session.certificate != certificate || session.target != target || len(certificate.privateKeyPEM) == 0 {
+			return errors.New("dataset Forge session identity or target mismatch")
+		}
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		callCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		return operation(callCtx, session.connection, session.service)
+	}
 	if !c.remote {
 		return errors.New("NICo Forge administration requires a remote client")
 	}
@@ -1141,10 +1152,13 @@ func (certificate *ClientCertificate) clear() {
 	certificate.privateKeyPEM = nil
 	certificate.issuingCAPEM = nil
 	certificate.serialNumber = ""
-	if certificate.stratumSIMHost != nil {
-		certificate.stratumSIMHost.certificate.clear()
-		certificate.stratumSIMHost = nil
+	// Callers join all Scout workers before revoking/clearing the certificate.
+	certificate.stratumSIMHostsMu.Lock()
+	defer certificate.stratumSIMHostsMu.Unlock()
+	for _, session := range certificate.stratumSIMHosts {
+		session.certificate.clear()
 	}
+	certificate.stratumSIMHosts = nil
 }
 
 func (c Client) resolveServiceClusterIP(namespace, service string) (string, error) {
