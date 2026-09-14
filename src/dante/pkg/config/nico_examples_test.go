@@ -168,7 +168,9 @@ func TestNicoDPFExampleUsesExistingMicrok8s(t *testing.T) {
 	assert.Assert(t, *conf.Tasks.ExerciseNicoMachineFlow.DPF.Enabled)
 	assert.Assert(t, !*conf.Tasks.ExerciseNicoMachineFlow.RegisterOnly)
 	assert.Assert(t, *conf.Tasks.DestroyNicoVms.DPF.Enabled)
-	assert.Assert(t, conf.Tasks.InstallNicoVmPrereqs.RemoteVMBinaryPath != "")
+	assert.Equal(t, conf.Tasks.InstallNicoVmPrereqs.LocalVMBinaryPath, "")
+	assert.Equal(t, conf.Tasks.InstallNicoVmPrereqs.RemoteVMBinaryPath, "")
+	assert.Equal(t, conf.Tasks.InstallNicoVmPrereqs.RemoteVMSourcePath, "")
 	var deploy, destroy []string
 	for _, task := range conf.Workflows["deploy-nico-dpf"] {
 		deploy = append(deploy, task.Name)

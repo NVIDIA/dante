@@ -16,29 +16,6 @@ test -x "$DANTE_DPF_NICO_SOURCE/pxe/mkosi/bin/mkosi"
 python3 -c 'import yaml, tomllib'
 systemctl --user is-active --quiet vm-daemon.service
 "$VM_BIN" --state-dir "$VM_STATE_DIR" ps -q >/dev/null
-# Check the selected client against the running daemon, including sg wrappers.
-daemon_pid=$(systemctl --user show vm-daemon.service -p MainPID --value)
-python3 - "$VM_BIN" "$daemon_pid" <<'PY'
-import pathlib, sys
-target = pathlib.Path(sys.argv[1]).resolve()
-pending, seen = [sys.argv[2]], set()
-while pending:
-    pid = pending.pop()
-    if pid in seen or not pid.isdecimal() or int(pid) <= 0:
-        continue
-    seen.add(pid)
-    proc = pathlib.Path('/proc') / pid
-    try:
-        # setgid launchers may hide their executable link while exposing their
-        # children. Keep traversing those children to find the actual daemon.
-        pending.extend((proc / 'task' / pid / 'children').read_text().split())
-        if (proc / 'exe').resolve() == target:
-            break
-    except (FileNotFoundError, PermissionError):
-        continue
-else:
-    raise SystemExit('vm-daemon.service is not running the selected VM executable; rerun install-nico-vm-prereqs')
-PY
 "$VM_BIN" --state-dir "$VM_STATE_DIR" doctor
 nodes=$("$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" get nodes -o json)
 jq -e '.items | length == 1 and all(.[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' <<<"$nodes" >/dev/null || {

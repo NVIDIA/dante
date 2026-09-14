@@ -28,7 +28,7 @@ func TestDPFLifecycleDryRun(t *testing.T) {
 	}
 	results := tasks.WorkflowResults{
 		BuildNicoImages:      &buildtypes.Result{DPFEnabled: true, SourcePath: conf.Tasks.BuildNicoImages.SourcePath, Registry: conf.Tasks.BuildNicoImages.Registry, Tag: conf.Tasks.BuildNicoImages.Tag, DPFCharts: []string{"nico-host-1:5000/nico/nico-dpu-agent:0.1.0"}},
-		InstallNicoVmPrereqs: &installtypes.Result{WorkingDirectory: conf.Tasks.InstallNicoVmPrereqs.WorkingDirectory, VMBinarySource: "remote-binary"},
+		InstallNicoVmPrereqs: &installtypes.Result{WorkingDirectory: conf.Tasks.InstallNicoVmPrereqs.WorkingDirectory, VMBinarySource: "dante-bundled-binary"},
 	}
 	for _, init := range []func(tasks.WorkflowConfig) (tasks.Task, error){InitTask, deploy_nico_vms.InitTask, exercise_nico_machine_flow.InitTask, destroy_nico_vms.InitTask} {
 		task, err := init(conf)

@@ -54,7 +54,7 @@ allowed, and each task remains responsible for idempotency when rerun.
 
 Choose the NICo profile before generation. The default `--no-dpf` uses the
 normal VM and Machine-a-Tron workflows described below. `--dpf` selects the
-DPF example; follow [DPF workspaces](#dpf-workspaces) for its task order,
+DPF workflow; follow [DPF workspaces](#dpf-workspaces) for its task order,
 topology, prerequisites, and retention policy. Both profiles use the same three
 workflow filenames and names. Common SSH, Visualizer, reports, and resume rules
 apply to both. Normal-profile simulator, cached-deploy, and clean-room teardown
@@ -493,10 +493,10 @@ generator that moves either ordering surfaces as a reviewable diff.
 
 ## DPF workspaces
 
-Use `--dpf --dpf-vm-binary-path /absolute/target/path/to/vm` to generate the
-13-VM DPF example on the target's existing single-node MicroK8s cluster. The
-binary must support the DPF example's media operations and match the
-active user daemon. `--dpf-host-arch arm64` is the default; choose `amd64` for
+Use `--dpf` to generate the
+13-VM NICo deployment with DPF on the target's existing single-node MicroK8s
+cluster. VM runtime installation uses `install-nico-vm-prereqs`.
+`--dpf-host-arch arm64` is the default; choose `amd64` for
 an x86 target so the image build includes x86 host PXE artifacts; DPF builds its own modeled ARM firmware.
 
 Derive the task definitions and ordering from `dante-nico-dpf.yaml`, with
@@ -508,7 +508,7 @@ DPF lab configuration and waits for the selected BFB. Then run
 `exercise-nico-machine-flow` with `register_only: false` to enroll Expected
 Machines and observe controller-driven DPF provisioning and verification.
 
-The example requires `--machines 3` and the VM lifecycle. Reject other counts and
+DPF requires `--machines 3` and the VM lifecycle. Reject other counts and
 `--no-vm-lifecycle`. It uses a dedicated NICo site and does not add Machine-a-Tron
 or mock data. The generated minimum disk floor is 300 GB by default.
 
@@ -516,12 +516,12 @@ Keep `deploy-nico-microk8s.install_if_missing: false`. DPF cleanup deregisters
 the machines before Core removal, removes DPF prerequisites before destroying
 VMs, and retains MicroK8s, the registry, source checkouts, images, and installed
 VM runtime. Keep cleanup tasks and analysis runnable after earlier failures;
-the DPF adapter still guards ownership and ordering. Do not append the normal
+the DPF tasks enforce ownership and ordering. Do not append the normal
 workspace's full-host teardown or cached-deploy workflows.
 
 Generate the DPF README from `NICO_DPF_WORKSPACE.md`, including the common
 Ubuntu bootstrap section adjusted to require an existing MicroK8s cluster.
-Document Helm OCI support, passwordless sudo, the current vmctl binary,
+Document Helm OCI support, passwordless sudo,
 architecture selection, the MicroK8s pod CIDR, and cleanup before switching
 profiles. Preserve `.env` and `reports/` on forced regeneration. Validate all
 three named workflows in dry-run mode using validation copies as above.

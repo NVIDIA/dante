@@ -175,7 +175,7 @@ Machine-a-Tron, but it does not exercise the managed-host VM lifecycle.
 ## Generate the workspace
 
 The default `--no-dpf` generates the normal NICo workspace described here.
-For the DPF example, add `--dpf --dpf-vm-binary-path /absolute/target/path/to/vm`.
+To enable DPF, add `--dpf`.
 DPF uses the existing single-node MicroK8s cluster and generates its own README;
 see [DPF workspace details](NICO_DPF_WORKSPACE.md). Use `--dpf-host-arch amd64`
 for an x86 target; the DPF default is `arm64`.

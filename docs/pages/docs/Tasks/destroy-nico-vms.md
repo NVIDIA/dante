@@ -76,7 +76,7 @@ guessed fallback configuration.
 | Parameter | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `skip` | boolean | `false` | No | Skip VM destruction. |
-| `dpf.enabled` | boolean | `false` | No | Destroy the prepared DPF example after DPF prerequisite removal. |
+| `dpf.enabled` | boolean | `false` | No | Destroy the DPF VM stack after DPF prerequisite removal. |
 | `working_directory` | string | None | Yes | Absolute remote NICo VM workspace containing the executable and state. |
 | `remove_vm_dir` | boolean | `false` | No | Remove the complete VM workspace and cached images after teardown. Leave false to reuse VM builds in later DANTE runs. |
 | `kubeconfig_path` | string | Empty | No | Remote kubeconfig used to restore NICo Multus state. If unavailable, non-Kubernetes cleanup continues and the task reports incomplete cleanup. |

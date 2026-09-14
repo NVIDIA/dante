@@ -637,7 +637,6 @@ def generate_workspace(
     force_inject: int = DEFAULT_FORCE_INJECT_COUNT,
     dpf: bool = False,
     dpf_host_arch: str | None = None,
-    dpf_vm_binary_path: str | None = None,
 ) -> None:
     if not 1 <= machines <= 99:
         raise ValueError("machines must be between 1 and 99")
@@ -646,13 +645,11 @@ def generate_workspace(
     if dpf:
         if no_vm_lifecycle or machines != 3:
             raise ValueError("--dpf requires the VM lifecycle and --machines 3")
-        if not dpf_vm_binary_path or not dpf_vm_binary_path.startswith("/") or "\n" in dpf_vm_binary_path:
-            raise ValueError("--dpf requires --dpf-vm-binary-path with an absolute target-host path to a current vmctl binary")
         if dpf_host_arch not in (None, "arm64", "amd64"):
             raise ValueError("--dpf-host-arch must be arm64 or amd64")
         dpf_host_arch = dpf_host_arch or "arm64"
-    elif dpf_host_arch is not None or dpf_vm_binary_path is not None:
-        raise ValueError("--dpf-host-arch and --dpf-vm-binary-path require --dpf")
+    elif dpf_host_arch is not None:
+        raise ValueError("--dpf-host-arch requires --dpf")
 
     examples_dir = repo_root.resolve() / "docs" / "examples" / "dsx"
     required_templates = [examples_dir / name for name in (*WORKFLOW_FILES, README_TEMPLATE)]
@@ -675,7 +672,7 @@ def generate_workspace(
         raise FileExistsError(f"refusing to overwrite existing workspace files: {', '.join(existing)}")
 
     sources = (
-        dpf_workflow_sources(examples_dir, dpf_host_arch, dpf_vm_binary_path)
+        dpf_workflow_sources(examples_dir, dpf_host_arch)
         if dpf else {name: (examples_dir / name).read_text() for name in WORKFLOW_FILES}
     )
     rendered_workflows: dict[str, str] = {}
@@ -739,7 +736,6 @@ def generate_workspace(
     )
     if dpf:
         readme = readme.replace("DPF_HOST_ARCH", dpf_host_arch)
-        readme = readme.replace("DPF_VM_BINARY_PATH", shlex.quote(dpf_vm_binary_path))
         if minimum_disk_gb is not None:
             readme = readme.replace("at least 300 GB", f"at least {minimum_disk_gb} GB")
     for name, rendered in rendered_workflows.items():
@@ -803,15 +799,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--force", action="store_true", help="Refresh generated YAML and README files")
     parser.add_argument(
         "--dpf", action=argparse.BooleanOptionalAction, default=False,
-        help="Deploy the 13-VM DPF example on existing MicroK8s; disabled by default",
+        help="Deploy NICo with DPF and 13 VMs on existing MicroK8s; disabled by default",
     )
     parser.add_argument(
         "--dpf-host-arch", choices=("arm64", "amd64"),
         help="DPF target-host architecture; defaults to arm64 (amd64 includes x86 host PXE artifacts)",
-    )
-    parser.add_argument(
-        "--dpf-vm-binary-path",
-        help="Required with --dpf: absolute target-host path to a current vmctl binary supporting the DPF example",
     )
     parser.add_argument(
         "--no-vm-lifecycle",
@@ -880,7 +872,6 @@ def main() -> None:
         force_inject=args.force_inject,
         dpf=args.dpf,
         dpf_host_arch=args.dpf_host_arch,
-        dpf_vm_binary_path=args.dpf_vm_binary_path,
     )
 
 

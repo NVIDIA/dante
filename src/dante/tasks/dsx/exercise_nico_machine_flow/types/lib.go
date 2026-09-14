@@ -120,7 +120,7 @@ type Result struct {
 
 // DPFConfig contains the task-owned DPF options.
 type DPFConfig struct {
-	Enabled *bool `yaml:"enabled" default:"false" helptext:"Register DPF Expected Machines and wait for controller-driven provisioning and example verification; register_only stops after registration"`
+	Enabled *bool `yaml:"enabled" default:"false" helptext:"Register DPF Expected Machines, wait for controller-driven provisioning, and verify DPU readiness; register_only stops after registration"`
 }
 
 // DPFResult records the provisioning observed after Expected Machine registration.

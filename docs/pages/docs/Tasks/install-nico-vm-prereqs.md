@@ -7,17 +7,14 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
-The modeled DPF workflow requires a current vmctl runtime from the checkout
-containing `nico-local-dpf`. Configure one of `local_vm_binary_path`,
-`remote_vm_binary_path`, or `remote_vm_source_path` for that workflow. DANTE's
-bundled runtime predates its media support. The task also installs Python YAML,
-ripgrep, OpenSSL, iptables, and Skopeo used by [prepare-nico-dpf](prepare-nico-dpf.md).
-
 `install-nico-vm-prereqs` prepares the configured SSH host to run the scalable
 NICo managed-host lab. It installs the VM runtime and image-build dependencies
 with `apt`, installs Packer from HashiCorp's apt repository, and places the
 `vm` executable at `<working_directory>/bin/vm`. It never writes
 `/usr/local/bin/vm`.
+
+The task also installs Python YAML, ripgrep, OpenSSL, iptables, and Skopeo used by
+[prepare-nico-dpf](prepare-nico-dpf.md).
 
 By default the executable is the Linux artifact matching the SSH target host's
 architecture, built from DANTE's vendored `src/vm` source while constructing
