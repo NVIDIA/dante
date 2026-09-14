@@ -248,12 +248,6 @@ func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 	}
 }
 
-type fakeMachineFlowDPF struct {
-	phase func(string, string) error
-}
-
-func (f fakeMachineFlowDPF) Phase(working, phase string) error { return f.phase(working, phase) }
-
 func TestDPFMachineFlowObservesProvisioningAfterEnrollment(t *testing.T) {
 	for _, scenario := range []string{"ready", "failed", "register-only"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -262,18 +256,18 @@ func TestDPFMachineFlowObservesProvisioningAfterEnrollment(t *testing.T) {
 			api, vm := &fakeMachineFlowAPI{}, &fakeMachineFlowVM{}
 			topology := nico_vm.DefaultManagedHostTopology()
 			linked, waits := false, 0
-			dpf := fakeMachineFlowDPF{phase: func(working, phase string) error {
+			observeDPF := func(working string) error {
 				waits++
-				if working != "/lab/vm" || phase != "wait" || !linked || api.ensureCalls != len(topology) {
-					t.Fatalf("DPF observation before enrollment: working=%s phase=%s linked=%v calls=%d", working, phase, linked, api.ensureCalls)
+				if working != "/lab/vm" || !linked || api.ensureCalls != len(topology) {
+					t.Fatalf("DPF observation before enrollment: working=%s linked=%v calls=%d", working, linked, api.ensureCalls)
 				}
 				if scenario == "failed" {
 					return fmt.Errorf("DPU entered Error")
 				}
 				return nil
-			}}
+			}
 			result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{workingDirectory: "/lab/vm"}),
-				api, vm, dpf, topology, func(context.Context) error { return nil },
+				api, vm, observeDPF, topology, func(context.Context) error { return nil },
 				func(context.Context, *types.Result) error { linked = true; return nil },
 				func(context.Context, *types.Result) error {
 					t.Fatal("DPF must not set NICo PXE boot overrides")

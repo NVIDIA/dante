@@ -5,8 +5,8 @@ package destroy_nico_vms
 
 import (
 	"fmt"
+
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_dpf"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -54,19 +54,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice("Removed DANTE-owned NICo Expected Machines", "count", len(removedExpectedMachines))
 	}
 	if dpf {
-		working := t.conf.WorkingDirectory
-		if working == "" && r.DeployNicoVms != nil {
-			working = r.DeployNicoVms.WorkingDirectory
-		}
-		if working == "" && r.PrepareNicoDpf != nil {
-			working = r.PrepareNicoDpf.WorkingDirectory
-		}
-		if err := nico_dpf.NewClient(sshClient).Phase(working, "destroy"); err != nil {
-			return r, err
-		}
-		r.DestroyNicoVms = &types.Result{WorkingDirectory: working, StackRemoved: true, NetworksDetached: true, MultusRemoved: true,
-			ExpectedMachinesRemoved: len(removedExpectedMachines), RemovedExpectedMachineIDs: removedExpectedMachines}
-		return r, nil
+		return t.destroyDPF(sshClient, r, removedExpectedMachines)
 	}
 	sudoPassword := t.conf.SudoPassword
 	if sudoPassword == "" {

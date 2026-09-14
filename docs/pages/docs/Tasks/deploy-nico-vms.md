@@ -19,6 +19,9 @@ checks, and readiness of the selected built BFB. Then run
 and `register_only: false` to register Expected Machines and observe DPF
 provisioning. Other image and attachment options below configure the non-DPF path.
 
+The DPF actions run from this task's embedded script through the existing SSH
+client, including streamed output and dry-run recording.
+
 Omitting `dpf` retains the following existing managed-host workflow.
 
 `deploy-nico-vms` creates a scalable NICo managed-host lab on the configured

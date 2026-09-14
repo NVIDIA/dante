@@ -17,6 +17,8 @@ owned attachment fields when their resources still exist, stops scoped
 registry/Redfish services, and removes the modeled VM networks. It retains
 MicroK8s, images, the prepared NICo checkout, the installed VM daemon, and DPF
 build artifacts under `<working_directory>/dpf/cache`.
+The task stages the current cleanup scripts and executes its embedded DPF
+cleanup script through the existing SSH client, using the saved ownership records.
 DPF mode requires `remove_vm_dir: false`; use `uninstall-nico-vm-prereqs`
 afterward with `remove_vm_dir: true` to remove the workspace and its caches.
 Repeating completed DPF

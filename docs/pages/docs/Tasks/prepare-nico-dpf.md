@@ -38,7 +38,7 @@ The runtime user needs KVM access, Docker, Helm with OCI support, and passwordle
 sudo. The bundled
 DANTE `vm` binary predates this example's media support: configure one explicit
 binary/source override in `install-nico-vm-prereqs`, using a current vmctl
-checkout containing this example. The client checks that the selected binary
+checkout containing this example. The task checks that the selected binary
 matches the active user daemon. The first build downloads Ubuntu, Go, DOCA/HBN,
 and CNI inputs and can take hours; ARM64 DPUs use emulation on x86 hosts.
 Preparation enables MicroK8s Multus when missing and gives the existing
@@ -138,5 +138,6 @@ these directories preserves package downloads and build outputs; preparation
 still invokes the PXE builder, image exports, and publication steps. It does
 not skip all image builds merely because artifact files exist.
 
-Dry-run records archive staging and phase commands through the SSH client;
+The task uploads the example and runs its preparation script through the existing
+SSH client. Dry-run records archive staging and preparation commands;
 it does not build images, create VMs, or contact Kubernetes.
