@@ -60,7 +60,7 @@ else
 fi
 
 first_json_field() {
-  grep -o "\"$2\":\"[^\"]*\"" <<<"$1" | head -1 | sed 's/.*:"\(.*\)"/\1/'
+  grep -o "\"$2\":\"[^\"]*\"" <<<"$1" | head -1 | sed 's/.*:"\(.*\)"/\1/' || true
 }
 
 create_client() {

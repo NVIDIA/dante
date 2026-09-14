@@ -8,7 +8,10 @@ mtlsCertificates:
   - phaidra
   - bms
 envoyProxy:
-  loadBalancerIP: "192.168.49.224"
+  # 192.168.176.206: free address in this lab's MetalLB pool
+  # (192.168.176.200-230); ytl-dev1's own 192.168.49.224 isn't reachable
+  # from this cluster's LoadBalancer address space.
+  loadBalancerIP: "192.168.176.206"
 # Org's canonical is 3/6 (HA); 1/1 is enough for our single-node lab.
 envoyHpa:
   minReplicas: 1

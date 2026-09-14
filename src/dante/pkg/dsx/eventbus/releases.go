@@ -85,9 +85,35 @@ func DeployReleases(client nico.Client) error {
 		if err := deployRelease(client, r); err != nil {
 			return fmt.Errorf("deploy Helm release %s: %w", r.name, err)
 		}
+		if r.name == "envoy-gateway" {
+			if err := client.RunScript(applyGatewayClassScript, nil); err != nil {
+				return fmt.Errorf("apply eg GatewayClass: %w", err)
+			}
+		}
 	}
 	return nil
 }
+
+// applyGatewayClassScript creates the "eg" GatewayClass every Gateway
+// resource this package's event-bus-resources chart creates references via
+// className: eg (see assets/chart/templates/gateway.yaml). Neither the
+// upstream envoy-gateway Helm chart nor anything else in this package ever
+// created this -- found live when the Gateway resources sat at
+// status.conditions[].reason=Pending ("Waiting for controller") forever,
+// with lastTransitionTime stuck at the zero value, because no GatewayClass
+// existed for the controller to match against at all. Idempotent -- kubectl
+// apply is safe to re-run. Must run after envoy-gateway's own Helm release
+// installs the gatewayclass-controller-name it references.
+const applyGatewayClassScript = `
+cat <<'EOF' | microk8s kubectl apply -f -
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: eg
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+EOF
+`
 
 // eventBusResourcesChartRemoteDir is where DeployReleases materializes the
 // embedded event-bus-resources chart on the target host before installing
