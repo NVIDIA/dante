@@ -152,6 +152,18 @@ func (c Client) runCapture(script string) (string, error) {
 	return string(output), err
 }
 
+const validateSourceCheckoutScript = `if ! "${created}"; then
+  checkout_status="$(git -C "${source_path}" status --porcelain)"
+  # The DPF build uses the reference ARM64 output directory, which older NICo
+  # revisions do not ignore. Allow only its untracked directory entry; tracked
+  # edits, a file/symlink at that path, and unrelated untracked files still fail.
+  checkout_status="$(printf '%s\n' "${checkout_status}" | sed '\|^?? target-arm64-local/$|d')"
+  if [ -n "${checkout_status}" ]; then
+    echo "NICo source checkout has uncommitted changes: ${source_path}" >&2
+    exit 1
+  fi
+fi`
+
 func (c Client) CheckoutSource(req SourceCheckoutRequest) (SourceCheckoutResult, error) {
 	repository := strings.TrimSpace(req.Repository)
 	revision := strings.TrimSpace(req.Revision)
@@ -181,10 +193,7 @@ fi
 # checkout. Remove only that DANTE-owned legacy artifact before enforcing the
 # clean-checkout invariant.
 rm -f "${source_path}/.dante-buildkitd.toml"
-if ! "${created}" && [ -n "$(git -C "${source_path}" status --porcelain)" ]; then
-  echo "NICo source checkout has uncommitted changes: ${source_path}" >&2
-  exit 1
-fi
+%s
 if %s; then
   git -C "${source_path}" fetch origin "${revision}"
   checkout_revision=FETCH_HEAD
@@ -197,7 +206,7 @@ if %s; then
   git -C "${source_path}" submodule update --init --recursive
 fi
 printf 'DANTE_NICO_REVISION=%%s\n' "$(git -C "${source_path}" rev-parse HEAD)"
-`, shellQuote(repository), shellQuote(revision), shellQuote(sourcePath), update, submodules)
+`, shellQuote(repository), shellQuote(revision), shellQuote(sourcePath), validateSourceCheckoutScript, update, submodules)
 	output, err := c.run(script)
 	if err != nil {
 		return SourceCheckoutResult{}, fmt.Errorf("checkout NICo source on remote host: %w", err)
@@ -393,9 +402,12 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	}
 	images := []string{"nico", "nico-rest-api", "nico-rest-workflow", "nico-rest-site-manager", "nico-rest-site-agent", "nico-rest-db", "nico-rest-cert-manager", "nico-flow", "nico-psm", "nico-nsm", "nico-mcp"}
 	if req.Target == "images-all" {
-		images = append(images, "machine-validation", "boot-artifacts-x86_64", "boot-artifacts-aarch64")
+		images = append(images, "machine-validation", "boot-artifacts-x86_64")
+		if !req.DPFEnabled {
+			images = append(images, "boot-artifacts-aarch64")
+		}
 	}
-	if req.Target == "images-arm64" {
+	if req.Target == "images-arm64" && !req.DPFEnabled {
 		images = append(images, "boot-artifacts-aarch64")
 	}
 	if req.IncludeMachineATron {
@@ -484,11 +496,20 @@ func buildImagesArchitecture(target, detected string) (string, error) {
 
 func buildImagesMakeArgs(req BuildImagesRequest, architecture string) []string {
 	if req.Target == "images-arm64" {
-		return []string{
-			"images", "images-bfb",
-			"IMAGE_REGISTRY=" + strings.TrimSuffix(req.Registry, "/"), "IMAGE_TAG=" + req.Tag,
-			"IMAGE_ARCHES=arm64", "NICO_ARCHES=arm64", "DPU_ARCHES=arm64",
+		args := []string{"images"}
+		if !req.DPFEnabled {
+			args = append(args, "images-bfb")
 		}
+		return append(args,
+			"IMAGE_REGISTRY="+strings.TrimSuffix(req.Registry, "/"), "IMAGE_TAG="+req.Tag,
+			"IMAGE_ARCHES=arm64", "NICO_ARCHES=arm64", "DPU_ARCHES=arm64",
+		)
+	}
+	if req.Target == "images-all" && req.DPFEnabled {
+		// The modeled DPF firmware is built by prepare-nico-dpf. Only x86
+		// host PXE artifacts are inherited from the upstream hardware build.
+		return []string{"images", "images-machine-validation", "images-boot-artifacts",
+			"IMAGE_REGISTRY=" + strings.TrimSuffix(req.Registry, "/"), "IMAGE_TAG=" + req.Tag}
 	}
 	makeArgs := []string{
 		req.Target,

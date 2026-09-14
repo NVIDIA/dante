@@ -158,9 +158,11 @@ type MachineATronResult struct {
 
 // PrerequisitesRequest runs the upstream, ordered prerequisites installer.
 type PrerequisitesRequest struct {
-	SourcePath  string
-	Environment map[string]string
-	ExtraArgs   []string
+	SourcePath              string
+	Environment             map[string]string
+	ExtraArgs               []string
+	ChartDownloadAttempts   int
+	ChartDownloadRetryDelay time.Duration
 }
 
 // PostgreSQLReadinessRequest describes the primary database gate used before
@@ -446,10 +448,11 @@ type MachineFlowRequest struct {
 	OpenAPIRevision string
 }
 
-// MachineFlowSite is the stable site identity required by site-scoped APIs.
+// MachineFlowSite is the site identity and registration state returned by REST.
 type MachineFlowSite struct {
-	ID   string `json:"id" yaml:"id"`
-	Name string `json:"name" yaml:"name"`
+	ID     string `json:"id" yaml:"id"`
+	Name   string `json:"name" yaml:"name"`
+	Status string `json:"status" yaml:"status"`
 }
 
 // ExpectedMachineSpec contains the identity NICo uses to anticipate discovery.

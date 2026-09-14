@@ -7,6 +7,12 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
+The modeled DPF workflow requires a current vmctl runtime from the checkout
+containing `nico-local-dpf`. Configure one of `local_vm_binary_path`,
+`remote_vm_binary_path`, or `remote_vm_source_path` for that workflow. DANTE's
+bundled runtime predates its media support. The task also installs Python YAML,
+ripgrep, OpenSSL, iptables, and Skopeo used by [prepare-nico-dpf](prepare-nico-dpf.md).
+
 `install-nico-vm-prereqs` prepares the configured SSH host to run the scalable
 NICo managed-host lab. It installs the VM runtime and image-build dependencies
 with `apt`, installs Packer from HashiCorp's apt repository, and places the
@@ -131,7 +137,7 @@ an equivalent generated artifact directory.
 
 The apt-managed set includes x86 and ARM QEMU, qemu-img, qemu-user-static,
 iPXE, OVMF, AAVMF, the AArch64 cross compiler, networking tools, OpenSSH, ACL,
-AppArmor, WireGuard, xorriso, Go, Make, jq, and supporting host utilities.
+AppArmor, WireGuard, xorriso, Go, Make, jq, Skopeo, and supporting host utilities.
 Packer is installed from the HashiCorp apt repository. The foreign-architecture
 `qemu-user-static` registration is activated and validated before installation
 continues on every supported host.

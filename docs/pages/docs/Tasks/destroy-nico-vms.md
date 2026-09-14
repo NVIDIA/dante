@@ -7,6 +7,21 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
+For a DPF deployment, set `dpf.enabled: true`. Deregister its Machines while
+NICo is available, then remove NICo services and DPF prerequisites before
+destroying the VMs. DPF cleanup requires the `dpf-operator-system` namespace
+to be gone so its API VIP no longer owns the OOB interface. Set
+`cleanup_expected_machines: false` when REST has already been removed.
+The task uses Kubernetes access recorded during DPF preparation, restores
+owned attachment fields when their resources still exist, stops scoped
+registry/Redfish services, and removes the modeled VM networks. It retains
+MicroK8s, images, the prepared NICo checkout, the installed VM daemon, and DPF
+build artifacts under `<working_directory>/dpf/cache`.
+DPF mode requires `remove_vm_dir: false`; use `uninstall-nico-vm-prereqs`
+afterward with `remove_vm_dir: true` to remove the workspace and its caches.
+Repeating completed DPF
+cleanup is a no-op. The remainder of this page describes the non-DPF path.
+
 `destroy-nico-vms` removes the VM-backed managed hosts while preserving the
 NICo control plane. Before VM teardown, it deletes only the Expected Machine
 IDs recorded with `created: true` by `exercise-nico-machine-flow` in the same
@@ -55,6 +70,7 @@ guessed fallback configuration.
 | Parameter | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `skip` | boolean | `false` | No | Skip VM destruction. |
+| `dpf.enabled` | boolean | `false` | No | Destroy the prepared DPF example after DPF prerequisite removal. |
 | `working_directory` | string | None | Yes | Absolute remote NICo VM workspace containing the executable and state. |
 | `remove_vm_dir` | boolean | `false` | No | Remove the complete VM workspace and cached images after teardown. Leave false to reuse VM builds in later DANTE runs. |
 | `kubeconfig_path` | string | Empty | No | Remote kubeconfig used to restore NICo Multus state. If unavailable, non-Kubernetes cleanup continues and the task reports incomplete cleanup. |

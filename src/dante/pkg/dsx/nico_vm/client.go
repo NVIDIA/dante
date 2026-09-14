@@ -23,6 +23,7 @@ var runtimePackages = []string{
 	"acl", "util-linux", "wireguard-tools", "apparmor", "ovmf", "xorriso",
 	"qemu-user-static", "gcc-aarch64-linux-gnu", "ca-certificates", "curl", "gpg", "jq", "kmod", "udev", "make", "patch",
 	"golang-go",
+	"python3-yaml", "ripgrep", "openssl", "iptables", "skopeo",
 }
 
 var retainedRuntimePackages = map[string]struct{}{
@@ -895,7 +896,7 @@ func (c Client) stageVMBinary(req InstallRequest, target string) error {
 			return fmt.Errorf("stage local VM binary: %w", err)
 		}
 	case strings.TrimSpace(req.RemoteVMBinaryPath) != "":
-		script := fmt.Sprintf("install -m 0755 %s %s\n", shellQuote(path.Clean(req.RemoteVMBinaryPath)), shellQuote(target))
+		script := remoteVMBinaryInstallScript(path.Clean(req.RemoteVMBinaryPath), target)
 		if _, err := c.run(script); err != nil {
 			return fmt.Errorf("stage remote VM binary: %w", err)
 		}
@@ -912,6 +913,18 @@ func (c Client) stageVMBinary(req InstallRequest, target string) error {
 		}
 	}
 	return nil
+}
+
+func remoteVMBinaryInstallScript(source, target string) string {
+	return fmt.Sprintf(`
+source=%s
+target=%s
+if [ "${source}" -ef "${target}" ]; then
+  test -x "${target}" || { echo "selected VM binary is not executable: ${target}" >&2; exit 1; }
+else
+  install -m 0755 "${source}" "${target}"
+fi
+`, shellQuote(source), shellQuote(target))
 }
 
 func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
@@ -959,6 +972,9 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	}
 	req.KubectlPath, err = validateRemotePath("kubectl_path", req.KubectlPath)
 	if err != nil {
+		return DeployResult{}, err
+	}
+	if _, err := c.run(requireNoActiveDPFScript(workingDirectory)); err != nil {
 		return DeployResult{}, err
 	}
 	assetDirectory, err := c.stageAssets(workingDirectory)
@@ -1174,6 +1190,9 @@ func (c Client) Destroy(req DestroyRequest) (DestroyResult, error) {
 	if err != nil {
 		return DestroyResult{}, err
 	}
+	if _, err := c.run(requireNoActiveDPFScript(workingDirectory)); err != nil {
+		return DestroyResult{}, err
+	}
 	req.KubeconfigPath = strings.TrimSpace(req.KubeconfigPath)
 	if req.KubeconfigPath != "" {
 		req.KubeconfigPath, err = validateRemotePath("kubeconfig_path", req.KubeconfigPath)
@@ -1270,6 +1289,9 @@ exit "${cleanup_failed}"
 func (c Client) Uninstall(req UninstallRequest) (UninstallResult, error) {
 	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
 	if err != nil {
+		return UninstallResult{}, err
+	}
+	if _, err := c.run(requireNoActiveDPFScript(workingDirectory)); err != nil {
 		return UninstallResult{}, err
 	}
 	if req.RuntimeUserID < 0 {

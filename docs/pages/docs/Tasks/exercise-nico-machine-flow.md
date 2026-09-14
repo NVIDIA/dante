@@ -15,7 +15,8 @@ Machine lifecycle. The task:
 1. Issues a short-lived client certificate, reconciles the selected DPU BMC
    per-MAC credentials through Forge's API, and immediately revokes the
    certificate.
-2. Polls until exactly one configured NICo Site is visible.
+2. Polls until exactly one configured NICo Site is visible and its status is
+   `Registered`, as required by the Expected Machine create API.
 3. Creates, reuses, or updates `M-N` exact Expected Machines using the VM
    topology's BMC MAC addresses, chassis serials, and fallback DPU serials.
 4. Issues another short-lived client certificate and enables Site Explorer
@@ -57,13 +58,13 @@ validation mutations. It is the
 fast registration half of an isolated
 `exercise-nico-machine-flow`/`deregister-nico-machines` reliability loop.
 
-Set `dpf_enabled: true` with `register_only: true` to enroll Expected Machines
+Set `dpf.enabled: true` with `register_only: true` to enroll Expected Machines
 with NICo REST's `isDpfEnabled: true`. The default sends `false` explicitly.
 Reuse requires the existing record's DPF mode to match; a mismatch fails
 without updating or recreating that record. DPF currently requires
 `register_only` because the full flow still owns PXE DPU provisioning.
 Configure Core for DPF separately (for generated lab values, use
-`prepare-nico-lab-config.dpf_enabled: true`) and install the DPF stack before
+`prepare-nico-lab-config.dpf.enabled: true`) and install the DPF stack before
 starting enrollment.
 
 All waiting is inside this task. Package clients perform single observations
@@ -72,6 +73,20 @@ outer retry (`max_retries: 1`, `min_successes: 1`, and `num_executions` no
 greater than `1`) so an accepted mutation cannot be submitted again by the
 workflow engine. Transient GET failures are retried only by the bounded polling
 loops; POST and PATCH failures are terminal.
+
+Core Expected Machine link reads also retry gRPC `Unavailable` and
+`DeadlineExceeded` failures within `discovery_timeout_seconds`, recording
+`ObservationRetry` transitions. Cancellation, authorization errors, and identity
+mismatches stop the task. These retries never repeat Expected Machine enrollment
+or the Site Explorer configuration mutation.
+
+Session initialization uses the same `poll_interval_seconds` and
+`discovery_timeout_seconds` bounds for transient GET failures, including a
+REST port-forward restarting after a rollout. Authentication and contract
+failures remain terminal. Machine mutations start only after initialization
+succeeds and the Site reaches `Registered`. A rollout can leave the Site record
+visible while its agent reconnects; the task polls Site reads within
+`discovery_timeout_seconds` instead of submitting enrollment during that gap.
 
 The task validates every REST route against the OpenAPI document from the NICo
 checkout used for deployment. API credentials and bearer tokens are never
@@ -103,9 +118,9 @@ the standalone deregistration task can set
 | `dpu_agent_image` | string | Embedded VM default | No | DPU agent image used while recreating blank DPU guests. |
 | `dhcp_server_image` | string | Embedded VM default | No | DHCP server image used while recreating blank DPU guests. |
 | `register_only` | boolean | `false` | No | Stop after direct Core Expected Machine linkage without DPU rearming, REST association, power, or validation. |
-| `dpf_enabled` | boolean | `false` | No | Enroll Expected Machines with DPF provisioning enabled; requires `register_only: true`. |
+| `dpf.enabled` | boolean | `false` | No | Enroll Expected Machines with DPF provisioning enabled; requires `register_only: true`. |
 | `poll_interval_seconds` | integer | `5` | No | Delay between task-owned observations. |
-| `discovery_timeout_seconds` | integer | `900` | No | Site visibility, direct Core linkage, REST Expected Machine association, and initial Machine readiness deadline. |
+| `discovery_timeout_seconds` | integer | `900` | No | Session initialization, Site registration, direct Core linkage, REST Expected Machine association, and initial Machine readiness deadline. |
 | `dpu_enrollment_timeout_seconds` | integer | `1200` | No | DPU PXE enrollment deadline. |
 | `power_timeout_seconds` | integer | `300` | No | Host reboot and post-power NICo readiness deadline. |
 | `power_machine_number` | integer | `0` | No | Lifecycle-group host number to power. Zero selects the first group not directly injected. |
@@ -138,8 +153,16 @@ become visible to this task.
 
 ## Output
 
+For DPF, follow successful `register_only` enrollment with
+[provision-nico-dpf](provision-nico-dpf.md). That task drives DPU installation
+and checks DPF service readiness on the existing MicroK8s control plane.
+
 The result is secret-free. It records the Site, Expected Machine ownership and
 `reconciliation_action` (`created`, `unchanged`, `patched`, or
 `conflict-recovered`), Core Machine candidate IDs, confirmed associations, DPU
 machine IDs, ordered polling transitions, every API/VM assertion, concrete
 before/after host boot IDs, and the asynchronous validation terminal state.
+
+DPF settings belong under this task’s `dpf` mapping. Older flat `dpf_*` YAML
+keys remain accepted as compatibility aliases. Supplying both spellings of
+the same option is an error. Omitting `dpf` keeps DPF disabled.

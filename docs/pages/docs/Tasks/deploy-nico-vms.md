@@ -7,6 +7,17 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
+With `dpf.enabled: true`, this task starts the prepared `nico-local-dpf`
+example on the existing MicroK8s host: 13 VMs, including a ToR and three
+host/DPU/BMC groups. Run [prepare-nico-dpf](prepare-nico-dpf.md) before DPF
+prerequisites and Core. Use `machines: 3` and `force_inject: 0`; the prepared
+DPF configuration supplies images, Kubernetes access, and networking. Then run
+DPF enrollment with `register_only: true` and
+[provision-nico-dpf](provision-nico-dpf.md). Other image and attachment options
+listed below configure the default non-DPF path.
+
+Omitting `dpf` retains the following existing managed-host workflow.
+
 `deploy-nico-vms` creates a scalable NICo managed-host lab on the configured
 SSH host. With `machines: M`, it creates `4M` guests (a host, DPU, host BMC,
 and DPU BMC per group) and `M+2` networks (`bmc-admin`, `fabric`, and one
@@ -133,6 +144,7 @@ VM lab per SSH host.
 | Parameter | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `skip` | boolean | `false` | No | Skip VM deployment. |
+| `dpf.enabled` | boolean | `false` | No | Deploy the prepared 13-VM DPF example on existing MicroK8s; requires three machines and zero force injections. |
 | `working_directory` | string | Result from `install-nico-vm-prereqs` | Conditional | Absolute remote NICo VM workspace. |
 | `infra_controller_path` | string | Result from `configure-nico` | Conditional | Remote unified infra-controller checkout used by image and PXE builders. |
 | `kubeconfig_path` | string | Result from `deploy-nico-microk8s` | Conditional | Remote kubeconfig for the single ready NICo node. |

@@ -1,0 +1,869 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Exercise the real adapter on local fixtures; never contact a host or cluster."""
+import copy
+import importlib.util
+import http.server
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import shutil
+import sys
+import tempfile
+import threading
+import tomllib
+import unittest
+from unittest import mock
+import yaml
+
+SNAPSHOT = Path(sys.argv.pop(1))
+
+
+def module(name):
+    spec = importlib.util.spec_from_file_location(name, SNAPSHOT / "dante" / (name + ".py"))
+    result = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(result)
+    return result
+
+
+class AdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.runtime = Path(self.temporary.name) / "runtime"
+        self.runtime.mkdir()
+        self.config = dict(working_directory="/home/test/vm", source_path=str(Path(self.temporary.name)/"nico"),
+            kubeconfig_path="/home/test/.kube/config", kubectl_path="/snap/microk8s/current/kubectl",
+            registry="192.0.2.1:5000/team/nico", image_tag="example-v1", chart_version="0.2.1+build.3",
+            scout_binary_path="/home/test/source with spaces/forge-scout", cni_artifacts_directory="",
+            host_pxe_artifact_image="192.0.2.1:5000/team/nico/boot-artifacts-x86_64:example-v1",
+            pxe_artifact_base_image="192.0.2.1:5000/team/nico/nico:example-v1", pod_cidr="10.42.0.0/16")
+
+    def test_hardware_checks_select_daemonset_metadata_and_preserve_validation(self):
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        script=(self.runtime/"source/examples/nico-local-dpf/provision-dpf.sh").read_text()
+        functions="\n".join(re.search(r"^"+name+r"\(\) \{.*?^\}",script,re.M|re.S).group(0)
+            for name in ["wait_for_dpu_daemonset","wait_for_virtual_hardware_consumers"])
+        for scenario in ["ready","missing-sysfs","wrong-propagation","not-ready"]:
+            with self.subTest(scenario=scenario):
+                work=self.runtime/scenario
+                work.mkdir()
+                fake=work/"kubectl"
+                fake.write_text('''#!/usr/bin/env python3
+import json,os,sys
+from pathlib import Path
+work=Path(os.environ["CHECK_WORK"])
+args=sys.argv[1:]
+with (work/"calls").open("a") as out:out.write(json.dumps(args)+"\\n")
+def daemonset(component):
+    mount={"name":"nico-host-sys","mountPath":"/sys","readOnly":True,"mountPropagation":"HostToContainer"}
+    if work.name=="wrong-propagation":mount["mountPropagation"]="None"
+    volumes=[{"name":"nico-host-sys","hostPath":{"path":"/sys"}}]
+    if work.name=="missing-sysfs":volumes=[]
+    return {"metadata":{"name":component+"-ds","labels":{"dpu.nvidia.com/component":component,"tier":"node"}},
+        "spec":{"template":{"metadata":{"labels":{"name":component}},"spec":{"volumes":volumes,"containers":[{"volumeMounts":[mount]}]}}},
+        "status":{"desiredNumberScheduled":3}}
+items=[daemonset(x) for x in ["sriov-device-plugin","sfc-controller"]]
+if args[:2]==["get","daemonsets"]:
+    selectors=dict(x.split("=",1) for x in args[args.index("-l")+1].split(","))
+    print(json.dumps({"items":[x for x in items if all(x["metadata"]["labels"].get(k)==v for k,v in selectors.items())]}))
+elif args[0]=="get" and args[1].startswith("daemonset/"):
+    print(json.dumps(next(x for x in items if args[1].split("/",1)[1]==x["metadata"]["name"])))
+elif args[:2]==["rollout","status"]:
+    assert "--timeout=5m" in args
+    sys.exit(17 if work.name=="not-ready" else 0)
+else:sys.exit(99)
+''')
+                fake.chmod(0o755)
+                runner=work/"check.sh"
+                runner.write_text('set -euo pipefail\nnamespace=dpf-operator-system\ndpu_kube() { "$CHECK_WORK/kubectl" "$@"; }\n'+functions+'\nwait_for_virtual_hardware_consumers\n')
+                result=subprocess.run(["bash",str(runner)],env={**os.environ,"CHECK_WORK":str(work)},capture_output=True,text=True,timeout=5)
+                self.assertEqual(result.returncode==0,scenario=="ready",result.stderr)
+                calls=[json.loads(line) for line in (work/"calls").read_text().splitlines()]
+                if scenario=="ready":
+                    self.assertEqual([c[c.index("-l")+1] for c in calls if c[:2]==["get","daemonsets"]],
+                        ["dpu.nvidia.com/component=sriov-device-plugin,tier=node","dpu.nvidia.com/component=sfc-controller,tier=node"])
+                    self.assertEqual(sum(c[:2]==["rollout","status"] for c in calls),2)
+                elif scenario=="not-ready":self.assertEqual(result.returncode,17)
+                else:self.assertIn("missing its chart-owned modeled sysfs mount",result.stderr)
+
+    def test_agent_networking_waits_for_its_native_hbn_service(self):
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        example=self.runtime/"source/examples/nico-local-dpf"
+        script=(example/"provision-dpf.sh").read_text()
+        functions="\n".join(re.search(r"^"+name+r"\(\) \{.*?^\}",script,re.M|re.S).group(0)
+            for name in ["wait_for_dpu_daemonset","configure_dpu_agent_networking"])
+        self.assertEqual((example/"dpu/native-hbn-service.jq").read_bytes(),
+            (SNAPSHOT/"examples/nico-local-dpf/dpu/native-hbn-service.jq").read_bytes())
+        for scenario in ["ready","delayed","absent","forbidden","bad-policy","bad-selector","bad-port","malformed"]:
+            with self.subTest(scenario=scenario):
+                work=self.runtime/scenario
+                work.mkdir()
+                native_env=[
+                    {"name":"NVUE_HTTPS_ADDRESS","value":"native-hbn.dpf-operator-system.svc.cluster.local:8765"},
+                    {"name":"NVUE_USERNAME","value":"fixture-user"},
+                    {"name":"NVUE_PASSWORD","valueFrom":{"secretKeyRef":{"name":"hbn-user-password","key":"password"}}}]
+                spec={"template":{"spec":{"containers":[{"name":"nico-dpu-agent",
+                    "args":["--config-path","/etc/forge/forge-agent.toml"],"env":native_env,"volumeMounts":[]}]}}}
+                daemonset={"metadata":{"name":"agent","annotations":{
+                    "kubectl.kubernetes.io/last-applied-configuration":json.dumps({"spec":spec})}},
+                    "spec":spec,"status":{"desiredNumberScheduled":3}}
+                service={"spec":{"internalTrafficPolicy":"Local","selector":{"app.kubernetes.io/name":"hbn"},
+                    "ports":[{"port":8765,"targetPort":8765,"protocol":"TCP"}]}}
+                if scenario=="bad-policy":service["spec"]["internalTrafficPolicy"]="Cluster"
+                if scenario=="bad-selector":service["spec"]["selector"]["app.kubernetes.io/name"]="other"
+                if scenario=="bad-port":service["spec"]["ports"][0]["targetPort"]=443
+                (work/"fixtures.json").write_text(json.dumps({"daemonset":daemonset,"service":service}))
+                fake=work/"kubectl"
+                fake.write_text('''#!/usr/bin/env python3
+import json,os,sys
+from pathlib import Path
+work=Path(os.environ["CHECK_WORK"])
+args=sys.argv[1:]
+with (work/"calls").open("a") as out:out.write(json.dumps(args)+"\\n")
+data=json.loads((work/"fixtures.json").read_text())
+if args[:2]==["get","daemonsets"]:print(json.dumps({"items":[data["daemonset"]]}))
+elif args[:2]==["get","daemonset/agent"]:print(json.dumps(data["daemonset"]))
+elif args[:2]==["get","service/native-hbn"]:
+    assert args[2:]==["-n","dpf-operator-system","--ignore-not-found","-o","json"],args
+    counter=work/"service-reads"
+    count=int(counter.read_text())+1 if counter.exists() else 1
+    counter.write_text(str(count))
+    if work.name=="forbidden":sys.exit(17)
+    if work.name=="absent" or (work.name=="delayed" and count<3):sys.exit(0)
+    print("{malformed" if work.name=="malformed" else json.dumps(data["service"]))
+elif args[:2]==["patch","daemonset/agent"]:
+    patch=json.loads(args[args.index("-p")+1])
+    container=patch["spec"]["template"]["spec"]["containers"][0]
+    assert container["args"]==["--config-path","/etc/forge/forge-agent.toml"]
+else:sys.exit(99)
+''')
+                fake.chmod(0o755)
+                runner=work/"check.sh"
+                runner.write_text('set -euo pipefail\nnamespace=dpf-operator-system\n'
+                    'example_dir=$CHECK_EXAMPLE\nsleep() { :; }\n'
+                    'dpu_kube() { "$CHECK_WORK/kubectl" "$@"; }\n'+functions+'\nconfigure_dpu_agent_networking\n')
+                result=subprocess.run(["bash",str(runner)],env={**os.environ,"CHECK_WORK":str(work),
+                    "CHECK_EXAMPLE":str(example)},capture_output=True,text=True,timeout=20)
+                self.assertEqual(result.returncode==0,scenario in ["ready","delayed"],result.stderr)
+                calls=[json.loads(line) for line in (work/"calls").read_text().splitlines()]
+                expected_reads=300 if scenario=="absent" else 3 if scenario=="delayed" else 1
+                self.assertEqual(int((work/"service-reads").read_text()),expected_reads)
+                self.assertEqual(sum(call[0]=="patch" for call in calls),int(scenario in ["ready","delayed"]))
+                if scenario=="absent":self.assertIn("timed out waiting for native HBN Service",result.stderr)
+                if scenario=="forbidden":self.assertEqual(result.returncode,17)
+                if scenario.startswith("bad-"):self.assertIn("Native NVUE Service must route",result.stderr)
+
+    def test_topology_checks_every_native_hbn_owner(self):
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        example=self.runtime/"source/examples/nico-local-dpf"
+        (example/"guest-kubectl.sh").write_text('exec python3 "$CHECK_WORK/kubectl.py" "$@"\n')
+        host_interfaces=["p0","p1","c0pf0"]+[f"c0pf0vf{i}" for i in range(14)]
+        hbn_interfaces=["p0_if","p1_if","pf0hpf_if"]+[f"pf0vf{i}_if" for i in range(14)]
+        for scenario in ["empty","single","multiple","bad-second-config","bad-second-template","bad-second-owner"]:
+            with self.subTest(scenario=scenario):
+                work=self.runtime/scenario
+                work.mkdir()
+                fixtures={"dpudeployments":{"items":[]}}
+                count=0 if scenario=="empty" else 1 if scenario=="single" else 2
+                for i in range(count):
+                    name=f"deployment-{i}"
+                    owner={"kind":"DPUDeployment","metadata":{"name":name},"spec":{
+                        "services":{"doca-hbn":{"serviceConfiguration":name,"serviceTemplate":name}},
+                        "serviceChains":{"switches":[{"ports":[
+                            {"serviceInterface":{"matchLabels":{"interface":host}}},
+                            {"service":{"name":"doca-hbn","interface":hbn}}]}
+                            for host,hbn in zip(host_interfaces,hbn_interfaces)]}}}
+                    config={"kind":"DPUServiceConfiguration","spec":{"deploymentServiceName":"doca-hbn",
+                        "interfaces":[{"name":name} for name in hbn_interfaces],
+                        "serviceConfiguration":{"helmChart":{"values":{"resources":{"nvidia.com/bf_sf":17}}}}}}
+                    template={"kind":"DPUServiceTemplate","spec":{"deploymentServiceName":"doca-hbn",
+                        "helmChart":{"values":{"resources":{"nvidia.com/bf_sf":17}}}}}
+                    if i==1:
+                        if scenario=="bad-second-config":config["spec"]["interfaces"].pop(1)
+                        if scenario=="bad-second-template":template["spec"]["helmChart"]["values"]["resources"]["nvidia.com/bf_sf"]=16
+                        if scenario=="bad-second-owner":owner["spec"]["serviceChains"]["switches"].pop()
+                    fixtures["dpudeployments"]["items"].append(owner)
+                    fixtures["dpuserviceconfiguration/"+name]=config
+                    fixtures["dpuservicetemplate/"+name]=template
+                (work/"fixtures.json").write_text(json.dumps(fixtures))
+                (work/"kubectl.py").write_text('''import json,os,sys
+from pathlib import Path
+work=Path(os.environ["CHECK_WORK"])
+args=sys.argv[1:]
+with (work/"calls").open("a") as out:out.write(json.dumps(args)+"\\n")
+assert args[0]=="get" and args[2:]==["-n","dpf-operator-system","-o","json"], args
+print(json.dumps(json.loads((work/"fixtures.json").read_text())[args[1]]))
+''')
+                result=subprocess.run(["bash",str(example/"configure-dpf-topology.sh")],
+                    env={**os.environ,"CHECK_WORK":str(work),"NICO_LOCAL_DPF_NAMESPACE":"dpf-operator-system"},
+                    capture_output=True,text=True,timeout=10)
+                self.assertEqual(result.returncode==0,scenario in ["single","multiple"],result.stderr)
+                calls=[json.loads(line) for line in (work/"calls").read_text().splitlines()]
+                self.assertTrue(all(call[0]=="get" for call in calls))
+                self.assertEqual(len(calls),1+2*count)
+                if scenario=="empty":self.assertIn("expected at least one HBN deployment",result.stderr)
+                if scenario in ["single","multiple"]:
+                    self.assertEqual(result.stdout.count("Validated NICo's native dual-uplink/intercept topology:"),count)
+                elif scenario.startswith("bad-second"):
+                    self.assertEqual(result.stdout.count("Validated NICo's native dual-uplink/intercept topology:"),1)
+                    self.assertIn("expected",result.stderr)
+
+    def test_bfb_readiness_wait_validates_selected_built_image(self):
+        for scenario in ["ready", "timeout", "wrong-image", "ambiguous", "missing", "changed"]:
+            with self.subTest(scenario=scenario):
+                work = self.runtime/scenario
+                work.mkdir()
+                (work/"top-hash").write_text("sha256:"+"a"*64+"\n")
+                fake = work/"kubectl"
+                fake.write_text('''#!/usr/bin/env python3
+import json,os,sys
+from pathlib import Path
+work=Path(os.environ["NICO_LOCAL_DPU_IMAGE_METADATA_DIR"])
+scenario=work.name
+args=sys.argv[1:]
+assert args[:2]==["--kubeconfig",str(work/"config")]
+args=args[2:]
+with (work/"calls").open("a") as out: out.write(json.dumps(args)+"\\n")
+if args[:2]==["get","dpudeployments"]:
+    names=["built-image"]
+    if scenario=="ambiguous": names.append("another-image")
+    if scenario=="missing": names=[]
+    if scenario=="changed" and (work/"waited").exists(): names=["changed-image"]
+    print(json.dumps({"items":[{"spec":{"dpus":{"bfb":name}}} for name in names]}))
+elif args[:2]==["get","bfb/built-image"]:
+    digest="b"*64 if scenario=="wrong-image" else "a"*64
+    print(json.dumps({"spec":{"url":"http://nico-pxe-external.nico-system.svc.cluster.local:8080/public/blobs/internal/dpu-image/layers/"+digest+"/disk.qcow2"},"status":{"phase":"Ready" if (work/"waited").exists() else "Error"}}))
+elif args[0]=="wait":
+    assert "--for=jsonpath={.status.phase}=Ready" in args
+    assert "--timeout=20m" in args
+    assert "bfb/built-image" in args
+    if scenario=="timeout": sys.exit(17)
+    (work/"waited").touch()
+else: sys.exit(99)
+''')
+                fake.chmod(0o755)
+                result = subprocess.run(["bash",str(SNAPSHOT/"dante/wait-bfb.sh")],
+                    env={**os.environ,"KUBECTL_BIN":str(fake),"KUBECONFIG":str(work/"config"),
+                         "NICO_LOCAL_DPU_IMAGE_METADATA_DIR":str(work)},capture_output=True,text=True,timeout=10)
+                self.assertEqual(result.returncode==0,scenario=="ready",result.stderr)
+                calls=[json.loads(line) for line in (work/"calls").read_text().splitlines()]
+                waits=[call for call in calls if call[0]=="wait"]
+                self.assertEqual(len(waits),int(scenario in ["ready","timeout","changed"]))
+                if scenario=="ready":
+                    self.assertEqual([call[0] for call in calls],["get","get","wait","get","get"])
+                if scenario=="timeout": self.assertEqual(result.returncode,17)
+
+    def test_provision_does_not_start_readiness_checks_before_bfb_ready(self):
+        working=self.runtime/"working"
+        runtime=working/"dpf/runtime"
+        adapter=runtime/"source/dante"
+        lab=runtime/"source/library/nico/lab"
+        example=runtime/"source/examples/nico-local-dpf"
+        for directory in [adapter,lab,example,runtime/"cni"]: directory.mkdir(parents=True,exist_ok=True)
+        (runtime/".dante-owned").write_text(str(runtime)+"\n")
+        (runtime/"environment").write_text("")
+        (runtime/"deployed").touch()
+        (runtime/"cni/cni-cluster.ref").write_text("registry/cni:immutable\n")
+        for name in ["publish-site-root.sh","configure-static-dpf.sh"]:
+            (lab/name).write_text("#!/bin/sh\nexit 0\n")
+            (lab/name).chmod(0o755)
+        (adapter/"wait-bfb.sh").write_text("exit 17\n")
+        (example/"provision-dpf.sh").write_text("#!/bin/sh\ntouch '"+str(runtime/"checks-started")+"'\n")
+        (example/"provision-dpf.sh").chmod(0o755)
+        result=subprocess.run(["bash",str(SNAPSHOT/"dante/driver.sh"),"provision",str(working)],capture_output=True,text=True,timeout=10)
+        self.assertEqual(result.returncode,17,result.stderr)
+        self.assertFalse((runtime/"checks-started").exists())
+
+    def test_dpu_cloud_init_routes_preserve_identity_validation(self):
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        example = self.runtime/"source/examples/nico-local-dpf/dpu"
+        self.assertIn('nico_machine_interface_id_from_pxe "$NICO_PXE_URL"', (example/"Image.pkr.hcl").read_text())
+        identity = "adf409b6-a9e5-400a-935a-4a154bf2ddf7"
+        payload = "exec scout --machine-interface-id=" + identity + "\n"
+        for status, body, succeeds, fallback in [
+            (200, payload, True, False), (404, "missing", True, True),
+            (403, "denied", False, False), (200, "no identity", False, False),
+            (200, payload + payload.replace(identity, "00000000-0000-0000-0000-000000000000"), False, False),
+        ]:
+            with self.subTest(status=status, body=body):
+                requests = []
+
+                class Handler(http.server.BaseHTTPRequestHandler):
+                    def do_GET(self):
+                        requests.append(self.path)
+                        modern = self.path.endswith("/dpu/user-data")
+                        self.send_response(status if modern else 200)
+                        self.end_headers()
+                        self.wfile.write((body if modern else payload).encode())
+
+                    def log_message(self, *args):
+                        pass
+
+                with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+                    thread = threading.Thread(target=server.serve_forever, daemon=True)
+                    thread.start()
+                    try:
+                        result = subprocess.run(["sh", "-c", '. "$1"; nico_machine_interface_id_from_pxe "$2"',
+                            "sh", str(example/"machine-interface-id.sh"), f"http://127.0.0.1:{server.server_port}/"],
+                            capture_output=True, text=True, timeout=10)
+                    finally:
+                        server.shutdown()
+                        thread.join()
+                self.assertEqual(result.returncode == 0, succeeds, result.stderr)
+                self.assertEqual(result.stdout.strip(), identity if succeeds else "")
+                self.assertEqual(requests, ["/api/v0/cloud-init/dpu/user-data"] +
+                    (["/api/v0/cloud-init/user-data"] if fallback else []))
+
+    def test_daemon_check_traverses_protected_group_launcher(self):
+        script = (SNAPSHOT / "dante/preflight.sh").read_text().split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
+        children = {"10": "11", "11": "12", "12": ""}
+
+        def read_text(path):
+            return children[path.parts[2]]
+
+        def resolve(path):
+            if str(path) == "/selected/vm":
+                return path
+            pid = path.parts[2]
+            if pid == "11":
+                raise PermissionError("setgid launcher executable is protected")
+            return Path("/bin/bash" if pid == "10" else executable)
+
+        for executable in ["/selected/vm", "/different/vm"]:
+            with self.subTest(executable=executable), \
+                    mock.patch.object(Path, "read_text", read_text), \
+                    mock.patch.object(Path, "resolve", resolve), \
+                    mock.patch.object(sys, "argv", ["preflight", "/selected/vm", "10"]):
+                if executable == "/selected/vm":
+                    exec(compile(script, "preflight-daemon-check", "exec"), {})
+                else:
+                    with self.assertRaisesRegex(SystemExit, "not running the selected VM"):
+                        exec(compile(script, "preflight-daemon-check", "exec"), {})
+
+    def test_certificate_lock_preserves_existing_and_rejects_changed_ownership(self):
+        certs = module("certificate_lock")
+        snap = self.runtime / "snap"
+        lock = snap / "var/lock/no-cert-reissue"
+        lock.parent.mkdir(parents=True)
+        record = self.runtime / "certificate-lock-owned"
+        with mock.patch.object(certs.subprocess, "run") as check:
+            success = lambda args, **kwargs: subprocess.CompletedProcess(args, 0, f"IP {args[-1]} does match certificate\n")
+            check.side_effect = success
+            lock.write_text("administrator\n")
+            certs.configure(self.runtime, "prepare", "192.0.2.1", snap)
+            certs.configure(self.runtime, "destroy", snap_data=snap)
+            self.assertEqual(lock.read_text(), "administrator\n")
+            self.assertFalse(record.exists())
+            lock.unlink()
+            check.side_effect = subprocess.CalledProcessError(1, "openssl")
+            with self.assertRaises(subprocess.CalledProcessError):
+                certs.configure(self.runtime, "prepare", "192.0.2.1", snap)
+            self.assertFalse(lock.exists())
+            check.side_effect = lambda args, **kwargs: subprocess.CompletedProcess(args, 0, f"IP {args[-1]} does NOT match certificate\n")
+            with self.assertRaisesRegex(SystemExit, "does not cover"):
+                certs.configure(self.runtime, "prepare", "192.0.2.1", snap)
+            self.assertFalse(lock.exists())
+            check.side_effect = success
+            certs.configure(self.runtime, "prepare", "192.0.2.1", snap)
+            certs.configure(self.runtime, "prepare", "192.0.2.1", snap)
+            owner = lock.read_text()
+            lock.write_text("changed\n")
+            for phase in ["prepare", "destroy"]:
+                with self.assertRaisesRegex(SystemExit, "ownership changed"):
+                    certs.configure(self.runtime, phase, "192.0.2.1", snap)
+            self.assertEqual(lock.read_text(), "changed\n")
+            lock.write_text(owner)
+            certs.configure(self.runtime, "destroy", snap_data=snap)
+            self.assertFalse(lock.exists())
+            self.assertFalse(record.exists())
+
+    def test_bootstrap_auth_preserves_admin_settings_and_restores_owned_flag(self):
+        auth = module("bootstrap_auth")
+        snap = self.runtime/"snap"
+        args = snap/"args/kube-apiserver"
+        args.parent.mkdir(parents=True)
+        record = self.runtime/"bootstrap-auth-owned.json"
+        with mock.patch.object(auth, "restart") as restart:
+            args.write_text(auth.FLAG + "\n")
+            auth.configure(self.runtime, "prepare", snap)
+            auth.configure(self.runtime, "destroy", snap)
+            self.assertEqual(args.read_text(), auth.FLAG + "\n")
+            self.assertFalse(record.exists())
+            restart.assert_not_called()
+            for conflict in ["--enable-bootstrap-token-auth=false\n", auth.FLAG + "\n" + auth.FLAG + "\n"]:
+                args.write_text(conflict)
+                with self.assertRaisesRegex(ValueError, "conflicting"):
+                    auth.configure(self.runtime, "prepare", snap)
+                self.assertEqual(args.read_text(), conflict)
+                self.assertFalse(record.exists())
+            args.write_text("--authorization-mode=RBAC\n")
+            auth.configure(self.runtime, "prepare", snap)
+            auth.configure(self.runtime, "prepare", snap)
+            self.assertEqual(restart.call_count, 1)
+            args.write_text(args.read_text() + "--anonymous-auth=false\n")
+            auth.configure(self.runtime, "destroy", snap)
+            self.assertEqual(args.read_text(), "--authorization-mode=RBAC\n--anonymous-auth=false\n")
+            self.assertFalse(record.exists())
+            self.assertEqual(restart.call_count, 2)
+
+    def test_bootstrap_auth_retries_failed_restart_and_rejects_external_changes(self):
+        auth = module("bootstrap_auth")
+        snap = self.runtime/"snap"
+        args = snap/"args/kube-apiserver"
+        args.parent.mkdir(parents=True)
+        args.write_text("--authorization-mode=RBAC\n")
+        record = self.runtime/"bootstrap-auth-owned.json"
+        with mock.patch.object(auth, "restart") as restart:
+            restart.side_effect = RuntimeError("restart failed")
+            with self.assertRaisesRegex(RuntimeError, "restart failed"):
+                auth.configure(self.runtime, "prepare", snap)
+            self.assertEqual(json.loads(record.read_text())["state"], "enabling")
+            restart.side_effect = None
+            auth.configure(self.runtime, "prepare", snap)
+            self.assertEqual(args.read_text().count(auth.FLAG), 1)
+            saved = args.read_text()
+            args.write_text(saved.replace(auth.FLAG, "--enable-bootstrap-token-auth=false"))
+            for phase in ["prepare", "destroy"]:
+                with self.assertRaises(ValueError):
+                    auth.configure(self.runtime, phase, snap)
+            self.assertTrue(record.exists())
+            args.write_text(saved)
+            restart.side_effect = RuntimeError("restart failed")
+            with self.assertRaisesRegex(RuntimeError, "restart failed"):
+                auth.configure(self.runtime, "destroy", snap)
+            self.assertNotIn(auth.FLAG, args.read_text())
+            restart.side_effect = None
+            auth.configure(self.runtime, "destroy", snap)
+            self.assertFalse(record.exists())
+
+    def test_network_identity_survives_export_and_rejects_replacement(self):
+        if not shutil.which("jq"):
+            self.skipTest("jq is required for network identity tests")
+        fake = self.runtime/"fake"
+        fake.mkdir()
+        records = self.runtime/"networks"
+        records.mkdir()
+        for name in ["admin", "oob-underlay", "fabric"]:
+            (records/f"nico-local-dpf-{name}.json").write_text(json.dumps({"network":{"id":name}}))
+        log = self.runtime/"commands"
+        script = '''#!/usr/bin/env python3
+import json,os,sys
+from pathlib import Path
+tool=Path(sys.argv[0]).name
+args=sys.argv[1:]
+with open(os.environ['TEST_COMMANDS'],'a') as log: log.write(tool+' '+' '.join(args)+'\\n')
+if tool=='sudo': os.execvp(args[1],args[1:])
+if tool=='vm':
+    if 'inspect' in args:
+        name=args[-1].removeprefix('nico-local-dpf-')
+        identity=name if os.environ['TEST_IDENTITY']=='valid' else os.environ['TEST_IDENTITY']
+        print(json.dumps({'network':args[-1], 'network_id':None if identity=='missing' else identity}))
+    elif 'export' in args: print(json.dumps({'host_interface':'vm-export'}))
+elif tool=='ip' and '-j' in args:
+    print(json.dumps([{'ifalias':'dante-nico-dpf:'+os.environ['DANTE_DPF_RUNTIME']}]))
+'''
+        for tool in ["vm", "sudo", "ip"]:
+            (fake/tool).write_text(script)
+            (fake/tool).chmod(0o755)
+        for phase in ["prepare", "verify", "destroy"]:
+            for identity in ["replacement", "missing", "valid"]:
+                with self.subTest(phase=phase, identity=identity):
+                    log.unlink(missing_ok=True)
+                    env={**os.environ, "PATH":str(fake)+":"+os.environ["PATH"], "DANTE_DPF_RUNTIME":str(self.runtime),
+                         "VM_BIN":str(fake/"vm"), "VM_STATE_DIR":str(self.runtime/"state"), "TEST_COMMANDS":str(log), "TEST_IDENTITY":identity}
+                    result=subprocess.run(["bash",str(SNAPSHOT/"dante/networks.sh"),phase],env=env,capture_output=True,text=True)
+                    if identity=="valid":
+                        self.assertEqual(result.returncode,0,result.stderr)
+                        if phase == "destroy":
+                            for name in ["admin", "oob-underlay", "fabric"]:
+                                self.assertIn("network destroy " + name + "\n", log.read_text())
+                    else:
+                        self.assertNotEqual(result.returncode,0)
+                        self.assertNotIn("ip ",log.read_text())
+                        self.assertNotIn("unexport",log.read_text())
+                        self.assertNotIn("network destroy",log.read_text())
+
+    def test_network_verification_requires_live_network_or_ready_export(self):
+        if not shutil.which("jq"):
+            self.skipTest("jq is required for network verification tests")
+        predicate = module("configure").NETWORK_READY_JQ
+        exported = {"network":"test-net", "network_id":"owned", "desired_state":"visible", "operation_state":"ready", "runtime":"present"}
+        for value, ready in [
+            ({"network":{"name":"test-net", "namespace_pid":123}}, True),
+            ({"network":{"name":"test-net", "namespace_pid":0}}, False),
+            (exported, True),
+            ({**exported, "network":"other-net"}, False),
+            ({**exported, "network_id":None}, False),
+            ({**exported, "runtime":"absent"}, False),
+            ({**exported, "operation_state":"failed"}, False),
+        ]:
+            with self.subTest(value=value):
+                result = subprocess.run(["jq", "-e", "--arg", "network", "test-net", predicate],input=json.dumps(value),text=True,capture_output=True)
+                self.assertEqual(result.returncode == 0, ready, result.stderr)
+
+    def test_destroy_uses_stack_ownership_before_removing_exports(self):
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        source = self.runtime/"source"
+        fake = self.runtime/"fake"
+        fake.mkdir()
+        command = '''#!/usr/bin/env python3
+import os,sys
+from pathlib import Path
+tool=Path(sys.argv[0]).name
+args=sys.argv[1:]
+root=Path(os.environ['DANTE_DPF_RUNTIME'])
+if tool=='sudo': os.execvp(args[1],args[1:])
+elif tool=='kubectl':
+    if args[:1]==['--kubeconfig']: args=args[2:]
+    if args[:2]==['get','pods']: print('{"items":[]}')
+elif tool=='iptables': sys.exit(1)
+elif tool=='vm':
+    assert args==['--state-dir',str(root/'state'),'stack','down','--force','-f',str(root/'source/examples/nico-local-dpf/vm.yaml')], args
+    if os.environ['TEST_STACK_FAIL']=='true': sys.exit(2)
+    (root/'stack-removed').touch()
+'''
+        for name in ["sudo", "kubectl", "iptables", "vm"]:
+            (fake/name).write_text(command)
+            (fake/name).chmod(0o755)
+        for name in ["k8s_state.py", "bootstrap_auth.py", "certificate_lock.py"]:
+            (source/"dante"/name).write_text("")
+        (source/"dante/networks.sh").write_text('test -f "$DANTE_DPF_RUNTIME/stack-removed"\ntouch "$DANTE_DPF_RUNTIME/networks-removed"\n')
+        (self.runtime/"stack-owned").touch()
+        for fails in [True, False]:
+            with self.subTest(stack_fails=fails):
+                env = {**os.environ, "PATH":str(fake)+":"+os.environ["PATH"], "DANTE_DPF_RUNTIME":str(self.runtime),
+                    "DANTE_DPF_SOURCE":str(source), "KUBECTL_BIN":str(fake/"kubectl"), "KUBECONFIG":"fixture",
+                    "VM_BIN":str(fake/"vm"), "VM_STATE_DIR":str(self.runtime/"state"),
+                    "DANTE_DPF_REDFISH_CHAIN":"OWNED", "TEST_STACK_FAIL":str(fails).lower()}
+                result = subprocess.run(["bash",str(source/"dante/destroy.sh")],env=env,capture_output=True,text=True)
+                self.assertEqual(result.returncode == 0, not fails, result.stderr)
+                self.assertEqual((self.runtime/"networks-removed").exists(), not fails)
+                self.assertEqual((self.runtime/"destroyed").exists(), not fails)
+
+    def test_destroy_driver_uses_current_code_with_legacy_ownership(self):
+        working = self.runtime/"vm"
+        runtime = working/"dpf/runtime"
+        legacy = runtime/"source/dante"
+        legacy.mkdir(parents=True)
+        (runtime/".dante-owned").write_text(str(runtime) + "\n")
+        (runtime/"environment").write_text("export DANTE_DPF_SOURCE=" + str(runtime/"source") + "\n")
+        (legacy/"destroy.sh").write_text("exit 99\n")
+        current = self.runtime/"current"
+        current.mkdir()
+        shutil.copyfile(SNAPSHOT/"dante/driver.sh", current/"driver.sh")
+        (current/"destroy.sh").write_text('test -f "$DANTE_DPF_RUNTIME/.dante-owned"\ntest "$DANTE_DPF_SOURCE" = "$DANTE_DPF_RUNTIME/source"\nprintf "current cleanup, retained ownership\\n"\n')
+        result = subprocess.run(["bash",str(current/"driver.sh"),"destroy",str(working)],capture_output=True,text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "current cleanup, retained ownership\n")
+        self.assertEqual((legacy/"destroy.sh").read_text(), "exit 99\n")
+
+    def test_initial_flavor_configuration_preserves_reference_ownership_guards(self):
+        if not shutil.which("jq"):
+            self.skipTest("jq is required for flavor ownership tests")
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        suite = self.runtime / "source/examples/nico-local-dpf/tests/static-dpf-flavor/test.sh"
+        result = subprocess.run(["bash", str(suite)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_snapshot_adaptation_is_repeatable(self):
+        configure = module("configure")
+        configure.prepare(self.runtime, SNAPSHOT, self.config)
+        source = self.runtime/"source"
+        manifest = source/"examples/nico-local-dpf/vm.yaml"
+        original = manifest.read_bytes()
+        stack = yaml.safe_load(original)
+        self.assertEqual(len(stack["vms"]),13)
+        self.assertNotIn("nico-local-dpf-nico",stack["vms"])
+        external = {name for name, network in stack["networks"].items() if network.get("external")}
+        self.assertEqual(external, {"nico-local-dpf-" + suffix for suffix in ["admin", "oob-underlay", "fabric"]})
+        for name in external:
+            self.assertEqual(stack["networks"][name], {"name": name, "external": True})
+        for vm in stack["vms"].values():
+            self.assertNotIn("nico-local-dpf-nico",vm.get("depends_on",[]))
+        for number in range(1,4):
+            self.assertEqual(stack["vms"][f"nico-local-dpf-dpu-{number}"]["env"]["NICO_CORE_API"]["value"],"https://carbide-api.forge.:1079")
+            for role in ["host", "dpu"]:
+                image = stack["vms"][f"nico-local-dpf-{role}-bmc-{number}"]["env"]["BMC_MOCK_IMAGE"]["value"]
+                self.assertEqual(image, "192.168.50.250:32000/team/nico/bmc-mock:nico-local-cefabca687c5-vm")
+        bmc_builder = (source/"library/bmc/bmc-mock/build.sh").read_text()
+        self.assertIn('--platform "$bmc_mock_platform" --load', bmc_builder)
+        self.assertNotIn('--push', bmc_builder)
+        for recipe in ["build", "arm64/build"]:
+            hcl = (source/"library/bmc"/recipe/"Image.pkr.hcl").read_text()
+            self.assertIn('source      = "dante-vm-bmc-virsh"', hcl)
+            self.assertNotIn('output/shims/vm-bmc-virsh', hcl)
+        pxe = (source/"library/nico/lab/build-pxe-artifacts.sh").read_text()
+        self.assertNotIn("docker system prune",pxe)
+        self.assertNotIn("fstrim --all",pxe)
+        self.assertNotIn("/usr/share/nico/forge-scout",pxe)
+        compatibility = (source/"library/nico/lab/enable-dpf-compatibility.sh").read_text()
+        self.assertIn("10.42.0.0/16",compatibility)
+        self.assertNotIn("10.1.0.0/16",compatibility)
+        environment = subprocess.check_output(["bash","-c",'. "$1"; printf "%s" "$DANTE_DPF_BFB_NODE_PORT"',"bash",str(self.runtime/"environment")],text=True)
+        service = yaml.safe_load((source/"library/nico/lab/k8s/dpf-bfb-registry-service.yaml").read_text())
+        self.assertEqual(environment,str(service["spec"]["ports"][0]["nodePort"]))
+        pxe_image = subprocess.check_output(["bash", "-c", '. "$1"; printf "%s" "$NICO_LOCAL_PXE_ARTIFACT_IMAGE"', "bash", str(self.runtime/"environment")], text=True)
+        self.assertEqual(pxe_image, "192.0.2.1:5000/team/nico/nico:example-v1-dpf-pxe")
+        for script in [*source.glob("dante/*.sh"), *source.glob("library/nico/lab/*.sh"), *source.glob("examples/nico-local-dpf/*.sh")]:
+            subprocess.run(["bash","-n",str(script)],check=True,capture_output=True)
+        configure.prepare(self.runtime,SNAPSHOT,self.config)
+        self.assertEqual(original,manifest.read_bytes())
+        with self.assertRaisesRegex(ValueError,"inputs changed"):
+            configure.prepare(self.runtime,SNAPSHOT,{**self.config,"image_tag":"changed"})
+
+    def cache_workspace(self):
+        self.runtime = Path(self.temporary.name)/"vm/dpf/runtime"
+        self.runtime.mkdir(parents=True)
+        self.config["working_directory"] = str(self.runtime.parent.parent)
+
+    def reset_cache_runtime(self):
+        # Exercise the real lifecycle reset, stopping before any host work.
+        snapshot = Path(self.temporary.name)/"reset-snapshot"
+        shutil.copytree(SNAPSHOT, snapshot, dirs_exist_ok=True)
+        (snapshot/"dante/preflight.sh").write_text("#!/bin/sh\nexit 73\n")
+        script = '''sudo() {
+  [[ $# == 5 && $1 == -n && $2 == rm && $3 == -rf && $4 == -- && $5 == "$DPF_TEST_RUNTIME" ]] || return 99
+  command "$2" "$3" "$4" "$5"
+}
+export -f sudo
+exec bash "$@"
+'''
+        (self.runtime/".dante-owned").write_text(str(self.runtime)+"\n")
+        (self.runtime/"destroyed").touch()
+        reset = subprocess.run(["bash", "-c", script, "bash", str(snapshot/"dante/driver.sh"), "prepare",
+            self.config["working_directory"], str(snapshot)], text=True, capture_output=True,
+            env={**os.environ, "DPF_TEST_RUNTIME":str(self.runtime),
+                 "DANTE_DPF_CONFIG":json.dumps(self.config)})
+        self.assertEqual(reset.returncode, 73, reset.stdout + reset.stderr)
+
+    def test_cache_survives_driver_reset_without_retaining_deployment_state(self):
+        self.cache_workspace()
+        configure = module("configure")
+        configure.prepare(self.runtime, SNAPSHOT, self.config)
+        cache = self.runtime.parent/"cache"
+        artifacts = (self.runtime/"inputs").resolve().parent
+        self.assertEqual(artifacts.parent, cache/"artifacts")
+        for name in configure.CACHED_DIRECTORIES:
+            link = self.runtime/name
+            if name == "cni":
+                link.resolve().mkdir()
+                (link/".complete").touch()
+            (link/"cached-fixture").write_text(name)
+        (cache/"mkosi/download.deb").write_text("package cache")
+        for name in ["backups/private-fixture", "dpu-kubeconfig/private-fixture",
+                     "networks/owned-fixture", "vm-disk-fixture", "provisioned"]:
+            (self.runtime/name).write_text("deployment state")
+        self.reset_cache_runtime()
+        for name in configure.CACHED_DIRECTORIES:
+            self.assertTrue((self.runtime/name).is_symlink())
+            self.assertEqual((self.runtime/name/"cached-fixture").read_text(), name)
+        self.assertEqual((self.runtime/"inputs").resolve().parent, artifacts)
+        self.assertTrue((self.runtime/"cni/.complete").is_file())
+        self.assertEqual((self.runtime/"mkosi-cache/download.deb").read_text(), "package cache")
+        self.assertEqual(list(self.runtime.rglob("*-fixture")), [])
+        self.assertFalse((self.runtime/"provisioned").exists())
+        self.assertFalse((self.runtime/"destroyed").exists())
+        pxe = (self.runtime/"source/library/nico/lab/build-pxe-artifacts.sh").read_text()
+        self.assertIn("mkosi_cache="+str(cache/"mkosi"), pxe)
+        # Configuration changes select new artifacts but retain package downloads.
+        self.config["image_tag"] = "example-v2"
+        self.reset_cache_runtime()
+        self.assertNotEqual((self.runtime/"inputs").resolve().parent, artifacts)
+        self.assertFalse((self.runtime/"inputs/cached-fixture").exists())
+        self.assertEqual((artifacts/"inputs/cached-fixture").read_text(), "inputs")
+        self.assertEqual((self.runtime/"mkosi-cache/download.deb").read_text(), "package cache")
+
+    def test_driver_preserves_legacy_cache_before_removing_runtime(self):
+        self.cache_workspace()
+        for name in ["mkosi-cache", "boot-artifacts", "cni", "backups"]:
+            (self.runtime/name).mkdir()
+            (self.runtime/name/"legacy-fixture").write_text(name)
+        (self.runtime/"cni/.complete").touch()
+        self.reset_cache_runtime()
+        cache = self.runtime.parent/"cache"
+        self.assertEqual((cache/"mkosi/legacy-fixture").read_text(), "mkosi-cache")
+        legacy = list((cache/"legacy").iterdir())
+        self.assertEqual(len(legacy), 1)
+        for name in ["boot-artifacts", "cni"]:
+            self.assertEqual((legacy[0]/name/"legacy-fixture").read_text(), name)
+            self.assertFalse((self.runtime/name/"legacy-fixture").exists())
+        self.assertFalse((self.runtime/"cni/.complete").exists())
+        self.assertFalse(list(cache.rglob("backups")))
+        self.assertFalse((self.runtime/"backups/legacy-fixture").exists())
+
+    def test_artifact_cache_separates_snapshot_and_supplied_cni_inputs(self):
+        configure = module("configure")
+        self.config["cni_artifacts_directory"] = str(Path(self.temporary.name)/"cni-input")
+        cni = Path(self.config["cni_artifacts_directory"])
+        cni.mkdir()
+        for name in ["cni-image.id", "cni-image.ref", "cni-image.tar.gz"]:
+            (cni/name).write_text(name)
+        cache, first = configure.bind_artifact_cache(self.runtime, SNAPSHOT, self.config)
+        (cache/"mkosi/download.deb").write_text("package cache")
+        second_runtime = self.runtime.parent/"second-runtime"
+        second_runtime.mkdir()
+        (cni/"cni-image.tar.gz").write_text("changed CNI archive")
+        _, second = configure.bind_artifact_cache(second_runtime, SNAPSHOT, self.config)
+        self.assertNotEqual(first, second)
+        third_runtime = self.runtime.parent/"third-runtime"
+        third_runtime.mkdir()
+        snapshot = self.runtime.parent/"changed-snapshot"
+        shutil.copytree(SNAPSHOT, snapshot)
+        manifest = snapshot/"dante-source-manifest.json"
+        manifest.write_text(manifest.read_text()+"\n")
+        _, third = configure.bind_artifact_cache(third_runtime, snapshot, self.config)
+        self.assertNotEqual(second, third)
+        self.assertEqual((third_runtime/"mkosi-cache/download.deb").read_text(), "package cache")
+
+    def test_cache_rejects_unowned_directories_and_redirected_links(self):
+        configure = module("configure")
+        cache = self.runtime.parent/"cache"
+        cache.mkdir()
+        with self.assertRaisesRegex(ValueError, "unowned"):
+            configure.bind_artifact_cache(self.runtime, SNAPSHOT, self.config)
+        cache.rmdir()
+        cache.symlink_to(self.runtime, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "symlinks"):
+            configure.bind_artifact_cache(self.runtime, SNAPSHOT, self.config)
+        cache.unlink()
+        configure.bind_artifact_cache(self.runtime, SNAPSHOT, self.config)
+        (self.runtime/"inputs").unlink()
+        (self.runtime/"inputs").symlink_to(self.runtime/"bin", target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "cache link changed"):
+            configure.bind_artifact_cache(self.runtime, SNAPSHOT, self.config)
+        (self.runtime/".dante-owned").write_text(str(self.runtime)+"\n")
+        with self.assertRaisesRegex(ValueError, "owned and destroyed"):
+            configure.preserve_legacy_cache(self.runtime)
+
+    def site(self):
+        return '''allow_insecure_discovery = false
+tpm_required = true
+site_fabric_prefixes = ["10.0.0.0/24"]
+[networks.admin]
+prefix = "192.168.49.0/24"
+[networks.oob]
+prefix = "192.168.50.0/24"
+[pools.lo-ip]
+ranges = [{ start = "10.255.248.1", end = "10.255.248.254" }]
+[dpf]
+enabled = true
+docker_image_pull_secret = "old"
+[unrelated]
+preserved = "yes"
+'''
+
+    def test_build_supplies_native_and_arm_hardware_and_publishes_charts(self):
+        self.config["scout_binary_path"]=str(self.runtime/"scout")
+        self.config["cni_artifacts_directory"]=str(self.runtime/"cni-input")
+        (self.runtime/"scout").write_text("arm64")
+        (self.runtime/"cni-input").mkdir()
+        for name in ["cni-image.id","cni-image.ref","cni-image.tar.gz"]:
+            (self.runtime/"cni-input"/name).write_text("fixture package")
+        module("configure").prepare(self.runtime,SNAPSHOT,self.config)
+        fake=self.runtime/"fake"
+        fake.mkdir()
+        for tool in ["go","vm","docker","helm","skopeo"]:
+            shutil.copyfile(Path(__file__).with_name("build_command.py"),fake/tool)
+            (fake/tool).chmod(0o755)
+        source=self.runtime/"source"
+        example=source/"examples/nico-local-dpf"
+        (example/"host-platform.sh").write_text('nico_local_select_host_platform() { export NICO_LOCAL_HOST_ARCH=x86_64 NICO_LOCAL_IMAGE_ARCH=amd64 NICO_LOCAL_HOST_FIRMWARE="$DANTE_DPF_RUNTIME/firmware"; }\n')
+        (self.runtime/"firmware").touch()
+        for helper in [source/"scripts/require-library-kvm.sh", source/"library/nico/lab/build-pxe-artifacts.sh", source/"library/nico/lab/publish-dpu-image.sh"]:
+            helper.write_text("#!/bin/sh\nexit 0\n")
+        bmc_builder = source/"library/bmc/bmc-mock/build.sh"
+        bmc_builder.write_text('#!/bin/sh\nset -eu\nprintf "%s\\n" "$1" >"$DANTE_DPF_RUNTIME/bmc-built.ref"\n')
+        (example/"cni-image/publish.sh").write_text('#!/bin/sh\nprintf "%s\\n" "192.168.50.250:32000/team/nico/ovs@sha256:fixture" >"$1/cni-cluster.ref"\n')
+        log=self.runtime/"build.log"
+        env={**os.environ,"DPF_TEST_BUILD_LOG":str(log),"PATH":str(fake)+":"+os.environ["PATH"]}
+        script='set -euo pipefail; source "$1/environment"; export VM_BIN="$1/fake/vm"; exec bash "$1/source/dante/build.sh"'
+        built=subprocess.run(["bash","-c",script,"bash",str(self.runtime)],env=env,text=True,capture_output=True)
+        self.assertEqual(built.returncode,0,built.stdout+built.stderr)
+        commands=[json.loads(line) for line in log.read_text().splitlines()]
+        pushes=[args for tool,args in commands if tool=="helm" and args[0]=="push"]
+        self.assertEqual(len(pushes),2)
+        self.assertTrue(any("nico-local-hbn-" in args[1] for args in pushes))
+        self.assertTrue(any("nico-local-dpu-hardware-" in args[1] for args in pushes))
+        self.assertEqual((self.runtime/"inputs/ovsdb-proxy").read_text(),"arm64")
+        self.assertTrue((self.runtime/"cni/.complete").is_file())
+        self.assertEqual((self.runtime/"bmc-built.ref").read_text().strip(), "192.0.2.1:5000/team/nico/bmc-mock:nico-local-cefabca687c5-vm")
+        self.assertEqual(len([tool for tool,args in commands if tool == "skopeo"]), 1)
+        self.assertEqual(list(self.runtime.glob("bmc-auth.*")), [])
+        self.assertEqual(list((self.runtime/"inputs").glob("bmc-auth.*")), [])
+        # A completed package is republished without copying/building its inputs.
+        shutil.rmtree(self.runtime/"cni-input")
+        (self.runtime/"cni/cni-cluster.ref").unlink()
+        reused = subprocess.run(["bash","-c",script,"bash",str(self.runtime)],env=env,text=True,capture_output=True)
+        self.assertEqual(reused.returncode, 0, reused.stdout + reused.stderr)
+        self.assertTrue((self.runtime/"cni/cni-cluster.ref").is_file())
+        # A failed source build must stop preparation before image publication.
+        bmc_builder.write_text('#!/bin/sh\nexit 23\n')
+        log.write_text("")
+        failed = subprocess.run(["bash","-c",script,"bash",str(self.runtime)],env=env,text=True,capture_output=True)
+        self.assertEqual(failed.returncode, 23, failed.stdout + failed.stderr)
+        commands = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertFalse(any(tool == "skopeo" or tool == "vm" for tool,args in commands))
+
+    def test_core_configuration_and_early_validation(self):
+        core = module("core_values")
+        rendered = core.modeled_site(self.site(), self.config, "a"*64)
+        result = tomllib.loads(rendered)
+        chart=yaml.safe_load((SNAPSHOT/"examples/nico-local-dpf/src/hbn-chart/Chart.yaml").read_text())
+        self.assertEqual(result["dpf"]["services"]["doca_hbn"]["helm_chart"],chart["name"])
+        self.assertEqual(result["dpf"]["services"]["doca_hbn"]["helm_version"],chart["version"])
+        self.assertEqual(result["dpf"]["services"]["fmds"]["extra_helm_values"]["podSecurityContext"],{"runAsUser":0,"runAsGroup":0})
+        self.assertEqual(result["unrelated"]["preserved"],"yes")
+        self.assertEqual(result["pools"]["lo-ip"]["ranges"][0]["start"],"10.120.0.240")
+        self.assertEqual(result["dpf"]["services"]["dpu_agent"]["helm_repo_url"],"oci://192.168.49.250:32443/team/nico")
+        self.assertEqual(result["dpf"]["services"]["dpu_agent"]["helm_version"],"0.2.1+build.3")
+        self.assertEqual(result["dpf"]["services"]["dpu_agent"]["extra_helm_values"]["forgeSystem"]["apiServer"],"https://carbide-api.forge:1079")
+        self.assertNotIn("docker_image_pull_secret",result["dpf"])
+        self.assertFalse(result["allow_insecure_discovery"])
+        self.assertEqual(rendered,core.modeled_site(rendered,self.config,"a"*64))
+        with self.assertRaisesRegex(ValueError,"secure discovery"):
+            core.modeled_site(self.site().replace("enabled = true","enabled = false"),self.config,"a"*64)
+        with self.assertRaisesRegex(ValueError,"before Core initializes"):
+            core.modeled_site(self.site().replace("192.168.49.0/24","192.168.99.0/24"),self.config,"a"*64)
+        path=Path(self.config["source_path"])/"helm-prereqs/values/nico-core.yaml"
+        path.parent.mkdir(parents=True)
+        original='nico-api:\n  nicoApiSiteConfig: |\n'+''.join('    '+line+'\n' for line in self.site().splitlines())+'nico-dhcp:\n  config:\n    kea:\n      hookParameters:\n        nameservers: "192.0.2.53"\n        ntpServer: "192.0.2.123"\nunrelated: keep\n'
+        path.write_text(original)
+        (self.runtime/"config.json").write_text(json.dumps(self.config))
+        core.update(self.runtime,"check")
+        self.assertEqual(path.read_text(),original)
+        (self.runtime/"backups").mkdir()
+        (self.runtime/"install-images/dpu").mkdir(parents=True)
+        (self.runtime/"install-images/dpu/top-hash").write_text("sha256:"+"a"*64)
+        core.update(self.runtime)
+        actual=yaml.safe_load(path.read_text())
+        self.assertEqual(actual["unrelated"],"keep")
+        self.assertEqual(actual["nico-dhcp"]["config"]["kea"]["hookParameters"]["nameservers"],"192.168.50.206")
+        self.assertEqual(actual["nico-dhcp"]["config"]["kea"]["hookParameters"]["ntpServer"],"192.0.2.123")
+        self.assertEqual((self.runtime/"backups/nico-core-values.yaml").read_text(),original)
+
+    def test_kubernetes_restoration_preserves_other_edits(self):
+        state=module("k8s_state")
+        before={"metadata":{"uid":"owned","resourceVersion":"1"},"spec":{"replicas":1,"template":{"spec":{"containers":[{"name":"api","image":"original"}]}}}}
+        after=copy.deepcopy(before)
+        after["spec"]["template"]["spec"]["containers"][0]["image"]="attached"
+        current=copy.deepcopy(after)
+        current["metadata"]["resourceVersion"]="3"
+        current["spec"]["replicas"]=2
+        patch=state.restore(before,after,current)
+        self.assertEqual(patch[0],{"op":"test","path":"/metadata/resourceVersion","value":"3"})
+        self.assertEqual(len(patch),2)
+        self.assertEqual(patch[1]["path"],"/spec/template/spec/containers")
+        self.assertEqual(state.restore(before,after,before),[])
+        current["spec"]["template"]["spec"]["containers"][0]["image"]="someone-else"
+        with self.assertRaisesRegex(ValueError,"changed after DPF"):
+            state.restore(before,after,current)
+        current["metadata"]["uid"]="replacement"
+        with self.assertRaisesRegex(ValueError,"recreated"):
+            state.restore(before,after,current)
+
+
+if __name__ == "__main__":
+    unittest.main()
