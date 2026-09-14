@@ -33,8 +33,8 @@ Machine lifecycle. The task:
    live site root installed from PXE, and the agent to have delivered its DHCP
    and host configuration.
 7. Polls the REST Expected Machines for their final `machineId` associations
-   after DPU enrollment. When that field has not converged, the task follows
-   the vmctl flow by listing REST Machines and requiring exactly one record
+   after DPU enrollment. When that field has not converged, the task lists
+   REST Machines and requires exactly one record
    from the same Site whose chassis/DMI serial or BMC MAC matches the Expected
    Machine. The pre-PXE predicted Core ID remains evidence and is never treated
    as a REST Machine ID. It then polls the confirmed host Machines to `Ready`.
@@ -60,7 +60,7 @@ fast registration half of an isolated
 
 Set `dpf.enabled: true` to register Expected Machines with NICo REST's
 `isDpfEnabled: true`. After step 5, the task waits for NICo/DPF to provision
-the three modeled DPUs and runs the example verification. This replaces steps
+the three modeled DPUs and verifies their readiness. This replaces steps
 6–9: it does not rearm DPUs for NICo PXE or submit host power and validation
 actions. `register_only: true` still stops after step 5 without waiting for DPF.
 The default non-DPF path sends `isDpfEnabled: false` explicitly.
@@ -130,7 +130,7 @@ the standalone deregistration task can set
 | `dpu_agent_image` | string | Embedded VM default | No | DPU agent image used while recreating blank DPU guests. |
 | `dhcp_server_image` | string | Embedded VM default | No | DHCP server image used while recreating blank DPU guests. |
 | `register_only` | boolean | `false` | No | Stop after direct Core Expected Machine linkage without DPU rearming, REST association, power, or validation. |
-| `dpf.enabled` | boolean | `false` | No | Register DPF Expected Machines and wait for controller provisioning and example verification; `register_only: true` stops after registration. |
+| `dpf.enabled` | boolean | `false` | No | Register DPF Expected Machines, wait for controller provisioning, and verify DPU readiness; `register_only: true` stops after registration. |
 | `poll_interval_seconds` | integer | `5` | No | Delay between task-owned observations. |
 | `discovery_timeout_seconds` | integer | `900` | No | Session initialization, Site registration, direct Core linkage, REST Expected Machine association, and initial Machine readiness deadline. |
 | `dpu_enrollment_timeout_seconds` | integer | `1200` | No | DPU PXE enrollment deadline. |

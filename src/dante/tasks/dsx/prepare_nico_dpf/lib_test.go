@@ -28,8 +28,9 @@ func TestDPFBuildResultsAndOverrides(t *testing.T) {
 	if request.Registry != "override/nico" || request.ChartVersion != "1.0.0" || request.ScoutBinaryPath != "/opt/nico/scout" || request.ImageTag != "explicit" {
 		t.Fatalf("overrides lost: %#v", request)
 	}
-	r.InstallNicoVmPrereqs = &installtypes.Result{VMBinarySource: "dante-bundled-binary"}
-	if _, err := resolveRequest(types.Config{}, r); err == nil || !strings.Contains(err.Error(), "current vmctl") {
-		t.Fatalf("incompatible runtime accepted: %v", err)
+	r.InstallNicoVmPrereqs = &installtypes.Result{WorkingDirectory: "/home/test/vm", VMBinarySource: "dante-bundled-binary"}
+	request, err = resolveRequest(types.Config{}, r)
+	if err != nil || request.WorkingDirectory != r.InstallNicoVmPrereqs.WorkingDirectory {
+		t.Fatalf("shared VM installation result rejected: request=%#v err=%v", request, err)
 	}
 }

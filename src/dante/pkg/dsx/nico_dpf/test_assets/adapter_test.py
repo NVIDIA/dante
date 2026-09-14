@@ -345,32 +345,6 @@ else: sys.exit(99)
                 self.assertEqual(requests, ["/api/v0/cloud-init/dpu/user-data"] +
                     (["/api/v0/cloud-init/user-data"] if fallback else []))
 
-    def test_daemon_check_traverses_protected_group_launcher(self):
-        script = (SNAPSHOT / "dante/preflight.sh").read_text().split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
-        children = {"10": "11", "11": "12", "12": ""}
-
-        def read_text(path):
-            return children[path.parts[2]]
-
-        def resolve(path):
-            if str(path) == "/selected/vm":
-                return path
-            pid = path.parts[2]
-            if pid == "11":
-                raise PermissionError("setgid launcher executable is protected")
-            return Path("/bin/bash" if pid == "10" else executable)
-
-        for executable in ["/selected/vm", "/different/vm"]:
-            with self.subTest(executable=executable), \
-                    mock.patch.object(Path, "read_text", read_text), \
-                    mock.patch.object(Path, "resolve", resolve), \
-                    mock.patch.object(sys, "argv", ["preflight", "/selected/vm", "10"]):
-                if executable == "/selected/vm":
-                    exec(compile(script, "preflight-daemon-check", "exec"), {})
-                else:
-                    with self.assertRaisesRegex(SystemExit, "not running the selected VM"):
-                        exec(compile(script, "preflight-daemon-check", "exec"), {})
-
     def test_certificate_lock_preserves_existing_and_rejects_changed_ownership(self):
         certs = module("certificate_lock")
         snap = self.runtime / "snap"

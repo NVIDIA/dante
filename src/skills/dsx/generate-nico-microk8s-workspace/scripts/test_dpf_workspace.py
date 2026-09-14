@@ -35,8 +35,7 @@ class DPFWorkspaceTest(unittest.TestCase):
     def test_dpf_generates_complete_lifecycle_for_both_architectures(self):
         for architecture, target in (("arm64", "images-arm64"), ("amd64", "images-all")):
             with self.subTest(architecture=architecture):
-                configs = self.generate(dpf=True, dpf_host_arch=architecture,
-                                        dpf_vm_binary_path="/opt/current vmctl/bin/vm", force=True)
+                configs = self.generate(dpf=True, dpf_host_arch=architecture, force=True)
                 self.assertEqual(sorted(p.name for p in self.output.glob("*.yaml")), sorted(WORKFLOW_FILES))
                 for name, config in configs.items():
                     self.assertEqual(config["global"]["block_on_exit"], "always")
@@ -61,7 +60,8 @@ class DPFWorkspaceTest(unittest.TestCase):
                         self.assertEqual(tasks["checkout-nico-source"]["revision"], "a" * 40)
                         self.assertEqual(tasks["build-nico-images"]["tag"], "a" * 40)
                         self.assertEqual(tasks["build-nico-images"]["target"], target)
-                        self.assertEqual(tasks["install-nico-vm-prereqs"]["remote_vm_binary_path"], "/opt/current vmctl/bin/vm")
+                        for field in ("local_vm_binary_path", "remote_vm_binary_path", "remote_vm_source_path"):
+                            self.assertNotIn(field, tasks["install-nico-vm-prereqs"])
                         self.assertFalse(tasks["deploy-nico-microk8s"]["install_if_missing"])
                         self.assertEqual(tasks["deploy-nico-vms"]["machines"], 3)
                         self.assertFalse(tasks["exercise-nico-machine-flow"]["register_only"])
@@ -89,9 +89,8 @@ class DPFWorkspaceTest(unittest.TestCase):
 
     def test_rejects_incompatible_options_before_writing(self):
         for options in (
-            {"dpf": True}, {"dpf_vm_binary_path": "/opt/vm"}, {"dpf_host_arch": "amd64"},
-            {"dpf": True, "dpf_vm_binary_path": "relative/vm"},
-            *({"dpf": True, "dpf_vm_binary_path": "/opt/vm", **extra} for extra in (
+            {"dpf_host_arch": "amd64"},
+            *({"dpf": True, **extra} for extra in (
                 {"machines": 4}, {"no_vm_lifecycle": True}, {"dpf_host_arch": "riscv64"},
             )),
         ):
@@ -102,11 +101,10 @@ class DPFWorkspaceTest(unittest.TestCase):
     def test_dpf_readme_key_mounts_and_refresh_preserve_runtime_files(self):
         key = Path(self.temporary.name) / "fixture key"
         key.write_text("test fixture, not a private key")
-        self.generate(dpf=True, dpf_vm_binary_path="/opt/vm", ssh_key_path=key)
+        self.generate(dpf=True, ssh_key_path=key)
         readme = (self.output / "README.md").read_text()
         self.assertIn("13 VMs", readme)
         self.assertIn("--dpf-host-arch arm64", readme)
-        self.assertIn("--dpf-vm-binary-path /opt/vm", readme)
         self.assertIn("at least 300 GB", readme)
         self.assertIn("install_if_missing: false", readme)
         self.assertNotIn("Do not preinstall MicroK8s", readme)

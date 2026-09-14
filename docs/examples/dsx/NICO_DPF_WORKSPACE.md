@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # NICo with DPF on MicroK8s
 
-This workspace deploys the `nico-local-dpf` example on an existing
+This workspace deploys NICo with DPF on an existing
 single-node MicroK8s cluster. Its 13 VMs are a ToR plus three groups of host,
 DPU, host BMC, and DPU BMC. DPF installs the DPU OS and schedules DPU services.
 The workspace uses Expected Machine enrollment and DPF readiness verification;
@@ -37,12 +37,9 @@ MicroK8s Multus is enabled when missing and retained after cleanup.
 
 DPF additionally requires usable Helm with OCI support and passwordless sudo.
 Verify `helm version --short` on the target. The VM prerequisite task installs
-Skopeo for publishing the validated CNI archive to the HTTP registry. Select a current vmctl binary
-built from the checkout containing `examples/nico-local-dpf`; DANTE's bundled
-binary predates its media support. DANTE checks that the selected binary
-matches the active user daemon. The first image build downloads Ubuntu,
-Go, DOCA/HBN, and CNI inputs and can take hours. ARM64 DPUs use emulation on
-x86 hosts.
+Skopeo for publishing the validated CNI archive to the HTTP registry.
+The first image build downloads Ubuntu, Go, DOCA/HBN, and CNI inputs and can
+take hours. ARM64 DPUs use emulation on x86 hosts.
 
 ## Generate the workspace
 
@@ -59,7 +56,6 @@ python3 src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspa
   --kubernetes-proxy-port 18001 \
   --dpf \
   --dpf-host-arch DPF_HOST_ARCH \
-  --dpf-vm-binary-path DPF_VM_BINARY_PATH \
   --repository https://github.com/OWNER/infra-controller.git \
   --revision BRANCH_OR_COMMIT
 ```
@@ -73,17 +69,16 @@ The key stays on the workstation and is mounted read-only into DANTE.
 
 | Option | Default | Behavior |
 | --- | --- | --- |
-| `--dpf` / `--no-dpf` | `--no-dpf` | Choose the DPF example or the normal NICo workspace. |
-| `--dpf-vm-binary-path` | Required with DPF | Absolute target-host path to the current vmctl binary. |
+| `--dpf` / `--no-dpf` | `--no-dpf` | Enable or disable DPF in the generated NICo workspace. |
 | `--dpf-host-arch` | `arm64` | `arm64` selects `images-arm64`; `amd64` selects `images-all` to include x86 host PXE artifacts. DPF builds its own modeled ARM firmware. |
-| `--machines` | `3` | The DPF example supports exactly three managed hosts. |
+| `--machines` | `3` | DPF deployment requires exactly three managed hosts. |
 | `--minimum-disk-gb` | `300` with DPF | Free-space floor for the remote build checkout. |
 
 All task feature switches are nested under `dpf.enabled`. Service image and
 chart settings live under `build-nico-images.dpf` and `prepare-nico-dpf.dpf`.
 The latter also sets `pod_cidr`; its default `10.1.0.0/16` must match the
-existing MicroK8s IPv4 pod CIDR. Hardware chart versions are pinned with the
-DPF example, while `dpf.chart_version` selects the four NICo service charts.
+existing MicroK8s IPv4 pod CIDR. Hardware chart versions are pinned in the
+build assets, while `dpf.chart_version` selects the four NICo service charts.
 
 To change a workspace between DPF and normal NICo, clean up with its current
 configuration first, then regenerate with the other option. `--force` replaces

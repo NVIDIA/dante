@@ -20,7 +20,7 @@ into BuildKit. DANTE then retries a small BuildKit lookup of
 `deb.debian.org` five times. If that preflight fails, check the target host's
 DNS configuration; the task stops before running the long NICo build.
 
-Set `dpf.enabled: true` to additionally build the `nico-local-dpf` lab's ARM64
+Set `dpf.enabled: true` to additionally build the DPF deployment's ARM64
 service images (`forge-dpu-agent`, `forge-dhcp-server`, `carbide-fmds`,
 `otelcol-contrib`, and `transceiver-exporter`) and publish four OCI charts:
 `nico-dpu-agent`, `nico-dhcp-server`, `nico-fmds`, and `nico-otelcol`.
@@ -37,13 +37,13 @@ the compiled binary staged in a temporary build context.
 Helm packages a temporary copy of the service charts.
 The packaged DPU-agent chart adds an optional `forgeSystem.apiServer` value
 to its existing agent configuration. Empty retains the chart's default endpoint;
-the modeled DPF example selects Core's direct port 1079. Signing and
+DPF preparation selects Core's direct port 1079. Signing and
 supplemental network settings remain in the same configuration file.
 The DPU agent image includes the lab's `flint` firmware-query adapter
 and is intended for the modeled DPU hardware, not physical BlueField devices.
 
 This build prepares service images and charts. It does not install the DPF
-operator or build the example's VM-compatible DPU OS/BFB, HBN/OVS-CNI adapters,
+operator or build the VM-compatible DPU OS/BFB, HBN/OVS-CNI adapters,
 or firmware media. With DPF enabled, the build omits upstream physical BlueField
 BFB artifacts. `images-arm64` builds the ARM service images; `images-all` also
 retains machine validation and the x86 host PXE artifacts.

@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Prepare NICo DPF Task
 
-`prepare-nico-dpf` prepares the `nico-local-dpf` example for DANTE's existing,
+`prepare-nico-dpf` prepares DPF images and networking for DANTE's existing,
 single-node MicroK8s cluster on the VM host. The topology contains a ToR and
 three groups of host, DPU, host BMC, and DPU BMC: 13 VMs. DPF is disabled by default.
 
@@ -15,7 +15,7 @@ Run after `build-nico-images`, `prepare-nico-lab-config`, `configure-nico`, and
 builds boot/install images and the pinned OVS CNI, publishes the images and
 the HBN and DPU hardware charts, and updates the prepared Core values
 with the modeled BF3 BFB and service settings. These two hardware chart versions
-are pinned with the DPF example; `dpf.chart_version` controls the four NICo service charts.
+are pinned in the build assets; `dpf.chart_version` controls the four NICo service charts.
 The image build includes the host and DPU VF-link helpers and the DPU OVSDB proxy.
 It also builds the pinned, patched BMC simulator and publishes its
 exact tag for all six BMC guests. This image supplies the virtual-media boot and
@@ -34,11 +34,7 @@ checks their recorded IDs before startup and removes them during cleanup; the
 stack owns the internal uplink and host links.
 
 The runtime user needs KVM access, Docker, Helm with OCI support, and passwordless
-sudo. The bundled
-DANTE `vm` binary predates this example's media support: configure one explicit
-binary/source override in `install-nico-vm-prereqs`, using a current vmctl
-checkout containing this example. The task checks that the selected binary
-matches the active user daemon. The first build downloads Ubuntu, Go, DOCA/HBN,
+sudo. The first build downloads Ubuntu, Go, DOCA/HBN,
 and CNI inputs and can take hours; ARM64 DPUs use emulation on x86 hosts.
 Preparation enables MicroK8s Multus when missing and gives the existing
 MicroK8s control-plane node the standard `node-role.kubernetes.io/control-plane`
@@ -88,7 +84,6 @@ ID before discovery continues.
 tasks:
   install-nico-vm-prereqs:
     working_directory: /home/ubuntu/nico/vm
-    remote_vm_binary_path: /home/ubuntu/nico/vmctl/bin/vm
   prepare-nico-dpf:
     working_directory: /home/ubuntu/nico/vm
     source_path: /home/ubuntu/nico/infra-controller-dante-lab
@@ -145,6 +140,6 @@ these directories preserves package downloads and build outputs; preparation
 still invokes the PXE builder, image exports, and publication steps. It does
 not skip all image builds merely because artifact files exist.
 
-The task uploads the example and runs its preparation script through the existing
+The task uploads the build assets and runs its preparation script through the existing
 SSH client. Dry-run records archive staging and preparation commands;
 it does not build images, create VMs, or contact Kubernetes.

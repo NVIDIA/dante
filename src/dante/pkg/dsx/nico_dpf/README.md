@@ -5,12 +5,12 @@ SPDX-License-Identifier: Apache-2.0
 
 # NICo DPF assets
 
-This package bundles the `nico-local-dpf` VM definitions, hardware image recipes,
+This package bundles the DPF VM definitions, hardware image recipes,
 and host scripts, along with archive and path helpers. The lifecycle tasks own
 DPF execution in their `dpf.go` files and run their embedded `scripts/dpf.sh`
 through the existing SSH client.
 
-The example assets live under `assets/reference`, with host configuration and
+The build assets live under `assets/reference`, with host configuration and
 build scripts under `assets/adapter`. The asset manifest validates file SHA-256
 values before archiving. Generated disks, firmware, build outputs, and caches
 are excluded. DANTE builds NICo service images through `build-nico-images`.
@@ -32,5 +32,4 @@ observes provisioning after Expected Machine enrollment, and VM destruction
 uses current cleanup scripts with the saved ownership records. SSH provides
 streamed task logs and dry-run recording for those operations.
 The workflow example is `docs/examples/dsx/dante-nico-dpf.yaml` at repository root.
-All DPF task flags default to disabled. A current explicit vmctl runtime override
-is required; DANTE's older bundled runtime lacks the required DPF media operations.
+All DPF task flags default to disabled.

@@ -3,7 +3,6 @@
 
 """Derive the DPF workspace from the existing MicroK8s example, without YAML dependencies."""
 
-import json
 import re
 from pathlib import Path
 
@@ -43,7 +42,7 @@ def ordered(tasks: list[str], before: str, after: str) -> None:
         raise ValueError(f"DPF template must run {before} before {after}")
 
 
-def dpf_workflow_sources(examples: Path, host_arch: str, vm_binary_path: str) -> dict[str, str]:
+def dpf_workflow_sources(examples: Path, host_arch: str) -> dict[str, str]:
     source = (examples / DPF_TEMPLATE).read_text()
     definitions = task_definitions(source)
     deploy = plain_workflow(source, "deploy-nico-dpf")
@@ -95,14 +94,6 @@ def dpf_workflow_sources(examples: Path, host_arch: str, vm_binary_path: str) ->
     )
     if count != 1:
         raise ValueError("DPF template must declare its ARM64 image build target")
-    definitions["install-nico-vm-prereqs"], count = re.subn(
-        r"(?m)^    remote_vm_binary_path: .*$",
-        lambda _: f"    remote_vm_binary_path: {json.dumps(vm_binary_path)}",
-        definitions["install-nico-vm-prereqs"],
-    )
-    if count != 1:
-        raise ValueError("DPF template must select an explicit vmctl binary")
-
     # Preserve the example's guarded cleanup order and attempt diagnostics after
     # failed deployment or teardown. The adapter refuses premature VM cleanup.
     for task in definitions:

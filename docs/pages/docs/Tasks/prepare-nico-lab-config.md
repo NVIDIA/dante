@@ -60,10 +60,10 @@ configuration for production or real-hardware discovery. The task leaves an
 existing root `true` assignment unchanged and fails instead of rewriting root
 `false`, nested, duplicate, malformed, or non-boolean assignments.
 
-Set `dpf.enabled: true` to activate the upstream `#dpf#` Core TOML block
+Set `dpf.enabled: true` to activate the `#dpf#` Core TOML block
 (`[dpf].enabled = true`, including its image pull secret setting). DPF mode
-uses root `allow_insecure_discovery = false`, matching the `nico-local-dpf`
-example's source-IP discovery validation. It rejects an existing conflicting
+uses root `allow_insecure_discovery = false` to retain source-IP discovery
+validation. It rejects an existing conflicting
 root `true` assignment. Missing or ambiguous DPF templates are rejected. The
 default `false` leaves the template's DPF settings unchanged.
 
@@ -73,7 +73,7 @@ agent, DHCP server, FMDS, OpenTelemetry collector, and transceiver exporter.
 The `dpf.service_registry`, `dpf.helm_repository`, `dpf.image_tag`, and
 `dpf.chart_version` options override those defaults. Supply all four when
 using prebuilt artifacts without a build result. If none is supplied and no
-DPF build result exists, the upstream service settings remain unchanged.
+DPF build result exists, the source configuration's service settings remain unchanged.
 Unrelated service values are preserved. These endpoints must be reachable
 from the DPU nodes and DPF controllers; preparation does not configure their
 registry transport or trust.
