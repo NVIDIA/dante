@@ -4,6 +4,7 @@
 package deploy_stratum_sim
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"time"
@@ -51,6 +52,21 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if t.conf.RemoteForwardPort < 1 || t.conf.RemoteForwardPort > 65535 {
 		return r, fmt.Errorf("StratumSIM remote forward port must be between 1 and 65535")
 	}
+	var dataset *nico.StratumSIMDataset
+	if t.conf.DatasetFile != "" {
+		var err error
+		dataset, err = nico.ReadStratumSIMDataset(t.workflowConf.Global.WorkspaceDir, t.conf.DatasetFile)
+		if err != nil {
+			return r, err
+		}
+		for _, item := range dataset.Equipment {
+			for _, protocol := range item.Protocols {
+				if protocol.Port == t.conf.APIPort || protocol.Port == t.conf.WebTransportPort {
+					return r, fmt.Errorf("dataset equipment %s conflicts with the StratumSIM control ports", item.Label)
+				}
+			}
+		}
+	}
 	proxyImage, err := t.redfishProxyImage(r)
 	if err != nil {
 		return r, err
@@ -70,16 +86,25 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		}
 	}()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	deployed, err := client.DeployStratumSIM(nico.StratumSIMRequest{
+	if proxyImage != "" {
+		if err := client.CheckStratumSIMProxyImage(proxyImage, t.conf.RegistryInsecure != nil && *t.conf.RegistryInsecure); err != nil {
+			return r, err
+		}
+	}
+	request := nico.StratumSIMRequest{
 		Image: t.conf.Image, Namespace: t.conf.Namespace, Name: t.conf.Name,
 		APIHost: t.conf.APIHost, APIPort: t.conf.APIPort, WebTransportPort: t.conf.WebTransportPort,
-		EnableRedfish: t.conf.RedfishEnabled != nil && *t.conf.RedfishEnabled,
+		EnableRedfish: dataset == nil && t.conf.RedfishEnabled != nil && *t.conf.RedfishEnabled,
 		RedfishPort:   t.conf.RedfishPort, RedfishProxyImage: proxyImage,
 		RedfishLabel: t.conf.RedfishLabel, RedfishType: t.conf.RedfishType,
 		DatabaseMode: t.conf.DatabaseMode, RunAsUser: t.conf.RunAsUser,
 		RegistryInsecure: t.conf.RegistryInsecure != nil && *t.conf.RegistryInsecure,
 		TimeoutSeconds:   t.conf.WaitTimeoutSeconds,
-	})
+	}
+	if dataset != nil {
+		request.DatasetSHA256 = dataset.SHA256
+	}
+	deployed, err := client.DeployStratumSIM(request)
 	if err != nil {
 		return r, err
 	}
@@ -121,11 +146,30 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		RedfishLabel:      deployed.RedfishLabel, PrivateEndpoint: privateEndpoint,
 		RemoteForwardPort: t.conf.RemoteForwardPort, URL: url,
 	}
+	if dataset != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(t.conf.WaitTimeoutSeconds)*time.Second)
+		defer cancel()
+		loaded, err := client.LoadStratumSIMDataset(ctx, privateEndpoint, dataset)
+		loaded.SourceFile = t.conf.DatasetFile
+		r.DeployStratumSim.Dataset = &loaded
+		if err != nil {
+			return r, err
+		}
+		log.Notice("StratumSIM equipment dataset verified; protocol startup is separate", "sha256", dataset.SHA256, "equipment_count", len(dataset.Equipment), "rack_count", len(dataset.Racks), "reused", loaded.Reused)
+	}
 	return r, nil
 }
 
 func (t Task) redfishProxyImage(r tasks.WorkflowResults) (string, error) {
-	if t.conf.RedfishEnabled == nil || !*t.conf.RedfishEnabled {
+	if t.conf.RedfishProxyImage == "" && r.BuildNicoImages == nil && r.ValidateNicoRegistry != nil && r.ValidateNicoRegistry.Reachable && r.ValidateNicoBuildHost != nil && (t.conf.DatasetFile != "" || (t.conf.RedfishEnabled != nil && *t.conf.RedfishEnabled)) {
+		return nico.ResolveStratumSIMCachedRedfishProxyImage(r.ValidateNicoRegistry.Endpoint, r.ValidateNicoRegistry.VerifiedImages, r.ValidateNicoBuildHost.Architecture)
+	}
+	if t.conf.DatasetFile != "" && t.conf.RedfishProxyImage == "" && r.BuildNicoImages == nil {
+		// Standalone loading requires only the simulator image. Integration
+		// separately requires a runtime image for its per-device router.
+		return "", nil
+	}
+	if t.conf.DatasetFile == "" && (t.conf.RedfishEnabled == nil || !*t.conf.RedfishEnabled) {
 		return "", nil
 	}
 	var registry, tag, architecture string

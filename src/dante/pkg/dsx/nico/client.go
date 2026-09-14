@@ -23,6 +23,8 @@ type Client struct {
 	kubeconfigPath string
 	sshClient      dante_ssh.Client
 	remote         bool
+	datasetSession *stratumSIMDatasetSession
+	datasetLinks   map[string]LinkedExpectedMachine
 }
 
 // NewClient creates a NICo client bound to one Kubernetes cluster.

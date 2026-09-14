@@ -11,6 +11,22 @@ import (
 	"testing"
 )
 
+func TestDatasetInterfaceLookupUsesVerifiedLease(t *testing.T) {
+	lease := StratumSIMNativeLease{Address: "198.18.4.25"}
+	query := stratumSIMHostInterfaceQuery(StratumSIMHostRequest{DatasetNamespace: "stratumsim-dataset-test"}, lease)
+	assert.Equal(t, query["ip"], any(lease.Address))
+	assert.Equal(t, len(query), 1)
+	assert.Equal(t, len(stratumSIMHostInterfaceQuery(StratumSIMHostRequest{}, lease)), 0)
+}
+
+func TestStratumSIMScoutPXEResumeOnlySkipsEnrolledTenantReboot(t *testing.T) {
+	assert.Assert(t, !stratumSIMHostRequiresScoutPXE("fm100h-test", "Assigned/WaitingForRebootToReady"))
+	assert.Assert(t, stratumSIMHostRequiresScoutPXE("fm100p-test", "Assigned/WaitingForRebootToReady"))
+	for _, state := range []string{"HostInitializing/WaitingForDiscovery", "WaitingForCleanup/HostCleanup", "", "Assigned/Unknown"} {
+		assert.Assert(t, stratumSIMHostRequiresScoutPXE("fm100h-test", state))
+	}
+}
+
 func TestStratumSIMScoutRetryLeavesOnlySettledStatesAlone(t *testing.T) {
 	for _, state := range []string{"Ready", "Assigned/Ready"} {
 		t.Run(state, func(t *testing.T) {
@@ -22,6 +38,41 @@ func TestStratumSIMScoutRetryLeavesOnlySettledStatesAlone(t *testing.T) {
 			assert.Assert(t, stratumSIMHostNeedsScout(state))
 		})
 	}
+}
+
+func TestStratumSIMScoutPerHostIdentityPreservesH100Defaults(t *testing.T) {
+	legacy, err := stratumSIMScoutDiscovery(StratumSIMNICoIdentity{}, "iface-old")
+	assert.NilError(t, err)
+	old := legacy["info"].(map[string]any)
+	assert.Equal(t, old["machine_arch"], "X86_64")
+	assert.Equal(t, old["dmi_data"].(map[string]string)["product_name"], "DGX H100")
+	for _, mac := range []string{"02:00:00:01:00:01", "02:00:00:01:00:02"} {
+		identity := StratumSIMNICoIdentity{HostMACAddress: mac, MachineArchitecture: "AARCH64", ProductName: "VeraRubin", ChassisSerialNumber: "STRATUMSIM-" + mac}
+		discovery, err := stratumSIMScoutDiscovery(identity, "iface-"+mac)
+		assert.NilError(t, err)
+		info := discovery["info"].(map[string]any)
+		assert.Equal(t, info["machine_arch"], "AARCH64")
+		assert.Equal(t, info["machine_type"], "aarch64")
+		assert.Equal(t, info["dmi_data"].(map[string]string)["product_name"], "VeraRubin")
+		assert.Equal(t, info["network_interfaces"].([]any)[0].(map[string]any)["mac_address"], mac)
+		assert.Equal(t, discovery["create_machine"], false)
+	}
+	for _, identity := range []StratumSIMNICoIdentity{{MachineArchitecture: "AARCH64"}, {MachineArchitecture: "unknown"}, {HostMACAddress: "invalid"}} {
+		_, err := stratumSIMScoutDiscovery(identity, "iface")
+		assert.Assert(t, err != nil)
+	}
+}
+
+func TestStratumSIMScoutClearsEveryIndependentSession(t *testing.T) {
+	first, second := &ClientCertificate{privateKeyPEM: []byte("first")}, &ClientCertificate{privateKeyPEM: []byte("second")}
+	cert := &ClientCertificate{stratumSIMHosts: map[string]*stratumSIMScoutSession{
+		"expected-a": {expectedID: "expected-a", machineID: "host-a", certificate: first},
+		"expected-b": {expectedID: "expected-b", machineID: "host-b", certificate: second},
+	}}
+	cert.clear()
+	assert.Equal(t, len(first.privateKeyPEM), 0)
+	assert.Equal(t, len(second.privateKeyPEM), 0)
+	assert.Equal(t, len(cert.stratumSIMHosts), 0)
 }
 
 func TestStratumSIMScoutCertificateIsStableAndExplicitlySimulated(t *testing.T) {

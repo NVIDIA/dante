@@ -54,6 +54,31 @@ func TestResolveStratumSIMRedfishProxyImage(t *testing.T) {
 	}
 }
 
+func TestResolveStratumSIMCachedRedfishProxyImage(t *testing.T) {
+	for _, tc := range []struct {
+		name, endpoint, architecture, want, failure string
+		images                                      []string
+	}{
+		{name: "arm cached", endpoint: "http://registry.example:5000", architecture: "arm64", images: []string{"nico/nico:revision1", "nico/nico-rest-api:revision1"}, want: "registry.example:5000/nico/nico-runtime-container:revision1-arm64"},
+		{name: "nested amd cached", endpoint: "https://registry.example", architecture: "amd64", images: []string{"team/nico/nico:revision2"}, want: "registry.example/team/nico/nico-runtime-container:revision2-amd64"},
+		{name: "absent", endpoint: "http://registry.example", architecture: "arm64", failure: "registry-verified NICo core"},
+		{name: "ambiguous", endpoint: "http://registry.example", architecture: "arm64", images: []string{"nico/nico:rev1", "nico/nico:rev2"}, failure: "ambiguous"},
+		{name: "no architecture", endpoint: "http://registry.example", images: []string{"nico/nico:rev1"}, failure: "completed build"},
+		{name: "credentials", endpoint: "https://user:password@registry.example", failure: "validated registry endpoint"},
+		{name: "latest", endpoint: "http://registry.example", architecture: "arm64", images: []string{"nico/nico:latest"}, failure: "versioned tag"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			image, err := ResolveStratumSIMCachedRedfishProxyImage(tc.endpoint, tc.images, tc.architecture)
+			if tc.failure != "" {
+				assert.ErrorContains(t, err, tc.failure)
+				return
+			}
+			assert.NilError(t, err)
+			assert.Equal(t, image, tc.want)
+		})
+	}
+}
+
 func TestStratumSIMManifestDefinesSingleSecureServiceBackedInstance(t *testing.T) {
 	req := normalizeStratumSIMRequest(StratumSIMRequest{
 		Image:             "spark-devtech2:5000/dante/stratumsim:v0.2.0-rc10-arm64",

@@ -5,6 +5,185 @@ SPDX-License-Identifier: Apache-2.0
 
 # integrate-nico-stratum-sim
 
+## Dataset selection and scale
+
+When deployment returns an operator-supplied dataset, this task takes a separate
+path and never restores the H100 profile. It verifies the loaded fingerprint
+and exact inventory, selects the first physical rack by sorted label unless
+`dataset_racks` is supplied (`["*"]` selects every rack), starts only enabled listeners in the selected racks, and
+reads their actual Redfish Systems and BMC interfaces. Rack membership follows
+`container` links, not electrical `parent` or `feeds` relationships.
+
+The result retains source-inventory gaps and an explicit lab identity
+model. For Brickyard, the model treats one compute tray as one lab host,
+preserves its source System identity, and derives unique locally administered
+MACs, a missing UUID, a serial alias, and a virtual BMC address. MACs/UUIDs do
+not depend on YAML order or formatting; BMC addresses encode the unique native
+Redfish listener port. Upstream routing uses the separately observed runtime
+connection port, which can differ from the YAML port. Duplicate modeled identities fail rather than being
+silently reassigned. These identities are served by DANTE's Redfish adapter and
+registered in NICo; they are not acquired DHCP leases or physical interfaces.
+
+| Source equipment | Intended destination |
+| --- | --- |
+| Physical rack | NICo expected rack and linked rack, using a matching configured rack profile |
+| Compute tray | One explicitly modeled lab host, with separate NICo expected-machine, DHCP/PXE and Scout evidence |
+| NVLink switch tray | NICo switch, not a compute host or DPU |
+| Power shelf | NICo power shelf and its rack association |
+| Power feeds, busbars, cooling and unsupported infrastructure | Preserved StratumSIM inventory; not fabricated NICo resources |
+| Tenant, allocations, VPC/subnet, OS, SSH group and instance | Operator/workload intent created through NICo APIs, not physical fixture data |
+
+The task deploys a separate, non-root dataset router using the NICo runtime
+image. It maps only configured virtual BMC addresses from NICo's `Forwarded`
+header to inspected simulator pod listeners. Unknown BMCs have no fallback.
+GET projections preserve native authentication failures and retain original
+System/chassis identity under `Oem.DANTE`; writes pass through unchanged.
+One-level `$expand=.` queries fetch the native collection members. The native
+NVLink chassis `GBNvlinkSwitch_0` has a NICo-compatible `MGX_NVSwitch_0` alias;
+its vendor and model are not changed. Switch and power-shelf serial projections
+match their independently registered expected identities.
+For Vera Rubin compute trays, DANTE projects the placeholder ServiceRoot product
+as `VR NVL72`, retaining `SourceProduct` under `Oem.DANTE`. Otherwise NICo selects
+its NVIDIA BlueField driver and incorrectly requests `Chassis/Card1`. The vendor,
+native BIOS mutations, and reset operations are not replaced by successful stubs.
+The native Vera Rubin profile accepts BIOS Settings writes but never applies
+those pending attributes. DANTE therefore overlays only the three attributes
+actually accepted by the native Settings API, with an explicit
+`Oem.DANTE.BiosEmulation` marker and `PhysicalRebootVerified: false`. Each modeled
+host also exposes its own HTTP boot option using NICo's exact MAC formatting.
+These are lab compatibility projections, not evidence of physical firmware work.
+
+Dataset inspection uses bounded parallel reads. Transient transport failures on
+native GET requests receive bounded retries; mutating requests are not replayed.
+Expected-record registration, BMC credentials and exploration use batches of
+at most 64 records so a full dataset does not share one Forge session deadline.
+Registration verifies each batch by readback; a retry reuses matching records
+and rejects conflicting identities rather than overwriting them.
+A dataset-scoped Forge session reuses its authenticated connection; other
+workflow families retain their per-call behavior. Machine-to-instance-type
+associations use verified batches and instance creation reads the paginated
+inventory once per pass. A failed run reads current inventory again on retry.
+Association pagination validates `machineId`, including duplicate detection
+across pages; it does not require NICo's deprecated association `id` field.
+Other resource collections still require their own `id`.
+Dataset Scout passes also read the expected-machine links once, then validate
+each host's live state independently and query its interface by the verified
+DHCP lease address. Dataset host reconciliation uses up to 20 workers with
+one operation sequence per host and synchronized Scout session storage. Only
+DHCP acquisition/import is serialized because the compatibility adapter shares
+a pod-local UDP endpoint; lease reads and other hosts' lifecycle RPCs can overlap.
+A failed pass cancels pending work and joins workers before certificate cleanup;
+it does not automatically replay mutations. Dry runs remain sequential, and
+the standalone single-host path is unchanged. This reduces client-side polling
+delay, not NICo's own lifecycle processing time. Logical resources still wait
+for the complete managed-device readiness gate.
+Power-shelf linkage reads use batches of at most 64 IDs,
+within NICo's default 100-ID lookup limit. Long dataset REST runs refresh their
+access token before requests; they do not replay mutations after an error.
+Dataset integration restores the UI's REST, authentication, and Kubernetes
+forwards before hardware inspection, including on checkpoint resume. The UI
+can therefore show the actual partially enrolled inventory during a long run.
+
+For a fresh full Brickyard run, generate the workspace with
+`--stratumsim-only --stratumsim-dataset-file datasets/brickyard.yaml --stratumsim-dataset-racks '*'`.
+DANTE expands the configured, aligned boot and tenant network bases only as
+needed for the selected host count (1,476 hosts require a /21 with the current
+reservations). It rejects misaligned bases, networks larger than /20, and live
+route/NICo overlaps. Default single-host and first-rack behavior is unchanged.
+Dataset phase deadlines are at least ten seconds per selected compute host;
+this is a timeout budget, not a predicted runtime. Existing loaded network
+fingerprints still fail closed on changes: reset an approved disposable pilot
+before changing its selection, rather than silently discarding its leases.
+Large routing catalogs travel over stdin and use compressed, ownership-checked
+ConfigMaps, avoiding command argument and last-applied annotation limits.
+The dataset router uses a 1,024-connection accept backlog, performs TLS
+handshakes in connection workers, and supports HTTP keep-alive. A stalled TLS
+client or TCP readiness probe must not block other equipment's connections.
+
+For a complete selected Vera Rubin rack, DANTE adds the separate
+`DANTE_STRATUMSIM_VRNVL72_18_9_4` profile (18 compute trays, nine switches, four
+power shelves). Existing GB200/GB300 profiles are unchanged. All three roles
+retain the fixture's NVIDIA vendor; DANTE does not mislabel shelves as LiteOn
+to satisfy a component-manager driver. Other dataset rack profiles currently
+fail before registration rather than inheriting an incompatible profile.
+
+DANTE uses `AddExpectedRack`, `AddExpectedMachine`, `AddExpectedSwitch`, and
+`AddExpectedPowerShelf`, then reads back every identity and rack association.
+IDs are stable across retries, and metadata carries the equipment label and
+dataset fingerprint. Existing conflicting or unowned records fail closed;
+the batch is create-or-confirm, not replace-all. Readback accounts for NICo's
+uppercase MACs, unordered metadata labels, and omitted legacy Host NIC role.
+Credentials are submitted through NICo APIs and excluded from reports.
+
+Before changing NICo's site-wide proxy, DANTE inventories all expected BMCs.
+Existing single-host StratumSIM records require an exact MAC/serial match to a
+live DANTE-owned simulator Service and receive explicit pass-through routes.
+Unmodeled physical, switch, or power-shelf BMCs block the switch. The selected
+router is persisted in NICo's config alongside the additive rack profile, so
+an API restart does not silently discard routing; DANTE waits for the Forge
+listener and reapplies the runtime setting. The independent `create_machines`,
+`create_switches`, and `create_power_shelves` settings are enabled for the
+verified simulator inventory. This restarts NICo API when its
+configuration changes, but does not modify MicroK8s networking or vmctl.
+
+If the exact default lab RMS Service (`rms-api-server` in `rack-manager`) does
+not exist, the dataset overlay temporarily comments out its `rms.api_url` with a
+DANTE receipt. NICo otherwise retries an optional slot/tray lookup for every
+inserted host, delaying the entire ingestion pass. Custom RMS URLs and existing
+Services, including unhealthy ones, are never suspended. Reconciliation restores
+the original line when that Service exists. This permits inventory ingestion;
+it does **not** provide rack/component-manager operations, use mock backends,
+or establish readiness. Those operations still require a compatible RMS or
+NSM/PSM deployment and simulator protocol support.
+
+Expected registration and discovery requests are now implemented. Results
+separately report `expected_verified`, `managed_verified`, and `ui_verified`;
+registering a record never sets the latter two to true. Expected rack components
+can appear in the REST/UI rack collection before managed-device enrollment,
+with unknown hardware/operation fields. This is not healthy usable capacity.
+
+With `simulate_host_lifecycle: true`, DANTE adds an independent `host-boot`
+interface for each selected compute tray, preserving the complete equipment
+document. The dedicated host network and transit retain their ownership and
+overlap checks. Dataset DHCP uses a short-lived DANTE client inside the owned
+pod because the native UDP renew path retains a socket after each request.
+The client validates a real NICo DHCP OFFER/ACK, imports that lease through
+`/api/v1/management-networks/{network}/leases/import`, and reads it back with
+source `external_import`. It never invents a lease or writes to NICo's database.
+NICo interface ownership must agree with the imported address and native PXE
+validation must pass before Scout enrollment.
+
+Every host has a separate Scout certificate/session, source-derived product,
+ARM architecture and modeled MAC. The task waits for all selected compute
+hosts to become `Ready` (or retain an existing `Assigned/Ready` state) and all
+selected switch/shelf IDs to be linked. It then creates shared logical
+resources, associates all selected hosts with the instance type, reserves the
+selected compute count, and optionally creates one targeted instance per tray.
+REST machine identity, rack-component identity/BMC links and each logical
+resource's status are verified separately. Report fields `dataset_ui.resources`,
+`dataset_ui.instances` and `dataset_ui.statuses` retain the IDs and observations.
+
+Logical-resource reconciliation follows all API pages and rejects repeated
+identities. Reusing a dataset allocation requires its reserved count to match the
+selected machines; adding rack labels alone does not resize an existing network
+or allocation. Tenant-owned raw iPXE OS definitions are site-independent and
+remain visible in the tenant Configuration view without invented site links.
+
+Each phase has its own bounded timeout. Resume reloads the deployment's recorded
+workspace file and rejects a changed SHA. Unselected equipment is not enrolled;
+loading all 2,967 Brickyard records does not mean all 82 racks were onboarded.
+Rack/switch/shelf **operational** lifecycle still requires the matching component
+managers. `managed_verified` means inventory links and host readiness, not
+certification of every rack operation. `validate-nico` only proceeds to its
+normal health checks after the integration's managed and UI gates pass.
+
+Do not warm-destroy a dataset namespace while NICo uses its router: shared-proxy
+detachment and expected-record lifecycle cleanup must be completed first.
+The namespace teardown guard refuses deletion while NICo's persisted proxy
+still points to that namespace.
+
+## Single-host integration
+
 Connects NICo Site Explorer to the DANTE-owned StratumSIM DGX H100 Redfish
 listener. The task observes the simulator's BMC MAC and chassis serial through
 the private control-API tunnel, registers the corresponding credential through
@@ -115,6 +294,10 @@ opt-in, NICo correctly rejects the Forge dynamic setting with
 
 ## Parameters
 
+| Dataset parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `dataset_racks` | list of strings | first sorted physical rack | Exact rack labels or `["*"]` for all racks; ignored by the unchanged single-host path. Dataset mode sizes aligned network bases to fit selected hosts. Unselected equipment stays loaded but is not onboarded. |
+
 With `simulate_host_lifecycle: true`, the internal NICo client emulates scout
 hardware discovery, discovery completion, simulated cleanup, and reboot completion
 for the exact linked StratumSIM identity. StratumSIM itself performs external
@@ -124,10 +307,11 @@ NICo, and requires `boot_fetch_validated` before enrollment. A DANTE-owned
 Multus bridge/static-IPAM attachment and exact return route preserve the
 simulated source IP without changing Calico or vmctl networks. This mode
 currently requires a dedicated single-node Linux lab.
-Only the native StratumSIM container runs as UID 0 with `NET_ADMIN` and
+The native StratumSIM container runs as UID 0 with `NET_ADMIN` and
 `NET_BIND_SERVICE`; all other capabilities are dropped and privilege escalation
-stays disabled. The proxy remains non-root, with no host networking or privileged
-container required.
+stays disabled. The DHCP compatibility sidecar uses UID 0 with only
+`NET_BIND_SERVICE`; Redfish proxies remain non-root. No host networking or
+privileged container is required.
 It also requires Calico's existing address detection to be
 `kubernetes-internal-ip`; `first-found` is rejected before network mutations
 because it can select the new bridge as the node address. The client does not
@@ -153,7 +337,7 @@ not required by this mode.
 | `skip` | boolean | `false` | No | Skip the integration when `true`. |
 | `simulate_host_lifecycle` | boolean | `false` | No | Explicitly emulate the scout protocol for this StratumSIM host. |
 | `host_dhcp_relay_address` | string | `198.18.0.1` | No | First usable address of the dedicated host CIDR; never an admin/OOB gateway. |
-| `host_network_cidr` | string | `198.18.0.0/24` | No | Canonical non-overlapping IPv4 /24 through /28 for native host leases. |
+| `host_network_cidr` | string | `198.18.0.0/24` | No | Canonical non-overlapping IPv4 /20 through /28 for native host leases. Dataset mode expands an aligned base when needed. |
 | `host_transit_cidr` | string | `169.254.254.252/30` | No | Link-local IPv4 /30 for the single simulator's secondary interface; globally scoped ranges are rejected. |
 | `source_path` | string | none | Yes* | Unified NICo checkout used to validate the deployed REST OpenAPI contract. May be supplied by the earlier `configure-nico` result. |
 | `site_name` | string | none | Yes | Exact NICo REST Site that owns the simulator Expected Machine. |
@@ -175,7 +359,7 @@ not required by this mode.
 | `stratumsim_redfish_port` | integer | `10000` | No | Simulator HTTPS Redfish Service port. |
 | `stratumsim_simulator_label` | string | `nico-dgx-h100` | No | Simulator whose Redfish identity is registered. |
 | `poll_interval_seconds` | integer | `5` | No | Linkage observation interval. |
-| `discovery_timeout_seconds` | integer | `600` | No | Independent timeout in seconds for each phase: discovery/enrollment, then logical-resource creation/readiness. |
+| `discovery_timeout_seconds` | integer | `600` | No | Independent timeout in seconds for each phase: discovery/enrollment, then logical-resource creation/readiness. Dataset mode uses at least ten seconds per selected compute host. |
 | `recreate_linked_machine` | boolean | `false` | No | One-time recovery that force-deletes the currently linked simulated Machine through NICo Forge before rediscovery. Leave disabled during normal idempotent runs. |
 | `populate_ui_data` | boolean | `true` | No | Create or reuse the complementary logical UI inventory through NICo REST. |
 | `create_instance` | boolean | `true` | No | Create a targeted Instance on the StratumSIM-discovered Machine. |

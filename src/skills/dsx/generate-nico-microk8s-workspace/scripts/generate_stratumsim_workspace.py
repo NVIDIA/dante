@@ -3,6 +3,8 @@
 """Separate NICo/StratumSIM workspace renderer; legacy graphs are not transformed."""
 import re
 import shlex
+import json
+import hashlib
 from pathlib import Path
 
 from generate_workspace import (
@@ -45,6 +47,16 @@ def generate_stratumsim_workspace(args):
     sha = resolve_git_sha(args.repository, args.revision, args.git_sha)
     key = resolve_ssh_key_path(args.ssh_key_path)
     image = getattr(args, "stratumsim_image", None)
+    dataset_file = getattr(args, "stratumsim_dataset_file", None)
+    racks = getattr(args, "stratumsim_dataset_racks", None)
+    if racks and (not dataset_file or len(racks) != len(set(racks)) or
+                  (racks != ["*"] and any(not re.fullmatch(r"[a-z0-9][a-z0-9-]*", rack) for rack in racks))):
+        raise ValueError("dataset rack selection requires unique rack labels or a single '*' and a dataset file")
+    if dataset_file:
+        path = Path(dataset_file)
+        if path.is_absolute() or ".." in path.parts or path.suffix.lower() not in (".yaml", ".yml") or any(c in dataset_file for c in "\r\n\\"):
+            raise ValueError("StratumSIM dataset file must be a workspace-relative YAML path without traversal")
+        namespace = "stratumsim-dataset-" + hashlib.sha256(args.workspace_name.encode()).hexdigest()[:10]
     if image and not re.fullmatch(r"[a-z0-9][a-z0-9./:_-]*(?::(?!latest$)[A-Za-z0-9_][A-Za-z0-9_.-]*|@sha256:[a-f0-9]{64})", image):
         raise ValueError("StratumSIM image requires an explicit version tag or SHA256 digest")
     files = {}
@@ -61,11 +73,31 @@ def generate_stratumsim_workspace(args):
         if args.minimum_disk_gb is not None:
             text = apply_minimum_disk_gb(name, text, args.minimum_disk_gb)
         validate(text, name == WORKFLOW_FILES[0])
+        if dataset_file:
+            text = re.sub(r"(?m)^(    (?:namespace|stratumsim_namespace): |      - )stratumsim$", lambda m: m[1] + namespace, text)
+            if name == WORKFLOW_FILES[0]:
+                text = text.replace("  deploy-stratum-sim:\n", "  deploy-stratum-sim:\n    dataset_file: " + json.dumps(dataset_file) + "\n", 1)
+                if racks:
+                    text = text.replace("  integrate-nico-stratum-sim:\n", "  integrate-nico-stratum-sim:\n    dataset_racks: " + json.dumps(racks) + "\n", 1)
         files[name] = text
     readme = (source / "README.md").read_text()
     readme = readme.replace("nico-workspace-1", args.workspace_name).replace("nico-host-1", args.target_host)
     readme = readme.replace("username1", args.remote_user).replace("8888", str(args.visualizer_port))
     readme = readme.replace("@SSH_KEY_MOUNT@", "" if not key else " -v " + shlex.quote(key + ":" + key + ":ro"))
+    if dataset_file:
+        readme += ("\n## Selected equipment dataset\n\n"
+                   "Place your equipment YAML at `" + dataset_file + "` inside this workspace before running DANTE. "
+                   "The generator does not copy or publish the dataset. The simulator uses the separate namespace `" + namespace + "`. "
+                   "The `deploy-stratum-sim-only` workflow loads and verifies equipment without starting all listeners. "
+                   "Loading is not NICo enrollment or UI readiness. Existing single-host deployments are not replaced. "
+                   "Dataset integration enrolls the selected rack through isolated identity routing, per-host DHCP/PXE and simulated Scout sessions, "
+                   "then verifies managed host and REST/UI resource links. Selection defaults to the first rack; regenerate with `--stratumsim-dataset-racks '*'` to select every rack. "
+                   "DANTE sizes the configured aligned boot and tenant network bases for the selected host count, checks overlaps, and preserves a matching loaded network on retries. "
+                   "Changing selection on a loaded pilot requires a deliberate reset; it never silently clears simulator state. "
+                   "Shared logical resources are created through NICo REST, with a targeted instance per selected compute tray. "
+                   "Dataset DHCP uses NICo ACKs and StratumSIM's supported lease-import API; no simulator source patch is required. "
+                   "Rack inventory linkage does not prove RMS, switch or power-shelf operational readiness. "
+                   "Do not run a full NICo warm destroy merely to validate this loader stage.\n")
     # Prepare every output before replacing anything, so template validation
     # failures leave an existing workspace intact.
     files["README.md"] = readme

@@ -42,7 +42,7 @@ func (t Task) Run(r tasks.WorkflowResults) (results tasks.WorkflowResults, err e
 		log.Notice(TaskName + " skipped")
 		return r, nil
 	}
-	if r.DeployStratumSim == nil || strings.TrimSpace(r.DeployStratumSim.PrivateEndpoint) == "" || strings.TrimSpace(r.DeployStratumSim.RedfishEndpoint) == "" {
+	if r.DeployStratumSim == nil || strings.TrimSpace(r.DeployStratumSim.PrivateEndpoint) == "" || (r.DeployStratumSim.Dataset == nil && strings.TrimSpace(r.DeployStratumSim.RedfishEndpoint) == "") {
 		return r, fmt.Errorf("%s requires deploy-stratum-sim with Redfish enabled earlier in the workflow", TaskName)
 	}
 	if net.ParseIP(strings.TrimSpace(t.conf.BMCIPAddress)) == nil {
@@ -124,6 +124,9 @@ func (t Task) Run(r tasks.WorkflowResults) (results tasks.WorkflowResults, err e
 		return r, err
 	}
 	retained = true
+	if r.DeployStratumSim.Dataset != nil {
+		return t.enrollDataset(r, client)
+	}
 	if err := client.EnsureStratumSIMRedfishProfile(r.DeployStratumSim.PrivateEndpoint, t.conf.StratumSIMSimulatorLabel, t.conf.StratumSIMRedfishPort); err != nil {
 		return r, fmt.Errorf("restore empty StratumSIM profile after pod replacement: %w", err)
 	}

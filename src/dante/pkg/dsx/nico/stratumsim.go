@@ -72,6 +72,48 @@ func ResolveStratumSIMRedfishProxyImage(override, registry, tag, architecture st
 	return image, nil
 }
 
+// ResolveStratumSIMCachedRedfishProxyImage derives the companion runtime image
+// from a registry-verified NICo core image and the independently detected host
+// architecture. It does not infer a revision from workspace names or defaults.
+func ResolveStratumSIMCachedRedfishProxyImage(endpoint string, verifiedImages []string, architecture string) (string, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return "", fmt.Errorf("cached StratumSIM proxy requires a validated registry endpoint")
+	}
+	var selected string
+	for _, image := range verifiedImages {
+		repository, tag, ok := strings.Cut(image, ":")
+		if !ok || !strings.HasSuffix(repository, "/nico") {
+			continue
+		}
+		candidate, err := ResolveStratumSIMRedfishProxyImage("", u.Host+"/"+strings.TrimSuffix(repository, "/nico"), tag, architecture)
+		if err != nil {
+			return "", err
+		}
+		if selected != "" && selected != candidate {
+			return "", fmt.Errorf("cached StratumSIM proxy has ambiguous verified NICo revisions")
+		}
+		selected = candidate
+	}
+	if selected == "" {
+		return "", fmt.Errorf("cached StratumSIM proxy requires a registry-verified NICo core image")
+	}
+	return selected, nil
+}
+
+// CheckStratumSIMProxyImage validates the resolved companion image before a
+// long dataset scan or deployment mutation. The caller supplies registry trust.
+func (c Client) CheckStratumSIMProxyImage(image string, insecure bool) error {
+	manifest, host, err := stratumSIMManifestURL(image, insecure)
+	if err != nil {
+		return err
+	}
+	_, err = c.remoteScript(fmt.Sprintf(`status="$(curl --max-time 30 --silent --show-error --noproxy %s --output /dev/null --write-out '%%{http_code}' --header 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' %s)"
+[ "${status}" = 200 ] || { echo "StratumSIM proxy image manifest unavailable: http_status=${status}" >&2; exit 1; }
+`, shellQuote(host), shellQuote(manifest)), nil)
+	return err
+}
+
 // DeployStratumSIM deploys one DANTE-owned StratumSIM instance into MicroK8s.
 func (c Client) DeployStratumSIM(req StratumSIMRequest) (StratumSIMResult, error) {
 	if !c.remote {
@@ -105,6 +147,10 @@ status="$(curl --silent --show-error --location --noproxy "${registry_host}" --o
 if microk8s kubectl get namespace "${namespace}" >/dev/null 2>&1; then
   existing_owner="$(microk8s kubectl get namespace "${namespace}" -o jsonpath='{.metadata.labels.app\.kubernetes\.io/managed-by}' 2>/dev/null || true)"
 	  [ "${existing_owner}" = %s ] || { echo "refusing to manage namespace ${namespace}: expected %s=%s, found '${existing_owner}'" >&2; exit 1; }
+fi
+if microk8s kubectl --namespace "${namespace}" get deployment "${name}" >/dev/null 2>&1; then
+  dataset_owner="$(microk8s kubectl --namespace "${namespace}" get deployment "${name}" -o jsonpath='{.metadata.annotations.dante\.nvidia\.com/dataset-sha256}')"
+  [ "${dataset_owner}" = "${DANTE_STRATUMSIM_DATASET_SHA256}" ] || { echo "refusing to switch an existing StratumSIM deployment between datasets or single-host mode; use a separate deployment or an explicitly approved teardown" >&2; exit 1; }
 fi
 printf '%%s' "${DANTE_STRATUMSIM_MANIFEST_BASE64}" | base64 --decode | microk8s kubectl apply -f -
 if ! microk8s kubectl --namespace "${namespace}" rollout status "deployment/${name}" --timeout "${timeout}s"; then
@@ -158,6 +204,7 @@ printf 'DANTE_STRATUMSIM_IMAGE=%%s\n' %s
 	output, err := c.remoteScript(c.withRemoteKubeconfig(script), map[string]string{
 		"DANTE_STRATUMSIM_MANIFEST_BASE64": base64.StdEncoding.EncodeToString(manifest),
 		"DANTE_STRATUMSIM_CONFIG_BASE64":   base64.StdEncoding.EncodeToString(configuration),
+		"DANTE_STRATUMSIM_DATASET_SHA256":  req.DatasetSHA256,
 	})
 	if err != nil {
 		return StratumSIMResult{}, fmt.Errorf("deploy StratumSIM in MicroK8s: %w", err)
@@ -173,6 +220,9 @@ printf 'DANTE_STRATUMSIM_IMAGE=%%s\n' %s
 		result.Image = req.Image
 	}
 	result.Service = req.Name
+	if req.DatasetSHA256 != "" {
+		result.RedfishProxyImage = req.RedfishProxyImage
+	}
 	result.InClusterEndpoint = fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", req.Name, req.Namespace, req.APIPort)
 	if req.EnableRedfish {
 		result.RedfishProxyImage = req.RedfishProxyImage
@@ -458,6 +508,9 @@ func normalizeStratumSIMRequest(req StratumSIMRequest) StratumSIMRequest {
 }
 
 func validateStratumSIMRequest(req StratumSIMRequest) error {
+	if req.DatasetSHA256 != "" && (!regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(req.DatasetSHA256) || req.EnableRedfish) {
+		return fmt.Errorf("dataset deployment requires a SHA256 fingerprint and must not load the H100 fixture")
+	}
 	if strings.TrimSpace(req.Image) == "" || strings.ContainsAny(req.Image, " \t\r\n") {
 		return fmt.Errorf("StratumSIM image must be a non-empty registry reference without whitespace")
 	}
@@ -644,6 +697,9 @@ func stratumSIMManifest(req StratumSIMRequest) ([]byte, error) {
 				"ports":    servicePorts,
 			},
 		},
+	}
+	if req.DatasetSHA256 != "" {
+		documents[2]["metadata"].(map[string]interface{})["annotations"] = map[string]string{"dante.nvidia.com/dataset-sha256": req.DatasetSHA256}
 	}
 	var output strings.Builder
 	for index, document := range documents {

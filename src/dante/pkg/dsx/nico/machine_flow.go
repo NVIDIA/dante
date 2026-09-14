@@ -23,10 +23,11 @@ import (
 // MachineFlowSession holds an authenticated, short-lived NICo API session.
 // The bearer token is never exposed in task results or error messages.
 type MachineFlowSession struct {
-	client *LifecycleHTTPClient
-	req    LifecycleRequest
-	token  string
-	dryRun bool
+	client              *LifecycleHTTPClient
+	req                 LifecycleRequest
+	token               string
+	dryRun              bool
+	datasetTokenRefresh time.Time
 }
 
 // MachineFlowAPIError classifies read failures so task-owned polling can retry
@@ -379,6 +380,14 @@ func (s *MachineFlowSession) GetTaskRun(ctx context.Context, siteID, runID strin
 }
 
 func (s *MachineFlowSession) doJSON(ctx context.Context, name, method, requestPath, evidencePath string, payload any, expectedStatuses []int, output any) (LifecycleOperationResult, error) {
+	if !s.dryRun && !s.datasetTokenRefresh.IsZero() && !time.Now().Before(s.datasetTokenRefresh) {
+		token, op, err := s.client.authenticate(ctx, s.req)
+		if err != nil {
+			return op, err
+		}
+		s.token = token
+		s.datasetTokenRefresh = time.Now().Add(time.Minute)
+	}
 	var body io.Reader
 	if payload != nil {
 		encoded, err := json.Marshal(payload)

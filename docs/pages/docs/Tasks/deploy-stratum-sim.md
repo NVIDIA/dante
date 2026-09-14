@@ -5,6 +5,57 @@ SPDX-License-Identifier: Apache-2.0
 
 # deploy-stratum-sim
 
+## Operator-supplied equipment datasets (staged support)
+
+Set `dataset_file` to a YAML file inside the workspace to load equipment such as
+Brickyard instead of the default H100 fixture. The file is read by DANTE and
+uploaded to the pod through `POST /api/v1/config/load`; it need not be built into
+the image. It does **not** replace `/etc/stratumsim/config.yaml`, which configures
+the simulator service itself.
+
+```yaml
+tasks:
+  deploy-stratum-sim:
+    namespace: stratumsim-brickyard
+    dataset_file: datasets/brickyard.yaml
+    image: registry.example:5000/dante/stratumsim:tested-arm64-version
+```
+
+Copy the trusted equipment document to `datasets/brickyard.yaml` before running
+the workflow. Absolute paths are accepted only after resolving inside the
+workspace; escaping symlinks, URLs, multiple YAML documents, duplicate labels,
+invalid references, containment cycles, and conflicting listeners are rejected.
+The maximum file size is 32 MiB. The complete equipment document is preserved
+in the upload, including power feeds, cooling records, protocol configuration,
+and physical containment. Potential protocol credentials are excluded from
+the manifest serialized into workflow reports.
+
+Loading and starting are separate operations. Deployment verifies the source
+fingerprint and every equipment label/type through the paginated inventory API;
+it does not start the entire datacenter. A matching retry observes and reuses
+the loaded document. A different or unowned document is rejected, not replaced.
+The Deployment annotation also prevents switching an existing namespace between
+dataset and single-host modes. Use a separate namespace/workspace or an explicitly
+authorized teardown. Memory-mode pod replacement loses the inventory; rerun
+deployment to reload the same workspace document.
+
+Generate a separate workspace with `--stratumsim-only
+--stratumsim-dataset-file datasets/brickyard.yaml` and the normal host, source,
+SSH, image, and port arguments. The generator selects a dataset-specific
+namespace consistently for deploy, integration, validation, and destroy. It does
+not copy the YAML or change the legacy workflow families.
+
+**Boundary:** this task verifies dataset loading, not NICo enrollment.
+`integrate-nico-stratum-sim` starts the selected racks, registers their modeled
+identities, reconciles per-host DHCP/PXE and simulated Scout enrollment, and
+verifies managed inventory and REST/UI resources. Selection defaults to one
+rack; the full loaded dataset is not implicitly started or enrolled. Rack and
+component operational readiness still depends on compatible component managers.
+Do not use a successful loader run as evidence that NICo/UI inventory is ready.
+Without `dataset_file`, the existing single-host workflow is unchanged.
+
+## Single-host deployment
+
 Deploys one StratumSIM instance from an image already stored in the target
 Spark registry. The task creates a DANTE-owned namespace, ConfigMap,
 single-replica Deployment, and ClusterIP Service in MicroK8s. NICo components
@@ -328,6 +379,10 @@ parameter controls its HTTP manifest preflight, not container-runtime trust.
 Both helper containers explicitly override the image startup command; they do
 not launch another NICo server. The pod runs non-root (UID `10001` by default),
 and its containers share a network namespace, permitting localhost traffic.
+When the integration task enables native host networking, it adjusts the
+simulator to UID 0 with only `NET_ADMIN` and `NET_BIND_SERVICE`, and adds a
+DHCP compatibility sidecar with only `NET_BIND_SERVICE`. Redfish helpers remain
+non-root; no container uses privileged mode or host networking.
 With `redfish_enabled: false`, only the simulator container is created and no
 Redfish proxy image is required.
 
@@ -370,6 +425,7 @@ microk8s kubectl -n stratumsim logs deployment/stratumsim -c bmc-identity-proxy 
 |---|---|---:|:---:|---|
 | `skip` | boolean | `false` | No | Skip deployment when `true`. |
 | `image` | string | — | Yes | Existing target-registry image with an immutable tag or digest. |
+| `dataset_file` | string | empty | No | Workspace-contained equipment YAML. Replaces automatic H100 fixture loading, not the simulator runtime config. Dataset onboarding is staged as described above. |
 | `namespace` | string | `stratumsim` | No | Dedicated DANTE-owned Kubernetes namespace. |
 | `name` | string | `stratumsim` | No | Deployment and Service name. |
 | `api_host` | string | `0.0.0.0` | No | API bind address inside the pod; other values are rejected. |
@@ -377,7 +433,7 @@ microk8s kubectl -n stratumsim logs deployment/stratumsim -c bmc-identity-proxy 
 | `webtransport_port` | integer | `8089` | No | WebTransport UDP Service port. |
 | `redfish_enabled` | boolean | `true` | No | Load and start the DANTE-owned NICo Redfish fixture. |
 | `redfish_port` | integer | `10000` | No | In-cluster HTTPS Redfish Service port. |
-| `redfish_proxy_image` | string | Derived from `build-nico-images` results | Only for Redfish runs without build results | Optional versioned image or digest containing `nginx`, `openssl`, and `python3`; overrides the built NICo runtime image used for Redfish compatibility and native BMC identity projection. |
+| `redfish_proxy_image` | string | Derived from build results or verified cached NICo image and host architecture | Only for Redfish runs without either result set | Optional versioned image or digest containing `nginx`, `openssl`, and `python3`; overrides the NICo runtime image used for Redfish compatibility and native BMC identity projection. Its registry manifest is checked before deployment. |
 | `redfish_label` | string | `nico-dgx-h100` | No | Stable simulator label used for identity observation. |
 | `redfish_type` | string | `dgx-h100` | No | NICo-facing StratumSIM equipment type. |
 | `database_mode` | string | `memory` | No | Database mode for the single shared instance. |

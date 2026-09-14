@@ -13,6 +13,8 @@ import (
 	"github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images"
 	buildtypes "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images/types"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
+	hosttypes "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host/types"
+	registrytypes "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_registry/types"
 	"gotest.tools/v3/assert"
 )
 
@@ -109,4 +111,18 @@ func TestMissingRedfishProxyImageFailsBeforeReplacingTunnel(t *testing.T) {
 	_, err := task.Run(tasks.WorkflowResults{})
 	assert.ErrorContains(t, err, "completed build-nico-images result")
 	assert.Assert(t, !closed, "missing image must not replace a retained tunnel or attempt SSH")
+}
+
+func TestCachedProxyImageTaskSelection(t *testing.T) {
+	enabled := true
+	results := tasks.WorkflowResults{
+		ValidateNicoRegistry:  &registrytypes.Result{Endpoint: "http://registry.example:5000", Reachable: true, VerifiedImages: []string{"nico/nico:revision1"}},
+		ValidateNicoBuildHost: &hosttypes.Result{Architecture: "arm64"},
+	}
+	for _, conf := range []types.Config{{RedfishEnabled: &enabled}, {DatasetFile: "datasets/equipment.yaml"}} {
+		task := Task{conf: conf}
+		image, err := task.redfishProxyImage(results)
+		assert.NilError(t, err)
+		assert.Equal(t, image, "registry.example:5000/nico/nico-runtime-container:revision1-arm64")
+	}
 }
