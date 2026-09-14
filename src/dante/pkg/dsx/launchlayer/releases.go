@@ -96,7 +96,9 @@ func DeployLaunchLayerDH(client nico.Client) error {
 // bootstrap toggled on afterward, the Job will NOT re-fire -- fall back to
 // `helm template ... | kubectl apply -f -` by hand in that case.
 // Retries on failure -- see DeployLaunchLayerDH's doc comment for why.
-func DeployLaunchLayerCSC(client nico.Client) error {
+// keycloakSecretsDir and ngcLaunchlayerAPIKey are threaded through to each
+// ApplyCSCResources preflight retry -- see that function's doc comment.
+func DeployLaunchLayerCSC(client nico.Client, keycloakSecretsDir, ngcLaunchlayerAPIKey string) error {
 	return deployReleaseWithRetry(client, release{
 		name: "csc", namespace: "launchlayer-csc",
 		chartRef: "dsx-ngc-ll/mono-launch-layer", version: "v1.1.34",
@@ -110,7 +112,7 @@ func DeployLaunchLayerCSC(client nico.Client) error {
 			eventsValues,
 			eventsMonitorValues,
 		},
-	}, 3, ApplyCSCResources)
+	}, 3, func(c nico.Client) error { return ApplyCSCResources(c, keycloakSecretsDir, ngcLaunchlayerAPIKey) })
 }
 
 // deployReleaseWithRetry retries deployRelease on failure -- see
