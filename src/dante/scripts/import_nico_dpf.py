@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Import source inputs from the NICo DPF example without invoking Git.
+
+Go inputs use .txt on disk so they are embedded data, not DANTE Go packages.
+The archive restores their original names. DANTE adapters live outside this
+snapshot and are never overwritten by an import.
+"""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+
+ROOTS = (
+    "examples/nico-local-dpf", "library/nico", "library/bmc", "library/dpu",
+    "library/network/tor", "library/roots/ubuntu-26.04-amd64",
+    "library/roots/ubuntu-26.04-arm64", "library/agents/vmctl",
+    "scripts/require-library-kvm.sh", "go.mod", "go.sum", "LICENSE",
+)
+EXCLUDED = {"output", "node_modules", ".git", "diagrams", "hbn-fidelity", "cni-attachment"}
+IMPORT = re.compile(rb'"github.com/nvidia-dev/vmctl/([^"\s]+)"')
+
+
+def source_files(root, relative):
+    candidate = root / relative
+    if not candidate.exists():
+        raise ValueError(f"missing reference input: {relative}")
+    for item in sorted(candidate.rglob("*") if candidate.is_dir() else [candidate]):
+        name = item.relative_to(root)
+        if any(part in EXCLUDED for part in name.parts) or not item.is_file():
+            continue
+        if item.suffix in {".png", ".svg", ".qcow2", ".vmi", ".fd", ".pyc"}:
+            continue
+        if not item.resolve().is_relative_to(root):
+            raise ValueError(f"reference input escapes source directory: {name}")
+        content = item.read_bytes()
+        if b"\0" in content:
+            raise ValueError(f"binary input cannot enter the source snapshot: {name}")
+        yield str(name), content
+
+
+def collect(root):
+    files = {}
+    pending = list(ROOTS)
+    visited = set()
+    while pending:
+        relative = pending.pop()
+        if relative in visited:
+            continue
+        visited.add(relative)
+        for name, content in source_files(root, relative):
+            files[name] = content
+            if name.endswith(".go"):
+                pending.extend(match.decode() for match in IMPORT.findall(content))
+    return files
+
+
+def storage_name(name):
+    return name + ".txt" if name.endswith(".go") or Path(name).name in {"go.mod", "go.sum"} else name
+
+
+def destination_path(destination, name):
+    relative = Path(name)
+    if relative.is_absolute() or ".." in relative.parts or str(relative) in {"", "."}:
+        raise ValueError(f"invalid snapshot destination: {name}")
+    target = destination / relative
+    if not target.resolve().is_relative_to(destination.resolve()) or target.is_symlink():
+        raise ValueError(f"snapshot destination escapes its directory: {name}")
+    return target
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    destination = Path(__file__).resolve().parents[1] / "pkg/dsx/nico_dpf/assets/reference"
+    files = collect(args.source.resolve())
+    entries = [dict(path=name, storage=storage_name(name), sha256=hashlib.sha256(content).hexdigest())
+               for name, content in sorted(files.items())]
+    inventory = json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()
+    manifest = {
+        "source": "vmctl examples/nico-local-dpf and runtime dependencies",
+        "snapshot_sha256": hashlib.sha256(inventory).hexdigest(),
+        "files": entries,
+    }
+    payloads = {storage_name(name): content for name, content in files.items()}
+    payloads["manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
+    previous = destination / "manifest.json"
+    old_files = set()
+    if previous.exists():
+        old_files = {entry["storage"] for entry in json.loads(previous.read_text())["files"]}
+    targets = {name: destination_path(destination, name) for name in payloads.keys() | old_files}
+    if args.check:
+        changed = [name for name, content in payloads.items()
+                   if not targets[name].is_file() or targets[name].read_bytes() != content]
+        removed = old_files - payloads.keys()
+        if changed or removed:
+            raise SystemExit(f"reference differs: {len(changed)} changed/new, {len(removed)} removed")
+    else:
+        for name, content in payloads.items():
+            target = targets[name]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        for name in old_files - payloads.keys():
+            targets[name].unlink(missing_ok=True)
+    print(f"NICo DPF source snapshot: {len(files)} files, {manifest['snapshot_sha256']}")
+
+
+if __name__ == "__main__":
+    main()

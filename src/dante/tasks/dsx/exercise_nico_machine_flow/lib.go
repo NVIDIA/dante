@@ -61,8 +61,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice(TaskName + " skipped")
 		return r, nil
 	}
-	if t.conf.DPFEnabled != nil && *t.conf.DPFEnabled && (t.conf.RegisterOnly == nil || !*t.conf.RegisterOnly) {
-		return r, fmt.Errorf("%s dpf_enabled requires register_only: DPF provisioning is not yet supported by the PXE machine flow", TaskName)
+	if t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled && (t.conf.RegisterOnly == nil || !*t.conf.RegisterOnly) {
+		return r, fmt.Errorf("%s dpf.enabled requires register_only: run provision-nico-dpf after enrollment", TaskName)
+	}
+	if r.DeployNicoVms != nil && r.DeployNicoVms.DPFEnabled && (t.conf.DPF.Enabled == nil || !*t.conf.DPF.Enabled) {
+		return r, fmt.Errorf("DPF-mode VMs require DPF Expected Machine enrollment")
 	}
 	resolved, err := t.resolveInputs(r)
 	if err != nil {
@@ -104,9 +107,13 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return t.finish(r, newResult(resolved), err)
 	}
 	httpClient := nico.NewLifecycleHTTPClient(nil, t.conf.APIInsecureSkipVerify != nil && *t.conf.APIInsecureSkipVerify)
-	session, operations, err := httpClient.OpenMachineFlow(context.Background(), request)
 	result := newResult(resolved)
-	appendOperations(result, operations...)
+	sessionCtx, cancelSession := context.WithTimeout(context.Background(), time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
+	session, err := t.pollMachineFlowSession(sessionCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result,
+		func(ctx context.Context) (machineFlowSession, []nico.LifecycleOperationResult, error) {
+			return httpClient.OpenMachineFlow(ctx, request)
+		})
+	cancelSession()
 	if err != nil {
 		return t.finish(r, result, fmt.Errorf("open authenticated NICo machine-flow session: %w", err))
 	}
@@ -493,7 +500,7 @@ func (t Task) pollExpectedMachineCoreLinksWithClient(ctx context.Context, interv
 
 func expectedMachineSpec(conf types.Config, siteID string, host nico_vm.ManagedHostTopology) nico.ExpectedMachineSpec {
 	return nico.ExpectedMachineSpec{
-		IsDPFEnabled: conf.DPFEnabled != nil && *conf.DPFEnabled,
+		IsDPFEnabled: conf.DPF.Enabled != nil && *conf.DPF.Enabled,
 		Name:         host.HostName, SiteID: siteID, BMCMACAddress: host.BMCMACAddress,
 		DefaultBMCUsername: conf.DefaultBMCUsername, DefaultBMCPassword: conf.DefaultBMCPassword,
 		ChassisSerialNumber: host.ChassisSerial, FallbackDPUSerialNumbers: []string{host.DPUSerial},

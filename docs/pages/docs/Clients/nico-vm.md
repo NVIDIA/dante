@@ -12,6 +12,11 @@ NICo managed-host VM tasks. Task code delegates host mutation to this client;
 the client sends bounded scripts and source archives through DANTE's SSH
 client. No task invokes a third-party CLI directly.
 
+DPF-enabled deployment and cleanup delegate to the separate
+[NICo DPF client](nico-dpf.md). Installation remains shared. The non-DPF
+deployment/destruction paths and runtime uninstall reject an active DPF
+workspace until DPF cleanup has completed.
+
 The client owns lifecycle operations plus one-shot Machine-flow phases:
 
 | Operation | Behavior |

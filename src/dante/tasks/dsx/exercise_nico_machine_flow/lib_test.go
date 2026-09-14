@@ -43,7 +43,7 @@ func (f *fakeMachineFlowAPI) FindSite(context.Context, string) (nico.MachineFlow
 		operation.Passed = false
 		return nico.MachineFlowSite{}, operation, &nico.MachineFlowAPIError{Retryable: true}
 	}
-	return nico.MachineFlowSite{ID: "site-1", Name: "nico-local-dns-lab"}, passedOperation("site"), nil
+	return nico.MachineFlowSite{ID: "site-1", Name: "nico-local-dns-lab", Status: "Registered"}, passedOperation("site"), nil
 }
 
 func (f *fakeMachineFlowAPI) EnsureExpectedMachine(_ context.Context, spec nico.ExpectedMachineSpec) (nico.ExpectedMachine, bool, []nico.LifecycleOperationResult, error) {
@@ -208,7 +208,7 @@ func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 	task := Task{conf: types.Config{
 		SiteName: "nico-local-dns-lab", PollIntervalSeconds: 1,
 		DiscoveryTimeoutSeconds: 1, RegisterOnly: &registerOnly,
-		DPFEnabled: &dpfEnabled,
+		DPF: types.DPFConfig{Enabled: &dpfEnabled},
 	}}
 	topology := nico_vm.DefaultManagedHostTopology()
 	api := &fakeMachineFlowAPI{}
@@ -253,12 +253,12 @@ func TestDPFConfigDefaultsAndRejectsPXEFlow(t *testing.T) {
 	if err := defaults.Set(&conf); err != nil {
 		t.Fatal(err)
 	}
-	if conf.DPFEnabled == nil || *conf.DPFEnabled {
+	if conf.DPF.Enabled == nil || *conf.DPF.Enabled {
 		t.Fatal("DPF must default to false")
 	}
-	*conf.DPFEnabled = true
+	*conf.DPF.Enabled = true
 	_, err := (Task{conf: conf}).Run(tasks.WorkflowResults{})
-	if err == nil || !strings.Contains(err.Error(), "dpf_enabled requires register_only") {
+	if err == nil || !strings.Contains(err.Error(), "dpf.enabled requires register_only") {
 		t.Fatalf("expected rejection before any external work, got %v", err)
 	}
 }
@@ -274,7 +274,7 @@ func TestPollSiteWaitsForVisibility(t *testing.T) {
 	if site.ID != "site-1" || api.siteCalls != 3 {
 		t.Fatalf("site=%#v calls=%d", site, api.siteCalls)
 	}
-	if len(result.Transitions) != 2 || result.Transitions[0].State != "WaitingForVisibility" || result.Transitions[1].State != "Resolved" {
+	if len(result.Transitions) != 2 || result.Transitions[0].State != "WaitingForVisibility" || result.Transitions[1].State != "Registered" {
 		t.Fatalf("unexpected transitions: %#v", result.Transitions)
 	}
 }

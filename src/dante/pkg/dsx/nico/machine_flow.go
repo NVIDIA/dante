@@ -112,7 +112,7 @@ func (s *MachineFlowSession) FindSite(ctx context.Context, name string) (Machine
 		return MachineFlowSite{}, LifecycleOperationResult{}, fmt.Errorf("NICo machine flow requires an exact site name")
 	}
 	if s.dryRun {
-		return MachineFlowSite{ID: "dry-run-site", Name: name}, dryRunMachineFlowOperation("resolve-machine-flow-site", http.MethodGet, "/v2/org/{org}/nico/site?pageSize=100", "site", "dry-run-site"), nil
+		return MachineFlowSite{ID: "dry-run-site", Name: name, Status: "Registered"}, dryRunMachineFlowOperation("resolve-machine-flow-site", http.MethodGet, "/v2/org/{org}/nico/site?pageSize=100", "site", "dry-run-site"), nil
 	}
 	var sites []MachineFlowSite
 	op, err := s.doJSON(ctx, "resolve-machine-flow-site", http.MethodGet, "/site?pageSize=100", "/v2/org/{org}/nico/site?pageSize=100", nil, []int{http.StatusOK}, &sites)

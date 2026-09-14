@@ -66,6 +66,23 @@ across all three YAML files, Docker port publication, and README links. The
 default output is `$HOME/<workspace-name>`; `--output` accepts an
 explicit destination when needed.
 
+Use `--dpf` to generate the imported 13-VM DPF example on existing single-node
+MicroK8s. The default `--no-dpf` keeps the normal NICo workflow. Both choices
+produce the same three filenames and workflow names, with a matching README.
+
+| Generator option | Default | Description |
+| --- | --- | --- |
+| `--dpf` / `--no-dpf` | `--no-dpf` | Enable the modeled DPF deployment. |
+| `--dpf-vm-binary-path` | Required with DPF | Absolute target-host path to a current vmctl binary supporting the imported example. |
+| `--dpf-host-arch` | `arm64` | Target architecture: `arm64` builds ARM boot artifacts; `amd64` builds both boot artifact families. |
+
+For example, add `--dpf --dpf-host-arch arm64
+--dpf-vm-binary-path /home/ubuntu/nico/vmctl/bin/vm` to the generator command.
+DPF uses exactly three managed hosts and defaults to zero direct-injection
+hosts. It requires the VM lifecycle and retains MicroK8s, the registry, images,
+source checkouts, and VM runtime during cleanup. Clean up with the existing
+workspace before regenerating it for the other profile.
+
 The generated README includes engine-owned workflow recovery commands:
 `--resume` continues the latest compatible incomplete run, while
 `--resume-report <run-id> --resume-from <task>[#occurrence]` selects and rewinds
@@ -74,7 +91,7 @@ individual NICo tasks remain responsible for idempotency when rerun.
 
 The deploy and combined workflows export the Lens kubeconfig to
 `reports/<run-id>/kubeconfig/nico-microk8s.yaml`. Logs, diagnostics,
-and analysis stay under the same run directory. The canonical NICo workflows
+and analysis stay under the same run directory. The normal NICo workflows
 explicitly build and registry-check the fixed-`linux/amd64` Machine-a-Tron
 image, deploy a ten-instance `nico-mat` simulator fleet, and include that
 namespace in diagnostics and validation. They disable the redundant root

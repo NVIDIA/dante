@@ -19,6 +19,9 @@ var dpfServicesDockerfile string
 //go:embed assets/dpf/flint.go.txt
 var dpfFlintSource string
 
+//go:embed assets/dpf/configure-agent-chart.py
+var dpfAgentChartAdapter string
+
 var dpfServiceImages = []string{"forge-dpu-agent", "forge-dhcp-server", "carbide-fmds", "otelcol-contrib", "transceiver-exporter"}
 var dpfServiceCharts = []string{"nico-dpu-agent", "nico-dhcp-server", "nico-fmds", "nico-otelcol"}
 
@@ -33,19 +36,20 @@ func normalizeDPFBuild(req *BuildImagesRequest) error {
 		req.DPFBuildVersion = "v0.0.0-dante"
 	}
 	if !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:[-+].*)?$`).MatchString(req.DPFChartVersion) || !semver.IsValid("v"+req.DPFChartVersion) {
-		return fmt.Errorf("dpf_chart_version must be a complete SemVer version without a v prefix")
+		return fmt.Errorf("dpf.chart_version must be a complete SemVer version without a v prefix")
 	}
 	if !semver.IsValid(req.DPFBuildVersion) {
-		return fmt.Errorf("dpf_build_version must be a SemVer version with a v prefix")
+		return fmt.Errorf("dpf.build_version must be a SemVer version with a v prefix")
 	}
 	return nil
 }
 
 func renderDPFBuildPreflight() string {
 	var script strings.Builder
-	script.WriteString("command -v helm >/dev/null || { echo 'DPF image builds require Helm with OCI support' >&2; exit 1; }\ncommand -v strings >/dev/null || { echo 'DPF version checks require binutils strings' >&2; exit 1; }\n")
+	script.WriteString("command -v helm >/dev/null || { echo 'DPF image builds require Helm with OCI support' >&2; exit 1; }\ncommand -v strings >/dev/null || { echo 'DPF version checks require binutils strings' >&2; exit 1; }\ncommand -v python3 >/dev/null || { echo 'DPF chart preparation requires Python 3' >&2; exit 1; }\n")
 	for _, file := range []string{
 		"Cargo.lock", "dev/docker/Dockerfile.build-artifacts-container-cross-aarch64",
+		"bluefield/containers/carbide-fmds/Dockerfile",
 		"bluefield/containers/otelcol-contrib/Dockerfile", "bluefield/containers/transceiver-exporter/Dockerfile",
 	} {
 		fmt.Fprintf(&script, "[ -f \"${root}/%s\" ] || { echo %s >&2; exit 1; }\n", file, shellQuote("DPF build input missing: "+file))
@@ -96,9 +100,11 @@ for binary in carbide-fmds forge-dpu-agent forge-scout; do
   fi
 done
 mkdir -p "${dpf_work}/target-arm64-local/aarch64-unknown-linux-gnu/release" "${dpf_work}/cross-libs"
-for binary in forge-dpu-agent forge-dhcp-server carbide-fmds; do
+for binary in forge-dpu-agent forge-dhcp-server; do
   install -m 0755 "${dpf_release}/${binary}" "${dpf_work}/target-arm64-local/aarch64-unknown-linux-gnu/release/${binary}"
 done
+mkdir -p "${dpf_work}/fmds/target/aarch64-unknown-linux-gnu/release"
+install -m 0755 "${dpf_release}/carbide-fmds" "${dpf_work}/fmds/target/aarch64-unknown-linux-gnu/release/carbide-fmds"
 docker run --rm --user "$(id -u):$(id -g)" --volume "${dpf_work}/cross-libs:/dpf-libs" \
   "${dpf_cross_image}" sh -ec 'cp -L /lib/aarch64-linux-gnu/libudev.so.1 /lib/aarch64-linux-gnu/libudev.so.1.7.5 /dpf-libs/'
 printf '%%s' %s | base64 -d >"${dpf_work}/Dockerfile"
@@ -106,15 +112,17 @@ printf '%%s' %s | base64 -d >"${dpf_work}/flint.go"
 `, shellQuote(req.BuilderName+"-dpf-cross:"+req.Tag), shellQuote("linux/"+architecture),
 		shellQuote("VERSION="+req.DPFBuildVersion), shellQuote(req.DPFBuildVersion), shellQuote(base64.StdEncoding.EncodeToString([]byte(dpfServicesDockerfile))),
 		shellQuote(base64.StdEncoding.EncodeToString([]byte(dpfFlintSource))))
-	for index, target := range []string{"dpu-agent", "dhcp-server", "fmds"} {
+	for index, target := range []string{"dpu-agent", "dhcp-server"} {
 		fmt.Fprintf(&script, "docker buildx build --builder \"${builder_name}\" --platform linux/arm64 --push --target %s --tag %s \"${dpf_work}\"\n",
 			shellQuote(target), shellQuote(req.Registry+"/"+dpfServiceImages[index]+":"+req.Tag))
 	}
+	fmt.Fprintf(&script, "docker buildx build --builder \"${builder_name}\" --platform linux/arm64 --push --file \"${root}/bluefield/containers/carbide-fmds/Dockerfile\" --tag %s \"${dpf_work}/fmds\"\n", shellQuote(req.Registry+"/carbide-fmds:"+req.Tag))
 	for _, image := range dpfServiceImages[3:] {
 		fmt.Fprintf(&script, "docker buildx build --builder \"${builder_name}\" --platform linux/arm64 --push --file %s --tag %s \"${root}\"\n",
 			shellQuote("bluefield/containers/"+image+"/Dockerfile"), shellQuote(req.Registry+"/"+image+":"+req.Tag))
 	}
 	script.WriteString("mkdir -p \"${dpf_work}/charts/source\"\ncp -a \"${root}/bluefield/charts/.\" \"${dpf_work}/charts/source/\"\n")
+	fmt.Fprintf(&script, "printf '%%s' %s | base64 -d >\"${dpf_work}/configure-agent-chart.py\"\npython3 \"${dpf_work}/configure-agent-chart.py\" \"${dpf_work}/charts/source/nico-dpu-agent\"\n", shellQuote(base64.StdEncoding.EncodeToString([]byte(dpfAgentChartAdapter))))
 	for _, chart := range dpfServiceCharts {
 		fmt.Fprintf(&script, "helm package \"${dpf_work}/charts/source/%s\" --destination \"${dpf_work}\" --version %s --app-version %s\n",
 			chart, shellQuote(req.DPFChartVersion), shellQuote(req.Tag))

@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"path"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_dpf"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -40,6 +42,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, nil
 	}
 	workingDirectory := t.conf.WorkingDirectory
+	if workingDirectory == "" && r.PrepareNicoDpf != nil {
+		workingDirectory = r.PrepareNicoDpf.WorkingDirectory
+	}
 	if workingDirectory == "" && r.InstallNicoVmPrereqs != nil {
 		workingDirectory = r.InstallNicoVmPrereqs.WorkingDirectory
 	}
@@ -60,6 +65,15 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	if t.conf.ForceInject < 0 || t.conf.ForceInject > machines {
 		return r, fmt.Errorf("deploy-nico-vms force_inject must be between 0 and machines (%d)", machines)
+	}
+	if t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled {
+		if machines != 3 || t.conf.ForceInject != 0 {
+			return r, fmt.Errorf("DPF modeled hardware requires machines: 3 and force_inject: 0")
+		}
+		return t.deployDPF(r, workingDirectory)
+	}
+	if r.PrepareNicoDpf != nil {
+		return r, fmt.Errorf("deploy-nico-vms must set dpf.enabled when using prepare-nico-dpf results")
 	}
 	pxeArtifactBaseImage, err := resolvePXEArtifactBaseImage(t.conf.PXEArtifactBaseImage, r)
 	if err != nil {
@@ -113,6 +127,33 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		ForceInjected: result.ForceInjected, MultusAttached: result.MultusAttached,
 		ManagedHosts: managedHostResults(result.ManagedHosts),
 	}
+	return r, nil
+}
+
+func (t Task) deployDPF(r tasks.WorkflowResults, workingDirectory string) (tasks.WorkflowResults, error) {
+	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
+	if err != nil {
+		return r, err
+	}
+	defer closeSSH()
+	if err := nico_dpf.NewClient(sshClient).Phase(workingDirectory, "deploy"); err != nil {
+		return r, err
+	}
+	hosts := nico_vm.ManagedHostTopologyForCount(3, 0)
+	for index := range hosts {
+		host := &hosts[index]
+		host.HostName = strings.Replace(host.HostName, "nico-local-", "nico-local-dpf-", 1)
+		host.DPUName = strings.Replace(host.DPUName, "nico-local-", "nico-local-dpf-", 1)
+		host.HostBMCName = strings.Replace(host.HostBMCName, "nico-local-", "nico-local-dpf-", 1)
+	}
+	result := &types.Result{DPFEnabled: true, WorkingDirectory: workingDirectory,
+		VMBinaryPath: path.Join(workingDirectory, "bin/vm"), StateDirectory: path.Join(workingDirectory, "state"),
+		AssetDirectory: path.Join(workingDirectory, "dpf/runtime/source"), StackPath: path.Join(workingDirectory, "dpf/runtime/source/examples/nico-local-dpf/vm.yaml"),
+		VMCount: 13, MachineCount: 3, MultusAttached: true, ManagedHosts: managedHostResults(hosts)}
+	if r.PrepareNicoDpf != nil {
+		result.AssetSHA256 = r.PrepareNicoDpf.AssetSHA256
+	}
+	r.DeployNicoVms = result
 	return r, nil
 }
 
