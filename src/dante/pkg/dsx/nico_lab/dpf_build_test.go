@@ -168,6 +168,7 @@ func TestDPFBuildCommands(t *testing.T) {
 		{name: "version-mismatch", enabled: true, failTool: "version"},
 		{name: "library-export-failure", enabled: true, failTool: "libraries"},
 		{name: "push-failure", enabled: true, failTool: "push"},
+		{name: "registry-eof-recovers", enabled: true, failTool: "registry-eof"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			root, bin, temporary := t.TempDir(), t.TempDir(), t.TempDir()
@@ -234,6 +235,11 @@ if [[ $tool == docker && " $* " == *' --file '*'/bluefield/containers/carbide-fm
   cmp "$binary" "$DPF_TEST_ROOT/target-arm64-local/aarch64-unknown-linux-gnu/release/carbide-fmds"
   [[ " $* " != *' --target '* ]]
   test ! -e "$DPF_TEST_ROOT/target/aarch64-unknown-linux-gnu/release/carbide-fmds"
+  if [[ $DPF_TEST_FAIL == registry-eof && ! -f $DPF_TEST_ROOT/fmds-failed ]]; then
+    touch "$DPF_TEST_ROOT/fmds-failed"
+    echo 'ERROR: failed to build: failed to solve: failed to fetch oauth token: unable to decode token response: unexpected EOF' >&2
+    exit 48
+  fi
 fi
 if [[ $tool == helm && ${1:-} == show ]]; then
   printf 'name: %s\n' "${3##*/}"
@@ -259,7 +265,7 @@ if [[ $tool == helm && ${1:-} == push ]]; then
   done
 fi
 `
-			for _, tool := range []string{"docker", "make", "helm"} {
+			for _, tool := range []string{"docker", "make", "helm", "sleep"} {
 				assert.NilError(t, os.WriteFile(filepath.Join(bin, tool), []byte(fake), 0o755))
 			}
 			req := BuildImagesRequest{Target: "images", Registry: "registry.example/nico", Tag: "test-dpf", BuilderName: "dante-test", DPFEnabled: scenario.enabled, RegistryInsecure: scenario.insecure}
@@ -275,7 +281,7 @@ fi
 			command := exec.Command("bash", "-c", script)
 			command.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "TMPDIR="+temporary, "DPF_TEST_LOG="+logPath, "DPF_TEST_ROOT="+root, "DPF_TEST_FAIL="+scenario.failTool, fmt.Sprintf("DPF_TEST_ENABLED=%t", scenario.enabled))
 			output, err := command.CombinedOutput()
-			if scenario.failTool != "" || scenario.missing != "" {
+			if (scenario.failTool != "" && scenario.failTool != "registry-eof") || scenario.missing != "" {
 				assert.Assert(t, err != nil, string(output))
 			} else {
 				assert.NilError(t, err, string(output))
@@ -290,6 +296,14 @@ fi
 			}
 			assert.NilError(t, readErr)
 			text := string(commands)
+			if scenario.failTool == "registry-eof" {
+				assert.Equal(t, strings.Count(text, "--file "+filepath.Join(root, "bluefield/containers/carbide-fmds/Dockerfile")), 2)
+				assert.Equal(t, strings.Count(text, " cargo build "), 1, "must retain compiled binaries")
+				assert.Equal(t, strings.Count(text, "--target dpu-agent"), 1, "must not repeat earlier image builds")
+				assert.Equal(t, strings.Count(text, "--target dhcp-server"), 1)
+				assert.Equal(t, strings.Count(text, "make "), 1)
+				assert.Equal(t, strings.Count(text, "sleep 5\n"), 1)
+			}
 			if scenario.target == "images-arm64" {
 				assert.Assert(t, !strings.Contains(text, "images-boot-artifacts"))
 				assert.Assert(t, strings.Contains(text, "NICO_ARCHES=arm64"))

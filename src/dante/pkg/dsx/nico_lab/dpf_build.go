@@ -22,6 +22,9 @@ var dpfFlintSource string
 //go:embed assets/dpf/configure-agent-chart.py
 var dpfAgentChartAdapter string
 
+//go:embed assets/dpf/buildx-retry.sh
+var dpfBuildxRetryScript string
+
 var dpfServiceImages = []string{"forge-dpu-agent", "forge-dhcp-server", "carbide-fmds", "otelcol-contrib", "transceiver-exporter"}
 var dpfServiceCharts = []string{"nico-dpu-agent", "nico-dhcp-server", "nico-fmds", "nico-otelcol"}
 
@@ -65,6 +68,7 @@ func renderDPFBuildPreflight() string {
 // It runs within the normal client's timeout and dry-run execution boundary.
 func renderDPFBuildCommands(req BuildImagesRequest, architecture string) string {
 	var script strings.Builder
+	script.WriteString(dpfBuildxRetryScript)
 	fmt.Fprintf(&script, `
 dpf_work="$(mktemp -d)"
 cleanup_dpf_build() {
@@ -73,7 +77,7 @@ cleanup_dpf_build() {
 }
 trap cleanup_dpf_build EXIT
 dpf_cross_image=%s
-docker buildx build --builder "${builder_name}" --platform %s --load \
+dpf_buildx_build "${dpf_cross_image}" --builder "${builder_name}" --platform %s --load \
   --file "${root}/dev/docker/Dockerfile.build-artifacts-container-cross-aarch64" \
   --tag "${dpf_cross_image}" "${root}/dev/docker"
 mkdir -p "${root}/target/dante-dpf/cargo"
@@ -112,13 +116,16 @@ printf '%%s' %s | base64 -d >"${dpf_work}/flint.go"
 		shellQuote("VERSION="+req.DPFBuildVersion), shellQuote(req.DPFBuildVersion), shellQuote(base64.StdEncoding.EncodeToString([]byte(dpfServicesDockerfile))),
 		shellQuote(base64.StdEncoding.EncodeToString([]byte(dpfFlintSource))))
 	for index, target := range []string{"dpu-agent", "dhcp-server"} {
-		fmt.Fprintf(&script, "docker buildx build --builder \"${builder_name}\" --platform linux/arm64 --push --target %s --tag %s \"${dpf_work}\"\n",
-			shellQuote(target), shellQuote(req.Registry+"/"+dpfServiceImages[index]+":"+req.Tag))
+		image := shellQuote(req.Registry + "/" + dpfServiceImages[index] + ":" + req.Tag)
+		fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform linux/arm64 --push --target %s --tag %s \"${dpf_work}\"\n",
+			image, shellQuote(target), image)
 	}
-	fmt.Fprintf(&script, "docker buildx build --builder \"${builder_name}\" --platform linux/arm64 --push --file \"${root}/bluefield/containers/carbide-fmds/Dockerfile\" --tag %s \"${dpf_work}/fmds\"\n", shellQuote(req.Registry+"/carbide-fmds:"+req.Tag))
+	fmdsImage := shellQuote(req.Registry + "/carbide-fmds:" + req.Tag)
+	fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform linux/arm64 --push --file \"${root}/bluefield/containers/carbide-fmds/Dockerfile\" --tag %s \"${dpf_work}/fmds\"\n", fmdsImage, fmdsImage)
 	for _, image := range dpfServiceImages[3:] {
-		fmt.Fprintf(&script, "docker buildx build --builder \"${builder_name}\" --platform linux/arm64 --push --file %s --tag %s \"${root}\"\n",
-			shellQuote("bluefield/containers/"+image+"/Dockerfile"), shellQuote(req.Registry+"/"+image+":"+req.Tag))
+		tag := shellQuote(req.Registry + "/" + image + ":" + req.Tag)
+		fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform linux/arm64 --push --file %s --tag %s \"${root}\"\n",
+			tag, shellQuote("bluefield/containers/"+image+"/Dockerfile"), tag)
 	}
 	script.WriteString("mkdir -p \"${dpf_work}/charts/source\"\ncp -a \"${root}/bluefield/charts/.\" \"${dpf_work}/charts/source/\"\n")
 	fmt.Fprintf(&script, "printf '%%s' %s | base64 -d >\"${dpf_work}/configure-agent-chart.py\"\npython3 \"${dpf_work}/configure-agent-chart.py\" \"${dpf_work}/charts/source/nico-dpu-agent\"\n", shellQuote(base64.StdEncoding.EncodeToString([]byte(dpfAgentChartAdapter))))

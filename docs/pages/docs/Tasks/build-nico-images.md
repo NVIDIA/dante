@@ -34,6 +34,13 @@ cross-compiler-provided ARM64 libudev.
 FMDS uses the selected NICo checkout's unchanged
 `bluefield/containers/carbide-fmds/Dockerfile` and its distroless runtime, with
 the compiled binary staged in a temporary build context.
+Each DPF cross-compiler or service-image Buildx command allows three attempts
+for transient registry failures, waiting 5 seconds and then 15 seconds. This
+covers incomplete token responses, connection failures, timeouts, and HTTP
+429/5xx responses. Explicit authentication denials and build errors fail
+immediately. Each attempt streams its output into the report. Retries reuse
+the existing builder cache and remain within `timeout_seconds`; earlier image
+builds and Cargo compilation are not repeated.
 Helm packages a temporary copy of the service charts.
 The packaged DPU-agent chart adds an optional `forgeSystem.apiServer` value
 to its existing agent configuration. Empty retains the chart's default endpoint;
