@@ -9,6 +9,21 @@ from generate_stratumsim_workspace import FORBIDDEN, WORKFLOW_FILES, generate_st
 
 
 class StratumSIMWorkspaceTests(unittest.TestCase):
+    def test_all_racks_is_explicit_and_does_not_change_single_host_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = self.args(Path(directory))
+            args.stratumsim_dataset_file = "datasets/brickyard.yaml"
+            args.stratumsim_dataset_racks = ["*"]
+            generate_stratumsim_workspace(args)
+            text = (args.output / WORKFLOW_FILES[0]).read_text()
+            self.assertIn('dataset_racks: ["*"]', text)
+            self.assertIn("expected_machine_count: 1", text)  # generic validator minimum; dataset has exact gates
+            self.assertIn("--stratumsim-dataset-racks '*'", (args.output / "README.md").read_text())
+            args.force = True
+            args.stratumsim_dataset_racks = ["*", "rack-a"]
+            with self.assertRaisesRegex(ValueError, "rack selection"):
+                generate_stratumsim_workspace(args)
+
     def args(self, output):
         return argparse.Namespace(output=output, dante_repo=Path(__file__).resolve().parents[5],
                                   workspace_name="stratum-lab", target_host="spark.example", remote_user="lab",
@@ -80,6 +95,29 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
                 args = self.args(Path(directory) / "workspace")
                 args.stratumsim_image = image
                 with self.assertRaisesRegex(ValueError, "image requires"):
+                    generate_stratumsim_workspace(args)
+                self.assertFalse(args.output.exists())
+
+    def test_dataset_is_opt_in_and_uses_separate_namespace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = self.args(Path(directory))
+            args.stratumsim_dataset_file = "datasets/operator equipment.yaml"
+            generate_stratumsim_workspace(args)
+            deploy = (args.output / WORKFLOW_FILES[0]).read_text()
+            destroy = (args.output / WORKFLOW_FILES[1]).read_text()
+            self.assertIn('dataset_file: "datasets/operator equipment.yaml"', deploy)
+            self.assertIn("namespace: stratumsim-dataset-", deploy)
+            self.assertIn("namespace: stratumsim-dataset-", destroy)
+            self.assertNotIn("    namespace: stratumsim\n", deploy)
+            self.assertFalse((args.output / "datasets").exists())
+            self.assertIn("does not copy or publish", (args.output / "README.md").read_text())
+
+    def test_dataset_rejects_traversal_before_generation(self):
+        for name in ("../secret.yaml", "/tmp/data.yaml", "data.json", "data.yaml\nother: true"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                args = self.args(Path(directory) / "workspace")
+                args.stratumsim_dataset_file = name
+                with self.assertRaisesRegex(ValueError, "workspace-relative YAML"):
                     generate_stratumsim_workspace(args)
                 self.assertFalse(args.output.exists())
 

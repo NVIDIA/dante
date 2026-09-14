@@ -20,6 +20,53 @@ func nativeTestRequest() StratumSIMNativeNetworkRequest {
 	return StratumSIMNativeNetworkRequest{SystemUUID: "00000000-0000-4000-8000-000000000001", Endpoint: "http://127.0.0.1:18089", Namespace: "stratumsim", Service: "stratumsim", Label: "nico-dgx-h100", CIDR: "198.18.0.0/24", Gateway: "198.18.0.1", TransitCIDR: "169.254.254.252/30", BMCIPAddress: "192.168.50.250", BMCMACAddress: "AA:BB:CC:DD:EE:01", RedfishPort: 10000}
 }
 
+func TestNativeReadRetriesTransportEOFButNeverReplaysMutation(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		t.Run(method, func(t *testing.T) {
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				if requests == 1 {
+					conn, _, err := w.(http.Hijacker).Hijack()
+					assert.NilError(t, err)
+					conn.Close()
+					return
+				}
+				fmt.Fprint(w, `{"success":true,"data":{}}`)
+			}))
+			defer server.Close()
+			err := stratumSIMNativeJSON(context.Background(), server.URL, method, "/api/v1/health", nil, nil)
+			if method == http.MethodGet {
+				assert.NilError(t, err)
+				assert.Equal(t, requests, 2)
+			} else {
+				assert.Assert(t, err != nil)
+				assert.Equal(t, requests, 1)
+			}
+		})
+	}
+}
+
+func TestNativeDatasetLeaseCannotBorrowAnotherHostOrNetwork(t *testing.T) {
+	lease := StratumSIMNativeLease{Equipment: "tray-a", Interface: stratumSIMBootInterface, Network: "dataset-hosts", MAC: "02:00:00:01:00:01", Address: "198.18.1.5", State: "dhcp_bound", Source: "external_dhcp", ExpiresAt: time.Now().Add(time.Hour).Format(time.RFC3339)}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, r.Method, http.MethodGet)
+		assert.Equal(t, r.URL.Path, "/api/v1/management-networks/dataset-hosts/leases")
+		json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"leases": []StratumSIMNativeLease{lease}}})
+	}))
+	defer server.Close()
+	_, err := NewClient("").EnsureStratumSIMNativeHostLease(context.Background(), server.URL, lease.Equipment, "198.18.1.0/24", lease.Network, lease.MAC)
+	assert.NilError(t, err)
+	for _, invalid := range []StratumSIMNativeLease{
+		{Equipment: "tray-b", Interface: lease.Interface, Network: lease.Network, MAC: lease.MAC},
+		{Equipment: lease.Equipment, Interface: lease.Interface, Network: "foreign", MAC: lease.MAC},
+		{Equipment: lease.Equipment, Interface: lease.Interface, Network: lease.Network, MAC: StratumSIMHostMACAddress},
+	} {
+		invalid.Address, invalid.State, invalid.Source, invalid.ExpiresAt = lease.Address, lease.State, lease.Source, lease.ExpiresAt
+		assert.Assert(t, validateStratumSIMNativeHostLease(invalid, lease.Equipment, "198.18.1.0/24", lease.Network, lease.MAC) != nil)
+	}
+}
+
 func TestNativeRelayRecoveryErrorIsSpecific(t *testing.T) {
 	for _, reason := range []string{"Address already in use (os error 98)", "DHCP response timeout"} {
 		t.Run(reason, func(t *testing.T) {

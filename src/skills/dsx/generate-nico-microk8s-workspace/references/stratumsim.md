@@ -60,10 +60,11 @@ resealing Vault. Do not disable certificate management to accommodate transit.
 Allow only the connected link-local /16 aggregate exception; reject specific
 route overlaps and already assigned transit addresses. Verify stable runtime
 and Vault readiness across simulator rollouts before claiming isolation.
-Native networking runs only the StratumSIM container as UID 0 with
+Native networking runs the StratumSIM container as UID 0 with
 `NET_ADMIN` and `NET_BIND_SERVICE`; it retains all other capability drops and
-disabled privilege escalation. Both compatibility proxies stay non-root; no container
-uses host networking or privileged mode.
+disabled privilege escalation. The DHCP compatibility sidecar uses UID 0 with
+only `NET_BIND_SERVICE` to receive DHCP on port 67. Redfish compatibility proxies
+stay non-root; no container uses host networking or privileged mode.
 
 Retain `block_on_exit: always`, the enabled Visualizer bound to `0.0.0.0`
 inside Docker, and loopback-only publication of its configured port. Keep API
@@ -76,3 +77,42 @@ Validate both files by loading their named workflows in a validation copy with
 `tofu.iac_directory: <repo>/iac`. Run the separate generator tests and the
 unchanged legacy snapshot check. Do not claim live enrollment or healthy UI
 inventory from generator tests or dry-run results.
+
+## Workspace-local equipment datasets
+
+Use `--stratumsim-dataset-file datasets/brickyard.yaml` with `--stratumsim-only`
+when the operator supplies an equipment YAML. The path must remain inside the
+workspace. The generator does not copy the source dataset. It generates a
+dataset-specific namespace in both deploy and destroy YAML; never redirect a
+new dataset workflow at an existing single-host namespace to bypass the
+fingerprint/ownership guard.
+
+The deploy task uploads the document to the running pod's configuration API,
+checks its fingerprint and complete paginated inventory, and does not start all
+equipment. This is independent of the pod's `--simulator-config` file. Default
+H100 loading is suppressed only when `dataset_file` is set. Keep the existing
+single-host output unchanged when this option is absent.
+
+Dataset integration starts the selected rack (the first rack by default), records
+source Redfish inventory and an explicit one-compute-tray-per-lab-host model,
+and prepares an isolated per-device router. With simulated lifecycle enabled it
+adds per-host boot interfaces while preserving every source equipment record.
+DANTE acquires real NICo DHCP leases inside the simulator pod and imports them
+through StratumSIM's supported lease API, avoiding its per-request relay socket
+leak. Native PXE validation and independent Scout sessions precede managed-host
+readiness. Shared logical resources and a targeted instance per selected compute
+tray are created through NICo REST; the task checks actual rack component links
+and logical-resource status. Resume pins the recorded workspace source file's SHA.
+
+These gates are scoped to the selected racks, not the entire loaded dataset.
+Do not describe a full dataset workflow as passing without live evidence for
+every selected device. Inventory linkage does not prove RMS, switch or shelf
+operational readiness. The adapter does not fabricate attestation or physical
+validation. `deploy-stratum-sim-only` still validates loading independently.
+
+Keep synthetic MACs/UUIDs and virtual BMC addresses labeled as modeled values;
+retain original source identities in the report. Keep switches and power
+shelves separate from compute hosts, and never infer DPUs or RAM capacity from
+the equipment count. Physical rack membership follows `container`, not power
+parents. Before a full warm cycle, inspect the outgoing workspace's namespace:
+the new dataset namespace does not identify the previous H100 deployment.

@@ -841,7 +841,285 @@ test("configuration explicitly reports that credential inventory is unsupported"
   assert.doesNotMatch(rendered, /Rotate credential/);
 });
 
-test("resource detail errors retain safe structured fields", () => {
+test("dual-role tenant configuration shows own site-independent iPXE without exposing foreign definitions", () => {
+  const data = capacityWorkflowData({
+    currentTenant: { id: "tenant-own", org: "tenant-own-org" },
+    operatingSystems: [
+      { id: "os-own", name: "Own global iPXE", tenantId: "tenant-own", type: "iPXE", siteIds: [], siteCount: 0, status: "Ready" },
+      { id: "os-foreign", name: "Foreign global iPXE", tenantId: "tenant-foreign-secret", type: "iPXE", siteIds: [], siteCount: 0, status: "Ready" },
+      { id: "os-provider", name: "Provider global iPXE", infrastructureProviderId: "provider-a", type: "iPXE", siteIds: [], siteCount: 0, status: "Ready" },
+      { id: "os-image", name: "Image at another site", tenantId: "tenant-own", type: "Image", siteIds: ["site-b"], siteCount: 1, status: "Ready" }
+    ]
+  });
+  const runtime = { dataMode: "live", authorizationRoles: ["PROVIDER_ADMIN", "TENANT_ADMIN"], operatorPerspective: "tenant" };
+  const tenant = renderApplication(data, "#configuration", runtime).main;
+  assert.match(tenant, /Own global iPXE/);
+  assert.doesNotMatch(tenant, /Foreign global iPXE|Provider global iPXE|Image at another site/);
+  const provider = renderApplication(data, "#configuration", { ...runtime, operatorPerspective: "provider" }).main;
+  assert.match(provider, /Provider global iPXE/);
+  assert.doesNotMatch(provider, /Own global iPXE|Foreign global iPXE/);
+});
+
+test("task detail is loaded once on demand without mutating list data", async () => {
+  const summary = {
+    id: "run-a",
+    siteId: "site-a",
+    operationCode: "firmware_update",
+    operationType: "FirmwareControl",
+    status: "Running",
+    statusReason: "None",
+    statusMessage: "Running phase 2",
+    totalPhases: 3,
+    targetCount: null,
+    completedCount: null,
+    failedCount: null,
+    terminatedCount: null,
+    skippedCount: null,
+    startedAt: "2026-08-20T11:00:00Z",
+    finishedAt: null,
+    requestedBy: "operator@nvidia.com",
+    stats: null
+  };
+  const data = baseData({ taskRuns: [summary] });
+  const originalSummary = structuredClone(summary);
+  const calls = [];
+  let resolveDetail;
+  const detailResponse = new Promise((resolve) => { resolveDetail = resolve; });
+  const mounted = mountApplication(data, "#operations", {
+    dataMode: "live",
+    loadTaskRunDetail(id, siteId, options) {
+      calls.push({ id, siteId, signal: options.signal });
+      return detailResponse;
+    }
+  });
+
+  try {
+    const mainBefore = mounted.main.innerHTML;
+    const firstRequest = mounted.controller.openDrawer("task", "run-a");
+    const duplicateRequest = mounted.controller.openDrawer("task", "run-a");
+    assert.equal(firstRequest, duplicateRequest);
+    assert.match(mounted.drawer.innerHTML, /Loading from the task-run detail API/);
+    await Promise.resolve();
+    assert.equal(calls.length, 1);
+    assert.deepEqual({ id: calls[0].id, siteId: calls[0].siteId }, { id: "run-a", siteId: "site-a" });
+    assert.equal(calls[0].signal instanceof AbortSignal, true);
+
+    resolveDetail(adaptTaskRun({
+      id: "run-a",
+      siteId: "site-a",
+      operationCode: "firmware_update",
+      operationType: "FirmwareControl",
+      status: "CompletedWithFailures",
+      statusReason: "PhaseGate",
+      statusMessage: "One target failed",
+      totalPhases: 3,
+      started: "2026-08-20T11:00:00Z",
+      finished: "2026-08-20T11:30:00Z",
+      stats: {
+        currentPhase: { phaseIndex: 2, selectedTargets: 4, outcomeCounts: { completed: 1, failed: 1, terminated: 1, skipped: 1 } },
+        cumulativePhase: { phaseIndex: 2, selectedTargets: 10, outcomeCounts: { completed: 6, failed: 1, terminated: 1, skipped: 2 } }
+      }
+    }));
+    await firstRequest;
+
+    assert.match(mounted.drawer.innerHTML, /CompletedWithFailures/);
+    assert.match(mounted.drawer.innerHTML, /Processed targets<\/dt><dd[^>]*>10/);
+    assert.match(mounted.drawer.innerHTML, /Terminated<\/dt><dd[^>]*>1/);
+    assert.match(mounted.drawer.innerHTML, /Skipped<\/dt><dd[^>]*>2/);
+    assert.match(mounted.drawer.innerHTML, /operator@nvidia\.com/);
+    assert.deepEqual(data.taskRuns[0], originalSummary);
+    assert.deepEqual(data.loadWarnings, []);
+    assert.equal(mounted.main.innerHTML, mainBefore);
+  } finally {
+    mounted.restore();
+  }
+});
+
+test("task detail failures remain structured, escaped, local, and bounded", async () => {
+  const summary = {
+    id: "run-a",
+    siteId: "site-a",
+    operationCode: "power_cycle",
+    status: "Running",
+    targetCount: null,
+    completedCount: null,
+    failedCount: null,
+    terminatedCount: null,
+    skippedCount: null,
+    stats: null
+  };
+  const data = baseData({ taskRuns: [summary] });
+  let calls = 0;
+  const mounted = mountApplication(data, "#operations", {
+    dataMode: "live",
+    async loadTaskRunDetail() {
+      calls += 1;
+      const error = new Error("request failed");
+      error.status = 503;
+      error.body = { message: "Flow <unavailable>" };
+      throw error;
+    }
+  });
+
+  try {
+    await mounted.controller.openDrawer("task", "run-a");
+    assert.equal(calls, 1);
+    assert.match(mounted.drawer.innerHTML, /Detail statistics<\/dt><dd[^>]*>Unavailable/);
+    assert.match(mounted.drawer.innerHTML, /HTTP 503/);
+    assert.match(mounted.drawer.innerHTML, /Flow &lt;unavailable&gt;/);
+    assert.doesNotMatch(mounted.drawer.innerHTML, /Flow <unavailable>/);
+    assert.deepEqual(data.loadWarnings, []);
+    assert.equal(data.taskRuns[0], summary);
+
+    mounted.controller.openDrawer("task", "run-a");
+    await Promise.resolve();
+    assert.equal(calls, 1);
+  } finally {
+    mounted.restore();
+  }
+});
+
+test("partial list stats still trigger a canonical detail request", async () => {
+  const partial = adaptTaskRun({
+    id: "run-partial",
+    siteId: "site-a",
+    operationCode: "power_cycle",
+    status: "Running",
+    stats: {
+      currentPhase: { phaseIndex: 0, selectedTargets: 2, outcomeCounts: { completed: 1, failed: 0 } }
+    }
+  });
+  let calls = 0;
+  const mounted = mountApplication(baseData({ taskRuns: [partial] }), "#operations", {
+    dataMode: "live",
+    async loadTaskRunDetail() {
+      calls += 1;
+      return adaptTaskRun({
+        id: "run-partial",
+        siteId: "site-a",
+        operationCode: "power_cycle",
+        status: "Completed",
+        stats: {
+          currentPhase: { phaseIndex: 0, selectedTargets: 2, outcomeCounts: { completed: 2, failed: 0, terminated: 0, skipped: 0 } },
+          cumulativePhase: { phaseIndex: 0, selectedTargets: 2, outcomeCounts: { completed: 2, failed: 0, terminated: 0, skipped: 0 } }
+        }
+      });
+    }
+  });
+
+  try {
+    await mounted.controller.openDrawer("task", "run-partial");
+    assert.equal(calls, 1);
+    assert.match(mounted.drawer.innerHTML, /Processed targets<\/dt><dd[^>]*>2/);
+  } finally {
+    mounted.restore();
+  }
+});
+
+test("mismatched task detail identity is rejected only in the drawer", async () => {
+  const summary = { id: "run-a", siteId: "site-a", operationCode: "power_cycle", status: "Running", stats: null };
+  const data = baseData({ taskRuns: [summary] });
+  const mounted = mountApplication(data, "#operations", {
+    dataMode: "live",
+    async loadTaskRunDetail() {
+      return adaptTaskRun({ id: "run-b", siteId: "site-a", operationCode: "power_cycle", status: "Completed" });
+    }
+  });
+
+  try {
+    await mounted.controller.openDrawer("task", "run-a");
+    assert.match(mounted.drawer.innerHTML, /task detail for a different task run/);
+    assert.equal(data.taskRuns[0], summary);
+    assert.deepEqual(data.loadWarnings, []);
+  } finally {
+    mounted.restore();
+  }
+});
+
+test("switching tasks cancels stale detail rendering", async () => {
+  const summaries = [
+    { id: "run-a", siteId: "site-a", operationCode: "operation-a", status: "Running", stats: null },
+    { id: "run-b", siteId: "site-a", operationCode: "operation-b", status: "Running", stats: null }
+  ];
+  const pending = new Map();
+  const signals = new Map();
+  const mounted = mountApplication(baseData({ taskRuns: summaries }), "#operations", {
+    dataMode: "live",
+    loadTaskRunDetail(id, siteId, options) {
+      signals.set(id, options.signal);
+      return new Promise((resolve) => pending.set(id, resolve));
+    }
+  });
+
+  const detail = (id, operationCode) => adaptTaskRun({
+    id,
+    siteId: "site-a",
+    name: operationCode,
+    operationCode,
+    operationType: "FirmwareControl",
+    status: "Completed",
+    statusReason: "None",
+    totalPhases: 1,
+    created: "2026-08-20T00:00:00Z",
+    updated: "2026-08-20T00:01:00Z",
+    stats: {
+      currentPhase: { phaseIndex: 0, selectedTargets: 1, outcomeCounts: { completed: 1, failed: 0, terminated: 0, skipped: 0 } },
+      cumulativePhase: { phaseIndex: 0, selectedTargets: 1, outcomeCounts: { completed: 1, failed: 0, terminated: 0, skipped: 0 } }
+    }
+  });
+
+  try {
+    const firstRequest = mounted.controller.openDrawer("task", "run-a");
+    await Promise.resolve();
+    const secondRequest = mounted.controller.openDrawer("task", "run-b");
+    await firstRequest;
+    await Promise.resolve();
+    assert.equal(signals.get("run-a").aborted, true);
+    assert.match(mounted.drawer.innerHTML, /operation-b/);
+
+    pending.get("run-a")(detail("run-a", "stale-operation-a"));
+    await Promise.resolve();
+    assert.doesNotMatch(mounted.drawer.innerHTML, /stale-operation-a/);
+
+    pending.get("run-b")(detail("run-b", "current-operation-b"));
+    await secondRequest;
+    assert.match(mounted.drawer.innerHTML, /current-operation-b/);
+    assert.doesNotMatch(mounted.drawer.innerHTML, /stale-operation-a/);
+  } finally {
+    mounted.restore();
+  }
+});
+
+test("task detail timeout and missing site scope make no false progress", async () => {
+  const missingSite = { id: "run-unscoped", operationCode: "power_cycle", status: "Pending", stats: null };
+  let calls = 0;
+  const unscoped = mountApplication(baseData({ taskRuns: [missingSite] }), "#operations", {
+    dataMode: "live",
+    async loadTaskRunDetail() { calls += 1; return {}; }
+  });
+  try {
+    assert.equal(unscoped.controller.openDrawer("task", "run-unscoped"), null);
+    assert.equal(calls, 0);
+    assert.match(unscoped.drawer.innerHTML, /has no site ID/);
+  } finally {
+    unscoped.restore();
+  }
+
+  const timed = mountApplication(baseData({ taskRuns: [{ ...missingSite, id: "run-timed", siteId: "site-a" }] }), "#operations", {
+    dataMode: "live",
+    taskDetailTimeoutMs: 5,
+    loadTaskRunDetail() { return new Promise(() => {}); }
+  });
+  try {
+    await timed.controller.openDrawer("task", "run-timed");
+    assert.match(timed.drawer.innerHTML, /timed out after 5ms/);
+    assert.doesNotMatch(timed.drawer.innerHTML, /0 \/ 0/);
+  } finally {
+    timed.restore();
+  }
+});
+
+test("task detail errors retain safe structured fields", () => {
   const error = new Error("fallback");
   error.status = 500;
   error.body = { message: "task flow failed" };

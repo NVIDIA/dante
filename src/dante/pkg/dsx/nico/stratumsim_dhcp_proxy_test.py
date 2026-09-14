@@ -7,6 +7,18 @@ import stratumsim_dhcp_proxy as proxy
 
 
 class DHCPCompatibilityTests(unittest.TestCase):
+    def test_dataset_macs_are_allowlisted_and_same_xid_does_not_alias(self):
+        first = self.packet(b"\xff")
+        second = bytearray(first)
+        second[28:34] = bytes.fromhex("020000010002")
+        allowed = {proxy.MAC, bytes(second[28:34])}
+        proxy.validate(bytes(second), 2, "198.18.0.2", allowed)
+        self.assertNotEqual(proxy.transaction_key(first), proxy.transaction_key(bytes(second)))
+        with self.assertRaises(ValueError):
+            proxy.validate(bytes(second), 2, "198.18.0.2")
+        with self.assertRaises(ValueError):
+            proxy.validate(first, 2, "198.18.0.2", set())
+
     def packet(self, options):
         header = bytearray(240)
         header[:3] = bytes([2, 1, 6])

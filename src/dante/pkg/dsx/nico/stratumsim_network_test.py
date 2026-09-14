@@ -9,6 +9,37 @@ import stratumsim_network as network
 
 
 class NativeNetworkScopeTests(unittest.TestCase):
+    def test_dataset_uses_owned_router_image_and_exact_host_macs(self):
+        sha = "a" * 64
+        self.config.update(dataset_sha256=sha, host_macs=["02:00:00:01:00:01", "02:00:00:01:00:02"], dhcp_proxy_script="trusted-test-source")
+        self.deployment["metadata"]["annotations"] = {"dante.nvidia.com/dataset-sha256": sha}
+        self.deployment["spec"]["template"]["spec"]["containers"] = self.deployment["spec"]["template"]["spec"]["containers"][:1]
+        self.deployment["spec"]["template"]["spec"]["volumes"] = [{"name": "config", "configMap": {"name": "stratumsim-config"}}]
+        default_get = self.get
+        def get(kind, name=None, namespace=None):
+            if kind == "deployment" and name == "stratumsim-dataset-router":
+                return {"metadata": {"labels": network.OWNER, "annotations": {"dante.nvidia.com/dataset-sha256": sha}},
+                        "spec": {"template": {"spec": {"containers": [{"name": "stratumsim-dataset-router", "image": "owned-runtime"}]}}}}
+            if kind == "configmap":
+                return {"metadata": {"name": "stratumsim-config", "labels": network.OWNER, "resourceVersion": "1"}}
+            return default_get(kind, name, namespace)
+        with patch.object(network,"get",get),patch.object(network,"run",self.command),patch.object(network,"kube",self.kube):
+            network.prepare(self.config)
+        patch_body = next(json.loads(args[-1]) for args,_ in self.writes if args[:2] == ("patch","deployment"))
+        proxy = patch_body["spec"]["template"]["spec"]["containers"][1]
+        self.assertEqual(proxy["image"],"owned-runtime")
+        self.assertEqual(proxy["command"][-4:],["--mac","02:00:00:01:00:01","--mac","02:00:00:01:00:02"])
+
+    def test_destroy_refuses_active_dataset_proxy_before_mutation(self):
+        def get(kind, name=None, namespace=None):
+            if kind == "configmap":
+                return {"data": {"nico-api-config.toml": '[site_explorer]\nbmc_proxy="stratumsim-dataset-router.dataset-a.svc.cluster.local:443"\n'}}
+            return {"metadata": {"labels": network.OWNER}}
+        with patch.object(network, "get", get), patch.object(network, "kube") as kube:
+            with self.assertRaisesRegex(RuntimeError, "detach the active"):
+                network.destroy({"namespace": "dataset-a", "timeout": 120})
+            kube.assert_not_called()
+
     def setUp(self):
         self.config = dict(namespace="stratumsim", service="stratumsim", cidr="198.18.0.0/24", gateway="198.18.0.1", transit_cidr="169.254.254.252/30")
         self.deployment = {"metadata": {"labels": network.OWNER, "resourceVersion": "1"},

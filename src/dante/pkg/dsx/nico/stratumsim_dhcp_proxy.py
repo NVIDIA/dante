@@ -15,9 +15,10 @@ MAC = bytes.fromhex("020000002001")
 COOKIE = bytes.fromhex("63825363")
 
 
-def validate(packet, operation, gateway):
+def validate(packet, operation, gateway, allowed_macs=None):
+    allowed_macs = {MAC} if allowed_macs is None else allowed_macs
     if (len(packet) < 240 or packet[:3] != bytes([operation, 1, 6])
-            or packet[28:34] != MAC or packet[236:240] != COOKIE
+            or packet[28:34] not in allowed_macs or packet[236:240] != COOKIE
             or packet[24:28] != socket.inet_aton(gateway)):
         raise ValueError("unexpected DHCP identity or relay")
 
@@ -49,7 +50,14 @@ def normalize_reply(packet):
     raise ValueError("missing DHCP END")
 
 
-def serve(server, gateway, relay):
+def transaction_key(packet):
+    return packet[4:8], packet[28:34]
+
+
+def serve(server, gateway, relay, macs=None):
+    allowed_macs = {bytes.fromhex(mac.replace(":", "")) for mac in macs} if macs else {MAC}
+    if any(len(mac) != 6 or mac[0] & 1 for mac in allowed_macs):
+        raise ValueError("invalid DHCP host MAC allowlist")
     for address in (server, gateway, relay):
         ipaddress.IPv4Address(address)
     if gateway == relay:
@@ -75,14 +83,14 @@ def serve(server, gateway, relay):
                 if sock is native:
                     if peer != (gateway, 67):
                         continue
-                    validate(packet, 1, gateway)
-                    transactions[packet[4:8]] = now + 30
+                    validate(packet, 1, gateway, allowed_macs)
+                    transactions[transaction_key(packet)] = now + 30
                     packet = packet[:24] + socket.inet_aton(relay) + packet[28:]
                     upstream.sendto(packet, (server, 67))
                 else:
-                    if peer != (server, 67) or packet[4:8] not in transactions:
+                    if peer != (server, 67) or transaction_key(packet) not in transactions:
                         continue
-                    validate(packet, 2, relay)
+                    validate(packet, 2, relay, allowed_macs)
                     packet = normalize_reply(packet)
                     packet = packet[:24] + socket.inet_aton(gateway) + packet[28:]
                     native.sendto(packet, (gateway, 67))
@@ -96,5 +104,6 @@ if __name__ == "__main__":
     parser.add_argument("--server", required=True)
     parser.add_argument("--gateway", required=True)
     parser.add_argument("--relay", required=True)
+    parser.add_argument("--mac", action="append", help="Exact modeled host MAC; repeat for dataset hosts")
     args = parser.parse_args()
-    serve(args.server, args.gateway, args.relay)
+    serve(args.server, args.gateway, args.relay, args.mac)
