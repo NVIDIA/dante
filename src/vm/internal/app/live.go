@@ -14,11 +14,13 @@ import (
 	qemubackend "github.com/nvidia/dante/src/vm/internal/backend/qemu"
 	vmbuild "github.com/nvidia/dante/src/vm/internal/build"
 	toolip "github.com/nvidia/dante/src/vm/internal/clients/ip"
+	toolpacker "github.com/nvidia/dante/src/vm/internal/clients/packer"
 	toolqemuimg "github.com/nvidia/dante/src/vm/internal/clients/qemuimg"
 	toolsystemd "github.com/nvidia/dante/src/vm/internal/clients/systemd"
 	toolwireguard "github.com/nvidia/dante/src/vm/internal/clients/wireguard"
 	"github.com/nvidia/dante/src/vm/internal/disk"
 	"github.com/nvidia/dante/src/vm/internal/host"
+	vmimage "github.com/nvidia/dante/src/vm/internal/image"
 	"github.com/nvidia/dante/src/vm/internal/lifecycle"
 	"github.com/nvidia/dante/src/vm/internal/logging"
 	vmmedia "github.com/nvidia/dante/src/vm/internal/media"
@@ -116,11 +118,14 @@ func NewLiveRuntimeFactoryWithCommandRunner(runner vmd.CommandRunner, configs ..
 			service.Restart = recoverRestart
 			return service.Reconcile
 		},
-		RequestReconcile:  background.Request,
-		Readiness:         newProbeReadinessFactory(vsock.Dialer{}),
-		Health:            newProbeHealthFactory(vsock.Dialer{}),
-		Shell:             newLiveShellFactory(),
-		ImageBuilder:      vmbuild.NewPacker(),
+		RequestReconcile: background.Request,
+		Readiness:        newProbeReadinessFactory(vsock.Dialer{}),
+		Health:           newProbeHealthFactory(vsock.Dialer{}),
+		Shell:            newLiveShellFactory(),
+		Copy:             newLiveCopyFactory(),
+		ImageBuilderFactory: func(scope Scope) vmimage.Builder {
+			return vmbuild.NewPackerWithClient(toolpacker.NewLive(scope.Stdout, scope.Stderr))
+		},
 		PairEndpoints:     pairing.HostEndpointDiscoverer{}.Discover,
 		PairEndpointCheck: pairing.HostEndpointAvailabilityChecker{},
 		Host: func(scope Scope) HostService {
