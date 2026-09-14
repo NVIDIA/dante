@@ -81,7 +81,7 @@ fi
 "$lab/build-pxe-artifacts.sh"
 "$lab/publish-dpu-image.sh" "$runtime/inputs/dpu-image.vmi" "$runtime/inputs/host-image.vmi"
 
-# Reuse a supplied validated CNI package, or build the reference's pinned source.
+# Reuse a supplied validated CNI package, or build the pinned CNI source.
 cni_cache=$DANTE_DPF_ARTIFACTS/cni
 if [[ ! -f $runtime/cni/.complete ]]; then
   cni_output=$(mktemp -d "$DANTE_DPF_ARTIFACTS/cni-build.XXXXXXXX")

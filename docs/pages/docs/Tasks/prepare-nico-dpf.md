@@ -5,20 +5,19 @@ SPDX-License-Identifier: Apache-2.0
 
 # Prepare NICo DPF Task
 
-`prepare-nico-dpf` prepares the imported `nico-local-dpf` example for DANTE's
-existing, single-node MicroK8s cluster on the VM host. It removes the example's
-control-plane VM, leaving a ToR and three groups of host, DPU, host BMC, and
-DPU BMC: 13 VMs. DPF is disabled by default.
+`prepare-nico-dpf` prepares the `nico-local-dpf` example for DANTE's existing,
+single-node MicroK8s cluster on the VM host. The topology contains a ToR and
+three groups of host, DPU, host BMC, and DPU BMC: 13 VMs. DPF is disabled by default.
 
 Run after `build-nico-images`, `prepare-nico-lab-config`, `configure-nico`, and
 `install-nico-vm-prereqs`, and **before** `deploy-nico-prerequisites` and
 `deploy-nico-core`. The task exports the admin, OOB, and fabric networks,
 builds boot/install images and the pinned OVS CNI, publishes the images and
-the imported HBN and DPU hardware charts, and updates the prepared Core values
+the HBN and DPU hardware charts, and updates the prepared Core values
 with the modeled BF3 BFB and service settings. These two hardware chart versions
-come from the snapshot; `dpf.chart_version` controls the four NICo service charts.
+are pinned with the DPF example; `dpf.chart_version` controls the four NICo service charts.
 The image build includes the host and DPU VF-link helpers and the DPU OVSDB proxy.
-It also builds the reference's pinned, patched BMC simulator and publishes its
+It also builds the pinned, patched BMC simulator and publishes its
 exact tag for all six BMC guests. This image supplies the virtual-media boot and
 firmware behavior required for DPF; the ordinary NICo BMC image cannot replace it.
 Publication uses Skopeo's explicit HTTP transport to the configured lab registry.
@@ -44,17 +43,25 @@ and CNI inputs and can take hours; ARM64 DPUs use emulation on x86 hosts.
 Preparation enables MicroK8s Multus when missing and gives the existing
 MicroK8s control-plane node the standard `node-role.kubernetes.io/control-plane`
 label required by DPF chart affinity. Both are retained during cleanup.
+Preparation enables MicroK8s bootstrap-token authentication for DPF agent
+certificate requests when missing, restarting the control-plane service before
+prerequisite deployment. Cleanup removes only the setting added by this runtime;
+preexisting settings remain unchanged, and conflicting settings stop preparation.
 Preparation also verifies that the existing API certificate covers loopback and
 the node's InternalIP, then suppresses MicroK8s certificate reissue on transient
 DPF address changes. This prevents the certificate watcher from repeatedly
 restarting the cluster. Cleanup removes only the certificate lock owned by this
 runtime; an existing administrator lock is preserved. Update the cluster's API
 certificate explicitly if its permanent address changes while this lab runs.
-Before starting VMs, initial attachment uses the reference's guarded flavor
+Before starting VMs, initial attachment uses guarded flavor
 initialization: it requires no enrolled hardware, stops NICo, releases only
 NICo-owned future deployment references, and restores NICo after replacing the
 immutable virtual hardware flavor. Machine flow later observes provisioning
 without changing that flavor or the deployed service configuration.
+
+DPU first boot requests NICo's DPU cloud-init endpoint, falling back to the legacy
+endpoint only on HTTP 404. Both paths require one unambiguous Machine-interface
+ID before discovery continues.
 
 ## Parameters
 
@@ -72,7 +79,7 @@ without changing that flavor or the deployed service configuration.
 | `dpf.scout_binary_path` | path | Build source's `target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout` | Remote ARM64 Scout binary. Without build results, resolves under `source_path`. |
 | `dpf.pxe_artifact_base_image` | image | `<registry>/nico:<image_tag>` | Base for the combined runtime boot image; must support the host's container architecture. |
 | `dpf.host_pxe_artifact_image` | image | `<registry>/boot-artifacts-x86_64:<image_tag>` | x86 Scout/iPXE artifacts, used only on x86 hosts. |
-| `dpf.cni_artifacts_directory` | path | unset | Optional remote directory containing `cni-image.id`, `cni-image.ref`, and `cni-image.tar.gz` from the reference's validated CNI build. Otherwise builds the pinned source. |
+| `dpf.cni_artifacts_directory` | path | unset | Optional remote directory containing `cni-image.id`, `cni-image.ref`, and `cni-image.tar.gz` from the validated CNI build. Otherwise builds the pinned source. |
 | `dpf.pod_cidr` | CIDR | `10.1.0.0/16` | Actual MicroK8s IPv4 pod CIDR for the modeled BMC routing rule. Must not overlap lab networks. |
 
 ## Example
@@ -101,17 +108,17 @@ the example defaults to `images-arm64` for ARM64 hosts.
 
 ## Results and repeat runs
 
-The result records the workspace, snapshot SHA-256, source and stack paths,
+The result records the workspace, asset SHA-256, source and stack paths,
 PXE image, `dpu_interface: nico-vm-oob`, and `dpu_cluster_vip: 192.168.50.232`.
 PXE images share the configured base image repository and use
-`<image_tag>-dpf-pxe-static` and `<image_tag>-dpf-pxe` tags, as required by the
-reference publisher. CNI publication uses Skopeo with explicit HTTP transport
-and retains the reference archive, config, and registry manifest checks.
+`<image_tag>-dpf-pxe-static` and `<image_tag>-dpf-pxe` tags.
+CNI publication uses Skopeo with explicit HTTP transport and validates the
+archive, image config, and registry manifest.
 DPF-enabled prerequisite deployment inherits the interface and VIP unless
 explicitly configured. Registry proxies make images reachable on the OOB
 network and OCI charts reachable on the admin network.
 
-Prepared inputs are pinned to a snapshot and configuration. Changed inputs
+Prepared inputs are pinned to an asset version and configuration. Changed inputs
 require DPF cleanup before preparation can replace the runtime. Cleanup retains
 the installed VM runtime and image cache; the next preparation recreates its
 adapter directory. The prepared NICo checkout keeps its modeled Core values.
@@ -121,8 +128,8 @@ disposable `dpf/runtime` directory. Runtime paths link to these retained files:
 
 | Cache path | Contents and reuse |
 | --- | --- |
-| `mkosi/` | Downloaded packages, retained across snapshot and configuration changes. |
-| `artifacts/<input-sha256>/` | Helper binaries, exported VM images, boot artifacts, install-image metadata, and completed CNI packages. Separate directories are selected by the reference manifest, build adapter, host architecture, configuration, and supplied CNI package contents. |
+| `mkosi/` | Downloaded packages, retained across asset and configuration changes. |
+| `artifacts/<input-sha256>/` | Helper binaries, exported VM images, boot artifacts, install-image metadata, and completed CNI packages. Separate directories are selected by the asset manifest, build scripts, host architecture, configuration, and supplied CNI package contents. |
 | `legacy/<id>/` | Build artifacts preserved from an older runtime layout. These are retained without automatically treating them as validated inputs for the new adapter. |
 
 Normal DPF cleanup uses `destroy-nico-vms.remove_vm_dir: false` and retains this

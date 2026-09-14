@@ -315,8 +315,8 @@ retained with the imported snapshot so its license and source provenance remain
 intact when the example is refreshed.
 
 `src/dante/pkg/dsx/nico_dpf/assets/reference/manifest.json` records the original
-paths and SHA-256 values of all 503 imported files. The source snapshot digest is
-`59499bc44b5fb58df46986d5122685b8e76eaaf315bd2a83c8da463c185d6217`.
+paths and SHA-256 values of all 479 imported files. The source snapshot digest is
+`00c6e23bb86ccc15d98395c27ea42e2dabd2edec509f4cd605e2f34684afd7e4`.
 Existing upstream headers are preserved, including source files that do not
 carry an SPDX header. Go source and module files are stored with a `.txt`
 suffix and restored to their original names when the snapshot is staged.

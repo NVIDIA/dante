@@ -19,6 +19,10 @@ MicroK8s, images, the prepared NICo checkout, the installed VM daemon, and DPF
 build artifacts under `<working_directory>/dpf/cache`.
 The task stages the current cleanup scripts and executes its embedded DPF
 cleanup script through the existing SSH client, using the saved ownership records.
+Retain `dpf/runtime` until cleanup finishes. Kubernetes restoration checks resource
+identity and changed fields before applying patches and rejects conflicting edits.
+After removing the DPF networks, cleanup removes the MicroK8s certificate reissue
+lock and bootstrap-token authentication setting only when this runtime added them.
 DPF mode requires `remove_vm_dir: false`; use `uninstall-nico-vm-prereqs`
 afterward with `remove_vm_dir: true` to remove the workspace and its caches.
 Repeating completed DPF

@@ -18,7 +18,7 @@ import (
 //go:embed assets/adapter/*
 var adapterAssets embed.FS
 
-// RuntimeArchive packages the imported example and its host adaptation scripts.
+// RuntimeArchive packages the DPF example and its host configuration scripts.
 func RuntimeArchive() ([]byte, string, error) {
 	reference, _, err := referenceArchive()
 	if err != nil {

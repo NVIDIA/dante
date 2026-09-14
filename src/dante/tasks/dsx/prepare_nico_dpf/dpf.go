@@ -73,7 +73,7 @@ func resolveRequest(conf types.Config, r tasks.WorkflowResults) (prepareConfig, 
 			req.WorkingDirectory = install.WorkingDirectory
 		}
 		if strings.Contains(install.VMBinarySource, "bundled") {
-			return req, fmt.Errorf("DPF requires the current vmctl runtime from the reference checkout; configure an explicit local_vm_binary_path, remote_vm_binary_path or remote_vm_source_path in install-nico-vm-prereqs")
+			return req, fmt.Errorf("DPF requires the current vmctl runtime; configure an explicit local_vm_binary_path, remote_vm_binary_path or remote_vm_source_path in install-nico-vm-prereqs")
 		}
 	}
 	if req.SourcePath == "" && r.ConfigureNico != nil {

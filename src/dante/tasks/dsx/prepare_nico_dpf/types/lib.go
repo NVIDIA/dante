@@ -13,14 +13,14 @@ type Config struct {
 }
 
 type DPFConfig struct {
-	Enabled               *bool  `yaml:"enabled" default:"false" helptext:"Prepare the three-host DPF reference for the existing MicroK8s control plane"`
+	Enabled               *bool  `yaml:"enabled" default:"false" helptext:"Prepare the three-host DPF lab for the existing MicroK8s control plane"`
 	Registry              string `yaml:"registry" helptext:"Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result"`
 	ImageTag              string `yaml:"image_tag" helptext:"Published NICo and DPF image tag; defaults to the DPF image build result"`
 	ChartVersion          string `yaml:"chart_version" helptext:"Published DPF chart SemVer version; defaults to the DPF image build result"`
 	ScoutBinaryPath       string `yaml:"scout_binary_path" path:"true" helptext:"Remote ARM64 forge-scout binary; defaults to the source build result's target-arm64-local output"`
 	PXEArtifactBaseImage  string `yaml:"pxe_artifact_base_image" helptext:"Base image for the modeled PXE artifacts; defaults to registry/nico:image_tag"`
 	HostPXEArtifactImage  string `yaml:"host_pxe_artifact_image" helptext:"Published x86 boot artifact image for x86 hosts; defaults to registry/boot-artifacts-x86_64:image_tag"`
-	CNIArtifactsDirectory string `yaml:"cni_artifacts_directory" path:"true" helptext:"Optional remote validated OVS CNI package directory; builds the pinned reference CNI when omitted"`
+	CNIArtifactsDirectory string `yaml:"cni_artifacts_directory" path:"true" helptext:"Optional remote validated OVS CNI package directory; builds the pinned CNI sources when omitted"`
 	PodCIDR               string `yaml:"pod_cidr" default:"10.1.0.0/16" helptext:"MicroK8s IPv4 pod network used by the scoped modeled-BMC Redfish routing rule"`
 }
 

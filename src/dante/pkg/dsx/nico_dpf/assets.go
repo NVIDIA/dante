@@ -18,8 +18,8 @@ import (
 	"strings"
 )
 
-// The reference is imported without downstream edits. Runtime adapters are
-// maintained separately, so a reference refresh cannot replace orchestration.
+// Example assets and host configuration scripts are maintained separately.
+// RuntimeArchive combines them for staging on the VM host.
 //
 //go:embed all:assets/reference
 var referenceAssets embed.FS
