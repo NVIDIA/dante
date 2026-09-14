@@ -73,12 +73,16 @@ guessed fallback configuration.
 
 ## Parameters
 
+DPF cleanup uses the Kubernetes paths saved during preparation and requires
+passwordless sudo. The `kubeconfig_path`, `kubectl_path`, and `sudo_password`
+parameters below configure non-DPF cleanup.
+
 | Parameter | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `skip` | boolean | `false` | No | Skip VM destruction. |
 | `dpf.enabled` | boolean | `false` | No | Destroy the DPF VM stack after DPF prerequisite removal. |
-| `working_directory` | string | None | Yes | Absolute remote NICo VM workspace containing the executable and state. |
-| `remove_vm_dir` | boolean | `false` | No | Remove the complete VM workspace and cached images after teardown. Leave false to reuse VM builds in later DANTE runs. |
+| `working_directory` | string | DPF deployment or preparation result in DPF mode; otherwise none | Conditional | Absolute remote NICo VM workspace containing the executable and state. Required when no DPF result supplies it. |
+| `remove_vm_dir` | boolean | `false` | No | Remove the complete VM workspace and cached images after non-DPF teardown. DPF requires `false`; use `uninstall-nico-vm-prereqs` after DPF cleanup to remove the workspace. |
 | `kubeconfig_path` | string | Empty | No | Remote kubeconfig used to restore NICo Multus state. If unavailable, non-Kubernetes cleanup continues and the task reports incomplete cleanup. |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | No | Remote kubectl executable. |
 | `sudo_password` | string | `ssh.password` | No | Password used for host bridge cleanup. Passwordless sudo is used when empty. |
@@ -110,3 +114,7 @@ The result records whether the stack, exported networks, NICo-specific Multus
 attachments, user daemon, and, when requested, DANTE workspace were removed
 successfully, plus the exact Expected Machine IDs deleted before teardown. The
 generic Multus addon remains owned by the MicroK8s lifecycle.
+
+Successful DPF cleanup records `stack_removed`, `networks_detached`, and
+`multus_removed` as `true`. It retains the VM runtime and workspace, so
+`daemon_removed` and `workspace_removed` remain `false`.

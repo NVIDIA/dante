@@ -58,7 +58,7 @@ inputs for DANTE's existing MicroK8s control plane.
 | `source_path` | string | — | Yes | Unified `infra-controller` checkout |
 | `registry` | string | — | Yes | Destination registry namespace |
 | `tag` | string | — | Yes | Immutable image tag |
-| `target` | string | `images` | No | `images`: native service images; `images-all`: upstream multi-architecture build; `images-arm64`: ARM-only services and ARM boot artifacts on an ARM build host |
+| `target` | string | `images` | No | `images`: native service images; `images-all`: multi-architecture services and hardware artifacts; `images-arm64`: ARM services on an ARM build host. With DPF disabled, the latter two also build physical BlueField BFB/ARM boot artifacts; DPF preparation supplies the modeled firmware instead. |
 | `builder_name` | string | `dante-nico` | No | Dedicated Docker Buildx builder. Its cache is owned by this NICo deployment and can be removed safely during destroy |
 | `registry_insecure` | boolean | `true` | No | Configure the dedicated builder to reach the local registry over insecure HTTP |
 | `include_machine_a_tron` | boolean | `true` | No | Build and publish `<registry>/machine-a-tron:<tag>` for the detected target architecture after the upstream target |
@@ -101,14 +101,16 @@ Before building, DANTE runs `uname -m` on the SSH target. It normalizes
 `x86_64` to `amd64` and `aarch64` to `arm64`, then asks the upstream build to
 produce only that architecture for the service-only `images` target.
 Unsupported target architectures fail before the container build starts. The
-complete `images-all` hardware-artifact target retains its upstream
-multi-architecture scope because those artifacts may execute on machines that
-differ from the SSH build target.
+`images-all` target retains multi-architecture service builds, machine
+validation, and x86 host PXE artifacts. With DPF disabled it also builds
+physical BlueField BFB artifacts.
 
-The `images` target does not expose an architecture override: it always builds
-only the remote host's native architecture.
+The upstream `images` invocation uses the remote host's native architecture
+and does not expose an architecture override. Additional DPF service images
+always target ARM64.
 
-Use `images-arm64` for the native ARM Scout workflow. It runs upstream
+With DPF disabled, use `images-arm64` for the native ARM Scout workflow. It runs
+upstream
 `make images images-bfb NICO_ARCHES=arm64 DPU_ARCHES=arm64` and publishes
 the ARM64 service images plus `boot-artifacts-aarch64` with an ARM64 container
 platform. It does not build x86 boot artifacts or the machine-validation runner
@@ -116,6 +118,12 @@ platform. It does not build x86 boot artifacts or the machine-validation runner
 The selected infra-controller revision must support the `NICO_ARCHES` and
 `DPU_ARCHES` selectors; older checkouts are rejected before building.
 Dry-run records the intended ARM64 architecture without contacting the host.
+
+With `dpf.enabled: true`, `images-arm64` runs `make images` with the ARM64
+architecture selectors and then builds the five DPF service images and four
+charts. It omits `images-bfb` and `boot-artifacts-aarch64`;
+`prepare-nico-dpf` builds the modeled DPU firmware and boot media using the
+compiled Scout binary.
 
 Use `images-all` only when the upstream multi-architecture hardware-artifact
 scope is required; it is not an ARM-only target.

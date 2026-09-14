@@ -7,15 +7,10 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
-The `nico_vm` package is the internal, dry-run-aware client used for NICo VM
-runtime installation, uninstallation, and the non-DPF VM lifecycle.
-Task code delegates those host operations to this client;
+The `nico_vm` package is the internal, dry-run-aware client used by the four
+NICo managed-host VM tasks. Task code delegates host mutation to this client;
 the client sends bounded scripts and source archives through DANTE's SSH
 client. No task invokes a third-party CLI directly.
-
-DPF-enabled [deployment](../Tasks/deploy-nico-vms.md) and
-[cleanup](../Tasks/destroy-nico-vms.md) run their task-owned scripts through
-the existing SSH client. VM runtime installation and uninstallation remain shared.
 
 The client owns lifecycle operations plus one-shot Machine-flow phases:
 

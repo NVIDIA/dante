@@ -7,8 +7,8 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
-`exercise-nico-machine-flow` fully onboards only the managed-host groups that
-`deploy-nico-vms` did not directly inject. For `machines: M` and
+With DPF disabled, `exercise-nico-machine-flow` fully onboards only the
+managed-host groups that `deploy-nico-vms` did not directly inject. For `machines: M` and
 `force_inject: N`, this task owns groups `N+1..M` and proves a safe asynchronous
 Machine lifecycle. The task:
 
@@ -80,10 +80,10 @@ errors and invalid node-local routing fail immediately.
 
 NICo API polling is owned by this task; its API clients perform single
 observations or mutations. The task runs DPF's bounded readiness waits and
-verification scripts through the existing SSH client. The task requires one outer execution and one
-outer retry (`max_retries: 1`, `min_successes: 1`, and `num_executions` no
-greater than `1`) so an accepted mutation cannot be submitted again by the
-workflow engine. Transient GET failures are retried only by the bounded polling
+verification scripts through the existing SSH client. The task requires one
+attempt by the workflow engine (`max_retries: 1`, `min_successes: 1`, and
+`num_executions` no greater than `1`) so the engine cannot repeat an accepted
+mutation. Transient GET failures are retried only by the bounded polling
 loops; POST and PATCH failures are terminal.
 
 Core Expected Machine link reads also retry gRPC `Unavailable` and
@@ -172,11 +172,13 @@ readiness. A failed check fails machine flow and leaves the target for inspectio
 Registration-only runs omit this DPF verification result. Dry-run records the
 SSH commands and the planned result without observing remote readiness.
 
-The result is secret-free. It records the Site, Expected Machine ownership and
+Results are secret-free and include evidence only for the stages performed.
+They record the Site, Expected Machine ownership and
 `reconciliation_action` (`created`, `unchanged`, `patched`, or
-`conflict-recovered`), Core Machine candidate IDs, confirmed associations, DPU
-machine IDs, ordered polling transitions, every API/VM assertion, concrete
-before/after host boot IDs, and the asynchronous validation terminal state.
+`conflict-recovered`), Core Machine candidate IDs, ordered polling transitions,
+and API/VM assertions. Full non-DPF runs additionally record confirmed REST
+associations, DPU machine IDs, before/after host boot IDs, and the terminal
+state of on-demand validation when enabled.
 
 DPF settings must use this task’s `dpf` mapping. This replaces the flat
 `dpf_*` options; update existing configurations to the nested format.

@@ -49,11 +49,6 @@ DPF address changes. This prevents the certificate watcher from repeatedly
 restarting the cluster. Cleanup removes only the certificate lock owned by this
 runtime; an existing administrator lock is preserved. Update the cluster's API
 certificate explicitly if its permanent address changes while this lab runs.
-Before starting VMs, initial attachment uses guarded flavor
-initialization: it requires no enrolled hardware, stops NICo, releases only
-NICo-owned future deployment references, and restores NICo after replacing the
-immutable virtual hardware flavor. Machine flow later observes provisioning
-without changing that flavor or the deployed service configuration.
 
 DPU first boot requests NICo's DPU cloud-init endpoint, falling back to the legacy
 endpoint only on HTTP 404. Both paths require one unambiguous Machine-interface
@@ -103,7 +98,7 @@ the example defaults to `images-arm64` for ARM64 hosts.
 
 ## Results and repeat runs
 
-The result records the workspace, asset SHA-256, source and stack paths,
+The result records the workspace, asset directory and SHA-256, stack path,
 PXE image, `dpu_interface: nico-vm-oob`, and `dpu_cluster_vip: 192.168.50.232`.
 PXE images share the configured base image repository and use
 `<image_tag>-dpf-pxe-static` and `<image_tag>-dpf-pxe` tags.
