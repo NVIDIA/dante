@@ -19,6 +19,7 @@ from unittest import mock
 import yaml
 
 SNAPSHOT = Path(sys.argv.pop(1))
+TASKS = Path(sys.argv.pop(1)).resolve()
 
 
 def module(name):
@@ -277,7 +278,7 @@ else: sys.exit(99)
                     path.write_text("#!/bin/sh\nexit 0\n");path.chmod(0o755)
                 (adapter/"wait-bfb.sh").write_text(f'exit {outcome}\n')
                 (example/"verify.sh").write_text(f'#!/bin/sh\ntouch "{runtime}/verified"\n');(example/"verify.sh").chmod(0o755)
-                result=subprocess.run(["bash",str(SNAPSHOT/"dante/driver.sh"),"deploy",str(working)],capture_output=True,text=True,timeout=10)
+                result=subprocess.run(["bash",str(TASKS/"deploy_nico_vms/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working)},capture_output=True,text=True,timeout=10)
                 self.assertEqual(result.returncode,outcome,result.stderr)
                 self.assertEqual((runtime/"deployed").exists(),outcome==0)
                 self.assertEqual((runtime/"verified").exists(),outcome==0)
@@ -299,7 +300,7 @@ else: sys.exit(99)
                 for name in ["verify-dpf.sh","verify.sh"]:
                     path=example/name
                     path.write_text(f'#!/bin/sh\ntouch "{runtime}/{name}.called"\n');path.chmod(0o755)
-                result=subprocess.run(["bash",str(SNAPSHOT/"dante/driver.sh"),"wait",str(working)],capture_output=True,text=True,timeout=10)
+                result=subprocess.run(["bash",str(TASKS/"exercise_nico_machine_flow/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working)},capture_output=True,text=True,timeout=10)
                 self.assertEqual(result.returncode,outcome,result.stderr)
                 self.assertEqual((runtime/"provisioned").exists(),outcome==0)
                 for name in ["verify-dpf.sh","verify.sh"]:self.assertEqual((runtime/(name+".called")).exists(),outcome==0)
@@ -570,7 +571,7 @@ elif tool=='vm':
                 self.assertEqual((self.runtime/"networks-removed").exists(), not fails)
                 self.assertEqual((self.runtime/"destroyed").exists(), not fails)
 
-    def test_destroy_driver_uses_current_code_with_legacy_ownership(self):
+    def test_destroy_task_uses_current_code_with_legacy_ownership(self):
         working = self.runtime/"vm"
         runtime = working/"dpf/runtime"
         legacy = runtime/"source/dante"
@@ -578,11 +579,10 @@ elif tool=='vm':
         (runtime/".dante-owned").write_text(str(runtime) + "\n")
         (runtime/"environment").write_text("export DANTE_DPF_SOURCE=" + str(runtime/"source") + "\n")
         (legacy/"destroy.sh").write_text("exit 99\n")
-        current = self.runtime/"current"
-        current.mkdir()
-        shutil.copyfile(SNAPSHOT/"dante/driver.sh", current/"driver.sh")
+        current = self.runtime/"current/dante"
+        current.mkdir(parents=True)
         (current/"destroy.sh").write_text('test -f "$DANTE_DPF_RUNTIME/.dante-owned"\ntest "$DANTE_DPF_SOURCE" = "$DANTE_DPF_RUNTIME/source"\nprintf "current cleanup, retained ownership\\n"\n')
-        result = subprocess.run(["bash",str(current/"driver.sh"),"destroy",str(working)],capture_output=True,text=True)
+        result = subprocess.run(["bash",str(TASKS/"destroy_nico_vms/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working),"DANTE_DPF_ASSET_DIRECTORY":str(current.parent)},capture_output=True,text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "current cleanup, retained ownership\n")
         self.assertEqual((legacy/"destroy.sh").read_text(), "exit 99\n")
@@ -660,13 +660,13 @@ exec bash "$@"
 '''
         (self.runtime/".dante-owned").write_text(str(self.runtime)+"\n")
         (self.runtime/"destroyed").touch()
-        reset = subprocess.run(["bash", "-c", script, "bash", str(snapshot/"dante/driver.sh"), "prepare",
-            self.config["working_directory"], str(snapshot)], text=True, capture_output=True,
+        reset = subprocess.run(["bash", "-c", script, "bash", str(TASKS/"prepare_nico_dpf/scripts/dpf.sh")], text=True, capture_output=True,
             env={**os.environ, "DPF_TEST_RUNTIME":str(self.runtime),
-                 "DANTE_DPF_CONFIG":json.dumps(self.config)})
+                 "DANTE_DPF_CONFIG":json.dumps(self.config),
+                 "DANTE_DPF_WORKING_DIRECTORY":self.config["working_directory"],"DANTE_DPF_ASSET_DIRECTORY":str(snapshot)})
         self.assertEqual(reset.returncode, 73, reset.stdout + reset.stderr)
 
-    def test_cache_survives_driver_reset_without_retaining_deployment_state(self):
+    def test_cache_survives_task_reset_without_retaining_deployment_state(self):
         self.cache_workspace()
         configure = module("configure")
         configure.prepare(self.runtime, SNAPSHOT, self.config)

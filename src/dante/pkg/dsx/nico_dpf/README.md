@@ -24,9 +24,10 @@ python3 src/dante/scripts/import_nico_dpf.py /path/to/vmctl --check
 Keep DANTE runtime adapters outside `assets/reference`. The importer replaces
 only snapshot files and removes obsolete files listed in the previous manifest.
 
-The client implements preparation, deployment, DPF readiness observation, verification,
-and cleanup against DANTE's existing single-node MicroK8s control plane. Its
-derived manifest removes the reference's control-plane VM and retains 13 VMs.
+This package supplies the reference archive, host adaptation scripts, and pure
+path/staging helpers. The lifecycle tasks execute their own embedded scripts
+through the existing SSH client. Preparation derives a manifest that removes
+the reference's control-plane VM and retains 13 VMs.
 The unmodified guest provisioning script is never run on the existing host;
 the adapter builds only the modeled hardware and configures host attachment.
 
@@ -35,6 +36,12 @@ Use `prepare-nico-dpf` before deploying DPF prerequisites and Core,
 `exercise-nico-machine-flow` with `dpf.enabled: true` and `register_only: false`
 for Expected Machine enrollment and readiness verification. Remove DPF
 prerequisites before DPF VM cleanup.
+
+The task scripts are in each task's `scripts/dpf.sh`: preparation validates and
+stages inputs, VM deployment activates the lab and finishes setup, machine flow
+observes provisioning after Expected Machine enrollment, and VM destruction
+uses current cleanup scripts with the saved ownership records. SSH provides
+streamed task logs and dry-run recording for those operations.
 The workflow example is `docs/examples/dsx/dante-nico-dpf.yaml` at repository root.
 All DPF task flags default to disabled. A current explicit vmctl runtime override
 is required; DANTE's older bundled runtime lacks the reference's media support.

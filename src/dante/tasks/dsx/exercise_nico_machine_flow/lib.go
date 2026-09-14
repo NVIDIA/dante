@@ -12,7 +12,6 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_dpf"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -45,10 +44,6 @@ type machineFlowVM interface {
 	RearmHosts(nico_vm.RearmHostsRequest) error
 	ObserveDPUAgent(string, int) (nico_vm.DPUAgentObservation, error)
 	ObserveHostBoot(string, int, string) (nico_vm.HostBootObservation, error)
-}
-
-type machineFlowDPF interface {
-	Phase(string, string) error
 }
 
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
@@ -124,7 +119,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	vmClient := nico_vm.NewClient(sshClient)
 	result, err = t.runMachineFlow(
-		context.Background(), result, session, vmClient, nico_dpf.NewClient(sshClient), resolved.topology,
+		context.Background(), result, session, vmClient, func(workingDirectory string) error {
+			return observeDPF(sshClient, workingDirectory)
+		}, resolved.topology,
 		func(ctx context.Context) error { return enableSiteExplorerMachineCreation(ctx, remoteNICo) },
 		func(ctx context.Context, result *types.Result) error {
 			return t.pollExpectedMachineCoreLinksWithClient(ctx, time.Duration(normalizedConfig(t.conf).PollIntervalSeconds)*time.Second, result, remoteNICo)
@@ -195,7 +192,7 @@ func (t Task) runMachineFlow(
 	result *types.Result,
 	api machineFlowSession,
 	vm machineFlowVM,
-	dpf machineFlowDPF,
+	observeDPF func(string) error,
 	topology []nico_vm.ManagedHostTopology,
 	enableMachineCreation func(context.Context) error,
 	waitForCoreLinks func(context.Context, *types.Result) error,
@@ -259,25 +256,7 @@ func (t Task) runMachineFlow(
 		return result, nil
 	}
 	if conf.DPF.Enabled != nil && *conf.DPF.Enabled {
-		result.DPF = &types.DPFResult{}
-		if dpf == nil {
-			return result, errors.New("observe DPF provisioning: client is required")
-		}
-		// Expected Machine registration starts NICo/DPF reconciliation. The VM
-		// deployment already configured the lab; this phase only waits and checks.
-		err := dpf.Phase(result.WorkingDirectory, "wait")
-		operation := localOperation("observe-dpf-provisioning", "DPF", "dpf://"+result.WorkingDirectory, "OperationalReady")
-		if err != nil {
-			operation.Passed = false
-			operation.Message = err.Error()
-			result.Operations = append(result.Operations, operation)
-			return result, fmt.Errorf("observe DPF provisioning: %w", err)
-		}
-		result.Operations = append(result.Operations, operation)
-		result.DPF.ReadyDPUs = len(topology)
-		result.DPF.Verified = true
-		result.Passed = true
-		return result, nil
+		return runDPFObservation(result, len(topology), observeDPF)
 	}
 	if setBootOverrides == nil {
 		return result, errors.New("set NICo DPU boot overrides: callback is required")

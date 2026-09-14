@@ -5,6 +5,7 @@ package prepare_nico_dpf
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nvidia/dante/src/dante/pkg/config"
@@ -38,6 +39,10 @@ func TestDPFLifecycleDryRun(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", task.GetName(), err)
 		}
+	}
+	prepared := results.PrepareNicoDpf
+	if prepared.DPUInterface != "nico-vm-oob" || prepared.DPUClusterVIP != "192.168.50.232" || len(prepared.AssetSHA256) != 64 || !strings.HasSuffix(prepared.StackPath, "/examples/nico-local-dpf/vm.yaml") {
+		t.Fatalf("unexpected preparation result: %#v", prepared)
 	}
 	if results.DeployNicoVms.VMCount != 13 || results.DeployNicoVms.MachineCount != 3 || !results.DeployNicoVms.DPFEnabled {
 		t.Fatalf("incorrect topology: %#v", results.DeployNicoVms)

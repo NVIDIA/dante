@@ -73,8 +73,8 @@ Core through `prepare-nico-lab-config.dpf.enabled: true` and install the DPF
 stack before VM deployment.
 
 NICo API polling is owned by this task; its API clients perform single
-observations or mutations. DPF readiness uses the internal DPF client's bounded
-reference waits and verification scripts. The task requires one outer execution and one
+observations or mutations. The task runs DPF's bounded reference waits and
+verification scripts through the existing SSH client. The task requires one outer execution and one
 outer retry (`max_retries: 1`, `min_successes: 1`, and `num_executions` no
 greater than `1`) so an accepted mutation cannot be submitted again by the
 workflow engine. Transient GET failures are retried only by the bounded polling
@@ -164,7 +164,7 @@ OperationalReady DPUs, healthy tenant nodes, stable OVS rollout, service images,
 external FMDS connectivity, modeled firmware installation, and VM/network
 readiness. A failed check fails machine flow and leaves the target for inspection.
 Registration-only runs omit this DPF verification result. Dry-run records the
-planned result through the client without observing remote readiness.
+SSH commands and the planned result without observing remote readiness.
 
 The result is secret-free. It records the Site, Expected Machine ownership and
 `reconciliation_action` (`created`, `unchanged`, `patched`, or

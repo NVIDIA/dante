@@ -18,7 +18,8 @@ import (
 //go:embed assets/adapter/*
 var adapterAssets embed.FS
 
-func runtimeArchive() ([]byte, string, error) {
+// RuntimeArchive packages the imported example and its host adaptation scripts.
+func RuntimeArchive() ([]byte, string, error) {
 	reference, _, err := referenceArchive()
 	if err != nil {
 		return nil, "", err
