@@ -74,8 +74,8 @@ def dpf_workflow_sources(examples: Path, host_arch: str, vm_binary_path: str) ->
         raise ValueError("DPF template must reuse existing MicroK8s")
     if "    register_only: false\n" not in definitions["exercise-nico-machine-flow"]:
         raise ValueError("DPF machine flow must wait for provisioning after registration")
-    if "    machines: 3\n    force_inject: 0\n" not in definitions["deploy-nico-vms"]:
-        raise ValueError("DPF requires three managed hosts without direct injection")
+    if "    machines: 3\n" not in definitions["deploy-nico-vms"]:
+        raise ValueError("DPF requires three managed hosts")
     if "NICO_SKIP_DPF" in definitions["deploy-nico-prerequisites"]:
         raise ValueError("DPF prerequisites must not opt out of DPF")
     if any(task in deploy + destroy for task in (

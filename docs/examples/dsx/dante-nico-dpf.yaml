@@ -230,7 +230,6 @@ tasks:
     kubeconfig_path: /home/username1/.kube/config
     kubectl_path: /snap/microk8s/current/kubectl
     machines: 3
-    force_inject: 0
     dpf:
       enabled: true
   exercise-nico-machine-flow:

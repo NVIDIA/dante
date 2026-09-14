@@ -25,7 +25,7 @@ type Config struct {
 }
 
 type DPFConfig struct {
-	Enabled *bool `yaml:"enabled" default:"false" helptext:"Deploy the prepared three-host DPF topology against existing MicroK8s; requires prepare-nico-dpf and force_inject=0"`
+	Enabled *bool `yaml:"enabled" default:"false" helptext:"Deploy the prepared three-host DPF topology against existing MicroK8s; requires prepare-nico-dpf"`
 }
 
 type Result struct {
