@@ -40,6 +40,8 @@ export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.c
 SECRETS_DIR="${DANTE_EVENT_BUS_KEYCLOAK_SECRETS_DIR}"
 KC="microk8s kubectl"
 FAILURES=0
+KC_IP=$($KC -n nico-rest get service keycloak -o jsonpath='{.spec.clusterIP}')
+KC_BASE="http://${KC_IP}:8082"
 
 check() {
   local desc="$1"; shift
@@ -89,7 +91,7 @@ check "CSC sees leaf connections from DH" bash -c "
 echo "== OAuth2 (Keycloak) auth + pub/sub round trip =="
 check "launchlayer client-credentials token authenticates and round-trips a message" bash -c "
   SECRET=\$(cat ${SECRETS_DIR}/launchlayer.secret)
-  TOKEN=\$(curl -sf -X POST 'http://10.152.183.44:8082/realms/event-bus/protocol/openid-connect/token' \
+  TOKEN=\$(curl -sf -X POST '${KC_BASE}/realms/event-bus/protocol/openid-connect/token' \
     -d grant_type=client_credentials -d client_id=launchlayer -d client_secret=\"\$SECRET\" \
     | sed -n 's/.*\"access_token\":\"\([^\"]*\).*/\1/p')
   [ -n \"\$TOKEN\" ] || exit 1

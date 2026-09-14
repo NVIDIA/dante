@@ -25,6 +25,9 @@ var certificatesCSCManifest string
 //go:embed assets/manifests/certificates-dh.yaml
 var certificatesDHManifest string
 
+//go:embed assets/manifests/vault-auth.yaml
+var vaultAuthManifest string
+
 //go:embed assets/values/envoy-gateway.yaml
 var envoyGatewayValues string
 

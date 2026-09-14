@@ -1,0 +1,69 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# The upstream event-bus chart's vault.yaml hardcodes
+# vaultAuthRef: vault-secrets-operator-system/vault-dgxc-dsx-auth for every
+# VaultStaticSecret it creates, but nothing in this package ever created that
+# VaultAuth CR -- only tasks/launch-layer did (its own 02-vault-auth.yaml),
+# so deploy-dsx-exchange silently depended on deploy-launch-layer having
+# already run first, contradicting this package's own README ("run
+# deploy-dsx-exchange before deploy-launch-layer"). This is the same
+# VaultAuth definition, scoped to only the namespaces this package itself
+# creates (event-bus-{csc,dh}) plus nico-system (the NICo<->event-bus
+# integration credential also uses this VaultAuth). BootstrapVault's own
+# Kubernetes auth role already bounds the launch-layer namespaces too
+# (vault-secrets-operator-system,event-bus-csc,event-bus-dh,nico-system,
+# launchlayer-dh,cnpg-shared,launchlayer-csc); tasks/launch-layer's own
+# 02-vault-auth.yaml still creates the matching ServiceAccounts for its own
+# namespaces when it runs, applying the same VaultAuth CR again there is a
+# no-op given identical spec.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-dgxc-dsx-auth
+  namespace: vault-secrets-operator-system
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultAuth
+metadata:
+  name: vault-dgxc-dsx-auth
+  namespace: vault-secrets-operator-system
+spec:
+  vaultConnectionRef: default
+  method: kubernetes
+  mount: kubernetes
+  kubernetes:
+    role: vault-dgxc-dsx-auth
+    serviceAccount: vault-dgxc-dsx-auth
+  allowedNamespaces:
+    - event-bus-csc
+    - event-bus-dh
+    - nico-system
+    - launchlayer-dh
+    - cnpg-shared
+    - launchlayer-csc
+---
+# VSO validates the ServiceAccount named in kubernetes.serviceAccount
+# *within the consuming resource's own namespace*, not the VaultAuth's
+# namespace -- cross-namespace allowedNamespaces only permits referencing
+# the VaultAuth definition, it doesn't relocate the identity check. Each
+# consuming namespace needs its own local copy of this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-dgxc-dsx-auth
+  namespace: event-bus-csc
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-dgxc-dsx-auth
+  namespace: event-bus-dh
+---
+# nico-system: consumes this same VaultAuth for the NICo<->event-bus
+# integration credential.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-dgxc-dsx-auth
+  namespace: nico-system
