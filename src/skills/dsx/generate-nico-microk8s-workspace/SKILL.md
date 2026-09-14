@@ -503,8 +503,10 @@ Derive the task definitions and ordering from `dante-nico-dpf.yaml`, with
 `checkout-nico-source` from the normal deploy template prepended for the
 generator's repository/revision inputs. Keep DPF switches under each task's
 `dpf.enabled`. Prepare DPF after MicroK8s, NICo configuration, and VM runtime
-installation, before prerequisites and Core deployment. Enroll Expected Machines
-after VM deployment, then run `provision-nico-dpf`.
+installation, before prerequisites and Core deployment. VM deployment finishes
+DPF lab configuration and waits for the selected BFB. Then run
+`exercise-nico-machine-flow` with `register_only: false` to enroll Expected
+Machines and observe controller-driven DPF provisioning and verification.
 
 The example requires `--machines 3`, `--force-inject 0` (selected automatically
 with DPF), and the VM lifecycle. Reject other counts, direct injection, and

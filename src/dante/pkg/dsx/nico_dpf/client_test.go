@@ -44,7 +44,7 @@ func TestClientDryRun(t *testing.T) {
 			t.Fatalf("custom base repository was not retained: result=%#v err=%v", result, err)
 		}
 	}
-	for _, phase := range []string{"deploy", "provision", "verify", "destroy"} {
+	for _, phase := range []string{"deploy", "wait", "verify", "destroy"} {
 		if err := client.Phase(result.WorkingDirectory, phase); err != nil {
 			t.Fatal(err)
 		}

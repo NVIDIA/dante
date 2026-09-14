@@ -59,7 +59,7 @@ def dpf_workflow_sources(examples: Path, host_arch: str, vm_binary_path: str) ->
         ("deploy-nico-prerequisites", "deploy-nico-core"),
         ("deploy-nico-core", "deploy-nico-vms"),
         ("deploy-nico-vms", "exercise-nico-machine-flow"),
-        ("exercise-nico-machine-flow", "provision-nico-dpf"),
+        ("exercise-nico-machine-flow", "diagnose-nico"),
     ):
         ordered(deploy, before, after)
     ordered(destroy, "deregister-nico-machines", "destroy-nico-core")
@@ -67,13 +67,13 @@ def dpf_workflow_sources(examples: Path, host_arch: str, vm_binary_path: str) ->
     ordered(destroy, "destroy-nico-prerequisites", "destroy-nico-vms")
     for task in ("build-nico-images", "prepare-nico-lab-config", "prepare-nico-dpf",
                  "deploy-nico-prerequisites", "deploy-nico-vms", "exercise-nico-machine-flow",
-                 "provision-nico-dpf", "destroy-nico-vms"):
+                 "destroy-nico-vms"):
         if "    dpf:\n      enabled: true\n" not in definitions[task]:
             raise ValueError(f"DPF template must enable {task}.dpf.enabled")
     if "    install_if_missing: false\n" not in definitions["deploy-nico-microk8s"]:
         raise ValueError("DPF template must reuse existing MicroK8s")
-    if "    register_only: true\n" not in definitions["exercise-nico-machine-flow"]:
-        raise ValueError("DPF enrollment must stop at Expected Machine registration")
+    if "    register_only: false\n" not in definitions["exercise-nico-machine-flow"]:
+        raise ValueError("DPF machine flow must wait for provisioning after registration")
     if "    machines: 3\n    force_inject: 0\n" not in definitions["deploy-nico-vms"]:
         raise ValueError("DPF requires three managed hosts without direct injection")
     if "NICO_SKIP_DPF" in definitions["deploy-nico-prerequisites"]:

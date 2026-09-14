@@ -30,7 +30,7 @@ func TestCoreLinkRecoveryDoesNotReplayMachineMutations(t *testing.T) {
 	enableCalls, observations := 0, 0
 	result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{
 		workingDirectory: "/vm", topology: topology,
-	}), api, vm, topology, func(context.Context) error {
+	}), api, vm, nil, topology, func(context.Context) error {
 		enableCalls++
 		return nil
 	}, func(ctx context.Context, result *types.Result) error {

@@ -166,8 +166,7 @@ func TestNicoDPFExampleUsesExistingMicrok8s(t *testing.T) {
 	assert.Assert(t, *conf.Tasks.DeployNicoPrerequisites.DPF.Enabled)
 	assert.Assert(t, *conf.Tasks.DeployNicoVms.DPF.Enabled)
 	assert.Assert(t, *conf.Tasks.ExerciseNicoMachineFlow.DPF.Enabled)
-	assert.Assert(t, *conf.Tasks.ExerciseNicoMachineFlow.RegisterOnly)
-	assert.Assert(t, *conf.Tasks.ProvisionNicoDpf.DPF.Enabled)
+	assert.Assert(t, !*conf.Tasks.ExerciseNicoMachineFlow.RegisterOnly)
 	assert.Assert(t, *conf.Tasks.DestroyNicoVms.DPF.Enabled)
 	assert.Equal(t, conf.Tasks.DeployNicoVms.ForceInject, 0)
 	assert.Assert(t, conf.Tasks.InstallNicoVmPrereqs.RemoteVMBinaryPath != "")
@@ -178,7 +177,7 @@ func TestNicoDPFExampleUsesExistingMicrok8s(t *testing.T) {
 	for _, task := range conf.Workflows["destroy-nico-dpf"] {
 		destroy = append(destroy, task.Name)
 	}
-	for _, pair := range [][2]string{{"prepare-nico-dpf", "deploy-nico-prerequisites"}, {"deploy-nico-prerequisites", "deploy-nico-core"}, {"deploy-nico-vms", "exercise-nico-machine-flow"}, {"exercise-nico-machine-flow", "provision-nico-dpf"}} {
+	for _, pair := range [][2]string{{"prepare-nico-dpf", "deploy-nico-prerequisites"}, {"deploy-nico-prerequisites", "deploy-nico-core"}, {"deploy-nico-vms", "exercise-nico-machine-flow"}, {"exercise-nico-machine-flow", "diagnose-nico"}} {
 		assert.Assert(t, slices.Index(deploy, pair[0]) >= 0 && slices.Index(deploy, pair[0]) < slices.Index(deploy, pair[1]), "%s must precede %s", pair[0], pair[1])
 	}
 	assert.Assert(t, slices.Index(destroy, "destroy-nico-prerequisites") < slices.Index(destroy, "destroy-nico-vms"))

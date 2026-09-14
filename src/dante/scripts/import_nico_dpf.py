@@ -21,6 +21,8 @@ ROOTS = (
     "scripts/require-library-kvm.sh", "go.mod", "go.sum", "LICENSE",
 )
 EXCLUDED = {"output", "node_modules", ".git", "diagrams", "hbn-fidelity", "cni-attachment"}
+# DANTE supplies NICo images through build-nico-images; these vmctl recipes are unused.
+EXCLUDED_TREES = ("library/nico/images", "library/nico/images-arm64")
 IMPORT = re.compile(rb'"github.com/nvidia-dev/vmctl/([^"\s]+)"')
 
 
@@ -31,6 +33,8 @@ def source_files(root, relative):
     for item in sorted(candidate.rglob("*") if candidate.is_dir() else [candidate]):
         name = item.relative_to(root)
         if any(part in EXCLUDED for part in name.parts) or not item.is_file():
+            continue
+        if any(name.is_relative_to(tree) for tree in EXCLUDED_TREES):
             continue
         if item.suffix in {".png", ".svg", ".qcow2", ".vmi", ".fd", ".pyc"}:
             continue

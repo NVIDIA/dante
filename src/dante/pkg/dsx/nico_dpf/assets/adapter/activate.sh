@@ -97,8 +97,6 @@ bash "$example/src/dpu-hardware-chart/tools/configure.sh" "$NICO_DPF_HELM_REPOSI
 # it requires no enrolled hardware, stops NICo, releases only NICo-owned future
 # deployment references, replaces the flavor, and lets NICo recreate its owners.
 "$lab/configure-static-dpf.sh" --image-build
-kube patch dpuservice/flannel -n dpf-operator-system --type=merge \
-  -p '{"spec":{"helmChart":{"values":{"flannel":{"flannel":{"args":["--ip-masq","--kube-subnet-mgr","--iface=oob_net0"]}}}}}}'
 "$lab/attach-nico.sh"
 "$lab/publish-site-root.sh" --pxe-only
 "$lab/seed-credentials.sh"

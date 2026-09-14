@@ -12,6 +12,7 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_dpf"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -20,7 +21,7 @@ import (
 
 const (
 	TaskName    = "exercise-nico-machine-flow"
-	Description = "Fully onboards the VM groups not directly injected by deploy-nico-vms, then exercises live Machine power and asynchronous validation with task-owned polling"
+	Description = "Onboards managed VMs through Expected Machines, observes DPF provisioning when enabled, or exercises the NICo PXE and Machine lifecycle"
 )
 
 type Task struct {
@@ -46,6 +47,10 @@ type machineFlowVM interface {
 	ObserveHostBoot(string, int, string) (nico_vm.HostBootObservation, error)
 }
 
+type machineFlowDPF interface {
+	Phase(string, string) error
+}
+
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	control := c.GetTaskControlConfig(TaskName)
 	if control.MaxRetries != 1 || control.MinSuccesses != 1 || control.NumExecutions < 0 || control.NumExecutions > 1 {
@@ -61,11 +66,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice(TaskName + " skipped")
 		return r, nil
 	}
-	if t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled && (t.conf.RegisterOnly == nil || !*t.conf.RegisterOnly) {
-		return r, fmt.Errorf("%s dpf.enabled requires register_only: run provision-nico-dpf after enrollment", TaskName)
-	}
 	if r.DeployNicoVms != nil && r.DeployNicoVms.DPFEnabled && (t.conf.DPF.Enabled == nil || !*t.conf.DPF.Enabled) {
 		return r, fmt.Errorf("DPF-mode VMs require DPF Expected Machine enrollment")
+	}
+	if r.DeployNicoVms != nil && !r.DeployNicoVms.DPFEnabled && t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled {
+		return r, fmt.Errorf("DPF machine flow requires DPF-mode VMs")
 	}
 	resolved, err := t.resolveInputs(r)
 	if err != nil {
@@ -119,7 +124,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	vmClient := nico_vm.NewClient(sshClient)
 	result, err = t.runMachineFlow(
-		context.Background(), result, session, vmClient, resolved.topology,
+		context.Background(), result, session, vmClient, nico_dpf.NewClient(sshClient), resolved.topology,
 		func(ctx context.Context) error { return enableSiteExplorerMachineCreation(ctx, remoteNICo) },
 		func(ctx context.Context, result *types.Result) error {
 			return t.pollExpectedMachineCoreLinksWithClient(ctx, time.Duration(normalizedConfig(t.conf).PollIntervalSeconds)*time.Second, result, remoteNICo)
@@ -190,6 +195,7 @@ func (t Task) runMachineFlow(
 	result *types.Result,
 	api machineFlowSession,
 	vm machineFlowVM,
+	dpf machineFlowDPF,
 	topology []nico_vm.ManagedHostTopology,
 	enableMachineCreation func(context.Context) error,
 	waitForCoreLinks func(context.Context, *types.Result) error,
@@ -249,6 +255,27 @@ func (t Task) runMachineFlow(
 		"observe-core-expected-machine-links", "gRPC", "forge.Forge/GetAllExpectedMachinesLinked", "All Expected Machines linked in Core",
 	))
 	if conf.RegisterOnly != nil && *conf.RegisterOnly {
+		result.Passed = true
+		return result, nil
+	}
+	if conf.DPF.Enabled != nil && *conf.DPF.Enabled {
+		result.DPF = &types.DPFResult{}
+		if dpf == nil {
+			return result, errors.New("observe DPF provisioning: client is required")
+		}
+		// Expected Machine registration starts NICo/DPF reconciliation. The VM
+		// deployment already configured the lab; this phase only waits and checks.
+		err := dpf.Phase(result.WorkingDirectory, "wait")
+		operation := localOperation("observe-dpf-provisioning", "DPF", "dpf://"+result.WorkingDirectory, "OperationalReady")
+		if err != nil {
+			operation.Passed = false
+			operation.Message = err.Error()
+			result.Operations = append(result.Operations, operation)
+			return result, fmt.Errorf("observe DPF provisioning: %w", err)
+		}
+		result.Operations = append(result.Operations, operation)
+		result.DPF.ReadyDPUs = len(topology)
+		result.DPF.Verified = true
 		result.Passed = true
 		return result, nil
 	}

@@ -53,8 +53,8 @@ certificate explicitly if its permanent address changes while this lab runs.
 Before starting VMs, initial attachment uses the reference's guarded flavor
 initialization: it requires no enrolled hardware, stops NICo, releases only
 NICo-owned future deployment references, and restores NICo after replacing the
-immutable virtual hardware flavor. Later provisioning retains the reference's
-refusal to replace an in-use flavor.
+immutable virtual hardware flavor. Machine flow later observes provisioning
+without changing that flavor or the deployed service configuration.
 
 ## Parameters
 

@@ -65,13 +65,13 @@ class DPFWorkspaceTest(unittest.TestCase):
                         self.assertFalse(tasks["deploy-nico-microk8s"]["install_if_missing"])
                         self.assertEqual(tasks["deploy-nico-vms"]["force_inject"], 0)
                         self.assertEqual(tasks["deploy-nico-vms"]["machines"], 3)
-                        self.assertTrue(tasks["exercise-nico-machine-flow"]["register_only"])
+                        self.assertFalse(tasks["exercise-nico-machine-flow"]["register_only"])
                         self.assertNotIn("NICO_SKIP_DPF", tasks["deploy-nico-prerequisites"]["environment"])
                         self.assertEqual(tasks["prepare-nico-dpf"]["dpf"]["registry"], "nico-test.invalid:5000/nico")
                         self.assertEqual(tasks["prepare-nico-dpf"]["working_directory"], "/home/tester/nico/vm")
                         for before, after in (("prepare-nico-dpf", "deploy-nico-prerequisites"),
                                               ("deploy-nico-prerequisites", "deploy-nico-core"),
-                                              ("exercise-nico-machine-flow", "provision-nico-dpf")):
+                                              ("exercise-nico-machine-flow", "diagnose-nico")):
                             self.assertLess(sequence.index(before), sequence.index(after))
                     if "destroy-nico-vms" in tasks:
                         self.assertLess(sequence.index("destroy-nico-prerequisites"), sequence.index("destroy-nico-vms"))

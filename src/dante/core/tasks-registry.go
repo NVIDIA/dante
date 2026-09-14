@@ -82,7 +82,6 @@ import (
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
 	prepare_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_dpf"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config"
-	provision_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/provision_nico_dpf"
 	uninstall_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/uninstall_nico_vm_prereqs"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico"
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host"
@@ -269,7 +268,7 @@ var (
 		"destroy-nico-vms": destroy_nico_vms.InitTask,
 		// diagnose_nico.InitTask located at tasks/dsx/diagnose_nico/lib.go:24:1,
 		"diagnose-nico": diagnose_nico.InitTask,
-		// exercise_nico_machine_flow.InitTask located at tasks/dsx/exercise_nico_machine_flow/lib.go:49:1,
+		// exercise_nico_machine_flow.InitTask located at tasks/dsx/exercise_nico_machine_flow/lib.go:54:1,
 		"exercise-nico-machine-flow": exercise_nico_machine_flow.InitTask,
 		// export_nico_kubeconfig.InitTask located at tasks/dsx/export_nico_kubeconfig/lib.go:24:1,
 		"export-nico-kubeconfig": export_nico_kubeconfig.InitTask,
@@ -283,8 +282,6 @@ var (
 		"prepare-nico-dpf": prepare_nico_dpf.InitTask,
 		// prepare_nico_lab_config.InitTask located at tasks/dsx/prepare_nico_lab_config/lib.go:24:1,
 		"prepare-nico-lab-config": prepare_nico_lab_config.InitTask,
-		// provision_nico_dpf.InitTask located at tasks/dsx/provision_nico_dpf/lib.go:23:1,
-		"provision-nico-dpf": provision_nico_dpf.InitTask,
 		// uninstall_nico_vm_prereqs.InitTask located at tasks/dsx/uninstall_nico_vm_prereqs/lib.go:24:1,
 		"uninstall-nico-vm-prereqs": uninstall_nico_vm_prereqs.InitTask,
 		// validate_nico.InitTask located at tasks/dsx/validate_nico/lib.go:34:1,

@@ -12,8 +12,8 @@ operations and dry-run recording.
 | Operation | Behavior |
 | --- | --- |
 | `Prepare` | Validates inputs, stages a verified source archive, derives a 13-VM manifest, exports networks, builds and publishes boot/install images, the pinned patched BMC simulator, CNI and the HBN and DPU hardware charts, and prepares Core values. |
-| `Phase(..., "deploy")` | Attaches NICo with Multus, starts scoped registry/Redfish proxies and lab DNS, publishes public CA trust, starts VMs, and verifies basic attachment. |
-| `Phase(..., "provision")` | Republishes public CA trust after any PXE restart, waits for the selected built BFB to be Ready, runs DPF reconciliation, and verifies OperationalReady DPUs, stable CNI rollout, services, tenant nodes, external FMDS metrics, firmware evidence, and VM topology. |
+| `Phase(..., "deploy")` | Attaches NICo with Multus, starts scoped proxies, DNS and VMs, publishes public CA trust, configures tenant Multus/Flannel, checks native topology and the selected BFB, and verifies basic attachment before enrollment. |
+| `Phase(..., "wait")` | Observes the exact devices and nodes after Expected Machine enrollment, then verifies OperationalReady DPUs, stable CNI rollout, services, external FMDS metrics, firmware evidence, and VM topology. Does not patch cluster resources or resubmit enrollment. |
 | `Phase(..., "verify")` | Repeats readiness verification without reprovisioning. |
 | `Phase(..., "destroy")` | Requires removal of DPF prerequisites, restores owned attachment fields, stops scoped proxies and VMs, and removes network exports. Retains MicroK8s, registry, images, and the installed VM runtime. |
 
@@ -44,8 +44,8 @@ DPU first boot requests NICo's DPU cloud-init endpoint, falling back to the
 legacy endpoint only on HTTP 404. Both paths require one unambiguous machine
 interface ID before discovery continues.
 
-Provisioning allows up to twenty minutes for the selected BFB to become Ready
-before starting the reference's device-plugin and service readiness checks.
+VM deployment allows up to twenty minutes for the selected BFB to become Ready
+before Expected Machine enrollment can start provisioning.
 This covers DPF's ten-minute retry interval when its initial image download
 races PXE attachment. The adapter verifies the BFB URL against the built image
 metadata and rejects a changed or ambiguous selection; it does not reset BFB
@@ -56,9 +56,9 @@ The SR-IOV and service-chain hardware checks select DaemonSets by their
 sysfs mount and a successful rollout before topology configuration continues.
 The agent DaemonSet can appear before its referenced native HBN Service. The
 adapter polls for that exact Service for up to 300 one-second waits before
-configuring agent networking. It retries only a missing Service; other API
-errors and invalid node-local routing fail immediately. The existing routing
-predicate is preserved, and the agent mutation runs only after validation.
+checking agent networking. It retries only a missing Service; other API
+errors and invalid node-local routing fail immediately. The agent must retain
+its chart-owned native NVUE environment; observation never repairs a DaemonSet.
 
 NICo renders standard and GB200 HBN deployments. The adapter validates every
 HBN deployment and its referenced configuration and template with the
@@ -72,6 +72,8 @@ Source inputs under `assets/reference` are separate from DANTE's host adapter
 under `assets/adapter`. The importer verifies individual file SHA-256 values;
 archive hashes include the adapter. Go source files are stored with `.txt`
 suffixes and restored when staging, keeping vmctl packages outside DANTE's build.
+The import excludes vmctl's `library/nico/images` and `library/nico/images-arm64`
+directories because DANTE supplies NICo images through `build-nico-images`.
 
 To refresh the reference from a local checkout, from the DANTE repository root:
 

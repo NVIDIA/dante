@@ -15,7 +15,6 @@ import (
 	"github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_vms"
 	"github.com/nvidia/dante/src/dante/tasks/dsx/exercise_nico_machine_flow"
 	installtypes "github.com/nvidia/dante/src/dante/tasks/dsx/install_nico_vm_prereqs/types"
-	"github.com/nvidia/dante/src/dante/tasks/dsx/provision_nico_dpf"
 )
 
 func TestDPFLifecycleDryRun(t *testing.T) {
@@ -30,7 +29,7 @@ func TestDPFLifecycleDryRun(t *testing.T) {
 		BuildNicoImages:      &buildtypes.Result{DPFEnabled: true, SourcePath: conf.Tasks.BuildNicoImages.SourcePath, Registry: conf.Tasks.BuildNicoImages.Registry, Tag: conf.Tasks.BuildNicoImages.Tag, DPFCharts: []string{"nico-host-1:5000/nico/nico-dpu-agent:0.1.0"}},
 		InstallNicoVmPrereqs: &installtypes.Result{WorkingDirectory: conf.Tasks.InstallNicoVmPrereqs.WorkingDirectory, VMBinarySource: "remote-binary"},
 	}
-	for _, init := range []func(tasks.WorkflowConfig) (tasks.Task, error){InitTask, deploy_nico_vms.InitTask, exercise_nico_machine_flow.InitTask, provision_nico_dpf.InitTask, destroy_nico_vms.InitTask} {
+	for _, init := range []func(tasks.WorkflowConfig) (tasks.Task, error){InitTask, deploy_nico_vms.InitTask, exercise_nico_machine_flow.InitTask, destroy_nico_vms.InitTask} {
 		task, err := init(conf)
 		if err != nil {
 			t.Fatal(err)
@@ -49,7 +48,7 @@ func TestDPFLifecycleDryRun(t *testing.T) {
 	if len(results.ExerciseNicoMachineFlow.ExpectedMachines) != 3 || results.ExerciseNicoMachineFlow.Power != nil {
 		t.Fatalf("DPF enrollment must stop before the non-DPF power lifecycle: %#v", results.ExerciseNicoMachineFlow)
 	}
-	if results.ProvisionNicoDpf.ReadyDPUs != 3 || !results.ProvisionNicoDpf.Verified {
+	if results.ExerciseNicoMachineFlow.DPF == nil || results.ExerciseNicoMachineFlow.DPF.ReadyDPUs != 3 || !results.ExerciseNicoMachineFlow.DPF.Verified {
 		t.Fatal("DPF provisioning result missing")
 	}
 	if !results.DestroyNicoVms.StackRemoved || results.DestroyNicoVms.DaemonRemoved || results.DestroyNicoVms.WorkspaceRemoved {
@@ -58,7 +57,7 @@ func TestDPFLifecycleDryRun(t *testing.T) {
 }
 
 func TestDisabledDPFTasksDoNotNeedConnection(t *testing.T) {
-	for _, init := range []func(tasks.WorkflowConfig) (tasks.Task, error){InitTask, provision_nico_dpf.InitTask} {
+	for _, init := range []func(tasks.WorkflowConfig) (tasks.Task, error){InitTask} {
 		task, err := init(tasks.WorkflowConfig{})
 		if err != nil {
 			t.Fatal(err)
@@ -67,7 +66,7 @@ func TestDisabledDPFTasksDoNotNeedConnection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result.PrepareNicoDpf != nil || result.ProvisionNicoDpf != nil {
+		if result.PrepareNicoDpf != nil {
 			t.Fatal("disabled DPF task changed results")
 		}
 	}

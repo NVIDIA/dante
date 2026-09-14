@@ -72,18 +72,15 @@ PY
     fi
     "$VM_BIN" --state-dir "$VM_STATE_DIR" stack up -f "$example/vm.yaml"
     "$example/start-power-controller.sh"
+    bash "$adapter/setup.sh"
     "$example/verify.sh"
     touch "$runtime/deployed"
     ;;
-  provision)
+  wait)
     test -f "$runtime/deployed"
-    # PXE artifacts use an emptyDir, so a pod restart removes the published CA.
-    "$lab/publish-site-root.sh" --pxe-only
     export NICO_LOCAL_OVS_CNI_IMAGE
     NICO_LOCAL_OVS_CNI_IMAGE=$(<"$runtime/cni/cni-cluster.ref")
-    "$lab/configure-static-dpf.sh"
-    bash "$adapter/wait-bfb.sh"
-    "$example/provision-dpf.sh"
+    bash "$adapter/wait.sh"
     "$example/verify-dpf.sh"
     "$example/verify.sh"
     touch "$runtime/provisioned"

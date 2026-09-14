@@ -159,7 +159,7 @@ func TestRunMachineFlowOwnsPollingAndSubmitsMutationsOnce(t *testing.T) {
 	coreLinkCalls := 0
 	result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{
 		workingDirectory: "/home/devtech1/nico/vm", topology: topology,
-	}), api, vm, topology, func(context.Context) error {
+	}), api, vm, nil, topology, func(context.Context) error {
 		if api.ensureCalls != len(topology) {
 			return fmt.Errorf("enabled Site Explorer after %d of %d Expected Machines", api.ensureCalls, len(topology))
 		}
@@ -217,7 +217,7 @@ func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 	coreLinkCalls := 0
 	result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{
 		workingDirectory: "/home/devtech1/nico/vm", topology: topology,
-	}), api, vm, topology, func(context.Context) error {
+	}), api, vm, nil, topology, func(context.Context) error {
 		if api.ensureCalls != len(topology) {
 			return fmt.Errorf("enabled Site Explorer after %d of %d Expected Machines", api.ensureCalls, len(topology))
 		}
@@ -248,7 +248,66 @@ func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 	}
 }
 
-func TestDPFConfigDefaultsAndRejectsPXEFlow(t *testing.T) {
+type fakeMachineFlowDPF struct {
+	phase func(string, string) error
+}
+
+func (f fakeMachineFlowDPF) Phase(working, phase string) error { return f.phase(working, phase) }
+
+func TestDPFMachineFlowObservesProvisioningAfterEnrollment(t *testing.T) {
+	for _, scenario := range []string{"ready", "failed", "register-only"} {
+		t.Run(scenario, func(t *testing.T) {
+			enabled, registerOnly := true, scenario == "register-only"
+			task := Task{conf: types.Config{DPF: types.DPFConfig{Enabled: &enabled}, RegisterOnly: &registerOnly}}
+			api, vm := &fakeMachineFlowAPI{}, &fakeMachineFlowVM{}
+			topology := nico_vm.DefaultManagedHostTopology()
+			linked, waits := false, 0
+			dpf := fakeMachineFlowDPF{phase: func(working, phase string) error {
+				waits++
+				if working != "/lab/vm" || phase != "wait" || !linked || api.ensureCalls != len(topology) {
+					t.Fatalf("DPF observation before enrollment: working=%s phase=%s linked=%v calls=%d", working, phase, linked, api.ensureCalls)
+				}
+				if scenario == "failed" {
+					return fmt.Errorf("DPU entered Error")
+				}
+				return nil
+			}}
+			result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{workingDirectory: "/lab/vm"}),
+				api, vm, dpf, topology, func(context.Context) error { return nil },
+				func(context.Context, *types.Result) error { linked = true; return nil },
+				func(context.Context, *types.Result) error {
+					t.Fatal("DPF must not set NICo PXE boot overrides")
+					return nil
+				})
+			if api.ensureCalls != 3 || vm.rearmCalls != 0 || vm.enrollmentCalls != 0 || api.powerCalls != 0 || api.validationCalls != 0 {
+				t.Fatalf("DPF replayed enrollment or entered the non-DPF lifecycle: api=%+v vm=%+v", api, vm)
+			}
+			for _, spec := range api.expectedSpecs {
+				if !spec.IsDPFEnabled {
+					t.Fatal("Expected Machine did not select DPF")
+				}
+			}
+			if registerOnly {
+				if err != nil || !result.Passed || waits != 0 || result.DPF != nil {
+					t.Fatalf("register-only result: %+v, %v", result, err)
+				}
+				return
+			}
+			if waits != 1 || result.DPF == nil {
+				t.Fatalf("missing DPF observation: waits=%d result=%+v", waits, result)
+			}
+			if scenario == "failed" {
+				if err == nil || result.Passed || result.DPF.Verified || result.DPF.ReadyDPUs != 0 {
+					t.Fatalf("failed DPF observation passed: %+v, %v", result, err)
+				}
+			} else if err != nil || !result.Passed || !result.DPF.Verified || result.DPF.ReadyDPUs != 3 {
+				t.Fatalf("DPF readiness evidence missing: %+v, %v", result, err)
+			}
+		})
+	}
+}
+
+func TestDPFConfigDefaultsAndRejectsNonDPFVMs(t *testing.T) {
 	conf := types.Config{}
 	if err := defaults.Set(&conf); err != nil {
 		t.Fatal(err)
@@ -257,8 +316,8 @@ func TestDPFConfigDefaultsAndRejectsPXEFlow(t *testing.T) {
 		t.Fatal("DPF must default to false")
 	}
 	*conf.DPF.Enabled = true
-	_, err := (Task{conf: conf}).Run(tasks.WorkflowResults{})
-	if err == nil || !strings.Contains(err.Error(), "dpf.enabled requires register_only") {
+	_, err := (Task{conf: conf}).Run(tasks.WorkflowResults{DeployNicoVms: &deploytypes.Result{}})
+	if err == nil || !strings.Contains(err.Error(), "DPF machine flow requires DPF-mode VMs") {
 		t.Fatalf("expected rejection before any external work, got %v", err)
 	}
 }
