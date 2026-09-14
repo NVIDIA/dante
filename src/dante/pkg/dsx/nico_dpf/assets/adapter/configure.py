@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Derive a host adapter from a verified, unmodified reference snapshot."""
+"""Configure the NICo DPF example for the selected host."""
 import ipaddress
 import json
 import os
@@ -27,7 +27,7 @@ end'''
 def replace_checked(path, old, new, count=1):
     text = path.read_text()
     if text.count(old) != count:
-        raise ValueError(f"reference contract changed in {path.name}: expected {count} occurrences of {old!r}")
+        raise ValueError(f"DPF example contract changed in {path.name}: expected {count} occurrences of {old!r}")
     path.write_text(text.replace(old, new))
 
 
@@ -38,12 +38,12 @@ def write_phase_helpers(example, adapter):
     def function(name):
         matches = re.findall(r"^" + re.escape(name) + r"\(\) \{.*?^\}", source, re.M | re.S)
         if len(matches) != 1:
-            raise ValueError(f"reference contract changed: expected one {name} function")
+            raise ValueError(f"DPF example contract changed: expected one {name} function")
         return matches[0] + "\n"
 
     header = '''# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-# Functions selected from the imported example for this DANTE lifecycle phase.
+# Functions used by this DANTE lifecycle phase.
 example_dir=$DANTE_DPF_SOURCE/examples/nico-local-dpf
 namespace=${NICO_LOCAL_DPF_NAMESPACE:-dpf-operator-system}
 cluster=${NICO_LOCAL_DPF_CLUSTER:-carbide-dpf-cluster}
@@ -64,7 +64,7 @@ dpu_kubectl=$example_dir/guest-dpu-kubectl.sh
     agent = function("configure_dpu_agent_networking")
     boundary = "  # Restore the chart's arguments, not the live template's previous example"
     if agent.count(boundary) != 1:
-        raise ValueError("reference contract changed: expected the DPU-agent restoration boundary")
+        raise ValueError("DPF example contract changed: expected the DPU-agent restoration boundary")
     agent = agent.split(boundary, 1)[0].replace("configure_dpu_agent_networking()", "verify_dpu_agent_networking()", 1)
     agent += '''  jq -e --argjson expected "$native_nvue_env" '
     [.spec.template.spec.containers[] | select(.name == "nico-dpu-agent") |
@@ -180,7 +180,7 @@ def prepare(runtime, snapshot, config):
     bmc_pin = (source / "library/bmc/bmc-mock/source.env").read_text()
     bmc_commits = re.findall(r"^BMC_MOCK_UPSTREAM_COMMIT=([0-9a-f]{40})$", bmc_pin, re.MULTILINE)
     if len(bmc_commits) != 1:
-        raise ValueError("reference must pin exactly one BMC simulator commit")
+        raise ValueError("DPF example must pin exactly one BMC simulator commit")
     bmc_tag = "nico-local-" + bmc_commits[0][:12] + "-vm"
     _, repository = config["registry"].split("/", 1)
     control_plane = stack["vms"].pop("nico-local-dpf-nico")
@@ -190,7 +190,7 @@ def prepare(runtime, snapshot, config):
     for suffix in ["admin", "oob-underlay", "fabric"]:
         name = "nico-local-dpf-" + suffix
         if stack["networks"][name] != {"mtu": 1500}:
-            raise ValueError("unexpected reference host-facing network: " + name)
+            raise ValueError("unexpected DPF host-facing network: " + name)
         stack["networks"][name] = {"name": name, "external": True}
     for vm in stack["vms"].values():
         if "depends_on" in vm:
@@ -199,7 +199,7 @@ def prepare(runtime, snapshot, config):
             vm["env"]["NICO_CORE_API"] = {"value":"https://carbide-api.forge.:1079"}
         if "BMC_MOCK_IMAGE" in vm.get("env", {}):
             if vm["env"]["BMC_MOCK_IMAGE"] != {"value": "192.168.50.250:32000/nico/bmc-mock:" + bmc_tag}:
-                raise ValueError("reference BMC image does not match the pinned simulator")
+                raise ValueError("DPF BMC image does not match the pinned simulator")
             vm["env"]["BMC_MOCK_IMAGE"] = {"value": "192.168.50.250:32000/" + repository + "/bmc-mock:" + bmc_tag}
     stack_file.write_text(yaml.safe_dump(stack, sort_keys=False))
     arch = {"x86_64":"x86_64", "aarch64":"aarch64"}[platform.machine()]
@@ -207,7 +207,7 @@ def prepare(runtime, snapshot, config):
     bfb_service = yaml.safe_load((lab/"k8s/dpf-bfb-registry-service.yaml").read_text())
     bfb_ports = [port["nodePort"] for port in bfb_service["spec"]["ports"] if port["name"] == "http"]
     if len(bfb_ports) != 1 or type(bfb_ports[0]) is not int or not 1 <= bfb_ports[0] <= 65535:
-        raise ValueError("reference BFB service must declare one HTTP NodePort")
+        raise ValueError("DPF BFB service must declare one HTTP NodePort")
     environment = {name:str(value["value"]) for name,value in control_plane["env"].items() if "value" in value}
     pxe_repository = config["pxe_artifact_base_image"].split("@", 1)[0]
     if pxe_repository.rfind(":") > pxe_repository.rfind("/"):
@@ -286,13 +286,13 @@ def prepare(runtime, snapshot, config):
     replace_checked(pxe,'docker system prune --all --force --volumes\nrm -rf "$mkosi_cache"\nsync\nfstrim --all --verbose', '# Guest image disk reclamation is intentionally omitted on the existing host.')
     replace_checked(pxe,'fstrim --all --verbose', '# No host filesystem trim.')
     # Privileged builder containers leave root-owned files in this exact mktemp
-    # directory. Keep the reference's path guard while elevating its cleanup.
+    # directory. Keep the path guard while elevating cleanup.
     replace_checked(pxe, 'rm -rf -- "$work_dir"', 'sudo -n rm -rf -- "$work_dir"')
     replace_checked(pxe, 'rm -rf "$work_dir"', 'sudo -n rm -rf -- "$work_dir"')
     proxy = example/"src/bmc-proxy/main.go"
     replace_checked(proxy,'"/var/lib/nico-local/dpf-media"',json.dumps(str(runtime/"dpf-media")))
     replace_checked(proxy,'"/usr/share/nico-local/boot-artifacts/dpu-installer-template.img"',json.dumps(str(runtime/"boot-artifacts/dpu-installer-template.img")))
-    # The existing registry is reached through the reference's two network addresses.
+    # The existing registry is reached through the lab's two network addresses.
     proxy = example/"src/registry-proxy/main.go"
     replace_checked(proxy,"if err := server.ListenAndServeTLS(args[2], args[3]); !errors.Is(err, http.ErrServerClosed) {", "serve := func() error {\n\t\tif args[2] == \"-\" && args[3] == \"-\" { return server.ListenAndServe() }; return server.ListenAndServeTLS(args[2], args[3])\n\t}\n\tif err := serve(); !errors.Is(err, http.ErrServerClosed) {")
     # Preserve verification and provisioning logic, replacing only CP transport.
@@ -305,7 +305,7 @@ def prepare(runtime, snapshot, config):
         'daemonset=$(wait_for_dpu_daemonset "name=$component" "$component")',
         'daemonset=$(wait_for_dpu_daemonset "dpu.nvidia.com/component=${component%-node},tier=node" "$component")')
     # Argo can create the agent DaemonSet before its referenced HBN Service.
-    # Wait only for absence and retain the reference's node-local routing checks.
+    # Wait only for absence and retain the node-local routing checks.
     replace_checked(example/"provision-dpf.sh",
         '  native_service_json=$(dpu_kube get "service/$native_hbn_service" -n "$namespace" -o json)',
         '''  native_service_json=
@@ -321,7 +321,7 @@ def prepare(runtime, snapshot, config):
   }''')
     write_phase_helpers(example, source / "dante")
     # NICo renders both standard and GB200 owners. Validate every HBN owner
-    # and its referenced configuration/template with the reference predicates.
+    # and its referenced configuration/template with the topology predicates.
     topology = example/"configure-dpf-topology.sh"
     replace_checked(topology,
         'owner=$(jq -er \'[.items[] | select(.spec.services["doca-hbn"] != null)] |\n'

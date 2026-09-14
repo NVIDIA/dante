@@ -278,7 +278,7 @@ var (
 		"nico-add-machine-a-tron-instance": nico_add_machine_a_tron_instance.InitTask,
 		// populate_mock_aifactory_data.InitTask located at tasks/dsx/populate_mock_aifactory_data/lib.go:26:1,
 		"populate-mock-aifactory-data": populate_mock_aifactory_data.InitTask,
-		// prepare_nico_dpf.InitTask located at tasks/dsx/prepare_nico_dpf/lib.go:21:1,
+		// prepare_nico_dpf.InitTask located at tasks/dsx/prepare_nico_dpf/lib.go:20:1,
 		"prepare-nico-dpf": prepare_nico_dpf.InitTask,
 		// prepare_nico_lab_config.InitTask located at tasks/dsx/prepare_nico_lab_config/lib.go:24:1,
 		"prepare-nico-lab-config": prepare_nico_lab_config.InitTask,

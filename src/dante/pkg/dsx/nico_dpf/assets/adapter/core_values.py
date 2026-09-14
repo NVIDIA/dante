@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Configure the reference's modeled hardware through NICo-owned TOML values."""
+"""Configure modeled DPF hardware through NICo-owned TOML values."""
 import json
 from pathlib import Path
 import re
@@ -99,7 +99,7 @@ def modeled_site(site, config, top_digest):
             identity["vf_id"] = vf
         tables["vmaas_config.bridging.host_representor_intercept_bridging."+name] = {
             "bridge":"br-vpc" if vf is None else "br-vf"+str(vf),"patch_port":"phost" if vf is None else "pvf"+str(vf),"dpf_interface":identity}
-    # Match the reference's routed fabric; locate the typed resource table by its
+    # Match the lab's routed fabric; locate the typed resource table by its
     # current DANTE-generated allocator range instead of assuming a table name.
     def walk(value, prefix=""):
         if not isinstance(value,dict):

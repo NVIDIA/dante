@@ -7,7 +7,7 @@ COPY flint.go .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -buildvcs=false -trimpath -o /flint flint.go
 
 FROM debian:bookworm-slim AS runtime
-# The client exports these exact libraries from the reference cross-compiler
+# The client exports these exact libraries from the cross-compiler
 # image, making them available to DANTE's isolated Buildx builder.
 COPY cross-libs/libudev.so.1 /lib/aarch64-linux-gnu/libudev.so.1
 COPY cross-libs/libudev.so.1.7.5 /lib/aarch64-linux-gnu/libudev.so.1.7.5

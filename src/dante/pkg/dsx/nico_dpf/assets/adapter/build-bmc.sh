@@ -4,7 +4,7 @@
 set -euo pipefail
 bmc=$DANTE_DPF_SOURCE/library/bmc/bmc-mock
 image=$("$bmc/image-reference.sh" "$DANTE_DPF_REGISTRY/$DANTE_DPF_REPOSITORY")
-# The reference verifies the source archive and applies its virtual-media and
+# The builder verifies the source archive and applies its virtual-media and
 # firmware patches. The ordinary NICo bmc-mock image lacks these behaviors.
 "$bmc/build.sh" "$image"
 auth=$(mktemp "$DANTE_DPF_RUNTIME/bmc-auth.XXXXXX")

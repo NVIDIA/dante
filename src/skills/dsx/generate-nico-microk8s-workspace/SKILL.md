@@ -54,7 +54,7 @@ allowed, and each task remains responsible for idempotency when rerun.
 
 Choose the NICo profile before generation. The default `--no-dpf` uses the
 normal VM and Machine-a-Tron workflows described below. `--dpf` selects the
-imported example; follow [DPF workspaces](#dpf-workspaces) for its task order,
+DPF example; follow [DPF workspaces](#dpf-workspaces) for its task order,
 topology, prerequisites, and retention policy. Both profiles use the same three
 workflow filenames and names. Common SSH, Visualizer, reports, and resume rules
 apply to both. Normal-profile simulator, cached-deploy, and clean-room teardown
@@ -495,7 +495,7 @@ generator that moves either ordering surfaces as a reviewable diff.
 
 Use `--dpf --dpf-vm-binary-path /absolute/target/path/to/vm` to generate the
 13-VM DPF example on the target's existing single-node MicroK8s cluster. The
-binary must support the imported example's media operations and match the
+binary must support the DPF example's media operations and match the
 active user daemon. `--dpf-host-arch arm64` is the default; choose `amd64` for
 an x86 target so the image build includes x86 host PXE artifacts; DPF builds its own modeled ARM firmware.
 

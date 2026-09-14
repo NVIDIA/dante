@@ -42,7 +42,7 @@ PY
 "$VM_BIN" --state-dir "$VM_STATE_DIR" doctor
 nodes=$("$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" get nodes -o json)
 jq -e '.items | length == 1 and all(.[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' <<<"$nodes" >/dev/null || {
-  echo 'the DPF reference adapter requires one Ready MicroK8s node on the VM host' >&2; exit 1;
+  echo 'DPF deployment requires one Ready MicroK8s node on the VM host' >&2; exit 1;
 }
 node_ip=$(jq -er '.items[0].status.addresses[] | select(.type == "InternalIP") | .address' <<<"$nodes")
 ip -j address show | jq -e --arg address "$node_ip" 'any(.[].addr_info[]; .local == $address)' >/dev/null || {

@@ -26,22 +26,20 @@ service images (`forge-dpu-agent`, `forge-dhcp-server`, `carbide-fmds`,
 `nico-dpu-agent`, `nico-dhcp-server`, `nico-fmds`, and `nico-otelcol`.
 The service binaries are cross-compiled from the selected NICo checkout with
 `cargo build --locked`; DPF does not require a Core compiler feature flag.
-The build follows vmctl's `library/nico/images/build-arm64-nico.sh`,
-`build-dpu-agent.sh`, `build-dhcp-server.sh`, and `build-dpf-services.sh`, used
-by `examples/nico-local-dpf`. It compiles FMDS, the DPU agent, DHCP, and Scout,
+The DPF build compiles FMDS, the DPU agent, DHCP, and Scout,
 strips all four binaries, and checks the embedded version in FMDS, the agent,
 and Scout before publishing. Scout remains available in the build output for
-the later VM-image workflow. The agent and DHCP runtime images use the reference
-`arm64-services.Dockerfile` layout and cross-compiler-provided ARM64 libudev.
+the later VM-image workflow. The agent and DHCP runtime images include
+cross-compiler-provided ARM64 libudev.
 FMDS uses the selected NICo checkout's unchanged
 `bluefield/containers/carbide-fmds/Dockerfile` and its distroless runtime, with
 the compiled binary staged in a temporary build context.
-Helm packages a temporary copy of the reference charts.
+Helm packages a temporary copy of the service charts.
 The packaged DPU-agent chart adds an optional `forgeSystem.apiServer` value
-to its existing agent configuration. Empty retains the upstream endpoint;
+to its existing agent configuration. Empty retains the chart's default endpoint;
 the modeled DPF example selects Core's direct port 1079. Signing and
 supplemental network settings remain in the same configuration file.
-The DPU agent image includes the reference lab's `flint` firmware-query adapter
+The DPU agent image includes the lab's `flint` firmware-query adapter
 and is intended for the modeled DPU hardware, not physical BlueField devices.
 
 This build prepares service images and charts. It does not install the DPF
@@ -153,8 +151,8 @@ Helm's `--plain-http` transport; TLS registry builds omit it.
 
 Required source files and chart names are checked before starting any image
 build. Temporary build contexts and chart packages are removed on success or
-failure. Cargo outputs remain under `<source_path>/target-arm64-local`, matching
-the reference example; DANTE's isolated Cargo cache uses
+failure. Cargo outputs remain under `<source_path>/target-arm64-local`;
+DANTE's isolated Cargo cache uses
 `<source_path>/target/dante-dpf/cargo`,
 and the local cross-compiler image is named `<builder_name>-dpf-cross:<tag>`.
 The existing Buildx builder and overall timeout cover the additional builds.

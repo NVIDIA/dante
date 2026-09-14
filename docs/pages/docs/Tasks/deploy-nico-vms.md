@@ -19,6 +19,10 @@ checks, and readiness of the selected built BFB. Then run
 and `register_only: false` to register Expected Machines and observe DPF
 provisioning. Other image and attachment options below configure the non-DPF path.
 
+Deployment waits up to twenty minutes for the selected BFB to become Ready
+before enrollment. It checks that the BFB URL matches the built DPU image and
+that the selection remains unchanged while waiting.
+
 The DPF actions run from this task's embedded script through the existing SSH
 client, including streamed output and dry-run recording.
 

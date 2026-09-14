@@ -61,8 +61,7 @@ func renderDPFBuildPreflight() string {
 	return script.String()
 }
 
-// renderDPFBuildCommands follows vmctl library/nico/images/build-arm64-nico.sh,
-// build-dpu-agent.sh, build-dhcp-server.sh, and build-dpf-services.sh.
+// renderDPFBuildCommands builds and publishes ARM64 NICo service images and charts.
 // It runs within the normal client's timeout and dry-run execution boundary.
 func renderDPFBuildCommands(req BuildImagesRequest, architecture string) string {
 	var script strings.Builder

@@ -26,7 +26,7 @@ validate_image() {
 validate_image
 # The existing control plane can try the image before PXE attachment is ready.
 # DPF retries transient BFB download errors every ten minutes. Do not consume
-# the reference's shorter device-plugin readiness window during that backoff.
+# the shorter device-plugin readiness window during that backoff.
 echo "Waiting for selected DPF boot image $bfb to be Ready"
 kube wait --for=jsonpath='{.status.phase}'=Ready "bfb/$bfb" -n "$namespace" --timeout=20m
 [[ $(selected_bfb) == "$bfb" ]] || { echo 'selected DPF BFB changed while waiting' >&2; exit 1; }

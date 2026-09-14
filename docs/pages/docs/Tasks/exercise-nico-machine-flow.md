@@ -72,8 +72,14 @@ configuration and node-local HBN routing must already be correct. Configure
 Core through `prepare-nico-lab-config.dpf.enabled: true` and install the DPF
 stack before VM deployment.
 
+Readiness checks require the SR-IOV and service-chain DaemonSets to expose the
+modeled sysfs mount and complete their rollouts. If the DPU-agent DaemonSet
+appears before its native HBN Service, observation waits for that exact Service
+for up to 300 one-second intervals before checking agent networking. Other API
+errors and invalid node-local routing fail immediately.
+
 NICo API polling is owned by this task; its API clients perform single
-observations or mutations. The task runs DPF's bounded reference waits and
+observations or mutations. The task runs DPF's bounded readiness waits and
 verification scripts through the existing SSH client. The task requires one outer execution and one
 outer retry (`max_retries: 1`, `min_successes: 1`, and `num_executions` no
 greater than `1`) so an accepted mutation cannot be submitted again by the

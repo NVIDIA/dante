@@ -154,7 +154,7 @@ func (c Client) runCapture(script string) (string, error) {
 
 const validateSourceCheckoutScript = `if ! "${created}"; then
   checkout_status="$(git -C "${source_path}" status --porcelain)"
-  # The DPF build uses the reference ARM64 output directory, which older NICo
+  # The DPF build uses the ARM64 output directory, which older NICo
   # revisions do not ignore. Allow only its untracked directory entry; tracked
   # edits, a file/symlink at that path, and unrelated untracked files still fail.
   checkout_status="$(printf '%s\n' "${checkout_status}" | sed '\|^?? target-arm64-local/$|d')"

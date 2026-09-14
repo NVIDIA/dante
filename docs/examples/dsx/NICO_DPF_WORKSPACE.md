@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # NICo with DPF on MicroK8s
 
-This workspace deploys the imported `nico-local-dpf` example on an existing
+This workspace deploys the `nico-local-dpf` example on an existing
 single-node MicroK8s cluster. Its 13 VMs are a ToR plus three groups of host,
 DPU, host BMC, and DPU BMC. DPF installs the DPU OS and schedules DPU services.
 The workspace uses Expected Machine enrollment and DPF readiness verification;
@@ -82,8 +82,8 @@ The key stays on the workstation and is mounted read-only into DANTE.
 All task feature switches are nested under `dpf.enabled`. Service image and
 chart settings live under `build-nico-images.dpf` and `prepare-nico-dpf.dpf`.
 The latter also sets `pod_cidr`; its default `10.1.0.0/16` must match the
-existing MicroK8s IPv4 pod CIDR. Hardware chart versions come from the imported
-snapshot, while `dpf.chart_version` selects the four NICo service charts.
+existing MicroK8s IPv4 pod CIDR. Hardware chart versions are pinned with the
+DPF example, while `dpf.chart_version` selects the four NICo service charts.
 
 To change a workspace between DPF and normal NICo, clean up with its current
 configuration first, then regenerate with the other option. `--force` replaces
@@ -144,7 +144,7 @@ allowed. Each selected task reruns from its beginning and owns its idempotency.
 The engine owns checkpoint files under the run directory; no extra resume
 configuration is needed in YAML.
 
-DPF preparation pins its snapshot and inputs. Changed inputs require cleanup
+DPF preparation pins its assets and inputs. Changed inputs require cleanup
 before rebuilding. Retain `/home/username1/nico/vm/dpf/runtime` until cleanup
 finishes: it holds the ownership records and Kubernetes restoration state.
 
