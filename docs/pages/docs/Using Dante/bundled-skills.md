@@ -73,7 +73,7 @@ produce the same three filenames and workflow names, with a matching README.
 | Generator option | Default | Description |
 | --- | --- | --- |
 | `--dpf` / `--no-dpf` | `--no-dpf` | Enable the modeled DPF deployment. |
-| `--dpf-host-arch` | `arm64` | Target architecture: `arm64` builds ARM boot artifacts; `amd64` builds both boot artifact families. |
+| `--dpf-host-arch` | `arm64` | Target architecture: `arm64` selects `images-arm64`; `amd64` selects `images-all` to include x86 host PXE artifacts. DPF preparation builds the modeled ARM firmware. |
 
 For example, add `--dpf --dpf-host-arch arm64` to the generator command.
 DPF uses exactly three managed hosts. It requires the VM lifecycle and retains

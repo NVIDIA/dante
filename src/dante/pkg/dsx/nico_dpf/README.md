@@ -17,6 +17,11 @@ are excluded. DANTE builds NICo service images through `build-nico-images`.
 Go build inputs use `.txt` suffixes in the package and regain their original
 names when archived.
 
+Component READMEs under `assets/reference` describe those components in the
+original vmctl source tree, including its paths, standalone topology, and
+historical test records. Follow the DANTE task sequence below for this package's
+deployment on existing MicroK8s.
+
 Preparation configures a 13-VM topology on the existing MicroK8s host: a ToR
 and three groups of host, DPU, host BMC, and DPU BMC.
 

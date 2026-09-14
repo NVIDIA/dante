@@ -458,6 +458,11 @@ For dry-run validation, use a validation copy of the config with:
 ```yaml
 global:
   exec_mode: dry-run
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
 tofu:
   iac_directory: <dante-repo>/iac
 ```
@@ -566,16 +571,22 @@ Verify:
 - Every immediate child of `reports/` matches
   `^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-z0-9]{16}$`.
 - All named workflows load successfully.
-- Deploy and combined workflows configure the scalable `M`-machine,
+- Normal NICo deploy and combined workflows configure the scalable `M`-machine,
   `4M`-guest lifecycle immediately
   after `deploy-nico-site-agent`, then explicitly build and registry-check
   `nico/machine-a-tron`, configure a 10-instance `nico-mat` fleet, and include
   its namespace in diagnostics and validation.
-- Destroy and combined workflows clean Machine-a-Tron inventory, destroy the
-  VM lab before NICo services, and uninstall VM prerequisites after registry
+- Normal NICo destroy and combined workflows clean Machine-a-Tron inventory,
+  destroy the VM lab before NICo services, and uninstall VM prerequisites after registry
   cleanup. Destroy-only does not run either simulator deployment task; scoped
   image removal, Buildx cleanup, registry-volume removal, and MicroK8s reset
   remove the remaining generated fleet artifacts.
+- DPF deploy and combined workflows reuse existing MicroK8s, prepare DPF before
+  prerequisites and Core, start 13 VMs, and enroll three Expected Machines
+  through `exercise-nico-machine-flow` with `register_only: false`.
+- DPF teardown deregisters Machines before removing NICo, removes DPF
+  prerequisites before VM cleanup, and retains the cluster, registry, VM
+  runtime, source checkouts, and caches.
 - `.env` has mode `0600` and contains only `SSH_USER` and `SSH_PASSWORD` in a
   newly generated or explicitly normalized workspace.
 - When `--ssh-key-path` was supplied, all three YAML files contain the same
