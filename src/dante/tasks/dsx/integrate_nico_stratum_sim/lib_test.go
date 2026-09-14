@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/tasks"
 	deploy_types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/integrate_nico_stratum_sim/types"
@@ -31,6 +32,19 @@ func TestStratumSIMPhasesHaveIndependentDeadlines(t *testing.T) {
 	assert.Assert(t, ok && time.Until(deadline) > 50*time.Second)
 	stopReadiness()
 	assert.Assert(t, errors.Is(readiness.Err(), context.Canceled))
+}
+
+func TestDatasetUIEndpointRestorationDryRun(t *testing.T) {
+	previous := dante_exec.DefaultExecMode
+	dante_exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() {
+		nico.StopRetainedEndpointTunnelCleanup("nico-ui")
+		dante_exec.DefaultExecMode = previous
+	})
+	task := Task{workflowConf: tasks.WorkflowConfig{Global: tasks.GlobalConfig{WorkspaceDir: t.TempDir()}}}
+	assert.NilError(t, task.prepareDatasetUIEndpoints(tasks.WorkflowResults{}))
+	// Repeated resume replaces the old group rather than leaking listeners.
+	assert.NilError(t, task.prepareDatasetUIEndpoints(tasks.WorkflowResults{}))
 }
 
 func TestStratumSIMReadinessDeadlineIdentifiesPhase(t *testing.T) {

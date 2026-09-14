@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -79,8 +80,8 @@ func (s *MachineFlowSession) EnsureNICoUIData(ctx context.Context, spec NICoUIDa
 		return result, err
 	}
 
-	instanceType, created, ops, err := s.ensureNamedResource(ctx, "instance-type", "/instance/type?pageSize=100", "/instance/type", "/v2/org/{org}/nico/instance/type", spec.ResourcePrefix+"-dgx-h100", map[string]any{
-		"name": spec.ResourcePrefix + "-dgx-h100", "description": "StratumSIM-discovered DGX H100", "siteId": spec.SiteID,
+	instanceType, created, ops, err := s.ensureNamedResource(ctx, "instance-type", "/instance/type?pageSize=100", "/instance/type", "/v2/org/{org}/nico/instance/type", spec.ResourcePrefix+"-"+spec.HardwareName, map[string]any{
+		"name": spec.ResourcePrefix + "-" + spec.HardwareName, "description": spec.HardwareDescription, "siteId": spec.SiteID,
 		"labels": map[string]string{"dante.nvidia.com/source": "stratumsim"},
 	}, func(candidate nicoNamedResource) bool { return candidate.SiteID == spec.SiteID })
 	result.Operations = append(result.Operations, ops...)
@@ -88,15 +89,35 @@ func (s *MachineFlowSession) EnsureNICoUIData(ctx context.Context, spec NICoUIDa
 		return result, err
 	}
 	result.InstanceTypeID, result.Created["instance-type"] = instanceType.ID, created
-	ops, err = s.ensureMachineInstanceTypeAssociation(ctx, instanceType.ID, spec.MachineID)
-	result.Operations = append(result.Operations, ops...)
-	if err != nil {
-		return result, err
+	machines := nicoUIDataMachines(spec)
+	names := make([]string, 0, len(machines))
+	for name := range machines {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	if len(names) > 1 {
+		ids := make([]string, 0, len(names))
+		for _, name := range names {
+			ids = append(ids, machines[name])
+		}
+		ops, err = s.ensureDatasetInstanceTypeAssociations(ctx, instanceType.ID, ids)
+		result.Operations = append(result.Operations, ops...)
+		if err != nil {
+			return result, err
+		}
+	} else {
+		for _, name := range names {
+			ops, err = s.ensureMachineInstanceTypeAssociation(ctx, instanceType.ID, machines[name])
+			result.Operations = append(result.Operations, ops...)
+			if err != nil {
+				return result, err
+			}
+		}
 	}
 
 	computeAllocation, created, ops, err := s.ensureNamedResource(ctx, "compute-allocation", "/allocation?pageSize=100", "/allocation", "/v2/org/{org}/nico/allocation", spec.ResourcePrefix+"-compute", map[string]any{
 		"name": spec.ResourcePrefix + "-compute", "description": "Compute allocation for the StratumSIM machine", "tenantId": tenant.ID, "siteId": spec.SiteID,
-		"allocationConstraints": []map[string]any{{"resourceType": "InstanceType", "resourceTypeId": instanceType.ID, "constraintType": "Reserved", "constraintValue": 1}},
+		"allocationConstraints": []map[string]any{{"resourceType": "InstanceType", "resourceTypeId": instanceType.ID, "constraintType": "Reserved", "constraintValue": len(machines)}},
 	}, func(candidate nicoNamedResource) bool {
 		return candidate.TenantID == tenant.ID && candidate.SiteID == spec.SiteID
 	})
@@ -105,6 +126,17 @@ func (s *MachineFlowSession) EnsureNICoUIData(ctx context.Context, spec NICoUIDa
 		return result, err
 	}
 	result.ComputeAllocationID, result.Created["compute-allocation"] = computeAllocation.ID, created
+	if len(spec.Machines) > 0 && !s.dryRun {
+		matched := false
+		for _, constraint := range computeAllocation.AllocationConstraints {
+			if constraint.ResourceType == "InstanceType" && constraint.ResourceTypeID == instanceType.ID && constraint.ConstraintType == "Reserved" && constraint.ConstraintValue == len(machines) {
+				matched = true
+			}
+		}
+		if !matched {
+			return result, fmt.Errorf("dataset compute allocation does not reserve exactly %d selected machines; reconcile the allocation before expanding instances", len(machines))
+		}
+	}
 
 	ipBlock, created, ops, err := s.ensureNamedResource(ctx, "ip-block", "/ipblock?pageSize=100", "/ipblock", "/v2/org/{org}/nico/ipblock", spec.ResourcePrefix+"-site-ipv4", map[string]any{
 		"name": spec.ResourcePrefix + "-site-ipv4", "description": "Site IPv4 pool for the StratumSIM integration", "siteId": spec.SiteID,
@@ -196,18 +228,42 @@ func (s *MachineFlowSession) EnsureNICoUIData(ctx context.Context, spec NICoUIDa
 	result.SSHKeyGroupID, result.Created["ssh-key-group"] = sshGroup.ID, created
 
 	if spec.CreateInstance {
-		instance, wasCreated, instanceOps, instanceErr := s.ensureNamedResource(ctx, "instance", "/instance?pageSize=100", "/instance", "/v2/org/{org}/nico/instance", spec.ResourcePrefix+"-instance", map[string]any{
-			"name": spec.ResourcePrefix + "-instance", "description": "Instance targeted to the StratumSIM-discovered machine", "tenantId": tenant.ID,
-			"machineId": spec.MachineID, "vpcId": flatVPC.ID, "operatingSystemId": os.ID,
-			"autoNetwork": true, "interfaces": []any{}, "sshKeyGroupIds": []string{sshGroup.ID}, "labels": map[string]string{"dante.nvidia.com/source": "stratumsim"},
-		}, func(candidate nicoNamedResource) bool {
-			return candidate.TenantID == tenant.ID && candidate.MachineID == spec.MachineID
-		})
-		result.Operations = append(result.Operations, instanceOps...)
-		if instanceErr != nil {
-			return result, instanceErr
+		result.InstanceIDs = map[string]string{}
+		var inventory []nicoNamedResource
+		if len(names) > 1 && !s.dryRun {
+			inventory, ops, err = s.listNICoUIResources(ctx, "list-dataset-instances", "/instance?pageSize=100", "/v2/org/{org}/nico/instance")
+			result.Operations = append(result.Operations, ops...)
+			if err != nil {
+				return result, err
+			}
 		}
-		result.InstanceID, result.Created["instance"] = instance.ID, wasCreated
+		for _, name := range names {
+			machineID := machines[name]
+			ensure := s.ensureNamedResource
+			if len(names) > 1 && !s.dryRun {
+				ensure = func(ctx context.Context, kind, listPath, createPath, evidence, name string, payload map[string]any, match func(nicoNamedResource) bool) (nicoNamedResource, bool, []LifecycleOperationResult, error) {
+					return s.ensureNamedResourceFromInventory(ctx, kind, createPath, evidence, name, payload, match, inventory, nil)
+				}
+			}
+			instance, wasCreated, instanceOps, instanceErr := ensure(ctx, "instance", "/instance?pageSize=100", "/instance", "/v2/org/{org}/nico/instance", name, map[string]any{
+				"name": name, "description": "Instance targeted to the StratumSIM-discovered machine", "tenantId": tenant.ID,
+				"machineId": machineID, "vpcId": flatVPC.ID, "operatingSystemId": os.ID,
+				"autoNetwork": true, "interfaces": []any{}, "sshKeyGroupIds": []string{sshGroup.ID}, "labels": map[string]string{"dante.nvidia.com/source": "stratumsim"},
+			}, func(candidate nicoNamedResource) bool {
+				return candidate.TenantID == tenant.ID && candidate.MachineID == machineID
+			})
+			result.Operations = append(result.Operations, instanceOps...)
+			if instanceErr != nil {
+				return result, instanceErr
+			}
+			if wasCreated {
+				inventory = append(inventory, instance)
+			}
+			if machineID == spec.MachineID {
+				result.InstanceID, result.Created["instance"] = instance.ID, wasCreated
+			}
+			result.InstanceIDs[name] = instance.ID
+		}
 	}
 	return result, nil
 }
@@ -224,9 +280,10 @@ func (s *MachineFlowSession) waitNICoUIResourceStatus(ctx context.Context, path,
 	var op LifecycleOperationResult
 	lastStatus := "not observed"
 	for {
-		var resources []nicoNamedResource
-		var err error
-		op, err = s.doJSON(ctx, "wait-"+resourceType+"-"+status, http.MethodGet, path+"?pageSize=100", evidence, nil, []int{http.StatusOK}, &resources)
+		resources, operations, err := s.listNICoUIResources(ctx, "wait-"+resourceType+"-"+status, path, evidence)
+		if len(operations) > 0 {
+			op = operations[len(operations)-1]
+		}
 		op.ResourceType, op.ResourceID, op.ExpectedTerminal = resourceType, id, []string{status}
 		if err != nil && !IsRetryableMachineFlowReadError(err) {
 			return op, err
@@ -275,6 +332,11 @@ func (s *MachineFlowSession) ObserveNICoUIData(ctx context.Context, result NICoU
 	if result.InstanceID != "" {
 		checks = append(checks, struct{ name, path, id, status string }{"instance", "/instance", result.InstanceID, "Ready"})
 	}
+	for name, id := range result.InstanceIDs {
+		if id != result.InstanceID {
+			checks = append(checks, struct{ name, path, id, status string }{"instance:" + name, "/instance", id, "Ready"})
+		}
+	}
 	statuses := map[string]string{}
 	collections := map[string][]nicoNamedResource{}
 	ready := true
@@ -288,7 +350,8 @@ func (s *MachineFlowSession) ObserveNICoUIData(ctx context.Context, result NICoU
 		}
 		resources, loaded := collections[check.path]
 		if !loaded {
-			_, err := s.doJSON(ctx, "verify-ui-"+check.name, http.MethodGet, check.path+"?pageSize=100", "/v2/org/{org}/nico"+check.path, nil, []int{http.StatusOK}, &resources)
+			var err error
+			resources, _, err = s.listNICoUIResources(ctx, "verify-ui-"+check.name, check.path, "/v2/org/{org}/nico"+check.path)
 			if err != nil {
 				return statuses, false, err
 			}
@@ -380,6 +443,25 @@ func (s *MachineFlowSession) ensureTargetedInstanceCreation(ctx context.Context,
 }
 
 func normalizeNICoUIDataSpec(spec *NICoUIDataSpec) error {
+	if spec.HardwareName == "" {
+		spec.HardwareName = "dgx-h100"
+	}
+	if spec.HardwareDescription == "" {
+		spec.HardwareDescription = "StratumSIM-discovered DGX H100"
+	}
+	if !validKubernetesName(spec.HardwareName) {
+		return fmt.Errorf("invalid StratumSIM hardware name")
+	}
+	seen := map[string]bool{}
+	for label, id := range spec.Machines {
+		if !validKubernetesName(label) || strings.TrimSpace(id) == "" || seen[id] {
+			return fmt.Errorf("dataset logical resources require unique labeled machine identities")
+		}
+		seen[id] = true
+	}
+	if len(spec.Machines) > 0 && !seen[spec.MachineID] {
+		return fmt.Errorf("primary machine is not in the dataset selection")
+	}
 	spec.SiteID, spec.MachineID, spec.ResourcePrefix, spec.IPBlockPrefix = strings.TrimSpace(spec.SiteID), strings.TrimSpace(spec.MachineID), strings.TrimSpace(spec.ResourcePrefix), strings.TrimSpace(spec.IPBlockPrefix)
 	missing := make([]string, 0, 4)
 	for name, value := range map[string]string{"site_id": spec.SiteID, "machine_id": spec.MachineID, "resource_prefix": spec.ResourcePrefix, "ip_block_prefix": spec.IPBlockPrefix} {
@@ -402,6 +484,17 @@ func normalizeNICoUIDataSpec(spec *NICoUIDataSpec) error {
 		return fmt.Errorf("NICo UI data population IPv4 block prefix must be network-aligned")
 	}
 	return nil
+}
+
+func nicoUIDataMachines(spec NICoUIDataSpec) map[string]string {
+	if len(spec.Machines) == 0 {
+		return map[string]string{spec.ResourcePrefix + "-instance": spec.MachineID}
+	}
+	machines := map[string]string{}
+	for label, id := range spec.Machines {
+		machines[spec.ResourcePrefix+"-"+label+"-instance"] = id
+	}
+	return machines
 }
 
 func (s *MachineFlowSession) currentTenant(ctx context.Context) (nicoNamedResource, LifecycleOperationResult, error) {
@@ -427,12 +520,14 @@ func (s *MachineFlowSession) ensureNamedResource(ctx context.Context, resourceTy
 			dryRunMachineFlowOperation("create-"+resourceType, http.MethodPost, evidencePath, resourceType, id),
 		}, nil
 	}
-	var existing []nicoNamedResource
-	listOp, err := s.doJSON(ctx, "list-"+resourceType, http.MethodGet, listPath, evidencePath, nil, []int{http.StatusOK}, &existing)
-	operations := []LifecycleOperationResult{listOp}
+	existing, operations, err := s.listNICoUIResources(ctx, "list-"+resourceType, listPath, evidencePath)
 	if err != nil {
 		return nicoNamedResource{}, false, operations, fmt.Errorf("list NICo %s: %w", resourceType, err)
 	}
+	return s.ensureNamedResourceFromInventory(ctx, resourceType, createPath, evidencePath, name, payload, additionalMatch, existing, operations)
+}
+
+func (s *MachineFlowSession) ensureNamedResourceFromInventory(ctx context.Context, resourceType, createPath, evidencePath, name string, payload map[string]any, additionalMatch func(nicoNamedResource) bool, existing []nicoNamedResource, operations []LifecycleOperationResult) (nicoNamedResource, bool, []LifecycleOperationResult, error) {
 	matches := make([]nicoNamedResource, 0, 1)
 	for _, candidate := range existing {
 		nameMatches := candidate.Name == name
@@ -447,7 +542,9 @@ func (s *MachineFlowSession) ensureNamedResource(ctx context.Context, resourceTy
 		return nicoNamedResource{}, false, operations, fmt.Errorf("NICo %s %q matched %d records", resourceType, name, len(matches))
 	}
 	if len(matches) == 1 {
-		operations[0].ResourceType, operations[0].ResourceID, operations[0].ActualTerminal = resourceType, matches[0].ID, "Exact existing resource reused"
+		if len(operations) > 0 {
+			operations[0].ResourceType, operations[0].ResourceID, operations[0].ActualTerminal = resourceType, matches[0].ID, "Exact existing resource reused"
+		}
 		return matches[0], false, operations, nil
 	}
 	var created nicoNamedResource
@@ -463,15 +560,62 @@ func (s *MachineFlowSession) ensureNamedResource(ctx context.Context, resourceTy
 	return created, true, operations, nil
 }
 
+// listNICoUIResources follows every page before deciding a named resource is
+// absent. Repeated identities fail closed rather than causing duplicate creates.
+func (s *MachineFlowSession) listNICoUIResources(ctx context.Context, action, path, evidence string) ([]nicoNamedResource, []LifecycleOperationResult, error) {
+	return s.listNICoUIResourcesByIdentity(ctx, action, path, evidence, func(item nicoNamedResource) string { return item.ID })
+}
+
+// Instance-type associations are keyed by machineId, not the deprecated id.
+// Keep this contract specific to the association endpoint: ordinary resources
+// still require id, and duplicate machineIds must fail even if legacy ids differ.
+func (s *MachineFlowSession) listNICoInstanceTypeAssociations(ctx context.Context, action, instanceTypeID string) ([]nicoNamedResource, []LifecycleOperationResult, error) {
+	path := "/instance/type/" + url.PathEscape(instanceTypeID) + "/machine"
+	evidence := "/v2/org/{org}/nico/instance/type/{instanceTypeId}/machine"
+	return s.listNICoUIResourcesByIdentity(ctx, action, path, evidence, func(item nicoNamedResource) string { return item.MachineID })
+}
+
+func (s *MachineFlowSession) listNICoUIResourcesByIdentity(ctx context.Context, action, path, evidence string, identity func(nicoNamedResource) string) ([]nicoNamedResource, []LifecycleOperationResult, error) {
+	parsed, err := url.Parse(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	query := parsed.Query()
+	query.Set("pageSize", "100")
+	var all []nicoNamedResource
+	var operations []LifecycleOperationResult
+	seen := map[string]bool{}
+	for page := 1; page <= 1000; page++ {
+		query.Set("pageNumber", strconv.Itoa(page))
+		parsed.RawQuery = query.Encode()
+		var items []nicoNamedResource
+		op, err := s.doJSON(ctx, action, http.MethodGet, parsed.String(), evidence, nil, []int{http.StatusOK}, &items)
+		operations = append(operations, op)
+		if err != nil {
+			return nil, operations, err
+		}
+		for _, item := range items {
+			id := identity(item)
+			if id == "" || seen[id] {
+				return nil, operations, fmt.Errorf("NICo UI collection %s returned missing or repeated identity on page %d", path, page)
+			}
+			seen[id] = true
+		}
+		all = append(all, items...)
+		if len(items) < 100 {
+			return all, operations, nil
+		}
+	}
+	return nil, operations, fmt.Errorf("NICo UI collection %s exceeded the pagination bound", path)
+}
+
 func (s *MachineFlowSession) ensureMachineInstanceTypeAssociation(ctx context.Context, instanceTypeID, machineID string) ([]LifecycleOperationResult, error) {
 	path := "/instance/type/" + url.PathEscape(instanceTypeID) + "/machine"
 	evidence := "/v2/org/{org}/nico/instance/type/{instanceTypeId}/machine"
 	if s.dryRun {
 		return []LifecycleOperationResult{dryRunMachineFlowOperation("associate-machine-instance-type", http.MethodPost, evidence, "machine-instance-type", machineID)}, nil
 	}
-	var associations []nicoNamedResource
-	listOp, err := s.doJSON(ctx, "list-machine-instance-type", http.MethodGet, path+"?pageSize=100", evidence, nil, []int{http.StatusOK}, &associations)
-	operations := []LifecycleOperationResult{listOp}
+	associations, operations, err := s.listNICoInstanceTypeAssociations(ctx, "list-machine-instance-type", instanceTypeID)
 	if err != nil {
 		return operations, err
 	}

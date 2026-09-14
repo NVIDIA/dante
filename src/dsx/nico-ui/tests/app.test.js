@@ -859,6 +859,25 @@ test("configuration explicitly reports that credential inventory is unsupported"
   assert.doesNotMatch(rendered, /Rotate credential/);
 });
 
+test("dual-role tenant configuration shows own site-independent iPXE without exposing foreign definitions", () => {
+  const data = capacityWorkflowData({
+    currentTenant: { id: "tenant-own", org: "tenant-own-org" },
+    operatingSystems: [
+      { id: "os-own", name: "Own global iPXE", tenantId: "tenant-own", type: "iPXE", siteIds: [], siteCount: 0, status: "Ready" },
+      { id: "os-foreign", name: "Foreign global iPXE", tenantId: "tenant-foreign-secret", type: "iPXE", siteIds: [], siteCount: 0, status: "Ready" },
+      { id: "os-provider", name: "Provider global iPXE", infrastructureProviderId: "provider-a", type: "iPXE", siteIds: [], siteCount: 0, status: "Ready" },
+      { id: "os-image", name: "Image at another site", tenantId: "tenant-own", type: "Image", siteIds: ["site-b"], siteCount: 1, status: "Ready" }
+    ]
+  });
+  const runtime = { dataMode: "live", authorizationRoles: ["PROVIDER_ADMIN", "TENANT_ADMIN"], operatorPerspective: "tenant" };
+  const tenant = renderApplication(data, "#configuration", runtime).main;
+  assert.match(tenant, /Own global iPXE/);
+  assert.doesNotMatch(tenant, /Foreign global iPXE|Provider global iPXE|Image at another site/);
+  const provider = renderApplication(data, "#configuration", { ...runtime, operatorPerspective: "provider" }).main;
+  assert.match(provider, /Provider global iPXE/);
+  assert.doesNotMatch(provider, /Own global iPXE|Foreign global iPXE/);
+});
+
 test("task detail is loaded once on demand without mutating list data", async () => {
   const summary = {
     id: "run-a",

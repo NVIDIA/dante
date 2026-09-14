@@ -3,7 +3,10 @@
 
 package types
 
+import "github.com/nvidia/dante/src/dante/pkg/dsx/nico/dataset"
+
 type Config struct {
+	DatasetFile        string `yaml:"dataset_file,omitempty" path:"true" helptext:"Optional equipment YAML inside the workspace; suppresses the H100 fixture and loads the dataset without starting it"`
 	Skip               *bool  `yaml:"skip" default:"false" helptext:"If true, skip StratumSIM deployment"`
 	Image              string `yaml:"image" helptext:"Existing StratumSIM image in the target Spark registry, including immutable tag or digest"`
 	Namespace          string `yaml:"namespace" default:"stratumsim" helptext:"Dedicated Kubernetes namespace owned by DANTE StratumSIM"`
@@ -13,7 +16,7 @@ type Config struct {
 	WebTransportPort   int    `yaml:"webtransport_port" default:"8089" helptext:"StratumSIM WebTransport UDP service port"`
 	RedfishEnabled     *bool  `yaml:"redfish_enabled" default:"true" helptext:"Load and start the DANTE-owned DGX H100 Redfish fixture for NICo"`
 	RedfishPort        int    `yaml:"redfish_port" default:"10000" helptext:"In-cluster HTTPS port for the NICo-facing StratumSIM Redfish listener"`
-	RedfishProxyImage  string `yaml:"redfish_proxy_image" helptext:"Optional versioned image override containing nginx, openssl, and python3; defaults to the NICo runtime image from build-nico-images results"`
+	RedfishProxyImage  string `yaml:"redfish_proxy_image" helptext:"Optional versioned image override containing nginx, openssl, and python3; defaults to the NICo runtime image from build results or verified cached registry and host results"`
 	RedfishLabel       string `yaml:"redfish_label" default:"nico-dgx-h100" helptext:"Stable simulator label used for NICo identity observation"`
 	RedfishType        string `yaml:"redfish_type" default:"dgx-h100" helptext:"StratumSIM equipment type used for the NICo Redfish fixture"`
 	DatabaseMode       string `yaml:"database_mode" default:"memory" helptext:"Single-instance StratumSIM database mode"`
@@ -35,4 +38,6 @@ type Result struct {
 	PrivateEndpoint   string `yaml:"private_endpoint"`
 	RemoteForwardPort int    `yaml:"remote_forward_port"`
 	URL               string `yaml:"url"`
+
+	Dataset *dataset.Result `yaml:"dataset,omitempty"`
 }

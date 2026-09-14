@@ -3,6 +3,8 @@
 
 package types
 
+import "github.com/nvidia/dante/src/dante/pkg/dsx/nico/dataset"
+
 type Config struct {
 	Skip                     *bool  `yaml:"skip" default:"false" helptext:"If true, skip NICo and StratumSIM Redfish integration"`
 	SourcePath               string `yaml:"source_path" path:"true" helptext:"Unified NICo checkout used to validate the deployed REST OpenAPI contract"`
@@ -37,6 +39,8 @@ type Config struct {
 	IPBlockPrefix            string `yaml:"ip_block_prefix" default:"10.250.0.0" helptext:"Site-level IPv4 prefix contributed through the NICo IP Block API"`
 	IPBlockPrefixLength      int    `yaml:"ip_block_prefix_length" default:"24" helptext:"Prefix length of the site-level IPv4 block"`
 	SubnetPrefixLength       int    `yaml:"subnet_prefix_length" default:"28" helptext:"Prefix length allocated to the Tenant and used by the NICo Subnet"`
+
+	DatasetRacks []string `yaml:"dataset_racks,omitempty" helptext:"Dataset rack labels or [*] for every rack; defaults to the first physical rack; models one compute tray per lab host"`
 }
 
 type Result struct {
@@ -65,4 +69,7 @@ type Result struct {
 	SSHKeyGroupID           string          `yaml:"ssh_key_group_id"`
 	InstanceID              string          `yaml:"instance_id"`
 	CreatedResources        map[string]bool `yaml:"created_resources"`
+
+	Dataset   *dataset.Compatibility `yaml:"dataset,omitempty"`
+	DatasetUI *dataset.UIInventory   `yaml:"dataset_ui,omitempty"`
 }

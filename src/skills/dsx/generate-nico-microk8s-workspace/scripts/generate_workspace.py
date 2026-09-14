@@ -1024,6 +1024,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--dante-repo", type=Path, default=default_repo_root(), help="Dante repository root")
     parser.add_argument("--force", action="store_true", help="Refresh generated YAML and README files")
+    parser.add_argument("--stratumsim-dataset-file", help="Workspace-relative equipment YAML supplied by the operator; requires --stratumsim-only")
+    parser.add_argument("--stratumsim-dataset-racks", nargs="+", help="Rack labels, or quoted '*' for all racks; requires a StratumSIM dataset file")
+    parser.add_argument("--stratumsim-proxy-port", type=int, default=18089, help="StratumSIM-only managed proxy port")
     parser.add_argument(
         "--dpf", action=argparse.BooleanOptionalAction, default=False,
         help="Select dpf_lifecycle (DPF with 13 VMs on existing MicroK8s) from the DPF template; disabled by default",
@@ -1072,6 +1075,10 @@ def parse_args() -> argparse.Namespace:
     args = parser.parse_args()
     if args.stratumsim_image and not args.stratumsim_only:
         parser.error("--stratumsim-image requires --stratumsim-only")
+    if args.stratumsim_dataset_file and not args.stratumsim_only:
+        parser.error("--stratumsim-dataset-file requires --stratumsim-only")
+    if args.stratumsim_dataset_racks and not (args.stratumsim_only and args.stratumsim_dataset_file):
+        parser.error("--stratumsim-dataset-racks requires --stratumsim-only and --stratumsim-dataset-file")
     if args.minimum_disk_gb is not None and args.minimum_disk_gb < 1:
         parser.error("--minimum-disk-gb must be a positive whole number of GB")
     if not 1 <= args.machines <= 99:

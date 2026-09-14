@@ -4,8 +4,10 @@
 import hashlib
 import ipaddress
 import json
+import re
 import subprocess
 import sys
+import tomllib
 import uuid
 
 OWNER = {"app.kubernetes.io/managed-by": "DANTE"}
@@ -129,6 +131,28 @@ def prepare(config):
     security = dict(security, runAsUser=0, runAsNonRoot=False,
                     capabilities={"drop": ["ALL"], "add": ["NET_ADMIN", "NET_BIND_SERVICE"]})
     proxies = [c for c in containers if c["name"] == "bmc-identity-proxy"]
+    dataset_configmap = None
+    if config.get("dataset_sha256"):
+        sha = config["dataset_sha256"]
+        router = get("deployment", "stratumsim-dataset-router", ns)
+        if (not owned(router) or not re.fullmatch(r"[0-9a-f]{64}", sha)
+                or deployment["metadata"].get("annotations", {}).get("dante.nvidia.com/dataset-sha256") != sha
+                or router["metadata"].get("annotations", {}).get("dante.nvidia.com/dataset-sha256") != sha):
+            raise RuntimeError("dataset DHCP requires matching owned simulator and router")
+        router_containers = router["spec"]["template"]["spec"]["containers"]
+        if len(router_containers) != 1 or router_containers[0]["name"] != "stratumsim-dataset-router":
+            raise RuntimeError("unexpected dataset router image owner")
+        proxies = router_containers
+        macs = config.get("host_macs", [])
+        if (not macs or len(macs) != len(set(m.lower() for m in macs))
+                or any(not re.fullmatch(r"02(?::[0-9a-fA-F]{2}){5}", m) for m in macs)):
+            raise RuntimeError("dataset DHCP requires distinct modeled host MACs")
+        volumes = [v for v in template["spec"]["volumes"] if v["name"] == "config" and "configMap" in v]
+        if len(volumes) != 1 or not config.get("dhcp_proxy_script"):
+            raise RuntimeError("dataset DHCP requires the simulator config volume and adapter source")
+        dataset_configmap = get("configmap", volumes[0]["configMap"]["name"], ns)
+        if not owned(dataset_configmap):
+            raise RuntimeError("refusing foreign dataset DHCP config")
     if len(proxies) != 1 or config["gateway"] != str(host[1]):
         raise RuntimeError("DHCP compatibility requires the owned proxy image and first host address gateway")
     dhcp_proxy = {"name": "dhcp-compatibility-proxy", "image": proxies[0]["image"], "imagePullPolicy": "IfNotPresent",
@@ -137,8 +161,17 @@ def prepare(config):
                   "securityContext": {"runAsUser": 0, "runAsNonRoot": False, "allowPrivilegeEscalation": False,
                                       "capabilities": {"drop": ["ALL"], "add": ["NET_BIND_SERVICE"]}},
                   "volumeMounts": [{"name": "config", "mountPath": "/etc/stratumsim", "readOnly": True}]}
+    if dataset_configmap:
+        for mac in config["host_macs"]:
+            dhcp_proxy["command"] += ["--mac", mac]
     annotation_patch = {"k8s.v1.cni.cncf.io/networks": network_annotation,
                         "dante.nvidia.com/native-network-sha": hashlib.sha256(json.dumps(cni, sort_keys=True).encode()).hexdigest()}
+    if dataset_configmap:
+        source = config["dhcp_proxy_script"]
+        annotation_patch["dante.nvidia.com/dhcp-proxy-sha"] = hashlib.sha256(source.encode()).hexdigest()
+        kube("patch", "configmap", dataset_configmap["metadata"]["name"], "-n", ns, "--type=merge", "-p",
+             json.dumps({"metadata": {"resourceVersion": dataset_configmap["metadata"]["resourceVersion"]},
+                         "data": {"dhcp-proxy.py": source}}))
     kube("apply", "-f", "-", data=json.dumps(attachment))
     patch = {"metadata": {"resourceVersion": deployment["metadata"]["resourceVersion"]},
              "spec": {"strategy": {"type": "Recreate", "rollingUpdate": None},
@@ -158,6 +191,16 @@ def destroy(config):
         return {"removed": False}
     if not owned(namespace):
         raise RuntimeError("refusing to destroy an unowned namespace")
+    # Dataset routing may also preserve an independently deployed single-host
+    # simulator. Never delete the active shared proxy as a namespace side effect.
+    router = get("deployment", "stratumsim-dataset-router", ns)
+    if router:
+        api_config = get("configmap", "nico-api-config-files", "nico-system")
+        for name, source in (api_config or {}).get("data", {}).items():
+            if name in ("nico-api-config.toml", "carbide-api-config.toml"):
+                proxy = tomllib.loads(source).get("site_explorer", {}).get("bmc_proxy")
+                if proxy == "stratumsim-dataset-router." + ns + ".svc.cluster.local:443":
+                    raise RuntimeError("detach the active NICo dataset BMC proxy before destroying its namespace; preserved simulator routes would otherwise break")
     resources = kube("api-resources", "--api-group=k8s.cni.cncf.io", "-o", "name")
     attachment = get("network-attachment-definition", NAD, ns) if "network-attachment-definitions" in resources else None
     receipt = None
@@ -170,7 +213,7 @@ def destroy(config):
             raise RuntimeError("invalid native network ownership receipt")
         host = ipaddress.ip_network(receipt["cidr"])
         transit = ipaddress.ip_network(receipt["transit_cidr"])
-        if host.version != 4 or not 24 <= host.prefixlen <= 28 or transit.prefixlen != 30 or receipt["via"] != str(transit[2]):
+        if host.version != 4 or not 20 <= host.prefixlen <= 28 or transit.prefixlen != 30 or receipt["via"] != str(transit[2]):
             raise RuntimeError("invalid native network cleanup addresses")
         routes = json.loads(run(["ip", "-N", "-j", "-4", "route", "show", str(host)]))
         for route in routes:

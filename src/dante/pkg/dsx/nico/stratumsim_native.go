@@ -122,17 +122,29 @@ func stratumSIMNativeRead(ctx context.Context, endpoint, path string, target any
 // StratumSIMNativeNetworkRequest configures only the dedicated simulator lab.
 // Native DHCP owns address acquisition; DANTE does not manufacture leases.
 type StratumSIMNativeNetworkRequest struct {
-	SystemUUID    string `json:"system_uuid"`
-	Endpoint      string `json:"-"`
-	Namespace     string `json:"namespace"`
-	Service       string `json:"service"`
-	Label         string `json:"label"`
-	CIDR          string `json:"cidr"`
-	Gateway       string `json:"gateway"`
-	TransitCIDR   string `json:"transit_cidr"`
-	BMCIPAddress  string `json:"bmc_ip"`
-	BMCMACAddress string `json:"bmc_mac"`
-	RedfishPort   int    `json:"redfish_port"`
+	SystemUUID         string   `json:"system_uuid"`
+	Endpoint           string   `json:"-"`
+	Namespace          string   `json:"namespace"`
+	Service            string   `json:"service"`
+	Label              string   `json:"label"`
+	CIDR               string   `json:"cidr"`
+	Gateway            string   `json:"gateway"`
+	TransitCIDR        string   `json:"transit_cidr"`
+	BMCIPAddress       string   `json:"bmc_ip"`
+	BMCMACAddress      string   `json:"bmc_mac"`
+	RedfishPort        int      `json:"redfish_port"`
+	NetworkName        string   `json:"network_name,omitempty"`
+	DomainBMCIPAddress string   `json:"-"`
+	DatasetSHA256      string   `json:"dataset_sha256,omitempty"`
+	HostMACs           []string `json:"host_macs,omitempty"`
+	DHCPProxyScript    string   `json:"dhcp_proxy_script,omitempty"`
+}
+
+func stratumSIMNetworkName(req StratumSIMNativeNetworkRequest) string {
+	if req.NetworkName != "" {
+		return req.NetworkName
+	}
+	return stratumSIMNativeNetwork
 }
 
 type StratumSIMNativeLease struct {
@@ -162,8 +174,8 @@ func validateStratumSIMNativeNetwork(req StratumSIMNativeNetworkRequest) error {
 		}
 	}
 	prefix, err := netip.ParsePrefix(req.CIDR)
-	if err != nil || !prefix.Addr().Is4() || prefix != prefix.Masked() || prefix.Bits() < 24 || prefix.Bits() > 28 {
-		return fmt.Errorf("native StratumSIM host CIDR must be a canonical IPv4 /24 through /28")
+	if err != nil || !prefix.Addr().Is4() || prefix != prefix.Masked() || prefix.Bits() < 20 || prefix.Bits() > 28 {
+		return fmt.Errorf("native StratumSIM host CIDR must be a canonical IPv4 /20 through /28")
 	}
 	gateway, err := netip.ParseAddr(req.Gateway)
 	if err != nil || gateway != prefix.Addr().Next() {
@@ -292,7 +304,11 @@ func (c Client) ensureStratumSIMForgeNetwork(ctx context.Context, cert *ClientCe
 		if err != nil || exists {
 			return err
 		}
-		domainID, err := stratumSIMBMCNetworkDomain(all["network_segments"], req.BMCIPAddress)
+		domainAddress := req.BMCIPAddress
+		if req.DomainBMCIPAddress != "" {
+			domainAddress = req.DomainBMCIPAddress
+		}
+		domainID, err := stratumSIMBMCNetworkDomain(all["network_segments"], domainAddress)
 		if err != nil {
 			return err
 		}
@@ -371,7 +387,7 @@ func stratumSIMForgeNetworkCreation(data json.RawMessage, req StratumSIMNativeNe
 	if _, err := uuid.Parse(domains[0].ID.Value); err != nil {
 		return nil, fmt.Errorf("native StratumSIM host network domain has no valid ID")
 	}
-	return map[string]any{"name": stratumSIMNativeNetwork, "segment_type": "HOST_INBAND", "subdomain_id": map[string]any{"value": domains[0].ID.Value}, "mtu": 1500, "prefixes": []any{map[string]any{"prefix": req.CIDR, "gateway": req.Gateway, "reserve_first": 5}}}, nil
+	return map[string]any{"name": stratumSIMNetworkName(req), "segment_type": "HOST_INBAND", "subdomain_id": map[string]any{"value": domains[0].ID.Value}, "mtu": 1500, "prefixes": []any{map[string]any{"prefix": req.CIDR, "gateway": req.Gateway, "reserve_first": 5}}}, nil
 }
 
 func stratumSIMNetworkExists(data json.RawMessage, req StratumSIMNativeNetworkRequest) (bool, error) {
@@ -401,7 +417,7 @@ func stratumSIMNetworkExists(data json.RawMessage, req StratumSIMNativeNetworkRe
 				return false, err
 			}
 			if existing.Overlaps(wanted) {
-				if network.Name == stratumSIMNativeNetwork && network.Config.Type == "HOST_INBAND" && p.Prefix == req.CIDR && p.Gateway == req.Gateway && len(network.Config.Prefixes) == 1 {
+				if network.Name == stratumSIMNetworkName(req) && network.Config.Type == "HOST_INBAND" && p.Prefix == req.CIDR && p.Gateway == req.Gateway && len(network.Config.Prefixes) == 1 {
 					if _, err := uuid.Parse(network.Config.SubdomainID.Value); err != nil {
 						return false, fmt.Errorf("existing DANTE host network has no valid NICo domain link; DHCP cannot work; supported lab recovery is required")
 					}
@@ -410,7 +426,7 @@ func stratumSIMNetworkExists(data json.RawMessage, req StratumSIMNativeNetworkRe
 				return false, fmt.Errorf("native host CIDR overlaps existing Forge network %q", network.Name)
 			}
 		}
-		if network.Name == stratumSIMNativeNetwork {
+		if network.Name == stratumSIMNetworkName(req) {
 			return false, fmt.Errorf("existing DANTE host network has a different prefix")
 		}
 	}
@@ -419,18 +435,27 @@ func stratumSIMNetworkExists(data json.RawMessage, req StratumSIMNativeNetworkRe
 
 // EnsureStratumSIMNativeLease obtains evidence only from the native DHCP API.
 func (c Client) EnsureStratumSIMNativeLease(ctx context.Context, endpoint, label, cidr string) (StratumSIMNativeLease, error) {
+	return c.EnsureStratumSIMNativeHostLease(ctx, endpoint, label, cidr, stratumSIMNativeNetwork, StratumSIMHostMACAddress)
+}
+
+// EnsureStratumSIMNativeHostLease supports independent dataset hosts while
+// requiring native DHCP evidence for the exact label, network and MAC.
+func (c Client) EnsureStratumSIMNativeHostLease(ctx context.Context, endpoint, label, cidr, network, mac string) (StratumSIMNativeLease, error) {
+	if !validKubernetesName(label) || !validKubernetesName(network) || !macAddressPattern.MatchString(mac) {
+		return StratumSIMNativeLease{}, fmt.Errorf("native DHCP requires an exact simulator label, network and host MAC")
+	}
 	if dante_exec.DefaultExecMode == "dry-run" {
-		return StratumSIMNativeLease{Equipment: label, Interface: stratumSIMBootInterface, Network: stratumSIMNativeNetwork, MAC: StratumSIMHostMACAddress, Address: "198.18.0.5", State: "dhcp_bound", Source: "external_dhcp"}, dante_exec.RecordActionEvent("nico native StratumSIM DHCP", nil)
+		return StratumSIMNativeLease{Equipment: label, Interface: stratumSIMBootInterface, Network: network, MAC: mac, Address: "198.18.0.5", State: "dhcp_bound", Source: "external_dhcp"}, dante_exec.RecordActionEvent("nico native StratumSIM DHCP", nil)
 	}
 	var leases struct {
 		Leases []StratumSIMNativeLease `json:"leases"`
 	}
-	if err := stratumSIMNativeJSON(ctx, endpoint, http.MethodGet, "/api/v1/management-networks/"+stratumSIMNativeNetwork+"/leases", nil, &leases); err != nil {
+	if err := stratumSIMNativeJSON(ctx, endpoint, http.MethodGet, "/api/v1/management-networks/"+network+"/leases", nil, &leases); err != nil {
 		return StratumSIMNativeLease{}, err
 	}
 	for _, lease := range leases.Leases {
 		if lease.Equipment == label && lease.Interface == stratumSIMBootInterface && lease.State == "dhcp_bound" {
-			err := validateStratumSIMNativeLease(lease, label, cidr)
+			err := validateStratumSIMNativeHostLease(lease, label, cidr, network, mac)
 			if !errors.Is(err, errStratumSIMNativeLeaseExpired) {
 				return lease, err
 			}
@@ -450,16 +475,20 @@ func (c Client) EnsureStratumSIMNativeLease(ctx context.Context, endpoint, label
 		}
 		return renewed.Lease, fmt.Errorf("native StratumSIM DHCP failed: %s", renewed.Reason)
 	}
-	return renewed.Lease, validateStratumSIMNativeLease(renewed.Lease, label, cidr)
+	return renewed.Lease, validateStratumSIMNativeHostLease(renewed.Lease, label, cidr, network, mac)
 }
 
 func validateStratumSIMNativeLease(lease StratumSIMNativeLease, label, cidr string) error {
+	return validateStratumSIMNativeHostLease(lease, label, cidr, stratumSIMNativeNetwork, StratumSIMHostMACAddress)
+}
+
+func validateStratumSIMNativeHostLease(lease StratumSIMNativeLease, label, cidr, network, mac string) error {
 	prefix, err := netip.ParsePrefix(cidr)
 	if err != nil {
 		return err
 	}
 	address, err := netip.ParseAddr(lease.Address)
-	if err != nil || !prefix.Contains(address) || lease.Equipment != label || lease.Interface != stratumSIMBootInterface || lease.Network != stratumSIMNativeNetwork || !strings.EqualFold(lease.MAC, StratumSIMHostMACAddress) || lease.State != "dhcp_bound" || lease.Source != "external_dhcp" {
+	if err != nil || !prefix.Contains(address) || lease.Equipment != label || lease.Interface != stratumSIMBootInterface || lease.Network != network || !strings.EqualFold(lease.MAC, mac) || lease.State != "dhcp_bound" || lease.Source != "external_dhcp" {
 		return fmt.Errorf("native DHCP lease does not match the exact simulator host/network")
 	}
 	expiry, err := time.Parse(time.RFC3339, lease.ExpiresAt)
@@ -493,6 +522,22 @@ func (c Client) ValidateStratumSIMNativePXE(ctx context.Context, endpoint, label
 }
 
 func stratumSIMNativeJSON(ctx context.Context, endpoint, method, path string, body, target any) error {
+	for attempt := 0; ; attempt++ {
+		err := stratumSIMNativeJSONWithLimits(ctx, endpoint, method, path, body, target, 30*time.Second, 4<<20)
+		var networkError net.Error
+		transient := errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || (errors.As(err, &networkError) && networkError.Timeout())
+		if err == nil || method != http.MethodGet || !transient || attempt >= 2 || ctx.Err() != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(attempt+1) * 250 * time.Millisecond):
+		}
+	}
+}
+
+func stratumSIMNativeJSONWithLimits(ctx context.Context, endpoint, method, path string, body, target any, timeout time.Duration, responseLimit int64) error {
 	base, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(endpoint, "/")+path, nil)
 	if err != nil {
 		return err
@@ -509,7 +554,7 @@ func stratumSIMNativeJSON(ctx context.Context, endpoint, method, path string, bo
 		base.Body = io.NopCloser(bytes.NewReader(data))
 		base.Header.Set("Content-Type", "application/json")
 	}
-	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return fmt.Errorf("native simulator API redirect refused") }}
+	client := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return fmt.Errorf("native simulator API redirect refused") }}
 	response, err := client.Do(base)
 	if err != nil {
 		return err
@@ -523,7 +568,7 @@ func stratumSIMNativeJSON(ctx context.Context, endpoint, method, path string, bo
 		Data    json.RawMessage `json:"data"`
 		Error   json.RawMessage `json:"error"`
 	}
-	if err = json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&envelope); err != nil {
+	if err = json.NewDecoder(io.LimitReader(response.Body, responseLimit)).Decode(&envelope); err != nil {
 		return err
 	}
 	if !envelope.Success {

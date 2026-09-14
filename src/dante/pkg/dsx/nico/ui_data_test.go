@@ -6,14 +6,45 @@ package nico
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"gotest.tools/v3/assert"
 )
+
+func TestNICoUIResourcePaginationReusesLaterPageAndRejectsRepeatedPages(t *testing.T) {
+	repeat := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, r.Method, http.MethodGet)
+		page, err := strconv.Atoi(r.URL.Query().Get("pageNumber"))
+		assert.NilError(t, err)
+		assert.Equal(t, r.URL.Query().Get("siteId"), "site-a")
+		var items []nicoNamedResource
+		if page == 1 || repeat {
+			for i := 0; i < 100; i++ {
+				items = append(items, nicoNamedResource{ID: fmt.Sprint(i), Name: fmt.Sprint(i)})
+			}
+		} else {
+			items = append(items, nicoNamedResource{ID: "target-id", Name: "target", Status: "Ready"})
+		}
+		writeLifecycleJSON(t, w, http.StatusOK, items)
+	}))
+	defer server.Close()
+	s := &MachineFlowSession{client: NewLifecycleHTTPClient(server.Client(), false), token: "token", req: LifecycleRequest{BaseURL: server.URL, Organization: "test"}}
+	resource, created, operations, err := s.ensureNamedResource(context.Background(), "instance", "/instance?siteId=site-a", "/instance", "/v2/org/{org}/nico/instance", "target", nil, nil)
+	assert.NilError(t, err)
+	assert.Equal(t, resource.ID, "target-id")
+	assert.Assert(t, !created)
+	assert.Equal(t, len(operations), 2)
+	repeat = true
+	_, _, _, err = s.ensureNamedResource(context.Background(), "instance", "/instance?siteId=site-a", "/instance", "/v2/org/{org}/nico/instance", "target", nil, nil)
+	assert.ErrorContains(t, err, "repeated identity")
+}
 
 func TestEnsureNICoUIDataReusesExistingAPIResources(t *testing.T) {
 	for _, mode := range []string{"reuse", "create-instance"} {

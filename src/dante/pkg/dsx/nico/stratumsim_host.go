@@ -36,6 +36,9 @@ type StratumSIMHostRequest struct {
 	NativeEndpoint    string
 	SimulatorLabel    string
 	HostNetworkCIDR   string
+	HostNetworkName   string
+	DatasetNamespace  string
+	DatasetSHA256     string
 	Identity          StratumSIMNICoIdentity
 }
 
@@ -122,7 +125,15 @@ func (c Client) ReconcileStratumSIMHost(ctx context.Context, certificate *Client
 		err := dante_exec.RecordActionEvent("nico simulate StratumSIM scout lifecycle", map[string]any{"expected_machine_id": req.ExpectedMachineID, "bmc_mac_address": req.Identity.BMCMACAddress, "simulated": true})
 		return StratumSIMHostResult{MachineID: "dry-run-core-machine-1", State: "Ready", Actions: []string{"dry-run-scout"}}, err
 	}
-	links, err := c.GetExpectedMachineLinks(ctx, certificate, ExpectedMachineLinksRequest{ExpectedMachines: []ExpectedMachineLinkIdentity{{ExpectedMachineID: req.ExpectedMachineID}}})
+	var links []LinkedExpectedMachine
+	var err error
+	if c.datasetLinks != nil {
+		if link, ok := c.datasetLinks[req.ExpectedMachineID]; ok {
+			links = []LinkedExpectedMachine{link}
+		}
+	} else {
+		links, err = c.GetExpectedMachineLinks(ctx, certificate, ExpectedMachineLinksRequest{ExpectedMachines: []ExpectedMachineLinkIdentity{{ExpectedMachineID: req.ExpectedMachineID}}})
+	}
 	if err != nil {
 		return result, err
 	}
@@ -189,12 +200,14 @@ func (c Client) ReconcileStratumSIMHost(ctx context.Context, certificate *Client
 	}
 	err = c.withForgeAdmin(ctx, certificate, target, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
 		idValue := func(id string) map[string]any { return map[string]any{"machine_id": map[string]string{"id": id}} }
-		session := certificate.stratumSIMHost
+		certificate.stratumSIMHostsMu.Lock()
+		session := certificate.stratumSIMHosts[req.ExpectedMachineID]
+		certificate.stratumSIMHostsMu.Unlock()
 		if session != nil && (session.expectedID != req.ExpectedMachineID || session.machineID != link.MachineID) {
 			return fmt.Errorf("simulated scout session no longer matches the linked machine")
 		}
 		if session == nil {
-			ifaceID, err := c.stratumSIMDHCPInterface(callCtx, connection, service, link.MachineID, req)
+			ifaceID, err := c.stratumSIMDHCPInterface(callCtx, connection, service, link.MachineID, req, stratumSIMHostRequiresScoutPXE(link.MachineID, machine.State))
 			if err != nil {
 				return err
 			}
@@ -234,7 +247,12 @@ func (c Client) ReconcileStratumSIMHost(ctx context.Context, certificate *Client
 				return fmt.Errorf("decode scout enrollment certificate")
 			}
 			session = &stratumSIMScoutSession{machineID: discovered.ID, expectedID: req.ExpectedMachineID, certificate: &ClientCertificate{certificatePEM: issued.PublicKey, privateKeyPEM: issued.PrivateKey, issuingCAPEM: issued.IssuingCA}}
-			certificate.stratumSIMHost = session
+			certificate.stratumSIMHostsMu.Lock()
+			if certificate.stratumSIMHosts == nil {
+				certificate.stratumSIMHosts = map[string]*stratumSIMScoutSession{}
+			}
+			certificate.stratumSIMHosts[req.ExpectedMachineID] = session
+			certificate.stratumSIMHostsMu.Unlock()
 			result.Actions = append(result.Actions, "DiscoverMachine")
 		}
 		scout, err := stratumSIMProtocolConnection(connection, target.serverName, certificate, session.certificate)
@@ -334,12 +352,32 @@ func stratumSIMProtocolConnection(admin grpc.ClientConnInterface, serverName str
 	return grpc.NewClient(connection.Target(), grpc.WithTransportCredentials(credentials.NewTLS(config)))
 }
 
-func (c Client) stratumSIMDHCPInterface(ctx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor, machineID string, req StratumSIMHostRequest) (string, error) {
-	lease, err := c.EnsureStratumSIMNativeLease(ctx, req.NativeEndpoint, req.SimulatorLabel, req.HostNetworkCIDR)
+// An already enrolled host waiting for its tenant reboot serves the tenant's
+// iPXE script, not Scout. On resume, retain all identity/lease/interface checks
+// but do not require that tenant script to validate as a Scout boot image.
+func stratumSIMHostRequiresScoutPXE(machineID, state string) bool {
+	return !strings.HasPrefix(machineID, "fm100h") || state != "Assigned/WaitingForRebootToReady"
+}
+
+func (c Client) stratumSIMDHCPInterface(ctx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor, machineID string, req StratumSIMHostRequest, requireScoutPXE bool) (string, error) {
+	mac, _, _, _, err := stratumSIMScoutHardware(req.Identity)
 	if err != nil {
 		return "", err
 	}
-	response, err := invokeStratumSIMHostJSON(ctx, connection, service, "FindInterfaces", map[string]any{})
+	network := req.HostNetworkName
+	if network == "" {
+		network = stratumSIMNativeNetwork
+	}
+	var lease StratumSIMNativeLease
+	if req.DatasetNamespace != "" {
+		lease, err = c.EnsureStratumSIMDatasetHostLease(ctx, req)
+	} else {
+		lease, err = c.EnsureStratumSIMNativeHostLease(ctx, req.NativeEndpoint, req.SimulatorLabel, req.HostNetworkCIDR, network, mac)
+	}
+	if err != nil {
+		return "", err
+	}
+	response, err := invokeStratumSIMHostJSON(ctx, connection, service, "FindInterfaces", stratumSIMHostInterfaceQuery(req, lease))
 	if err != nil {
 		return "", err
 	}
@@ -365,8 +403,10 @@ func (c Client) stratumSIMDHCPInterface(ctx context.Context, connection grpc.Cli
 		}
 		for _, address := range iface.Addresses {
 			if address == lease.Address {
-				if err = c.ValidateStratumSIMNativePXE(ctx, req.NativeEndpoint, req.SimulatorLabel); err != nil {
-					return "", err
+				if requireScoutPXE {
+					if err = c.ValidateStratumSIMNativePXE(ctx, req.NativeEndpoint, req.SimulatorLabel); err != nil {
+						return "", err
+					}
 				}
 				return iface.ID.Value, nil
 			}
@@ -376,7 +416,20 @@ func (c Client) stratumSIMDHCPInterface(ctx context.Context, connection grpc.Cli
 	return "", fmt.Errorf("native DHCP lease has no corresponding NICo host interface")
 }
 
+func stratumSIMHostInterfaceQuery(req StratumSIMHostRequest, lease StratumSIMNativeLease) map[string]any {
+	if req.DatasetNamespace != "" {
+		// The NICo-ACKed lease is already verified. Fetch only its interface
+		// instead of transferring every site's interfaces for every tray.
+		return map[string]any{"ip": lease.Address}
+	}
+	return map[string]any{}
+}
+
 func stratumSIMScoutDiscovery(identity StratumSIMNICoIdentity, interfaceID string) (map[string]any, error) {
+	mac, architecture, machineType, product, err := stratumSIMScoutHardware(identity)
+	if err != nil {
+		return nil, err
+	}
 	// This reproducible, self-signed test certificate provides a stable simulated
 	// identity for NICo's required EK field. It is not hardware-backed, is never
 	// registered as a trusted CA, and is not evidence of TPM attestation.
@@ -390,11 +443,41 @@ func stratumSIMScoutDiscovery(identity StratumSIMNICoIdentity, interfaceID strin
 	return map[string]any{
 		"machine_interface_id": map[string]string{"value": interfaceID}, "create_machine": false,
 		"discovery_reporter": "MACHINE_DISCOVERY_REPORTER_SCOUT", "discovery_reporter_version": "dante-stratumsim-simulated-scout-v1",
-		"info": map[string]any{"machine_type": "x86_64", "machine_arch": "X86_64", "tpm_ek_certificate": base64.StdEncoding.EncodeToString(cert),
-			"dmi_data":           map[string]string{"product_serial": identity.ChassisSerialNumber, "chassis_serial": identity.ExpectedSerialNumber, "product_name": "DGX H100", "sys_vendor": "NVIDIA"},
-			"network_interfaces": []any{map[string]any{"mac_address": StratumSIMHostMACAddress}},
+		"info": map[string]any{"machine_type": machineType, "machine_arch": architecture, "tpm_ek_certificate": base64.StdEncoding.EncodeToString(cert),
+			"dmi_data":           map[string]string{"product_serial": identity.ChassisSerialNumber, "chassis_serial": identity.ExpectedSerialNumber, "product_name": product, "sys_vendor": "NVIDIA"},
+			"network_interfaces": []any{map[string]any{"mac_address": mac}},
 		},
 	}, nil
+}
+
+// Empty fields retain the single-H100 contract. Dataset callers must supply
+// their own MAC and explicit architecture/product, never reuse the singleton.
+func stratumSIMScoutHardware(identity StratumSIMNICoIdentity) (mac, architecture, machineType, product string, err error) {
+	mac, architecture, product = identity.HostMACAddress, identity.MachineArchitecture, identity.ProductName
+	if mac == "" {
+		mac = StratumSIMHostMACAddress
+	}
+	if !macAddressPattern.MatchString(mac) {
+		return "", "", "", "", fmt.Errorf("invalid simulated Scout host MAC")
+	}
+	if architecture == "" {
+		architecture = "X86_64"
+	}
+	switch architecture {
+	case "X86_64":
+		machineType = "x86_64"
+		if product == "" {
+			product = "DGX H100"
+		}
+	case "AARCH64":
+		machineType = "aarch64"
+		if product == "" || identity.HostMACAddress == "" {
+			return "", "", "", "", fmt.Errorf("ARM simulator requires its own product and host MAC")
+		}
+	default:
+		return "", "", "", "", fmt.Errorf("unsupported simulated Scout architecture %q", architecture)
+	}
+	return mac, architecture, machineType, product, nil
 }
 
 // GetForgeMachineSnapshot observes a single host, including its discovered
