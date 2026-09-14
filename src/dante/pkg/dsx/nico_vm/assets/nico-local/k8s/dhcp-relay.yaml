@@ -24,7 +24,11 @@ data:
       bytes.fromhex(f"020000{number:02x}0002")
       for number in range(1, MACHINE_COUNT + 1)
     }
-    ADMIN_CLIENT_MACS = HOST_CLIENT_MACS
+    DIRECT_INJECT_DPU_CLIENT_MACS = {
+      bytes.fromhex(f"020000{number:02x}0003")
+      for number in range(1, FORCE_INJECT + 1)
+    }
+    ADMIN_CLIENT_MACS = HOST_CLIENT_MACS | DIRECT_INJECT_DPU_CLIENT_MACS
     BLANK_DPU_CLIENT_MACS = {
       bytes.fromhex(f"020000{number:02x}0003")
       for number in range(FORCE_INJECT + 1, MACHINE_COUNT + 1)
