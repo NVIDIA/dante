@@ -85,24 +85,60 @@ microk8s kubectl apply -f "${SECRETS_FILE}"
 // launchlayer-csc-namespace,inventory-secrets,02-vault-auth}.yaml.
 // Idempotent.
 //
+// Also seeds kv/components/event-bus/launchlayer-nats-serviceauth itself,
+// the Vault value the natsStreamCreate hook's secret reads from. This
+// value is also seeded by SeedLaunchLayerDHCredentials (shardAllocation
+// needs the same credential), and in the full deploy-launch-layer
+// workflow that task already runs first, so this looked redundant there.
+// But deploy-launch-layer-csc's own chart has its own natsStreamCreate
+// hook Job for compute-api/vpc, independent of shardAllocation's -- found
+// live running the CSC tier on its own, skipping the DH-only credentials
+// task: the hook Job sat in CreateContainerConfigError forever ("secret
+// csc-nats-streamcreate-credentials not found") because nothing had ever
+// written this Vault path. Seeding it here too (idempotent, same
+// deterministic source file) means apply-csc-resources no longer has a
+// hidden dependency on a DH-named task to deploy the CSC tier standalone.
+// keycloakSecretsDir must match whatever eventbus.ConfigureKeycloakRealm
+// was run with (reads launchlayer.secret from it).
+//
+// Also seeds kv/ngc/dsx/api-key/launchlayer-vmaas-dev itself -- the
+// fcypcg1knhby/vmaas-dev NGC org key inventorySecretsManifest's
+// ngc-launchlayer-vmaas-dev-registry-creds VaultStaticSecret (applied
+// above) reads to build launchlayer-csc's own image pull secret. Same gap
+// as the NATS serviceAuth above: only SeedLaunchLayerDHCredentials seeded
+// this previously. Confirmed live: without it, every launchlayer-csc pod
+// pulling a v1.1.34 image (e.g. compute-api-migrate-database) sat in
+// ImagePullBackOff, and nvcr.io correctly 403'd the anonymous pull attempt
+// once the (empty) pull secret failed to authenticate. ngcLaunchlayerAPIKey
+// is the same fcypcg1knhby/vmaas-dev NGC org key
+// SeedLaunchLayerDHCredentials takes -- pass "" to skip seeding (e.g. a
+// rerun where the key is already correctly in Vault).
+//
 // Waits for all five newly-seeded passwords to actually work (a real psql
 // connection each) before returning, for the same reason
 // ApplyCNPGResources does: CNPG's managed-role reconciler needs real time
 // to apply a changed password to the running Postgres role, and
 // deploy-launch-layer-csc's pre-upgrade DB-migration Jobs would otherwise
 // race it.
-func ApplyCSCResources(client nico.Client) error {
+func ApplyCSCResources(client nico.Client, keycloakSecretsDir, ngcLaunchlayerAPIKey string) error {
 	return runScriptWithRetry(client, applyCSCResourcesScript, map[string]string{
 		"DANTE_LAUNCHLAYER_CSC_NAMESPACE_MANIFEST":         launchlayerCSCNamespaceManifest,
 		"DANTE_VAULT_AUTH_MANIFEST":                        vaultAuthManifest,
 		"DANTE_INVENTORY_SECRETS_MANIFEST":                 inventorySecretsManifest,
 		"DANTE_CSC_DB_CREDENTIALS_MANIFEST":                cscDBCredentialsManifest,
 		"DANTE_CSC_NATS_STREAMCREATE_CREDENTIALS_MANIFEST": cscNatsStreamcreateCredentialsManifest,
+		"DANTE_LAUNCH_LAYER_KEYCLOAK_SECRETS_DIR":          keycloakSecretsDir,
+		"DANTE_NGC_LAUNCHLAYER_API_KEY":                    ngcLaunchlayerAPIKey,
 	}, 3)
 }
 
 const applyCSCResourcesScript = `
 export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
+export VAULT_SKIP_VERIFY=true
+VAULT_TOKEN=$(microk8s kubectl get secret -n vault vaultroottoken -o jsonpath='{.data.token}' | base64 -d)
+vexec() {
+  microk8s kubectl exec -n vault vault-0 -c vault -- env VAULT_SKIP_VERIFY=true VAULT_TOKEN="$VAULT_TOKEN" vault "$@"
+}
 
 echo "== launchlayer-csc namespace =="
 NS_FILE="$(mktemp)"
@@ -119,10 +155,27 @@ SECRETS_FILE="$(mktemp)"
 printf '%s' "${DANTE_INVENTORY_SECRETS_MANIFEST}" > "${SECRETS_FILE}"
 microk8s kubectl apply -f "${SECRETS_FILE}"
 
+echo "== launch-layer NGC key (fcypcg1knhby/vmaas-dev) =="
+if [ -n "${DANTE_NGC_LAUNCHLAYER_API_KEY}" ]; then
+  vexec kv put kv/ngc/dsx/api-key/launchlayer-vmaas-dev key="${DANTE_NGC_LAUNCHLAYER_API_KEY}" > /dev/null
+else
+  echo "DANTE_NGC_LAUNCHLAYER_API_KEY not set; assuming kv/ngc/dsx/api-key/launchlayer-vmaas-dev is already seeded"
+fi
+
 echo "== CSC-tier DB credentials (two-namespace mirror, 5 services) =="
 DB_CREDS_FILE="$(mktemp)"
 printf '%s' "${DANTE_CSC_DB_CREDENTIALS_MANIFEST}" > "${DB_CREDS_FILE}"
 microk8s kubectl apply -f "${DB_CREDS_FILE}"
+
+echo "== NATS serviceAuth Vault value (natsStreamCreate hook's own source of truth) =="
+SECRET_FILE="${DANTE_LAUNCH_LAYER_KEYCLOAK_SECRETS_DIR}/launchlayer.secret"
+if [ ! -f "$SECRET_FILE" ]; then
+  echo "Missing $SECRET_FILE -- run configure-event-bus-keycloak-realm first." >&2
+  exit 1
+fi
+CLIENT_SECRET=$(cat "$SECRET_FILE")
+vexec kv put kv/components/event-bus/launchlayer-nats-serviceauth \
+  client_id="launchlayer" client_secret="$CLIENT_SECRET" > /dev/null
 
 echo "== natsStreamCreate hook Job credentials =="
 NATS_CREDS_FILE="$(mktemp)"

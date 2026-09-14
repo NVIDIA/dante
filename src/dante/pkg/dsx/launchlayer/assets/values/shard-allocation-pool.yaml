@@ -75,7 +75,7 @@ shardAllocationPool:
               # same event-bus-realm credential/scope as every other NATS
               # target in this release regardless.
               nats:
-                issuerurl: "http://10.152.183.44:8082/realms/event-bus"
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
                 {{ with secret "kv/components/event-bus/launchlayer-nats-serviceauth" }}
                 clientid: "{{ .Data.data.client_id }}"
                 clientsecret: "{{ .Data.data.client_secret }}"

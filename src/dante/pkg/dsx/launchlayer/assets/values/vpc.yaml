@@ -24,7 +24,7 @@ vpc:
     # from the same event-bus-realm "launchlayer" client credential used
     # everywhere else in this lab for NATS auth.
     auth:
-      issuerUrl: "http://10.152.183.44:8082/realms/event-bus"
+      issuerUrl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
       existingSecret: csc-nats-streamcreate-credentials
       scopes: ["mqtt"]
   postgres:
@@ -55,7 +55,7 @@ vpc:
               # event-bus-realm/launchlayer-client/mqtt-scope substitution
               # as every other NATS target in this lab.
               nats:
-                issuerurl: "http://10.152.183.44:8082/realms/event-bus"
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
                 {{ with secret "kv/components/event-bus/launchlayer-nats-serviceauth" }}
                 clientid: "{{ .Data.data.client_id }}"
                 clientsecret: "{{ .Data.data.client_secret }}"
