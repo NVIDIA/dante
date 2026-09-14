@@ -43,7 +43,7 @@ class AdapterTests(unittest.TestCase):
 
     def test_hardware_checks_select_daemonset_metadata_and_preserve_validation(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        script=(self.runtime/"source/examples/nico-local-dpf/provision-dpf.sh").read_text()
+        script=(self.runtime/"source/dante/wait-functions.sh").read_text()
         functions="\n".join(re.search(r"^"+name+r"\(\) \{.*?^\}",script,re.M|re.S).group(0)
             for name in ["wait_for_dpu_daemonset","wait_for_virtual_hardware_consumers"])
         for scenario in ["ready","missing-sysfs","wrong-propagation","not-ready"]:
@@ -92,12 +92,12 @@ else:sys.exit(99)
     def test_agent_networking_waits_for_its_native_hbn_service(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         example=self.runtime/"source/examples/nico-local-dpf"
-        script=(example/"provision-dpf.sh").read_text()
+        script=(self.runtime/"source/dante/wait-functions.sh").read_text()
         functions="\n".join(re.search(r"^"+name+r"\(\) \{.*?^\}",script,re.M|re.S).group(0)
-            for name in ["wait_for_dpu_daemonset","configure_dpu_agent_networking"])
+            for name in ["wait_for_dpu_daemonset","verify_dpu_agent_networking"])
         self.assertEqual((example/"dpu/native-hbn-service.jq").read_bytes(),
             (SNAPSHOT/"examples/nico-local-dpf/dpu/native-hbn-service.jq").read_bytes())
-        for scenario in ["ready","delayed","absent","forbidden","bad-policy","bad-selector","bad-port","malformed"]:
+        for scenario in ["ready","delayed","absent","forbidden","bad-policy","bad-selector","bad-port","malformed","bad-env"]:
             with self.subTest(scenario=scenario):
                 work=self.runtime/scenario
                 work.mkdir()
@@ -110,6 +110,7 @@ else:sys.exit(99)
                 daemonset={"metadata":{"name":"agent","annotations":{
                     "kubectl.kubernetes.io/last-applied-configuration":json.dumps({"spec":spec})}},
                     "spec":spec,"status":{"desiredNumberScheduled":3}}
+                if scenario=="bad-env":daemonset["spec"]["template"]["spec"]["containers"][0]["env"][0]["value"]="127.0.0.1:8765"
                 service={"spec":{"internalTrafficPolicy":"Local","selector":{"app.kubernetes.io/name":"hbn"},
                     "ports":[{"port":8765,"targetPort":8765,"protocol":"TCP"}]}}
                 if scenario=="bad-policy":service["spec"]["internalTrafficPolicy"]="Cluster"
@@ -134,27 +135,24 @@ elif args[:2]==["get","service/native-hbn"]:
     if work.name=="forbidden":sys.exit(17)
     if work.name=="absent" or (work.name=="delayed" and count<3):sys.exit(0)
     print("{malformed" if work.name=="malformed" else json.dumps(data["service"]))
-elif args[:2]==["patch","daemonset/agent"]:
-    patch=json.loads(args[args.index("-p")+1])
-    container=patch["spec"]["template"]["spec"]["containers"][0]
-    assert container["args"]==["--config-path","/etc/forge/forge-agent.toml"]
 else:sys.exit(99)
 ''')
                 fake.chmod(0o755)
                 runner=work/"check.sh"
                 runner.write_text('set -euo pipefail\nnamespace=dpf-operator-system\n'
                     'example_dir=$CHECK_EXAMPLE\nsleep() { :; }\n'
-                    'dpu_kube() { "$CHECK_WORK/kubectl" "$@"; }\n'+functions+'\nconfigure_dpu_agent_networking\n')
+                    'dpu_kube() { "$CHECK_WORK/kubectl" "$@"; }\n'+functions+'\nverify_dpu_agent_networking\n')
                 result=subprocess.run(["bash",str(runner)],env={**os.environ,"CHECK_WORK":str(work),
-                    "CHECK_EXAMPLE":str(example)},capture_output=True,text=True,timeout=20)
+                    "CHECK_EXAMPLE":str(example)},capture_output=True,text=True,timeout=60 if scenario=="absent" else 20)
                 self.assertEqual(result.returncode==0,scenario in ["ready","delayed"],result.stderr)
                 calls=[json.loads(line) for line in (work/"calls").read_text().splitlines()]
                 expected_reads=300 if scenario=="absent" else 3 if scenario=="delayed" else 1
                 self.assertEqual(int((work/"service-reads").read_text()),expected_reads)
-                self.assertEqual(sum(call[0]=="patch" for call in calls),int(scenario in ["ready","delayed"]))
+                self.assertTrue(all(call[0]=="get" for call in calls),calls)
                 if scenario=="absent":self.assertIn("timed out waiting for native HBN Service",result.stderr)
                 if scenario=="forbidden":self.assertEqual(result.returncode,17)
-                if scenario.startswith("bad-"):self.assertIn("Native NVUE Service must route",result.stderr)
+                if scenario in ["bad-policy","bad-selector","bad-port"]:self.assertIn("Native NVUE Service must route",result.stderr)
+                if scenario=="bad-env":self.assertIn("must retain its chart-owned native NVUE environment",result.stderr)
 
     def test_topology_checks_every_native_hbn_owner(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
@@ -256,26 +254,55 @@ else: sys.exit(99)
                     self.assertEqual([call[0] for call in calls],["get","get","wait","get","get"])
                 if scenario=="timeout": self.assertEqual(result.returncode,17)
 
-    def test_provision_does_not_start_readiness_checks_before_bfb_ready(self):
-        working=self.runtime/"working"
-        runtime=working/"dpf/runtime"
-        adapter=runtime/"source/dante"
-        lab=runtime/"source/library/nico/lab"
-        example=runtime/"source/examples/nico-local-dpf"
-        for directory in [adapter,lab,example,runtime/"cni"]: directory.mkdir(parents=True,exist_ok=True)
-        (runtime/".dante-owned").write_text(str(runtime)+"\n")
-        (runtime/"environment").write_text("")
-        (runtime/"deployed").touch()
-        (runtime/"cni/cni-cluster.ref").write_text("registry/cni:immutable\n")
-        for name in ["publish-site-root.sh","configure-static-dpf.sh"]:
-            (lab/name).write_text("#!/bin/sh\nexit 0\n")
-            (lab/name).chmod(0o755)
-        (adapter/"wait-bfb.sh").write_text("exit 17\n")
-        (example/"provision-dpf.sh").write_text("#!/bin/sh\ntouch '"+str(runtime/"checks-started")+"'\n")
-        (example/"provision-dpf.sh").chmod(0o755)
-        result=subprocess.run(["bash",str(SNAPSHOT/"dante/driver.sh"),"provision",str(working)],capture_output=True,text=True,timeout=10)
-        self.assertEqual(result.returncode,17,result.stderr)
-        self.assertFalse((runtime/"checks-started").exists())
+    def test_deploy_requires_setup_before_reporting_vms_ready(self):
+        for outcome in [0,17]:
+            with self.subTest(outcome=outcome):
+                working=self.runtime/str(outcome)
+                runtime=working/"dpf/runtime"
+                source=runtime/"source"
+                adapter=source/"dante"
+                lab=source/"library/nico/lab"
+                example=source/"examples/nico-local-dpf"
+                for directory in [adapter,lab,example]:directory.mkdir(parents=True,exist_ok=True)
+                (runtime/".dante-owned").write_text(str(runtime)+"\n")
+                for marker in ["prepared","activated","stack-owned"]:(runtime/marker).touch()
+                vm=runtime/"vm"
+                vm.write_text("#!/bin/sh\nexit 0\n");vm.chmod(0o755)
+                (runtime/"environment").write_text(f'export DANTE_DPF_SOURCE="{source}"\nexport VM_BIN="{vm}"\nexport VM_STATE_DIR="{runtime}/state"\n')
+                (adapter/"networks.sh").write_text("exit 0\n")
+                shutil.copyfile(SNAPSHOT/"dante/setup.sh",adapter/"setup.sh")
+                (adapter/"setup-functions.sh").write_text(f'example_dir="{example}"\ncluster=cluster\nnamespace=dpf\n'+
+                    ''.join(name+'() { :; }\n' for name in ["host_kube","verify_runtime_cluster_artifacts","ensure_multus_crd","configure_flannel_interface"]))
+                for path in [example/"check-native-stack.sh",example/"configure-dpf-topology.sh",example/"start-power-controller.sh",lab/"publish-site-root.sh"]:
+                    path.write_text("#!/bin/sh\nexit 0\n");path.chmod(0o755)
+                (adapter/"wait-bfb.sh").write_text(f'exit {outcome}\n')
+                (example/"verify.sh").write_text(f'#!/bin/sh\ntouch "{runtime}/verified"\n');(example/"verify.sh").chmod(0o755)
+                result=subprocess.run(["bash",str(SNAPSHOT/"dante/driver.sh"),"deploy",str(working)],capture_output=True,text=True,timeout=10)
+                self.assertEqual(result.returncode,outcome,result.stderr)
+                self.assertEqual((runtime/"deployed").exists(),outcome==0)
+                self.assertEqual((runtime/"verified").exists(),outcome==0)
+
+    def test_wait_does_not_repeat_setup_or_verify_after_failure(self):
+        for outcome in [0,17]:
+            with self.subTest(outcome=outcome):
+                working=self.runtime/str(outcome)
+                runtime=working/"dpf/runtime"
+                adapter=runtime/"source/dante"
+                example=runtime/"source/examples/nico-local-dpf"
+                for directory in [adapter,example,runtime/"cni"]:directory.mkdir(parents=True,exist_ok=True)
+                (runtime/".dante-owned").write_text(str(runtime)+"\n")
+                (runtime/"environment").write_text("")
+                (runtime/"deployed").touch()
+                (runtime/"cni/cni-cluster.ref").write_text("registry/cni:immutable\n")
+                (adapter/"setup.sh").write_text("exit 99\n")
+                (adapter/"wait.sh").write_text(f'exit {outcome}\n')
+                for name in ["verify-dpf.sh","verify.sh"]:
+                    path=example/name
+                    path.write_text(f'#!/bin/sh\ntouch "{runtime}/{name}.called"\n');path.chmod(0o755)
+                result=subprocess.run(["bash",str(SNAPSHOT/"dante/driver.sh"),"wait",str(working)],capture_output=True,text=True,timeout=10)
+                self.assertEqual(result.returncode,outcome,result.stderr)
+                self.assertEqual((runtime/"provisioned").exists(),outcome==0)
+                for name in ["verify-dpf.sh","verify.sh"]:self.assertEqual((runtime/(name+".called")).exists(),outcome==0)
 
     def test_dpu_cloud_init_routes_preserve_identity_validation(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)

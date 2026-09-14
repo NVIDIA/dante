@@ -11,10 +11,13 @@ With `dpf.enabled: true`, this task starts the prepared `nico-local-dpf`
 example on the existing MicroK8s host: 13 VMs, including a ToR and three
 host/DPU/BMC groups. Run [prepare-nico-dpf](prepare-nico-dpf.md) before DPF
 prerequisites and Core. Use `machines: 3` and `force_inject: 0`; the prepared
-DPF configuration supplies images, Kubernetes access, and networking. Then run
-DPF enrollment with `register_only: true` and
-[provision-nico-dpf](provision-nico-dpf.md). Other image and attachment options
-listed below configure the default non-DPF path.
+DPF configuration supplies images, Kubernetes access, and networking. This task
+finishes lab setup before enrollment: public CA publication, tenant control-plane
+readiness, Multus CRD synchronization, Flannel interface selection, native topology
+checks, and readiness of the selected built BFB. Then run
+[exercise-nico-machine-flow](exercise-nico-machine-flow.md) with `dpf.enabled: true`
+and `register_only: false` to register Expected Machines and observe DPF
+provisioning. Other image and attachment options below configure the non-DPF path.
 
 Omitting `dpf` retains the following existing managed-host workflow.
 

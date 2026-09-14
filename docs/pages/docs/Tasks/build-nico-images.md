@@ -178,6 +178,6 @@ tasks:
     registry_insecure: false
 ```
 
-DPF settings belong under this task’s `dpf` mapping. Older flat `dpf_*` YAML
-keys remain accepted as compatibility aliases. Supplying both spellings of
-the same option is an error. Omitting `dpf` keeps DPF disabled.
+DPF settings must use this task’s `dpf` mapping. This replaces the flat
+`dpf_*` options; update existing configurations to the nested format.
+Omitting `dpf` keeps DPF disabled.

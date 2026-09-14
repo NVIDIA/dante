@@ -31,6 +31,54 @@ def replace_checked(path, old, new, count=1):
     path.write_text(text.replace(old, new))
 
 
+def write_phase_helpers(example, adapter):
+    """Separate pre-enrollment setup from observation of controller-owned work."""
+    source = (example / "provision-dpf.sh").read_text()
+
+    def function(name):
+        matches = re.findall(r"^" + re.escape(name) + r"\(\) \{.*?^\}", source, re.M | re.S)
+        if len(matches) != 1:
+            raise ValueError(f"reference contract changed: expected one {name} function")
+        return matches[0] + "\n"
+
+    header = '''# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Functions selected from the imported example for this DANTE lifecycle phase.
+example_dir=$DANTE_DPF_SOURCE/examples/nico-local-dpf
+namespace=${NICO_LOCAL_DPF_NAMESPACE:-dpf-operator-system}
+cluster=${NICO_LOCAL_DPF_CLUSTER:-carbide-dpf-cluster}
+host_kubectl=$example_dir/guest-kubectl.sh
+dpu_kubectl=$example_dir/guest-dpu-kubectl.sh
+'''
+    header += function("host_kube") + function("dpu_kube")
+    setup = ["verify_runtime_cluster_artifacts", "wait_for_application_idle",
+             "ensure_multus_crd", "configure_flannel_interface"]
+    (adapter / "setup-functions.sh").write_text(header + "\n".join(map(function, setup)))
+
+    observations = ["wait_for_dpu_daemonset", "configure_virtual_network_attachments",
+                    "configure_virtual_host_interface", "wait_for_hbn_hardware",
+                    "wait_for_virtual_hardware_consumers", "wait_for_object_name", "wait_for_dpu_node"]
+    # Fresh deployments use the chart's native NVUE settings. Keep its Service
+    # readiness checks, then assert the live environment instead of repairing
+    # older DaemonSet overrides after machines have already been enrolled.
+    agent = function("configure_dpu_agent_networking")
+    boundary = "  # Restore the chart's arguments, not the live template's previous example"
+    if agent.count(boundary) != 1:
+        raise ValueError("reference contract changed: expected the DPU-agent restoration boundary")
+    agent = agent.split(boundary, 1)[0].replace("configure_dpu_agent_networking()", "verify_dpu_agent_networking()", 1)
+    agent += '''  jq -e --argjson expected "$native_nvue_env" '
+    [.spec.template.spec.containers[] | select(.name == "nico-dpu-agent") |
+      .env[] | select(.name | startswith("NVUE_")) | {value:null,valueFrom:null} + .] |
+    sort_by(.name) == ($expected | sort_by(.name))
+  ' <<<"$daemonset_json" >/dev/null || {
+    echo 'NICo DPU agent must retain its chart-owned native NVUE environment' >&2
+    return 1
+  }
+}
+'''
+    (adapter / "wait-functions.sh").write_text(header + "\n".join(map(function, observations)) + agent)
+
+
 CACHED_DIRECTORIES = ("bin", "inputs", "boot-artifacts", "install-images", "cni")
 
 
@@ -257,8 +305,7 @@ def prepare(runtime, snapshot, config):
         'daemonset=$(wait_for_dpu_daemonset "name=$component" "$component")',
         'daemonset=$(wait_for_dpu_daemonset "dpu.nvidia.com/component=${component%-node},tier=node" "$component")')
     # Argo can create the agent DaemonSet before its referenced HBN Service.
-    # Wait only for absence; retain the reference's node-local routing checks
-    # and never replay the following DaemonSet mutation.
+    # Wait only for absence and retain the reference's node-local routing checks.
     replace_checked(example/"provision-dpf.sh",
         '  native_service_json=$(dpu_kube get "service/$native_hbn_service" -n "$namespace" -o json)',
         '''  native_service_json=
@@ -272,6 +319,7 @@ def prepare(runtime, snapshot, config):
     echo "timed out waiting for native HBN Service $namespace/$native_hbn_service" >&2
     return 1
   }''')
+    write_phase_helpers(example, source / "dante")
     # NICo renders both standard and GB200 owners. Validate every HBN owner
     # and its referenced configuration/template with the reference predicates.
     topology = example/"configure-dpf-topology.sh"

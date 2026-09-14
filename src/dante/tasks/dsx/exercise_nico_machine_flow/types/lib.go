@@ -111,6 +111,7 @@ type Result struct {
 	WorkingDirectory string                  `yaml:"working_directory" json:"working_directory"`
 	ExpectedMachines []ExpectedMachineResult `yaml:"expected_machines" json:"expected_machines"`
 	DPUAgents        []DPUAgentObservation   `yaml:"dpu_agents" json:"dpu_agents"`
+	DPF              *DPFResult              `yaml:"dpf,omitempty" json:"dpf,omitempty"`
 	Power            *PowerResult            `yaml:"power,omitempty" json:"power,omitempty"`
 	Validation       *ValidationResult       `yaml:"validation,omitempty" json:"validation,omitempty"`
 	Operations       []OperationResult       `yaml:"operations" json:"operations"`
@@ -119,5 +120,11 @@ type Result struct {
 
 // DPFConfig contains the task-owned DPF options.
 type DPFConfig struct {
-	Enabled *bool `yaml:"enabled" default:"false" helptext:"Register Expected Machines with DPF provisioning enabled; currently requires register_only"`
+	Enabled *bool `yaml:"enabled" default:"false" helptext:"Register DPF Expected Machines and wait for controller-driven provisioning and example verification; register_only stops after registration"`
+}
+
+// DPFResult records the provisioning observed after Expected Machine registration.
+type DPFResult struct {
+	ReadyDPUs int  `yaml:"ready_dpus" json:"ready_dpus"`
+	Verified  bool `yaml:"verified" json:"verified"`
 }

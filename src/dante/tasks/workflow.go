@@ -81,7 +81,6 @@ import (
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data/types"
 	prepare_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_dpf/types"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config/types"
-	provision_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/provision_nico_dpf/types"
 	uninstall_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/uninstall_nico_vm_prereqs/types"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host/types"
@@ -204,7 +203,6 @@ type TasksConfig struct {
 	PopulateMockAifactoryData      populate_mock_aifactory_data.Config      `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoDpf                 prepare_nico_dpf.Config                  `yaml:"prepare-nico-dpf"`
 	PrepareNicoLabConfig           prepare_nico_lab_config.Config           `yaml:"prepare-nico-lab-config"`
-	ProvisionNicoDpf               provision_nico_dpf.Config                `yaml:"provision-nico-dpf"`
 	UninstallNicoVmPrereqs         uninstall_nico_vm_prereqs.Config         `yaml:"uninstall-nico-vm-prereqs"`
 	ValidateNico                   validate_nico.Config                     `yaml:"validate-nico"`
 	ValidateNicoBuildHost          validate_nico_build_host.Config          `yaml:"validate-nico-build-host"`
@@ -327,7 +325,6 @@ type WorkflowResults struct {
 	PopulateMockAifactoryData      *populate_mock_aifactory_data.Result      `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoDpf                 *prepare_nico_dpf.Result                  `yaml:"prepare-nico-dpf"`
 	PrepareNicoLabConfig           *prepare_nico_lab_config.Result           `yaml:"prepare-nico-lab-config"`
-	ProvisionNicoDpf               *provision_nico_dpf.Result                `yaml:"provision-nico-dpf"`
 	UninstallNicoVmPrereqs         *uninstall_nico_vm_prereqs.Result         `yaml:"uninstall-nico-vm-prereqs"`
 	ValidateNico                   *validate_nico.Result                     `yaml:"validate-nico"`
 	ValidateNicoBuildHost          *validate_nico_build_host.Result          `yaml:"validate-nico-build-host"`

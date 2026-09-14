@@ -18,8 +18,11 @@ it does not include the normal workspace's Machine-a-Tron fleet or mock data.
 | `dante-nico-microk8s.yaml` | `deploy-and-destroy-nico-microk8s` |
 
 Deploy prepares the NICo checkout, builds service images and charts, reuses
-MicroK8s, prepares the modeled hardware before Core starts, and provisions
-three DPUs. Teardown deregisters the machines, removes NICo services and DPF
+MicroK8s, and prepares the modeled hardware before Core starts.
+`deploy-nico-vms` completes DPF lab configuration and the BFB readiness gate.
+`exercise-nico-machine-flow` registers three DPF Expected Machines, waits for
+controller-driven provisioning, and verifies the deployment. Teardown
+deregisters the machines, removes NICo services and DPF
 prerequisites, then destroys the modeled VMs and restores DANTE's network
 attachments. It retains MicroK8s, the registry, source checkouts, images, and
 the installed VM runtime. The DPF workspace has no separate cached-deploy or

@@ -237,15 +237,11 @@ tasks:
     working_directory: /home/username1/nico/vm
     source_path: /home/username1/nico/infra-controller-fork-dante-lab
     site_name: nico-workspace-1-lab
-    register_only: true
+    register_only: false
     max_retries: 1
     min_successes: 1
     dpf:
       enabled: true
-  provision-nico-dpf:
-    dpf:
-      enabled: true
-    working_directory: /home/username1/nico/vm
   diagnose-nico:
     run_when: always
     source_path: /home/username1/nico/infra-controller-fork-dante-lab
@@ -336,11 +332,8 @@ workflows:
   - deploy-nico-site-agent
   - deploy-nico-vms
   - exercise-nico-machine-flow
-  - provision-nico-dpf
   - diagnose-nico
   - analyze-nico-run
-  provision-nico-dpf:
-  - provision-nico-dpf
   destroy-nico-dpf:
   - deregister-nico-machines
   - destroy-nico-openapi

@@ -152,7 +152,7 @@ func (c Client) Phase(workingDirectory, phase string) error {
 		return err
 	}
 	switch phase {
-	case "deploy", "provision", "verify", "destroy":
+	case "deploy", "wait", "verify", "destroy":
 	default:
 		return fmt.Errorf("unsupported NICo DPF phase %q", phase)
 	}

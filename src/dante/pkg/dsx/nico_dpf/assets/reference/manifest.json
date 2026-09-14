@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "59499bc44b5fb58df46986d5122685b8e76eaaf315bd2a83c8da463c185d6217",
+  "snapshot_sha256": "00c6e23bb86ccc15d98395c27ea42e2dabd2edec509f4cd605e2f34684afd7e4",
   "files": [
     {
       "path": "LICENSE",
@@ -2096,126 +2096,6 @@
       "path": "library/nico/deps/wait-registry.sh",
       "storage": "library/nico/deps/wait-registry.sh",
       "sha256": "21048fccd56fc1eaab384f052117548a17d9dd38428379d342929953727ac5ca"
-    },
-    {
-      "path": "library/nico/images-arm64/build/Image.pkr.hcl",
-      "storage": "library/nico/images-arm64/build/Image.pkr.hcl",
-      "sha256": "b41e7fa9ea1ff3a814447d39997c443ad32ab1b4342bc1e3d7a8e0ca501f210d"
-    },
-    {
-      "path": "library/nico/images-arm64/tests/payloads/test.sh",
-      "storage": "library/nico/images-arm64/tests/payloads/test.sh",
-      "sha256": "6c637533cb822e09e56f87bd2cf1e417f74b397344713676d5193545a7d95507"
-    },
-    {
-      "path": "library/nico/images-arm64/tests/payloads/vm.yaml",
-      "storage": "library/nico/images-arm64/tests/payloads/vm.yaml",
-      "sha256": "5ac83ae02400044ee2bf8ef987b7b730dc26de2ef0abccc96814c2a82ed19504"
-    },
-    {
-      "path": "library/nico/images/arm64-services.Dockerfile",
-      "storage": "library/nico/images/arm64-services.Dockerfile",
-      "sha256": "59e19fd0779dc15d8c2652b496a822ca05a1ccd71e556cd5c66e6fbef393747c"
-    },
-    {
-      "path": "library/nico/images/build-arm64-nico.sh",
-      "storage": "library/nico/images/build-arm64-nico.sh",
-      "sha256": "fd7a2a410ff6ccc434837cebdf341323af09dff27d1f4a772d054712f965f736"
-    },
-    {
-      "path": "library/nico/images/build-dhcp-server.sh",
-      "storage": "library/nico/images/build-dhcp-server.sh",
-      "sha256": "8fb472e1fd2cc08a696cb8a33cd514c17cb3477b9ecb03081ee517da03d4c9a0"
-    },
-    {
-      "path": "library/nico/images/build-dpf-services.sh",
-      "storage": "library/nico/images/build-dpf-services.sh",
-      "sha256": "4e01e45ebdb42a1d917703fbfada8b6fbda06fcbe2463e4c27111f75bdfdf20b"
-    },
-    {
-      "path": "library/nico/images/build-dpu-agent.sh",
-      "storage": "library/nico/images/build-dpu-agent.sh",
-      "sha256": "a97db10834d106783dccd7af201c183d9ee652f4c906e65217de69c63c36ce04"
-    },
-    {
-      "path": "library/nico/images/build-x86-pxe.sh",
-      "storage": "library/nico/images/build-x86-pxe.sh",
-      "sha256": "7d354f34d94269874028b9ab2e1c47f338ad478b5c0d7294d09d07c87651a940"
-    },
-    {
-      "path": "library/nico/images/build/Image.pkr.hcl",
-      "storage": "library/nico/images/build/Image.pkr.hcl",
-      "sha256": "ca2697bea31e907c28b10f7d6f362ef237e9de2708a5ed424b31e2a714293f25"
-    },
-    {
-      "path": "library/nico/images/build/packer-manifest.json",
-      "storage": "library/nico/images/build/packer-manifest.json",
-      "sha256": "3f1665bd10444d15942a6e85787aaa39761a5fa577e95b4ebccd13673bc00e8b"
-    },
-    {
-      "path": "library/nico/images/cleanup-build-registry.sh",
-      "storage": "library/nico/images/cleanup-build-registry.sh",
-      "sha256": "3352033b6573e304b8470828cb290c2ac3fbdbdb99929f4687a471f3a2e5841d"
-    },
-    {
-      "path": "library/nico/images/cleanup-x86-pxe.sh",
-      "storage": "library/nico/images/cleanup-x86-pxe.sh",
-      "sha256": "597bc74f2823085e7e7f5d7be085e2210618465c0b5afe097fe3a1a127881d58"
-    },
-    {
-      "path": "library/nico/images/provision.sh",
-      "storage": "library/nico/images/provision.sh",
-      "sha256": "60a249dfb3cd729f5e99ff4799a11d3d8eb94b4f7f1cd5caaaa46c2e33b02b2c"
-    },
-    {
-      "path": "library/nico/images/tests/payloads/test-build-dpf-services.sh",
-      "storage": "library/nico/images/tests/payloads/test-build-dpf-services.sh",
-      "sha256": "a5d9c0c3e18a988fa2785b1b506c28731d8ae60c89d56d155bb8c6e5f020eab6"
-    },
-    {
-      "path": "library/nico/images/tests/payloads/test-cleanup-build-registry.sh",
-      "storage": "library/nico/images/tests/payloads/test-cleanup-build-registry.sh",
-      "sha256": "6d44c6303b9450057a3f6ad9d93d709026023673ae454a359ffdb5ec0bd0f634"
-    },
-    {
-      "path": "library/nico/images/tests/payloads/test-cleanup-x86-pxe.sh",
-      "storage": "library/nico/images/tests/payloads/test-cleanup-x86-pxe.sh",
-      "sha256": "d818231aaaca5958f07169ea2d753ab32b6ba932f421834966f24e8acc119e2f"
-    },
-    {
-      "path": "library/nico/images/tests/payloads/test.sh",
-      "storage": "library/nico/images/tests/payloads/test.sh",
-      "sha256": "8d15f7841dc008eabd11ba5cfb7a28ae569ff424bfb3bae6e7a901c0597fb330"
-    },
-    {
-      "path": "library/nico/images/tests/payloads/testdata/dpf-services/docker",
-      "storage": "library/nico/images/tests/payloads/testdata/dpf-services/docker",
-      "sha256": "f403028696481e0444434691821be1a2ed779d74daf9aa0dd473ff56179a4dce"
-    },
-    {
-      "path": "library/nico/images/tests/payloads/testdata/dpf-services/helm",
-      "storage": "library/nico/images/tests/payloads/testdata/dpf-services/helm",
-      "sha256": "94575b11de3de5c089a07e71a76ec2a08c88980d0954c7b9be59d151089683b2"
-    },
-    {
-      "path": "library/nico/images/tests/payloads/testdata/dpf-services/source/bluefield/containers/carbide-fmds/Dockerfile",
-      "storage": "library/nico/images/tests/payloads/testdata/dpf-services/source/bluefield/containers/carbide-fmds/Dockerfile",
-      "sha256": "5b07cc7d5e8013669dffcff441b9cd2583c152dae6e76e970d50d9ca0c5b7425"
-    },
-    {
-      "path": "library/nico/images/tests/payloads/verify-registry.py",
-      "storage": "library/nico/images/tests/payloads/verify-registry.py",
-      "sha256": "8d5a6442e2bf918f72e7ae3d3675e55da689f5f0391b1858a133359df4cb9b9e"
-    },
-    {
-      "path": "library/nico/images/tests/payloads/vm.yaml",
-      "storage": "library/nico/images/tests/payloads/vm.yaml",
-      "sha256": "04a89a5e45e3de4cfd51bdfc3278962967224167c04d7aa1c1a500018815f9d2"
-    },
-    {
-      "path": "library/nico/images/unbound.Dockerfile",
-      "storage": "library/nico/images/unbound.Dockerfile",
-      "sha256": "eddc7b78a0411ef60774323f5e6cd138aefabe5ab8480b917c42879afa8da2e8"
     },
     {
       "path": "library/nico/lab/Image.pkr.hcl",
