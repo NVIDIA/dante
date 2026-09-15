@@ -62,11 +62,11 @@ DB_PASS=$(microk8s kubectl -n nico-system get secret nico-system.nico.nico-pg-cl
 microk8s kubectl -n nico-system run nico-vpc-vni-backup --rm -i --restart=Never --image=postgres:16-alpine --env="PGPASSWORD=$DB_PASS" --command -- \
   psql -h nico-pg-cluster.postgres.svc.cluster.local -U "$DB_USER" -d nico_system_nico \
   -c "COPY (SELECT * FROM resource_pool WHERE name='vpc-vni') TO STDOUT WITH CSV HEADER" \
-  > "$BACKUP_DIR/resource_pool_vpc-vni.csv"
+  < /dev/null > "$BACKUP_DIR/resource_pool_vpc-vni.csv"
 microk8s kubectl -n nico-system run nico-vpc-vni-backup2 --rm -i --restart=Never --image=postgres:16-alpine --env="PGPASSWORD=$DB_PASS" --command -- \
   psql -h nico-pg-cluster.postgres.svc.cluster.local -U "$DB_USER" -d nico_system_nico \
   -c "COPY (SELECT * FROM resource_pool_def WHERE name='vpc-vni') TO STDOUT WITH CSV HEADER" \
-  > "$BACKUP_DIR/resource_pool_def_vpc-vni.csv"
+  < /dev/null > "$BACKUP_DIR/resource_pool_def_vpc-vni.csv"
 echo "backed up to $BACKUP_DIR"
 
 python3 - "$CORRECT_RANGES" <<'PYEOF'
@@ -107,7 +107,7 @@ microk8s kubectl -n nico-system run nico-vpc-vni-reseed --rm -i --restart=Never 
   psql -h nico-pg-cluster.postgres.svc.cluster.local -U "$DB_USER" -d nico_system_nico -c "
 DELETE FROM resource_pool WHERE name='vpc-vni' AND state='{\"state\": \"free\"}'::jsonb;
 DELETE FROM resource_pool_def WHERE name='vpc-vni';
-"
+" < /dev/null
 
 echo "restarting nico-api to trigger reconcile_pool_defs"
 microk8s kubectl -n nico-system rollout restart deploy/nico-api
