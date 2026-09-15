@@ -157,7 +157,29 @@ func (t Task) resolveInputs(r tasks.WorkflowResults) (resolvedInputs, error) {
 		}
 	}
 	if len(resolved.topology) == 0 && !hasDeployTopology {
-		resolved.topology = nico_vm.DefaultManagedHostTopology()
+		// Not chained after deploy-nico-vms in this workflow run (e.g. a
+		// standalone -t rerun), so there's no ManagedHosts report to read
+		// ForceInjected from. Derive the same topology deploy-nico-vms
+		// itself would have produced from this task's own machines/
+		// force_inject config and exclude the force-injected leading
+		// hosts here too: they boot directly rather than through PXE/BMC
+		// discovery, so Core links them through Site Explorer instead of
+		// this flow's Expected Machine registration, and their
+		// CoreMachineLinked polling would otherwise never observe a
+		// candidate and time out (confirmed live: a standalone rerun
+		// hung the whole task waiting on a force-injected host stuck at
+		// "Core link has no Machine candidate" while its two real
+		// PXE-discovered siblings had already linked).
+		machines := t.conf.Machines
+		if machines <= 0 {
+			machines = 3
+		}
+		for _, host := range nico_vm.ManagedHostTopologyForCount(machines, t.conf.ForceInject) {
+			if host.ForceInjected {
+				continue
+			}
+			resolved.topology = append(resolved.topology, host)
+		}
 	}
 	for _, candidate := range []string{
 		valueOrEmpty(r.ConfigureNico, func() string { return r.ConfigureNico.SourcePath }),
