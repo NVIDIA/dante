@@ -10,6 +10,8 @@ type Config struct {
 	Skip                        *bool  `yaml:"skip" default:"false" helptext:"If true, skip the live NICo Machine flow"`
 	WorkingDirectory            string `yaml:"working_directory" path:"true" helptext:"Remote NICo VM workspace; may come from deploy-nico-vms"`
 	SourcePath                  string `yaml:"source_path" path:"true" helptext:"Unified NICo checkout used to validate the deployed OpenAPI contract"`
+	Machines                    int    `yaml:"machines" default:"3" helptext:"Number of managed-host groups the Site's VM fleet contains; only used to derive topology when this task is not chained after deploy-nico-vms in the same workflow run"`
+	ForceInject                 int    `yaml:"force_inject" default:"0" helptext:"Number of leading managed-host groups already injected through the direct agent-registration path; excluded from standalone topology because they never produce a BMC-driven Core Machine link candidate for this flow to observe. Only used when this task is not chained after deploy-nico-vms"`
 	SiteName                    string `yaml:"site_name" default:"nico-local-dns-lab" helptext:"Exact NICo Site name that owns the VM-backed machines"`
 	APIBaseURL                  string `yaml:"api_base_url" helptext:"Optional NICo REST base URL; defaults to the private Visualizer REST forward"`
 	APITokenURL                 string `yaml:"api_token_url" helptext:"Optional Keycloak token URL; defaults to the private Visualizer Keycloak forward"`
