@@ -14,7 +14,7 @@ import (
 
 const (
 	TaskName    = "fix-nico-vpc-vni-pool"
-	Description = "Fixes NICo's vpc-vni resource pool so it has auto_assign=false rows, required for VPC creation's explicit-VNI allocation"
+	Description = "Rewrites NICo's vpc-vni resource pool to the canonical ranges (LaunchLayer's whole vni-range as auto_assign=false rows, required for VPC creation's explicit-VNI allocation) and verifies the re-seeded pool"
 )
 
 type Task struct {
