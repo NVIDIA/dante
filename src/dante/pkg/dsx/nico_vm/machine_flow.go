@@ -111,6 +111,7 @@ func (c Client) RearmHosts(req RearmHostsRequest) error {
 		"NICO_LOCAL_BMC_IMAGE":         req.BMCImage,
 		"NICO_LOCAL_DPU_AGENT_IMAGE":   req.DPUAgentImage,
 		"NICO_LOCAL_DHCP_SERVER_IMAGE": req.DHCPServerImage,
+		"SUDO_PASSWORD":                req.SudoPassword,
 	}
 	script := fmt.Sprintf("%s\n", shellQuote(path.Join(assetDirectory, "examples", "nico-local", "pxe-boot-hosts.sh")))
 	if _, err := c.runWithEnv(script, env); err != nil {

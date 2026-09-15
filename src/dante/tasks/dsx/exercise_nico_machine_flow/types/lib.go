@@ -22,6 +22,7 @@ type Config struct {
 	DefaultBMCUsername          string `yaml:"default_bmc_username" default:"root" helptext:"Factory BMC username registered on the disposable NICo VM Expected Machines"`
 	DefaultBMCPassword          string `yaml:"default_bmc_password" envalias:"NICO_VM_BMC_FACTORY_PASSWORD" secret:"true" default:"factory_password" helptext:"Factory BMC password registered on the disposable NICo VM Expected Machines"`
 	DPUFactoryBMCPassword       string `yaml:"dpu_factory_bmc_password" envalias:"NICO_VM_DPU_FACTORY_BMC_PASSWORD" secret:"true" default:"0penBmc" helptext:"Factory root password reconciled through Forge for DPU BMCs entering the full Site Explorer lifecycle"`
+	SudoPassword                string `yaml:"sudo_password" envalias:"NICO_VM_SUDO_PASSWORD" secret:"true" helptext:"Optional sudo password for host admin-fabric bridge operations during host re-arming; defaults to ssh.password"`
 	BMCImage                    string `yaml:"bmc_image" helptext:"BMC image used when a blank DPU guest must be recreated"`
 	DPUAgentImage               string `yaml:"dpu_agent_image" helptext:"DPU agent image used when a blank DPU guest must be recreated"`
 	DHCPServerImage             string `yaml:"dhcp_server_image" helptext:"DHCP server image used when a blank DPU guest must be recreated"`
