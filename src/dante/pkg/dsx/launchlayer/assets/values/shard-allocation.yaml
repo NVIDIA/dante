@@ -256,12 +256,12 @@ shardAllocation:
         # Scout-discovered KVM lab hosts: deploy-nico-vms blank hosts that
         # completed a real NICo PXE/scout discovery cycle report node_type
         # KVM-Virtual-Machine. Mirrors the SP15-validated spark-arm
-        # definition; the rocky:10.2 host OS profile is seeded separately
-        # through settings-internal.
+        # definition; the nke-qcow:2026.06.10 host OS profile comes from the
+        # settings bootstrap job (values/settings.yaml).
         spark-arm:
           compute-form: baremetal-host
           kind: nico
-          host-os-profile: rocky:10.2
+          host-os-profile: nke-qcow:2026.06.10
           node-types:
             - KVM-Virtual-Machine
           full-host: true
