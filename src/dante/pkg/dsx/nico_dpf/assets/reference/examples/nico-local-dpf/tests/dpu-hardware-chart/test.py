@@ -78,6 +78,69 @@ class HardwareChartTests(unittest.TestCase):
                 values = {component: {"enabled": True}}
                 self.assertEqual(render(values, package), render(values))
 
+    def test_selection_retries_only_conflicts_with_a_fresh_resource_version(self):
+        cases = (("conflict-once", 2, 0), ("conflict-always", 5, 7), ("forbidden", 1, 9))
+        for mode, attempts, status in cases:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory(prefix="nico-dpu-chart-retry-") as temp:
+                directory = Path(temp)
+                state_path = directory / "state.json"
+                state_path.write_text(json.dumps({"gets": 0, "patches": []}))
+                shim = directory / "kubectl"
+                shim.write_text('''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+p = Path(os.environ["TEST_DIRECTORY"]) / "state.json"
+s = json.loads(p.read_text())
+args = sys.argv[4:]
+mode = os.environ["TEST_FAILURE_MODE"]
+if args[0] == "get":
+    s["gets"] += 1
+    p.write_text(json.dumps(s))
+    print(json.dumps({"items": [{"metadata": {
+        "name": "owner", "resourceVersion": str(42 + len(s["patches"]))},
+        "spec": {"networking": {"highSpeedMTU": 9000}}}]}))
+elif args[0] == "patch":
+    assert args[1] == "dpfoperatorconfig/owner"
+    patch = json.loads(args[-1])
+    assert patch["metadata"]["resourceVersion"] == str(42 + len(s["patches"]))
+    s["patches"].append(patch)
+    p.write_text(json.dumps(s))
+    if mode == "forbidden":
+        print("Error from server (Forbidden): chart selection denied", file=sys.stderr)
+        sys.exit(9)
+    if mode == "conflict-always" or len(s["patches"]) == 1:
+        print(f'Error from server (Conflict): object modified, patch {len(s["patches"])}', file=sys.stderr)
+        sys.exit(7)
+    print("dpfoperatorconfig/owner patched")
+else:
+    sys.exit(99)
+''')
+                shim.chmod(0o755)
+                sleep = directory / "sleep"
+                sleep.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$TEST_DIRECTORY/delays"\n')
+                sleep.chmod(0o755)
+                env = dict(os.environ, NICO_LOCAL_KUBECTL_BIN=str(shim), TEST_DIRECTORY=temp,
+                           TEST_FAILURE_MODE=mode, PATH=f'{directory}:{os.environ["PATH"]}')
+                result = subprocess.run(["bash", str(CHART / "tools/configure.sh"),
+                                         "oci://registry.example:32443/nico"],
+                                        env=env, text=True, capture_output=True)
+                self.assertEqual(result.returncode, status, result.stderr)
+                state = json.loads(state_path.read_text())
+                self.assertEqual(state["gets"], attempts)
+                self.assertEqual(len(state["patches"]), attempts)
+                chart = yaml.safe_load((CHART / "Chart.yaml").read_text())
+                reference = f'oci://registry.example:32443/nico/{chart["name"]}:{chart["version"]}'
+                for index, patch in enumerate(state["patches"]):
+                    self.assertEqual(patch, {"metadata": {"resourceVersion": str(42 + index)}, "spec": {
+                        "sfcController": {"helmChart": reference}, "sriovDevicePlugin": {"helmChart": reference}}})
+                delays = (directory / "delays").read_text().splitlines() if (directory / "delays").exists() else []
+                self.assertEqual(delays, ["1"] * (attempts - 1))
+                self.assertEqual("Selected the hardware-adapter chart" in result.stdout, status == 0)
+                if mode == "conflict-always":
+                    self.assertIn("object modified, patch 5", result.stderr)
+                elif mode == "forbidden":
+                    self.assertIn("chart selection denied", result.stderr)
+
     def test_selection_changes_only_operator_chart_fields(self):
         with tempfile.TemporaryDirectory(prefix="nico-dpu-chart-owner-") as temp:
             directory = Path(temp)

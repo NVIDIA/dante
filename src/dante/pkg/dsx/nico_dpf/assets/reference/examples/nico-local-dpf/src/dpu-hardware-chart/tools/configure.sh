@@ -20,10 +20,23 @@ kubectl=${NICO_LOCAL_KUBECTL_BIN:-/snap/microk8s/current/kubectl}
 kubeconfig=${NICO_LOCAL_KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}
 namespace=${NICO_LOCAL_DPF_NAMESPACE:-dpf-operator-system}
 kube(){ "$kubectl" --kubeconfig "$kubeconfig" --request-timeout=30s "$@"; }
-objects=$(kube get dpfoperatorconfigs -n "$namespace" -o json)
-owner=$(jq -cer '.items | if length == 1 then .[0] else error("expected one DPF operator configuration") end' <<<"$objects")
-name=$(jq -er '.metadata.name' <<<"$owner")
-patch=$(jq -ce --arg chart "$reference" '{metadata:{resourceVersion:.metadata.resourceVersion},spec:{
-  sfcController:{helmChart:$chart},sriovDevicePlugin:{helmChart:$chart}}}' <<<"$owner")
-kube patch "dpfoperatorconfig/$name" -n "$namespace" --type=merge -p "$patch"
+for attempt in {1..5}; do
+  objects=$(kube get dpfoperatorconfigs -n "$namespace" -o json)
+  owner=$(jq -cer '.items | if length == 1 then .[0] else error("expected one DPF operator configuration") end' <<<"$objects")
+  name=$(jq -er '.metadata.name' <<<"$owner")
+  patch=$(jq -ce --arg chart "$reference" '{metadata:{resourceVersion:.metadata.resourceVersion},spec:{
+    sfcController:{helmChart:$chart},sriovDevicePlugin:{helmChart:$chart}}}' <<<"$owner")
+  if output=$(kube patch "dpfoperatorconfig/$name" -n "$namespace" --type=merge -p "$patch" 2>&1); then
+    printf '%s\n' "$output"
+    break
+  else
+    status=$?
+    printf '%s\n' "$output" >&2
+  fi
+  if [[ $attempt -eq 5 || $output != *'Error from server (Conflict):'* ]]; then
+    exit "$status"
+  fi
+  echo "DPF operator chart selection conflicted (attempt $attempt/5); re-reading configuration in 1s" >&2
+  sleep 1
+done
 echo 'Selected the hardware-adapter chart for native SFC and SR-IOV device-plugin workloads'

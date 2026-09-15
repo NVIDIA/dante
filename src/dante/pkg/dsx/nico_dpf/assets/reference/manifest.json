@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "00c6e23bb86ccc15d98395c27ea42e2dabd2edec509f4cd605e2f34684afd7e4",
+  "snapshot_sha256": "96635d712a935d40818d94fea665ad2ea71193619f5c7c1e8b08f028bfa0f20b",
   "files": [
     {
       "path": "LICENSE",
@@ -530,7 +530,7 @@
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/tools/configure.sh",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/tools/configure.sh",
-      "sha256": "28412d9fe934a43e2b05ed1cfa7a46520cbf2ee26eac49794e519a953559fe89"
+      "sha256": "99835b124384270ebb4769d09976db44e78152c21f4f482b11325d6223a97e9c"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/values.yaml",
@@ -1005,7 +1005,7 @@
     {
       "path": "examples/nico-local-dpf/tests/dpu-hardware-chart/test.py",
       "storage": "examples/nico-local-dpf/tests/dpu-hardware-chart/test.py",
-      "sha256": "56e8d84db64a3b25f71e2f462116a7d7600c4ffba44a35d2ab60d9adb2111913"
+      "sha256": "222ad48b01558eb0b867fd21d45e51600fc85676b3e872780c9c302c2fa05050"
     },
     {
       "path": "examples/nico-local-dpf/tests/dpu-host-port/test.sh",
@@ -1225,7 +1225,7 @@
     {
       "path": "examples/nico-local-dpf/verify-dpf.sh",
       "storage": "examples/nico-local-dpf/verify-dpf.sh",
-      "sha256": "59e3878c2842919a7e3b1da834c16e75f50fd858b4c61b09fa58474479809317"
+      "sha256": "d08d87cdaa93c5a1de273b1fc68851c63bf9bc1f048281ce74a5252ef8b891b3"
     },
     {
       "path": "examples/nico-local-dpf/verify-firmware.sh",

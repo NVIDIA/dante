@@ -167,8 +167,8 @@ become visible to this task.
 
 For DPF, the result includes `dpf.ready_dpus` and `dpf.verified` after checking
 OperationalReady DPUs, healthy tenant nodes, stable OVS rollout, service images,
-external FMDS connectivity, modeled firmware installation, and VM/network
-readiness. A failed check fails machine flow and leaves the target for inspection.
+and VM/network readiness. A failed check fails machine flow and leaves the target
+for inspection.
 Registration-only runs omit this DPF verification result. Dry-run records the
 SSH commands and the planned result without observing remote readiness.
 
