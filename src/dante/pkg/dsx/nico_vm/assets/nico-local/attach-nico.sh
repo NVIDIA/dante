@@ -366,10 +366,25 @@ kube patch deployment nico-api -n nico-system --type strategic -p "$nico_api_rea
 kube rollout restart deployment/nico-pxe -n nico-system >/dev/null
 kube rollout restart deployment/nico-api -n nico-system >/dev/null
 kube rollout restart deployment/nico-local-dhcp-relay -n nico-system >/dev/null
+# The router must restart alongside the other Multus-attached deployments:
+# unexport-networks.sh deletes the nico-vm-fabric/nico-vm-admin bridges, and a
+# pod that outlives that deletion keeps host-side veths with no bridge master
+# after the export is recreated -- an applied-but-unchanged Deployment never
+# recreates its pod. Confirmed live: a four-day-old router pod had both veths
+# orphaned, so no DPU could reach the 10.120.0.1 VTEP (EVPN dead, zero BGP
+# neighbors) and host PXE fetches never arrived at nico-pxe.
+kube rollout restart deployment/nico-local-router -n nico-system >/dev/null
 
-for deployment in nico-pxe nico-dhcp nico-bmc-proxy nico-api nico-local-dhcp-relay; do
+for deployment in nico-pxe nico-dhcp nico-bmc-proxy nico-api nico-local-dhcp-relay nico-local-router; do
   kube rollout status deployment/"$deployment" -n nico-system --timeout=8m
 done
+
+router_pod=$(ready_pod nico-local-router)
+kube get pod "$router_pod" -n nico-system -o jsonpath='{.metadata.annotations.k8s\.v1\.cni\.cncf\.io/network-status}' |
+  jq -e '[.[] | select(.interface == "fabric" or .interface == "bmcadmin")] | length == 2' >/dev/null || {
+  echo "nico-local-router is missing its fabric/bmcadmin Multus attachments" >&2
+  exit 1
+}
 
 for deployment in nico-pxe nico-dhcp nico-bmc-proxy nico-api; do
   pod=$(ready_pod "$deployment")
