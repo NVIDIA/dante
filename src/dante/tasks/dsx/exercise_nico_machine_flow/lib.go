@@ -302,9 +302,14 @@ func (t Task) runMachineFlow(
 	if err != nil {
 		return result, err
 	}
+	sudoPassword := conf.SudoPassword
+	if sudoPassword == "" {
+		sudoPassword = t.workflowConf.SSH.Password
+	}
 	if err := vm.RearmHosts(nico_vm.RearmHostsRequest{
 		WorkingDirectory: result.WorkingDirectory, HostNumbers: numbers,
 		BMCImage: conf.BMCImage, DPUAgentImage: conf.DPUAgentImage, DHCPServerImage: conf.DHCPServerImage,
+		SudoPassword: sudoPassword,
 	}); err != nil {
 		return result, err
 	}
