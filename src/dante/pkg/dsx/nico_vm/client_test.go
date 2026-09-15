@@ -601,6 +601,28 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if strings.Contains(contents["examples/nico-local/attach-nico.sh"], "/opt/carbide/nico-admin-cli credential add-bmc") {
 		t.Error("Multus attachment must not invoke the admin CLI with nico-api's non-admin workload certificate")
 	}
+	// A router pod that outlives an unexport-networks.sh bridge deletion keeps
+	// orphaned host-side veths, severing every DPU from the 10.120.0.1 VTEP:
+	// the router must be restarted with the other Multus-attached deployments,
+	// gated on rollout completion, and verified to hold both attachments.
+	for _, requiredContract := range []string{
+		"kube rollout restart deployment/nico-local-router -n nico-system",
+		"nico-pxe nico-dhcp nico-bmc-proxy nico-api nico-local-dhcp-relay nico-local-router",
+		`router_pod=$(ready_pod nico-local-router)`,
+		`select(.interface == "fabric" or .interface == "bmcadmin")] | length == 2`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], requiredContract) {
+			t.Errorf("Multus attachment is missing router lifecycle contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{
+		"deployment/nico-local-router configmap/nico-local-router",
+		"deployment/nico-local-bmc-time",
+	} {
+		if !strings.Contains(contents["examples/nico-local/detach-nico.sh"], requiredContract) {
+			t.Errorf("NICo detachment does not clean up DANTE-owned resource %q", requiredContract)
+		}
+	}
 	if strings.Contains(contents["examples/nico-local/attach-nico.sh"], `put_vault_username_password "machines/bmc/$mac_address/root"`) {
 		t.Error("Multus attachment must not bypass the NICo API for per-MAC BMC credential updates")
 	}
