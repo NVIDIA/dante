@@ -37,7 +37,15 @@ CORRECT_RANGES='ranges = [
 CURRENT=$(microk8s kubectl -n nico-system get configmap nico-api-site-config-files \
   -o jsonpath='{.data.nico-api-site-config\.toml}')
 
-if echo "$CURRENT" | grep -qF "$CORRECT_RANGES"; then
+# Idempotency probe MUST be a single, unambiguous line. grep -F treats a
+# multiline pattern as a list of alternative fixed strings (match if ANY
+# constituent line matches), and CORRECT_RANGES' first line is the generic
+# "ranges = [" which appears in every other pool block in this config --
+# so grep -qF "$CORRECT_RANGES" always false-positived and this task
+# skipped the fix while reporting success (live: pool stayed 60000-60099,
+# VPC create failed ResourceExhausted). Match the specific split-range line
+# the replacement writes instead.
+if echo "$CURRENT" | grep -qF '{ start = "61226", end = "61230" }'; then
   echo "vpc-vni pool already has the correct split range, nothing to do."
   exit 0
 fi
