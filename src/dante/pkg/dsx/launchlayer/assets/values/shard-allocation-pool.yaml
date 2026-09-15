@@ -175,7 +175,7 @@ shardAllocationPool:
         spark-arm:
           compute-form: baremetal-host
           kind: nico
-          host-os-profile: rocky:10.2
+          host-os-profile: nke-qcow:2026.06.10
           node-types:
             - KVM-Virtual-Machine
           full-host: true
