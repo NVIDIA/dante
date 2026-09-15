@@ -167,6 +167,18 @@ shardAllocationPool:
           node-types:
             - GB200-Compute-Tray
           full-host: true
+        # Matches values/shard-allocation.yaml's spark-arm entry -- must stay
+        # in sync between the two, since both services allocate against the
+        # same nodes table. Targets scout-discovered KVM lab hosts
+        # (node_type KVM-Virtual-Machine) with the rocky:10.2 profile seeded
+        # through settings-internal.
+        spark-arm:
+          compute-form: baremetal-host
+          kind: nico
+          host-os-profile: rocky:10.2
+          node-types:
+            - KVM-Virtual-Machine
+          full-host: true
     nodepool:
       nico:
         enabled: true

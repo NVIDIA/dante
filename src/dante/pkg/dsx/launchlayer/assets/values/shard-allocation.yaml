@@ -253,6 +253,18 @@ shardAllocation:
           node-types:
             - PowerEdge-R750
           full-host: true
+        # Scout-discovered KVM lab hosts: deploy-nico-vms blank hosts that
+        # completed a real NICo PXE/scout discovery cycle report node_type
+        # KVM-Virtual-Machine. Mirrors the SP15-validated spark-arm
+        # definition; the rocky:10.2 host OS profile is seeded separately
+        # through settings-internal.
+        spark-arm:
+          compute-form: baremetal-host
+          kind: nico
+          host-os-profile: rocky:10.2
+          node-types:
+            - KVM-Virtual-Machine
+          full-host: true
     nodepool:
       nico:
         enabled: true
