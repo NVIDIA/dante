@@ -114,6 +114,20 @@ microk8s kubectl apply -f "${SECRETS_FILE}"
 // SeedLaunchLayerDHCredentials takes -- pass "" to skip seeding (e.g. a
 // rerun where the key is already correctly in Vault).
 //
+// Also seeds kv/components/nico/inventory-serviceauth -- the static
+// (non-secret-generated) NICo REST client_id/client_secret pair
+// compute-api's own Vault Agent-injected config reads (a "sharedSsa"
+// target it references for calling NICo). Same gap as the two seeds
+// above: only SeedLaunchLayerDHCredentials wrote this path previously.
+// Confirmed live: with the Vault Agent Injector newly enabled (see
+// EnableVaultAgentInjector) but this path never seeded, compute-api's
+// vault-agent-init container sat retrying with exponential backoff
+// forever ("no secret exists at kv/components/data/nico/inventory-
+// serviceauth"), so the pod never left Init. The value itself is fixed,
+// not per-environment: "ncx-service"/"nico-local-secret" is the same
+// NICo development-auth client dante's own Visualizer nico_ui config
+// (global.visualizer.nico_ui.development_auth) already uses.
+//
 // Waits for all five newly-seeded passwords to actually work (a real psql
 // connection each) before returning, for the same reason
 // ApplyCNPGResources does: CNPG's managed-role reconciler needs real time
@@ -161,6 +175,10 @@ if [ -n "${DANTE_NGC_LAUNCHLAYER_API_KEY}" ]; then
 else
   echo "DANTE_NGC_LAUNCHLAYER_API_KEY not set; assuming kv/ngc/dsx/api-key/launchlayer-vmaas-dev is already seeded"
 fi
+
+echo "== NICo REST serviceAuth (compute-api's vault-agent-injected sharedSsa target) =="
+vexec kv put kv/components/nico/inventory-serviceauth \
+  client_id="ncx-service" client_secret="nico-local-secret" > /dev/null
 
 echo "== CSC-tier DB credentials (two-namespace mirror, 5 services) =="
 DB_CREDS_FILE="$(mktemp)"
