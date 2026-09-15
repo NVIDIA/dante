@@ -10,11 +10,19 @@ vpcShard:
   enabled: true
   image:
     repository: fcypcg1knhby/vmaas-dev/mono-vpc-shard
-    # LAB PATCH: real v1.1.34 tag + a one-line addition (FlatNetworking
-    # config option, see serviceConfig.service.clients.nico.flat-networking
-    # below) layered on top via COPY vpc-shard /app/vpc-shard -- same
-    # build-a-thin-wrapper-image approach as shardAllocation's patched tag.
-    tag: v1.1.34-lab-patched-v2
+    # DROPPED (not deleted -- keep for a future rebuild if needed): an
+    # earlier lab-patched image (tag: v1.1.34-lab-patched-v2, no longer
+    # published/pullable) added a one-line FlatNetworking config option
+    # (see serviceConfig.service.clients.nico.flat-networking below) via
+    # COPY vpc-shard /app/vpc-shard on top of the real v1.1.34 tag, same
+    # build-a-thin-wrapper-image approach as shardAllocation's patched
+    # tag. Safe to drop: flat-networking is set to false below, which the
+    # chart's own default already matches when the field is absent
+    # entirely -- this lab isn't currently using the FlatNetworking
+    # option this patch exists to expose. No tag override needed --
+    # v1.1.34 confirmed intact for this image (docker export shows
+    # /app/vpc-shard present, matching the chart's own default
+    # container.command).
   # Real DH's own RBAC rules, unmodified -- Kubernetes ClusterRole creation
   # doesn't validate that referenced API groups/CRDs actually exist, so
   # these unused OVN/FRR rules are harmless with udn.enabled: false below.
@@ -84,7 +92,7 @@ vpcShard:
         nico:
           server-url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
           org: test-org
-          site-id: "7a1accad-16ea-48af-a8f7-b75c41381d2c"
+          site-id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
           api-name: nico
           subnet-prefix-length: 29
           # Real DH's own site fabric prefix -- may not match this lab's

@@ -173,7 +173,7 @@ shardAllocationPool:
         server-url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
         org: test-org
         api-name: nico
-        site-id: "7a1accad-16ea-48af-a8f7-b75c41381d2c"
+        site-id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
       kubevirt:
         enabled: false
         mode: kubeconfig-path

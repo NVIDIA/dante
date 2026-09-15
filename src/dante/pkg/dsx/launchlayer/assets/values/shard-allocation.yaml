@@ -7,41 +7,41 @@ shardAllocation:
   enabled: true
   image:
     repository: fcypcg1knhby/vmaas-dev/mono-shard-allocation
-    # Real ytl-dev1-dh1 doesn't pin a per-service tag at all -- it inherits
-    # the chart's own AppVersion, which for the real chart version they run
-    # is a build that genuinely ships /app/migrate + /app/migrations. Our
-    # chart is pinned to v1.1.34 (the real v1.1.0-rc.1 chart isn't published
-    # to this NGC org), and that chart version's *default* image tag
-    # (v1.1.34) turned out to be a broken/incomplete push for this specific
-    # service -- confirmed via `docker export`, it's missing /app/migrate
-    # and /app/migrations entirely, while both v1.1.0-rc.1 (real prod's own
-    # tag, confirmed pullable) and v1.1.33 have them intact. Overriding just
-    # this service's image tag to the real production tag is more faithful
-    # to prod than disabling dbMigrate and hand-applying SQL would have
-    # been -- production doesn't need any workaround here, so neither
-    # should we.
-    # LAB PATCH: real prod's own v1.1.0-rc.1 tag, plus a config-driven
-    # addition (not a hardcoded behavior change) to
-    # internal/allocator/storage.go's selectHostExclusiveNodes SQL query --
-    # the `total_cpu_cores > 0 OR total_memory_gbytes > 0 OR total_gpus >
-    # 0` guard is now gated behind a new
-    # allocation.allow-zero-resource-nodes config option (see
-    # serviceConfig.allocation.allow-zero-resource-nodes below), default
-    # false so real prod's own behavior is unchanged when unset.
-    # Machine-A-Tron's simulated machines deliberately don't report
-    # hardware specs (confirmed live against inventory's own /v1/machines:
-    # cpu_cores/memory_gbytes/gpus all 0 for every real registered node in
-    # this lab's fleet), so that guard -- meant to reject placeholder/empty
-    # nodes -- rejected every real node instead. User's explicit
-    # direction: intentional MAT behavior, add a real config option rather
-    # than hardcode the relaxation. Built by cross-compiling the patched
-    # `allocator` binary (GOOS=linux GOARCH=arm64, same ldflags as the real
-    # Dockerfile) and layering it onto the real v1.1.0-rc.1 image (COPY
-    # allocator /app/allocator, nothing else changed -- same /app/migrate,
+    # Our chart is pinned to v1.1.34 (the real v1.1.0-rc.1 chart isn't
+    # published to this NGC org), and that chart version's *default* image
+    # tag (v1.1.34) turned out to be a broken/incomplete push for this
+    # specific service -- confirmed via `docker export`, it's missing
+    # /app/migrate and /app/migrations entirely. v1.1.33 has them intact
+    # and is a real, published tag in this org (confirmed pullable via
+    # `docker manifest inspect` and a full `docker export`, which also
+    # confirmed /app/allocator and /app/nodepool are present) -- used here
+    # instead of a hand-built lab-patched image so this lab doesn't depend
+    # on an image that only ever existed on one prior build host.
+    tag: v1.1.33
+    # DROPPED (not deleted -- keep this for a future rebuild if MAT-driven
+    # allocation turns out to need it): an earlier lab-patched image
+    # (tag: v1.1.0-rc.1-lab-patched-v3, no longer published/pullable) added
+    # a config-driven relaxation to internal/allocator/storage.go's
+    # selectHostExclusiveNodes SQL query -- the `total_cpu_cores > 0 OR
+    # total_memory_gbytes > 0 OR total_gpus > 0` guard, meant to reject
+    # placeholder/empty nodes, was gated behind a new
+    # allocation.allow-zero-resource-nodes config option (default false,
+    # so real prod's own behavior is unchanged when unset) instead of
+    # being hardcoded away. This was a real, explicit direction at the
+    # time: Machine-A-Tron's simulated machines deliberately don't report
+    # hardware specs (confirmed live against inventory's own
+    # /v1/machines: cpu_cores/memory_gbytes/gpus all 0 for every real
+    # registered node in this lab's fleet), so that guard rejected every
+    # real node instead of just placeholders. v1.1.33 (used above) is the
+    # real, unmodified allocator -- it will reject those same zero-
+    # resource nodes again. If MAT-driven host allocation turns out to
+    # need this, rebuild by cross-compiling the patched `allocator` binary
+    # (GOOS=linux GOARCH=arm64, same ldflags as the real Dockerfile) and
+    # layering it onto this same v1.1.33 image (COPY allocator
+    # /app/allocator, nothing else changed -- same /app/migrate,
     # /app/migrations, /app/nodepool as the real tag). /app/nodepool
-    # (shardAllocationPool) is UNCHANGED, still the real binary -- this
-    # patch only touches the allocator's reservation query.
-    tag: v1.1.0-rc.1-lab-patched-v3
+    # (shardAllocationPool) was UNCHANGED in that build, still the real
+    # binary -- the patch only touched the allocator's reservation query.
   # v1.1.0-rc.1 also renamed the binary from /app/shard-allocation (what our
   # chart's own bundled default -- helm show values dsx-ngc-ll/mono-launch-layer
   # v1.1.34 -- still hardcodes, paired with the old naming) to /app/allocator.
@@ -175,13 +175,16 @@ shardAllocation:
         capacity-request-subject: com.nvidia.launchlayer.compute.capacity.request
         instance-event-subject: com.nvidia.launchlayer.compute.instance.event.>
     allocation:
-      # LAB DEVIATION, config-driven: this lab's whole node fleet reports
-      # zero CPU/memory/GPU specs (Machine-A-Tron doesn't simulate
-      # hardware inventory), so the real upstream guard against
-      # placeholder/empty nodes would otherwise exclude every real node.
-      # New real config option (default false, matches upstream exactly
-      # when unset) -- see the image.tag comment above for the code change.
-      allow-zero-resource-nodes: true
+      # DROPPED along with the lab-patched image above (see image.tag
+      # comment): this lab's whole node fleet reports zero CPU/memory/GPU
+      # specs (Machine-A-Tron doesn't simulate hardware inventory), so the
+      # real upstream guard against placeholder/empty nodes will exclude
+      # every real node again with the stock v1.1.33 allocator now in use
+      # -- it doesn't implement this config option at all (unrecognized
+      # field, effectively a no-op either way). Left commented, not
+      # deleted, as the config-side half of what to restore if the
+      # patched image gets rebuilt.
+      # allow-zero-resource-nodes: true
       # Real DH's own value; vpc-shard isn't deployed yet (deferred).
       # Confirmed non-blocking by adversarial review reading the real Go
       # source (internal/allocator/vpcprefix/client.go): the client
@@ -260,7 +263,7 @@ shardAllocation:
         server-url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
         org: test-org
         api-name: nico
-        site-id: "7a1accad-16ea-48af-a8f7-b75c41381d2c"
+        site-id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
       kubevirt:
         enabled: false
         mode: kubeconfig-path
