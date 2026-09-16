@@ -986,6 +986,12 @@ absolute_dns_replacements = {
 optional_absolute_dns_replacements = {
     ('helm/charts/nico-flow/values.yaml', 'address: https://vault.vault:8200'),
 }
+absolute_dns_compatible_values = {
+    ('helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl',
+     'address: "https://vault.vault:8200"'): (
+        'address: "https://vault.vault.svc.cluster.local:8200"',
+    ),
+}
 for relative, replacements in absolute_dns_replacements.items():
     path = root / relative
     content = path.read_text()
@@ -1000,8 +1006,10 @@ for relative, replacements in absolute_dns_replacements.items():
     for old, new in replacements.items():
         if new in content:
             continue
-        if old in content:
-            content = content.replace(old, new)
+        compatible_values = (old,) + absolute_dns_compatible_values.get((relative, old), ())
+        matched = next((value for value in compatible_values if value in content), None)
+        if matched is not None:
+            content = content.replace(matched, new)
         elif (relative, old) in optional_absolute_dns_replacements:
             continue
         else:
