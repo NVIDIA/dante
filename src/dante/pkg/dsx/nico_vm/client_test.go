@@ -192,6 +192,9 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/dpu/vm-nico-metadata.service":             false,
 		"examples/nico-local/dpu/vm-nico-agent-filesystem.conf":        false,
 		"examples/nico-local/k8s/networks.yaml":                        false,
+		"examples/nico-local/k8s/router.yaml":                          false,
+		"examples/nico-local/router/Dockerfile":                        false,
+		"examples/nico-local/build-router.sh":                          false,
 		"examples/nico-local/k8s/dhcp-relay.yaml":                      false,
 		"examples/nico-local/k8s/pxe-patch.json":                       false,
 		"examples/nico-e2e/images/dpu-agent/Dockerfile":                false,
@@ -243,7 +246,10 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/boot-artifacts/dhcp.network" ||
 			name == "examples/nico-local/build-arm64-nico.sh" || name == "examples/nico-local/pxe-boot-dpus.sh" ||
 			name == "examples/nico-local/pxe-boot-hosts.sh" ||
-			name == "examples/nico-local/refresh-dpu-shim.sh" {
+			name == "examples/nico-local/refresh-dpu-shim.sh" ||
+			name == "examples/nico-local/k8s/router.yaml" ||
+			name == "examples/nico-local/router/Dockerfile" ||
+			name == "examples/nico-local/build-router.sh" {
 			content, readErr := io.ReadAll(tarReader)
 			if readErr != nil {
 				t.Fatal(readErr)
@@ -403,10 +409,50 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
   "$context_dir/aarch64/scout.efi"`) {
 		t.Error("PXE artifact builder still publishes the qcow imager as Scout")
 	}
-	for _, buildScript := range []string{"build-bmc-mock.sh", "build-dhcp-server.sh", "build-dpu-agent.sh"} {
+	for _, buildScript := range []string{"build-bmc-mock.sh", "build-dhcp-server.sh", "build-dpu-agent.sh", "build-router.sh"} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], buildScript) {
 			t.Errorf("deploy asset does not invoke %s", buildScript)
 		}
+	}
+	// The router image is consumed by k8s/router.yaml and by every DPU
+	// shim's nico-evpn container; it must be built and pushed by the deploy,
+	// not by hand, and must carry iptables for tenant egress NAT.
+	for _, requiredContract := range []string{
+		`--tag "$router_image" "$example_dir/router"`,
+		"localhost:5000/nico/nico-local-router:nico-local",
+		"--platform linux/arm64 --push",
+	} {
+		if !strings.Contains(contents["examples/nico-local/build-router.sh"], requiredContract) {
+			t.Errorf("router image build is missing contract %q", requiredContract)
+		}
+	}
+	if !strings.Contains(contents["examples/nico-local/router/Dockerfile"], " iptables ") {
+		t.Error("router image does not install iptables (tenant egress NAT)")
+	}
+	// Tenant internet egress: default route advertised from the services VRF,
+	// masquerade out the pod interface, connmark-steered return path (no
+	// per-tenant prefix knowledge), MSS clamp for the 1450-byte VXLAN path,
+	// and relay-bound DNS sourced from the router so replies can return.
+	for _, requiredContract := range []string{
+		"      network 0.0.0.0/0\n",
+		`ip route replace table 10050100 default via "$pod_gateway" dev eth0 onlink metric 100`,
+		"ip rule add fwmark 0x50100 lookup 10050100 priority 1000",
+		"iptables -t mangle -A PREROUTING -i svi50100 -j CONNMARK --set-mark 0x50100",
+		"iptables -t mangle -A PREROUTING -i eth0 -m connmark --mark 0x50100 -j CONNMARK --restore-mark",
+		"-j TCPMSS --clamp-mss-to-pmtu",
+		"iptables -t nat -A POSTROUTING -o eth0 ! -s 192.168.49.0/24 ! -s 10.120.0.0/24 -j MASQUERADE",
+		"-o bmcadmin -d 192.168.49.1/32 -p udp --dport 53 -j MASQUERADE",
+	} {
+		if !strings.Contains(contents["examples/nico-local/k8s/router.yaml"], requiredContract) {
+			t.Errorf("router is missing tenant egress contract %q", requiredContract)
+		}
+	}
+	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "7.243.100.0") {
+		t.Error("router must not hardcode a tenant prefix; egress return routing is connmark based")
+	}
+	// PXE stays un-NATed: NICo matches boot requests by remote IP.
+	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "-d 192.168.49.202") {
+		t.Error("router must not masquerade tenant traffic towards the PXE server")
 	}
 	for _, requiredContract := range []string{
 		"192.168.49.1:5000/nico/forge-dpu-agent",
@@ -706,6 +752,13 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		`"carbide-static-pxe.forge": PXE_SERVER`,
 		"for code in (5, 6)",
 		"message = append_option(message, code, link_selection)",
+		// nico-dns is site-authoritative only (NXDOMAIN for the internet); the
+		// relay falls back to the pod's own cluster resolver for those so DPUs
+		// and tenants resolve public names through 192.168.49.1.
+		`DNS_FALLBACK = (fields[1], 53)`,
+		"def dns_needs_fallback(response):",
+		"(response[3] & 0x0F) in (2, 3, 5)",
+		"response = resolve_dns_tcp(header, packet, DNS_FALLBACK)",
 	} {
 		if !strings.Contains(contents["examples/nico-local/k8s/dhcp-relay.yaml"], requiredContract) {
 			t.Errorf("DHCP relay is missing DNS proxy contract %q", requiredContract)
