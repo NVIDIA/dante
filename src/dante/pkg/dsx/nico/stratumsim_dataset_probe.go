@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -28,7 +29,7 @@ type StratumSIMDatasetSystem = dataset_types.System
 func (c Client) InspectStratumSIMDatasetModel(ctx context.Context, endpoint string, manifest StratumSIMDataset, selected []StratumSIMDatasetEquipment) (*dataset_types.Compatibility, error) {
 	report := &dataset_types.Compatibility{SHA256: manifest.SHA256}
 	var err error
-	report.Hardware, err = c.ObserveStratumSIMDatasetHardware(ctx, endpoint, selected)
+	report.Hardware, err = c.observeStratumSIMDatasetHardwarePhase(ctx, endpoint, selected, "initial-model")
 	if err != nil {
 		return report, err
 	}
@@ -109,33 +110,134 @@ func StratumSIMDatasetCompatibility(hardware []StratumSIMDatasetHardware) []stri
 	return issues
 }
 
-// ObserveStratumSIMDatasetHardware enumerates actual Redfish Systems rather
-// than inventing a DGX system or treating every compute tray as one host.
-func (c Client) ObserveStratumSIMDatasetHardware(ctx context.Context, endpoint string, selected []StratumSIMDatasetEquipment) ([]StratumSIMDatasetHardware, error) {
-	if dante_exec.DefaultExecMode == "dry-run" || len(selected) < 2 {
-		return c.observeStratumSIMDatasetHardware(ctx, endpoint, selected)
-	}
+const stratumSIMDatasetIOWorkers = 20
+
+// forEachStratumSIMDatasetItem bounds independent dataset IO and joins all
+// workers on failure. It never retries an operation with an uncertain outcome.
+func forEachStratumSIMDatasetItem(ctx context.Context, count int, operation func(context.Context, int) error) error {
 	group, workCtx := errgroup.WithContext(ctx)
-	group.SetLimit(4)
-	observations := make([][]StratumSIMDatasetHardware, len(selected))
-	var completed atomic.Int64
-	for index, item := range selected {
+	group.SetLimit(stratumSIMDatasetIOWorkers)
+	for index := 0; index < count; index++ {
+		if workCtx.Err() != nil {
+			break
+		}
 		group.Go(func() error {
 			if err := workCtx.Err(); err != nil {
 				return err
 			}
-			var err error
-			observations[index], err = c.observeStratumSIMDatasetHardware(workCtx, endpoint, []StratumSIMDatasetEquipment{item})
-			if err == nil {
-				count := completed.Add(1)
-				if count%128 == 0 || count == int64(len(selected)) {
-					log.Notice("Dataset hardware inspection progress", "inspected_equipment", count, "selected_equipment", len(selected))
-				}
-			}
-			return err
+			return operation(workCtx, index)
 		})
 	}
 	if err := group.Wait(); err != nil {
+		return err
+	}
+	return ctx.Err()
+}
+
+// ObserveStratumSIMDatasetHardware enumerates actual Redfish Systems rather
+// than inventing a DGX system or treating every compute tray as one host.
+func (c Client) ObserveStratumSIMDatasetHardware(ctx context.Context, endpoint string, selected []StratumSIMDatasetEquipment) ([]StratumSIMDatasetHardware, error) {
+	return c.observeStratumSIMDatasetHardwarePhase(ctx, endpoint, selected, "post-networking")
+}
+
+// RefreshStratumSIMDatasetHardware re-inspects hosts because networking adds
+// their boot NICs. For unchanged non-host configuration it refreshes every
+// listener and recorded identity leaf instead of traversing NIC collections
+// again. Changed identities or absent run-local evidence require a full probe.
+func (c Client) RefreshStratumSIMDatasetHardware(ctx context.Context, endpoint string, selected []StratumSIMDatasetEquipment, previous []StratumSIMDatasetHardware) ([]StratumSIMDatasetHardware, error) {
+	if dante_exec.DefaultExecMode == "dry-run" {
+		return nil, dante_exec.RecordActionEvent("stratumsim plan targeted post-networking hardware refresh", map[string]any{"equipment_count": len(selected)})
+	}
+	byLabel := map[string]StratumSIMDatasetHardware{}
+	for _, item := range previous {
+		if _, exists := byLabel[item.Label]; exists {
+			return nil, fmt.Errorf("duplicate prior dataset observation %s", item.Label)
+		}
+		byLabel[item.Label] = item
+	}
+	observed := make([][]StratumSIMDatasetHardware, len(selected))
+	var completed, full, refreshed atomic.Int64
+	started := time.Now()
+	err := forEachStratumSIMDatasetItem(ctx, len(selected), func(ctx context.Context, i int) error {
+		item := selected[i]
+		old, exists := byLabel[item.Label]
+		reuse := exists && old.Type == item.Type && old.Error == "" && len(old.IdentityResources) > 0 && item.Enabled && !strings.Contains(item.Type, "compute") && item.Type != "dgx-h100"
+		if reuse {
+			if err := readStratumSIMDatasetListener(ctx, endpoint, item.Label, &old); err != nil {
+				return err
+			}
+			for path, identity := range old.IdentityResources {
+				var current map[string]json.RawMessage
+				if err := readStratumSIMDatasetRedfish(ctx, endpoint, item.Label, path, &current); err != nil {
+					return err
+				}
+				actual := map[string]string{}
+				for key := range identity {
+					var value string
+					// Match the initial string-field decode: an omitted optional
+					// identity is empty, not malformed JSON. A formerly populated
+					// field disappearing still fails the comparison below.
+					if raw, present := current[key]; present {
+						if err := json.Unmarshal(raw, &value); err != nil {
+							reuse = false
+							break
+						}
+					}
+					actual[key] = value
+				}
+				if !reflect.DeepEqual(actual, identity) {
+					reuse = false
+					break
+				}
+			}
+		}
+		if reuse {
+			observed[i] = []StratumSIMDatasetHardware{old}
+			refreshed.Add(1)
+		} else {
+			var err error
+			observed[i], err = c.observeStratumSIMDatasetHardware(ctx, endpoint, selected[i:i+1])
+			if err != nil {
+				return err
+			}
+			full.Add(1)
+		}
+		count := completed.Add(1)
+		if count%128 == 0 || count == int64(len(selected)) {
+			log.Notice("Dataset hardware refresh progress", "phase", "post-networking", "inspected_equipment", count, "selected_equipment", len(selected), "full_probes", full.Load(), "identity_refreshes", refreshed.Load(), "elapsed_seconds", time.Since(started).Seconds())
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := []StratumSIMDatasetHardware{}
+	for _, items := range observed {
+		result = append(result, items...)
+	}
+	return result, nil
+}
+
+func (c Client) observeStratumSIMDatasetHardwarePhase(ctx context.Context, endpoint string, selected []StratumSIMDatasetEquipment, phase string) ([]StratumSIMDatasetHardware, error) {
+	if dante_exec.DefaultExecMode == "dry-run" || len(selected) < 2 {
+		return c.observeStratumSIMDatasetHardware(ctx, endpoint, selected)
+	}
+	started := time.Now()
+	log.Notice("Dataset hardware inspection started", "phase", phase, "selected_equipment", len(selected), "workers", stratumSIMDatasetIOWorkers)
+	observations := make([][]StratumSIMDatasetHardware, len(selected))
+	var completed atomic.Int64
+	err := forEachStratumSIMDatasetItem(ctx, len(selected), func(workCtx context.Context, index int) error {
+		var err error
+		observations[index], err = c.observeStratumSIMDatasetHardware(workCtx, endpoint, selected[index:index+1])
+		if err == nil {
+			count := completed.Add(1)
+			if count%128 == 0 || count == int64(len(selected)) {
+				log.Notice("Dataset hardware inspection progress", "phase", phase, "inspected_equipment", count, "selected_equipment", len(selected), "elapsed_seconds", time.Since(started).Seconds())
+			}
+		}
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	var result []StratumSIMDatasetHardware
@@ -160,28 +262,9 @@ func (c Client) observeStratumSIMDatasetHardware(ctx context.Context, endpoint s
 		if !redfish || !item.Enabled {
 			continue
 		}
-		observed := StratumSIMDatasetHardware{Label: item.Label, Type: item.Type, Systems: []StratumSIMDatasetSystem{}, BMCMACs: []string{}}
-		var runtime struct {
-			Connections []struct {
-				Protocol string `json:"protocol"`
-				Address  string `json:"address"`
-				Port     int    `json:"port"`
-				State    string `json:"state"`
-			} `json:"connections"`
-		}
-		if err := stratumSIMNativeJSON(ctx, endpoint, http.MethodGet, "/api/v1/simulators/"+url.PathEscape(item.Label), nil, &runtime); err != nil {
-			return result, fmt.Errorf("observe runtime listener for %s: %w", item.Label, err)
-		}
-		for _, connection := range runtime.Connections {
-			if connection.Protocol == "Redfish" && connection.State == "available" {
-				if observed.RedfishPort != 0 {
-					return result, fmt.Errorf("dataset equipment %s reports ambiguous runtime Redfish listeners", item.Label)
-				}
-				observed.RedfishPort, observed.RedfishAddress = connection.Port, connection.Address
-			}
-		}
-		if observed.RedfishPort < 1 || observed.RedfishPort > 65535 {
-			return result, fmt.Errorf("dataset equipment %s has no available runtime Redfish listener", item.Label)
+		observed := StratumSIMDatasetHardware{Label: item.Label, Type: item.Type, Systems: []StratumSIMDatasetSystem{}, BMCMACs: []string{}, IdentityResources: map[string]map[string]string{}}
+		if err := readStratumSIMDatasetListener(ctx, endpoint, item.Label, &observed); err != nil {
+			return result, err
 		}
 		read := func(path string, target any) error {
 			return readStratumSIMDatasetRedfish(ctx, endpoint, item.Label, path, target)
@@ -218,6 +301,7 @@ func (c Client) observeStratumSIMDatasetHardware(ctx context.Context, endpoint s
 					return nil, err
 				}
 				if iface.MAC != "" {
+					observed.IdentityResources[uri] = map[string]string{"MACAddress": iface.MAC}
 					values = append(values, strings.ToLower(iface.MAC))
 				}
 			}
@@ -238,6 +322,7 @@ func (c Client) observeStratumSIMDatasetHardware(ctx context.Context, endpoint s
 					break
 				}
 				host := StratumSIMDatasetSystem{URI: uri, UUID: system.UUID, Serial: system.Serial, Model: system.Model, HostMACs: []string{}}
+				observed.IdentityResources[uri] = map[string]string{"UUID": system.UUID, "SerialNumber": system.Serial, "Model": system.Model}
 				if system.Ethernet.URI != "" {
 					host.HostMACs, err = macs(system.Ethernet.URI)
 					if err != nil {
@@ -270,6 +355,33 @@ func (c Client) observeStratumSIMDatasetHardware(ctx context.Context, endpoint s
 		}
 	}
 	return result, nil
+}
+
+func readStratumSIMDatasetListener(ctx context.Context, endpoint, label string, observed *StratumSIMDatasetHardware) error {
+	var runtime struct {
+		Connections []struct {
+			Protocol string `json:"protocol"`
+			Address  string `json:"address"`
+			Port     int    `json:"port"`
+			State    string `json:"state"`
+		} `json:"connections"`
+	}
+	if err := stratumSIMNativeJSON(ctx, endpoint, http.MethodGet, "/api/v1/simulators/"+url.PathEscape(label), nil, &runtime); err != nil {
+		return fmt.Errorf("observe runtime listener for %s: %w", label, err)
+	}
+	observed.RedfishPort, observed.RedfishAddress = 0, ""
+	for _, connection := range runtime.Connections {
+		if connection.Protocol == "Redfish" && connection.State == "available" {
+			if observed.RedfishPort != 0 {
+				return fmt.Errorf("dataset equipment %s reports ambiguous runtime Redfish listeners", label)
+			}
+			observed.RedfishPort, observed.RedfishAddress = connection.Port, connection.Address
+		}
+	}
+	if observed.RedfishPort < 1 || observed.RedfishPort > 65535 {
+		return fmt.Errorf("dataset equipment %s has no available runtime Redfish listener", label)
+	}
+	return nil
 }
 
 func readStratumSIMDatasetRedfish(ctx context.Context, endpoint, label, path string, target any) error {

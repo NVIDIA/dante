@@ -50,6 +50,24 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(tomllib.loads(merged)['site_explorer']['bmc_proxy'], proxy)
         self.assertEqual(merge_profiles(merged, {}, proxy), merged)
 
+    def test_dataset_ingestion_limits_are_scoped_and_idempotent(self):
+        source = ('[site_explorer]\nrun_interval = "30s"\n'
+                  'concurrent_explorations = 100\nmachines_created_per_run = 100\n'
+                  'switches_created_per_run = 9\npower_shelves_created_per_run = 1\n'
+                  '[machine_state_controller]\nmax_concurrency = 10\n')
+        self.assertEqual(merge_profiles(source, {}), source)
+        proxy = 'stratumsim-dataset-router.dataset-a.svc.cluster.local:443'
+        merged = merge_profiles(source, {}, proxy)
+        parsed = tomllib.loads(merged)
+        for key, value in {'machines_created_per_run': 200,
+                           'switches_created_per_run': 90,
+                           'power_shelves_created_per_run': 32}.items():
+            self.assertEqual(parsed['site_explorer'][key], value)
+        self.assertEqual(parsed['site_explorer']['run_interval'], '30s')
+        self.assertEqual(parsed['site_explorer']['concurrent_explorations'], 100)
+        self.assertEqual(parsed['machine_state_controller'], {'max_concurrency': 10})
+        self.assertEqual(merge_profiles(merged, {}, proxy), merged)
+
 
 if __name__ == "__main__":
     unittest.main()

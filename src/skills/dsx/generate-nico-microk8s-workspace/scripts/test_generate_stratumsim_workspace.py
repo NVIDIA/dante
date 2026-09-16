@@ -45,6 +45,8 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
                 self.assertIn("local_port: 18090",text)
                 self.assertIn("remote_forward_port: 18090",text)
                 self.assertIn("/home/lab/",text)
+                self.assertIn("source_path: /home/lab/nico/infra-controller\n",text)
+                self.assertNotIn("infra-controller-fork",text)
                 self.assertNotIn("REPLACE_WITH_",text)
             self.assertEqual((output/".env").stat().st_mode & 0o777,0o600)
             self.assertIn("127.0.0.1:8899:8899",(output/"README.md").read_text())
