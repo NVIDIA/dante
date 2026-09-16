@@ -33,6 +33,10 @@ case "$(uname -m)" in
   aarch64|arm64)
     node_image=nico-local/node-arm64
     node_build_directory=node-arm64
+    if [ "$FORCE_INJECT" -eq 0 ]; then
+      node_image=nico-local/blank-host
+      node_build_directory=blank-host
+    fi
     ;;
   x86_64|amd64)
     node_image=nico-local/node
@@ -285,4 +289,16 @@ KUBECTL_BIN="$KUBECTL_BIN" KUBECONFIG="$KUBECONFIG" "$example_dir/publish-site-r
 if [ "$deployment_complete" != true ]; then
   echo "NICo attachment is ready; starting host PXE guests and $FORCE_INJECT directly injected DPU group(s)"
   "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$VM_MANIFEST"
+  case "$(uname -m)" in
+    aarch64|arm64)
+      number=$((FORCE_INJECT + 1))
+      while [ "$number" -le "$MACHINE_COUNT" ]; do
+        machine="nico-local-host-$number"
+        "$VM_BIN" --state-dir "$STATE_DIR" kill "$machine"
+        "$VM_BIN" --state-dir "$STATE_DIR" machine detach-config-drive "$machine"
+        "$VM_BIN" --state-dir "$STATE_DIR" start "$machine"
+        number=$((number + 1))
+      done
+      ;;
+  esac
 fi

@@ -12,6 +12,13 @@ HOST_NUMBERS=${NICO_LOCAL_HOST_NUMBERS:-1 2 3}
 BMC_USERNAME=${NICO_LOCAL_BMC_USERNAME:-root}
 BMC_PASSWORD=${NICO_LOCAL_BMC_PASSWORD:-nico-local-rotated}
 
+case "$(uname -m)" in
+  aarch64|arm64)
+    VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" NICO_LOCAL_HOST_NUMBERS="$HOST_NUMBERS" \
+      sh "$example_dir/configure-admin-fabric.sh"
+    ;;
+esac
+
 for number in $HOST_NUMBERS; do
   case "$number" in
     *[!0-9]*|'') echo "NICO_LOCAL_HOST_NUMBERS accepts only positive machine numbers" >&2; exit 2 ;;
