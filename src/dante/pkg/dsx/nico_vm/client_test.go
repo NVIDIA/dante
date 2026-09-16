@@ -434,9 +434,10 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	// by FRR only while it exists, via import-check), prefix-scoped
 	// masquerade out the pod interface in a named nft table with counters, an
 	// explicit return-path rule ahead of the l3mdev rule, MSS clamp for the
-	// 1450-byte VXLAN path, and relay-bound DNS sourced from the router so
-	// replies can return. The prefix is rendered by attach-nico.sh from the
-	// shared nico.TenantSitePrefix, never hardcoded here.
+	// 1450-byte VXLAN path, and relay-bound traffic (DNS and the NICo API
+	// proxy Scout needs during cleanup) sourced from the router so replies
+	// can return. The prefix is rendered by attach-nico.sh from the shared
+	// nico.TenantSitePrefix, never hardcoded here.
 	for _, requiredContract := range []string{
 		"      network 0.0.0.0/0\n",
 		"tenant_site_prefix=DANTE_TENANT_SITE_PREFIX",
@@ -445,7 +446,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"table ip nico_egress {",
 		"type nat hook postrouting priority srcnat; policy accept;",
 		`oifname "eth0" ip saddr $tenant_site_prefix counter masquerade`,
-		`oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 udp dport 53 counter masquerade`,
+		`oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 counter masquerade`,
 		"sysctl -w net.bridge.bridge-nf-call-iptables=0",
 		// Mutable tag rebuilt by build-router.sh: a cached stale image has no
 		// nftables and crash-loops the pod.
