@@ -97,10 +97,10 @@ data:
     # Keep bridged frames (the DPUs' admin VNIs cross br-evpn here) out of
     # this pod's IP netfilter hooks: microk8s nodes enable
     # bridge-nf-call-iptables, and bridged TCP through an nft forward chain
-    # that evaluated "tcp option maxseg size set rt mtu" (no route dst on a
-    # bridged skb) NULL-dereferenced the station kernel twice, ~80s into a
-    # host's UEFI HTTP boot (kernel 6.17.0-1014-nvidia). The NAT rules below
-    # are for routed tenant traffic only and never need bridged frames.
+    # that clamped MSS from the route MTU (no route dst on a bridged skb)
+    # NULL-dereferenced the station kernel twice, ~80s into a host's UEFI
+    # HTTP boot (kernel 6.17.0-1014-nvidia). The NAT rules below are for
+    # routed tenant traffic only and never need bridged frames.
     sysctl -w net.bridge.bridge-nf-call-iptables=0 || true
     sysctl -w net.bridge.bridge-nf-call-ip6tables=0 || true
     nft list table ip nico_egress >/dev/null 2>&1 && nft delete table ip nico_egress
