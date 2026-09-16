@@ -57,21 +57,78 @@ Dataset inspection uses bounded parallel reads. Transient transport failures on
 native GET requests receive bounded retries; mutating requests are not replayed.
 Expected-record registration, BMC credentials and exploration use batches of
 at most 64 records so a full dataset does not share one Forge session deadline.
+Hardware inspection and endpoint re-exploration each use up to 20 workers.
+Inspection logs distinguish `phase=initial-model` from `phase=post-networking`
+and include elapsed seconds. Initial inspection is complete. Post-networking
+refresh fully re-inspects hosts (their boot NIC configuration changed) and
+refreshes every non-host listener and previously observed identity leaf.
+Changed identities or missing run-local evidence trigger full inspection.
+Identity paths are not restored from saved reports. A counter reset within the
+same task attempt is therefore not necessarily a failure retry.
+Each endpoint's error-clear call must succeed before its re-exploration call;
+independent endpoints can proceed concurrently within the existing batch.
+The existing dataset configuration overlay sets these NICo Site Explorer
+creation limits (per completed exploration cycle, not concurrent RPC counts):
+
+| Dataset lab setting | Value |
+| --- | --- |
+| `machines_created_per_run` | 200 |
+| `switches_created_per_run` | 90 |
+| `power_shelves_created_per_run` | 32 |
+
+These are automatic dataset-only defaults, not new task inputs. The overlay
+preserves the exploration interval and exploration concurrency. Separately,
+`prepare-nico-lab-config` sets machine-controller concurrency to **50** under
+the explicit StratumSIM host-lifecycle profile, without changing controller
+timing defaults or replica counts. VM workflows are unchanged. The limits are applied
+with the existing configuration rollout; changing local code does not tune an
+already running deployment. Throughput still depends on NICo and simulator load.
+
 Registration verifies each batch by readback; a retry reuses matching records
 and rejects conflicting identities rather than overwriting them.
 A dataset-scoped Forge session reuses its authenticated connection; other
 workflow families retain their per-call behavior. Machine-to-instance-type
 associations use verified batches and instance creation reads the paginated
 inventory once per pass. A failed run reads current inventory again on retry.
+Dataset REST machine projection checks and targeted instance creation each use
+up to 20 workers. Shared tenant, allocation, network, OS and SSH-key resources
+retain their dependency order. Projection checks require exact expected-machine,
+machine and site identities; only reads are retried. Independent instance POSTs
+use the verified inventory snapshot, stop scheduling on failure, cancel and join
+in-flight work, and retain partial operation evidence in deterministic order.
+An uncertain POST is never automatically replayed. Token refresh is synchronized
+without serializing the API requests themselves. Dataset REST requests have a
+bounded two-minute timeout to tolerate bulk-write contention; the default
+single-host/VM client retains its 30-second timeout. Single-host creation and dry-run
+recording remain sequential. Progress logs include elapsed seconds; readiness
+logs summarize status counts while the report retains individual resource states.
+These changes do not remove serialized DHCP acquisition or NICo lifecycle waits,
+and do not establish a five-minute end-to-end guarantee. No new services, replica
+changes, upstream source patches, or task configuration options are required.
 Association pagination validates `machineId`, including duplicate detection
 across pages; it does not require NICo's deprecated association `id` field.
 Other resource collections still require their own `id`.
-Dataset Scout passes also read the expected-machine links once, then validate
-each host's live state independently and query its interface by the verified
-DHCP lease address. Dataset host reconciliation uses up to 20 workers with
-one operation sequence per host and synchronized Scout session storage. Only
-DHCP acquisition/import is serialized because the compatibility adapter shares
-a pod-local UDP endpoint; lease reads and other hosts' lifecycle RPCs can overlap.
+Dataset Scout passes read the expected-machine links and then fresh machine
+snapshots in batches of at most **64 IDs** (24 RPCs for 1,476 machines).
+Missing, duplicate, or unexpected IDs fail the pass before Scout actions.
+Every host's BMC identity is still checked against its exact expected-machine
+link. Snapshots are scoped to one pass, not persisted across retries.
+Dataset host reconciliation uses up to 20 workers with one operation sequence
+per host and synchronized Scout session storage. Each enrolled host reuses its
+own authenticated connection; connections are closed before the shared forward
+and when certificates are cleared. Single-host transport lifetime is unchanged.
+DHCP preparation for eligible new Scout sessions runs in batches of at most
+**64 hosts**, using one ownership-checked SSH/Kubernetes invocation and one
+pod-local relay socket per batch. Exchanges remain serialized to avoid bind
+conflicts. DANTE imports only verified NICo OFFER/ACK results, deducts time
+spent waiting in the batch from lease lifetimes, and verifies all imported leases
+with one inventory read per batch. Expired leases are renewed rather than reused.
+For new dataset Scout sessions, lease acquisition uses the enclosing phase
+deadline before the one-minute Forge/Scout operation deadline starts. Waiting
+for another host's DHCP exchange therefore does not consume the Scout RPC
+budget. The verified lease is passed into the existing NICo interface and PXE
+checks; the existing DHCP adapter is reused and no extra service or direct
+database write is added. DHCP progress and Scout sweeps log elapsed seconds.
 A failed pass cancels pending work and joins workers before certificate cleanup;
 it does not automatically replay mutations. Dry runs remain sequential, and
 the standalone single-host path is unchanged. This reduces client-side polling

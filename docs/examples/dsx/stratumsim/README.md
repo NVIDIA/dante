@@ -37,6 +37,12 @@ ownership-checked simulator-pod restart and bounded integration retry.
 Physical machine-validation jobs are explicitly disabled by
 the dedicated lab configuration, not reported as successful hardware tests.
 
+New StratumSIM workspaces use `/home/username1/nico/infra-controller` for the
+selected repository and `infra-controller-dante-lab` for the generated lab
+worktree. The checkout task verifies the repository origin; it does not overwrite
+an existing checkout from a different repository. Older workspaces retain their
+configured paths until explicitly regenerated.
+
 ## Prepare a new Ubuntu 22.04 or 24.04 target host
 
 Run the following commands after logging in to the target as the same non-root

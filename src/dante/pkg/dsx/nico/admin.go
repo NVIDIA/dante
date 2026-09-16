@@ -1156,6 +1156,10 @@ func (certificate *ClientCertificate) clear() {
 	certificate.stratumSIMHostsMu.Lock()
 	defer certificate.stratumSIMHostsMu.Unlock()
 	for _, session := range certificate.stratumSIMHosts {
+		if session.connection != nil {
+			session.connection.Close()
+			session.connection = nil
+		}
 		session.certificate.clear()
 	}
 	certificate.stratumSIMHosts = nil

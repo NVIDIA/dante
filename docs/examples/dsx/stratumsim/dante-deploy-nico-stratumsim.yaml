@@ -83,14 +83,14 @@ tasks:
   checkout-nico-source:
     repository: REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY
     revision: REPLACE_WITH_INFRA_CONTROLLER_REVISION
-    source_path: /home/username1/nico/infra-controller-fork
+    source_path: /home/username1/nico/infra-controller
     update: true
     include_submodules: true
     max_retries: 5
     retry_duration: 15s
 
   validate-nico-build-host:
-    source_path: /home/username1/nico/infra-controller-fork
+    source_path: /home/username1/nico/infra-controller
     minimum_disk_gb: 150
     max_retries: 5
     retry_duration: 15s
@@ -113,7 +113,7 @@ tasks:
     retry_duration: 15s
 
   build-nico-images:
-    source_path: /home/username1/nico/infra-controller-fork
+    source_path: /home/username1/nico/infra-controller
     registry: nico-host-1:5000/nico
     tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
     target: images
@@ -160,8 +160,8 @@ tasks:
   prepare-nico-lab-config:
     stratumsim_host_lifecycle: true
     stratumsim_bmc_proxy: true
-    source_path: /home/username1/nico/infra-controller-fork
-    output_path: /home/username1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller
+    output_path: /home/username1/nico/infra-controller-dante-lab
     replace_existing: true
     site_name: nico-workspace-1-lab
     metallb_internal_range: 192.168.176.200-192.168.176.220
@@ -175,12 +175,12 @@ tasks:
     retry_duration: 15s
 
   configure-nico:
-    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-dante-lab
     max_retries: 5
     retry_duration: 15s
 
   deploy-nico-prerequisites:
-    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-dante-lab
     manage: true
     max_retries: 3
     retry_duration: 60s
@@ -193,7 +193,7 @@ tasks:
       VAULT_INIT_STABILIZE_SECONDS: "30"
 
   deploy-nico-core:
-    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-dante-lab
     values:
       global.image.repository: nico-host-1:5000/nico/nico
       global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
@@ -203,7 +203,7 @@ tasks:
     retry_duration: 30s
 
   deploy-nico-rest:
-    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-dante-lab
     bootstrap_dependencies: true
     rest_service_namespace: nico-rest
     rest_service_name: nico-rest-api
@@ -222,7 +222,7 @@ tasks:
     retry_duration: 30s
 
   deploy-nico-openapi:
-    source_path: /home/username1/nico/infra-controller-fork
+    source_path: /home/username1/nico/infra-controller
     spec_path: rest-api/openapi/spec.yaml
     container_name: dante-nico-openapi
     remote_host: 127.0.0.1
@@ -231,7 +231,7 @@ tasks:
     retry_duration: 15s
 
   deploy-nico-flow:
-    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-dante-lab
     prepare_dependencies: true
     values:
       global.image.repository: nico-host-1:5000/nico
@@ -241,7 +241,7 @@ tasks:
     retry_duration: 30s
 
   deploy-nico-site-agent:
-    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-dante-lab
     prepare_dependencies: true
     site_name: nico-workspace-1-lab
     organization: test-org
@@ -254,7 +254,7 @@ tasks:
     retry_duration: 30s
 
   integrate-nico-stratum-sim:
-    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-dante-lab
     site_name: nico-workspace-1-lab
     bmc_ip_address: 192.168.50.250
     bmc_username: root
@@ -285,7 +285,7 @@ tasks:
 
   diagnose-nico:
     run_when: always
-    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-dante-lab
     namespaces:
       - kube-system
       - postgres
@@ -315,7 +315,7 @@ tasks:
 
   validate-nico:
     run_when: always
-    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-dante-lab
     namespaces:
       - name: postgres
       - name: temporal

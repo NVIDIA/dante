@@ -12,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"math/big"
 	"net"
@@ -52,6 +53,8 @@ type stratumSIMScoutSession struct {
 	machineID   string
 	expectedID  string
 	certificate *ClientCertificate
+	connection  *grpc.ClientConn
+	expiresAt   time.Time
 }
 
 // GetForgeNetworkSegments reads site networks to validate the simulator's DHCP
@@ -148,7 +151,7 @@ func (c Client) ReconcileStratumSIMHost(ctx context.Context, certificate *Client
 		return result, nil
 	}
 	result.MachineID = link.MachineID
-	snapshot, err := c.GetForgeMachineSnapshot(ctx, certificate, link.MachineID)
+	snapshot, err := c.stratumSIMHostSnapshot(ctx, certificate, link.MachineID)
 	if err != nil {
 		return result, err
 	}
@@ -194,6 +197,23 @@ func (c Client) ReconcileStratumSIMHost(ctx context.Context, certificate *Client
 	if !strings.Contains(machine.State, "WaitingForDiscovery") && strings.HasPrefix(link.MachineID, "fm100p") {
 		return result, nil
 	}
+	// Dataset DHCP can queue behind other hosts. Use the phase context here,
+	// before withForgeAdmin starts its one-minute Scout operation deadline.
+	lease, err := prepareStratumSIMDatasetScoutLease(ctx, certificate, req, func(ctx context.Context, req StratumSIMHostRequest) (StratumSIMNativeLease, error) {
+		if lease, ok := c.datasetLeases[req.ExpectedMachineID]; ok {
+			_, usable, err := matchStratumSIMDatasetLease(map[string]StratumSIMNativeLease{req.SimulatorLabel: lease}, req)
+			if err != nil {
+				return StratumSIMNativeLease{}, err
+			}
+			if usable {
+				return lease, nil
+			}
+		}
+		return c.EnsureStratumSIMDatasetHostLease(ctx, req)
+	})
+	if err != nil {
+		return result, err
+	}
 	target, err := normalizeForgeAdminTarget("", "", 0, "")
 	if err != nil {
 		return result, err
@@ -207,7 +227,14 @@ func (c Client) ReconcileStratumSIMHost(ctx context.Context, certificate *Client
 			return fmt.Errorf("simulated scout session no longer matches the linked machine")
 		}
 		if session == nil {
-			ifaceID, err := c.stratumSIMDHCPInterface(callCtx, connection, service, link.MachineID, req, stratumSIMHostRequiresScoutPXE(link.MachineID, machine.State))
+			var ifaceID string
+			var err error
+			requireScoutPXE := stratumSIMHostRequiresScoutPXE(link.MachineID, machine.State)
+			if lease != nil {
+				ifaceID, err = c.stratumSIMInterfaceForLease(callCtx, connection, service, link.MachineID, req, requireScoutPXE, *lease)
+			} else {
+				ifaceID, err = c.stratumSIMDHCPInterface(callCtx, connection, service, link.MachineID, req, requireScoutPXE)
+			}
 			if err != nil {
 				return err
 			}
@@ -255,11 +282,13 @@ func (c Client) ReconcileStratumSIMHost(ctx context.Context, certificate *Client
 			certificate.stratumSIMHostsMu.Unlock()
 			result.Actions = append(result.Actions, "DiscoverMachine")
 		}
-		scout, err := stratumSIMProtocolConnection(connection, target.serverName, certificate, session.certificate)
+		scout, err := session.scoutConnection(connection, target.serverName, certificate, c.datasetSession != nil)
 		if err != nil {
 			return err
 		}
-		defer scout.Close()
+		if c.datasetSession == nil {
+			defer scout.Close() // Preserve the single-host transport lifetime.
+		}
 		call := func(method string, values any) (map[string]json.RawMessage, error) {
 			return invokeStratumSIMHostJSON(callCtx, scout, service, method, values)
 		}
@@ -300,8 +329,69 @@ func (c Client) ReconcileStratumSIMHost(ctx context.Context, certificate *Client
 	return result, err
 }
 
+func (s *stratumSIMScoutSession) scoutConnection(admin grpc.ClientConnInterface, serverName string, certificate *ClientCertificate, reuse bool) (*grpc.ClientConn, error) {
+	// Dataset passes are joined and never overlap; each host has one worker.
+	if reuse && s.connection != nil {
+		if !s.expiresAt.After(time.Now()) {
+			s.connection.Close()
+			s.connection = nil
+			return nil, fmt.Errorf("enrolled Scout certificate expired; refusing connection reuse")
+		}
+		return s.connection, nil
+	}
+	conn, err := stratumSIMProtocolConnection(admin, serverName, certificate, s.certificate)
+	if err == nil && reuse {
+		block, _ := pem.Decode(s.certificate.certificatePEM)
+		if block == nil {
+			conn.Close()
+			return nil, fmt.Errorf("invalid enrolled Scout certificate")
+		}
+		leaf, parseErr := x509.ParseCertificate(block.Bytes)
+		if parseErr != nil || !leaf.NotAfter.After(time.Now()) {
+			conn.Close()
+			return nil, fmt.Errorf("invalid or expired enrolled Scout certificate")
+		}
+		s.expiresAt = leaf.NotAfter
+		s.connection = conn
+	}
+	return conn, err
+}
+
+func (c Client) stratumSIMHostSnapshot(ctx context.Context, certificate *ClientCertificate, machineID string) (json.RawMessage, error) {
+	if c.datasetSnapshots != nil {
+		if snapshot, ok := c.datasetSnapshots[machineID]; ok {
+			return snapshot, nil
+		}
+		return nil, fmt.Errorf("dataset snapshot omitted exact machine %s", machineID)
+	}
+	return c.GetForgeMachineSnapshot(ctx, certificate, machineID)
+}
+
 func stratumSIMHostNeedsScout(state string) bool {
 	return state != "Ready" && state != "Assigned/Ready"
+}
+
+func prepareStratumSIMDatasetScoutLease(ctx context.Context, certificate *ClientCertificate, req StratumSIMHostRequest, acquire func(context.Context, StratumSIMHostRequest) (StratumSIMNativeLease, error)) (*StratumSIMNativeLease, error) {
+	if req.DatasetNamespace == "" {
+		return nil, nil // Preserve single-host preparation and timeout behavior.
+	}
+	certificate.stratumSIMHostsMu.Lock()
+	session := certificate.stratumSIMHosts[req.ExpectedMachineID]
+	certificate.stratumSIMHostsMu.Unlock()
+	if session != nil {
+		return nil, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	lease, err := acquire(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return &lease, nil
 }
 
 func invokeStratumSIMHostJSON(ctx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor, name string, values any) (map[string]json.RawMessage, error) {
@@ -377,6 +467,10 @@ func (c Client) stratumSIMDHCPInterface(ctx context.Context, connection grpc.Cli
 	if err != nil {
 		return "", err
 	}
+	return c.stratumSIMInterfaceForLease(ctx, connection, service, machineID, req, requireScoutPXE, lease)
+}
+
+func (c Client) stratumSIMInterfaceForLease(ctx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor, machineID string, req StratumSIMHostRequest, requireScoutPXE bool, lease StratumSIMNativeLease) (string, error) {
 	response, err := invokeStratumSIMHostJSON(ctx, connection, service, "FindInterfaces", stratumSIMHostInterfaceQuery(req, lease))
 	if err != nil {
 		return "", err

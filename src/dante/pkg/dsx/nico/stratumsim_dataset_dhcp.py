@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Acquire an actual NICo lease inside the owned simulator pod; no host changes."""
 import ipaddress
+import contextlib
 import json
 import secrets
 import socket
 import struct
 import sys
+import time
 import uuid
 
 COOKIE = bytes.fromhex("63825363")
@@ -58,7 +60,7 @@ def ack_lease(packet, xid, mac, relay, server, cidr):
             "gateway": str(network[1]), "lease_seconds": seconds - 5}
 
 
-def acquire(config):
+def acquire(config, shared_socket=None):
     network = ipaddress.ip_network(config["cidr"])
     relay = str(network[3])  # reserved by the DANTE-created NICo network
     server = config["server"]
@@ -76,9 +78,11 @@ def acquire(config):
               + opt(93, b"\x00\x13") + opt(94, b"\x01\x03\x01")
               + opt(97, b"\x00" + uuid.UUID(config["uuid"]).bytes)
               + opt(55, bytes([1, 3, 6, 51, 54, 66, 67])))
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.setsockopt(socket.SOL_IP, 15, 1)  # IP_FREEBIND; native AnyIP route is pod-local
-        sock.bind((relay, 67))
+    with (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if shared_socket is None
+          else contextlib.nullcontext(shared_socket)) as sock:
+        if shared_socket is None:
+            sock.setsockopt(socket.SOL_IP, 15, 1)  # IP_FREEBIND; native AnyIP route is pod-local
+            sock.bind((relay, 67))
         sock.settimeout(4)
         def exchange(kind, extra, wanted):
             packet = (bytes(header) + opt(53, bytes([kind])) + common + extra + b"\xff").ljust(300, b"\x00")
@@ -109,5 +113,32 @@ def acquire(config):
         return lease
 
 
+def acquire_batch(config):
+    hosts = config["hosts"]
+    if not hosts or len(hosts) > 64 or len({h["mac"].lower() for h in hosts}) != len(hosts):
+        raise ValueError("requires 1 to 64 distinct modeled hosts")
+    # Validate every identity before the first packet. One socket remains bound
+    # for this bounded batch; exchanges stay serialized and ACK-verified.
+    for host in hosts:
+        mac = bytes.fromhex(host["mac"].replace(":", ""))
+        if len(mac) != 6 or mac[0] != 2 or uuid.UUID(host["uuid"]).int == 0:
+            raise ValueError("invalid modeled host identity")
+    leases = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_IP, 15, 1)
+        sock.bind((str(ipaddress.ip_network(config["cidr"])[3]), 67))
+        for host in hosts:
+            lease = acquire(dict(config, **host), sock)
+            leases.append((lease, time.monotonic()))
+    result = []
+    for host, (lease, acquired) in zip(hosts, leases):
+        lease["lease_seconds"] -= int(time.monotonic() - acquired) + 1
+        if lease["lease_seconds"] <= 10:
+            raise ValueError("DHCP lease expired during batch acquisition")
+        result.append(dict(lease, mac=host["mac"]))
+    return result
+
+
 if __name__ == "__main__":
-    print(json.dumps(acquire(json.loads(sys.argv[1]))))
+    config = json.loads(sys.argv[1])
+    print(json.dumps(acquire_batch(config) if "hosts" in config else acquire(config)))

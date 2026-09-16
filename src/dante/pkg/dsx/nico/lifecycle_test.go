@@ -19,6 +19,7 @@ func TestNewLifecycleHTTPClientWithTimeoutUsesConfiguredTimeout(t *testing.T) {
 	client := NewLifecycleHTTPClientWithTimeout(nil, false, 2*time.Minute)
 
 	assert.Equal(t, client.httpClient.Timeout, 2*time.Minute)
+	assert.Equal(t, NewLifecycleHTTPClient(nil, false).httpClient.Timeout, 30*time.Second)
 }
 
 func TestDoJSONRetriesTransientGatewayFailure(t *testing.T) {

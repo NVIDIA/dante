@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
@@ -28,6 +29,7 @@ type MachineFlowSession struct {
 	token               string
 	dryRun              bool
 	datasetTokenRefresh time.Time
+	tokenMu             sync.Mutex
 }
 
 // MachineFlowAPIError classifies read failures so task-owned polling can retry
@@ -380,14 +382,32 @@ func (s *MachineFlowSession) GetTaskRun(ctx context.Context, siteID, runID strin
 }
 
 func (s *MachineFlowSession) doJSON(ctx context.Context, name, method, requestPath, evidencePath string, payload any, expectedStatuses []int, output any) (LifecycleOperationResult, error) {
+	token, authOp, err := s.machineFlowToken(ctx)
+	if err != nil {
+		return authOp, err
+	}
+	return s.doJSONWithToken(ctx, token, name, method, requestPath, evidencePath, payload, expectedStatuses, output)
+}
+
+// Only token refresh is serialized; independent dataset requests remain parallel.
+func (s *MachineFlowSession) machineFlowToken(ctx context.Context) (string, LifecycleOperationResult, error) {
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", LifecycleOperationResult{}, err
+	}
 	if !s.dryRun && !s.datasetTokenRefresh.IsZero() && !time.Now().Before(s.datasetTokenRefresh) {
 		token, op, err := s.client.authenticate(ctx, s.req)
 		if err != nil {
-			return op, err
+			return "", op, err
 		}
 		s.token = token
 		s.datasetTokenRefresh = time.Now().Add(time.Minute)
 	}
+	return s.token, LifecycleOperationResult{}, nil
+}
+
+func (s *MachineFlowSession) doJSONWithToken(ctx context.Context, token, name, method, requestPath, evidencePath string, payload any, expectedStatuses []int, output any) (LifecycleOperationResult, error) {
 	var body io.Reader
 	if payload != nil {
 		encoded, err := json.Marshal(payload)
@@ -402,7 +422,7 @@ func (s *MachineFlowSession) doJSON(ctx context.Context, name, method, requestPa
 		op.Message = err.Error()
 		return op, err
 	}
-	request.Header.Set("Authorization", "Bearer "+s.token)
+	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Accept", "application/json")
 	if payload != nil {
 		request.Header.Set("Content-Type", "application/json")
