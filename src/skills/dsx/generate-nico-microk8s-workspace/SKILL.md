@@ -1,6 +1,6 @@
 ---
 name: generate-nico-microk8s-workspace
-description: Generate or refresh a DANTE workspace for NICo using MicroK8s, with canonical deploy, destroy, and deploy-and-destroy workflows that build VM-backed and Machine-a-Tron simulated-host fleets and retain run-scoped reports and kubeconfig.
+description: Generate or refresh a DANTE NICo MicroK8s workspace with or without DPF, using canonical deploy, destroy, and combined workflows and run-scoped reports and kubeconfig.
 ---
 
 # Generate NICo MicroK8s Workspace
@@ -16,6 +16,8 @@ Run from a Dante checkout. Use these files as the canonical templates:
 - `docs/examples/dsx/dante-destroy-nico-microk8s.yaml`
 - `docs/examples/dsx/dante-nico-microk8s.yaml`
 - `docs/examples/dsx/NICO_MICROK8S_WORKSPACE.md`
+- `docs/examples/dsx/dante-nico-dpf.yaml` and
+  `docs/examples/dsx/NICO_DPF_WORKSPACE.md` for `--dpf`
 
 Do not reconstruct task configuration from memory when the templates are
 available.
@@ -49,6 +51,14 @@ the ordered task list must remain compatible, corrected task configuration is
 allowed, and each task remains responsible for idempotency when rerun.
 
 ## Generation procedure
+
+Choose the NICo profile before generation. The default `--no-dpf` uses the
+normal VM and Machine-a-Tron workflows described below. `--dpf` selects the
+DPF workflow; follow [DPF workspaces](#dpf-workspaces) for its task order,
+topology, prerequisites, and retention policy. Both profiles use the same three
+workflow filenames and names. Common SSH, Visualizer, reports, and resume rules
+apply to both. Normal-profile simulator, cached-deploy, and clean-room teardown
+requirements do not apply to DPF.
 
 Before generation, direct the operator to the canonical README section
 `Prepare a new Ubuntu 22.04 or 24.04 target host` and preserve that section in
@@ -448,6 +458,11 @@ For dry-run validation, use a validation copy of the config with:
 ```yaml
 global:
   exec_mode: dry-run
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
 tofu:
   iac_directory: <dante-repo>/iac
 ```
@@ -480,6 +495,41 @@ to the user. It exercises the NICo control plane; it says nothing about the VM
 fleet. Both shapes are snapshotted for review under
 [`ci/dsx-nico-workspace`](../../../../ci/dsx-nico-workspace), so a change to this
 generator that moves either ordering surfaces as a reviewable diff.
+
+## DPF workspaces
+
+Use `--dpf` to generate the
+13-VM NICo deployment with DPF on the target's existing single-node MicroK8s
+cluster. VM runtime installation uses `install-nico-vm-prereqs`.
+`--dpf-host-arch arm64` is the default; choose `amd64` for
+an x86 target so the image build includes x86 host PXE artifacts; DPF builds its own modeled ARM firmware.
+
+Derive the task definitions and ordering from `dante-nico-dpf.yaml`, with
+`checkout-nico-source` from the normal deploy template prepended for the
+generator's repository/revision inputs. Keep DPF switches under each task's
+`dpf.enabled`. Prepare DPF after MicroK8s, NICo configuration, and VM runtime
+installation, before prerequisites and Core deployment. VM deployment finishes
+DPF lab configuration and waits for the selected BFB. Then run
+`exercise-nico-machine-flow` with `register_only: false` to enroll Expected
+Machines and observe controller-driven DPF provisioning and verification.
+
+DPF requires `--machines 3` and the VM lifecycle. Reject other counts and
+`--no-vm-lifecycle`. It uses a dedicated NICo site and does not add Machine-a-Tron
+or mock data. The generated minimum disk floor is 300 GB by default.
+
+Keep `deploy-nico-microk8s.install_if_missing: false`. DPF cleanup deregisters
+the machines before Core removal, removes DPF prerequisites before destroying
+VMs, and retains MicroK8s, the registry, source checkouts, images, and installed
+VM runtime. Keep cleanup tasks and analysis runnable after earlier failures;
+the DPF tasks enforce ownership and ordering. Do not append the normal
+workspace's full-host teardown or cached-deploy workflows.
+
+Generate the DPF README from `NICO_DPF_WORKSPACE.md`, including the common
+Ubuntu bootstrap section adjusted to require an existing MicroK8s cluster.
+Document Helm OCI support, passwordless sudo,
+architecture selection, the MicroK8s pod CIDR, and cleanup before switching
+profiles. Preserve `.env` and `reports/` on forced regeneration. Validate all
+three named workflows in dry-run mode using validation copies as above.
 
 ## Artifact layout
 
@@ -521,16 +571,22 @@ Verify:
 - Every immediate child of `reports/` matches
   `^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-z0-9]{16}$`.
 - All named workflows load successfully.
-- Deploy and combined workflows configure the scalable `M`-machine,
+- Normal NICo deploy and combined workflows configure the scalable `M`-machine,
   `4M`-guest lifecycle immediately
   after `deploy-nico-site-agent`, then explicitly build and registry-check
   `nico/machine-a-tron`, configure a 10-instance `nico-mat` fleet, and include
   its namespace in diagnostics and validation.
-- Destroy and combined workflows clean Machine-a-Tron inventory, destroy the
-  VM lab before NICo services, and uninstall VM prerequisites after registry
+- Normal NICo destroy and combined workflows clean Machine-a-Tron inventory,
+  destroy the VM lab before NICo services, and uninstall VM prerequisites after registry
   cleanup. Destroy-only does not run either simulator deployment task; scoped
   image removal, Buildx cleanup, registry-volume removal, and MicroK8s reset
   remove the remaining generated fleet artifacts.
+- DPF deploy and combined workflows reuse existing MicroK8s, prepare DPF before
+  prerequisites and Core, start 13 VMs, and enroll three Expected Machines
+  through `exercise-nico-machine-flow` with `register_only: false`.
+- DPF teardown deregisters Machines before removing NICo, removes DPF
+  prerequisites before VM cleanup, and retains the cluster, registry, VM
+  runtime, source checkouts, and caches.
 - `.env` has mode `0600` and contains only `SSH_USER` and `SSH_PASSWORD` in a
   newly generated or explicitly normalized workspace.
 - When `--ssh-key-path` was supplied, all three YAML files contain the same

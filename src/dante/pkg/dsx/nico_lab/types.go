@@ -153,6 +153,11 @@ type KubeconfigExportResult struct {
 
 type LabConfigRequest struct {
 	DPFEnabled           bool
+	DPFServiceRegistry   string
+	DPFHelmRepository    string
+	DPFImageTag          string
+	DPFChartVersion      string
+	DPFBFBURL            string
 	SourcePath           string
 	OutputPath           string
 	ReplaceExisting      bool
