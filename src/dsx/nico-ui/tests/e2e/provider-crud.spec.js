@@ -68,7 +68,7 @@ test.describe("provider CRUD workflows", () => {
       displayName: "Unrelated Provider Site",
       status: "Registered",
       isOnline: true,
-      capabilities: { targetedInstanceCreation: true },
+      capabilities: {},
       created: "2026-08-28T17:00:00Z",
       updated: "2026-08-28T17:00:00Z"
     });

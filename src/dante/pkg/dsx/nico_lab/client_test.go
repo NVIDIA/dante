@@ -672,7 +672,7 @@ func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 	assert.Assert(t, !strings.Contains(script, `"60000"`))
 }
 
-func TestPrepareLabConfigScriptAllowsRemovedLegacyFlowVaultAddress(t *testing.T) {
+func TestPrepareLabConfigScriptAcceptsSupportedVaultAddresses(t *testing.T) {
 	req := LabConfigRequest{
 		ReplaceExisting:      true,
 		MetalLBInternalRange: "192.168.49.200-192.168.49.220",
@@ -702,26 +702,47 @@ func TestPrepareLabConfigScriptAllowsRemovedLegacyFlowVaultAddress(t *testing.T)
 
 	definitions := script[start : start+loopOffset]
 	rewriteLoop := script[start+loopOffset : start+loopOffset+endOffset+len(endMarker)]
-	root := t.TempDir()
-	python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" + definitions + `
+	for name, prerequisiteVaultAddress := range map[string]string{
+		"legacy short name": `address: "https://vault.vault:8200"`,
+		"service FQDN":      `address: "https://vault.vault.svc.cluster.local:8200"`,
+		"absolute FQDN":     `address: "https://vault.vault.svc.cluster.local.:8200"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" + definitions + `
 for relative, replacements in absolute_dns_replacements.items():
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     values = list(replacements)
     if relative == 'helm/charts/nico-flow/values.yaml':
         values.remove('address: https://vault.vault:8200')
+    if relative == 'helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl':
+        values = [value for value in values if not value.startswith('address: "https://vault.vault')]
+        values.append('` + prerequisiteVaultAddress + `')
     path.write_text('\n'.join(values))
 ` + rewriteLoop
-	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
-	assert.NilError(t, err, string(output))
+			output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+			assert.NilError(t, err, string(output))
 
-	flowValues, err := os.ReadFile(filepath.Join(root, "helm/charts/nico-flow/values.yaml"))
-	assert.NilError(t, err)
-	assert.Assert(t, !strings.Contains(string(flowValues), "address: https://vault.vault"))
-	assert.Assert(t, strings.Contains(
-		string(flowValues),
-		"host: nico-pg-cluster.postgres.svc.cluster.local.",
-	))
+			flowValues, err := os.ReadFile(filepath.Join(root, "helm/charts/nico-flow/values.yaml"))
+			assert.NilError(t, err)
+			assert.Assert(t, !strings.Contains(string(flowValues), "address: https://vault.vault"))
+			assert.Assert(t, strings.Contains(
+				string(flowValues),
+				"host: nico-pg-cluster.postgres.svc.cluster.local.",
+			))
+
+			prerequisiteValues, err := os.ReadFile(filepath.Join(
+				root,
+				"helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl",
+			))
+			assert.NilError(t, err)
+			assert.Assert(t, strings.Contains(
+				string(prerequisiteValues),
+				`address: "https://vault.vault.svc.cluster.local.:8200"`,
+			))
+		})
+	}
 }
 
 func TestBuildImagesRejectsUnsupportedTarget(t *testing.T) {

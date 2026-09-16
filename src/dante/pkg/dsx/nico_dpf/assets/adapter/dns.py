@@ -34,7 +34,16 @@ def resources(image, upstream):
     return {"apiVersion":"v1","kind":"List","items":[config,deployment]}
 
 
+def configure_scout_api():
+    # These DNS names resolve directly to the API pod, bypassing the Service's
+    # 443-to-1079 mapping. PXE passes this URL to Scout as server_uri at boot.
+    kube('patch', 'configmap', 'nico-pxe-env-config', '-n', 'nico-system',
+         '--type=merge', '-p', json.dumps({
+             'data': {'CARBIDE_API_URL': 'https://carbide-api.forge:1079'}}))
+
+
 if __name__ == '__main__':
+    configure_scout_api()
     dns = json.loads(kube('get','deployment','coredns','-n','kube-system','-o','json'))
     image = next(container['image'] for container in dns['spec']['template']['spec']['containers'] if container['name']=='coredns')
     upstream = kube('get','service','kube-dns','-n','kube-system','-o','jsonpath={.spec.clusterIP}').strip()

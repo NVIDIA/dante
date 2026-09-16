@@ -9,6 +9,7 @@ const port = Number(process.env.NICO_UI_DEMO_PORT || 4174);
 
 module.exports = defineConfig({
   testDir: "./tests/demo",
+  testMatch: "network-crud-video.spec.js",
   outputDir: "./test-results/demo-run",
   fullyParallel: false,
   retries: 0,
