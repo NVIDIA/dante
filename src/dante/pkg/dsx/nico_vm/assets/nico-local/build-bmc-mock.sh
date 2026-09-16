@@ -42,10 +42,17 @@ install -d -m 0755 "$patched_source"
 # NICo's cleanup and discovery restarts issue no boot override and rely on a
 # network-first persistent order, so without the re-apply a lab host boots its
 # disk on every restart after the first.
+# bmc-event-log.patch (dante's own): record every host power action in a BMC
+# event log served at Managers/{id}/LogServices/IEL/Entries, where libredfish's
+# HPE driver reads it. NICo Core verifies a requested restart by finding a
+# "Server reset." entry created after the request; without it the lab's HPE
+# mock answered 404 and every provisioning sat in WaitingForRebootToReady
+# until someone called RebootCompleted by hand.
 for patch_file in \
   configurable-dpu-firmware.patch \
   persistent-libvirt-boot-order.patch \
   vm-restart-boot-order.patch \
+  bmc-event-log.patch \
   hpe-warm-reset.patch; do
   patch_path=$script_dir/bmc-mock/$patch_file
   if patch --dry-run --batch --fuzz=0 --directory "$patched_source" -p1 \
