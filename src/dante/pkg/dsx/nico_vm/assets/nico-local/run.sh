@@ -296,6 +296,7 @@ if [ "$deployment_complete" != true ]; then
         machine="nico-local-host-$number"
         "$VM_BIN" --state-dir "$STATE_DIR" kill "$machine"
         "$VM_BIN" --state-dir "$STATE_DIR" machine detach-config-drive "$machine"
+        "$VM_BIN" --state-dir "$STATE_DIR" start "$machine"
         number=$((number + 1))
       done
       ;;
