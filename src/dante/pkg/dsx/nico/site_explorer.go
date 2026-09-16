@@ -15,7 +15,7 @@ import (
 
 // TriggerSiteExplorerEndpointAction requests one supported operator action for
 // an explicit BMC address. ReExplore is used after DANTE has installed the
-// StratumSIM proxy and Expected Machine intent.
+// BMC proxy and Expected Machine intent.
 func (s *MachineFlowSession) TriggerSiteExplorerEndpointAction(ctx context.Context, siteID, address, action string) (LifecycleOperationResult, error) {
 	siteID, address, action = strings.TrimSpace(siteID), strings.TrimSpace(address), strings.TrimSpace(action)
 	if siteID == "" || address == "" || !slices.Contains([]string{"ClearError", "ReExplore"}, action) {

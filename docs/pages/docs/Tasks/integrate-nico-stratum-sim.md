@@ -5,6 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # integrate-nico-stratum-sim
 
+Implementation is isolated under `src/dante/tasks/dsx/stratumsim/` and
+`src/dante/pkg/dsx/stratumsim/`. The latter's `README.md` documents ownership,
+shared API boundaries and the removal checklist. Task names, workspace settings
+and checkpoint result fields remain unchanged by this package split.
+
 ## Dataset selection and scale
 
 When deployment returns an operator-supplied dataset, this task takes a separate
@@ -90,13 +95,42 @@ A dataset-scoped Forge session reuses its authenticated connection; other
 workflow families retain their per-call behavior. Machine-to-instance-type
 associations use verified batches and instance creation reads the paginated
 inventory once per pass. A failed run reads current inventory again on retry.
-Dataset REST machine projection checks and targeted instance creation each use
-up to 20 workers. Shared tenant, allocation, network, OS and SSH-key resources
+Dataset REST machine projection checks use up to 20 workers. Targeted instance
+creation uses four workers because NICo REST's synchronous site-workflow wait
+has a 50-second deadline, independent of DANTE's HTTP timeout.
+Shared tenant, allocation, network, OS and SSH-key resources
 retain their dependency order. Projection checks require exact expected-machine,
 machine and site identities; only reads are retried. Independent instance POSTs
-use the verified inventory snapshot, stop scheduling on failure, cancel and join
-in-flight work, and retain partial operation evidence in deterministic order.
-An uncertain POST is never automatically replayed. Token refresh is synchronized
+use the verified inventory snapshot, stop scheduling on failure, and let already
+in-flight writes finish; a sibling failure does not cancel those requests.
+Partial operation evidence is retained in deterministic order.
+
+With simulated dataset host lifecycle enabled, missing instances are reconciled
+through REST and Core before creation. A timed-out REST transaction can roll
+back after Core has allocated an instance; upstream inventory synchronization
+does not recreate that missing REST record. DANTE waits two minutes for a delayed
+commit before considering compensation. It requires an exact selected simulated
+host/Expected Machine link, instance name, tenant organization, StratumSIM source
+label, VPC and diagnostic iPXE script. Both the machine-filtered REST collection
+and a lookup of the exact Core instance UUID must establish absence. Ambiguous,
+foreign, or valid REST-linked instances are never released. Verified orphans are
+released once through Core's `ReleaseInstance` API, then native simulated Scout
+handling and Core/REST readiness must complete before a new allocation. Recovery
+is capped at 15 minutes per instance and by the enclosing phase deadline.
+Dataset hosts still undergoing Core's assigned host-platform configuration
+wait for that Redfish-controlled phase before Scout enrollment; Core does not
+serve a Scout boot image during that phase. This wait does not report a boot or
+cleanup as successful, and initial discovery and actual cleanup retain their
+native PXE validation.
+After the release-path discovery boot, the dataset Scout adapter sends the
+native `RebootCompleted` callback so Core can proceed to cleanup; it does not
+wait for Core's fallback reboot timer or directly advance its state.
+No database writes, fabricated readiness, or force-deletion of machines is used.
+After an uncertain create, one replacement allocation is allowed only following
+verified compensation; unknown create/release outcomes are not blindly replayed.
+These guards are dataset-only; the standalone single-host workflow is unchanged.
+
+Token refresh is synchronized
 without serializing the API requests themselves. Dataset REST requests have a
 bounded two-minute timeout to tolerate bulk-write contention; the default
 single-host/VM client retains its 30-second timeout. Single-host creation and dry-run
@@ -123,6 +157,19 @@ pod-local relay socket per batch. Exchanges remain serialized to avoid bind
 conflicts. DANTE imports only verified NICo OFFER/ACK results, deducts time
 spent waiting in the batch from lease lifetimes, and verifies all imported leases
 with one inventory read per batch. Expired leases are renewed rather than reused.
+Dataset lease-list reads have a separate five-minute recovery budget, capped by
+the enclosing phase deadline, with 30-second requests and two-second retry delays.
+Only transient transport failures and HTTP 408, 429, 500, 502, 503, and 504 are
+retried. Authorization, missing-resource, and invalid-response errors fail immediately.
+Failed reads log elapsed time, the read error, and a five-second health probe
+through the same DANTE/SSH/Service path. This diagnostic does not assume the pod
+crashed or restart any pod or shared forward. Successful recovery continues the
+current batch without repeating DHCP acquisition or an acknowledged import POST.
+Identity and expiry checks still apply after recovery. Exhausted readback reports
+the imported batch and verified host counts; it is not mislabeled as a rollout.
+The standalone single-host rollout helper and VM behavior retain their existing
+timeouts. A workflow resume still retries the integration task, not an exact batch
+checkpoint; it reads existing NICo records and live leases before creating work.
 For new dataset Scout sessions, lease acquisition uses the enclosing phase
 deadline before the one-minute Forge/Scout operation deadline starts. Waiting
 for another host's DHCP exchange therefore does not consume the Scout RPC

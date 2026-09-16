@@ -5,6 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # destroy-stratum-sim
 
+Implementation belongs to the optional integration under
+`src/dante/tasks/dsx/stratumsim/` and `src/dante/pkg/dsx/stratumsim/`.
+Removing that source plugin is separate from running this ownership-aware
+resource teardown; see the client package's `README.md` for the removal checklist.
+
 Stops DANTE's retained local SSH forward, stops the DANTE-owned Spark-loopback
 Kubernetes port-forward, and removes the dedicated StratumSIM namespace. The
 task refuses to delete an existing namespace unless its ownership label is

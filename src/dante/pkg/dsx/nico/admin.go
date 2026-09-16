@@ -55,16 +55,12 @@ const (
 	forgeIdentifyMACMethod             = protoreflect.Name("IdentifyMac")
 	forgeSetMachineBootOverrideMethod  = protoreflect.Name("SetMachineBootOverride")
 	forgeFindMachinesByIDsMethod       = protoreflect.Name("FindMachinesByIds")
-	forgeAddExpectedMachineMethod      = protoreflect.Name("AddExpectedMachine")
-	forgeUpdateExpectedMachineMethod   = protoreflect.Name("UpdateExpectedMachine")
 	forgeAdminForceDeleteMachineMethod = protoreflect.Name("AdminForceDeleteMachine")
 	forgeClearSiteExplorationMethod    = protoreflect.Name("ClearSiteExplorationError")
 	forgeLockdownMethod                = protoreflect.Name("Lockdown")
 	rootBMCByMACCredentialType         = protoreflect.Name("RootBmcByMacAddress")
 	createMachinesConfigSetting        = protoreflect.Name("CREATE_MACHINES")
 	bmcProxyConfigSetting              = protoreflect.Name("BMC_PROXY")
-	noDPUMode                          = protoreflect.Name("NO_DPU")
-	fixedBMCIPAllocation               = protoreflect.Name("BMC_IP_ALLOCATION_TYPE_FIXED")
 	dpuAgentDiscoveryReporter          = protoreflect.Name("MACHINE_DISCOVERY_REPORTER_DPU_AGENT")
 	aarch64MachineArchitecture         = protoreflect.Name("AARCH64")
 	forgeEnableLockdownAction          = protoreflect.Name("ENABLE")
@@ -431,112 +427,6 @@ func (c Client) EnableSiteExplorerEndpointLockdown(ctx context.Context, certific
 	})
 }
 
-// EnsureForgeExpectedMachine reconciles an exact Core identity or creates a
-// static BMC-backed Expected Machine. It returns only secret-free linkage metadata.
-func (c Client) EnsureForgeExpectedMachine(ctx context.Context, certificate *ClientCertificate, req ForgeExpectedMachineRequest) (ExpectedMachineLinkIdentity, bool, error) {
-	req.BMCMACAddress = strings.ToLower(strings.TrimSpace(req.BMCMACAddress))
-	req.BMCIPAddress = strings.TrimSpace(req.BMCIPAddress)
-	req.BMCUsername = strings.TrimSpace(req.BMCUsername)
-	req.ChassisSerialNumber = strings.TrimSpace(req.ChassisSerialNumber)
-	if certificate == nil {
-		return ExpectedMachineLinkIdentity{}, false, errors.New("NICo client certificate is required")
-	}
-	if !macAddressPattern.MatchString(req.BMCMACAddress) || net.ParseIP(req.BMCIPAddress) == nil || req.BMCUsername == "" || req.BMCPassword == "" || req.ChassisSerialNumber == "" {
-		return ExpectedMachineLinkIdentity{}, false, errors.New("NICo Expected Machine requires valid BMC MAC, IP, credentials, and chassis serial")
-	}
-	target, err := normalizeForgeAdminTarget(req.Namespace, req.ServiceName, req.ServicePort, req.ServerName)
-	if err != nil {
-		return ExpectedMachineLinkIdentity{}, false, err
-	}
-	if certificate.dryRun || dante_exec.DefaultExecMode == "dry-run" {
-		if err := dante_exec.RecordActionEvent("nico forge ensure StratumSIM Expected Machine", map[string]any{
-			"bmc_mac_address": req.BMCMACAddress, "bmc_ip_address": req.BMCIPAddress, "chassis_serial_number": req.ChassisSerialNumber,
-		}); err != nil {
-			return ExpectedMachineLinkIdentity{}, false, err
-		}
-		return ExpectedMachineLinkIdentity{ExpectedMachineID: "dry-run-stratumsim-expected", BMCMACAddress: req.BMCMACAddress, ChassisSerialNumber: req.ChassisSerialNumber}, true, nil
-	}
-	find := func() (ExpectedMachineLinkIdentity, bool, error) {
-		links, err := c.GetExpectedMachineLinks(ctx, certificate, ExpectedMachineLinksRequest{
-			Namespace: target.namespace, ServiceName: target.serviceName, ServicePort: target.servicePort, ServerName: target.serverName,
-		})
-		if err != nil {
-			return ExpectedMachineLinkIdentity{}, false, err
-		}
-		matches := make([]LinkedExpectedMachine, 0, 1)
-		for _, link := range links {
-			if strings.EqualFold(link.BMCMACAddress, req.BMCMACAddress) || link.ChassisSerialNumber == req.ChassisSerialNumber {
-				matches = append(matches, link)
-			}
-		}
-		if len(matches) > 1 {
-			return ExpectedMachineLinkIdentity{}, false, fmt.Errorf("StratumSIM identity matched %d NICo Expected Machines", len(matches))
-		}
-		if len(matches) == 0 {
-			return ExpectedMachineLinkIdentity{}, false, nil
-		}
-		match := matches[0]
-		if !strings.EqualFold(match.BMCMACAddress, req.BMCMACAddress) || match.ChassisSerialNumber != req.ChassisSerialNumber {
-			return ExpectedMachineLinkIdentity{}, false, errors.New("existing NICo Expected Machine does not exactly match the StratumSIM identity")
-		}
-		return ExpectedMachineLinkIdentity{ExpectedMachineID: match.ExpectedMachineID, BMCMACAddress: match.BMCMACAddress, ChassisSerialNumber: match.ChassisSerialNumber}, true, nil
-	}
-	if existing, found, err := find(); err != nil {
-		return ExpectedMachineLinkIdentity{}, false, err
-	} else if found {
-		err = c.withForgeAdmin(ctx, certificate, target, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
-			values := forgeExpectedMachineValues(req)
-			values["id"] = map[protoreflect.Name]any{"value": existing.ExpectedMachineID}
-			if err := invokeDynamicUnary(callCtx, connection, service, forgeUpdateExpectedMachineMethod, values); err != nil {
-				return fmt.Errorf("reconcile NICo StratumSIM Expected Machine: Forge RPC returned %s: %w", status.Code(err), err)
-			}
-			return nil
-		})
-		return existing, false, err
-	}
-	err = c.withForgeAdmin(ctx, certificate, target, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
-		values := forgeExpectedMachineValues(req)
-		if err := invokeDynamicUnary(callCtx, connection, service, forgeAddExpectedMachineMethod, values); err != nil {
-			return fmt.Errorf("create NICo StratumSIM Expected Machine: Forge RPC returned %s: %w", status.Code(err), err)
-		}
-		return nil
-	})
-	if err != nil {
-		return ExpectedMachineLinkIdentity{}, false, err
-	}
-	created, found, err := find()
-	if err != nil {
-		return ExpectedMachineLinkIdentity{}, false, err
-	}
-	if !found || created.ExpectedMachineID == "" {
-		return ExpectedMachineLinkIdentity{}, false, errors.New("created NICo StratumSIM Expected Machine was not observable through Forge")
-	}
-	return created, true, nil
-}
-
-func forgeExpectedMachineValues(req ForgeExpectedMachineRequest) map[protoreflect.Name]any {
-	return map[protoreflect.Name]any{
-		"bmc_mac_address":        req.BMCMACAddress,
-		"bmc_username":           req.BMCUsername,
-		"bmc_password":           req.BMCPassword,
-		"chassis_serial_number":  req.ChassisSerialNumber,
-		"dpf_enabled":            false,
-		"is_dpf_enabled":         false,
-		"bmc_ip_address":         req.BMCIPAddress,
-		"bmc_retain_credentials": true,
-		"dpu_mode":               noDPUMode,
-		"host_nics": []map[protoreflect.Name]any{{
-			"mac_address":   StratumSIMHostMACAddress,
-			"primary":       true,
-			"role":          protoreflect.Name("EXPECTED_INTERFACE_ROLE_HOST"),
-			"ip_allocation": protoreflect.Name("EXPECTED_INTERFACE_IP_ALLOCATION_DYNAMIC"),
-		}},
-		"replace_host_nics":      true,
-		"host_lifecycle_profile": map[protoreflect.Name]any{"disable_lockdown": false},
-		"bmc_ip_allocation":      fixedBMCIPAllocation,
-	}
-}
-
 // ForceDeleteForgeMachine removes one verified stale Machine collision through
 // NICo Core while preserving BMC interfaces, credentials, and suppressions.
 func (c Client) ForceDeleteForgeMachine(ctx context.Context, certificate *ClientCertificate, machineID string) error {
@@ -896,9 +786,9 @@ func (c Client) withForgeAdmin(ctx context.Context, certificate *ClientCertifica
 }
 
 func (c Client) withForgeAdminDeadline(ctx context.Context, certificate *ClientCertificate, target forgeAdminTarget, timeout time.Duration, operation func(context.Context, grpc.ClientConnInterface, protoreflect.ServiceDescriptor) error) error {
-	if session := c.datasetSession; session != nil {
+	if session := c.adminSession; session != nil {
 		if session.certificate != certificate || session.target != target || len(certificate.privateKeyPEM) == 0 {
-			return errors.New("dataset Forge session identity or target mismatch")
+			return errors.New("Forge session identity or target mismatch")
 		}
 		if ctx == nil {
 			ctx = context.Background()
@@ -1152,17 +1042,6 @@ func (certificate *ClientCertificate) clear() {
 	certificate.privateKeyPEM = nil
 	certificate.issuingCAPEM = nil
 	certificate.serialNumber = ""
-	// Callers join all Scout workers before revoking/clearing the certificate.
-	certificate.stratumSIMHostsMu.Lock()
-	defer certificate.stratumSIMHostsMu.Unlock()
-	for _, session := range certificate.stratumSIMHosts {
-		if session.connection != nil {
-			session.connection.Close()
-			session.connection = nil
-		}
-		session.certificate.clear()
-	}
-	certificate.stratumSIMHosts = nil
 }
 
 func (c Client) resolveServiceClusterIP(namespace, service string) (string, error) {
