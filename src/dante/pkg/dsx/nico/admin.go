@@ -933,16 +933,16 @@ func setDynamicMessageFields(message *dynamicpb.Message, values map[protoreflect
 func dynamicNestedString(message *dynamicpb.Message, outerName, innerName protoreflect.Name) (string, error) {
 	outer := message.Descriptor().Fields().ByName(outerName)
 	if outer == nil || outer.Kind() != protoreflect.MessageKind || !message.Has(outer) {
-		return "", fmt.Errorf("Forge response omitted %s", outerName)
+		return "", fmt.Errorf("invalid Forge response: omitted %s", outerName)
 	}
 	nested := message.Get(outer).Message()
 	inner := nested.Descriptor().Fields().ByName(innerName)
 	if inner == nil || inner.Kind() != protoreflect.StringKind {
-		return "", fmt.Errorf("Forge response field %s omitted %s", outerName, innerName)
+		return "", fmt.Errorf("invalid Forge response: field %s omitted %s", outerName, innerName)
 	}
 	value := strings.TrimSpace(nested.Get(inner).String())
 	if value == "" {
-		return "", fmt.Errorf("Forge response field %s.%s was empty", outerName, innerName)
+		return "", fmt.Errorf("invalid Forge response: field %s.%s was empty", outerName, innerName)
 	}
 	return value, nil
 }
@@ -950,7 +950,7 @@ func dynamicNestedString(message *dynamicpb.Message, outerName, innerName protor
 func linkedExpectedMachinesFromDynamic(message *dynamicpb.Message) ([]LinkedExpectedMachine, error) {
 	field := message.Descriptor().Fields().ByName("expected_machines")
 	if field == nil || !field.IsList() || field.Kind() != protoreflect.MessageKind {
-		return nil, errors.New("Forge Expected Machine link response omitted expected_machines")
+		return nil, errors.New("invalid Forge Expected Machine link response: omitted expected_machines")
 	}
 	list := message.Get(field).List()
 	links := make([]LinkedExpectedMachine, 0, list.Len())
@@ -967,7 +967,7 @@ func linkedExpectedMachinesFromDynamic(message *dynamicpb.Message) ([]LinkedExpe
 		}
 		if expectedMachineID != "" {
 			if _, exists := seen[expectedMachineID]; exists {
-				return nil, fmt.Errorf("Forge returned duplicate Expected Machine link %s", expectedMachineID)
+				return nil, fmt.Errorf("duplicate Expected Machine link %s returned by Forge", expectedMachineID)
 			}
 			seen[expectedMachineID] = struct{}{}
 		}
@@ -997,7 +997,7 @@ func dynamicOptionalNestedString(message protoreflect.Message, outerName, innerN
 		return "", nil
 	}
 	if outer.Kind() != protoreflect.MessageKind {
-		return "", fmt.Errorf("Forge response field %s is not a message", outerName)
+		return "", fmt.Errorf("invalid Forge response: field %s is not a message", outerName)
 	}
 	if !message.Has(outer) {
 		return "", nil
@@ -1005,7 +1005,7 @@ func dynamicOptionalNestedString(message protoreflect.Message, outerName, innerN
 	nested := message.Get(outer).Message()
 	inner := nested.Descriptor().Fields().ByName(innerName)
 	if inner == nil || inner.Kind() != protoreflect.StringKind {
-		return "", fmt.Errorf("Forge response field %s omitted %s", outerName, innerName)
+		return "", fmt.Errorf("invalid Forge response: field %s omitted %s", outerName, innerName)
 	}
 	return strings.TrimSpace(nested.Get(inner).String()), nil
 }
