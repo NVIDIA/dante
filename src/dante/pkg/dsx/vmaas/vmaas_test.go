@@ -115,3 +115,115 @@ func TestScriptContracts(t *testing.T) {
 	assert.Equal(t, KubeconfigSecretName(DefaultTenantName), "tenant-admin-kubeconfig")
 	assert.Equal(t, markerValue("x\nDANTE_TCP_ENDPOINT=10.0.0.1:6443\n", "DANTE_TCP_ENDPOINT"), "10.0.0.1:6443")
 }
+
+func TestTenantSDNValuesRender(t *testing.T) {
+	req := TenantSDNRequest{}.withDefaults()
+	ovn, err := ovnKubernetesValues(req, "https://192.0.2.10:6443")
+	assert.NilError(t, err)
+	assert.Assert(t, !strings.Contains(ovn, "DANTE_"))
+	assert.Assert(t, strings.Contains(ovn, "k8sAPIServer: https://192.0.2.10:6443"))
+	assert.Assert(t, strings.Contains(ovn, "podNetwork: "+DefaultPodNetwork))
+	assert.Assert(t, strings.Contains(ovn, "serviceNetwork: "+DefaultServiceCIDR))
+	assert.Assert(t, strings.Contains(ovn, "corednsClusterIP: "+DefaultCoreDNSClusterIP))
+	assert.Assert(t, strings.Contains(ovn, "mtu: 1392"))
+	assert.Assert(t, strings.Contains(ovn, "clusterDefaultNad: "+ClusterDefaultNAD))
+	// A Kamaji tenant has no control-plane nodes: the profile's affinity
+	// must be removed or ovnkube-control-plane never schedules.
+	assert.Assert(t, strings.Contains(ovn, "key: kubernetes.io/os"))
+	for _, line := range strings.Split(ovn, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		assert.Assert(t, !strings.Contains(line, "NGN-MASTER") && !strings.Contains(line, "control-plane\n"), line)
+	}
+	assert.Assert(t, strings.Contains(ovn, "replicas: 1"))
+	_, err = ovnKubernetesValues(req, "192.0.2.10:6443")
+	assert.ErrorContains(t, err, "not an https URL")
+
+	multus, err := render(multusValuesTemplate, map[string]string{
+		"DANTE_IMAGE_REPOSITORY_PREFIX": VMaaSImageRepositoryPrefix, "DANTE_PULL_SECRET_NAME": PullSecretName,
+		"DANTE_MULTUS_NAMESPACE": MultusNamespace, "DANTE_MULTUS_IMAGE_TAG": MultusImageTag, "DANTE_CLUSTER_DEFAULT_NAD": ClusterDefaultNAD,
+	})
+	assert.NilError(t, err)
+	// multus and ovn-kubernetes must agree on the default-network NAD.
+	assert.Assert(t, strings.Contains(multus, "clusterDefaultNad: "+ClusterDefaultNAD))
+	assert.Assert(t, strings.Contains(multus, "repository: "+VMaaSImageRepositoryPrefix+"/multus-cni"))
+	assert.Assert(t, strings.Contains(multus, "imagePullSecretName: "+PullSecretName))
+
+	frr, err := render(frrK8sValuesTemplate, map[string]string{
+		"DANTE_IMAGE_REPOSITORY_PREFIX": VMaaSImageRepositoryPrefix, "DANTE_PULL_SECRET_NAME": PullSecretName,
+	})
+	assert.NilError(t, err)
+	assert.Assert(t, strings.Contains(frr, "repository: "+VMaaSImageRepositoryPrefix+"/frr\n"))
+	assert.Assert(t, strings.Contains(frr, "create: true"))
+}
+
+func TestTenantScriptsParse(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not available")
+	}
+	for name, script := range map[string]string{
+		"tenantKubeconfigAndNamespaces": tenantKubeconfigAndNamespacesScript,
+		"provisionWorker":               provisionWorkerScript,
+		"workerStatus":                  workerStatusScript,
+		"validateTenant":                validateTenantScript,
+		"frrCRDPresent":                 frrCRDPresentScript,
+	} {
+		out, err := exec.Command("bash", "-n", "-c", script).CombinedOutput()
+		assert.NilError(t, err, "%s: %s", name, string(out))
+	}
+	// Every wait has a bounded failure with diagnostics, and the tenant-side
+	// scripts never assume a standalone kubectl binary.
+	for name, script := range map[string]string{
+		"tenantKubeconfigAndNamespaces": tenantKubeconfigAndNamespacesScript,
+		"provisionWorker":               provisionWorkerScript,
+		"validateTenant":                validateTenantScript,
+		"validateBootstrap":             validateBootstrapScript,
+	} {
+		assert.Assert(t, strings.Contains(script, kubectlFallback), name)
+	}
+	assert.Assert(t, strings.Contains(provisionWorkerScript, "POSTCONDITION FAILED: worker not RUNNING+Ready"))
+	assert.Assert(t, strings.Contains(provisionWorkerScript, `"compute-form"`) == false)
+	// The request keeps the shape compute-api v1.1.34 accepts (owner,
+	// security_groups, BEST_EFFORT) and only ever asks for one node.
+	assert.Assert(t, strings.Contains(provisionWorkerScript, `"num_instances": 1`))
+	assert.Assert(t, strings.Contains(provisionWorkerScript, `"fulfillment_strategy": "BEST_EFFORT"`))
+	assert.Assert(t, strings.Contains(tenantKubeconfigAndNamespacesScript, "echo \"DANTE_TENANT_API_SERVER=${server}\""))
+}
+
+// On a MicroK8s host `kubectl` is usually a wrapper for `microk8s kubectl`,
+// which ignores the KUBECONFIG variable (seen live: an exported KUBECONFIG
+// pointed every call at the host cluster). Tenant access must always pass
+// --kubeconfig explicitly, to helm as well as kubectl.
+func TestTenantAccessAlwaysPassesKubeconfigFlag(t *testing.T) {
+	for name, script := range map[string]string{
+		"tenantKubeconfigAndNamespaces": tenantKubeconfigAndNamespacesScript,
+		"provisionWorker":               provisionWorkerScript,
+		"workerStatus":                  workerStatusScript,
+		"validateTenant":                validateTenantScript,
+	} {
+		assert.Assert(t, !strings.Contains(script, `export KUBECONFIG="$target"`), name)
+		assert.Assert(t, !strings.Contains(script, "export KUBECONFIG="+tenantKubeconfigExpr), name)
+		assert.Assert(t, strings.Contains(script, `kubectl --kubeconfig "$`), name)
+	}
+	script, _ := releaseScript(release{name: "x", namespace: "ns", chartRef: "repo/x", version: "1", tenant: true, noWait: true})
+	assert.Assert(t, strings.Contains(script, `helm '--kubeconfig' ${tenant_kubeconfig} 'upgrade' '--install'`), script)
+	assert.Assert(t, strings.Contains(script, `helm --kubeconfig ${tenant_kubeconfig} status`), script)
+	assert.Assert(t, !strings.Contains(script, "'--install' '--namespace' 'ns' '--create-namespace' '--version' '1' '--wait'"), script)
+	host, _ := releaseScript(release{name: "x", namespace: "ns", chartRef: "repo/x", version: "1"})
+	assert.Assert(t, strings.Contains(host, "'--install' 'ns' 'x'") || strings.Contains(host, "'--version' '1' '--wait'"), host)
+	assert.Assert(t, !strings.Contains(host, "tenant_kubeconfig"), host)
+}
+
+func TestJumpServerManifest(t *testing.T) {
+	manifest, err := jumpServerManifest(JumpServerRequest{TenantNamespace: DefaultTenantNamespace, TenantName: DefaultTenantName})
+	assert.NilError(t, err)
+	assert.Assert(t, !strings.Contains(manifest, "DANTE_"))
+	assert.Assert(t, strings.Contains(manifest, "namespace: "+DefaultTenantNamespace))
+	assert.Assert(t, strings.Contains(manifest, "secretName: tenant-admin-kubeconfig"))
+	// In-cluster endpoint: the pod runs in the host cluster next to Kamaji.
+	assert.Assert(t, strings.Contains(manifest, "subPath: admin.svc"))
+	assert.Assert(t, strings.Contains(manifest, "image: "+JumpServerImage))
+	out, err := exec.Command("bash", "-n", "-c", jumpServerScript).CombinedOutput()
+	assert.NilError(t, err, string(out))
+}
