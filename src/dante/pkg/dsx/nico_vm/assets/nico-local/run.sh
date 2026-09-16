@@ -29,6 +29,21 @@ VM_MANIFEST=${NICO_LOCAL_VM_MANIFEST:-$example_dir/vm.yaml}
 BOOTSTRAP_VM_MANIFEST=${NICO_LOCAL_BOOTSTRAP_VM_MANIFEST:-$VM_MANIFEST}
 DEFERRED_VM_MANIFEST=${NICO_LOCAL_DEFERRED_VM_MANIFEST:-$VM_MANIFEST}
 
+case "$(uname -m)" in
+  aarch64|arm64)
+    node_image=nico-local/node-arm64
+    node_build_directory=node-arm64
+    ;;
+  x86_64|amd64)
+    node_image=nico-local/node
+    node_build_directory=node
+    ;;
+  *)
+    echo "NICo VM hosting requires Linux amd64 or arm64" >&2
+    exit 1
+    ;;
+esac
+
 install -d -m 0755 "$phase_dir"
 case "$MACHINE_COUNT:$FORCE_INJECT" in
   *[!0-9:]*|:*|*:) echo "machine count and force injection count must be integers" >&2; exit 2 ;;
@@ -48,7 +63,7 @@ else
 fi
 initial_vm_manifest=$VM_MANIFEST
 reset_deferred_vms=false
-if [ "$FORCE_INJECT" -gt 0 ] && [ "$deployment_complete" != true ]; then
+if [ "$deployment_complete" != true ]; then
   [ -s "$BOOTSTRAP_VM_MANIFEST" ] || {
     echo "generated NICo VM bootstrap manifest is missing: $BOOTSTRAP_VM_MANIFEST" >&2
     exit 1
@@ -76,18 +91,15 @@ dpu_image_exists() {
 }
 
 stack_images_exist() {
-  for image_name in nico-local/node nico-local/bmc nico-local/dpu-target; do
+  for image_name in "$node_image" nico-local/bmc nico-local/dpu-target; do
     image_exists "$image_name" || return 1
   done
 }
 
 stack_build_outputs_exist() {
   for artifact in \
-    "$example_dir/node/packer-manifest.json" \
-    "$example_dir/node/output/node/node.qcow2" \
-    "$example_dir/bmc/packer-manifest.json" \
+    "$example_dir/$node_build_directory/output/$node_build_directory/$node_build_directory.qcow2" \
     "$example_dir/bmc/output/bmc/bmc.qcow2" \
-    "$example_dir/dpu-target/packer-manifest.json" \
     "$example_dir/dpu-target/output/dpu-target/dpu-target.qcow2"; do
     [ -f "$artifact" ] || return 1
   done
@@ -97,7 +109,7 @@ calculate_dpu_input_digest() {
   {
     (
       cd "$example_dir/dpu"
-      find . -type f ! -path './output/*' ! -name packer-manifest.json -print |
+      find . -type f ! -path './output/*' -print |
         LC_ALL=C sort |
         while IFS= read -r input_file; do
           sha256sum "$input_file" | awk '{ print $1 }'
@@ -120,9 +132,8 @@ can_bootstrap_dpu_cache_stamp() {
 
   for prior_dpu_dir in "$assets_root/"*/examples/nico-local/dpu; do
     [ "$prior_dpu_dir" != "$example_dir/dpu" ] || continue
-    [ -f "$prior_dpu_dir/packer-manifest.json" ] || continue
     [ -f "$prior_dpu_dir/output/dpu/dpu.qcow2" ] || continue
-    if diff -qr --exclude=output --exclude=packer-manifest.json \
+    if diff -qr --exclude=output \
       "$prior_dpu_dir" "$example_dir/dpu" >/dev/null; then
       echo "Reusing DANTE-owned DPU image from identical successful inputs: $prior_dpu_dir" >&2
       return 0
@@ -138,9 +149,8 @@ materialize_cached_dpu_pxe_input() {
   for prior_dpu_dir in "$assets_root/"*/examples/nico-local/dpu; do
     [ "$prior_dpu_dir" != "$example_dir/dpu" ] || continue
     prior_dpu_image="$prior_dpu_dir/output/dpu/dpu.qcow2"
-    [ -f "$prior_dpu_dir/packer-manifest.json" ] || continue
     [ -f "$prior_dpu_image" ] || continue
-    if diff -qr --exclude=output --exclude=packer-manifest.json \
+    if diff -qr --exclude=output \
       "$prior_dpu_dir" "$example_dir/dpu" >/dev/null; then
       echo "Materializing cached DPU qcow2 for PXE artifacts from: $prior_dpu_image" >&2
       install -d -m 0755 "$(dirname "$current_dpu_image")"
@@ -213,10 +223,10 @@ fi
 
 if [ "$dpu_cache_hit" = true ]; then
   echo "Reusing NICo DPU image for input digest $dpu_input_digest" >&2
-  materialize_cached_dpu_pxe_input
 else
   rm -f "$dpu_serial_log"
-  if ! "$VM_BIN" --state-dir "$STATE_DIR" build -t nico-local/dpu-os \
+  # DANTE's digest includes external binaries that vmctl's cache does not.
+  if ! "$VM_BIN" --state-dir "$STATE_DIR" build --no-cache -t nico-local/dpu-os \
     "$example_dir/dpu"; then
     if [ -s "$dpu_serial_log" ]; then
       echo "=== DPU Packer guest serial log (last 400 lines) ===" >&2
@@ -228,6 +238,7 @@ else
   fi
   printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"
 fi
+materialize_cached_dpu_pxe_input
 
 : "${NICO_VM_ASSET_SHA256:?DANTE must provide the embedded NICo VM asset digest}"
 stack_input_digest="$NICO_VM_ASSET_SHA256:$(uname -m):$(sha256sum "$VM_MANIFEST" "$initial_vm_manifest" | sha256sum | awk '{ print $1 }')"
@@ -271,7 +282,7 @@ VM_BIN="$VM_BIN" VM_STATE_DIR="$STATE_DIR" "$example_dir/export-networks.sh"
 KUBECTL_BIN="$KUBECTL_BIN" KUBECONFIG="$KUBECONFIG" "$example_dir/attach-nico.sh"
 KUBECTL_BIN="$KUBECTL_BIN" KUBECONFIG="$KUBECONFIG" "$example_dir/publish-site-root.sh"
 
-if [ "$FORCE_INJECT" -gt 0 ]; then
-  echo "NICo attachment is ready; starting $FORCE_INJECT directly injected DPU group(s)"
+if [ "$deployment_complete" != true ]; then
+  echo "NICo attachment is ready; starting host PXE guests and $FORCE_INJECT directly injected DPU group(s)"
   "$VM_BIN" --state-dir "$STATE_DIR" stack up --force -f "$VM_MANIFEST"
 fi

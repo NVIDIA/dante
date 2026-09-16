@@ -105,6 +105,13 @@ type DPUMachineDiscoveryResult struct {
 	MachineID          string `yaml:"machine_id" json:"machine_id"`
 }
 
+// MachineBootOverrideRequest describes custom iPXE instructions for Machine
+// interfaces selected by MAC address.
+type MachineBootOverrideRequest struct {
+	MACAddresses []string
+	CustomPXE    string
+}
+
 // ConfigPaths contains the site-specific files consumed by the NICo tasks.
 type ConfigPaths struct {
 	Prerequisites string `yaml:"prerequisites"`
@@ -151,9 +158,11 @@ type MachineATronResult struct {
 
 // PrerequisitesRequest runs the upstream, ordered prerequisites installer.
 type PrerequisitesRequest struct {
-	SourcePath  string
-	Environment map[string]string
-	ExtraArgs   []string
+	SourcePath              string
+	Environment             map[string]string
+	ExtraArgs               []string
+	ChartDownloadAttempts   int
+	ChartDownloadRetryDelay time.Duration
 }
 
 // PostgreSQLReadinessRequest describes the primary database gate used before
@@ -439,10 +448,11 @@ type MachineFlowRequest struct {
 	OpenAPIRevision string
 }
 
-// MachineFlowSite is the stable site identity required by site-scoped APIs.
+// MachineFlowSite is the site identity and registration state returned by REST.
 type MachineFlowSite struct {
-	ID   string `json:"id" yaml:"id"`
-	Name string `json:"name" yaml:"name"`
+	ID     string `json:"id" yaml:"id"`
+	Name   string `json:"name" yaml:"name"`
+	Status string `json:"status" yaml:"status"`
 }
 
 // ExpectedMachineSpec contains the identity NICo uses to anticipate discovery.
@@ -462,6 +472,7 @@ type ExpectedMachineSpec struct {
 
 // ExpectedMachine is the secret-free portion of a NICo Expected Machine.
 type ExpectedMachine struct {
+	DPFEnabled               bool              `json:"isDpfEnabled" yaml:"dpf_enabled"`
 	ID                       string            `json:"id" yaml:"id"`
 	Name                     string            `json:"name" yaml:"name"`
 	SiteID                   string            `json:"siteId" yaml:"site_id"`
@@ -470,6 +481,86 @@ type ExpectedMachine struct {
 	FallbackDPUSerialNumbers []string          `json:"fallbackDPUSerialNumbers" yaml:"fallback_dpu_serial_numbers"`
 	MachineID                string            `json:"machineId" yaml:"machine_id"`
 	Labels                   map[string]string `json:"labels" yaml:"labels"`
+	// ReconciliationAction says whether the machine was created, unchanged,
+	// patched, or recovered.
+	ReconciliationAction ExpectedResourceAction `json:"-" yaml:"-"`
+}
+
+// ExpectedResourceKind identifies a NICo Expected Resource collection.
+type ExpectedResourceKind string
+
+const (
+	// ExpectedMachineResource selects NICo's Expected Machine collection.
+	ExpectedMachineResource ExpectedResourceKind = "expected-machine"
+	// ExpectedRackResource selects NICo's Expected Rack collection.
+	ExpectedRackResource ExpectedResourceKind = "expected-rack"
+	// ExpectedSwitchResource selects NICo's Expected Switch collection.
+	ExpectedSwitchResource ExpectedResourceKind = "expected-switch"
+	// ExpectedPowerShelfResource selects NICo's Expected Power Shelf collection.
+	ExpectedPowerShelfResource ExpectedResourceKind = "expected-power-shelf"
+)
+
+// ExpectedResourceCredentials contains write-only credentials accepted by the
+// Expected Resource REST API. They are never compared or returned in a result.
+type ExpectedResourceCredentials struct {
+	// DefaultBMCUsername is the BMC username NICo stores for the resource.
+	DefaultBMCUsername string
+	// DefaultBMCPassword is the BMC password NICo stores for the resource.
+	DefaultBMCPassword string
+	// NvOSUsername is the switch operating-system username.
+	NvOSUsername string
+	// NvOSPassword is the switch operating-system password.
+	NvOSPassword string
+}
+
+// ExpectedResourceSpec describes one site-scoped Expected Resource to reconcile.
+// Desired holds fields that NICo returns and allows callers to update. The
+// lookup fields stay separate so they are never PATCHed. CreateCredentials are
+// sent only on POST; RotateCredentials are sent only on an explicit PATCH.
+type ExpectedResourceSpec struct {
+	// Kind selects the NICo collection to reconcile.
+	Kind ExpectedResourceKind
+	// SiteID limits the lookup to one NICo site.
+	SiteID string
+	// ManagementMAC is the stable lookup for machines, switches, and power shelves.
+	ManagementMAC string
+	// RackID is the stable lookup for racks.
+	RackID string
+	// Desired contains the mutable fields the returned resource must match.
+	Desired map[string]any
+	// CreateCredentials are write-only values sent only when a resource is created.
+	CreateCredentials *ExpectedResourceCredentials
+	// RotateCredentials are write-only values sent only when rotation is requested.
+	RotateCredentials *ExpectedResourceCredentials
+}
+
+// ExpectedResourceAction says what ReconcileExpectedResource did.
+type ExpectedResourceAction string
+
+const (
+	// ExpectedResourceCreated means reconciliation created and verified a record.
+	ExpectedResourceCreated ExpectedResourceAction = "created"
+	// ExpectedResourceUnchanged means the existing record already matched spec.
+	ExpectedResourceUnchanged ExpectedResourceAction = "unchanged"
+	// ExpectedResourcePatched means reconciliation updated and verified a record.
+	ExpectedResourcePatched ExpectedResourceAction = "patched"
+	// ExpectedResourceRecovered means a create conflict resolved to one verified record.
+	ExpectedResourceRecovered ExpectedResourceAction = "conflict-recovered"
+)
+
+// ExpectedResourceResult is the result of reconciling one resource. It never
+// includes credentials.
+type ExpectedResourceResult struct {
+	// Kind is the NICo collection reconciled.
+	Kind ExpectedResourceKind
+	// ID is the NICo ID of the matching resource.
+	ID string
+	// SiteID is the site that owns the resource.
+	SiteID string
+	// Action says whether the resource was created, unchanged, patched, or recovered.
+	Action ExpectedResourceAction
+	// Resource is the returned resource with credentials removed.
+	Resource map[string]any
 }
 
 // MachineFlowMachine is the stable subset of a live NICo Machine response.

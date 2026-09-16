@@ -66,6 +66,9 @@ type BuildImagesRequest struct {
 	BuilderName         string
 	RegistryInsecure    bool
 	IncludeMachineATron bool
+	DPFEnabled          bool
+	DPFChartVersion     string
+	DPFBuildVersion     string
 	Timeout             int
 }
 
@@ -76,6 +79,8 @@ type BuildImagesResult struct {
 	Target       string
 	Architecture string
 	Images       []string
+	DPFEnabled   bool
+	DPFCharts    []string
 }
 
 type RegistryTrustRequest struct {
@@ -147,6 +152,12 @@ type KubeconfigExportResult struct {
 }
 
 type LabConfigRequest struct {
+	DPFEnabled           bool
+	DPFServiceRegistry   string
+	DPFHelmRepository    string
+	DPFImageTag          string
+	DPFChartVersion      string
+	DPFBFBURL            string
 	SourcePath           string
 	OutputPath           string
 	ReplaceExisting      bool
@@ -161,6 +172,7 @@ type LabConfigRequest struct {
 }
 
 type LabConfigResult struct {
+	DPFEnabled           bool
 	SourcePath           string
 	SiteName             string
 	MetalLBInternalRange string

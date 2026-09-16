@@ -57,6 +57,69 @@ page reports that limitation explicitly rather than presenting a successful
 empty collection or a non-functional inventory action. Credential mutation and
 rotation-convergence endpoints are not represented as credential-list data.
 
+### Network and fabric contract
+
+Tenant administrators can create, inspect, update, and delete VPCs from the
+active site and tenant context. The UI also exposes NICo's one-way non-FNN to
+FNN conversion for eligible VPCs. Address-space creation selects
+the API resource from the VPC's virtualization type: Ethernet virtualizer VPCs
+use the classic `Subnet` API with one required tenant IPv4 block and a `/8`–`/30`
+prefix, while FNN VPCs use the `VpcPrefix` API with one tenant IP block and a
+`/8`–`/31` prefix. The current REST contract rejects IPv6 Subnet creation. Both
+kinds support list, detail, update, and delete workflows. Legacy VPC responses
+that omit the virtualization type use NICo's classic Subnet path. FNN routing-profile
+choices use the deployed REST request enum (`internal`, `external`, and
+`privileged-internal`) and are enabled only when targeted instance creation is
+effective for the tenant and site; omission lets NICo apply the site's default.
+The deployed API has no routing-profile inventory endpoint, so the UI does not
+invent or call one. VPC network-security-group choices come from the live
+tenant/site inventory and include only `Ready` groups.
+
+InfiniBand partitions and NVLink logical partitions support the CRUD operations
+provided by NICo. Instance detail loads the canonical nested InfiniBand and
+NVLink interface collections, so partition, logical-partition, observed-domain,
+device, and Instance associations remain visible. Interface attachment and
+replacement continue to use the canonical Instance create/update request
+arrays. The UI validates currently supported physical-only InfiniBand requests,
+Ready same-site partition membership, loaded Machine/Instance Type device,
+vendor, count, and inactive-device constraints, and NICo's `0`–`3` NVLink index
+contract before submission. Explicit NVLink subsets may use a VPC's default
+partition; a blank request lets NICo generate the full default association.
+NICo does not expose standalone NVLink-domain CRUD, so observed domain IDs are
+presented as associations rather than invented editable resources.
+
+The deployed NICo Instance handler currently accepts fabric replacement arrays
+that omit only existing InfiniBand/NVLink rows but does not remove those rows;
+this includes empty detach arrays. It also ignores InfiniBand vendor-only edits
+when the interface identity is unchanged. The UI blocks those false-success
+paths. Interfaces already reported as `Deleting` remain visible as transitional
+state, but are excluded from editable replacement payloads so an unrelated
+Instance update cannot recreate them. This means an in-use VPC default NVLink
+partition cannot be changed until the server-side detach defect is fixed; the
+UI reports that constraint instead of pretending the operation converged.
+
+Mutation controls fail closed against the loaded API inventory. They require
+the active tenant and exact `Registered` site scope where NICo requires it,
+applicable site capabilities, and known eligible VPCs, tenant IP blocks, or
+logical partitions. The UI blocks VPC
+conversion and deletion, address-space deletion, and fabric-partition deletion
+when complete loaded topology shows conflicting child resources or
+associations. It also prevents replacing an in-use VPC default NVLink partition.
+NICo remains authoritative and its validation or conflict response
+is shown after submission. The current API has no separate topology-preflight
+endpoint, so the UI does not claim that its client-side inventory checks replace
+server validation.
+
+VPC, Subnet, VPC Prefix, InfiniBand partition, and NVLink logical-partition
+mutations do not return Task or Task Run IDs in the current contract. After a
+successful mutation, the UI refreshes the relevant collection and polls the
+canonical resource detail until `Ready` or `Error`; deletion converges only
+after the detail endpoint returns `404`. The default provider polling window is
+long enough for NICo Core's address-drain period plus REST inventory
+publication. Machine-a-Tron is not in this network
+or fabric control path: these state transitions originate in NICo and reconcile
+through NICo's network and fabric integrations.
+
 Kubernetes controller kinds and Pods are collected independently. Successful
 controller results remain visible when another Kubernetes kind fails, and Pod
 restart counts are shown as unavailable when the Pod collection fails. A NICo
@@ -86,6 +149,14 @@ associations, and Instances are all exercised through asynchronous canonical
 detail convergence; deletion is not considered complete until the detail API
 returns `404`.
 
+Network coverage exercises VPC create/update/delete and non-FNN-to-FNN
+conversion, chooses classic Subnet or FNN VPC Prefix requests
+from the selected VPC, and covers InfiniBand and NVLink logical-partition CRUD.
+The deterministic API models asynchronous resource status and association
+conflicts, allowing Playwright to verify loaded-topology safety gates, canonical
+payloads, collection refresh, terminal `Ready`/`Error` detail, and deletion by
+`404` without fabricating Task IDs or standalone NVLink-domain endpoints.
+
 ```bash
 npm ci
 npm run test:e2e:install
@@ -94,6 +165,18 @@ npm run test:e2e
 
 Failure artifacts are written to `test-results/`, and the HTML report is
 written to `playwright-report/`. Both directories are ignored by Git.
+
+Record the guided network/fabric feature walkthrough with the deterministic
+NICo API fixture:
+
+```bash
+npm run demo:network
+```
+
+The resulting `artifacts/nico-network-crud-demo.webm` is ignored by Git. Its
+opening disclosure distinguishes fixture-backed UI coverage from the separate
+opt-in live NICo REST reconciliation test; it is not evidence of physical
+fabric programming or, by itself, of a Kubernetes deployment.
 
 The same selectors can validate a NICo UI served by a DANTE Visualizer and
 backed by the NICo configuration running in Kubernetes. Point the read-only
@@ -171,6 +254,56 @@ export NICO_UI_E2E_TENANT_TOKEN=SHORT_LIVED_TENANT_ADMIN_JWT
 npm run test:e2e:live
 ```
 
+The network mutation case requires an exact `Registered`, online,
+tenant-associated site with native networking enabled; a `Registered` tenant
+Allocation at that site; and a `Ready` tenant IPv4 IP Block reserved there.
+The IPv4 block must support both the classic Subnet leg and the subsequent FNN
+VPC Prefix leg. The test creates its own VPC, Subnet, and FNN VPC Prefix,
+verifies the persisted configuration through canonical detail GETs, waits for
+`Ready`/`Error`, and waits through deletion until each detail endpoint returns
+`404`. The base URL may target any live DANTE UI backed by NICo; calling this a
+MicroK8s test is valid only when that deployment has separately been verified
+as MicroK8s:
+
+```bash
+NICO_UI_E2E_BASE_URL=http://127.0.0.1:8888/nico-ui/ \
+NICO_UI_E2E_ALLOW_MUTATIONS=1 \
+NICO_UI_E2E_NAME_PREFIX=e2e-nico-ui-network \
+NICO_UI_E2E_SITE_ID=DISPOSABLE_SITE_ID \
+NICO_UI_E2E_TENANT_ID=DISPOSABLE_TENANT_ID \
+NICO_UI_E2E_IP_BLOCK_ID=READY_TENANT_IP_BLOCK_ID \
+npx playwright test tests/e2e/live-network-mutations.spec.js --project=chromium
+```
+
+For the local MicroK8s topology, opt into an independent downstream check of
+the NICo Core PostgreSQL model as well as the REST/UI assertions:
+
+```bash
+NICO_UI_E2E_MICROK8S_CORE_DB=1 \
+NICO_UI_E2E_BASE_URL=http://127.0.0.1:8888/nico-ui/ \
+NICO_UI_E2E_ALLOW_MUTATIONS=1 \
+NICO_UI_E2E_NAME_PREFIX=e2e-nico-ui-network \
+NICO_UI_E2E_SITE_ID=DISPOSABLE_SITE_ID \
+NICO_UI_E2E_TENANT_ID=DISPOSABLE_TENANT_ID \
+NICO_UI_E2E_IP_BLOCK_ID=READY_TENANT_IP_BLOCK_ID \
+npx playwright test tests/e2e/live-network-mutations.spec.js --project=chromium
+```
+
+That option executes read-only queries through `microk8s kubectl` against the
+`nico_system_nico` database in `postgres/nico-pg-cluster-0`. It correlates REST
+IDs and requested fields with the downstream Core VPC, network-segment, and
+VPC-prefix controller records, including controller `ready` and deletion state,
+and attaches the observations to the Playwright result. Subnet and VPC Prefix
+display-name changes are asserted through REST; the Core comparison covers
+their controller-relevant identity, VPC, allocated prefix, and state because
+the deployed PATCH path does not propagate that REST metadata to Core. The pod,
+namespace, container, database, and MicroK8s command can be overridden with the
+`NICO_UI_E2E_CORE_DB_*` and `NICO_UI_E2E_MICROK8S_COMMAND` variables.
+
+Core persistence is not evidence of physical switch or DPU programming. The
+sample MicroK8s deployment must expose and configure a separate network target
+before hardware-side acceptance can be claimed.
+
 The production artifact has no runtime package dependencies. The development
 toolchain uses Playwright for browser tests. The build copies reviewed static
 sources into `dist/`. DANTE runs `node scripts/build.js --embed` before
@@ -216,7 +349,12 @@ The page loads the same Kaizen UI Foundations 1.7.0 stylesheets used by DANTE's 
   constraint resource.
 - Instance Type create, update, deletion, and Machine association management,
   including multi-select association from eligible Machines returned by NICo.
-- VPC, subnet, IP, security, and NVLink summaries.
+- VPC create, update, deletion, and eligible non-FNN-to-FNN
+  conversion; classic Subnet or FNN VPC Prefix CRUD selected from the VPC's
+  virtualization type.
+- InfiniBand and NVLink logical-partition CRUD, including VPC and Instance
+  association visibility and observed NVLink-domain identifiers returned by
+  NICo.
 - Single and batch Instance launch, full update projections, reboot/status
   history, related Machine/Allocation navigation, and termination.
 - Task runs, repair cases, audit activity, operating systems, and SSH keys, plus an explicit unsupported state for credential inventory.
@@ -241,6 +379,8 @@ The page loads the same Kaizen UI Foundations 1.7.0 stylesheets used by DANTE's 
 The mock records follow the major NICo OpenAPI objects and identifiers,
 including `Site`, `Machine`, `InstanceType`, `IpBlock`, `TenantAccount`, `Allocation`,
 `VPC`, `Subnet`, `Instance`, and `TaskRun`. Explicit local mock mode remains a
-read-only presentation fixture. Browser CRUD tests instead run the live client
-against a stateful, authorization-aware REST fixture so mutations, refreshes,
-status transitions, and deletion propagation are observable end to end.
+read-only presentation fixture. The broader Browser CRUD fixture additionally
+models `VpcPrefix`, `InfiniBandPartition`, and `NVLinkLogicalPartition` with the
+live client and an authorization-aware REST boundary, so mutations, refreshes,
+status transitions, associations, and deletion propagation are observable end
+to end.

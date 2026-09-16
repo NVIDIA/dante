@@ -87,20 +87,20 @@ func TestDirectlyDiscoverDPUsUsesOnlyForcedPopulation(t *testing.T) {
 func TestResolvePXEArtifactBaseImage(t *testing.T) {
 	t.Run("explicit configuration wins", func(t *testing.T) {
 		got, err := resolvePXEArtifactBaseImage("registry.example/nico/core:pinned", tasks.WorkflowResults{
-			BuildNicoImages: &buildtypes.Result{Registry: "ignored", Tag: "ignored", Images: []string{"nico"}},
+			BuildNicoImages: &buildtypes.Result{Registry: "ignored", Tag: "ignored", Images: []string{"boot-artifacts-aarch64"}},
 		})
 		if err != nil || got != "registry.example/nico/core:pinned" {
 			t.Fatalf("got %q, %v", got, err)
 		}
 	})
 
-	t.Run("uses canonical core build result", func(t *testing.T) {
+	t.Run("uses canonical ARM64 boot artifact build result", func(t *testing.T) {
 		got, err := resolvePXEArtifactBaseImage("", tasks.WorkflowResults{
 			BuildNicoImages: &buildtypes.Result{
-				Registry: "localhost:5000/nico/", Tag: "immutable", Images: []string{"nico"},
+				Registry: "localhost:5000/nico/", Tag: "immutable", Images: []string{"boot-artifacts-aarch64"},
 			},
 		})
-		if err != nil || got != "localhost:5000/nico/nico:immutable" {
+		if err != nil || got != "localhost:5000/nico/boot-artifacts-aarch64:immutable" {
 			t.Fatalf("got %q, %v", got, err)
 		}
 	})
@@ -109,10 +109,10 @@ func TestResolvePXEArtifactBaseImage(t *testing.T) {
 		got, err := resolvePXEArtifactBaseImage("", tasks.WorkflowResults{
 			DeployNicoRegistry: &registrytypes.Result{Endpoint: "nico-workspace-2:5000"},
 			BuildNicoImages: &buildtypes.Result{
-				Registry: "nico-workspace-2:5000/nico", Tag: "immutable", Images: []string{"nico"},
+				Registry: "nico-workspace-2:5000/nico", Tag: "immutable", Images: []string{"boot-artifacts-aarch64"},
 			},
 		})
-		if err != nil || got != "127.0.0.1:5000/nico/nico:immutable" {
+		if err != nil || got != "127.0.0.1:5000/nico/boot-artifacts-aarch64:immutable" {
 			t.Fatalf("got %q, %v", got, err)
 		}
 	})
@@ -121,15 +121,15 @@ func TestResolvePXEArtifactBaseImage(t *testing.T) {
 		got, err := resolvePXEArtifactBaseImage("", tasks.WorkflowResults{
 			DeployNicoRegistry: &registrytypes.Result{Endpoint: "nico-workspace-2:5000"},
 			BuildNicoImages: &buildtypes.Result{
-				Registry: "registry.example/nico", Tag: "immutable", Images: []string{"nico"},
+				Registry: "registry.example/nico", Tag: "immutable", Images: []string{"boot-artifacts-aarch64"},
 			},
 		})
-		if err != nil || got != "registry.example/nico/nico:immutable" {
+		if err != nil || got != "registry.example/nico/boot-artifacts-aarch64:immutable" {
 			t.Fatalf("got %q, %v", got, err)
 		}
 	})
 
-	t.Run("fails without a published core image", func(t *testing.T) {
+	t.Run("fails without a published ARM64 boot artifact image", func(t *testing.T) {
 		if _, err := resolvePXEArtifactBaseImage("", tasks.WorkflowResults{
 			BuildNicoImages: &buildtypes.Result{Registry: "localhost:5000/nico", Tag: "immutable", Images: []string{"other"}},
 		}); err == nil {

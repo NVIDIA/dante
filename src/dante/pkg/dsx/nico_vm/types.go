@@ -96,6 +96,15 @@ type RearmDPUsRequest struct {
 	DHCPServerImage  string
 }
 
+// RearmHostsRequest recreates selected host guests after their DPUs enroll.
+type RearmHostsRequest struct {
+	WorkingDirectory string
+	HostNumbers      []int
+	BMCImage         string
+	DPUAgentImage    string
+	DHCPServerImage  string
+}
+
 // DPUAgentObservation is one non-blocking observation of a DPU guest.
 type DPUAgentObservation struct {
 	Number    int    `yaml:"number" json:"number"`

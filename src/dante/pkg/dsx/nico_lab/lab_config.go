@@ -100,7 +100,32 @@ if asn_table is not None:
     core_values.write_text(''.join(core_lines))
 `
 
-const nicoCoreInsecureDiscoveryCompatibilityPython = `# In the single-pod machine-a-tron lab, every simulated machine reaches
+const nicoCoreInsecureDiscoveryCompatibilityPython = "discovery_value = 'true'\n" + nicoCoreDiscoveryConfigurationPython
+
+const nicoCoreDPFConfigurationPython = "discovery_value = 'false'\n" + nicoCoreDiscoveryConfigurationPython + `
+# Enable only the upstream DPF marker lines inside the Core site TOML.
+core_lines = core_values.read_text().splitlines(keepends=True)
+site_lines = core_lines[site_marker + 1:site_end]
+site_lines = [re.sub(r'^(\s*)#dpf# ', r'\1', line) for line in site_lines]
+dpf_tables = [index for index, line in enumerate(site_lines)
+              if re.match(r'^\s*\[dpf\]\s*(?:#.*)?$', line)]
+if len(dpf_tables) != 1:
+    raise RuntimeError(f'expected exactly one NICo Core [dpf] table in {core_values}')
+dpf_start = dpf_tables[0] + 1
+dpf_end = next((index for index in range(dpf_start, len(site_lines))
+                if table_pattern.match(site_lines[index].rstrip('\r\n'))), len(site_lines))
+enabled_pattern = re.compile(r'^(\s*enabled\s*=\s*)(true|false)(\s*(?:#.*)?)(\r?\n)?$')
+enabled_lines = [index for index in range(dpf_start, dpf_end)
+                 if re.match(r'^\s*enabled\b', site_lines[index])]
+if len(enabled_lines) != 1 or not enabled_pattern.match(site_lines[enabled_lines[0]]):
+    raise RuntimeError(f'expected exactly one boolean NICo Core [dpf].enabled in {core_values}')
+index = enabled_lines[0]
+site_lines[index] = enabled_pattern.sub(r'\g<1>true\3\4', site_lines[index])
+core_lines[site_marker + 1:site_end] = site_lines
+core_values.write_text(''.join(core_lines))
+`
+
+const nicoCoreDiscoveryConfigurationPython = `# In the single-pod machine-a-tron lab, every simulated machine reaches
 # Core from the same Kubernetes pod IP while supplying its own DHCP-selected
 # interface ID. Secure discovery intentionally rejects that topology. Make the
 # sanctioned test-only escape hatch declarative in the generated site config so
@@ -161,16 +186,17 @@ if insecure_assignments:
             f'NICo Core allow_insecure_discovery must be at TOML root, found under '
             f'[{insecure_table}] in {core_values}'
         )
-    if insecure_value == 'false':
-        raise RuntimeError(
-            f'NICo Core root allow_insecure_discovery = false conflicts with the '
-            f'shared-IP machine-a-tron lab requirement in {core_values}; refusing '
-            'to override it'
-        )
-    if insecure_value != 'true':
+    if insecure_value not in ('true', 'false'):
         raise RuntimeError(
             f'NICo Core root allow_insecure_discovery has unexpected value '
             f'{insecure_value!r} in {core_values}'
+        )
+    if insecure_value != discovery_value:
+        requirement = 'shared-IP machine-a-tron lab' if discovery_value == 'true' else 'DPF secure discovery'
+        raise RuntimeError(
+            f'NICo Core root allow_insecure_discovery = {insecure_value} conflicts with the '
+            f'{requirement} requirement in {core_values}; refusing '
+            'to override it'
         )
 else:
     first_table = next(
@@ -193,11 +219,15 @@ else:
     indent_width = len(core_lines[first_table]) - len(core_lines[first_table].lstrip())
     indent = core_lines[first_table][:indent_width]
     newline = '\r\n' if core_lines[first_table].endswith('\r\n') else '\n'
-    core_lines[insert_at:insert_at] = [
-        f'{indent}# Shared-IP machine-a-tron compatibility; test environments only.{newline}',
-        f'{indent}allow_insecure_discovery = true{newline}',
+    discovery_comment = ('Shared-IP machine-a-tron compatibility; test environments only.'
+                         if discovery_value == 'true' else 'DPF uses normal source-IP discovery validation.')
+    inserted_lines = [
+        f'{indent}# {discovery_comment}{newline}',
+        f'{indent}allow_insecure_discovery = {discovery_value}{newline}',
         newline,
     ]
+    core_lines[insert_at:insert_at] = inserted_lines
+    site_end += len(inserted_lines)
     core_values.write_text(''.join(core_lines))
 `
 
@@ -338,6 +368,8 @@ new_release_match = '''    /^releases:[[:space:]]*$/ { releases=1; next }
 match_count = setup_content.count(old_release_match)
 if match_count == 2:
     setup_script.write_text(setup_content.replace(old_release_match, new_release_match))
+elif 'chart: metallb\\/metallb' in setup_content:
+    pass
 elif match_count != 0 or setup_content.count(new_release_match) != 2:
     raise RuntimeError(
         f'NICo MetalLB helmfile release parser was not recognized in {setup_script}'
@@ -430,11 +462,15 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	if err != nil {
 		return LabConfigResult{}, err
 	}
-	script := buildPrepareLabConfigScript(req, source, output, siteName)
+	script, err := buildPrepareLabConfigScript(req, source, output, siteName)
+	if err != nil {
+		return LabConfigResult{}, err
+	}
 	if _, err := c.run(script); err != nil {
 		return LabConfigResult{}, fmt.Errorf("prepare NICo lab configuration on remote host: %w", err)
 	}
 	return LabConfigResult{
+		DPFEnabled: req.DPFEnabled,
 		SourcePath: output, SiteName: siteName,
 		MetalLBInternalRange: strings.TrimSpace(req.MetalLBInternalRange),
 		MetalLBExternalRange: strings.TrimSpace(req.MetalLBExternalRange),
@@ -445,7 +481,15 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	}, nil
 }
 
-func buildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName string) string {
+func buildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName string) (string, error) {
+	serviceConfig, err := renderDPFServicesPython(req)
+	if err != nil {
+		return "", err
+	}
+	coreProvisioningConfig := nicoCoreInsecureDiscoveryCompatibilityPython
+	if req.DPFEnabled {
+		coreProvisioningConfig = nicoCoreDPFConfigurationPython
+	}
 	return fmt.Sprintf(`
 source=%s
 output=%s
@@ -571,6 +615,8 @@ def upsert_scalar(file_path, key_path, value):
 
 replace_scalar('helm-prereqs/values.yaml', ['siteName'], repr(site_name))
 replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'instances'], postgres)
+if postgres == 1:
+    replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'synchronousMode'], False)
 replace_scalar('helm-prereqs/values.yaml', ['vault', 'address'],
                repr('https://vault-0.vault-internal.vault.svc.cluster.local.:8200'))
 replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'host'],
@@ -728,6 +774,58 @@ if vault == 1:
         raise RuntimeError(f'Vault min_quorum was not recognized in {vault_values}')
     vault_values.write_text(content)
 
+    unseal_vault = root / 'helm-prereqs/unseal_vault.sh'
+    content = unseal_vault.read_text()
+    if 'VAULT_REPLICAS' in content:
+        # The spark-arm64 fork already derives its pod ordinals from the
+        # StatefulSet. Preserve that script rather than applying the legacy
+        # three-pod rewrite. Require the known lookup and both replica-bounded
+        # loops; a partial match must not silently leave absent-peer waits.
+        active_content = '\n'.join(
+            line for line in content.splitlines()
+            if not line.lstrip().startswith('#')
+        ) + '\n'
+        replica_aware_blocks = (
+            '''VAULT_REPLICAS="$(kubectl get statefulset vault -n "${NAMESPACE}" -o jsonpath='{.spec.replicas}')"
+''',
+            '''for ORDINAL in $(seq 0 "$((VAULT_REPLICAS - 1))"); do
+    POD="vault-${ORDINAL}"
+''',
+            '''unseal_pod vault-0
+if (( VAULT_REPLICAS > 1 )); then
+    sleep 10
+    for ORDINAL in $(seq 1 "$((VAULT_REPLICAS - 1))"); do
+        unseal_pod "vault-${ORDINAL}"
+    done
+fi
+''',
+        )
+        for block in replica_aware_blocks:
+            if len(re.findall('^' + re.escape(block), active_content, re.MULTILINE)) != 1:
+                raise RuntimeError(f'Vault unseal replica-aware control flow was not recognized in {unseal_vault}')
+        if (len(re.findall(r'^\s*(?:export\s+)?VAULT_REPLICAS=', active_content, re.MULTILINE)) != 1
+                or re.search(r'\bvault-[1-9][0-9]*\b', active_content)):
+            raise RuntimeError(f'Vault unseal has conflicting replica or fixed-pod configuration in {unseal_vault}')
+    else:
+        replacements = {
+            'Waiting for all 3 Vault pods to be initialized':
+                'Waiting for the Vault pod to be initialized',
+            'for POD in vault-0 vault-1 vault-2; do':
+                'for POD in vault-0; do',
+            'All Vault pods are initialized':
+                'Vault pod is initialized',
+            '''# Wait for vault-0 (leader) to be elected before unsealing followers
+sleep 10
+unseal_pod vault-1
+unseal_pod vault-2
+''': '',
+        }
+        for old, new in replacements.items():
+            if old not in content:
+                raise RuntimeError(f'Vault unseal value {old!r} was not recognized in {unseal_vault}')
+            content = content.replace(old, new, 1)
+        unseal_vault.write_text(content)
+
 metallb = root / 'helm-prereqs/values/metallb-config.yaml'
 metallb.write_text(f'''apiVersion: metallb.io/v1beta1
 kind: IPAddressPool
@@ -863,7 +961,7 @@ absolute_dns_replacements = {
             'host: "postgres.postgres.svc.cluster.local."',
     },
     'helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl': {
-        'address: "https://vault.vault:8200"':
+        'address: "https://vault.vault.svc.cluster.local:8200"':
             'address: "https://vault.vault.svc.cluster.local.:8200"',
     },
     'helm-prereqs/templates/postgresql.yaml': {
@@ -891,6 +989,14 @@ optional_absolute_dns_replacements = {
 for relative, replacements in absolute_dns_replacements.items():
     path = root / relative
     content = path.read_text()
+    if relative == 'helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl':
+        # The spark-arm64 fork uses the namespace-qualified short name here.
+        # Expand that known alias before the existing absolute-DNS rewrite;
+        # leave the live-token template untouched and reject unknown addresses.
+        content = content.replace(
+            'address: "https://vault.vault:8200"',
+            'address: "https://vault.vault.svc.cluster.local:8200"',
+        )
     for old, new in replacements.items():
         if new in content:
             continue
@@ -911,9 +1017,9 @@ cleanup=false
 		shellQuote(strings.TrimSpace(req.LabOOBCIDR)), strconv.Itoa(req.SchedulableNodes),
 		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas),
 		nicoCoreDatacenterASNCompatibilityPython+"\n"+
-			nicoCoreInsecureDiscoveryCompatibilityPython+"\n"+
+			coreProvisioningConfig+"\n"+serviceConfig+"\n"+
 			metalLBReleaseParserCompatibilityPython+"\n"+
 			machineATronCompatibilityPython+"\n"+
 			machineATronRedfishSerialConsoleCompatibilityPython+"\n"+
-			machineATronAbsoluteDNSPython)
+			machineATronAbsoluteDNSPython), nil
 }

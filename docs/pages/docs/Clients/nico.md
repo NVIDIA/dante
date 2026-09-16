@@ -11,6 +11,21 @@ The internal NICo client provides dry-run-aware operations used by the DSX NICo 
 
 Task code does not invoke `helm`, `kubectl`, or NICo shell entrypoints directly. Standard execution uses DANTE's existing Helm, Kubernetes, and command clients; dry-run execution records actions without changing the cluster.
 
+`Client.DeployPrerequisites` invokes NICo's `helm-prereqs/setup.sh`; for remote
+workflows the SSH client executes it on the target. That script calls Helmfile,
+which invokes Helm independently of DANTE's `pkg/helm` client. For this path,
+the NICo client supplies a temporary wrapper through Helmfile's
+[`HELMFILE_HELM_BINARY`](https://helmfile.readthedocs.io/en/latest/cli/) setting.
+It retries only bare HTTP `.tgz` chart-download errors with status 429, 500, 502,
+503, or 504, before Helm applies the release. Defaults are three total attempts
+with 5- and 10-second delays, configurable through `ChartDownloadAttempts` and
+`ChartDownloadRetryDelay` on `PrerequisitesRequest` and the corresponding
+[task YAML parameters](../Tasks/deploy-nico-prerequisites.md). Setting attempts
+to one disables retries. Hook, API, readiness, TLS, and other HTTP failures stop
+immediately. The installer and earlier releases are not replayed. Both local
+and remote execution use the same wrapper; dry-run records it through the
+command/SSH clients without execution.
+
 Lifecycle API requests validate their routes against the OpenAPI document and
 Git revision loaded from the deployed NICo checkout, then use the private NICo
 REST and Keycloak forwards. Client secrets and bearer tokens are held only for
@@ -29,6 +44,11 @@ tokens stay on the remote host, private keys remain in memory, and API
 descriptors are discovered from the running server rather than copied from
 NICo's private generated Go module.
 
+`IsRetryableForgeReadError` classifies gRPC `Unavailable` and
+`DeadlineExceeded` errors for bounded task-owned read polling. The client still
+performs one observation per call; this classification must never be used to
+replay a Forge mutation.
+
 `deploy-nico-vms` uses the same in-memory identity and reflected Forge contract
 to call `DiscoverMachine(create_machine=true)` for exactly the leading
 `force_inject` population. Dante supplies each DPU's real DHCP-created
@@ -41,9 +61,53 @@ Machine creations without opening a tunnel or issuing persistent credentials.
 The Machine-flow session adds typed, one-operation calls for Sites, Expected
 Machines, Machines, power actions, on-demand Machine validations, Tasks, and
 Task Runs. GET failures identify retryable observation errors for task-owned
-polling. POST, PATCH, and DELETE calls are never retried by the client. A shared
+polling. Site reads include registration status so enrollment tasks can wait
+for `Registered` while cleanup callers can still resolve an unregistered Site.
+POST, PATCH, and DELETE calls are never retried by the client. A shared
 endpoint helper starts only missing remote Kubernetes and local SSH forwards
 and returns handles scoped to the caller.
+
+## Expected-resource reconciliation
+
+`MachineFlowSession.ReconcileExpectedResource` reconciles one Expected Machine,
+Expected Rack, Expected Switch, or Expected Power Shelf through the deployed
+NICo REST contract. It pages through the selected Site, requires exactly one
+stable identity match, creates only a missing record, PATCHes only changed
+response-visible fields, and reads back every create or patch. A POST conflict
+causes a fresh list and readback; it is never interpreted as an upsert.
+
+```go
+result, operations, err := session.ReconcileExpectedResource(ctx, nico.ExpectedResourceSpec{
+    Kind:          nico.ExpectedSwitchResource,
+    SiteID:        siteID,
+    ManagementMAC: "02:00:00:00:00:02",
+    Desired: map[string]any{
+        "switchSerialNumber": "switch-serial",
+        "nvosMacAddresses":  []string{"02:00:00:00:00:12"},
+        "rackId":            "rack-01",
+    },
+    CreateCredentials: &nico.ExpectedResourceCredentials{
+        DefaultBMCUsername: "admin",
+        DefaultBMCPassword: bmcPassword,
+        NvOSUsername:       "nvadmin",
+        NvOSPassword:       nvOSPassword,
+    },
+})
+// result.Action is created, unchanged, patched, or conflict-recovered.
+// operations never retain credential values or HTTP response bodies.
+```
+
+The stable key is Site plus management MAC for Machines, Switches, and Power
+Shelves; it is Site plus operator rack ID for Racks. Site and lookup values are
+intentionally outside `Desired`, so they cannot be sent in PATCH payloads.
+Serial numbers remain desired mutable fields and are not alternate lookup keys.
+Credentials are write-only: `CreateCredentials` are sent only to POST, while
+`RotateCredentials` must be explicitly set before a PATCH includes them.
+
+Expected Machine requests send an explicit `isDpfEnabled` boolean, including
+`false`. Existing records are reconciled to the requested DPF mode and read
+back after a write. Dry-run Expected Machine results preserve that mode without
+sending requests.
 
 ## Configuration
 

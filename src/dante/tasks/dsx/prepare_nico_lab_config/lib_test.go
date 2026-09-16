@@ -24,6 +24,7 @@ func TestConfigDefaultsUseIsolatedLabNetworks(t *testing.T) {
 	assert.Equal(t, config.SchedulableNodes, 2)
 	assert.Equal(t, config.PostgresReplicas, 1)
 	assert.Equal(t, config.VaultReplicas, 1)
+	assert.Assert(t, config.DPF.Enabled != nil && !*config.DPF.Enabled)
 }
 
 func TestPrepareNicoLabConfigDryRunDelegatesGeneratedLabTransform(t *testing.T) {
@@ -37,11 +38,13 @@ func TestPrepareNicoLabConfigDryRunDelegatesGeneratedLabTransform(t *testing.T) 
 	})
 
 	replaceExisting := true
+	dpfEnabled := true
 	task := Task{
 		conf: types.Config{
 			SourcePath:           "/srv/nico/infra-controller",
 			OutputPath:           "/srv/nico/infra-controller-dante-lab",
 			ReplaceExisting:      &replaceExisting,
+			DPF:                  types.DPFConfig{Enabled: &dpfEnabled},
 			SiteName:             "nico-local-lab",
 			MetalLBInternalRange: "192.168.49.200-192.168.49.220",
 			MetalLBExternalRange: "192.168.49.221-192.168.49.230",
@@ -59,6 +62,7 @@ func TestPrepareNicoLabConfigDryRunDelegatesGeneratedLabTransform(t *testing.T) 
 	assert.Equal(t, result.PrepareNicoLabConfig.SourcePath,
 		"/srv/nico/infra-controller-dante-lab")
 	assert.Equal(t, result.PrepareNicoLabConfig.LabOOBCIDR, "10.96.64.0/24")
+	assert.Assert(t, result.PrepareNicoLabConfig.DPFEnabled)
 
 	actions, err := os.ReadFile(dante_exec.DefaultRecordFile)
 	assert.NilError(t, err)

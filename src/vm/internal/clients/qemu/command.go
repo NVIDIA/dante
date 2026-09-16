@@ -11,6 +11,7 @@ import (
 
 	"github.com/nvidia/dante/src/vm/internal/acceleration"
 	"github.com/nvidia/dante/src/vm/internal/architecture"
+	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 )
 
 const oneShotNetworkBootDeviceID = "vm-network-boot-device"
@@ -24,6 +25,11 @@ func commandForHost(request StartRequest, qemuRuntime Runtime, hostArchitecture 
 }
 
 func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitecture string, kvmAvailable bool) (string, []string, error) {
+	if request.BootOnceVolumeID != "" {
+		if _, err := selectedBootVolumeDevice(request); err != nil {
+			return "", nil, err
+		}
+	}
 	var executable, machineType string
 	guestISA, err := architecture.Resolve(request.Architecture, hostArchitecture)
 	if err != nil {
@@ -147,6 +153,21 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 	if request.ConfigDrivePath != "" {
 		args = append(args, "-drive", "file="+request.ConfigDrivePath+",if=virtio,format=raw,readonly=on")
 	}
+	for index, volume := range request.Volumes {
+		driveID := "vm-volume-" + strconv.Itoa(index)
+		deviceID := "vm-volume-device-" + strconv.Itoa(index)
+		drive := "file=" + volume.Path + ",if=none,id=" + driveID + ",format=raw"
+		if volume.ReadOnly {
+			drive += ",readonly=on"
+		}
+		device := "virtio-blk-pci,id=" + deviceID + ",drive=" + driveID + ",serial=" + volume.Serial
+		if volume.ID != "" && volume.ID == request.BootOnceVolumeID {
+			device += ",bootindex=0"
+		}
+		args = append(args,
+			"-drive", drive,
+			"-device", device)
+	}
 	if indexedDiskBoot {
 		// AAVMF consumes per-device boot indexes. Strict mode prevents an
 		// unbootable blank disk from falling through to an attached NIC before
@@ -232,14 +253,35 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 		}
 		args = append(args, "-netdev", usernet, "-device", device)
 	}
-	if indexedNetworkBoot && request.DiskPath != "" && indexedNetworkBootAssigned {
+	if request.BootOnceVolumeID != "" || indexedNetworkBoot && request.DiskPath != "" && indexedNetworkBootAssigned {
 		// QEMU snapshots the indexed device list into fw_cfg during its
-		// initial reset. Keep the CPUs paused until Start removes the NIC's
-		// runtime index; the snapshot boots from network now, while the next
+		// initial reset. Keep the CPUs paused until Start removes the selected
+		// device's runtime index; the snapshot selects it now, while the next
 		// reset regenerates a disk-only order.
 		args = append(args, "-S")
 	}
 	return executable, args, nil
+}
+
+func selectedBootVolumeDevice(request StartRequest) (string, error) {
+	if request.BootOnceNetwork || request.DiskPath == "" {
+		return "", &diagnostic.Error{Code: diagnostic.CodeInvalidInput,
+			Summary: "media boot requires a primary disk and no simultaneous network override"}
+	}
+	deviceID := ""
+	for index, volume := range request.Volumes {
+		if volume.ID != request.BootOnceVolumeID {
+			continue
+		}
+		if deviceID != "" || !volume.ReadOnly || volume.Path == "" {
+			return "", &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "selected boot media attachment is invalid"}
+		}
+		deviceID = "vm-volume-device-" + strconv.Itoa(index)
+	}
+	if deviceID == "" {
+		return "", &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "selected boot media attachment is missing"}
+	}
+	return deviceID, nil
 }
 
 func needsOneShotNetworkBootDisarm(request StartRequest, hostArchitecture string) bool {

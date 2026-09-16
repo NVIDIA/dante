@@ -6,8 +6,10 @@ package exercise_nico_machine_flow
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/creasty/defaults"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
@@ -26,6 +28,7 @@ type fakeMachineFlowAPI struct {
 	siteCalls       int
 	siteFailures    int
 	beforeExpected  func() error
+	expectedSpecs   []nico.ExpectedMachineSpec
 	expectedResult  *nico.ExpectedMachine
 	machineResult   *nico.MachineFlowMachine
 	machineError    error
@@ -40,16 +43,19 @@ func (f *fakeMachineFlowAPI) FindSite(context.Context, string) (nico.MachineFlow
 		operation.Passed = false
 		return nico.MachineFlowSite{}, operation, &nico.MachineFlowAPIError{Retryable: true}
 	}
-	return nico.MachineFlowSite{ID: "site-1", Name: "nico-local-dns-lab"}, passedOperation("site"), nil
+	return nico.MachineFlowSite{ID: "site-1", Name: "nico-local-dns-lab", Status: "Registered"}, passedOperation("site"), nil
 }
 
 func (f *fakeMachineFlowAPI) EnsureExpectedMachine(_ context.Context, spec nico.ExpectedMachineSpec) (nico.ExpectedMachine, bool, []nico.LifecycleOperationResult, error) {
 	f.ensureCalls++
+	f.expectedSpecs = append(f.expectedSpecs, spec)
 	number := spec.Name[len(spec.Name)-1:]
 	return nico.ExpectedMachine{
 		ID: "expected-" + number, Name: spec.Name, SiteID: spec.SiteID,
 		BMCMACAddress: spec.BMCMACAddress, ChassisSerialNumber: spec.ChassisSerialNumber,
 		FallbackDPUSerialNumbers: spec.FallbackDPUSerialNumbers,
+		ReconciliationAction:     nico.ExpectedResourceCreated,
+		DPFEnabled:               spec.IsDPFEnabled,
 	}, true, []nico.LifecycleOperationResult{passedOperation("ensure-expected-machine")}, nil
 }
 
@@ -116,6 +122,8 @@ func (f *fakeMachineFlowVM) RearmDPUs(req nico_vm.RearmDPUsRequest) error {
 	return nil
 }
 
+func (f *fakeMachineFlowVM) RearmHosts(_ nico_vm.RearmHostsRequest) error { return nil }
+
 func (f *fakeMachineFlowVM) ObserveDPUAgent(_ string, number int) (nico_vm.DPUAgentObservation, error) {
 	f.enrollmentCalls++
 	return nico_vm.DPUAgentObservation{Number: number, Name: fmt.Sprintf("nico-local-dpu-%d", number), MachineID: fmt.Sprintf("dpu-machine-%d", number), Ready: true}, nil
@@ -151,7 +159,7 @@ func TestRunMachineFlowOwnsPollingAndSubmitsMutationsOnce(t *testing.T) {
 	coreLinkCalls := 0
 	result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{
 		workingDirectory: "/home/devtech1/nico/vm", topology: topology,
-	}), api, vm, topology, func(context.Context) error {
+	}), api, vm, nil, topology, func(context.Context) error {
 		if api.ensureCalls != len(topology) {
 			return fmt.Errorf("enabled Site Explorer after %d of %d Expected Machines", api.ensureCalls, len(topology))
 		}
@@ -163,12 +171,22 @@ func TestRunMachineFlowOwnsPollingAndSubmitsMutationsOnce(t *testing.T) {
 		}
 		coreLinkCalls++
 		return nil
+	}, func(_ context.Context, _ *types.Result) error {
+		if coreLinkCalls != 1 || vm.rearmCalls != 0 {
+			return fmt.Errorf("DPU boot override ran out of order: core_links=%d rearm=%d", coreLinkCalls, vm.rearmCalls)
+		}
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !result.Passed || len(result.ExpectedMachines) != 3 || len(result.DPUAgents) != 3 {
 		t.Fatalf("unexpected result: %#v", result)
+	}
+	for _, expected := range result.ExpectedMachines {
+		if expected.ReconciliationAction != string(nico.ExpectedResourceCreated) {
+			t.Fatalf("reconciliation action was not recorded: %#v", expected)
+		}
 	}
 	if api.powerCalls != 1 || api.validationCalls != 1 || api.expectedCalls != len(topology) || vm.rearmCalls != 1 || enableCalls != 1 || coreLinkCalls != 1 {
 		t.Fatalf("calls: power=%d validation=%d expected=%d rearm=%d enable=%d core_links=%d", api.powerCalls, api.validationCalls, api.expectedCalls, vm.rearmCalls, enableCalls, coreLinkCalls)
@@ -186,9 +204,11 @@ func TestRunMachineFlowOwnsPollingAndSubmitsMutationsOnce(t *testing.T) {
 
 func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 	registerOnly := true
+	dpfEnabled := true
 	task := Task{conf: types.Config{
 		SiteName: "nico-local-dns-lab", PollIntervalSeconds: 1,
 		DiscoveryTimeoutSeconds: 1, RegisterOnly: &registerOnly,
+		DPF: types.DPFConfig{Enabled: &dpfEnabled},
 	}}
 	topology := nico_vm.DefaultManagedHostTopology()
 	api := &fakeMachineFlowAPI{}
@@ -197,7 +217,7 @@ func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 	coreLinkCalls := 0
 	result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{
 		workingDirectory: "/home/devtech1/nico/vm", topology: topology,
-	}), api, vm, topology, func(context.Context) error {
+	}), api, vm, nil, topology, func(context.Context) error {
 		if api.ensureCalls != len(topology) {
 			return fmt.Errorf("enabled Site Explorer after %d of %d Expected Machines", api.ensureCalls, len(topology))
 		}
@@ -206,6 +226,8 @@ func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 	}, func(_ context.Context, _ *types.Result) error {
 		coreLinkCalls++
 		return nil
+	}, func(context.Context, *types.Result) error {
+		return fmt.Errorf("register-only flow must not set DPU boot overrides")
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -218,6 +240,79 @@ func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 	}
 	if result.Power != nil || result.Validation != nil || len(result.DPUAgents) != 0 {
 		t.Fatalf("register-only recorded post-registration evidence: %#v", result)
+	}
+	for _, spec := range api.expectedSpecs {
+		if !spec.IsDPFEnabled {
+			t.Fatal("DPF registration did not reach the NICo client")
+		}
+	}
+}
+
+func TestDPFMachineFlowObservesProvisioningAfterEnrollment(t *testing.T) {
+	for _, scenario := range []string{"ready", "failed", "register-only"} {
+		t.Run(scenario, func(t *testing.T) {
+			enabled, registerOnly := true, scenario == "register-only"
+			task := Task{conf: types.Config{DPF: types.DPFConfig{Enabled: &enabled}, RegisterOnly: &registerOnly}}
+			api, vm := &fakeMachineFlowAPI{}, &fakeMachineFlowVM{}
+			topology := nico_vm.DefaultManagedHostTopology()
+			linked, waits := false, 0
+			observeDPF := func(working string) error {
+				waits++
+				if working != "/lab/vm" || !linked || api.ensureCalls != len(topology) {
+					t.Fatalf("DPF observation before enrollment: working=%s linked=%v calls=%d", working, linked, api.ensureCalls)
+				}
+				if scenario == "failed" {
+					return fmt.Errorf("DPU entered Error")
+				}
+				return nil
+			}
+			result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{workingDirectory: "/lab/vm"}),
+				api, vm, observeDPF, topology, func(context.Context) error { return nil },
+				func(context.Context, *types.Result) error { linked = true; return nil },
+				func(context.Context, *types.Result) error {
+					t.Fatal("DPF must not set NICo PXE boot overrides")
+					return nil
+				})
+			if api.ensureCalls != 3 || vm.rearmCalls != 0 || vm.enrollmentCalls != 0 || api.powerCalls != 0 || api.validationCalls != 0 {
+				t.Fatalf("DPF replayed enrollment or entered the non-DPF lifecycle: api=%+v vm=%+v", api, vm)
+			}
+			for _, spec := range api.expectedSpecs {
+				if !spec.IsDPFEnabled {
+					t.Fatal("Expected Machine did not select DPF")
+				}
+			}
+			if registerOnly {
+				if err != nil || !result.Passed || waits != 0 || result.DPF != nil {
+					t.Fatalf("register-only result: %+v, %v", result, err)
+				}
+				return
+			}
+			if waits != 1 || result.DPF == nil {
+				t.Fatalf("missing DPF observation: waits=%d result=%+v", waits, result)
+			}
+			if scenario == "failed" {
+				if err == nil || result.Passed || result.DPF.Verified || result.DPF.ReadyDPUs != 0 {
+					t.Fatalf("failed DPF observation passed: %+v, %v", result, err)
+				}
+			} else if err != nil || !result.Passed || !result.DPF.Verified || result.DPF.ReadyDPUs != 3 {
+				t.Fatalf("DPF readiness evidence missing: %+v, %v", result, err)
+			}
+		})
+	}
+}
+
+func TestDPFConfigDefaultsAndRejectsNonDPFVMs(t *testing.T) {
+	conf := types.Config{}
+	if err := defaults.Set(&conf); err != nil {
+		t.Fatal(err)
+	}
+	if conf.DPF.Enabled == nil || *conf.DPF.Enabled {
+		t.Fatal("DPF must default to false")
+	}
+	*conf.DPF.Enabled = true
+	_, err := (Task{conf: conf}).Run(tasks.WorkflowResults{DeployNicoVms: &deploytypes.Result{}})
+	if err == nil || !strings.Contains(err.Error(), "DPF machine flow requires DPF-mode VMs") {
+		t.Fatalf("expected rejection before any external work, got %v", err)
 	}
 }
 
@@ -232,7 +327,7 @@ func TestPollSiteWaitsForVisibility(t *testing.T) {
 	if site.ID != "site-1" || api.siteCalls != 3 {
 		t.Fatalf("site=%#v calls=%d", site, api.siteCalls)
 	}
-	if len(result.Transitions) != 2 || result.Transitions[0].State != "WaitingForVisibility" || result.Transitions[1].State != "Resolved" {
+	if len(result.Transitions) != 2 || result.Transitions[0].State != "WaitingForVisibility" || result.Transitions[1].State != "Registered" {
 		t.Fatalf("unexpected transitions: %#v", result.Transitions)
 	}
 }
