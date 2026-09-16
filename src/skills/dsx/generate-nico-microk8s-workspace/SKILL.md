@@ -1,6 +1,6 @@
 ---
 name: generate-nico-microk8s-workspace
-description: Generate or refresh a DANTE NICo MicroK8s workspace with or without DPF, using canonical deploy, destroy, and combined workflows and run-scoped reports and kubeconfig.
+description: Generate or refresh a DANTE NICo MicroK8s workspace with or without DPF, using canonical deploy, destroy, and combined workflows that build a VM-backed managed-host fleet and retain run-scoped reports and kubeconfig.
 ---
 
 # Generate NICo MicroK8s Workspace
@@ -195,9 +195,8 @@ target host itself.
    to receive Machine certificates. The Machine-flow task must create all
    `M-N` Expected Machines before enabling Site Explorer creation through
    Forge and polling their associations. Render
-   `validate-nico.expected_machine_count` as `10+M` for the ten
-   Machine-a-Tron instances plus the `M` VM-backed Machines. Defaults `M=3`
-   and `N=1` intentionally cover both onboarding paths.
+   `validate-nico.expected_machine_count` as `M` for the VM-backed Machines.
+   Defaults `M=3` and `N=1` intentionally cover both onboarding paths.
 3. If the skill is exported outside the Dante checkout, pass the checkout root
    through `--dante-repo` so the script can locate the canonical templates.
 4. Use `--force` only when the user has authorized replacing the generated YAML
@@ -248,7 +247,7 @@ target host itself.
    deployment paths within the same canonical deploy and destroy YAML files:
 
    - `destroy-nico-microk8s-warm` must remove workloads, mock data, the VM
-     fleet, Machine-a-Tron inventory, and the generated lab worktree, but set
+     fleet, and the generated lab worktree, but set
      `remove_source`, `remove_images`, `remove_build_cache`, `reset`, and
      `remove_snap` to `false`. It must omit `destroy-nico-registry` and
      `uninstall-nico-vm-prereqs` so the registry/data and owned host packages
@@ -256,9 +255,8 @@ target host itself.
    - `deploy-nico-microk8s-cached` must start or reuse the registry and validate
      the complete required manifest list before changing MicroK8s. It must omit
      `build-nico-images`, configure the VM PXE base from
-     `127.0.0.1:5000/nico/nico:<immutable-tag>`, and pass the retained registry
-     and immutable tag explicitly to Machine-a-Tron. A missing manifest must
-     fail the cached workflow; it must never silently fall back to a build.
+     `127.0.0.1:5000/nico/nico:<immutable-tag>`. A missing manifest must fail
+     the cached workflow; it must never silently fall back to a build.
 
    Document that these paths are only for the same immutable image tag and that
    a revision or tag change requires the regular build workflow.
@@ -266,10 +264,9 @@ target host itself.
    Set `build-nico-images.builder_name` in the deploy-only and combined YAML to
    the same host-specific builder name used by `build_cache_builder`.
 
-   Set `build-nico-images.include_machine_a_tron: true` explicitly in the
-   deploy-only and combined YAML, even though the task default is `true`, and
-   require `nico/machine-a-tron` in the subsequent registry validation. The
-   canonical all-task workflow must make this build scope visible and stable.
+   Set `build-nico-images.include_machine_a_tron: false` explicitly in the
+   deploy-only and combined YAML. The canonical workflow uses only VM-backed
+   managed hosts.
 
    Build, registry validation, and Core deployment must use the canonical Core
    image consistently: build beneath `<target-host>:5000/nico`, validate
@@ -350,35 +347,20 @@ target host itself.
    `install-nico-vm-prereqs`, `deploy-nico-vms`, and
    `exercise-nico-machine-flow` to the regular deploy and combined workflows
    immediately after `deploy-nico-site-agent`. The VM lifecycle must finish
-   before the other simulator and validation tasks run. When a target cannot
+   before validation tasks run. When a target cannot
    host the fleet at all, use
    `--no-vm-lifecycle` rather than editing the generated files; see
    [Reduced graphs for targets without virtualization](#reduced-graphs-for-targets-without-virtualization).
-
-   Configure `nico-add-machine-a-tron-instance` with `instances: 10` and
-   `namespace: nico-mat`. Do not duplicate its source path, kubeconfig,
-   registry, or tag: it must consume the preceding NICo configuration,
-   MicroK8s, and consolidated image-build results. Add it immediately after
-   `exercise-nico-machine-flow`, then add `populate-mock-aifactory-data`. Include
-   `nico-mat` in both `diagnose-nico.namespaces` and
-   `validate-nico.namespaces`.
 
    Bound `diagnose-nico` log collection with `tail_lines: 200` and
    `follow_seconds: 0`. Do not capture unlimited historical logs or follow live
    logs in generated workspaces because the Visualizer polls the complete task
    report and large pod-log payloads can make the browser unresponsive.
 
-   Configure `destroy-nico-machine-a-tron` with `confirm: true`, the generated
-   lab checkout as `source_path`, `namespace: nico-mat`, and
-   `delete_namespace: true`. Add it immediately after `destroy-nico-openapi`
-   and before destroying the VM lab, site-agent, Core, or prerequisites. The
-   cleanup is simulation-only and requires Core, PostgreSQL, and Vault to
-   remain available while it resets all machine inventory and BMC credentials.
-
    Configure `destroy-nico-vms` with `run_when: always`, the same narrow VM
    working directory, the MicroK8s kubeconfig, and the MicroK8s kubectl path.
-   Run it immediately after `destroy-nico-machine-a-tron` and before removing
-   any NICo service so it can restore captured Kubernetes and Multus state,
+   Run it after `destroy-nico-openapi` and before removing any NICo service so
+   it can restore captured Kubernetes and Multus state,
    withdraw exported networks, and destroy the VM stack while the control plane
    is still reachable. Configure `uninstall-nico-vm-prereqs` with
    `run_when: always`, the same working directory, and `runtime_user_id: 0`.
@@ -388,17 +370,12 @@ target host itself.
 
    Configure the existing `validate-nico` task with `api_validation_mode: lifecycle`.
    It must use the server-only Keycloak
-   development identity and the private NICo REST forward, require at least
-   the ten Machine-a-Tron hosts to be ingested, and archive the authenticated
+   development identity and the private NICo REST forward, require all `M`
+   VM-backed Machines to be ingested, and archive the authenticated
    read-only NICo API assertions. It must not create, update, power, provision,
    cancel, or delete NICo resources. Classify the result as read-only API
    validation rather than physical hardware certification. Direct PostgreSQL
    fixtures and the stateless OpenAPI mock do not satisfy this gate.
-
-   The Machine-a-Tron image always targets `linux/amd64`. A dry run verifies
-   configuration and result flow but does not prove that an Arm64 target can
-   cross-build or execute that image. Require standard-mode Buildx/binfmt and
-   MicroK8s pod-readiness validation before claiming Arm64 compatibility.
 
    Generated NICo workspaces are isolated demo environments, so keep
    `populate-mock-aifactory-data.confirm: true` and cover `nico_rest`,
@@ -572,12 +549,10 @@ Verify:
   `^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-z0-9]{16}$`.
 - All named workflows load successfully.
 - Normal NICo deploy and combined workflows configure the scalable `M`-machine,
-  `4M`-guest lifecycle immediately
-  after `deploy-nico-site-agent`, then explicitly build and registry-check
-  `nico/machine-a-tron`, configure a 10-instance `nico-mat` fleet, and include
-  its namespace in diagnostics and validation.
-- Normal NICo destroy and combined workflows clean Machine-a-Tron inventory,
-  destroy the VM lab before NICo services, and uninstall VM prerequisites after registry
+  `4M`-guest lifecycle immediately after `deploy-nico-site-agent` and use it as
+  the only simulated-machine surface.
+- Normal NICo destroy and combined workflows destroy the VM lab before NICo services and
+  uninstall VM prerequisites after registry
   cleanup. Destroy-only does not run either simulator deployment task; scoped
   image removal, Buildx cleanup, registry-volume removal, and MicroK8s reset
   remove the remaining generated fleet artifacts.

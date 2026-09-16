@@ -90,14 +90,11 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 			assert.Equal(t, slices.Index(taskNames, "nico-add-machine-a-tron-instance"), -1)
 		default:
 			assert.Equal(t, conf.Tasks.ExportNicoKubeconfig.OutputPath, "kubeconfig/nico-microk8s.yaml")
-			assert.Assert(t, conf.Tasks.BuildNicoImages.IncludeMachineATron != nil && *conf.Tasks.BuildNicoImages.IncludeMachineATron)
-			assert.Equal(t, conf.Tasks.NicoAddMachineATronInstance.Instances, 10)
-			assert.Equal(t, conf.Tasks.NicoAddMachineATronInstance.Namespace, "nico-mat")
+			assert.Assert(t, conf.Tasks.BuildNicoImages.IncludeMachineATron != nil && !*conf.Tasks.BuildNicoImages.IncludeMachineATron)
 			siteAgentIndex := slices.Index(taskNames, "deploy-nico-site-agent")
 			installVMPrereqsIndex := slices.Index(taskNames, "install-nico-vm-prereqs")
 			deployVMsIndex := slices.Index(taskNames, "deploy-nico-vms")
 			exerciseMachineFlowIndex := slices.Index(taskNames, "exercise-nico-machine-flow")
-			machineATronIndex := slices.Index(taskNames, "nico-add-machine-a-tron-instance")
 			populateIndex := slices.Index(taskNames, "populate-mock-aifactory-data")
 			assert.Assert(t, siteAgentIndex >= 0 && installVMPrereqsIndex == siteAgentIndex+1,
 				"%s must install VM prerequisites after site-agent", filename)
@@ -105,9 +102,8 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 				"%s must deploy VMs after installing their prerequisites", filename)
 			assert.Assert(t, exerciseMachineFlowIndex == deployVMsIndex+1,
 				"%s must exercise the full Machine lifecycle after deploying VMs", filename)
-			assert.Assert(t, machineATronIndex == exerciseMachineFlowIndex+1,
-				"%s must add machine-a-tron after the VM lifecycle", filename)
-			assert.Assert(t, populateIndex == machineATronIndex+1, "%s must populate mock data after machine-a-tron", filename)
+			assert.Assert(t, populateIndex == exerciseMachineFlowIndex+1,
+				"%s must populate mock data after the VM lifecycle", filename)
 			assert.Equal(t, conf.Tasks.InstallNicoVmPrereqs.WorkingDirectory, "/home/username1/nico/vm")
 			assert.Equal(t, conf.Tasks.DeployNicoVms.WorkingDirectory, "/home/username1/nico/vm")
 			assert.Equal(t, conf.Tasks.DeployNicoVms.InfraControllerPath, "/home/username1/nico/infra-controller-fork-dante-lab")
@@ -117,27 +113,15 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 		}
 		if filename != "dante-deploy-nico-microk8s.yaml" && filename != "dante-nico-vms.yaml" {
 			openAPIIndex := slices.Index(taskNames, "destroy-nico-openapi")
-			machineATronDestroyIndex := slices.Index(taskNames, "destroy-nico-machine-a-tron")
 			deregisterMachinesIndex := slices.Index(taskNames, "deregister-nico-machines")
 			destroyVMsIndex := slices.Index(taskNames, "destroy-nico-vms")
 			siteAgentDestroyIndex := slices.Index(taskNames, "destroy-nico-site-agent")
-			assert.Assert(t, openAPIIndex >= 0 && machineATronDestroyIndex == openAPIIndex+1,
-				"%s must clean Machine-a-Tron immediately after OpenAPI", filename)
-			assert.Assert(t, deregisterMachinesIndex == machineATronDestroyIndex+1,
-				"%s must deregister VM-backed Machines after cleaning Machine-a-Tron", filename)
+			assert.Assert(t, openAPIIndex >= 0 && deregisterMachinesIndex == openAPIIndex+1,
+				"%s must deregister VM-backed Machines immediately after OpenAPI", filename)
 			assert.Assert(t, destroyVMsIndex == deregisterMachinesIndex+1,
 				"%s must destroy the VM lab after deregistering its Machines", filename)
 			assert.Assert(t, siteAgentDestroyIndex == destroyVMsIndex+1,
 				"%s must destroy VM networking before NICo services", filename)
-			destroyConf := conf.Tasks.DestroyNicoMachineATron
-			assert.Equal(t, destroyConf.Namespace, "nico-mat")
-			assert.Assert(t, destroyConf.Confirm != nil && *destroyConf.Confirm)
-			assert.Assert(t, destroyConf.DeleteNamespace != nil && *destroyConf.DeleteNamespace)
-			assert.Assert(t, destroyConf.ForceCleanupWithoutRelease != nil && !*destroyConf.ForceCleanupWithoutRelease)
-			assert.Assert(t, destroyConf.KeepDatabase != nil && !*destroyConf.KeepDatabase)
-			assert.Assert(t, destroyConf.KeepNicoCoreConfig != nil && !*destroyConf.KeepNicoCoreConfig)
-			assert.Assert(t, destroyConf.KeepVaultCredential != nil && !*destroyConf.KeepVaultCredential)
-			assert.Assert(t, destroyConf.KeepDPFCustomResources != nil && !*destroyConf.KeepDPFCustomResources)
 			assert.Equal(t, conf.Tasks.DestroyNicoVms.WorkingDirectory, "/home/username1/nico/vm")
 			assert.Equal(t, conf.Tasks.DestroyNicoVms.KubeconfigPath, "/home/username1/.kube/config")
 			assert.Assert(t, conf.Tasks.DestroyNicoVms.RemoveVMDir != nil && !*conf.Tasks.DestroyNicoVms.RemoveVMDir)

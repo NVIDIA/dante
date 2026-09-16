@@ -169,8 +169,8 @@ as `--target-host` must resolve from the target itself and from MicroK8s pods
 because it is also the address of the workflow's local image registry.
 
 Use `--no-vm-lifecycle` only when `/dev/kvm` or `/dev/vhost-vsock` cannot be
-provided. That reduced graph deploys the NICo control plane and
-Machine-a-Tron, but it does not exercise the managed-host VM lifecycle.
+provided. That reduced graph deploys only the NICo control plane and does not
+exercise a managed-host lifecycle.
 
 ## Generate the workspace
 
@@ -231,8 +231,8 @@ Machine and then enables Site Explorer creation through Forge before polling
 Core's predicted-host links. It re-arms those DPUs only after every link is
 present, then waits for DPU enrollment before requiring the final REST
 Expected Machine associations.
-The generated `validate-nico.expected_machine_count` is `10+M`, including the
-ten Machine-a-Tron instances. The default `M=3`, `N=1` exercises both paths.
+The generated `validate-nico.expected_machine_count` is `M`. The default
+`M=3`, `N=1` exercises both VM onboarding paths.
 
 The generated lab config declares the VM admin and BMC relay networks as
 `192.168.49.0/24` and `192.168.50.0/24` before NICo Core first starts, because
@@ -270,7 +270,7 @@ the first teardown error after attempting all cleanup stages.
 
 For repeat deployments of the same immutable image tag, use
 `destroy-nico-microk8s-warm` followed by `deploy-nico-microk8s-cached`. Warm
-destroy still removes the Machine-a-Tron inventory, VM fleet, NICo workloads,
+destroy still removes the VM fleet, NICo workloads,
 mock data, prerequisites, and generated lab worktree. It deliberately retains
 the authoritative checkout, scoped Docker tags, dedicated Buildx cache,
 running registry and its data volume, MicroK8s installation and cluster
@@ -280,37 +280,21 @@ does not fall back to a build: if any manifest is absent, run the regular
 `deploy-nico-microk8s` workflow instead. Always use the regular workflow after
 changing the configured source revision or immutable image tag.
 
-The deploy and combined workflows explicitly enable the general
-`build-nico-images` task's Machine-a-Tron build and require
-`nico/machine-a-tron` during registry validation. After every NICo service is
-ready, `nico-add-machine-a-tron-instance` reuses that build result to deploy ten
-simulated hosts in `nico-mat`; diagnostics and validation include the namespace.
-The target-host registry requires no additional image credentials. The regular
-and combined teardown workflows run `destroy-nico-machine-a-tron` before NICo
-services or prerequisites are removed. That simulation-only cleanup resets the
-machine graph and BMC credentials and removes the `nico-mat` namespace; later
-host cleanup removes its images with the rest of the lab.
-
-Before Machine-a-Tron and mock-data population, the same workflows install the
-workspace-local VM runtime and deploy the 12-VM NICo managed-host lab: three
+The deploy and combined workflows build only the images required by the NICo
+control plane and VM-backed lifecycle. They install the workspace-local VM
+runtime and deploy the 12-VM NICo managed-host lab: three
 hosts, three DPUs, and their six BMC VMs. The VM deployment builds its current
 images from the generated lab checkout, exports host networks, attaches NICo
 workloads through Multus, and verifies VM and pre-provision readiness. The VM
-lab and Machine-a-Tron remain separate simulator surfaces and both are retained
-so operators can exercise their respective NICo paths in one lifecycle.
+lab is the workflow's only simulated-machine surface, so NICo discovery,
+provisioning, and power validation exercise the VM-backed lifecycle.
 The VM stack uses fixed resource names and supports only one NICo VM lab per
 target host; do not run two generated workspaces against the same host at once.
 
-Destroy first resets the Machine-a-Tron machine graph, then runs
-`destroy-nico-vms` while NICo and MicroK8s are still available so captured
+Destroy runs `destroy-nico-vms` while NICo and MicroK8s are still available so captured
 Kubernetes configuration and Multus state can be restored. After NICo,
 MicroK8s, and the registry are removed, `uninstall-nico-vm-prereqs` removes only
 the apt packages and host policy that DANTE recorded as owned by the VM setup.
-
-Machine-a-Tron is built for fixed platform `linux/amd64`. On an Arm64 host,
-the host must support the cross-build and MicroK8s must be able to execute that
-image. A generated-workspace dry run validates configuration and task result
-flow, but it does not establish that hardware/runtime compatibility.
 
 If `.env` does not exist, create it with mode `0600` and only the target-host SSH
 username and optional password fallback:
@@ -497,8 +481,7 @@ Press `Ctrl+C` when finished; Docker then removes the container. Run only one of
 these commands at a time.
 
 The regular deploy workflow installs and deploys the VM lab after the NICo
-services are ready, then adds Machine-a-Tron and runs
-`populate-mock-aifactory-data`. The mock-data task modifies `nico_rest`,
+services are ready, then runs `populate-mock-aifactory-data`. The mock-data task modifies `nico_rest`,
 `nico_system_nico`, `flow`, and any compatible `psm` or `nsm` PostgreSQL
 database that is present. Current Flow defaults keep PSM and NSM in memory, so
 their PostgreSQL databases can be absent and are reported as skipped rather
@@ -611,9 +594,9 @@ The lifecycle evidence correlates that readiness with the deployed source SHA,
 the OpenAPI SHA, and runtime image identities before recording authenticated
 read-only operations, collection counts, selected resource identifiers,
 detail-ID consistency, and assertion failures. It is also written when
-readiness fails and API operations are skipped. The Machine-a-Tron
-profile is classified as read-only API evidence and is never reported as
-physical-machine certification.
+readiness fails and API operations are skipped. The VM profile is classified
+as simulated-hardware evidence and is never reported as physical-machine
+certification.
 
 The deploy and combined workflows run `export-nico-kubeconfig`. Its protected
 output is:
