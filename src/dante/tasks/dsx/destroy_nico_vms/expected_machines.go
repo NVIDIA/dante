@@ -95,7 +95,7 @@ func (t Task) cleanupMachineFlowRequest(contract nico.OpenAPIContract) (nico.Mac
 	clientSecret := firstCleanupValue(t.conf.APIClientSecret, nicoUI.DevelopmentAuth.ClientSecret)
 	organization := firstCleanupValue(t.conf.APIOrganization, nicoUI.Organization)
 	if clientID == "" || clientSecret == "" || organization == "" {
-		return nico.MachineFlowRequest{}, nico.RESTEndpointForwardRequest{}, nil, fmt.Errorf("Expected Machine cleanup requires provider-admin client credentials and organization")
+		return nico.MachineFlowRequest{}, nico.RESTEndpointForwardRequest{}, nil, fmt.Errorf("expected machine cleanup requires provider-admin client credentials and organization")
 	}
 	request := nico.MachineFlowRequest{
 		BaseURL: baseURL, TokenURL: tokenURL, ClientID: clientID, ClientSecret: clientSecret,
