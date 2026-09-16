@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Dedicated development workspace. Replace host, paths, images and dataset.
+# Existing MicroK8s, working kubectl/Helm and registry access are prerequisites.
+global:
+  environment: microk8s
+  exec_mode: standard
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+  streamer:
+    enabled: false
+
+ssh:
+  ip_address: REPLACE_WITH_NICO_HOST
+  user: REPLACE_WITH_REMOTE_USER
+  ssh_key_path: /absolute/local/path/to/ssh-key
+k8s:
+  kubeconfig_path: /absolute/remote/path/to/kubeconfig
+
+tasks:
+  deploy-stratum-sim:
+    namespace: stratumsim
+    name: stratumsim
+    image: registry.example.com/lab/stratumsim:REPLACE_WITH_VERSION
+    dataset_file: equipment.yaml
+    # Defaults to the first rack (sorted by label); ["*"] selects all racks.
+    # racks: [rack-01]
+    timeout_seconds: 600
+  deploy-nico-rms:
+    namespace: rack-manager
+    release: rack-manager
+    chart_path: /absolute/remote/path/to/nv-rms/helm
+    image_repository: registry.example.com/lab/rms-api
+    image_tag: REPLACE_WITH_VERSION
+    database_mode: memory
+    # Explicit opt-in for an isolated development cluster.
+    insecure: true
+    wait_timeout_seconds: 600
+  destroy-nico-rms:
+    namespace: rack-manager
+    release: rack-manager
+    confirm: true
+    # Keep false for the normal workflow: stop NICo callers before teardown.
+    clients_detached: false
+    wait_timeout_seconds: 600
+  destroy-stratum-sim:
+    namespace: stratumsim
+    name: stratumsim
+    confirm: true
+
+workflows:
+  deploy:
+    - deploy-stratum-sim
+    - deploy-nico-rms
+  destroy:
+    - destroy-nico-rms
+    - destroy-stratum-sim

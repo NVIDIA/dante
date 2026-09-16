@@ -1,7 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Deploy and destroy a real NICo MicroK8s lab on a DGX Spark.
+# Deploy and destroy a NICo MicroK8s lab, optionally with RMS and StratumSIM.
+# The complete RMS/StratumSIM profile composes the canonical NICo lifecycle in
+# Go. It provisions the cluster and supports self_target for an ephemeral lab.
+# See ci/dsx-nico-workspace/rms-stratumsim/README.md.
 #
 # This is the only workflow in the repository that mutates real hardware.
 # "Dante Validate Workspaces" dry-runs the fixtures under ci/workspaces, and
@@ -91,6 +94,9 @@ on:
           - deploy-and-destroy-nico-microk8s
           - deploy-nico-microk8s
           - destroy-nico-microk8s
+          - deploy-nico-rms-stratumsim
+          - destroy-nico-rms-stratumsim
+          - deploy-and-destroy-nico-rms-stratumsim
       exec_mode:
         description: "standard really deploys. dry-run rehearses the whole path without touching the target."
         type: choice
@@ -126,7 +132,7 @@ on:
         type: string
         default: ""
       destroy_on_failure:
-        description: "Run destroy-nico-microk8s if the deploy fails or is cancelled."
+        description: "Run the selected profile's destroy workflow if deployment fails or is cancelled."
         type: boolean
         default: true
       timeout_minutes:
@@ -176,6 +182,18 @@ jobs:
       DSX_GIT_SHA: ${{ inputs.git_sha }}
       DSX_SELF_TARGET: ${{ inputs.self_target }}
       DSX_DISK_FLOOR_GB: ${{ inputs.disk_floor_gb }}
+      # Full NICo/RMS/StratumSIM profile. Its Go preparer stages private inputs
+      # in the workspace; the assets task transfers the chart to the new lab.
+      DSX_STRATUMSIM_IMAGE: ${{ vars.DSX_STRATUMSIM_IMAGE }}
+      DSX_STRATUMSIM_DATASET_FILE: ${{ vars.DSX_STRATUMSIM_DATASET_FILE }}
+      DSX_STRATUMSIM_RACKS: ${{ vars.DSX_STRATUMSIM_RACKS }}
+      DSX_STRATUMSIM_DATASET_YAML: ${{ secrets.DSX_STRATUMSIM_DATASET_YAML }}
+      DSX_SIM_REGISTRY_CONFIG_JSON: ${{ secrets.DSX_SIM_REGISTRY_CONFIG_JSON }}
+      DSX_RMS_REPOSITORY: ${{ vars.DSX_RMS_REPOSITORY }}
+      DSX_RMS_REVISION: ${{ vars.DSX_RMS_REVISION }}
+      DSX_RMS_IMAGE_REPOSITORY: ${{ vars.DSX_RMS_IMAGE_REPOSITORY }}
+      DSX_RMS_IMAGE_TAG: ${{ vars.DSX_RMS_IMAGE_TAG }}
+      DSX_KUBECONFIG_PATH: ${{ vars.DSX_KUBECONFIG_PATH }}
 
     steps:
       - name: Check out the repository
@@ -187,7 +205,7 @@ jobs:
       # still needs the path. The runner context is unavailable in job-level env,
       # which is why this is not simply an entry above.
       - name: Resolve the workspace directory
-        run: echo "DSX_WORKSPACE_DIR=${RUNNER_TEMP}/dante-dsx-nico" >>"${GITHUB_ENV}"
+        run: echo "DSX_WORKSPACE_DIR=${RUNNER_TEMP}/dante-dsx-nico-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >>"${GITHUB_ENV}"
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -210,6 +228,16 @@ jobs:
           printf 'exec mode:   %s\n' "${DSX_EXEC_MODE}"
           printf 'target host: %s\n' "${DSX_TARGET_HOST}"
           printf 'revision:    %s\n' "${DSX_REVISION}"
+
+          if [[ "${DSX_WORKFLOW}" == *-rms-stratumsim ]]; then
+            printf 'scope:       Full MicroK8s, NICo, RMS and StratumSIM lifecycle\n'
+            if [[ "${DSX_WORKFLOW}" != "destroy-nico-rms-stratumsim" ]]; then
+              if [[ -z "${DSX_RMS_REPOSITORY}" || ! "${DSX_RMS_REVISION}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+                echo "::error::Set DSX_RMS_REPOSITORY (owner/repo) and DSX_RMS_REVISION (full commit SHA)." >&2
+                exit 1
+              fi
+            fi
+          fi
 
           if [[ "${DSX_EXEC_MODE}" == "standard" ]]; then
             printf '\nThis run mutates %s for real.\n' "${DSX_TARGET_HOST}"
@@ -242,6 +270,11 @@ jobs:
         if: ${{ inputs.self_target }}
         run: |
           set -euo pipefail
+
+          if [[ "${DSX_EXEC_MODE}" == "dry-run" ]]; then
+            echo "SSH_PASSWORD=dante-dry-run" >>"${GITHUB_ENV}"
+            exit 0
+          fi
 
           if ! command -v sshd >/dev/null && ! test -x /usr/sbin/sshd; then
             sudo apt-get update
@@ -291,7 +324,7 @@ jobs:
       # minor of the MicroK8s channel the workspace pins, and helm 4 is not what
       # the NICo charts were written against.
       - name: Install the NICo build-host toolchain
-        if: ${{ inputs.self_target }}
+        if: ${{ inputs.self_target && inputs.exec_mode == 'standard' }}
         env:
           HELM_VERSION: "3.21.4"
           HELMFILE_VERSION: "1.7.4"
@@ -327,6 +360,29 @@ jobs:
           kubectl version --client=true 2>&1 | head -2
           jq --version
 
+      # A fresh lab needs its chart too. Fetch the reviewed RMS revision on the
+      # runner; the Go task stages the package on the target after NICo's lab
+      # directory and cluster have been created. No RMS checkout is assumed there.
+      - name: Check out the pinned RMS chart source
+        if: ${{ contains(inputs.workflow, 'nico-rms-stratumsim') && inputs.workflow != 'destroy-nico-rms-stratumsim' }}
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.DSX_RMS_REPOSITORY }}
+          ref: ${{ vars.DSX_RMS_REVISION }}
+          token: ${{ secrets.DSX_RMS_SOURCE_TOKEN || github.token }}
+          path: .ci-rms-source
+          persist-credentials: false
+
+      - name: Package the RMS chart for the new lab
+        if: ${{ contains(inputs.workflow, 'nico-rms-stratumsim') && inputs.workflow != 'destroy-nico-rms-stratumsim' }}
+        run: |
+          set -euo pipefail
+          test -f .ci-rms-source/helm/Chart.yaml
+          archive="${RUNNER_TEMP}/dante-rms-chart-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tgz"
+          COPYFILE_DISABLE=1 tar -czf "${archive}" -C .ci-rms-source helm
+          chmod 600 "${archive}"
+          echo "DSX_RMS_CHART_ARCHIVE=${archive}" >>"${GITHUB_ENV}"
+
       # An empty --git-sha is passed through rather than omitted: the script
       # treats it as "resolve the revision", so the flag needs no conditional
       # here.
@@ -352,17 +408,17 @@ jobs:
 
           ci/run-dsx-nico.sh "${args[@]}"
 
-      # Reuses the workspace the step above generated, so the teardown targets
-      # the same resolved infra-controller commit that was deployed. Every
-      # destroy-nico-* task is run_when: always, so this still makes progress
-      # after a deploy that failed partway through.
+      # Reuses the complete deployment configuration. The full profile first
+      # stops NICo callers, then removes RMS/simulator, then cluster prerequisites.
+      # Any failed destructive step stops the remaining teardown; a failed RMS
+      # uninstall must never be followed by a MicroK8s reset.
       #
-      # The conclusion check keeps this from firing when the failure happened
+      # The outcome check keeps this from firing when the failure happened
       # before the deploy ever started, such as a missing secret or a Go setup
       # failure. There is nothing standing on the target in that case, and
       # tearing down anyway would SSH to the Spark for no reason.
       - name: Tear down after failure
-        if: ${{ (failure() || cancelled()) && inputs.destroy_on_failure && inputs.workflow != 'destroy-nico-microk8s' && steps.run.conclusion != 'skipped' }}
+        if: ${{ (failure() || cancelled()) && inputs.destroy_on_failure && inputs.workflow != 'destroy-nico-microk8s' && inputs.workflow != 'destroy-nico-rms-stratumsim' && (steps.run.outcome == 'failure' || steps.run.outcome == 'cancelled') }}
         run: |
           set -euo pipefail
 

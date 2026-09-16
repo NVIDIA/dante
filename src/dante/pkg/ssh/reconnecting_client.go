@@ -254,6 +254,17 @@ func reconnectDelay(attempt int, conf reconnectingClientConfig) time.Duration {
 	return delay
 }
 
+// InvalidateTransport interrupts operations on the current SSH connection while
+// allowing a reconnecting client to open a replacement. Unlike Close, it does
+// not end the logical client's lifetime. It may interrupt other active channels
+// on this transport, so use a task-owned client for cancellable operations.
+func InvalidateTransport(client Client) {
+	if client == nil {
+		return
+	}
+	invalidateTransport(client)
+}
+
 func invalidateTransport(client Client) {
 	if reconnecting, ok := client.(*reconnectingClient); ok {
 		reconnecting.invalidate()

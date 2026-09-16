@@ -345,6 +345,12 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Validate the RMS and StratumSIM runner profile
+        run: |
+          set -euo pipefail
+          (cd src/dante && go test ./scripts/prepare_rms_stratumsim)
+          ci/check-rms-stratumsim-workspace.sh
+
       - name: Confirm the generated workspace left no tracked changes
         run: |
           set -euo pipefail
