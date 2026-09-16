@@ -12,6 +12,10 @@ the NICo build and deployment tasks. Existing checkouts must be clean and must
 have the configured repository as their `origin`. The task checks out a
 detached revision and reports the resolved commit.
 
+The untracked `target-arm64-local/` directory is retained as DPF build output.
+This allows a full deployment to run again after building the ARM64 services.
+Tracked changes and other untracked files still prevent checkout.
+
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |

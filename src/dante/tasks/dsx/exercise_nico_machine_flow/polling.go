@@ -15,23 +15,53 @@ import (
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/exercise_nico_machine_flow/types"
 )
 
+// Session initialization can race an endpoint forward restarting after a
+// rollout. OpenMachineFlow only authenticates and reads current identities;
+// machine mutations begin after this bounded polling has succeeded.
+func (t Task) pollMachineFlowSession(ctx context.Context, interval time.Duration, result *types.Result, open func(context.Context) (machineFlowSession, []nico.LifecycleOperationResult, error)) (machineFlowSession, error) {
+	for {
+		session, operations, err := open(ctx)
+		if err == nil {
+			appendOperations(result, operations...)
+			recordTransition(result, "session", "nico-rest", "Initialized", "Authenticated machine-flow session ready")
+			return session, nil
+		}
+		if !nico.IsRetryableMachineFlowReadError(err) {
+			appendOperations(result, operations...)
+			return nil, err
+		}
+		if recordTransition(result, "session", "nico-rest", "WaitingForEndpoint", err.Error()) {
+			appendOperations(result, operations...)
+		}
+		if waitErr := waitForPoll(ctx, interval); waitErr != nil {
+			return nil, pollingTimeout("NICo machine-flow session initialization", result.Transitions, waitErr)
+		}
+	}
+}
+
 func (t Task) pollSite(ctx context.Context, interval time.Duration, result *types.Result, api machineFlowSession, name string) (nico.MachineFlowSite, error) {
 	for {
 		site, operation, err := api.FindSite(ctx, name)
-		if err == nil {
+		if err == nil && site.Status == "Registered" {
 			appendOperations(result, operation)
-			recordTransition(result, "site", site.ID, "Resolved", site.Name)
+			recordTransition(result, "site", site.ID, "Registered", site.Name)
 			return site, nil
 		}
-		if !nico.IsRetryableMachineFlowReadError(err) {
+		if err != nil && !nico.IsRetryableMachineFlowReadError(err) {
 			appendOperations(result, operation)
 			return nico.MachineFlowSite{}, err
 		}
-		if recordTransition(result, "site", name, "WaitingForVisibility", err.Error()) {
-			appendOperations(result, operation)
+		if err == nil {
+			if recordTransition(result, "site", site.ID, "WaitingForRegistration", fmt.Sprintf("Site status is %q; waiting for Registered before Expected Machine enrollment", site.Status)) {
+				appendOperations(result, operation)
+			}
+		} else {
+			if recordTransition(result, "site", name, "WaitingForVisibility", err.Error()) {
+				appendOperations(result, operation)
+			}
 		}
 		if waitErr := waitForPoll(ctx, interval); waitErr != nil {
-			return nico.MachineFlowSite{}, pollingTimeout("NICo Site "+name+" visibility", result.Transitions, waitErr)
+			return nico.MachineFlowSite{}, pollingTimeout("NICo Site "+name+" registration", result.Transitions, waitErr)
 		}
 	}
 }
@@ -154,9 +184,19 @@ func (t Task) pollExpectedMachineCoreLinks(ctx context.Context, interval time.Du
 		pending[expected.ID] = true
 	}
 	for {
+		if err := ctx.Err(); err != nil {
+			return pollingTimeout("NICo Core Expected Machine linkage", result.Transitions, err)
+		}
 		links, err := observe(ctx)
 		if err != nil {
-			return fmt.Errorf("observe NICo Core Expected Machine links: %w", err)
+			if !nico.IsRetryableForgeReadError(err) {
+				return fmt.Errorf("observe NICo Core Expected Machine links: %w", err)
+			}
+			recordTransition(result, "core", "nico-api", "ObservationRetry", err.Error())
+			if waitErr := waitForPoll(ctx, interval); waitErr != nil {
+				return pollingTimeout("NICo Core Expected Machine linkage", result.Transitions, waitErr)
+			}
+			continue
 		}
 		byExpectedID := make(map[string]nico.LinkedExpectedMachine, len(links))
 		for _, link := range links {

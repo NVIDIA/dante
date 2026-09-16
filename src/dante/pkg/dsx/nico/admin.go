@@ -19,6 +19,7 @@ import (
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	reflectionv1alpha "google.golang.org/grpc/reflection/grpc_reflection_v1alpha"
 	"google.golang.org/grpc/status"
@@ -240,6 +241,13 @@ func (c Client) SetSiteExplorerMachineCreation(ctx context.Context, certificate 
 		}
 		return nil
 	})
+}
+
+// IsRetryableForgeReadError identifies transient transport failures for
+// task-owned, bounded polling of read-only Forge RPCs. It must not be used to
+// replay mutations, whose outcome may be unknown after a transport failure.
+func IsRetryableForgeReadError(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded || status.Code(err) == codes.Unavailable
 }
 
 // GetExpectedMachineLinks performs one read-only observation of NICo Core's

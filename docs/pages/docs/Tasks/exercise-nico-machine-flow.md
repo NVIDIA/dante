@@ -7,15 +7,16 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
-`exercise-nico-machine-flow` fully onboards only the managed-host groups that
-`deploy-nico-vms` did not directly inject. For `machines: M` and
+With DPF disabled, `exercise-nico-machine-flow` fully onboards only the
+managed-host groups that `deploy-nico-vms` did not directly inject. For `machines: M` and
 `force_inject: N`, this task owns groups `N+1..M` and proves a safe asynchronous
 Machine lifecycle. The task:
 
 1. Issues a short-lived client certificate, reconciles the selected DPU BMC
    per-MAC credentials through Forge's API, and immediately revokes the
    certificate.
-2. Polls until exactly one configured NICo Site is visible.
+2. Polls until exactly one configured NICo Site is visible and its status is
+   `Registered`, as required by the Expected Machine create API.
 3. Creates, reuses, or updates `M-N` exact Expected Machines using the VM
    topology's BMC MAC addresses, chassis serials, and fallback DPU serials.
 4. Issues another short-lived client certificate and enables Site Explorer
@@ -32,8 +33,8 @@ Machine lifecycle. The task:
    live site root installed from PXE, and the agent to have delivered its DHCP
    and host configuration.
 7. Polls the REST Expected Machines for their final `machineId` associations
-   after DPU enrollment. When that field has not converged, the task follows
-   the vmctl flow by listing REST Machines and requiring exactly one record
+   after DPU enrollment. When that field has not converged, the task lists
+   REST Machines and requires exactly one record
    from the same Site whose chassis/DMI serial or BMC MAC matches the Expected
    Machine. The pre-PXE predicted Core ID remains evidence and is never treated
    as a REST Machine ID. It then polls the confirmed host Machines to `Ready`.
@@ -57,21 +58,47 @@ validation mutations. It is the
 fast registration half of an isolated
 `exercise-nico-machine-flow`/`deregister-nico-machines` reliability loop.
 
-Set `dpf_enabled: true` with `register_only: true` to enroll Expected Machines
-with NICo REST's `isDpfEnabled: true`. The default sends `false` explicitly.
-Reuse requires the existing record's DPF mode to match; a mismatch fails
-without updating or recreating that record. DPF currently requires
-`register_only` because the full flow still owns PXE DPU provisioning.
-Configure Core for DPF separately (for generated lab values, use
-`prepare-nico-lab-config.dpf_enabled: true`) and install the DPF stack before
-starting enrollment.
+Set `dpf.enabled: true` to register Expected Machines with NICo REST's
+`isDpfEnabled: true`. After step 5, the task waits for NICo/DPF to provision
+the three modeled DPUs and verifies their readiness. This replaces steps
+6–9: it does not rearm DPUs for NICo PXE or submit host power and validation
+actions. `register_only: true` still stops after step 5 without waiting for DPF.
+The default non-DPF path sends `isDpfEnabled: false` explicitly.
 
-All waiting is inside this task. Package clients perform single observations
-or mutations and do not sleep. The task requires one outer execution and one
-outer retry (`max_retries: 1`, `min_successes: 1`, and `num_executions` no
-greater than `1`) so an accepted mutation cannot be submitted again by the
-workflow engine. Transient GET failures are retried only by the bounded polling
+Run DPF-mode `deploy-nico-vms` first. It owns lab configuration, including
+Multus/Flannel setup and the BFB readiness gate. Machine flow checks controller
+results without patching DPF services or DPU-agent DaemonSets. Native NVUE
+configuration and node-local HBN routing must already be correct. Configure
+Core through `prepare-nico-lab-config.dpf.enabled: true` and install the DPF
+stack before VM deployment.
+
+Readiness checks require the SR-IOV and service-chain DaemonSets to expose the
+modeled sysfs mount and complete their rollouts. If the DPU-agent DaemonSet
+appears before its native HBN Service, observation waits for that exact Service
+for up to 300 one-second intervals before checking agent networking. Other API
+errors and invalid node-local routing fail immediately.
+
+NICo API polling is owned by this task; its API clients perform single
+observations or mutations. The task runs DPF's bounded readiness waits and
+verification scripts through the existing SSH client. The task requires one
+attempt by the workflow engine (`max_retries: 1`, `min_successes: 1`, and
+`num_executions` no greater than `1`) so the engine cannot repeat an accepted
+mutation. Transient GET failures are retried only by the bounded polling
 loops; POST and PATCH failures are terminal.
+
+Core Expected Machine link reads also retry gRPC `Unavailable` and
+`DeadlineExceeded` failures within `discovery_timeout_seconds`, recording
+`ObservationRetry` transitions. Cancellation, authorization errors, and identity
+mismatches stop the task. These retries never repeat Expected Machine enrollment
+or the Site Explorer configuration mutation.
+
+Session initialization uses the same `poll_interval_seconds` and
+`discovery_timeout_seconds` bounds for transient GET failures, including a
+REST port-forward restarting after a rollout. Authentication and contract
+failures remain terminal. Machine mutations start only after initialization
+succeeds and the Site reaches `Registered`. A rollout can leave the Site record
+visible while its agent reconnects; the task polls Site reads within
+`discovery_timeout_seconds` instead of submitting enrollment during that gap.
 
 The task validates every REST route against the OpenAPI document from the NICo
 checkout used for deployment. API credentials and bearer tokens are never
@@ -103,9 +130,9 @@ the standalone deregistration task can set
 | `dpu_agent_image` | string | Embedded VM default | No | DPU agent image used while recreating blank DPU guests. |
 | `dhcp_server_image` | string | Embedded VM default | No | DHCP server image used while recreating blank DPU guests. |
 | `register_only` | boolean | `false` | No | Stop after direct Core Expected Machine linkage without DPU rearming, REST association, power, or validation. |
-| `dpf_enabled` | boolean | `false` | No | Enroll Expected Machines with DPF provisioning enabled; requires `register_only: true`. |
+| `dpf.enabled` | boolean | `false` | No | Register DPF Expected Machines, wait for controller provisioning, and verify DPU readiness; `register_only: true` stops after registration. |
 | `poll_interval_seconds` | integer | `5` | No | Delay between task-owned observations. |
-| `discovery_timeout_seconds` | integer | `900` | No | Site visibility, direct Core linkage, REST Expected Machine association, and initial Machine readiness deadline. |
+| `discovery_timeout_seconds` | integer | `900` | No | Session initialization, Site registration, direct Core linkage, REST Expected Machine association, and initial Machine readiness deadline. |
 | `dpu_enrollment_timeout_seconds` | integer | `1200` | No | DPU PXE enrollment deadline. |
 | `power_timeout_seconds` | integer | `300` | No | Host reboot and post-power NICo readiness deadline. |
 | `power_machine_number` | integer | `0` | No | Lifecycle-group host number to power. Zero selects the first group not directly injected. |
@@ -138,8 +165,21 @@ become visible to this task.
 
 ## Output
 
-The result is secret-free. It records the Site, Expected Machine ownership and
+For DPF, the result includes `dpf.ready_dpus` and `dpf.verified` after checking
+OperationalReady DPUs, healthy tenant nodes, stable OVS rollout, service images,
+and VM/network readiness. A failed check fails machine flow and leaves the target
+for inspection.
+Registration-only runs omit this DPF verification result. Dry-run records the
+SSH commands and the planned result without observing remote readiness.
+
+Results are secret-free and include evidence only for the stages performed.
+They record the Site, Expected Machine ownership and
 `reconciliation_action` (`created`, `unchanged`, `patched`, or
-`conflict-recovered`), Core Machine candidate IDs, confirmed associations, DPU
-machine IDs, ordered polling transitions, every API/VM assertion, concrete
-before/after host boot IDs, and the asynchronous validation terminal state.
+`conflict-recovered`), Core Machine candidate IDs, ordered polling transitions,
+and API/VM assertions. Full non-DPF runs additionally record confirmed REST
+associations, DPU machine IDs, before/after host boot IDs, and the terminal
+state of on-demand validation when enabled.
+
+DPF settings must use this task’s `dpf` mapping. This replaces the flat
+`dpf_*` options; update existing configurations to the nested format.
+Omitting `dpf` keeps DPF disabled.

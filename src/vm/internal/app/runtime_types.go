@@ -68,6 +68,7 @@ type Runtime struct {
 	VMDConfig  vmdconfig.VMDConfig
 	Machines   MachineService
 	Images     ImageService
+	System     SystemService
 	Networks   NetworkService
 	Volumes    VolumeService
 	Pairing    PairingService
@@ -112,6 +113,9 @@ type ObserveMachineHealth func(context.Context, context.Context, domain.Machine,
 type HealthFactory func(*state.Store, EmitEvent) ObserveMachineHealth
 
 type ShellFactory func(*state.Store) PrepareResolvedMachineShell
+type CopyFactory func(*state.Store, Scope) CopyResolvedMachineFiles
+
+type ImageBuilderFactory func(Scope) vmimage.Builder
 
 type DiscoverPairEndpoints func(int) ([]pairing.EndpointCandidate, error)
 
@@ -133,6 +137,7 @@ type RuntimeDependencies struct {
 	Readiness          ReadinessFactory
 	Health             HealthFactory
 	Shell              ShellFactory
+	Copy               CopyFactory
 	ImageBuilder       vmimage.Builder
 	PairEndpoints      DiscoverPairEndpoints
 	PairEndpointCheck  pairing.EndpointAvailabilityChecker
@@ -140,6 +145,9 @@ type RuntimeDependencies struct {
 	Daemon             DaemonServiceFactory
 	DialVsock          DialVsock
 	HostArchitecture   string
+	// ImageBuilderFactory binds build output to one request. When configured,
+	// it takes precedence over the shared ImageBuilder dependency.
+	ImageBuilderFactory ImageBuilderFactory
 	// AllowReadinessWithoutProbe records that the injected readiness adapter
 	// can wait without a declarative guest probe.
 	AllowReadinessWithoutProbe bool

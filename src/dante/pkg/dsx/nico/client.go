@@ -95,6 +95,9 @@ func (c Client) Configure(req ConfigureRequest) (ConfigureResult, error) {
 // External Secrets ordering. DANTE's exec wrapper makes this operation a
 // recorded no-op in dry-run mode.
 func (c Client) DeployPrerequisites(req PrerequisitesRequest) (PhaseResult, error) {
+	if err := normalizePrerequisiteDownloads(&req); err != nil {
+		return PhaseResult{}, err
+	}
 	if c.remote {
 		root := strings.TrimSpace(req.SourcePath)
 		if root == "" {
@@ -103,9 +106,7 @@ func (c Client) DeployPrerequisites(req PrerequisitesRequest) (PhaseResult, erro
 		installer := filepath.ToSlash(filepath.Join(root, "helm-prereqs", "setup.sh"))
 		args := []string{installer, "-y", "--skip-core", "--skip-rest"}
 		args = append(args, req.ExtraArgs...)
-		script := fmt.Sprintf("[ -f %s ] || { echo %s >&2; exit 1; }\ncd %s\nbash %s\n",
-			shellQuote(installer), shellQuote("NICo prerequisites installer not found: "+installer),
-			shellQuote(filepath.ToSlash(filepath.Dir(installer))), shellJoin(args))
+		script := prerequisiteInstallerScript(installer, args, req)
 		if err := c.runBashWithEnv("", script, req.Environment); err != nil {
 			return PhaseResult{}, fmt.Errorf("deploy NICo prerequisites on remote host: %w", err)
 		}
@@ -122,7 +123,7 @@ func (c Client) DeployPrerequisites(req PrerequisitesRequest) (PhaseResult, erro
 
 	args := []string{script, "-y", "--skip-core", "--skip-rest"}
 	args = append(args, req.ExtraArgs...)
-	cmd := dante_exec.Command("bash", args...)
+	cmd := dante_exec.Command("bash", "-c", prerequisiteInstallerScript(script, args, req))
 	cmd.Dir = filepath.Dir(script)
 	cmd.Env = filteredEnvironment(true)
 	if c.kubeconfigPath != "" {

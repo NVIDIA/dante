@@ -56,6 +56,7 @@ type MachineService struct {
 	Logs               OpenMachineLogs
 	Console            OpenMachineConsole
 	Shell              OpenMachineShell
+	CopyFiles          CopyMachineFiles
 	AttachNetwork      AttachMachineNetwork
 	CheckDetachNetwork CheckMachineNetworkDetach
 	DetachNetwork      DetachMachineNetwork
@@ -115,6 +116,7 @@ type MachineServiceConfig struct {
 	OpenConsole               OpenResolvedMachineConsole
 	ConnectConsole            ConnectResolvedMachineConsole
 	PrepareShell              PrepareResolvedMachineShell
+	CopyFilesResolved         CopyResolvedMachineFiles
 	AttachNetworkResolved     AttachResolvedMachineNetwork
 	DetachNetworkResolved     DetachResolvedMachineNetwork
 	DetachRequiresRestart     MachineNetworkDetachRequiresRestart
@@ -141,9 +143,10 @@ func NewMachineService(config MachineServiceConfig) MachineService {
 		Kill: service.kill, Freeze: service.freeze, Unfreeze: service.unfreeze,
 		Destroy: service.destroy, Publish: service.publish, Unpublish: service.unpublish,
 		ListPublications: service.listPublications, Health: service.health,
-		Logs: service.logs, Console: service.console, Shell: service.shell,
+		Logs: service.logs, Console: service.console, Shell: service.shell, CopyFiles: service.copyFiles,
 		AttachNetwork: service.attachNetwork, CheckDetachNetwork: service.checkDetachNetwork,
-		DetachNetwork: service.detachNetwork, DetachConfigDrive: service.detachConfigDrive,
+		DetachNetwork:     service.detachNetwork,
+		DetachConfigDrive: service.detachConfigDrive,
 	}
 }
 
@@ -349,7 +352,10 @@ func machineFromResolvedSpec(spec machinespec.ResolvedMachineSpec, createdAt tim
 		NICs: append([]domain.MachineNIC(nil), spec.NICs...), AllowEgress: spec.AllowEgress,
 		Publications: append([]domain.PortPublication(nil), spec.Publications...),
 		Env:          maps.Clone(spec.Environment), BootOnceNetwork: spec.BootOnceNetwork,
-		VsockCID: spec.VsockCID, SSHUser: spec.SSHUser,
+		// Seed the image's first-boot preference once, when registering a new
+		// machine. The immutable image intent must not re-arm subsequent starts.
+		PendingBootOnceNetwork: spec.BootOnceNetwork,
+		VsockCID:               spec.VsockCID, SSHUser: spec.SSHUser,
 		ImageProbes: spec.ImageProbes, ProbeOverride: spec.ProbeOverride, Probes: spec.Probes,
 		State: domain.MachineStopped, CreatedAt: createdAt,
 	}

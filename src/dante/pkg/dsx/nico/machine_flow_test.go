@@ -14,6 +14,13 @@ import (
 	"gotest.tools/v3/assert"
 )
 
+func TestDryRunSiteIsRegistered(t *testing.T) {
+	site, operation, err := (&MachineFlowSession{dryRun: true}).FindSite(context.Background(), "nico-local-dns-lab")
+	assert.NilError(t, err)
+	assert.Equal(t, site.Status, "Registered")
+	assert.Assert(t, operation.Passed)
+}
+
 func TestExpectedMachineDPFMode(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		for _, existingMode := range []string{"new", "new-mismatched", "matching", "different"} {
@@ -100,7 +107,7 @@ func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
 		case http.MethodGet + " " + root + "/infrastructure-provider/current":
 			writeLifecycleJSON(t, w, http.StatusOK, map[string]any{"id": "provider-1"})
 		case http.MethodGet + " " + root + "/site":
-			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "site-1", "name": "nico-local-dns-lab"}})
+			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "site-1", "name": "nico-local-dns-lab", "status": "Pending"}})
 		case http.MethodGet + " " + root + "/expected-machine":
 			assert.Equal(t, r.URL.Query().Get("siteId"), "site-1")
 			if seen[r.Method+" "+r.URL.Path] == 1 {
@@ -155,6 +162,7 @@ func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
 	assert.Equal(t, len(operations), 4)
 	site, _, err := session.FindSite(context.Background(), "nico-local-dns-lab")
 	assert.NilError(t, err)
+	assert.Equal(t, site.Status, "Pending")
 	spec := expectedMachineTestSpec(site.ID)
 	expected, created, _, err := session.EnsureExpectedMachine(context.Background(), spec)
 	assert.NilError(t, err)
