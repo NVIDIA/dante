@@ -58,7 +58,7 @@ func scanMachine(row scanner) (domain.Machine, error) {
 		&machine.Firmware, &machine.CPUs, &machine.MemoryMiB,
 		&allowEgress, &bootOnce, &pendingBootOnce, &machine.VsockCID,
 		&machine.SSHUser, &state, &createdAt, &machine.Stack,
-		&machine.ConfigDrivePath, &machine.MaxNICSlots,
+		&machine.ConfigDrivePath, &machine.MaxNICSlots, &machine.DiskModel,
 	)
 	if err != nil {
 		return machine, stateDecodeError(fmt.Errorf("decode machine row: %w", err))
