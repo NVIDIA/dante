@@ -80,6 +80,7 @@ import (
 	install_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/install_nico_vm_prereqs"
 	nico_add_machine_a_tron_instance "github.com/nvidia/dante/src/dante/tasks/dsx/nico_add_machine_a_tron_instance"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
+	prepare_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_dpf"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config"
 	uninstall_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/uninstall_nico_vm_prereqs"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico"
@@ -263,7 +264,7 @@ var (
 		"destroy-nico-rest": destroy_nico_rest.InitTask,
 		// destroy_nico_site_agent.InitTask located at tasks/dsx/destroy_nico_site_agent/lib.go:24:1,
 		"destroy-nico-site-agent": destroy_nico_site_agent.InitTask,
-		// destroy_nico_vms.InitTask located at tasks/dsx/destroy_nico_vms/lib.go:24:1,
+		// destroy_nico_vms.InitTask located at tasks/dsx/destroy_nico_vms/lib.go:26:1,
 		"destroy-nico-vms": destroy_nico_vms.InitTask,
 		// diagnose_nico.InitTask located at tasks/dsx/diagnose_nico/lib.go:24:1,
 		"diagnose-nico": diagnose_nico.InitTask,
@@ -277,6 +278,8 @@ var (
 		"nico-add-machine-a-tron-instance": nico_add_machine_a_tron_instance.InitTask,
 		// populate_mock_aifactory_data.InitTask located at tasks/dsx/populate_mock_aifactory_data/lib.go:26:1,
 		"populate-mock-aifactory-data": populate_mock_aifactory_data.InitTask,
+		// prepare_nico_dpf.InitTask located at tasks/dsx/prepare_nico_dpf/lib.go:20:1,
+		"prepare-nico-dpf": prepare_nico_dpf.InitTask,
 		// prepare_nico_lab_config.InitTask located at tasks/dsx/prepare_nico_lab_config/lib.go:24:1,
 		"prepare-nico-lab-config": prepare_nico_lab_config.InitTask,
 		// uninstall_nico_vm_prereqs.InitTask located at tasks/dsx/uninstall_nico_vm_prereqs/lib.go:24:1,

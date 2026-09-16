@@ -147,6 +147,9 @@ func streamConsole(ctx context.Context, console io.ReadCloser, output io.Writer,
 	}()
 	buffer := make([]byte, 32*1024)
 	for {
+		if ctx.Err() != nil {
+			return nil
+		}
 		count, readErr := console.Read(buffer)
 		if count > 0 {
 			written, writeErr := output.Write(buffer[:count])
@@ -365,21 +368,6 @@ func (c *CLI) create(ctx context.Context, args []string, options createOptions) 
 
 func (c *CLI) machineApplicationService() app.MachineService {
 	return c.application.Machines
-}
-
-func (c *CLI) machineDetachConfigDrive(ctx context.Context, args []string) int {
-	if len(args) != 1 {
-		return c.usageFail(requiredInput("machine", "vm machine detach-config-drive", "vm machine detach-config-drive <machine>"))
-	}
-	service := c.machineApplicationService()
-	if service.DetachConfigDrive == nil {
-		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "machine config-drive detach capability is unavailable"})
-	}
-	_, err := service.DetachConfigDrive(ctx, app.MachineTargetRequest{Target: args[0]})
-	if err != nil {
-		return c.fail(err)
-	}
-	return 0
 }
 
 func machineNetworkValues(values []string) []app.MachineNetworkValue {

@@ -1,0 +1,154 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package nico
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
+	"gotest.tools/v3/assert"
+)
+
+func TestPrerequisiteChartDownloadRetryBoundary(t *testing.T) {
+	archiveError := "Error: failed to fetch https://charts.example.test/node-feature-discovery-chart-0.18.3.tgz : "
+	for _, test := range []struct {
+		name, message                   string
+		failures, attempts, exit, calls int
+		wantSuccess                     bool
+	}{
+		{"immediate success", "", 0, 3, 1, 1, true},
+		{"504 recovery", archiveError + "504 Gateway Timeout", 2, 3, 1, 3, true},
+		{"502 recovery", archiveError + "502 Bad Gateway", 1, 3, 1, 2, true},
+		{"503 recovery", archiveError + "503 Service Unavailable", 1, 3, 1, 2, true},
+		{"500 recovery", archiveError + "500 Internal Server Error", 1, 3, 1, 2, true},
+		{"429 recovery", archiveError + "429 Too Many Requests", 1, 3, 1, 2, true},
+		{"retry exhaustion", archiveError + "504 Gateway Timeout", 5, 3, 1, 3, false},
+		{"retries disabled", archiveError + "504 Gateway Timeout", 2, 1, 1, 1, false},
+		{"unauthorized", archiveError + "401 Unauthorized", 2, 3, 1, 1, false},
+		{"forbidden", archiveError + "403 Forbidden", 2, 3, 1, 1, false},
+		{"not found", archiveError + "404 Not Found", 2, 3, 1, 1, false},
+		{"TLS failure", "Error: Get https://charts.example.test/chart.tgz: x509: certificate signed by unknown authority", 2, 3, 1, 1, false},
+		{"readiness failure", "Error: UPGRADE FAILED: context deadline exceeded", 2, 3, 1, 1, false},
+		{"hook failure", "Error: INSTALLATION FAILED: failed post-install: 504 Gateway Timeout", 2, 3, 1, 1, false},
+		{"API failure", "Error: Kubernetes cluster unreachable: 504 Gateway Timeout", 2, 3, 1, 1, false},
+		{"nested download failure", "Error: UPGRADE FAILED: " + archiveError, 2, 3, 1, 1, false},
+		{"additional terminal error", archiveError + "504 Gateway Timeout\nError: UPGRADE FAILED: hook failed", 2, 3, 1, 1, false},
+		{"cancelled", archiveError + "504 Gateway Timeout", 2, 3, 130, 1, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			bin := filepath.Join(root, "bin with spaces")
+			tmp := filepath.Join(root, "tmp")
+			installer := filepath.Join(root, "helm-prereqs", "setup.sh")
+			for _, dir := range []string{bin, tmp, filepath.Dir(installer)} {
+				assert.NilError(t, os.MkdirAll(dir, 0o700))
+			}
+			writeScript := func(path, body string) {
+				t.Helper()
+				assert.NilError(t, os.WriteFile(path, []byte("#!/usr/bin/env bash\nset -euo pipefail\n"+body), 0o700))
+			}
+			writeScript(installer, `printf 'setup\n' >>"$NICO_TEST_RECORD/setup"
+[[ $1 == -y && $2 == --skip-core && $3 == --skip-rest && $4 == 'fixture argument' ]]
+helmfile sync -l name=previous-release
+helmfile sync -l name=node-feature-discovery
+printf 'done\n' >"$NICO_TEST_RECORD/done"
+`)
+			original, err := os.ReadFile(installer)
+			assert.NilError(t, err)
+			writeScript(filepath.Join(bin, "helmfile"), `release=${3#name=}
+exec "$HELMFILE_HELM_BINARY" upgrade --install "$release" "nfd/$release" --version 0.18.3 --values "$NICO_TEST_RECORD/values with spaces.yaml"
+`)
+			writeScript(filepath.Join(bin, "custom helm"), `[[ $1 == upgrade && $2 == --install && $4 == "nfd/$3" && $5 == --version && $6 == 0.18.3 && $7 == --values && $8 == "$NICO_TEST_RECORD/values with spaces.yaml" ]]
+[[ $KUBECONFIG == "$NICO_TEST_RECORD/kube config" ]]
+printf 'call\n' >>"$NICO_TEST_RECORD/$3"
+if [[ $3 == previous-release ]]; then exit 0; fi
+calls=$(wc -l <"$NICO_TEST_RECORD/$3")
+if ((calls <= NICO_TEST_FAILURES)); then
+  printf '%s\n' "$NICO_TEST_ERROR" >&2
+  exit "$NICO_TEST_EXIT"
+fi
+printf 'applied\n' >>"$NICO_TEST_RECORD/applied"
+`)
+			writeScript(filepath.Join(bin, "sleep"), `printf '%s\n' "$1" >>"$NICO_TEST_RECORD/delays"`)
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("TMPDIR", tmp)
+			result, err := NewClient(filepath.Join(root, "kube config")).DeployPrerequisites(PrerequisitesRequest{
+				SourcePath: root, ExtraArgs: []string{"fixture argument"},
+				ChartDownloadAttempts: test.attempts, ChartDownloadRetryDelay: 5 * time.Second,
+				Environment: map[string]string{
+					"HELMFILE_HELM_BINARY": filepath.Join(bin, "custom helm"),
+					"NICO_TEST_RECORD":     root, "NICO_TEST_ERROR": test.message,
+					"NICO_TEST_FAILURES": strconv.Itoa(test.failures), "NICO_TEST_EXIT": strconv.Itoa(test.exit),
+				},
+			})
+			if test.wantSuccess {
+				assert.NilError(t, err)
+				assert.Assert(t, result.Managed)
+			} else {
+				assert.Assert(t, err != nil)
+			}
+			readCount := func(name string) int {
+				data, readErr := os.ReadFile(filepath.Join(root, name))
+				if os.IsNotExist(readErr) {
+					return 0
+				}
+				assert.NilError(t, readErr)
+				return strings.Count(string(data), "\n")
+			}
+			assert.Equal(t, readCount("setup"), 1)
+			assert.Equal(t, readCount("previous-release"), 1)
+			assert.Equal(t, readCount("node-feature-discovery"), test.calls)
+			assert.Equal(t, readCount("delays"), test.calls-1)
+			if test.calls == 3 {
+				delays, readErr := os.ReadFile(filepath.Join(root, "delays"))
+				assert.NilError(t, readErr)
+				assert.Equal(t, string(delays), "5\n10\n")
+			}
+			if test.wantSuccess {
+				assert.Equal(t, readCount("applied"), 1)
+				assert.Equal(t, readCount("done"), 1)
+			} else {
+				assert.Equal(t, readCount("applied"), 0)
+				assert.Equal(t, readCount("done"), 0)
+			}
+			after, readErr := os.ReadFile(installer)
+			assert.NilError(t, readErr)
+			assert.Equal(t, string(after), string(original))
+			entries, readErr := os.ReadDir(tmp)
+			assert.NilError(t, readErr)
+			assert.Equal(t, len(entries), 0, "temporary Helm wrapper or stderr survived the operation")
+		})
+	}
+}
+
+func TestPrerequisiteDownloadsDryRunAndValidation(t *testing.T) {
+	previous := dante_exec.DefaultExecMode
+	dante_exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { dante_exec.DefaultExecMode = previous })
+	for _, request := range []PrerequisitesRequest{
+		{SourcePath: "/srv/nico", ChartDownloadAttempts: -1},
+		{SourcePath: "/srv/nico", ChartDownloadRetryDelay: -time.Second},
+	} {
+		_, err := NewRemoteClient(nil, "").DeployPrerequisites(request)
+		assert.ErrorContains(t, err, "must be positive")
+	}
+	request := PrerequisitesRequest{SourcePath: "/srv/nico"}
+	assert.NilError(t, normalizePrerequisiteDownloads(&request))
+	assert.Equal(t, request.ChartDownloadAttempts, 3)
+	assert.Equal(t, request.ChartDownloadRetryDelay, 5*time.Second)
+	result, err := NewRemoteClient(nil, "/srv/kubeconfig").DeployPrerequisites(request)
+	assert.NilError(t, err)
+	assert.Assert(t, result.Managed)
+	root := t.TempDir()
+	installer := filepath.Join(root, "helm-prereqs", "setup.sh")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(installer), 0o700))
+	assert.NilError(t, os.WriteFile(installer, []byte("exit 99\n"), 0o700))
+	_, err = NewClient("").DeployPrerequisites(PrerequisitesRequest{SourcePath: root})
+	assert.NilError(t, err)
+}

@@ -21,8 +21,8 @@ func TestConfigDefaults(t *testing.T) {
 	assert.Equal(t, config.TimeoutSeconds, 28800)
 	assert.Assert(t, config.RegistryInsecure != nil && *config.RegistryInsecure)
 	assert.Assert(t, config.IncludeMachineATron != nil && *config.IncludeMachineATron)
-	assert.Assert(t, config.DPFEnabled != nil && !*config.DPFEnabled)
-	assert.Equal(t, config.DPFChartVersion, "0.1.0")
+	assert.Assert(t, config.DPF.Enabled != nil && !*config.DPF.Enabled)
+	assert.Equal(t, config.DPF.ChartVersion, "0.1.0")
 }
 
 func TestBuildNicoImagesDryRunIncludesMachineATronByDefault(t *testing.T) {
@@ -67,7 +67,7 @@ func TestBuildNicoImagesDryRunIncludesDPFArtifacts(t *testing.T) {
 	enabled := true
 	config := task_types.Config{
 		SourcePath: "/srv/nico/infra-controller", Registry: "registry.example/nico", Tag: "test-dpf",
-		DPFEnabled: &enabled, DPFChartVersion: "0.2.0",
+		DPF: task_types.DPFConfig{Enabled: &enabled, ChartVersion: "0.2.0"},
 	}
 	assert.NilError(t, defaults.Set(&config))
 	results, err := (Task{conf: config}).Run(tasks.WorkflowResults{})

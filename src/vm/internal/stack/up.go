@@ -16,6 +16,7 @@ import (
 	"github.com/nvidia/dante/src/vm/internal/identifier"
 	"github.com/nvidia/dante/src/vm/internal/lifecycle"
 	"github.com/nvidia/dante/src/vm/internal/machinespec"
+	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
 )
 
 // Up validates the resolved stack inputs, creates missing networks and
@@ -209,6 +210,9 @@ func (s StackService) Up(ctx context.Context, config Config, targets UpTargets, 
 
 	result := Result{}
 	for _, localName := range SortedKeys(targets.volumes) {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
 		if !targets.volumeEnsure[localName] {
 			continue
 		}
@@ -222,6 +226,9 @@ func (s StackService) Up(ctx context.Context, config Config, targets UpTargets, 
 	}
 	createdNetworks := make([]domain.Network, 0, len(networks))
 	for _, network := range networks {
+		if err := ctx.Err(); err != nil {
+			return result, cleanupStackNetworkSetup(ctx, s.Runtime, createdNetworks, nil, config, err)
+		}
 		if !targets.networkNew[network.Name] {
 			continue
 		}
@@ -233,6 +240,9 @@ func (s StackService) Up(ctx context.Context, config Config, targets UpTargets, 
 	}
 	createdLinks := make([]domain.Network, 0, len(targets.links))
 	for _, networkName := range SortedKeys(targets.links) {
+		if err := ctx.Err(); err != nil {
+			return result, cleanupStackNetworkSetup(ctx, s.Runtime, createdNetworks, createdLinks, config, err)
+		}
 		target := targets.links[networkName]
 		link, err := s.Runtime.EnsureNetworkLink(ctx, target.Network, target.Interface, config.Name, config.Source)
 		if err != nil {
@@ -245,6 +255,9 @@ func (s StackService) Up(ctx context.Context, config Config, targets UpTargets, 
 	}
 
 	for _, name := range order {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
 		target := targets.machines[name]
 		resolved := request.Machines[name]
 		var machine domain.Machine
@@ -336,16 +349,21 @@ func (s StackService) Up(ctx context.Context, config Config, targets UpTargets, 
 	return result, nil
 }
 
-func sameVolumeAttachments(left, right []domain.VolumeAttachment) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for index := range left {
-		if left[index].VolumeID != right[index].VolumeID || left[index].ReadOnly != right[index].ReadOnly {
+// Compare only declarative data-volume intent. BMC-managed media belongs to
+// the power binding, not the stack manifest; reconciliation must leave those
+// attachments in place for the existing machine's next start.
+func sameVolumeAttachments(declared, attached []domain.VolumeAttachment) bool {
+	index := 0
+	for _, volume := range attached {
+		if volume.Type == domain.VolumeTypeMedia {
+			continue
+		}
+		if index >= len(declared) || declared[index].VolumeID != volume.VolumeID || declared[index].ReadOnly != volume.ReadOnly {
 			return false
 		}
+		index++
 	}
-	return true
+	return index == len(declared)
 }
 
 func savedAccelerator(machine domain.Machine) (acceleration.Policy, error) {
@@ -391,7 +409,9 @@ func cleanupStackNetworkSetup(ctx context.Context, runtime Runtime, createdNetwo
 }
 
 func cleanupNewStackMachine(ctx context.Context, runtime Runtime, target string, primary error) error {
-	if _, err := runtime.DestroyMachine(ctx, target); err != nil {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), vmdconfig.Default().CleanupTimeout)
+	defer cancel()
+	if _, err := runtime.DestroyMachine(cleanupCtx, target); err != nil {
 		return diagnostic.WithRelated(primary, fmt.Errorf("remove incomplete stack machine: %w", err))
 	}
 	return primary

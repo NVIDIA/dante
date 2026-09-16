@@ -13,6 +13,9 @@ with `apt`, installs Packer from HashiCorp's apt repository, and places the
 `vm` executable at `<working_directory>/bin/vm`. It never writes
 `/usr/local/bin/vm`.
 
+The task also installs Python YAML, ripgrep, OpenSSL, iptables, and Skopeo used by
+[prepare-nico-dpf](prepare-nico-dpf.md).
+
 By default the executable is the Linux artifact matching the SSH target host's
 architecture, built from DANTE's vendored `src/vm` source while constructing
 the DANTE container. DANTE detects the target architecture and streams the
@@ -131,7 +134,7 @@ an equivalent generated artifact directory.
 
 The apt-managed set includes x86 and ARM QEMU, qemu-img, qemu-user-static,
 iPXE, OVMF, AAVMF, the AArch64 cross compiler, networking tools, OpenSSH, ACL,
-AppArmor, WireGuard, xorriso, Go, Make, jq, and supporting host utilities.
+AppArmor, WireGuard, xorriso, Go, Make, jq, Skopeo, and supporting host utilities.
 Packer is installed from the HashiCorp apt repository. The foreign-architecture
 `qemu-user-static` registration is activated and validated before installation
 continues on every supported host.
