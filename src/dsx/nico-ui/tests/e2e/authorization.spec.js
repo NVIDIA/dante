@@ -15,13 +15,46 @@ const {
 } = require("./support/ui");
 
 test.describe("role and tenancy boundaries", () => {
+  test("Service Account fixture exposes canonical dual Provider and Tenant context", async ({ page, nicoApi }) => {
+    nicoApi.setSession({
+      role: "provider",
+      organization: "combined-org",
+      authorizationRoles: ["PROVIDER_ADMIN"],
+      serviceAccountMode: true
+    });
+
+    expect(nicoApi.state.serviceAccount).toEqual({
+      enabled: true,
+      infrastructureProviderId: "provider-a",
+      tenantId: "tenant-a"
+    });
+    expect(nicoApi.state.serviceAccount).not.toHaveProperty("roles");
+    expect(nicoApi.state.tenantAccounts.find((account) => account.tenantId === "tenant-a"))
+      .toMatchObject({ infrastructureProviderOrg: "combined-org", tenantOrg: "combined-org", status: "Ready" });
+
+    await page.goto("./");
+    await expect(page.getByLabel("Operator view")).toContainText("Provider admin");
+    await expect(page.getByLabel("Operator view")).toContainText("Tenant admin");
+  });
+
   test("provider viewers retain inventory access without mutation-looking controls", async ({ page, nicoApi }) => {
     nicoApi.developmentAuthEnabled = false;
-    nicoApi.setRole("provider");
-    nicoApi.state.serviceAccount.roles = ["PROVIDER_VIEWER"];
+    nicoApi.setSession({
+      role: "provider",
+      organization: "test-org",
+      authorizationRoles: ["PROVIDER_VIEWER"],
+      serviceAccountMode: false
+    });
     await page.goto("./");
     await expect(page.locator("html")).toHaveAttribute("data-nico-data-mode", "live");
     await expect(page.getByTestId("operator-role")).toContainText("Provider viewer");
+
+    await page.locator('.nav-item[data-view="onboarding"]').click();
+    await expect(workflowAction(page, "create-expected-machine")).toHaveCount(0);
+    await expect(workflowAction(page, "create-ip-block")).toHaveCount(0);
+    await expect(workflowAction(page, "create-operating-system")).toHaveCount(0);
+    await page.locator('.nav-item[data-view="configuration"]').click();
+    await expect(workflowAction(page, "create-operating-system")).toHaveCount(0);
 
     await navigateTo(page, "tenants");
     await expect(resource(page, "tenant", "account-a")).toBeVisible();
@@ -36,7 +69,24 @@ test.describe("role and tenancy boundaries", () => {
         () => client.createTenantAccount({ tenantOrg: "viewer-must-not-create" }),
         () => client.updateAllocation("allocation-a", { name: "viewer-must-not-update" }),
         () => client.deleteInstanceType("instance-type-a"),
-        () => client.createInstanceTypeMachineAssociations("instance-type-a", { machineIds: ["machine-free"] })
+        () => client.createInstanceTypeMachineAssociations("instance-type-a", { machineIds: ["machine-free"] }),
+        () => client.createExpectedMachine({
+          siteId: "site-a",
+          bmcMacAddress: "02:00:00:00:00:81",
+          chassisSerialNumber: "VIEWER-MUST-NOT-CREATE"
+        }),
+        () => client.createIPBlock({
+          name: "viewer-must-not-create",
+          siteId: "site-a",
+          routingType: "DatacenterOnly",
+          prefix: "10.81.0.0",
+          prefixLength: 16,
+          protocolVersion: "IPv4"
+        }),
+        () => client.createOperatingSystem({
+          name: "viewer-must-not-create",
+          ipxeScript: "#!ipxe"
+        })
       ];
       return Promise.all(probes.map(async (probe) => {
         try {
@@ -47,10 +97,13 @@ test.describe("role and tenancy boundaries", () => {
         }
       }));
     });
-    expect(mutationStatuses).toEqual([403, 403, 403, 403]);
+    expect(mutationStatuses).toEqual([403, 403, 403, 403, 403, 403, 403]);
     expect(nicoApi.state.tenantAccounts.some((account) => account.tenantOrg === "viewer-must-not-create")).toBe(false);
     expect(nicoApi.state.allocations.find((allocation) => allocation.id === "allocation-a")?.name).toBe("Alpha GPU reservation");
     expect(nicoApi.state.instanceTypes.some((instanceType) => instanceType.id === "instance-type-a")).toBe(true);
+    expect(nicoApi.state.expectedMachines.some((machine) => machine.chassisSerialNumber === "VIEWER-MUST-NOT-CREATE")).toBe(false);
+    expect(nicoApi.state.ipBlocks.some((block) => block.name === "viewer-must-not-create")).toBe(false);
+    expect(nicoApi.state.operatingSystems.some((os) => os.name === "viewer-must-not-create")).toBe(false);
 
     await page.locator('.nav-item[data-view="machines"]').click();
     await resource(page, "machine", "machine-a").click();
@@ -98,6 +151,128 @@ test.describe("role and tenancy boundaries", () => {
       }));
     });
     expect(providerInstanceStatuses).toEqual([403, 403, 403, 403, 403, 403]);
+  });
+
+  test("provider-only operators cannot register tenant raw iPXE operating systems", async ({ page, nicoApi }) => {
+    await openMockNICo(page, nicoApi, "provider");
+    await page.locator('.nav-item[data-view="onboarding"]').click();
+    await expect(workflowAction(page, "create-operating-system")).toHaveCount(0);
+    await page.locator('.nav-item[data-view="configuration"]').click();
+    await expect(workflowAction(page, "create-operating-system")).toHaveCount(0);
+
+    const status = await page.evaluate(async () => {
+      try {
+        await window.NICO_RUNTIME.nicoClient.createOperatingSystem({
+          name: "provider-must-not-create",
+          ipxeScript: "#!ipxe\ndhcp"
+        });
+        return 200;
+      } catch (error) {
+        return error.status || 0;
+      }
+    });
+
+    expect(status).toBe(403);
+    expect(nicoApi.state.operatingSystems.some((os) => os.name === "provider-must-not-create")).toBe(false);
+  });
+
+  test("Provider and dual-role Operating System reads exclude other tenants", async ({ page, nicoApi }) => {
+    nicoApi.state.operatingSystems.push(
+      { id: "os-own", name: "Tenant Alpha private OS", tenantId: "tenant-a", type: "iPXE", status: "Ready" },
+      { id: "os-secret", name: "Secret Tenant private OS", tenantId: "tenant-secret", type: "iPXE", status: "Ready" }
+    );
+    nicoApi.setSession({
+      role: "provider",
+      organization: "test-org",
+      authorizationRoles: ["PROVIDER_ADMIN"],
+      serviceAccountMode: false
+    });
+    await page.goto("./");
+    await expect(page.locator("html")).toHaveAttribute("data-nico-data-mode", "live");
+    let result = await page.evaluate(async () => {
+      const client = window.NICO_RUNTIME.nicoClient;
+      const items = await client.listOperatingSystems();
+      let secretStatus = 200;
+      try { await client.getOperatingSystem("os-secret"); } catch (error) { secretStatus = error.status || 0; }
+      return { ids: items.map((item) => item.id), secretStatus };
+    });
+    expect(result).toEqual({ ids: ["os-a"], secretStatus: 403 });
+
+    nicoApi.setSession({
+      role: "provider",
+      organization: "test-org",
+      authorizationRoles: ["PROVIDER_ADMIN", "TENANT_ADMIN"],
+      serviceAccountMode: false
+    });
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-nico-data-mode", "live");
+    result = await page.evaluate(async () => {
+      const client = window.NICO_RUNTIME.nicoClient;
+      const items = await client.listOperatingSystems();
+      let secretStatus = 200;
+      try { await client.getOperatingSystem("os-secret"); } catch (error) { secretStatus = error.status || 0; }
+      return { ids: items.map((item) => item.id).sort(), secretStatus };
+    });
+    expect(result).toEqual({ ids: ["os-a", "os-own"], secretStatus: 403 });
+
+    await page.getByLabel("Operator view").selectOption("tenant");
+    await page.locator('.nav-item[data-view="configuration"]').click();
+    await expect(page.getByText("Tenant Alpha private OS", { exact: true })).toBeVisible();
+    await expect(page.getByText("Secret Tenant private OS", { exact: true })).toHaveCount(0);
+  });
+
+  test("tenant onboarding denies provider IP Blocks and Expected Machines outside targeted site scope", async ({ page, nicoApi }) => {
+    nicoApi.state.sites.push({
+      id: "site-outside-tenant",
+      name: "Provider-only Site",
+      displayName: "Provider-only Site",
+      status: "Registered",
+      isOnline: true,
+      capabilities: {},
+      created: "2026-08-28T17:00:00Z",
+      updated: "2026-08-28T17:00:00Z"
+    });
+    await openMockNICo(page, nicoApi, "tenant");
+    await page.getByLabel("Inventory site scope").selectOption("site-disabled");
+    await page.locator('.nav-item[data-view="onboarding"]').click();
+    await expect(workflowAction(page, "create-expected-machine")).toHaveCount(0);
+    await expect(workflowAction(page, "create-ip-block")).toHaveCount(0);
+
+    const mutationStatuses = await page.evaluate(async () => {
+      const client = window.NICO_RUNTIME.nicoClient;
+      const probes = [
+        () => client.createExpectedMachine({
+          siteId: "site-disabled",
+          bmcMacAddress: "02:00:00:00:00:82",
+          chassisSerialNumber: "TARGETING-DISABLED"
+        }),
+        () => client.createExpectedMachine({
+          siteId: "site-outside-tenant",
+          bmcMacAddress: "02:00:00:00:00:83",
+          chassisSerialNumber: "CROSS-SITE-DENIED"
+        }),
+        () => client.createIPBlock({
+          name: "tenant-must-not-create",
+          siteId: "site-a",
+          routingType: "DatacenterOnly",
+          prefix: "10.83.0.0",
+          prefixLength: 16,
+          protocolVersion: "IPv4"
+        })
+      ];
+      return Promise.all(probes.map(async (probe) => {
+        try {
+          await probe();
+          return 200;
+        } catch (error) {
+          return error.status || 0;
+        }
+      }));
+    });
+
+    expect(mutationStatuses).toEqual([403, 403, 403]);
+    expect(nicoApi.state.expectedMachines.some((machine) => ["TARGETING-DISABLED", "CROSS-SITE-DENIED"].includes(machine.chassisSerialNumber))).toBe(false);
+    expect(nicoApi.state.ipBlocks.some((block) => block.name === "tenant-must-not-create")).toBe(false);
   });
 
   test("tenant operators see only their resources and API-authorized lifecycle actions", async ({ page, nicoApi }) => {
@@ -191,7 +366,7 @@ test.describe("role and tenancy boundaries", () => {
       displayName: "Default Targeted Site",
       status: "Registered",
       isOnline: true,
-      capabilities: { imageBasedOperatingSystem: true, targetedInstanceCreation: true },
+      capabilities: { imageBasedOperatingSystem: true },
       created: "2026-08-28T17:00:00Z",
       updated: "2026-08-28T17:00:00Z"
     });
@@ -371,7 +546,29 @@ test.describe("role and tenancy boundaries", () => {
   });
 
   test("cross-tenant detail endpoints return non-disclosing authorization failures", async ({ page, nicoApi }) => {
+    nicoApi.state.expectedMachines.push({
+      id: "expected-machine-restricted",
+      name: "RESTRICTED EXPECTED MACHINE",
+      siteId: "site-disabled",
+      bmcMacAddress: "02:00:00:00:00:91",
+      chassisSerialNumber: "RESTRICTED-CHASSIS",
+      machineId: null,
+      created: "2026-08-28T17:00:00Z",
+      updated: "2026-08-28T17:00:00Z"
+    });
+    nicoApi.state.operatingSystems.push({
+      id: "os-secret",
+      name: "SECRET TENANT OS",
+      tenantId: "tenant-secret",
+      type: "iPXE",
+      allowOverride: true,
+      isActive: true,
+      status: "Ready"
+    });
     await openMockNICo(page, nicoApi, "tenant");
+
+    await page.locator('.nav-item[data-view="configuration"]').click();
+    await expect(page.getByText("SECRET TENANT OS", { exact: true })).toHaveCount(0);
 
     const results = await page.evaluate(async () => {
       const client = window.NICO_RUNTIME.nicoClient;
@@ -379,6 +576,8 @@ test.describe("role and tenancy boundaries", () => {
         ["tenant/account/account-secret", () => client.getTenantAccount("account-secret")],
         ["allocation/allocation-secret", () => client.getAllocation("allocation-secret")],
         ["instance/instance-secret", () => client.getInstance("instance-secret")],
+        ["expected-machine/expected-machine-restricted", () => client.getExpectedMachine("expected-machine-restricted")],
+        ["operating-system/os-secret", () => client.getOperatingSystem("os-secret")],
         ["PATCH tenant/account/account-secret", () => client.updateTenantAccount("account-secret", {})],
         ["PATCH allocation/allocation-secret", () => client.updateAllocation("allocation-secret", { name: "must-not-change" })],
         ["PATCH instance/instance-secret", () => client.updateInstance("instance-secret", { name: "must-not-change" })]
@@ -392,10 +591,12 @@ test.describe("role and tenancy boundaries", () => {
       }));
     });
 
-    expect(results.map((result) => result.status)).toEqual([403, 403, 403, 403, 403, 403]);
+    expect(results.map((result) => result.status)).toEqual([403, 403, 403, 403, 403, 403, 403, 403]);
     for (const result of results) {
       expect(result.body).not.toContain("Secret Tenant");
       expect(result.body).not.toContain("secret-worker-01");
+      expect(result.body).not.toContain("RESTRICTED-CHASSIS");
+      expect(result.body).not.toContain("SECRET TENANT OS");
     }
     expect(nicoApi.state.allocations.find((allocation) => allocation.id === "allocation-secret")?.name).toBe("Secret reservation");
     expect(nicoApi.state.instances.find((instance) => instance.id === "instance-secret")?.name).toBe("secret-worker-01");

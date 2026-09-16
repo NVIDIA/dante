@@ -16,6 +16,17 @@ This independently buildable UI is incubated in DANTE for deployment convenience
 
 The API clients are separated under `api/`. `adapters/view-models.js` converts canonical NICo and Kubernetes responses into presentation models; it does not persist or invent backend state.
 
+### Official documentation links
+
+The global Help control, major page headers, resource detail drawers, mutation
+dialogs, and every guided-onboarding step link to the canonical NVIDIA Infra
+Controller documentation at `https://docs.nvidia.com/infra-controller`.
+Destinations are selected from the fixed registry in `app.js`; they are never
+derived from API data or runtime configuration. Links open in a new tab with
+opener and referrer isolation. Page and drawer links use durable guide or API
+resource pages, while onboarding cards use the most relevant lifecycle section
+and exact create-operation reference.
+
 Collection requests follow the NICo `X-Pagination` response header until every
 page is loaded. If a later page or a separate collection fails, records already
 returned remain visible and the page identifies the failed resource, site, HTTP
@@ -157,6 +168,21 @@ conflicts, allowing Playwright to verify loaded-topology safety gates, canonical
 payloads, collection refresh, terminal `Ready`/`Error` detail, and deletion by
 `404` without fabricating Task IDs or standalone NVLink-domain endpoints.
 
+The guided onboarding test reconstructs the dependency order documented by
+infra-controller's REST getting-started guide and OpenAPI contract. It begins
+with a deployment-registered Site, creates a provider root IP Block and an
+Expected Machine, observes controller-owned Machine discovery, completes the
+provider-to-tenant capacity handoff through a dual-role API identity in one
+organization, and then creates optional tenant fabric
+defaults, VPC address space, the tenant OS, and an Instance. Expected Machine
+detail is polled until it links a Ready or Reset Machine. Credentials are
+treated as write-only, and the UI identifies measured-boot approval and
+physical reconciliation as out-of-band controller work rather than simulated
+UI mutations. Production operators repeat the root IP Block step for every
+network overlay configured for the Site. A phone-home-enabled Instance finishes
+at top-level `Ready`; successful boot is shown separately as a `BootCompleted`
+status-history event.
+
 ```bash
 npm ci
 npm run test:e2e:install
@@ -177,6 +203,32 @@ The resulting `artifacts/nico-network-crud-demo.webm` is ignored by Git. Its
 opening disclosure distinguishes fixture-backed UI coverage from the separate
 opt-in live NICo REST reconciliation test; it is not evidence of physical
 fabric programming or, by itself, of a Kubernetes deployment.
+
+Record the slower, end-to-end onboarding walkthrough:
+
+```bash
+npm run demo:onboarding
+```
+
+The walkthrough creates every resource in the reconstructed core flow without
+deleting it: provider IP Block, Expected Machine and discovered Machine, Tenant
+Account, Instance Type and Machine association, compute and network
+Allocations, derived tenant IP Block, InfiniBand and NVLink partitions, FNN and
+Ethernet-virtualizer VPCs, a VPC Prefix and Subnet, raw-iPXE Operating System,
+and a Ready Instance. It writes
+`artifacts/nico-onboarding-walkthrough.webm`, holds each chapter long enough for
+review, and keeps a persistent fixture disclosure visible. The fixture proves
+the browser workflow, same-organization dual-role perspective handoff,
+and REST payload order; it does not claim live hardware, network, measured-boot,
+or fabric reconciliation.
+
+For a broadly compatible H.264 copy with browser-friendly fast start:
+
+```bash
+ffmpeg -y -i artifacts/nico-onboarding-walkthrough.webm \
+  -c:v libx264 -pix_fmt yuv420p -movflags +faststart -an \
+  artifacts/nico-onboarding-walkthrough.mp4
+```
 
 The same selectors can validate a NICo UI served by a DANTE Visualizer and
 backed by the NICo configuration running in Kubernetes. Point the read-only
@@ -340,7 +392,10 @@ The page loads the same Kaizen UI Foundations 1.7.0 stylesheets used by DANTE's 
 
 ## Included workflows
 
-- Site onboarding and Day 0 readiness.
+- Guided provider-to-tenant onboarding in infra-controller dependency order,
+  including deployment-registered Site selection, provider root IP Block and
+  Expected Machine creation, discovered Machine readiness, and explicit
+  out-of-band measured-boot guidance.
 - Kubernetes component management across NICo Core, REST/workflow, Temporal, data/security, MetalLB, and DOCA Platform/DPF.
 - Machine, rack, DPU, health, firmware, and attestation inspection.
 - Tenant Account invitation, capability replacement, acceptance, and deletion.
@@ -357,7 +412,9 @@ The page loads the same Kaizen UI Foundations 1.7.0 stylesheets used by DANTE's 
   NICo.
 - Single and batch Instance launch, full update projections, reboot/status
   history, related Machine/Allocation navigation, and termination.
-- Task runs, repair cases, audit activity, operating systems, and SSH keys, plus an explicit unsupported state for credential inventory.
+- Raw-iPXE Operating System registration, plus Task runs, repair cases, audit
+  activity, SSH keys, and an explicit unsupported state for credential
+  inventory.
 
 ## Included interaction
 
@@ -378,7 +435,8 @@ The page loads the same Kaizen UI Foundations 1.7.0 stylesheets used by DANTE's 
 
 The mock records follow the major NICo OpenAPI objects and identifiers,
 including `Site`, `Machine`, `InstanceType`, `IpBlock`, `TenantAccount`, `Allocation`,
-`VPC`, `Subnet`, `Instance`, and `TaskRun`. Explicit local mock mode remains a
+`ExpectedMachine`, `OperatingSystem`, `VPC`, `Subnet`, `Instance`, and `TaskRun`.
+Explicit local mock mode remains a
 read-only presentation fixture. The broader Browser CRUD fixture additionally
 models `VpcPrefix`, `InfiniBandPartition`, and `NVLinkLogicalPartition` with the
 live client and an authorization-aware REST boundary, so mutations, refreshes,

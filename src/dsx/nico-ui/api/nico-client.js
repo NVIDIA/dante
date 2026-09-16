@@ -22,6 +22,7 @@
     instanceTypes: "instance/type",
     instances: "instance",
     operatingSystems: "operating-system",
+    expectedMachines: "expected-machine",
     machines: "machine",
     racks: "rack",
     taskRuns: "task/run",
@@ -103,6 +104,22 @@
     }
   }
 
+  function parseServiceAccount(payload) {
+    const isObject = Boolean(payload && typeof payload === "object" && !Array.isArray(payload));
+    const validIdentifier = (value) => value === null || (typeof value === "string" && value.length > 0);
+    if (!isObject
+      || typeof payload.enabled !== "boolean"
+      || (payload.infrastructureProviderId !== undefined && !validIdentifier(payload.infrastructureProviderId))
+      || (payload.tenantId !== undefined && !validIdentifier(payload.tenantId))) {
+      throw new NicoApiError("NICo API returned an invalid Service Account payload", 0, { invalidPayload: payload });
+    }
+    return {
+      enabled: payload.enabled,
+      infrastructureProviderId: payload.infrastructureProviderId ?? null,
+      tenantId: payload.tenantId ?? null
+    };
+  }
+
   class NicoApiClient {
     constructor(options = {}) {
       this.basePath = options.basePath || "/proxy/nico-rest/";
@@ -125,7 +142,7 @@
     }
 
     initializeOrganization(options = {}) {
-      return this.request("GET", this.organizationPath("service-account/current"), options);
+      return this.request("GET", this.organizationPath("service-account/current"), options).then(parseServiceAccount);
     }
 
     getCurrentInfrastructureProvider(options = {}) {
@@ -330,6 +347,14 @@
       return this.list("ipBlocks", query);
     }
 
+    createIPBlock(body) {
+      return this.create("ipBlocks", body);
+    }
+
+    getIPBlock(ipBlockId, query) {
+      return this.get("ipBlocks", ipBlockId, query);
+    }
+
     listVPCs(query) {
       return this.list("vpcs", query);
     }
@@ -473,6 +498,18 @@
       return this.get("instanceTypes", instanceTypeId, query);
     }
 
+    listExpectedMachines(query) {
+      return this.list("expectedMachines", query);
+    }
+
+    createExpectedMachine(body) {
+      return this.create("expectedMachines", body);
+    }
+
+    getExpectedMachine(expectedMachineId, query) {
+      return this.get("expectedMachines", expectedMachineId, query);
+    }
+
     getMachine(machineId, query) {
       return this.get("machines", machineId, query);
     }
@@ -544,9 +581,43 @@
       return this.listAllAtPath(joinURL(instancePath, "nvlink-interface"), query, "instanceNVLinkInterfaces");
     }
 
+    listOperatingSystems(query) {
+      return this.list("operatingSystems", query);
+    }
+
+    createOperatingSystem(body) {
+      return this.create("operatingSystems", body);
+    }
+
+    getOperatingSystem(operatingSystemId, query) {
+      return this.get("operatingSystems", operatingSystemId, query);
+    }
+
     async loadDashboardResources() {
-      const initialNames = ["sites", "tenantAccounts", "allocations", "ipBlocks", "vpcs", "subnets", "vpcPrefixes", "networkSecurityGroups", "infinibandPartitions", "nvLinkLogicalPartitions", "instanceTypes", "instances", "operatingSystems", "machines", "sshKeyGroups", "activity"];
+      const initialNames = ["sites", "tenantAccounts", "allocations", "ipBlocks", "vpcs", "subnets", "vpcPrefixes", "networkSecurityGroups", "infinibandPartitions", "nvLinkLogicalPartitions", "instanceTypes", "instances", "operatingSystems", "expectedMachines", "machines", "sshKeyGroups", "activity"];
       const warnings = [];
+      const isRoleAbsence = (error) => error?.status === 403 || error?.status === 404;
+      const unavailableDashboard = (resource, error, dependency = resource, context = {}) => {
+        const status = error?.status || 0;
+        const message = status === 403 ? "Forbidden for the current API authorization context" : error?.body?.message || error?.message;
+        warnings.push({ resource, status, message });
+        [...initialNames, "racks", "taskRuns"].forEach((name) => warnings.push({
+          resource: name,
+          dependency,
+          status,
+          message: "Collection was not attempted because NICo organization context could not be initialized"
+        }));
+        return {
+          ...Object.fromEntries(initialNames.map((name) => [name, []])),
+          racks: [],
+          taskRuns: [],
+          serviceAccount: context.serviceAccount || null,
+          currentProvider: null,
+          currentTenant: null,
+          tenantStats: null,
+          loadWarnings: warnings
+        };
+      };
       const loadCollection = async (resource, query, scope = {}) => {
         try {
           return await this.listAll(resource, query);
@@ -562,39 +633,26 @@
           return partialItems;
         }
       };
-      // NICo service-account mode initializes the provider and tenant context
-      // for this organization through its current-service-account endpoint.
-      // Tenant-scoped collection calls fail until this bootstrap completes.
-      let serviceAccount;
+      // The canonical Service Account response declares the caller's mode.
+      // Provider and Tenant callers receive enabled=false (or, on compatible
+      // deployments, 403/404), so resolve their current role before issuing
+      // any collection request.
+      let serviceAccount = null;
+      let serviceAccountAbsence = null;
       try {
         serviceAccount = await this.initializeOrganization();
       } catch (error) {
-        const message = error.status === 403 ? "Forbidden for the current API authorization context" : error.body?.message || error.message;
-        warnings.push({ resource: "serviceAccount", status: error.status || 0, message });
-        [...initialNames, "racks", "taskRuns"].forEach((resource) => warnings.push({
-          resource,
-          dependency: "serviceAccount",
-          status: error.status || 0,
-          message: "Collection was not attempted because NICo organization context could not be initialized"
-        }));
-        return {
-          ...Object.fromEntries(initialNames.map((name) => [name, []])),
-          racks: [],
-          taskRuns: [],
-          serviceAccount: null,
-          currentProvider: null,
-          currentTenant: null,
-          tenantStats: null,
-          loadWarnings: warnings
-        };
+        if (!isRoleAbsence(error)) return unavailableDashboard("serviceAccount", error);
+        serviceAccountAbsence = error;
       }
       const loadRoleContext = async (resource, loader, forbiddenIsAbsence = false) => {
         try {
           return await loader();
         } catch (error) {
-          // A current-org role endpoint returns 403 when the caller belongs to
-          // the other NICo role. That is capability context, not a load fault.
-          if (error.status !== 403 || !forbiddenIsAbsence) warnings.push({
+          // A current-org role endpoint returns 403 or 404 when the caller
+          // belongs to the other NICo role. That is capability context, not a
+          // load fault.
+          if (!isRoleAbsence(error) || !forbiddenIsAbsence) warnings.push({
             resource,
             status: error.status || 0,
             message: error.status === 403 ? "Forbidden for the current API authorization context" : error.body?.message || error.message
@@ -602,8 +660,44 @@
           return null;
         }
       };
-      const currentProviderPromise = loadRoleContext("currentProvider", () => this.getCurrentInfrastructureProvider(), true);
-      const currentTenantPromise = loadRoleContext("currentTenant", () => this.getCurrentTenant(), true);
+      let currentProvider;
+      let currentTenant;
+      if (serviceAccountAbsence || serviceAccount.enabled === false) {
+        const isRoleContext = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value)
+          && typeof value.id === "string" && value.id.length > 0);
+        const resolveBootstrapRole = async (resource, loader) => {
+          try {
+            const value = await loader();
+            if (!isRoleContext(value)) {
+              const message = `NICo API returned an invalid ${resource} payload`;
+              return { resource, value: null, error: new NicoApiError(message, 0, { message, invalidPayload: value }) };
+            }
+            return { resource, value, error: null };
+          } catch (error) {
+            return { resource, value: null, error };
+          }
+        };
+        const roleResults = await Promise.all([
+          resolveBootstrapRole("currentProvider", () => this.getCurrentInfrastructureProvider()),
+          resolveBootstrapRole("currentTenant", () => this.getCurrentTenant())
+        ]);
+        const bootstrapFault = roleResults.find((result) => result.error && !isRoleAbsence(result.error));
+        if (bootstrapFault) return unavailableDashboard(bootstrapFault.resource, bootstrapFault.error, "organizationContext", { serviceAccount });
+
+        currentProvider = roleResults[0].value;
+        currentTenant = roleResults[1].value;
+        if (!currentProvider && !currentTenant) {
+          const message = "NICo did not return a current Service Account, Infrastructure Provider, or Tenant context";
+          return unavailableDashboard("organizationContext", new NicoApiError(message, serviceAccountAbsence?.status || 0, { message }), "organizationContext", { serviceAccount });
+        }
+      } else {
+        [currentProvider, currentTenant] = await Promise.all([
+          loadRoleContext("currentProvider", () => this.getCurrentInfrastructureProvider(), true),
+          loadRoleContext("currentTenant", () => this.getCurrentTenant(), true)
+        ]);
+      }
+      const currentProviderPromise = Promise.resolve(currentProvider);
+      const currentTenantPromise = Promise.resolve(currentTenant);
       const entriesPromise = Promise.all(initialNames.map(async (name) => {
         // Machine metadata is provider-only. Tenant callers must omit this
         // query flag or NICo rejects the otherwise authorized inventory call.
@@ -621,11 +715,7 @@
           ...(name === "machines" ? { ...(hasProviderContext ? { includeMetadata: true } : {}), orderBy: "ID_ASC" } : {})
         })];
       }));
-      const [currentProvider, currentTenant, entries] = await Promise.all([
-        currentProviderPromise,
-        currentTenantPromise,
-        entriesPromise
-      ]);
+      const entries = await entriesPromise;
       const tenantStats = currentTenant
         ? await loadRoleContext("tenantStats", () => this.getCurrentTenantStats())
         : null;
@@ -671,5 +761,5 @@
     }
   }
 
-  return Object.freeze({ NicoApiClient, NicoApiError, NicoCollectionError, collectionPaths, defaultMaxCollectionPages, joinURL, queryString });
+  return Object.freeze({ NicoApiClient, NicoApiError, NicoCollectionError, collectionPaths, defaultMaxCollectionPages, joinURL, parseServiceAccount, queryString });
 });

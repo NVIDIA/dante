@@ -5,6 +5,75 @@
   "use strict";
 
   const browserWindow = typeof window === "undefined" ? null : window;
+  const officialNICoDocumentationOrigin = "https://docs.nvidia.com/infra-controller";
+  const officialNICoDocumentation = Object.freeze({
+    home: `${officialNICoDocumentationOrigin}/documentation/home`,
+    quickStart: `${officialNICoDocumentationOrigin}/documentation/getting-started/quick-start-guide`,
+    quickStartPods: `${officialNICoDocumentationOrigin}/documentation/getting-started/quick-start-guide#check-that-all-pods-are-running`,
+    apiGettingStarted: `${officialNICoDocumentationOrigin}/rest-api-reference/getting-started`,
+    resourceOverview: `${officialNICoDocumentationOrigin}/rest-api-reference/resource-overview`,
+    exampleWorkflows: `${officialNICoDocumentationOrigin}/rest-api-reference/example-rest-api-workflows`,
+    authentication: `${officialNICoDocumentationOrigin}/rest-api-reference/authentication-and-authorization`,
+    ingestingHosts: `${officialNICoDocumentationOrigin}/documentation/provisioning-day-0/ingesting-hosts-rest-api`,
+    tenantManagement: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management`,
+    monitoringAndHealth: `${officialNICoDocumentationOrigin}/documentation/operations-day-2/monitoring-and-health`,
+    rackAdministration: `${officialNICoDocumentationOrigin}/documentation/operations-day-2/rack-level-administration`,
+    siteApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/site`,
+    machineApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/machine`,
+    rackApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/rack`,
+    taskRunApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/task-run`,
+    tenantAccountApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/tenant-account`,
+    allocationApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/allocation`,
+    ipBlockApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/ip-block`,
+    expectedMachineApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/expected-machine`,
+    instanceTypeApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/instance-type`,
+    instanceApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/instance`,
+    vpcApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/vpc`,
+    vpcPrefixApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/vpc-prefix`,
+    subnetApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/subnet`,
+    infiniBandPartitionApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/infini-band-partition`,
+    nvLinkLogicalPartitionApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/nv-link-logical-partition`,
+    operatingSystemApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/operating-system`,
+    networkSecurityGroupApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/network-security-group`,
+    sshKeyGroupApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/ssh-key-group`,
+    auditApi: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/audit`,
+    siteVerification: `${officialNICoDocumentationOrigin}/documentation/getting-started/quick-start-guide#6-verify-your-site`,
+    siteIPBlocks: `${officialNICoDocumentationOrigin}/rest-api-reference/getting-started#creating-site-level-ip-blocks`,
+    createIPBlock: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/ip-block/create-ipblock`,
+    expectedMachineIngestion: `${officialNICoDocumentationOrigin}/documentation/provisioning-day-0/ingesting-hosts-rest-api#registering-expected-machines`,
+    createExpectedMachine: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/expected-machine/create-expected-machine`,
+    machineIngestionLifecycle: `${officialNICoDocumentationOrigin}/documentation/provisioning-day-0/ingesting-hosts-rest-api#what-happens-after-approval-ingestion-to-ready`,
+    tenantAccountEstablish: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#establishing-a-tenant-account`,
+    createTenantAccount: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/tenant-account/create-tenant-account`,
+    acceptTenantAccount: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/tenant-account/update-tenant-account`,
+    instanceTypesGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#instance-types`,
+    createInstanceType: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/instance-type/create-instance-type`,
+    assignInstanceTypes: `${officialNICoDocumentationOrigin}/rest-api-reference/example-rest-api-workflows#assigning-instance-types-to-machines`,
+    createMachineAssociation: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/instance-type/create-instance-type-machine-association`,
+    computeAllocationGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#creating-a-compute-allocation`,
+    networkAllocationGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#creating-a-network-allocation`,
+    createAllocation: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/allocation/create-allocation`,
+    infiniBandPartitionGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/infini-band/infini-band-partitioning#tenant-per-partition`,
+    createInfiniBandPartition: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/infini-band-partition/create-infiniband-partition`,
+    nvLinkPartitionGuide: `${officialNICoDocumentationOrigin}/documentation/operations-day-2/nv-link-partitioning#creating-a-nvlink-logical-partition`,
+    createNVLinkLogicalPartition: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/nv-link-logical-partition/create-nvlink-logical-partition`,
+    vpcCreationGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#vpc-creation`,
+    createVPC: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/vpc/create-vpc`,
+    addressSpacesGuide: `${officialNICoDocumentationOrigin}/rest-api-reference/example-rest-api-workflows#managing-subnets-and-vpc-prefixes`,
+    createVPCPrefix: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/vpc-prefix/create-vpc-prefix`,
+    createSubnet: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/subnet/create-subnet`,
+    operatingSystemsWorkflow: `${officialNICoDocumentationOrigin}/rest-api-reference/example-rest-api-workflows#managing-operating-systems`,
+    createOperatingSystem: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/operating-system/create-operating-system`,
+    launchInstanceGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#launching-an-instance`,
+    createInstance: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/instance/create-instance`,
+    instanceRunningGuide: `${officialNICoDocumentationOrigin}/documentation/configuration-day-1/tenant-management#verifying-an-instance-is-running`,
+    instanceStatusHistory: `${officialNICoDocumentationOrigin}/rest-api-reference/api-reference/instance/get-instance-status-history`
+  });
+
+  function officialNICoDocumentationURL(key) {
+    return Object.prototype.hasOwnProperty.call(officialNICoDocumentation, key)
+      ? officialNICoDocumentation[key] : "";
+  }
 
   function scopeLoadWarnings(loadWarnings, siteId = "") {
     const warnings = Array.isArray(loadWarnings) ? loadWarnings : [];
@@ -204,7 +273,7 @@
   };
 
   const operatorContext = () => deriveOperatorContext(data, runtime, state.operatorPerspective);
-  const tenantScopedCollections = new Set(["sites", "racks", "taskRuns", "activity", "tenantAccounts", "allocations", "ipBlocks", "networkSecurityGroups", "instances", "instanceTypes", "vpcs", "subnets", "vpcPrefixes", "infinibandPartitions", "nvLinkLogicalPartitions", "machines", "repairs", "operatingSystems", "sshKeyGroups"]);
+  const tenantScopedCollections = new Set(["sites", "racks", "taskRuns", "activity", "tenantAccounts", "allocations", "ipBlocks", "networkSecurityGroups", "instances", "instanceTypes", "vpcs", "subnets", "vpcPrefixes", "infinibandPartitions", "nvLinkLogicalPartitions", "expectedMachines", "machines", "repairs", "operatingSystems", "sshKeyGroups"]);
   const tenantRelatedSiteIds = (tenantId) => {
     const accounts = (data.tenantAccounts || []).filter((account) => account.tenantId === tenantId);
     const defaultTargetedSites = (data.sites || []).filter((site) => accounts.some((account) => account.status === "Ready"
@@ -280,11 +349,12 @@
       return item.tenantId === tenantId;
     }
     if (collection === "operatingSystems") {
+      if (item.tenantId) return item.tenantId === tenantId;
       if (!dualRole) return true;
-      if (item.tenantId && item.tenantId !== tenantId) return false;
       const allowedSites = tenantRelatedSiteIds(tenantId);
       return (item.siteIds || []).some((siteId) => allowedSites.has(siteId));
     }
+    if (collection === "expectedMachines") return canTargetMachineAtSite(item.siteId);
     if (collection === "machines") {
       const attachedInstance = item.instanceId
         ? (data.instances || []).find((instance) => instance.id === item.instanceId)
@@ -371,6 +441,9 @@
     if (!mutationClient || deniedMutations.has(mutationKey(resource, action))) return false;
     if (mutationBusy && action !== "read") return false;
     const resourceCollections = {
+      expectedMachine: "expectedMachines",
+      ipBlock: "ipBlocks",
+      operatingSystem: "operatingSystems",
       tenantAccount: "tenantAccounts",
       allocation: "allocations",
       instanceType: "instanceTypes",
@@ -404,6 +477,16 @@
       if (providerBusy || instanceBusy || associationBusy) return false;
     }
     const context = operatorContext();
+    if (resource === "expectedMachine") {
+      if (action !== "create") return false;
+      return canCreateExpectedMachineAtSite(item?.siteId || activeSite().id);
+    }
+    if (resource === "ipBlock") {
+      return action === "create" && context.activePerspective === "provider" && context.providerAdmin;
+    }
+    if (resource === "operatingSystem") {
+      return action === "create" && context.activePerspective === "tenant" && context.tenantAdmin;
+    }
     if (resource === "tenantAccount") {
       if (action === "accept") return context.activePerspective === "tenant" && context.tenantAdmin
         && hasStatus(item?.status, ["invited"]) && belongsToCurrentTenant("tenantAccounts", item);
@@ -471,6 +554,12 @@
   const canTargetMachineAtSite = (siteId) => {
     const account = currentTenantAccountForSite(siteId);
     return account?.status === "Ready" && effectiveTargetedInstanceCreation(account, siteId) === true;
+  };
+  const canCreateExpectedMachineAtSite = (siteId) => {
+    const context = operatorContext();
+    if (context.activePerspective === "provider") return context.providerAdmin;
+    return context.activePerspective === "tenant" && context.tenantAdmin
+      && Boolean(siteId) && canTargetMachineAtSite(siteId);
   };
   const workflowButton = (label, workflow, options = {}) => `<button class="${options.className || "button"}" data-workflow-action="${escapeHTML(workflow)}"${options.id ? ` data-resource-id="${escapeHTML(options.id)}"` : ""}${options.secondaryId ? ` data-secondary-id="${escapeHTML(options.secondaryId)}"` : ""}>${options.icon ? icon(options.icon) : ""}${escapeHTML(label)}</button>`;
   const isMachineTargetCandidate = (machine) => machine.allocationStatus !== "Allocated" && !machine.instanceId
@@ -568,6 +657,88 @@
     return `<span class="badge ${badgeClass(status)}">${escapeHTML(status)}</span>`;
   }
 
+  const pageDocumentation = Object.freeze({
+    onboarding: [["apiGettingStarted", "REST onboarding"], ["ingestingHosts", "Day 0 host guide"]],
+    overview: [["resourceOverview", "Resource model"]],
+    platform: [["quickStartPods", "Platform checks"]],
+    sites: [["siteApi", "Site API"]],
+    machines: [["machineApi", "Machine API"], ["ingestingHosts", "Host ingestion"]],
+    racks: [["rackApi", "Rack API"], ["rackAdministration", "Rack operations"]],
+    tenants: [["tenantManagement", "Tenant lifecycle"]],
+    instances: [["instanceApi", "Instance API"]],
+    network: [["exampleWorkflows", "Network workflows"]],
+    operations: [["taskRunApi", "Task Run API"], ["monitoringAndHealth", "Monitoring guide"]],
+    configuration: [["resourceOverview", "Resource reference"]]
+  });
+  const drawerDocumentation = Object.freeze({
+    component: [["quickStartPods", "Platform checks"]],
+    site: [["siteApi", "Site API"]],
+    machine: [["machineApi", "Machine API"]],
+    rack: [["rackApi", "Rack API"]],
+    tenant: [["tenantAccountApi", "Tenant Account API"]],
+    allocation: [["allocationApi", "Allocation API"]],
+    instanceType: [["instanceTypeApi", "Instance Type API"]],
+    instance: [["instanceApi", "Instance API"]],
+    vpc: [["vpcApi", "VPC API"]],
+    subnet: [["subnetApi", "Subnet API"]],
+    vpcPrefix: [["vpcPrefixApi", "VPC Prefix API"]],
+    infinibandPartition: [["infiniBandPartitionApi", "InfiniBand Partition API"]],
+    nvLinkLogicalPartition: [["nvLinkLogicalPartitionApi", "NVLink Partition API"]],
+    task: [["taskRunApi", "Task Run API"]],
+    repair: [["monitoringAndHealth", "Monitoring guide"]],
+    os: [["operatingSystemApi", "Operating System API"]],
+    ssh: [["sshKeyGroupApi", "SSH Key Group API"]],
+    credential: [["authentication", "Authentication guide"]]
+  });
+  const mutationDocumentation = Object.freeze({
+    expectedMachine: [["expectedMachineApi", "Expected Machine API"]],
+    ipBlock: [["ipBlockApi", "IP Block API"]],
+    operatingSystem: [["operatingSystemApi", "Operating System API"]],
+    tenantAccount: [["tenantAccountApi", "Tenant Account API"]],
+    allocation: [["allocationApi", "Allocation API"]],
+    machineAssociation: [["instanceTypeApi", "Machine association API"]],
+    instanceType: [["instanceTypeApi", "Instance Type API"]],
+    instance: [["instanceApi", "Instance API"]],
+    vpcPrefix: [["vpcPrefixApi", "VPC Prefix API"]],
+    infinibandPartition: [["infiniBandPartitionApi", "InfiniBand Partition API"]],
+    nvLinkLogicalPartition: [["nvLinkLogicalPartitionApi", "NVLink Partition API"]],
+    subnet: [["subnetApi", "Subnet API"]],
+    vpc: [["vpcApi", "VPC API"]]
+  });
+  const workflowDocumentation = Object.freeze({
+    "create-ip-block": [["createIPBlock", "Create IP Block API"]],
+    "create-expected-machine": [["createExpectedMachine", "Create Expected Machine API"]],
+    "create-tenant-account": [["createTenantAccount", "Create Tenant Account API"]],
+    "accept-tenant-account": [["acceptTenantAccount", "Accept Tenant Account API"]],
+    "create-instance-type": [["createInstanceType", "Create Instance Type API"]],
+    "associate-machines": [["createMachineAssociation", "Machine association API"]],
+    "create-allocation": [["createAllocation", "Create Allocation API"]],
+    "create-compute-allocation": [["createAllocation", "Create Allocation API"]],
+    "create-network-allocation": [["createAllocation", "Create Allocation API"]],
+    "create-vpc": [["createVPC", "Create VPC API"]],
+    "create-address-space": [["createVPCPrefix", "Create VPC Prefix API"], ["createSubnet", "Create Subnet API"]],
+    "create-infiniband-partition": [["createInfiniBandPartition", "Create InfiniBand Partition API"]],
+    "create-nvlink-logical-partition": [["createNVLinkLogicalPartition", "Create NVLink Partition API"]],
+    "create-operating-system": [["createOperatingSystem", "Create Operating System API"]],
+    "create-instance": [["createInstance", "Create Instance API"]]
+  });
+
+  function documentationLink(key, label, className = "") {
+    const href = officialNICoDocumentationURL(key);
+    if (!href) return "";
+    const classes = ["documentation-link", className].filter(Boolean).join(" ");
+    return `<a class="${escapeHTML(classes)}" href="${escapeHTML(href)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" data-doc-link data-doc-key="${escapeHTML(key)}" aria-label="${escapeHTML(`${label}, official NICo documentation (opens in a new tab)`)}"><span>${escapeHTML(label)}</span><span class="documentation-link-external" aria-hidden="true">↗</span></a>`;
+  }
+
+  function documentationLinks(entries, className = "") {
+    const links = (entries || []).map(([key, label]) => documentationLink(key, label)).filter(Boolean).join("");
+    return links ? `<div class="documentation-links${className ? ` ${escapeHTML(className)}` : ""}">${links}</div>` : "";
+  }
+
+  function documentationForWorkflow(workflow, resource) {
+    return workflowDocumentation[workflow] || mutationDocumentation[resource] || [];
+  }
+
   function pageHeader(title, description, actionLabel, actionIcon = "i-plus", actionWorkflow = "") {
     const showAction = actionLabel && (actionWorkflow || runtime.dataMode === "mock");
     return `
@@ -576,6 +747,7 @@
         <div><h1 class="page-title">${escapeHTML(title)}</h1><p class="page-description">${description}</p></div>
         <div class="page-actions">
           <button class="button button-ghost" data-refresh>${icon("i-refresh")}Refresh</button>
+          ${documentationLinks(pageDocumentation[state.view] || [], "documentation-links-page")}
           ${showAction ? `<button class="button button-primary" ${actionWorkflow ? `data-workflow-action="${escapeHTML(actionWorkflow)}"` : `data-demo-action="${escapeHTML(actionLabel)}"`}>${icon(actionIcon)}${escapeHTML(actionLabel)}</button>` : ""}
         </div>
       </div>`;
@@ -629,6 +801,7 @@
     instanceTypes: "Instance types",
     instances: "Instances",
     operatingSystems: "Operating systems",
+    expectedMachines: "Expected machines",
     machines: "Machines",
     racks: "Racks",
     taskRuns: "Task runs",
@@ -708,6 +881,7 @@
       : selectedSite.updatedAt ? `record updated ${relativeTime(selectedSite.updatedAt)}` : "observation not returned";
     const nav = [
       ["Operate", [
+        ["onboarding", "i-activity", "Guided onboarding", ""],
         ["overview", "i-grid", "Overview", ""],
         ["platform", "i-settings", "Kubernetes", kubernetesNavigationCount],
         ["sites", "i-network", "Sites", displayCount("sites", sites.length, "")],
@@ -746,6 +920,139 @@
           ${icon(iconId, "icon")}<span class="label">${label}</span>${count !== "" ? `<span class="nav-badge">${count}</span>` : ""}
         </button>`).join("")}`).join("")}
       <div class="sidebar-footer">NICo REST API<br/>${runtime.dataMode === "mock" ? "Explicit mock-data mode" : mutationClient ? "Live authorized workflows" : "Live read-only inventory"}</div>`;
+  }
+
+  function renderOnboarding() {
+    const context = operatorContext();
+    const site = activeSite();
+    const siteId = site.id;
+    const hasProviderPerspective = context.availablePerspectives.includes("provider");
+    const providerSiteItems = (collection) => (hasProviderPerspective ? (data[collection] || []) : scoped(collection))
+      .filter((item) => !siteId || itemSiteIds(item).includes(siteId));
+    const expectedMachines = providerSiteItems("expectedMachines");
+    const rootIPBlocks = providerSiteItems("ipBlocks").filter((block) => block.isRoot === true);
+    const readyRootIPBlocks = rootIPBlocks.filter((block) => hasStatus(block.status, ["ready"]));
+    const siteMachines = providerSiteItems("machines");
+    const accounts = visibleItems("tenantAccounts");
+    const currentTenantId = context.currentTenantId;
+    const currentTenantOrg = context.currentTenantOrg;
+    const currentAccounts = accounts.filter((account) => account.tenantId === currentTenantId
+      || (currentTenantOrg && account.tenantOrg === currentTenantOrg));
+    const readyAccount = currentAccounts.find((account) => hasStatus(account.status, ["ready"]));
+    const invitation = currentAccounts.find((account) => hasStatus(account.status, ["invited"]));
+    const tenantId = readyAccount?.tenantId || currentTenantId;
+    const siteInstanceTypes = providerSiteItems("instanceTypes").filter((type) => hasStatus(type.status, ["ready"]));
+    const associationType = [...siteInstanceTypes].reverse().find((type) => canMutate("machineAssociation", "create", type));
+    const associatedMachines = siteMachines.filter((machine) => machine.instanceTypeId);
+    const tenantAllocations = scoped("allocations").filter((allocation) => !tenantId || allocation.tenantId === tenantId);
+    const registeredAllocations = tenantAllocations.filter((allocation) => hasStatus(allocation.status, ["registered"]));
+    const computeAllocations = registeredAllocations.filter((allocation) => (allocation.allocationConstraints || [])
+      .some((constraint) => constraint.resourceType === "InstanceType"));
+    const networkAllocations = registeredAllocations.filter((allocation) => (allocation.allocationConstraints || [])
+      .some((constraint) => constraint.resourceType === "IPBlock"));
+    const tenantIPBlocks = scoped("ipBlocks").filter((block) => block.tenantId === tenantId && hasStatus(block.status, ["ready"]));
+    const operatingSystems = visibleItems("operatingSystems").filter((os) => !os.tenantId || os.tenantId === tenantId);
+    const vpcs = scoped("vpcs").filter((vpc) => !tenantId || vpc.tenantId === tenantId);
+    const addressSpaces = [
+      ...scoped("subnets").map((item) => ({ ...item, onboardingKind: "Subnet" })),
+      ...scoped("vpcPrefixes").map((item) => ({ ...item, onboardingKind: "VPC Prefix" }))
+    ];
+    const infinibandPartitions = scoped("infinibandPartitions");
+    const nvLinkPartitions = scoped("nvLinkLogicalPartitions");
+    const instances = scoped("instances").filter((instance) => !tenantId || instance.tenantId === tenantId);
+    const linkedExpectedMachines = expectedMachines.filter((expected) => expected.machineId);
+    const readyLinkedMachineIds = new Set(siteMachines
+      .filter((machine) => hasStatus(machine.status, ["ready", "reset"]))
+      .map((machine) => machine.id));
+    const discoveredReadyMachines = linkedExpectedMachines
+      .filter((expected) => readyLinkedMachineIds.has(expected.machineId));
+    const requiredProgress = [
+      Boolean(siteId && hasStatus(site.status, ["registered"])),
+      readyRootIPBlocks.length > 0,
+      expectedMachines.length > 0,
+      discoveredReadyMachines.length > 0,
+      Boolean(readyAccount),
+      siteInstanceTypes.length > 0,
+      associatedMachines.length > 0,
+      computeAllocations.length > 0,
+      networkAllocations.length > 0 && tenantIPBlocks.length > 0,
+      vpcs.some((vpc) => hasStatus(vpc.status, ["ready"])),
+      addressSpaces.some((address) => hasStatus(address.status, ["ready"])),
+      operatingSystems.some((os) => hasStatus(os.status, ["ready"])),
+      instances.some((instance) => hasStatus(instance.status, ["ready"]))
+    ];
+    const completed = requiredProgress.filter(Boolean).length;
+    const percentage = Math.round((completed / requiredProgress.length) * 100);
+    const action = (label, workflow, resource, item = null) => canMutate(resource, "create", item)
+      ? workflowButton(label, workflow, { id: item?.id || "", className: "button button-small button-primary" })
+      : "";
+    const acceptAction = invitation && canMutate("tenantAccount", "accept", invitation)
+      ? workflowButton("Accept invitation", "accept-tenant-account", { id: invitation.id, className: "button button-small button-primary" })
+      : "";
+    const step = (number, id, title, detail, done, stepAction = "", meta = "", optional = false, docs = []) => `
+      <article class="onboarding-step${done ? " complete" : ""}" data-onboarding-step="${escapeHTML(id)}">
+        <div class="onboarding-step-index">${optional ? "Optional" : escapeHTML(number)}</div>
+        <div class="onboarding-step-copy">
+          <div class="onboarding-step-heading"><h3>${escapeHTML(title)}</h3>${statusBadge(done ? "Completed" : stepAction ? "Ready" : "Waiting")}</div>
+          <p>${detail}</p>
+          ${meta ? `<div class="onboarding-step-meta">${meta}</div>` : ""}
+          ${documentationLinks(docs, "onboarding-step-docs")}
+        </div>
+        <div class="onboarding-step-action">${stepAction}</div>
+      </article>`;
+    const providerHint = context.activePerspective === "provider" ? "" : '<span class="onboarding-role-hint">Continue in Provider admin view</span>';
+    const tenantHint = context.activePerspective === "tenant" ? "" : '<span class="onboarding-role-hint">Continue in Tenant admin view</span>';
+    const addressKinds = [...new Set(addressSpaces.map((address) => address.onboardingKind))].join(" + ") || "None returned";
+
+    return `${pageHeader("Guided onboarding", "Create an AI factory in NICo's dependency order, from a registered Site and expected hardware through tenant capacity, networking, and a running bare-metal Instance.", "")}
+      <section class="onboarding-hero" aria-label="Onboarding progress">
+        <div>
+          <div class="drawer-eyebrow">End-to-end infrastructure lifecycle</div>
+          <h2>${escapeHTML(site.name || "Select a registered site")}</h2>
+          <p>The guide follows the current infra-controller REST contract. Every action uses the same authorized NICo client as the resource pages.</p>
+        </div>
+        <div class="onboarding-progress">
+          <strong>${completed} / ${requiredProgress.length}</strong><span>required outcomes observed</span>
+          <div class="progress-track" aria-label="${percentage}% complete"><div class="progress-fill" style="width:${percentage}%"></div></div>
+        </div>
+      </section>
+      <div class="onboarding-role-legend">
+        <span>${statusBadge(context.activePerspective === "provider" ? "Provider admin" : "Tenant admin")}</span>
+        <span>Site and Machine are controller-owned lifecycle objects: select the registered Site, then declare expected hardware and wait for discovery.</span>
+      </div>
+      <div class="onboarding-phases">
+        <section class="onboarding-phase" data-onboarding-phase="foundation">
+          <div class="onboarding-phase-head"><div><span class="stage-label">Phase 1 · Provider foundation</span><h2>Register capacity sources</h2><p>Prepare the provider overlay and turn a hardware manifest into a discovered Machine.</p></div>${providerHint}</div>
+          <div class="onboarding-step-list">
+            ${step("1", "site", "Use the registered Site", "The Site agent registers this scope during deployment; onboarding must not create a second Site for the same agent.", Boolean(siteId && hasStatus(site.status, ["registered"])), "", `<strong>${escapeHTML(site.status || "Not returned")}</strong> · ${site.isOnline === true ? "online" : "connection not returned"}`, false, [["siteVerification", "Site verification"], ["siteApi", "Site API"]])}
+            ${step("2", "ip-block", "Create the provider root IP Block", "Define the Site overlay that the later network Allocation will subdivide for the tenant. Repeat this for every network overlay configured for the Site.", readyRootIPBlocks.length > 0, action("Create IP Block", "create-ip-block", "ipBlock"), `${plural(readyRootIPBlocks.length, "Ready root block")} returned`, false, [["siteIPBlocks", "IP Block guide"], ["createIPBlock", "Create API"]])}
+            ${step("3", "expected-machine", "Declare an Expected Machine", "Send BMC identity and one-time credentials, approve measured boot out of band, then let NICo discover and link the physical Machine.", expectedMachines.length > 0, action("Add expected machine", "create-expected-machine", "expectedMachine"), `${plural(expectedMachines.length, "manifest")} · ${plural(linkedExpectedMachines.length, "linked Machine")}`, false, [["expectedMachineIngestion", "Host ingestion guide"], ["createExpectedMachine", "Create API"]])}
+            ${step("4", "machine-discovery", "Verify Machine discovery", "The Machine is created by discovery—not by a direct UI create call—and must reach Ready or Reset before Instance Type association.", discoveredReadyMachines.length > 0, "", `${plural(discoveredReadyMachines.length, "discovered Ready / Reset Machine")}`, false, [["machineIngestionLifecycle", "Discovery lifecycle"], ["machineApi", "Machine API"]])}
+          </div>
+        </section>
+        <section class="onboarding-phase" data-onboarding-phase="capacity">
+          <div class="onboarding-phase-head"><div><span class="stage-label">Phase 2 · Provider → tenant handoff</span><h2>Grant compute and network capacity</h2><p>Establish the relationship first, describe eligible hardware, then reserve each capacity source separately.</p></div><span class="onboarding-role-hint">Provider creates · Tenant accepts</span></div>
+          <div class="onboarding-step-list">
+            ${step("5", "tenant-account", "Invite and accept the Tenant Account", "A Provider admin creates the invitation. The matching Tenant admin changes perspective and accepts it before allocations are granted.", Boolean(readyAccount), acceptAction || action("Invite tenant", "create-tenant-account", "tenantAccount"), readyAccount ? `<strong>${escapeHTML(readyAccount.tenantOrg)}</strong> · Ready` : invitation ? `<strong>${escapeHTML(invitation.tenantOrg)}</strong> · Invited` : "No matching relationship returned", false, [["tenantAccountEstablish", "Tenant Account guide"], ["tenantAccountApi", "Tenant Account API"]])}
+            ${step("6", "instance-type", "Create an Instance Type", "Describe the Site-local machine shape and the GPU or fabric capabilities that tenant workloads may request.", siteInstanceTypes.length > 0, action("Create instance type", "create-instance-type", "instanceType"), `${plural(siteInstanceTypes.length, "Ready type")}`, false, [["instanceTypesGuide", "Instance Types guide"], ["instanceTypeApi", "Instance Type API"]])}
+            ${step("7", "machine-association", "Associate Ready Machines", "Bind discovered, unassigned Machines to the Instance Type. This is an explicit REST lifecycle operation.", associatedMachines.length > 0, associationType ? action("Associate machines", "associate-machines", "machineAssociation", associationType) : "", `${plural(associatedMachines.length, "associated Machine")}`, false, [["assignInstanceTypes", "Association guide"], ["createMachineAssociation", "Association API"]])}
+            ${step("8", "compute-allocation", "Create the compute Allocation", "Reserve Instance Type units for the accepted tenant and wait for the Allocation to reach Registered.", computeAllocations.length > 0, action("Create compute allocation", "create-compute-allocation", "allocation"), `${plural(computeAllocations.length, "registered reservation")}`, false, [["computeAllocationGuide", "Compute allocation guide"], ["createAllocation", "Create API"]])}
+            ${step("9", "network-allocation", "Create the network Allocation", "Reserve a child prefix from the root IP Block. Registration produces the tenant IP Block used by VPC address space.", networkAllocations.length > 0 && tenantIPBlocks.length > 0, action("Create network allocation", "create-network-allocation", "allocation"), `${plural(networkAllocations.length, "registered reservation")} · ${plural(tenantIPBlocks.length, "tenant block")}`, false, [["networkAllocationGuide", "Network allocation guide"], ["createAllocation", "Create API"]])}
+          </div>
+        </section>
+        <section class="onboarding-phase" data-onboarding-phase="workload">
+          <div class="onboarding-phase-head"><div><span class="stage-label">Phase 3 · Tenant workload</span><h2>Build and boot the tenant environment</h2><p>Create optional fabric defaults before the VPC, add address space, register the boot definition, then launch the Instance.</p></div>${tenantHint}</div>
+          <div class="onboarding-step-list">
+            ${step("", "infiniband", "Create an InfiniBand partition", "Create before launch when the Instance will attach a physical InfiniBand interface.", infinibandPartitions.length > 0, action("Create partition", "create-infiniband-partition", "infinibandPartition"), `${plural(infinibandPartitions.length, "partition")}`, true, [["infiniBandPartitionGuide", "InfiniBand guide"], ["createInfiniBandPartition", "Create API"]])}
+            ${step("", "nvlink", "Create an NVLink logical partition", "Create before the VPC when it will be selected as that VPC's default GPU fabric partition.", nvLinkPartitions.length > 0, action("Create partition", "create-nvlink-logical-partition", "nvLinkLogicalPartition"), `${plural(nvLinkPartitions.length, "logical partition")}`, true, [["nvLinkPartitionGuide", "NVLink guide"], ["createNVLinkLogicalPartition", "Create API"]])}
+            ${step("10", "vpc", "Create the VPC", "Select FNN for native networking or Ethernet virtualizer for classic Subnets. NICo validates Site capability and Registered allocation state.", vpcs.some((vpc) => hasStatus(vpc.status, ["ready"])), action("Create VPC", "create-vpc", "vpc"), `${plural(vpcs.length, "VPC")}`, false, [["vpcCreationGuide", "VPC guide"], ["createVPC", "Create API"]])}
+            ${step("11", "address-space", "Create VPC address space", "Use a VPC Prefix for FNN or an IPv4 Subnet for Ethernet virtualizer, backed by the derived tenant IP Block.", addressSpaces.some((address) => hasStatus(address.status, ["ready"])), action("Create address space", "create-address-space", "subnet"), `${plural(addressSpaces.length, "address space")} · ${escapeHTML(addressKinds)}`, false, [["addressSpacesGuide", "Address-space guide"], ["createVPCPrefix", "VPC Prefix API"], ["createSubnet", "Subnet API"]])}
+            ${step("12", "operating-system", "Register an Operating System", "Create a raw iPXE boot definition with optional cloud-init user data. Boot content and authentication material are never retained in browser presentation state.", operatingSystems.some((os) => hasStatus(os.status, ["ready"])), action("Register OS", "create-operating-system", "operatingSystem"), `${plural(operatingSystems.length, "boot definition")}`, false, [["operatingSystemsWorkflow", "Operating System guide"], ["createOperatingSystem", "Create API"]])}
+            ${step("13", "instance", "Launch the Instance", "Choose exactly one capacity source, the VPC and interface, and the Operating System. Wait for top-level Ready; when phone-home is enabled, verify the separate BootCompleted status-history event.", instances.some((instance) => hasStatus(instance.status, ["ready"])), action("Launch instance", "create-instance", "instance"), `${plural(instances.length, "Instance")}`, false, [["launchInstanceGuide", "Launch guide"], ["createInstance", "Create API"], ["instanceStatusHistory", "Status history API"]])}
+          </div>
+        </section>
+      </div>
+      <div class="notice"><strong>Credential boundary:</strong>&nbsp;Expected Machine BMC credentials are write-only. The REST response and adapted browser state exclude them. Measured-boot approval and Site registration remain deployment/operator prerequisites outside this resource-create walkthrough.</div>`;
   }
 
   function renderOverview() {
@@ -862,7 +1169,8 @@
       ? "Task-run collection unavailable"
       : taskRunCollection.state === "partial" ? `${taskRunCollection.label} task runs returned · later pages unavailable`
         : !taskRuns.length ? "API returned no task runs" : `${activeRuns.length} active · ${pausedRuns.length} paused · ${failedRuns.length} failed · ${unknownRuns.length} unknown`;
-    return `${pageHeader("Site overview", `Operational health, capacity, allocation, and activity for <strong>${escapeHTML(site.name)}</strong>.`, "Register hardware")}
+    const hardwareAction = canMutate("expectedMachine", "create");
+    return `${pageHeader("Site overview", `Operational health, capacity, allocation, and activity for <strong>${escapeHTML(site.name)}</strong>.`, hardwareAction ? "Add expected machine" : "", "i-plus", hardwareAction ? "create-expected-machine" : "")}
       <div class="lifecycle-strip">
         <article class="lifecycle-stage"><div class="lifecycle-stage-top"><span class="stage-label">NICo API</span>${statusBadge(apiHealth)}</div><div class="stage-title">Business-resource collections</div><div class="stage-detail">${nicoWarningDetail}</div></article>
         <article class="lifecycle-stage"><div class="lifecycle-stage-top"><span class="stage-label">Kubernetes</span>${statusBadge(kubernetesHealth)}</div><div class="stage-title">Platform service health</div><div class="stage-detail">${escapeHTML(kubernetesDetail)}</div></article>
@@ -922,7 +1230,7 @@
       <div class="summary-row"><span>Site agent</span><strong>${escapeHTML(selectedSite.agentVersion)}</strong></div>
     </div>`;
 
-    return `${pageHeader("Sites", "Bring sites from initial registration through discovered, validated, tenant-ready infrastructure.", "Onboard site")}
+    return `${pageHeader("Sites", "Inspect Sites registered by deployment and the Site agent; the onboarding UI does not create a second Site for an existing agent.", "")}
       <div class="content-grid">
         <div class="resource-grid">${siteCards || `<div class="empty-state">${emptyCollectionMessage("sites", `The API returned no ${sourceLabel} site records.`, "The site collection is unavailable.", "")}</div>`}</div>
         ${panel(selectedSite.name, "Selected site inventory", summary, `<button class="text-link" data-view="overview">Open overview</button>`)}
@@ -981,7 +1289,8 @@
     const lastShown = Math.min(pageStart + machines.length, matchingMachines.length);
     const footer = `<div class="table-footer"><span>Showing ${firstShown}–${lastShown} of ${matchingMachines.length} matching returned machines (${machineCollection.label} site records returned)</span><div class="pagination"><label>Rows <select id="machine-page-size" class="select" aria-label="Machines per page">${[25, 50, 100].map((size) => `<option value="${size}" ${size === state.machinePageSize ? "selected" : ""}>${size}</option>`).join("")}</select></label><button class="page-button" data-machine-page="${state.machinePage - 1}" aria-label="Previous machine page" ${state.machinePage === 1 ? "disabled" : ""}>‹</button>${pageButtons}<button class="page-button" data-machine-page="${state.machinePage + 1}" aria-label="Next machine page" ${state.machinePage === pageCount ? "disabled" : ""}>›</button></div></div>`;
 
-    return `${pageHeader("Infrastructure", "Search and inspect physical machines, health, placement, tenant attachment, DPU readiness, firmware, and attestation.", "Register hardware")}
+    const hardwareAction = canMutate("expectedMachine", "create");
+    return `${pageHeader("Infrastructure", "Search and inspect physical machines, health, placement, tenant attachment, DPU readiness, firmware, and attestation.", hardwareAction ? "Add expected machine" : "", "i-plus", hardwareAction ? "create-expected-machine" : "")}
       <div class="metric-grid">
         ${metric("Machines", machineCollection.label, `Selected site: ${escapeHTML(activeSite().name)}`, "", "i-server")}
         ${metric("Available", displayCount("machines", siteMachines.filter(isMachineAvailable).length), "Usable and ready without an assignment", "success", "i-check")}
@@ -1341,7 +1650,7 @@
     const keyRows = sshKeyGroups.map((group) => ({ attrs: detailAttributes("ssh", group.id), cells: [resourceTitle(group.name, group.id), statusBadge(group.status), escapeHTML(group.keyCount), escapeHTML(group.siteCount)] }));
     return `${pageHeader("Configuration", "Manage the reusable artifacts and trust settings required by infrastructure and tenant workflows.", "Add configuration")}
       <div class="section-stack">
-        ${panel("Operating systems and iPXE", collectionSummary(operatingSystemCollection), table(["Operating system", "State", "Sites", "iPXE template"], osRows, "Operating systems", emptyCollectionMessage("operatingSystems", "The API returned no operating-system records for this site.", "Operating-system inventory is unavailable for this site.")), `<button class="text-link" data-demo-action="Register operating system">Register OS</button>`)}
+        ${panel("Operating systems and iPXE", collectionSummary(operatingSystemCollection), table(["Operating system", "State", "Sites", "iPXE template"], osRows, "Operating systems", emptyCollectionMessage("operatingSystems", "The API returned no operating-system records for this site.", "Operating-system inventory is unavailable for this site.")), canMutate("operatingSystem", "create") ? workflowButton("Register OS", "create-operating-system", { className: "text-link" }) : "")}
         <div class="content-grid equal">
           ${panel("SSH key groups", collectionSummary(sshKeyGroupCollection), table(["Key group", "State", "Keys", "Sites"], keyRows, "SSH key groups", emptyCollectionMessage("sshKeyGroups", "The API returned no SSH key-group records for this site.", "SSH key-group inventory is unavailable for this site.")), `<button class="text-link" data-demo-action="Create SSH key group">Create group</button>`)}
           ${panel("Credentials and identity", "Inventory unsupported by the NICo REST contract", '<div class="empty-state"><strong>Credential inventory is not exposed by this API.</strong><br/>NICo supports credential mutations and per-site rotation convergence status, but it does not provide a credential-list endpoint. No empty inventory or rotation action is inferred here.</div>')}
@@ -1350,6 +1659,7 @@
   }
 
   const renderers = {
+    onboarding: renderOnboarding,
     overview: renderOverview,
     platform: renderPlatform,
     sites: renderSites,
@@ -1632,6 +1942,18 @@
 
   function replaceAdaptedResource(kind, raw, expectedId = "") {
     const definitions = {
+      expectedMachine: {
+        collection: "expectedMachines",
+        adapter: "adaptExpectedMachine"
+      },
+      ipBlock: {
+        collection: "ipBlocks",
+        adapter: "adaptIPBlock"
+      },
+      operatingSystem: {
+        collection: "operatingSystems",
+        adapter: "adaptOperatingSystem"
+      },
       tenant: {
         collection: "tenantAccounts",
         adapter: "adaptTenantAccount",
@@ -2115,11 +2437,12 @@
     const actionButtons = (details.actions || []).map((action) => typeof action === "string"
       ? runtime.dataMode === "mock" ? `<button class="button" data-demo-action="${escapeHTML(action)}">${escapeHTML(action)}</button>` : ""
       : workflowButton(action.label, action.workflow, { id: action.id, secondaryId: action.secondaryId, className: `button${action.danger ? " button-danger" : ""}` })).join("");
+    const docs = documentationLinks(drawerDocumentation[kind] || [], "documentation-links-drawer");
     const links = details.links?.length ? `<section class="detail-section"><h3>Related resources</h3><div class="related-links">${details.links.map((link) => `<button class="text-link" data-related-kind="${escapeHTML(link.kind)}" data-related-id="${escapeHTML(link.id)}">${escapeHTML(link.label)}</button>`).join("")}</div></section>` : "";
     const history = details.history ? `<section class="detail-section" data-testid="instance-status-history"><h3>Status history</h3>${details.history.status === "loading" ? '<div class="empty-state">Loading status history…</div>' : details.history.error ? `<div class="inline-alert" role="alert">${escapeHTML(details.history.error.message || details.history.error)}</div>` : details.history.items?.length ? `<ol class="status-history">${details.history.items.map((entry) => `<li><div>${statusBadge(entry.status)}</div><strong>${escapeHTML(entry.message || "No message returned")}</strong><span>${relativeTime(entry.createdAt || entry.created)}</span></li>`).join("")}</ol>` : '<div class="empty-state">The API returned no status history.</div>'}</section>` : "";
     const associations = details.associations ? `<section class="detail-section"><h3>Machine associations</h3>${details.associations.status === "loading" ? '<div class="empty-state">Loading machine associations…</div>' : details.associations.error ? `<div class="inline-alert" role="alert">${escapeHTML(details.associations.error.message || details.associations.error)}</div>` : details.associations.items?.length ? `<ul class="association-list">${details.associations.items.map((association) => { const machineId = association.machineId || ""; return machineId ? `<li><button class="text-link" data-related-kind="machine" data-related-id="${escapeHTML(machineId)}">${escapeHTML(machineId)}</button>${canMutate("machineAssociation", "delete", byId("instanceTypes", id)) ? workflowButton("Remove", "delete-machine-association", { id, secondaryId: machineId, className: "button button-small button-danger" }) : ""}</li>` : '<li><span class="empty-value">Malformed association: machineId was not returned</span></li>'; }).join("")}</ul>` : '<div class="empty-state">No machines are associated.</div>'}</section>` : "";
     const drawer = document.getElementById("machine-drawer");
-    drawer.innerHTML = `<div class="drawer-head"><div><div class="drawer-eyebrow">${escapeHTML(details.eyebrow)}</div><h2 class="drawer-title">${escapeHTML(details.title)}</h2></div><button class="close-button" id="drawer-close-v2" aria-label="Close details">${icon("i-close", "icon")}</button></div><div class="drawer-body">${canonicalDetailNotice}<div class="detail-status">${statusBadge(details.status)}<div class="detail-actions">${actionButtons}</div></div>${sections}${links}${history}${associations}</div>`;
+    drawer.innerHTML = `<div class="drawer-head"><div><div class="drawer-eyebrow">${escapeHTML(details.eyebrow)}</div><h2 class="drawer-title">${escapeHTML(details.title)}</h2></div><button class="close-button" id="drawer-close-v2" aria-label="Close details">${icon("i-close", "icon")}</button></div><div class="drawer-body">${canonicalDetailNotice}<div class="detail-status">${statusBadge(details.status)}<div class="detail-actions">${actionButtons}</div></div>${docs}${sections}${links}${history}${associations}</div>`;
     document.body.classList.add("drawer-open");
     drawer.setAttribute("aria-hidden", "false");
     document.getElementById("drawer-close-v2").addEventListener("click", closeDrawer);
@@ -2178,7 +2501,7 @@
     toastTimer = setTimeout(() => { toast.hidden = true; }, 3200);
   }
 
-  const inputField = (label, name, value = "", options = {}) => `<label class="form-field${options.wide ? " form-field-wide" : ""}"${options.hidden ? " hidden" : ""}><span>${escapeHTML(label)}${options.required ? " *" : ""}</span><input class="form-input" name="${escapeHTML(name)}" type="${options.type || "text"}" value="${escapeHTML(value ?? "")}"${options.required ? " required" : ""}${options.min !== undefined ? ` min="${escapeHTML(options.min)}"` : ""}${options.max !== undefined ? ` max="${escapeHTML(options.max)}"` : ""}${options.minLength ? ` minlength="${escapeHTML(options.minLength)}"` : ""}${options.pattern ? ` pattern="${escapeHTML(options.pattern)}"` : ""}${options.placeholder ? ` placeholder="${escapeHTML(options.placeholder)}"` : ""}${options.readonly ? " readonly" : ""}${options.disabled ? " disabled" : ""}/>${options.help ? `<small>${escapeHTML(options.help)}</small>` : ""}</label>`;
+  const inputField = (label, name, value = "", options = {}) => `<label class="form-field${options.wide ? " form-field-wide" : ""}"${options.hidden ? " hidden" : ""}><span>${escapeHTML(label)}${options.required ? " *" : ""}</span><input class="form-input" name="${escapeHTML(name)}" type="${options.type || "text"}" value="${escapeHTML(value ?? "")}"${options.required ? " required" : ""}${options.min !== undefined ? ` min="${escapeHTML(options.min)}"` : ""}${options.max !== undefined ? ` max="${escapeHTML(options.max)}"` : ""}${options.minLength ? ` minlength="${escapeHTML(options.minLength)}"` : ""}${options.maxLength ? ` maxlength="${escapeHTML(options.maxLength)}"` : ""}${options.pattern ? ` pattern="${escapeHTML(options.pattern)}"` : ""}${options.placeholder ? ` placeholder="${escapeHTML(options.placeholder)}"` : ""}${options.autocomplete ? ` autocomplete="${escapeHTML(options.autocomplete)}"` : ""}${options.readonly ? " readonly" : ""}${options.disabled ? " disabled" : ""}/>${options.help ? `<small>${escapeHTML(options.help)}</small>` : ""}</label>`;
   const textareaField = (label, name, value = "", options = {}) => `<label class="form-field form-field-wide"${options.hidden ? " hidden" : ""}><span>${escapeHTML(label)}${options.required ? " *" : ""}</span><textarea class="form-textarea${options.mono ? " mono" : ""}" name="${escapeHTML(name)}" rows="${options.rows || 4}"${options.required ? " required" : ""}${options.placeholder ? ` placeholder="${escapeHTML(options.placeholder)}"` : ""}${options.disabled ? " disabled" : ""}>${escapeHTML(value ?? "")}</textarea>${options.help ? `<small>${escapeHTML(options.help)}</small>` : ""}</label>`;
   const selectField = (label, name, options, selected = "", settings = {}) => {
     const selectedValues = new Set((Array.isArray(selected) ? selected : [selected]).map((value) => String(value)));
@@ -2394,6 +2717,15 @@
   };
   const firstBlocker = (...reasons) => reasons.find(Boolean) || "";
   const siteOptions = () => visibleItems("sites").filter((site) => hasStatus(site.status, ["registered"])).map((site) => ({ value: site.id, label: `${site.name} · ${site.location?.city || site.id}` }));
+  const expectedMachineSiteOptions = () => {
+    const context = operatorContext();
+    const options = siteOptions();
+    if (context.activePerspective === "provider" && context.providerAdmin) return options;
+    if (context.activePerspective === "tenant" && context.tenantAdmin) {
+      return options.filter((option) => canTargetMachineAtSite(option.value));
+    }
+    return [];
+  };
   const tenantAllocationSiteIds = () => {
     const tenantId = operatorContext().currentTenantId;
     return new Set(visibleItems("allocations")
@@ -2581,12 +2913,12 @@
       ? "Only known Ready or Reset, unassociated Machines at this site are selectable."
       : "No known Ready or Reset unassociated Machines are available at this site.";
   };
-  const allocationConstraintRow = () => `<div class="allocation-constraint-row form-field-wide" data-allocation-constraint-row>
-    ${selectField("Resource type", "resourceType", [{ value: "InstanceType", label: "Instance type" }, { value: "IPBlock", label: "IP block" }], "", { emptyLabel: "Select a resource type" })}
+  const allocationConstraintRow = (fixedType = "") => `<div class="allocation-constraint-row form-field-wide" data-allocation-constraint-row${fixedType ? ` data-fixed-resource-type="${escapeHTML(fixedType)}"` : ""}>
+    ${selectField("Resource type", "resourceType", [{ value: "InstanceType", label: "Instance type" }, { value: "IPBlock", label: "IP block" }], fixedType, { emptyLabel: "Select a resource type", required: Boolean(fixedType), disabled: Boolean(fixedType) })}
     ${selectField("Resource", "resourceTypeId", [], "", { emptyLabel: "Select a resource type first", disabled: true, help: "Only Ready resources from the selected authorized site are offered." })}
     ${selectField("Constraint type", "constraintType", ["Reserved"], "Reserved", { disabled: true })}
-    ${inputField("Constraint value", "constraintValue", "", { type: "number", min: 0, disabled: true })}
-    <button type="button" class="button secondary allocation-constraint-remove" data-remove-allocation-constraint aria-label="Remove allocation constraint">Remove</button>
+    ${inputField(fixedType === "IPBlock" ? "Allocated prefix length" : fixedType === "InstanceType" ? "Reserved machine count" : "Constraint value", "constraintValue", "", { type: "number", min: fixedType ? 1 : 0, disabled: true })}
+    ${fixedType ? "" : '<button type="button" class="button secondary allocation-constraint-remove" data-remove-allocation-constraint aria-label="Remove allocation constraint">Remove</button>'}
     <div class="form-note form-field-wide" data-allocation-constraint-note>Select a resource type to choose from known NICo inventory.</div>
   </div>`;
   const selectedSiteId = () => activeSite().id || visibleItems("sites")[0]?.id || "";
@@ -2694,13 +3026,19 @@
     const nvLinkDeleteBlocker = nvLinkLogicalPartition && (!["instances", "vpcs"].every((resource) => collectionCompleteAtSite(resource, nvLinkLogicalPartition.siteId)))
       ? "VPC or Instance topology is incomplete; refresh it before deleting this NVLink partition."
       : nvLinkInstanceIds.length || nvLinkVpcIds.length ? `Detach ${nvLinkInstanceIds.length} instance and ${nvLinkVpcIds.length} VPC association(s) before deleting this NVLink partition.` : "";
+    const allocationCreateFields = (fixedType = "") => `${inputField("Name", "name", "", { required: true, minLength: 2 })}${inputField("Description", "description")}${selectField("Tenant", "tenantId", accountOptions(), tenantId, { required: true })}${selectField("Site", "siteId", siteOptions(), siteId, { required: true })}<fieldset class="form-fieldset form-field-wide" data-allocation-constraints><legend>${fixedType ? `Required ${fixedType === "IPBlock" ? "network" : "compute"} constraint` : "Optional allocation constraints"}</legend><div class="allocation-constraint-list" data-allocation-constraint-list>${fixedType ? allocationConstraintRow(fixedType) : ""}</div>${fixedType ? "" : '<button type="button" class="button secondary" data-add-allocation-constraint>Add constraint</button>'}<div class="form-note form-field-wide" data-allocation-resource-note>${fixedType ? `This guided action is locked to one ${fixedType === "IPBlock" ? "root IP Block" : "Instance Type"} reservation.` : "Constraints use only known resources returned by NICo for the selected site."}</div></fieldset>`;
 
     const definitions = {
+      "create-expected-machine": { title: "Add expected machine", resource: "expectedMachine", action: "create", submit: "Add expected machine", fields: `${inputField("Name", "name", "", { minLength: 1 })}${selectField("Site", "siteId", expectedMachineSiteOptions(), expectedMachineSiteOptions().some((option) => option.value === siteId) ? siteId : expectedMachineSiteOptions()[0]?.value || "", { required: true })}${inputField("BMC MAC address", "bmcMacAddress", "", { required: true, pattern: "([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})", placeholder: "C4:5A:B1:C8:38:0D" })}${inputField("BMC IP address", "bmcIpAddress", "", { placeholder: "192.0.2.25" })}${inputField("Chassis serial number", "chassisSerialNumber", "", { required: true, minLength: 1, maxLength: 32 })}${inputField("BMC username", "defaultBmcUsername", "", { maxLength: 16, autocomplete: "off" })}${inputField("BMC password", "defaultBmcPassword", "", { type: "password", maxLength: 20, autocomplete: "new-password" })}${inputField("Rack ID", "rackId")}${inputField("SKU ID", "skuId")}${inputField("Manufacturer", "manufacturer")}${inputField("Model", "model")}${textareaField("Fallback DPU serial numbers JSON", "fallbackDPUSerialNumbers", "[]", { rows: 3, mono: true })}${textareaField("Labels JSON", "labels", "{}", { rows: 3, mono: true })}${checkboxField("DPF enabled", "isDpfEnabled", true, "Eligible for DPF-based provisioning.")}${checkboxField("Disable host lockdown", "disableLockdown", false, "Optional per-host lifecycle exception.")}<div class="form-note form-field-wide"><strong>Write-only credentials:</strong> the username and password are submitted only in this create request. NICo does not return them, and the UI does not retain them after submission.</div>` },
+      "create-ip-block": { title: "Create provider root IP Block", resource: "ipBlock", action: "create", submit: "Create IP Block", fields: `${inputField("Name", "name", "", { required: true, minLength: 2 })}${inputField("Description", "description")}${selectField("Site", "siteId", siteOptions(), siteId, { required: true })}${selectField("Routing type", "routingType", [{ value: "DatacenterOnly", label: "Datacenter only" }, { value: "Public", label: "Public" }], "DatacenterOnly", { required: true })}${inputField("Network prefix", "prefix", "", { required: true, placeholder: "10.60.0.0" })}${inputField("Prefix length", "prefixLength", "", { type: "number", required: true, min: 1, max: 128 })}${selectField("Protocol version", "protocolVersion", ["IPv4", "IPv6"], "IPv4", { required: true })}<div class="form-note form-field-wide">Provider root blocks belong to the Site. A later network Allocation derives a tenant-owned block from this prefix.</div>` },
+      "create-operating-system": { title: "Register raw iPXE operating system", resource: "operatingSystem", action: "create", submit: "Register OS", fields: `${inputField("Name", "name", "", { required: true, minLength: 2 })}${inputField("Description", "description")}${textareaField("iPXE script", "ipxeScript", "", { rows: 6, mono: true, required: true, placeholder: "#!ipxe\ndhcp\nchain https://boot.example.com/ubuntu.ipxe", help: "Required. Supply a reachable production boot target; raw iPXE is tenant-scoped and does not require a Site association." })}${textareaField("Default user data", "userData", "#cloud-config\npackages:\n  - nvidia-container-toolkit", { rows: 5, mono: true })}${checkboxField("Enable phone home", "phoneHomeEnabled", true, "A successful phone home is reported as a BootCompleted status-history event while the Instance remains Ready.")}${checkboxField("Allow Instance user-data override", "allowOverride", true)}<div class="form-note form-field-wide">This guided path uses the raw iPXE boot model. Templated iPXE and image-based operating systems have additional Site-specific requirements.</div>` },
       "create-tenant-account": { title: "Create tenant account", resource: "tenantAccount", action: "create", submit: "Create invitation", fields: inputField("Tenant organization", "tenantOrg", "", { required: true, pattern: "[A-Za-z0-9_-]+", minLength: 1, wide: true }) },
       "edit-tenant-account": { title: "Edit tenant account", resource: "tenantAccount", action: "update", submit: "Replace capabilities", item: account, fields: `${checkboxField("Targeted instance creation account default", "defaultTargeted", account?.targetedInstanceCreation?.accountDefault === true, "PATCH uses replace semantics for every site override.")}${capabilityRows}` },
       "accept-tenant-account": { title: "Accept tenant account invitation", resource: "tenantAccount", action: "accept", submit: "Accept invitation", item: account, fields: `${inputField("Tenant contact ID", "tenantContactId", runtime.currentUserId || "", { wide: true, help: "Optional when NICo can infer the requesting user." })}<div class="form-note">Accept only invitations belonging to the current Tenant. The API verifies the requesting user and Tenant Account.</div>` },
       "delete-tenant-account": { title: "Delete tenant account", resource: "tenantAccount", action: "delete", submit: "Delete tenant account", danger: true, item: account, fields: `<p>Delete the relationship with <strong>${escapeHTML(account?.displayName || id)}</strong>? Existing allocations must permit deletion.</p>` },
-      "create-allocation": { title: "Create allocation", resource: "allocation", action: "create", submit: "Create allocation", fields: `${inputField("Name", "name", "", { required: true, minLength: 2 })}${inputField("Description", "description")}${selectField("Tenant", "tenantId", accountOptions(), tenantId, { required: true })}${selectField("Site", "siteId", siteOptions(), siteId, { required: true })}<fieldset class="form-fieldset form-field-wide" data-allocation-constraints><legend>Optional allocation constraints</legend><div class="allocation-constraint-list" data-allocation-constraint-list></div><button type="button" class="button secondary" data-add-allocation-constraint>Add constraint</button><div class="form-note form-field-wide" data-allocation-resource-note>Constraints use only known resources returned by NICo for the selected site.</div></fieldset>` },
+      "create-allocation": { title: "Create allocation", resource: "allocation", action: "create", submit: "Create allocation", fields: allocationCreateFields() },
+      "create-compute-allocation": { title: "Create compute allocation", resource: "allocation", action: "create", submit: "Create compute allocation", fields: allocationCreateFields("InstanceType") },
+      "create-network-allocation": { title: "Create network allocation", resource: "allocation", action: "create", submit: "Create network allocation", fields: allocationCreateFields("IPBlock") },
       "edit-allocation": { title: "Edit allocation", resource: "allocation", action: "update", submit: "Save allocation", item: allocation, fields: `${inputField("Name", "name", allocation?.name, { required: true, minLength: 2 })}${inputField("Description", "description", allocation?.description || "")}` },
       "edit-allocation-constraint": { title: "Edit allocation constraint", resource: "allocation", action: "update", submit: "Update constraint", item: allocation, secondaryId: constraint?.id || secondaryId, fields: `${inputField("Resource", "resource", allocationResourceLabel(constraint), { readonly: true, wide: true })}${inputField(constraint?.resourceType === "IPBlock" ? "Allocated prefix length" : "Reserved machine count", "constraintValue", constraint?.constraintValue ?? "", { type: "number", required: true, min: 0 })}` },
       "delete-allocation": { title: "Delete allocation", resource: "allocation", action: "delete", submit: "Delete allocation", danger: true, item: allocation, fields: `<p>Delete <strong>${escapeHTML(allocation?.name || id)}</strong>? NICo will validate that dependent resources permit deletion.</p>` },
@@ -3100,7 +3438,8 @@
     }
     const root = ensureModalRoot();
     if (!root) return;
-    root.innerHTML = `<div class="modal-backdrop" data-modal-close><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="nico-dialog-title" data-workflow="${escapeHTML(workflow)}"><div class="modal-head"><div><div class="drawer-eyebrow">Authorized NICo workflow</div><h2 id="nico-dialog-title">${escapeHTML(definition.title)}</h2></div><button type="button" class="close-button" data-modal-close aria-label="Close dialog">${icon("i-close", "icon")}</button></div><form class="workflow-form"><div class="modal-body"><div class="form-grid">${definition.fields}</div><div class="inline-alert" role="alert"${definition.blockedReason ? "" : " hidden"}>${escapeHTML(definition.blockedReason || "")}</div></div><div class="modal-actions"><button type="button" class="button" data-modal-close>Cancel</button><button type="submit" class="button ${definition.danger ? "button-danger" : "button-primary"}"${definition.blockedReason ? " disabled" : ""}>${escapeHTML(definition.submit)}</button></div></form></section></div>`;
+    const workflowDocs = documentationLinks(documentationForWorkflow(workflow, definition.resource), "documentation-links-modal");
+    root.innerHTML = `<div class="modal-backdrop" data-modal-close><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="nico-dialog-title" data-workflow="${escapeHTML(workflow)}"><div class="modal-head"><div><div class="drawer-eyebrow">Authorized NICo workflow</div><h2 id="nico-dialog-title">${escapeHTML(definition.title)}</h2>${workflowDocs}</div><button type="button" class="close-button" data-modal-close aria-label="Close dialog">${icon("i-close", "icon")}</button></div><form class="workflow-form"><div class="modal-body"><div class="form-grid">${definition.fields}</div><div class="inline-alert" role="alert"${definition.blockedReason ? "" : " hidden"}>${escapeHTML(definition.blockedReason || "")}</div></div><div class="modal-actions"><button type="button" class="button" data-modal-close>Cancel</button><button type="submit" class="button ${definition.danger ? "button-danger" : "button-primary"}"${definition.blockedReason ? " disabled" : ""}>${escapeHTML(definition.submit)}</button></div></form></section></div>`;
     root.querySelectorAll?.("[data-modal-close]").forEach((element) => element.addEventListener("click", (event) => {
       if (event.currentTarget === event.target || event.currentTarget.matches?.("button")) closeWorkflowDialog();
     }));
@@ -3108,7 +3447,7 @@
     if (form && ["create-instance", "batch-create-instances"].includes(workflow)) {
       bindInstanceCreationDependencies(form, workflow === "batch-create-instances");
     }
-    if (form && workflow === "create-allocation") bindAllocationCreationDependencies(form);
+    if (form && ["create-allocation", "create-compute-allocation", "create-network-allocation"].includes(workflow)) bindAllocationCreationDependencies(form);
     if (form && workflow === "associate-machines") bindMachineAssociationSelection(form);
     if (form && workflow === "create-vpc") bindVPCCreationDependencies(form);
     if (form && workflow === "create-address-space") bindAddressSpaceCreationDependencies(form);
@@ -3210,6 +3549,9 @@
   }
 
   function mutationResourceForWorkflow(workflow) {
+    if (workflow.includes("expected-machine")) return "expectedMachine";
+    if (workflow.includes("ip-block")) return "ipBlock";
+    if (workflow.includes("operating-system")) return "operatingSystem";
     if (workflow.includes("tenant-account")) return "tenantAccount";
     if (workflow.includes("allocation")) return "allocation";
     if (workflow.includes("machine")) return "machineAssociation";
@@ -3230,10 +3572,24 @@
     return "update";
   }
 
-  function mutationErrorMessage(error) {
+  function mutationErrorMessage(error, submittedRequestBody = null) {
     if (Number(error?.status) === 403) return "The current API identity is not authorized for this action or resource scope";
     const body = error?.body;
-    if (typeof body === "string") return body;
+    const sensitiveKey = /(?:password|username|token|secret|credential|authorization|api[_-]?key|ipxe[_-]?script|user[_-]?data|image[_-]?url|artifact[_-]?url)/i;
+    const submittedSecrets = [];
+    const collectSubmittedSecrets = (value, key = "", depth = 0) => {
+      if (depth > 6 || value === undefined || value === null) return;
+      if (typeof value !== "object") {
+        if (sensitiveKey.test(key) && String(value).length > 0) submittedSecrets.push(String(value));
+        return;
+      }
+      const entries = Array.isArray(value) ? value.map((entry) => [key, entry]) : Object.entries(value);
+      entries.forEach(([name, entry]) => collectSubmittedSecrets(entry, name, depth + 1));
+    };
+    collectSubmittedSecrets(submittedRequestBody);
+    const redact = (value) => submittedSecrets.reduce((text, secret) => text.split(secret).join("[redacted]"), String(value))
+      .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]");
+    if (typeof body === "string") return redact(body).slice(0, 2000);
     const fieldDetails = [];
     const collectFieldDetails = (value, path = "", depth = 0) => {
       if (fieldDetails.length >= 12 || depth > 4 || value === undefined || value === null) return;
@@ -3245,6 +3601,10 @@
       const entries = Array.isArray(value) ? value.map((entry, index) => [String(index + 1), entry]) : Object.entries(value);
       entries.slice(0, 12 - fieldDetails.length).forEach(([name, entry]) => {
         const childPath = path ? `${path}.${name}` : name;
+        if (sensitiveKey.test(name)) {
+          fieldDetails.push(`${childPath}: [redacted]`);
+          return;
+        }
         collectFieldDetails(entry, childPath, depth + 1);
       });
     };
@@ -3254,7 +3614,7 @@
     )).filter(Boolean).join("; ") : "";
     const detail = body?.message || body?.detail || body?.error || errors || error?.message || "NICo rejected the request";
     const fieldSummary = fieldDetails.join("; ");
-    return `${String(detail)}${fieldSummary ? ` — ${fieldSummary}` : ""}`.slice(0, 2000);
+    return redact(`${String(detail)}${fieldSummary ? ` — ${fieldSummary}` : ""}`).slice(0, 2000);
   }
 
   function validateMutationResponse(workflow, id, secondaryId, response, form, submittedRequestBody) {
@@ -3300,7 +3660,17 @@
     if (workflow === "create-tenant-account" && object.tenantOrg !== formValue(form, "tenantOrg").trim()) {
       throw new Error("NICo returned a Tenant Account response for a different organization");
     }
-    if (workflow === "create-allocation" && (object.tenantId !== formValue(form, "tenantId") || object.siteId !== formValue(form, "siteId"))) {
+    if (workflow === "create-expected-machine" && object.siteId !== formValue(form, "siteId")) {
+      throw new Error("NICo returned an Expected Machine response outside the requested Site");
+    }
+    if (workflow === "create-ip-block" && object.siteId !== formValue(form, "siteId")) {
+      throw new Error("NICo returned an IP Block response outside the requested Site");
+    }
+    if (workflow === "create-operating-system" && object.name !== formValue(form, "name").trim()) {
+      throw new Error("NICo returned an Operating System response for a different definition");
+    }
+    if (["create-allocation", "create-compute-allocation", "create-network-allocation"].includes(workflow)
+      && (object.tenantId !== formValue(form, "tenantId") || object.siteId !== formValue(form, "siteId"))) {
       throw new Error("NICo returned an Allocation response outside the requested Tenant or Site");
     }
     if (workflow === "create-instance-type" && object.siteId !== formValue(form, "siteId")) {
@@ -3326,6 +3696,14 @@
     const alert = form.querySelector?.('[role="alert"]');
     const submit = form.querySelector?.('[type="submit"]');
     if (alert) alert.hidden = true;
+    const expectedMachineCredentials = workflow === "create-expected-machine"
+      ? Object.fromEntries(["defaultBmcUsername", "defaultBmcPassword"].map((name) => {
+          const value = formValue(form, name).trim();
+          const field = form.elements?.namedItem(name);
+          if (field) field.value = "";
+          return [name, value];
+        }))
+      : null;
     const currentDefinition = workflowDefinition(workflow, id, secondaryId);
     if (!currentDefinition || !canMutate(currentDefinition.resource, currentDefinition.action, currentDefinition.item)) {
       if (alert) {
@@ -3354,7 +3732,62 @@
     let response;
     let submittedRequestBody;
     try {
-      if (workflow === "create-tenant-account") response = await mutationClient.createTenantAccount({ tenantOrg: formValue(form, "tenantOrg").trim() });
+      if (workflow === "create-expected-machine") {
+        const expectedSiteId = formValue(form, "siteId");
+        if (!canCreateExpectedMachineAtSite(expectedSiteId)) {
+          throw new Error("Targeted Expected Machine creation is not enabled for the selected Site");
+        }
+        const body = {
+          siteId: expectedSiteId,
+          bmcMacAddress: formValue(form, "bmcMacAddress").trim(),
+          chassisSerialNumber: formValue(form, "chassisSerialNumber").trim(),
+          isDpfEnabled: checked(form, "isDpfEnabled"),
+          fallbackDPUSerialNumbers: parseJSONField(form, "fallbackDPUSerialNumbers", "array", []),
+          labels: parseJSONField(form, "labels", "object", {})
+        };
+        ["name", "bmcIpAddress", "rackId", "skuId", "manufacturer", "model"]
+          .forEach((name) => optionalText(body, form, name));
+        Object.entries(expectedMachineCredentials || {}).forEach(([name, value]) => {
+          if (value) body[name] = value;
+        });
+        if (checked(form, "disableLockdown")) body.hostLifecycleProfile = { disableLockdown: true };
+        submittedRequestBody = body;
+        response = await mutationClient.createExpectedMachine(body);
+      } else if (workflow === "create-ip-block") {
+        const protocolVersion = formValue(form, "protocolVersion");
+        const prefix = formValue(form, "prefix").trim();
+        const prefixLength = Number(formValue(form, "prefixLength"));
+        const ipv4Parts = prefix.split(".");
+        const isIPv4 = ipv4Parts.length === 4 && ipv4Parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255);
+        if (protocolVersion === "IPv4" && !isIPv4) throw new Error("IPv4 blocks require a valid IPv4 network prefix");
+        if (protocolVersion === "IPv6" && !prefix.includes(":")) throw new Error("IPv6 blocks require a valid IPv6 network prefix");
+        const maximum = protocolVersion === "IPv4" ? 32 : 128;
+        if (!Number.isInteger(prefixLength) || prefixLength < 1 || prefixLength > maximum) {
+          throw new Error(`${protocolVersion} prefix length must be an integer from 1 through ${maximum}`);
+        }
+        const body = {
+          name: formValue(form, "name").trim(),
+          siteId: formValue(form, "siteId"),
+          routingType: formValue(form, "routingType"),
+          prefix,
+          prefixLength,
+          protocolVersion
+        };
+        optionalText(body, form, "description");
+        submittedRequestBody = body;
+        response = await mutationClient.createIPBlock(body);
+      } else if (workflow === "create-operating-system") {
+        const body = {
+          name: formValue(form, "name").trim(),
+          ipxeScript: formValue(form, "ipxeScript"),
+          phoneHomeEnabled: checked(form, "phoneHomeEnabled"),
+          allowOverride: checked(form, "allowOverride")
+        };
+        optionalText(body, form, "description");
+        optionalText(body, form, "userData", { preserveWhitespace: true });
+        submittedRequestBody = body;
+        response = await mutationClient.createOperatingSystem(body);
+      } else if (workflow === "create-tenant-account") response = await mutationClient.createTenantAccount({ tenantOrg: formValue(form, "tenantOrg").trim() });
       else if (workflow === "edit-tenant-account") {
         if (byId("tenantAccounts", id)?.siteCapabilitiesAvailable === false) throw new Error("Complete Tenant Account site-capability detail is required before replacement");
         const siteCapabilities = [{ siteIds: [], targetedInstanceCreation: checked(form, "defaultTargeted") }];
@@ -3377,10 +3810,17 @@
         const tenantContactId = formValue(form, "tenantContactId").trim();
         response = await mutationClient.updateTenantAccount(id, tenantContactId ? { tenantContactId } : {});
       } else if (workflow === "delete-tenant-account") response = await mutationClient.deleteTenantAccount(id);
-      else if (workflow === "create-allocation") {
+      else if (["create-allocation", "create-compute-allocation", "create-network-allocation"].includes(workflow)) {
         const body = { name: formValue(form, "name").trim(), tenantId: formValue(form, "tenantId"), siteId: formValue(form, "siteId") };
         optionalText(body, form, "description");
         const allocationConstraints = allocationConstraintRequests(form);
+        const requiredType = workflow === "create-compute-allocation" ? "InstanceType"
+          : workflow === "create-network-allocation" ? "IPBlock" : "";
+        if (requiredType && (allocationConstraints.length !== 1
+          || allocationConstraints[0].resourceType !== requiredType
+          || allocationConstraints[0].constraintValue < 1)) {
+          throw new Error(`This guided action requires exactly one positive ${requiredType === "IPBlock" ? "root IP Block" : "Instance Type"} reservation`);
+        }
         if (allocationConstraints.length) body.allocationConstraints = allocationConstraints;
         submittedRequestBody = body;
         response = await mutationClient.createAllocation(body);
@@ -3689,6 +4129,7 @@
       await refreshResources().catch(() => null);
       if (["associate-machines", "delete-machine-association"].includes(workflow)) await requestInstanceTypeAssociations(id, { force: true });
       if (convergence?.instance) convergence.targets.forEach((target) => startInstancePolling(target.id, target));
+      else if (convergence?.expectedMachine) startExpectedMachineDiscoveryPolling(convergence);
       else if (convergence?.association) startAssociationPolling(convergence);
       else if (convergence) startProviderResourcePolling(convergence);
       const instanceWorkflows = new Set(["create-instance", "batch-create-instances", "edit-instance", "reboot-instance", "delete-instance"]);
@@ -3707,7 +4148,7 @@
     } catch (error) {
       if (Number(error?.status) === 403) deniedMutations.add(mutationKey(mutationResourceForWorkflow(workflow), mutationActionForWorkflow(workflow)));
       if (alert) {
-        alert.textContent = `${Number(error?.status) ? `HTTP ${error.status}: ` : ""}${mutationErrorMessage(error)}`;
+        alert.textContent = `${Number(error?.status) ? `HTTP ${error.status}: ` : ""}${mutationErrorMessage(error, submittedRequestBody)}`;
         alert.hidden = false;
       }
     } finally {
@@ -3994,6 +4435,78 @@
   }, new Map());
   const serializedStatusHistoryCounts = (entries) => Object.fromEntries(statusHistoryCounts(entries));
 
+  function startExpectedMachineDiscoveryPolling(spec) {
+    if (!spec?.id || !mutationClient?.getExpectedMachine || !mutationClient?.getMachine) return;
+    const key = resourceDetailKey("expectedMachine", spec.id);
+    const generation = ++convergenceGeneration;
+    providerPollGenerations.set(key, generation);
+    const intervalMs = Math.max(50, Number(runtime.providerPollIntervalMs) || Number(runtime.instancePollIntervalMs) || 3000);
+    const maxAttempts = Math.max(1, Number(runtime.providerPollMaxAttempts) || Number(runtime.instancePollMaxAttempts) || 240);
+    let attempt = 0;
+    const poll = async () => {
+      if (generation !== providerPollGenerations.get(key)) return;
+      attempt += 1;
+      try {
+        const rawExpectedMachine = await mutationClient.getExpectedMachine(spec.id);
+        if (!rawExpectedMachine || typeof rawExpectedMachine !== "object" || Array.isArray(rawExpectedMachine)) {
+          const error = new Error("NICo returned an invalid Expected Machine discovery response");
+          error.invalidPayload = true;
+          throw error;
+        }
+        const expectedMachine = replaceAdaptedResource("expectedMachine", rawExpectedMachine, spec.id);
+        if (!expectedMachine || (spec.expectedSiteId && expectedMachine.siteId !== spec.expectedSiteId)) {
+          const error = new Error("NICo returned Expected Machine discovery outside the requested resource or Site");
+          error.invalidPayload = true;
+          throw error;
+        }
+        if (expectedMachine.machineId) {
+          const rawMachine = await mutationClient.getMachine(expectedMachine.machineId);
+          if (!rawMachine || typeof rawMachine !== "object" || Array.isArray(rawMachine)
+            || rawMachine.id !== expectedMachine.machineId
+            || (spec.expectedSiteId && rawMachine.siteId !== spec.expectedSiteId)) {
+            const error = new Error("NICo returned an invalid, mismatched, or wrong-Site discovered Machine");
+            error.invalidPayload = true;
+            throw error;
+          }
+          if (hasStatus(rawMachine.status, ["ready", "reset"])) {
+            let refreshed = false;
+            await refreshResources().then(() => { refreshed = true; }).catch(() => null);
+            if (generation !== providerPollGenerations.get(key)) return;
+            const refreshedExpected = byId("expectedMachines", spec.id);
+            const refreshedMachine = byId("machines", expectedMachine.machineId);
+            if (refreshed && refreshedExpected?.machineId === expectedMachine.machineId
+              && refreshedMachine
+              && (!spec.expectedSiteId || refreshedMachine.siteId === spec.expectedSiteId)
+              && hasStatus(refreshedMachine.status, ["ready", "reset"])) {
+              providerPollGenerations.delete(key);
+              renderCurrentView({ preserveDrawer: true });
+              showToast("Machine discovered", `${refreshedMachine.controllerMachineId || refreshedMachine.id} reached ${refreshedMachine.status}.`);
+              return;
+            }
+          }
+        }
+        renderCurrentView({ preserveDrawer: true });
+      } catch (error) {
+        if (generation !== providerPollGenerations.get(key)) return;
+        const status = Number(error?.status) || 0;
+        const retryable = !error?.invalidPayload && (status === 0 || status === 404 || status === 408 || status === 409 || status === 429 || status >= 500);
+        if (!retryable) {
+          providerPollGenerations.delete(key);
+          renderCurrentView({ preserveDrawer: true });
+          showToast("Machine discovery tracking failed", mutationErrorMessage(error));
+          return;
+        }
+      }
+      if (attempt < maxAttempts && generation === providerPollGenerations.get(key)) setTimeout(poll, intervalMs);
+      else if (generation === providerPollGenerations.get(key)) {
+        providerPollGenerations.delete(key);
+        renderCurrentView({ preserveDrawer: true });
+        showToast("Machine discovery still converging", `${spec.id} has not linked a Ready or Reset Machine within the UI polling window.`);
+      }
+    };
+    void poll();
+  }
+
   function startProviderResourcePolling(spec) {
     if (!spec?.kind || !spec.id) return;
     const key = resourceDetailKey(spec.kind, spec.id);
@@ -4006,6 +4519,8 @@
     // provider window long enough to observe the resulting terminal 404.
     const maxAttempts = Math.max(1, Number(runtime.providerPollMaxAttempts) || Number(runtime.instancePollMaxAttempts) || 240);
     const definitions = {
+      ipBlock: { getter: mutationClient?.getIPBlock?.bind(mutationClient), collection: "ipBlocks", label: "IP Block" },
+      operatingSystem: { getter: mutationClient?.getOperatingSystem?.bind(mutationClient), collection: "operatingSystems", label: "Operating System" },
       tenant: { getter: mutationClient?.getTenantAccount?.bind(mutationClient), collection: "tenantAccounts", label: "Tenant Account" },
       allocation: { getter: mutationClient?.getAllocation?.bind(mutationClient), collection: "allocations", label: "Allocation" },
       instanceType: { getter: mutationClient?.getInstanceType?.bind(mutationClient), collection: "instanceTypes", label: "Instance Type" },
@@ -4203,7 +4718,7 @@
   }
 
   function buildWorkflowConvergence(workflow, id, secondaryId, response, form, submittedRequestBody) {
-    const responseId = ["create-tenant-account", "create-allocation", "create-instance-type", "create-vpc", "create-address-space", "create-infiniband-partition", "create-nvlink-logical-partition"].includes(workflow)
+    const responseId = ["create-ip-block", "create-operating-system", "create-tenant-account", "create-allocation", "create-compute-allocation", "create-network-allocation", "create-instance-type", "create-vpc", "create-address-space", "create-infiniband-partition", "create-nvlink-logical-partition"].includes(workflow)
       && !Array.isArray(response) && response?.id ? response.id : id;
     const responseStatus = typeof response?.status === "string"
       ? response.status : response?.status?.status || response?.status?.state || "";
@@ -4212,6 +4727,22 @@
       responseStatus,
       errorObserved: hasStatus(responseStatus, ["error"])
     });
+    if (workflow === "create-expected-machine") return {
+      expectedMachine: true,
+      id: response?.id,
+      expectedSiteId: formValue(form, "siteId")
+    };
+    if (workflow === "create-ip-block") return {
+      kind: "ipBlock", id: responseId, successStates: ["Ready"],
+      expected: (block) => block.siteId === formValue(form, "siteId")
+        && block.name === formValue(form, "name").trim()
+        && block.prefix === formValue(form, "prefix").trim()
+        && Number(block.prefixLength) === Number(formValue(form, "prefixLength"))
+    };
+    if (workflow === "create-operating-system") return {
+      kind: "operatingSystem", id: responseId, successStates: ["Ready"],
+      expected: (operatingSystem) => operatingSystem.name === formValue(form, "name").trim()
+    };
     if (workflow === "create-tenant-account") return {
       kind: "tenant", id: responseId, successStates: ["Invited"], openOnFirstSeen: true,
       expected: (account) => account.tenantOrg === formValue(form, "tenantOrg").trim()
@@ -4232,10 +4763,10 @@
     }
     if (workflow === "accept-tenant-account") return { kind: "tenant", id, successStates: ["Ready"], ...providerBarrier("tenantAccounts") };
     if (workflow === "delete-tenant-account") return { kind: "tenant", id, deleting: true, ...providerBarrier("tenantAccounts") };
-    if (["create-allocation", "edit-allocation", "edit-allocation-constraint", "delete-allocation"].includes(workflow)) {
+    if (["create-allocation", "create-compute-allocation", "create-network-allocation", "edit-allocation", "edit-allocation-constraint", "delete-allocation"].includes(workflow)) {
       if (workflow === "delete-allocation") return { kind: "allocation", id, deleting: true, ...providerBarrier("allocations") };
       const submittedConstraints = [];
-      if (workflow === "create-allocation") {
+      if (["create-allocation", "create-compute-allocation", "create-network-allocation"].includes(workflow)) {
         submittedConstraints.push(...(submittedRequestBody?.allocationConstraints || []));
       }
       const expected = workflow === "edit-allocation-constraint"
@@ -4246,7 +4777,8 @@
               && allocation.tenantId === formValue(form, "tenantId")
               && allocation.siteId === formValue(form, "siteId")
               && sameValue(normalizedConstraints(allocation.allocationConstraints), normalizedConstraints(submittedConstraints));
-      return { kind: "allocation", id: responseId, successStates: ["Registered"], expected, openOnFirstSeen: workflow === "create-allocation", ...(workflow === "create-allocation" ? {} : providerBarrier("allocations")) };
+      const create = ["create-allocation", "create-compute-allocation", "create-network-allocation"].includes(workflow);
+      return { kind: "allocation", id: responseId, successStates: ["Registered"], expected, openOnFirstSeen: create, ...(create ? {} : providerBarrier("allocations")) };
     }
     if (["create-instance-type", "edit-instance-type", "delete-instance-type"].includes(workflow)) {
       if (workflow === "delete-instance-type") return { kind: "instanceType", id, deleting: true, ...providerBarrier("instanceTypes") };
@@ -4551,7 +5083,10 @@
     developmentAuthorizationRoles,
     deriveOperatorContext,
     effectiveTargetedInstanceCreation,
-    reconciledTotal
+    reconciledTotal,
+    officialNICoDocumentationOrigin,
+    officialNICoDocumentation,
+    officialNICoDocumentationURL
   });
   if (browserWindow) browserWindow.NICO_APP = application;
   if (typeof module !== "undefined" && module.exports) module.exports = application;
