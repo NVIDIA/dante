@@ -90,10 +90,13 @@ data:
     pod_gateway=$(ip -4 route show default dev eth0 | awk '$1=="default"{print $3; exit}')
     ip route replace table 10050100 default via "$pod_gateway" dev eth0 onlink metric 100
     ip rule show | grep -q "to $tenant_site_prefix lookup 10050100" || ip rule add to "$tenant_site_prefix" lookup 10050100 priority 900
-    # Tenant DNS goes to the lab relay at 192.168.49.1, which has no route
-    # back to tenant prefixes; source it from this router's own bmcadmin
-    # address instead (DNS carries no client identity, unlike PXE, which
-    # NICo matches by remote IP and therefore stays un-NATed).
+    # Tenant traffic to the lab relay at 192.168.49.1 (DNS, and the NICo API
+    # proxy on 443 that Scout in the discovery image uses while a released
+    # host is still in its tenant VRF during cleanup) is sourced from this
+    # router's own bmcadmin address: the relay has no route back to tenant
+    # prefixes and would answer out its pod default route. Neither carries
+    # client identity by IP, unlike PXE, which NICo matches by remote IP and
+    # therefore stays un-NATed.
     # Keep bridged frames (the DPUs' admin VNIs cross br-evpn here) out of
     # this pod's IP netfilter hooks: microk8s nodes enable
     # bridge-nf-call-iptables, and bridged TCP through an nft forward chain
@@ -109,8 +112,7 @@ data:
       chain postrouting {
         type nat hook postrouting priority srcnat; policy accept;
         oifname "eth0" ip saddr $tenant_site_prefix counter masquerade
-        oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 udp dport 53 counter masquerade
-        oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 tcp dport 53 counter masquerade
+        oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 counter masquerade
       }
     }
     NFT
