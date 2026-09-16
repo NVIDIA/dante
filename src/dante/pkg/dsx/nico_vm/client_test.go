@@ -446,7 +446,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"table ip nico_egress {",
 		"type nat hook postrouting priority srcnat; policy accept;",
 		`oifname "eth0" ip saddr $tenant_site_prefix counter masquerade`,
-		`oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 counter masquerade`,
+		`oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 udp dport 53 counter masquerade`,
+		`oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 tcp dport { 53, 443, 5000 } counter masquerade`,
 		"sysctl -w net.bridge.bridge-nf-call-iptables=0",
 		// Mutable tag rebuilt by build-router.sh: a cached stale image has no
 		// nftables and crash-loops the pod.
@@ -465,6 +466,11 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	// route-dependent nft expressions may run in this pod's forward path.
 	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "maxseg size set rt mtu") {
 		t.Error("router must not clamp MSS via rt mtu (kernel NULL dereference on bridged TCP)")
+	}
+	// The relay masquerade is port-scoped to its listeners; an all-port rule
+	// would turn the relay into a general tenant boundary.
+	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "ip daddr 192.168.49.1 counter masquerade") {
+		t.Error("router must scope the relay masquerade to the relay's listener ports")
 	}
 	// PXE stays un-NATed: NICo matches boot requests by remote IP.
 	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "daddr 192.168.49.202") {
