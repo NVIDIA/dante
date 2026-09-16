@@ -152,6 +152,11 @@ import (
 	validate_k8s "github.com/nvidia/dante/src/dante/tasks/validate_k8s/types"
 	validate_kas "github.com/nvidia/dante/src/dante/tasks/validate_kas/types"
 	validate_system "github.com/nvidia/dante/src/dante/tasks/validate_system/types"
+	apply_vmaas_tenant_resources "github.com/nvidia/dante/src/dante/tasks/vmaas/apply_vmaas_tenant_resources/types"
+	create_vmaas_tenant_control_plane "github.com/nvidia/dante/src/dante/tasks/vmaas/create_vmaas_tenant_control_plane/types"
+	deploy_kamaji "github.com/nvidia/dante/src/dante/tasks/vmaas/deploy_kamaji/types"
+	mirror_vmaas_tenant_kubeconfig "github.com/nvidia/dante/src/dante/tasks/vmaas/mirror_vmaas_tenant_kubeconfig/types"
+	validate_vmaas_bootstrap "github.com/nvidia/dante/src/dante/tasks/vmaas/validate_vmaas_bootstrap/types"
 )
 
 type TasksConfig struct {
@@ -301,6 +306,11 @@ type TasksConfig struct {
 	ValidateK8s                    validate_k8s.Config                       `yaml:"validate-k8s"`
 	ValidateKas                    validate_kas.Config                       `yaml:"validate-kas"`
 	ValidateSystem                 validate_system.Config                    `yaml:"validate-system"`
+	ApplyVmaasTenantResources      apply_vmaas_tenant_resources.Config       `yaml:"apply-vmaas-tenant-resources"`
+	CreateVmaasTenantControlPlane  create_vmaas_tenant_control_plane.Config  `yaml:"create-vmaas-tenant-control-plane"`
+	DeployKamaji                   deploy_kamaji.Config                      `yaml:"deploy-kamaji"`
+	MirrorVmaasTenantKubeconfig    mirror_vmaas_tenant_kubeconfig.Config     `yaml:"mirror-vmaas-tenant-kubeconfig"`
+	ValidateVmaasBootstrap         validate_vmaas_bootstrap.Config           `yaml:"validate-vmaas-bootstrap"`
 }
 
 type WorkflowResults struct {
@@ -450,6 +460,11 @@ type WorkflowResults struct {
 	ValidateK8s                    *validate_k8s.Result                       `yaml:"validate-k8s"`
 	ValidateKas                    *validate_kas.Result                       `yaml:"validate-kas"`
 	ValidateSystem                 *validate_system.Result                    `yaml:"validate-system"`
+	ApplyVmaasTenantResources      *apply_vmaas_tenant_resources.Result       `yaml:"apply-vmaas-tenant-resources"`
+	CreateVmaasTenantControlPlane  *create_vmaas_tenant_control_plane.Result  `yaml:"create-vmaas-tenant-control-plane"`
+	DeployKamaji                   *deploy_kamaji.Result                      `yaml:"deploy-kamaji"`
+	MirrorVmaasTenantKubeconfig    *mirror_vmaas_tenant_kubeconfig.Result     `yaml:"mirror-vmaas-tenant-kubeconfig"`
+	ValidateVmaasBootstrap         *validate_vmaas_bootstrap.Result           `yaml:"validate-vmaas-bootstrap"`
 }
 
 var (

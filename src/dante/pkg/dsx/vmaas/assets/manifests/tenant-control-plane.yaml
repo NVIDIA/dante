@@ -1,0 +1,75 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Kamaji TenantControlPlane for the VMaaS tenant cluster. Ported from
+# dsx-sbom components/launchlayer-vmaas-compute-bootstrap/templates/
+# kamaji-tenantcontrolplane.yaml (defaults from that chart's values.yaml:
+# k8s v1.36.0, serviceCidr 10.112.0.0/12, podCidr 172.16.0.0/16,
+# konnectivity v0.28.6 with a hostNetwork DaemonSet agent). Kamaji emits
+# Secret <name>-admin-kubeconfig (keys admin.conf, admin.svc) in this
+# namespace once the control plane is up.
+#
+# Differences from dsx-sbom, on purpose:
+# - no node-role.kubernetes.io/control-plane nodeSelector (single-node lab);
+# - requests sized for a lab instead of 8Gi/2000m limits per component;
+# - the LoadBalancer address is optional: when no tenant API IP is given
+#   the MetalLB annotation and networkProfile.address are omitted and
+#   Kamaji takes whatever address the LoadBalancer Service receives.
+# Placeholders (uppercase, dante-prefixed) are rendered by pkg/dsx/vmaas before apply.
+apiVersion: kamaji.clastix.io/v1alpha1
+kind: TenantControlPlane
+metadata:
+  name: DANTE_TENANT_NAME
+  namespace: DANTE_TENANT_NAMESPACE
+  labels:
+    tenant.clastix.io: DANTE_TENANT_NAME
+    app.kubernetes.io/managed-by: dante
+spec:
+  dataStore: DANTE_KAMAJI_DATASTORE
+  controlPlane:
+    deployment:
+      replicas: DANTE_TENANT_REPLICAS
+      additionalMetadata:
+        labels:
+          tenant.clastix.io: DANTE_TENANT_NAME
+      extraArgs:
+        apiServer:
+          - --v=2
+        controllerManager: []
+        scheduler: []
+      resources:
+        apiServer:
+          requests: { memory: "1Gi", cpu: "500m" }
+        controllerManager:
+          requests: { memory: "512Mi", cpu: "250m" }
+        scheduler:
+          requests: { memory: "256Mi", cpu: "250m" }
+    service:
+      serviceType: LoadBalancer
+      additionalMetadata:
+        annotations:
+          DANTE_LOADBALANCER_ANNOTATION
+  kubernetes:
+    version: DANTE_KUBERNETES_VERSION
+    kubelet:
+      cgroupfs: systemd
+    admissionControllers:
+      - ResourceQuota
+      - LimitRanger
+  networkProfile:
+    DANTE_NETWORK_ADDRESS
+    port: 6443
+    certSANs:
+      DANTE_CERT_SANS
+    serviceCidr: DANTE_SERVICE_CIDR
+    podCidr: DANTE_POD_CIDR
+  addons:
+    coreDNS: {}
+    konnectivity:
+      server:
+        port: 8132
+        version: DANTE_KONNECTIVITY_VERSION
+      agent:
+        mode: DaemonSet
+        version: DANTE_KONNECTIVITY_VERSION
+        hostNetwork: true
