@@ -29,6 +29,7 @@ var machineSpecStackFields = map[machinespec.Field]string{
 	machinespec.FieldMemory:             "MemoryMiB",
 	machinespec.FieldMaxNICSlots:        "MaxNICSlots",
 	machinespec.FieldNICModel:           "NICModel",
+	machinespec.FieldDiskModel:          "DiskModel",
 	machinespec.FieldFirmware:           "Firmware",
 	machinespec.FieldNICs:               "NICs",
 	machinespec.FieldAllowEgress:        "AllowEgress",

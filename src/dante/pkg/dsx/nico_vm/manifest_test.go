@@ -178,6 +178,8 @@ func TestRenderStackManifestUsesNativeARM64PXEHosts(t *testing.T) {
 		for key, want := range map[string]string{
 			"image": "nico-local/blank-host", "arch": "aarch64", "nic_model": "virtio-net-pci",
 			"firmware": "/usr/share/qemu-efi-aarch64/QEMU_EFI.fd",
+			// Tenant OS installers only consider /dev/nvme* and /dev/sd*.
+			"disk_model": "nvme",
 		} {
 			if vm[key] != want {
 				t.Errorf("%s %s = %v, want %s", name, key, vm[key], want)
