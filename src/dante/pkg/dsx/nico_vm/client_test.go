@@ -446,7 +446,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"type nat hook postrouting priority srcnat; policy accept;",
 		`oifname "eth0" ip saddr $tenant_site_prefix counter masquerade`,
 		`oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 udp dport 53 counter masquerade`,
-		"tcp flags syn tcp option maxseg size set rt mtu counter",
+		"sysctl -w net.bridge.bridge-nf-call-iptables=0",
 		// Mutable tag rebuilt by build-router.sh: a cached stale image has no
 		// nftables and crash-loops the pod.
 		"imagePullPolicy: Always",
@@ -459,6 +459,11 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	}
 	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "7.243.100.0") {
 		t.Error("router must not hardcode the tenant prefix; attach-nico.sh renders it from nico.TenantSitePrefix")
+	}
+	// Evaluating "rt mtu" on bridged frames crashed the station kernel; no
+	// route-dependent nft expressions may run in this pod's forward path.
+	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "maxseg size set rt mtu") {
+		t.Error("router must not clamp MSS via rt mtu (kernel NULL dereference on bridged TCP)")
 	}
 	// PXE stays un-NATed: NICo matches boot requests by remote IP.
 	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "daddr 192.168.49.202") {
