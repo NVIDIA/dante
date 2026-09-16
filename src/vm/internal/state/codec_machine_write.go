@@ -16,14 +16,14 @@ import (
 
 func insertMachine(ctx context.Context, r sqlRunner, machine domain.Machine) error {
 	_, err := r.ExecContext(ctx, `INSERT INTO machines (`+machineColumns+`) VALUES (
-?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		machine.ID, machine.Name, machine.Image, nullString(machine.BackingImageID), machine.BackingImageHash,
 		machine.DiskPath, machine.Arch,
 		machine.MachineType, machine.CPUModel, machine.SMBIOSManufacturer, machine.SMBIOSProduct, machine.SMBIOSSerial, machine.NICModel,
 		machine.Firmware, machine.CPUs, machine.MemoryMiB,
 		boolInt(machine.AllowEgress), boolInt(machine.BootOnceNetwork), boolInt(machine.PendingBootOnceNetwork),
 		machine.VsockCID, machine.SSHUser, string(machine.State), formatTime(machine.CreatedAt), machine.Stack,
-		machine.ConfigDrivePath, machine.MaxNICSlots, machine.DiskModel,
+		machine.ConfigDrivePath, machine.MaxNICSlots,
 	)
 	if err != nil {
 		return err
@@ -37,14 +37,14 @@ name = ?, image = ?, backing_image_id = ?, backing_image_hash = ?, disk_path = ?
 arch = ?, machine_type = ?, cpu_model = ?, smbios_manufacturer = ?, smbios_product = ?, smbios_serial = ?, nic_model = ?, firmware = ?, cpus = ?,
 memory_mib = ?, allow_egress = ?, boot_once_network = ?, pending_boot_once_network = ?, vsock_cid = ?,
 ssh_user = ?, state = ?, created_at = ?,
-stack = ?, config_drive_path = ?, max_nic_slots = ?, disk_model = ?
+stack = ?, config_drive_path = ?, max_nic_slots = ?
 WHERE id = ?`,
 		machine.Name, machine.Image, nullString(machine.BackingImageID), machine.BackingImageHash,
 		machine.DiskPath, machine.Arch, machine.MachineType, machine.CPUModel, machine.SMBIOSManufacturer, machine.SMBIOSProduct, machine.SMBIOSSerial, machine.NICModel,
 		machine.Firmware, machine.CPUs, machine.MemoryMiB,
 		boolInt(machine.AllowEgress), boolInt(machine.BootOnceNetwork), boolInt(machine.PendingBootOnceNetwork), machine.VsockCID,
 		machine.SSHUser, string(machine.State), formatTime(machine.CreatedAt), machine.Stack,
-		machine.ConfigDrivePath, machine.MaxNICSlots, machine.DiskModel, machine.ID,
+		machine.ConfigDrivePath, machine.MaxNICSlots, machine.ID,
 	)
 	if err != nil {
 		return err

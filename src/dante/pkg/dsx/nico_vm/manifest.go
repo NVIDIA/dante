@@ -155,10 +155,6 @@ func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory
 				vm["firmware"] = "/usr/share/qemu-efi-aarch64/QEMU_EFI.fd"
 				if number > forceInject {
 					vm["image"] = "nico-local/blank-host"
-					// Tenant OS installers (the NKE qcow imager) only consider
-					// /dev/nvme* and /dev/sd*; a virtio /dev/vda is never a
-					// candidate. Present the blank disk as NVMe like real hosts.
-					vm["disk_model"] = "nvme"
 					delete(vm, "env")
 					vm["nics"] = []any{map[string]any{"network": fmt.Sprintf("host-link-%d", number), "mac": fmt.Sprintf("02:00:00:%02x:00:02", number)}}
 				}

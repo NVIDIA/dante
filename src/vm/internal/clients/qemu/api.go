@@ -106,11 +106,6 @@ type StartRequest struct {
 	SMBIOSProduct      string
 	SMBIOSSerial       string
 	NICModel           string
-	// DiskModel selects the root disk controller: "" or "virtio-blk-pci"
-	// (default), or "nvme" for guests whose installers only consider
-	// /dev/nvme* and /dev/sd* (e.g. the NKE qcow imager), which never see a
-	// virtio /dev/vda.
-	DiskModel          string
 	Firmware           string
 	CPUs               int
 	MemoryMiB          int

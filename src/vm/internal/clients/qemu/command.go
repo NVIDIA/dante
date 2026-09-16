@@ -139,7 +139,7 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 			}
 			args = append(args,
 				"-drive", "file="+request.DiskPath+",if=none,id=vm-root-disk,format=qcow2",
-				"-device", rootDiskDevice(request)+",id=vm-root-device,drive=vm-root-disk,bootindex="+strconv.Itoa(bootIndex))
+				"-device", "virtio-blk-pci,id=vm-root-device,drive=vm-root-disk,bootindex="+strconv.Itoa(bootIndex))
 		} else {
 			args = append(args, "-drive", "file="+request.DiskPath+",if=virtio,format=qcow2")
 		}
@@ -259,24 +259,6 @@ func needsOneShotNetworkBootDisarm(request StartRequest, hostArchitecture string
 	}
 	_, assigned := oneShotNetworkBootDevice(request, hostArchitecture)
 	return assigned
-}
-
-// rootDiskDevice renders the root disk's -device model. NVMe needs a serial
-// (QEMU refuses to start without one); derive it from the SMBIOS serial so
-// the guest sees a stable, machine-specific /dev/nvme0n1 identity, falling
-// back to the machine ID.
-func rootDiskDevice(request StartRequest) string {
-	if request.DiskModel == "nvme" {
-		serial := request.SMBIOSSerial
-		if serial == "" {
-			serial = request.ID
-		}
-		if len(serial) > 20 {
-			serial = serial[:20]
-		}
-		return "nvme,serial=" + serial
-	}
-	return "virtio-blk-pci"
 }
 
 func oneShotNetworkBootDevice(request StartRequest, hostArchitecture string) (string, bool) {

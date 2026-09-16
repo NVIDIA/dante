@@ -530,8 +530,6 @@ func machineDriftLabel(field machinespec.Field) string {
 		return "memory"
 	case machinespec.FieldNICModel:
 		return "NIC model"
-	case machinespec.FieldDiskModel:
-		return "disk model"
 	case machinespec.FieldFirmware:
 		return "firmware"
 	case machinespec.FieldNICs:

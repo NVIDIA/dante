@@ -30,7 +30,6 @@ const (
 	FieldMemory             Field = "memory"
 	FieldMaxNICSlots        Field = "max-nic-slots"
 	FieldNICModel           Field = "nic-model"
-	FieldDiskModel          Field = "disk-model"
 	FieldFirmware           Field = "firmware"
 	FieldNICs               Field = "nics"
 	FieldAllowEgress        Field = "allow-egress"
@@ -49,7 +48,6 @@ type Overrides struct {
 	SMBIOSProduct      string
 	SMBIOSSerial       string
 	NICModel           string
-	DiskModel          string
 	Firmware           string
 	CPUs               int
 	MemoryMiB          int
@@ -107,7 +105,6 @@ type ResolvedMachineSpec struct {
 	MemoryMiB          int
 	MaxNICSlots        int
 	NICModel           string
-	DiskModel          string
 	Firmware           string
 
 	NICs         []domain.MachineNIC

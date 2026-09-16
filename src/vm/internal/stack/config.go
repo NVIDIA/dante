@@ -94,7 +94,6 @@ type VMConfig struct {
 	CPUModel     string                  `yaml:"cpu_model,omitempty" stackdiff:"recreate"`
 	SMBIOS       *SMBIOSConfig           `yaml:"smbios,omitempty" stackdiff:"recreate"`
 	NICModel     string                  `yaml:"nic_model,omitempty" stackdiff:"recreate"`
-	DiskModel    string                  `yaml:"disk_model,omitempty" stackdiff:"recreate"`
 	Firmware     string                  `yaml:"firmware,omitempty" stackdiff:"recreate"`
 	CPUs         int                     `yaml:"cpus,omitempty" stackdiff:"restart"`
 	MemoryMiB    int                     `yaml:"memory_mib,omitempty" stackdiff:"restart"`

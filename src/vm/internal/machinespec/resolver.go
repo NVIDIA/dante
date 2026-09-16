@@ -60,7 +60,7 @@ func Resolve(input Input) (ResolvedMachineSpec, error) {
 				FieldImage: SourcePlatform,
 				FieldArch:  SourcePlatform, FieldMachineType: SourcePlatform,
 				FieldCPUModel: SourcePlatform, FieldSMBIOSManufacturer: SourcePlatform, FieldSMBIOSProduct: SourcePlatform, FieldSMBIOSSerial: SourcePlatform, FieldCPUs: SourcePlatform,
-				FieldMemory: SourcePlatform, FieldMaxNICSlots: SourcePlatform, FieldNICModel: SourcePlatform, FieldDiskModel: SourcePlatform,
+				FieldMemory: SourcePlatform, FieldMaxNICSlots: SourcePlatform, FieldNICModel: SourcePlatform,
 				FieldFirmware: SourcePlatform, FieldNICs: intentSource,
 				FieldAllowEgress: SourcePlatform, FieldPublications: intentSource,
 				FieldEnvironment: SourcePlatform, FieldBootOnceNetwork: SourcePlatform,
@@ -154,10 +154,6 @@ func Resolve(input Input) (ResolvedMachineSpec, error) {
 	if input.Overrides.NICModel != "" {
 		resolved.NICModel = input.Overrides.NICModel
 		resolved.Provenance.Fields[FieldNICModel] = overrideSource
-	}
-	if input.Overrides.DiskModel != "" {
-		resolved.DiskModel = input.Overrides.DiskModel
-		resolved.Provenance.Fields[FieldDiskModel] = overrideSource
 	}
 	if input.Overrides.CPUs != 0 {
 		resolved.CPUs = input.Overrides.CPUs
