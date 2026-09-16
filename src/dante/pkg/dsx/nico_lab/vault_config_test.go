@@ -104,7 +104,7 @@ func TestSingleReplicaVaultConfiguration(t *testing.T) {
 
 			// Exercise the exact embedded Python used by the generated worktree
 			// preparation script, without running its Git or deployment commands.
-			script, err := buildPrepareLabConfigScript(LabConfigRequest{VaultReplicas: 1}, "/src", "/out", "test")
+			script, err := BuildPrepareLabConfigScript(LabConfigRequest{VaultReplicas: 1}, "/src", "/out", "test")
 			if err != nil {
 				t.Fatal(err)
 			}

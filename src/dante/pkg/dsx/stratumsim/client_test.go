@@ -152,7 +152,7 @@ func (f *fakeSimulator) Start(context.Context, *api.Dataset, []api.Equipment) ([
 	}, nil
 }
 
-func testClient(t *testing.T) (*Client, *fakeKubernetes, *fakeSimulator, Request) {
+func testClient(t *testing.T) (*EquipmentClient, *fakeKubernetes, *fakeSimulator, Request) {
 	t.Helper()
 	workspace := t.TempDir()
 	if err := os.WriteFile(filepath.Join(workspace, "rack.yaml"), []byte(testDataset), 0600); err != nil {
@@ -160,7 +160,7 @@ func testClient(t *testing.T) (*Client, *fakeKubernetes, *fakeSimulator, Request
 	}
 	cluster := newFakeKubernetes()
 	sim := &fakeSimulator{}
-	client := NewClient(cluster, nil, false)
+	client := NewEquipmentClient(cluster, nil, false)
 	client.newAPI = func(_ string, _ api.Options) (simulator, error) { return sim, nil }
 	return client, cluster, sim, Request{Workspace: workspace, DatasetFile: "rack.yaml", Image: "registry.example/stratumsim:0.3.0"}
 }
