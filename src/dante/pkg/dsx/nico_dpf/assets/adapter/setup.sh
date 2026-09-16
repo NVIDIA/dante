@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+source "$DANTE_DPF_SOURCE/dante/setup-functions.sh"
+
+# Finish lab configuration before Expected Machines can start installation.
+# The tenant control plane and its system applications exist without DPU nodes.
+VM_BIN="$VM_BIN" bash "$example_dir/check-native-stack.sh" false
+"$DANTE_DPF_SOURCE/library/nico/lab/publish-site-root.sh" --pxe-only
+host_kube wait --for=jsonpath='{.status.phase}'=Ready \
+  "dpucluster/$cluster" -n "$namespace" --timeout=15m >/dev/null
+verify_runtime_cluster_artifacts
+ensure_multus_crd
+configure_flannel_interface
+VM_BIN="$VM_BIN" bash "$example_dir/configure-dpf-topology.sh"
+bash "$DANTE_DPF_SOURCE/dante/wait-bfb.sh"

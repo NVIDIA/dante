@@ -227,8 +227,9 @@ those repositories as fully passing.
 
 Exact test sources:
 
-- Nico: `https://gitlab-master.nvidia.com/forgeqa/forge-qa-automation`,
-  commit `6af1fee864ff6ca771a108128d4fb9c227ab19ea`.
+- Nico: `https://gitlab-master.nvidia.com/kfelter/forge-qa-automation`, branch
+  `kfelter/sp15-nico-api`, commit
+  `5caabc12902f4dce5f1433545769333a1926c216`.
 - LL: `https://gitlab-master.nvidia.com/cstockeriv/vmaas-api-test`,
   commit `663c19aaf8103cac1f4216358f0ca204531c6b2a` on
   `task/test-milestone4-with-testwave`.
@@ -247,15 +248,16 @@ From this directory, with the clean pinned
 QA checkouts in `NICO_QA_SOURCE` and `LL_QA_SOURCE`:
 
 ```bash
-docker build -f qa/Dockerfile.nico-qa -t localhost:5000/nico-qa:6af1fee-arm "$NICO_QA_SOURCE"
+docker build -f qa/Dockerfile.nico-qa -t localhost:5000/nico-qa:5caabc1-sp15-arm "$NICO_QA_SOURCE"
 docker build -f qa/Dockerfile.vmaas-qa -t localhost:5000/vmaas-qa:663c19a-arm "$LL_QA_SOURCE"
-docker save localhost:5000/nico-qa:6af1fee-arm localhost:5000/vmaas-qa:663c19a-arm |
+docker save localhost:5000/nico-qa:5caabc1-sp15-arm localhost:5000/vmaas-qa:663c19a-arm |
   microk8s ctr image import -
 ```
 
 On the existing lab, `qa/setup-testwave-qa.py` reads
 `KEYCLOAK_ADMIN_PASSWORD` from the environment, creates the dedicated QA
-client/tenant through APIs, and stores credentials in Kubernetes Secrets.
+client/tenant through APIs, stores credentials in Kubernetes Secrets, and
+creates the scoped service account used to exec the deployed NICo admin CLI.
 It never prints credentials. Its four scopes support the selected LL demo
 tests, not the full role/permission matrix. `qa/testwave-scout-service-routes.sh`
 adds the lab DNS routes and restarts the DNS relay. Review these mutations
@@ -280,12 +282,10 @@ runner may use the static address 192.168.49.206 at a time. Keep the existing
 environments. JUnit is written to `/artifacts/junit-test-report.xml`, including
 failures, errors, and skips. Do not use a pass-only filtered report.
 
-Known full-suite gaps already observed: Nico's API fixtures choose NGC auth
-for an unlisted site, while SP15 uses local Keycloak; broad LL tests require
+The SP15 Nico integration branch uses the local Keycloak client-credentials
+flow and renews bearer tokens during long API runs. It discovers the current
+tenant and site rather than persisting environment UUIDs, selects the
+tenant-derived `launchlayer-allocation` IP block for VPC-prefix tests, and
+marks Core-disabled VPC peering as unavailable. Machine-dependent tests still
+require the managed-host enrollment flow to complete. Broad LL tests require
 additional scopes and services such as block-device that are not deployed.
-The Nico QA repository also has an upstream `pytest_runtest_call` hook that
-suppresses `requests.exceptions.HTTPError`; investigate every corresponding
-log warning rather than treating that result as a verified pass. This hook
-was not added for Spark. The LL runner emits warnings because pytest-timeout
-is not installed; task-level timeouts still apply. No test source or assertion
-was changed for these runs.

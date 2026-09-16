@@ -18,13 +18,13 @@ func prerequisitesEnvironment(config types.Config) map[string]string {
 	for key, value := range config.Environment {
 		environment[key] = value
 	}
-	if config.DPFEnabled != nil && *config.DPFEnabled {
+	if config.DPF.Enabled != nil && *config.DPF.Enabled {
 		environment["NICO_SKIP_DPF"] = "false"
-		if config.DPUInterface != "" {
-			environment["NICO_DPF_DPU_INTERFACE"] = config.DPUInterface
+		if config.DPF.DPUInterface != "" {
+			environment["NICO_DPF_DPU_INTERFACE"] = config.DPF.DPUInterface
 		}
-		if config.DPUClusterVIP != "" {
-			environment["NICO_DPF_DPU_CLUSTER_VIP"] = config.DPUClusterVIP
+		if config.DPF.DPUClusterVIP != "" {
+			environment["NICO_DPF_DPU_CLUSTER_VIP"] = config.DPF.DPUClusterVIP
 		}
 	} else {
 		environment["NICO_SKIP_DPF"] = "true"
@@ -61,6 +61,15 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, fmt.Errorf("deploy-nico-prerequisites requires source_path or configure-nico results")
 	}
 	manage := t.conf.Manage == nil || *t.conf.Manage
+	conf := t.conf
+	if conf.DPF.Enabled != nil && *conf.DPF.Enabled && r.PrepareNicoDpf != nil {
+		if conf.DPF.DPUInterface == "" {
+			conf.DPF.DPUInterface = r.PrepareNicoDpf.DPUInterface
+		}
+		if conf.DPF.DPUClusterVIP == "" {
+			conf.DPF.DPUClusterVIP = r.PrepareNicoDpf.DPUClusterVIP
+		}
+	}
 	if manage {
 		sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 		if err != nil {
@@ -68,9 +77,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		}
 		defer closeSSH()
 		_, err = nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).DeployPrerequisites(nico.PrerequisitesRequest{
-			SourcePath:  sourcePath,
-			Environment: prerequisitesEnvironment(t.conf),
-			ExtraArgs:   t.conf.ExtraArgs,
+			SourcePath:              sourcePath,
+			Environment:             prerequisitesEnvironment(conf),
+			ExtraArgs:               t.conf.ExtraArgs,
+			ChartDownloadAttempts:   t.conf.ChartDownloadAttempts,
+			ChartDownloadRetryDelay: t.conf.ChartDownloadRetryDelay,
 		})
 		if err != nil {
 			return r, err

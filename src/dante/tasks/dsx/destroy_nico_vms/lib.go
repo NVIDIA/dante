@@ -4,6 +4,8 @@
 package destroy_nico_vms
 
 import (
+	"fmt"
+
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -32,6 +34,13 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice(TaskName + " skipped")
 		return r, nil
 	}
+	dpf := t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled
+	if dpf && t.conf.RemoveVMDir != nil && *t.conf.RemoveVMDir {
+		return r, fmt.Errorf("DPF cleanup retains build inputs; use uninstall-nico-vm-prereqs with remove_vm_dir after destroying the DPF stack")
+	}
+	if !dpf && r.DeployNicoVms != nil && r.DeployNicoVms.DPFEnabled {
+		return r, fmt.Errorf("destroy-nico-vms must set dpf.enabled for a DPF deployment")
+	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
 		return r, err
@@ -43,6 +52,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	if len(removedExpectedMachines) > 0 {
 		log.Notice("Removed DANTE-owned NICo Expected Machines", "count", len(removedExpectedMachines))
+	}
+	if dpf {
+		return t.destroyDPF(sshClient, r, removedExpectedMachines)
 	}
 	sudoPassword := t.conf.SudoPassword
 	if sudoPassword == "" {

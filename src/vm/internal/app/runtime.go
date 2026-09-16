@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/vm/internal/backend"
+	"github.com/nvidia/dante/src/vm/internal/commandlog"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 	"github.com/nvidia/dante/src/vm/internal/identity"
@@ -103,7 +104,11 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 		if dependencies.Health != nil {
 			observeHealth = dependencies.Health(store, scope.Emit)
 		}
-		imageResourceService := vmimage.NewImageService(store, resourceService, dependencies.ImageBuilder, config)
+		imageBuilder := dependencies.ImageBuilder
+		if dependencies.ImageBuilderFactory != nil {
+			imageBuilder = dependencies.ImageBuilderFactory(scope)
+		}
+		imageResourceService := vmimage.NewImageService(store, resourceService, imageBuilder, config)
 		registryCredentials := ociregistry.NewCredentialService()
 		registryTransfer := ociregistry.NewTransferService(store.Dir(), imageResourceService, config)
 		networkResourceService := network.NewNetworkService(store, networkManager)
@@ -130,6 +135,10 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 		var prepareShell PrepareResolvedMachineShell
 		if dependencies.Shell != nil {
 			prepareShell = dependencies.Shell(store)
+		}
+		var copyFiles CopyResolvedMachineFiles
+		if dependencies.Copy != nil {
+			copyFiles = dependencies.Copy(store, scope)
 		}
 		machines := NewMachineService(MachineServiceConfig{
 			VMDConfig:      config,
@@ -158,9 +167,11 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 			OpenConsole:                openConsole,
 			ConnectConsole:             connectConsole,
 			PrepareShell:               prepareShell,
+			CopyFilesResolved:          copyFiles,
 			AttachNetworkResolved:      resourceService.AttachNetwork,
 			DetachNetworkResolved:      resourceService.DetachNetwork,
 			DetachRequiresRestart:      resourceService.NetworkDetachRequiresRestart,
+			DetachConfigDriveResolved:  resourceService.DetachConfigDrive,
 			Emit:                       scope.Emit,
 			Reconcile:                  reconcile,
 			RequestReconcile:           requestReconcile,
@@ -188,6 +199,13 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 			InspectResolved: registryTransfer.Inspect,
 			Emit:            scope.Emit,
 			Reconcile:       reconcile,
+		})
+		system := NewSystemService(SystemServiceConfig{
+			VMDConfig: config, Reconcile: reconcile,
+			PruneImages: imageResourceService.PruneUnused,
+			PruneFailureBundles: func(ctx context.Context) ([]string, error) {
+				return commandlog.PruneFailureBundles(ctx, filepath.Join(store.Dir(), "failures", "image-build"))
+			},
 		})
 		networks := NewNetworkService(NetworkServiceConfig{
 			VMDConfig:       config,
@@ -278,7 +296,7 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 			AllowReadinessWithoutProbe: dependencies.AllowReadinessWithoutProbe,
 			ManagedSSHPublicKey:        resolveManagedSSHPublicKey,
 		})
-		return Runtime{StateDir: store.Dir(), VMDConfig: config, Machines: machines, Images: images, Networks: networks, Volumes: volumes, Pairing: pairs, Stacks: stacks, Host: hostService, Daemon: daemonService, Completion: completion, Vsock: vsockService, Close: closeStore}, nil
+		return Runtime{StateDir: store.Dir(), VMDConfig: config, Machines: machines, Images: images, System: system, Networks: networks, Volumes: volumes, Pairing: pairs, Stacks: stacks, Host: hostService, Daemon: daemonService, Completion: completion, Vsock: vsockService, Close: closeStore}, nil
 	}
 }
 

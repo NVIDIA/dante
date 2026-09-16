@@ -44,7 +44,6 @@ type MachineService struct {
 	Clone              CloneMachine
 	Start              StartMachine
 	Stop               ChangeMachineState
-	DetachConfigDrive  ChangeMachineState
 	Restart            RestartMachine
 	Kill               ChangeMachineState
 	Freeze             ChangeMachineState
@@ -57,9 +56,11 @@ type MachineService struct {
 	Logs               OpenMachineLogs
 	Console            OpenMachineConsole
 	Shell              OpenMachineShell
+	CopyFiles          CopyMachineFiles
 	AttachNetwork      AttachMachineNetwork
 	CheckDetachNetwork CheckMachineNetworkDetach
 	DetachNetwork      DetachMachineNetwork
+	DetachConfigDrive  ChangeMachineState
 }
 
 // MachineNetworkValue is a typed network-scoped value obtained from command or
@@ -102,7 +103,6 @@ type MachineServiceConfig struct {
 	ObserveDisk               ObserveMachineDisk
 	StartResolved             StartResolvedMachine
 	StopResolved              ChangeResolvedMachineState
-	DetachConfigDriveResolved ChangeResolvedMachineState
 	RestartResolved           RestartResolvedMachine
 	KillResolved              ChangeResolvedMachineState
 	FreezeResolved            ChangeResolvedMachineState
@@ -116,9 +116,11 @@ type MachineServiceConfig struct {
 	OpenConsole               OpenResolvedMachineConsole
 	ConnectConsole            ConnectResolvedMachineConsole
 	PrepareShell              PrepareResolvedMachineShell
+	CopyFilesResolved         CopyResolvedMachineFiles
 	AttachNetworkResolved     AttachResolvedMachineNetwork
 	DetachNetworkResolved     DetachResolvedMachineNetwork
 	DetachRequiresRestart     MachineNetworkDetachRequiresRestart
+	DetachConfigDriveResolved ChangeResolvedMachineState
 	// AllowReadinessWithoutProbe supports an injected readiness implementation
 	// that does not depend on the machine's registered probe configuration.
 	AllowReadinessWithoutProbe bool
@@ -137,13 +139,14 @@ func NewMachineService(config MachineServiceConfig) MachineService {
 	service := machineApplication{config: config}
 	return MachineService{
 		Create: service.create, Run: service.run, List: service.list, Inspect: service.inspect, Clone: service.clone,
-		Start: service.start, Stop: service.stop, DetachConfigDrive: service.detachConfigDrive, Restart: service.restart,
+		Start: service.start, Stop: service.stop, Restart: service.restart,
 		Kill: service.kill, Freeze: service.freeze, Unfreeze: service.unfreeze,
 		Destroy: service.destroy, Publish: service.publish, Unpublish: service.unpublish,
 		ListPublications: service.listPublications, Health: service.health,
-		Logs: service.logs, Console: service.console, Shell: service.shell,
+		Logs: service.logs, Console: service.console, Shell: service.shell, CopyFiles: service.copyFiles,
 		AttachNetwork: service.attachNetwork, CheckDetachNetwork: service.checkDetachNetwork,
-		DetachNetwork: service.detachNetwork,
+		DetachNetwork:     service.detachNetwork,
+		DetachConfigDrive: service.detachConfigDrive,
 	}
 }
 
@@ -349,7 +352,10 @@ func machineFromResolvedSpec(spec machinespec.ResolvedMachineSpec, createdAt tim
 		NICs: append([]domain.MachineNIC(nil), spec.NICs...), AllowEgress: spec.AllowEgress,
 		Publications: append([]domain.PortPublication(nil), spec.Publications...),
 		Env:          maps.Clone(spec.Environment), BootOnceNetwork: spec.BootOnceNetwork,
-		VsockCID: spec.VsockCID, SSHUser: spec.SSHUser,
+		// Seed the image's first-boot preference once, when registering a new
+		// machine. The immutable image intent must not re-arm subsequent starts.
+		PendingBootOnceNetwork: spec.BootOnceNetwork,
+		VsockCID:               spec.VsockCID, SSHUser: spec.SSHUser,
 		ImageProbes: spec.ImageProbes, ProbeOverride: spec.ProbeOverride, Probes: spec.Probes,
 		State: domain.MachineStopped, CreatedAt: createdAt,
 	}
