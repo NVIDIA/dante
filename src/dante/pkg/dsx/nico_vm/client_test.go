@@ -447,6 +447,11 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		`oifname "eth0" ip saddr $tenant_site_prefix counter masquerade`,
 		`oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 udp dport 53 counter masquerade`,
 		"tcp flags syn tcp option maxseg size set rt mtu counter",
+		// Mutable tag rebuilt by build-router.sh: a cached stale image has no
+		// nftables and crash-loops the pod.
+		"imagePullPolicy: Always",
+		// Container restarts reuse the netns: EVPN links must be recreated.
+		`for link in svi50100 vxlan-evpn br-evpn; do`,
 	} {
 		if !strings.Contains(contents["examples/nico-local/k8s/router.yaml"], requiredContract) {
 			t.Errorf("router is missing tenant egress contract %q", requiredContract)
