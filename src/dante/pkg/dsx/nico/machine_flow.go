@@ -24,12 +24,12 @@ import (
 // MachineFlowSession holds an authenticated, short-lived NICo API session.
 // The bearer token is never exposed in task results or error messages.
 type MachineFlowSession struct {
-	client              *LifecycleHTTPClient
-	req                 LifecycleRequest
-	token               string
-	dryRun              bool
-	datasetTokenRefresh time.Time
-	tokenMu             sync.Mutex
+	client       *LifecycleHTTPClient
+	req          LifecycleRequest
+	token        string
+	dryRun       bool
+	tokenRefresh time.Time
+	tokenMu      sync.Mutex
 }
 
 // MachineFlowAPIError classifies read failures so task-owned polling can retry
@@ -389,20 +389,20 @@ func (s *MachineFlowSession) doJSON(ctx context.Context, name, method, requestPa
 	return s.doJSONWithToken(ctx, token, name, method, requestPath, evidencePath, payload, expectedStatuses, output)
 }
 
-// Only token refresh is serialized; independent dataset requests remain parallel.
+// Only token refresh is serialized; independent API requests remain parallel.
 func (s *MachineFlowSession) machineFlowToken(ctx context.Context) (string, LifecycleOperationResult, error) {
 	s.tokenMu.Lock()
 	defer s.tokenMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return "", LifecycleOperationResult{}, err
 	}
-	if !s.dryRun && !s.datasetTokenRefresh.IsZero() && !time.Now().Before(s.datasetTokenRefresh) {
+	if !s.dryRun && !s.tokenRefresh.IsZero() && !time.Now().Before(s.tokenRefresh) {
 		token, op, err := s.client.authenticate(ctx, s.req)
 		if err != nil {
 			return "", op, err
 		}
 		s.token = token
-		s.datasetTokenRefresh = time.Now().Add(time.Minute)
+		s.tokenRefresh = time.Now().Add(time.Minute)
 	}
 	return s.token, LifecycleOperationResult{}, nil
 }

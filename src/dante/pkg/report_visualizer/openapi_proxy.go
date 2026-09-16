@@ -15,12 +15,11 @@ import (
 )
 
 const (
-	defaultOpenAPIProxyPath    = "/proxy/nico-openapi/"
-	defaultNICoK8sProxyPath    = "/proxy/nico-k8s/"
-	defaultNICoRESTProxyPath   = "/proxy/nico-rest/"
-	defaultTemporalProxyPath   = "/proxy/nico-temporal/"
-	defaultKeycloakProxyPath   = "/proxy/nico-keycloak/"
-	defaultStratumSIMProxyPath = "/proxy/stratumsim/"
+	defaultOpenAPIProxyPath  = "/proxy/nico-openapi/"
+	defaultNICoK8sProxyPath  = "/proxy/nico-k8s/"
+	defaultNICoRESTProxyPath = "/proxy/nico-rest/"
+	defaultTemporalProxyPath = "/proxy/nico-temporal/"
+	defaultKeycloakProxyPath = "/proxy/nico-keycloak/"
 )
 
 // NormalizeOpenAPIProxyConfig applies defaults for direct API callers and
@@ -43,11 +42,6 @@ func NormalizeTemporalProxyConfig(conf tasks.VisualizerHTTPProxyConfig) tasks.Vi
 
 func NormalizeKeycloakProxyConfig(conf tasks.VisualizerHTTPProxyConfig) tasks.VisualizerHTTPProxyConfig {
 	return normalizeHTTPProxyConfig(conf, defaultKeycloakProxyPath, 18082)
-}
-
-// NormalizeStratumSIMProxyConfig applies private defaults for the simulator API.
-func NormalizeStratumSIMProxyConfig(conf tasks.VisualizerHTTPProxyConfig) tasks.VisualizerHTTPProxyConfig {
-	return normalizeHTTPProxyConfig(conf, defaultStratumSIMProxyPath, 18089)
 }
 
 func normalizeHTTPProxyConfig(conf tasks.VisualizerHTTPProxyConfig, defaultPath string, defaultPort int) tasks.VisualizerHTTPProxyConfig {
@@ -95,12 +89,6 @@ func TemporalProxyURL(conf tasks.WorkflowConfig) string {
 
 func KeycloakProxyURL(conf tasks.WorkflowConfig) string {
 	return httpProxyURL(conf, NormalizeKeycloakProxyConfig(conf.Global.Visualizer.KeycloakProxy))
-}
-
-// StratumSIMProxyURL returns the browser-facing Swagger UI URL.
-func StratumSIMProxyURL(conf tasks.WorkflowConfig) string {
-	proxyURL := httpProxyURL(conf, NormalizeStratumSIMProxyConfig(conf.Global.Visualizer.StratumSIMProxy))
-	return strings.TrimRight(proxyURL, "/") + "/docs/"
 }
 
 func httpProxyURL(conf tasks.WorkflowConfig, proxyConf tasks.VisualizerHTTPProxyConfig) string {

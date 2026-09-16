@@ -4,7 +4,6 @@
 package nico
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,13 +20,10 @@ import (
 
 // Client owns all third-party tool usage for the DSX NICo tasks.
 type Client struct {
-	kubeconfigPath   string
-	sshClient        dante_ssh.Client
-	remote           bool
-	datasetSession   *stratumSIMDatasetSession
-	datasetLinks     map[string]LinkedExpectedMachine
-	datasetSnapshots map[string]json.RawMessage
-	datasetLeases    map[string]StratumSIMNativeLease
+	kubeconfigPath string
+	sshClient      dante_ssh.Client
+	remote         bool
+	adminSession   *adminSession
 }
 
 // NewClient creates a NICo client bound to one Kubernetes cluster.

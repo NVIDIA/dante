@@ -5,6 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # deploy-stratum-sim
 
+This task belongs to the optional StratumSIM integration. Its task code lives
+under `src/dante/tasks/dsx/stratumsim/`; the client, embedded adapters and lab
+compatibility code live under `src/dante/pkg/dsx/stratumsim/`. See that package's
+`README.md` for the dependency boundary and removal checklist.
+
 ## Operator-supplied equipment datasets (staged support)
 
 Set `dataset_file` to a YAML file inside the workspace to load equipment such as
@@ -166,9 +171,9 @@ There are no separate image builds or registry pushes named
 `redfish-path-proxy` or `bmc-identity-proxy`. Those are container names in the
 pod. DANTE supplies their compatibility code at deployment time:
 
-- `src/dante/pkg/dsx/nico/stratumsim.go` generates the nginx configuration and
+- `src/dante/pkg/dsx/stratumsim/stratumsim.go` generates the nginx configuration and
   startup command, and embeds the Python adapter into the manifest.
-- `src/dante/pkg/dsx/nico/stratumsim_bmc_proxy.py` implements the BMC identity
+- `src/dante/pkg/dsx/stratumsim/stratumsim_bmc_proxy.py` implements the BMC identity
   and simulated BIOS/Host Interface adapter. It is mounted from a ConfigMap,
   not baked into the NICo runtime image.
 

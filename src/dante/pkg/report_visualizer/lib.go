@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 
+	simvisualizer "github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/visualizer"
+
 	"github.com/nvidia/dante/src/dante/pkg/dantai"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/managed_vm"
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -293,8 +295,10 @@ func validateVisualizerEndpoints(conf Config) error {
 		{"NICo Keycloak", NormalizeKeycloakProxyConfig(conf.KeycloakProxy)},
 		{"StratumSIM", NormalizeStratumSIMProxyConfig(conf.StratumSIMProxy)},
 	} {
-		if proxy.name == "StratumSIM" && proxy.conf.Enabled != nil && *proxy.conf.Enabled && proxy.conf.LocalHost != "127.0.0.1" {
-			return fmt.Errorf("StratumSIM proxy local host must be 127.0.0.1")
+		if proxy.name == "StratumSIM" {
+			if err := simvisualizer.ValidateHost(proxy.conf.Enabled != nil && *proxy.conf.Enabled, proxy.conf.LocalHost); err != nil {
+				return err
+			}
 		}
 		proxies = append(proxies, endpoint{proxy.name, proxy.conf.Enabled != nil && *proxy.conf.Enabled, proxy.conf.Path, proxy.conf.LocalPort})
 	}

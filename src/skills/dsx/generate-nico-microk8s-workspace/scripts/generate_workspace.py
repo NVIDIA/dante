@@ -972,11 +972,24 @@ def generate_workspace(
         env_path.chmod(0o600)
 
 
+def workspace_plugins():
+    """Load optional workflow families; removing a plugin leaves legacy generation usable."""
+    import importlib
+    import importlib.util
+    plugins = []
+    for name in ("stratumsim",):
+        entrypoint = Path(__file__).resolve().parent / name / "__init__.py"
+        if not entrypoint.is_file():
+            continue
+        spec = importlib.util.find_spec(name)
+        if spec is None or Path(spec.origin).resolve() != entrypoint:
+            raise RuntimeError("workspace plugin must resolve inside the generator: " + name)
+        plugins.append(importlib.import_module(name))
+    return plugins
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("--stratumsim-only", action="store_true",
-                        help="Generate the separate NICo with StratumSIM deploy/destroy family; no VM, Machine-a-Tron, or mock-data tasks")
-    parser.add_argument("--stratumsim-image", help="Explicit version tag or digest for the StratumSIM-only deployment")
     parser.add_argument(
         "--output",
         type=Path,
@@ -1024,9 +1037,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--dante-repo", type=Path, default=default_repo_root(), help="Dante repository root")
     parser.add_argument("--force", action="store_true", help="Refresh generated YAML and README files")
-    parser.add_argument("--stratumsim-dataset-file", help="Workspace-relative equipment YAML supplied by the operator; requires --stratumsim-only")
-    parser.add_argument("--stratumsim-dataset-racks", nargs="+", help="Rack labels, or quoted '*' for all racks; requires a StratumSIM dataset file")
-    parser.add_argument("--stratumsim-proxy-port", type=int, default=18089, help="StratumSIM-only managed proxy port")
+    for plugin in workspace_plugins():
+        plugin.register_arguments(parser)
     parser.add_argument(
         "--dpf", action=argparse.BooleanOptionalAction, default=False,
         help="Select dpf_lifecycle (DPF with 13 VMs on existing MicroK8s) from the DPF template; disabled by default",
@@ -1073,12 +1085,6 @@ def parse_args() -> argparse.Namespace:
         help="Leading managed hosts to register directly; the machine-flow stage fully onboards the remainder",
     )
     args = parser.parse_args()
-    if args.stratumsim_image and not args.stratumsim_only:
-        parser.error("--stratumsim-image requires --stratumsim-only")
-    if args.stratumsim_dataset_file and not args.stratumsim_only:
-        parser.error("--stratumsim-dataset-file requires --stratumsim-only")
-    if args.stratumsim_dataset_racks and not (args.stratumsim_only and args.stratumsim_dataset_file):
-        parser.error("--stratumsim-dataset-racks requires --stratumsim-only and --stratumsim-dataset-file")
     if args.minimum_disk_gb is not None and args.minimum_disk_gb < 1:
         parser.error("--minimum-disk-gb must be a positive whole number of GB")
     if not 1 <= args.machines <= 99:
@@ -1094,6 +1100,8 @@ def parse_args() -> argparse.Namespace:
     if not 1 <= args.kubernetes_proxy_port <= 65535:
         parser.error("--kubernetes-proxy-port must be between 1 and 65535")
     ports = [args.visualizer_port, args.openapi_port, args.kubernetes_proxy_port]
+    for plugin in workspace_plugins():
+        plugin.validate_arguments(parser, args, ports)
     if len(set(ports)) != len(ports):
         parser.error("Visualizer, OpenAPI, and Kubernetes proxy ports must be distinct")
     if args.output is None:
@@ -1115,10 +1123,9 @@ def main() -> None:
             visualizer_port=args.visualizer_port,
         )
         return
-    if args.stratumsim_only:
-        from generate_stratumsim_workspace import generate_stratumsim_workspace
-        generate_stratumsim_workspace(args)
-        return
+    for plugin in workspace_plugins():
+        if plugin.generate_if_selected(args):
+            return
     generate_workspace(
         repo_root=args.dante_repo,
         output=args.output,
