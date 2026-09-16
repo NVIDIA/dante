@@ -23,8 +23,9 @@ const (
 	// the next hop from the admin segment into tenant VRFs.
 	NICoLocalRouterBMCAdminIP = "192.168.49.254"
 	// TenantSitePrefix is the site prefix vpc-shard carves tenant subnets
-	// from (values/vpc-shard.yaml serviceConfig...site-prefix).
-	TenantSitePrefix = "7.243.100.0/25"
+	// from (values/vpc-shard.yaml serviceConfig...site-prefix); shared with
+	// the nico-local router's egress rules through pkg/dsx/nico.
+	TenantSitePrefix = nico.TenantSitePrefix
 )
 
 // ConfigureNICoLocalTenantNetwork wires the nico-local lab network so the

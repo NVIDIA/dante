@@ -69,30 +69,40 @@ data:
     sysctl -w net.ipv4.conf.default.rp_filter=0
     sysctl -w net.ipv4.conf.svi50100.rp_filter=0
     sysctl -w net.ipv4.conf.services.rp_filter=0
-    # Tenant internet egress. Tenant VRFs import this VRF's routes, so a
-    # default route here (advertised by frr.conf's "network 0.0.0.0/0") is
-    # the tenants' default. It points out the pod's own eth0, whose node-side
-    # NAT already reaches the internet; tenant sources are masqueraded to
-    # the pod address first because nothing outside knows their prefixes.
-    # Replies come back on eth0 with the tenant destination restored, so
-    # tenant flows are connmark-tagged on ingress from the EVPN SVI and the
-    # restored mark steers the reply into the VRF table -- no per-tenant
-    # prefix knowledge anywhere in this pod.
-    pod_gateway=$(ip -4 route show default dev eth0 | awk '{print $3}')
+    # Tenant internet egress for the LaunchLayer tenant site prefix (rendered
+    # in by attach-nico.sh from pkg/dsx/nico TenantSitePrefix). Tenant VRFs
+    # import this VRF's routes, so the kernel default installed here is what
+    # frr.conf's "network 0.0.0.0/0" advertises to them (import-check keeps
+    # it unadvertised while only the high-metric unreachable default exists).
+    # Traffic leaves via the pod's own eth0: tenant sources are masqueraded to
+    # the pod address first (Calico only NATs its own pod pool), then the
+    # node NATs again to the station address. Replies arrive on eth0 in the
+    # default VRF with the tenant destination restored, so an explicit rule
+    # ahead of the l3mdev rule (priority 1000) sends them back into the VRF
+    # table instead of out eth0 again.
+    tenant_site_prefix=DANTE_TENANT_SITE_PREFIX
+    pod_gateway=$(ip -4 route show default dev eth0 | awk '$1=="default"{print $3; exit}')
     ip route replace table 10050100 default via "$pod_gateway" dev eth0 onlink metric 100
-    ip rule show | grep -q 'fwmark 0x50100 lookup 10050100' || ip rule add fwmark 0x50100 lookup 10050100 priority 1000
-    iptables -t mangle -F
-    iptables -t mangle -A PREROUTING -i svi50100 -j CONNMARK --set-mark 0x50100
-    iptables -t mangle -A PREROUTING -i eth0 -m connmark --mark 0x50100 -j CONNMARK --restore-mark
-    iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
-    iptables -t nat -F POSTROUTING
-    iptables -t nat -A POSTROUTING -o eth0 ! -s 192.168.49.0/24 ! -s 10.120.0.0/24 -j MASQUERADE
+    ip rule show | grep -q "to $tenant_site_prefix lookup 10050100" || ip rule add to "$tenant_site_prefix" lookup 10050100 priority 900
     # Tenant DNS goes to the lab relay at 192.168.49.1, which has no route
     # back to tenant prefixes; source it from this router's own bmcadmin
     # address instead (DNS carries no client identity, unlike PXE, which
     # NICo matches by remote IP and therefore stays un-NATed).
-    iptables -t nat -A POSTROUTING -o bmcadmin -d 192.168.49.1/32 -p udp --dport 53 -j MASQUERADE
-    iptables -t nat -A POSTROUTING -o bmcadmin -d 192.168.49.1/32 -p tcp --dport 53 -j MASQUERADE
+    nft list table ip nico_egress >/dev/null 2>&1 && nft delete table ip nico_egress
+    nft -f - <<NFT
+    table ip nico_egress {
+      chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        oifname "eth0" ip saddr $tenant_site_prefix counter masquerade
+        oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 udp dport 53 counter masquerade
+        oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 tcp dport 53 counter masquerade
+      }
+      chain forward {
+        type filter hook forward priority mangle; policy accept;
+        tcp flags syn tcp option maxseg size set rt mtu counter
+      }
+    }
+    NFT
     install -m 0644 /configuration/frr.conf /etc/frr/frr.conf
     sed -i 's/^bgpd=no$/bgpd=yes/' /etc/frr/daemons
     install -d -o frr -g frr /var/run/frr

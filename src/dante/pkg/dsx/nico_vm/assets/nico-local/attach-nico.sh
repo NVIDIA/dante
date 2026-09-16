@@ -11,6 +11,9 @@ PXE_ARTIFACT_IMAGE=${NICO_LOCAL_PXE_ARTIFACT_IMAGE:-127.0.0.1:5000/nico/nico-loc
 X86_PXE_BOOT_URL=${NICO_LOCAL_X86_PXE_BOOT_URL:-http://192.168.49.202:8080/public/blobs/internal/x86_64/ipxe.efi}
 ARM_PXE_BOOT_URL=${NICO_LOCAL_ARM_PXE_BOOT_URL:-http://192.168.49.202:8080/public/blobs/internal/aarch64/ipxe.efi}
 STATIC_PXE_URL=${NICO_LOCAL_STATIC_PXE_URL:-http://192.168.49.202:8080}
+# Tenant instance prefix (LaunchLayer vpc-shard site-prefix); the router NATs
+# and routes back exactly this. Single source: pkg/dsx/nico TenantSitePrefix.
+TENANT_SITE_PREFIX=${NICO_LOCAL_TENANT_SITE_PREFIX:-7.243.100.0/25}
 SNAPSHOT_DIR=${NICO_VM_SNAPSHOT_DIR:-${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}/dante-phases/nico-attachment-snapshot}
 MACHINE_COUNT=${NICO_LOCAL_MACHINE_COUNT:-$(cat "${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}/dante-phases/machine-count" 2>/dev/null || printf '3')}
 FORCE_INJECT=${NICO_LOCAL_FORCE_INJECT:-$(cat "${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}/dante-phases/force-inject-count" 2>/dev/null || printf '0')}
@@ -299,7 +302,7 @@ kube get configmap nico-api-site-config-files -n nico-system -o json |
 # client-side apply try to clear resourceVersion and fail validation.
 kube apply --server-side --field-manager=dante-nico-vm -f "$example_dir/k8s/networks.yaml"
 kube apply -f "$example_dir/k8s/bmc-time.yaml"
-kube apply -f "$example_dir/k8s/router.yaml"
+sed -e "s|DANTE_TENANT_SITE_PREFIX|$TENANT_SITE_PREFIX|g" "$example_dir/k8s/router.yaml" | kube apply -f -
 
 dhcp_image=$(kube get deployment nico-dhcp -n nico-system -o jsonpath='{.spec.template.spec.containers[0].image}')
 pxe_image=$(kube get deployment nico-pxe -n nico-system -o jsonpath='{.spec.template.spec.containers[?(@.name=="nico-pxe")].image}')

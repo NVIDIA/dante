@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
@@ -1032,6 +1033,7 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 		"NICO_LOCAL_DPU_FACTORY_BMC_PASSWORD": req.DPUFactoryBMCPassword,
 		"NICO_LOCAL_MACHINE_COUNT":            strconv.Itoa(req.Machines),
 		"NICO_LOCAL_FORCE_INJECT":             strconv.Itoa(req.ForceInject),
+		"NICO_LOCAL_TENANT_SITE_PREFIX":       nico.TenantSitePrefix,
 		"NICO_LOCAL_VM_MANIFEST":              stackPath,
 		"NICO_LOCAL_BOOTSTRAP_VM_MANIFEST":    bootstrapStackPath,
 		"NICO_LOCAL_DEFERRED_VM_MANIFEST":     deferredStackPath,
