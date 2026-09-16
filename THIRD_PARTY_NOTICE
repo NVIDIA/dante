@@ -300,6 +300,31 @@ attribution is:
 >
 > Copyright 2020-2021 SmartBear Software Inc.
 
+## vmctl NICo DPF reference source
+
+DANTE includes a source snapshot of vmctl's `examples/nico-local-dpf` example
+and its required build and runtime sources under:
+
+`src/dante/pkg/dsx/nico_dpf/assets/reference/`
+
+Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+This source is distributed under Apache-2.0. The complete upstream license is
+preserved at `src/dante/pkg/dsx/nico_dpf/assets/reference/LICENSE`. The copy is
+retained with the imported snapshot so its license and source provenance remain
+intact when the example is refreshed.
+
+`src/dante/pkg/dsx/nico_dpf/assets/reference/manifest.json` records the original
+paths and SHA-256 values of all 479 imported files. The source snapshot digest is
+`00c6e23bb86ccc15d98395c27ea42e2dabd2edec509f4cd605e2f34684afd7e4`.
+Existing upstream headers are preserved, including source files that do not
+carry an SPDX header. Go source and module files are stored with a `.txt`
+suffix and restored to their original names when the snapshot is staged.
+
+DANTE's adapter code is maintained separately under
+`src/dante/pkg/dsx/nico_dpf/assets/adapter/` and is covered by DANTE's root
+Apache-2.0 license.
+
 ## Copied NVIDIA source under the MIT License
 
 The following copied Repoman files are separately licensed under MIT:

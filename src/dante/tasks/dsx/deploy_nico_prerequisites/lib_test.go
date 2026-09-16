@@ -20,7 +20,7 @@ func TestPrerequisitesEnvironmentSelectsDPFMode(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			environment := prerequisitesEnvironment(types.Config{
-				DPFEnabled:  &tc.enabled,
+				DPF:         types.DPFConfig{Enabled: &tc.enabled},
 				Environment: map[string]string{"KEEP": "value"},
 			})
 			assert.Equal(t, environment["NICO_SKIP_DPF"], tc.want)
@@ -31,7 +31,7 @@ func TestPrerequisitesEnvironmentSelectsDPFMode(t *testing.T) {
 
 func TestPrerequisitesEnvironmentAddsDPFNetworkValues(t *testing.T) {
 	enabled := true
-	environment := prerequisitesEnvironment(types.Config{DPFEnabled: &enabled, DPUInterface: "eno1", DPUClusterVIP: "192.0.2.10"})
+	environment := prerequisitesEnvironment(types.Config{DPF: types.DPFConfig{Enabled: &enabled, DPUInterface: "eno1", DPUClusterVIP: "192.0.2.10"}})
 	assert.Equal(t, environment["NICO_DPF_DPU_INTERFACE"], "eno1")
 	assert.Equal(t, environment["NICO_DPF_DPU_CLUSTER_VIP"], "192.0.2.10")
 }

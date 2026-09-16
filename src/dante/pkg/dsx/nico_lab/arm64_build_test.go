@@ -87,3 +87,22 @@ func TestARMOnlyBuildCommands(t *testing.T) {
 		})
 	}
 }
+
+func TestDPFBuildDryRunReportsModeledFirmwareSeparately(t *testing.T) {
+	original := dante_exec.DefaultExecMode
+	dante_exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { dante_exec.DefaultExecMode = original })
+	for _, target := range []string{"images-arm64", "images-all"} {
+		t.Run(target, func(t *testing.T) {
+			result, err := NewClient().BuildImages(BuildImagesRequest{
+				SourcePath: "/srv/nico", Registry: "registry.example/nico", Tag: "test",
+				Target: target, BuilderName: "dante-test", DPFEnabled: true,
+			})
+			assert.NilError(t, err)
+			assert.Assert(t, slices.Contains(result.Images, "nico"))
+			assert.Assert(t, slices.Contains(result.Images, "forge-dpu-agent"))
+			assert.Assert(t, !slices.Contains(result.Images, "boot-artifacts-aarch64"))
+			assert.Equal(t, slices.Contains(result.Images, "boot-artifacts-x86_64"), target == "images-all")
+		})
+	}
+}

@@ -3,21 +3,18 @@ SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All 
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# NICo DPF lab build reference
+# NICo DPF service build assets
 
-These assets and `../../dpf_build.go` are based on the vmctl
-`examples/nico-local-dpf` workflow and the library scripts it consumes:
+These assets support the ARM64 service image and chart builds in
+`../../dpf_build.go`.
 
-| Reference path in vmctl | DANTE use |
+| Asset | Purpose |
 | --- | --- |
-| `library/nico/images/build-arm64-nico.sh` | Cross-compile FMDS, agent, DHCP, and Scout; strip binaries; verify embedded versions |
-| `library/nico/images/build-dpu-agent.sh` | Publish the ARM64 `dpu-agent` target |
-| `library/nico/images/build-dhcp-server.sh` | Publish the ARM64 `dhcp-server` target |
-| `library/nico/images/build-dpf-services.sh` | Publish FMDS and telemetry images; package copied charts and push to OCI |
-| `library/nico/images/arm64-services.Dockerfile` | Runtime layout, libudev inputs, entrypoints, and FMDS packages |
-| `examples/nico-local-dpf/src/flint/main.go` | Firmware-query adapter source in `flint.go.txt` |
+| `services.Dockerfile` | Runtime images for the DPU agent and DHCP server, with ARM64 libudev and service entrypoints. |
+| `flint.go.txt` | Firmware-query adapter for the modeled DPU hardware. |
+| `configure-agent-chart.py` | Adds the optional `forgeSystem.apiServer` setting to the DPU-agent chart. |
 
-DANTE adaptations:
+Build behavior:
 
 - The package client renders the commands with task configuration and routes
   execution through its existing SSH, timeout, and dry-run boundary.
@@ -25,13 +22,18 @@ DANTE adaptations:
   are exported from that image into the temporary service build context,
   because a docker-container Buildx builder cannot consume a daemon-local
   image through an ordinary Dockerfile `FROM` reference.
-- A native Go container stage cross-compiles the reference flint adapter;
+- A native Go container stage cross-compiles the flint adapter;
   the build host does not need its own Go installation.
 - Cargo runs on every invocation to account for source changes, using its
-  incremental cache. Outputs retain the reference `target-arm64-local` layout;
+  incremental cache. Outputs use the `target-arm64-local` directory;
   the Cargo cache is isolated under `target/dante-dpf/cargo`.
 - Registry/tag, binary version, chart version, and HTTP/TLS transport come
   from the build task. The complete pipeline uses DANTE's timeout and cleanup.
 
-The VM OS/BFB and DPF operator provisioning chains are outside this service
-build. These assets do not make an end-to-end DPF deployment claim.
+The build compiles FMDS, the DPU agent, DHCP, and Scout, strips the binaries,
+and checks embedded versions before publication. FMDS and telemetry images use
+Dockerfiles from the configured NICo checkout; service charts are packaged from
+that checkout and published to OCI.
+
+`prepare-nico-dpf` builds the VM OS/BFB and hardware inputs.
+`deploy-nico-prerequisites` installs the DPF operator.

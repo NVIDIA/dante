@@ -1,0 +1,27 @@
+{
+  "builds": [
+    {
+      "name": "dpu",
+      "builder_type": "qemu",
+      "build_time": 1788468576,
+      "files": [
+        {
+          "name": "output/dpu/dpu.qcow2",
+          "size": 396951552
+        }
+      ],
+      "artifact_id": "VM",
+      "packer_run_uuid": "10bcde95-7c70-3f1a-230f-73e9f51c9643",
+      "custom_data": {
+        "vm.arch": "aarch64",
+        "vm.cpus": "2",
+        "vm.disk_path": "output/dpu/dpu.qcow2",
+        "vm.format": "qcow2",
+        "vm.memory_mib": "2048",
+        "vm.probes": "{\"readiness\":{\"command\":[\"sh\",\"-ceu\",\"test \\\"$(uname -m)\\\" = aarch64; systemctl is-active --quiet openvswitch-switch; command -v podman; command -v ovs-vsctl; command -v openssl; command -v nico-hardware-shim; command -v flint; systemctl cat nico-hardware-shim.service vm-nico-dpu-agent.service vm-nico-dhcp-server.service \\u003e/dev/null\"],\"provider\":\"ssh\",\"timeout\":\"30s\",\"user\":\"vm\"},\"version\":1}",
+        "vm.ssh_user": "vm"
+      }
+    }
+  ],
+  "last_run_uuid": "10bcde95-7c70-3f1a-230f-73e9f51c9643"
+}
