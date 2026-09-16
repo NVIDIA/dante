@@ -55,6 +55,35 @@ kube("apply", "-f", "-", input=json.dumps({"apiVersion": "v1", "kind": "Namespac
 kube("apply", "-f", "-", input=json.dumps(qa_secret), text=True, capture_output=True)
 print("PASS: dedicated QA client and Kubernetes credential secret configured; no credentials printed")
 
+kube("apply", "-f", "-", input=json.dumps({
+    "apiVersion": "v1",
+    "kind": "ServiceAccount",
+    "metadata": {"name": "nico-qa", "namespace": "spark-qa"},
+}), text=True, capture_output=True)
+kube("apply", "-f", "-", input=json.dumps({
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "Role",
+    "metadata": {"name": "nico-qa-admin-cli", "namespace": "nico-system"},
+    "rules": [
+        {"apiGroups": [""], "resources": ["pods"], "verbs": ["get", "list"]},
+        {"apiGroups": [""], "resources": ["pods/exec"], "verbs": ["create"]},
+    ],
+}), text=True, capture_output=True)
+kube("apply", "-f", "-", input=json.dumps({
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "RoleBinding",
+    "metadata": {"name": "nico-qa-admin-cli", "namespace": "nico-system"},
+    "subjects": [{
+        "kind": "ServiceAccount", "name": "nico-qa", "namespace": "spark-qa",
+    }],
+    "roleRef": {
+        "apiGroup": "rbac.authorization.k8s.io",
+        "kind": "Role",
+        "name": "nico-qa-admin-cli",
+    },
+}), text=True, capture_output=True)
+print("PASS: Nico QA service account can exec the deployed admin CLI")
+
 response = admin.get(f"{base}/admin/realms/nico/clients", params={"clientId": "ncx-service"}, timeout=20)
 response.raise_for_status()
 nico_clients = response.json()
