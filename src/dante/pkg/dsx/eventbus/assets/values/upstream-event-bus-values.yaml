@@ -1,0 +1,220 @@
+
+global:
+  eventBus:
+    clusterType: "csc"
+    # this TLS client configuration is only used in cpc clusters
+    cpcLeafClientTLS:
+      handshake_first: true # This allows the client to send a TLS handshake to a listener in the EventBus gateway that terminates TLS.
+      insecure: true # use insecure mode for now since the helm chart doesn't support arbitrary certificate chains
+    auth:
+      permissions:
+        oauth2:
+          launchlayer:
+            subject: "nvssa-prd-lX5Nx_4irjSp_OEmfCehfDBg0iXvsRDigPbFh3j9cm8"
+            account: "LaunchLayer"
+            required_scope: "nats"
+            permissions:
+              pub:
+                allow: [">"]
+              sub:
+                allow: [">"]
+          agent-gateway-bridge:
+            subject: "nvssa-prd-zGMHOJogiMTvzBZB9TFhVOx013Vl5Bx9aKXzwT2A_jI"
+            account: "AgentGatewayBridge"
+            required_scope: "nats"
+            permissions:
+              # Both bridge roles publish and subscribe to their shared work
+              # subjects, and use NATS inboxes for request/reply responses.
+              # Bridge leaves register NATS micro-service control handlers
+              # under $SRV, including PING, INFO, and STATS.
+              pub:
+                allow: ["dsx.agentgateway.bridge.v1.>", "_INBOX.>"]
+              sub:
+                allow:
+                  - "dsx.agentgateway.bridge.v1.>"
+                  - "_INBOX.>"
+                  - "$SRV.>"
+          bms:
+            subject: "nvssa-prd-PoTBIBf4BN31EAPG5-DYpfAw00Fx50CuSdXwanFbibk"
+            account: "CSC"
+            required_scope: "mqtt"
+            permissions:
+              pub:
+                allow: ["BMS.v1.>"]
+              sub:
+                allow: ["BMS.v1.>", "BMS.v1"]
+          # Producer side of the carbide BMS integration (lives in
+          # ncx-infra-controller-core). It publishes rack leak/isolation values
+          # and subscribes to BMS metadata used to derive value topics.
+          # SSA client provisioned by raphasilva via dsx-vault MR 43;
+          # creds rotate automatically and live in vault at
+          # services/dsx/clients/carbide-event-bus/issue/creds.
+          carbide-event-bus:
+            subject: "nvssa-prd-hZc5QT_G5dE1ZzZrFMQsXS_nC76KdyuFKLxQQmIepHs"
+            account: "CSC"
+            required_scope: "mqtt"
+            permissions:
+              pub:
+                allow: ["BMS.v1.NICO.>", "NICO.v1.>"]
+              sub:
+                allow: ["BMS.v1.PUB.Metadata.>"]
+          # Consumer side of the carbide BMS integration (lives in
+          # ncx-infra-controller-core as carbide-dsx-exchange-consumer,
+          # subscribes to BMS.v1.> and drives rack health overrides via
+          # the carbide API). Least-privileged: subscribe only.
+          # The auth-callout chart is allow-only (no deny lists), so we
+          # express "no pub access" by allowing only the unused dummy.>
+          # subject -- mirrors the mqtt-publisher / mqtt-subscriber no-op
+          # convention below.
+          # SSA client provisioned by raphasilva via dsx-vault MR 43;
+          # creds rotate automatically and live in vault at
+          # services/dsx/clients/carbide-event-bus-consumer/issue/creds.
+          carbide-event-bus-consumer:
+            subject: "nvssa-prd-lkFKGkfD5sQLcHDNyQN3A1CYI9OG2-GrV1K9OTdU318"
+            account: "CSC"
+            required_scope: "mqtt"
+            permissions:
+              pub:
+                allow: ["dummy.>"]
+              sub:
+                allow: ["BMS.v1.>", "BMS.v1"]
+          testwave-qa:
+            subject: "nvssa-prd-Hjdo1T1d17AjGgM5Fm23J_AfNQfuwdLmCl9dxQnYCPk"
+            account: "CSC"
+            required_scope: "mqtt"
+            permissions:
+              pub:
+                allow: ["test.>", "perf.>", "testwave.>"]
+              sub:
+                allow: ["test.>", "perf.>", "testwave.>"]
+          # Maestro consumes NiCO managed host state changes from Event Bus.
+          # Subscribe-only client; dummy.> mirrors the existing no-op pub convention.
+          maestro:
+            subject: "nvssa-prd--aorc8XJE4I63oLA-LukoM3xcKLa0oPPsk6TOjft_g4"
+            account: "CSC"
+            required_scope: "mqtt"
+            permissions:
+              pub:
+                allow: ["dummy.>"]
+              sub:
+                allow: ["NICO.v1.machine.*.state"]
+          dsx-identity-keys:
+            subject: "nvssa-prd-8cnjfHvruvbzl2erjuwOM9MzvIXp1iWtiTMaTEQfCPw"
+            account: "DSXIdentityKeys"
+            required_scope: "nats"
+            permissions:
+              pub:
+                allow: [">"]
+              sub:
+                allow: [">"]
+          csc-admin:
+            subject: "csc-admin@example.com"
+            account: "CSC"
+          # Permissions when using Keycloak as oauth2 provider
+          mqtt-client:
+            azp: "mqtt-client"
+            account: "CSC"
+            permissions:
+              pub:
+                allow: ["test.>", "perf.>"]
+              sub:
+                allow: ["test.>", "perf.>"]
+          mqtt-publisher:
+            azp: "mqtt-publisher"
+            account: "CSC"
+            permissions:
+              pub:
+                allow: ["test.>", "perf.>"]
+              sub:
+                allow: ["dummy.>"]
+          mqtt-subscriber:
+            azp: "mqtt-subscriber"
+            account: "CSC"
+            permissions:
+              pub:
+                allow: ["dummy.>"]
+              sub:
+                allow: ["test.>", "perf.>"]
+          # Permissions when using Starfleet SSA as oauth2 provider
+          mqtt-client-ssa:
+            azp: "nvssa-stg--xtMWjCH2QNFCvka6zDrR3fJHhejO-9W4sP5NWOZk9I"
+            account: "CSC"
+            permissions:
+              pub:
+                allow: ["test.>", "perf.>"]
+              sub:
+                allow: ["test.>", "perf.>"]
+          mqtt-publisher-ssa:
+            azp: "nvssa-stg-TSM_G0v3de3kft1fAtMwH2Is7wWiZ3jkbNtLg5iDAl8"
+            account: "CSC"
+            permissions:
+              pub:
+                allow: ["test.>", "perf.>"]
+              sub:
+                allow: ["dummy.>"]
+          mqtt-subscriber-ssa:
+            azp: "nvssa-stg-jvv_IoDxOmNBkaRMVgqZ8K5gfGjAJPbAzh6o7tkFvVE"
+            account: "CSC"
+            permissions:
+              pub:
+                allow: ["dummy.>"]
+              sub:
+                allow: ["test.>", "perf.>"]
+        mtls:
+          mqtt-client:
+            # This value is meant to be overridden in the cluster specific values file
+            identity: "CN=client.event-bus.location.nvidia.com"
+            account: "CSC"
+    extraAccounts:
+      LaunchLayer:
+        jetstream: true
+        enabled: true
+      AgentGatewayBridge:
+        jetstream: false
+        enabled: true
+      DSXIdentityKeys:
+        jetstream: true
+        enabled: true
+    gateway:
+      routes:
+        # TLS Termination will result in a TCP route down to the NATS server
+        mqtt:
+          kind: TCPRoute
+          gatewayName: event-bus-gateway
+          gatewayNamespace: event-bus
+        natsClient:
+          kind: TCPRoute
+          gatewayName: event-bus-gateway
+          gatewayNamespace: event-bus
+        natsLeafnode:
+          kind: TCPRoute
+          gatewayName: event-bus-gateway
+          gatewayNamespace: event-bus
+        mqttMtls:
+          kind: TLSRoute
+          gatewayName: event-bus-gateway
+          gatewayNamespace: event-bus
+
+auth-callout:
+  imagePullSecrets:
+    - name: ngc-dsx-registry-creds
+    - name: ngc-ncp-registry-creds
+
+  observability:
+    tracing:
+      operatorInjection:
+        enabled: true
+
+  serviceConfig:
+    mtls:
+      ca-path: "/etc/mtls-ca/ca.crt"
+    jwks:
+      url: "https://klhqwk97syk0xngofzutdhbobtks-iebbxsjprqr0no.ssa.nvidia.com/.well-known/jwks.json"
+      issuer: "https://klhqwk97syk0xngofzutdhbobtks-iebbxsjprqr0no.ssa.nvidia.com"
+      # Required since auth-callout #49 (jwt validation hardening): must match the
+      # `aud` claim in SSA-issued tokens. Same SSA tenant as launchLayer's
+      # envoyJwtProviders audiences for this issuer.
+      audience: "s:klhqwk97syk0xngofzutdhbobtks-iebbxsjprqr0no"
+      # ES256 is used by SSA
+      signing-algorithms:
+        - ES256

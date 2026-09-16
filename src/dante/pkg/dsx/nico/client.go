@@ -36,6 +36,27 @@ func NewRemoteClient(sshClient dante_ssh.Client, kubeconfigPath string) Client {
 	return Client{kubeconfigPath: kubeconfigPath, sshClient: sshClient, remote: true}
 }
 
+// RunScript executes an arbitrary shell script against this client's target
+// (over SSH when remote, locally otherwise), streaming its output into the
+// active task report. Intended for callers outside this package (e.g.
+// pkg/dsx/eventbus) that need to run bespoke, non-Helm shell logic using the
+// same connection this client already owns, without duplicating SSH/local
+// exec plumbing.
+func (c Client) RunScript(script string, env map[string]string) error {
+	return c.runBashWithEnv("", script, env)
+}
+
+// RunScriptCapture is RunScript's non-streaming counterpart: it returns the
+// script's combined output instead of writing it into the active task
+// report, for callers that need to parse a result (e.g. a token, a secret,
+// a check's pass/fail body) rather than just observe success/failure.
+func (c Client) RunScriptCapture(script string, env map[string]string) (string, error) {
+	if c.remote {
+		return c.remoteScriptCapture(c.withRemoteKubeconfig(script), env)
+	}
+	return c.runBashOutput("", script)
+}
+
 // Configure validates the checkout and resolves the conventional site values files.
 func (c Client) Configure(req ConfigureRequest) (ConfigureResult, error) {
 	result := ConfigureResult{}

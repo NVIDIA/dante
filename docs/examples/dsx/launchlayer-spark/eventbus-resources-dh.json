@@ -1,0 +1,19 @@
+{
+  "clusterId": "1",
+  "clusterType": "cpc",
+  "dnsName": "event-bus-dh.local",
+  "envoyHpa": {
+    "maxReplicas": 1,
+    "minReplicas": 1
+  },
+  "envoyProxy": {
+    "loadBalancerIP": "192.168.176.225"
+  },
+  "issuerTokenJob": {
+    "enabled": false
+  },
+  "mtlsCertificates": [
+    "bms"
+  ],
+  "registryCredentialsEnabled": false
+}

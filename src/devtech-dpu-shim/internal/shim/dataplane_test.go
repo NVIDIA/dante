@@ -37,12 +37,16 @@ func TestExtractRoutedGateway(t *testing.T) {
 type recordingRunner struct {
 	commands []string
 	vrfs     string
+	links    string
 }
 
 func (r *recordingRunner) Run(_ context.Context, command string, args ...string) (string, error) {
 	line := strings.Join(append([]string{command}, args...), " ")
 	r.commands = append(r.commands, line)
 	if line == "ip -j link show" {
+		if r.links != "" {
+			return r.links, nil
+		}
 		return "[]", nil
 	}
 	if line == "ip -j link show type vrf" {
@@ -52,6 +56,27 @@ func (r *recordingRunner) Run(_ context.Context, command string, args ...string)
 		return "[]", nil
 	}
 	return "", nil
+}
+
+func TestReturnToAdminReleasesEVPNTunnel(t *testing.T) {
+	for _, vrfs := range []string{`[]`, `[{"ifname":"vpc_60005","ifalias":"nico-hardware-shim"}]`} {
+		runner := &recordingRunner{vrfs: vrfs, links: `[{"ifname":"nico-evpn-svi"},{"ifname":"nico-evpn-vx"},{"ifname":"nico-evpn-br"},{"ifname":"management"}]`}
+		dataplane := OVSDataplane{Runner: runner, Config: Config{FabricIP: netip.MustParseAddr("10.120.0.25"), FabricPeerIPs: []netip.Addr{netip.MustParseAddr("10.120.0.1")}}}
+		if err := dataplane.Apply(context.Background(), &Projection{VLAN: 2067, VNI: 1024548}); err != nil {
+			t.Fatal(err)
+		}
+		commands := strings.Join(runner.commands, "\n")
+		create := strings.Index(commands, "add-port br-vpc vxlan0")
+		for _, name := range []string{"nico-evpn-svi", "nico-evpn-vx", "nico-evpn-br"} {
+			remove := strings.Index(commands, "ip link delete "+name)
+			if remove < 0 || create < remove {
+				t.Fatalf("EVPN link %s must be removed before the OVS tunnel is created:\n%s", name, commands)
+			}
+		}
+		if strings.Contains(commands, "delete management") {
+			t.Fatal("modified an unrelated interface")
+		}
+	}
 }
 
 func TestApplyRoutedGatewayIsIsolated(t *testing.T) {
@@ -84,6 +109,62 @@ func TestApplyRoutedGatewayIsIsolated(t *testing.T) {
 	}
 	if strings.Contains(commands, "type=vxlan") || strings.Contains(commands, "MASQUERADE") {
 		t.Fatalf("routed packets must not use bridged flooding or NAT:\n%s", commands)
+	}
+}
+
+// The EVPN FRR container must be started from the lab registry's tag (or an
+// explicit override), never from a build digest: a digest only exists in the
+// one registry that built it, so on every other station the pull fails with
+// "manifest unknown", the shim answers NVUE apply with 500 and the host stays
+// in WaitingForNetworkConfig forever (observed live on station-2-rtx).
+func TestApplyRoutedRunsRouterImageByTag(t *testing.T) {
+	projection := &Projection{VNI: 61229, VRF: "vpc_61229", ASN: 4266030000, RouterID: "10.255.247.3", Addresses: []string{"7.243.100.0/31", "169.254.169.253/30"}}
+	for name, test := range map[string]struct {
+		configured string
+		want       string
+	}{
+		"default":  {want: " 192.168.49.1:5000/nico/nico-local-router:nico-local sh -ceu "},
+		"override": {configured: "registry.example:5000/router:test", want: " registry.example:5000/router:test sh -ceu "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner := &recordingRunner{}
+			dataplane := OVSDataplane{Runner: runner, Config: Config{
+				FabricIP: netip.MustParseAddr("10.120.0.23"), FabricPeerIPs: []netip.Addr{netip.MustParseAddr("10.120.0.1")},
+				RouterImage: test.configured,
+			}}
+			if err := dataplane.Apply(context.Background(), projection); err != nil {
+				t.Fatal(err)
+			}
+			commands := strings.Join(runner.commands, "\n")
+			if !strings.Contains(commands, "podman run --detach --replace --name nico-evpn --network host --privileged"+test.want) {
+				t.Fatalf("missing podman run with image %q in:\n%s", test.want, commands)
+			}
+			if strings.Contains(commands, "@sha256:") {
+				t.Fatalf("router image must not be pinned by digest:\n%s", commands)
+			}
+		})
+	}
+}
+
+func TestConfigRouterImageDefaultsToTagAndHonorsOverride(t *testing.T) {
+	base := map[string]string{
+		"NVUE_USERNAME": "carbide", "NVUE_PASSWORD": "secret",
+		"DPU_FABRIC_ADDRESS": "10.120.0.23/24", "DPU_FABRIC_PEER_IPS": "10.120.0.1",
+	}
+	config, err := ConfigFromEnvironment(func(name string) string { return base[name] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.RouterImage != "192.168.49.1:5000/nico/nico-local-router:nico-local" {
+		t.Fatalf("default RouterImage = %q", config.RouterImage)
+	}
+	base["NICO_ROUTER_IMAGE"] = "registry.example:5000/router:test"
+	config, err = ConfigFromEnvironment(func(name string) string { return base[name] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.RouterImage != "registry.example:5000/router:test" {
+		t.Fatalf("overridden RouterImage = %q", config.RouterImage)
 	}
 }
 

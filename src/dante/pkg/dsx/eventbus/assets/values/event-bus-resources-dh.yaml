@@ -1,0 +1,16 @@
+# DH tier, mirrors ytl-dev1-dh1's resourcesCustomValues where applicable.
+dnsName: "event-bus-dh.local"
+mtlsCertificates:
+  - bms
+envoyProxy:
+  # 192.168.176.207: free address in this lab's MetalLB pool
+  # (192.168.176.200-230); ytl-dev1-dh1's own 192.168.49.225 isn't
+  # reachable from this cluster's LoadBalancer address space.
+  loadBalancerIP: "192.168.176.207"
+envoyHpa:
+  minReplicas: 1
+  maxReplicas: 1
+clusterType: "cpc"
+clusterId: "1"
+issuerTokenJob:
+  enabled: false

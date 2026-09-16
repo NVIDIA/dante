@@ -1,0 +1,17 @@
+{
+  "host_os_profiles": {
+    "rocky:10.2": {
+      "name": "rocky",
+      "version": "10.2",
+      "description": "Rocky Linux 10.2 ARM64 installed by Nico",
+      "host_prefix": "spark-ll-rocky",
+      "ipxe_script_template": "#!ipxe\nchain ${base-url}/internal/aarch64/qcow-imager.efi loglevel=7 console=tty0 console=ttyAMA0,115200 pci=realloc=off image_url={{.BaseImageURL}} image_sha=457c8375e19496f43a25c4a6169fa11237536c53cef6f85a20ea3c5a751aa0f5 image_disk=/dev/vda rootfs_label=rocky ds=nocloud-net;s={{.CloudInitURL}}\nboot\n",
+      "base_image_url": "http://192.168.49.202:8080/public/blobs/internal/aarch64/rocky10-arm-cloud.qcow2",
+      "network_interface": "",
+      "host_pf_mtu": "",
+      "cloudinit_url": "${tenant-cloudinit-url}",
+      "userdata_template": "#cloud-config\npreserve_hostname: false\nmanage_etc_hosts: true\nusers:\n  - name: {{.SshUsername}}\n    lock_passwd: true\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    shell: /bin/bash\n    ssh_authorized_keys: {{.SshAuthorizedKeys}}\nphone_home:\n  post: all\n  tries: 20\n  url: http://169.254.169.254/latest/meta-data/phone_home\n",
+      "ntp_server": ""
+    }
+  }
+}

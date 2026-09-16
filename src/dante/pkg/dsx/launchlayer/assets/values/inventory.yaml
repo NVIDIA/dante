@@ -1,0 +1,208 @@
+# Overrides for the `inventory` service, layered on top of
+# launch-layer-disable-all.yaml -> dsx-sbom-launch-layer-base-values.yaml ->
+# dsx-sbom-launch-layer-values-dh.yaml (see reference/README.md). Structure
+# mirrors real ytl-dev1-dh1's `inventory:`/`global:` blocks
+# (reference/ytl-dev1-dh1-launchLayer-MERGED.yaml) field-for-field where
+# possible; only genuinely site-specific values (real NICo site/VPC UUIDs,
+# real SSA, real prod Vault) are substituted for this lab's own equivalents.
+global:
+  registry:
+    server: nvcr.io
+  imagePullSecrets:
+    - name: ngc-launchlayer-vmaas-dev-registry-creds
+  vault:
+    # Real prod: role "launchlayer-namespace-accounts", authPath
+    # "jwt/k8s/dsx-ytl-dev1-dh1" (a per-site Vault `jwt` auth mount against
+    # real prod.vault.nvidia.com). We don't have that auth backend or a
+    # per-site mount scheme -- reuse this lab's existing `kubernetes` auth
+    # method instead (same one VSO already uses), with a new role scoped to
+    # launch-layer's own ServiceAccount (scripts/00-vault-bootstrap.sh's
+    # launch-layer-vault-agent role). Functionally equivalent (the pod's own
+    # ServiceAccount token authenticates to Vault either way); the auth
+    # method *type* itself is a deliberate simplification, not a mistake.
+    role: launch-layer-vault-agent
+    # Vault Agent's kubernetes auto-auth method uses this value LITERALLY as
+    # the login URL's mount-path segment -- it does NOT auto-prepend "auth/"
+    # despite the annotation being named "auth-path". Confirmed by testing
+    # the exact URL the agent was calling directly: both
+    # /v1/kubernetes/login (this field bare) and /v1/auth/kubernetes/login
+    # (correct) return distinguishable results -- only the latter succeeds.
+    authPath: auth/kubernetes
+    config:
+      address: https://vault.vault.svc.cluster.local:8200
+      # Real prod sets config.namespace: dgxc-dsx (a Vault Enterprise
+      # namespaces feature). Our Vault is OSS -- omitted entirely, not set
+      # to empty string, since the chart's own template only emits the
+      # `vault.hashicorp.com/namespace` annotation `{{- if
+      # $svc.vault.config.namespace }}` (falsy check), so omitting it here
+      # is the correct way to suppress that annotation.
+
+inventory:
+  enabled: true
+  image:
+    # Chart's own default repository ("inventory") doesn't match the real
+    # published image name -- dsx-sbom's real values.yaml overrides this the
+    # same way, to "mono-inventory".
+    repository: fcypcg1knhby/vmaas-dev/mono-inventory
+    # DROPPED (not deleted -- keep for a future rebuild if needed): an
+    # earlier lab-patched image (tag: v1.1.34-lab-patched, no longer
+    # published/pullable) added a config-driven ZeroDPUHosts option on the
+    # NICo client (see serviceConfig.service.clients.nico below) on top of
+    # the real v1.1.34 tag, same build-a-thin-wrapper-image approach as
+    # shardAllocation's patched tag. Safe to drop: zero_dpu_hosts is set
+    # to false below, which the chart's own default already matches when
+    # the field is absent entirely -- this lab isn't currently using the
+    # ZeroDPUHosts option this patch exists to expose.
+  # No real caller exists yet (no other Launch Layer component is deployed
+  # in this lab to hit inventory's own API through it) -- disable the
+  # inbound Envoy JWT sidecar for now rather than standing up RBAC/JWKS for
+  # a caller that doesn't exist, unlike event-bus's auth-callout, which DID
+  # get the full Keycloak-JWKS substitution treatment because it has a real
+  # caller today. Revisit once something real calls in. Real prod runs
+  # envoy.enabled: true here.
+  envoy:
+    enabled: false
+  # Chart default hardcodes both of these to "launchlayer" (real prod's
+  # bare namespace name, fine there since CSC/DH are always separate
+  # clusters). Our single-cluster collapse uses launchlayer-dh instead
+  # (matching event-bus-csc/event-bus-dh) so DH launch-layer services are
+  # distinguishable from a future CSC deployment on this same cluster.
+  rbac:
+    role:
+      namespace: launchlayer-dh
+  serviceConfig:
+    service:
+      clients:
+        controlPlane:
+          namespace: launchlayer-dh
+        nico:
+          server_url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
+          org: test-org
+          api_name: nico
+          # LAB DEVIATION, config-driven: this option was turned on for
+          # Machine-A-Tron's simulated zero-DPU fleet (which needs NICo's
+          # autoNetwork/FLAT path -- see values/vpc-shard.yaml's matching
+          # flat-networking option). Turned back off now that we're
+          # provisioning against the real, DPU-managed qemu fleet
+          # discovered this session (see RUNBOOK-real-bmc-fleet-discovery.md
+          # and SESSION-FINDINGS-launch-layer-e2e.md), which uses real
+          # explicit VPC-prefix interfaces (FNN) like real prod -- default
+          # false matches upstream exactly when unset, so this is a revert
+          # to real behavior, not a new deviation.
+          zero_dpu_hosts: false
+          # Real ytl-dev1-dh1 site_id (907a2d62-...) is a different, real
+          # NICo deployment we don't have. Use our own lab's actual (and
+          # only) site, read straight from a live machine list.
+          site_id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
+          # Real ytl-dev1-dh1 pins a dedicated VPC for the VMaaS inventory
+          # service; we have no equivalent VPC set up, so leave empty --
+          # auto-picks the site's first VPC (values.yaml's own documented
+          # behavior for this field).
+          vpc_id: ""
+        # Real ytl-dev1-dh1 points this at CSC's remote settings gateway.
+        # Now that settings is actually deployed (Step 6), substitute this
+        # lab's own real settings Service -- confirmed live this DOES block
+        # real provisioning: inventory's own /v1/hosts handler needs a
+        # working settings client to resolve host_os_profile, and returns
+        # a real 503 "Settings service is not configured" without it (the
+        # earlier "shouldn't block basic function" note only covered
+        # inventory's own unrelated read-only endpoints, not provisioning).
+        settings:
+          server_url: http://settings.launchlayer-csc.svc.cluster.local:8080
+  # Real mechanism (HashiCorp Vault Agent Injector), not the VSO/existingSecret
+  # substitution the first attempt used -- that attempt hit
+  # CreateContainerConfigError because the chart's own default
+  # serviceAuth.oauthDistributed.targets.settings-service entry survives a
+  # values merge and needs a secret we never created. Real prod doesn't set
+  # `serviceAuth` at all for inventory -- it relies entirely on this
+  # vault.template.content-rendered config file instead, which the app reads
+  # directly (viper), bypassing the serviceAuth env-var path (and its
+  # missing-secret failure mode) altogether.
+  vault:
+    enabled: true
+    agentInitFirst: true
+    # This lab's Vault uses a self-signed CA (NICo's own "nicoca-vault"
+    # issuer) -- the Injector's default trust bundle doesn't include it, so
+    # the agent's TLS handshake fails outright. Same substitution as the
+    # VAULT_SKIP_VERIFY=true used everywhere else in this lab's scripts for
+    # talking to this exact Vault instance, applied via the chart's
+    # passthrough annotations field (there's no dedicated values field for
+    # this -- vault.hashicorp.com/tls-skip-verify isn't one of the
+    # first-class annotations launch-layer.svc.vault.podAnnotations renders).
+    annotations:
+      vault.hashicorp.com/tls-skip-verify: "true"
+    secrets:
+      # Real prod: services/dsx/clients/launchlayer/issue/creds, a real
+      # dynamic-creds Vault path. We have no equivalent -- reuse the same
+      # static KV-v2 secret already seeded with the ncx-service /
+      # nico-local-secret credential confirmed working end-to-end against
+      # nico-rest-api. (Real prod's second target, settingsCreds, is
+      # dropped entirely below -- see the template content comment.)
+      nicoCreds: kv/components/nico/inventory-serviceauth
+      # This injector version (hashicorp/vault-k8s:1.2.1, the chart's own
+      # pinned default) only renders a custom `agent-inject-template-<NAME>`
+      # annotation when a paired `agent-inject-secret-<NAME>` entry with the
+      # SAME NAME also exists -- confirmed empirically: without this, the
+      # custom "config-secrets.yaml" template silently never gets included
+      # in the agent's rendered config at all (only nicoCreds/settingsCreds'
+      # own auto-generated default templates show up), and the app then
+      # fails immediately looking for a file that was never written. The
+      # path value here is irrelevant (never referenced -- the template's
+      # own content explicitly names its real paths via inline `with secret
+      # "..."` calls); it only needs to exist so the name pairing works.
+      config-secrets.yaml: kv/components/nico/inventory-serviceauth
+    template:
+      filename: config-secrets.yaml
+      # Adapted from the real content: SSA issuer -> our Keycloak "nico"
+      # realm; KV-v2 addressing (.Data.data.X, not .Data.X -- our mount is a
+      # static KV-v2 secret, real prod's paths are a KV-v1-shaped/dynamic
+      # creds engine that returns fields at the top level of .Data). Also
+      # dropped: the `settings-service` target and the explicit `scopes`
+      # list entirely. The app validates every configured target's OAuth2
+      # credential at STARTUP (not lazily on first use), including
+      # `settings-service` -- which we don't use (settings.server_url is
+      # unset, inventory_manager/provisioner both use the nico backend) --
+      # and it requests the literal real-SSA scope strings ("carbide",
+      # "nvll_operator_user_ro") explicitly, which our Keycloak realm has no
+      # matching client-scope for, failing with oauth2 "invalid_scope" at
+      # boot. Since nico-rest-api's own authz is role-based, not
+      # scope-based (confirmed earlier this session), omitting `scopes`
+      # entirely lets Keycloak grant its default set instead of erroring on
+      # an unrecognized explicit request.
+      content: |
+        nv-serviceauth:
+          enabled: true
+          method: oauthDistributed
+          oauthdistributed:
+            targets:
+              nico:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                # scopes is a required field (config validation rejects a
+                # missing key outright, confirmed empirically), but the real
+                # literal scope strings ("carbide") aren't recognized by our
+                # Keycloak realm. "profile" is one of ncx-service's own
+                # actual default granted scopes (confirmed via live token
+                # inspection earlier this session), so it satisfies both the
+                # required-field check and a real, valid Keycloak scope
+                # request.
+                scopes: ["profile"]
+              # The binary's own compiled-in config schema expects this
+              # target to exist regardless of our config (visible in its
+              # own --help flag defaults: "targets.settings-service" with
+              # default "map[]") -- omitting it entirely (as tried first)
+              # fails validation with a generic "missing required fields"
+              # at startup, even though nothing in this lab actually calls
+              # the settings backend. Kept structurally complete with the
+              # same credential/scope substitution as nico, functionally
+              # inert.
+              settings-service:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]

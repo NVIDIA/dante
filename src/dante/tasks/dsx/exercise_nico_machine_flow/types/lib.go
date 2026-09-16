@@ -10,6 +10,8 @@ type Config struct {
 	Skip                        *bool     `yaml:"skip" default:"false" helptext:"If true, skip the live NICo Machine flow"`
 	WorkingDirectory            string    `yaml:"working_directory" path:"true" helptext:"Remote NICo VM workspace; may come from deploy-nico-vms"`
 	SourcePath                  string    `yaml:"source_path" path:"true" helptext:"Unified NICo checkout used to validate the deployed OpenAPI contract"`
+	Machines                    int       `yaml:"machines" default:"3" helptext:"Number of managed-host groups the Site's VM fleet contains; only used to derive topology when this task is not chained after deploy-nico-vms in the same workflow run"`
+	ForceInject                 int       `yaml:"force_inject" default:"0" helptext:"Number of leading managed-host groups already injected through the direct agent-registration path; excluded from standalone topology because they never produce a BMC-driven Core Machine link candidate for this flow to observe. Only used when this task is not chained after deploy-nico-vms"`
 	SiteName                    string    `yaml:"site_name" default:"nico-local-dns-lab" helptext:"Exact NICo Site name that owns the VM-backed machines"`
 	APIBaseURL                  string    `yaml:"api_base_url" helptext:"Optional NICo REST base URL; defaults to the private Visualizer REST forward"`
 	APITokenURL                 string    `yaml:"api_token_url" helptext:"Optional Keycloak token URL; defaults to the private Visualizer Keycloak forward"`
@@ -20,6 +22,7 @@ type Config struct {
 	DefaultBMCUsername          string    `yaml:"default_bmc_username" default:"root" helptext:"Factory BMC username registered on the disposable NICo VM Expected Machines"`
 	DefaultBMCPassword          string    `yaml:"default_bmc_password" envalias:"NICO_VM_BMC_FACTORY_PASSWORD" secret:"true" default:"factory_password" helptext:"Factory BMC password registered on the disposable NICo VM Expected Machines"`
 	DPUFactoryBMCPassword       string    `yaml:"dpu_factory_bmc_password" envalias:"NICO_VM_DPU_FACTORY_BMC_PASSWORD" secret:"true" default:"0penBmc" helptext:"Factory root password reconciled through Forge for DPU BMCs entering the full Site Explorer lifecycle"`
+	SudoPassword                string    `yaml:"sudo_password" envalias:"NICO_VM_SUDO_PASSWORD" secret:"true" helptext:"Optional sudo password for host admin-fabric bridge operations during host re-arming; defaults to ssh.password"`
 	BMCImage                    string    `yaml:"bmc_image" helptext:"BMC image used when a blank DPU guest must be recreated"`
 	DPUAgentImage               string    `yaml:"dpu_agent_image" helptext:"DPU agent image used when a blank DPU guest must be recreated"`
 	DHCPServerImage             string    `yaml:"dhcp_server_image" helptext:"DHCP server image used when a blank DPU guest must be recreated"`

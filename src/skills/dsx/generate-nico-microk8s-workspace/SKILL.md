@@ -1,6 +1,6 @@
 ---
 name: generate-nico-microk8s-workspace
-description: Generate or refresh a DANTE NICo MicroK8s workspace with or without DPF, using canonical deploy, destroy, and combined workflows that build a VM-backed managed-host fleet and retain run-scoped reports and kubeconfig.
+description: Generate or refresh a DANTE NICo MicroK8s workspace with or without DPF, using canonical deploy, destroy, and combined workflows, a VM-backed managed-host fleet for the normal profile, and run-scoped reports and kubeconfig.
 ---
 
 # Generate NICo MicroK8s Workspace

@@ -1,0 +1,93 @@
+# Overrides for the `computeApi` service (CSC tier) -- the actual API this
+# whole CSC pass exists to stand up. Real config:
+# reference/ytl-dev1-launchLayer-MERGED.yaml, `computeApi:` block.
+# v1.1.34 confirmed intact (docker export shows /app/compute-api,
+# /app/migrate, real /app/migrations/*.sql; image ENTRYPOINT matches, no
+# container.command override needed).
+computeApi:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-compute-api
+  dbMigrate:
+    enabled: true
+  # Real chart-owned hook -- same COMPUTE_API_INSTANCE_COMMANDS /
+  # COMPUTE_LEDGER_INSTANCE_EVENTS streams scripts/16/17-...
+  # already created manually in Step 3. Idempotent no-op expected.
+  natsStreamCreate:
+    enabled: true
+    auth:
+      issuerUrl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
+      existingSecret: csc-nats-streamcreate-credentials
+      scopes: ["mqtt"]
+  postgres:
+    existingSecret: compute-api-db-credentials
+  # Real prod requires real SSA scopes (nvll_launch_instance etc.) neither
+  # we nor any lab identity has. This is the API we intend to call directly
+  # by hand to drive the end-to-end test -- same "we ARE the caller"
+  # deviation as every other service in this lab without a real caller,
+  # just more deliberate here since we're the ones about to use it.
+  envoy:
+    enabled: false
+  vault:
+    enabled: true
+    agentInitFirst: true
+    annotations:
+      vault.hashicorp.com/tls-skip-verify: "true"
+    secrets:
+      sharedSsa: kv/components/nico/inventory-serviceauth
+      natsCreds: kv/components/event-bus/launchlayer-nats-serviceauth
+      config-secrets.yaml: kv/components/nico/inventory-serviceauth
+    template:
+      filename: config-secrets.yaml
+      content: |
+        nv-serviceauth:
+          enabled: true
+          method: oauthDistributed
+          oauthdistributed:
+            targets:
+              # Real eager dial, confirmed by adversarial review from
+              # source (internal/server/service.go's New calls pubsub.New
+              # synchronously before cmd/main.go starts the HTTP server).
+              nats:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
+                {{ with secret "kv/components/event-bus/launchlayer-nats-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["mqtt"]
+              vpc:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+              tenant-mgmt:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+  serviceConfig:
+    database:
+      provider: postgres
+      postgres:
+        host: dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local
+        port: 5432
+        database: ll_compute_api
+        sslmode: disable
+    service:
+      events:
+        transport: nats
+        nats:
+          host: nats.event-bus-csc.svc.cluster.local
+          port: 4222
+          jetstream:
+            max-deliver: 3
+            domain: CSC
+            consumer-name: compute-api-station2-dev1
+          subjects:
+            instance-event-subject: com.nvidia.launchlayer.compute.instance.event.>
+            instance-command-subject: com.nvidia.launchlayer.compute.instance.command
+            capacity-request-subject: com.nvidia.launchlayer.compute.capacity.request

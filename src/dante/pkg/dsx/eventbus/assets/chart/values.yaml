@@ -1,0 +1,131 @@
+vaultAuthClusterName: "cluster-name"
+registryCredentialsEnabled: true
+dnsName: "event-bus-site-environment.dev.dsx.nvidia.com"
+mtlsCertificates:
+  - bms
+certificateDuration: "8640h" # 360 days
+envoyProxy:
+  loadBalancerIP: ""
+  # Optional override. Envoy Gateway defaults this to Local when unset.
+  externalTrafficPolicy: ""
+  # Required Kubernetes secrets and their keys:
+  #
+  # NATS Server Auth:
+  #   nats-auth-signing      pubkey              AUTH account signing key
+  #   nats-xkey              pubkey              Encryption XKey
+  #
+  # Auth-Callout Service:
+  #   nats-authx-user        pubkey              Auth-callout NATS connection user
+  #   auth-callout-keys      nkey-seed           Auth-callout NKey seed
+  #                          issuer-seed         Auth-callout issuer seed
+  #                          xkey-seed           Auth-callout XKey seed
+  #
+  # NACK Controller:
+  #   nats-nack-user         nack-user.nk        NACK NKey file (used by nack subchart)
+  #                          pubkey              NACK user pubkey (for auth-callout permissions)
+  #
+  # mTLS Leaf Connections (nats-mtls to nats):
+  #   nats-mtls-leaf         seed                DC account leaf connection seed
+  #                          pubkey              DC account leaf pubkey (for auth-callout)
+  #   nats-mtls-authx-leaf   seed                AUTHX account leaf connection seed
+  #                          pubkey              AUTHX account leaf pubkey (for auth-callout)
+  #   nats-mtls-sys-leaf     seed                SYS account leaf connection seed
+  #                          pubkey              SYS account leaf pubkey (for auth-callout)
+  #
+  # Surveyor (monitoring):
+  #   nats-surveyor          seed                Surveyor NKey seed
+  #                          pubkey              Surveyor NKey pubkey (for auth-callout)
+  #
+  # Cross-Cluster Leaf Connections:
+  #   nats-leaf-csc          seed                CPC to CSC leaf (CPC clusters only)
+  #   nats-leaf-cpc-{id}     pubkey              CPC leaf users (CSC only, via auth-callout.extraEnvs)
+  #   nats-leaf-{account}-csc
+  #                          seed                Extra-account CPC leaf seeds
+  #   nats-leaf-{account}-cpc-{id}
+  #                          pubkey              Extra-account CSC leaf pubkeys
+  # These keys are stored in Vault and were generated from the script https://gitlab-master.nvidia.com/ncp/dsx/event-bus/deploy/-/blob/main/scripts/generate-nkeys.sh
+nkeys:
+  csc:
+    - nats-auth-signing
+    - nats-xkey
+    - nats-authx-user
+    - auth-callout-keys
+    - nats-nack-user
+    - nats-mtls-leaf
+    - nats-mtls-authx-leaf
+    - nats-mtls-sys-leaf
+    - nats-surveyor
+    - nats-leaf-cpc-1
+    - nats-leaf-cpc-2
+    - nats-leaf-launchlayer-cpc-1
+    - nats-leaf-launchlayer-cpc-2
+    - nats-leaf-agentgatewaybridge-cpc-1
+    - nats-leaf-agentgatewaybridge-cpc-2
+    - nats-leaf-dsxidentitykeys-cpc-1
+    - nats-leaf-dsxidentitykeys-cpc-2
+  cpc:
+    - auth-callout-keys
+    - nats-auth-signing
+    - nats-authx-user
+    - nats-leaf-csc
+    - nats-mtls-authx-leaf
+    - nats-mtls-leaf
+    - nats-mtls-sys-leaf
+    - nats-nack-user
+    - nats-surveyor
+    - nats-xkey
+    - nats-leaf-launchlayer-csc
+    - nats-leaf-agentgatewaybridge-csc
+    - nats-leaf-dsxidentitykeys-csc
+
+# Additional NKey secrets to sync for optional accounts/features.
+extraNkeys:
+  csc: []
+  cpc: []
+
+# BackendTrafficPolicy knobs (templates/traffic-policy.yaml).
+trafficPolicy:
+  rateLimit:
+    # Local per-IP rate limiting on the event-bus gateway. Disable on
+    # Kubernetes >=1.36 until Envoy Gateway ships CRDs without the invalid
+    # uint32 `maximum: 4294967295` on the int32 rateLimit `requests` field
+    # (broken in every released gateway-helm incl. 1.8.2 and 1.9.0-rc.0):
+    # a FRESH create of the policy fails admission with "Maximum boundary
+    # value must be of type integer with format int32"; pre-existing objects
+    # keep working via CRD validation ratcheting, which is why long-lived
+    # clusters don't notice. circuitBreaker/timeout/retry are unaffected.
+    # @baguilar: Disabled by default since now since many of our clusters are going to 1.36
+    # and are hitting this blocker on bringup.
+    enabled: false
+
+# can be csc or cpc
+clusterType: "csc"
+# In case the cluster is a cpc, we need to specify the cluster id
+clusterId: ""
+
+# Used in case we want to override the default path for the nkeys
+# The nkeys property is indexed by the clusterType and vault will try to fetch secrets using this prefix and the nkey name
+# from the indexed nkeys property
+# from this prefix it is expected that the subpaths to be constructed from the clusterType and clusterId
+vaultPathPrefix: "event-bus/nkeys/v2"
+
+# TODO: This is a temporary solution while certmanager is not updated. It should continue to work after certmanager is updated.
+issuerTokenJob:
+  enabled: true
+  jobName: event-bus-issuer-service-account-token
+  serviceAccountName: event-bus-issuer-token-job
+  tokenAudience: https://kubernetes.default.svc.cluster.local
+  tokenDuration: 3600h
+  ttlSecondsAfterFinished: 86400
+  backoffLimit: 2
+  image:
+    repository: bitnami/kubectl
+    tag: latest
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+  annotations: {}

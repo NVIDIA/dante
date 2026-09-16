@@ -1,0 +1,43 @@
+# Disables every launch-layer sub-service by default. Loaded FIRST in the launch-layer
+# app's valueFiles, so the common/role value files (and dev-envs) enable the services
+# each cluster runs. Replaces the old per-service enabled:false stubs in the sbom flat.
+baremetalInstanceController:
+  enabled: false
+baremetalnodeController:
+  enabled: false
+computeApi:
+  enabled: false
+computeProvisioning:
+  enabled: false
+events:
+  enabled: false
+eventsMonitor:
+  enabled: false
+inventory:
+  enabled: false
+inventorySyncController:
+  enabled: false
+mcp:
+  enabled: false
+settings:
+  enabled: false
+sg:
+  enabled: false
+sgShard:
+  enabled: false
+shardAllocation:
+  enabled: false
+shardAllocationPool:
+  enabled: false
+tenantMgmt:
+  enabled: false
+virtualInstanceController:
+  enabled: false
+vmImageController:
+  enabled: false
+vmImages:
+  enabled: false
+vpc:
+  enabled: false
+vpcShard:
+  enabled: false

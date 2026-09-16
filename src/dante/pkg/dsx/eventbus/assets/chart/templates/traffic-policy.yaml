@@ -1,0 +1,49 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: gateway-traffic-policy
+spec:
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: event-bus-gateway
+  {{- if .Values.trafficPolicy.rateLimit.enabled }}
+  rateLimit:
+    type: Local
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                value: 0.0.0.0/0
+                type: Distinct
+          limit:
+            requests: 1000 # 1000 requests per second per IP
+            unit: Second
+  {{- end }}
+  # Circuit breaker: prevent cascading failures
+  circuitBreaker:
+    maxConnections: 4096
+    maxPendingRequests: 2048
+    maxParallelRequests: 8192
+    maxParallelRetries: 3
+  timeout:
+    http:
+      requestTimeout: 300s # 5 minutes for long-running requests
+      connectionIdleTimeout: 3600s # 1 hour idle timeout
+  # Retry policy: resilience for transient failures
+  retry:
+    numRetries: 2
+    retryOn:
+      httpStatusCodes:
+        - 502
+        - 503
+        - 504
+    perRetry:
+      timeout: 30s # 30s per retry
+      backOff:
+        baseInterval: 100ms
+        maxInterval: 10s
+  loadBalancer:
+    type: LeastRequest
+    slowStart:
+      window: 30s

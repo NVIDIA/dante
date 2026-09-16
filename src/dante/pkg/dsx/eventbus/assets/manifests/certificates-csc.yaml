@@ -1,0 +1,62 @@
+# Mirrors dsx-sbom/components/event-bus/helm/event-bus-resources/templates/certificate.yaml's
+# Certificate resources (not its Issuer -- that's hand-authored in issuer.yaml
+# against our own local Vault instead of prod.vault.nvidia.com).
+# dnsName here is a lab placeholder (event-bus-csc.local) -- doesn't need to
+# resolve, we reach everything by ClusterIP/Gateway address, not DNS.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: nats-mtls-server-tls
+  namespace: event-bus-csc
+spec:
+  secretName: nats-mtls-server-tls
+  issuerRef:
+    name: event-bus-certificate-issuer
+    kind: Issuer
+  commonName: event-bus-csc.local
+  dnsNames:
+    - event-bus-csc.local
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: event-bus-mtls-certificate-generic-client
+  namespace: event-bus-csc
+spec:
+  secretName: event-bus-mtls-certificate-generic-client
+  issuerRef:
+    name: event-bus-certificate-issuer
+    kind: Issuer
+  commonName: event-bus-csc.local
+  dnsNames:
+    - event-bus-csc.local
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: event-bus-mtls-certificate-phaidra
+  namespace: event-bus-csc
+spec:
+  secretName: event-bus-mtls-certificate-phaidra
+  duration: 8640h
+  issuerRef:
+    name: event-bus-certificate-issuer
+    kind: Issuer
+  commonName: "client-phaidra-event-bus-csc.local"
+  dnsNames:
+    - "client-phaidra-event-bus-csc.local"
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: event-bus-mtls-certificate-bms
+  namespace: event-bus-csc
+spec:
+  secretName: event-bus-mtls-certificate-bms
+  duration: 8640h
+  issuerRef:
+    name: event-bus-certificate-issuer
+    kind: Issuer
+  commonName: "client-bms-event-bus-csc.local"
+  dnsNames:
+    - "client-bms-event-bus-csc.local"

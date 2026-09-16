@@ -1,0 +1,104 @@
+# Overrides for the `vpc` service (CSC tier). Real config:
+# reference/ytl-dev1-launchLayer-MERGED.yaml, `vpc:` block.
+# v1.1.34 confirmed intact (docker export shows /app/vpc, /app/migrate,
+# real /app/migrations/*.sql; image ENTRYPOINT matches, chart's own default
+# container.command: ["/app/vpc"] also matches -- no override needed).
+vpc:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-vpc
+  dbMigrate:
+    enabled: true
+  # Real chart-owned hook (templates/nats-stream-create.yaml) that creates
+  # launchlayer_v1_shards + VPC_COMMAND + VPC_STATUS -- same real streams
+  # scripts/19/20-...-vpc-nats-streams.sh already created manually in Step
+  # 5 as a stand-in for this. The vendored script itself treats "already
+  # exists" as success, so this is an idempotent no-op on first apply, not
+  # a conflict.
+  natsStreamCreate:
+    enabled: true
+    # Adversarial review finding: this hook Job has NO Vault Agent sidecar
+    # of its own -- it reads OAuth creds only via a literal secretKeyRef at
+    # helm-template time (templates/nats-stream-create.yaml). Points at the
+    # k8s Secret manifests/csc-nats-streamcreate-credentials.yaml mirrors
+    # from the same event-bus-realm "launchlayer" client credential used
+    # everywhere else in this lab for NATS auth.
+    auth:
+      issuerUrl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
+      existingSecret: csc-nats-streamcreate-credentials
+      scopes: ["mqtt"]
+  postgres:
+    existingSecret: vpc-db-credentials
+  envoy:
+    enabled: false
+  vault:
+    enabled: true
+    agentInitFirst: true
+    annotations:
+      vault.hashicorp.com/tls-skip-verify: "true"
+    secrets:
+      sharedSsa: kv/components/nico/inventory-serviceauth
+      natsCreds: kv/components/event-bus/launchlayer-nats-serviceauth
+      config-secrets.yaml: kv/components/nico/inventory-serviceauth
+    template:
+      filename: config-secrets.yaml
+      content: |
+        nv-serviceauth:
+          enabled: true
+          method: oauthDistributed
+          oauthdistributed:
+            targets:
+              # Real eager dial, confirmed by adversarial review from
+              # source (internal/server/vpc.go's NewCoordinator calls
+              # pubsub.New synchronously before cmd/vpc/main.go starts the
+              # HTTP server) -- load-bearing from first boot, same
+              # event-bus-realm/launchlayer-client/mqtt-scope substitution
+              # as every other NATS target in this lab.
+              nats:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
+                {{ with secret "kv/components/event-bus/launchlayer-nats-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["mqtt"]
+              tenant-mgmt:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+              compute-api:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+  serviceConfig:
+    service:
+      name: vpc
+      clients:
+        tenant-mgmt:
+          server-url: http://tenant-mgmt:8080
+      events:
+        transport: nats
+        nats:
+          # Real prod: nats.event-bus.svc.cluster.local. Substitute this
+          # lab's own working CSC-tier NATS (same substitution as every DH
+          # service).
+          host: nats.event-bus-csc.svc.cluster.local
+          port: 4222
+          jetstream:
+            domain: CSC
+            consumer-name: vpc-station2-dev1
+      vni-range:
+        - 61226
+        - 61258
+    database:
+      provider: postgres
+      postgres:
+        host: dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local
+        port: 5432
+        database: ll_vpc
+        sslmode: disable

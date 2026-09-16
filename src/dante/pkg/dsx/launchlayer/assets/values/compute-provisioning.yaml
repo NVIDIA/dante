@@ -1,0 +1,106 @@
+# Overrides for the `computeProvisioning` service, layered as a sixth -f
+# file on the SAME `inventory` helmfile release. Structure mirrors real
+# ytl-dev1-dh1's `computeProvisioning:` block
+# (reference/ytl-dev1-dh1-launchLayer-MERGED.yaml, lines 72-275).
+computeProvisioning:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-compute-provisioning
+    # v1.1.34 confirmed intact for this image (docker export shows
+    # /app/compute-provisioning present, matching the chart's own default
+    # container.command) -- no tag override needed, unlike the
+    # shard-allocation image family.
+  # Same CRDs baremetalInstanceController already installs/owns via its own
+  # Helm hook (Step 2). templates/crd.yaml collects every enabled service's
+  # crds.files into one dict keyed by file path and dedupes with `uniq`
+  # before rendering, so declaring the same paths here renders them exactly
+  # once -- confirmed safe by adversarial review, not the Step 2
+  # manual-vs-chart-hook conflict (that was a genuinely different failure
+  # mode: a manually-applied CRD colliding with a chart hook, not two
+  # chart-hook declarations of each other).
+  crds:
+    install: true
+    files:
+      - "files/crds/launchlayer.nvidia.com_baremetalinstances.yaml"
+      - "files/crds/launchlayer.nvidia.com_virtualinstances.yaml"
+  vault:
+    enabled: true
+    agentInitFirst: true
+    annotations:
+      vault.hashicorp.com/tls-skip-verify: "true"
+    secrets:
+      sharedSsa: kv/components/nico/inventory-serviceauth
+      natsCreds: kv/components/event-bus/launchlayer-nats-serviceauth
+      # Orphaned-custom-template pairing fix (Step 3 lesson).
+      config-secrets.yaml: kv/components/nico/inventory-serviceauth
+    template:
+      filename: config-secrets.yaml
+      content: |
+        nv-serviceauth:
+          enabled: true
+          method: oauthDistributed
+          oauthdistributed:
+            targets:
+              # Real eager dial (confirmed from Go source, cmd/main.go:140
+              # -- events.NewClient(...) is called synchronously before the
+              # server starts, and a failed Connect is fatal when
+              # service.events.enabled: true, which we set below). Wrong
+              # realm/scope here crash-loops the pod immediately, same as
+              # shardAllocation's nats target in Step 3.
+              nats:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
+                {{ with secret "kv/components/event-bus/launchlayer-nats-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["mqtt"]
+              nico:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+              inventory:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+  serviceConfig:
+    service:
+      events:
+        enabled: true
+        jetstream:
+          domain: CSC
+          connection:
+            host: nats.event-bus-csc.svc.cluster.local
+            port: 4222
+          publishers:
+            provisioning:
+              stream-name: COMPUTE_LEDGER_INSTANCE_EVENTS
+              subject-prefix: com.nvidia.launchlayer.compute.instance.event
+          consumers:
+            command:
+              stream-name: COMPUTE_API_INSTANCE_COMMANDS
+              subject: com.nvidia.launchlayer.compute.instance.command.>
+              consumer: compute-provisioning-datahall-1
+              ack-wait: 30s
+              max-pending: 10
+              max-deliver: 5
+      rbac:
+        enabled: false
+      cors:
+        allowed-origins: []
+    inventory:
+      backend: nico
+      nico:
+        serverUrl: http://nico-rest-api.nico-rest.svc.cluster.local:8388
+        org: test-org
+        apiName: nico
+        siteId: "219a8094-442e-426e-bdf6-2b13c564ee3d"
+    # Real DH's own value -- no KubeVirt in this lab either way.
+    vm:
+      enabled: false
+      kubeconfig-path: ""

@@ -1,0 +1,90 @@
+global:
+  imageRegistry: docker.io
+  imagePullSecrets: []
+  storageClass: local-path
+operator:
+  container:
+    image:
+      registry: localhost:5000
+      repository: testwave-operator
+      tag: bc0c051c-arm
+  config:
+    dashboard:
+      baseUrl: http://127.0.0.1:8895
+agent:
+  clusterName: sp15
+  description: SP15 DANTE simulation
+  image:
+    registry: localhost:5000
+    repository: testwave-agent
+    tag: bc0c051c-arm
+dashboard:
+  image:
+    registry: localhost:5000
+    repository: testwave-dashboard
+    tag: bc0c051c-arm
+notification:
+  enabled: false
+sidecar:
+  artifactsUploader:
+    registry: localhost:5000
+    repository: testwave-artifacts-uploader
+    tag: bc0c051c-arm
+postgresql:
+  image:
+    registry: docker.io
+    repository: bitnamilegacy/postgresql
+    tag: 17.6.0-debian-12-r4
+  primary:
+    persistence:
+      storageClass: local-path
+minio:
+  image:
+    registry: docker.io
+    repository: bitnamilegacy/minio
+    tag: 2025.7.23-debian-12-r3
+  clientImage:
+    registry: docker.io
+    repository: bitnamilegacy/minio-client
+  persistence:
+    storageClass: local-path
+  console:
+    enabled: false
+  defaultInitContainers:
+    volumePermissions:
+      image:
+        registry: docker.io
+        repository: bitnamilegacy/os-shell
+tekton:
+  pipeline:
+    controller:
+      image:
+        registry: ghcr.io
+        repository: tektoncd/pipeline/controller-10a3e32792f33651396d02b6855a6e36
+        tag: v1.4.0@sha256:8fd3eba94a15ce667fad65cfaebd095c9ecff2e1a39cee9b9b02edf2814bc678
+    webhook:
+      image:
+        registry: ghcr.io
+        repository: tektoncd/pipeline/webhook-d4749e605405422fd87700164e31b2d1
+        tag: v1.4.0@sha256:b5ff9aa1a413eb469f39846f60d2576e86b5faab3835b70750f07a77789dbc98
+    runtimeImages:
+      entrypoint:
+        registry: ghcr.io
+        repository: tektoncd/pipeline/entrypoint-bff0a22da108bc2f16c818c97641a296
+        tag: v1.4.0@sha256:7926807e7777721815c7d4d1b0d478710b7e270f3680e7f62e9a9d07a08e7bdd
+      nop:
+        registry: ghcr.io
+        repository: tektoncd/pipeline/nop-8eac7c133edad5df719dc37b36b62482
+        tag: v1.4.0@sha256:998ba46d452f2cbb46e7cbe7446576ab6e62d31bf1135468ccfea59953b4659c
+      sidecarLogResults:
+        registry: ghcr.io
+        repository: tektoncd/pipeline/sidecarlogresults-7501c6a20d741631510a448b48ab098f
+        tag: v1.4.0@sha256:31cd5667c81cd1811073f64c89204828c13f91d293faf4d19393f5cdf8c212b0
+      workingDirInit:
+        registry: ghcr.io
+        repository: tektoncd/pipeline/workingdirinit-0c558922ec6a1b739e550e349f2d5fc1
+        tag: v1.4.0@sha256:481ad894e8ced6919bc95ff26c791ff286831e77e8feaa33087a700d028468a3
+      shellImage:
+        registry: cgr.dev
+        repository: chainguard/busybox
+        tag: latest@sha256:19f02276bf8dbdd62f069b922f10c65262cc34b710eea26ff928129a736be791
