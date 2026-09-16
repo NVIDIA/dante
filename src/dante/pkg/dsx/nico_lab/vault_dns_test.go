@@ -23,7 +23,10 @@ func TestPrepareLabConfigNormalizesDynamicVaultDNS(t *testing.T) {
 imagePullSecrets:
   ngcNicoPull: "{{ env "REGISTRY_PULL_SECRET" }}"
 `
-	script := buildPrepareLabConfigScript(LabConfigRequest{}, "/src", "/out", "test")
+	script, err := buildPrepareLabConfigScript(LabConfigRequest{}, "/src", "/out", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	start := strings.Index(script, "absolute_dns_replacements = {")
 	assert.Assert(t, start >= 0)
 	loopOffset := strings.Index(script[start:], "for relative, replacements in absolute_dns_replacements.items():")

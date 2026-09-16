@@ -7,6 +7,33 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
+With `dpf.enabled: true`, this task starts the prepared DPF VM stack
+on the existing MicroK8s host: 13 VMs, including a ToR and three
+host/DPU/BMC groups. Run [prepare-nico-dpf](prepare-nico-dpf.md) before DPF
+prerequisites and Core. Use `machines: 3`; the prepared
+DPF configuration supplies images, Kubernetes access, and networking. This task
+finishes lab setup before enrollment: public CA publication, tenant control-plane
+readiness, Multus CRD synchronization, Flannel interface selection, native topology
+checks, and readiness of the selected built BFB. Then run
+[exercise-nico-machine-flow](exercise-nico-machine-flow.md) with `dpf.enabled: true`
+and `register_only: false` to register Expected Machines and observe DPF
+provisioning. Other image and attachment options below configure the non-DPF path.
+
+Deployment waits up to twenty minutes for the selected BFB to become Ready
+before enrollment. It checks that the BFB URL matches the built DPU image and
+that the selection remains unchanged while waiting.
+
+Before starting VMs, initial attachment uses guarded flavor initialization:
+it requires no enrolled hardware, stops NICo, releases only NICo-owned future
+deployment references, and restores NICo after replacing the immutable virtual
+hardware flavor. Machine flow later observes provisioning without changing
+that flavor or the deployed service configuration.
+
+The DPF actions run from this task's embedded script through the existing SSH
+client, including streamed output and dry-run recording.
+
+Omitting `dpf` retains the following existing managed-host workflow.
+
 `deploy-nico-vms` creates a scalable NICo managed-host lab on the configured
 SSH host. With `machines: M`, it creates `4M` guests (a host, DPU, host BMC,
 and DPU BMC per group) and `M+2` networks (`bmc-admin`, `fabric`, and one
@@ -136,10 +163,15 @@ VM lab per SSH host.
 
 ## Parameters
 
+DPF deployment uses `skip`, `working_directory`, `machines`, and `dpf.enabled`.
+Its source checkout, Kubernetes access, images, and networking come from
+`prepare-nico-dpf`. The other parameters configure the non-DPF deployment.
+
 | Parameter | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `skip` | boolean | `false` | No | Skip VM deployment. |
-| `working_directory` | string | Result from `install-nico-vm-prereqs` | Conditional | Absolute remote NICo VM workspace. |
+| `dpf.enabled` | boolean | `false` | No | Deploy the prepared 13-VM DPF stack on existing MicroK8s; requires three machines. |
+| `working_directory` | string | Result from `prepare-nico-dpf`, then `install-nico-vm-prereqs` | Conditional | Absolute remote NICo VM workspace. |
 | `infra_controller_path` | string | Result from `configure-nico` | Conditional | Remote unified infra-controller checkout used by image and PXE builders. |
 | `kubeconfig_path` | string | Result from `deploy-nico-microk8s` | Conditional | Remote kubeconfig for the single ready NICo node. |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | No | Remote kubectl executable. |
@@ -151,14 +183,14 @@ VM lab per SSH host.
 | `pxe_artifact_base_image` | string | `boot-artifacts-aarch64` from `build-nico-images` | Conditional | Base containing the ARM boot artifacts for the generated PXE image. Use `build-nico-images.target: images-arm64` to publish it without building x86 images. Set this explicitly when using separately published ARM boot artifacts or when the workflow does not build them first. If DANTE deployed the registry on the build host, the final host-side Docker build uses its loopback endpoint. This remains independent from the native-architecture builder base. |
 | `core_image` | string | Embedded script default | No | NICo Core image copied into the DPU agent image. |
 | `runtime_image` | string | Embedded script default | No | Runtime base image for the DPU agent image. |
-| `machines` | integer | `3` | No | Managed-host groups to create (`M`). Produces `4M` VMs and `M+2` networks. Valid range: 1–99. |
+| `machines` | integer | `3` | No | Managed-host groups to create (`M`). Without DPF, produces `4M` VMs and `M+2` networks, with a valid range of 1–99. DPF requires `3` and adds a ToR for 13 VMs. |
 | `force_inject` | integer | `0` | No | Leading groups to create with DANTE's direct Forge discovery call, then bind with the stock DPU agent (`N`). This path does not run Site Explorer, Redfish, or Scout. Valid range: 0–`machines`; the remaining `M-N` groups are reserved for full lifecycle onboarding. |
 | `dpu_factory_bmc_password` | string | `0penBmc` | No | Factory root password exposed by each disposable DPU BMC and seeded as NICo's global DPU factory default. |
 | `sudo_password` | string | `ssh.password` | No | Password used for host bridge changes. Passwordless sudo is used when empty. |
 
-Unless an explicit prebuilt BMC, DPU-agent, or DHCP-server container image is
-supplied, deploy invokes the corresponding source build even when its fixed
-registry tag already exists. VM disk images are different: DPU and stack images
+For non-DPF deployments, deploy builds the BMC, DPU-agent, and DHCP-server images
+unless a prebuilt image is supplied, even when a fixed registry tag already
+exists. VM disk images are different: DPU and stack images
 in `<working_directory>/state` are reused when their recorded inputs still
 match. Removing the VM directory clears those cached images and forces a clean
 VM rebuild.
@@ -177,8 +209,14 @@ tasks:
 
 ## Output
 
-The result records the workspace-local executable, VM state, immutable example
-asset and DPU-tool directories with their SHA-256 digests, stack file, VM
+With DPF enabled, the result records `dpf_enabled: true`, the workspace-local
+executable and VM state paths, DPF asset directory, stack path, `vm_count: 13`,
+`machine_count: 3`, Multus attachment status, and the three managed-host
+identities used for Expected Machine enrollment. The asset digest is copied
+from `prepare-nico-dpf` when its result is available.
+
+Without DPF, the result records the workspace-local executable, VM state,
+immutable example asset and DPU-tool directories with their SHA-256 digests, stack file, VM
 count, machine count, direct-injection count, Multus attachment status, and all
 deterministic managed-host identity records. Each record says whether it was
 directly injected so `exercise-nico-machine-flow` consumes exactly `M-N` groups.

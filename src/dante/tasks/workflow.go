@@ -79,6 +79,7 @@ import (
 	install_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/install_nico_vm_prereqs/types"
 	nico_add_machine_a_tron_instance "github.com/nvidia/dante/src/dante/tasks/dsx/nico_add_machine_a_tron_instance/types"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data/types"
+	prepare_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_dpf/types"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config/types"
 	uninstall_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/uninstall_nico_vm_prereqs/types"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
@@ -222,6 +223,7 @@ type TasksConfig struct {
 	InstallNicoVmPrereqs           install_nico_vm_prereqs.Config            `yaml:"install-nico-vm-prereqs"`
 	NicoAddMachineATronInstance    nico_add_machine_a_tron_instance.Config   `yaml:"nico-add-machine-a-tron-instance"`
 	PopulateMockAifactoryData      populate_mock_aifactory_data.Config       `yaml:"populate-mock-aifactory-data"`
+	PrepareNicoDpf                 prepare_nico_dpf.Config                   `yaml:"prepare-nico-dpf"`
 	PrepareNicoLabConfig           prepare_nico_lab_config.Config            `yaml:"prepare-nico-lab-config"`
 	UninstallNicoVmPrereqs         uninstall_nico_vm_prereqs.Config          `yaml:"uninstall-nico-vm-prereqs"`
 	ValidateNico                   validate_nico.Config                      `yaml:"validate-nico"`
@@ -365,6 +367,7 @@ type WorkflowResults struct {
 	InstallNicoVmPrereqs           *install_nico_vm_prereqs.Result            `yaml:"install-nico-vm-prereqs"`
 	NicoAddMachineATronInstance    *nico_add_machine_a_tron_instance.Result   `yaml:"nico-add-machine-a-tron-instance"`
 	PopulateMockAifactoryData      *populate_mock_aifactory_data.Result       `yaml:"populate-mock-aifactory-data"`
+	PrepareNicoDpf                 *prepare_nico_dpf.Result                   `yaml:"prepare-nico-dpf"`
 	PrepareNicoLabConfig           *prepare_nico_lab_config.Result            `yaml:"prepare-nico-lab-config"`
 	UninstallNicoVmPrereqs         *uninstall_nico_vm_prereqs.Result          `yaml:"uninstall-nico-vm-prereqs"`
 	ValidateNico                   *validate_nico.Result                      `yaml:"validate-nico"`

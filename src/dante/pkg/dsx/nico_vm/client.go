@@ -24,6 +24,7 @@ var runtimePackages = []string{
 	"acl", "util-linux", "wireguard-tools", "apparmor", "ovmf", "xorriso",
 	"qemu-user-static", "gcc-aarch64-linux-gnu", "ca-certificates", "curl", "gpg", "jq", "kmod", "udev", "make", "patch",
 	"golang-go",
+	"python3-yaml", "ripgrep", "openssl", "iptables", "skopeo",
 }
 
 var retainedRuntimePackages = map[string]struct{}{

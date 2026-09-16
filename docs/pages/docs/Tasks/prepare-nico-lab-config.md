@@ -60,17 +60,35 @@ configuration for production or real-hardware discovery. The task leaves an
 existing root `true` assignment unchanged and fails instead of rewriting root
 `false`, nested, duplicate, malformed, or non-boolean assignments.
 
-Set `dpf_enabled: true` to activate the upstream `#dpf#` Core TOML block
+Set `dpf.enabled: true` to activate the `#dpf#` Core TOML block
 (`[dpf].enabled = true`, including its image pull secret setting). DPF mode
-uses root `allow_insecure_discovery = false`, matching the `nico-local-dpf`
-example's source-IP discovery validation. It rejects an existing conflicting
-root `true` assignment. Existing DPF service settings are preserved; missing
-or ambiguous DPF templates are rejected. The default `false` leaves the
-template's DPF settings unchanged.
+uses root `allow_insecure_discovery = false` to retain source-IP discovery
+validation. It rejects an existing conflicting
+root `true` assignment. Missing or ambiguous DPF templates are rejected. The
+default `false` leaves the template's DPF settings unchanged.
+
+When `build-nico-images` has published DPF artifacts in the same workflow,
+preparation uses its registry, image tag, and chart references for the DPU
+agent, DHCP server, FMDS, OpenTelemetry collector, and transceiver exporter.
+The `dpf.service_registry`, `dpf.helm_repository`, `dpf.image_tag`, and
+`dpf.chart_version` options override those defaults. Supply all four when
+using prebuilt artifacts without a build result. If none is supplied and no
+DPF build result exists, the source configuration's service settings remain unchanged.
+Unrelated service values are preserved. These endpoints must be reachable
+from the DPU nodes and DPF controllers; preparation does not configure their
+registry transport or trust.
+
+Set `dpf.bfb_url` to select a published BlueField-3 boot image independently
+of the service image settings. The URL must use HTTP(S) and cannot contain
+embedded credentials. Preparation records the URL in Core's configuration;
+it does not build or publish the boot image.
 
 This option prepares NICo configuration only. Install and configure the DPF
 operator, CRDs, DPUCluster, images, and required pull secrets before deploying
-Core from these values. It does not port the DPF VM or image workflow.
+Core from these values. For the modeled DPU workflow, follow this task with
+[prepare-nico-dpf](prepare-nico-dpf.md) before prerequisite and Core deployment.
+That task selects the modeled BFB and network-local image/chart endpoints,
+replacing these generic DPF service endpoint settings in the prepared checkout.
 
 ## Parameters
 
@@ -80,7 +98,12 @@ Core from these values. It does not port the DPF VM or image workflow.
 | `source_path` | string | — | Yes | Authoritative unified checkout |
 | `output_path` | string | — | Yes | Detached lab worktree |
 | `replace_existing` | boolean | `false` | No | Replace `output_path` only when Git confirms it is a worktree of `source_path` |
-| `dpf_enabled` | boolean | `false` | No | Activate Core's DPF configuration and use secure discovery; requires the DPF stack before Core deployment |
+| `dpf.enabled` | boolean | `false` | No | Activate Core's DPF configuration and use secure discovery; requires the DPF stack before Core deployment |
+| `dpf.service_registry` | string | DPF build result | No | Registry/repository prefix reachable by DPU nodes, such as `registry.example:5000/nico` |
+| `dpf.helm_repository` | string | DPF build result | No | OCI repository reachable by DPF controllers, such as `oci://registry.example:5000/nico` |
+| `dpf.image_tag` | string | DPF build result | No | Tag for the five DPF service images |
+| `dpf.chart_version` | string | DPF build result | No | Complete SemVer version without a `v` prefix for the four service charts |
+| `dpf.bfb_url` | string | — | No | Published HTTP(S) DPU OS/BFB image URL used for BlueField-3 provisioning |
 | `site_name` | string | — | Yes | Lowercase site identifier |
 | `metallb_internal_range` | string | — | Yes | IPv4 CIDR or range for internal service VIPs |
 | `metallb_external_range` | string | — | Yes | IPv4 CIDR or range for external service VIPs |
@@ -128,13 +151,32 @@ tasks in your lab workspace:
 
 ```yaml
 tasks:
+  build-nico-images:
+    dpf:
+      enabled: true
+      chart_version: "0.1.0"
+      build_version: "v0.0.0-dante"
   prepare-nico-lab-config:
-    dpf_enabled: true
+    dpf:
+      enabled: true
+  deploy-nico-prerequisites:
+    dpf:
+      enabled: true
+      dpu_interface: nico-vm-oob
+      dpu_cluster_vip: 192.168.50.232
   exercise-nico-machine-flow:
-    dpf_enabled: true
+    dpf:
+      enabled: true
     register_only: true
 ```
 
 Deploy Core using the generated checkout through `configure-nico` and
 `deploy-nico-core`. Each task owns its flag independently; enrollment does not
 read configuration from the lab preparation task.
+Use `prepare-nico-dpf` to create the interface before the DPF prerequisites
+installer. Merge these options into a complete workspace; this
+fragment does not define the remaining task parameters or workflow order.
+
+DPF settings must use this task’s `dpf` mapping. This replaces the flat
+`dpf_*` options; update existing configurations to the nested format.
+Omitting `dpf` keeps DPF disabled.

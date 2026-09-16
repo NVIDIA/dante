@@ -40,9 +40,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		Target: t.conf.Target, BuilderName: t.conf.BuilderName,
 		RegistryInsecure:    t.conf.RegistryInsecure == nil || *t.conf.RegistryInsecure,
 		IncludeMachineATron: t.conf.IncludeMachineATron == nil || *t.conf.IncludeMachineATron,
-		DPFEnabled:          t.conf.DPFEnabled != nil && *t.conf.DPFEnabled,
-		DPFChartVersion:     t.conf.DPFChartVersion,
-		DPFBuildVersion:     t.conf.DPFBuildVersion,
+		DPFEnabled:          t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled,
+		DPFChartVersion:     t.conf.DPF.ChartVersion,
+		DPFBuildVersion:     t.conf.DPF.BuildVersion,
 		Timeout:             t.conf.TimeoutSeconds,
 	})
 	if err != nil {

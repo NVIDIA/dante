@@ -21,7 +21,7 @@ import (
 
 const (
 	TaskName    = "exercise-nico-machine-flow"
-	Description = "Fully onboards the VM groups not directly injected by deploy-nico-vms, then exercises live Machine power and asynchronous validation with task-owned polling"
+	Description = "Onboards managed VMs through Expected Machines, observes DPF provisioning when enabled, or exercises the NICo PXE and Machine lifecycle"
 )
 
 type Task struct {
@@ -62,8 +62,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice(TaskName + " skipped")
 		return r, nil
 	}
-	if t.conf.DPFEnabled != nil && *t.conf.DPFEnabled && (t.conf.RegisterOnly == nil || !*t.conf.RegisterOnly) {
-		return r, fmt.Errorf("%s dpf_enabled requires register_only: DPF provisioning is not yet supported by the PXE machine flow", TaskName)
+	if r.DeployNicoVms != nil && r.DeployNicoVms.DPFEnabled && (t.conf.DPF.Enabled == nil || !*t.conf.DPF.Enabled) {
+		return r, fmt.Errorf("DPF-mode VMs require DPF Expected Machine enrollment")
+	}
+	if r.DeployNicoVms != nil && !r.DeployNicoVms.DPFEnabled && t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled {
+		return r, fmt.Errorf("DPF machine flow requires DPF-mode VMs")
 	}
 	resolved, err := t.resolveInputs(r)
 	if err != nil {
@@ -111,15 +114,21 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		machineFlowHTTPClient(restProxy, keycloakProxy, insecureSkipVerify, 30*time.Second),
 		insecureSkipVerify,
 	)
-	session, operations, err := httpClient.OpenMachineFlow(context.Background(), request)
 	result := newResult(resolved)
-	appendOperations(result, operations...)
+	sessionCtx, cancelSession := context.WithTimeout(context.Background(), time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
+	session, err := t.pollMachineFlowSession(sessionCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result,
+		func(ctx context.Context) (machineFlowSession, []nico.LifecycleOperationResult, error) {
+			return httpClient.OpenMachineFlow(ctx, request)
+		})
+	cancelSession()
 	if err != nil {
 		return t.finish(r, result, fmt.Errorf("open authenticated NICo machine-flow session: %w", err))
 	}
 	vmClient := nico_vm.NewClient(sshClient)
 	result, err = t.runMachineFlow(
-		context.Background(), result, session, vmClient, resolved.topology,
+		context.Background(), result, session, vmClient, func(workingDirectory string) error {
+			return observeDPF(sshClient, workingDirectory)
+		}, resolved.topology,
 		func(ctx context.Context) error { return enableSiteExplorerMachineCreation(ctx, remoteNICo) },
 		func(ctx context.Context, result *types.Result) error {
 			return t.pollExpectedMachineCoreLinksWithClient(ctx, time.Duration(normalizedConfig(t.conf).PollIntervalSeconds)*time.Second, result, remoteNICo)
@@ -212,6 +221,7 @@ func (t Task) runMachineFlow(
 	result *types.Result,
 	api machineFlowSession,
 	vm machineFlowVM,
+	observeDPF func(string) error,
 	topology []nico_vm.ManagedHostTopology,
 	enableMachineCreation func(context.Context) error,
 	waitForCoreLinks func(context.Context, *types.Result) error,
@@ -273,6 +283,9 @@ func (t Task) runMachineFlow(
 	if conf.RegisterOnly != nil && *conf.RegisterOnly {
 		result.Passed = true
 		return result, nil
+	}
+	if conf.DPF.Enabled != nil && *conf.DPF.Enabled {
+		return runDPFObservation(result, len(topology), observeDPF)
 	}
 	if setBootOverrides == nil {
 		return result, errors.New("set NICo DPU boot overrides: callback is required")
@@ -527,7 +540,7 @@ func (t Task) pollExpectedMachineCoreLinksWithClient(ctx context.Context, interv
 
 func expectedMachineSpec(conf types.Config, siteID string, host nico_vm.ManagedHostTopology) nico.ExpectedMachineSpec {
 	return nico.ExpectedMachineSpec{
-		IsDPFEnabled: conf.DPFEnabled != nil && *conf.DPFEnabled,
+		IsDPFEnabled: conf.DPF.Enabled != nil && *conf.DPF.Enabled,
 		Name:         host.HostName, SiteID: siteID, BMCMACAddress: host.BMCMACAddress,
 		DefaultBMCUsername: conf.DefaultBMCUsername, DefaultBMCPassword: conf.DefaultBMCPassword,
 		ChassisSerialNumber: host.ChassisSerial, FallbackDPUSerialNumbers: []string{host.DPUSerial},

@@ -8,11 +8,12 @@ spec:
   trigger:
     type: manual
   taskRunSpec:
+    serviceAccountName: nico-qa
     timeout: 15m
   taskSpec:
     steps:
       - name: qa-nico-cli-site
-        image: localhost:5000/nico-qa:6af1fee-arm
+        image: localhost:5000/nico-qa:5caabc1-sp15-arm
         imagePullPolicy: IfNotPresent
         workingDir: /tests
         envFrom:
@@ -27,14 +28,20 @@ spec:
             value: http://nico-rest-api.nico-rest.svc.cluster.local:8388
           - name: NICO_ORG
             value: ncx
+          - name: NICO_API_NAME
+            value: nico
+          - name: NICO_TOKEN_URL
+            value: http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico/protocol/openid-connect/token
+          - name: NICO_KEYCLOAK_URL
+            value: http://keycloak.nico-rest.svc.cluster.local:8082
+          - name: NICO_KEYCLOAK_REALM
+            value: nico
           - name: PROVIDER_ORG_NAME
             value: ncx
           - name: TENANT_ORG_NAME
             value: ncx
           - name: FORGE_SITE
             value: spark-nico-lab
-          - name: FORGE_SITE_ID
-            value: 53aaef97-dd2e-4bc9-96ba-c6d848153543
         command: [uv, run, python, -c]
         args:
           - |
