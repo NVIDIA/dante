@@ -23,7 +23,7 @@ func TestPrepareLabConfigNormalizesDynamicVaultDNS(t *testing.T) {
 imagePullSecrets:
   ngcNicoPull: "{{ env "REGISTRY_PULL_SECRET" }}"
 `
-	script, err := buildPrepareLabConfigScript(LabConfigRequest{}, "/src", "/out", "test")
+	script, err := BuildPrepareLabConfigScript(LabConfigRequest{}, "/src", "/out", "test")
 	if err != nil {
 		t.Fatal(err)
 	}

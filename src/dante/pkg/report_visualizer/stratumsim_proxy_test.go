@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	simvisualizer "github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/visualizer"
+
 	"github.com/nvidia/dante/src/dante/tasks"
 	"gotest.tools/v3/assert"
 )
@@ -53,7 +55,7 @@ func TestStratumSIMProxyPreservesAPIPathsAndRewritesSwaggerAssets(t *testing.T) 
 		conf: tasks.VisualizerHTTPProxyConfig{
 			Path: "/proxy/stratumsim/", LocalHost: host, LocalPort: port,
 		},
-		serviceName: "StratumSIM API", modifyResponse: rewriteStratumSIMResponse,
+		serviceName: "StratumSIM API", modifyResponse: simvisualizer.RewriteResponse,
 	}
 
 	health := httptest.NewRecorder()

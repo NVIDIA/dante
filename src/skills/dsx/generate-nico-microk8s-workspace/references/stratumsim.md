@@ -4,6 +4,14 @@ Use this mode when the user requests a NICo control plane with StratumSIM hosts
 and no vmctl, Machine-a-Tron, or mock AI Factory population. It is a separate
 workflow family, not another mutation of the legacy reduced graph.
 
+The implementation and its tests are isolated in `scripts/stratumsim/`.
+The existing `generate_workspace.py --stratumsim-only` entrypoint remains
+compatible; the shared generator only registers, validates and dispatches the
+optional module. Removing that directory leaves legacy workspace generation
+usable. Run all generator tests with `python3 -m unittest discover -s
+src/skills/dsx/generate-nico-microk8s-workspace/scripts -p 'test*.py'` from the
+repository root.
+
 Canonical templates are under `docs/examples/dsx/stratumsim/`:
 
 | Generated file | Workflow |

@@ -69,7 +69,7 @@ assert config['site_explorer']['run_interval'] == '30s'
 
 func TestLabConfigSelectsDPFTransform(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
-		script, err := buildPrepareLabConfigScript(LabConfigRequest{DPFEnabled: enabled}, "/source", "/output", "test")
+		script, err := BuildPrepareLabConfigScript(LabConfigRequest{DPFEnabled: enabled}, "/source", "/output", "test")
 		if err != nil {
 			t.Fatal(err)
 		}

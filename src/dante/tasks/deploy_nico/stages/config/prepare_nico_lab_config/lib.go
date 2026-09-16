@@ -6,6 +6,7 @@ package prepare_nico_lab_config
 import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/lab"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
 	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
@@ -43,8 +44,6 @@ func (t stage) run(prior *stages.Results) error {
 	request := nico_lab.LabConfigRequest{
 		RMSAPIURL: t.conf.RMS.APIURL, RMSEnforceTLS: t.conf.RMS.EnforceTLS == nil || *t.conf.RMS.EnforceTLS,
 		SourcePath: t.conf.SourcePath, OutputPath: t.conf.OutputPath,
-		StratumSIMHostLifecycle: t.conf.StratumSIMHostLifecycle != nil && *t.conf.StratumSIMHostLifecycle,
-		StratumSIMBMCProxy:      t.conf.StratumSIMBMCProxy != nil && *t.conf.StratumSIMBMCProxy,
 		ReplaceExisting: *t.conf.ReplaceExisting, SiteName: t.conf.SiteName,
 		DPFEnabled:           t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled,
 		MetalLBInternalRange: t.conf.MetalLBInternalRange, MetalLBExternalRange: t.conf.MetalLBExternalRange,
@@ -55,7 +54,7 @@ func (t stage) run(prior *stages.Results) error {
 	if err := applyDPFArtifactDefaults(&request, t.conf.DPF, prior); err != nil {
 		return err
 	}
-	result, err := nico_lab.NewClient(sshClient).PrepareLabConfig(request)
+	result, err := nico_lab.NewClient(sshClient).PrepareLabConfig(lab.Apply(request, t.conf.Config))
 	if err != nil {
 		return err
 	}

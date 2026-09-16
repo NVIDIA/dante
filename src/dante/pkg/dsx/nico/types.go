@@ -6,7 +6,6 @@
 package nico
 
 import (
-	"sync"
 	"time"
 )
 
@@ -27,15 +26,12 @@ type ClientCertificateRequest struct {
 // certificate material are deliberately private so callers cannot serialize
 // them into task results or logs.
 type ClientCertificate struct {
-	certificatePEM    []byte
-	privateKeyPEM     []byte
-	issuingCAPEM      []byte
-	serialNumber      string
-	request           ClientCertificateRequest
-	dryRun            bool
-	stratumSIMHostsMu sync.Mutex
-	stratumSIMPassMu  sync.Mutex
-	stratumSIMHosts   map[string]*stratumSIMScoutSession
+	certificatePEM []byte
+	privateKeyPEM  []byte
+	issuingCAPEM   []byte
+	serialNumber   string
+	request        ClientCertificateRequest
+	dryRun         bool
 }
 
 // BMCRootCredential is one Forge root-BMC credential keyed by MAC address.
@@ -67,20 +63,6 @@ type ForgeAdminRequest struct {
 	ServicePort int
 	ServerName  string
 	Credentials []BMCRootCredential
-}
-
-// ForgeExpectedMachineRequest describes the static BMC identity used to make
-// one simulator discoverable by NICo Site Explorer.
-type ForgeExpectedMachineRequest struct {
-	Namespace           string
-	ServiceName         string
-	ServicePort         int
-	ServerName          string
-	BMCMACAddress       string
-	BMCIPAddress        string
-	BMCUsername         string
-	BMCPassword         string
-	ChassisSerialNumber string
 }
 
 // ExpectedMachineLinkIdentity identifies one Expected Machine that a caller
@@ -489,42 +471,6 @@ type MachineFlowSite struct {
 	ID     string `json:"id" yaml:"id"`
 	Name   string `json:"name" yaml:"name"`
 	Status string `json:"status" yaml:"status"`
-}
-
-// NICoUIDataSpec describes the API-owned logical inventory that complements a
-// StratumSIM-discovered physical Machine.
-type NICoUIDataSpec struct {
-	SiteID              string
-	MachineID           string
-	ResourcePrefix      string
-	IPBlockPrefix       string
-	IPBlockPrefixLength int
-	SubnetPrefixLength  int
-	CreateInstance      bool
-	// Optional dataset identities. Empty values preserve the single-H100 API.
-	Machines            map[string]string
-	HardwareName        string
-	HardwareDescription string
-}
-
-// NICoUIDataResult contains stable IDs for the cohesive API-created dataset.
-type NICoUIDataResult struct {
-	TenantID            string
-	TenantAccountID     string
-	InstanceTypeID      string
-	ComputeAllocationID string
-	IPBlockID           string
-	IPAllocationID      string
-	TenantIPBlockID     string
-	VPCID               string
-	SubnetID            string
-	FlatVPCID           string
-	OperatingSystemID   string
-	SSHKeyGroupID       string
-	InstanceID          string
-	InstanceIDs         map[string]string
-	Created             map[string]bool
-	Operations          []LifecycleOperationResult
 }
 
 // ExpectedMachineSpec contains the identity NICo uses to anticipate discovery.
