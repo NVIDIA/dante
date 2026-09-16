@@ -79,17 +79,21 @@ def merge_profiles(source, profiles, proxy=None, rms_unavailable=False):
     if proxy:
         if not re.fullmatch(r"stratumsim-dataset-router\.[a-z0-9-]+\.svc\.cluster\.local:443", proxy):
             raise ValueError("invalid simulator proxy endpoint")
-        # Keep the routing choice across API restarts. Edit only this key in
-        # the existing table and compare the whole parsed document afterward.
+        # Persist routing and bounded dataset ingestion limits together. These
+        # limits apply only to the simulator lab, not the single-host/VM flow.
         table = re.search(r"(?m)^\[site_explorer\]\s*\n", result)
         routing = {"bmc_proxy": proxy, "create_machines": True,
-                   "create_switches": True, "create_power_shelves": True}
+                   "create_switches": True, "create_power_shelves": True,
+                   "machines_created_per_run": 200,
+                   "switches_created_per_run": 90,
+                   "power_shelves_created_per_run": 32}
         assignment = "".join(key + " = " + json.dumps(value) + "\n" for key, value in routing.items())
         if table:
             tail = result[table.end():]
             end = re.search(r"(?m)^\[", tail)
             stop = end.start() if end else len(tail)
-            section = re.sub(r"(?m)^\s*(?:bmc_proxy|create_machines|create_switches|create_power_shelves)\s*=.*\n?", "", tail[:stop])
+            keys = "|".join(re.escape(key) for key in routing)
+            section = re.sub(r"(?m)^\s*(?:" + keys + r")\s*=.*\n?", "", tail[:stop])
             result = result[:table.end()] + assignment + section + tail[stop:]
         else:
             result += "\n[site_explorer]\n" + assignment

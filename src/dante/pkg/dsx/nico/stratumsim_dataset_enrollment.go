@@ -241,12 +241,11 @@ func (c Client) ObserveStratumSIMDatasetEnrollment(ctx context.Context, certific
 	var result []dataset.Endpoint
 	err = c.withForgeAdmin(ctx, certificate, target, func(ctx context.Context, conn grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
 		if reExplore {
-			for _, address := range addresses {
-				for _, method := range []string{"ClearSiteExplorationError", "ReExploreEndpoint"} {
-					if _, e := invokeStratumSIMHostJSON(ctx, conn, service, method, map[string]any{"ip_address": address}); e != nil {
-						return e
-					}
-				}
+			if err := reExploreStratumSIMDatasetEndpoints(ctx, addresses, func(callCtx context.Context, method, address string) error {
+				_, err := invokeStratumSIMHostJSON(callCtx, conn, service, method, map[string]any{"ip_address": address})
+				return err
+			}); err != nil {
+				return err
 			}
 		}
 		response, e := invokeStratumSIMHostJSON(ctx, conn, service, "FindExploredEndpointsByIds", map[string]any{"endpoint_ids": addresses})
@@ -259,6 +258,21 @@ func (c Client) ObserveStratumSIMDatasetEnrollment(ctx context.Context, certific
 		return nil
 	})
 	return result, err
+}
+
+func reExploreStratumSIMDatasetEndpoints(ctx context.Context, addresses []string, call func(context.Context, string, string) error) error {
+	return forEachStratumSIMDatasetItem(ctx, len(addresses), func(ctx context.Context, index int) error {
+		address := addresses[index]
+		for _, method := range []string{"ClearSiteExplorationError", "ReExploreEndpoint"} {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := call(ctx, method, address); err != nil {
+				return fmt.Errorf("dataset endpoint %s %s: %w", address, method, err)
+			}
+		}
+		return nil
+	})
 }
 
 func datasetMetadata(label, sha string) map[string]any {

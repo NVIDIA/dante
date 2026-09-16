@@ -31,6 +31,28 @@ func stratumSIMBMCProxyCompatibility(enabled bool) string {
 	return nicoCoreMutableBMCProxyCompatibilityPython
 }
 
+func stratumSIMARM64PrerequisitesCompatibility(enabled bool) string {
+	if !enabled {
+		return ""
+	}
+	return `# The upstream 1.11.0 operator image is amd64-only. Keep this
+# adjustment in the dedicated ARM64 simulator lab, not the source checkout.
+if architecture in ('aarch64', 'arm64'):
+    helmfile = root / 'helm-prereqs/helmfile.yaml'
+    content = helmfile.read_text()
+    blocks = re.findall(r'(?ms)^  - name: postgres-operator[ \t]*\n(?:(?!^  - name:).)*', content)
+    releases = [block for block in blocks if '    chart: postgres-operator/postgres-operator\n' in block]
+    if len(releases) != 1:
+        raise RuntimeError('StratumSIM ARM64 requires one recognized PostgreSQL operator release')
+    release = releases[0]
+    updated, count = re.subn(r'(?m)^(    version: )"(?:1\.11\.0|1\.15\.1)"[ \t]*$',
+                             r'\g<1>"1.15.1"', release)
+    if count != 1:
+        raise RuntimeError('StratumSIM ARM64 PostgreSQL operator version was not recognized; refusing to override it')
+    helmfile.write_text(content.replace(release, updated, 1))
+`
+}
+
 func stratumSIMHostLifecycleCompatibility(enabled bool) string {
 	if !enabled {
 		return ""
@@ -42,6 +64,26 @@ pattern = r'(?m)^(\s*\[machine_validation_config\][ \t]*\n)([ \t]*enabled[ \t]*=
 content, count = re.subn(pattern, r'\g<1>\g<2>false\g<4>', content)
 if count != 1:
     raise RuntimeError('StratumSIM requires one recognized machine_validation_config enabled setting')
+# This is a nested StateControllerConfig, not a machine_state_controller scalar.
+# Keep timing defaults and every other controller untouched.
+header = r'(?m)^([ \t]*)\[machine_state_controller\.controller\][ \t]*\n'
+tables = list(re.finditer(header, content))
+if len(tables) > 1:
+    raise RuntimeError('duplicate StratumSIM machine controller configuration')
+if tables:
+    table = tables[0]
+    tail = content[table.end():]
+    next_table = re.search(r'(?m)^[ \t]*\[', tail)
+    stop = next_table.start() if next_table else len(tail)
+    section, count = re.subn(r'(?m)^[ \t]*max_concurrency[ \t]*=.*(?:\n|$)', '', tail[:stop])
+    if count > 1:
+        raise RuntimeError('duplicate machine controller max_concurrency')
+    content = content[:table.end()] + table.group(1) + 'max_concurrency = 50\n' + section + tail[stop:]
+else:
+    # Insert a sibling table immediately before the known validation table.
+    marker = re.search(r'(?m)^([ \t]*)\[machine_validation_config\]', content)
+    indent = marker.group(1)
+    content = content[:marker.start()] + indent + '[machine_state_controller.controller]\n' + indent + 'max_concurrency = 50\n\n' + content[marker.start():]
 core_values.write_text(content)
 `
 }
@@ -602,6 +644,13 @@ func buildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName 
 	if req.DPFEnabled {
 		coreProvisioningConfig = nicoCoreDPFConfigurationPython
 	}
+	machineATronCompatibility := machineATronCompatibilityPython + "\n" +
+		machineATronRedfishSerialConsoleCompatibilityPython + "\n" + machineATronAbsoluteDNSPython
+	if req.StratumSIMBMCProxy || req.StratumSIMHostLifecycle {
+		// Dedicated StratumSIM labs neither build nor deploy Machine-a-Tron.
+		// Its source-layout guards must not block this independent workflow.
+		machineATronCompatibility = ""
+	}
 	return fmt.Sprintf(`
 source=%s
 output=%s
@@ -1141,8 +1190,7 @@ cleanup=false
 			stratumSIMBMCProxyCompatibility(req.StratumSIMBMCProxy)+"\n"+
 			stratumSIMHostLifecycleCompatibility(req.StratumSIMHostLifecycle)+"\n"+
 			stratumSIMHealthCheckCompatibility(req.StratumSIMHostLifecycle)+"\n"+
+			stratumSIMARM64PrerequisitesCompatibility(req.StratumSIMBMCProxy || req.StratumSIMHostLifecycle)+"\n"+
 			metalLBReleaseParserCompatibilityPython+"\n"+
-			machineATronCompatibilityPython+"\n"+
-			machineATronRedfishSerialConsoleCompatibilityPython+"\n"+
-			machineATronAbsoluteDNSPython), nil
+			machineATronCompatibility), nil
 }

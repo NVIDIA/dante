@@ -22,7 +22,68 @@ func TestStratumSIMProxyDoesNotChangeLegacyLab(t *testing.T) {
 	assert.Equal(t, stratumSIMBMCProxyCompatibility(false), "")
 }
 
-func TestStratumSIMHostLifecycleOnlyDisablesPhysicalValidation(t *testing.T) {
+func TestStratumSIMSkipsMachineATronCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		req  LabConfigRequest
+		want bool
+	}{
+		{"legacy", LabConfigRequest{}, true},
+		{"proxy", LabConfigRequest{StratumSIMBMCProxy: true}, false},
+		{"lifecycle", LabConfigRequest{StratumSIMHostLifecycle: true}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			script := buildPrepareLabConfigScript(tc.req, "/source", "/lab", "test-site")
+			for _, compatibility := range []string{
+				machineATronCompatibilityPython,
+				machineATronRedfishSerialConsoleCompatibilityPython,
+				machineATronAbsoluteDNSPython,
+			} {
+				assert.Equal(t, strings.Contains(script, compatibility), tc.want)
+			}
+		})
+	}
+}
+
+func TestStratumSIMARM64PostgresOperatorCompatibility(t *testing.T) {
+	assert.Equal(t, stratumSIMARM64PrerequisitesCompatibility(false), "")
+	legacy := buildPrepareLabConfigScript(LabConfigRequest{}, "/source", "/lab", "test-site")
+	assert.Assert(t, !strings.Contains(legacy, stratumSIMARM64PrerequisitesCompatibility(true)))
+	for _, tc := range []struct {
+		name, arch, version string
+		valid               bool
+	}{
+		{"old-arm64", "aarch64", "1.11.0", true},
+		{"fixed-arm64", "arm64", "1.15.1", true},
+		{"unchanged-amd64", "x86_64", "1.11.0", true},
+		{"unknown-version", "aarch64", "2.0.0", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "helm-prereqs", "helmfile.yaml")
+			assert.NilError(t, os.MkdirAll(filepath.Dir(path), 0700))
+			input := "repositories:\n  - name: postgres-operator\n    url: https://example.invalid/charts\nreleases:\n  - name: postgres-operator\n    chart: postgres-operator/postgres-operator\n    version: \"" + tc.version + "\"\n  - name: other\n    version: \"1.11.0\"\n"
+			assert.NilError(t, os.WriteFile(path, []byte(input), 0600))
+			script := "from pathlib import Path\nimport re, sys\nroot = Path(sys.argv[1])\narchitecture = sys.argv[2]\n" + stratumSIMARM64PrerequisitesCompatibility(true)
+			output, err := exec.Command("python3", "-c", script, root, tc.arch).CombinedOutput()
+			actual, readErr := os.ReadFile(path)
+			assert.NilError(t, readErr)
+			if !tc.valid {
+				assert.Assert(t, err != nil)
+				assert.Equal(t, string(actual), input)
+				return
+			}
+			assert.NilError(t, err, string(output))
+			want := input
+			if tc.arch != "x86_64" {
+				want = strings.Replace(input, "version: \""+tc.version+"\"", "version: \"1.15.1\"", 1)
+			}
+			assert.Equal(t, string(actual), want)
+		})
+	}
+}
+
+func TestStratumSIMHostLifecycleValidationAndControllerConcurrency(t *testing.T) {
 	assert.Equal(t, stratumSIMHostLifecycleCompatibility(false), "")
 	root := t.TempDir()
 	path := filepath.Join(root, "helm-prereqs", "values", "nico-core.yaml")
@@ -34,7 +95,28 @@ func TestStratumSIMHostLifecycleOnlyDisablesPhysicalValidation(t *testing.T) {
 	assert.NilError(t, err, string(output))
 	actual, err := os.ReadFile(path)
 	assert.NilError(t, err)
-	assert.Equal(t, string(actual), strings.Replace(input, "enabled = true", "enabled = false", 1))
+	want := "      [machine_state_controller.controller]\n      max_concurrency = 50\n\n" + strings.Replace(input, "enabled = true", "enabled = false", 1)
+	assert.Equal(t, string(actual), want)
+	// Reapplying does not introduce duplicate tables or assignments.
+	output, err = exec.Command("python3", "-c", script, root).CombinedOutput()
+	assert.NilError(t, err, string(output))
+	again, err := os.ReadFile(path)
+	assert.NilError(t, err)
+	assert.Equal(t, string(again), want)
+	input = "      [machine_state_controller]\n      failure_retry_time = \"90m\"\n      [machine_state_controller.controller]\n      max_concurrency = 10 # upstream default\n      iteration_time = \"30s\"\n" + input
+	assert.NilError(t, os.WriteFile(path, []byte(input), 0600))
+	output, err = exec.Command("python3", "-c", script, root).CombinedOutput()
+	assert.NilError(t, err, string(output))
+	actual, err = os.ReadFile(path)
+	assert.NilError(t, err)
+	assert.Assert(t, strings.Contains(string(actual), "max_concurrency = 50"))
+	assert.Assert(t, strings.Contains(string(actual), "iteration_time = \"30s\""))
+	assert.Assert(t, strings.Contains(string(actual), "failure_retry_time = \"90m\""))
+	verify := "import pathlib, sys, textwrap, tomllib\nc = tomllib.loads(textwrap.dedent(pathlib.Path(sys.argv[1]).read_text()))\nassert c['machine_state_controller']['controller'] == {'max_concurrency': 50, 'iteration_time': '30s'}\nassert c['machine_state_controller']['failure_retry_time'] == '90m'\nassert c['machine_validation_config']['enabled'] is False\nassert c['bom_validation']['enabled'] is True\n"
+	output, err = exec.Command("python3", "-c", verify, path).CombinedOutput()
+	assert.NilError(t, err, string(output))
+	legacy := buildPrepareLabConfigScript(LabConfigRequest{}, "/source", "/lab", "test-site")
+	assert.Assert(t, !strings.Contains(legacy, "max_concurrency = 50"))
 }
 
 func TestStratumSIMHealthCheckCompatibility(t *testing.T) {

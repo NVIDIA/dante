@@ -47,6 +47,8 @@ type Hardware struct {
 	Error          string   `json:"error,omitempty" yaml:"error,omitempty"`
 	RedfishAddress string   `json:"redfish_address" yaml:"redfish_address"`
 	RedfishPort    int      `json:"redfish_port" yaml:"redfish_port"`
+	// Run-local identity leaf paths, never restored from a saved report.
+	IdentityResources map[string]map[string]string `json:"-" yaml:"-"`
 }
 
 type System struct {

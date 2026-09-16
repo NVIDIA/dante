@@ -12,9 +12,11 @@ import (
 )
 
 // EnableStratumSIMDatasetTokenRefresh refreshes authorization before requests
-// during long sequential dataset runs. It never retries a mutating request.
+// during long dataset runs. It never retries a mutating request.
 // Short-lived non-dataset machine-flow sessions keep their existing behavior.
 func (s *MachineFlowSession) EnableStratumSIMDatasetTokenRefresh() {
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
 	if !s.dryRun {
 		s.datasetTokenRefresh = time.Now().Add(time.Minute)
 	}

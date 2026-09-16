@@ -5,8 +5,11 @@ package nico
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
+	"time"
 
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -49,6 +52,48 @@ func (c Client) ReconcileStratumSIMDatasetHosts(ctx context.Context, certificate
 		for _, link := range links {
 			c.datasetLinks[link.ExpectedMachineID] = link
 		}
+		ids := []string{}
+		for _, req := range requests {
+			if link, ok := c.datasetLinks[req.ExpectedMachineID]; ok && link.MachineID != "" {
+				ids = append(ids, link.MachineID)
+			}
+		}
+		c.datasetSnapshots, err = c.GetStratumSIMDatasetSnapshots(ctx, certificate, ids)
+		if err != nil {
+			return results, err
+		}
+		// Only hosts eligible for Scout enrollment and without a session need
+		// DHCP. Validate linked and live identities before any batch mutation.
+		pending := []StratumSIMHostRequest{}
+		for _, req := range requests {
+			link := c.datasetLinks[req.ExpectedMachineID]
+			if link.MachineID == "" {
+				continue
+			}
+			var machine struct {
+				State string `json:"state"`
+				BMC   struct {
+					IP  string `json:"ip"`
+					MAC string `json:"mac"`
+				} `json:"bmc_info"`
+			}
+			if err := json.Unmarshal(c.datasetSnapshots[link.MachineID], &machine); err != nil {
+				return results, err
+			}
+			if !strings.EqualFold(link.BMCMACAddress, req.Identity.BMCMACAddress) || link.ChassisSerialNumber != req.Identity.ExpectedSerialNumber || link.ExploredEndpointAddress != req.BMCIPAddress || machine.BMC.IP != req.BMCIPAddress || !strings.EqualFold(machine.BMC.MAC, req.Identity.BMCMACAddress) {
+				return results, fmt.Errorf("dataset DHCP batch identity mismatch for %s", req.SimulatorLabel)
+			}
+			certificate.stratumSIMHostsMu.Lock()
+			session := certificate.stratumSIMHosts[req.ExpectedMachineID]
+			certificate.stratumSIMHostsMu.Unlock()
+			if req.DatasetNamespace != "" && session == nil && stratumSIMHostNeedsScout(machine.State) && (!strings.HasPrefix(link.MachineID, "fm100p") || strings.Contains(machine.State, "WaitingForDiscovery")) && !strings.Contains(machine.State, "PollingLockdownStatus") {
+				pending = append(pending, req)
+			}
+		}
+		c.datasetLeases, err = c.EnsureStratumSIMDatasetHostLeases(ctx, pending)
+		if err != nil {
+			return results, err
+		}
 	}
 	workers := stratumSIMDatasetHostWorkers
 	if certificate.dryRun || dante_exec.DefaultExecMode == "dry-run" {
@@ -73,6 +118,7 @@ func reconcileStratumSIMDatasetHostPool(ctx context.Context, requests []StratumS
 	var wg sync.WaitGroup
 	var firstErr error
 	next, completed := 0, 0
+	started := time.Now()
 	for range min(workers, len(requests)) {
 		wg.Go(func() {
 			for {
@@ -93,7 +139,7 @@ func reconcileStratumSIMDatasetHostPool(ctx context.Context, requests []StratumS
 				}
 				completed++
 				if err == nil && (completed%32 == 0 || completed == len(requests)) {
-					log.Notice("Dataset Scout pass progress", "observed_hosts", completed, "selected_hosts", len(requests), "workers", workers)
+					log.Notice("Dataset Scout pass progress", "observed_hosts", completed, "selected_hosts", len(requests), "workers", workers, "elapsed_seconds", time.Since(started).Seconds())
 				}
 				mu.Unlock()
 			}

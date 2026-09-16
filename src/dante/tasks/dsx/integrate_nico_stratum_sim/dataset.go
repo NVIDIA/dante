@@ -151,7 +151,7 @@ func (t Task) enrollDataset(r tasks.WorkflowResults, client nico.Client) (result
 		if err = client.StartStratumSIMDatasetEquipment(ctx, r.DeployStratumSim.PrivateEndpoint, selected); err != nil {
 			return r, err
 		}
-		report.Hardware, err = client.ObserveStratumSIMDatasetHardware(ctx, r.DeployStratumSim.PrivateEndpoint, selected)
+		report.Hardware, err = client.RefreshStratumSIMDatasetHardware(ctx, r.DeployStratumSim.PrivateEndpoint, selected, report.Hardware)
 		if err != nil {
 			return r, err
 		}
