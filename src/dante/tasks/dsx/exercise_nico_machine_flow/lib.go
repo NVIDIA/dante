@@ -375,7 +375,7 @@ func setDPUBootOverrides(ctx context.Context, result *types.Result, client nico.
 	}
 	return client.SetMachineBootOverrides(ctx, certificate, nico.MachineBootOverrideRequest{
 		MACAddresses: macAddresses,
-		CustomPXE:    "chain ${base-url}/internal/aarch64/qcow-imager.efi loglevel=7 console=tty0 console=ttyAMA0",
+		CustomPXE:    "chain ${base-url}/internal/aarch64/nico-local-dpu-imager.efi loglevel=7 console=tty0 console=ttyAMA0",
 	})
 }
 

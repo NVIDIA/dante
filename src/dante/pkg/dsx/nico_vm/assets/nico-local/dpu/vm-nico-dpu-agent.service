@@ -36,6 +36,7 @@ ExecStart=/usr/bin/podman run --name vm-nico-dpu-agent --network host --pull=alw
   --volume /var/lib/hbn:/var/lib/hbn:Z \
   --volume /usr/local/bin/flint:/usr/local/bin/flint:ro \
   ${NICO_DPU_AGENT_IMAGE} --config-path=/opt/forge/config.toml run \
+  --enable-metadata-service \
   --dhcp-grpc-server=http://127.0.0.1:10079 \
   --hbn-config-mode=nvue-rest \
   --agent-platform-type=containerized --skip-upgrade-check

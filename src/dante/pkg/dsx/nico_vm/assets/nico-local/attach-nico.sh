@@ -298,6 +298,8 @@ kube get configmap nico-api-site-config-files -n nico-system -o json |
 # definition was restored from the NICo snapshot, which makes a later
 # client-side apply try to clear resourceVersion and fail validation.
 kube apply --server-side --field-manager=dante-nico-vm -f "$example_dir/k8s/networks.yaml"
+kube apply -f "$example_dir/k8s/bmc-time.yaml"
+kube apply -f "$example_dir/k8s/router.yaml"
 
 dhcp_image=$(kube get deployment nico-dhcp -n nico-system -o jsonpath='{.spec.template.spec.containers[0].image}')
 pxe_image=$(kube get deployment nico-pxe -n nico-system -o jsonpath='{.spec.template.spec.containers[?(@.name=="nico-pxe")].image}')
@@ -309,7 +311,7 @@ pxe_patch=$(jq -c --arg image "$PXE_ARTIFACT_IMAGE" --arg pxe_image "$pxe_image"
 kube patch deployment nico-pxe -n nico-system --type strategic -p "$pxe_patch" >/dev/null
 
 kube get configmap nico-pxe-env-config -n nico-system -o json |
-  jq --arg url "$STATIC_PXE_URL" '.data.CARBIDE_STATIC_PXE_URL = $url' |
+  jq --arg url "$STATIC_PXE_URL" '.data.CARBIDE_STATIC_PXE_URL = $url | .data.CARBIDE_PXE_URL = $url' |
   kube apply -f - >/dev/null
 
 sed -e "s|NICO_DHCP_IMAGE|$dhcp_image|" \
@@ -330,7 +332,12 @@ admin_pxe='[{"name":"vm-bmc-admin","interface":"bmcadmin","ips":["192.168.49.202
 api_networks='[{"name":"vm-fabric","interface":"fabric","ips":["10.120.0.176/24"]},{"name":"vm-bmc-admin","interface":"bmcadmin","ips":["192.168.49.176/24","192.168.50.176/24"]}]'
 
 kube get configmap nico-dhcp-config -n nico-system -o json |
-  jq '.data["kea_config.json"] |= (fromjson | .Dhcp4["interfaces-config"].interfaces = ["eth0", "bmcadmin"] | tojson)' |
+  jq '.data["kea_config.json"] |= (fromjson |
+    .Dhcp4["interfaces-config"].interfaces = ["eth0", "bmcadmin"] |
+    (.Dhcp4["hooks-libraries"][] | select(.parameters != null) | .parameters) |=
+      (."nico-provisioning-server-ipv4" = "192.168.49.202" |
+       ."carbide-provisioning-server-ipv4" = "192.168.49.202") |
+    tojson)' |
   kube apply -f - >/dev/null
 kube scale deployment/nico-bmc-proxy -n nico-system --replicas=1 >/dev/null
 update_attachment nico-dhcp "$admin_dhcp"

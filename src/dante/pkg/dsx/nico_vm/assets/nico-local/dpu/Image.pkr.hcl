@@ -222,7 +222,7 @@ build {
       Address=$fabric_address
       Gateway=10.120.0.1
       EOF
-          cat >/etc/systemd/network/01-vm-nico-admin.network <<'EOF'
+          cat >/etc/systemd/network/01-vm-nico-admin.network <<EOF
       [Match]
       Name=admin0
 
@@ -232,6 +232,10 @@ build {
       [DHCPv4]
       ClientIdentifier=mac
       UseRoutes=no
+
+      [Route]
+      Destination=$DPU_ADMIN_CIDR
+      Gateway=_dhcp4
       EOF
           systemctl restart systemd-networkd
           if [ -z "$${DPU_MACHINE_INTERFACE_ID:-}" ]; then
@@ -299,6 +303,9 @@ build {
       [machine]
       interface-id = "$DPU_MACHINE_INTERFACE_ID"
       is-fake-dpu = false
+
+      [metadata-service]
+      address = "127.0.0.1:7777"
 
       [hbn]
       root-dir = "/var/lib/hbn"
@@ -393,6 +400,11 @@ build {
   }
 
   provisioner "file" {
+    source      = "vm-nico-metadata.service"
+    destination = "/tmp/vm-nico-metadata.service"
+  }
+
+  provisioner "file" {
     source      = "vm-nico-agent-filesystem.conf"
     destination = "/tmp/vm-nico-agent-filesystem.conf"
   }
@@ -401,10 +413,13 @@ build {
     inline = [
       "sudo cloud-init status --wait",
       "sudo apt-get -o Acquire::Languages=none -o Acquire::Retries=5 -o Acquire::http::Timeout=120 -o Acquire::https::Timeout=120 -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false update",
-      "sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=120 -o Acquire::https::Timeout=120 install -y curl libtss2-esys-3.0.2-0t64 libtss2-tctildr0t64 openvswitch-switch openssl podman socat",
+      "sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=120 -o Acquire::https::Timeout=120 install -y curl frr frr-pythontools linux-modules-extra-$(uname -r) libtss2-esys-3.0.2-0t64 libtss2-tctildr0t64 openvswitch-switch openssl podman socat",
+      "sudo sed -i 's/^bgpd=no$/bgpd=yes/' /etc/frr/daemons",
+      "sudo systemctl disable frr",
       "echo 'network: {config: disabled}' | sudo tee /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg >/dev/null",
       "sudo rm -f /etc/netplan/50-cloud-init.yaml",
       "sudo systemctl mask systemd-networkd-wait-online.service",
+      "sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf",
       "sudo install -d -m 0755 /usr/local/libexec /opt/forge /data /var/lib/hbn /etc/systemd/system/vm-nico-dpu-agent.service.d",
       "sudo install -m 0755 /tmp/vm-first-boot /usr/local/libexec/vm-first-boot",
       "sudo install -m 0644 /tmp/vm-machine-interface-id /usr/local/libexec/vm-machine-interface-id",
@@ -418,6 +433,7 @@ build {
       "sudo install -m 0644 /tmp/vm-nico-dpu-agent.service /etc/systemd/system/vm-nico-dpu-agent.service",
       "sudo install -m 0644 /tmp/vm-nico-dpu-agent-scout.conf /etc/systemd/system/vm-nico-dpu-agent.service.d/10-scout.conf",
       "sudo install -m 0644 /tmp/vm-nico-dhcp-server.service /etc/systemd/system/vm-nico-dhcp-server.service",
+      "sudo install -m 0644 /tmp/vm-nico-metadata.service /etc/systemd/system/vm-nico-metadata.service",
       "sudo install -m 0644 /tmp/vm-nico-agent-filesystem.conf /usr/lib/tmpfiles.d/vm-nico-agent-filesystem.conf",
       "sudo systemd-tmpfiles --create /usr/lib/tmpfiles.d/vm-nico-agent-filesystem.conf",
       "sudo install -d -m 0700 /opt/forge",

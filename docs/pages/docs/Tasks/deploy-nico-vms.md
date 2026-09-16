@@ -112,6 +112,12 @@ embedded in DANTE, then performs these mandatory phases:
    certificate must verify against the PXE-published site root, and enrollment
    is not ready until the agent has delivered active DHCP and host configuration.
 
+PXE artifacts keep NICo's standard `qcow-imager.efi` unchanged for image-based
+tenant OS installation. The VM-only DPU installer is published separately as
+`nico-local-dpu-imager.efi`; `exercise-nico-machine-flow` selects it through
+the DPU's boot override. Host discovery and pings from a preinstalled guest OS
+do not validate blank-disk tenant OS installation.
+
 Before changing NICo, the task snapshots every ConfigMap, Deployment,
 NetworkAttachmentDefinition, and Site Explorer Vault credential it owns or
 patches, including all `M` deterministic per-MAC DPU root credentials.
