@@ -1,6 +1,83 @@
 /* SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved. */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+.top-icon-button {
+  text-decoration: none;
+}
+
+.top-icon-button:focus-visible,
+.documentation-link:focus-visible {
+  outline: 2px solid var(--nico-green);
+  outline-offset: 2px;
+}
+
+.page-head,
+.page-actions,
+.documentation-links {
+  flex-wrap: wrap;
+}
+
+.documentation-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.documentation-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 27px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  color: var(--text-color-link);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+.documentation-link:hover {
+  background: var(--background-color-feedback-info);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.documentation-link-external {
+  flex: none;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.documentation-links-page {
+  justify-content: flex-end;
+}
+
+.documentation-links-page .documentation-link {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-color-base);
+  background: var(--background-color-surface-base);
+  font-size: 11px;
+}
+
+.documentation-links-page .documentation-link:hover {
+  border-color: color-mix(in srgb, var(--text-color-link) 45%, var(--border-color-base));
+  background: var(--background-color-feedback-info);
+}
+
+.documentation-links-drawer {
+  margin-top: 10px;
+}
+
+.documentation-links-modal {
+  margin-top: 6px;
+}
+
+.onboarding-step-docs {
+  margin-top: 6px;
+}
+
 .lifecycle-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -701,13 +778,218 @@ button.resource-card:hover {
   border-bottom: 1px solid var(--border-color-subtle);
 }
 
+.onboarding-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 28px;
+  align-items: center;
+  overflow: hidden;
+  margin-bottom: 14px;
+  padding: 24px 26px;
+  border: 1px solid color-mix(in srgb, var(--nico-green) 42%, var(--border-color-base));
+  border-radius: 8px;
+  background:
+    radial-gradient(circle at 92% 0, color-mix(in srgb, var(--nico-green) 18%, transparent), transparent 44%),
+    var(--background-color-surface-raised);
+  box-shadow: var(--shadow-raised);
+}
+
+.onboarding-hero h2 {
+  margin: 5px 0 7px;
+  font-size: 24px;
+}
+
+.onboarding-hero p,
+.onboarding-phase-head p,
+.onboarding-step p {
+  margin: 0;
+  color: var(--text-color-secondary);
+  line-height: 1.55;
+}
+
+.onboarding-hero p {
+  max-width: 780px;
+  font-size: 12px;
+}
+
+.onboarding-progress {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--border-color-subtle);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--background-color-surface-sunken) 78%, transparent);
+}
+
+.onboarding-progress strong {
+  color: var(--nico-green);
+  font-size: 25px;
+  line-height: 1;
+}
+
+.onboarding-progress span,
+.onboarding-role-legend {
+  color: var(--text-color-secondary);
+  font-size: 11px;
+}
+
+.onboarding-progress .progress-track {
+  width: 100%;
+  margin-top: 3px;
+}
+
+.onboarding-role-legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-color-subtle);
+  border-radius: 5px;
+  background: var(--background-color-surface-sunken);
+}
+
+.onboarding-phases {
+  display: grid;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.onboarding-phase {
+  overflow: hidden;
+  border: 1px solid var(--border-color-base);
+  border-radius: 7px;
+  background: var(--background-color-surface-raised);
+  box-shadow: var(--shadow-raised);
+}
+
+.onboarding-phase-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 17px 19px;
+  border-bottom: 1px solid var(--border-color-base);
+  background: color-mix(in srgb, var(--background-color-surface-sunken) 64%, transparent);
+}
+
+.onboarding-phase-head h2 {
+  margin: 4px 0 3px;
+  font-size: 17px;
+}
+
+.onboarding-phase-head p {
+  font-size: 11px;
+}
+
+.onboarding-role-hint {
+  flex: none;
+  padding: 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--text-color-feedback-warning) 35%, var(--border-color-base));
+  border-radius: 999px;
+  background: var(--background-color-feedback-warning);
+  color: var(--text-color-feedback-warning);
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.onboarding-step-list {
+  padding: 0 19px;
+}
+
+.onboarding-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: 13px;
+  align-items: center;
+  min-height: 92px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--border-color-subtle);
+}
+
+.onboarding-step:last-child {
+  border-bottom: 0;
+}
+
+.onboarding-step-index {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border: 1px solid var(--border-color-base);
+  border-radius: 50%;
+  background: var(--background-color-surface-sunken);
+  color: var(--text-color-secondary);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.onboarding-step.complete .onboarding-step-index {
+  border-color: color-mix(in srgb, var(--nico-green) 65%, var(--border-color-base));
+  background: var(--nico-green-soft);
+  color: var(--text-color-feedback-success);
+}
+
+.onboarding-step[data-onboarding-step="infiniband"] .onboarding-step-index,
+.onboarding-step[data-onboarding-step="nvlink"] .onboarding-step-index {
+  width: auto;
+  min-width: 52px;
+  padding: 0 7px;
+  border-radius: 999px;
+  transform: translateX(-10px);
+  font-size: 8px;
+}
+
+.onboarding-step-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 4px;
+}
+
+.onboarding-step-heading h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.onboarding-step p {
+  max-width: 850px;
+  font-size: 11px;
+}
+
+.onboarding-step-meta {
+  margin-top: 5px;
+  color: var(--text-color-secondary);
+  font-size: 10px;
+}
+
+.onboarding-step-action {
+  min-width: 154px;
+  text-align: right;
+}
+
+.onboarding-step-action .button {
+  justify-content: center;
+  min-width: 142px;
+}
+
 @media (max-width: 1150px) {
   .resource-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .platform-plane-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .content-grid, .content-grid.equal { grid-template-columns: 1fr; }
+  .onboarding-hero { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 720px) {
+  .page-head { flex-direction: column; }
+  .page-actions { justify-content: flex-start; width: 100%; }
+  .documentation-links-page { justify-content: flex-start; }
   .lifecycle-strip, .resource-grid, .platform-plane-grid { grid-template-columns: 1fr; }
   .capacity-bar { grid-template-columns: 1fr; gap: 6px; }
   .capacity-value { text-align: left; }
@@ -718,4 +1000,8 @@ button.resource-card:hover {
   .allocation-constraint-row > * { grid-column: 1; }
   .modal-backdrop { padding: 8px; }
   .modal-card { max-height: calc(100vh - 16px); }
+  .onboarding-role-legend,
+  .onboarding-phase-head { align-items: flex-start; flex-direction: column; }
+  .onboarding-step { grid-template-columns: 36px minmax(0, 1fr); }
+  .onboarding-step-action { grid-column: 2; min-width: 0; text-align: left; }
 }

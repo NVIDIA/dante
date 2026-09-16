@@ -3,11 +3,35 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { NicoApiClient, NicoApiError, NicoCollectionError, defaultMaxCollectionPages, queryString } = require("../api/nico-client.js");
+const { NicoApiClient, NicoApiError, NicoCollectionError, defaultMaxCollectionPages, parseServiceAccount, queryString } = require("../api/nico-client.js");
 
 test("queryString repeats array parameters and omits empty values", () => {
   assert.equal(queryString({ status: ["Ready", "Pending"], pageSize: 100, query: "" }), "?status=Ready&status=Pending&pageSize=100");
   assert.equal(defaultMaxCollectionPages, 100);
+});
+
+test("Service Account parsing validates the mode discriminator and normalizes canonical IDs", () => {
+  assert.deepEqual(parseServiceAccount({
+    enabled: false,
+    infrastructureProviderId: null,
+    tenantId: null,
+    ignoredExtension: "not part of the canonical model"
+  }), {
+    enabled: false,
+    infrastructureProviderId: null,
+    tenantId: null
+  });
+  assert.deepEqual(parseServiceAccount({ enabled: true }), {
+    enabled: true,
+    infrastructureProviderId: null,
+    tenantId: null
+  });
+  assert.throws(() => parseServiceAccount({ enabled: "false", infrastructureProviderId: null, tenantId: null }), (error) => (
+    error instanceof NicoApiError
+      && error.status === 0
+      && error.message === "NICo API returned an invalid Service Account payload"
+  ));
+  assert.throws(() => parseServiceAccount({ enabled: true, infrastructureProviderId: 42, tenantId: null }), NicoApiError);
 });
 
 test("listAll bounds endless unique pages and preserves every completed page", async () => {
@@ -116,6 +140,9 @@ test("dashboard loading isolates failed live collections without using fallback 
     organization: "test-org",
     fetch: async (url) => {
       calls.push(url);
+      if (url.endsWith("/service-account/current")) {
+        return new Response('{"enabled":true,"infrastructureProviderId":"provider-1","tenantId":null}');
+      }
       return url.includes("/subnet?")
         ? new Response('{"message":"tenant is not configured"}', { status: 400 })
         : new Response("[]", { status: 200 });
@@ -132,7 +159,7 @@ test("dashboard preserves successful empty collections without fallback records"
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => url.endsWith("/service-account/current")
-      ? new Response('{"enabled":true}')
+      ? new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":null}')
       : new Response("[]", { headers: { "X-Pagination": JSON.stringify({ pageNumber: 1, pageSize: 100, total: 0 }) } })
   });
 
@@ -148,7 +175,7 @@ test("tenant dashboard requests canonical allocation statistics for instance typ
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
-      if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":"provider-1","tenantId":"tenant-1"}');
       if (url.endsWith("/infrastructure-provider/current")) return new Response('{"id":"provider-1"}');
       if (url.endsWith("/tenant/current")) return new Response('{"id":"tenant-1"}');
       const requestURL = new URL(url, "http://nico.test");
@@ -169,7 +196,7 @@ test("provider-only dashboard omits tenant-only instance-type allocation statist
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
-      if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":"provider-1","tenantId":null}');
       if (url.endsWith("/infrastructure-provider/current")) return new Response('{"id":"provider-1"}');
       if (url.endsWith("/tenant/current")) return new Response('{"message":"forbidden"}', { status: 403 });
       const requestURL = new URL(url, "http://nico.test");
@@ -189,7 +216,7 @@ test("dashboard distinguishes a malformed successful payload from an empty colle
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
-      if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":"provider-1","tenantId":null}');
       if (url.endsWith("/infrastructure-provider/current")) return new Response('{"id":"provider-1"}');
       const requestURL = new URL(url, "http://nico.test");
       return requestURL.pathname.endsWith("/vpc")
@@ -214,7 +241,7 @@ test("dashboard loading retrieves every machine page", async () => {
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
-      if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":"provider-1","tenantId":null}');
       if (url.endsWith("/infrastructure-provider/current")) return new Response('{"id":"provider-1"}');
       const requestURL = new URL(url, "http://nico.test");
       if (requestURL.pathname.endsWith("/machine")) {
@@ -246,7 +273,7 @@ test("dashboard rejects a non-advancing repeated page and preserves completed ma
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
-      if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":null}');
       const requestURL = new URL(url, "http://nico.test");
       if (!requestURL.pathname.endsWith("/machine")) return new Response("[]");
       return new Response(JSON.stringify(firstPage), {
@@ -272,7 +299,7 @@ test("dashboard rejects overlapping machine pages instead of counting duplicates
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
-      if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":null}');
       const requestURL = new URL(url, "http://nico.test");
       if (!requestURL.pathname.endsWith("/machine")) return new Response("[]");
       const pageNumber = Number(requestURL.searchParams.get("pageNumber"));
@@ -299,7 +326,7 @@ test("dashboard rejects duplicate machine IDs within one page", async () => {
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
-      if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":null}');
       const requestURL = new URL(url, "http://nico.test");
       if (!requestURL.pathname.endsWith("/machine")) return new Response("[]");
       return new Response(JSON.stringify([{ id: "machine-1" }, { id: "machine-1" }]), {
@@ -323,7 +350,7 @@ test("dashboard reports an early empty machine page instead of silently truncati
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
-      if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":null}');
       const requestURL = new URL(url, "http://nico.test");
       if (!requestURL.pathname.endsWith("/machine")) return new Response("[]");
       const pageNumber = Number(requestURL.searchParams.get("pageNumber"));
@@ -350,7 +377,7 @@ test("dashboard loading preserves completed pages when a later page fails", asyn
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
-      if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":null}');
       const requestURL = new URL(url, "http://nico.test");
       if (!requestURL.pathname.endsWith("/machine")) return new Response("[]");
       if (requestURL.searchParams.get("pageNumber") === "2") {
@@ -378,7 +405,7 @@ test("site collection failures stay scoped while successful records retain queri
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
-      if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":null}');
       const requestURL = new URL(url, "http://nico.test");
       if (requestURL.pathname.endsWith("/site")) {
         return new Response(JSON.stringify([{ id: "site-a" }, { id: "site-b" }]));
@@ -412,7 +439,7 @@ test("site failures identify dependent collections and retain independently disc
   const client = new NicoApiClient({
     organization: "test-org",
     fetch: async (url) => {
-      if (url.endsWith("/service-account/current")) return new Response("{}");
+      if (url.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":null}');
       const requestURL = new URL(url, "http://nico.test");
       if (requestURL.pathname.endsWith("/site")) {
         return new Response('{"message":"site page unavailable"}', { status: 503 });
@@ -444,7 +471,7 @@ test("dashboard waits for service-account initialization before collections", as
     fetch: async (url) => {
       if (url.endsWith("/service-account/current")) {
         initialized = true;
-        return new Response('{"enabled":true}', { status: 200 });
+        return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":null}', { status: 200 });
       }
       assert.equal(initialized, true);
       return new Response("[]", { status: 200 });
@@ -480,6 +507,217 @@ test("dashboard preserves an explicit unavailable model when organization initia
   assert.equal(resources.loadWarnings.some((warning) => warning.resource === "taskRuns" && warning.dependency === "serviceAccount"), true);
 });
 
+test("provider dashboard bootstraps through current role endpoints when Service Account mode is disabled", async () => {
+  const calls = [];
+  let roleRequestsCompleted = 0;
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url) => {
+      const requestURL = new URL(url, "http://nico.test");
+      const pathname = requestURL.pathname;
+      calls.push(url);
+      if (pathname.endsWith("/service-account/current")) {
+        return new Response('{"enabled":false,"infrastructureProviderId":null,"tenantId":null}');
+      }
+      if (pathname.endsWith("/infrastructure-provider/current")) {
+        roleRequestsCompleted += 1;
+        return new Response('{"id":"provider-1","org":"test-org"}');
+      }
+      if (pathname.endsWith("/tenant/current")) {
+        roleRequestsCompleted += 1;
+        return new Response('{"message":"provider org has no tenant role"}', { status: 404 });
+      }
+      assert.equal(roleRequestsCompleted, 2, "collections must wait for both role bootstrap requests");
+      return new Response("[]");
+    }
+  });
+
+  const resources = await client.loadDashboardResources();
+
+  assert.deepEqual(resources.serviceAccount, { enabled: false, infrastructureProviderId: null, tenantId: null });
+  assert.deepEqual(resources.currentProvider, { id: "provider-1", org: "test-org" });
+  assert.equal(resources.currentTenant, null);
+  assert.deepEqual(resources.loadWarnings, []);
+  assert.deepEqual(calls.slice(0, 3).map((url) => new URL(url, "http://nico.test").pathname), [
+    "/proxy/nico-rest/v2/org/test-org/nico/service-account/current",
+    "/proxy/nico-rest/v2/org/test-org/nico/infrastructure-provider/current",
+    "/proxy/nico-rest/v2/org/test-org/nico/tenant/current"
+  ]);
+  const machineRequest = calls.find((url) => new URL(url, "http://nico.test").pathname.endsWith("/machine"));
+  assert.equal(new URL(machineRequest, "http://nico.test").searchParams.get("includeMetadata"), "true");
+});
+
+test("tenant dashboard bootstraps through current role endpoints when Service Account mode is disabled", async () => {
+  const calls = [];
+  let roleRequestsCompleted = 0;
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url) => {
+      const requestURL = new URL(url, "http://nico.test");
+      const pathname = requestURL.pathname;
+      calls.push(url);
+      if (pathname.endsWith("/service-account/current")) {
+        return new Response('{"enabled":false,"infrastructureProviderId":null,"tenantId":null}');
+      }
+      if (pathname.endsWith("/infrastructure-provider/current")) {
+        roleRequestsCompleted += 1;
+        return new Response('{"message":"tenant org has no provider role"}', { status: 403 });
+      }
+      if (pathname.endsWith("/tenant/current/stats")) return new Response('{"instances":0}');
+      if (pathname.endsWith("/tenant/current")) {
+        roleRequestsCompleted += 1;
+        return new Response('{"id":"tenant-1","org":"test-org"}');
+      }
+      assert.equal(roleRequestsCompleted, 2, "collections must wait for both role bootstrap requests");
+      return new Response("[]");
+    }
+  });
+
+  const resources = await client.loadDashboardResources();
+
+  assert.deepEqual(resources.serviceAccount, { enabled: false, infrastructureProviderId: null, tenantId: null });
+  assert.equal(resources.currentProvider, null);
+  assert.deepEqual(resources.currentTenant, { id: "tenant-1", org: "test-org" });
+  assert.deepEqual(resources.tenantStats, { instances: 0 });
+  assert.deepEqual(resources.loadWarnings, []);
+  const instanceTypeRequest = calls.find((url) => new URL(url, "http://nico.test").pathname.endsWith("/instance/type"));
+  assert.equal(new URL(instanceTypeRequest, "http://nico.test").searchParams.get("includeAllocationStats"), "true");
+});
+
+test("dashboard keeps 403 and 404 Service Account absence compatible with role bootstrap", async (t) => {
+  for (const status of [403, 404]) {
+    await t.test(String(status), async () => {
+      const calls = [];
+      const client = new NicoApiClient({
+        organization: "test-org",
+        fetch: async (url) => {
+          const pathname = new URL(url, "http://nico.test").pathname;
+          calls.push(pathname);
+          if (pathname.endsWith("/service-account/current")) return new Response('{"message":"not configured"}', { status });
+          if (pathname.endsWith("/infrastructure-provider/current")) return new Response('{"id":"provider-1"}');
+          if (pathname.endsWith("/tenant/current")) return new Response('{"message":"not a tenant"}', { status: 403 });
+          return new Response("[]");
+        }
+      });
+
+      const resources = await client.loadDashboardResources();
+
+      assert.equal(resources.serviceAccount, null);
+      assert.deepEqual(resources.currentProvider, { id: "provider-1" });
+      assert.deepEqual(resources.loadWarnings, []);
+      assert.equal(calls.slice(0, 3).every((pathname) => pathname.endsWith("/current")), true);
+    });
+  }
+});
+
+test("dashboard fails closed when disabled Service Account role bootstrap returns 401 or 5xx", async (t) => {
+  for (const [status, message] of [[401, "expired token"], [503, "role service unavailable"]]) {
+    await t.test(String(status), async () => {
+      const calls = [];
+      const client = new NicoApiClient({
+        organization: "test-org",
+        fetch: async (url) => {
+          const pathname = new URL(url, "http://nico.test").pathname;
+          calls.push(pathname);
+          if (pathname.endsWith("/service-account/current")) {
+            return new Response('{"enabled":false,"infrastructureProviderId":null,"tenantId":null}');
+          }
+          if (pathname.endsWith("/infrastructure-provider/current")) return new Response('{"message":"not a provider"}', { status: 403 });
+          if (pathname.endsWith("/tenant/current")) return new Response(JSON.stringify({ message }), { status });
+          assert.fail(`unexpected collection request ${pathname}`);
+        }
+      });
+
+      const resources = await client.loadDashboardResources();
+
+      assert.equal(calls.length, 3);
+      assert.deepEqual(resources.serviceAccount, { enabled: false, infrastructureProviderId: null, tenantId: null });
+      assert.deepEqual(resources.machines, []);
+      assert.deepEqual(resources.racks, []);
+      assert.deepEqual(resources.taskRuns, []);
+      assert.deepEqual(resources.loadWarnings[0], { resource: "currentTenant", status, message });
+      assert.equal(resources.loadWarnings.some((warning) => warning.resource === "machines" && warning.dependency === "organizationContext"), true);
+    });
+  }
+});
+
+test("dashboard fails closed when Service Account mode is disabled without an authorized NICo role", async () => {
+  const calls = [];
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url) => {
+      const pathname = new URL(url, "http://nico.test").pathname;
+      calls.push(pathname);
+      if (pathname.endsWith("/service-account/current")) {
+        return new Response('{"enabled":false,"infrastructureProviderId":null,"tenantId":null}');
+      }
+      if (pathname.endsWith("/infrastructure-provider/current")) return new Response('{"message":"not a provider"}', { status: 403 });
+      if (pathname.endsWith("/tenant/current")) return new Response('{"message":"not a tenant"}', { status: 404 });
+      assert.fail(`unexpected collection request ${pathname}`);
+    }
+  });
+
+  const resources = await client.loadDashboardResources();
+
+  assert.equal(calls.length, 3);
+  assert.deepEqual(resources.instances, []);
+  assert.deepEqual(resources.loadWarnings[0], {
+    resource: "organizationContext",
+    status: 0,
+    message: "NICo did not return a current Service Account, Infrastructure Provider, or Tenant context"
+  });
+  assert.deepEqual(resources.serviceAccount, { enabled: false, infrastructureProviderId: null, tenantId: null });
+});
+
+test("dashboard does not treat a malformed successful current-role response as role absence", async () => {
+  const calls = [];
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url) => {
+      const pathname = new URL(url, "http://nico.test").pathname;
+      calls.push(pathname);
+      if (pathname.endsWith("/service-account/current")) {
+        return new Response('{"enabled":false,"infrastructureProviderId":null,"tenantId":null}');
+      }
+      if (pathname.endsWith("/infrastructure-provider/current")) return new Response("[]");
+      if (pathname.endsWith("/tenant/current")) return new Response('{"id":"tenant-1"}');
+      assert.fail(`unexpected collection request ${pathname}`);
+    }
+  });
+
+  const resources = await client.loadDashboardResources();
+
+  assert.equal(calls.length, 3);
+  assert.deepEqual(resources.instances, []);
+  assert.deepEqual(resources.loadWarnings[0], {
+    resource: "currentProvider",
+    status: 0,
+    message: "NICo API returned an invalid currentProvider payload"
+  });
+});
+
+test("dashboard rejects a malformed successful Service Account response before role or collection calls", async () => {
+  let calls = 0;
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async () => {
+      calls += 1;
+      return new Response('{"enabled":"false","infrastructureProviderId":null,"tenantId":null}');
+    }
+  });
+
+  const resources = await client.loadDashboardResources();
+
+  assert.equal(calls, 1);
+  assert.deepEqual(resources.machines, []);
+  assert.deepEqual(resources.loadWarnings[0], {
+    resource: "serviceAccount",
+    status: 0,
+    message: "NICo API returned an invalid Service Account payload"
+  });
+  assert.equal(resources.loadWarnings.some((warning) => warning.resource === "machines" && warning.dependency === "serviceAccount"), true);
+});
+
 test("dashboard exposes provider role context and treats tenant 403 as an expected absence", async () => {
   const calls = [];
   const client = new NicoApiClient({
@@ -487,7 +725,7 @@ test("dashboard exposes provider role context and treats tenant 403 as an expect
     fetch: async (url) => {
       calls.push(url);
       const pathname = new URL(url, "http://nico.test").pathname;
-      if (pathname.endsWith("/service-account/current")) return new Response('{"enabled":true,"mode":"service-account"}');
+      if (pathname.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":"provider-1","tenantId":null,"ignoredExtension":"value"}');
       if (pathname.endsWith("/infrastructure-provider/current")) return new Response('{"id":"provider-1","org":"test-org"}');
       if (pathname.endsWith("/tenant/current")) return new Response('{"message":"provider org has no tenant role"}', { status: 403 });
       return new Response("[]");
@@ -496,7 +734,7 @@ test("dashboard exposes provider role context and treats tenant 403 as an expect
 
   const resources = await client.loadDashboardResources();
 
-  assert.deepEqual(resources.serviceAccount, { enabled: true, mode: "service-account" });
+  assert.deepEqual(resources.serviceAccount, { enabled: true, infrastructureProviderId: "provider-1", tenantId: null });
   assert.deepEqual(resources.currentProvider, { id: "provider-1", org: "test-org" });
   assert.equal(resources.currentTenant, null);
   assert.equal(resources.tenantStats, null);
@@ -511,7 +749,7 @@ test("dashboard loads tenant stats independently and reports a stats-only failur
     fetch: async (url) => {
       calls.push(url);
       const pathname = new URL(url, "http://nico.test").pathname;
-      if (pathname.endsWith("/service-account/current")) return new Response('{"enabled":true}');
+      if (pathname.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":"tenant-1"}');
       if (pathname.endsWith("/infrastructure-provider/current")) return new Response('{"message":"tenant org has no provider role"}', { status: 403 });
       if (pathname.endsWith("/tenant/current/stats")) return new Response('{"message":"tenant stats unavailable"}', { status: 503 });
       if (pathname.endsWith("/tenant/current")) return new Response('{"id":"tenant-1","capabilities":{"targetedInstanceCreation":true}}');
@@ -542,7 +780,7 @@ test("dashboard does not call the unsupported tenant routing-profile inventory r
       calls.push(url);
       const requestURL = new URL(url, "http://nico.test");
       const pathname = requestURL.pathname;
-      if (pathname.endsWith("/service-account/current")) return new Response("{}");
+      if (pathname.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":"tenant-1"}');
       if (pathname.endsWith("/infrastructure-provider/current")) return new Response('{"message":"forbidden"}', { status: 403 });
       if (pathname.endsWith("/tenant/current/routing-profile")) return new Response("not found", { status: 404 });
       if (pathname.endsWith("/tenant/current/stats")) return new Response("{}");
@@ -655,6 +893,75 @@ test("IP block inventory uses the canonical paginated collection endpoint", asyn
   }]);
 });
 
+test("onboarding helpers use canonical Expected Machine, IP Block, and Operating System endpoints", async () => {
+  const calls = [];
+  const client = new NicoApiClient({
+    organization: "test org",
+    fetch: async (url, options) => {
+      calls.push({ url, method: options.method, body: options.body });
+      return new Response(options.method === "GET" && !url.match(/\/(?:expected-machine|ipblock|operating-system)\/[^?]+/) ? "[]" : "{}");
+    }
+  });
+  const expectedMachine = {
+    siteId: "site-1",
+    bmcMacAddress: "02:00:00:00:00:01",
+    defaultBmcUsername: "admin",
+    defaultBmcPassword: "temporary-secret",
+    chassisSerialNumber: "CHASSIS-1"
+  };
+  const ipBlock = { name: "management", siteId: "site-1", prefix: "192.0.2.0", prefixLength: 24 };
+  const operatingSystem = {
+    name: "ubuntu-24-04",
+    siteIds: ["site-1"],
+    imageUrl: "https://images.example.test/ubuntu.raw",
+    imageSha: "sha256-value",
+    rootFsLabel: "cloudimg-rootfs"
+  };
+
+  await client.listExpectedMachines({ siteId: "site/1" });
+  await client.createExpectedMachine(expectedMachine);
+  await client.getExpectedMachine("expected/1", { includeRelation: ["Sku", "Machine"] });
+  await client.createIPBlock(ipBlock);
+  await client.getIPBlock("block/1", { includeRelation: "Site" });
+  await client.listOperatingSystems({ siteId: "site/1" });
+  await client.createOperatingSystem(operatingSystem);
+  await client.getOperatingSystem("os/1", { includeRelation: "Tenant" });
+
+  assert.deepEqual(calls, [
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/expected-machine?siteId=site%2F1", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/expected-machine", method: "POST", body: JSON.stringify(expectedMachine) },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/expected-machine/expected%2F1?includeRelation=Sku&includeRelation=Machine", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/ipblock", method: "POST", body: JSON.stringify(ipBlock) },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/ipblock/block%2F1?includeRelation=Site", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/operating-system?siteId=site%2F1", method: "GET", body: undefined },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/operating-system", method: "POST", body: JSON.stringify(operatingSystem) },
+    { url: "/proxy/nico-rest/v2/org/test%20org/nico/operating-system/os%2F1?includeRelation=Tenant", method: "GET", body: undefined }
+  ]);
+});
+
+test("dashboard loads Expected Machines from the canonical collection", async () => {
+  let expectedMachineRequest;
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url) => {
+      const requestURL = new URL(url, "http://nico.test");
+      if (requestURL.pathname.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":null}');
+      if (requestURL.pathname.endsWith("/expected-machine")) {
+        expectedMachineRequest = requestURL;
+        return new Response('[{"id":"expected-1","siteId":"site-1"}]');
+      }
+      return new Response("[]");
+    }
+  });
+
+  const resources = await client.loadDashboardResources();
+
+  assert.deepEqual(resources.expectedMachines, [{ id: "expected-1", siteId: "site-1" }]);
+  assert.equal(expectedMachineRequest.pathname, "/proxy/nico-rest/v2/org/test-org/nico/expected-machine");
+  assert.equal(expectedMachineRequest.searchParams.get("pageSize"), "100");
+  assert.equal(expectedMachineRequest.searchParams.get("pageNumber"), "1");
+});
+
 test("network and fabric helpers use canonical CRUD endpoints and preserve request bodies", async () => {
   const calls = [];
   const client = new NicoApiClient({
@@ -734,7 +1041,7 @@ test("dashboard loads network-prefix and fabric collections with isolated warnin
     organization: "test-org",
     fetch: async (url) => {
       const requestURL = new URL(url, "http://nico.test");
-      if (requestURL.pathname.endsWith("/service-account/current")) return new Response("{}");
+      if (requestURL.pathname.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":null}');
       if (requestURL.pathname.endsWith("/vpc-prefix")) return new Response('[{"id":"prefix-a"}]');
       if (requestURL.pathname.endsWith("/infiniband-partition")) {
         return new Response('{"message":"fabric controller unavailable"}', { status: 503 });
