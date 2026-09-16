@@ -1,0 +1,21 @@
+# CSC tier, mirrors ytl-dev1's resourcesCustomValues where applicable.
+# dnsName/mtlsCertificates no longer drive anything in this local chart fork
+# (certificate.yaml, the only consumer, was dropped -- see
+# charts/event-bus-resources/README-LOCAL-CHANGES.md) but kept here for
+# documentation parity with the real site config.
+dnsName: "event-bus-csc.local"
+mtlsCertificates:
+  - phaidra
+  - bms
+envoyProxy:
+  # 192.168.176.206: free address in this lab's MetalLB pool
+  # (192.168.176.200-230); ytl-dev1's own 192.168.49.224 isn't reachable
+  # from this cluster's LoadBalancer address space.
+  loadBalancerIP: "192.168.176.206"
+# Org's canonical is 3/6 (HA); 1/1 is enough for our single-node lab.
+envoyHpa:
+  minReplicas: 1
+  maxReplicas: 1
+clusterType: "csc"
+issuerTokenJob:
+  enabled: false

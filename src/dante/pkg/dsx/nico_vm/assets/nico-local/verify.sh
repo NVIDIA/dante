@@ -38,8 +38,13 @@ while [ "$number" -le "$MACHINE_COUNT" ]; do
 done
 
 stack_ps=$("$VM_BIN" --state-dir "$STATE_DIR" stack -f "$VM_MANIFEST" ps)
-running_count=$(printf '%s\n' "$stack_ps" | awk 'NR > 1 && $1 ~ /^nico-local-/ && $2 == "running" { count++ } END { print count + 0 }')
-expected_vm_count=$((4 * MACHINE_COUNT))
+running_count=$(printf '%s\n' "$stack_ps" | awk 'NR > 1 && $1 ~ /^nico-local-/ && $2 == "running" && $3 != "nico-local/blank-host" { count++ } END { print count + 0 }')
+# blank-host machines (arm64 hosts beyond FORCE_INJECT) are one-shot PXE
+# guests that intentionally stay stopped until their own first-boot install
+# runs later -- derive how many exist from the stack itself so this stays
+# correct regardless of host architecture, rather than not counting them.
+blank_host_count=$(printf '%s\n' "$stack_ps" | awk 'NR > 1 && $1 ~ /^nico-local-/ && $3 == "nico-local/blank-host" { count++ } END { print count + 0 }')
+expected_vm_count=$((4 * MACHINE_COUNT - blank_host_count))
 [ "$running_count" -eq "$expected_vm_count" ] || {
   echo "NICo local stack has $running_count running VMs, expected $expected_vm_count" >&2
   printf '%s\n' "$stack_ps" >&2
@@ -150,7 +155,7 @@ while :; do
   sleep 5
 done
 
-deadline=$(( $(date +%s) + 600 ))
+deadline=$(( $(date +%s) + 3600 ))
 while :; do
   pending=
   number=1

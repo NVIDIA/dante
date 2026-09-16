@@ -1,0 +1,130 @@
+# Overrides for the `vpcShard` service, layered as a seventh -f file on the
+# SAME `inventory` helmfile release. Structure mirrors real ytl-dev1-dh1's
+# `vpcShard:` block (reference/ytl-dev1-dh1-launchLayer-MERGED.yaml,
+# lines 945-1032), with one deliberate deviation -- see below.
+#
+# v1.1.34 confirmed intact for this image (docker export shows
+# /app/vpc-shard present, matching the chart's own default
+# container.command) -- no tag override needed.
+vpcShard:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-vpc-shard
+    # DROPPED (not deleted -- keep for a future rebuild if needed): an
+    # earlier lab-patched image (tag: v1.1.34-lab-patched-v2, no longer
+    # published/pullable) added a one-line FlatNetworking config option
+    # (see serviceConfig.service.clients.nico.flat-networking below) via
+    # COPY vpc-shard /app/vpc-shard on top of the real v1.1.34 tag, same
+    # build-a-thin-wrapper-image approach as shardAllocation's patched
+    # tag. Safe to drop: flat-networking is set to false below, which the
+    # chart's own default already matches when the field is absent
+    # entirely -- this lab isn't currently using the FlatNetworking
+    # option this patch exists to expose. No tag override needed --
+    # v1.1.34 confirmed intact for this image (docker export shows
+    # /app/vpc-shard present, matching the chart's own default
+    # container.command).
+  # Real DH's own RBAC rules, unmodified -- Kubernetes ClusterRole creation
+  # doesn't validate that referenced API groups/CRDs actually exist, so
+  # these unused OVN/FRR rules are harmless with udn.enabled: false below.
+  vault:
+    enabled: true
+    agentInitFirst: true
+    annotations:
+      vault.hashicorp.com/tls-skip-verify: "true"
+    secrets:
+      sharedSsa: kv/components/nico/inventory-serviceauth
+      natsCreds: kv/components/event-bus/launchlayer-nats-serviceauth
+      # Orphaned-custom-template pairing fix (Step 3 lesson).
+      config-secrets.yaml: kv/components/nico/inventory-serviceauth
+    template:
+      filename: config-secrets.yaml
+      content: |
+        nv-serviceauth:
+          enabled: true
+          method: oauthDistributed
+          oauthdistributed:
+            targets:
+              # Real eager dial (confirmed from Go source,
+              # internal/pubsub/jetstream.go's Connect() runs synchronously
+              # inside pubsub.New, called directly from NewShard -- a
+              # failure aborts server construction). Real prod's own value
+              # here is scopes: ["nats"], which isn't a valid scope against
+              # this lab's Keycloak realm -- same event-bus-realm/
+              # launchlayer-client/mqtt-scope substitution proven in Step 3.
+              nats:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
+                {{ with secret "kv/components/event-bus/launchlayer-nats-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["mqtt"]
+              nico:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+  # No real caller yet in this lab (same situation as inventory/others).
+  envoy:
+    enabled: false
+  additionalVolumes:
+    - name: tenant-kubeconfig
+      secret:
+        secretName: tenant-admin-kubeconfig
+        optional: true
+  additionalVolumeMounts:
+    - name: tenant-kubeconfig
+      mountPath: /opt/launchlayer
+      readOnly: true
+  serviceConfig:
+    service:
+      events:
+        transport: nats
+        nats:
+          host: nats.event-bus-csc.svc.cluster.local
+          port: 4222
+          jetstream:
+            domain: CSC
+            consumer-name: vpc-shard-station2-dev1-dh1
+      clients:
+        backend: nico
+        nico:
+          server-url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
+          org: test-org
+          site-id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
+          api-name: nico
+          subnet-prefix-length: 29
+          # Real DH's own site fabric prefix -- may not match this lab's
+          # actual NICo IP block config. Unverified until first real
+          # EnsureVPCPrefix call; if NICo rejects it, the fix is a
+          # lab-specific CIDR NICo actually has configured, not a values
+          # mechanism change.
+          site-prefix: 7.243.100.0/25
+          # LAB DEVIATION, config-driven (not hardcoded): this option was
+          # turned on for Machine-A-Tron's simulated zero-DPU fleet, which
+          # needs NICo's autoNetwork path (target VPC networkVirtualizationType
+          # FLAT) -- see values/inventory.yaml's matching zero_dpu_hosts
+          # option. Turned back off now that we're provisioning against the
+          # real, DPU-managed qemu fleet discovered this session (see
+          # RUNBOOK-real-bmc-fleet-discovery.md and
+          # SESSION-FINDINGS-launch-layer-e2e.md), which uses real explicit
+          # VPC-prefix interfaces (FNN) like real prod -- default false
+          # matches upstream exactly when unset, so this is a revert to real
+          # behavior, not a new deviation.
+          flat-networking: false
+        # Deliberate deviation from real DH (which leaves this at the
+        # chart's own default udn.enabled: true): this lab has no
+        # OVN-Kubernetes/MetalLB FRR CRDs installed, and our only
+        # configured instance types (values/shard-allocation.yaml's l40s/
+        # dgx200) are compute-form baremetal-host, never baremetal-node --
+        # the only compute-form that actually exercises the UDN-backed
+        # VirtualNetworkClient. Confirmed structurally safe: UDN struct
+        # validation (internal/clients/config.go) only runs
+        # `if c.UDN.Enabled`, so disabling it doesn't leave any orphaned
+        # "required" UDN field unfilled. Confirmed via source
+        # (internal/services/bm/*.go has zero references to udn/OVN/FRR)
+        # that the baremetal-host path this lab actually uses never
+        # touches this client either way.
+        udn:
+          enabled: false

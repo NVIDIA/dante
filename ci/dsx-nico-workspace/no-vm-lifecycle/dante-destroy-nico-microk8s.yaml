@@ -76,16 +76,6 @@ tasks:
     max_retries: 3
     retry_duration: 15s
 
-  destroy-nico-machine-a-tron:
-    run_when: always
-    confirm: true
-    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
-    namespace: nico-mat
-    delete_namespace: true
-    wait_timeout_seconds: 300
-    max_retries: 3
-    retry_duration: 15s
-
   destroy-nico-site-agent:
     run_when: always
     confirm: true
@@ -190,7 +180,6 @@ workflows:
 
   destroy-nico-microk8s:
     - destroy-nico-openapi
-    - destroy-nico-machine-a-tron
     - destroy-nico-site-agent
     - destroy-nico-flow
     - destroy-nico-rest
@@ -207,7 +196,6 @@ workflows:
   # The clean-room destroy workflow above remains the recovery path.
   destroy-nico-microk8s-warm:
     - destroy-nico-openapi
-    - destroy-nico-machine-a-tron
     - destroy-nico-site-agent
     - destroy-nico-flow
     - destroy-nico-rest

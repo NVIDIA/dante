@@ -1,0 +1,407 @@
+{
+  "auth-callout": {
+    "image": {
+      "pullPolicy": "IfNotPresent",
+      "repository": "localhost:5000/auth-callout",
+      "tag": "2.9.0-local"
+    },
+    "imagePullSecrets": [],
+    "observability": {
+      "tracing": {
+        "operatorInjection": {
+          "enabled": true
+        }
+      }
+    },
+    "serviceConfig": {
+      "jwks": {
+        "audience": "account",
+        "issuer": "http://10.152.183.187:8082/realms/event-bus",
+        "signing-algorithms": [
+          "RS256"
+        ],
+        "url": "http://10.152.183.187:8082/realms/event-bus/protocol/openid-connect/certs"
+      },
+      "mtls": {
+        "ca-path": "/etc/mtls-ca/ca.crt"
+      }
+    },
+    "serviceMonitor": {
+      "enabled": false
+    }
+  },
+  "global": {
+    "eventBus": {
+      "alerts": {
+        "enabled": false
+      },
+      "auth": {
+        "permissions": {
+          "mtls": {
+            "bms-client": {
+              "account": "CPC",
+              "identity": "CN=client-bms-event-bus-dh.local",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "BMS.v1.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "BMS.v1.>",
+                    "BMS.v1"
+                  ]
+                }
+              }
+            },
+            "mqtt-client": {
+              "account": "CPC",
+              "identity": "CN=event-bus-dh.local"
+            }
+          },
+          "oauth2": {
+            "agent-gateway-bridge": {
+              "account": "AgentGatewayBridge",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "dsx.agentgateway.bridge.v1.>",
+                    "_INBOX.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "dsx.agentgateway.bridge.v1.>",
+                    "_INBOX.>",
+                    "$SRV.>"
+                  ]
+                }
+              },
+              "required_scope": "nats",
+              "subject": "nvssa-prd-zGMHOJogiMTvzBZB9TFhVOx013Vl5Bx9aKXzwT2A_jI"
+            },
+            "bms": {
+              "account": "CSC",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "BMS.v1.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "BMS.v1.>",
+                    "BMS.v1"
+                  ]
+                }
+              },
+              "required_scope": "mqtt",
+              "subject": "nvssa-prd-PoTBIBf4BN31EAPG5-DYpfAw00Fx50CuSdXwanFbibk"
+            },
+            "carbide-event-bus": {
+              "account": "CSC",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "BMS.v1.NICO.>",
+                    "NICO.v1.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "BMS.v1.PUB.Metadata.>"
+                  ]
+                }
+              },
+              "required_scope": "mqtt",
+              "subject": "nvssa-prd-hZc5QT_G5dE1ZzZrFMQsXS_nC76KdyuFKLxQQmIepHs"
+            },
+            "carbide-event-bus-consumer": {
+              "account": "CSC",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "dummy.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "BMS.v1.>",
+                    "BMS.v1"
+                  ]
+                }
+              },
+              "required_scope": "mqtt",
+              "subject": "nvssa-prd-lkFKGkfD5sQLcHDNyQN3A1CYI9OG2-GrV1K9OTdU318"
+            },
+            "csc-admin": {
+              "account": "CSC",
+              "subject": "csc-admin@example.com"
+            },
+            "csc-admin-lab": {
+              "account": "CPC",
+              "azp": "csc-admin-test",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "test.>",
+                    "perf.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "test.>",
+                    "perf.>"
+                  ]
+                }
+              }
+            },
+            "dsx-identity-keys": {
+              "account": "DSXIdentityKeys",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    ">"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    ">"
+                  ]
+                }
+              },
+              "required_scope": "nats",
+              "subject": "nvssa-prd-8cnjfHvruvbzl2erjuwOM9MzvIXp1iWtiTMaTEQfCPw"
+            },
+            "launchlayer": {
+              "account": "LaunchLayer",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    ">"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    ">"
+                  ]
+                }
+              },
+              "required_scope": "nats",
+              "subject": "nvssa-prd-lX5Nx_4irjSp_OEmfCehfDBg0iXvsRDigPbFh3j9cm8"
+            },
+            "launchlayer-lab": {
+              "account": "LaunchLayer",
+              "azp": "launchlayer",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    ">"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    ">"
+                  ]
+                }
+              }
+            },
+            "maestro": {
+              "account": "CSC",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "dummy.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "NICO.v1.machine.*.state"
+                  ]
+                }
+              },
+              "required_scope": "mqtt",
+              "subject": "nvssa-prd--aorc8XJE4I63oLA-LukoM3xcKLa0oPPsk6TOjft_g4"
+            },
+            "mqtt-client": {
+              "account": "CSC",
+              "azp": "mqtt-client",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "test.>",
+                    "perf.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "test.>",
+                    "perf.>"
+                  ]
+                }
+              }
+            },
+            "mqtt-client-ssa": {
+              "account": "CSC",
+              "azp": "nvssa-stg--xtMWjCH2QNFCvka6zDrR3fJHhejO-9W4sP5NWOZk9I",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "test.>",
+                    "perf.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "test.>",
+                    "perf.>"
+                  ]
+                }
+              }
+            },
+            "mqtt-publisher": {
+              "account": "CSC",
+              "azp": "mqtt-publisher",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "test.>",
+                    "perf.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "dummy.>"
+                  ]
+                }
+              }
+            },
+            "mqtt-publisher-ssa": {
+              "account": "CSC",
+              "azp": "nvssa-stg-TSM_G0v3de3kft1fAtMwH2Is7wWiZ3jkbNtLg5iDAl8",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "test.>",
+                    "perf.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "dummy.>"
+                  ]
+                }
+              }
+            },
+            "mqtt-subscriber": {
+              "account": "CSC",
+              "azp": "mqtt-subscriber",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "dummy.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "test.>",
+                    "perf.>"
+                  ]
+                }
+              }
+            },
+            "mqtt-subscriber-ssa": {
+              "account": "CSC",
+              "azp": "nvssa-stg-jvv_IoDxOmNBkaRMVgqZ8K5gfGjAJPbAzh6o7tkFvVE",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "dummy.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "test.>",
+                    "perf.>"
+                  ]
+                }
+              }
+            },
+            "testwave-qa": {
+              "account": "CSC",
+              "permissions": {
+                "pub": {
+                  "allow": [
+                    "test.>",
+                    "perf.>",
+                    "testwave.>"
+                  ]
+                },
+                "sub": {
+                  "allow": [
+                    "test.>",
+                    "perf.>",
+                    "testwave.>"
+                  ]
+                }
+              },
+              "required_scope": "mqtt",
+              "subject": "nvssa-prd-Hjdo1T1d17AjGgM5Fm23J_AfNQfuwdLmCl9dxQnYCPk"
+            }
+          }
+        }
+      },
+      "clusterId": "1",
+      "clusterType": "cpc",
+      "cpcLeafClientTLS": {
+        "handshake_first": true,
+        "insecure": true
+      },
+      "cscEndpoint": "nats://192.168.176.224:7422",
+      "extraAccounts": {
+        "AgentGatewayBridge": {
+          "enabled": true,
+          "jetstream": false
+        },
+        "DSXIdentityKeys": {
+          "enabled": true,
+          "jetstream": true
+        },
+        "LaunchLayer": {
+          "enabled": true,
+          "jetstream": true
+        }
+      },
+      "gateway": {
+        "routes": {
+          "mqtt": {
+            "gatewayName": "event-bus-gateway",
+            "gatewayNamespace": "event-bus-dh",
+            "kind": "TCPRoute"
+          },
+          "mqttMtls": {
+            "gatewayName": "event-bus-gateway",
+            "gatewayNamespace": "event-bus-dh",
+            "kind": "TLSRoute"
+          },
+          "natsClient": {
+            "gatewayName": "event-bus-gateway",
+            "gatewayNamespace": "event-bus-dh",
+            "kind": "TCPRoute"
+          },
+          "natsLeafnode": {
+            "gatewayName": "event-bus-gateway",
+            "gatewayNamespace": "event-bus-dh",
+            "kind": "TCPRoute"
+          }
+        }
+      }
+    }
+  },
+  "surveyor": {
+    "serviceMonitor": {
+      "enabled": false
+    }
+  }
+}

@@ -1,0 +1,16 @@
+nico-rest-api:
+  config:
+    keycloak:
+      # externalBaseURL was set for loopback-tunnel debugging (matches
+      # Dante's own validate_nico task's SSH-tunnel access pattern), but
+      # nico-rest-api validates every incoming token's `iss` claim against
+      # THIS value exclusively (not baseURL) -- meaning it only ever accepted
+      # tokens minted through a 127.0.0.1:18082 tunnel, which is unreachable
+      # from any real in-cluster caller (like the inventory service). Match
+      # it to baseURL so in-cluster callers work too.
+      # No trailing dot before the port: nico-rest-api compares this against
+      # the token's literal `iss` claim, which is just whatever Host header
+      # the client used to reach Keycloak -- clients don't send the
+      # trailing-dot FQDN form baseURL uses, so keeping it here caused every
+      # token to fail with a generic "Invalid authorization token".
+      externalBaseURL: http://keycloak.nico-rest.svc.cluster.local:8082

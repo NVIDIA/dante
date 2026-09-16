@@ -154,6 +154,8 @@ if [ -f "$SNAPSHOT_DIR/.complete" ]; then
 fi
 
 kube delete deployment/nico-local-dhcp-relay configmap/nico-local-dhcp-relay \
+  deployment/nico-local-router configmap/nico-local-router \
+  deployment/nico-local-bmc-time \
   -n nico-system --ignore-not-found >/dev/null
 
 kube patch deployment nico-pxe -n nico-system --type strategic -p '

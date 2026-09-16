@@ -663,6 +663,13 @@ func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 	} {
 		assert.Assert(t, strings.Contains(script, expected), expected)
 	}
+
+	// The vpc-vni pool must be seeded from the shared canonical declaration
+	// so LaunchLayer's explicit-VNI VPC creates work on a fresh site without
+	// the fix-nico-vpc-vni-pool repair (see nico.VPCVNIPoolRangesTOML).
+	assert.Assert(t, strings.Contains(script, nicoLabVPCVNIRangesPython()))
+	assert.Assert(t, strings.Contains(script, `\n        { start = "61226", end = "61259", auto_assign = false },\n      ]\n\n      # ---`))
+	assert.Assert(t, !strings.Contains(script, `"60000"`))
 }
 
 func TestPrepareLabConfigScriptAcceptsSupportedVaultAddresses(t *testing.T) {
@@ -710,7 +717,7 @@ for relative, replacements in absolute_dns_replacements.items():
     if relative == 'helm/charts/nico-flow/values.yaml':
         values.remove('address: https://vault.vault:8200')
     if relative == 'helm-prereqs/values/nico-prereqs-dynamic.yaml.gotmpl':
-        values.remove('address: "https://vault.vault:8200"')
+        values = [value for value in values if not value.startswith('address: "https://vault.vault')]
         values.append('` + prerequisiteVaultAddress + `')
     path.write_text('\n'.join(values))
 ` + rewriteLoop

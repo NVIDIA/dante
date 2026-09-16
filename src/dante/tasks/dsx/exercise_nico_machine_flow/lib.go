@@ -14,6 +14,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/exercise_nico_machine_flow/types"
 )
@@ -106,7 +107,13 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if err != nil {
 		return t.finish(r, newResult(resolved), err)
 	}
-	httpClient := nico.NewLifecycleHTTPClient(nil, t.conf.APIInsecureSkipVerify != nil && *t.conf.APIInsecureSkipVerify)
+	insecureSkipVerify := t.conf.APIInsecureSkipVerify != nil && *t.conf.APIInsecureSkipVerify
+	restProxy := report_visualizer.NormalizeNICoRESTProxyConfig(t.workflowConf.Global.Visualizer.NICoRESTProxy)
+	keycloakProxy := report_visualizer.NormalizeKeycloakProxyConfig(t.workflowConf.Global.Visualizer.KeycloakProxy)
+	httpClient := nico.NewLifecycleHTTPClient(
+		machineFlowHTTPClient(restProxy, keycloakProxy, insecureSkipVerify, 30*time.Second),
+		insecureSkipVerify,
+	)
 	result := newResult(resolved)
 	sessionCtx, cancelSession := context.WithTimeout(context.Background(), time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
 	session, err := t.pollMachineFlowSession(sessionCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result,
@@ -159,7 +166,29 @@ func (t Task) resolveInputs(r tasks.WorkflowResults) (resolvedInputs, error) {
 		}
 	}
 	if len(resolved.topology) == 0 && !hasDeployTopology {
-		resolved.topology = nico_vm.DefaultManagedHostTopology()
+		// Not chained after deploy-nico-vms in this workflow run (e.g. a
+		// standalone -t rerun), so there's no ManagedHosts report to read
+		// ForceInjected from. Derive the same topology deploy-nico-vms
+		// itself would have produced from this task's own machines/
+		// force_inject config and exclude the force-injected leading
+		// hosts here too: they boot directly rather than through PXE/BMC
+		// discovery, so Core links them through Site Explorer instead of
+		// this flow's Expected Machine registration, and their
+		// CoreMachineLinked polling would otherwise never observe a
+		// candidate and time out (confirmed live: a standalone rerun
+		// hung the whole task waiting on a force-injected host stuck at
+		// "Core link has no Machine candidate" while its two real
+		// PXE-discovered siblings had already linked).
+		machines := t.conf.Machines
+		if machines <= 0 {
+			machines = 3
+		}
+		for _, host := range nico_vm.ManagedHostTopologyForCount(machines, t.conf.ForceInject) {
+			if host.ForceInjected {
+				continue
+			}
+			resolved.topology = append(resolved.topology, host)
+		}
 	}
 	for _, candidate := range []string{
 		valueOrEmpty(r.ConfigureNico, func() string { return r.ConfigureNico.SourcePath }),
@@ -286,9 +315,14 @@ func (t Task) runMachineFlow(
 	if err != nil {
 		return result, err
 	}
+	sudoPassword := conf.SudoPassword
+	if sudoPassword == "" {
+		sudoPassword = t.workflowConf.SSH.Password
+	}
 	if err := vm.RearmHosts(nico_vm.RearmHostsRequest{
 		WorkingDirectory: result.WorkingDirectory, HostNumbers: numbers,
 		BMCImage: conf.BMCImage, DPUAgentImage: conf.DPUAgentImage, DHCPServerImage: conf.DHCPServerImage,
+		SudoPassword: sudoPassword,
 	}); err != nil {
 		return result, err
 	}

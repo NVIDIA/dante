@@ -45,6 +45,9 @@ func (d OVSDataplane) removeRoutedLinks(ctx context.Context, projection *Project
 			return err
 		}
 	}
+	if projection == nil || projection.VRF == "" {
+		return d.removeEVPNLinks(ctx)
+	}
 	return nil
 }
 
@@ -125,9 +128,9 @@ func (d OVSDataplane) applyRouted(ctx context.Context, projection *Projection) e
 	return d.applyEVPN(ctx, projection)
 }
 
-// applyEVPN connects the Linux tenant VRF to the simulated fabric using the
-// route targets and identity supplied by NICo, rather than per-VM commands.
-func (d OVSDataplane) applyEVPN(ctx context.Context, p *Projection) error {
+// Release the kernel VXLAN socket before OVS restores the bridged admin path.
+// Also handle retries after the tenant VRF has already been removed.
+func (d OVSDataplane) removeEVPNLinks(ctx context.Context) error {
 	output, err := d.Runner.Run(ctx, "ip", "-j", "link", "show")
 	if err != nil {
 		return err
@@ -146,6 +149,15 @@ func (d OVSDataplane) applyEVPN(ctx context.Context, p *Projection) error {
 				}
 			}
 		}
+	}
+	return nil
+}
+
+// applyEVPN connects the Linux tenant VRF to the simulated fabric using the
+// route targets and identity supplied by NICo, rather than per-VM commands.
+func (d OVSDataplane) applyEVPN(ctx context.Context, p *Projection) error {
+	if err := d.removeEVPNLinks(ctx); err != nil {
+		return err
 	}
 	vni := strconv.Itoa(p.VNI)
 	for _, command := range [][]string{
@@ -191,7 +203,11 @@ func (d OVSDataplane) applyEVPN(ctx context.Context, p *Projection) error {
 		fmt.Fprintf(&config, "  route-target export %s\n", target)
 	}
 	config.WriteString(" exit-address-family\nexit\n")
+	image := d.Config.RouterImage
+	if image == "" {
+		image = defaultRouterImage
+	}
 	return d.run(ctx, "podman", "run", "--detach", "--replace", "--name", "nico-evpn", "--network", "host", "--privileged",
-		"192.168.49.1:5000/nico/nico-local-router@sha256:1bc948d98c089e0d99dfc55b3230b1a65fa869c60de4b784cbda7c0f1227ad11",
+		image,
 		"sh", "-ceu", `printf '%s' "$1" > /etc/frr/frr.conf; sed -i 's/^bgpd=no$/bgpd=yes/' /etc/frr/daemons; install -d -o frr -g frr /var/run/frr; exec /usr/lib/frr/watchfrr zebra mgmtd bgpd staticd`, "sh", config.String())
 }

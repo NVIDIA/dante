@@ -1,0 +1,282 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "testwave.nvidia.com/v1",
+      "kind": "TestWorkflow",
+      "metadata": {
+        "name": "nico-full-qa",
+        "namespace": "spark-qa"
+      },
+      "spec": {
+        "targetCluster": "sp15",
+        "trigger": {
+          "type": "manual"
+        },
+        "taskRunSpec": {
+          "serviceAccountName": "nico-qa",
+          "timeout": "8h"
+        },
+        "taskSpec": {
+          "steps": [
+            {
+              "name": "all-nico-tests",
+              "image": "localhost:5000/nico-qa:5caabc1-sp15-arm",
+              "imagePullPolicy": "IfNotPresent",
+              "workingDir": "/tests",
+              "envFrom": [
+                {
+                  "secretRef": {
+                    "name": "nico-qa-credentials"
+                  }
+                }
+              ],
+              "env": [
+                {
+                  "name": "NICO_BASE_URL",
+                  "value": "http://nico-rest-api.nico-rest.svc.cluster.local:8388"
+                },
+                {
+                  "name": "PROVIDER_API_URL",
+                  "value": "http://nico-rest-api.nico-rest.svc.cluster.local:8388"
+                },
+                {
+                  "name": "FORGE_URL",
+                  "value": "http://nico-rest-api.nico-rest.svc.cluster.local:8388"
+                },
+                {
+                  "name": "NICO_ORG",
+                  "value": "ncx"
+                },
+                {
+                  "name": "NICO_API_NAME",
+                  "value": "nico"
+                },
+                {
+                  "name": "NICO_TOKEN_URL",
+                  "value": "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico/protocol/openid-connect/token"
+                },
+                {
+                  "name": "NICO_KEYCLOAK_URL",
+                  "value": "http://keycloak.nico-rest.svc.cluster.local:8082"
+                },
+                {
+                  "name": "NICO_KEYCLOAK_REALM",
+                  "value": "nico"
+                },
+                {
+                  "name": "PROVIDER_ORG_NAME",
+                  "value": "ncx"
+                },
+                {
+                  "name": "TENANT_ORG_NAME",
+                  "value": "ncx"
+                },
+                {
+                  "name": "FORGE_SITE",
+                  "value": "spark-nico-lab"
+                },
+                {
+                  "name": "DEFAULT_IP_BLOCK_NAME",
+                  "value": "launchlayer-allocation"
+                },
+                {
+                  "name": "ADMIN_CLI_KUBECTL_EXEC",
+                  "value": "true"
+                },
+                {
+                  "name": "ADMIN_CLI_K8S_NAMESPACE",
+                  "value": "nico-system"
+                },
+                {
+                  "name": "ADMIN_CLI_K8S_DEPLOYMENT",
+                  "value": "nico-api"
+                },
+                {
+                  "name": "ADMIN_CLI_IN_POD_PATH",
+                  "value": "/opt/carbide/nico-admin-cli"
+                },
+                {
+                  "name": "NGC_AUTH_URL",
+                  "value": "http://keycloak.nico-rest.svc.cluster.local:8082"
+                }
+              ],
+              "command": [
+                "uv",
+                "run",
+                "python",
+                "-c"
+              ],
+              "args": [
+                "import os\nimport requests\nresponse = requests.post(\n    \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico/protocol/openid-connect/token\",\n    data={\"grant_type\": \"client_credentials\", \"client_id\": os.environ[\"NICO_CLIENT_ID\"],\n          \"client_secret\": os.environ[\"NICO_CLIENT_SECRET\"]}, timeout=20)\nresponse.raise_for_status()\nos.environ[\"NICO_TOKEN\"] = response.json()[\"access_token\"]\nos.execvp(\"uv\", [\"uv\", \"run\", \"pytest\", \"tests\", \"--color=no\",\n                 \"-o\", \"log_cli=true\", \"-o\", \"log_cli_level=INFO\",\n                 \"--junitxml=/artifacts/junit-test-report.xml\"])\n"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "apiVersion": "testwave.nvidia.com/v1",
+      "kind": "TestWorkflow",
+      "metadata": {
+        "name": "launchlayer-full-qa",
+        "namespace": "spark-qa"
+      },
+      "spec": {
+        "targetCluster": "sp15",
+        "trigger": {
+          "type": "manual"
+        },
+        "taskRunSpec": {
+          "timeout": "12h"
+        },
+        "taskSpec": {
+          "steps": [
+            {
+              "name": "tenant-route",
+              "image": "127.0.0.1:5000/nico/nico-local-router@sha256:1bc948d98c089e0d99dfc55b3230b1a65fa869c60de4b784cbda7c0f1227ad11",
+              "securityContext": {
+                "capabilities": {
+                  "add": [
+                    "NET_ADMIN"
+                  ]
+                }
+              },
+              "command": [
+                "sh",
+                "-ec"
+              ],
+              "args": [
+                "ip route replace 7.243.100.0/25 via 192.168.49.254 dev bmcadmin src 192.168.49.206 mtu 1450"
+              ]
+            },
+            {
+              "name": "all-launchlayer-tests",
+              "image": "localhost:5000/vmaas-qa:663c19a-arm",
+              "imagePullPolicy": "IfNotPresent",
+              "workingDir": "/tests",
+              "envFrom": [
+                {
+                  "secretRef": {
+                    "name": "vmaas-qa-credentials"
+                  }
+                }
+              ],
+              "env": [
+                {
+                  "name": "CLOUDIA_TEST_ENV",
+                  "value": "staging"
+                },
+                {
+                  "name": "ENABLE_KUBE_ACCESS_PROXY",
+                  "value": "0"
+                },
+                {
+                  "name": "ENABLE_VAULT_ACCESS_PROXY",
+                  "value": "0"
+                },
+                {
+                  "name": "VMAAS_VPC_HOST_OVERRIDDEN",
+                  "value": "http://vpc.launchlayer-csc.svc.cluster.local:8080"
+                },
+                {
+                  "name": "VMAAS_COMPUTE_API_HOST_OVERRIDDEN",
+                  "value": "http://compute-api.launchlayer-csc.svc.cluster.local:8080"
+                },
+                {
+                  "name": "VMAAS_STARFLEET_HOST_OVERRIDDEN",
+                  "value": "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus/protocol/openid-connect"
+                },
+                {
+                  "name": "VMAAS_VPC_READY_TIMEOUT",
+                  "value": "600"
+                },
+                {
+                  "name": "VMAAS_VPC_DELETE_TIMEOUT",
+                  "value": "900"
+                },
+                {
+                  "name": "VMAAS_BM_INSTANCE_TYPE",
+                  "value": "spark-arm"
+                },
+                {
+                  "name": "LL_BM_SSH_USER",
+                  "value": "rocky"
+                },
+                {
+                  "name": "VMAAS_BM_SSH_BEST_EFFORT",
+                  "value": "0"
+                },
+                {
+                  "name": "LL_BM_EMPTY_SECURITY_GROUPS",
+                  "value": "1"
+                },
+                {
+                  "name": "VMAAS_INVENTORY_HOST_OVERRIDDEN",
+                  "value": "http://inventory.launchlayer-dh.svc.cluster.local:8080"
+                },
+                {
+                  "name": "VMAAS_SETTINGS_HOST_OVERRIDDEN",
+                  "value": "http://settings.launchlayer-csc.svc.cluster.local:8080"
+                },
+                {
+                  "name": "VMAAS_COMPUTE_ALLOCATION_HOST_OVERRIDDEN",
+                  "value": "http://compute-api.launchlayer-csc.svc.cluster.local:8080"
+                },
+                {
+                  "name": "VMAAS_PORT_FORWARDING_HOST_OVERRIDDEN",
+                  "value": "http://port-forwarding.launchlayer-csc.svc.cluster.local:8080"
+                },
+                {
+                  "name": "VMAAS_VPC_GATEWAY_HOST_OVERRIDDEN",
+                  "value": "http://vpc-gateway.launchlayer-csc.svc.cluster.local:8080"
+                },
+                {
+                  "name": "VMAAS_VPC_SG_HOST_OVERRIDDEN",
+                  "value": "http://vpc-sg.launchlayer-csc.svc.cluster.local:8080"
+                },
+                {
+                  "name": "VMAAS_BLOCK_DEVICE_HOST_OVERRIDDEN",
+                  "value": "http://block-device.launchlayer-csc.svc.cluster.local:8080"
+                },
+                {
+                  "name": "VMAAS_SECURITY_GROUP_HOST_OVERRIDDEN",
+                  "value": "http://security-group.launchlayer-csc.svc.cluster.local:8080"
+                },
+                {
+                  "name": "VMAAS_TENANT_HOST_OVERRIDDEN",
+                  "value": "http://tenant-mgmt.launchlayer-csc.svc.cluster.local:8080"
+                },
+                {
+                  "name": "VMAAS_MCP_GATEWAY_HOST_OVERRIDDEN",
+                  "value": "http://mcp-gateway.launchlayer-csc.svc.cluster.local:8080"
+                },
+                {
+                  "name": "VMAAS_VM_IMAGES_HOST_OVERRIDDEN",
+                  "value": "http://vm-images.launchlayer-csc.svc.cluster.local:8080"
+                },
+                {
+                  "name": "VMAAS_EVENTS_HOST_OVERRIDDEN",
+                  "value": "http://events.launchlayer-csc.svc.cluster.local:8080"
+                }
+              ],
+              "command": [
+                "pytest"
+              ],
+              "args": [
+                "testcases",
+                "--color=no",
+                "-o",
+                "log_cli=true",
+                "-o",
+                "log_cli_level=INFO",
+                "--junitxml=/artifacts/junit-test-report.xml"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+# Overrides for the `tenantMgmt` service (CSC tier). Real config:
+# reference/ytl-dev1-launchLayer-MERGED.yaml, `tenantMgmt:` block.
+# v1.1.34 confirmed intact (docker export shows /app/tenant-mgmt-service,
+# /app/migrate, real /app/migrations/*.sql; image ENTRYPOINT matches).
+tenantMgmt:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-tenant-mgmt
+  # Chart's own default for this service is dbMigrate.enabled: true
+  # (services/deploy/launch-layer/values.yaml:649-650) -- monorepo-source
+  # confidence only (not confirmed against the actually-pulled v1.1.34
+  # chart's own bundled values.yaml the way shardAllocationPool's was in
+  # Step 4), but the real image genuinely ships /app/migrate + migrations
+  # either way, so leaving this unset (inheriting the default) is safe
+  # regardless of which way it resolves.
+  postgres:
+    existingSecret: tenant-mgmt-db-credentials
+  envoy:
+    enabled: false
+  vault:
+    enabled: true
+    agentInitFirst: true
+    annotations:
+      vault.hashicorp.com/tls-skip-verify: "true"
+    secrets:
+      sharedSsa: kv/components/nico/inventory-serviceauth
+      config-secrets.yaml: kv/components/nico/inventory-serviceauth
+    template:
+      filename: config-secrets.yaml
+      content: |
+        nv-serviceauth:
+          enabled: true
+          method: oauthDistributed
+          oauthdistributed:
+            targets:
+              # Real scope "service_role" against the NVIDIA SSA issuer --
+              # substituted the same way every other CSC-internal
+              # lab-internal HTTP-client-auth case is: reuse the nico realm
+              # + "profile" scope. Both are lazy HTTP clients (construct
+              # without dialing), confirmed by adversarial review, so a
+              # wrong scope only surfaces on first real call, not at
+              # startup -- `sg` stays deferred/disabled so this target is
+              # structurally present but unused, same pattern as prior
+              # steps' inert targets.
+              vpc:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+              sg:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+  serviceConfig:
+    database:
+      provider: postgres
+      postgres:
+        host: dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local
+        port: 5432
+        database: ll_tenant_mgmt
+        sslmode: disable

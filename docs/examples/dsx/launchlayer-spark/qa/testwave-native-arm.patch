@@ -1,0 +1,8 @@
+diff --git a/sidecar/artifacts-uploader/Dockerfile b/sidecar/artifacts-uploader/Dockerfile
+index ca840d6..6bac2e4 100644
+--- a/sidecar/artifacts-uploader/Dockerfile
++++ b/sidecar/artifacts-uploader/Dockerfile
+@@ -22,2 +22,2 @@
+ # Build the application
+-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-w -s" -o artifacts-uploader .
++RUN CGO_ENABLED=0 go build -ldflags="-w -s" -o artifacts-uploader .

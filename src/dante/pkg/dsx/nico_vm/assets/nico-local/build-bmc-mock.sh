@@ -34,8 +34,19 @@ install -d -m 0755 "$patched_source"
   cd "$source_dir"
   tar --exclude=.git --exclude=target --exclude='target-*' -cf - .
 ) | tar -xf - -C "$patched_source"
-patch --batch --fuzz=0 --directory "$patched_source" -p1 \
-  <"$script_dir/bmc-mock/configurable-dpu-firmware.patch"
+# The same two downstream patches as upstream vmctl's
+# library/bmc/bmc-mock/build.sh. The boot-order patch projects the persistent
+# Redfish BootOrder onto the libvirt backend and re-applies it before every
+# boot-capable power action: vmctl's network-boot request is one-shot, while
+# NICo's cleanup and discovery restarts issue no boot override and rely on a
+# network-first persistent order, so without the re-apply a lab host boots its
+# disk on every restart after the first.
+for patch_file in \
+  configurable-dpu-firmware.patch \
+  persistent-libvirt-boot-order.patch; do
+  patch --batch --fuzz=0 --directory "$patched_source" -p1 \
+    <"$script_dir/bmc-mock/$patch_file"
+done
 dockerfile=$patched_source/crates/bmc-mock/Dockerfile
 
 registry=${NICO_LOCAL_REGISTRY:-localhost:5000/nico}

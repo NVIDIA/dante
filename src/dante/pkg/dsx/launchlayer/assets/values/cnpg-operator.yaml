@@ -1,0 +1,7 @@
+# Copied verbatim from dsx-sbom/components/sbom/values.yaml's
+# cnpgOperator.customValues -- PodMonitor CRD confirmed already present in
+# this lab (NICo's own observability stack), so no reason to deviate.
+monitoring:
+  podMonitorEnabled: true
+  podMonitorAdditionalLabels:
+    prometheus: dsx-obs

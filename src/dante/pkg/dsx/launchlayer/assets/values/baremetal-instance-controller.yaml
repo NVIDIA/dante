@@ -1,0 +1,135 @@
+# Overrides for the `baremetalInstanceController` service, layered as a
+# second -f file on the SAME `inventory` helmfile release (kept unrenamed --
+# see PLAN-step2-baremetal-instance-controller.md's "Architectural change"
+# section for why a release rename was tried and reverted). Structure
+# mirrors real ytl-dev1-dh1's `baremetalInstanceController:` block
+# (reference/ytl-dev1-dh1-launchLayer-MERGED.yaml, lines 9-67) as closely as
+# possible; substitutions follow the exact same pattern established for
+# `inventory` in Step 1 (values/inventory.yaml).
+baremetalInstanceController:
+  enabled: true
+  # The controller talks to tenant instances itself (SSHReachable gate,
+  # cloud-init phone-home target) over the NICo lab's bmcadmin segment, not
+  # the pod network: a Multus attachment on nico-system/vm-bmc-admin with a
+  # fixed address (192.168.49.203) that the nico-local router advertises
+  # into the services VRF, plus a return route for the tenant site prefix
+  # (vpc-shard.yaml's site-prefix) via the router. The router advertisement
+  # and the matching nico-pxe route are applied by
+  # ConfigureNICoLocalTenantNetwork (tenant_network.go), which is where
+  # these three values are defined -- keep them in sync.
+  podAnnotations:
+    k8s.v1.cni.cncf.io/networks: '[{"name":"vm-bmc-admin","namespace":"nico-system","interface":"bmcadmin","ips":["192.168.49.203/24"]}]'
+  initContainers:
+    - name: tenant-route
+      # The lab's own router image (has iproute2); tag, not digest, so it
+      # follows whatever the local registry currently serves.
+      image: 127.0.0.1:5000/nico/nico-local-router:nico-local
+      imagePullPolicy: IfNotPresent
+      command:
+        - sh
+        - -ec
+        - ip route replace 7.243.100.0/25 via 192.168.49.254 dev bmcadmin src 192.168.49.203 mtu 1450
+      securityContext:
+        capabilities:
+          add: ["NET_ADMIN"]
+  image:
+    # Chart's own default repository ("baremetal-instance-controller")
+    # doesn't match the real published image name -- same "mono-" prefix
+    # pattern as inventory's own image override.
+    repository: fcypcg1knhby/vmaas-dev/mono-baremetal-instance-controller
+  # Real DH's own value, kept unmodified -- optional Secret volume, no
+  # `items:` key, so it mounts as an empty dir rather than blocking pod
+  # start even without a tenant-admin-kubeconfig Secret (we have none,
+  # single-cluster lab). What's NOT yet resolved: serviceConfig.cluster-node
+  # .work_cluster_config_path below points at a specific file INSIDE this
+  # mount that won't exist -- flagged as the top real risk in the plan doc,
+  # not preemptively worked around since it's real DH's own value and we
+  # don't know yet whether the app treats a missing file as fatal.
+  additionalVolumes:
+    - name: tenant-kubeconfig
+      secret:
+        secretName: tenant-admin-kubeconfig
+        optional: true
+  additionalVolumeMounts:
+    - name: tenant-kubeconfig
+      mountPath: /opt/launchlayer
+      readOnly: true
+  serviceConfig:
+    cluster-node:
+      work_cluster_config_path: /opt/launchlayer/admin.conf
+    inventory:
+      backend: inventory-http
+      # Same-namespace, in-cluster -- the inventory Service Step 1 already
+      # deployed and verified. Real DH's own value, unmodified.
+      inventory_url: http://inventory:8080
+    # Real DH points this at CSC's remote settings gateway. Now that
+    # `settings` is actually deployed (Step 6), substitute this lab's own
+    # real settings Service (cross-namespace, launchlayer-csc) instead of
+    # leaving it unset -- confirmed the controller is NOT lenient about
+    # this: "settings client is not configured" was a real, hard requeue
+    # loop blocking every BareMetalInstance reconcile, not a soft 503 like
+    # inventory's own unrelated unresolved field.
+    settings:
+      server_url: http://settings.launchlayer-csc.svc.cluster.local:8080
+    publisher:
+      # Points at compute-provisioning, not yet deployed (deferred, needs
+      # the NATS substitution first). Real DH's own value, kept as-is.
+      server_url: http://compute-provisioning:8080
+  vault:
+    enabled: true
+    agentInitFirst: true
+    annotations:
+      # Same self-signed-CA substitution as inventory's own vault block.
+      vault.hashicorp.com/tls-skip-verify: "true"
+    secrets:
+      # Real prod: two different real dynamic-creds Vault paths
+      # (services/dsx/clients/launchlayer/issue/creds and
+      # .../launchlayer-compute-provisioning/issue/creds). Reuse the same
+      # static KV-v2 secret Step 1 already seeded (same substitute
+      # identity throughout this lab, no reason to provision separate
+      # ones) for both real names AND the orphaned-template pairing name.
+      sharedSsa: kv/components/nico/inventory-serviceauth
+      inventoryCreds: kv/components/nico/inventory-serviceauth
+      # Required so the custom "config-secrets.yaml" template isn't
+      # silently dropped -- this injector version only renders a custom
+      # agent-inject-template-<NAME> when a paired agent-inject-secret-<NAME>
+      # with the SAME name also exists (Step 1 finding; real DH's own
+      # config has this identical mismatch -- sharedSsa/inventoryCreds vs
+      # template.filename: config-secrets.yaml -- so this fix is required
+      # here too, not lab-specific).
+      config-secrets.yaml: kv/components/nico/inventory-serviceauth
+    template:
+      filename: config-secrets.yaml
+      # Adapted from the real content: SSA issuer -> NICo's Keycloak "nico"
+      # realm; KV-v2 addressing (.Data.data.X); scopes: ["profile"] instead
+      # of the real literal SSA scope strings (nvll_operator_admin,
+      # nvll_operator_user_ro, service_role), none of which are valid
+      # Keycloak scopes in our substitute realm (same fix as inventory's
+      # own targets, confirmed necessary again here).
+      content: |
+        nv-serviceauth:
+          enabled: true
+          method: oauthDistributed
+          oauthdistributed:
+            targets:
+              inventory-service:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+              settings-service:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+              compute-provisioning:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]

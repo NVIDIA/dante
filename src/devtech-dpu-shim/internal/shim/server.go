@@ -237,6 +237,9 @@ func (s *Service) nvuePatch(writer http.ResponseWriter, request *http.Request, t
 		return
 	}
 	if err := s.Dataplane.Apply(request.Context(), projection); err != nil {
+		// The DPU agent only logs the HTTP status of a failed apply, so the
+		// real cause has to be in this unit's own journal or it is invisible.
+		s.Logger.Printf("NVUE apply failed: dataplane reconciliation for VRF %q VNI %d: %v", projection.VRF, projection.VNI, err)
 		s.writeJSON(writer, http.StatusInternalServerError, map[string]any{"error": "OVS reconciliation failed", "detail": err.Error()})
 		return
 	}

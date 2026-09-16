@@ -32,6 +32,7 @@ data:
      bgp router-id 10.120.0.1
      address-family ipv4 unicast
       network 192.168.49.202/32
+      network 0.0.0.0/0
      exit-address-family
      address-family l2vpn evpn
       advertise ipv4 unicast
@@ -47,6 +48,12 @@ data:
     ip link set bmcadmin master services
     ip route replace table 10050100 unreachable default metric 4278198272
     ip route replace table 10050100 192.168.49.202/32 dev bmcadmin
+    # A container restart reuses the pod's netns, where the EVPN links from
+    # the previous run still exist and "bridge vlan add ... tunnel_info"
+    # fails with EEXIST under set -e. Start from a clean slate every time.
+    for link in svi50100 vxlan-evpn br-evpn; do
+      ip link show "$link" >/dev/null 2>&1 && ip link del "$link"
+    done
     ip link show br-evpn >/dev/null 2>&1 || ip link add br-evpn type bridge vlan_filtering 1 vlan_default_pvid 0
     ip link set br-evpn address 02:00:00:50:10:01 addrgenmode none
     ip link show vxlan-evpn >/dev/null 2>&1 || ip link add vxlan-evpn type vxlan local 10.120.0.1 dstport 4789 external vnifilter nolearning
@@ -68,6 +75,50 @@ data:
     sysctl -w net.ipv4.conf.default.rp_filter=0
     sysctl -w net.ipv4.conf.svi50100.rp_filter=0
     sysctl -w net.ipv4.conf.services.rp_filter=0
+    # Tenant internet egress for the LaunchLayer tenant site prefix (rendered
+    # in by attach-nico.sh from pkg/dsx/nico TenantSitePrefix). Tenant VRFs
+    # import this VRF's routes, so the kernel default installed here is what
+    # frr.conf's "network 0.0.0.0/0" advertises to them (import-check keeps
+    # it unadvertised while only the high-metric unreachable default exists).
+    # Traffic leaves via the pod's own eth0: tenant sources are masqueraded to
+    # the pod address first (Calico only NATs its own pod pool), then the
+    # node NATs again to the station address. Replies arrive on eth0 in the
+    # default VRF with the tenant destination restored, so an explicit rule
+    # ahead of the l3mdev rule (priority 1000) sends them back into the VRF
+    # table instead of out eth0 again.
+    tenant_site_prefix=DANTE_TENANT_SITE_PREFIX
+    pod_gateway=$(ip -4 route show default dev eth0 | awk '$1=="default"{print $3; exit}')
+    ip route replace table 10050100 default via "$pod_gateway" dev eth0 onlink metric 100
+    ip rule show | grep -q "to $tenant_site_prefix lookup 10050100" || ip rule add to "$tenant_site_prefix" lookup 10050100 priority 900
+    # Tenant traffic to the lab relay at 192.168.49.1 is sourced from this
+    # router's own bmcadmin address, scoped to the relay's listeners: DNS
+    # (53), the NICo API proxy (443) and the registry (5000). Core's
+    # deletion flow boots a released host into the discovery image while it
+    # is still in its tenant VRF (BootingWithDiscoveryImage -> rebooted() ->
+    # SwitchToAdminNetwork), so Scout must reach the API proxy from a tenant
+    # address; the relay has no route back to tenant prefixes and would
+    # answer out its pod default route. None of these carry client identity
+    # by IP, unlike PXE, which NICo matches by remote IP and stays un-NATed.
+    # Keep bridged frames (the DPUs' admin VNIs cross br-evpn here) out of
+    # this pod's IP netfilter hooks: microk8s nodes enable
+    # bridge-nf-call-iptables, and bridged TCP through an nft forward chain
+    # that clamped MSS from the route MTU (no route dst on a bridged skb)
+    # NULL-dereferenced the station kernel twice, ~80s into a host's UEFI
+    # HTTP boot (kernel 6.17.0-1014-nvidia). The NAT rules below are for
+    # routed tenant traffic only and never need bridged frames.
+    sysctl -w net.bridge.bridge-nf-call-iptables=0 || true
+    sysctl -w net.bridge.bridge-nf-call-ip6tables=0 || true
+    nft list table ip nico_egress >/dev/null 2>&1 && nft delete table ip nico_egress
+    nft -f - <<NFT
+    table ip nico_egress {
+      chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        oifname "eth0" ip saddr $tenant_site_prefix counter masquerade
+        oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 udp dport 53 counter masquerade
+        oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 tcp dport { 53, 443, 5000 } counter masquerade
+      }
+    }
+    NFT
     install -m 0644 /configuration/frr.conf /etc/frr/frr.conf
     sed -i 's/^bgpd=no$/bgpd=yes/' /etc/frr/daemons
     install -d -o frr -g frr /var/run/frr
@@ -94,7 +145,10 @@ spec:
     spec:
       containers:
         - name: router
-          image: 127.0.0.1:5000/nico/nico-local-router@sha256:1bc948d98c089e0d99dfc55b3230b1a65fa869c60de4b784cbda7c0f1227ad11
+          image: 127.0.0.1:5000/nico/nico-local-router:nico-local
+          # The tag is mutable (rebuilt by build-router.sh); never run a
+          # stale cached copy.
+          imagePullPolicy: Always
           command: [sh, /configuration/start.sh]
           securityContext:
             privileged: true

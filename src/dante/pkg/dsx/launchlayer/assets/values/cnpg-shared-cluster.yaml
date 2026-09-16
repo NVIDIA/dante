@@ -1,0 +1,106 @@
+# Copied from dsx-sbom/components/cnpg-shared-cluster/values.yaml (real
+# prod's own values for the upstream CloudNativePG `cluster` chart).
+# cluster/postgresql/monitoring sections kept verbatim -- no reason to
+# deviate (image, connection limits, synchronous-replication config all
+# apply the same way regardless of scale). Two deliberate deviations:
+#   - cluster.instances: 3 -> 1 (single-node lab, no HA story regardless of
+#     what the Cluster CR says -- same replica-trimming precedent already
+#     used for envoy-gateway and its EnvoyProxy HPA). Confirmed by
+#     adversarial review this is safe with the existing
+#     postgresql.synchronous config unchanged: dataDurability: preferred
+#     auto-disables the sync requirement when zero standbys exist.
+#   - roles/databases trimmed to ONLY ll_shard_allocation -- real prod's
+#     full list covers ~15 databases across components this lab doesn't
+#     have (temporal, nautobot, carbide, maestro, nke, testwave, rms,
+#     nico-flow, nv-config-manager). Deploying empty roles/databases for
+#     services that don't exist here is scope creep, not fidelity.
+fullnameOverride: dsx-shared-pg-cluster
+
+type: postgresql
+mode: standalone
+
+version:
+  postgresql: "18"
+
+cluster:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+  storage:
+    size: 10Gi
+
+  affinity: null
+
+  enableSuperuserAccess: true
+
+  postgresql:
+    # Real prod's synchronous.number: 1 assumes 3 instances (1 primary + up
+    # to 2 possible sync standbys). With cluster.instances: 1 there are ZERO
+    # possible standbys. Two things confirmed empirically here, correcting
+    # an adversarial review claim that turned out to be wrong ("preferred
+    # mode auto-disables the requirement at runtime" -- it doesn't get that
+    # far):
+    #   1. CNPG's admission webhook rejects number >= instances outright.
+    #   2. The CRD's own OpenAPI schema separately requires number > 0, so
+    #      "0" isn't a valid way to express "no sync replication" either.
+    # The synchronous block can only express an actual multi-instance
+    # topology -- omitting it entirely is the correct way to run without
+    # synchronous replication, not a number value.
+    parameters:
+      synchronous_commit: "remote_apply"
+      max_connections: "1024"
+      lock_timeout: "2min"
+      statement_timeout: "10min"
+      idle_in_transaction_session_timeout: "15min"
+      idle_session_timeout: "60min"
+
+  monitoring:
+    enabled: true
+    podMonitor:
+      enabled: true
+      labels:
+        prometheus: dsx-obs
+    prometheusRule:
+      enabled: false
+    instrumentation:
+      logicalReplication: false
+
+  roles:
+    - name: ll_shard_allocation
+      login: true
+      passwordSecret:
+        name: ll-shard-allocation-db-credentials
+    # Step 6: CSC-tier services, real prod's own per-service DB/role naming.
+    - name: ll_settings
+      login: true
+      passwordSecret:
+        name: ll-settings-db-credentials
+    - name: ll_tenant_mgmt
+      login: true
+      passwordSecret:
+        name: ll-tenant-mgmt-db-credentials
+    - name: ll_vpc
+      login: true
+      passwordSecret:
+        name: ll-vpc-db-credentials
+    - name: ll_compute_api
+      login: true
+      passwordSecret:
+        name: ll-compute-api-db-credentials
+    - name: ll_events
+      login: true
+      passwordSecret:
+        name: ll-events-db-credentials
+
+databases:
+  - name: ll_shard_allocation
+    owner: ll_shard_allocation
+  - name: ll_settings
+    owner: ll_settings
+  - name: ll_tenant_mgmt
+    owner: ll_tenant_mgmt
+  - name: ll_vpc
+    owner: ll_vpc
+  - name: ll_compute_api
+    owner: ll_compute_api
+  - name: ll_events
+    owner: ll_events

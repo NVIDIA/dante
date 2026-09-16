@@ -1,0 +1,114 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-secrets-reader
+{{- if .Values.registryCredentialsEnabled }}
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: ngc-dsx-registry-creds
+spec:
+  type: kv-v2
+  # Name of the CRD to authenticate to Vault
+  vaultAuthRef: vault-secrets-operator-system/vault-dgxc-dsx-auth
+  # mount path
+  mount: kv/ngc
+  # path of the secret
+  path: dsx/api-key/39027718-3065-406d-90d5-2052fb003d5f
+  destination:
+    name: ngc-dsx-registry-creds
+    create: true
+    type: "kubernetes.io/dockerconfigjson"
+    transformation:
+      excludeRaw: true
+      excludes:
+        - .*
+      templates:
+        ".dockerconfigjson":
+          text: |
+            {{`{{- $username := "$oauthtoken" -}}
+            {{- $password := get .Secrets "key" -}}
+            {{- $auth := printf "%s:%s" $username $password | b64enc -}}
+            {{- dict "auths" (dict "nvcr.io" (dict "username" $username "password" $password "auth" $auth)) | mustToJson -}}`}}
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: ngc-ncp-registry-creds
+spec:
+  type: kv-v2
+  # Name of the CRD to authenticate to Vault
+  vaultAuthRef: vault-secrets-operator-system/vault-dgxc-dsx-auth
+  # mount path
+  mount: kv/ngc
+  # path of the secret
+  path: dsx/api-key/vmaas-a33f495d-ee77-4e90-a7cb-2145552340af
+  destination:
+    name: ngc-ncp-registry-creds
+    create: true
+    type: "kubernetes.io/dockerconfigjson"
+    transformation:
+      excludeRaw: true
+      excludes:
+        - .*
+      templates:
+        ".dockerconfigjson":
+          # Template for the dockerconfigjson secret
+          # {
+          #   "auths": {
+          #     "nvcr.io": {
+          #       "username": "$oauthtoken",
+          #       "password": "<NGC_API_KEY>",
+          #       "auth": "<$oauthtoken:NGC_API_KEY | base64>"
+          #     }
+          #   }
+          # }
+          text: |
+            {{`{{- $username := "$oauthtoken" -}}
+            {{- $password := get .Secrets "key" -}}
+            {{- $auth := printf "%s:%s" $username $password | b64enc -}}
+            {{- dict "auths" (dict "nvcr.io" (dict "username" $username "password" $password "auth" $auth)) | mustToJson -}}`}}
+{{- end }}
+{{- if not (has .Values.clusterType (list "csc" "cpc")) }}
+  {{- fail "clusterType must be csc or cpc" }}
+{{- end }}
+{{- if and (eq .Values.clusterType "cpc") (not .Values.clusterId) }}
+  {{- fail "clusterId is required for cpc clusters" }}
+{{- end }}
+{{- $path := $.Values.vaultPathPrefix }}
+{{- if eq .Values.clusterType "cpc" }}
+  {{- $path = printf "%s/%s-%v" $.Values.vaultPathPrefix $.Values.clusterType $.Values.clusterId }}
+{{- else }}
+  {{- $path = printf "%s/%s" $.Values.vaultPathPrefix $.Values.clusterType }}
+{{- end }}
+{{/*
+Render VaultStaticSecrets for the fixed Event Bus NKey set plus any optional
+per-cluster extraNkeys. extraNkeys is used for feature/account-specific leaf
+secrets such as LaunchLayer (for example nats-leaf-launchlayer-cpc-1 on CSC or
+nats-leaf-launchlayer-csc on CPC). This chart only syncs those existing Vault
+paths into Kubernetes Secrets; it does not generate the NKey material.
+*/}}
+{{- $baseNkeys := (index .Values.nkeys .Values.clusterType) | default list }}
+{{- $extraNkeysByCluster := .Values.extraNkeys | default dict }}
+{{- $extraNkeys := (index $extraNkeysByCluster .Values.clusterType) | default list }}
+{{- range concat $baseNkeys $extraNkeys }}
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: {{ . }}
+spec:
+  type: kv-v2
+  # Name of the CRD to authenticate to Vault
+  vaultAuthRef: vault-secrets-operator-system/vault-dgxc-dsx-auth
+  # mount path
+  mount: kv/components
+  # path of the secret
+  # Versioning in case we need to regenerate the keys
+  path: {{ $path }}/{{ . }}
+  destination:
+    name: {{ . }}
+    create: true
+    type: "Opaque"
+{{- end }}

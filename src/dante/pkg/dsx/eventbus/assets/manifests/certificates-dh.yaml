@@ -1,0 +1,44 @@
+# DH mirrors CSC's certificates.yaml but with only [bms] in mtlsCertificates
+# (matching ytl-dev1-dh1's resourcesCustomValues.mtlsCertificates), no phaidra.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: nats-mtls-server-tls
+  namespace: event-bus-dh
+spec:
+  secretName: nats-mtls-server-tls
+  issuerRef:
+    name: event-bus-certificate-issuer
+    kind: Issuer
+  commonName: event-bus-dh.local
+  dnsNames:
+    - event-bus-dh.local
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: event-bus-mtls-certificate-generic-client
+  namespace: event-bus-dh
+spec:
+  secretName: event-bus-mtls-certificate-generic-client
+  issuerRef:
+    name: event-bus-certificate-issuer
+    kind: Issuer
+  commonName: event-bus-dh.local
+  dnsNames:
+    - event-bus-dh.local
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: event-bus-mtls-certificate-bms
+  namespace: event-bus-dh
+spec:
+  secretName: event-bus-mtls-certificate-bms
+  duration: 8640h
+  issuerRef:
+    name: event-bus-certificate-issuer
+    kind: Issuer
+  commonName: "client-bms-event-bus-dh.local"
+  dnsNames:
+    - "client-bms-event-bus-dh.local"

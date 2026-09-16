@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  # Real prod runs one "launchlayer" namespace per cluster -- CSC and DH are
+  # always separate clusters there, so the name alone never needs to
+  # disambiguate. Our single-cluster collapse needs both tiers
+  # distinguishable, so this is named launchlayer-dh (matching the
+  # event-bus-csc/event-bus-dh precedent), not the real bare "launchlayer".
+  name: launchlayer-dh

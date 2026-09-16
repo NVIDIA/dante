@@ -103,6 +103,9 @@ type RearmHostsRequest struct {
 	BMCImage         string
 	DPUAgentImage    string
 	DHCPServerImage  string
+	// SudoPassword lets configure-admin-fabric.sh perform host-side root
+	// operations on targets without passwordless sudo.
+	SudoPassword string
 }
 
 // DPUAgentObservation is one non-blocking observation of a DPU guest.

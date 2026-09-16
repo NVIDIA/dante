@@ -1,0 +1,113 @@
+{
+  "cluster": {
+    "affinity": null,
+    "enableSuperuserAccess": true,
+    "imageName": "ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie",
+    "instances": 1,
+    "monitoring": {
+      "enabled": false,
+      "instrumentation": {
+        "logicalReplication": false
+      },
+      "podMonitor": {
+        "enabled": false,
+        "labels": {
+          "prometheus": "dsx-obs"
+        }
+      },
+      "prometheusRule": {
+        "enabled": false
+      }
+    },
+    "postgresql": {
+      "parameters": {
+        "idle_in_transaction_session_timeout": "15min",
+        "idle_session_timeout": "60min",
+        "lock_timeout": "2min",
+        "max_connections": "1024",
+        "statement_timeout": "10min",
+        "synchronous_commit": "remote_apply"
+      }
+    },
+    "roles": [
+      {
+        "login": true,
+        "name": "ll_shard_allocation",
+        "passwordSecret": {
+          "name": "ll-shard-allocation-db-credentials"
+        }
+      },
+      {
+        "login": true,
+        "name": "ll_settings",
+        "passwordSecret": {
+          "name": "ll-settings-db-credentials"
+        }
+      },
+      {
+        "login": true,
+        "name": "ll_tenant_mgmt",
+        "passwordSecret": {
+          "name": "ll-tenant-mgmt-db-credentials"
+        }
+      },
+      {
+        "login": true,
+        "name": "ll_vpc",
+        "passwordSecret": {
+          "name": "ll-vpc-db-credentials"
+        }
+      },
+      {
+        "login": true,
+        "name": "ll_compute_api",
+        "passwordSecret": {
+          "name": "ll-compute-api-db-credentials"
+        }
+      },
+      {
+        "login": true,
+        "name": "ll_events",
+        "passwordSecret": {
+          "name": "ll-events-db-credentials"
+        }
+      }
+    ],
+    "storage": {
+      "size": "10Gi",
+      "storageClass": "local-path"
+    }
+  },
+  "databases": [
+    {
+      "name": "ll_shard_allocation",
+      "owner": "ll_shard_allocation"
+    },
+    {
+      "name": "ll_settings",
+      "owner": "ll_settings"
+    },
+    {
+      "name": "ll_tenant_mgmt",
+      "owner": "ll_tenant_mgmt"
+    },
+    {
+      "name": "ll_vpc",
+      "owner": "ll_vpc"
+    },
+    {
+      "name": "ll_compute_api",
+      "owner": "ll_compute_api"
+    },
+    {
+      "name": "ll_events",
+      "owner": "ll_events"
+    }
+  ],
+  "fullnameOverride": "dsx-shared-pg-cluster",
+  "mode": "standalone",
+  "type": "postgresql",
+  "version": {
+    "postgresql": "18"
+  }
+}

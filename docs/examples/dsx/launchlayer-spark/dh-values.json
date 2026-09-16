@@ -1,0 +1,587 @@
+{
+  "baremetalInstanceController": {
+    "additionalVolumeMounts": [
+      {
+        "mountPath": "/opt/launchlayer",
+        "name": "tenant-kubeconfig",
+        "readOnly": true
+      }
+    ],
+    "additionalVolumes": [
+      {
+        "name": "tenant-kubeconfig",
+        "secret": {
+          "optional": true,
+          "secretName": "tenant-admin-kubeconfig"
+        }
+      }
+    ],
+    "enabled": true,
+    "image": {
+      "pullPolicy": "IfNotPresent",
+      "repository": "mono-baremetal-instance-controller",
+      "tag": "rc1-local"
+    },
+    "serviceConfig": {
+      "cluster-node": {
+        "work_cluster_config_path": "/opt/launchlayer/admin.conf"
+      },
+      "inventory": {
+        "backend": "inventory-http",
+        "inventory_url": "http://inventory:8080"
+      },
+      "publisher": {
+        "server_url": "http://compute-provisioning:8080"
+      },
+      "settings": {
+        "server_url": "http://settings.launchlayer-csc.svc.cluster.local:8080"
+      }
+    },
+    "vault": {
+      "agentInitFirst": true,
+      "annotations": {
+        "vault.hashicorp.com/tls-skip-verify": "true"
+      },
+      "enabled": true,
+      "secrets": {
+        "config-secrets.yaml": "kv/components/nico/inventory-serviceauth",
+        "inventoryCreds": "kv/components/nico/inventory-serviceauth",
+        "sharedSsa": "kv/components/nico/inventory-serviceauth"
+      },
+      "template": {
+        "content": "nv-serviceauth:\n  enabled: true\n  method: oauthDistributed\n  oauthdistributed:\n    targets:\n      inventory-service:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n      settings-service:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n      compute-provisioning:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n",
+        "filename": "config-secrets.yaml"
+      }
+    },
+    "podAnnotations": {
+      "k8s.v1.cni.cncf.io/networks": "[{\"name\":\"vm-bmc-admin\",\"namespace\":\"nico-system\",\"interface\":\"bmcadmin\",\"ips\":[\"192.168.49.203/24\"]}]"
+    },
+    "initContainers": [
+      {
+        "name": "tenant-route",
+        "image": "127.0.0.1:5000/nico/nico-local-router@sha256:1bc948d98c089e0d99dfc55b3230b1a65fa869c60de4b784cbda7c0f1227ad11",
+        "imagePullPolicy": "IfNotPresent",
+        "command": [
+          "sh",
+          "-ec",
+          "ip route replace 7.243.100.0/25 via 192.168.49.254 dev bmcadmin src 192.168.49.203 mtu 1450"
+        ],
+        "securityContext": {
+          "capabilities": {
+            "add": [
+              "NET_ADMIN"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "baremetalnodeController": {
+    "enabled": false
+  },
+  "computeApi": {
+    "enabled": false
+  },
+  "computeProvisioning": {
+    "crds": {
+      "files": [
+        "files/crds/launchlayer.nvidia.com_baremetalinstances.yaml",
+        "files/crds/launchlayer.nvidia.com_virtualinstances.yaml"
+      ],
+      "install": true
+    },
+    "enabled": true,
+    "image": {
+      "pullPolicy": "IfNotPresent",
+      "repository": "mono-compute-provisioning",
+      "tag": "rc1-local"
+    },
+    "serviceConfig": {
+      "inventory": {
+        "backend": "nico",
+        "nico": {
+          "apiName": "nico",
+          "org": "ncx",
+          "serverUrl": "http://nico-rest-api.nico-rest.svc.cluster.local:8388",
+          "siteId": "53aaef97-dd2e-4bc9-96ba-c6d848153543"
+        }
+      },
+      "service": {
+        "cors": {
+          "allowed-origins": []
+        },
+        "events": {
+          "enabled": true,
+          "jetstream": {
+            "connection": {
+              "host": "nats.event-bus-csc.svc.cluster.local",
+              "port": 4222
+            },
+            "consumers": {
+              "command": {
+                "ack-wait": "30s",
+                "consumer": "compute-provisioning-datahall-1",
+                "max-deliver": 5,
+                "max-pending": 10,
+                "stream-name": "COMPUTE_API_INSTANCE_COMMANDS",
+                "subject": "com.nvidia.launchlayer.compute.instance.command.>"
+              }
+            },
+            "domain": "CSC",
+            "publishers": {
+              "provisioning": {
+                "stream-name": "COMPUTE_LEDGER_INSTANCE_EVENTS",
+                "subject-prefix": "com.nvidia.launchlayer.compute.instance.event"
+              }
+            }
+          }
+        },
+        "rbac": {
+          "enabled": false
+        }
+      },
+      "vm": {
+        "enabled": false,
+        "kubeconfig-path": ""
+      }
+    },
+    "vault": {
+      "agentInitFirst": true,
+      "annotations": {
+        "vault.hashicorp.com/tls-skip-verify": "true"
+      },
+      "enabled": true,
+      "secrets": {
+        "config-secrets.yaml": "kv/components/nico/inventory-serviceauth",
+        "natsCreds": "kv/components/event-bus/launchlayer-nats-serviceauth",
+        "sharedSsa": "kv/components/nico/inventory-serviceauth"
+      },
+      "template": {
+        "content": "nv-serviceauth:\n  enabled: true\n  method: oauthDistributed\n  oauthdistributed:\n    targets:\n      # Real eager dial (confirmed from Go source, cmd/main.go:140\n      # -- events.NewClient(...) is called synchronously before the\n      # server starts, and a failed Connect is fatal when\n      # service.events.enabled: true, which we set below). Wrong\n      # realm/scope here crash-loops the pod immediately, same as\n      # shardAllocation's nats target in Step 3.\n      nats:\n        issuerurl: \"http://10.152.183.187:8082/realms/event-bus\"\n        {{ with secret \"kv/components/event-bus/launchlayer-nats-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"mqtt\"]\n      nico:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n      inventory:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n",
+        "filename": "config-secrets.yaml"
+      }
+    }
+  },
+  "events": {
+    "enabled": false
+  },
+  "eventsMonitor": {
+    "enabled": false
+  },
+  "global": {
+    "imagePullSecrets": [],
+    "registry": {
+      "server": "localhost:5000"
+    },
+    "vault": {
+      "authPath": "auth/kubernetes",
+      "config": {
+        "address": "https://vault.vault.svc.cluster.local:8200"
+      },
+      "role": "launch-layer-vault-agent"
+    }
+  },
+  "inventory": {
+    "enabled": true,
+    "envoy": {
+      "enabled": false
+    },
+    "image": {
+      "pullPolicy": "IfNotPresent",
+      "repository": "mono-inventory",
+      "tag": "rc1-local"
+    },
+    "rbac": {
+      "role": {
+        "namespace": "launchlayer-dh"
+      }
+    },
+    "serviceConfig": {
+      "service": {
+        "clients": {
+          "controlPlane": {
+            "namespace": "launchlayer-dh"
+          },
+          "nico": {
+            "api_name": "nico",
+            "org": "ncx",
+            "server_url": "http://nico-rest-api.nico-rest.svc.cluster.local:8388",
+            "site_id": "53aaef97-dd2e-4bc9-96ba-c6d848153543",
+            "vpc_id": ""
+          },
+          "settings": {
+            "server_url": "http://settings.launchlayer-csc.svc.cluster.local:8080"
+          }
+        }
+      }
+    },
+    "vault": {
+      "agentInitFirst": true,
+      "annotations": {
+        "vault.hashicorp.com/tls-skip-verify": "true"
+      },
+      "enabled": true,
+      "secrets": {
+        "config-secrets.yaml": "kv/components/nico/inventory-serviceauth",
+        "nicoCreds": "kv/components/nico/inventory-serviceauth"
+      },
+      "template": {
+        "content": "nv-serviceauth:\n  enabled: true\n  method: oauthDistributed\n  oauthdistributed:\n    targets:\n      nico:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        # scopes is a required field (config validation rejects a\n        # missing key outright, confirmed empirically), but the real\n        # literal scope strings (\"carbide\") aren't recognized by our\n        # Keycloak realm. \"profile\" is one of ncx-service's own\n        # actual default granted scopes (confirmed via live token\n        # inspection earlier this session), so it satisfies both the\n        # required-field check and a real, valid Keycloak scope\n        # request.\n        scopes: [\"profile\"]\n      # The binary's own compiled-in config schema expects this\n      # target to exist regardless of our config (visible in its\n      # own --help flag defaults: \"targets.settings-service\" with\n      # default \"map[]\") -- omitting it entirely (as tried first)\n      # fails validation with a generic \"missing required fields\"\n      # at startup, even though nothing in this lab actually calls\n      # the settings backend. Kept structurally complete with the\n      # same credential/scope substitution as nico, functionally\n      # inert.\n      settings-service:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n",
+        "filename": "config-secrets.yaml"
+      }
+    }
+  },
+  "inventorySyncController": {
+    "enabled": false
+  },
+  "mcp": {
+    "enabled": false
+  },
+  "settings": {
+    "enabled": false
+  },
+  "sg": {
+    "enabled": false
+  },
+  "sgShard": {
+    "enabled": false
+  },
+  "shardAllocation": {
+    "additionalVolumeMounts": [
+      {
+        "mountPath": "/opt/launchlayer",
+        "name": "tenant-kubeconfig",
+        "readOnly": true
+      }
+    ],
+    "additionalVolumes": [
+      {
+        "name": "tenant-kubeconfig",
+        "secret": {
+          "optional": true,
+          "secretName": "tenant-admin-kubeconfig"
+        }
+      }
+    ],
+    "container": {
+      "args": [
+        "--config",
+        "/etc/config/config.yaml"
+      ],
+      "command": [
+        "/app/allocator"
+      ]
+    },
+    "dbMigrate": {
+      "enabled": true
+    },
+    "enabled": true,
+    "image": {
+      "pullPolicy": "IfNotPresent",
+      "repository": "mono-shard-allocation",
+      "tag": "rc1-local"
+    },
+    "postgres": {
+      "existingSecret": "shard-allocation-db-credentials"
+    },
+    "serviceConfig": {
+      "allocation": {
+        "instance-types": {
+          "spark-arm": {
+            "compute-form": "baremetal-host",
+            "full-host": true,
+            "host-os-profile": "rocky:10.2",
+            "kind": "nico",
+            "node-types": [
+              "KVM-Virtual-Machine"
+            ]
+          }
+        },
+        "vpc-prefixes": {
+          "service-url": "http://vpc-shard:8080"
+        }
+      },
+      "compute-provisioning": {
+        "baremetal-ssh-credentials-secret": "compute-provisioning-ssh",
+        "server_url": "http://compute-provisioning:8080"
+      },
+      "database": {
+        "postgres": {
+          "database": "ll_shard_allocation",
+          "host": "dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local",
+          "port": 5432,
+          "sslmode": "disable"
+        },
+        "provider": "postgres"
+      },
+      "event-transport": {
+        "nats": {
+          "capacity-request-subject": "com.nvidia.launchlayer.compute.capacity.request",
+          "connection": {
+            "host": "nats.event-bus-csc.svc.cluster.local",
+            "jetstream": {
+              "consumer-name": "shard-allocation-sp15-dh1",
+              "domain": "CSC",
+              "max-deliver": 3
+            },
+            "port": 4222
+          },
+          "instance-event-subject": "com.nvidia.launchlayer.compute.instance.event.>"
+        },
+        "transport": "nats"
+      },
+      "nodepool": {
+        "inventory": {
+          "enabled": true,
+          "inventory-url": "http://inventory:8080"
+        },
+        "kubevirt": {
+          "enabled": false,
+          "kubeconfig-path": "",
+          "mode": "kubeconfig-path"
+        },
+        "nico": {
+          "api-name": "nico",
+          "enabled": true,
+          "org": "ncx",
+          "server-url": "http://nico-rest-api.nico-rest.svc.cluster.local:8388",
+          "site-id": "53aaef97-dd2e-4bc9-96ba-c6d848153543"
+        }
+      },
+      "service": {
+        "shard": "sp15-dh1"
+      }
+    },
+    "vault": {
+      "agentInitFirst": true,
+      "annotations": {
+        "vault.hashicorp.com/tls-skip-verify": "true"
+      },
+      "enabled": true,
+      "secrets": {
+        "config-secrets.yaml": "kv/components/nico/inventory-serviceauth",
+        "inventoryCreds": "kv/components/nico/inventory-serviceauth",
+        "natsCreds": "kv/components/event-bus/launchlayer-nats-serviceauth",
+        "sharedSsa": "kv/components/nico/inventory-serviceauth"
+      },
+      "template": {
+        "content": "nv-serviceauth:\n  enabled: true\n  method: oauthDistributed\n  oauthdistributed:\n    targets:\n      # CRITICAL DIFFERENCE from every other target in this file\n      # (and from every target in inventory.yaml/\n      # baremetal-instance-controller.yaml): shardAllocation dials\n      # NATS eagerly at process startup and crashes immediately on\n      # a failed connection (confirmed from the real Go source,\n      # internal/allocator/service.go) -- unlike the lazy HTTP\n      # clients every other target constructs. NATS's own\n      # auth-callout validates tokens against the \"event-bus\"\n      # Keycloak realm specifically (values/nats-event-bus-csc.yaml),\n      # a DIFFERENT realm from \"nico\" -- reusing the nico-realm\n      # credential here would fail auth-callout's issuer check and\n      # crash-loop the pod. Uses the \"launchlayer\" client instead\n      # (event-bus realm, already granted wildcard pub/sub via its\n      # launchlayer-lab permission entry).\n      nats:\n        issuerurl: \"http://10.152.183.187:8082/realms/event-bus\"\n        {{ with secret \"kv/components/event-bus/launchlayer-nats-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"mqtt\"]\n      nico:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n      vpc-shard:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n      compute-provisioning:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n      inventory-service:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n",
+        "filename": "config-secrets.yaml"
+      }
+    }
+  },
+  "shardAllocationPool": {
+    "additionalVolumeMounts": [
+      {
+        "mountPath": "/opt/launchlayer",
+        "name": "tenant-kubeconfig",
+        "readOnly": true
+      }
+    ],
+    "additionalVolumes": [
+      {
+        "name": "tenant-kubeconfig",
+        "secret": {
+          "optional": true,
+          "secretName": "tenant-admin-kubeconfig"
+        }
+      }
+    ],
+    "container": {
+      "args": [
+        "--config",
+        "/etc/config/config.yaml"
+      ],
+      "command": [
+        "/app/nodepool"
+      ]
+    },
+    "enabled": true,
+    "envPrefix": "SHARD_ALLOCATION",
+    "image": {
+      "pullPolicy": "IfNotPresent",
+      "repository": "mono-shard-allocation",
+      "tag": "rc1-local"
+    },
+    "postgres": {
+      "existingSecret": "shard-allocation-db-credentials"
+    },
+    "serviceConfig": {
+      "allocation": {
+        "instance-types": {
+          "spark-arm": {
+            "compute-form": "baremetal-host",
+            "full-host": true,
+            "host-os-profile": "rocky:10.2",
+            "kind": "nico",
+            "node-types": [
+              "KVM-Virtual-Machine"
+            ]
+          }
+        },
+        "vpc-prefixes": {
+          "service-url": "http://vpc-shard:8080"
+        }
+      },
+      "compute-provisioning": {
+        "baremetal-ssh-credentials-secret": "compute-provisioning-ssh",
+        "server_url": "http://compute-provisioning:8080"
+      },
+      "database": {
+        "postgres": {
+          "database": "ll_shard_allocation",
+          "host": "dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local",
+          "port": 5432,
+          "sslmode": "disable"
+        },
+        "provider": "postgres"
+      },
+      "event-transport": {
+        "nats": {
+          "capacity-request-subject": "com.nvidia.launchlayer.compute.capacity.request",
+          "connection": {
+            "host": "nats.event-bus-csc.svc.cluster.local",
+            "jetstream": {
+              "consumer-name": "shard-allocation-pool-sp15-dh1",
+              "domain": "CSC",
+              "max-deliver": 3
+            },
+            "port": 4222
+          },
+          "instance-event-subject": "com.nvidia.launchlayer.compute.instance.event.>"
+        },
+        "transport": "nats"
+      },
+      "nodepool": {
+        "inventory": {
+          "enabled": true,
+          "inventory-url": "http://inventory:8080"
+        },
+        "kubevirt": {
+          "enabled": false,
+          "kubeconfig-path": "",
+          "mode": "kubeconfig-path"
+        },
+        "nico": {
+          "api-name": "nico",
+          "enabled": true,
+          "org": "ncx",
+          "server-url": "http://nico-rest-api.nico-rest.svc.cluster.local:8388",
+          "site-id": "53aaef97-dd2e-4bc9-96ba-c6d848153543"
+        }
+      },
+      "service": {
+        "shard": "sp15-dh1"
+      }
+    },
+    "vault": {
+      "agentInitFirst": true,
+      "annotations": {
+        "vault.hashicorp.com/tls-skip-verify": "true"
+      },
+      "enabled": true,
+      "secrets": {
+        "config-secrets.yaml": "kv/components/nico/inventory-serviceauth",
+        "inventoryCreds": "kv/components/nico/inventory-serviceauth",
+        "natsCreds": "kv/components/event-bus/launchlayer-nats-serviceauth",
+        "sharedSsa": "kv/components/nico/inventory-serviceauth"
+      },
+      "template": {
+        "content": "nv-serviceauth:\n  enabled: true\n  method: oauthDistributed\n  oauthdistributed:\n    targets:\n      # Dead config: the real `nodepool` binary (confirmed from Go\n      # source, internal/nodepool/service.go) has no NATS/event-\n      # transport client at all, so this target is never validated\n      # or dialed. Kept for fidelity with real prod's own value,\n      # same event-bus-realm credential/scope as every other NATS\n      # target in this release regardless.\n      nats:\n        issuerurl: \"http://10.152.183.187:8082/realms/event-bus\"\n        {{ with secret \"kv/components/event-bus/launchlayer-nats-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"mqtt\"]\n      nico:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n      vpc-shard:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n      compute-provisioning:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n      inventory-service:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n",
+        "filename": "config-secrets.yaml"
+      }
+    }
+  },
+  "tenantMgmt": {
+    "enabled": false
+  },
+  "virtualInstanceController": {
+    "enabled": false
+  },
+  "vmImageController": {
+    "enabled": false
+  },
+  "vmImages": {
+    "enabled": false
+  },
+  "vpc": {
+    "enabled": false
+  },
+  "vpcShard": {
+    "additionalVolumeMounts": [
+      {
+        "mountPath": "/opt/launchlayer",
+        "name": "tenant-kubeconfig",
+        "readOnly": true
+      }
+    ],
+    "additionalVolumes": [
+      {
+        "name": "tenant-kubeconfig",
+        "secret": {
+          "optional": true,
+          "secretName": "tenant-admin-kubeconfig"
+        }
+      }
+    ],
+    "enabled": true,
+    "envoy": {
+      "enabled": false
+    },
+    "image": {
+      "pullPolicy": "IfNotPresent",
+      "repository": "mono-vpc-shard",
+      "tag": "rc1-local"
+    },
+    "serviceConfig": {
+      "service": {
+        "clients": {
+          "backend": "nico",
+          "nico": {
+            "api-name": "nico",
+            "org": "ncx",
+            "server-url": "http://nico-rest-api.nico-rest.svc.cluster.local:8388",
+            "site-id": "53aaef97-dd2e-4bc9-96ba-c6d848153543",
+            "site-prefix": "7.243.100.0/25",
+            "subnet-prefix-length": 29
+          },
+          "udn": {
+            "host-subnet": 29,
+            "mode": "in-cluster",
+            "site-prefixes": [
+              "10.124.0.0/16"
+            ],
+            "subnet-prefix-length": 24
+          }
+        },
+        "events": {
+          "nats": {
+            "host": "nats.event-bus-csc.svc.cluster.local",
+            "jetstream": {
+              "consumer-name": "vpc-shard-sp15-dh1",
+              "domain": "CSC"
+            },
+            "port": 4222
+          },
+          "transport": "nats"
+        }
+      }
+    },
+    "vault": {
+      "agentInitFirst": true,
+      "annotations": {
+        "vault.hashicorp.com/tls-skip-verify": "true"
+      },
+      "enabled": true,
+      "secrets": {
+        "config-secrets.yaml": "kv/components/nico/inventory-serviceauth",
+        "natsCreds": "kv/components/event-bus/launchlayer-nats-serviceauth",
+        "sharedSsa": "kv/components/nico/inventory-serviceauth"
+      },
+      "template": {
+        "content": "nv-serviceauth:\n  enabled: true\n  method: oauthDistributed\n  oauthdistributed:\n    targets:\n      # Real eager dial (confirmed from Go source,\n      # internal/pubsub/jetstream.go's Connect() runs synchronously\n      # inside pubsub.New, called directly from NewShard -- a\n      # failure aborts server construction). Real prod's own value\n      # here is scopes: [\"nats\"], which isn't a valid scope against\n      # this lab's Keycloak realm -- same event-bus-realm/\n      # launchlayer-client/mqtt-scope substitution proven in Step 3.\n      nats:\n        issuerurl: \"http://10.152.183.187:8082/realms/event-bus\"\n        {{ with secret \"kv/components/event-bus/launchlayer-nats-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"mqtt\"]\n      nico:\n        issuerurl: \"http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico\"\n        {{ with secret \"kv/components/nico/inventory-serviceauth\" }}\n        clientid: \"{{ .Data.data.client_id }}\"\n        clientsecret: \"{{ .Data.data.client_secret }}\"\n        {{ end }}\n        scopes: [\"profile\"]\n",
+        "filename": "config-secrets.yaml"
+      }
+    }
+  }
+}

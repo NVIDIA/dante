@@ -1,0 +1,300 @@
+# Overrides for the `shardAllocation` service, layered as a fourth -f file
+# on the SAME `inventory` helmfile release. Structure mirrors real
+# ytl-dev1-dh1's `shardAllocation:` block
+# (reference/ytl-dev1-dh1-launchLayer-MERGED.yaml, lines 565-694) as closely
+# as possible.
+shardAllocation:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-shard-allocation
+    # Our chart is pinned to v1.1.34 (the real v1.1.0-rc.1 chart isn't
+    # published to this NGC org), and that chart version's *default* image
+    # tag (v1.1.34) turned out to be a broken/incomplete push for this
+    # specific service -- confirmed via `docker export`, it's missing
+    # /app/migrate and /app/migrations entirely. v1.1.33 has them intact
+    # and is a real, published tag in this org (confirmed pullable via
+    # `docker manifest inspect` and a full `docker export`, which also
+    # confirmed /app/allocator and /app/nodepool are present) -- used here
+    # instead of a hand-built lab-patched image so this lab doesn't depend
+    # on an image that only ever existed on one prior build host.
+    tag: v1.1.33
+    # DROPPED (not deleted -- keep this for a future rebuild if MAT-driven
+    # allocation turns out to need it): an earlier lab-patched image
+    # (tag: v1.1.0-rc.1-lab-patched-v3, no longer published/pullable) added
+    # a config-driven relaxation to internal/allocator/storage.go's
+    # selectHostExclusiveNodes SQL query -- the `total_cpu_cores > 0 OR
+    # total_memory_gbytes > 0 OR total_gpus > 0` guard, meant to reject
+    # placeholder/empty nodes, was gated behind a new
+    # allocation.allow-zero-resource-nodes config option (default false,
+    # so real prod's own behavior is unchanged when unset) instead of
+    # being hardcoded away. This was a real, explicit direction at the
+    # time: Machine-A-Tron's simulated machines deliberately don't report
+    # hardware specs (confirmed live against inventory's own
+    # /v1/machines: cpu_cores/memory_gbytes/gpus all 0 for every real
+    # registered node in this lab's fleet), so that guard rejected every
+    # real node instead of just placeholders. v1.1.33 (used above) is the
+    # real, unmodified allocator -- it will reject those same zero-
+    # resource nodes again. If MAT-driven host allocation turns out to
+    # need this, rebuild by cross-compiling the patched `allocator` binary
+    # (GOOS=linux GOARCH=arm64, same ldflags as the real Dockerfile) and
+    # layering it onto this same v1.1.33 image (COPY allocator
+    # /app/allocator, nothing else changed -- same /app/migrate,
+    # /app/migrations, /app/nodepool as the real tag). /app/nodepool
+    # (shardAllocationPool) was UNCHANGED in that build, still the real
+    # binary -- the patch only touched the allocator's reservation query.
+  # v1.1.0-rc.1 also renamed the binary from /app/shard-allocation (what our
+  # chart's own bundled default -- helm show values dsx-ngc-ll/mono-launch-layer
+  # v1.1.34 -- still hardcodes, paired with the old naming) to /app/allocator.
+  # The current dsx monorepo chart source has already moved to this same
+  # command for shardAllocation (services/deploy/launch-layer/values.yaml),
+  # confirming this isn't a lab-only substitution, just us catching up to
+  # real prod's own already-renamed entrypoint for this tag.
+  container:
+    command: ["/app/allocator"]
+    args: ["--config", "/etc/config/config.yaml"]
+  # Real DH's own value, kept unmodified -- confirmed non-blocking (no
+  # eager dial) by adversarial review reading the real Go source for the
+  # vpc-prefixes/compute-provisioning HTTP clients below; same conclusion
+  # applies here (optional Secret, no items: key, mounts empty).
+  additionalVolumes:
+    - name: tenant-kubeconfig
+      secret:
+        secretName: tenant-admin-kubeconfig
+        optional: true
+  additionalVolumeMounts:
+    - name: tenant-kubeconfig
+      mountPath: /opt/launchlayer
+      readOnly: true
+  # Created during the Postgres prerequisite pass
+  # (manifests/cnpg-shared-db-credentials.yaml), confirmed working via a
+  # real psql connection. Real DH's own value, unmodified.
+  postgres:
+    existingSecret: shard-allocation-db-credentials
+  vault:
+    enabled: true
+    agentInitFirst: true
+    annotations:
+      vault.hashicorp.com/tls-skip-verify: "true"
+    secrets:
+      # Real prod: two different real dynamic-creds Vault paths. We have
+      # neither -- reuse the same static KV-v2 secret every other
+      # non-NATS target in this lab uses (nico Keycloak realm).
+      sharedSsa: kv/components/nico/inventory-serviceauth
+      inventoryCreds: kv/components/nico/inventory-serviceauth
+      # NATS gets its OWN credential -- see values/shard-allocation.yaml's
+      # `nats` target below for why (different Keycloak realm entirely,
+      # not just a naming convenience). Seeded by
+      # scripts/15-seed-shard-allocation-nats-serviceauth.sh.
+      natsCreds: kv/components/event-bus/launchlayer-nats-serviceauth
+      # Paired with the custom template name below so it isn't silently
+      # dropped (this injector version's orphaned-template quirk).
+      config-secrets.yaml: kv/components/nico/inventory-serviceauth
+    template:
+      filename: config-secrets.yaml
+      content: |
+        nv-serviceauth:
+          enabled: true
+          method: oauthDistributed
+          oauthdistributed:
+            targets:
+              # CRITICAL DIFFERENCE from every other target in this file
+              # (and from every target in inventory.yaml/
+              # baremetal-instance-controller.yaml): shardAllocation dials
+              # NATS eagerly at process startup and crashes immediately on
+              # a failed connection (confirmed from the real Go source,
+              # internal/allocator/service.go) -- unlike the lazy HTTP
+              # clients every other target constructs. NATS's own
+              # auth-callout validates tokens against the "event-bus"
+              # Keycloak realm specifically (values/nats-event-bus-csc.yaml),
+              # a DIFFERENT realm from "nico" -- reusing the nico-realm
+              # credential here would fail auth-callout's issuer check and
+              # crash-loop the pod. Uses the "launchlayer" client instead
+              # (event-bus realm, already granted wildcard pub/sub via its
+              # launchlayer-lab permission entry).
+              nats:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
+                {{ with secret "kv/components/event-bus/launchlayer-nats-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["mqtt"]
+              nico:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+              vpc-shard:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+              compute-provisioning:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+              inventory-service:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+  serviceConfig:
+    service:
+      shard: station2-dev1-dh1
+    database:
+      provider: postgres
+      postgres:
+        # Matches our real deployed CNPG cluster's hostname exactly
+        # (fullnameOverride: dsx-shared-pg-cluster was chosen for this) --
+        # no substitution needed.
+        host: dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local
+        port: 5432
+        database: ll_shard_allocation
+        sslmode: disable
+    event-transport:
+      transport: nats
+      nats:
+        connection:
+          # Real prod: nats.event-bus.svc.cluster.local (shared namespace,
+          # CSC/DH are separate clusters there). Substitute this lab's own
+          # working CSC-tier NATS.
+          host: nats.event-bus-csc.svc.cluster.local
+          port: 4222
+          jetstream:
+            domain: CSC
+            max-deliver: 3
+            consumer-name: shard-allocation-station2-dev1-dh1
+        capacity-request-subject: com.nvidia.launchlayer.compute.capacity.request
+        instance-event-subject: com.nvidia.launchlayer.compute.instance.event.>
+    allocation:
+      # DROPPED along with the lab-patched image above (see image.tag
+      # comment): this lab's whole node fleet reports zero CPU/memory/GPU
+      # specs (Machine-A-Tron doesn't simulate hardware inventory), so the
+      # real upstream guard against placeholder/empty nodes will exclude
+      # every real node again with the stock v1.1.33 allocator now in use
+      # -- it doesn't implement this config option at all (unrecognized
+      # field, effectively a no-op either way). Left commented, not
+      # deleted, as the config-side half of what to restore if the
+      # patched image gets rebuilt.
+      # allow-zero-resource-nodes: true
+      # Real DH's own value; vpc-shard isn't deployed yet (deferred).
+      # Confirmed non-blocking by adversarial review reading the real Go
+      # source (internal/allocator/vpcprefix/client.go): the client
+      # constructor only checks the URL string is non-empty, no eager
+      # dial/health check.
+      vpc-prefixes:
+        service-url: http://vpc-shard:8080
+      instance-types:
+        l40s:
+          compute-form: baremetal-host
+          kind: nico
+          host-os-profile: ubuntu:26.04
+          node-types:
+            - ThinkSystem-SR675-V3-OVX
+          full-host: true
+        dgx200:
+          compute-form: baremetal-host
+          kind: nico
+          host-os-profile: nke-qcow:2026.06.10
+          node-types:
+            - GB200-NVL
+          full-host: true
+        vm200:
+          compute-form: vm
+          kind: kubevirt
+          vm-profile: b200:1.0.0
+          node-types:
+            - gpu
+          full-host: true
+        # Lab-specific addition, not in real ytl-dev1-dh1's config -- this
+        # lab's actual NICo fleet (Machine-A-Tron simulated) reports
+        # node_type "GB200-Compute-Tray" for all 288 nodes, which matches
+        # neither l40s's nor dgx200's real node-types. Rather than alter
+        # either of those (kept verbatim from real prod), added this as a
+        # third profile so the real ones stay faithful. host-os-profile
+        # reuses dgx200's real nke-qcow:2026.06.10 (also a GB200-family
+        # aarch64 profile, already confirmed seeded in settings).
+        gb200-tray:
+          compute-form: baremetal-host
+          kind: nico
+          host-os-profile: nke-qcow:2026.06.10
+          node-types:
+            - GB200-Compute-Tray
+          full-host: true
+          # LAB DEVIATION, config-driven: this lab's fleet is zero-DPU, and
+          # NICo's VPC-prefix assignment is mutually exclusive with the
+          # FLAT/autoNetwork path zero-DPU hosts require (confirmed live:
+          # ensure-vpc-prefixes rejects a FLAT VPC outright). New real
+          # config option on InstanceTypeProfile (default false, matches
+          # upstream exactly when unset) skips VPC prefix
+          # assignment/requirement entirely for this instance type -- see
+          # internal/allocator/reservation.go's requiresVPCPrefixes.
+          zero-dpu: true
+        # Machine-A-Tron's own Controller-Mode simulated fleet (separate
+        # from the static 288-row seed population above, and from the
+        # real qemu fleet in RUNBOOK-real-bmc-fleet-discovery.md) --
+        # reports node_type "PowerEdge-R750" via real Redfish discovery
+        # (crates/bmc-mock's Dell PowerEdge R750 profile). Not zero-DPU:
+        # this fleet simulates 2 real DPUs per host
+        # (dpuPerHostCount: 2), so full VPC-prefix assignment applies,
+        # unlike gb200-tray above.
+        mat-dell-r750:
+          compute-form: baremetal-host
+          kind: nico
+          host-os-profile: ubuntu:26.04
+          node-types:
+            - PowerEdge-R750
+          full-host: true
+        # Scout-discovered KVM lab hosts: deploy-nico-vms blank hosts that
+        # completed a real NICo PXE/scout discovery cycle report node_type
+        # KVM-Virtual-Machine. Mirrors the SP15-validated spark-arm
+        # definition. The host OS profile is the DANTE lab derivative of
+        # nke-qcow:2026.06.10 (values/settings.yaml): identical image and
+        # cloud-init, plus image_disk=/dev/vda -- lab hosts expose a virtio
+        # root disk and the NKE qcow imager only auto-selects /dev/nvme* and
+        # /dev/sd*. The production-shaped nke-qcow profile stays untouched.
+        spark-arm:
+          compute-form: baremetal-host
+          kind: nico
+          host-os-profile: nke-qcow-dante:2026.06.10
+          node-types:
+            - KVM-Virtual-Machine
+          full-host: true
+    nodepool:
+      nico:
+        enabled: true
+        # Real ytl-dev1-dh1's own values (server-url, org, site-id) are a
+        # different, real NICo deployment we don't have. Substitute this
+        # lab's own actual (and only) NICo, already proven working in
+        # Steps 1-2.
+        server-url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
+        org: test-org
+        api-name: nico
+        site-id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
+      kubevirt:
+        enabled: false
+        mode: kubeconfig-path
+        kubeconfig-path: ""
+      inventory:
+        enabled: true
+        # Already deployed and verified (Step 1), same-namespace in-cluster.
+        inventory-url: http://inventory:8080
+    compute-provisioning:
+      # Real DH's own value; compute-provisioning isn't deployed yet
+      # (deferred). Confirmed non-blocking the same way as vpc-prefixes
+      # above (internal/allocator/computeprovisioning/client.go, same
+      # non-empty-string-only check).
+      server_url: http://compute-provisioning:8080
+      baremetal-ssh-credentials-secret: compute-provisioning-ssh
+  # Real DH's own value -- now works as-is since the image.tag override
+  # above points at a build that actually ships /app/migrate.
+  dbMigrate:
+    enabled: true
