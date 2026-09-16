@@ -60,9 +60,11 @@ fast registration half of an isolated
 
 Set `dpf.enabled: true` to register Expected Machines with NICo REST's
 `isDpfEnabled: true`. After step 5, the task waits for NICo/DPF to provision
-the three modeled DPUs and verifies their readiness. This replaces steps
-6–9: it does not rearm DPUs for NICo PXE or submit host power and validation
-actions. `register_only: true` still stops after step 5 without waiting for DPF.
+the three modeled DPUs and verifies their readiness. It then performs step 7
+to confirm each host's REST Machine association and `Ready` status, using
+`discovery_timeout_seconds` for association and each host's readiness wait.
+DPF mode skips steps 6, 8, and 9. `register_only: true` still stops after step 5
+without waiting for DPF or host readiness.
 The default non-DPF path sends `isDpfEnabled: false` explicitly.
 
 Run DPF-mode `deploy-nico-vms` first. It owns lab configuration, including
@@ -130,7 +132,7 @@ the standalone deregistration task can set
 | `dpu_agent_image` | string | Embedded VM default | No | DPU agent image used while recreating blank DPU guests. |
 | `dhcp_server_image` | string | Embedded VM default | No | DHCP server image used while recreating blank DPU guests. |
 | `register_only` | boolean | `false` | No | Stop after direct Core Expected Machine linkage without DPU rearming, REST association, power, or validation. |
-| `dpf.enabled` | boolean | `false` | No | Register DPF Expected Machines, wait for controller provisioning, and verify DPU readiness; `register_only: true` stops after registration. |
+| `dpf.enabled` | boolean | `false` | No | Register DPF Expected Machines, wait for controller provisioning, and verify DPU and enrolled host readiness; `register_only: true` stops after registration. |
 | `poll_interval_seconds` | integer | `5` | No | Delay between task-owned observations. |
 | `discovery_timeout_seconds` | integer | `900` | No | Session initialization, Site registration, direct Core linkage, REST Expected Machine association, and initial Machine readiness deadline. |
 | `dpu_enrollment_timeout_seconds` | integer | `1200` | No | DPU PXE enrollment deadline. |
@@ -167,8 +169,9 @@ become visible to this task.
 
 For DPF, the result includes `dpf.ready_dpus` and `dpf.verified` after checking
 OperationalReady DPUs, healthy tenant nodes, stable OVS rollout, service images,
-and VM/network readiness. A failed check fails machine flow and leaves the target
-for inspection.
+and VM/network readiness. Overall success also requires confirmed REST Machine
+associations and `Ready` hosts. A failed check fails machine flow and leaves the
+target for inspection.
 Registration-only runs omit this DPF verification result. Dry-run records the
 SSH commands and the planned result without observing remote readiness.
 
@@ -176,8 +179,8 @@ Results are secret-free and include evidence only for the stages performed.
 They record the Site, Expected Machine ownership and
 `reconciliation_action` (`created`, `unchanged`, `patched`, or
 `conflict-recovered`), Core Machine candidate IDs, ordered polling transitions,
-and API/VM assertions. Full non-DPF runs additionally record confirmed REST
-associations, DPU machine IDs, before/after host boot IDs, and the terminal
+and API/VM assertions. Full runs record confirmed REST associations. Non-DPF
+runs additionally record DPU machine IDs, before/after host boot IDs, and the terminal
 state of on-demand validation when enabled.
 
 DPF settings must use this task’s `dpf` mapping. This replaces the flat
