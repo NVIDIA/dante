@@ -13,6 +13,7 @@ import shlex
 import subprocess
 from pathlib import Path
 
+from dpf_workspace import DPF_README_TEMPLATE, DPF_TEMPLATE, dpf_readme_source, dpf_workflow_sources
 
 WORKFLOW_FILES = (
     "dante-deploy-nico-microk8s.yaml",
@@ -621,14 +622,26 @@ def generate_workspace(
     minimum_disk_gb: int | None = None,
     machines: int = DEFAULT_VM_MACHINE_COUNT,
     force_inject: int = DEFAULT_FORCE_INJECT_COUNT,
+    dpf: bool = False,
+    dpf_host_arch: str | None = None,
 ) -> None:
     if not 1 <= machines <= 99:
         raise ValueError("machines must be between 1 and 99")
-    if not 0 <= force_inject <= machines:
+    if not dpf and not 0 <= force_inject <= machines:
         raise ValueError("force_inject must be between 0 and machines")
+    if dpf:
+        if no_vm_lifecycle or machines != 3:
+            raise ValueError("--dpf requires the VM lifecycle and --machines 3")
+        if dpf_host_arch not in (None, "arm64", "amd64"):
+            raise ValueError("--dpf-host-arch must be arm64 or amd64")
+        dpf_host_arch = dpf_host_arch or "arm64"
+    elif dpf_host_arch is not None:
+        raise ValueError("--dpf-host-arch requires --dpf")
 
     examples_dir = repo_root.resolve() / "docs" / "examples" / "dsx"
     required_templates = [examples_dir / name for name in (*WORKFLOW_FILES, README_TEMPLATE)]
+    if dpf:
+        required_templates += [examples_dir / name for name in (DPF_TEMPLATE, DPF_README_TEMPLATE)]
     missing = [str(path) for path in required_templates if not path.is_file()]
     if missing:
         raise FileNotFoundError(f"missing canonical NICo template(s): {', '.join(missing)}")
@@ -645,11 +658,14 @@ def generate_workspace(
     if existing and not force:
         raise FileExistsError(f"refusing to overwrite existing workspace files: {', '.join(existing)}")
 
+    sources = (
+        dpf_workflow_sources(examples_dir, dpf_host_arch)
+        if dpf else {name: (examples_dir / name).read_text() for name in WORKFLOW_FILES}
+    )
     rendered_workflows: dict[str, str] = {}
     for name in WORKFLOW_FILES:
-        source = examples_dir / name
         rendered = render_workflow(
-            source.read_text(),
+            sources[name],
             visualizer_port,
             openapi_port,
             kubernetes_proxy_port,
@@ -677,25 +693,22 @@ def generate_workspace(
                     f"canonical analyze-nico-run task in {name} is missing portable-bundle settings: "
                     + ", ".join(missing_analysis_settings)
                 )
-        validate_core_image_contract(name, rendered, target_host)
-        validate_prerequisite_opt_outs(name, rendered)
-        validate_repeat_deployment_contract(name, rendered, target_host)
-        # The canonical ordering is asserted before anything is removed, so a
-        # reduced graph is always derived from a template that was itself intact.
-        validate_vm_lifecycle(name, rendered)
-        if no_vm_lifecycle:
-            rendered = strip_vm_lifecycle(name, rendered)
-        else:
-            rendered = apply_vm_partition(name, rendered, machines, force_inject)
+        if not dpf:
+            validate_core_image_contract(name, rendered, target_host)
+            validate_prerequisite_opt_outs(name, rendered)
+            validate_repeat_deployment_contract(name, rendered, target_host)
+            # Assert the canonical ordering before deriving a reduced graph.
+            validate_vm_lifecycle(name, rendered)
+            if no_vm_lifecycle:
+                rendered = strip_vm_lifecycle(name, rendered)
+            else:
+                rendered = apply_vm_partition(name, rendered, machines, force_inject)
         if minimum_disk_gb is not None:
             rendered = apply_minimum_disk_gb(name, rendered, minimum_disk_gb)
         rendered_workflows[name] = rendered
 
-    for name, rendered in rendered_workflows.items():
-        (output / name).write_text(rendered)
-
     readme = render_readme(
-        (examples_dir / README_TEMPLATE).read_text(),
+        dpf_readme_source(examples_dir) if dpf else (examples_dir / README_TEMPLATE).read_text(),
         workspace_name,
         visualizer_port,
         openapi_port,
@@ -708,6 +721,12 @@ def generate_workspace(
         machines,
         force_inject,
     )
+    if dpf:
+        readme = readme.replace("DPF_HOST_ARCH", dpf_host_arch)
+        if minimum_disk_gb is not None:
+            readme = readme.replace("at least 300 GB", f"at least {minimum_disk_gb} GB")
+    for name, rendered in rendered_workflows.items():
+        (output / name).write_text(rendered)
     (output / "README.md").write_text(readme)
 
     env_path = output / ".env"
@@ -766,6 +785,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dante-repo", type=Path, default=default_repo_root(), help="Dante repository root")
     parser.add_argument("--force", action="store_true", help="Refresh generated YAML and README files")
     parser.add_argument(
+        "--dpf", action=argparse.BooleanOptionalAction, default=False,
+        help="Deploy NICo with DPF and 13 VMs on existing MicroK8s; disabled by default",
+    )
+    parser.add_argument(
+        "--dpf-host-arch", choices=("arm64", "amd64"),
+        help="DPF target-host architecture; defaults to arm64 (amd64 includes x86 host PXE artifacts)",
+    )
+    parser.add_argument(
         "--no-vm-lifecycle",
         action="store_true",
         help="Emit a reduced graph with the managed-host VM lifecycle tasks removed, for targets without hardware virtualization",
@@ -773,7 +800,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--minimum-disk-gb",
         type=int,
-        help="Override the validate-nico-build-host disk floor; defaults to the canonical 150",
+        help="Override the validate-nico-build-host disk floor; defaults to 150 GB, or 300 GB with DPF",
     )
     parser.add_argument(
         "--machines",
@@ -792,7 +819,7 @@ def parse_args() -> argparse.Namespace:
         parser.error("--minimum-disk-gb must be a positive whole number of GB")
     if not 1 <= args.machines <= 99:
         parser.error("--machines must be between 1 and 99")
-    if not 0 <= args.force_inject <= args.machines:
+    if not args.dpf and not 0 <= args.force_inject <= args.machines:
         parser.error("--force-inject must be between 0 and --machines")
     if not 1 <= args.visualizer_port <= 65535:
         parser.error("--visualizer-port must be between 1 and 65535")
@@ -830,6 +857,8 @@ def main() -> None:
         minimum_disk_gb=args.minimum_disk_gb,
         machines=args.machines,
         force_inject=args.force_inject,
+        dpf=args.dpf,
+        dpf_host_arch=args.dpf_host_arch,
     )
 
 

@@ -69,7 +69,10 @@ assert config['site_explorer']['run_interval'] == '30s'
 
 func TestLabConfigSelectsDPFTransform(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
-		script := buildPrepareLabConfigScript(LabConfigRequest{DPFEnabled: enabled}, "/source", "/output", "test")
+		script, err := buildPrepareLabConfigScript(LabConfigRequest{DPFEnabled: enabled}, "/source", "/output", "test")
+		if err != nil {
+			t.Fatal(err)
+		}
 		assert.Equal(t, strings.Contains(script, nicoCoreDPFConfigurationPython), enabled)
 		assert.Equal(t, strings.Contains(script, nicoCoreInsecureDiscoveryCompatibilityPython), !enabled)
 	}
