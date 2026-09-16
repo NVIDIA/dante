@@ -62,6 +62,7 @@ func ValidateBootstrap(client nico.Client, req ValidateBootstrapRequest) error {
 const validateBootstrapScript = `
 set -u
 export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
+` + kubectlFallback + `
 fail=0
 pass() { echo "PASS: $*"; }
 failed() { echo "FAIL: $*"; fail=1; }

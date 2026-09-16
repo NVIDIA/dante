@@ -180,6 +180,17 @@ shardAllocationPool:
           node-types:
             - KVM-Virtual-Machine
           full-host: true
+        # Mirrors values/shard-allocation.yaml's spark-arm-node entry (VMaaS
+        # tenant worker, `compute-form: baremetal-node` + cluster-node-profile
+        # from values/settings.yaml) -- keep in sync.
+        spark-arm-node:
+          compute-form: baremetal-node
+          kind: nico
+          host-os-profile: nke-qcow-dante:2026.06.10
+          cluster-node-profile: nke-worker:1.0.0
+          node-types:
+            - KVM-Virtual-Machine
+          full-host: true
     nodepool:
       nico:
         enabled: true

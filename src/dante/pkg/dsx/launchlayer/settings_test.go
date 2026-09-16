@@ -4,6 +4,7 @@
 package launchlayer
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -76,4 +77,46 @@ func TestNKEQcowDanteProfileIsTheLabDerivative(t *testing.T) {
 		}
 		assert.Assert(t, strings.Contains(block, "host-os-profile: nke-qcow-dante:2026.06.10"), "%s spark-arm block:\n%s", name, block)
 	}
+}
+
+// The v1.1.34 services read cluster_node_profiles (settings-types
+// ClusterNodeProfile); the v1.0.x join_cluster_settings block is dead. The
+// baremetal-node instance type must point at a profile that exists, in
+// both allocators, and the profile must not use the GPU-gated shape.
+func TestClusterNodeProfileWiring(t *testing.T) {
+	patch, err := SettingsPatchPayload()
+	assert.NilError(t, err)
+	var payload map[string]any
+	assert.NilError(t, json.Unmarshal(patch, &payload))
+	_, legacy := payload["join_cluster_settings"]
+	assert.Assert(t, !legacy, "join_cluster_settings is not read by v1.1.34")
+	for key := range payload {
+		assert.Assert(t, !strings.HasPrefix(key, "_"), "anchor holder %q leaked into the patch", key)
+	}
+	profiles, ok := payload["cluster_node_profiles"].(map[string]any)
+	assert.Assert(t, ok, "cluster_node_profiles missing")
+	profile, ok := profiles["nke-worker:1.0.0"].(map[string]any)
+	assert.Assert(t, ok, "nke-worker:1.0.0 missing: %v", profiles)
+	assert.Equal(t, profile["name"], "nke-worker")
+	assert.Equal(t, profile["version"], "1.0.0")
+	assert.Equal(t, profile["install_script"], "")
+	pre, _ := profile["pre_join_script"].(string)
+	assert.Assert(t, strings.Contains(pre, "/var/lib/nke/.reboot-complete"))
+	assert.Assert(t, strings.Contains(pre, "exit 1"), "the wait must be bounded and fail loudly")
+	labels, _ := profile["node_labels"].(map[string]any)
+	assert.Assert(t, labels["nodeType"] != "gpu", "nodeType=gpu turns on the GPU ready gates")
+
+	for name, values := range map[string]string{"shard-allocation.yaml": shardAllocationValues, "shard-allocation-pool.yaml": shardAllocationPoolValues} {
+		index := strings.Index(values, "spark-arm-node:")
+		assert.Assert(t, index >= 0, name)
+		block := values[index:]
+		if end := strings.Index(block, "full-host:"); end >= 0 {
+			block = block[:end]
+		}
+		assert.Assert(t, strings.Contains(block, "compute-form: baremetal-node"), "%s: %s", name, block)
+		assert.Assert(t, strings.Contains(block, "cluster-node-profile: nke-worker:1.0.0"), "%s: %s", name, block)
+		assert.Assert(t, strings.Contains(block, "host-os-profile: nke-qcow-dante:2026.06.10"), "%s: %s", name, block)
+	}
+	// The pre-join wait (84 x 10 s) must fit the controller's SSH command timeout.
+	assert.Assert(t, strings.Contains(baremetalInstanceControllerValues, "ssh_command_timeout_seconds: 900"))
 }
