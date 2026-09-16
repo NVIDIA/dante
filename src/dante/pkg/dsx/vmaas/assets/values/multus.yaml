@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# multus (NGC fcypcg1knhby/vmaas-dev chart) values for the VMaaS tenant
+# cluster. Ported from dsx-sbom components/launchlayer-vmaas-compute/
+# components/multus/values.yaml plus ytl-dev2-dh1's customValues
+# (imagePullSecretName). The pull secret is created in kube-system by
+# install-vmaas-tenant-sdn (dsx-sbom seeds it with a CronJob instead).
+# Placeholders (uppercase, dante-prefixed) are rendered by pkg/dsx/vmaas before install.
+namespace: DANTE_MULTUS_NAMESPACE
+image:
+  repository: DANTE_IMAGE_REPOSITORY_PREFIX/multus-cni
+  tag: DANTE_MULTUS_IMAGE_TAG
+imagePullSecretName: DANTE_PULL_SECRET_NAME
+testHook:
+  enable: false
+namespaceIsolation: true
+clusterDefaultNad: DANTE_CLUSTER_DEFAULT_NAD

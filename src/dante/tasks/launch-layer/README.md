@@ -39,6 +39,7 @@ Deploys the shared CloudNativePG Postgres prerequisites, the DH-tier
 | [`apply-csc-resources`](./apply_csc_resources) | Applies the launchlayer-csc namespace, VaultAuth ServiceAccounts, and the DB/NGC/NATS secrets the csc Helm release needs |
 | [`deploy-launch-layer-csc`](./deploy_launch_layer_csc) | Installs or upgrades the CSC-tier "csc" Helm release (settings, tenant-mgmt, vpc, compute-api, events, events-monitor) |
 | [`validate-launch-layer-csc`](./validate_launch_layer_csc) | Runs a post-deploy check suite for the launchlayer-csc release and fails the task if any check fails |
+| [`apply-launch-layer-settings`](./apply_launch_layer_settings) | PATCHes the embedded settings bootstrap payload (host OS, VM and cluster-node profiles) into the running settings service through `settings-internal` and verifies it read back. Run after `deploy-launch-layer-csc` whenever `values/settings.yaml`'s payload changes: the chart's bootstrap Job only fires on first install |
 
 Out of scope for this port: scripts 24-26 and the hostinband/zero-DPU
 segment fix, which are tracked separately and are not required for
@@ -66,3 +67,22 @@ segment fix, which are tracked separately and are not required for
   Job in place.** Both deploy tasks clear all Jobs in the target
   namespace before every attempt, so a retry gets a genuinely fresh pod
   instead of re-observing the same already-failed one.
+- **The settings chart's bootstrap Job is a post-install hook only.** A
+  changed `settings.bootstrapJob.payloadYaml` reaches the rendered
+  ConfigMap on `helm upgrade` but never the running service (seen live:
+  profiles added to `values/settings.yaml` after the first install were
+  invisible to every service). `apply-launch-layer-settings` converts the
+  same payload the same way the Job does (YAML anchors resolved, then
+  JSON) and PATCHes `settings-internal:8080/v1/settings`, which deep-
+  merges, so re-running it is safe. `/readyz` is not on that router
+  (404); the readiness probe is `/healthz`.
+- **v1.1.34 reads `cluster_node_profiles`, not `join_cluster_settings`.**
+  The bare-metal instance controller resolves a `compute-form:
+  baremetal-node` instance type's `cluster-node-profile` selector against
+  that section (`"<name>:<version>"` exact, `"<name>"` latest active) and
+  runs its `install_script`/`pre_join_script` over SSH, each bounded by
+  `cluster-node.ssh_command_timeout_seconds` (chart default 180 s; an
+  install/pre-join timeout is a terminal FAILED). The NKE profile's
+  pre-join wait for `/var/lib/nke/.reboot-complete` can take longer than
+  that, so `values/baremetal-instance-controller.yaml` raises the timeout
+  to 900 s and the wait itself is bounded at 840 s.

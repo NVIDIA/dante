@@ -268,6 +268,22 @@ shardAllocation:
           node-types:
             - KVM-Virtual-Machine
           full-host: true
+        # VMaaS tenant worker: the same lab hosts and host OS profile as
+        # spark-arm, but `compute-form: baremetal-node` makes
+        # compute-provisioning create the BareMetalInstance with
+        # is_cluster_node=true and this cluster-node-profile, so the
+        # bare-metal instance controller `kubeadm join`s the host into the
+        # Kamaji tenant control plane (tasks/vmaas). The profile lives in
+        # values/settings.yaml's cluster_node_profiles. Mirrored in
+        # shard-allocation-pool.yaml -- keep in sync.
+        spark-arm-node:
+          compute-form: baremetal-node
+          kind: nico
+          host-os-profile: nke-qcow-dante:2026.06.10
+          cluster-node-profile: nke-worker:1.0.0
+          node-types:
+            - KVM-Virtual-Machine
+          full-host: true
     nodepool:
       nico:
         enabled: true

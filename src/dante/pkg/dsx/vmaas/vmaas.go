@@ -15,10 +15,14 @@
 // the TenantControlPlane itself, and the kubeconfig copy the DH
 // launch-layer services mount at /opt/launchlayer/admin.conf.
 //
+// The tenant side follows: the SDN stack (multus, frr-k8s, ovn-kubernetes,
+// reflector) registered into the empty tenant, the first worker requested
+// through compute-api as a cluster node, and the jump server for operators.
+//
 // Reference environment: dsx-dev-envs configs/ytl-dev2-dh1 (dsx-sbom
 // 4de257f). ArgoCD glue (Applications, sync waves, the
-// register-argocd-cluster Job, the jump server, the pull-secret CronJob) is
-// deliberately not reproduced.
+// register-argocd-cluster Job, the pull-secret CronJob) is deliberately not
+// reproduced.
 package vmaas
 
 const (
@@ -59,6 +63,61 @@ const (
 	// LaunchLayerDHNamespace is dante's DH launch-layer release namespace
 	// (pkg/dsx/launchlayer deploys release "inventory" there).
 	LaunchLayerDHNamespace = "launchlayer-dh"
+	// LaunchLayerCSCNamespace is dante's CSC launch-layer release namespace
+	// (compute-api, vpc, settings).
+	LaunchLayerCSCNamespace = "launchlayer-csc"
+
+	// Tenant-side SDN charts, pinned to what dsx-sbom
+	// components/launchlayer-vmaas-compute/values.yaml deploys (chart
+	// versions) with ytl-dev2-dh1's overrides. All four come from the NGC
+	// fcypcg1knhby/vmaas-dev Helm repo, which pkg/dsx/launchlayer adds as
+	// "dsx-ngc-ll" (https://helm.ngc.nvidia.com/fcypcg1knhby/vmaas-dev/).
+	TenantHelmRepo             = "dsx-ngc-ll"
+	MultusChartVersion         = "1.0.9"
+	MultusNamespace            = "kube-system"
+	MultusImageTag             = "c8c1200d-46016737"
+	FRRK8sChartVersion         = "0.0.25-1"
+	FRRK8sNamespace            = "frr-k8s-system"
+	OVNKubernetesChartVersion  = "1.5.14"
+	OVNKubernetesNamespace     = "ovn-kubernetes"
+	ReflectorChartVersion      = "10.0.22"
+	ReflectorNamespace         = "reflector"
+	VMaaSImageRepositoryPrefix = "nvcr.io/fcypcg1knhby/vmaas-dev"
+	// OVNKubernetesValuesFile selects the chart's overlay-without-DPU
+	// profile (values-vmaas-no-dpu-ovn-ic.yaml): ovnkube-control-plane +
+	// ovnkube-single-node-zone per worker, Geneve overlay, no ovs-node/DPU
+	// components. dsx-sbom sites use values-vmaas-nooverlay-dpu-host.yaml,
+	// which needs a BlueField DPU per worker (see tasks/vmaas/README.md for
+	// the flip).
+	OVNKubernetesValuesFile = "values-vmaas-no-dpu-ovn-ic.yaml"
+	// ChartImagesValuesFile is the per-chart pinned image list both the
+	// ovn-kubernetes and frr-k8s charts ship and dsx-sbom passes as a
+	// values file.
+	ChartImagesValuesFile = "values-images.yaml"
+	// ClusterDefaultNAD is the namespace/name of the default-network
+	// NetworkAttachmentDefinition: ovn-kubernetes renders it, multus
+	// delegates to it (dsx-sbom multus values and the vmaas DPU profiles).
+	ClusterDefaultNAD = "default/cluster-network"
+	// DefaultPodNetwork is the ovn-kubernetes net_cidr: kamajiTCP.podCidr
+	// with /26 per-node subnets (dsx-sbom customValues).
+	DefaultPodNetwork = "172.16.0.0/16/26"
+	// DefaultCoreDNSClusterIP is the tenant's CoreDNS Service IP (the 10th
+	// address of kamajiTCP.serviceCidr), ovn-kubernetes' corednsClusterIP.
+	DefaultCoreDNSClusterIP = "10.112.0.10"
+	// DefaultPodMTU is the ovn-kubernetes pod MTU. The chart's no-DPU
+	// profile assumes 1500-byte host links (mtu 1440 = 1500 - 60 Geneve).
+	// On the nico-local lab the tenant hosts sit behind a VXLAN fabric that
+	// carries 1450 bytes (the same figure the nico-pxe and controller
+	// return routes use), so 1450 - 58 = 1392.
+	DefaultPodMTU = 1392
+
+	// DefaultWorkerInstanceType is the LaunchLayer instance type
+	// pkg/dsx/launchlayer defines for the tenant worker (`compute-form:
+	// baremetal-node`, cluster-node-profile nke-worker:1.0.0).
+	DefaultWorkerInstanceType = "spark-arm-node"
+	// DefaultWorkerVPCName names the BARE_METAL VPC the worker request is
+	// placed in when no vpc_id is given (created if missing).
+	DefaultWorkerVPCName = "dante-vmaas-workers"
 )
 
 // KubeconfigSecretName is the Secret Kamaji writes for a TenantControlPlane.

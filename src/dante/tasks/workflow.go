@@ -101,6 +101,7 @@ import (
 	apply_cnpg_resources "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_cnpg_resources/types"
 	apply_csc_resources "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_csc_resources/types"
 	apply_launch_layer_dh_resources "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_launch_layer_dh_resources/types"
+	apply_launch_layer_settings "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_launch_layer_settings/types"
 	create_launchlayer_nats_streams "github.com/nvidia/dante/src/dante/tasks/launch-layer/create_launchlayer_nats_streams/types"
 	deploy_cnpg_operator "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_cnpg_operator/types"
 	deploy_cnpg_shared_cluster "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_cnpg_shared_cluster/types"
@@ -150,8 +151,12 @@ import (
 	apply_vmaas_tenant_resources "github.com/nvidia/dante/src/dante/tasks/vmaas/apply_vmaas_tenant_resources/types"
 	create_vmaas_tenant_control_plane "github.com/nvidia/dante/src/dante/tasks/vmaas/create_vmaas_tenant_control_plane/types"
 	deploy_kamaji "github.com/nvidia/dante/src/dante/tasks/vmaas/deploy_kamaji/types"
+	deploy_vmaas_jump_server "github.com/nvidia/dante/src/dante/tasks/vmaas/deploy_vmaas_jump_server/types"
+	install_vmaas_tenant_sdn "github.com/nvidia/dante/src/dante/tasks/vmaas/install_vmaas_tenant_sdn/types"
 	mirror_vmaas_tenant_kubeconfig "github.com/nvidia/dante/src/dante/tasks/vmaas/mirror_vmaas_tenant_kubeconfig/types"
+	provision_vmaas_tenant_worker "github.com/nvidia/dante/src/dante/tasks/vmaas/provision_vmaas_tenant_worker/types"
 	validate_vmaas_bootstrap "github.com/nvidia/dante/src/dante/tasks/vmaas/validate_vmaas_bootstrap/types"
+	validate_vmaas_tenant "github.com/nvidia/dante/src/dante/tasks/vmaas/validate_vmaas_tenant/types"
 )
 
 type TasksConfig struct {
@@ -250,6 +255,7 @@ type TasksConfig struct {
 	ApplyCnpgResources             apply_cnpg_resources.Config               `yaml:"apply-cnpg-resources"`
 	ApplyCscResources              apply_csc_resources.Config                `yaml:"apply-csc-resources"`
 	ApplyLaunchLayerDhResources    apply_launch_layer_dh_resources.Config    `yaml:"apply-launch-layer-dh-resources"`
+	ApplyLaunchLayerSettings       apply_launch_layer_settings.Config        `yaml:"apply-launch-layer-settings"`
 	CreateLaunchlayerNatsStreams   create_launchlayer_nats_streams.Config    `yaml:"create-launchlayer-nats-streams"`
 	DeployCnpgOperator             deploy_cnpg_operator.Config               `yaml:"deploy-cnpg-operator"`
 	DeployCnpgSharedCluster        deploy_cnpg_shared_cluster.Config         `yaml:"deploy-cnpg-shared-cluster"`
@@ -299,8 +305,12 @@ type TasksConfig struct {
 	ApplyVmaasTenantResources      apply_vmaas_tenant_resources.Config       `yaml:"apply-vmaas-tenant-resources"`
 	CreateVmaasTenantControlPlane  create_vmaas_tenant_control_plane.Config  `yaml:"create-vmaas-tenant-control-plane"`
 	DeployKamaji                   deploy_kamaji.Config                      `yaml:"deploy-kamaji"`
+	DeployVmaasJumpServer          deploy_vmaas_jump_server.Config           `yaml:"deploy-vmaas-jump-server"`
+	InstallVmaasTenantSdn          install_vmaas_tenant_sdn.Config           `yaml:"install-vmaas-tenant-sdn"`
 	MirrorVmaasTenantKubeconfig    mirror_vmaas_tenant_kubeconfig.Config     `yaml:"mirror-vmaas-tenant-kubeconfig"`
+	ProvisionVmaasTenantWorker     provision_vmaas_tenant_worker.Config      `yaml:"provision-vmaas-tenant-worker"`
 	ValidateVmaasBootstrap         validate_vmaas_bootstrap.Config           `yaml:"validate-vmaas-bootstrap"`
+	ValidateVmaasTenant            validate_vmaas_tenant.Config              `yaml:"validate-vmaas-tenant"`
 }
 
 type WorkflowResults struct {
@@ -399,6 +409,7 @@ type WorkflowResults struct {
 	ApplyCnpgResources             *apply_cnpg_resources.Result               `yaml:"apply-cnpg-resources"`
 	ApplyCscResources              *apply_csc_resources.Result                `yaml:"apply-csc-resources"`
 	ApplyLaunchLayerDhResources    *apply_launch_layer_dh_resources.Result    `yaml:"apply-launch-layer-dh-resources"`
+	ApplyLaunchLayerSettings       *apply_launch_layer_settings.Result        `yaml:"apply-launch-layer-settings"`
 	CreateLaunchlayerNatsStreams   *create_launchlayer_nats_streams.Result    `yaml:"create-launchlayer-nats-streams"`
 	DeployCnpgOperator             *deploy_cnpg_operator.Result               `yaml:"deploy-cnpg-operator"`
 	DeployCnpgSharedCluster        *deploy_cnpg_shared_cluster.Result         `yaml:"deploy-cnpg-shared-cluster"`
@@ -448,8 +459,12 @@ type WorkflowResults struct {
 	ApplyVmaasTenantResources      *apply_vmaas_tenant_resources.Result       `yaml:"apply-vmaas-tenant-resources"`
 	CreateVmaasTenantControlPlane  *create_vmaas_tenant_control_plane.Result  `yaml:"create-vmaas-tenant-control-plane"`
 	DeployKamaji                   *deploy_kamaji.Result                      `yaml:"deploy-kamaji"`
+	DeployVmaasJumpServer          *deploy_vmaas_jump_server.Result           `yaml:"deploy-vmaas-jump-server"`
+	InstallVmaasTenantSdn          *install_vmaas_tenant_sdn.Result           `yaml:"install-vmaas-tenant-sdn"`
 	MirrorVmaasTenantKubeconfig    *mirror_vmaas_tenant_kubeconfig.Result     `yaml:"mirror-vmaas-tenant-kubeconfig"`
+	ProvisionVmaasTenantWorker     *provision_vmaas_tenant_worker.Result      `yaml:"provision-vmaas-tenant-worker"`
 	ValidateVmaasBootstrap         *validate_vmaas_bootstrap.Result           `yaml:"validate-vmaas-bootstrap"`
+	ValidateVmaasTenant            *validate_vmaas_tenant.Result              `yaml:"validate-vmaas-tenant"`
 }
 
 var (
