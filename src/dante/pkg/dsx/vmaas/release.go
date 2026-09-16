@@ -5,6 +5,7 @@ package vmaas
 
 import (
 	"fmt"
+	"path"
 	"strconv"
 	"strings"
 
@@ -19,27 +20,80 @@ type release struct {
 	chartRef  string
 	version   string
 	values    []string
-	// kubeconfig, when set, is a path on the target host; the release is
-	// then installed into that (tenant) cluster instead of the host
-	// cluster. Empty means the host MicroK8s cluster.
-	kubeconfig string
+	// chartValuesFiles are values files shipped inside the chart itself
+	// (e.g. ovn-kubernetes' values-vmaas-no-dpu-ovn-ic.yaml and
+	// values-images.yaml). The chart is pulled and untarred first and these
+	// are passed with -f before the inline values, which is how dsx-sbom's
+	// ArgoCD Applications reference them (helm.valueFiles).
+	chartValuesFiles []string
+	// tenant, when true, installs into the tenant cluster through the
+	// kubeconfig ensureTenantKubeconfig wrote at tenantKubeconfigPath
+	// instead of the host MicroK8s cluster.
+	tenant bool
+	// noWait skips --wait. Tenant-side releases are installed before the
+	// first worker exists, so nothing can become Ready yet; they are checked
+	// by validate-vmaas-tenant once the worker joined.
+	noWait bool
 }
+
+// tenantKubeconfigPath is where the tenant admin kubeconfig is extracted on
+// the admin host (relative to $HOME). Mode 0600; the same host already holds
+// the MicroK8s admin credentials.
+const tenantKubeconfigPath = ".dante/vmaas/tenant-admin.conf"
+
+// tenantKubeconfigExpr is the shell expression for that path.
+const tenantKubeconfigExpr = `"${HOME}/` + tenantKubeconfigPath + `"`
+
+// kubectlFallback defines kubectl as `microk8s kubectl` on hosts without a
+// standalone kubectl binary (a fresh station has only the snap; a
+// developer box may have ~/.local/bin/kubectl). Both accept --kubeconfig.
+const kubectlFallback = `command -v kubectl >/dev/null 2>&1 || kubectl() { microk8s kubectl "$@"; }` + "\n"
 
 // deployRelease runs one idempotent `helm upgrade --install`, clearing an
 // interrupted (pending-*) release first and dumping failed pod logs on
 // error, mirroring launchlayer.deployRelease.
 func deployRelease(client nico.Client, r release) error {
+	script, env := releaseScript(r)
+	return client.RunScript(script, env)
+}
+
+// releaseScript renders the shell for deployRelease and the env carrying
+// the inline values files.
+func releaseScript(r release) (string, map[string]string) {
 	const timeoutSeconds = 600
 	env := map[string]string{}
 	var script strings.Builder
 	script.WriteString(`export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"` + "\n")
+	script.WriteString(kubectlFallback)
 	kubectl := "microk8s kubectl"
-	if r.kubeconfig != "" {
-		fmt.Fprintf(&script, "export KUBECONFIG=%s\n", shellQuote(r.kubeconfig))
-		kubectl = "kubectl"
+	// The tenant is always addressed with an explicit --kubeconfig (helm and
+	// kubectl): on a MicroK8s host `kubectl` is typically a wrapper for
+	// `microk8s kubectl`, which ignores the KUBECONFIG variable and would act
+	// on the host cluster instead (seen live).
+	var kubeconfigArgs []string
+	if r.tenant {
+		script.WriteString("tenant_kubeconfig=" + tenantKubeconfigExpr + "\n")
+		script.WriteString(`[ -s "$tenant_kubeconfig" ] || { echo "PRECONDITION FAILED: tenant kubeconfig $tenant_kubeconfig missing (install-vmaas-tenant-sdn extracts it)" >&2; exit 1; }` + "\n")
+		kubectl = `kubectl --kubeconfig "$tenant_kubeconfig"`
+		kubeconfigArgs = []string{"--kubeconfig", "${tenant_kubeconfig}"}
 	}
 
-	valuesArgs := make([]string, 0, len(r.values))
+	chartRef := r.chartRef
+	var valuesArgs []string
+	if len(r.chartValuesFiles) > 0 {
+		chartName := path.Base(strings.TrimSuffix(r.chartRef, "/"))
+		pullArgs := "helm pull " + shellQuote(r.chartRef)
+		if r.version != "" {
+			pullArgs += " --version " + shellQuote(r.version)
+		}
+		fmt.Fprintf(&script, "chart_dir=\"$(mktemp -d)\"\ntrap 'rm -rf \"$chart_dir\"' EXIT\n%s --untar --untardir \"$chart_dir\"\n", pullArgs)
+		chartRef = "${chart_dir}/" + chartName
+		for _, file := range r.chartValuesFiles {
+			fmt.Fprintf(&script, "[ -f %s/%s ] || { echo \"PRECONDITION FAILED: chart %s %s ships no %s\" >&2; exit 1; }\n",
+				chartRef, shellQuote(file), r.chartRef, r.version, file)
+			valuesArgs = append(valuesArgs, "-f", chartRef+"/"+file)
+		}
+	}
 	for i, content := range r.values {
 		if strings.TrimSpace(content) == "" {
 			continue
@@ -52,29 +106,33 @@ func deployRelease(client nico.Client, r release) error {
 		valuesArgs = append(valuesArgs, "-f", file)
 	}
 
+	helmKubeconfig := strings.Join(kubeconfigArgs, " ")
 	fmt.Fprintf(&script, `release_status="$(
-	helm status %s --namespace %s --output json 2>/dev/null |
+	helm %s status %s --namespace %s --output json 2>/dev/null |
 		python3 -c 'import json, sys; print(json.load(sys.stdin).get("info", {}).get("status", ""))' 2>/dev/null ||
 		true
 )"
 case "${release_status}" in
 pending-install|pending-upgrade|pending-rollback)
 	echo %s
-	helm uninstall %s --namespace %s --wait --timeout %ds
+	helm %s uninstall %s --namespace %s --wait --timeout %ds
 	;;
 esac
 `,
-		shellQuote(r.name), shellQuote(r.namespace),
+		helmKubeconfig, shellQuote(r.name), shellQuote(r.namespace),
 		shellQuote("Removing interrupted Helm release "+r.name),
-		shellQuote(r.name), shellQuote(r.namespace), timeoutSeconds,
+		helmKubeconfig, shellQuote(r.name), shellQuote(r.namespace), timeoutSeconds,
 	)
 
-	helmArgs := []string{"upgrade", "--install", r.name, r.chartRef, "--namespace", r.namespace, "--create-namespace"}
-	if r.version != "" {
+	helmArgs := append(append([]string{}, kubeconfigArgs...), "upgrade", "--install", r.name, chartRef, "--namespace", r.namespace, "--create-namespace")
+	if r.version != "" && len(r.chartValuesFiles) == 0 {
 		helmArgs = append(helmArgs, "--version", r.version)
 	}
 	helmArgs = append(helmArgs, valuesArgs...)
-	helmArgs = append(helmArgs, "--wait", "--timeout", strconv.Itoa(timeoutSeconds)+"s")
+	if !r.noWait {
+		helmArgs = append(helmArgs, "--wait")
+	}
+	helmArgs = append(helmArgs, "--timeout", strconv.Itoa(timeoutSeconds)+"s")
 
 	script.WriteString("HELM_STATUS=0\nhelm")
 	for _, arg := range helmArgs {
@@ -97,7 +155,7 @@ esac
 fi
 `, r.namespace, kubectl, r.namespace, kubectl, r.namespace, kubectl, r.namespace)
 
-	return client.RunScript(script.String(), env)
+	return script.String(), env
 }
 
 func releaseEnvKey(name string) string {

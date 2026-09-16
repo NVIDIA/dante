@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# ovn-kubernetes (NGC fcypcg1knhby/vmaas-dev chart 1.5.x) values overlay for
+# the VMaaS tenant cluster, layered on the chart's own
+# values-vmaas-no-dpu-ovn-ic.yaml (overlay mode, no DPU) and
+# values-images.yaml. The keys mirror dsx-sbom's customValues for the
+# tenant cluster (components/launchlayer-vmaas-compute/values.yaml and
+# dsx-dev-envs configs/ytl-dev2-dh1 secondaryClusters[0].computeOverrides):
+# tenant API server, pod/service networks matching the TenantControlPlane,
+# image org and pull secret, CoreDNS ClusterIP, one control-plane replica.
+#
+# Differences from dsx-sbom, on purpose:
+# - the no-DPU profile instead of values-vmaas-nooverlay-dpu-host.yaml (the
+#   lab's workers have no BlueField DPU; see tasks/vmaas/README.md);
+# - ovnkube-control-plane runs without a node affinity. The profile pins it
+#   to node-role.kubernetes.io/control-plane and the subchart's own default
+#   to ngn2.nvidia.com/hosttype=NGN-MASTER; a Kamaji tenant has no
+#   control-plane nodes at all, only kubeadm-joined workers, so either pin
+#   leaves the Deployment Pending forever (seen live). `affinity: null` is
+#   not enough (the subchart default comes back) and the Deployment has no
+#   affinityTemplate knob, so the node-selector term list is replaced by
+#   one every Linux node matches; the one-per-node anti-affinity stays;
+# - the pod MTU follows the lab fabric (see DefaultPodMTU in vmaas.go).
+# Placeholders (uppercase, dante-prefixed) are rendered by pkg/dsx/vmaas before install.
+k8sAPIServer: DANTE_TENANT_API_SERVER
+podNetwork: DANTE_POD_NETWORK
+serviceNetwork: DANTE_SERVICE_CIDR
+mtu: DANTE_POD_MTU
+global:
+  imageRepositoryPrefix: DANTE_IMAGE_REPOSITORY_PREFIX
+  imagePullSecretName: DANTE_PULL_SECRET_NAME
+  corednsClusterIP: DANTE_COREDNS_CLUSTER_IP
+  # The default-network NetworkAttachmentDefinition multus delegates every
+  # pod to (multus clusterDefaultNad, dsx-sbom: default/cluster-network).
+  # The vmaas DPU profiles set this; the no-DPU profile falls back to
+  # default/ovn-primary, and with the names apart no sandbox can be created
+  # ("failed to get clusterNetwork cluster-network", seen live).
+  clusterDefaultNad: DANTE_CLUSTER_DEFAULT_NAD
+ovnkube-control-plane:
+  replicas: 1
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: kubernetes.io/os
+                operator: In
+                values:
+                  - linux

@@ -440,13 +440,21 @@ settings:
       \                      - printf \"[Resolve]\\nDNS=8.8.8.8 1.1.1.1\\n\" > /etc/systemd/resolved.conf.d/dns_servers.conf\n\
       \                      - systemctl restart systemd-resolved\n                    packages:\n   \
       \                   - qemu-guest-agent\n                    runcmd:\n                      - systemctl\
-      \ enable --now qemu-guest-agent\n# Join GB200 workers (BareMetalNode path); v1.0.x: join_cluster_settings\
-      \ is a sibling of host_provisioning in the settings payload, string script fields, no node_labels.\n\
-      join_cluster_settings:\n  GPU:\n    node_pool_id: ll-secondary-gpu # free label: names baremetalnode-configmap-<id>\
-      \ + the BareMetalNode nodePoolRef (not a carbide pool UUID)\n    join_cluster_secret:\n      namespace:\
-      \ dsx-ll-tenant-0\n      name: tenant-admin-kubeconfig\n      key: admin.conf\n    install_setup_script:\
-      \ \"\" # empty: node-prep is done by the host OS profile cloud-init (NKE bundles + OVS)\n    pre_join_setup_script:\
-      \ |\n      #!/usr/bin/env bash\n      set -euo pipefail\n      # Wait for cloud-init node-prep (incl.\
-      \ kernel-downgrade reboot) before kubeadm join.\n      FLAG=\"/var/lib/nke/.reboot-complete\"\n\
-      \      while [ ! -e \"$FLAG\" ]; do echo \"bmn-wait: waiting for $FLAG\"; sleep 10; done\n     \
-      \ echo \"bmn-wait: host ready\"\n    post_join_setup_script: \"\"\n"
+      \ enable --now qemu-guest-agent\n# Cluster-node join profiles (v1.1.34 `cluster_node_profiles`; the\
+      \ v1.0.x `join_cluster_settings` block is no longer read). A `compute-form: baremetal-node`\
+      \ instance type names one of these through `cluster-node-profile`; the bare-metal instance\
+      \ controller runs install_script + pre_join_script over SSH (each under\
+      \ cluster-node.ssh_command_timeout_seconds), then `kubeadm join` against the tenant control\
+      \ plane (cluster-node.work_cluster_config_path = the mirrored tenant-admin-kubeconfig).\n\
+      cluster_node_profiles:\n  \"nke-worker:1.0.0\":\n    name: nke-worker\n    version: \"1.0.0\"\n\
+      \    description: \"NKE host joining the VMaaS tenant cluster as a worker (kubeadm join)\"\n\
+      \    node_pool: vmaas-workers # stamped as launchlayer.nvidia.com/node-pool on the Node\n\
+      \    install_script: \"\" # node prep (containerd, kubelet, kubeadm) is done by the NKE host OS profile cloud-init\n\
+      \    pre_join_script: |\n      #!/usr/bin/env bash\n      set -euo pipefail\n      # Wait for cloud-init\
+      \ node-prep (incl. the kernel-downgrade reboot) before kubeadm join. Bounded\n      # below the\
+      \ controller's SSH command timeout so a stuck host fails the phase with this\n      # message instead\
+      \ of a bare timeout.\n      FLAG=\"/var/lib/nke/.reboot-complete\"\n      for _ in $(seq 1 84); do\
+      \ [ -e \"$FLAG\" ] && break; echo \"bmn-wait: waiting for $FLAG\"; sleep 10; done\n      [ -e \"$FLAG\"\
+      \ ] || { echo \"bmn-wait: $FLAG never appeared (cloud-init node-prep did not finish)\" >&2; exit 1; }\n\
+      \      echo \"bmn-wait: host ready\"\n    post_join_script: \"\"\n    node_labels:\n      launchlayer.nvidia.com/vmaas-worker:\
+      \ \"true\"\n"
