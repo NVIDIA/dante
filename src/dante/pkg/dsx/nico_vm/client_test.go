@@ -266,6 +266,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"Recreating the DANTE-owned NICo VM stack",
 		`stack down --force -f "$DEFERRED_VM_MANIFEST"`,
 		`[ "$deployment_complete" != true ]`,
+		`machine detach-config-drive "$machine"`,
+		`start "$machine"`,
 	} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
 			t.Errorf("deploy asset is missing changed-stack recovery contract %q", requiredContract)
@@ -654,7 +656,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		t.Error("DHCP relay does not have the minimal capabilities needed to bind UDP/67 and use raw sockets")
 	}
 	for _, requiredContract := range []string{
-		"ADMIN_CLIENT_MACS = HOST_CLIENT_MACS\n",
+		"DPU_CLIENT_MACS = {\n      bytes.fromhex(f\"020000{number:02x}0003\")\n      for number in range(1, MACHINE_COUNT + 1)\n    }",
+		"ADMIN_CLIENT_MACS = HOST_CLIENT_MACS | DPU_CLIENT_MACS\n",
 		"command: [sysctl, -w, net.ipv4.ip_forward=1]",
 		"PXE_BOOT_CLIENT_MACS = HOST_CLIENT_MACS | BLANK_DPU_CLIENT_MACS",
 		"client_mac in PXE_BOOT_CLIENT_MACS",
