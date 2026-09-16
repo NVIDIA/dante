@@ -153,6 +153,7 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 			CloneResolved:              resourceService.Clone,
 			StartResolved:              resourceService.Start,
 			StopResolved:               resourceService.Stop,
+			DetachConfigDriveResolved:  resourceService.DetachConfigDrive,
 			RestartResolved:            resourceService.Restart,
 			KillResolved:               resourceService.Kill,
 			FreezeResolved:             resourceService.Freeze,

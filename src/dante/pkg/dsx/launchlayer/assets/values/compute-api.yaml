@@ -16,7 +16,7 @@ computeApi:
   natsStreamCreate:
     enabled: true
     auth:
-      issuerUrl: "http://10.152.183.44:8082/realms/event-bus"
+      issuerUrl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
       existingSecret: csc-nats-streamcreate-credentials
       scopes: ["mqtt"]
   postgres:
@@ -49,7 +49,7 @@ computeApi:
               # source (internal/server/service.go's New calls pubsub.New
               # synchronously before cmd/main.go starts the HTTP server).
               nats:
-                issuerurl: "http://10.152.183.44:8082/realms/event-bus"
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
                 {{ with secret "kv/components/event-bus/launchlayer-nats-serviceauth" }}
                 clientid: "{{ .Data.data.client_id }}"
                 clientsecret: "{{ .Data.data.client_secret }}"

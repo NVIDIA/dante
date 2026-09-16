@@ -4,6 +4,7 @@
 package deploy_launch_layer_csc
 
 import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/eventbus"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/launchlayer"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
@@ -34,13 +35,21 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, nil
 	}
 
+	keycloakSecretsDir := t.conf.KeycloakSecretsDir
+	if keycloakSecretsDir == "" && r.ConfigureEventBusKeycloakRealm != nil {
+		keycloakSecretsDir = r.ConfigureEventBusKeycloakRealm.SecretsDir
+	}
+	if keycloakSecretsDir == "" {
+		keycloakSecretsDir = eventbus.DefaultKeycloakSecretsDir
+	}
+
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)
 	if err != nil {
 		return r, err
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	if err := launchlayer.DeployLaunchLayerCSC(client); err != nil {
+	if err := launchlayer.DeployLaunchLayerCSC(client, keycloakSecretsDir, t.conf.NGCLaunchlayerAPIKey); err != nil {
 		return r, err
 	}
 	r.DeployLaunchLayerCsc = &types.Result{Done: true}

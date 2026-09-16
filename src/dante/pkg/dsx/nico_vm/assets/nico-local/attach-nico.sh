@@ -11,6 +11,9 @@ PXE_ARTIFACT_IMAGE=${NICO_LOCAL_PXE_ARTIFACT_IMAGE:-127.0.0.1:5000/nico/nico-loc
 X86_PXE_BOOT_URL=${NICO_LOCAL_X86_PXE_BOOT_URL:-http://192.168.49.202:8080/public/blobs/internal/x86_64/ipxe.efi}
 ARM_PXE_BOOT_URL=${NICO_LOCAL_ARM_PXE_BOOT_URL:-http://192.168.49.202:8080/public/blobs/internal/aarch64/ipxe.efi}
 STATIC_PXE_URL=${NICO_LOCAL_STATIC_PXE_URL:-http://192.168.49.202:8080}
+# Tenant instance prefix (LaunchLayer vpc-shard site-prefix); the router NATs
+# and routes back exactly this. Single source: pkg/dsx/nico TenantSitePrefix.
+TENANT_SITE_PREFIX=${NICO_LOCAL_TENANT_SITE_PREFIX:-7.243.100.0/25}
 SNAPSHOT_DIR=${NICO_VM_SNAPSHOT_DIR:-${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}/dante-phases/nico-attachment-snapshot}
 MACHINE_COUNT=${NICO_LOCAL_MACHINE_COUNT:-$(cat "${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}/dante-phases/machine-count" 2>/dev/null || printf '3')}
 FORCE_INJECT=${NICO_LOCAL_FORCE_INJECT:-$(cat "${VM_STATE_DIR:-$HOME/.local/state/dante-nico-vm}/dante-phases/force-inject-count" 2>/dev/null || printf '0')}
@@ -299,7 +302,7 @@ kube get configmap nico-api-site-config-files -n nico-system -o json |
 # client-side apply try to clear resourceVersion and fail validation.
 kube apply --server-side --field-manager=dante-nico-vm -f "$example_dir/k8s/networks.yaml"
 kube apply -f "$example_dir/k8s/bmc-time.yaml"
-kube apply -f "$example_dir/k8s/router.yaml"
+sed -e "s|DANTE_TENANT_SITE_PREFIX|$TENANT_SITE_PREFIX|g" "$example_dir/k8s/router.yaml" | kube apply -f -
 
 dhcp_image=$(kube get deployment nico-dhcp -n nico-system -o jsonpath='{.spec.template.spec.containers[0].image}')
 pxe_image=$(kube get deployment nico-pxe -n nico-system -o jsonpath='{.spec.template.spec.containers[?(@.name=="nico-pxe")].image}')
@@ -366,10 +369,25 @@ kube patch deployment nico-api -n nico-system --type strategic -p "$nico_api_rea
 kube rollout restart deployment/nico-pxe -n nico-system >/dev/null
 kube rollout restart deployment/nico-api -n nico-system >/dev/null
 kube rollout restart deployment/nico-local-dhcp-relay -n nico-system >/dev/null
+# The router must restart alongside the other Multus-attached deployments:
+# unexport-networks.sh deletes the nico-vm-fabric/nico-vm-admin bridges, and a
+# pod that outlives that deletion keeps host-side veths with no bridge master
+# after the export is recreated -- an applied-but-unchanged Deployment never
+# recreates its pod. Confirmed live: a four-day-old router pod had both veths
+# orphaned, so no DPU could reach the 10.120.0.1 VTEP (EVPN dead, zero BGP
+# neighbors) and host PXE fetches never arrived at nico-pxe.
+kube rollout restart deployment/nico-local-router -n nico-system >/dev/null
 
-for deployment in nico-pxe nico-dhcp nico-bmc-proxy nico-api nico-local-dhcp-relay; do
+for deployment in nico-pxe nico-dhcp nico-bmc-proxy nico-api nico-local-dhcp-relay nico-local-router; do
   kube rollout status deployment/"$deployment" -n nico-system --timeout=8m
 done
+
+router_pod=$(ready_pod nico-local-router)
+kube get pod "$router_pod" -n nico-system -o jsonpath='{.metadata.annotations.k8s\.v1\.cni\.cncf\.io/network-status}' |
+  jq -e '[.[] | select(.interface == "fabric" or .interface == "bmcadmin")] | length == 2' >/dev/null || {
+  echo "nico-local-router is missing its fabric/bmcadmin Multus attachments" >&2
+  exit 1
+}
 
 for deployment in nico-pxe nico-dhcp nico-bmc-proxy nico-api; do
   pod=$(ready_pod "$deployment")

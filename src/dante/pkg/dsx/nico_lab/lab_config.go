@@ -8,7 +8,21 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 )
+
+// nicoLabVPCVNIRangesPython renders nico.VPCVNIPoolRangesTOML as the
+// replacement value the site-config Python below writes for the
+// `[pools.vpc-vni]` ranges: re-indented for the nico-core.yaml block scalar
+// (6 spaces) and newline-escaped for a single-quoted Python string literal.
+func nicoLabVPCVNIRangesPython() string {
+	lines := strings.Split(nico.VPCVNIPoolRangesTOML, "\n")
+	for i, line := range lines {
+		lines[i] = "      " + line
+	}
+	return strings.Join(lines, `\n`)
+}
 
 const nicoCoreDatacenterASNCompatibilityPython = `# Some NICo revisions place the root datacenter_asn assignment after the
 # [machine_state_controller] header. TOML keeps that table active until the next
@@ -708,7 +722,7 @@ required_replacements = {
     '      ranges = []                                # REQUIRED: your VXLAN VNI range, e.g. [{ start = "1024500", end = "1024800" }]':
         '      ranges = [{ start = "1024500", end = "1024599" }]',
     '      ranges = []\n\n      # -----------------------------------------------------------------------\n      # Networks':
-        '      ranges = [{ start = "60000", end = "60099" }]\n\n      # -----------------------------------------------------------------------\n      # Networks',
+        '`+nicoLabVPCVNIRangesPython()+`\n\n      # -----------------------------------------------------------------------\n      # Networks',
     '      - metallb.universe.tf/loadBalancerIPs: ""  # REQUIRED: DNS instance-0 VIP (external pool)':
         f'      - metallb.universe.tf/loadBalancerIPs: "{external_addresses[1]}"',
     '      - metallb.universe.tf/loadBalancerIPs: ""  # REQUIRED: DNS instance-1 VIP (external pool)':

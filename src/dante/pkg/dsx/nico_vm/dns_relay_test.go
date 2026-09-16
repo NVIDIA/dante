@@ -81,6 +81,41 @@ with socket.socket() as upstream:
     worker.join(3)
     responder.join(3)
     assert not worker.is_alive() and not responder.is_alive()
+
+# When the site DNS answers NXDOMAIN and a fallback resolver is configured,
+# the same query is re-asked over TCP at the fallback and its answer returned.
+with socket.socket() as upstream, socket.socket() as fallback:
+    for listener in (upstream, fallback):
+        listener.bind(('127.0.0.1', 0))
+        listener.listen()
+        listener.settimeout(3)
+    DNS_UPSTREAM = upstream.getsockname()
+    DNS_FALLBACK = fallback.getsockname()
+    packet = query('public.example')
+    nxdomain = packet[:2] + struct.pack('!H', 0x8183) + packet[4:]
+    answer = packet[:2] + struct.pack('!HHHHH', 0x8180, 1, 1, 0, 0) + packet[12:] + b'\xc0\x0c' + struct.pack('!HHIH', 1, 1, 60, 4) + bytes([203, 0, 113, 7])
+    def serve(listener, reply):
+        peer, _ = listener.accept()
+        with peer, peer.makefile('rb') as stream:
+            size = struct.unpack('!H', stream.read(2))[0]
+            assert stream.read(size) == packet
+            peer.sendall(struct.pack('!H', len(reply)) + reply)
+    responders = [threading.Thread(target=serve, args=(upstream, nxdomain), daemon=True),
+                  threading.Thread(target=serve, args=(fallback, answer), daemon=True)]
+    for responder in responders:
+        responder.start()
+    client, server = socket.socketpair()
+    client.settimeout(3)
+    worker = threading.Thread(target=proxy_dns_tcp, args=(server, ('local-test', 0)), daemon=True)
+    worker.start()
+    with client, client.makefile('rb') as stream:
+        client.sendall(struct.pack('!H', len(packet)) + packet)
+        size = struct.unpack('!H', stream.read(2))[0]
+        assert stream.read(size) == answer
+    worker.join(3)
+    for responder in responders:
+        responder.join(3)
+    assert not worker.is_alive() and not any(r.is_alive() for r in responders)
 `
 	command := exec.Command("python3", "-c", check)
 	command.Stdin = strings.NewReader(config.Data["relay.py"])

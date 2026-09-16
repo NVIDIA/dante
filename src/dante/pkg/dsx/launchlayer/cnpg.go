@@ -29,9 +29,34 @@ import "github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 // CNPG immediately notice and apply the current secret content. Confirmed
 // live: the annotate-then-poll sequence below applies the password within
 // seconds, where blind polling alone never converged at all.
+//
+// Also pre-creates the launchlayer-dh and launchlayer-csc namespaces
+// (idempotent Namespace applies, nothing else) before applying the shared
+// VaultAuth manifest. That manifest defines a vault-dgxc-dsx-auth
+// ServiceAccount in both namespaces, but this task (deploy-launch-layer
+// step 3) always runs before the tasks that otherwise create those
+// namespaces (apply-launch-layer-dh-resources, step 5, and
+// apply-csc-resources, step 11) -- confirmed live: without this, `kubectl
+// apply` on the VaultAuth manifest fails outright with "namespaces
+// \"launchlayer-csc\" not found", aborting the whole workflow this early
+// regardless of which tier(s) are being deployed.
+//
+// Also disables Calico's felix xdpEnabled here, this task's earliest safe
+// point (step 3, before any tier-specific work). This was previously only
+// applied by seed-launch-layer-dh-credentials (step 4) -- but it's a
+// cluster-wide dataplane fix, not a DH-tier credential, and a CSC-only run
+// that skips the DH task never applied it. Confirmed live: without it,
+// felix gets stuck in a continuous XDP-program resync failure loop on the
+// lo interface ("Can't replace active BPF XDP link", repeating every
+// ~0.5s), which starves felix's real dataplane reconciliation and broke
+// pod-to-pod networking cluster-wide -- DNS resolution timed out even for
+// a direct query to CoreDNS's own pod IP, bypassing kube-proxy/NAT
+// entirely. Idempotent: patching an already-disabled field is a no-op.
 func ApplyCNPGResources(client nico.Client) error {
 	return runScriptWithRetry(client, applyCNPGResourcesScript, map[string]string{
 		"DANTE_CNPG_NAMESPACES_MANIFEST":            cnpgNamespacesManifest,
+		"DANTE_LAUNCHLAYER_DH_NAMESPACE_MANIFEST":   launchlayerDHNamespaceManifest,
+		"DANTE_LAUNCHLAYER_CSC_NAMESPACE_MANIFEST":  launchlayerCSCNamespaceManifest,
 		"DANTE_VAULT_AUTH_MANIFEST":                 vaultAuthManifest,
 		"DANTE_CNPG_SHARED_DB_CREDENTIALS_MANIFEST": cnpgSharedDBCredentialsManifest,
 	}, 3)
@@ -45,6 +70,9 @@ vexec() {
   microk8s kubectl exec -n vault vault-0 -c vault -- env VAULT_SKIP_VERIFY=true VAULT_TOKEN="$VAULT_TOKEN" vault "$@"
 }
 
+echo "== Calico XDP BPF retry loop fix (cluster-wide, needed regardless of tier) =="
+microk8s kubectl patch felixconfiguration default --type merge -p '{"spec":{"xdpEnabled":false}}'
+
 echo "== seed ll_shard_allocation Postgres password =="
 PASSWORD=$(openssl rand -base64 24)
 vexec kv put kv/components/cnpg-shared/ll-shard-allocation-db-credentials password="$PASSWORD" > /dev/null
@@ -53,6 +81,14 @@ echo "== cnpg-system + cnpg-shared namespaces =="
 NAMESPACES_FILE="$(mktemp)"
 printf '%s' "${DANTE_CNPG_NAMESPACES_MANIFEST}" > "${NAMESPACES_FILE}"
 microk8s kubectl apply -f "${NAMESPACES_FILE}"
+
+echo "== launchlayer-dh + launchlayer-csc namespaces (needed by the VaultAuth manifest below, before either tier's own resources task runs) =="
+LL_DH_NS_FILE="$(mktemp)"
+printf '%s' "${DANTE_LAUNCHLAYER_DH_NAMESPACE_MANIFEST}" > "${LL_DH_NS_FILE}"
+microk8s kubectl apply -f "${LL_DH_NS_FILE}"
+LL_CSC_NS_FILE="$(mktemp)"
+printf '%s' "${DANTE_LAUNCHLAYER_CSC_NAMESPACE_MANIFEST}" > "${LL_CSC_NS_FILE}"
+microk8s kubectl apply -f "${LL_CSC_NS_FILE}"
 
 echo "== VaultAuth ServiceAccounts =="
 VAULT_AUTH_FILE="$(mktemp)"

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"gopkg.in/yaml.v3"
 )
@@ -160,42 +161,46 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	defer gzipReader.Close()
 
 	required := map[string]bool{
-		"examples/nico-local/run.sh":                                   false,
-		"examples/nico-local/down.sh":                                  false,
-		"examples/nico-local/stop-dpu-builds.sh":                       false,
-		"examples/nico-local/stop-power-controller.sh":                 false,
-		"examples/nico-local/verify.sh":                                false,
-		"examples/nico-local/verify-power-control.sh":                  false,
-		"examples/nico-local/vm.yaml":                                  false,
-		"examples/nico-local/arm64-services.Dockerfile":                false,
-		"examples/nico-local/build-arm64-nico.sh":                      false,
-		"examples/nico-local/build-bmc-mock.sh":                        false,
-		"examples/nico-local/build-pxe-artifacts.sh":                   false,
-		"examples/nico-local/publish-site-root.sh":                     false,
-		"examples/nico-local/boot-artifacts/arm64.ipxe":                false,
-		"examples/nico-local/boot-artifacts/dhcp.network":              false,
-		"examples/nico-local/cmd/nico-local-tftpd/main.go":             false,
-		"examples/nico-local/bmc/Image.pkr.hcl":                        false,
-		"examples/nico-local/bmc/first-boot.sh":                        false,
-		"examples/nico-local/bmc/run-bmc.sh":                           false,
-		"examples/nico-local/bmc/vm-nico-bmc.service":                  false,
-		"examples/nico-local/bmc-mock/configurable-dpu-firmware.patch": false,
-		"examples/nico-local/node/Image.pkr.hcl":                       false,
-		"examples/nico-local/node-arm64/Image.pkr.hcl":                 false,
-		"examples/nico-local/dpu/Image.pkr.hcl":                        false,
-		"examples/nico-local/dpu/machine-interface-id.sh":              false,
-		"examples/nico-local/dpu/run-scout.sh":                         false,
-		"examples/nico-local/dpu/vm-nico-dpu-agent.service":            false,
-		"examples/nico-local/dpu/vm-nico-dpu-agent-scout.conf":         false,
-		"examples/nico-local/dpu/vm-nico-dpu-scout.service":            false,
-		"examples/nico-local/dpu/vm-nico-dhcp-server.service":          false,
-		"examples/nico-local/dpu/vm-nico-metadata.service":             false,
-		"examples/nico-local/dpu/vm-nico-agent-filesystem.conf":        false,
-		"examples/nico-local/k8s/networks.yaml":                        false,
-		"examples/nico-local/k8s/dhcp-relay.yaml":                      false,
-		"examples/nico-local/k8s/pxe-patch.json":                       false,
-		"examples/nico-e2e/images/dpu-agent/Dockerfile":                false,
-		"examples/nico-e2e/images/dhcp-server/Dockerfile":              false,
+		"examples/nico-local/run.sh":                                       false,
+		"examples/nico-local/down.sh":                                      false,
+		"examples/nico-local/stop-dpu-builds.sh":                           false,
+		"examples/nico-local/stop-power-controller.sh":                     false,
+		"examples/nico-local/verify.sh":                                    false,
+		"examples/nico-local/verify-power-control.sh":                      false,
+		"examples/nico-local/vm.yaml":                                      false,
+		"examples/nico-local/arm64-services.Dockerfile":                    false,
+		"examples/nico-local/build-arm64-nico.sh":                          false,
+		"examples/nico-local/build-bmc-mock.sh":                            false,
+		"examples/nico-local/build-pxe-artifacts.sh":                       false,
+		"examples/nico-local/publish-site-root.sh":                         false,
+		"examples/nico-local/boot-artifacts/arm64.ipxe":                    false,
+		"examples/nico-local/boot-artifacts/dhcp.network":                  false,
+		"examples/nico-local/cmd/nico-local-tftpd/main.go":                 false,
+		"examples/nico-local/bmc/Image.pkr.hcl":                            false,
+		"examples/nico-local/bmc/first-boot.sh":                            false,
+		"examples/nico-local/bmc/run-bmc.sh":                               false,
+		"examples/nico-local/bmc/vm-nico-bmc.service":                      false,
+		"examples/nico-local/bmc-mock/configurable-dpu-firmware.patch":     false,
+		"examples/nico-local/bmc-mock/persistent-libvirt-boot-order.patch": false,
+		"examples/nico-local/node/Image.pkr.hcl":                           false,
+		"examples/nico-local/node-arm64/Image.pkr.hcl":                     false,
+		"examples/nico-local/dpu/Image.pkr.hcl":                            false,
+		"examples/nico-local/dpu/machine-interface-id.sh":                  false,
+		"examples/nico-local/dpu/run-scout.sh":                             false,
+		"examples/nico-local/dpu/vm-nico-dpu-agent.service":                false,
+		"examples/nico-local/dpu/vm-nico-dpu-agent-scout.conf":             false,
+		"examples/nico-local/dpu/vm-nico-dpu-scout.service":                false,
+		"examples/nico-local/dpu/vm-nico-dhcp-server.service":              false,
+		"examples/nico-local/dpu/vm-nico-metadata.service":                 false,
+		"examples/nico-local/dpu/vm-nico-agent-filesystem.conf":            false,
+		"examples/nico-local/k8s/networks.yaml":                            false,
+		"examples/nico-local/k8s/router.yaml":                              false,
+		"examples/nico-local/router/Dockerfile":                            false,
+		"examples/nico-local/build-router.sh":                              false,
+		"examples/nico-local/k8s/dhcp-relay.yaml":                          false,
+		"examples/nico-local/k8s/pxe-patch.json":                           false,
+		"examples/nico-e2e/images/dpu-agent/Dockerfile":                    false,
+		"examples/nico-e2e/images/dhcp-server/Dockerfile":                  false,
 	}
 	contents := map[string]string{}
 	tarReader := tar.NewReader(gzipReader)
@@ -233,6 +238,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/dpu-target/Image.pkr.hcl" ||
 			name == "examples/nico-local/bmc/run-bmc.sh" || name == "examples/nico-local/bmc/vm-nico-bmc.service" ||
 			name == "examples/nico-local/bmc-mock/configurable-dpu-firmware.patch" ||
+			name == "examples/nico-local/bmc-mock/persistent-libvirt-boot-order.patch" ||
 			name == "examples/nico-local/dpu/Image.pkr.hcl" || name == "examples/nico-local/dpu/machine-interface-id.sh" || name == "examples/nico-local/dpu/run-scout.sh" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-agent.service" ||
 			name == "examples/nico-local/dpu/vm-nico-metadata.service" ||
@@ -243,7 +249,10 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/boot-artifacts/dhcp.network" ||
 			name == "examples/nico-local/build-arm64-nico.sh" || name == "examples/nico-local/pxe-boot-dpus.sh" ||
 			name == "examples/nico-local/pxe-boot-hosts.sh" ||
-			name == "examples/nico-local/refresh-dpu-shim.sh" {
+			name == "examples/nico-local/refresh-dpu-shim.sh" ||
+			name == "examples/nico-local/k8s/router.yaml" ||
+			name == "examples/nico-local/router/Dockerfile" ||
+			name == "examples/nico-local/build-router.sh" {
 			content, readErr := io.ReadAll(tarReader)
 			if readErr != nil {
 				t.Fatal(readErr)
@@ -405,9 +414,78 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
   "$context_dir/aarch64/scout.efi"`) {
 		t.Error("PXE artifact builder still publishes the qcow imager as Scout")
 	}
-	for _, buildScript := range []string{"build-bmc-mock.sh", "build-dhcp-server.sh", "build-dpu-agent.sh"} {
+	for _, buildScript := range []string{"build-bmc-mock.sh", "build-dhcp-server.sh", "build-dpu-agent.sh", "build-router.sh"} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], buildScript) {
 			t.Errorf("deploy asset does not invoke %s", buildScript)
+		}
+	}
+	// The router image is consumed by k8s/router.yaml and by every DPU
+	// shim's nico-evpn container; it must be built and pushed by the deploy,
+	// not by hand, and must carry iptables for tenant egress NAT.
+	for _, requiredContract := range []string{
+		`--tag "$router_image" "$example_dir/router"`,
+		"localhost:5000/nico/nico-local-router:nico-local",
+		"--platform linux/arm64 --push",
+	} {
+		if !strings.Contains(contents["examples/nico-local/build-router.sh"], requiredContract) {
+			t.Errorf("router image build is missing contract %q", requiredContract)
+		}
+	}
+	if !strings.Contains(contents["examples/nico-local/router/Dockerfile"], " nftables ") {
+		t.Error("router image does not install nftables (tenant egress NAT)")
+	}
+	// Tenant internet egress: kernel default in the services VRF (advertised
+	// by FRR only while it exists, via import-check), prefix-scoped
+	// masquerade out the pod interface in a named nft table with counters, an
+	// explicit return-path rule ahead of the l3mdev rule, MSS clamp for the
+	// 1450-byte VXLAN path, and relay-bound traffic (DNS and the NICo API
+	// proxy Scout needs during cleanup) sourced from the router so replies
+	// can return. The prefix is rendered by attach-nico.sh from the shared
+	// nico.TenantSitePrefix, never hardcoded here.
+	for _, requiredContract := range []string{
+		"      network 0.0.0.0/0\n",
+		"tenant_site_prefix=DANTE_TENANT_SITE_PREFIX",
+		`ip route replace table 10050100 default via "$pod_gateway" dev eth0 onlink metric 100`,
+		`ip rule add to "$tenant_site_prefix" lookup 10050100 priority 900`,
+		"table ip nico_egress {",
+		"type nat hook postrouting priority srcnat; policy accept;",
+		`oifname "eth0" ip saddr $tenant_site_prefix counter masquerade`,
+		`oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 udp dport 53 counter masquerade`,
+		`oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 tcp dport { 53, 443, 5000 } counter masquerade`,
+		"sysctl -w net.bridge.bridge-nf-call-iptables=0",
+		// Mutable tag rebuilt by build-router.sh: a cached stale image has no
+		// nftables and crash-loops the pod.
+		"imagePullPolicy: Always",
+		// Container restarts reuse the netns: EVPN links must be recreated.
+		`for link in svi50100 vxlan-evpn br-evpn; do`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/k8s/router.yaml"], requiredContract) {
+			t.Errorf("router is missing tenant egress contract %q", requiredContract)
+		}
+	}
+	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "7.243.100.0") {
+		t.Error("router must not hardcode the tenant prefix; attach-nico.sh renders it from nico.TenantSitePrefix")
+	}
+	// Evaluating "rt mtu" on bridged frames crashed the station kernel; no
+	// route-dependent nft expressions may run in this pod's forward path.
+	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "maxseg size set rt mtu") {
+		t.Error("router must not clamp MSS via rt mtu (kernel NULL dereference on bridged TCP)")
+	}
+	// The relay masquerade is port-scoped to its listeners; an all-port rule
+	// would turn the relay into a general tenant boundary.
+	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "ip daddr 192.168.49.1 counter masquerade") {
+		t.Error("router must scope the relay masquerade to the relay's listener ports")
+	}
+	// PXE stays un-NATed: NICo matches boot requests by remote IP.
+	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "daddr 192.168.49.202") {
+		t.Error("router must not masquerade tenant traffic towards the PXE server")
+	}
+	for _, requiredContract := range []string{
+		"TENANT_SITE_PREFIX=${NICO_LOCAL_TENANT_SITE_PREFIX:-" + nico.TenantSitePrefix + "}",
+		`sed -e "s|DANTE_TENANT_SITE_PREFIX|$TENANT_SITE_PREFIX|g" "$example_dir/k8s/router.yaml" | kube apply -f -`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], requiredContract) {
+			t.Errorf("Multus attachment is missing tenant prefix rendering contract %q", requiredContract)
 		}
 	}
 	for _, requiredContract := range []string{
@@ -509,14 +587,23 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("BMC image is missing firmware/power contract %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"patch --batch --fuzz=0", "bmc-mock/configurable-dpu-firmware.patch", "tar --exclude=.git", `"$patched_source"`} {
+	for _, requiredContract := range []string{"patch --batch --fuzz=0", "configurable-dpu-firmware.patch", "persistent-libvirt-boot-order.patch", "tar --exclude=.git", `"$patched_source"`} {
 		if !strings.Contains(contents["examples/nico-local/build-bmc-mock.sh"], requiredContract) {
 			t.Errorf("BMC builder is missing isolated patch contract %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"dpu_bmc_firmware", "DpuFirmwareVersions", "persistent_boot_selection", "resolve_persistent_boot_selection"} {
+	for _, requiredContract := range []string{"dpu_bmc_firmware", "DpuFirmwareVersions"} {
 		if !strings.Contains(contents["examples/nico-local/bmc-mock/configurable-dpu-firmware.patch"], requiredContract) {
-			t.Errorf("bmc-mock patch is missing upstream simulator fix %q", requiredContract)
+			t.Errorf("bmc-mock firmware patch is missing upstream simulator fix %q", requiredContract)
+		}
+	}
+	// Upstream vmctl's boot-order patch: persistent BootOrder reaches the
+	// libvirt backend and is re-applied before every boot-capable power
+	// action, so network-first hosts network-boot on every NICo restart, not
+	// only the first (vmctl's network-boot request is one-shot).
+	for _, requiredContract := range []string{"persistent_boot_selection", "resolve_persistent_boot_selection", "reapply_effective_boot_order", "On | ForceOn | GracefulRestart | ForceRestart | PowerCycle"} {
+		if !strings.Contains(contents["examples/nico-local/bmc-mock/persistent-libvirt-boot-order.patch"], requiredContract) {
+			t.Errorf("bmc-mock boot-order patch is missing upstream simulator fix %q", requiredContract)
 		}
 	}
 	if strings.Contains(contents["examples/nico-local/run.sh"], "nico_forge_root_ca") ||
@@ -603,6 +690,28 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if strings.Contains(contents["examples/nico-local/attach-nico.sh"], "/opt/carbide/nico-admin-cli credential add-bmc") {
 		t.Error("Multus attachment must not invoke the admin CLI with nico-api's non-admin workload certificate")
 	}
+	// A router pod that outlives an unexport-networks.sh bridge deletion keeps
+	// orphaned host-side veths, severing every DPU from the 10.120.0.1 VTEP:
+	// the router must be restarted with the other Multus-attached deployments,
+	// gated on rollout completion, and verified to hold both attachments.
+	for _, requiredContract := range []string{
+		"kube rollout restart deployment/nico-local-router -n nico-system",
+		"nico-pxe nico-dhcp nico-bmc-proxy nico-api nico-local-dhcp-relay nico-local-router",
+		`router_pod=$(ready_pod nico-local-router)`,
+		`select(.interface == "fabric" or .interface == "bmcadmin")] | length == 2`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], requiredContract) {
+			t.Errorf("Multus attachment is missing router lifecycle contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{
+		"deployment/nico-local-router configmap/nico-local-router",
+		"deployment/nico-local-bmc-time",
+	} {
+		if !strings.Contains(contents["examples/nico-local/detach-nico.sh"], requiredContract) {
+			t.Errorf("NICo detachment does not clean up DANTE-owned resource %q", requiredContract)
+		}
+	}
 	if strings.Contains(contents["examples/nico-local/attach-nico.sh"], `put_vault_username_password "machines/bmc/$mac_address/root"`) {
 		t.Error("Multus attachment must not bypass the NICo API for per-MAC BMC credential updates")
 	}
@@ -687,6 +796,13 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		`"carbide-static-pxe.forge": PXE_SERVER`,
 		"for code in (5, 6)",
 		"message = append_option(message, code, link_selection)",
+		// nico-dns is site-authoritative only (NXDOMAIN for the internet); the
+		// relay falls back to the pod's own cluster resolver for those so DPUs
+		// and tenants resolve public names through 192.168.49.1.
+		`DNS_FALLBACK = (fields[1], 53)`,
+		"def dns_needs_fallback(response):",
+		"(response[3] & 0x0F) in (2, 3, 5)",
+		"response = resolve_dns_tcp(header, packet, DNS_FALLBACK)",
 	} {
 		if !strings.Contains(contents["examples/nico-local/k8s/dhcp-relay.yaml"], requiredContract) {
 			t.Errorf("DHCP relay is missing DNS proxy contract %q", requiredContract)

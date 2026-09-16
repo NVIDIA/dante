@@ -203,7 +203,11 @@ func (d OVSDataplane) applyEVPN(ctx context.Context, p *Projection) error {
 		fmt.Fprintf(&config, "  route-target export %s\n", target)
 	}
 	config.WriteString(" exit-address-family\nexit\n")
+	image := d.Config.RouterImage
+	if image == "" {
+		image = defaultRouterImage
+	}
 	return d.run(ctx, "podman", "run", "--detach", "--replace", "--name", "nico-evpn", "--network", "host", "--privileged",
-		"192.168.49.1:5000/nico/nico-local-router@sha256:1bc948d98c089e0d99dfc55b3230b1a65fa869c60de4b784cbda7c0f1227ad11",
+		image,
 		"sh", "-ceu", `printf '%s' "$1" > /etc/frr/frr.conf; sed -i 's/^bgpd=no$/bgpd=yes/' /etc/frr/daemons; install -d -o frr -g frr /var/run/frr; exec /usr/lib/frr/watchfrr zebra mgmtd bgpd staticd`, "sh", config.String())
 }

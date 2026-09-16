@@ -37,7 +37,16 @@ type Config struct {
 	NVUEPassword  string
 	FabricIP      netip.Addr
 	FabricPeerIPs []netip.Addr
+	// RouterImage is the FRR image the routed (EVPN) dataplane runs as the
+	// nico-evpn container. Addressed by tag from the lab registry like the
+	// agent/DHCP images in /etc/vm/environment -- never by digest, which only
+	// ever exists in the one station's registry that built it.
+	RouterImage string
 }
+
+// defaultRouterImage is the lab registry's nico-local-router build, reached
+// through the DPU admin gateway the same way NICO_DPU_AGENT_IMAGE is.
+const defaultRouterImage = "192.168.49.1:5000/nico/nico-local-router:nico-local"
 
 // ConfigFromEnvironment loads and validates the service environment without
 // retaining a reference to the caller's environment implementation.
@@ -95,6 +104,7 @@ func ConfigFromEnvironment(lookup func(string) string) (Config, error) {
 		NVUEPassword:  values["NVUE_PASSWORD"],
 		FabricIP:      fabricIP,
 		FabricPeerIPs: fabricPeerIPs,
+		RouterImage:   valueOrDefault(lookup("NICO_ROUTER_IMAGE"), defaultRouterImage),
 	}, nil
 }
 

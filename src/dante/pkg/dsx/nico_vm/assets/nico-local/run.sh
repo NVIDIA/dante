@@ -213,6 +213,12 @@ if [ "${NICO_LOCAL_SKIP_DPU_AGENT_BUILD:-false}" != true ]; then
     "$example_dir/build-dpu-agent.sh" "$infra_source"
 fi
 
+# The EVPN gateway image is consumed by k8s/router.yaml and by every DPU's
+# hardware shim (nico-evpn container); nothing else builds it.
+if [ "${NICO_LOCAL_SKIP_ROUTER_BUILD:-false}" != true ]; then
+  "$example_dir/build-router.sh"
+fi
+
 dpu_input_digest=$(calculate_dpu_input_digest)
 dpu_cache_stamp="$phase_dir/dpu-os-input.sha256"
 dpu_cache_hit=false

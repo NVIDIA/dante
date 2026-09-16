@@ -78,7 +78,7 @@ spec:
         - name: NATS_SERVER
           value: "nats://nats.event-bus-csc.svc.cluster.local:4222"
         - name: OAUTH_ISSUER_URL
-          value: "http://10.152.183.44:8082/realms/event-bus"
+          value: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
         - name: OAUTH_CLIENT_ID
           value: "launchlayer"
         - name: OAUTH_CLIENT_SECRET

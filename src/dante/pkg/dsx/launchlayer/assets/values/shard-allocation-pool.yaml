@@ -75,7 +75,7 @@ shardAllocationPool:
               # same event-bus-realm credential/scope as every other NATS
               # target in this release regardless.
               nats:
-                issuerurl: "http://10.152.183.44:8082/realms/event-bus"
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
                 {{ with secret "kv/components/event-bus/launchlayer-nats-serviceauth" }}
                 clientid: "{{ .Data.data.client_id }}"
                 clientsecret: "{{ .Data.data.client_secret }}"
@@ -167,13 +167,26 @@ shardAllocationPool:
           node-types:
             - GB200-Compute-Tray
           full-host: true
+        # Matches values/shard-allocation.yaml's spark-arm entry -- must stay
+        # in sync between the two, since both services allocate against the
+        # same nodes table. Targets scout-discovered KVM lab hosts
+        # (node_type KVM-Virtual-Machine) with the DANTE lab derivative of
+        # the nke-qcow profile (virtio /dev/vda root disk; see
+        # shard-allocation.yaml and values/settings.yaml).
+        spark-arm:
+          compute-form: baremetal-host
+          kind: nico
+          host-os-profile: nke-qcow-dante:2026.06.10
+          node-types:
+            - KVM-Virtual-Machine
+          full-host: true
     nodepool:
       nico:
         enabled: true
         server-url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
         org: test-org
         api-name: nico
-        site-id: "7a1accad-16ea-48af-a8f7-b75c41381d2c"
+        site-id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
       kubevirt:
         enabled: false
         mode: kubeconfig-path

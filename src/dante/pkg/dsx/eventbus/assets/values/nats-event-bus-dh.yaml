@@ -22,7 +22,8 @@ global:
     # the base upstream-event-bus-values.yaml's cpcLeafClientTLS block
     # (handshake_first + insecure, since the chart doesn't support arbitrary
     # cert chains here), not from the URL scheme.
-    cscEndpoint: "nats://192.168.49.224:7422"
+    # Must match event-bus-resources-csc.yaml's envoyProxy.loadBalancerIP.
+    cscEndpoint: "nats://192.168.176.206:7422"
     auth:
       permissions:
         oauth2:
@@ -64,8 +65,8 @@ auth-callout:
     - name: ngc-dsx-registry-creds
   serviceConfig:
     jwks:
-      url: "http://10.152.183.44:8082/realms/event-bus/protocol/openid-connect/certs"
-      issuer: "http://10.152.183.44:8082/realms/event-bus"
+      url: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus/protocol/openid-connect/certs"
+      issuer: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
       audience: "account"
       signing-algorithms:
         - RS256
