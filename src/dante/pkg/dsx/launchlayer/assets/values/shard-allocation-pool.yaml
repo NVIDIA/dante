@@ -170,12 +170,13 @@ shardAllocationPool:
         # Matches values/shard-allocation.yaml's spark-arm entry -- must stay
         # in sync between the two, since both services allocate against the
         # same nodes table. Targets scout-discovered KVM lab hosts
-        # (node_type KVM-Virtual-Machine) with the rocky:10.2 profile seeded
-        # through settings-internal.
+        # (node_type KVM-Virtual-Machine) with the DANTE lab derivative of
+        # the nke-qcow profile (virtio /dev/vda root disk; see
+        # shard-allocation.yaml and values/settings.yaml).
         spark-arm:
           compute-form: baremetal-host
           kind: nico
-          host-os-profile: nke-qcow:2026.06.10
+          host-os-profile: nke-qcow-dante:2026.06.10
           node-types:
             - KVM-Virtual-Machine
           full-host: true

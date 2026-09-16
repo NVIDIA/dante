@@ -256,12 +256,15 @@ shardAllocation:
         # Scout-discovered KVM lab hosts: deploy-nico-vms blank hosts that
         # completed a real NICo PXE/scout discovery cycle report node_type
         # KVM-Virtual-Machine. Mirrors the SP15-validated spark-arm
-        # definition; the nke-qcow:2026.06.10 host OS profile comes from the
-        # settings bootstrap job (values/settings.yaml).
+        # definition. The host OS profile is the DANTE lab derivative of
+        # nke-qcow:2026.06.10 (values/settings.yaml): identical image and
+        # cloud-init, plus image_disk=/dev/vda -- lab hosts expose a virtio
+        # root disk and the NKE qcow imager only auto-selects /dev/nvme* and
+        # /dev/sd*. The production-shaped nke-qcow profile stays untouched.
         spark-arm:
           compute-form: baremetal-host
           kind: nico
-          host-os-profile: nke-qcow:2026.06.10
+          host-os-profile: nke-qcow-dante:2026.06.10
           node-types:
             - KVM-Virtual-Machine
           full-host: true
