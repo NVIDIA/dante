@@ -372,7 +372,7 @@ func (t Task) pollMachineValidation(ctx context.Context, interval time.Duration,
 					operation.ResourceType, operation.ResourceID = "machine-validation-run", validationID
 					operation.Passed, operation.Message = false, message
 					appendOperations(result, operation)
-					return run, fmt.Errorf("Machine validation %s reached %s: %s", validationID, state, message)
+					return run, fmt.Errorf("machine validation %s reached %s: %s", validationID, state, message)
 				}
 			}
 		}
