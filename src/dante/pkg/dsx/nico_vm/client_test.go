@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"gopkg.in/yaml.v3"
 )
@@ -426,33 +427,45 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("router image build is missing contract %q", requiredContract)
 		}
 	}
-	if !strings.Contains(contents["examples/nico-local/router/Dockerfile"], " iptables ") {
-		t.Error("router image does not install iptables (tenant egress NAT)")
+	if !strings.Contains(contents["examples/nico-local/router/Dockerfile"], " nftables ") {
+		t.Error("router image does not install nftables (tenant egress NAT)")
 	}
-	// Tenant internet egress: default route advertised from the services VRF,
-	// masquerade out the pod interface, connmark-steered return path (no
-	// per-tenant prefix knowledge), MSS clamp for the 1450-byte VXLAN path,
-	// and relay-bound DNS sourced from the router so replies can return.
+	// Tenant internet egress: kernel default in the services VRF (advertised
+	// by FRR only while it exists, via import-check), prefix-scoped
+	// masquerade out the pod interface in a named nft table with counters, an
+	// explicit return-path rule ahead of the l3mdev rule, MSS clamp for the
+	// 1450-byte VXLAN path, and relay-bound DNS sourced from the router so
+	// replies can return. The prefix is rendered by attach-nico.sh from the
+	// shared nico.TenantSitePrefix, never hardcoded here.
 	for _, requiredContract := range []string{
 		"      network 0.0.0.0/0\n",
+		"tenant_site_prefix=DANTE_TENANT_SITE_PREFIX",
 		`ip route replace table 10050100 default via "$pod_gateway" dev eth0 onlink metric 100`,
-		"ip rule add fwmark 0x50100 lookup 10050100 priority 1000",
-		"iptables -t mangle -A PREROUTING -i svi50100 -j CONNMARK --set-mark 0x50100",
-		"iptables -t mangle -A PREROUTING -i eth0 -m connmark --mark 0x50100 -j CONNMARK --restore-mark",
-		"-j TCPMSS --clamp-mss-to-pmtu",
-		"iptables -t nat -A POSTROUTING -o eth0 ! -s 192.168.49.0/24 ! -s 10.120.0.0/24 -j MASQUERADE",
-		"-o bmcadmin -d 192.168.49.1/32 -p udp --dport 53 -j MASQUERADE",
+		`ip rule add to "$tenant_site_prefix" lookup 10050100 priority 900`,
+		"table ip nico_egress {",
+		"type nat hook postrouting priority srcnat; policy accept;",
+		`oifname "eth0" ip saddr $tenant_site_prefix counter masquerade`,
+		`oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 udp dport 53 counter masquerade`,
+		"tcp flags syn tcp option maxseg size set rt mtu counter",
 	} {
 		if !strings.Contains(contents["examples/nico-local/k8s/router.yaml"], requiredContract) {
 			t.Errorf("router is missing tenant egress contract %q", requiredContract)
 		}
 	}
 	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "7.243.100.0") {
-		t.Error("router must not hardcode a tenant prefix; egress return routing is connmark based")
+		t.Error("router must not hardcode the tenant prefix; attach-nico.sh renders it from nico.TenantSitePrefix")
 	}
 	// PXE stays un-NATed: NICo matches boot requests by remote IP.
-	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "-d 192.168.49.202") {
+	if strings.Contains(contents["examples/nico-local/k8s/router.yaml"], "daddr 192.168.49.202") {
 		t.Error("router must not masquerade tenant traffic towards the PXE server")
+	}
+	for _, requiredContract := range []string{
+		"TENANT_SITE_PREFIX=${NICO_LOCAL_TENANT_SITE_PREFIX:-" + nico.TenantSitePrefix + "}",
+		`sed -e "s|DANTE_TENANT_SITE_PREFIX|$TENANT_SITE_PREFIX|g" "$example_dir/k8s/router.yaml" | kube apply -f -`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], requiredContract) {
+			t.Errorf("Multus attachment is missing tenant prefix rendering contract %q", requiredContract)
+		}
 	}
 	for _, requiredContract := range []string{
 		"192.168.49.1:5000/nico/forge-dpu-agent",
