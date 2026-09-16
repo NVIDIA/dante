@@ -45,14 +45,6 @@ import (
 	destroy_storage_api_discovery "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_discovery/types"
 	destroy_storage_api_storage "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_storage/types"
 	destroy_ucc "github.com/nvidia/dante/src/dante/tasks/destroy_ucc/types"
-	apply_event_bus_cert_resources "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_event_bus_cert_resources/types"
-	apply_event_bus_jetstream_crds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_event_bus_jetstream_crds/types"
-	bootstrap_event_bus_vault "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/bootstrap_event_bus_vault/types"
-	configure_event_bus_keycloak_realm "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/configure_event_bus_keycloak_realm/types"
-	deploy_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_event_bus/types"
-	generate_event_bus_nkeys "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/generate_event_bus_nkeys/types"
-	seed_event_bus_ngc_creds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds/types"
-	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus/types"
 	analyze_nico_run "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run/types"
 	build_nico_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images/types"
 	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source/types"
@@ -94,6 +86,14 @@ import (
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host/types"
 	validate_nico_hardware "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware/types"
 	validate_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_registry/types"
+	apply_event_bus_cert_resources "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_event_bus_cert_resources/types"
+	apply_event_bus_jetstream_crds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_event_bus_jetstream_crds/types"
+	bootstrap_event_bus_vault "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/bootstrap_event_bus_vault/types"
+	configure_event_bus_keycloak_realm "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/configure_event_bus_keycloak_realm/types"
+	deploy_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_event_bus/types"
+	generate_event_bus_nkeys "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/generate_event_bus_nkeys/types"
+	seed_event_bus_ngc_creds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds/types"
+	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus/types"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy/types"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config/types"
 	get_kube_logs "github.com/nvidia/dante/src/dante/tasks/get_kube_logs/types"
@@ -106,6 +106,7 @@ import (
 	deploy_cnpg_shared_cluster "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_cnpg_shared_cluster/types"
 	deploy_launch_layer_csc "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_launch_layer_csc/types"
 	deploy_launch_layer_dh "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_launch_layer_dh/types"
+	enable_vault_agent_injector "github.com/nvidia/dante/src/dante/tasks/launch-layer/enable_vault_agent_injector/types"
 	fix_nico_vpc_vni_pool "github.com/nvidia/dante/src/dante/tasks/launch-layer/fix_nico_vpc_vni_pool/types"
 	seed_csc_db_credentials "github.com/nvidia/dante/src/dante/tasks/launch-layer/seed_csc_db_credentials/types"
 	seed_launch_layer_dh_credentials "github.com/nvidia/dante/src/dante/tasks/launch-layer/seed_launch_layer_dh_credentials/types"
@@ -249,6 +250,7 @@ type TasksConfig struct {
 	DeployCnpgSharedCluster        deploy_cnpg_shared_cluster.Config         `yaml:"deploy-cnpg-shared-cluster"`
 	DeployLaunchLayerCsc           deploy_launch_layer_csc.Config            `yaml:"deploy-launch-layer-csc"`
 	DeployLaunchLayerDh            deploy_launch_layer_dh.Config             `yaml:"deploy-launch-layer-dh"`
+	EnableVaultAgentInjector       enable_vault_agent_injector.Config        `yaml:"enable-vault-agent-injector"`
 	FixNicoVpcVniPool              fix_nico_vpc_vni_pool.Config              `yaml:"fix-nico-vpc-vni-pool"`
 	SeedCscDbCredentials           seed_csc_db_credentials.Config            `yaml:"seed-csc-db-credentials"`
 	SeedLaunchLayerDhCredentials   seed_launch_layer_dh_credentials.Config   `yaml:"seed-launch-layer-dh-credentials"`
@@ -392,6 +394,7 @@ type WorkflowResults struct {
 	DeployCnpgSharedCluster        *deploy_cnpg_shared_cluster.Result         `yaml:"deploy-cnpg-shared-cluster"`
 	DeployLaunchLayerCsc           *deploy_launch_layer_csc.Result            `yaml:"deploy-launch-layer-csc"`
 	DeployLaunchLayerDh            *deploy_launch_layer_dh.Result             `yaml:"deploy-launch-layer-dh"`
+	EnableVaultAgentInjector       *enable_vault_agent_injector.Result        `yaml:"enable-vault-agent-injector"`
 	FixNicoVpcVniPool              *fix_nico_vpc_vni_pool.Result              `yaml:"fix-nico-vpc-vni-pool"`
 	SeedCscDbCredentials           *seed_csc_db_credentials.Result            `yaml:"seed-csc-db-credentials"`
 	SeedLaunchLayerDhCredentials   *seed_launch_layer_dh_credentials.Result   `yaml:"seed-launch-layer-dh-credentials"`

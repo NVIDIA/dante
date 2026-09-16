@@ -8,6 +8,30 @@
 # `inventory` in Step 1 (values/inventory.yaml).
 baremetalInstanceController:
   enabled: true
+  # The controller talks to tenant instances itself (SSHReachable gate,
+  # cloud-init phone-home target) over the NICo lab's bmcadmin segment, not
+  # the pod network: a Multus attachment on nico-system/vm-bmc-admin with a
+  # fixed address (192.168.49.203) that the nico-local router advertises
+  # into the services VRF, plus a return route for the tenant site prefix
+  # (vpc-shard.yaml's site-prefix) via the router. The router advertisement
+  # and the matching nico-pxe route are applied by
+  # ConfigureNICoLocalTenantNetwork (tenant_network.go), which is where
+  # these three values are defined -- keep them in sync.
+  podAnnotations:
+    k8s.v1.cni.cncf.io/networks: '[{"name":"vm-bmc-admin","namespace":"nico-system","interface":"bmcadmin","ips":["192.168.49.203/24"]}]'
+  initContainers:
+    - name: tenant-route
+      # The lab's own router image (has iproute2); tag, not digest, so it
+      # follows whatever the local registry currently serves.
+      image: 127.0.0.1:5000/nico/nico-local-router:nico-local
+      imagePullPolicy: IfNotPresent
+      command:
+        - sh
+        - -ec
+        - ip route replace 7.243.100.0/25 via 192.168.49.254 dev bmcadmin src 192.168.49.203 mtu 1450
+      securityContext:
+        capabilities:
+          add: ["NET_ADMIN"]
   image:
     # Chart's own default repository ("baremetal-instance-controller")
     # doesn't match the real published image name -- same "mono-" prefix

@@ -13,9 +13,20 @@ import "github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 // now embedded directly rather than read from a synced checkout). Idempotent
 // -- kubectl apply is safe to re-run. Requires BootstrapVault to have already
 // run (the Issuers reference the PKI role it creates).
+//
+// Also applies the vault-dgxc-dsx-auth VaultAuth CR + ServiceAccounts that
+// this chart's own vault.yaml hardcodes as vaultAuthRef for every
+// VaultStaticSecret it creates. Nothing else in this package created that
+// VaultAuth before -- only tasks/launch-layer's own copy of the same
+// manifest did, silently making deploy-dsx-exchange depend on
+// deploy-launch-layer having already run, contradicting this package's own
+// documented ordering. Applied here (not in BootstrapVault) because it
+// needs the event-bus-{csc,dh} namespaces this task creates a few lines
+// above to already exist.
 func ApplyCertResources(client nico.Client) error {
 	env := map[string]string{
 		"DANTE_EVENT_BUS_NAMESPACES_MANIFEST":       namespacesManifest,
+		"DANTE_EVENT_BUS_VAULT_AUTH_MANIFEST":       vaultAuthManifest,
 		"DANTE_EVENT_BUS_ISSUER_CSC_MANIFEST":       issuerCSCManifest,
 		"DANTE_EVENT_BUS_ISSUER_DH_MANIFEST":        issuerDHManifest,
 		"DANTE_EVENT_BUS_CERTIFICATES_CSC_MANIFEST": certificatesCSCManifest,
@@ -28,6 +39,7 @@ const applyCertResourcesScript = `
 workdir="$(mktemp -d)"
 trap 'rm -rf "${workdir}"' EXIT
 printf '%s' "${DANTE_EVENT_BUS_NAMESPACES_MANIFEST}" > "${workdir}/namespaces.yaml"
+printf '%s' "${DANTE_EVENT_BUS_VAULT_AUTH_MANIFEST}" > "${workdir}/vault-auth.yaml"
 printf '%s' "${DANTE_EVENT_BUS_ISSUER_CSC_MANIFEST}" > "${workdir}/issuer-csc.yaml"
 printf '%s' "${DANTE_EVENT_BUS_ISSUER_DH_MANIFEST}" > "${workdir}/issuer-dh.yaml"
 printf '%s' "${DANTE_EVENT_BUS_CERTIFICATES_CSC_MANIFEST}" > "${workdir}/certificates-csc.yaml"
@@ -35,6 +47,9 @@ printf '%s' "${DANTE_EVENT_BUS_CERTIFICATES_DH_MANIFEST}" > "${workdir}/certific
 
 echo "== namespaces =="
 microk8s kubectl apply -f "${workdir}/namespaces.yaml"
+
+echo "== vault-dgxc-dsx-auth VaultAuth =="
+microk8s kubectl apply -f "${workdir}/vault-auth.yaml"
 
 echo "== fetch Vault CA bundle =="
 CA_BUNDLE=$(microk8s kubectl get secret -n vault vault-raft-tls -o jsonpath='{.data.ca\.crt}')

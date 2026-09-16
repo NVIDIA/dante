@@ -24,6 +24,15 @@ data:
       bytes.fromhex(f"020000{number:02x}0002")
       for number in range(1, MACHINE_COUNT + 1)
     }
+    # Every DPU needs admin (192.168.49.0/24) link selection, not just the
+    # directly injected ones: a blank dpu-target DPU keeps the same MAC after
+    # its one-shot NICo PXE install, and the installed behavioral DPU OS's
+    # admin0 lease must land on the admin segment for agent enrollment
+    # readiness (which requires an inet 192.168.49.x address on admin0).
+    # BMC-side classification left an imaged DPU stuck at 192.168.50.x
+    # forever. PXE bootstrap options are attached independently of link
+    # selection below, so imaging itself still works -- the same
+    # admin-classified PXE path hosts already use.
     DPU_CLIENT_MACS = {
       bytes.fromhex(f"020000{number:02x}0003")
       for number in range(1, MACHINE_COUNT + 1)
@@ -48,6 +57,15 @@ data:
     API_UPSTREAM = ("192.168.49.176", 1079)
     DNS_LISTEN = (("192.168.49.1", 53), ("192.168.50.1", 53))
     DNS_UPSTREAM = (os.environ["NICO_DNS_SERVICE_HOST"], 53)
+    # The pod's own resolver (cluster DNS, which forwards to the node's
+    # upstreams) answers what nico-dns will not: public internet names.
+    DNS_FALLBACK = None
+    with open("/etc/resolv.conf") as resolv_conf:
+      for line in resolv_conf:
+        fields = line.split()
+        if len(fields) >= 2 and fields[0] == "nameserver" and ":" not in fields[1]:
+          DNS_FALLBACK = (fields[1], 53)
+          break
     DNS_RECORDS = {
       "carbide-api.forge": ADMIN_LINK_SELECTION,
       "carbide-pxe.forge": PXE_SERVER,
@@ -173,19 +191,46 @@ data:
         response += b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 300, len(record)) + record
       return response
 
+    def dns_needs_fallback(response):
+      # nico-dns is authoritative for the site only and answers NXDOMAIN for
+      # everything else; resolve those (and SERVFAIL/REFUSED) through the
+      # cluster resolver so DPUs and tenants can reach the internet by name.
+      fallback = globals().get("DNS_FALLBACK")
+      return fallback is not None and len(response) >= 12 and (response[3] & 0x0F) in (2, 3, 5)
+
+    def resolve_dns_udp(packet):
+      with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as resolver:
+        resolver.settimeout(10)
+        resolver.sendto(packet, DNS_UPSTREAM)
+        response, _ = resolver.recvfrom(65535)
+      if dns_needs_fallback(response):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as resolver:
+          resolver.settimeout(10)
+          resolver.sendto(packet, DNS_FALLBACK)
+          response, _ = resolver.recvfrom(65535)
+      return response
+
     def proxy_dns(listener, packet, client_address):
       try:
         response = local_dns_response(packet)
-        if response is not None:
-          listener.sendto(response, client_address)
-          return
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as resolver:
-          resolver.settimeout(10)
-          resolver.sendto(packet, DNS_UPSTREAM)
-          response, _ = resolver.recvfrom(65535)
-          listener.sendto(response, client_address)
+        if response is None:
+          response = resolve_dns_udp(packet)
+        listener.sendto(response, client_address)
       except OSError as error:
         print(f"warning: DNS proxy request from {client_address} failed: {error}", flush=True)
+
+    def resolve_dns_tcp(header, packet, server):
+      with socket.create_connection(server, timeout=10) as resolver:
+        resolver.sendall(header + packet)
+        with resolver.makefile("rb") as upstream_stream:
+          response_header = upstream_stream.read(2)
+          if len(response_header) != 2:
+            return None
+          size = struct.unpack("!H", response_header)[0]
+          response = upstream_stream.read(size)
+          if len(response) != size:
+            return None
+          return response
 
     def proxy_dns_tcp(client, client_address):
       try:
@@ -201,16 +246,13 @@ data:
               return
             response = local_dns_response(packet)
             if response is None:
-              with socket.create_connection(DNS_UPSTREAM, timeout=10) as resolver:
-                resolver.sendall(header + packet)
-                with resolver.makefile("rb") as upstream_stream:
-                  header = upstream_stream.read(2)
-                  if len(header) != 2:
-                    return
-                  size = struct.unpack("!H", header)[0]
-                  response = upstream_stream.read(size)
-                  if len(response) != size:
-                    return
+              response = resolve_dns_tcp(header, packet, DNS_UPSTREAM)
+              if response is None:
+                return
+              if dns_needs_fallback(response):
+                response = resolve_dns_tcp(header, packet, DNS_FALLBACK)
+                if response is None:
+                  return
             client.sendall(struct.pack("!H", len(response)) + response)
       except OSError as error:
         print(f"warning: DNS TCP proxy request from {client_address} failed: {error}", flush=True)

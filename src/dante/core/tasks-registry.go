@@ -107,6 +107,7 @@ import (
 	deploy_cnpg_shared_cluster "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_cnpg_shared_cluster"
 	deploy_launch_layer_csc "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_launch_layer_csc"
 	deploy_launch_layer_dh "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_launch_layer_dh"
+	enable_vault_agent_injector "github.com/nvidia/dante/src/dante/tasks/launch-layer/enable_vault_agent_injector"
 	fix_nico_vpc_vni_pool "github.com/nvidia/dante/src/dante/tasks/launch-layer/fix_nico_vpc_vni_pool"
 	seed_csc_db_credentials "github.com/nvidia/dante/src/dante/tasks/launch-layer/seed_csc_db_credentials"
 	seed_launch_layer_dh_credentials "github.com/nvidia/dante/src/dante/tasks/launch-layer/seed_launch_layer_dh_credentials"
@@ -289,7 +290,7 @@ var (
 		"destroy-nico-vms": destroy_nico_vms.InitTask,
 		// diagnose_nico.InitTask located at tasks/dsx/diagnose_nico/lib.go:24:1,
 		"diagnose-nico": diagnose_nico.InitTask,
-		// exercise_nico_machine_flow.InitTask located at tasks/dsx/exercise_nico_machine_flow/lib.go:49:1,
+		// exercise_nico_machine_flow.InitTask located at tasks/dsx/exercise_nico_machine_flow/lib.go:50:1,
 		"exercise-nico-machine-flow": exercise_nico_machine_flow.InitTask,
 		// export_nico_kubeconfig.InitTask located at tasks/dsx/export_nico_kubeconfig/lib.go:24:1,
 		"export-nico-kubeconfig": export_nico_kubeconfig.InitTask,
@@ -339,7 +340,7 @@ var (
 		"get-nvcf-api-key": get_nvcf_api_key.InitTask,
 		// apply_cnpg_resources.InitTask located at tasks/launch-layer/apply_cnpg_resources/lib.go:25:1,
 		"apply-cnpg-resources": apply_cnpg_resources.InitTask,
-		// apply_csc_resources.InitTask located at tasks/launch-layer/apply_csc_resources/lib.go:25:1,
+		// apply_csc_resources.InitTask located at tasks/launch-layer/apply_csc_resources/lib.go:26:1,
 		"apply-csc-resources": apply_csc_resources.InitTask,
 		// apply_launch_layer_dh_resources.InitTask located at tasks/launch-layer/apply_launch_layer_dh_resources/lib.go:25:1,
 		"apply-launch-layer-dh-resources": apply_launch_layer_dh_resources.InitTask,
@@ -349,10 +350,12 @@ var (
 		"deploy-cnpg-operator": deploy_cnpg_operator.InitTask,
 		// deploy_cnpg_shared_cluster.InitTask located at tasks/launch-layer/deploy_cnpg_shared_cluster/lib.go:25:1,
 		"deploy-cnpg-shared-cluster": deploy_cnpg_shared_cluster.InitTask,
-		// deploy_launch_layer_csc.InitTask located at tasks/launch-layer/deploy_launch_layer_csc/lib.go:25:1,
+		// deploy_launch_layer_csc.InitTask located at tasks/launch-layer/deploy_launch_layer_csc/lib.go:26:1,
 		"deploy-launch-layer-csc": deploy_launch_layer_csc.InitTask,
 		// deploy_launch_layer_dh.InitTask located at tasks/launch-layer/deploy_launch_layer_dh/lib.go:25:1,
 		"deploy-launch-layer-dh": deploy_launch_layer_dh.InitTask,
+		// enable_vault_agent_injector.InitTask located at tasks/launch-layer/enable_vault_agent_injector/lib.go:25:1,
+		"enable-vault-agent-injector": enable_vault_agent_injector.InitTask,
 		// fix_nico_vpc_vni_pool.InitTask located at tasks/launch-layer/fix_nico_vpc_vni_pool/lib.go:25:1,
 		"fix-nico-vpc-vni-pool": fix_nico_vpc_vni_pool.InitTask,
 		// seed_csc_db_credentials.InitTask located at tasks/launch-layer/seed_csc_db_credentials/lib.go:25:1,

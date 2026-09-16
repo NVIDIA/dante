@@ -33,7 +33,7 @@ Deploys the shared CloudNativePG Postgres prerequisites, the DH-tier
 | [`apply-launch-layer-dh-resources`](./apply_launch_layer_dh_resources) | Applies the launchlayer-dh namespace, InventorySync CRD, VaultAuth ServiceAccounts, and NGC-pull/serviceAuth secrets the inventory Helm release needs |
 | [`create-launchlayer-nats-streams`](./create_launchlayer_nats_streams) | Runs the real compute-api and vpc create-nats-streams.sh scripts against event-bus-csc as one-shot Pods |
 | [`deploy-launch-layer-dh`](./deploy_launch_layer_dh) | Installs or upgrades the DH-tier "inventory" Helm release with the full layered values stack (inventory, baremetal-instance-controller, shard-allocation, shard-allocation-pool, compute-provisioning, vpc-shard) |
-| [`fix-nico-vpc-vni-pool`](./fix_nico_vpc_vni_pool) | Fixes NICo's vpc-vni resource pool so it has `auto_assign=false` rows, required for VPC creation's explicit-VNI allocation |
+| [`fix-nico-vpc-vni-pool`](./fix_nico_vpc_vni_pool) | Rewrites NICo's vpc-vni resource pool to the canonical ranges (LaunchLayer's whole `vni-range` as `auto_assign=false` rows, required for VPC creation's explicit-VNI allocation) and verifies the re-seeded pool |
 | [`validate-launch-layer-dh`](./validate_launch_layer_dh) | Runs the full launchlayer-dh post-deploy check suite and fails the task if any check fails |
 | [`seed-csc-db-credentials`](./seed_csc_db_credentials) | Seeds fresh random Postgres passwords for the five CSC-tier service roles into Vault |
 | [`apply-csc-resources`](./apply_csc_resources) | Applies the launchlayer-csc namespace, VaultAuth ServiceAccounts, and the DB/NGC/NATS secrets the csc Helm release needs |

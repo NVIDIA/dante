@@ -69,7 +69,7 @@ func DeployCNPGSharedCluster(client nico.Client) error {
 // though the password itself is correct by the time this runs. Safe to
 // retry because deployRelease now clears any leftover hook Jobs first.
 func DeployLaunchLayerDH(client nico.Client) error {
-	return deployReleaseWithRetry(client, release{
+	if err := deployReleaseWithRetry(client, release{
 		name: "inventory", namespace: "launchlayer-dh",
 		chartRef: "dsx-ngc-ll/mono-launch-layer", version: "v1.1.34",
 		values: []string{
@@ -81,7 +81,13 @@ func DeployLaunchLayerDH(client nico.Client) error {
 			computeProvisioningValues,
 			vpcShardValues,
 		},
-	}, 3, ApplyCNPGResources)
+	}, 3, ApplyCNPGResources); err != nil {
+		return err
+	}
+	// The controller's Multus attachment (baremetal-instance-controller.yaml)
+	// is useless until the lab router advertises it and PXE can route back
+	// to tenants -- wire that up as part of the same deploy.
+	return ConfigureNICoLocalTenantNetwork(client)
 }
 
 // DeployLaunchLayerCSC installs/upgrades the CSC-tier "csc" Helm release:
@@ -96,7 +102,9 @@ func DeployLaunchLayerDH(client nico.Client) error {
 // bootstrap toggled on afterward, the Job will NOT re-fire -- fall back to
 // `helm template ... | kubectl apply -f -` by hand in that case.
 // Retries on failure -- see DeployLaunchLayerDH's doc comment for why.
-func DeployLaunchLayerCSC(client nico.Client) error {
+// keycloakSecretsDir and ngcLaunchlayerAPIKey are threaded through to each
+// ApplyCSCResources preflight retry -- see that function's doc comment.
+func DeployLaunchLayerCSC(client nico.Client, keycloakSecretsDir, ngcLaunchlayerAPIKey string) error {
 	return deployReleaseWithRetry(client, release{
 		name: "csc", namespace: "launchlayer-csc",
 		chartRef: "dsx-ngc-ll/mono-launch-layer", version: "v1.1.34",
@@ -110,7 +118,7 @@ func DeployLaunchLayerCSC(client nico.Client) error {
 			eventsValues,
 			eventsMonitorValues,
 		},
-	}, 3, ApplyCSCResources)
+	}, 3, func(c nico.Client) error { return ApplyCSCResources(c, keycloakSecretsDir, ngcLaunchlayerAPIKey) })
 }
 
 // deployReleaseWithRetry retries deployRelease on failure -- see

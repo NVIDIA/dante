@@ -95,8 +95,8 @@ auth-callout:
     - name: ngc-dsx-registry-creds
   serviceConfig:
     jwks:
-      url: "http://10.152.183.44:8082/realms/event-bus/protocol/openid-connect/certs"
-      issuer: "http://10.152.183.44:8082/realms/event-bus"
+      url: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus/protocol/openid-connect/certs"
+      issuer: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
       audience: "account"
       signing-algorithms:
         - RS256

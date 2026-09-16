@@ -44,11 +44,15 @@ inventory:
     # published image name -- dsx-sbom's real values.yaml overrides this the
     # same way, to "mono-inventory".
     repository: fcypcg1knhby/vmaas-dev/mono-inventory
-    # LAB PATCH: real v1.1.34 tag + a config-driven addition (ZeroDPUHosts
-    # option on the NICo client, see serviceConfig.service.clients.nico
-    # below) layered on top, same build-a-thin-wrapper-image approach as
-    # shardAllocation's patched tag.
-    tag: v1.1.34-lab-patched
+    # DROPPED (not deleted -- keep for a future rebuild if needed): an
+    # earlier lab-patched image (tag: v1.1.34-lab-patched, no longer
+    # published/pullable) added a config-driven ZeroDPUHosts option on the
+    # NICo client (see serviceConfig.service.clients.nico below) on top of
+    # the real v1.1.34 tag, same build-a-thin-wrapper-image approach as
+    # shardAllocation's patched tag. Safe to drop: zero_dpu_hosts is set
+    # to false below, which the chart's own default already matches when
+    # the field is absent entirely -- this lab isn't currently using the
+    # ZeroDPUHosts option this patch exists to expose.
   # No real caller exists yet (no other Launch Layer component is deployed
   # in this lab to hit inventory's own API through it) -- disable the
   # inbound Envoy JWT sidecar for now rather than standing up RBAC/JWKS for
@@ -89,7 +93,7 @@ inventory:
           # Real ytl-dev1-dh1 site_id (907a2d62-...) is a different, real
           # NICo deployment we don't have. Use our own lab's actual (and
           # only) site, read straight from a live machine list.
-          site_id: "7a1accad-16ea-48af-a8f7-b75c41381d2c"
+          site_id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
           # Real ytl-dev1-dh1 pins a dedicated VPC for the VMaaS inventory
           # service; we have no equivalent VPC set up, so leave empty --
           # auto-picks the site's first VPC (values.yaml's own documented

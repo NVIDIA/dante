@@ -48,7 +48,7 @@ computeProvisioning:
               # realm/scope here crash-loops the pod immediately, same as
               # shardAllocation's nats target in Step 3.
               nats:
-                issuerurl: "http://10.152.183.44:8082/realms/event-bus"
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
                 {{ with secret "kv/components/event-bus/launchlayer-nats-serviceauth" }}
                 clientid: "{{ .Data.data.client_id }}"
                 clientsecret: "{{ .Data.data.client_secret }}"
@@ -99,7 +99,7 @@ computeProvisioning:
         serverUrl: http://nico-rest-api.nico-rest.svc.cluster.local:8388
         org: test-org
         apiName: nico
-        siteId: "7a1accad-16ea-48af-a8f7-b75c41381d2c"
+        siteId: "219a8094-442e-426e-bdf6-2b13c564ee3d"
     # Real DH's own value -- no KubeVirt in this lab either way.
     vm:
       enabled: false
