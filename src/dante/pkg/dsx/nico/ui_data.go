@@ -12,8 +12,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"github.com/nvidia/dante/src/dante/pkg/log"
 	"gopkg.in/yaml.v3"
 )
 
@@ -237,7 +239,16 @@ func (s *MachineFlowSession) EnsureNICoUIData(ctx context.Context, spec NICoUIDa
 				return result, err
 			}
 		}
-		for _, name := range names {
+		type instanceOutcome struct {
+			instance nicoNamedResource
+			created  bool
+			ops      []LifecycleOperationResult
+		}
+		outcomes := make([]instanceOutcome, len(names))
+		started := time.Now()
+		var completed atomic.Int64
+		create := func(ctx context.Context, index int) error {
+			name := names[index]
 			machineID := machines[name]
 			ensure := s.ensureNamedResource
 			if len(names) > 1 && !s.dryRun {
@@ -252,17 +263,41 @@ func (s *MachineFlowSession) EnsureNICoUIData(ctx context.Context, spec NICoUIDa
 			}, func(candidate nicoNamedResource) bool {
 				return candidate.TenantID == tenant.ID && candidate.MachineID == machineID
 			})
-			result.Operations = append(result.Operations, instanceOps...)
-			if instanceErr != nil {
-				return result, instanceErr
+			outcomes[index] = instanceOutcome{instance: instance, created: wasCreated, ops: instanceOps}
+			if instanceErr == nil && len(names) > 1 && !s.dryRun {
+				count := completed.Add(1)
+				if count%64 == 0 || count == int64(len(names)) {
+					log.Notice("Dataset instance reconciliation progress", "reconciled_instances", count, "selected_instances", len(names), "workers", stratumSIMDatasetIOWorkers, "elapsed_seconds", time.Since(started).Seconds())
+				}
 			}
-			if wasCreated {
-				inventory = append(inventory, instance)
+			return instanceErr
+		}
+		if len(names) > 1 && !s.dryRun {
+			// Names and machine identities are distinct; the inventory snapshot is
+			// read-only. Do not replay a POST if its outcome is uncertain.
+			err = forEachStratumSIMDatasetItem(ctx, len(names), create)
+		} else {
+			for index := range names {
+				if err = create(ctx, index); err != nil {
+					break
+				}
 			}
+		}
+		// Join workers before collecting partial evidence in deterministic order.
+		for index, name := range names {
+			outcome := outcomes[index]
+			result.Operations = append(result.Operations, outcome.ops...)
+			if outcome.instance.ID == "" {
+				continue
+			}
+			machineID := machines[name]
 			if machineID == spec.MachineID {
-				result.InstanceID, result.Created["instance"] = instance.ID, wasCreated
+				result.InstanceID, result.Created["instance"] = outcome.instance.ID, outcome.created
 			}
-			result.InstanceIDs[name] = instance.ID
+			result.InstanceIDs[name] = outcome.instance.ID
+		}
+		if err != nil {
+			return result, err
 		}
 	}
 	return result, nil

@@ -64,7 +64,18 @@ func (c Client) OpenStratumSIMDatasetSession(ctx context.Context, certificate *C
 		forward.Close()
 		return c, noop, err
 	}
-	cleanup := func() { conn.Close(); forward.Close() }
+	cleanup := func() {
+		certificate.stratumSIMHostsMu.Lock()
+		for _, host := range certificate.stratumSIMHosts {
+			if host.connection != nil {
+				host.connection.Close()
+				host.connection = nil
+			}
+		}
+		certificate.stratumSIMHostsMu.Unlock()
+		conn.Close()
+		forward.Close()
+	}
 	callCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	files, err := loadReflectionFiles(callCtx, conn, string(forgeServiceName))

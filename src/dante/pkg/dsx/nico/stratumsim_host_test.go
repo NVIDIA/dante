@@ -7,9 +7,64 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/base64"
+	"errors"
 	"gotest.tools/v3/assert"
 	"testing"
+	"time"
 )
+
+func TestDatasetScoutLeaseUsesPhaseDeadlineAndSkipsExistingSessions(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cert := &ClientCertificate{}
+	req := StratumSIMHostRequest{DatasetNamespace: "stratumsim-dataset-test", ExpectedMachineID: "expected-a"}
+	phaseDeadline, _ := ctx.Deadline()
+	calls := 0
+	acquire := func(got context.Context, request StratumSIMHostRequest) (StratumSIMNativeLease, error) {
+		calls++
+		deadline, ok := got.Deadline()
+		if !ok || !deadline.Equal(phaseDeadline) || time.Until(deadline) < time.Minute {
+			t.Fatal("DHCP inherited the one-minute Scout operation budget")
+		}
+		assert.Equal(t, request.ExpectedMachineID, req.ExpectedMachineID)
+		return StratumSIMNativeLease{Address: "198.18.0.5"}, nil
+	}
+	lease, err := prepareStratumSIMDatasetScoutLease(ctx, cert, req, acquire)
+	assert.NilError(t, err)
+	assert.Equal(t, lease.Address, "198.18.0.5")
+	cert.stratumSIMHosts = map[string]*stratumSIMScoutSession{"expected-a": {expectedID: "expected-a"}}
+	lease, err = prepareStratumSIMDatasetScoutLease(ctx, cert, req, acquire)
+	assert.NilError(t, err)
+	assert.Assert(t, lease == nil)
+	req.DatasetNamespace = ""
+	lease, err = prepareStratumSIMDatasetScoutLease(ctx, &ClientCertificate{}, req, acquire)
+	assert.NilError(t, err)
+	assert.Assert(t, lease == nil)
+	assert.Equal(t, calls, 1)
+}
+
+func TestDatasetScoutLeaseHonorsCancellationAndAcquisitionFailure(t *testing.T) {
+	req := StratumSIMHostRequest{DatasetNamespace: "stratumsim-dataset-test", ExpectedMachineID: "expected-a"}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := prepareStratumSIMDatasetScoutLease(ctx, &ClientCertificate{}, req, func(context.Context, StratumSIMHostRequest) (StratumSIMNativeLease, error) {
+		t.Fatal("started DHCP for cancelled phase")
+		return StratumSIMNativeLease{}, nil
+	})
+	assert.Assert(t, errors.Is(err, context.Canceled))
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	lease, err := prepareStratumSIMDatasetScoutLease(ctx, &ClientCertificate{}, req, func(context.Context, StratumSIMHostRequest) (StratumSIMNativeLease, error) {
+		cancel()
+		return StratumSIMNativeLease{Address: "198.18.0.5"}, nil
+	})
+	assert.Assert(t, lease == nil && errors.Is(err, context.Canceled))
+	failure := errors.New("lease mismatch")
+	lease, err = prepareStratumSIMDatasetScoutLease(context.Background(), &ClientCertificate{}, req, func(context.Context, StratumSIMHostRequest) (StratumSIMNativeLease, error) {
+		return StratumSIMNativeLease{}, failure
+	})
+	assert.Assert(t, lease == nil && errors.Is(err, failure))
+}
 
 func TestDatasetInterfaceLookupUsesVerifiedLease(t *testing.T) {
 	lease := StratumSIMNativeLease{Address: "198.18.4.25"}

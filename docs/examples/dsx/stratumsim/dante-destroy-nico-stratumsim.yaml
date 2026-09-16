@@ -99,7 +99,7 @@ tasks:
   destroy-nico-rest:
     run_when: always
     confirm: true
-    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-dante-lab
     wait_timeout_seconds: 300
     max_retries: 3
     retry_duration: 15s
@@ -114,7 +114,7 @@ tasks:
   destroy-nico-prerequisites:
     run_when: always
     confirm: true
-    source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller-dante-lab
     max_retries: 3
     retry_duration: 15s
 
@@ -123,8 +123,8 @@ tasks:
     skip: false
     confirm: true
     clean_nico: false
-    source_path: /home/username1/nico/infra-controller-fork
-    lab_source_path: /home/username1/nico/infra-controller-fork-dante-lab
+    source_path: /home/username1/nico/infra-controller
+    lab_source_path: /home/username1/nico/infra-controller-dante-lab
     remove_source: true
     remove_images: true
     image_repository_prefix: nico-host-1:5000/nico

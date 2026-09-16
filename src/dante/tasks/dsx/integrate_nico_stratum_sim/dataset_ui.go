@@ -38,7 +38,9 @@ func (t Task) populateDatasetUI(r tasks.WorkflowResults, client nico.Client, cer
 	if err != nil {
 		return r, err
 	}
-	session, _, err := nico.NewLifecycleHTTPClient(nil, t.conf.APIInsecureSkipVerify != nil && *t.conf.APIInsecureSkipVerify).OpenMachineFlow(ctx, request)
+	// Bulk instance writes can exceed the default request deadline. Keep a
+	// bounded timeout without changing the single-host/VM client.
+	session, _, err := nico.NewLifecycleHTTPClientWithTimeout(nil, t.conf.APIInsecureSkipVerify != nil && *t.conf.APIInsecureSkipVerify, 2*time.Minute).OpenMachineFlow(ctx, request)
 	if err != nil {
 		return r, err
 	}
@@ -49,47 +51,25 @@ func (t Task) populateDatasetUI(r tasks.WorkflowResults, client nico.Client, cer
 	}
 	r.IntegrateNicoStratumSim.SiteID = site.ID
 	report := r.IntegrateNicoStratumSim.Dataset
-	machines := map[string]string{}
+	var hosts []nico.StratumSIMDatasetRESTHost
+	linksByLabel := map[string]dataset.DeviceLink{}
+	for _, link := range report.Enrollment.Links {
+		linksByLabel[link.Label] = link
+	}
 	primary := ""
 	for _, device := range report.Model.Devices {
 		if device.Role != "host" {
 			continue
 		}
-		expectedID := ""
-		for _, link := range report.Enrollment.Links {
-			if link.Label == device.Label {
-				expectedID = link.ExpectedID
-			}
+		host := nico.StratumSIMDatasetRESTHost{Label: device.Label, ExpectedID: linksByLabel[device.Label].ExpectedID, MachineID: report.Enrollment.Hosts[device.Label].MachineID}
+		hosts = append(hosts, host)
+		if primary == "" {
+			primary = host.MachineID
 		}
-		for {
-			expected, err := session.WaitForStratumSIMExpectedMachine(ctx, expectedID, time.Duration(t.conf.PollIntervalSeconds)*time.Second)
-			if err != nil {
-				return r, err
-			}
-			if expected.MachineID != "" {
-				machine, _, e := session.GetMachine(ctx, expected.MachineID)
-				if e != nil && !nico.IsRetryableMachineFlowReadError(e) {
-					return r, e
-				}
-				if e == nil {
-					if machine.SiteID != site.ID || machine.ID != report.Enrollment.Hosts[device.Label].MachineID {
-						return r, fmt.Errorf("dataset REST Machine identity differs for %s", device.Label)
-					}
-					if stratumSIMMachineUsableForUI(machine) {
-						machines[device.Label] = machine.ID
-						if primary == "" {
-							primary = machine.ID
-						}
-						break
-					}
-				}
-			}
-			select {
-			case <-ctx.Done():
-				return r, fmt.Errorf("wait for dataset REST Machine %s: %w", device.Label, ctx.Err())
-			case <-time.After(time.Duration(t.conf.PollIntervalSeconds) * time.Second):
-			}
-		}
+	}
+	machines, err := session.WaitForStratumSIMDatasetRESTHosts(ctx, site.ID, hosts, time.Duration(t.conf.PollIntervalSeconds)*time.Second)
+	if err != nil {
+		return r, err
 	}
 	if t.conf.PopulateUIData == nil || *t.conf.PopulateUIData {
 		data, e := session.EnsureNICoUIData(ctx, nico.NICoUIDataSpec{
@@ -112,13 +92,9 @@ func (t Task) populateDatasetUI(r tasks.WorkflowResults, client nico.Client, cer
 			if device.Role != "host" {
 				continue
 			}
-			for _, link := range report.Enrollment.Links {
-				if link.Label == device.Label {
-					request := t.datasetHostRequest(r, device, link.ExpectedID)
-					if request.Enabled {
-						scoutRequests = append(scoutRequests, request)
-					}
-				}
+			request := t.datasetHostRequest(r, device, linksByLabel[device.Label].ExpectedID)
+			if request.Enabled {
+				scoutRequests = append(scoutRequests, request)
 			}
 		}
 		for {
@@ -130,7 +106,11 @@ func (t Task) populateDatasetUI(r tasks.WorkflowResults, client nico.Client, cer
 			if e != nil && !nico.IsRetryableMachineFlowReadError(e) {
 				return r, e
 			}
-			log.Notice("Dataset logical-resource readiness", "statuses", statuses)
+			counts := map[string]int{}
+			for _, status := range statuses {
+				counts[status]++
+			}
+			log.Notice("Dataset logical-resource readiness", "status_counts", counts, "ready", ready)
 			if ready {
 				break
 			}
