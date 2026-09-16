@@ -40,6 +40,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, nil
 	}
 	workingDirectory := t.conf.WorkingDirectory
+	if workingDirectory == "" && r.PrepareNicoDpf != nil {
+		workingDirectory = r.PrepareNicoDpf.WorkingDirectory
+	}
 	if workingDirectory == "" && r.InstallNicoVmPrereqs != nil {
 		workingDirectory = r.InstallNicoVmPrereqs.WorkingDirectory
 	}
@@ -58,8 +61,17 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if machines < 1 || machines > 99 {
 		return r, fmt.Errorf("deploy-nico-vms machines must be between 1 and 99")
 	}
+	if t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled {
+		if machines != 3 {
+			return r, fmt.Errorf("DPF modeled hardware requires machines: 3")
+		}
+		return t.deployDPF(r, workingDirectory)
+	}
 	if t.conf.ForceInject < 0 || t.conf.ForceInject > machines {
 		return r, fmt.Errorf("deploy-nico-vms force_inject must be between 0 and machines (%d)", machines)
+	}
+	if r.PrepareNicoDpf != nil {
+		return r, fmt.Errorf("deploy-nico-vms must set dpf.enabled when using prepare-nico-dpf results")
 	}
 	pxeArtifactBaseImage, err := resolvePXEArtifactBaseImage(t.conf.PXEArtifactBaseImage, r)
 	if err != nil {

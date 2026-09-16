@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Preserve source formatting in bundled patches and charts. Unified diffs have
+# blank context lines, and the upstream chart values carry trailing whitespace.
+src/dante/pkg/dsx/nico_dpf/assets/reference/library/bmc/bmc-mock/boot-once-virtual-media.patch whitespace=-blank-at-eol,-blank-at-eof
+src/dante/pkg/dsx/nico_dpf/assets/reference/library/bmc/bmc-mock/configurable-dpu-firmware.patch whitespace=-blank-at-eol,-blank-at-eof
+src/dante/pkg/dsx/nico_dpf/assets/reference/library/bmc/bmc-mock/dpu-config-media.patch whitespace=-blank-at-eol,-blank-at-eof
+src/dante/pkg/dsx/nico_dpf/assets/reference/library/bmc/bmc-mock/once-libvirt-boot-override.patch whitespace=-blank-at-eol,-blank-at-eof
+src/dante/pkg/dsx/nico_dpf/assets/reference/library/bmc/bmc-mock/persistent-libvirt-boot-order.patch whitespace=-blank-at-eol,-blank-at-eof
+src/dante/pkg/dsx/nico_dpf/assets/reference/examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/values.yaml whitespace=-blank-at-eol

@@ -462,7 +462,10 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	if err != nil {
 		return LabConfigResult{}, err
 	}
-	script := buildPrepareLabConfigScript(req, source, output, siteName)
+	script, err := buildPrepareLabConfigScript(req, source, output, siteName)
+	if err != nil {
+		return LabConfigResult{}, err
+	}
 	if _, err := c.run(script); err != nil {
 		return LabConfigResult{}, fmt.Errorf("prepare NICo lab configuration on remote host: %w", err)
 	}
@@ -478,7 +481,11 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	}, nil
 }
 
-func buildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName string) string {
+func buildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName string) (string, error) {
+	serviceConfig, err := renderDPFServicesPython(req)
+	if err != nil {
+		return "", err
+	}
 	coreProvisioningConfig := nicoCoreInsecureDiscoveryCompatibilityPython
 	if req.DPFEnabled {
 		coreProvisioningConfig = nicoCoreDPFConfigurationPython
@@ -1010,9 +1017,9 @@ cleanup=false
 		shellQuote(strings.TrimSpace(req.LabOOBCIDR)), strconv.Itoa(req.SchedulableNodes),
 		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas),
 		nicoCoreDatacenterASNCompatibilityPython+"\n"+
-			coreProvisioningConfig+"\n"+
+			coreProvisioningConfig+"\n"+serviceConfig+"\n"+
 			metalLBReleaseParserCompatibilityPython+"\n"+
 			machineATronCompatibilityPython+"\n"+
 			machineATronRedfishSerialConsoleCompatibilityPython+"\n"+
-			machineATronAbsoluteDNSPython)
+			machineATronAbsoluteDNSPython), nil
 }

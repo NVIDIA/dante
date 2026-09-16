@@ -35,15 +35,19 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	defer closeSSH()
-	result, err := nico_lab.NewClient(sshClient).PrepareLabConfig(nico_lab.LabConfigRequest{
+	request := nico_lab.LabConfigRequest{
 		SourcePath: t.conf.SourcePath, OutputPath: t.conf.OutputPath,
 		ReplaceExisting: *t.conf.ReplaceExisting, SiteName: t.conf.SiteName,
-		DPFEnabled:           t.conf.DPFEnabled != nil && *t.conf.DPFEnabled,
+		DPFEnabled:           t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled,
 		MetalLBInternalRange: t.conf.MetalLBInternalRange, MetalLBExternalRange: t.conf.MetalLBExternalRange,
 		LabAdminCIDR: t.conf.LabAdminCIDR, LabOOBCIDR: t.conf.LabOOBCIDR,
 		SchedulableNodes: t.conf.SchedulableNodes, PostgresReplicas: t.conf.PostgresReplicas,
 		VaultReplicas: t.conf.VaultReplicas,
-	})
+	}
+	if err := applyDPFArtifactDefaults(&request, t.conf.DPF, r); err != nil {
+		return r, err
+	}
+	result, err := nico_lab.NewClient(sshClient).PrepareLabConfig(request)
 	if err != nil {
 		return r, err
 	}
