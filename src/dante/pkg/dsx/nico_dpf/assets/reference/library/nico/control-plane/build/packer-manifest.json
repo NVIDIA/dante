@@ -1,0 +1,27 @@
+{
+  "builds": [
+    {
+      "name": "nico_control_plane",
+      "builder_type": "qemu",
+      "build_time": 1788625237,
+      "files": [
+        {
+          "name": "output/nico/nico.qcow2",
+          "size": 22640656384
+        }
+      ],
+      "artifact_id": "VM",
+      "packer_run_uuid": "cb745e25-966a-2109-8c34-3c79efc27563",
+      "custom_data": {
+        "vm.arch": "x86_64",
+        "vm.cpus": "8",
+        "vm.disk_path": "output/nico/nico.qcow2",
+        "vm.format": "qcow2",
+        "vm.memory_mib": "16384",
+        "vm.probes": "{\"readiness\":{\"attempts\":100,\"command\":[\"sh\",\"-ceu\",\"ip -d link show dev nico-vm-admin | grep -q ' bridge '; ip -d link show dev nico-vm-fabric | grep -q ' bridge '; test -d /var/lib/vm/nico-last-cert-refresh; test ! -d /var/lib/vm/nico-cert-refresh; /snap/bin/microk8s status --wait-ready \\u003e/dev/null; test \\\"$(/snap/bin/microk8s kubectl get nodes -o name)\\\" = node/nico-control-plane; /snap/bin/microk8s kubectl rollout status deployment/nico-api -n nico-system --timeout=10s \\u003e/dev/null; /snap/bin/microk8s kubectl rollout status deployment/nico-rest-api -n nico-rest --timeout=10s \\u003e/dev/null\"],\"interval\":\"20s\",\"provider\":\"ssh\",\"timeout\":\"30s\",\"user\":\"vm\"},\"version\":1}",
+        "vm.ssh_user": "vm"
+      }
+    }
+  ],
+  "last_run_uuid": "cb745e25-966a-2109-8c34-3c79efc27563"
+}

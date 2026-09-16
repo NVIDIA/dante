@@ -23,8 +23,10 @@ type stackOptions struct {
 	file          string
 	fileSet       bool
 	buildImages   bool
+	noCache       bool
 	force         bool
 	removeOrphans bool
+	removeVolumes bool
 	checkHealth   bool
 	quiet         bool
 	checkTimeout  time.Duration
@@ -78,6 +80,9 @@ func (c *CLI) stack(ctx context.Context, args []string, options stackOptions) in
 	if command == "ps" && options.quiet && !options.checkHealth {
 		return c.usageFail(&diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "option requires another option", Fields: []diagnostic.Field{{Label: "command", Value: "vm stack ps"}, {Label: "option", Value: "--quiet"}, {Label: "required option", Value: "--check"}}})
 	}
+	if command == "up" && options.noCache && !options.buildImages {
+		return c.usageFail(&diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "option requires another option", Fields: []diagnostic.Field{{Label: "command", Value: "vm stack up"}, {Label: "option", Value: "--no-cache"}, {Label: "required option", Value: "--build"}}})
+	}
 	if command == "ps" && options.checkTimeout <= 0 {
 		return c.usageFail(&diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "timeout must be greater than zero", Fields: []diagnostic.Field{{Label: "command", Value: "vm stack ps"}, {Label: "received timeout", Value: options.checkTimeout.String()}}})
 	}
@@ -87,10 +92,10 @@ func (c *CLI) stack(ctx context.Context, args []string, options stackOptions) in
 	case "inspect":
 		return c.stackInspect(ctx, positionals[0])
 	case "rm":
-		return c.stackDownRegistered(ctx, positionals[0], options.force)
+		return c.stackDownRegistered(ctx, positionals[0], options.force, options.removeVolumes)
 	case "down":
 		if len(positionals) == 1 {
-			return c.stackDownRegistered(ctx, positionals[0], options.force)
+			return c.stackDownRegistered(ctx, positionals[0], options.force, options.removeVolumes)
 		}
 	}
 	config, err := vmstack.Load(options.file)
@@ -112,15 +117,15 @@ func (c *CLI) stack(ctx context.Context, args []string, options stackOptions) in
 		}
 		return 0
 	case "build":
-		return c.stackBuild(ctx, config, positionals)
+		return c.stackBuild(ctx, config, positionals, options.noCache)
 	case "up":
-		return c.stackUp(ctx, config, options.buildImages, options.force)
+		return c.stackUp(ctx, config, options.buildImages, options.force, options.noCache)
 	case "ps":
 		return c.stackPS(ctx, config, options.checkHealth, options.quiet, options.checkTimeout)
 	case "stop":
 		return c.stackStop(ctx, config, positionals)
 	case "down":
-		return c.stackDown(ctx, config, options.force, options.removeOrphans)
+		return c.stackDown(ctx, config, options.force, options.removeOrphans, options.removeVolumes)
 	}
 	return 2
 }
@@ -135,14 +140,14 @@ func (c *CLI) stackList(ctx context.Context) int {
 		return c.fail(err)
 	}
 	w := tabwriter.NewWriter(c.Stdout, 0, 4, 2, ' ', 0)
-	c.printTable(w, "NAME\tMANIFEST\tSTATUS\tVMS\tNETWORKS")
+	c.printTable(w, "NAME\tMANIFEST\tSTATUS\tVMS\tNETWORKS\tVOLUMES")
 	for _, deployment := range response.Stacks {
 		source := deployment.Registration.Source
 		if source == "" {
 			source = "-"
 		}
-		c.printTablef(w, "%s\t%s\t%s\t%d\t%d\n", oneLine(deployment.Registration.Name), oneLine(source),
-			c.stackManifestStatus(deployment), len(deployment.Machines), len(deployment.Networks))
+		c.printTablef(w, "%s\t%s\t%s\t%d\t%d\t%d\n", oneLine(deployment.Registration.Name), oneLine(source),
+			c.stackManifestStatus(deployment), len(deployment.Machines), len(deployment.Networks), len(deployment.Volumes))
 	}
 	if err := w.Flush(); err != nil {
 		return c.fail(err)
@@ -178,9 +183,16 @@ func (c *CLI) stackInspect(ctx context.Context, name string) int {
 	if len(networks) == 0 {
 		networks = append(networks, "-")
 	}
+	volumes := make([]string, 0, len(deployment.Volumes))
+	for _, volume := range deployment.Volumes {
+		volumes = append(volumes, oneLine(volume.Name))
+	}
+	if len(volumes) == 0 {
+		volumes = append(volumes, "-")
+	}
 	w := tabwriter.NewWriter(c.Stdout, 0, 4, 2, ' ', 0)
-	c.printTablef(w, "NAME\t%s\nMANIFEST\t%s\nSTATUS\t%s\nMACHINES\t%s\nNETWORKS\t%s\n",
-		oneLine(deployment.Registration.Name), oneLine(source), c.stackManifestStatus(deployment), strings.Join(machines, ", "), strings.Join(networks, ", "))
+	c.printTablef(w, "NAME\t%s\nMANIFEST\t%s\nSTATUS\t%s\nMACHINES\t%s\nNETWORKS\t%s\nVOLUMES\t%s\n",
+		oneLine(deployment.Registration.Name), oneLine(source), c.stackManifestStatus(deployment), strings.Join(machines, ", "), strings.Join(networks, ", "), strings.Join(volumes, ", "))
 	if err := w.Flush(); err != nil {
 		return c.fail(err)
 	}
@@ -227,12 +239,12 @@ func inspectStackManifestStatus(deployment vmstack.Deployment) (string, error) {
 	return "current", nil
 }
 
-func (c *CLI) stackDownRegistered(ctx context.Context, name string, force bool) int {
+func (c *CLI) stackDownRegistered(ctx context.Context, name string, force, volumes bool) int {
 	service := c.stackApplicationService()
 	if service.DownRegistered == nil {
 		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "named stack destruction capability is unavailable"})
 	}
-	response, err := service.DownRegistered(ctx, app.StackTargetRequest{Name: name, Force: force})
+	response, err := service.DownRegistered(ctx, app.StackTargetRequest{Name: name, Force: force, Volumes: volumes})
 	if err != nil {
 		return c.fail(err)
 	}
@@ -242,12 +254,12 @@ func (c *CLI) stackDownRegistered(ctx context.Context, name string, force bool) 
 	return 0
 }
 
-func (c *CLI) stackBuild(ctx context.Context, config vmstack.Config, selected []string) int {
+func (c *CLI) stackBuild(ctx context.Context, config vmstack.Config, selected []string, noCache bool) int {
 	service := c.stackApplicationService()
 	if service.Build == nil {
 		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "stack build capability is unavailable"})
 	}
-	response, err := service.Build(ctx, app.StackBuildRequest{Config: config, Targets: selected})
+	response, err := service.Build(ctx, app.StackBuildRequest{Config: config, Targets: selected, NoCache: noCache})
 	for _, image := range response.Images {
 		c.printStdout(image.Hash)
 	}
@@ -257,12 +269,12 @@ func (c *CLI) stackBuild(ctx context.Context, config vmstack.Config, selected []
 	return 0
 }
 
-func (c *CLI) stackUp(ctx context.Context, config vmstack.Config, rebuild, force bool) int {
+func (c *CLI) stackUp(ctx context.Context, config vmstack.Config, rebuild, force, noCache bool) int {
 	service := c.stackApplicationService()
 	if service.PrepareUp == nil || service.Up == nil {
 		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "stack up capability is unavailable"})
 	}
-	plan, err := service.PrepareUp(ctx, app.StackUpRequest{Config: config, RebuildImages: rebuild, ForceRestart: force})
+	plan, err := service.PrepareUp(ctx, app.StackUpRequest{Config: config, RebuildImages: rebuild, ForceRestart: force, NoCache: noCache})
 	for _, image := range plan.BuiltImages {
 		c.printStdout(image.Hash)
 	}
@@ -279,7 +291,7 @@ func (c *CLI) stackUp(ctx context.Context, config vmstack.Config, rebuild, force
 		if !interactive {
 			return c.usageFail(stackRestartConfirmationRequired(config.Name, restartRequired.Machines))
 		}
-		confirmed, confirmErr := c.confirmStackGuestRestarts(restartRequired.Machines)
+		confirmed, confirmErr := c.confirmStackGuestRestarts(ctx, restartRequired.Machines)
 		if confirmErr != nil {
 			return c.fail(confirmErr)
 		}
@@ -309,7 +321,7 @@ func stackRestartConfirmationRequired(stackName string, machines []string) error
 	}
 }
 
-func (c *CLI) confirmStackGuestRestarts(machines []string) (bool, error) {
+func (c *CLI) confirmStackGuestRestarts(ctx context.Context, machines []string) (bool, error) {
 	if err := c.writeStderr("Stack changes will stop and restart these guests, discarding their in-memory state:\n"); err != nil {
 		return false, err
 	}
@@ -321,7 +333,7 @@ func (c *CLI) confirmStackGuestRestarts(machines []string) (bool, error) {
 	if err := c.writeStderr("Continue? [y/N]: "); err != nil {
 		return false, err
 	}
-	line, err := bufio.NewReader(c.Stdin).ReadString('\n')
+	line, err := bufio.NewReader(contextConsoleInput(ctx, c.Stdin)).ReadString('\n')
 	if err != nil && (!errors.Is(err, io.EOF) || line == "") {
 		return false, inputReadError("read stack guest restart confirmation", err)
 	}
@@ -392,13 +404,13 @@ func (c *CLI) stackStop(ctx context.Context, config vmstack.Config, selected []s
 	return 0
 }
 
-func (c *CLI) stackDown(ctx context.Context, config vmstack.Config, force, removeOrphans bool) int {
+func (c *CLI) stackDown(ctx context.Context, config vmstack.Config, force, removeOrphans, removeVolumes bool) int {
 	service := c.stackApplicationService()
 	if service.Down == nil {
 		return c.fail(&diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "stack down capability is unavailable"})
 	}
 	response, err := service.Down(ctx, config, vmstack.DownOptions{
-		Force: force, RemoveOrphans: removeOrphans, Source: config.Source,
+		Force: force, RemoveOrphans: removeOrphans, RemoveVolumes: removeVolumes, Source: config.Source,
 	})
 	if err != nil {
 		return c.fail(err)

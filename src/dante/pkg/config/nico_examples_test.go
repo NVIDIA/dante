@@ -35,6 +35,7 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 	assert.DeepEqual(t, nicoYAMLs, []string{
 		"dante-deploy-nico-microk8s.yaml",
 		"dante-destroy-nico-microk8s.yaml",
+		"dante-nico-dpf.yaml",
 		"dante-nico-microk8s.yaml",
 		"dante-nico-vms.yaml",
 	})
@@ -135,4 +136,36 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 				"%s must analyze after VM prerequisite cleanup", filename)
 		}
 	}
+}
+
+func TestNicoDPFExampleUsesExistingMicrok8s(t *testing.T) {
+	conf, err := LoadWorkflowConfig(filepath.Join("..", "..", "..", "..", "docs", "examples", "dsx", "dante-nico-dpf.yaml"))
+	assert.NilError(t, err)
+	assert.Equal(t, conf.Global.BlockOnExit, "always")
+	assert.Assert(t, *conf.Global.Visualizer.Enabled)
+	assert.Assert(t, !*conf.Tasks.DeployNicoMicrok8s.InstallIfMissing)
+	assert.Assert(t, *conf.Tasks.BuildNicoImages.DPF.Enabled)
+	assert.Assert(t, *conf.Tasks.PrepareNicoLabConfig.DPF.Enabled)
+	assert.Assert(t, *conf.Tasks.PrepareNicoDpf.DPF.Enabled)
+	assert.Assert(t, *conf.Tasks.DeployNicoPrerequisites.DPF.Enabled)
+	assert.Assert(t, *conf.Tasks.DeployNicoVms.DPF.Enabled)
+	assert.Assert(t, *conf.Tasks.ExerciseNicoMachineFlow.DPF.Enabled)
+	assert.Assert(t, !*conf.Tasks.ExerciseNicoMachineFlow.RegisterOnly)
+	assert.Assert(t, *conf.Tasks.DestroyNicoVms.DPF.Enabled)
+	assert.Equal(t, conf.Tasks.InstallNicoVmPrereqs.LocalVMBinaryPath, "")
+	assert.Equal(t, conf.Tasks.InstallNicoVmPrereqs.RemoteVMBinaryPath, "")
+	assert.Equal(t, conf.Tasks.InstallNicoVmPrereqs.RemoteVMSourcePath, "")
+	var deploy, destroy []string
+	for _, task := range conf.Workflows["deploy-nico-dpf"] {
+		deploy = append(deploy, task.Name)
+	}
+	for _, task := range conf.Workflows["destroy-nico-dpf"] {
+		destroy = append(destroy, task.Name)
+	}
+	for _, pair := range [][2]string{{"prepare-nico-dpf", "deploy-nico-prerequisites"}, {"deploy-nico-prerequisites", "deploy-nico-core"}, {"deploy-nico-vms", "exercise-nico-machine-flow"}, {"exercise-nico-machine-flow", "diagnose-nico"}} {
+		assert.Assert(t, slices.Index(deploy, pair[0]) >= 0 && slices.Index(deploy, pair[0]) < slices.Index(deploy, pair[1]), "%s must precede %s", pair[0], pair[1])
+	}
+	assert.Assert(t, slices.Index(destroy, "destroy-nico-prerequisites") < slices.Index(destroy, "destroy-nico-vms"))
+	assert.Assert(t, !slices.Contains(destroy, "destroy-nico-microk8s"))
+	assert.Assert(t, !slices.Contains(deploy, "nico-add-machine-a-tron-instance"))
 }

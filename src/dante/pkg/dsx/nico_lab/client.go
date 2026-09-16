@@ -152,6 +152,18 @@ func (c Client) runCapture(script string) (string, error) {
 	return string(output), err
 }
 
+const validateSourceCheckoutScript = `if ! "${created}"; then
+  checkout_status="$(git -C "${source_path}" status --porcelain)"
+  # The DPF build uses the ARM64 output directory, which older NICo
+  # revisions do not ignore. Allow only its untracked directory entry; tracked
+  # edits, a file/symlink at that path, and unrelated untracked files still fail.
+  checkout_status="$(printf '%s\n' "${checkout_status}" | sed '\|^?? target-arm64-local/$|d')"
+  if [ -n "${checkout_status}" ]; then
+    echo "NICo source checkout has uncommitted changes: ${source_path}" >&2
+    exit 1
+  fi
+fi`
+
 func (c Client) CheckoutSource(req SourceCheckoutRequest) (SourceCheckoutResult, error) {
 	repository := strings.TrimSpace(req.Repository)
 	revision := strings.TrimSpace(req.Revision)
@@ -181,10 +193,7 @@ fi
 # checkout. Remove only that DANTE-owned legacy artifact before enforcing the
 # clean-checkout invariant.
 rm -f "${source_path}/.dante-buildkitd.toml"
-if ! "${created}" && [ -n "$(git -C "${source_path}" status --porcelain)" ]; then
-  echo "NICo source checkout has uncommitted changes: ${source_path}" >&2
-  exit 1
-fi
+%s
 if %s; then
   git -C "${source_path}" fetch origin "${revision}"
   checkout_revision=FETCH_HEAD
@@ -197,7 +206,7 @@ if %s; then
   git -C "${source_path}" submodule update --init --recursive
 fi
 printf 'DANTE_NICO_REVISION=%%s\n' "$(git -C "${source_path}" rev-parse HEAD)"
-`, shellQuote(repository), shellQuote(revision), shellQuote(sourcePath), update, submodules)
+`, shellQuote(repository), shellQuote(revision), shellQuote(sourcePath), validateSourceCheckoutScript, update, submodules)
 	output, err := c.run(script)
 	if err != nil {
 		return SourceCheckoutResult{}, fmt.Errorf("checkout NICo source on remote host: %w", err)
@@ -345,8 +354,11 @@ func renderRegistryValidationScript(base string, images []string, tag string) st
 }
 
 func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
-	if req.Target != "images" && req.Target != "images-all" {
-		return BuildImagesResult{}, fmt.Errorf("NICo build target must be images or images-all")
+	if err := normalizeDPFBuild(&req); err != nil {
+		return BuildImagesResult{}, err
+	}
+	if req.Target != "images" && req.Target != "images-all" && req.Target != "images-arm64" {
+		return BuildImagesResult{}, fmt.Errorf("NICo build target must be images, images-all, or images-arm64")
 	}
 	root := cleanRemotePath(req.SourcePath)
 	if root == "" {
@@ -369,12 +381,17 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	}
 	req.Registry = registry
 	req.Tag = tag
+	req.BuilderName = builderName
 	registryEndpoint := strings.Split(registry, "/")[0]
 	timeout := req.Timeout
 	if timeout <= 0 {
 		timeout = 8 * 60 * 60
 	}
 	architecture, err := c.detectRemoteImageArchitecture()
+	if err != nil {
+		return BuildImagesResult{}, err
+	}
+	architecture, err = buildImagesArchitecture(req.Target, architecture)
 	if err != nil {
 		return BuildImagesResult{}, err
 	}
@@ -385,14 +402,28 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	}
 	images := []string{"nico", "nico-rest-api", "nico-rest-workflow", "nico-rest-site-manager", "nico-rest-site-agent", "nico-rest-db", "nico-rest-cert-manager", "nico-flow", "nico-psm", "nico-nsm", "nico-mcp"}
 	if req.Target == "images-all" {
-		images = append(images, "machine-validation", "boot-artifacts-x86_64", "boot-artifacts-aarch64")
+		images = append(images, "machine-validation", "boot-artifacts-x86_64")
+		if !req.DPFEnabled {
+			images = append(images, "boot-artifacts-aarch64")
+		}
+	}
+	if req.Target == "images-arm64" && !req.DPFEnabled {
+		images = append(images, "boot-artifacts-aarch64")
 	}
 	if req.IncludeMachineATron {
 		images = append(images, "machine-a-tron")
 	}
+	var charts []string
+	if req.DPFEnabled {
+		images = append(images, dpfServiceImages...)
+		for _, chart := range dpfServiceCharts {
+			charts = append(charts, "oci://"+registry+"/"+chart+":"+strings.ReplaceAll(req.DPFChartVersion, "+", "_"))
+		}
+	}
 	return BuildImagesResult{
 		SourcePath: root, Registry: registry, Tag: tag, Target: req.Target,
 		Architecture: architecture, Images: images,
+		DPFEnabled: req.DPFEnabled, DPFCharts: charts,
 	}, nil
 }
 
@@ -404,6 +435,21 @@ func renderBuildImagesScript(req BuildImagesRequest, root, builderName, registry
 func renderBuildImagesCommands(req BuildImagesRequest, root, builderName, registryEndpoint, architecture string, makeArgs []string) string {
 	machineATronPreflight := ""
 	machineATronBuild := ""
+	dpfPreflight, dpfBuild := "", ""
+	if req.DPFEnabled {
+		dpfPreflight = renderDPFBuildPreflight()
+		dpfBuild = renderDPFBuildCommands(req, architecture)
+	}
+	architecturePreflight := ""
+	if req.Target == "images-arm64" {
+		architecturePreflight = `for selector in NICO_ARCHES DPU_ARCHES; do
+  grep -Eq "^${selector}[[:space:]]*\\?=" "${root}/Makefile" || {
+    echo "images-arm64 requires an infra-controller revision supporting ${selector}; update the source revision" >&2
+    exit 1
+  }
+done
+`
+	}
 	if req.IncludeMachineATron {
 		dockerfile := path.Join("crates", "machine-a-tron", "Dockerfile")
 		dockerfilePath := path.Join(root, dockerfile)
@@ -421,6 +467,8 @@ preflight_log="$(mktemp)"
 trap 'rm -f "${builder_config}" "${preflight_log}"' EXIT
 [ -f "${root}/Makefile" ] || { echo "NICo Makefile not found under ${root}" >&2; exit 1; }
 %s
+%s
+%s
 if %s; then
   printf '[registry."%%s"]\n  http = true\n  insecure = true\n' "${registry_endpoint}" >"${builder_config}"
 fi
@@ -430,12 +478,39 @@ fi
 export BUILDX_BUILDER="${builder_name}"
 cd "${root}"
 make %s
-%s`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), machineATronPreflight,
+%s
+%s`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), dpfPreflight, architecturePreflight, machineATronPreflight,
 		shellBool(req.RegistryInsecure), configureBuildkitDNSScript, reconcileBuildxBuilderScript,
-		validateBuildkitDNSScript, shellJoin(makeArgs), machineATronBuild)
+		validateBuildkitDNSScript, shellJoin(makeArgs), machineATronBuild, dpfBuild)
+}
+
+func buildImagesArchitecture(target, detected string) (string, error) {
+	if target == "images-arm64" {
+		if detected != "arm64" && detected != "remote" {
+			return "", fmt.Errorf("images-arm64 requires an aarch64 build host; detected %s", detected)
+		}
+		return "arm64", nil
+	}
+	return detected, nil
 }
 
 func buildImagesMakeArgs(req BuildImagesRequest, architecture string) []string {
+	if req.Target == "images-arm64" {
+		args := []string{"images"}
+		if !req.DPFEnabled {
+			args = append(args, "images-bfb")
+		}
+		return append(args,
+			"IMAGE_REGISTRY="+strings.TrimSuffix(req.Registry, "/"), "IMAGE_TAG="+req.Tag,
+			"IMAGE_ARCHES=arm64", "NICO_ARCHES=arm64", "DPU_ARCHES=arm64",
+		)
+	}
+	if req.Target == "images-all" && req.DPFEnabled {
+		// The modeled DPF firmware is built by prepare-nico-dpf. Only x86
+		// host PXE artifacts are inherited from the upstream hardware build.
+		return []string{"images", "images-machine-validation", "images-boot-artifacts",
+			"IMAGE_REGISTRY=" + strings.TrimSuffix(req.Registry, "/"), "IMAGE_TAG=" + req.Tag}
+	}
 	makeArgs := []string{
 		req.Target,
 		"IMAGE_REGISTRY=" + strings.TrimSuffix(req.Registry, "/"),

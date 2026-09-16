@@ -172,6 +172,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/build-bmc-mock.sh":                        false,
 		"examples/nico-local/build-pxe-artifacts.sh":                   false,
 		"examples/nico-local/publish-site-root.sh":                     false,
+		"examples/nico-local/boot-artifacts/arm64.ipxe":                false,
 		"examples/nico-local/boot-artifacts/dhcp.network":              false,
 		"examples/nico-local/cmd/nico-local-tftpd/main.go":             false,
 		"examples/nico-local/bmc/Image.pkr.hcl":                        false,
@@ -180,6 +181,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/bmc/vm-nico-bmc.service":                  false,
 		"examples/nico-local/bmc-mock/configurable-dpu-firmware.patch": false,
 		"examples/nico-local/node/Image.pkr.hcl":                       false,
+		"examples/nico-local/node-arm64/Image.pkr.hcl":                 false,
 		"examples/nico-local/dpu/Image.pkr.hcl":                        false,
 		"examples/nico-local/dpu/machine-interface-id.sh":              false,
 		"examples/nico-local/dpu/run-scout.sh":                         false,
@@ -190,6 +192,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/dpu/vm-nico-agent-filesystem.conf":        false,
 		"examples/nico-local/k8s/networks.yaml":                        false,
 		"examples/nico-local/k8s/dhcp-relay.yaml":                      false,
+		"examples/nico-local/k8s/pxe-patch.json":                       false,
 		"examples/nico-e2e/images/dpu-agent/Dockerfile":                false,
 		"examples/nico-e2e/images/dhcp-server/Dockerfile":              false,
 	}
@@ -223,8 +226,10 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/publish-site-root.sh" ||
 			name == "examples/nico-local/detach-nico.sh" || name == "examples/nico-local/vm.yaml" ||
 			name == "examples/nico-local/k8s/dhcp-relay.yaml" ||
+			name == "examples/nico-local/k8s/pxe-patch.json" ||
 			name == "examples/nico-local/bmc/Image.pkr.hcl" || name == "examples/nico-local/bmc/first-boot.sh" ||
-			name == "examples/nico-local/node/Image.pkr.hcl" ||
+			name == "examples/nico-local/node/Image.pkr.hcl" || name == "examples/nico-local/node-arm64/Image.pkr.hcl" ||
+			name == "examples/nico-local/dpu-target/Image.pkr.hcl" ||
 			name == "examples/nico-local/bmc/run-bmc.sh" || name == "examples/nico-local/bmc/vm-nico-bmc.service" ||
 			name == "examples/nico-local/bmc-mock/configurable-dpu-firmware.patch" ||
 			name == "examples/nico-local/dpu/Image.pkr.hcl" || name == "examples/nico-local/dpu/machine-interface-id.sh" || name == "examples/nico-local/dpu/run-scout.sh" ||
@@ -232,8 +237,10 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/dpu/vm-nico-dpu-agent-scout.conf" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-scout.service" ||
 			name == "examples/nico-local/dpu/vm-nico-agent-filesystem.conf" ||
-			name == "examples/nico-local/build-pxe-artifacts.sh" || name == "examples/nico-local/boot-artifacts/dhcp.network" ||
+			name == "examples/nico-local/build-pxe-artifacts.sh" || name == "examples/nico-local/boot-artifacts/arm64.ipxe" ||
+			name == "examples/nico-local/boot-artifacts/dhcp.network" ||
 			name == "examples/nico-local/build-arm64-nico.sh" || name == "examples/nico-local/pxe-boot-dpus.sh" ||
+			name == "examples/nico-local/pxe-boot-hosts.sh" ||
 			name == "examples/nico-local/refresh-dpu-shim.sh" {
 			content, readErr := io.ReadAll(tarReader)
 			if readErr != nil {
@@ -306,15 +313,69 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if cleanupIndex, buildIndex := strings.Index(contents["examples/nico-local/run.sh"], deployCleanup), strings.Index(contents["examples/nico-local/run.sh"], armBuild); cleanupIndex < 0 || buildIndex < 0 || cleanupIndex > buildIndex {
 		t.Error("deploy asset does not stop prior workspace-owned DPU builds before starting expensive image work")
 	}
-	for _, requiredContract := range []string{"calculate_dpu_input_digest", "dpu-os-input.sha256", "dpu_image_exists", "can_bootstrap_dpu_cache_stamp", "materialize_cached_dpu_pxe_input", "cp --reflink=auto", "--exclude=packer-manifest.json", "Reusing NICo DPU image for input digest", `printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"`} {
+	for _, requiredContract := range []string{"calculate_dpu_input_digest", "dpu-os-input.sha256", "dpu_image_exists", "can_bootstrap_dpu_cache_stamp", "materialize_cached_dpu_pxe_input", "cp --reflink=auto", "--exclude=output", "Reusing NICo DPU image for input digest", "build --no-cache -t nico-local/dpu-os", `printf '%s\n' "$dpu_input_digest" >"$dpu_cache_stamp"`} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
 			t.Errorf("deploy asset is missing content-scoped DPU image cache contract %q", requiredContract)
+		}
+	}
+	if strings.Contains(contents["examples/nico-local/run.sh"], "packer-manifest.json") {
+		t.Error("deploy asset still depends on the retired Packer manifest sidecar")
+	}
+	imageMetadata := map[string][]string{
+		"bmc/Image.pkr.hcl": {
+			`vm_format     = "qcow2"`, `vm_arch       = "x86_64"`, `vm_cpus       = "1"`,
+			`vm_memory_mib = "1024"`, `vm_ssh_user   = "vm"`, "/run/vm-nico-bmc-ready",
+		},
+		"node/Image.pkr.hcl": {
+			`vm_format     = "qcow2"`, `vm_arch       = "x86_64"`, `vm_cpus       = "1"`,
+			`vm_memory_mib = "1024"`, `vm_ssh_user   = "vm"`, "/run/vm-nico-local-node-ready",
+		},
+		"dpu/Image.pkr.hcl": {
+			`vm_format     = "qcow2"`, `vm_arch       = "aarch64"`, `vm_cpus       = "4"`,
+			`vm_memory_mib = "4096"`, `vm_ssh_user   = "vm"`, "/run/vm-behavioral-dpu-ready",
+		},
+		"dpu-target/Image.pkr.hcl": {
+			`vm_format     = "qcow2"`, `vm_arch       = "aarch64"`, `vm_cpus       = "4"`,
+			`vm_memory_mib = "8192"`, `vm_boot_once  = "network"`, `vm_ssh_user   = "vm"`,
+			"/run/vm-behavioral-dpu-ready",
+		},
+		"node-arm64/Image.pkr.hcl": {
+			`vm_format     = "qcow2"`, `vm_arch       = "aarch64"`, `vm_cpus       = "4"`,
+			`vm_memory_mib = "16384"`, `vm_ssh_user   = "vm"`, "/run/vm-nico-local-node-ready",
+		},
+	}
+	for image, requiredContracts := range imageMetadata {
+		content := contents["examples/nico-local/"+image]
+		if strings.Contains(content, `post-processor "manifest"`) || strings.Contains(content, `"vm.`) {
+			t.Errorf("%s still uses the retired Packer manifest metadata format", image)
+		}
+		for _, requiredContract := range requiredContracts {
+			if !strings.Contains(content, requiredContract) {
+				t.Errorf("%s is missing vm recipe metadata %q", image, requiredContract)
+			}
 		}
 	}
 	for _, requiredContract := range []string{"stack_images_exist", "stack_build_outputs_exist", "NICO_VM_ASSET_SHA256", "stack-images-input.sha256", "Reusing NICo VM stack images for input digest"} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], requiredContract) {
 			t.Errorf("deploy asset is missing content-scoped stack image cache contract %q", requiredContract)
 		}
+	}
+	pxeBuild := contents["examples/nico-local/build-pxe-artifacts.sh"]
+	for _, requiredContract := range []string{
+		`docker cp "$artifact_container:/aarch64/$artifact" "$artifact_input_dir/$artifact"`,
+		`$artifact_input_dir/scout.efi`,
+		`$artifact_input_dir/scout.squashfs`,
+		`$artifact_input_dir/carbide.efi`,
+		`$artifact_input_dir/carbide.root`,
+		`EMBED="$example_dir/boot-artifacts/arm64.ipxe"`,
+	} {
+		if !strings.Contains(pxeBuild, requiredContract) {
+			t.Errorf("PXE artifact builder is missing native Scout artifact %q", requiredContract)
+		}
+	}
+	if strings.Contains(pxeBuild, `"$work_dir/qcow-output/qcow-imager.efi" \
+  "$context_dir/aarch64/scout.efi"`) {
+		t.Error("PXE artifact builder still publishes the qcow imager as Scout")
 	}
 	for _, buildScript := range []string{"build-bmc-mock.sh", "build-dhcp-server.sh", "build-dpu-agent.sh"} {
 		if !strings.Contains(contents["examples/nico-local/run.sh"], buildScript) {
@@ -329,8 +390,51 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("deploy asset is missing relayed DPU image reference %q", requiredContract)
 		}
 	}
+	for _, requiredContract := range []string{
+		`http://${next-server}:8080/api/v0/pxe/boot`,
+		"nico-retry-provisioning",
+	} {
+		if !strings.Contains(contents["examples/nico-local/boot-artifacts/arm64.ipxe"], requiredContract) {
+			t.Errorf("ARM64 iPXE profile is missing NICo boot contract %q", requiredContract)
+		}
+	}
+	for _, requiredArtifact := range []string{"scout.efi", "scout.squashfs", "carbide.efi", "carbide.root"} {
+		if !strings.Contains(contents["examples/nico-local/k8s/pxe-patch.json"], requiredArtifact) {
+			t.Errorf("PXE deployment does not verify required ARM64 artifact %q", requiredArtifact)
+		}
+	}
+	for _, requiredContract := range []string{
+		`cp /nico-local-site-root/ca.crt /forge-boot-artifacts/blobs/internal/site-root.pem`,
+		`"secretName": "nico-pxe-certificate"`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/k8s/pxe-patch.json"], requiredContract) {
+			t.Errorf("PXE deployment is missing durable site-root contract %q", requiredContract)
+		}
+	}
 	if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], `location = \"192.168.49.1:5000\"`) {
 		t.Error("DPU Packer asset does not trust the relayed registry endpoint")
+	}
+	if !strings.Contains(contents["examples/nico-local/node-arm64/Image.pkr.hcl"], `vm_memory_mib = "16384"`) {
+		t.Error("ARM64 PXE host does not reserve enough memory to unpack Scout")
+	}
+	for recipe, architecture := range map[string]string{"bmc": "x86_64", "node": "x86_64", "node-arm64": "aarch64", "dpu": "aarch64", "dpu-target": "aarch64"} {
+		if !strings.Contains(contents["examples/nico-local/"+recipe+"/Image.pkr.hcl"], `vm_arch       = "`+architecture+`"`) {
+			t.Errorf("%s recipe is missing vmctl architecture metadata", recipe)
+		}
+	}
+	for _, requiredContract := range []string{
+		"ubuntu-24.04-server-cloudimg-arm64.img",
+		`qemu_binary          = "qemu-system-aarch64"`,
+		`disk_interface       = "virtio-scsi"`,
+		`source      = "../node/first-boot.sh"`,
+		`vm_arch       = "aarch64"`,
+		`vm_ssh_user   = "vm"`,
+		`WantedBy=cloud-init.target`,
+		`sudo systemctl enable vm-first-boot.service`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/node-arm64/Image.pkr.hcl"], requiredContract) {
+			t.Errorf("ARM64 PXE host is missing bootable disk contract %q", requiredContract)
+		}
 	}
 	for _, requiredContract := range []string{
 		`/api/v0/cloud-init/dpu/user-data`,
@@ -524,13 +628,48 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		t.Error("DHCP relay does not have the minimal capabilities needed to bind UDP/67 and use raw sockets")
 	}
 	for _, requiredContract := range []string{
+		"PXE_BOOT_CLIENT_MACS = HOST_CLIENT_MACS | BLANK_DPU_CLIENT_MACS",
+		"client_mac in PXE_BOOT_CLIENT_MACS",
+		`PXE_HTTP_BOOT_URL = b"http://192.168.49.202:8080/public/blobs/internal/aarch64/ipxe.efi"`,
+		`SERVER = (os.environ["NICO_DHCP_SERVICE_HOST"], 67)`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/k8s/dhcp-relay.yaml"], requiredContract) {
+			t.Errorf("DHCP relay is missing host PXE bootstrap contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{
 		`REGISTRY_LISTEN = ("192.168.49.1", 5000)`,
 		`REGISTRY_UPSTREAM = (os.environ["NICO_LOCAL_REGISTRY_UPSTREAM_IP"], 5000)`,
-		"def proxy_registry",
+		"def proxy_stream",
 		"fieldPath: status.hostIP",
 	} {
 		if !strings.Contains(contents["examples/nico-local/k8s/dhcp-relay.yaml"], requiredContract) {
 			t.Errorf("DHCP relay is missing registry proxy contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{
+		`DNS_LISTEN = (("192.168.49.1", 53), ("192.168.50.1", 53))`,
+		`DNS_UPSTREAM = (os.environ["NICO_DNS_SERVICE_HOST"], 53)`,
+		`API_UPSTREAM = ("192.168.49.176", 1079)`,
+		"def proxy_dns",
+		`"carbide-api.forge": ADMIN_LINK_SELECTION`,
+		`"carbide-static-pxe.forge": PXE_SERVER`,
+		"for code in (5, 6)",
+		"message = append_option(message, code, link_selection)",
+	} {
+		if !strings.Contains(contents["examples/nico-local/k8s/dhcp-relay.yaml"], requiredContract) {
+			t.Errorf("DHCP relay is missing DNS proxy contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{
+		`"name": "nico-local-pxe-port-80"`,
+		`"name": "PXE_BIND_PORT"`,
+		`"value": "80"`,
+		`--arg pxe_image "$pxe_image"`,
+		`select(.name == "nico-local-pxe-port-80")`,
+	} {
+		if !strings.Contains(contents["examples/nico-local/k8s/pxe-patch.json"]+contents["examples/nico-local/attach-nico.sh"], requiredContract) {
+			t.Errorf("PXE deployment is missing port 80 compatibility contract %q", requiredContract)
 		}
 	}
 	for _, requiredContract := range []string{
@@ -566,7 +705,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if !strings.Contains(contents["examples/nico-local/attach-nico.sh"], "rollout restart deployment/nico-local-dhcp-relay") {
 		t.Error("Multus attachment does not recreate a DHCP relay pod whose sandbox predates Multus readiness")
 	}
-	for _, requiredContract := range []string{"releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-arm64.img", `iso_checksum = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"`, `disk_interface       = "virtio-scsi"`, `cdrom_interface      = "virtio-scsi"`, `net_device           = "virtio-net"`, `cd_label             = "CIDATA"`, "nico_dpu_serial_log", "qemu-system-aarch64", "var.nico_local_arm_accelerator", `var.nico_local_arm_accelerator == "kvm" ? "host" : "max"`, "nico_hardware_shim_binary", "nico_flint_binary", "forge_scout_binary", "/opt/forge/forge-scout", "vm-nico-dpu-scout.service", "/opt/forge/config.toml", "DPU_FABRIC_PEER_IPS", `"vm.arch"       = "aarch64"`} {
+	for _, requiredContract := range []string{"releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-arm64.img", `iso_checksum = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"`, `disk_interface       = "virtio-scsi"`, `cdrom_interface      = "virtio-scsi"`, `net_device           = "virtio-net"`, `cd_label             = "CIDATA"`, "nico_dpu_serial_log", "qemu-system-aarch64", "var.nico_local_arm_accelerator", `var.nico_local_arm_accelerator == "kvm" ? "host" : "max"`, "nico_hardware_shim_binary", "nico_flint_binary", "forge_scout_binary", "/opt/forge/forge-scout", "vm-nico-dpu-scout.service", "sudo podman system reset --force", "/opt/forge/config.toml", "DPU_FABRIC_PEER_IPS", `vm_arch       = "aarch64"`} {
 		if !strings.Contains(contents["examples/nico-local/dpu/Image.pkr.hcl"], requiredContract) {
 			t.Errorf("DPU Packer asset is missing ARM boundary contract %q", requiredContract)
 		}
@@ -667,13 +806,12 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		t.Error("DPU maintenance assets do not reject stale non-ARM guests")
 	}
 	for _, requiredContract := range []string{
-		`/^[[:space:]]+nico-local-[^:]+:$/`,
-		`sub(/^[[:space:]]+/, "", machine)`,
-		`requested DPU definition missing from VM manifest`,
-		`failed to select every requested DPU`,
+		`bmc="nico-local-dpu-bmc-$number"`,
+		`"ResetType":"ForceRestart"`,
+		`/redfish/v1/Systems/Bluefield/Actions/ComputerSystem.Reset`,
 	} {
 		if !strings.Contains(contents["examples/nico-local/pxe-boot-dpus.sh"], requiredContract) {
-			t.Errorf("PXE DPU rearm asset is missing manifest selection contract %q", requiredContract)
+			t.Errorf("PXE DPU rearm asset is missing Redfish power-control contract %q", requiredContract)
 		}
 	}
 	if !strings.Contains(contents["examples/nico-local/down.sh"], "no DANTE NICo attachment snapshot exists") {
@@ -948,6 +1086,9 @@ func TestConfigureARMVMDaemonKVMAffinitySelectsBestHomogeneousGroup(t *testing.T
 	commandDirectory := t.TempDir()
 	probeLog := filepath.Join(t.TempDir(), "probes")
 	commands := map[string]string{
+		"setsid": `#!/usr/bin/env bash
+exec "$@"
+`,
 		"uname": `#!/usr/bin/env bash
 if [ "${1:-}" = -m ]; then printf 'aarch64\n'; else exec /usr/bin/uname "$@"; fi
 `,

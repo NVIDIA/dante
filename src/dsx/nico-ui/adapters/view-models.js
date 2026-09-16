@@ -24,6 +24,12 @@
   };
   const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key);
   const stringArray = (value) => asArray(value).filter((item) => typeof item === "string");
+  const prefixCIDR = (address, prefixLength) => {
+    if (address === undefined || address === null || address === "") return null;
+    const normalized = String(address);
+    if (normalized.includes("/") || prefixLength === undefined || prefixLength === null) return normalized;
+    return `${normalized}/${prefixLength}`;
+  };
 
   function adaptDeprecations(value) {
     return asArray(value).map((deprecation) => ({
@@ -216,6 +222,303 @@
         ? { ...ipBlock.usageStats } : null,
       createdAt: createdAt(ipBlock),
       updatedAt: ipBlock?.updated || ipBlock?.updatedAt || null
+    };
+  }
+
+  function adaptNetworkSecurityGroup(group) {
+    const value = group && typeof group === "object" && !Array.isArray(group) ? group : {};
+    return {
+      ...value,
+      id: identifier(value),
+      name: value.name || identifier(value),
+      siteId: hasOwn(value, "siteId") ? value.siteId : identifier(value.site) || undefined,
+      tenantId: hasOwn(value, "tenantId") ? value.tenantId : identifier(value.tenant) || undefined,
+      status: statusName(value.status),
+      statusHistory: adaptStatusHistory(value.statusHistory),
+      createdAt: createdAt(value),
+      updatedAt: value.updated || value.updatedAt || null
+    };
+  }
+
+  const uniqueIdentifiers = (values) => [...new Set(values.filter(Boolean))];
+
+  function collectionComplete(options, resource) {
+    return options !== undefined
+      && !asArray(options.loadWarnings).some((warning) => warning?.resource === resource);
+  }
+
+  function reconciliationLifecycle(status) {
+    const normalizedStatus = String(status || "").trim().toLowerCase();
+    const isReady = normalizedStatus === "ready";
+    const isError = normalizedStatus === "error";
+    return {
+      isReady,
+      isError,
+      isDeleting: normalizedStatus === "deleting",
+      isSettled: isReady || isError,
+      shouldPoll: !isReady && !isError
+    };
+  }
+
+  function relatedVPCInstanceIds(vpcId, instances, subnetIds = [], vpcPrefixIds = []) {
+    const subnetSet = new Set(subnetIds);
+    const prefixSet = new Set(vpcPrefixIds);
+    return uniqueIdentifiers(asArray(instances).filter((instance) => (
+      instance?.vpcId === vpcId
+      || asArray(instance?.secondaryVpcIds).includes(vpcId)
+      || asArray(instance?.interfaces).some((networkInterface) => (
+        networkInterface?.vpcId === vpcId
+        || subnetSet.has(networkInterface?.subnetId)
+        || prefixSet.has(networkInterface?.vpcPrefixId)
+      ))
+    )).map(identifier));
+  }
+
+  function adaptVPC(vpc, options = {}) {
+    const value = vpc && typeof vpc === "object" && !Array.isArray(vpc) ? vpc : {};
+    const id = identifier(value);
+    const status = statusName(value.status);
+    const subnetsAvailable = options.subnets !== undefined;
+    const prefixesAvailable = options.vpcPrefixes !== undefined;
+    const instancesAvailable = options.instances !== undefined;
+    const relatedSubnetIds = uniqueIdentifiers(asArray(options.subnets)
+      .filter((subnet) => subnet?.vpcId === id)
+      .map(identifier));
+    const relatedVpcPrefixIds = uniqueIdentifiers(asArray(options.vpcPrefixes)
+      .filter((prefix) => prefix?.vpcId === id)
+      .map(identifier));
+    const relatedInstanceIds = relatedVPCInstanceIds(id, options.instances, relatedSubnetIds, relatedVpcPrefixIds);
+    return {
+      ...value,
+      id,
+      name: value.name || id,
+      siteId: hasOwn(value, "siteId") ? value.siteId : identifier(value.site) || undefined,
+      ...(hasOwn(value, "labels") ? {
+        labels: value.labels && typeof value.labels === "object" && !Array.isArray(value.labels)
+          ? { ...value.labels }
+          : value.labels
+      } : {}),
+      ...(hasOwn(value, "networkSecurityGroupPropagationDetails") && value.networkSecurityGroupPropagationDetails && typeof value.networkSecurityGroupPropagationDetails === "object" ? {
+        networkSecurityGroupPropagationDetails: { ...value.networkSecurityGroupPropagationDetails }
+      } : {}),
+      status,
+      statusHistory: adaptStatusHistory(value.statusHistory),
+      statusHistoryAvailable: hasOwn(value, "statusHistory"),
+      lifecycle: reconciliationLifecycle(status),
+      relatedSubnetIds,
+      subnetCount: subnetsAvailable ? relatedSubnetIds.length : null,
+      subnetCollectionComplete: subnetsAvailable && collectionComplete(options, "subnets"),
+      relatedVpcPrefixIds,
+      vpcPrefixCount: prefixesAvailable ? relatedVpcPrefixIds.length : null,
+      vpcPrefixCollectionComplete: prefixesAvailable && collectionComplete(options, "vpcPrefixes"),
+      relatedInstanceIds,
+      instanceCount: instancesAvailable ? relatedInstanceIds.length : null,
+      instanceCollectionComplete: instancesAvailable && collectionComplete(options, "instances"),
+      deprecations: adaptDeprecations(value.deprecations),
+      createdAt: createdAt(value),
+      updatedAt: value.updated || value.updatedAt || null
+    };
+  }
+
+  function adaptSubnet(subnet, options = {}) {
+    const value = subnet && typeof subnet === "object" && !Array.isArray(subnet) ? subnet : {};
+    const id = identifier(value);
+    const status = statusName(value.status);
+    const instancesAvailable = options.instances !== undefined;
+    const vpc = asArray(options.vpcs).find((candidate) => identifier(candidate) === value.vpcId);
+    const relatedInterfaces = asArray(options.instances).flatMap((instance) => asArray(instance?.interfaces)
+      .filter((networkInterface) => networkInterface?.subnetId === id)
+      .map((networkInterface) => ({ instanceId: identifier(instance), interfaceId: identifier(networkInterface) })));
+    const relatedInstanceIds = uniqueIdentifiers(relatedInterfaces.map((association) => association.instanceId));
+    const relatedInterfaceIds = uniqueIdentifiers(relatedInterfaces.map((association) => association.interfaceId));
+    return {
+      ...value,
+      id,
+      name: value.name || id,
+      siteId: hasOwn(value, "siteId") ? value.siteId : identifier(value.site) || vpc?.siteId || undefined,
+      tenantId: hasOwn(value, "tenantId") ? value.tenantId : vpc?.tenantId,
+      prefix: prefixCIDR(hasOwn(value, "prefix") ? value.prefix : value.ipv4Prefix ?? value.ipv6Prefix, value.prefixLength),
+      status,
+      statusHistory: adaptStatusHistory(value.statusHistory),
+      statusHistoryAvailable: hasOwn(value, "statusHistory"),
+      lifecycle: reconciliationLifecycle(status),
+      relatedInterfaceIds,
+      interfaceCount: instancesAvailable ? relatedInterfaces.length : null,
+      relatedInstanceIds,
+      instanceCount: instancesAvailable ? relatedInstanceIds.length : null,
+      instanceCollectionComplete: instancesAvailable && collectionComplete(options, "instances"),
+      deprecations: adaptDeprecations(value.deprecations),
+      createdAt: createdAt(value),
+      updatedAt: value.updated || value.updatedAt || null
+    };
+  }
+
+  function adaptVPCPrefix(vpcPrefix, options = {}) {
+    const value = vpcPrefix && typeof vpcPrefix === "object" && !Array.isArray(vpcPrefix) ? vpcPrefix : {};
+    const id = identifier(value);
+    const status = statusName(value.status);
+    const instancesAvailable = options.instances !== undefined;
+    const vpc = asArray(options.vpcs).find((candidate) => identifier(candidate) === value.vpcId);
+    const relatedInterfaces = asArray(options.instances).flatMap((instance) => asArray(instance?.interfaces)
+      .filter((networkInterface) => networkInterface?.vpcPrefixId === id)
+      .map((networkInterface) => ({ instanceId: identifier(instance), interfaceId: identifier(networkInterface) })));
+    const relatedInstanceIds = uniqueIdentifiers(relatedInterfaces.map((association) => association.instanceId));
+    const relatedInterfaceIds = uniqueIdentifiers(relatedInterfaces.map((association) => association.interfaceId));
+    return {
+      ...value,
+      id,
+      name: value.name || id,
+      siteId: hasOwn(value, "siteId") ? value.siteId : identifier(value.site) || vpc?.siteId || undefined,
+      tenantId: hasOwn(value, "tenantId") ? value.tenantId : vpc?.tenantId,
+      prefix: prefixCIDR(value.prefix, value.prefixLength),
+      ...(hasOwn(value, "usageStats") && value.usageStats && typeof value.usageStats === "object" ? {
+        usageStats: { ...value.usageStats }
+      } : {}),
+      status,
+      statusHistory: adaptStatusHistory(value.statusHistory),
+      statusHistoryAvailable: hasOwn(value, "statusHistory"),
+      lifecycle: reconciliationLifecycle(status),
+      relatedInterfaceIds,
+      interfaceCount: instancesAvailable ? relatedInterfaces.length : null,
+      relatedInstanceIds,
+      instanceCount: instancesAvailable ? relatedInstanceIds.length : null,
+      instanceCollectionComplete: instancesAvailable && collectionComplete(options, "instances"),
+      deprecations: adaptDeprecations(value.deprecations),
+      createdAt: createdAt(value),
+      updatedAt: value.updated || value.updatedAt || null
+    };
+  }
+
+  function adaptInfiniBandPartition(partition, options = {}) {
+    const value = partition && typeof partition === "object" && !Array.isArray(partition) ? partition : {};
+    const id = identifier(value);
+    const status = statusName(value.status);
+    const instancesAvailable = options.instances !== undefined;
+    const relatedInterfaces = asArray(options.instances).flatMap((instance) => asArray(instance?.infinibandInterfaces)
+      .filter((networkInterface) => networkInterface?.partitionId === id)
+      .map((networkInterface) => ({ instanceId: identifier(instance), interfaceId: identifier(networkInterface) })));
+    const relatedInstanceIds = uniqueIdentifiers(relatedInterfaces.map((association) => association.instanceId));
+    const relatedInterfaceIds = uniqueIdentifiers(relatedInterfaces.map((association) => association.interfaceId));
+    return {
+      ...value,
+      id,
+      name: value.name || id,
+      siteId: hasOwn(value, "siteId") ? value.siteId : identifier(value.site) || undefined,
+      ...(hasOwn(value, "labels") ? {
+        labels: value.labels && typeof value.labels === "object" && !Array.isArray(value.labels)
+          ? { ...value.labels }
+          : value.labels
+      } : {}),
+      status,
+      statusHistory: adaptStatusHistory(value.statusHistory),
+      statusHistoryAvailable: hasOwn(value, "statusHistory"),
+      lifecycle: reconciliationLifecycle(status),
+      relatedInterfaceIds,
+      interfaceCount: instancesAvailable ? relatedInterfaces.length : null,
+      relatedInstanceIds,
+      instanceCount: instancesAvailable ? relatedInstanceIds.length : null,
+      instanceCollectionComplete: instancesAvailable && collectionComplete(options, "instances"),
+      deprecations: adaptDeprecations(value.deprecations),
+      createdAt: createdAt(value),
+      updatedAt: value.updated || value.updatedAt || null
+    };
+  }
+
+  function adaptNVLinkLogicalPartition(partition, options = {}) {
+    const value = partition && typeof partition === "object" && !Array.isArray(partition) ? partition : {};
+    const preservedAssociations = options.associationPartition && typeof options.associationPartition === "object"
+      && !Array.isArray(options.associationPartition) ? options.associationPartition : null;
+    const id = identifier(value);
+    const status = statusName(value.status);
+    const embeddedInterfacesAvailable = hasOwn(value, "nvLinkInterfaces") || hasOwn(preservedAssociations, "nvLinkInterfaces");
+    const embeddedVpcsAvailable = hasOwn(value, "vpcs") || hasOwn(preservedAssociations, "vpcs");
+    const embeddedInterfacesComplete = embeddedInterfacesAvailable && (options.embeddedAssociationsComplete === true
+      || preservedAssociations?.instanceCollectionComplete === true);
+    const embeddedVpcsComplete = embeddedVpcsAvailable && (options.embeddedAssociationsComplete === true
+      || preservedAssociations?.vpcCollectionComplete === true);
+    const embeddedInterfaceValues = [
+      ...asArray(preservedAssociations?.nvLinkInterfaces),
+      ...asArray(value.nvLinkInterfaces)
+    ];
+    const embeddedVpcValues = [
+      ...asArray(preservedAssociations?.vpcs),
+      ...asArray(value.vpcs)
+    ];
+    const instancesAvailable = embeddedInterfacesAvailable || options.instances !== undefined;
+    const vpcsAvailable = embeddedVpcsAvailable || options.vpcs !== undefined;
+    const instanceInterfaces = asArray(options.instances).flatMap((instance) => asArray(instance?.nvLinkInterfaces)
+      .filter((networkInterface) => networkInterface?.nvLinkLogicalPartitionId === id)
+      .map((networkInterface) => ({
+        instanceId: identifier(instance),
+        interfaceId: identifier(networkInterface),
+        domainId: networkInterface?.nvLinkDomainId || ""
+      })));
+    const embeddedInterfaces = embeddedInterfaceValues
+      .filter((networkInterface) => !networkInterface?.nvLinkLogicalPartitionId || networkInterface.nvLinkLogicalPartitionId === id)
+      .map((networkInterface) => ({
+        instanceId: networkInterface?.instanceId || identifier(networkInterface?.instance),
+        interfaceId: identifier(networkInterface),
+        domainId: networkInterface?.nvLinkDomainId || ""
+      }));
+    const interfaceAssociations = new Map();
+    [...instanceInterfaces, ...embeddedInterfaces].forEach((association, index) => {
+      const key = association.interfaceId || `${association.instanceId}\u0000${index}`;
+      const previous = interfaceAssociations.get(key) || {};
+      interfaceAssociations.set(key, {
+        ...previous,
+        ...association,
+        domainId: association.domainId || previous.domainId || ""
+      });
+    });
+    const relatedInterfaces = [...interfaceAssociations.values()];
+    const explicitInstanceIds = uniqueIdentifiers(relatedInterfaces.map((association) => association.instanceId));
+    const relatedVpcIds = uniqueIdentifiers([
+      ...asArray(options.vpcs).filter((vpc) => vpc?.nvLinkLogicalPartitionId === id).map(identifier),
+      ...embeddedVpcValues.map(identifier)
+    ]);
+    const relatedVpcIdSet = new Set(relatedVpcIds);
+    const defaultVpcInstanceIds = uniqueIdentifiers(asArray(options.instances)
+      .filter((instance) => relatedVpcIdSet.has(instance?.vpcId))
+      .map(identifier));
+    const relatedInstanceIds = uniqueIdentifiers([...explicitInstanceIds, ...defaultVpcInstanceIds]);
+    return {
+      ...value,
+      id,
+      name: value.name || id,
+      siteId: hasOwn(value, "siteId") ? value.siteId : identifier(value.site) || undefined,
+      ...(hasOwn(value, "nvLinkLogicalPartitionStats") && value.nvLinkLogicalPartitionStats && typeof value.nvLinkLogicalPartitionStats === "object" ? {
+        nvLinkLogicalPartitionStats: { ...value.nvLinkLogicalPartitionStats }
+      } : {}),
+      ...(hasOwn(value, "stats") && value.stats && typeof value.stats === "object" ? { stats: { ...value.stats } } : {}),
+      status,
+      statusHistory: adaptStatusHistory(value.statusHistory),
+      statusHistoryAvailable: hasOwn(value, "statusHistory"),
+      lifecycle: reconciliationLifecycle(status),
+      ...(embeddedInterfacesAvailable ? {
+        nvLinkInterfaces: [...new Map(embeddedInterfaceValues.map((networkInterface, index) => [
+          identifier(networkInterface) || `interface-${index}`,
+          { ...networkInterface }
+        ])).values()]
+      } : {}),
+      ...(embeddedVpcsAvailable ? {
+        vpcs: [...new Map(embeddedVpcValues.map((vpc, index) => [identifier(vpc) || `vpc-${index}`, { ...vpc }])).values()]
+      } : {}),
+      relatedInterfaceIds: uniqueIdentifiers(relatedInterfaces.map((association) => association.interfaceId)),
+      interfaceCount: instancesAvailable ? relatedInterfaces.length : null,
+      relatedNVLinkDomainIds: uniqueIdentifiers(relatedInterfaces.map((association) => association.domainId)),
+      explicitInstanceIds,
+      defaultVpcInstanceIds,
+      relatedInstanceIds,
+      instanceCount: instancesAvailable ? relatedInstanceIds.length : null,
+      instanceCollectionComplete: embeddedInterfacesComplete
+        || (options.instances !== undefined && collectionComplete(options, "instances")),
+      relatedVpcIds,
+      vpcCount: vpcsAvailable ? relatedVpcIds.length : null,
+      vpcCollectionComplete: embeddedVpcsComplete
+        || (options.vpcs !== undefined && collectionComplete(options, "vpcs")),
+      deprecations: adaptDeprecations(value.deprecations),
+      createdAt: createdAt(value),
+      updatedAt: value.updated || value.updatedAt || null
     };
   }
 
@@ -428,6 +731,7 @@
       instanceId: networkInterface?.instanceId || "",
       nvLinkLogicalPartitionId: networkInterface?.nvLinkLogicalPartitionId || "",
       nvLinkDomainId: networkInterface?.nvLinkDomainId || "",
+      gpuGuid: networkInterface?.gpuGuid ?? null,
       deviceInstance: optionalNumber(networkInterface?.deviceInstance),
       status: statusName(networkInterface?.status),
       createdAt: createdAt(networkInterface),
@@ -564,6 +868,7 @@
       description: instanceType?.description ?? "",
       controllerMachineType: instanceType?.controllerMachineType ?? null,
       labels: instanceType?.labels && typeof instanceType.labels === "object" && !Array.isArray(instanceType.labels) ? { ...instanceType.labels } : {},
+      machineCapabilitiesAvailable: hasOwn(instanceType, "machineCapabilities"),
       machineCapabilities: asArray(instanceType?.machineCapabilities).map((capability) => ({
         ...capability,
         inactiveDevices: asArray(capability?.inactiveDevices)
@@ -638,6 +943,13 @@
         tenantId,
         allocationStatus: allocated ? "Allocated" : "Unallocated",
         isUsableByTenant: typeof machine.isUsableByTenant === "boolean" ? machine.isUsableByTenant : null,
+        machineCapabilitiesAvailable: hasOwn(machine, "machineCapabilities"),
+        machineCapabilities: asArray(machine.machineCapabilities).map((capability) => ({
+          ...capability,
+          inactiveDevices: asArray(capability?.inactiveDevices)
+            .map(Number)
+            .filter((device) => Number.isInteger(device) && device >= 0)
+        })),
         status: operationalStatus || "Unknown",
         health: machineHealth(machine),
         placementInRack: {
@@ -667,6 +979,8 @@
         description: site.description || "",
         status: statusName(site.status),
         isOnline: typeof site.isOnline === "boolean" ? site.isOnline : null,
+        tenantAssociated: hasOwn(site, "isSerialConsoleSSHKeysEnabled"),
+        isSerialConsoleSSHKeysEnabled: optionalBoolean(site, "isSerialConsoleSSHKeysEnabled"),
         location: {
           city: site.location?.city || "—",
           region: site.location?.region || site.location?.state || "—",
@@ -715,6 +1029,36 @@
     });
 
     const adaptedInstances = instances.map((instance) => adaptInstance(instance, { allocations: raw.allocations }));
+    const associationInstances = hasOwn(raw, "instances") ? adaptedInstances : undefined;
+    const adaptedVPCs = asArray(raw.vpcs).map((vpc) => adaptVPC(vpc, {
+      subnets: hasOwn(raw, "subnets") ? raw.subnets : undefined,
+      vpcPrefixes: hasOwn(raw, "vpcPrefixes") ? raw.vpcPrefixes : undefined,
+      instances: associationInstances,
+      loadWarnings: raw.loadWarnings
+    }));
+    const associationVPCs = hasOwn(raw, "vpcs") ? adaptedVPCs : undefined;
+    const adaptedSubnets = asArray(raw.subnets).map((subnet) => adaptSubnet(subnet, {
+      vpcs: associationVPCs,
+      instances: associationInstances,
+      loadWarnings: raw.loadWarnings
+    }));
+    const adaptedVPCPrefixes = asArray(raw.vpcPrefixes).map((vpcPrefix) => adaptVPCPrefix(vpcPrefix, {
+      vpcs: associationVPCs,
+      instances: associationInstances,
+      loadWarnings: raw.loadWarnings
+    }));
+    const adaptedInfiniBandPartitions = asArray(raw.infinibandPartitions).map((partition) => adaptInfiniBandPartition(partition, {
+      instances: associationInstances,
+      loadWarnings: raw.loadWarnings
+    }));
+    const adaptedNVLinkLogicalPartitions = asArray(raw.nvLinkLogicalPartitions).map((partition) => adaptNVLinkLogicalPartition(partition, {
+      vpcs: associationVPCs,
+      instances: associationInstances,
+      // The collection handler uses TotalLimit for these embedded associations;
+      // detail requests use the API's default page and may be capped.
+      embeddedAssociationsComplete: true,
+      loadWarnings: raw.loadWarnings
+    }));
     const adaptedAllocations = asArray(raw.allocations).map((allocation) => adaptAllocation(allocation, {
       instances,
       loadWarnings: raw.loadWarnings
@@ -758,8 +1102,12 @@
       tenantAccounts,
       allocations: adaptedAllocations,
       ipBlocks: asArray(raw.ipBlocks).map(adaptIPBlock),
-      vpcs: asArray(raw.vpcs),
-      subnets: asArray(raw.subnets).map((subnet) => ({ ...subnet, prefix: subnet.prefix || subnet.ipv4Prefix || "—" })),
+      networkSecurityGroups: asArray(raw.networkSecurityGroups).map(adaptNetworkSecurityGroup),
+      vpcs: adaptedVPCs,
+      subnets: adaptedSubnets,
+      vpcPrefixes: adaptedVPCPrefixes,
+      infinibandPartitions: adaptedInfiniBandPartitions,
+      nvLinkLogicalPartitions: adaptedNVLinkLogicalPartitions,
       instances: adaptedInstances,
       taskRuns: asArray(raw.taskRuns).map(adaptTaskRun),
       kubernetesComponents: [],
@@ -894,9 +1242,17 @@
     adaptTenantAccount,
     adaptAllocation,
     adaptIPBlock,
+    adaptNetworkSecurityGroup,
+    adaptVPC,
+    adaptSubnet,
+    adaptVPCPrefix,
+    adaptInfiniBandPartition,
+    adaptNVLinkLogicalPartition,
     adaptInstanceType,
     adaptMachineInstanceTypes,
     adaptInstance,
+    adaptInfiniBandInterface,
+    adaptNVLinkInterface,
     adaptStatusHistory,
     adaptTaskRun,
     adaptKubernetesWorkloads,

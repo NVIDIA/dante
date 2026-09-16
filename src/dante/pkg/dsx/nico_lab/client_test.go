@@ -47,6 +47,44 @@ func TestCheckoutSourceDryRunRecordsRemoteOperation(t *testing.T) {
 	assert.Equal(t, result.SourcePath, "/srv/nico/infra-controller")
 }
 
+func TestSourceCheckoutAllowsOnlyUntrackedDPFBuildOutput(t *testing.T) {
+	for _, scenario := range []struct {
+		name       string
+		status     string
+		statusExit string
+		wantError  bool
+	}{
+		{name: "clean"},
+		{name: "cached DPF build", status: "?? target-arm64-local/\n"},
+		{name: "tracked source edit", status: " M Cargo.toml\n?? target-arm64-local/\n", wantError: true},
+		{name: "untracked source", status: "?? target-arm64-local/\n?? local.rs\n", wantError: true},
+		{name: "tracked output edit", status: " M target-arm64-local/file\n", wantError: true},
+		{name: "file or symlink", status: "?? target-arm64-local\n", wantError: true},
+		{name: "similar directory", status: "?? target-arm64-local-backup/\n", wantError: true},
+		{name: "status failure", statusExit: "128", wantError: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			// Exercise the remote guard with a fixture, without invoking Git.
+			command := exec.Command("bash", "-c", `set -euo pipefail
+created=false
+source_path=/fixture/nico
+git() {
+  [ "$*" = '-C /fixture/nico status --porcelain' ] || return 99
+  printf '%s' "$DANTE_TEST_STATUS"
+  return "${DANTE_TEST_STATUS_EXIT:-0}"
+}
+`+validateSourceCheckoutScript)
+			command.Env = append(os.Environ(), "DANTE_TEST_STATUS="+scenario.status, "DANTE_TEST_STATUS_EXIT="+scenario.statusExit)
+			output, err := command.CombinedOutput()
+			if scenario.wantError {
+				assert.Assert(t, err != nil, string(output))
+			} else {
+				assert.NilError(t, err, string(output))
+			}
+		})
+	}
+}
+
 func TestRenderRegistryConfigUsesExplicitHTTP(t *testing.T) {
 	rendered := renderRegistryConfig(RegistryTrustRequest{Endpoint: "nico-host-1:5000", Insecure: true})
 	assert.Assert(t, strings.Contains(rendered, `"http://nico-host-1:5000"`))
@@ -458,6 +496,17 @@ func TestMetalLBReleaseParserCompatibilityIsIdempotent(t *testing.T) {
 	assert.Equal(t, strings.Count(string(updated), `releases && /^  - name:[[:space:]]*metallb`), 2)
 }
 
+func TestMetalLBReleaseParserCompatibilityAcceptsCurrentSetup(t *testing.T) {
+	root := t.TempDir()
+	setup := filepath.Join(root, "helm-prereqs", "setup.sh")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(setup), 0o755))
+	assert.NilError(t, os.WriteFile(setup, []byte(`METALLB_CHART_VERSION="$(awk '/chart: metallb\/metallb/{found=1}' helmfile.yaml)"`), 0o700))
+
+	python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" + metalLBReleaseParserCompatibilityPython
+	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+	assert.NilError(t, err, string(output))
+}
+
 func TestMachineATronMatZeroCompatibilitySupportsCurrentDefaultPodValues(t *testing.T) {
 	root := t.TempDir()
 	chartValues := filepath.Join(root, "helm", "charts", "nico-machine-a-tron", "values.yaml")
@@ -580,12 +629,15 @@ func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 		PostgresReplicas:     1,
 		VaultReplicas:        1,
 	}
-	script := buildPrepareLabConfigScript(
+	script, err := buildPrepareLabConfigScript(
 		req,
 		"/srv/nico/infra-controller",
 		"/srv/nico/infra-controller-dante-lab",
 		"nico-spark1-lab",
 	)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, expected := range []string{
 		`git -C "${output}" submodule update --init --recursive`,
@@ -603,6 +655,11 @@ func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 		`.ipmi(&protocol_builder().service_enabled(false).build())`,
 		`'address: "nico-rest-site-manager.nico-rest.svc.cluster.local.:8100"'`,
 		`'host: "nico-pg-cluster.postgres.svc.cluster.local."'`,
+		`replace_scalar('helm-prereqs/values.yaml', ['postgresql', 'synchronousMode'], False)`,
+		`unseal_vault = root / 'helm-prereqs/unseal_vault.sh'`,
+		`'for POD in vault-0 vault-1 vault-2; do':`,
+		`'for POD in vault-0; do'`,
+		`unseal_pod vault-1`,
 	} {
 		assert.Assert(t, strings.Contains(script, expected), expected)
 	}
@@ -617,12 +674,15 @@ func TestPrepareLabConfigScriptAllowsRemovedLegacyFlowVaultAddress(t *testing.T)
 		PostgresReplicas:     1,
 		VaultReplicas:        1,
 	}
-	script := buildPrepareLabConfigScript(
+	script, err := buildPrepareLabConfigScript(
 		req,
 		"/srv/nico/infra-controller",
 		"/srv/nico/infra-controller-dante-lab",
 		"nico-spark1-lab",
 	)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	start := strings.Index(script, "absolute_dns_replacements = {")
 	assert.Assert(t, start >= 0)
@@ -659,7 +719,7 @@ for relative, replacements in absolute_dns_replacements.items():
 
 func TestBuildImagesRejectsUnsupportedTarget(t *testing.T) {
 	_, err := NewClient().BuildImages(BuildImagesRequest{Target: "bootstrap"})
-	assert.ErrorContains(t, err, "images or images-all")
+	assert.ErrorContains(t, err, "images, images-all, or images-arm64")
 }
 
 func TestNormalizeImageArchitecture(t *testing.T) {

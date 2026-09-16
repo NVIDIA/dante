@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/nvidia/dante/src/vm/internal/backend"
+	"github.com/nvidia/dante/src/vm/internal/bootselection"
 	toolqemu "github.com/nvidia/dante/src/vm/internal/clients/qemu"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
@@ -95,13 +96,65 @@ func (r Reconciler) Reconcile(ctx context.Context) error {
 	return nil
 }
 
+// ReconcileMachine repairs one exact machine without walking or claiming
+// unrelated catalog entries. Process-exit notifications use this path so
+// recovery cost does not grow with the number of VMs in the state directory.
+func (r Reconciler) ReconcileMachine(ctx context.Context, machineID string) error {
+	machine, err := r.Store.MachineByID(ctx, machineID)
+	if err != nil {
+		return err
+	}
+	if bootselection.AwaitingReview(machine) {
+		return nil
+	}
+	if machine.Restart != nil {
+		if r.Restart == nil {
+			return &diagnostic.Error{
+				Code: diagnostic.CodeUnavailable, Summary: "durable machine restart cannot be reconciled",
+				Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}},
+				Hint:   "retry with machine restart recovery available",
+			}
+		}
+		return r.Restart(ctx, machine.ID)
+	}
+	restartAppeared := false
+	err = r.withMachineOperationClaim(ctx, machine.ID, func() error {
+		current, resolveErr := r.Store.MachineByID(ctx, machine.ID)
+		if resolveErr != nil {
+			return resolveErr
+		}
+		switch {
+		case current.Restart != nil:
+			restartAppeared = true
+			return nil
+		case current.Runtime == nil:
+			return r.reconcileMissingRuntime(ctx, current.ID)
+		case current.State == domain.MachineStopped:
+			return r.reconcilePendingRuntime(ctx, current.ID)
+		default:
+			return r.reconcileRunningRuntime(ctx, current.ID)
+		}
+	})
+	if err != nil || !restartAppeared {
+		return err
+	}
+	if r.Restart == nil {
+		return &diagnostic.Error{
+			Code: diagnostic.CodeUnavailable, Summary: "durable machine restart cannot be reconciled",
+			Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}},
+			Hint:   "retry with machine restart recovery available",
+		}
+	}
+	return r.Restart(ctx, machine.ID)
+}
+
 func (r Reconciler) reconcileRestarts(ctx context.Context) error {
 	machines, err := r.Store.List(ctx)
 	if err != nil {
 		return err
 	}
 	for _, machine := range machines {
-		if machine.Restart == nil {
+		if machine.Restart == nil || bootselection.AwaitingReview(machine) {
 			continue
 		}
 		if r.Restart == nil {
@@ -137,7 +190,7 @@ func (r Reconciler) reconcileMissingRuntimes(ctx context.Context) error {
 }
 
 func (r Reconciler) reconcileMissingRuntime(ctx context.Context, machineID string) error {
-	machine, err := r.Store.Resolve(ctx, machineID)
+	machine, err := r.Store.MachineByID(ctx, machineID)
 	if err != nil {
 		return err
 	}
@@ -175,6 +228,9 @@ func (r Reconciler) reconcileMissingRuntime(ctx context.Context, machineID strin
 }
 
 func (r Reconciler) adoptDiscoveredRuntime(ctx context.Context, machine domain.Machine, discovered backend.RuntimeDiscovery) error {
+	if machine.PendingMediaBoot != nil || machine.MediaBootAttempt != nil && machine.MediaBootAttempt.State == domain.MediaBootUncertain {
+		return bootselection.Uncertain(machine)
+	}
 	runtime := discovered.Runtime
 	identity := domain.ProcessIdentity{PID: runtime.PID, StartTime: runtime.ProcessStartTime, HostBootID: runtime.HostBootID}
 	if runtime.Generation == "" || runtime.PIDFile == "" || runtime.QMPPath == "" || !identity.Complete() {
@@ -211,7 +267,7 @@ func (r Reconciler) adoptDiscoveredRuntime(ctx context.Context, machine domain.M
 		logging.Debug(ctx, "discovered machine runtime adopted", arguments...)
 		return nil
 	}
-	observed, observeErr := r.Store.Resolve(context.WithoutCancel(ctx), machine.ID)
+	observed, observeErr := r.Store.MachineByID(context.WithoutCancel(ctx), machine.ID)
 	if observeErr == nil && observed.State == domain.MachineRunning && observed.Runtime != nil &&
 		observed.Runtime.Generation == runtime.Generation {
 		return nil
@@ -220,7 +276,7 @@ func (r Reconciler) adoptDiscoveredRuntime(ctx context.Context, machine domain.M
 }
 
 func (r Reconciler) reconcileRunningRuntime(ctx context.Context, machineID string) error {
-	machine, err := r.Store.Resolve(ctx, machineID)
+	machine, err := r.Store.MachineByID(ctx, machineID)
 	if err != nil {
 		return err
 	}
@@ -316,9 +372,13 @@ func (r Reconciler) reconcilePendingRuntimes(ctx context.Context) error {
 }
 
 func (r Reconciler) withMachineOperationClaim(ctx context.Context, machineID string, reconcile func() error) (returnErr error) {
-	release, err := r.Store.ClaimMachineOperation(ctx, machineID)
+	release, acquired, err := r.Store.TryClaimMachineOperation(ctx, machineID)
 	if err != nil {
 		return err
+	}
+	if !acquired {
+		logging.Debug(ctx, "machine runtime reconciliation skipped active operation", "machine_id", machineID)
+		return nil
 	}
 	defer func() {
 		releaseErr := release()
@@ -332,11 +392,16 @@ func (r Reconciler) withMachineOperationClaim(ctx context.Context, machineID str
 }
 
 func (r Reconciler) reconcilePendingRuntime(ctx context.Context, machineID string) error {
-	machine, err := r.Store.Resolve(ctx, machineID)
+	machine, err := r.Store.MachineByID(ctx, machineID)
 	if err != nil {
 		return err
 	}
 	if machine.State != domain.MachineStopped || machine.Runtime == nil {
+		return nil
+	}
+	if bootselection.AwaitingReview(machine) {
+		// Preserve the locator and observable attempt for BMC review. Ordinary
+		// inspection must remain usable while automatic recovery is withheld.
 		return nil
 	}
 	arguments := []any{"machine", machine.Name, "machine_id", machine.ID, "pid_file", machine.Runtime.PIDFile, "saved_state", machine.State}
@@ -393,7 +458,7 @@ func (r Reconciler) reconcilePendingRuntime(ctx context.Context, machineID strin
 				}
 			}
 			if !swapped {
-				current, resolveErr := r.Store.Resolve(ctx, machine.ID)
+				current, resolveErr := r.Store.MachineByID(ctx, machine.ID)
 				if resolveErr == nil && (current.State != domain.MachineStopped || current.Runtime == nil || current.Runtime.Generation != machine.Runtime.Generation) {
 					return nil
 				}
@@ -433,7 +498,7 @@ func (r Reconciler) reconcilePendingRuntime(ctx context.Context, machineID strin
 		}
 	}
 	if !prepared {
-		current, resolveErr := r.Store.Resolve(ctx, machine.ID)
+		current, resolveErr := r.Store.MachineByID(ctx, machine.ID)
 		if resolveErr == nil && (current.State != domain.MachineStopped || current.Runtime == nil || current.Runtime.Generation != machine.Runtime.Generation) {
 			return nil
 		}

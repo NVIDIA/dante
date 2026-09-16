@@ -35,6 +35,7 @@ const parallelImageValidationJobs = 4
 type Store interface {
 	Dir() string
 	CheckImageBuild(context.Context, string) error
+	TagImage(context.Context, string, string, string, time.Time) (domain.Image, error)
 	PublishImage(context.Context, domain.Image) (domain.Image, error)
 	PublishImageArtifact(context.Context, domain.Image) (domain.Image, error)
 	PublishImportedImage(context.Context, domain.Image, bool) (domain.Image, error)
@@ -46,18 +47,18 @@ type Store interface {
 	PruneImageArtifacts(context.Context) ([]domain.Image, error)
 	InspectImageRemoval(context.Context, string) ([]domain.Image, []identifier.Candidate, error)
 	RemoveImageIf(context.Context, string, func([]domain.Image, []identifier.Candidate) error) ([]domain.Image, error)
-	InspectImagePrune(context.Context) ([]domain.Image, error)
-	PruneImagesIf(context.Context, func([]domain.Image) error) ([]domain.Image, error)
+	InspectUnusedImagePrune(context.Context, bool) ([]domain.Image, error)
+	PruneUnusedImagesIf(context.Context, bool, func([]domain.Image) error) ([]domain.Image, error)
 }
 
 type Builder interface {
-	Build(context.Context, string, map[string]string, *domain.Image) (domain.Image, error)
+	Build(context.Context, string, map[string]string, *domain.Image, domain.ImageRecipe) (domain.Image, error)
 }
 
 // RecipeInspector is optional so alternate builders can remain recipe-agnostic.
 // The Packer builder implements it to expose metadata owned by Image.pkr.hcl.
 type RecipeInspector interface {
-	Inspect(context.Context, string) (domain.ImageRecipe, error)
+	Inspect(context.Context, string, map[string]string) (domain.ImageRecipe, error)
 }
 
 type MachineDestroyer interface {
@@ -121,6 +122,31 @@ func NewImageService(store Store, machines MachineDestroyer, builder Builder, co
 type DeletionRequest struct {
 	Target string
 	Force  bool
+}
+
+type TagRequest struct {
+	Source string
+	Target string
+}
+
+func (s ImageService) Tag(ctx context.Context, request TagRequest) (domain.Image, error) {
+	if s.Store == nil {
+		return domain.Image{}, invalidOperation("image store is unavailable")
+	}
+	if request.Source == "" {
+		return domain.Image{}, invalidOperation("image tag source is empty")
+	}
+	if request.Target == "" {
+		return domain.Image{}, invalidOperation("image tag target is empty")
+	}
+	if s.newIdentifier == nil || s.now == nil {
+		return domain.Image{}, invalidOperation("image tag dependencies are unavailable")
+	}
+	id, err := s.newIdentifier()
+	if err != nil {
+		return domain.Image{}, err
+	}
+	return s.Store.TagImage(ctx, request.Source, request.Target, id, s.now().UTC())
 }
 
 type imageSnapshot struct {
@@ -197,18 +223,24 @@ func (s ImageService) Delete(ctx context.Context, request DeletionRequest) ([]do
 }
 
 func (s ImageService) Prune(ctx context.Context) ([]domain.Image, error) {
+	return s.PruneUnused(ctx, false)
+}
+
+// PruneUnused removes unused versions and their unreferenced artifacts. With
+// all enabled, unused current versions are also eligible for removal.
+func (s ImageService) PruneUnused(ctx context.Context, all bool) ([]domain.Image, error) {
 	if s.Store == nil {
 		return nil, invalidOperation("image store is unavailable")
 	}
 	if s.remove == nil || s.removeAll == nil {
 		return nil, invalidOperation("image artifact cleanup is unavailable")
 	}
-	images, err := s.Store.InspectImagePrune(ctx)
+	images, err := s.Store.InspectUnusedImagePrune(ctx, all)
 	if err != nil {
 		return nil, err
 	}
 	snapshot := snapshotImages(images)
-	removed, err := s.Store.PruneImagesIf(ctx, func(current []domain.Image) error {
+	removed, err := s.Store.PruneUnusedImagesIf(ctx, all, func(current []domain.Image) error {
 		if !reflect.DeepEqual(snapshotImages(current), snapshot) {
 			return staleOperation("unused versions", "prunable image versions changed")
 		}
@@ -218,7 +250,7 @@ func (s ImageService) Prune(ctx context.Context) ([]domain.Image, error) {
 		return nil, err
 	}
 	if err := s.removeArtifacts(ctx, removed, true); err != nil {
-		return nil, err
+		return removed, err
 	}
 	return removed, nil
 }

@@ -20,31 +20,45 @@ type stackManifest struct {
 	VMs      map[string]any `yaml:"vms"`
 }
 
-func renderStackManifest(machineCount, forceInject int, exampleDirectory string) ([]byte, error) {
-	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, false)
+func renderStackManifest(machineCount, forceInject int, exampleDirectory, hostArchitecture string) ([]byte, error) {
+	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, hostArchitecture, false)
 }
 
-// renderBootstrapStackManifest omits the directly injected DPU guests and
-// their BMCs. The remaining guests create the complete network topology so
-// NICo can attach to it before those DPUs perform their one-shot first boot.
-func renderBootstrapStackManifest(machineCount, forceInject int, exampleDirectory string) ([]byte, error) {
-	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, true)
+// renderBootstrapStackManifest omits hosts, their BMCs, and directly injected DPU guests.
+// The remaining guests create the complete network topology so NICo can attach
+// to it before the omitted guests perform their one-shot first boot.
+func renderBootstrapStackManifest(machineCount, forceInject int, exampleDirectory, hostArchitecture string) ([]byte, error) {
+	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, hostArchitecture, true)
 }
 
-// renderDeferredStackManifest selects only the directly injected DPU guests
-// and their BMCs. It is used to discard an incomplete prior first boot without
-// disturbing the networks or the lifecycle-onboarded population.
-func renderDeferredStackManifest(machineCount, forceInject int) ([]byte, error) {
+// renderDeferredStackManifest selects the one-shot PXE guests. It is used to
+// discard an incomplete prior first boot without disturbing the networks or
+// the lifecycle-onboarded DPU population.
+func renderDeferredStackManifest(machineCount, forceInject int, hostArchitecture string) ([]byte, error) {
 	if err := validateMachinePartition(machineCount, forceInject); err != nil {
 		return nil, err
 	}
+	if hostArchitecture != "amd64" && hostArchitecture != "arm64" {
+		return nil, fmt.Errorf("NICo VM host architecture must be amd64 or arm64")
+	}
 	result := stackManifest{
 		Name: "nico-local", Images: map[string]any{}, Networks: map[string]any{},
-		VMs: make(map[string]any, forceInject*2),
+		VMs: make(map[string]any, machineCount*2+forceInject*2),
+	}
+	hostImage := "nico-local/node"
+	if hostArchitecture == "arm64" {
+		hostImage = "nico-local/node-arm64"
+	}
+	for number := 1; number <= machineCount; number++ {
+		hostName := fmt.Sprintf("nico-local-host-%d", number)
+		result.VMs[hostName] = map[string]any{"image": hostImage}
+		result.VMs[fmt.Sprintf("nico-local-host-bmc-%d", number)] = map[string]any{
+			"image": "nico-local/bmc", "arch": "x86_64", "power_target": hostName,
+		}
 	}
 	for number := 1; number <= forceInject; number++ {
 		result.VMs[fmt.Sprintf("nico-local-dpu-%d", number)] = map[string]any{"image": "nico-local/dpu-os"}
-		result.VMs[fmt.Sprintf("nico-local-dpu-bmc-%d", number)] = map[string]any{"image": "nico-local/bmc"}
+		result.VMs[fmt.Sprintf("nico-local-dpu-bmc-%d", number)] = map[string]any{"image": "nico-local/bmc", "arch": "x86_64"}
 	}
 	rendered, err := yaml.Marshal(result)
 	if err != nil {
@@ -54,9 +68,12 @@ func renderDeferredStackManifest(machineCount, forceInject int) ([]byte, error) 
 	return append([]byte(header), rendered...), nil
 }
 
-func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory string, deferForced bool) ([]byte, error) {
+func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory, hostArchitecture string, deferForced bool) ([]byte, error) {
 	if err := validateMachinePartition(machineCount, forceInject); err != nil {
 		return nil, err
+	}
+	if hostArchitecture != "amd64" && hostArchitecture != "arm64" {
+		return nil, fmt.Errorf("NICo VM host architecture must be amd64 or arm64")
 	}
 	content, err := managedHostAssets.ReadFile("assets/nico-local/vm.yaml")
 	if err != nil {
@@ -71,8 +88,15 @@ func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory
 		Networks: map[string]any{"bmc-admin": map[string]any{"mtu": 1500}, "fabric": map[string]any{"mtu": 1500}},
 		VMs:      make(map[string]any, machineCount*4),
 	}
+	nodeImage, nodeBuildDirectory := "nico-local/node", "node"
+	if hostArchitecture == "arm64" {
+		nodeImage, nodeBuildDirectory = "nico-local/node-arm64", "node-arm64"
+		delete(result.Images, "nico-local/node")
+	} else {
+		delete(result.Images, "nico-local/node-arm64")
+	}
 	for imageName, buildDirectory := range map[string]string{
-		"nico-local/node":       "node",
+		nodeImage:               nodeBuildDirectory,
 		"nico-local/bmc":        "bmc",
 		"nico-local/dpu-target": "dpu-target",
 	} {
@@ -86,6 +110,9 @@ func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory
 	for number := 1; number <= machineCount; number++ {
 		result.Networks[fmt.Sprintf("host-link-%d", number)] = map[string]any{"mtu": 1500}
 		for _, baseName := range baseNames {
+			if deferForced && strings.HasPrefix(baseName, "nico-local-host-") {
+				continue
+			}
 			if deferForced && number <= forceInject && (baseName == "nico-local-dpu-1" || baseName == "nico-local-dpu-bmc-1") {
 				continue
 			}
@@ -107,6 +134,13 @@ func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory
 					vm["image"] = "nico-local/dpu-os"
 				}
 				setEnvironmentValue(vm, "DPU_FABRIC_PEER_IPS", dpuFabricPeers(machineCount, number))
+			}
+			if hostArchitecture == "arm64" && strings.HasPrefix(baseName, "nico-local-host-") && !strings.Contains(baseName, "-bmc-") {
+				vm["image"] = nodeImage
+				vm["arch"] = "aarch64"
+				vm["memory_mib"] = 16384
+				vm["nic_model"] = "virtio-net-pci"
+				vm["firmware"] = "/usr/share/qemu-efi-aarch64/QEMU_EFI.fd"
 			}
 			if strings.Contains(baseName, "-bmc-") {
 				setEnvironmentValue(vm, "BMC_INSTANCE_INDEX", strconv.Itoa(number))
@@ -163,6 +197,7 @@ func rewriteNumberedValue(value any, number int) any {
 			"host-link-1", fmt.Sprintf("host-link-%d", number),
 			"02:00:00:01:", fmt.Sprintf("02:00:00:%02x:", number),
 			"MT020000010003", fmt.Sprintf("MT020000%02d0003", number),
+			"020000010004", fmt.Sprintf("020000%02d0004", number),
 			"52:54:00:21:00:11", fmt.Sprintf("52:54:00:21:00:%02x", 16+number),
 			"52:54:00:20:00:21", fmt.Sprintf("52:54:00:20:00:%02x", 32+number),
 			"52:54:00:21:00:21", fmt.Sprintf("52:54:00:21:00:%02x", 32+number),

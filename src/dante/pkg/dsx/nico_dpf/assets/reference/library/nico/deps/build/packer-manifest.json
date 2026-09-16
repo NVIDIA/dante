@@ -1,0 +1,27 @@
+{
+  "builds": [
+    {
+      "name": "nico_deps",
+      "builder_type": "qemu",
+      "build_time": 1788616219,
+      "files": [
+        {
+          "name": "output/nico-deps/nico-deps.qcow2",
+          "size": 3197501440
+        }
+      ],
+      "artifact_id": "VM",
+      "packer_run_uuid": "0bbfe310-5510-69a9-99cc-bb33e5605354",
+      "custom_data": {
+        "vm.arch": "x86_64",
+        "vm.cpus": "8",
+        "vm.disk_path": "output/nico-deps/nico-deps.qcow2",
+        "vm.format": "qcow2",
+        "vm.memory_mib": "16384",
+        "vm.probes": "{\"readiness\":{\"command\":[\"sh\",\"-ceu\",\"test -f /run/vm-nico-microk8s-ready; /snap/bin/microk8s status --wait-ready \\u003e/dev/null\"],\"provider\":\"ssh\",\"timeout\":\"30s\",\"user\":\"vm\"},\"version\":1}",
+        "vm.ssh_user": "vm"
+      }
+    }
+  ],
+  "last_run_uuid": "0bbfe310-5510-69a9-99cc-bb33e5605354"
+}
