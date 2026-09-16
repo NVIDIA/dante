@@ -74,14 +74,6 @@ tasks:
     confirm: true
     container_name: dante-nico-openapi
 
-  destroy-nico-machine-a-tron:
-    run_when: always
-    confirm: true
-    source_path: /home/username1/nico/infra-controller-fork-dante-lab
-    namespace: nico-mat
-    delete_namespace: true
-    wait_timeout_seconds: 300
-
   deregister-nico-machines:
     run_when: always
     source_path: /home/username1/nico/infra-controller-fork-dante-lab
@@ -126,7 +118,7 @@ tasks:
     target: images-arm64
     builder_name: dante-nico-nico-host-1
     registry_insecure: true
-    include_machine_a_tron: true
+    include_machine_a_tron: false
     timeout_seconds: 28800
     max_retries: 3
     retry_duration: 60s
@@ -246,11 +238,6 @@ tasks:
     max_retries: 1
     min_successes: 1
 
-  nico-add-machine-a-tron-instance:
-    # Deploy a persistent simulator fleet after every NICo service is ready.
-    instances: 10
-    namespace: nico-mat
-
   populate-mock-aifactory-data:
     # This combined template is intended only for an isolated demo deployment.
     confirm: true
@@ -283,7 +270,6 @@ tasks:
       - vault
       - external-secrets
       - nico-system
-      - nico-mat
       - temporal
       - nico-rest
       - flow
@@ -298,7 +284,6 @@ tasks:
       - name: postgres
       - name: temporal
       - name: nico-system
-      - name: nico-mat
       - name: nico-rest
       - name: flow
     stability_seconds: 60
@@ -306,7 +291,7 @@ tasks:
     retry_duration: 30s
     api_validation_mode: lifecycle
     environment_type: simulator
-    expected_machine_count: 13
+    expected_machine_count: 3
 
   destroy-nico-site-agent:
     run_when: always
@@ -406,7 +391,6 @@ workflows:
       config:
         images:
           - nico/nico
-          - nico/machine-a-tron
           - nico/nico-rest-api
           - nico/nico-rest-workflow
           - nico/nico-rest-site-manager
@@ -430,12 +414,10 @@ workflows:
     - install-nico-vm-prereqs
     - deploy-nico-vms
     - exercise-nico-machine-flow
-    - nico-add-machine-a-tron-instance
     - populate-mock-aifactory-data
     - diagnose-nico
     - validate-nico
     - destroy-nico-openapi
-    - destroy-nico-machine-a-tron
     - deregister-nico-machines
     - destroy-nico-vms
     - destroy-nico-site-agent
