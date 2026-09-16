@@ -14,7 +14,10 @@ const {
   developmentAuthorizationRoles,
   deriveOperatorContext,
   effectiveTargetedInstanceCreation,
-  reconciledTotal
+  reconciledTotal,
+  officialNICoDocumentationOrigin,
+  officialNICoDocumentation,
+  officialNICoDocumentationURL
 } = require("../app.js");
 const { adaptTaskRun } = require("../adapters/view-models.js");
 
@@ -25,6 +28,20 @@ function classList() {
     toggle() {}
   };
 }
+
+test("official documentation destinations stay on the canonical HTTPS origin", () => {
+  assert.equal(officialNICoDocumentationOrigin, "https://docs.nvidia.com/infra-controller");
+  assert.ok(Object.isFrozen(officialNICoDocumentation));
+  assert.ok(Object.keys(officialNICoDocumentation).length > 0);
+  for (const [key, value] of Object.entries(officialNICoDocumentation)) {
+    const url = new URL(value);
+    assert.equal(url.origin, "https://docs.nvidia.com");
+    assert.match(url.pathname, /^\/infra-controller\//, key);
+    assert.equal(officialNICoDocumentationURL(key), value);
+  }
+  assert.equal(officialNICoDocumentationURL("not-a-documentation-key"), "");
+  assert.equal(officialNICoDocumentationURL("toString"), "");
+});
 
 function element() {
   return {

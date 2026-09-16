@@ -548,10 +548,10 @@ Verify:
 - Every immediate child of `reports/` matches
   `^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-z0-9]{16}$`.
 - All named workflows load successfully.
-- Deploy and combined workflows configure the scalable `M`-machine,
+- Normal NICo deploy and combined workflows configure the scalable `M`-machine,
   `4M`-guest lifecycle immediately after `deploy-nico-site-agent` and use it as
   the only simulated-machine surface.
-- Destroy and combined workflows destroy the VM lab before NICo services and
+- Normal NICo destroy and combined workflows destroy the VM lab before NICo services and
   uninstall VM prerequisites after registry
   cleanup. Destroy-only does not run either simulator deployment task; scoped
   image removal, Buildx cleanup, registry-volume removal, and MicroK8s reset

@@ -285,7 +285,7 @@ func (t Task) runMachineFlow(
 		return result, nil
 	}
 	if conf.DPF.Enabled != nil && *conf.DPF.Enabled {
-		return runDPFObservation(result, len(topology), observeDPF)
+		return t.runDPFObservation(ctx, result, api, len(topology), observeDPF)
 	}
 	if setBootOverrides == nil {
 		return result, errors.New("set NICo DPU boot overrides: callback is required")

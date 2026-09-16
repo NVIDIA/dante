@@ -6,6 +6,7 @@
 const { test: base, expect } = require("@playwright/test");
 
 const API_PREFIX = "/proxy/nico-rest/v2/org/test-org/nico/";
+const API_PATH_PATTERN = /^\/proxy\/nico-rest\/v2\/org\/([^/]+)\/nico\/(.*)$/;
 const FIXED_TIME = "2026-08-28T17:00:00Z";
 const REBOOT_ACCEPTED_TIME = "2026-08-28T17:00:01Z";
 const REBOOTING_TIME = "2026-08-28T17:00:02Z";
@@ -124,9 +125,9 @@ function enrichedMachineCapabilities(capabilities = []) {
 function createInitialState() {
   return {
     serviceAccount: {
-      id: "service-account-provider",
-      organization: "test-org",
-      roles: ["PROVIDER_ADMIN"]
+      enabled: false,
+      infrastructureProviderId: null,
+      tenantId: null
     },
     provider: {
       id: "provider-a",
@@ -164,7 +165,6 @@ function createInitialState() {
           nvLinkPartition: true,
           flow: true,
           imageBasedOperatingSystem: true,
-          targetedInstanceCreation: true,
           dpsPowerManagement: true
         },
         created: FIXED_TIME,
@@ -182,8 +182,7 @@ function createInitialState() {
           networkSecurityGroup: false,
           nvLinkPartition: false,
           flow: false,
-          imageBasedOperatingSystem: true,
-          targetedInstanceCreation: false
+          imageBasedOperatingSystem: true
         },
         created: FIXED_TIME,
         updated: FIXED_TIME
@@ -702,6 +701,7 @@ function createInitialState() {
       {
         id: "os-a",
         name: "Ubuntu 24.04 E2E",
+        infrastructureProviderId: "provider-a",
         type: "Image",
         allowOverride: true,
         isActive: true,
@@ -709,6 +709,7 @@ function createInitialState() {
         siteAssociations: [{ siteId: "site-a" }]
       }
     ],
+    expectedMachines: [],
     machines: [
       {
         id: "machine-a",
@@ -850,11 +851,14 @@ class NicoMockApi {
     this.statusHistoryFailureStatuses = new Map();
     this.authorizationRoles = null;
     this.developmentAuthEnabled = true;
+    this.organization = "test-org";
+    this.serviceAccountMode = false;
     this.nextId = 1;
     this.resourceTransitions = new Map();
     this.pendingDeletions = new Map();
     this.deletionErrors = new Set();
     this.pendingAssociationDeletions = new Set();
+    this.pendingExpectedMachineDiscoveries = new Map();
   }
 
   transitionKey(kind, id) {
@@ -919,7 +923,7 @@ class NicoMockApi {
         contentType: "text/javascript; charset=utf-8",
         body: `window.NICO_UI_CONFIG = Object.freeze(${JSON.stringify({
           dataMode: "live",
-          organization: "test-org",
+          organization: this.organization,
           nicoApiBasePath: "/proxy/nico-rest/",
           kubernetesApiBasePath: "/proxy/nico-k8s/",
           kubernetesStatusEnabled: false,
@@ -938,16 +942,40 @@ class NicoMockApi {
     if (!["provider", "tenant"].includes(role)) throw new Error(`unsupported E2E role ${role}`);
     this.role = role;
     this.state.serviceAccount = {
-      id: `service-account-${role}`,
-      organization: "test-org",
-      roles: role === "provider" ? ["PROVIDER_ADMIN"] : ["TENANT_ADMIN"]
+      enabled: this.serviceAccountMode,
+      infrastructureProviderId: this.serviceAccountMode ? this.state.provider.id : null,
+      tenantId: this.serviceAccountMode ? this.state.currentTenant.id : null
     };
+  }
+
+  setSession({ role, organization, authorizationRoles, serviceAccountMode = false }) {
+    this.organization = organization;
+    this.authorizationRoles = serviceAccountMode
+      ? ["PROVIDER_ADMIN", "TENANT_ADMIN"]
+      : clone(authorizationRoles);
+    this.serviceAccountMode = serviceAccountMode;
+    if (serviceAccountMode) {
+      this.state.provider.org = organization;
+      this.state.currentTenant.org = organization;
+      const account = this.state.tenantAccounts.find((candidate) => candidate.infrastructureProviderId === this.state.provider.id
+        && candidate.tenantId === this.state.currentTenant.id);
+      if (account) {
+        account.infrastructureProviderOrg = organization;
+        account.tenantOrg = organization;
+        account.status = "Ready";
+      }
+    }
+    this.setRole(role);
   }
 
   effectiveRoles() {
     return new Set([
-      ...(this.state.serviceAccount?.roles || []),
-      ...(this.authorizationRoles || [])
+      ...(this.authorizationRoles || []),
+      ...(this.serviceAccountMode
+        ? ["PROVIDER_ADMIN", "TENANT_ADMIN"]
+        : this.authorizationRoles === null
+          ? [this.role === "provider" ? "PROVIDER_ADMIN" : "TENANT_ADMIN"]
+          : [])
     ]);
   }
 
@@ -975,16 +1003,21 @@ class NicoMockApi {
   async handle(route) {
     const request = route.request();
     const url = new URL(request.url());
-    const prefixIndex = url.pathname.indexOf(API_PREFIX);
-    if (prefixIndex < 0) return route.fallback();
+    const match = url.pathname.match(API_PATH_PATTERN);
+    if (!match) return route.fallback();
+    const requestOrganization = decodeURIComponent(match[1]);
+    if (requestOrganization !== this.organization) {
+      const denied = this.forbidden();
+      return this.fulfill(route, denied.status, denied.body);
+    }
 
-    const path = decodeURIComponent(url.pathname.slice(prefixIndex + API_PREFIX.length)).replace(/\/+$/, "");
+    const path = decodeURIComponent(match[2]).replace(/\/+$/, "");
     const method = request.method();
     let body;
     if (request.postData()) {
       try { body = request.postDataJSON(); } catch { body = request.postData(); }
     }
-    this.requests.push({ method, path, query: Object.fromEntries(url.searchParams), body: clone(body) });
+    this.requests.push({ organization: requestOrganization, method, path, query: Object.fromEntries(url.searchParams), body: clone(body) });
 
     try {
       if (this.denials.has(`${method} ${path}`)) {
@@ -1018,6 +1051,16 @@ class NicoMockApi {
     if (path.startsWith("tenant/account/")) return this.tenantAccountResource(method, path.slice("tenant/account/".length), body);
     if (path === "allocation") return this.allocationCollection(method, body);
     if (path.startsWith("allocation/")) return this.allocationResource(method, path.slice("allocation/".length), body);
+    if (path === "expected-machine") return this.expectedMachineCollection(method, body);
+    if (path.startsWith("expected-machine/")) {
+      return this.expectedMachineResource(method, path.slice("expected-machine/".length));
+    }
+    if (path === "ipblock") return this.ipBlockCollection(method, body);
+    if (path.startsWith("ipblock/")) return this.ipBlockResource(method, path.slice("ipblock/".length));
+    if (path === "operating-system") return this.operatingSystemCollection(method, body);
+    if (path.startsWith("operating-system/")) {
+      return this.operatingSystemResource(method, path.slice("operating-system/".length));
+    }
     if (path === "vpc") return this.vpcCollection(method, body);
     if (path.startsWith("vpc/")) return this.vpcResource(method, path.slice("vpc/".length), body);
     if (path === "subnet") return this.subnetCollection(method, body);
@@ -1069,14 +1112,37 @@ class NicoMockApi {
     return this.state.currentTenant.id;
   }
 
+  accountBelongsToCurrentTenant(account) {
+    if (!account) return false;
+    if (account.tenantId && account.tenantId === this.currentTenantId()) return true;
+    return !account.tenantId
+      && Boolean(account.tenantOrg)
+      && account.tenantOrg === this.state.currentTenant.org;
+  }
+
   tenantSite(siteId, capability) {
     const account = this.state.tenantAccounts.find((candidate) => candidate.tenantId === this.currentTenantId());
-    const associated = account?.status === "Ready"
-      && account.siteCapabilities?.some((siteCapability) => (siteCapability.siteIds || []).includes(siteId));
+    const associatedByCapability = account?.siteCapabilities
+      ?.some((siteCapability) => (siteCapability.siteIds || []).includes(siteId));
+    const associatedByResource = this.state.allocations
+      .some((allocation) => allocation.tenantId === this.currentTenantId() && allocation.siteId === siteId)
+      || this.state.vpcs.some((vpc) => vpc.tenantId === this.currentTenantId() && vpc.siteId === siteId)
+      || this.state.instances.some((instance) => instance.tenantId === this.currentTenantId() && instance.siteId === siteId);
+    const associated = account?.status === "Ready" && (associatedByCapability || associatedByResource);
     const site = this.state.sites.find((candidate) => candidate.id === siteId);
     if (!associated || !site || site.status !== "Registered" || site.isOnline !== true) return null;
     if (capability && site.capabilities?.[capability] !== true) return null;
     return site;
+  }
+
+  tenantTargetedInstanceCreationAt(siteId) {
+    const account = this.state.tenantAccounts.find((candidate) => candidate.tenantId === this.currentTenantId());
+    if (account?.status !== "Ready" || !this.tenantSite(siteId)) return false;
+    const defaultCapability = account.siteCapabilities
+      ?.find((capability) => !(capability.siteIds || []).length)?.targetedInstanceCreation;
+    const override = account.siteCapabilities
+      ?.find((capability) => (capability.siteIds || []).includes(siteId));
+    return (override?.targetedInstanceCreation ?? defaultCapability) === true;
   }
 
   tenantVpcs() {
@@ -1152,6 +1218,191 @@ class NicoMockApi {
     const span = hostBits === 32 ? 0x100000000 : 2 ** hostBits;
     const address = (base + (ordinal * span)) >>> 0;
     return `${(address >>> 24) & 255}.${(address >>> 16) & 255}.${(address >>> 8) & 255}.${address & 255}`;
+  }
+
+  addressSpaceCountForBlock(blockId) {
+    return this.state.subnets.filter((candidate) => candidate.ipv4BlockId === blockId).length
+      + this.state.vpcPrefixes.filter((candidate) => candidate.ipBlockId === blockId).length;
+  }
+
+  expectedMachineCollection(method, body) {
+    if (method === "GET") {
+      if (!this.isProviderReader() && !this.isTenantAdmin()) return this.forbidden();
+      return { body: this.visibleCollection("expectedMachines") };
+    }
+    if (method !== "POST") return this.methodNotAllowed();
+    if (!this.isProviderAdmin() && !this.isTenantAdmin()) return this.forbidden();
+    if (!body?.siteId || !body?.bmcMacAddress || !body?.chassisSerialNumber) {
+      return this.validationError("Expected Machine requires siteId, bmcMacAddress, and chassisSerialNumber");
+    }
+    const site = this.state.sites.find((candidate) => candidate.id === body.siteId);
+    if (!site || site.status !== "Registered") {
+      return this.validationError("Expected Machine site must be Registered");
+    }
+    if (!this.isProviderAdmin() && !this.tenantTargetedInstanceCreationAt(body.siteId)) {
+      return this.forbidden();
+    }
+    if (!/^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$/.test(body.bmcMacAddress)) {
+      return this.validationError("bmcMacAddress must be a valid MAC address");
+    }
+    if (this.state.expectedMachines.some((candidate) => candidate.siteId === body.siteId
+      && (candidate.bmcMacAddress.toLowerCase() === body.bmcMacAddress.toLowerCase()
+        || candidate.chassisSerialNumber === body.chassisSerialNumber))) {
+      return this.conflict("An Expected Machine with this BMC MAC address or chassis serial number already exists at the site");
+    }
+
+    const ordinal = this.nextId++;
+    const machineId = `machine-e2e-${ordinal}`;
+    const request = clone(body);
+    delete request.defaultBmcUsername;
+    delete request.defaultBmcPassword;
+    const expectedMachine = {
+      id: `expected-machine-e2e-${ordinal}`,
+      ...request,
+      machineId: null,
+      created: FIXED_TIME,
+      updated: FIXED_TIME
+    };
+    const machine = {
+      id: machineId,
+      controllerMachineId: machineId,
+      siteId: body.siteId,
+      ...(body.rackId ? { rackId: body.rackId } : {}),
+      isAssigned: false,
+      isUsableByTenant: true,
+      status: "Ready",
+      serialNumber: body.chassisSerialNumber,
+      ...(body.bmcIpAddress ? { bmcIp: body.bmcIpAddress } : {}),
+      machineCapabilities: [
+        { type: "CPU", name: "Onboarded CPU", frequency: "3.0GHz", count: 2 },
+        { type: "InfiniBand", name: "MT2910 Family [ConnectX-7]", vendor: "NVIDIA", count: 2 },
+        { type: "GPU", name: "H100", vendor: "NVIDIA", deviceType: "NVLink", count: 4 }
+      ],
+      health: { status: "Healthy", observedAt: FIXED_TIME },
+      created: FIXED_TIME,
+      updated: FIXED_TIME
+    };
+    this.state.expectedMachines.push(expectedMachine);
+    this.pendingExpectedMachineDiscoveries.set(expectedMachine.id, machine);
+    return { status: 201, body: clone(expectedMachine) };
+  }
+
+  expectedMachineResource(method, id) {
+    if (method !== "GET") return this.methodNotAllowed();
+    if (!this.isProviderReader() && !this.isTenantAdmin()) return this.forbidden();
+    const expectedMachine = this.state.expectedMachines.find((candidate) => candidate.id === id);
+    if (!expectedMachine) return this.notFound();
+    if (!this.isProviderReader() && !this.tenantTargetedInstanceCreationAt(expectedMachine.siteId)) {
+      return this.forbidden();
+    }
+    const discoveredMachine = this.pendingExpectedMachineDiscoveries.get(id);
+    if (discoveredMachine) {
+      expectedMachine.machineId = discoveredMachine.id;
+      expectedMachine.updated = FIXED_TIME;
+      this.state.machines.push(discoveredMachine);
+      this.pendingExpectedMachineDiscoveries.delete(id);
+    }
+    return { body: clone(expectedMachine) };
+  }
+
+  ipBlockCollection(method, body) {
+    if (method === "GET") return { body: this.visibleCollection("ipBlocks") };
+    if (method !== "POST") return this.methodNotAllowed();
+    if (!this.isProviderAdmin()) return this.forbidden();
+    if (!this.validName(body?.name) || !body?.siteId || !body?.routingType
+      || !body?.prefix || !body?.protocolVersion || !Number.isInteger(body?.prefixLength)) {
+      return this.validationError("IP block requires name, siteId, routingType, prefix, prefixLength, and protocolVersion");
+    }
+    const site = this.state.sites.find((candidate) => candidate.id === body.siteId);
+    if (!site || site.status !== "Registered") return this.validationError("IP block site must be Registered");
+    if (!["Public", "DatacenterOnly"].includes(body.routingType)) {
+      return this.validationError("routingType must be Public or DatacenterOnly");
+    }
+    if (!["IPv4", "IPv6"].includes(body.protocolVersion)) {
+      return this.validationError("protocolVersion must be IPv4 or IPv6");
+    }
+    const maximumPrefixLength = body.protocolVersion === "IPv6" ? 128 : 32;
+    if (body.prefixLength < 1 || body.prefixLength > maximumPrefixLength) {
+      return this.validationError(`prefixLength must be between 1 and ${maximumPrefixLength}`);
+    }
+    const ipBlock = {
+      id: `ip-block-e2e-${this.nextId++}`,
+      name: body.name.trim(),
+      description: body.description || "",
+      siteId: body.siteId,
+      infrastructureProviderId: this.state.provider.id,
+      tenantId: null,
+      routingType: body.routingType,
+      prefix: body.prefix,
+      prefixLength: body.prefixLength,
+      protocolVersion: body.protocolVersion,
+      status: "Ready",
+      created: FIXED_TIME,
+      updated: FIXED_TIME
+    };
+    this.state.ipBlocks.push(ipBlock);
+    return { status: 201, body: clone(ipBlock) };
+  }
+
+  ipBlockResource(method, id) {
+    if (method !== "GET") return this.methodNotAllowed();
+    const ipBlock = this.state.ipBlocks.find((candidate) => candidate.id === id);
+    if (!ipBlock) return this.notFound();
+    const visible = this.visibleCollection("ipBlocks").some((candidate) => candidate.id === id);
+    return visible ? { body: clone(ipBlock) } : this.forbidden();
+  }
+
+  operatingSystemCollection(method, body) {
+    if (method === "GET") return { body: this.visibleCollection("operatingSystems") };
+    if (method !== "POST") return this.methodNotAllowed();
+    if (!this.isTenantAdmin() && !this.isProviderAdmin()) return this.forbidden();
+    if (!this.validName(body?.name)) return this.validationError("Operating System requires a name");
+    const variants = [body?.ipxeScript, body?.imageUrl, body?.ipxeTemplateId].filter(Boolean);
+    if (variants.length > 1) {
+      return this.validationError("Operating System accepts only one of ipxeScript, imageUrl, or ipxeTemplateId");
+    }
+    if (this.isProviderAdmin() && !this.isTenantAdmin() && !body?.ipxeTemplateId) {
+      return this.forbidden();
+    }
+    const request = clone(body || {});
+    delete request.imageAuthToken;
+    if (Array.isArray(request.ipxeTemplateArtifacts)) {
+      request.ipxeTemplateArtifacts = request.ipxeTemplateArtifacts.map((artifact) => {
+        const responseArtifact = clone(artifact);
+        delete responseArtifact.authToken;
+        return responseArtifact;
+      });
+    }
+    const type = body?.imageUrl ? "Image" : body?.ipxeTemplateId ? "TemplatedIpxe" : "iPXE";
+    const operatingSystem = {
+      id: `os-e2e-${this.nextId++}`,
+      ...request,
+      infrastructureProviderId: type === "TemplatedIpxe" && this.isProviderAdmin()
+        ? this.state.provider.id : null,
+      tenantId: type === "TemplatedIpxe" && this.isProviderAdmin()
+        ? null : this.currentTenantId(),
+      type,
+      isCloudInit: Boolean(body?.userData),
+      phoneHomeEnabled: body?.phoneHomeEnabled === true,
+      allowOverride: body?.allowOverride === true,
+      isActive: true,
+      siteAssociations: (body?.siteIds || []).map((siteId) => ({ siteId })),
+      status: "Ready",
+      statusHistory: [{ status: "Ready", message: "Operating System is ready", created: FIXED_TIME, updated: FIXED_TIME }],
+      created: FIXED_TIME,
+      updated: FIXED_TIME
+    };
+    delete operatingSystem.siteIds;
+    this.state.operatingSystems.push(operatingSystem);
+    return { status: 201, body: clone(operatingSystem) };
+  }
+
+  operatingSystemResource(method, id) {
+    if (method !== "GET") return this.methodNotAllowed();
+    const operatingSystem = this.state.operatingSystems.find((candidate) => candidate.id === id);
+    if (!operatingSystem) return this.notFound();
+    const visible = this.visibleCollection("operatingSystems").some((candidate) => candidate.id === id);
+    return visible ? { body: clone(operatingSystem) } : this.forbidden();
   }
 
   ipv4Gateway(prefix) {
@@ -1389,7 +1640,7 @@ class NicoMockApi {
       return this.conflict("A subnet with this name already exists in the VPC");
     }
     const id = `subnet-e2e-${this.nextId++}`;
-    const sameBlockCount = this.state.subnets.filter((candidate) => candidate.ipv4BlockId === body.ipv4BlockId).length;
+    const sameBlockCount = this.addressSpaceCountForBlock(body.ipv4BlockId);
     const ipv4Prefix = this.allocatedPrefix(ipv4Result.block, body.prefixLength, sameBlockCount);
     const subnet = {
       id,
@@ -1467,7 +1718,7 @@ class NicoMockApi {
       return this.conflict("A VPC prefix with this name already exists in the VPC");
     }
     const id = `vpc-prefix-e2e-${this.nextId++}`;
-    const sameBlockCount = this.state.vpcPrefixes.filter((candidate) => candidate.ipBlockId === body.ipBlockId).length;
+    const sameBlockCount = this.addressSpaceCountForBlock(body.ipBlockId);
     const prefix = {
       id,
       name: body.name.trim(),
@@ -1682,7 +1933,7 @@ class NicoMockApi {
     const account = {
       id: `account-e2e-${this.nextId++}`,
       infrastructureProviderId: "provider-a",
-      infrastructureProviderOrg: "test-org",
+      infrastructureProviderOrg: this.state.provider.org,
       tenantId: null,
       tenantOrg: body?.tenantOrg || "",
       status: "Pending",
@@ -1701,11 +1952,14 @@ class NicoMockApi {
     const index = this.state.tenantAccounts.findIndex((account) => account.id === id);
     if (index < 0) return this.notFound();
     const account = this.state.tenantAccounts[index];
-    if (!this.isProviderReader() && this.isTenantAdmin() && account.tenantId !== "tenant-a") return this.forbidden();
+    if (!this.isProviderReader() && this.isTenantAdmin() && !this.accountBelongsToCurrentTenant(account)) return this.forbidden();
     if (method === "GET") return { body: this.advanceTransition("tenant", account) };
     if (method === "PATCH") {
       const keys = Object.keys(body || {});
-      const tenantAccept = this.isTenantAdmin() && account.id === "account-a" && keys.length === 0;
+      const tenantAccept = this.isTenantAdmin()
+        && this.accountBelongsToCurrentTenant(account)
+        && account.status === "Invited"
+        && keys.every((key) => key === "tenantContactId");
       const providerUpdate = this.isProviderAdmin() && keys.every((key) => key === "siteCapabilities");
       if (!tenantAccept && !providerUpdate) return this.forbidden();
       if (providerUpdate && body?.siteCapabilities
@@ -1724,10 +1978,24 @@ class NicoMockApi {
         if (unassociated) return { status: 400, body: { message: "Site is not associated with the Tenant" } };
       }
       const accepted = tenantAccept;
+      let tenantId = account.tenantId;
+      if (accepted && !tenantId) {
+        tenantId = this.currentTenantId() || `tenant-e2e-${this.nextId++}`;
+        this.state.currentTenant.id = tenantId;
+      }
+      if (accepted) this.resourceTransitions.delete(this.transitionKey("tenant", account.id));
       this.state.tenantAccounts[index] = {
         ...account,
         ...clone(body || {}),
-        ...(accepted ? { status: "Ready" } : {}),
+        ...(accepted ? {
+          tenantId,
+          tenant: {
+            id: tenantId,
+            org: this.state.currentTenant.org,
+            orgDisplayName: this.state.currentTenant.orgDisplayName
+          },
+          status: "Ready"
+        } : {}),
         updated: FIXED_TIME
       };
       return { body: this.state.tenantAccounts[index] };
@@ -1781,6 +2049,28 @@ class NicoMockApi {
       created: FIXED_TIME,
       updated: FIXED_TIME
     };
+    allocation.allocationConstraints.forEach((constraint, index) => {
+      if (constraint.resourceType !== "IPBlock") return;
+      const source = this.state.ipBlocks.find((candidate) => candidate.id === constraint.resourceTypeId);
+      if (!source) return;
+      const derivedResourceId = `ip-block-derived-e2e-${this.nextId++}`;
+      constraint.derivedResourceId = derivedResourceId;
+      this.state.ipBlocks.push({
+        id: derivedResourceId,
+        name: `${allocation.name} tenant IP block`,
+        description: `Allocated from ${source.name}`,
+        siteId: allocation.siteId,
+        infrastructureProviderId: source.infrastructureProviderId || this.state.provider.id,
+        tenantId: allocation.tenantId,
+        routingType: source.routingType,
+        prefix: this.allocatedPrefix(source, constraint.constraintValue, index),
+        prefixLength: constraint.constraintValue,
+        protocolVersion: source.protocolVersion,
+        status: "Ready",
+        created: FIXED_TIME,
+        updated: FIXED_TIME
+      });
+    });
     this.state.allocations.push(allocation);
     this.resourceTransitions.set(this.transitionKey("allocation", allocation.id), ["Registered"]);
     return { status: 201, body: allocation };
@@ -1793,7 +2083,7 @@ class NicoMockApi {
     const index = this.state.allocations.findIndex((allocation) => allocation.id === id);
     if (index < 0) return this.notFound();
     const allocation = this.state.allocations[index];
-    if (!this.isProviderReader() && this.isTenantAdmin() && allocation.tenantId !== "tenant-a") return this.forbidden();
+    if (!this.isProviderReader() && this.isTenantAdmin() && allocation.tenantId !== this.currentTenantId()) return this.forbidden();
     if (nested === "constraint") {
       if (!this.isProviderAdmin() || method !== "PATCH") return this.forbidden();
       const constraint = allocation.allocationConstraints.find((candidate) => candidate.id === constraintId);
@@ -1978,7 +2268,7 @@ class NicoMockApi {
     const index = this.state.instances.findIndex((instance) => instance.id === id);
     if (index < 0) return this.notFound();
     const instance = this.state.instances[index];
-    if (instance.tenantId !== "tenant-a") return this.forbidden();
+    if (instance.tenantId !== this.currentTenantId()) return this.forbidden();
     if (["infiniband-interface", "nvlink-interface"].includes(nested)) {
       if (method !== "GET") return this.methodNotAllowed();
       return {
@@ -2015,6 +2305,15 @@ class NicoMockApi {
             : FIXED_TIME;
         this.state.statusHistory[id] ||= [];
         this.state.statusHistory[id].push({ status: nextStatus, message: `Instance entered ${nextStatus}`, created: FIXED_TIME, updated: FIXED_TIME });
+        if (nextStatus === "Ready" && instance.phoneHomeEnabled === true
+          && !this.state.statusHistory[id].some((entry) => entry.status === "BootCompleted")) {
+          this.state.statusHistory[id].push({
+            status: "BootCompleted",
+            message: "The Instance successfully completed boot",
+            created: FIXED_TIME,
+            updated: FIXED_TIME
+          });
+        }
       }
       this.instanceDetailResponses.push({ id, status: instance.status, updated: instance.updated, transition: nextStatus || "unchanged" });
       return { body: instance };
@@ -2060,29 +2359,35 @@ class NicoMockApi {
     const collection = this.state[name] || [];
     const dualRoleUnion = this.authorizationRoles?.includes("PROVIDER_ADMIN")
       && this.authorizationRoles?.includes("TENANT_ADMIN");
-    if (dualRoleUnion || this.isProviderReader() || name === "sites" || name === "instanceTypes" || name === "operatingSystems") {
+    if (name === "operatingSystems") {
+      const providerOwned = (item) => item.infrastructureProviderId === this.state.provider.id;
+      const tenantOwned = (item) => item.tenantId === this.currentTenantId();
+      if (dualRoleUnion) return clone(collection.filter((item) => providerOwned(item) || tenantOwned(item)));
+      if (this.isProviderReader()) return clone(collection.filter(providerOwned));
+      return clone(collection.filter((item) => !item.tenantId || tenantOwned(item)));
+    }
+    if (dualRoleUnion || this.isProviderReader() || name === "sites" || name === "instanceTypes") {
       return clone(collection);
     }
-    if (name === "tenantAccounts") return clone(collection.filter((item) => item.tenantId === "tenant-a"));
-    if (["allocations", "networkSecurityGroups", "instances", "vpcs"].includes(name)) return clone(collection.filter((item) => item.tenantId === "tenant-a"));
-    if (name === "ipBlocks") return clone(collection.filter((item) => item.tenantId === "tenant-a"));
+    if (name === "tenantAccounts") return clone(collection.filter((item) => this.accountBelongsToCurrentTenant(item)));
+    if (["allocations", "networkSecurityGroups", "instances", "vpcs"].includes(name)) {
+      return clone(collection.filter((item) => item.tenantId === this.currentTenantId()));
+    }
+    if (name === "ipBlocks") return clone(collection.filter((item) => item.tenantId === this.currentTenantId()));
+    if (name === "expectedMachines") {
+      return clone(collection.filter((item) => this.tenantTargetedInstanceCreationAt(item.siteId)));
+    }
     if (name === "subnets") {
-      const allowedVpcs = new Set(this.state.vpcs.filter((vpc) => vpc.tenantId === "tenant-a").map((vpc) => vpc.id));
+      const allowedVpcs = new Set(this.state.vpcs
+        .filter((vpc) => vpc.tenantId === this.currentTenantId()).map((vpc) => vpc.id));
       return clone(collection.filter((item) => allowedVpcs.has(item.vpcId)));
     }
     if (name === "machines") {
       const activeInstanceIds = new Set(this.state.instances
-        .filter((instance) => instance.tenantId === "tenant-a")
+        .filter((instance) => instance.tenantId === this.currentTenantId())
         .map((instance) => instance.id));
-      const account = this.state.tenantAccounts.find((candidate) => candidate.tenantId === "tenant-a");
-      const defaultCapability = account?.siteCapabilities?.find((capability) => !(capability.siteIds || []).length)?.targetedInstanceCreation;
-      const targetedAt = (siteId) => {
-        if (account?.status !== "Ready") return false;
-        const override = account?.siteCapabilities?.find((capability) => (capability.siteIds || []).includes(siteId));
-        return (override?.targetedInstanceCreation ?? defaultCapability) === true;
-      };
       return clone(collection.filter((machine) => activeInstanceIds.has(machine.instanceId)
-        || (!machine.instanceId && !machine.tenantId && targetedAt(machine.siteId))));
+        || (!machine.instanceId && !machine.tenantId && this.tenantTargetedInstanceCreationAt(machine.siteId))));
     }
     return clone(collection);
   }
@@ -2100,8 +2405,8 @@ class NicoMockApi {
   }
 
   reconcileTenantStats() {
-    const instances = this.state.instances.filter((instance) => instance.tenantId === "tenant-a");
-    const accounts = this.state.tenantAccounts.filter((account) => account.tenantId === "tenant-a");
+    const instances = this.state.instances.filter((instance) => instance.tenantId === this.currentTenantId());
+    const accounts = this.state.tenantAccounts.filter((account) => this.accountBelongsToCurrentTenant(account));
     const vpcs = this.tenantVpcs();
     const subnets = this.tenantAddressSpaces("subnets");
     const vpcPrefixes = this.tenantAddressSpaces("vpcPrefixes");
@@ -2135,7 +2440,7 @@ class NicoMockApi {
   }
 
   canMutateTenant(tenantId) {
-    return this.isTenantAdmin() && tenantId === "tenant-a";
+    return this.isTenantAdmin() && tenantId === this.currentTenantId();
   }
 
   placementCapabilityInventory(body, options, predicate) {

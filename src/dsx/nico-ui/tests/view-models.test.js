@@ -6,6 +6,8 @@ const assert = require("node:assert/strict");
 const {
   adaptNICoResources,
   adaptIPBlock,
+  adaptExpectedMachine,
+  adaptOperatingSystem,
   adaptNetworkSecurityGroup,
   adaptVPC,
   adaptSubnet,
@@ -73,6 +75,66 @@ test("NICo adapter preserves canonical IP Block selector fields", () => {
   const incompleteScope = adaptIPBlock({ id: "ip-block-unknown-scope", status: "Ready" });
   assert.equal(incompleteScope.tenantIdKnown, false);
   assert.equal(incompleteScope.isRoot, false);
+});
+
+test("Expected Machine adaptation retains onboarding identity but never response credentials", () => {
+  const secret = "sentinel-bmc-secret";
+  const machine = adaptExpectedMachine({
+    id: "expected-a",
+    name: "rack-01-host-01",
+    description: "First onboarding host",
+    siteId: "site-a",
+    bmcMacAddress: "02:00:00:00:00:01",
+    bmcIpAddress: "192.0.2.10",
+    defaultBmcUsername: secret,
+    defaultBmcPassword: secret,
+    chassisSerialNumber: "CHASSIS-001",
+    fallbackDPUSerialNumbers: ["DPU-001", "DPU-002"],
+    rackId: "rack-01",
+    sku: { id: "sku-gb200", name: "GB200" },
+    machine: { id: "machine-a" },
+    manufacturer: "NVIDIA",
+    model: "GB200 NVL72",
+    slotId: 1,
+    trayIdx: 2,
+    hostId: 3,
+    isDpfEnabled: true,
+    labels: { phase: "onboarding" },
+    status: "Pending",
+    statusHistory: [{ status: "Pending", message: "Awaiting discovery", created: "2026-09-09T00:00:00Z" }],
+    created: "2026-09-09T00:00:00Z",
+    updated: "2026-09-09T00:01:00Z"
+  });
+
+  assert.deepEqual(machine, {
+    id: "expected-a",
+    name: "rack-01-host-01",
+    description: "First onboarding host",
+    siteId: "site-a",
+    bmcMacAddress: "02:00:00:00:00:01",
+    bmcIpAddress: "192.0.2.10",
+    chassisSerialNumber: "CHASSIS-001",
+    fallbackDPUSerialNumbers: ["DPU-001", "DPU-002"],
+    rackId: "rack-01",
+    skuId: "sku-gb200",
+    machineId: "machine-a",
+    manufacturer: "NVIDIA",
+    model: "GB200 NVL72",
+    slotId: 1,
+    trayIdx: 2,
+    hostId: 3,
+    isDpfEnabled: true,
+    labels: { phase: "onboarding" },
+    status: "Pending",
+    statusHistory: [{ status: "Pending", message: "Awaiting discovery", createdAt: "2026-09-09T00:00:00Z", updatedAt: null }],
+    createdAt: "2026-09-09T00:00:00Z",
+    updatedAt: "2026-09-09T00:01:00Z"
+  });
+  assert.equal(JSON.stringify(machine).includes(secret), false);
+
+  const canonicalMachine = adaptExpectedMachine({ id: "expected-b", machineId: null });
+  assert.equal(Object.hasOwn(canonicalMachine, "status"), false);
+  assert.equal(Object.hasOwn(canonicalMachine, "statusHistory"), false);
 });
 
 test("NICo adapter preserves network security group scope for selectors", () => {
@@ -1150,42 +1212,69 @@ test("task adapter preserves current-only and cumulative-only stats without inve
   }, { targetCount: 0, completedCount: 0, failedCount: 0, terminatedCount: 0, skippedCount: 0 });
 });
 
-test("NICo adapter excludes operating-system secrets from the presentation model", () => {
+test("Operating System adaptation retains safe metadata but excludes boot and authentication content", () => {
   const secret = "sentinel-super-secret-token";
-  const data = adaptNICoResources({
-    operatingSystems: [{
-      id: "os-a",
-      infrastructureProviderId: "provider-a",
-      tenantId: "tenant-a",
-      name: "safe-os",
-      description: "Safe description",
-      type: "Image",
-      imageAuthToken: secret,
-      userData: `password: ${secret}`,
-      ipxeScript: `kernel https://example.invalid/${secret}`,
-      ipxeTemplateId: "template-a",
-      siteAssociations: [{ site: { id: "site-a" } }],
-      status: "Ready"
-    }]
-  }, "2026-08-12T00:00:00Z");
-
-  assert.deepEqual(data.operatingSystems[0], {
+  const operatingSystem = adaptOperatingSystem({
     id: "os-a",
     infrastructureProviderId: "provider-a",
     tenantId: "tenant-a",
-    siteIds: ["site-a"],
     name: "safe-os",
     description: "Safe description",
     type: "Image",
-    status: "Ready",
-    isActive: null,
-    allowOverride: null,
-    siteCount: 1,
+    imageUrl: "https://images.example.test/ubuntu.raw",
+    imageSha: "sha256-value",
+    imageAuthType: "Bearer",
+    imageAuthToken: secret,
+    imageDisk: "/dev/sda",
+    rootFsId: "root-fs-id",
+    rootFsLabel: "cloudimg-rootfs",
+    ipxeScript: "#!ipxe\nchain https://boot.example.test/ubuntu.ipxe",
     ipxeTemplateId: "template-a",
-    createdAt: null,
-    updatedAt: null
+    ipxeTemplateParameters: [{ name: "release", value: "noble" }],
+    ipxeTemplateArtifacts: [{
+      name: "kernel",
+      url: "https://boot.example.test/vmlinuz",
+      sha: "artifact-sha",
+      authType: "Bearer",
+      authToken: secret,
+      cacheStrategy: "Always"
+    }],
+    userData: "#cloud-config\npackages: [curl]",
+    isCloudInit: true,
+    phoneHomeEnabled: true,
+    allowOverride: false,
+    enableBlockStorage: true,
+    siteAssociations: [{
+      site: { id: "site-a", name: "SJC" },
+      status: "Ready",
+      version: "v1",
+      created: "2026-09-09T00:00:00Z",
+      updated: "2026-09-09T00:01:00Z"
+    }],
+    status: "Ready",
+    statusHistory: [{ status: "Ready", message: "Synchronized", created: "2026-09-09T00:01:00Z" }],
+    isActive: true,
+    deactivationNote: null,
+    created: "2026-09-09T00:00:00Z",
+    updated: "2026-09-09T00:01:00Z"
   });
-  assert.equal(JSON.stringify(data).includes(secret), false);
+
+  assert.equal(operatingSystem.phoneHomeEnabled, true);
+  assert.equal(operatingSystem.allowOverride, false);
+  assert.deepEqual(operatingSystem.siteIds, ["site-a"]);
+  assert.deepEqual(operatingSystem.siteAssociations, [{
+    siteId: "site-a",
+    siteName: "SJC",
+    status: "Ready",
+    version: "v1",
+    createdAt: "2026-09-09T00:00:00Z",
+    updatedAt: "2026-09-09T00:01:00Z"
+  }]);
+  ["imageUrl", "imageSha", "imageAuthType", "imageAuthToken", "imageDisk", "rootFsId", "rootFsLabel",
+    "ipxeScript", "ipxeTemplateParameters", "ipxeTemplateArtifacts", "userData"].forEach((field) => {
+    assert.equal(Object.hasOwn(operatingSystem, field), false);
+  });
+  assert.equal(JSON.stringify(operatingSystem).includes(secret), false);
 });
 
 test("Kubernetes adapter computes workload readiness and pod restarts", () => {

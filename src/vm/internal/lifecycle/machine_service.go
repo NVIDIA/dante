@@ -248,19 +248,6 @@ func (s MachineService) recoverInterruptedStart(ctx context.Context, target stri
 	return err
 }
 
-// DetachConfigDrive leaves the disk file intact and omits it from future boots.
-func (s MachineService) DetachConfigDrive(ctx context.Context, target string) (domain.Machine, error) {
-	return withExistingMachineOperationClaim(ctx, s.store, target, func(machineID string) (domain.Machine, error) {
-		return s.transitions.Store.Update(ctx, machineID, func(machine *domain.Machine) error {
-			if machine.State != domain.MachineStopped || machine.Runtime != nil {
-				return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "configuration drive can only be detached from a stopped machine"}
-			}
-			machine.ConfigDrivePath = ""
-			return nil
-		})
-	})
-}
-
 func (s MachineService) Stop(ctx context.Context, target string) (domain.Machine, error) {
 	return s.withMachineControl(ctx, target, false, s.stop)
 }
