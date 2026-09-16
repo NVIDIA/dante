@@ -42,6 +42,34 @@ class AdapterTests(unittest.TestCase):
             host_pxe_artifact_image="192.0.2.1:5000/team/nico/boot-artifacts-x86_64:example-v1",
             pxe_artifact_base_image="192.0.2.1:5000/team/nico/nico:example-v1", pod_cidr="10.42.0.0/16")
 
+    def test_scout_uses_direct_api_port_and_restores_previous_url(self):
+        state = module("k8s_state")
+        with mock.patch.dict(sys.modules, {"k8s_state": state}):
+            dns = module("dns")
+        for previous in [None, "https://previous.example:443"]:
+            before = {"metadata": {"uid": "pxe-config"}, "data": {
+                "CARBIDE_API_INTERNAL_URL": "https://nico-api:1079",
+                "CARBIDE_STATIC_PXE_URL": "http://192.168.49.201:8080"}}
+            if previous is not None:
+                before["data"]["CARBIDE_API_URL"] = previous
+            current = copy.deepcopy(before)
+            def kube(*args):
+                self.assertEqual(args[:7], ('patch', 'configmap', 'nico-pxe-env-config',
+                                           '-n', 'nico-system', '--type=merge', '-p'))
+                current["data"].update(json.loads(args[7])["data"])
+            with mock.patch.object(dns, "kube", side_effect=kube) as client:
+                dns.configure_scout_api()
+                dns.configure_scout_api()
+            self.assertEqual(client.call_count, 2)
+            self.assertEqual(current["data"], {**before["data"],
+                             "CARBIDE_API_URL": "https://carbide-api.forge:1079"})
+            current["metadata"]["resourceVersion"] = "2"
+            restore = state.restore(before, current, current)
+            self.assertEqual(restore[1]["path"], "/data/CARBIDE_API_URL")
+            self.assertEqual(restore[1]["op"], "remove" if previous is None else "replace")
+            if previous is not None:
+                self.assertEqual(restore[1]["value"], previous)
+
     def test_hardware_checks_select_daemonset_metadata_and_preserve_validation(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         script=(self.runtime/"source/dante/wait-functions.sh").read_text()
