@@ -52,3 +52,8 @@ These changes are not in the `vmctl` snapshot and must be carried forward
 - Unit tests for the above live in `internal/clients/qemu/command_test.go`,
   `internal/machinespec/resolver_test.go`, and
   `internal/stack/config_machine_type_test.go`.
+- `internal/vmd/power.go`: a BMC `GracefulShutdown` (`vm stop`) that the
+  guest ignores is escalated to `vm kill` when the guest is still running
+  afterwards. A guest parked in UEFI firmware never answers ACPI power-down,
+  and NICo's host power cycle retries GracefulShutdown forever otherwise
+  (seen live after recreating hosts). Test: `internal/vmd/power_shutdown_test.go`.
