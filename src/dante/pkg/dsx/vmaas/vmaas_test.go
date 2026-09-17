@@ -164,7 +164,8 @@ func TestTenantScriptsParse(t *testing.T) {
 	}
 	for name, script := range map[string]string{
 		"tenantKubeconfigAndNamespaces": tenantKubeconfigAndNamespacesScript,
-		"provisionWorker":               provisionWorkerScript,
+		"submitWorker":                  submitWorkerScript,
+		"waitWorker":                    waitWorkerScript,
 		"workerStatus":                  workerStatusScript,
 		"validateTenant":                validateTenantScript,
 		"frrCRDPresent":                 frrCRDPresentScript,
@@ -176,18 +177,19 @@ func TestTenantScriptsParse(t *testing.T) {
 	// scripts never assume a standalone kubectl binary.
 	for name, script := range map[string]string{
 		"tenantKubeconfigAndNamespaces": tenantKubeconfigAndNamespacesScript,
-		"provisionWorker":               provisionWorkerScript,
+		"submitWorker":                  submitWorkerScript,
+		"waitWorker":                    waitWorkerScript,
 		"validateTenant":                validateTenantScript,
 		"validateBootstrap":             validateBootstrapScript,
 	} {
 		assert.Assert(t, strings.Contains(script, kubectlFallback), name)
 	}
-	assert.Assert(t, strings.Contains(provisionWorkerScript, "POSTCONDITION FAILED: worker not RUNNING+Ready"))
-	assert.Assert(t, strings.Contains(provisionWorkerScript, `"compute-form"`) == false)
+	assert.Assert(t, strings.Contains(waitWorkerScript, "POSTCONDITION FAILED: worker not RUNNING+Ready"))
+	assert.Assert(t, strings.Contains(submitWorkerScript, `"compute-form"`) == false)
 	// The request keeps the shape compute-api v1.1.34 accepts (owner,
 	// security_groups, BEST_EFFORT) and only ever asks for one node.
-	assert.Assert(t, strings.Contains(provisionWorkerScript, `"num_instances": 1`))
-	assert.Assert(t, strings.Contains(provisionWorkerScript, `"fulfillment_strategy": "BEST_EFFORT"`))
+	assert.Assert(t, strings.Contains(submitWorkerScript, `"num_instances": 1`))
+	assert.Assert(t, strings.Contains(submitWorkerScript, `"fulfillment_strategy": "BEST_EFFORT"`))
 	assert.Assert(t, strings.Contains(tenantKubeconfigAndNamespacesScript, "echo \"DANTE_TENANT_API_SERVER=${server}\""))
 }
 
@@ -198,7 +200,8 @@ func TestTenantScriptsParse(t *testing.T) {
 func TestTenantAccessAlwaysPassesKubeconfigFlag(t *testing.T) {
 	for name, script := range map[string]string{
 		"tenantKubeconfigAndNamespaces": tenantKubeconfigAndNamespacesScript,
-		"provisionWorker":               provisionWorkerScript,
+		"submitWorker":                  submitWorkerScript,
+		"waitWorker":                    waitWorkerScript,
 		"workerStatus":                  workerStatusScript,
 		"validateTenant":                validateTenantScript,
 	} {
