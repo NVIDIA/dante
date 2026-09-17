@@ -471,13 +471,15 @@ func (s MachineService) shutdownRestartRuntime(ctx context.Context, machine doma
 			shutdownErr = s.transitions.Backend.Kill(shutdownCtx, machine)
 		} else {
 			shutdownErr = s.transitions.Backend.Stop(shutdownCtx, machine)
-			if shutdownErr != nil && ctx.Err() == nil {
+			if shutdownErr != nil && !errors.Is(context.Cause(ctx), invocation.ErrClientDisconnected) && !errors.Is(context.Cause(ctx), invocation.ErrOperationPreempted) {
 				// The guest ignored ACPI power-down (a machine parked in UEFI
-				// firmware, or an OS without ACPI handling). A restart that
-				// never completes leaves the BMC-driven controller retrying
-				// forever, so escalate the way an operator would: force the
-				// stop and let the restart proceed.
-				forcedCtx, cancelForced := context.WithTimeout(ctx, s.transitions.config().ForcedShutdownTimeout)
+				// firmware, or an OS without ACPI handling). The graceful
+				// attempt usually dies with the reconciliation context, so the
+				// escalation gets its own bounded context: a restart that never
+				// completes leaves the BMC-driven controller retrying forever,
+				// so force the stop the way an operator would and let the
+				// restart proceed.
+				forcedCtx, cancelForced := context.WithTimeout(context.WithoutCancel(ctx), s.transitions.config().ForcedShutdownTimeout)
 				if killErr := s.transitions.Backend.Kill(forcedCtx, machine); killErr == nil {
 					shutdownErr = nil
 				} else {
