@@ -11,15 +11,48 @@ set -eu
 : "${VM_BIN:?VM_BIN is required}"
 : "${VM_STATE_DIR:?VM_STATE_DIR is required}"
 : "${NICO_LOCAL_VM_MANIFEST:?NICO_LOCAL_VM_MANIFEST is required}"
+: "${NICO_LOCAL_HOSTS_MANIFEST:?NICO_LOCAL_HOSTS_MANIFEST is required}"
 : "${NICO_LOCAL_HOST_NUMBERS:?NICO_LOCAL_HOST_NUMBERS is required}"
 : "${NICO_LOCAL_MACHINE_COUNT:?NICO_LOCAL_MACHINE_COUNT is required}"
 : "${NICO_LOCAL_FORCE_INJECT:?NICO_LOCAL_FORCE_INJECT is required}"
 : "${NICO_VM_ASSET_SHA256:?NICO_VM_ASSET_SHA256 is required}"
 phase_dir=${NICO_VM_PHASE_DIR:-$VM_STATE_DIR/dante-phases}
 expected_machine_type=${NICO_LOCAL_EXPECT_MACHINE_TYPE:-}
+expected_qemu=${NICO_LOCAL_EXPECT_QEMU:-}
 [ -s "$NICO_LOCAL_VM_MANIFEST" ] || { echo "PRECONDITION FAILED: generated NICo VM manifest is missing: $NICO_LOCAL_VM_MANIFEST" >&2; exit 1; }
+[ -s "$NICO_LOCAL_HOSTS_MANIFEST" ] || { echo "PRECONDITION FAILED: generated NICo host manifest is missing: $NICO_LOCAL_HOSTS_MANIFEST" >&2; exit 1; }
 
 vm() { "$VM_BIN" --state-dir "$VM_STATE_DIR" "$@"; }
+
+# find_process <argv0-executable-realpath> <argv1>: prints the PID of the
+# first process whose argv[0] resolves to the executable and whose argv[1]
+# matches, or nothing.
+find_process() {
+  wanted_exe=$1; wanted_arg=$2
+  for candidate in /proc/[0-9]*; do
+    [ -r "$candidate/cmdline" ] || continue
+    exe=$(readlink -f "$candidate/exe" 2>/dev/null || true)
+    [ "$exe" = "$wanted_exe" ] || continue
+    if tr '\0' '\n' <"$candidate/cmdline" 2>/dev/null | awk -v arg="$wanted_arg" 'NR == 2 && $0 == arg { found = 1 } END { exit(found ? 0 : 1) }'; then
+      echo "${candidate#/proc/}"; return 0
+    fi
+  done
+  return 1
+}
+
+if [ -n "$expected_qemu" ]; then
+  expected_qemu_real=$(readlink -f "$expected_qemu") || { echo "PRECONDITION FAILED: expected QEMU $expected_qemu does not exist" >&2; exit 1; }
+  [ -x "$expected_qemu_real" ] || { echo "PRECONDITION FAILED: expected QEMU $expected_qemu_real is not executable" >&2; exit 1; }
+  # The daemon forks QEMU, so the override must be in the *running* daemon's
+  # environment (a drop-in plus daemon-reload alone is not enough).
+  daemon_pid=$(find_process "$(readlink -f "$VM_BIN")" daemon) || { echo "PRECONDITION FAILED: no running vm daemon for $VM_BIN" >&2; exit 1; }
+  daemon_override=$(tr '\0' '\n' <"/proc/$daemon_pid/environ" | sed -n 's/^VM_QEMU_SYSTEM_AARCH64=//p' | tail -1)
+  [ -n "$daemon_override" ] && [ "$(readlink -f "$daemon_override" 2>/dev/null || echo "$daemon_override")" = "$expected_qemu_real" ] || {
+    echo "PRECONDITION FAILED: vm daemon (pid $daemon_pid) environment has VM_QEMU_SYSTEM_AARCH64='${daemon_override}', expected $expected_qemu; restart vm-daemon.service after install-vmaas-host-qemu" >&2
+    exit 1
+  }
+  echo "vm daemon pid $daemon_pid runs aarch64 guests on $expected_qemu_real"
+fi
 
 for number in $NICO_LOCAL_HOST_NUMBERS; do
   case "$number" in
@@ -34,12 +67,16 @@ done
 for number in $NICO_LOCAL_HOST_NUMBERS; do
   machine="nico-local-host-$number"
   if vm inspect "$machine" >/dev/null 2>&1; then
-    echo "Removing $machine so it is recreated from the current manifest"
-    vm rm --force "$machine"
+    echo "$machine will be removed and recreated from the current manifest"
   else
     echo "$machine is absent; it will be created from the current manifest"
   fi
 done
+# Stack-owned machines can only be removed through the stack: a manifest that
+# lists just the selected hosts scopes `stack down` to them (no
+# --remove-orphans, so every other guest is only reported as an orphan and
+# the registration survives; an empty networks section removes no network).
+vm stack down --force -f "$NICO_LOCAL_HOSTS_MANIFEST"
 
 # Only the removed hosts differ from the registered stack, so this recreates
 # them and leaves every other guest untouched (a drift on any other machine
@@ -86,6 +123,9 @@ for number in $NICO_LOCAL_HOST_NUMBERS; do
       "$expected_machine_type"|"$expected_machine_type",*) ;;
       *) echo "POSTCONDITION FAILED: $machine runs -machine $qemu_machine, expected $expected_machine_type" >&2; exit 1 ;;
     esac
+  fi
+  if [ -n "$expected_qemu" ] && [ "$qemu_exe" != "$expected_qemu_real" ]; then
+    echo "POSTCONDITION FAILED: $machine runs on $qemu_exe, expected $expected_qemu_real" >&2; exit 1
   fi
   echo "$machine: pid $qemu_pid, -machine $qemu_machine, executable $qemu_exe"
   echo "DANTE_HOST_QEMU_$number=$qemu_exe"
