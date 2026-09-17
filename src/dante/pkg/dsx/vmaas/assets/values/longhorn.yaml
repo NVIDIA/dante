@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Carried verbatim from dsx-sbom 4de257f components/launchlayer-vmaas-compute/
-# components/longhorn/values.yaml, except: nothing (chart values passed as-is).
+# components/longhorn/values.yaml, except: ytl-dev2-dh1's site override preUpgradeChecker.jobEnabled=false is folded in (dsx-dev-envs configs/ytl-dev2-dh1 secondaryClusters[0].computeOverrides.longhorn).
 persistence:
   defaultClass: true
   defaultClassReplicaCount: 1 # single tenant worker in Phase 1
+# ytl-dev2-dh1 site override: the pre-upgrade check Job is meant for
+# interactive helm upgrades and gets in the way of declarative re-applies.
+preUpgradeChecker:
+  jobEnabled: false
