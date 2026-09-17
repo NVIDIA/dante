@@ -154,6 +154,7 @@ import (
 	deploy_vmaas_jump_server "github.com/nvidia/dante/src/dante/tasks/vmaas/deploy_vmaas_jump_server/types"
 	deprovision_vmaas_tenant_workers "github.com/nvidia/dante/src/dante/tasks/vmaas/deprovision_vmaas_tenant_workers/types"
 	enable_vmaas_dh_services "github.com/nvidia/dante/src/dante/tasks/vmaas/enable_vmaas_dh_services/types"
+	install_vmaas_host_qemu "github.com/nvidia/dante/src/dante/tasks/vmaas/install_vmaas_host_qemu/types"
 	install_vmaas_tenant_sdn "github.com/nvidia/dante/src/dante/tasks/vmaas/install_vmaas_tenant_sdn/types"
 	install_vmaas_tenant_virtualization "github.com/nvidia/dante/src/dante/tasks/vmaas/install_vmaas_tenant_virtualization/types"
 	mirror_vmaas_tenant_kubeconfig "github.com/nvidia/dante/src/dante/tasks/vmaas/mirror_vmaas_tenant_kubeconfig/types"
@@ -311,6 +312,7 @@ type TasksConfig struct {
 	DeployVmaasJumpServer            deploy_vmaas_jump_server.Config            `yaml:"deploy-vmaas-jump-server"`
 	DeprovisionVmaasTenantWorkers    deprovision_vmaas_tenant_workers.Config    `yaml:"deprovision-vmaas-tenant-workers"`
 	EnableVmaasDhServices            enable_vmaas_dh_services.Config            `yaml:"enable-vmaas-dh-services"`
+	InstallVmaasHostQemu             install_vmaas_host_qemu.Config             `yaml:"install-vmaas-host-qemu"`
 	InstallVmaasTenantSdn            install_vmaas_tenant_sdn.Config            `yaml:"install-vmaas-tenant-sdn"`
 	InstallVmaasTenantVirtualization install_vmaas_tenant_virtualization.Config `yaml:"install-vmaas-tenant-virtualization"`
 	MirrorVmaasTenantKubeconfig      mirror_vmaas_tenant_kubeconfig.Config      `yaml:"mirror-vmaas-tenant-kubeconfig"`
@@ -468,6 +470,7 @@ type WorkflowResults struct {
 	DeployVmaasJumpServer            *deploy_vmaas_jump_server.Result            `yaml:"deploy-vmaas-jump-server"`
 	DeprovisionVmaasTenantWorkers    *deprovision_vmaas_tenant_workers.Result    `yaml:"deprovision-vmaas-tenant-workers"`
 	EnableVmaasDhServices            *enable_vmaas_dh_services.Result            `yaml:"enable-vmaas-dh-services"`
+	InstallVmaasHostQemu             *install_vmaas_host_qemu.Result             `yaml:"install-vmaas-host-qemu"`
 	InstallVmaasTenantSdn            *install_vmaas_tenant_sdn.Result            `yaml:"install-vmaas-tenant-sdn"`
 	InstallVmaasTenantVirtualization *install_vmaas_tenant_virtualization.Result `yaml:"install-vmaas-tenant-virtualization"`
 	MirrorVmaasTenantKubeconfig      *mirror_vmaas_tenant_kubeconfig.Result      `yaml:"mirror-vmaas-tenant-kubeconfig"`

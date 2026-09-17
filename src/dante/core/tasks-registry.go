@@ -155,6 +155,7 @@ import (
 	deploy_vmaas_jump_server "github.com/nvidia/dante/src/dante/tasks/vmaas/deploy_vmaas_jump_server"
 	deprovision_vmaas_tenant_workers "github.com/nvidia/dante/src/dante/tasks/vmaas/deprovision_vmaas_tenant_workers"
 	enable_vmaas_dh_services "github.com/nvidia/dante/src/dante/tasks/vmaas/enable_vmaas_dh_services"
+	install_vmaas_host_qemu "github.com/nvidia/dante/src/dante/tasks/vmaas/install_vmaas_host_qemu"
 	install_vmaas_tenant_sdn "github.com/nvidia/dante/src/dante/tasks/vmaas/install_vmaas_tenant_sdn"
 	install_vmaas_tenant_virtualization "github.com/nvidia/dante/src/dante/tasks/vmaas/install_vmaas_tenant_virtualization"
 	mirror_vmaas_tenant_kubeconfig "github.com/nvidia/dante/src/dante/tasks/vmaas/mirror_vmaas_tenant_kubeconfig"
@@ -463,6 +464,8 @@ var (
 		"deprovision-vmaas-tenant-workers": deprovision_vmaas_tenant_workers.InitTask,
 		// enable_vmaas_dh_services.InitTask located at tasks/vmaas/enable_vmaas_dh_services/lib.go:25:1,
 		"enable-vmaas-dh-services": enable_vmaas_dh_services.InitTask,
+		// install_vmaas_host_qemu.InitTask located at tasks/vmaas/install_vmaas_host_qemu/lib.go:25:1,
+		"install-vmaas-host-qemu": install_vmaas_host_qemu.InitTask,
 		// install_vmaas_tenant_sdn.InitTask located at tasks/vmaas/install_vmaas_tenant_sdn/lib.go:25:1,
 		"install-vmaas-tenant-sdn": install_vmaas_tenant_sdn.InitTask,
 		// install_vmaas_tenant_virtualization.InitTask located at tasks/vmaas/install_vmaas_tenant_virtualization/lib.go:25:1,
