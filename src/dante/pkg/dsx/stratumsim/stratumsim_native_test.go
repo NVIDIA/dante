@@ -276,6 +276,8 @@ func TestNativePXEAcceptedIsNotSuccess(t *testing.T) {
 		server.Close()
 		if state == "boot_fetch_failed" {
 			assert.ErrorContains(t, err, "did not validate")
+			var rejection *stratumSIMNativePXERejection
+			assert.Assert(t, errors.As(err, &rejection))
 		} else {
 			assert.NilError(t, err)
 		}
