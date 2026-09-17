@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 from stratumsim.workspace import FORBIDDEN, WORKFLOW_FILES, generate_stratumsim_workspace, validate
 
 
@@ -70,6 +72,16 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
             generate_stratumsim_workspace(args)
             text = (args.output / WORKFLOW_FILES[0]).read_text()
             self.assertIn('dataset_racks: ["*"]', text)
+            tasks = yaml.safe_load(text)["tasks"]
+            namespace = tasks["deploy-stratum-sim"]["namespace"]
+            self.assertTrue(namespace.startswith("stratumsim-dataset-"))
+            self.assertEqual(tasks["integrate-nico-stratum-sim"]["stratumsim_namespace"], namespace)
+            self.assertIn(namespace, tasks["diagnose-nico"]["namespaces"])
+            validation_namespaces = [entry["name"] for entry in tasks["validate-nico"]["namespaces"]]
+            self.assertIn(namespace, validation_namespaces)
+            self.assertNotIn("stratumsim", validation_namespaces)
+            destroy = yaml.safe_load((args.output / WORKFLOW_FILES[1]).read_text())["tasks"]
+            self.assertEqual(destroy["destroy-stratum-sim"]["namespace"], namespace)
             self.assertIn("expected_machine_count: 1", text)  # generic validator minimum; dataset has exact gates
             self.assertIn("--stratumsim-dataset-racks '*'", (args.output / "README.md").read_text())
             args.force = True
