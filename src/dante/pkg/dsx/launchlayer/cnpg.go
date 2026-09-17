@@ -11,9 +11,9 @@ import "github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 // namespaces, VaultAuth ServiceAccounts, and the two-namespace
 // VaultStaticSecret mirror of that password (scripts/14) that the shared
 // CNPG cluster and shardAllocation both need. Idempotent: the Vault
-// password is regenerated on every run (existing consumers pick up the new
-// value on their next Vault Agent sync, matching the source script's own
-// documented behavior), and every kubectl apply is safe to re-run.
+// password is regenerated on every run. Existing shard allocation consumers
+// are restarted after both Secret mirrors synchronize because their database
+// passwords are injected through environment variables at container startup.
 //
 // Waits for the new password to actually work (a real psql connection,
 // not just "the Secret exists") before returning. Found live: CNPG's
@@ -184,5 +184,17 @@ while :; do
     exit 1
   fi
   sleep 3
+done
+
+# Secret-backed environment variables do not refresh in running containers.
+# A retry can rotate the database password without changing the Helm pod
+# template, leaving existing consumers with a superseded credential.
+for DEPLOYMENT in shard-allocation shard-allocation-pool; do
+  EXISTING_DEPLOYMENT=$(microk8s kubectl -n launchlayer-dh get deployment "$DEPLOYMENT" --ignore-not-found -o name)
+  if [ -n "$EXISTING_DEPLOYMENT" ]; then
+    echo "== refreshing database credentials in $DEPLOYMENT =="
+    microk8s kubectl -n launchlayer-dh rollout restart deployment "$DEPLOYMENT"
+    microk8s kubectl -n launchlayer-dh rollout status deployment "$DEPLOYMENT" --timeout=300s
+  fi
 done
 `

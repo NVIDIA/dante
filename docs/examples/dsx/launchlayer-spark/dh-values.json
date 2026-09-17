@@ -35,6 +35,11 @@
       },
       "settings": {
         "server_url": "http://settings.launchlayer-csc.svc.cluster.local:8080"
+      },
+      "nv-http-client": {
+        "shared-client": {
+          "timeout-sec": 30
+        }
       }
     },
     "vault": {

@@ -182,6 +182,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/bmc/vm-nico-bmc.service":                      false,
 		"examples/nico-local/bmc-mock/configurable-dpu-firmware.patch":     false,
 		"examples/nico-local/bmc-mock/persistent-libvirt-boot-order.patch": false,
+		"examples/nico-local/bmc-mock/vm-restart-boot-order.patch":         false,
+		"examples/nico-local/bmc-mock/hpe-warm-reset.patch":                false,
 		"examples/nico-local/node/Image.pkr.hcl":                           false,
 		"examples/nico-local/node-arm64/Image.pkr.hcl":                     false,
 		"examples/nico-local/dpu/Image.pkr.hcl":                            false,
@@ -239,6 +241,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/bmc/run-bmc.sh" || name == "examples/nico-local/bmc/vm-nico-bmc.service" ||
 			name == "examples/nico-local/bmc-mock/configurable-dpu-firmware.patch" ||
 			name == "examples/nico-local/bmc-mock/persistent-libvirt-boot-order.patch" ||
+			name == "examples/nico-local/bmc-mock/vm-restart-boot-order.patch" ||
+			name == "examples/nico-local/bmc-mock/hpe-warm-reset.patch" ||
 			name == "examples/nico-local/dpu/Image.pkr.hcl" || name == "examples/nico-local/dpu/machine-interface-id.sh" || name == "examples/nico-local/dpu/run-scout.sh" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-agent.service" ||
 			name == "examples/nico-local/dpu/vm-nico-metadata.service" ||

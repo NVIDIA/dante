@@ -5,7 +5,8 @@ package configure_event_bus_keycloak_realm
 
 // Config controls the event-bus Keycloak realm/clients setup.
 type Config struct {
-	Skip *bool `yaml:"skip" default:"false" helptext:"If true, skip Keycloak event-bus realm configuration"`
+	FrontendURL string `yaml:"frontend_url" helptext:"Optional stable Keycloak base URL used in the event-bus token issuer"`
+	Skip        *bool  `yaml:"skip" default:"false" helptext:"If true, skip Keycloak event-bus realm configuration"`
 	// SecretsDir is where client secrets get written on the target host
 	// (mode 600, directory mode 700), never returned or logged. Defaults
 	// to eventbus.DefaultKeycloakSecretsDir if empty.

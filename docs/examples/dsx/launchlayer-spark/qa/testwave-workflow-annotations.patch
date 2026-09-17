@@ -1,0 +1,278 @@
+diff --git a/cmd/agent/main.go b/cmd/agent/main.go
+index 8ce68f9..41c8edd 100644
+--- a/cmd/agent/main.go
++++ b/cmd/agent/main.go
+@@ -191,13 +191,14 @@ func main() {
+ 		// Convert handler-level failures into errors for the MQTT consumer.
+ 		twHandler := tunnel.NewTestWorkflowHandler(mgr.GetClient(), mgr.GetScheme(), clusterName)
+ 		applier := func(ctx context.Context, name, namespace string, generation int64,
+-			spec testwavev1.TestWorkflowSpec, labels map[string]string) (string, error) {
++			spec testwavev1.TestWorkflowSpec, labels, annotations map[string]string) (string, error) {
+ 			resp, err := twHandler.SyncTestWorkflow(ctx, &tunnel.SyncTestWorkflowRequest{
+-				Name:       name,
+-				Namespace:  namespace,
+-				Generation: generation,
+-				Spec:       spec,
+-				Labels:     labels,
++				Name:        name,
++				Namespace:   namespace,
++				Generation:  generation,
++				Spec:        spec,
++				Labels:      labels,
++				Annotations: annotations,
+ 			})
+ 			if err != nil {
+ 				return "", err
+diff --git a/pkg/cluster/mqtt_desired_consumer.go b/pkg/cluster/mqtt_desired_consumer.go
+index b657f0e..24ddb78 100644
+--- a/pkg/cluster/mqtt_desired_consumer.go
++++ b/pkg/cluster/mqtt_desired_consumer.go
+@@ -32,7 +32,7 @@ type TestWorkflowApplierFunc func(
+ 	name, namespace string,
+ 	generation int64,
+ 	spec testwavev1.TestWorkflowSpec,
+-	labels map[string]string,
++	labels, annotations map[string]string,
+ ) (taskName string, err error)
+ 
+ // TaskRunCreatorFunc creates the Tekton TaskRun for one requested run and
+@@ -137,7 +137,7 @@ func (c *DesiredConsumer) handleDesired(ctx context.Context, event CloudEvent) {
+ 	lock := c.lockFor(md.Namespace + "/" + md.Name)
+ 	lock.Lock()
+ 	defer lock.Unlock()
+-	taskName, err := c.Apply(ctx, md.Name, md.Namespace, md.Generation, desired.Spec, md.Labels)
++	taskName, err := c.Apply(ctx, md.Name, md.Namespace, md.Generation, desired.Spec, md.Labels, md.Annotations)
+ 
+ 	if err != nil {
+ 		c.publishResult(ctx, desired, "", eventTypeTestWorkflowSyncFailed, reasonTaskApplyFailed, err.Error())
+diff --git a/pkg/cluster/mqtt_desired_consumer_test.go b/pkg/cluster/mqtt_desired_consumer_test.go
+index 2bd6cad..b3df996 100644
+--- a/pkg/cluster/mqtt_desired_consumer_test.go
++++ b/pkg/cluster/mqtt_desired_consumer_test.go
+@@ -27,16 +27,17 @@ type fakeApplier struct {
+ }
+ 
+ type applierCall struct {
+-	name       string
+-	namespace  string
+-	generation int64
+-	spec       testwavev1.TestWorkflowSpec
++	name        string
++	namespace   string
++	generation  int64
++	spec        testwavev1.TestWorkflowSpec
++	annotations map[string]string
+ }
+ 
+-func (f *fakeApplier) apply(_ context.Context, name, namespace string, generation int64, spec testwavev1.TestWorkflowSpec, _ map[string]string) (string, error) {
++func (f *fakeApplier) apply(_ context.Context, name, namespace string, generation int64, spec testwavev1.TestWorkflowSpec, _ map[string]string, annotations map[string]string) (string, error) {
+ 	f.mu.Lock()
+ 	defer f.mu.Unlock()
+-	f.calls = append(f.calls, applierCall{name: name, namespace: namespace, generation: generation, spec: spec})
++	f.calls = append(f.calls, applierCall{name: name, namespace: namespace, generation: generation, spec: spec, annotations: annotations})
+ 	if f.err != nil {
+ 		return "", f.err
+ 	}
+@@ -61,7 +62,7 @@ type blockingApplier struct {
+ 	release     <-chan struct{}
+ }
+ 
+-func (a *blockingApplier) apply(ctx context.Context, name, namespace string, _ int64, _ testwavev1.TestWorkflowSpec, _ map[string]string) (string, error) {
++func (a *blockingApplier) apply(ctx context.Context, name, namespace string, _ int64, _ testwavev1.TestWorkflowSpec, _, _ map[string]string) (string, error) {
+ 	a.mu.Lock()
+ 	a.calls++
+ 	a.inFlight++
+@@ -384,10 +385,13 @@ func TestDesiredConsumerPublishesSynced(t *testing.T) {
+ 	consumer := newConsumer(applier, publisher, subscriber)
+ 	startDesiredConsumer(t, consumer, subscriber)
+ 
+-	subscriber.deliver("testwave/worker-1/v1/control", desiredEvent(t, nil))
++	subscriber.deliver("testwave/worker-1/v1/control", desiredEvent(t, func(d *desiredTestWorkflow) {
++		d.Metadata.Annotations = map[string]string{"k8s.v1.cni.cncf.io/networks": "tenant-network"}
++	}))
+ 
+ 	require.Equal(t, 1, applier.callCount())
+ 	call := applier.calls[0]
++	assert.Equal(t, "tenant-network", call.annotations["k8s.v1.cni.cncf.io/networks"])
+ 	assert.Equal(t, "gpu-smoke", call.name)
+ 	assert.Equal(t, "qa", call.namespace)
+ 	assert.Equal(t, int64(3), call.generation)
+diff --git a/pkg/cluster/rpc_strategy.go b/pkg/cluster/rpc_strategy.go
+index 5432ac7..35b23ae 100644
+--- a/pkg/cluster/rpc_strategy.go
++++ b/pkg/cluster/rpc_strategy.go
+@@ -276,11 +276,12 @@ func (s *RPCClusterStrategy) SyncTestWorkflow(ctx context.Context, tw *testwavev
+ // buildSyncRequest converts the TestWorkflow CR into the tunnel sync payload.
+ func (s *RPCClusterStrategy) buildSyncRequest(tw *testwavev1.TestWorkflow) *tunnel.SyncTestWorkflowRequest {
+ 	req := &tunnel.SyncTestWorkflowRequest{
+-		Name:       tw.Name,
+-		Namespace:  tw.Namespace,
+-		Generation: tw.Generation,
+-		Spec:       tw.Spec,
+-		Labels:     tw.Labels,
++		Name:        tw.Name,
++		Namespace:   tw.Namespace,
++		Generation:  tw.Generation,
++		Spec:        tw.Spec,
++		Labels:      tw.Labels,
++		Annotations: tw.Annotations,
+ 	}
+ 
+ 	for _, pr := range tw.Status.PendingRuns {
+diff --git a/pkg/cluster/rpc_strategy_test.go b/pkg/cluster/rpc_strategy_test.go
+index db8eebe..37377e7 100644
+--- a/pkg/cluster/rpc_strategy_test.go
++++ b/pkg/cluster/rpc_strategy_test.go
+@@ -142,6 +142,19 @@ func TestBuildSyncRequestConvertsPendingRuns(t *testing.T) {
+ 	assert.Equal(t, []any{}, wire["params"])
+ }
+ 
++func TestBuildSyncRequestPreservesNetworkAnnotations(t *testing.T) {
++	s := NewRPCStrategy("worker", nil, &recordingResultHandler{}, nil)
++	tw := &testwavev1.TestWorkflow{ObjectMeta: metav1.ObjectMeta{
++		Name: "networked", Namespace: "qa", Generation: 1,
++		Annotations: map[string]string{"k8s.v1.cni.cncf.io/networks": "tenant-network"},
++	}}
++	encoded, err := json.Marshal(s.buildSyncRequest(tw))
++	require.NoError(t, err)
++	var received tunnel.SyncTestWorkflowRequest
++	require.NoError(t, json.Unmarshal(encoded, &received))
++	assert.Equal(t, tw.Annotations, received.Annotations)
++}
++
+ // TestRPCRequestTaskRunAppendsPendingRun verifies the RPC transport records a
+ // requested run in status.pendingRuns, where the next sync picks it up, and
+ // that a second request keeps the first one.
+diff --git a/pkg/tunnel/testworkflow.go b/pkg/tunnel/testworkflow.go
+index 1bce175..d812a83 100644
+--- a/pkg/tunnel/testworkflow.go
++++ b/pkg/tunnel/testworkflow.go
+@@ -8,7 +8,9 @@ import (
+ 	"encoding/json"
+ 	"fmt"
+ 	"os"
++	"sort"
+ 	"strconv"
++	"strings"
+ 
+ 	tektonv1 "github.com/tektoncd/pipeline/pkg/apis/pipeline/v1"
+ 	corev1 "k8s.io/api/core/v1"
+@@ -34,6 +36,9 @@ const generationAnnotation = "testwave.nvidia.com/generation"
+ // taskRunSpecAnnotation preserves run settings on the Worker Task.
+ const taskRunSpecAnnotation = "testwave.nvidia.com/taskrun-spec"
+ 
++// workflowAnnotationKeys records annotations owned by the source workflow.
++const workflowAnnotationKeys = "testwave.nvidia.com/workflow-annotation-keys"
++
+ // parseGeneration treats missing or malformed values as unapplied generation 0.
+ func parseGeneration(s string) int64 {
+ 	n, err := strconv.ParseInt(s, 10, 64)
+@@ -143,6 +148,19 @@ func (h *TestWorkflowHandler) SyncTestWorkflow(ctx context.Context, req *SyncTes
+ 	annotations := map[string]string{
+ 		generationAnnotation: strconv.FormatInt(req.Generation, 10),
+ 	}
++	var annotationKeys []string
++	for key, value := range req.Annotations {
++		switch key {
++		case generationAnnotation, taskRunSpecAnnotation, workflowAnnotationKeys,
++			"kubectl.kubernetes.io/last-applied-configuration":
++			continue
++		}
++		annotations[key] = value
++		annotationKeys = append(annotationKeys, key)
++	}
++	sort.Strings(annotationKeys)
++	// Kubernetes annotation keys cannot contain commas.
++	annotations[workflowAnnotationKeys] = strings.Join(annotationKeys, ",")
+ 	if req.Spec.TaskRunSpec != nil {
+ 		encoded, err := json.Marshal(req.Spec.TaskRunSpec)
+ 		if err != nil {
+@@ -191,7 +209,14 @@ func (h *TestWorkflowHandler) SyncTestWorkflow(ctx context.Context, req *SyncTes
+ 		if existing.Annotations == nil {
+ 			existing.Annotations = map[string]string{}
+ 		}
+-		existing.Annotations[generationAnnotation] = annotations[generationAnnotation]
++		for _, key := range strings.Split(existing.Annotations[workflowAnnotationKeys], ",") {
++			if key != "" {
++				delete(existing.Annotations, key)
++			}
++		}
++		for key, value := range annotations {
++			existing.Annotations[key] = value
++		}
+ 		if spec, ok := annotations[taskRunSpecAnnotation]; ok {
+ 			existing.Annotations[taskRunSpecAnnotation] = spec
+ 		} else {
+diff --git a/pkg/tunnel/testworkflow_test.go b/pkg/tunnel/testworkflow_test.go
+index 228c6f9..62f4213 100644
+--- a/pkg/tunnel/testworkflow_test.go
++++ b/pkg/tunnel/testworkflow_test.go
+@@ -56,6 +56,56 @@ func getTask(t *testing.T, c client.Client, name, ns string) *tektonv1.Task {
+ 	return task
+ }
+ 
++func TestSyncTestWorkflowNetworkAnnotations(t *testing.T) {
++	h, c := newTestHandler(t)
++	ctx := context.Background()
++	const network = "k8s.v1.cni.cncf.io/networks"
++	const lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
++	req := syncReq("networked", "qa", 3, "runner")
++	req.Annotations = map[string]string{
++		network:               "tenant-network",
++		lastApplied:           "workflow configuration",
++		generationAnnotation:  "999",
++		taskRunSpecAnnotation: "invalid caller value",
++	}
++	resp, err := h.SyncTestWorkflow(ctx, req)
++	require.NoError(t, err)
++	require.Empty(t, resp.Error)
++	task := getTask(t, c, "networked", "qa")
++	assert.Equal(t, "tenant-network", task.Annotations[network])
++	assert.Equal(t, "3", task.Annotations[generationAnnotation])
++	assert.NotContains(t, task.Annotations, lastApplied)
++	assert.NotContains(t, task.Annotations, taskRunSpecAnnotation)
++	assert.Equal(t, "999", req.Annotations[generationAnnotation], "sync must not mutate the incoming map")
++
++	// Metadata updates do not increment a Kubernetes object's generation.
++	task.Annotations["external.example/owner"] = "preserve"
++	require.NoError(t, c.Update(ctx, task))
++	req.Annotations = map[string]string{network: "updated-network"}
++	resp, err = h.SyncTestWorkflow(ctx, req)
++	require.NoError(t, err)
++	require.Empty(t, resp.Error)
++	task = getTask(t, c, "networked", "qa")
++	assert.Equal(t, "updated-network", task.Annotations[network])
++	assert.Equal(t, "preserve", task.Annotations["external.example/owner"])
++
++	stale := syncReq("networked", "qa", 2, "old-runner")
++	stale.Annotations = map[string]string{network: "stale-network"}
++	resp, err = h.SyncTestWorkflow(ctx, stale)
++	require.NoError(t, err)
++	require.Empty(t, resp.Error)
++	assert.Equal(t, "updated-network", getTask(t, c, "networked", "qa").Annotations[network])
++
++	// Removing a workflow annotation must not leave a stale pod attachment.
++	req.Annotations = nil
++	resp, err = h.SyncTestWorkflow(ctx, req)
++	require.NoError(t, err)
++	require.Empty(t, resp.Error)
++	task = getTask(t, c, "networked", "qa")
++	assert.NotContains(t, task.Annotations, network)
++	assert.Equal(t, "preserve", task.Annotations["external.example/owner"])
++}
++
+ // An older generation must not overwrite the current Task.
+ func TestSyncTestWorkflowStaleGenerationSkipped(t *testing.T) {
+ 	h, c := newTestHandler(t)
+diff --git a/pkg/tunnel/types.go b/pkg/tunnel/types.go
+index a844e02..fcfd1b1 100644
+--- a/pkg/tunnel/types.go
++++ b/pkg/tunnel/types.go
+@@ -196,6 +196,7 @@ type SyncTestWorkflowRequest struct {
+ 	Generation  int64                       `json:"generation"`
+ 	Spec        testwavev1.TestWorkflowSpec `json:"spec"`
+ 	Labels      map[string]string           `json:"labels,omitempty"`
++	Annotations map[string]string           `json:"annotations,omitempty"`
+ 	PendingRuns []PendingTaskRunInfo        `json:"pendingRuns,omitempty"`
+ }
+ 

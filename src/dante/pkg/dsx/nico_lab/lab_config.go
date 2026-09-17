@@ -441,7 +441,10 @@ if serial_console_source.exists():
 }'''
     if old in content:
         serial_console_source.write_text(content.replace(old, new, 1))
-    elif new not in content:
+    elif new not in '\n'.join(
+        line for line in content.splitlines()
+        if not line.lstrip().startswith('//')
+    ):
         raise RuntimeError(
             f'NICo machine-a-tron simulated SSH SerialConsole source was not '
             f'recognized in {serial_console_source}'

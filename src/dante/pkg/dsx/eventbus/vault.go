@@ -27,6 +27,17 @@ vexec() {
   microk8s kubectl exec -n vault vault-0 -c vault -- env VAULT_SKIP_VERIFY=true VAULT_TOKEN="$VAULT_TOKEN" vault "$@"
 }
 
+echo "== KV v2 stores =="
+for mount in kv/components kv/ngc; do
+  mounted="$(vexec secrets list -format=json | python3 -c 'import json,sys; m=json.load(sys.stdin).get(sys.argv[1] + "/"); print("" if m is None else m["type"] + ":" + str((m.get("options") or {}).get("version", "")))' "$mount")"
+  if [ -z "$mounted" ]; then
+    vexec secrets enable -path="$mount" -version=2 kv
+  elif [ "$mounted" != kv:2 ]; then
+    echo "Expected KV v2 secrets engine at $mount; found $mounted" >&2
+    exit 1
+  fi
+done
+
 echo "== PKI secrets engine =="
 if ! vexec secrets list | grep -q '^event-bus-pki/'; then
   vexec secrets enable -path=event-bus-pki pki

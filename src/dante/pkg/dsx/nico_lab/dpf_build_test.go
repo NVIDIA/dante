@@ -194,7 +194,7 @@ printf '%s %s\n' "$tool" "$*" >>"$DPF_TEST_LOG"
 if [[ $tool == make && $DPF_TEST_ENABLED == true ]]; then
   for arg in "$@"; do
     case "$arg" in
-      images-bfb|images-all) echo 'physical BFB build invoked for modeled DPF hardware' >&2; exit 47;;
+      images-bfb|images-bfb-arm|images-all) echo 'physical BFB build invoked for modeled DPF hardware' >&2; exit 47;;
     esac
   done
 fi
