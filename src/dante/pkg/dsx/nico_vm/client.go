@@ -829,6 +829,8 @@ affinity_dropin="${affinity_directory}/50-dante-kvm-affinity.conf"
 affinity_marker="# Managed by DANTE install-nico-vm-prereqs."
 launcher_path="$(dirname "${vm_binary}")/vm-daemon-kvm-launcher"
 launcher_marker="# Managed by DANTE install-nico-vm-prereqs for refreshed KVM group access."
+qemu_dropin="${affinity_directory}/60-dante-vmaas-qemu.conf"
+qemu_marker="# Managed by DANTE install-vmaas-host-qemu."
 if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
   test -x "${vm_binary}" || {
     echo "workspace-local vm binary is unavailable while ${daemon_unit} remains installed: ${vm_binary}" >&2
@@ -838,6 +840,19 @@ if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
 fi
 managed_runtime_removed=false
 managed_affinity_removed=false
+if [ -e "${qemu_dropin}" ] || [ -L "${qemu_dropin}" ]; then
+  [ -f "${qemu_dropin}" ] && [ ! -L "${qemu_dropin}" ] || {
+    echo "refusing invalid DANTE VMaaS QEMU drop-in: ${qemu_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_qemu_marker < "${qemu_dropin}"
+  [ "${installed_qemu_marker}" = "${qemu_marker}" ] || {
+    echo "refusing unmanaged VMaaS QEMU drop-in: ${qemu_dropin}" >&2
+    exit 1
+  }
+  rm -f -- "${qemu_dropin}"
+  managed_runtime_removed=true
+fi
 if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
   [ -f "${affinity_dropin}" ] && [ ! -L "${affinity_dropin}" ] || {
     echo "refusing invalid DANTE KVM affinity drop-in: ${affinity_dropin}" >&2
@@ -971,7 +986,7 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	if err != nil {
 		return DeployResult{}, err
 	}
-	manifest, err := renderStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture)
+	manifest, err := renderStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture, req.NestedVirtualization)
 	if err != nil {
 		return DeployResult{}, err
 	}
@@ -981,7 +996,7 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	}
 	bootstrapStackPath := stackPath
 	deferredStackPath := stackPath
-	bootstrapManifest, renderErr := renderBootstrapStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture)
+	bootstrapManifest, renderErr := renderBootstrapStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture, req.NestedVirtualization)
 	if renderErr != nil {
 		return DeployResult{}, renderErr
 	}

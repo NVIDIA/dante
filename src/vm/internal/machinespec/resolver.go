@@ -93,6 +93,19 @@ func Resolve(input Input) (ResolvedMachineSpec, error) {
 	if input.Overrides.Arch != "" {
 		resolved.Provenance.Fields[FieldArch] = overrideSource
 	}
+	if input.Overrides.MachineType != "" {
+		// A full QEMU -machine value ("virt,virtualization=on"); the qemu
+		// client appends accel= unless the value already carries one.
+		if strings.ContainsAny(input.Overrides.MachineType, " \t\r\n") {
+			return ResolvedMachineSpec{}, &diagnostic.Error{
+				Code: diagnostic.CodeInvalidInput, Summary: "machine type is invalid",
+				Fields: []diagnostic.Field{{Label: "machine", Value: input.Name}, {Label: "received machine type", Value: input.Overrides.MachineType}},
+				Hint:   "use a QEMU -machine value such as virt or virt,virtualization=on without whitespace",
+			}
+		}
+		resolved.MachineType = input.Overrides.MachineType
+		resolved.Provenance.Fields[FieldMachineType] = overrideSource
+	}
 	if input.Image != nil && input.Image.Arch != "" {
 		imageArchitecture, imageArchErr := architecture.Canonical(input.Image.Arch)
 		if imageArchErr != nil {
