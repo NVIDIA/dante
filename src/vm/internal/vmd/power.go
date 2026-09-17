@@ -623,7 +623,7 @@ func (e *PowerCommandExecutor) Apply(ctx context.Context, directory, target, act
 	case "On", "ForceOn":
 		arguments = []string{"start", target}
 	case "GracefulShutdown":
-		arguments = []string{"stop", target}
+		return e.gracefulShutdown(ctx, directory, target, config)
 	case "ForceOff":
 		arguments = []string{"kill", target}
 	default:
@@ -631,6 +631,30 @@ func (e *PowerCommandExecutor) Apply(ctx context.Context, directory, target, act
 	}
 	_, err := e.run(ctx, directory, config, arguments...)
 	return err
+}
+
+// gracefulShutdown asks the guest to power down and, like a physical BMC
+// whose operator sees the OS ignore the power button, escalates to a forced
+// stop when the guest is still running afterwards. A guest that is parked in
+// UEFI firmware (no OS yet, PXE not answered) or whose OS lacks ACPI handling
+// never completes the graceful request; without escalation a controller that
+// retries GracefulShutdown (NICo's host power cycle) waits forever.
+func (e *PowerCommandExecutor) gracefulShutdown(ctx context.Context, directory, target string, config vmdconfig.VMDConfig) error {
+	_, stopErr := e.run(ctx, directory, config, "stop", target)
+	if stopErr == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return stopErr
+	}
+	machine, inspectErr := e.Inspect(ctx, directory, target, config)
+	if inspectErr != nil || machine.State != domain.MachineRunning {
+		return stopErr
+	}
+	if _, killErr := e.run(ctx, directory, config, "kill", target); killErr != nil {
+		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "BMC graceful shutdown was ignored by the guest and the forced stop failed", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}}, Cause: killErr, Related: []error{stopErr}}
+	}
+	return nil
 }
 
 func (e *PowerCommandExecutor) run(ctx context.Context, stateDirectory string, config vmdconfig.VMDConfig, arguments ...string) ([]byte, error) {
