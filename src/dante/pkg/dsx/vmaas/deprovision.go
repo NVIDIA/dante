@@ -66,12 +66,16 @@ csc="${DANTE_CSC_NAMESPACE}"
 compute_api="http://$(microk8s kubectl -n "$csc" get svc compute-api -o jsonpath='{.spec.clusterIP}'):8080"
 tenant_kubeconfig=` + tenantKubeconfigExpr + `
 tk() { kubectl --kubeconfig "$tenant_kubeconfig" "$@"; }
-list_ids() { # <status filter: active|all>
+list_ids() { # <status filter: active|terminating|all>
   curl -s -m 20 "$compute_api/v1/instances?org_id=${DANTE_ORG_ID}" | python3 -c '
 import json, sys
 types = set(sys.argv[1].split())
+mode = sys.argv[2]
 for i in json.load(sys.stdin).get("instances") or []:
-    if i.get("instance_type") in types and (sys.argv[2] == "all" or i.get("status") != "TERMINATED"):
+    if i.get("instance_type") not in types:
+        continue
+    st = i.get("status")
+    if mode == "all" or (mode == "active" and st not in ("TERMINATED", "TERMINATING")) or (mode == "terminating" and st == "TERMINATING"):
         print(i["instance_id"])
 ' "${DANTE_INSTANCE_TYPES}" "$1"
 }
@@ -92,7 +96,10 @@ remove_ghost_nodes() {
   done
 }
 ids="$(list_ids active)"
-if [ -z "$ids" ]; then
+# Instances already TERMINATING (a delete issued earlier) are not deleted
+# again -- compute-api rejects a second DELETE -- but they are waited on.
+terminating="$(list_ids terminating)"
+if [ -z "$ids" ] && [ -z "$terminating" ]; then
   echo "no non-terminated instance of type(s) ${DANTE_INSTANCE_TYPES} owned by ${DANTE_ORG_ID}; nothing to deprovision"
   remove_ghost_nodes
   exit 0
@@ -101,11 +108,15 @@ available_hosts() {
   microk8s kubectl -n cnpg-shared exec dsx-shared-pg-cluster-1 -c postgres -- psql -U postgres -d ll_shard_allocation -Atc "select count(*) from nodes where compute_pool='baremetal' and state='healthy' and reserved_cpu_cores=0 and missing_since is null" 2>/dev/null || echo 0
 }
 avail_before="$(available_hosts)"
-body="$(printf '%s\n' $ids | python3 -c 'import json,sys; print(json.dumps({"instance_ids": sys.stdin.read().split()}))')"
-echo "DELETE $compute_api/v1/instances: $body"
-resp="$(curl -s -m 30 -w '\n%{http_code}' -X DELETE -H 'Content-Type: application/json' --data-binary "$body" "$compute_api/v1/instances")"
-code="${resp##*$'\n'}"
-case "$code" in 2*) echo "delete accepted (HTTP $code)" ;; *) echo "POSTCONDITION FAILED: DELETE -> HTTP $code: ${resp%$'\n'*}" >&2; exit 1 ;; esac
+if [ -n "$ids" ]; then
+  body="$(printf '%s\n' $ids | python3 -c 'import json,sys; print(json.dumps({"instance_ids": sys.stdin.read().split()}))')"
+  echo "DELETE $compute_api/v1/instances: $body"
+  resp="$(curl -s -m 30 -w '\n%{http_code}' -X DELETE -H 'Content-Type: application/json' --data-binary "$body" "$compute_api/v1/instances")"
+  code="${resp##*$'\n'}"
+  case "$code" in 2*) echo "delete accepted (HTTP $code)" ;; *) echo "POSTCONDITION FAILED: DELETE -> HTTP $code: ${resp%$'\n'*}" >&2; exit 1 ;; esac
+fi
+[ -z "$terminating" ] || echo "also waiting on instance(s) already terminating: $(echo $terminating)"
+ids="$(echo $ids $terminating)"
 
 deadline=$(( $(date +%s) + DANTE_TIMEOUT_MINUTES * 60 ))
 last=""
@@ -143,5 +154,9 @@ while :; do
   if [ "$(date +%s)" -ge "$deadline" ]; then echo "POSTCONDITION FAILED: hosts not back to available after ${DANTE_TIMEOUT_MINUTES} minutes" >&2; exit 1; fi
   sleep 60
 done
+# The kubelet on a released host keeps re-registering the Node until NICo
+# wipes the host, which happens after TERMINATED; sweep once more now that
+# the hosts are back in the allocator (i.e. reimaged).
+remove_ghost_nodes
 echo "deprovisioned: $ids"
 `

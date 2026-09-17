@@ -102,9 +102,8 @@ type WorkerResult struct {
 // the controller's Joining phase waits for Ready).
 func ProvisionTenantWorker(client nico.Client, req WorkerRequest) ([]WorkerResult, error) {
 	req = req.withDefaults()
-	var results []WorkerResult
-	for _, instanceType := range req.InstanceTypes {
-		env := map[string]string{
+	envFor := func(instanceType string) map[string]string {
+		return map[string]string{
 			"DANTE_INSTANCE_TYPE":   instanceType,
 			"DANTE_HOST_OS_PROFILE": req.HostOSProfile,
 			"DANTE_ORG_ID":          req.OrgID,
@@ -118,27 +117,59 @@ func ProvisionTenantWorker(client nico.Client, req WorkerRequest) ([]WorkerResul
 			"DANTE_TIMEOUT_MINUTES": strconv.Itoa(req.TimeoutMinutes),
 			"DANTE_MAX_ALLOCATED":   strconv.Itoa(req.MaxAllocated),
 		}
-		fmt.Printf("provisioning tenant worker of instance type %s\n", instanceType)
-		if err := client.RunScript(provisionWorkerScript, env); err != nil {
-			return results, fmt.Errorf("vmaas.ProvisionTenantWorker: %s: %w", instanceType, err)
+	}
+	// Phase 1: submit every request (the hosts then install in parallel).
+	type submitted struct{ instanceType, instanceID, requestID string }
+	var pending []submitted
+	for _, instanceType := range req.InstanceTypes {
+		fmt.Printf("submitting tenant worker request for instance type %s\n", instanceType)
+		output, err := client.RunScriptCapture(submitWorkerScript, envFor(instanceType))
+		if output != "" {
+			fmt.Println(strings.TrimRight(output, "\n"))
+		}
+		if err != nil {
+			return nil, fmt.Errorf("vmaas.ProvisionTenantWorker: %s: %w", instanceType, err)
+		}
+		pending = append(pending, submitted{
+			instanceType: instanceType,
+			instanceID:   markerValue(output, "DANTE_SUBMITTED_INSTANCE"),
+			requestID:    markerValue(output, "DANTE_SUBMITTED_REQUEST"),
+		})
+	}
+	// Phase 2: follow each to RUNNING + node Ready.
+	var results []WorkerResult
+	for _, p := range pending {
+		env := envFor(p.instanceType)
+		env["DANTE_INSTANCE_ID"] = p.instanceID
+		env["DANTE_REQUEST_ID"] = p.requestID
+		fmt.Printf("waiting for the %s worker (instance %s, request %s)\n", p.instanceType, orNone(p.instanceID), orNone(p.requestID))
+		if err := client.RunScript(waitWorkerScript, env); err != nil {
+			return results, fmt.Errorf("vmaas.ProvisionTenantWorker: %s: %w", p.instanceType, err)
 		}
 		output, err := client.RunScriptCapture(workerStatusScript, env)
 		if err != nil {
-			return results, fmt.Errorf("vmaas.ProvisionTenantWorker: %s: report: %w", instanceType, err)
+			return results, fmt.Errorf("vmaas.ProvisionTenantWorker: %s: report: %w", p.instanceType, err)
 		}
 		result := WorkerResult{
-			InstanceType: instanceType,
+			InstanceType: p.instanceType,
 			InstanceID:   markerValue(output, "DANTE_WORKER_INSTANCE_ID"),
 			VPCID:        markerValue(output, "DANTE_WORKER_VPC_ID"),
 			NodeName:     markerValue(output, "DANTE_WORKER_NODE"),
 			RequestID:    markerValue(output, "DANTE_WORKER_REQUEST_ID"),
 		}
 		if result.InstanceID == "" || result.NodeName == "" {
-			return results, fmt.Errorf("vmaas.ProvisionTenantWorker: no RUNNING %s instance with a Ready node after the wait:\n%s", instanceType, output)
+			return results, fmt.Errorf("vmaas.ProvisionTenantWorker: no RUNNING %s instance with a Ready node after the wait:\n%s", p.instanceType, output)
 		}
 		results = append(results, result)
 	}
 	return results, nil
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "<none>"
+	}
+	return s
 }
 
 // workerCommon resolves the CSC service addresses and the tenant kubeconfig
@@ -168,9 +199,11 @@ for i in json.load(sys.stdin).get("instances") or []:
 }
 `
 
-// provisionWorkerScript ensures the VPC and SSH key, submits the request
-// (or adopts an existing instance) and follows it to RUNNING + node Ready.
-const provisionWorkerScript = workerCommon + `
+// submitWorkerScript ensures the tenant quota, the VPC and the SSH key,
+// then submits one request (or adopts an existing instance) and reports
+// the instance/request ids as markers. Requests for several instance
+// types are submitted back to back so the hosts install in parallel.
+const submitWorkerScript = workerCommon + `
 existing="$(instances_of_type | head -1)"
 if [ -n "$existing" ]; then
   set -- $existing
@@ -278,6 +311,15 @@ print(json.dumps(req))
   instance_id=""
 fi
 
+echo "DANTE_SUBMITTED_INSTANCE=${instance_id}"
+echo "DANTE_SUBMITTED_REQUEST=${request_id:-}"
+
+`
+
+// waitWorkerScript follows one submitted request to RUNNING + node Ready.
+const waitWorkerScript = workerCommon + `
+instance_id="${DANTE_INSTANCE_ID}"
+request_id="${DANTE_REQUEST_ID}"
 deadline=$(( $(date +%s) + DANTE_TIMEOUT_MINUTES * 60 ))
 last=""
 while :; do
@@ -322,6 +364,7 @@ for r in json.load(sys.stdin).get("requests") or []:
   fi
   sleep 30
 done
+
 `
 
 // workerStatusScript reports the RUNNING worker with a Ready node as

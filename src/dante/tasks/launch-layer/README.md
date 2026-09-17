@@ -41,6 +41,15 @@ Deploys the shared CloudNativePG Postgres prerequisites, the DH-tier
 | [`validate-launch-layer-csc`](./validate_launch_layer_csc) | Runs a post-deploy check suite for the launchlayer-csc release and fails the task if any check fails |
 | [`apply-launch-layer-settings`](./apply_launch_layer_settings) | PATCHes the embedded settings bootstrap payload (host OS, VM and cluster-node profiles) into the running settings service through `settings-internal` and verifies it read back. Run after `deploy-launch-layer-csc` whenever `values/settings.yaml`'s payload changes: the chart's bootstrap Job only fires on first install |
 
+Recommended order for the CSC tier: `enable-vault-agent-injector`,
+`deploy-cnpg-operator`, `deploy-cnpg-shared-cluster`, `apply-cnpg-resources`,
+`fix-nico-vpc-vni-pool`, `seed-csc-db-credentials`, `apply-csc-resources`,
+`deploy-launch-layer-csc`, `apply-launch-layer-settings`,
+`create-launchlayer-nats-streams`, `validate-launch-layer-csc`. On a fresh
+install the chart's bootstrap Job and `apply-launch-layer-settings` seed the
+same payload (the task is then a no-op verification); on an existing
+install only the task carries payload changes into the service.
+
 Out of scope for this port: scripts 24-26 and the hostinband/zero-DPU
 segment fix, which are tracked separately and are not required for
 `deploy-launch-layer` to succeed.
