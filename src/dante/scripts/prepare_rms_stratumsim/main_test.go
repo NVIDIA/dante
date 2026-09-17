@@ -133,9 +133,9 @@ func TestComposePreservesBothNICoLifecycles(t *testing.T) {
 			opts, env := inputs(t)
 			opts.SelfTarget = selfTarget
 			variant := "canonical"
-			machines := "13"
+			machines := "3"
 			if selfTarget {
-				variant, machines = "no-vm-lifecycle", "10"
+				variant, machines = "no-vm-lifecycle", "0"
 			}
 			base := filepath.Join(filepath.Dir(filepath.Dir(opts.Template)), variant, "dante-nico-microk8s.yaml")
 			if err := os.WriteFile(opts.BaseConfig, readFile(t, base), 0600); err != nil {
@@ -184,7 +184,7 @@ func TestComposePreservesBothNICoLifecycles(t *testing.T) {
 			if !bytes.Equal(before, after) {
 				t.Fatal("inline registry validation configuration changed")
 			}
-			if !strings.Contains(string(config), "# Deploy a persistent simulator fleet") || !strings.Contains(string(config), "  deploy-nico-rms-stratumsim:\n    - checkout-nico-source") {
+			if !strings.Contains(string(config), "# This combined template is intended only for an isolated demo deployment.") || !strings.Contains(string(config), "  deploy-nico-rms-stratumsim:\n    - checkout-nico-source") {
 				t.Fatal("comments or CI-readable indentation lost")
 			}
 			tasks, _ := lookup(root, "tasks")
@@ -207,7 +207,7 @@ func TestComposePreservesBothNICoLifecycles(t *testing.T) {
 			for _, name := range []string{"diagnose-nico", "validate-nico"} {
 				node, _ := lookup(root, "tasks", name, "namespaces")
 				raw, _ := yaml.Marshal(node)
-				for _, ns := range []string{"nico-mat", "rack-manager", "stratumsim"} {
+				for _, ns := range []string{"nico-system", "rack-manager", "stratumsim"} {
 					if !strings.Contains(string(raw), ns) {
 						t.Fatalf("missing %s diagnostics", ns)
 					}

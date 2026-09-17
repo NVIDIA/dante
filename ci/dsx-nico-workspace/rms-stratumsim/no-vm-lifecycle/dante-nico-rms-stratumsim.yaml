@@ -70,13 +70,6 @@ tasks:
     run_when: "healthy"
     confirm: true
     container_name: dante-nico-openapi-dsx-nico
-  destroy-nico-machine-a-tron:
-    run_when: "healthy"
-    confirm: true
-    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
-    namespace: nico-mat
-    delete_namespace: true
-    wait_timeout_seconds: 300
   checkout-nico-source:
     repository: https://github.com/NVIDIA/infra-controller.git
     revision: main
@@ -104,7 +97,7 @@ tasks:
     target: images-arm64
     builder_name: dante-nico-nico-host.invalid
     registry_insecure: true
-    include_machine_a_tron: true
+    include_machine_a_tron: false
     timeout_seconds: 28800
     max_retries: 3
     retry_duration: 60s
@@ -196,10 +189,6 @@ tasks:
       global.image.repository: nico-host.invalid:5000/nico
       global.image.tag: 0000000000000000000000000000000000000000
     timeout_seconds: 1800
-  nico-add-machine-a-tron-instance:
-    # Deploy a persistent simulator fleet after every NICo service is ready.
-    instances: 10
-    namespace: nico-mat
   populate-mock-aifactory-data:
     # This combined template is intended only for an isolated demo deployment.
     confirm: true
@@ -231,7 +220,6 @@ tasks:
       - vault
       - external-secrets
       - nico-system
-      - nico-mat
       - temporal
       - nico-rest
       - flow
@@ -247,7 +235,6 @@ tasks:
       - name: postgres
       - name: temporal
       - name: nico-system
-      - name: nico-mat
       - name: nico-rest
       - name: flow
       - name: rack-manager
@@ -257,7 +244,7 @@ tasks:
     retry_duration: 30s
     api_validation_mode: lifecycle
     environment_type: simulator
-    expected_machine_count: 10
+    expected_machine_count: 0
   destroy-nico-site-agent:
     run_when: "healthy"
     confirm: true
@@ -384,7 +371,6 @@ workflows:
       config:
         images:
           - nico/nico
-          - nico/machine-a-tron
           - nico/nico-rest-api
           - nico/nico-rest-workflow
           - nico/nico-rest-site-manager
@@ -408,14 +394,12 @@ workflows:
     - deploy-nico-openapi
     - deploy-nico-flow
     - deploy-nico-site-agent
-    - nico-add-machine-a-tron-instance
     - populate-mock-aifactory-data
     - diagnose-nico
     - validate-nico
     - analyze-nico-run
   destroy-nico-rms-stratumsim:
     - destroy-nico-openapi
-    - destroy-nico-machine-a-tron
     - destroy-nico-site-agent
     - destroy-nico-flow
     - destroy-nico-rest
@@ -437,7 +421,6 @@ workflows:
       config:
         images:
           - nico/nico
-          - nico/machine-a-tron
           - nico/nico-rest-api
           - nico/nico-rest-workflow
           - nico/nico-rest-site-manager
@@ -461,12 +444,10 @@ workflows:
     - deploy-nico-openapi
     - deploy-nico-flow
     - deploy-nico-site-agent
-    - nico-add-machine-a-tron-instance
     - populate-mock-aifactory-data
     - diagnose-nico
     - validate-nico
     - destroy-nico-openapi
-    - destroy-nico-machine-a-tron
     - destroy-nico-site-agent
     - destroy-nico-flow
     - destroy-nico-rest

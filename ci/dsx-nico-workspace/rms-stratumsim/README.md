@@ -40,8 +40,8 @@ committed snapshots before execution.
    explicitly configured to use RMS at
    `http://rms-api-server.rack-manager.svc.cluster.local:8801`.
 7. Run the existing NICo machine/demo setup and validation. The dedicated-host
-   variant includes the VM lifecycle; `self_target` omits VMs and keeps
-   Machine-a-Tron. Both include the existing mock demo data.
+   variant includes the VM lifecycle; `self_target` omits VMs and expects no
+   machines. Both include the existing mock demo data.
 
 The profile uses insecure RMS transport and memory persistence for a disposable
 lab. RMS and StratumSIM images must already be published for the target's CPU
@@ -135,7 +135,7 @@ This is an end-to-end **installation and teardown** workflow. It connects NICo
 to RMS and publishes simulator endpoints. It does not automatically enroll the
 StratumSIM dataset as NICo inventory or reproduce the example repositories'
 protocol adapters. NICo's baseline machine validation covers its existing
-VM/Machine-a-Tron setup; it is not a NICo → RMS → StratumSIM device-action test.
+VM setup; it is not a NICo → RMS → StratumSIM device-action test.
 See the [integration example](../../../docs/examples/dsx/rms-stratumsim/README.md)
 for device enrollment and protocol compatibility checks.
 
