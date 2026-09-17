@@ -24,6 +24,13 @@ expected_qemu=${NICO_LOCAL_EXPECT_QEMU:-}
 
 vm() { "$VM_BIN" --state-dir "$VM_STATE_DIR" "$@"; }
 
+# Every firmware image the manifest names must exist before anything is
+# removed (a nested-virt host points at the edk2 image install-vmaas-host-qemu
+# installs; stack up would otherwise fail after the hosts are gone).
+for firmware in $(sed -n 's/^[[:space:]]*firmware:[[:space:]]*//p' "$NICO_LOCAL_VM_MANIFEST" | sort -u); do
+  [ -r "$firmware" ] || { echo "PRECONDITION FAILED: firmware $firmware named by $NICO_LOCAL_VM_MANIFEST is missing (run install-vmaas-host-qemu for the nested-virt edk2 image)" >&2; exit 1; }
+done
+
 # find_process <argv0-executable-realpath> <argv1>: prints the PID of the
 # first process whose argv[0] resolves to the executable and whose argv[1]
 # matches, or nothing.
