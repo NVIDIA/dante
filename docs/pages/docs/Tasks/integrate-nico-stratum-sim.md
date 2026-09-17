@@ -133,11 +133,27 @@ foreign, or valid REST-linked instances are never released. Verified orphans are
 released once through Core's `ReleaseInstance` API, then native simulated Scout
 handling and Core/REST readiness must complete before a new allocation. Recovery
 is capped at 15 minutes per instance and by the enclosing phase deadline.
-Dataset hosts still undergoing Core's assigned host-platform configuration
-wait for that Redfish-controlled phase before Scout enrollment; Core does not
-serve a Scout boot image during that phase. This wait does not report a boot or
-cleanup as successful, and initial discovery and actual cleanup retain their
-native PXE validation.
+After an uncertain instance POST, DANTE polls the exact machine's REST/Core
+records every five seconds for up to two minutes even if both initially return
+empty. Transient observation failures are retried within that window; permanent
+errors and conflicting identities still fail. A matching REST record lets that
+worker continue the current logical-resource phase without restarting hardware
+inspection or enrollment. A subsequently discovered Core-only instance receives
+its own two-minute settling window before the guarded compensation above.
+No new allocation is attempted just because both APIs are temporarily empty.
+This is in-process reconciliation, not a durable phase checkpoint: an unresolved
+failure can still trigger a full task retry and fresh inventory verification.
+
+Dataset hosts in Core's assigned initialization, network/storage/extension
+configuration, or host-platform configuration phases wait for Core before Scout
+enrollment; these phases do not serve Scout boot instructions. If native PXE
+rejects a fetch, DANTE bypasses the bulk snapshot once and rechecks the exact
+machine ID and BMC identity. A known Core configuration, settled, or tenant-reboot
+state defers Scout handling to the next lifecycle pass; unknown states, changed
+identities, and actual Scout PXE failures still fail. Neither deferral claims a
+successful boot or cleanup. Initial discovery and release/reprovision Scout
+boots retain native PXE validation. The diagnostic tenant iPXE script remains
+non-booting (`echo` and `exit`); DANTE does not add a fictitious boot command.
 After the release-path discovery boot, the dataset Scout adapter sends the
 native `RebootCompleted` callback so Core can proceed to cleanup; it does not
 wait for Core's fallback reboot timer or directly advance its state.
