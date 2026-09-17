@@ -145,7 +145,7 @@ else
   jobs="${DANTE_QEMU_JOBS}"; [ "${jobs:-0}" -gt 0 ] 2>/dev/null || jobs="$(nproc)"
   echo "== configure (aarch64-softmmu, kvm) =="
   ./configure --prefix="$prefix" --target-list=aarch64-softmmu \
-    --enable-kvm --enable-slirp --enable-fdt --enable-linux-aio --enable-io-uring --enable-seccomp --enable-numa \
+    --enable-kvm --enable-slirp --enable-fdt --enable-linux-aio --enable-linux-io-uring --enable-seccomp --enable-numa \
     --disable-docs --disable-gtk --disable-sdl --disable-vnc --disable-werror > "$work/configure.log" 2>&1 || {
       echo "POSTCONDITION FAILED: configure failed:" >&2; tail -40 "$work/configure.log" >&2; exit 1; }
   echo "== make -j${jobs} =="
