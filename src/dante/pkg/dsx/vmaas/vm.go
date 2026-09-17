@@ -92,12 +92,19 @@ export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.c
 ` + kubectlFallback + `
 api="http://$(microk8s kubectl -n "${DANTE_DH_NAMESPACE}" get svc vm-images -o jsonpath='{.spec.clusterIP}' 2>/dev/null):8080"
 case "$api" in "http://:8080") echo "PRECONDITION FAILED: vm-images Service missing in ${DANTE_DH_NAMESPACE} (enable-vmaas-dh-services)" >&2; exit 1 ;; esac
-status_of() { curl -s -m 20 "$api/v1/vm-images/${DANTE_IMAGE_NAME}" | python3 -c 'import json,sys
-try:
-    d=json.load(sys.stdin)
-except Exception:
-    print("absent"); sys.exit(0)
-print(d.get("status") or ("absent" if d.get("status",0)==0 and "name" not in d else "unknown"), (d.get("last_error") or "").replace("\n"," ")[:200])'; }
+# status_of prints "<status> <last error>"; a 404 (vm-images answers a
+# problem+json with a numeric status) is reported as "absent".
+status_of() {
+  resp="$(curl -s -m 20 -w '\n%{http_code}' "$api/v1/vm-images/${DANTE_IMAGE_NAME}")"
+  code="${resp##*$'\n'}"
+  case "$code" in
+    404) echo absent; return 0 ;;
+    2*) printf '%s' "${resp%$'\n'*}" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+print(d.get("status") or "unknown", (d.get("last_error") or "").replace("\n"," ")[:200])' ;;
+    *) echo "unreachable HTTP ${code}" ;;
+  esac
+}
 set -- $(status_of); status="$1"; shift; last_error="$*"
 created=false
 case "$status" in
