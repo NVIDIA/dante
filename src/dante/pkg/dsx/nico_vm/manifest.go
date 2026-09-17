@@ -79,6 +79,41 @@ func renderDeferredStackManifest(machineCount, forceInject int, hostArchitecture
 	return append([]byte(header), rendered...), nil
 }
 
+// renderHostStackManifest lists only the selected managed hosts (image stubs,
+// no networks) so `vm stack down -f` scopes removal to those guests: the
+// stack's other machines are reported as orphans and left running, and the
+// registration survives. This is the only supported way to remove
+// stack-owned machines (`vm rm` refuses them).
+func renderHostStackManifest(numbers []int, forceInject int, hostArchitecture string) ([]byte, error) {
+	if hostArchitecture != "amd64" && hostArchitecture != "arm64" {
+		return nil, fmt.Errorf("NICo VM host architecture must be amd64 or arm64")
+	}
+	if len(numbers) == 0 {
+		return nil, fmt.Errorf("at least one managed host must be selected")
+	}
+	result := stackManifest{Name: "nico-local", Images: map[string]any{}, Networks: map[string]any{}, VMs: make(map[string]any, len(numbers))}
+	hostImage := "nico-local/node"
+	if hostArchitecture == "arm64" {
+		hostImage = "nico-local/node-arm64"
+	}
+	for _, number := range numbers {
+		if number < 1 {
+			return nil, fmt.Errorf("managed host numbers must be positive")
+		}
+		image := hostImage
+		if hostArchitecture == "arm64" && number > forceInject {
+			image = "nico-local/blank-host"
+		}
+		result.VMs[fmt.Sprintf("nico-local-host-%d", number)] = map[string]any{"image": image}
+	}
+	rendered, err := yaml.Marshal(result)
+	if err != nil {
+		return nil, fmt.Errorf("render NICo host VM manifest: %w", err)
+	}
+	header := "# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.\n# SPDX-License-Identifier: Apache-2.0\n\n"
+	return append([]byte(header), rendered...), nil
+}
+
 func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory, hostArchitecture string, nestedVirtualization, deferForced bool) ([]byte, error) {
 	if err := validateMachinePartition(machineCount, forceInject); err != nil {
 		return nil, err
