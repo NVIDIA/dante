@@ -469,6 +469,39 @@ test("dashboard loading preserves completed pages when a later page fails", asyn
   }]);
 });
 
+test("dashboard paginates component-rich racks in small pages without reducing other collection pages", async () => {
+  const racks = Array.from({ length: 82 }, (_, index) => ({ id: `rack-${index + 1}` }));
+  const rackPages = [];
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url) => {
+      if (url.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":null,"tenantId":null}');
+      const requestURL = new URL(url, "http://nico.test");
+      if (requestURL.pathname.endsWith("/site")) return new Response('[{"id":"site-a"}]');
+      if (requestURL.pathname.endsWith("/rack")) {
+        assert.equal(requestURL.searchParams.get("siteId"), "site-a");
+        assert.equal(requestURL.searchParams.get("includeComponents"), "true");
+        assert.equal(requestURL.searchParams.get("pageSize"), "5");
+        const page = Number(requestURL.searchParams.get("pageNumber"));
+        rackPages.push(page);
+        return new Response(JSON.stringify(racks.slice((page - 1) * 5, page * 5)), {
+          headers: { "X-Pagination": JSON.stringify({ pageNumber: page, pageSize: 5, total: racks.length }) }
+        });
+      }
+      if (requestURL.pathname.endsWith("/machine") || requestURL.pathname.endsWith("/task/run")) {
+        assert.equal(requestURL.searchParams.get("pageSize"), "100");
+      }
+      return new Response("[]");
+    }
+  });
+
+  const resources = await client.loadDashboardResources();
+
+  assert.deepEqual(rackPages, Array.from({ length: 17 }, (_, index) => index + 1));
+  assert.deepEqual(resources.racks, racks.map((rack) => ({ ...rack, siteId: "site-a" })));
+  assert.deepEqual(resources.loadWarnings, []);
+});
+
 test("site collection failures stay scoped while successful records retain queried-site provenance", async () => {
   const client = new NicoApiClient({
     organization: "test-org",

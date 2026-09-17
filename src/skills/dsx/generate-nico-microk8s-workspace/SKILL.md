@@ -6,7 +6,23 @@ description: Generate or refresh a DANTE NICo MicroK8s workspace with or without
 # Generate NICo MicroK8s Workspace
 
 Use this skill when asked to create, refresh, or normalize a DANTE workspace
-for NICo on a remote host with MicroK8s.
+for NICo on a host with MicroK8s, including when DANTE runs on that same host.
+
+## Running DANTE on Spark itself
+
+For colocated execution, read the checkout's
+`docs/examples/dsx/NICO_SPARK_LOCAL.md`. Generate the workspace on Spark with
+Spark-local workspace/private-key paths and its real hostname as `--target-host`.
+Prefer the existing bridge-network Docker commands; do not add a new workflow
+family or change VM/StratumSIM task selection. Preserve this option in generated
+READMEs. A Mac's working SSH key does not imply Spark has a usable private key.
+
+Native Linux host networking is an advanced launch variant, not a generator
+flag. Keep registry and service identities routable; never globally replace the
+target hostname with loopback. Persist any SSH/Visualizer changes in all selected
+workspace YAML files, remove Docker port publication only for host networking,
+and keep browser access loopback-only. Do not claim a live colocated deployment
+or a speedup from source inspection or a generator test.
 
 ## Source of truth
 

@@ -5,6 +5,7 @@ package stratumsim
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -33,8 +34,8 @@ func TestDatasetUIRequiresActualComponentLinks(t *testing.T) {
 	id := "managed-a"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, r.URL.Query().Get("siteId"), "site")
-		writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"name": "rack-a", "components": []any{map[string]any{
-			"name": "tray-a", "componentId": id, "type": "Compute", "serialNumber": "serial-a", "bmcs": []any{map[string]any{"macAddress": "02:00:00:00:00:0a", "ipAddress": "198.19.1.1"}},
+		writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "rack-id", "name": "rack-a", "components": []any{map[string]any{
+			"name": "tray-a", "id": id, "type": "Compute", "serialNumber": "serial-a", "bmcs": []any{map[string]any{"macAddress": "02:00:00:00:00:0a", "ipAddress": "198.19.1.1"}},
 		}}}})
 	}))
 	defer server.Close()
@@ -46,4 +47,68 @@ func TestDatasetUIRequiresActualComponentLinks(t *testing.T) {
 	assert.ErrorContains(t, s.VerifyStratumSIMDatasetUITopology(context.Background(), "site", model, links), "differs")
 	links[0].Provisional = true
 	assert.ErrorContains(t, s.VerifyStratumSIMDatasetUITopology(context.Background(), "site", model, links), "managed")
+}
+
+func TestDatasetUITopologyPaginationAndSchema(t *testing.T) {
+	for _, mode := range []string{"id", "componentId", "repeated", "envelope", "conflict", "missing-id", "missing-component"} {
+		t.Run(mode, func(t *testing.T) {
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				assert.Equal(t, r.URL.Query().Get("siteId"), "site")
+				assert.Equal(t, r.URL.Query().Get("includeComponents"), "true")
+				assert.Equal(t, r.URL.Query().Get("pageSize"), "5")
+				assert.Equal(t, r.URL.Query().Get("pageNumber"), fmt.Sprint(requests))
+				if mode == "envelope" {
+					_, _ = w.Write([]byte(`{"message":"Complete result exceeds size limit.","data":null}[]`))
+					return
+				}
+				if requests == 1 || mode == "repeated" {
+					items := []any{}
+					for i := 0; i < 5; i++ {
+						items = append(items, map[string]any{"id": fmt.Sprint(i), "name": fmt.Sprint(i)})
+					}
+					writeLifecycleJSON(t, w, http.StatusOK, items)
+					return
+				}
+				component := map[string]any{"name": "tray", "id": "host", "type": "Compute", "serialNumber": "serial", "bmcs": []any{map[string]any{"macAddress": "mac", "ipAddress": "ip"}}}
+				if mode == "componentId" {
+					delete(component, "id")
+					component["componentId"] = "host"
+				}
+				if mode == "conflict" {
+					component["componentId"] = "foreign"
+				}
+				if mode == "missing-id" {
+					delete(component, "id")
+				}
+				if mode == "missing-component" {
+					writeLifecycleJSON(t, w, http.StatusOK, []any{})
+					return
+				}
+				writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{"id": "last-rack", "name": "rack", "components": []any{component}}})
+			}))
+			defer server.Close()
+			s := newTestMachineFlowSession(t, testMachineFlowSession{client: newTestLifecycleHTTPClient(server.Client(), false), token: "test", req: nico.LifecycleRequest{BaseURL: server.URL, Organization: "test"}})
+			model := &dataset.Model{Devices: []dataset.Device{{Label: "tray", Rack: "rack", Role: "host", ExpectedSerial: "serial", BMCMAC: "mac", BMCAddress: "ip"}}}
+			err := s.VerifyStratumSIMDatasetUITopology(context.Background(), "site", model, []dataset.DeviceLink{{Label: "tray", DeviceID: "host"}})
+			switch mode {
+			case "id", "componentId":
+				assert.NilError(t, err)
+				assert.Equal(t, requests, 2)
+			case "repeated":
+				assert.ErrorContains(t, err, "repeated rack ID")
+			case "envelope":
+				assert.ErrorContains(t, err, "Complete result exceeds size limit.")
+			case "conflict":
+				assert.ErrorContains(t, err, "conflicting")
+			case "missing-id":
+				assert.ErrorContains(t, err, "no ID")
+			case "missing-component":
+				assert.Assert(t, IsDatasetUITopologyPending(err))
+				return
+			}
+			assert.Assert(t, !IsDatasetUITopologyPending(err))
+		})
+	}
 }

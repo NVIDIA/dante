@@ -22,6 +22,22 @@ runtime-image provenance and Dockerfiles, registry naming, both DANTE-owned
 sidecars, MicroK8s startup, and Redfish port routing. There is no separately
 built or pushed Redfish image: both sidecars reuse the NICo runtime image.
 
+## Run DANTE on Spark itself
+
+The operator machine can be Spark itself. Generate the workspace from a DANTE
+checkout on Spark, using Spark's real hostname for `--target-host` and a private
+key already available on Spark for `--ssh-key-path`. The generated bridge-network
+Docker commands work unchanged: SSH still connects to the host, while
+`127.0.0.1` inside the container is not the host. Keep the workspace, dataset,
+and read-only key mount paths local to Spark. Never copy a workstation private
+key into the workspace or image.
+
+In the checkout, follow `docs/examples/dsx/NICO_SPARK_LOCAL.md` for self-SSH
+prerequisites, complete commands, browser access from a laptop, and the optional
+native Linux host-network variant. The normal remote-workstation instructions
+below remain valid; when colocated, Spark is also the operator workstation.
+This does not change task selection or authorize a teardown of another lab.
+
 ## Native simulator compatibility
 
 Use the unmodified StratumSIM image. DANTE's StratumSIM-only Redfish adapter
