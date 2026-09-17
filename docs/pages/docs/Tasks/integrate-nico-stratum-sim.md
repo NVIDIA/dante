@@ -72,22 +72,38 @@ Identity paths are not restored from saved reports. A counter reset within the
 same task attempt is therefore not necessarily a failure retry.
 Each endpoint's error-clear call must succeed before its re-exploration call;
 independent endpoints can proceed concurrently within the existing batch.
-The existing dataset configuration overlay sets these NICo Site Explorer
-creation limits (per completed exploration cycle, not concurrent RPC counts):
+The dataset configuration overlay applies this aggressive, bounded NICo profile.
+Creation caps are per completed exploration cycle, not concurrent RPC counts:
 
 | Dataset lab setting | Value |
 | --- | --- |
-| `machines_created_per_run` | 200 |
-| `switches_created_per_run` | 90 |
-| `power_shelves_created_per_run` | 32 |
+| `site_explorer.run_interval` | `5s` |
+| `site_explorer.concurrent_explorations` | 200 |
+| `site_explorer.explorations_per_run` | 720 |
+| `site_explorer.machines_created_per_run` | 500 |
+| `site_explorer.switches_created_per_run` | 250 |
+| `site_explorer.power_shelves_created_per_run` | 128 |
+| `machine_state_controller.controller.max_concurrency` | 200 |
+| `machine_state_controller.controller.iteration_time` | `5s` |
+| `machine_state_controller.controller.processor_dispatch_interval` | `200ms` |
 
-These are automatic dataset-only defaults, not new task inputs. The overlay
-preserves the exploration interval and exploration concurrency. Separately,
-`prepare-nico-lab-config` sets machine-controller concurrency to **50** under
-the explicit StratumSIM host-lifecycle profile, without changing controller
-timing defaults or replica counts. VM workflows are unchanged. The limits are applied
-with the existing configuration rollout; changing local code does not tune an
-already running deployment. Throughput still depends on NICo and simulator load.
+These are automatic dataset-only defaults, not new task inputs or proven safe
+maximums for every installation. They are existing NICo TOML configuration knobs;
+no NICo or StratumSIM binary change is required. The overlay updates both the
+base and higher-priority site ConfigMaps, validates ownership and unrelated
+settings, and performs one NICo API rollout when either configuration changes.
+An unchanged retry does not restart NICo. A configuration conflict fails rather
+than overwriting concurrent Helm/operator changes. As with the existing dataset
+overlay, a later Helm deployment must be followed by integration to reapply it.
+
+The single-host StratumSIM lab keeps its existing **50** machine-controller
+workers and default timing. VM workflows, other controllers, replica counts,
+resource limits, and object-handling timeouts are unchanged. Changing local code
+does not tune an already running deployment. Higher limits do not parallelize
+NICo's serial host-creation loop or fix its predicted/stable-ID error. Throughput
+still depends on NICo, database and simulator load; these values do not guarantee
+five-minute onboarding. Monitor API latency, database waits and CPU throttling
+when benchmarking the profile.
 
 Registration verifies each batch by readback; a retry reuses matching records
 and rejects conflicting identities rather than overwriting them.
@@ -272,6 +288,15 @@ identities. Reusing a dataset allocation requires its reserved count to match th
 selected machines; adding rack labels alone does not resize an existing network
 or allocation. Tenant-owned raw iPXE OS definitions are site-independent and
 remain visible in the tenant Configuration view without invented site links.
+
+Final dataset rack verification reads five component-rich racks per page to
+stay below Flow response-size limits, follows every page, and rejects repeated
+rack IDs. Component identity uses the REST `id` field (legacy `componentId` is
+accepted only when absent or consistent). HTTP-200 error envelopes and malformed
+responses fail verification immediately. Pending inventory and transient read
+errors are logged on every retry, with a separate five-minute verification
+deadline rather than the dataset-size-scaled onboarding timeout. This validates
+inventory identity and BMC links, not component operational health.
 
 Each phase has its own bounded timeout. Resume reloads the deployment's recorded
 workspace file and rejects a changed SHA. Unselected equipment is not enrolled;
