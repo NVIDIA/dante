@@ -15,7 +15,7 @@ web-run:
 [group('web')]
 [working-directory: './src/web-client/web']
 web-build:
-  npm install
+  npm ci
   npm run build
 
 # Build the web-client docker container.
