@@ -19,6 +19,7 @@ set -eu
 phase_dir=${NICO_VM_PHASE_DIR:-$VM_STATE_DIR/dante-phases}
 expected_machine_type=${NICO_LOCAL_EXPECT_MACHINE_TYPE:-}
 expected_qemu=${NICO_LOCAL_EXPECT_QEMU:-}
+expected_cpu=${NICO_LOCAL_EXPECT_CPU:-}
 [ -s "$NICO_LOCAL_VM_MANIFEST" ] || { echo "PRECONDITION FAILED: generated NICo VM manifest is missing: $NICO_LOCAL_VM_MANIFEST" >&2; exit 1; }
 [ -s "$NICO_LOCAL_HOSTS_MANIFEST" ] || { echo "PRECONDITION FAILED: generated NICo host manifest is missing: $NICO_LOCAL_HOSTS_MANIFEST" >&2; exit 1; }
 
@@ -134,7 +135,11 @@ for number in $NICO_LOCAL_HOST_NUMBERS; do
   if [ -n "$expected_qemu" ] && [ "$qemu_exe" != "$expected_qemu_real" ]; then
     echo "POSTCONDITION FAILED: $machine runs on $qemu_exe, expected $expected_qemu_real" >&2; exit 1
   fi
-  echo "$machine: pid $qemu_pid, -machine $qemu_machine, executable $qemu_exe"
+  qemu_cpu=$(tr '\0' '\n' <"/proc/$qemu_pid/cmdline" | awk 'prev == "-cpu" { print; exit } { prev = $0 }')
+  if [ -n "$expected_cpu" ] && [ "$qemu_cpu" != "$expected_cpu" ]; then
+    echo "POSTCONDITION FAILED: $machine runs -cpu $qemu_cpu, expected $expected_cpu" >&2; exit 1
+  fi
+  echo "$machine: pid $qemu_pid, -machine $qemu_machine, -cpu ${qemu_cpu:-?}, executable $qemu_exe"
   echo "DANTE_HOST_QEMU_$number=$qemu_exe"
   echo "DANTE_HOST_MACHINE_$number=$qemu_machine"
 done

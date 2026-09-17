@@ -352,6 +352,10 @@ func TestRenderStackManifestNestedVirtualizationOnlyTouchesARM64Hosts(t *testing
 				t.Errorf("%s %s machine_type = %v, want virt,virtualization=on", phase.name, name, machineType)
 			case isHost && vm["firmware"] != "/opt/qemu-efi-aarch64/QEMU_EFI.fd":
 				t.Errorf("%s %s firmware = %v, want the nested-virt edk2 image", phase.name, name, vm["firmware"])
+			case isHost && vm["cpu_model"] != "host,sve=off":
+				t.Errorf("%s %s cpu_model = %v, want host,sve=off (nested KVM lacks ZCR_EL2 emulation)", phase.name, name, vm["cpu_model"])
+			case !isHost && vm["cpu_model"] == "host,sve=off":
+				t.Errorf("%s %s must keep its own CPU model", phase.name, name)
 			case !isHost && vm["firmware"] == "/opt/qemu-efi-aarch64/QEMU_EFI.fd":
 				t.Errorf("%s %s must keep the distro firmware", phase.name, name)
 			case !isHost && present:
