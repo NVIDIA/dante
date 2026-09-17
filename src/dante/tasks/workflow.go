@@ -156,6 +156,7 @@ import (
 	validate_system "github.com/nvidia/dante/src/dante/tasks/validate_system/types"
 	apply_vmaas_tenant_resources "github.com/nvidia/dante/src/dante/tasks/vmaas/apply_vmaas_tenant_resources/types"
 	create_vmaas_tenant_control_plane "github.com/nvidia/dante/src/dante/tasks/vmaas/create_vmaas_tenant_control_plane/types"
+	create_vmaas_vm_image "github.com/nvidia/dante/src/dante/tasks/vmaas/create_vmaas_vm_image/types"
 	deploy_kamaji "github.com/nvidia/dante/src/dante/tasks/vmaas/deploy_kamaji/types"
 	deploy_vmaas_jump_server "github.com/nvidia/dante/src/dante/tasks/vmaas/deploy_vmaas_jump_server/types"
 	deprovision_vmaas_tenant_workers "github.com/nvidia/dante/src/dante/tasks/vmaas/deprovision_vmaas_tenant_workers/types"
@@ -165,6 +166,7 @@ import (
 	install_vmaas_tenant_virtualization "github.com/nvidia/dante/src/dante/tasks/vmaas/install_vmaas_tenant_virtualization/types"
 	mirror_vmaas_tenant_kubeconfig "github.com/nvidia/dante/src/dante/tasks/vmaas/mirror_vmaas_tenant_kubeconfig/types"
 	provision_vmaas_tenant_worker "github.com/nvidia/dante/src/dante/tasks/vmaas/provision_vmaas_tenant_worker/types"
+	provision_vmaas_vm "github.com/nvidia/dante/src/dante/tasks/vmaas/provision_vmaas_vm/types"
 	validate_vmaas_bootstrap "github.com/nvidia/dante/src/dante/tasks/vmaas/validate_vmaas_bootstrap/types"
 	validate_vmaas_tenant "github.com/nvidia/dante/src/dante/tasks/vmaas/validate_vmaas_tenant/types"
 )
@@ -320,6 +322,7 @@ type TasksConfig struct {
 	ValidateSystem                   validate_system.Config                     `yaml:"validate-system"`
 	ApplyVmaasTenantResources        apply_vmaas_tenant_resources.Config        `yaml:"apply-vmaas-tenant-resources"`
 	CreateVmaasTenantControlPlane    create_vmaas_tenant_control_plane.Config   `yaml:"create-vmaas-tenant-control-plane"`
+	CreateVmaasVmImage               create_vmaas_vm_image.Config               `yaml:"create-vmaas-vm-image"`
 	DeployKamaji                     deploy_kamaji.Config                       `yaml:"deploy-kamaji"`
 	DeployVmaasJumpServer            deploy_vmaas_jump_server.Config            `yaml:"deploy-vmaas-jump-server"`
 	DeprovisionVmaasTenantWorkers    deprovision_vmaas_tenant_workers.Config    `yaml:"deprovision-vmaas-tenant-workers"`
@@ -329,6 +332,7 @@ type TasksConfig struct {
 	InstallVmaasTenantVirtualization install_vmaas_tenant_virtualization.Config `yaml:"install-vmaas-tenant-virtualization"`
 	MirrorVmaasTenantKubeconfig      mirror_vmaas_tenant_kubeconfig.Config      `yaml:"mirror-vmaas-tenant-kubeconfig"`
 	ProvisionVmaasTenantWorker       provision_vmaas_tenant_worker.Config       `yaml:"provision-vmaas-tenant-worker"`
+	ProvisionVmaasVm                 provision_vmaas_vm.Config                  `yaml:"provision-vmaas-vm"`
 	ValidateVmaasBootstrap           validate_vmaas_bootstrap.Config            `yaml:"validate-vmaas-bootstrap"`
 	ValidateVmaasTenant              validate_vmaas_tenant.Config               `yaml:"validate-vmaas-tenant"`
 }
@@ -484,6 +488,7 @@ type WorkflowResults struct {
 	ValidateSystem                   *validate_system.Result                     `yaml:"validate-system"`
 	ApplyVmaasTenantResources        *apply_vmaas_tenant_resources.Result        `yaml:"apply-vmaas-tenant-resources"`
 	CreateVmaasTenantControlPlane    *create_vmaas_tenant_control_plane.Result   `yaml:"create-vmaas-tenant-control-plane"`
+	CreateVmaasVmImage               *create_vmaas_vm_image.Result               `yaml:"create-vmaas-vm-image"`
 	DeployKamaji                     *deploy_kamaji.Result                       `yaml:"deploy-kamaji"`
 	DeployVmaasJumpServer            *deploy_vmaas_jump_server.Result            `yaml:"deploy-vmaas-jump-server"`
 	DeprovisionVmaasTenantWorkers    *deprovision_vmaas_tenant_workers.Result    `yaml:"deprovision-vmaas-tenant-workers"`
@@ -493,6 +498,7 @@ type WorkflowResults struct {
 	InstallVmaasTenantVirtualization *install_vmaas_tenant_virtualization.Result `yaml:"install-vmaas-tenant-virtualization"`
 	MirrorVmaasTenantKubeconfig      *mirror_vmaas_tenant_kubeconfig.Result      `yaml:"mirror-vmaas-tenant-kubeconfig"`
 	ProvisionVmaasTenantWorker       *provision_vmaas_tenant_worker.Result       `yaml:"provision-vmaas-tenant-worker"`
+	ProvisionVmaasVm                 *provision_vmaas_vm.Result                  `yaml:"provision-vmaas-vm"`
 	ValidateVmaasBootstrap           *validate_vmaas_bootstrap.Result            `yaml:"validate-vmaas-bootstrap"`
 	ValidateVmaasTenant              *validate_vmaas_tenant.Result               `yaml:"validate-vmaas-tenant"`
 }
