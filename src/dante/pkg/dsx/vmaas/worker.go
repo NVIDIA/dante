@@ -13,8 +13,13 @@ import (
 
 // WorkerRequest controls ProvisionTenantWorker.
 type WorkerRequest struct {
-	// InstanceType is the LaunchLayer instance type with
-	// `compute-form: baremetal-node` (default spark-arm-node).
+	// InstanceTypes are the LaunchLayer instance types with
+	// `compute-form: baremetal-node` to provision one worker of each, in
+	// order (default spark-arm-node then spark-arm-gpu-node: the KubeVirt
+	// control components pin to the nodeType=cpu worker, VM capacity comes
+	// from the nodeType=gpu one).
+	InstanceTypes []string
+	// InstanceType, when set, provisions that single type instead.
 	InstanceType string
 	// HostOSProfile optionally overrides the instance type's host OS profile
 	// in the request (compute-api host_os_profile).
@@ -51,7 +56,12 @@ func (r WorkerRequest) withDefaults() WorkerRequest {
 			*v = d
 		}
 	}
-	def(&r.InstanceType, DefaultWorkerInstanceType)
+	if strings.TrimSpace(r.InstanceType) != "" {
+		r.InstanceTypes = []string{r.InstanceType}
+	}
+	if len(r.InstanceTypes) == 0 {
+		r.InstanceTypes = []string{DefaultWorkerInstanceType, DefaultGPUWorkerInstanceType}
+	}
 	def(&r.OrgID, "ncx")
 	def(&r.UserID, "dante")
 	def(&r.Username, "dante")
@@ -67,12 +77,13 @@ func (r WorkerRequest) withDefaults() WorkerRequest {
 	return r
 }
 
-// WorkerResult reports the worker that joined.
+// WorkerResult reports one worker that joined.
 type WorkerResult struct {
-	InstanceID string
-	VPCID      string
-	NodeName   string
-	RequestID  string
+	InstanceType string
+	InstanceID   string
+	VPCID        string
+	NodeName     string
+	RequestID    string
 }
 
 // ProvisionTenantWorker requests one cluster-node instance through
@@ -89,39 +100,45 @@ type WorkerResult struct {
 // by the org is adopted instead of requesting another. Requires
 // install-vmaas-tenant-sdn (the node cannot turn Ready without a CNI and
 // the controller's Joining phase waits for Ready).
-func ProvisionTenantWorker(client nico.Client, req WorkerRequest) (WorkerResult, error) {
+func ProvisionTenantWorker(client nico.Client, req WorkerRequest) ([]WorkerResult, error) {
 	req = req.withDefaults()
-	env := map[string]string{
-		"DANTE_INSTANCE_TYPE":   req.InstanceType,
-		"DANTE_HOST_OS_PROFILE": req.HostOSProfile,
-		"DANTE_ORG_ID":          req.OrgID,
-		"DANTE_USER_ID":         req.UserID,
-		"DANTE_USERNAME":        req.Username,
-		"DANTE_VPC_ID":          req.VPCID,
-		"DANTE_VPC_NAME":        req.VPCName,
-		"DANTE_SSH_PUBLIC_KEY":  req.SSHPublicKeyPath,
-		"DANTE_CSC_NAMESPACE":   req.CSCNamespace,
-		"DANTE_DH_NAMESPACE":    req.DHNamespace,
-		"DANTE_TIMEOUT_MINUTES": strconv.Itoa(req.TimeoutMinutes),
-		"DANTE_MAX_ALLOCATED":   strconv.Itoa(req.MaxAllocated),
+	var results []WorkerResult
+	for _, instanceType := range req.InstanceTypes {
+		env := map[string]string{
+			"DANTE_INSTANCE_TYPE":   instanceType,
+			"DANTE_HOST_OS_PROFILE": req.HostOSProfile,
+			"DANTE_ORG_ID":          req.OrgID,
+			"DANTE_USER_ID":         req.UserID,
+			"DANTE_USERNAME":        req.Username,
+			"DANTE_VPC_ID":          req.VPCID,
+			"DANTE_VPC_NAME":        req.VPCName,
+			"DANTE_SSH_PUBLIC_KEY":  req.SSHPublicKeyPath,
+			"DANTE_CSC_NAMESPACE":   req.CSCNamespace,
+			"DANTE_DH_NAMESPACE":    req.DHNamespace,
+			"DANTE_TIMEOUT_MINUTES": strconv.Itoa(req.TimeoutMinutes),
+			"DANTE_MAX_ALLOCATED":   strconv.Itoa(req.MaxAllocated),
+		}
+		fmt.Printf("provisioning tenant worker of instance type %s\n", instanceType)
+		if err := client.RunScript(provisionWorkerScript, env); err != nil {
+			return results, fmt.Errorf("vmaas.ProvisionTenantWorker: %s: %w", instanceType, err)
+		}
+		output, err := client.RunScriptCapture(workerStatusScript, env)
+		if err != nil {
+			return results, fmt.Errorf("vmaas.ProvisionTenantWorker: %s: report: %w", instanceType, err)
+		}
+		result := WorkerResult{
+			InstanceType: instanceType,
+			InstanceID:   markerValue(output, "DANTE_WORKER_INSTANCE_ID"),
+			VPCID:        markerValue(output, "DANTE_WORKER_VPC_ID"),
+			NodeName:     markerValue(output, "DANTE_WORKER_NODE"),
+			RequestID:    markerValue(output, "DANTE_WORKER_REQUEST_ID"),
+		}
+		if result.InstanceID == "" || result.NodeName == "" {
+			return results, fmt.Errorf("vmaas.ProvisionTenantWorker: no RUNNING %s instance with a Ready node after the wait:\n%s", instanceType, output)
+		}
+		results = append(results, result)
 	}
-	if err := client.RunScript(provisionWorkerScript, env); err != nil {
-		return WorkerResult{}, fmt.Errorf("vmaas.ProvisionTenantWorker: %w", err)
-	}
-	output, err := client.RunScriptCapture(workerStatusScript, env)
-	if err != nil {
-		return WorkerResult{}, fmt.Errorf("vmaas.ProvisionTenantWorker: report: %w", err)
-	}
-	result := WorkerResult{
-		InstanceID: markerValue(output, "DANTE_WORKER_INSTANCE_ID"),
-		VPCID:      markerValue(output, "DANTE_WORKER_VPC_ID"),
-		NodeName:   markerValue(output, "DANTE_WORKER_NODE"),
-		RequestID:  markerValue(output, "DANTE_WORKER_REQUEST_ID"),
-	}
-	if result.InstanceID == "" || result.NodeName == "" {
-		return result, fmt.Errorf("vmaas.ProvisionTenantWorker: no RUNNING %s instance with a Ready node after the wait:\n%s", req.InstanceType, output)
-	}
-	return result, nil
+	return results, nil
 }
 
 // workerCommon resolves the CSC service addresses and the tenant kubeconfig
@@ -228,6 +245,19 @@ print(json.dumps({"vpc_name": sys.argv[1], "vpc_type": "BARE_METAL", "descriptio
     fi
   fi
   [ -f "$key_path" ] || { echo "PRECONDITION FAILED: SSH public key $key_path not found" >&2; exit 1; }
+
+  # shard-allocation rejects a request outright when no host is free at that
+  # moment ("reject capacity", request FAILED within seconds, seen live) --
+  # it does not queue. A host released by a delete is back in the allocator
+  # only after NICo's cleanup and rediscovery, so wait for a free one first.
+  deadline=$(( $(date +%s) + DANTE_TIMEOUT_MINUTES * 60 ))
+  while :; do
+    avail="$(microk8s kubectl -n cnpg-shared exec dsx-shared-pg-cluster-1 -c postgres -- psql -U postgres -d ll_shard_allocation -Atc "select count(*) from nodes where compute_pool='baremetal' and state='healthy' and reserved_cpu_cores=0 and missing_since is null" 2>/dev/null || echo 0)"
+    [ "${avail:-0}" -ge 1 ] && { echo "allocator has ${avail} free bare-metal host(s)"; break; }
+    if [ "$(date +%s)" -ge "$deadline" ]; then echo "PRECONDITION FAILED: no free bare-metal host in the allocator after ${DANTE_TIMEOUT_MINUTES} minutes" >&2; exit 1; fi
+    echo "$(date -u +%H:%M:%S) no free bare-metal host in the allocator yet (released hosts come back after NICo rediscovery); waiting"
+    sleep 60
+  done
 
   body="$(python3 -c '
 import json, sys

@@ -1,0 +1,139 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Carried verbatim from dsx-sbom 4de257f components/launchlayer-vmaas-compute/
+# components/gpu-operator/values.yaml, except: nothing (chart values passed as-is).
+mig:
+  strategy: mixed
+dcgm:
+  enabled: true
+
+dcgmExporter:
+  serviceMonitor:
+    enabled: true
+    interval: 60s
+  config:
+    name: "dcgm-exporter"
+    create: true
+
+# Affinity/tolerations assume the vmaas node scheme (nodeType cpu/gpu labels,
+# dedicated + nvidia.com/gpu taints). Confirm the DSX tenant nodes carry these
+# or adjust before enabling.
+node-feature-discovery:
+  gc:
+    resources:
+      limits:
+        memory: 2Gi
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: nodeType
+                  operator: In
+                  values:
+                    - cpu
+  master:
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: nodeType
+                  operator: In
+                  values:
+                    - cpu
+  worker:
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: nodeType
+                  operator: In
+                  values:
+                    - gpu
+    tolerations:
+      - key: dedicated
+        operator: Exists
+      - key: nvidia.com/gpu
+        operator: Exists
+
+operator:
+  upgradeCRD: true
+  resources:
+    limits:
+      cpu: "1"
+      memory: 1Gi
+    requests:
+      cpu: 500m
+      memory: 1Gi
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: nodeType
+                operator: In
+                values:
+                  - cpu
+
+# Disabled: in vm-passthrough the GPU is bound to vfio-pci and the guest VM owns
+# the driver, so the host needs none. A host driver would block vfio binding.
+driver:
+  enabled: false
+
+sandboxWorkloads:
+  enabled: true
+kataManager:
+  enabled: true
+  config:
+    runtimeClasses: null
+sandboxDevicePlugin:
+  enabled: true
+  env: [{"name": "P_GPU_ALIAS", "value": "pgpu"}]
+
+devicePlugin:
+  env:
+    - name: DP_DISABLE_HEALTHCHECKS
+      value: "109"
+    - name: DEVICE_LIST_STRATEGY
+      value: volume-mounts
+
+gdrcopy:
+  enabled: true
+
+# gfd is disabled: the kata/sandbox profile requires it off to avoid a duplicate
+# gpu-feature-discovery deployment.
+gfd:
+  enabled: false
+
+daemonsets:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: nodeType
+                operator: In
+                values:
+                  - gpu
+  tolerations:
+    - key: dedicated
+      operator: Exists
+    - key: nvidia.com/gpu
+      operator: Exists
+
+toolkit:
+  enabled: true
+  env:
+    - name: ACCEPT_NVIDIA_VISIBLE_DEVICES_ENVVAR_WHEN_UNPRIVILEGED
+      value: "false"
+    - name: ACCEPT_NVIDIA_VISIBLE_DEVICES_AS_VOLUME_MOUNTS
+      value: "true"
+cdi:
+  enabled: false
+  default: false
+
+hostPaths:
+  driverInstallDir: /run/nvidia/driver
