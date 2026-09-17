@@ -291,6 +291,7 @@ function mountApplication(data, hash = "#overview", runtime = { dataMode: "live"
   const backdrop = element();
   const drawer = element();
   const drawerClose = element();
+  const modal = element();
   const body = element();
   const documentElement = element();
 
@@ -309,7 +310,8 @@ function mountApplication(data, hash = "#overview", runtime = { dataMode: "live"
         "theme-toggle": themeToggle,
         "drawer-backdrop": backdrop,
         "machine-drawer": drawer,
-        "drawer-close-v2": drawerClose
+        "drawer-close-v2": drawerClose,
+        "nico-modal-root": modal
       }[id] || null;
     },
     querySelector(selector) {
@@ -327,8 +329,10 @@ function mountApplication(data, hash = "#overview", runtime = { dataMode: "live"
     sidebar,
     main,
     drawer,
+    modal,
     controller,
     restore() {
+      controller.stopRefresh();
       global.window = previousWindow;
       global.document = previousDocument;
     }
@@ -351,6 +355,31 @@ function navigationBadge(sidebar, label) {
   const valueStart = markerIndex + marker.length;
   return sidebar.slice(valueStart, sidebar.indexOf("</span>", valueStart));
 }
+
+test("background refresh preserves a canonical detail request preparing an edit dialog", async () => {
+  const data = capacityWorkflowData();
+  let resolveDetail;
+  const mounted = mountApplication(data, "#tenants", {
+    dataMode: "live",
+    roles: ["PROVIDER_ADMIN"],
+    nicoClient: {
+      getInstanceType: () => new Promise((resolve) => { resolveDetail = resolve; })
+    },
+    reloadNICoResources: async () => capacityWorkflowData()
+  });
+  try {
+    const preparing = mounted.controller.openWorkflowDialog("edit-instance-type", "type-a");
+    await Promise.resolve();
+    assert.equal(typeof resolveDetail, "function");
+    await mounted.controller.refreshResources({ background: true });
+    resolveDetail({ ...data.instanceTypes[0], name: "Canonical instance type" });
+    await preparing;
+    assert.match(mounted.modal.innerHTML, /Edit instance type/);
+    assert.match(mounted.modal.innerHTML, /Canonical instance type/);
+  } finally {
+    mounted.restore();
+  }
+});
 
 test("successful empty collections display an exact zero", () => {
   assert.deepEqual(collectionDisplayState([], "instances", 0, "site-a"), {

@@ -462,3 +462,21 @@ shelves; observed rack/tray inventory and validation; hardware power,
 firmware and bring-up operations; and tasks, firmware runs and operation rules.
 See [Hardware inventory and lifecycle](HARDWARE.md) for API paths, all editable
 parameters, authorization rules, examples, batch semantics and verification.
+
+## Automatic refresh
+
+Live pages refresh NICo inventory and Kubernetes workloads every 15 seconds
+after the previous refresh completes. Hardware inventory and open resource
+details (including status history and associations) refresh with the page.
+External creates, updates, and deletes appear without reloading the browser.
+Filters, input focus, and unfinished workflow forms are preserved; polling
+waits while a mutation is being submitted and retries after read failures.
+Mock mode remains a static fixture.
+
+| Runtime configuration | Default | Description |
+| --- | --- | --- |
+| `refreshIntervalMs` | `15000` | Positive interval in milliseconds between completed live refreshes. Invalid values use the default. |
+
+For standalone deployments, set `refreshIntervalMs: 30000` in
+`window.NICO_UI_CONFIG` to refresh every 30 seconds. DANTE's embedded UI uses
+the 15-second default.

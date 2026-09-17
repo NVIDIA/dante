@@ -36,6 +36,7 @@
     let receipt = null;
     let detailSequence = 0;
     let detailEpoch = 0;
+    let backgroundRefresh = null;
     const forbidden = new Set();
     const ctx = () => {
       const c = getContext();
@@ -49,6 +50,7 @@
     const itemId = (item) => String(item.id || "");
     function unmount() {
       generation += 1;
+      backgroundRefresh = null;
       clearTimeout(receiptTimer);
       clearTimeout(detailTimer);
       restoreBackground();
@@ -59,6 +61,7 @@
       detailEpoch += 1;
     }
     function mount(element) {
+      if (host === element && host?.isConnected && scope === key()) return;
       unmount();
       host = element;
       if (scope !== key()) {
@@ -68,10 +71,16 @@
         message = "";
         selected.clear();
       }
-      load();
+      return load();
+    }
+    const inventoryQuery = () => ({ siteId: ctx().site.id, ...(resource === "racks" ? { includeComponents: true } : {}), ...(resource === "tasks" ? { includeReport: true } : {}) });
+    function validateInventory(result, siteId) {
+      if (result.some((r) => !M.object(r) || typeof r.id !== "string" || !r.id || (isExpected() ? r.siteId !== siteId : r.siteId && r.siteId !== siteId))) throw new Error("Inventory contains an invalid identity or a record outside the requested site");
+      return result.map(M.scrub);
     }
     async function load() {
       const g = ++generation;
+      backgroundRefresh = null;
       detailEpoch += 1;
       clearTimeout(receiptTimer);
       clearTimeout(detailTimer);
@@ -84,12 +93,11 @@
       form = null;
       paint();
       if (!canRead()) return;
-      const query = { siteId: ctx().site.id, ...(resource === "racks" ? { includeComponents: true } : {}), ...(resource === "tasks" ? { includeReport: true } : {}) };
+      const query = inventoryQuery();
       try {
         const result = await client.listAll(resource, query);
         if (!active(g)) return;
-        if (result.some((r) => !M.object(r) || typeof r.id !== "string" || !r.id || (isExpected() ? r.siteId !== query.siteId : r.siteId && r.siteId !== query.siteId))) throw new Error("Inventory contains an invalid identity or a record outside the requested site");
-        records = result.map(M.scrub);
+        records = validateInventory(result, query.siteId);
         complete = true;
       } catch (e) {
         if (!active(g)) return;
@@ -98,6 +106,70 @@
         if (e.status === 403) forbidden.add(resource);
       }
       if (active(g)) { loading = false; paint(); if (!busy && receipt?.ids.length) pollReceipt(); }
+    }
+    function refresh({ background = false } = {}) {
+      if (!background) return load();
+      if (backgroundRefresh) return backgroundRefresh;
+      if (!host?.isConnected || scope !== key() || !canRead() || loading || busy) return Promise.resolve();
+      const g = generation;
+      const expectedResource = resource;
+      const query = inventoryQuery();
+      const current = () => active(g) && resource === expectedResource && !busy;
+      const pending = (async () => {
+        await Promise.all([
+          (async () => {
+            try {
+              const result = await client.listAll(expectedResource, query);
+              if (!current()) return;
+              records = validateInventory(result, query.siteId);
+              complete = true;
+              error = "";
+              selected = new Set([...selected].filter((id) => records.some((item) => item.id === id)));
+            } catch (e) {
+              if (!current()) return;
+              // Keep the last observed rows visible when the next observation fails.
+              complete = false;
+              error = `Background refresh failed: ${errorText(e)}. Displaying the last observed inventory.`;
+              if (e.status === 403) forbidden.add(expectedResource);
+            }
+          })(),
+          refreshDetail(g, expectedResource)
+        ]);
+        if (current()) paint();
+      })();
+      backgroundRefresh = pending;
+      return pending.finally(() => { if (backgroundRefresh === pending) backgroundRefresh = null; });
+    }
+    async function refreshDetail(g, expectedResource) {
+      if (!detail || detail.loading) return;
+      const currentDetail = detail;
+      const epoch = detailEpoch;
+      const id = detail.id || detail.item?.id;
+      const current = () => active(g) && resource === expectedResource && epoch === detailEpoch && detail === currentDetail && !busy;
+      if (id && !detail.resultsOnly) {
+        try {
+          const item = await fetchDetail(id);
+          if (!current() || !item) return;
+          detail.item = item;
+          detail.error = "";
+          detail.refreshError = "";
+          syncReceipt(item);
+        } catch (e) {
+          if (!current()) return;
+          if (e.status === 403 || e.status === 404) {
+            detail.item = null;
+            detail.error = e.status === 404 ? "This resource is no longer available." : errorText(e);
+            if (e.status === 403) forbidden.add(expectedResource);
+          } else detail.refreshError = `Detail refresh failed: ${errorText(e)}`;
+          return;
+        }
+      }
+      if (current() && detail.relatedRequest && !detail.relatedLoading) {
+        try {
+          const related = await fetchRelated(detail.relatedRequest);
+          if (current()) Object.assign(detail, related);
+        } catch (e) { if (current()) detail.relatedError = `Related resource refresh failed: ${errorText(e)}`; }
+      }
     }
     function readFields(element, fields, original = {}, update = false) {
       const input = {};
@@ -155,7 +227,7 @@
       const progress = counts ? `<p aria-label="Run progress">${esc(counts.selectedTargets ?? "—")} selected targets · ${["completed", "failed", "terminated", "skipped"].map((k) => `${esc(counts.outcomeCounts?.[k] ?? "—")} ${k}`).join(" · ")}</p>` : "";
       const components = item.components || [];
       const componentRows = components.map((v) => `<tr><td>${button("tray-link", v.id, `data-hw-id="${esc(v.id)}"`)}</td><td>${esc(v.type)}</td><td>${esc(v.serialNumber || "—")}</td><td>${esc(v.powerState || "—")}</td><td>${esc(v.operationStatus || "—")}</td></tr>`);
-      return `<div class="hardware-layer"><section class="hardware-detail" role="dialog" aria-modal="true" aria-label="Hardware detail" tabindex="-1"><header class="hardware-overlay-head"><div><p class="drawer-eyebrow">${esc(M.labels[resource])}</p><h2>${esc(item.name || itemId(item) || "Hardware detail")}</h2></div>${button("close-detail", "Close detail")}</header><div class="hardware-overlay-body">${detail.loading ? '<p role="status">Loading detail…</p>' : detail.error ? `<p class="notice notice-warning" role="alert">${esc(detail.error)}</p>` : `${rms}<div class="hardware-actions">${actions}</div>${expectedLink}${summary}${progress}${components.length ? table(["Tray", "Type", "Serial", "Power", "Operation"], componentRows, "Rack components") : ""}${relatedMarkup(item.report, "Execution report")}${detail.related ? relatedMarkup(detail.related, detail.relatedLabel) : ""}${detail.relatedError ? `<p role="alert">${esc(detail.relatedError)}</p>` : ""}${raw(item)}${detail.related ? raw(detail.related, detail.relatedLabel || "Related results") : ""}`}</div></section></div>`;
+      return `<div class="hardware-layer"><section class="hardware-detail" role="dialog" aria-modal="true" aria-label="Hardware detail" tabindex="-1"><header class="hardware-overlay-head"><div><p class="drawer-eyebrow">${esc(M.labels[resource])}</p><h2>${esc(item.name || itemId(item) || detail.id || "Hardware detail")}</h2></div>${button("close-detail", "Close detail")}</header><div class="hardware-overlay-body">${detail.loading ? '<p role="status">Loading detail…</p>' : detail.error ? `<p class="notice notice-warning" role="alert">${esc(detail.error)}</p>` : `${detail.refreshError ? `<p class="notice notice-warning" role="alert">${esc(detail.refreshError)}</p>` : ""}${rms}<div class="hardware-actions">${actions}</div>${expectedLink}${summary}${progress}${components.length ? table(["Tray", "Type", "Serial", "Power", "Operation"], componentRows, "Rack components") : ""}${relatedMarkup(item.report, "Execution report")}${detail.related ? relatedMarkup(detail.related, detail.relatedLabel) : ""}${detail.relatedError ? `<p role="alert">${esc(detail.relatedError)}</p>` : ""}${raw(item)}${detail.related ? raw(detail.related, detail.relatedLabel || "Related results") : ""}`}</div></section></div>`;
     }
 
     function relatedMarkup(result, label) {
@@ -272,25 +344,28 @@
     async function fetchDetail(id) {
       const g = generation;
       const sequence = ++detailSequence;
-      const item = await client.get(resource, id, { ...(isExpected() ? {} : { siteId: ctx().site.id }), ...(resource === "racks" ? { includeComponents: true } : {}), ...(resource === "taskRuns" ? { includeStats: true } : {}) });
-      if (!active(g) || sequence !== detailSequence) return null;
-      if (!M.object(item) || item.id !== id || (isExpected() && item.siteId !== ctx().site.id)) throw new Error("Detail identity or site does not match the selected record");
+      const expectedResource = resource;
+      const siteId = ctx().site.id;
+      const expected = isExpected();
+      const item = await client.get(expectedResource, id, { ...(expected ? {} : { siteId }), ...(expectedResource === "racks" ? { includeComponents: true } : {}), ...(expectedResource === "taskRuns" ? { includeStats: true } : {}) });
+      if (!active(g) || sequence !== detailSequence || resource !== expectedResource) return null;
+      if (!M.object(item) || item.id !== id || (expected ? item.siteId !== siteId : item.siteId && item.siteId !== siteId)) throw new Error("Detail identity or site does not match the selected record");
       return M.scrub(item);
     }
     async function showDetail(id) {
       const g = generation;
       const epoch = ++detailEpoch;
       form = null;
-      detail = { loading: true };
+      detail = { id, loading: true };
       paint();
       focusOverlay();
       try {
         const item = await fetchDetail(id);
         if (!active(g) || epoch !== detailEpoch || !item) return;
-        detail = { item };
+        detail = { id, item };
       } catch (e) {
         if (!active(g) || epoch !== detailEpoch) return;
-        detail = { error: errorText(e) };
+        detail = { id, error: errorText(e) };
         if (e.status === 403) forbidden.add(resource);
       }
       if (active(g) && epoch === detailEpoch) {
@@ -298,6 +373,21 @@
         paint();
         if (!host.contains(document.activeElement) || document.activeElement === document.body) focusOverlay();
       }
+    }
+    async function fetchRelated({ action, id, rackId }) {
+      const siteId = ctx().site.id;
+      if (action === "expected-children") {
+        const errors = [];
+        const groups = await Promise.all(M.expected.filter((r) => r !== "expectedRacks").map(async (kind) => {
+          let items;
+          try { items = await client.listAll(kind, { siteId }); }
+          catch (e) { items = e.partialItems || []; errors.push(`${M.labels[kind]}: ${errorText(e)}`); }
+          return items.filter((r) => r.siteId === siteId && r.rackId === rackId).map((r) => ({ ...M.scrub(r), kind: M.labels[kind] }));
+        }));
+        return { related: groups.flat(), relatedLabel: "Expected equipment", relatedError: errors.join("; ") };
+      }
+      const result = action === "targets" ? await client.listTaskRunTargets(id, siteId) : action === "tasks" ? await client.listHardwareTasks(resource, id, siteId) : await client.validateHardware(resource, action === "validation-all" ? "" : id, { siteId });
+      return { related: M.scrub(result), relatedLabel: action === "targets" ? "Run targets" : action === "tasks" ? "Associated tasks" : "Validation findings", relatedError: "" };
     }
     function editForm(action, item = {}) {
       const update = action === "edit";
@@ -398,30 +488,18 @@
       if (["observed-link", "tray-link"].includes(action)) { resource = action === "observed-link" ? "racks" : "trays"; await load(); if (canRead()) await showDetail(id); return; }
       if (action === "detail") { await showDetail(id); if (["tasks", "taskRuns"].includes(resource)) pollDetail(id, resource); return; }
       if (action === "expected-link") { resource = "expectedRacks"; await load(); const match = records.find((r) => r.rackId === id); if (match) await showDetail(match.id); else { message = `No expected rack with rackId ${id} was returned.`; paint(); } return; }
-      if (action === "expected-children" && detail?.item) {
-        const g = generation;
-        const epoch = detailEpoch;
-        const rackId = detail.item.rackId;
-        const errors = [];
-        const groups = await Promise.all(M.expected.filter((r) => r !== "expectedRacks").map(async (kind) => {
-          let items;
-          try { items = await client.listAll(kind, { siteId: ctx().site.id }); }
-          catch (e) { items = e.partialItems || []; errors.push(`${M.labels[kind]}: ${errorText(e)}`); }
-          return items.filter((r) => r.siteId === ctx().site.id && r.rackId === rackId).map((r) => ({ ...M.scrub(r), kind: M.labels[kind] }));
-        }));
-        if (active(g) && epoch === detailEpoch && detail?.item?.rackId === rackId) { detail.related = groups.flat(); detail.relatedLabel = "Expected equipment"; detail.relatedError = errors.join("; "); paint(); }
-        return;
-      }
-      if (["validation", "validation-all", "tasks", "targets"].includes(action)) {
+      if (["validation", "validation-all", "tasks", "targets", "expected-children"].includes(action)) {
+        if (action === "expected-children" && !detail?.item) return;
         const g = generation;
         const epoch = ++detailEpoch;
+        const request = { action, id, ...(action === "expected-children" ? { rackId: detail.item.rackId } : {}) };
+        detail = { ...detail, resultsOnly: action === "validation-all" || detail?.resultsOnly, item: detail?.item || { id: "Inventory validation" }, relatedRequest: request, relatedLoading: true };
         try {
-          const siteId = ctx().site.id;
-          const result = action === "targets" ? await client.listTaskRunTargets(id, siteId) : action === "tasks" ? await client.listHardwareTasks(resource, id, siteId) : await client.validateHardware(resource, action === "validation-all" ? "" : id, { siteId });
+          const related = await fetchRelated(request);
           if (!active(g) || epoch !== detailEpoch) return;
-          detail = { resultsOnly: action === "validation-all" || detail?.resultsOnly, item: detail?.item || { id: "Inventory validation" }, related: M.scrub(result), relatedLabel: action === "targets" ? "Run targets" : action === "tasks" ? "Associated tasks" : "Validation findings" };
-        } catch (e) { if (active(g) && epoch === detailEpoch) { detail = { ...detail, item: detail?.item || { id: "Results" }, relatedError: errorText(e) }; } }
-        if (active(g) && epoch === detailEpoch) paint();
+          Object.assign(detail, related);
+        } catch (e) { if (active(g) && epoch === detailEpoch) detail.relatedError = errorText(e); }
+        if (active(g) && epoch === detailEpoch) { detail.relatedLoading = false; paint(); }
         return;
       }
       const create = ["create", "batch-create", "replace-all"].includes(action);
@@ -556,7 +634,7 @@
       const g = generation;
       detailTimer = setTimeout(async () => {
         if (!active(g) || resource !== expectedResource || detail?.item?.id !== id) return;
-        if (!form && !busy) {
+        if (!form && !busy && !backgroundRefresh) {
           try {
             const item = await fetchDetail(id);
             if (!active(g) || !item || form || detail?.item?.id !== id) return;
@@ -570,7 +648,7 @@
         if (active(g)) pollDetail(id, expectedResource, attempt + 1);
       }, pollInterval);
     }
-    return Object.freeze({ mount, unmount, isBusy: () => busy, selectTab: (name) => { if (!busy && M.labels[name] && name !== "domains") resource = name; } });
+    return Object.freeze({ mount, unmount, refresh, isBusy: () => busy, selectTab: (name) => { if (!busy && M.labels[name] && name !== "domains") resource = name; } });
   }
   root.NICO_HARDWARE = Object.freeze({ createController });
 })(typeof window === "undefined" ? globalThis : window);

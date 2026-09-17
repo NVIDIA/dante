@@ -205,14 +205,14 @@
 
   const sourceLabel = runtime.dataMode === "mock" ? "mock" : "live";
   const allSitesScope = "__all_returned_site_scopes__";
-  const siteCollectionUnavailable = (data.loadWarnings || []).some((warning) => warning.resource === "sites");
+  let siteCollectionUnavailable = (data.loadWarnings || []).some((warning) => warning.resource === "sites");
   const knownSiteIds = new Set(data.sites.map((site) => site.id));
   const referencedSiteIds = new Set(Object.values(data)
     .filter(Array.isArray)
     .flatMap((items) => items.flatMap((item) => [item?.siteId, ...(item?.siteIds || [])]))
     .filter(Boolean));
-  const unknownSiteIds = [...referencedSiteIds].filter((siteId) => !knownSiteIds.has(siteId));
-  const aggregateScopeAvailable = !data.sites.length || siteCollectionUnavailable || unknownSiteIds.length > 0;
+  let unknownSiteIds = [...referencedSiteIds].filter((siteId) => !knownSiteIds.has(siteId));
+  let aggregateScopeAvailable = !data.sites.length || siteCollectionUnavailable || unknownSiteIds.length > 0;
 
   const state = {
     view: "overview",
@@ -233,6 +233,8 @@
   let activeDrawer = null;
   let mutationBusy = false;
   let refreshPromise = null;
+  let refreshTimer = null;
+  let refreshStopped = false;
   const instancePollGenerations = new Map();
   const deniedMutations = new Set();
   const instanceHistory = new Map();
@@ -623,7 +625,7 @@
     }
     return true;
   };
-  const kubernetesStatus = data.kubernetesStatus || {
+  let kubernetesStatus = data.kubernetesStatus || {
     enabled: runtime.dataMode === "mock" || data.kubernetesComponents.length > 0,
     available: runtime.dataMode === "mock" || data.kubernetesComponents.length > 0,
     complete: true,
@@ -1720,6 +1722,18 @@
   }
 
   function renderCurrentView(options = {}) {
+    const main = document.getElementById("main-content");
+    const hardwareHost = document.getElementById("hardware-content");
+    if (options.background && state.view === "hardware" && hardwareHost) {
+      renderNavigation();
+      bindNavigationEvents();
+      hardware?.mount(hardwareHost);
+      return;
+    }
+    const focused = document.activeElement;
+    const focusState = options.background && focused?.id
+      ? { id: focused.id, start: focused.selectionStart, end: focused.selectionEnd } : null;
+    const scrollTop = main.scrollTop;
     hardware?.unmount();
     const preservedDrawer = options.preserveDrawer ? activeDrawer : null;
     const authorizedSites = visibleItems("sites");
@@ -1743,6 +1757,12 @@
       renderDrawer(preservedDrawer.kind, preservedDrawer.id);
     } else {
       closeDrawer({ updateRoute: false });
+    }
+    if (options.background) {
+      main.scrollTop = scrollTop;
+      const replacement = focusState && document.getElementById(focusState.id);
+      replacement?.focus({ preventScroll: true });
+      if (typeof focusState?.start === "number") replacement?.setSelectionRange?.(focusState.start, focusState.end);
     }
   }
 
@@ -2476,7 +2496,10 @@
     const history = details.history ? `<section class="detail-section" data-testid="instance-status-history"><h3>Status history</h3>${details.history.status === "loading" ? '<div class="empty-state">Loading status history…</div>' : details.history.error ? `<div class="inline-alert" role="alert">${escapeHTML(details.history.error.message || details.history.error)}</div>` : details.history.items?.length ? `<ol class="status-history">${details.history.items.map((entry) => `<li><div>${statusBadge(entry.status)}</div><strong>${escapeHTML(entry.message || "No message returned")}</strong><span>${relativeTime(entry.createdAt || entry.created)}</span></li>`).join("")}</ol>` : '<div class="empty-state">The API returned no status history.</div>'}</section>` : "";
     const associations = details.associations ? `<section class="detail-section"><h3>Machine associations</h3>${details.associations.status === "loading" ? '<div class="empty-state">Loading machine associations…</div>' : details.associations.error ? `<div class="inline-alert" role="alert">${escapeHTML(details.associations.error.message || details.associations.error)}</div>` : details.associations.items?.length ? `<ul class="association-list">${details.associations.items.map((association) => { const machineId = association.machineId || ""; return machineId ? `<li><button class="text-link" data-related-kind="machine" data-related-id="${escapeHTML(machineId)}">${escapeHTML(machineId)}</button>${canMutate("machineAssociation", "delete", byId("instanceTypes", id)) ? workflowButton("Remove", "delete-machine-association", { id, secondaryId: machineId, className: "button button-small button-danger" }) : ""}</li>` : '<li><span class="empty-value">Malformed association: machineId was not returned</span></li>'; }).join("")}</ul>` : '<div class="empty-state">No machines are associated.</div>'}</section>` : "";
     const drawer = document.getElementById("machine-drawer");
+    const drawerScrollTop = drawer.querySelector?.(".drawer-body")?.scrollTop || 0;
     drawer.innerHTML = `<div class="drawer-head"><div><div class="drawer-eyebrow">${escapeHTML(details.eyebrow)}</div><h2 class="drawer-title">${escapeHTML(details.title)}</h2></div><button class="close-button" id="drawer-close-v2" aria-label="Close details">${icon("i-close", "icon")}</button></div><div class="drawer-body">${canonicalDetailNotice}<div class="detail-status">${statusBadge(details.status)}<div class="detail-actions">${actionButtons}</div></div>${docs}${sections}${links}${history}${associations}</div>`;
+    const drawerBody = drawer.querySelector?.(".drawer-body");
+    if (drawerBody) drawerBody.scrollTop = drawerScrollTop;
     document.body.classList.add("drawer-open");
     drawer.setAttribute("aria-hidden", "false");
     document.getElementById("drawer-close-v2").addEventListener("click", closeDrawer);
@@ -4194,31 +4217,72 @@
     }
   }
 
-  async function refreshResources() {
-    if (hardware?.isBusy()) return null;
+  async function refreshResources(options = {}) {
+    if (hardware?.isBusy() || (options.background && mutationBusy)) return null;
     if (refreshPromise) return refreshPromise;
     const loader = runtime.reloadNICoResources || (mutationClient?.loadDashboardResources ? async () => {
       const raw = await mutationClient.loadDashboardResources();
       return globalThis.NICO_ADAPTERS?.adaptNICoResources ? globalThis.NICO_ADAPTERS.adaptNICoResources(raw) : raw;
     } : null);
     if (!loader) {
-      if (browserWindow?.location?.reload) browserWindow.location.reload();
+      if (!options.background && browserWindow?.location?.reload) browserWindow.location.reload();
       return null;
     }
-    refreshPromise = Promise.resolve().then(loader).then((next) => {
-      const kubernetesComponents = data.kubernetesComponents;
-      const kubernetesState = data.kubernetesStatus;
+    refreshPromise = Promise.resolve().then(loader).then(async (next) => {
+      if (refreshStopped || (options.background && mutationBusy)) return null;
       Object.assign(data, next || {});
-      if (!next?.kubernetesComponents?.length && kubernetesComponents?.length) data.kubernetesComponents = kubernetesComponents;
-      if (!next?.kubernetesStatus && kubernetesState) data.kubernetesStatus = kubernetesState;
+      if (next?.kubernetesStatus) kubernetesStatus = next.kubernetesStatus;
+      siteCollectionUnavailable = (data.loadWarnings || []).some((warning) => warning.resource === "sites");
+      const siteIds = new Set(data.sites.map((site) => site.id));
+      unknownSiteIds = [...new Set(Object.values(data).filter(Array.isArray)
+        .flatMap((items) => items.flatMap((item) => [item?.siteId, ...(item?.siteIds || [])]))
+        .filter((id) => id && !siteIds.has(id)))];
+      aggregateScopeAvailable = !data.sites.length || siteCollectionUnavailable || unknownSiteIds.length > 0;
+      // Dialog preparation and convergence can await these requests while a
+      // collection refresh finishes. Retire cached observations without
+      // invalidating requests that are still needed by those callers.
+      for (const [cache, generations] of [[resourceDetailStates, resourceDetailGenerations], [instanceHistory, instanceHistoryGenerations], [instanceTypeAssociations, instanceTypeAssociationGenerations], [relatedMachineDetails, relatedMachineGenerations]]) {
+        cache.forEach((entry, key) => {
+          if (entry.status === "loading") return;
+          generations.set(key, (generations.get(key) || 0) + 1);
+          cache.delete(key);
+        });
+      }
+      if (taskDetailState.status !== "loading") {
+        cancelTaskDetailRequest();
+        taskDetailState = { key: "", status: "idle", detail: null, error: null, promise: null };
+      }
       if (state.activeSiteId !== allSitesScope && !visibleItems("sites").some((site) => site.id === state.activeSiteId)) state.activeSiteId = visibleItems("sites")[0]?.id || allSitesScope;
-      renderCurrentView({ preserveDrawer: true });
+      renderCurrentView({ preserveDrawer: true, background: true });
+      await Promise.all([
+        state.view === "hardware" ? hardware?.refresh({ background: true }) : null,
+        activeDrawer ? openDrawer(activeDrawer.kind, activeDrawer.id, { updateRoute: false }) : null
+      ]);
       return data;
     }).catch((error) => {
       showToast("Refresh failed", mutationErrorMessage(error));
       throw error;
     }).finally(() => { refreshPromise = null; });
     return refreshPromise;
+  }
+
+  function scheduleRefresh() {
+    clearTimeout(refreshTimer);
+    if (refreshStopped || !browserWindow || runtime.dataMode === "mock"
+      || !(runtime.reloadNICoResources || mutationClient?.loadDashboardResources)) return;
+    const configured = Number(runtime.refreshIntervalMs);
+    const interval = Number.isFinite(configured) && configured > 0 ? configured : 15000;
+    refreshTimer = setTimeout(async () => {
+      try { await refreshResources({ background: true }); } catch { /* Retry on the next interval. */ }
+      scheduleRefresh();
+    }, interval);
+  }
+
+  function stopRefresh() {
+    refreshStopped = true;
+    clearTimeout(refreshTimer);
+    cancelTaskDetailRequest();
+    hardware?.unmount();
   }
 
   function replaceAdaptedInstance(raw, expectedId = "") {
@@ -4963,10 +5027,6 @@
   }
 
   function bindPageEvents() {
-    document.querySelectorAll("[data-view]").forEach((element) => element.addEventListener("click", () => {
-      if (element.dataset.hardwareTab) hardware?.selectTab(element.dataset.hardwareTab);
-      navigate(element.dataset.view);
-    }));
     document.querySelectorAll("[data-detail-kind]").forEach((element) => {
       const activate = (event) => {
         if (event.type === "keydown" && !["Enter", " "].includes(event.key)) return;
@@ -4978,11 +5038,20 @@
       element.addEventListener("click", activate);
       element.addEventListener("keydown", activate);
     });
-    document.querySelectorAll("[data-refresh]").forEach((element) => element.addEventListener("click", () => refreshResources()));
+    document.querySelectorAll("[data-refresh]").forEach((element) => element.addEventListener("click", () => { void refreshResources().catch(() => {}); }));
     bindDemoActions();
     bindWorkflowActions();
     bindRelatedLinks();
 
+    bindNavigationEvents();
+    bindFilterEvents();
+  }
+
+  function bindNavigationEvents() {
+    document.querySelectorAll("[data-view]").forEach((element) => element.addEventListener("click", () => {
+      if (element.dataset.hardwareTab) hardware?.selectTab(element.dataset.hardwareTab);
+      navigate(element.dataset.view);
+    }));
     const perspectiveSelect = document.querySelector(".operator-perspective");
     if (perspectiveSelect) perspectiveSelect.addEventListener("change", (event) => {
       if (mutationBusy) {
@@ -5026,6 +5095,9 @@
       renderCurrentView();
     });
 
+  }
+
+  function bindFilterEvents() {
     const machineSearch = document.getElementById("machine-search-v2");
     const machineStatus = document.getElementById("machine-status-v2");
     const machinePageSize = document.getElementById("machine-page-size");
@@ -5116,7 +5188,10 @@
 
     initializeShell();
     document.documentElement.dataset.nicoDataMode = runtime.dataMode || "live";
-    return Object.freeze({ openDrawer, closeDrawer, openWorkflowDialog, refreshResources });
+    scheduleRefresh();
+    browserWindow?.addEventListener("pagehide", stopRefresh);
+    browserWindow?.addEventListener("pageshow", () => { refreshStopped = false; scheduleRefresh(); });
+    return Object.freeze({ openDrawer, closeDrawer, openWorkflowDialog, refreshResources, stopRefresh });
   }
 
   const application = Object.freeze({
