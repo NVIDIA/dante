@@ -35,10 +35,10 @@ func TestARMOnlyBuildDryRunPublishesOnlyARMArtifacts(t *testing.T) {
 	})
 	assert.NilError(t, err)
 	assert.Equal(t, result.Architecture, "arm64")
-	for _, image := range []string{"nico", "boot-artifacts-aarch64", "machine-a-tron"} {
+	for _, image := range []string{"nico", "boot-artifacts-aarch64", "machine-validation", "machine-a-tron"} {
 		assert.Assert(t, slices.Contains(result.Images, image))
 	}
-	for _, image := range []string{"boot-artifacts-x86_64", "machine-validation"} {
+	for _, image := range []string{"boot-artifacts-x86_64"} {
 		assert.Assert(t, !slices.Contains(result.Images, image))
 	}
 }
@@ -78,10 +78,10 @@ func TestARMOnlyBuildCommands(t *testing.T) {
 			assert.NilError(t, err, string(output))
 			commands, err := os.ReadFile(log)
 			assert.NilError(t, err)
-			for _, required := range []string{"make images images-bfb", "NICO_ARCHES=arm64", "DPU_ARCHES=arm64", "--platform linux/arm64"} {
+			for _, required := range []string{"make images images-machine-validation-arm images-bfb-arm", "NICO_ARCHES=arm64", "DPU_ARCHES=arm64", "--platform linux/arm64"} {
 				assert.Assert(t, strings.Contains(string(commands), required), string(commands))
 			}
-			for _, forbidden := range []string{"images-all", "images-machine-validation", "images-boot-artifacts", "linux/amd64", "boot-artifacts-x86_64"} {
+			for _, forbidden := range []string{"images-all", "images-machine-validation ", "images-bfb ", "images-boot-artifacts", "linux/amd64", "boot-artifacts-x86_64"} {
 				assert.Assert(t, !strings.Contains(string(commands), forbidden), string(commands))
 			}
 		})

@@ -43,7 +43,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	if err := eventbus.ConfigureKeycloakRealm(client, secretsDir); err != nil {
+	if err := eventbus.ConfigureKeycloakRealm(client, secretsDir, t.conf.FrontendURL); err != nil {
 		return r, err
 	}
 	r.ConfigureEventBusKeycloakRealm = &types.Result{Configured: true, SecretsDir: secretsDir}
