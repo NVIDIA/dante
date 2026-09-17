@@ -74,7 +74,7 @@ def generate_stratumsim_workspace(args):
             text = apply_minimum_disk_gb(name, text, args.minimum_disk_gb)
         validate(text, name == WORKFLOW_FILES[0])
         if dataset_file:
-            text = re.sub(r"(?m)^(    (?:namespace|stratumsim_namespace): |      - )stratumsim$", lambda m: m[1] + namespace, text)
+            text = re.sub(r"(?m)^(    (?:namespace|stratumsim_namespace): |      - (?:name: )?)stratumsim$", lambda m: m[1] + namespace, text)
             if name == WORKFLOW_FILES[0]:
                 text = text.replace("  deploy-stratum-sim:\n", "  deploy-stratum-sim:\n    dataset_file: " + json.dumps(dataset_file) + "\n", 1)
                 if racks:
