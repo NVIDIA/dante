@@ -4,6 +4,7 @@
 package integrate_nico_stratum_sim
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -133,18 +134,34 @@ func (t Task) populateDatasetUI(r tasks.WorkflowResults, client stratumsim.Clien
 			}
 		}
 	}
-	for {
-		err = session.VerifyStratumSIMDatasetUITopology(ctx, site.ID, report.Model, report.Enrollment.Links)
-		if err == nil {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return r, fmt.Errorf("dataset UI topology: %v: %w", err, ctx.Err())
-		case <-time.After(time.Duration(t.conf.PollIntervalSeconds) * time.Second):
-		}
+	if err := waitDatasetUITopology(ctx, 5*time.Minute, time.Duration(t.conf.PollIntervalSeconds)*time.Second, func(ctx context.Context) error {
+		return session.VerifyStratumSIMDatasetUITopology(ctx, site.ID, report.Model, report.Enrollment.Links)
+	}); err != nil {
+		return r, err
 	}
 	report.Enrollment.UIVerified = true
 	log.Notice("Selected dataset inventory and logical resources verified through NICo REST; component operational readiness is not claimed", "hosts", len(machines), "racks", len(report.SelectedRacks))
 	return r, nil
+}
+
+func waitDatasetUITopology(parent context.Context, timeout, interval time.Duration, verify func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	started := time.Now()
+	for attempt := 1; ; attempt++ {
+		err := verify(ctx)
+		if err == nil {
+			return nil
+		}
+		retryable := stratumsim.IsDatasetUITopologyPending(err) || nico.IsRetryableMachineFlowReadError(err)
+		log.Notice("Dataset UI topology verification", "verification_attempt", attempt, "elapsed_seconds", time.Since(started).Seconds(), "retryable", retryable, "error", err)
+		if !retryable {
+			return fmt.Errorf("dataset UI topology: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("dataset UI topology: %v: %w", err, ctx.Err())
+		case <-time.After(interval):
+		}
+	}
 }

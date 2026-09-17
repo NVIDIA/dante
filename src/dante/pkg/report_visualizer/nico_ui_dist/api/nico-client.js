@@ -36,6 +36,8 @@
     activity: "audit"
   });
   const defaultPageSize = 100;
+  // Component-rich racks can exceed the upstream response-size limit at 100 records.
+  const rackComponentPageSize = 5;
   const defaultMaxCollectionPages = 100;
 
   const collectionItems = (payload) => Array.isArray(payload)
@@ -825,7 +827,7 @@
         const site = sites.find((item) => siteIdentifier(item) === siteId);
         const canReadTrays = Boolean(hardwareAccess && currentProvider?.id && site?.infrastructureProviderId === currentProvider.id && site?.capabilities?.flow === true);
         const [racks, taskRuns, trays] = await Promise.all([
-          loadCollection("racks", { siteId, includeComponents: true, pageSize: defaultPageSize }, { siteId }),
+          loadCollection("racks", { siteId, includeComponents: true, pageSize: rackComponentPageSize }, { siteId }),
           loadCollection("taskRuns", { siteId, pageSize: defaultPageSize }, { siteId }),
           canReadTrays ? loadCollection("trays", { siteId, pageSize: defaultPageSize }, { siteId }) : Promise.resolve([])
         ]);
