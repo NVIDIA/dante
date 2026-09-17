@@ -152,6 +152,7 @@ import (
 	validate_system "github.com/nvidia/dante/src/dante/tasks/validate_system"
 	apply_vmaas_tenant_resources "github.com/nvidia/dante/src/dante/tasks/vmaas/apply_vmaas_tenant_resources"
 	create_vmaas_tenant_control_plane "github.com/nvidia/dante/src/dante/tasks/vmaas/create_vmaas_tenant_control_plane"
+	create_vmaas_vm_image "github.com/nvidia/dante/src/dante/tasks/vmaas/create_vmaas_vm_image"
 	deploy_kamaji "github.com/nvidia/dante/src/dante/tasks/vmaas/deploy_kamaji"
 	deploy_vmaas_jump_server "github.com/nvidia/dante/src/dante/tasks/vmaas/deploy_vmaas_jump_server"
 	deprovision_vmaas_tenant_workers "github.com/nvidia/dante/src/dante/tasks/vmaas/deprovision_vmaas_tenant_workers"
@@ -161,6 +162,7 @@ import (
 	install_vmaas_tenant_virtualization "github.com/nvidia/dante/src/dante/tasks/vmaas/install_vmaas_tenant_virtualization"
 	mirror_vmaas_tenant_kubeconfig "github.com/nvidia/dante/src/dante/tasks/vmaas/mirror_vmaas_tenant_kubeconfig"
 	provision_vmaas_tenant_worker "github.com/nvidia/dante/src/dante/tasks/vmaas/provision_vmaas_tenant_worker"
+	provision_vmaas_vm "github.com/nvidia/dante/src/dante/tasks/vmaas/provision_vmaas_vm"
 	validate_vmaas_bootstrap "github.com/nvidia/dante/src/dante/tasks/vmaas/validate_vmaas_bootstrap"
 	validate_vmaas_tenant "github.com/nvidia/dante/src/dante/tasks/vmaas/validate_vmaas_tenant"
 )
@@ -459,6 +461,8 @@ var (
 		"apply-vmaas-tenant-resources": apply_vmaas_tenant_resources.InitTask,
 		// create_vmaas_tenant_control_plane.InitTask located at tasks/vmaas/create_vmaas_tenant_control_plane/lib.go:25:1,
 		"create-vmaas-tenant-control-plane": create_vmaas_tenant_control_plane.InitTask,
+		// create_vmaas_vm_image.InitTask located at tasks/vmaas/create_vmaas_vm_image/lib.go:25:1,
+		"create-vmaas-vm-image": create_vmaas_vm_image.InitTask,
 		// deploy_kamaji.InitTask located at tasks/vmaas/deploy_kamaji/lib.go:25:1,
 		"deploy-kamaji": deploy_kamaji.InitTask,
 		// deploy_vmaas_jump_server.InitTask located at tasks/vmaas/deploy_vmaas_jump_server/lib.go:25:1,
@@ -477,6 +481,8 @@ var (
 		"mirror-vmaas-tenant-kubeconfig": mirror_vmaas_tenant_kubeconfig.InitTask,
 		// provision_vmaas_tenant_worker.InitTask located at tasks/vmaas/provision_vmaas_tenant_worker/lib.go:25:1,
 		"provision-vmaas-tenant-worker": provision_vmaas_tenant_worker.InitTask,
+		// provision_vmaas_vm.InitTask located at tasks/vmaas/provision_vmaas_vm/lib.go:25:1,
+		"provision-vmaas-vm": provision_vmaas_vm.InitTask,
 		// validate_vmaas_bootstrap.InitTask located at tasks/vmaas/validate_vmaas_bootstrap/lib.go:25:1,
 		"validate-vmaas-bootstrap": validate_vmaas_bootstrap.InitTask,
 		// validate_vmaas_tenant.InitTask located at tasks/vmaas/validate_vmaas_tenant/lib.go:25:1,

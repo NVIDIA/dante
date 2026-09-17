@@ -986,6 +986,14 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	if err != nil {
 		return DeployResult{}, err
 	}
+	if req.NestedVirtualization && hostArchitecture == "arm64" {
+		if _, err := c.runWithEnv(nestedVirtualizationPreflightScript, map[string]string{
+			"VM_BIN":                     path.Join(workingDirectory, "bin", "vm"),
+			"NICO_LOCAL_NESTED_FIRMWARE": nestedVirtualizationFirmware,
+		}); err != nil {
+			return DeployResult{}, fmt.Errorf("nested virtualization preflight: %w", err)
+		}
+	}
 	manifest, err := renderStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture, req.NestedVirtualization)
 	if err != nil {
 		return DeployResult{}, err
@@ -1501,3 +1509,30 @@ func shellQuote(value string) string {
 func remoteShellPrefix() string {
 	return "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n"
 }
+
+// nestedVirtualizationPreflightScript checks, before any guest is created,
+// the three station-side prerequisites nested_virtualization relies on. Each
+// failure names the step that provides it, so a fresh bring-up fails fast
+// with a fix instead of producing hosts that hang in firmware or in the
+// guest kernel.
+const nestedVirtualizationPreflightScript = `
+set -eu
+grep -qw 'kvm-arm.mode=nested' /proc/cmdline || {
+  echo "PRECONDITION FAILED: the host kernel was not booted with kvm-arm.mode=nested (see /proc/cmdline); add it to GRUB_CMDLINE_LINUX, update-grub and reboot before deploying nested-virtualization hosts" >&2
+  exit 1
+}
+[ -r "${NICO_LOCAL_NESTED_FIRMWARE}" ] || {
+  echo "PRECONDITION FAILED: ${NICO_LOCAL_NESTED_FIRMWARE} is missing; run install-vmaas-host-qemu (it installs the edk2 build that boots at EL2) before deploy-nico-vms" >&2
+  exit 1
+}
+daemon_pid="$(pgrep -f "^${VM_BIN} daemon$" | head -1 || true)"
+[ -n "${daemon_pid}" ] || { echo "PRECONDITION FAILED: the vm daemon for ${VM_BIN} is not running; run install-nico-vm-prereqs" >&2; exit 1; }
+override="$(tr '\0' '\n' <"/proc/${daemon_pid}/environ" | sed -n 's/^VM_QEMU_SYSTEM_AARCH64=//p' | tail -1)"
+[ -n "${override}" ] && [ -x "${override}" ] || {
+  echo "PRECONDITION FAILED: the running vm daemon has no VM_QEMU_SYSTEM_AARCH64 override (nested guests need QEMU 10.1+); run install-vmaas-host-qemu after install-nico-vm-prereqs so the daemon is restarted with it" >&2
+  exit 1
+}
+"${override}" -machine virt,help 2>/dev/null | grep -qE '^[[:space:]]*virtualization=' || {
+  echo "PRECONDITION FAILED: ${override} has no virtualization machine option" >&2; exit 1; }
+echo "nested virtualization preflight: kvm-arm.mode=nested, firmware ${NICO_LOCAL_NESTED_FIRMWARE}, daemon QEMU ${override}"
+`

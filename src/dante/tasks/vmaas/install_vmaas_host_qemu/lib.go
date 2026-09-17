@@ -44,9 +44,18 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		sudoPassword = t.workflowConf.SSH.Password
 	}
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
+	vmBinary, stateDirectory := "", ""
+	if r.InstallNicoVmPrereqs != nil && r.InstallNicoVmPrereqs.VMBinaryPath != "" {
+		vmBinary = r.InstallNicoVmPrereqs.VMBinaryPath
+		stateDirectory = r.InstallNicoVmPrereqs.WorkingDirectory + "/state"
+	} else if t.conf.WorkingDirectory != "" {
+		vmBinary = t.conf.WorkingDirectory + "/bin/vm"
+		stateDirectory = t.conf.WorkingDirectory + "/state"
+	}
 	result, err := vmaas.InstallHostQEMU(client, vmaas.HostQEMURequest{
 		Version: t.conf.Version, SHA256: t.conf.SHA256, Jobs: t.conf.Jobs, SudoPassword: sudoPassword,
 		FirmwareVersion: t.conf.FirmwareVersion, FirmwareSHA256: t.conf.FirmwareSHA256,
+		VMBinary: vmBinary, StateDirectory: stateDirectory,
 	})
 	if err != nil {
 		return r, err
@@ -56,8 +65,12 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	} else {
 		log.Notice(TaskName + ": built QEMU " + result.Version + " at " + result.Path)
 	}
-	log.Notice(TaskName + ": vm daemon drop-in " + result.DropIn + " points " + vmaas.HostQEMUEnvironmentVariable + " at " + result.Path + " (applies on the next vm-daemon restart)")
+	if result.DaemonRestarted {
+		log.Notice(TaskName + ": vm daemon runs with " + vmaas.HostQEMUEnvironmentVariable + "=" + result.Path + " (drop-in " + result.DropIn + ")")
+	} else {
+		log.Notice(TaskName + ": vm daemon drop-in " + result.DropIn + " points " + vmaas.HostQEMUEnvironmentVariable + " at " + result.Path + " (guests are running; applies on the next vm-daemon restart)")
+	}
 	log.Notice(TaskName + ": nested-virt host firmware at " + result.Firmware)
-	r.InstallVmaasHostQemu = &types.Result{Done: true, Path: result.Path, Version: result.Version, Skipped: result.Skipped, DropIn: result.DropIn, Firmware: result.Firmware}
+	r.InstallVmaasHostQemu = &types.Result{Done: true, Path: result.Path, Version: result.Version, Skipped: result.Skipped, DropIn: result.DropIn, Firmware: result.Firmware, DaemonRestarted: result.DaemonRestarted}
 	return r, nil
 }
