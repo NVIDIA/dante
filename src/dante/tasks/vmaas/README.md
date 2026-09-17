@@ -127,6 +127,7 @@ tasks:
     # vpc_id: ...                    # empty: use/create the VPC named vpc_name
   install-vmaas-tenant-virtualization:
     use_emulation: true              # lab only, see below
+    lab_sizing: true                 # longhorn CSI/UI at 1 replica on a small tenant
   enable-vmaas-dh-services: {}
   deprovision-vmaas-tenant-workers: {}
   validate-vmaas-tenant: {}
@@ -242,6 +243,14 @@ outside dante's scope today.
   FRRConfiguration is in the same release; Helm refuses ("no matches for
   kind FRRConfiguration"). The task installs without the default config
   first when the CRD is absent, then upgrades with it.
+- **Deleted workers can re-register briefly.** On delete the bare-metal
+  instance controller runs `kubeadm reset` and deletes the Node ("worker
+  node cleanup complete"), but the host keeps running until NICo reimages
+  it, and its kubelet was seen re-creating the Node object minutes later
+  (Ready, with no BareMetalInstance behind it). The objects vanish once the
+  host is wiped; `deprovision-vmaas-tenant-workers` therefore waits for
+  TERMINATED *and* the Node to be gone at the same time, then for the host
+  to be back in the allocator.
 - **shard-allocation does not queue.** A request whose instance type has no
   free host at that instant is rejected ("reject capacity", FAILED within
   seconds, seen live when the gpu worker was requested right after the
@@ -263,6 +272,24 @@ outside dante's scope today.
   with "service account name not authorized" from vault-agent-init (seen
   live for sg-shard and virtual-instance-controller). The four VMaaS
   accounts are on the list now; re-run that task on an existing lab.
+- **Everything pinned to `nodeType=cpu` shares one worker on the lab, and
+  the NKE image reserves half of it.** The NKE cloud-init writes
+  `/etc/default/kubelet` with `--cpu-manager-policy=static
+  --reserved-cpus=0-1`, sized for 72-core GB200 hosts; on a 4-vCPU lab
+  host that leaves 2 allocatable CPUs, and ovn-kubernetes control plane,
+  KubeVirt infra, CDI, the gpu-operator operator and longhorn's 3x4 CSI
+  sidecars + 2 UI replicas exceeded them (109% requested, `OutOfcpu`).
+  Two knobs: the lab cluster-node profiles carry `kubelet_extra_args`
+  (`cpu-manager-policy: static`, `reserved-cpus: "0"`), which the
+  bare-metal instance controller writes to that same file before
+  `kubeadm join` (so it takes effect on the next join, not on a running
+  node); and `lab_sizing` trims longhorn to one replica each
+  (values/longhorn-lab.yaml). ytl keeps both defaults. longhorn's driver
+  deployer only re-deploys the CSI sidecar Deployments when their image
+  version changes ("has already been deployed"), so a changed replica count
+  never reaches existing ones; with `lab_sizing` the task deletes the
+  stale Deployments and restarts the deployer, which recreates them at the
+  requested size.
 - **Large manifests cannot travel as script environment.** dante exports
   every script env var, and the kernel rejects a single environment string
   above 128 KiB (E2BIG) for every child process; the KubeVirt CRD is ~450

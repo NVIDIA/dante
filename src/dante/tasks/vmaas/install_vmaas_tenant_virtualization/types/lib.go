@@ -9,6 +9,7 @@ type Config struct {
 	PullSecretName       string `yaml:"pull_secret_name" default:"ngc-launchlayer-vmaas-dev-registry-creds" helptext:"NGC dockerconfigjson Secret created in the kubevirt namespace (virt-operator image lives in the vmaas-dev org)"`
 	NGCLaunchlayerAPIKey string `yaml:"ngc_launchlayer_api_key" envconfig:"ngc_launchlayer_api_key" envalias:"NGC_LAUNCHLAYER_API_KEY" helptext:"NGC API key for the fcypcg1knhby/vmaas-dev org; leave empty if the pull secret already exists in the tenant" secret:"true"`
 	UseEmulation         *bool  `yaml:"use_emulation" default:"false" helptext:"KubeVirt developerConfiguration.useEmulation: run VMs under TCG on workers without /dev/kvm (lab without nested virtualization). Keep false on real hardware"`
+	LabSizing            *bool  `yaml:"lab_sizing" default:"false" helptext:"Size longhorn for a small tenant (one replica of each CSI sidecar and of the UI instead of the chart's 3/2); ytl keeps the chart defaults"`
 	SkipGPUOperator      *bool  `yaml:"skip_gpu_operator" default:"false" helptext:"Leave gpu-operator out (deployed by default as on ytl; idles on hosts without a passthrough GPU)"`
 	TimeoutSeconds       int    `yaml:"timeout_seconds" default:"900" helptext:"Wait per operator/CR (KubeVirt and CDI phase Deployed, longhorn)"`
 }

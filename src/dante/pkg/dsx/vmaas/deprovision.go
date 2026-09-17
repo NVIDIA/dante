@@ -66,15 +66,35 @@ csc="${DANTE_CSC_NAMESPACE}"
 compute_api="http://$(microk8s kubectl -n "$csc" get svc compute-api -o jsonpath='{.spec.clusterIP}'):8080"
 tenant_kubeconfig=` + tenantKubeconfigExpr + `
 tk() { kubectl --kubeconfig "$tenant_kubeconfig" "$@"; }
-ids="$(curl -s -m 20 "$compute_api/v1/instances?org_id=${DANTE_ORG_ID}" | python3 -c '
+list_ids() { # <status filter: active|all>
+  curl -s -m 20 "$compute_api/v1/instances?org_id=${DANTE_ORG_ID}" | python3 -c '
 import json, sys
 types = set(sys.argv[1].split())
 for i in json.load(sys.stdin).get("instances") or []:
-    if i.get("instance_type") in types and i.get("status") not in ("TERMINATED",):
+    if i.get("instance_type") in types and (sys.argv[2] == "all" or i.get("status") != "TERMINATED"):
         print(i["instance_id"])
-' "${DANTE_INSTANCE_TYPES}")"
+' "${DANTE_INSTANCE_TYPES}" "$1"
+}
+# remove_ghost_nodes deletes tenant Node objects named after instances that
+# no longer have a BareMetalInstance. The controller deletes the Node during
+# TERMINATING, but the host keeps running until NICo reimages it and its
+# kubelet re-registers the Node (seen live); once the BareMetalInstance is
+# gone nothing in LaunchLayer removes that ghost (Kubernetes only garbage-
+# collects Nodes through a cloud provider), so it would sit NotReady forever
+# and count as a node in every later check.
+remove_ghost_nodes() {
+  for id in $(list_ids all); do
+    microk8s kubectl -n "${DANTE_DH_NAMESPACE}" get baremetalinstances.launchlayer.nvidia.com "$id" >/dev/null 2>&1 && continue
+    if tk get node "$id" >/dev/null 2>&1; then
+      echo "removing ghost tenant Node $id (instance TERMINATED, BareMetalInstance gone, kubelet re-registered it after the controller's cleanup)"
+      tk delete node "$id" --wait=false >/dev/null 2>&1 || true
+    fi
+  done
+}
+ids="$(list_ids active)"
 if [ -z "$ids" ]; then
   echo "no non-terminated instance of type(s) ${DANTE_INSTANCE_TYPES} owned by ${DANTE_ORG_ID}; nothing to deprovision"
+  remove_ghost_nodes
   exit 0
 fi
 available_hosts() {
@@ -96,6 +116,11 @@ while :; do
     st="$(curl -s -m 20 "$compute_api/v1/instances/$id" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))' 2>/dev/null || true)"
     bmi="$(microk8s kubectl -n "${DANTE_DH_NAMESPACE}" get baremetalinstances.launchlayer.nvidia.com "$id" -o jsonpath='{.status.phase}' 2>/dev/null || echo gone)"
     node="$(tk get node "$id" -o name 2>/dev/null || echo gone)"
+    if [ "$st" = "TERMINATED" ] && [ "${bmi:-gone}" = "gone" ] && [ "$node" != "gone" ]; then
+      echo "removing ghost tenant Node $id (instance TERMINATED, BareMetalInstance gone, kubelet re-registered it after the controller's cleanup)"
+      tk delete node "$id" --wait=false >/dev/null 2>&1 || true
+      node=gone
+    fi
     now="$now [$id status=${st:-?} bmi=${bmi:-gone} node=${node##*/}]"
     [ "$st" = "TERMINATED" ] && [ "${bmi:-gone}" = "gone" ] && [ "$node" = "gone" ] || all_done=0
   done

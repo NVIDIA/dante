@@ -243,8 +243,12 @@ func TestVirtualizationAssets(t *testing.T) {
 	assert.Assert(t, len(kubevirtCRDManifest) > 128*1024, "the CRD is the reason manifests are staged as files")
 	assert.Assert(t, strings.Contains(cdiOperatorManifest, "cdi-operator:v1.63.0"))
 	assert.Assert(t, strings.Contains(longhornValues, "defaultClassReplicaCount: 1"))
+	assert.Assert(t, strings.Contains(longhornValues, "jobEnabled: false"), "ytl-dev2 preUpgradeChecker override")
+	for _, k := range []string{"attacherReplicaCount: 1", "provisionerReplicaCount: 1", "resizerReplicaCount: 1", "snapshotterReplicaCount: 1", "replicas: 1"} {
+		assert.Assert(t, strings.Contains(longhornLabValues, k), k)
+	}
 	assert.Assert(t, strings.Contains(gpuOperatorValues, "sandboxWorkloads:"))
-	for name, script := range map[string]string{"kubevirtCDI": kubevirtCDIScript, "gpuOperatorResources": gpuOperatorResourcesScript, "deprovision": deprovisionScript} {
+	for name, script := range map[string]string{"kubevirtCDI": kubevirtCDIScript, "gpuOperatorResources": gpuOperatorResourcesScript, "deprovision": deprovisionScript, "longhornSizing": longhornSizingScript} {
 		out, err := exec.Command("bash", "-n", "-c", script).CombinedOutput()
 		assert.NilError(t, err, "%s: %s", name, string(out))
 		assert.Assert(t, strings.Contains(script, `kubectl --kubeconfig "$`), name)
