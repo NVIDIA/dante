@@ -39,7 +39,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	if err := eventbus.ApplyJetstreamCRDs(client); err != nil {
+	if err := eventbus.ApplyJetstreamCRDs(client, t.conf.Chart); err != nil {
 		return r, err
 	}
 	r.ApplyEventBusJetstreamCrds = &types.Result{Applied: true}

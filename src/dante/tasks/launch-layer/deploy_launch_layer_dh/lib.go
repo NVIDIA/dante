@@ -40,7 +40,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	if err := launchlayer.DeployLaunchLayerDH(client); err != nil {
+	if err := launchlayer.DeployLaunchLayerDH(client, t.conf.Chart); err != nil {
 		return r, err
 	}
 	r.DeployLaunchLayerDh = &types.Result{Done: true}

@@ -5,6 +5,7 @@ package launchlayer
 
 import (
 	"fmt"
+	nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ type release struct {
 	chartRef  string
 	version   string
 	values    []string
+	override  nico_types.HelmReleaseOverride
 }
 
 // DeployCNPGOperator installs the shared CloudNativePG operator
@@ -68,10 +70,15 @@ func DeployCNPGSharedCluster(client nico.Client) error {
 // same, already-reverified-correct password succeeded cleanly), even
 // though the password itself is correct by the time this runs. Safe to
 // retry because deployRelease now clears any leftover hook Jobs first.
-func DeployLaunchLayerDH(client nico.Client) error {
+func DeployLaunchLayerDH(client nico.Client, overrides ...nico_types.HelmReleaseOverride) error {
+	var selection nico_types.HelmReleaseOverride
+	if len(overrides) > 0 {
+		selection = overrides[0]
+	}
 	if err := deployReleaseWithRetry(client, release{
 		name: "inventory", namespace: "launchlayer-dh",
 		chartRef: "dsx-ngc-ll/mono-launch-layer", version: "v1.1.34",
+		override: selection,
 		values: []string{
 			launchLayerDisableAllValues,
 			inventoryValues,
@@ -104,10 +111,15 @@ func DeployLaunchLayerDH(client nico.Client) error {
 // Retries on failure -- see DeployLaunchLayerDH's doc comment for why.
 // keycloakSecretsDir and ngcLaunchlayerAPIKey are threaded through to each
 // ApplyCSCResources preflight retry -- see that function's doc comment.
-func DeployLaunchLayerCSC(client nico.Client, keycloakSecretsDir, ngcLaunchlayerAPIKey string) error {
+func DeployLaunchLayerCSC(client nico.Client, keycloakSecretsDir, ngcLaunchlayerAPIKey string, overrides ...nico_types.HelmReleaseOverride) error {
+	var selection nico_types.HelmReleaseOverride
+	if len(overrides) > 0 {
+		selection = overrides[0]
+	}
 	return deployReleaseWithRetry(client, release{
 		name: "csc", namespace: "launchlayer-csc",
 		chartRef: "dsx-ngc-ll/mono-launch-layer", version: "v1.1.34",
+		override: selection,
 		values: []string{
 			launchLayerDisableAllValues,
 			cscGlobalValues,
@@ -161,6 +173,7 @@ func deployReleaseWithRetry(client nico.Client, r release, attempts int, preflig
 // doesn't wedge future runs.
 func deployRelease(client nico.Client, r release) error {
 	const timeoutSeconds = 300
+	r.chartRef, r.version = r.override.Resolve(r.chartRef, r.version)
 	env := map[string]string{}
 	var script strings.Builder
 
@@ -215,6 +228,9 @@ esac
 		helmArgs = append(helmArgs, "--version", r.version)
 	}
 	helmArgs = append(helmArgs, valuesArgs...)
+	for _, file := range r.override.ValuesFiles {
+		helmArgs = append(helmArgs, "-f", file)
+	}
 	helmArgs = append(helmArgs, "--wait", "--timeout", strconv.Itoa(timeoutSeconds)+"s")
 
 	// "|| HELM_STATUS=$?": under this script's set -euo pipefail, a bare

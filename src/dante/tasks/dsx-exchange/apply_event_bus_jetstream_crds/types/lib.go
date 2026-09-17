@@ -3,9 +3,12 @@
 
 package apply_event_bus_jetstream_crds
 
+import nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
+
 // Config controls applying the nats-event-bus chart's nack subchart CRDs.
 type Config struct {
-	Skip *bool `yaml:"skip" default:"false" helptext:"If true, skip applying JetStream CRDs"`
+	Chart nico_types.HelmReleaseOverride `yaml:"chart" helptext:"Chart containing the nack dependency; defaults to the published event-bus chart"`
+	Skip  *bool                          `yaml:"skip" default:"false" helptext:"If true, skip applying JetStream CRDs"`
 }
 
 // Result records that JetStream CRDs were applied.

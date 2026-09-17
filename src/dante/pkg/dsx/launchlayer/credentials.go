@@ -36,11 +36,16 @@ const DefaultSSHSecretsDir = "/tmp/dante-launch-layer-secrets"
 // constant isn't desired; this function takes the resolved path instead, to
 // keep the two packages independent. sshSecretsDir defaults to
 // DefaultSSHSecretsDir when empty.
-func SeedLaunchLayerDHCredentials(client nico.Client, ngcLaunchlayerAPIKey, keycloakSecretsDir, sshSecretsDir string) error {
+func SeedLaunchLayerDHCredentials(client nico.Client, ngcLaunchlayerAPIKey, keycloakSecretsDir, sshSecretsDir string, sourcePaths ...string) error {
+	sourcePath := ""
+	if len(sourcePaths) > 0 {
+		sourcePath = sourcePaths[0]
+	}
 	if strings.TrimSpace(sshSecretsDir) == "" {
 		sshSecretsDir = DefaultSSHSecretsDir
 	}
 	return client.RunScript(seedLaunchLayerDHCredentialsScript, map[string]string{
+		"DANTE_LAUNCH_LAYER_NICO_SOURCE_PATH":          sourcePath,
 		"DANTE_NGC_LAUNCHLAYER_API_KEY":                ngcLaunchlayerAPIKey,
 		"DANTE_LAUNCH_LAYER_KEYCLOAK_SECRETS_DIR":      keycloakSecretsDir,
 		"DANTE_LAUNCH_LAYER_SSH_SECRETS_DIR":           sshSecretsDir,
@@ -63,17 +68,22 @@ microk8s kubectl patch felixconfiguration default --type merge -p '{"spec":{"xdp
 echo "== fix 2: nico-rest-api issuer (externalBaseURL) fix =="
 NICO_REST_FIX_VALUES_FILE="$(mktemp)"
 printf '%s' "${DANTE_NICO_REST_EXTERNAL_BASE_URL_FIX_VALUES}" > "${NICO_REST_FIX_VALUES_FILE}"
-helm upgrade nico-rest ~/nico/infra-controller-fork-dante-lab/helm/rest/nico-rest -n nico-rest \
+NICO_SOURCE_PATH="${DANTE_LAUNCH_LAYER_NICO_SOURCE_PATH:-$HOME/nico/infra-controller-fork-dante-lab}"
+helm upgrade nico-rest "${NICO_SOURCE_PATH}/helm/rest/nico-rest" -n nico-rest \
   --reuse-values -f "${NICO_REST_FIX_VALUES_FILE}"
 microk8s kubectl -n nico-rest rollout restart deployment/nico-rest-api
 microk8s kubectl -n nico-rest rollout status deployment/nico-rest-api --timeout=120s
 
 echo "== launch-layer NGC creds (fcypcg1knhby/vmaas-dev) =="
 vexec kv put kv/ngc/dsx/api-key/launchlayer-vmaas-dev key="${DANTE_NGC_LAUNCHLAYER_API_KEY}" > /dev/null
+if [ -n "${DANTE_NGC_LAUNCHLAYER_API_KEY}" ]; then
 echo "$DANTE_NGC_LAUNCHLAYER_API_KEY" | docker login nvcr.io -u '$oauthtoken' --password-stdin
 helm repo add dsx-ngc-ll "https://helm.ngc.nvidia.com/fcypcg1knhby/vmaas-dev/" \
   --username '$oauthtoken' --password "${DANTE_NGC_LAUNCHLAYER_API_KEY}" --force-update
 helm repo update dsx-ngc-ll
+else
+  echo "Using local LaunchLayer images; registry login is unnecessary"
+fi
 
 echo "== inventory NICo serviceAuth =="
 vexec kv put kv/components/nico/inventory-serviceauth \

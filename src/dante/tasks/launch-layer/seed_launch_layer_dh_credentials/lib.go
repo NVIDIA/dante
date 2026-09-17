@@ -37,7 +37,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, nil
 	}
 	apiKey := t.conf.NGCLaunchlayerAPIKey
-	if apiKey == "" {
+	if apiKey == "" && (t.conf.LocalImages == nil || !*t.conf.LocalImages) {
 		return r, fmt.Errorf("%s requires ngc_launchlayer_api_key (set NGC_LAUNCHLAYER_API_KEY)", TaskName)
 	}
 	keycloakSecretsDir := t.conf.KeycloakSecretsDir
@@ -61,7 +61,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	if err := launchlayer.SeedLaunchLayerDHCredentials(client, apiKey, keycloakSecretsDir, t.conf.SSHSecretsDir); err != nil {
+	if err := launchlayer.SeedLaunchLayerDHCredentials(client, apiKey, keycloakSecretsDir, t.conf.SSHSecretsDir, t.conf.NicoSourcePath); err != nil {
 		return r, err
 	}
 	r.SeedLaunchLayerDhCredentials = &types.Result{Done: true}

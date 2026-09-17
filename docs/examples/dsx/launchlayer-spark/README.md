@@ -1,5 +1,66 @@
 # Launch Layer on SP15: reviewer handoff
 
+## September 16 rebuild checkpoint
+
+Current development uses DANTE's shared `dev` branch. The SP15 rebuild sources
+NICo from `https://github.com/dsx-ai-factory/infra-controller.git`, the upstream
+repository, with the tested `main` commit pinned to
+`4088a7dad2bcfe49f575b86743243d6b44ffeb82`. The BMC build applies the compatibility
+patches versioned with DANTE; this is an upstream source build with explicit
+patches. It does not use a NICo fork.
+
+For a new workspace generated from the latest upstream branch, supply
+`--repository https://github.com/dsx-ai-factory/infra-controller.git --revision main`
+to the NICo MicroK8s workspace generator and record the resolved commit. Keep
+the resolved pin for a test run so a later `main` update does not change its
+inputs. Existing directory names containing `fork` do not select a repository;
+the configured checkout URL and revision do.
+
+The current VM checkpoint is `qa/testwave-ll-bm-qa.yaml`: all eight
+`Test_E2E_BM_Lifecycle` tests, including provisioning, real SSH and deletion.
+The profile uses empty security-group lists. It does not cover KubeVirt,
+storage, gateways, the permission matrix or the complete NICo QA repository.
+The TestWave build and annotation correction are documented under QA below.
+The BM profile allows 30 minutes for VPC deletion because NICo's cleanup
+validation and host reboot exceeded the earlier 15-minute budget on SP15.
+The test still requires the VPC to disappear through the API.
+
+The rebuild uses these task settings to consume locally built source images
+and charts. Chart and values paths refer to the Spark filesystem. Values files
+are layered after bundled defaults, in the listed order. An explicit chart
+reference does not inherit the published chart's version pin.
+
+| Task setting | Default | Purpose |
+| --- | --- | --- |
+| `apply-event-bus-jetstream-crds.chart` | Published NATS event-bus chart | Select the chart containing the nack CRDs. |
+| `deploy-event-bus.releases.<release>` | Bundled release settings | Override a named event-bus release's chart or final values files. |
+| `deploy-launch-layer-dh.chart` / `deploy-launch-layer-csc.chart` | Published LL chart | Select the source chart and local image values. |
+| `chart.ref` / `chart.version` / `chart.values_files` | Empty | Chart directory, repository/chart or OCI reference; optional version; final values paths. The same fields apply to each event-bus release override. |
+| `configure-event-bus-keycloak-realm.frontend_url` | Empty | Set the stable Keycloak base URL used by token issuers. |
+| `seed-launch-layer-dh-credentials.local_images` | `false` | Allow empty NGC credentials when local images are configured. |
+| `seed-launch-layer-dh-credentials.nico_source_path` | Legacy lab checkout path | Select the actual NICo checkout used to configure its REST chart. |
+
+For example, merge these task settings into the generated workspace, using
+paths and values for that deployment:
+
+```yaml
+tasks:
+  deploy-launch-layer-dh:
+    chart:
+      ref: /home/sp15/rebuild-20260916/launchlayer/deploy/launch-layer
+      values_files:
+        - /home/sp15/rebuild-20260916/platform-values/dh-values.json
+  seed-launch-layer-dh-credentials:
+    local_images: true
+    nico_source_path: /home/sp15/rebuild-20260916/infra-controller-dante-lab
+```
+
+The September 11 instance IDs, SSH instructions and versions in the historical
+handoff below describe that earlier installation. They are not current SP15
+inventory after the September 16 rebuild.
+
+## Historical September 11 handoff
+
 This is a working, locally repaired demo, not a verified clean-install recipe.
 On September 11, 2026 (UTC), Launch Layer completed a bare-metal request against
 Nico in DANTE. Nico's standard installer wrote Rocky Linux 10.2 ARM64 onto a
@@ -222,8 +283,7 @@ The earlier 84 passes came from five selected suites, not either complete QA
 repository: Nico site CLI (26), VPC CLI (23), OS CLI (22), LL VPC (5), and LL
 bare-metal lifecycle (8). Earlier failed attempts are not included in that
 number. Both complete repositories were collected on September 11: 2,017 Nico
-tests and 1,669 LL tests. Complete execution is now underway; do not describe
-those repositories as fully passing.
+tests and 1,669 LL tests. Those counts describe collection, not passing runs.
 
 Exact test sources:
 
@@ -235,7 +295,10 @@ Exact test sources:
   `task/test-milestone4-with-testwave`.
 - TestWave: `https://gitlab-master.nvidia.com/testwave/testwave`,
   commit `bc0c051c6968bd61f210a96dd903fde35d10bb3e`, with the native ARM
-  artifact-uploader patch in `qa/testwave-native-arm.patch`.
+  artifact-uploader patch in `qa/testwave-native-arm.patch` and the workflow
+  annotation propagation fix in `qa/testwave-workflow-annotations.patch`.
+  `qa/build-testwave.sh` applies both to an archive of the pinned upstream
+  source before building the images; it leaves the input checkout untouched.
 
 `qa/` contains the original runner Dockerfiles, selected-suite workflows,
 complete-suite workflows, TestWave Helm values, QA identity setup, and the
@@ -248,6 +311,7 @@ From this directory, with the clean pinned
 QA checkouts in `NICO_QA_SOURCE` and `LL_QA_SOURCE`:
 
 ```bash
+bash qa/build-testwave.sh "$TESTWAVE_SOURCE"
 docker build -f qa/Dockerfile.nico-qa -t localhost:5000/nico-qa:5caabc1-sp15-arm "$NICO_QA_SOURCE"
 docker build -f qa/Dockerfile.vmaas-qa -t localhost:5000/vmaas-qa:663c19a-arm "$LL_QA_SOURCE"
 docker save localhost:5000/nico-qa:5caabc1-sp15-arm localhost:5000/vmaas-qa:663c19a-arm |
@@ -268,19 +332,30 @@ To launch the full suites against this lab:
 ```bash
 microk8s kubectl apply -f qa/local-only-networkpolicy.json
 microk8s kubectl apply -f qa/testwave-full-qa.json
-microk8s kubectl annotate task -n spark-qa launchlayer-full-qa \
-  'k8s.v1.cni.cncf.io/networks=[{"name":"vm-bmc-admin","namespace":"nico-system","interface":"bmcadmin","ips":["192.168.49.206/24"]}]' --overwrite
 curl -fsS -X POST http://127.0.0.1:18895/taskrun/create -H 'Content-Type: application/json' \
   --data '{"taskName":"nico-full-qa","namespace":"spark-qa"}'
 curl -fsS -X POST http://127.0.0.1:18895/taskrun/create -H 'Content-Type: application/json' \
   --data '{"taskName":"launchlayer-full-qa","namespace":"spark-qa"}'
 ```
 
-The TestWave API must be forwarded to localhost:18895. Only one LL BM/full
-runner may use the static address 192.168.49.206 at a time. Keep the existing
+The TestWave API must be forwarded to localhost:18895. The LL workflow
+definitions declare their Multus attachment. The TestWave source correction
+packaged by `qa/build-testwave.sh` propagates that declaration to generated
+Tasks and Pods; no separate Task annotation is required. Use the matching
+`qa/testwave-spark-values.yaml` image tags when deploying those images. Only one LL BM/full/retained-SSH runner may use the static
+address 192.168.49.206 at a time. Keep the existing
 `spark-qa-local-only` NetworkPolicy: tests must not reach their default company
 environments. JUnit is written to `/artifacts/junit-test-report.xml`, including
 failures, errors, and skips. Do not use a pass-only filtered report.
+
+For the focused provisioning and SSH check, apply
+`qa/testwave-ll-rocky-ssh.yaml` and trigger `launchlayer-rocky-ssh` through the
+same API. It selects the first five lifecycle tests and retains the VM and
+VPC for inspection. The full `launchlayer-bm-qa` workflow runs all eight
+tests, including deletion. LaunchLayer generates the `ubuntu` SSH account
+even for the Rocky image, so both workflows use `LL_BM_SSH_USER=ubuntu`.
+Terminate a retained instance through the compute API and wait for it to
+disappear before deleting its VPC or starting another single-host run.
 
 The SP15 Nico integration branch uses the local Keycloak client-credentials
 flow and renews bearer tokens during long API runs. It discovers the current

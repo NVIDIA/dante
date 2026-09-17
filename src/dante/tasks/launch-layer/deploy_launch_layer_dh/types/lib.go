@@ -3,9 +3,12 @@
 
 package deploy_launch_layer_dh
 
+import nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
+
 // Config controls the DH-tier inventory Helm release.
 type Config struct {
-	Skip *bool `yaml:"skip" default:"false" helptext:"If true, skip deploy-launch-layer-dh"`
+	Chart nico_types.HelmReleaseOverride `yaml:"chart" helptext:"Optional chart and final values files on the target host"`
+	Skip  *bool                          `yaml:"skip" default:"false" helptext:"If true, skip deploy-launch-layer-dh"`
 }
 
 // Result records that the DH-tier launch-layer release was deployed.

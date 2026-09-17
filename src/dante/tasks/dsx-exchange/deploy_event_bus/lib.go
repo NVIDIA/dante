@@ -39,7 +39,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	if err := eventbus.DeployReleases(client); err != nil {
+	if err := eventbus.DeployReleases(client, t.conf.Releases); err != nil {
 		return r, err
 	}
 	r.DeployEventBus = &types.Result{Deployed: true}

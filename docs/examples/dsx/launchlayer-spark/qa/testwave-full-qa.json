@@ -121,7 +121,10 @@
       "kind": "TestWorkflow",
       "metadata": {
         "name": "launchlayer-full-qa",
-        "namespace": "spark-qa"
+        "namespace": "spark-qa",
+        "annotations": {
+          "k8s.v1.cni.cncf.io/networks": "[{\"name\":\"vm-bmc-admin\",\"namespace\":\"nico-system\",\"interface\":\"bmcadmin\",\"ips\":[\"192.168.49.206/24\"]}]"
+        }
       },
       "spec": {
         "targetCluster": "sp15",
@@ -202,7 +205,7 @@
                 },
                 {
                   "name": "LL_BM_SSH_USER",
-                  "value": "rocky"
+                  "value": "ubuntu"
                 },
                 {
                   "name": "VMAAS_BM_SSH_BEST_EFFORT",
