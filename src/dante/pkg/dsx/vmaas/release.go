@@ -30,10 +30,20 @@ type release struct {
 	// kubeconfig ensureTenantKubeconfig wrote at tenantKubeconfigPath
 	// instead of the host MicroK8s cluster.
 	tenant bool
+	// repo, when set, is `helm repo add`ed (idempotently) before the pull/
+	// install so charts outside the NGC vmaas-dev repo (longhorn,
+	// gpu-operator) resolve on a fresh admin host.
+	repo helmRepo
 	// noWait skips --wait. Tenant-side releases are installed before the
 	// first worker exists, so nothing can become Ready yet; they are checked
 	// by validate-vmaas-tenant once the worker joined.
 	noWait bool
+}
+
+// helmRepo names a chart repository to register before installing.
+type helmRepo struct {
+	name string
+	url  string
 }
 
 // tenantKubeconfigPath is where the tenant admin kubeconfig is extracted on
@@ -78,6 +88,10 @@ func releaseScript(r release) (string, map[string]string) {
 		kubeconfigArgs = []string{"--kubeconfig", "${tenant_kubeconfig}"}
 	}
 
+	if r.repo.name != "" {
+		fmt.Fprintf(&script, "helm repo add %s %s --force-update >/dev/null\nhelm repo update %s >/dev/null\n",
+			shellQuote(r.repo.name), shellQuote(r.repo.url), shellQuote(r.repo.name))
+	}
 	chartRef := r.chartRef
 	var valuesArgs []string
 	if len(r.chartValuesFiles) > 0 {

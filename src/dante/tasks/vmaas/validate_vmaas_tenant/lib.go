@@ -40,7 +40,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	if err := vmaas.ValidateTenant(client, vmaas.ValidateTenantRequest{DHNamespace: t.conf.DHNamespace, MinNodes: t.conf.MinNodes, WaitSeconds: t.conf.WaitSeconds}); err != nil {
+	if err := vmaas.ValidateTenant(client, vmaas.ValidateTenantRequest{
+		DHNamespace: t.conf.DHNamespace, MinNodes: t.conf.MinNodes, WaitSeconds: t.conf.WaitSeconds,
+		ExpectVirtualization: t.conf.ExpectVirtualization == nil || *t.conf.ExpectVirtualization,
+		SkipGPUOperator:      t.conf.SkipGPUOperator != nil && *t.conf.SkipGPUOperator,
+	}); err != nil {
 		return r, err
 	}
 	r.ValidateVmaasTenant = &types.Result{Done: true}

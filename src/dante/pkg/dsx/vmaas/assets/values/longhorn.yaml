@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Carried verbatim from dsx-sbom 4de257f components/launchlayer-vmaas-compute/
+# components/longhorn/values.yaml, except: nothing (chart values passed as-is).
+persistence:
+  defaultClass: true
+  defaultClassReplicaCount: 1 # single tenant worker in Phase 1
