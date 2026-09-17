@@ -40,6 +40,9 @@ type TenantVirtualizationRequest struct {
 	// UseEmulation sets KubeVirt developerConfiguration.useEmulation. Lab
 	// knob for workers without /dev/kvm; false on real hardware.
 	UseEmulation bool
+	// LabSizing layers values/longhorn-lab.yaml (one replica of each CSI
+	// sidecar and of the UI) for small tenants; ytl keeps the chart defaults.
+	LabSizing bool
 	// SkipGPUOperator leaves gpu-operator out (it is deployed by default,
 	// as on ytl, and idles on hosts without a passthrough GPU).
 	SkipGPUOperator bool
@@ -95,13 +98,30 @@ func InstallTenantVirtualization(client nico.Client, req TenantVirtualizationReq
 	if err := client.RunScript(kubevirtCDIScript, env); err != nil {
 		return fmt.Errorf("vmaas.InstallTenantVirtualization: kubevirt/cdi: %w", err)
 	}
+	longhorn := []string{longhornValues}
+	if req.LabSizing {
+		longhorn = append(longhorn, longhornLabValues)
+	}
 	if err := deployRelease(client, release{
 		name: "longhorn", namespace: LonghornNamespace,
 		repo:     helmRepo{name: LonghornChartRepoName, url: LonghornChartRepoURL},
 		chartRef: LonghornChartRepoName + "/longhorn", version: LonghornChartVersion,
-		values: []string{longhornValues}, tenant: true,
+		values: longhorn, tenant: true,
 	}); err != nil {
 		return fmt.Errorf("vmaas.InstallTenantVirtualization: longhorn: %w", err)
+	}
+	if req.LabSizing {
+		// longhorn-driver-deployer creates the CSI sidecar Deployments and,
+		// on later runs, only re-deploys when the CSI image version changed
+		// ("has already been deployed", seen live), so a new replica count
+		// never reaches existing Deployments. Delete the ones that differ and
+		// restart the deployer; it recreates them at the requested size.
+		if err := client.RunScript(longhornSizingScript, map[string]string{
+			"DANTE_LONGHORN_NAMESPACE": LonghornNamespace,
+			"DANTE_TIMEOUT_SECONDS":    strconv.Itoa(req.TimeoutSeconds),
+		}); err != nil {
+			return fmt.Errorf("vmaas.InstallTenantVirtualization: longhorn sizing: %w", err)
+		}
 	}
 	if req.SkipGPUOperator {
 		return nil
@@ -195,4 +215,40 @@ tk() { kubectl --kubeconfig "$tenant_kubeconfig" "$@"; }
 tk create namespace "${DANTE_GPU_OPERATOR_NAMESPACE}" --dry-run=client -o yaml | tk apply -f - >/dev/null
 tk -n "${DANTE_GPU_OPERATOR_NAMESPACE}" apply -f "${HOME}/.dante/vmaas/manifests/gpu-operator-resources.yaml" >/dev/null
 echo "applied gpu-operator resources"
+`
+
+// longhornSizingScript makes longhorn-driver-deployer recreate the CSI
+// sidecar Deployments whose replica count differs from the chart values it
+// was given (env CSI_*_REPLICA_COUNT).
+const longhornSizingScript = `
+set -eu
+export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
+` + kubectlFallback + `
+tenant_kubeconfig=` + tenantKubeconfigExpr + `
+tk() { kubectl --kubeconfig "$tenant_kubeconfig" "$@"; }
+ns="${DANTE_LONGHORN_NAMESPACE}"
+want() { tk -n "$ns" get deploy longhorn-driver-deployer -o jsonpath="{.spec.template.spec.containers[0].env[?(@.name==\"$1\")].value}"; }
+stale=""
+for pair in csi-attacher:CSI_ATTACHER_REPLICA_COUNT csi-provisioner:CSI_PROVISIONER_REPLICA_COUNT csi-resizer:CSI_RESIZER_REPLICA_COUNT csi-snapshotter:CSI_SNAPSHOTTER_REPLICA_COUNT; do
+  dep="${pair%%:*}"; var="${pair##*:}"
+  desired="$(want "$var")"; [ -n "$desired" ] || continue
+  have="$(tk -n "$ns" get deploy "$dep" -o jsonpath='{.spec.replicas}' 2>/dev/null || true)"
+  [ -n "$have" ] && [ "$have" != "$desired" ] && stale="$stale $dep"
+done
+if [ -z "$stale" ]; then
+  echo "longhorn CSI sidecar deployments already at the requested replica counts"
+  exit 0
+fi
+echo "longhorn CSI sidecar deployments with a stale replica count:$stale -- recreating through longhorn-driver-deployer"
+for dep in $stale; do tk -n "$ns" delete deploy "$dep" --wait=true >/dev/null; done
+tk -n "$ns" rollout restart deploy/longhorn-driver-deployer >/dev/null
+tk -n "$ns" rollout status deploy/longhorn-driver-deployer --timeout="${DANTE_TIMEOUT_SECONDS}s" >/dev/null
+for dep in $stale; do
+  for _ in $(seq 1 $(( DANTE_TIMEOUT_SECONDS / 5 ))); do
+    tk -n "$ns" get deploy "$dep" >/dev/null 2>&1 && break
+    sleep 5
+  done
+  tk -n "$ns" rollout status "deploy/$dep" --timeout="${DANTE_TIMEOUT_SECONDS}s" >/dev/null || { echo "POSTCONDITION FAILED: $ns/$dep not recreated by longhorn-driver-deployer" >&2; exit 1; }
+  echo "$ns/$dep recreated with $(tk -n "$ns" get deploy "$dep" -o jsonpath='{.spec.replicas}') replica(s)"
+done
 `
