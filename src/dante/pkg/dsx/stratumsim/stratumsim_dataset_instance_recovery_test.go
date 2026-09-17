@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestDatasetInstanceWorkersDrainInFlight(t *testing.T) {
@@ -230,6 +232,108 @@ func TestDatasetInstanceRecovery(t *testing.T) {
 			// fail without releasing or creating anything after expiration.
 			if mode == "deadline" && !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				t.Fatalf("recovery did not respect its deadline: %v", err)
+			}
+		})
+	}
+}
+
+func TestDatasetUncertainCreateWaitsForDelayedEvidenceWithoutReplay(t *testing.T) {
+	for _, mode := range []string{"late-rest", "late-core", "rest-unavailable", "core-unavailable", "conflict", "forbidden-read", "bad-request", "absent", "cancelled"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			var posts, readsAfterPost, findsAfterPost atomic.Int32
+			orphan := testDatasetOrphan(t)
+			rest := nicoNamedResource{ID: orphan.ID.Value, Name: "host-instance", MachineID: "machine", TenantID: "tenant"}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.Method == http.MethodPost {
+					posts.Add(1)
+					if mode == "cancelled" {
+						cancel()
+					}
+					if mode == "bad-request" {
+						w.WriteHeader(400)
+					} else {
+						w.WriteHeader(500)
+					}
+					return
+				}
+				if req.Method != http.MethodGet || !strings.HasSuffix(req.URL.Path, "/instance") || req.URL.Query().Get("machineId") != "machine" {
+					t.Errorf("unexpected recovery request: %s %s", req.Method, req.URL)
+					w.WriteHeader(500)
+					return
+				}
+				var n int32
+				if posts.Load() > 0 {
+					n = readsAfterPost.Add(1)
+				}
+				if mode == "forbidden-read" && n > 0 {
+					w.WriteHeader(403)
+					return
+				}
+				if mode == "rest-unavailable" && n == 1 {
+					w.WriteHeader(503)
+					return
+				}
+				rows := []nicoNamedResource{}
+				if n >= 4 && mode != "absent" {
+					row := rest
+					if mode == "conflict" {
+						row.TenantID = "foreign"
+					}
+					rows = append(rows, row)
+				}
+				writeLifecycleJSON(t, w, 200, rows)
+			}))
+			defer server.Close()
+			s := newTestMachineFlowSession(t, testMachineFlowSession{client: newTestLifecycleHTTPClient(server.Client(), false), token: "token", req: nico.LifecycleRequest{BaseURL: server.URL, Organization: "test-org"}})
+			s.datasetInstances = &stratumSIMDatasetInstanceRecovery{
+				settle: 50 * time.Millisecond, poll: time.Millisecond, budget: time.Second,
+				find: func(context.Context, string) ([]stratumSIMCoreInstance, error) {
+					if posts.Load() == 0 {
+						return nil, nil
+					}
+					n := findsAfterPost.Add(1)
+					if mode == "core-unavailable" && n == 1 {
+						return nil, status.Error(codes.Unavailable, "temporary Core outage")
+					}
+					if mode == "late-core" && n >= 2 {
+						return []stratumSIMCoreInstance{orphan}, nil
+					}
+					return nil, nil
+				},
+				verifyHost: func(context.Context, string) error {
+					t.Error("unexpected compensation")
+					return errors.New("unexpected compensation")
+				},
+				release: func(context.Context, string) error {
+					t.Error("unexpected release")
+					return errors.New("unexpected release")
+				},
+				scout: func(context.Context, string) (string, error) {
+					t.Error("unexpected Scout")
+					return "", errors.New("unexpected Scout")
+				},
+			}
+			row, created, _, err := s.ensureStratumSIMDatasetInstance(ctx, "host-instance", map[string]any{"machineId": "machine", "vpcId": "vpc"}, func(r nicoNamedResource) bool { return r.MachineID == "machine" && r.TenantID == "tenant" }, nil)
+			if mode == "late-rest" || mode == "late-core" || mode == "rest-unavailable" || mode == "core-unavailable" {
+				if err != nil || row.ID != rest.ID || created {
+					t.Fatalf("row=%v created=%v err=%v", row, created, err)
+				}
+			} else if err == nil {
+				t.Fatal("unsafe or unresolved create succeeded")
+			}
+			if posts.Load() != 1 {
+				t.Fatalf("uncertain POST replayed: %d", posts.Load())
+			}
+			if mode == "absent" && readsAfterPost.Load() < 2 {
+				t.Fatal("gave up on first empty observation")
+			}
+			if mode == "bad-request" && readsAfterPost.Load() != 0 {
+				t.Fatal("retried permanent rejection")
+			}
+			if mode == "forbidden-read" && readsAfterPost.Load() != 1 {
+				t.Fatal("retried forbidden read")
 			}
 		})
 	}

@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"net"
@@ -22,6 +23,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
+	"github.com/nvidia/dante/src/dante/pkg/log"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -200,7 +202,7 @@ func (c Client) ReconcileStratumSIMHost(ctx context.Context, certificate *Client
 	// Its PXE endpoint deliberately has no Scout boot image in this phase.
 	// A dataset retry/release must wait, without changing state or claiming a
 	// successful boot. Keep the standalone host's existing behavior unchanged.
-	if stratumSIMDatasetAwaitingPlatformConfiguration(req.DatasetNamespace, link.MachineID, machine.State) {
+	if stratumSIMDatasetAwaitingCore(req.DatasetNamespace, link.MachineID, machine.State) {
 		return result, nil
 	}
 	if !strings.Contains(machine.State, "WaitingForDiscovery") && strings.HasPrefix(link.MachineID, "fm100p") {
@@ -335,7 +337,55 @@ func (c Client) ReconcileStratumSIMHost(ctx context.Context, certificate *Client
 		}
 		return nil
 	})
+	if err != nil {
+		state, refreshErr := refreshStratumSIMDatasetPXEState(ctx, req, link.MachineID, err, func(ctx context.Context) (json.RawMessage, error) {
+			// Deliberately bypass the pass-wide snapshot after a PXE rejection.
+			return c.GetForgeMachineSnapshot(ctx, certificate, link.MachineID)
+		})
+		if refreshErr == nil {
+			log.Info("Dataset Scout deferred after PXE state refresh", "machine_id", link.MachineID, "previous_state", result.State, "state", state)
+			result.State = state
+		}
+		err = refreshErr
+	}
 	return result, err
+}
+
+// A failed fetch is not proof of a successful Scout boot. If Core has moved to
+// a known non-Scout phase, defer to the next bounded lifecycle pass instead of
+// restarting dataset enrollment. Unknown states and identity mismatches fail.
+func refreshStratumSIMDatasetPXEState(ctx context.Context, req StratumSIMHostRequest, machineID string, pxeErr error, refresh func(context.Context) (json.RawMessage, error)) (string, error) {
+	var rejection *stratumSIMNativePXERejection
+	if req.DatasetNamespace == "" || !strings.HasPrefix(machineID, "fm100h") || !errors.As(pxeErr, &rejection) {
+		return "", pxeErr
+	}
+	if err := ctx.Err(); err != nil {
+		return "", errors.Join(pxeErr, err)
+	}
+	snapshot, err := refresh(ctx)
+	if err != nil {
+		return "", errors.Join(pxeErr, err)
+	}
+	var machine struct {
+		ID struct {
+			ID string `json:"id"`
+		} `json:"id"`
+		State   string `json:"state"`
+		BMCInfo struct {
+			IP  string `json:"ip"`
+			MAC string `json:"mac"`
+		} `json:"bmc_info"`
+	}
+	if err = json.Unmarshal(snapshot, &machine); err != nil {
+		return "", errors.Join(pxeErr, err)
+	}
+	if machine.ID.ID != machineID || machine.BMCInfo.IP != req.BMCIPAddress || !strings.EqualFold(machine.BMCInfo.MAC, req.Identity.BMCMACAddress) {
+		return "", errors.Join(pxeErr, fmt.Errorf("PXE state refresh returned a mismatched Machine identity"))
+	}
+	if !stratumSIMHostNeedsScout(machine.State) || !stratumSIMHostRequiresScoutPXE(machineID, machine.State) || stratumSIMDatasetAwaitingCore(req.DatasetNamespace, machineID, machine.State) {
+		return machine.State, nil
+	}
+	return "", pxeErr
 }
 
 func (s *stratumSIMScoutSession) scoutConnection(admin grpc.ClientConnInterface, serverName string, certificate *ClientCertificate, reuse bool) (*grpc.ClientConn, error) {
@@ -382,6 +432,24 @@ func stratumSIMHostNeedsScout(state string) bool {
 
 func stratumSIMDatasetAwaitingPlatformConfiguration(namespace, machineID, state string) bool {
 	return namespace != "" && strings.HasPrefix(machineID, "fm100h") && strings.HasPrefix(state, "Assigned/HostPlatformConfiguration {")
+}
+
+func stratumSIMDatasetAwaitingCore(namespace, machineID, state string) bool {
+	if namespace == "" || !strings.HasPrefix(machineID, "fm100h") {
+		return false
+	}
+	if stratumSIMDatasetAwaitingPlatformConfiguration(namespace, machineID, state) {
+		return true
+	}
+	// These allocation phases configure services in Core and do not serve
+	// Scout PXE. Do not generalize to Assigned/*: release/reprovision boots
+	// still require Scout and unknown/failed states must not be hidden.
+	switch state {
+	case "Assigned/Init", "Assigned/WaitingForNetworkSegmentToBeReady", "Assigned/WaitingForNetworkConfig", "Assigned/WaitingForStorageConfig", "Assigned/WaitingForExtensionServicesConfig":
+		return true
+	default:
+		return false
+	}
 }
 
 func stratumSIMHostShouldReportReboot(namespace, state string) bool {

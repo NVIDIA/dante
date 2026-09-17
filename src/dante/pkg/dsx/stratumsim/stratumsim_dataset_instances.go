@@ -22,6 +22,8 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
@@ -213,17 +215,34 @@ func (s *MachineFlowSession) ensureStratumSIMDatasetInstance(ctx context.Context
 			return nil
 		}
 	}
-	reconcile := func() (nicoNamedResource, bool, error) {
-		row, err := readREST()
-		if err != nil || row.ID != "" {
-			return row, false, err
-		}
-		core, err := r.find(ctx, machine)
-		if err != nil {
-			return row, false, err
-		}
-		if len(core) == 0 {
-			return row, false, nil
+	reconcile := func(waitForAppearance bool) (nicoNamedResource, bool, error) {
+		var row nicoNamedResource
+		var core []stratumSIMCoreInstance
+		var err error
+		until := time.Now().Add(r.settle)
+		for {
+			if err = ctx.Err(); err != nil {
+				return row, false, err
+			}
+			row, err = readREST()
+			if err == nil && row.ID != "" {
+				return row, false, nil
+			}
+			if err == nil {
+				core, err = r.find(ctx, machine)
+				if err == nil && len(core) > 0 {
+					break
+				}
+			}
+			// A timed-out write may still be queued: neither API has to show
+			// it on the first read. Keep this worker in the current phase while
+			// observing; never turn temporary absence into another POST.
+			if !waitForAppearance || (err != nil && !stratumSIMInstanceObservationRetryable(err)) || !time.Now().Before(until) {
+				return row, false, err
+			}
+			if err = wait(); err != nil {
+				return row, false, err
+			}
 		}
 		if len(core) != 1 {
 			return row, false, fmt.Errorf("dataset machine %s has ambiguous Core instances", machine)
@@ -234,15 +253,18 @@ func (s *MachineFlowSession) ensureStratumSIMDatasetInstance(ctx context.Context
 		}
 		log.Warn("Dataset instance absent from REST but present in Core; waiting before compensation", "machine_id", machine, "instance_id", orphan.ID.Value)
 		// Allow the server's synchronous workflow and in-flight RPC to settle.
-		until := time.Now().Add(r.settle)
+		until = time.Now().Add(r.settle)
 		for time.Now().Before(until) {
 			if err = wait(); err != nil {
 				return row, false, err
 			}
 			row, err = readREST()
-			if err != nil || row.ID != "" {
+			if row.ID != "" || (err != nil && !stratumSIMInstanceObservationRetryable(err)) {
 				return row, false, err
 			}
+		}
+		if err != nil {
+			return row, false, err // Failed reads cannot establish absence.
 		}
 		if err = r.verifyHost(ctx, machine); err != nil {
 			return row, false, err
@@ -296,7 +318,7 @@ func (s *MachineFlowSession) ensureStratumSIMDatasetInstance(ctx context.Context
 			}
 		}
 	}
-	row, _, err := reconcile()
+	row, _, err := reconcile(false)
 	if err != nil || row.ID != "" {
 		return row, false, ops, err
 	}
@@ -312,12 +334,18 @@ func (s *MachineFlowSession) ensureStratumSIMDatasetInstance(ctx context.Context
 		}
 		// Never replay an uncertain POST. Only a verified compensating release
 		// followed by Core and REST readiness permits one new allocation.
-		row, released, recoveryErr := reconcile()
+		log.Warn("Dataset instance create outcome uncertain; reconciling without replay", "machine_id", machine, "settle_timeout", r.settle)
+		row, released, recoveryErr := reconcile(true)
 		if recoveryErr == nil && row.ID != "" {
+			log.Info("Dataset instance create reconciled through REST", "machine_id", machine, "instance_id", row.ID)
 			return row, false, ops, nil
 		}
 		if recoveryErr != nil || !released || attempt > 0 {
 			return nicoNamedResource{}, false, ops, errors.Join(createErr, recoveryErr)
 		}
 	}
+}
+
+func stratumSIMInstanceObservationRetryable(err error) bool {
+	return nico.IsRetryableMachineFlowReadError(err) || status.Code(err) == codes.Unavailable || status.Code(err) == codes.DeadlineExceeded
 }
