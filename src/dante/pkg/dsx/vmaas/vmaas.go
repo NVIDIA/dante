@@ -115,6 +115,9 @@ const (
 	// pkg/dsx/launchlayer defines for the tenant worker (`compute-form:
 	// baremetal-node`, cluster-node-profile nke-worker:1.0.0).
 	DefaultWorkerInstanceType = "spark-arm-node"
+	// DefaultGPUWorkerInstanceType is the VM-capacity worker
+	// (cluster-node-profile nke-gpu-worker:1.0.0, nodeType=gpu).
+	DefaultGPUWorkerInstanceType = "spark-arm-gpu-node"
 	// DefaultWorkerVPCName names the BARE_METAL VPC the worker request is
 	// placed in when no vpc_id is given (created if missing).
 	DefaultWorkerVPCName = "dante-vmaas-workers"

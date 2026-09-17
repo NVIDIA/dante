@@ -213,19 +213,19 @@ func (c *Client) applyService(ctx context.Context, req Request, dataset, selecti
 		return "", err
 	}
 	if readback == nil {
-		return "", fmt.Errorf("Service %s missing after apply", name)
+		return "", fmt.Errorf("service %s missing after apply", name)
 	}
 	if err := checkOwned(readback, req.Namespace, req.Name, dataset, selection); err != nil {
 		return "", err
 	}
 	address := objectString(objectMap(readback["spec"])["clusterIP"])
 	if net.ParseIP(address) == nil {
-		return "", fmt.Errorf("Service %s has no allocated ClusterIP", name)
+		return "", fmt.Errorf("service %s has no allocated ClusterIP", name)
 	}
 	if live != nil {
 		previous := objectString(objectMap(live["spec"])["clusterIP"])
 		if previous != "" && previous != address {
-			return "", fmt.Errorf("Service %s unexpectedly changed ClusterIP", name)
+			return "", fmt.Errorf("service %s unexpectedly changed ClusterIP", name)
 		}
 	}
 	return address, nil

@@ -227,3 +227,30 @@ func TestJumpServerManifest(t *testing.T) {
 	out, err := exec.Command("bash", "-n", "-c", jumpServerScript).CombinedOutput()
 	assert.NilError(t, err, string(out))
 }
+
+func TestVirtualizationAssets(t *testing.T) {
+	cr, err := render(kubevirtCRTemplate, map[string]string{"DANTE_PULL_SECRET_NAME": PullSecretName, "DANTE_KUBEVIRT_USE_EMULATION": "true"})
+	assert.NilError(t, err)
+	assert.Assert(t, strings.Contains(cr, "useEmulation: true"))
+	assert.Assert(t, strings.Contains(cr, "- name: "+PullSecretName))
+	assert.Assert(t, !strings.Contains(cr, "ngc-ncp-registry-creds"))
+	// The dsx build of KubeVirt, arm64 default, l2bridge binding: unchanged from ytl.
+	assert.Assert(t, strings.Contains(cr, "productVersion: \"1.7.3-dsx-kubevirt-aie-8f18b96b\""))
+	assert.Assert(t, strings.Contains(cr, "defaultArchitecture: arm64"))
+	assert.Equal(t, strings.Count(kubevirtOperatorManifest, "- name: DANTE_PULL_SECRET_NAME"), 1, "one pull secret entry: duplicates are rejected by server-side apply (seen live)")
+	assert.Equal(t, strings.Count(cr, "- name: "+PullSecretName), 1)
+	assert.Assert(t, strings.Contains(kubevirtOperatorManifest, "virt-operator:1-7-3-dsx-kubevirt-aie-8f18b96b"))
+	assert.Assert(t, len(kubevirtCRDManifest) > 128*1024, "the CRD is the reason manifests are staged as files")
+	assert.Assert(t, strings.Contains(cdiOperatorManifest, "cdi-operator:v1.63.0"))
+	assert.Assert(t, strings.Contains(longhornValues, "defaultClassReplicaCount: 1"))
+	assert.Assert(t, strings.Contains(gpuOperatorValues, "sandboxWorkloads:"))
+	for name, script := range map[string]string{"kubevirtCDI": kubevirtCDIScript, "gpuOperatorResources": gpuOperatorResourcesScript, "deprovision": deprovisionScript} {
+		out, err := exec.Command("bash", "-n", "-c", script).CombinedOutput()
+		assert.NilError(t, err, "%s: %s", name, string(out))
+		assert.Assert(t, strings.Contains(script, `kubectl --kubeconfig "$`), name)
+		assert.Assert(t, !strings.Contains(script, "printf '%s' \"${DANTE_KUBEVIRT"), name)
+	}
+	assert.Assert(t, strings.Contains(kubevirtCDIScript, "--server-side"))
+	script, _ := releaseScript(release{name: "longhorn", namespace: "ns", chartRef: "longhorn/longhorn", version: "1.7.2", repo: helmRepo{name: "longhorn", url: "https://charts.longhorn.io"}, tenant: true})
+	assert.Assert(t, strings.Contains(script, "helm repo add 'longhorn' 'https://charts.longhorn.io' --force-update"), script)
+}

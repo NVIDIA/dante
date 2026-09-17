@@ -71,23 +71,42 @@ func DeployCNPGSharedCluster(client nico.Client) error {
 // though the password itself is correct by the time this runs. Safe to
 // retry because deployRelease now clears any leftover hook Jobs first.
 func DeployLaunchLayerDH(client nico.Client, overrides ...nico_types.HelmReleaseOverride) error {
+	return deployLaunchLayerDH(client, nil, overrides...)
+}
+
+// DeployLaunchLayerDHWithVMaaSServices is DeployLaunchLayerDH with
+// values/vmaas-services.yaml layered on top: virtual-instance-controller,
+// vm-image-controller, vm-images and sg-shard enabled. Kept separate
+// because vm-image-controller exits at startup when the tenant cluster
+// has no kubevirt.io/v1 API ("no matches for kubevirt.io/v1", seen live),
+// so these services can only be enabled after the tenant virtualization
+// stack is installed, which itself needs the instance types the plain
+// DeployLaunchLayerDH provides. Requires bootstrap-event-bus-vault to have
+// bound the four service accounts to the Vault Agent role.
+func DeployLaunchLayerDHWithVMaaSServices(client nico.Client, overrides ...nico_types.HelmReleaseOverride) error {
+	return deployLaunchLayerDH(client, []string{vmaasServicesValues}, overrides...)
+}
+
+func deployLaunchLayerDH(client nico.Client, extraValues []string, overrides ...nico_types.HelmReleaseOverride) error {
 	var selection nico_types.HelmReleaseOverride
 	if len(overrides) > 0 {
 		selection = overrides[0]
 	}
+	values := []string{
+		launchLayerDisableAllValues,
+		inventoryValues,
+		baremetalInstanceControllerValues,
+		shardAllocationValues,
+		shardAllocationPoolValues,
+		computeProvisioningValues,
+		vpcShardValues,
+	}
+	values = append(values, extraValues...)
 	if err := deployReleaseWithRetry(client, release{
 		name: "inventory", namespace: "launchlayer-dh",
 		chartRef: "dsx-ngc-ll/mono-launch-layer", version: "v1.1.34",
 		override: selection,
-		values: []string{
-			launchLayerDisableAllValues,
-			inventoryValues,
-			baremetalInstanceControllerValues,
-			shardAllocationValues,
-			shardAllocationPoolValues,
-			computeProvisioningValues,
-			vpcShardValues,
-		},
+		values:   values,
 	}, 3, ApplyCNPGResources); err != nil {
 		return err
 	}
