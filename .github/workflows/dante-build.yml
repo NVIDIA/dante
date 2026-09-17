@@ -1,0 +1,195 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Dante Build
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Keep on-demand checks independent of PR validation and reusable callers.
+concurrency:
+  group: dante-build-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  workflow-lint:
+    name: Workflow lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/dante/go.mod
+          # Leave the module cache key to the Go checks job, which downloads
+          # Dante's dependencies as well as the check tools.
+          cache: false
+      - name: Lint GitHub Actions workflows and their shell commands
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          actionlint -color
+
+  frontend:
+    name: Frontend checks and assets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: |
+          ./install_just.sh
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+          "${HOME}/.local/bin/just" install-mkdocs
+      - name: Check and test the NICo UI
+        run: just nico-ui-check nico-ui-test
+      - name: Build the embedded frontends and documentation
+        run: just nico-ui-embed dante-enable-report-visualizer dante-enable-stream-client
+      - name: Lint the report visualizer
+        run: npm --prefix src/report-visualizer run lint
+      - name: Lint the stream client
+        run: npm --prefix src/web-client/web run lint
+      - name: Check frontend builds left tracked sources unchanged
+        run: git diff --exit-code
+      - name: Save assets for Go checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: dante-check-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            src/dante/pkg/report_visualizer/build
+            src/dante/pkg/report_visualizer/nico_ui_dist
+            src/dante/pkg/streamer/build
+          if-no-files-found: error
+          retention-days: 1
+
+  go-checks:
+    name: Go checks
+    needs: frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/dante/go.mod
+          cache-dependency-path: src/dante/go.sum
+      # dante-build regenerates the NICo assets with Node. Some Go tests also
+      # execute the Python DPF adapters, which require tomllib and PyYAML.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # Terraform and Helm tests skip themselves when their CLIs are absent.
+      - name: Set up Terraform for Go tests
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: '1.14.3'
+          terraform_wrapper: false
+      - name: Install check tools
+        run: |
+          ./install_just.sh
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+          export PATH="${HOME}/.local/bin:${PATH}"
+          just install-staticcheck install-helm
+          python -m pip install PyYAML==6.0.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: dante-check-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          path: src/dante/pkg
+      # The build formats Go files, so formatting must be checked first.
+      - name: Check Go formatting
+        run: just dante-check-fmt
+      - name: Build Dante and check generated code
+        run: |
+          just dante-build
+          git diff --exit-code
+      - name: Verify Go modules
+        working-directory: src/dante
+        run: go mod verify
+      - name: Vet Go code
+        run: just dante-vet
+      - name: Lint Go code with Staticcheck
+        run: just dante-check-deadcode
+      - name: Run Go tests
+        run: just dante-test
+      - name: Check workflow action snapshots
+        run: just dante-check-snapshots
+
+  image:
+    name: Dante image
+    needs: [workflow-lint, frontend, go-checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # This image includes browsers, cloud CLIs, frontend sources and Go
+      # toolchains. Reclaim unused hosted-runner SDK space before building it.
+      - name: Make room for the runtime image
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h /
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the complete runtime image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.dante
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: dante-ci:${{ github.sha }}
+          cache-from: type=gha,scope=dante-ci-amd64
+          cache-to: type=gha,mode=max,scope=dante-ci-amd64,ignore-error=true
+      - name: Smoke-test the image entrypoint
+        timeout-minutes: 2
+        env:
+          IMAGE: dante-ci:${{ github.sha }}
+        run: docker run --rm --network none "${IMAGE}" --help
+
+  workspaces:
+    name: Workspace validation
+    needs: image
+    uses: ./.github/workflows/dante-validate-workspaces.yml
+    with:
+      runner: ubuntu-24.04
+
+  quality-gate:
+    name: Dante quality gate
+    if: ${{ always() }}
+    needs: [workflow-lint, frontend, go-checks, image, workspaces]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every check to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "${RESULTS}" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "${RESULTS}" | jq -e 'all(.[]; .result == "success")'
