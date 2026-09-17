@@ -27,6 +27,10 @@ type RecreateHostsRequest struct {
 	DPUAgentImage        string
 	DHCPServerImage      string
 	SudoPassword         string
+	// ExpectedQEMU, when set, is the system emulator every recreated host must
+	// run on (resolved through symlinks); the vm daemon's environment must
+	// already carry the matching VM_QEMU_SYSTEM_AARCH64 override.
+	ExpectedQEMU string
 }
 
 // HostQEMU reports the QEMU a recreated host runs on.
@@ -121,6 +125,14 @@ func (c Client) RecreateHosts(req RecreateHostsRequest) (RecreateHostsResult, er
 	if _, err := c.stageStackManifest(workingDirectory, "deferred-vm.yaml", deferredManifest); err != nil {
 		return RecreateHostsResult{}, err
 	}
+	hostManifest, err := renderHostStackManifest(numbers, req.ForceInject, hostArchitecture)
+	if err != nil {
+		return RecreateHostsResult{}, err
+	}
+	hostStackPath, err := c.stageStackManifest(workingDirectory, "recreate-hosts-vm.yaml", hostManifest)
+	if err != nil {
+		return RecreateHostsResult{}, err
+	}
 	expectedMachineType := ""
 	if req.NestedVirtualization && hostArchitecture == "arm64" {
 		expectedMachineType = nestedVirtualizationMachineType
@@ -132,6 +144,8 @@ func (c Client) RecreateHosts(req RecreateHostsRequest) (RecreateHostsResult, er
 		"NICO_VM_PHASE_DIR":              path.Join(stateDirectory, "dante-phases"),
 		"NICO_VM_ASSET_SHA256":           path.Base(assetDirectory),
 		"NICO_LOCAL_VM_MANIFEST":         stackPath,
+		"NICO_LOCAL_HOSTS_MANIFEST":      hostStackPath,
+		"NICO_LOCAL_EXPECT_QEMU":         strings.TrimSpace(req.ExpectedQEMU),
 		"NICO_LOCAL_HOST_NUMBERS":        strings.Join(names, " "),
 		"NICO_LOCAL_MACHINE_COUNT":       strconv.Itoa(req.Machines),
 		"NICO_LOCAL_FORCE_INJECT":        strconv.Itoa(req.ForceInject),

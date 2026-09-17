@@ -186,7 +186,7 @@ for source_file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt
 done
 sudo_cmd rm -f -- "${dante_hashicorp_source}" "${dante_hashicorp_key}"
 sudo_cmd apt-get update
-sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get install -y %s
+sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y %s
 %s
 if [ "${external_hashicorp_source}" != true ]; then
   key_file="$(mktemp)"
@@ -202,7 +202,7 @@ if [ "${external_hashicorp_source}" != true ]; then
   sudo_cmd install -m 0644 "${repository_file}" "${dante_hashicorp_source}"
   sudo_cmd apt-get update
 fi
-sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get install -y packer
+sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y packer
 printf 'DANTE_NICO_VM_UID=%%s\n' "${runtime_uid}"
 `, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), trackedPackageList, packageList, crossArchitectureBinfmtRemoteScript(true))
 	output, err := c.runWithEnv(installScript, map[string]string{"SUDO_PASSWORD": req.SudoPassword})
@@ -1353,7 +1353,7 @@ if [ -e "${package_marker}" ] || [ -L "${package_marker}" ]; then
     packages_to_remove+=("${package_name}")
   done <"${package_marker}"
   if [ "${#packages_to_remove[@]}" -gt 0 ]; then
-    sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get remove -y -- "${packages_to_remove[@]}"
+    sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get remove -y -- "${packages_to_remove[@]}"
   else
     echo "no apt packages were introduced by DANTE; leaving host packages unchanged"
   fi

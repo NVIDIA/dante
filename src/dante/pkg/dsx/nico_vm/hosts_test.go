@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestRecreateHostsScriptContracts(t *testing.T) {
@@ -26,7 +28,9 @@ func TestRecreateHostsScriptContracts(t *testing.T) {
 	// staged manifest (never torn down), the blank-host first boot mirrors
 	// run.sh, and the deploy markers are refreshed only when they exist.
 	for _, required := range []string{
-		`vm rm --force "$machine"`,
+		`vm stack down --force -f "$NICO_LOCAL_HOSTS_MANIFEST"`,
+		`/proc/$daemon_pid/environ`,
+		`POSTCONDITION FAILED: $machine runs on $qemu_exe`,
 		`vm stack up --force -f "$NICO_LOCAL_VM_MANIFEST"`,
 		`vm machine detach-config-drive "$machine"`,
 		`prev == "-machine"`,
@@ -38,8 +42,12 @@ func TestRecreateHostsScriptContracts(t *testing.T) {
 			t.Errorf("recreate-hosts.sh lacks %q", required)
 		}
 	}
-	if strings.Contains(script, "stack down") {
-		t.Error("recreate-hosts.sh must never tear the stack down")
+	// Removal is scoped by the hosts-only manifest: never the whole stack,
+	// never orphans, never `vm rm` (which refuses stack-owned machines).
+	for _, forbidden := range []string{"stack down --force --remove-orphans", "vm rm ", `stack down --force -f "$NICO_LOCAL_VM_MANIFEST"`} {
+		if strings.Contains(script, forbidden) {
+			t.Errorf("recreate-hosts.sh must not use %q", forbidden)
+		}
 	}
 }
 
@@ -53,5 +61,34 @@ func TestRecreateHostsRejectsBadSelections(t *testing.T) {
 	}
 	if _, err := client.RecreateHosts(RecreateHostsRequest{WorkingDirectory: "/home/devtech1/nico/vm", Machines: 2, ForceInject: 3}); err == nil {
 		t.Error("invalid partition accepted")
+	}
+}
+
+func TestRenderHostStackManifestScopesToSelectedHosts(t *testing.T) {
+	content, err := renderHostStackManifest([]int{2, 3}, 1, "arm64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest stackManifest
+	if err := yaml.Unmarshal(content, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Name != "nico-local" || len(manifest.Networks) != 0 || len(manifest.Images) != 0 {
+		t.Errorf("host manifest must name the stack and declare no networks or images: %+v", manifest)
+	}
+	if len(manifest.VMs) != 2 {
+		t.Fatalf("host manifest lists %d machines, want 2", len(manifest.VMs))
+	}
+	for name, want := range map[string]string{"nico-local-host-2": "nico-local/blank-host", "nico-local-host-3": "nico-local/blank-host"} {
+		vm, ok := manifest.VMs[name].(map[string]any)
+		if !ok || vm["image"] != want {
+			t.Errorf("%s = %v, want image %s", name, manifest.VMs[name], want)
+		}
+	}
+	if _, present := manifest.VMs["nico-local-host-1"]; present {
+		t.Error("unselected host-1 must not be listed")
+	}
+	if _, err := renderHostStackManifest(nil, 0, "arm64"); err == nil {
+		t.Error("empty selection accepted")
 	}
 }
