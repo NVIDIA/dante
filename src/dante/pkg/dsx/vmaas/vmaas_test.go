@@ -303,3 +303,14 @@ func TestHostQEMUContracts(t *testing.T) {
 	_, err = InstallHostQEMU(nico.NewClient(""), HostQEMURequest{Version: "latest"})
 	assert.ErrorContains(t, err, "not X.Y.Z")
 }
+
+func TestVMScriptsParse(t *testing.T) {
+	for name, script := range map[string]string{"vm-image": vmImageScript, "provision-vm": provisionVMScript, "vm-report": vmReportScript} {
+		out, err := exec.Command("bash", "-n", "-c", script).CombinedOutput()
+		assert.NilError(t, err, "%s: %s", name, string(out))
+	}
+	// A missing image is created, never waited on: the 404 must map to absent.
+	assert.Assert(t, strings.Contains(vmImageScript, "404) echo absent"))
+	// The VM request is shown before it is sent, with the key elided.
+	assert.Assert(t, strings.Contains(provisionVMScript, `echo "POST $compute_api/v1/requests:`))
+}
