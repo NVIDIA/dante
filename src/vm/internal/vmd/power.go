@@ -649,8 +649,10 @@ func (e *PowerCommandExecutor) gracefulShutdown(ctx context.Context, directory, 
 	}
 	machine, inspectErr := e.Inspect(ctx, directory, target, config)
 	if inspectErr != nil || machine.State != domain.MachineRunning {
+		log.Printf("vm daemon: BMC graceful shutdown of %s failed and no escalation applies (state %q, inspect error %v): %v", target, machine.State, inspectErr, stopErr)
 		return stopErr
 	}
+	log.Printf("vm daemon: BMC graceful shutdown of %s was ignored by the guest; forcing the stop", machine.Name)
 	if _, killErr := e.run(ctx, directory, config, "kill", target); killErr != nil {
 		return &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "BMC graceful shutdown was ignored by the guest and the forced stop failed", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}}, Cause: killErr, Related: []error{stopErr}}
 	}
