@@ -297,7 +297,7 @@ function mountApplication(data, hash = "#overview", runtime = { dataMode: "live"
 
   global.window = {
     location: { hash },
-    history: { pushState() {}, replaceState() {} },
+    history: { pushState(_state, _title, hash) { global.window.location.hash = hash; }, replaceState(_state, _title, hash) { global.window.location.hash = hash; } },
     addEventListener() {}
   };
   global.document = {

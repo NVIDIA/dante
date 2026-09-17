@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const M = require('../adapters/hardware-models');
 const V = require('../hardware-view');
 
-function setup(client) {
+function setup(client, onRouteChange = () => {}) {
   const sandbox = {
     NICO_HARDWARE_MODELS: M,
     NICO_HARDWARE_VIEW: V,
@@ -23,7 +23,7 @@ function setup(client) {
     operator: { activePerspective: 'provider', providerAdmin: true, currentProviderId: 'provider-a' },
     site: { id: 'site-a', name: 'Site A', status: 'Registered', infrastructureProviderId: 'provider-a', capabilities: { flow: true } }
   };
-  const controller = sandbox.NICO_HARDWARE.createController({ client, getContext: () => context });
+  const controller = sandbox.NICO_HARDWARE.createController({ client, getContext: () => context, onRouteChange });
   return { controller, host, context };
 }
 
@@ -78,5 +78,72 @@ test('hardware rejects inventory outside the requested site and retains the last
   await controller.refresh({ background: true });
   assert.match(host.innerHTML, /rack-recovered/);
   assert.doesNotMatch(host.innerHTML, /Background refresh failed/);
+  controller.unmount();
+});
+
+test('hardware routes await initial inventory and fetch an encoded identity without emitting navigation', async () => {
+  const events = [];
+  let finish;
+  const calls = [];
+  const { controller, host } = setup({
+    listAll: () => new Promise((resolve) => { finish = resolve; }),
+    get: async (resource, id, query) => { calls.push({ resource, id, query }); return { id, siteId: 'site-a', name: 'Linked rack' }; }
+  }, (route) => events.push(route));
+  const mounted = controller.mount(host);
+  const routed = controller.navigateRoute({ resource: 'expectedRacks', id: 'A/12 #special' });
+  assert.equal(calls.length, 0);
+  finish([]);
+  await mounted;
+  assert.equal(await routed, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].id, 'A/12 #special');
+  assert.equal(controller.getRoute().id, 'A/12 #special');
+  assert.match(host.innerHTML, /Linked rack/);
+  assert.equal(events.length, 0);
+  await controller.navigateRoute({ resource: 'expectedRacks' });
+  assert.equal(controller.getRoute().id, '');
+  assert.equal(events.length, 0);
+  controller.unmount();
+});
+
+test('hardware routes reject unknown kinds and unavailable tenant Flow access without requests', async () => {
+  const calls = [];
+  const { controller, host, context } = setup({ listAll: async (resource) => { calls.push(resource); return []; }, get: async () => { throw new Error('Unexpected detail fetch'); } });
+  await controller.mount(host);
+  assert.equal(await controller.navigateRoute({ resource: '__proto__', id: 'x' }), false);
+  assert.equal(await controller.navigateRoute({ resource: 'domains', id: 'x' }), false);
+  context.operator = { activePerspective: 'tenant', tenantAdmin: true };
+  context.targeted = true;
+  await controller.mount(host);
+  const count = calls.length;
+  assert.equal(await controller.navigateRoute({ resource: 'racks', id: 'A/12' }), false);
+  assert.equal(calls.length, count);
+  assert.match(host.innerHTML, /Provider Admin/);
+  controller.unmount();
+});
+
+test('superseded hardware deep-link responses never replace the most recent detail', async () => {
+  let finish;
+  const { controller, host } = setup({
+    listAll: async () => [],
+    get: async (resource, id) => id === 'old' ? new Promise((resolve) => { finish = resolve; }) : { id, siteId: 'site-a', name: 'Newest detail' }
+  });
+  await controller.mount(host);
+  const first = controller.navigateRoute({ resource: 'expectedRacks', id: 'old' });
+  assert.equal(await controller.navigateRoute({ resource: 'expectedRacks', id: 'new' }), true);
+  finish({ id: 'old', siteId: 'site-a', name: 'Obsolete detail' });
+  assert.equal(await first, false);
+  assert.equal(controller.getRoute().id, 'new');
+  assert.match(host.innerHTML, /Newest detail/);
+  assert.doesNotMatch(host.innerHTML, /Obsolete detail/);
+  controller.unmount();
+});
+
+test('a missing hardware deep link retains its requested identity for recovery', async () => {
+  const { controller, host } = setup({ listAll: async () => [], get: async () => { const error = new Error('Not found'); error.status = 404; throw error; } });
+  await controller.mount(host);
+  assert.equal(await controller.navigateRoute({ resource: 'expectedMachines', id: 'deleted-machine' }), true);
+  assert.equal(controller.getRoute().id, 'deleted-machine');
+  assert.match(host.innerHTML, /HTTP 404/);
   controller.unmount();
 });

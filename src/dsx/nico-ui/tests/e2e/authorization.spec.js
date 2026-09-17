@@ -432,11 +432,11 @@ test.describe("role and tenancy boundaries", () => {
     await page.getByLabel("Inventory site scope").selectOption("site-default-targeted");
     await page.locator('.nav-item[data-view="machines"]').click();
     await resource(page, "machine", "machine-default-targeted").click();
-    await expect(page).toHaveURL(/#machines\/machine-default-targeted$/);
+    await expect(page).toHaveURL(/#provider\/machines\/machine\/machine-default-targeted\?site=site-default-targeted$/);
     await expect(page.getByLabel("Resource detail")).toContainText("DUAL-PROVIDER-SERIAL");
     await page.getByLabel("Operator view").selectOption("tenant");
     await expect(page.getByLabel("Operator view")).toHaveValue("tenant");
-    await expect(page).toHaveURL(/#machines$/);
+    await expect(page).toHaveURL(/#tenant\/machines\?site=site-default-targeted$/);
     await expect(page.getByLabel("Resource detail")).toHaveAttribute("aria-hidden", "true");
     await expect(page.getByText("DUAL-PROVIDER-SERIAL", { exact: false })).toHaveCount(0);
     await page.getByLabel("Inventory site scope").selectOption("site-disabled");

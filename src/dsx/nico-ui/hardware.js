@@ -13,7 +13,7 @@
   const table = (headers, rows, label) => `<div class="table-wrap"><table aria-label="${esc(label)}"><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("") || `<tr><td colspan="${headers.length}">No records returned.</td></tr>`}</tbody></table></div>`;
   const raw = (v, label = "Response fields") => `<details><summary data-hw-focus="${esc(label)}">${esc(label)}</summary><pre class="hardware-json">${json(v)}</pre></details>`;
 
-  function createController({ client, getContext, setBusy = () => {}, pollInterval = 3000, maxPolls = 60 }) {
+  function createController({ client, getContext, setBusy = () => {}, onRouteChange = () => {}, pollInterval = 3000, maxPolls = 60 }) {
     let host = null;
     let generation = 0;
     let scope = "";
@@ -37,6 +37,9 @@
     let detailSequence = 0;
     let detailEpoch = 0;
     let backgroundRefresh = null;
+    let inventoryLoad = null;
+    let receiptRequest = null;
+    let routeSequence = 0;
     const forbidden = new Set();
     const ctx = () => {
       const c = getContext();
@@ -48,9 +51,14 @@
     const canRead = () => client && (isExpected() ? ctx().permissions.readExpected : ctx().permissions.flow);
     const canWrite = (create = false) => Boolean(client && !forbidden.has(resource) && (isExpected() ? ctx().permissions[create ? "createExpected" : "writeExpected"] : ctx().permissions.flow));
     const itemId = (item) => String(item.id || "");
+    const getRoute = () => ({ resource, id: detail?.resultsOnly ? "" : detail?.id || detail?.item?.id || "" });
+    const notifyRoute = () => onRouteChange(getRoute());
     function unmount() {
       generation += 1;
       backgroundRefresh = null;
+      inventoryLoad = null;
+      receiptRequest = null;
+      routeSequence += 1;
       clearTimeout(receiptTimer);
       clearTimeout(detailTimer);
       restoreBackground();
@@ -61,7 +69,7 @@
       detailEpoch += 1;
     }
     function mount(element) {
-      if (host === element && host?.isConnected && scope === key()) return;
+      if (host === element && host?.isConnected && scope === key()) return inventoryLoad;
       unmount();
       host = element;
       if (scope !== key()) {
@@ -78,7 +86,12 @@
       if (result.some((r) => !M.object(r) || typeof r.id !== "string" || !r.id || (isExpected() ? r.siteId !== siteId : r.siteId && r.siteId !== siteId))) throw new Error("Inventory contains an invalid identity or a record outside the requested site");
       return result.map(M.scrub);
     }
-    async function load() {
+    function load() {
+      const pending = loadInventory();
+      inventoryLoad = pending;
+      return pending.finally(() => { if (inventoryLoad === pending) inventoryLoad = null; });
+    }
+    async function loadInventory() {
       const g = ++generation;
       backgroundRefresh = null;
       detailEpoch += 1;
@@ -133,7 +146,8 @@
               if (e.status === 403) forbidden.add(expectedResource);
             }
           })(),
-          refreshDetail(g, expectedResource)
+          refreshDetail(g, expectedResource),
+          receipt && [receipt.resource, "tasks"].includes(resource) ? pollReceipt(0, true) : Promise.resolve()
         ]);
         if (current()) paint();
       })();
@@ -338,6 +352,7 @@
       resource = name; message = ""; messageWarning = false;
       if (host.querySelector(".hardware-overflow")) host.querySelector(".hardware-overflow").open = false;
       const pending = load();
+      notifyRoute();
       host.querySelector(`[data-hw-tab="${CSS.escape(name)}"]`)?.focus({ preventScroll: true });
       await pending;
     }
@@ -352,11 +367,12 @@
       if (!M.object(item) || item.id !== id || (expected ? item.siteId !== siteId : item.siteId && item.siteId !== siteId)) throw new Error("Detail identity or site does not match the selected record");
       return M.scrub(item);
     }
-    async function showDetail(id) {
+    async function showDetail(id, { notify = true } = {}) {
       const g = generation;
       const epoch = ++detailEpoch;
       form = null;
       detail = { id, loading: true };
+      if (notify) notifyRoute();
       paint();
       focusOverlay();
       try {
@@ -373,6 +389,30 @@
         paint();
         if (!host.contains(document.activeElement) || document.activeElement === document.body) focusOverlay();
       }
+    }
+    async function navigateRoute({ resource: target = "expectedRacks", id = "" } = {}) {
+      if (busy || !host?.isConnected || !Object.hasOwn(M.labels, target) || target === "domains" || typeof id !== "string") return false;
+      const initialLoad = scope !== key() ? mount(host) : inventoryLoad;
+      const sequence = ++routeSequence;
+      const changed = resource !== target;
+      resource = target;
+      if (changed) await load();
+      else if (initialLoad) await initialLoad;
+      if (sequence !== routeSequence || !host?.isConnected || scope !== key() || resource !== target) return false;
+      form = null;
+      clearTimeout(detailTimer);
+      if (!canRead()) { detail = null; paint(); return false; }
+      if (id) {
+        await showDetail(id, { notify: false });
+        if (sequence !== routeSequence) return false;
+        if (["tasks", "taskRuns"].includes(resource)) pollDetail(id, resource);
+      } else {
+        detailEpoch += 1;
+        detailSequence += 1;
+        detail = null;
+        paint();
+      }
+      return true;
     }
     async function fetchRelated({ action, id, rackId }) {
       const siteId = ctx().site.id;
@@ -480,14 +520,14 @@
     async function act(action, id) {
       if (action === "refresh") { await load(); return; }
       if (action === "close-form") { form = null; paint(); if (detail?.item && ["tasks", "taskRuns"].includes(resource)) pollDetail(detail.item.id, resource); (host.querySelector(formReturnFocus || "[data-hw-tab][aria-selected=true]") || host.querySelector(".hardware-detail"))?.focus({ preventScroll: true }); return; }
-      if (action === "close-detail") { detailEpoch += 1; detailSequence += 1; detail = null; clearTimeout(detailTimer); paint(); (host.querySelector(returnFocus || "[data-hw-tab][aria-selected=true]") || host.querySelector("[data-hw-tab][aria-selected=true]"))?.focus({ preventScroll: true }); return; }
+      if (action === "close-detail") { detailEpoch += 1; detailSequence += 1; detail = null; clearTimeout(detailTimer); notifyRoute(); paint(); (host.querySelector(returnFocus || "[data-hw-tab][aria-selected=true]") || host.querySelector("[data-hw-tab][aria-selected=true]"))?.focus({ preventScroll: true }); return; }
       if (action === "clear-selection") { selected.clear(); paint(); return; }
       if (action === "poll") { await pollReceipt(); return; }
       if (action === "receipt-task") { resource = "tasks"; await load(); await showDetail(id); return; }
       if (!canRead()) return;
       if (["observed-link", "tray-link"].includes(action)) { resource = action === "observed-link" ? "racks" : "trays"; await load(); if (canRead()) await showDetail(id); return; }
       if (action === "detail") { await showDetail(id); if (["tasks", "taskRuns"].includes(resource)) pollDetail(id, resource); return; }
-      if (action === "expected-link") { resource = "expectedRacks"; await load(); const match = records.find((r) => r.rackId === id); if (match) await showDetail(match.id); else { message = `No expected rack with rackId ${id} was returned.`; paint(); } return; }
+      if (action === "expected-link") { resource = "expectedRacks"; await load(); const match = records.find((r) => r.rackId === id); if (match) await showDetail(match.id); else { message = `No expected rack with rackId ${id} was returned.`; notifyRoute(); paint(); } return; }
       if (["validation", "validation-all", "tasks", "targets", "expected-children"].includes(action)) {
         if (action === "expected-children" && !detail?.item) return;
         const g = generation;
@@ -598,19 +638,25 @@
         busy = false;
         setBusy(false);
         if (form && host?.contains(element)) element.querySelectorAll("button, input, select, textarea").forEach((el) => { el.disabled = false; });
-        else if (host?.isConnected) { paint(); if (detail) focusOverlay(); else (host.querySelector(returnFocus || "[data-hw-tab][aria-selected=true]") || host.querySelector("[data-hw-tab][aria-selected=true]"))?.focus({ preventScroll: true }); }
+        else if (host?.isConnected) { paint(); if (scope === submittedScope) notifyRoute(); if (detail) focusOverlay(); else (host.querySelector(returnFocus || "[data-hw-tab][aria-selected=true]") || host.querySelector("[data-hw-tab][aria-selected=true]"))?.focus({ preventScroll: true }); }
       }
     }
-    async function pollReceipt(attempt = 0) {
+    function pollReceipt(attempt = 0, includeTerminal = false) {
+      if (receiptRequest) return receiptRequest;
+      const pending = refreshReceipt(attempt, includeTerminal);
+      receiptRequest = pending;
+      return pending.finally(() => { if (receiptRequest === pending) receiptRequest = null; });
+    }
+    async function refreshReceipt(attempt, includeTerminal) {
       clearTimeout(receiptTimer);
       if (!receipt?.ids.length || !canRead()) return;
       const g = generation;
       const current = receipt;
-      await Promise.all(current.ids.filter((id) => !M.terminal("tasks", current.items[id]?.status)).map(async (id) => {
+      await Promise.all(current.ids.filter((id) => includeTerminal || !M.terminal("tasks", current.items[id]?.status)).map(async (id) => {
         try {
           const item = await client.get("tasks", id, { siteId: ctx().site.id });
           if (!active(g) || receipt !== current) return;
-          if (!M.object(item) || item.id !== id) throw new Error("Task response identity mismatch");
+          if (!M.object(item) || item.id !== id || (item.siteId && item.siteId !== ctx().site.id)) throw new Error("Task response identity or site mismatch");
           current.items[id] = M.scrub(item);
           current.checkedAt = Date.now();
           if (resource === "tasks") { records = records.map((r) => r.id === id ? M.scrub(item) : r); if (detail?.item?.id === id && !form) detail.item = { ...detail.item, ...M.scrub(item) }; }
@@ -648,7 +694,7 @@
         if (active(g)) pollDetail(id, expectedResource, attempt + 1);
       }, pollInterval);
     }
-    return Object.freeze({ mount, unmount, refresh, isBusy: () => busy, selectTab: (name) => { if (!busy && M.labels[name] && name !== "domains") resource = name; } });
+    return Object.freeze({ mount, unmount, refresh, getRoute, navigateRoute, isBusy: () => busy, selectTab: (name) => { if (!busy && Object.hasOwn(M.labels, name) && name !== "domains") resource = name; } });
   }
   root.NICO_HARDWARE = Object.freeze({ createController });
 })(typeof window === "undefined" ? globalThis : window);

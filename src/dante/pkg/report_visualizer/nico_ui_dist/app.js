@@ -5,6 +5,7 @@
   "use strict";
 
   const browserWindow = typeof window === "undefined" ? null : window;
+  const routes = browserWindow ? browserWindow.NICO_ROUTES : require("./routes.js");
   const officialNICoDocumentationOrigin = "https://docs.nvidia.com/infra-controller";
   const officialNICoDocumentation = Object.freeze({
     home: `${officialNICoDocumentationOrigin}/documentation/home`,
@@ -235,6 +236,7 @@
   let refreshPromise = null;
   let refreshTimer = null;
   let refreshStopped = false;
+  let appliedHash = "";
   const instancePollGenerations = new Map();
   const deniedMutations = new Set();
   const instanceHistory = new Map();
@@ -567,7 +569,11 @@
     client: mutationClient,
     getContext: () => ({ operator: operatorContext(), site: activeSite(), targeted: canTargetMachineAtSite(activeSite().id) }),
     setBusy: (value) => { mutationBusy = value; },
-    pollInterval: runtime.hardwarePollIntervalMs || 3000
+    pollInterval: runtime.hardwarePollIntervalMs || 3000,
+    onRouteChange: ({ resource, id }) => {
+      if (state.view !== "hardware") return;
+      writeRoute({ ...pageRoute("hardware"), hardwareResource: resource, id });
+    }
   });
   const workflowButton = (label, workflow, options = {}) => `<button class="${options.className || "button"}" data-workflow-action="${escapeHTML(workflow)}"${options.id ? ` data-resource-id="${escapeHTML(options.id)}"` : ""}${options.secondaryId ? ` data-secondary-id="${escapeHTML(options.secondaryId)}"` : ""}>${options.icon ? icon(options.icon) : ""}${escapeHTML(label)}</button>`;
   const isMachineTargetCandidate = (machine) => machine.allocationStatus !== "Allocated" && !machine.instanceId
@@ -898,7 +904,7 @@
     const selectedSite = activeSite();
     const context = operatorContext();
     const sites = visibleItems("sites");
-    const showAggregateScope = aggregateScopeAvailable || sites.length === 0;
+    const showAggregateScope = aggregateScopeAvailable || sites.length === 0 || state.activeSiteId === allSitesScope;
     const siteMachines = scoped("machines");
     const siteRacks = scoped("racks");
     const siteInstances = scoped("instances");
@@ -1706,28 +1712,129 @@
   };
 
   function routeFromHash() {
-    const [view, encodedID] = window.location.hash.slice(1).split("/");
-    let machineId = "";
-    if (view === "machines" && encodedID) {
-      try {
-        machineId = decodeURIComponent(encodedID);
-      } catch {
-        machineId = "";
-      }
-    }
+    return routes.parseHash(window.location.hash);
+  }
+
+  function pageRoute(view = state.view) {
     return {
-      view: renderers[view] ? view : "overview",
-      machineId
+      perspective: operatorContext().activePerspective,
+      view,
+      siteId: state.activeSiteId === allSitesScope ? "all" : state.activeSiteId,
+      ...(view === "hardware" ? { hardwareResource: hardware?.getRoute().resource || "expectedRacks" } : {})
     };
+  }
+
+  function visibleRelatedMachine(id) {
+    const item = relatedMachineDetails.get(id)?.item;
+    return item && belongsToCurrentTenant("machines", item) ? item : null;
+  }
+
+  function resourceForRoute(kind, id) {
+    const definition = routes.resourceDefinitions[kind];
+    return definition ? byId(definition.collection, id)
+      || (kind === "machine" ? visibleRelatedMachine(id) : null) : null;
+  }
+
+  function resourceRoute(kind, id) {
+    const definition = routes.resourceDefinitions[kind];
+    if (!definition) return null;
+    const item = resourceForRoute(kind, id);
+    return {
+      ...pageRoute(definition.view), kind, id,
+      siteId: kind === "site" ? id : item?.siteId || pageRoute().siteId
+    };
+  }
+
+  function writeRoute(route, replace = false) {
+    const hash = routes.formatHash(route);
+    if (hash && window.location.hash !== hash) window.history[replace ? "replaceState" : "pushState"](null, "", hash);
+    appliedHash = window.location.hash;
+  }
+
+  function clearPerspectiveState() {
+    closeDrawer({ updateRoute: false });
+    clearResourceDetailStates();
+    for (const [cache, generations] of [[relatedMachineDetails, relatedMachineGenerations], [instanceTypeAssociations, instanceTypeAssociationGenerations], [instanceHistory, instanceHistoryGenerations]]) {
+      generations.forEach((generation, key) => generations.set(key, generation + 1));
+      cache.clear();
+    }
+    providerPollGenerations.clear();
+    instancePollGenerations.clear();
+    associationPollGenerations.clear();
+    state.machinePage = 1;
+  }
+
+  function applyRoute() {
+    const route = routeFromHash();
+    state.view = route.view;
+    if (route.perspective && (operatorContext().availablePerspectives.includes(route.perspective)
+      || route.perspective === "read-only" && operatorContext().activePerspective === "read-only")
+      && route.perspective !== state.operatorPerspective) {
+      closeWorkflowDialog();
+      clearPerspectiveState();
+      state.operatorPerspective = route.perspective;
+    }
+    if (route.siteId) state.activeSiteId = route.siteId === "all" ? allSitesScope : route.siteId;
+    else {
+      const item = resourceForRoute(route.kind, route.id);
+      const siteId = route.kind === "site" ? item?.id : item?.siteId;
+      if (siteId) state.activeSiteId = siteId;
+    }
+    appliedHash = window.location.hash;
+    return renderCurrentView();
+  }
+
+  function routeProblem(route) {
+    if (!route.valid) return "This resource link is invalid. Choose a page from the navigation.";
+    const context = operatorContext();
+    if (route.perspective && route.perspective !== context.activePerspective) {
+      return `The ${route.perspective} perspective in this link is unavailable to the current API identity.`;
+    }
+    const item = resourceForRoute(route.kind, route.id);
+    const itemSiteId = route.kind === "site" ? item?.id : item?.siteId;
+    if (route.siteId && route.siteId !== "all") {
+      if (item?.siteIds?.length && !item.siteIds.includes(route.siteId)) return "The resource is unavailable in the site specified by this link.";
+      if (itemSiteId && itemSiteId !== route.siteId) return "The resource is unavailable in the site specified by this link.";
+      if (!byId("sites", route.siteId) && itemSiteId !== route.siteId) return "The site specified by this link is unavailable to the current API identity.";
+    }
+    if (route.kind && !item) return "This resource is unavailable. It may have been deleted, could not be loaded, or is outside the current API identity's scope.";
+    return "";
+  }
+
+  function hydrateRoutedMachine(route) {
+    if (!route.valid || route.kind !== "machine" || !route.id
+      || route.perspective && route.perspective !== operatorContext().activePerspective
+      || byId("machines", route.id) || relatedMachineDetails.has(route.id)) return null;
+    const instance = visibleItems("instances").find((item) => item.machineId === route.id
+      && (!route.siteId || route.siteId === "all" || item.siteId === route.siteId));
+    if (!instance) return null;
+    const hash = window.location.hash;
+    const pending = requestInstanceMachine(instance);
+    if (pending) void pending.then(() => {
+      if (window.location.hash === hash && !refreshStopped) renderCurrentView({ background: true });
+    });
+    return pending;
   }
 
   function renderCurrentView(options = {}) {
     const main = document.getElementById("main-content");
+    const route = routeFromHash();
+    hydrateRoutedMachine(route);
+    const problem = routeProblem(route);
+    if (!problem && route.siteId) state.activeSiteId = route.siteId === "all" ? allSitesScope : route.siteId;
+    const authorizedSites = visibleItems("sites");
+    if (state.activeSiteId !== allSitesScope && !authorizedSites.some((site) => site.id === state.activeSiteId)) {
+      state.activeSiteId = route.siteId ? allSitesScope : authorizedSites[0]?.id || allSitesScope;
+    }
     const hardwareHost = document.getElementById("hardware-content");
-    if (options.background && state.view === "hardware" && hardwareHost) {
+    if (!problem && options.background && state.view === "hardware" && hardwareHost) {
       renderNavigation();
       bindNavigationEvents();
-      hardware?.mount(hardwareHost);
+      const remount = hardware?.mount(hardwareHost);
+      const hash = window.location.hash;
+      if (remount && route.hardwareResource) void remount.then(() => {
+        if (window.location.hash === hash && !refreshStopped) return hardware.navigateRoute({ resource: route.hardwareResource, id: route.id });
+      });
       return;
     }
     const focused = document.activeElement;
@@ -1736,23 +1843,20 @@
     const scrollTop = main.scrollTop;
     hardware?.unmount();
     const preservedDrawer = options.preserveDrawer ? activeDrawer : null;
-    const authorizedSites = visibleItems("sites");
-    if (state.activeSiteId !== allSitesScope && !authorizedSites.some((site) => site.id === state.activeSiteId)) {
-      state.activeSiteId = authorizedSites[0]?.id || allSitesScope;
-    }
-    const route = routeFromHash();
-    const routedMachine = route.machineId ? byId("machines", route.machineId) : null;
-    if (routedMachine?.siteId) {
-      state.activeSiteId = data.sites.some((site) => site.id === routedMachine.siteId) ? routedMachine.siteId : allSitesScope;
-    }
     renderNavigation();
     const renderer = renderers[state.view] || renderOverview;
-    document.getElementById("main-content").innerHTML = `<section class="page active">${renderLoadWarning()}${renderer()}</section>`;
+    const notice = problem ? `<div class="notice notice-warning" role="status" data-testid="route-unavailable">${escapeHTML(problem)}</div>` : "";
+    // A scoped link must never silently fall back to broader inventory.
+    main.innerHTML = `<section class="page active">${notice}${problem ? "" : renderLoadWarning() + renderer()}</section>`;
     bindPageEvents();
-    if (state.view === "hardware") hardware?.mount(document.getElementById("hardware-content"));
-    if (route.view === "machines" && routedMachine && scoped("machines").some((machine) => machine.id === routedMachine.id)) {
-      openDrawer("machine", route.machineId, { updateRoute: false });
-    } else if (preservedDrawer && detailsFor(preservedDrawer.kind, preservedDrawer.id)) {
+    if (!problem && state.view === "hardware") {
+      hardware?.mount(document.getElementById("hardware-content"));
+      if (route.hardwareResource) void hardware?.navigateRoute({ resource: route.hardwareResource, id: route.id });
+    }
+    let detailRequest = null;
+    if (!problem && route.kind && route.id) {
+      detailRequest = openDrawer(route.kind, route.id, { updateRoute: false });
+    } else if (!problem && preservedDrawer && detailsFor(preservedDrawer.kind, preservedDrawer.id)) {
       activeDrawer = preservedDrawer;
       renderDrawer(preservedDrawer.kind, preservedDrawer.id);
     } else {
@@ -1764,14 +1868,14 @@
       replacement?.focus({ preventScroll: true });
       if (typeof focusState?.start === "number") replacement?.setSelectionRange?.(focusState.start, focusState.end);
     }
+    return detailRequest;
   }
 
   function navigate(view) {
     if (hardware?.isBusy()) return;
-    if (!renderers[view]) return;
-    state.view = view;
-    if (window.location.hash !== `#${view}`) window.history.pushState(null, "", `#${view}`);
-    renderCurrentView();
+    if (!Object.prototype.hasOwnProperty.call(renderers, view)) return;
+    writeRoute(pageRoute(view));
+    applyRoute();
     document.getElementById("main-content").scrollTop = 0;
   }
 
@@ -2160,7 +2264,7 @@
       };
     }
     if (kind === "machine") {
-      const machine = redactMachineForPerspective(byId("machines", id) || relatedMachineDetails.get(id)?.item);
+      const machine = redactMachineForPerspective(byId("machines", id) || visibleRelatedMachine(id));
       if (!machine) return null;
       return {
         eyebrow: "Machine details",
@@ -2177,7 +2281,7 @@
     if (kind === "instance") {
       const instance = byId("instances", id);
       if (!instance) return null;
-      const machine = byId("machines", instance.machineId) || relatedMachineDetails.get(instance.machineId)?.item;
+      const machine = byId("machines", instance.machineId) || visibleRelatedMachine(instance.machineId);
       const allocations = scoped("allocations").filter((allocation) => allocation.tenantId === instance.tenantId
         && (!allocation.siteId || !instance.siteId || allocation.siteId === instance.siteId)
         && (allocation.allocationConstraints || []).some((constraint) => constraint.resourceType === "InstanceType" && constraint.resourceTypeId === instance.instanceTypeId));
@@ -2497,7 +2601,7 @@
     const associations = details.associations ? `<section class="detail-section"><h3>Machine associations</h3>${details.associations.status === "loading" ? '<div class="empty-state">Loading machine associations…</div>' : details.associations.error ? `<div class="inline-alert" role="alert">${escapeHTML(details.associations.error.message || details.associations.error)}</div>` : details.associations.items?.length ? `<ul class="association-list">${details.associations.items.map((association) => { const machineId = association.machineId || ""; return machineId ? `<li><button class="text-link" data-related-kind="machine" data-related-id="${escapeHTML(machineId)}">${escapeHTML(machineId)}</button>${canMutate("machineAssociation", "delete", byId("instanceTypes", id)) ? workflowButton("Remove", "delete-machine-association", { id, secondaryId: machineId, className: "button button-small button-danger" }) : ""}</li>` : '<li><span class="empty-value">Malformed association: machineId was not returned</span></li>'; }).join("")}</ul>` : '<div class="empty-state">No machines are associated.</div>'}</section>` : "";
     const drawer = document.getElementById("machine-drawer");
     const drawerScrollTop = drawer.querySelector?.(".drawer-body")?.scrollTop || 0;
-    drawer.innerHTML = `<div class="drawer-head"><div><div class="drawer-eyebrow">${escapeHTML(details.eyebrow)}</div><h2 class="drawer-title">${escapeHTML(details.title)}</h2></div><button class="close-button" id="drawer-close-v2" aria-label="Close details">${icon("i-close", "icon")}</button></div><div class="drawer-body">${canonicalDetailNotice}<div class="detail-status">${statusBadge(details.status)}<div class="detail-actions">${actionButtons}</div></div>${docs}${sections}${links}${history}${associations}</div>`;
+    drawer.innerHTML = `<div class="drawer-head"><div><div class="drawer-eyebrow">${escapeHTML(details.eyebrow)}</div><h2 class="drawer-title">${escapeHTML(details.title)}</h2></div><button class="close-button" id="drawer-close-v2" aria-label="Close details">${icon("i-close", "icon")}</button></div><div class="drawer-body">${canonicalDetailNotice}<div class="detail-status">${statusBadge(details.status)}<div class="detail-actions">${actionButtons}</div></div><p><a class="text-link" href="${escapeHTML(routes.formatHash(resourceRoute(kind, id)))}" aria-label="Link to this resource">Link to this resource</a></p>${docs}${sections}${links}${history}${associations}</div>`;
     const drawerBody = drawer.querySelector?.(".drawer-body");
     if (drawerBody) drawerBody.scrollTop = drawerScrollTop;
     document.body.classList.add("drawer-open");
@@ -2509,13 +2613,11 @@
   }
 
   function openDrawer(kind, id, options = {}) {
-    const updateRoute = options.updateRoute !== false;
-    if (kind === "machine" && updateRoute) {
-      const target = `#machines/${encodeURIComponent(id)}`;
-      if (window.location.hash !== target) {
-        window.location.hash = target;
-        return null;
-      }
+    if (options.updateRoute !== false) {
+      const route = resourceRoute(kind, id);
+      if (!route) return null;
+      writeRoute(route);
+      return applyRoute();
     }
     if (activeDrawer && (activeDrawer.kind !== kind || activeDrawer.id !== id)) cancelTaskDetailRequest();
     activeDrawer = { kind, id };
@@ -2540,9 +2642,15 @@
     const drawer = document.getElementById("machine-drawer");
     drawer.setAttribute("aria-hidden", "true");
     drawer.innerHTML = "";
-    if (options.updateRoute !== false && window.location.hash.startsWith("#machines/")) {
-      window.history.replaceState(null, "", "#machines");
+    if (options.updateRoute !== false && routeFromHash().kind) {
+      writeRoute(pageRoute(), true);
     }
+  }
+
+  function closeDeletedResource(kind, id) {
+    const route = routeFromHash();
+    if (route.kind === kind && route.id === id) closeDrawer();
+    else if (activeDrawer?.kind === kind && activeDrawer.id === id) closeDrawer({ updateRoute: false });
   }
 
   let toastTimer;
@@ -4199,9 +4307,9 @@
         navigate("instances");
         if (byId("instances", trackedIds[0])) openDrawer("instance", trackedIds[0]);
         if (!convergence?.instance) trackedIds.forEach((trackedId) => startInstancePolling(trackedId, { deleting: workflow === "delete-instance" }));
-      } else if (workflow.includes("tenant-account") && response?.id && byId("tenantAccounts", response.id)) openDrawer("tenant", response.id);
-      else if (workflow.includes("allocation") && response?.id && byId("allocations", response.id)) openDrawer("allocation", response.id);
-      else if (workflow.includes("instance-type") && response?.id && byId("instanceTypes", response.id)) openDrawer("instanceType", response.id);
+      } else if (state.view !== "onboarding" && workflow.includes("tenant-account") && response?.id && byId("tenantAccounts", response.id)) openDrawer("tenant", response.id);
+      else if (state.view !== "onboarding" && workflow.includes("allocation") && response?.id && byId("allocations", response.id)) openDrawer("allocation", response.id);
+      else if (state.view !== "onboarding" && workflow.includes("instance-type") && response?.id && byId("instanceTypes", response.id)) openDrawer("instanceType", response.id);
     } catch (error) {
       if (Number(error?.status) === 403) deniedMutations.add(mutationKey(mutationResourceForWorkflow(workflow), mutationActionForWorkflow(workflow)));
       if (alert) {
@@ -4384,7 +4492,7 @@
           data.instances = data.instances.filter((instance) => instance.id !== id);
           instanceHistory.delete(id);
           instanceHistoryGenerations.delete(id);
-          if (activeDrawer?.kind === "instance" && activeDrawer.id === id) closeDrawer({ updateRoute: false });
+          closeDeletedResource("instance", id);
           let refreshed = false;
           await refreshResources().then(() => { refreshed = true; }).catch(() => null);
           if (generation !== instancePollGenerations.get(id)) return;
@@ -4638,7 +4746,7 @@
       resourceDeletionTombstones.add(key);
       data[definition.collection] = data[definition.collection].filter((item) => item.id !== spec.id);
       deleteResourceDetailState(key);
-      if (activeDrawer?.id === spec.id && activeDrawer?.kind === spec.kind) closeDrawer({ updateRoute: false });
+      closeDeletedResource(spec.kind, spec.id);
       let refreshed = false;
       await refreshResources().then(() => { refreshed = true; }).catch(() => null);
       if (generation !== providerPollGenerations.get(key)) return true;
@@ -5014,10 +5122,6 @@
       event.stopPropagation();
       const kind = button.dataset.relatedKind;
       const id = button.dataset.relatedId;
-      if (kind === "machine") navigate("machines");
-      else if (kind === "instance") navigate("instances");
-      else if (["vpc", "subnet", "vpcPrefix", "infinibandPartition", "nvLinkLogicalPartition"].includes(kind)) navigate("network");
-      else navigate("tenants");
       openDrawer(kind, id);
     }));
   }
@@ -5060,24 +5164,15 @@
         return;
       }
       closeWorkflowDialog();
-      closeDrawer();
+      clearPerspectiveState();
       state.operatorPerspective = event.target.value;
-      clearResourceDetailStates();
-      relatedMachineGenerations.forEach((generation, key) => relatedMachineGenerations.set(key, generation + 1));
-      instanceTypeAssociationGenerations.forEach((generation, key) => instanceTypeAssociationGenerations.set(key, generation + 1));
-      instanceHistoryGenerations.forEach((generation, key) => instanceHistoryGenerations.set(key, generation + 1));
-      providerPollGenerations.clear();
-      instancePollGenerations.clear();
-      associationPollGenerations.clear();
-      relatedMachineDetails.clear();
-      instanceTypeAssociations.clear();
-      instanceHistory.clear();
       const sites = visibleItems("sites");
       if (state.activeSiteId !== allSitesScope && !sites.some((site) => site.id === state.activeSiteId)) {
         state.activeSiteId = sites[0]?.id || allSitesScope;
       }
       state.machinePage = 1;
-      renderCurrentView();
+      writeRoute(pageRoute());
+      applyRoute();
     });
 
     const siteSelect = document.querySelector(".site-select");
@@ -5086,13 +5181,11 @@
         event.target.value = state.activeSiteId;
         return;
       }
-      if (window.location.hash.startsWith("#machines/")) {
-        window.history.replaceState(null, "", "#machines");
-      }
       state.activeSiteId = event.target.value;
       state.machinePage = 1;
       state.machineStatus = "all";
-      renderCurrentView();
+      writeRoute(pageRoute());
+      applyRoute();
     });
 
   }
@@ -5171,19 +5264,21 @@
       if (dialog) closeWorkflowDialog();
       else closeDrawer();
     });
-    window.addEventListener("hashchange", () => {
-      if (hardware?.isBusy()) {
-        window.history.replaceState(null, "", `#${state.view}`);
+    const followBrowserRoute = () => {
+      if (window.location.hash === appliedHash) return;
+      if (mutationBusy || hardware?.isBusy()) {
+        window.history.replaceState(null, "", appliedHash);
         return;
       }
-      const route = routeFromHash();
-      state.view = route.view;
-      renderCurrentView();
-    });
+      closeWorkflowDialog();
+      applyRoute();
+    };
+    window.addEventListener("hashchange", followBrowserRoute);
+    window.addEventListener("popstate", followBrowserRoute);
 
-    state.view = routeFromHash().view;
     document.body.insertAdjacentHTML("beforeend", `<div class="toast" id="nico-toast" role="status" aria-live="polite" hidden></div><div id="nico-modal-root"></div>`);
-    renderCurrentView();
+    applyRoute();
+
   }
 
     initializeShell();

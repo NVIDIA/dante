@@ -27,7 +27,7 @@ test.describe("tenant instance CRUD and lifecycle", () => {
     expect(nicoApi.matchingRequests("GET", "instance/instance-a/status-history").length).toBeGreaterThan(0);
 
     await page.locator('[data-related-kind="machine"][data-related-id="machine-a"]').click();
-    await expect(page).toHaveURL(/#machines\/machine-a$/);
+    await expect(page).toHaveURL(/#tenant\/machines\/machine\/machine-a\?site=site-a$/);
     await expect(page.getByRole("heading", { name: "machine-a" })).toBeVisible();
     await expect(page.locator('[data-view="machines"]')).toHaveClass(/active/);
 
