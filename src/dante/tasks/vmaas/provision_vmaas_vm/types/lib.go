@@ -11,7 +11,7 @@ type Config struct {
 	OrgID            string `yaml:"org_id" default:"ncx" helptext:"Owner org (tenant) of the VM"`
 	UserID           string `yaml:"user_id" default:"dante" helptext:"Owner user id"`
 	Username         string `yaml:"username" default:"dante" helptext:"Owner username"`
-	VPCName          string `yaml:"vpc_name" default:"dante-vmaas-workers" helptext:"Tenant VPC the VM joins (created by provision-vmaas-tenant-worker)"`
+	VPCName          string `yaml:"vpc_name" default:"dante-vmaas-vms" helptext:"VIRTUALIZED VPC the VM joins; created when missing (VMs cannot use the workers' BARE_METAL VPC: vpc-shard only builds the tenant namespace and UDN for VIRTUALIZED VPCs)"`
 	VPCID            string `yaml:"vpc_id" helptext:"Explicit VPC id instead of vpc_name"`
 	SSHPublicKeyPath string `yaml:"ssh_public_key_path" helptext:"Public key injected into the VM; defaults to the tenant-worker key provision-vmaas-tenant-worker generated"`
 	MaxAllocated     int    `yaml:"max_allocated" default:"2" helptext:"Quota granted to the owner tenant for instance_type when it has none"`
