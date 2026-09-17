@@ -5,6 +5,7 @@ package vmaas
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
@@ -19,6 +20,12 @@ type ValidateTenantRequest struct {
 	// WaitSeconds bounds how long the checks are retried before the result
 	// is final (default 600: the SDN images are pulled after the join).
 	WaitSeconds int
+	// ExpectVirtualization adds the install-vmaas-tenant-virtualization
+	// checks: cpu and gpu workers, KubeVirt and CDI Deployed, longhorn
+	// default class, gpu-operator (unless SkipGPUOperator), and the DH
+	// allocator pool seeing healthy gpu VM capacity.
+	ExpectVirtualization bool
+	SkipGPUOperator      bool
 }
 
 // ValidateTenant runs the tenant-cluster check suite through the extracted
@@ -38,14 +45,20 @@ func ValidateTenant(client nico.Client, req ValidateTenantRequest) error {
 		req.WaitSeconds = 600
 	}
 	output, err := client.RunScriptCapture(validateTenantScript, map[string]string{
-		"DANTE_DH_NAMESPACE":    req.DHNamespace,
-		"DANTE_MIN_NODES":       fmt.Sprint(req.MinNodes),
-		"DANTE_MULTUS_NS":       MultusNamespace,
-		"DANTE_FRR_NS":          FRRK8sNamespace,
-		"DANTE_OVN_NS":          OVNKubernetesNamespace,
-		"DANTE_REFLECTOR_NS":    ReflectorNamespace,
-		"DANTE_TENANT_API_PORT": "6443",
-		"DANTE_WAIT_SECONDS":    fmt.Sprint(req.WaitSeconds),
+		"DANTE_DH_NAMESPACE":        req.DHNamespace,
+		"DANTE_MIN_NODES":           fmt.Sprint(req.MinNodes),
+		"DANTE_MULTUS_NS":           MultusNamespace,
+		"DANTE_FRR_NS":              FRRK8sNamespace,
+		"DANTE_OVN_NS":              OVNKubernetesNamespace,
+		"DANTE_REFLECTOR_NS":        ReflectorNamespace,
+		"DANTE_TENANT_API_PORT":     "6443",
+		"DANTE_WAIT_SECONDS":        fmt.Sprint(req.WaitSeconds),
+		"DANTE_EXPECT_VIRT":         strconv.FormatBool(req.ExpectVirtualization),
+		"DANTE_EXPECT_GPU_OPERATOR": strconv.FormatBool(!req.SkipGPUOperator),
+		"DANTE_KUBEVIRT_NS":         KubeVirtNamespace,
+		"DANTE_CDI_NS":              CDINamespace,
+		"DANTE_LONGHORN_NS":         LonghornNamespace,
+		"DANTE_GPU_OPERATOR_NS":     GPUOperatorNamespace,
 	})
 	if output != "" {
 		fmt.Println(strings.TrimRight(output, "\n"))
@@ -122,6 +135,35 @@ check_named "${DANTE_OVN_NS}" daemonset '^ovnkube-(single-)?node' ovn-kubernetes
 check_named "${DANTE_REFLECTOR_NS}" deployment 'reflector' reflector
 check_named kube-system deployment '^coredns' "tenant control plane CoreDNS addon"
 check_named kube-system daemonset '^konnectivity-agent' "tenant control plane konnectivity addon"
+
+# Worker roles: KubeVirt/CDI/gpu-operator control components pin to
+# nodeType=cpu, VM capacity is nodeType=gpu (shard-allocation-pool nodepool.vm).
+if [ "${DANTE_EXPECT_VIRT}" = "true" ]; then
+  types="$(tk get nodes -o jsonpath='{range .items[*]}{.metadata.labels.nodeType}{" "}{end}' 2>/dev/null)"
+  case " $types" in *" cpu "*) pass "a nodeType=cpu tenant worker exists" ;; *) failed "no nodeType=cpu tenant worker (labels: ${types:-<none>})" ;; esac
+  case " $types" in *" gpu "*) pass "a nodeType=gpu tenant worker exists" ;; *) failed "no nodeType=gpu tenant worker (labels: ${types:-<none>})" ;; esac
+  for kind_ns_name in "kubevirt ${DANTE_KUBEVIRT_NS} kubevirt" "cdi ${DANTE_CDI_NS} cdi"; do
+    set -- $kind_ns_name
+    phase="$(tk -n "$2" get "$1" "$3" -o jsonpath='{.status.phase}' 2>/dev/null)"
+    if [ "$phase" = "Deployed" ]; then pass "$1 $2/$3 phase Deployed"; else failed "$1 $2/$3 phase ${phase:-<missing>}"; fi
+  done
+  sched="$(tk get nodes -l nodeType=gpu -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.labels.kubevirt\.io/schedulable}{" "}{end}' 2>/dev/null)"
+  case "$sched" in *"=true"*) pass "virt-handler marks the gpu worker kubevirt.io/schedulable ($sched)" ;; *) failed "gpu worker not kubevirt.io/schedulable=true ($sched)" ;; esac
+  check_named "${DANTE_LONGHORN_NS}" daemonset '^longhorn-manager' longhorn
+  check_named "${DANTE_LONGHORN_NS}" deployment '^longhorn-driver-deployer' longhorn
+  sc="$(tk get storageclass -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{end}' 2>/dev/null)"
+  if [ "$sc" = "longhorn" ]; then pass "longhorn is the default StorageClass"; else failed "default StorageClass is ${sc:-<none>}, expected longhorn"; fi
+  if [ "${DANTE_EXPECT_GPU_OPERATOR}" = "true" ]; then
+    check_named "${DANTE_GPU_OPERATOR_NS}" deployment '^gpu-operator' gpu-operator
+  fi
+  # The DH allocator pool must see the gpu worker as healthy VM capacity.
+  vmnodes="$(microk8s kubectl -n cnpg-shared exec dsx-shared-pg-cluster-1 -c postgres -- psql -U postgres -d ll_shard_allocation -Atc "select node_name||' '||node_type||' '||state from nodes where compute_pool='vm'" 2>/dev/null || true)"
+  if printf '%s\n' "$vmnodes" | grep -q " gpu healthy$"; then
+    pass "shard-allocation-pool VM node pool has healthy gpu capacity: $(printf '%s\n' "$vmnodes" | tr '\n' ';')"
+  else
+    failed "shard-allocation-pool VM node pool has no healthy gpu node: ${vmnodes:-<empty>}"
+  fi
+fi
 
 not_running="$(tk get pods -A --no-headers 2>/dev/null | awk '$4 !~ /Running|Completed|Succeeded/' || true)"
 if [ -z "$not_running" ]; then

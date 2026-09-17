@@ -31,8 +31,8 @@ Deploys the shared CloudNativePG Postgres prerequisites, the DH-tier
 | [`apply-cnpg-resources`](./apply_cnpg_resources) | Seeds the `ll_shard_allocation` Postgres password into Vault and applies the namespaces/VaultAuth/VaultStaticSecret mirror the shared CNPG cluster needs |
 | [`seed-launch-layer-dh-credentials`](./seed_launch_layer_dh_credentials) | Applies the Calico/nico-rest-api infra fixes and seeds the NGC creds, NICo serviceAuth, NATS serviceAuth, and SSH keypair the launchlayer-dh services need |
 | [`apply-launch-layer-dh-resources`](./apply_launch_layer_dh_resources) | Applies the launchlayer-dh namespace, InventorySync CRD, VaultAuth ServiceAccounts, and NGC-pull/serviceAuth secrets the inventory Helm release needs |
-| [`create-launchlayer-nats-streams`](./create_launchlayer_nats_streams) | Runs the real compute-api and vpc create-nats-streams.sh scripts against event-bus-csc as one-shot Pods |
-| [`deploy-launch-layer-dh`](./deploy_launch_layer_dh) | Installs or upgrades the DH-tier "inventory" Helm release with the full layered values stack (inventory, baremetal-instance-controller, shard-allocation, shard-allocation-pool, compute-provisioning, vpc-shard) |
+| [`create-launchlayer-nats-streams`](./create_launchlayer_nats_streams) | Runs the real compute-api, vpc and sg create-nats-streams.sh scripts against event-bus-csc as one-shot Pods (sg's KV bucket and streams are what sg-shard needs at startup) |
+| [`deploy-launch-layer-dh`](./deploy_launch_layer_dh) | Installs or upgrades the DH-tier "inventory" Helm release with the full layered values stack (inventory, baremetal-instance-controller, shard-allocation, shard-allocation-pool, compute-provisioning, vpc-shard, and the VMaaS services virtual-instance-controller / vm-image-controller / vm-images / sg-shard from `values/vmaas-services.yaml`) |
 | [`fix-nico-vpc-vni-pool`](./fix_nico_vpc_vni_pool) | Rewrites NICo's vpc-vni resource pool to the canonical ranges (LaunchLayer's whole `vni-range` as `auto_assign=false` rows, required for VPC creation's explicit-VNI allocation) and verifies the re-seeded pool |
 | [`validate-launch-layer-dh`](./validate_launch_layer_dh) | Runs the full launchlayer-dh post-deploy check suite and fails the task if any check fails |
 | [`seed-csc-db-credentials`](./seed_csc_db_credentials) | Seeds fresh random Postgres passwords for the five CSC-tier service roles into Vault |
@@ -67,6 +67,14 @@ segment fix, which are tracked separately and are not required for
   Job in place.** Both deploy tasks clear all Jobs in the target
   namespace before every attempt, so a retry gets a genuinely fresh pod
   instead of re-observing the same already-failed one.
+- **The NATS stream-creation Pods must use the live Keycloak client
+  secret.** `create-launchlayer-nats-streams` used to read
+  `launchlayer.secret` from the configure-event-bus-keycloak-realm
+  directory; on a lab redeployed since, that file was a stale copy from an
+  earlier realm (Keycloak answered 401, NATS "Authorization Violation").
+  The task now reads the secret from
+  `launchlayer-csc/csc-nats-streamcreate-credentials`, the Vault-materialized
+  copy the running services authenticate with, and falls back to the file.
 - **The settings chart's bootstrap Job is a post-install hook only.** A
   changed `settings.bootstrapJob.payloadYaml` reaches the rendered
   ConfigMap on `helm upgrade` but never the running service (seen live:

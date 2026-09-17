@@ -14,7 +14,7 @@ import (
 
 const (
 	TaskName    = "provision-vmaas-tenant-worker"
-	Description = "Requests a cluster-node instance through compute-api and waits until LaunchLayer reports it RUNNING and the tenant cluster reports the node Ready"
+	Description = "Requests one cluster-node instance per configured instance type (cpu worker, gpu VM-capacity worker) through compute-api and waits until LaunchLayer reports each RUNNING and the tenant cluster reports the node Ready"
 )
 
 type Task struct {
@@ -41,19 +41,21 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	req := vmaas.WorkerRequest{
-		InstanceType: t.conf.InstanceType, HostOSProfile: t.conf.HostOSProfile,
+		InstanceTypes: t.conf.InstanceTypes, InstanceType: t.conf.InstanceType, HostOSProfile: t.conf.HostOSProfile,
 		OrgID: t.conf.OrgID, UserID: t.conf.UserID, Username: t.conf.Username,
 		VPCID: t.conf.VPCID, VPCName: t.conf.VPCName, SSHPublicKeyPath: t.conf.SSHPublicKeyPath,
 		CSCNamespace: t.conf.CSCNamespace, DHNamespace: t.conf.DHNamespace, TimeoutMinutes: t.conf.TimeoutMinutes,
 		MaxAllocated: t.conf.MaxAllocated,
 	}
-	result, err := vmaas.ProvisionTenantWorker(client, req)
+	results, err := vmaas.ProvisionTenantWorker(client, req)
 	if err != nil {
 		return r, err
 	}
-	log.Notice(TaskName + ": instance " + result.InstanceID + " joined the tenant cluster as node " + result.NodeName)
-	r.ProvisionVmaasTenantWorker = &types.Result{
-		Done: true, InstanceID: result.InstanceID, RequestID: result.RequestID, VPCID: result.VPCID, NodeName: result.NodeName,
+	out := &types.Result{Done: true}
+	for _, w := range results {
+		log.Notice(TaskName + ": " + w.InstanceType + " instance " + w.InstanceID + " joined the tenant cluster as node " + w.NodeName)
+		out.Workers = append(out.Workers, types.Worker{InstanceType: w.InstanceType, InstanceID: w.InstanceID, RequestID: w.RequestID, VPCID: w.VPCID, NodeName: w.NodeName})
 	}
+	r.ProvisionVmaasTenantWorker = out
 	return r, nil
 }

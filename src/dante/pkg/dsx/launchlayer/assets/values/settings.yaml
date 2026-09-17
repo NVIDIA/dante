@@ -440,7 +440,31 @@ settings:
       \                      - printf \"[Resolve]\\nDNS=8.8.8.8 1.1.1.1\\n\" > /etc/systemd/resolved.conf.d/dns_servers.conf\n\
       \                      - systemctl restart systemd-resolved\n                    packages:\n   \
       \                   - qemu-guest-agent\n                    runcmd:\n                      - systemctl\
-      \ enable --now qemu-guest-agent\n# Cluster-node join profiles (v1.1.34 `cluster_node_profiles`; the\
+      \ enable --now qemu-guest-agent\n  # DANTE lab VM profile: a small VM with no GPU and no Grace-specific\n\
+      \  # tuning, on the tenant's default network (ovn-kubernetes cluster-network)\n  # and longhorn block storage.\
+      \ Same runtime substitutions as b200 (name, DataVolume,\n  # golden namespace/PVC, cloud-init hostname and keys).\n\
+      \  \"lab-vm:1.0.0\":\n    description: \"DANTE lab VM profile: 2 vCPU, 4Gi, no GPU (root disk cloned from\
+      \ the golden ubuntu-24 image)\"\n    root_disk_source_pvc: \"ubuntu-24\"\n    root_disk_storage: \"20Gi\"\n\
+      \    virtual_machine_template: |\n      apiVersion: kubevirt.io/v1\n      kind: VirtualMachine\n      metadata:\n\
+      \        name: template\n      spec:\n        runStrategy: Always\n        dataVolumeTemplates:\n\
+      \          - metadata:\n              name: template-root\n            spec:\n              source:\n\
+      \                pvc:\n                  namespace: placeholder\n                  name: test\n\
+      \              storage:\n                accessModes: [ReadWriteOnce]\n                storageClassName:\
+      \ longhorn\n                volumeMode: Block\n                resources:\n                  requests:\n\
+      \                    storage: 20Gi\n        template:\n          metadata:\n            labels:\n\
+      \              kubevirt.io/size: small\n              kubevirt.io/domain: labvm\n          spec:\n\
+      \            domain:\n              memory:\n                guest: 4Gi\n              cpu:\n                cores:\
+      \ 2\n              firmware:\n                bootloader:\n                  efi:\n                    secureBoot:\
+      \ false\n              devices:\n                disks:\n                  - name: disk0\n                    disk:\n\
+      \                      bus: virtio\n                  - name: cloudinitdisk\n                    disk:\n\
+      \                      bus: virtio\n                interfaces:\n                  - name: default\n\
+      \                    binding:\n                      name: l2bridge\n            networks:\n              - multus:\n\
+      \                  networkName: default/cluster-network\n                  default: true\n                name:\
+      \ default\n            volumes:\n              - name: disk0\n                dataVolume:\n                  name:\
+      \ template-root\n              - name: cloudinitdisk\n                cloudInitNoCloud:\n                  userData:\
+      \ |-\n                    #cloud-config\n                    package_update: false\n                    packages:\n\
+      \                      - qemu-guest-agent\n                    runcmd:\n                      - systemctl enable\
+      \ --now qemu-guest-agent\n# Cluster-node join profiles (v1.1.34 `cluster_node_profiles`; the\
       \ v1.0.x `join_cluster_settings` block is no longer read). A `compute-form: baremetal-node`\
       \ instance type names one of these through `cluster-node-profile`; the bare-metal instance\
       \ controller runs install_script + pre_join_script over SSH (each under\
@@ -457,4 +481,18 @@ settings:
       \ [ -e \"$FLAG\" ] && break; echo \"bmn-wait: waiting for $FLAG\"; sleep 10; done\n      [ -e \"$FLAG\"\
       \ ] || { echo \"bmn-wait: $FLAG never appeared (cloud-init node-prep did not finish)\" >&2; exit 1; }\n\
       \      echo \"bmn-wait: host ready\"\n    post_join_script: \"\"\n    node_labels:\n      launchlayer.nvidia.com/vmaas-worker:\
-      \ \"true\"\n"
+      \ \"true\"\n      # KubeVirt/CDI/gpu-operator control components pin to nodeType=cpu; VM\n      # capacity\
+      \ (shard-allocation-pool nodepool.vm) comes from nodeType=gpu nodes.\n      nodeType: cpu\n  # Second worker\
+      \ kind: the VM-capacity node. nodeType=gpu is what the VM instance types\n  # select (node-types: [gpu]) and\
+      \ what shard-allocation-pool's VM node pool syncs.\n  # v1.1.34 refuses a nodeType=gpu profile without ready_conditions\
+      \ (terminal\n  # FAILED, ReadyConditionsMissing), so a gate is mandatory. The lab gate is the\n  # label the\
+      \ controller itself stamps two steps earlier, satisfied at once; a site with\n  # GPU passthrough uses dsx-sbom's\
+      \ real gate instead (kubevirt.io/schedulable=true,\n  # feature.node.kubernetes.io/pci-10de.present=true, nvidia.com/gpu.present=true,\n\
+      \  # nvidia.com/gpu.workload.config=vm-passthrough, required_allocatable nvidia.com/pgpu).\n  \"nke-gpu-worker:1.0.0\":\n\
+      \    name: nke-gpu-worker\n    version: \"1.0.0\"\n    description: \"NKE host joining the VMaaS tenant\
+      \ cluster as a VM-capacity (nodeType=gpu) worker\"\n    node_pool: vmaas-gpu-workers\n    install_script:\
+      \ \"\"\n    pre_join_script: |\n      #!/usr/bin/env bash\n      set -euo pipefail\n      FLAG=\"/var/lib/nke/.reboot-complete\"\n\
+      \      for _ in $(seq 1 84); do [ -e \"$FLAG\" ] && break; echo \"bmn-wait: waiting for $FLAG\"; sleep 10; done\n\
+      \      [ -e \"$FLAG\" ] || { echo \"bmn-wait: $FLAG never appeared (cloud-init node-prep did not finish)\" >&2; exit 1; }\n\
+      \      echo \"bmn-wait: host ready\"\n    post_join_script: \"\"\n    node_labels:\n      launchlayer.nvidia.com/vmaas-worker:\
+      \ \"true\"\n      nodeType: gpu\n    ready_conditions:\n      required_labels:\n        nodeType: gpu\n"

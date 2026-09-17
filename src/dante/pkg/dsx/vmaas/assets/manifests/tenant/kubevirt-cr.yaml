@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Carried verbatim from dsx-sbom 4de257f components/launchlayer-vmaas-compute/
+# components/kubevirt/resources/shared/kubevirt-cr.yaml, except: the pull secret list is rendered (only the vmaas-dev secret exists here) and developerConfiguration.useEmulation is a rendered lab knob.
+# ref: https://nvidia.slack.com/archives/C0914NQF281/p1764899764238829?thread_ts=1764899758.721909&cid=C0914NQF281
+apiVersion: kubevirt.io/v1
+kind: KubeVirt
+metadata:
+  name: kubevirt
+  namespace: kubevirt
+spec:
+  productName: "dsx-kubevirt"
+  productVersion: "1.7.3-dsx-kubevirt-aie-8f18b96b" # update the version to the one from virt-operator deployment
+  certificateRotateStrategy: {}
+  configuration:
+    architectureConfiguration:
+      defaultArchitecture: arm64 # arm64 for Grace system only
+    controllerConfiguration:
+      restClient:
+        rateLimiter:
+          tokenBucketRateLimiter:
+            burst: 800
+            qps: 400
+    developerConfiguration:
+      # Lab knob: without /dev/kvm on the workers (no nested virtualization
+      # on the nico-local VMs yet) virt-handler never marks a node
+      # kubevirt.io/schedulable and VMs cannot start; useEmulation runs them
+      # under TCG instead. false on real hardware.
+      useEmulation: DANTE_KUBEVIRT_USE_EMULATION
+      featureGates:
+        - GPU
+        - Sidecar
+        - HostDevices
+        - HostDisk
+        - VSOCK
+        - MultiArchitecture
+        - Root
+        - DisableMDEVConfiguration
+        - NUMA
+        - CPUManager
+        - PCINUMAAwareTopology
+        - GraceIOVirtualization
+      logVerbosity:
+        virtController: 5
+        virtHandler: 5
+    permittedHostDevices:
+      pciHostDevices:
+        # Explicitly maps GPU ids with resourceName on the host.
+        # This is required by hostdevice passthrough using resourceName to guard only permitted devices to be exposed to the VM.
+        # kubevirt gpu device plugin exposes GPU resource name, which is normalized from https://pci-ids.ucw.cz/v2.2/pci.ids file.
+        - externalResourceProvider: true
+          pciVendorSelector: 10de:26b9 # NVIDIA L40S GPU
+          resourceName: nvidia.com/AD102GL_L40S
+        - externalResourceProvider: true
+          pciVendorSelector: 10DE:2941 # NVIDIA GB200 GPU
+          resourceName: nvidia.com/GB100_HGX_GB200 # match actual device plugin advises
+        - externalResourceProvider: true
+          pciVendorSelector: 10de:31c2 # NVIDIA GB300 GPU
+          resourceName: nvidia.com/GB110_GB300 # match actual device plugin advises
+    network:
+      # network binding. l2bridge is used for isolating VM from pod traffic.
+      binding:
+        l2bridge:
+          domainAttachmentType: managedTap
+          migration: {}
+  customizeComponents:
+    flags:
+      controller:
+        additional-launcher-labels-sync: sg.nais.nvidia.com/*
+  imagePullPolicy: IfNotPresent
+  workloadUpdateStrategy: {}
+  imagePullSecrets:
+    - name: DANTE_PULL_SECRET_NAME
+  infra:
+    nodePlacement:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: nodeType
+                    operator: In
+                    values:
+                      - cpu
+    replicas: 1
+  workloads:
+    nodePlacement:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: nodeType
+                    operator: In
+                    values:
+                      - cpu
+                      - gpu
