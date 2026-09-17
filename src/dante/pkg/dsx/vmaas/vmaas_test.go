@@ -4,6 +4,7 @@
 package vmaas
 
 import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"os/exec"
 	"strings"
 	"testing"
@@ -260,4 +261,28 @@ func TestVirtualizationAssets(t *testing.T) {
 	assert.Assert(t, strings.Contains(kubevirtCDIScript, "--server-side"))
 	script, _ := releaseScript(release{name: "longhorn", namespace: "ns", chartRef: "longhorn/longhorn", version: "1.7.2", repo: helmRepo{name: "longhorn", url: "https://charts.longhorn.io"}, tenant: true})
 	assert.Assert(t, strings.Contains(script, "helm repo add 'longhorn' 'https://charts.longhorn.io' --force-update"), script)
+}
+
+func TestHostQEMUContracts(t *testing.T) {
+	// The pinned release must be one with KVM EL2 (nested) support: 10.1.0+.
+	assert.Assert(t, strings.HasPrefix(HostQEMUVersion, "10.") && HostQEMUVersion >= "10.1.0", HostQEMUVersion)
+	assert.Equal(t, len(HostQEMUSHA256), 64)
+	assert.Assert(t, !strings.Contains(HostQEMUSHA256, "PLACEHOLDER"))
+	for name, script := range map[string]string{"build": hostQEMUScript, "probe": hostQEMUProbeScript} {
+		out, err := exec.Command("bash", "-n", "-c", script).CombinedOutput()
+		assert.NilError(t, err, "%s: %s", name, string(out))
+	}
+	// The digest is verified before anything is extracted or built, the
+	// build never touches the distro QEMU, and the probe checks both
+	// virtualization=on and KVM before reporting success.
+	assert.Assert(t, strings.Index(hostQEMUScript, "sha256sum") < strings.Index(hostQEMUScript, "tar -C"))
+	assert.Assert(t, !strings.Contains(hostQEMUScript, "apt-get remove") && !strings.Contains(hostQEMUScript, "/usr/bin/qemu"))
+	assert.Assert(t, strings.Contains(hostQEMUProbeScript, `^[[:space:]]*virtualization=`))
+	assert.Assert(t, strings.Contains(hostQEMUProbeScript, "-accel help"))
+	assert.Assert(t, strings.Contains(hostQEMUScript, "--target-list=aarch64-softmmu"))
+	// Unpinned versions are refused without a digest.
+	_, err := InstallHostQEMU(nico.NewClient(""), HostQEMURequest{Version: "10.1.5"})
+	assert.ErrorContains(t, err, "SHA-256 is required")
+	_, err = InstallHostQEMU(nico.NewClient(""), HostQEMURequest{Version: "latest"})
+	assert.ErrorContains(t, err, "not X.Y.Z")
 }
