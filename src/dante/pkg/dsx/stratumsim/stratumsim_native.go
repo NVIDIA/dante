@@ -505,6 +505,17 @@ func validateStratumSIMNativeHostLease(lease StratumSIMNativeLease, label, cidr,
 	return nil
 }
 
+// A validation rejection is distinct from transport/authentication failures.
+// Dataset Scout can recheck Core state after this rejection, never after an
+// arbitrary API error, because Core may have switched to tenant PXE meanwhile.
+type stratumSIMNativePXERejection struct {
+	state, reason string
+}
+
+func (e *stratumSIMNativePXERejection) Error() string {
+	return fmt.Sprintf("native PXE did not validate: state=%q reason=%q", e.state, e.reason)
+}
+
 func (c Client) ValidateStratumSIMNativePXE(ctx context.Context, endpoint, label string) error {
 	if dante_exec.DefaultExecMode == "dry-run" {
 		return dante_exec.RecordActionEvent("nico native StratumSIM PXE validation", nil)
@@ -520,7 +531,7 @@ func (c Client) ValidateStratumSIMNativePXE(ctx context.Context, endpoint, label
 		return err
 	}
 	if !response.Accepted || response.Boot.State != "boot_fetch_validated" {
-		return fmt.Errorf("native PXE did not validate: state=%q reason=%q", response.Boot.State, response.Reason)
+		return &stratumSIMNativePXERejection{state: response.Boot.State, reason: response.Reason}
 	}
 	return nil
 }

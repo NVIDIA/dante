@@ -7,7 +7,9 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -90,6 +92,80 @@ func TestDatasetScoutWaitsForCorePlatformConfiguration(t *testing.T) {
 	assert.Assert(t, !stratumSIMDatasetAwaitingPlatformConfiguration("dataset", "fm100p-test", state))
 	for _, state := range []string{"", "Assigned/Unknown", "HostInitializing/WaitingForDiscovery", "WaitingForCleanup/HostCleanup", "Assigned/WaitingForRebootToReady"} {
 		assert.Assert(t, !stratumSIMDatasetAwaitingPlatformConfiguration("dataset", "fm100h-test", state))
+	}
+}
+
+func TestDatasetScoutWaitsOnlyForKnownCoreAllocationPhases(t *testing.T) {
+	for _, state := range []string{"Assigned/Init", "Assigned/WaitingForNetworkSegmentToBeReady", "Assigned/WaitingForNetworkConfig", "Assigned/WaitingForStorageConfig", "Assigned/WaitingForExtensionServicesConfig", "Assigned/HostPlatformConfiguration { platform_config_state: CheckHostConfig }"} {
+		assert.Assert(t, stratumSIMDatasetAwaitingCore("dataset", "fm100h-test", state), state)
+		assert.Assert(t, !stratumSIMDatasetAwaitingCore("", "fm100h-test", state), state)
+		assert.Assert(t, !stratumSIMDatasetAwaitingCore("dataset", "fm100p-test", state), state)
+	}
+	for _, state := range []string{"", "Assigned/Unknown", "Assigned/Failed { details: error }", "HostInitializing/WaitingForDiscovery", "WaitingForCleanup/HostCleanup", "Assigned/WaitingForRebootToReady", "Assigned/BootingWithDiscoveryImage { retry: RetryInfo { count: 0 } }", "Assigned/HostReprovision { reprovision_state: Init }"} {
+		assert.Assert(t, !stratumSIMDatasetAwaitingCore("dataset", "fm100h-test", state), state)
+	}
+}
+
+func TestDatasetPXERefreshRequiresExactIdentityAndKnownState(t *testing.T) {
+	for _, mode := range []string{"ready", "tenant-ready", "tenant-reboot", "core-config", "scout-discovery", "scout-cleanup", "scout-release", "unknown", "foreign-id", "foreign-ip", "foreign-mac", "malformed", "refresh-failed", "transport", "standalone", "provisional"} {
+		t.Run(mode, func(t *testing.T) {
+			req := StratumSIMHostRequest{DatasetNamespace: "dataset", BMCIPAddress: "198.18.0.2", Identity: StratumSIMNICoIdentity{BMCMACAddress: "02:00:00:00:00:01"}}
+			machine, snapshotID, ip, mac := "fm100h-test", "fm100h-test", req.BMCIPAddress, req.Identity.BMCMACAddress
+			var pxeErr error = &stratumSIMNativePXERejection{state: "boot_fetch_failed", reason: "script must include a boot command"}
+			state := "Assigned/Ready"
+			switch mode {
+			case "ready":
+				state = "Ready"
+			case "tenant-reboot":
+				state = "Assigned/WaitingForRebootToReady"
+			case "core-config":
+				state = "Assigned/WaitingForNetworkConfig"
+			case "scout-discovery":
+				state = "HostInitializing/WaitingForDiscovery"
+			case "scout-cleanup":
+				state = "WaitingForCleanup/HostCleanup"
+			case "scout-release":
+				state = "Assigned/BootingWithDiscoveryImage { retry: RetryInfo { count: 0 } }"
+			case "unknown":
+				state = "Assigned/Unknown"
+			case "foreign-id":
+				snapshotID = "fm100h-other"
+			case "foreign-ip":
+				ip = "198.18.0.3"
+			case "foreign-mac":
+				mac = "02:00:00:00:00:02"
+			case "transport":
+				pxeErr = errors.New("native API unavailable")
+			case "standalone":
+				req.DatasetNamespace = ""
+			case "provisional":
+				machine = "fm100p-test"
+			}
+			calls := 0
+			observed, err := refreshStratumSIMDatasetPXEState(context.Background(), req, machine, fmt.Errorf("wrapped: %w", pxeErr), func(context.Context) (json.RawMessage, error) {
+				calls++
+				if mode == "malformed" {
+					return json.RawMessage(`{`), nil
+				}
+				if mode == "refresh-failed" {
+					return nil, errors.New("Core unavailable")
+				}
+				return json.Marshal(map[string]any{"id": map[string]string{"id": snapshotID}, "state": state, "bmc_info": map[string]string{"ip": ip, "mac": mac}})
+			})
+			allowed := mode == "ready" || mode == "tenant-ready" || mode == "tenant-reboot" || mode == "core-config"
+			if allowed {
+				assert.NilError(t, err)
+				assert.Equal(t, observed, state)
+			} else {
+				assert.Assert(t, errors.Is(err, pxeErr), "original PXE failure must be retained")
+				assert.Equal(t, observed, "")
+			}
+			wantCalls := 1
+			if mode == "transport" || mode == "standalone" || mode == "provisional" {
+				wantCalls = 0
+			}
+			assert.Equal(t, calls, wantCalls)
+		})
 	}
 }
 
