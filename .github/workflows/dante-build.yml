@@ -165,8 +165,9 @@ jobs:
           push: false
           load: true
           tags: dante-ci:${{ github.sha }}
+          # The separate main-branch cache workflow uploads reusable layers.
+          # Keep cache export out of the PR quality gate's critical path.
           cache-from: type=gha,scope=dante-ci-amd64
-          cache-to: type=gha,mode=max,scope=dante-ci-amd64,ignore-error=true
       - name: Smoke-test the image entrypoint
         timeout-minutes: 2
         env:

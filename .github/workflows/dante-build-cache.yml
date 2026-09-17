@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Dante Build Cache
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Finish the current upload before refreshing the same shared cache again.
+concurrency:
+  group: dante-build-cache-main
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  image-cache:
+    name: Refresh Dante image cache
+    # Only caches created on main are shared with every PR targeting main.
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Make room for the runtime image
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h /
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and export reusable image layers
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.dante
+          platforms: linux/amd64
+          push: false
+          load: false
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=dante-ci-amd64
+          cache-to: type=gha,mode=max,scope=dante-ci-amd64,timeout=30m

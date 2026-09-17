@@ -30,10 +30,33 @@ All build checks use GitHub-hosted Ubuntu runners with read-only repository
 permissions. No repository secrets or registry login are required, and the image
 is not published. The runner needs outbound access to the existing image's
 package sources, including Docker Hub, NGC, NVIDIA's npm registry, Go modules,
-and the CLI/provider download hosts. Buildx caches layers in GitHub Actions.
+and the CLI/provider download hosts. Buildx restores layers from GitHub Actions
+cache storage, so reuse does not depend on getting the same hosted runner.
 The image check compiles the bundled helper tools too; Go unit tests currently
 cover the `src/dante` module. Arm64 runtime image validation and live deployment
 tests are outside this gate.
+
+## Shared image cache
+
+[`Dante Build Cache`](../.github/workflows/dante-build-cache.yml) builds the image
+after pushes to `main` and exports its layers to the `dante-ci-amd64` GitHub
+Actions cache. It can also be started from **Actions → Dante Build Cache → Run
+workflow**, selecting **main**. Dispatches on other branches skip the cache job.
+The cache build exports intermediate stages with `mode=max`; it does not load
+the image into Docker or publish it to a registry.
+
+The quality pipeline restores this cache but never uploads layers. PRs still
+build the full image and run its entrypoint smoke test, without waiting for
+cache export. A successful cache build on `main` makes layers available to
+all PRs targeting `main`. Until the first successful main-branch cache build,
+the checks may need to build every layer. GitHub can also evict cached layers,
+so a cache miss always falls back to building them.
+
+New or changed layers built by a PR are not saved: another run of that PR
+rebuilds those layers relative to the available cache. Cache refresh failures
+are reported by the separate cache workflow and do not change the PR quality
+gate result. See [Docker's GitHub Actions cache documentation](https://docs.docker.com/build/cache/backends/gha/)
+for the backend and branch access rules.
 
 ## Require the check before merging
 
