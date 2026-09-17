@@ -604,6 +604,29 @@ func TestMachineATronRedfishSerialConsoleCompatibilityAddsDisabledIPMIIdempotent
 	assert.Assert(t, strings.Contains(string(content), ".ssh(&protocol_builder().service_enabled(true).port(port).build())"))
 }
 
+func TestMachineATronRedfishSerialConsoleCompatibilityPreservesUpstreamFix(t *testing.T) {
+	root := t.TempDir()
+	serialConsole := filepath.Join(root, "crates", "bmc-mock", "src", "redfish", "serial_console.rs")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(serialConsole), 0o755))
+	content := `pub(crate) fn simulated_ssh(port: u16) -> SerialConsole {
+    builder()
+        .ssh(&protocol_builder().service_enabled(true).port(port).build())
+        // Legacy libredfish requires both SSH and IPMI whenever SerialConsole is present,
+        // even though Redfish permits unsupported protocols to be omitted.
+        .ipmi(&protocol_builder().service_enabled(false).build())
+        .build()
+}
+`
+	assert.NilError(t, os.WriteFile(serialConsole, []byte(content), 0o644))
+	python := "from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n" +
+		machineATronRedfishSerialConsoleCompatibilityPython
+	output, err := exec.Command("python3", "-c", python, root).CombinedOutput()
+	assert.NilError(t, err, string(output))
+	after, err := os.ReadFile(serialConsole)
+	assert.NilError(t, err)
+	assert.Equal(t, string(after), content)
+}
+
 func TestMachineATronRedfishSerialConsoleCompatibilityRejectsUnknownVariant(t *testing.T) {
 	root := t.TempDir()
 	serialConsole := filepath.Join(root, "crates", "bmc-mock", "src", "redfish", "serial_console.rs")

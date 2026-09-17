@@ -1,0 +1,90 @@
+--- a/crates/bmc-mock/src/redfish/computer_system.rs
++++ b/crates/bmc-mock/src/redfish/computer_system.rs
+@@ -918,3 +918,13 @@
+     // to be released.
+-    match callbacks.set_power_state(reset_type) {
++    // This iLO 6 profile implements GracefulRestart as a warm reset, not an
++    // ACPI shutdown: https://servermanagementportal.ext.hpe.com/docs/redfishservices/ilos/ilo6/ilo6_164/ilo6_computersystem_resourcedefns164/
++    let backend_reset_type = if system_state.config.model.as_deref()
++        == Some("ProLiant DL380a Gen11")
++        && reset_type == crate::SystemPowerControl::GracefulRestart
++    {
++        crate::SystemPowerControl::ForceRestart
++    } else {
++        reset_type
++    };
++    match callbacks.set_power_state(backend_reset_type) {
+         Ok(_) => {
+@@ -1494,2 +1504,72 @@
+ 
++    #[derive(Debug, Default)]
++    struct PowerCommands(std::sync::Mutex<Vec<crate::SystemPowerControl>>);
++
++    impl crate::Callbacks for PowerCommands {
++        fn get_power_state(&self) -> crate::MockPowerState {
++            crate::MockPowerState::On
++        }
++
++        fn send_power_command(
++            &self,
++            action: crate::SystemPowerControl,
++        ) -> Result<(), SetSystemPowerError> {
++            self.0.lock().unwrap().push(action);
++            Ok(())
++        }
++
++        fn state_refresh_indication(&self) {}
++    }
++
++    #[tokio::test]
++    async fn hpe_ilo6_restart_uses_warm_reset() {
++        for (hardware, action, expected) in [
++            (
++                HardwareType::HpeProliantDl380aGen11,
++                crate::SystemPowerControl::GracefulRestart,
++                crate::SystemPowerControl::ForceRestart,
++            ),
++            (
++                HardwareType::HpeProliantDl380aGen11,
++                crate::SystemPowerControl::GracefulShutdown,
++                crate::SystemPowerControl::GracefulShutdown,
++            ),
++            (
++                HardwareType::LenovoGB300Nvl,
++                crate::SystemPowerControl::GracefulRestart,
++                crate::SystemPowerControl::GracefulRestart,
++            ),
++        ] {
++            let commands = Arc::new(PowerCommands::default());
++            let (router, state) = machine_router(
++                &host_info(hardware),
++                commands.clone(),
++                "test-host".to_string(),
++                false,
++                MachineRouterOptions::default(),
++            );
++            let system_id = &state
++                .system_state
++                .systems
++                .iter()
++                .find(|system| system.config.callbacks.is_some())
++                .unwrap()
++                .config
++                .id;
++            let response = router
++                .oneshot(
++                    Request::builder()
++                        .method(Method::POST)
++                        .uri(reset_target(system_id))
++                        .header(CONTENT_TYPE, "application/json")
++                        .body(Body::from(json!({"ResetType": action}).to_string()))
++                        .unwrap(),
++                )
++                .await
++                .unwrap();
++            assert_eq!(response.status(), StatusCode::OK);
++            assert_eq!(*commands.0.lock().unwrap(), vec![expected]);
++        }
++    }
++
+     /// Reads one successful JSON response from the in-process mock router.

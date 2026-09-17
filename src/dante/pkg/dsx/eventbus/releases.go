@@ -5,6 +5,7 @@ package eventbus
 
 import (
 	"fmt"
+	nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
 	"strconv"
 	"strings"
 
@@ -17,12 +18,13 @@ import (
 // reference, a `repo/chart` reference, or (for the local event-bus-resources
 // fork) a path this package writes out itself before installing.
 type release struct {
-	name       string
-	namespace  string
-	chartRef   string
-	version    string
-	values     []string // layered in order, later files override earlier ones
-	localChart bool     // true for event-bus-resources-{csc,dh}: chartRef is a path this package must materialize first
+	name        string
+	namespace   string
+	chartRef    string
+	version     string
+	values      []string // layered in order, later files override earlier ones
+	localChart  bool     // true for event-bus-resources-{csc,dh}: chartRef is a path this package must materialize first
+	valuesFiles []string
 }
 
 // DeployReleases installs or upgrades the six Helm releases milestone one
@@ -35,7 +37,7 @@ type release struct {
 // Requires SeedNGCCreds (dsx-ngc repo) and ApplyJetstreamCRDs (nack CRDs)
 // to have already run for the nats-event-bus releases to succeed.
 // Idempotent -- each release is installed via `helm upgrade --install`.
-func DeployReleases(client nico.Client) error {
+func DeployReleases(client nico.Client, overrides ...map[string]nico_types.HelmReleaseOverride) error {
 	releases := []release{
 		{
 			name: "envoy-gateway", namespace: "gateway-system",
@@ -82,6 +84,11 @@ func DeployReleases(client nico.Client) error {
 	}
 
 	for _, r := range releases {
+		if len(overrides) > 0 {
+			selection := overrides[0][r.name]
+			r.chartRef, r.version = selection.Resolve(r.chartRef, r.version)
+			r.valuesFiles = selection.ValuesFiles
+		}
 		if err := deployRelease(client, r); err != nil {
 			return fmt.Errorf("deploy Helm release %s: %w", r.name, err)
 		}
@@ -179,6 +186,9 @@ esac
 		helmArgs = append(helmArgs, "--version", r.version)
 	}
 	helmArgs = append(helmArgs, valuesArgs...)
+	for _, file := range r.valuesFiles {
+		helmArgs = append(helmArgs, "-f", file)
+	}
 	helmArgs = append(helmArgs, "--wait", "--timeout", strconv.Itoa(timeoutSeconds)+"s")
 
 	script.WriteString("helm")

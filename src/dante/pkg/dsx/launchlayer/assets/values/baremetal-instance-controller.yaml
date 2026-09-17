@@ -55,6 +55,11 @@ baremetalInstanceController:
       mountPath: /opt/launchlayer
       readOnly: true
   serviceConfig:
+    # The optional boot-artifact probe can consume ten seconds before the
+    # instance request. Allow the shared request budget to cover both calls.
+    nv-http-client:
+      shared-client:
+        timeout-sec: 30
     cluster-node:
       work_cluster_config_path: /opt/launchlayer/admin.conf
     inventory:

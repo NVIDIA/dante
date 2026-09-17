@@ -3,6 +3,8 @@ kind: TestWorkflow
 metadata:
   name: launchlayer-bm-qa
   namespace: spark-qa
+  annotations:
+    k8s.v1.cni.cncf.io/networks: '[{"name":"vm-bmc-admin","namespace":"nico-system","interface":"bmcadmin","ips":["192.168.49.206/24"]}]'
 spec:
   targetCluster: sp15
   trigger:
@@ -41,11 +43,13 @@ spec:
           - name: VMAAS_VPC_READY_TIMEOUT
             value: "600"
           - name: VMAAS_VPC_DELETE_TIMEOUT
-            value: "900"
+            # NICo cleanup validation and host reboot can exceed 15 minutes
+            # on SP15 before the dependent VPC is removed.
+            value: "1800"
           - name: VMAAS_BM_INSTANCE_TYPE
             value: spark-arm
           - name: LL_BM_SSH_USER
-            value: rocky
+            value: ubuntu
           - name: VMAAS_BM_SSH_BEST_EFFORT
             value: "0"
           - name: LL_BM_EMPTY_SECURITY_GROUPS

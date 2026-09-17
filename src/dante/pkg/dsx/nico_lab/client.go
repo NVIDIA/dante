@@ -407,8 +407,11 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 			images = append(images, "boot-artifacts-aarch64")
 		}
 	}
-	if req.Target == "images-arm64" && !req.DPFEnabled {
-		images = append(images, "boot-artifacts-aarch64")
+	if req.Target == "images-arm64" {
+		images = append(images, "machine-validation")
+		if !req.DPFEnabled {
+			images = append(images, "boot-artifacts-aarch64")
+		}
 	}
 	if req.IncludeMachineATron {
 		images = append(images, "machine-a-tron")
@@ -496,9 +499,9 @@ func buildImagesArchitecture(target, detected string) (string, error) {
 
 func buildImagesMakeArgs(req BuildImagesRequest, architecture string) []string {
 	if req.Target == "images-arm64" {
-		args := []string{"images"}
+		args := []string{"images", "images-machine-validation-arm"}
 		if !req.DPFEnabled {
-			args = append(args, "images-bfb")
+			args = append(args, "images-bfb-arm")
 		}
 		return append(args,
 			"IMAGE_REGISTRY="+strings.TrimSuffix(req.Registry, "/"), "IMAGE_TAG="+req.Tag,

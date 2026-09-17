@@ -29,12 +29,17 @@ const DefaultKeycloakSecretsDir = "/tmp/dante-event-bus-secrets"
 // Idempotent -- uses create-if-absent semantics throughout. Client secrets
 // are written to secretsDir on the target host (mode 600, directory mode
 // 700), never returned or logged.
-func ConfigureKeycloakRealm(client nico.Client, secretsDir string) error {
+func ConfigureKeycloakRealm(client nico.Client, secretsDir string, frontendURLs ...string) error {
+	frontendURL := ""
+	if len(frontendURLs) > 0 {
+		frontendURL = frontendURLs[0]
+	}
 	if strings.TrimSpace(secretsDir) == "" {
 		secretsDir = DefaultKeycloakSecretsDir
 	}
 	return client.RunScript(configureKeycloakRealmScript, map[string]string{
 		"DANTE_EVENT_BUS_KEYCLOAK_SECRETS_DIR": secretsDir,
+		"DANTE_EVENT_BUS_FRONTEND_URL":         frontendURL,
 	})
 }
 
@@ -57,6 +62,23 @@ if ! kc "$KC_BASE/admin/realms/$REALM" -o /dev/null -w '%{http_code}' | grep -q 
   echo "realm created"
 else
   echo "realm already exists, skipping"
+fi
+
+if [ -n "${DANTE_EVENT_BUS_FRONTEND_URL}" ]; then
+  realm_file=$(mktemp)
+  chmod 600 "$realm_file"
+  kc "$KC_BASE/admin/realms/$REALM" > "$realm_file"
+  python3 - "$realm_file" <<'PY_REALM'
+import json, os, sys
+path = sys.argv[1]
+with open(path) as source:
+    realm = json.load(source)
+realm.setdefault("attributes", {})["frontendUrl"] = os.environ["DANTE_EVENT_BUS_FRONTEND_URL"]
+with open(path, "w") as destination:
+    json.dump(realm, destination)
+PY_REALM
+  kc -X PUT "$KC_BASE/admin/realms/$REALM" --data-binary "@$realm_file"
+  rm -f "$realm_file"
 fi
 
 first_json_field() {
