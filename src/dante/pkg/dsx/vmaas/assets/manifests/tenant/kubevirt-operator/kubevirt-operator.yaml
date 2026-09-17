@@ -1,0 +1,133 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Carried verbatim from dsx-sbom 4de257f components/launchlayer-vmaas-compute/
+# components/kubevirt-operator/resources/kubevirt-operator.yaml, except: the pull secret list is a single rendered entry (dsx-sbom lists ngc-ncp-registry-creds and the vmaas-dev secret; only the latter exists here).
+---
+# ref: https://nvidia.slack.com/archives/C0914NQF281/p1764899764238829?thread_ts=1764899758.721909&cid=C0914NQF281
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    kubevirt.io: virt-operator
+    kubevirt.io/install-version: "1-7-3-dsx-kubevirt-aie-8f18b96b"
+  name: virt-operator
+  namespace: kubevirt
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1 # single tenant worker
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      kubevirt.io: virt-operator
+  strategy:
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        kubevirt.io: virt-operator
+        # prometheus.kubevirt.io: "true"
+        kubevirt.io/install-version: "1-7-3-dsx-kubevirt-aie-8f18b96b"
+      name: virt-operator
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: nodeType
+                operator: In
+                values:
+                - cpu
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: kubevirt.io
+                operator: In
+                values:
+                - virt-operator
+            topologyKey: kubernetes.io/hostname
+      containers:
+      - command:
+        - virt-operator
+        - --port
+        - "8443"
+        - -v
+        - "2"
+        env: # Update the images to the ones from ncp/vmaas
+        - name: OPERATOR_IMAGE
+          value: "nvcr.io/fcypcg1knhby/vmaas-dev/virt-operator:1-7-3-dsx-kubevirt-aie-8f18b96b"
+        - name: VIRT_API_IMAGE
+          value: "nvcr.io/fcypcg1knhby/vmaas-dev/virt-api:1-7-3-dsx-kubevirt-aie-8f18b96b"
+        - name: VIRT_CONTROLLER_IMAGE
+          value: "nvcr.io/fcypcg1knhby/vmaas-dev/virt-controller:1-7-3-dsx-kubevirt-aie-8f18b96b"
+        - name: VIRT_HANDLER_IMAGE
+          value: "nvcr.io/fcypcg1knhby/vmaas-dev/virt-handler:1-7-3-dsx-kubevirt-aie-8f18b96b"
+        - name: VIRT_LAUNCHER_IMAGE
+          value: "nvcr.io/fcypcg1knhby/vmaas-dev/virt-launcher:1-7-3-dsx-kubevirt-aie-8f18b96b"
+        - name: WATCH_NAMESPACE
+          valueFrom:
+            fieldRef:
+              apiVersion: v1
+              fieldPath: metadata.annotations['olm.targetNamespaces']
+        image: "nvcr.io/fcypcg1knhby/vmaas-dev/virt-operator:1-7-3-dsx-kubevirt-aie-8f18b96b"
+        imagePullPolicy: IfNotPresent
+        name: virt-operator
+        ports:
+        - containerPort: 8443
+          name: metrics
+          protocol: TCP
+        - containerPort: 8444
+          name: webhooks
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /metrics
+            port: 8443
+            scheme: HTTPS
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 10
+        resources:
+          limits:
+            cpu: 200m
+            memory: 650Mi
+          requests:
+            cpu: 6m
+            memory: 400Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /etc/virt-operator/certificates
+          name: kubevirt-operator-certs
+          readOnly: true
+        - mountPath: /profile-data
+          name: profile-data
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: DANTE_PULL_SECRET_NAME
+      priorityClassName: kubevirt-cluster-critical
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext:
+        runAsNonRoot: true
+      serviceAccount: kubevirt-operator
+      serviceAccountName: kubevirt-operator
+      terminationGracePeriodSeconds: 30
+      tolerations:
+      - key: CriticalAddonsOnly
+        operator: Exists
+      volumes:
+      - name: kubevirt-operator-certs
+        secret:
+          defaultMode: 420
+          optional: true
+          secretName: kubevirt-operator-certs
+      - emptyDir: {}
+        name: profile-data

@@ -138,7 +138,7 @@ func ParseDataset(data []byte) (*Dataset, error) {
 		return nil, err
 	}
 	sort.Strings(d.Racks)
-	metadata := map[string]any{}
+	var metadata map[string]any
 	if v, exists := config["metadata"]; exists {
 		var valid bool
 		metadata, valid = v.(map[string]any)

@@ -117,6 +117,34 @@ func TestClusterNodeProfileWiring(t *testing.T) {
 		assert.Assert(t, strings.Contains(block, "cluster-node-profile: nke-worker:1.0.0"), "%s: %s", name, block)
 		assert.Assert(t, strings.Contains(block, "host-os-profile: nke-qcow-dante:2026.06.10"), "%s: %s", name, block)
 	}
+	gpu, ok := profiles["nke-gpu-worker:1.0.0"].(map[string]any)
+	assert.Assert(t, ok, "nke-gpu-worker:1.0.0 missing")
+	gpuLabels, _ := gpu["node_labels"].(map[string]any)
+	assert.Equal(t, gpuLabels["nodeType"], "gpu")
+	gate, _ := gpu["ready_conditions"].(map[string]any)
+	required, _ := gate["required_labels"].(map[string]any)
+	assert.Equal(t, required["nodeType"], "gpu", "v1.1.34 refuses a nodeType=gpu profile without ready_conditions")
+	assert.Equal(t, labels["nodeType"], "cpu", "KubeVirt/CDI/gpu-operator control components pin to nodeType=cpu")
+	vmProfiles, _ := payload["vm_profiles"].(map[string]any)
+	_, ok = vmProfiles["lab-vm:1.0.0"]
+	assert.Assert(t, ok, "lab-vm:1.0.0 VM profile missing")
+	for name, values := range map[string]string{"shard-allocation.yaml": shardAllocationValues, "shard-allocation-pool.yaml": shardAllocationPoolValues} {
+		assert.Assert(t, strings.Contains(values, "cluster-node-profile: nke-gpu-worker:1.0.0"), name)
+		assert.Assert(t, strings.Contains(values, "vm-profile: lab-vm:1.0.0"), name)
+		assert.Assert(t, strings.Contains(values, "kubeconfig-path: /opt/launchlayer/admin.conf"), name)
+		assert.Assert(t, !strings.Contains(values, "\n      kubevirt:\n"), "%s: the pool key is `vm`, `kubevirt` is never read", name)
+	}
+	for _, svc := range []string{"virtualInstanceController:", "vmImageController:", "vmImages:", "sgShard:"} {
+		assert.Assert(t, strings.Contains(vmaasServicesValues, svc), svc)
+	}
 	// The pre-join wait (84 x 10 s) must fit the controller's SSH command timeout.
 	assert.Assert(t, strings.Contains(baremetalInstanceControllerValues, "ssh_command_timeout_seconds: 900"))
+}
+
+// sg-shard opens the shard-registry KV bucket at startup and exits when it
+// is missing; the chart's own files/sg/create-nats-streams.sh creates it.
+func TestSGNatsStreamsScriptVendored(t *testing.T) {
+	assert.Assert(t, strings.Contains(createSGNatsStreamsScript, `kv add "launchlayer_v1_sg_shards"`))
+	assert.Assert(t, strings.Contains(createSGNatsStreamsScript, `add_stream "SG_COMMAND"`))
+	assert.Assert(t, strings.Contains(createSGNatsStreamsScript, `add_stream "SG_STATUS"`))
 }

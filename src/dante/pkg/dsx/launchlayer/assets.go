@@ -32,6 +32,9 @@ var computeProvisioningValues string
 //go:embed assets/values/vpc-shard.yaml
 var vpcShardValues string
 
+//go:embed assets/values/vmaas-services.yaml
+var vmaasServicesValues string
+
 //go:embed assets/values/csc-global.yaml
 var cscGlobalValues string
 
@@ -61,6 +64,9 @@ var createComputeAPINatsStreamsScript string
 
 //go:embed assets/scripts/create-vpc-nats-streams.sh
 var createVPCNatsStreamsScript string
+
+//go:embed assets/scripts/create-sg-nats-streams.sh
+var createSGNatsStreamsScript string
 
 //go:embed assets/manifests/02-vault-auth.yaml
 var vaultAuthManifest string
