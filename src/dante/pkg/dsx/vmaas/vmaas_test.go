@@ -284,7 +284,9 @@ func TestHostQEMUContracts(t *testing.T) {
 	// names the variable the vm tool reads (src/vm EnvQEMUSystemAArch64).
 	assert.Equal(t, HostQEMUEnvironmentVariable, "VM_QEMU_SYSTEM_AARCH64")
 	assert.Assert(t, strings.Contains(hostQEMUDropInScript, "systemctl --user daemon-reload"))
-	assert.Assert(t, !strings.Contains(hostQEMUDropInScript, "systemctl --user restart"))
+	// The daemon is restarted only when no guest is running (fresh bring-up).
+	assert.Assert(t, strings.Index(hostQEMUDropInScript, `[ "${running}" -eq 0 ]`) < strings.Index(hostQEMUDropInScript, "systemctl --user restart vm-daemon.service"))
+	assert.Assert(t, strings.Contains(hostQEMUDropInScript, "guest(s) running; the vm daemon keeps the current QEMU"))
 	assert.Assert(t, strings.Contains(hostQEMUDropInScript, "refusing unmanaged drop-in"))
 	assert.Assert(t, strings.Contains(hostQEMUDropInScript, "DANTE_QEMU_DROPIN_PATH="))
 	// The nested-virt firmware is digest-verified before extraction, extracted

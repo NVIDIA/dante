@@ -71,6 +71,13 @@ type HostQEMURequest struct {
 	// HostFirmwareVersion / HostFirmwareSHA256; SHA-256 mandatory otherwise).
 	FirmwareVersion string
 	FirmwareSHA256  string
+	// VMBinary and StateDirectory locate the vm tool (install-nico-vm-prereqs
+	// result). When set, the daemon is restarted so the drop-in takes effect,
+	// but only while no guest is running: a fresh bring-up gets a zero-touch
+	// hand-off to deploy-nico-vms, while a populated lab keeps its guests and
+	// leaves the restart to recreate-nico-hosts / install-nico-vm-prereqs.
+	VMBinary       string
+	StateDirectory string
 }
 
 // HostQEMUResult reports the installed binary and the vm daemon drop-in.
@@ -81,6 +88,10 @@ type HostQEMUResult struct {
 	DropIn  string
 	// Firmware is the installed edk2 image path (HostFirmwarePath).
 	Firmware string
+	// DaemonRestarted reports whether the idle vm daemon was restarted so the
+	// override is live; false means guests were running (or no vm binary was
+	// given) and a later restart is still required.
+	DaemonRestarted bool
 }
 
 // InstallHostQEMU builds QEMU from the pinned upstream tarball into
@@ -139,6 +150,8 @@ func InstallHostQEMU(client nico.Client, req HostQEMURequest) (HostQEMUResult, e
 		"DANTE_QEMU_ENV_VAR":     HostQEMUEnvironmentVariable,
 		"DANTE_QEMU_DROPIN":      HostQEMUDropInName,
 		"DANTE_QEMU_MARKER":      hostQEMUDropInMarker,
+		"DANTE_VM_BIN":           strings.TrimSpace(req.VMBinary),
+		"DANTE_VM_STATE_DIR":     strings.TrimSpace(req.StateDirectory),
 		"SUDO_PASSWORD":          req.SudoPassword,
 	}
 	// The build streams into the task log (it takes minutes); the probe is
@@ -161,11 +174,12 @@ func InstallHostQEMU(client nico.Client, req HostQEMURequest) (HostQEMUResult, e
 	}
 	output += "\n" + firmwareOutput
 	result := HostQEMUResult{
-		Path:     markerValue(output, "DANTE_QEMU_PATH"),
-		Version:  markerValue(output, "DANTE_QEMU_INSTALLED_VERSION"),
-		Skipped:  markerValue(output, "DANTE_QEMU_SKIPPED") == "true",
-		DropIn:   markerValue(output, "DANTE_QEMU_DROPIN_PATH"),
-		Firmware: markerValue(output, "DANTE_FIRMWARE_PATH"),
+		Path:            markerValue(output, "DANTE_QEMU_PATH"),
+		Version:         markerValue(output, "DANTE_QEMU_INSTALLED_VERSION"),
+		Skipped:         markerValue(output, "DANTE_QEMU_SKIPPED") == "true",
+		DropIn:          markerValue(output, "DANTE_QEMU_DROPIN_PATH"),
+		Firmware:        markerValue(output, "DANTE_FIRMWARE_PATH"),
+		DaemonRestarted: markerValue(output, "DANTE_QEMU_DAEMON_RESTARTED") == "true",
 	}
 	if result.Path == "" || result.Version != req.Version {
 		return result, fmt.Errorf("vmaas.InstallHostQEMU: installed version %q does not match %s", result.Version, req.Version)
@@ -270,6 +284,35 @@ case " ${loaded} " in
   *) echo "POSTCONDITION FAILED: vm-daemon.service Environment does not include ${DANTE_QEMU_ENV_VAR} after daemon-reload: ${loaded}" >&2; exit 1 ;;
 esac
 echo "DANTE_QEMU_DROPIN_PATH=${dropin}"
+# Apply the override to the running daemon when that is free of side effects:
+# a fresh bring-up (no guest yet) restarts the daemon here, so deploy-nico-vms
+# can start nested hosts on /opt/qemu without a manual step. With guests
+# running the restart is left to install-nico-vm-prereqs / recreate-nico-hosts.
+restarted=false
+if [ -n "${DANTE_VM_BIN:-}" ] && [ -x "${DANTE_VM_BIN}" ] && systemctl --user is-active --quiet vm-daemon.service; then
+  running="$("${DANTE_VM_BIN}" --state-dir "${DANTE_VM_STATE_DIR}" ps 2>/dev/null | awk 'NR > 1 && $0 ~ / Up / { n++ } END { print n+0 }')"
+  daemon_pid="$(pgrep -f "^${DANTE_VM_BIN} daemon$" | head -1 || true)"
+  has_override=false
+  if [ -n "${daemon_pid}" ] && tr '\0' '\n' <"/proc/${daemon_pid}/environ" 2>/dev/null | grep -q "^${DANTE_QEMU_ENV_VAR}=${qemu_binary}$"; then has_override=true; fi
+  if [ "${has_override}" = true ]; then
+    echo "vm daemon already runs with ${DANTE_QEMU_ENV_VAR}=${qemu_binary}"
+    restarted=true
+  elif [ "${running}" -eq 0 ]; then
+    systemctl --user restart vm-daemon.service
+    for attempt in $(seq 1 30); do
+      daemon_pid="$(pgrep -f "^${DANTE_VM_BIN} daemon$" | head -1 || true)"
+      [ -n "${daemon_pid}" ] && tr '\0' '\n' <"/proc/${daemon_pid}/environ" 2>/dev/null | grep -q "^${DANTE_QEMU_ENV_VAR}=" && break
+      sleep 1
+    done
+    [ -n "${daemon_pid}" ] && tr '\0' '\n' <"/proc/${daemon_pid}/environ" 2>/dev/null | grep -q "^${DANTE_QEMU_ENV_VAR}=${qemu_binary}$" || {
+      echo "POSTCONDITION FAILED: vm daemon restarted but its environment lacks ${DANTE_QEMU_ENV_VAR}=${qemu_binary}" >&2; exit 1; }
+    echo "vm daemon restarted (no guests were running); ${DANTE_QEMU_ENV_VAR} is live"
+    restarted=true
+  else
+    echo "note: ${running} guest(s) running; the vm daemon keeps the current QEMU until it is restarted (install-nico-vm-prereqs or recreate-nico-hosts)"
+  fi
+fi
+echo "DANTE_QEMU_DAEMON_RESTARTED=${restarted}"
 `
 
 // hostQEMUScript: apt build deps, pinned tarball, verified digest, configure
