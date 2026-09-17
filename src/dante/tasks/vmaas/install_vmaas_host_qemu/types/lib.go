@@ -18,4 +18,7 @@ type Result struct {
 	Path    string `yaml:"path"`
 	Version string `yaml:"version"`
 	Skipped bool   `yaml:"skipped"`
+	// DropIn is the vm-daemon.service user drop-in that points the vm daemon
+	// at Path; it takes effect on the next daemon restart.
+	DropIn string `yaml:"drop_in"`
 }

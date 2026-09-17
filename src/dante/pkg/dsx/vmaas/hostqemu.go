@@ -26,6 +26,16 @@ const (
 	// stable path the vm daemon is pointed at.
 	HostQEMUPrefixRoot = "/opt"
 	HostQEMULink       = "/opt/qemu"
+	// HostQEMUEnvironmentVariable is the vm daemon's aarch64 system-emulator
+	// override (src/vm internal/clients/qemu EnvQEMUSystemAArch64). It is set
+	// through a systemd user drop-in on vm-daemon.service so the daemon forks
+	// the /opt/qemu build instead of the first qemu-system-aarch64 on PATH.
+	HostQEMUEnvironmentVariable = "VM_QEMU_SYSTEM_AARCH64"
+	// HostQEMUDropInName sorts after install-nico-vm-prereqs' 50- affinity
+	// drop-in; uninstall-nico-vm-prereqs removes it when it carries
+	// hostQEMUDropInMarker.
+	HostQEMUDropInName   = "60-dante-vmaas-qemu.conf"
+	hostQEMUDropInMarker = "# Managed by DANTE install-vmaas-host-qemu."
 )
 
 var qemuVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
@@ -43,20 +53,26 @@ type HostQEMURequest struct {
 	Jobs int
 }
 
-// HostQEMUResult reports the installed binary.
+// HostQEMUResult reports the installed binary and the vm daemon drop-in.
 type HostQEMUResult struct {
 	Path    string
 	Version string
 	Skipped bool
+	DropIn  string
 }
 
 // InstallHostQEMU builds QEMU from the pinned upstream tarball into
-// /opt/qemu-<version> (aarch64 system target only, KVM enabled) and points
-// /opt/qemu at it. The distro QEMU stays installed and untouched: nothing
-// uses the new build until the vm tool is configured to (virtualization=on
-// on the managed-host machines). Idempotent: when /opt/qemu already reports
-// the requested version the build is skipped. Only needed for VMaaS labs
-// whose tenant workers must see /dev/kvm; a plain NICo lab never runs it.
+// /opt/qemu-<version> (aarch64 system target only, KVM enabled), points
+// /opt/qemu at it, and writes a vm-daemon.service user drop-in exporting
+// VM_QEMU_SYSTEM_AARCH64=/opt/qemu/bin/qemu-system-aarch64 so the vm daemon
+// forks this build for aarch64 guests. The distro QEMU stays installed and
+// untouched. The drop-in is only reloaded (systemctl --user daemon-reload),
+// never applied to the running daemon: guests keep running on the QEMU they
+// started with until the daemon is restarted and they are recreated, which
+// is a separate, deliberate step. Idempotent: when /opt/qemu already reports
+// the requested version the build is skipped and the drop-in is refreshed.
+// Only needed for VMaaS labs whose tenant workers must see /dev/kvm; a plain
+// NICo lab never runs it.
 func InstallHostQEMU(client nico.Client, req HostQEMURequest) (HostQEMUResult, error) {
 	if strings.TrimSpace(req.Version) == "" {
 		req.Version = HostQEMUVersion
@@ -79,6 +95,9 @@ func InstallHostQEMU(client nico.Client, req HostQEMURequest) (HostQEMUResult, e
 		"DANTE_QEMU_PREFIX":  HostQEMUPrefixRoot + "/qemu-" + req.Version,
 		"DANTE_QEMU_LINK":    HostQEMULink,
 		"DANTE_QEMU_JOBS":    strconv.Itoa(req.Jobs),
+		"DANTE_QEMU_ENV_VAR": HostQEMUEnvironmentVariable,
+		"DANTE_QEMU_DROPIN":  HostQEMUDropInName,
+		"DANTE_QEMU_MARKER":  hostQEMUDropInMarker,
 		"SUDO_PASSWORD":      req.SudoPassword,
 	}
 	// The build streams into the task log (it takes minutes); the probe is
@@ -90,16 +109,69 @@ func InstallHostQEMU(client nico.Client, req HostQEMURequest) (HostQEMUResult, e
 	if err != nil {
 		return HostQEMUResult{}, fmt.Errorf("vmaas.InstallHostQEMU: probe: %w", err)
 	}
+	dropInOutput, err := client.RunScriptCapture(hostQEMUDropInScript, env)
+	if err != nil {
+		return HostQEMUResult{}, fmt.Errorf("vmaas.InstallHostQEMU: vm daemon drop-in: %w", err)
+	}
+	output += "\n" + dropInOutput
 	result := HostQEMUResult{
 		Path:    markerValue(output, "DANTE_QEMU_PATH"),
 		Version: markerValue(output, "DANTE_QEMU_INSTALLED_VERSION"),
 		Skipped: markerValue(output, "DANTE_QEMU_SKIPPED") == "true",
+		DropIn:  markerValue(output, "DANTE_QEMU_DROPIN_PATH"),
 	}
 	if result.Path == "" || result.Version != req.Version {
 		return result, fmt.Errorf("vmaas.InstallHostQEMU: installed version %q does not match %s", result.Version, req.Version)
 	}
+	if result.DropIn == "" {
+		return result, fmt.Errorf("vmaas.InstallHostQEMU: vm daemon drop-in was not written")
+	}
 	return result, nil
 }
+
+// hostQEMUDropInScript writes the managed vm-daemon.service drop-in (same
+// XDG_CONFIG_HOME / marker conventions as install-nico-vm-prereqs' affinity
+// drop-in) and reloads the user manager. It refuses to overwrite a drop-in
+// of the same name that DANTE did not write. The running daemon is not
+// restarted.
+const hostQEMUDropInScript = `
+set -eu
+qemu_binary="${DANTE_QEMU_LINK}/bin/qemu-system-aarch64"
+[ -x "$qemu_binary" ] || { echo "PRECONDITION FAILED: $qemu_binary missing" >&2; exit 1; }
+if [ -n "${XDG_CONFIG_HOME:-}" ]; then
+  config_home="${XDG_CONFIG_HOME}"
+else
+  [ -n "${HOME:-}" ] || { echo "PRECONDITION FAILED: HOME is required to locate the vm-daemon.service drop-in directory" >&2; exit 1; }
+  config_home="${HOME}/.config"
+fi
+case "${config_home}" in
+  /*) ;;
+  *) echo "PRECONDITION FAILED: vm user configuration directory is not absolute: ${config_home}" >&2; exit 1 ;;
+esac
+dropin_directory="${config_home}/systemd/user/vm-daemon.service.d"
+dropin="${dropin_directory}/${DANTE_QEMU_DROPIN}"
+if [ -e "${dropin}" ] || [ -L "${dropin}" ]; then
+  [ -f "${dropin}" ] && [ ! -L "${dropin}" ] || { echo "PRECONDITION FAILED: refusing invalid drop-in: ${dropin}" >&2; exit 1; }
+  IFS= read -r installed_marker < "${dropin}"
+  [ "${installed_marker}" = "${DANTE_QEMU_MARKER}" ] || { echo "PRECONDITION FAILED: refusing unmanaged drop-in: ${dropin}" >&2; exit 1; }
+fi
+install -d -m 0755 "${dropin_directory}"
+temporary="$(mktemp "${dropin_directory}/.${DANTE_QEMU_DROPIN}.XXXXXX")"
+trap 'rm -f -- "${temporary}"' EXIT
+printf '%s\n[Service]\nEnvironment=%s=%s\n' "${DANTE_QEMU_MARKER}" "${DANTE_QEMU_ENV_VAR}" "${qemu_binary}" > "${temporary}"
+chmod 0644 "${temporary}"
+mv -f -- "${temporary}" "${dropin}"
+trap - EXIT
+systemctl --user daemon-reload
+# daemon-reload makes the unit's loaded Environment reflect the drop-in even
+# though the running process keeps its old environment until restarted.
+loaded="$(systemctl --user show vm-daemon.service -p Environment --value 2>/dev/null || true)"
+case " ${loaded} " in
+  *" ${DANTE_QEMU_ENV_VAR}=${qemu_binary} "*) echo "vm-daemon.service now carries ${DANTE_QEMU_ENV_VAR}=${qemu_binary} (effective after the next daemon restart)" ;;
+  *) echo "POSTCONDITION FAILED: vm-daemon.service Environment does not include ${DANTE_QEMU_ENV_VAR} after daemon-reload: ${loaded}" >&2; exit 1 ;;
+esac
+echo "DANTE_QEMU_DROPIN_PATH=${dropin}"
+`
 
 // hostQEMUScript: apt build deps, pinned tarball, verified digest, configure
 // for the aarch64 system emulator with KVM, build, install, symlink, probe.

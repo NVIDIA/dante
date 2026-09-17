@@ -1514,6 +1514,7 @@ func TestUninstallVMDaemonRemoteScriptRemovesManagedLegacyAffinityArtifacts(t *t
 	}
 	unit := filepath.Join(unitDirectory, "vm-daemon.service")
 	dropin := filepath.Join(dropinDirectory, "50-dante-kvm-affinity.conf")
+	qemuDropin := filepath.Join(dropinDirectory, "60-dante-vmaas-qemu.conf")
 	vmBinary := filepath.Join(binDirectory, "vm")
 	launcher := filepath.Join(binDirectory, "vm-daemon-kvm-launcher")
 	systemctl := filepath.Join(binDirectory, "systemctl")
@@ -1521,11 +1522,12 @@ func TestUninstallVMDaemonRemoteScriptRemovesManagedLegacyAffinityArtifacts(t *t
 		contents string
 		mode     os.FileMode
 	}{
-		unit:      {contents: "# Managed by vm setup.\n", mode: 0o644},
-		dropin:    {contents: "# Managed by DANTE install-nico-vm-prereqs.\n[Service]\n", mode: 0o644},
-		launcher:  {contents: "#!/usr/bin/env bash\nexit 0\n", mode: 0o755},
-		vmBinary:  {contents: "#!/usr/bin/env bash\nrm -f -- \"${XDG_CONFIG_HOME}/systemd/user/vm-daemon.service\"\n", mode: 0o755},
-		systemctl: {contents: "#!/usr/bin/env bash\ncase \"$*\" in *is-active*) exit 3 ;; esac\nexit 0\n", mode: 0o755},
+		unit:       {contents: "# Managed by vm setup.\n", mode: 0o644},
+		dropin:     {contents: "# Managed by DANTE install-nico-vm-prereqs.\n[Service]\n", mode: 0o644},
+		qemuDropin: {contents: "# Managed by DANTE install-vmaas-host-qemu.\n[Service]\nEnvironment=VM_QEMU_SYSTEM_AARCH64=/opt/qemu/bin/qemu-system-aarch64\n", mode: 0o644},
+		launcher:   {contents: "#!/usr/bin/env bash\nexit 0\n", mode: 0o755},
+		vmBinary:   {contents: "#!/usr/bin/env bash\nrm -f -- \"${XDG_CONFIG_HOME}/systemd/user/vm-daemon.service\"\n", mode: 0o755},
+		systemctl:  {contents: "#!/usr/bin/env bash\ncase \"$*\" in *is-active*) exit 3 ;; esac\nexit 0\n", mode: 0o755},
 	}
 	for filename, file := range files {
 		if err := os.WriteFile(filename, []byte(file.contents), file.mode); err != nil {
@@ -1538,7 +1540,7 @@ func TestUninstallVMDaemonRemoteScriptRemovesManagedLegacyAffinityArtifacts(t *t
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("legacy uninstall failed: %v\n%s", err, output)
 	}
-	for _, removed := range []string{unit, dropin, launcher, dropinDirectory} {
+	for _, removed := range []string{unit, dropin, qemuDropin, launcher, dropinDirectory} {
 		if _, err := os.Lstat(removed); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("legacy uninstall left %s: %v", removed, err)
 		}
