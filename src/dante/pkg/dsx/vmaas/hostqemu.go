@@ -198,7 +198,7 @@ if [ "$installed" = "$version" ]; then
   sudo_cmd touch "$prefix/.dante-skipped"
 else
   echo "== build dependencies (apt) =="
-  sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
+  sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y -q \
     build-essential ninja-build meson python3 python3-venv pkg-config git \
     libglib2.0-dev libpixman-1-dev libslirp-dev libfdt-dev libcap-ng-dev libattr1-dev \
     libaio-dev liburing-dev libseccomp-dev libzstd-dev libnuma-dev libgnutls28-dev zlib1g-dev >/dev/null
