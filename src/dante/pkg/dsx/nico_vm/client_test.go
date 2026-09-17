@@ -1563,6 +1563,7 @@ func TestVMDaemonRemoteScriptsAreValidBash(t *testing.T) {
 		"deploy":             deployRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/src/infra-controller", "/home/devtech1/nico/vm"),
 		"prepare-destroy":    prepareDestroyRemoteScript("/home/devtech1/nico/vm", false),
 		"destroy":            destroyRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/nico/vm", false),
+		"nested-preflight":   nestedVirtualizationPreflightScript,
 	} {
 		t.Run(name, func(t *testing.T) {
 			command := exec.Command("bash", "-n")

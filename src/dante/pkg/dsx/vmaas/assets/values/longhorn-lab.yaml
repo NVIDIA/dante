@@ -16,3 +16,11 @@ csi:
   snapshotterReplicaCount: 1
 longhornUI:
   replicas: 1
+# The lab workers boot from a ~30 GiB virtio disk. Longhorn's defaults keep
+# 30% of it reserved and refuse to schedule below 25% free, which left no
+# room for a golden image plus CDI's import scratch volume (seen live:
+# "insufficient storage; precheck new replica failed" with 9 GiB available).
+defaultSettings:
+  storageReservedPercentageForDefaultDisk: 10
+  storageMinimalAvailablePercentage: 10
+  storageOverProvisioningPercentage: 200

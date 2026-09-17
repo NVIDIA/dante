@@ -443,15 +443,15 @@ settings:
       \ enable --now qemu-guest-agent\n  # DANTE lab VM profile: a small VM with no GPU and no Grace-specific\n\
       \  # tuning, on the tenant's default network (ovn-kubernetes cluster-network)\n  # and longhorn block storage.\
       \ Same runtime substitutions as b200 (name, DataVolume,\n  # golden namespace/PVC, cloud-init hostname and keys).\n\
-      \  \"lab-vm:1.0.0\":\n    description: \"DANTE lab VM profile: 2 vCPU, 4Gi, no GPU (root disk cloned from\
-      \ the golden ubuntu-24 image)\"\n    root_disk_source_pvc: \"ubuntu-24\"\n    root_disk_storage: \"20Gi\"\n\
+      \  \"lab-vm:1.0.0\":\n    description: \"DANTE lab VM profile: 2 vCPU, 4Gi, 10Gi root, no GPU (root disk cloned from\
+      \ the golden ubuntu-24 image)\"\n    root_disk_source_pvc: \"ubuntu-24\"\n    root_disk_storage: \"10Gi\"\n\
       \    virtual_machine_template: |\n      apiVersion: kubevirt.io/v1\n      kind: VirtualMachine\n      metadata:\n\
       \        name: template\n      spec:\n        runStrategy: Always\n        dataVolumeTemplates:\n\
       \          - metadata:\n              name: template-root\n            spec:\n              source:\n\
       \                pvc:\n                  namespace: placeholder\n                  name: test\n\
       \              storage:\n                accessModes: [ReadWriteOnce]\n                storageClassName:\
       \ longhorn\n                volumeMode: Block\n                resources:\n                  requests:\n\
-      \                    storage: 20Gi\n        template:\n          metadata:\n            labels:\n\
+      \                    storage: 10Gi\n        template:\n          metadata:\n            labels:\n\
       \              kubevirt.io/size: small\n              kubevirt.io/domain: labvm\n          spec:\n\
       \            domain:\n              memory:\n                guest: 4Gi\n              cpu:\n                cores:\
       \ 2\n              firmware:\n                bootloader:\n                  efi:\n                    secureBoot:\
