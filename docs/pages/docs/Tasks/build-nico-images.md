@@ -52,8 +52,8 @@ and is intended for the modeled DPU hardware, not physical BlueField devices.
 This build prepares service images and charts. It does not install the DPF
 operator or build the VM-compatible DPU OS/BFB, HBN/OVS-CNI adapters,
 or firmware media. With DPF enabled, the build omits upstream physical BlueField
-BFB artifacts. `images-arm64` builds the ARM service images; `images-all` also
-retains machine validation and the x86 host PXE artifacts.
+BFB artifacts. `images-arm64` builds the ARM service images and ARM machine
+validation; `images-all` also retains the x86 host PXE artifacts.
 Run [prepare-nico-dpf](prepare-nico-dpf.md) to build those modeled hardware
 inputs for DANTE's existing MicroK8s control plane.
 
@@ -65,7 +65,7 @@ inputs for DANTE's existing MicroK8s control plane.
 | `source_path` | string | — | Yes | Unified `infra-controller` checkout |
 | `registry` | string | — | Yes | Destination registry namespace |
 | `tag` | string | — | Yes | Immutable image tag |
-| `target` | string | `images` | No | `images`: native service images; `images-all`: multi-architecture services and hardware artifacts; `images-arm64`: ARM services on an ARM build host. With DPF disabled, the latter two also build physical BlueField BFB/ARM boot artifacts; DPF preparation supplies the modeled firmware instead. |
+| `target` | string | `images` | No | `images`: native service images; `images-all`: multi-architecture services and hardware artifacts; `images-arm64`: ARM services and machine validation on an ARM build host. With DPF disabled, the latter two also build physical BlueField BFB/ARM boot artifacts; DPF preparation supplies the modeled firmware instead. |
 | `builder_name` | string | `dante-nico` | No | Dedicated Docker Buildx builder. Its cache is owned by this NICo deployment and can be removed safely during destroy |
 | `registry_insecure` | boolean | `true` | No | Configure the dedicated builder to reach the local registry over insecure HTTP |
 | `include_machine_a_tron` | boolean | `true` | No | Build and publish `<registry>/machine-a-tron:<tag>` for the detected target architecture after the upstream target |
@@ -118,17 +118,17 @@ always target ARM64.
 
 With DPF disabled, use `images-arm64` for the native ARM Scout workflow. It runs
 upstream
-`make images images-bfb NICO_ARCHES=arm64 DPU_ARCHES=arm64` and publishes
-the ARM64 service images plus `boot-artifacts-aarch64` with an ARM64 container
-platform. It does not build x86 boot artifacts or the machine-validation runner
-(which upstream requires AMD64 to build). The remote build host must be ARM64.
+`make images images-machine-validation-arm images-bfb-arm NICO_ARCHES=arm64 DPU_ARCHES=arm64`
+and publishes the ARM64 service images, machine-validation runner and
+`boot-artifacts-aarch64` with an ARM64 container platform. It does not build x86
+boot artifacts. The remote build host must be ARM64.
 The selected infra-controller revision must support the `NICO_ARCHES` and
 `DPU_ARCHES` selectors; older checkouts are rejected before building.
 Dry-run records the intended ARM64 architecture without contacting the host.
 
-With `dpf.enabled: true`, `images-arm64` runs `make images` with the ARM64
+With `dpf.enabled: true`, `images-arm64` runs `make images images-machine-validation-arm` with the ARM64
 architecture selectors and then builds the five DPF service images and four
-charts. It omits `images-bfb` and `boot-artifacts-aarch64`;
+charts. It omits `images-bfb-arm` and `boot-artifacts-aarch64`;
 `prepare-nico-dpf` builds the modeled DPU firmware and boot media using the
 compiled Scout binary.
 

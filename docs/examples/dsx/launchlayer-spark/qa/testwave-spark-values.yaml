@@ -7,7 +7,7 @@ operator:
     image:
       registry: localhost:5000
       repository: testwave-operator
-      tag: bc0c051c-arm
+      tag: bc0c051c-arm-annotations
   config:
     dashboard:
       baseUrl: http://127.0.0.1:8895
@@ -17,19 +17,19 @@ agent:
   image:
     registry: localhost:5000
     repository: testwave-agent
-    tag: bc0c051c-arm
+    tag: bc0c051c-arm-annotations
 dashboard:
   image:
     registry: localhost:5000
     repository: testwave-dashboard
-    tag: bc0c051c-arm
+    tag: bc0c051c-arm-annotations
 notification:
   enabled: false
 sidecar:
   artifactsUploader:
     registry: localhost:5000
     repository: testwave-artifacts-uploader
-    tag: bc0c051c-arm
+    tag: bc0c051c-arm-annotations
 postgresql:
   image:
     registry: docker.io
