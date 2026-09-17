@@ -25,6 +25,10 @@ const (
 	// DefaultVMInstanceType is the vm compute-form instance type
 	// (shard-allocation values) whose vm-profile is lab-vm:1.0.0.
 	DefaultVMInstanceType = "vm-lab"
+	// DefaultVMVPCName is the VIRTUALIZED VPC the lab's VMs join. VMs cannot
+	// use the workers' BARE_METAL VPC: vpc-shard builds the tenant namespace
+	// and ClusterUserDefinedNetwork only for vpc_type VIRTUALIZED.
+	DefaultVMVPCName = "dante-vmaas-vms"
 )
 
 // VMImageRequest controls CreateVMImage.
@@ -157,7 +161,7 @@ func (r VMRequest) withDefaults() VMRequest {
 	def(&r.OrgID, "ncx")
 	def(&r.UserID, "dante")
 	def(&r.Username, "dante")
-	def(&r.VPCName, DefaultWorkerVPCName)
+	def(&r.VPCName, DefaultVMVPCName)
 	def(&r.CSCNamespace, LaunchLayerCSCNamespace)
 	def(&r.DHNamespace, LaunchLayerDHNamespace)
 	if r.TimeoutMinutes <= 0 {
@@ -253,14 +257,34 @@ print(json.dumps({"max_instance_grant": grants}))
   esac
   vpc_id="${DANTE_VPC_ID}"
   if [ -z "$vpc_id" ]; then
-    vpc_id="$(curl -s -m 20 "$vpc_api/v1/vpcs?org_id=${DANTE_ORG_ID}&vpc_type=BARE_METAL" | python3 -c '
+    vpc_id="$(curl -s -m 20 "$vpc_api/v1/vpcs?org_id=${DANTE_ORG_ID}&vpc_type=VIRTUALIZED" | python3 -c '
 import json, sys
 for v in json.load(sys.stdin).get("vpcs") or []:
     if v.get("name") == sys.argv[1] and v.get("status") != "DELETED":
         print(v["id"]); break
 ' "${DANTE_VPC_NAME}")"
-    [ -n "$vpc_id" ] || { echo "PRECONDITION FAILED: VPC ${DANTE_VPC_NAME} not found for ${DANTE_ORG_ID} (provision-vmaas-tenant-worker creates it)" >&2; exit 1; }
+    if [ -z "$vpc_id" ]; then
+      body="$(python3 -c '
+import json, sys
+print(json.dumps({"vpc_name": sys.argv[1], "vpc_type": "VIRTUALIZED", "description": "dante VMaaS virtual machines",
+  "owner": {"org_id": sys.argv[2], "user_id": sys.argv[3]}}))
+' "${DANTE_VPC_NAME}" "${DANTE_ORG_ID}" "${DANTE_USER_ID}")"
+      echo "creating VIRTUALIZED VPC ${DANTE_VPC_NAME}: $body"
+      resp="$(curl -s -m 30 -w '\n%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary "$body" "$vpc_api/v1/vpcs")"
+      code="${resp##*$'\n'}"
+      case "$code" in 2*) ;; *) echo "POSTCONDITION FAILED: POST $vpc_api/v1/vpcs -> HTTP $code: ${resp%$'\n'*}" >&2; exit 1 ;; esac
+      vpc_id="$(printf '%s' "${resp%$'\n'*}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+    fi
   fi
+  # vpc-shard materializes a VIRTUALIZED VPC as a NICo backing VPC plus the
+  # tenant namespace (named after the VPC id) and its ClusterUserDefinedNetwork.
+  for attempt in $(seq 1 60); do
+    status="$(curl -s -m 20 "$vpc_api/v1/vpcs/$vpc_id" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))' 2>/dev/null || true)"
+    [ "$status" = "READY" ] && tk get namespace "$vpc_id" >/dev/null 2>&1 && break
+    [ "$attempt" -ne 60 ] || { echo "PRECONDITION FAILED: VPC $vpc_id status ${status:-<none>} / tenant namespace $vpc_id missing after 5 minutes (vpc-shard udn must be enabled)" >&2; exit 1; }
+    sleep 5
+  done
+  echo "VIRTUALIZED VPC $vpc_id READY with tenant namespace $vpc_id: $(tk get clusteruserdefinednetworks -o name 2>/dev/null | grep -F "$vpc_id" | head -1)"
   key_path="${DANTE_SSH_PUBLIC_KEY:-${HOME}/.dante/vmaas/tenant-worker-ssh.pub}"
   [ -f "$key_path" ] || { echo "PRECONDITION FAILED: SSH public key $key_path not found (provision-vmaas-tenant-worker generates it)" >&2; exit 1; }
   avail="$(microk8s kubectl -n cnpg-shared exec dsx-shared-pg-cluster-1 -c postgres -- psql -U postgres -d ll_shard_allocation -Atc "select count(*) from nodes where compute_pool='vm' and state='healthy' and missing_since is null" 2>/dev/null || echo 0)"
