@@ -561,6 +561,12 @@
     return context.activePerspective === "tenant" && context.tenantAdmin
       && Boolean(siteId) && canTargetMachineAtSite(siteId);
   };
+  const hardware = browserWindow?.NICO_HARDWARE?.createController({
+    client: mutationClient,
+    getContext: () => ({ operator: operatorContext(), site: activeSite(), targeted: canTargetMachineAtSite(activeSite().id) }),
+    setBusy: (value) => { mutationBusy = value; },
+    pollInterval: runtime.hardwarePollIntervalMs || 3000
+  });
   const workflowButton = (label, workflow, options = {}) => `<button class="${options.className || "button"}" data-workflow-action="${escapeHTML(workflow)}"${options.id ? ` data-resource-id="${escapeHTML(options.id)}"` : ""}${options.secondaryId ? ` data-secondary-id="${escapeHTML(options.secondaryId)}"` : ""}>${options.icon ? icon(options.icon) : ""}${escapeHTML(label)}</button>`;
   const isMachineTargetCandidate = (machine) => machine.allocationStatus !== "Allocated" && !machine.instanceId
     && hasStatus(machine.status, ["ready", "maintenance"]);
@@ -788,6 +794,8 @@
   const resourceLabels = Object.freeze({
     nicoApi: "NICo API",
     serviceAccount: "NICo organization context",
+    currentProvider: "Provider authorization context",
+    currentTenant: "Tenant authorization context",
     sites: "Sites",
     tenantAccounts: "Tenant accounts",
     allocations: "Allocations",
@@ -845,14 +853,8 @@
     ].filter(Boolean).join(" · ") || "No failed requests";
   }
 
-  function renderLoadWarning() {
-    const warnings = visibleLoadWarnings();
-    if (!warnings.length) return "";
-    const allWarnings = data.loadWarnings || [];
-    const scopeSummary = allWarnings.length > warnings.length
-      ? `${warningCountSummary(warnings)} for this site · ${warningCountSummary(allWarnings)} overall.`
-      : `${warningCountSummary(warnings)} for the selected scope.`;
-    const details = warnings.map((warning) => {
+  function loadWarningDetails(warnings) {
+    return warnings.map((warning) => {
       const site = warning.siteId ? byId("sites", warning.siteId) : null;
       const scope = site ? ` for ${site.name}` : warning.siteId ? ` for site ${warning.siteId}` : "";
       const subresource = warning.subresource ? ` (${warning.subresource})` : "";
@@ -860,7 +862,34 @@
       const partial = warning.partialCount ? ` ${warning.partialCount} records from completed pages are shown; page ${warning.failedPage} is unavailable.` : "";
       return `<li><strong>${escapeHTML(resourceLabels[warning.resource] || warning.resource)}${escapeHTML(subresource)}${escapeHTML(scope)}</strong> — ${escapeHTML(status)}: ${escapeHTML(warning.message || "No error detail was returned")}${escapeHTML(partial)}</li>`;
     }).join("");
-    return `<div class="notice notice-warning collection-warning">${icon("i-alert")}<div><strong>Partial health or inventory data for the selected scope.</strong><div>${escapeHTML(scopeSummary)} Available ${sourceLabel} collections remain visible; unavailable collections were not replaced with zero.</div><ul>${details}</ul></div></div>`;
+  }
+
+  function renderLoadWarningNotice(warnings, allWarnings) {
+    if (!warnings.length) return "";
+    const scopeSummary = allWarnings.length > warnings.length
+      ? `${warningCountSummary(warnings)} for this site · ${warningCountSummary(allWarnings)} overall.`
+      : `${warningCountSummary(warnings)} for the selected scope.`;
+    return `<div class="notice notice-warning collection-warning">${icon("i-alert")}<div><strong>Partial health or inventory data for the selected scope.</strong><div>${escapeHTML(scopeSummary)} Available ${sourceLabel} collections remain visible; unavailable collections were not replaced with zero.</div><ul>${loadWarningDetails(warnings)}</ul></div></div>`;
+  }
+
+  function renderLoadWarning() {
+    const warnings = visibleLoadWarnings();
+    if (state.view !== "hardware") return renderLoadWarningNotice(warnings, data.loadWarnings || []);
+
+    // These collections do not supply the hardware workspace. Keep failures in
+    // site discovery, authorization, and hardware inventory visible by default,
+    // including newly introduced resources until their relevance is known.
+    const otherResources = new Set([
+      "allocations", "ipBlocks", "networkSecurityGroups", "vpcs", "subnets", "vpcPrefixes",
+      "infinibandPartitions", "nvLinkLogicalPartitions", "instanceTypes", "instances",
+      "operatingSystems", "sshKeyGroups", "activity", "kubernetesComponents", "tenantStats"
+    ]);
+    const relevant = warnings.filter((warning) => !otherResources.has(warning.resource));
+    const other = warnings.filter((warning) => otherResources.has(warning.resource));
+    const disclosure = other.length
+      ? `<details class="other-service-issues"><summary>Other service issues (${other.length})</summary><div><p>Other collections have loading issues. Available records remain visible.</p><ul>${loadWarningDetails(other)}</ul></div></details>`
+      : "";
+    return `${renderLoadWarningNotice(relevant, relevant)}${disclosure}`;
   }
 
   function renderNavigation() {
@@ -891,6 +920,7 @@
       ["Manage", [
         ["machines", "i-server", "Infrastructure", displayCount("machines", siteMachines.length)],
         ["racks", "i-rack", "Racks & DPUs", displayCount("racks", siteRacks.length)],
+        ["hardware", "i-server", "Hardware", ""],
         ["tenants", "i-users", "Tenants & capacity", displayCount("tenantAccounts", visibleItems("tenantAccounts").length, "")],
         ["network", "i-network", "Network", displayCount("vpcs", scoped("vpcs").length)]
       ]],
@@ -1329,7 +1359,7 @@
         ${metric("Attention", displayCount("racks", racks.reduce((sum, rack) => sum + rack.attention, 0)), `${displayCount("racks", racks.reduce((sum, rack) => sum + (rack.unknownHealth || 0), 0))} machine health states unknown`, "danger", "i-alert")}
       </div>
       ${panel("Rack inventory", rackCollection.state === "partial" ? `${rackCollection.label} records returned · partial collection` : "Health and allocation", table(["Rack", "State", "Machines", "Components", "Allocated", "Health findings", "Health unknown"], rows, "Rack inventory", emptyCollectionMessage("racks", "The API returned no rack records for this site.", "Rack inventory is unavailable for this site.")), `<button class="text-link" data-view="operations">View task runs</button>`)}
-      <div class="action-note"><strong>Guardrail:</strong> power, firmware, bring-up, and validation actions should launch a task run with explicit targets, progress, and failure details rather than acting silently.</div>`;
+      <div class="action-note"><strong>Hardware operations:</strong> inspect trays and validation findings, then start power, firmware or bring-up actions with explicit targets and task progress. <button class="text-link" data-view="hardware" data-hardware-tab="racks">Manage hardware</button></div>`;
   }
 
   function renderTenants() {
@@ -1550,7 +1580,7 @@
         : `Derived from ${sourceLabel} machine health`;
     return `${pageHeader("Operations", "Monitor task runs, validations, firmware, credential rotations, repair cases, and operator activity.", "Start operation")}
       <div class="content-grid equal">
-        ${panel("Task runs", taskRunCollection.state === "unavailable" ? "Collection unavailable" : `${taskRunCollection.label} records returned${taskRunCollection.state === "partial" ? " · partial collection" : ""}`, table(["Operation", "State", "Targets", "Progress", "Requested by", "Started"], taskRows, "Task runs", emptyCollectionMessage("taskRuns", "The API returned no task runs for this site.", "Task-run inventory is unavailable for this site.")), `<button class="text-link" data-demo-action="Create task run">New task run</button>`)}
+        ${panel("Task runs", taskRunCollection.state === "unavailable" ? "Collection unavailable" : `${taskRunCollection.label} records returned${taskRunCollection.state === "partial" ? " · partial collection" : ""}`, table(["Operation", "State", "Targets", "Progress", "Requested by", "Started"], taskRows, "Task runs", emptyCollectionMessage("taskRuns", "The API returned no task runs for this site.", "Task-run inventory is unavailable for this site.")), `<button class="text-link" data-view="hardware" data-hardware-tab="taskRuns">Manage task runs</button>`)}
         ${panel("Machine health findings", machineHealthCollectionSummary, table(["Finding", "Machine / instance", "Health", "Alerts", "Observed"], repairRows, "Machine health findings", healthFindingsEmptyMessage), `<button class="text-link" data-view="machines">View machines</button>`)}
       </div>
       ${panel("Audit activity", activityCollection.state === "unavailable" ? "Collection unavailable" : `${activityCollection.label} records returned${activityCollection.state === "partial" ? " · partial collection" : ""}`, `<ul class="activity-list">${activity.length ? activity.map((event) => `<li class="activity-item"><span class="activity-icon ${event.kind === "warning" ? "warning" : ""}">${icon(event.kind === "warning" ? "i-alert" : "i-check")}</span><div><div class="activity-title">${escapeHTML(event.title)}</div><div class="activity-meta">${escapeHTML(event.detail)}</div></div><span class="activity-time">${relativeTime(event.occurredAt)}</span></li>`).join("") : `<li class="empty-state">${activityCollection.state === "unavailable" ? "Audit activity is unavailable for this site." : "The API returned no audit records for this site."}</li>`}</ul>`, `<button class="text-link" data-demo-action="Export audit events">Export</button>`)}`;
@@ -1660,6 +1690,7 @@
 
   const renderers = {
     onboarding: renderOnboarding,
+    hardware: () => '<div id="hardware-content"></div>',
     overview: renderOverview,
     platform: renderPlatform,
     sites: renderSites,
@@ -1689,6 +1720,7 @@
   }
 
   function renderCurrentView(options = {}) {
+    hardware?.unmount();
     const preservedDrawer = options.preserveDrawer ? activeDrawer : null;
     const authorizedSites = visibleItems("sites");
     if (state.activeSiteId !== allSitesScope && !authorizedSites.some((site) => site.id === state.activeSiteId)) {
@@ -1703,6 +1735,7 @@
     const renderer = renderers[state.view] || renderOverview;
     document.getElementById("main-content").innerHTML = `<section class="page active">${renderLoadWarning()}${renderer()}</section>`;
     bindPageEvents();
+    if (state.view === "hardware") hardware?.mount(document.getElementById("hardware-content"));
     if (route.view === "machines" && routedMachine && scoped("machines").some((machine) => machine.id === routedMachine.id)) {
       openDrawer("machine", route.machineId, { updateRoute: false });
     } else if (preservedDrawer && detailsFor(preservedDrawer.kind, preservedDrawer.id)) {
@@ -1714,6 +1747,7 @@
   }
 
   function navigate(view) {
+    if (hardware?.isBusy()) return;
     if (!renderers[view]) return;
     state.view = view;
     if (window.location.hash !== `#${view}`) window.history.pushState(null, "", `#${view}`);
@@ -4161,6 +4195,7 @@
   }
 
   async function refreshResources() {
+    if (hardware?.isBusy()) return null;
     if (refreshPromise) return refreshPromise;
     const loader = runtime.reloadNICoResources || (mutationClient?.loadDashboardResources ? async () => {
       const raw = await mutationClient.loadDashboardResources();
@@ -4928,7 +4963,10 @@
   }
 
   function bindPageEvents() {
-    document.querySelectorAll("[data-view]").forEach((element) => element.addEventListener("click", () => navigate(element.dataset.view)));
+    document.querySelectorAll("[data-view]").forEach((element) => element.addEventListener("click", () => {
+      if (element.dataset.hardwareTab) hardware?.selectTab(element.dataset.hardwareTab);
+      navigate(element.dataset.view);
+    }));
     document.querySelectorAll("[data-detail-kind]").forEach((element) => {
       const activate = (event) => {
         if (event.type === "keydown" && !["Enter", " "].includes(event.key)) return;
@@ -4975,6 +5013,10 @@
 
     const siteSelect = document.querySelector(".site-select");
     if (siteSelect) siteSelect.addEventListener("change", (event) => {
+      if (hardware?.isBusy()) {
+        event.target.value = state.activeSiteId;
+        return;
+      }
       if (window.location.hash.startsWith("#machines/")) {
         window.history.replaceState(null, "", "#machines");
       }
@@ -5021,6 +5063,7 @@
     const globalSearch = document.querySelector(".global-search input");
     globalSearch.placeholder = "Find machines, instances, sites, tenants, or IDs";
     globalSearch.addEventListener("keydown", (event) => {
+      if (hardware?.isBusy()) return;
       if (event.key !== "Enter") return;
       const query = event.target.value.trim().toLowerCase();
       if (!query) {
@@ -5057,6 +5100,10 @@
       else closeDrawer();
     });
     window.addEventListener("hashchange", () => {
+      if (hardware?.isBusy()) {
+        window.history.replaceState(null, "", `#${state.view}`);
+        return;
+      }
       const route = routeFromHash();
       state.view = route.view;
       renderCurrentView();

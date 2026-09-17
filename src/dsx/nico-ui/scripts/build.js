@@ -10,13 +10,16 @@ const embeddedOutput = path.resolve(root, "../../dante/pkg/report_visualizer/nic
 const files = [
   "index.html",
   "app.js",
+  "hardware.js",
+  "hardware-view.js",
   "bootstrap.js",
   "config.js",
   "mock-data.js",
   "v2.css",
   "api/nico-client.js",
   "api/kubernetes-status-client.js",
-  "adapters/view-models.js"
+  "adapters/view-models.js",
+  "adapters/hardware-models.js"
 ];
 
 function replaceDirectory(target) {

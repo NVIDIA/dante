@@ -230,6 +230,18 @@ ffmpeg -y -i artifacts/nico-onboarding-walkthrough.webm \
   artifacts/nico-onboarding-walkthrough.mp4
 ```
 
+Record the hardware inventory and operations walkthrough:
+
+```bash
+npm run demo:hardware
+```
+
+The recording is saved to `artifacts/nico-hardware-demo.webm` (ignored by Git).
+It covers expected inventory CRUD, observed equipment and validation, power and
+firmware operations, task cancellation, phased firmware runs, and task rules.
+Chapter captions identify the simulated REST fixture throughout; no live
+hardware operations are performed. Only successful runs publish the recording.
+
 The same selectors can validate a NICo UI served by a DANTE Visualizer and
 backed by the NICo configuration running in Kubernetes. Point the read-only
 live profile at the complete `/nico-ui/` URL. Supply a JWT only when the
@@ -442,3 +454,11 @@ models `VpcPrefix`, `InfiniBandPartition`, and `NVLinkLogicalPartition` with the
 live client and an authorization-aware REST boundary, so mutations, refreshes,
 status transitions, associations, and deletion propagation are observable end
 to end.
+
+## Hardware inventory and lifecycle
+
+The Hardware section covers expected racks, machines, switches and power
+shelves; observed rack/tray inventory and validation; hardware power,
+firmware and bring-up operations; and tasks, firmware runs and operation rules.
+See [Hardware inventory and lifecycle](HARDWARE.md) for API paths, all editable
+parameters, authorization rules, examples, batch semantics and verification.

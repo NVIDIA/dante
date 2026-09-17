@@ -104,3 +104,32 @@ test.describe("live Kubernetes-backed NICo UI", () => {
     expect(result.text).not.toContain(forbiddenId);
   });
 });
+
+test('@live reconciles hardware inventory with site-scoped Nico REST reads', async ({ page }) => {
+  test.skip(!process.env.NICO_UI_E2E_BASE_URL, 'Set NICO_UI_E2E_BASE_URL to a deployed /nico-ui/ URL');
+  test.setTimeout(120_000);
+  await openLiveNICo(page);
+  await navigateTo(page, 'hardware');
+  const siteId = await page.getByLabel('Inventory site scope').inputValue();
+  const tabs = [
+    ['Expected racks', 'expectedRacks'], ['Expected machines', 'expectedMachines'],
+    ['Expected switches', 'expectedSwitches'], ['Expected power shelves', 'expectedPowerShelves']
+  ];
+  for (const [label, resourceName] of tabs) {
+    await page.getByRole('tab', { name: label, exact: true }).click();
+    const canonical = await page.evaluate(async ({ resourceName, siteId }) => {
+      try {
+        return { ids: (await window.NICO_RUNTIME.nicoClient.listAll(resourceName, { siteId })).map((record) => record.id) };
+      } catch (error) { return { status: error.status, message: error.message }; }
+    }, { resourceName, siteId });
+    if (canonical.status === 403) {
+      await expect(page.locator('#hardware-content [data-hw-action="create"]')).toHaveCount(0);
+      continue;
+    }
+    expect(canonical.status, canonical.message).toBeUndefined();
+    await expect(page.getByRole('table', { name: label, exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('#hardware-content [role="alert"]')).toHaveCount(0);
+    const ids = await page.locator('[data-hw-record]').evaluateAll((rows) => rows.map((row) => row.dataset.hwRecord));
+    expect(ids.sort()).toEqual(canonical.ids.sort());
+  }
+});

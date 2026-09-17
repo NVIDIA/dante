@@ -25,6 +25,12 @@
     expectedMachines: "expected-machine",
     machines: "machine",
     racks: "rack",
+    expectedRacks: "expected-rack",
+    expectedSwitches: "expected-switch",
+    expectedPowerShelves: "expected-power-shelf",
+    trays: "tray",
+    tasks: "task",
+    taskRules: "task/rule",
     taskRuns: "task/run",
     sshKeyGroups: "sshkeygroup",
     activity: "audit"
@@ -321,6 +327,52 @@
 
     listTenantAccounts(query) {
       return this.list("tenantAccounts", query);
+    }
+
+    batchExpectedMachines(body, update = false) {
+      return this.request(update ? "PATCH" : "POST", `${this.resourcePath("expectedMachines")}/batch`, { body });
+    }
+
+    replaceExpectedRacks(siteId, expectedRacks) {
+      return this.request("PUT", this.resourcePath("expectedRacks"), { body: { siteId, expectedRacks } });
+    }
+
+    deleteAllExpectedRacks(siteId) {
+      return this.request("DELETE", `${this.resourcePath("expectedRacks")}/all`, { query: { siteId } });
+    }
+
+    hardwareOperation(resource, id, operation, body) {
+      const operations = { racks: ["power", "firmware", "bringup"], trays: ["power", "firmware"], domains: ["power", "firmware"] };
+      if (!operations[resource]?.includes(operation)) throw new Error("Unsupported hardware operation");
+      const base = resource === "domains" ? this.organizationPath("domain/nvlink") : this.resourcePath(resource);
+      const path = id ? `${base}/${encodeURIComponent(id)}/${operation}` : `${base}/${operation}`;
+      return this.request(operation === "bringup" ? "POST" : "PATCH", path, { body });
+    }
+
+    validateHardware(resource, id, query) {
+      if (!["racks", "trays"].includes(resource)) throw new Error("Unsupported validation resource");
+      return this.request("GET", `${this.resourcePath(resource)}${id ? `/${encodeURIComponent(id)}` : ""}/validation`, { query });
+    }
+
+    listHardwareTasks(resource, id, siteId) {
+      if (!["racks", "trays"].includes(resource)) throw new Error("Unsupported task scope");
+      return this.listAllAtPath(`${this.resourcePath(resource)}/${encodeURIComponent(id)}/task`, { siteId, includeReport: true }, "tasks");
+    }
+
+    taskAction(resource, id, action, body) {
+      const allowed = resource === "tasks" ? ["cancel"] : resource === "taskRuns" ? ["pause", "resume", "advance", "cancel"] : [];
+      if (!allowed.includes(action)) throw new Error("Unsupported task action");
+      return this.request("POST", `${this.resourcePath(resource)}/${encodeURIComponent(id)}/${action}`, { body });
+    }
+
+    listTaskRunTargets(id, siteId) {
+      return this.listAllAtPath(`${this.resourcePath("taskRuns")}/${encodeURIComponent(id)}/target`, {
+        siteId, phaseScope: "currentAndCompletedPhases"
+      }, "taskRunTargets");
+    }
+
+    deleteTaskRule(id, siteId) {
+      return this.request("DELETE", `${this.resourcePath("taskRules")}/${encodeURIComponent(id)}`, { query: { siteId } });
     }
 
     createTenantAccount(body) {
