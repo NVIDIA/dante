@@ -43,6 +43,9 @@ type DeployRequest struct {
 	ForceInject           int
 	DPUFactoryBMCPassword string
 	SudoPassword          string
+	// NestedVirtualization starts ARM64 managed hosts with the virtual EL2
+	// exposed (machine virt,virtualization=on) so their guests can run KVM.
+	NestedVirtualization bool
 }
 
 type DeployResult struct {

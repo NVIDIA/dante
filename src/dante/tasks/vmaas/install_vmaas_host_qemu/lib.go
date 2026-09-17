@@ -55,6 +55,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	} else {
 		log.Notice(TaskName + ": built QEMU " + result.Version + " at " + result.Path)
 	}
-	r.InstallVmaasHostQemu = &types.Result{Done: true, Path: result.Path, Version: result.Version, Skipped: result.Skipped}
+	log.Notice(TaskName + ": vm daemon drop-in " + result.DropIn + " points " + vmaas.HostQEMUEnvironmentVariable + " at " + result.Path + " (applies on the next vm-daemon restart)")
+	r.InstallVmaasHostQemu = &types.Result{Done: true, Path: result.Path, Version: result.Version, Skipped: result.Skipped, DropIn: result.DropIn}
 	return r, nil
 }

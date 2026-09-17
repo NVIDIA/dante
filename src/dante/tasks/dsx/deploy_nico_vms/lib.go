@@ -100,6 +100,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		RuntimeImage: t.conf.RuntimeImage, Machines: machines, ForceInject: t.conf.ForceInject,
 		DPUFactoryBMCPassword: dpuFactoryBMCPassword,
 		SudoPassword:          sudoPassword,
+		NestedVirtualization:  t.conf.NestedVirtualization != nil && *t.conf.NestedVirtualization,
 	})
 	if err != nil {
 		return r, err
