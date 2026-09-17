@@ -49,3 +49,6 @@ var gpuOperatorValues string
 
 //go:embed assets/values/longhorn.yaml
 var longhornValues string
+
+//go:embed assets/values/longhorn-lab.yaml
+var longhornLabValues string
