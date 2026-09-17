@@ -60,7 +60,7 @@ for number in $NICO_LOCAL_HOST_NUMBERS; do
   esac
   [ "$number" -ge 1 ] && [ "$number" -le "$NICO_LOCAL_MACHINE_COUNT" ] || {
     echo "PRECONDITION FAILED: host number $number is outside 1..$NICO_LOCAL_MACHINE_COUNT" >&2; exit 2; }
-  grep -q "^  nico-local-host-$number:" "$NICO_LOCAL_VM_MANIFEST" || {
+  grep -Eq "^[[:space:]]+nico-local-host-$number:" "$NICO_LOCAL_VM_MANIFEST" || {
     echo "PRECONDITION FAILED: nico-local-host-$number is not declared by $NICO_LOCAL_VM_MANIFEST" >&2; exit 1; }
 done
 
