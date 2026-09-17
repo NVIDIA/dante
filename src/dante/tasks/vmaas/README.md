@@ -37,7 +37,7 @@ not reproduced.
 | [`create-vmaas-tenant-control-plane`](./create_vmaas_tenant_control_plane) | Applies the `TenantControlPlane` (k8s v1.36.0, konnectivity v0.28.6, optional pinned MetalLB address) and waits for Ready, the admin kubeconfig Secret and `/healthz` |
 | [`mirror-vmaas-tenant-kubeconfig`](./mirror_vmaas_tenant_kubeconfig) | Copies `<tenant>-admin-kubeconfig` into `launchlayer-dh` (and any other consumer namespace) as `tenant-admin-kubeconfig` |
 | [`validate-vmaas-bootstrap`](./validate_vmaas_bootstrap) | Post-bootstrap check suite; fails the task if any check fails |
-| [`install-vmaas-host-qemu`](./install_vmaas_host_qemu) | Opt-in, VMaaS labs only: builds QEMU 10.2.4 (pinned tarball + SHA-256) into `/opt/qemu-10.2.4`, linked as `/opt/qemu`, aarch64 system target with KVM, on the VM host. Needed because KVM nested virtualization (EL2 guests) requires QEMU 10.1.0+ and Ubuntu 24.04 ships 8.2. The distro QEMU stays untouched; nothing uses the build until the vm tool is pointed at it |
+| [`install-vmaas-host-qemu`](./install_vmaas_host_qemu) | Opt-in, VMaaS labs only: builds QEMU 10.2.4 (pinned tarball + SHA-256) into `/opt/qemu-10.2.4`, linked as `/opt/qemu`, aarch64 system target with KVM, on the VM host, and writes the `vm-daemon.service` user drop-in `60-dante-vmaas-qemu.conf` (`Environment=VM_QEMU_SYSTEM_AARCH64=/opt/qemu/bin/qemu-system-aarch64`, followed by `daemon-reload` only). Needed because KVM nested virtualization (EL2 guests) requires QEMU 10.1.0+ and Ubuntu 24.04 ships 8.2. The distro QEMU stays untouched and running guests are not disturbed: the vm daemon forks the new build only after it is restarted, and hosts pick up `machine_type: virt,virtualization=on` from `deploy-nico-vms` `nested_virtualization: true` when they are recreated |
 | [`deploy-vmaas-jump-server`](./deploy_vmaas_jump_server) | The tenant jump server from dsx-sbom's bootstrap chart: an `ubuntu:24.04` pod in the tenant namespace with kubectl and k9s against the tenant API's in-cluster endpoint (`admin.svc`). `microk8s kubectl -n dsx-ll-tenant-0 exec -it deploy/tenant-jump-server -- bash` |
 
 ## Tasks (`deploy-vmaas-worker` workflow, first tenant worker)
@@ -98,9 +98,12 @@ The managed hosts are KVM guests on the station. For their kubelets'
 KubeVirt to use real KVM, the station must expose EL2 to them: the host
 kernel needs `kvm-arm.mode=nested` (Grace / Neoverse V2 has FEAT_NV2;
 `KVM_CAP_ARM_EL2` then returns 1), QEMU must be 10.1.0 or newer
-(`install-vmaas-host-qemu`), and the host VMs must be started with
-`-machine virt,accel=kvm,virtualization=on`. Until all three hold, KubeVirt
-runs with `use_emulation`.
+(`install-vmaas-host-qemu`, which also points the vm daemon at it through a
+systemd user drop-in), and the host VMs must be started with
+`-machine virt,virtualization=on,accel=kvm` (`deploy-nico-vms`
+`nested_virtualization: true`, honored by the vm tool's new `machine_type`
+stack field; existing hosts must be recreated for it to apply). Until all
+three hold, KubeVirt runs with `use_emulation`.
 
 ### Emulation until nested virtualization is on
 
