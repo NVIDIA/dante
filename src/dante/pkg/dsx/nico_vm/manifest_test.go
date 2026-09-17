@@ -350,6 +350,10 @@ func TestRenderStackManifestNestedVirtualizationOnlyTouchesARM64Hosts(t *testing
 			switch {
 			case isHost && machineType != "virt,virtualization=on":
 				t.Errorf("%s %s machine_type = %v, want virt,virtualization=on", phase.name, name, machineType)
+			case isHost && vm["firmware"] != "/opt/qemu-efi-aarch64/QEMU_EFI.fd":
+				t.Errorf("%s %s firmware = %v, want the nested-virt edk2 image", phase.name, name, vm["firmware"])
+			case !isHost && vm["firmware"] == "/opt/qemu-efi-aarch64/QEMU_EFI.fd":
+				t.Errorf("%s %s must keep the distro firmware", phase.name, name)
 			case !isHost && present:
 				t.Errorf("%s %s must not carry a machine_type (only managed hosts run nested guests): %v", phase.name, name, machineType)
 			}

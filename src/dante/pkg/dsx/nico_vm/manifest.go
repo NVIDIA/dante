@@ -28,6 +28,12 @@ type stackManifest struct {
 // -cpu host guest when the kvm_intel/kvm_amd nested parameter is on.
 const nestedVirtualizationMachineType = "virt,virtualization=on"
 
+// nestedVirtualizationFirmware is the edk2 image installed by
+// install-vmaas-host-qemu (vmaas.HostFirmwarePath). The distro's 24.04 edk2
+// (2024.02) faults with a Synchronous Exception as soon as it is entered at
+// EL2 under KVM nested virtualization; 2025.11+ boots.
+const nestedVirtualizationFirmware = "/opt/qemu-efi-aarch64/QEMU_EFI.fd"
+
 func renderStackManifest(machineCount, forceInject int, exampleDirectory, hostArchitecture string, nestedVirtualization bool) ([]byte, error) {
 	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, hostArchitecture, nestedVirtualization, false)
 }
@@ -198,6 +204,7 @@ func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory
 				vm["firmware"] = "/usr/share/qemu-efi-aarch64/QEMU_EFI.fd"
 				if nestedVirtualization {
 					vm["machine_type"] = nestedVirtualizationMachineType
+					vm["firmware"] = nestedVirtualizationFirmware
 				}
 				if number > forceInject {
 					vm["image"] = "nico-local/blank-host"
