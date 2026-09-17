@@ -166,6 +166,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/stop-dpu-builds.sh":                           false,
 		"examples/nico-local/stop-power-controller.sh":                     false,
 		"examples/nico-local/verify.sh":                                    false,
+		"examples/nico-local/recreate-hosts.sh":                            false,
 		"examples/nico-local/verify-power-control.sh":                      false,
 		"examples/nico-local/vm.yaml":                                      false,
 		"examples/nico-local/arm64-services.Dockerfile":                    false,

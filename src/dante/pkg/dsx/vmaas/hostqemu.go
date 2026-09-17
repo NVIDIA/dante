@@ -142,7 +142,8 @@ if [ -n "${XDG_CONFIG_HOME:-}" ]; then
   config_home="${XDG_CONFIG_HOME}"
 else
   [ -n "${HOME:-}" ] || { echo "PRECONDITION FAILED: HOME is required to locate the vm-daemon.service drop-in directory" >&2; exit 1; }
-  config_home="${HOME}/.config"
+  # Some accounts carry a trailing slash in HOME; keep the path canonical.
+  config_home="${HOME%/}/.config"
 fi
 case "${config_home}" in
   /*) ;;
