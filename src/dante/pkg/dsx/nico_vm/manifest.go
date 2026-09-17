@@ -20,15 +20,23 @@ type stackManifest struct {
 	VMs      map[string]any `yaml:"vms"`
 }
 
-func renderStackManifest(machineCount, forceInject int, exampleDirectory, hostArchitecture string) ([]byte, error) {
-	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, hostArchitecture, false)
+// nestedVirtualizationMachineType is the QEMU machine for ARM64 managed hosts
+// whose guests must themselves run KVM (VMaaS tenant workers): virt with the
+// virtual EL2 exposed. It needs a host kernel booted with kvm-arm.mode=nested
+// and QEMU 10.1.0 or newer (see vmaas.InstallHostQEMU); the vm daemon appends
+// accel=kvm. x86_64 hosts need no machine option: KVM exposes VMX/SVM to a
+// -cpu host guest when the kvm_intel/kvm_amd nested parameter is on.
+const nestedVirtualizationMachineType = "virt,virtualization=on"
+
+func renderStackManifest(machineCount, forceInject int, exampleDirectory, hostArchitecture string, nestedVirtualization bool) ([]byte, error) {
+	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, hostArchitecture, nestedVirtualization, false)
 }
 
 // renderBootstrapStackManifest omits hosts, their BMCs, and directly injected DPU guests.
 // The remaining guests create the complete network topology so NICo can attach
 // to it before the omitted guests perform their one-shot first boot.
-func renderBootstrapStackManifest(machineCount, forceInject int, exampleDirectory, hostArchitecture string) ([]byte, error) {
-	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, hostArchitecture, true)
+func renderBootstrapStackManifest(machineCount, forceInject int, exampleDirectory, hostArchitecture string, nestedVirtualization bool) ([]byte, error) {
+	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, hostArchitecture, nestedVirtualization, true)
 }
 
 // renderDeferredStackManifest selects the one-shot PXE guests. It is used to
@@ -71,7 +79,7 @@ func renderDeferredStackManifest(machineCount, forceInject int, hostArchitecture
 	return append([]byte(header), rendered...), nil
 }
 
-func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory, hostArchitecture string, deferForced bool) ([]byte, error) {
+func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory, hostArchitecture string, nestedVirtualization, deferForced bool) ([]byte, error) {
 	if err := validateMachinePartition(machineCount, forceInject); err != nil {
 		return nil, err
 	}
@@ -153,6 +161,9 @@ func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory
 				vm["memory_mib"] = 16384
 				vm["nic_model"] = "virtio-net-pci"
 				vm["firmware"] = "/usr/share/qemu-efi-aarch64/QEMU_EFI.fd"
+				if nestedVirtualization {
+					vm["machine_type"] = nestedVirtualizationMachineType
+				}
 				if number > forceInject {
 					vm["image"] = "nico-local/blank-host"
 					delete(vm, "env")

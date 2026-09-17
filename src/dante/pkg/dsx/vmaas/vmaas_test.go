@@ -268,7 +268,7 @@ func TestHostQEMUContracts(t *testing.T) {
 	assert.Assert(t, strings.HasPrefix(HostQEMUVersion, "10.") && HostQEMUVersion >= "10.1.0", HostQEMUVersion)
 	assert.Equal(t, len(HostQEMUSHA256), 64)
 	assert.Assert(t, !strings.Contains(HostQEMUSHA256, "PLACEHOLDER"))
-	for name, script := range map[string]string{"build": hostQEMUScript, "probe": hostQEMUProbeScript} {
+	for name, script := range map[string]string{"build": hostQEMUScript, "probe": hostQEMUProbeScript, "drop-in": hostQEMUDropInScript} {
 		out, err := exec.Command("bash", "-n", "-c", script).CombinedOutput()
 		assert.NilError(t, err, "%s: %s", name, string(out))
 	}
@@ -280,6 +280,13 @@ func TestHostQEMUContracts(t *testing.T) {
 	assert.Assert(t, strings.Contains(hostQEMUProbeScript, `^[[:space:]]*virtualization=`))
 	assert.Assert(t, strings.Contains(hostQEMUProbeScript, "-accel help"))
 	assert.Assert(t, strings.Contains(hostQEMUScript, "--target-list=aarch64-softmmu"))
+	// The drop-in is marker-guarded, reloaded but never restarted, and
+	// names the variable the vm tool reads (src/vm EnvQEMUSystemAArch64).
+	assert.Equal(t, HostQEMUEnvironmentVariable, "VM_QEMU_SYSTEM_AARCH64")
+	assert.Assert(t, strings.Contains(hostQEMUDropInScript, "systemctl --user daemon-reload"))
+	assert.Assert(t, !strings.Contains(hostQEMUDropInScript, "systemctl --user restart"))
+	assert.Assert(t, strings.Contains(hostQEMUDropInScript, "refusing unmanaged drop-in"))
+	assert.Assert(t, strings.Contains(hostQEMUDropInScript, "DANTE_QEMU_DROPIN_PATH="))
 	// Unpinned versions are refused without a digest.
 	_, err := InstallHostQEMU(nico.NewClient(""), HostQEMURequest{Version: "10.1.5"})
 	assert.ErrorContains(t, err, "SHA-256 is required")

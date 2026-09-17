@@ -22,6 +22,7 @@ type Config struct {
 	DPUFactoryBMCPassword string    `yaml:"dpu_factory_bmc_password" envalias:"NICO_VM_DPU_FACTORY_BMC_PASSWORD" secret:"true" default:"0penBmc" helptext:"Factory root password exposed by disposable DPU BMCs and seeded as NICo's global DPU factory default"`
 	SudoPassword          string    `yaml:"sudo_password" envalias:"NICO_VM_SUDO_PASSWORD" secret:"true" helptext:"Optional sudo password for Multus and host bridge operations; defaults to ssh.password"`
 	DPF                   DPFConfig `yaml:"dpf" helptext:"Optional modeled-DPU deployment through DPF"`
+	NestedVirtualization  *bool     `yaml:"nested_virtualization" default:"false" helptext:"Start ARM64 managed hosts with the virtual EL2 exposed (QEMU machine virt,virtualization=on) so guests running on them get /dev/kvm; needs the station kernel booted with kvm-arm.mode=nested and install-vmaas-host-qemu (QEMU 10.1.0+). VMaaS labs only; no effect on amd64 hosts"`
 }
 
 type DPFConfig struct {
