@@ -44,7 +44,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	req := vmaas.TenantVirtualizationRequest{
 		PullSecretName: t.conf.PullSecretName, NGCAPIKey: t.conf.NGCLaunchlayerAPIKey,
 		UseEmulation: useEmulation, SkipGPUOperator: t.conf.SkipGPUOperator != nil && *t.conf.SkipGPUOperator,
+		LabSizing:      t.conf.LabSizing != nil && *t.conf.LabSizing,
 		TimeoutSeconds: t.conf.TimeoutSeconds,
+	}
+	if t.conf.LabSizing != nil && *t.conf.LabSizing {
+		log.Notice(TaskName + ": longhorn lab sizing is ON (one replica of each CSI sidecar and of the UI)")
 	}
 	if useEmulation {
 		log.Notice(TaskName + ": KubeVirt useEmulation is ON (lab knob for workers without /dev/kvm); turn it off once nested virtualization is enabled")
