@@ -46,6 +46,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	result, err := vmaas.InstallHostQEMU(client, vmaas.HostQEMURequest{
 		Version: t.conf.Version, SHA256: t.conf.SHA256, Jobs: t.conf.Jobs, SudoPassword: sudoPassword,
+		FirmwareVersion: t.conf.FirmwareVersion, FirmwareSHA256: t.conf.FirmwareSHA256,
 	})
 	if err != nil {
 		return r, err
@@ -56,6 +57,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice(TaskName + ": built QEMU " + result.Version + " at " + result.Path)
 	}
 	log.Notice(TaskName + ": vm daemon drop-in " + result.DropIn + " points " + vmaas.HostQEMUEnvironmentVariable + " at " + result.Path + " (applies on the next vm-daemon restart)")
-	r.InstallVmaasHostQemu = &types.Result{Done: true, Path: result.Path, Version: result.Version, Skipped: result.Skipped, DropIn: result.DropIn}
+	log.Notice(TaskName + ": nested-virt host firmware at " + result.Firmware)
+	r.InstallVmaasHostQemu = &types.Result{Done: true, Path: result.Path, Version: result.Version, Skipped: result.Skipped, DropIn: result.DropIn, Firmware: result.Firmware}
 	return r, nil
 }

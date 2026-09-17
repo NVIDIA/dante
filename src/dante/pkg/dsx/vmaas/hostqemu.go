@@ -36,7 +36,22 @@ const (
 	// hostQEMUDropInMarker.
 	HostQEMUDropInName   = "60-dante-vmaas-qemu.conf"
 	hostQEMUDropInMarker = "# Managed by DANTE install-vmaas-host-qemu."
+	// HostFirmwareVersion pins the edk2 build the nested-virt hosts boot with.
+	// Ubuntu 24.04's edk2 2024.02 QEMU_EFI.fd takes a Synchronous Exception
+	// immediately when entered at EL2 under KVM nested virtualization
+	// (reproduced on station-2: `-machine virt,virtualization=on,accel=kvm`
+	// with /usr/share/qemu-efi-aarch64/QEMU_EFI.fd faults at 0x...B10 before
+	// BdsDxe; the same command with edk2 2025.11 or 2026.05 reaches BdsDxe).
+	// The Ubuntu package is architecture-independent (_all.deb) and only
+	// contains the firmware image, so it is extracted, never installed.
+	HostFirmwareVersion = "2025.11-3ubuntu7.2"
+	HostFirmwareSHA256  = "2f1a0f09769bb336a84aa8f7aa46115da416ad729d4715fa780c61d1bf67550e"
+	// HostFirmwareLink is the stable path the nested-virt host manifests use.
+	HostFirmwareLink = "/opt/qemu-efi-aarch64"
+	HostFirmwarePath = HostFirmwareLink + "/QEMU_EFI.fd"
 )
+
+var firmwareVersionPattern = regexp.MustCompile(`^[0-9]{4}\.[0-9]{2}-[0-9A-Za-z.~+]+$`)
 
 var qemuVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
@@ -51,6 +66,11 @@ type HostQEMURequest struct {
 	SudoPassword string
 	// Jobs bounds `make -j` (default: nproc).
 	Jobs int
+	// FirmwareVersion and FirmwareSHA256 pin the Ubuntu qemu-efi-aarch64
+	// package whose QEMU_EFI.fd nested-virt hosts boot (defaults:
+	// HostFirmwareVersion / HostFirmwareSHA256; SHA-256 mandatory otherwise).
+	FirmwareVersion string
+	FirmwareSHA256  string
 }
 
 // HostQEMUResult reports the installed binary and the vm daemon drop-in.
@@ -59,6 +79,8 @@ type HostQEMUResult struct {
 	Version string
 	Skipped bool
 	DropIn  string
+	// Firmware is the installed edk2 image path (HostFirmwarePath).
+	Firmware string
 }
 
 // InstallHostQEMU builds QEMU from the pinned upstream tarball into
@@ -89,16 +111,35 @@ func InstallHostQEMU(client nico.Client, req HostQEMURequest) (HostQEMUResult, e
 	if len(req.SHA256) != 64 {
 		return HostQEMUResult{}, fmt.Errorf("vmaas.InstallHostQEMU: SHA-256 must be 64 hex characters")
 	}
+	if strings.TrimSpace(req.FirmwareVersion) == "" {
+		req.FirmwareVersion = HostFirmwareVersion
+	}
+	if !firmwareVersionPattern.MatchString(req.FirmwareVersion) {
+		return HostQEMUResult{}, fmt.Errorf("vmaas.InstallHostQEMU: firmware version %q is not an Ubuntu edk2 version (YYYY.MM-revision)", req.FirmwareVersion)
+	}
+	if strings.TrimSpace(req.FirmwareSHA256) == "" {
+		if req.FirmwareVersion != HostFirmwareVersion {
+			return HostQEMUResult{}, fmt.Errorf("vmaas.InstallHostQEMU: a SHA-256 is required for qemu-efi-aarch64 %s (only %s is pinned here)", req.FirmwareVersion, HostFirmwareVersion)
+		}
+		req.FirmwareSHA256 = HostFirmwareSHA256
+	}
+	if len(req.FirmwareSHA256) != 64 {
+		return HostQEMUResult{}, fmt.Errorf("vmaas.InstallHostQEMU: firmware SHA-256 must be 64 hex characters")
+	}
 	env := map[string]string{
-		"DANTE_QEMU_VERSION": req.Version,
-		"DANTE_QEMU_SHA256":  strings.ToLower(req.SHA256),
-		"DANTE_QEMU_PREFIX":  HostQEMUPrefixRoot + "/qemu-" + req.Version,
-		"DANTE_QEMU_LINK":    HostQEMULink,
-		"DANTE_QEMU_JOBS":    strconv.Itoa(req.Jobs),
-		"DANTE_QEMU_ENV_VAR": HostQEMUEnvironmentVariable,
-		"DANTE_QEMU_DROPIN":  HostQEMUDropInName,
-		"DANTE_QEMU_MARKER":  hostQEMUDropInMarker,
-		"SUDO_PASSWORD":      req.SudoPassword,
+		"DANTE_FIRMWARE_VERSION": req.FirmwareVersion,
+		"DANTE_FIRMWARE_SHA256":  strings.ToLower(req.FirmwareSHA256),
+		"DANTE_FIRMWARE_PREFIX":  HostFirmwareLink + "-" + req.FirmwareVersion,
+		"DANTE_FIRMWARE_LINK":    HostFirmwareLink,
+		"DANTE_QEMU_VERSION":     req.Version,
+		"DANTE_QEMU_SHA256":      strings.ToLower(req.SHA256),
+		"DANTE_QEMU_PREFIX":      HostQEMUPrefixRoot + "/qemu-" + req.Version,
+		"DANTE_QEMU_LINK":        HostQEMULink,
+		"DANTE_QEMU_JOBS":        strconv.Itoa(req.Jobs),
+		"DANTE_QEMU_ENV_VAR":     HostQEMUEnvironmentVariable,
+		"DANTE_QEMU_DROPIN":      HostQEMUDropInName,
+		"DANTE_QEMU_MARKER":      hostQEMUDropInMarker,
+		"SUDO_PASSWORD":          req.SudoPassword,
 	}
 	// The build streams into the task log (it takes minutes); the probe is
 	// captured for its markers.
@@ -114,11 +155,17 @@ func InstallHostQEMU(client nico.Client, req HostQEMURequest) (HostQEMUResult, e
 		return HostQEMUResult{}, fmt.Errorf("vmaas.InstallHostQEMU: vm daemon drop-in: %w", err)
 	}
 	output += "\n" + dropInOutput
+	firmwareOutput, err := client.RunScriptCapture(hostFirmwareScript, env)
+	if err != nil {
+		return HostQEMUResult{}, fmt.Errorf("vmaas.InstallHostQEMU: host firmware: %w", err)
+	}
+	output += "\n" + firmwareOutput
 	result := HostQEMUResult{
-		Path:    markerValue(output, "DANTE_QEMU_PATH"),
-		Version: markerValue(output, "DANTE_QEMU_INSTALLED_VERSION"),
-		Skipped: markerValue(output, "DANTE_QEMU_SKIPPED") == "true",
-		DropIn:  markerValue(output, "DANTE_QEMU_DROPIN_PATH"),
+		Path:     markerValue(output, "DANTE_QEMU_PATH"),
+		Version:  markerValue(output, "DANTE_QEMU_INSTALLED_VERSION"),
+		Skipped:  markerValue(output, "DANTE_QEMU_SKIPPED") == "true",
+		DropIn:   markerValue(output, "DANTE_QEMU_DROPIN_PATH"),
+		Firmware: markerValue(output, "DANTE_FIRMWARE_PATH"),
 	}
 	if result.Path == "" || result.Version != req.Version {
 		return result, fmt.Errorf("vmaas.InstallHostQEMU: installed version %q does not match %s", result.Version, req.Version)
@@ -126,8 +173,59 @@ func InstallHostQEMU(client nico.Client, req HostQEMURequest) (HostQEMUResult, e
 	if result.DropIn == "" {
 		return result, fmt.Errorf("vmaas.InstallHostQEMU: vm daemon drop-in was not written")
 	}
+	if result.Firmware != HostFirmwarePath {
+		return result, fmt.Errorf("vmaas.InstallHostQEMU: host firmware was not installed at %s (got %q)", HostFirmwarePath, result.Firmware)
+	}
 	return result, nil
 }
+
+// hostFirmwareScript installs the pinned Ubuntu qemu-efi-aarch64 QEMU_EFI.fd
+// under /opt/qemu-efi-aarch64-<version> and links /opt/qemu-efi-aarch64 at
+// it. The package is downloaded from ports.ubuntu.com, digest-verified before
+// extraction, and extracted with dpkg-deb -x (never installed: the distro's
+// own qemu-efi-aarch64 package stays untouched). Idempotent on the digest of
+// the installed image.
+const hostFirmwareScript = `
+set -eu
+sudo_cmd() {
+  if [ -n "${SUDO_PASSWORD:-}" ]; then
+    printf '%s\n' "${SUDO_PASSWORD}" | sudo -S -p '' -- "$@"
+  else
+    sudo -n -- "$@"
+  fi
+}
+version="${DANTE_FIRMWARE_VERSION}"
+prefix="${DANTE_FIRMWARE_PREFIX}"
+link="${DANTE_FIRMWARE_LINK}"
+target="${prefix}/QEMU_EFI.fd"
+stamp="${prefix}/.dante-package-sha256"
+if [ -r "$target" ] && [ -r "$stamp" ] && [ "$(cat "$stamp")" = "${DANTE_FIRMWARE_SHA256}" ]; then
+  echo "edk2 firmware ${version} already installed at ${target}"
+else
+  command -v dpkg-deb >/dev/null || { echo "PRECONDITION FAILED: dpkg-deb is required to extract qemu-efi-aarch64" >&2; exit 1; }
+  work="$(mktemp -d /tmp/dante-edk2.XXXXXX)"
+  trap 'rm -rf "$work"' EXIT
+  deb="$work/qemu-efi-aarch64_${version}_all.deb"
+  echo "== download qemu-efi-aarch64_${version}_all.deb =="
+  curl -fsSL -o "$deb" "http://ports.ubuntu.com/pool/main/e/edk2/qemu-efi-aarch64_${version}_all.deb"
+  actual="$(sha256sum "$deb" | awk '{print $1}')"
+  if [ "$actual" != "${DANTE_FIRMWARE_SHA256}" ]; then
+    echo "PRECONDITION FAILED: qemu-efi-aarch64_${version}_all.deb SHA-256 $actual does not match the pinned ${DANTE_FIRMWARE_SHA256}" >&2
+    exit 1
+  fi
+  echo "package digest verified"
+  dpkg-deb -x "$deb" "$work/root"
+  [ -s "$work/root/usr/share/qemu-efi-aarch64/QEMU_EFI.fd" ] || { echo "POSTCONDITION FAILED: package carries no usr/share/qemu-efi-aarch64/QEMU_EFI.fd" >&2; exit 1; }
+  sudo_cmd install -d -m 0755 "$prefix"
+  sudo_cmd install -m 0644 "$work/root/usr/share/qemu-efi-aarch64/QEMU_EFI.fd" "$target"
+  printf '%s\n' "${DANTE_FIRMWARE_SHA256}" | sudo_cmd tee "$stamp" >/dev/null
+fi
+sudo_cmd ln -sfn "$prefix" "$link"
+[ -r "${link}/QEMU_EFI.fd" ] || { echo "POSTCONDITION FAILED: ${link}/QEMU_EFI.fd is not readable" >&2; exit 1; }
+grep -aq "version ${version}" "${link}/QEMU_EFI.fd" || echo "note: firmware image does not embed the version string ${version}; trusting the package digest"
+echo "DANTE_FIRMWARE_PATH=${link}/QEMU_EFI.fd"
+echo "DANTE_FIRMWARE_VERSION=${version}"
+`
 
 // hostQEMUDropInScript writes the managed vm-daemon.service drop-in (same
 // XDG_CONFIG_HOME / marker conventions as install-nico-vm-prereqs' affinity
