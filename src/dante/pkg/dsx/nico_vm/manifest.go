@@ -34,6 +34,15 @@ const nestedVirtualizationMachineType = "virt,virtualization=on"
 // EL2 under KVM nested virtualization; 2025.11+ boots.
 const nestedVirtualizationFirmware = "/opt/qemu-efi-aarch64/QEMU_EFI.fd"
 
+// nestedVirtualizationCPUModel hides SVE from nested-virt hosts. A guest
+// kernel entered at EL2 (Ubuntu 6.8 NKE imager, node image) writes ZCR_EL2
+// during boot; the 6.17 host's nested KVM does not emulate it
+// (WARN at arch/arm64/include/asm/kvm_emulate.h:596 perform_access, ESR ISS
+// 0x310424 = S3_4_C1_C2_0) and the guest dies before its console is up.
+// With sve=off the same imager boots to systemd. The scout kernel never
+// touches the register, which is why discovery boots worked regardless.
+const nestedVirtualizationCPUModel = "host,sve=off"
+
 func renderStackManifest(machineCount, forceInject int, exampleDirectory, hostArchitecture string, nestedVirtualization bool) ([]byte, error) {
 	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, hostArchitecture, nestedVirtualization, false)
 }
@@ -205,6 +214,7 @@ func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory
 				if nestedVirtualization {
 					vm["machine_type"] = nestedVirtualizationMachineType
 					vm["firmware"] = nestedVirtualizationFirmware
+					vm["cpu_model"] = nestedVirtualizationCPUModel
 				}
 				if number > forceInject {
 					vm["image"] = "nico-local/blank-host"

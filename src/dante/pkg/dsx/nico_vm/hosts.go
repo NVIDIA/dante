@@ -133,9 +133,10 @@ func (c Client) RecreateHosts(req RecreateHostsRequest) (RecreateHostsResult, er
 	if err != nil {
 		return RecreateHostsResult{}, err
 	}
-	expectedMachineType := ""
+	expectedMachineType, expectedCPU := "", ""
 	if req.NestedVirtualization && hostArchitecture == "arm64" {
 		expectedMachineType = nestedVirtualizationMachineType
+		expectedCPU = nestedVirtualizationCPUModel
 	}
 	stateDirectory := path.Join(workingDirectory, "state")
 	env := map[string]string{
@@ -150,6 +151,7 @@ func (c Client) RecreateHosts(req RecreateHostsRequest) (RecreateHostsResult, er
 		"NICO_LOCAL_MACHINE_COUNT":       strconv.Itoa(req.Machines),
 		"NICO_LOCAL_FORCE_INJECT":        strconv.Itoa(req.ForceInject),
 		"NICO_LOCAL_EXPECT_MACHINE_TYPE": expectedMachineType,
+		"NICO_LOCAL_EXPECT_CPU":          expectedCPU,
 		"NICO_LOCAL_BMC_IMAGE":           req.BMCImage,
 		"NICO_LOCAL_DPU_AGENT_IMAGE":     req.DPUAgentImage,
 		"NICO_LOCAL_DHCP_SERVER_IMAGE":   req.DHCPServerImage,
