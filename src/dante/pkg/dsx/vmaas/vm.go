@@ -29,6 +29,9 @@ const (
 	// use the workers' BARE_METAL VPC: vpc-shard builds the tenant namespace
 	// and ClusterUserDefinedNetwork only for vpc_type VIRTUALIZED.
 	DefaultVMVPCName = "dante-vmaas-vms"
+	// VMImageGoldenNamespace is the tenant-cluster namespace vm-image-controller
+	// renders golden DataVolumes into (vmaas-services.yaml golden_namespace).
+	VMImageGoldenNamespace = "default"
 )
 
 // VMImageRequest controls CreateVMImage.
@@ -67,17 +70,24 @@ type VMImageResult struct {
 // DH namespace and vm-image-controller renders a CDI DataVolume in the
 // tenant's golden namespace, which is what the lab-vm profile clones from.
 // Idempotent: an existing ready image of the same name is adopted; a failed
-// one is reported with its last error.
+// one is reported with its last error. "Ready" is verified against the tenant
+// cluster: the VmImage status is never re-evaluated by its controller, so
+// after the workers are reprovisioned (deprovision-vmaas-tenant-workers) the
+// image still reads Ready while its Longhorn volume has no replica left on
+// any current node. Such an image is deleted and imported again (unless VMs
+// still reference it); otherwise every clone from it hangs on
+// FailedAttachVolume.
 func CreateVMImage(client nico.Client, req VMImageRequest) (VMImageResult, error) {
 	req = req.withDefaults()
 	env := map[string]string{
-		"DANTE_DH_NAMESPACE":    req.DHNamespace,
-		"DANTE_IMAGE_NAME":      req.Name,
-		"DANTE_IMAGE_SOURCE":    req.Source,
-		"DANTE_IMAGE_CAP":       req.Capacity,
-		"DANTE_IMAGE_SC":        req.StorageClass,
-		"DANTE_IMAGE_MODE":      req.VolumeMode,
-		"DANTE_TIMEOUT_MINUTES": strconv.Itoa(req.TimeoutMinutes),
+		"DANTE_GOLDEN_NAMESPACE": VMImageGoldenNamespace,
+		"DANTE_DH_NAMESPACE":     req.DHNamespace,
+		"DANTE_IMAGE_NAME":       req.Name,
+		"DANTE_IMAGE_SOURCE":     req.Source,
+		"DANTE_IMAGE_CAP":        req.Capacity,
+		"DANTE_IMAGE_SC":         req.StorageClass,
+		"DANTE_IMAGE_MODE":       req.VolumeMode,
+		"DANTE_TIMEOUT_MINUTES":  strconv.Itoa(req.TimeoutMinutes),
 	}
 	output, err := client.RunScriptCapture(vmImageScript, env)
 	if err != nil {
@@ -109,10 +119,53 @@ print(d.get("status") or "unknown", (d.get("last_error") or "").replace("\n"," "
     *) echo "unreachable HTTP ${code}" ;;
   esac
 }
+tenant_kubeconfig=` + tenantKubeconfigExpr + `
+[ -s "$tenant_kubeconfig" ] || { echo "PRECONDITION FAILED: tenant kubeconfig $tenant_kubeconfig missing (install-vmaas-tenant-sdn extracts it)" >&2; exit 1; }
+tk() { kubectl --kubeconfig "$tenant_kubeconfig" "$@"; }
+# image_backing_state prints "ok ..." when the golden PVC's Longhorn volume
+# still has a non-failed replica on a Longhorn node that exists, else
+# "lost ...": the data went away with the workers that held the replicas.
+image_backing_state() {
+  vol="$(tk -n "${DANTE_GOLDEN_NAMESPACE}" get pvc "${DANTE_IMAGE_NAME}" -o jsonpath='{.spec.volumeName}' 2>/dev/null || true)"
+  [ -n "$vol" ] || { echo "lost (no PVC ${DANTE_GOLDEN_NAMESPACE}/${DANTE_IMAGE_NAME} in the tenant cluster)"; return 0; }
+  nodes="$(tk -n longhorn-system get nodes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null || true)"
+  replicas="$(tk -n longhorn-system get replicas.longhorn.io -o jsonpath='{range .items[?(@.spec.volumeName=="'"$vol"'")]}{.spec.nodeID} {.spec.failedAt}{"\n"}{end}' 2>/dev/null || true)"
+  live=0; seen=""
+  while read -r node failed; do
+    [ -n "$node" ] || continue
+    seen="$seen $node${failed:+(failed)}"
+    [ -z "$failed" ] || continue
+    printf '%s\n' "$nodes" | grep -qxF "$node" && live=$((live + 1))
+  done <<REPLICAS
+$replicas
+REPLICAS
+  if [ "$live" -ge 1 ]; then echo "ok ($live live replica(s) of $vol)"; else echo "lost (volume $vol has no replica on a current Longhorn node; replicas:${seen:- none})"; fi
+}
 set -- $(status_of); status="$1"; shift; last_error="$*"
 created=false
+if [ "$status" = ready ]; then
+  backing="$(image_backing_state)"
+  case "$backing" in
+    ok*) ;;
+    *)
+      refs="$(microk8s kubectl -n "${DANTE_DH_NAMESPACE}" get vmimages "${DANTE_IMAGE_NAME}" -o jsonpath='{.status.referenceCount}' 2>/dev/null || true)"
+      [ "${refs:-0}" = 0 ] || { echo "PRECONDITION FAILED: vm image ${DANTE_IMAGE_NAME} reports ready but its data is gone ($backing) and ${refs} VM(s) still reference it; terminate them (DELETE compute-api /v1/instances) before retrying" >&2; exit 1; }
+      echo "vm image ${DANTE_IMAGE_NAME} reports ready but its data is gone: $backing; deleting it and importing again"
+      resp="$(curl -s -m 30 -w '\n%{http_code}' -X DELETE "$api/v1/vm-images/${DANTE_IMAGE_NAME}")"
+      code="${resp##*$'\n'}"
+      case "$code" in 2*|404) ;; *) echo "POSTCONDITION FAILED: DELETE $api/v1/vm-images/${DANTE_IMAGE_NAME} -> HTTP $code: ${resp%$'\n'*}" >&2; exit 1 ;; esac
+      for attempt in $(seq 1 60); do
+        set -- $(status_of); status="$1"
+        [ "$status" = absent ] && ! tk -n "${DANTE_GOLDEN_NAMESPACE}" get pvc "${DANTE_IMAGE_NAME}" >/dev/null 2>&1 && break
+        [ "$attempt" -ne 60 ] || { echo "POSTCONDITION FAILED: vm image ${DANTE_IMAGE_NAME} still ${status} 5 minutes after DELETE (tenant PVC ${DANTE_GOLDEN_NAMESPACE}/${DANTE_IMAGE_NAME} not released)" >&2; exit 1; }
+        sleep 5
+      done
+      echo "vm image ${DANTE_IMAGE_NAME} deleted"
+      ;;
+  esac
+fi
 case "$status" in
-  ready) echo "vm image ${DANTE_IMAGE_NAME} already ready" ;;
+  ready) echo "vm image ${DANTE_IMAGE_NAME} already ready: $backing" ;;
   failed) echo "PRECONDITION FAILED: vm image ${DANTE_IMAGE_NAME} exists and failed: ${last_error}; delete it (DELETE $api/v1/vm-images/${DANTE_IMAGE_NAME}) before retrying" >&2; exit 1 ;;
   absent|unknown)
     body="$(python3 -c 'import json,sys; print(json.dumps({"name": sys.argv[1], "source": sys.argv[2], "capacity": sys.argv[3], "storage_class": sys.argv[4], "volume_mode": sys.argv[5]}))' "${DANTE_IMAGE_NAME}" "${DANTE_IMAGE_SOURCE}" "${DANTE_IMAGE_CAP}" "${DANTE_IMAGE_SC}" "${DANTE_IMAGE_MODE}")"
@@ -189,18 +242,19 @@ type VMResult struct {
 func ProvisionVM(client nico.Client, req VMRequest) (VMResult, error) {
 	req = req.withDefaults()
 	env := map[string]string{
-		"DANTE_CSC_NAMESPACE":   req.CSCNamespace,
-		"DANTE_DH_NAMESPACE":    req.DHNamespace,
-		"DANTE_INSTANCE_TYPE":   req.InstanceType,
-		"DANTE_ORG_ID":          req.OrgID,
-		"DANTE_USER_ID":         req.UserID,
-		"DANTE_USERNAME":        req.Username,
-		"DANTE_VPC_NAME":        req.VPCName,
-		"DANTE_VPC_ID":          req.VPCID,
-		"DANTE_SSH_PUBLIC_KEY":  req.SSHPublicKeyPath,
-		"DANTE_VM_PROFILE":      req.VMProfile,
-		"DANTE_MAX_ALLOCATED":   strconv.Itoa(req.MaxAllocated),
-		"DANTE_TIMEOUT_MINUTES": strconv.Itoa(req.TimeoutMinutes),
+		"DANTE_CSC_NAMESPACE":    req.CSCNamespace,
+		"DANTE_DH_NAMESPACE":     req.DHNamespace,
+		"DANTE_GOLDEN_NAMESPACE": VMImageGoldenNamespace,
+		"DANTE_INSTANCE_TYPE":    req.InstanceType,
+		"DANTE_ORG_ID":           req.OrgID,
+		"DANTE_USER_ID":          req.UserID,
+		"DANTE_USERNAME":         req.Username,
+		"DANTE_VPC_NAME":         req.VPCName,
+		"DANTE_VPC_ID":           req.VPCID,
+		"DANTE_SSH_PUBLIC_KEY":   req.SSHPublicKeyPath,
+		"DANTE_VM_PROFILE":       req.VMProfile,
+		"DANTE_MAX_ALLOCATED":    strconv.Itoa(req.MaxAllocated),
+		"DANTE_TIMEOUT_MINUTES":  strconv.Itoa(req.TimeoutMinutes),
 	}
 	if err := client.RunScript(provisionVMScript, env); err != nil {
 		return VMResult{}, fmt.Errorf("vmaas.ProvisionVM: %w", err)
@@ -227,6 +281,28 @@ func ProvisionVM(client nico.Client, req VMRequest) (VMResult, error) {
 // provisionVMScript: quota, VPC, SSH key, request (or adoption), then follow
 // the request to RUNNING and the VirtualMachineInstance to Running.
 const provisionVMScript = workerCommon + `
+started=$(date +%s)
+# clone_blocker prints the newest FailedAttachVolume event raised in the
+# golden namespace since this run started: CDI clones the VM's root disk from
+# the golden PVC through a source pod there, and that attach never succeeds
+# when the golden image lost its Longhorn replicas (workers reprovisioned).
+clone_blocker() {
+  tk -n "${DANTE_GOLDEN_NAMESPACE}" get events --field-selector reason=FailedAttachVolume -o json 2>/dev/null | python3 -c '
+import datetime, json, sys
+since = datetime.datetime.fromtimestamp(int(sys.argv[1]), datetime.timezone.utc)
+newest = None
+for e in json.load(sys.stdin).get("items") or []:
+    ts = e.get("lastTimestamp") or e.get("eventTime") or ""
+    try:
+        t = datetime.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        continue
+    if t >= since and (newest is None or t > newest[0]):
+        newest = (t, (e.get("message") or "").replace("\n", " ")[:300])
+if newest:
+    print(newest[1])
+' "$started" 2>/dev/null || true
+}
 # Adopt a live instance of the type, but never one whose request already
 # FAILED (compute-api keeps such an instance in CREATED and refuses to delete
 # it until provisioning starts; deleting its VirtualInstance CR terminates it).
@@ -340,6 +416,8 @@ for r in json.load(sys.stdin).get("requests") or []:
   [ "$now" != "$last" ] && { echo "$(date -u +%H:%M:%S) $now"; last="$now"; }
   case "$inst_status" in RUNNING) case "$vmi" in *" Running "*) echo "VM instance $instance_id RUNNING with its VirtualMachineInstance Running"; break ;; esac ;; esac
   case "$req_status$inst_status" in *FAILED*|*ERROR*) echo "POSTCONDITION FAILED: VM provisioning failed ($now)" >&2; [ -n "$instance_id" ] && microk8s kubectl -n "${DANTE_DH_NAMESPACE}" get virtualinstances "$instance_id" -o yaml 2>/dev/null | sed -n '/^status:/,$p' | head -40 >&2; exit 1 ;; esac
+  blocker="$(clone_blocker)"
+  [ -z "$blocker" ] || { echo "POSTCONDITION FAILED: the VM's root disk clone cannot attach the golden image ($blocker); the golden image has no usable data left: terminate the instance (DELETE $compute_api/v1/instances {\"instance_ids\":[\"${instance_id:-?}\"]}), rerun create-vmaas-vm-image (it re-imports a lost image) and retry" >&2; exit 1; }
   [ "$(date +%s)" -lt "$deadline" ] || { echo "POSTCONDITION FAILED: VM not RUNNING after ${DANTE_TIMEOUT_MINUTES} minutes ($now)" >&2; exit 1; }
   sleep 20
 done
