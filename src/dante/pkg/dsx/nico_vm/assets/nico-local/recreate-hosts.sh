@@ -149,7 +149,7 @@ for number in $NICO_LOCAL_HOST_NUMBERS; do
   fi
   disk_path=$(tr '\0' '\n' <"/proc/$qemu_pid/cmdline" | sed -n 's/^file=\([^,]*\),if=none,id=vm-root-disk.*/\1/p' | head -1)
   qemu_img=$(command -v qemu-img || true); [ -n "$qemu_img" ] || qemu_img="$(dirname "$qemu_exe")/qemu-img"
-  disk_size=$( [ -n "$disk_path" ] && "$qemu_img" info --output=json "$disk_path" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("virtual-size",0)//(1024**3))' 2>/dev/null || echo "?")
+  disk_size=$( [ -n "$disk_path" ] && "$qemu_img" info -U --output=json "$disk_path" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("virtual-size",0)//(1024**3))' 2>/dev/null || echo "?")
   if [ -n "${NICO_LOCAL_EXPECT_DISK_GIB:-}" ] && [ "${NICO_LOCAL_EXPECT_DISK_GIB}" != "0" ] && [ "$disk_size" != "${NICO_LOCAL_EXPECT_DISK_GIB}" ]; then
     echo "POSTCONDITION FAILED: $machine root disk is ${disk_size}GiB, expected ${NICO_LOCAL_EXPECT_DISK_GIB}GiB (blank-host image not rebuilt?)" >&2; exit 1
   fi
