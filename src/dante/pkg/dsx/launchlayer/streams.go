@@ -5,6 +5,7 @@ package launchlayer
 
 import (
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/keycloak"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
@@ -53,7 +54,7 @@ func CreateLaunchLayerNATSStreams(client nico.Client, keycloakSecretsDir string)
 	return nil
 }
 
-const runNATSStreamsPodScript = `
+const runNATSStreamsPodScript = keycloak.ClientSecretShellFunction + `
 export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
 
 # The launchlayer Keycloak client secret. Source of truth is Vault
@@ -68,12 +69,7 @@ CLIENT_SECRET="$(microk8s kubectl -n launchlayer-csc get secret csc-nats-streamc
 if [ -n "$CLIENT_SECRET" ]; then
   echo "using the launchlayer NATS client secret from launchlayer-csc/csc-nats-streamcreate-credentials (Vault)"
 else
-  SECRET_FILE="${DANTE_LAUNCH_LAYER_KEYCLOAK_SECRETS_DIR}/launchlayer.secret"
-  if [ ! -f "$SECRET_FILE" ]; then
-    echo "Missing $SECRET_FILE and no launchlayer-csc/csc-nats-streamcreate-credentials Secret -- run configure-event-bus-keycloak-realm / apply-csc-resources first." >&2
-    exit 1
-  fi
-  CLIENT_SECRET=$(cat "$SECRET_FILE")
+  CLIENT_SECRET=$(keycloak_client_secret event-bus launchlayer "${DANTE_LAUNCH_LAYER_KEYCLOAK_SECRETS_DIR}/launchlayer.secret") || exit 1
 fi
 
 SCRIPT_FILE="$(mktemp)"

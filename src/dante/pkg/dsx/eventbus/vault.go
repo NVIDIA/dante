@@ -109,13 +109,14 @@ vexec policy write launch-layer-vault-agent-reader /tmp/launch-layer-vault-agent
 rm -f /tmp/launch-layer-vault-agent-policy.hcl
 
 # The VMaaS services (virtual-instance-controller, vm-image-controller,
-# vm-images, sg-shard; tasks/vmaas enable-vmaas-dh-services) are bound here
+# vm-images, sg-shard; tasks/vmaas enable-vmaas-dh-services) and the CSC
+# security-group coordinator sg are bound here
 # too: a service account missing from this list leaves its pod in
 # PodInitializing forever ("service account name not authorized" from
 # vault-agent-init, seen live).
 echo "== Kubernetes auth role for the launch-layer Vault Agent Injector =="
 vexec write auth/kubernetes/role/launch-layer-vault-agent \
-  bound_service_account_names=inventory,baremetal-instance-controller,shard-allocation,shard-allocation-pool,compute-provisioning,vpc-shard,tenant-mgmt,vpc,compute-api,events,events-monitor,settings,virtual-instance-controller,vm-image-controller,vm-images,sg-shard \
+  bound_service_account_names=inventory,baremetal-instance-controller,shard-allocation,shard-allocation-pool,compute-provisioning,vpc-shard,tenant-mgmt,vpc,sg,compute-api,events,events-monitor,settings,virtual-instance-controller,vm-image-controller,vm-images,sg-shard \
   bound_service_account_namespaces=launchlayer-dh,launchlayer-csc \
   policies=launch-layer-vault-agent-reader \
   ttl=1h
