@@ -678,7 +678,7 @@ test("tenant rendering and detail lookup do not expose cross-tenant identifiers 
   }
 });
 
-test("null or absent TenantStats totals remain unavailable rather than becoming zero", () => {
+test("instance inventory remains available when TenantStats totals are unavailable", () => {
   assert.deepEqual(reconciledTotal(0, null), { state: "unavailable", returned: 0, apiTotal: null });
   assert.deepEqual(reconciledTotal(0, undefined), { state: "unavailable", returned: 0, apiTotal: null });
 
@@ -692,9 +692,9 @@ test("null or absent TenantStats totals remain unavailable rather than becoming 
     nicoClient: {}
   }).main;
 
-  assert.match(rendered, /TenantStats total unavailable/);
-  assert.match(rendered, /<span>TenantStats total<\/span><strong>Not returned<\/strong>/);
-  assert.doesNotMatch(rendered, /Reconciled with TenantStats \(0\)/);
+  assert.match(rendered, /data-testid="instance-total" data-total="2"/);
+  assert.match(rendered, /Authorized Instance A/);
+  assert.match(rendered, /Authorized Instance B/);
 });
 
 test("authorized allocation and instance totals reconcile across list, summary, and detail views", () => {
@@ -708,6 +708,7 @@ test("authorized allocation and instance totals reconcile across list, summary, 
   try {
     assert.match(tenants.main.innerHTML, /data-testid="tenant-account-total" data-total="1"/);
     assert.match(tenants.main.innerHTML, /data-testid="allocation-total" data-total="1"/);
+    assert.match(tenants.main.innerHTML, /<span>Instance total<\/span><strong>2<\/strong>/);
     tenants.controller.openDrawer("tenant", "account-own");
     assert.match(tenants.drawer.innerHTML, /<dt>Allocations<\/dt><dd[^>]*>1<\/dd>/);
     assert.match(tenants.drawer.innerHTML, /<dt>Instances<\/dt><dd[^>]*>2<\/dd>/);
@@ -723,9 +724,6 @@ test("authorized allocation and instance totals reconcile across list, summary, 
   const instances = mountApplication(data, "#instances", runtime);
   try {
     assert.match(instances.main.innerHTML, /data-testid="instance-total" data-total="2"/);
-    assert.match(instances.main.innerHTML, /Reconciled with TenantStats \(2\)/);
-    assert.match(instances.main.innerHTML, /<span>All authorized instances<\/span><strong>2<\/strong>/);
-    assert.match(instances.main.innerHTML, /<span>TenantStats total<\/span><strong>2<\/strong>/);
     instances.controller.openDrawer("instance", "instance-own-a");
     assert.match(instances.drawer.innerHTML, /Matching allocation constraint: Authorized Allocation/);
     assert.match(instances.drawer.innerHTML, /<dt>Instance ID<\/dt><dd[^>]*>instance-own-a<\/dd>/);
@@ -844,7 +842,7 @@ test("site, machine, and allocation rendering uses canonical NICo meanings", () 
   assert.match(tenantCapacity, /maximum allocatable to one tenant: 20/);
 });
 
-test("instance lifecycle counts Provisioning and preserves returned extension states", () => {
+test("instance inventory displays Provisioning and returned extension states", () => {
   const rendered = renderApplication(baseData({
     instances: [
       { id: "instance-a", name: "Instance A", siteId: "site-a", status: "Provisioning", interfaces: [] },
@@ -852,8 +850,8 @@ test("instance lifecycle counts Provisioning and preserves returned extension st
     ]
   }), "#instances").main;
 
-  assert.match(rendered, /<span>Provisioning<\/span><strong>1<\/strong>/);
-  assert.match(rendered, /<span>Decommissioning<\/span><strong>1<\/strong>/);
+  assert.match(rendered, /data-resource-id="instance-a"[^]*?<span class="badge warning">Provisioning<\/span>/);
+  assert.match(rendered, /data-resource-id="instance-b"[^]*?<span class="badge ">Decommissioning<\/span>/);
 });
 
 test("rack lifecycle metrics stay unavailable when the rack API omits status", () => {

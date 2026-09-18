@@ -1461,7 +1461,6 @@
 
   function renderInstances() {
     const instances = scoped("instances");
-    const allAuthorizedInstances = visibleItems("instances");
     const instanceCollection = displayState("instances", instances.length);
     const rows = instances.map((instance) => {
       const machine = byId("machines", instance.machineId);
@@ -1470,32 +1469,10 @@
         cells: [resourceTitle(instance.name, instance.id), statusBadge(instance.status), escapeHTML(tenantName(instance.tenantId)), escapeHTML(instanceTypeName(instance.instanceTypeId)), escapeHTML(vpcName(instance.vpcId)), escapeHTML(osName(instance.operatingSystemId)), resourceTitle(machine?.controllerMachineId || instance.machineId || "Not returned", instance.interfaces[0]?.address || "Not returned")]
       };
     });
-    const canonicalStates = ["Pending", "Provisioning", "Configuring", "Ready", "Updating", "Repairing", "Rebooting", "Terminating", "Error"];
-    const returnedStates = [...new Set(instances.map((instance) => instance.status).filter(Boolean))];
-    const states = [...canonicalStates, ...returnedStates.filter((status) => !canonicalStates.includes(status))];
-    const stateCounts = states.map((status) => `<div class="summary-row"><span>${status}</span><strong>${displayCount("instances", instances.filter((instance) => instance.status === status).length)}</strong></div>`).join("");
-    const statsTotal = operatorContext().activePerspective === "tenant" ? data.tenantStats?.instance?.total : null;
-    const complete = displayState("instances", allAuthorizedInstances.length, "").state === "complete";
-    const reconciliation = reconciledTotal(allAuthorizedInstances.length, statsTotal, complete);
-    const reconciliationLabel = reconciliation.state === "reconciled" ? `Reconciled with TenantStats (${reconciliation.apiTotal})`
-      : reconciliation.state === "mismatch" ? `Mismatch: list ${reconciliation.returned}, TenantStats ${reconciliation.apiTotal}`
-        : reconciliation.state === "partial" ? `Partial list ${reconciliation.returned}+, TenantStats ${reconciliation.apiTotal}`
-          : "TenantStats total unavailable";
     const launchAllowed = canMutate("instance", "create");
     const batchAction = launchAllowed ? workflowButton("Batch launch", "batch-create-instances", { className: "text-link" }) : "";
-    const targetCapability = operatorContext().activePerspective === "tenant" && activeSite().id
-      ? canTargetMachineAtSite(activeSite().id) : null;
     return `${pageHeader("Instances", "Provision tenant bare-metal workloads and track OS, network, security, and lifecycle convergence.", launchAllowed ? "Launch instance" : "", "i-plus", launchAllowed ? "create-instance" : "")}
-      <div class="content-grid">
-        ${panel("Active instances", collectionSummary(instanceCollection, `${instanceCollection.label} ${sourceLabel} records returned for ${escapeHTML(activeSite().name)}`), `<div data-testid="instance-total" data-total="${instances.length}">${table(["Instance", "State", "Tenant", "Instance type", "VPC", "Operating system", "Machine / IP"], rows, "Instance inventory", emptyCollectionMessage("instances", "The API returned no instance records for this site.", "Instance inventory is unavailable for this site."))}</div>`, batchAction)}
-        ${panel("Lifecycle states", `Selected site · ${reconciliationLabel}`, `<div class="panel-body summary-list" style="margin-top:0">${stateCounts}<div class="summary-row"><span>All authorized instances</span><strong>${displayCount("instances", allAuthorizedInstances.length, "")}</strong></div><div class="summary-row"><span>TenantStats total</span><strong>${reconciliation.apiTotal === null ? "Not returned" : escapeHTML(reconciliation.apiTotal)}</strong></div></div>`)}
-      </div>
-      ${targetCapability !== null ? `<div class="notice ${targetCapability ? "" : "notice-warning"}"><strong>Targeted machine creation:</strong> ${targetCapability ? "Enabled for this Tenant Account and site." : "Disabled for this Tenant Account and site; launch is limited to instance types."}</div>` : ""}
-      <div class="lifecycle-strip">
-        <article class="lifecycle-stage"><span class="stage-label">1 · Capacity</span><div class="stage-title">Select allocation</div><div class="stage-detail">Choose a site-valid instance type or an explicitly targeted machine.</div></article>
-        <article class="lifecycle-stage"><span class="stage-label">2 · Networking</span><div class="stage-title">Attach VPC and interfaces</div><div class="stage-detail">Resolve prefixes, Ethernet, InfiniBand, NVLink, and security policy.</div></article>
-        <article class="lifecycle-stage"><span class="stage-label">3 · Provision</span><div class="stage-title">Boot and converge</div><div class="stage-detail">Install the OS, apply isolation, and wait for Ready.</div></article>
-      </div>`;
+      ${panel("Active instances", collectionSummary(instanceCollection, `${instanceCollection.label} ${sourceLabel} records returned for ${escapeHTML(activeSite().name)}`), `<div data-testid="instance-total" data-total="${instances.length}">${table(["Instance", "State", "Tenant", "Instance type", "VPC", "Operating system", "Machine / IP"], rows, "Instance inventory", emptyCollectionMessage("instances", "The API returned no instance records for this site.", "Instance inventory is unavailable for this site."))}</div>`, batchAction)}`;
   }
 
   function renderNetwork() {

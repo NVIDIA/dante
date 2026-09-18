@@ -69,12 +69,10 @@ test.describe("live Kubernetes-backed NICo UI", () => {
       expect(listTotal).toBe(0);
       await expect(page.getByText(/^(The API returned no instance records for this site\.|Instance inventory is unavailable for this site\.)$/)).toBeVisible();
     } else if (activePerspective === "tenant") {
-      const authorizedTotal = page.getByText("All authorized instances", { exact: true }).locator("..").locator("strong");
-      const tenantStatsTotal = page.getByText("TenantStats total", { exact: true }).locator("..").locator("strong");
-      await expect(authorizedTotal).toHaveText(/^\d+$/);
-      await expect(tenantStatsTotal).toHaveText(/^\d+$/);
-      expect(await authorizedTotal.textContent()).toBe(await tenantStatsTotal.textContent());
-      await expect(page.getByText(/Reconciled with TenantStats/)).toBeVisible();
+      const authorizedTotal = await page.evaluate(async () => (await window.NICO_RUNTIME.nicoClient.listAll("instances")).length);
+      await navigateTo(page, "tenants");
+      const tenantStatsTotal = page.getByText("Instance total", { exact: true }).locator("..").locator("strong");
+      await expect(tenantStatsTotal).toHaveText(String(authorizedTotal));
     }
   });
 
