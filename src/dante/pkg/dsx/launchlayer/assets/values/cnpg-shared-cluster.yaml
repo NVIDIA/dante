@@ -82,6 +82,10 @@ cluster:
       login: true
       passwordSecret:
         name: ll-vpc-db-credentials
+    - name: ll_sg
+      login: true
+      passwordSecret:
+        name: ll-sg-db-credentials
     - name: ll_compute_api
       login: true
       passwordSecret:
@@ -100,6 +104,8 @@ databases:
     owner: ll_tenant_mgmt
   - name: ll_vpc
     owner: ll_vpc
+  - name: ll_sg
+    owner: ll_sg
   - name: ll_compute_api
     owner: ll_compute_api
   - name: ll_events

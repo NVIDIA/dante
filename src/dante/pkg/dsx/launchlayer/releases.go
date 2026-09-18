@@ -41,7 +41,7 @@ func DeployCNPGOperator(client nico.Client) error {
 
 // DeployCNPGSharedCluster installs the shared 1-instance CloudNativePG
 // Postgres cluster (values/cnpg-shared-cluster.yaml) backing
-// ll_shard_allocation (DH tier) and the five CSC-tier service databases.
+// ll_shard_allocation (DH tier) and the six CSC-tier service databases.
 // Requires DeployCNPGOperator to have already run. Idempotent.
 func DeployCNPGSharedCluster(client nico.Client) error {
 	return deployRelease(client, release{
@@ -117,7 +117,7 @@ func deployLaunchLayerDH(client nico.Client, extraValues []string, overrides ...
 }
 
 // DeployLaunchLayerCSC installs/upgrades the CSC-tier "csc" Helm release:
-// settings, tenant-mgmt, vpc, compute-api, events, events-monitor, layered
+// settings, tenant-mgmt, vpc, sg, compute-api, events, events-monitor, layered
 // onto launch-layer-disable-all + csc-global (its own global.* block --
 // this is a SEPARATE release from "inventory" and does not inherit
 // inventory.yaml's global: block). Requires DeployCNPGSharedCluster and
@@ -145,6 +145,7 @@ func DeployLaunchLayerCSC(client nico.Client, keycloakSecretsDir, ngcLaunchlayer
 			settingsValues,
 			tenantMgmtValues,
 			vpcValues,
+			sgValues,
 			computeAPIValues,
 			eventsValues,
 			eventsMonitorValues,

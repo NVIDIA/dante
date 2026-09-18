@@ -66,6 +66,7 @@ func TestMarkerValue(t *testing.T) {
 func TestBusTokensUseTheClusterKeycloakIssuer(t *testing.T) {
 	assert.Assert(t, strings.Contains(wireNICoScript, `token_url="http://${DANTE_EVENT_BUS_KEYCLOAK_HOST}/realms/${REALM}/protocol/openid-connect/token"`))
 	assert.Assert(t, strings.Contains(validateEventBusScript, `-H 'Host: ${KC_HOST}'`))
-	assert.Assert(t, strings.Contains(validateEventBusScript, "launchlayer_secret()"))
+	assert.Assert(t, strings.Contains(validateEventBusScript, "keycloak_client_secret event-bus launchlayer"))
+	assert.Assert(t, strings.Contains(wireNICoScript, `keycloak_client_secret "$REALM" "$client_id"`))
 	assert.Equal(t, KeycloakClusterHost, "keycloak.nico-rest.svc.cluster.local:8082")
 }

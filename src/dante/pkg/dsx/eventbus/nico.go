@@ -6,6 +6,7 @@ package eventbus
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/keycloak"
 	"strconv"
 	"strings"
 
@@ -35,12 +36,9 @@ const (
 	// nicoEventBusEnvironmentVariable is what the nico-api chart renders
 	// nico-api.dsxExchangeEventBusConfig into.
 	nicoEventBusEnvironmentVariable = "CARBIDE_API_DSX_EXCHANGE_EVENT_BUS"
-	// KeycloakClusterHost is NICo's Keycloak as reached from inside the
-	// cluster. It is also the token issuer the auth-callout trusts
-	// (values/nats-event-bus-{csc,dh}.yaml), so every client that fetches an
-	// OAuth2 token for the bus, in-cluster or from the host, must obtain it
-	// under this Host or the token's `iss` will not match.
-	KeycloakClusterHost = "keycloak.nico-rest.svc.cluster.local:8082"
+	// KeycloakClusterHost is the token issuer host the auth-callout trusts
+	// (values/nats-event-bus-{csc,dh}.yaml); see keycloak.ClusterHost.
+	KeycloakClusterHost = keycloak.ClusterHost
 )
 
 // WireNICoRequest controls WireNICo.
@@ -177,7 +175,7 @@ func markerValue(output, key string) string {
 
 // wireNICoScript runs on the target host. Secrets never reach stdout: the
 // client secret travels in shell variables and a mode-600 temp file only.
-const wireNICoScript = `
+const wireNICoScript = keycloak.ClientSecretShellFunction + `
 set -euo pipefail
 K="microk8s kubectl"
 chart="${DANTE_NICO_CHART_PATH}"
@@ -202,17 +200,7 @@ $K -n vault get pod vault-0 >/dev/null 2>&1 || { echo "PRECONDITION FAILED: vaul
 getent hosts "${endpoint%%:*}" >/dev/null 2>&1 || $K -n event-bus-csc get svc nats >/dev/null 2>&1 || { echo "PRECONDITION FAILED: MQTT endpoint $endpoint does not resolve and event-bus-csc/nats is missing" >&2; exit 1; }
 
 echo "== Keycloak: secret of client $client_id in realm $REALM =="
-KC_IP=$($K -n nico-rest get service keycloak -o jsonpath='{.spec.clusterIP}')
-KC_BASE="http://${KC_IP}:8082"
-ADMIN_TOKEN=$(curl -sf -X POST "$KC_BASE/realms/master/protocol/openid-connect/token" \
-  -d grant_type=password -d client_id=admin-cli \
-  -d username=admin -d password=admin | sed -n 's/.*"access_token":"\([^"]*\).*/\1/p')
-[ -n "$ADMIN_TOKEN" ] || { echo "PRECONDITION FAILED: could not obtain a Keycloak admin token from $KC_BASE" >&2; exit 1; }
-kc() { curl -sf -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" "$@"; }
-cid=$(kc "$KC_BASE/admin/realms/$REALM/clients?clientId=$client_id" | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c[0]["id"] if c else "")')
-[ -n "$cid" ] || { echo "PRECONDITION FAILED: Keycloak client $client_id missing in realm $REALM (run configure-event-bus-keycloak-realm)" >&2; exit 1; }
-client_secret=$(kc "$KC_BASE/admin/realms/$REALM/clients/$cid/client-secret" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("value",""))')
-[ -n "$client_secret" ] || { echo "PRECONDITION FAILED: Keycloak client $client_id has no secret" >&2; exit 1; }
+client_secret=$(keycloak_client_secret "$REALM" "$client_id") || { echo "PRECONDITION FAILED: Keycloak client $client_id missing or unreadable in realm $REALM (run configure-event-bus-keycloak-realm)" >&2; exit 1; }
 echo "  client found (secret length ${#client_secret}, not printed)"
 
 echo "== Vault: kv/components/$vault_path =="
