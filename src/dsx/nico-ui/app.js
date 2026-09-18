@@ -929,7 +929,7 @@
         ["machines", "i-server", "Infrastructure", displayCount("machines", siteMachines.length)],
         ["racks", "i-rack", "Racks & DPUs", displayCount("racks", siteRacks.length)],
         ["hardware", "i-server", "Hardware", ""],
-        ["tenants", "i-users", "Tenants & capacity", displayCount("tenantAccounts", visibleItems("tenantAccounts").length, "")],
+        ["tenants", "i-users", "Tenants", displayCount("tenantAccounts", visibleItems("tenantAccounts").length, "")],
         ["network", "i-network", "Network", displayCount("vpcs", scoped("vpcs").length)]
       ]],
       ["Configure", [
@@ -1451,11 +1451,11 @@
       : "Establish provider-to-tenant relationships and grant site-scoped compute and network capacity.", primaryAction[0], "i-plus", primaryAction[1])}
       ${tenantContext}
       <div class="notice" data-testid="allocation-reconciliation"><strong>Authorized allocation reconciliation:</strong>&nbsp;${escapeHTML(reconciliationLabel(allocationReconciliation))}. Account API totals are compared with the complete authorized allocation collection across sites.</div>
-      <div class="content-grid">
+      <div class="section-stack">
         ${panel("Tenant accounts", collectionSummary(tenantAccountCollection, `${tenantAccountCollection.label} authorized organizations returned`), `<div data-testid="tenant-account-total" data-total="${accounts.length}">${table(["Tenant", "State", "All-site allocations", "Site allocations", "Site instances", "Targeted creation", "Created"], accountRows, "Tenant accounts", emptyCollectionMessage("tenantAccounts", "The API returned no tenant accounts.", "Tenant-account inventory is unavailable.", ""))}</div>`, accountAction)}
         ${panel("Instance-type capacity", "API fields by name; returned-machine assignment counts only when API stats are absent", `<div class="panel-body">${capacity}</div>`, instanceTypeAction)}
+        ${panel("Allocations", collectionSummary(allocationCollection, `${allocationCollection.label} authorized reservations returned`), `<div data-testid="allocation-total" data-total="${siteAllocations.length}">${table(["Allocation", "Tenant", "State", "Resource type", "Resource", "Reserved"], allocationRows, "Allocations", emptyCollectionMessage("allocations", "The API returned no allocations for this site.", "Allocation inventory is unavailable for this site."))}</div>`, allocationAction)}
       </div>
-      ${panel("Allocations", collectionSummary(allocationCollection, `${allocationCollection.label} authorized reservations returned`), `<div data-testid="allocation-total" data-total="${siteAllocations.length}">${table(["Allocation", "Tenant", "State", "Resource type", "Resource", "Reserved"], allocationRows, "Allocations", emptyCollectionMessage("allocations", "The API returned no allocations for this site.", "Allocation inventory is unavailable for this site."))}</div>`, allocationAction)}
       <div class="action-note"><strong>Required order:</strong> establish the tenant account, discover available site resources, create compute and network allocations, then verify each allocation reaches <span class="mono">Registered</span>.</div>`;
   }
 
