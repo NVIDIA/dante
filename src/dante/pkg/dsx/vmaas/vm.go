@@ -227,7 +227,20 @@ func ProvisionVM(client nico.Client, req VMRequest) (VMResult, error) {
 // provisionVMScript: quota, VPC, SSH key, request (or adoption), then follow
 // the request to RUNNING and the VirtualMachineInstance to Running.
 const provisionVMScript = workerCommon + `
-existing="$(instances_of_type | head -1)"
+# Adopt a live instance of the type, but never one whose request already
+# FAILED (compute-api keeps such an instance in CREATED and refuses to delete
+# it until provisioning starts; deleting its VirtualInstance CR terminates it).
+existing=""
+for candidate in "$(instances_of_type | head -1)"; do
+  [ -n "$candidate" ] || continue
+  set -- $candidate
+  req_state="$(curl -s -m 20 "$compute_api/v1/requests/${3:-none}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))' 2>/dev/null || true)"
+  if [ "$2" = "CREATED" ] && [ "$req_state" = "FAILED" ]; then
+    echo "ignoring orphaned ${DANTE_INSTANCE_TYPE} instance $1 (CREATED, request $3 FAILED); delete its VirtualInstance CR in ${DANTE_DH_NAMESPACE} to terminate it"
+  else
+    existing="$candidate"
+  fi
+done
 if [ -n "$existing" ]; then
   set -- $existing
   echo "adopting existing ${DANTE_INSTANCE_TYPE} instance $1 (status $2, request ${3:-<none>})"
