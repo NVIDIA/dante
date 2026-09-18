@@ -19,9 +19,11 @@ Machine lifecycle. The task:
    `Registered`, as required by the Expected Machine create API.
 3. Creates, reuses, or updates `M-N` exact Expected Machines using the VM
    topology's BMC MAC addresses, chassis serials, and fallback DPU serials.
-4. Issues another short-lived client certificate and enables Site Explorer
-   Machine creation through Forge's `SetDynamicConfig` API, then immediately
-   revokes it.
+4. Persists Site Explorer Machine creation in NICo's site ConfigMap, then
+   uses another short-lived client certificate to enable it immediately through
+   Forge's `SetDynamicConfig` API and revokes the certificate. The persistent
+   setting keeps discovery enabled after a Core restart; teardown restores the
+   snapshotted configuration.
 5. Issues a fresh short-lived certificate and polls Forge's read-only
    `GetAllExpectedMachinesLinked` API until Core has linked every exact
    Expected Machine to its predicted host candidate, then revokes the

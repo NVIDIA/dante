@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Small SP15 QA deployment only. Keep the production default unchanged.
+# The agent reports this same interval to REST for inventory freshness checks.
+envConfig:
+  TEMPORAL_INVENTORY_SCHEDULE: "@every 15s"
