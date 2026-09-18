@@ -37,6 +37,8 @@ func TestRecreateHostsScriptContracts(t *testing.T) {
 		`if [ -f "$phase_dir/deploy-complete" ]`,
 		`if [ -f "$phase_dir/stack-images-input.sha256" ]`,
 		"DANTE_HOST_QEMU_$number=",
+		`vm build -t nico-local/blank-host "$example_dir/blank-host"`,
+		"NICO_LOCAL_EXPECT_DISK_GIB",
 	} {
 		if !strings.Contains(script, required) {
 			t.Errorf("recreate-hosts.sh lacks %q", required)

@@ -18,7 +18,10 @@ build {
   sources = ["source.file.blank_host"]
   post-processors {
     post-processor "shell-local" {
-      inline = ["qemu-img create -f qcow2 output/blank-host/blank-host.qcow2 32G"]
+      # 128G (sparse): a VM-capable tenant worker stores golden images and VM
+      # root disks on this one disk through longhorn; 32G filled up (kubelet
+      # DiskPressure, seen live) with a single 6Gi image plus a 10Gi clone.
+      inline = ["qemu-img create -f qcow2 output/blank-host/blank-host.qcow2 128G"]
     }
     post-processor "artifice" {
       files = ["output/blank-host/blank-host.qcow2"]

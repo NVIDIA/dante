@@ -27,6 +27,9 @@ type RecreateHostsRequest struct {
 	DPUAgentImage        string
 	DHCPServerImage      string
 	SudoPassword         string
+	// ExpectedDiskGiB, when > 0, is the root disk virtual size every recreated
+	// blank host must have (the blank-host image is rebuilt first).
+	ExpectedDiskGiB int
 	// ExpectedQEMU, when set, is the system emulator every recreated host must
 	// run on (resolved through symlinks); the vm daemon's environment must
 	// already carry the matching VM_QEMU_SYSTEM_AARCH64 override.
@@ -152,6 +155,7 @@ func (c Client) RecreateHosts(req RecreateHostsRequest) (RecreateHostsResult, er
 		"NICO_LOCAL_FORCE_INJECT":        strconv.Itoa(req.ForceInject),
 		"NICO_LOCAL_EXPECT_MACHINE_TYPE": expectedMachineType,
 		"NICO_LOCAL_EXPECT_CPU":          expectedCPU,
+		"NICO_LOCAL_EXPECT_DISK_GIB":     strconv.Itoa(req.ExpectedDiskGiB),
 		"NICO_LOCAL_BMC_IMAGE":           req.BMCImage,
 		"NICO_LOCAL_DPU_AGENT_IMAGE":     req.DPUAgentImage,
 		"NICO_LOCAL_DHCP_SERVER_IMAGE":   req.DHCPServerImage,
