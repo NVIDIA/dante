@@ -37,5 +37,35 @@ func TestDeployNicoCoreDryRunIncludesReadinessGate(t *testing.T) {
 
 	actions, err := os.ReadFile(exec.DefaultRecordFile)
 	assert.NilError(t, err)
-	assert.Equal(t, strings.Count(string(actions), `"action":"ssh run script"`), 2)
+	// Three remote scripts: the event-bus wiring probe (nothing to preserve
+	// in a dry run), the PostgreSQL readiness gate, and the Helm deploy.
+	assert.Equal(t, strings.Count(string(actions), `"action":"ssh run script"`), 3)
+}
+
+// The wiring wire-nico-event-bus set on the live release rides along with
+// the task's own values: nested under nico-api, merged with any configured
+// dotted nico-api keys, and never overriding an explicitly configured key.
+func TestWithPreservedValues(t *testing.T) {
+	configured := map[string]any{
+		"global.image.tag":           "abc",
+		"nico-api.replicas":          2,
+		"nico-api":                   map[string]any{"dsxExchangeEventBusConfig": "configured-wins"},
+		"nico-dsx-exchange-consumer": map[string]any{"enabled": false},
+	}
+	preserved := map[string]any{"nico-api": map[string]any{
+		"dsxExchangeEventBusConfig": "{enabled=true}",
+		"extraEnv":                  []any{map[string]any{"name": "X", "value": "1"}},
+	}}
+	out := withPreservedValues(configured, preserved)
+	assert.Equal(t, out["global.image.tag"], "abc")
+	api := out["nico-api"].(map[string]any)
+	assert.Equal(t, api["dsxExchangeEventBusConfig"], "configured-wins")
+	assert.Equal(t, api["replicas"], 2)
+	assert.Assert(t, api["extraEnv"] != nil)
+	assert.Equal(t, out["nico-dsx-exchange-consumer"].(map[string]any)["enabled"], false)
+	// The inputs are not mutated.
+	assert.Equal(t, len(configured["nico-api"].(map[string]any)), 1)
+
+	out = withPreservedValues(nil, preserved)
+	assert.Equal(t, out["nico-api"].(map[string]any)["dsxExchangeEventBusConfig"], "{enabled=true}")
 }

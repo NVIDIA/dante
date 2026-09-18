@@ -30,6 +30,7 @@ own Envoy Gateway per tier (CSC and DH), with DH leafnoding into CSC.
 | [`configure-event-bus-keycloak-realm`](./configure_event_bus_keycloak_realm) | Creates a dedicated Keycloak realm and client-credentials clients for event-bus's auth-callout to validate against, reusing NICo's own Keycloak instance |
 | [`apply-event-bus-jetstream-crds`](./apply_event_bus_jetstream_crds) | Pulls the nats-event-bus chart and applies its nack subchart's JetStream CRDs directly, since helmfile/helm never install a subchart's own CRDs |
 | [`deploy-event-bus`](./deploy_event_bus) | Installs or upgrades the six event-bus Helm releases (envoy-gateway, vault-secrets-operator, event-bus-resources-{csc,dh}, nats-event-bus-{csc,dh}) in dependency order |
+| [`wire-nico-event-bus`](./wire_nico_event_bus) | Connects NICo itself to the bus: NICo Core's `[dsx_exchange_event_bus]` publisher (`NICO.v1.machine.*.state`, `BMS.v1.NICO.>`) is off unless configured. Reads the `carbide-event-bus` client's secret from the Keycloak realm, seeds it into Vault (`kv/components/nico/event-bus-credentials`), syncs it into `nico-system` through a `VaultStaticSecret` in the credential shape nico-api parses, and `helm upgrade --reuse-values` the NICo release with `nico-api.dsxExchangeEventBusConfig` pointed at the CSC MQTT listener with OAuth2 client credentials; proves it by the auth-callout authorizing the client. Idempotent; `deploy-nico-core` carries the wiring through later NICo upgrades |
 | [`validate-event-bus`](./validate_event_bus) | Runs the full event-bus post-deploy check suite (pod readiness, JetStream stream health, Gateway routes, CSC↔DH leafnode federation, an OAuth2 auth + pub/sub round trip, NICo↔event-bus wiring, mTLS enforcement) and fails the task -- not just logs a warning -- if any check fails; this is the deploy's actual success signal |
 
 ## Real infrastructure quirks found while building these tasks
@@ -37,9 +38,17 @@ own Envoy Gateway per tier (CSC and DH), with DH leafnoding into CSC.
 - **`nico-api` needs an explicit restart after `deploy-event-bus`
   redeploys** to pick up a fresh NATS/auth-callout connection -- its
   existing connection from before the redeploy doesn't self-heal within
-  several minutes. Not automated here since it's outside this port's own
-  scope, but worth knowing if `deploy-event-bus` ever runs again against
-  an already-live `nico-api`.
+  several minutes. Re-running `wire-nico-event-bus` after `deploy-event-bus`
+  (the workflow order) covers it: when its configuration is already in
+  place it still waits for the auth-callout to authorize NICo, and a
+  changed credential rolls nico-api through the `VaultStaticSecret`'s
+  `rolloutRestartTargets`.
+- **NICo's bus wiring used to live outside dante** (the manual
+  `07-wire-nico-event-bus.sh`), so a `deploy-nico-core` redeploy dropped it
+  and NICo stopped publishing while `validate-event-bus` kept failing its
+  NICo check. `wire-nico-event-bus` owns it now and `deploy-nico-core`
+  preserves `nico-api.dsxExchangeEventBusConfig` / `extraEnv` from the live
+  release when the credential Secret exists.
 - `bootstrap-event-bus-vault` writes the shared `vault-dgxc-dsx-auth`
   Kubernetes auth role that `tasks/launch-layer`'s tasks also depend on
   -- run this workflow first.

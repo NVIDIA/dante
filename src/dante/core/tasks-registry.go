@@ -54,6 +54,7 @@ import (
 	generate_event_bus_nkeys "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/generate_event_bus_nkeys"
 	seed_event_bus_ngc_creds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds"
 	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus"
+	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus"
 	analyze_nico_run "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run"
 	build_nico_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images"
 	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source"
@@ -264,7 +265,7 @@ var (
 		"configure-nico": configure_nico.InitTask,
 		// configure_nico_registry_trust.InitTask located at tasks/dsx/configure_nico_registry_trust/lib.go:24:1,
 		"configure-nico-registry-trust": configure_nico_registry_trust.InitTask,
-		// deploy_nico_core.InitTask located at tasks/dsx/deploy_nico_core/lib.go:25:1,
+		// deploy_nico_core.InitTask located at tasks/dsx/deploy_nico_core/lib.go:28:1,
 		"deploy-nico-core": deploy_nico_core.InitTask,
 		// deploy_nico_flow.InitTask located at tasks/dsx/deploy_nico_flow/lib.go:27:1,
 		"deploy-nico-flow": deploy_nico_flow.InitTask,
@@ -364,6 +365,8 @@ var (
 		"seed-event-bus-ngc-creds": seed_event_bus_ngc_creds.InitTask,
 		// validate_event_bus.InitTask located at tasks/dsx-exchange/validate_event_bus/lib.go:25:1,
 		"validate-event-bus": validate_event_bus.InitTask,
+		// wire_nico_event_bus.InitTask located at tasks/dsx-exchange/wire_nico_event_bus/lib.go:29:1,
+		"wire-nico-event-bus": wire_nico_event_bus.InitTask,
 		// dummy.InitTask located at tasks/dummy/lib.go:26:1,
 		"dummy": dummy.InitTask,
 		// get_kube_config.InitTask located at tasks/get_kube_config/lib.go:25:1,

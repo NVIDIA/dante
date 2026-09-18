@@ -53,6 +53,7 @@ import (
 	generate_event_bus_nkeys "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/generate_event_bus_nkeys/types"
 	seed_event_bus_ngc_creds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds/types"
 	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus/types"
+	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus/types"
 	analyze_nico_run "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run/types"
 	build_nico_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images/types"
 	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source/types"
@@ -266,6 +267,7 @@ type TasksConfig struct {
 	GenerateEventBusNkeys            generate_event_bus_nkeys.Config            `yaml:"generate-event-bus-nkeys"`
 	SeedEventBusNgcCreds             seed_event_bus_ngc_creds.Config            `yaml:"seed-event-bus-ngc-creds"`
 	ValidateEventBus                 validate_event_bus.Config                  `yaml:"validate-event-bus"`
+	WireNicoEventBus                 wire_nico_event_bus.Config                 `yaml:"wire-nico-event-bus"`
 	Dummy                            dummy.Config                               `yaml:"dummy"`
 	GetKubeConfig                    get_kube_config.Config                     `yaml:"get-kube-config"`
 	GetKubeLogs                      get_kube_logs.Config                       `yaml:"get-kube-logs"`
@@ -432,6 +434,7 @@ type WorkflowResults struct {
 	GenerateEventBusNkeys            *generate_event_bus_nkeys.Result            `yaml:"generate-event-bus-nkeys"`
 	SeedEventBusNgcCreds             *seed_event_bus_ngc_creds.Result            `yaml:"seed-event-bus-ngc-creds"`
 	ValidateEventBus                 *validate_event_bus.Result                  `yaml:"validate-event-bus"`
+	WireNicoEventBus                 *wire_nico_event_bus.Result                 `yaml:"wire-nico-event-bus"`
 	Dummy                            *dummy.Result                               `yaml:"dummy"`
 	GetKubeConfig                    *get_kube_config.Result                     `yaml:"get-kube-config"`
 	GetKubeLogs                      *get_kube_logs.Result                       `yaml:"get-kube-logs"`
