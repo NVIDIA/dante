@@ -512,7 +512,6 @@ Examples (replace identifiers with records from your deployment):
 | --- | --- |
 | `sites` | `site` |
 | `machines` | `machine` |
-| `racks` | `rack` |
 | `tenants` | `tenant` (Tenant Account ID), `allocation`, `instanceType` |
 | `instances` | `instance` |
 | `network` | `vpc`, `subnet`, `vpcPrefix`, `infinibandPartition`, `nvLinkLogicalPartition` |
@@ -527,3 +526,8 @@ malformed links, and missing resources display an explicit message. A missing
 resource link is retained, and background refresh can open the detail when the
 resource becomes available. Existing `#page`, `#machines/<id>`, and collection
 links such as `#instances/<id>` remain supported in the current perspective.
+The former Racks & DPUs page is part of Hardware. Existing `#racks`,
+`#racks/<id>`, and `#racks/rack/<id>` links, including perspective-prefixed
+`#provider/racks` and `#provider/racks/rack/<id>` forms, open the Hardware racks
+tab or rack detail while preserving the requested perspective and site.
+Shared rack links use `#<perspective>/hardware/racks/<id>?site=<site-id>`.

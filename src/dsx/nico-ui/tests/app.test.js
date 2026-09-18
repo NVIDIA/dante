@@ -438,7 +438,7 @@ test("overview render does not replace unavailable NICo collections with zero", 
 
   assert.equal(navigationBadge(rendered.sidebar, "Kubernetes"), "0");
   assert.equal(navigationBadge(rendered.sidebar, "Infrastructure"), "—");
-  assert.equal(navigationBadge(rendered.sidebar, "Racks & DPUs"), "—");
+  assert.doesNotMatch(rendered.sidebar, /Racks & DPUs|data-view="racks"/);
   assert.equal(navigationBadge(rendered.sidebar, "Operations"), "—");
   assert.match(rendered.main, /Tenant count unavailable/);
   assert.match(rendered.main, /Activity sources partial or unavailable/);
@@ -854,27 +854,18 @@ test("instance inventory displays Provisioning and returned extension states", (
   assert.match(rendered, /data-resource-id="instance-b"[^]*?<span class="badge ">Decommissioning<\/span>/);
 });
 
-test("rack lifecycle metrics stay unavailable when the rack API omits status", () => {
-  const rendered = renderApplication(baseData({
-    racks: [{
-      id: "rack-a",
-      siteId: "site-a",
-      name: "Rack A",
-      status: "Unknown",
-      nodeCount: 18,
-      componentCount: 24,
-      utilization: 70,
-      attention: 0,
-      unknownHealth: 0
-    }]
-  }), "#racks").main;
-
-  const readyMetricStart = rendered.indexOf('<div class="metric-top"><span>Ready racks</span>');
-  const readyMetric = rendered.slice(readyMetricStart, rendered.indexOf("</article>", readyMetricStart));
-  assert.notEqual(readyMetricStart, -1);
-  assert.match(readyMetric, /metric-value">—<\/div>/);
-  assert.match(rendered, /Rack lifecycle status not returned by the rack API/);
-  assert.doesNotMatch(readyMetric, /metric-value">0<\/div>/);
+test("legacy rack detail links retain the inventory site when the URL omits scope", () => {
+  const data = baseData();
+  data.sites.push({ ...data.sites[0], id: "site-b", name: "Site B" });
+  data.racks = [{ id: "rack/b", siteId: "site-b", name: "Rack B" }];
+  const mounted = mountApplication(data, "#racks/rack%2Fb", { dataMode: "live", roles: ["PROVIDER_ADMIN"] });
+  try {
+    assert.equal(global.window.location.hash, "#provider/hardware/racks/rack%2Fb?site=site-b");
+    assert.match(mounted.sidebar.innerHTML, /<option value="site-b" selected>/);
+    assert.match(mounted.main.innerHTML, /id="hardware-content"/);
+  } finally {
+    mounted.restore();
+  }
 });
 
 test("configuration explicitly reports that credential inventory is unsupported", () => {

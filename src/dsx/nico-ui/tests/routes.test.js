@@ -67,12 +67,36 @@ test("legacy pages, machine links, collection links, and explicit kinds retain u
   assert.equal(parseHash("#hardware/tasks/task-a?site=site-a").hardwareResource, "tasks");
 });
 
+test("retired racks pages and resource links resolve to canonical Hardware routes", () => {
+  const id = "rack /?#&=+%部署";
+  const siteId = "site /?#&=+%部署";
+  for (const perspective of ["", ...perspectives]) {
+    const prefix = perspective ? `${perspective}/` : "";
+    const targets = [[`#${prefix}racks`, ""], [`#${prefix}racks/rack/${encodeURIComponent(id)}`, id]];
+    if (!perspective) targets.push([`#racks/${encodeURIComponent(id)}`, id]);
+    for (const [hash, resourceId] of targets) {
+      const route = parseHash(`${hash}?site=${encodeURIComponent(siteId)}`);
+      assert.deepEqual(route, {
+        perspective, view: "hardware", kind: "", id: resourceId, siteId, hardwareResource: "racks", valid: true, legacy: true
+      });
+      const canonical = formatHash({ ...route, perspective: perspective || "tenant" });
+      assert.equal(canonical, `#${perspective || "tenant"}/hardware/racks${resourceId ? `/${encodeURIComponent(resourceId)}` : ""}?site=${encodeURIComponent(siteId)}`);
+      assert.deepEqual(parseHash(canonical), { ...route, perspective: perspective || "tenant", legacy: false });
+    }
+  }
+  assert.equal(parseHash("#racks").siteId, "");
+  assert.equal(parseHash("#racks/rack").id, "rack");
+});
+
 test("invalid fragments cannot produce a resource target or unintended perspective", () => {
   const invalid = [
     "#?site=site-a", "#unknown", "#admin/instances/instance/a", "#provider", "#provider/unknown",
     "#provider/instances/instance", "#provider/instances/instance/", "#provider/instances/instance/a/extra",
     "#provider/instances/vpc/a", "#provider/network/toString/a", "#provider/network/__proto__/a",
     "#provider/hardware/noSuchCollection/a", "#provider/hardware/domains/a", "#provider/hardware/tasks/",
+    "#racks/", "#racks/rack/", "#racks/machine/a", "#racks/rack/a/extra",
+    "#provider/racks/a", "#tenant/racks/rack", "#read-only/racks/machine/a", "#provider/racks/rack/a/extra",
+    "#racks/%00", "#racks/rack/%", "#tenant/racks?site=a&site=b",
     "#machines/", "#machines/a/extra", "#instances/%", "#machines/%GG", "#machines/%E0%A4%A",
     "#provider/sites?site=%", "#provider/sites?site=a&site=b", "#provider/sites?site=", "#provider/sites?site",
     "#provider/sites?site=%00", "#machines/%0A", "#provider//machines/machine/a", "#provider/machines/machine/a?unknown=%GG"
@@ -95,6 +119,8 @@ test("formatter rejects invalid field combinations and malformed Unicode safely"
     { perspective: "provider", hardwareResource: "tasks", kind: "task", id: "a" },
     { perspective: "provider", hardwareResource: "tasks", view: "machines" },
     { perspective: "provider", hardwareResource: "domains" }, { perspective: "provider", siteId: 42 },
+    { perspective: "provider", view: "racks" }, { perspective: "provider", kind: "rack", id: "a" },
+    { perspective: "provider", view: "racks", hardwareResource: "racks" },
     { perspective: "provider", kind: "machine", id: "\ud800" }, { perspective: "provider", siteId: "\u0000" }
   ];
   for (const route of invalid) assert.equal(formatHash(route), "", JSON.stringify(route));
@@ -104,6 +130,8 @@ test("formatter rejects invalid field combinations and malformed Unicode safely"
 test("route metadata is immutable and describes every detail drawer collection", () => {
   assert.ok(Object.isFrozen(resourceDefinitions));
   assert.ok(Object.isFrozen(hardwareResources));
+  assert.ok(!views.includes("racks"));
+  assert.equal(resourceDefinitions.rack, undefined);
   assert.equal(resourceDefinitions.task.collection, "taskRuns");
   assert.equal(resourceDefinitions.component.collection, "kubernetesComponents");
   assert.equal(resourceDefinitions.tenant.collection, "tenantAccounts");

@@ -9,11 +9,10 @@
   "use strict";
 
   const perspectives = Object.freeze(["provider", "tenant", "read-only"]);
-  const views = Object.freeze(["overview", "onboarding", "hardware", "platform", "sites", "machines", "racks", "tenants", "instances", "network", "operations", "configuration"]);
+  const views = Object.freeze(["overview", "onboarding", "hardware", "platform", "sites", "machines", "tenants", "instances", "network", "operations", "configuration"]);
   const resourceDefinitions = Object.freeze(Object.fromEntries(Object.entries({
     site: { view: "sites", collection: "sites" },
     machine: { view: "machines", collection: "machines" },
-    rack: { view: "racks", collection: "racks" },
     tenant: { view: "tenants", collection: "tenantAccounts" },
     allocation: { view: "tenants", collection: "allocations" },
     instanceType: { view: "tenants", collection: "instanceTypes" },
@@ -81,7 +80,14 @@
       let kind = "";
       let resourceId = "";
       let hardwareResource = "";
-      if (legacy && segments.length === 2 && Object.prototype.hasOwnProperty.call(legacyCollections, viewOrCollection)) {
+      if (viewOrCollection === "racks") {
+        if (segments.length !== 1 && !(legacy && segments.length === 2)
+          && !(segments.length === 3 && target === "rack")) return route;
+        view = "hardware";
+        hardwareResource = "racks";
+        resourceId = segments.length === 2 ? target : id || "";
+        legacy = true;
+      } else if (legacy && segments.length === 2 && Object.prototype.hasOwnProperty.call(legacyCollections, viewOrCollection)) {
         kind = legacyCollections[viewOrCollection];
         view = resourceDefinitions[kind].view;
         resourceId = target;

@@ -677,7 +677,6 @@
     platform: [["quickStartPods", "Platform checks"]],
     sites: [["siteApi", "Site API"]],
     machines: [["machineApi", "Machine API"], ["ingestingHosts", "Host ingestion"]],
-    racks: [["rackApi", "Rack API"], ["rackAdministration", "Rack operations"]],
     tenants: [["tenantManagement", "Tenant lifecycle"]],
     instances: [["instanceApi", "Instance API"]],
     network: [["exampleWorkflows", "Network workflows"]],
@@ -688,7 +687,6 @@
     component: [["quickStartPods", "Platform checks"]],
     site: [["siteApi", "Site API"]],
     machine: [["machineApi", "Machine API"]],
-    rack: [["rackApi", "Rack API"]],
     tenant: [["tenantAccountApi", "Tenant Account API"]],
     allocation: [["allocationApi", "Allocation API"]],
     instanceType: [["instanceTypeApi", "Instance Type API"]],
@@ -906,7 +904,6 @@
     const sites = visibleItems("sites");
     const showAggregateScope = aggregateScopeAvailable || sites.length === 0 || state.activeSiteId === allSitesScope;
     const siteMachines = scoped("machines");
-    const siteRacks = scoped("racks");
     const siteInstances = scoped("instances");
     const siteRuns = scoped("taskRuns");
     const warningSiteId = state.activeSiteId === allSitesScope ? "" : state.activeSiteId;
@@ -927,7 +924,6 @@
       ]],
       ["Manage", [
         ["machines", "i-server", "Infrastructure", displayCount("machines", siteMachines.length)],
-        ["racks", "i-rack", "Racks & DPUs", displayCount("racks", siteRacks.length)],
         ["hardware", "i-server", "Hardware", ""],
         ["tenants", "i-users", "Tenants", displayCount("tenantAccounts", visibleItems("tenantAccounts").length, "")],
         ["network", "i-network", "Network", displayCount("vpcs", scoped("vpcs").length)]
@@ -1177,7 +1173,7 @@
 
     const racks = racksForSite.length
       ? racksForSite.map((rack) => {
-          return `<button class="rack" data-view="racks" aria-label="Open ${escapeHTML(rack.name)}">
+          return `<button class="rack" data-view="hardware" data-hardware-tab="racks" aria-label="Open ${escapeHTML(rack.name)}">
             <div class="rack-label"><span>${escapeHTML(rack.name)}</span><span>${plural(rack.nodeCount, "machine")}</span></div>
             <div class="progress-track" aria-label="${rack.utilization}% of joined machines allocated"><div class="progress-fill" style="width:${Math.max(0, Math.min(100, rack.utilization || 0))}%"></div></div>
             <div class="rack-caption">${rack.utilization}% allocated · ${plural(rack.attention, "health finding")} · ${rack.unknownHealth || 0} unknown</div>
@@ -1336,38 +1332,7 @@
         ${metric("In lifecycle", displayCount("machines", siteMachines.filter((machine) => hasStatus(machine.status, ["pending", "provisioning", "configuring", "rebooting"])).length), "Provisioning or transition", "warning", "i-refresh")}
         ${metric("Needs attention", displayCount("machines", siteMachines.filter((machine) => machine.health.status !== "Healthy" || hasStatus(machine.status, ["error", "failed", "degraded", "notready", "not ready", "unavailable"])).length), `${displayCount("machines", degradedHealth.length)} degraded · ${displayCount("machines", unknownHealth.length)} health unknown`, "danger", "i-alert")}
       </div>
-      ${panel("Machine inventory", `${matchingMachines.length} matching · ${machineCollection.label} ${sourceLabel} site records returned`, `${toolbar}${table(visibleColumns.map((column) => column.label), rows, "Machine inventory", machineCollection.state === "unavailable" ? "Machine inventory is unavailable for this site." : `No ${sourceLabel} machine records match the current scope and filters.`)}${footer}`, `<button class="text-link" data-view="racks">Open rack view</button>`)}`;
-  }
-
-  function renderRacks() {
-    const racks = scoped("racks");
-    const machines = scoped("machines");
-    const rackCollection = displayState("racks", racks.length);
-    const racksWithLifecycleStatus = racks.filter((rack) => rack.status && rack.status !== "Unknown");
-    const rackLifecycleStatusComplete = racksWithLifecycleStatus.length === racks.length;
-    const rackLifecycleValue = (status) => rackLifecycleStatusComplete
-      ? displayCount("racks", racks.filter((rack) => rack.status === status).length)
-      : "—";
-    const rackLifecycleDetail = rackLifecycleStatusComplete
-      ? "Rack lifecycle state returned by the rack API"
-      : racksWithLifecycleStatus.length
-        ? `${racksWithLifecycleStatus.length} of ${racks.length} rack lifecycle states returned`
-        : "Rack lifecycle status not returned by the rack API";
-    const rows = racks.map((rack) => ({
-      attrs: detailAttributes("rack", rack.id),
-      cells: [resourceTitle(rack.name, rack.id), statusBadge(rack.status), `${rack.nodeCount}`, `${rack.componentCount ?? "Not returned"}`, `${rack.utilization}%`, `${rack.attention}`, `${rack.unknownHealth || 0}`]
-    }));
-    const dpuCount = machines.reduce((sum, machine) => sum + machine.associatedDpuMachineIds.length, 0);
-    return `${pageHeader("Racks & DPUs", "Operate rack-scale hardware, monitor DPU readiness, and stage validation, power, and firmware workflows.", "Start rack operation")}
-      <div class="metric-grid">
-        ${metric("Managed racks", rackCollection.label, `Selected site: ${escapeHTML(activeSite().name)}`, "", "i-rack")}
-        ${metric("Associated DPUs", displayCount("machines", dpuCount), `From ${sourceLabel} machine relationships`, "success", "i-network")}
-        ${metric("Ready racks", rackLifecycleValue("Ready"), rackLifecycleDetail, "success", "i-check")}
-        ${metric("Validating", rackLifecycleValue("Validating"), rackLifecycleDetail, "warning", "i-refresh")}
-        ${metric("Attention", displayCount("racks", racks.reduce((sum, rack) => sum + rack.attention, 0)), `${displayCount("racks", racks.reduce((sum, rack) => sum + (rack.unknownHealth || 0), 0))} machine health states unknown`, "danger", "i-alert")}
-      </div>
-      ${panel("Rack inventory", rackCollection.state === "partial" ? `${rackCollection.label} records returned · partial collection` : "Health and allocation", table(["Rack", "State", "Machines", "Components", "Allocated", "Health findings", "Health unknown"], rows, "Rack inventory", emptyCollectionMessage("racks", "The API returned no rack records for this site.", "Rack inventory is unavailable for this site.")), `<button class="text-link" data-view="operations">View task runs</button>`)}
-      <div class="action-note"><strong>Hardware operations:</strong> inspect trays and validation findings, then start power, firmware or bring-up actions with explicit targets and task progress. <button class="text-link" data-view="hardware" data-hardware-tab="racks">Manage hardware</button></div>`;
+      ${panel("Machine inventory", `${matchingMachines.length} matching · ${machineCollection.label} ${sourceLabel} site records returned`, `${toolbar}${table(visibleColumns.map((column) => column.label), rows, "Machine inventory", machineCollection.state === "unavailable" ? "Machine inventory is unavailable for this site." : `No ${sourceLabel} machine records match the current scope and filters.`)}${footer}`, `<button class="text-link" data-view="hardware" data-hardware-tab="racks">Open rack view</button>`)}`;
   }
 
   function renderTenants() {
@@ -1680,7 +1645,6 @@
     platform: renderPlatform,
     sites: renderSites,
     machines: renderMachines,
-    racks: renderRacks,
     tenants: renderTenants,
     instances: renderInstances,
     network: renderNetwork,
@@ -1743,6 +1707,7 @@
 
   function applyRoute() {
     const route = routeFromHash();
+    const legacyRackRoute = route.legacy && route.view === "hardware" && route.hardwareResource === "racks";
     state.view = route.view;
     if (route.perspective && (operatorContext().availablePerspectives.includes(route.perspective)
       || route.perspective === "read-only" && operatorContext().activePerspective === "read-only")
@@ -1753,9 +1718,13 @@
     }
     if (route.siteId) state.activeSiteId = route.siteId === "all" ? allSitesScope : route.siteId;
     else {
-      const item = resourceForRoute(route.kind, route.id);
+      const item = legacyRackRoute ? byId("racks", route.id) : resourceForRoute(route.kind, route.id);
       const siteId = route.kind === "site" ? item?.id : item?.siteId;
       if (siteId) state.activeSiteId = siteId;
+      if (legacyRackRoute && siteId) route.siteId = siteId;
+    }
+    if (legacyRackRoute && !routeProblem(route)) {
+      writeRoute({ ...route, perspective: operatorContext().activePerspective }, true);
     }
     appliedHash = window.location.hash;
     return renderCurrentView();
@@ -2550,7 +2519,7 @@
       ] };
     }
 
-    const collections = { rack: "racks", vpc: "vpcs", subnet: "subnets", repair: "repairs", ssh: "sshKeyGroups", credential: "credentials" };
+    const collections = { vpc: "vpcs", subnet: "subnets", repair: "repairs", ssh: "sshKeyGroups", credential: "credentials" };
     const item = byId(collections[kind], id);
     if (!item) return null;
     const title = item.name || item.summary || item.kind || item.id;

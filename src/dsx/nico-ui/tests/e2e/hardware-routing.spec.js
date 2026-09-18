@@ -38,17 +38,41 @@ test('hardware detail, collection tabs, and browser history share the same route
   await expect(page.getByRole('tab', { name: 'Observed racks', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
+test('legacy rack page and detail links open the canonical Hardware routes', async ({ page, nicoApi, hardwareApi }) => {
+  nicoApi.setRole('provider');
+  await page.goto('./#provider/racks?site=site-a');
+  await expect(page.getByRole('table', { name: 'Observed racks', exact: true })).toContainText('Rack A12');
+  await expect(page.getByRole('tab', { name: 'Observed racks', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(/#provider\/hardware\/racks\?site=site-a$/);
+  await expect(page.getByLabel('Inventory site scope')).toHaveValue('site-a');
+  await page.goto('./#provider/racks/rack/A%2F12?site=site-a');
+  await expect(detail(page)).toContainText('Rack A12');
+  await expect(page).toHaveURL(/#provider\/hardware\/racks\/A%2F12\?site=site-a$/);
+  expect(hardwareApi.last('GET', 'rack/A/12').query.siteId).toBe('site-a');
+  await page.reload();
+  await expect(detail(page)).toContainText('Rack A12');
+  await detail(page).locator('[data-hw-action="close-detail"]').click();
+  await expect(page).toHaveURL(/#provider\/hardware\/racks\?site=site-a$/);
+});
+
 test('tenant deep links reach permitted expected equipment without reading provider hardware', async ({ page, nicoApi, hardwareApi }) => {
   nicoApi.setRole('tenant');
   await page.goto('./#tenant/hardware/expectedRacks/er-a?site=site-a');
   await expect(detail(page)).toContainText('Expected A12');
   await expect(detail(page).locator('[data-hw-action="edit"]')).toBeVisible();
   const rackReads = hardwareApi.requests.filter((request) => request.path === 'rack').length;
-  await page.evaluate(() => { location.hash = '#tenant/hardware/racks/A%2F12?site=site-a'; });
-  await expect(page.locator('#hardware-content')).toContainText('Provider Admin');
-  await expect(detail(page)).toHaveCount(0);
-  expect(hardwareApi.requests.filter((request) => request.path === 'rack')).toHaveLength(rackReads);
-  expect(hardwareApi.last('GET', 'rack/A/12')).toBeUndefined();
+  for (const hash of [
+    '#tenant/hardware/racks/A%2F12?site=site-a',
+    '#tenant/racks?site=site-a',
+    '#tenant/racks/rack/A%2F12?site=site-a'
+  ]) {
+    await page.evaluate((target) => { location.hash = target; }, hash);
+    await expect(page.locator('#hardware-content')).toContainText('Provider Admin');
+    await expect(page).toHaveURL(new RegExp(`#tenant/hardware/racks${hash.includes('A%2F12') ? '/A%2F12' : ''}\\?site=site-a$`));
+    await expect(detail(page)).toHaveCount(0);
+    expect(hardwareApi.requests.filter((request) => request.path === 'rack')).toHaveLength(rackReads);
+    expect(hardwareApi.last('GET', 'rack/A/12')).toBeUndefined();
+  }
 });
 
 test('hardware links keep the requested site and show missing resources without selecting another record', async ({ page, nicoApi, hardwareApi }) => {
