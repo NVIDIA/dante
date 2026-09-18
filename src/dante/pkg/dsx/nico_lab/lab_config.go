@@ -449,6 +449,9 @@ if serial_console_source.exists():
 `
 
 func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) {
+	if err := validateRMSConnection(req.RMSAPIURL, req.RMSEnforceTLS); err != nil {
+		return LabConfigResult{}, err
+	}
 	if req.SchedulableNodes < 1 || req.PostgresReplicas < 1 || req.VaultReplicas < 1 {
 		return LabConfigResult{}, fmt.Errorf("schedulable_nodes, postgres_replicas, and vault_replicas must be positive")
 	}
@@ -483,7 +486,11 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	if _, err := c.run(script); err != nil {
 		return LabConfigResult{}, fmt.Errorf("prepare NICo lab configuration on remote host: %w", err)
 	}
+	if err := c.configureLabRMS(output, req.RMSAPIURL, req.RMSEnforceTLS); err != nil {
+		return LabConfigResult{}, err
+	}
 	return LabConfigResult{
+		RMSAPIURL: req.RMSAPIURL, RMSEnforceTLS: req.RMSEnforceTLS,
 		DPFEnabled: req.DPFEnabled,
 		SourcePath: output, SiteName: siteName,
 		MetalLBInternalRange: strings.TrimSpace(req.MetalLBInternalRange),

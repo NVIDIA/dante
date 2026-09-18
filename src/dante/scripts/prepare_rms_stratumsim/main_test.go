@@ -1,0 +1,648 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+const equipment = `name: private-fixture
+equipment:
+  - label: compute-01
+    type: dgx-h100
+    protocols:
+      - type: Redfish
+        address: 0.0.0.0
+        port: 12001
+        endpoint_mode: direct
+        password: private-dataset-password
+`
+
+func inputs(t *testing.T) (options, map[string]string) {
+	t.Helper()
+	root := t.TempDir()
+	source := filepath.Join(root, "private-dataset.yaml")
+	if err := os.WriteFile(source, []byte(equipment), 0600); err != nil {
+		t.Fatal(err)
+	}
+	template, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "ci", "dsx-nico-workspace", "rms-stratumsim", "addons.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(root, "base.yaml")
+	committed := filepath.Join(filepath.Dir(filepath.Dir(template)), "canonical", "dante-nico-microk8s.yaml")
+	if err := os.WriteFile(base, readFile(t, committed), 0600); err != nil {
+		t.Fatal(err)
+	}
+	chart := filepath.Join(root, "chart.tgz")
+	var buffer bytes.Buffer
+	gz := gzip.NewWriter(&buffer)
+	tarball := tar.NewWriter(gz)
+	body := []byte("apiVersion: v2\nname: nv-rms\nversion: 1.2.3\n")
+	if err := tarball.WriteHeader(&tar.Header{Name: "nv-rms/Chart.yaml", Mode: 0600, Size: int64(len(body))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tarball.Write(body); err != nil {
+		t.Fatal(err)
+	}
+	if err := tarball.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(chart, buffer.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	opts := options{Template: template, BaseConfig: base, Workspace: filepath.Join(root, "workspace"), TargetHost: "lab.example:2222", RemoteUser: "nico-user", ExecMode: "dry-run", IACDirectory: filepath.Join(root, "iac"), Workflow: "deploy-nico-rms-stratumsim"}
+	env := map[string]string{
+		"DSX_STRATUMSIM_IMAGE":        "registry.example/stratumsim:0.2.0-rc10",
+		"DSX_STRATUMSIM_DATASET_FILE": source,
+		"DSX_RMS_CHART_ARCHIVE":       chart,
+		"DSX_RMS_IMAGE_REPOSITORY":    "registry.example/rms-api",
+		"DSX_RMS_IMAGE_TAG":           "1.2.3",
+	}
+	return opts, env
+}
+
+func environment(values map[string]string) func(string) string {
+	return func(key string) string { return values[key] }
+}
+
+func readFile(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func document(t *testing.T, data []byte) *yaml.Node {
+	t.Helper()
+	var node yaml.Node
+	if err := yaml.Unmarshal(data, &node); err != nil {
+		t.Fatal(err)
+	}
+	return node.Content[0]
+}
+
+func scalar(t *testing.T, node *yaml.Node, keys ...string) string {
+	t.Helper()
+	value, err := lookup(node, keys...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value.Kind != yaml.ScalarNode {
+		t.Fatalf("%v is not a scalar", keys)
+	}
+	return value.Value
+}
+
+func workflowNames(t *testing.T, root *yaml.Node, name string) []string {
+	t.Helper()
+	sequence, err := lookup(root, "workflows", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{}
+	for _, step := range sequence.Content {
+		name, err := taskName(step)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+func TestComposePreservesBothNICoLifecycles(t *testing.T) {
+	for _, selfTarget := range []bool{false, true} {
+		t.Run(fmt.Sprint(selfTarget), func(t *testing.T) {
+			opts, env := inputs(t)
+			opts.SelfTarget = selfTarget
+			variant := "canonical"
+			machines := "3"
+			if selfTarget {
+				variant, machines = "no-vm-lifecycle", "0"
+			}
+			base := filepath.Join(filepath.Dir(filepath.Dir(opts.Template)), variant, "dante-nico-microk8s.yaml")
+			if err := os.WriteFile(opts.BaseConfig, readFile(t, base), 0600); err != nil {
+				t.Fatal(err)
+			}
+			env["DSX_KUBECONFIG_PATH"] = "/custom/kube/config"
+			reused, err := prepare(opts, environment(env))
+			if err != nil || reused {
+				t.Fatalf("prepare: reused=%v err=%v", reused, err)
+			}
+			config := readFile(t, filepath.Join(opts.Workspace, configName))
+			root := document(t, config)
+			baseRoot := document(t, readFile(t, base))
+			original := workflowNames(t, baseRoot, "deploy-and-destroy-nico-microk8s")
+			want := []string{}
+			for _, name := range original {
+				want = append(want, name)
+				if name == "deploy-nico-prerequisites" {
+					want = append(want, "prepare-rms-stratumsim-assets", "deploy-stratum-sim", "deploy-nico-rms")
+				}
+				if name == "destroy-nico-core" {
+					want = append(want, "destroy-nico-rms", "destroy-stratum-sim")
+				}
+			}
+			if got := workflowNames(t, root, "deploy-and-destroy-nico-rms-stratumsim"); !reflect.DeepEqual(got, want) {
+				t.Fatalf("combined graph changed: %v", got)
+			}
+			split := 0
+			for want[split] != "destroy-nico-openapi" {
+				split++
+			}
+			deploy := append(append([]string{}, want[:split]...), "analyze-nico-run")
+			if !reflect.DeepEqual(workflowNames(t, root, "deploy-nico-rms-stratumsim"), deploy) {
+				t.Fatal("deploy graph wrong")
+			}
+			if !reflect.DeepEqual(workflowNames(t, root, "destroy-nico-rms-stratumsim"), want[split:]) {
+				t.Fatal("destroy graph wrong")
+			}
+			if _, err := lookup(root, "workflows", "deploy-and-destroy-nico-microk8s"); err == nil {
+				t.Fatal("retained bypass workflow")
+			}
+			oldSteps, _ := lookup(baseRoot, "workflows", "deploy-and-destroy-nico-microk8s")
+			newSteps, _ := lookup(root, "workflows", "deploy-and-destroy-nico-rms-stratumsim")
+			before, _ := yaml.Marshal(oldSteps.Content[4])
+			after, _ := yaml.Marshal(newSteps.Content[4])
+			if !bytes.Equal(before, after) {
+				t.Fatal("inline registry validation configuration changed")
+			}
+			if !strings.Contains(string(config), "# This combined template is intended only for an isolated demo deployment.") || !strings.Contains(string(config), "  deploy-nico-rms-stratumsim:\n    - checkout-nico-source") {
+				t.Fatal("comments or CI-readable indentation lost")
+			}
+			tasks, _ := lookup(root, "tasks")
+			for i := 0; i < len(tasks.Content); i += 2 {
+				name := tasks.Content[i].Value
+				if strings.HasPrefix(name, "destroy-") || strings.HasPrefix(name, "deregister-") || strings.HasPrefix(name, "uninstall-") {
+					if scalar(t, root, "tasks", name, "run_when") != "healthy" {
+						t.Fatalf("unguarded destructive task %s", name)
+					}
+				}
+			}
+			for _, name := range []string{"diagnose-nico", "validate-nico", "analyze-nico-run"} {
+				if scalar(t, root, "tasks", name, "run_when") != "always" {
+					t.Fatalf("lost diagnostic guard %s", name)
+				}
+			}
+			if scalar(t, root, "tasks", "validate-nico", "expected_machine_count") != machines {
+				t.Fatal("machine expectation changed")
+			}
+			for _, name := range []string{"diagnose-nico", "validate-nico"} {
+				node, _ := lookup(root, "tasks", name, "namespaces")
+				raw, _ := yaml.Marshal(node)
+				for _, ns := range []string{"nico-system", "rack-manager", "stratumsim"} {
+					if !strings.Contains(string(raw), ns) {
+						t.Fatalf("missing %s diagnostics", ns)
+					}
+				}
+			}
+			if scalar(t, root, "tasks", "prepare-nico-lab-config", "rms", "api_url") != "http://rms-api-server.rack-manager.svc.cluster.local:8801" || scalar(t, root, "tasks", "prepare-nico-lab-config", "rms", "enforce_tls") != "false" {
+				t.Fatal("NICo RMS endpoint missing")
+			}
+			if scalar(t, root, "tasks", "deploy-nico-prerequisites", "environment", "NICO_SKIP_RMS") != "true" {
+				t.Fatal("NICo native RMS installation not disabled")
+			}
+			if scalar(t, root, "global", "block_on_exit") != "always" || scalar(t, root, "global", "visualizer", "enabled") != "true" || scalar(t, root, "global", "exec_mode") != "dry-run" {
+				t.Fatal("required runtime defaults changed")
+			}
+			if scalar(t, root, "ssh", "user") != "" || scalar(t, root, "ssh", "password") != "" {
+				t.Fatal("SSH aliases changed")
+			}
+			if scalar(t, root, "k8s", "kubeconfig_path") != "/custom/kube/config" || scalar(t, root, "tasks", "deploy-nico-microk8s", "kubeconfig_path") != "/custom/kube/config" {
+				t.Fatal("cluster kubeconfig not updated")
+			}
+			if !selfTarget {
+				for _, name := range []string{"deploy-nico-vms", "destroy-nico-vms"} {
+					if scalar(t, root, "tasks", name, "kubeconfig_path") != "/custom/kube/config" {
+						t.Fatal("VM kubeconfig not updated")
+					}
+				}
+			}
+			if scalar(t, root, "tasks", "destroy-nico-rms", "clients_detached") != "false" {
+				t.Fatal("RMS client guard bypassed")
+			}
+		})
+	}
+}
+
+func TestDatasetCredentialsStayInPrivateStagedFile(t *testing.T) {
+	opts, env := inputs(t)
+	env["DSX_SIM_REGISTRY_CONFIG_JSON"] = `{"auths":{"registry.example":{"username":"test","password":"private-registry-password"}}}`
+	var stdout, stderr bytes.Buffer
+	args := []string{"--template", opts.Template, "--base-config", opts.BaseConfig, "--workspace", opts.Workspace, "--target-host", opts.TargetHost, "--remote-user", opts.RemoteUser, "--exec-mode", opts.ExecMode, "--iac-directory", opts.IACDirectory, "--workflow", opts.Workflow}
+	if err := run(args, environment(env), &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(readFile(t, filepath.Join(opts.Workspace, datasetName))); got != equipment {
+		t.Fatal("dataset changed during staging")
+	}
+	for _, name := range []string{configName, identityName, datasetName, chartName, registryName} {
+		file := filepath.Join(opts.Workspace, name)
+		info, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0600 {
+			t.Errorf("%s mode=%v", name, info.Mode().Perm())
+		}
+		if name != datasetName && bytes.Contains(readFile(t, file), []byte("private-dataset-password")) {
+			t.Fatalf("dataset credentials leaked to %s", name)
+		}
+		if name != registryName && bytes.Contains(readFile(t, file), []byte("private-registry-password")) {
+			t.Fatalf("registry credentials leaked to %s", name)
+		}
+	}
+	if strings.Contains(stdout.String()+stderr.String(), "private-dataset-password") || strings.Contains(stdout.String()+stderr.String(), "private-registry-password") {
+		t.Fatal("dataset credentials leaked to output")
+	}
+	root := document(t, readFile(t, filepath.Join(opts.Workspace, configName)))
+	for _, task := range []string{"prepare-rms-stratumsim-assets", "deploy-nico-rms"} {
+		if scalar(t, root, "tasks", task, "chart_path") != "/home/dante-ci/nico/infra-controller-fork-dante-lab/.dante-rms/rack-manager.tgz" {
+			t.Fatal("remote chart paths disagree")
+		}
+		if scalar(t, root, "tasks", task, "image_pull_secret") != "dante-simulator-registry" {
+			t.Fatal("registry Secret not configured")
+		}
+	}
+	secrets, _ := lookup(root, "tasks", "deploy-stratum-sim", "image_pull_secrets")
+	if len(secrets.Content) != 1 || secrets.Content[0].Value != "dante-simulator-registry" {
+		t.Fatal("simulator registry Secret not configured")
+	}
+}
+
+func TestRuntimeStringsAreYAMLData(t *testing.T) {
+	opts, env := inputs(t)
+	env["DSX_KUBECONFIG_PATH"] = "/values/\"quoted\" $HOME $(touch ignored): a # config"
+	env["DSX_RMS_IMAGE_TAG"] = "01"
+	if _, err := prepare(opts, environment(env)); err != nil {
+		t.Fatal(err)
+	}
+	root := document(t, readFile(t, filepath.Join(opts.Workspace, configName)))
+	for key, variable := range map[string]string{"image_tag": "DSX_RMS_IMAGE_TAG"} {
+		node, err := lookup(root, "tasks", "deploy-nico-rms", key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if node.Tag != "!!str" || node.Value != env[variable] {
+			t.Fatalf("%s was interpreted as YAML: %+v", key, node)
+		}
+	}
+	if scalar(t, root, "k8s", "kubeconfig_path") != env["DSX_KUBECONFIG_PATH"] {
+		t.Fatal("special characters changed in YAML")
+	}
+}
+
+func TestTaskValidationPrecedesConfigPublication(t *testing.T) {
+	for _, tc := range []struct{ name, variable, value string }{
+		{"unpinned simulator", "DSX_STRATUMSIM_IMAGE", "registry.example/stratumsim"},
+		{"moving simulator", "DSX_STRATUMSIM_IMAGE", "registry.example/stratumsim:latest"},
+		{"moving RMS", "DSX_RMS_IMAGE_TAG", "main"},
+		{"malformed RMS", "DSX_RMS_IMAGE_REPOSITORY", "registry.example/rms-api:1.2.3"},
+		{"invalid registry", "DSX_SIM_REGISTRY_CONFIG_JSON", "not-json"},
+		{"unsupported registry", "DSX_SIM_REGISTRY_CONFIG_JSON", `{"credsStore":"desktop"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, env := inputs(t)
+			env[tc.variable] = tc.value
+			if _, err := prepare(opts, environment(env)); err == nil {
+				t.Fatal("invalid task settings accepted")
+			}
+			for _, name := range []string{configName, identityName} {
+				if _, err := os.Stat(filepath.Join(opts.Workspace, name)); !os.IsNotExist(err) {
+					t.Fatalf("published %s before task settings validated", name)
+				}
+			}
+		})
+	}
+	t.Run("reserved simulator listener", func(t *testing.T) {
+		opts, env := inputs(t)
+		if err := os.WriteFile(env["DSX_STRATUMSIM_DATASET_FILE"], []byte(strings.Replace(equipment, "12001", "8088", 1)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := prepare(opts, environment(env)); err == nil || !strings.Contains(err.Error(), "reserved") {
+			t.Fatalf("reserved API port accepted: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(opts.Workspace, configName)); !os.IsNotExist(err) {
+			t.Fatal("published config with reserved API port")
+		}
+	})
+}
+
+func TestDestroyOnlyWorkspaceCannotBeReusedForDeploy(t *testing.T) {
+	opts, env := inputs(t)
+	opts.Workflow = "destroy-nico-rms-stratumsim"
+	if _, err := prepare(opts, environment(nil)); err != nil {
+		t.Fatal(err)
+	}
+	before := readFile(t, filepath.Join(opts.Workspace, configName))
+	for _, workflow := range []string{"deploy-nico-rms-stratumsim", "deploy-and-destroy-nico-rms-stratumsim"} {
+		opts.Workflow = workflow
+		if _, err := prepare(opts, environment(env)); err == nil || !strings.Contains(err.Error(), "destroy only") {
+			t.Fatalf("reused unvalidated deployment inputs: %v", err)
+		}
+	}
+	if !bytes.Equal(before, readFile(t, filepath.Join(opts.Workspace, configName))) {
+		t.Fatal("rewrote destroy config during rejected reuse")
+	}
+}
+
+func TestDeployRequiresInputsButStandaloneDestroyDoesNot(t *testing.T) {
+	for _, name := range []string{"DSX_STRATUMSIM_IMAGE", "DSX_STRATUMSIM_DATASET_FILE", "DSX_RMS_CHART_ARCHIVE", "DSX_RMS_IMAGE_REPOSITORY", "DSX_RMS_IMAGE_TAG"} {
+		t.Run(name, func(t *testing.T) {
+			opts, env := inputs(t)
+			delete(env, name)
+			if _, err := prepare(opts, environment(env)); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("missing required input accepted: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(opts.Workspace, configName)); !os.IsNotExist(err) {
+				t.Fatal("published config before validation completed")
+			}
+		})
+	}
+	opts, _ := inputs(t)
+	opts.Workflow = "destroy-nico-rms-stratumsim"
+	env := map[string]string{"DSX_RMS_CLIENTS_DETACHED": "true", "DSX_STRATUMSIM_DATASET_FILE": "not-a-file"}
+	if _, err := prepare(opts, environment(env)); err != nil {
+		t.Fatal(err)
+	}
+	root := document(t, readFile(t, filepath.Join(opts.Workspace, configName)))
+	if scalar(t, root, "tasks", "destroy-nico-rms", "clients_detached") != "false" {
+		t.Fatal("removed client-detachment override was accepted")
+	}
+	if _, err := os.Stat(filepath.Join(opts.Workspace, datasetName)); !os.IsNotExist(err) {
+		t.Fatal("destroy staged a dataset")
+	}
+}
+
+func TestReusePreservesSourcesAndDoesNotReadDeploymentInputs(t *testing.T) {
+	opts, env := inputs(t)
+	env["DSX_RMS_CLIENTS_DETACHED"] = "true"
+	if _, err := prepare(opts, environment(env)); err != nil {
+		t.Fatal(err)
+	}
+	originalConfig := readFile(t, filepath.Join(opts.Workspace, configName))
+	originalDataset := readFile(t, filepath.Join(opts.Workspace, datasetName))
+	if err := os.Remove(env["DSX_STRATUMSIM_DATASET_FILE"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(env["DSX_RMS_CHART_ARCHIVE"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(opts.BaseConfig); err != nil {
+		t.Fatal(err)
+	}
+	opts.Template = filepath.Join(filepath.Dir(opts.Workspace), "missing-template.yaml")
+	for key := range env {
+		delete(env, key)
+	}
+	env["DSX_RMS_CLIENTS_DETACHED"] = "false"
+	env["DSX_STRATUMSIM_IMAGE"] = "different-image:2"
+	env["DSX_STRATUMSIM_DATASET_FILE"] = "missing"
+	for _, workflow := range []string{"destroy-nico-rms-stratumsim", "deploy-nico-rms-stratumsim"} {
+		opts.Workflow = workflow
+		reused, err := prepare(opts, environment(env))
+		if err != nil || !reused {
+			t.Fatalf("reuse %s: %v %v", workflow, reused, err)
+		}
+		if !bytes.Equal(originalConfig, readFile(t, filepath.Join(opts.Workspace, configName))) {
+			t.Fatal("reuse rewrote prepared config")
+		}
+		if !bytes.Equal(originalDataset, readFile(t, filepath.Join(opts.Workspace, datasetName))) {
+			t.Fatal("reuse replaced private dataset")
+		}
+	}
+}
+
+func TestReuseRefusesChangedTargetIdentity(t *testing.T) {
+	for _, field := range []string{"host", "user", "kubeconfig", "mode", "self-target"} {
+		t.Run(field, func(t *testing.T) {
+			opts, env := inputs(t)
+			if _, err := prepare(opts, environment(env)); err != nil {
+				t.Fatal(err)
+			}
+			before := readFile(t, filepath.Join(opts.Workspace, configName))
+			switch field {
+			case "host":
+				opts.TargetHost = "another-host"
+			case "user":
+				opts.RemoteUser = "another-user"
+			case "kubeconfig":
+				env["DSX_KUBECONFIG_PATH"] = "/another/cluster"
+			case "mode":
+				opts.ExecMode = "standard"
+			case "self-target":
+				opts.SelfTarget = true
+			}
+			if _, err := prepare(opts, environment(env)); err == nil {
+				t.Fatal("reused workspace for a different identity")
+			}
+			if !bytes.Equal(before, readFile(t, filepath.Join(opts.Workspace, configName))) {
+				t.Fatal("mismatch changed old config")
+			}
+		})
+	}
+}
+
+func TestReuseRejectsEditedOrUnownedConfig(t *testing.T) {
+	for _, scenario := range []string{"edited", "unowned"} {
+		t.Run(scenario, func(t *testing.T) {
+			opts, env := inputs(t)
+			if _, err := prepare(opts, environment(env)); err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "edited" {
+				file := filepath.Join(opts.Workspace, configName)
+				if err := os.WriteFile(file, append(readFile(t, file), []byte("\n# changed\n")...), 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Remove(filepath.Join(opts.Workspace, identityName)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := prepare(opts, environment(env)); err == nil {
+				t.Fatal("unverified config reused")
+			}
+		})
+	}
+}
+
+func TestInvalidDatasetOrRackDoesNotPublishWorkspace(t *testing.T) {
+	for _, scenario := range []string{"invalid YAML", "unknown rack", "relative file", "directory", "oversized"} {
+		t.Run(scenario, func(t *testing.T) {
+			opts, env := inputs(t)
+			source := env["DSX_STRATUMSIM_DATASET_FILE"]
+			switch scenario {
+			case "invalid YAML":
+				if err := os.WriteFile(source, []byte("equipment: ["), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "unknown rack":
+				env["DSX_STRATUMSIM_RACKS"] = "rack-not-present"
+			case "relative file":
+				env["DSX_STRATUMSIM_DATASET_FILE"] = "equipment.yaml"
+			case "directory":
+				env["DSX_STRATUMSIM_DATASET_FILE"] = filepath.Dir(source)
+			case "oversized":
+				if err := os.Truncate(source, 33<<20); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := prepare(opts, environment(env)); err == nil {
+				t.Fatal("invalid input accepted")
+			}
+			for _, name := range []string{configName, identityName, datasetName} {
+				if _, err := os.Stat(filepath.Join(opts.Workspace, name)); !os.IsNotExist(err) {
+					t.Fatalf("published %s after invalid input", name)
+				}
+			}
+		})
+	}
+}
+
+func TestDatasetSecretAlternative(t *testing.T) {
+	opts, env := inputs(t)
+	env["DSX_STRATUMSIM_DATASET_YAML"] = equipment
+	if _, err := prepare(opts, environment(env)); err == nil || !strings.Contains(err.Error(), "exactly one") {
+		t.Fatalf("ambiguous dataset sources accepted: %v", err)
+	}
+	delete(env, "DSX_STRATUMSIM_DATASET_FILE")
+	if _, err := prepare(opts, environment(env)); err != nil {
+		t.Fatal(err)
+	}
+	if string(readFile(t, filepath.Join(opts.Workspace, datasetName))) != equipment {
+		t.Fatal("secret dataset changed")
+	}
+	if bytes.Contains(readFile(t, filepath.Join(opts.Workspace, configName)), []byte("private-dataset-password")) {
+		t.Fatal("secret dataset leaked to config")
+	}
+}
+
+func TestInvalidArchivesAndRegistryNeverPublishConfig(t *testing.T) {
+	for _, scenario := range []string{"invalid chart", "large chart", "large registry", "large dataset secret"} {
+		t.Run(scenario, func(t *testing.T) {
+			opts, env := inputs(t)
+			switch scenario {
+			case "invalid chart":
+				if err := os.WriteFile(env["DSX_RMS_CHART_ARCHIVE"], []byte("not a chart"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "large chart":
+				if err := os.Truncate(env["DSX_RMS_CHART_ARCHIVE"], 33<<20); err != nil {
+					t.Fatal(err)
+				}
+			case "large registry":
+				env["DSX_SIM_REGISTRY_CONFIG_JSON"] = strings.Repeat(" ", (1<<20)+1)
+			case "large dataset secret":
+				delete(env, "DSX_STRATUMSIM_DATASET_FILE")
+				env["DSX_STRATUMSIM_DATASET_YAML"] = strings.Repeat(" ", (32<<20)+1)
+			}
+			if _, err := prepare(opts, environment(env)); err == nil {
+				t.Fatal("invalid artifact accepted")
+			}
+			for _, name := range []string{configName, identityName} {
+				if _, err := os.Stat(filepath.Join(opts.Workspace, name)); !os.IsNotExist(err) {
+					t.Fatalf("published %s before artifact validation", name)
+				}
+			}
+		})
+	}
+}
+
+func TestBaseGraphMustHaveReviewedInsertionPoints(t *testing.T) {
+	for _, scenario := range []string{"missing prerequisites", "missing destroy boundary", "nonterminal analysis", "self-target mismatch"} {
+		t.Run(scenario, func(t *testing.T) {
+			opts, env := inputs(t)
+			base := string(readFile(t, opts.BaseConfig))
+			switch scenario {
+			case "missing prerequisites":
+				base = strings.Replace(base, "    - deploy-nico-prerequisites\n", "", 1)
+			case "missing destroy boundary":
+				base = strings.Replace(base, "    - destroy-nico-openapi\n", "", 1)
+			case "nonterminal analysis":
+				base = strings.Replace(base, "    - deploy-nico-core\n", "    - analyze-nico-run\n    - deploy-nico-core\n", 1)
+			case "self-target mismatch":
+				opts.SelfTarget = true
+			}
+			if err := os.WriteFile(opts.BaseConfig, []byte(base), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := prepare(opts, environment(env)); err == nil {
+				t.Fatal("unreviewed base graph accepted")
+			}
+			if _, err := os.Stat(filepath.Join(opts.Workspace, configName)); !os.IsNotExist(err) {
+				t.Fatal("published unreviewed graph")
+			}
+		})
+	}
+}
+
+func TestStagingRefusesSymlinkEscape(t *testing.T) {
+	opts, env := inputs(t)
+	outside := filepath.Join(filepath.Dir(opts.Workspace), "outside")
+	if err := os.WriteFile(outside, []byte("untouched"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(opts.Workspace, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(opts.Workspace, datasetName)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prepare(opts, environment(env)); err == nil {
+		t.Fatal("staging accepted a symlink destination")
+	}
+	if got := string(readFile(t, outside)); got != "untouched" {
+		t.Fatal("staging wrote outside workspace")
+	}
+	if _, err := os.Stat(filepath.Join(opts.Workspace, configName)); !os.IsNotExist(err) {
+		t.Fatal("published config after staging failure")
+	}
+}
+
+func TestArgumentsAndEnvironmentErrorsStayActionable(t *testing.T) {
+	opts, env := inputs(t)
+	for _, entry := range []struct{ variable, value string }{
+		{"DSX_KUBECONFIG_PATH", "relative"}, {"DSX_RMS_CHART_ARCHIVE", "relative"}, {"DSX_SIM_REGISTRY_CONFIG_JSON", "{"},
+	} {
+		t.Run(entry.variable, func(t *testing.T) {
+			copyEnv := map[string]string{}
+			for key, value := range env {
+				copyEnv[key] = value
+			}
+			copyEnv[entry.variable] = entry.value
+			if _, err := prepare(opts, environment(copyEnv)); err == nil || !strings.Contains(err.Error(), entry.variable) {
+				t.Fatalf("unhelpful validation error: %v", err)
+			}
+		})
+	}
+	for i, change := range []func(*options){
+		func(o *options) { o.RemoteUser = "../another" },
+		func(o *options) { o.IACDirectory = "relative" },
+		func(o *options) { o.ExecMode = "typo" },
+		func(o *options) { o.Workflow = "destroy-nico-microk8s" },
+	} {
+		t.Run(fmt.Sprintf("option%d", i), func(t *testing.T) {
+			copy := opts
+			change(&copy)
+			if _, err := prepare(copy, environment(env)); err == nil {
+				t.Fatal("invalid option accepted")
+			}
+		})
+	}
+}

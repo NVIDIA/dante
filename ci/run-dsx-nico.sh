@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Deploy and destroy a real NICo MicroK8s lab on a DGX Spark.
+# Deploy and destroy a NICo MicroK8s lab, optionally including RMS and StratumSIM.
 #
 # This is the only entrypoint in ci/ that is expected to mutate real hardware.
 # ci/validate-workspaces.sh dry-runs the fixtures under ci/workspaces, and
@@ -92,6 +92,12 @@
 # REGISTRY_PULL_SECRET.
 #
 # Set DANTE_BIN to reuse a prebuilt binary and skip the build step.
+#
+# The *-rms-stratumsim workflows use the committed profile under
+# ci/dsx-nico-workspace/rms-stratumsim, composed with the canonical NICo graph
+# in Go. They create and remove the entire lab, including MicroK8s, NICo, RMS,
+# and StratumSIM. --self-target uses the runner with the VM lifecycle omitted.
+# Runtime inputs are documented in that profile's README.
 
 set -euo pipefail
 
@@ -101,7 +107,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/dante-workspaces.sh"
 GENERATOR="src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspace.py"
 
 usage() {
-    sed -n '5,93p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '/^# Deploy and destroy/,/^set -euo pipefail/{ /^set -euo pipefail/d; p; }' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 # Map a workflow name to the canonical config file that declares it.
@@ -116,8 +122,31 @@ config_for_workflow() {
         deploy-nico-microk8s) printf 'dante-deploy-nico-microk8s.yaml\n' ;;
         destroy-nico-microk8s) printf 'dante-destroy-nico-microk8s.yaml\n' ;;
         deploy-and-destroy-nico-microk8s) printf 'dante-nico-microk8s.yaml\n' ;;
+        deploy-nico-rms-stratumsim | destroy-nico-rms-stratumsim | deploy-and-destroy-nico-rms-stratumsim)
+            printf 'dante-nico-rms-stratumsim.yaml\n' ;;
         *) return 1 ;;
     esac
+}
+
+is_rms_stratumsim_workflow() {
+    case "${1}" in
+        deploy-nico-rms-stratumsim | destroy-nico-rms-stratumsim | deploy-and-destroy-nico-rms-stratumsim) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+prepare_rms_stratumsim_workspace() {
+    local workspace="${1}" target="${2}" remote_user="${3}" mode="${4}" workflow="${5}" self_target="${6}"
+    (
+        cd "${ROOT}/src/dante"
+        go run ./scripts/prepare_rms_stratumsim \
+            --template "${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/rms-stratumsim/addons.yaml" \
+            --base-config "${workspace}/.nico-base/dante-nico-microk8s.yaml" \
+            --self-target="${self_target}" \
+            --workspace "${workspace}" --target-host "${target}" \
+            --remote-user "${remote_user}" --exec-mode "${mode}" \
+            --iac-directory "${ROOT}/iac" --workflow "${workflow}"
+    )
 }
 
 # Generate the workspace, or reuse it if a previous step in this job made it.
@@ -181,14 +210,18 @@ assert_graph_matches_snapshot() {
     local snapshot="${2}"
     local config
     local name
+    local update_command="ci/check-dsx-nico-snapshot.sh --update"
+    if [[ "${snapshot}" == "${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/rms-stratumsim/"* ]]; then
+        update_command="ci/check-rms-stratumsim-workspace.sh --update-snapshots"
+    fi
 
     [[ -d "${snapshot}" ]] ||
-        fail "missing workspace snapshot ${snapshot}; run ci/check-dsx-nico-snapshot.sh --update"
+        fail "missing workspace snapshot ${snapshot}; run ${update_command}"
 
     for config in "${workspace}"/dante*.yaml; do
         name="$(basename "${config}")"
         [[ -f "${snapshot}/${name}" ]] ||
-            fail "the snapshot ${snapshot} has no ${name}; run ci/check-dsx-nico-snapshot.sh --update"
+            fail "the snapshot ${snapshot} has no ${name}; run ${update_command}"
 
         if ! diff -u \
             --label "${name} (reviewed snapshot)" \
@@ -198,7 +231,7 @@ assert_graph_matches_snapshot() {
         then
             printf 'error: the generated task graph for %s does not match its reviewed snapshot\n' "${name}" >&2
             printf 'This run would execute a graph nobody reviewed, so it stops here.\n' >&2
-            printf 'If the change is intended, run ci/check-dsx-nico-snapshot.sh --update and commit the result.\n' >&2
+            printf 'If the change is intended, run %s and review the result.\n' "${update_command}" >&2
             exit 1
         fi
     done
@@ -311,7 +344,7 @@ main() {
     fi
 
     config_for_workflow "${workflow}" >/dev/null ||
-        fail "unsupported workflow: ${workflow}; expected one of deploy-nico-microk8s, destroy-nico-microk8s, deploy-and-destroy-nico-microk8s"
+        fail "unsupported workflow: ${workflow}; use a NICo MicroK8s or RMS/StratumSIM deploy/destroy workflow"
 
     # In teardown mode the requested workflow names what is being undone. Both
     # deploy shapes are undone by the same destroy workflow: the combined one
@@ -321,6 +354,9 @@ main() {
         case "${workflow}" in
             deploy-nico-microk8s | deploy-and-destroy-nico-microk8s)
                 workflow="destroy-nico-microk8s"
+                ;;
+            deploy-nico-rms-stratumsim | deploy-and-destroy-nico-rms-stratumsim)
+                workflow="destroy-nico-rms-stratumsim"
                 ;;
             *)
                 log "Nothing to tear down after ${workflow}"
@@ -336,17 +372,40 @@ main() {
     if [[ -z "${workspace_dir}" ]]; then
         workspace_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/dante-${workspace_name}"
     fi
+    # A failed preflight may not have prepared anything. Automatic failure
+    # cleanup must not construct a new identity and remove an existing lab.
+    if is_rms_stratumsim_workflow "${workflow}" && [[ "${teardown}" == true ]] &&
+        [[ ! -f "${workspace_dir}/${config}" || ! -f "${workspace_dir}/.rms-stratumsim-started" ]]; then
+        log "RMS/StratumSIM execution never started; nothing to tear down"
+        return 0
+    fi
     mkdir -p "${workspace_dir}"
     workspace_dir="$(cd "${workspace_dir}" && pwd)"
 
-    ensure_workspace "${workspace_dir}" "${workspace_name}" "${target_host}" \
-        "${remote_user}" "${repository}" "${revision}" "${git_sha}" \
-        "${self_target}" "${disk_floor}" "${machines}" "${force_inject}"
+    if is_rms_stratumsim_workflow "${workflow}"; then
+        # Generate the NICo base only for first preparation. Cleanup reuses the
+        # published full configuration even if its source inputs disappeared.
+        if [[ ! -f "${workspace_dir}/${config}" ]]; then
+            ensure_workspace "${workspace_dir}/.nico-base" "${workspace_name}" "${target_host}" \
+                "${remote_user}" "${repository}" "${revision}" "${git_sha}" \
+                "${self_target}" "${disk_floor}" "${machines}" "${force_inject}"
+        fi
+        prepare_rms_stratumsim_workspace "${workspace_dir}" "${target_host}" "${remote_user}" "${exec_mode}" "${workflow}" "${self_target}"
+    else
+        ensure_workspace "${workspace_dir}" "${workspace_name}" "${target_host}" \
+            "${remote_user}" "${repository}" "${revision}" "${git_sha}" \
+            "${self_target}" "${disk_floor}" "${machines}" "${force_inject}"
+    fi
 
     # Checked before the binary is built so a graph mismatch fails in seconds
     # rather than after a Go build.
     local snapshot="${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/canonical"
-    if [[ "${self_target}" == true ]]; then
+    if is_rms_stratumsim_workflow "${workflow}"; then
+        snapshot="${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/rms-stratumsim/canonical"
+        if [[ "${self_target}" == true ]]; then
+            snapshot="${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/rms-stratumsim/no-vm-lifecycle"
+        fi
+    elif [[ "${self_target}" == true ]]; then
         snapshot="${ROOT}/${DSX_NICO_SNAPSHOT_SUBDIR}/no-vm-lifecycle"
     fi
     assert_graph_matches_snapshot "${workspace_dir}" "${snapshot}"
@@ -363,7 +422,11 @@ main() {
     log "Config:      ${config}"
     log "Workflow:    ${workflow}"
     log "Target host: ${target_host}"
-    log "VM groups:   ${machines} (${force_inject} direct, $((machines - force_inject)) full lifecycle)"
+    if is_rms_stratumsim_workflow "${workflow}"; then
+        log "Scope:       Full NICo, MicroK8s, RMS and StratumSIM lifecycle"
+    else
+        log "VM groups:   ${machines} (${force_inject} direct, $((machines - force_inject)) full lifecycle)"
+    fi
     log "Exec mode:   ${exec_mode}"
     if [[ "${self_target}" == true ]]; then
         log "Self-target: this machine, without the VM lifecycle. Does not prove a Spark works."
@@ -372,6 +435,11 @@ main() {
         log "This run mutates ${target_host} for real."
     fi
 
+    # Preparation or a failed binary build cannot have changed the cluster.
+    # Only permit automatic cleanup once a deploy can actually start executing.
+    if is_rms_stratumsim_workflow "${workflow}" && [[ "${workflow}" != "destroy-nico-rms-stratumsim" ]]; then
+        touch "${workspace_dir}/.rms-stratumsim-started"
+    fi
     run_dante "${binary}" "${workspace_dir}" "${config}" "${workflow}" "${exec_mode}"
 
     log "Workflow ${workflow} completed"

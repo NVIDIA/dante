@@ -8,10 +8,16 @@ SPDX-License-Identifier: Apache-2.0
 This directory holds the task graph that a real NICo deploy executes, committed
 so it can be read and reviewed in a diff.
 
-Nothing here is executed directly. It is a snapshot.
+`canonical/` and `no-vm-lifecycle/` are generated snapshots.
 [`Dante DSX NICo`](../../.github/workflows/dante-dsx-nico.yml) still generates its
 workspace at dispatch time via [`ci/run-dsx-nico.sh`](../run-dsx-nico.sh), and
 these files are what that generator is required to produce.
+
+[`rms-stratumsim/`](rms-stratumsim/README.md) adds full **NICo + RMS + StratumSIM**
+lifecycles, including cluster creation and removal. Its Go preparer composes
+these NICo graphs with the simulator/RMS tasks, stages private inputs and
+configures NICo's RMS endpoint. Complete snapshots cover both dedicated-host and
+self-target variants. Select one of its three workflows in the same Actions UI.
 
 ## Why it exists
 
@@ -47,12 +53,13 @@ unreviewed.
 
 The first check is the strict one and is what makes the second trustworthy.
 
-## The two variants
+## Profiles
 
 | Directory | Graph | Used by |
 | --- | --- | --- |
 | `canonical/` | The full lifecycle, 12-VM fleet included | A real Spark deploy |
 | `no-vm-lifecycle/` | The four VM lifecycle tasks removed | `--self-target` runs |
+| [`rms-stratumsim/`](rms-stratumsim/README.md) | Full NICo, RMS and StratumSIM lifecycle | A dedicated host or fresh self-target runner |
 
 `no-vm-lifecycle/` is committed for the same reason as `canonical/`, and more
 urgently. Removing tasks is the change most likely to strand a task that quietly
@@ -64,7 +71,8 @@ a self-target run gives up.
 
 ## Updating the snapshot
 
-When a change to the generator or the templates is intended:
+For the two generated NICo variants, when a change to the generator or the
+templates is intended:
 
 ```bash
 ci/check-dsx-nico-snapshot.sh --update
@@ -74,6 +82,13 @@ git diff ci/dsx-nico-workspace   # this diff is the point; read it
 Then commit the result alongside the change that caused it. A reviewer seeing
 only a generator diff has to simulate it; a reviewer seeing this diff can read
 the new ordering directly.
+
+Edit the RMS/StratumSIM composition or `addons.yaml`, then run
+`ci/check-rms-stratumsim-workspace.sh --update-snapshots` and review its two full
+configuration diffs. Its preparer tests and
+[`ci/check-rms-stratumsim-workspace.sh`](../check-rms-stratumsim-workspace.sh)
+validate both snapshots, all three workflows in each mode, and failure cleanup
+without contacting a cluster. This check runs in `Dante Validate Workspaces`.
 
 ## Why not `ci/workspaces`
 
@@ -86,11 +101,12 @@ directories are discovered and executed by
 These files are none of those things. They declare `exec_mode: standard` and
 describe a real deploy, so putting them there would both break that contract and
 add a workspace to the dropdown that must never be dispatched from it. They live
-here, outside the discovery path, and are read rather than run.
+here, outside the fixture discovery path, and are prepared by `Dante DSX NICo`.
 
 ## Values in these files
 
-The pinned inputs come from `ci/check-dsx-nico-snapshot.sh`: the host is
+For the generated NICo snapshots, pinned inputs come from
+`ci/check-dsx-nico-snapshot.sh`: the host is
 `nico-host.invalid`, the remote user is `dante-ci`, and the image tag is forty
 zeros. They exist to make generation deterministic and network-free, so nothing
 here is a suggested value and none of it is what a real run uses. Read this

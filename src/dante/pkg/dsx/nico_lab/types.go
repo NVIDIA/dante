@@ -152,6 +152,8 @@ type KubeconfigExportResult struct {
 }
 
 type LabConfigRequest struct {
+	RMSAPIURL            string
+	RMSEnforceTLS        bool
 	DPFEnabled           bool
 	DPFServiceRegistry   string
 	DPFHelmRepository    string
@@ -172,6 +174,8 @@ type LabConfigRequest struct {
 }
 
 type LabConfigResult struct {
+	RMSAPIURL            string
+	RMSEnforceTLS        bool
 	DPFEnabled           bool
 	SourcePath           string
 	SiteName             string

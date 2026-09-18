@@ -246,8 +246,10 @@ func TestInvalidateTransportTriggersReplacement(t *testing.T) {
 		assert.NilError(t, client.Wait())
 	})
 
-	invalidateTransport(client)
+	InvalidateTransport(client)
 	waitForSSHRemoteAddr(t, client, "replacement")
+	_, payload, _ := client.SendRequest("after-cancellation", true, nil)
+	assert.Equal(t, string(payload), "replacement")
 }
 
 func waitForSSHRemoteAddr(t *testing.T, client Client, expected string) {

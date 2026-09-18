@@ -1,0 +1,782 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+// Command prepare_rms_stratumsim prepares a private, repeatable CI workspace
+// from the committed RMS/StratumSIM task graph. It performs no remote I/O.
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/nvidia/dante/src/dante/pkg/dsx/assets"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/rms"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/api"
+	rmsconfig "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rms/types"
+	simconfig "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
+	assetconfig "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets/types"
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	configName     = "dante-nico-rms-stratumsim.yaml"
+	datasetName    = "equipment.yaml"
+	chartName      = "rms-chart.tgz"
+	registryName   = "registry-config.json"
+	identityName   = ".rms-stratumsim-prepared.json"
+	maxConfigBytes = 1 << 20
+)
+
+type options struct {
+	Template     string
+	BaseConfig   string
+	Workspace    string
+	TargetHost   string
+	RemoteUser   string
+	ExecMode     string
+	IACDirectory string
+	Workflow     string
+	SelfTarget   bool
+}
+
+type identity struct {
+	Version         int    `json:"version"`
+	TargetHost      string `json:"target_host"`
+	RemoteUser      string `json:"remote_user"`
+	Kubeconfig      string `json:"kubeconfig"`
+	ExecMode        string `json:"exec_mode"`
+	ConfigSHA256    string `json:"config_sha256"`
+	DeployValidated bool   `json:"deploy_validated"`
+	BaseSHA256      string `json:"base_sha256"`
+	SelfTarget      bool   `json:"self_target"`
+}
+
+type runtimeValues struct {
+	StratumImage   string
+	DatasetFile    string
+	DatasetYAML    string
+	Racks          []string
+	ChartArchive   string
+	RMSRepository  string
+	RMSTag         string
+	RegistryConfig string
+}
+
+func main() {
+	if err := run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "prepare RMS/StratumSIM workspace:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, getenv func(string) string, stdout, stderr io.Writer) error {
+	var opts options
+	flags := flag.NewFlagSet("prepare_rms_stratumsim", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.StringVar(&opts.Template, "template", "", "Committed workspace template")
+	flags.StringVar(&opts.BaseConfig, "base-config", "", "Generated canonical NICo workspace configuration")
+	flags.StringVar(&opts.Workspace, "workspace", "", "Private destination workspace")
+	flags.StringVar(&opts.TargetHost, "target-host", "", "SSH target host")
+	flags.StringVar(&opts.RemoteUser, "remote-user", "", "Remote account used in default paths")
+	flags.StringVar(&opts.ExecMode, "exec-mode", "standard", "standard or dry-run")
+	flags.StringVar(&opts.IACDirectory, "iac-directory", "", "Absolute repository IAC directory")
+	flags.StringVar(&opts.Workflow, "workflow", "", "RMS/StratumSIM deploy or destroy workflow")
+	flags.BoolVar(&opts.SelfTarget, "self-target", false, "Use the NICo graph without VM lifecycle tasks")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("unexpected positional arguments")
+	}
+	reused, err := prepare(opts, getenv)
+	if err != nil {
+		return err
+	}
+	if reused {
+		fmt.Fprintln(stdout, "Reusing the prepared RMS/StratumSIM workspace")
+	} else {
+		fmt.Fprintln(stdout, "Prepared the RMS/StratumSIM workspace")
+	}
+	return nil
+}
+
+var remoteUserPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`)
+
+func validateOptions(opts options) error {
+	if !filepath.IsAbs(opts.Template) || !filepath.IsAbs(opts.BaseConfig) || opts.Workspace == "" {
+		return errors.New("absolute --template and --base-config paths and --workspace are required")
+	}
+	if strings.TrimSpace(opts.TargetHost) == "" || strings.ContainsAny(opts.TargetHost, "\x00\r\n\t ") {
+		return errors.New("--target-host must be a host name or address")
+	}
+	if !remoteUserPattern.MatchString(opts.RemoteUser) {
+		return errors.New("--remote-user must be a valid remote account name")
+	}
+	if opts.ExecMode != "standard" && opts.ExecMode != "dry-run" {
+		return errors.New("--exec-mode must be standard or dry-run")
+	}
+	if !filepath.IsAbs(opts.IACDirectory) {
+		return errors.New("--iac-directory must be absolute")
+	}
+	switch opts.Workflow {
+	case "deploy-nico-rms-stratumsim", "destroy-nico-rms-stratumsim", "deploy-and-destroy-nico-rms-stratumsim":
+	default:
+		return errors.New("unsupported RMS/StratumSIM workflow")
+	}
+	return nil
+}
+
+func requestedIdentity(opts options, getenv func(string) string) (identity, error) {
+	kubeconfig := getenv("DSX_KUBECONFIG_PATH")
+	if kubeconfig == "" {
+		kubeconfig = "/home/" + opts.RemoteUser + "/.kube/config"
+	}
+	if !path.IsAbs(kubeconfig) || strings.ContainsAny(kubeconfig, "\x00\r\n") {
+		return identity{}, errors.New("DSX_KUBECONFIG_PATH must be an absolute remote path")
+	}
+	return identity{Version: 2, TargetHost: opts.TargetHost, RemoteUser: opts.RemoteUser, Kubeconfig: kubeconfig, ExecMode: opts.ExecMode, SelfTarget: opts.SelfTarget}, nil
+}
+
+func readRuntime(getenv func(string) string, deploy bool) (runtimeValues, error) {
+	var values runtimeValues
+	if !deploy {
+		return values, nil
+	}
+	values.StratumImage = getenv("DSX_STRATUMSIM_IMAGE")
+	values.DatasetFile = getenv("DSX_STRATUMSIM_DATASET_FILE")
+	values.DatasetYAML = getenv("DSX_STRATUMSIM_DATASET_YAML")
+	values.ChartArchive = getenv("DSX_RMS_CHART_ARCHIVE")
+	values.RMSRepository = getenv("DSX_RMS_IMAGE_REPOSITORY")
+	values.RMSTag = getenv("DSX_RMS_IMAGE_TAG")
+	for _, item := range []struct{ name, value string }{
+		{"DSX_STRATUMSIM_IMAGE", values.StratumImage},
+		{"DSX_RMS_CHART_ARCHIVE", values.ChartArchive}, {"DSX_RMS_IMAGE_REPOSITORY", values.RMSRepository}, {"DSX_RMS_IMAGE_TAG", values.RMSTag},
+	} {
+		if strings.TrimSpace(item.value) == "" {
+			return values, fmt.Errorf("%s is required for deployment", item.name)
+		}
+	}
+	if (values.DatasetFile == "") == (values.DatasetYAML == "") {
+		return values, errors.New("exactly one of DSX_STRATUMSIM_DATASET_FILE or DSX_STRATUMSIM_DATASET_YAML is required for deployment")
+	}
+	if values.DatasetFile != "" && !filepath.IsAbs(values.DatasetFile) {
+		return values, errors.New("DSX_STRATUMSIM_DATASET_FILE must be an absolute path to a regular file on the GitHub runner")
+	}
+	if len(values.DatasetYAML) > api.MaxDatasetBytes {
+		return values, errors.New("DSX_STRATUMSIM_DATASET_YAML exceeds the 32 MiB limit")
+	}
+	if !filepath.IsAbs(values.ChartArchive) || !strings.HasSuffix(values.ChartArchive, ".tgz") {
+		return values, errors.New("DSX_RMS_CHART_ARCHIVE must be an absolute path to a packaged .tgz Helm chart on the GitHub runner")
+	}
+	values.RegistryConfig = getenv("DSX_SIM_REGISTRY_CONFIG_JSON")
+	if len(values.RegistryConfig) > assets.MaxRegistryConfigBytes || (values.RegistryConfig != "" && !json.Valid([]byte(values.RegistryConfig))) {
+		return values, errors.New("DSX_SIM_REGISTRY_CONFIG_JSON must be valid JSON no larger than 1 MiB")
+	}
+	if raw := getenv("DSX_STRATUMSIM_RACKS"); raw != "" {
+		for _, rack := range strings.Split(raw, ",") {
+			rack = strings.TrimSpace(rack)
+			if rack == "" {
+				return values, errors.New("DSX_STRATUMSIM_RACKS contains an empty label")
+			}
+			values.Racks = append(values.Racks, rack)
+		}
+	}
+	return values, nil
+}
+
+func prepare(opts options, getenv func(string) string) (bool, error) {
+	if err := validateOptions(opts); err != nil {
+		return false, err
+	}
+	wanted, err := requestedIdentity(opts, getenv)
+	if err != nil {
+		return false, err
+	}
+	if err := os.MkdirAll(opts.Workspace, 0700); err != nil {
+		return false, errors.New("cannot create destination workspace")
+	}
+	root, err := os.OpenRoot(opts.Workspace)
+	if err != nil {
+		return false, errors.New("cannot open destination workspace")
+	}
+	defer root.Close()
+	deploy := opts.Workflow != "destroy-nico-rms-stratumsim"
+	if existing, err := readWorkspaceFile(root, configName, maxConfigBytes); err == nil {
+		if err := verifyReuse(root, wanted, existing, deploy); err != nil {
+			return false, err
+		}
+		return true, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("cannot read prepared config: %w", err)
+	}
+	// A sidecar without its final config is an interrupted preparation. Keep
+	// its target boundary rather than repurposing that workspace implicitly.
+	if previous, err := readWorkspaceFile(root, identityName, maxConfigBytes); err == nil {
+		var saved identity
+		if json.Unmarshal(previous, &saved) != nil || !sameTarget(saved, wanted) {
+			return false, errors.New("interrupted preparation belongs to another target or execution mode; use a new workspace")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("cannot read preparation identity: %w", err)
+	}
+	values, err := readRuntime(getenv, deploy)
+	if err != nil {
+		return false, err
+	}
+	baseBytes, err := readRegularFile(opts.BaseConfig, maxConfigBytes)
+	if err != nil {
+		return false, fmt.Errorf("read generated NICo configuration: %w", err)
+	}
+	document, err := decodeDocument(baseBytes)
+	if err != nil {
+		return false, err
+	}
+	wanted.BaseSHA256 = checksum(baseBytes)
+	addonBytes, err := readRegularFile(opts.Template, maxConfigBytes)
+	if err != nil {
+		return false, fmt.Errorf("read add-on template: %w", err)
+	}
+	addons, err := decodeDocument(addonBytes)
+	if err != nil {
+		return false, err
+	}
+	if err := compose(document, addons, opts.SelfTarget); err != nil {
+		return false, err
+	}
+	var dataset, chart []byte
+	if deploy {
+		if values.DatasetYAML != "" {
+			dataset = []byte(values.DatasetYAML)
+			err = validateDataset(dataset, values.Racks)
+		} else {
+			dataset, err = readDataset(values.DatasetFile, values.Racks)
+		}
+		if err != nil {
+			return false, err
+		}
+		chart, err = readRegularFile(values.ChartArchive, assets.MaxChartBytes)
+		if err != nil {
+			return false, fmt.Errorf("read packaged RMS chart: %w", err)
+		}
+	}
+	if err := render(document, opts, wanted, values, deploy); err != nil {
+		return false, err
+	}
+	var encoded bytes.Buffer
+	encoder := yaml.NewEncoder(&encoded)
+	encoder.SetIndent(2)
+	if err := encoder.Encode(document); err != nil {
+		return false, errors.New("cannot encode prepared workspace")
+	}
+	if err := encoder.Close(); err != nil {
+		return false, errors.New("cannot finish prepared workspace")
+	}
+	if encoded.Len() > maxConfigBytes {
+		return false, errors.New("prepared workspace exceeds size limit")
+	}
+	if deploy {
+		if err := atomicWrite(root, datasetName, dataset); err != nil {
+			return false, fmt.Errorf("stage dataset: %w", err)
+		}
+		if err := atomicWrite(root, chartName, chart); err != nil {
+			return false, fmt.Errorf("stage packaged chart: %w", err)
+		}
+		if values.RegistryConfig != "" {
+			if err := atomicWrite(root, registryName, []byte(values.RegistryConfig)); err != nil {
+				return false, fmt.Errorf("stage registry configuration: %w", err)
+			}
+		}
+		if err := validateDeployment(document, opts.Workspace); err != nil {
+			return false, err
+		}
+	}
+	wanted.ConfigSHA256 = checksum(encoded.Bytes())
+	wanted.DeployValidated = deploy
+	metadata, _ := json.MarshalIndent(wanted, "", "  ")
+	metadata = append(metadata, '\n')
+	if err := atomicWrite(root, identityName, metadata); err != nil {
+		return false, fmt.Errorf("stage preparation identity: %w", err)
+	}
+	// Publishing config last is the commit point. A failed dataset validation
+	// or stage never creates a configuration that the runner could execute.
+	if err := atomicWrite(root, configName, encoded.Bytes()); err != nil {
+		return false, fmt.Errorf("publish prepared config: %w", err)
+	}
+	return false, nil
+}
+
+func sameTarget(one, two identity) bool {
+	return one.Version == two.Version && one.TargetHost == two.TargetHost && one.RemoteUser == two.RemoteUser && one.Kubeconfig == two.Kubeconfig && one.ExecMode == two.ExecMode && one.SelfTarget == two.SelfTarget
+}
+
+func verifyReuse(root *os.Root, wanted identity, config []byte, deploy bool) error {
+	data, err := readWorkspaceFile(root, identityName, maxConfigBytes)
+	if err != nil {
+		return errors.New("existing config has no readable preparation identity; use a new workspace")
+	}
+	var saved identity
+	if json.Unmarshal(data, &saved) != nil || !sameTarget(saved, wanted) {
+		return errors.New("existing workspace target, remote user, kubeconfig, or execution mode differs; use a new workspace")
+	}
+	if saved.ConfigSHA256 == "" || saved.ConfigSHA256 != checksum(config) {
+		return errors.New("prepared config changed after publication; use a new workspace")
+	}
+	if deploy && !saved.DeployValidated {
+		return errors.New("workspace was prepared for destroy only; use a new workspace for deployment")
+	}
+	return nil
+}
+
+// Use the same local validation as real tasks before a runnable configuration
+// exists. Explicit dry-run clients have no remote transport or record file.
+func validateDeployment(document *yaml.Node, workspace string) error {
+	assetNode, err := lookup(document.Content[0], "tasks", "prepare-rms-stratumsim-assets")
+	if err != nil {
+		return err
+	}
+	var asset assetconfig.Config
+	if assetNode.Decode(&asset) != nil {
+		return errors.New("invalid asset preparation configuration")
+	}
+	_, err = (&assets.Client{DryRun: true}).Prepare(context.Background(), assets.Request{
+		WorkspaceDir: workspace, ChartArchive: asset.ChartArchive, ChartPath: asset.ChartPath,
+		RegistryConfigFile: asset.RegistryConfigFile, ImagePullSecret: asset.ImagePullSecret,
+		Namespaces: asset.Namespaces, TimeoutSeconds: asset.TimeoutSeconds,
+	})
+	if err != nil {
+		return fmt.Errorf("validate deployment assets: %w", err)
+	}
+	simNode, err := lookup(document.Content[0], "tasks", "deploy-stratum-sim")
+	if err != nil {
+		return err
+	}
+	var sim simconfig.Config
+	if simNode.Decode(&sim) != nil {
+		return errors.New("invalid StratumSIM task configuration")
+	}
+	_, err = stratumsim.NewClient(nil, nil, true).Deploy(context.Background(), stratumsim.Request{
+		Workspace: workspace, Namespace: sim.Namespace, Name: sim.Name,
+		Image: sim.Image, DatasetFile: sim.DatasetFile, Racks: sim.Racks,
+		ImagePullSecrets: sim.ImagePullSecrets, CPURequest: sim.CPURequest, CPULimit: sim.CPULimit,
+		MemoryRequest: sim.MemoryRequest, MemoryLimit: sim.MemoryLimit, TimeoutSeconds: sim.TimeoutSeconds,
+	})
+	if err != nil {
+		return fmt.Errorf("validate StratumSIM deployment settings: %w", err)
+	}
+	rmsNode, err := lookup(document.Content[0], "tasks", "deploy-nico-rms")
+	if err != nil {
+		return err
+	}
+	var conf rmsconfig.Config
+	if rmsNode.Decode(&conf) != nil {
+		return errors.New("invalid RMS task configuration")
+	}
+	_, err = (rms.Client{DryRun: true}).Deploy(context.Background(), rms.DeployRequest{
+		ChartPath: conf.ChartPath, ValuesPath: conf.ValuesPath, ImageRepository: conf.ImageRepository, ImageTag: conf.ImageTag,
+		Namespace: conf.Namespace, Release: conf.Release, DatabaseMode: conf.DatabaseMode, ImagePullSecret: conf.ImagePullSecret,
+		Insecure: conf.Insecure != nil && *conf.Insecure, WaitTimeoutSeconds: conf.WaitTimeoutSeconds,
+	})
+	if err != nil {
+		return fmt.Errorf("validate RMS deployment settings: %w", err)
+	}
+	return nil
+}
+
+func checksum(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
+
+func decodeDocument(data []byte) (*yaml.Node, error) {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	var document, extra yaml.Node
+	if decoder.Decode(&document) != nil || decoder.Decode(&extra) != io.EOF {
+		return nil, errors.New("template must be one valid YAML document")
+	}
+	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return nil, errors.New("template must be a YAML mapping")
+	}
+	return &document, nil
+}
+
+func taskName(node *yaml.Node) (string, error) {
+	if node.Kind == yaml.ScalarNode && node.Tag == "!!str" {
+		return node.Value, nil
+	}
+	name, err := lookup(node, "name")
+	if err != nil || name.Kind != yaml.ScalarNode || name.Tag != "!!str" {
+		return "", errors.New("workflow steps must be task names or mappings with a name")
+	}
+	return name.Value, nil
+}
+
+func stringNode(value string) *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value}
+}
+
+// Compose from the generated NICo graph, retaining mapping steps and their
+// per-step configuration. Only the reviewed insertion points are changed.
+func compose(document, addons *yaml.Node, selfTarget bool) error {
+	root := document.Content[0]
+	tasks, err := lookup(root, "tasks")
+	if err != nil || tasks.Kind != yaml.MappingNode {
+		return errors.New("base config must define NICo task settings")
+	}
+	for _, name := range []string{"prepare-rms-stratumsim-assets", "deploy-stratum-sim", "deploy-nico-rms", "destroy-nico-rms", "destroy-stratum-sim"} {
+		if _, err := lookup(tasks, name); err == nil {
+			return fmt.Errorf("base config already defines add-on task %s", name)
+		}
+		node, err := lookup(addons.Content[0], "tasks", name)
+		if err != nil || node.Kind != yaml.MappingNode {
+			return fmt.Errorf("add-on template must define task %s", name)
+		}
+		tasks.Content = append(tasks.Content, stringNode(name), node)
+	}
+	workflows, err := lookup(root, "workflows")
+	if err != nil || workflows.Kind != yaml.MappingNode {
+		return errors.New("base config must define workflows")
+	}
+	combined, err := lookup(workflows, "deploy-and-destroy-nico-microk8s")
+	if err != nil || combined.Kind != yaml.SequenceNode {
+		return errors.New("base config must define the canonical combined NICo workflow")
+	}
+	var deploySteps, destroySteps []*yaml.Node
+	destroying, sawVM := false, false
+	prerequisites, coreDeploy, coreDestroy, analysis := 0, 0, 0, 0
+	for i, step := range combined.Content {
+		name, err := taskName(step)
+		if err != nil {
+			return err
+		}
+		if name == "analyze-nico-run" {
+			analysis++
+			if i != len(combined.Content)-1 {
+				return errors.New("canonical NICo analysis must be the terminal step")
+			}
+			continue
+		}
+		if name == "destroy-nico-openapi" {
+			if destroying {
+				return errors.New("canonical NICo workflow repeats its teardown boundary")
+			}
+			destroying = true
+		}
+		if name == "deploy-nico-vms" {
+			sawVM = true
+		}
+		if destroying {
+			destroySteps = append(destroySteps, step)
+			if name == "destroy-nico-core" {
+				coreDestroy++
+				destroySteps = append(destroySteps, stringNode("destroy-nico-rms"), stringNode("destroy-stratum-sim"))
+			}
+		} else {
+			deploySteps = append(deploySteps, step)
+			if name == "deploy-nico-prerequisites" {
+				prerequisites++
+				deploySteps = append(deploySteps, stringNode("prepare-rms-stratumsim-assets"), stringNode("deploy-stratum-sim"), stringNode("deploy-nico-rms"))
+			}
+			if name == "deploy-nico-core" {
+				coreDeploy++
+				if prerequisites != 1 {
+					return errors.New("canonical NICo prerequisites must precede core deployment")
+				}
+			}
+		}
+	}
+	if !destroying || prerequisites != 1 || coreDeploy != 1 || coreDestroy != 1 || analysis != 1 {
+		return errors.New("canonical NICo workflow is missing a unique lifecycle insertion point")
+	}
+	if sawVM == selfTarget {
+		return errors.New("base config VM lifecycle does not match --self-target")
+	}
+	// Do not retain a combined workflow that silently omits the new services.
+	for i := 0; i < len(workflows.Content); i += 2 {
+		if workflows.Content[i].Value == "deploy-and-destroy-nico-microk8s" {
+			workflows.Content = append(workflows.Content[:i], workflows.Content[i+2:]...)
+			break
+		}
+	}
+	for _, workflow := range []struct {
+		name  string
+		steps []*yaml.Node
+	}{
+		{"deploy-nico-rms-stratumsim", deploySteps},
+		{"destroy-nico-rms-stratumsim", destroySteps},
+		{"deploy-and-destroy-nico-rms-stratumsim", append(append([]*yaml.Node{}, deploySteps...), destroySteps...)},
+	} {
+		steps := append(append([]*yaml.Node{}, workflow.steps...), stringNode("analyze-nico-run"))
+		workflows.Content = append(workflows.Content, stringNode(workflow.name), &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: steps})
+	}
+	for i := 0; i < len(tasks.Content); i += 2 {
+		name := tasks.Content[i].Value
+		if strings.HasPrefix(name, "destroy-") || strings.HasPrefix(name, "deregister-") || strings.HasPrefix(name, "uninstall-") {
+			if err := set(root, "healthy", "tasks", name, "run_when"); err != nil {
+				return err
+			}
+		}
+	}
+	for _, name := range []string{"diagnose-nico", "validate-nico", "analyze-nico-run"} {
+		if err := set(root, "always", "tasks", name, "run_when"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func readDataset(name string, racks []string) ([]byte, error) {
+	data, err := readRegularFile(name, api.MaxDatasetBytes)
+	if err != nil {
+		return nil, fmt.Errorf("read dataset: %w", err)
+	}
+	if err := validateDataset(data, racks); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func validateDataset(data []byte, racks []string) error {
+	dataset, err := api.ParseDataset(data)
+	if err != nil {
+		return fmt.Errorf("validate dataset: %w", err)
+	}
+	if _, err := api.SelectRacks(dataset, racks); err != nil {
+		return fmt.Errorf("validate rack selection: %w", err)
+	}
+	return nil
+}
+
+func readRegularFile(name string, limit int64) ([]byte, error) {
+	info, err := os.Lstat(name)
+	if err != nil {
+		return nil, errors.New("file is not available")
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, errors.New("file must be regular and within the size limit")
+	}
+	file, err := os.Open(name)
+	if err != nil {
+		return nil, errors.New("file cannot be opened")
+	}
+	defer file.Close()
+	info, err = file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, errors.New("file must be regular and within the size limit")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return nil, errors.New("file cannot be read within the size limit")
+	}
+	return data, nil
+}
+
+func readWorkspaceFile(root *os.Root, name string, limit int64) ([]byte, error) {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, errors.New("workspace file must be a bounded regular file")
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return nil, errors.New("workspace file exceeds the size limit")
+	}
+	return data, nil
+}
+
+func atomicWrite(root *os.Root, name string, data []byte) error {
+	if info, err := root.Lstat(name); err == nil && !info.Mode().IsRegular() {
+		return errors.New("refusing to replace a non-regular workspace file")
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("cannot inspect destination workspace file")
+	}
+	var random [12]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return errors.New("cannot allocate a temporary filename")
+	}
+	temporary := ".prepare-" + hex.EncodeToString(random[:]) + ".tmp"
+	file, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return errors.New("cannot create temporary workspace file")
+	}
+	defer root.Remove(temporary)
+	if _, err = file.Write(data); err != nil {
+		_ = file.Close()
+		return errors.New("cannot write temporary workspace file")
+	}
+	if err = file.Sync(); err != nil {
+		_ = file.Close()
+		return errors.New("cannot sync temporary workspace file")
+	}
+	if err = file.Close(); err != nil {
+		return errors.New("cannot close temporary workspace file")
+	}
+	if err = root.Rename(temporary, name); err != nil {
+		return errors.New("cannot publish workspace file")
+	}
+	return nil
+}
+
+func lookup(root *yaml.Node, keys ...string) (*yaml.Node, error) {
+	node := root
+	for _, key := range keys {
+		if node.Kind != yaml.MappingNode {
+			return nil, errors.New("template path is not a mapping")
+		}
+		var found *yaml.Node
+		for i := 0; i < len(node.Content); i += 2 {
+			if node.Content[i].Value == key {
+				if found != nil {
+					return nil, errors.New("template contains duplicate mapping keys")
+				}
+				found = node.Content[i+1]
+			}
+		}
+		if found == nil {
+			return nil, errors.New("template path is absent")
+		}
+		node = found
+	}
+	return node, nil
+}
+
+func set(root *yaml.Node, value any, keys ...string) error {
+	node := root
+	for _, key := range keys {
+		if node.Kind != yaml.MappingNode {
+			return errors.New("template override path is not a mapping")
+		}
+		var found *yaml.Node
+		for i := 0; i < len(node.Content); i += 2 {
+			if node.Content[i].Value == key {
+				if found != nil {
+					return errors.New("template contains duplicate mapping keys")
+				}
+				found = node.Content[i+1]
+			}
+		}
+		if found == nil {
+			found = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, found)
+		}
+		node = found
+	}
+	var replacement yaml.Node
+	if err := replacement.Encode(value); err != nil {
+		return errors.New("cannot encode a workspace value")
+	}
+	// Runtime strings are always quoted. In particular, tag names, host:port
+	// values and '#' never become YAML numbers, keys or comments.
+	quoteStrings(&replacement)
+	replacement.HeadComment, replacement.LineComment, replacement.FootComment = node.HeadComment, node.LineComment, node.FootComment
+	*node = replacement
+	return nil
+}
+
+func quoteStrings(node *yaml.Node) {
+	if node.Kind == yaml.ScalarNode && node.Tag == "!!str" {
+		node.Style = yaml.DoubleQuotedStyle
+	}
+	for _, child := range node.Content {
+		quoteStrings(child)
+	}
+}
+
+func render(document *yaml.Node, opts options, target identity, values runtimeValues, deploy bool) error {
+	root := document.Content[0]
+	labOutput, err := lookup(root, "tasks", "prepare-nico-lab-config", "output_path")
+	if err != nil || labOutput.Kind != yaml.ScalarNode || !path.IsAbs(labOutput.Value) || strings.ContainsAny(labOutput.Value, "\x00\r\n") {
+		return errors.New("base NICo lab output_path must be an absolute remote path")
+	}
+	chartPath := path.Join(labOutput.Value, ".dante-rms", "rack-manager.tgz")
+	type override struct {
+		keys  []string
+		value any
+	}
+	entries := []override{
+		{[]string{"ssh", "ip_address"}, opts.TargetHost},
+		{[]string{"k8s", "kubeconfig_path"}, target.Kubeconfig},
+		{[]string{"global", "exec_mode"}, opts.ExecMode},
+		{[]string{"tofu", "iac_directory"}, opts.IACDirectory},
+		{[]string{"tasks", "destroy-nico-rms", "clients_detached"}, false},
+		{[]string{"tasks", "prepare-nico-lab-config", "rms", "api_url"}, "http://rms-api-server.rack-manager.svc.cluster.local:8801"},
+		{[]string{"tasks", "prepare-nico-lab-config", "rms", "enforce_tls"}, false},
+		{[]string{"tasks", "deploy-nico-prerequisites", "environment", "NICO_SKIP_RMS"}, "true"},
+		{[]string{"tasks", "deploy-nico-microk8s", "kubeconfig_path"}, target.Kubeconfig},
+		{[]string{"tasks", "prepare-rms-stratumsim-assets", "chart_path"}, chartPath},
+		{[]string{"tasks", "deploy-nico-rms", "chart_path"}, chartPath},
+	}
+	for _, name := range []string{"deploy-nico-vms", "destroy-nico-vms"} {
+		if _, err := lookup(root, "tasks", name); err == nil {
+			entries = append(entries, override{[]string{"tasks", name, "kubeconfig_path"}, target.Kubeconfig})
+		}
+	}
+	if deploy {
+		secrets := []string{}
+		registryFile, pullSecret := "", ""
+		if values.RegistryConfig != "" {
+			pullSecret, registryFile = "dante-simulator-registry", registryName
+			secrets = append(secrets, pullSecret)
+		}
+		entries = append(entries,
+			override{[]string{"tasks", "prepare-rms-stratumsim-assets", "chart_archive"}, chartName},
+			override{[]string{"tasks", "prepare-rms-stratumsim-assets", "registry_config_file"}, registryFile},
+			override{[]string{"tasks", "prepare-rms-stratumsim-assets", "image_pull_secret"}, "dante-simulator-registry"},
+			override{[]string{"tasks", "deploy-stratum-sim", "image"}, values.StratumImage},
+			override{[]string{"tasks", "deploy-stratum-sim", "dataset_file"}, datasetName},
+			override{[]string{"tasks", "deploy-stratum-sim", "racks"}, values.Racks},
+			override{[]string{"tasks", "deploy-stratum-sim", "image_pull_secrets"}, secrets},
+			override{[]string{"tasks", "deploy-nico-rms", "image_repository"}, values.RMSRepository},
+			override{[]string{"tasks", "deploy-nico-rms", "image_tag"}, values.RMSTag},
+			override{[]string{"tasks", "deploy-nico-rms", "image_pull_secret"}, pullSecret},
+		)
+	}
+	for _, entry := range entries {
+		if err := set(root, entry.value, entry.keys...); err != nil {
+			return err
+		}
+	}
+	for _, task := range []string{"diagnose-nico", "validate-nico"} {
+		namespaces, err := lookup(root, "tasks", task, "namespaces")
+		if err != nil || namespaces.Kind != yaml.SequenceNode {
+			return fmt.Errorf("base %s must define namespace checks", task)
+		}
+		for _, namespace := range []string{"rack-manager", "stratumsim"} {
+			present := false
+			for _, node := range namespaces.Content {
+				if task == "validate-nico" {
+					node, err = lookup(node, "name")
+					if err != nil {
+						return errors.New("invalid validation namespace entry")
+					}
+				}
+				present = present || node.Value == namespace
+			}
+			if !present {
+				node := stringNode(namespace)
+				if task == "validate-nico" {
+					node = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{stringNode("name"), node}}
+				}
+				namespaces.Content = append(namespaces.Content, node)
+			}
+		}
+	}
+	return nil
+}

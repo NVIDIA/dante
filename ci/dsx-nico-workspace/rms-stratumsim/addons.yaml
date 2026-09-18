@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Composed in Go with the canonical NICo lifecycle. See canonical/ and
+# no-vm-lifecycle/ for the complete reviewed graphs.
+tasks:
+  prepare-rms-stratumsim-assets:
+    chart_archive: rms-chart.tgz
+    chart_path: ""
+    registry_config_file: ""
+    image_pull_secret: dante-simulator-registry
+    namespaces:
+      - stratumsim
+      - rack-manager
+    timeout_seconds: 300
+  deploy-stratum-sim:
+    namespace: stratumsim
+    name: stratumsim
+    image: ""
+    dataset_file: equipment.yaml
+    racks: []
+    image_pull_secrets: []
+    timeout_seconds: 600
+  deploy-nico-rms:
+    namespace: rack-manager
+    release: rack-manager
+    chart_path: ""
+    image_repository: ""
+    image_tag: ""
+    values_path: ""
+    image_pull_secret: ""
+    database_mode: memory
+    insecure: true
+    wait_timeout_seconds: 600
+  destroy-nico-rms:
+    namespace: rack-manager
+    release: rack-manager
+    confirm: true
+    clients_detached: false
+    skip_if_microk8s_absent: true
+    wait_timeout_seconds: 600
+    run_when: healthy
+  destroy-stratum-sim:
+    namespace: stratumsim
+    name: stratumsim
+    confirm: true
+    skip_if_microk8s_absent: true
+    run_when: healthy

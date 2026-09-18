@@ -90,6 +90,29 @@ Core from these values. For the modeled DPU workflow, follow this task with
 That task selects the modeled BFB and network-local image/chart endpoints,
 replacing these generic DPF service endpoint settings in the prepared checkout.
 
+### Separately deployed RMS
+
+Set `rms.api_url` to connect Core to RMS installed by
+[deploy-nico-rms](deploy-nico-rms.md). Preparation writes the upstream chart's
+`nico-api.rms.enabled`, `apiUrl`, and `enforceTls` values into the detached
+worktree before `configure-nico` and `deploy-nico-core` run. An empty URL leaves
+the existing configuration unchanged. HTTP requires the explicit lab opt-in
+`rms.enforce_tls: false`; HTTPS is the default requirement. HTTPS also requires
+RMS and Core to have compatible certificates and trust configured separately.
+
+The upstream NICo API chart must expose these RMS values. Preparation rejects
+an unsupported chart or an existing RMS definition in the site TOML, because
+site TOML would take precedence over the requested chart values. Other site
+settings and component-manager backends remain as configured by the source
+chart. The reviewed NICo revision `956544eb66ab86b60df9452d9ec649a711f82304`
+already enables the component manager with RMS backends by default.
+
+Keep `NICO_SKIP_RMS: "true"` in the prerequisite install environment when DANTE
+owns the separate RMS release. The reviewed revision's installer does not
+contain a bundled RMS install phase; this variable also states that intent for
+installer versions that support it. This task configures the connection only;
+it does not enroll simulated racks or prove hardware operations.
+
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |
@@ -104,6 +127,8 @@ replacing these generic DPF service endpoint settings in the prepared checkout.
 | `dpf.image_tag` | string | DPF build result | No | Tag for the five DPF service images |
 | `dpf.chart_version` | string | DPF build result | No | Complete SemVer version without a `v` prefix for the four service charts |
 | `dpf.bfb_url` | string | — | No | Published HTTP(S) DPU OS/BFB image URL used for BlueField-3 provisioning |
+| `rms.api_url` | string | Empty; source unchanged | No | RMS HTTP(S) service URL without credentials, query, fragment or subpath; enables the chart's RMS client |
+| `rms.enforce_tls` | boolean | `true` | No | Require HTTPS; explicitly set `false` for a plaintext isolated lab |
 | `site_name` | string | — | Yes | Lowercase site identifier |
 | `metallb_internal_range` | string | — | Yes | IPv4 CIDR or range for internal service VIPs |
 | `metallb_external_range` | string | — | Yes | IPv4 CIDR or range for external service VIPs |
@@ -129,6 +154,17 @@ tasks:
     schedulable_nodes: 1
 ```
 
+For the separate development RMS release, add this mapping to that task:
+
+```yaml
+    rms:
+      api_url: http://rms-api-server.rack-manager.svc.cluster.local:8801
+      enforce_tls: false
+```
+
+Deploy RMS before the Core rollout when the workflow must finish with its RMS
+endpoint available. Ensure both workloads can reach the cluster Service network.
+
 `reserve_first: 5` and the IPv4 broadcast address are unavailable for dynamic
 allocation. The task verifies that at least one address remains. The
 machine-a-tron installer performs the fleet-specific capacity check; for
@@ -144,7 +180,9 @@ when it initializes the site database.
 ## Output
 
 The result records the generated source path, site, MetalLB ranges, lab admin
-and OOB CIDRs, explicit topology, and `dpf_enabled`.
+and OOB CIDRs, explicit topology, `dpf_enabled`, and the requested `rms_api_url`
+and `rms_enforce_tls`. The RMS fields describe configuration intent, not a live
+connectivity check.
 
 For DPF configuration and enrollment, add these settings to the corresponding
 tasks in your lab workspace:
