@@ -8,6 +8,10 @@
 # system is mutated, and no real credentials are required. See
 # ci/validate-workspaces.sh for the details.
 #
+# Pull requests enter through Dante Build, which calls this workflow only after
+# its quality checks and runtime image build pass. Keep push and manual entry
+# points here for independent workspace validation.
+#
 # This runs alongside the `just dante-check-snapshots` suite that already owns
 # ci/workspaces. The snapshot suite executes one workflow per workspace and diffs
 # the resulting dante-actions.jsonl to catch changes in planned actions; this
@@ -51,15 +55,6 @@ on:
   push:
     branches:
       - main
-    paths:
-      - "ci/**"
-      - ".github/workflows/dante-validate-workspaces.yml"
-      - ".github/workflows/dante-dsx-nico.yml"
-      - "docs/examples/dsx/**"
-      - "src/dante/**"
-      - "src/skills/dsx/generate-nico-microk8s-workspace/**"
-      - "iac/**"
-  pull_request:
     paths:
       - "ci/**"
       - ".github/workflows/dante-validate-workspaces.yml"

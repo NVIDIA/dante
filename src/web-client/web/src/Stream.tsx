@@ -36,8 +36,6 @@ function parseLogLevel(value: string): LogLevel {
   }
 }
 
-let didStreamAutoconnect = false;
-
 const streamStatusToString = (status: StreamStatus): string => {
   switch (status) {
     case StreamStatus.none: return "Disconnected";
@@ -126,7 +124,7 @@ function StreamControls({
             setConfig({ ...config, signalingServer: e.target.value })
           }
           onFocus={(e) => e.target.select()}
-          onMouseUp={(_) => {
+          onMouseUp={() => {
             return false;
           }}
         />
@@ -143,7 +141,7 @@ function StreamControls({
               setConfig({ ...config, mediaServer: e.target.value })
             }
             onFocus={(e) => e.target.select()}
-            onMouseUp={(_) => {
+            onMouseUp={() => {
               return false;
             }}
             title="Leave blank to use the same value as the signaling server."
@@ -160,7 +158,7 @@ function StreamControls({
             setConfig({ ...config, signalingPort: loadInt(e.target.value) })
           }
           onFocus={(e) => e.target.select()}
-          onMouseUp={(_) => {
+          onMouseUp={() => {
             return false;
           }}
         />
@@ -175,7 +173,7 @@ function StreamControls({
             setConfig({ ...config, mediaPort: loadInt(e.target.value) })
           }
           onFocus={(e) => e.target.select()}
-          onMouseUp={(_) => {
+          onMouseUp={() => {
             return false;
           }}
         />
@@ -190,7 +188,7 @@ function StreamControls({
             setConfig({ ...config, width: loadInt(e.target.value) })
           }
           onFocus={(e) => e.target.select()}
-          onMouseUp={(_) => {
+          onMouseUp={() => {
             return false;
           }}
         />
@@ -205,7 +203,7 @@ function StreamControls({
             setConfig({ ...config, height: loadInt(e.target.value) })
           }
           onFocus={(e) => e.target.select()}
-          onMouseUp={(_) => {
+          onMouseUp={() => {
             return false;
           }}
         />
@@ -220,7 +218,7 @@ function StreamControls({
             setConfig({ ...config, fps: loadInt(e.target.value) })
           }
           onFocus={(e) => e.target.select()}
-          onMouseUp={(_) => {
+          onMouseUp={() => {
             return false;
           }}
         />
@@ -235,7 +233,7 @@ function StreamControls({
             setConfig({ ...config, maxReconnects: loadInt(e.target.value) })
           }
           onFocus={(e) => e.target.select()}
-          onMouseUp={(_) => {
+          onMouseUp={() => {
             return false;
           }}
         />
@@ -255,7 +253,7 @@ function StreamControls({
             })
           }
           onFocus={(e) => e.target.select()}
-          onMouseUp={(_) => {
+          onMouseUp={() => {
             return false;
           }}
         />
@@ -270,7 +268,7 @@ function StreamControls({
             setConfig({ ...config, authenticate: e.target.checked })
           }
           onFocus={(e) => e.target.select()}
-          onMouseUp={(_) => {
+          onMouseUp={() => {
             return false;
           }}
         />
@@ -285,7 +283,7 @@ function StreamControls({
             setConfig({ ...config, nativeTouchEvents: e.target.checked })
           }
           onFocus={(e) => e.target.select()}
-          onMouseUp={(_) => {
+          onMouseUp={() => {
             return false;
           }}
         />
@@ -298,7 +296,7 @@ function StreamControls({
           checked={config.useNVCF}
           onChange={(e) => setConfig({ ...config, useNVCF: e.target.checked })}
           onFocus={(e) => e.target.select()}
-          onMouseUp={(_) => {
+          onMouseUp={() => {
             return false;
           }}
         />
@@ -318,7 +316,7 @@ function StreamControls({
             checked={config.forceWSS ?? false}
             onChange={(e) => setConfig({ ...config, forceWSS: e.target.checked })}
             onFocus={(e) => e.target.select()}
-            onMouseUp={(_) => {
+            onMouseUp={() => {
               return false;
             }}
           />
@@ -333,7 +331,7 @@ function StreamControls({
               setConfig({ ...config, fitStreamResolution: e.target.checked })
             }
             onFocus={(e) => e.target.select()}
-            onMouseUp={(_) => {
+            onMouseUp={() => {
               return false;
             }}
           />
@@ -348,7 +346,7 @@ function StreamControls({
               setConfig({ ...config, lockAspectRatio: e.target.checked })
             }
             onFocus={(e) => e.target.select()}
-            onMouseUp={(_) => {
+            onMouseUp={() => {
               return false;
             }}
           />
@@ -358,6 +356,51 @@ function StreamControls({
     </form>
   );
 }
+
+const streamConnect = async (streamConfig: StreamConfig) => {
+  let mediaServer = streamConfig.mediaServer;
+  let streamSource: StreamType = StreamType.DIRECT;
+
+  if (streamConfig.useNVCF) {
+    streamSource = StreamType.NVCF;
+    // If we are using NVCF, there are 2 main situations:
+    // 1. the kit application will let us know its public address via STUN - mediaServer should be undefined
+    // 2. We are using an azure private endpoint, and cannot trust kit. We should allow both via the query params.
+    if (mediaServer == "") {
+      mediaServer = undefined;
+    }
+  } else {
+    // If we are not using NVCF,
+    // For UX convenience, if the media server is not set, use the signaling server.
+    // This allows the user to only input a single server endpoint when it's the same for both.
+    if (streamConfig.mediaServer == "") {
+      mediaServer = streamConfig.signalingServer;
+    }
+  }
+
+  const configWithMediaServer = {
+    ...streamConfig,
+    mediaServer: mediaServer,
+    signalingPath: streamConfig.useNVCF ? "/" : streamConfig.signalingPath,
+  };
+  try {
+    await AppStreamer.connect({
+      streamSource: streamSource,
+      logLevel: streamConfig.logLevel,
+      streamConfig: configWithMediaServer,
+    });
+  } catch (error) {
+    console.error(error);
+  }
+};
+const streamTerminate = async () => {
+  await AppStreamer.terminate(false);
+};
+const streamReconnect = async (config: StreamConfig) => {
+  await streamTerminate();
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  await streamConnect(config);
+};
 
 function Stream() {
   const [streamState, setStreamState] = useState(StreamStatus.none);
@@ -411,17 +454,31 @@ function Stream() {
       console.debug(message.stats);
     }
   };
-  const onCustomEvent = (message: any) => {
+  const onCustomEvent = (message: unknown) => {
     // Kit 108 streaming library changes the structure of the message object.
     // In Kit 107 (omni.kit.livestream.webrtc), we can assume message.event_type is defined
     // In Kit 108 (omni.kit.livestream.app), we need to parse the JSON data at message.data and then access event_type.
-    let parsedMessage: any = {};
-    try {
-      parsedMessage = message.data ? JSON.parse(message.data) : {"event_type": "unknown"};
-    } catch {
-      parsedMessage = {"event_type": "unknown"};
+    const isRecord = (value: unknown): value is Record<string, unknown> =>
+      typeof value === "object" && value !== null;
+    if (!isRecord(message)) {
+      handleEvent("unknown", message);
+      return;
     }
-    const eventType = message.event_type || parsedMessage.event_type;
+    let parsedMessage: unknown = { event_type: "unknown" };
+    if (typeof message.data === "string" && message.data) {
+      try {
+        parsedMessage = JSON.parse(message.data);
+      } catch {
+        // Keep the unknown event fallback for malformed JSON.
+      }
+    }
+    const parsedEventType = isRecord(parsedMessage) ? parsedMessage.event_type : undefined;
+    const eventType =
+      typeof message.event_type === "string" && message.event_type
+        ? message.event_type
+        : typeof parsedEventType === "string" && parsedEventType
+          ? parsedEventType
+          : "unknown";
     const payload = message.data ? parsedMessage : message;
     handleEvent(eventType, payload);
   };
@@ -431,131 +488,103 @@ function Stream() {
     /app/livestream/port (defaults to 49100, this is the 'signaling' port)
     /app/livestream/fixedHostPort (defaults to 1024, this is the 'media' port)
     */
-  const queryParams = new URLSearchParams(window.location.search);
-  const queryParamOrDefault = (
-    params: URLSearchParams,
-    name: string,
-    defaultVal: any,
-  ) => {
-    if (!params.has(name)) {
-      params.set(name, defaultVal);
-      window.location.search = params.toString();
-    }
-    const val = params.get(name);
-    return val!;
-  };
-  const autoConnectFromQueryParam = queryParamOrDefault(
-    queryParams,
-    "autoconnect",
-    "true",
-  );
-  const shouldAutoConnect = autoConnectFromQueryParam == "true";
-  const showControls =
-    queryParamOrDefault(queryParams, "showControls", "true") == "true";
-  const advancedOptionsDefaultOpen =
-    queryParamOrDefault(queryParams, "advancedOptions", "false") == "true";
-  const [advancedOptionsOpen, setAdvancedOptionsOpen] = useState(
-    advancedOptionsDefaultOpen,
-  );
-  const [config, setConfig] = useState<StreamConfig>({
-    // Server is intentionally left blank. It must be an empty string when specifying signalingserver and mediaserver.
-    server: queryParamOrDefault(queryParams, "server", ""),
-    signalingServer: queryParamOrDefault(
+  const [initialSettings] = useState(() => {
+    const queryParams = new URLSearchParams(window.location.search);
+    const queryParamOrDefault = (
+      params: URLSearchParams,
+      name: string,
+      defaultVal: string,
+    ): string => {
+      if (!params.has(name)) {
+        params.set(name, defaultVal);
+      }
+      return params.get(name)!;
+    };
+    const autoConnectFromQueryParam = queryParamOrDefault(
       queryParams,
-      "signalingserver",
-      OVAS_DEFAULT_SERVER,
-    ),
-    mediaServer: queryParamOrDefault(queryParams, "mediaserver", ""),
-    signalingPort: loadInt(
-      queryParamOrDefault(
+      "autoconnect",
+      "true",
+    );
+    const shouldAutoConnect = autoConnectFromQueryParam == "true";
+    const showControls =
+      queryParamOrDefault(queryParams, "showControls", "true") == "true";
+    const advancedOptionsDefaultOpen =
+      queryParamOrDefault(queryParams, "advancedOptions", "false") == "true";
+    const config: StreamConfig = {
+      // Server is intentionally left blank. It must be an empty string when specifying signalingserver and mediaserver.
+      server: queryParamOrDefault(queryParams, "server", ""),
+      signalingServer: queryParamOrDefault(
         queryParams,
-        "signalingport",
-        OVAS_DEFAULT_SIGNALING_PORT.toString(),
+        "signalingserver",
+        OVAS_DEFAULT_SERVER,
       ),
-    ),
-    mediaPort: loadInt(queryParamOrDefault(queryParams, "mediaport", "")),
-    width: loadInt(queryParamOrDefault(queryParams, "width", "1920")),
-    height: loadInt(queryParamOrDefault(queryParams, "height", "1080")),
-    fps: loadInt(queryParamOrDefault(queryParams, "fps", "60")),
-    sessionId: queryParamOrDefault(queryParams, "sessionId", ""),
-    authenticate:
-      queryParamOrDefault(queryParams, "authenticate", "false") == "true",
-    nativeTouchEvents:
-      queryParamOrDefault(queryParams, "nativeTouchEvents", "true") == "true",
-    maxReconnects: loadInt(
-      queryParamOrDefault(queryParams, "maxReconnects", "0"),
-    ),
-    connectivityTimeout: loadInt(
-      queryParamOrDefault(queryParams, "connectivityTimeout", "10000"),
-    ),
-    fitStreamResolution:
-      queryParamOrDefault(queryParams, "fitStreamResolution", "false") == "true",
-    lockAspectRatio:
-      queryParamOrDefault(queryParams, "lockAspectRatio", "false") == "true",
-    forceWSS: queryParams.has("forceWSS") ? queryParams.get("forceWSS") == "true" : undefined,
-    onStart,
-    onUpdate,
-    onCustomEvent,
-    onStop,
-    onTerminate,
-    onStreamStats,
+      mediaServer: queryParamOrDefault(queryParams, "mediaserver", ""),
+      signalingPort: loadInt(
+        queryParamOrDefault(
+          queryParams,
+          "signalingport",
+          OVAS_DEFAULT_SIGNALING_PORT.toString(),
+        ),
+      ),
+      mediaPort: loadInt(queryParamOrDefault(queryParams, "mediaport", "")),
+      width: loadInt(queryParamOrDefault(queryParams, "width", "1920")),
+      height: loadInt(queryParamOrDefault(queryParams, "height", "1080")),
+      fps: loadInt(queryParamOrDefault(queryParams, "fps", "60")),
+      sessionId: queryParamOrDefault(queryParams, "sessionId", ""),
+      authenticate:
+        queryParamOrDefault(queryParams, "authenticate", "false") == "true",
+      nativeTouchEvents:
+        queryParamOrDefault(queryParams, "nativeTouchEvents", "true") == "true",
+      maxReconnects: loadInt(
+        queryParamOrDefault(queryParams, "maxReconnects", "0"),
+      ),
+      connectivityTimeout: loadInt(
+        queryParamOrDefault(queryParams, "connectivityTimeout", "10000"),
+      ),
+      fitStreamResolution:
+        queryParamOrDefault(queryParams, "fitStreamResolution", "false") == "true",
+      lockAspectRatio:
+        queryParamOrDefault(queryParams, "lockAspectRatio", "false") == "true",
+      forceWSS: queryParams.has("forceWSS") ? queryParams.get("forceWSS") == "true" : undefined,
+      onStart,
+      onUpdate,
+      onCustomEvent,
+      onStop,
+      onTerminate,
+      onStreamStats,
 
-    // custom fields
-    useNVCF: queryParamOrDefault(queryParams, "useNVCF", "false") == "true",
-    logLevel: parseLogLevel(queryParamOrDefault(queryParams, "logLevel", "info")),
+      // custom fields
+      useNVCF: queryParamOrDefault(queryParams, "useNVCF", "false") == "true",
+      logLevel: parseLogLevel(queryParamOrDefault(queryParams, "logLevel", "info")),
+    };
+    return {
+      queryParams,
+      shouldAutoConnect,
+      showControls,
+      advancedOptionsDefaultOpen,
+      config,
+    };
   });
-
+  const { queryParams, shouldAutoConnect, showControls } = initialSettings;
+  const [advancedOptionsOpen, setAdvancedOptionsOpen] = useState(
+    initialSettings.advancedOptionsDefaultOpen,
+  );
+  const [config, setConfig] = useState(initialSettings.config);
   useEffect(() => {
-    if (!didStreamAutoconnect && shouldAutoConnect) {
-      didStreamAutoconnect = true;
+    const url = new URL(window.location.href);
+    if (url.searchParams.toString() !== queryParams.toString()) {
+      url.search = queryParams.toString();
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, [queryParams]);
+
+  const didStreamAutoconnect = useRef(false);
+  useEffect(() => {
+    if (!didStreamAutoconnect.current && shouldAutoConnect) {
+      didStreamAutoconnect.current = true;
       streamConnect(config);
     }
-  }, []);
-
-  const streamConnect = async (streamConfig: StreamConfig) => {
-    let mediaServer = streamConfig.mediaServer;
-    let streamSource: StreamType = StreamType.DIRECT;
-
-    if (streamConfig.useNVCF) {
-      streamConfig.signalingPath = "/";
-      streamSource = StreamType.NVCF;
-      // If we are using NVCF, there are 2 main situations:
-      // 1. the kit application will let us know its public address via STUN - mediaServer should be undefined
-      // 2. We are using an azure private endpoint, and cannot trust kit. We should allow both via the query params.
-      if (mediaServer == "") {
-        mediaServer = undefined;
-      }
-    } else {
-      // If we are not using NVCF,
-      // For UX convenience, if the media server is not set, use the signaling server.
-      // This allows the user to only input a single server endpoint when it's the same for both.
-      if (streamConfig.mediaServer == "") {
-        mediaServer = streamConfig.signalingServer;
-      }
-    }
-
-    const configWithMediaServer = {
-      ...streamConfig,
-      mediaServer: mediaServer,
-    };
-    try {
-      await AppStreamer.connect({
-        streamSource: streamSource,
-        logLevel: streamConfig.logLevel,
-        streamConfig: configWithMediaServer,
-      });
-    } catch (error) {
-      console.error(error);
-    }
-  };
-  const streamTerminate = async () => {
-    await AppStreamer.terminate(false);
-  };
-  const streamReconnect = async (config: StreamConfig) => {
-    await streamTerminate();
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    await streamConnect(config);
-  };
+  }, [config, shouldAutoConnect]);
 
   const showReconnect =
     streamState === StreamStatus.connecting ||
@@ -596,7 +625,7 @@ function Stream() {
       queryParams.set("forceWSS", newConfig.forceWSS.toString());
     }
     queryParams.set("logLevel", LogLevel[newConfig.logLevel].toLowerCase());
-    var newurl =
+    const newurl =
       window.location.protocol +
       "//" +
       window.location.host +
@@ -609,7 +638,7 @@ function Stream() {
     setAdvancedOptionsOpen(newValue);
     const queryParams = new URLSearchParams(window.location.search);
     queryParams.set("advancedOptions", newValue.toString());
-    var newurl =
+    const newurl =
       window.location.protocol +
       "//" +
       window.location.host +
@@ -640,7 +669,7 @@ function Stream() {
     if (streamState === StreamStatus.connected) {
       streamReconnect(config);
     }
-  }, [streamState, config.fitStreamResolution]);
+  }, [streamState, config]);
 
   return (
     <>
