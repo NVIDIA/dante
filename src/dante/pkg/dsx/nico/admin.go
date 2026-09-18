@@ -216,15 +216,18 @@ func (c Client) ReconcileBMCRootCredentials(ctx context.Context, certificate *Cl
 	})
 }
 
-// SetSiteExplorerMachineCreation switches the live NICo Machine creation mode
-// after the two DANTE VM populations cross their registration boundary. The
-// snapshotted configuration is restored by destroy-nico-vms.
+// SetSiteExplorerMachineCreation persists and switches the live NICo Machine
+// creation mode after the two DANTE VM populations cross their registration
+// boundary. The snapshotted configuration is restored by destroy-nico-vms.
 func (c Client) SetSiteExplorerMachineCreation(ctx context.Context, certificate *ClientCertificate, enabled bool) error {
 	if certificate == nil {
 		return errors.New("NICo client certificate is required")
 	}
 	if certificate.dryRun || dante_exec.DefaultExecMode == "dry-run" {
-		return dante_exec.RecordActionEvent("nico set Site Explorer machine creation", map[string]any{"enabled": enabled})
+		return dante_exec.RecordActionEvent("nico set Site Explorer machine creation", map[string]any{"enabled": enabled, "persistent": true})
+	}
+	if err := c.persistSiteExplorerMachineCreation(enabled); err != nil {
+		return fmt.Errorf("persist NICo Site Explorer machine creation to %t: %w", enabled, err)
 	}
 	target, err := normalizeForgeAdminTarget("", "", 0, "")
 	if err != nil {
