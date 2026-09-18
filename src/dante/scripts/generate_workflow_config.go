@@ -4,8 +4,10 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/printer"
 	"go/token"
@@ -595,20 +597,26 @@ var (
 	return writeGoFile(WorkflowTypesPath, fset, f)
 }
 
+// writeGoFile serializes the AST and gofmt-formats the result before writing
+// it. go/printer alone leaves the injected registry comments unindented and
+// with trailing spaces, which the CI "Go checks" job (regenerate, gofmt, git
+// diff --exit-code) reports as drift whenever a contributor forgets the
+// manual gofmt step after running this generator.
 func writeGoFile(path string, fset *token.FileSet, f *ast.File) error {
-	o, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0600)
-	if err != nil {
-		return fmt.Errorf("failed to open path '%s' for writing: %w", path, err)
-	}
-	defer o.Close()
-
+	var buf bytes.Buffer
 	c := printer.Config{
 		Mode:     printer.UseSpaces | printer.TabIndent,
 		Tabwidth: 8,
 	}
-	err = c.Fprint(o, fset, f)
+	if err := c.Fprint(&buf, fset, f); err != nil {
+		return fmt.Errorf("failed to serialize '%s': %w", path, err)
+	}
+	formatted, err := format.Source(buf.Bytes())
 	if err != nil {
-		return fmt.Errorf("failed to serialize and write to path '%s': %w", path, err)
+		return fmt.Errorf("failed to gofmt '%s': %w", path, err)
+	}
+	if err := os.WriteFile(path, formatted, 0600); err != nil {
+		return fmt.Errorf("failed to write path '%s': %w", path, err)
 	}
 	return nil
 }
