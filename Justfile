@@ -11,6 +11,7 @@ export AZ_CLI_VERSION := "2.82.0"
 
 export GO_VERSION := "1.25.0"
 export GOSEC_VERSION := "2.22.0"
+export STATICCHECK_VERSION := "2026.1"
 
 export NVM_VERSION := "v0.40.1"
 

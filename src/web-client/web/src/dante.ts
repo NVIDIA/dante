@@ -14,7 +14,7 @@
 // Extend the Window interface to include DANTE functions
 declare global {
   interface Window {
-    DANTE_HandleEvent?: (eventType: string, payload: any) => void;
+    DANTE_HandleEvent?: (eventType: string, payload: unknown) => void;
   }
 }
 
@@ -32,7 +32,7 @@ export function isDanteAvailable(): boolean {
  * @param eventType - The type of event (e.g., "fps", "load_event", "custom_event")
  * @param payload - The event payload (any JSON-serializable data)
  */
-export function handleEvent(eventType: string, payload: any): void {
+export function handleEvent(eventType: string, payload: unknown): void {
   if (typeof window.DANTE_HandleEvent === "function") {
     try {
       window.DANTE_HandleEvent(eventType, payload);
@@ -60,7 +60,7 @@ export function handleEvent(eventType: string, payload: any): void {
 export function danteLog(
   level: "info" | "warn" | "error" | "debug",
   message: string,
-  data?: any
+  data?: unknown
 ): void {
   const payload = {
     message,

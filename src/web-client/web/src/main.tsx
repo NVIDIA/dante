@@ -7,12 +7,27 @@ import "./index.css";
 import App from "./App.tsx";
 import { AppStreamer, ApplicationMessage } from "@nvidia/omniverse-webrtc-streaming-library";
 
+declare global {
+  interface Window {
+    AppStreamer: typeof AppStreamer;
+    sendMessageToKitAppWithID: (
+      eventType: string,
+      payload: ApplicationMessage["payload"],
+      id: number,
+    ) => void;
+    sendMessageToKitApp: (eventType: string, payload: ApplicationMessage["payload"]) => void;
+    loadUSDAScene: (usda: string) => void;
+    beginLogSmuggling: () => void;
+    endLogSmuggling: () => void;
+  }
+}
+
 // Append AppStreamer and sendCommand to the window object so that they can used in a Playwright evaluation
 // call from Golang! See src/dante/pkg/streamer/scrape.go
-(window as any).AppStreamer = AppStreamer;
-(window as any).sendMessageToKitAppWithID = (
+window.AppStreamer = AppStreamer;
+window.sendMessageToKitAppWithID = (
   event_type: string,
-  payload: any,
+  payload: ApplicationMessage["payload"],
   id: number,
 ) => {
   const message: ApplicationMessage = {
@@ -25,11 +40,11 @@ import { AppStreamer, ApplicationMessage } from "@nvidia/omniverse-webrtc-stream
   AppStreamer.sendMessage(message);
 };
 
-(window as any).sendMessageToKitApp = (event_type: string, payload: any) => {
-  (window as any).sendMessageToKitAppWithID(event_type, payload, 0);
+window.sendMessageToKitApp = (event_type: string, payload: ApplicationMessage["payload"]) => {
+  window.sendMessageToKitAppWithID(event_type, payload, 0);
 };
 
-(window as any).loadUSDAScene = (usda: string) => {
+window.loadUSDAScene = (usda: string) => {
   const message: ApplicationMessage = {
     event_type: `open_usda_literal_request`,
     payload: {
@@ -40,7 +55,7 @@ import { AppStreamer, ApplicationMessage } from "@nvidia/omniverse-webrtc-stream
   AppStreamer.sendMessage(message);
 };
 
-(window as any).beginLogSmuggling = () => {
+window.beginLogSmuggling = () => {
   const message: ApplicationMessage = {
     event_type: `begin_log_smuggling_request`,
     payload: {
@@ -50,7 +65,7 @@ import { AppStreamer, ApplicationMessage } from "@nvidia/omniverse-webrtc-stream
   AppStreamer.sendMessage(message);
 };
 
-(window as any).endLogSmuggling = () => {
+window.endLogSmuggling = () => {
   const message: ApplicationMessage = {
     event_type: `end_log_smuggling_request`,
     payload: {

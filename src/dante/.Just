@@ -36,12 +36,11 @@ _dante-generate:
 dante-fmt:
     go fmt ./...
 
-# check if dante codebase has been properly fmt'ed - useful for CI
+# Compare contents so refreshed asset timestamps do not count as changes.
 [group("dante")]
 [working-directory: "./src/dante"]
 dante-check-fmt: dante-fmt
-    git diff-files .
-    git diff-files --quiet .
+    git diff --exit-code -- .
 
 # check if dante codebase has deadcode - useful for CI
 [group("dante")]

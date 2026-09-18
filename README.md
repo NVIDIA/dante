@@ -84,6 +84,10 @@ For local source development, use the Go toolchain declared in
 [`src/dante/go.mod`](src/dante/go.mod) and install
 [`just`](https://github.com/casey/just).
 
+Pull requests to `main` run the [Dante build checks](ci/README.md), covering
+formatting, lint, tests, the runtime image, and workspace validation. The same
+checks can be started on demand from the **Dante Build** GitHub Actions workflow.
+
 ## Quickstart
 
 Clone the repository and build the local DANTE image:

@@ -8,7 +8,9 @@ this directory:
   runs [`ci/validate-workspaces.sh`](../validate-workspaces.sh), which loads
   every `dante*.yaml` in a workspace and executes **every** workflow it declares
   in dry-run mode. Adding a directory is enough to get a status check; no
-  workflow edit is required.
+  workflow edit is required. On pull requests to `main`,
+  [Dante Build](../README.md) runs these checks after lint, tests, and the
+  runtime image build pass.
 - **Snapshot diffing.** `just dante-check-snapshots` runs a single workflow per
   workspace and diffs the resulting `dante-actions.jsonl` against the committed
   copy, so a change in *planned actions* fails the check.
@@ -348,7 +350,7 @@ chosen:
 | Event | Runner | Why |
 | --- | --- | --- |
 | `push`, `workflow_dispatch` | `linux-amd64-cpu4` | Shared NVIDIA fleet, `nv-cpu-general` group |
-| `pull_request` | `ubuntu-latest` | Shared fleet rejects `pull_request` jobs |
+| `pull_request` (through Dante Build) | `ubuntu-24.04` | Shared fleet rejects `pull_request` jobs |
 
 Override either with the `runner` input on **Run workflow**, or pass `runner`
 when calling the workflow from another workflow.
