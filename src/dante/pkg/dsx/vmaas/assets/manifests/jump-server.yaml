@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Tenant jump server: a shell in the host cluster with kubectl and k9s
+# pointed at the tenant control plane through its in-cluster endpoint
+# (admin.svc). Ported unchanged from dsx-sbom
+# components/launchlayer-vmaas-compute-bootstrap/templates/
+# deployment-jump-server.yaml (ytl-dev2-dh1 runs it with jumpServer.enabled).
+#   microk8s kubectl -n <tenant ns> exec -it deploy/tenant-jump-server -- bash
+# Placeholders (uppercase, dante-prefixed) are rendered by pkg/dsx/vmaas before apply.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tenant-jump-server
+  namespace: DANTE_TENANT_NAMESPACE
+  labels:
+    app: tenant-jump-server
+    app.kubernetes.io/managed-by: dante
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tenant-jump-server
+  template:
+    metadata:
+      labels:
+        app: tenant-jump-server
+    spec:
+      containers:
+        - name: tenant-jump-server
+          image: DANTE_JUMP_SERVER_IMAGE
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -e
+              apt-get update -qq
+              apt-get install -y -qq apt-transport-https ca-certificates curl gpg >/dev/null
+              mkdir -p /etc/apt/keyrings
+              curl -fsSL https://pkgs.k8s.io/core:/stable:/DANTE_KUBECTL_MINOR/deb/Release.key | gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+              echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/DANTE_KUBECTL_MINOR/deb/ /' > /etc/apt/sources.list.d/kubernetes.list
+              apt-get update -qq && apt-get install -y -qq kubectl >/dev/null
+              arch="$(dpkg --print-architecture)"
+              curl -sSL -o /tmp/k9s.deb "https://github.com/derailed/k9s/releases/download/DANTE_K9S_VERSION/k9s_linux_${arch}.deb" && apt-get install -y /tmp/k9s.deb
+              touch /tmp/ready
+              sleep infinity
+          readinessProbe:
+            exec:
+              command: ["test", "-f", "/tmp/ready"]
+            periodSeconds: 10
+          env:
+            - name: KUBECONFIG
+              value: /root/.kube/config
+          volumeMounts:
+            - name: kubeconfig
+              mountPath: /root/.kube/config
+              subPath: admin.svc
+      volumes:
+        - name: kubeconfig
+          secret:
+            secretName: DANTE_TENANT_KUBECONFIG_SECRET

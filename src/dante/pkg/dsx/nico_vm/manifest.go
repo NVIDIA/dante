@@ -20,15 +20,38 @@ type stackManifest struct {
 	VMs      map[string]any `yaml:"vms"`
 }
 
-func renderStackManifest(machineCount, forceInject int, exampleDirectory, hostArchitecture string) ([]byte, error) {
-	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, hostArchitecture, false)
+// nestedVirtualizationMachineType is the QEMU machine for ARM64 managed hosts
+// whose guests must themselves run KVM (VMaaS tenant workers): virt with the
+// virtual EL2 exposed. It needs a host kernel booted with kvm-arm.mode=nested
+// and QEMU 10.1.0 or newer (see vmaas.InstallHostQEMU); the vm daemon appends
+// accel=kvm. x86_64 hosts need no machine option: KVM exposes VMX/SVM to a
+// -cpu host guest when the kvm_intel/kvm_amd nested parameter is on.
+const nestedVirtualizationMachineType = "virt,virtualization=on"
+
+// nestedVirtualizationFirmware is the edk2 image installed by
+// install-vmaas-host-qemu (vmaas.HostFirmwarePath). The distro's 24.04 edk2
+// (2024.02) faults with a Synchronous Exception as soon as it is entered at
+// EL2 under KVM nested virtualization; 2025.11+ boots.
+const nestedVirtualizationFirmware = "/opt/qemu-efi-aarch64/QEMU_EFI.fd"
+
+// nestedVirtualizationCPUModel hides SVE from nested-virt hosts. A guest
+// kernel entered at EL2 (Ubuntu 6.8 NKE imager, node image) writes ZCR_EL2
+// during boot; the 6.17 host's nested KVM does not emulate it
+// (WARN at arch/arm64/include/asm/kvm_emulate.h:596 perform_access, ESR ISS
+// 0x310424 = S3_4_C1_C2_0) and the guest dies before its console is up.
+// With sve=off the same imager boots to systemd. The scout kernel never
+// touches the register, which is why discovery boots worked regardless.
+const nestedVirtualizationCPUModel = "host,sve=off"
+
+func renderStackManifest(machineCount, forceInject int, exampleDirectory, hostArchitecture string, nestedVirtualization bool) ([]byte, error) {
+	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, hostArchitecture, nestedVirtualization, false)
 }
 
 // renderBootstrapStackManifest omits hosts, their BMCs, and directly injected DPU guests.
 // The remaining guests create the complete network topology so NICo can attach
 // to it before the omitted guests perform their one-shot first boot.
-func renderBootstrapStackManifest(machineCount, forceInject int, exampleDirectory, hostArchitecture string) ([]byte, error) {
-	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, hostArchitecture, true)
+func renderBootstrapStackManifest(machineCount, forceInject int, exampleDirectory, hostArchitecture string, nestedVirtualization bool) ([]byte, error) {
+	return renderStackManifestForPhase(machineCount, forceInject, exampleDirectory, hostArchitecture, nestedVirtualization, true)
 }
 
 // renderDeferredStackManifest selects the one-shot PXE guests. It is used to
@@ -71,7 +94,42 @@ func renderDeferredStackManifest(machineCount, forceInject int, hostArchitecture
 	return append([]byte(header), rendered...), nil
 }
 
-func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory, hostArchitecture string, deferForced bool) ([]byte, error) {
+// renderHostStackManifest lists only the selected managed hosts (image stubs,
+// no networks) so `vm stack down -f` scopes removal to those guests: the
+// stack's other machines are reported as orphans and left running, and the
+// registration survives. This is the only supported way to remove
+// stack-owned machines (`vm rm` refuses them).
+func renderHostStackManifest(numbers []int, forceInject int, hostArchitecture string) ([]byte, error) {
+	if hostArchitecture != "amd64" && hostArchitecture != "arm64" {
+		return nil, fmt.Errorf("NICo VM host architecture must be amd64 or arm64")
+	}
+	if len(numbers) == 0 {
+		return nil, fmt.Errorf("at least one managed host must be selected")
+	}
+	result := stackManifest{Name: "nico-local", Images: map[string]any{}, Networks: map[string]any{}, VMs: make(map[string]any, len(numbers))}
+	hostImage := "nico-local/node"
+	if hostArchitecture == "arm64" {
+		hostImage = "nico-local/node-arm64"
+	}
+	for _, number := range numbers {
+		if number < 1 {
+			return nil, fmt.Errorf("managed host numbers must be positive")
+		}
+		image := hostImage
+		if hostArchitecture == "arm64" && number > forceInject {
+			image = "nico-local/blank-host"
+		}
+		result.VMs[fmt.Sprintf("nico-local-host-%d", number)] = map[string]any{"image": image}
+	}
+	rendered, err := yaml.Marshal(result)
+	if err != nil {
+		return nil, fmt.Errorf("render NICo host VM manifest: %w", err)
+	}
+	header := "# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.\n# SPDX-License-Identifier: Apache-2.0\n\n"
+	return append([]byte(header), rendered...), nil
+}
+
+func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory, hostArchitecture string, nestedVirtualization, deferForced bool) ([]byte, error) {
 	if err := validateMachinePartition(machineCount, forceInject); err != nil {
 		return nil, err
 	}
@@ -153,6 +211,11 @@ func renderStackManifestForPhase(machineCount, forceInject int, exampleDirectory
 				vm["memory_mib"] = 16384
 				vm["nic_model"] = "virtio-net-pci"
 				vm["firmware"] = "/usr/share/qemu-efi-aarch64/QEMU_EFI.fd"
+				if nestedVirtualization {
+					vm["machine_type"] = nestedVirtualizationMachineType
+					vm["firmware"] = nestedVirtualizationFirmware
+					vm["cpu_model"] = nestedVirtualizationCPUModel
+				}
 				if number > forceInject {
 					vm["image"] = "nico-local/blank-host"
 					delete(vm, "env")

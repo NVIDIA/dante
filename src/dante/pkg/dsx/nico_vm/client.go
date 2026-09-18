@@ -186,7 +186,7 @@ for source_file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt
 done
 sudo_cmd rm -f -- "${dante_hashicorp_source}" "${dante_hashicorp_key}"
 sudo_cmd apt-get update
-sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get install -y %s
+sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y %s
 %s
 if [ "${external_hashicorp_source}" != true ]; then
   key_file="$(mktemp)"
@@ -202,7 +202,7 @@ if [ "${external_hashicorp_source}" != true ]; then
   sudo_cmd install -m 0644 "${repository_file}" "${dante_hashicorp_source}"
   sudo_cmd apt-get update
 fi
-sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get install -y packer
+sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y packer
 printf 'DANTE_NICO_VM_UID=%%s\n' "${runtime_uid}"
 `, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), trackedPackageList, packageList, crossArchitectureBinfmtRemoteScript(true))
 	output, err := c.runWithEnv(installScript, map[string]string{"SUDO_PASSWORD": req.SudoPassword})
@@ -829,6 +829,8 @@ affinity_dropin="${affinity_directory}/50-dante-kvm-affinity.conf"
 affinity_marker="# Managed by DANTE install-nico-vm-prereqs."
 launcher_path="$(dirname "${vm_binary}")/vm-daemon-kvm-launcher"
 launcher_marker="# Managed by DANTE install-nico-vm-prereqs for refreshed KVM group access."
+qemu_dropin="${affinity_directory}/60-dante-vmaas-qemu.conf"
+qemu_marker="# Managed by DANTE install-vmaas-host-qemu."
 if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
   test -x "${vm_binary}" || {
     echo "workspace-local vm binary is unavailable while ${daemon_unit} remains installed: ${vm_binary}" >&2
@@ -838,6 +840,19 @@ if [ -e "${daemon_unit}" ] || [ -L "${daemon_unit}" ]; then
 fi
 managed_runtime_removed=false
 managed_affinity_removed=false
+if [ -e "${qemu_dropin}" ] || [ -L "${qemu_dropin}" ]; then
+  [ -f "${qemu_dropin}" ] && [ ! -L "${qemu_dropin}" ] || {
+    echo "refusing invalid DANTE VMaaS QEMU drop-in: ${qemu_dropin}" >&2
+    exit 1
+  }
+  IFS= read -r installed_qemu_marker < "${qemu_dropin}"
+  [ "${installed_qemu_marker}" = "${qemu_marker}" ] || {
+    echo "refusing unmanaged VMaaS QEMU drop-in: ${qemu_dropin}" >&2
+    exit 1
+  }
+  rm -f -- "${qemu_dropin}"
+  managed_runtime_removed=true
+fi
 if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
   [ -f "${affinity_dropin}" ] && [ ! -L "${affinity_dropin}" ] || {
     echo "refusing invalid DANTE KVM affinity drop-in: ${affinity_dropin}" >&2
@@ -971,7 +986,15 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	if err != nil {
 		return DeployResult{}, err
 	}
-	manifest, err := renderStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture)
+	if req.NestedVirtualization && hostArchitecture == "arm64" {
+		if _, err := c.runWithEnv(nestedVirtualizationPreflightScript, map[string]string{
+			"VM_BIN":                     path.Join(workingDirectory, "bin", "vm"),
+			"NICO_LOCAL_NESTED_FIRMWARE": nestedVirtualizationFirmware,
+		}); err != nil {
+			return DeployResult{}, fmt.Errorf("nested virtualization preflight: %w", err)
+		}
+	}
+	manifest, err := renderStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture, req.NestedVirtualization)
 	if err != nil {
 		return DeployResult{}, err
 	}
@@ -981,7 +1004,7 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	}
 	bootstrapStackPath := stackPath
 	deferredStackPath := stackPath
-	bootstrapManifest, renderErr := renderBootstrapStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture)
+	bootstrapManifest, renderErr := renderBootstrapStackManifest(req.Machines, req.ForceInject, path.Join(assetDirectory, "examples", "nico-local"), hostArchitecture, req.NestedVirtualization)
 	if renderErr != nil {
 		return DeployResult{}, renderErr
 	}
@@ -1338,7 +1361,7 @@ if [ -e "${package_marker}" ] || [ -L "${package_marker}" ]; then
     packages_to_remove+=("${package_name}")
   done <"${package_marker}"
   if [ "${#packages_to_remove[@]}" -gt 0 ]; then
-    sudo_cmd env DEBIAN_FRONTEND=noninteractive apt-get remove -y -- "${packages_to_remove[@]}"
+    sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get remove -y -- "${packages_to_remove[@]}"
   else
     echo "no apt packages were introduced by DANTE; leaving host packages unchanged"
   fi
@@ -1486,3 +1509,30 @@ func shellQuote(value string) string {
 func remoteShellPrefix() string {
 	return "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n"
 }
+
+// nestedVirtualizationPreflightScript checks, before any guest is created,
+// the three station-side prerequisites nested_virtualization relies on. Each
+// failure names the step that provides it, so a fresh bring-up fails fast
+// with a fix instead of producing hosts that hang in firmware or in the
+// guest kernel.
+const nestedVirtualizationPreflightScript = `
+set -eu
+grep -qw 'kvm-arm.mode=nested' /proc/cmdline || {
+  echo "PRECONDITION FAILED: the host kernel was not booted with kvm-arm.mode=nested (see /proc/cmdline); add it to GRUB_CMDLINE_LINUX, update-grub and reboot before deploying nested-virtualization hosts" >&2
+  exit 1
+}
+[ -r "${NICO_LOCAL_NESTED_FIRMWARE}" ] || {
+  echo "PRECONDITION FAILED: ${NICO_LOCAL_NESTED_FIRMWARE} is missing; run install-vmaas-host-qemu (it installs the edk2 build that boots at EL2) before deploy-nico-vms" >&2
+  exit 1
+}
+daemon_pid="$(pgrep -f "^${VM_BIN} daemon$" | head -1 || true)"
+[ -n "${daemon_pid}" ] || { echo "PRECONDITION FAILED: the vm daemon for ${VM_BIN} is not running; run install-nico-vm-prereqs" >&2; exit 1; }
+override="$(tr '\0' '\n' <"/proc/${daemon_pid}/environ" | sed -n 's/^VM_QEMU_SYSTEM_AARCH64=//p' | tail -1)"
+[ -n "${override}" ] && [ -x "${override}" ] || {
+  echo "PRECONDITION FAILED: the running vm daemon has no VM_QEMU_SYSTEM_AARCH64 override (nested guests need QEMU 10.1+); run install-vmaas-host-qemu after install-nico-vm-prereqs so the daemon is restarted with it" >&2
+  exit 1
+}
+"${override}" -machine virt,help 2>/dev/null | grep -qE '^[[:space:]]*virtualization=' || {
+  echo "PRECONDITION FAILED: ${override} has no virtualization machine option" >&2; exit 1; }
+echo "nested virtualization preflight: kvm-arm.mode=nested, firmware ${NICO_LOCAL_NESTED_FIRMWARE}, daemon QEMU ${override}"
+`

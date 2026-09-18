@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# frr-k8s (NGC fcypcg1knhby/vmaas-dev chart) values overlay for the VMaaS
+# tenant cluster, layered on the chart's own values.yaml and
+# values-images.yaml (pulled from the chart). Ported from dsx-sbom
+# components/launchlayer-vmaas-compute/templates/app-frr-k8s.yaml's
+# valuesObject (image repositories under the vmaas-dev org, pull secret)
+# plus ytl-dev2-dh1's customValues (defaultFrrConfig.create).
+# Placeholders (uppercase, dante-prefixed) are rendered by pkg/dsx/vmaas before install.
+imagePullSecrets:
+  - name: DANTE_PULL_SECRET_NAME
+frrk8s:
+  image:
+    repository: DANTE_IMAGE_REPOSITORY_PREFIX/frr-k8s
+  frr:
+    image:
+      repository: DANTE_IMAGE_REPOSITORY_PREFIX/frr
+defaultFrrConfig:
+  create: true

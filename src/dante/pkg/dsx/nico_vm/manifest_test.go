@@ -64,7 +64,7 @@ esac
 
 func TestRenderStackManifestScalesAndPartitionsManagedHosts(t *testing.T) {
 	exampleDirectory := "/home/devtech1/nico/vm/assets/test/examples/nico-local"
-	content, err := renderStackManifest(5, 2, exampleDirectory, "amd64")
+	content, err := renderStackManifest(5, 2, exampleDirectory, "amd64", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestRenderStackManifestScalesAndPartitionsManagedHosts(t *testing.T) {
 }
 
 func TestRenderBootstrapStackManifestDefersPXEGuests(t *testing.T) {
-	content, err := renderBootstrapStackManifest(5, 2, "/home/devtech1/nico/vm/assets/test/examples/nico-local", "amd64")
+	content, err := renderBootstrapStackManifest(5, 2, "/home/devtech1/nico/vm/assets/test/examples/nico-local", "amd64", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestRenderBootstrapStackManifestDefersPXEGuests(t *testing.T) {
 
 func TestRenderStackManifestUsesNativeARM64PXEHosts(t *testing.T) {
 	exampleDirectory := "/home/devtech1/nico/vm/assets/test/examples/nico-local"
-	content, err := renderStackManifest(3, 0, exampleDirectory, "arm64")
+	content, err := renderStackManifest(3, 0, exampleDirectory, "arm64", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,11 +251,11 @@ func TestRenderStackManifestRejectsInvalidPartition(t *testing.T) {
 		machines int
 		forced   int
 	}{{0, 0}, {100, 0}, {3, -1}, {3, 4}} {
-		if _, err := renderStackManifest(test.machines, test.forced, "/home/devtech1/nico/vm/assets/test/examples/nico-local", "amd64"); err == nil {
+		if _, err := renderStackManifest(test.machines, test.forced, "/home/devtech1/nico/vm/assets/test/examples/nico-local", "amd64", false); err == nil {
 			t.Errorf("renderStackManifest(%d, %d) succeeded", test.machines, test.forced)
 		}
 	}
-	if _, err := renderStackManifest(3, 0, "/opt/nico-local", "riscv64"); err == nil {
+	if _, err := renderStackManifest(3, 0, "/opt/nico-local", "riscv64", false); err == nil {
 		t.Fatal("renderStackManifest accepted an unsupported host architecture")
 	}
 }
@@ -323,5 +323,53 @@ fi
 	}
 	if strings.Contains(log, "stack down") || strings.Contains(log, "stack up") {
 		t.Fatalf("PXE DPU restart recreated guests:\n%s", log)
+	}
+}
+
+func TestRenderStackManifestNestedVirtualizationOnlyTouchesARM64Hosts(t *testing.T) {
+	exampleDirectory := "/home/devtech1/nico/vm/assets/test/examples/nico-local"
+	for _, phase := range []struct {
+		name   string
+		render func() ([]byte, error)
+	}{
+		{"full", func() ([]byte, error) { return renderStackManifest(2, 1, exampleDirectory, "arm64", true) }},
+		{"bootstrap", func() ([]byte, error) { return renderBootstrapStackManifest(2, 1, exampleDirectory, "arm64", true) }},
+	} {
+		content, err := phase.render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var manifest stackManifest
+		if err := yaml.Unmarshal(content, &manifest); err != nil {
+			t.Fatal(err)
+		}
+		for name, value := range manifest.VMs {
+			vm := value.(map[string]any)
+			machineType, present := vm["machine_type"]
+			isHost := strings.HasPrefix(name, "nico-local-host-") && !strings.Contains(name, "-bmc-")
+			switch {
+			case isHost && machineType != "virt,virtualization=on":
+				t.Errorf("%s %s machine_type = %v, want virt,virtualization=on", phase.name, name, machineType)
+			case isHost && vm["firmware"] != "/opt/qemu-efi-aarch64/QEMU_EFI.fd":
+				t.Errorf("%s %s firmware = %v, want the nested-virt edk2 image", phase.name, name, vm["firmware"])
+			case isHost && vm["cpu_model"] != "host,sve=off":
+				t.Errorf("%s %s cpu_model = %v, want host,sve=off (nested KVM lacks ZCR_EL2 emulation)", phase.name, name, vm["cpu_model"])
+			case !isHost && vm["cpu_model"] == "host,sve=off":
+				t.Errorf("%s %s must keep its own CPU model", phase.name, name)
+			case !isHost && vm["firmware"] == "/opt/qemu-efi-aarch64/QEMU_EFI.fd":
+				t.Errorf("%s %s must keep the distro firmware", phase.name, name)
+			case !isHost && present:
+				t.Errorf("%s %s must not carry a machine_type (only managed hosts run nested guests): %v", phase.name, name, machineType)
+			}
+		}
+	}
+	for _, architecture := range []string{"amd64", "arm64"} {
+		content, err := renderStackManifest(2, 1, exampleDirectory, architecture, architecture == "amd64")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(content), "machine_type") {
+			t.Errorf("%s manifest (nested=%v) carries machine_type: q35 has no virtualization option and the flag is off on arm64", architecture, architecture == "amd64")
+		}
 	}
 }

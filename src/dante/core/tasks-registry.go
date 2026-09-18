@@ -90,6 +90,7 @@ import (
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
 	prepare_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_dpf"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config"
+	recreate_nico_hosts "github.com/nvidia/dante/src/dante/tasks/dsx/recreate_nico_hosts"
 	uninstall_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/uninstall_nico_vm_prereqs"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico"
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host"
@@ -102,6 +103,7 @@ import (
 	apply_cnpg_resources "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_cnpg_resources"
 	apply_csc_resources "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_csc_resources"
 	apply_launch_layer_dh_resources "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_launch_layer_dh_resources"
+	apply_launch_layer_settings "github.com/nvidia/dante/src/dante/tasks/launch-layer/apply_launch_layer_settings"
 	create_launchlayer_nats_streams "github.com/nvidia/dante/src/dante/tasks/launch-layer/create_launchlayer_nats_streams"
 	deploy_cnpg_operator "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_cnpg_operator"
 	deploy_cnpg_shared_cluster "github.com/nvidia/dante/src/dante/tasks/launch-layer/deploy_cnpg_shared_cluster"
@@ -148,6 +150,21 @@ import (
 	validate_k8s "github.com/nvidia/dante/src/dante/tasks/validate_k8s"
 	validate_kas "github.com/nvidia/dante/src/dante/tasks/validate_kas"
 	validate_system "github.com/nvidia/dante/src/dante/tasks/validate_system"
+	apply_vmaas_tenant_resources "github.com/nvidia/dante/src/dante/tasks/vmaas/apply_vmaas_tenant_resources"
+	create_vmaas_tenant_control_plane "github.com/nvidia/dante/src/dante/tasks/vmaas/create_vmaas_tenant_control_plane"
+	create_vmaas_vm_image "github.com/nvidia/dante/src/dante/tasks/vmaas/create_vmaas_vm_image"
+	deploy_kamaji "github.com/nvidia/dante/src/dante/tasks/vmaas/deploy_kamaji"
+	deploy_vmaas_jump_server "github.com/nvidia/dante/src/dante/tasks/vmaas/deploy_vmaas_jump_server"
+	deprovision_vmaas_tenant_workers "github.com/nvidia/dante/src/dante/tasks/vmaas/deprovision_vmaas_tenant_workers"
+	enable_vmaas_dh_services "github.com/nvidia/dante/src/dante/tasks/vmaas/enable_vmaas_dh_services"
+	install_vmaas_host_qemu "github.com/nvidia/dante/src/dante/tasks/vmaas/install_vmaas_host_qemu"
+	install_vmaas_tenant_sdn "github.com/nvidia/dante/src/dante/tasks/vmaas/install_vmaas_tenant_sdn"
+	install_vmaas_tenant_virtualization "github.com/nvidia/dante/src/dante/tasks/vmaas/install_vmaas_tenant_virtualization"
+	mirror_vmaas_tenant_kubeconfig "github.com/nvidia/dante/src/dante/tasks/vmaas/mirror_vmaas_tenant_kubeconfig"
+	provision_vmaas_tenant_worker "github.com/nvidia/dante/src/dante/tasks/vmaas/provision_vmaas_tenant_worker"
+	provision_vmaas_vm "github.com/nvidia/dante/src/dante/tasks/vmaas/provision_vmaas_vm"
+	validate_vmaas_bootstrap "github.com/nvidia/dante/src/dante/tasks/vmaas/validate_vmaas_bootstrap"
+	validate_vmaas_tenant "github.com/nvidia/dante/src/dante/tasks/vmaas/validate_vmaas_tenant"
 )
 
 type initFunc = func(tasks.WorkflowConfig) (tasks.Task, error)
@@ -304,6 +321,8 @@ var (
 		"prepare-nico-dpf": prepare_nico_dpf.InitTask,
 		// prepare_nico_lab_config.InitTask located at tasks/dsx/prepare_nico_lab_config/lib.go:24:1,
 		"prepare-nico-lab-config": prepare_nico_lab_config.InitTask,
+		// recreate_nico_hosts.InitTask located at tasks/dsx/recreate_nico_hosts/lib.go:27:1,
+		"recreate-nico-hosts": recreate_nico_hosts.InitTask,
 		// uninstall_nico_vm_prereqs.InitTask located at tasks/dsx/uninstall_nico_vm_prereqs/lib.go:24:1,
 		"uninstall-nico-vm-prereqs": uninstall_nico_vm_prereqs.InitTask,
 		// validate_nico.InitTask located at tasks/dsx/validate_nico/lib.go:34:1,
@@ -344,6 +363,8 @@ var (
 		"apply-csc-resources": apply_csc_resources.InitTask,
 		// apply_launch_layer_dh_resources.InitTask located at tasks/launch-layer/apply_launch_layer_dh_resources/lib.go:25:1,
 		"apply-launch-layer-dh-resources": apply_launch_layer_dh_resources.InitTask,
+		// apply_launch_layer_settings.InitTask located at tasks/launch-layer/apply_launch_layer_settings/lib.go:25:1,
+		"apply-launch-layer-settings": apply_launch_layer_settings.InitTask,
 		// create_launchlayer_nats_streams.InitTask located at tasks/launch-layer/create_launchlayer_nats_streams/lib.go:26:1,
 		"create-launchlayer-nats-streams": create_launchlayer_nats_streams.InitTask,
 		// deploy_cnpg_operator.InitTask located at tasks/launch-layer/deploy_cnpg_operator/lib.go:25:1,
@@ -436,6 +457,36 @@ var (
 		"validate-kas": validate_kas.InitTask,
 		// validate_system.InitTask located at tasks/validate_system/lib.go:28:1,
 		"validate-system": validate_system.InitTask,
+		// apply_vmaas_tenant_resources.InitTask located at tasks/vmaas/apply_vmaas_tenant_resources/lib.go:25:1,
+		"apply-vmaas-tenant-resources": apply_vmaas_tenant_resources.InitTask,
+		// create_vmaas_tenant_control_plane.InitTask located at tasks/vmaas/create_vmaas_tenant_control_plane/lib.go:25:1,
+		"create-vmaas-tenant-control-plane": create_vmaas_tenant_control_plane.InitTask,
+		// create_vmaas_vm_image.InitTask located at tasks/vmaas/create_vmaas_vm_image/lib.go:25:1,
+		"create-vmaas-vm-image": create_vmaas_vm_image.InitTask,
+		// deploy_kamaji.InitTask located at tasks/vmaas/deploy_kamaji/lib.go:25:1,
+		"deploy-kamaji": deploy_kamaji.InitTask,
+		// deploy_vmaas_jump_server.InitTask located at tasks/vmaas/deploy_vmaas_jump_server/lib.go:25:1,
+		"deploy-vmaas-jump-server": deploy_vmaas_jump_server.InitTask,
+		// deprovision_vmaas_tenant_workers.InitTask located at tasks/vmaas/deprovision_vmaas_tenant_workers/lib.go:25:1,
+		"deprovision-vmaas-tenant-workers": deprovision_vmaas_tenant_workers.InitTask,
+		// enable_vmaas_dh_services.InitTask located at tasks/vmaas/enable_vmaas_dh_services/lib.go:25:1,
+		"enable-vmaas-dh-services": enable_vmaas_dh_services.InitTask,
+		// install_vmaas_host_qemu.InitTask located at tasks/vmaas/install_vmaas_host_qemu/lib.go:25:1,
+		"install-vmaas-host-qemu": install_vmaas_host_qemu.InitTask,
+		// install_vmaas_tenant_sdn.InitTask located at tasks/vmaas/install_vmaas_tenant_sdn/lib.go:25:1,
+		"install-vmaas-tenant-sdn": install_vmaas_tenant_sdn.InitTask,
+		// install_vmaas_tenant_virtualization.InitTask located at tasks/vmaas/install_vmaas_tenant_virtualization/lib.go:25:1,
+		"install-vmaas-tenant-virtualization": install_vmaas_tenant_virtualization.InitTask,
+		// mirror_vmaas_tenant_kubeconfig.InitTask located at tasks/vmaas/mirror_vmaas_tenant_kubeconfig/lib.go:25:1,
+		"mirror-vmaas-tenant-kubeconfig": mirror_vmaas_tenant_kubeconfig.InitTask,
+		// provision_vmaas_tenant_worker.InitTask located at tasks/vmaas/provision_vmaas_tenant_worker/lib.go:25:1,
+		"provision-vmaas-tenant-worker": provision_vmaas_tenant_worker.InitTask,
+		// provision_vmaas_vm.InitTask located at tasks/vmaas/provision_vmaas_vm/lib.go:25:1,
+		"provision-vmaas-vm": provision_vmaas_vm.InitTask,
+		// validate_vmaas_bootstrap.InitTask located at tasks/vmaas/validate_vmaas_bootstrap/lib.go:25:1,
+		"validate-vmaas-bootstrap": validate_vmaas_bootstrap.InitTask,
+		// validate_vmaas_tenant.InitTask located at tasks/vmaas/validate_vmaas_tenant/lib.go:25:1,
+		"validate-vmaas-tenant": validate_vmaas_tenant.InitTask,
 		// The above code is autogenerated - do not change
 	}
 )

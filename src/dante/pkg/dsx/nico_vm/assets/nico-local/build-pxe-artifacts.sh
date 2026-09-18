@@ -137,7 +137,7 @@ if ! docker image inspect "$builder_image" >/dev/null 2>&1; then
   prep_container="nico-local-pxe-builder-$(id -u)-$$"
   docker create --name "$prep_container" --entrypoint sh "$builder_base_image" -ec '
     apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y --no-install-recommends \
       binutils bubblewrap btrfs-progs cpio debian-archive-keyring debootstrap \
       dosfstools e2fsprogs erofs-utils fakeroot file mtools openssl \
       python3-pefile kmod qemu-utils sbsigntool squashfs-tools systemd systemd-boot \

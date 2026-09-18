@@ -31,3 +31,29 @@ Before this provenance file and the DANTE module-path adaptation were added,
 the SHA-256 of the sorted manifest of the 340 imported files was
 `b8298362644a0aaaaefbfd024e4ca27b944e0ff2e07e951a3e9eed22bd74e0b1`. Each manifest line contains the file's SHA-256, two spaces, its
 source-relative POSIX path, and a newline; lines are sorted by path.
+
+## DANTE divergences from the snapshot
+
+These changes are not in the `vmctl` snapshot and must be carried forward
+(or upstreamed) on the next refresh:
+
+- Stack manifests accept `machine_type` on a VM (`internal/stack/config.go`,
+  `stackdiff: recreate`), plumbed through `machinespec.Overrides.MachineType`
+  into `domain.Machine.MachineType`, which the QEMU client already honored as
+  the full `-machine` value (it appends `accel=` unless present). DANTE uses
+  `virt,virtualization=on` on ARM64 managed hosts so nested KVM guests get a
+  virtual EL2. The resolver rejects values containing whitespace.
+- `internal/clients/qemu/command.go` resolves the system emulator through
+  `VM_QEMU_SYSTEM_AARCH64` / `VM_QEMU_SYSTEM_X86_64` from the daemon's own
+  environment before falling back to the PATH name, so a host can run guests
+  on a newer QEMU build (nested virtualization needs 10.1.0+) while the distro
+  package stays installed. DANTE sets the variable through a
+  `vm-daemon.service` user drop-in written by `install-vmaas-host-qemu`.
+- Unit tests for the above live in `internal/clients/qemu/command_test.go`,
+  `internal/machinespec/resolver_test.go`, and
+  `internal/stack/config_machine_type_test.go`.
+- `internal/vmd/power.go`: a BMC `GracefulShutdown` (`vm stop`) that the
+  guest ignores is escalated to `vm kill` when the guest is still running
+  afterwards. A guest parked in UEFI firmware never answers ACPI power-down,
+  and NICo's host power cycle retries GracefulShutdown forever otherwise
+  (seen live after recreating hosts). Test: `internal/vmd/power_shutdown_test.go`.

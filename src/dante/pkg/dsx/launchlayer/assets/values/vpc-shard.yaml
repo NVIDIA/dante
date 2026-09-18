@@ -113,18 +113,23 @@ vpcShard:
           # matches upstream exactly when unset, so this is a revert to real
           # behavior, not a new deviation.
           flat-networking: false
-        # Deliberate deviation from real DH (which leaves this at the
-        # chart's own default udn.enabled: true): this lab has no
-        # OVN-Kubernetes/MetalLB FRR CRDs installed, and our only
-        # configured instance types (values/shard-allocation.yaml's l40s/
-        # dgx200) are compute-form baremetal-host, never baremetal-node --
-        # the only compute-form that actually exercises the UDN-backed
-        # VirtualNetworkClient. Confirmed structurally safe: UDN struct
-        # validation (internal/clients/config.go) only runs
-        # `if c.UDN.Enabled`, so disabling it doesn't leave any orphaned
-        # "required" UDN field unfilled. Confirmed via source
-        # (internal/services/bm/*.go has zero references to udn/OVN/FRR)
-        # that the baremetal-host path this lab actually uses never
-        # touches this client either way.
+        # UDN-backed virtualized VPCs (VMs). vpc-shard's VirtualMachine
+        # provisioner handles VPCs of vpc_type VIRTUALIZED: it creates the
+        # NICo backing VPC, then the tenant namespace (named after the VPC
+        # id) and a ClusterUserDefinedNetwork the VMs attach to, and the FRR
+        # routing. virtual-instance-controller places VMs in that namespace,
+        # so without this every VM request loops on "namespace not found"
+        # (seen live). The tenant kubeconfig is the same mount the DH pods
+        # share (additionalVolumeMounts above). site-prefixes are the VM
+        # subnet pool; they must not overlap NICo's bare-metal block
+        # (site-prefix above), the tenant pod network (172.16.0.0/16) or the
+        # OVN join subnet (100.64.0.0/16).
         udn:
-          enabled: false
+          enabled: true
+          site-prefixes:
+            - 10.193.0.0/24
+          subnet-prefix-length: 28
+          host-subnet: 29
+          mode: kubeconfig-path
+          kubeconfig-path: /opt/launchlayer/admin.conf
+          no-overlay: false

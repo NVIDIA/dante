@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Lab-sizing overlay for longhorn, applied on top of values/longhorn.yaml
+# when install-vmaas-tenant-virtualization runs with lab_sizing. The chart
+# defaults (3 replicas of each CSI sidecar Deployment, 2 UI replicas) are
+# sized for a many-worker tenant; on a two-worker lab all of them land on
+# the single nodeType=cpu worker (14 pods, ~240m CPU) next to the
+# ovn-kubernetes, KubeVirt, CDI and gpu-operator control components and push
+# that node past its allocatable CPU (seen live: 109% requested). ytl keeps
+# the chart defaults, so this stays off unless a site asks for it.
+csi:
+  attacherReplicaCount: 1
+  provisionerReplicaCount: 1
+  resizerReplicaCount: 1
+  snapshotterReplicaCount: 1
+longhornUI:
+  replicas: 1
+# The lab workers boot from a ~30 GiB virtio disk. Longhorn's defaults keep
+# 30% of it reserved and refuse to schedule below 25% free, which left no
+# room for a golden image plus CDI's import scratch volume (seen live:
+# "insufficient storage; precheck new replica failed" with 9 GiB available).
+defaultSettings:
+  storageReservedPercentageForDefaultDisk: 10
+  storageMinimalAvailablePercentage: 10
+  storageOverProvisioningPercentage: 200

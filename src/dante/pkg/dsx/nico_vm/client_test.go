@@ -166,6 +166,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/stop-dpu-builds.sh":                           false,
 		"examples/nico-local/stop-power-controller.sh":                     false,
 		"examples/nico-local/verify.sh":                                    false,
+		"examples/nico-local/recreate-hosts.sh":                            false,
 		"examples/nico-local/verify-power-control.sh":                      false,
 		"examples/nico-local/vm.yaml":                                      false,
 		"examples/nico-local/arm64-services.Dockerfile":                    false,
@@ -184,6 +185,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/bmc-mock/persistent-libvirt-boot-order.patch": false,
 		"examples/nico-local/bmc-mock/vm-restart-boot-order.patch":         false,
 		"examples/nico-local/bmc-mock/hpe-warm-reset.patch":                false,
+		"examples/nico-local/bmc-mock/bmc-event-log.patch":                 false,
 		"examples/nico-local/node/Image.pkr.hcl":                           false,
 		"examples/nico-local/node-arm64/Image.pkr.hcl":                     false,
 		"examples/nico-local/dpu/Image.pkr.hcl":                            false,
@@ -243,6 +245,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/bmc-mock/persistent-libvirt-boot-order.patch" ||
 			name == "examples/nico-local/bmc-mock/vm-restart-boot-order.patch" ||
 			name == "examples/nico-local/bmc-mock/hpe-warm-reset.patch" ||
+			name == "examples/nico-local/bmc-mock/bmc-event-log.patch" ||
 			name == "examples/nico-local/dpu/Image.pkr.hcl" || name == "examples/nico-local/dpu/machine-interface-id.sh" || name == "examples/nico-local/dpu/run-scout.sh" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-agent.service" ||
 			name == "examples/nico-local/dpu/vm-nico-metadata.service" ||
@@ -591,7 +594,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("BMC image is missing firmware/power contract %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"patch --batch --fuzz=0", "configurable-dpu-firmware.patch", "persistent-libvirt-boot-order.patch", "tar --exclude=.git", `"$patched_source"`} {
+	for _, requiredContract := range []string{"patch --batch --fuzz=0", "configurable-dpu-firmware.patch", "persistent-libvirt-boot-order.patch", "bmc-event-log.patch", "tar --exclude=.git", `"$patched_source"`} {
 		if !strings.Contains(contents["examples/nico-local/build-bmc-mock.sh"], requiredContract) {
 			t.Errorf("BMC builder is missing isolated patch contract %q", requiredContract)
 		}
@@ -599,6 +602,14 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	for _, requiredContract := range []string{"dpu_bmc_firmware", "DpuFirmwareVersions"} {
 		if !strings.Contains(contents["examples/nico-local/bmc-mock/configurable-dpu-firmware.patch"], requiredContract) {
 			t.Errorf("bmc-mock firmware patch is missing upstream simulator fix %q", requiredContract)
+		}
+	}
+	// dante's event-log patch: NICo verifies restarts through the HPE
+	// Managers/{id}/LogServices/IEL entries filtered by Created; the mock must
+	// record power actions with timestamps and honor that filter.
+	for _, requiredContract := range []string{"record_power_event", `EVENT_LOG_ID: &str = "IEL"`, "Created ge ", "Server reset."} {
+		if !strings.Contains(contents["examples/nico-local/bmc-mock/bmc-event-log.patch"], requiredContract) {
+			t.Errorf("bmc-mock event-log patch is missing contract %q", requiredContract)
 		}
 	}
 	// Upstream vmctl's boot-order patch: persistent BootOrder reaches the
@@ -1504,6 +1515,7 @@ func TestUninstallVMDaemonRemoteScriptRemovesManagedLegacyAffinityArtifacts(t *t
 	}
 	unit := filepath.Join(unitDirectory, "vm-daemon.service")
 	dropin := filepath.Join(dropinDirectory, "50-dante-kvm-affinity.conf")
+	qemuDropin := filepath.Join(dropinDirectory, "60-dante-vmaas-qemu.conf")
 	vmBinary := filepath.Join(binDirectory, "vm")
 	launcher := filepath.Join(binDirectory, "vm-daemon-kvm-launcher")
 	systemctl := filepath.Join(binDirectory, "systemctl")
@@ -1511,11 +1523,12 @@ func TestUninstallVMDaemonRemoteScriptRemovesManagedLegacyAffinityArtifacts(t *t
 		contents string
 		mode     os.FileMode
 	}{
-		unit:      {contents: "# Managed by vm setup.\n", mode: 0o644},
-		dropin:    {contents: "# Managed by DANTE install-nico-vm-prereqs.\n[Service]\n", mode: 0o644},
-		launcher:  {contents: "#!/usr/bin/env bash\nexit 0\n", mode: 0o755},
-		vmBinary:  {contents: "#!/usr/bin/env bash\nrm -f -- \"${XDG_CONFIG_HOME}/systemd/user/vm-daemon.service\"\n", mode: 0o755},
-		systemctl: {contents: "#!/usr/bin/env bash\ncase \"$*\" in *is-active*) exit 3 ;; esac\nexit 0\n", mode: 0o755},
+		unit:       {contents: "# Managed by vm setup.\n", mode: 0o644},
+		dropin:     {contents: "# Managed by DANTE install-nico-vm-prereqs.\n[Service]\n", mode: 0o644},
+		qemuDropin: {contents: "# Managed by DANTE install-vmaas-host-qemu.\n[Service]\nEnvironment=VM_QEMU_SYSTEM_AARCH64=/opt/qemu/bin/qemu-system-aarch64\n", mode: 0o644},
+		launcher:   {contents: "#!/usr/bin/env bash\nexit 0\n", mode: 0o755},
+		vmBinary:   {contents: "#!/usr/bin/env bash\nrm -f -- \"${XDG_CONFIG_HOME}/systemd/user/vm-daemon.service\"\n", mode: 0o755},
+		systemctl:  {contents: "#!/usr/bin/env bash\ncase \"$*\" in *is-active*) exit 3 ;; esac\nexit 0\n", mode: 0o755},
 	}
 	for filename, file := range files {
 		if err := os.WriteFile(filename, []byte(file.contents), file.mode); err != nil {
@@ -1528,7 +1541,7 @@ func TestUninstallVMDaemonRemoteScriptRemovesManagedLegacyAffinityArtifacts(t *t
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("legacy uninstall failed: %v\n%s", err, output)
 	}
-	for _, removed := range []string{unit, dropin, launcher, dropinDirectory} {
+	for _, removed := range []string{unit, dropin, qemuDropin, launcher, dropinDirectory} {
 		if _, err := os.Lstat(removed); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("legacy uninstall left %s: %v", removed, err)
 		}
@@ -1550,6 +1563,7 @@ func TestVMDaemonRemoteScriptsAreValidBash(t *testing.T) {
 		"deploy":             deployRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/src/infra-controller", "/home/devtech1/nico/vm"),
 		"prepare-destroy":    prepareDestroyRemoteScript("/home/devtech1/nico/vm", false),
 		"destroy":            destroyRemoteScript("/home/devtech1/nico/vm/assets/digest", "/home/devtech1/nico/vm", false),
+		"nested-preflight":   nestedVirtualizationPreflightScript,
 	} {
 		t.Run(name, func(t *testing.T) {
 			command := exec.Command("bash", "-n")

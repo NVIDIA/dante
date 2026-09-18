@@ -180,6 +180,42 @@ shardAllocationPool:
           node-types:
             - KVM-Virtual-Machine
           full-host: true
+        # Mirrors values/shard-allocation.yaml's spark-arm-node entry (VMaaS
+        # tenant worker, `compute-form: baremetal-node` + cluster-node-profile
+        # from values/settings.yaml) -- keep in sync.
+        spark-arm-node:
+          compute-form: baremetal-node
+          kind: nico
+          host-os-profile: nke-qcow-dante:2026.06.10
+          cluster-node-profile: nke-worker:1.0.0
+          node-types:
+            - KVM-Virtual-Machine
+          full-host: true
+        # VMaaS VM-capacity worker (nodeType=gpu via the nke-gpu-worker
+        # profile); the same lab hosts. shard-allocation-pool's VM node pool
+        # syncs nodeType-labelled tenant nodes, and VM instance types select
+        # node-types: [gpu].
+        spark-arm-gpu-node:
+          compute-form: baremetal-node
+          kind: nico
+          host-os-profile: nke-qcow-dante:2026.06.10
+          cluster-node-profile: nke-gpu-worker:1.0.0
+          node-types:
+            - KVM-Virtual-Machine
+          full-host: true
+        # DANTE lab VM instance type: values/settings.yaml's lab-vm profile
+        # (2 vCPU, 4Gi, no GPU) on a nodeType=gpu tenant worker.
+        vm-lab:
+          compute-form: vm
+          kind: kubevirt
+          vm-profile: lab-vm:1.0.0
+          node-types:
+            - gpu
+          # Partial-node placement (a VM does not take the whole worker); the
+          # allocator requires at least one resource dimension then.
+          full-host: false
+          cpu-cores: 2
+          memory-gbytes: 4
     nodepool:
       nico:
         enabled: true
@@ -187,10 +223,15 @@ shardAllocationPool:
         org: test-org
         api-name: nico
         site-id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
-      kubevirt:
-        enabled: false
+      # VM capacity: tenant Nodes carrying a nodeType label, read through the
+      # mirrored tenant admin kubeconfig (mirror-vmaas-tenant-kubeconfig).
+      # The config key is `vm` in every published build (v1.1.0-rc.1 and
+      # v1.1.34 alike); the former `kubevirt` key here was never read.
+      vm:
+        enabled: true
         mode: kubeconfig-path
-        kubeconfig-path: ""
+        kubeconfig-path: /opt/launchlayer/admin.conf
+        full-sync-interval: 10m
       inventory:
         enabled: true
         inventory-url: http://inventory:8080

@@ -43,6 +43,7 @@ const (
 
 type Overrides struct {
 	Arch               string
+	MachineType        string
 	CPUModel           string
 	SMBIOSManufacturer string
 	SMBIOSProduct      string

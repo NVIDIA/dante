@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Kamaji operator values. Ported from dsx-sbom components/kamaji/values.yaml
+# plus the umbrella's `kamaji.customValues` (components/sbom/values.yaml:
+# image ghcr.io/nvidia/kamaji:v1.36.0-26.6.4, cfssl v1.6.5). dsx-sbom also
+# pins the operator and etcd to control-plane nodes with a
+# node-role.kubernetes.io/control-plane affinity; a single-node MicroK8s lab
+# carries no such label, so dante leaves scheduling unconstrained and lets a
+# multi-node site add affinity through a values override if it needs it.
+# Placeholders (uppercase, dante-prefixed) are rendered by pkg/dsx/vmaas before install.
+replicaCount: 1
+# The chart's default limits (100Mi memory) OOM-kill the operator as soon as
+# its TenantControlPlane informers start (seen live: exit 137 within 20 s,
+# four restarts). dsx-sbom removes the limits with `resources: null`; keep
+# that.
+resources: null
+image:
+  repository: DANTE_KAMAJI_IMAGE_REPOSITORY
+  tag: DANTE_KAMAJI_IMAGE_TAG
+cfssl:
+  image:
+    tag: DANTE_KAMAJI_CFSSL_TAG
+kamaji-etcd:
+  selfSignedCertificates:
+    enabled: true
+  certManager:
+    enabled: false
+  persistentVolumeClaim:
+    storageClassName: DANTE_KAMAJI_ETCD_STORAGE_CLASS
+  datastore:
+    enabled: true
+    name: DANTE_KAMAJI_DATASTORE

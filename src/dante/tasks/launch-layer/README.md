@@ -31,14 +31,24 @@ Deploys the shared CloudNativePG Postgres prerequisites, the DH-tier
 | [`apply-cnpg-resources`](./apply_cnpg_resources) | Seeds the `ll_shard_allocation` Postgres password into Vault and applies the namespaces/VaultAuth/VaultStaticSecret mirror the shared CNPG cluster needs |
 | [`seed-launch-layer-dh-credentials`](./seed_launch_layer_dh_credentials) | Applies the Calico/nico-rest-api infra fixes and seeds the NGC creds, NICo serviceAuth, NATS serviceAuth, and SSH keypair the launchlayer-dh services need |
 | [`apply-launch-layer-dh-resources`](./apply_launch_layer_dh_resources) | Applies the launchlayer-dh namespace, InventorySync CRD, VaultAuth ServiceAccounts, and NGC-pull/serviceAuth secrets the inventory Helm release needs |
-| [`create-launchlayer-nats-streams`](./create_launchlayer_nats_streams) | Runs the real compute-api and vpc create-nats-streams.sh scripts against event-bus-csc as one-shot Pods |
-| [`deploy-launch-layer-dh`](./deploy_launch_layer_dh) | Installs or upgrades the DH-tier "inventory" Helm release with the full layered values stack (inventory, baremetal-instance-controller, shard-allocation, shard-allocation-pool, compute-provisioning, vpc-shard) |
+| [`create-launchlayer-nats-streams`](./create_launchlayer_nats_streams) | Runs the real compute-api, vpc and sg create-nats-streams.sh scripts against event-bus-csc as one-shot Pods (sg's KV bucket and streams are what sg-shard needs at startup) |
+| [`deploy-launch-layer-dh`](./deploy_launch_layer_dh) | Installs or upgrades the DH-tier "inventory" Helm release with the full layered values stack (inventory, baremetal-instance-controller, shard-allocation, shard-allocation-pool, compute-provisioning, vpc-shard, and the VMaaS services virtual-instance-controller / vm-image-controller / vm-images / sg-shard from `values/vmaas-services.yaml`) |
 | [`fix-nico-vpc-vni-pool`](./fix_nico_vpc_vni_pool) | Rewrites NICo's vpc-vni resource pool to the canonical ranges (LaunchLayer's whole `vni-range` as `auto_assign=false` rows, required for VPC creation's explicit-VNI allocation) and verifies the re-seeded pool |
 | [`validate-launch-layer-dh`](./validate_launch_layer_dh) | Runs the full launchlayer-dh post-deploy check suite and fails the task if any check fails |
 | [`seed-csc-db-credentials`](./seed_csc_db_credentials) | Seeds fresh random Postgres passwords for the five CSC-tier service roles into Vault |
 | [`apply-csc-resources`](./apply_csc_resources) | Applies the launchlayer-csc namespace, VaultAuth ServiceAccounts, and the DB/NGC/NATS secrets the csc Helm release needs |
 | [`deploy-launch-layer-csc`](./deploy_launch_layer_csc) | Installs or upgrades the CSC-tier "csc" Helm release (settings, tenant-mgmt, vpc, compute-api, events, events-monitor) |
 | [`validate-launch-layer-csc`](./validate_launch_layer_csc) | Runs a post-deploy check suite for the launchlayer-csc release and fails the task if any check fails |
+| [`apply-launch-layer-settings`](./apply_launch_layer_settings) | PATCHes the embedded settings bootstrap payload (host OS, VM and cluster-node profiles) into the running settings service through `settings-internal` and verifies it read back. Run after `deploy-launch-layer-csc` whenever `values/settings.yaml`'s payload changes: the chart's bootstrap Job only fires on first install |
+
+Recommended order for the CSC tier: `enable-vault-agent-injector`,
+`deploy-cnpg-operator`, `deploy-cnpg-shared-cluster`, `apply-cnpg-resources`,
+`fix-nico-vpc-vni-pool`, `seed-csc-db-credentials`, `apply-csc-resources`,
+`deploy-launch-layer-csc`, `apply-launch-layer-settings`,
+`create-launchlayer-nats-streams`, `validate-launch-layer-csc`. On a fresh
+install the chart's bootstrap Job and `apply-launch-layer-settings` seed the
+same payload (the task is then a no-op verification); on an existing
+install only the task carries payload changes into the service.
 
 Out of scope for this port: scripts 24-26 and the hostinband/zero-DPU
 segment fix, which are tracked separately and are not required for
@@ -66,3 +76,30 @@ segment fix, which are tracked separately and are not required for
   Job in place.** Both deploy tasks clear all Jobs in the target
   namespace before every attempt, so a retry gets a genuinely fresh pod
   instead of re-observing the same already-failed one.
+- **The NATS stream-creation Pods must use the live Keycloak client
+  secret.** `create-launchlayer-nats-streams` used to read
+  `launchlayer.secret` from the configure-event-bus-keycloak-realm
+  directory; on a lab redeployed since, that file was a stale copy from an
+  earlier realm (Keycloak answered 401, NATS "Authorization Violation").
+  The task now reads the secret from
+  `launchlayer-csc/csc-nats-streamcreate-credentials`, the Vault-materialized
+  copy the running services authenticate with, and falls back to the file.
+- **The settings chart's bootstrap Job is a post-install hook only.** A
+  changed `settings.bootstrapJob.payloadYaml` reaches the rendered
+  ConfigMap on `helm upgrade` but never the running service (seen live:
+  profiles added to `values/settings.yaml` after the first install were
+  invisible to every service). `apply-launch-layer-settings` converts the
+  same payload the same way the Job does (YAML anchors resolved, then
+  JSON) and PATCHes `settings-internal:8080/v1/settings`, which deep-
+  merges, so re-running it is safe. `/readyz` is not on that router
+  (404); the readiness probe is `/healthz`.
+- **v1.1.34 reads `cluster_node_profiles`, not `join_cluster_settings`.**
+  The bare-metal instance controller resolves a `compute-form:
+  baremetal-node` instance type's `cluster-node-profile` selector against
+  that section (`"<name>:<version>"` exact, `"<name>"` latest active) and
+  runs its `install_script`/`pre_join_script` over SSH, each bounded by
+  `cluster-node.ssh_command_timeout_seconds` (chart default 180 s; an
+  install/pre-join timeout is a terminal FAILED). The NKE profile's
+  pre-join wait for `/var/lib/nke/.reboot-complete` can take longer than
+  that, so `values/baremetal-instance-controller.yaml` raises the timeout
+  to 900 s and the wait itself is bounded at 840 s.

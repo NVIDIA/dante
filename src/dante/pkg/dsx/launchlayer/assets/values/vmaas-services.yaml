@@ -1,0 +1,175 @@
+# Overrides enabling the VMaaS services of the DH-tier `inventory` release:
+# virtualInstanceController (VirtualInstance -> KubeVirt VirtualMachine on
+# the tenant cluster), vmImageController (VMImage -> CDI DataVolume golden
+# images), vmImages (image catalog API the controller reads) and sgShard
+# (security groups -> tenant NetworkPolicies / MultiNetworkPolicies). Layered
+# after vpc-shard.yaml in DeployLaunchLayerDH. Structure mirrors dsx-sbom
+# components/launch-layer/values-dh.yaml with the same substitutions the
+# other DH services use here: lab NGC image names, the mirrored tenant admin
+# kubeconfig at /opt/launchlayer/admin.conf (mirror-vmaas-tenant-kubeconfig),
+# the lab's own settings/compute-provisioning/NICo/NATS endpoints, and the
+# Keycloak-backed service-auth template pattern (see
+# baremetal-instance-controller.yaml for why the config-secrets.yaml pairing
+# key and the ["profile"] scopes are needed).
+virtualInstanceController:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-virtual-instance-controller
+  additionalVolumes:
+    - name: tenant-kubeconfig
+      secret:
+        secretName: tenant-admin-kubeconfig
+        optional: true
+  additionalVolumeMounts:
+    - name: tenant-kubeconfig
+      mountPath: /opt/launchlayer
+      readOnly: true
+  vault:
+    enabled: true
+    agentInitFirst: true
+    annotations:
+      vault.hashicorp.com/tls-skip-verify: "true"
+    secrets:
+      sharedSsa: kv/components/nico/inventory-serviceauth
+      settingsCreds: kv/components/nico/inventory-serviceauth
+      config-secrets.yaml: kv/components/nico/inventory-serviceauth
+    template:
+      filename: config-secrets.yaml
+      content: |
+        nv-serviceauth:
+          enabled: true
+          method: oauthDistributed
+          oauthdistributed:
+            targets:
+              settings-service:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+              compute-provisioning:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+              vm-images:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+  serviceConfig:
+    controller:
+      # Namespace on the tenant cluster holding the golden root-disk PVCs the
+      # VM profiles clone from (root_disk_source_pvc).
+      golden_namespace: default
+    tenant-cluster:
+      config_path: /opt/launchlayer/admin.conf
+    settings:
+      server_url: http://settings.launchlayer-csc.svc.cluster.local:8080
+    vm-images:
+      server_url: http://vm-images:8080
+    publisher:
+      server_url: http://compute-provisioning:8080
+
+vmImageController:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-vm-image-controller
+  additionalVolumes:
+    - name: datavolume-template
+      configMap:
+        name: vm-image-controller-datavolume-template
+    - name: tenant-kubeconfig
+      secret:
+        secretName: tenant-admin-kubeconfig
+        optional: true
+  additionalVolumeMounts:
+    - name: datavolume-template
+      mountPath: /etc/vm-image-controller
+      readOnly: true
+    - name: tenant-kubeconfig
+      mountPath: /opt/launchlayer
+      readOnly: true
+  serviceConfig:
+    controller:
+      golden_namespace: default
+      # Real DH: false (nvmesh handles RWX). Longhorn Block volumes are RWO;
+      # the controller must not try to patch them RWX.
+      ensure_pv_is_rwx: false
+    tenant-cluster:
+      config_path: /opt/launchlayer/admin.conf
+
+vmImages:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-vm-images
+
+sgShard:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-sg-shard
+  additionalVolumes:
+    - name: tenant-kubeconfig
+      secret:
+        secretName: tenant-admin-kubeconfig
+        optional: true
+  additionalVolumeMounts:
+    - name: tenant-kubeconfig
+      mountPath: /opt/launchlayer
+      readOnly: true
+  vault:
+    enabled: true
+    agentInitFirst: true
+    annotations:
+      vault.hashicorp.com/tls-skip-verify: "true"
+    secrets:
+      sharedSsa: kv/components/nico/inventory-serviceauth
+      natsCreds: kv/components/event-bus/launchlayer-nats-serviceauth
+      config-secrets.yaml: kv/components/nico/inventory-serviceauth
+    template:
+      filename: config-secrets.yaml
+      content: |
+        nv-serviceauth:
+          enabled: true
+          method: oauthDistributed
+          oauthdistributed:
+            targets:
+              nats:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
+                {{ with secret "kv/components/event-bus/launchlayer-nats-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["mqtt"]
+              nico:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+  serviceConfig:
+    service:
+      clients:
+        nico:
+          server-url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
+          api-name: nico
+          org: test-org
+          site-id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
+        kubernetes:
+          enabled: true
+          mode: kubeconfig-path
+          kubeconfig-path: /opt/launchlayer/admin.conf
+      events:
+        transport: nats
+        nats:
+          host: nats.event-bus-csc.svc.cluster.local
+          port: 4222
+          jetstream:
+            domain: CSC
+            consumer-name: sg-shard-station2-dev1-dh1

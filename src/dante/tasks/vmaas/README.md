@@ -1,0 +1,328 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# VMaaS task build guide
+
+This directory contains the DANTE tasks that port LaunchLayer VMaaS's
+host-side bootstrap (dsx-sbom `components/kamaji` and
+`components/launchlayer-vmaas-compute-bootstrap`, as deployed on
+`ytl-dev2-dh1`) into idempotent, live-verified Go tasks. Each task wraps
+its own shell logic (from `pkg/dsx/vmaas`) against an existing
+NICo/MicroK8s cluster over SSH, the same way `tasks/launch-layer` does.
+
+VMaaS runs VMs on a **tenant Kubernetes cluster** whose control plane
+Kamaji hosts on the DH cluster. The VM business logic
+(`virtualInstanceController`, `vmImageController`, `vmImages`, `sgShard`,
+`vpcShard`, plus the `nodepool.vm` side of `shardAllocationPool`) runs in
+the host DH launch-layer release and reaches the tenant through a
+kubeconfig mounted at `/opt/launchlayer/admin.conf`. Tenant worker nodes
+are bare-metal hosts provisioned through compute-api with a
+`compute-form: baremetal-node` instance type; the bare-metal instance
+controller joins them with `kubeadm`.
+
+Run `deploy-launch-layer-dh` before `deploy-vmaas`; the latter assumes the
+DH release and MetalLB (installed by `deploy-nico-prerequisites`) are up.
+ArgoCD glue from dsx-sbom (Applications, sync waves, the
+`register-argocd-cluster` Job, the pull-secret CronJob) is intentionally
+not reproduced.
+
+## Tasks (`deploy-vmaas` workflow, host side)
+
+| Task | Purpose |
+|---|---|
+| [`deploy-kamaji`](./deploy_kamaji) | Installs or upgrades the Kamaji operator (`oci://ghcr.io/nvidia/charts/kamaji` 1.4.0, image `ghcr.io/nvidia/kamaji:v1.36.0-26.6.4`) and waits for its CRDs, Deployment, etcd and `default` DataStore |
+| [`apply-vmaas-tenant-resources`](./apply_vmaas_tenant_resources) | Creates the tenant bootstrap namespace (`dsx-ll-tenant-0`) and the NGC `fcypcg1knhby/vmaas-dev` pull secret |
+| [`create-vmaas-tenant-control-plane`](./create_vmaas_tenant_control_plane) | Applies the `TenantControlPlane` (k8s v1.36.0, konnectivity v0.28.6, optional pinned MetalLB address) and waits for Ready, the admin kubeconfig Secret and `/healthz` |
+| [`mirror-vmaas-tenant-kubeconfig`](./mirror_vmaas_tenant_kubeconfig) | Copies `<tenant>-admin-kubeconfig` into `launchlayer-dh` (and any other consumer namespace) as `tenant-admin-kubeconfig` |
+| [`validate-vmaas-bootstrap`](./validate_vmaas_bootstrap) | Post-bootstrap check suite; fails the task if any check fails |
+| [`install-vmaas-host-qemu`](./install_vmaas_host_qemu) | Opt-in, VMaaS labs only: builds QEMU 10.2.4 (pinned tarball + SHA-256) into `/opt/qemu-10.2.4`, linked as `/opt/qemu`, aarch64 system target with KVM, on the VM host, and writes the `vm-daemon.service` user drop-in `60-dante-vmaas-qemu.conf` (`Environment=VM_QEMU_SYSTEM_AARCH64=/opt/qemu/bin/qemu-system-aarch64`, followed by `daemon-reload` only). Also installs the pinned Ubuntu edk2 `qemu-efi-aarch64` 2025.11 `QEMU_EFI.fd` under `/opt/qemu-efi-aarch64` (digest-verified, extracted with `dpkg-deb -x`, distro package untouched): 24.04's edk2 2024.02 takes a Synchronous Exception the moment it is entered at EL2 under KVM nested virtualization, 2025.11+ boots. Needed because KVM nested virtualization (EL2 guests) requires QEMU 10.1.0+ and Ubuntu 24.04 ships 8.2. The distro QEMU stays untouched and running guests are not disturbed: the vm daemon forks the new build only after it is restarted, and hosts pick up `machine_type: virt,virtualization=on` from `deploy-nico-vms` `nested_virtualization: true` when they are recreated |
+| [`deploy-vmaas-jump-server`](./deploy_vmaas_jump_server) | The tenant jump server from dsx-sbom's bootstrap chart: an `ubuntu:24.04` pod in the tenant namespace with kubectl and k9s against the tenant API's in-cluster endpoint (`admin.svc`). `microk8s kubectl -n dsx-ll-tenant-0 exec -it deploy/tenant-jump-server -- bash` |
+| [`create-vmaas-vm-image`](./create_vmaas_vm_image) | On demand: imports the golden VM root image (`ubuntu-24`, Ubuntu 24.04 arm64 cloud image, 6Gi) through the vm-images service; vm-image-controller renders the CDI DataVolume in the tenant golden namespace the `lab-vm` profile clones from. An existing image is adopted only while its Longhorn volume still has a live replica; one whose data went away with reprovisioned workers (the VmImage still reads Ready) is deleted and imported again |
+| [`provision-vmaas-vm`](./provision_vmaas_vm) | On demand, not in any workflow: one `vm-lab` request through compute-api (quota grant, tenant VPC, SSH key like the worker task), followed to RUNNING with the KubeVirt VirtualMachineInstance running on a tenant worker; fails fast when the root-disk clone cannot attach the golden image |
+
+## Tasks (`deploy-vmaas-worker` workflow, first tenant worker)
+
+The tenant control plane has no kubelet behind it until a bare-metal host
+joins it. The join is LaunchLayer's own cluster-node flow, driven by one
+compute-api request: shard-allocation places a `compute-form:
+baremetal-node` instance type, compute-provisioning creates the
+BareMetalInstance with `is_cluster_node` and the `cluster_node_profile`
+selector, NICo installs the host OS, and the bare-metal instance
+controller SSHes in and runs `kubeadm join` against the tenant API through
+the mirrored kubeconfig, then waits for the node to be Ready. Because that
+wait sits inside the controller's 30-minute Joining budget and a node
+cannot be Ready without a CNI, the SDN is installed into the empty tenant
+cluster *before* the worker is requested.
+
+| Task | Purpose |
+|---|---|
+| [`apply-launch-layer-settings`](../launch-layer/apply_launch_layer_settings) | (tasks/launch-layer) PATCHes the settings payload, including the `nke-worker:1.0.0` cluster-node profile, into the running settings service |
+| [`deploy-launch-layer-dh`](../launch-layer/deploy_launch_layer_dh) | (tasks/launch-layer) upgrades the DH release with the `spark-arm-node` instance type (`compute-form: baremetal-node`, `cluster-node-profile: nke-worker:1.0.0`) and the controller's longer SSH command timeout |
+| [`install-vmaas-tenant-sdn`](./install_vmaas_tenant_sdn) | Extracts the mirrored tenant kubeconfig to `~/.dante/vmaas/tenant-admin.conf`, seeds the NGC pull secret into `kube-system`, `frr-k8s-system` and `ovn-kubernetes`, and installs multus 1.0.9, frr-k8s 0.0.25-1, ovn-kubernetes 1.5.14 (chart profile `values-vmaas-no-dpu-ovn-ic.yaml` + `values-images.yaml`) and reflector 10.0.22 without `--wait` |
+| [`provision-vmaas-tenant-worker`](./provision_vmaas_tenant_worker) | Grants the owner tenant quota when missing, ensures a BARE_METAL VPC and an SSH key, then POSTs one request per configured instance type back to back (default `spark-arm-node`, the `nodeType=cpu` worker, and `spark-arm-gpu-node`, the `nodeType=gpu` VM-capacity worker) so the hosts install in parallel, and follows each through request, instance, BareMetalInstance conditions and tenant node until RUNNING + Ready. Adopts existing instances per type |
+| [`install-vmaas-tenant-virtualization`](./install_vmaas_tenant_virtualization) | The tenant VM stack in dsx-sbom's wave order: KubeVirt operator + CR (NVIDIA dsx build, `use_emulation` lab knob), CDI operator + CR, longhorn 1.7.2 (default StorageClass, one replica), gpu-operator v26.3.0 (ytl values: sandbox/passthrough mode, driver disabled, DCGM ConfigMap). Waits for KubeVirt and CDI `Deployed` |
+| [`enable-vmaas-dh-services`](./enable_vmaas_dh_services) | Upgrades the DH `inventory` release with `values/vmaas-services.yaml`: virtual-instance-controller, vm-image-controller, vm-images, sg-shard. After the virtualization install: vm-image-controller exits when the tenant has no `kubevirt.io/v1` API |
+| [`deprovision-vmaas-tenant-workers`](./deprovision_vmaas_tenant_workers) | `DELETE /v1/instances` for the workers of the given instance types and waits for TERMINATED, the BareMetalInstances and tenant Nodes gone, and the hosts healthy and unreserved again in the allocator |
+| [`validate-vmaas-tenant`](./validate_vmaas_tenant) | Retrying tenant check suite: nodes Ready, cluster-node BareMetalInstances RUNNING, SDN and control-plane addons available; with `expect_virtualization` also cpu+gpu workers, KubeVirt/CDI Deployed, `kubevirt.io/schedulable` on the gpu worker, longhorn default class, gpu-operator, and shard-allocation-pool seeing healthy gpu VM capacity |
+
+`deploy-launch-layer-dh` now also carries `shardAllocationPool.nodepool.vm`,
+the `vm-lab` VM instance type and the `lab-vm:1.0.0` VM profile;
+`enable-vmaas-dh-services` layers `values/vmaas-services.yaml`
+(virtualInstanceController, vmImageController, vmImages, sgShard) on the
+same release once the tenant has KubeVirt. What is left for a later PR is
+the VM request itself (a golden `ubuntu-24` root-disk image on the tenant,
+then a `vm-lab` compute-api request).
+
+### Worker roles: `nodeType=cpu` and `nodeType=gpu`
+
+ytl's tenant has two kinds of worker and the manifests depend on it: the
+KubeVirt operator and infra, CDI, and the gpu-operator/NFD control
+components pin to `nodeType=cpu`; VM workloads and gpu-operator daemonsets
+run on `nodeType=gpu`; shard-allocation-pool's VM node pool counts a tenant
+Node as capacity only when it carries a `nodeType` label, is Ready, is not
+cordoned or NoExecute-tainted, and virt-handler has stamped
+`kubevirt.io/schedulable=true` on it. dante reproduces the two roles with two
+cluster-node profiles (`nke-worker` → cpu, `nke-gpu-worker` → gpu) and two
+instance types. v1.1.34 refuses a `nodeType=gpu` profile without
+`ready_conditions` (terminal FAILED, `ReadyConditionsMissing`); the lab gate
+is `required_labels: {nodeType: gpu}`, which the controller itself stamps two
+steps earlier. A site with GPU passthrough uses dsx-sbom's real gate instead
+(`kubevirt.io/schedulable`, NFD's `feature.node.kubernetes.io/pci-10de.present`,
+`nvidia.com/gpu.present`, `nvidia.com/gpu.workload.config=vm-passthrough`,
+`required_allocatable: [nvidia.com/pgpu]`), which gpu-operator provides once a
+GPU is visible on the worker.
+
+### Nested virtualization on the nico-local lab
+
+The managed hosts are KVM guests on the station. For their kubelets'
+KubeVirt to use real KVM, the station must expose EL2 to them: the host
+kernel needs `kvm-arm.mode=nested` (Grace / Neoverse V2 has FEAT_NV2;
+`KVM_CAP_ARM_EL2` then returns 1), QEMU must be 10.1.0 or newer
+(`install-vmaas-host-qemu`, which also points the vm daemon at it through a
+systemd user drop-in), and the host VMs must be started with
+`-machine virt,virtualization=on,accel=kvm` (`deploy-nico-vms`
+`nested_virtualization: true`, honored by the vm tool's new `machine_type`
+stack field; existing hosts must be recreated for it to apply). Until all
+three hold, KubeVirt runs with `use_emulation`.
+
+### Nested virtualization (live on station-2 since 2026-09-17)
+
+The tenant workers see `/dev/kvm` when the managed hosts run with the
+virtual EL2 exposed. What that takes on a Grace station, all automated:
+kernel `kvm-arm.mode=nested`; `install-vmaas-host-qemu` (QEMU 10.2.4 in
+`/opt/qemu`, the vm-daemon drop-in, and the pinned edk2 2025.11 firmware,
+because 24.04's edk2 faults at EL2); `deploy-nico-vms`
+`nested_virtualization: true`, which gives ARM64 hosts
+`machine_type: virt,virtualization=on`, that firmware and
+`cpu_model: host,sve=off` (the host's nested KVM does not emulate ZCR_EL2,
+so an SVE-enabled guest kernel entered at EL2 dies before its console is
+up); and `recreate-nico-hosts` to apply those recreate-class fields to
+existing hosts. With that in place `install-vmaas-tenant-virtualization`
+runs with `use_emulation: false` and virt-handler marks the workers
+`kubevirt.io/schedulable=true` on real KVM. `use_emulation: true` remains
+available for labs without nested virtualization.
+
+## Running it
+
+Add the tasks to a workflow in the workspace config and execute it:
+
+```yaml
+tasks:
+  deploy-kamaji: {}
+  apply-vmaas-tenant-resources: {}   # NGC_LAUNCHLAYER_API_KEY in the environment
+  create-vmaas-tenant-control-plane:
+    replicas: 1                      # dsx-sbom sites use 3
+    # tenant_api_ip: 192.0.2.10      # optional; empty lets MetalLB assign
+  mirror-vmaas-tenant-kubeconfig: {}
+  validate-vmaas-bootstrap: {}
+  deploy-vmaas-jump-server: {}
+  apply-launch-layer-settings: {}
+  deploy-launch-layer-dh: {}
+  install-vmaas-tenant-sdn: {}       # NGC_LAUNCHLAYER_API_KEY in the environment
+  provision-vmaas-tenant-worker:
+    org_id: ncx                      # a tenant (tenant-mgmt); quota is granted per type
+    user_id: <user>
+    username: <user>
+    # instance_types: [spark-arm-node, spark-arm-gpu-node]   # default
+    # vpc_id: ...                    # empty: use/create the VPC named vpc_name
+  install-vmaas-tenant-virtualization:
+    use_emulation: true              # lab only, see below
+    lab_sizing: true                 # longhorn CSI/UI at 1 replica on a small tenant
+  enable-vmaas-dh-services: {}
+  deprovision-vmaas-tenant-workers: {}
+  validate-vmaas-tenant: {}
+
+workflows:
+  deploy-vmaas:
+    - deploy-kamaji
+    - apply-vmaas-tenant-resources
+    - create-vmaas-tenant-control-plane
+    - mirror-vmaas-tenant-kubeconfig
+    - validate-vmaas-bootstrap
+    - deploy-vmaas-jump-server
+  deploy-vmaas-worker:
+    - apply-launch-layer-settings
+    - deploy-launch-layer-dh
+    - install-vmaas-tenant-sdn
+    - provision-vmaas-tenant-worker
+    - install-vmaas-tenant-virtualization
+    - enable-vmaas-dh-services
+    - validate-vmaas-tenant
+```
+
+```
+dante execute --workspace <workspace> --config <file>.yaml -w deploy-vmaas
+dante execute --workspace <workspace> --config <file>.yaml -w deploy-vmaas-worker
+```
+
+`provision-vmaas-tenant-worker` is idempotent: a non-terminated instance of
+each type owned by the org is adopted instead of requesting another.
+`deprovision-vmaas-tenant-workers` is the reverse through compute-api
+(`DELETE /v1/instances`); the controller runs `kubeadm reset` best-effort and
+removes the Node, and the task waits until the hosts are back in the
+allocator.
+
+### SDN mode: overlay without DPU, and how to flip it
+
+dsx-sbom sites install ovn-kubernetes with
+`values-vmaas-nooverlay-dpu-host.yaml`: the host runs `ovnkube-node-dpu-host`
+and offloads OVS/OVN to a BlueField DPU running the DPF-managed
+`ovnkube-node-dpu`, with FRR advertising pod routes (no overlay). The
+nico-local lab's tenant hosts are VMs with no DPU, so dante uses the same
+chart's `values-vmaas-no-dpu-ovn-ic.yaml` profile: `ovnkube-control-plane`
++ `ovnkube-single-node-zone` on each worker, Geneve overlay, interconnect
+mode. Multus, frr-k8s and reflector are identical in both modes.
+
+To run the DPU-host mode on real hardware: point
+`OVNKubernetesValuesFile` (pkg/dsx/vmaas/vmaas.go) at
+`values-vmaas-nooverlay-dpu-host.yaml`, add the site's
+`ovnkube-node-dpu-host` values (`mgmtPortVFsCount`, node selector) to
+`assets/values/ovn-kubernetes.yaml`, set `pod_mtu` for the site's links
+(1440 on 1500-byte links), and make sure DPF provisions the DPU side
+(`ovnkube-node-dpu` DPUService) for the tenant cluster; that DPU side is
+outside dante's scope today.
+
+## Real infrastructure facts these tasks encode
+
+- **Kamaji must exist before the TenantControlPlane.** dsx-sbom applies the
+  TCP at ArgoCD sync wave -50 and the operator at wave 0 and relies on Argo
+  retrying; `deploy-kamaji` waits for the CRDs, operator, etcd and DataStore
+  so `create-vmaas-tenant-control-plane` never races it.
+- **Nothing in dsx-sbom mirrors the tenant kubeconfig into the launch-layer
+  namespace**, although six DH services mount it there (`values-dh.yaml`,
+  `tenant-kubeconfig` volume, `optional: true` on most, `optional: false`
+  on `shardAllocationPool`). `mirror-vmaas-tenant-kubeconfig` creates that
+  copy; run it before enabling the vmaas services in the DH release or the
+  pool pod stays Pending.
+- **Single-node labs have no `node-role.kubernetes.io/control-plane` label.**
+  dsx-sbom pins Kamaji, its etcd and the TCP pods to control-plane nodes;
+  dante leaves scheduling unconstrained (a site can re-add affinity through
+  values) and sizes the TCP requests for a lab instead of 8Gi/2000m limits.
+- **The tenant API address is optional.** ytl-dev2-dh1 pins it through a
+  dedicated MetalLB `/32` pool; on the lab, leaving `tenant_api_ip` empty
+  lets MetalLB assign from its pools and Kamaji records the address it got.
+- **`[]string` task options take no `default:` list tag.** `default:"[ns]"`
+  is loaded as the literal string `[ns]` and kubectl then looks for a
+  namespace called `[ns]` (seen live). The package defaults an empty list
+  to `launchlayer-dh` instead.
+- **A pull secret per tenant namespace.** dsx-sbom runs a 5-minute CronJob
+  to copy the NGC secret into the tenant's namespaces;
+  `install-vmaas-tenant-sdn` seeds them once, idempotently, after creating
+  the namespaces.
+- **The SDN must be registered before the first worker.** The bare-metal
+  instance controller's Joining phase waits for the joined node to be
+  Ready (v1.1.34, inside `joining_timeout_minutes`); without a CNI the node
+  never is, so the worker request would end FAILED. Installing the SDN
+  into an empty tenant cluster works because every SDN workload is a
+  DaemonSet/Deployment that simply schedules when the node appears.
+- **A Kamaji tenant has no control-plane nodes.** The ovn-kubernetes
+  no-DPU profile pins `ovnkube-control-plane` to
+  `node-role.kubernetes.io/control-plane`; the overlay sets `affinity:
+  null` or it never schedules. Same for frr-k8s and reflector, which
+  carry no such affinity.
+- **`kubectl` is not a given on the admin host.** A fresh MicroK8s station
+  has only `microk8s kubectl`; every tenant-side script defines
+  `kubectl()` as that fallback so `--kubeconfig <tenant>` works either
+  way.
+- **multus and ovn-kubernetes must name the same default network.**
+  multus delegates every pod to `clusterDefaultNad`
+  (`default/cluster-network` in dsx-sbom); the ovn-kubernetes chart renders
+  that NAD from `global.clusterDefaultNad`, which the vmaas DPU profiles set
+  and the no-DPU profile leaves at `default/ovn-primary`. With the names
+  apart no pod sandbox can be created on the worker (seen live). The
+  overlay sets both from one constant.
+- **The ovn-kubernetes control plane must be un-pinned twice.** The no-DPU
+  profile pins `ovnkube-control-plane` to `node-role.kubernetes.io/
+  control-plane` and the subchart's default to
+  `ngn2.nvidia.com/hosttype=NGN-MASTER`; a Kamaji tenant has neither label
+  on any node. `affinity: null` only removes the profile's value (the
+  subchart default returns), so the overlay replaces the node-selector
+  term list with one every Linux node matches.
+- **frr-k8s cannot be installed in one Helm pass with
+  `defaultFrrConfig.create`.** Its CRDs are a subchart and the default
+  FRRConfiguration is in the same release; Helm refuses ("no matches for
+  kind FRRConfiguration"). The task installs without the default config
+  first when the CRD is absent, then upgrades with it.
+- **Deleted workers can re-register briefly.** On delete the bare-metal
+  instance controller runs `kubeadm reset` and deletes the Node ("worker
+  node cleanup complete"), but the host keeps running until NICo reimages
+  it, and its kubelet was seen re-creating the Node object minutes later
+  (Ready, with no BareMetalInstance behind it). The objects vanish once the
+  host is wiped; `deprovision-vmaas-tenant-workers` therefore waits for
+  TERMINATED *and* the Node to be gone at the same time, then for the host
+  to be back in the allocator.
+- **shard-allocation does not queue.** A request whose instance type has no
+  free host at that instant is rejected ("reject capacity", FAILED within
+  seconds, seen live when the gpu worker was requested right after the
+  first worker's delete). A released host reappears in the allocator only
+  after NICo's cleanup and rediscovery (tens of minutes), so
+  `provision-vmaas-tenant-worker` waits for a healthy, unreserved
+  bare-metal node in the allocator's `nodes` table before it POSTs.
+- **The DH VMaaS services need KubeVirt on the tenant first.**
+  vm-image-controller indexes `kubevirt.io/v1` VirtualMachines at startup
+  and exits when the API is absent, taking the Helm `--wait` with it (seen
+  live). The instance types the workers need live in the same release, so
+  the services are a separate upgrade (`enable-vmaas-dh-services`) after
+  `install-vmaas-tenant-virtualization`.
+- **Every launch-layer service account must be bound to the Vault Agent
+  role.** `bootstrap-event-bus-vault` writes
+  `auth/kubernetes/role/launch-layer-vault-agent` with an explicit
+  `bound_service_account_names` list (a `vault write` replaces the list, it
+  never merges); a service whose account is missing sits in PodInitializing
+  with "service account name not authorized" from vault-agent-init (seen
+  live for sg-shard and virtual-instance-controller). The four VMaaS
+  accounts are on the list now; re-run that task on an existing lab.
+- **Everything pinned to `nodeType=cpu` shares one worker on the lab, and
+  the NKE image reserves half of it.** The NKE cloud-init writes
+  `/etc/default/kubelet` with `--cpu-manager-policy=static
+  --reserved-cpus=0-1`, sized for 72-core GB200 hosts; on a 4-vCPU lab
+  host that leaves 2 allocatable CPUs, and ovn-kubernetes control plane,
+  KubeVirt infra, CDI, the gpu-operator operator and longhorn's 3x4 CSI
+  sidecars + 2 UI replicas exceeded them (109% requested, `OutOfcpu`).
+  Two knobs: the lab cluster-node profiles carry `kubelet_extra_args`
+  (`cpu-manager-policy: static`, `reserved-cpus: "0"`), which the
+  bare-metal instance controller writes to that same file before
+  `kubeadm join` (so it takes effect on the next join, not on a running
+  node); and `lab_sizing` trims longhorn to one replica each
+  (values/longhorn-lab.yaml). ytl keeps both defaults. longhorn's driver
+  deployer only re-deploys the CSI sidecar Deployments when their image
+  version changes ("has already been deployed"), so a changed replica count
+  never reaches existing ones; with `lab_sizing` the task deletes the
+  stale Deployments and restarts the deployer, which recreates them at the
+  requested size.
+- **Large manifests cannot travel as script environment.** dante exports
+  every script env var, and the kernel rejects a single environment string
+  above 128 KiB (E2BIG) for every child process; the KubeVirt CRD is ~450
+  KiB. `install-vmaas-tenant-virtualization` stages the manifests as files
+  (`nico.Client.StageFile`, over SSH stdin) and applies them server-side
+  (they also exceed the last-applied annotation limit).
+- **The pool's VM node pool key is `vm`, not `kubevirt`.** Both published
+  builds (v1.1.0-rc.1, which the lab pool runs, and v1.1.34) read
+  `nodepool.vm.{enabled,mode,kubeconfig-path,full-sync-interval}`; a
+  `kubevirt` key is silently ignored.
+- **The controller loads the tenant kubeconfig per reconcile**, so the
+  mirrored Secret can appear after the controller started (the volume is
+  `optional: true`); no restart is needed once
+  `mirror-vmaas-tenant-kubeconfig` has run.
