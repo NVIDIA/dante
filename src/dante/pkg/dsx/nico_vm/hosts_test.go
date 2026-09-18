@@ -94,3 +94,9 @@ func TestRenderHostStackManifestScopesToSelectedHosts(t *testing.T) {
 		t.Error("empty selection accepted")
 	}
 }
+
+func TestExpectedDiskGiBDefaults(t *testing.T) {
+	if expectedDiskGiB(0) != "128" || expectedDiskGiB(64) != "64" || expectedDiskGiB(-1) != "" {
+		t.Errorf("expectedDiskGiB: %q %q %q", expectedDiskGiB(0), expectedDiskGiB(64), expectedDiskGiB(-1))
+	}
+}

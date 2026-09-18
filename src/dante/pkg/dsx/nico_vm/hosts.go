@@ -27,8 +27,10 @@ type RecreateHostsRequest struct {
 	DPUAgentImage        string
 	DHCPServerImage      string
 	SudoPassword         string
-	// ExpectedDiskGiB, when > 0, is the root disk virtual size every recreated
-	// blank host must have (the blank-host image is rebuilt first).
+	// ExpectedDiskGiB is the root disk virtual size every recreated blank host
+	// must have (the blank-host image is rebuilt first). 0 means the default
+	// (BlankHostDiskGiB, the size blank-host/Image.pkr.hcl creates); a negative
+	// value disables the check.
 	ExpectedDiskGiB int
 	// ExpectedQEMU, when set, is the system emulator every recreated host must
 	// run on (resolved through symlinks); the vm daemon's environment must
@@ -155,7 +157,7 @@ func (c Client) RecreateHosts(req RecreateHostsRequest) (RecreateHostsResult, er
 		"NICO_LOCAL_FORCE_INJECT":        strconv.Itoa(req.ForceInject),
 		"NICO_LOCAL_EXPECT_MACHINE_TYPE": expectedMachineType,
 		"NICO_LOCAL_EXPECT_CPU":          expectedCPU,
-		"NICO_LOCAL_EXPECT_DISK_GIB":     strconv.Itoa(req.ExpectedDiskGiB),
+		"NICO_LOCAL_EXPECT_DISK_GIB":     expectedDiskGiB(req.ExpectedDiskGiB),
 		"NICO_LOCAL_BMC_IMAGE":           req.BMCImage,
 		"NICO_LOCAL_DPU_AGENT_IMAGE":     req.DPUAgentImage,
 		"NICO_LOCAL_DHCP_SERVER_IMAGE":   req.DHCPServerImage,
@@ -177,4 +179,19 @@ func (c Client) RecreateHosts(req RecreateHostsRequest) (RecreateHostsResult, er
 		})
 	}
 	return result, nil
+}
+
+// BlankHostDiskGiB is the virtual size blank-host/Image.pkr.hcl gives the
+// managed hosts' root disk (qemu-img create ... 128G).
+const BlankHostDiskGiB = 128
+
+func expectedDiskGiB(requested int) string {
+	switch {
+	case requested < 0:
+		return ""
+	case requested == 0:
+		return strconv.Itoa(BlankHostDiskGiB)
+	default:
+		return strconv.Itoa(requested)
+	}
 }
