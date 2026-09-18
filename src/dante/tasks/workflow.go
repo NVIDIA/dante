@@ -66,8 +66,10 @@ import (
 	deploy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites/types"
 	deploy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_registry/types"
 	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest/types"
+	deploy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rms/types"
 	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent/types"
 	deploy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_vms/types"
+	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
 	deregister_nico_machines "github.com/nvidia/dante/src/dante/tasks/dsx/deregister_nico_machines/types"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data/types"
 	destroy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_core/types"
@@ -79,8 +81,10 @@ import (
 	destroy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_prerequisites/types"
 	destroy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_registry/types"
 	destroy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rest/types"
+	destroy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rms/types"
 	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_site_agent/types"
 	destroy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_vms/types"
+	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim/types"
 	diagnose_nico "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
 	exercise_nico_machine_flow "github.com/nvidia/dante/src/dante/tasks/dsx/exercise_nico_machine_flow/types"
 	export_nico_kubeconfig "github.com/nvidia/dante/src/dante/tasks/dsx/export_nico_kubeconfig/types"
@@ -89,6 +93,7 @@ import (
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data/types"
 	prepare_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_dpf/types"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config/types"
+	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets/types"
 	uninstall_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/uninstall_nico_vm_prereqs/types"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host/types"
@@ -202,8 +207,10 @@ type TasksConfig struct {
 	DeployNicoPrerequisites        deploy_nico_prerequisites.Config          `yaml:"deploy-nico-prerequisites"`
 	DeployNicoRegistry             deploy_nico_registry.Config               `yaml:"deploy-nico-registry"`
 	DeployNicoRest                 deploy_nico_rest.Config                   `yaml:"deploy-nico-rest"`
+	DeployNicoRms                  deploy_nico_rms.Config                    `yaml:"deploy-nico-rms"`
 	DeployNicoSiteAgent            deploy_nico_site_agent.Config             `yaml:"deploy-nico-site-agent"`
 	DeployNicoVms                  deploy_nico_vms.Config                    `yaml:"deploy-nico-vms"`
+	DeployStratumSim               deploy_stratum_sim.Config                 `yaml:"deploy-stratum-sim"`
 	DeregisterNicoMachines         deregister_nico_machines.Config           `yaml:"deregister-nico-machines"`
 	DestroyMockAifactoryData       destroy_mock_aifactory_data.Config        `yaml:"destroy-mock-aifactory-data"`
 	DestroyNicoCore                destroy_nico_core.Config                  `yaml:"destroy-nico-core"`
@@ -215,8 +222,10 @@ type TasksConfig struct {
 	DestroyNicoPrerequisites       destroy_nico_prerequisites.Config         `yaml:"destroy-nico-prerequisites"`
 	DestroyNicoRegistry            destroy_nico_registry.Config              `yaml:"destroy-nico-registry"`
 	DestroyNicoRest                destroy_nico_rest.Config                  `yaml:"destroy-nico-rest"`
+	DestroyNicoRms                 destroy_nico_rms.Config                   `yaml:"destroy-nico-rms"`
 	DestroyNicoSiteAgent           destroy_nico_site_agent.Config            `yaml:"destroy-nico-site-agent"`
 	DestroyNicoVms                 destroy_nico_vms.Config                   `yaml:"destroy-nico-vms"`
+	DestroyStratumSim              destroy_stratum_sim.Config                `yaml:"destroy-stratum-sim"`
 	DiagnoseNico                   diagnose_nico.Config                      `yaml:"diagnose-nico"`
 	ExerciseNicoMachineFlow        exercise_nico_machine_flow.Config         `yaml:"exercise-nico-machine-flow"`
 	ExportNicoKubeconfig           export_nico_kubeconfig.Config             `yaml:"export-nico-kubeconfig"`
@@ -225,6 +234,7 @@ type TasksConfig struct {
 	PopulateMockAifactoryData      populate_mock_aifactory_data.Config       `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoDpf                 prepare_nico_dpf.Config                   `yaml:"prepare-nico-dpf"`
 	PrepareNicoLabConfig           prepare_nico_lab_config.Config            `yaml:"prepare-nico-lab-config"`
+	PrepareRmsStratumsimAssets     prepare_rms_stratumsim_assets.Config      `yaml:"prepare-rms-stratumsim-assets"`
 	UninstallNicoVmPrereqs         uninstall_nico_vm_prereqs.Config          `yaml:"uninstall-nico-vm-prereqs"`
 	ValidateNico                   validate_nico.Config                      `yaml:"validate-nico"`
 	ValidateNicoBuildHost          validate_nico_build_host.Config           `yaml:"validate-nico-build-host"`
@@ -346,8 +356,10 @@ type WorkflowResults struct {
 	DeployNicoPrerequisites        *deploy_nico_prerequisites.Result          `yaml:"deploy-nico-prerequisites"`
 	DeployNicoRegistry             *deploy_nico_registry.Result               `yaml:"deploy-nico-registry"`
 	DeployNicoRest                 *deploy_nico_rest.Result                   `yaml:"deploy-nico-rest"`
+	DeployNicoRms                  *deploy_nico_rms.Result                    `yaml:"deploy-nico-rms"`
 	DeployNicoSiteAgent            *deploy_nico_site_agent.Result             `yaml:"deploy-nico-site-agent"`
 	DeployNicoVms                  *deploy_nico_vms.Result                    `yaml:"deploy-nico-vms"`
+	DeployStratumSim               *deploy_stratum_sim.Result                 `yaml:"deploy-stratum-sim"`
 	DeregisterNicoMachines         *deregister_nico_machines.Result           `yaml:"deregister-nico-machines"`
 	DestroyMockAifactoryData       *destroy_mock_aifactory_data.Result        `yaml:"destroy-mock-aifactory-data"`
 	DestroyNicoCore                *destroy_nico_core.Result                  `yaml:"destroy-nico-core"`
@@ -359,8 +371,10 @@ type WorkflowResults struct {
 	DestroyNicoPrerequisites       *destroy_nico_prerequisites.Result         `yaml:"destroy-nico-prerequisites"`
 	DestroyNicoRegistry            *destroy_nico_registry.Result              `yaml:"destroy-nico-registry"`
 	DestroyNicoRest                *destroy_nico_rest.Result                  `yaml:"destroy-nico-rest"`
+	DestroyNicoRms                 *destroy_nico_rms.Result                   `yaml:"destroy-nico-rms"`
 	DestroyNicoSiteAgent           *destroy_nico_site_agent.Result            `yaml:"destroy-nico-site-agent"`
 	DestroyNicoVms                 *destroy_nico_vms.Result                   `yaml:"destroy-nico-vms"`
+	DestroyStratumSim              *destroy_stratum_sim.Result                `yaml:"destroy-stratum-sim"`
 	DiagnoseNico                   *diagnose_nico.Result                      `yaml:"diagnose-nico"`
 	ExerciseNicoMachineFlow        *exercise_nico_machine_flow.Result         `yaml:"exercise-nico-machine-flow"`
 	ExportNicoKubeconfig           *export_nico_kubeconfig.Result             `yaml:"export-nico-kubeconfig"`
@@ -369,6 +383,7 @@ type WorkflowResults struct {
 	PopulateMockAifactoryData      *populate_mock_aifactory_data.Result       `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoDpf                 *prepare_nico_dpf.Result                   `yaml:"prepare-nico-dpf"`
 	PrepareNicoLabConfig           *prepare_nico_lab_config.Result            `yaml:"prepare-nico-lab-config"`
+	PrepareRmsStratumsimAssets     *prepare_rms_stratumsim_assets.Result      `yaml:"prepare-rms-stratumsim-assets"`
 	UninstallNicoVmPrereqs         *uninstall_nico_vm_prereqs.Result          `yaml:"uninstall-nico-vm-prereqs"`
 	ValidateNico                   *validate_nico.Result                      `yaml:"validate-nico"`
 	ValidateNicoBuildHost          *validate_nico_build_host.Result           `yaml:"validate-nico-build-host"`

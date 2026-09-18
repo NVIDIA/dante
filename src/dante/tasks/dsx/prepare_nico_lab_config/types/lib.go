@@ -9,6 +9,7 @@ type Config struct {
 	OutputPath           string    `yaml:"output_path" path:"true" helptext:"Detached git worktree containing the explicit lab-only configuration"`
 	ReplaceExisting      *bool     `yaml:"replace_existing" default:"false" helptext:"Replace output only when it is a registered worktree of source_path"`
 	DPF                  DPFConfig `yaml:"dpf" helptext:"DPF configuration; disabled by default"`
+	RMS                  RMSConfig `yaml:"rms" helptext:"Optional separately deployed RMS connection; empty api_url preserves the source values"`
 	SiteName             string    `yaml:"site_name" helptext:"Lowercase site identifier written to NICo prerequisite values"`
 	MetalLBInternalRange string    `yaml:"metallb_internal_range" helptext:"IPv4 CIDR or range for internal NICo service VIPs"`
 	MetalLBExternalRange string    `yaml:"metallb_external_range" helptext:"IPv4 CIDR or range for external NICo service VIPs"`
@@ -20,6 +21,8 @@ type Config struct {
 }
 
 type Result struct {
+	RMSAPIURL            string `yaml:"rms_api_url,omitempty"`
+	RMSEnforceTLS        bool   `yaml:"rms_enforce_tls"`
 	DPFEnabled           bool   `yaml:"dpf_enabled"`
 	SourcePath           string `yaml:"source_path"`
 	SiteName             string `yaml:"site_name"`
@@ -30,6 +33,12 @@ type Result struct {
 	SchedulableNodes     int    `yaml:"schedulable_nodes"`
 	PostgresReplicas     int    `yaml:"postgres_replicas"`
 	VaultReplicas        int    `yaml:"vault_replicas"`
+}
+
+// RMSConfig configures the upstream NICo chart's RMS client before Core starts.
+type RMSConfig struct {
+	APIURL     string `yaml:"api_url" helptext:"Explicit HTTP(S) RMS service URL; empty preserves NICo chart defaults"`
+	EnforceTLS *bool  `yaml:"enforce_tls" default:"true" helptext:"Require HTTPS for RMS; false is an explicit isolated-lab opt-in"`
 }
 
 // DPFConfig contains the task-owned DPF options.

@@ -1,0 +1,152 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Full NICo, RMS and StratumSIM lab
+
+This GitHub runner profile creates **the entire lab**, including MicroK8s, NICo,
+RMS and StratumSIM. It does not require an existing NICo cluster.
+
+Select it in [Dante DSX NICo](../../../.github/workflows/dante-dsx-nico.yml):
+
+| Workflow choice | Result |
+| --- | --- |
+| `deploy-nico-rms-stratumsim` | Install the complete lab and leave it running |
+| `destroy-nico-rms-stratumsim` | Remove the complete lab, including NICo and MicroK8s |
+| `deploy-and-destroy-nico-rms-stratumsim` | Install, validate and remove the complete lab in one job |
+
+The complete reviewed configurations are
+[`canonical/dante-nico-rms-stratumsim.yaml`](canonical/dante-nico-rms-stratumsim.yaml)
+for a dedicated host and
+[`no-vm-lifecycle/dante-nico-rms-stratumsim.yaml`](no-vm-lifecycle/dante-nico-rms-stratumsim.yaml)
+for `self_target`. A Go preparer composes the existing NICo lifecycle with
+[`addons.yaml`](addons.yaml). Both complete configurations are checked against
+committed snapshots before execution.
+
+## What one run does
+
+1. Check out pinned NICo source, validate the build host, create the local
+   registry and build NICo images.
+2. Install MicroK8s, export its kubeconfig, prepare NICo's lab values and install
+   its prerequisites, including databases and authentication services.
+3. Transfer the RMS Helm chart from the runner to the new lab. When registry
+   credentials are supplied, create owned image pull Secrets in both simulator
+   and RMS namespaces.
+4. Deploy StratumSIM, load the selected equipment, start its native listeners
+   and publish stable per-device Kubernetes Services.
+5. Deploy RMS using the staged chart and check its rollout and TCP reachability.
+6. Deploy NICo Core, REST, OpenAPI, Flow and the site agent. NICo's chart is
+   explicitly configured to use RMS at
+   `http://rms-api-server.rack-manager.svc.cluster.local:8801`.
+7. Run the existing NICo machine/demo setup and validation. The dedicated-host
+   variant includes the VM lifecycle; `self_target` omits VMs and expects no
+   machines. Both include the existing mock demo data.
+
+The profile uses insecure RMS transport and memory persistence for a disposable
+lab. RMS and StratumSIM images must already be published for the target's CPU
+architecture. The simulator image must expose the equipment API supported by
+Dante; Capsule-only images require an adapter.
+
+## Choose where the lab runs
+
+- **On the GitHub runner:** choose an ephemeral Linux runner with Docker,
+  privileged sudo and snap support; set `self_target: true`. The workflow sets
+  up loopback SSH and the NICo Helm/kubectl toolchain, then creates the cluster
+  on that runner. Leave `target_host` and `remote_user` empty. Use the combined
+  lifecycle for runners whose lifetime ends with the job.
+- **On a dedicated host:** leave `self_target: false`; set `target_host` and
+  `remote_user`, and configure `SSH_USER` / `SSH_PASSWORD` repository secrets.
+  The runner must reach that host over SSH. The host needs the existing NICo
+  build-host prerequisites: Linux, sudo, Docker, Git, Make, Helm, helmfile and
+  kubectl; the VM variant additionally needs hardware virtualization. MicroK8s
+  and all application services are created by the workflow.
+
+Use a host dedicated to this Dante lab: full destroy resets/removes MicroK8s,
+removes the registry and deletes the generated NICo source/build artifacts.
+
+## Configure GitHub inputs
+
+Keep the workflow's pinned NICo `repository` and `revision` unless you have
+validated another revision. They apply to this full profile, along with
+`git_sha`, `disk_floor_gb` for `self_target`, and the job timeout.
+
+Set these repository variables:
+
+| Variable | Meaning |
+| --- | --- |
+| `DSX_RMS_REPOSITORY` | RMS source repository in `owner/repo` form; its `helm/` directory is packaged automatically |
+| `DSX_RMS_REVISION` | Full 40-character commit SHA for that chart checkout |
+| `DSX_RMS_IMAGE_REPOSITORY` | Published RMS image repository, without tag |
+| `DSX_RMS_IMAGE_TAG` | Versioned RMS image tag compatible with that chart |
+| `DSX_STRATUMSIM_IMAGE` | Versioned equipment-API simulator image |
+| `DSX_STRATUMSIM_RACKS` | Optional comma-separated rack labels; empty selects the first sorted rack, `*` selects all |
+| `DSX_STRATUMSIM_DATASET_FILE` | Optional absolute equipment YAML path on the runner, as an alternative to the dataset secret below |
+| `DSX_KUBECONFIG_PATH` | Optional absolute remote path for the kubeconfig the workflow creates; defaults to `/home/<remote_user>/.kube/config` |
+
+Set these secrets as needed:
+
+| Secret | Meaning |
+| --- | --- |
+| `DSX_RMS_SOURCE_TOKEN` | Read access to a private RMS source repository when the workflow's normal token cannot access it |
+| `DSX_STRATUMSIM_DATASET_YAML` | Equipment YAML contents, allowing a fresh runner to start without a pre-staged file; provide exactly one of this secret or `DSX_STRATUMSIM_DATASET_FILE` |
+| `DSX_SIM_REGISTRY_CONFIG_JSON` | Optional Docker config JSON containing `auths` for the RMS and StratumSIM registries; creates pull Secrets automatically |
+| `SSH_USER`, `SSH_PASSWORD` | Required for a separate target; `self_target` uses its generated SSH key |
+
+The existing NICo build credentials, such as `REGISTRY_PULL_USERNAME`,
+`REGISTRY_PULL_SECRET`, `DOCKER_LOGIN` and `DOCKER_PAT`, retain their existing
+roles. They are separate from the Kubernetes image pull credentials above.
+Large datasets can use the runner-file option when unsuitable for a GitHub secret.
+
+The workflow fetches the pinned RMS source and packages its chart on the runner;
+no pre-existing RMS checkout or Kubernetes Secret is required on the target.
+The equipment file, chart archive and optional registry JSON are staged privately
+inside the job workspace. Reports are uploaded; these input files and exported
+kubeconfigs are excluded.
+
+## Dispatch and cleanup
+
+In **Actions → Dante DSX NICo → Run workflow**, choose the branch containing
+this profile and one of its three workflow choices. Start with `exec_mode:
+dry-run` to validate configuration and task ordering. Choose `standard` to run
+the installation. Dry run does not create the cluster or prove image pulls,
+SSH reachability or device compatibility.
+
+Destroy stops NICo's site agent, Flow, REST and Core before uninstalling RMS,
+then removes StratumSIM, prerequisites and the cluster. RMS's default NICo-caller
+check remains enabled; no manual `clients_detached` bypass is needed. Destructive
+steps stop after any teardown failure, so a failed RMS uninstall cannot be
+followed by a cluster reset. Diagnostic/report tasks still run.
+
+For a failure before MicroK8s was installed, the RMS and simulator cleanup tasks
+verify that its snap installation/data paths are absent and skip Kubernetes
+operations, allowing source/build/registry cleanup to proceed. An installed but
+unreachable cluster is an error and keeps the destructive tail stopped.
+
+With `destroy_on_failure: true`, Actions attempts a separate destroy invocation
+using the exact prepared configuration. It skips cleanup if deployment execution
+never started. Cleanup is best effort after cancellation or runner loss; rerun
+the full destroy workflow on the same target/settings if needed. A self-target
+job cannot clean up a different, already-discarded runner.
+
+## What deployment validation proves
+
+This is an end-to-end **installation and teardown** workflow. It connects NICo
+to RMS and publishes simulator endpoints. It does not automatically enroll the
+StratumSIM dataset as NICo inventory or reproduce the example repositories'
+protocol adapters. NICo's baseline machine validation covers its existing
+VM setup; it is not a NICo → RMS → StratumSIM device-action test.
+See the [integration example](../../../docs/examples/dsx/rms-stratumsim/README.md)
+for device enrollment and protocol compatibility checks.
+
+## Validate changes to this profile
+
+```bash
+ci/check-rms-stratumsim-workspace.sh
+# After an intentional graph/settings change, review the resulting snapshot diff:
+ci/check-rms-stratumsim-workspace.sh --update-snapshots
+```
+
+The check verifies both snapshots, dry-runs all three lifecycles for both target
+modes, exercises configuration reuse after source artifacts disappear, and checks
+failure-cleanup routing. It also runs in **Dante Validate Workspaces**.
