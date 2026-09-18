@@ -311,6 +311,16 @@ func TestVMScriptsParse(t *testing.T) {
 	}
 	// A missing image is created, never waited on: the 404 must map to absent.
 	assert.Assert(t, strings.Contains(vmImageScript, "404) echo absent"))
+	// A "ready" image is trusted only while its Longhorn volume still has a
+	// live replica; a lost one is deleted and imported again, never adopted
+	// (the clone from it would hang on FailedAttachVolume).
+	assert.Assert(t, strings.Contains(vmImageScript, `backing="$(image_backing_state)"`))
+	assert.Assert(t, strings.Contains(vmImageScript, `-X DELETE "$api/v1/vm-images/${DANTE_IMAGE_NAME}"`))
+	assert.Assert(t, strings.Contains(vmImageScript, `.status.referenceCount`))
 	// The VM request is shown before it is sent, with the key elided.
 	assert.Assert(t, strings.Contains(provisionVMScript, `echo "POST $compute_api/v1/requests:`))
+	// The wait fails fast when the root-disk clone cannot attach the golden
+	// image instead of running out the timeout.
+	assert.Assert(t, strings.Contains(provisionVMScript, `blocker="$(clone_blocker)"`))
+	assert.Assert(t, strings.Contains(provisionVMScript, "reason=FailedAttachVolume"))
 }
