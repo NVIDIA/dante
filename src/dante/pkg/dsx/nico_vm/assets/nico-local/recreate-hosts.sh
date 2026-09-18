@@ -80,6 +80,14 @@ for number in $NICO_LOCAL_HOST_NUMBERS; do
     echo "$machine is absent; it will be created from the current manifest"
   fi
 done
+# Rebuild the blank-host image when the hosts use it: it is an empty qcow2 whose
+# size (blank-host/Image.pkr.hcl) is the hosts' disk, so a size change must be
+# built before the hosts are recreated from it. Cheap (no guest boots).
+if grep -qE '^[[:space:]]*image: nico-local/blank-host' "$NICO_LOCAL_VM_MANIFEST"; then
+  example_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+  echo "rebuilding nico-local/blank-host from $example_dir/blank-host"
+  vm build -t nico-local/blank-host "$example_dir/blank-host"
+fi
 # Stack-owned machines can only be removed through the stack: a manifest that
 # lists just the selected hosts scopes `stack down` to them (no
 # --remove-orphans, so every other guest is only reported as an orphan and
@@ -139,7 +147,12 @@ for number in $NICO_LOCAL_HOST_NUMBERS; do
   if [ -n "$expected_cpu" ] && [ "$qemu_cpu" != "$expected_cpu" ]; then
     echo "POSTCONDITION FAILED: $machine runs -cpu $qemu_cpu, expected $expected_cpu" >&2; exit 1
   fi
-  echo "$machine: pid $qemu_pid, -machine $qemu_machine, -cpu ${qemu_cpu:-?}, executable $qemu_exe"
+  disk_path=$(tr '\0' '\n' <"/proc/$qemu_pid/cmdline" | sed -n 's/^file=\([^,]*\),if=none,id=vm-root-disk.*/\1/p' | head -1)
+  disk_size=$( [ -n "$disk_path" ] && qemu-img info --output=json "$disk_path" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("virtual-size",0)//(1024**3))' 2>/dev/null || echo "?")
+  if [ -n "${NICO_LOCAL_EXPECT_DISK_GIB:-}" ] && [ "$disk_size" != "${NICO_LOCAL_EXPECT_DISK_GIB}" ]; then
+    echo "POSTCONDITION FAILED: $machine root disk is ${disk_size}GiB, expected ${NICO_LOCAL_EXPECT_DISK_GIB}GiB (blank-host image not rebuilt?)" >&2; exit 1
+  fi
+  echo "$machine: pid $qemu_pid, -machine $qemu_machine, -cpu ${qemu_cpu:-?}, disk ${disk_size}GiB, executable $qemu_exe"
   echo "DANTE_HOST_QEMU_$number=$qemu_exe"
   echo "DANTE_HOST_MACHINE_$number=$qemu_machine"
 done
