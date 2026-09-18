@@ -17,7 +17,7 @@ import (
 func TestVaultAgentRoleBindsEveryLaunchLayerServiceAccount(t *testing.T) {
 	for _, sa := range []string{
 		"inventory", "baremetal-instance-controller", "shard-allocation", "shard-allocation-pool", "compute-provisioning", "vpc-shard",
-		"tenant-mgmt", "vpc", "compute-api", "events", "events-monitor", "settings",
+		"tenant-mgmt", "vpc", "sg", "compute-api", "events", "events-monitor", "settings",
 		"virtual-instance-controller", "vm-image-controller", "vm-images", "sg-shard",
 	} {
 		assert.Assert(t, strings.Contains(bootstrapVaultScript, ","+sa+",") || strings.Contains(bootstrapVaultScript, "="+sa+",") || strings.Contains(bootstrapVaultScript, ","+sa+" "), sa)

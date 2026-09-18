@@ -35,9 +35,9 @@ Deploys the shared CloudNativePG Postgres prerequisites, the DH-tier
 | [`deploy-launch-layer-dh`](./deploy_launch_layer_dh) | Installs or upgrades the DH-tier "inventory" Helm release with the full layered values stack (inventory, baremetal-instance-controller, shard-allocation, shard-allocation-pool, compute-provisioning, vpc-shard, and the VMaaS services virtual-instance-controller / vm-image-controller / vm-images / sg-shard from `values/vmaas-services.yaml`) |
 | [`fix-nico-vpc-vni-pool`](./fix_nico_vpc_vni_pool) | Rewrites NICo's vpc-vni resource pool to the canonical ranges (LaunchLayer's whole `vni-range` as `auto_assign=false` rows, required for VPC creation's explicit-VNI allocation) and verifies the re-seeded pool |
 | [`validate-launch-layer-dh`](./validate_launch_layer_dh) | Runs the full launchlayer-dh post-deploy check suite and fails the task if any check fails |
-| [`seed-csc-db-credentials`](./seed_csc_db_credentials) | Seeds fresh random Postgres passwords for the five CSC-tier service roles into Vault |
+| [`seed-csc-db-credentials`](./seed_csc_db_credentials) | Seeds fresh random Postgres passwords for the six CSC-tier service roles (settings, tenant-mgmt, vpc, sg, compute-api, events) into Vault |
 | [`apply-csc-resources`](./apply_csc_resources) | Applies the launchlayer-csc namespace, VaultAuth ServiceAccounts, and the DB/NGC/NATS secrets the csc Helm release needs |
-| [`deploy-launch-layer-csc`](./deploy_launch_layer_csc) | Installs or upgrades the CSC-tier "csc" Helm release (settings, tenant-mgmt, vpc, compute-api, events, events-monitor) |
+| [`deploy-launch-layer-csc`](./deploy_launch_layer_csc) | Installs or upgrades the CSC-tier "csc" Helm release (settings, tenant-mgmt, vpc, sg, compute-api, events, events-monitor) |
 | [`validate-launch-layer-csc`](./validate_launch_layer_csc) | Runs a post-deploy check suite for the launchlayer-csc release and fails the task if any check fails |
 | [`apply-launch-layer-settings`](./apply_launch_layer_settings) | PATCHes the embedded settings bootstrap payload (host OS, VM and cluster-node profiles) into the running settings service through `settings-internal` and verifies it read back. Run after `deploy-launch-layer-csc` whenever `values/settings.yaml`'s payload changes: the chart's bootstrap Job only fires on first install |
 
