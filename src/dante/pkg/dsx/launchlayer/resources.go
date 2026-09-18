@@ -5,6 +5,7 @@ package launchlayer
 
 import (
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/keycloak"
 	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
@@ -77,7 +78,7 @@ microk8s kubectl apply -f "${SECRETS_FILE}"
 `
 
 // ApplyCSCResources applies the launchlayer-csc namespace, VaultAuth
-// ServiceAccounts, the mirrored NGC-pull secret, the five mirrored
+// ServiceAccounts, the mirrored NGC-pull secret, the six mirrored
 // per-service DB credential VaultStaticSecrets, and the plain
 // existingSecret the chart's natsStreamCreate hook Job needs (it has no
 // Vault Agent sidecar of its own). Ported from dsx-exchange's
@@ -128,7 +129,7 @@ microk8s kubectl apply -f "${SECRETS_FILE}"
 // NICo development-auth client dante's own Visualizer nico_ui config
 // (global.visualizer.nico_ui.development_auth) already uses.
 //
-// Waits for all five newly-seeded passwords to actually work (a real psql
+// Waits for all six seeded passwords to actually work (a real psql
 // connection each) before returning, for the same reason
 // ApplyCNPGResources does: CNPG's managed-role reconciler needs real time
 // to apply a changed password to the running Postgres role, and
@@ -146,7 +147,7 @@ func ApplyCSCResources(client nico.Client, keycloakSecretsDir, ngcLaunchlayerAPI
 	}, 3)
 }
 
-const applyCSCResourcesScript = `
+const applyCSCResourcesScript = keycloak.ClientSecretShellFunction + `
 export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
 export VAULT_SKIP_VERIFY=true
 VAULT_TOKEN=$(microk8s kubectl get secret -n vault vaultroottoken -o jsonpath='{.data.token}' | base64 -d)
@@ -180,18 +181,17 @@ echo "== NICo REST serviceAuth (compute-api's vault-agent-injected sharedSsa tar
 vexec kv put kv/components/nico/inventory-serviceauth \
   client_id="ncx-service" client_secret="nico-local-secret" > /dev/null
 
-echo "== CSC-tier DB credentials (two-namespace mirror, 5 services) =="
+echo "== CSC-tier DB credentials (two-namespace mirror, 6 services) =="
 DB_CREDS_FILE="$(mktemp)"
 printf '%s' "${DANTE_CSC_DB_CREDENTIALS_MANIFEST}" > "${DB_CREDS_FILE}"
 microk8s kubectl apply -f "${DB_CREDS_FILE}"
 
 echo "== NATS serviceAuth Vault value (natsStreamCreate hook's own source of truth) =="
-SECRET_FILE="${DANTE_LAUNCH_LAYER_KEYCLOAK_SECRETS_DIR}/launchlayer.secret"
-if [ ! -f "$SECRET_FILE" ]; then
-  echo "Missing $SECRET_FILE -- run configure-event-bus-keycloak-realm first." >&2
-  exit 1
-fi
-CLIENT_SECRET=$(cat "$SECRET_FILE")
+# Keycloak is the source of truth for the launchlayer client secret; the
+# secrets-directory copy is only a fallback when Keycloak is unreachable.
+# Seeding Vault from a stale file copy would break NATS auth for every
+# LaunchLayer service at once.
+CLIENT_SECRET=$(keycloak_client_secret event-bus launchlayer "${DANTE_LAUNCH_LAYER_KEYCLOAK_SECRETS_DIR}/launchlayer.secret") || exit 1
 vexec kv put kv/components/event-bus/launchlayer-nats-serviceauth \
   client_id="launchlayer" client_secret="$CLIENT_SECRET" > /dev/null
 
@@ -208,7 +208,7 @@ echo "== waiting for the cnpg-shared VaultStaticSecrets to sync =="
 # ApplyCNPGResources): waiting on the app-facing mirror instead let the
 # reconcile-forcing annotate below race ahead of the cnpg-shared sync, so
 # CNPG kept faithfully reconciling against a stale password.
-for pair in settings:ll_settings tenant-mgmt:ll_tenant_mgmt vpc:ll_vpc compute-api:ll_compute_api events:ll_events; do
+for pair in settings:ll_settings tenant-mgmt:ll_tenant_mgmt vpc:ll_vpc sg:ll_sg compute-api:ll_compute_api events:ll_events; do
   cnpg_secret="ll-${pair%%:*}-db-credentials"
   DEADLINE=$((SECONDS + 120))
   while ! microk8s kubectl -n cnpg-shared get secret "$cnpg_secret" >/dev/null 2>&1; do
@@ -245,7 +245,7 @@ cleanup_check_pod() {
 }
 trap cleanup_check_pod EXIT
 
-for triple in settings:ll_settings:settings tenant-mgmt:ll_tenant_mgmt:tenant-mgmt vpc:ll_vpc:vpc compute-api:ll_compute_api:compute-api events:ll_events:events; do
+for triple in settings:ll_settings:settings tenant-mgmt:ll_tenant_mgmt:tenant-mgmt vpc:ll_vpc:vpc sg:ll_sg:sg compute-api:ll_compute_api:compute-api events:ll_events:events; do
   svc="${triple%%:*}"
   rest="${triple#*:}"
   role="${rest%%:*}"
