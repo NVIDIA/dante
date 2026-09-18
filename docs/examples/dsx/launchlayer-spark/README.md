@@ -25,6 +25,46 @@ The BM profile allows 30 minutes for VPC deletion because NICo's cleanup
 validation and host reboot exceeded the earlier 15-minute budget on SP15.
 The test still requires the VPC to disappear through the API.
 
+### Inventory cadence for the small QA lab
+
+The upstream site agent discovers inventory every three minutes. REST also uses
+that reported interval when deciding whether inventory is old enough to finish
+resource deletion. This creates repeated minute-scale waits in API test setup
+and cleanup. For the small SP15 lab, configure a 15-second cadence through the
+existing site-agent setting:
+
+```yaml
+tasks:
+  deploy-nico-site-agent:
+    values:
+      envConfig.TEMPORAL_INVENTORY_SCHEDULE: "@every 15s"
+```
+
+Include this setting in the generated DANTE workspace before initial deployment.
+The equivalent Helm overlay is `qa/nico-site-agent-fast-values.yaml`. This is a
+lab setting; the upstream production default, QA assertions, polling deadlines,
+and selected test cases stay unchanged.
+
+Existing Temporal cron executions retain their original schedule across an
+agent restart. For an existing installation, `qa/set-inventory-cadence.py`
+previews the affected inventory workflows, then reconciles their schedule with
+the Helm release when invoked with `--apply`. It stops the site agent, replaces
+only `inventory-*` workflows belonging to its cluster namespace, upgrades the
+release, and verifies every replacement's actual cron schedule. On failure it
+restores the previous Helm revision and cron cadence. Tenant/provisioning
+workflows and VMs are not selected.
+
+Run on the Spark with the existing chart checkout:
+
+```bash
+python3 qa/set-inventory-cadence.py \
+  --kubectl 'microk8s kubectl' --helm 'microk8s helm3' \
+  --chart /home/sp15/rebuild-20260916/infra-controller-dante-lab/helm/rest/nico-rest-site-agent
+```
+
+Add `--apply` to perform the previewed change. The script uses the Temporal
+admin pod's existing mTLS mounts and keeps host verification enabled.
+
 The rebuild uses these task settings to consume locally built source images
 and charts. Chart and values paths refer to the Spark filesystem. Values files
 are layered after bundled defaults, in the listed order. An explicit chart

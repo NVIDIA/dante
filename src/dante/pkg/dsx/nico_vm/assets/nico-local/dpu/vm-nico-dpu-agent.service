@@ -12,9 +12,12 @@ EnvironmentFile=/etc/vm/environment
 Environment=IGNORE_MGMT_VRF=1
 Environment=NO_DPU_CONTAINERS=true
 Environment=RUST_LOG=info
+ExecStartPre=/usr/bin/podman pull ${NICO_DPU_AGENT_IMAGE}
+# Persist image layers before NICo can power-cycle the DPU during enrollment.
+ExecStartPre=/usr/bin/sync -f /var/lib/containers/storage
 ExecStartPre=-/usr/bin/podman rm -f vm-nico-dpu-agent
 ExecStartPre=-/usr/bin/podman rm -f vm-nico-dpu-agent-init
-ExecStartPre=/usr/bin/podman run --name vm-nico-dpu-agent-init --rm --network host --pull=always --privileged \
+ExecStartPre=/usr/bin/podman run --name vm-nico-dpu-agent-init --rm --network host --pull=never --privileged \
   --env DPU_FACTORY_MAC --env RUST_LOG \
   --volume /data:/data:Z \
   --volume /sys:/sys \
@@ -28,7 +31,7 @@ ExecStartPre=/usr/bin/podman run --name vm-nico-dpu-agent-init --rm --network ho
   --volume /usr/local/bin/flint:/usr/local/bin/flint:ro \
   ${NICO_DPU_AGENT_IMAGE} --config-path=/opt/forge/config.toml init-container \
   --bootstrap-ca-source=mounted
-ExecStart=/usr/bin/podman run --name vm-nico-dpu-agent --network host --pull=always \
+ExecStart=/usr/bin/podman run --name vm-nico-dpu-agent --network host --pull=never \
   --env DPU_FACTORY_MAC --env IGNORE_MGMT_VRF --env NO_DPU_CONTAINERS --env RUST_LOG \
   --env NVUE_HTTPS_ADDRESS=127.0.0.1:8765 --env NVUE_USERNAME --env NVUE_PASSWORD \
   --volume /opt/forge:/opt/forge:Z \
