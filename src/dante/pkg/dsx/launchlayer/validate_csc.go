@@ -14,7 +14,7 @@ import (
 // upstream dsx-exchange script to port from -- PLAN-step6-csc-services.md
 // flags CSC-tier validation as an open TODO. Built from the same real
 // per-service signals the DH-tier validation uses (pod Ready, Vault Agent
-// secret rendering) for all six services (settings, tenant-mgmt, vpc,
+// secret rendering) for all seven services (settings, tenant-mgmt, vpc, sg,
 // compute-api, events, events-monitor), plus a real psql migration-state
 // check for settings and tenant-mgmt (the two with dbMigrate.enabled: true
 // in their values). Deliberately does not grep service logs for
@@ -47,7 +47,7 @@ check() {
   fi
 }
 
-for svc in settings tenant-mgmt vpc compute-api events events-monitor; do
+for svc in settings tenant-mgmt vpc sg compute-api events events-monitor; do
   echo "== $svc =="
   check "launchlayer-csc: $svc pod Ready" bash -c "
     [ -z \"\$($KC -n launchlayer-csc get pods -l app.kubernetes.io/name=$svc --no-headers | awk '\$3 != \"Completed\" {print \$2}' | grep -v -E '^([0-9]+)/\1\$')\" ]

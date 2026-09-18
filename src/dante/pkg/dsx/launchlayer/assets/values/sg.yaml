@@ -1,0 +1,92 @@
+# Overrides for the `sg` service (CSC tier): the security-group coordinator
+# API (POST/GET/PUT/DELETE /v1/security-groups) that publishes SG_COMMAND to
+# the shards and reads SG_STATUS back. Real config: dsx-sbom
+# components/launch-layer/values-csc.yaml, `sg:` block. Without it sg-shard
+# (DH) runs idle and no security group can ever be created, so compute-api
+# requests can only carry empty security_groups lists.
+#
+# Same lab substitutions as values/vpc.yaml: ClusterIP instead of the Envoy
+# Gateway (so the chart's own JWT/RBAC route policies are not rendered), the
+# CSC-tier NATS of this lab, NICo's Keycloak realms for serviceauth, the
+# shared CNPG Postgres with its own ll_sg database and role.
+sg:
+  enabled: true
+  image:
+    repository: fcypcg1knhby/vmaas-dev/mono-sg
+  dbMigrate:
+    enabled: true
+  # Chart-owned hook that creates SG_COMMAND, SG_STATUS and the
+  # launchlayer_v1_sg_shards KV bucket. create-launchlayer-nats-streams
+  # already ran sg's own create-nats-streams.sh (sg-shard needs the bucket
+  # before this service exists), and that script treats "already exists" as
+  # success, so this is an idempotent no-op here -- kept on for a fresh site
+  # where the hook is the only creator.
+  natsStreamCreate:
+    enabled: true
+    auth:
+      issuerUrl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
+      existingSecret: csc-nats-streamcreate-credentials
+      scopes: ["mqtt"]
+  postgres:
+    existingSecret: sg-db-credentials
+  envoy:
+    enabled: false
+  vault:
+    enabled: true
+    agentInitFirst: true
+    annotations:
+      vault.hashicorp.com/tls-skip-verify: "true"
+    secrets:
+      sharedSsa: kv/components/nico/inventory-serviceauth
+      natsCreds: kv/components/event-bus/launchlayer-nats-serviceauth
+      config-secrets.yaml: kv/components/nico/inventory-serviceauth
+    template:
+      filename: config-secrets.yaml
+      content: |
+        nv-serviceauth:
+          enabled: true
+          method: oauthDistributed
+          oauthdistributed:
+            targets:
+              # Eager dial like vpc: the coordinator opens its JetStream
+              # publisher at startup.
+              nats:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/event-bus"
+                {{ with secret "kv/components/event-bus/launchlayer-nats-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["mqtt"]
+              # sg validates a group's VPC scope against the vpc service
+              # (internal/server/coordinator.go: serviceauth target "vpc").
+              vpc:
+                issuerurl: "http://keycloak.nico-rest.svc.cluster.local:8082/realms/nico"
+                {{ with secret "kv/components/nico/inventory-serviceauth" }}
+                clientid: "{{ .Data.data.client_id }}"
+                clientsecret: "{{ .Data.data.client_secret }}"
+                {{ end }}
+                scopes: ["profile"]
+  serviceConfig:
+    service:
+      name: sg
+      # No Envoy in front of the API in this lab, so the coordinator's own
+      # header-based RBAC would only ever see empty headers.
+      rbac:
+        enabled: false
+      events:
+        transport: nats
+        nats:
+          host: nats.event-bus-csc.svc.cluster.local
+          port: 4222
+          jetstream:
+            domain: CSC
+            consumer-name: sg-lab
+    downstream-services:
+      vpc-base-url: http://vpc:8080
+    database:
+      provider: postgres
+      postgres:
+        host: dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local
+        port: 5432
+        database: ll_sg
+        sslmode: disable

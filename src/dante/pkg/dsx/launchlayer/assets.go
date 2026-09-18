@@ -47,6 +47,9 @@ var tenantMgmtValues string
 //go:embed assets/values/vpc.yaml
 var vpcValues string
 
+//go:embed assets/values/sg.yaml
+var sgValues string
+
 //go:embed assets/values/compute-api.yaml
 var computeAPIValues string
 

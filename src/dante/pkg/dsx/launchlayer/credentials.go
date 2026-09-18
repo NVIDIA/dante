@@ -4,6 +4,7 @@
 package launchlayer
 
 import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/keycloak"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
@@ -53,7 +54,7 @@ func SeedLaunchLayerDHCredentials(client nico.Client, ngcLaunchlayerAPIKey, keyc
 	})
 }
 
-const seedLaunchLayerDHCredentialsScript = `
+const seedLaunchLayerDHCredentialsScript = keycloak.ClientSecretShellFunction + `
 export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
 export PATH="$PATH:/usr/local/bin"
 export VAULT_SKIP_VERIFY=true
@@ -90,12 +91,9 @@ vexec kv put kv/components/nico/inventory-serviceauth \
   client_id="ncx-service" client_secret="nico-local-secret" > /dev/null
 
 echo "== shardAllocation's separate NATS serviceAuth (reuses the launchlayer Keycloak client) =="
-SECRET_FILE="${DANTE_LAUNCH_LAYER_KEYCLOAK_SECRETS_DIR}/launchlayer.secret"
-if [ ! -f "$SECRET_FILE" ]; then
-  echo "Missing $SECRET_FILE -- run configure-event-bus-keycloak-realm first." >&2
-  exit 1
-fi
-CLIENT_SECRET=$(cat "$SECRET_FILE")
+# Keycloak first, secrets-directory copy only as an unreachable-Keycloak
+# fallback (a stale copy here would break NATS auth for every service).
+CLIENT_SECRET=$(keycloak_client_secret event-bus launchlayer "${DANTE_LAUNCH_LAYER_KEYCLOAK_SECRETS_DIR}/launchlayer.secret") || exit 1
 vexec kv put kv/components/event-bus/launchlayer-nats-serviceauth \
   client_id="launchlayer" client_secret="$CLIENT_SECRET" > /dev/null
 
