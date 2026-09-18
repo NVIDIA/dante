@@ -45,14 +45,6 @@ import (
 	destroy_storage_api_discovery "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_discovery/types"
 	destroy_storage_api_storage "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_storage/types"
 	destroy_ucc "github.com/nvidia/dante/src/dante/tasks/destroy_ucc/types"
-	apply_event_bus_cert_resources "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_event_bus_cert_resources/types"
-	apply_event_bus_jetstream_crds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_event_bus_jetstream_crds/types"
-	bootstrap_event_bus_vault "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/bootstrap_event_bus_vault/types"
-	configure_event_bus_keycloak_realm "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/configure_event_bus_keycloak_realm/types"
-	deploy_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_event_bus/types"
-	generate_event_bus_nkeys "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/generate_event_bus_nkeys/types"
-	seed_event_bus_ngc_creds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds/types"
-	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus/types"
 	analyze_nico_run "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run/types"
 	build_nico_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images/types"
 	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source/types"
@@ -95,6 +87,15 @@ import (
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host/types"
 	validate_nico_hardware "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware/types"
 	validate_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_registry/types"
+	apply_event_bus_cert_resources "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_event_bus_cert_resources/types"
+	apply_event_bus_jetstream_crds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/apply_event_bus_jetstream_crds/types"
+	bootstrap_event_bus_vault "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/bootstrap_event_bus_vault/types"
+	configure_event_bus_keycloak_realm "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/configure_event_bus_keycloak_realm/types"
+	deploy_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/deploy_event_bus/types"
+	generate_event_bus_nkeys "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/generate_event_bus_nkeys/types"
+	seed_event_bus_ngc_creds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds/types"
+	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus/types"
+	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus/types"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy/types"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config/types"
 	get_kube_logs "github.com/nvidia/dante/src/dante/tasks/get_kube_logs/types"
@@ -256,6 +257,7 @@ type TasksConfig struct {
 	GenerateEventBusNkeys            generate_event_bus_nkeys.Config            `yaml:"generate-event-bus-nkeys"`
 	SeedEventBusNgcCreds             seed_event_bus_ngc_creds.Config            `yaml:"seed-event-bus-ngc-creds"`
 	ValidateEventBus                 validate_event_bus.Config                  `yaml:"validate-event-bus"`
+	WireNicoEventBus                 wire_nico_event_bus.Config                 `yaml:"wire-nico-event-bus"`
 	Dummy                            dummy.Config                               `yaml:"dummy"`
 	GetKubeConfig                    get_kube_config.Config                     `yaml:"get-kube-config"`
 	GetKubeLogs                      get_kube_logs.Config                       `yaml:"get-kube-logs"`
@@ -417,6 +419,7 @@ type WorkflowResults struct {
 	GenerateEventBusNkeys            *generate_event_bus_nkeys.Result            `yaml:"generate-event-bus-nkeys"`
 	SeedEventBusNgcCreds             *seed_event_bus_ngc_creds.Result            `yaml:"seed-event-bus-ngc-creds"`
 	ValidateEventBus                 *validate_event_bus.Result                  `yaml:"validate-event-bus"`
+	WireNicoEventBus                 *wire_nico_event_bus.Result                 `yaml:"wire-nico-event-bus"`
 	Dummy                            *dummy.Result                               `yaml:"dummy"`
 	GetKubeConfig                    *get_kube_config.Result                     `yaml:"get-kube-config"`
 	GetKubeLogs                      *get_kube_logs.Result                       `yaml:"get-kube-logs"`

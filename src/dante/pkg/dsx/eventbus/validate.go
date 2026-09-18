@@ -28,6 +28,7 @@ func Validate(client nico.Client, secretsDir string) error {
 	}
 	output, err := client.RunScriptCapture(validateEventBusScript, map[string]string{
 		"DANTE_EVENT_BUS_KEYCLOAK_SECRETS_DIR": secretsDir,
+		"DANTE_EVENT_BUS_KEYCLOAK_HOST":        KeycloakClusterHost,
 	})
 	if err != nil {
 		return fmt.Errorf("event-bus validation failed:\n%s\n%w", output, err)
@@ -42,6 +43,12 @@ KC="microk8s kubectl"
 FAILURES=0
 KC_IP=$($KC -n nico-rest get service keycloak -o jsonpath='{.spec.clusterIP}')
 KC_BASE="http://${KC_IP}:8082"
+# Keycloak derives a token's issuer from the request's Host header. The
+# auth-callout trusts the in-cluster issuer (http://<KC_HOST>/realms/event-bus,
+# what nico-api and the LaunchLayer services use), so the host-side token
+# request must present that Host or the bus rejects the token with
+# "token has invalid issuer" (seen live as "Authorization Violation").
+KC_HOST="${DANTE_EVENT_BUS_KEYCLOAK_HOST}"
 
 check() {
   local desc="$1"; shift
@@ -89,9 +96,31 @@ check "CSC sees leaf connections from DH" bash -c "
 "
 
 echo "== OAuth2 (Keycloak) auth + pub/sub round trip =="
+# The client secret file is what configure-event-bus-keycloak-realm wrote; the
+# default directory lives under /tmp and does not survive a host reboot, so
+# fall back to reading the same secret from Keycloak's admin API rather than
+# failing a healthy bus for a missing file.
+launchlayer_secret() {
+  if [ -s "${SECRETS_DIR}/launchlayer.secret" ]; then
+    cat "${SECRETS_DIR}/launchlayer.secret"
+    return
+  fi
+  local admin_token cid
+  admin_token=$(curl -sf -X POST "${KC_BASE}/realms/master/protocol/openid-connect/token" \
+    -d grant_type=password -d client_id=admin-cli -d username=admin -d password=admin \
+    | sed -n 's/.*"access_token":"\([^"]*\).*/\1/p')
+  [ -n "$admin_token" ] || return 1
+  cid=$(curl -sf -H "Authorization: Bearer $admin_token" "${KC_BASE}/admin/realms/event-bus/clients?clientId=launchlayer" \
+    | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c[0]["id"] if c else "")')
+  [ -n "$cid" ] || return 1
+  curl -sf -H "Authorization: Bearer $admin_token" "${KC_BASE}/admin/realms/event-bus/clients/$cid/client-secret" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin).get("value",""))'
+}
+LAUNCHLAYER_SECRET=$(launchlayer_secret || true)
 check "launchlayer client-credentials token authenticates and round-trips a message" bash -c "
-  SECRET=\$(cat ${SECRETS_DIR}/launchlayer.secret)
-  TOKEN=\$(curl -sf -X POST '${KC_BASE}/realms/event-bus/protocol/openid-connect/token' \
+  SECRET=\"${LAUNCHLAYER_SECRET}\"
+  [ -n \"\$SECRET\" ] || { echo 'launchlayer client secret unavailable: no ${SECRETS_DIR}/launchlayer.secret and Keycloak lookup failed' >&2; exit 1; }
+  TOKEN=\$(curl -sf -X POST -H 'Host: ${KC_HOST}' '${KC_BASE}/realms/event-bus/protocol/openid-connect/token' \
     -d grant_type=client_credentials -d client_id=launchlayer -d client_secret=\"\$SECRET\" \
     | sed -n 's/.*\"access_token\":\"\([^\"]*\).*/\1/p')
   [ -n \"\$TOKEN\" ] || exit 1
