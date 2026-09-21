@@ -137,7 +137,7 @@ check_named kube-system deployment '^coredns' "tenant control plane CoreDNS addo
 check_named kube-system daemonset '^konnectivity-agent' "tenant control plane konnectivity addon"
 
 # Worker roles: KubeVirt/CDI/gpu-operator control components pin to
-# nodeType=cpu, VM capacity is nodeType=gpu (shard-allocation-pool nodepool.vm).
+# nodeType=cpu, VM capacity is nodeType=gpu (shard-allocation's live vm source).
 if [ "${DANTE_EXPECT_VIRT}" = "true" ]; then
   types="$(tk get nodes -o jsonpath='{range .items[*]}{.metadata.labels.nodeType}{" "}{end}' 2>/dev/null)"
   case " $types" in *" cpu "*) pass "a nodeType=cpu tenant worker exists" ;; *) failed "no nodeType=cpu tenant worker (labels: ${types:-<none>})" ;; esac
@@ -156,12 +156,22 @@ if [ "${DANTE_EXPECT_VIRT}" = "true" ]; then
   if [ "${DANTE_EXPECT_GPU_OPERATOR}" = "true" ]; then
     check_named "${DANTE_GPU_OPERATOR_NS}" deployment '^gpu-operator' gpu-operator
   fi
-  # The DH allocator pool must see the gpu worker as healthy VM capacity.
-  vmnodes="$(microk8s kubectl -n cnpg-shared exec dsx-shared-pg-cluster-1 -c postgres -- psql -U postgres -d ll_shard_allocation -Atc "select node_name||' '||node_type||' '||state from nodes where compute_pool='vm'" 2>/dev/null || true)"
-  if printf '%s\n' "$vmnodes" | grep -q " gpu healthy$"; then
-    pass "shard-allocation-pool VM node pool has healthy gpu capacity: $(printf '%s\n' "$vmnodes" | tr '\n' ';')"
+  # shard-allocation lists VM candidates live on every hold (tenant Nodes with
+  # the nodeType label: Ready, not cordoned, no NoExecute taint,
+  # kubevirt.io/schedulable=true); the gpu worker must pass that rule.
+  live="$(tk get nodes -l nodeType=gpu -o json 2>/dev/null | python3 -c '
+import json, sys
+nodes = json.load(sys.stdin)["items"]
+ok = [n["metadata"]["name"] for n in nodes
+      if n["metadata"]["labels"].get("kubevirt.io/schedulable") == "true"
+      and not n["spec"].get("unschedulable")
+      and not any(t.get("effect") == "NoExecute" for t in n["spec"].get("taints") or [])
+      and any(c["type"] == "Ready" and c["status"] == "True" for c in n["status"].get("conditions") or [])]
+print(len(ok), " ".join(ok))' 2>/dev/null || echo 0)"
+  if [ "${live%% *}" -ge 1 ] 2>/dev/null; then
+    pass "gpu worker is a live VM placement candidate (Ready, uncordoned, kubevirt.io/schedulable=true): ${live#* }"
   else
-    failed "shard-allocation-pool VM node pool has no healthy gpu node: ${vmnodes:-<empty>}"
+    failed "no tenant gpu node passes shard-allocation's live VM candidate rule (Ready, uncordoned, no NoExecute taint, kubevirt.io/schedulable=true)"
   fi
 fi
 

@@ -16,7 +16,7 @@ import (
 // VMaaS services).
 func TestVaultAgentRoleBindsEveryLaunchLayerServiceAccount(t *testing.T) {
 	for _, sa := range []string{
-		"inventory", "baremetal-instance-controller", "shard-allocation", "shard-allocation-pool", "compute-provisioning", "vpc-shard",
+		"inventory", "baremetal-instance-controller", "shard-allocation", "compute-provisioning", "vpc-shard",
 		"tenant-mgmt", "vpc", "sg", "compute-api", "events", "events-monitor", "settings",
 		"virtual-instance-controller", "vm-image-controller", "vm-images", "sg-shard",
 	} {

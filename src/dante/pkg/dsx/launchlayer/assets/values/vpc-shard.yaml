@@ -88,7 +88,6 @@ vpcShard:
             domain: CSC
             consumer-name: vpc-shard-station2-dev1-dh1
       clients:
-        backend: nico
         nico:
           server-url: http://nico-rest-api.nico-rest.svc.cluster.local:8388
           org: test-org

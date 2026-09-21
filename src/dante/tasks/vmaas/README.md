@@ -15,7 +15,7 @@ NICo/MicroK8s cluster over SSH, the same way `tasks/launch-layer` does.
 VMaaS runs VMs on a **tenant Kubernetes cluster** whose control plane
 Kamaji hosts on the DH cluster. The VM business logic
 (`virtualInstanceController`, `vmImageController`, `vmImages`, `sgShard`,
-`vpcShard`, plus the `nodepool.vm` side of `shardAllocationPool`) runs in
+`vpcShard`, plus the `nodepool.vm` side of `shardAllocation`) runs in
 the host DH launch-layer release and reaches the tenant through a
 kubeconfig mounted at `/opt/launchlayer/admin.conf`. Tenant worker nodes
 are bare-metal hosts provisioned through compute-api with a
@@ -67,7 +67,7 @@ cluster *before* the worker is requested.
 | [`deprovision-vmaas-tenant-workers`](./deprovision_vmaas_tenant_workers) | `DELETE /v1/instances` for the workers of the given instance types and waits for TERMINATED, the BareMetalInstances and tenant Nodes gone, and the hosts healthy and unreserved again in the allocator |
 | [`validate-vmaas-tenant`](./validate_vmaas_tenant) | Retrying tenant check suite: nodes Ready, cluster-node BareMetalInstances RUNNING, SDN and control-plane addons available; with `expect_virtualization` also cpu+gpu workers, KubeVirt/CDI Deployed, `kubevirt.io/schedulable` on the gpu worker, longhorn default class, gpu-operator, and shard-allocation-pool seeing healthy gpu VM capacity |
 
-`deploy-launch-layer-dh` now also carries `shardAllocationPool.nodepool.vm`,
+`deploy-launch-layer-dh` also carries `shardAllocation.nodepool.vm`,
 the `vm-lab` VM instance type and the `lab-vm:1.0.0` VM profile;
 `enable-vmaas-dh-services` layers `values/vmaas-services.yaml`
 (virtualInstanceController, vmImageController, vmImages, sgShard) on the
@@ -80,7 +80,7 @@ then a `vm-lab` compute-api request).
 ytl's tenant has two kinds of worker and the manifests depend on it: the
 KubeVirt operator and infra, CDI, and the gpu-operator/NFD control
 components pin to `nodeType=cpu`; VM workloads and gpu-operator daemonsets
-run on `nodeType=gpu`; shard-allocation-pool's VM node pool counts a tenant
+run on `nodeType=gpu`; shard-allocation's live VM source counts a tenant
 Node as capacity only when it carries a `nodeType` label, is Ready, is not
 cordoned or NoExecute-tainted, and virt-handler has stamped
 `kubevirt.io/schedulable=true` on it. dante reproduces the two roles with two
@@ -213,7 +213,7 @@ outside dante's scope today.
 - **Nothing in dsx-sbom mirrors the tenant kubeconfig into the launch-layer
   namespace**, although six DH services mount it there (`values-dh.yaml`,
   `tenant-kubeconfig` volume, `optional: true` on most, `optional: false`
-  on `shardAllocationPool`). `mirror-vmaas-tenant-kubeconfig` creates that
+  on `shardAllocation`). `mirror-vmaas-tenant-kubeconfig` creates that
   copy; run it before enabling the vmaas services in the DH release or the
   pool pod stays Pending.
 - **Single-node labs have no `node-role.kubernetes.io/control-plane` label.**
