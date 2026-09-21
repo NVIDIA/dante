@@ -7,6 +7,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/launchlayer"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
+	nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/vmaas/enable_vmaas_dh_services/types"
@@ -28,6 +29,22 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 
 func (t Task) GetName() string { return TaskName }
 
+// chartSelection keeps this upgrade on the chart deploy-launch-layer-dh
+// installed: explicit chart override, then launch_layer_version, then the
+// chart deploy-launch-layer-dh resolved in the same run, then the default.
+// Without this the task re-deployed the hardcoded default and silently
+// downgraded a release that had been pinned to another version.
+func (t Task) chartSelection(r tasks.WorkflowResults) nico_types.HelmReleaseOverride {
+	selection := launchlayer.ChartSelection(t.conf.LaunchLayerVersion, t.conf.Chart)
+	if selection.Ref == "" && selection.Version == "" && r.DeployLaunchLayerDh != nil && r.DeployLaunchLayerDh.Version != "" {
+		if r.DeployLaunchLayerDh.ChartRef != launchlayer.DefaultChartRef {
+			selection.Ref = r.DeployLaunchLayerDh.ChartRef
+		}
+		selection.Version = r.DeployLaunchLayerDh.Version
+	}
+	return selection
+}
+
 func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if t.conf.Skip != nil && *t.conf.Skip {
 		log.Notice(TaskName + " skipped")
@@ -40,9 +57,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	if err := launchlayer.DeployLaunchLayerDHWithVMaaSServices(client); err != nil {
+	selection := t.chartSelection(r)
+	if err := launchlayer.DeployLaunchLayerDHWithVMaaSServices(client, selection); err != nil {
 		return r, err
 	}
-	r.EnableVmaasDhServices = &types.Result{Done: true}
+	chartRef, version := launchlayer.ResolveChart(selection)
+	r.EnableVmaasDhServices = &types.Result{Done: true, ChartRef: chartRef, Version: version}
 	return r, nil
 }
