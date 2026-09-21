@@ -118,8 +118,12 @@ const stratumSIMDatasetIOWorkers = 20
 // forEachStratumSIMDatasetItem bounds independent dataset IO and joins all
 // workers on failure. It never retries an operation with an uncertain outcome.
 func forEachStratumSIMDatasetItem(ctx context.Context, count int, operation func(context.Context, int) error) error {
+	return forEachStratumSIMDatasetWorker(ctx, count, datasetWorkers(ctx, stratumSIMDatasetIOWorkers, 64), operation)
+}
+
+func forEachStratumSIMDatasetWorker(ctx context.Context, count, workers int, operation func(context.Context, int) error) error {
 	group, workCtx := errgroup.WithContext(ctx)
-	group.SetLimit(stratumSIMDatasetIOWorkers)
+	group.SetLimit(workers)
 	for index := 0; index < count; index++ {
 		if workCtx.Err() != nil {
 			break
@@ -226,7 +230,7 @@ func (c Client) observeStratumSIMDatasetHardwarePhase(ctx context.Context, endpo
 		return c.observeStratumSIMDatasetHardware(ctx, endpoint, selected)
 	}
 	started := time.Now()
-	log.Notice("Dataset hardware inspection started", "phase", phase, "selected_equipment", len(selected), "workers", stratumSIMDatasetIOWorkers)
+	log.Notice("Dataset hardware inspection started", "phase", phase, "selected_equipment", len(selected), "workers", datasetWorkers(ctx, stratumSIMDatasetIOWorkers, 64))
 	observations := make([][]StratumSIMDatasetHardware, len(selected))
 	var completed atomic.Int64
 	err := forEachStratumSIMDatasetItem(ctx, len(selected), func(workCtx context.Context, index int) error {
@@ -411,7 +415,10 @@ func readStratumSIMDatasetRedfish(ctx context.Context, endpoint, label, path str
 				return readErr
 			}
 			readErr = fmt.Errorf("equipment %s Redfish %s returned HTTP %d", label, path, response.StatusCode)
-			retryable = response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusBadGateway || response.StatusCode == http.StatusServiceUnavailable || response.StatusCode == http.StatusGatewayTimeout
+			// The native proxy can briefly return 404 while a running
+			// simulator's Redfish resource or connection becomes available.
+			// Retry reads only; a persistent absence still fails inspection.
+			retryable = response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusBadGateway || response.StatusCode == http.StatusServiceUnavailable || response.StatusCode == http.StatusGatewayTimeout
 			response.Body.Close()
 		}
 		if !retryable || attempt == 3 || ctx.Err() != nil {

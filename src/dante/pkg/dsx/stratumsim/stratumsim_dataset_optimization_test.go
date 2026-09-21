@@ -224,7 +224,7 @@ func TestDatasetDHCPBatchFailureDoesNotReplay(t *testing.T) {
 				}
 				imports++
 				if failure == "import" {
-					http.Error(w, "uncertain import", 503)
+					http.Error(w, "uncertain import", http.StatusServiceUnavailable)
 					return
 				}
 				n := 1

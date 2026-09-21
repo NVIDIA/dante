@@ -215,21 +215,21 @@ type ClientConfig struct {
 }
 
 type VisualizerConfig struct {
-	ManagedVMs    managed_vm.Config             `yaml:"managed_vms" helptext:"Optional local NICo development VM launcher"`
-	Enabled       *bool                         `yaml:"enabled" default:"true"`
-	Host          string                        `yaml:"host" default:"127.0.0.1"`
-	Port          int                           `yaml:"port" default:"8888"`
-	Theme         string                        `yaml:"theme" default:"light" helptext:"Visualizer theme. Valid values are 'light' and 'dark'"`
-	OpenClawProxy VisualizerOpenClawProxyConfig `yaml:"openclaw_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local OpenClaw dashboard SSH forward"`
-	HermesProxy   VisualizerHermesProxyConfig   `yaml:"hermes_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NemoHermes dashboard SSH forward"`
-	OpenAPIProxy  VisualizerHTTPProxyConfig     `yaml:"openapi_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local OpenAPI Swagger UI SSH forward"`
-	NICoUI        VisualizerNICoUIConfig        `yaml:"nico_ui" helptext:"Optional embedded NICo UI served directly by the Visualizer"`
-	NICoK8sProxy  VisualizerHTTPProxyConfig     `yaml:"nico_kubernetes_proxy" helptext:"Optional read-only reverse proxy from the Visualizer to the NICo cluster Kubernetes API forward"`
-	NICoRESTProxy VisualizerHTTPProxyConfig     `yaml:"nico_rest_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo REST API SSH forward"`
-	TemporalProxy VisualizerHTTPProxyConfig     `yaml:"temporal_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo Temporal UI SSH forward"`
-	KeycloakProxy VisualizerHTTPProxyConfig     `yaml:"keycloak_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo Keycloak SSH forward"`
-	ReportFile    string                        `yaml:"report-file" helptext:"If set, visualize this static file instead of a live report"`
+	ManagedVMs      managed_vm.Config             `yaml:"managed_vms" helptext:"Optional local NICo development VM launcher"`
+	Enabled         *bool                         `yaml:"enabled" default:"true"`
+	Host            string                        `yaml:"host" default:"127.0.0.1"`
+	Port            int                           `yaml:"port" default:"8888"`
+	Theme           string                        `yaml:"theme" default:"light" helptext:"Visualizer theme. Valid values are 'light' and 'dark'"`
+	OpenClawProxy   VisualizerOpenClawProxyConfig `yaml:"openclaw_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local OpenClaw dashboard SSH forward"`
+	HermesProxy     VisualizerHermesProxyConfig   `yaml:"hermes_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NemoHermes dashboard SSH forward"`
+	OpenAPIProxy    VisualizerHTTPProxyConfig     `yaml:"openapi_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local OpenAPI Swagger UI SSH forward"`
+	NICoUI          VisualizerNICoUIConfig        `yaml:"nico_ui" helptext:"Optional embedded NICo UI served directly by the Visualizer"`
+	NICoK8sProxy    VisualizerHTTPProxyConfig     `yaml:"nico_kubernetes_proxy" helptext:"Optional read-only reverse proxy from the Visualizer to the NICo cluster Kubernetes API forward"`
+	NICoRESTProxy   VisualizerHTTPProxyConfig     `yaml:"nico_rest_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo REST API SSH forward"`
+	TemporalProxy   VisualizerHTTPProxyConfig     `yaml:"temporal_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo Temporal UI SSH forward"`
+	KeycloakProxy   VisualizerHTTPProxyConfig     `yaml:"keycloak_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local NICo Keycloak SSH forward"`
 	StratumSIMProxy VisualizerHTTPProxyConfig     `yaml:"stratumsim_proxy" helptext:"Optional reverse proxy from the Visualizer to a DANTE-local StratumSIM SSH forward"`
+	ReportFile      string                        `yaml:"report-file" helptext:"If set, visualize this static file instead of a live report"`
 	// StatsFile is paired with ReportFile for offline report analysis. Live
 	// workflow runs should leave it empty so the visualizer continues reading
 	// process-local stats from the active run.

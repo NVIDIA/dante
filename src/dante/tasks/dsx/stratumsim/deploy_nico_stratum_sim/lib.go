@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-package deploy_stratum_sim
+package deploy_nico_stratum_sim
 
 import (
 	"context"
@@ -16,12 +16,15 @@ import (
 
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
+	build_nico_images "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_images/types"
+	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/validate_nico_build_host/types"
+	validate_nico_registry "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/validate_nico_registry/types"
 
-	types "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_stratum_sim/types"
+	types "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim/types"
 )
 
 const (
-	TaskName    = "deploy-stratum-sim"
+	TaskName    = "deploy-nico-stratum-sim"
 	Description = "Deploys one registry-backed StratumSIM instance in MicroK8s and establishes private DANTE access"
 )
 
@@ -31,7 +34,7 @@ type Task struct {
 }
 
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
-	return &Task{conf: c.Tasks.DeployStratumSim, workflowConf: c}, nil
+	return &Task{conf: c.Tasks.DeployNicoStratumSim, workflowConf: c}, nil
 }
 
 func (t Task) GetName() string { return TaskName }
@@ -141,7 +144,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	url := report_visualizer.StratumSIMProxyURL(t.workflowConf)
 	log.LogLink(log.Link{Name: "StratumSIM API", URL: url, Description: "StratumSIM Swagger UI for the NICo simulation environment"})
 	log.Notice("StratumSIM API is available through the DANTE Visualizer proxy", "url", url)
-	r.DeployStratumSim = &types.Result{
+	r.DeployNicoStratumSim = &types.Result{
 		Namespace: deployed.Namespace, Name: deployed.Name, Service: deployed.Service, Image: deployed.Image,
 		InClusterEndpoint: deployed.InClusterEndpoint, RedfishEndpoint: deployed.RedfishEndpoint,
 		RedfishProxyImage: deployed.RedfishProxyImage,
@@ -153,7 +156,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		defer cancel()
 		loaded, err := client.LoadStratumSIMDataset(ctx, privateEndpoint, dataset)
 		loaded.SourceFile = t.conf.DatasetFile
-		r.DeployStratumSim.Dataset = &loaded
+		r.DeployNicoStratumSim.Dataset = &loaded
 		if err != nil {
 			return r, err
 		}
@@ -163,10 +166,16 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 }
 
 func (t Task) redfishProxyImage(r tasks.WorkflowResults) (string, error) {
-	if t.conf.RedfishProxyImage == "" && r.BuildNicoImages == nil && r.ValidateNicoRegistry != nil && r.ValidateNicoRegistry.Reachable && r.ValidateNicoBuildHost != nil && (t.conf.DatasetFile != "" || (t.conf.RedfishEnabled != nil && *t.conf.RedfishEnabled)) {
-		return stratumsim.ResolveStratumSIMCachedRedfishProxyImage(r.ValidateNicoRegistry.Endpoint, r.ValidateNicoRegistry.VerifiedImages, r.ValidateNicoBuildHost.Architecture)
+	var buildNicoImages *build_nico_images.Result
+	var validateNicoRegistry *validate_nico_registry.Result
+	var validateNicoBuildHost *validate_nico_build_host.Result
+	if r.DeployNico != nil {
+		buildNicoImages, validateNicoRegistry, validateNicoBuildHost = r.DeployNico.BuildNicoImages, r.DeployNico.ValidateNicoRegistry, r.DeployNico.ValidateNicoBuildHost
 	}
-	if t.conf.DatasetFile != "" && t.conf.RedfishProxyImage == "" && r.BuildNicoImages == nil {
+	if t.conf.RedfishProxyImage == "" && buildNicoImages == nil && validateNicoRegistry != nil && validateNicoRegistry.Reachable && validateNicoBuildHost != nil && (t.conf.DatasetFile != "" || (t.conf.RedfishEnabled != nil && *t.conf.RedfishEnabled)) {
+		return stratumsim.ResolveStratumSIMCachedRedfishProxyImage(validateNicoRegistry.Endpoint, validateNicoRegistry.VerifiedImages, validateNicoBuildHost.Architecture)
+	}
+	if t.conf.DatasetFile != "" && t.conf.RedfishProxyImage == "" && buildNicoImages == nil {
 		// Standalone loading requires only the simulator image. Integration
 		// separately requires a runtime image for its per-device router.
 		return "", nil
@@ -175,8 +184,8 @@ func (t Task) redfishProxyImage(r tasks.WorkflowResults) (string, error) {
 		return "", nil
 	}
 	var registry, tag, architecture string
-	if build := r.BuildNicoImages; build != nil {
-		registry, tag, architecture = build.Registry, build.Tag, build.Architecture
+	if buildNicoImages != nil {
+		registry, tag, architecture = buildNicoImages.Registry, buildNicoImages.Tag, buildNicoImages.Architecture
 	}
 	return stratumsim.ResolveStratumSIMRedfishProxyImage(t.conf.RedfishProxyImage, registry, tag, architecture)
 }

@@ -12,7 +12,8 @@ import (
 	"github.com/nvidia/dante/src/dante/tasks"
 )
 
-// This file is wiring only. Simulator policy belongs to the optional plugin.
+// NormalizeStratumSIMProxyConfig applies proxy wiring defaults.
+// Simulator policy belongs to the optional plugin.
 func NormalizeStratumSIMProxyConfig(conf tasks.VisualizerHTTPProxyConfig) tasks.VisualizerHTTPProxyConfig {
 	return normalizeHTTPProxyConfig(conf, simvisualizer.DefaultPath, simvisualizer.DefaultPort)
 }

@@ -1,6 +1,6 @@
 ---
 name: generate-nico-microk8s-workspace
-description: Generate or refresh a DANTE NICo MicroK8s workspace with or without DPF. Every NICo stage runs inside the deploy-nico and destroy-nico tasks; the generator copies the canonical deploy, destroy, and combined templates and sets their stage-selection flags and target values, with a VM-backed managed-host fleet for the normal profile and run-scoped reports and kubeconfig.
+description: Generate or refresh a DANTE NICo MicroK8s workspace, choosing the VM-backed family with or without DPF or the separate StratumSIM-only deploy and destroy family, with run-scoped reports and kubeconfig.
 ---
 
 # Generate NICo MicroK8s Workspace

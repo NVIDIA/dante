@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-package destroy_stratum_sim
+package destroy_nico_stratum_sim
 
 import (
 	"errors"
@@ -13,11 +13,11 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	"github.com/nvidia/dante/src/dante/tasks"
 
-	types "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_stratum_sim/types"
+	types "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_nico_stratum_sim/types"
 )
 
 const (
-	TaskName    = "destroy-stratum-sim"
+	TaskName    = "destroy-nico-stratum-sim"
 	Description = "Stops DANTE-owned StratumSIM forwards and removes the owned MicroK8s namespace"
 )
 
@@ -27,7 +27,7 @@ type Task struct {
 }
 
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
-	return &Task{conf: c.Tasks.DestroyStratumSim, workflowConf: c}, nil
+	return &Task{conf: c.Tasks.DestroyNicoStratumSim, workflowConf: c}, nil
 }
 
 func (t Task) GetName() string { return TaskName }
@@ -62,7 +62,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			wrapError("destroy StratumSIM", destroyErr),
 		)
 	}
-	r.DestroyStratumSim = &types.Result{Namespace: destroyed.Namespace, Removed: destroyed.Removed}
+	r.DestroyNicoStratumSim = &types.Result{Namespace: destroyed.Namespace, Removed: destroyed.Removed}
 	return r, nil
 }
 

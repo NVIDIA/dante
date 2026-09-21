@@ -14,7 +14,7 @@ import (
 
 // Pod endpoints are observations, not durable addresses. Callers must refresh
 // them after Pod replacement; this mode does not provide NICo DHCP discovery.
-func (c *Client) publishPodPorts(ctx context.Context, req Request, dataset, selection string, result Result) (Result, error) {
+func (c *EquipmentClient) publishPodPorts(ctx context.Context, req Request, dataset, selection string, result Result) (Result, error) {
 	data, err := c.kube.Kubectl(ctx, nil, "--namespace", req.Namespace, "get", "pods", "--selector", instanceKey+"="+req.Name, "--output", "json")
 	if err != nil {
 		return Result{}, err

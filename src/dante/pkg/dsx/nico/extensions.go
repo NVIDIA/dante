@@ -32,7 +32,7 @@ func (c Client) WithAdminConnection(certificate *ClientCertificate, req ForgeAdm
 		return c, err
 	}
 	if certificate == nil || connection == nil || service == nil {
-		return c, fmt.Errorf("Forge session requires identity, connection and service")
+		return c, fmt.Errorf("creating a Forge session requires identity, connection and service")
 	}
 	c.adminSession = &adminSession{certificate, target, connection, service}
 	return c, nil
@@ -42,7 +42,7 @@ func (c Client) WithAdminConnection(certificate *ClientCertificate, req ForgeAdm
 // transport. Dry-run records the intent without invoking the callback.
 func (c Client) WithForgeAdmin(ctx context.Context, certificate *ClientCertificate, req ForgeAdminRequest, operation func(context.Context, grpc.ClientConnInterface, protoreflect.ServiceDescriptor) error) error {
 	if certificate == nil || operation == nil {
-		return fmt.Errorf("Forge operation requires identity and callback")
+		return fmt.Errorf("running a Forge operation requires identity and callback")
 	}
 	target, err := normalizeForgeAdminTarget(req.Namespace, req.ServiceName, req.ServicePort, req.ServerName)
 	if err != nil {

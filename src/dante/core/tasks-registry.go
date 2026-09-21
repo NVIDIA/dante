@@ -66,11 +66,13 @@ import (
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim"
-	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/integrate_nico_stratum_sim"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site"
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets"
+	deploy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim"
+	destroy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_nico_stratum_sim"
+	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/integrate_nico_stratum_sim"
 	validate_rms "github.com/nvidia/dante/src/dante/tasks/dsx/validate_rms"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config"
@@ -247,8 +249,6 @@ var (
 		"destroy-rms-tests": destroy_rms_tests.InitTask,
 		// destroy_stratum_sim.InitTask located at tasks/dsx/destroy_stratum_sim/lib.go:29:1,
 		"destroy-stratum-sim": destroy_stratum_sim.InitTask,
-		// integrate_nico_stratum_sim.InitTask located at tasks/dsx/integrate_nico_stratum_sim/lib.go:34:1,
-		"integrate-nico-stratum-sim": integrate_nico_stratum_sim.InitTask,
 		// populate_mock_aifactory_data.InitTask located at tasks/dsx/populate_mock_aifactory_data/lib.go:26:1,
 		"populate-mock-aifactory-data": populate_mock_aifactory_data.InitTask,
 		// prepare_nico_simulator_inventory.InitTask located at tasks/dsx/prepare_nico_simulator_inventory/lib.go:20:1,
@@ -259,6 +259,12 @@ var (
 		"prepare-rms-stratumsim-assets": prepare_rms_stratumsim_assets.InitTask,
 		// validate_rms.InitTask located at tasks/dsx/validate_rms/lib.go:33:1,
 		"validate-rms": validate_rms.InitTask,
+		// deploy_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/deploy_nico_stratum_sim/lib.go:33:1,
+		"deploy-nico-stratum-sim": deploy_nico_stratum_sim.InitTask,
+		// destroy_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/destroy_nico_stratum_sim/lib.go:29:1,
+		"destroy-nico-stratum-sim": destroy_nico_stratum_sim.InitTask,
+		// integrate_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/integrate_nico_stratum_sim/lib.go:37:1,
+		"integrate-nico-stratum-sim": integrate_nico_stratum_sim.InitTask,
 		// apply_event_bus_cert_resources.InitTask located at tasks/dsx-exchange/apply_event_bus_cert_resources/lib.go:25:1,
 		"apply-event-bus-cert-resources": apply_event_bus_cert_resources.InitTask,
 		// apply_event_bus_jetstream_crds.InitTask located at tasks/dsx-exchange/apply_event_bus_jetstream_crds/lib.go:25:1,

@@ -49,11 +49,34 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
                            "--revision", "a"*40, "--git-sha", "a"*40, "--stratumsim-only"]
                 if mode == "dataset":
                     command += ["--stratumsim-dataset-file", "datasets/brickyard.yaml",
-                                "--stratumsim-dataset-racks", "*"]
+                                "--stratumsim-dataset-racks", "*",
+                                "--stratumsim-dataset-performance-profile", "stress"]
                 subprocess.run(command, capture_output=True, text=True, check=True)
                 deploy = (output / WORKFLOW_FILES[0]).read_text()
-                self.assertIn("deploy-stratum-sim", deploy)
+                self.assertIn("deploy-nico-stratum-sim", deploy)
+                for name in WORKFLOW_FILES:
+                    self.assertEqual(yaml.safe_load((output / name).read_text())["ssh"]["user"], "lab")
                 self.assertEqual("dataset_file:" in deploy, mode == "dataset")
+                self.assertEqual("dataset_performance_profile: stress" in deploy, mode == "dataset")
+                self.assertEqual("nico-api.resources.limits.cpu: 8" in deploy, mode == "dataset")
+                self.assertEqual("nico-api.terminationGracePeriodSeconds: 30" in deploy, mode == "dataset")
+                self.assertEqual("envConfig.TEMPORAL_INVENTORY_SCHEDULE: '@every 30s'" in deploy, mode == "dataset")
+                config = yaml.safe_load(deploy)['tasks']['integrate-nico-stratum-sim']
+                tasks = yaml.safe_load(deploy)['tasks']
+                self.assertEqual(tasks['prepare-nico-lab-config'].get('stratumsim_dataset_performance_profile'),
+                                 'stress' if mode == 'dataset' else None)
+                if mode == 'dataset':
+                    self.assertEqual(tasks['deploy-nico-site-agent']['values']['resources.requests.cpu'], '500m')
+                    self.assertEqual(tasks['deploy-nico-site-agent']['values']['resources.limits.cpu'], 2)
+                self.assertEqual(config['max_retries'], 1 if mode == 'dataset' else 5)
+                self.assertEqual(config['discovery_timeout_seconds'], 1200)
+
+    def test_stress_requires_dataset(self):
+        entrypoint = Path(__file__).resolve().parents[1] / "generate_workspace.py"
+        result = subprocess.run([sys.executable, str(entrypoint), "--stratumsim-only",
+                                 "--stratumsim-dataset-performance-profile", "stress"],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
 
     def test_cli_rejects_dpf_options_in_stratumsim_workflow(self):
         entrypoint = Path(__file__).resolve().parents[1] / "generate_workspace.py"
@@ -73,7 +96,7 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
             text = (args.output / WORKFLOW_FILES[0]).read_text()
             self.assertIn('dataset_racks: ["*"]', text)
             tasks = yaml.safe_load(text)["tasks"]
-            namespace = tasks["deploy-stratum-sim"]["namespace"]
+            namespace = tasks["deploy-nico-stratum-sim"]["namespace"]
             self.assertTrue(namespace.startswith("stratumsim-dataset-"))
             self.assertEqual(tasks["integrate-nico-stratum-sim"]["stratumsim_namespace"], namespace)
             self.assertIn(namespace, tasks["diagnose-nico"]["namespaces"])
@@ -81,7 +104,7 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
             self.assertIn(namespace, validation_namespaces)
             self.assertNotIn("stratumsim", validation_namespaces)
             destroy = yaml.safe_load((args.output / WORKFLOW_FILES[1]).read_text())["tasks"]
-            self.assertEqual(destroy["destroy-stratum-sim"]["namespace"], namespace)
+            self.assertEqual(destroy["destroy-nico-stratum-sim"]["namespace"], namespace)
             self.assertIn("expected_machine_count: 1", text)  # generic validator minimum; dataset has exact gates
             self.assertIn("--stratumsim-dataset-racks '*'", (args.output / "README.md").read_text())
             args.force = True

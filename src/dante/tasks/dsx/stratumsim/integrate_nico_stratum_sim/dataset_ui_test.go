@@ -13,6 +13,21 @@ import (
 	"gotest.tools/v3/assert"
 )
 
+func TestDatasetUIPhaseBudget(t *testing.T) {
+	parent, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	stress, stopStress := datasetUIPhaseContext(parent, time.Hour, "stress")
+	defer stopStress()
+	deadline, _ := parent.Deadline()
+	stressDeadline, ok := stress.Deadline()
+	assert.Assert(t, ok && stressDeadline.Equal(deadline))
+	cancel()
+	assert.Assert(t, errors.Is(stress.Err(), context.Canceled))
+	standard, stopStandard := datasetUIPhaseContext(parent, time.Minute, "standard")
+	defer stopStandard()
+	assert.NilError(t, standard.Err())
+}
+
 func TestDatasetUITopologyWait(t *testing.T) {
 	t.Run("permanent error fails immediately", func(t *testing.T) {
 		calls := 0

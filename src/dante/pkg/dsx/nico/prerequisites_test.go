@@ -45,6 +45,54 @@ func TestPrerequisiteOperatorNativeArchitecture(t *testing.T) {
 	}
 }
 
+func TestPrerequisiteRepositoryReadRetries(t *testing.T) {
+	prefix := `Error: looks like "https://charts.example.test" is not a valid chart repository or cannot be reached: Get "https://charts.example.test/index.yaml": `
+	for _, test := range []struct {
+		name, command, message string
+		calls                  int
+	}{
+		{"DNS recovery", "add", prefix + "dial tcp: lookup charts.example.test on 127.0.0.53:53: server misbehaving", 3},
+		{"timeout recovery", "add", prefix + "context deadline exceeded (Client.Timeout exceeded while awaiting headers)", 3},
+		{"TLS failure", "add", prefix + "tls: failed to verify certificate: x509: certificate signed by unknown authority", 1},
+		{"missing repository", "add", `Error: looks like "https://charts.example.test" is not a valid chart repository or cannot be reached: failed to fetch https://charts.example.test/index.yaml : 404 Not Found`, 1},
+		{"authorization failure", "add", prefix + "401 Unauthorized", 1},
+		{"additional error", "add", prefix + "i/o timeout\nError: another terminal failure", 1},
+		{"other repository command", "remove", prefix + "i/o timeout", 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			wrapper := filepath.Join(root, "helm-wrapper")
+			realHelm := filepath.Join(root, "real helm")
+			assert.NilError(t, os.WriteFile(wrapper, []byte(prerequisiteHelmDownloadRetry), 0o700))
+			assert.NilError(t, os.WriteFile(realHelm, []byte(`#!/usr/bin/env bash
+set -euo pipefail
+[[ $1 == repo && $2 == "$TEST_COMMAND" && $3 == example && $4 == https://charts.example.test && $5 == --force-update ]]
+printf 'call\n' >>"$TEST_ROOT/calls"
+if [[ $(wc -l <"$TEST_ROOT/calls") -le 2 ]]; then
+  printf '%s\n' "$TEST_MESSAGE" >&2
+  exit 1
+fi
+`), 0o700))
+			assert.NilError(t, os.WriteFile(filepath.Join(root, "sleep"), []byte("#!/usr/bin/env bash\nexit 0\n"), 0o700))
+			cmd := exec.Command("bash", wrapper, "repo", test.command, "example", "https://charts.example.test", "--force-update")
+			cmd.Env = append(os.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"DANTE_NICO_HELM_BINARY="+realHelm, "DANTE_NICO_HELM_RETRY_DIR="+root,
+				"DANTE_NICO_HELM_DOWNLOAD_ATTEMPTS=3", "DANTE_NICO_HELM_DOWNLOAD_DELAY=5",
+				"TEST_ROOT="+root, "TEST_COMMAND="+test.command, "TEST_MESSAGE="+test.message)
+			output, err := cmd.CombinedOutput()
+			if test.calls == 3 {
+				assert.NilError(t, err, string(output))
+			} else {
+				assert.Assert(t, err != nil, string(output))
+			}
+			calls, err := os.ReadFile(filepath.Join(root, "calls"))
+			assert.NilError(t, err)
+			assert.Equal(t, strings.Count(string(calls), "\n"), test.calls)
+			assert.Assert(t, strings.Contains(string(output), test.message), "preserve original error evidence")
+		})
+	}
+}
+
 func TestPrerequisiteChartDownloadRetryBoundary(t *testing.T) {
 	archiveError := "Error: failed to fetch https://charts.example.test/node-feature-discovery-chart-0.18.3.tgz : "
 	for _, test := range []struct {

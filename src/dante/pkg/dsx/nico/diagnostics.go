@@ -152,7 +152,7 @@ sudo microk8s version || true
 sudo microk8s status || true
 snap info microk8s || true
 systemctl --no-pager --full status 'snap.microk8s.*' || true
-(sudo -n journalctl -u 'snap.microk8s.*' --since '-30 minutes' --no-pager -n 500 2>/dev/null || true)
+(timeout 20s sudo -n journalctl -u 'snap.microk8s.*' --since '-30 minutes' --no-pager -n 500 2>/dev/null || echo 'MicroK8s journal read incomplete or exceeded 20 seconds; continuing with live cluster diagnostics')
 echo '=== MicroK8s containerd pods, containers, images, and resource use ==='
 sudo microk8s ctr namespaces list || true
 sudo microk8s ctr --namespace k8s.io containers list || true

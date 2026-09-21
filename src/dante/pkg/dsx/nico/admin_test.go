@@ -417,16 +417,6 @@ func testForgeServiceDescriptor(t *testing.T) protoreflect.ServiceDescriptor {
 			{Name: proto.String("LinkedExpectedMachineList"), Field: []*descriptorpb.FieldDescriptorProto{
 				{Name: proto.String("expected_machines"), Number: proto.Int32(1), Label: &repeated, Type: &messageType, TypeName: proto.String(".forge.LinkedExpectedMachine")},
 			}},
-			{Name: proto.String("MachinesByIdsRequest"), Field: []*descriptorpb.FieldDescriptorProto{
-				{Name: proto.String("machine_ids"), Number: proto.Int32(1), Label: &repeated, Type: &messageType, TypeName: proto.String(".forge.MachineId")},
-			}},
-			{Name: proto.String("Machine"), Field: []*descriptorpb.FieldDescriptorProto{
-				{Name: proto.String("id"), Number: proto.Int32(1), Label: &optional, Type: &messageType, TypeName: proto.String(".forge.MachineId")},
-				{Name: proto.String("state"), Number: proto.Int32(7), Label: &optional, Type: &stringType},
-			}},
-			{Name: proto.String("MachineList"), Field: []*descriptorpb.FieldDescriptorProto{
-				{Name: proto.String("machines"), Number: proto.Int32(1), Label: &repeated, Type: &messageType, TypeName: proto.String(".forge.Machine")},
-			}},
 			{Name: proto.String("MachineInterfaceId"), Field: []*descriptorpb.FieldDescriptorProto{
 				{Name: proto.String("value"), Number: proto.Int32(1), Label: &optional, Type: &stringType},
 			}},

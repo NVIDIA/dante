@@ -238,7 +238,7 @@ func TestDatasetInstanceRecovery(t *testing.T) {
 }
 
 func TestDatasetUncertainCreateWaitsForDelayedEvidenceWithoutReplay(t *testing.T) {
-	for _, mode := range []string{"late-rest", "late-core", "rest-unavailable", "core-unavailable", "conflict", "forbidden-read", "bad-request", "absent", "cancelled"} {
+	for _, mode := range []string{"late-rest", "transport-late-rest", "transport-absent", "late-core", "rest-unavailable", "core-unavailable", "conflict", "forbidden-read", "bad-request", "absent", "cancelled"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
@@ -248,6 +248,15 @@ func TestDatasetUncertainCreateWaitsForDelayedEvidenceWithoutReplay(t *testing.T
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				if req.Method == http.MethodPost {
 					posts.Add(1)
+					if strings.HasPrefix(mode, "transport-") {
+						conn, _, err := w.(http.Hijacker).Hijack()
+						if err != nil {
+							t.Error(err)
+							return
+						}
+						conn.Close()
+						return
+					}
 					if mode == "cancelled" {
 						cancel()
 					}
@@ -276,7 +285,7 @@ func TestDatasetUncertainCreateWaitsForDelayedEvidenceWithoutReplay(t *testing.T
 					return
 				}
 				rows := []nicoNamedResource{}
-				if n >= 4 && mode != "absent" {
+				if n >= 4 && mode != "absent" && mode != "transport-absent" {
 					row := rest
 					if mode == "conflict" {
 						row.TenantID = "foreign"
@@ -316,7 +325,7 @@ func TestDatasetUncertainCreateWaitsForDelayedEvidenceWithoutReplay(t *testing.T
 				},
 			}
 			row, created, _, err := s.ensureStratumSIMDatasetInstance(ctx, "host-instance", map[string]any{"machineId": "machine", "vpcId": "vpc"}, func(r nicoNamedResource) bool { return r.MachineID == "machine" && r.TenantID == "tenant" }, nil)
-			if mode == "late-rest" || mode == "late-core" || mode == "rest-unavailable" || mode == "core-unavailable" {
+			if mode == "late-rest" || mode == "transport-late-rest" || mode == "late-core" || mode == "rest-unavailable" || mode == "core-unavailable" {
 				if err != nil || row.ID != rest.ID || created {
 					t.Fatalf("row=%v created=%v err=%v", row, created, err)
 				}
@@ -326,7 +335,7 @@ func TestDatasetUncertainCreateWaitsForDelayedEvidenceWithoutReplay(t *testing.T
 			if posts.Load() != 1 {
 				t.Fatalf("uncertain POST replayed: %d", posts.Load())
 			}
-			if mode == "absent" && readsAfterPost.Load() < 2 {
+			if (mode == "absent" || mode == "transport-absent") && readsAfterPost.Load() < 2 {
 				t.Fatal("gave up on first empty observation")
 			}
 			if mode == "bad-request" && readsAfterPost.Load() != 0 {

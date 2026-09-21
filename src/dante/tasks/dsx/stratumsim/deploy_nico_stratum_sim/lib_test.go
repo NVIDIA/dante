@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-package deploy_stratum_sim
+package deploy_nico_stratum_sim
 
 import (
 	"testing"
@@ -10,15 +10,18 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	"github.com/nvidia/dante/src/dante/tasks"
-	"github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images"
+	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
+	"github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_images"
 
-	buildtypes "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images/types"
+	buildtypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_images/types"
 
-	types "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_stratum_sim/types"
+	deploy_nico "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
 
-	hosttypes "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host/types"
+	types "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim/types"
 
-	registrytypes "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_registry/types"
+	hosttypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/validate_nico_build_host/types"
+
+	registrytypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/validate_nico_registry/types"
 	"gotest.tools/v3/assert"
 )
 
@@ -49,22 +52,22 @@ func TestDeployStratumSIMDryRunReturnsSharedEndpoints(t *testing.T) {
 	}}
 
 	disabled := false
-	conf.Tasks.BuildNicoImages = buildtypes.Config{
+	buildConfig := buildtypes.Config{
 		SourcePath: "/tmp/nico-source", Registry: "registry.example/nico", Tag: "revision1",
 		Target: "images", BuilderName: "dante-nico", IncludeMachineATron: &disabled,
 	}
-	buildTask, err := build_nico_images.InitTask(conf)
+	prior := &stages.Results{}
+	built, err := build_nico_images.Run(conf, buildConfig, prior)
 	assert.NilError(t, err)
-	built, err := buildTask.Run(tasks.WorkflowResults{})
-	assert.NilError(t, err)
-	assert.Equal(t, built.BuildNicoImages.Architecture, "remote")
-	results, err := task.Run(built)
+	assert.Equal(t, built.Architecture, "remote")
+	results := tasks.WorkflowResults{DeployNico: &deploy_nico.Result{BuildNicoImages: built}}
+	results, err = task.Run(results)
 	assert.NilError(t, err)
 	t.Cleanup(func() { assert.NilError(t, stratumsim.StopRetainedStratumSIMTunnel("127.0.0.1", 18089)) })
-	assert.Equal(t, results.DeployStratumSim.RedfishProxyImage, "registry.example/nico/nico-runtime-container:revision1-remote")
-	assert.Equal(t, results.DeployStratumSim.InClusterEndpoint, "http://stratumsim.stratumsim.svc.cluster.local:8088")
-	assert.Equal(t, results.DeployStratumSim.PrivateEndpoint, "http://127.0.0.1:18089")
-	assert.Equal(t, results.DeployStratumSim.URL, "http://127.0.0.1:8888/proxy/stratumsim/docs/")
+	assert.Equal(t, results.DeployNicoStratumSim.RedfishProxyImage, "registry.example/nico/nico-runtime-container:revision1-remote")
+	assert.Equal(t, results.DeployNicoStratumSim.InClusterEndpoint, "http://stratumsim.stratumsim.svc.cluster.local:8088")
+	assert.Equal(t, results.DeployNicoStratumSim.PrivateEndpoint, "http://127.0.0.1:18089")
+	assert.Equal(t, results.DeployNicoStratumSim.URL, "http://127.0.0.1:8888/proxy/stratumsim/docs/")
 	assert.NilError(t, stratumsim.StopRetainedStratumSIMTunnel("127.0.0.1", 18089))
 }
 
@@ -89,7 +92,11 @@ func TestRedfishProxyImageTaskSelection(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			task := Task{conf: types.Config{RedfishEnabled: tc.enabled, RedfishProxyImage: tc.override}}
-			image, err := task.redfishProxyImage(tasks.WorkflowResults{BuildNicoImages: tc.build})
+			var results tasks.WorkflowResults
+			if tc.build != nil {
+				results = tasks.WorkflowResults{DeployNico: &deploy_nico.Result{BuildNicoImages: tc.build}}
+			}
+			image, err := task.redfishProxyImage(results)
 			if tc.errorContains != "" {
 				assert.ErrorContains(t, err, tc.errorContains)
 				return
@@ -119,10 +126,10 @@ func TestMissingRedfishProxyImageFailsBeforeReplacingTunnel(t *testing.T) {
 
 func TestCachedProxyImageTaskSelection(t *testing.T) {
 	enabled := true
-	results := tasks.WorkflowResults{
+	results := tasks.WorkflowResults{DeployNico: &deploy_nico.Result{
 		ValidateNicoRegistry:  &registrytypes.Result{Endpoint: "http://registry.example:5000", Reachable: true, VerifiedImages: []string{"nico/nico:revision1"}},
 		ValidateNicoBuildHost: &hosttypes.Result{Architecture: "arm64"},
-	}
+	}}
 	for _, conf := range []types.Config{{RedfishEnabled: &enabled}, {DatasetFile: "datasets/equipment.yaml"}} {
 		task := Task{conf: conf}
 		image, err := task.redfishProxyImage(results)

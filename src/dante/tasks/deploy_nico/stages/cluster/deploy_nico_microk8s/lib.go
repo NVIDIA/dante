@@ -65,6 +65,7 @@ func (t stage) run(prior *stages.Results) error {
 	prior.DeployNicoMicrok8s = &types.Result{
 		Channel: result.Channel, ContainerRuntime: result.ContainerRuntime,
 		KubeconfigPath: result.KubeconfigPath, Status: result.Status,
+		CalicoAutodetectionMethod: result.CalicoAutodetectionMethod, CalicoNodeIP: result.CalicoNodeIP,
 	}
 	return nil
 }

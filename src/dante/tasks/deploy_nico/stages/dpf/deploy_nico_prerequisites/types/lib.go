@@ -13,7 +13,7 @@ type Config struct {
 	SourcePath              string            `yaml:"source_path" path:"true" helptext:"Path to the unified NVIDIA infra-controller checkout; may come from configure-nico"`
 	Environment             map[string]string `yaml:"environment" helptext:"Non-secret environment overrides passed to the upstream prerequisites installer"`
 	ExtraArgs               []string          `yaml:"extra_args" helptext:"Additional supported arguments passed to helm-prereqs/setup.sh"`
-	ChartDownloadAttempts   int               `yaml:"chart_download_attempts" default:"3" helptext:"Maximum Helmfile chart download attempts for transient HTTP errors; 1 disables retries"`
+	ChartDownloadAttempts   int               `yaml:"chart_download_attempts" default:"3" helptext:"Maximum Helmfile chart archive and repository-index download attempts for transient errors; 1 disables retries"`
 	ChartDownloadRetryDelay time.Duration     `yaml:"chart_download_retry_delay" default:"5s" helptext:"Base delay between chart download attempts, multiplied by the failed attempt number"`
 }
 
