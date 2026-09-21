@@ -4,6 +4,7 @@
 package launchlayer
 
 import (
+	"encoding/json"
 	"fmt"
 	nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -130,6 +131,21 @@ func deployLaunchLayerDH(client nico.Client, extraValues []string, overrides ...
 		vpcShardValues,
 	}
 	values = append(values, extraValues...)
+	// The plain DH deploy must never switch the VMaaS services off again on a
+	// site where enable-vmaas-dh-services turned them on: the release is one
+	// Helm release, so a re-deploy without values/vmaas-services.yaml would
+	// remove virtual-instance-controller, vm-images, vm-image-controller and
+	// sg-shard until that task ran again.
+	if !containsValues(values, vmaasServicesValues) {
+		enabled, err := vmaasServicesEnabledOnRelease(client, "inventory", "launchlayer-dh")
+		if err != nil {
+			return err
+		}
+		if enabled {
+			log.Notice("deploy-launch-layer-dh: the live inventory release has the VMaaS services enabled; keeping values/vmaas-services.yaml layered in")
+			values = append(values, vmaasServicesValues)
+		}
+	}
 	if err := deployReleaseWithRetry(client, release{
 		name: "inventory", namespace: "launchlayer-dh",
 		chartRef: DefaultChartRef, version: DefaultVersion,
@@ -322,4 +338,58 @@ func releaseEnvKey(name string) string {
 
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// vmaasServiceComponents are the chart components values/vmaas-services.yaml
+// enables; any of them enabled on the live release means the site runs the
+// VMaaS stack.
+var vmaasServiceComponents = []string{"virtualInstanceController", "vmImageController", "vmImages", "sgShard"}
+
+// vmaasServicesEnabledOnRelease reports whether the live Helm release already
+// has any VMaaS service component enabled. A missing release is "not enabled".
+func vmaasServicesEnabledOnRelease(client nico.Client, release, namespace string) (bool, error) {
+	output, err := client.RunScriptCapture(`
+if helm status "${DANTE_RELEASE}" -n "${DANTE_NAMESPACE}" >/dev/null 2>&1; then
+  helm get values "${DANTE_RELEASE}" -n "${DANTE_NAMESPACE}" -o json 2>/dev/null || echo '{}'
+else
+  echo '{}'
+fi
+`, map[string]string{"DANTE_RELEASE": release, "DANTE_NAMESPACE": namespace})
+	if err != nil {
+		return false, fmt.Errorf("launchlayer: read live %s/%s values: %w", namespace, release, err)
+	}
+	return vmaasServicesEnabledInValues(output), nil
+}
+
+// vmaasServicesEnabledInValues inspects a release's values JSON (the last
+// JSON object in the output) for an enabled VMaaS component.
+func vmaasServicesEnabledInValues(output string) bool {
+	start := strings.Index(output, "{")
+	end := strings.LastIndex(output, "}")
+	if start < 0 || end <= start {
+		return false
+	}
+	var values map[string]any
+	if err := json.Unmarshal([]byte(output[start:end+1]), &values); err != nil {
+		return false
+	}
+	for _, component := range vmaasServiceComponents {
+		section, ok := values[component].(map[string]any)
+		if !ok {
+			continue
+		}
+		if enabled, ok := section["enabled"].(bool); ok && enabled {
+			return true
+		}
+	}
+	return false
+}
+
+func containsValues(values []string, wanted string) bool {
+	for _, v := range values {
+		if v == wanted {
+			return true
+		}
+	}
+	return false
 }
