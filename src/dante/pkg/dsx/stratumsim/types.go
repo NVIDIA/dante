@@ -63,17 +63,17 @@ type simulator interface {
 
 type EquipmentClient struct {
 	kube   Kubernetes
-	http   *http.EquipmentClient
+	http   *http.Client
 	dryRun bool
 	newAPI func(string, api.Options) (simulator, error)
 }
 
 // NewEquipmentClient makes dry-run behavior explicit; no cluster or HTTP calls are made
 // by a dry-run lifecycle, including discovery and ownership reads.
-func NewEquipmentClient(kubernetes Kubernetes, httpClient *http.EquipmentClient, dryRun bool) *EquipmentClient {
+func NewEquipmentClient(kubernetes Kubernetes, httpClient *http.Client, dryRun bool) *EquipmentClient {
 	c := &EquipmentClient{kube: kubernetes, http: httpClient, dryRun: dryRun}
 	c.newAPI = func(endpoint string, options api.Options) (simulator, error) {
-		return api.NewEquipmentClient(endpoint, c.http, options)
+		return api.NewClient(endpoint, c.http, options)
 	}
 	return c
 }

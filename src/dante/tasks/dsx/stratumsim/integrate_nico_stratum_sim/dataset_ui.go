@@ -33,9 +33,13 @@ func (t Task) prepareDatasetUIEndpoints(r tasks.WorkflowResults) error {
 	return nil
 }
 
-func (t Task) populateDatasetUI(r tasks.WorkflowResults, client stratumsim.Client, cert *stratumsim.ClientCertificate) (tasks.WorkflowResults, error) {
-	ctx, cancel := stratumSIMPhaseContext(time.Duration(t.conf.DiscoveryTimeoutSeconds)*time.Second, "dataset REST projection and logical resources")
+func (t Task) populateDatasetUI(parent context.Context, r tasks.WorkflowResults, client stratumsim.Client, cert *stratumsim.ClientCertificate) (tasks.WorkflowResults, error) {
+	ctx, cancel := datasetUIPhaseContext(parent, time.Duration(t.conf.DiscoveryTimeoutSeconds)*time.Second, t.conf.DatasetPerformanceProfile)
 	defer cancel()
+	ctx, err := stratumsim.WithDatasetPerformance(ctx, t.conf.DatasetPerformanceProfile)
+	if err != nil {
+		return r, err
+	}
 	request, err := t.machineFlowRequest(r, client)
 	if err != nil {
 		return r, err
@@ -142,6 +146,14 @@ func (t Task) populateDatasetUI(r tasks.WorkflowResults, client stratumsim.Clien
 	report.Enrollment.UIVerified = true
 	log.Notice("Selected dataset inventory and logical resources verified through NICo REST; component operational readiness is not claimed", "hosts", len(machines), "racks", len(report.SelectedRacks))
 	return r, nil
+}
+
+func datasetUIPhaseContext(parent context.Context, timeout time.Duration, profile string) (context.Context, context.CancelFunc) {
+	if profile == "stress" {
+		// A benchmark must not gain a fresh budget when it enters the UI phase.
+		return context.WithCancel(parent)
+	}
+	return stratumSIMPhaseContext(timeout, "dataset REST projection and logical resources")
 }
 
 func waitDatasetUITopology(parent context.Context, timeout, interval time.Duration, verify func(context.Context) error) error {

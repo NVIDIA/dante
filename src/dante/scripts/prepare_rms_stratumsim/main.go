@@ -396,7 +396,7 @@ func validateDeployment(document *yaml.Node, workspace string) error {
 	if simNode.Decode(&sim) != nil {
 		return errors.New("invalid StratumSIM task configuration")
 	}
-	_, err = stratumsim.NewClient(nil, nil, true).Deploy(context.Background(), stratumsim.Request{
+	_, err = stratumsim.NewEquipmentClient(nil, nil, true).Deploy(context.Background(), stratumsim.Request{
 		Workspace: workspace, Namespace: sim.Namespace, Name: sim.Name,
 		Image: sim.Image, DatasetFile: sim.DatasetFile, Racks: sim.Racks,
 		ImagePullSecrets: sim.ImagePullSecrets, CPURequest: sim.CPURequest, CPULimit: sim.CPULimit,

@@ -11,7 +11,9 @@ import ipaddress
 import json
 import os
 import re
+import signal
 import ssl
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlsplit
 
@@ -224,6 +226,9 @@ class DatasetHTTPServer(ThreadingHTTPServer):
     # NICo's concurrent exploration connections. Do TLS work in each worker,
     # never in the single accept loop (including TCP readiness probes).
     request_queue_size = 1024
+    # Keep workers alive while shutdown drains their bounded requests.
+    daemon_threads = False
+    draining = False
 
     def process_request_thread(self, request, client_address):
         try:
@@ -237,6 +242,18 @@ class DatasetHTTPServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def close_upstream(self):
+        cached = getattr(self, "_upstream", None)
+        self._upstream = None
+        if cached is not None:
+            cached[1].close()
+
+    def finish(self):
+        try:
+            self.close_upstream()
+        finally:
+            super().finish()
 
     def do_GET(self):
         self.forward()
@@ -252,6 +269,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def forward(self):
         upstream = None
+        keep = False
         try:
             if len(self.headers.get_all("Forwarded", [])) != 1:
                 raise ValueError("ambiguous original BMC")
@@ -284,8 +302,19 @@ class Handler(BaseHTTPRequestHandler):
                       and parse_qsl(parsed.query) == [("$expand", ".")])
             if parsed.query and synth is None and not expand:
                 upstream_path += "?" + parsed.query
-            upstream = http.client.HTTPSConnection(device["upstream"], device["redfish_port"],
-                                                  timeout=15, context=ssl._create_unverified_context())
+            # At most one upstream per downstream connection, never shared
+            # between clients, BMCs or authentication contexts. Only successful
+            # reads retain it; mutations and failed requests are never replayed.
+            key = (address, device["upstream"], device["redfish_port"],
+                   headers.get("Authorization"), headers.get("X-Auth-Token"))
+            cached = getattr(self, "_upstream", None)
+            if self.command != "GET" or cached is None or cached[0] != key:
+                self.close_upstream()
+                upstream = http.client.HTTPSConnection(device["upstream"], device["redfish_port"],
+                                                      timeout=15, context=ssl._create_unverified_context())
+            else:
+                upstream = cached[1]
+            self._upstream = (key, upstream)
             upstream.request(self.command, upstream_path, body=body, headers=headers)
             response = upstream.getresponse()
             payload = response.read(LIMIT + 1)
@@ -322,15 +351,33 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(payload)
+            keep = self.command == "GET" and response.status == 200
         except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
             self.send_error(503, "Dataset routing or native Redfish unavailable")
         finally:
-            if upstream is not None:
-                upstream.close()
+            if getattr(self.server, "draining", False):
+                self.close_connection = True
+                keep = False
+            if not keep:
+                self.close_upstream()
 
     def log_message(self, *_):
         # Do not log auth tokens, request bodies or query-string credentials.
         pass
+
+
+def serve_router(server):
+    def terminate(*_):
+        server.draining = True
+        # shutdown must run outside the serve_forever thread.
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    previous = signal.signal(signal.SIGTERM, terminate)
+    try:
+        server.serve_forever(poll_interval=0.1)
+    finally:
+        server.server_close()
+        signal.signal(signal.SIGTERM, previous)
 
 
 if __name__ == "__main__":
@@ -347,4 +394,4 @@ if __name__ == "__main__":
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(args.certificate, args.key)
     server.tls_context = context
-    server.serve_forever()
+    serve_router(server)

@@ -156,7 +156,7 @@ type KubeconfigExportResult struct {
 }
 
 type LabConfigRequest struct {
-	RMSAPIURL string
+	RMSAPIURL     string
 	RMSEnforceTLS bool
 	// AdditionalPatches are trusted in-process extensions applied to the lab
 	// copy, never to the authoritative source checkout.

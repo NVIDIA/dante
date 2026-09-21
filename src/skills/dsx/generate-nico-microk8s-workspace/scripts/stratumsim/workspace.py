@@ -26,9 +26,9 @@ def validate(text, deploy):
     if deploy:
         required += ["    include_machine_a_tron: false", "    expected_machine_count: 1",
                      "    simulate_host_lifecycle: true", "    recreate_linked_machine: false",
-                     "    - deploy-stratum-sim", "    - integrate-nico-stratum-sim"]
+                     "    - deploy-nico-stratum-sim", "    - integrate-nico-stratum-sim"]
     else:
-        required += ["    - destroy-stratum-sim"]
+        required += ["    - destroy-nico-stratum-sim"]
     for setting in required:
         if setting not in text:
             raise ValueError("StratumSIM-only template missing " + setting.strip())
@@ -49,6 +49,9 @@ def generate_stratumsim_workspace(args):
     image = getattr(args, "stratumsim_image", None)
     dataset_file = getattr(args, "stratumsim_dataset_file", None)
     racks = getattr(args, "stratumsim_dataset_racks", None)
+    performance_profile = getattr(args, "stratumsim_dataset_performance_profile", None)
+    if performance_profile and (not dataset_file or performance_profile not in ("standard", "stress")):
+        raise ValueError("dataset performance profile requires a dataset file and standard or stress")
     if racks and (not dataset_file or len(racks) != len(set(racks)) or
                   (racks != ["*"] and any(not re.fullmatch(r"[a-z0-9][a-z0-9-]*", rack) for rack in racks))):
         raise ValueError("dataset rack selection requires unique rack labels or a single '*' and a dataset file")
@@ -64,6 +67,10 @@ def generate_stratumsim_workspace(args):
         text = render_workflow((source / name).read_text(), args.visualizer_port, args.openapi_port,
                                args.kubernetes_proxy_port, args.workspace_name,
                                args.target_host, args.remote_user, args.repository, args.revision, sha, key)
+        text, user_count = re.subn(r'(?m)^  user: ""$',
+                                  "  user: " + json.dumps(args.remote_user), text)
+        if user_count != 1:
+            raise ValueError("expected one SSH username in the StratumSIM template")
         text = re.sub(r"(?m)^(      local_port: |    remote_forward_port: )18089$",
                       lambda match: match[1] + str(args.stratumsim_proxy_port), text)
         if image and name == WORKFLOW_FILES[0]:
@@ -76,7 +83,36 @@ def generate_stratumsim_workspace(args):
         if dataset_file:
             text = re.sub(r"(?m)^(    (?:namespace|stratumsim_namespace): |      - (?:name: )?)stratumsim$", lambda m: m[1] + namespace, text)
             if name == WORKFLOW_FILES[0]:
-                text = text.replace("  deploy-stratum-sim:\n", "  deploy-stratum-sim:\n    dataset_file: " + json.dumps(dataset_file) + "\n", 1)
+                if performance_profile:
+                    text = text.replace("  integrate-nico-stratum-sim:\n", "  integrate-nico-stratum-sim:\n    dataset_performance_profile: " + performance_profile + "\n", 1)
+                if performance_profile == "stress":
+                    prepare = "  prepare-nico-lab-config:\n"
+                    if text.count(prepare) != 1:
+                        raise ValueError("expected one dedicated lab preparation task")
+                    text = text.replace(prepare, prepare + "    stratumsim_dataset_performance_profile: stress\n", 1)
+                    marker = "      unbound.enabled: false\n"
+                    if text.count(marker) != 1:
+                        raise ValueError("expected one NICo Core values block for stress CPU allowance")
+                    text = text.replace(marker, marker + "      nico-api.resources.limits.cpu: 8\n"
+                                        "      nico-api.terminationGracePeriodSeconds: 30\n", 1)
+                    agent = re.search(r"(?ms)^  deploy-nico-site-agent:\n.*?(?=^  \S|\Z)", text)
+                    if not agent or agent[0].count("    values:\n") != 1:
+                        raise ValueError("expected one site-agent values block for stress inventory cadence")
+                    agent_body = agent[0].replace("    values:\n", "    values:\n      envConfig.TEMPORAL_INVENTORY_SCHEDULE: '@every 30s'\n"
+                                                "      resources.requests.cpu: 500m\n"
+                                                "      resources.requests.memory: 256Mi\n"
+                                                "      resources.limits.cpu: 2\n"
+                                                "      resources.limits.memory: 1Gi\n", 1)
+                    text = text[:agent.start()] + agent_body + text[agent.end():]
+                    # Stress runs are benchmarks: fail once, with one shared
+                    # enrollment/UI budget rather than hiding failed attempts.
+                    section = re.search(r"(?ms)^  integrate-nico-stratum-sim:\n.*?(?=^  \S|\Z)", text)
+                    if not section:
+                        raise ValueError("missing dataset integration task")
+                    body = re.sub(r"(?m)^    max_retries: \d+$", "    max_retries: 1", section[0])
+                    body = re.sub(r"(?m)^    discovery_timeout_seconds: \d+$", "    discovery_timeout_seconds: 1200", body)
+                    text = text[:section.start()] + body + text[section.end():]
+                text = text.replace("  deploy-nico-stratum-sim:\n", "  deploy-nico-stratum-sim:\n    dataset_file: " + json.dumps(dataset_file) + "\n", 1)
                 if racks:
                     text = text.replace("  integrate-nico-stratum-sim:\n", "  integrate-nico-stratum-sim:\n    dataset_racks: " + json.dumps(racks) + "\n", 1)
         files[name] = text
@@ -88,7 +124,7 @@ def generate_stratumsim_workspace(args):
         readme += ("\n## Selected equipment dataset\n\n"
                    "Place your equipment YAML at `" + dataset_file + "` inside this workspace before running DANTE. "
                    "The generator does not copy or publish the dataset. The simulator uses the separate namespace `" + namespace + "`. "
-                   "The `deploy-stratum-sim-only` workflow loads and verifies equipment without starting all listeners. "
+                   "The `deploy-nico-stratum-sim-only` workflow loads and verifies equipment without starting all listeners. "
                    "Loading is not NICo enrollment or UI readiness. Existing single-host deployments are not replaced. "
                    "Dataset integration enrolls the selected rack through isolated identity routing, per-host DHCP/PXE and simulated Scout sessions, "
                    "then verifies managed host and REST/UI resource links. Selection defaults to the first rack; regenerate with `--stratumsim-dataset-racks '*'` to select every rack. "

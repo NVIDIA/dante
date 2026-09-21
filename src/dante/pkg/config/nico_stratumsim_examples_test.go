@@ -36,12 +36,12 @@ func TestSeparateStratumSIMWorkflows(t *testing.T) {
 		assert.Equal(t, conf.Global.BlockOnExit, "always")
 		assert.Assert(t, *conf.Global.Visualizer.Enabled)
 		if phase == "deploy" {
-			assert.Equal(t, conf.Tasks.DeployStratumSim.RedfishProxyImage, "")
+			assert.Equal(t, conf.Tasks.DeployNicoStratumSim.RedfishProxyImage, "")
 			assert.Assert(t, *conf.Tasks.IntegrateNicoStratumSim.SimulateHostLifecycle)
 			assert.Assert(t, !*conf.Tasks.IntegrateNicoStratumSim.RecreateLinkedMachine)
-			assert.Assert(t, *conf.Tasks.PrepareNicoLabConfig.StratumSIMBMCProxy)
-			assert.Assert(t, *conf.Tasks.PrepareNicoLabConfig.StratumSIMHostLifecycle)
-			assert.Equal(t, conf.Tasks.ValidateNico.ExpectedMachineCount, 1)
+			assert.Assert(t, *conf.Tasks.DeployNico.PrepareNicoLabConfig.StratumSIMBMCProxy)
+			assert.Assert(t, *conf.Tasks.DeployNico.PrepareNicoLabConfig.StratumSIMHostLifecycle)
+			assert.Equal(t, conf.Tasks.DeployNico.ValidateNico.ExpectedMachineCount, 1)
 		}
 	}
 }

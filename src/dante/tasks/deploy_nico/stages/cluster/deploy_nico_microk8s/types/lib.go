@@ -21,8 +21,10 @@ type Config struct {
 }
 
 type Result struct {
-	Channel          string `yaml:"channel"`
-	ContainerRuntime string `yaml:"container_runtime"`
-	KubeconfigPath   string `yaml:"kubeconfig_path"`
-	Status           string `yaml:"status"`
+	Channel                   string `yaml:"channel"`
+	ContainerRuntime          string `yaml:"container_runtime"`
+	KubeconfigPath            string `yaml:"kubeconfig_path"`
+	Status                    string `yaml:"status"`
+	CalicoAutodetectionMethod string `yaml:"calico_autodetection_method"`
+	CalicoNodeIP              string `yaml:"calico_node_ip"`
 }

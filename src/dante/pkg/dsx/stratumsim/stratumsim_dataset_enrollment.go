@@ -19,9 +19,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/dataset"
+	"github.com/nvidia/dante/src/dante/pkg/log"
 
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
@@ -29,11 +32,12 @@ import (
 var stratumSIMDatasetProfiles string
 
 type StratumSIMDatasetEnrollmentRequest struct {
-	Model    *dataset.Model
-	SHA256   string
-	Username string
-	Password string
-	Router   string
+	Model              *dataset.Model
+	SHA256             string
+	Username           string
+	Password           string
+	Router             string
+	PerformanceProfile string
 }
 
 type datasetExpectedRecord struct {
@@ -48,6 +52,17 @@ func (c Client) ReconcileStratumSIMDatasetCredentials(ctx context.Context, certi
 	if err != nil {
 		return err
 	}
+	started := time.Now()
+	log.Notice("Dataset BMC credential registration started", "credentials", len(validated.Credentials), "workers", datasetWorkers(ctx, 1, 64))
+	if datasetWorkers(ctx, 1, 64) > 1 && c.datasetSession != nil {
+		err := forEachStratumSIMDatasetItem(ctx, len(validated.Credentials), func(ctx context.Context, index int) error {
+			batch := validated
+			batch.Credentials = validated.Credentials[index : index+1]
+			return c.ReconcileBMCRootCredentials(ctx, certificate, batch)
+		})
+		log.Notice("Dataset BMC credential registration finished", "elapsed_seconds", time.Since(started).Seconds(), "succeeded", err == nil)
+		return err
+	}
 	for start := 0; start < len(validated.Credentials); start += 64 {
 		batch := validated
 		batch.Credentials = validated.Credentials[start:min(start+64, len(validated.Credentials))]
@@ -55,6 +70,7 @@ func (c Client) ReconcileStratumSIMDatasetCredentials(ctx context.Context, certi
 			return fmt.Errorf("dataset BMC credential batch starting at %d: %w", start, err)
 		}
 	}
+	log.Notice("Dataset BMC credential registration finished", "elapsed_seconds", time.Since(started).Seconds(), "succeeded", true)
 	return nil
 }
 
@@ -272,6 +288,14 @@ func reExploreStratumSIMDatasetEndpoints(ctx context.Context, addresses []string
 				return err
 			}
 			if err := call(ctx, method, address); err != nil {
+				// Expected records can be registered before Site Explorer creates
+				// its first report. Re-exploration cannot accelerate that initial
+				// discovery. Leave it to the normal, deadline-bounded link poll;
+				// this is not evidence that the endpoint has been enrolled.
+				if method == "ReExploreEndpoint" && status.Code(err) == codes.NotFound {
+					log.Debug("Dataset endpoint awaiting initial discovery", "address", address)
+					return nil
+				}
 				return fmt.Errorf("dataset endpoint %s %s: %w", address, method, err)
 			}
 		}
@@ -332,7 +356,7 @@ func datasetEnrollmentPlan(req StratumSIMDatasetEnrollmentRequest) (map[string]a
 		count := counts[rack]
 		// A partial rack must not silently redefine NICo's readiness contract.
 		if count["host"] != 18 || count["switch"] != 9 || count["power_shelf"] != 4 {
-			return nil, nil, fmt.Errorf("Vera Rubin rack %s requires its complete 18/9/4 inventory before registration", rack)
+			return nil, nil, fmt.Errorf("registration of Vera Rubin rack %s requires its complete 18/9/4 inventory before registration", rack)
 		}
 		name := "DANTE_STRATUMSIM_VRNVL72_18_9_4"
 		profiles[name] = map[string]any{"product_family": "vrnvl72", "rack_hardware_topology": "vr_nvl72r1_c2g4_topology",
@@ -366,7 +390,8 @@ func datasetEnrollmentPlan(req StratumSIMDatasetEnrollmentRequest) (map[string]a
 	return profiles, records, nil
 }
 
-// Kubernetes readiness can precede Forge listener readiness during a restart.
+// WaitForStratumSIMDatasetAPI waits for Forge listener readiness, which can lag
+// Kubernetes readiness during a restart.
 // Retry reads, not the profile mutation or registration batch.
 func (c Client) WaitForStratumSIMDatasetAPI(ctx context.Context, certificate *ClientCertificate) error {
 	if certificate == nil {
@@ -395,6 +420,9 @@ func (c Client) WaitForStratumSIMDatasetAPI(ctx context.Context, certificate *Cl
 // EnsureStratumSIMDatasetRackProfiles is an additive lab configuration overlay.
 // It leaves existing profiles unchanged and is reapplied after a Helm redeploy.
 func (c Client) EnsureStratumSIMDatasetRackProfiles(req StratumSIMDatasetEnrollmentRequest) error {
+	if _, err := WithDatasetPerformance(context.Background(), req.PerformanceProfile); err != nil {
+		return err
+	}
 	profiles, _, err := datasetEnrollmentPlan(req)
 	if err != nil {
 		return err
@@ -405,7 +433,7 @@ func (c Client) EnsureStratumSIMDatasetRackProfiles(req StratumSIMDatasetEnrollm
 	if !c.remote {
 		return fmt.Errorf("dataset rack configuration requires the remote Kubernetes client")
 	}
-	payload, err := json.Marshal(map[string]any{"profiles": profiles, "proxy": req.Router, "sha256": req.SHA256})
+	payload, err := json.Marshal(map[string]any{"profiles": profiles, "proxy": req.Router, "sha256": req.SHA256, "performance_profile": req.PerformanceProfile})
 	if err != nil {
 		return err
 	}
@@ -557,42 +585,73 @@ func (c Client) RegisterStratumSIMDataset(ctx context.Context, certificate *Clie
 	if err != nil {
 		return report, err
 	}
+	started := time.Now()
+	log.Notice("Dataset expected registration started", "selected_records", len(records), "workers", datasetWorkers(ctx, 1, 32))
+	existing, err := c.readStratumSIMDatasetExpectedInventory(ctx, certificate, target)
+	if err != nil {
+		return report, err
+	}
+	// Validate the entire selected scope before any registration writes. The
+	// snapshot is run-local, never restored from an earlier task report.
+	for _, record := range records {
+		if _, err := matchDatasetRecord(record, existing[record.Collection]); err != nil {
+			return report, err
+		}
+	}
 	for start := 0; start < len(records); start += 64 {
-		batch, err := c.registerStratumSIMDatasetRecords(ctx, certificate, target, records[start:min(start+64, len(records))])
+		batch, err := c.registerStratumSIMDatasetRecords(ctx, certificate, target, records[start:min(start+64, len(records))], existing)
 		report.Records = append(report.Records, batch.Records...)
 		if err != nil {
 			return report, err
 		}
+		log.Notice("Dataset expected registration progress", "verified_records", len(report.Records), "selected_records", len(records), "elapsed_seconds", time.Since(started).Seconds())
+	}
+	// Exact readbacks prove each write; the final full snapshot additionally
+	// catches colliding records introduced concurrently under a different ID.
+	final, err := c.readStratumSIMDatasetExpectedInventory(ctx, certificate, target)
+	if err != nil {
+		return report, err
+	}
+	for _, record := range records {
+		found, err := matchDatasetRecord(record, final[record.Collection])
+		if err != nil {
+			return report, err
+		}
+		if !found {
+			return report, fmt.Errorf("dataset final NICo readback missing %s", record.Label)
+		}
 	}
 	report.ExpectedVerified = true
+	log.Notice("Dataset expected registration finished", "verified_records", len(records), "elapsed_seconds", time.Since(started).Seconds())
 	return report, nil
+}
+
+func (c Client) readStratumSIMDatasetExpectedInventory(ctx context.Context, certificate *ClientCertificate, target forgeAdminTarget) (map[string][]map[string]any, error) {
+	existing := map[string][]map[string]any{}
+	err := c.withForgeAdmin(ctx, certificate, target, func(ctx context.Context, conn grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
+		for collection, method := range map[string]string{"expected_racks": "GetAllExpectedRacks", "expected_machines": "GetAllExpectedMachines", "expected_switches": "GetAllExpectedSwitches", "expected_power_shelves": "GetAllExpectedPowerShelves"} {
+			response, err := invokeStratumSIMHostJSON(ctx, conn, service, method, map[string]any{})
+			if err != nil {
+				return err
+			}
+			var rows []map[string]any
+			if len(response[collection]) > 0 {
+				if err := json.Unmarshal(response[collection], &rows); err != nil {
+					return err
+				}
+			}
+			existing[collection] = rows
+		}
+		return nil
+	})
+	return existing, err
 }
 
 // Each bounded batch gets its own Forge call deadline and exact readback.
 // Retrying the task confirms earlier batches instead of recreating them.
-func (c Client) registerStratumSIMDatasetRecords(ctx context.Context, certificate *ClientCertificate, target forgeAdminTarget, records []datasetExpectedRecord) (*dataset.Enrollment, error) {
+func (c Client) registerStratumSIMDatasetRecords(ctx context.Context, certificate *ClientCertificate, target forgeAdminTarget, records []datasetExpectedRecord, existing map[string][]map[string]any) (*dataset.Enrollment, error) {
 	report := &dataset.Enrollment{}
 	err := c.withForgeAdmin(ctx, certificate, target, func(ctx context.Context, conn grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
-		read := func(method, collection string) ([]map[string]any, error) {
-			response, e := invokeStratumSIMHostJSON(ctx, conn, service, method, map[string]any{})
-			if e != nil {
-				return nil, e
-			}
-			var rows []map[string]any
-			if len(response[collection]) > 0 {
-				e = json.Unmarshal(response[collection], &rows)
-			}
-			return rows, e
-		}
-		methods := map[string]string{"expected_racks": "GetAllExpectedRacks", "expected_machines": "GetAllExpectedMachines", "expected_switches": "GetAllExpectedSwitches", "expected_power_shelves": "GetAllExpectedPowerShelves"}
-		existing := map[string][]map[string]any{}
-		for collection, method := range methods {
-			rows, e := read(method, collection)
-			if e != nil {
-				return e
-			}
-			existing[collection] = rows
-		}
 		found := map[string]bool{}
 		for _, record := range records {
 			yes, e := matchDatasetRecord(record, existing[record.Collection])
@@ -601,35 +660,91 @@ func (c Client) registerStratumSIMDatasetRecords(ctx context.Context, certificat
 			}
 			found[record.Label] = yes
 		}
-		for _, record := range records {
+		completed := make([]bool, len(records))
+		writeErr := registerStratumSIMDatasetRecordWrites(ctx, records, func(ctx context.Context, index int) error {
+			record := records[index]
 			if !found[record.Label] {
 				if _, e := invokeStratumSIMHostJSON(ctx, conn, service, "Add"+record.Method, record.Values); e != nil {
 					return fmt.Errorf("register dataset %s %s: %w", record.Role, record.Label, e)
 				}
 			}
-			report.Records = append(report.Records, dataset.Registration{Label: record.Label, Role: record.Role, ExpectedID: datasetRecordID(record), Reused: found[record.Label]})
+			completed[index] = true
+			return nil
+		})
+		for index, record := range records {
+			if completed[index] {
+				report.Records = append(report.Records, dataset.Registration{Label: record.Label, Role: record.Role, ExpectedID: datasetRecordID(record), Reused: found[record.Label]})
+			}
 		}
-		for collection, method := range methods {
-			rows, e := read(method, collection)
-			if e != nil {
-				return e
-			}
-			existing[collection] = rows
+		if writeErr != nil {
+			return writeErr
 		}
-		for i, record := range records {
-			yes, e := matchDatasetRecord(record, existing[record.Collection])
-			if e != nil {
-				return e
+		if err := verifyStratumSIMDatasetExpectedRecords(ctx, records, func(ctx context.Context, method string, query map[string]any) (map[string]any, error) {
+			response, err := invokeStratumSIMHostJSON(ctx, conn, service, method, query)
+			if err != nil {
+				return nil, err
 			}
-			if !yes {
-				return fmt.Errorf("dataset NICo readback missing %s", record.Label)
+			row := map[string]any{}
+			for key, raw := range response {
+				var value any
+				if err := json.Unmarshal(raw, &value); err != nil {
+					return nil, err
+				}
+				row[key] = value
 			}
+			return row, nil
+		}); err != nil {
+			return err
+		}
+		for i := range records {
 			report.Records[i].Verified = true
 		}
 		report.ExpectedVerified = true
 		return nil
 	})
 	return report, err
+}
+
+func verifyStratumSIMDatasetExpectedRecords(ctx context.Context, records []datasetExpectedRecord, read func(context.Context, string, map[string]any) (map[string]any, error)) error {
+	return forEachStratumSIMDatasetItem(ctx, len(records), func(ctx context.Context, index int) error {
+		record := records[index]
+		query := map[string]any{record.IDField: record.Values[record.IDField]}
+		if record.Role == "rack" {
+			query["rack_id"] = datasetRecordID(record)
+		}
+		row, err := read(ctx, "Get"+record.Method, query)
+		if err != nil {
+			return fmt.Errorf("read back dataset %s: %w", record.Label, err)
+		}
+		found, err := matchDatasetRecord(record, []map[string]any{row})
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("dataset NICo readback missing %s", record.Label)
+		}
+		return nil
+	})
+}
+
+// Expected devices reference racks. Finish all rack writes before scheduling
+// devices, including batches that straddle the rack/device boundary. Join every
+// write before readback or return; uncertain mutations are never replayed here.
+func registerStratumSIMDatasetRecordWrites(ctx context.Context, records []datasetExpectedRecord, write func(context.Context, int) error) error {
+	for _, racks := range []bool{true, false} {
+		indices := []int{}
+		for index, record := range records {
+			if (record.Role == "rack") == racks {
+				indices = append(indices, index)
+			}
+		}
+		if err := forEachStratumSIMDatasetWorker(ctx, len(indices), datasetWorkers(ctx, 1, 32), func(ctx context.Context, index int) error {
+			return write(ctx, indices[index])
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // StratumSIMRackProfile is the credential-free capability contract returned by

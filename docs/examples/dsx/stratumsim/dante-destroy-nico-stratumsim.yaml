@@ -75,136 +75,113 @@ ssh:
   password: ""
 
 tasks:
-  destroy-nico-openapi:
-    run_when: always
-    confirm: true
-    container_name: dante-nico-openapi
-    max_retries: 3
-    retry_duration: 15s
+  destroy-nico:
+    cluster_backend: microk8s
+    best_effort: true
 
-  destroy-nico-site-agent:
-    run_when: always
-    confirm: true
-    wait_timeout_seconds: 300
-    max_retries: 3
-    retry_duration: 15s
+    destroy-nico-openapi:
+      confirm: true
+      container_name: dante-nico-openapi
+      max_retries: 3
+      retry_duration: 15s
 
-  destroy-nico-flow:
-    run_when: always
-    confirm: true
-    wait_timeout_seconds: 300
-    max_retries: 3
-    retry_duration: 15s
+    destroy-nico-site-agent:
+      confirm: true
+      wait_timeout_seconds: 300
+      max_retries: 3
+      retry_duration: 15s
 
-  destroy-nico-rest:
-    run_when: always
-    confirm: true
-    source_path: /home/username1/nico/infra-controller-dante-lab
-    wait_timeout_seconds: 300
-    max_retries: 3
-    retry_duration: 15s
+    destroy-nico-flow:
+      confirm: true
+      wait_timeout_seconds: 300
+      max_retries: 3
+      retry_duration: 15s
 
-  destroy-nico-core:
-    run_when: always
-    confirm: true
-    wait_timeout_seconds: 300
-    max_retries: 3
-    retry_duration: 15s
+    destroy-nico-rest:
+      confirm: true
+      source_path: /home/username1/nico/infra-controller-dante-lab
+      wait_timeout_seconds: 300
+      max_retries: 3
+      retry_duration: 15s
 
-  destroy-nico-prerequisites:
-    run_when: always
-    confirm: true
-    source_path: /home/username1/nico/infra-controller-dante-lab
-    max_retries: 3
-    retry_duration: 15s
+    destroy-nico-core:
+      confirm: true
+      wait_timeout_seconds: 300
+      max_retries: 3
+      retry_duration: 15s
 
-  destroy-nico-lab:
-    run_when: always
-    skip: false
-    confirm: true
-    clean_nico: false
-    source_path: /home/username1/nico/infra-controller
-    lab_source_path: /home/username1/nico/infra-controller-dante-lab
-    remove_source: true
-    remove_images: true
-    image_repository_prefix: nico-host-1:5000/nico
-    remove_build_cache: true
-    build_cache_builder: dante-nico-nico-host-1
-    build_cache_filter: description~=nico|infra-controller
-    uninstall_k3s: false
-    remove_registry: false
-    max_retries: 3
-    retry_duration: 15s
+    destroy-nico-prerequisites:
+      confirm: true
+      source_path: /home/username1/nico/infra-controller-dante-lab
+      max_retries: 3
+      retry_duration: 15s
 
-  destroy-nico-microk8s:
-    run_when: always
-    confirm: true
-    reset: true
-    remove_snap: true
-    max_retries: 3
-    retry_duration: 15s
+    destroy-nico-lab:
+      skip: false
+      confirm: true
+      clean_nico: false
+      source_path: /home/username1/nico/infra-controller
+      lab_source_path: /home/username1/nico/infra-controller-dante-lab
+      remove_source: true
+      remove_images: true
+      image_repository_prefix: nico-host-1:5000/nico
+      remove_build_cache: true
+      build_cache_builder: dante-nico-nico-host-1
+      build_cache_filter: description~=nico|infra-controller
+      uninstall_k3s: false
+      remove_registry: false
+      max_retries: 3
+      retry_duration: 15s
 
-  destroy-stratum-sim:
-    run_when: always
+    destroy-nico-microk8s:
+      confirm: true
+      reset: true
+      remove_snap: true
+      max_retries: 3
+      retry_duration: 15s
+
+    destroy-nico-registry:
+      confirm: true
+      name: nico-registry
+      data_volume: nico-registry-data
+      remove_data_volume: true
+      max_retries: 3
+      retry_duration: 15s
+
+    analyze-nico-run:
+      title: NICo MicroK8s Destroy
+      include_system_snapshot: true
+      include_system_artifacts: true
+      include_metrics: true
+      registry_name: nico-registry
+
+  destroy-nico-stratum-sim:
     confirm: true
     namespace: stratumsim
     remote_forward_port: 18089
 
-  destroy-nico-registry:
-    run_when: always
-    confirm: true
-    name: nico-registry
-    data_volume: nico-registry-data
-    remove_data_volume: true
-    max_retries: 3
-    retry_duration: 15s
-
-  analyze-nico-run:
-    run_when: always
-    title: NICo MicroK8s Destroy
-    include_system_snapshot: true
-    include_system_artifacts: true
-    include_metrics: true
-    registry_name: nico-registry
-
 workflows:
-  destroy-stratum-sim-only:
-    - destroy-stratum-sim
+  destroy-nico-stratum-sim-only:
+    - destroy-nico-stratum-sim
 
-  destroy-nico-openapi-only:
-    - destroy-nico-openapi
-
+  # destroy-nico runs destroy-nico-openapi, all NICo releases, prerequisites,
+  # lab worktree, MicroK8s, registry, and analyze-nico-run in one task
+  # invocation; there is no standalone step to run only destroy-nico-openapi.
   destroy-nico-stratumsim:
-    - destroy-nico-openapi
-    - destroy-nico-site-agent
-    - destroy-nico-flow
-    - destroy-nico-rest
-    - destroy-nico-core
-    - destroy-stratum-sim
-    - destroy-nico-prerequisites
-    - destroy-nico-lab
-    - destroy-nico-microk8s
-    - destroy-nico-registry
-    - analyze-nico-run
+    - destroy-nico-stratum-sim
+    - destroy-nico
 
   # Remove deployed NICo workloads and StratumSIM while
   # retaining the expensive host-side inputs needed by a repeat deployment.
   # The clean-room destroy workflow above remains the recovery path.
   destroy-nico-stratumsim-warm:
-    - destroy-nico-openapi
-    - destroy-nico-site-agent
-    - destroy-nico-flow
-    - destroy-nico-rest
-    - destroy-nico-core
-    - destroy-stratum-sim
-    - destroy-nico-prerequisites
-    - name: destroy-nico-lab
+    - destroy-nico-stratum-sim
+    - name: destroy-nico
       config:
-        remove_source: false
-        remove_images: false
-        remove_build_cache: false
-    - name: destroy-nico-microk8s
-      config:
-        reset: false
-        remove_snap: false
-    - analyze-nico-run
+        destroy-nico-lab:
+          remove_source: false
+          remove_images: false
+          remove_build_cache: false
+        destroy-nico-microk8s:
+          reset: false
+          remove_snap: false

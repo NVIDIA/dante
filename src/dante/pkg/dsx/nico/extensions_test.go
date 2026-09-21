@@ -25,7 +25,7 @@ func TestLongRunningSessionRefreshesOnceAcrossConcurrentOperations(t *testing.T)
 			return
 		}
 		if r.Header.Get("Authorization") != "Bearer fresh" {
-			http.Error(w, "wrong identity", 401)
+			http.Error(w, "wrong identity", http.StatusUnauthorized)
 			return
 		}
 		mutations.Add(1)

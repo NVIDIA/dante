@@ -21,7 +21,8 @@ const stratumSIMDatasetHostWorkers = 20
 
 // ReconcileStratumSIMDatasetHosts reads the linked inventory once per pass,
 // then validates each host's live machine snapshot and independent Scout state.
-// Hosts run in a bounded pool; DHCP acquisition alone remains serialized.
+// Hosts run in a bounded pool. DHCP batches retain exclusive relay ownership;
+// the stress profile multiplexes bounded exchanges within each batch.
 func (c Client) ReconcileStratumSIMDatasetHosts(ctx context.Context, certificate *ClientCertificate, requests []StratumSIMHostRequest) (map[string]StratumSIMHostResult, error) {
 	results := map[string]StratumSIMHostResult{}
 	if len(requests) == 0 {
@@ -97,7 +98,7 @@ func (c Client) ReconcileStratumSIMDatasetHosts(ctx context.Context, certificate
 			return results, err
 		}
 	}
-	workers := stratumSIMDatasetHostWorkers
+	workers := datasetWorkers(ctx, stratumSIMDatasetHostWorkers, 64)
 	if certificate.dryRun || dante_exec.DefaultExecMode == "dry-run" {
 		workers = 1 // Keep dry-run action recording deterministic.
 	}

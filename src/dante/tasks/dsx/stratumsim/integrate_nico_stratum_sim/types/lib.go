@@ -40,7 +40,8 @@ type Config struct {
 	IPBlockPrefixLength      int    `yaml:"ip_block_prefix_length" default:"24" helptext:"Prefix length of the site-level IPv4 block"`
 	SubnetPrefixLength       int    `yaml:"subnet_prefix_length" default:"28" helptext:"Prefix length allocated to the Tenant and used by the NICo Subnet"`
 
-	DatasetRacks []string `yaml:"dataset_racks,omitempty" helptext:"Dataset rack labels or [*] for every rack; defaults to the first physical rack; models one compute tray per lab host"`
+	DatasetRacks              []string `yaml:"dataset_racks,omitempty" helptext:"Dataset rack labels or [*] for every rack; defaults to the first physical rack; models one compute tray per lab host"`
+	DatasetPerformanceProfile string   `yaml:"dataset_performance_profile" default:"standard" helptext:"Dataset-only throughput profile: standard preserves existing limits; stress enables experimental higher concurrency in a dedicated lab"`
 }
 
 type Result struct {

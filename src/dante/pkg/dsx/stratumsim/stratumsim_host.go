@@ -483,7 +483,7 @@ func prepareStratumSIMDatasetScoutLease(ctx context.Context, certificate *Client
 func invokeStratumSIMHostJSON(ctx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor, name string, values any) (map[string]json.RawMessage, error) {
 	method := service.Methods().ByName(protoreflect.Name(name))
 	if method == nil {
-		return nil, fmt.Errorf("Forge is missing %s", name)
+		return nil, fmt.Errorf("the Forge service is missing %s", name)
 	}
 	data, err := json.Marshal(values)
 	if err != nil {
@@ -688,7 +688,7 @@ func (c Client) GetForgeMachineSnapshot(ctx context.Context, certificate *Client
 			return err
 		}
 		if !found {
-			return fmt.Errorf("Forge Machine %s not found", machineID)
+			return fmt.Errorf("requested Forge Machine %s not found", machineID)
 		}
 		machine := response.Get(response.Descriptor().Fields().ByName("machines")).List().Get(0).Message()
 		result, err = (protojson.MarshalOptions{UseProtoNames: true}).Marshal(machine.Interface())
