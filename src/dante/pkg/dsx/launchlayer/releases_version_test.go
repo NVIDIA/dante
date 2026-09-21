@@ -29,3 +29,14 @@ func TestChartSelectionPrecedence(t *testing.T) {
 	assert.Equal(t, ref, "/home/nvidia/ll/chart")
 	assert.Equal(t, version, "")
 }
+
+// A plain DH deploy keeps the VMaaS services when the live release runs them.
+func TestVMaaSServicesEnabledInValues(t *testing.T) {
+	assert.Assert(t, vmaasServicesEnabledInValues(`{"inventory":{"enabled":true},"vmImages":{"enabled":true}}`))
+	assert.Assert(t, vmaasServicesEnabledInValues("noise\n{\"sgShard\":{\"enabled\":true}}\n"))
+	assert.Assert(t, !vmaasServicesEnabledInValues(`{"inventory":{"enabled":true},"vmImages":{"enabled":false}}`))
+	assert.Assert(t, !vmaasServicesEnabledInValues(`{}`))
+	assert.Assert(t, !vmaasServicesEnabledInValues(``))
+	assert.Assert(t, containsValues([]string{"a", vmaasServicesValues}, vmaasServicesValues))
+	assert.Assert(t, !containsValues([]string{"a"}, vmaasServicesValues))
+}
