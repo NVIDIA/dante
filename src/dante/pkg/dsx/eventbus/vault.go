@@ -116,7 +116,7 @@ rm -f /tmp/launch-layer-vault-agent-policy.hcl
 # vault-agent-init, seen live).
 echo "== Kubernetes auth role for the launch-layer Vault Agent Injector =="
 vexec write auth/kubernetes/role/launch-layer-vault-agent \
-  bound_service_account_names=inventory,baremetal-instance-controller,shard-allocation,shard-allocation-pool,compute-provisioning,vpc-shard,tenant-mgmt,vpc,sg,compute-api,events,events-monitor,settings,virtual-instance-controller,vm-image-controller,vm-images,sg-shard \
+  bound_service_account_names=inventory,baremetal-instance-controller,shard-allocation,compute-provisioning,vpc-shard,tenant-mgmt,vpc,sg,compute-api,events,events-monitor,settings,virtual-instance-controller,vm-image-controller,vm-images,sg-shard \
   bound_service_account_namespaces=launchlayer-dh,launchlayer-csc \
   policies=launch-layer-vault-agent-reader \
   ttl=1h

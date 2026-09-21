@@ -189,7 +189,7 @@ done
 # Secret-backed environment variables do not refresh in running containers.
 # A retry can rotate the database password without changing the Helm pod
 # template, leaving existing consumers with a superseded credential.
-for DEPLOYMENT in shard-allocation shard-allocation-pool; do
+for DEPLOYMENT in shard-allocation; do
   EXISTING_DEPLOYMENT=$(microk8s kubectl -n launchlayer-dh get deployment "$DEPLOYMENT" --ignore-not-found -o name)
   if [ -n "$EXISTING_DEPLOYMENT" ]; then
     echo "== refreshing database credentials in $DEPLOYMENT =="

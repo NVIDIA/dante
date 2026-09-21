@@ -20,7 +20,7 @@ the latter assumes the former is already up.
 
 Deploys the shared CloudNativePG Postgres prerequisites, the DH-tier
 `inventory` Helm release (`baremetal-instance-controller`,
-`shard-allocation`, `shard-allocation-pool`, `compute-provisioning`,
+`shard-allocation`, `compute-provisioning`,
 `vpc-shard`), and the CSC-tier `csc` Helm release (`settings`,
 `tenant-mgmt`, `vpc`, `compute-api`, `events`, `events-monitor`).
 
@@ -59,7 +59,7 @@ segment fix, which are tracked separately and are not required for
 Every release these tasks install (`csc` on the CSC tier, `inventory` on the
 DH tier, and the same DH release again when `enable-vmaas-dh-services` turns
 the VMaaS services on) comes from `dsx-ngc-ll/mono-launch-layer` at
-`launchlayer.DefaultVersion` (v1.1.34). Change it in one place:
+`launchlayer.DefaultVersion` (v1.1.0-rc.9). Change it in one place:
 
 ```yaml
 global:
@@ -76,17 +76,22 @@ station or a different repository). `enable-vmaas-dh-services` additionally
 follows the chart `deploy-launch-layer-dh` resolved in the same run, so it
 never downgrades a pinned release back to the default.
 
-Every service image, including `shard-allocation` and
-`shard-allocation-pool`, takes its tag from the chart's AppVersion. From
-v1.1.34 those two run from separate images (`mono-shard-allocation` holds
-the allocator only; `mono-shard-allocation-pool` holds the node-pool
-service plus the `/app/migrate` tooling, so only the pool's migrate hook is
-enabled), see the comments in `values/shard-allocation.yaml` and
-`values/shard-allocation-pool.yaml`. Re-check that image layout, the
-version-coupled values noted below (`cluster_node_profiles` shape, the
-`vm` node-pool key, the settings payload) and image architectures when
-moving to another version: `mono-shard-allocation:v1.1.36` is published
-for amd64 only.
+Every service image takes its tag from the chart's AppVersion; nothing is
+pinned separately. The embedded values track one chart layout at a time:
+from v1.1.0-rc.8 `shard-allocation` places from live inventory and
+Kubernetes state, `shard-allocation-pool` and the allocator's `nodes`
+table are retired (the chart refuses to render while any layered values
+still carry a `shardAllocationPool` block), the allocator owns the
+`ll_shard_allocation` migrations (`000005_live_placement` moves node
+identity onto the reservation rows and drops `nodes`; rollback after it is
+a database restore, not an image revert), and
+baremetal-instance-controller reads the tenant kubeconfig from
+`tenant-cluster.config_path`. Moving to another version means updating
+these values to that chart's layout, bumping the default, and deploying
+CSC and DH together. Re-check the version-coupled values noted below
+(`cluster_node_profiles` shape, the `vm` node-pool key, the settings
+payload) and image architectures on a bump: `mono-shard-allocation:v1.1.36`
+was published for amd64 only.
 
 ## Real infrastructure quirks found while building these tasks
 

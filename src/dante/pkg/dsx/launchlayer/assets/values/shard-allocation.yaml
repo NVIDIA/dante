@@ -8,13 +8,10 @@ shardAllocation:
   image:
     # Chart-version image: the chart's AppVersion supplies the tag, so this
     # service follows launch_layer_version like every other LaunchLayer
-    # service. From v1.1.34 the allocator ships alone in this image as
-    # /app/shard-allocation (the chart's default command); the node-pool
-    # binary and the migrate tooling live in mono-shard-allocation-pool
-    # (values/shard-allocation-pool.yaml). Earlier layouts (v1.1.0-rc.1
-    # through v1.1.33) bundled /app/allocator, /app/nodepool and
-    # /app/migrate in this one image, which is why older lab values pinned
-    # the tag and overrode the command.
+    # service. From v1.1.0-rc.8 shard-allocation places from live inventory
+    # and Kubernetes state (shard-allocation-pool and the nodes table are
+    # retired), and this image carries the allocator, /app/migrate and the
+    # migrations. Older layouts pinned the tag and overrode the command.
     repository: fcypcg1knhby/vmaas-dev/mono-shard-allocation
   # Note kept for a possible future rebuild: a lab-patched allocator once
   # relaxed internal/allocator/storage.go's selectHostExclusiveNodes guard
@@ -243,7 +240,7 @@ shardAllocation:
         # bare-metal instance controller `kubeadm join`s the host into the
         # Kamaji tenant control plane (tasks/vmaas). The profile lives in
         # values/settings.yaml's cluster_node_profiles. Mirrored in
-        # shard-allocation-pool.yaml -- keep in sync.
+        # values/settings.yaml's cluster_node_profiles.
         spark-arm-node:
           compute-form: baremetal-node
           kind: nico
@@ -253,9 +250,9 @@ shardAllocation:
             - KVM-Virtual-Machine
           full-host: true
         # VMaaS VM-capacity worker (nodeType=gpu via the nke-gpu-worker
-        # profile); the same lab hosts. shard-allocation-pool's VM node pool
-        # syncs nodeType-labelled tenant nodes, and VM instance types select
-        # node-types: [gpu].
+        # profile); the same lab hosts. The allocator's live vm source lists
+        # nodeType-labelled tenant nodes on every hold, and VM instance types
+        # select node-types: [gpu].
         spark-arm-gpu-node:
           compute-form: baremetal-node
           kind: nico
@@ -288,10 +285,14 @@ shardAllocation:
         org: test-org
         api-name: nico
         site-id: "219a8094-442e-426e-bdf6-2b13c564ee3d"
-      # VM capacity: tenant Nodes carrying a nodeType label, read through the
-      # mirrored tenant admin kubeconfig (mirror-vmaas-tenant-kubeconfig).
-      # The config key is `vm` in every published build (v1.1.0-rc.1 and
-      # v1.1.34 alike); the former `kubevirt` key here was never read.
+      # Live placement sources (rc.9 nodepool block): bare-metal candidates
+      # come from inventory GET /v1/machines (status Ready or InUse is
+      # healthy), VM candidates from a live LIST of tenant Nodes carrying the
+      # nodeType label (Ready, not cordoned, no NoExecute taint,
+      # kubevirt.io/schedulable=true), read through the mirrored tenant admin
+      # kubeconfig (mirror-vmaas-tenant-kubeconfig). Nothing is cached, so a
+      # machine NICo marks Error or a cordoned node drops out on the next
+      # hold (NVBug 6700550). The config key is `vm`, not `kubevirt`.
       vm:
         enabled: true
         mode: kubeconfig-path
@@ -308,10 +309,10 @@ shardAllocation:
       # non-empty-string-only check).
       server_url: http://compute-provisioning:8080
       baremetal-ssh-credentials-secret: compute-provisioning-ssh
-  # Chart default. The allocator image carries no /app/migrate, so the
-  # chart's pre-upgrade migrate hook runs from shardAllocationPool's image
-  # instead (its dbMigrate default is true) against the same
-  # ll_shard_allocation database. Enabling it here fails the release with
-  # a missing-binary hook Job.
+  # shard-allocation owns the ll_shard_allocation migrations (the chart's
+  # pre-install/pre-upgrade hook runs /app/migrate from this image;
+  # 000005_live_placement moves node identity onto the reservation rows and
+  # drops the nodes table). Rollback after that migration is a database
+  # restore, not an image revert.
   dbMigrate:
-    enabled: false
+    enabled: true
