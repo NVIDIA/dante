@@ -318,8 +318,8 @@ outside dante's scope today.
   KiB. `install-vmaas-tenant-virtualization` stages the manifests as files
   (`nico.Client.StageFile`, over SSH stdin) and applies them server-side
   (they also exceed the last-applied annotation limit).
-- **The pool's VM node pool key is `vm`, not `kubevirt`.** Both published
-  builds (v1.1.0-rc.1, which the lab pool runs, and v1.1.34) read
+- **The pool's VM node pool key is `vm`, not `kubevirt`.** Every published
+  build (v1.1.0-rc.1 through v1.1.34) reads
   `nodepool.vm.{enabled,mode,kubeconfig-path,full-sync-interval}`; a
   `kubevirt` key is silently ignored.
 - **The controller loads the tenant kubeconfig per reconcile**, so the
