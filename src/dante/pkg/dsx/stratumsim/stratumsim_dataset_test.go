@@ -12,12 +12,71 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/dataset"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"gotest.tools/v3/assert"
 )
+
+func TestDatasetStressStartsOnlyValidatedSelectionConcurrently(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ctx, _ = WithDatasetPerformance(ctx, "stress")
+	selected := make([]StratumSIMDatasetEquipment, 32)
+	for index := range selected {
+		selected[index] = StratumSIMDatasetEquipment{Label: fmt.Sprintf("host-%d", index), Type: "test-compute-tray", Enabled: true,
+			Protocols: []StratumSIMDatasetProtocol{{Type: "Redfish"}}}
+	}
+	var mu sync.Mutex
+	running := map[string]bool{}
+	var posts, active, peak atomic.Int32
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data any
+		if r.Method == http.MethodGet {
+			mu.Lock()
+			items := make([]stratumSIMDatasetStatus, len(selected))
+			for index, item := range selected {
+				items[index] = stratumSIMDatasetStatus{Label: item.Label, Type: item.Type, Running: running[item.Label]}
+			}
+			mu.Unlock()
+			data = map[string]any{"simulators": items, "total": len(items)}
+		} else {
+			n := active.Add(1)
+			defer active.Add(-1)
+			for old := peak.Load(); n > old && !peak.CompareAndSwap(old, n); old = peak.Load() {
+			}
+			if posts.Add(1) == 16 {
+				close(release)
+			}
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return
+			}
+			label := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/simulators/"), "/start")
+			mu.Lock()
+			running[label] = true
+			mu.Unlock()
+		}
+		json.NewEncoder(w).Encode(map[string]any{"success": true, "data": data})
+	}))
+	defer server.Close()
+	c := NewClient("")
+	bad := append(append([]StratumSIMDatasetEquipment{}, selected...), StratumSIMDatasetEquipment{Label: "foreign", Type: "test-compute-tray"})
+	if err := c.StartStratumSIMDatasetEquipment(ctx, server.URL, bad); err == nil || posts.Load() != 0 {
+		t.Fatal("selection must be fully validated before any POST")
+	}
+	assert.NilError(t, c.StartStratumSIMDatasetEquipment(ctx, server.URL, selected))
+	assert.Equal(t, posts.Load(), int32(32))
+	assert.Equal(t, peak.Load(), int32(16))
+	assert.NilError(t, c.StartStratumSIMDatasetEquipment(ctx, server.URL, selected))
+	assert.Equal(t, posts.Load(), int32(32)) // Already-running listeners are not restarted.
+}
 
 func TestDatasetRedfishReadRetriesOnlyTransientFailures(t *testing.T) {
 	for _, tc := range []struct {
@@ -27,7 +86,8 @@ func TestDatasetRedfishReadRetriesOnlyTransientFailures(t *testing.T) {
 	}{
 		{name: "recovers unavailable", status: 503, failures: 1, calls: 2},
 		{name: "bounded unavailable", status: 503, failures: 5, calls: 3, wantError: true},
-		{name: "not found is terminal", status: 404, failures: 5, calls: 1, wantError: true},
+		{name: "recovers transient not found", status: 404, failures: 1, calls: 2},
+		{name: "persistent not found is bounded", status: 404, failures: 5, calls: 3, wantError: true},
 		{name: "unauthorized is terminal", status: 401, failures: 5, calls: 1, wantError: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -65,11 +65,13 @@ import (
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms/types"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests/types"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim/types"
-	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/integrate_nico_stratum_sim/types"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data/types"
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory/types"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site/types"
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets/types"
+	deploy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim/types"
+	destroy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_nico_stratum_sim/types"
+	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/integrate_nico_stratum_sim/types"
 	validate_rms "github.com/nvidia/dante/src/dante/tasks/dsx/validate_rms/types"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy/types"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config/types"
@@ -157,6 +159,9 @@ type TasksConfig struct {
 	DeployLls                        deploy_lls.Config                          `yaml:"deploy-lls"`
 	DeployMemcached                  deploy_memcached.Config                    `yaml:"deploy-memcached"`
 	DeployNico                       deploy_nico.Config                         `yaml:"deploy-nico"`
+	DeployNicoStratumSim             deploy_nico_stratum_sim.Config             `yaml:"deploy-nico-stratum-sim"`
+	DestroyNicoStratumSim            destroy_nico_stratum_sim.Config            `yaml:"destroy-nico-stratum-sim"`
+	IntegrateNicoStratumSim          integrate_nico_stratum_sim.Config          `yaml:"integrate-nico-stratum-sim"`
 	DeployNotifications              deploy_notifications.Config                `yaml:"deploy-notifications"`
 	DeployNvcaOperator               deploy_nvca_operator.Config                `yaml:"deploy-nvca-operator"`
 	DeployNvcfByoc                   deploy_nvcf_byoc.Config                    `yaml:"deploy-nvcf-byoc"`
@@ -412,8 +417,9 @@ type WorkflowResults struct {
 	ProvisionVmaasVm                 *provision_vmaas_vm.Result                  `yaml:"provision-vmaas-vm"`
 	ValidateVmaasBootstrap           *validate_vmaas_bootstrap.Result            `yaml:"validate-vmaas-bootstrap"`
 	ValidateVmaasTenant              *validate_vmaas_tenant.Result               `yaml:"validate-vmaas-tenant"`
-	IntegrateNicoStratumSim        integrate_nico_stratum_sim.Config        `yaml:"integrate-nico-stratum-sim"`
-	IntegrateNicoStratumSim        *integrate_nico_stratum_sim.Result        `yaml:"integrate-nico-stratum-sim"`
+	DeployNicoStratumSim             *deploy_nico_stratum_sim.Result             `yaml:"deploy-nico-stratum-sim"`
+	DestroyNicoStratumSim            *destroy_nico_stratum_sim.Result            `yaml:"destroy-nico-stratum-sim"`
+	IntegrateNicoStratumSim          *integrate_nico_stratum_sim.Result          `yaml:"integrate-nico-stratum-sim"`
 }
 
 var (

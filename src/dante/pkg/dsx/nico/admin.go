@@ -782,21 +782,21 @@ type forgeAdminTarget struct {
 }
 
 func (c Client) withForgeAdmin(ctx context.Context, certificate *ClientCertificate, target forgeAdminTarget, operation func(context.Context, grpc.ClientConnInterface, protoreflect.ServiceDescriptor) error) error {
-	return c.withForgeAdminDeadline(ctx, certificate, target, time.Minute, operation)
-}
-
-func (c Client) withForgeAdminDeadline(ctx context.Context, certificate *ClientCertificate, target forgeAdminTarget, timeout time.Duration, operation func(context.Context, grpc.ClientConnInterface, protoreflect.ServiceDescriptor) error) error {
 	if session := c.adminSession; session != nil {
 		if session.certificate != certificate || session.target != target || len(certificate.privateKeyPEM) == 0 {
-			return errors.New("Forge session identity or target mismatch")
+			return errors.New("invalid Forge session identity or target mismatch")
 		}
 		if ctx == nil {
 			ctx = context.Background()
 		}
-		callCtx, cancel := context.WithTimeout(ctx, timeout)
+		callCtx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
 		return operation(callCtx, session.connection, session.service)
 	}
+	return c.withForgeAdminDeadline(ctx, certificate, target, time.Minute, operation)
+}
+
+func (c Client) withForgeAdminDeadline(ctx context.Context, certificate *ClientCertificate, target forgeAdminTarget, timeout time.Duration, operation func(context.Context, grpc.ClientConnInterface, protoreflect.ServiceDescriptor) error) error {
 	if !c.remote {
 		return errors.New("NICo Forge administration requires a remote client")
 	}
@@ -1282,14 +1282,14 @@ func linkedExpectedMachinesFromDynamic(message *dynamicpb.Message) ([]LinkedExpe
 func forgeMachineStateFromDynamic(message *dynamicpb.Message, machineID string) (string, bool, error) {
 	field := message.Descriptor().Fields().ByName("machines")
 	if field == nil || !field.IsList() || field.Kind() != protoreflect.MessageKind {
-		return "", false, errors.New("Forge Machine response omitted machines")
+		return "", false, errors.New("invalid Forge Machine response: omitted machines")
 	}
 	list := message.Get(field).List()
 	if list.Len() == 0 {
 		return "", false, nil
 	}
 	if list.Len() != 1 {
-		return "", false, fmt.Errorf("Forge returned %d Machines for exact id %s", list.Len(), machineID)
+		return "", false, fmt.Errorf("unexpected Forge response: returned %d Machines for exact id %s", list.Len(), machineID)
 	}
 	machine := list.Get(0).Message()
 	observedID, err := dynamicOptionalNestedString(machine, "id", "id")
@@ -1297,7 +1297,7 @@ func forgeMachineStateFromDynamic(message *dynamicpb.Message, machineID string) 
 		return "", false, err
 	}
 	if observedID != machineID {
-		return "", false, fmt.Errorf("Forge returned Machine %s for exact id %s", observedID, machineID)
+		return "", false, fmt.Errorf("unexpected Forge response: returned Machine %s for exact id %s", observedID, machineID)
 	}
 	return dynamicOptionalString(machine, "state"), true, nil
 }

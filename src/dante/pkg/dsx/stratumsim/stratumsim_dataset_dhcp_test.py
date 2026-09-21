@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 import socket
 import struct
+import queue
+import threading
 import unittest
 from unittest import mock
 
@@ -9,6 +11,84 @@ import stratumsim_dataset_dhcp as dhcp
 
 
 class DatasetDHCPTests(unittest.TestCase):
+    def test_parallel_batches_demultiplex_out_of_order_and_validate_ack(self):
+        hosts = [{"mac": "02:00:00:01:00:%02x" % i,
+                  "uuid": "00000000-0000-4000-8000-%012x" % i} for i in range(1, 33)]
+        config = {"cidr": "198.18.1.0/24", "server": "192.168.7.194", "hosts": hosts, "workers": 16}
+        for wrong_ack in (False, "mac", "peer", "server"):
+            with self.subTest(wrong_ack=wrong_ack):
+                sock = mock.MagicMock()
+                sock.__enter__.return_value = sock
+                replies = queue.LifoQueue()
+                release, lock = threading.Event(), threading.Lock()
+                counts = {"active": 0, "peak": 0, "discover": 0}
+                def send(request, peer):
+                    fields = dhcp.options(request)
+                    packet = bytearray(self.packet())
+                    packet[4:8], packet[28:34] = request[4:8], request[28:34]
+                    packet[19] = request[33] + 4
+                    packet[242] = 2 if fields[53] == b"\x01" else 5
+                    if wrong_ack == "mac" and fields[53] == b"\x03":
+                        packet[28] ^= 1
+                    if wrong_ack == "peer" and fields[53] == b"\x03":
+                        peer = ("203.0.113.1", 67)
+                    if wrong_ack == "server" and fields[53] == b"\x03":
+                        packet[248] ^= 1
+                    if fields[53] == b"\x01":
+                        with lock:
+                            counts["active"] += 1
+                            counts["discover"] += 1
+                            counts["peak"] = max(counts["peak"], counts["active"])
+                            if counts["discover"] == 16:
+                                release.set()
+                    replies.put((bytes(packet), peer))
+                def receive(_size):
+                    if not release.wait(0.01):
+                        raise socket.timeout()
+                    try:
+                        packet, peer = replies.get(timeout=0.01)
+                    except queue.Empty:
+                        raise socket.timeout()
+                    if dhcp.options(packet)[53] == b"\x05":
+                        with lock:
+                            counts["active"] -= 1
+                    return packet, peer
+                sock.sendto.side_effect, sock.recvfrom.side_effect = send, receive
+                with mock.patch.object(dhcp.socket, "socket", return_value=sock) as factory:
+                    if wrong_ack:
+                        with self.assertRaises(ValueError):
+                            dhcp.acquire_batch(config)
+                    else:
+                        leases = dhcp.acquire_batch(config)
+                        self.assertEqual([l["mac"] for l in leases], [h["mac"] for h in hosts])
+                        self.assertEqual([l["address"] for l in leases], ["198.18.1.%d" % (i+4) for i in range(1, 33)])
+                        self.assertEqual(counts["peak"], 16)
+                        self.assertEqual(sock.sendto.call_count, 64)
+                    factory.assert_called_once()
+                    sock.bind.assert_called_once_with(("198.18.1.3", 67))
+                    sock.__exit__.assert_called_once()
+
+    def test_parallel_xid_collision_fails_and_joins_workers(self):
+        config = {"cidr": "198.18.1.0/24", "server": "192.168.7.194", "workers": 2, "hosts": [
+            {"mac": "02:00:00:01:00:01", "uuid": "00000000-0000-4000-8000-000000000001"},
+            {"mac": "02:00:00:01:00:02", "uuid": "00000000-0000-4000-8000-000000000002"}]}
+        sock = mock.MagicMock()
+        sock.__enter__.return_value = sock
+        sock.recvfrom.side_effect = socket.timeout()
+        with mock.patch.object(dhcp.socket, "socket", return_value=sock), mock.patch.object(dhcp.secrets, "token_bytes", return_value=b"same"):
+            with self.assertRaisesRegex(ValueError, "duplicate DHCP transaction"):
+                dhcp.acquire_batch(config)
+        self.assertEqual(sock.sendto.call_count, 1)
+        sock.__exit__.assert_called_once()
+
+    def test_parallel_worker_limit_validated_before_socket(self):
+        host = {"mac": "02:00:00:01:00:01", "uuid": "00000000-0000-4000-8000-000000000001"}
+        for workers in (0, 17, -1, True, "16"):
+            with mock.patch.object(dhcp.socket, "socket") as factory:
+                with self.assertRaises(ValueError):
+                    dhcp.acquire_batch({"hosts": [host], "workers": workers})
+                factory.assert_not_called()
+
     def packet(self):
         packet = bytearray(240)
         packet[:3] = bytes([2, 1, 6])

@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-package destroy_stratum_sim
+package destroy_nico_stratum_sim
 
 import (
 	"testing"
 
 	"github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/tasks"
-	types "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_stratum_sim/types"
+	types "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_nico_stratum_sim/types"
 	"gotest.tools/v3/assert"
 )
 
@@ -27,6 +27,6 @@ func TestDestroyStratumSIMDryRunRequiresConfirmationAndReportsRemoval(t *testing
 
 	results, err := task.Run(tasks.WorkflowResults{})
 	assert.NilError(t, err)
-	assert.Equal(t, results.DestroyStratumSim.Namespace, "stratumsim")
-	assert.Assert(t, results.DestroyStratumSim.Removed)
+	assert.Equal(t, results.DestroyNicoStratumSim.Namespace, "stratumsim")
+	assert.Assert(t, results.DestroyNicoStratumSim.Removed)
 }

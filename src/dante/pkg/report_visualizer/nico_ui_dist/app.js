@@ -1480,8 +1480,11 @@
     const instances = scoped("instances");
     const allAuthorizedInstances = visibleItems("instances");
     const instanceCollection = displayState("instances", instances.length);
+    // Scope and redact once per render, rather than repeating the fleet-wide
+    // authorization scan for every instance row.
+    const machinesById = new Map(visibleItems("machines").map((machine) => [machine.id, machine]));
     const rows = instances.map((instance) => {
-      const machine = byId("machines", instance.machineId);
+      const machine = machinesById.get(instance.machineId);
       return {
         attrs: detailAttributes("instance", instance.id),
         cells: [resourceTitle(instance.name, instance.id), statusBadge(instance.status), escapeHTML(tenantName(instance.tenantId)), escapeHTML(instanceTypeName(instance.instanceTypeId)), escapeHTML(vpcName(instance.vpcId)), escapeHTML(osName(instance.operatingSystemId)), resourceTitle(machine?.controllerMachineId || instance.machineId || "Not returned", instance.interfaces[0]?.address || "Not returned")]

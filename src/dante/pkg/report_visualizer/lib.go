@@ -315,12 +315,12 @@ func validateVisualizerEndpoints(conf Config) error {
 			return fmt.Errorf("%s proxy local port must be between 1 and 65535", proxy.name)
 		}
 		if owner, found := owners[proxy.port]; found {
-			return fmt.Errorf("Visualizer proxy local port %d is shared by %s and %s; enabled proxy ports must be distinct", proxy.port, owner, proxy.name)
+			return fmt.Errorf("visualizer proxy local port %d is shared by %s and %s; enabled proxy ports must be distinct", proxy.port, owner, proxy.name)
 		}
 		owners[proxy.port] = proxy.name
 		path := normalizeHandlerPath(proxy.path)
 		if owner, found := paths[path]; found {
-			return fmt.Errorf("Visualizer proxy path %s is shared by %s and %s; enabled proxy paths must be distinct", path, owner, proxy.name)
+			return fmt.Errorf("visualizer proxy path %s is shared by %s and %s; enabled proxy paths must be distinct", path, owner, proxy.name)
 		}
 		paths[path] = proxy.name
 	}

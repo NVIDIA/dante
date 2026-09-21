@@ -22,7 +22,7 @@ import (
 type recovery struct{ workflowConf tasks.WorkflowConfig }
 
 func CheckReport(r tasks.WorkflowResults) error {
-	if r.DeployStratumSim == nil || r.DeployStratumSim.Dataset == nil {
+	if r.DeployNicoStratumSim == nil || r.DeployNicoStratumSim.Dataset == nil {
 		return nil
 	}
 	var report *dataset.Compatibility

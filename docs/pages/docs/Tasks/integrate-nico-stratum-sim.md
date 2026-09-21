@@ -60,8 +60,15 @@ These are lab compatibility projections, not evidence of physical firmware work.
 
 Dataset inspection uses bounded parallel reads. Transient transport failures on
 native GET requests receive bounded retries; mutating requests are not replayed.
+Native Redfish GETs also retry a transient 404, observed while an advertised
+resource was becoming available. Three failed reads still fail inspection;
+missing interfaces or identities are never synthesized to pass this gate.
 Expected-record registration, BMC credentials and exploration use batches of
 at most 64 records so a full dataset does not share one Forge session deadline.
+Expected-record registration reads the complete inventory before any writes,
+verifies each batch through exact-ID GETs, and checks a final complete snapshot
+for collisions. It does not download all four collections twice per batch or
+trust inventory cached from a prior run.
 Hardware inspection and endpoint re-exploration each use up to 20 workers.
 Inspection logs distinguish `phase=initial-model` from `phase=post-networking`
 and include elapsed seconds. Initial inspection is complete. Post-networking
@@ -72,6 +79,10 @@ Identity paths are not restored from saved reports. A counter reset within the
 same task attempt is therefore not necessarily a failure retry.
 Each endpoint's error-clear call must succeed before its re-exploration call;
 independent endpoints can proceed concurrently within the existing batch.
+A `NotFound` response from re-exploration means initial discovery has not yet
+created that endpoint report. DANTE leaves it to the normal deadline-bounded
+enrollment poll; it does not count the endpoint as enrolled or retry an uncertain
+write. Other RPC failures remain errors.
 The dataset configuration overlay applies this aggressive, bounded NICo profile.
 Creation caps are per completed exploration cycle, not concurrent RPC counts:
 
@@ -87,8 +98,8 @@ Creation caps are per completed exploration cycle, not concurrent RPC counts:
 | `machine_state_controller.controller.iteration_time` | `5s` |
 | `machine_state_controller.controller.processor_dispatch_interval` | `200ms` |
 
-These are automatic dataset-only defaults, not new task inputs or proven safe
-maximums for every installation. They are existing NICo TOML configuration knobs;
+These are the `dataset_performance_profile: standard` dataset-only defaults,
+not proven safe maximums for every installation. They are existing NICo TOML configuration knobs;
 no NICo or StratumSIM binary change is required. The overlay updates both the
 base and higher-priority site ConfigMaps, validates ownership and unrelated
 settings, and performs one NICo API rollout when either configuration changes.
@@ -111,9 +122,103 @@ A dataset-scoped Forge session reuses its authenticated connection; other
 workflow families retain their per-call behavior. Machine-to-instance-type
 associations use verified batches and instance creation reads the paginated
 inventory once per pass. A failed run reads current inventory again on retry.
+The dataset Redfish router reuses one native TLS connection per downstream
+connection for successful reads with the same BMC, upstream endpoint, and
+authentication context. It closes it on mutations, errors, identity changes,
+or downstream disconnect. It does not cache responses or replay mutations.
+Transport failures during instance creation are uncertain outcomes, not HTTP
+rejections: dataset recovery observes REST/Core before any compensating action.
 Dataset REST machine projection checks use up to 20 workers. Targeted instance
 creation uses four workers because NICo REST's synchronous site-workflow wait
 has a 50-second deadline, independent of DANTE's HTTP timeout.
+For a dedicated-lab load test, select `dataset_performance_profile: stress` in
+the integration task YAML (generator option
+`--stratumsim-dataset-performance-profile stress`). It raises inventory and
+Scout pools to 64 workers and instance writes to 8. It also uses 16 independent
+listener-start workers, 32 expected-record writers (racks complete before
+devices), and 64 BMC credential writers on the scoped Forge connection.
+The stateless Redfish router uses four replicas in stress and one in standard.
+The router handles container termination explicitly, stops accepting connections,
+and drains bounded in-flight requests instead of waiting for Kubernetes to kill
+PID 1 at the end of its termination grace period. Mutations are never replayed.
+Each replica validates the same source-pinned routes and forwards native
+mutations once. Kubernetes distributes connections across the replicas, reducing
+contention in a single Python process; NICo configuration waits for all replicas
+to become available before using the router.
+DHCP batches use 16 concurrent exchanges multiplexed by transaction ID on one
+owned relay socket. Every ACK still passes source, MAC, relay, server, subnet,
+and expiry checks; no guessed leases are imported. Standard keeps serial DHCP.
+Stress also enables NICo Kea DHCP processing with 16 threads and a bounded
+256-packet queue. DANTE validates the configuration with the installed Kea
+binary before applying it, preserves a source-bound ownership receipt, and
+restores the previous threading block when returning to standard. Tuning runs
+before native networking resolves the DHCP pod's address, since a rollout
+changes that address. Hooks, subnets, options, and lease authority are unchanged.
+Standard retains serial startup and registration. NICo exploration uses
+200 concurrent requests, 3,000 explorations per run, and per-run creation caps
+of 2,000 machines, 1,000 switches, and 500 power shelves. The machine controller
+uses 400 workers; exploration and controller intervals are 2 seconds and
+controller dispatch is 50 milliseconds. The generator also raises
+`deploy-nico-core.values.nico-api.resources.limits.cpu` to 8 cores for this
+profile. The generator configures database budgets in the detached lab through
+`prepare-nico-lab-config.stratumsim_dataset_performance_profile: stress` and
+site-agent budgets through its Helm values before their first startup. This
+avoids resource-change restarts during integration. Integration still validates
+and reconciles these budgets for existing workspaces (requests / limits):
+
+| Workload | CPU | Memory |
+| --- | --- | --- |
+| Core/REST PostgreSQL | 4 / 8 | 8 GiB / 32 GiB |
+| Temporal PostgreSQL | 1 / 2 | 512 MiB / 2 GiB |
+| Each site-agent | 500m / 2 | 256 MiB / 1 GiB |
+
+The helper validates the owned dataset router and expected workload identities,
+rejects custom resource budgets instead of overwriting them, patches Core
+PostgreSQL through its operator resource, and waits for StatefulSet rollouts.
+After the Temporal database rollout it also requires a successful authenticated
+Temporal namespace-list read before restarting the site-agent. This prevents a
+healthy-looking agent from missing its one-time inventory schedule registration
+while database connections are still recovering. The read retries for at most
+two minutes and never modifies Temporal namespaces or workflows.
+Replica counts, storage, database parameters and sidecars are unchanged. Database
+rollouts cause brief interruptions; existing data is retained. Standard and
+single-host runs do not apply these increases. Elevated allocations are retained
+when returning to standard: lowering a populated database's memory cap requires
+a separate capacity review. A fresh stress deployment reapplies the budgets from
+the YAML profile selection; a later independent Helm apply may reset them.
+These ceilings require a suitably sized dedicated host and do not establish that
+the original Temporal timeout is fixed. The generator
+also sets `deploy-nico-core.values.nico-api.terminationGracePeriodSeconds: 30`
+instead of the chart's 240-second shutdown allowance. This bounds how long old
+API pods can retain gRPC clients while returning `ShuttingDown` rejections.
+It can interrupt in-flight calls during rollout and is only appropriate for
+this disposable-lab benchmark; standard and other workflow families keep their
+existing termination policy. NICo API
+admission remains enabled with 256 global and 128 per-client in-flight requests,
+1,024 global and 128 per-client queued requests, and a 5-second queue timeout.
+Pre-ingestion has a separate NICo scheduler: stress sets
+`firmware_global.concurrency_limit: 200` and `firmware_global.run_interval: 2s`
+(upstream defaults are 16 workers and 30 seconds). Machine-controller settings
+do not change this scheduler. Firmware update policy, reset behavior, and
+upload limits are preserved; unsupported simulator operations still return
+their actual errors. Ownership receipts restore previous admission and
+pre-ingestion settings when switching back to `standard`; unrelated
+service-specific limits are preserved.
+The generator sets the site-agent Helm value
+`envConfig.TEMPORAL_INVENTORY_SCHEDULE: '@every 30s'` (upstream: three minutes),
+reducing REST projection delay. This affects all inventory collections and
+increases publication load; replicas are unchanged. Apply it before a fresh
+deployment, since existing Temporal cron workflows can retain their old schedule.
+The stress generator sets one attempt (`max_retries: 1`) and a 1,200-second
+enrollment budget, shared with logical-resource/UI verification. Unlike the
+standard profile, stress does not extend that budget based on host count or
+restart it for the UI phase. Remote SSH operations may take time to unwind;
+operators enforcing a strict wall-clock cutoff must stop the benchmark runner.
+These are experimental ceilings, not a throughput guarantee. Monitor timeouts,
+CPU, database contention, and pod restarts; select `standard` to restore the
+original bounded profile.
+The profile is scoped to dataset mode, preserves replica counts and all
+verification gates, and does not alter StratumSIM binaries or VM workflows.
 Shared tenant, allocation, network, OS and SSH-key resources
 retain their dependency order. Projection checks require exact expected-machine,
 machine and site identities; only reads are retried. Independent instance POSTs
@@ -168,7 +273,7 @@ bounded two-minute timeout to tolerate bulk-write contention; the default
 single-host/VM client retains its 30-second timeout. Single-host creation and dry-run
 recording remain sequential. Progress logs include elapsed seconds; readiness
 logs summarize status counts while the report retains individual resource states.
-These changes do not remove serialized DHCP acquisition or NICo lifecycle waits,
+These changes do not remove native lease-import work or NICo lifecycle waits,
 and do not establish a five-minute end-to-end guarantee. No new services, replica
 changes, upstream source patches, or task configuration options are required.
 Association pagination validates `machineId`, including duplicate detection
@@ -207,7 +312,8 @@ deadline before the one-minute Forge/Scout operation deadline starts. Waiting
 for another host's DHCP exchange therefore does not consume the Scout RPC
 budget. The verified lease is passed into the existing NICo interface and PXE
 checks; the existing DHCP adapter is reused and no extra service or direct
-database write is added. DHCP progress and Scout sweeps log elapsed seconds.
+database write is added. DHCP progress separates acquisition (including SSH and
+pod execution), native import, and readback durations; Scout sweeps log elapsed seconds.
 A failed pass cancels pending work and joins workers before certificate cleanup;
 it does not automatically replay mutations. Dry runs remain sequential, and
 the standalone single-host path is unchanged. This reduces client-side polling
@@ -347,7 +453,7 @@ Matching both representations avoids the `SerialNumberMismatch` health alert
 that prevents allocations without changing the NICo database schema.
 
 The task re-establishes the private StratumSIM endpoint forward from the
-`deploy-stratum-sim` result before reading that identity. This makes a resumed
+`deploy-nico-stratum-sim` result before reading that identity. This makes a resumed
 workflow independent of process-local SSH tunnel state from the original run.
 REST and Keycloak forwards are created only for DANTE's controller-side API
 client. Site Explorer does not use them; it reaches
@@ -414,11 +520,12 @@ using the second reserved address in the dedicated host subnet as its relay.
 It narrows NICo's known four-byte PXE discovery-control value to the one-byte
 encoding required by native StratumSIM and adds the PXE vendor terminator.
 NICo still issues every lease; server identifiers, assigned addresses, and
-expiry evidence are preserved. Other DHCP clients and the NICo DHCP deployment
-are untouched. No simulator source patch, host firewall rule, or database write
-is involved.
+expiry evidence are preserved. The adapter does not alter other DHCP clients
+or the NICo DHCP deployment. The separate dataset stress profile can tune
+NICo's DHCP threading as described above. No simulator source patch, host
+firewall rule, or database write is involved.
 
-The task must run after `deploy-stratum-sim` and the NICo control plane.
+The task must run after `deploy-nico-stratum-sim` and the NICo control plane.
 The separate workflow contains no Machine-a-Tron tasks. It uses internal NICo and SSH
 clients, short-lived Vault-issued mTLS credentials, and emits no BMC password.
 Before enabling discovery it reconciles the three site-wide Vault credentials
@@ -483,6 +590,7 @@ not required by this mode.
 | `simulate_host_lifecycle` | boolean | `false` | No | Explicitly emulate the scout protocol for this StratumSIM host. |
 | `host_dhcp_relay_address` | string | `198.18.0.1` | No | First usable address of the dedicated host CIDR; never an admin/OOB gateway. |
 | `host_network_cidr` | string | `198.18.0.0/24` | No | Canonical non-overlapping IPv4 /20 through /28 for native host leases. Dataset mode expands an aligned base when needed. |
+| `dataset_performance_profile` | string | `standard` | No | Dataset-only `standard` or experimental `stress` concurrency profile. Stress requires an equipment dataset and a dedicated lab. |
 | `host_transit_cidr` | string | `169.254.254.252/30` | No | Link-local IPv4 /30 for the single simulator's secondary interface; globally scoped ranges are rejected. |
 | `source_path` | string | none | Yes* | Unified NICo checkout used to validate the deployed REST OpenAPI contract. May be supplied by the earlier `configure-nico` result. |
 | `site_name` | string | none | Yes | Exact NICo REST Site that owns the simulator Expected Machine. |
@@ -561,7 +669,7 @@ tasks:
 
 workflows:
   deploy-nico:
-    - deploy-stratum-sim
+    - deploy-nico-stratum-sim
     - deploy-nico-core
     - integrate-nico-stratum-sim
 ```

@@ -50,19 +50,33 @@ behavior rather than simulator policy.
 
 ## Compatibility and composition points
 
-Task names, YAML keys, report field names, HTTP routes and the workspace CLI are
-unchanged. Single-host mode remains the default; dataset mode remains opt-in.
+The NICo-specific lifecycle uses `deploy-nico-stratum-sim` and
+`destroy-nico-stratum-sim`; `integrate-nico-stratum-sim` is unchanged. Regenerate
+NICo workspaces before running this version. Older checkpoints that include the
+former deploy/destroy task names are not compatible with the renamed graph.
+Upstream equipment workflows retain `deploy-stratum-sim` and
+`destroy-stratum-sim`, including their configuration and result contracts.
+Single-host NICo mode remains the default; dataset mode remains opt-in.
 Go implementation imports move to `pkg/dsx/stratumsim`; old Go package symbols
 are not retained as reverse-dependent shims inside `nico`.
 
 Small wiring points deliberately remain in the host application:
 
+- The upstream equipment lifecycle tasks in `tasks/dsx/deploy_stratum_sim`
+  and `tasks/dsx/destroy_stratum_sim`, and
+  `scripts/prepare_rms_stratumsim/main.go`, use `NewEquipmentClient` and the
+  equipment API/types. This client preserves their independent RMS workflow.
 - Generated `core/tasks-registry.go` and `tasks/workflow.go` register the three
   tasks and their config/results. Regenerate them; do not maintain them manually.
-- `prepare_nico_lab_config/types` embeds the plugin's dependency-free config
-  type. The task calls `lab.Apply`; both flags disabled leaves the request unchanged.
-- `validate_nico` invokes the plugin's report, endpoint-recovery and lifecycle
-  scoping hooks. Without simulator results these hooks are no-ops.
+- `deploy_nico/stages/config/prepare_nico_lab_config/types` embeds the plugin's
+  dependency-free config type. The stage calls `lab.Apply`; both flags disabled
+  leaves the request unchanged.
+- `deploy_nico/stages/validate/validate_nico` invokes the plugin's report,
+  endpoint-recovery and lifecycle scoping hooks. Without simulator results
+  these hooks are no-ops.
+- `pkg/dsx/nico_factory` predates this integration and owns a separate,
+  simulator-aware managed-host factory; it is not part of the removable
+  plugin surface.
 - `tasks/types.go`, `core/lib.go` and `pkg/report_visualizer` carry/register the
   `stratumsim_proxy` setting. Simulator response policy lives in this package;
   shared routing and proxy transport remain in the Visualizer.
@@ -78,7 +92,8 @@ rejects direct dependencies from this plugin onto the VM lifecycle client.
 1. If deployed resources need removal, first run the appropriate ownership-aware
    teardown with explicit operator authorization. Removing source does not stop
    pods, remove networking, revoke credentials or delete NICo records.
-2. Remove the plugin client/task directories, its generator directory, its
+2. Remove the plugin client/task directories, the equipment lifecycle tasks and
+   RMS preparation script listed above, its generator directory, its
    workflow examples and its three task documentation pages. Remove the
    generator skill's StratumSIM reference/entry and plugin-specific configuration
    example test (`pkg/config/nico_stratumsim_examples_test.go`).
@@ -111,8 +126,45 @@ From `src/dante`:
 
 ```bash
 go test ./pkg/dsx/nico/... ./pkg/dsx/nico_lab/... ./pkg/dsx/nico_vm/... ./pkg/dsx/stratumsim/...
-go test ./tasks/dsx/stratumsim/... ./tasks/dsx/prepare_nico_lab_config/... ./tasks/dsx/validate_nico/... ./pkg/config ./pkg/report_visualizer
+go test ./tasks/dsx/stratumsim/... ./tasks/deploy_nico/stages/config/prepare_nico_lab_config/... ./tasks/deploy_nico/stages/validate/validate_nico/... ./pkg/config ./pkg/report_visualizer
 go test -race ./pkg/dsx/stratumsim/...
 ```
 
 These checks do not deploy to Spark or establish live NICo UI readiness.
+
+# StratumSIM lifecycle client
+
+This package owns one namespaced simulator Deployment, runtime and inventory
+ConfigMaps, and stable management Services. Tasks provide workflow inputs and
+SSH-backed `kube.Client` operations; Kubernetes reconciliation, ownership checks,
+dataset selection, and endpoint publication remain in Go.
+
+`NewEquipmentClient(kubernetes, httpClient, dryRun)` exposes `Deploy` and `Destroy`.
+Tests inject the small `Kubernetes` interface and simulator API adapter. Result
+DTOs live in dependency-free `types` so task configuration does not import
+execution/logging packages.
+
+Deployment selects a caller-provided versioned image and a local workspace
+dataset. The `api` package verifies the source, owns equipment API load/start
+operations, and returns observed listener ports. The lifecycle maps those ports
+to BMC and NVOS ClusterIP Services and verifies TCP reachability. No fixed device
+IP plan, shell/Python lifecycle, synthesized vendor, or enrollment is involved.
+
+Existing resources must have matching instance, dataset, and selection
+ownership metadata. Dataset/rack-selection replacement requires a different
+instance name or explicit cleanup. Repeat deployment preserves allocated
+Service IPs. Cleanup validates the complete scope before deleting any object
+and retains the namespace.
+
+The image must support the equipment API contract documented in the task docs;
+Capsule-only APIs are unsupported. Memory-mode state requires rerunning Deploy
+after pod replacement. Native profile compatibility, credentials, enrollment,
+and functional RMS/NICo acceptance remain separate concerns.
+
+See `docs/pages/docs/Tasks/deploy-stratum-sim.md` and
+`docs/pages/docs/Tasks/destroy-stratum-sim.md` for configuration and operational
+limits. Tests run with:
+
+```console
+go test ./pkg/dsx/stratumsim/...
+```

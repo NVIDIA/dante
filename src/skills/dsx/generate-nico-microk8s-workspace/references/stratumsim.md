@@ -88,6 +88,12 @@ inventory from generator tests or dry-run results.
 
 ## Workspace-local equipment datasets
 
+For a dedicated stress lab, `--stratumsim-dataset-performance-profile stress`
+sets the preparation task's matching profile and site-agent Helm resource values.
+Database budgets are applied only to the detached lab before deployment, avoiding
+resource-change restarts during integration. Integration still checks workload
+ownership and resource budgets. Standard and single-host generation are unchanged.
+
 Use `--stratumsim-dataset-file datasets/brickyard.yaml` with `--stratumsim-only`
 when the operator supplies an equipment YAML. The path must remain inside the
 workspace. The generator does not copy the source dataset. It generates a
@@ -116,7 +122,7 @@ These gates are scoped to the selected racks, not the entire loaded dataset.
 Do not describe a full dataset workflow as passing without live evidence for
 every selected device. Inventory linkage does not prove RMS, switch or shelf
 operational readiness. The adapter does not fabricate attestation or physical
-validation. `deploy-stratum-sim-only` still validates loading independently.
+validation. `deploy-nico-stratum-sim-only` still validates loading independently.
 
 Keep synthetic MACs/UUIDs and virtual BMC addresses labeled as modeled values;
 retain original source identities in the report. Keep switches and power

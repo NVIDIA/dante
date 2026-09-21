@@ -6,6 +6,8 @@ import gzip
 import json
 import os
 import socket
+import subprocess
+import sys
 import threading
 import http.client
 import tempfile
@@ -27,6 +29,45 @@ DEVICE = {"label": "tray-a", "role": "host", "redfish_port": 20000,
 
 
 class DatasetRouterTest(unittest.TestCase):
+    def test_sigterm_drains_an_inflight_mutation_and_exits(self):
+        script = '''
+import time
+import stratumsim_dataset_router as router
+class TLS:
+    def wrap_socket(self, request, server_side): return request
+class Reply(router.BaseHTTPRequestHandler):
+    def do_POST(self):
+        print("ACTIVE", flush=True)
+        time.sleep(0.3)
+        self.send_response(200)
+        self.send_header("Content-Length", "4")
+        self.end_headers()
+        self.wfile.write(b"done")
+    def log_message(self, *_): pass
+server = router.DatasetHTTPServer(("127.0.0.1", 0), Reply)
+server.tls_context = TLS()
+print(server.server_address[1], flush=True)
+router.serve_router(server)
+'''
+        process = subprocess.Popen([sys.executable, "-c", script],
+                                   cwd=os.path.dirname(router.__file__),
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        client = None
+        try:
+            port = int(process.stdout.readline())
+            client = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+            client.request("POST", "/redfish/v1/Systems/system/Actions/Reset")
+            self.assertEqual(process.stdout.readline().strip(), "ACTIVE")
+            process.terminate()
+            response = client.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.read(), b"done")
+            self.assertEqual(process.wait(timeout=3), 0)
+        finally:
+            if client: client.close()
+            if process.poll() is None: process.kill()
+            process.communicate(timeout=3)
+
     def test_slow_tls_client_does_not_block_accepting_another_client(self):
         entered, release = threading.Event(), threading.Event()
         class TLS:
@@ -200,6 +241,35 @@ class DatasetRouterTest(unittest.TestCase):
         handler.forward()
         handler.send_error.assert_called_once_with(404, "Unknown dataset BMC")
         connection.assert_not_called()
+
+    @patch.object(router, "load_routes", return_value={DEVICE["bmc_address"]: DEVICE})
+    @patch.object(router.http.client, "HTTPSConnection")
+    def test_read_connection_reuse_is_scoped_and_never_replays(self, connection, _):
+        handler = self.handler("/redfish/v1")
+        response = connection.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{}'
+        response.getheader.return_value = None
+        handler.forward()
+        handler.forward()
+        self.assertEqual(connection.call_count, 1)
+        self.assertEqual(connection.return_value.request.call_count, 2)
+        connection.return_value.close.assert_not_called()
+        handler.headers.replace_header("Authorization", "different-authorization")
+        handler.forward()
+        self.assertEqual(connection.call_count, 2)
+        self.assertEqual(connection.return_value.close.call_count, 1)
+        handler.command = "POST"
+        handler.forward()
+        self.assertEqual(connection.call_count, 3)
+        self.assertIsNone(handler._upstream)
+        handler.command = "GET"
+        connection.return_value.request.side_effect = OSError("closed connection")
+        before = connection.return_value.request.call_count
+        handler.forward()
+        self.assertEqual(connection.return_value.request.call_count, before + 1)
+        handler.send_error.assert_called_once_with(503, "Dataset routing or native Redfish unavailable")
+        self.assertIsNone(handler._upstream)
 
     @patch.object(router, "load_routes", return_value={DEVICE["bmc_address"]: DEVICE})
     @patch.object(router.http.client, "HTTPSConnection")

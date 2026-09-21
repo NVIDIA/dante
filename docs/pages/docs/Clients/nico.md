@@ -159,3 +159,6 @@ Set `global.exec_mode: dry-run`. Prerequisite, bootstrap, Helm, and Kubernetes o
   `deregister-nico-machines` stage blocks
 - [`populate-mock-aifactory-data`](../Tasks/populate-mock-aifactory-data.md)
 - [`destroy-mock-aifactory-data`](../Tasks/destroy-mock-aifactory-data.md)
+- [`deploy-nico-stratum-sim`](../Tasks/deploy-nico-stratum-sim.md)
+- [`destroy-nico-stratum-sim`](../Tasks/destroy-nico-stratum-sim.md)
+- [`integrate-nico-stratum-sim`](../Tasks/integrate-nico-stratum-sim.md)

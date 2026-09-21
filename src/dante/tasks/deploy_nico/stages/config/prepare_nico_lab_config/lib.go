@@ -54,7 +54,11 @@ func (t stage) run(prior *stages.Results) error {
 	if err := applyDPFArtifactDefaults(&request, t.conf.DPF, prior); err != nil {
 		return err
 	}
-	result, err := nico_lab.NewClient(sshClient).PrepareLabConfig(lab.Apply(request, t.conf.Config))
+	request, err = lab.Apply(request, t.conf.Config)
+	if err != nil {
+		return err
+	}
+	result, err := nico_lab.NewClient(sshClient).PrepareLabConfig(request)
 	if err != nil {
 		return err
 	}

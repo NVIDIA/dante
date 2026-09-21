@@ -45,14 +45,20 @@ func (t Task) Run(r tasks.WorkflowResults) (results tasks.WorkflowResults, err e
 		log.Notice(TaskName + " skipped")
 		return r, nil
 	}
-	if r.DeployStratumSim == nil || strings.TrimSpace(r.DeployStratumSim.PrivateEndpoint) == "" || (r.DeployStratumSim.Dataset == nil && strings.TrimSpace(r.DeployStratumSim.RedfishEndpoint) == "") {
-		return r, fmt.Errorf("%s requires deploy-stratum-sim with Redfish enabled earlier in the workflow", TaskName)
+	if r.DeployNicoStratumSim == nil || strings.TrimSpace(r.DeployNicoStratumSim.PrivateEndpoint) == "" || (r.DeployNicoStratumSim.Dataset == nil && strings.TrimSpace(r.DeployNicoStratumSim.RedfishEndpoint) == "") {
+		return r, fmt.Errorf("%s requires deploy-nico-stratum-sim with Redfish enabled earlier in the workflow", TaskName)
 	}
 	if net.ParseIP(strings.TrimSpace(t.conf.BMCIPAddress)) == nil {
 		return r, fmt.Errorf("%s bmc_ip_address must be an IP address", TaskName)
 	}
 	if t.conf.PollIntervalSeconds <= 0 || t.conf.DiscoveryTimeoutSeconds <= 0 {
 		return r, fmt.Errorf("%s polling and discovery timeouts must be positive", TaskName)
+	}
+	if _, err := stratumsim.WithDatasetPerformance(context.Background(), t.conf.DatasetPerformanceProfile); err != nil {
+		return r, err
+	}
+	if t.conf.DatasetPerformanceProfile == "stress" && r.DeployNicoStratumSim.Dataset == nil {
+		return r, fmt.Errorf("stress performance profile requires a StratumSIM dataset")
 	}
 	if t.conf.SimulateHostLifecycle != nil && *t.conf.SimulateHostLifecycle && net.ParseIP(t.conf.HostDHCPRelayAddress) == nil {
 		return r, fmt.Errorf("%s simulated host lifecycle requires host_dhcp_relay_address", TaskName)
@@ -83,22 +89,22 @@ func (t Task) Run(r tasks.WorkflowResults) (results tasks.WorkflowResults, err e
 			}
 		}
 	}()
-	localHost, localPort, err := stratumSIMEndpointHostPort(r.DeployStratumSim.PrivateEndpoint)
+	localHost, localPort, err := stratumSIMEndpointHostPort(r.DeployNicoStratumSim.PrivateEndpoint)
 	if err != nil {
 		return r, fmt.Errorf("parse StratumSIM private endpoint: %w", err)
 	}
-	_, servicePort, err := stratumSIMEndpointHostPort(r.DeployStratumSim.InClusterEndpoint)
+	_, servicePort, err := stratumSIMEndpointHostPort(r.DeployNicoStratumSim.InClusterEndpoint)
 	if err != nil {
 		return r, fmt.Errorf("parse StratumSIM in-cluster endpoint: %w", err)
 	}
-	remoteForwardPort := r.DeployStratumSim.RemoteForwardPort
+	remoteForwardPort := r.DeployNicoStratumSim.RemoteForwardPort
 	if remoteForwardPort == 0 {
 		// Checkpoints written before RemoteForwardPort was added used the same
 		// loopback port at both ends of the SSH tunnel.
 		remoteForwardPort = localPort
 	}
 	forwardRequest := stratumsim.StratumSIMEndpointForwardRequest{
-		Namespace: r.DeployStratumSim.Namespace, Service: r.DeployStratumSim.Service,
+		Namespace: r.DeployNicoStratumSim.Namespace, Service: r.DeployNicoStratumSim.Service,
 		LocalPort: remoteForwardPort, ServicePort: servicePort,
 	}
 	if err := stratumsim.StopRetainedStratumSIMTunnel(localHost, localPort); err != nil {
@@ -115,7 +121,7 @@ func (t Task) Run(r tasks.WorkflowResults) (results tasks.WorkflowResults, err e
 		_ = client.StopStratumSIMEndpointForward(forwardRequest)
 		return r, fmt.Errorf("start StratumSIM SSH forward: %w", err)
 	}
-	if err := client.CheckStratumSIMHealth(r.DeployStratumSim.PrivateEndpoint, 15*time.Second); err != nil {
+	if err := client.CheckStratumSIMHealth(r.DeployNicoStratumSim.PrivateEndpoint, 15*time.Second); err != nil {
 		if forward != nil {
 			_ = forward.Close()
 		}
@@ -127,13 +133,13 @@ func (t Task) Run(r tasks.WorkflowResults) (results tasks.WorkflowResults, err e
 		return r, err
 	}
 	retained = true
-	if r.DeployStratumSim.Dataset != nil {
+	if r.DeployNicoStratumSim.Dataset != nil {
 		return t.enrollDataset(r, client)
 	}
-	if err := client.EnsureStratumSIMRedfishProfile(r.DeployStratumSim.PrivateEndpoint, t.conf.StratumSIMSimulatorLabel, t.conf.StratumSIMRedfishPort); err != nil {
+	if err := client.EnsureStratumSIMRedfishProfile(r.DeployNicoStratumSim.PrivateEndpoint, t.conf.StratumSIMSimulatorLabel, t.conf.StratumSIMRedfishPort); err != nil {
 		return r, fmt.Errorf("restore empty StratumSIM profile after pod replacement: %w", err)
 	}
-	identity, err := stratumsim.NewClient("").ObserveStratumSIMNICoIdentity(r.DeployStratumSim.PrivateEndpoint, t.conf.StratumSIMSimulatorLabel, 15*time.Second)
+	identity, err := stratumsim.NewClient("").ObserveStratumSIMNICoIdentity(r.DeployNicoStratumSim.PrivateEndpoint, t.conf.StratumSIMSimulatorLabel, 15*time.Second)
 	if err != nil {
 		return r, fmt.Errorf("observe StratumSIM Redfish identity: %w", err)
 	}
@@ -228,14 +234,14 @@ func (t Task) Run(r tasks.WorkflowResults) (results tasks.WorkflowResults, err e
 	if t.conf.SimulateHostLifecycle != nil && *t.conf.SimulateHostLifecycle {
 		if err := client.PrepareStratumSIMNativeNetworking(ctx, certificate, stratumsim.StratumSIMNativeNetworkRequest{
 			SystemUUID: identity.SystemUUID,
-			Endpoint:   r.DeployStratumSim.PrivateEndpoint, Namespace: t.conf.StratumSIMNamespace, Service: t.conf.StratumSIMService,
+			Endpoint:   r.DeployNicoStratumSim.PrivateEndpoint, Namespace: t.conf.StratumSIMNamespace, Service: t.conf.StratumSIMService,
 			Label: t.conf.StratumSIMSimulatorLabel, CIDR: t.conf.HostNetworkCIDR, Gateway: t.conf.HostDHCPRelayAddress,
 			TransitCIDR: t.conf.HostTransitCIDR, BMCIPAddress: t.conf.BMCIPAddress, BMCMACAddress: identity.BMCMACAddress, RedfishPort: t.conf.StratumSIMRedfishPort,
 		}); err != nil {
 			return r, err
 		}
 	}
-	machineID, coreMachineID, exploredEndpointAddress, err := t.waitForCoreAndRESTMachine(ctx, session, client, certificate, site, expected, identity, r.DeployStratumSim.PrivateEndpoint)
+	machineID, coreMachineID, exploredEndpointAddress, err := t.waitForCoreAndRESTMachine(ctx, session, client, certificate, site, expected, identity, r.DeployNicoStratumSim.PrivateEndpoint)
 	if err != nil {
 		return r, err
 	}
@@ -253,7 +259,7 @@ func (t Task) Run(r tasks.WorkflowResults) (results tasks.WorkflowResults, err e
 		if err != nil {
 			return r, fmt.Errorf("populate complementary NICo UI data through REST: %w", err)
 		}
-		if err := t.waitForUIData(ctx, session, client, certificate, expected, identity, r.DeployStratumSim.PrivateEndpoint, uiData); err != nil {
+		if err := t.waitForUIData(ctx, session, client, certificate, expected, identity, r.DeployNicoStratumSim.PrivateEndpoint, uiData); err != nil {
 			return r, err
 		}
 	}
