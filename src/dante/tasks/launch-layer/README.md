@@ -76,13 +76,17 @@ station or a different repository). `enable-vmaas-dh-services` additionally
 follows the chart `deploy-launch-layer-dh` resolved in the same run, so it
 never downgrades a pinned release back to the default.
 
-Two images are pinned independently of the chart version because their
-v1.1.34 tags were incomplete pushes: `shard-allocation` (`v1.1.33`) and
-`shard-allocation-pool` (`v1.1.0-rc.1`), see the comments in
-`values/shard-allocation.yaml` and `values/shard-allocation-pool.yaml`.
-Re-check those pins, and the version-coupled values noted below
-(`cluster_node_profiles` shape, the `vm` node-pool key, the settings
-payload), when moving to another version.
+Every service image, including `shard-allocation` and
+`shard-allocation-pool`, takes its tag from the chart's AppVersion. From
+v1.1.34 those two run from separate images (`mono-shard-allocation` holds
+the allocator only; `mono-shard-allocation-pool` holds the node-pool
+service plus the `/app/migrate` tooling, so only the pool's migrate hook is
+enabled), see the comments in `values/shard-allocation.yaml` and
+`values/shard-allocation-pool.yaml`. Re-check that image layout, the
+version-coupled values noted below (`cluster_node_profiles` shape, the
+`vm` node-pool key, the settings payload) and image architectures when
+moving to another version: `mono-shard-allocation:v1.1.36` is published
+for amd64 only.
 
 ## Real infrastructure quirks found while building these tasks
 

@@ -6,56 +6,24 @@
 shardAllocation:
   enabled: true
   image:
+    # Chart-version image: the chart's AppVersion supplies the tag, so this
+    # service follows launch_layer_version like every other LaunchLayer
+    # service. From v1.1.34 the allocator ships alone in this image as
+    # /app/shard-allocation (the chart's default command); the node-pool
+    # binary and the migrate tooling live in mono-shard-allocation-pool
+    # (values/shard-allocation-pool.yaml). Earlier layouts (v1.1.0-rc.1
+    # through v1.1.33) bundled /app/allocator, /app/nodepool and
+    # /app/migrate in this one image, which is why older lab values pinned
+    # the tag and overrode the command.
     repository: fcypcg1knhby/vmaas-dev/mono-shard-allocation
-    # Our chart is pinned to v1.1.34 (the real v1.1.0-rc.1 chart isn't
-    # published to this NGC org), and that chart version's *default* image
-    # tag (v1.1.34) turned out to be a broken/incomplete push for this
-    # specific service -- confirmed via `docker export`, it's missing
-    # /app/migrate and /app/migrations entirely. v1.1.33 has them intact
-    # and is a real, published tag in this org (confirmed pullable via
-    # `docker manifest inspect` and a full `docker export`, which also
-    # confirmed /app/allocator and /app/nodepool are present) -- used here
-    # instead of a hand-built lab-patched image so this lab doesn't depend
-    # on an image that only ever existed on one prior build host.
-    tag: v1.1.33
-    # DROPPED (not deleted -- keep this for a future rebuild if MAT-driven
-    # allocation turns out to need it): an earlier lab-patched image
-    # (tag: v1.1.0-rc.1-lab-patched-v3, no longer published/pullable) added
-    # a config-driven relaxation to internal/allocator/storage.go's
-    # selectHostExclusiveNodes SQL query -- the `total_cpu_cores > 0 OR
-    # total_memory_gbytes > 0 OR total_gpus > 0` guard, meant to reject
-    # placeholder/empty nodes, was gated behind a new
-    # allocation.allow-zero-resource-nodes config option (default false,
-    # so real prod's own behavior is unchanged when unset) instead of
-    # being hardcoded away. This was a real, explicit direction at the
-    # time: Machine-A-Tron's simulated machines deliberately don't report
-    # hardware specs (confirmed live against inventory's own
-    # /v1/machines: cpu_cores/memory_gbytes/gpus all 0 for every real
-    # registered node in this lab's fleet), so that guard rejected every
-    # real node instead of just placeholders. v1.1.33 (used above) is the
-    # real, unmodified allocator -- it will reject those same zero-
-    # resource nodes again. If MAT-driven host allocation turns out to
-    # need this, rebuild by cross-compiling the patched `allocator` binary
-    # (GOOS=linux GOARCH=arm64, same ldflags as the real Dockerfile) and
-    # layering it onto this same v1.1.33 image (COPY allocator
-    # /app/allocator, nothing else changed -- same /app/migrate,
-    # /app/migrations, /app/nodepool as the real tag). /app/nodepool
-    # (shardAllocationPool) was UNCHANGED in that build, still the real
-    # binary -- the patch only touched the allocator's reservation query.
-  # v1.1.0-rc.1 also renamed the binary from /app/shard-allocation (what our
-  # chart's own bundled default -- helm show values dsx-ngc-ll/mono-launch-layer
-  # v1.1.34 -- still hardcodes, paired with the old naming) to /app/allocator.
-  # The current dsx monorepo chart source has already moved to this same
-  # command for shardAllocation (services/deploy/launch-layer/values.yaml),
-  # confirming this isn't a lab-only substitution, just us catching up to
-  # real prod's own already-renamed entrypoint for this tag.
-  container:
-    command: ["/app/allocator"]
-    args: ["--config", "/etc/config/config.yaml"]
-  # Real DH's own value, kept unmodified -- confirmed non-blocking (no
-  # eager dial) by adversarial review reading the real Go source for the
-  # vpc-prefixes/compute-provisioning HTTP clients below; same conclusion
-  # applies here (optional Secret, no items: key, mounts empty).
+  # Note kept for a possible future rebuild: a lab-patched allocator once
+  # relaxed internal/allocator/storage.go's selectHostExclusiveNodes guard
+  # (`total_cpu_cores > 0 OR total_memory_gbytes > 0 OR total_gpus > 0`)
+  # behind an allocation.allow-zero-resource-nodes option, because
+  # Machine-A-Tron's simulated machines report zero hardware specs. The
+  # stock allocator rejects such nodes. Rebuild by cross-compiling the
+  # patched binary (GOOS=linux GOARCH=arm64, the real Dockerfile's ldflags)
+  # onto this image if MAT-driven host allocation needs it.
   additionalVolumes:
     - name: tenant-kubeconfig
       secret:
@@ -340,7 +308,10 @@ shardAllocation:
       # non-empty-string-only check).
       server_url: http://compute-provisioning:8080
       baremetal-ssh-credentials-secret: compute-provisioning-ssh
-  # Real DH's own value -- now works as-is since the image.tag override
-  # above points at a build that actually ships /app/migrate.
+  # Chart default. The allocator image carries no /app/migrate, so the
+  # chart's pre-upgrade migrate hook runs from shardAllocationPool's image
+  # instead (its dbMigrate default is true) against the same
+  # ll_shard_allocation database. Enabling it here fails the release with
+  # a missing-binary hook Job.
   dbMigrate:
-    enabled: true
+    enabled: false
