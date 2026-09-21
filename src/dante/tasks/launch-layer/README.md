@@ -54,6 +54,36 @@ Out of scope for this port: scripts 24-26 and the hostinband/zero-DPU
 segment fix, which are tracked separately and are not required for
 `deploy-launch-layer` to succeed.
 
+## Choosing the LaunchLayer version
+
+Every release these tasks install (`csc` on the CSC tier, `inventory` on the
+DH tier, and the same DH release again when `enable-vmaas-dh-services` turns
+the VMaaS services on) comes from `dsx-ngc-ll/mono-launch-layer` at
+`launchlayer.DefaultVersion` (v1.1.34). Change it in one place:
+
+```yaml
+global:
+  defaults:
+    launch_layer_version: v1.1.35
+```
+
+`global.defaults` is inherited by every task config that has the key, so
+`deploy-launch-layer-csc`, `deploy-launch-layer-dh` and
+`enable-vmaas-dh-services` all move together. A task's own
+`launch_layer_version` overrides the default for that task, and an explicit
+`chart.ref` / `chart.version` overrides both (for a chart directory on the
+station or a different repository). `enable-vmaas-dh-services` additionally
+follows the chart `deploy-launch-layer-dh` resolved in the same run, so it
+never downgrades a pinned release back to the default.
+
+Two images are pinned independently of the chart version because their
+v1.1.34 tags were incomplete pushes: `shard-allocation` (`v1.1.33`) and
+`shard-allocation-pool` (`v1.1.0-rc.1`), see the comments in
+`values/shard-allocation.yaml` and `values/shard-allocation-pool.yaml`.
+Re-check those pins, and the version-coupled values noted below
+(`cluster_node_profiles` shape, the `vm` node-pool key, the settings
+payload), when moving to another version.
+
 ## Real infrastructure quirks found while building these tasks
 
 - **CNPG's managed-role reconciler doesn't watch `passwordSecret` for

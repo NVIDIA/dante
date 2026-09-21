@@ -6,6 +6,7 @@ package launchlayer
 import (
 	"fmt"
 	nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
+	"github.com/nvidia/dante/src/dante/pkg/log"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,33 @@ import (
 // pkg/dsx/eventbus's release struct/deployRelease -- duplicated rather
 // than shared because it's a small, self-contained ~60-line pattern and
 // the two packages have no other reason to depend on each other.
+// DefaultChartRef and DefaultVersion pin the LaunchLayer distribution every
+// release here installs. Both the CSC "csc" release and the DH "inventory"
+// release (plain and with the VMaaS services) come from the same chart at
+// the same version; a lab changes the version in one place with
+// global.defaults.launch_layer_version (inherited by deploy-launch-layer-csc,
+// deploy-launch-layer-dh and enable-vmaas-dh-services), or per task with
+// chart.version / chart.ref.
+const (
+	DefaultChartRef = "dsx-ngc-ll/mono-launch-layer"
+	DefaultVersion  = "v1.1.34"
+)
+
+// ChartSelection combines a task's launch_layer_version setting with its
+// explicit chart override: an explicit chart.ref or chart.version wins,
+// otherwise launch_layer_version selects the version of the default chart.
+func ChartSelection(launchLayerVersion string, override nico_types.HelmReleaseOverride) nico_types.HelmReleaseOverride {
+	if override.Ref == "" && override.Version == "" && strings.TrimSpace(launchLayerVersion) != "" {
+		override.Version = strings.TrimSpace(launchLayerVersion)
+	}
+	return override
+}
+
+// ResolveChart reports the chart reference and version a selection deploys.
+func ResolveChart(override nico_types.HelmReleaseOverride) (string, string) {
+	return override.Resolve(DefaultChartRef, DefaultVersion)
+}
+
 type release struct {
 	name      string
 	namespace string
@@ -104,7 +132,7 @@ func deployLaunchLayerDH(client nico.Client, extraValues []string, overrides ...
 	values = append(values, extraValues...)
 	if err := deployReleaseWithRetry(client, release{
 		name: "inventory", namespace: "launchlayer-dh",
-		chartRef: "dsx-ngc-ll/mono-launch-layer", version: "v1.1.34",
+		chartRef: DefaultChartRef, version: DefaultVersion,
 		override: selection,
 		values:   values,
 	}, 3, ApplyCNPGResources); err != nil {
@@ -137,7 +165,7 @@ func DeployLaunchLayerCSC(client nico.Client, keycloakSecretsDir, ngcLaunchlayer
 	}
 	return deployReleaseWithRetry(client, release{
 		name: "csc", namespace: "launchlayer-csc",
-		chartRef: "dsx-ngc-ll/mono-launch-layer", version: "v1.1.34",
+		chartRef: DefaultChartRef, version: DefaultVersion,
 		override: selection,
 		values: []string{
 			launchLayerDisableAllValues,
@@ -194,6 +222,7 @@ func deployReleaseWithRetry(client nico.Client, r release, attempts int, preflig
 func deployRelease(client nico.Client, r release) error {
 	const timeoutSeconds = 300
 	r.chartRef, r.version = r.override.Resolve(r.chartRef, r.version)
+	log.Notice("launch-layer release", "release", r.name, "namespace", r.namespace, "chart", r.chartRef, "version", r.version)
 	env := map[string]string{}
 	var script strings.Builder
 

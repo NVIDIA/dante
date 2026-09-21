@@ -49,9 +49,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	if err := launchlayer.DeployLaunchLayerCSC(client, keycloakSecretsDir, t.conf.NGCLaunchlayerAPIKey, t.conf.Chart); err != nil {
+	selection := launchlayer.ChartSelection(t.conf.LaunchLayerVersion, t.conf.Chart)
+	if err := launchlayer.DeployLaunchLayerCSC(client, keycloakSecretsDir, t.conf.NGCLaunchlayerAPIKey, selection); err != nil {
 		return r, err
 	}
-	r.DeployLaunchLayerCsc = &types.Result{Done: true}
+	chartRef, version := launchlayer.ResolveChart(selection)
+	r.DeployLaunchLayerCsc = &types.Result{Done: true, ChartRef: chartRef, Version: version}
 	return r, nil
 }
