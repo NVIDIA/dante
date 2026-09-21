@@ -487,7 +487,7 @@ var (
 		"deploy-vmaas-jump-server": deploy_vmaas_jump_server.InitTask,
 		// deprovision_vmaas_tenant_workers.InitTask located at tasks/vmaas/deprovision_vmaas_tenant_workers/lib.go:25:1,
 		"deprovision-vmaas-tenant-workers": deprovision_vmaas_tenant_workers.InitTask,
-		// enable_vmaas_dh_services.InitTask located at tasks/vmaas/enable_vmaas_dh_services/lib.go:25:1,
+		// enable_vmaas_dh_services.InitTask located at tasks/vmaas/enable_vmaas_dh_services/lib.go:26:1,
 		"enable-vmaas-dh-services": enable_vmaas_dh_services.InitTask,
 		// install_vmaas_host_qemu.InitTask located at tasks/vmaas/install_vmaas_host_qemu/lib.go:25:1,
 		"install-vmaas-host-qemu": install_vmaas_host_qemu.InitTask,
