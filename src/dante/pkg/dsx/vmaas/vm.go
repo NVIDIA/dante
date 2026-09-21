@@ -376,9 +376,21 @@ print(json.dumps({"vpc_name": sys.argv[1], "vpc_type": "VIRTUALIZED", "descripti
   echo "VIRTUALIZED VPC $vpc_id READY with tenant namespace $vpc_id: $(tk get clusteruserdefinednetworks -o name 2>/dev/null | grep -F "$vpc_id" | head -1)"
   key_path="${DANTE_SSH_PUBLIC_KEY:-${HOME}/.dante/vmaas/tenant-worker-ssh.pub}"
   [ -f "$key_path" ] || { echo "PRECONDITION FAILED: SSH public key $key_path not found (provision-vmaas-tenant-worker generates it)" >&2; exit 1; }
-  avail="$(microk8s kubectl -n cnpg-shared exec dsx-shared-pg-cluster-1 -c postgres -- psql -U postgres -d ll_shard_allocation -Atc "select count(*) from nodes where compute_pool='vm' and state='healthy' and missing_since is null" 2>/dev/null || echo 0)"
-  [ "${avail:-0}" -ge 1 ] || { echo "PRECONDITION FAILED: the allocator has no healthy VM-pool node (tenant workers must be kubevirt.io/schedulable)" >&2; exit 1; }
-  echo "allocator has ${avail} healthy VM-pool node(s)"
+  # shard-allocation lists VM candidates live on every hold: tenant Nodes
+  # with the nodeType label that are Ready, not cordoned, carry no NoExecute
+  # taint and are labelled kubevirt.io/schedulable=true. Apply the same rule.
+  live="$(tk get nodes -l nodeType=gpu -o json 2>/dev/null | python3 -c '
+import json, sys
+nodes = json.load(sys.stdin)["items"]
+ok = [n["metadata"]["name"] for n in nodes
+      if n["metadata"]["labels"].get("kubevirt.io/schedulable") == "true"
+      and not n["spec"].get("unschedulable")
+      and not any(t.get("effect") == "NoExecute" for t in n["spec"].get("taints") or [])
+      and any(c["type"] == "Ready" and c["status"] == "True" for c in n["status"].get("conditions") or [])]
+print(len(ok), " ".join(ok))' 2>/dev/null || echo 0)"
+  avail="${live%% *}"
+  [ "${avail:-0}" -ge 1 ] || { echo "PRECONDITION FAILED: no tenant gpu node is a live VM candidate (Ready, uncordoned, kubevirt.io/schedulable=true)" >&2; exit 1; }
+  echo "live VM candidates: ${avail} gpu node(s) (${live#* })"
   body="$(python3 -c '
 import json, sys
 req = {"instance_type": sys.argv[1], "num_instances": 1, "vpc_id": sys.argv[2],

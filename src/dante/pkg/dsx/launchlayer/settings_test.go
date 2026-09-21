@@ -49,7 +49,7 @@ func chainLine(t *testing.T, profile map[string]any) string {
 // with "No suitable disk found", but honors an explicit image_disk=. That
 // device knowledge belongs in a lab derivative, never in the production-
 // shaped nke-qcow profile, and spark-arm (the lab instance type) must use the
-// derivative in both allocators.
+// derivative in the allocator.
 func TestNKEQcowDanteProfileIsTheLabDerivative(t *testing.T) {
 	profiles := settingsBootstrapProfiles(t)
 	base, ok := profiles["nke-qcow:2026.06.10"]
@@ -68,7 +68,7 @@ func TestNKEQcowDanteProfileIsTheLabDerivative(t *testing.T) {
 	danteTemplate, _ := dante["ipxe_script_template"].(string)
 	assert.Equal(t, strings.Replace(danteTemplate, " image_disk=/dev/vda", "", 1), baseTemplate)
 
-	for name, values := range map[string]string{"shard-allocation.yaml": shardAllocationValues, "shard-allocation-pool.yaml": shardAllocationPoolValues} {
+	for name, values := range map[string]string{"shard-allocation.yaml": shardAllocationValues} {
 		index := strings.Index(values, "spark-arm:")
 		assert.Assert(t, index >= 0, name)
 		block := values[index:]
@@ -82,7 +82,7 @@ func TestNKEQcowDanteProfileIsTheLabDerivative(t *testing.T) {
 // The v1.1.34 services read cluster_node_profiles (settings-types
 // ClusterNodeProfile); the v1.0.x join_cluster_settings block is dead. The
 // baremetal-node instance type must point at a profile that exists, in
-// both allocators, and the profile must not use the GPU-gated shape.
+// the allocator, and the profile must not use the GPU-gated shape.
 func TestClusterNodeProfileWiring(t *testing.T) {
 	patch, err := SettingsPatchPayload()
 	assert.NilError(t, err)
@@ -106,7 +106,7 @@ func TestClusterNodeProfileWiring(t *testing.T) {
 	labels, _ := profile["node_labels"].(map[string]any)
 	assert.Assert(t, labels["nodeType"] != "gpu", "nodeType=gpu turns on the GPU ready gates")
 
-	for name, values := range map[string]string{"shard-allocation.yaml": shardAllocationValues, "shard-allocation-pool.yaml": shardAllocationPoolValues} {
+	for name, values := range map[string]string{"shard-allocation.yaml": shardAllocationValues} {
 		index := strings.Index(values, "spark-arm-node:")
 		assert.Assert(t, index >= 0, name)
 		block := values[index:]
@@ -128,7 +128,7 @@ func TestClusterNodeProfileWiring(t *testing.T) {
 	vmProfiles, _ := payload["vm_profiles"].(map[string]any)
 	_, ok = vmProfiles["lab-vm:1.0.0"]
 	assert.Assert(t, ok, "lab-vm:1.0.0 VM profile missing")
-	for name, values := range map[string]string{"shard-allocation.yaml": shardAllocationValues, "shard-allocation-pool.yaml": shardAllocationPoolValues} {
+	for name, values := range map[string]string{"shard-allocation.yaml": shardAllocationValues} {
 		assert.Assert(t, strings.Contains(values, "cluster-node-profile: nke-gpu-worker:1.0.0"), name)
 		assert.Assert(t, strings.Contains(values, "vm-profile: lab-vm:1.0.0"), name)
 		assert.Assert(t, strings.Contains(values, "kubeconfig-path: /opt/launchlayer/admin.conf"), name)

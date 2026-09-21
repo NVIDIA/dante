@@ -23,9 +23,6 @@ var baremetalInstanceControllerValues string
 //go:embed assets/values/shard-allocation.yaml
 var shardAllocationValues string
 
-//go:embed assets/values/shard-allocation-pool.yaml
-var shardAllocationPoolValues string
-
 //go:embed assets/values/compute-provisioning.yaml
 var computeProvisioningValues string
 

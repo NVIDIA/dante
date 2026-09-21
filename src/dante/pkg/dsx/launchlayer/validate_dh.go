@@ -12,7 +12,7 @@ import (
 // ValidateLaunchLayerDH runs the full post-deploy check suite for the
 // launchlayer-dh "inventory" release (pod readiness, Vault Agent secret
 // rendering, and startup/functional log markers for each of inventory,
-// baremetal-instance-controller, shard-allocation, shard-allocation-pool,
+// baremetal-instance-controller, shard-allocation,
 // compute-provisioning, vpc-shard, plus the shared CNPG cluster's health
 // and a real psql round trip). Returns a real error -- not just a logged
 // warning -- if any check fails. Ported from dsx-exchange's
@@ -99,27 +99,14 @@ check "config-secrets.yaml present in the running pod" bash -c "
   POD=\$($KC -n launchlayer-dh get pods -l app.kubernetes.io/name=shard-allocation -o jsonpath='{.items[0].metadata.name}')
   $KC -n launchlayer-dh exec \$POD -c vault-agent -- test -f /vault/secrets/config-secrets.yaml
 "
-check "schema_migrations at version 4, not dirty" bash -c "
+check "schema_migrations at version 5, not dirty" bash -c "
   PASS=\$($KC -n launchlayer-dh get secret shard-allocation-db-credentials -o jsonpath='{.data.password}' | base64 -d)
   $KC -n launchlayer-dh run psql-migrate-validate --rm -i --restart=Never --image=postgres:16-alpine --env=\"PGPASSWORD=\$PASS\" --command -- \
-    psql -h dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local -U ll_shard_allocation -d ll_shard_allocation -tAc 'SELECT version, dirty FROM schema_migrations' | grep -q '^4|f\$'
+    psql -h dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local -U ll_shard_allocation -d ll_shard_allocation -tAc 'SELECT version, dirty FROM schema_migrations' | grep -q '^5|f\$'
 "
 check "allocator runtime started logged, no crash" bash -c "
   POD=\$($KC -n launchlayer-dh get pods -l app.kubernetes.io/name=shard-allocation -o jsonpath='{.items[0].metadata.name}')
   $KC -n launchlayer-dh logs \$POD -c shard-allocation --tail=200 | grep -q 'allocator runtime started'
-"
-
-echo "== shardAllocationPool =="
-check "launchlayer-dh: shard-allocation-pool pod Ready" bash -c "
-  [ -z \"\$($KC -n launchlayer-dh get pods -l app.kubernetes.io/name=shard-allocation-pool --no-headers | awk '{print \$2}' | grep -v -E '^([0-9]+)/\1\$')\" ]
-"
-check "config-secrets.yaml present in the running pod" bash -c "
-  POD=\$($KC -n launchlayer-dh get pods -l app.kubernetes.io/name=shard-allocation-pool -o jsonpath='{.items[0].metadata.name}')
-  $KC -n launchlayer-dh exec \$POD -c vault-agent -- test -f /vault/secrets/config-secrets.yaml
-"
-check "nodepool source synced logged, no crash" bash -c "
-  POD=\$($KC -n launchlayer-dh get pods -l app.kubernetes.io/name=shard-allocation-pool -o jsonpath='{.items[0].metadata.name}')
-  $KC -n launchlayer-dh logs \$POD -c shard-allocation-pool --tail=200 | grep -q 'nodepool source synced'
 "
 
 echo "== computeProvisioning =="

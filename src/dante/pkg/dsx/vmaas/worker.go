@@ -281,14 +281,18 @@ print(json.dumps({"vpc_name": sys.argv[1], "vpc_type": "BARE_METAL", "descriptio
 
   # shard-allocation rejects a request outright when no host is free at that
   # moment ("reject capacity", request FAILED within seconds, seen live) --
-  # it does not queue. A host released by a delete is back in the allocator
-  # only after NICo's cleanup and rediscovery, so wait for a free one first.
+  # it does not queue. It lists bare-metal candidates live from inventory on
+  # every hold (status Ready is placeable; InUse only with a permanent
+  # reservation; anything else is unschedulable). A host released by a
+  # delete is Ready again only after NICo's cleanup and rediscovery, so wait
+  # for one first.
+  inventory_api="http://$(microk8s kubectl -n "${DANTE_DH_NAMESPACE}" get svc inventory -o jsonpath='{.spec.clusterIP}'):8080"
   deadline=$(( $(date +%s) + DANTE_TIMEOUT_MINUTES * 60 ))
   while :; do
-    avail="$(microk8s kubectl -n cnpg-shared exec dsx-shared-pg-cluster-1 -c postgres -- psql -U postgres -d ll_shard_allocation -Atc "select count(*) from nodes where compute_pool='baremetal' and state='healthy' and reserved_cpu_cores=0 and missing_since is null" 2>/dev/null || echo 0)"
-    [ "${avail:-0}" -ge 1 ] && { echo "allocator has ${avail} free bare-metal host(s)"; break; }
-    if [ "$(date +%s)" -ge "$deadline" ]; then echo "PRECONDITION FAILED: no free bare-metal host in the allocator after ${DANTE_TIMEOUT_MINUTES} minutes" >&2; exit 1; fi
-    echo "$(date -u +%H:%M:%S) no free bare-metal host in the allocator yet (released hosts come back after NICo rediscovery); waiting"
+    avail="$(curl -s -m 20 "$inventory_api/v1/machines?format=ndjson" | python3 -c 'import json, sys; print(sum(1 for l in sys.stdin if l.strip() and json.loads(l).get("status") == "Ready"))' 2>/dev/null || echo 0)"
+    [ "${avail:-0}" -ge 1 ] && { echo "inventory has ${avail} Ready bare-metal host(s) for the allocator"; break; }
+    if [ "$(date +%s)" -ge "$deadline" ]; then echo "PRECONDITION FAILED: no Ready bare-metal host in inventory after ${DANTE_TIMEOUT_MINUTES} minutes" >&2; exit 1; fi
+    echo "$(date -u +%H:%M:%S) no Ready bare-metal host in inventory yet (released hosts come back after NICo rediscovery); waiting"
     sleep 60
   done
 

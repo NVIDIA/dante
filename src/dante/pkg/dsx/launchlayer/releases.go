@@ -28,7 +28,7 @@ import (
 // chart.version / chart.ref.
 const (
 	DefaultChartRef = "dsx-ngc-ll/mono-launch-layer"
-	DefaultVersion  = "v1.1.34"
+	DefaultVersion  = "v1.1.0-rc.9"
 )
 
 // ChartSelection combines a task's launch_layer_version setting with its
@@ -84,10 +84,12 @@ func DeployCNPGSharedCluster(client nico.Client) error {
 // release with the full, final layered values stack in one shot (rather
 // than replaying dsx-exchange's original incremental step-by-step
 // history, which this port has no reason to repeat): inventory,
-// baremetal-instance-controller, shard-allocation, shard-allocation-pool,
-// compute-provisioning, vpc-shard, all layered onto
-// launch-layer-disable-all as the base. Release name is deliberately kept
-// as "inventory" even though it now covers six services -- renaming would
+// baremetal-instance-controller, shard-allocation, compute-provisioning,
+// vpc-shard, all layered onto launch-layer-disable-all as the base
+// (shard-allocation-pool is retired from v1.1.0-rc.8: shard-allocation
+// places from live inventory and Kubernetes state and owns the database
+// migrations). Release name is deliberately kept
+// as "inventory" even though it now covers five services -- renaming would
 // change app.kubernetes.io/instance, which feeds each Deployment's
 // immutable spec.selector, and break on the next apply. Requires
 // DeployCNPGSharedCluster and the vault-secrets-operator release (already
@@ -126,7 +128,6 @@ func deployLaunchLayerDH(client nico.Client, extraValues []string, overrides ...
 		inventoryValues,
 		baremetalInstanceControllerValues,
 		shardAllocationValues,
-		shardAllocationPoolValues,
 		computeProvisioningValues,
 		vpcShardValues,
 	}

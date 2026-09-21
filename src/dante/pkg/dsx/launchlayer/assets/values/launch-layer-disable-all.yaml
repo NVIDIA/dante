@@ -27,8 +27,6 @@ sgShard:
   enabled: false
 shardAllocation:
   enabled: false
-shardAllocationPool:
-  enabled: false
 tenantMgmt:
   enabled: false
 virtualInstanceController:

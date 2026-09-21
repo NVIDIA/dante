@@ -104,8 +104,11 @@ if [ -z "$ids" ] && [ -z "$terminating" ]; then
   remove_ghost_nodes
   exit 0
 fi
+# shard-allocation places bare-metal from inventory's live machine list on
+# every hold; a machine is placeable again once NICo reports it Ready.
+inventory_api="http://$(microk8s kubectl -n "${DANTE_DH_NAMESPACE}" get svc inventory -o jsonpath='{.spec.clusterIP}'):8080"
 available_hosts() {
-  microk8s kubectl -n cnpg-shared exec dsx-shared-pg-cluster-1 -c postgres -- psql -U postgres -d ll_shard_allocation -Atc "select count(*) from nodes where compute_pool='baremetal' and state='healthy' and reserved_cpu_cores=0 and missing_since is null" 2>/dev/null || echo 0
+  curl -s -m 20 "$inventory_api/v1/machines?format=ndjson" | python3 -c 'import json, sys; print(sum(1 for l in sys.stdin if l.strip() and json.loads(l).get("status") == "Ready"))' 2>/dev/null || echo 0
 }
 avail_before="$(available_hosts)"
 if [ -n "$ids" ]; then
@@ -141,11 +144,9 @@ while :; do
   sleep 30
 done
 echo "instances terminated, BareMetalInstances and tenant Nodes gone; waiting for the hosts to be available again"
-# The allocator's nodes table (shard-allocation-pool) flips the host back to
-# available once NICo finished its discovery cycle on it.
-# A released host is a healthy baremetal-pool node with nothing reserved on
-# it (the table has no in-use flag; reservations show as reserved_*). The
-# released hosts must come back on top of whatever was free before.
+# Inventory reports the host Ready again once NICo finished its discovery
+# cycle on it, and that is what the allocator reads. The released hosts must
+# come back on top of whatever was Ready before.
 want=$(( ${avail_before:-0} + $(printf '%s\n' $ids | grep -c .) ))
 while :; do
   avail="$(available_hosts)"
