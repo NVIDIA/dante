@@ -13,9 +13,11 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
+
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/validate/validate_nico/types"
+	"github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/validation"
 )
 
 type apiProbeClient interface {
@@ -32,9 +34,10 @@ type lifecycleEndpointForwarder interface {
 }
 
 type lifecycleLocalEndpoint struct {
-	name string
-	host string
-	port int
+	name       string
+	host       string
+	port       int
+	remotePort int
 }
 
 func (t stage) ensureLifecycleEndpointForwards(sshClient dante_ssh.Client, client lifecycleEndpointForwarder) (func(), error) {
@@ -64,7 +67,7 @@ func (t stage) ensureLifecycleEndpointForwards(sshClient dante_ssh.Client, clien
 	for _, endpoint := range missing {
 		forward, err := dante_ssh.StartLocalForward(sshClient, dante_ssh.LocalForwardRequest{
 			LocalHost: endpoint.host, LocalPort: endpoint.port,
-			RemoteHost: "127.0.0.1", RemotePort: endpoint.port,
+			RemoteHost: "127.0.0.1", RemotePort: endpoint.remotePort,
 		})
 		if err != nil {
 			cleanup()
@@ -75,20 +78,31 @@ func (t stage) ensureLifecycleEndpointForwards(sshClient dante_ssh.Client, clien
 	return cleanup, nil
 }
 
+// Standalone validation also serves the enabled UI after task completion.
+// Non-UI callers retain the original temporary-forward cleanup behavior.
+func (t stage) retainUIEndpointForwards(cleanup, closeSSH func()) bool {
+	v := t.workflowConf.Global.Visualizer
+	if v.Enabled == nil || !*v.Enabled || v.NICoUI.Enabled == nil || !*v.NICoUI.Enabled {
+		return false
+	}
+	nico.RetainEndpointTunnelCleanup("nico-validation-ui", func() { cleanup(); closeSSH() })
+	return true
+}
+
 func (t stage) lifecycleEndpointForwardPlan() (nico.RESTEndpointForwardRequest, []lifecycleLocalEndpoint) {
 	restProxy := report_visualizer.NormalizeNICoRESTProxyConfig(t.workflowConf.Global.Visualizer.NICoRESTProxy)
 	temporalProxy := report_visualizer.NormalizeTemporalProxyConfig(t.workflowConf.Global.Visualizer.TemporalProxy)
 	keycloakProxy := report_visualizer.NormalizeKeycloakProxyConfig(t.workflowConf.Global.Visualizer.KeycloakProxy)
 	endpoints := make([]lifecycleLocalEndpoint, 0, 2)
 	if strings.TrimSpace(t.conf.APIBaseURL) == "" {
-		endpoints = append(endpoints, lifecycleLocalEndpoint{name: "NICo REST", host: restProxy.LocalHost, port: restProxy.LocalPort})
+		endpoints = append(endpoints, lifecycleLocalEndpoint{name: "NICo REST", host: restProxy.LocalHost, port: restProxy.LocalPort, remotePort: restProxy.RemotePort})
 	}
 	if strings.TrimSpace(t.conf.APITokenURL) == "" {
-		endpoints = append(endpoints, lifecycleLocalEndpoint{name: "NICo Keycloak", host: keycloakProxy.LocalHost, port: keycloakProxy.LocalPort})
+		endpoints = append(endpoints, lifecycleLocalEndpoint{name: "NICo Keycloak", host: keycloakProxy.LocalHost, port: keycloakProxy.LocalPort, remotePort: keycloakProxy.RemotePort})
 	}
 	return nico.RESTEndpointForwardRequest{
-		RESTPort: restProxy.LocalPort, TemporalPort: temporalProxy.LocalPort,
-		KeycloakPort: keycloakProxy.LocalPort, KeycloakEnabled: true,
+		RESTPort: restProxy.RemotePort, TemporalPort: temporalProxy.RemotePort,
+		KeycloakPort: keycloakProxy.RemotePort, KeycloakEnabled: true,
 	}, endpoints
 }
 
@@ -157,6 +171,7 @@ func (t stage) runLifecycle(prior *stages.Results, loader openAPIContractLoader)
 		taskResult.Lifecycle = taskLifecycleResult(result)
 		return err
 	}
+	request = validation.ScopeLifecycleRequest(request, prior.Workflow)
 	taskResult.APIURL = request.BaseURL
 	contract, err := t.loadOpenAPIContract(prior, loader)
 	if err != nil {

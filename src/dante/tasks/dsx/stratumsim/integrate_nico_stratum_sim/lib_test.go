@@ -12,7 +12,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/tasks"
-	deploy_types "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_stratum_sim/types"
+	deploy_types "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim/types"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/integrate_nico_stratum_sim/types"
 	"gotest.tools/v3/assert"
 )
@@ -57,12 +57,12 @@ func TestStratumSIMReadinessDeadlineIdentifiesPhase(t *testing.T) {
 
 func TestIntegrationRequiresRedfishDeploymentResult(t *testing.T) {
 	_, err := (Task{}).Run(tasks.WorkflowResults{})
-	assert.ErrorContains(t, err, "requires deploy-stratum-sim with Redfish enabled")
+	assert.ErrorContains(t, err, "requires deploy-nico-stratum-sim with Redfish enabled")
 }
 
 func TestIntegrationRejectsInvalidStaticBMCAddressBeforeConnecting(t *testing.T) {
 	task := Task{conf: types.Config{BMCIPAddress: "not-an-ip"}}
-	_, err := task.Run(tasks.WorkflowResults{DeployStratumSim: &deploy_types.Result{
+	_, err := task.Run(tasks.WorkflowResults{DeployNicoStratumSim: &deploy_types.Result{
 		PrivateEndpoint: "http://127.0.0.1:18089", RedfishEndpoint: "https://stratumsim:10000",
 	}})
 	assert.ErrorContains(t, err, "bmc_ip_address must be an IP address")
@@ -74,7 +74,7 @@ func TestIntegrationRejectsFactoryPasswordAsSiteRoot(t *testing.T) {
 		SiteRootPassword: "same-password", PollIntervalSeconds: 5,
 		DiscoveryTimeoutSeconds: 60, StratumSIMRedfishPort: 10000,
 	}}
-	_, err := task.Run(tasks.WorkflowResults{DeployStratumSim: &deploy_types.Result{
+	_, err := task.Run(tasks.WorkflowResults{DeployNicoStratumSim: &deploy_types.Result{
 		PrivateEndpoint: "http://127.0.0.1:18089", RedfishEndpoint: "https://stratumsim:10000",
 	}})
 	assert.ErrorContains(t, err, "site_root_password must differ")

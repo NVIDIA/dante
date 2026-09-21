@@ -24,7 +24,9 @@ import (
 // EnsureStratumSIMDatasetHostLeases amortizes remote process and inventory
 // reads over bounded batches. Only actual ACKs are imported, never guessed IPs.
 func (c Client) EnsureStratumSIMDatasetHostLeases(ctx context.Context, requests []StratumSIMHostRequest) (map[string]StratumSIMNativeLease, error) {
-	return c.ensureStratumSIMDatasetHostLeases(ctx, requests, c.acquireStratumSIMDatasetLeaseBatch)
+	return c.ensureStratumSIMDatasetHostLeases(ctx, requests, func(batch []StratumSIMHostRequest) ([]map[string]any, error) {
+		return c.acquireStratumSIMDatasetLeaseBatch(batch, datasetWorkers(ctx, 1, 16))
+	})
 }
 
 func (c Client) ensureStratumSIMDatasetHostLeases(ctx context.Context, requests []StratumSIMHostRequest, acquire func([]StratumSIMHostRequest) ([]map[string]any, error)) (map[string]StratumSIMNativeLease, error) {
@@ -75,10 +77,12 @@ func (c Client) ensureStratumSIMDatasetHostLeases(ctx context.Context, requests 
 			return nil, err
 		}
 		batch := pending[start:min(start+stratumSIMDatasetReadBatch, len(pending))]
+		batchStarted := time.Now()
 		leases, err := acquire(batch)
 		if err != nil {
 			return nil, err
 		}
+		acquiredAt := time.Now()
 		var imported struct {
 			Imported int `json:"imported"`
 			Rejected int `json:"rejected"`
@@ -89,6 +93,7 @@ func (c Client) ensureStratumSIMDatasetHostLeases(ctx context.Context, requests 
 		if imported.Imported != len(batch) || imported.Rejected != 0 {
 			return nil, fmt.Errorf("native simulator rejected exact NICo DHCP lease batch")
 		}
+		importedAt := time.Now()
 		// Read once per batch, not once per host, and verify every imported lease.
 		all, err = read()
 		if err != nil {
@@ -108,7 +113,7 @@ func (c Client) ensureStratumSIMDatasetHostLeases(ctx context.Context, requests 
 			}
 			result[req.ExpectedMachineID] = lease
 		}
-		log.Notice("Dataset DHCP batch progress", "prepared_hosts", len(result), "selected_hosts", len(requests), "elapsed_seconds", time.Since(started).Seconds())
+		log.Notice("Dataset DHCP batch progress", "prepared_hosts", len(result), "selected_hosts", len(requests), "elapsed_seconds", time.Since(started).Seconds(), "acquire_seconds", acquiredAt.Sub(batchStarted).Seconds(), "import_seconds", importedAt.Sub(acquiredAt).Seconds(), "readback_seconds", time.Since(importedAt).Seconds())
 	}
 	return result, nil
 }
@@ -172,13 +177,13 @@ func matchStratumSIMDatasetLease(all map[string]StratumSIMNativeLease, req Strat
 	return lease, true, nil
 }
 
-func (c Client) acquireStratumSIMDatasetLeaseBatch(batch []StratumSIMHostRequest) ([]map[string]any, error) {
+func (c Client) acquireStratumSIMDatasetLeaseBatch(batch []StratumSIMHostRequest, workers int) ([]map[string]any, error) {
 	first := batch[0]
 	hosts := make([]map[string]string, len(batch))
 	for i, req := range batch {
 		hosts[i] = map[string]string{"mac": req.Identity.HostMACAddress, "uuid": req.Identity.SystemUUID}
 	}
-	config, _ := json.Marshal(map[string]any{"namespace": first.DatasetNamespace, "sha256": first.DatasetSHA256, "cidr": first.HostNetworkCIDR, "hosts": hosts})
+	config, _ := json.Marshal(map[string]any{"namespace": first.DatasetNamespace, "sha256": first.DatasetSHA256, "cidr": first.HostNetworkCIDR, "hosts": hosts, "workers": workers})
 	started := time.Now()
 	output, err := c.RemoteScriptCapture(c.WithRemoteKubeconfig("python3 -c "+nico.ShellQuote(stratumSIMDatasetDHCPBatchWrapper)+" "+nico.ShellQuote(string(config))+" "+nico.ShellQuote(stratumSIMDatasetDHCPScript)), nil)
 	if err != nil {

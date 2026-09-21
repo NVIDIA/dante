@@ -271,7 +271,7 @@ func (s *MachineFlowSession) EnsureNICoUIData(ctx context.Context, spec NICoUIDa
 			if instanceErr == nil && len(names) > 1 && !s.dryRun {
 				count := completed.Add(1)
 				if count%64 == 0 || count == int64(len(names)) {
-					log.Notice("Dataset instance reconciliation progress", "reconciled_instances", count, "selected_instances", len(names), "workers", stratumSIMDatasetInstanceWorkers, "elapsed_seconds", time.Since(started).Seconds())
+					log.Notice("Dataset instance reconciliation progress", "reconciled_instances", count, "selected_instances", len(names), "workers", datasetWorkers(ctx, stratumSIMDatasetInstanceWorkers, 8), "elapsed_seconds", time.Since(started).Seconds())
 				}
 			}
 			return instanceErr

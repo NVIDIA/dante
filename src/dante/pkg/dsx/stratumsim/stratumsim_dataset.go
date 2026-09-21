@@ -323,7 +323,7 @@ func (c Client) VerifyStratumSIMDataset(ctx context.Context, endpoint string, ma
 		return err
 	}
 	if !current.Loaded || current.Datacenter == nil || !strings.HasSuffix(current.Datacenter.Description, "\n"+stratumSIMDatasetMarker(manifest)) {
-		return fmt.Errorf("loaded dataset does not match this workflow; resume deploy-stratum-sim, never restore the H100 profile")
+		return fmt.Errorf("loaded dataset does not match this workflow; resume deploy-nico-stratum-sim, never restore the H100 profile")
 	}
 	inventory, err := readStratumSIMDatasetInventory(ctx, endpoint)
 	if err != nil {
@@ -412,7 +412,7 @@ func (c Client) LoadStratumSIMDataset(ctx context.Context, endpoint string, data
 	return result, nil
 }
 
-// SelectRack returns physical containment, never the facility's electrical
+// SelectStratumSIMDatasetRacks returns physical containment, never the facility's electrical
 // ancestry. Without an explicit selection the first rack is the bounded pilot.
 func SelectStratumSIMDatasetRacks(d StratumSIMDataset, racks []string) ([]StratumSIMDatasetEquipment, error) {
 	if len(racks) == 1 && racks[0] == "*" {
@@ -470,17 +470,29 @@ func (c Client) StartStratumSIMDatasetEquipment(ctx context.Context, endpoint st
 	for _, item := range inventory {
 		status[item.Label] = item
 	}
+	pending := make([]StratumSIMDatasetEquipment, 0, len(selected))
+	seen := map[string]bool{}
 	for _, item := range selected {
 		observed, ok := status[item.Label]
-		if !ok || observed.Type != item.Type {
+		if !ok || observed.Type != item.Type || seen[item.Label] {
 			return fmt.Errorf("selected equipment %s is not the loaded dataset identity", item.Label)
 		}
+		seen[item.Label] = true
 		if !item.Enabled || len(item.Protocols) == 0 || observed.Running {
 			continue
 		}
+		pending = append(pending, item)
+	}
+	// Validate the complete selection before starting any listener. Each unique
+	// equipment start is independent; standard keeps its serial behavior.
+	if err := forEachStratumSIMDatasetWorker(ctx, len(pending), datasetWorkers(ctx, 1, 16), func(ctx context.Context, index int) error {
+		item := pending[index]
 		if err := stratumSIMNativeJSON(ctx, endpoint, http.MethodPost, "/api/v1/simulators/"+url.PathEscape(item.Label)+"/start", nil, nil); err != nil {
 			return fmt.Errorf("start dataset equipment %s: %w", item.Label, err)
 		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	// A successful start request is not evidence that its listeners started.
 	// Observe convergence without replaying POSTs; retries re-read running state.

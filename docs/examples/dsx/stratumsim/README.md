@@ -12,11 +12,11 @@ generated YAML does not pin a second copy of the NICo runtime image reference.
 Cached deployment derives that same companion image from the registry-verified
 NICo core revision and build-host architecture, and verifies its manifest before
 deploying the simulator. It does not require rerunning the image build.
-For `deploy-stratum-sim-only` without build results, explicitly set
-`tasks.deploy-stratum-sim.redfish_proxy_image` to an existing versioned image
+For `deploy-nico-stratum-sim-only` without build results, explicitly set
+`tasks.deploy-nico-stratum-sim.redfish_proxy_image` to an existing versioned image
 or digest containing `nginx`, `openssl`, and `python3`.
 
-In the DANTE checkout, see `docs/pages/docs/Tasks/deploy-stratum-sim.md` for
+In the DANTE checkout, see `docs/pages/docs/Tasks/deploy-nico-stratum-sim.md` for
 manual StratumSIM application packaging and build/push verification,
 runtime-image provenance and Dockerfiles, registry naming, both DANTE-owned
 sidecars, MicroK8s startup, and Redfish port routing. There is no separately
@@ -194,7 +194,7 @@ are rejected. Certificate management remains enabled. A connected link-local
 /16 is allowed, but specific overlapping routes and assigned addresses are not.
 Network readiness alone does not prove Scout enrollment or a healthy UI.
 The StratumSIM image must already exist in the target registry at the immutable
-reference configured under deploy-stratum-sim. NICo images use the resolved
+reference configured under deploy-nico-stratum-sim. NICo images use the resolved
 40-character revision. Resolve every REPLACE_WITH_ value before standard mode.
 
 ## Generate
@@ -211,6 +211,55 @@ only these files and README.md; it preserves .env and reports. Set SSH_USER in
 .env; keep SSH_PASSWORD empty for key-only authentication. Never copy the key.
 
 ## Run
+
+For a dedicated dataset stress test, generate with
+`--stratumsim-dataset-performance-profile stress` together with
+`--stratumsim-dataset-file`. This persists
+`integrate-nico-stratum-sim.dataset_performance_profile: stress` in YAML.
+It increases DANTE inventory/Scout workers to 64 and instance writers to 8,
+with 200 concurrent NICo explorations and 400 machine-controller workers.
+Before enrollment, stress also raises Core/REST PostgreSQL requests/limits to
+4/8 CPUs and 8/32 GiB, Temporal PostgreSQL to 1/2 CPUs and 512 MiB/2 GiB,
+and each site-agent to 500m/2 CPUs and 256 MiB/1 GiB. Replica counts and persistent
+data are unchanged. The task waits for the resulting database/worker rollouts;
+single-replica databases briefly become unavailable. Custom resource budgets
+are rejected instead of overwritten. These allocations require a dedicated
+host with sufficient capacity and are not automatically lowered on a populated
+database when switching back to standard. Fresh stress runs reapply the profile;
+an independent Helm apply may reset it. Other workflow families are unchanged.
+NICo pre-ingestion separately uses 200 workers and a 2-second interval through
+`firmware_global.concurrency_limit` and `firmware_global.run_interval`.
+Firmware update policy, reset behavior, and upload limits are unchanged.
+Stress also enables 16 listener-start workers, 32 expected-record writers with
+a rack-before-device barrier, and 64 BMC credential writers. Standard keeps
+these operations serial.
+Expected-record verification uses exact-ID readbacks between initial and final
+full-inventory collision checks, avoiding repeated whole-catalog downloads.
+Stress DHCP uses 16 independent exchanges through the existing helper's single
+relay socket, verifying every actual ACK; it adds no pod, service or host route.
+It also enables 16 NICo Kea DHCP threads with a 256-packet queue, validated
+by the installed binary before applying the change. An ownership receipt
+restores the original threading block when switching to standard. The rollout
+precedes DHCP endpoint resolution; NICo hooks and lease authority are preserved.
+NICo admission stays enabled with 256 global and 128 per-client in-flight
+requests, 1,024 global and 128 per-client queued requests, and a 5-second queue
+timeout. Site-agent inventory publishing uses the existing Helm setting
+`envConfig.TEMPORAL_INVENTORY_SCHEDULE: '@every 30s'`, down from three minutes.
+This increases publication load for all collections without adding replicas;
+use a fresh deployment because existing Temporal cron workflows may retain
+their previous schedule. The generated integration task uses one attempt and a 1,200-second
+enrollment/UI budget, without the standard profile's per-host timeout extension.
+Remote operations may take time to unwind; stop the benchmark runner if a
+strict wall-clock cutoff is required.
+The generator also raises the NICo API CPU limit to 8 cores; replica counts
+and memory limits are unchanged. It sets the NICo API termination grace to
+30 seconds for this disposable-lab experiment: old API pods otherwise retain
+long-lived gRPC clients for up to 240 seconds while rejecting requests with
+`ShuttingDown`. Shorter grace may interrupt in-flight requests during rollout;
+do not use it for a production or shared site. This is experimental, not a safe maximum or
+performance guarantee; monitor errors and resource pressure. Regenerate with
+`--stratumsim-dataset-performance-profile standard` to restore previous limits.
+Single-host and VM workflows retain their existing behavior.
 
 Run from the generated workspace. The YAML retains the Visualizer after the
 workflow finishes; Ctrl+C stops it. Use distinct containers for each phase.

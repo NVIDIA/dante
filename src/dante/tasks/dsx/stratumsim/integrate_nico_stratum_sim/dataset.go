@@ -16,26 +16,36 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/dataset"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
+	build_nico_images "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_images/types"
+	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/validate_nico_build_host/types"
+	validate_nico_registry "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/validate_nico_registry/types"
 	"github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/integrate_nico_stratum_sim/types"
 )
 
 // Dataset mode must never fall through to the H100 profile replacement and
 // singleton Scout identity. Register each selected device with its own identity.
 func (t Task) enrollDataset(r tasks.WorkflowResults, client stratumsim.Client) (result tasks.WorkflowResults, err error) {
-	loaded := r.DeployStratumSim.Dataset
+	started := time.Now()
+	loaded := r.DeployNicoStratumSim.Dataset
 	if !loaded.Loaded {
-		return r, fmt.Errorf("dataset loading did not complete; resume deploy-stratum-sim first")
+		return r, fmt.Errorf("dataset loading did not complete; resume deploy-nico-stratum-sim first")
 	}
 	if err := t.prepareDatasetUIEndpoints(r); err != nil {
 		return r, fmt.Errorf("restore dataset UI endpoints: %w", err)
 	}
-	image := r.DeployStratumSim.RedfishProxyImage
+	var buildNicoImages *build_nico_images.Result
+	var validateNicoRegistry *validate_nico_registry.Result
+	var validateNicoBuildHost *validate_nico_build_host.Result
+	if r.DeployNico != nil {
+		buildNicoImages, validateNicoRegistry, validateNicoBuildHost = r.DeployNico.BuildNicoImages, r.DeployNico.ValidateNicoRegistry, r.DeployNico.ValidateNicoBuildHost
+	}
+	image := r.DeployNicoStratumSim.RedfishProxyImage
 	cachedImage := false
 	if image == "" {
-		if build := r.BuildNicoImages; build != nil && build.Registry != "" {
+		if build := buildNicoImages; build != nil && build.Registry != "" {
 			image, err = stratumsim.ResolveStratumSIMRedfishProxyImage("", build.Registry, build.Tag, build.Architecture)
-		} else if registry := r.ValidateNicoRegistry; registry != nil && registry.Reachable && r.ValidateNicoBuildHost != nil {
-			image, err = stratumsim.ResolveStratumSIMCachedRedfishProxyImage(registry.Endpoint, registry.VerifiedImages, r.ValidateNicoBuildHost.Architecture)
+		} else if registry := validateNicoRegistry; registry != nil && registry.Reachable && validateNicoBuildHost != nil {
+			image, err = stratumsim.ResolveStratumSIMCachedRedfishProxyImage(registry.Endpoint, registry.VerifiedImages, validateNicoBuildHost.Architecture)
 			cachedImage = true
 		} else {
 			return r, fmt.Errorf("dataset enrollment requires a resolved proxy image or verified cached-image results")
@@ -47,7 +57,7 @@ func (t Task) enrollDataset(r tasks.WorkflowResults, client stratumsim.Client) (
 	// Older loader checkpoints did not retain the cached runtime image. Recover
 	// it from verified results, not another task's configuration or a fixed SHA.
 	if cachedImage {
-		if err := client.CheckStratumSIMProxyImage(image, strings.HasPrefix(r.ValidateNicoRegistry.Endpoint, "http://")); err != nil {
+		if err := client.CheckStratumSIMProxyImage(image, strings.HasPrefix(validateNicoRegistry.Endpoint, "http://")); err != nil {
 			return r, fmt.Errorf("dataset proxy image preflight: %w", err)
 		}
 	}
@@ -87,18 +97,29 @@ func (t Task) enrollDataset(r tasks.WorkflowResults, client stratumsim.Client) (
 		if t.conf.SubnetPrefixLength > prefix.Bits() && hosts > (1<<(32-t.conf.SubnetPrefixLength))-7 {
 			t.conf.SubnetPrefixLength = prefix.Bits()
 		}
-		t.conf.DiscoveryTimeoutSeconds = max(t.conf.DiscoveryTimeoutSeconds, hosts*10)
+		if t.conf.DatasetPerformanceProfile != "stress" {
+			t.conf.DiscoveryTimeoutSeconds = max(t.conf.DiscoveryTimeoutSeconds, hosts*10)
+		}
 		log.Notice("Dataset capacity plan", "hosts", hosts, "host_network", t.conf.HostNetworkCIDR, "tenant_pool", ipPrefix, "phase_timeout_seconds", t.conf.DiscoveryTimeoutSeconds)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(t.conf.DiscoveryTimeoutSeconds)*time.Second)
+	timeout := time.Duration(t.conf.DiscoveryTimeoutSeconds) * time.Second
+	if t.conf.DatasetPerformanceProfile == "stress" {
+		timeout -= time.Since(started)
+	}
+	ctx, cancel := context.WithTimeoutCause(context.Background(), timeout, fmt.Errorf("dataset enrollment budget exceeded: %w", context.DeadlineExceeded))
 	defer cancel()
-	if err := client.VerifyStratumSIMDataset(ctx, r.DeployStratumSim.PrivateEndpoint, loaded.Manifest); err != nil {
+	ctx, err = stratumsim.WithDatasetPerformance(ctx, t.conf.DatasetPerformanceProfile)
+	if err != nil {
 		return r, err
 	}
-	if err := client.StartStratumSIMDatasetEquipment(ctx, r.DeployStratumSim.PrivateEndpoint, selected); err != nil {
+	log.Notice("Dataset performance profile", "profile", t.conf.DatasetPerformanceProfile)
+	if err := client.VerifyStratumSIMDataset(ctx, r.DeployNicoStratumSim.PrivateEndpoint, loaded.Manifest); err != nil {
 		return r, err
 	}
-	report, err := client.InspectStratumSIMDatasetModel(ctx, r.DeployStratumSim.PrivateEndpoint, loaded.Manifest, selected)
+	if err := client.StartStratumSIMDatasetEquipment(ctx, r.DeployNicoStratumSim.PrivateEndpoint, selected); err != nil {
+		return r, err
+	}
+	report, err := client.InspectStratumSIMDatasetModel(ctx, r.DeployNicoStratumSim.PrivateEndpoint, loaded.Manifest, selected)
 	report.SelectedRacks = t.conf.DatasetRacks
 	if len(report.SelectedRacks) == 0 {
 		report.SelectedRacks = loaded.Manifest.Racks[:1]
@@ -128,11 +149,23 @@ func (t Task) enrollDataset(r tasks.WorkflowResults, client stratumsim.Client) (
 		return r, err
 	}
 	report.Router, err = client.PrepareStratumSIMDatasetRouter(stratumsim.StratumSIMDatasetRouterRequest{
-		Namespace: r.DeployStratumSim.Namespace, Service: r.DeployStratumSim.Service,
+		PerformanceProfile: t.conf.DatasetPerformanceProfile,
+		Namespace:          r.DeployNicoStratumSim.Namespace, Service: r.DeployNicoStratumSim.Service,
 		SHA256: loaded.Manifest.SHA256, Image: image, Model: report.Model,
 		Preserved: preserved, Username: t.conf.BMCUsername, Password: t.conf.BMCPassword,
 	})
 	if err != nil {
+		return r, err
+	}
+	// Apply simulator-only service tuning before resolving the DHCP pod endpoint.
+	// A DHCP rollout changes that endpoint; networking must capture its new address.
+	if err := client.EnsureStratumSIMDatasetRackProfiles(stratumsim.StratumSIMDatasetEnrollmentRequest{
+		Model: report.Model, SHA256: report.SHA256, Router: report.Router, PerformanceProfile: t.conf.DatasetPerformanceProfile,
+		Username: t.conf.BMCUsername, Password: t.conf.BMCPassword,
+	}); err != nil {
+		return r, err
+	}
+	if err := client.WaitForStratumSIMDatasetAPI(ctx, certificate); err != nil {
 		return r, err
 	}
 	if t.conf.SimulateHostLifecycle != nil && *t.conf.SimulateHostLifecycle {
@@ -140,19 +173,19 @@ func (t Task) enrollDataset(r tasks.WorkflowResults, client stratumsim.Client) (
 		err = client.PrepareStratumSIMDatasetNetworking(ctx, certificate, stratumsim.StratumSIMDatasetNetworkRequest{
 			Manifest: &loaded.Manifest, Model: report.Model,
 			Network: stratumsim.StratumSIMNativeNetworkRequest{
-				Endpoint: r.DeployStratumSim.PrivateEndpoint, Namespace: r.DeployStratumSim.Namespace, Service: r.DeployStratumSim.Service,
+				Endpoint: r.DeployNicoStratumSim.PrivateEndpoint, Namespace: r.DeployNicoStratumSim.Namespace, Service: r.DeployNicoStratumSim.Service,
 				SystemUUID: first.SystemUUID, Label: first.Label, BMCIPAddress: first.BMCAddress, BMCMACAddress: first.BMCMAC, RedfishPort: first.RedfishPort,
 				CIDR: t.conf.HostNetworkCIDR, Gateway: t.conf.HostDHCPRelayAddress, TransitCIDR: t.conf.HostTransitCIDR,
-				NetworkName: datasetHostNetworkName(r.DeployStratumSim.Namespace), DomainBMCIPAddress: t.conf.BMCIPAddress,
+				NetworkName: datasetHostNetworkName(r.DeployNicoStratumSim.Namespace), DomainBMCIPAddress: t.conf.BMCIPAddress,
 			},
 		})
 		if err != nil {
 			return r, err
 		}
-		if err = client.StartStratumSIMDatasetEquipment(ctx, r.DeployStratumSim.PrivateEndpoint, selected); err != nil {
+		if err = client.StartStratumSIMDatasetEquipment(ctx, r.DeployNicoStratumSim.PrivateEndpoint, selected); err != nil {
 			return r, err
 		}
-		report.Hardware, err = client.RefreshStratumSIMDatasetHardware(ctx, r.DeployStratumSim.PrivateEndpoint, selected, report.Hardware)
+		report.Hardware, err = client.RefreshStratumSIMDatasetHardware(ctx, r.DeployNicoStratumSim.PrivateEndpoint, selected, report.Hardware)
 		if err != nil {
 			return r, err
 		}
@@ -162,7 +195,8 @@ func (t Task) enrollDataset(r tasks.WorkflowResults, client stratumsim.Client) (
 		}
 		// Pod replacement can change every listener's address and port.
 		report.Router, err = client.PrepareStratumSIMDatasetRouter(stratumsim.StratumSIMDatasetRouterRequest{
-			Namespace: r.DeployStratumSim.Namespace, Service: r.DeployStratumSim.Service, SHA256: loaded.Manifest.SHA256,
+			PerformanceProfile: t.conf.DatasetPerformanceProfile,
+			Namespace:          r.DeployNicoStratumSim.Namespace, Service: r.DeployNicoStratumSim.Service, SHA256: loaded.Manifest.SHA256,
 			Image: image, Model: report.Model, Preserved: preserved, Username: t.conf.BMCUsername, Password: t.conf.BMCPassword,
 		})
 		if err != nil {
@@ -170,12 +204,7 @@ func (t Task) enrollDataset(r tasks.WorkflowResults, client stratumsim.Client) (
 		}
 	}
 	req := stratumsim.StratumSIMDatasetEnrollmentRequest{Model: report.Model, SHA256: report.SHA256, Username: t.conf.BMCUsername, Password: t.conf.BMCPassword, Router: report.Router}
-	if err := client.EnsureStratumSIMDatasetRackProfiles(req); err != nil {
-		return r, err
-	}
-	if err := client.WaitForStratumSIMDatasetAPI(ctx, certificate); err != nil {
-		return r, err
-	}
+	req.PerformanceProfile = t.conf.DatasetPerformanceProfile
 	client, closeSession, err := client.OpenStratumSIMDatasetSession(ctx, certificate)
 	if err != nil {
 		return r, err
@@ -205,8 +234,7 @@ func (t Task) enrollDataset(r tasks.WorkflowResults, client stratumsim.Client) (
 	if err = t.waitForDatasetHosts(ctx, r, client, certificate); err != nil {
 		return r, err
 	}
-	cancel()
-	return t.populateDatasetUI(r, client, certificate)
+	return t.populateDatasetUI(ctx, r, client, certificate)
 }
 
 func datasetHostNetworkName(namespace string) string {
@@ -217,9 +245,9 @@ func (t Task) datasetHostRequest(r tasks.WorkflowResults, d dataset.Device, expe
 	return stratumsim.StratumSIMHostRequest{
 		Enabled:           t.conf.SimulateHostLifecycle != nil && *t.conf.SimulateHostLifecycle,
 		ExpectedMachineID: expectedID, BMCIPAddress: d.BMCAddress, DHCPRelayAddress: t.conf.HostDHCPRelayAddress,
-		NativeEndpoint: r.DeployStratumSim.PrivateEndpoint, SimulatorLabel: d.Label, HostNetworkCIDR: t.conf.HostNetworkCIDR,
-		HostNetworkName: datasetHostNetworkName(r.DeployStratumSim.Namespace), DatasetNamespace: r.DeployStratumSim.Namespace,
-		DatasetSHA256: r.DeployStratumSim.Dataset.Manifest.SHA256,
+		NativeEndpoint: r.DeployNicoStratumSim.PrivateEndpoint, SimulatorLabel: d.Label, HostNetworkCIDR: t.conf.HostNetworkCIDR,
+		HostNetworkName: datasetHostNetworkName(r.DeployNicoStratumSim.Namespace), DatasetNamespace: r.DeployNicoStratumSim.Namespace,
+		DatasetSHA256: r.DeployNicoStratumSim.Dataset.Manifest.SHA256,
 		Identity: stratumsim.StratumSIMNICoIdentity{SystemUUID: d.SystemUUID, BMCMACAddress: d.BMCMAC, ChassisSerialNumber: d.SourceSystem.Serial,
 			ExpectedSerialNumber: d.ExpectedSerial, HostMACAddress: d.HostMAC, MachineArchitecture: "AARCH64", ProductName: d.SourceSystem.Model},
 	}

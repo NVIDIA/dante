@@ -51,8 +51,8 @@ func (t Task) ensureRESTEndpointForwards(sshClient dante_ssh.Client, client stra
 
 func (t Task) machineFlowRequest(r tasks.WorkflowResults, client stratumsim.Client) (nico.MachineFlowRequest, error) {
 	sourcePath := strings.TrimSpace(t.conf.SourcePath)
-	if sourcePath == "" && r.ConfigureNico != nil {
-		sourcePath = strings.TrimSpace(r.ConfigureNico.SourcePath)
+	if sourcePath == "" && r.DeployNico != nil && r.DeployNico.ConfigureNico != nil {
+		sourcePath = strings.TrimSpace(r.DeployNico.ConfigureNico.SourcePath)
 	}
 	if sourcePath == "" {
 		return nico.MachineFlowRequest{}, fmt.Errorf("%s requires source_path or a configure-nico result", TaskName)

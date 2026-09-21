@@ -10,6 +10,9 @@ import struct
 import sys
 import time
 import uuid
+import concurrent.futures
+import queue
+import threading
 
 COOKIE = bytes.fromhex("63825363")
 
@@ -113,12 +116,111 @@ def acquire(config, shared_socket=None):
         return lease
 
 
+def acquire_parallel(config, sock, workers):
+    """Multiplex independent exchanges by XID on one owned relay socket.
+
+    Each worker retains acquire's full peer/MAC/relay/server/ACK validation.
+    Multiple recvfrom callers or SO_REUSEPORT would misdeliver replies, so a
+    single receiver dispatches packets to bounded transaction-local queues.
+    """
+    lock, stopped = threading.Lock(), threading.Event()
+    routes, failures = {}, []
+    sock.settimeout(0.1)
+
+    class ExchangeSocket:
+        def __init__(self):
+            self.xid, self.timeout = None, 4
+            self.inbox = queue.Queue(maxsize=8)
+
+        def settimeout(self, timeout):
+            self.timeout = timeout
+
+        def sendto(self, packet, peer):
+            xid = packet[4:8]
+            with lock:
+                if failures:
+                    raise failures[0]
+                if stopped.is_set():
+                    raise RuntimeError("DHCP batch canceled")
+                if self.xid is None:
+                    if xid in routes:
+                        raise ValueError("duplicate DHCP transaction ID")
+                    self.xid = xid
+                    routes[xid] = self.inbox
+                elif self.xid != xid:
+                    raise ValueError("DHCP transaction identity changed")
+            return sock.sendto(packet, peer)
+
+        def recvfrom(self, _size):
+            deadline = time.monotonic() + self.timeout
+            while not stopped.is_set():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise socket.timeout()
+                try:
+                    return self.inbox.get(timeout=min(remaining, 0.1))
+                except queue.Empty:
+                    continue
+            with lock:
+                if failures:
+                    raise failures[0]
+            raise RuntimeError("DHCP batch canceled")
+
+        def close(self):
+            with lock:
+                if self.xid is not None:
+                    routes.pop(self.xid, None)
+
+    def receive():
+        while not stopped.is_set():
+            try:
+                packet, peer = sock.recvfrom(65535)
+                with lock:
+                    inbox = routes.get(packet[4:8])
+                # Late replies for completed transactions cannot satisfy any
+                # active exchange. Unknown XIDs never produce accepted leases.
+                if inbox is not None:
+                    inbox.put_nowait((packet, peer))
+            except socket.timeout:
+                continue
+            except Exception as error:
+                with lock:
+                    failures.append(error)
+                stopped.set()
+
+    def run(host):
+        channel = ExchangeSocket()
+        try:
+            lease = acquire(dict(config, **host), channel)
+            return lease, time.monotonic()
+        except Exception as error:
+            with lock:
+                if not failures:
+                    failures.append(error)
+            stopped.set()
+            raise
+        finally:
+            channel.close()
+
+    receiver = threading.Thread(target=receive)
+    receiver.start()
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            return list(pool.map(run, config["hosts"]))
+    finally:
+        stopped.set()
+        receiver.join()
+
+
 def acquire_batch(config):
     hosts = config["hosts"]
     if not hosts or len(hosts) > 64 or len({h["mac"].lower() for h in hosts}) != len(hosts):
         raise ValueError("requires 1 to 64 distinct modeled hosts")
+    workers = config.get("workers", 1)
+    if type(workers) is not int or not 1 <= workers <= 16:
+        raise ValueError("requires 1 to 16 DHCP workers")
     # Validate every identity before the first packet. One socket remains bound
-    # for this bounded batch; exchanges stay serialized and ACK-verified.
+    # for this bounded batch. The standard profile retains serial exchanges.
     for host in hosts:
         mac = bytes.fromhex(host["mac"].replace(":", ""))
         if len(mac) != 6 or mac[0] != 2 or uuid.UUID(host["uuid"]).int == 0:
@@ -127,9 +229,12 @@ def acquire_batch(config):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.setsockopt(socket.SOL_IP, 15, 1)
         sock.bind((str(ipaddress.ip_network(config["cidr"])[3]), 67))
-        for host in hosts:
-            lease = acquire(dict(config, **host), sock)
-            leases.append((lease, time.monotonic()))
+        if workers > 1:
+            leases = acquire_parallel(config, sock, workers)
+        else:
+            for host in hosts:
+                lease = acquire(dict(config, **host), sock)
+                leases.append((lease, time.monotonic()))
     result = []
     for host, (lease, acquired) in zip(hosts, leases):
         lease["lease_seconds"] -= int(time.monotonic() - acquired) + 1

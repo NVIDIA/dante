@@ -14,13 +14,42 @@ import (
 	"gotest.tools/v3/assert"
 )
 
+func applyLabConfig(t *testing.T, conf Config) nico_lab.LabConfigRequest {
+	t.Helper()
+	req, err := Apply(nico_lab.LabConfigRequest{}, conf)
+	assert.NilError(t, err)
+	return req
+}
+
+func TestInitialStressResourcesPython(t *testing.T) {
+	output, err := exec.Command("python3", "stress_resources_test.py").CombinedOutput()
+	assert.NilError(t, err, string(output))
+}
+
+func TestInitialStressResourcesRequireDedicatedLab(t *testing.T) {
+	for _, conf := range []Config{
+		{StratumSIMDatasetPerformanceProfile: "unlimited"},
+		{StratumSIMDatasetPerformanceProfile: "stress"},
+		{StratumSIMDatasetPerformanceProfile: "stress", StratumSIMHostLifecycle: boolPointer(true)},
+	} {
+		_, err := Apply(nico_lab.LabConfigRequest{}, conf)
+		assert.Assert(t, err != nil)
+	}
+	for _, profile := range []string{"", "standard", "stress"} {
+		req := applyLabConfig(t, Config{StratumSIMDatasetPerformanceProfile: profile,
+			StratumSIMHostLifecycle: boolPointer(true), StratumSIMBMCProxy: boolPointer(true)})
+		assert.Equal(t, strings.Contains(strings.Join(req.AdditionalPatches, "\n"), "apply_initial_stress_resources(root)"), profile == "stress")
+	}
+}
+
 func TestStratumSIMProxyDoesNotChangeLegacyLab(t *testing.T) {
 	req := nico_lab.LabConfigRequest{}
 	legacy, err := nico_lab.BuildPrepareLabConfigScript(req, "/source", "/lab", "test-site")
 	assert.NilError(t, err)
 	assert.Assert(t, !strings.Contains(legacy, "allow_changing_bmc_proxy"))
 	enabled := true
-	req = Apply(req, Config{StratumSIMBMCProxy: &enabled})
+	req, err = Apply(req, Config{StratumSIMBMCProxy: &enabled})
+	assert.NilError(t, err)
 	isolated, err := nico_lab.BuildPrepareLabConfigScript(req, "/source", "/lab", "test-site")
 	assert.NilError(t, err)
 	assert.Assert(t, strings.Contains(isolated, "allow_changing_bmc_proxy = true"))
@@ -34,8 +63,8 @@ func TestStratumSIMSkipsMachineATronCompatibility(t *testing.T) {
 		want bool
 	}{
 		{"legacy", nico_lab.LabConfigRequest{}, true},
-		{"proxy", Apply(nico_lab.LabConfigRequest{}, Config{StratumSIMBMCProxy: boolPointer(true)}), false},
-		{"lifecycle", Apply(nico_lab.LabConfigRequest{}, Config{StratumSIMHostLifecycle: boolPointer(true)}), false},
+		{"proxy", applyLabConfig(t, Config{StratumSIMBMCProxy: boolPointer(true)}), false},
+		{"lifecycle", applyLabConfig(t, Config{StratumSIMHostLifecycle: boolPointer(true)}), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			script, err := nico_lab.BuildPrepareLabConfigScript(tc.req, "/source", "/lab", "test-site")

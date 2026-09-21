@@ -34,7 +34,7 @@ const stratumSIMDatasetInstanceWorkers = 4
 func forEachStratumSIMDatasetInstance(ctx context.Context, count int, operation func(context.Context, int) error) error {
 	var group errgroup.Group
 	var stopped atomic.Bool
-	group.SetLimit(stratumSIMDatasetInstanceWorkers)
+	group.SetLimit(datasetWorkers(ctx, stratumSIMDatasetInstanceWorkers, 8))
 	for index := 0; index < count && !stopped.Load() && ctx.Err() == nil; index++ {
 		group.Go(func() error {
 			if stopped.Load() || ctx.Err() != nil {
@@ -274,7 +274,7 @@ func (s *MachineFlowSession) ensureStratumSIMDatasetInstance(ctx context.Context
 			return row, false, err
 		}
 		if len(core) != 1 || core[0].ID.Value != orphan.ID.Value {
-			return row, false, fmt.Errorf("Core instance changed while reconciling %s; no release attempted", machine)
+			return row, false, fmt.Errorf("the Core instance changed while reconciling %s; no release attempted", machine)
 		}
 		if err = validateStratumSIMOrphan(core[0], name, machine, s.req.Organization, vpc); err != nil {
 			return row, false, err
@@ -329,7 +329,7 @@ func (s *MachineFlowSession) ensureStratumSIMDatasetInstance(ctx context.Context
 			return created, wasCreated, ops, nil
 		}
 		var apiErr *nico.MachineFlowAPIError
-		if ctx.Err() != nil || (errors.As(createErr, &apiErr) && apiErr.StatusCode < 500) {
+		if ctx.Err() != nil || (errors.As(createErr, &apiErr) && apiErr.StatusCode > 0 && apiErr.StatusCode < 500) {
 			return nicoNamedResource{}, false, ops, createErr
 		}
 		// Never replay an uncertain POST. Only a verified compensating release

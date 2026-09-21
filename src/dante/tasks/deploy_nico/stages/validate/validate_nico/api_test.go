@@ -6,6 +6,7 @@ package validate_nico
 import (
 	"testing"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
 	dntypes "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
 
@@ -16,6 +17,20 @@ import (
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/validate/validate_nico/types"
 	"gotest.tools/v3/assert"
 )
+
+func TestStandaloneValidationRetainsForwardsOnlyForEnabledUI(t *testing.T) {
+	task := stage{}
+	closed := 0
+	cleanup := func() { closed++ }
+	assert.Assert(t, !task.retainUIEndpointForwards(cleanup, cleanup))
+	enabled := true
+	task.workflowConf.Global.Visualizer.Enabled = &enabled
+	task.workflowConf.Global.Visualizer.NICoUI.Enabled = &enabled
+	assert.Assert(t, task.retainUIEndpointForwards(cleanup, cleanup))
+	assert.Equal(t, closed, 0)
+	nico.StopRetainedEndpointTunnelCleanup("nico-validation-ui")
+	assert.Equal(t, closed, 2)
+}
 
 type fakeAPIProbeClient struct {
 	result nico_lab.APIResult
@@ -111,22 +126,24 @@ func TestRejectsUnknownAPIValidationMode(t *testing.T) {
 func TestLifecycleEndpointForwardPlanUsesVisualizerPorts(t *testing.T) {
 	enabled := true
 	task := stage{workflowConf: tasks.WorkflowConfig{Global: tasks.GlobalConfig{Visualizer: tasks.VisualizerConfig{
-		NICoRESTProxy: tasks.VisualizerHTTPProxyConfig{Enabled: &enabled, LocalHost: "127.0.0.2", LocalPort: 28388},
-		TemporalProxy: tasks.VisualizerHTTPProxyConfig{Enabled: &enabled, LocalHost: "127.0.0.3", LocalPort: 28088},
-		KeycloakProxy: tasks.VisualizerHTTPProxyConfig{Enabled: &enabled, LocalHost: "127.0.0.4", LocalPort: 28082},
+		NICoRESTProxy: tasks.VisualizerHTTPProxyConfig{Enabled: &enabled, LocalHost: "127.0.0.2", LocalPort: 28388, RemotePort: 38388},
+		TemporalProxy: tasks.VisualizerHTTPProxyConfig{Enabled: &enabled, LocalHost: "127.0.0.3", LocalPort: 28088, RemotePort: 38088},
+		KeycloakProxy: tasks.VisualizerHTTPProxyConfig{Enabled: &enabled, LocalHost: "127.0.0.4", LocalPort: 28082, RemotePort: 38082},
 	}}}}
 	request, endpoints := task.lifecycleEndpointForwardPlan()
-	assert.Equal(t, request.RESTPort, 28388)
-	assert.Equal(t, request.TemporalPort, 28088)
-	assert.Equal(t, request.KeycloakPort, 28082)
+	assert.Equal(t, request.RESTPort, 38388)
+	assert.Equal(t, request.TemporalPort, 38088)
+	assert.Equal(t, request.KeycloakPort, 38082)
 	assert.Assert(t, request.KeycloakEnabled)
 	assert.Equal(t, len(endpoints), 2)
 	assert.Equal(t, endpoints[0].name, "NICo REST")
 	assert.Equal(t, endpoints[0].host, "127.0.0.2")
 	assert.Equal(t, endpoints[0].port, 28388)
+	assert.Equal(t, endpoints[0].remotePort, 38388)
 	assert.Equal(t, endpoints[1].name, "NICo Keycloak")
 	assert.Equal(t, endpoints[1].host, "127.0.0.4")
 	assert.Equal(t, endpoints[1].port, 28082)
+	assert.Equal(t, endpoints[1].remotePort, 38082)
 }
 
 func TestLifecycleEndpointForwardPlanSkipsExplicitEndpoints(t *testing.T) {

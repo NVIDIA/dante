@@ -6,6 +6,7 @@ package stratumsim
 import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -20,14 +21,15 @@ import (
 var stratumSIMDatasetRouter string
 
 type StratumSIMDatasetRouterRequest struct {
-	Namespace string                   `json:"namespace"`
-	Service   string                   `json:"service"`
-	SHA256    string                   `json:"sha256"`
-	Image     string                   `json:"image"`
-	Model     *dataset.Model           `json:"model"`
-	Preserved []StratumSIMPreservedBMC `json:"preserved,omitempty"`
-	Username  string                   `json:"-"`
-	Password  string                   `json:"-"`
+	Namespace          string                   `json:"namespace"`
+	Service            string                   `json:"service"`
+	SHA256             string                   `json:"sha256"`
+	Image              string                   `json:"image"`
+	Model              *dataset.Model           `json:"model"`
+	Preserved          []StratumSIMPreservedBMC `json:"preserved,omitempty"`
+	PerformanceProfile string                   `json:"performance_profile,omitempty"`
+	Username           string                   `json:"-"`
+	Password           string                   `json:"-"`
 }
 
 type StratumSIMPreservedBMC struct {
@@ -41,6 +43,9 @@ type StratumSIMPreservedBMC struct {
 // NICo's site-wide BMC proxy. That switch requires a separately verified route
 // inventory and must not intercept unrelated physical or vmctl BMCs.
 func (c Client) PrepareStratumSIMDatasetRouter(req StratumSIMDatasetRouterRequest) (string, error) {
+	if _, err := WithDatasetPerformance(context.Background(), req.PerformanceProfile); err != nil {
+		return "", err
+	}
 	if !validKubernetesName(req.Namespace) || !validKubernetesName(req.Service) || len(req.SHA256) != 64 || req.Model == nil || len(req.Model.Devices) == 0 {
 		return "", fmt.Errorf("dataset router requires the exact deployment and nonempty identity model")
 	}
@@ -62,6 +67,7 @@ func (c Client) PrepareStratumSIMDatasetRouter(req StratumSIMDatasetRouterReques
 	// refreshes it after simulator replacement instead of routing to a stale IP.
 	const script = `import base64,gzip,hashlib,http.client,json,os,ssl,subprocess,sys
 request=json.load(sys.stdin); config=request['configuration']; source=request['router']
+replicas=4 if config.get('performance_profile')=='stress' else 1
 ns=config['namespace']; name='stratumsim-dataset-router'
 def kube(*args, data=None):
  p=subprocess.run(['sudo','-n','microk8s','kubectl',*args],input=data,text=True,check=True,stdout=subprocess.PIPE)
@@ -128,7 +134,7 @@ container={'name':name,'image':config['image'],'imagePullPolicy':'IfNotPresent',
  'readinessProbe':{'tcpSocket':{'port':'redfish'}},
  'volumeMounts':[{'name':'config','mountPath':'/etc/dataset','readOnly':True}]}
 objects=[{'apiVersion':'v1','kind':'ConfigMap','metadata':metadata,'data':{'router.py':source},'binaryData':{'routes.json.gz':compressed}},
- {'apiVersion':'apps/v1','kind':'Deployment','metadata':metadata,'spec':{'replicas':1,'selector':{'matchLabels':{'app':name}},
+ {'apiVersion':'apps/v1','kind':'Deployment','metadata':metadata,'spec':{'replicas':replicas,'selector':{'matchLabels':{'app':name}},
  'template':{'metadata':{'labels':dict(owner,app=name),'annotations':{'dante.nvidia.com/router-sha256':hashlib.sha256((routes+source).encode()).hexdigest()}},
  'spec':{'automountServiceAccountToken':False,'containers':[container],'volumes':[{'name':'config','configMap':{'name':name}}]}}}},
  {'apiVersion':'v1','kind':'Service','metadata':metadata,'spec':{'selector':{'app':name},'ports':[{'name':'redfish','port':443,'targetPort':'redfish'}]}}]

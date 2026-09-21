@@ -4,32 +4,14 @@
 package stratumsim
 
 import (
-	"context"
-	"errors"
 	"testing"
 
-	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"gotest.tools/v3/assert"
 )
-
-type captureGRPCConnection struct {
-	method  string
-	request any
-}
-
-func (c *captureGRPCConnection) Invoke(_ context.Context, method string, args, _ any, _ ...grpc.CallOption) error {
-	c.method = method
-	c.request = args
-	return nil
-}
-
-func (c *captureGRPCConnection) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.CallOption) (grpc.ClientStream, error) {
-	return nil, errors.New("unexpected stream")
-}
 
 func testForgeServiceDescriptor(t *testing.T) protoreflect.ServiceDescriptor {
 	t.Helper()

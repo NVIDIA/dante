@@ -12,7 +12,45 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+func TestDatasetReExploreDefersOnlyUndiscoveredEndpoints(t *testing.T) {
+	for _, tc := range []struct {
+		method    string
+		code      codes.Code
+		wantError bool
+	}{
+		{"ReExploreEndpoint", codes.NotFound, false},
+		{"ClearSiteExplorationError", codes.NotFound, true},
+		{"ReExploreEndpoint", codes.PermissionDenied, true},
+		{"ReExploreEndpoint", codes.Unavailable, true},
+		{"ReExploreEndpoint", codes.DeadlineExceeded, true},
+	} {
+		t.Run(tc.method+tc.code.String(), func(t *testing.T) {
+			calls := 0
+			err := reExploreStratumSIMDatasetEndpoints(context.Background(), []string{"198.19.0.1"}, func(_ context.Context, method, _ string) error {
+				calls++
+				if method == tc.method {
+					return fmt.Errorf("wrapped RPC: %w", status.Error(tc.code, "test"))
+				}
+				return nil
+			})
+			if (err != nil) != tc.wantError {
+				t.Fatalf("error=%v wantError=%v", err, tc.wantError)
+			}
+			wantCalls := 2
+			if tc.method == "ClearSiteExplorationError" {
+				wantCalls = 1
+			}
+			if calls != wantCalls {
+				t.Fatalf("calls=%d want=%d", calls, wantCalls)
+			}
+		})
+	}
+}
 
 func TestDatasetIOBoundsConcurrencyAndPreservesResultSlots(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

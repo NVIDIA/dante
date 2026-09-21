@@ -70,7 +70,7 @@ func (s *MachineFlowSession) WaitForStratumSIMDatasetRESTHosts(ctx context.Conte
 					case "ready", "reset", "inuse":
 						count := completed.Add(1)
 						if count%64 == 0 || count == int64(len(hosts)) {
-							log.Notice("Dataset REST projection progress", "verified_hosts", count, "selected_hosts", len(hosts), "workers", stratumSIMDatasetIOWorkers, "elapsed_seconds", time.Since(started).Seconds())
+							log.Notice("Dataset REST projection progress", "verified_hosts", count, "selected_hosts", len(hosts), "workers", datasetWorkers(ctx, stratumSIMDatasetIOWorkers, 64), "elapsed_seconds", time.Since(started).Seconds())
 						}
 						return nil
 					}

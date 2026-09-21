@@ -7,6 +7,11 @@ set -euo pipefail
 # These commands resolve/download the chart before applying any release.
 case ${1:-} in
   install|upgrade|pull|template) ;;
+  repo)
+    # Adding a repository only fetches its index and updates the local cache.
+    # Retrying this read must not restart setup or replay earlier releases.
+    [[ ${2:-} == add ]] || exec "$DANTE_NICO_HELM_BINARY" "$@"
+    ;;
   *) exec "$DANTE_NICO_HELM_BINARY" "$@" ;;
 esac
 
@@ -39,9 +44,17 @@ for ((attempt=1; attempt<=DANTE_NICO_HELM_DOWNLOAD_ATTEMPTS; attempt++)); do
   # Match only Helm's bare HTTP chart-archive download error. In particular,
   # INSTALLATION/UPGRADE FAILED, hooks, API failures, 4xx authorization/not-found,
   # TLS validation, cancellation, and readiness timeouts must not replay a release.
+  retryable=false
+  if [[ ${1:-} == repo ]]; then
+    if grep -Eq '^Error: looks like "https?://[^[:space:]]+" is not a valid chart repository or cannot be reached: Get "https?://[^[:space:]]+/index[.]yaml": .*([Cc]lient[.]Timeout|context deadline exceeded|i/o timeout|server misbehaving|temporary failure in name resolution|connection reset by peer)' "$errors"; then
+      retryable=true
+    fi
+  elif grep -Eq '^Error: failed to fetch https?://[^[:space:]]+[.]tgz([?][^[:space:]]*)? : (429|500|502|503|504)( [^[:cntrl:]]*)?$' "$errors"; then
+    retryable=true
+  fi
   if [[ $status != 1 ]] ||
      [[ $(grep -c '^Error:' "$errors") != 1 ]] ||
-     ! grep -Eq '^Error: failed to fetch https?://[^[:space:]]+[.]tgz([?][^[:space:]]*)? : (429|500|502|503|504)( [^[:cntrl:]]*)?$' "$errors"; then
+     [[ $retryable != true ]]; then
     exit "$status"
   fi
   if ((attempt == DANTE_NICO_HELM_DOWNLOAD_ATTEMPTS)); then

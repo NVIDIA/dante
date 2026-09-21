@@ -8,12 +8,105 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/dataset"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
+
+func BenchmarkDatasetExpectedRecordReadback(b *testing.B) {
+	rows := make([]map[string]any, 1476)
+	for i := range rows {
+		rows[i] = map[string]any{"id": map[string]any{"value": fmt.Sprint(i)}, "bmc_mac_address": fmt.Sprintf("02:00:00:00:%02x:%02x", i/256, i%256), "bmc_ip_address": fmt.Sprintf("198.19.%d.%d", i/256, i%256), "chassis_serial_number": fmt.Sprintf("SERIAL-%d", i)}
+	}
+	b.ResetTimer()
+	for range b.N {
+		for i := range 64 {
+			if found, err := matchDatasetRecord(datasetExpectedRecord{IDField: "id", Values: rows[i]}, rows); err != nil || !found {
+				b.Fatal(found, err)
+			}
+		}
+	}
+}
+
+func TestDatasetExpectedTargetedReadbackCoversEveryRoleAndRejectsMismatch(t *testing.T) {
+	_, records, err := datasetEnrollmentPlan(testDatasetEnrollmentRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	err = verifyStratumSIMDatasetExpectedRecords(context.Background(), records, func(_ context.Context, method string, query map[string]any) (map[string]any, error) {
+		calls.Add(1)
+		if len(query) != 1 {
+			t.Fatalf("unbounded query: %v", query)
+		}
+		for _, record := range records {
+			if method != "Get"+record.Method {
+				continue
+			}
+			want := record.Values[record.IDField]
+			if record.Role == "rack" {
+				want = datasetRecordID(record)
+			}
+			if datasetContainsValue(query[record.IDField], want) {
+				return record.Values, nil
+			}
+		}
+		return nil, fmt.Errorf("unexpected method/query %s %v", method, query)
+	})
+	if err != nil || int(calls.Load()) != len(records) {
+		t.Fatalf("calls=%d error=%v", calls.Load(), err)
+	}
+	for _, record := range records {
+		err = verifyStratumSIMDatasetExpectedRecords(context.Background(), []datasetExpectedRecord{record}, func(context.Context, string, map[string]any) (map[string]any, error) { return map[string]any{}, nil })
+		if err == nil {
+			t.Fatalf("accepted missing %s", record.Role)
+		}
+		row := make(map[string]any)
+		for key, value := range record.Values {
+			row[key] = value
+		}
+		row["metadata"] = map[string]any{"name": "foreign"}
+		err = verifyStratumSIMDatasetExpectedRecords(context.Background(), []datasetExpectedRecord{record}, func(context.Context, string, map[string]any) (map[string]any, error) { return row, nil })
+		if err == nil {
+			t.Fatalf("accepted mismatched %s", record.Role)
+		}
+	}
+}
+
+func TestDatasetExpectedWritesKeepRackBarrier(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	ctx, _ = WithDatasetPerformance(ctx, "stress")
+	records := []datasetExpectedRecord{{Role: "host"}, {Role: "rack"}, {Role: "switch"}, {Role: "rack"}}
+	var racks, devices atomic.Int32
+	err := registerStratumSIMDatasetRecordWrites(ctx, records, func(_ context.Context, index int) error {
+		if records[index].Role == "rack" {
+			racks.Add(1)
+		} else {
+			if racks.Load() != 2 {
+				t.Error("device scheduled before its racks completed")
+			}
+			devices.Add(1)
+		}
+		return nil
+	})
+	if err != nil || devices.Load() != 2 {
+		t.Fatalf("incomplete registration: %v", err)
+	}
+	err = registerStratumSIMDatasetRecordWrites(ctx, records, func(_ context.Context, index int) error {
+		if records[index].Role != "rack" {
+			t.Error("device scheduled after failed rack write")
+		}
+		return fmt.Errorf("uncertain rack mutation")
+	})
+	if err == nil {
+		t.Fatal("failed rack write accepted")
+	}
+}
 
 func TestDatasetCredentialBatchesValidateEntireInput(t *testing.T) {
 	previous := dante_exec.DefaultExecMode

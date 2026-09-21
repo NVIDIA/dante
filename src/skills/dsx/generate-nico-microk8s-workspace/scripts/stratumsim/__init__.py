@@ -8,10 +8,13 @@ def register_arguments(parser):
     parser.add_argument("--stratumsim-image", help="Versioned StratumSIM application image; requires --stratumsim-only")
     parser.add_argument("--stratumsim-dataset-file", help="Workspace-relative equipment YAML supplied by the operator; requires --stratumsim-only")
     parser.add_argument("--stratumsim-dataset-racks", nargs="+", help="Rack labels, or quoted '*' for all racks; requires a StratumSIM dataset file")
+    parser.add_argument("--stratumsim-dataset-performance-profile", choices=("standard", "stress"), help="Dataset-only throughput profile; stress is an experimental dedicated-lab load test")
     parser.add_argument("--stratumsim-proxy-port", type=int, default=18089, help="StratumSIM-only managed proxy port")
 
 
 def validate_arguments(parser, args, ports):
+    if args.stratumsim_dataset_performance_profile and not (args.stratumsim_only and args.stratumsim_dataset_file):
+        parser.error("--stratumsim-dataset-performance-profile requires --stratumsim-only and --stratumsim-dataset-file")
     if args.stratumsim_image and not args.stratumsim_only:
         parser.error("--stratumsim-image requires --stratumsim-only")
     if args.stratumsim_dataset_file and not args.stratumsim_only:

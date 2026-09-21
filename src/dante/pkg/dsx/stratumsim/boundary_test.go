@@ -22,15 +22,27 @@ func TestPluginDependencyBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	wiring := map[string]bool{
-		"core/tasks-registry.go":                         true,
-		"tasks/workflow.go":                              true,
-		"tasks/dsx/prepare_nico_lab_config/lib.go":       true,
-		"tasks/dsx/prepare_nico_lab_config/types/lib.go": true,
-		"tasks/dsx/validate_nico/lib.go":                 true,
-		"tasks/dsx/validate_nico/api.go":                 true,
-		"pkg/report_visualizer/lib.go":                   true,
-		"pkg/report_visualizer/stratumsim_proxy.go":      true,
-		"pkg/report_visualizer/stratumsim_proxy_test.go": true,
+		"scripts/prepare_rms_stratumsim/main.go":                               true,
+		"tasks/dsx/deploy_stratum_sim/lib.go":                                  true,
+		"tasks/dsx/deploy_stratum_sim/types/lib.go":                            true,
+		"tasks/dsx/destroy_stratum_sim/lib.go":                                 true,
+		"tasks/dsx/destroy_stratum_sim/types/lib.go":                           true,
+		"core/tasks-registry.go":                                               true,
+		"tasks/workflow.go":                                                    true,
+		"tasks/deploy_nico/stages/config/prepare_nico_lab_config/lib.go":       true,
+		"tasks/deploy_nico/stages/config/prepare_nico_lab_config/types/lib.go": true,
+		"tasks/deploy_nico/stages/validate/validate_nico/lib.go":               true,
+		"tasks/deploy_nico/stages/validate/validate_nico/api.go":               true,
+		"pkg/report_visualizer/lib.go":                                         true,
+		"pkg/report_visualizer/stratumsim_proxy.go":                            true,
+		"pkg/report_visualizer/stratumsim_proxy_test.go":                       true,
+		// nico_factory predates this integration and owns a separate,
+		// simulator-aware managed-host factory; not part of the removable plugin.
+		"pkg/dsx/nico_factory/factory_test.go": true,
+		"pkg/dsx/nico_factory/inventory.go":    true,
+		"pkg/dsx/nico_factory/plan.go":         true,
+		"pkg/dsx/nico_factory/scout.go":        true,
+		"pkg/dsx/nico_factory/types.go":        true,
 	}
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {

@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/validation"
+
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
+
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -44,6 +47,10 @@ func (t stage) run(prior *stages.Results) error {
 		log.Notice("validate-nico skipped")
 		return nil
 	}
+	if err := validation.CheckReport(prior.Workflow); err != nil {
+		prior.ValidateNico = &types.Result{Passed: false, ValidationMessage: err.Error()}
+		return err
+	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, stageName)
 	if err != nil {
 		prior.ValidateNico = &types.Result{
@@ -60,8 +67,17 @@ func (t stage) run(prior *stages.Results) error {
 		}
 		return err
 	}
-	defer closeSSH()
+	retainSSH := false
+	defer func() {
+		if !retainSSH {
+			closeSSH()
+		}
+	}()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow))
+	retainSSH, err = validation.Restore(t.workflowConf, prior.Workflow, sshClient, closeSSH)
+	if err != nil {
+		return err
+	}
 	readinessErr := t.runValidation(prior, client)
 	cleanupAPIForwards := func() {}
 	if readinessErr == nil && strings.EqualFold(strings.TrimSpace(t.conf.APIValidationMode), "lifecycle") && dante_exec.DefaultExecMode != "dry-run" {
@@ -80,6 +96,10 @@ func (t stage) run(prior *stages.Results) error {
 				}
 			}
 			return err
+		}
+		if t.retainUIEndpointForwards(cleanupAPIForwards, closeSSH) {
+			retainSSH = true
+			cleanupAPIForwards = func() {}
 		}
 	}
 	defer cleanupAPIForwards()
