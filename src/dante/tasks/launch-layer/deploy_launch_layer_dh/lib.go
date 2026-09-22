@@ -14,7 +14,7 @@ import (
 
 const (
 	TaskName    = "deploy-launch-layer-dh"
-	Description = "Installs or upgrades the DH-tier \"inventory\" Helm release with the full layered values stack (inventory, baremetal-instance-controller, shard-allocation, shard-allocation-pool, compute-provisioning, vpc-shard)"
+	Description = "Installs or upgrades the DH-tier \"inventory\" Helm release with the full layered values stack (inventory, baremetal-instance-controller, shard-allocation, compute-provisioning, vpc-shard)"
 )
 
 type Task struct {
@@ -40,9 +40,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	if err := launchlayer.DeployLaunchLayerDH(client, t.conf.Chart); err != nil {
+	selection := launchlayer.ChartSelection(t.conf.LaunchLayerVersion, t.conf.Chart)
+	if err := launchlayer.DeployLaunchLayerDH(client, selection); err != nil {
 		return r, err
 	}
-	r.DeployLaunchLayerDh = &types.Result{Done: true}
+	chartRef, version := launchlayer.ResolveChart(selection)
+	r.DeployLaunchLayerDh = &types.Result{Done: true, ChartRef: chartRef, Version: version}
 	return r, nil
 }
