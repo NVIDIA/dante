@@ -59,7 +59,7 @@ segment fix, which are tracked separately and are not required for
 Every release these tasks install (`csc` on the CSC tier, `inventory` on the
 DH tier, and the same DH release again when `enable-vmaas-dh-services` turns
 the VMaaS services on) comes from `dsx-ngc-ll/mono-launch-layer` at
-`launchlayer.DefaultVersion` (v1.1.0-rc.9). Change it in one place:
+`launchlayer.DefaultVersion` (v1.1.0-rc.11). Change it in one place:
 
 ```yaml
 global:
