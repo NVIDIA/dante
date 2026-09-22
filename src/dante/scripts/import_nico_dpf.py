@@ -18,6 +18,7 @@ ROOTS = (
     "examples/nico-local-dpf", "library/nico", "library/bmc", "library/dpu",
     "library/network/tor", "library/roots/ubuntu-26.04-amd64",
     "library/roots/ubuntu-26.04-arm64", "library/agents/vmctl",
+    "library/roots/ubuntu-24.04-arm64", "devices/mlx5",
     "scripts/require-library-kvm.sh", "go.mod", "go.sum", "LICENSE",
 )
 EXCLUDED = {"output", "node_modules", ".git", "diagrams", "hbn-fidelity", "cni-attachment"}

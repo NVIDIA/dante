@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/vm/internal/action"
+	"github.com/nvidia/dante/src/vm/internal/deviceipc"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/invocation"
 	"github.com/nvidia/dante/src/vm/internal/logging"
@@ -27,6 +28,7 @@ import (
 )
 
 type Server struct {
+	devices      deviceServices
 	Config       vmdconfig.VMDConfig
 	SocketPath   string
 	EffectiveUID func() int
@@ -64,43 +66,32 @@ func NewServer(stderr io.Writer, configs ...vmdconfig.VMDConfig) *Server {
 	return server
 }
 
-// SetLogFile selects the daemon-owned output used by BMC-triggered commands.
+// SetLogFile selects the daemon-owned output used by command request logging.
 func (s *Server) SetLogFile(file *os.File) {
 	s.LogFile = file
-	power, ok := s.Power.(*PowerService)
-	if !ok {
-		return
-	}
-	broker, ok := power.Broker.(*PowerBroker)
-	if !ok {
-		return
-	}
-	executor, ok := broker.Executor.(*PowerCommandExecutor)
-	if ok {
-		executor.LogFile = file
-	}
 }
 
-// SetCommandRunner installs the in-process command runner used by CLI and BMC
-// requests.
+// SetCommandRunner installs the in-process runner for CLI requests.
 func (s *Server) SetCommandRunner(runner CommandRunner) {
 	s.RunCommand = runner
+}
+
+// SetPowerExecutor binds BMC requests directly to typed application operations.
+func (s *Server) SetPowerExecutor(executor PowerExecutor) {
+	s.devices.executor, _ = executor.(DevicePowerExecutor)
 	power, ok := s.Power.(*PowerService)
 	if !ok {
 		return
 	}
 	broker, ok := power.Broker.(*PowerBroker)
-	if !ok {
-		return
-	}
-	executor, ok := broker.Executor.(*PowerCommandExecutor)
 	if ok {
-		executor.RunCommand = runner
+		broker.Executor = executor
 	}
 }
 
 // SetStoreOpener shares daemon state stores with command and BMC goroutines.
 func (s *Server) SetStoreOpener(open state.StoreOpener) {
+	s.devices.open = open
 	power, ok := s.Power.(*PowerService)
 	if !ok {
 		return
@@ -248,6 +239,8 @@ func (s *Server) serve(ctx context.Context, servePower bool) (returnErr error) {
 	defer handlers.Wait()
 	serveCtx, cancelServe := context.WithCancel(ctx)
 	defer cancelServe()
+	s.devices.start(serveCtx)
+	defer s.devices.close()
 	var backgroundResult chan error
 	backgroundResultRead := false
 	backgroundCtx, cancelBackground := context.WithCancel(serveCtx)
@@ -457,6 +450,9 @@ func (s *Server) handleConnection(ctx context.Context, connection *net.UnixConn,
 	}()
 	if err := validateRequest(received); err != nil {
 		return s.writeResponse(connection, response{Version: protocolVersion, ExitCode: 1, Error: encodeError(err)})
+	}
+	if received.Operation == deviceipc.Operation {
+		return s.serveDevice(ctx, connection, *received.Device)
 	}
 	timeout := received.Configuration.Value.RequestTimeout
 	if received.Operation != requestOperationCommand {
@@ -723,6 +719,11 @@ func validateRequest(received request) error {
 		return &diagnostic.Error{Code: diagnostic.CodeConflict, Summary: "vm daemon protocol version does not match", Hint: "restart vm-daemon.service so it uses the same vm executable"}
 	}
 	switch received.Operation {
+	case deviceipc.Operation:
+		if received.Device == nil {
+			return devicePermission("native device attachment is missing")
+		}
+		return received.Device.Validate()
 	case requestOperationStateList:
 		if received.Target != "" {
 			return &diagnostic.Error{Code: diagnostic.CodeInvalidInput, Summary: "vm daemon request violated the protocol", Fields: []diagnostic.Field{{Label: "reason", Value: "state list target must be empty"}}}

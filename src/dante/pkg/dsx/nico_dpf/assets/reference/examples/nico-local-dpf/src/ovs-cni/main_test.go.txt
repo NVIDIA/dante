@@ -21,7 +21,7 @@ import (
 )
 
 func TestTranslateOnlyModeledPortType(t *testing.T) {
-	for _, command := range []string{"ADD", "CHECK", "DEL"} {
+	for _, command := range []string{"ADD", "CHECK"} {
 		t.Run(command, func(t *testing.T) {
 			input := []byte(`{"cniVersion":"0.4.0","name":"test","type":"ovs","deviceID":"mlx5_core.sf.26","interface_type":"dpdk","bridge":"testbr","vlan":42,"ipam":{"type":"static","addresses":[{"address":"192.0.2.2/31"}]},"future":18446744073709551615,"prevResult":{"interfaces":[{"name":"tenant0"}]}}`)
 			output, err := translate(command, "test0", input, func(id string) (bool, error) {
@@ -74,12 +74,14 @@ func TestPassThrough(t *testing.T) {
 }
 
 func TestProbeErrorStopsDelegation(t *testing.T) {
-	want := errors.New("device lookup failed")
-	err := run("ADD", "test0", strings.NewReader(`{"type":"ovs","deviceID":"mlx5_core.sf.26","interface_type":"dpdk"}`), io.Discard, io.Discard,
-		func(string) (bool, error) { return false, want },
-		func([]byte, io.Writer, io.Writer) error { t.Fatal("called delegate after failed lookup"); return nil })
-	if !errors.Is(err, want) {
-		t.Fatalf("error = %v", err)
+	for _, command := range []string{"ADD", "CHECK"} {
+		want := errors.New("device lookup failed")
+		err := run(command, "test0", strings.NewReader(`{"type":"ovs","deviceID":"mlx5_core.sf.26","interface_type":"dpdk"}`), io.Discard, io.Discard,
+			func(string) (bool, error) { return false, want },
+			func([]byte, io.Writer, io.Writer) error { t.Fatal("called delegate after failed lookup"); return nil })
+		if !errors.Is(err, want) {
+			t.Fatalf("%s error = %v", command, err)
+		}
 	}
 }
 
@@ -111,54 +113,6 @@ func TestInvokePreservesEnvironmentAndExit(t *testing.T) {
 	var child *exec.ExitError
 	if !errors.As(err, &child) || child.ExitCode() != 23 || stdout.String() != "test-containerinput" || stderr.String() != "error" {
 		t.Fatalf("error=%v stdout=%q stderr=%q", err, stdout.String(), stderr.String())
-	}
-}
-
-func TestDeviceRecognition(t *testing.T) {
-	root := t.TempDir()
-	sys := filepath.Join(root, "sys")
-	model := filepath.Join(root, "model")
-	bus := filepath.Join(model, "auxiliary", "devices")
-	if err := os.MkdirAll(filepath.Join(bus, "mlx5_core.sf.26"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(sys, "bus", "auxiliary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(bus, filepath.Join(sys, "bus", "auxiliary", "devices")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bus, "mlx5_core.sf.26", "sfnum"), []byte("26\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		id, kind string
-		want     bool
-	}{
-		{"mlx5_core.sf.26", "veth", true}, {"mlx5_core.sf.26", "dummy", false},
-		{"mlx5_core.sf.27", "veth", false}, {"0000:03:00.0", "veth", false},
-		{"mlx5_core.sf.../26", "veth", false}, {"mlx5_core.sf.026", "veth", false},
-	} {
-		t.Run(tc.id+tc.kind, func(t *testing.T) {
-			got, err := modeledDevice(sys, model, tc.id, func(name string) (string, error) {
-				if name != "pf0sf26" {
-					t.Fatalf("unexpected representor %s", name)
-				}
-				return tc.kind, nil
-			})
-			if err != nil || got != tc.want {
-				t.Fatalf("modeled=%v err=%v", got, err)
-			}
-		})
-	}
-	// Same names on a different (physical) bus must not be translated.
-	other := filepath.Join(root, "other")
-	if err := os.MkdirAll(filepath.Join(other, "auxiliary", "devices"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	got, err := modeledDevice(sys, other, "mlx5_core.sf.26", func(string) (string, error) { t.Fatal("queried unrelated bus"); return "", nil })
-	if got || err != nil {
-		t.Fatalf("physical bus modeled=%v err=%v", got, err)
 	}
 }
 

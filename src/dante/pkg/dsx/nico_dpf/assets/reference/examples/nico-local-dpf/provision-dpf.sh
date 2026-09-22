@@ -10,10 +10,16 @@ set -euo pipefail
 }
 
 example_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+. "$example_dir/topology.sh"
 repo_root=$(cd -- "$example_dir/../.." && pwd)
 VM_BIN=${VM_BIN:-$(command -v vm || true)}
 namespace=${NICO_LOCAL_DPF_NAMESPACE:-dpf-operator-system}
 cluster=${NICO_LOCAL_DPF_CLUSTER:-carbide-dpf-cluster}
+wait_seconds=${NICO_LOCAL_DPF_WAIT_SECONDS:-2700}
+[[ $wait_seconds =~ ^[1-9][0-9]*$ ]] || {
+  echo 'NICO_LOCAL_DPF_WAIT_SECONDS must be positive decimal seconds' >&2
+  exit 1
+}
 host_kubectl=$example_dir/guest-kubectl.sh
 dpu_kubectl=$example_dir/guest-dpu-kubectl.sh
 
@@ -307,24 +313,25 @@ wait_for_hbn_hardware() {
   fi
   daemonset=$(jq -er '.metadata.name' <<<"$daemonset_json")
   dpu_kube rollout status "daemonset/$daemonset" -n "$namespace" \
-    --timeout=10m >/dev/null
+    --timeout="${wait_seconds}s" >/dev/null
 }
 
 wait_for_virtual_hardware_consumers() {
   local component daemonset document
-  for component in sriov-device-plugin sfc-controller-node; do
-    daemonset=$(wait_for_dpu_daemonset "name=$component" "$component")
+  # The charts put name=... on Pods, not on the DaemonSets themselves.
+  for component in sriov-device-plugin sfc-controller; do
+    daemonset=$(wait_for_dpu_daemonset "app.kubernetes.io/name=$component" "$component")
     document=$(dpu_kube get "daemonset/$daemonset" -n "$namespace" -o json)
     if ! jq -e '.spec.template.spec |
         any(.volumes[]; .name == "nico-host-sys" and .hostPath.path == "/sys") and
         any(.containers[].volumeMounts[]; .name == "nico-host-sys" and
           .mountPath == "/sys" and .readOnly == true and .mountPropagation == "HostToContainer")
       ' <<<"$document" >/dev/null; then
-      echo "$component is missing its chart-owned modeled sysfs mount" >&2
+      echo "$component is missing its chart-owned native sysfs mount" >&2
       echo "  hint: select src/dpu-hardware-chart through DPFOperatorConfig; do not patch the DaemonSet" >&2
       return 1
     fi
-    dpu_kube rollout status "daemonset/$daemonset" -n "$namespace" --timeout=5m >/dev/null
+    dpu_kube rollout status "daemonset/$daemonset" -n "$namespace" --timeout="${wait_seconds}s" >/dev/null
   done
 }
 
@@ -349,41 +356,93 @@ wait_for_object_name() {
   return 1
 }
 
+dpf_enrollment_query() {
+  local deadline=$1 kubectl=$2 now budget
+  shift 2
+  now=$(date +%s) || return 1
+  budget=$((deadline - now))
+  (( budget > 0 )) || return 124
+  (( budget <= 30 )) || budget=30
+  # Bound the complete vm/SSH call as well as the Kubernetes request. Allow
+  # at most one additional second to terminate an unresponsive client.
+  VM_BIN="$VM_BIN" timeout --kill-after=1s "${budget}s" "$kubectl" \
+    --request-timeout="${budget}s" "$@"
+}
+
 wait_for_dpu_node() {
-  dpu=$1
-  for _attempt in {1..900}; do
-    if dpu_kube get "node/$dpu" -o name >/dev/null 2>&1; then
-      return 0
+  local dpu=$1 wait_seconds=${NICO_LOCAL_DPF_ENROLL_WAIT_SECONDS:-3600}
+  local started deadline now next_report remaining delay dpu_json node_name
+  local phase previous_phase= message
+  [[ $wait_seconds =~ ^[1-9][0-9]*$ ]] || {
+    echo 'NICO_LOCAL_DPF_ENROLL_WAIT_SECONDS must be positive decimal seconds' >&2
+    return 1
+  }
+  started=$(date +%s) || return 1
+  deadline=$((started + wait_seconds))
+  next_report=$started
+  printf 'Waiting for DPF tenant node %s (deadline %ss)\n' "$dpu" "$wait_seconds"
+  while :; do
+    now=$(date +%s) || return 1
+    (( now < deadline )) || break
+    phase=unavailable
+    if dpu_json=$(dpf_enrollment_query "$deadline" "$host_kubectl" \
+        get "dpu/$dpu" -n "$namespace" -o json); then
+      phase=$(jq -r '.status.phase // "Unknown"' <<<"$dpu_json") || return 1
+      if [[ $phase == Error ]]; then
+        message=$(jq -r '
+          [.status.conditions[]? | select(.status == "False") | .message]
+          | map(select(length > 0)) | first // "DPF entered the Error phase"
+        ' <<<"$dpu_json") || return 1
+        echo "DPF failed while waiting for tenant node $dpu: $message" >&2
+        return 1
+      fi
+    else
+      printf 'warning: could not read DPF phase for %s; retrying within deadline\n' "$dpu" >&2
     fi
-    if dpu_json=$(host_kube get "dpu/$dpu" -n "$namespace" -o json 2>/dev/null) &&
-      [[ $(printf '%s' "$dpu_json" | jq -r '.status.phase // empty') == Error ]]; then
-      message=$(printf '%s' "$dpu_json" | jq -r '
-        [.status.conditions[]? | select(.status == "False") | .message]
-        | map(select(length > 0)) | first // "DPF entered the Error phase"
-      ')
-      echo "DPF failed while waiting for tenant node $dpu: $message" >&2
-      return 1
+    now=$(date +%s) || return 1
+    (( now < deadline )) || break
+    if [[ $phase != "$previous_phase" ]] || (( now >= next_report )); then
+      printf 'Waiting for %s: phase=%s elapsed=%ss remaining=%ss\n' \
+        "$dpu" "$phase" "$((now - started))" "$((deadline - now))"
+      previous_phase=$phase
+      next_report=$((now + 30))
     fi
-    sleep 1
+    if [[ $phase != unavailable ]]; then
+      if node_name=$(dpf_enrollment_query "$deadline" "$dpu_kubectl" \
+          get "node/$dpu" --ignore-not-found -o name); then
+        now=$(date +%s) || return 1
+        if [[ $node_name == "node/$dpu" ]] && (( now < deadline )); then
+          return 0
+        fi
+      else
+        printf 'warning: could not query tenant node %s; retrying within deadline\n' "$dpu" >&2
+      fi
+    fi
+    now=$(date +%s) || return 1
+    remaining=$((deadline - now))
+    (( remaining > 0 )) || break
+    delay=5
+    (( delay <= remaining )) || delay=$remaining
+    sleep "$delay" || return 1
   done
-  echo "timed out waiting for DPF to create tenant node $dpu" >&2
+  echo "timed out after ${wait_seconds}s waiting for DPF to create tenant node $dpu" >&2
   return 1
 }
 
 VM_BIN="$VM_BIN" bash "$example_dir/check-native-stack.sh" false
+VM_BIN="$VM_BIN" bash "$example_dir/configure-dpf-topology.sh"
 
 : "${NICO_LOCAL_OVS_CNI_IMAGE:?Set the immutable image published by cni-image/publish.sh}"
 VM_BIN="$VM_BIN" bash "$example_dir/configure-ovs-cni.sh" "$NICO_LOCAL_OVS_CNI_IMAGE"
 
 host_kube wait --for=jsonpath='{.status.phase}'=Ready \
-  "dpucluster/$cluster" -n "$namespace" --timeout=15m >/dev/null
+  "dpucluster/$cluster" -n "$namespace" --timeout="${wait_seconds}s" >/dev/null
 verify_runtime_cluster_artifacts
 
 ensure_multus_crd
 configure_flannel_interface
 configure_virtual_network_attachments
 wait_for_virtual_hardware_consumers
-VM_BIN="$VM_BIN" bash "$example_dir/configure-dpf-topology.sh"
 # The modeled CNI uplinks supply requested MTU + 50 bytes of IPv4 VXLAN
 # headroom. Keep NICo's service-chain MTUs authoritative across recreation.
 configure_virtual_host_interface
@@ -391,7 +450,7 @@ wait_for_hbn_hardware
 configure_dpu_agent_networking
 
 declare -a dpu_names
-for number in 1 2 3; do
+for number in $host_numbers; do
   serial=$(printf 'MT020000%02d0003' "$number")
   device=$(wait_for_object_name dpudevices \
     ".items[] | select(.spec.serialNumber == \"$serial\") | .metadata.name" \
@@ -402,13 +461,13 @@ for number in 1 2 3; do
   dpu_names[$number]=$dpu
 done
 
-for number in 1 2 3; do
+for number in $host_numbers; do
   dpu=${dpu_names[$number]}
   echo "waiting for DPF to provision $dpu and enroll it in $cluster"
   wait_for_dpu_node "$dpu"
-  dpu_kube wait --for=condition=Ready "node/$dpu" --timeout=10m >/dev/null
+  dpu_kube wait --for=condition=Ready "node/$dpu" --timeout="${wait_seconds}s" >/dev/null
   host_kube wait --for=jsonpath='{.status.phase}'=Ready \
-    "dpu/$dpu" -n "$namespace" --timeout=10m >/dev/null
+    "dpu/$dpu" -n "$namespace" --timeout="${wait_seconds}s" >/dev/null
 done
 
-echo "DPF provisioned three DPU VMs, enrolled their nodes, and reported every DPU Ready"
+echo "DPF provisioned $NICO_LOCAL_HOST_COUNT DPU VMs, enrolled their nodes, and reported every DPU Ready"
