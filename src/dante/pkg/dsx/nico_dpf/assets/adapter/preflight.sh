@@ -11,6 +11,15 @@ done
 sudo -n true || { echo 'DPF network and proxy setup requires passwordless sudo for this lab host' >&2; exit 1; }
 docker info >/dev/null
 test -x "$VM_BIN"
+: "${NICO_LOCAL_MFT_ARM64_DEB:?Configure dpf.mft_arm64_package_path}"
+test -s "$NICO_LOCAL_MFT_ARM64_DEB"
+case "$(uname -m)" in
+  x86_64) : "${NICO_LOCAL_MFT_HOST_DEB:?Configure dpf.mft_host_package_path}"; test -s "$NICO_LOCAL_MFT_HOST_DEB" ;;
+esac
+# The native mlx5 frontend must match the vendored runtime's device ABI.
+# Development mode authorizes the workspace executable without replacing PATH vm.
+# install-nico-vm-prereqs owns apt dependencies and the HashiCorp repository.
+sudo -n "$VM_BIN" host setup --apply --development --native-devices --skip-deps --user-id "$(id -u)"
 test -s "$DANTE_DPF_SCOUT"
 test -x "$DANTE_DPF_NICO_SOURCE/pxe/mkosi/bin/mkosi"
 python3 -c 'import yaml, tomllib'

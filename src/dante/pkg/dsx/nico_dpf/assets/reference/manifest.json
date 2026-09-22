@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "96635d712a935d40818d94fea665ad2ea71193619f5c7c1e8b08f028bfa0f20b",
+  "snapshot_sha256": "c2bcb74e3d7550213189f5167f625140e94a17d8d0167c667344944dd6f9dae6",
   "files": [
     {
       "path": "LICENSE",
@@ -8,9 +8,694 @@
       "sha256": "4f321b887d0350e672e06c8a8bc85cff17ee2d1f3c360617079041ceee324c81"
     },
     {
+      "path": "devices/mlx5/CONTROL.md",
+      "storage": "devices/mlx5/CONTROL.md",
+      "sha256": "dc36f53ddc8d6a0e21389120c1f4b433b3be63f5306982ba2bbae4ed6cc244c8"
+    },
+    {
+      "path": "devices/mlx5/README.md",
+      "storage": "devices/mlx5/README.md",
+      "sha256": "a394f101ae0f142ba578cc91bb19d4ea6c356f956a9f994069fe2626d096a5f4"
+    },
+    {
+      "path": "devices/mlx5/TOPOLOGY.md",
+      "storage": "devices/mlx5/TOPOLOGY.md",
+      "sha256": "83565f926fd1c236eb441d0fa88a79f152a7aada9ac1066b847f226fe69e9401"
+    },
+    {
+      "path": "devices/mlx5/cmd/mlx5-backend/main.go",
+      "storage": "devices/mlx5/cmd/mlx5-backend/main.go.txt",
+      "sha256": "d257f514dae128d6af255fbf240d3ddb5537dc96099bf1ff9146d81572b8e29c"
+    },
+    {
+      "path": "devices/mlx5/cmd/mlx5-backend/main_test.go",
+      "storage": "devices/mlx5/cmd/mlx5-backend/main_test.go.txt",
+      "sha256": "78370ef6ba6a750bce18d3c5f68bbc2286c4d1de3b66755b4c1602fb2200fe9f"
+    },
+    {
+      "path": "devices/mlx5/cmd/mlx5-control/main.go",
+      "storage": "devices/mlx5/cmd/mlx5-control/main.go.txt",
+      "sha256": "37a986d11d281d917d9b5ca09296aa1ceae50ea9d7d3e74c97e59b652f9db00c"
+    },
+    {
+      "path": "devices/mlx5/cmd/mlx5-control/main_test.go",
+      "storage": "devices/mlx5/cmd/mlx5-control/main_test.go.txt",
+      "sha256": "25f4bba0461fcc32ebe6fb3170a03f3cda12c57e9f487830c04fbf7c58d2d3a2"
+    },
+    {
+      "path": "devices/mlx5/cmd/mlx5-device/device.json",
+      "storage": "devices/mlx5/cmd/mlx5-device/device.json",
+      "sha256": "d57a587628ea690eed3f89f09afd75c3093292744ac68880ffeb04ae05407763"
+    },
+    {
+      "path": "devices/mlx5/cmd/mlx5-device/main.go",
+      "storage": "devices/mlx5/cmd/mlx5-device/main.go.txt",
+      "sha256": "2c0770033042127acfb8c71610e3577a980c4a77e04821f68196f86acb27635e"
+    },
+    {
+      "path": "devices/mlx5/control/capacity_test.go",
+      "storage": "devices/mlx5/control/capacity_test.go.txt",
+      "sha256": "5cefa90c160da037fdc7034414a34d02968235e7c1520d94e029e46a9baaea06"
+    },
+    {
+      "path": "devices/mlx5/control/configuration.go",
+      "storage": "devices/mlx5/control/configuration.go.txt",
+      "sha256": "ac6d8a720ac0e2383bb5994d2931e4e61640e9a583ff8128bd6a8e487f98c0c2"
+    },
+    {
+      "path": "devices/mlx5/control/configuration_test.go",
+      "storage": "devices/mlx5/control/configuration_test.go.txt",
+      "sha256": "a23b0f4621e3c0910d3205ad8bed0e915a1e1d22029ec154d56274deef8533ff"
+    },
+    {
+      "path": "devices/mlx5/control/filesystem_test.go",
+      "storage": "devices/mlx5/control/filesystem_test.go.txt",
+      "sha256": "0400947f6e7678c0837a16df4bfce97d8244028c9621fc0e4084b084ba72fd99"
+    },
+    {
+      "path": "devices/mlx5/control/identity.go",
+      "storage": "devices/mlx5/control/identity.go.txt",
+      "sha256": "732a4c4438dee87ceef7279b3f0d206f892f2a853210bc2c37c1fdb350fbdc85"
+    },
+    {
+      "path": "devices/mlx5/control/mailbox.go",
+      "storage": "devices/mlx5/control/mailbox.go.txt",
+      "sha256": "52a2d5687044610c16a65dbe1f4a64a699f62d9635764aa4752f43a95152f27d"
+    },
+    {
+      "path": "devices/mlx5/control/nvconfig.go",
+      "storage": "devices/mlx5/control/nvconfig.go.txt",
+      "sha256": "bc5e8b89421e98c08e7f6004e992229719124b950c02add9b209a1f23082a27d"
+    },
+    {
+      "path": "devices/mlx5/control/nvconfig_test.go",
+      "storage": "devices/mlx5/control/nvconfig_test.go.txt",
+      "sha256": "8f8ce90fce281bcfc44b1070394d84479fe57def4ed112a050f39c5cd2bb3838"
+    },
+    {
+      "path": "devices/mlx5/control/protocol.go",
+      "storage": "devices/mlx5/control/protocol.go.txt",
+      "sha256": "bd00d94ac9cd65ed68320fd46c0ce00bdd776875256986c4b876a38aae074ef5"
+    },
+    {
+      "path": "devices/mlx5/control/protocol_test.go",
+      "storage": "devices/mlx5/control/protocol_test.go.txt",
+      "sha256": "9406b34b90b6e4901e6c6f200be16a13e6dbeefbe3362085c4203114f4df2852"
+    },
+    {
+      "path": "devices/mlx5/control/store.go",
+      "storage": "devices/mlx5/control/store.go.txt",
+      "sha256": "e0c817597c2966b66017950ce8bf6a10444ac34911f24622475ad7eb36895b4a"
+    },
+    {
+      "path": "devices/mlx5/control/store_test.go",
+      "storage": "devices/mlx5/control/store_test.go.txt",
+      "sha256": "d4132038f469fb18dfc56c405146a7c423564b0cdf73db68779cbc3978ba1b5b"
+    },
+    {
+      "path": "devices/mlx5/control/vpd.go",
+      "storage": "devices/mlx5/control/vpd.go.txt",
+      "sha256": "a622b14d376f9a0b42bb0551a40ba463d75c3c3ef574b0a11a9749b0b4df9ecd"
+    },
+    {
+      "path": "devices/mlx5/control/vpd_test.go",
+      "storage": "devices/mlx5/control/vpd_test.go.txt",
+      "sha256": "cd9dce76d779998f06874eb87561ccc607fd67dcaf25acc0f6d0b9b23fbc36ed"
+    },
+    {
+      "path": "devices/mlx5/firmware/authority.go",
+      "storage": "devices/mlx5/firmware/authority.go.txt",
+      "sha256": "571db9b6ce66e5cdc35ed074a9a186f7b59d77c5aa5fdfd5d948fd6b68b14689"
+    },
+    {
+      "path": "devices/mlx5/firmware/authority_test.go",
+      "storage": "devices/mlx5/firmware/authority_test.go.txt",
+      "sha256": "e8e000c55600bdcfed1246b61044ce723ddc36dc479a501f5eab5c12ede662f2"
+    },
+    {
+      "path": "devices/mlx5/firmware/client.go",
+      "storage": "devices/mlx5/firmware/client.go.txt",
+      "sha256": "b7ea035ac3ac1137bb1770e4491439398f46d821cfd8d1748b46fc9bb083d921"
+    },
+    {
+      "path": "devices/mlx5/firmware/identity_test.go",
+      "storage": "devices/mlx5/firmware/identity_test.go.txt",
+      "sha256": "c9e613add57688e18bb6921845384599022ae4c3a0b0df649ffb289d15c8ea55"
+    },
+    {
+      "path": "devices/mlx5/guest/agent.go",
+      "storage": "devices/mlx5/guest/agent.go.txt",
+      "sha256": "cc7b4215604373005b49cd33abad6df523b4ac8e295a39fe135e525151a7365f"
+    },
+    {
+      "path": "devices/mlx5/guest/agent_test.go",
+      "storage": "devices/mlx5/guest/agent_test.go.txt",
+      "sha256": "5494488361d33d5a808e22a4875d6c184e2710cc11dc50f1e491b4a90b10b107"
+    },
+    {
+      "path": "devices/mlx5/guest/control.go",
+      "storage": "devices/mlx5/guest/control.go.txt",
+      "sha256": "59cc968d1b22939ce2862d27eedeb38c38d8e09fdbfc067275836a212c397018"
+    },
+    {
+      "path": "devices/mlx5/guest/control_test.go",
+      "storage": "devices/mlx5/guest/control_test.go.txt",
+      "sha256": "c1e9b284a6e7309b904bcbeb43d6547a8b6e808acfcc970096ecc9522c746dd7"
+    },
+    {
+      "path": "devices/mlx5/guest/events_linux.go",
+      "storage": "devices/mlx5/guest/events_linux.go.txt",
+      "sha256": "98d83ceb5c38733b435eb282d663e9d719b8fe3a53e478c1e15a8e1824795fd9"
+    },
+    {
+      "path": "devices/mlx5/guest/events_linux_test.go",
+      "storage": "devices/mlx5/guest/events_linux_test.go.txt",
+      "sha256": "93c4d049a78d77efc065fb00154ba67c2fda7295e3891cdad31ccc580bc23989"
+    },
+    {
+      "path": "devices/mlx5/guest/events_unsupported.go",
+      "storage": "devices/mlx5/guest/events_unsupported.go.txt",
+      "sha256": "8cb160e3a960f06f6d5d9ae3422909693a4e326e96aa42c2ce0f11ff70725bd6"
+    },
+    {
+      "path": "devices/mlx5/guest/management.go",
+      "storage": "devices/mlx5/guest/management.go.txt",
+      "sha256": "52e94afb3b09a054dc2c76e6edc44974e6aa3a779048abc84abc2c7478fbea48"
+    },
+    {
+      "path": "devices/mlx5/guest/management_test.go",
+      "storage": "devices/mlx5/guest/management_test.go.txt",
+      "sha256": "db1df68693ce85a2d41315be14cc58fb5f5d79dee494a66acabd4561eca20e5a"
+    },
+    {
+      "path": "devices/mlx5/guest/mlx5-backend@.service",
+      "storage": "devices/mlx5/guest/mlx5-backend@.service",
+      "sha256": "6ea0b0ebfaf3bceb5f9427bc0cdee11a1a8f18093f07124ae89ad907364c1f5c"
+    },
+    {
+      "path": "devices/mlx5/guest/mmio_linux.go",
+      "storage": "devices/mlx5/guest/mmio_linux.go.txt",
+      "sha256": "0cfe7475fd78ab26b7d901346d21ba29224019460953423e18c0e161bbf4380a"
+    },
+    {
+      "path": "devices/mlx5/guest/mmio_linux_test.go",
+      "storage": "devices/mlx5/guest/mmio_linux_test.go.txt",
+      "sha256": "a3aa371544f9f1c827a7e36129744a601ecbcbd517a7b7c395faeed69f8d3206"
+    },
+    {
+      "path": "devices/mlx5/guest/mmio_unsupported.go",
+      "storage": "devices/mlx5/guest/mmio_unsupported.go.txt",
+      "sha256": "8106027f61b85ff9d10a0a5e68f2c0a0505c479a2ee4b1aa9256f49ac6205789"
+    },
+    {
+      "path": "devices/mlx5/guest/network.go",
+      "storage": "devices/mlx5/guest/network.go.txt",
+      "sha256": "4fdcb253b992cbcf0a72cecbcc0a91c40dfd28250d1838fdbaa660221ef239d6"
+    },
+    {
+      "path": "devices/mlx5/guest/packet.go",
+      "storage": "devices/mlx5/guest/packet.go.txt",
+      "sha256": "11ccb714f1c799a48b61aa6bbe72f7c1befd9caf2054b7fd842a907bf30e77f6"
+    },
+    {
+      "path": "devices/mlx5/guest/packet_test.go",
+      "storage": "devices/mlx5/guest/packet_test.go.txt",
+      "sha256": "95b1ea9a6408f067ca06dd14a9ec3d709498c1eb01f70de3d7f9232101bff157"
+    },
+    {
+      "path": "devices/mlx5/guest/tap_linux.go",
+      "storage": "devices/mlx5/guest/tap_linux.go.txt",
+      "sha256": "25107e10a51a8389a8eb6e7e1c9d31c2fd6cba372bb47fab46ffdaa4252d353d"
+    },
+    {
+      "path": "devices/mlx5/guest/tap_linux_test.go",
+      "storage": "devices/mlx5/guest/tap_linux_test.go.txt",
+      "sha256": "4b41eb35b017e6f50e92986036f3ae14b69854c3d76b6dbfcb14e2e8dd9d117c"
+    },
+    {
+      "path": "devices/mlx5/guest/tap_unsupported.go",
+      "storage": "devices/mlx5/guest/tap_unsupported.go.txt",
+      "sha256": "e8891bdebd370aef3747be4eb4be23fd46aac369d07778f7ec6dfe61c68d498a"
+    },
+    {
+      "path": "devices/mlx5/host.go",
+      "storage": "devices/mlx5/host.go.txt",
+      "sha256": "a8c2c13524fa9eca5dba8b019ebf55c94e0f5411d7fc6ffa81ffdc1f7974c0b2"
+    },
+    {
+      "path": "devices/mlx5/host_test.go",
+      "storage": "devices/mlx5/host_test.go.txt",
+      "sha256": "546e4b79c92a8dcf1a7135ad8bdab0566df3686038c34cff3dea5c6a5826dac0"
+    },
+    {
+      "path": "devices/mlx5/identity_test.go",
+      "storage": "devices/mlx5/identity_test.go.txt",
+      "sha256": "cdca7cf92e69c8f31dad62039092e495f2e7b90c3557412692cd315ad8fa1d58"
+    },
+    {
+      "path": "devices/mlx5/internal/limits/limits.go",
+      "storage": "devices/mlx5/internal/limits/limits.go.txt",
+      "sha256": "6f3342d225d465120377101388fffcec289db675e8646afac84339b56b17d3e8"
+    },
+    {
+      "path": "devices/mlx5/internal/profiling/profiling.go",
+      "storage": "devices/mlx5/internal/profiling/profiling.go.txt",
+      "sha256": "9e8e6a8455e84ae311d827ea5e02581cf21a62c0e2d3d8bf2d8e2d5a6e5aad96"
+    },
+    {
+      "path": "devices/mlx5/internal/profiling/profiling_test.go",
+      "storage": "devices/mlx5/internal/profiling/profiling_test.go.txt",
+      "sha256": "965a4549379abc341ec98fcddca432edaccecd0efeb4eb0c5e4cc4ecc589e2e6"
+    },
+    {
+      "path": "devices/mlx5/internal/profiling/statistics_test.go",
+      "storage": "devices/mlx5/internal/profiling/statistics_test.go.txt",
+      "sha256": "ea7750426992bb7b3b20773f8ef975031de52e5a8b7ca812a44fc01ec8aa0d7e"
+    },
+    {
+      "path": "devices/mlx5/internal/statistics/statistics.go",
+      "storage": "devices/mlx5/internal/statistics/statistics.go.txt",
+      "sha256": "4825a3ad058264bcd8b35b428be23be5606590d551d60571c35d88e718115c03"
+    },
+    {
+      "path": "devices/mlx5/internal/statistics/statistics_test.go",
+      "storage": "devices/mlx5/internal/statistics/statistics_test.go.txt",
+      "sha256": "0e79fe98e93e769f5992513b06eb6a064d0422204e4dcef210d6a1871d5a6427"
+    },
+    {
+      "path": "devices/mlx5/internal/testfs/filesystem.go",
+      "storage": "devices/mlx5/internal/testfs/filesystem.go.txt",
+      "sha256": "ad74621b254de43c21795cada8be7c61490603bed63a7d742bfa230781c46d79"
+    },
+    {
+      "path": "devices/mlx5/management/gateway.go",
+      "storage": "devices/mlx5/management/gateway.go.txt",
+      "sha256": "b620f118c4fd630e54d1730569812d505b8d3fc4312b05c1ef07240888d77256"
+    },
+    {
+      "path": "devices/mlx5/management/management_test.go",
+      "storage": "devices/mlx5/management/management_test.go.txt",
+      "sha256": "0ad38685102171cdcbcef9e29fab873d056afbca3c755068c1d43e99abf0fd2d"
+    },
+    {
+      "path": "devices/mlx5/management/registers.go",
+      "storage": "devices/mlx5/management/registers.go.txt",
+      "sha256": "91761bc1013602a15b2c00eb0369c84fcd144ee2c6a9b538b64751482e291fe9"
+    },
+    {
+      "path": "devices/mlx5/management/transport.go",
+      "storage": "devices/mlx5/management/transport.go.txt",
+      "sha256": "c594ff845315dd348d5827251f224e353c495a28b31e1be7e7f62ff72642436b"
+    },
+    {
+      "path": "devices/mlx5/model/commands.go",
+      "storage": "devices/mlx5/model/commands.go.txt",
+      "sha256": "f47967f0af9ef60ef7ed92ea30f6ad71855f8e978bb7a552081ef2ecc5e87867"
+    },
+    {
+      "path": "devices/mlx5/model/completion.go",
+      "storage": "devices/mlx5/model/completion.go.txt",
+      "sha256": "6be99cfcf2a0b88c9d44b46759d1d92ce6e25cc15f9ee8f5cbc8fde8a5cd8c09"
+    },
+    {
+      "path": "devices/mlx5/model/eq.go",
+      "storage": "devices/mlx5/model/eq.go.txt",
+      "sha256": "0254e60d1c8467c1a142aa4bd18fb549f180f102db31fb3933a5e6ce3f2948a4"
+    },
+    {
+      "path": "devices/mlx5/model/eq_benchmark_test.go",
+      "storage": "devices/mlx5/model/eq_benchmark_test.go.txt",
+      "sha256": "8ef9e9e4eb67fe57b8932d9450f96d469b1c25c26b46f97a294c72ea8eb403b4"
+    },
+    {
+      "path": "devices/mlx5/model/eq_test.go",
+      "storage": "devices/mlx5/model/eq_test.go.txt",
+      "sha256": "da59a23ef15bf00896fd791a47c27216a443e99a2437e7202067c848262727b3"
+    },
+    {
+      "path": "devices/mlx5/model/ethernet.go",
+      "storage": "devices/mlx5/model/ethernet.go.txt",
+      "sha256": "5e31a8862b9ef2561c4b774d70ed879efa87806bb6c4813593e204472ad471a4"
+    },
+    {
+      "path": "devices/mlx5/model/events.go",
+      "storage": "devices/mlx5/model/events.go.txt",
+      "sha256": "2bdfb4907ee6976f3cf576ea4681b62c6f1cef8bd71f5ecab1962e2a7c3c996e"
+    },
+    {
+      "path": "devices/mlx5/model/events_test.go",
+      "storage": "devices/mlx5/model/events_test.go.txt",
+      "sha256": "d81093df71b625afb6d7e902586f374ec7f3a3b44d336b933701cdf24f437a66"
+    },
+    {
+      "path": "devices/mlx5/model/host_functions.go",
+      "storage": "devices/mlx5/model/host_functions.go.txt",
+      "sha256": "1ac7068d5464d315c1107139c018d7c1d4a4b469b9fde25833252d9f6a4a3b73"
+    },
+    {
+      "path": "devices/mlx5/model/host_functions_test.go",
+      "storage": "devices/mlx5/model/host_functions_test.go.txt",
+      "sha256": "05901684bf9953184909fa6b17bc650f1186229b041db024e7dc683fb5704b38"
+    },
+    {
+      "path": "devices/mlx5/model/model.go",
+      "storage": "devices/mlx5/model/model.go.txt",
+      "sha256": "1852882eb8ae99891a952728dfac1cc68760a1d6e883d8cabcd15e6fd6b8787a"
+    },
+    {
+      "path": "devices/mlx5/model/model_test.go",
+      "storage": "devices/mlx5/model/model_test.go.txt",
+      "sha256": "8a48c8c89e3a26895c5b8ea81693f0292f1aeb30024d85876b476712c73589bb"
+    },
+    {
+      "path": "devices/mlx5/model/mtu_test.go",
+      "storage": "devices/mlx5/model/mtu_test.go.txt",
+      "sha256": "a5393832d832d950940d842961a200311e1cb8ecd181db14ad1048a9e025858b"
+    },
+    {
+      "path": "devices/mlx5/model/nic_resources.go",
+      "storage": "devices/mlx5/model/nic_resources.go.txt",
+      "sha256": "dac40256d02233ce14c2038bbcd90eeaa7a15e66a82fd2555721ff2c03daad1c"
+    },
+    {
+      "path": "devices/mlx5/model/packet.go",
+      "storage": "devices/mlx5/model/packet.go.txt",
+      "sha256": "6769d382cc3e5a07f6181e04b39b51fa43798cd3fe76997b8756b18766416f15"
+    },
+    {
+      "path": "devices/mlx5/model/packet_test.go",
+      "storage": "devices/mlx5/model/packet_test.go.txt",
+      "sha256": "02c8d1f506563989054b1466a3ccf918e3ba3875145e0e7b762d0d443cb7a1f6"
+    },
+    {
+      "path": "devices/mlx5/model/port.go",
+      "storage": "devices/mlx5/model/port.go.txt",
+      "sha256": "e88aff4df71fec2d6b4488676468ff6f9975b6f6f1cf7508c8c8e71387a88c22"
+    },
+    {
+      "path": "devices/mlx5/model/ring.go",
+      "storage": "devices/mlx5/model/ring.go.txt",
+      "sha256": "584b5cea7d1101a2656350977eea99f84ed814bb0039c2b4c9e54159c0590e05"
+    },
+    {
+      "path": "devices/mlx5/model/sf.go",
+      "storage": "devices/mlx5/model/sf.go.txt",
+      "sha256": "0de5cbe0d17b75df6baae0e6740d5cbf26b5d685189eb6c662a4d884cfb3fe10"
+    },
+    {
+      "path": "devices/mlx5/model/sf_test.go",
+      "storage": "devices/mlx5/model/sf_test.go.txt",
+      "sha256": "14ae429d99f550043d3fe4b8b0a8ced3da99ed41bebe4ee3d9cec4599c006d08"
+    },
+    {
+      "path": "devices/mlx5/model/sriov.go",
+      "storage": "devices/mlx5/model/sriov.go.txt",
+      "sha256": "14bfec782300ebfe6276f6b7e5e1eba2a942ba46c22bee689bd898ac351a3f69"
+    },
+    {
+      "path": "devices/mlx5/model/sriov_capacity_test.go",
+      "storage": "devices/mlx5/model/sriov_capacity_test.go.txt",
+      "sha256": "3c28b52d6b1554189fee0ae228236b90df86875813460dafef449962d2d2f2d8"
+    },
+    {
+      "path": "devices/mlx5/model/sriov_test.go",
+      "storage": "devices/mlx5/model/sriov_test.go.txt",
+      "sha256": "beb23096d9c3cdf6baafbe8562032379bdbb7b6b4a2c615d3074bdbf2dc20195"
+    },
+    {
+      "path": "devices/mlx5/model/statistics.go",
+      "storage": "devices/mlx5/model/statistics.go.txt",
+      "sha256": "8211db81b3f6a115e2adc78ebe84a0db5462b65173a68441757e0faa7cbe0ebf"
+    },
+    {
+      "path": "devices/mlx5/model/statistics_test.go",
+      "storage": "devices/mlx5/model/statistics_test.go.txt",
+      "sha256": "c7e88289903d5e10d80051fd0ab1a7b218efd1e76c5f38b7558cc8c61056a32f"
+    },
+    {
+      "path": "devices/mlx5/model/steering.go",
+      "storage": "devices/mlx5/model/steering.go.txt",
+      "sha256": "2c88e040d2142d9e1fc95df38a90ee175fbc9f352aad4faa71db7912dccb8d1c"
+    },
+    {
+      "path": "devices/mlx5/model/switch.go",
+      "storage": "devices/mlx5/model/switch.go.txt",
+      "sha256": "bf00f6e26d88d82ca28dae97b4bb3d7f343dac74353feb2ad7bd7415ee5c1572"
+    },
+    {
+      "path": "devices/mlx5/model/switch_packet.go",
+      "storage": "devices/mlx5/model/switch_packet.go.txt",
+      "sha256": "896d05994c865cc62fa6878083000803780261bb960ae1cb6852676e81aca905"
+    },
+    {
+      "path": "devices/mlx5/model/switch_packet_test.go",
+      "storage": "devices/mlx5/model/switch_packet_test.go.txt",
+      "sha256": "f7ff10963ac80952a6b7d8a1a3c2872a0033e1d98f106c42c5f2e648ce1597f0"
+    },
+    {
+      "path": "devices/mlx5/model/switch_test.go",
+      "storage": "devices/mlx5/model/switch_test.go.txt",
+      "sha256": "467fa0f75851d056198398c8892e6895f43cdeed8e5dd8f9124273f73e4f5feb"
+    },
+    {
+      "path": "devices/mlx5/model/wire.go",
+      "storage": "devices/mlx5/model/wire.go.txt",
+      "sha256": "2eca3c82450ba37f6d832b93c5f3339ef994feb53e328bd30e989eda122eed2a"
+    },
+    {
+      "path": "devices/mlx5/model/wire_layout.go",
+      "storage": "devices/mlx5/model/wire_layout.go.txt",
+      "sha256": "adb790e48ebaf6c348d0df102495fb8a72fb15959930e8ed799780efb32a5f37"
+    },
+    {
+      "path": "devices/mlx5/packet/bar.go",
+      "storage": "devices/mlx5/packet/bar.go.txt",
+      "sha256": "618176fac95c355d7afdf7eead794eed484f5470e313c6a4e037e40ef1392adf"
+    },
+    {
+      "path": "devices/mlx5/packet/events_test.go",
+      "storage": "devices/mlx5/packet/events_test.go.txt",
+      "sha256": "a2a962280a748ad4e4836699eb4089c3e659a458549c4cd75310740bf5dd0443"
+    },
+    {
+      "path": "devices/mlx5/packet/fragments.go",
+      "storage": "devices/mlx5/packet/fragments.go.txt",
+      "sha256": "e07e4b4ceb8d104ea67e1744a1844adebce5b733f7bae8652ddadbbbda037740"
+    },
+    {
+      "path": "devices/mlx5/packet/fragments_test.go",
+      "storage": "devices/mlx5/packet/fragments_test.go.txt",
+      "sha256": "93f4f0db3132526f4c6d78e8637c2f0a3becf77e6dc5209bd4d2c6c17d05e3d6"
+    },
+    {
+      "path": "devices/mlx5/packet/host_functions_test.go",
+      "storage": "devices/mlx5/packet/host_functions_test.go.txt",
+      "sha256": "a694d3aab82fd747060a90c955dfc6cd135e25929b6e6b700df09c34321774fa"
+    },
+    {
+      "path": "devices/mlx5/packet/packet_test.go",
+      "storage": "devices/mlx5/packet/packet_test.go.txt",
+      "sha256": "ec340f85a21232800e6b7d8e1d64416ebce6806c505e078b70b64f8199ddfbb8"
+    },
+    {
+      "path": "devices/mlx5/packet/statistics_test.go",
+      "storage": "devices/mlx5/packet/statistics_test.go.txt",
+      "sha256": "06611305f56a5745bdc10404930b5d56772b781736d2b7ee72cf0ca210cbf7b4"
+    },
+    {
+      "path": "devices/mlx5/packet/transport.go",
+      "storage": "devices/mlx5/packet/transport.go.txt",
+      "sha256": "dc902ed3e91af8395dfc51a1d4fc854bb6cbed8bfb10bfb56bae272c641c6352"
+    },
+    {
+      "path": "devices/mlx5/profiling.go",
+      "storage": "devices/mlx5/profiling.go.txt",
+      "sha256": "382cd4a4d5846226ed88e920b9cff4a1644bb6ff041ce84d1c17e24f16470067"
+    },
+    {
+      "path": "devices/mlx5/profiling_test.go",
+      "storage": "devices/mlx5/profiling_test.go.txt",
+      "sha256": "db76ae6e1e026a90d4d5a884b1c8b05811271c0596442f080c636c0f50046044"
+    },
+    {
+      "path": "devices/mlx5/standalone/MFT.md",
+      "storage": "devices/mlx5/standalone/MFT.md",
+      "sha256": "db59d44c78a033e423a4dde638a7dd2734b0253c63ce8dde62a9e41394710695"
+    },
+    {
+      "path": "devices/mlx5/standalone/README.md",
+      "storage": "devices/mlx5/standalone/README.md",
+      "sha256": "f54f6ba4301bf91d8725abede85854231146d88931004bf10ce577ae6959241a"
+    },
+    {
+      "path": "devices/mlx5/standalone/SF.md",
+      "storage": "devices/mlx5/standalone/SF.md",
+      "sha256": "6b35d276cedad9f1d1a1f03161dd9e6a2ca921c7c430cabaefa3805922db5bc1"
+    },
+    {
+      "path": "devices/mlx5/standalone/capacity-guest.sh",
+      "storage": "devices/mlx5/standalone/capacity-guest.sh",
+      "sha256": "9a3b20a13bc29aec7c7c4442259b847705e231d6238af7fc6321ac5763f671af"
+    },
+    {
+      "path": "devices/mlx5/standalone/capacity-test.sh",
+      "storage": "devices/mlx5/standalone/capacity-test.sh",
+      "sha256": "6bc8e5e5ccd7f6245530793eedfa926a8a62593d63304ad99a6ea28d88a1f790"
+    },
+    {
+      "path": "devices/mlx5/standalone/firmware-guest.sh",
+      "storage": "devices/mlx5/standalone/firmware-guest.sh",
+      "sha256": "9517850c5eab0c6acf377f1f551b6451a20060cd9868cb2d1191fb05be97efde"
+    },
+    {
+      "path": "devices/mlx5/standalone/guest.sh",
+      "storage": "devices/mlx5/standalone/guest.sh",
+      "sha256": "2b84ce7c0f1dbfa5d70d5c246f1ae090be14879c934651b5cf5f7124081bce20"
+    },
+    {
+      "path": "devices/mlx5/standalone/identity-guest.py",
+      "storage": "devices/mlx5/standalone/identity-guest.py",
+      "sha256": "9c5d4762366edea128529c5133c14d82c2a8ce5ea073765fa8e64ebb08d7e506"
+    },
+    {
+      "path": "devices/mlx5/standalone/identity-test.sh",
+      "storage": "devices/mlx5/standalone/identity-test.sh",
+      "sha256": "81fbeda24e558fd08f5f29db342cd06065885cbfed843dc5b7b3a6f6828b0c8b"
+    },
+    {
+      "path": "devices/mlx5/standalone/mft-actions.sh",
+      "storage": "devices/mlx5/standalone/mft-actions.sh",
+      "sha256": "1fe4a773e4eaf189c406237d7dc67e9e706af4a926236a336e8c6ddd6dc22e6b"
+    },
+    {
+      "path": "devices/mlx5/standalone/mft-guest.sh",
+      "storage": "devices/mlx5/standalone/mft-guest.sh",
+      "sha256": "29b6a77031a4a43aeb8e30a6a9ffaeca1811d673c7a34b6a0fa4619efa902b8e"
+    },
+    {
+      "path": "devices/mlx5/standalone/mft-install.sh",
+      "storage": "devices/mlx5/standalone/mft-install.sh",
+      "sha256": "5b5962c2f23d5ca65aba49e0f4789b61e52a84b81629ac17e532c359766967dc"
+    },
+    {
+      "path": "devices/mlx5/standalone/mft-test.sh",
+      "storage": "devices/mlx5/standalone/mft-test.sh",
+      "sha256": "83b073db5bb1dc214e02fa04a0d34cc3c2fcfc4b197f95d115bf21e36320729c"
+    },
+    {
+      "path": "devices/mlx5/standalone/network-guest.sh",
+      "storage": "devices/mlx5/standalone/network-guest.sh",
+      "sha256": "2a3931df7cb4122447c621acde43d28fbae9b8ef24e2e78be8083be3e8d9d2c1"
+    },
+    {
+      "path": "devices/mlx5/standalone/ovs-guest.sh",
+      "storage": "devices/mlx5/standalone/ovs-guest.sh",
+      "sha256": "dc9a31f389d9c993eb0494973c979ec4d2cee1252898d8cc546f577022ee33ac"
+    },
+    {
+      "path": "devices/mlx5/standalone/ovs-test.sh",
+      "storage": "devices/mlx5/standalone/ovs-test.sh",
+      "sha256": "f97fc14d40ae961f72dace6e68e56dfba4425c91c06b48bc289b9a35fc69c9a2"
+    },
+    {
+      "path": "devices/mlx5/standalone/packet-test.sh",
+      "storage": "devices/mlx5/standalone/packet-test.sh",
+      "sha256": "f9651949ffac0e7f7887c921611f3a0d79bf2aac267e3d7616bb0c44be271206"
+    },
+    {
+      "path": "devices/mlx5/standalone/sf-guest-test.py",
+      "storage": "devices/mlx5/standalone/sf-guest-test.py",
+      "sha256": "b8753dec5df5be7d1d6cb767989c0d1883ea733ca223dad195357c60c5dd7707"
+    },
+    {
+      "path": "devices/mlx5/standalone/sf-guest.py",
+      "storage": "devices/mlx5/standalone/sf-guest.py",
+      "sha256": "b07db5eba97019b77a34994dbce73ee0d70f90ce9e73f21faecfa96efc59b900"
+    },
+    {
+      "path": "devices/mlx5/standalone/sf-test.sh",
+      "storage": "devices/mlx5/standalone/sf-test.sh",
+      "sha256": "a08949d3b3c4287d275c372a7f52613bad17f0eb597c75a5f27eb8588189b17f"
+    },
+    {
+      "path": "devices/mlx5/standalone/test.sh",
+      "storage": "devices/mlx5/standalone/test.sh",
+      "sha256": "e7e01200777c83f4c8d85cce28b74dc48a24085af1d924062f5c34277d828fdd"
+    },
+    {
+      "path": "devices/mlx5/standalone/traffic.py",
+      "storage": "devices/mlx5/standalone/traffic.py",
+      "sha256": "ca80400b57e9cbf93b196b915e53873b745564a49297c595834f57e7e1cf9ce5"
+    },
+    {
+      "path": "devices/mlx5/standalone/vf-guest.sh",
+      "storage": "devices/mlx5/standalone/vf-guest.sh",
+      "sha256": "f1deb6fbc40de92046acd9f6665c66a09304fdffc9ae05bb8e00552c9264c30d"
+    },
+    {
+      "path": "devices/mlx5/standalone/vf-test.sh",
+      "storage": "devices/mlx5/standalone/vf-test.sh",
+      "sha256": "f0012b30c9be631863595fb7dfec268612327380e8edaf60967410586d6145ef"
+    },
+    {
+      "path": "devices/mlx5/standalone/vm-amd64.yaml",
+      "storage": "devices/mlx5/standalone/vm-amd64.yaml",
+      "sha256": "d9f73f53ea6ccca28216c21676fa9606eeddc0ef3ab42b43293abe6bccb673ef"
+    },
+    {
+      "path": "devices/mlx5/standalone/vm.yaml",
+      "storage": "devices/mlx5/standalone/vm.yaml",
+      "sha256": "3d0e93f12ff841379466f9fbd4a0bd561324561e32524be72f0541a8a8171c2d"
+    },
+    {
+      "path": "devices/mlx5/testdata/command.c",
+      "storage": "devices/mlx5/testdata/command.c",
+      "sha256": "7b5d2ae92a71a2af7752210ee018b2693f76f5eefdf693238e30d7c4ef2337b1"
+    },
+    {
+      "path": "devices/mlx5/testdata/control.c",
+      "storage": "devices/mlx5/testdata/control.c",
+      "sha256": "86258184370da422093a48a0a7837e902d8045efd1f731ca979cb2b6ce51a050"
+    },
+    {
+      "path": "devices/mlx5/testdata/control/device.json",
+      "storage": "devices/mlx5/testdata/control/device.json",
+      "sha256": "a33e5e8f78e1050c0cc672a65a7199b801c6edef0884f4af6a8816143191185d"
+    },
+    {
+      "path": "devices/mlx5/testdata/control/main.go",
+      "storage": "devices/mlx5/testdata/control/main.go.txt",
+      "sha256": "452a37a7085a1cbdc58391919085546c9ded5f5f016ccbd8bd1f06ec57230204"
+    },
+    {
+      "path": "devices/mlx5/testdata/host/device.json",
+      "storage": "devices/mlx5/testdata/host/device.json",
+      "sha256": "af09d459254ffa3343118e49bc72cc81e42890c210d6b0ccd4648e8ee235b4d3"
+    },
+    {
+      "path": "devices/mlx5/testdata/host/main.go",
+      "storage": "devices/mlx5/testdata/host/main.go.txt",
+      "sha256": "29a21f7c002632b4d706ce89bf3927d8adadc98e5e98d27ff53229066eaf1485"
+    },
+    {
+      "path": "devices/mlx5/testdata/profiling.c",
+      "storage": "devices/mlx5/testdata/profiling.c",
+      "sha256": "4090bff1089020f68b0922e76c11d4d2a74660fc0e06e4ef8eb6b6987446dfb3"
+    },
+    {
+      "path": "devices/mlx5/testdata/vpd.c",
+      "storage": "devices/mlx5/testdata/vpd.c",
+      "sha256": "aa39bd721768d294ff743bf5a1c9879329f78ab77a364613761c9a45b5ecdee4"
+    },
+    {
+      "path": "examples/nico-local-dpf/MFT.md",
+      "storage": "examples/nico-local-dpf/MFT.md",
+      "sha256": "7b91b4fffdd36ec73e11310431afa714b7d79fa9b43d10a9fe5381ae83494f5a"
+    },
+    {
       "path": "examples/nico-local-dpf/README.md",
       "storage": "examples/nico-local-dpf/README.md",
-      "sha256": "dc092fe65c5a2d5c64a00f3916f5c01e215b4f9d908848c381266e5b79056085"
+      "sha256": "f63604d16a28e76024710d28c72a53ff21738316ed838c2f4e97d7e60d320e0c"
     },
     {
       "path": "examples/nico-local-dpf/bmc/Image.pkr.hcl",
@@ -30,7 +715,7 @@
     {
       "path": "examples/nico-local-dpf/check-native-stack.sh",
       "storage": "examples/nico-local-dpf/check-native-stack.sh",
-      "sha256": "418761a2ab5e3a737d5d323cb629687931f4cdc334ac296bc43bde4690f58194"
+      "sha256": "1e87ab9594a4e488644064e544dd39b76b0ea214e482cfd67e1a31a221a9c000"
     },
     {
       "path": "examples/nico-local-dpf/cni-image/Containerfile",
@@ -40,7 +725,7 @@
     {
       "path": "examples/nico-local-dpf/cni-image/README.md",
       "storage": "examples/nico-local-dpf/cni-image/README.md",
-      "sha256": "38f2834d965fe4fedbe6f3f2e6ac9d55e3714c10357f4280d2dd20ad581c6d67"
+      "sha256": "06ff36c300ffa1caadea1ad737d8a80469d8ebd7ee171d06b720bd751b0c7824"
     },
     {
       "path": "examples/nico-local-dpf/cni-image/archive-config-id.sh",
@@ -70,7 +755,7 @@
     {
       "path": "examples/nico-local-dpf/configure-dpf-topology.sh",
       "storage": "examples/nico-local-dpf/configure-dpf-topology.sh",
-      "sha256": "7d9c8f0c70802bb11b5d76837d02b5bd2c69ef432f6cbf6990ecfa67081a68f1"
+      "sha256": "37443b31ebdb18b7fa9ffeba4451e09ba186b7d7eb72664ab11b9135fe066f5a"
     },
     {
       "path": "examples/nico-local-dpf/configure-ovs-cni.sh",
@@ -80,12 +765,12 @@
     {
       "path": "examples/nico-local-dpf/configure-tenant.sh",
       "storage": "examples/nico-local-dpf/configure-tenant.sh",
-      "sha256": "e9ab41aede0e3fe478c24a70811800fcc686fa4fe11b00a7fe271a6d5435e7b1"
+      "sha256": "99b4a5ecfcb408f238062bf21dff6a68b50cc5e423d5ca8e7ac7a098337fcfcb"
     },
     {
       "path": "examples/nico-local-dpf/down.sh",
       "storage": "examples/nico-local-dpf/down.sh",
-      "sha256": "16d626009eea4452919e1a30eabb31e84b0f3e119db0b77ce06e3afd6dabe92f"
+      "sha256": "926d005cc97023c039814915ccaca0d925494124522fc68669887b14d4f20501"
     },
     {
       "path": "examples/nico-local-dpf/dpu-target/Image.pkr.hcl",
@@ -93,14 +778,19 @@
       "sha256": "67e170289a9be0c3113617c89c7ef4e1fb6951bd75a8f5cf751cb24c2c0c636d"
     },
     {
+      "path": "examples/nico-local-dpf/dpu/00-nico-native-mlx5.network",
+      "storage": "examples/nico-local-dpf/dpu/00-nico-native-mlx5.network",
+      "sha256": "a4e3bb185d13c3e33cfce1b3483a5ed032f6396e6325e92c0788d4a9995165bf"
+    },
+    {
       "path": "examples/nico-local-dpf/dpu/00-vm-nico-host.network",
       "storage": "examples/nico-local-dpf/dpu/00-vm-nico-host.network",
-      "sha256": "e5139e154c768e368410f4a8e8772aa9285eda121583b8337d27cc3b72e07955"
+      "sha256": "c59a957efd4b7d7ddbc392e6a1adad5eb9eb258bf2e59ec6c3cdb6028abefe0f"
     },
     {
       "path": "examples/nico-local-dpf/dpu/00-vm-nico-pf.network",
       "storage": "examples/nico-local-dpf/dpu/00-vm-nico-pf.network",
-      "sha256": "d62ee89a89d02f36e14567ac16a81bed430ce15eabc25a40c6f76e6ca04adc77"
+      "sha256": "fdec8ea1f3879fd838aca4b65f08364ba44ead102f45daf88e2ba60f8dca014f"
     },
     {
       "path": "examples/nico-local-dpf/dpu/01-nico-local-debug.conf",
@@ -108,9 +798,29 @@
       "sha256": "c436cf00718507ef2d6fa10e317c423ee83bbbf799eb83135d4e1aa4fea20d02"
     },
     {
+      "path": "examples/nico-local-dpf/dpu/10-nico-local-netplan-timeout.conf",
+      "storage": "examples/nico-local-dpf/dpu/10-nico-local-netplan-timeout.conf",
+      "sha256": "74f6686da886fb0a3824da4cb79e57da9af49eda2d0e45267b5cd48637a9b11e"
+    },
+    {
       "path": "examples/nico-local-dpf/dpu/10-nico-local-runtime-dns.conf",
       "storage": "examples/nico-local-dpf/dpu/10-nico-local-runtime-dns.conf",
       "sha256": "9ddc536f021cbd055e4f682adbcdeee1a9796a38f6c735a4193060cb0aac50b2"
+    },
+    {
+      "path": "examples/nico-local-dpf/dpu/10-nico-native-mlx5.link",
+      "storage": "examples/nico-local-dpf/dpu/10-nico-native-mlx5.link",
+      "sha256": "af7960b3622561ddb6f770d06a0e929267003d36e6bc2bfb1bede986d9584a0d"
+    },
+    {
+      "path": "examples/nico-local-dpf/dpu/20-mlx5-vf-macs.conf",
+      "storage": "examples/nico-local-dpf/dpu/20-mlx5-vf-macs.conf",
+      "sha256": "56967694c59a675d6158daa80feb01079d4f08a6ab1060252af4a1506701bc5e"
+    },
+    {
+      "path": "examples/nico-local-dpf/dpu/90-nico-local-needrestart.conf",
+      "storage": "examples/nico-local-dpf/dpu/90-nico-local-needrestart.conf",
+      "sha256": "d77a440052e6f557c852d0644587715a108f763b20141d9e6ee8451f422cd4c2"
     },
     {
       "path": "examples/nico-local-dpf/dpu/99-loopback.conf",
@@ -118,14 +828,19 @@
       "sha256": "db66167de0b72c11385e9fbaba90d9c27c59bca55ae55026239896948e6aee82"
     },
     {
+      "path": "examples/nico-local-dpf/dpu/99-loopback.conf.license",
+      "storage": "examples/nico-local-dpf/dpu/99-loopback.conf.license",
+      "sha256": "e0c96f89c20161b74081e8dcba21efd4fc94ce9cdc9a72e08835fd061b2ab0ff"
+    },
+    {
       "path": "examples/nico-local-dpf/dpu/Image.pkr.hcl",
       "storage": "examples/nico-local-dpf/dpu/Image.pkr.hcl",
-      "sha256": "f9416ff3520307be2092f0bff3175674e7560bc7261f4803087bef884b3aecff"
+      "sha256": "44e1b85fd1716f72028ae45443675f05f8a3cfcda85dab50e0ecd0b9c2e2eab4"
     },
     {
       "path": "examples/nico-local-dpf/dpu/configure-hbn-apparmor.sh",
       "storage": "examples/nico-local-dpf/dpu/configure-hbn-apparmor.sh",
-      "sha256": "d0b610e13025d45adb63794b91f26f4935bacb23c86d9cf0bec23272a8afa304"
+      "sha256": "3e1621217bfd3cce887728b3e5822f76a00f12d24378340fb2aff06d503b8d3e"
     },
     {
       "path": "examples/nico-local-dpf/dpu/configure-kubelet-node-ip.sh",
@@ -140,27 +855,27 @@
     {
       "path": "examples/nico-local-dpf/dpu/hbn-hardware-ready.jq",
       "storage": "examples/nico-local-dpf/dpu/hbn-hardware-ready.jq",
-      "sha256": "494c0bf10feff577d216cae0c650edce5ede8d216d9875a49c71e32fd048def3"
+      "sha256": "c34589ee6c3ea1113d0a61067c3540836e2327a812c1ebddd42b8c5847275a7b"
     },
     {
       "path": "examples/nico-local-dpf/dpu/health-ready.jq",
       "storage": "examples/nico-local-dpf/dpu/health-ready.jq",
-      "sha256": "2784b1e71f1f10c3d64ed9c05c4486cc560e5ff7915004543ef12f90ae8b3e5b"
+      "sha256": "35652c399f304068b8628c0d8a6fed54c6fcb38f82cccc25676b2f34efce4d54"
     },
     {
       "path": "examples/nico-local-dpf/dpu/install-doca-openvswitch.sh",
       "storage": "examples/nico-local-dpf/dpu/install-doca-openvswitch.sh",
-      "sha256": "6274300f8c667aecbf7a8c879b930f7985a05fdc0710f4fed29cf12cbfbf34cf"
+      "sha256": "50f1101082be12fea64296a973dfadc62278bbcf93838a671841c6b6867a0501"
     },
     {
       "path": "examples/nico-local-dpf/dpu/install-kubernetes.sh",
       "storage": "examples/nico-local-dpf/dpu/install-kubernetes.sh",
-      "sha256": "a4cd503401a0f0356cccd3c6c59e3d5e1086cb2ed6ba3ee8b1b2195a2327d32f"
+      "sha256": "86293e495f23d9288a30b40e8e3def0fbe1f4a554dc955d256030c135f59e77e"
     },
     {
       "path": "examples/nico-local-dpf/dpu/interface-discovery.sh",
       "storage": "examples/nico-local-dpf/dpu/interface-discovery.sh",
-      "sha256": "83d323d2c5b10ece1981c03da73687141e004b48c1dc040c8e193467f76c5df5"
+      "sha256": "42271c373957ee02137682389318910ffff89314a933395544d616b0f382eb1c"
     },
     {
       "path": "examples/nico-local-dpf/dpu/machine-interface-id.sh",
@@ -193,9 +908,24 @@
       "sha256": "6fc912a2edb4911a0cfaa1d50bf812c1a39ddaae22277538416948c86a331973"
     },
     {
+      "path": "examples/nico-local-dpf/dpu/native-sf-capacity.sh",
+      "storage": "examples/nico-local-dpf/dpu/native-sf-capacity.sh",
+      "sha256": "d50d8636bf317b9030b3fcccb59ee55677524d092b25beb23b8ade238d45c6ba"
+    },
+    {
+      "path": "examples/nico-local-dpf/dpu/native-sf-resources.jq",
+      "storage": "examples/nico-local-dpf/dpu/native-sf-resources.jq",
+      "sha256": "dfdd38ab473a4b5deb1f1637d27145440af169fcfe779180b2af09a8860bfd06"
+    },
+    {
+      "path": "examples/nico-local-dpf/dpu/native-sfs.py",
+      "storage": "examples/nico-local-dpf/dpu/native-sfs.py",
+      "sha256": "4aa6f32dc7aec41b4025a37190e32f8a2c1d1b898e92022298f4b5775f3ce891"
+    },
+    {
       "path": "examples/nico-local-dpf/dpu/native-stack.jq",
       "storage": "examples/nico-local-dpf/dpu/native-stack.jq",
-      "sha256": "1c4bee2865fedf9536db73bf524ba47a13fc25a1b25ec335d9c9b2be1edc938b"
+      "sha256": "11e8e3fd51cc653695fb8165cdd0727146b7b6b8b02c44bdf0efead08a2494d1"
     },
     {
       "path": "examples/nico-local-dpf/dpu/nico-local-dpf-media-seed.service",
@@ -205,7 +935,7 @@
     {
       "path": "examples/nico-local-dpf/dpu/nico-local-dpf.modules.conf",
       "storage": "examples/nico-local-dpf/dpu/nico-local-dpf.modules.conf",
-      "sha256": "30b56df3b4d958f68ca7216f201970cbb8cfdc40087be8ae829f189af7318fcd"
+      "sha256": "cf0e77b1269800d92322821fc57b8d7a646b5b3a446397e732076bc4eb10a1fa"
     },
     {
       "path": "examples/nico-local-dpf/dpu/nico-local-dpf.tmpfiles.conf",
@@ -213,34 +943,34 @@
       "sha256": "14d1f43026fa72c26c9bea00e48d11954a127b6da610c87fddf1c7ecb2d4bfd4"
     },
     {
+      "path": "examples/nico-local-dpf/dpu/nico-local-firmware-status.service",
+      "storage": "examples/nico-local-dpf/dpu/nico-local-firmware-status.service",
+      "sha256": "5b81b18159db035ad0c7c81cd77b3c23f85b3eb0c18c197f71cb05edd3b68f56"
+    },
+    {
       "path": "examples/nico-local-dpf/dpu/nico-local-hardware-init.service",
       "storage": "examples/nico-local-dpf/dpu/nico-local-hardware-init.service",
-      "sha256": "37aa4525b4fdfcc272a1885322011c6978bc37ba2f0b3849f3817e8b8d8c7497"
+      "sha256": "3e68cdf39eae8da189ea3f7021fa945bfa33ab559bb48e543d5d62909de19b99"
     },
     {
-      "path": "examples/nico-local-dpf/dpu/nico-local-host-link.service",
-      "storage": "examples/nico-local-dpf/dpu/nico-local-host-link.service",
-      "sha256": "cfa159d3f06a534135e3929b6363d2b80116377259fdddd6457f583ae4ee7ebf"
-    },
-    {
-      "path": "examples/nico-local-dpf/dpu/nico-local-ovsdb-proxy.service",
-      "storage": "examples/nico-local-dpf/dpu/nico-local-ovsdb-proxy.service",
-      "sha256": "dcab1a6eb1711a6e3c422fe02407693c07f58e0bfaa4d2d316b3f232b6fc4068"
-    },
-    {
-      "path": "examples/nico-local-dpf/dpu/nico-local-vf-link@.service",
-      "storage": "examples/nico-local-dpf/dpu/nico-local-vf-link@.service",
-      "sha256": "49bdd0faf19c06355d33700b0f041d61e69ef329ef3d7a2a55bbd0adf711b25c"
+      "path": "examples/nico-local-dpf/dpu/nico-local-mlx5.service",
+      "storage": "examples/nico-local-dpf/dpu/nico-local-mlx5.service",
+      "sha256": "ba4d9ba55ab0f63cb1f5f9c07397cf3450788ead98c3f44a7e230fc822052bae"
     },
     {
       "path": "examples/nico-local-dpf/dpu/ready-service-nodes.jq",
       "storage": "examples/nico-local-dpf/dpu/ready-service-nodes.jq",
-      "sha256": "3b6f6ee53211520142a503753b63412a929f923aaacdea087b50150f117dcf0b"
+      "sha256": "71f0956a3151e2a06f944f871fe5057fd86aecfc8e6b495f3bd2b9f1de0d67a6"
     },
     {
       "path": "examples/nico-local-dpf/dpu/routable-nodes.jq",
       "storage": "examples/nico-local-dpf/dpu/routable-nodes.jq",
-      "sha256": "e08c5663e8e4c0fd943e879423e6fe8dc17258fdc7b0deec9951bdc27747962c"
+      "sha256": "e674bde6eee754a554a34840d4154f046a79a4d5fdede7e83eb15e9960dc15f4"
+    },
+    {
+      "path": "examples/nico-local-dpf/dpu/run-mlx5-dpf.sh",
+      "storage": "examples/nico-local-dpf/dpu/run-mlx5-dpf.sh",
+      "sha256": "9cb7ae71d989bc14bb54829dbf31fb609bf5b98dbf273e0efdd433862032e4d5"
     },
     {
       "path": "examples/nico-local-dpf/dpu/run-scout.sh",
@@ -248,39 +978,64 @@
       "sha256": "e496ae22c9adfcd48810ff256e52179896a38e205cec9d469d21419f87d93c92"
     },
     {
+      "path": "examples/nico-local-dpf/dpu/sf-budget.py",
+      "storage": "examples/nico-local-dpf/dpu/sf-budget.py",
+      "sha256": "e221fb5adc2430bc9f968ecdadd59b029ab3684d0720f7fdab1df57f76b36462"
+    },
+    {
       "path": "examples/nico-local-dpf/dpu/wait-dpf-health.sh",
       "storage": "examples/nico-local-dpf/dpu/wait-dpf-health.sh",
-      "sha256": "f35a511c9acee378c6d40fa56e688ec7ad2449f8e934b5ecf928ffb39b78d3b7"
+      "sha256": "e84a7cb5a06ff61b69a4bb1cb7fd540990742c24429988e46b041ded908f3351"
     },
     {
       "path": "examples/nico-local-dpf/enroll.sh",
       "storage": "examples/nico-local-dpf/enroll.sh",
-      "sha256": "30aae89aefc5cf524b6a8cafc8511490a2e087ed3b8bb2586383549d1c086b77"
+      "sha256": "19a212f09ad43bc4e9acb66a535eeab5208178626e0a7cf4b099d9283763b8c9"
     },
     {
-      "path": "examples/nico-local-dpf/fabric/70-nico-fabric.network",
-      "storage": "examples/nico-local-dpf/fabric/70-nico-fabric.network",
-      "sha256": "e8444ebc648e0c2d354074040e2156e9956fb90bc792203cb363f59724fec684"
+      "path": "examples/nico-local-dpf/fabric/05-nico-fabric.network",
+      "storage": "examples/nico-local-dpf/fabric/05-nico-fabric.network",
+      "sha256": "e596b4597c6422288ba59121f8c8713dcf3047edfc9f43af0346b41bfb9b4251"
     },
     {
       "path": "examples/nico-local-dpf/fabric/Image.pkr.hcl",
       "storage": "examples/nico-local-dpf/fabric/Image.pkr.hcl",
-      "sha256": "7a97623f06f5763f9ea804fba29559b2c3b60407337ef1759909fd392f5bfbfa"
+      "sha256": "0420825d39892b478efd6365ee642eb54ceabe7da24f1adda6436501075d9eee"
     },
     {
       "path": "examples/nico-local-dpf/fabric/first-boot.sh",
       "storage": "examples/nico-local-dpf/fabric/first-boot.sh",
-      "sha256": "9c5c992ea919501d40897e21ea3a3766d7febb378368f5a582bb93b51e0e77f3"
+      "sha256": "76f5a8041a9e36e783720e62b3d38198842c358b35823c3ac21f291c016ebc97"
     },
     {
       "path": "examples/nico-local-dpf/fabric/frr.conf",
       "storage": "examples/nico-local-dpf/fabric/frr.conf",
-      "sha256": "5433714d186d48f828b53e8353d1bde6c8920cf8f2bef59382d819fe210aae57"
+      "sha256": "f5ab7ce923fde0d1e102902af5c328173f9ae7e0ab1460256986b07aa8bfc689"
     },
     {
       "path": "examples/nico-local-dpf/fabric/nico-local-fabric.service",
       "storage": "examples/nico-local-dpf/fabric/nico-local-fabric.service",
-      "sha256": "12494b684d517c94d721f593c63a579810bb9d3014a9b4080d5930525dbceeec"
+      "sha256": "062ac947f2df8bb12ffdd443f8fb5198aa8e0747966c45b8c5d7efe3cb44067f"
+    },
+    {
+      "path": "examples/nico-local-dpf/fabric/peers.awk",
+      "storage": "examples/nico-local-dpf/fabric/peers.awk",
+      "sha256": "5a056bccdad1469a773dc7c242b541bf730d928a19b4bd8edf761dcc65c900b0"
+    },
+    {
+      "path": "examples/nico-local-dpf/flavors/README.md",
+      "storage": "examples/nico-local-dpf/flavors/README.md",
+      "sha256": "23b6778b0289d784cd85ea96287bf64ade783f08444badb8bb972a48a299d8fb"
+    },
+    {
+      "path": "examples/nico-local-dpf/flavors/trusted-host.yaml",
+      "storage": "examples/nico-local-dpf/flavors/trusted-host.yaml",
+      "sha256": "6c2a572d9f50a9e77a96ef6420d0ddf0778b8f4a39926d7ac293b6574a88f211"
+    },
+    {
+      "path": "examples/nico-local-dpf/flavors/zero-trust.yaml",
+      "storage": "examples/nico-local-dpf/flavors/zero-trust.yaml",
+      "sha256": "6e5729884d7300ba0fdde9c03289fb0ec138299dcbff0f0f877f2bd9a24ba05a"
     },
     {
       "path": "examples/nico-local-dpf/get-token.sh",
@@ -300,12 +1055,12 @@
     {
       "path": "examples/nico-local-dpf/hbn-observations.sh",
       "storage": "examples/nico-local-dpf/hbn-observations.sh",
-      "sha256": "126cadef9442668d860731074dd84fb95e3ab8651f4aeab3fb11500242ed1ebb"
+      "sha256": "06415c72b1bb585b2d59983eb5c1566380f394cae40244b9d79edbc6d1099fe6"
     },
     {
       "path": "examples/nico-local-dpf/hbn-upstream/README.md",
       "storage": "examples/nico-local-dpf/hbn-upstream/README.md",
-      "sha256": "ae0b142fb7c295835eb072ff90548eec118c3d309229fa346abe30c237c0d8f8"
+      "sha256": "aa059efe4affeb7700928c95c0cb1b1556cd358048851d66c034ef783a5612b5"
     },
     {
       "path": "examples/nico-local-dpf/hbn-upstream/configure-management-ovn.sh",
@@ -323,14 +1078,9 @@
       "sha256": "955dbc246ce0c570f04629bcc80521f2fb1d0aea6f5e12c6c6bf725a59f389ff"
     },
     {
-      "path": "examples/nico-local-dpf/hbn-upstream/vf-flavor.jq",
-      "storage": "examples/nico-local-dpf/hbn-upstream/vf-flavor.jq",
-      "sha256": "b91485d16349e88401d80c9fe74e0213a037086c4d8b56659d76d83b7727cf0d"
-    },
-    {
       "path": "examples/nico-local-dpf/host-os/05-nico-local-admin.network",
       "storage": "examples/nico-local-dpf/host-os/05-nico-local-admin.network",
-      "sha256": "d61b13c8aedd258503305b740adfe3815f89bab6f6562092320e1c4bc31c7515"
+      "sha256": "b0d8e8126b7df701707b6fdb0e95bcf354604a796c10cf748f746065212ecf5b"
     },
     {
       "path": "examples/nico-local-dpf/host-os/91-nico-local-fmds.cfg",
@@ -340,7 +1090,7 @@
     {
       "path": "examples/nico-local-dpf/host-os/Image.pkr.hcl",
       "storage": "examples/nico-local-dpf/host-os/Image.pkr.hcl",
-      "sha256": "cbbce4b1577e630eb31cff57b09b654dd806bfc8f0b93fd0b0285bab34721c93"
+      "sha256": "e1e11d4c7bb4c374c1600a4e921de0113c1f6e2a2a637a824286fe897fc874ce"
     },
     {
       "path": "examples/nico-local-dpf/host-os/nico-local-tenant-bgp.service",
@@ -365,32 +1115,52 @@
     {
       "path": "examples/nico-local-dpf/prepare.sh",
       "storage": "examples/nico-local-dpf/prepare.sh",
-      "sha256": "c744d97be8b3577152c96cc20a5c0420f0899baa09f43e0078c113e125839f6d"
+      "sha256": "a9bd9cfa976de6a4361bf9adbec507ce4782f32f6030321ab83cb91d187dd47a"
+    },
+    {
+      "path": "examples/nico-local-dpf/progress.sh",
+      "storage": "examples/nico-local-dpf/progress.sh",
+      "sha256": "0517eb50ce1ab599e290bb1ec70ea464530f208d67335b6f3b1bfa94e67b167c"
     },
     {
       "path": "examples/nico-local-dpf/provision-dpf.sh",
       "storage": "examples/nico-local-dpf/provision-dpf.sh",
-      "sha256": "ece51ff21acb746364accd93406a6c0a987886ac4fde40120b2718756bc49da2"
+      "sha256": "523a4d385ba69f7413f9ca61906e7b868868966188dd0085ea16a39a03ceb624"
+    },
+    {
+      "path": "examples/nico-local-dpf/render-stack.py",
+      "storage": "examples/nico-local-dpf/render-stack.py",
+      "sha256": "0bf5be4eb85658130e4271c2c878b3f67a601bd9616ea9922de12c4287ce3189"
     },
     {
       "path": "examples/nico-local-dpf/run.sh",
       "storage": "examples/nico-local-dpf/run.sh",
-      "sha256": "2136998eb24f68cc774c00dfbc6e348abdd1197c50c8effb0322c6c04a521b68"
+      "sha256": "717e0eb6fcbd80a5d1053d2bc9334cb016b596d0e5afc3c46de735d7507cd5a6"
     },
     {
       "path": "examples/nico-local-dpf/src/bmc-proxy/main.go",
       "storage": "examples/nico-local-dpf/src/bmc-proxy/main.go.txt",
-      "sha256": "51329d08d21d77daf14c2bee671c2048fd3869da3c5a866505034569f41eb97b"
+      "sha256": "e37825133c8d5dfdc9057a887792256cd2cfb58ece58f5552abc84af6a59efc2"
     },
     {
       "path": "examples/nico-local-dpf/src/bmc-proxy/main_test.go",
       "storage": "examples/nico-local-dpf/src/bmc-proxy/main_test.go.txt",
-      "sha256": "8849514d0954e7cc2a98f3aee9e788bd7b32fc23519b5492aa2fd07f1471b06d"
+      "sha256": "c79f4c9e3dcbb207925e4f559d157c18bf7dbfc662cf3149c8455084a4b9ca9c"
     },
     {
       "path": "examples/nico-local-dpf/src/bmc-proxy/media.go",
       "storage": "examples/nico-local-dpf/src/bmc-proxy/media.go.txt",
-      "sha256": "10d940b2ce0159435ef21c3307df5d991c919c62c33edbac91326022e7accfb5"
+      "sha256": "426a970550f716e91b1a674c96716d3fa1ad19adf2d1f74ec70ce6571e864557"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/bmc-proxy/status.go",
+      "storage": "examples/nico-local-dpf/src/bmc-proxy/status.go.txt",
+      "sha256": "1086de43eb5f22cfa0be3b39bf4f9365d7aefb0969a0cde588a4a1d37006da37"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/bmc-proxy/status_test.go",
+      "storage": "examples/nico-local-dpf/src/bmc-proxy/status_test.go.txt",
+      "sha256": "d40794f119094b3e63e86098dcc9bbc6e648295ba236740820cbc6651fe591d6"
     },
     {
       "path": "examples/nico-local-dpf/src/bmc-proxy/testdata/installer.efi.hex",
@@ -398,19 +1168,9 @@
       "sha256": "4dadc7e4e228511a04337debb19e3d23c8823c5d4e389b94e803c659cf70ebfb"
     },
     {
-      "path": "examples/nico-local-dpf/src/devlink/main.go",
-      "storage": "examples/nico-local-dpf/src/devlink/main.go.txt",
-      "sha256": "a3a30228086c5fc9471682f1f90212f7169fd91f198a9513e25ac0dd6109f0de"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/devlink/main_test.go",
-      "storage": "examples/nico-local-dpf/src/devlink/main_test.go.txt",
-      "sha256": "a4f73ecb99c525b968f355121d3bea42d8af3f957396cc0a71faf690a68fe56d"
-    },
-    {
       "path": "examples/nico-local-dpf/src/dhcp-relay/main.go",
       "storage": "examples/nico-local-dpf/src/dhcp-relay/main.go.txt",
-      "sha256": "9a1f0c27d3ae4d55042689f700e9101cb0555e6b2a44cb689d89f687ae01e6f6"
+      "sha256": "68bb987fe00852062c8645bc76115faa4ca8b12a792fbaad3191cbb4ab15cc6d"
     },
     {
       "path": "examples/nico-local-dpf/src/dhcp-relay/main_test.go",
@@ -425,12 +1185,12 @@
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/Chart.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/Chart.yaml",
-      "sha256": "3085551197eab5ded60795b360cc1e39fbc34484adfefe4555984eeba32f7be8"
+      "sha256": "339d73ccb972097da3b334ccf3df7fa5e91f3578826c732c4f55e4ffca22eb72"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/README.md",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/README.md",
-      "sha256": "b993721b59424feae1a9e6e3eda5c5587ad7596ec780b33bd10ed44ff1afa01e"
+      "sha256": "13f654daae077b1382d32ea5f25a5a454b831a16653771ad2f6c4e2e495fc2ae"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/.helmignore",
@@ -440,12 +1200,12 @@
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/Chart.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/Chart.yaml",
-      "sha256": "0dffc6cd0a916644a55cc654f8903e8ac64d84d80f191830990a5f234fa4116f"
+      "sha256": "1f16cd4c3d581d7c7e1c8e5e946992b053d1e7a8d761eb2b3e824ec8adf1d5f4"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/README.md",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/README.md",
-      "sha256": "7ae1e26a2784fbcb076c6e55b072ac2559fb7a8189e9d58955a796e7649ac52d"
+      "sha256": "6a8a1f7786445a3b43d5206c4b8a839b55ba30296ccf26f1b0def59b2e89e587"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/templates/_helpers.tpl",
@@ -455,37 +1215,37 @@
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/templates/crds/svc.dpu.nvidia.com_servicechains.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/templates/crds/svc.dpu.nvidia.com_servicechains.yaml",
-      "sha256": "c1dd3f3c50c1c4d5a21515581c65d025e69e59f42ac5089197a48bd887885939"
+      "sha256": "d92ffa559cd204f5617aa433636f737262920bf52d38bdf210d870ffeb61d018"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/templates/crds/svc.dpu.nvidia.com_serviceinterfaces.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/templates/crds/svc.dpu.nvidia.com_serviceinterfaces.yaml",
-      "sha256": "3ff495d48e634c2146357bd4bd4de68fe91e40e5d04d46d8d338c4daf4d61115"
+      "sha256": "2c36547b9792f6cb4eb9c9c75ee75310e60713bb24229b582769cba84b9749e2"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/templates/daemonset.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/templates/daemonset.yaml",
-      "sha256": "cfbd3acabb87aacab167812d8142dcf0c6695d92646667ae9a73a09dd9cb0e9c"
+      "sha256": "2c3cd2ba4da6f45432df538e9ab0ec4a6aa87e2df0da5b233386f96dffb8ef9f"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/templates/iprequest-nad.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/templates/iprequest-nad.yaml",
-      "sha256": "76b41c5045f925eab92fcb1979dcbaf155e5bd97d6212651338b742b37057310"
+      "sha256": "0ee6fa2a3482f2a0cebb53892ec785de48299d930ac022233618a2b41edd76cd"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/templates/manager-rbac.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/templates/manager-rbac.yaml",
-      "sha256": "a4f8f29cc59230cf6b0c36b4ea1c51b3b293f414a364773c53a177dbdf675198"
+      "sha256": "fd88253a37330d85e7059a13b9ac16de2a2d247ba908a10110af4ed399b2ecfc"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/templates/serviceaccount.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/templates/serviceaccount.yaml",
-      "sha256": "93560028c65348db9b6dd8974d59e09498a7ef11abe3452bcbc70372c6c98999"
+      "sha256": "d3f43792ca8b6176d2650b036a1d7ec359feae9d688135fea9593fc2f205804f"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/values.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sfc-controller/values.yaml",
-      "sha256": "708fc12d53406f387b48426faba2ee6af5f699d7289d1227bf3f7ce2cfceda49"
+      "sha256": "ac5a6493d8cc16a74e07253310d1b00d5b26087221947c34865324b96b278b90"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/.helmignore",
@@ -495,12 +1255,12 @@
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/Chart.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/Chart.yaml",
-      "sha256": "7319ad73d84843820afeb8b41e1c59803379290ff570016335e19e5f4a1c7347"
+      "sha256": "0438392364c917f88fbfb78be19e71ccd4d0a13e7823eb81fe39c445ae2cac22"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/README.md",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/README.md",
-      "sha256": "88a5b438ba26654f9571845ebcce38f50f50aef551763dd3734b6b1e316a5414"
+      "sha256": "31bf9625baae0311ea90dd3515f28ad642a9954f9baef7c289adcf032a36893e"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/templates/_helpers.tpl",
@@ -510,47 +1270,77 @@
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/templates/daemonset.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/templates/daemonset.yaml",
-      "sha256": "56652da7c5201ec88ccf3433eede8ab3caea5ff56a03b8d9275f388d2a48b36c"
+      "sha256": "d73b8964a07d439b26781570f1e93be1d6dd70025dc2e584861f52d24d88c711"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/templates/serviceaccount.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/templates/serviceaccount.yaml",
-      "sha256": "b8477e49ac8141fb4f4952c4ff3fdbf3f7549ce430c61d72c19fc7ab425c6995"
+      "sha256": "993b6f4f1a73c3e597c4274a7c52ca6c03321d08092165ac1e383ac0a06370e1"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/templates/sriovdp-config.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/templates/sriovdp-config.yaml",
-      "sha256": "2911e09b505496d7d7f3f26e42827b0224e27abed41e1c8fa892e3504bd7e2d3"
+      "sha256": "5b6f98c530a6b6b0aa9fb3fd320f36df9469891b3057a47d030b638fe1930d0a"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/values.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/charts/sriov-device-plugin/values.yaml",
-      "sha256": "2409f797ba5bfd8e18ed06b1a59325cfacd624c7b684d634eba6723bc47ee372"
+      "sha256": "f691b693de3387fc6c5137a8f87029129c008ded97f2fb34f75c6d6ec79d58ba"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/tools/configure.sh",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/tools/configure.sh",
-      "sha256": "99835b124384270ebb4769d09976db44e78152c21f4f482b11325d6223a97e9c"
+      "sha256": "299e21fa15b209de9febd8b914d8ff2849ae370f8dafd28053ed1d731afbea3d"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/values.yaml",
       "storage": "examples/nico-local-dpf/src/dpu-hardware-chart/values.yaml",
-      "sha256": "8a08e5dd8c06a790053558318dfeb876621a2f649fc4fae490ea5d8106dc2417"
+      "sha256": "70e4d8673d90c610403074ec3b20d243d28d7e7a610fe20efb610e78b444ea5b"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/firmware-installer/download.go",
+      "storage": "examples/nico-local-dpf/src/firmware-installer/download.go.txt",
+      "sha256": "7e9901a0302df3d3ed7383af241377867aa0bbd19fac4003cec923f630e602b7"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/firmware-installer/download_test.go",
+      "storage": "examples/nico-local-dpf/src/firmware-installer/download_test.go.txt",
+      "sha256": "32804abe0af630c77a803f0ce8db59787278b05a977df618f449868c35801079"
     },
     {
       "path": "examples/nico-local-dpf/src/firmware-installer/main.go",
       "storage": "examples/nico-local-dpf/src/firmware-installer/main.go.txt",
-      "sha256": "f06e8c8a37fb76dfb138a4dcbd9b277662e7402ad7ffca1ed7bd2a0ccb4fd0aa"
+      "sha256": "a2fe41c360b7fdb6ca357fb3e25de5f7b4c80a63cb6017975905098eb4397575"
     },
     {
       "path": "examples/nico-local-dpf/src/firmware-installer/main_test.go",
       "storage": "examples/nico-local-dpf/src/firmware-installer/main_test.go.txt",
-      "sha256": "d95c041460e6fd933e186fe5a773bd859413032fa8ff06d187adc5979cae17dd"
+      "sha256": "8f4b054451a93a42406de4b94ec964a86b75c6e9bc92e8d086bd1bdfdb852cdc"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/firmware-installer/raw.go",
+      "storage": "examples/nico-local-dpf/src/firmware-installer/raw.go.txt",
+      "sha256": "c509827373b47b2f5e29b9083dda914c23360c608b6decb8bce5f9e6a255046d"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/firmware-installer/raw_test.go",
+      "storage": "examples/nico-local-dpf/src/firmware-installer/raw_test.go.txt",
+      "sha256": "f58a9ed29f1b776e28e2e9dcd0cd3593a7b28653158ebf4bfd864dc7b9c316ec"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/firmware-installer/status.go",
+      "storage": "examples/nico-local-dpf/src/firmware-installer/status.go.txt",
+      "sha256": "e4954ed21bfb9ca74875eb78cb1ade89a60c00980f8cb01ac90033e5b3541acd"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/firmware-installer/status_test.go",
+      "storage": "examples/nico-local-dpf/src/firmware-installer/status_test.go.txt",
+      "sha256": "47b92972db47df94eefbba6ec2bc868f4b594ad1a27b4ac1beb4ce9886cb4a65"
     },
     {
       "path": "examples/nico-local-dpf/src/firmware-installer/target.go",
       "storage": "examples/nico-local-dpf/src/firmware-installer/target.go.txt",
-      "sha256": "b8aabbbf64030e3769d2711153257351dae98e87477885f240587f3e86da8617"
+      "sha256": "3326475b1b4a2d12842c312fd1d799039c797a67438cb42218829bfbbe11a715"
     },
     {
       "path": "examples/nico-local-dpf/src/firmware-installer/target_test.go",
@@ -565,7 +1355,7 @@
     {
       "path": "examples/nico-local-dpf/src/firmware-media/main.go",
       "storage": "examples/nico-local-dpf/src/firmware-media/main.go.txt",
-      "sha256": "6370782c340f997b3fa10c90f0a92ae00cd4996ce1b7a4b1d830d2f3c2bf6312"
+      "sha256": "2769f1b6cb086d88f0fb7cc217b7c411586ea1435ffde67056449a0298640741"
     },
     {
       "path": "examples/nico-local-dpf/src/firmware-media/main_test.go",
@@ -580,22 +1370,22 @@
     {
       "path": "examples/nico-local-dpf/src/flint/main.go",
       "storage": "examples/nico-local-dpf/src/flint/main.go.txt",
-      "sha256": "f7f202f8e853b65fadb8ad35cfef182e0e1bc9f87040648aba63f024e0474d10"
+      "sha256": "b587aab97a26884848c773acef600da6a56a693693fdc2986d158bbe5cd3c1b8"
     },
     {
       "path": "examples/nico-local-dpf/src/flint/main_test.go",
       "storage": "examples/nico-local-dpf/src/flint/main_test.go.txt",
-      "sha256": "2910191d1cc1ed6aab22387476c42ac3dd97c20734b0ddd5fc224c1a4c6cdf5d"
+      "sha256": "fc0be4d8938c0b0b56d911394e9a732f30b916fc81baf1ca88081dddafa6f87b"
     },
     {
       "path": "examples/nico-local-dpf/src/hardware-init/main.go",
       "storage": "examples/nico-local-dpf/src/hardware-init/main.go.txt",
-      "sha256": "e95f50e1002b2dcbc8bfdb88f0c12676817eb648afcbba623eb55ec6052beeed"
+      "sha256": "aa134a7a66a62babff140d6a07f3c5c8d0c75684711e94d184a6f2f1b6b0fe1c"
     },
     {
       "path": "examples/nico-local-dpf/src/hardware-init/main_test.go",
       "storage": "examples/nico-local-dpf/src/hardware-init/main_test.go.txt",
-      "sha256": "fd672aa73da5b396b825cf66eaddbf67d43039581a1c3729cfac30195fcc456f"
+      "sha256": "13aed1fad6bc0f0d0ad544416975e5eeb882ce2478ac18a0245ceae992337a35"
     },
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/.helmignore",
@@ -605,27 +1395,32 @@
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/Chart.yaml",
       "storage": "examples/nico-local-dpf/src/hbn-chart/Chart.yaml",
-      "sha256": "5a0ed1df9c9765ec765c6c160469dc1a47844d7ac31013b24392242b88aa77bb"
+      "sha256": "9eb92184e14ca0acd13210f2a3e14b2152dba05c6e447a47b4c87a37d6b44022"
     },
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/README.md",
       "storage": "examples/nico-local-dpf/src/hbn-chart/README.md",
-      "sha256": "17935a85a507fc56e9632d29451abe0d1e856335ee43345053f37e9f34496ba8"
+      "sha256": "a175e74bb14f9c7112f5670d73268a202520d0c2495dd4d8ea511c3e23b296e6"
     },
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/files/configure-supervisor.sh",
       "storage": "examples/nico-local-dpf/src/hbn-chart/files/configure-supervisor.sh",
-      "sha256": "d68c22db039caff7a961d1506e8f15d271b06c6f4d3fe235855026779b3e9259"
+      "sha256": "b34b1f77d277848726bd8aa65cdebbb88330f0a9a0b7a8a5b2adce56d1c40705"
     },
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/files/configure-uplink-mtu.sh",
       "storage": "examples/nico-local-dpf/src/hbn-chart/files/configure-uplink-mtu.sh",
-      "sha256": "358933bcffa88fe21725f03cab3c03ea93e74318b5d756c0ee5c13a7a35c49d3"
+      "sha256": "863b2b8e268b62a6b8ed11eec6b07a6caa6bf808a86f1ec4ab32d452f053ada9"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/hbn-chart/files/nvued-logrotate.conf",
+      "storage": "examples/nico-local-dpf/src/hbn-chart/files/nvued-logrotate.conf",
+      "sha256": "1c81c30837ddb78df2fca51a982b8d8d7d113c7b0705378738ec836eafbb969b"
     },
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/templates/_hardware.tpl",
       "storage": "examples/nico-local-dpf/src/hbn-chart/templates/_hardware.tpl",
-      "sha256": "6fd74915ae6e215f7ca8f8e4dd67d72615a288819d8bf9a3b45da86dfd8a6a4c"
+      "sha256": "10a12936068b28688cb6414f0d814fc92c43ba59a5114b4aecf647fb4e80cbe8"
     },
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/templates/_helpers.tpl",
@@ -635,22 +1430,22 @@
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/templates/config-data.yaml",
       "storage": "examples/nico-local-dpf/src/hbn-chart/templates/config-data.yaml",
-      "sha256": "822c091f15c8d829148dceb8f161d1288a71fb65dacca51fcdf23bb9ff479e46"
+      "sha256": "d038151548b8a124f790bc6df6828018c392050e8508582bba32696488480e63"
     },
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/templates/daemonset.yaml",
       "storage": "examples/nico-local-dpf/src/hbn-chart/templates/daemonset.yaml",
-      "sha256": "5344fc6fccae859d9b50b14ce62c3ede7870e73a8f846b506a532e8c230d1ca5"
+      "sha256": "aa5d458e6ec81a5de08fbcac7be97129d624d3842a40b2bde1fa18f669b2a85a"
     },
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/templates/hardware-config.yaml",
       "storage": "examples/nico-local-dpf/src/hbn-chart/templates/hardware-config.yaml",
-      "sha256": "c469261419199e9f2aa98b1d0b762d1b046073c33105e6c027b5246cfefc5535"
+      "sha256": "7c219481229a1daa61bc782a14bc0a0be3743cb3630069fb3351ab603fa41b2c"
     },
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/templates/service.yaml",
       "storage": "examples/nico-local-dpf/src/hbn-chart/templates/service.yaml",
-      "sha256": "371eac053890fcdfe48720cae6de672baa7141b640b922b85bf55e05754880ac"
+      "sha256": "527588e7771df6bdac4ee22e38cbbc3360a425901625c71a014b3a561bd8daa7"
     },
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/tools/configure-site.sh",
@@ -675,22 +1470,12 @@
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/values.yaml",
       "storage": "examples/nico-local-dpf/src/hbn-chart/values.yaml",
-      "sha256": "8deaf09c8182a8a6b356b2aa7b4f312f2069268ebb7f10608b1ac4a9d7b1527b"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/hbn-ip/main.go",
-      "storage": "examples/nico-local-dpf/src/hbn-ip/main.go.txt",
-      "sha256": "e0d8628b2d706b318e831ce7b1cc7a1b53c413767ee713e6e17f65331c6a68ed"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/hbn-ip/main_test.go",
-      "storage": "examples/nico-local-dpf/src/hbn-ip/main_test.go.txt",
-      "sha256": "9dd0df23d17f83fb3acc2856d0e686bf30a39aff3a591fd7421ceaa098b5d979"
+      "sha256": "b7085a8901ac0ff6e973015e9a9b4acaf3286225f8ac4fb03e07ff82ac56ade1"
     },
     {
       "path": "examples/nico-local-dpf/src/host-firmware-installer/main.go",
       "storage": "examples/nico-local-dpf/src/host-firmware-installer/main.go.txt",
-      "sha256": "f1c9039b1a0e2a706c241891cb680e29358e1092891690b08319f18fdfc45257"
+      "sha256": "7928322e7bbd597b14605a3119b60820d2654c0159c6e0ba587a421834266683"
     },
     {
       "path": "examples/nico-local-dpf/src/host-firmware-installer/main_test.go",
@@ -698,54 +1483,29 @@
       "sha256": "a27ded1de402e911ed2794343d042cc31af1ea667e5713fafc752991adb9c5b5"
     },
     {
-      "path": "examples/nico-local-dpf/src/host-link/main.go",
-      "storage": "examples/nico-local-dpf/src/host-link/main.go.txt",
-      "sha256": "91d2241eb85301ede6cbad496afcb2d285793560332b2e5b987aa2568b65ee49"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/host-link/main_test.go",
-      "storage": "examples/nico-local-dpf/src/host-link/main_test.go.txt",
-      "sha256": "56bd4276e886729d86992ad1aca5b93b2ca7140f362953299ecbeefe0b8d4d62"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/host-link/pf.go",
-      "storage": "examples/nico-local-dpf/src/host-link/pf.go.txt",
-      "sha256": "347e18c46255bc709275d45d86ee90e1da54f22c2307e882861da31bd85dd536"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/host-link/pf_test.go",
-      "storage": "examples/nico-local-dpf/src/host-link/pf_test.go.txt",
-      "sha256": "0c9333287fcbaadbf9db28029e09e32097be68dba47d7d5acb9e3f2e555a95d0"
-    },
-    {
       "path": "examples/nico-local-dpf/src/installer-media/main.go",
       "storage": "examples/nico-local-dpf/src/installer-media/main.go.txt",
-      "sha256": "502d038f6c432a0ef9fe36b52b334ca361e6149c1dc26b3462cc88ae7304553b"
+      "sha256": "c70361fa8a69a6ba49302e3a67972c7d5ec25efbef24c0a2b6b19499672d336b"
     },
     {
       "path": "examples/nico-local-dpf/src/installer-media/main_test.go",
       "storage": "examples/nico-local-dpf/src/installer-media/main_test.go.txt",
-      "sha256": "434f21442883229eff0522ec591747d928cb9c147565573403dc3ddfbc04fee6"
+      "sha256": "921645f0ee195f2ab7430a5380589525978eafb90d0108596be9fd2103598f45"
     },
     {
-      "path": "examples/nico-local-dpf/src/internal/hardwarestate/identity.go",
-      "storage": "examples/nico-local-dpf/src/internal/hardwarestate/identity.go.txt",
-      "sha256": "eeef6e8d66034d8fbae48ba1ada33e51f67fb507cb4e530b1d71349b23552ae3"
+      "path": "examples/nico-local-dpf/src/internal/installermedia/bfb.go",
+      "storage": "examples/nico-local-dpf/src/internal/installermedia/bfb.go.txt",
+      "sha256": "0e8726499e6b34c038927e340c2d71fc0eb556222b19069ba31affd414c1b6b0"
     },
     {
-      "path": "examples/nico-local-dpf/src/internal/hardwarestate/identity_test.go",
-      "storage": "examples/nico-local-dpf/src/internal/hardwarestate/identity_test.go.txt",
-      "sha256": "de5b7fbff1ba084422a0c7e31c289dfe485a3bfab957bc4383e9c50dd91d3e0b"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/internal/hardwarestate/state.go",
-      "storage": "examples/nico-local-dpf/src/internal/hardwarestate/state.go.txt",
-      "sha256": "c2e6ebc75da5d38a94a1b21a1688caa8a0088a163c94860fce837988883e26e7"
+      "path": "examples/nico-local-dpf/src/internal/installermedia/bfb_test.go",
+      "storage": "examples/nico-local-dpf/src/internal/installermedia/bfb_test.go.txt",
+      "sha256": "d87d956aa58f875c40729845b5833fefe8925414b2c7a4471f55fff5395d9862"
     },
     {
       "path": "examples/nico-local-dpf/src/internal/installermedia/completion.go",
       "storage": "examples/nico-local-dpf/src/internal/installermedia/completion.go.txt",
-      "sha256": "70a547246b9c00b3463bd8eb4a5770a1c346764d56a223cf139a7f1199c94711"
+      "sha256": "6e6631fd9f064b96cf757a7e009f8364ad39a711943d7468b8e34782c086d1c1"
     },
     {
       "path": "examples/nico-local-dpf/src/internal/installermedia/completion_test.go",
@@ -753,9 +1513,24 @@
       "sha256": "d00969f3e9d3b69d67b50550fe419d1ec029be2233db7544fa98d918c4ca6d63"
     },
     {
+      "path": "examples/nico-local-dpf/src/internal/installermedia/disk_linux.go",
+      "storage": "examples/nico-local-dpf/src/internal/installermedia/disk_linux.go.txt",
+      "sha256": "d4f0b965baa893f707c72736e67063475f92e0e7e3c716876bbea2a1b523cf91"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/internal/installermedia/disk_linux_test.go",
+      "storage": "examples/nico-local-dpf/src/internal/installermedia/disk_linux_test.go.txt",
+      "sha256": "c2976c7f71fc25aa2e183a95d4ae2c4f3cccb4a74e894c08d96740f98989af41"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/internal/installermedia/disk_other.go",
+      "storage": "examples/nico-local-dpf/src/internal/installermedia/disk_other.go.txt",
+      "sha256": "d3ba35d03a3d92ee7ea03cf9aaaa1c4a01bc88370a17082126c5fce5ec1da284"
+    },
+    {
       "path": "examples/nico-local-dpf/src/internal/installermedia/media.go",
       "storage": "examples/nico-local-dpf/src/internal/installermedia/media.go.txt",
-      "sha256": "208de4063eeebbb3a68eab2acd7581cb2b62c0d4c02a51d79264aa9f79026636"
+      "sha256": "0ead5616fc053ad4c63a5d011c7d788ce6c20a64201be72fe2e46afa7597a8a8"
     },
     {
       "path": "examples/nico-local-dpf/src/internal/installermedia/media_test.go",
@@ -768,84 +1543,104 @@
       "sha256": "43111a2eb98298386acb1131897df31573cda94dfd485fd8fa08443a655e564f"
     },
     {
+      "path": "examples/nico-local-dpf/src/internal/installermedia/status.go",
+      "storage": "examples/nico-local-dpf/src/internal/installermedia/status.go.txt",
+      "sha256": "b8eeaa18d8c953fd19a6ce07795b8d0a6c06f88f4a0c4f5d630a9dfc5a15f586"
+    },
+    {
       "path": "examples/nico-local-dpf/src/internal/installermedia/testdata/installer.efi.hex",
       "storage": "examples/nico-local-dpf/src/internal/installermedia/testdata/installer.efi.hex",
       "sha256": "4dadc7e4e228511a04337debb19e3d23c8823c5d4e389b94e803c659cf70ebfb"
     },
     {
-      "path": "examples/nico-local-dpf/src/mlnx-sf/main.go",
-      "storage": "examples/nico-local-dpf/src/mlnx-sf/main.go.txt",
-      "sha256": "c08494c24f3d1d727b4ca7c998c6cec2b9be750e380cf43e7afbf32d4f7054df"
+      "path": "examples/nico-local-dpf/src/internal/mftadapter/adapter.go",
+      "storage": "examples/nico-local-dpf/src/internal/mftadapter/adapter.go.txt",
+      "sha256": "79ffd78c4ed6a5438d0e9f1f3a24edf4085b8ca1a8cdad3c7a660f58e7cbde01"
     },
     {
-      "path": "examples/nico-local-dpf/src/mlnx-sf/main_test.go",
-      "storage": "examples/nico-local-dpf/src/mlnx-sf/main_test.go.txt",
-      "sha256": "af12e0cd41869ca836156943c1203318efe96564c0038980a4161de9ca950fbb"
+      "path": "examples/nico-local-dpf/src/internal/mftadapter/adapter_test.go",
+      "storage": "examples/nico-local-dpf/src/internal/mftadapter/adapter_test.go.txt",
+      "sha256": "85de6293f3e85f039a494b01becf40c1fbff95ee15a688b9a8b895df2b71aa23"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/internal/mftadapter/runtime.go",
+      "storage": "examples/nico-local-dpf/src/internal/mftadapter/runtime.go.txt",
+      "sha256": "c94e3871bb8f2deb9b55a04077ebeeb426ff34198614f9ea13ce687129f612f7"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/internal/mlx5pci/pci.go",
+      "storage": "examples/nico-local-dpf/src/internal/mlx5pci/pci.go.txt",
+      "sha256": "c0fded7e6b30e8da002fe915f1d3f110fc50d1efe776fc6c859d7e9e802d6ce8"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/internal/mlx5pci/pci_test.go",
+      "storage": "examples/nico-local-dpf/src/internal/mlx5pci/pci_test.go.txt",
+      "sha256": "c63068ed8d826a157a3bae1569ae5135920d20abf6d01ac21da98c8f49d346b6"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlx5-dpf/main.go",
+      "storage": "examples/nico-local-dpf/src/mlx5-dpf/main.go.txt",
+      "sha256": "5d534a53493566ff0e28077ce297bbe818ab170b0cfd976f1ec4042a8368e752"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlx5-dpf/main_test.go",
+      "storage": "examples/nico-local-dpf/src/mlx5-dpf/main_test.go.txt",
+      "sha256": "9fba6abbec2f5a5037cd106b3227de4080752d28c7d3a0c080ceff82cd4bc6a0"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlx5-dpf/network.go",
+      "storage": "examples/nico-local-dpf/src/mlx5-dpf/network.go.txt",
+      "sha256": "a5119c718f718a3a9d214171e558219671abd9c1f08624f02b8a6e7a771b8b3d"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlx5-dpf/network_test.go",
+      "storage": "examples/nico-local-dpf/src/mlx5-dpf/network_test.go.txt",
+      "sha256": "088a559986f7c41a9c66054d7955856f252df694671937865b35744dcdcf99dc"
     },
     {
       "path": "examples/nico-local-dpf/src/mlxconfig/main.go",
       "storage": "examples/nico-local-dpf/src/mlxconfig/main.go.txt",
-      "sha256": "175916154cd335c25d9191fa9661c3a004bf5a5f743e2c8baa4fcdfd859f9e6f"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/mlxconfig/main_test.go",
-      "storage": "examples/nico-local-dpf/src/mlxconfig/main_test.go.txt",
-      "sha256": "25ca612ef84fb3eb47778f12505400e0511ddbbfea06dea61aa3204d1850c82c"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/mlxconfig/testdata/README.md",
-      "storage": "examples/nico-local-dpf/src/mlxconfig/testdata/README.md",
-      "sha256": "d78919be387c5bd95f563b918dab12b53b4a73dbc3fe635a4254cd0deb6d218c"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/mlxconfig/testdata/check_dpu_mode.sh",
-      "storage": "examples/nico-local-dpf/src/mlxconfig/testdata/check_dpu_mode.sh",
-      "sha256": "20854d40bf8b09b5f9e49631cd2e14ddc63ef8a4e66a1779a481812d27836923"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/mlxdevm/main.go",
-      "storage": "examples/nico-local-dpf/src/mlxdevm/main.go.txt",
-      "sha256": "0d8a5f3f4671a80ee5c8897db0362a4dd5530b95d756f07fbd26ef92db794a49"
+      "sha256": "245cbe738b3dd059b58b20ba2fbfd722e60cff3ea56a5b8aad5209cddc5f71fb"
     },
     {
       "path": "examples/nico-local-dpf/src/mlxfwreset/main.go",
       "storage": "examples/nico-local-dpf/src/mlxfwreset/main.go.txt",
-      "sha256": "a7bac13d6fa32c383cdedc8ece9ace5b04d975878a4498f0d9a8ce45f651e8f0"
+      "sha256": "10bc1efcc885bba1a946b8429f6521d106c0aca083ddb65be0344dd5a543b966"
     },
     {
       "path": "examples/nico-local-dpf/src/mlxprivhost/main.go",
       "storage": "examples/nico-local-dpf/src/mlxprivhost/main.go.txt",
-      "sha256": "34d8c27b1976f33f17de3b17be2e6ae5984d65f0ca73de6bee40586dea18ee46"
+      "sha256": "f720714ff320262bce970deae616b5b803893242ec1b62caf1406948e6094a81"
     },
     {
-      "path": "examples/nico-local-dpf/src/mlxprivhost/main_test.go",
-      "storage": "examples/nico-local-dpf/src/mlxprivhost/main_test.go.txt",
-      "sha256": "6d44942dc0fa9cb13916e5f2b3bfbc838fe70f42691041bc9e36ce4e9fdb5749"
+      "path": "examples/nico-local-dpf/src/ovs-cni/cleanup_test.go",
+      "storage": "examples/nico-local-dpf/src/ovs-cni/cleanup_test.go.txt",
+      "sha256": "25f8ea6b60000b5af03dde4b5c28d99bb966f9239889185078144b6ad82cb378"
     },
     {
       "path": "examples/nico-local-dpf/src/ovs-cni/external.go",
       "storage": "examples/nico-local-dpf/src/ovs-cni/external.go.txt",
-      "sha256": "923d31d2bcf1ff0782b5d7cfea416960c6bdd88b461609966109a05f7f604573"
+      "sha256": "c8982f2d8d6244d646f2f6b8cfbd9340f89080d1faf11b4c3fd8aece78d7ec5d"
     },
     {
       "path": "examples/nico-local-dpf/src/ovs-cni/linked.go",
       "storage": "examples/nico-local-dpf/src/ovs-cni/linked.go.txt",
-      "sha256": "29c6af9dfed0ab80b9428e48a842176aeaa09f2c2f5c14138c3e02adaf6889ee"
+      "sha256": "8a39ed0e0c36687f023db14eff4c94d8d8de5fd6dc2f0a47c87090d5605f60fd"
     },
     {
       "path": "examples/nico-local-dpf/src/ovs-cni/linked_test.go",
       "storage": "examples/nico-local-dpf/src/ovs-cni/linked_test.go.txt",
-      "sha256": "7d8dc9b9288706cd5c70caf215d230ff89cc4dd8365dddbfe5ac4cec7633300d"
+      "sha256": "074917c927870a31758734c7128e1ed1b31beb7146a4ea6acb4751a7ccd5c6cf"
     },
     {
       "path": "examples/nico-local-dpf/src/ovs-cni/main.go",
       "storage": "examples/nico-local-dpf/src/ovs-cni/main.go.txt",
-      "sha256": "9bac56884e04375685571ae720e619340a926072d51481263ec11fb54d679185"
+      "sha256": "583e25d14492837c2b5de6e47f163a4c11048b89afd34f53a485df193fae17eb"
     },
     {
       "path": "examples/nico-local-dpf/src/ovs-cni/main_test.go",
       "storage": "examples/nico-local-dpf/src/ovs-cni/main_test.go.txt",
-      "sha256": "1430a57695bd0c9dede43205d2dafc2db49641cb794e101721595a918073c67e"
+      "sha256": "c2bb7c836f16f4cc558f76a7eead7d88085b0654df46c4646438f7b125063d5f"
     },
     {
       "path": "examples/nico-local-dpf/src/ovs-cni/mtu_test.go",
@@ -853,29 +1648,9 @@
       "sha256": "5757d459353dbb0c4a65c627b4b70fc0271687287f158d84ec95e590d9c659d5"
     },
     {
-      "path": "examples/nico-local-dpf/src/ovsdb-proxy/README.md",
-      "storage": "examples/nico-local-dpf/src/ovsdb-proxy/README.md",
-      "sha256": "d7b2782ada1957f143535cba04a717b74d318f8b4ee8498d47d89c0b48aa9078"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/ovsdb-proxy/identity_linux.go",
-      "storage": "examples/nico-local-dpf/src/ovsdb-proxy/identity_linux.go.txt",
-      "sha256": "9bc112bd2d4eb4abd5dcda496d73c1e4e9464116dd1b5d4ae3a91b817127aab9"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/ovsdb-proxy/main.go",
-      "storage": "examples/nico-local-dpf/src/ovsdb-proxy/main.go.txt",
-      "sha256": "5b9f75635c8acea0be3fd4e04bba9c477522b3ebbdd1d984a277d638dbe09920"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/ovsdb-proxy/main_test.go",
-      "storage": "examples/nico-local-dpf/src/ovsdb-proxy/main_test.go.txt",
-      "sha256": "8fbbffe856718877eb49f1fe434d18a137f5d584eb8434f55e8e3a1a1c600384"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/ovsdb-proxy/rewrite.go",
-      "storage": "examples/nico-local-dpf/src/ovsdb-proxy/rewrite.go.txt",
-      "sha256": "63201b86348d85acfc529614f9b9b43d7159e4a362e169067b1e70932d1b882f"
+      "path": "examples/nico-local-dpf/src/ovs-cni/native_test.go",
+      "storage": "examples/nico-local-dpf/src/ovs-cni/native_test.go.txt",
+      "sha256": "51ce89595f6dc036608834f324b9b0cb58864e47a01fb3e3410f1be8b076b673"
     },
     {
       "path": "examples/nico-local-dpf/src/platform-detect/main.go",
@@ -890,27 +1665,17 @@
     {
       "path": "examples/nico-local-dpf/src/registry-proxy/main.go",
       "storage": "examples/nico-local-dpf/src/registry-proxy/main.go.txt",
-      "sha256": "8adbd03e36d703fc9a7bbabc818060d9a2bc2d4de4c19dcc6903f9eca88f182f"
+      "sha256": "3ac76704d0d780db86de835552d8a6157f93d2e71348fed7b1cd4d6820ff0ea6"
     },
     {
       "path": "examples/nico-local-dpf/src/tenant-bgp/main.go",
       "storage": "examples/nico-local-dpf/src/tenant-bgp/main.go.txt",
-      "sha256": "dfd21e52be718fdf65d60db1d6bb03588c540bdd453ec52ff101f69450e03c86"
+      "sha256": "bff9f1ac59a8ce2a777b593ed3e5459c8b16b204353c03e37518364d41e5fb1d"
     },
     {
       "path": "examples/nico-local-dpf/src/tenant-bgp/main_test.go",
       "storage": "examples/nico-local-dpf/src/tenant-bgp/main_test.go.txt",
       "sha256": "d18aa9ec415c2233e79b2713bca8af640f12acb6d5f00ff9108fdf7a6d7b50d7"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/vf-link/main.go",
-      "storage": "examples/nico-local-dpf/src/vf-link/main.go.txt",
-      "sha256": "7c14e47df77a17fc26f77a30a55cc75c38264ab2e681ec2f0d1b686a563824b7"
-    },
-    {
-      "path": "examples/nico-local-dpf/src/vf-link/main_test.go",
-      "storage": "examples/nico-local-dpf/src/vf-link/main_test.go.txt",
-      "sha256": "279b110c9107b9b9fffca7eee8091ed62c740e733743c2fea71475dedfc541b6"
     },
     {
       "path": "examples/nico-local-dpf/start-power-controller.sh",
@@ -925,32 +1690,42 @@
     {
       "path": "examples/nico-local-dpf/test.sh",
       "storage": "examples/nico-local-dpf/test.sh",
-      "sha256": "a68f17ae35526e8b986b6f6b84c7dcb92b4ffb71bb19411294d94a8604e387c8"
+      "sha256": "b538eb069c010dfc66ea272ee08bb99212472056a7fb5f624d082e5ed5ef3ec7"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/apt-lock/test.sh",
+      "storage": "examples/nico-local-dpf/tests/apt-lock/test.sh",
+      "sha256": "7495ca82dcd3dc87204b95c49bb301f7a3f87f269a2720ac9dd712bbec3e5b48"
     },
     {
       "path": "examples/nico-local-dpf/tests/bfb-lifecycle/test.sh",
       "storage": "examples/nico-local-dpf/tests/bfb-lifecycle/test.sh",
-      "sha256": "c04347dfbabcc775c1fab90b9385fce3602a7d083a014e2ac9562fca7e117015"
+      "sha256": "591be413f998176c6419509ce2d760e0590eebdabe93fba0e86804b2b2bcabf4"
     },
     {
       "path": "examples/nico-local-dpf/tests/bmc-patch-staging/test.sh",
       "storage": "examples/nico-local-dpf/tests/bmc-patch-staging/test.sh",
-      "sha256": "4e82015885cbbcd16b6b4c2542bd51ef0948c49b75a81407a0c5828bb0ede665"
+      "sha256": "9610546f8b682d533a39c6ba692d56275792fd09d6087495593ec9768893c0d4"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/bootstrap-cni/test.sh",
+      "storage": "examples/nico-local-dpf/tests/bootstrap-cni/test.sh",
+      "sha256": "60a2ec819873b71a8760fa0ce6c95b6b6205289857587ce826d627d4c1fe0ced"
     },
     {
       "path": "examples/nico-local-dpf/tests/build-inputs/command.sh",
       "storage": "examples/nico-local-dpf/tests/build-inputs/command.sh",
-      "sha256": "aa4e9033f0b94029920875cd1b968f6c163ffcd148d75ae93d6be387759fea3e"
+      "sha256": "76998efda0ecef87b3a9f0cb692299aeeaa05183036a71e7287b26c1181a718b"
     },
     {
       "path": "examples/nico-local-dpf/tests/build-inputs/test.sh",
       "storage": "examples/nico-local-dpf/tests/build-inputs/test.sh",
-      "sha256": "b54b9d68be988fe6db0672e981f1dbc6d974de63454d0d4ccfb2916cedf53fce"
+      "sha256": "005b29e1d71bfe946bcc2e39fde18e7ea9c6217ebc4b130f86387a841b7ce74a"
     },
     {
       "path": "examples/nico-local-dpf/tests/cleanup/test.sh",
       "storage": "examples/nico-local-dpf/tests/cleanup/test.sh",
-      "sha256": "8c024af748a7e64e71641142c93d0d055c62a05b46fdac4d7cc8aa92d76c6a1a"
+      "sha256": "acb67e1fb8b27bad78b695df78707d0aca08e597169054bdfe20335c93d8595e"
     },
     {
       "path": "examples/nico-local-dpf/tests/cni-image/kubectl-fixture.sh",
@@ -965,7 +1740,7 @@
     {
       "path": "examples/nico-local-dpf/tests/cni-image/test.sh",
       "storage": "examples/nico-local-dpf/tests/cni-image/test.sh",
-      "sha256": "975e6014f43380078f9b21967d66d47878467c66691c369a70e6b79b8519bc67"
+      "sha256": "06fa6b23a75bfbe3d173d942d589cb98f5153161c27e2f0aed2a00d46b68c192"
     },
     {
       "path": "examples/nico-local-dpf/tests/containerd-durability/test.sh",
@@ -978,6 +1753,16 @@
       "sha256": "9ba406ae44cabc49878a13c8bd6a1b3517b264f913cdb8697de41e5384aeac2c"
     },
     {
+      "path": "examples/nico-local-dpf/tests/device-mtu/test.sh",
+      "storage": "examples/nico-local-dpf/tests/device-mtu/test.sh",
+      "sha256": "ce9fbec6956b59afea484913993a78753574ec5c95d9322d509ca1bf8cf5d79e"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/dpf-enrollment/test.sh",
+      "storage": "examples/nico-local-dpf/tests/dpf-enrollment/test.sh",
+      "sha256": "3172c0b3c2af8c2c36ca724dcb7ba6b9a3795a0e998021098f1cdd7e4bf33c94"
+    },
+    {
       "path": "examples/nico-local-dpf/tests/dpf-flannel/test.sh",
       "storage": "examples/nico-local-dpf/tests/dpf-flannel/test.sh",
       "sha256": "1f7a1e3e0443d5af57ccd686817483fa56313434665cb3c7cda309ec0cd098bf"
@@ -985,47 +1770,57 @@
     {
       "path": "examples/nico-local-dpf/tests/dpf-health/test.sh",
       "storage": "examples/nico-local-dpf/tests/dpf-health/test.sh",
-      "sha256": "e1a43273993e305f60e2d2afc78dfa21a0a600332f4cf8b0f946587c958cddbd"
+      "sha256": "98bb994baa5bb2a8893529dcdf1a173e2ffe6a1130ef3fb61440f93cb6ea4644"
     },
     {
       "path": "examples/nico-local-dpf/tests/dpf-lifecycle/hbn-supervisor.conf",
       "storage": "examples/nico-local-dpf/tests/dpf-lifecycle/hbn-supervisor.conf",
-      "sha256": "c545fa40ec0ccc2ebfec0fcce3c3395780b5a8b8ea9ba38c8d6a26d61ce4a31d"
+      "sha256": "6dc19b2d5319552628bbfe54e846e04970ebb2270d96e1bea52b154311a5e409"
     },
     {
       "path": "examples/nico-local-dpf/tests/dpf-lifecycle/test.sh",
       "storage": "examples/nico-local-dpf/tests/dpf-lifecycle/test.sh",
-      "sha256": "c4570c02f8549b95ab6d07abe43934dd203964f3736310bcfcbd124b329e00bc"
+      "sha256": "9a2f51ac8f32f5513aedd66714d9d333845ee5aaa7f2c51f20e92b6ef9c5e202"
     },
     {
       "path": "examples/nico-local-dpf/tests/dpf-owner-topology/test.sh",
       "storage": "examples/nico-local-dpf/tests/dpf-owner-topology/test.sh",
-      "sha256": "cac0b6ba9e9d2e278608b5211dd032e76d751d6e50ed923809620d8433122ddf"
+      "sha256": "a1abb31268dffab4712b7ea6875111173d8de38598c78a2d076061781db39c98"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/dpu-agent-vf-macs/test.py",
+      "storage": "examples/nico-local-dpf/tests/dpu-agent-vf-macs/test.py",
+      "sha256": "5eb961ba74b9ca35829eb0a1bc5d1926b020898a2de51fa4f96d8af265be1a42"
     },
     {
       "path": "examples/nico-local-dpf/tests/dpu-hardware-chart/test.py",
       "storage": "examples/nico-local-dpf/tests/dpu-hardware-chart/test.py",
-      "sha256": "222ad48b01558eb0b867fd21d45e51600fc85676b3e872780c9c302c2fa05050"
+      "sha256": "32a0c8c07bdc70629f8fd14ddc63dfc124ce26f6b5fd465381963e409a5d67f8"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/dpu-hardware-chart/testdata/check-consumers.sh",
+      "storage": "examples/nico-local-dpf/tests/dpu-hardware-chart/testdata/check-consumers.sh",
+      "sha256": "b3f1e124d719d0b16d4048e0248ed10902cd322af755d6d6ef4698ff71706234"
     },
     {
       "path": "examples/nico-local-dpf/tests/dpu-host-port/test.sh",
       "storage": "examples/nico-local-dpf/tests/dpu-host-port/test.sh",
-      "sha256": "693f90bc3d42737d8ebb192fec4305abec73ff95c3448f34a04636277498fbe2"
+      "sha256": "964ac86824a139781e80029ee6aa670fad1fc8d0136b53b48d0cc698ffa6828f"
     },
     {
       "path": "examples/nico-local-dpf/tests/dpu-image/test.sh",
       "storage": "examples/nico-local-dpf/tests/dpu-image/test.sh",
-      "sha256": "ef236fbfd0b382e92ea67bd9bbcb0a8275bfe79db557ce3736cc83e619f131f7"
+      "sha256": "c1694f64d90f7a424db37f4aca645c4a5124f9ff9b0ea0bf11a0c06cef43e0f3"
     },
     {
       "path": "examples/nico-local-dpf/tests/dual-uplink/discovery.sh",
       "storage": "examples/nico-local-dpf/tests/dual-uplink/discovery.sh",
-      "sha256": "6b8dd1f9106d43a77af27420af24ab3439248f017cc8cb770d48cdd17494daf5"
+      "sha256": "b3bf91fc66375e4b0ead2ff7462b138a09b19ae2096c3e8201042efa5a527dbe"
     },
     {
       "path": "examples/nico-local-dpf/tests/dual-uplink/test.py",
       "storage": "examples/nico-local-dpf/tests/dual-uplink/test.py",
-      "sha256": "6759849f3357f09727e08e92b789bec9eeef28dc0994c8840b73293882345dbb"
+      "sha256": "fb998ea230687518c390380ca5897481521a4b2b2c375a62cb604d1c5231c727"
     },
     {
       "path": "examples/nico-local-dpf/tests/external-fmds/test.sh",
@@ -1033,69 +1828,119 @@
       "sha256": "8b2d12eb93ecb2eb964b1cb46512207952ad8cee00dd025ddd22980ded374b16"
     },
     {
+      "path": "examples/nico-local-dpf/tests/fabric-routing/README.md",
+      "storage": "examples/nico-local-dpf/tests/fabric-routing/README.md",
+      "sha256": "dc2299d29ba5aa93fb54a39e5040061f445f0955bd22d1f9e6e8b06d9078b9bb"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/fabric-routing/peer.sh",
+      "storage": "examples/nico-local-dpf/tests/fabric-routing/peer.sh",
+      "sha256": "f874af4b9268691d2fbaecf9efb4f979bb60daaeec0df53fb914d4586744b272"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/fabric-routing/run.py",
+      "storage": "examples/nico-local-dpf/tests/fabric-routing/run.py",
+      "sha256": "d3987e856d8e9745c6ad1502226bc46322b280facc0d7f680dc796228c8edd59"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/fabric-routing/vm.yaml",
+      "storage": "examples/nico-local-dpf/tests/fabric-routing/vm.yaml",
+      "sha256": "398d79be2bcc44b3b0afe9ac27739c6e639305f732efe8a296b1f9b11c6cd2f2"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/finalization-diagnostics/test-collector.py",
+      "storage": "examples/nico-local-dpf/tests/finalization-diagnostics/test-collector.py",
+      "sha256": "f7e9be9c4f7cc70b1220b6a7dea38184b3cfbaed90e54b221da3decf4b681776"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/finalization-diagnostics/test.sh",
+      "storage": "examples/nico-local-dpf/tests/finalization-diagnostics/test.sh",
+      "sha256": "84cbdd62aeaf9b332ba9aa08ff7af52cca8c240745b5b31413703c4f139f9ad6"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/finalization-diagnostics/testdata/command.sh",
+      "storage": "examples/nico-local-dpf/tests/finalization-diagnostics/testdata/command.sh",
+      "sha256": "2d029d00b164106f70b511d6eeca40aea70f016d4651b86123172b5988d49f6e"
+    },
+    {
       "path": "examples/nico-local-dpf/tests/first-boot-activation/test.sh",
       "storage": "examples/nico-local-dpf/tests/first-boot-activation/test.sh",
-      "sha256": "8327c0bfc101c964a8901f8059ed9117378d3960b92e44386a408e16c4bc8e72"
+      "sha256": "24f58080a7dff7189d7d6b37ba53b2aea621c4211859c5c685c6611fe729a077"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/hbn-chart/test-native-uplink-mtu.py",
+      "storage": "examples/nico-local-dpf/tests/hbn-chart/test-native-uplink-mtu.py",
+      "sha256": "40aca9a8e9943b170f3bb1ef529ef199aa28de4045cced94a74adccc549d936b"
     },
     {
       "path": "examples/nico-local-dpf/tests/hbn-chart/test-uplink-mtu.sh",
       "storage": "examples/nico-local-dpf/tests/hbn-chart/test-uplink-mtu.sh",
-      "sha256": "a68899cf5ec088ecf6f465411c903c945b64a17499060a9b822c5f7d9ff03911"
+      "sha256": "5c47212c1037c4c7865f0d0c7ceb87469e317a21e8d896166f08c568ac2cbff4"
     },
     {
       "path": "examples/nico-local-dpf/tests/hbn-chart/test.py",
       "storage": "examples/nico-local-dpf/tests/hbn-chart/test.py",
-      "sha256": "d7f896f41208f86b810613d52077f6cc2f29b03310131bf9233e8b3a7f9fa921"
+      "sha256": "f2e34ac99a12e063270b52b3089bf79ded626731d2fce5ff8a00ee5a76a9a595"
     },
     {
       "path": "examples/nico-local-dpf/tests/hbn-chart/testdata/nico-values.yaml",
       "storage": "examples/nico-local-dpf/tests/hbn-chart/testdata/nico-values.yaml",
-      "sha256": "1759e682f40d527efec01bb3d2d3ca5b6ea6333e8c1a6a63838133401a4baa7c"
+      "sha256": "1d131409a921ac91c9cdca11647fa668c356efc7b5faa4f300dc06f5b86593e3"
     },
     {
       "path": "examples/nico-local-dpf/tests/hbn-reconciliation/test.sh",
       "storage": "examples/nico-local-dpf/tests/hbn-reconciliation/test.sh",
-      "sha256": "fdddcd90e48881946cd3d814bcba2a1ede386d234656daa787cd83e11fc7cd3d"
+      "sha256": "e1ec91e348bc1ffb5fee903c6ce4d2d48c980a4d6530e5f26715568c7e989414"
     },
     {
       "path": "examples/nico-local-dpf/tests/hbn-upstream/test.sh",
       "storage": "examples/nico-local-dpf/tests/hbn-upstream/test.sh",
-      "sha256": "814311e762fa5ac6c8b3aafbf111a34d56399e55f7eae3df5ddd832b22bd950c"
+      "sha256": "31865324631a154e488568e3b014d1750de8c5e7e3315ea5af7cec739977a3e3"
     },
     {
-      "path": "examples/nico-local-dpf/tests/host-link-owner/test.sh",
-      "storage": "examples/nico-local-dpf/tests/host-link-owner/test.sh",
+      "path": "examples/nico-local-dpf/tests/host-count/test.py",
+      "storage": "examples/nico-local-dpf/tests/host-count/test.py",
+      "sha256": "ab7f12e28c4ce10d50c93e03ae5ef07b69574f2241fb8dbee02282918f33c21b"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/host-count/test.sh",
+      "storage": "examples/nico-local-dpf/tests/host-count/test.sh",
+      "sha256": "13c42b228abb4f0e245c5d54f9e0eae575eab271819f1094b8d9937d59fb317e"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/host-interface-owner/test.sh",
+      "storage": "examples/nico-local-dpf/tests/host-interface-owner/test.sh",
       "sha256": "20b7b7fb8db7a42345572f63878cf02efe88c63bc414c9aaf4571c0da3273241"
     },
     {
       "path": "examples/nico-local-dpf/tests/host-os-config/test.sh",
       "storage": "examples/nico-local-dpf/tests/host-os-config/test.sh",
-      "sha256": "921ee40cbdd76f8e280ee32054095ffcec62174568818951386d09650370d501"
+      "sha256": "d406a63c0c192a4700da00c86bbb2ec5ff375a89499125c6601d664462a02d85"
     },
     {
       "path": "examples/nico-local-dpf/tests/host-platform/test.sh",
       "storage": "examples/nico-local-dpf/tests/host-platform/test.sh",
-      "sha256": "8ea36179b1cdabd3c7c0b32251b3fbea1c7d662ef2bb0110be3ad87590133e80"
+      "sha256": "9348789bf847b4387706029cb836863a0492b5dbc43e6b22535162f1b9751d14"
     },
     {
       "path": "examples/nico-local-dpf/tests/host-pxe/test.sh",
       "storage": "examples/nico-local-dpf/tests/host-pxe/test.sh",
-      "sha256": "3e4d642c74ec2637133a980cb45b5fe3fa597bd5f97ba3fcec30a93ae9857b25"
+      "sha256": "33882fe3616cd7a6640f0f3da1bd6a7ad7e42847f70b202c5256b67ee76b1ab1"
     },
     {
       "path": "examples/nico-local-dpf/tests/image-cleanup/test.sh",
       "storage": "examples/nico-local-dpf/tests/image-cleanup/test.sh",
-      "sha256": "600499f7b5ea04c572de0d7734eec490172ac8f0e45da060fef40f43d675c9b5"
+      "sha256": "1a78a3455597ef412afd63e3ff539e3b56a7367b57462d57a36cb2cea36e70b9"
     },
     {
       "path": "examples/nico-local-dpf/tests/image-split/test.sh",
       "storage": "examples/nico-local-dpf/tests/image-split/test.sh",
-      "sha256": "7a3d71fec112eec497b0e7eb319f1d4e38fefe20f554a80c1272481bdddcdb5a"
+      "sha256": "7b2e40b4500c1868b54abb304fd274a0fa1c0d76ecf09fde7879679c9146ca9a"
     },
     {
-      "path": "examples/nico-local-dpf/tests/jumbo-host-link/test.sh",
-      "storage": "examples/nico-local-dpf/tests/jumbo-host-link/test.sh",
-      "sha256": "76f071c48a237f44a36754d42ebb7a96cccfaed280a04916c360cb63201ebb86"
+      "path": "examples/nico-local-dpf/tests/kine-debug/test.sh",
+      "storage": "examples/nico-local-dpf/tests/kine-debug/test.sh",
+      "sha256": "30825340e7b6d7a8cd406dc82c9eb93fba1412da52e5a7bd6162089e8a726946"
     },
     {
       "path": "examples/nico-local-dpf/tests/lldp-mountpoint/test.sh",
@@ -1103,9 +1948,69 @@
       "sha256": "2b1094ff06a352a4f649b1623fd8f6359f7fbee9ac2d45093edf1aabe5af71a2"
     },
     {
+      "path": "examples/nico-local-dpf/tests/mlx5-device/README.md",
+      "storage": "examples/nico-local-dpf/tests/mlx5-device/README.md",
+      "sha256": "92ab2aa8fbe5d65d7e8e7e25cfe1407d3d25b3b262e24afd83a7c4a26b19cd5a"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/mlx5-device/guest.sh",
+      "storage": "examples/nico-local-dpf/tests/mlx5-device/guest.sh",
+      "sha256": "2cd428cd8020c91dbd17b56c362d1afd9b9e116f5056b1fe0d1bc0b1a084a64f"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/mlx5-device/run.sh",
+      "storage": "examples/nico-local-dpf/tests/mlx5-device/run.sh",
+      "sha256": "bd61f13dce38dcf45009b0ce6aa85efbb0136bc4574d2c6833f57cc79136b55e"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/mlx5-device/vm.yaml",
+      "storage": "examples/nico-local-dpf/tests/mlx5-device/vm.yaml",
+      "sha256": "95233498941fd74d5abdbca34c585a6336f25c852fb2cbd6602dd7bf99af9654"
+    },
+    {
       "path": "examples/nico-local-dpf/tests/native-hbn/test.sh",
       "storage": "examples/nico-local-dpf/tests/native-hbn/test.sh",
-      "sha256": "90c61f8f569006f0cc1360daadbf1a85e207d22b04dbb104f04e5dfb5cad6ee7"
+      "sha256": "a6b78d350b3ee3cd058d40b79e19590d1e5bca2307cf78da2ddca2288d9ca755"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/native-sfs/budget_test.py",
+      "storage": "examples/nico-local-dpf/tests/native-sfs/budget_test.py",
+      "sha256": "fb46e46f9f4990a31816cda369cd0cf5187e32e9b4d1e0816ec64b9f4f7b511d"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/native-sfs/capacity.sh",
+      "storage": "examples/nico-local-dpf/tests/native-sfs/capacity.sh",
+      "sha256": "6d86cdab956c3054b0a30a64aa0c3c6c0eaac8882df9ac9615cc5e08ef662048"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/native-sfs/live.sh",
+      "storage": "examples/nico-local-dpf/tests/native-sfs/live.sh",
+      "sha256": "2c9eb8e27f56031a7347da0d8a6e6565e1a3918d006addb64fa29dd6501be199"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/native-sfs/naming-guest.py",
+      "storage": "examples/nico-local-dpf/tests/native-sfs/naming-guest.py",
+      "sha256": "60769575f77196dd05da97d08f38feed3f7b16d8c174b444056ab8daa62183a8"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/native-sfs/network-guest.py",
+      "storage": "examples/nico-local-dpf/tests/native-sfs/network-guest.py",
+      "sha256": "d79f942e51e612609d67c5373fc2cdb59e76a9a81a4df7b41c1c21d1d02dc288"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/native-sfs/pool-guest.py",
+      "storage": "examples/nico-local-dpf/tests/native-sfs/pool-guest.py",
+      "sha256": "4141a83ce2539da9e258271154a5e8fa23e992f80452fe8a328cd411fbb5f369"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/native-sfs/test.py",
+      "storage": "examples/nico-local-dpf/tests/native-sfs/test.py",
+      "sha256": "9ab993be6a4e2666038f8deb41d1d9dddecf99460a01a77fd8cba9f427575faa"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/native-sfs/test.sh",
+      "storage": "examples/nico-local-dpf/tests/native-sfs/test.sh",
+      "sha256": "a1f4c688cf0da652360057bea1529438117f192a994ffa1037d33a8d6497684a"
     },
     {
       "path": "examples/nico-local-dpf/tests/normal-discovery/test.sh",
@@ -1113,9 +2018,9 @@
       "sha256": "7d6c657bb4b76a47cd0fabe0f6908ddaa9f1f4bf74e7a2f318840c0d2730c868"
     },
     {
-      "path": "examples/nico-local-dpf/tests/ovsdb-proxy/guest.sh",
-      "storage": "examples/nico-local-dpf/tests/ovsdb-proxy/guest.sh",
-      "sha256": "4e7fae1f731e8fa3b8030b2858a294a44622738d13d5afee8fcfa3505e64ee4e"
+      "path": "examples/nico-local-dpf/tests/progress/test.sh",
+      "storage": "examples/nico-local-dpf/tests/progress/test.sh",
+      "sha256": "ba5c55e35907513feaa4257f9aa98b1b3de12edff03c6ab42328532949dc4237"
     },
     {
       "path": "examples/nico-local-dpf/tests/published-service-readiness/test-port-map.py",
@@ -1123,9 +2028,14 @@
       "sha256": "43b02adeeb7f8848db5040af4071071da7bd18f600f12181aab5714768d07764"
     },
     {
+      "path": "examples/nico-local-dpf/tests/published-service-readiness/test-rest-url.sh",
+      "storage": "examples/nico-local-dpf/tests/published-service-readiness/test-rest-url.sh",
+      "sha256": "44cb62d7409bd928a754910691d95250eb0860fe4fe91c5725958da881235a2b"
+    },
+    {
       "path": "examples/nico-local-dpf/tests/published-service-readiness/test.sh",
       "storage": "examples/nico-local-dpf/tests/published-service-readiness/test.sh",
-      "sha256": "7e72a130e4ca7d1d87fffdbe55bdc71a570c4db9e196e24d35733cbdf6319b85"
+      "sha256": "54618c4b05b7242bc8dc6f71a4672fc623d29719c895e21faf9b2e94fba28801"
     },
     {
       "path": "examples/nico-local-dpf/tests/runtime-network-persistence/test.sh",
@@ -1135,7 +2045,7 @@
     {
       "path": "examples/nico-local-dpf/tests/scout-lifecycle/test.sh",
       "storage": "examples/nico-local-dpf/tests/scout-lifecycle/test.sh",
-      "sha256": "b2aeada3dd077195fd96bab4719552f087af8cabba706ead07622669413e1efa"
+      "sha256": "f9ca65d71ed3c86e6112bfcb21ace55488120c13982a3cfa7b56bbe4cd954a45"
     },
     {
       "path": "examples/nico-local-dpf/tests/self-hosted-control-plane/test-site-config.py",
@@ -1145,7 +2055,7 @@
     {
       "path": "examples/nico-local-dpf/tests/self-hosted-control-plane/test.sh",
       "storage": "examples/nico-local-dpf/tests/self-hosted-control-plane/test.sh",
-      "sha256": "b7636fefa05e2b0ac73443492e4b0d3d3cab2bf72bbcdbafd16a824c16a3f089"
+      "sha256": "0730f34103a143ebd240ff032c53a92b8021942a1ca9c39d6fa381384cfd272d"
     },
     {
       "path": "examples/nico-local-dpf/tests/self-hosted-control-plane/testdata/nico-core-blank.yaml",
@@ -1155,17 +2065,27 @@
     {
       "path": "examples/nico-local-dpf/tests/service-readiness/test.sh",
       "storage": "examples/nico-local-dpf/tests/service-readiness/test.sh",
-      "sha256": "59d4071d540fedf8f0829b968898589a46f19c6aea5c6a3f724abd9dadade69f"
+      "sha256": "10699d124948f49c37753ce3eeacb0db6e1cb8573ee02ab3f2118e2a299fdc5e"
     },
     {
       "path": "examples/nico-local-dpf/tests/shared-state/test.sh",
       "storage": "examples/nico-local-dpf/tests/shared-state/test.sh",
-      "sha256": "a14ef91a4b357997d99e459aab2d65141b0764610de58eb258e614e68856d5cf"
+      "sha256": "e6bd3a4f302330e2938640eebbea6dd6f435157e9366a72236e7f7de7e3c0c5f"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/site-agent-startup/test.sh",
+      "storage": "examples/nico-local-dpf/tests/site-agent-startup/test.sh",
+      "sha256": "675abb46aa337537765b08ab4fc2939528a0228b3f2cc16272a051fe79255556"
+    },
+    {
+      "path": "examples/nico-local-dpf/tests/site-agent-startup/testdata/kubectl.sh",
+      "storage": "examples/nico-local-dpf/tests/site-agent-startup/testdata/kubectl.sh",
+      "sha256": "2e5bebdde35ce08c3e32db5bbee7f1bdda5280d1116d3c2bac827b26e3b322fe"
     },
     {
       "path": "examples/nico-local-dpf/tests/static-dpf-flavor/test.sh",
       "storage": "examples/nico-local-dpf/tests/static-dpf-flavor/test.sh",
-      "sha256": "6a65132aba27f8098e259e867ed278389b0691487dc5021aeea0ea3b703ab053"
+      "sha256": "3d6f70a109bdcd237420b066ec1bf76dfcb5e9d03b09269c9e4eb52869c4a7f3"
     },
     {
       "path": "examples/nico-local-dpf/tests/tenant-bgp/test.sh",
@@ -1175,12 +2095,12 @@
     {
       "path": "examples/nico-local-dpf/tests/tenant-pair/test.sh",
       "storage": "examples/nico-local-dpf/tests/tenant-pair/test.sh",
-      "sha256": "24bd2c1fa45a221ddecd7027e72b1237a8f7660ff84769a0159b31127d6be9f0"
+      "sha256": "21cf456cc2c6c725f83d5f3db4bb3db60c59d8384b55abe051e2eaad94c39170"
     },
     {
       "path": "examples/nico-local-dpf/tests/tenant-pair/testdata/curl",
       "storage": "examples/nico-local-dpf/tests/tenant-pair/testdata/curl",
-      "sha256": "ddd56d0793e0a43a5a511127ca2e6854f6e6b2abf01afe62f6b61f65a44d196a"
+      "sha256": "cf9ad8c240753cbf1c38123aa3920aaff1f857d3ff482c6e9bdb9510d654fca6"
     },
     {
       "path": "examples/nico-local-dpf/tests/uplink-mtu/test.sh",
@@ -1188,34 +2108,19 @@
       "sha256": "285ee5b9dfbc6fea7bcbf014cc8595de943ff83c0db4c26ac5ebbabc99d8d4c2"
     },
     {
-      "path": "examples/nico-local-dpf/tests/vf-link/cross-vm.sh",
-      "storage": "examples/nico-local-dpf/tests/vf-link/cross-vm.sh",
-      "sha256": "11b7a1d9b366270f7abc7621c424c9bebaf1c7a0f1e7084c40a0a851b8c4fe2c"
+      "path": "examples/nico-local-dpf/topology.sh",
+      "storage": "examples/nico-local-dpf/topology.sh",
+      "sha256": "3911027971296c67d24b4c64786e74c1cc1310775ab6799709d462cf7946d3ba"
     },
     {
-      "path": "examples/nico-local-dpf/tests/vf-link/guest.sh",
-      "storage": "examples/nico-local-dpf/tests/vf-link/guest.sh",
-      "sha256": "0cfacce577318158f4065446d99911a41c9aaf477a963f7fa09fab55665fdf12"
-    },
-    {
-      "path": "examples/nico-local-dpf/tests/vf-link/startup.sh",
-      "storage": "examples/nico-local-dpf/tests/vf-link/startup.sh",
-      "sha256": "3bba548fedda177fb194882698edaadd7a8beee9aa5cb60212535167057eea89"
-    },
-    {
-      "path": "examples/nico-local-dpf/tests/vf-link/testdata/startup-command.sh",
-      "storage": "examples/nico-local-dpf/tests/vf-link/testdata/startup-command.sh",
-      "sha256": "6e82b877948c2f477d7475150355fafd817996d9c393ed0178dded1d582a35fe"
-    },
-    {
-      "path": "examples/nico-local-dpf/tests/vf-link/userspace-ovs.sh",
-      "storage": "examples/nico-local-dpf/tests/vf-link/userspace-ovs.sh",
-      "sha256": "cfcdd83d712244610ff7bc38977e8f76c02a6c9891c33becfae26da78972647d"
+      "path": "examples/nico-local-dpf/trusted-host-investigation.md",
+      "storage": "examples/nico-local-dpf/trusted-host-investigation.md",
+      "sha256": "4cdd4a5b26ef805c215f64ff75251793ef971c8d4ff676c48286cc8f0f21cb12"
     },
     {
       "path": "examples/nico-local-dpf/verify-arm-ipxe.sh",
       "storage": "examples/nico-local-dpf/verify-arm-ipxe.sh",
-      "sha256": "4587635803e0630ef816259aa075b2c1467a40614810c9604bb1caaa0da348e6"
+      "sha256": "f9eb3737cc9dc6cd7bda21ede0edc95d841d96f4a09d91d0036e57f814b00ccd"
     },
     {
       "path": "examples/nico-local-dpf/verify-control-plane-restart.sh",
@@ -1225,47 +2130,57 @@
     {
       "path": "examples/nico-local-dpf/verify-dpf.sh",
       "storage": "examples/nico-local-dpf/verify-dpf.sh",
-      "sha256": "d08d87cdaa93c5a1de273b1fc68851c63bf9bc1f048281ce74a5252ef8b891b3"
+      "sha256": "481430268c8264130fcfcd411f348d4dedd4a40564a08368fb79dc6a8565c493"
     },
     {
       "path": "examples/nico-local-dpf/verify-firmware.sh",
       "storage": "examples/nico-local-dpf/verify-firmware.sh",
-      "sha256": "c8838262e962b55635f34435f2f593d78475db7a2d5e3263d70383c29af95991"
+      "sha256": "7266d7bbf8da8af096162949f4e9fa0d4d3c2447f2d82b31f9b7af3611794f97"
     },
     {
       "path": "examples/nico-local-dpf/verify-installer-media.sh",
       "storage": "examples/nico-local-dpf/verify-installer-media.sh",
-      "sha256": "a2e0773007cfd759ad7a16f3f96fb229ee17793b784c802e877a08ad68f15215"
+      "sha256": "d818c63b1e55c2fed8aa696e3111966caa300a6be1c1d6b2038177930e3b9726"
     },
     {
       "path": "examples/nico-local-dpf/verify-power-control.sh",
       "storage": "examples/nico-local-dpf/verify-power-control.sh",
-      "sha256": "d98f131b8ac77ef9f898a0460c995885b017df0bd27282aa545bb8ae17a53d9d"
+      "sha256": "2cbcdcc2e12fc23bef6ac428177e58b316ce8e6cab122436bb71421522aebce3"
     },
     {
       "path": "examples/nico-local-dpf/verify-tenant.sh",
       "storage": "examples/nico-local-dpf/verify-tenant.sh",
-      "sha256": "483c2246a08dafe7e9f78fc1c35c734bbdda1388d967899a0341711ff1c5a00a"
+      "sha256": "059d2030ddc88d8a12ba6e504426f9d02e06aa5f8d5402dfb04c88bf9f33fdd8"
     },
     {
       "path": "examples/nico-local-dpf/verify.sh",
       "storage": "examples/nico-local-dpf/verify.sh",
-      "sha256": "177aabac385166d73e68af3bd2b748f86a05a65b398a77025b74eeb536b26839"
+      "sha256": "4731f2b88343d880e23ced2d01ae27542bc504c82cfca382b1eec0994dbd503d"
     },
     {
       "path": "examples/nico-local-dpf/vm.yaml",
       "storage": "examples/nico-local-dpf/vm.yaml",
-      "sha256": "c3836dd5d44fe32cd9974d8c55e32c3aa87a1d9e36cc180f034f34c4759adeb1"
+      "sha256": "19a239b540121ddc15080b2ee11b3c50475118fa676d5de8e9beaef7c240fd73"
     },
     {
       "path": "go.mod",
       "storage": "go.mod.txt",
-      "sha256": "78306b9840e4b514eb86a52af6492e2754b0daa2bea0025583214fe76c6a4c1e"
+      "sha256": "26b88bd3058edcf600df6ae5a711826f40559beffeddf1a498e8c4fb7b1abee5"
     },
     {
       "path": "go.sum",
       "storage": "go.sum.txt",
-      "sha256": "e2ee70ffe0301063f5a4b489b80a0d243d250009ae9b4db985b219eaa4e03a05"
+      "sha256": "bee06d3e33593c24fd1554cd0061f0b8e7c9cb3a4c5514799c246ec1a7598924"
+    },
+    {
+      "path": "internal/acceleration/policy.go",
+      "storage": "internal/acceleration/policy.go.txt",
+      "sha256": "d5009b38c3f737da436cfabe222536596d671ff9a9fcb287608ec4f57b2298f7"
+    },
+    {
+      "path": "internal/acceleration/policy_test.go",
+      "storage": "internal/acceleration/policy_test.go.txt",
+      "sha256": "1d71c336ca0b789c72d9076938349444ae8a10727297e4901b5ed3678d67b21b"
     },
     {
       "path": "internal/action/action.go",
@@ -1293,6 +2208,16 @@
       "sha256": "910e9dd238f70a9c7b5a2192af17d3ca760680f732fe12329198c53d8b066b13"
     },
     {
+      "path": "internal/buildinput/buildinput.go",
+      "storage": "internal/buildinput/buildinput.go.txt",
+      "sha256": "2f4a61ae00427a429febc469dfa960f60ef9f714d26e0f33bd431571289d68ef"
+    },
+    {
+      "path": "internal/buildinput/buildinput_test.go",
+      "storage": "internal/buildinput/buildinput_test.go.txt",
+      "sha256": "69ba6fd88e52fb013d299f46238e02e84c74d8667b8b2595114402344ac00913"
+    },
+    {
       "path": "internal/clients/dpuovs/api.go",
       "storage": "internal/clients/dpuovs/api.go.txt",
       "sha256": "485180ceb57d495516d9e62efe71b482ec29614efe32752755836e42e8ba622c"
@@ -1306,6 +2231,11 @@
       "path": "internal/clients/dpuovs/live_test.go",
       "storage": "internal/clients/dpuovs/live_test.go.txt",
       "sha256": "a6c302511b0ae8b66ff06dd743f813db9045447a173c904a7536ba535b17c128"
+    },
+    {
+      "path": "internal/clients/godevice/build.go",
+      "storage": "internal/clients/godevice/build.go.txt",
+      "sha256": "dd5fc4394571d50353b709ebf9ceddd71acde5d05b5da5df450af24898741dde"
     },
     {
       "path": "internal/clients/virsh/api.go",
@@ -1353,6 +2283,151 @@
       "sha256": "819edb6a822df282630a7909100a6811948c28164aa7df4c163d156f50ca1101"
     },
     {
+      "path": "internal/contextio/copy.go",
+      "storage": "internal/contextio/copy.go.txt",
+      "sha256": "15e133f933832291c5d51e00a01a26238f04cc06a418ba1e8591c1406e87aa8d"
+    },
+    {
+      "path": "internal/contextio/copy_test.go",
+      "storage": "internal/contextio/copy_test.go.txt",
+      "sha256": "a44f0e598305b4d6377705791a3301e52a4b0b506cb971621e8c566427ea275c"
+    },
+    {
+      "path": "internal/deviceartifact/cache.go",
+      "storage": "internal/deviceartifact/cache.go.txt",
+      "sha256": "03b6f287d0d70256d01586c93977f4e1951158c5ea7de65a55927684ded0858c"
+    },
+    {
+      "path": "internal/deviceartifact/chip_test.go",
+      "storage": "internal/deviceartifact/chip_test.go.txt",
+      "sha256": "538c084700209d5e1814741bcb5fbe878323032a700dc2079a451fed28215562"
+    },
+    {
+      "path": "internal/deviceartifact/devicetest/fixture.go",
+      "storage": "internal/deviceartifact/devicetest/fixture.go.txt",
+      "sha256": "daf1c2692ca6f7474e44a90a79c6616e2eba4d25c4217f25bbbf28ae2cfc0dd3"
+    },
+    {
+      "path": "internal/deviceartifact/guest_test.go",
+      "storage": "internal/deviceartifact/guest_test.go.txt",
+      "sha256": "4f43597827cf2ae8213598cd0bc30cf28b4691f34c7bf1e53818e78e8eb0efd4"
+    },
+    {
+      "path": "internal/deviceartifact/interfaces_test.go",
+      "storage": "internal/deviceartifact/interfaces_test.go.txt",
+      "sha256": "0e89cba30cb87054fa38015c5929f436f0588ebb61d6133e4a4316fda027aade"
+    },
+    {
+      "path": "internal/deviceartifact/msix_test.go",
+      "storage": "internal/deviceartifact/msix_test.go.txt",
+      "sha256": "8270c687ddc89edb6af284b958abd367423f1eb96731ea45690552d7d371c48f"
+    },
+    {
+      "path": "internal/deviceartifact/package.go",
+      "storage": "internal/deviceartifact/package.go.txt",
+      "sha256": "a62d8ca0e4c72056b65fb8c6c47b26c082fd608159e33da01add4bb59a5c14f3"
+    },
+    {
+      "path": "internal/deviceartifact/package_test.go",
+      "storage": "internal/deviceartifact/package_test.go.txt",
+      "sha256": "ae2ae563d663b69a5760fcda838427b85933468a562b6b4e0ce8ffca2dc418b2"
+    },
+    {
+      "path": "internal/deviceartifact/pci_vendor_test.go",
+      "storage": "internal/deviceartifact/pci_vendor_test.go.txt",
+      "sha256": "8072acd5115cc16967046896243c3dce10e91f1e41adb9f08991246b9bd14e7a"
+    },
+    {
+      "path": "internal/deviceartifact/pci_vpd_test.go",
+      "storage": "internal/deviceartifact/pci_vpd_test.go.txt",
+      "sha256": "92c5397133922807e4852cb327d934a261370fc08f6ac8c943a2aaaae7ba01aa"
+    },
+    {
+      "path": "internal/deviceartifact/ports_test.go",
+      "storage": "internal/deviceartifact/ports_test.go.txt",
+      "sha256": "47ee133482cbb5547c4981d13f9e85b9b9321f0db1adbb9914eb3b71dd515b76"
+    },
+    {
+      "path": "internal/deviceartifact/sriov_test.go",
+      "storage": "internal/deviceartifact/sriov_test.go.txt",
+      "sha256": "facc739fa8283ffb9be7a059e7331e457cc3e52b8eae6160b14d96140de02013"
+    },
+    {
+      "path": "internal/devicecore/daemonclient/client.go",
+      "storage": "internal/devicecore/daemonclient/client.go.txt",
+      "sha256": "f30db18149e58bf5a8b7d141694c384b253365972680cb59a6b2e0cc1b335666"
+    },
+    {
+      "path": "internal/devicecore/filesystem_test.go",
+      "storage": "internal/devicecore/filesystem_test.go.txt",
+      "sha256": "0562d56e532e7fdf67e91529179bd8e866e65d6363890b993d0e78a786a268d0"
+    },
+    {
+      "path": "internal/devicecore/runtime.go",
+      "storage": "internal/devicecore/runtime.go.txt",
+      "sha256": "05200a090a2d26318089b8df74dc9f0ddafb3d6af517b6ed49f68fdf8edf978d"
+    },
+    {
+      "path": "internal/devicecore/runtime_lifecycle_test.go",
+      "storage": "internal/devicecore/runtime_lifecycle_test.go.txt",
+      "sha256": "aae42e76ccd9c28557742a48180251239295ffc01892deb188ba18868bcd1689"
+    },
+    {
+      "path": "internal/devicecore/runtime_test.go",
+      "storage": "internal/devicecore/runtime_test.go.txt",
+      "sha256": "722726a8675ae6285ac20ef036abca5169fd2827d9ab6ac39b6151c3d4fd32fa"
+    },
+    {
+      "path": "internal/devicecore/transport/config.go",
+      "storage": "internal/devicecore/transport/config.go.txt",
+      "sha256": "e1b256aff53e77ffaf889eba542b16ce2c0b7dc83db2498ee5d0ef141de6d2cb"
+    },
+    {
+      "path": "internal/devicecore/transport/link.go",
+      "storage": "internal/devicecore/transport/link.go.txt",
+      "sha256": "ea4417f1f83143406c046c17783f0276bf56a5b113654a5551b55583e72e845a"
+    },
+    {
+      "path": "internal/devicecore/transport/link_test.go",
+      "storage": "internal/devicecore/transport/link_test.go.txt",
+      "sha256": "16d2b0761bf2890ee65ed2c0e13fb5056dab33d14211f3717f88bf2500c0e721"
+    },
+    {
+      "path": "internal/devicecore/transport/notifications.go",
+      "storage": "internal/devicecore/transport/notifications.go.txt",
+      "sha256": "8a35978f819ed986eeaf05079d55e3bdd4e34866dac090613015f2114d48c45f"
+    },
+    {
+      "path": "internal/devicecore/transport/notifications_test.go",
+      "storage": "internal/devicecore/transport/notifications_test.go.txt",
+      "sha256": "f45b6c543cc4fba15a48747ff25f3f1dbc71d4d8a973590e2847e765c358cf64"
+    },
+    {
+      "path": "internal/devicecore/transport/peers.go",
+      "storage": "internal/devicecore/transport/peers.go.txt",
+      "sha256": "6a1e6c53ef93848b231d1a17946d82833098a9b6151d4f0110cc0875589547b5"
+    },
+    {
+      "path": "internal/devicecore/transport/peers_test.go",
+      "storage": "internal/devicecore/transport/peers_test.go.txt",
+      "sha256": "2cf473bf89b87ea3be432bf160c3f5ccccfd1ba6c4806026ec072c2786f4c7f9"
+    },
+    {
+      "path": "internal/devicefs/filesystem.go",
+      "storage": "internal/devicefs/filesystem.go.txt",
+      "sha256": "80863ca08f5743ba17b0682ffd92315e77cc2e6b25aba3479391db37c46a7e18"
+    },
+    {
+      "path": "internal/devicefs/filesystem_test.go",
+      "storage": "internal/devicefs/filesystem_test.go.txt",
+      "sha256": "7718f58ca420a971f52525eb52aa2080896fff8e76f09dc4808c9d2dd0303b5f"
+    },
+    {
+      "path": "internal/deviceipc/wire.go",
+      "storage": "internal/deviceipc/wire.go.txt",
+      "sha256": "249635ad8e071f04ea957512586b0fda1734988780abfca4242a3cb341b567d8"
+    },
+    {
       "path": "internal/diagnostic/error.go",
       "storage": "internal/diagnostic/error.go.txt",
       "sha256": "d70bea23b393ddda48e66eafbef2e447f85f4a658b27063a424153af092569b4"
@@ -1361,6 +2436,76 @@
       "path": "internal/diagnostic/error_test.go",
       "storage": "internal/diagnostic/error_test.go.txt",
       "sha256": "6a16dbd056305cecd9c4146d52436e82f6e7e93ee2f9e36720e9593c5168ac70"
+    },
+    {
+      "path": "internal/domain/device.go",
+      "storage": "internal/domain/device.go.txt",
+      "sha256": "27a5badd5f9cea5922c5e3f05e32d04050e2242e9a6ed713aa46b9adf0b1c62a"
+    },
+    {
+      "path": "internal/domain/device_peers.go",
+      "storage": "internal/domain/device_peers.go.txt",
+      "sha256": "ff9c0c50879922ab7bd379fc38c1f52ee611fc8567c301a9bd24db9b4ce0bd84"
+    },
+    {
+      "path": "internal/domain/image.go",
+      "storage": "internal/domain/image.go.txt",
+      "sha256": "c5829a181800182fd8ba5b94fcf30a0f44be80c7a3a114b48a3ea1153acac947"
+    },
+    {
+      "path": "internal/domain/machine.go",
+      "storage": "internal/domain/machine.go.txt",
+      "sha256": "66d8804df46042f6bce668ee10d81c935c94662f5ee7ff207e2b427fc6e2084e"
+    },
+    {
+      "path": "internal/domain/network.go",
+      "storage": "internal/domain/network.go.txt",
+      "sha256": "6e576dc8d6fa2d9557b80bf04cf12bd06a223383ef4206339f57f45566ae9cf6"
+    },
+    {
+      "path": "internal/domain/pair.go",
+      "storage": "internal/domain/pair.go.txt",
+      "sha256": "fef06898de4ce3f19db60832701cabb4be56d1bd9aaf73787dca9d09eef8c864"
+    },
+    {
+      "path": "internal/domain/power.go",
+      "storage": "internal/domain/power.go.txt",
+      "sha256": "7f3a3403ccfc3a9c5e5939cc896acbdbbf752cdf1c204718d010e2eab3c3d137"
+    },
+    {
+      "path": "internal/domain/power_operation.go",
+      "storage": "internal/domain/power_operation.go.txt",
+      "sha256": "8649ca20b93aa57e3d68f4e47280b6a1ec572d97e1544a3fbbb15fbd67d741ca"
+    },
+    {
+      "path": "internal/domain/probe.go",
+      "storage": "internal/domain/probe.go.txt",
+      "sha256": "f0da458a918c23db5e72b0e775872058bd5b82fde7c5f0c37129ae67753c3d06"
+    },
+    {
+      "path": "internal/domain/probe_test.go",
+      "storage": "internal/domain/probe_test.go.txt",
+      "sha256": "32ba1d5b430ea47cd48beb985dbb17407817723e74d7f3b84b4a3049eeb9a7d5"
+    },
+    {
+      "path": "internal/domain/process.go",
+      "storage": "internal/domain/process.go.txt",
+      "sha256": "50eed4b6d3ec8eb231a92b00a30951cf5ccfd96d50d2fb94b8a58a320c78df68"
+    },
+    {
+      "path": "internal/domain/stack.go",
+      "storage": "internal/domain/stack.go.txt",
+      "sha256": "d4ad1401134e1b2193f116fcfa647daf8e59e80ae165b04d137d924e0adf2b2a"
+    },
+    {
+      "path": "internal/domain/stack_teardown.go",
+      "storage": "internal/domain/stack_teardown.go.txt",
+      "sha256": "881230e761f424d2a335f153a554f61b5d0580d1e801a4524959493eb19c689d"
+    },
+    {
+      "path": "internal/domain/volume.go",
+      "storage": "internal/domain/volume.go.txt",
+      "sha256": "095d1b6c835c3a0cfc18f443e65290695bea70a0972b5f82e30ef3487342c46f"
     },
     {
       "path": "internal/errors/errors.go",
@@ -1480,7 +2625,7 @@
     {
       "path": "library/bmc/bmc-mock/README.md",
       "storage": "library/bmc/bmc-mock/README.md",
-      "sha256": "795ac86c20b0e86769dca853181b29b20d14d86f79bfce854ad4cc92fe251512"
+      "sha256": "2dbd5bb15e54fe4a564a61d90451ff33f156acbf1be11ce8b6643b32cae4fdb0"
     },
     {
       "path": "library/bmc/bmc-mock/boot-once-virtual-media.patch",
@@ -1490,7 +2635,7 @@
     {
       "path": "library/bmc/bmc-mock/build.sh",
       "storage": "library/bmc/bmc-mock/build.sh",
-      "sha256": "e60e3bbf3e63e132a9fedd21bbb16369c66dda6b01be0b582e6aee19bf0b89c6"
+      "sha256": "207a7148aec3ddf53f157835f85fbce1c0bdfc993d1bbc25e8d9cbdb12e836b7"
     },
     {
       "path": "library/bmc/bmc-mock/configurable-dpu-firmware.patch",
@@ -1501,6 +2646,11 @@
       "path": "library/bmc/bmc-mock/dpu-config-media.patch",
       "storage": "library/bmc/bmc-mock/dpu-config-media.patch",
       "sha256": "35bdce988a3215d656afa611fa1bf8cb5f45020f73ad46a738db6dacec8e73be"
+    },
+    {
+      "path": "library/bmc/bmc-mock/hpe-warm-reset.patch",
+      "storage": "library/bmc/bmc-mock/hpe-warm-reset.patch",
+      "sha256": "8ee5ca71f953d31f98e7de6d0f92d1d4f0aa7fc8f9486209d9bde88767def702"
     },
     {
       "path": "library/bmc/bmc-mock/image-reference.sh",
@@ -1525,7 +2675,7 @@
     {
       "path": "library/bmc/bmc-mock/test.sh",
       "storage": "library/bmc/bmc-mock/test.sh",
-      "sha256": "3b0ce4b67bb9c33a8015114dbab8a8628de1a28233a722aec0222a19b218e0d2"
+      "sha256": "1053144973c215a77641c9e27de239e9f20a8aac63a5cddb60ffdf929231f09b"
     },
     {
       "path": "library/bmc/build-inputs.sh",
@@ -1536,11 +2686,6 @@
       "path": "library/bmc/build/Image.pkr.hcl",
       "storage": "library/bmc/build/Image.pkr.hcl",
       "sha256": "05a0597aeb5beaa4b8dc02725c72ae78d543ab333fa8985b7955f6b1f7791877"
-    },
-    {
-      "path": "library/bmc/build/packer-manifest.json",
-      "storage": "library/bmc/build/packer-manifest.json",
-      "sha256": "0f59c2575b8e6773a7b69e82671c6c006791a81348b49a39f2ee0f1f5cb1d908"
     },
     {
       "path": "library/bmc/provision.sh",
@@ -1580,17 +2725,17 @@
     {
       "path": "library/bmc/shims/virsh/internal/client.go",
       "storage": "library/bmc/shims/virsh/internal/client.go.txt",
-      "sha256": "2aa829b5a429f20a92579f75fba72537a1951a30ad324750f019693d6682deba"
+      "sha256": "84e46d97a2585d17e4442da263e909bcce1e51f6ed3a2dd2ed839ce1748ce7ae"
     },
     {
       "path": "library/bmc/shims/virsh/internal/client_test.go",
       "storage": "library/bmc/shims/virsh/internal/client_test.go.txt",
-      "sha256": "43008aec65d68da25373f2f4d7b6822edd06ce3d6ad499fb914a8981ef6217a9"
+      "sha256": "70828529bdd7384357f87fc0346569a96b1e012458b8b104d05beb876ea6bd24"
     },
     {
       "path": "library/bmc/shims/virsh/internal/media.go",
       "storage": "library/bmc/shims/virsh/internal/media.go.txt",
-      "sha256": "35928c71607118c189060447dfd845798a4eecc9fca94a0fdbdd14828d525ae9"
+      "sha256": "77181b5b5f15b29bf7892c7efb448018bdc8fb784a56061c40ff77afa7c42c0e"
     },
     {
       "path": "library/bmc/shims/virsh/internal/media_test.go",
@@ -1598,14 +2743,59 @@
       "sha256": "b79e5ea1e2fc293b87f2c054cd87acf35bf790365767602325c604148eafd9e3"
     },
     {
+      "path": "library/bmc/tests/power-operation-matrix/isolation.py",
+      "storage": "library/bmc/tests/power-operation-matrix/isolation.py",
+      "sha256": "1ecca1a9ba37b585ca25933d064b61d68fd23d8cf73d1b2dad16a44f488a13b0"
+    },
+    {
+      "path": "library/bmc/tests/power-operation-matrix/prepare.sh",
+      "storage": "library/bmc/tests/power-operation-matrix/prepare.sh",
+      "sha256": "a028954ccbc3e07878457cd7e240ebbc24ba56611cfc4c62272f89b904061d08"
+    },
+    {
+      "path": "library/bmc/tests/power-operation-matrix/requires-power-daemon",
+      "storage": "library/bmc/tests/power-operation-matrix/requires-power-daemon",
+      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+      "path": "library/bmc/tests/power-operation-matrix/test.sh",
+      "storage": "library/bmc/tests/power-operation-matrix/test.sh",
+      "sha256": "5b5637bcb9551a9c772aee9483b0b0e64338c4840933fd3a07e24d1ec7be49d2"
+    },
+    {
+      "path": "library/bmc/tests/power-operation-matrix/vm.yaml",
+      "storage": "library/bmc/tests/power-operation-matrix/vm.yaml",
+      "sha256": "fe0a99534c3dd5c3b70463ee170e35ff66ad843ced81e03e5ad91410639d0c9d"
+    },
+    {
+      "path": "library/bmc/tests/power-operation-query/prepare.sh",
+      "storage": "library/bmc/tests/power-operation-query/prepare.sh",
+      "sha256": "a028954ccbc3e07878457cd7e240ebbc24ba56611cfc4c62272f89b904061d08"
+    },
+    {
+      "path": "library/bmc/tests/power-operation-query/requires-power-daemon",
+      "storage": "library/bmc/tests/power-operation-query/requires-power-daemon",
+      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+      "path": "library/bmc/tests/power-operation-query/test.sh",
+      "storage": "library/bmc/tests/power-operation-query/test.sh",
+      "sha256": "a463a4adca833e0c6e2932f5193ace093c54775186ddf2af18914fb515388762"
+    },
+    {
+      "path": "library/bmc/tests/power-operation-query/vm.yaml",
+      "storage": "library/bmc/tests/power-operation-query/vm.yaml",
+      "sha256": "401095fb946a0cb1f0185169298f7010e40be6510ef9d584af8411dde6948448"
+    },
+    {
       "path": "library/bmc/tests/redfish-power/cmd/redfish/main.go",
       "storage": "library/bmc/tests/redfish-power/cmd/redfish/main.go.txt",
-      "sha256": "1aad29088a473f9376249d4da9f55647e731eae0bc0a1edd849df8e3f0cd6569"
+      "sha256": "38bd258046f111b7893edabda1a23a95dfc0fc542d9296b6bee754b1e7391fb6"
     },
     {
       "path": "library/bmc/tests/redfish-power/cmd/redfish/main_test.go",
       "storage": "library/bmc/tests/redfish-power/cmd/redfish/main_test.go.txt",
-      "sha256": "e1c43d49aa81847f32df966b9473e0c7abe6e9fbaa6daf1568be8ed9f40ff30d"
+      "sha256": "26aea117a330da9a3d5769fbdf6af95311a666934116abbd654b2535ee9164c6"
     },
     {
       "path": "library/bmc/tests/redfish-power/fixture/Image.pkr.hcl",
@@ -1616,11 +2806,6 @@
       "path": "library/bmc/tests/redfish-power/fixture/first-boot.sh",
       "storage": "library/bmc/tests/redfish-power/fixture/first-boot.sh",
       "sha256": "d6bb113c244dcafa1bf75bafa0e7698896ca3a496e8218daced03721f497cf23"
-    },
-    {
-      "path": "library/bmc/tests/redfish-power/fixture/packer-manifest.json",
-      "storage": "library/bmc/tests/redfish-power/fixture/packer-manifest.json",
-      "sha256": "529eed09018c07229988e1843e5902faca361c92957f76755c7bd955d6b45074"
     },
     {
       "path": "library/bmc/tests/redfish-power/fixture/provision.sh",
@@ -1640,7 +2825,7 @@
     {
       "path": "library/bmc/tests/redfish-power/test.sh",
       "storage": "library/bmc/tests/redfish-power/test.sh",
-      "sha256": "7b3d547e0d1e54190ba84c23a7183bb38fd27841e8a1d6bc1b4963bc4016a934"
+      "sha256": "6dfcc345070c86310155fd1784d4cd6fc5a42cae8fec12222d16bf4cea569d48"
     },
     {
       "path": "library/bmc/tests/redfish-power/vm.yaml",
@@ -1660,17 +2845,12 @@
     {
       "path": "library/dpu/build/Image.pkr.hcl",
       "storage": "library/dpu/build/Image.pkr.hcl",
-      "sha256": "a1c2805fc47531cd04ec4c1f47ca45d31ac9435ff97cdd9a7bd955723fa91f3b"
-    },
-    {
-      "path": "library/dpu/build/packer-manifest.json",
-      "storage": "library/dpu/build/packer-manifest.json",
-      "sha256": "d3398d93e57619bc76089c0aaf66c2cf4b96a21577cb81a98b484344c7197108"
+      "sha256": "aae65796d46a98b587d7cc468b3c885d678597bfe354900bee309dba4cc1c1df"
     },
     {
       "path": "library/dpu/provision.sh",
       "storage": "library/dpu/provision.sh",
-      "sha256": "2cc1f0f8387acedec85e2926d77a55bc94014997653f6101ee31ec0bfd7240af"
+      "sha256": "40f58f4c0960edddd382cf55860f984ed945981df6b562efda44f1b8d6ee00bf"
     },
     {
       "path": "library/dpu/shims/README.md",
@@ -1710,7 +2890,7 @@
     {
       "path": "library/dpu/shims/nvue/internal/config.go",
       "storage": "library/dpu/shims/nvue/internal/config.go.txt",
-      "sha256": "2a0694c37109e3ad58ac23382fcdf9bc45b8a2241b8001c9159f0a308be62569"
+      "sha256": "e2fb2bccb12b7da68a0f16d6e8572abf4bc2d749ff5e648f86c0fd3f3807e343"
     },
     {
       "path": "library/dpu/shims/nvue/internal/config_test.go",
@@ -1760,7 +2940,7 @@
     {
       "path": "library/dpu/tests/services/test.sh",
       "storage": "library/dpu/tests/services/test.sh",
-      "sha256": "b9d490c56943edd67e13efa50f0f91081c21951aaee1ead9bbf874f1c0993f3c"
+      "sha256": "d808807545a1b39563a76f44ffcb134aa518f18546e404ac305d7b963a210658"
     },
     {
       "path": "library/dpu/tests/services/vm.yaml",
@@ -1785,17 +2965,17 @@
     {
       "path": "library/network/tor/README.md",
       "storage": "library/network/tor/README.md",
-      "sha256": "f7c90365fb8ac30e7bb9248e301242b10837cfdb6aa9c0c5f38706d03514731c"
+      "sha256": "9d503b42f052ad880e42c79bd3494a6a4bb4897bfc21440b40b125624af25fcc"
     },
     {
       "path": "library/network/tor/amd64/build/Image.pkr.hcl",
       "storage": "library/network/tor/amd64/build/Image.pkr.hcl",
-      "sha256": "4a5371ccf095d93607940ab540afdafe7a3885500686a009ab5779fa740ba645"
+      "sha256": "9b1b21e9999a925543429ad541144407b6cfc8d7e3654346034b661d1db2255e"
     },
     {
       "path": "library/network/tor/amd64/tests/boots/test.sh",
       "storage": "library/network/tor/amd64/tests/boots/test.sh",
-      "sha256": "cdd9cedd4a939265668ca95e929203059a1dc215d9f32aa6824ef7028934e0c0"
+      "sha256": "2fff67438652745f8edf6b5ecb26b8b3ae142b69c795cf60586d746e6eb170b2"
     },
     {
       "path": "library/network/tor/amd64/tests/boots/vm.yaml",
@@ -1805,12 +2985,12 @@
     {
       "path": "library/network/tor/arm64/build/Image.pkr.hcl",
       "storage": "library/network/tor/arm64/build/Image.pkr.hcl",
-      "sha256": "410c98f90c0c4a59cd1e0367e7a08e8922f9d3c9a995b0ae40f77df6a36d9149"
+      "sha256": "e679d7ed32f65afda722e02a08988a178014bbad431f0259d279d147cfd22cf0"
     },
     {
       "path": "library/network/tor/arm64/tests/boots/test.sh",
       "storage": "library/network/tor/arm64/tests/boots/test.sh",
-      "sha256": "b9888687a4bd96a5003b552f29199632ee5d9bf490604263f77562ad3a3399e1"
+      "sha256": "f4c0966c70c3053661fe680d4e709df9f38b4e201a8a7085beacf70b5227ea1b"
     },
     {
       "path": "library/network/tor/arm64/tests/boots/vm.yaml",
@@ -1830,7 +3010,17 @@
     {
       "path": "library/network/tor/install.sh",
       "storage": "library/network/tor/install.sh",
-      "sha256": "09370266cc71684dda7c1b1c9cfebfeeb62b62a2b9dc711becdfadddba4e0de1"
+      "sha256": "ad2f8bba3e1b69a6b2a7cce8201dbc9b3c93c2e56b9ba66fd1572bb327961cf7"
+    },
+    {
+      "path": "library/network/tor/networkd.conf",
+      "storage": "library/network/tor/networkd.conf",
+      "sha256": "e30fc5c0cff472e9911b608c88c34dea6debac2e93f3f1b7d3325f32d4bfe47f"
+    },
+    {
+      "path": "library/network/tor/tests/preserve-routing.sh",
+      "storage": "library/network/tor/tests/preserve-routing.sh",
+      "sha256": "6c8e5ded7f6a01db5095e1eb697b3df515a5314c9407b330a701cae9a8aca8fb"
     },
     {
       "path": "library/nico/build-scout.sh",
@@ -1840,7 +3030,7 @@
     {
       "path": "library/nico/control-plane-arm64/build/Image.pkr.hcl",
       "storage": "library/nico/control-plane-arm64/build/Image.pkr.hcl",
-      "sha256": "3c13c014d4045ac502bd0c286adf9ea504ceb27f132f9e18d9f9394fb1a75d94"
+      "sha256": "c17a88e0ee9ba619251afe801e05be7bafedb22564a44ef7ea370f487c8a635c"
     },
     {
       "path": "library/nico/control-plane-arm64/tests/microk8s/test.sh",
@@ -1855,7 +3045,7 @@
     {
       "path": "library/nico/control-plane-dpf-arm64/build/Image.pkr.hcl",
       "storage": "library/nico/control-plane-dpf-arm64/build/Image.pkr.hcl",
-      "sha256": "95e92029ecb77b61037ae4b36445d1fa33152307308a24265d25b930fbeda311"
+      "sha256": "6936d7f11f3d40e46e206b3d267639b1e4aa274cf0ce49599e663cf50d079af1"
     },
     {
       "path": "library/nico/control-plane-dpf-arm64/tests/microk8s/test.sh",
@@ -1870,12 +3060,12 @@
     {
       "path": "library/nico/control-plane/build/Image.pkr.hcl",
       "storage": "library/nico/control-plane/build/Image.pkr.hcl",
-      "sha256": "0c5e7d13f6821b008c0db3320fde2aac2bdeea044ba16f916c8bf5e278a31666"
+      "sha256": "258a69911a1c9397a864e338e7441706892cea1afaffee1c0d4c05521c7eebe4"
     },
     {
-      "path": "library/nico/control-plane/build/packer-manifest.json",
-      "storage": "library/nico/control-plane/build/packer-manifest.json",
-      "sha256": "f1260f4bbfbce61040e72cc8a63b993021aa2122b3caf4d46954886bfe088952"
+      "path": "library/nico/control-plane/configure-api-rollout.sh",
+      "storage": "library/nico/control-plane/configure-api-rollout.sh",
+      "sha256": "9155d7b30faafa5232299d31de72b62a52879b4508b1858deac46baa36b4a318"
     },
     {
       "path": "library/nico/control-plane/configure-runtime.service",
@@ -1890,7 +3080,7 @@
     {
       "path": "library/nico/control-plane/configure-topology.sh",
       "storage": "library/nico/control-plane/configure-topology.sh",
-      "sha256": "b19c3a589c2efcdda559bd0c7bb83b04210402c24937ec1939b81bc2125bca45"
+      "sha256": "e8701b377187f287bdfdf67882800aed88b5a7a5c159c228eac586ced0b1280b"
     },
     {
       "path": "library/nico/control-plane/enable-bootstrap-token-auth.sh",
@@ -1918,11 +3108,6 @@
       "sha256": "92eec477981853fd531ef93a981e17400c531d6eb588b0bde4511cc975512457"
     },
     {
-      "path": "library/nico/control-plane/prepare-api-chart.py",
-      "storage": "library/nico/control-plane/prepare-api-chart.py",
-      "sha256": "9a3e62ee9c521cd5a7d7cbf91ff246c5b8a2f86a9affb2867563d857348dbb8d"
-    },
-    {
       "path": "library/nico/control-plane/prepare-certificate-refresh.sh",
       "storage": "library/nico/control-plane/prepare-certificate-refresh.sh",
       "sha256": "2a7e3f82e177c909f4655c7f590b66863c35293fcd3bd4e7234756fe789a20be"
@@ -1945,17 +3130,22 @@
     {
       "path": "library/nico/control-plane/provision.sh",
       "storage": "library/nico/control-plane/provision.sh",
-      "sha256": "1d81ff2ed8bb1404996f8a97f63943c9ec5769f6539df54e2861c905401edf4d"
+      "sha256": "da0bc16f85bb66525ce466155cba5a121785ea32d2842c005548aa7c58b2bd6c"
     },
     {
       "path": "library/nico/control-plane/record-network-state.sh",
       "storage": "library/nico/control-plane/record-network-state.sh",
-      "sha256": "8d343f2fab3a0f6e3e80207420cbd43ce63c86392b24e623b4f4d4c95f48d57f"
+      "sha256": "48c5c315eef7d1e7ec592e5cbd103a0fb42693429e9d742866102f36e682e561"
     },
     {
       "path": "library/nico/control-plane/refresh-certificates.sh",
       "storage": "library/nico/control-plane/refresh-certificates.sh",
-      "sha256": "1b525519848217248a6f7f191c42d4cd17a2129dd99aaa72ab5e602baee93bad"
+      "sha256": "2b516d671923d3934c8bc8f2a1ff4207ca751b6a8498c1b066c61d7cff6c345a"
+    },
+    {
+      "path": "library/nico/control-plane/tests/microk8s/test-configure-api-rollout.sh",
+      "storage": "library/nico/control-plane/tests/microk8s/test-configure-api-rollout.sh",
+      "sha256": "ba26d867eb51f2528a0a5bbc75ef433530353624abaee96f9292a53d16859c04"
     },
     {
       "path": "library/nico/control-plane/tests/microk8s/test-enable-bootstrap-token-auth.sh",
@@ -1965,17 +3155,12 @@
     {
       "path": "library/nico/control-plane/tests/microk8s/test-network-diagnostics.sh",
       "storage": "library/nico/control-plane/tests/microk8s/test-network-diagnostics.sh",
-      "sha256": "ec22317ffd7c9849fb3441268ff8818dc5e04c35e864c183714d69c41e665d14"
+      "sha256": "8acc51015842f01222c4fe89e76ee0966080fd7d0e37d1cfed02cd2d95755cec"
     },
     {
       "path": "library/nico/control-plane/tests/microk8s/test-preload-core-image.sh",
       "storage": "library/nico/control-plane/tests/microk8s/test-preload-core-image.sh",
       "sha256": "46572f0a24728bc1c37d383bd7e92e97035fb1af8a4e50e5175e39d6c0972f8d"
-    },
-    {
-      "path": "library/nico/control-plane/tests/microk8s/test-prepare-api-chart.sh",
-      "storage": "library/nico/control-plane/tests/microk8s/test-prepare-api-chart.sh",
-      "sha256": "c5d6a68d096387ea5a79657740b3cfa89529b330d454fffa900b469c69a21336"
     },
     {
       "path": "library/nico/control-plane/tests/microk8s/test-prepare-prereqs-values.sh",
@@ -1985,17 +3170,17 @@
     {
       "path": "library/nico/control-plane/tests/microk8s/test-refresh-certificates.sh",
       "storage": "library/nico/control-plane/tests/microk8s/test-refresh-certificates.sh",
-      "sha256": "ec3a1dd726dfae8f1f5e0f0ecaf7cbd2f95ba70ad0a30cafbb966f44bb63e71a"
+      "sha256": "573353126447ea85a63497f75c70a57aa345a426307300ea78a80af4d2387ea7"
     },
     {
       "path": "library/nico/control-plane/tests/microk8s/test.sh",
       "storage": "library/nico/control-plane/tests/microk8s/test.sh",
-      "sha256": "2d575d9d2433899093742b1e78effe3ca70ba190fa38eef6ad66cf172831ef80"
+      "sha256": "68b9e07c6d3567d161ba136886cd0a35c0c0909d4ae6eb2f67c38463f016af2b"
     },
     {
       "path": "library/nico/control-plane/tests/microk8s/testdata/network-diagnostics/command.sh",
       "storage": "library/nico/control-plane/tests/microk8s/testdata/network-diagnostics/command.sh",
-      "sha256": "c5290cd8d3b2a5c70eb0bb0005e79e1a62bae52c1320950ec2dee3088f32487b"
+      "sha256": "79ebcb33e97318dd0c07aed7d24e1ebe53b812e5e7b1f9f3266c4a7bdfe8a8c5"
     },
     {
       "path": "library/nico/control-plane/tests/microk8s/vm.yaml",
@@ -2020,7 +3205,7 @@
     {
       "path": "library/nico/deps-arm64/build/Image.pkr.hcl",
       "storage": "library/nico/deps-arm64/build/Image.pkr.hcl",
-      "sha256": "5a47357ce5b2a7ec11707d0b1e2c7f21a286c2b0ed67744bf5b4001b0969b350"
+      "sha256": "eb3c2a3a6f9cd7631168474aa4cfe7c80cb9bdd663111eae971c1ee7b54edae2"
     },
     {
       "path": "library/nico/deps-arm64/tests/toolchain/test.sh",
@@ -2035,12 +3220,12 @@
     {
       "path": "library/nico/deps/build/Image.pkr.hcl",
       "storage": "library/nico/deps/build/Image.pkr.hcl",
-      "sha256": "00e9f3751be41b178b1fa44683b5603f6b882bd4dd0a01b1976acd6cca8b19ea"
+      "sha256": "3b224c141d477a725b0827b580a7a8982656a4a3791266fc629c4c1e7e0908d2"
     },
     {
-      "path": "library/nico/deps/build/packer-manifest.json",
-      "storage": "library/nico/deps/build/packer-manifest.json",
-      "sha256": "ff05fef116b9ab214d02c008a6fa89c4d9b2103a4f98ee74f2c96be30c34561c"
+      "path": "library/nico/deps/clean-apt-cache.sh",
+      "storage": "library/nico/deps/clean-apt-cache.sh",
+      "sha256": "7b24e1281df901a8df7b34c60a450b753c34e40accb17fb59bd7c150b5f41eab"
     },
     {
       "path": "library/nico/deps/cleanup-containerd-image.py",
@@ -2055,12 +3240,12 @@
     {
       "path": "library/nico/deps/enable-addons.sh",
       "storage": "library/nico/deps/enable-addons.sh",
-      "sha256": "335dd6fb2047bd8c4a90d4decec97706d32e2a1f3f6e06249f74addc044298fe"
+      "sha256": "7b54fa2ed96045a7de3d90b25e90c3be4ff7cb8dd068f26149e0e123f197a917"
     },
     {
       "path": "library/nico/deps/first-boot.sh",
       "storage": "library/nico/deps/first-boot.sh",
-      "sha256": "e459cc21584b0dbff0696800cff2cc5e8cfea0ec5f7f623aabbcc76813b2f991"
+      "sha256": "c20724b769ae168ab7d20b8be2f856171b2ad064bb7116c4fec578c5cbdcefbd"
     },
     {
       "path": "library/nico/deps/helm.sh",
@@ -2075,7 +3260,12 @@
     {
       "path": "library/nico/deps/provision.sh",
       "storage": "library/nico/deps/provision.sh",
-      "sha256": "e360ca65d1b187ccb0a3802900829d606516630aff65ca7065d4667ca8bc1fd2"
+      "sha256": "4f1f1aa831d8244dd5afe875da1c285a62c633483a7947cbe105795e5707a9cb"
+    },
+    {
+      "path": "library/nico/deps/tests/toolchain/test-clean-apt-cache.py",
+      "storage": "library/nico/deps/tests/toolchain/test-clean-apt-cache.py",
+      "sha256": "3d633c3edd5d848cd0cd10362d06a214341360fad26659f2a830162a4e2dd980"
     },
     {
       "path": "library/nico/deps/tests/toolchain/test-containerd-storage.py",
@@ -2083,9 +3273,29 @@
       "sha256": "91e72a65785748a0fa5978e68b913737306e91bf5a857af6bb8461091e813bb4"
     },
     {
+      "path": "library/nico/deps/tests/toolchain/test-enable-addons.py",
+      "storage": "library/nico/deps/tests/toolchain/test-enable-addons.py",
+      "sha256": "88e211112c8c04b36443369e1215cab6eb3c113dc24d3c98371f669124410e4f"
+    },
+    {
       "path": "library/nico/deps/tests/toolchain/test.sh",
       "storage": "library/nico/deps/tests/toolchain/test.sh",
-      "sha256": "062d590ff334261361f8d93c01f4223a85f20dcb2aed1c3e1874d0737b3c2312"
+      "sha256": "020c6937bc3f17f8161fe207ae501ef67c5ff14367e908793b16f1d1af660125"
+    },
+    {
+      "path": "library/nico/deps/tests/toolchain/testdata/addons/microk8s",
+      "storage": "library/nico/deps/tests/toolchain/testdata/addons/microk8s",
+      "sha256": "3a3ca5dc0ba715e688389414e63ae706541aa010f89979c69aa74712ec7b5804"
+    },
+    {
+      "path": "library/nico/deps/tests/toolchain/testdata/addons/registry.yaml",
+      "storage": "library/nico/deps/tests/toolchain/testdata/addons/registry.yaml",
+      "sha256": "faed66ab279a913aed22a8cc48b9a0073dba3b4bc55388898507943abfe9c396"
+    },
+    {
+      "path": "library/nico/deps/tests/toolchain/testdata/apt-cache/command",
+      "storage": "library/nico/deps/tests/toolchain/testdata/apt-cache/command",
+      "sha256": "95158fe8d31bca42f662763b8690a55f22a686eb5e3007ec4907b0fe7d89fe02"
     },
     {
       "path": "library/nico/deps/tests/toolchain/vm.yaml",
@@ -2100,7 +3310,7 @@
     {
       "path": "library/nico/lab/Image.pkr.hcl",
       "storage": "library/nico/lab/Image.pkr.hcl",
-      "sha256": "f9c58d1da2e6190d2e317ee425bbb138210a67972cc57c5876683ede8a5dbb00"
+      "sha256": "187537c779df0852fd82b313f0fb0cf5b4eb8a0623be3026add1a30b47c60cb1"
     },
     {
       "path": "library/nico/lab/attach-nico.sh",
@@ -2110,12 +3320,12 @@
     {
       "path": "library/nico/lab/boot-artifacts/dhcp.network",
       "storage": "library/nico/lab/boot-artifacts/dhcp.network",
-      "sha256": "f58ecbf81978d87e803c405d676aa5dc6e0ead152ba070cbf7857b1d5811ac05"
+      "sha256": "63727b8064bc3f528bf2260855d4795a75e8d1fdbbaa519682191b03d2ac90cb"
     },
     {
       "path": "library/nico/lab/boot-artifacts/disk-imaging.sh",
       "storage": "library/nico/lab/boot-artifacts/disk-imaging.sh",
-      "sha256": "dfb87e320dba10f1f64640c8c373c36242d2586d3736ffa97c5fd3f01fd95b98"
+      "sha256": "4ff316f225f0ebd72f680904fd18729f0d939dd48455740bc0ed91921d05bfad"
     },
     {
       "path": "library/nico/lab/boot-artifacts/host-disk-imaging.sh",
@@ -2125,7 +3335,7 @@
     {
       "path": "library/nico/lab/boot-artifacts/scout-dhcp.network",
       "storage": "library/nico/lab/boot-artifacts/scout-dhcp.network",
-      "sha256": "dc9a73257bbad88899bdad64fabccd59b8cc3b3c33e0a97187d6d92d4cf5c90d"
+      "sha256": "3a297efbe7fdb8eb73aa8d9878f55985775e3e6a62e196ea0c956aafdf47a7ae"
     },
     {
       "path": "library/nico/lab/boot-artifacts/scout-loader-postinst.chroot",
@@ -2145,7 +3355,7 @@
     {
       "path": "library/nico/lab/build-pxe-artifacts.sh",
       "storage": "library/nico/lab/build-pxe-artifacts.sh",
-      "sha256": "f3ea314a8f2c458295d27c16af513c949b2ae68056dee42c061a46f2a73f034d"
+      "sha256": "35f46f6e90f833f9f558bdb66f410e6b1a18a53526b9eafe3add826194035b63"
     },
     {
       "path": "library/nico/lab/check-published-services.sh",
@@ -2175,27 +3385,27 @@
     {
       "path": "library/nico/lab/configure-dpf-bfb.sh",
       "storage": "library/nico/lab/configure-dpf-bfb.sh",
-      "sha256": "70950945233ba36cc611193f53f6292c6046b8d8be6e96727a6c46e3edd5ef71"
+      "sha256": "fb23cc9f5ca1fe94a77e3ac230d9215c8baadc72907b040f42480a6d0d982f80"
     },
     {
       "path": "library/nico/lab/configure-example.sh",
       "storage": "library/nico/lab/configure-example.sh",
-      "sha256": "915b3f33f4188f0314054fe4777476452f097db1bc8ef1b9759a6c27c18d490d"
+      "sha256": "3239244a137a2dd8972a82620a2a353752a62b5353c786214c9cdca5041651d2"
     },
     {
       "path": "library/nico/lab/configure-host-os.sh",
       "storage": "library/nico/lab/configure-host-os.sh",
-      "sha256": "67f7c66931013421e049171043313a14c5cbbad56f1f9818dcae00e1ee9dcfcf"
+      "sha256": "42dd8a957b448483208d7df462df5b6b190b2de621eacd9ccd7990c00ee8bd0f"
     },
     {
       "path": "library/nico/lab/configure-static-dpf.sh",
       "storage": "library/nico/lab/configure-static-dpf.sh",
-      "sha256": "8953009d4546c82f59b02eafb7748da7063c8bb3ceb6dd96f9caedd57d2cafea"
+      "sha256": "83520dd15a089562eedcdb4a0761e4e92ff02159d784fc8c7673f995351e54f5"
     },
     {
       "path": "library/nico/lab/configure-vpc.sh",
       "storage": "library/nico/lab/configure-vpc.sh",
-      "sha256": "0d918c3380e057ba30991b7738d816497c59839bbed1f77c6ef8d4c2cd99490a"
+      "sha256": "3c386e0ad3698db88be1a07c612fb9ef72d2269de5948a00fe8287d950d24fec"
     },
     {
       "path": "library/nico/lab/detach-nico.sh",
@@ -2210,17 +3420,22 @@
     {
       "path": "library/nico/lab/enable-dpf-compatibility.sh",
       "storage": "library/nico/lab/enable-dpf-compatibility.sh",
-      "sha256": "be4ad7d1cfc08d05a031f4a342bfe9d8245ee6a404165750ccd913af995cd3fa"
+      "sha256": "d4e5601811548f5aaf56e627a95175b10b9f2047ca07efdd328709674fcc7fde"
+    },
+    {
+      "path": "library/nico/lab/enable-kine-debug.sh",
+      "storage": "library/nico/lab/enable-kine-debug.sh",
+      "sha256": "2c9bc83973cd6bea99a736a5aaf4a3390ef5164a67247f9f3c18e040dab55fe6"
     },
     {
       "path": "library/nico/lab/finalize.sh",
       "storage": "library/nico/lab/finalize.sh",
-      "sha256": "cafad513dc1aa74e78712eb797b106da8d8cad9813e753bde59d13605074938c"
+      "sha256": "0904764565106b561435300834489ec25a7e12ccddeb79fff804ade8ba8a184e"
     },
     {
       "path": "library/nico/lab/first-boot.sh",
       "storage": "library/nico/lab/first-boot.sh",
-      "sha256": "859d126cebde79b09653dfa48319f2a7c03304c9fa744e76ca0518e4b5d417e8"
+      "sha256": "7e4a7d464e5b497dfced6303bdf4b27644ab1b0e280016d8d165e35cb8289c48"
     },
     {
       "path": "library/nico/lab/k8s/dhcp-relay-dpf.yaml",
@@ -2250,7 +3465,7 @@
     {
       "path": "library/nico/lab/k8s/pxe-dpf-patch.json",
       "storage": "library/nico/lab/k8s/pxe-dpf-patch.json",
-      "sha256": "e703b6864e39361e042523c3c990124ca2864eaca2fc171cda3dbcb440ca259a"
+      "sha256": "4435682c997458542372252c37f92addee6e90d17e374d9cd89b0df51f3816e7"
     },
     {
       "path": "library/nico/lab/k8s/pxe-patch.json",
@@ -2260,7 +3475,7 @@
     {
       "path": "library/nico/lab/nico-local-dpf-compatibility.service",
       "storage": "library/nico/lab/nico-local-dpf-compatibility.service",
-      "sha256": "eeb8b4b9e2a71c646fb2045987ca96810a538d4cc68922431a5929cba8a95132"
+      "sha256": "6b36d7310fa3016cf44780a255727eb1c6649b665806604d7945549a22a053da"
     },
     {
       "path": "library/nico/lab/nico-local-dpf-redfish-proxy@.service",
@@ -2273,24 +3488,19 @@
       "sha256": "eac69149e36e16c7d07f0b07f2e952026853972556c75fa42dd88378319fd689"
     },
     {
-      "path": "library/nico/lab/packer-manifest.json",
-      "storage": "library/nico/lab/packer-manifest.json",
-      "sha256": "84ee30668b020a69562ab8ff479731d4647fdde1ef036806996b0a5799cb9d9c"
-    },
-    {
       "path": "library/nico/lab/provision-lab.sh",
       "storage": "library/nico/lab/provision-lab.sh",
-      "sha256": "b9f0386314bd472480f4f6631c7b1f95d50c3597caf1e7bee4ccce2b945693da"
+      "sha256": "6134538c7adff1129b497849b5c788bce0f23e3d7e83c627a6a3ba627b8ba4a4"
     },
     {
       "path": "library/nico/lab/provision.sh",
       "storage": "library/nico/lab/provision.sh",
-      "sha256": "326289c947130b55037ac00439052e468cd312f6a9bfdefb438ea8903ceba144"
+      "sha256": "67e2029adeeb127891e2d213e6ee128258625236ae64cca860f27b17f0eecc4a"
     },
     {
       "path": "library/nico/lab/publish-dpu-image.sh",
       "storage": "library/nico/lab/publish-dpu-image.sh",
-      "sha256": "628f98b2543965ccdcb99acfbc6f16323d2fa373fb278099fd878833ee4f4281"
+      "sha256": "ae47c488b06e43cf86b16bfce0d906fb3be54b597c0aa329a0feae6610178779"
     },
     {
       "path": "library/nico/lab/publish-site-root.sh",
@@ -2303,6 +3513,11 @@
       "sha256": "e3de731fbcc879a4e3152cfd9f48c1f235658cd2ced8c43c203f1dbf9473fb86"
     },
     {
+      "path": "library/nico/lab/record-registration-state.py",
+      "storage": "library/nico/lab/record-registration-state.py",
+      "sha256": "15bddd425834fb3f153ba62bdf406a1c6b57228b9e27624b35ac0fff2992075a"
+    },
+    {
       "path": "library/nico/lab/render-template.py",
       "storage": "library/nico/lab/render-template.py",
       "sha256": "8a2009bfa56984a4e4b7ed081d17d9c59bb14ceff96e108b26ca5ad1bd536d77"
@@ -2313,6 +3528,11 @@
       "sha256": "76d59be2d2fa56809feebd14c8eef23e242e7d1a19b62f20e1d30c3afcc95a76"
     },
     {
+      "path": "library/nico/lab/start-site-agent.sh",
+      "storage": "library/nico/lab/start-site-agent.sh",
+      "sha256": "6954f617b09dd1b0b7a686508ed2ef67202836a070453a7d68d7271ad4467df8"
+    },
+    {
       "path": "library/nico/lab/wait-rest-api.sh",
       "storage": "library/nico/lab/wait-rest-api.sh",
       "sha256": "839059a215864b6992dec3a3e3c04ed3f3bab3a4da604fda6aac3ee12502115a"
@@ -2320,7 +3540,7 @@
     {
       "path": "library/nico/pxe/build/Image.pkr.hcl",
       "storage": "library/nico/pxe/build/Image.pkr.hcl",
-      "sha256": "306ddfc3415ebbc180c90f5dd68c95beaa79e1c85cadfa52ead3429011136641"
+      "sha256": "d5faeb49f78d0d08907e96a519c2877d18ad69d2b91edc51186586e1e872cb06"
     },
     {
       "path": "library/nico/pxe/tests/microk8s/test.sh",
@@ -2333,14 +3553,34 @@
       "sha256": "d420d95a3b6c6835f14a1b6351182530fd2f21403e2bb670903304dd457eed21"
     },
     {
+      "path": "library/roots/ubuntu-24.04-arm64/build/Image.pkr.hcl",
+      "storage": "library/roots/ubuntu-24.04-arm64/build/Image.pkr.hcl",
+      "sha256": "819ba79b26a472045e594e7b5eac2a5b9b805b6359508d59d9ea5ea03bd74255"
+    },
+    {
+      "path": "library/roots/ubuntu-24.04-arm64/first-boot.sh",
+      "storage": "library/roots/ubuntu-24.04-arm64/first-boot.sh",
+      "sha256": "3aea6fe66cf9c9e4132610b3f79d7153c79c1b2f007c638ea5fcfd90fa3fca7a"
+    },
+    {
+      "path": "library/roots/ubuntu-24.04-arm64/provision.sh",
+      "storage": "library/roots/ubuntu-24.04-arm64/provision.sh",
+      "sha256": "63f7044581a907e5668738e685e8c76ba55d86901b3d1cf7dafbe008c508690f"
+    },
+    {
+      "path": "library/roots/ubuntu-24.04-arm64/tests/boots/test.sh",
+      "storage": "library/roots/ubuntu-24.04-arm64/tests/boots/test.sh",
+      "sha256": "52b64275f03a9a7c6aba6453b31a1881e580c0a72744dc076ed621f5f62657ec"
+    },
+    {
+      "path": "library/roots/ubuntu-24.04-arm64/tests/boots/vm.yaml",
+      "storage": "library/roots/ubuntu-24.04-arm64/tests/boots/vm.yaml",
+      "sha256": "adfd513ecfdab6109a03095cdd180ec14997ae17d9a0bb47731308b98d6ee9e3"
+    },
+    {
       "path": "library/roots/ubuntu-26.04-amd64/build/Image.pkr.hcl",
       "storage": "library/roots/ubuntu-26.04-amd64/build/Image.pkr.hcl",
       "sha256": "1de18b7fac2f0ec74bc7dbe50e55791720228ecadbecf6dddad6930ed12f25de"
-    },
-    {
-      "path": "library/roots/ubuntu-26.04-amd64/build/packer-manifest.json",
-      "storage": "library/roots/ubuntu-26.04-amd64/build/packer-manifest.json",
-      "sha256": "951b68645343c5a8f8ccc2d5e600f49fda77c25311052247ed32c6068c3926e0"
     },
     {
       "path": "library/roots/ubuntu-26.04-amd64/first-boot.sh",
@@ -2368,11 +3608,6 @@
       "sha256": "f01adbab04afbda472a44a2a4182a87d91184d909591400fb5b5e29e244a66e1"
     },
     {
-      "path": "library/roots/ubuntu-26.04-arm64/build/packer-manifest.json",
-      "storage": "library/roots/ubuntu-26.04-arm64/build/packer-manifest.json",
-      "sha256": "8f0b69f58d63aa810145c5990285ba9cbf18265ee0b03710ef7e5c9c484fead9"
-    },
-    {
       "path": "library/roots/ubuntu-26.04-arm64/first-boot.sh",
       "storage": "library/roots/ubuntu-26.04-arm64/first-boot.sh",
       "sha256": "3aea6fe66cf9c9e4132610b3f79d7153c79c1b2f007c638ea5fcfd90fa3fca7a"
@@ -2391,6 +3626,276 @@
       "path": "library/roots/ubuntu-26.04-arm64/tests/boots/vm.yaml",
       "storage": "library/roots/ubuntu-26.04-arm64/tests/boots/vm.yaml",
       "sha256": "ad89a0258c92cf5ced8d943cf40d93445c18157933d61dc1abc8ce2dab3c0380"
+    },
+    {
+      "path": "pkg/device/device.go",
+      "storage": "pkg/device/device.go.txt",
+      "sha256": "45202417cdd126e9def27c68d548bf80f012f7ace5cd4bc76dea1f155e1c63fe"
+    },
+    {
+      "path": "pkg/device/events.go",
+      "storage": "pkg/device/events.go.txt",
+      "sha256": "9ef52db0218002fe378072c7aec1c31c65e9530a787f0fe03318a5210adc019f"
+    },
+    {
+      "path": "pkg/device/filesystem.go",
+      "storage": "pkg/device/filesystem.go.txt",
+      "sha256": "2d0e09fc07f93d6583a3ac7ac1adaaba21dfac5c937d4421758140bcacd3785d"
+    },
+    {
+      "path": "pkg/device/lifecycle.go",
+      "storage": "pkg/device/lifecycle.go.txt",
+      "sha256": "5fdc3d839c2ae314b43eedc39608d7dc236e83e11ecec267d45874441daea8d4"
+    },
+    {
+      "path": "pkg/device/native/abi.go",
+      "storage": "pkg/device/native/abi.go.txt",
+      "sha256": "038499faef66d9e033d188cac988105f2d1d6d837d690488c7daf0db46f7ca4d"
+    },
+    {
+      "path": "pkg/device/native/descriptor_abi_test.go",
+      "storage": "pkg/device/native/descriptor_abi_test.go.txt",
+      "sha256": "e0330728ec8c9f455585785781a1854e372483d5722243d46d13b73ab7bb7c8b"
+    },
+    {
+      "path": "pkg/device/native/dma.go",
+      "storage": "pkg/device/native/dma.go.txt",
+      "sha256": "68a4666fc7b35d1dabb272568c1e70094144c83c50ff2c08c81aea4359e1e267"
+    },
+    {
+      "path": "pkg/device/native/dma_abi_test.go",
+      "storage": "pkg/device/native/dma_abi_test.go.txt",
+      "sha256": "f3a7436ae02bc50156d04e3327886816b8a006168a1c9fadd0f517f1fd089dd4"
+    },
+    {
+      "path": "pkg/device/native/dma_test.go",
+      "storage": "pkg/device/native/dma_test.go.txt",
+      "sha256": "fbe5bb65b5c428f9cb6f2f068374ac397f800192e477aab6ab5766a217bacca8"
+    },
+    {
+      "path": "pkg/device/native/events.go",
+      "storage": "pkg/device/native/events.go.txt",
+      "sha256": "31addd98d88a4b0f268e28f143546bd85b73f1dc59fd28073584bd521a8deb06"
+    },
+    {
+      "path": "pkg/device/native/events_abi_test.go",
+      "storage": "pkg/device/native/events_abi_test.go.txt",
+      "sha256": "6ceee908b4b954064237bc863fdce1424d06a06e86e2a7523c1804adc5ba0efe"
+    },
+    {
+      "path": "pkg/device/native/events_test.go",
+      "storage": "pkg/device/native/events_test.go.txt",
+      "sha256": "1c359ef65ff5545a5eb3212e4dea77c6753806154df30b03a1461668afb38e5c"
+    },
+    {
+      "path": "pkg/device/native/filesystem_test.go",
+      "storage": "pkg/device/native/filesystem_test.go.txt",
+      "sha256": "6fe98088182480767b0c3ab5271a7eb8da70575534fc63c60d1c8c1da621f500"
+    },
+    {
+      "path": "pkg/device/native/interrupts_test.go",
+      "storage": "pkg/device/native/interrupts_test.go.txt",
+      "sha256": "f18f62adca56b1c5ba2052291a31bda3b840a1768e44f253ad2474793275041f"
+    },
+    {
+      "path": "pkg/device/native/msix_abi_test.go",
+      "storage": "pkg/device/native/msix_abi_test.go.txt",
+      "sha256": "d5ec907e3257bf233bea27b06bf920bf64f17b4f2ac81b5004ed8e7e66d8c6d5"
+    },
+    {
+      "path": "pkg/device/native/msix_test.go",
+      "storage": "pkg/device/native/msix_test.go.txt",
+      "sha256": "260ea9d01834a0287fae3de0531b4373c34711b62e453a71967f0b9fec6f9fb7"
+    },
+    {
+      "path": "pkg/device/native/native.go",
+      "storage": "pkg/device/native/native.go.txt",
+      "sha256": "c30e640a099e1223e126688eb5f993540143d508d2581971b7339fe1531fbd19"
+    },
+    {
+      "path": "pkg/device/native/native_test.go",
+      "storage": "pkg/device/native/native_test.go.txt",
+      "sha256": "3fd8cd1b0bd2a98db5d4838a1339ae7108ae5924ce605d8efe38db2d720f535c"
+    },
+    {
+      "path": "pkg/device/native/pci_vendor.go",
+      "storage": "pkg/device/native/pci_vendor.go.txt",
+      "sha256": "881d4a7c04aaabaf056d26139b12c73f01a9f8f0dc89d2d8942c4e7ffd9540a7"
+    },
+    {
+      "path": "pkg/device/native/pci_vendor_abi_test.go",
+      "storage": "pkg/device/native/pci_vendor_abi_test.go.txt",
+      "sha256": "e8971056a803dbe4e53d5606520dbe6e2d9ef2846d4e7cd386e59e0c3d9e82fd"
+    },
+    {
+      "path": "pkg/device/native/pci_vendor_test.go",
+      "storage": "pkg/device/native/pci_vendor_test.go.txt",
+      "sha256": "ba65da94d4c5402090bec3a7ed6e404e70afcf15b48b7c7b7d8f5bbacc2cb1ae"
+    },
+    {
+      "path": "pkg/device/native/pci_vpd.go",
+      "storage": "pkg/device/native/pci_vpd.go.txt",
+      "sha256": "d848ed6f56046e4e3ea7541e0d61a42a11d88e675d0e4590cd9fa78b017f7bce"
+    },
+    {
+      "path": "pkg/device/native/pci_vpd_abi_test.go",
+      "storage": "pkg/device/native/pci_vpd_abi_test.go.txt",
+      "sha256": "b14dc8c7f66491a9cada4c8dce2ba3765e785457e290aaa9a8737456c448f290"
+    },
+    {
+      "path": "pkg/device/native/pci_vpd_test.go",
+      "storage": "pkg/device/native/pci_vpd_test.go.txt",
+      "sha256": "eefc232ccdeea789d7168330222baf3e24cd216aed341b3a2508335a8a64e4e8"
+    },
+    {
+      "path": "pkg/device/native/readiness.go",
+      "storage": "pkg/device/native/readiness.go.txt",
+      "sha256": "167a32544262041586f11bce1859a55dc3098af749e33b71da5a4b7a637f9368"
+    },
+    {
+      "path": "pkg/device/native/readiness_test.go",
+      "storage": "pkg/device/native/readiness_test.go.txt",
+      "sha256": "6a23aed634e89f57d8d995627061e83b2e544c2f3b00ee5c2535a98b00393361"
+    },
+    {
+      "path": "pkg/device/native/registration_test.go",
+      "storage": "pkg/device/native/registration_test.go.txt",
+      "sha256": "69176f98ca6ce222f875c344a89ab3fdacbaa779fc745037745491c5d19e0685"
+    },
+    {
+      "path": "pkg/device/native/setup.go",
+      "storage": "pkg/device/native/setup.go.txt",
+      "sha256": "3a36aecf7158f1aa8e3b3755c16b2ff0ae90e7ac739923c67a6477ff8e31e368"
+    },
+    {
+      "path": "pkg/device/native/setup_runtime_test.go",
+      "storage": "pkg/device/native/setup_runtime_test.go.txt",
+      "sha256": "08ca221d055dec1498cb94d064a6b7be2bbac9165a7056496170bc84fe016fb6"
+    },
+    {
+      "path": "pkg/device/native/setup_test.go",
+      "storage": "pkg/device/native/setup_test.go.txt",
+      "sha256": "dff73f7c1ab1fb4019752365cad50fdb70387c3980f8a6ddca11e6b540f69cf1"
+    },
+    {
+      "path": "pkg/device/native/sriov.go",
+      "storage": "pkg/device/native/sriov.go.txt",
+      "sha256": "0599ae856542fe5a88f72b61125b5d9ae1acf41cf7de31e9caa04d47126fecb2"
+    },
+    {
+      "path": "pkg/device/native/sriov_abi_test.go",
+      "storage": "pkg/device/native/sriov_abi_test.go.txt",
+      "sha256": "c57ee4e2a62884c0ca6e999e67618c73a456f3c230876df5eae57ed8ff514444"
+    },
+    {
+      "path": "pkg/device/native/sriov_diagnostics_test.go",
+      "storage": "pkg/device/native/sriov_diagnostics_test.go.txt",
+      "sha256": "60eee2ae121407aee9bbee65593f5f500e28dcfa83e480cde355d2248e0c8d41"
+    },
+    {
+      "path": "pkg/device/native/sriov_test.go",
+      "storage": "pkg/device/native/sriov_test.go.txt",
+      "sha256": "ec6106f76e52e6adb9a0e0b3c49db196bc000881ecdadc2ea8c3dbbb8a00736a"
+    },
+    {
+      "path": "pkg/device/native/testdata/check.c",
+      "storage": "pkg/device/native/testdata/check.c",
+      "sha256": "29e6e260bd8dbabc9d117097895c0a52764afc8a1dbb3ac0a4129df1e18d60f7"
+    },
+    {
+      "path": "pkg/device/native/testdata/descriptor-check.c",
+      "storage": "pkg/device/native/testdata/descriptor-check.c",
+      "sha256": "517a8d5dfa24bf2e5b3c62d43c10c14ee9a2a6c271c8a63b516a3020db4604e8"
+    },
+    {
+      "path": "pkg/device/native/testdata/dma-check.c",
+      "storage": "pkg/device/native/testdata/dma-check.c",
+      "sha256": "780cb1a34b614d82405435e874d86fda4d968ad6dc2ddf1c5098c50ecd636691"
+    },
+    {
+      "path": "pkg/device/native/testdata/dma/main.go",
+      "storage": "pkg/device/native/testdata/dma/main.go.txt",
+      "sha256": "b6f1606ff4e1af07196f8c18af74279639f03bbf246d811c41d3ec8ed8261cd9"
+    },
+    {
+      "path": "pkg/device/native/testdata/events-check.c",
+      "storage": "pkg/device/native/testdata/events-check.c",
+      "sha256": "6e0ad1322afabffc2f3a70c6bf64637f7d9d9f250474dece585c4a3cccd4df8f"
+    },
+    {
+      "path": "pkg/device/native/testdata/events/main.go",
+      "storage": "pkg/device/native/testdata/events/main.go.txt",
+      "sha256": "d1b69f7eb706a44741456bb87f8b73aed4ef02716f8d6b25aa70e98a8b433ad2"
+    },
+    {
+      "path": "pkg/device/native/testdata/filesystem-check.c",
+      "storage": "pkg/device/native/testdata/filesystem-check.c",
+      "sha256": "a4cfaec42e2cd1b2589ecd1594b2c74b9ca57ca65e0748454cf77090c440e1d7"
+    },
+    {
+      "path": "pkg/device/native/testdata/filesystem/main.go",
+      "storage": "pkg/device/native/testdata/filesystem/main.go.txt",
+      "sha256": "81bfaf54931f97d20e028db830b6f52363da1aca20a17b501a416e5ed419cff4"
+    },
+    {
+      "path": "pkg/device/native/testdata/model/main.go",
+      "storage": "pkg/device/native/testdata/model/main.go.txt",
+      "sha256": "ce5209cc9d25e06dd686c2949300d37f03695ec4521116f481a3707e31350283"
+    },
+    {
+      "path": "pkg/device/native/testdata/msix-check.c",
+      "storage": "pkg/device/native/testdata/msix-check.c",
+      "sha256": "7e132782f705bf4289ed70abd972cf01e1aa95dc8dcf9fdca665e93d03e4629a"
+    },
+    {
+      "path": "pkg/device/native/testdata/msix/main.go",
+      "storage": "pkg/device/native/testdata/msix/main.go.txt",
+      "sha256": "58e0120f11fe76f24e244c45a4e585629bc29976023b242cbbd40281bd891707"
+    },
+    {
+      "path": "pkg/device/native/testdata/pci-vendor-check.c",
+      "storage": "pkg/device/native/testdata/pci-vendor-check.c",
+      "sha256": "e81ecc6d41e944599fd37660099991c8748424e2b2eb6e6eecc349c255f05780"
+    },
+    {
+      "path": "pkg/device/native/testdata/pci-vendor/main.go",
+      "storage": "pkg/device/native/testdata/pci-vendor/main.go.txt",
+      "sha256": "c8755bb261d11498462ffab087278a3f27e812e667db3c5ab688093bff3730f1"
+    },
+    {
+      "path": "pkg/device/native/testdata/pci-vpd-check.c",
+      "storage": "pkg/device/native/testdata/pci-vpd-check.c",
+      "sha256": "a40cfbdda36c448383458fb9b780f4613596f20692a522f19cc4709dec3ce8b3"
+    },
+    {
+      "path": "pkg/device/native/testdata/pci-vpd/device.json",
+      "storage": "pkg/device/native/testdata/pci-vpd/device.json",
+      "sha256": "96c9c06dc4575b294b3bddc8a9890a0d46e00dda55608eebea7b434bc3f4c44e"
+    },
+    {
+      "path": "pkg/device/native/testdata/pci-vpd/main.go",
+      "storage": "pkg/device/native/testdata/pci-vpd/main.go.txt",
+      "sha256": "42b4a52834c5c0f72fafe0570840d9bbd38e52bb6724b475f421184fcc30c92a"
+    },
+    {
+      "path": "pkg/device/native/testdata/regions/main.go",
+      "storage": "pkg/device/native/testdata/regions/main.go.txt",
+      "sha256": "8659dbdaacabc47f7bedd9229686c8de8fbcda79e0d4259f7983626241d0473e"
+    },
+    {
+      "path": "pkg/device/native/testdata/setup/main.go",
+      "storage": "pkg/device/native/testdata/setup/main.go.txt",
+      "sha256": "f24c59def7b83a4ea787f72dd012ec08e0c069b6eaf7a5a78785846b69d2dbde"
+    },
+    {
+      "path": "pkg/device/native/testdata/sriov-check.c",
+      "storage": "pkg/device/native/testdata/sriov-check.c",
+      "sha256": "8aea09741e876e4fb0a2b7790c68f6ba92860c396bb5c152b17191bade1ce734"
+    },
+    {
+      "path": "pkg/device/native/testdata/sriov/main.go",
+      "storage": "pkg/device/native/testdata/sriov/main.go.txt",
+      "sha256": "2236c2a482072d60f269f48fb85c7828cda33f469fb67639db54ce1ce2cbbfb9"
     },
     {
       "path": "scripts/require-library-kvm.sh",

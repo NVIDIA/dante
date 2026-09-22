@@ -8,6 +8,14 @@ example=$source_root/examples/nico-local-dpf
 lab=$source_root/library/nico/lab
 source "$example/host-platform.sh"
 nico_local_select_host_platform
+: "${NICO_LOCAL_MFT_ARM64_DEB:?Configure dpf.mft_arm64_package_path}"
+if [[ $NICO_LOCAL_IMAGE_ARCH == arm64 ]]; then
+  NICO_LOCAL_MFT_HOST_DEB=$NICO_LOCAL_MFT_ARM64_DEB
+else
+  : "${NICO_LOCAL_MFT_HOST_DEB:?Configure dpf.mft_host_package_path on x86 hosts}"
+fi
+test -s "$NICO_LOCAL_MFT_ARM64_DEB"
+test -s "$NICO_LOCAL_MFT_HOST_DEB"
 cd "$source_root"
 export GOFLAGS=-buildvcs=false
 install -d "$example/host/output"
@@ -36,22 +44,27 @@ native_image -t "library/ubuntu-26.04-$NICO_LOCAL_IMAGE_ARCH:latest" "$source_ro
 native_image -t "library/tor-$NICO_LOCAL_IMAGE_ARCH:latest" "$source_root/library/network/tor/$NICO_LOCAL_IMAGE_ARCH/build"
 PKR_VAR_nico_fabric_arch="$NICO_LOCAL_HOST_ARCH" native_image -t nico-local-dpf/fabric:latest "$example/fabric"
 build_binary "$NICO_LOCAL_IMAGE_ARCH" tenant-bgp
-build_binary "$NICO_LOCAL_IMAGE_ARCH" vf-link
+export PKR_VAR_nico_local_mft_package=$NICO_LOCAL_MFT_HOST_DEB
 PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH" native_image -t nico-local-dpf/host-os "$example/host-os"
 export PKR_VAR_nico_scout_binary=$DANTE_DPF_SCOUT
-for binary in flint devlink firmware-media hardware-init host-link mlxconfig mlxdevm mlxfwreset mlnx-sf mlxprivhost platform-detect firmware-installer host-firmware-installer hbn-ip vf-link ovsdb-proxy; do
+for binary in flint firmware-media hardware-init mlxconfig mlxfwreset mlxprivhost platform-detect firmware-installer host-firmware-installer; do
   build_binary arm64 "$binary"
 done
+mlx5_cc=${CC:-cc}
+if [[ $NICO_LOCAL_IMAGE_ARCH != arm64 ]]; then mlx5_cc=${NICO_LOCAL_ARM64_CC:-aarch64-linux-gnu-gcc}; fi
+command -v "$mlx5_cc" >/dev/null
+GOOS=linux GOARCH=arm64 CGO_ENABLED=1 CGO_LDFLAGS=-static CC="$mlx5_cc" \
+  go build -buildvcs=false -tags netgo,osusergo -trimpath -o "$runtime/inputs/mlx5-dpf" "$example/src/mlx5-dpf"
+export PKR_VAR_nico_local_mlx5_dpf_binary=$runtime/inputs/mlx5-dpf
 "$source_root/library/bmc/build-inputs.sh" "$NICO_LOCAL_IMAGE_ARCH"
 bmc_build=$source_root/library/bmc/build
 [[ $NICO_LOCAL_IMAGE_ARCH != arm64 ]] || bmc_build=$source_root/library/bmc/arm64/build
 install -m 0755 "$source_root/library/bmc/output/shims/vm-bmc-virsh" "$bmc_build/dante-vm-bmc-virsh"
 native_image -t "library/bmc-$NICO_LOCAL_IMAGE_ARCH:latest" "$bmc_build"
-if [[ $NICO_LOCAL_IMAGE_ARCH != arm64 ]]; then
-  "$VM_BIN" --state-dir "$VM_STATE_DIR" image build -t library/ubuntu-26.04-arm64:latest "$source_root/library/roots/ubuntu-26.04-arm64/build"
-fi
+arm_image -t library/ubuntu-24.04-arm64:latest "$source_root/library/roots/ubuntu-24.04-arm64/build"
 "$source_root/library/dpu/build-inputs.sh"
 arm_image -t library/dpu:latest "$source_root/library/dpu/build"
+export PKR_VAR_nico_local_mft_package=$NICO_LOCAL_MFT_ARM64_DEB
 arm_image -t nico-local-dpf/dpu-os "$example/dpu"
 arm_image -t nico-local-dpf/dpu-target "$example/dpu-target"
 for name in dpu host; do

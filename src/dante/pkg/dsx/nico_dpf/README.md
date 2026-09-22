@@ -23,7 +23,11 @@ historical test records. Follow the DANTE task sequence below for this package's
 deployment on existing MicroK8s.
 
 Preparation configures a 13-VM topology on the existing MicroK8s host: a ToR
-and three groups of host, DPU, host BMC, and DPU BMC.
+and three groups of host, DPU, host BMC, and DPU BMC. Each group shares one
+native mlx5 logical device with host, DPU-client, and DPU-server attachments.
+Preparation installs the matching native QEMU frontend and requires official
+MFT packages through `dpf.mft_arm64_package_path` (and
+`dpf.mft_host_package_path` on x86).
 
 Use `prepare-nico-dpf` before deploying DPF prerequisites and Core,
 `deploy-nico-vms` with `dpf.enabled: true` for VM and DPF lab setup, then

@@ -13,6 +13,8 @@ type Config struct {
 }
 
 type DPFConfig struct {
+	MFTARM64PackagePath   string `yaml:"mft_arm64_package_path" path:"true" helptext:"Remote official MFT 4.34.1-25 ARM64 package required by mlx5 DPU images"`
+	MFTHostPackagePath    string `yaml:"mft_host_package_path" path:"true" helptext:"Remote official MFT 4.34.1-25 AMD64 package on x86 hosts; ARM64 hosts reuse mft_arm64_package_path"`
 	Enabled               *bool  `yaml:"enabled" default:"false" helptext:"Prepare the three-host DPF lab for the existing MicroK8s control plane"`
 	Registry              string `yaml:"registry" helptext:"Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result"`
 	ImageTag              string `yaml:"image_tag" helptext:"Published NICo and DPF image tag; defaults to the DPF image build result"`

@@ -78,6 +78,9 @@ func scanMachine(row scanner) (domain.Machine, error) {
 }
 
 func hydrateMachine(ctx context.Context, r sqlRunner, machine *domain.Machine) error {
+	if err := hydrateMachineDevices(ctx, r, machine); err != nil {
+		return err
+	}
 	environmentRows, err := r.QueryContext(ctx, `SELECT name, value
 FROM machine_environment WHERE machine_id = ? ORDER BY name`, machine.ID)
 	if err != nil {
@@ -223,8 +226,9 @@ FROM machine_runtime_nics WHERE machine_id = ? ORDER BY ordinal`, machine.ID)
 	var restartForce int
 	var restartBootOnceNetwork int
 	var restartAccelerator string
-	err = r.QueryRowContext(ctx, `SELECT force, accelerator, boot_once_network FROM machine_restarts WHERE machine_id = ?`, machine.ID).Scan(
-		&restartForce, &restartAccelerator, &restartBootOnceNetwork,
+	var restartOwner sql.NullString
+	err = r.QueryRowContext(ctx, `SELECT force, accelerator, boot_once_network, power_operation_id FROM machine_restarts WHERE machine_id = ?`, machine.ID).Scan(
+		&restartForce, &restartAccelerator, &restartBootOnceNetwork, &restartOwner,
 	)
 	if err == nil {
 		accelerator, decodeErr := acceleration.Parse(restartAccelerator)
@@ -232,7 +236,8 @@ FROM machine_runtime_nics WHERE machine_id = ? ORDER BY ordinal`, machine.ID)
 			return stateDecodeError(fmt.Errorf("decode restart accelerator for machine %q: %w", machine.Name, decodeErr))
 		}
 		machine.Restart = &domain.MachineRestart{
-			Force: restartForce != 0, Accelerator: accelerator, BootOnceNetwork: restartBootOnceNetwork != 0,
+			PowerOperationID: restartOwner.String,
+			Force:            restartForce != 0, Accelerator: accelerator, BootOnceNetwork: restartBootOnceNetwork != 0,
 		}
 	} else if err != sql.ErrNoRows {
 		return fmt.Errorf("load restart intent for machine %q: %w", machine.Name, err)
