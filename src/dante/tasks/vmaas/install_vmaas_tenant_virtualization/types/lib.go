@@ -11,6 +11,7 @@ type Config struct {
 	UseEmulation         *bool  `yaml:"use_emulation" default:"false" helptext:"KubeVirt developerConfiguration.useEmulation: run VMs under TCG on workers without /dev/kvm (lab without nested virtualization). Keep false on real hardware"`
 	LabSizing            *bool  `yaml:"lab_sizing" default:"false" helptext:"Size longhorn for a small tenant (one replica of each CSI sidecar and of the UI instead of the chart's 3/2); ytl keeps the chart defaults"`
 	SkipGPUOperator      *bool  `yaml:"skip_gpu_operator" default:"false" helptext:"Leave gpu-operator out (deployed by default as on ytl; idles on hosts without a passthrough GPU)"`
+	SkipKyverno          *bool  `yaml:"skip_kyverno" default:"false" helptext:"Leave Kyverno and the vm-launcher-imagepullsecret ClusterPolicy out (deployed by default, as dsx-sbom does; the policy attaches the mirrored NGC pull secret to the default ServiceAccount of every VPC namespace)"`
 	TimeoutSeconds       int    `yaml:"timeout_seconds" default:"900" helptext:"Wait per operator/CR (KubeVirt and CDI phase Deployed, longhorn)"`
 }
 
