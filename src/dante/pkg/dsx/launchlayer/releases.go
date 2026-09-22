@@ -57,7 +57,7 @@ type release struct {
 
 // DeployCNPGOperator installs the shared CloudNativePG operator
 // (values/cnpg-operator.yaml), a prerequisite for the shared Postgres
-// cluster shardAllocation/shardAllocationPool and the CSC-tier services
+// cluster shardAllocation and the CSC-tier services
 // need. Ported from dsx-exchange's helmfile.yaml cnpg-operator release.
 // Idempotent -- `helm upgrade --install`.
 func DeployCNPGOperator(client nico.Client) error {
