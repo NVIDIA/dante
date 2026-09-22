@@ -469,7 +469,7 @@ settings:
       \ instance type names one of these through `cluster-node-profile`; the bare-metal instance\
       \ controller runs install_script + pre_join_script over SSH (each under\
       \ cluster-node.ssh_command_timeout_seconds), then `kubeadm join` against the tenant control\
-      \ plane (cluster-node.work_cluster_config_path = the mirrored tenant-admin-kubeconfig).\n\
+      \ plane (tenant-cluster.config_path = the mirrored tenant-admin-kubeconfig).\n\
       cluster_node_profiles:\n  \"nke-worker:1.0.0\":\n    name: nke-worker\n    version: \"1.0.0\"\n\
       \    description: \"NKE host joining the VMaaS tenant cluster as a worker (kubeadm join)\"\n\
       \    node_pool: vmaas-workers # stamped as launchlayer.nvidia.com/node-pool on the Node\n\
@@ -482,14 +482,14 @@ settings:
       \ ] || { echo \"bmn-wait: $FLAG never appeared (cloud-init node-prep did not finish)\" >&2; exit 1; }\n\
       \      echo \"bmn-wait: host ready\"\n    post_join_script: \"\"\n    node_labels:\n      launchlayer.nvidia.com/vmaas-worker:\
       \ \"true\"\n      # KubeVirt/CDI/gpu-operator control components pin to nodeType=cpu; VM\n      # capacity\
-      \ (shard-allocation-pool nodepool.vm) comes from nodeType=gpu nodes.\n      nodeType: cpu\n    # The NKE\
+      \ (shard-allocation's live vm source) comes from nodeType=gpu nodes.\n      nodeType: cpu\n    # The NKE\
       \ cloud-init writes /etc/default/kubelet with --cpu-manager-policy=static\n    # --reserved-cpus=0-1, sized\
       \ for 72-core GB200 hosts; on a 4-vCPU lab host that reserves half\n    # the node (2 of 4 allocatable, seen\
       \ live: 109% CPU requested, OutOfcpu). The controller\n    # rewrites that file from kubelet_extra_args before\
       \ kubeadm join, so keep the policy and\n    # reserve one CPU.\n    kubelet_extra_args:\n      cpu-manager-policy:\
       \ static\n      reserved-cpus: \"0\"\n  # Second worker\
       \ kind: the VM-capacity node. nodeType=gpu is what the VM instance types\n  # select (node-types: [gpu]) and\
-      \ what shard-allocation-pool's VM node pool syncs.\n  # v1.1.34 refuses a nodeType=gpu profile without ready_conditions\
+      \ what shard-allocation's live vm source lists.\n  # v1.1.34 refuses a nodeType=gpu profile without ready_conditions\
       \ (terminal\n  # FAILED, ReadyConditionsMissing), so a gate is mandatory. The lab gate is the\n  # label the\
       \ controller itself stamps two steps earlier, satisfied at once; a site with\n  # GPU passthrough uses dsx-sbom's\
       \ real gate instead (kubevirt.io/schedulable=true,\n  # feature.node.kubernetes.io/pci-10de.present=true, nvidia.com/gpu.present=true,\n\

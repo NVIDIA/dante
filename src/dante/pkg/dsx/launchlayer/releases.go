@@ -4,8 +4,10 @@
 package launchlayer
 
 import (
+	"encoding/json"
 	"fmt"
 	nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
+	"github.com/nvidia/dante/src/dante/pkg/log"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +19,33 @@ import (
 // pkg/dsx/eventbus's release struct/deployRelease -- duplicated rather
 // than shared because it's a small, self-contained ~60-line pattern and
 // the two packages have no other reason to depend on each other.
+// DefaultChartRef and DefaultVersion pin the LaunchLayer distribution every
+// release here installs. Both the CSC "csc" release and the DH "inventory"
+// release (plain and with the VMaaS services) come from the same chart at
+// the same version; a lab changes the version in one place with
+// global.defaults.launch_layer_version (inherited by deploy-launch-layer-csc,
+// deploy-launch-layer-dh and enable-vmaas-dh-services), or per task with
+// chart.version / chart.ref.
+const (
+	DefaultChartRef = "dsx-ngc-ll/mono-launch-layer"
+	DefaultVersion  = "v1.1.0-rc.11"
+)
+
+// ChartSelection combines a task's launch_layer_version setting with its
+// explicit chart override: an explicit chart.ref or chart.version wins,
+// otherwise launch_layer_version selects the version of the default chart.
+func ChartSelection(launchLayerVersion string, override nico_types.HelmReleaseOverride) nico_types.HelmReleaseOverride {
+	if override.Ref == "" && override.Version == "" && strings.TrimSpace(launchLayerVersion) != "" {
+		override.Version = strings.TrimSpace(launchLayerVersion)
+	}
+	return override
+}
+
+// ResolveChart reports the chart reference and version a selection deploys.
+func ResolveChart(override nico_types.HelmReleaseOverride) (string, string) {
+	return override.Resolve(DefaultChartRef, DefaultVersion)
+}
+
 type release struct {
 	name      string
 	namespace string
@@ -28,7 +57,7 @@ type release struct {
 
 // DeployCNPGOperator installs the shared CloudNativePG operator
 // (values/cnpg-operator.yaml), a prerequisite for the shared Postgres
-// cluster shardAllocation/shardAllocationPool and the CSC-tier services
+// cluster shardAllocation and the CSC-tier services
 // need. Ported from dsx-exchange's helmfile.yaml cnpg-operator release.
 // Idempotent -- `helm upgrade --install`.
 func DeployCNPGOperator(client nico.Client) error {
@@ -55,10 +84,12 @@ func DeployCNPGSharedCluster(client nico.Client) error {
 // release with the full, final layered values stack in one shot (rather
 // than replaying dsx-exchange's original incremental step-by-step
 // history, which this port has no reason to repeat): inventory,
-// baremetal-instance-controller, shard-allocation, shard-allocation-pool,
-// compute-provisioning, vpc-shard, all layered onto
-// launch-layer-disable-all as the base. Release name is deliberately kept
-// as "inventory" even though it now covers six services -- renaming would
+// baremetal-instance-controller, shard-allocation, compute-provisioning,
+// vpc-shard, all layered onto launch-layer-disable-all as the base
+// (shard-allocation-pool is retired from v1.1.0-rc.8: shard-allocation
+// places from live inventory and Kubernetes state and owns the database
+// migrations). Release name is deliberately kept
+// as "inventory" even though it now covers five services -- renaming would
 // change app.kubernetes.io/instance, which feeds each Deployment's
 // immutable spec.selector, and break on the next apply. Requires
 // DeployCNPGSharedCluster and the vault-secrets-operator release (already
@@ -97,14 +128,28 @@ func deployLaunchLayerDH(client nico.Client, extraValues []string, overrides ...
 		inventoryValues,
 		baremetalInstanceControllerValues,
 		shardAllocationValues,
-		shardAllocationPoolValues,
 		computeProvisioningValues,
 		vpcShardValues,
 	}
 	values = append(values, extraValues...)
+	// The plain DH deploy must never switch the VMaaS services off again on a
+	// site where enable-vmaas-dh-services turned them on: the release is one
+	// Helm release, so a re-deploy without values/vmaas-services.yaml would
+	// remove virtual-instance-controller, vm-images, vm-image-controller and
+	// sg-shard until that task ran again.
+	if !containsValues(values, vmaasServicesValues) {
+		enabled, err := vmaasServicesEnabledOnRelease(client, "inventory", "launchlayer-dh")
+		if err != nil {
+			return err
+		}
+		if enabled {
+			log.Notice("deploy-launch-layer-dh: the live inventory release has the VMaaS services enabled; keeping values/vmaas-services.yaml layered in")
+			values = append(values, vmaasServicesValues)
+		}
+	}
 	if err := deployReleaseWithRetry(client, release{
 		name: "inventory", namespace: "launchlayer-dh",
-		chartRef: "dsx-ngc-ll/mono-launch-layer", version: "v1.1.34",
+		chartRef: DefaultChartRef, version: DefaultVersion,
 		override: selection,
 		values:   values,
 	}, 3, ApplyCNPGResources); err != nil {
@@ -137,7 +182,7 @@ func DeployLaunchLayerCSC(client nico.Client, keycloakSecretsDir, ngcLaunchlayer
 	}
 	return deployReleaseWithRetry(client, release{
 		name: "csc", namespace: "launchlayer-csc",
-		chartRef: "dsx-ngc-ll/mono-launch-layer", version: "v1.1.34",
+		chartRef: DefaultChartRef, version: DefaultVersion,
 		override: selection,
 		values: []string{
 			launchLayerDisableAllValues,
@@ -194,6 +239,7 @@ func deployReleaseWithRetry(client nico.Client, r release, attempts int, preflig
 func deployRelease(client nico.Client, r release) error {
 	const timeoutSeconds = 300
 	r.chartRef, r.version = r.override.Resolve(r.chartRef, r.version)
+	log.Notice("launch-layer release", "release", r.name, "namespace", r.namespace, "chart", r.chartRef, "version", r.version)
 	env := map[string]string{}
 	var script strings.Builder
 
@@ -293,4 +339,58 @@ func releaseEnvKey(name string) string {
 
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// vmaasServiceComponents are the chart components values/vmaas-services.yaml
+// enables; any of them enabled on the live release means the site runs the
+// VMaaS stack.
+var vmaasServiceComponents = []string{"virtualInstanceController", "vmImageController", "vmImages", "sgShard"}
+
+// vmaasServicesEnabledOnRelease reports whether the live Helm release already
+// has any VMaaS service component enabled. A missing release is "not enabled".
+func vmaasServicesEnabledOnRelease(client nico.Client, release, namespace string) (bool, error) {
+	output, err := client.RunScriptCapture(`
+if helm status "${DANTE_RELEASE}" -n "${DANTE_NAMESPACE}" >/dev/null 2>&1; then
+  helm get values "${DANTE_RELEASE}" -n "${DANTE_NAMESPACE}" -o json 2>/dev/null || echo '{}'
+else
+  echo '{}'
+fi
+`, map[string]string{"DANTE_RELEASE": release, "DANTE_NAMESPACE": namespace})
+	if err != nil {
+		return false, fmt.Errorf("launchlayer: read live %s/%s values: %w", namespace, release, err)
+	}
+	return vmaasServicesEnabledInValues(output), nil
+}
+
+// vmaasServicesEnabledInValues inspects a release's values JSON (the last
+// JSON object in the output) for an enabled VMaaS component.
+func vmaasServicesEnabledInValues(output string) bool {
+	start := strings.Index(output, "{")
+	end := strings.LastIndex(output, "}")
+	if start < 0 || end <= start {
+		return false
+	}
+	var values map[string]any
+	if err := json.Unmarshal([]byte(output[start:end+1]), &values); err != nil {
+		return false
+	}
+	for _, component := range vmaasServiceComponents {
+		section, ok := values[component].(map[string]any)
+		if !ok {
+			continue
+		}
+		if enabled, ok := section["enabled"].(bool); ok && enabled {
+			return true
+		}
+	}
+	return false
+}
+
+func containsValues(values []string, wanted string) bool {
+	for _, v := range values {
+		if v == wanted {
+			return true
+		}
+	}
+	return false
 }

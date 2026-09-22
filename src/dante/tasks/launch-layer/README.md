@@ -20,7 +20,7 @@ the latter assumes the former is already up.
 
 Deploys the shared CloudNativePG Postgres prerequisites, the DH-tier
 `inventory` Helm release (`baremetal-instance-controller`,
-`shard-allocation`, `shard-allocation-pool`, `compute-provisioning`,
+`shard-allocation`, `compute-provisioning`,
 `vpc-shard`), and the CSC-tier `csc` Helm release (`settings`,
 `tenant-mgmt`, `vpc`, `compute-api`, `events`, `events-monitor`).
 
@@ -32,7 +32,7 @@ Deploys the shared CloudNativePG Postgres prerequisites, the DH-tier
 | [`seed-launch-layer-dh-credentials`](./seed_launch_layer_dh_credentials) | Applies the Calico/nico-rest-api infra fixes and seeds the NGC creds, NICo serviceAuth, NATS serviceAuth, and SSH keypair the launchlayer-dh services need |
 | [`apply-launch-layer-dh-resources`](./apply_launch_layer_dh_resources) | Applies the launchlayer-dh namespace, InventorySync CRD, VaultAuth ServiceAccounts, and NGC-pull/serviceAuth secrets the inventory Helm release needs |
 | [`create-launchlayer-nats-streams`](./create_launchlayer_nats_streams) | Runs the real compute-api, vpc and sg create-nats-streams.sh scripts against event-bus-csc as one-shot Pods (sg's KV bucket and streams are what sg-shard needs at startup) |
-| [`deploy-launch-layer-dh`](./deploy_launch_layer_dh) | Installs or upgrades the DH-tier "inventory" Helm release with the full layered values stack (inventory, baremetal-instance-controller, shard-allocation, shard-allocation-pool, compute-provisioning, vpc-shard, and the VMaaS services virtual-instance-controller / vm-image-controller / vm-images / sg-shard from `values/vmaas-services.yaml`) |
+| [`deploy-launch-layer-dh`](./deploy_launch_layer_dh) | Installs or upgrades the DH-tier "inventory" Helm release with the full layered values stack (inventory, baremetal-instance-controller, shard-allocation, compute-provisioning, vpc-shard, and the VMaaS services virtual-instance-controller / vm-image-controller / vm-images / sg-shard from `values/vmaas-services.yaml`) |
 | [`fix-nico-vpc-vni-pool`](./fix_nico_vpc_vni_pool) | Rewrites NICo's vpc-vni resource pool to the canonical ranges (LaunchLayer's whole `vni-range` as `auto_assign=false` rows, required for VPC creation's explicit-VNI allocation) and verifies the re-seeded pool |
 | [`validate-launch-layer-dh`](./validate_launch_layer_dh) | Runs the full launchlayer-dh post-deploy check suite and fails the task if any check fails |
 | [`seed-csc-db-credentials`](./seed_csc_db_credentials) | Seeds fresh random Postgres passwords for the six CSC-tier service roles (settings, tenant-mgmt, vpc, sg, compute-api, events) into Vault |
@@ -53,6 +53,45 @@ install only the task carries payload changes into the service.
 Out of scope for this port: scripts 24-26 and the hostinband/zero-DPU
 segment fix, which are tracked separately and are not required for
 `deploy-launch-layer` to succeed.
+
+## Choosing the LaunchLayer version
+
+Every release these tasks install (`csc` on the CSC tier, `inventory` on the
+DH tier, and the same DH release again when `enable-vmaas-dh-services` turns
+the VMaaS services on) comes from `dsx-ngc-ll/mono-launch-layer` at
+`launchlayer.DefaultVersion` (v1.1.0-rc.11). Change it in one place:
+
+```yaml
+global:
+  defaults:
+    launch_layer_version: v1.1.35
+```
+
+`global.defaults` is inherited by every task config that has the key, so
+`deploy-launch-layer-csc`, `deploy-launch-layer-dh` and
+`enable-vmaas-dh-services` all move together. A task's own
+`launch_layer_version` overrides the default for that task, and an explicit
+`chart.ref` / `chart.version` overrides both (for a chart directory on the
+station or a different repository). `enable-vmaas-dh-services` additionally
+follows the chart `deploy-launch-layer-dh` resolved in the same run, so it
+never downgrades a pinned release back to the default.
+
+Every service image takes its tag from the chart's AppVersion; nothing is
+pinned separately. The embedded values track one chart layout at a time:
+from v1.1.0-rc.8 `shard-allocation` places from live inventory and
+Kubernetes state, `shard-allocation-pool` and the allocator's `nodes`
+table are retired (the chart refuses to render while any layered values
+still carry a `shardAllocationPool` block), the allocator owns the
+`ll_shard_allocation` migrations (`000005_live_placement` moves node
+identity onto the reservation rows and drops `nodes`; rollback after it is
+a database restore, not an image revert), and
+baremetal-instance-controller reads the tenant kubeconfig from
+`tenant-cluster.config_path`. Moving to another version means updating
+these values to that chart's layout, bumping the default, and deploying
+CSC and DH together. Re-check the version-coupled values noted below
+(`cluster_node_profiles` shape, the `vm` node-pool key, the settings
+payload) and image architectures on a bump: `mono-shard-allocation:v1.1.36`
+was published for amd64 only.
 
 ## Real infrastructure quirks found while building these tasks
 
