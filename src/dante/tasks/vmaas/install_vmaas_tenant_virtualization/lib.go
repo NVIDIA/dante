@@ -45,6 +45,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		PullSecretName: t.conf.PullSecretName, NGCAPIKey: t.conf.NGCLaunchlayerAPIKey,
 		UseEmulation: useEmulation, SkipGPUOperator: t.conf.SkipGPUOperator != nil && *t.conf.SkipGPUOperator,
 		LabSizing:      t.conf.LabSizing != nil && *t.conf.LabSizing,
+		SkipKyverno:    t.conf.SkipKyverno != nil && *t.conf.SkipKyverno,
 		TimeoutSeconds: t.conf.TimeoutSeconds,
 	}
 	if t.conf.LabSizing != nil && *t.conf.LabSizing {

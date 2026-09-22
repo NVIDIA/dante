@@ -72,16 +72,34 @@ const (
 	// versions) with ytl-dev2-dh1's overrides. All four come from the NGC
 	// fcypcg1knhby/vmaas-dev Helm repo, which pkg/dsx/launchlayer adds as
 	// "dsx-ngc-ll" (https://helm.ngc.nvidia.com/fcypcg1knhby/vmaas-dev/).
-	TenantHelmRepo             = "dsx-ngc-ll"
-	MultusChartVersion         = "1.0.9"
-	MultusNamespace            = "kube-system"
-	MultusImageTag             = "c8c1200d-46016737"
-	FRRK8sChartVersion         = "0.0.25-1"
-	FRRK8sNamespace            = "frr-k8s-system"
-	OVNKubernetesChartVersion  = "1.5.14"
-	OVNKubernetesNamespace     = "ovn-kubernetes"
-	ReflectorChartVersion      = "10.0.22"
-	ReflectorNamespace         = "reflector"
+	TenantHelmRepo            = "dsx-ngc-ll"
+	MultusChartVersion        = "1.0.9"
+	MultusNamespace           = "kube-system"
+	MultusImageTag            = "c8c1200d-46016737"
+	FRRK8sChartVersion        = "0.0.25-1"
+	FRRK8sNamespace           = "frr-k8s-system"
+	OVNKubernetesChartVersion = "1.5.14"
+	OVNKubernetesNamespace    = "ovn-kubernetes"
+	ReflectorChartVersion     = "10.0.22"
+	ReflectorNamespace        = "reflector"
+	// ReflectorSourceNamespace holds the copy of the pull secret that carries
+	// the reflector annotations (dsx-sbom launchlayer-vmaas-compute-bootstrap
+	// values: syncImagePullSecrets.reflectSourceNamespace). Reflector mirrors
+	// that copy into every namespace whose name matches
+	// ReflectorAutoNamespaces, i.e. the VPC namespaces vpc-shard creates
+	// (named after the VPC UUID), as they appear.
+	ReflectorSourceNamespace = "launchlayer"
+	ReflectorAutoNamespaces  = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+	// Kyverno on the tenant (dsx-sbom MR 554: components/launchlayer-vmaas-compute
+	// kyverno block, chart defaults) and the vm-launcher-imagepullsecret
+	// ClusterPolicy that appends the mirrored pull secret to the default
+	// ServiceAccount of every k8s.ovn.org/primary-user-defined-network
+	// namespace, so virt-launcher pods pull without a per-namespace hand step.
+	KyvernoNamespace           = "kyverno"
+	KyvernoChartRepoName       = "kyverno"
+	KyvernoChartRepoURL        = "https://kyverno.github.io/kyverno"
+	KyvernoChartVersion        = "3.7.1"
+	VMLauncherPullSecretPolicy = "vm-launcher-imagepullsecret"
 	VMaaSImageRepositoryPrefix = "nvcr.io/fcypcg1knhby/vmaas-dev"
 	// OVNKubernetesValuesFile selects the chart's overlay-without-DPU
 	// profile (values-vmaas-no-dpu-ovn-ic.yaml): ovnkube-control-plane +

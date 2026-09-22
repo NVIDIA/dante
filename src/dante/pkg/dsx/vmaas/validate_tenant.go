@@ -26,6 +26,9 @@ type ValidateTenantRequest struct {
 	// allocator pool seeing healthy gpu VM capacity.
 	ExpectVirtualization bool
 	SkipGPUOperator      bool
+	// SkipKyverno skips the Kyverno and pull-secret-policy checks (mirror
+	// install-vmaas-tenant-virtualization's skip_kyverno).
+	SkipKyverno bool
 }
 
 // ValidateTenant runs the tenant-cluster check suite through the extracted
@@ -59,6 +62,10 @@ func ValidateTenant(client nico.Client, req ValidateTenantRequest) error {
 		"DANTE_CDI_NS":              CDINamespace,
 		"DANTE_LONGHORN_NS":         LonghornNamespace,
 		"DANTE_GPU_OPERATOR_NS":     GPUOperatorNamespace,
+		"DANTE_KYVERNO_NS":          KyvernoNamespace,
+		"DANTE_KYVERNO_POLICY":      VMLauncherPullSecretPolicy,
+		"DANTE_PULL_SECRET_NAME":    PullSecretName,
+		"DANTE_EXPECT_KYVERNO":      strconv.FormatBool(!req.SkipKyverno),
 	})
 	if output != "" {
 		fmt.Println(strings.TrimRight(output, "\n"))
@@ -155,6 +162,27 @@ if [ "${DANTE_EXPECT_VIRT}" = "true" ]; then
   if [ "$sc" = "longhorn" ]; then pass "longhorn is the default StorageClass"; else failed "default StorageClass is ${sc:-<none>}, expected longhorn"; fi
   if [ "${DANTE_EXPECT_GPU_OPERATOR}" = "true" ]; then
     check_named "${DANTE_GPU_OPERATOR_NS}" deployment '^gpu-operator' gpu-operator
+  fi
+  # Image-pull chain for VPC namespaces (dsx-sbom MR 554): reflector mirrors
+  # the pull secret into every VPC namespace and Kyverno's policy attaches it
+  # to the namespace's default ServiceAccount.
+  if [ "${DANTE_EXPECT_KYVERNO}" = "true" ]; then
+    check_named "${DANTE_KYVERNO_NS}" deployment '^kyverno-admission-controller' kyverno
+    check_named "${DANTE_KYVERNO_NS}" deployment '^kyverno-background-controller' kyverno
+    ready="$(tk get clusterpolicy "${DANTE_KYVERNO_POLICY}" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)"
+    if [ "$ready" = "True" ]; then pass "clusterpolicy ${DANTE_KYVERNO_POLICY} Ready"; else failed "clusterpolicy ${DANTE_KYVERNO_POLICY} Ready=${ready:-<missing>}"; fi
+  fi
+  vpc_namespaces="$(tk get namespaces -l k8s.ovn.org/primary-user-defined-network -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}' 2>/dev/null)"
+  if [ -z "$vpc_namespaces" ]; then
+    pass "no VPC namespaces yet (nothing to check for the pull-secret chain)"
+  else
+    for vpc_ns in $vpc_namespaces; do
+      if tk -n "$vpc_ns" get secret "${DANTE_PULL_SECRET_NAME}" >/dev/null 2>&1; then pass "VPC namespace $vpc_ns has pull secret ${DANTE_PULL_SECRET_NAME}"; else failed "VPC namespace $vpc_ns lacks pull secret ${DANTE_PULL_SECRET_NAME} (reflector source in the launchlayer namespace?)"; fi
+      if [ "${DANTE_EXPECT_KYVERNO}" = "true" ]; then
+        sa_secrets="$(tk -n "$vpc_ns" get serviceaccount default -o jsonpath='{.imagePullSecrets[*].name}' 2>/dev/null)"
+        case " $sa_secrets " in *" ${DANTE_PULL_SECRET_NAME} "*) pass "VPC namespace $vpc_ns default ServiceAccount lists ${DANTE_PULL_SECRET_NAME}" ;; *) failed "VPC namespace $vpc_ns default ServiceAccount imagePullSecrets=[${sa_secrets:-}] lacks ${DANTE_PULL_SECRET_NAME} (kyverno policy)" ;; esac
+      fi
+    done
   fi
   # shard-allocation lists VM candidates live on every hold (tenant Nodes with
   # the nodeType label: Ready, not cordoned, no NoExecute taint,
