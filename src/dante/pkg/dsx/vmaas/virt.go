@@ -46,6 +46,9 @@ type TenantVirtualizationRequest struct {
 	// SkipGPUOperator leaves gpu-operator out (it is deployed by default,
 	// as on ytl, and idles on hosts without a passthrough GPU).
 	SkipGPUOperator bool
+	// SkipKyverno leaves Kyverno and the vm-launcher-imagepullsecret
+	// ClusterPolicy out (deployed by default, as dsx-sbom MR 554 does).
+	SkipKyverno bool
 	// TimeoutSeconds bounds each operator/CR wait (default 900).
 	TimeoutSeconds int
 }
@@ -54,11 +57,14 @@ type TenantVirtualizationRequest struct {
 // dsx-sbom's wave order: KubeVirt operator (manifests) and KubeVirt CR, CDI
 // operator (manifests) and CDI CR, longhorn (default StorageClass, one
 // replica), gpu-operator (sandbox/passthrough mode, driver disabled, DCGM
-// ConfigMap). Requires install-vmaas-tenant-sdn and at least one joined
-// worker labelled nodeType=cpu: the KubeVirt/CDI/gpu-operator control
-// components carry that node affinity in ytl's manifests and values.
-// Idempotent; manifests are applied server-side (the KubeVirt CRD exceeds
-// the last-applied annotation limit).
+// ConfigMap), then Kyverno with the vm-launcher-imagepullsecret
+// ClusterPolicy (dsx-sbom MR 554; production installs Kyverno before the VM
+// stack, dante after the first worker joined, which the policy's
+// create-time backfill covers). Requires install-vmaas-tenant-sdn and at
+// least one joined worker labelled nodeType=cpu: the
+// KubeVirt/CDI/gpu-operator control components carry that node affinity in
+// ytl's manifests and values. Idempotent; manifests are applied server-side
+// (the KubeVirt CRD exceeds the last-applied annotation limit).
 func InstallTenantVirtualization(client nico.Client, req TenantVirtualizationRequest) error {
 	if strings.TrimSpace(req.PullSecretName) == "" {
 		req.PullSecretName = PullSecretName
@@ -123,6 +129,11 @@ func InstallTenantVirtualization(client nico.Client, req TenantVirtualizationReq
 			return fmt.Errorf("vmaas.InstallTenantVirtualization: longhorn sizing: %w", err)
 		}
 	}
+	if !req.SkipKyverno {
+		if err := installKyvernoPullSecretPolicy(client, req); err != nil {
+			return err
+		}
+	}
 	if req.SkipGPUOperator {
 		return nil
 	}
@@ -144,6 +155,62 @@ func InstallTenantVirtualization(client nico.Client, req TenantVirtualizationReq
 	}
 	return nil
 }
+
+// installKyvernoPullSecretPolicy installs Kyverno (upstream chart, default
+// values, as dsx-sbom MR 554) on the tenant and applies the
+// vm-launcher-imagepullsecret RBAC and ClusterPolicy once the admission
+// controller is up, so Kyverno's own policy validation (including the
+// mutate-existing authorization pre-check) runs deterministically. Helm owns
+// the oversized policies.kyverno.io CRDs; never `kubectl apply` them.
+func installKyvernoPullSecretPolicy(client nico.Client, req TenantVirtualizationRequest) error {
+	if err := deployRelease(client, release{
+		name: "kyverno", namespace: KyvernoNamespace,
+		repo:     helmRepo{name: KyvernoChartRepoName, url: KyvernoChartRepoURL},
+		chartRef: KyvernoChartRepoName + "/kyverno", version: KyvernoChartVersion,
+		tenant: true,
+	}); err != nil {
+		return fmt.Errorf("vmaas.InstallTenantVirtualization: kyverno: %w", err)
+	}
+	manifest := strings.ReplaceAll(kyvernoVMLauncherPullSecretManifest, "DANTE_PULL_SECRET_NAME", req.PullSecretName)
+	if err := client.StageFile(tenantManifestDir+"/kyverno-vm-launcher-imagepullsecret.yaml", []byte(manifest)); err != nil {
+		return fmt.Errorf("vmaas.InstallTenantVirtualization: %w", err)
+	}
+	if err := client.RunScript(kyvernoPolicyScript, map[string]string{
+		"DANTE_KYVERNO_NAMESPACE": KyvernoNamespace,
+		"DANTE_KYVERNO_POLICY":    VMLauncherPullSecretPolicy,
+		"DANTE_TIMEOUT_SECONDS":   strconv.Itoa(req.TimeoutSeconds),
+	}); err != nil {
+		return fmt.Errorf("vmaas.InstallTenantVirtualization: kyverno policy: %w", err)
+	}
+	return nil
+}
+
+// kyvernoPolicyScript applies the vm-launcher-imagepullsecret RBAC and
+// ClusterPolicy after Kyverno's CRDs and admission controller are ready,
+// then waits for the policy to report Ready.
+const kyvernoPolicyScript = `
+set -eu
+export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
+` + kubectlFallback + `
+tenant_kubeconfig=` + tenantKubeconfigExpr + `
+[ -s "$tenant_kubeconfig" ] || { echo "PRECONDITION FAILED: tenant kubeconfig $tenant_kubeconfig missing (install-vmaas-tenant-sdn extracts it)" >&2; exit 1; }
+tk() { kubectl --kubeconfig "$tenant_kubeconfig" "$@"; }
+manifests="${HOME}/.dante/vmaas/manifests"
+tk wait --for=condition=Established crd/clusterpolicies.kyverno.io --timeout=120s >/dev/null
+tk -n "${DANTE_KYVERNO_NAMESPACE}" rollout status deployment/kyverno-admission-controller --timeout="${DANTE_TIMEOUT_SECONDS}s" >/dev/null || {
+  echo "POSTCONDITION FAILED: ${DANTE_KYVERNO_NAMESPACE}/deployment/kyverno-admission-controller not available" >&2
+  tk -n "${DANTE_KYVERNO_NAMESPACE}" get pods -o wide >&2; exit 1; }
+tk -n "${DANTE_KYVERNO_NAMESPACE}" rollout status deployment/kyverno-background-controller --timeout="${DANTE_TIMEOUT_SECONDS}s" >/dev/null || {
+  echo "POSTCONDITION FAILED: ${DANTE_KYVERNO_NAMESPACE}/deployment/kyverno-background-controller not available" >&2
+  tk -n "${DANTE_KYVERNO_NAMESPACE}" get pods -o wide >&2; exit 1; }
+tk apply --server-side --force-conflicts -f "$manifests/kyverno-vm-launcher-imagepullsecret.yaml" >/dev/null
+echo "applied kyverno RBAC and ClusterPolicy ${DANTE_KYVERNO_POLICY}"
+if ! tk wait --for=condition=Ready "clusterpolicy/${DANTE_KYVERNO_POLICY}" --timeout=120s >/dev/null 2>&1; then
+  echo "POSTCONDITION FAILED: clusterpolicy ${DANTE_KYVERNO_POLICY} not Ready" >&2
+  tk get clusterpolicy "${DANTE_KYVERNO_POLICY}" -o jsonpath='{.status.conditions}' >&2; echo >&2; exit 1
+fi
+echo "clusterpolicy ${DANTE_KYVERNO_POLICY} Ready"
+`
 
 // kubevirtCDIScript applies the KubeVirt and CDI operators and CRs into the
 // tenant and waits for each to report Deployed.
