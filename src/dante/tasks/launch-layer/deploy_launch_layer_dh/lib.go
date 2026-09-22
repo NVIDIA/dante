@@ -14,7 +14,7 @@ import (
 
 const (
 	TaskName    = "deploy-launch-layer-dh"
-	Description = "Installs or upgrades the DH-tier \"inventory\" Helm release with the full layered values stack (inventory, baremetal-instance-controller, shard-allocation, shard-allocation-pool, compute-provisioning, vpc-shard)"
+	Description = "Installs or upgrades the DH-tier \"inventory\" Helm release with the full layered values stack (inventory, baremetal-instance-controller, shard-allocation, compute-provisioning, vpc-shard)"
 )
 
 type Task struct {
