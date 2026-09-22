@@ -28,7 +28,7 @@ import (
 // chart.version / chart.ref.
 const (
 	DefaultChartRef = "dsx-ngc-ll/mono-launch-layer"
-	DefaultVersion  = "v1.1.0-rc.9"
+	DefaultVersion  = "v1.1.0-rc.11"
 )
 
 // ChartSelection combines a task's launch_layer_version setting with its
