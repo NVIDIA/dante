@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -32,12 +35,9 @@ spec:
         {{- end }}
         {{- if .Values.labHardware.enabled }}
         nico-local.nvidia.com/hbn-hardware: "v1"
-        checksum/hardware-configuration: {{ printf "%s\n%s" (.Files.Get "files/configure-supervisor.sh") (.Files.Get "files/configure-uplink-mtu.sh") | sha256sum }}
+        checksum/hardware-configuration: {{ printf "%s\n%s\n%s" (.Files.Get "files/configure-supervisor.sh") (.Files.Get "files/configure-uplink-mtu.sh") (.Files.Get "files/nvued-logrotate.conf") | sha256sum }}
         {{- end }}
     spec:
-      {{- if .Values.labHardware.enabled }}
-      hostPID: true
-      {{- end }}
       {{- with toYaml .Values.serviceDaemonSet.nodeSelector }}
       affinity:
         nodeAffinity:
@@ -54,8 +54,11 @@ spec:
         - |
           /initbootstrap.sh && \
           python3 /ovs-cached-mac-flush.py --chroot=/host && \
-          mount -o rw,remount /sys
+          mount -o rw,remount /sys{{ if .Values.labHardware.enabled }} &&{{ end }}
           # /sys is mounted in read-only mode therefore we are using remount to change it to read-write mode
+          {{- if .Values.labHardware.enabled }}
+          sh /configuration/configure-uplink-mtu.sh {{ .Values.labHardware.uplinkMTU }}
+          {{- end }}
         env:
         - name: HOSTNAME
           valueFrom:
@@ -75,6 +78,9 @@ spec:
         volumeMounts:
         {{- if .Values.labHardware.enabled }}
         {{- include "hbn.hardwareMounts" . | nindent 8 }}
+        - name: nico-local-hbn-supervisor-script
+          mountPath: /configuration
+          readOnly: true
         {{- end }}
         - mountPath: /host
           name: host
@@ -103,7 +109,6 @@ spec:
         - |
           cp /etc/supervisor/supervisord.conf /prepared/supervisord.conf
           sh /configuration/configure.sh /prepared/supervisord.conf
-          sh /configuration/configure-uplink-mtu.sh {{ .Values.labHardware.uplinkMTU }}
         volumeMounts:
         - name: nico-local-hbn-supervisor
           mountPath: /prepared
@@ -123,6 +128,7 @@ spec:
           exec:
             command: ["chroot", "/host", "sh", "-c", "p=$(ovs-vsctl --no-wait --timeout=5 --bare --columns=ofport list interface vxlan0); case \"$p\" in ''|*[!0-9]*) exit 1;; esac; [ \"$p\" -ge 1 ] && [ \"$p\" -le 65279 ]"]
           initialDelaySeconds: {{ .Values.hbnSidecar.vxlanStartupProbe.initialDelaySeconds }}
+          timeoutSeconds: {{ .Values.hbnSidecar.vxlanStartupProbe.timeoutSeconds }}
           periodSeconds: {{ .Values.hbnSidecar.vxlanStartupProbe.periodSeconds }}
           failureThreshold: {{ .Values.hbnSidecar.vxlanStartupProbe.failureThreshold }}
         {{- end }}
@@ -208,6 +214,10 @@ spec:
           mountPath: /etc/supervisor/supervisord.conf
           subPath: supervisord.conf
           readOnly: true
+        - name: nico-local-hbn-supervisor-script
+          mountPath: /etc/logrotate.d/nvued
+          subPath: nvued-logrotate.conf
+          readOnly: true
         {{- end }}
         - mountPath: /etc/network
           name: eni
@@ -238,19 +248,10 @@ spec:
         operator: Exists
       volumes:
       {{- if .Values.labHardware.enabled }}
-      - name: nico-hbn-ip
-        hostPath:
-          path: /usr/local/libexec/nico-local-hbn-ip
-          type: File
       - name: nico-platform-detect
         hostPath:
           path: /usr/local/libexec/nico-local-platform-detect
           type: File
-      # Mount the directory: mlnx-sf atomically replaces the inventory file.
-      - name: nico-sf-inventory
-        hostPath:
-          path: /var/lib/nico-local/hardware
-          type: Directory
       - name: nico-local-hbn-supervisor
         emptyDir: {}
       - name: nico-local-hbn-supervisor-script

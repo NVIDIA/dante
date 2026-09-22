@@ -16,6 +16,8 @@ import (
 	"github.com/nvidia/dante/src/vm/internal/backend"
 	"github.com/nvidia/dante/src/vm/internal/bootselection"
 	toolqemu "github.com/nvidia/dante/src/vm/internal/clients/qemu"
+	"github.com/nvidia/dante/src/vm/internal/devicecore/transport"
+	"github.com/nvidia/dante/src/vm/internal/deviceipc"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 	"github.com/nvidia/dante/src/vm/internal/identifier"
@@ -26,6 +28,16 @@ import (
 type Backend struct {
 	Client toolqemu.Client
 	Config vmdconfig.VMDConfig
+}
+
+func (b *Backend) Version(ctx context.Context, architecture string) (string, error) {
+	client, ok := b.tool().(interface {
+		Version(context.Context, string) (string, error)
+	})
+	if !ok {
+		return "", &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "QEMU version inspection is unavailable"}
+	}
+	return client.Version(ctx, architecture)
 }
 
 var errInvalidPIDFile = toolqemu.ErrInvalidPIDFile
@@ -273,6 +285,41 @@ func startRequest(machine domain.Machine, attachment domain.NetworkAttachment, o
 	}
 	for _, publication := range machine.Publications {
 		request.PortForwards = append(request.PortForwards, portForward(publication))
+	}
+	for _, attached := range machine.Devices {
+		if attached.Descriptor.Ports[attached.Port].Chip {
+			continue
+		}
+		for _, grant := range attached.Lifecycle {
+			if grant == "observe" {
+				request.ObserveLifecycle = true
+			}
+		}
+		// Two-port devices retain their persisted pairing policy. Local devices
+		// with three ports supply membership derived from their own identities.
+		peerPort := ""
+		for _, port := range attached.Descriptor.PortNames() {
+			if port != attached.Port {
+				peerPort = port
+			}
+		}
+		configuration := transport.Configuration{Port: attached.Port, Peers: attached.Peers}
+		if len(attached.Descriptor.Ports) != 3 {
+			configuration.Peers = []transport.PeerConfig{{Port: peerPort, Transport: attached.Policy}}
+		}
+		var daemon *deviceipc.Configuration
+		if len(attached.Lifecycle) != 0 {
+			daemon = &deviceipc.Configuration{Attachment: deviceipc.Attachment{Directory: options.DeviceStateDirectory, DeviceID: attached.DeviceID, Port: attached.Port}}
+		}
+		// Power-only ports have no guest peer transport.
+		peers := make([]transport.PeerConfig, 0, len(configuration.Peers))
+		for _, peer := range configuration.Peers {
+			if !attached.Descriptor.Ports[peer.Port].Chip {
+				peers = append(peers, peer)
+			}
+		}
+		configuration.Peers = peers
+		request.Devices = append(request.Devices, toolqemu.NativeDevice{Daemon: daemon, Filesystem: attached.Descriptor.Filesystem, FilesystemDirectory: options.DeviceFilesystems[attached.DeviceID], Library: attached.Library, Interface: attached.Descriptor.Ports[attached.Port], Configuration: configuration})
 	}
 	for _, attached := range machine.Volumes {
 		serial := domain.VolumeSerial(attached.VolumeID)

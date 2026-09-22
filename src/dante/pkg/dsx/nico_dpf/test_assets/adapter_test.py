@@ -70,6 +70,26 @@ class AdapterTests(unittest.TestCase):
             if previous is not None:
                 self.assertEqual(restore[1]["value"], previous)
 
+    def test_rendered_mlx5_topology_and_wait_defaults(self):
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        source=self.runtime/"source"
+        stack=yaml.safe_load((source/"examples/nico-local-dpf/vm.yaml").read_text())
+        self.assertEqual(str(stack["version"]), "0.5")
+        self.assertEqual(len(stack["vms"]), 13)
+        self.assertEqual(set(stack["devices"]), {"nic-1", "nic-2", "nic-3"})
+        for number in range(1,4):
+            attachments=[]
+            for vm in stack["vms"].values():
+                attachments.extend(item for item in vm.get("devices", {}).values()
+                                   if item["source"]==f"nic-{number}")
+            self.assertEqual(len(attachments),3)
+            self.assertTrue(Path(stack["devices"][f"nic-{number}"]["build"]).is_dir())
+        script='set -euo pipefail; source "$1"; test "$wait_seconds" = 2700; declare -F dpf_enrollment_query >/dev/null'
+        result=subprocess.run(["bash","-c",script,"bash",str(source/"dante/wait-functions.sh")],
+            env={**os.environ,"DANTE_DPF_SOURCE":str(source),"NICO_LOCAL_DPF_WAIT_SECONDS":"2700"},
+            capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+
     def test_hardware_checks_select_daemonset_metadata_and_preserve_validation(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         script=(self.runtime/"source/dante/wait-functions.sh").read_text()
@@ -91,7 +111,7 @@ def daemonset(component):
     if work.name=="wrong-propagation":mount["mountPropagation"]="None"
     volumes=[{"name":"nico-host-sys","hostPath":{"path":"/sys"}}]
     if work.name=="missing-sysfs":volumes=[]
-    return {"metadata":{"name":component+"-ds","labels":{"dpu.nvidia.com/component":component,"tier":"node"}},
+    return {"metadata":{"name":component+"-ds","labels":{"app.kubernetes.io/name":component}},
         "spec":{"template":{"metadata":{"labels":{"name":component}},"spec":{"volumes":volumes,"containers":[{"volumeMounts":[mount]}]}}},
         "status":{"desiredNumberScheduled":3}}
 items=[daemonset(x) for x in ["sriov-device-plugin","sfc-controller"]]
@@ -101,22 +121,22 @@ if args[:2]==["get","daemonsets"]:
 elif args[0]=="get" and args[1].startswith("daemonset/"):
     print(json.dumps(next(x for x in items if args[1].split("/",1)[1]==x["metadata"]["name"])))
 elif args[:2]==["rollout","status"]:
-    assert "--timeout=5m" in args
+    assert "--timeout=300s" in args
     sys.exit(17 if work.name=="not-ready" else 0)
 else:sys.exit(99)
 ''')
                 fake.chmod(0o755)
                 runner=work/"check.sh"
-                runner.write_text('set -euo pipefail\nnamespace=dpf-operator-system\ndpu_kube() { "$CHECK_WORK/kubectl" "$@"; }\n'+functions+'\nwait_for_virtual_hardware_consumers\n')
+                runner.write_text('set -euo pipefail\nnamespace=dpf-operator-system\nwait_seconds=300\ndpu_kube() { "$CHECK_WORK/kubectl" "$@"; }\n'+functions+'\nwait_for_virtual_hardware_consumers\n')
                 result=subprocess.run(["bash",str(runner)],env={**os.environ,"CHECK_WORK":str(work)},capture_output=True,text=True,timeout=5)
                 self.assertEqual(result.returncode==0,scenario=="ready",result.stderr)
                 calls=[json.loads(line) for line in (work/"calls").read_text().splitlines()]
                 if scenario=="ready":
                     self.assertEqual([c[c.index("-l")+1] for c in calls if c[:2]==["get","daemonsets"]],
-                        ["dpu.nvidia.com/component=sriov-device-plugin,tier=node","dpu.nvidia.com/component=sfc-controller,tier=node"])
+                        ["app.kubernetes.io/name=sriov-device-plugin","app.kubernetes.io/name=sfc-controller"])
                     self.assertEqual(sum(c[:2]==["rollout","status"] for c in calls),2)
                 elif scenario=="not-ready":self.assertEqual(result.returncode,17)
-                else:self.assertIn("missing its chart-owned modeled sysfs mount",result.stderr)
+                else:self.assertIn("missing its chart-owned native sysfs mount",result.stderr)
 
     def test_agent_networking_waits_for_its_native_hbn_service(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
@@ -198,6 +218,7 @@ else:sys.exit(99)
                 for i in range(count):
                     name=f"deployment-{i}"
                     owner={"kind":"DPUDeployment","metadata":{"name":name},"spec":{
+                        "dpus":{"flavor":name},
                         "services":{"doca-hbn":{"serviceConfiguration":name,"serviceTemplate":name}},
                         "serviceChains":{"switches":[{"ports":[
                             {"serviceInterface":{"matchLabels":{"interface":host}}},
@@ -215,6 +236,7 @@ else:sys.exit(99)
                     fixtures["dpudeployments"]["items"].append(owner)
                     fixtures["dpuserviceconfiguration/"+name]=config
                     fixtures["dpuservicetemplate/"+name]=template
+                    fixtures["dpuflavor/"+name]={"metadata":{"name":name},"spec":{"nvconfig":[{"parameters":["PF_TOTAL_SF=63"]}]}}
                 (work/"fixtures.json").write_text(json.dumps(fixtures))
                 (work/"kubectl.py").write_text('''import json,os,sys
 from pathlib import Path
@@ -230,7 +252,7 @@ print(json.dumps(json.loads((work/"fixtures.json").read_text())[args[1]]))
                 self.assertEqual(result.returncode==0,scenario in ["single","multiple"],result.stderr)
                 calls=[json.loads(line) for line in (work/"calls").read_text().splitlines()]
                 self.assertTrue(all(call[0]=="get" for call in calls))
-                self.assertEqual(len(calls),1+2*count)
+                self.assertEqual(len(calls),1+3*count-(1 if scenario.startswith("bad-second") else 0))
                 if scenario=="empty":self.assertIn("expected at least one HBN deployment",result.stderr)
                 if scenario in ["single","multiple"]:
                     self.assertEqual(result.stdout.count("Validated NICo's native dual-uplink/intercept topology:"),count)
@@ -788,6 +810,10 @@ preserved = "yes"
         self.config["scout_binary_path"]=str(self.runtime/"scout")
         self.config["cni_artifacts_directory"]=str(self.runtime/"cni-input")
         (self.runtime/"scout").write_text("arm64")
+        for arch in ["arm64", "amd64"]:
+            package=self.runtime/("mft-"+arch+".deb")
+            package.write_text(arch)
+            self.config["mft_arm64_package_path" if arch=="arm64" else "mft_host_package_path"]=str(package)
         (self.runtime/"cni-input").mkdir()
         for name in ["cni-image.id","cni-image.ref","cni-image.tar.gz"]:
             (self.runtime/"cni-input"/name).write_text("fixture package")
@@ -816,7 +842,7 @@ preserved = "yes"
         self.assertEqual(len(pushes),2)
         self.assertTrue(any("nico-local-hbn-" in args[1] for args in pushes))
         self.assertTrue(any("nico-local-dpu-hardware-" in args[1] for args in pushes))
-        self.assertEqual((self.runtime/"inputs/ovsdb-proxy").read_text(),"arm64")
+        self.assertEqual((self.runtime/"inputs/mlx5-dpf").read_text(),"arm64")
         self.assertTrue((self.runtime/"cni/.complete").is_file())
         self.assertEqual((self.runtime/"bmc-built.ref").read_text().strip(), "192.0.2.1:5000/team/nico/bmc-mock:nico-local-cefabca687c5-vm")
         self.assertEqual(len([tool for tool,args in commands if tool == "skopeo"]), 1)

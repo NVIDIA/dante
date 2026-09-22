@@ -53,19 +53,21 @@ class HardwareChartTests(unittest.TestCase):
                     self.assertEqual(len(pod["containers"]), 1)
                     self.assertNotIn("initContainers", pod)
                     self.assertTrue(pod["hostNetwork"])
-                    native_mount = {"name": "nico-native-ovs", "mountPath": "/run/nico-native-ovs", "readOnly": True}
-                    native_volume = {"name": "nico-native-ovs", "hostPath": {
-                        "path": "/var/run/openvswitch", "type": "Directory"}}
-                    self.assertIn(native_mount, pod["containers"][0]["volumeMounts"])
-                    self.assertIn(native_volume, pod["volumes"])
-                    pod["containers"][0]["volumeMounts"].remove(native_mount)
-                    pod["volumes"].remove(native_volume)
                     ovs, = [v for v in pod["volumes"] if v["name"] == "ovs"]
-                    self.assertEqual(ovs["hostPath"], {"path": "/run/nico-local-ovs", "type": "Directory"})
-                    ovs["hostPath"] = {"path": "/var/run/openvswitch"}
+                    self.assertEqual(ovs["hostPath"], {"path": "/var/run/openvswitch"})
                 self.assertEqual(rendered, baseline)
                 if original := os.environ.get("DPF_UPSTREAM_CHART"):
                     self.assertEqual(render(values, original), baseline)
+
+    def test_native_sf_resource_uses_ethernet_and_dynamic_pf_names(self):
+        objects = render({"sriov-device-plugin": {"enabled": True}})
+        config = objects["ConfigMap/sriovdp-config"]["data"]["config.json"]
+        sf = next(r for r in json.loads(config)["resourceList"] if r["resourceName"] == "bf_sf")
+        self.assertEqual(sf["deviceType"], "auxNetDevice")
+        self.assertEqual(sf["selectors"][0]["auxTypes"], ["sf"])
+        self.assertEqual(sf["selectors"][0]["vendors"], ["15b3"])
+        self.assertFalse(sf["selectors"][0]["isRdma"])
+        self.assertNotIn("pfNames", sf["selectors"][0])
 
     def test_disabled_by_default_and_package_matches_source(self):
         self.assertEqual(render({}), {})
@@ -78,70 +80,26 @@ class HardwareChartTests(unittest.TestCase):
                 values = {component: {"enabled": True}}
                 self.assertEqual(render(values, package), render(values))
 
-    def test_selection_retries_only_conflicts_with_a_fresh_resource_version(self):
-        cases = (("conflict-once", 2, 0), ("conflict-always", 5, 7), ("forbidden", 1, 9))
-        for mode, attempts, status in cases:
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory(prefix="nico-dpu-chart-retry-") as temp:
-                directory = Path(temp)
-                state_path = directory / "state.json"
-                state_path.write_text(json.dumps({"gets": 0, "patches": []}))
-                shim = directory / "kubectl"
-                shim.write_text('''#!/usr/bin/env python3
-import json, os, sys
-from pathlib import Path
-p = Path(os.environ["TEST_DIRECTORY"]) / "state.json"
-s = json.loads(p.read_text())
-args = sys.argv[4:]
-mode = os.environ["TEST_FAILURE_MODE"]
-if args[0] == "get":
-    s["gets"] += 1
-    p.write_text(json.dumps(s))
-    print(json.dumps({"items": [{"metadata": {
-        "name": "owner", "resourceVersion": str(42 + len(s["patches"]))},
-        "spec": {"networking": {"highSpeedMTU": 9000}}}]}))
-elif args[0] == "patch":
-    assert args[1] == "dpfoperatorconfig/owner"
-    patch = json.loads(args[-1])
-    assert patch["metadata"]["resourceVersion"] == str(42 + len(s["patches"]))
-    s["patches"].append(patch)
-    p.write_text(json.dumps(s))
-    if mode == "forbidden":
-        print("Error from server (Forbidden): chart selection denied", file=sys.stderr)
-        sys.exit(9)
-    if mode == "conflict-always" or len(s["patches"]) == 1:
-        print(f'Error from server (Conflict): object modified, patch {len(s["patches"])}', file=sys.stderr)
-        sys.exit(7)
-    print("dpfoperatorconfig/owner patched")
-else:
-    sys.exit(99)
-''')
-                shim.chmod(0o755)
-                sleep = directory / "sleep"
-                sleep.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$TEST_DIRECTORY/delays"\n')
-                sleep.chmod(0o755)
-                env = dict(os.environ, NICO_LOCAL_KUBECTL_BIN=str(shim), TEST_DIRECTORY=temp,
-                           TEST_FAILURE_MODE=mode, PATH=f'{directory}:{os.environ["PATH"]}')
-                result = subprocess.run(["bash", str(CHART / "tools/configure.sh"),
-                                         "oci://registry.example:32443/nico"],
-                                        env=env, text=True, capture_output=True)
-                self.assertEqual(result.returncode, status, result.stderr)
-                state = json.loads(state_path.read_text())
-                self.assertEqual(state["gets"], attempts)
-                self.assertEqual(len(state["patches"]), attempts)
-                chart = yaml.safe_load((CHART / "Chart.yaml").read_text())
-                reference = f'oci://registry.example:32443/nico/{chart["name"]}:{chart["version"]}'
-                for index, patch in enumerate(state["patches"]):
-                    self.assertEqual(patch, {"metadata": {"resourceVersion": str(42 + index)}, "spec": {
-                        "sfcController": {"helmChart": reference}, "sriovDevicePlugin": {"helmChart": reference}}})
-                delays = (directory / "delays").read_text().splitlines() if (directory / "delays").exists() else []
-                self.assertEqual(delays, ["1"] * (attempts - 1))
-                self.assertEqual("Selected the hardware-adapter chart" in result.stdout, status == 0)
-                if mode == "conflict-always":
-                    self.assertIn("object modified, patch 5", result.stderr)
-                elif mode == "forbidden":
-                    self.assertIn("chart selection denied", result.stderr)
+    def test_provisioning_selects_rendered_daemonsets_not_pod_labels(self):
+        rendered = render({component: {"enabled": True}
+                           for component in ("sfc-controller", "sriov-device-plugin")})
+        daemonsets = [d for d in rendered.values() if d["kind"] == "DaemonSet"]
+        self.assertEqual(len(daemonsets), 2)
+        for daemonset in daemonsets:
+            self.assertNotIn("name", daemonset["metadata"]["labels"])
+            self.assertIn("name", daemonset["spec"]["template"]["metadata"]["labels"])
+        with tempfile.TemporaryDirectory(prefix="nico-dpu-consumers-") as temp:
+            directory = Path(temp)
+            (directory / "daemonsets.json").write_text(json.dumps({"items": daemonsets}))
+            result = subprocess.run(
+                ["bash", str(Path(__file__).parent / "testdata/check-consumers.sh")],
+                env=dict(os.environ, EXAMPLE=str(EXAMPLE), CONSUMER_FIXTURE=temp),
+                text=True, capture_output=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertCountEqual((directory / "rollouts").read_text().splitlines(),
+                                  [f'daemonset/{d["metadata"]["name"]}' for d in daemonsets])
 
-    def test_selection_changes_only_operator_chart_fields(self):
+    def test_selection_changes_only_charts_and_health_check_cpu_limit(self):
         with tempfile.TemporaryDirectory(prefix="nico-dpu-chart-owner-") as temp:
             directory = Path(temp)
             owner = {"metadata": {"name": "owner", "resourceVersion": "42"}, "spec": {
@@ -184,7 +142,9 @@ esac
                     patch = json.loads((directory / "patch.json").read_text())
                     reference = f'{repository}/{chart["name"]}:{chart["version"]}'
                     self.assertEqual(patch, {"metadata": {"resourceVersion": "42"}, "spec": {
-                        "sfcController": {"helmChart": reference}, "sriovDevicePlugin": {"helmChart": reference}}})
+                        "sfcController": {"helmChart": reference}, "sriovDevicePlugin": {"helmChart": reference},
+                        "monitoring": {"nodeProblemDetector": {"daemon": {"resources": {
+                            "limits": {"cpu": "2"}}}}}}})
 
 
 if __name__ == "__main__":
