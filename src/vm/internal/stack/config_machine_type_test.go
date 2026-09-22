@@ -21,10 +21,8 @@ func TestDecodeVMMachineType(t *testing.T) {
 	}
 	manifest := filepath.Join(root, "vm.yaml")
 	config, err := decode(manifest, []byte(`
+version: "0.5"
 name: lab
-images:
-  lab/node:
-    build: node
 vms:
   host-1:
     image: lab/node
@@ -42,10 +40,8 @@ vms:
 		t.Errorf("machine type change effect = %q, want %q", effect, stackDiffRecreate)
 	}
 	if _, err := decode(manifest, []byte(`
+version: "0.5"
 name: lab
-images:
-  lab/node:
-    build: node
 vms:
   host-1:
     image: lab/node

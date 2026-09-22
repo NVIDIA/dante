@@ -5,7 +5,6 @@ package qemu
 
 import (
 	"fmt"
-	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -16,37 +15,6 @@ import (
 )
 
 const oneShotNetworkBootDeviceID = "vm-network-boot-device"
-
-// System emulator overrides, read from the vm daemon's own environment (the
-// process that forks QEMU), not from the request-scoped client environment.
-// They let a host run guests on a QEMU other than the one first on PATH, for
-// example a newer build that supports KVM EL2 (nested virtualization) while
-// the distro package stays installed. Empty or unset keeps the PATH lookup.
-const (
-	EnvQEMUSystemAArch64 = "VM_QEMU_SYSTEM_AARCH64"
-	EnvQEMUSystemX86_64  = "VM_QEMU_SYSTEM_X86_64"
-)
-
-// lookupEnv is os.LookupEnv, replaceable by tests.
-var lookupEnv = os.LookupEnv
-
-// systemEmulator returns the QEMU executable for guestISA: the daemon
-// environment override when set, else the conventional PATH name.
-func systemEmulator(guestISA string) string {
-	var name, override string
-	switch guestISA {
-	case architecture.X86_64:
-		name, override = "qemu-system-x86_64", EnvQEMUSystemX86_64
-	case architecture.AArch64:
-		name, override = "qemu-system-aarch64", EnvQEMUSystemAArch64
-	default:
-		return ""
-	}
-	if value, ok := lookupEnv(override); ok && strings.TrimSpace(value) != "" {
-		return strings.TrimSpace(value)
-	}
-	return name
-}
 
 func command(request StartRequest, qemuRuntime Runtime) (string, []string, error) {
 	return commandForHostKVM(request, qemuRuntime, runtime.GOARCH, true)
@@ -62,8 +30,8 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 			return "", nil, err
 		}
 	}
-	var executable, machineType string
-	guestISA, err := architecture.Resolve(request.Architecture, hostArchitecture)
+	var machineType string
+	executable, guestISA, err := systemEmulator(request.Architecture, hostArchitecture)
 	if err != nil {
 		received := request.Architecture
 		if received == "" || strings.EqualFold(strings.TrimSpace(received), "host") {
@@ -71,7 +39,6 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 		}
 		return "", nil, &ArchitectureError{Architecture: received, Cause: err}
 	}
-	executable = systemEmulator(guestISA)
 	switch guestISA {
 	case architecture.X86_64:
 		machineType = "q35"
@@ -147,6 +114,11 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 		"-qmp", "unix:" + qemuRuntime.QMPPath + ",server=on,wait=off",
 		"-D", qemuRuntime.LogPath,
 	}
+	nativeArgs, err := nativeDeviceArguments(request, qemuRuntime, guestISA, machineType)
+	if err != nil {
+		return "", nil, err
+	}
+	args = append(args, nativeArgs...)
 	if request.SMBIOSManufacturer != "" || request.SMBIOSProduct != "" || request.SMBIOSSerial != "" {
 		systemSMBIOS := "type=1"
 		baseboardSMBIOS := "type=2"
@@ -286,7 +258,10 @@ func commandForHostKVM(request StartRequest, qemuRuntime Runtime, hostArchitectu
 		}
 		args = append(args, "-netdev", usernet, "-device", device)
 	}
-	if request.BootOnceVolumeID != "" || indexedNetworkBoot && request.DiskPath != "" && indexedNetworkBootAssigned {
+	if request.ObserveLifecycle {
+		args = append(args, "-qmp", "unix:"+LifecycleSocket(qemuRuntime.QMPPath)+",server=on,wait=off")
+	}
+	if request.ObserveLifecycle || request.BootOnceVolumeID != "" || indexedNetworkBoot && request.DiskPath != "" && indexedNetworkBootAssigned {
 		// QEMU snapshots the indexed device list into fw_cfg during its
 		// initial reset. Keep the CPUs paused until Start removes the selected
 		// device's runtime index; the snapshot selects it now, while the next

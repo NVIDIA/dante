@@ -95,6 +95,7 @@ type NICBackendCleaner interface {
 }
 
 type StartRequest struct {
+	ObserveLifecycle   bool
 	ID                 string
 	Generation         string
 	BootID             string
@@ -122,6 +123,7 @@ type StartRequest struct {
 	NICs               []NIC
 	AllowEgress        bool
 	PortForwards       []PortForward
+	Devices            []NativeDevice
 	Volumes            []Volume
 }
 

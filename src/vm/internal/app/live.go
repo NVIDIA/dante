@@ -15,9 +15,12 @@ import (
 	vmbuild "github.com/nvidia/dante/src/vm/internal/build"
 	toolip "github.com/nvidia/dante/src/vm/internal/clients/ip"
 	toolpacker "github.com/nvidia/dante/src/vm/internal/clients/packer"
+	toolqemu "github.com/nvidia/dante/src/vm/internal/clients/qemu"
 	toolqemuimg "github.com/nvidia/dante/src/vm/internal/clients/qemuimg"
 	toolsystemd "github.com/nvidia/dante/src/vm/internal/clients/systemd"
 	toolwireguard "github.com/nvidia/dante/src/vm/internal/clients/wireguard"
+	"github.com/nvidia/dante/src/vm/internal/device"
+	"github.com/nvidia/dante/src/vm/internal/devicepackage"
 	"github.com/nvidia/dante/src/vm/internal/disk"
 	"github.com/nvidia/dante/src/vm/internal/host"
 	vmimage "github.com/nvidia/dante/src/vm/internal/image"
@@ -27,9 +30,11 @@ import (
 	"github.com/nvidia/dante/src/vm/internal/network"
 	"github.com/nvidia/dante/src/vm/internal/pairing"
 	"github.com/nvidia/dante/src/vm/internal/reconcile"
+	vmstack "github.com/nvidia/dante/src/vm/internal/stack"
 	"github.com/nvidia/dante/src/vm/internal/state"
 	"github.com/nvidia/dante/src/vm/internal/vmd"
 	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
+	vmvolume "github.com/nvidia/dante/src/vm/internal/volume"
 	"github.com/nvidia/dante/src/vm/internal/vsock"
 )
 
@@ -69,11 +74,28 @@ func NewLiveRuntimeFactoryWithCommandRunner(runner vmd.CommandRunner, configs ..
 		mediaService := vmmedia.NewService(store)
 		resources := lifecycle.NewMachineService(store, nil, qemu, networks.Attachments, directoryConfig)
 		resources.SetMediaCleaner(mediaService)
+		packages, err := devicepackage.New(store)
+		if err != nil {
+			return reconcile.StartupRuntime{}, errors.Join(err, release())
+		}
+		devices := device.Service{Store: store, Packages: packages}
+		resources.SetStartCheck(deviceStartCheck(&devices, qemu.Version, nil))
 		machines.Restart = func(ctx context.Context, target string) error {
 			_, err := resources.ReconcileRestart(ctx, target)
 			return err
 		}
 		anchors := reconcile.AnchorReconciler{Store: store, IP: ip}
+		volumes := vmvolume.NewService(store)
+		networkResources := network.NewNetworkService(store, networks.Attachments)
+		exports := network.NewExportService(store, networks.Exports)
+		links := network.NewLinkService(store, networks.Links, exports)
+		stackRuntime := NewStackRuntime(StackRuntimeConfig{
+			VMDConfig: directoryConfig, Store: store,
+			StopMachine: resources.Stop, KillMachine: resources.Kill, DestroyMachine: resources.Destroy,
+			DestroyVolume: volumes.Destroy, DestroyNetwork: networkResources.Destroy, RemoveNetworkLink: links.RemoveOwned,
+		})
+		stacks := vmstack.NewStackService(store, stackRuntime)
+		stacks.RemoveDevice = devices.Remove
 		return reconcile.StartupRuntime{
 			Reconcile: func(ctx context.Context) error {
 				if monitor != nil {
@@ -81,6 +103,12 @@ func NewLiveRuntimeFactoryWithCommandRunner(runner vmd.CommandRunner, configs ..
 				}
 				ctx = logging.WithLogger(ctx, logger)
 				if err := mediaService.Reconcile(ctx); err != nil {
+					return err
+				}
+				if err := stacks.Reconcile(ctx); err != nil {
+					return err
+				}
+				if err := devices.Reconcile(ctx); err != nil {
 					return err
 				}
 				if err := machines.Reconcile(ctx); err != nil {
@@ -97,12 +125,29 @@ func NewLiveRuntimeFactoryWithCommandRunner(runner vmd.CommandRunner, configs ..
 			Close: release,
 		}, nil
 	}
+	reconcileMachine := func(ctx context.Context, scope Scope, machineID string) (returnErr error) {
+		runtime, err := openReconcileRuntime(scope.StateDir, scope.VMDConfig)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if runtime.Close != nil {
+				returnErr = errors.Join(returnErr, runtime.Close())
+			}
+		}()
+		if runtime.ReconcileMachine == nil {
+			return errors.New("machine reconciliation operation is unavailable")
+		}
+		return runtime.ReconcileMachine(ctx, machineID)
+	}
 	background := reconcile.NewBackgroundService(openReconcileRuntime, priority)
 	monitor = reconcile.NewRuntimeExitMonitor(stores.Open, background.Request, priority)
 	monitor.RequestMachineReconcile = background.RequestMachine
-	return NewRuntimeFactory(RuntimeDependencies{
+	var factory RuntimeFactory
+	factory = NewRuntimeFactory(RuntimeDependencies{
 		OpenStore:   stores.Open,
 		Backend:     qemu,
+		QEMUVersion: qemu.Version,
 		Disk:        disks,
 		ObserveDisk: disks.Observe,
 		Network: func(store *state.Store) NetworkRuntime {
@@ -118,6 +163,7 @@ func NewLiveRuntimeFactoryWithCommandRunner(runner vmd.CommandRunner, configs ..
 			service.Restart = recoverRestart
 			return service.Reconcile
 		},
+		ReconcileMachine: reconcileMachine,
 		RequestReconcile: background.Request,
 		Readiness:        newProbeReadinessFactory(vsock.Dialer{}),
 		Health:           newProbeHealthFactory(vsock.Dialer{}),
@@ -141,6 +187,7 @@ func NewLiveRuntimeFactoryWithCommandRunner(runner vmd.CommandRunner, configs ..
 			setup := vmd.NewSetupManager(toolsystemd.NewLive())
 			server := vmd.NewServer(scope.Stderr, scope.VMDConfig)
 			server.SetCommandRunner(prioritizedDaemonCommandRunner(runner, priority, monitor.Request))
+			server.SetPowerExecutor(powerExecutor{factory: factory, stderr: os.Stderr, priority: priority, requestMonitor: monitor.Request})
 			server.SetStorePool(stores)
 			server.SetPowerReconcileRequester(background.RequestMachine)
 			server.SetLogFile(os.Stderr)
@@ -175,14 +222,24 @@ func NewLiveRuntimeFactoryWithCommandRunner(runner vmd.CommandRunner, configs ..
 				report, err := startup.Schedule(ctx)
 				return append(mediaReport.Warnings, report.Warnings...), err
 			}
+			bindDeviceHost := func(run func(context.Context) error) func(context.Context) error {
+				return func(ctx context.Context) error {
+					if client, ok := qemu.Client.(*toolqemu.Live); ok {
+						client.ObserveBeforeStart = server.ObserveDeviceHost
+						defer func() { client.ObserveBeforeStart = nil }()
+					}
+					return run(ctx)
+				}
+			}
 			return NewDaemonService(DaemonServiceConfig{
 				InstallResolved: setup.Install, UninstallResolved: setup.Uninstall,
-				ServeResolved: server.Serve, ServeCommandsResolved: server.ServeCommands,
+				ServeResolved: bindDeviceHost(server.Serve), ServeCommandsResolved: bindDeviceHost(server.ServeCommands),
 			})
 		},
 		DialVsock:        vsockDialer.DialContext,
 		HostArchitecture: runtime.GOARCH,
 	})
+	return factory
 }
 
 func validateStartupState(directory string) error {

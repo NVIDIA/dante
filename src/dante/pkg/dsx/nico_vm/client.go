@@ -25,6 +25,8 @@ var runtimePackages = []string{
 	"qemu-user-static", "gcc-aarch64-linux-gnu", "ca-certificates", "curl", "gpg", "jq", "kmod", "udev", "make", "patch",
 	"golang-go",
 	"python3-yaml", "ripgrep", "openssl", "iptables", "skopeo",
+	"build-essential", "meson", "ninja-build", "pkg-config", "python3-venv",
+	"libglib2.0-dev", "libpixman-1-dev", "zlib1g-dev", "libfdt-dev", "libslirp-dev", "xz-utils",
 }
 
 var retainedRuntimePackages = map[string]struct{}{
@@ -131,8 +133,8 @@ func (c Client) Install(req InstallRequest) (InstallResult, error) {
 	if req.RuntimeUserID > 0 {
 		uidExpression = strconv.Itoa(req.RuntimeUserID)
 	}
-	packageList := shellJoin(runtimePackages)
-	trackedPackageList := shellJoin(uninstallPackages())
+	packageList := strings.ReplaceAll(shellJoin(runtimePackages), shellQuote("qemu-user-static"), "${qemu_user_packages}")
+	trackedPackageList := strings.ReplaceAll(shellJoin(uninstallPackages()), shellQuote("qemu-user-static"), "${qemu_user_packages}")
 	packageMarker := packageOwnershipMarker(workingDirectory)
 	installScript := fmt.Sprintf(`
 working_directory=%s
@@ -155,6 +157,25 @@ command -v apt-get >/dev/null || { echo "apt-get is required" >&2; exit 1; }
 . /etc/os-release
 case "${ID:-}" in ubuntu) ;; *) echo "NICo VM package installation requires Ubuntu" >&2; exit 1 ;; esac
 install -d -m 0755 "${working_directory}/bin" "${working_directory}/state" "${working_directory}/logs"
+dante_hashicorp_source=/etc/apt/sources.list.d/dante-hashicorp.list
+dante_hashicorp_key=/usr/share/keyrings/dante-hashicorp-archive-keyring.gpg
+external_hashicorp_source=false
+for source_file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+  [ -f "${source_file}" ] || continue
+  [ "${source_file}" = "${dante_hashicorp_source}" ] && continue
+  if grep -Eq 'https?://apt\.releases\.hashicorp\.com([ /]|$)' "${source_file}"; then
+    external_hashicorp_source=true
+    break
+  fi
+done
+sudo_cmd rm -f -- "${dante_hashicorp_source}" "${dante_hashicorp_key}"
+sudo_cmd apt-get update
+# Ubuntu 26.04 moved the static emulators into qemu-user and their handlers
+# into qemu-user-binfmt. Keep the older package where it is available.
+qemu_user_packages=qemu-user-static
+if ! apt-cache show qemu-user-static 2>/dev/null | grep '^Package: qemu-user-static$' >/dev/null; then
+  qemu_user_packages='qemu-user qemu-user-binfmt'
+fi
 if [ -e "${package_marker}" ] || [ -L "${package_marker}" ]; then
   [ -f "${package_marker}" ] && [ ! -L "${package_marker}" ] || {
     echo "refusing invalid DANTE package ownership marker: ${package_marker}" >&2
@@ -173,19 +194,6 @@ else
   mv -f -- "${temporary_marker}" "${package_marker}"
   trap - EXIT
 fi
-dante_hashicorp_source=/etc/apt/sources.list.d/dante-hashicorp.list
-dante_hashicorp_key=/usr/share/keyrings/dante-hashicorp-archive-keyring.gpg
-external_hashicorp_source=false
-for source_file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
-  [ -f "${source_file}" ] || continue
-  [ "${source_file}" = "${dante_hashicorp_source}" ] && continue
-  if grep -Eq 'https?://apt\.releases\.hashicorp\.com([ /]|$)' "${source_file}"; then
-    external_hashicorp_source=true
-    break
-  fi
-done
-sudo_cmd rm -f -- "${dante_hashicorp_source}" "${dante_hashicorp_key}"
-sudo_cmd apt-get update
 sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y %s
 %s
 if [ "${external_hashicorp_source}" != true ]; then
@@ -1309,7 +1317,7 @@ func (c Client) Uninstall(req UninstallRequest) (UninstallResult, error) {
 	if req.RuntimeUserID > 0 {
 		uidExpression = strconv.Itoa(req.RuntimeUserID)
 	}
-	packages := uninstallPackages()
+	packages := append(uninstallPackages(), "qemu-user", "qemu-user-binfmt")
 	packageMarker := packageOwnershipMarker(workingDirectory)
 	script := fmt.Sprintf(`
 working_directory=%s

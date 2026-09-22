@@ -3,14 +3,15 @@
 # Read-only contract check. The chart, not this check, owns these fields.
 .spec.template as $pod |
 $pod.metadata.annotations["nico-local.nvidia.com/hbn-hardware"] == "v1" and
-($pod.spec | .hostPID == true and (.hostNetwork // false) == false and
-  any(.volumes[]; .name == "nico-sf-inventory" and
-    .hostPath.path == "/var/lib/nico-local/hardware" and .hostPath.type == "Directory") and
+($pod.spec | (.hostPID // false) == false and (.shareProcessNamespace // false) == false and
+  (.hostNetwork // false) == false and
   any(.containers[]; .name == "doca-hbn" and
     (.startupProbe.exec.command | index("/run/nvue/nvue.sock")) != null and
     (.readinessProbe.exec.command | index("/run/nvue/nvue.sock")) != null and
     ([.volumeMounts[] | select(.name | startswith("nico-"))] |
-      length == 4 and all(.[]; .readOnly == true))) and
+      length == 3 and all(.[]; .readOnly == true) and
+      any(.[]; .name == "nico-local-hbn-supervisor-script" and
+        .mountPath == "/etc/logrotate.d/nvued" and .subPath == "nvued-logrotate.conf"))) and
   (.initContainers | map(.name)) as $init |
   ($init | index("hbn-init")) != null and
   ($init | index("nico-local-hbn-supervisor")) != null and

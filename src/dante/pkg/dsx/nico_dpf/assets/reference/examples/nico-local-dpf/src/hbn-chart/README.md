@@ -1,45 +1,51 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
 # NICo example HBN chart
 
-One source-owned chart for the normal NICo DPF example and the upstream HBN
-fixture. This is **lab packaging**, not an upstream HBN or DPF source patch.
-It retains the native `doca-hbn` 3.4.0 templates and values, with the explicit
-virtual-hardware additions below. The original chart repository and archive
-SHA256 are recorded in `Chart.yaml`. The separate chart name/version is
-`nico-local-hbn:0.1.0`; `appVersion` still selects native HBN
-`3.4.0-doca3.4.0`. Bump the chart version when publishing changed contents;
-do not overwrite a published version.
+Shared by the main lab and upstream HBN fixture. Native HBN templates/images
+remain intact except for example-owned hardware packaging; provenance is in
+[Chart.yaml](Chart.yaml). Published versions are immutable: bump the chart
+version when contents change.
 
-## Hardware boundary
+Uses native SF parent metadata and the board platform adapter, with Supervisor
+preparation, physical uplink MTU 9216 and real NVUE probes. Keeps native
+container-local PID namespaces and NVUE startup; neither `hostPID` nor
+`hostNetwork` is enabled. Unsupported `nl2doca` stays stopped. A ConfigMap hash triggers rollout;
+pod recreation needs no repair patch. Native inputs still own tenant networks,
+SF layout, credentials and HBN sidecar behavior.
 
-- `hostPID`, **not** `hostNetwork`.
-- Read-only `hbn-ip`, `platform-detect`, and the modeled SF inventory directory
-  in native HBN initialization and its main container. Missing host files
-  fail the mount; the chart does not manufacture substitute binaries.
-- A native-image init container after `hbn-init` and before `hbn-sidecar`
-  prepares Supervisor configuration: real NVUE runs in the foreground and
-  the unsupported `nl2doca` hardware offload daemon remains stopped.
-- That initializer sets the modeled physical OVS uplinks to MTU 9216
-  (`labHardware.uplinkMTU`), leaving tenant/SF MTUs to the supplied configuration.
-- Startup/readiness probes contact the real NVUE unix socket. Native sidecar
-  behavior and its VXLAN startup probe are unchanged.
+The existing privileged HBN initializer queries representors in the DPU network
+namespace through its mounted `/host/proc/1/ns/net`. Endpoint discovery stays in
+the pod namespace; changing filesystem roots alone cannot expose the DPU's
+devlink ports. Representor lookup and receive-offload setup run in that DPU
+namespace; the separate Supervisor preparation container needs no additional
+privileges.
 
-The preparation script is carried by a release-scoped ConfigMap and its hash
-is part of the Pod template. Pod recreation needs no post-deployment patch or
-repair watcher. The chart does not own tenant routes, VRFs, VNIs, BGP policy,
-IPAM annotations/readiness gates, SF counts or passwords. Those remain the
-normal NICo or upstream test inputs. `labHardware.enabled=false` is available
-for native-render comparison, not as a working virtual-hardware deployment.
+The initializer disables kernel GRO on `p0`, `p1`, and the two discovered HBN
+uplink representors. The example's OVS userspace datapath does not enable
+userspace TSO, so GRO aggregates can exceed its receive buffers and be dropped.
+HBN's native SF endpoints keep their offloads. Queue sizes and device offload
+capabilities are unchanged.
 
-## Shared deployment artifact
+Supervisor retries a failed native `nvued-startup` helper when ARM emulation
+outlasts its socket wait. Successful application is not repeated; the native
+startup validator and its deadline remain enabled.
 
-The example control-plane image uploads this source directory, packages and
-publishes it to its existing lab registry, and selects it through NICo's
-supported `[dpf.services.doca_hbn]` chart fields. First boot restores only that
-selection after the topology Helm writer, before starting NICo. Argo retains
-ownership of the full rendered DaemonSet and ConfigMaps.
+The example supplies NVUE log rotation with `pkill`, which is present in the
+pinned HBN image; its stock hook uses the missing `killall` binary. The DPU
+image's AppArmor configuration permits the vendor rotation helper under a
+confined child profile. Without working rotation, the rsyslog outchannel stops
+at 1 MiB and the startup validator can miss NVUE's configuration-applied event.
 
-For a retained example, publish the same source explicitly on its management
-control plane, with `helm` in PATH:
+`hbnSidecar.vxlanStartupProbe.timeoutSeconds` defaults to 10 so the five-second
+OVS query can complete under ARM emulation without weakening its readiness check.
+
+Fresh image builds publish/select this chart through NICo's
+`[dpf.services.doca_hbn]` fields; first boot restores selection.
+For a retained lab, publish/select on its management control plane between tests:
 
 ```sh
 bash examples/nico-local-dpf/src/hbn-chart/tools/publish.sh \
@@ -48,14 +54,10 @@ bash examples/nico-local-dpf/src/hbn-chart/tools/configure-site.sh \
   oci://192.168.49.250:32443/nico
 ```
 
-Use the deployed registry's reachable TLS address (the example's
-`NICO_DPF_HELM_REPOSITORY` supplies it when the second command has no argument).
-The selector changes only the three chart fields and preserves the ConfigMap
-resource version. It does **not** restart NICo: coordinate its restart so it
-reads the new startup-only service configuration. Do not `helm install` a
-second HBN workload alongside the NICo/DPF-owned one.
+Coordinate a NICo restart afterward to load the startup-only site configuration.
+Do not install a second HBN workload alongside the NICo/DPF-owned one.
 
-For the upstream fixture, prepare a separate DPUService input before the run:
+For the upstream fixture, select the same chart in a separate input:
 
 ```sh
 python3 examples/nico-local-dpf/src/hbn-chart/tools/select-chart.py \
@@ -63,34 +65,16 @@ python3 examples/nico-local-dpf/src/hbn-chart/tools/select-chart.py \
   < UPSTREAM_DPU_SERVICE_HBN.yaml > FIXTURE_DPU_SERVICE_HBN.json
 ```
 
-Set `dpuServiceHBN` in the fixture configuration to the absolute path of that
-JSON file. JSON is accepted as Kubernetes YAML. Only its chart reference
-changes; the native HBN image, four-SF layout and entire networking
-configuration are retained. Both deployments use the **same chart version**;
-no variant chart or upstream test source edits are required. The management
-cluster must have the OCI repository configured for Argo before running.
+Set fixture `dpuServiceHBN` to that file's absolute path and configure the OCI
+repository in Argo. The selector changes only the chart reference.
+SFC/device-plugin mounts belong to the [hardware chart](../dpu-hardware-chart/README.md).
 
-This chart does not solve the separate PF/VF wire-isolation issue or automate
-SFC/device-plugin hardware mounts. Those remain prerequisites for an
-unassisted HBN test. No throughput or network success follows from rendering
-this chart.
-
-## Local checks
-
-Requires Helm 3, Python 3.11+ with PyYAML, and jq; no cluster or Git access:
+Local checks require Helm 3, Python/PyYAML and jq:
 
 ```sh
 python3 examples/nico-local-dpf/tests/hbn-chart/test.py
 bash examples/nico-local-dpf/tests/hbn-reconciliation/test.sh
 ```
 
-Set `HELM` to an alternate installed Helm executable if needed. Optionally set
-`HBN_UPSTREAM_CHART` to the pinned original chart archive for a complete
-native-render comparison. Tests check both SF layouts, unchanged native
-configuration, rejection without hardware accommodations, input-only chart
-selection and self-contained packaged rendering.
-
-Changed parent images require explicit `vm image build` commands before their
-children. In particular, force-rebuild the example control-plane image when
-changing this out-of-build-directory chart source; do not change the core
-cache or CI planner to make its parent rebuild automatically.
+`HELM` selects an alternate executable; `HBN_UPSTREAM_CHART` optionally supplies
+the pinned original archive for native-render comparison.

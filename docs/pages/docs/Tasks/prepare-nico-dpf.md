@@ -16,7 +16,9 @@ builds boot/install images and the pinned OVS CNI, publishes the images and
 the HBN and DPU hardware charts, and updates the prepared Core values
 with the modeled BF3 BFB and service settings. These two hardware chart versions
 are pinned in the build assets; `dpf.chart_version` controls the four NICo service charts.
-The image build includes the host and DPU VF-link helpers and the DPU OVSDB proxy.
+The image build includes the native mlx5 DPU agent, linked statically for ARM64,
+and official MFT packages. Hosts and DPUs attach to the same logical mlx5 device
+and use the stock Linux driver. DPU images use Ubuntu 24.04.
 It also builds the pinned, patched BMC simulator and publishes its
 exact tag for all six BMC guests. This image supplies the virtual-media boot and
 firmware behavior required for DPF; the ordinary NICo BMC image cannot replace it.
@@ -34,7 +36,11 @@ checks their recorded IDs before startup and removes them during cleanup; the
 stack owns the internal uplink and host links.
 
 The runtime user needs KVM access, Docker, Helm with OCI support, and passwordless
-sudo. The first build downloads Ubuntu, Go, DOCA/HBN,
+sudo. Preparation uses `vm host setup --apply --development --native-devices`
+to install the matching native QEMU frontend while retaining the workspace-local
+executable. On x86 build hosts, the ARM64 guest agent requires
+`aarch64-linux-gnu-gcc`. Supply official MFT 4.34.1-25 packages on the remote host
+using the parameters below. The first build downloads Ubuntu, Go, DOCA/HBN,
 and CNI inputs and can take hours; ARM64 DPUs use emulation on x86 hosts.
 Preparation enables MicroK8s Multus when missing and gives the existing
 MicroK8s control-plane node the standard `node-role.kubernetes.io/control-plane`
@@ -71,6 +77,8 @@ ID before discovery continues.
 | `dpf.pxe_artifact_base_image` | image | `<registry>/nico:<image_tag>` | Base for the combined runtime boot image; must support the host's container architecture. |
 | `dpf.host_pxe_artifact_image` | image | `<registry>/boot-artifacts-x86_64:<image_tag>` | x86 Scout/iPXE artifacts, used only on x86 hosts. |
 | `dpf.cni_artifacts_directory` | path | unset | Optional remote directory containing `cni-image.id`, `cni-image.ref`, and `cni-image.tar.gz` from the validated CNI build. Otherwise builds the pinned source. |
+| `dpf.mft_arm64_package_path` | path | unset | Required remote official MFT 4.34.1-25 ARM64 `.deb` for the DPU; also used by ARM64 hosts. |
+| `dpf.mft_host_package_path` | path | unset | Required remote official MFT 4.34.1-25 AMD64 `.deb` on x86 hosts; ignored on ARM64. |
 | `dpf.pod_cidr` | CIDR | `10.1.0.0/16` | Actual MicroK8s IPv4 pod CIDR for the modeled BMC routing rule. Must not overlap lab networks. |
 
 ## Example
@@ -88,6 +96,7 @@ tasks:
       registry: lab-host:5000/nico
       image_tag: lab-20260911
       chart_version: 0.1.0
+      mft_arm64_package_path: /home/ubuntu/nico/inputs/mft_4.34.1-25_arm64.deb
       pod_cidr: 10.1.0.0/16
 ```
 
