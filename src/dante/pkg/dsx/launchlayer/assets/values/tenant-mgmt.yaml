@@ -9,8 +9,7 @@ tenantMgmt:
   # Chart's own default for this service is dbMigrate.enabled: true
   # (services/deploy/launch-layer/values.yaml:649-650) -- monorepo-source
   # confidence only (not confirmed against the actually-pulled v1.1.34
-  # chart's own bundled values.yaml the way shardAllocationPool's was in
-  # Step 4), but the real image genuinely ships /app/migrate + migrations
+  # chart's own bundled values.yaml), but the real image genuinely ships /app/migrate + migrations
   # either way, so leaving this unset (inheriting the default) is safe
   # regardless of which way it resolves.
   postgres:

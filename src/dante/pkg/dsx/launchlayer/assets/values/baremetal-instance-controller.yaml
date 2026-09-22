@@ -40,8 +40,8 @@ baremetalInstanceController:
   # Real DH's own value, kept unmodified -- optional Secret volume, no
   # `items:` key, so it mounts as an empty dir rather than blocking pod
   # start even without a tenant-admin-kubeconfig Secret (we have none,
-  # single-cluster lab). What's NOT yet resolved: serviceConfig.cluster-node
-  # .work_cluster_config_path below points at a specific file INSIDE this
+  # single-cluster lab). What's NOT yet resolved: serviceConfig.tenant-cluster
+  # .config_path below points at a specific file INSIDE this
   # mount that won't exist -- flagged as the top real risk in the plan doc,
   # not preemptively worked around since it's real DH's own value and we
   # don't know yet whether the app treats a missing file as fatal.
