@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 # Existing single-node MicroK8s, a dedicated NICo site, and a prepared NICo checkout.
-# ARM64 host example; on x86 set build-nico-images.target to images-all.
+# ARM64 modeled-DPF host: build native services; prepare-nico-dpf builds firmware.
+# On x86 set build-nico-images.target to images-all for host PXE artifacts.
 # Replace the host, username, paths, and immutable image tag before running.
 # The deploy workflow keeps the deployment running. Cleanup retains MicroK8s,
 # registry, source checkouts, images, and the installed VM runtime.
@@ -88,7 +89,7 @@ tasks:
     source_path: /home/username1/nico/infra-controller-fork
     registry: nico-host-1:5000/nico
     tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
-    target: images-arm64
+    target: images
     builder_name: dante-nico-nico-host-1
     registry_insecure: true
     include_machine_a_tron: false

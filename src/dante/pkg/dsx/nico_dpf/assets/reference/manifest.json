@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "c2bcb74e3d7550213189f5167f625140e94a17d8d0167c667344944dd6f9dae6",
+  "snapshot_sha256": "2969df52ece03d3ccc997c6eb6f0ce79be739ea38bf8a992f06a926782a9be69",
   "files": [
     {
       "path": "LICENSE",
@@ -310,7 +310,7 @@
     {
       "path": "devices/mlx5/model/commands.go",
       "storage": "devices/mlx5/model/commands.go.txt",
-      "sha256": "f47967f0af9ef60ef7ed92ea30f6ad71855f8e978bb7a552081ef2ecc5e87867"
+      "sha256": "91898701f0824ba3c555b1b8e08e608669d33f4a5c769e06d60c3149705c6a9e"
     },
     {
       "path": "devices/mlx5/model/completion.go",
@@ -346,6 +346,11 @@
       "path": "devices/mlx5/model/events_test.go",
       "storage": "devices/mlx5/model/events_test.go.txt",
       "sha256": "d81093df71b625afb6d7e902586f374ec7f3a3b44d336b933701cdf24f437a66"
+    },
+    {
+      "path": "devices/mlx5/model/hca_policy_test.go",
+      "storage": "devices/mlx5/model/hca_policy_test.go.txt",
+      "sha256": "26109aa645974c366e8d74316b98757307c4a7cfd2a456fbecb0d8ac89eb48c9"
     },
     {
       "path": "devices/mlx5/model/host_functions.go",

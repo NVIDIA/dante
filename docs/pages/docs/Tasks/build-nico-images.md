@@ -54,6 +54,11 @@ operator or build the VM-compatible DPU OS/BFB, HBN/OVS-CNI adapters,
 or firmware media. With DPF enabled, the build omits upstream physical BlueField
 BFB artifacts. `images-arm64` builds the ARM service images and ARM machine
 validation; `images-all` also retains the x86 host PXE artifacts.
+For a modeled ARM64 DPF lab, use `target: images` with `dpf.enabled: true`.
+This builds native services and the DPF artifacts without requiring upstream
+`images-machine-validation-arm` or `images-bfb-arm` targets. The `images-arm64`
+mode checks that its required targets exist before starting any image build.
+
 Run [prepare-nico-dpf](prepare-nico-dpf.md) to build those modeled hardware
 inputs for DANTE's existing MicroK8s control plane.
 
@@ -89,7 +94,7 @@ tasks:
     source_path: /opt/nico/infra-controller
     registry: nico-host-1:5000/nico
     tag: dev-20260724
-    target: images-arm64
+    target: images
     builder_name: dante-nico
     registry_insecure: true
     dpf:

@@ -14,7 +14,7 @@ top_hash=$(<"$NICO_LOCAL_DPU_IMAGE_METADATA_DIR/top-hash")
 top_digest=${top_hash#sha256:}
 [[ $top_digest =~ ^[0-9a-f]{64}$ ]] || { echo 'invalid built DPU image digest' >&2; exit 1; }
 origin=${NICO_LOCAL_DPU_IMAGE_ORIGIN:-http://nico-pxe-external.nico-system.svc.cluster.local:8080/public/blobs/internal/dpu-image}
-image_url=${origin%/}/layers/$top_digest/disk.qcow2
+image_url=${origin%/}/layers/$top_digest/disk.bfb
 bfb=$(selected_bfb)
 validate_image() {
   kube get "bfb/$bfb" -n "$namespace" -o json | jq -e --arg url "$image_url" \

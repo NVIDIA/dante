@@ -170,12 +170,7 @@ for source_file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt
 done
 sudo_cmd rm -f -- "${dante_hashicorp_source}" "${dante_hashicorp_key}"
 sudo_cmd apt-get update
-# Ubuntu 26.04 moved the static emulators into qemu-user and their handlers
-# into qemu-user-binfmt. Keep the older package where it is available.
-qemu_user_packages=qemu-user-static
-if ! apt-cache show qemu-user-static 2>/dev/null | grep '^Package: qemu-user-static$' >/dev/null; then
-  qemu_user_packages='qemu-user qemu-user-binfmt'
-fi
+%s
 if [ -e "${package_marker}" ] || [ -L "${package_marker}" ]; then
   [ -f "${package_marker}" ] && [ ! -L "${package_marker}" ] || {
     echo "refusing invalid DANTE package ownership marker: ${package_marker}" >&2
@@ -212,7 +207,7 @@ if [ "${external_hashicorp_source}" != true ]; then
 fi
 sudo_cmd env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y packer
 printf 'DANTE_NICO_VM_UID=%%s\n' "${runtime_uid}"
-`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), trackedPackageList, packageList, crossArchitectureBinfmtRemoteScript(true))
+`, shellQuote(workingDirectory), uidExpression, shellQuote(packageMarker), qemuUserPackagesRemoteScript, trackedPackageList, packageList, crossArchitectureBinfmtRemoteScript(true))
 	output, err := c.runWithEnv(installScript, map[string]string{"SUDO_PASSWORD": req.SudoPassword})
 	if err != nil {
 		return InstallResult{}, fmt.Errorf("install NICo VM host packages: %w", err)
@@ -1172,6 +1167,20 @@ node_count="$("${KUBECTL_BIN}" --kubeconfig "${KUBECONFIG}" get nodes --no-heade
 "${asset_root}/examples/nico-local/run.sh" "${infra_source}"
 `, shellQuote(assetDirectory), shellQuote(infraControllerPath), crossArchitectureBinfmtRemoteScript(false), validateVMDaemonReadyRemoteScript(path.Join(workingDirectory, "bin", "vm"), path.Join(workingDirectory, "state")))
 }
+
+// Select from the refreshed apt metadata before recording package ownership.
+// Ubuntu 26.04 moved static emulators and their handlers into separate packages.
+const qemuUserPackagesRemoteScript = `qemu_user_packages=qemu-user-static
+if ! apt-cache show qemu-user-static 2>/dev/null | grep '^Package: qemu-user-static$' >/dev/null; then
+  for package_name in qemu-user qemu-user-binfmt; do
+    if ! apt-cache show "${package_name}" 2>/dev/null | grep "^Package: ${package_name}$" >/dev/null; then
+      echo "required QEMU user emulator package is unavailable: ${package_name}" >&2
+      exit 1
+    fi
+  done
+  qemu_user_packages='qemu-user qemu-user-binfmt'
+fi
+`
 
 func crossArchitectureBinfmtRemoteScript(restart bool) string {
 	restartCommand := ""
