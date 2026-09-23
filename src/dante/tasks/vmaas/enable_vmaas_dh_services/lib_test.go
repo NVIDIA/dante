@@ -49,3 +49,17 @@ func TestEnableVmaasDhServicesFollowsTheDHChart(t *testing.T) {
 	_, version = launchlayer.ResolveChart(explicit.chartSelection(fromDH))
 	assert.Equal(t, version, "v1.1.37")
 }
+
+func TestVMaaSInheritsBuiltDHImages(t *testing.T) {
+	r := tasks.WorkflowResults{DeployLaunchLayerDh: &dh.Result{Done: true, ChartRef: "/opt/source-chart", ChartValuesFiles: []string{"/tmp/built-images.yaml"}}}
+	selection := Task{}.chartSelection(r)
+	assert.Equal(t, selection.Ref, "/opt/source-chart")
+	assert.DeepEqual(t, selection.ValuesFiles, []string{"/tmp/built-images.yaml"})
+	// An explicit independent chart does not inherit source image values.
+	selection = Task{conf: types.Config{Chart: nico_types.HelmReleaseOverride{Ref: "other/chart"}}}.chartSelection(r)
+	assert.Equal(t, len(selection.ValuesFiles), 0)
+	r.DeployLaunchLayerDh.ChartRef = launchlayer.DefaultChartRef
+	r.DeployLaunchLayerDh.Version = launchlayer.DefaultVersion
+	selection = Task{conf: types.Config{LaunchLayerVersion: launchlayer.DefaultVersion}}.chartSelection(r)
+	assert.DeepEqual(t, selection.ValuesFiles, []string{"/tmp/built-images.yaml"})
+}

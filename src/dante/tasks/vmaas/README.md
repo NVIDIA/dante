@@ -363,3 +363,11 @@ pieces provide it, mirroring production:
 condition, and that every labelled namespace has the secret and its
 `default` ServiceAccount lists it.
 
+
+## Optional source image builds
+
+The application deployment tasks accept `build_images: false` by default,
+`gitlab_repo`, and `image_build` options. When enabled they clone and build on
+the DANTE runner, stream the images to the target, push from the target to the
+configured registry, and deploy with generated image values. See the
+[source image build parameters and examples](../../../../docs/pages/docs/Tasks/dsx-source-image-builds.md).

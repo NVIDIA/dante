@@ -142,3 +142,11 @@ was published for amd64 only.
   pre-join wait for `/var/lib/nke/.reboot-complete` can take longer than
   that, so `values/baremetal-instance-controller.yaml` raises the timeout
   to 900 s and the wait itself is bounded at 840 s.
+
+## Optional source image builds
+
+The application deployment tasks accept `build_images: false` by default,
+`gitlab_repo`, and `image_build` options. When enabled they clone and build on
+the DANTE runner, stream the images to the target, push from the target to the
+configured registry, and deploy with generated image values. See the
+[source image build parameters and examples](../../../../docs/pages/docs/Tasks/dsx-source-image-builds.md).
