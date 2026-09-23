@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
 type recordingRemote struct {
@@ -104,6 +106,65 @@ func TestDeployRejectsInvalidInputBeforeRemoteChanges(t *testing.T) {
 				t.Fatal("remote changed before validation")
 			}
 		})
+	}
+}
+
+func TestDestroyRemovesOnlyNamedRMSResources(t *testing.T) {
+	remote := &recordingRemote{}
+	result, err := (Client{remote: remote}).Destroy(context.Background(), DestroyRequest{
+		Namespace: "rms", DeploymentName: "rms",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Executed || !result.Destroyed || result.Namespace != "rms" || result.DeploymentName != "rms" {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	if len(remote.runs) != 1 || remote.runs[0] != destroyScript || len(remote.commands) != 0 {
+		t.Fatalf("unexpected remote calls: runs=%d commands=%v", len(remote.runs), remote.commands)
+	}
+	if strings.Contains(destroyScript, "delete namespace") || strings.Contains(destroyScript, "docker") || strings.Contains(destroyScript, "rm -") {
+		t.Fatal("destroy script removes resources outside the RMS deployment")
+	}
+}
+
+func TestDestroyRejectsInvalidNamesBeforeRemoteChanges(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		req  DestroyRequest
+	}{
+		{name: "invalid namespace", req: DestroyRequest{Namespace: "RMS", DeploymentName: "rms"}},
+		{name: "invalid deployment", req: DestroyRequest{Namespace: "rms", DeploymentName: "rms;exit"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			remote := &recordingRemote{}
+			if _, err := (Client{remote: remote}).Destroy(context.Background(), test.req); err == nil {
+				t.Fatal("expected validation error")
+			}
+			if len(remote.runs) != 0 {
+				t.Fatal("remote changed before validation")
+			}
+		})
+	}
+}
+
+func TestDestroyDryRunDoesNotDelete(t *testing.T) {
+	previousMode, previousRecord := dante_exec.DefaultExecMode, dante_exec.DefaultRecordFile
+	t.Cleanup(func() {
+		dante_exec.DefaultExecMode = previousMode
+		dante_exec.DefaultRecordFile = previousRecord
+	})
+	dante_exec.DefaultExecMode = "dry-run"
+	dante_exec.DefaultRecordFile = filepath.Join(t.TempDir(), "actions.jsonl")
+	remote := &recordingRemote{}
+	result, err := (Client{remote: remote}).Destroy(context.Background(), DestroyRequest{
+		Namespace: "rms", DeploymentName: "rms",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Executed || result.Destroyed || len(remote.runs) != 0 {
+		t.Fatalf("dry-run performed remote cleanup: result=%+v runs=%d", result, len(remote.runs))
 	}
 }
 

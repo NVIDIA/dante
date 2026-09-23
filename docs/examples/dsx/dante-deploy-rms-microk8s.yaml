@@ -44,6 +44,10 @@ tasks:
     namespace: rms-tests
     run_when: always
 
+  destroy-rms:
+    namespace: rms
+    deployment_name: rms
+
 workflows:
   deploy:
     - deploy-rms
@@ -56,6 +60,7 @@ workflows:
 
   destroy:
     - destroy-rms-tests
+    - destroy-rms
 
   test-rms:
     - deploy-rms
