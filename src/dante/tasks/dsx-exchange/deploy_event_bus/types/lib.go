@@ -3,14 +3,20 @@
 
 package deploy_event_bus
 
-import nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
+import (
+	imagebuild_types "github.com/nvidia/dante/src/dante/pkg/dsx/imagebuild/types"
+	nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
+)
 
 // Config controls the event-bus Helm releases (envoy-gateway,
 // vault-secrets-operator, event-bus-resources-{csc,dh},
 // nats-event-bus-{csc,dh}).
 type Config struct {
-	Releases map[string]nico_types.HelmReleaseOverride `yaml:"releases" helptext:"Optional chart and values overrides keyed by Helm release name"`
-	Skip     *bool                                     `yaml:"skip" default:"false" helptext:"If true, skip deploying event-bus Helm releases"`
+	BuildImages *bool                                     `yaml:"build_images" default:"false" helptext:"Clone and build application images on the runner, sync to the target, push to the registry, and deploy them"`
+	GitLabRepo  string                                    `yaml:"gitlab_repo" helptext:"Source GitLab HTTPS or SSH repository URL; required when build_images is true"`
+	ImageBuild  imagebuild_types.Options                  `yaml:"image_build" helptext:"Source revision, destination registry and build platform"`
+	Releases    map[string]nico_types.HelmReleaseOverride `yaml:"releases" helptext:"Optional chart and values overrides keyed by Helm release name"`
+	Skip        *bool                                     `yaml:"skip" default:"false" helptext:"If true, skip deploying event-bus Helm releases"`
 }
 
 // Result records that the event-bus Helm releases were deployed.

@@ -5,6 +5,7 @@ package deploy_launch_layer_csc
 
 import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/eventbus"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/imagebuild"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/launchlayer"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
@@ -50,6 +51,10 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	selection := launchlayer.ChartSelection(t.conf.LaunchLayerVersion, t.conf.Chart)
+	selection, err = imagebuild.Prepare(client, t.conf.BuildImages, t.conf.GitLabRepo, t.conf.ImageBuild, imagebuild.CSC, selection)
+	if err != nil {
+		return r, err
+	}
 	if err := launchlayer.DeployLaunchLayerCSC(client, keycloakSecretsDir, t.conf.NGCLaunchlayerAPIKey, selection); err != nil {
 		return r, err
 	}
