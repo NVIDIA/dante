@@ -34,6 +34,12 @@ Machine lifecycle. The task:
    discovery to have completed, the Machine certificate to verify against the
    live site root installed from PXE, and the agent to have delivered its DHCP
    and host configuration.
+   Before preparing host PXE, reads `FindMachinesByIds` directly from Core.
+   Hosts in `DPUDiscovering/*` or `DPUInitializing/*` still receive admin-fabric
+   setup and the one-shot PXE override, but their power state is left to NICo.
+   This prevents a host restart from interrupting NICo's pending power-off
+   observation. Undiscovered candidates and Ready hosts retain the normal PXE
+   restart; a failed Core read stops before host power mutations.
 7. Polls the REST Expected Machines for their final `machineId` associations
    after DPU enrollment. When that field has not converged, the task lists
    REST Machines and requires exactly one record

@@ -1,0 +1,315 @@
+/* SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved. */
+/* SPDX-License-Identifier: Apache-2.0 */
+.managed-vms {
+  padding: 28px;
+  max-width: 1400px;
+  margin: auto;
+  color: var(--text-color-primary);
+}
+.managed-heading,
+.managed-job-title,
+.managed-jobs-heading,
+.managed-job-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+.managed-heading {
+  margin-bottom: 28px;
+  align-items: flex-start;
+}
+.managed-heading h1 {
+  font-size: 28px;
+  margin: 4px 0 8px;
+}
+.managed-heading p {
+  margin: 0;
+  color: var(--text-color-secondary);
+}
+.managed-eyebrow {
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.managed-grid {
+  display: grid;
+  grid-template-columns: 390px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.managed-panel {
+  background: var(--background-color-surface-base, #fff);
+  border: 1px solid var(--border-color-base, #ddd);
+  border-radius: 10px;
+  padding: 24px;
+}
+.managed-panel h2,
+.managed-jobs-heading h2 {
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+.managed-panel h3 {
+  font-size: 18px;
+  margin: 0 0 4px;
+}
+.managed-muted {
+  color: var(--text-color-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.managed-form > label {
+  margin-top: 22px;
+}
+.managed-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.managed-form input:not([type="checkbox"]),
+.managed-form select {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--border-color-base, #bbb);
+  border-radius: 5px;
+  padding: 8px 12px;
+  background: var(--background-color-surface-base, #fff);
+  color: inherit;
+  font: inherit;
+}
+.managed-form input:focus,
+.managed-form select:focus {
+  outline: 2px solid #76b900;
+  outline-offset: 2px;
+}
+.managed-sizing {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 18px;
+}
+.managed-form .managed-toggle {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+  border-top: 1px solid var(--border-color-base, #ddd);
+  padding-top: 20px;
+  line-height: 1.5;
+}
+.managed-toggle input {
+  margin-top: 4px;
+  accent-color: #76b900;
+}
+.managed-toggle small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-color-secondary);
+  margin-top: 7px;
+  line-height: 1.6;
+}
+.managed-primary {
+  margin-top: 24px;
+  width: 100%;
+  border: 0;
+  border-radius: 5px;
+  background: #76b900;
+  color: #111;
+  padding: 13px 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.managed-primary:disabled {
+  background: #d8dfcf;
+  color: #68705c;
+  cursor: not-allowed;
+}
+.managed-link {
+  font-size: 13px;
+  color: var(--text-color-primary);
+  text-decoration: underline;
+  white-space: nowrap;
+}
+.managed-jobs-heading {
+  margin-bottom: 12px;
+}
+.managed-jobs-heading h2 {
+  margin: 0;
+}
+.managed-job {
+  margin-bottom: 16px;
+}
+.managed-badge {
+  background: #eaf5d8;
+  color: #345400;
+  padding: 5px 10px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.managed-badge.failed {
+  background: #fff0e5;
+  color: #903900;
+}
+.managed-progress {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  list-style: none;
+  margin: 24px 0;
+  padding: 0;
+  gap: 10px;
+}
+.managed-progress li {
+  font-size: 11px;
+  color: var(--text-color-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  line-height: 1.4;
+}
+.managed-progress li > span {
+  border: 1px solid var(--border-color-base, #bbb);
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.managed-progress .done > span {
+  background: #76b900;
+  border-color: #76b900;
+  color: #111;
+}
+.managed-progress .current > span {
+  border: 2px solid #76b900;
+}
+.managed-job-status {
+  background: var(--background-color-surface-raised, #f5f6f7);
+  padding: 14px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.managed-job-status p {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+.managed-job-footer {
+  margin-top: 16px;
+}
+.managed-job details {
+  font-size: 12px;
+  margin-top: 16px;
+}
+.managed-job dd {
+  margin: 4px 0 10px;
+  overflow-wrap: anywhere;
+}
+.managed-error {
+  background: #fff0e5;
+  color: #903900;
+  padding: 15px;
+  margin-bottom: 20px;
+  border-radius: 6px;
+}
+.managed-empty {
+  color: var(--text-color-secondary);
+  line-height: 1.7;
+  font-size: 14px;
+  min-height: 180px;
+  display: flex;
+  align-items: center;
+}
+@media (max-width: 1000px) {
+  .managed-grid {
+    grid-template-columns: 1fr;
+  }
+  .managed-form {
+    max-width: none;
+  }
+}
+@media (max-width: 600px) {
+  .managed-vms {
+    padding: 16px;
+  }
+  .managed-heading {
+    flex-direction: column;
+  }
+  .managed-panel {
+    padding: 18px;
+  }
+  .managed-progress {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .managed-job-title,
+  .managed-jobs-heading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+}
+
+.view-tab {
+  white-space: nowrap;
+}
+
+.managed-view .app-bar {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.managed-view .header-center {
+  display: none;
+}
+.managed-view .header-left {
+  min-width: 0;
+}
+.managed-view .header-right {
+  padding-right: 16px;
+}
+@media (max-width: 800px) {
+  .managed-view .header-bar {
+    height: auto;
+    min-height: 100px;
+  }
+  .managed-view .app-bar {
+    position: relative;
+    display: block !important;
+  }
+  .managed-view .header-left {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 12px 12px 0;
+  }
+  .managed-view .brand-logo {
+    height: 24px;
+  }
+  .managed-view .view-tabs {
+    width: 100%;
+    height: 44px;
+    overflow-x: auto;
+  }
+  .managed-view .view-tab {
+    height: 44px;
+    padding: 0 10px;
+    font-size: 12px;
+    flex: none;
+  }
+  .managed-view .header-right {
+    position: absolute;
+    right: 0;
+    top: 10px;
+  }
+  .managed-view .content-right {
+    padding: 0;
+  }
+  .managed-view .main-content {
+    min-height: 0;
+  }
+}
+
+.managed-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}

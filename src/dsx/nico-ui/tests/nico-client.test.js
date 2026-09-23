@@ -155,6 +155,28 @@ test("dashboard loading isolates failed live collections without using fallback 
   assert.deepEqual(resources.loadWarnings, [{ resource: "subnets", status: 400, message: "tenant is not configured" }]);
 });
 
+test("dashboard can defer audit history while preserving live inventory", async () => {
+  const calls = [];
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: async (url) => {
+      const path = new URL(url, "http://nico.test").pathname;
+      calls.push(path);
+      if (path.endsWith("/service-account/current")) return new Response('{"enabled":true,"infrastructureProviderId":"provider-1"}');
+      if (path.endsWith("/infrastructure-provider/current")) return new Response('{"id":"provider-1"}');
+      if (path.endsWith("/machine")) return new Response('[{"id":"live-machine"}]');
+      if (path.endsWith("/audit")) throw new Error("Audit must not block inventory");
+      return new Response("[]");
+    }
+  });
+  const resources = await client.loadDashboardResources({ includeActivity: false });
+  assert.deepEqual(resources.machines, [{ id: "live-machine" }]);
+  assert.deepEqual(resources.activity, []);
+  assert.equal(resources.activityDeferred, true);
+  assert.equal(calls.some((path) => path.endsWith("/audit")), false);
+  assert.deepEqual(resources.loadWarnings, []);
+});
+
 test("dashboard preserves successful empty collections without fallback records", async () => {
   const client = new NicoApiClient({
     organization: "test-org",
@@ -1206,4 +1228,30 @@ test("CRUD methods preserve the NICo resource boundary", async () => {
     ["/proxy/nico-rest/v2/org/test-org/nico/machine/host%2F1", "PATCH"],
     ["/proxy/nico-rest/v2/org/test-org/nico/machine/host%2F1", "DELETE"]
   ]);
+});
+
+test("discovery detail requests can be aborted when a watch stops", async () => {
+  const calls = [];
+  const controller = new AbortController();
+  const client = new NicoApiClient({
+    organization: "test-org",
+    fetch: (url, options) => new Promise((resolve, reject) => {
+      calls.push({ url, options });
+      options.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+    })
+  });
+  const results = Promise.allSettled([
+    client.getExpectedMachine("expected/a", undefined, { signal: controller.signal }),
+    client.getMachine("machine/a", undefined, { signal: controller.signal })
+  ]);
+  await new Promise(setImmediate);
+  controller.abort();
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].url.endsWith("/expected-machine/expected%2Fa"));
+  assert.ok(calls[1].url.endsWith("/machine/machine%2Fa"));
+  for (const call of calls) assert.equal(call.options.signal, controller.signal);
+  for (const result of await results) {
+    assert.equal(result.status, "rejected");
+    assert.equal(result.reason.message, "aborted");
+  }
 });

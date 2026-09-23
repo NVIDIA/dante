@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 
 	"github.com/nvidia/dante/src/dante/pkg/dantai"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/managed_vm"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
 )
@@ -77,6 +78,8 @@ func (s *staticHandler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 }
 
 type Config struct {
+	ManagedVMs managed_vm.Config
+
 	Host string `helptext:"Host address to bind the server to"`
 	Port int    `helptext:"Port number to listen on"`
 
@@ -170,6 +173,9 @@ func NewServer(conf Config) (Server, error) {
 	if openAPIProxy.Enabled != nil && *openAPIProxy.Enabled {
 		registerHTTPProxyHandler(m, openAPIProxy, "NICo OpenAPI")
 	}
+	if err := registerManagedVMs(m, conf); err != nil {
+		return Server{}, err
+	}
 	nicoUI := NormalizeNICoUIConfig(conf.NICoUI)
 	nicoK8sProxy := NormalizeNICoKubernetesProxyConfig(conf.NICoK8sProxy)
 	nicoRESTProxy := NormalizeNICoRESTProxyConfig(conf.NICoRESTProxy)
@@ -189,6 +195,12 @@ func NewServer(conf Config) (Server, error) {
 			return Server{}, fmt.Errorf("embedded NICo UI Kubernetes status requires the NICo Kubernetes proxy")
 		}
 		registerNICoUIHandlers(m, nicoUI)
+	}
+	if nicoUI.InstanceTerminal.Enabled != nil && *nicoUI.InstanceTerminal.Enabled && (nicoRESTProxy.Enabled == nil || !*nicoRESTProxy.Enabled) {
+		return Server{}, fmt.Errorf("DANTE instance SSH requires the NICo REST proxy")
+	}
+	if err := registerInstanceTerminal(m, conf); err != nil {
+		return Server{}, err
 	}
 	if nicoK8sProxy.Enabled != nil && *nicoK8sProxy.Enabled {
 		registerNICoKubernetesProxyHandler(m, nicoK8sProxy)

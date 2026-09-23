@@ -8,6 +8,7 @@ package tasks
 import (
 	"encoding/json"
 	"fmt"
+	managed_vm "github.com/nvidia/dante/src/dante/pkg/dsx/managed_vm/types"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -214,6 +215,7 @@ type ClientConfig struct {
 }
 
 type VisualizerConfig struct {
+	ManagedVMs    managed_vm.Config             `yaml:"managed_vms" helptext:"Optional local NICo development VM launcher"`
 	Enabled       *bool                         `yaml:"enabled" default:"true"`
 	Host          string                        `yaml:"host" default:"127.0.0.1"`
 	Port          int                           `yaml:"port" default:"8888"`
@@ -262,7 +264,24 @@ type VisualizerNICoUIConfig struct {
 	NICoAPIBasePath       string                              `yaml:"nico_api_base_path" default:"/proxy/nico-rest/" helptext:"Same-origin Visualizer route used for NICo REST API requests"`
 	KubernetesStatus      *bool                               `yaml:"kubernetes_status" default:"true" helptext:"Enable the separate read-only Kubernetes workload status view"`
 	KubernetesAPIBasePath string                              `yaml:"kubernetes_api_base_path" default:"/proxy/nico-k8s/" helptext:"Same-origin Visualizer route used for read-only Kubernetes status requests"`
+	PreparedMachineFile   string                              `yaml:"prepared_machine_file" helptext:"Optional server-local Expected Machine JSON draft for trusted development-auth environments; loaded only when opening the create dialog"`
+	PreparedOSFile        string                              `yaml:"prepared_os_file" helptext:"Optional server-local Operating System JSON draft for onboarding"`
+	CLIDownloadDirectory  string                              `yaml:"cli_download_directory" helptext:"Directory containing nicocli-darwin-arm64, nicocli-darwin-amd64, nicocli-linux-arm64 and nicocli-linux-amd64"`
+	InstanceSSHUser       string                              `yaml:"instance_ssh_user" default:"rocky" helptext:"Default guest username for the final onboarding SSH command"`
+	InstanceSSHJumpHost   string                              `yaml:"instance_ssh_jump_host" helptext:"Deprecated compatibility field; NICo UI only prepares direct SSH examples"`
+	InstanceSSHHelper     string                              `yaml:"instance_ssh_helper" helptext:"Deprecated compatibility field; configure DANTE instance_terminal profiles for routed SSH"`
+	InstanceTerminal      VisualizerInstanceTerminalConfig    `yaml:"instance_terminal" helptext:"Optional browser SSH terminal using DANTE-managed connection profiles"`
 	DevelopmentAuth       VisualizerNICoDevelopmentAuthConfig `yaml:"development_auth" helptext:"Optional DANTE-managed development identity for NICo REST API requests"`
+}
+
+type VisualizerInstanceTerminalConfig struct {
+	PublicOrigin     string                           `yaml:"public_origin" helptext:"Optional external HTTPS origin when DANTE is behind a trusted TLS reverse proxy"`
+	Profiles         []VisualizerSSHConnectionProfile `yaml:"profiles" helptext:"Named SSH connection profiles; omit to preserve the legacy onboarding helper"`
+	HelperConfigFile string                           `yaml:"helper_config_file" helptext:"Optional SSH helper configuration file, passed as --config; contains deployment-specific routes and credential paths"`
+	Enabled          *bool                            `yaml:"enabled" default:"false" helptext:"Enable instance SSH sessions through the DANTE-hosted UI"`
+	HelperPath       string                           `yaml:"helper_path" helptext:"Absolute local SSH helper executable; accepts --address and --user, retains keys server-side"`
+	SiteIDs          []string                         `yaml:"site_ids" helptext:"Only instances at these NICo Sites may open terminal sessions"`
+	CIDRs            []string                         `yaml:"cidrs" helptext:"Only NICo-returned instance addresses inside these networks may be used"`
 }
 
 // VisualizerNICoDevelopmentAuthConfig enables a server-side development
@@ -642,4 +661,31 @@ func latestResumeReportDir(workspaceDir, workflow string) (string, error) {
 		return "", fmt.Errorf("resume requested but no failed or incomplete report for workflow %q exists under %s", workflow, reportsRoot)
 	}
 	return filepath.Join(reportsRoot, latest), nil
+}
+
+// VisualizerSSHConnectionProfile binds access and routing to an operator-owned
+// credential. Only its ID, label, guest account and route type reach the UI.
+type VisualizerSSHConnectionProfile struct {
+	ID                       string                      `yaml:"id" helptext:"Stable profile identifier"`
+	Name                     string                      `yaml:"name" helptext:"Human-readable connection name"`
+	SiteIDs                  []string                    `yaml:"site_ids" helptext:"NICo Sites allowed to use this profile"`
+	TenantIDs                []string                    `yaml:"tenant_ids" helptext:"NICo tenant IDs allowed to use this profile"`
+	UserIDs                  []string                    `yaml:"user_ids" helptext:"NICo user IDs authorized for this profile in bearer-auth deployments"`
+	AllowDevelopmentIdentity *bool                       `yaml:"allow_development_identity" default:"false" helptext:"Explicitly allow the shared DANTE lab identity; does not represent per-user authorization"`
+	GuestUser                string                      `yaml:"guest_user" helptext:"Guest SSH account"`
+	Route                    string                      `yaml:"route" default:"ssh" helptext:"ssh for direct/bastion access, or simulator for the configured lab helper"`
+	CIDRs                    []string                    `yaml:"cidrs" helptext:"Allowed Instance IP ranges for these Sites"`
+	Port                     int                         `yaml:"port" default:"22" helptext:"Guest SSH port"`
+	PrivateKeyFile           string                      `yaml:"private_key_file" helptext:"Server-local private key reference; never sent to the browser"`
+	KnownHostsFile           string                      `yaml:"known_hosts_file" helptext:"Operator-provisioned guest host-key trust"`
+	Bastion                  *VisualizerSSHBastionConfig `yaml:"bastion" helptext:"Optional separately authenticated SSH jump host"`
+	HelperPath               string                      `yaml:"helper_path" helptext:"Absolute simulator helper executable"`
+	HelperConfigFile         string                      `yaml:"helper_config_file" helptext:"Absolute simulator routing and credential configuration"`
+}
+type VisualizerSSHBastionConfig struct {
+	Host           string `yaml:"host" helptext:"Bastion hostname or IP"`
+	Port           int    `yaml:"port" default:"22" helptext:"Bastion SSH port"`
+	User           string `yaml:"user" helptext:"Bastion SSH user"`
+	PrivateKeyFile string `yaml:"private_key_file" helptext:"Server-local bastion credential"`
+	KnownHostsFile string `yaml:"known_hosts_file" helptext:"Operator-provisioned bastion host-key trust"`
 }

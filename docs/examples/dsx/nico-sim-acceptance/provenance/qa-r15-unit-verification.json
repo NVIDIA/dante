@@ -1,0 +1,31 @@
+{
+  "base": "ff3692a0662f90e0b5ab3eab1606a385fbb12a69",
+  "r14_original_unchanged": true,
+  "r14_nonhelper_deltas_preserved": true,
+  "integration_test_function_definitions_compared": 1187,
+  "all_existing_test_bodies_and_decorators_unchanged": true,
+  "r15_changed_files": [
+    "lib/api/utils.py",
+    "tests/api/vpc_prefix/test_api_vpc_prefix_crud.py",
+    "tests/unit/test_vpc_prefix_readiness.py"
+  ],
+  "r15_patch_sha256": "c74e3b06cfe74bca5044c3ce0d24cee29388cfb4f5bc369d3cc42a1e0a88b820",
+  "baseline_regression": {
+    "pytest_exit": 1,
+    "failed": 2,
+    "deselected": 30
+  },
+  "focused_regressions": {
+    "pytest_exit": 0,
+    "passed": 32
+  },
+  "focused_plus_adjacent_units": {
+    "pytest_exit": 0,
+    "passed": 45,
+    "warnings": 24,
+    "warning_reason": "Existing DevTest T-ID markers are unregistered in the isolated unit configuration."
+  },
+  "live_tests_rerun": false,
+  "image_built_or_deployed": false,
+  "production_nico_changed": false
+}

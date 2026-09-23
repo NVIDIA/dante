@@ -1,0 +1,32 @@
+{
+  "evidence_level": "Local rendering only; no workflow applied and no TaskRun changed",
+  "renderer_sha256": "f3c88b9b303760834270843d1e5881445c8502758615fdd9bf5db1cacc97d44a",
+  "checks": [
+    {
+      "configured_timeout": "12h",
+      "rendered_timeout": "12h",
+      "requested_cases": 191,
+      "per_case_timeout_seconds": 7200
+    },
+    {
+      "configured_timeout": "9h",
+      "rendered_timeout": "9h",
+      "requested_cases": 191,
+      "per_case_timeout_seconds": 7200
+    },
+    {
+      "configured_timeout": "90m",
+      "rendered_timeout": "90m",
+      "requested_cases": 191,
+      "per_case_timeout_seconds": 7200
+    },
+    {
+      "configured_timeout": null,
+      "rejected": true
+    },
+    {
+      "configured_timeout": "0s",
+      "rejected": true
+    }
+  ]
+}

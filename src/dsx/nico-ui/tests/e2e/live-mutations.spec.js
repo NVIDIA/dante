@@ -339,7 +339,7 @@ test.describe("live provider mutations", () => {
 
       await workflowAction(page, "associate-machines").click();
       dialog = workflowDialog(page, "Associate machines");
-      await control(dialog, "machineIds").selectOption(machineId);
+      await dialog.locator(`[name="machineIds"][value="${machineId}"]`).check();
       await submitAndReadJSON(page, dialog, "Associate machines", "POST", `instance/type/${newInstanceTypeId}/machine`);
       machineAssociated = true;
       await waitForMachineAssociationPresent(page, newInstanceTypeId, machineId, siteId);

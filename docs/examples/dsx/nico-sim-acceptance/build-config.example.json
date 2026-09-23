@@ -1,0 +1,9 @@
+{
+  "site": "REPLACE_WITH_REGISTERED_SITE_NAME",
+  "operating_system_id": "00000000-0000-0000-0000-000000000000",
+  "explicit_vni_min": 51012,
+  "explicit_vni_max": 51043,
+  "auto_only_vni": 51008,
+  "nico_base_image": "registry.example.invalid/nico/nico@sha256:REPLACE_WITH_BASE_IMAGE_DIGEST",
+  "qa_image": "registry.example.invalid/qa/nico-sim:REPLACE_WITH_UNIQUE_BUILD_TAG"
+}

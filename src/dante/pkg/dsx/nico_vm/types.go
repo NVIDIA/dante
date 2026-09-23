@@ -99,13 +99,16 @@ type RearmDPUsRequest struct {
 	DHCPServerImage  string
 }
 
-// RearmHostsRequest recreates selected host guests after their DPUs enroll.
+// RearmHostsRequest prepares selected hosts for PXE after their DPUs enroll.
 type RearmHostsRequest struct {
 	WorkingDirectory string
 	HostNumbers      []int
 	BMCImage         string
 	DPUAgentImage    string
 	DHCPServerImage  string
+	// PreservePowerHostNumbers still configures the fabric and PXE override,
+	// but leaves these hosts' power cycles to NICo's controller.
+	PreservePowerHostNumbers []int
 	// SudoPassword lets configure-admin-fabric.sh perform host-side root
 	// operations on targets without passwordless sudo.
 	SudoPassword string

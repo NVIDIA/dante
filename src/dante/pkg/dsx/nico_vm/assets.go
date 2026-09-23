@@ -22,6 +22,11 @@ import (
 //go:embed all:assets/nico-local all:assets/nico-e2e
 var managedHostAssets embed.FS
 
+// AdminFabricScript returns the shared host-to-router setup used before ARM64 PXE boot.
+func AdminFabricScript() ([]byte, error) {
+	return managedHostAssets.ReadFile("assets/nico-local/configure-admin-fabric.sh")
+}
+
 func managedHostArchive() ([]byte, string, error) {
 	var archive bytes.Buffer
 	gzipWriter := gzip.NewWriter(&archive)

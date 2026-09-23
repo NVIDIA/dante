@@ -9,13 +9,14 @@ import { v4 as uuidv4 } from "uuid";
 import { DanteEngineStats, fetchEngineStats } from "../api.tsx";
 import type { VisualizerTheme } from "../theme.ts";
 
-type ViewKey = "logs" | "stats" | "links" | "analysis";
+type ViewKey = "logs" | "stats" | "links" | "analysis" | "managed-vms";
 
 const viewTabs: Array<{ key: ViewKey; label: string }> = [
   { key: "logs", label: "Logs" },
   { key: "stats", label: "Stats" },
   { key: "links", label: "Links" },
   { key: "analysis", label: "Analysis" },
+  { key: "managed-vms", label: "Managed VMs" },
 ];
 
 function StatusSegment() {
@@ -126,6 +127,7 @@ function Header(props: HeaderProps) {
                 {tab.label}
               </button>
             ))}
+            <a className="view-tab" href="/instance-ssh/">Instance SSH</a>
           </nav>
         </div>
         <div className="header-center">{props.children}</div>
@@ -142,7 +144,7 @@ function Header(props: HeaderProps) {
               },
             }}
           />
-          <StatusSegment />
+          {props.currentView !== "managed-vms" && <StatusSegment />}
         </div>
       </div>
     </div>

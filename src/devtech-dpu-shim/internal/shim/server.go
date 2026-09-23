@@ -162,6 +162,9 @@ func (s *Service) nvueGet(writer http.ResponseWriter, request *http.Request) {
 		// The behavioral dataplane represents both simulated fabric peers as
 		// established. The real DPU agent uses these HBN interface names to
 		// gate host state transitions after enrollment.
+		// This legacy response is not measured FRR session health. Native
+		// container/metadata support does not increase that evidence level;
+		// routing and isolation still require actual dataplane verification.
 		s.writeJSON(writer, http.StatusOK, map[string]any{
 			"p0_if": map[string]string{"state": "established"},
 			"p1_if": map[string]string{"state": "established"},

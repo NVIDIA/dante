@@ -16,6 +16,19 @@ This independently buildable UI is incubated in DANTE for deployment convenience
 
 The API clients are separated under `api/`. `adapters/view-models.js` converts canonical NICo and Kubernetes responses into presentation models; it does not persist or invent backend state.
 
+The first render waits for authorized NICo inventory. Audit history and
+Kubernetes workload status load afterward in the background, with explicit
+loading and failure states on their pages. Inventory refreshes do not wait for
+audit pagination or start a duplicate audit request while one is pending.
+Background results preserve open onboarding forms; audit results from an old
+authorization context are discarded.
+
+The Machine association dialog offers the authorized Ready instance types at
+the active site. Onboarding requires a choice when multiple types are available;
+opening from a type's detail selects that type. Changing the target clears the
+machine selection and fetches its current associations before offering eligible
+machines. Each submission associates the selected batch with one instance type.
+
 ### Official documentation links
 
 The global Help control, major page headers, resource detail drawers, mutation
@@ -170,18 +183,85 @@ payloads, collection refresh, terminal `Ready`/`Error` detail, and deletion by
 
 The guided onboarding test reconstructs the dependency order documented by
 infra-controller's REST getting-started guide and OpenAPI contract. It begins
-with a deployment-registered Site, creates a provider root IP Block and an
-Expected Machine, observes controller-owned Machine discovery, completes the
+with a deployment-registered Site, waits for an automatic provider root IP Block
+from Site fabric-prefix inventory, creates an Expected Machine, observes controller-owned Machine discovery, completes the
 provider-to-tenant capacity handoff through a dual-role API identity in one
 organization, and then creates optional tenant fabric
 defaults, VPC address space, the tenant OS, and an Instance. Expected Machine
 detail is polled until it links a Ready or Reset Machine. Credentials are
 treated as write-only, and the UI identifies measured-boot approval and
 physical reconciliation as out-of-band controller work rather than simulated
-UI mutations. Production operators repeat the root IP Block step for every
-network overlay configured for the Site. A phone-home-enabled Instance finishes
+UI mutations. Site operators configure fabric prefixes for the network overlays;
+NICo creates the provider root IP Blocks automatically. A phone-home-enabled Instance finishes
 at top-level `Ready`; successful boot is shown separately as a `BootCompleted`
 status-history event.
+
+The **Associate machines** dialog uses searchable checkbox rows instead of a
+native multi-select. Rows show the Expected Machine name when available, serial,
+BMC IP, placement, status and a single machine ID. Search preserves checked
+machines, and the selection summary identifies selections outside the current
+filter. **Select shown** only selects visible rows; **Clear selection** clears
+all rows. Empty or unavailable inventory keeps submission disabled. The existing
+Site, readiness and association checks still apply, and NICo validates the
+Instance Type's capability requirements on submission.
+
+The **Live machine discovery** panel on onboarding automatically watches each
+visible Expected Machine, including declarations that existed before the page
+was opened. Every three seconds it reads the Expected Machine detail, then its
+linked Machine detail. It shows the current link, Machine status, health alerts,
+last successful check and the last twelve observed changes. Provider watches request Machine metadata and explain the current lifecycle
+step, including waiting for a fresh Scout report or for reboot confirmation.
+State history supplies the latest matching controller message. Technical IDs
+and recent changes stay in an expandable section that remains open across
+polls. Unchanged observations update the check time without rebuilding the page. A matching Machine
+at the same Site reaching `Ready` or `Reset` verifies discovery; this does not
+verify a tenant OS boot. Detail responses update the UI directly without
+reloading audit history. Transient errors are shown and retried; authorization
+or mismatched identity/Site responses stop the watch. Each cycle has a 15-second
+request deadline. Watches pause after 240 checks unless resumed. **Pause watch**
+cancels pending requests; leaving the page or scope stops its watch, and
+returning starts fresh checks. Watches and observations are not stored in
+browser storage. **Check again** rechecks a completed discovery.
+
+A trusted development deployment can make its prepared machine part of the UI.
+Set `global.visualizer.nico_ui.prepared_machine_file` to an absolute server-local
+JSON path, with `data_mode: live` and `development_auth.enabled: true`. Opening
+**Add expected machine** then loads the draft automatically; review and submit
+are still required. **Reload prepared machine** rereads the file. The file and
+its credentials stay out of the static bundle and `config.js`. The dedicated
+same-origin endpoint reads it on demand with `Cache-Control: no-store`; it is
+available to users who can reach this trusted development UI, so use disposable
+lab credentials and protect access to the Visualizer. The option is disabled by
+default and rejected outside development-auth live mode. The same configuration
+works on Mac and Linux. Keep the server-local file private (for example, mode
+`0600`); it is not part of the source repository.
+
+The **Add expected machine** dialog accepts a local prepared JSON file through
+**Load prepared machine**. Loading fills an editable draft and makes no API
+mutation. Review the Site, BMC details and provisioning mode before submitting.
+The file must contain one create-request object with `bmcMacAddress`,
+`chassisSerialNumber`, and an explicit boolean `isDpfEnabled`. `siteId` is
+optional and defaults to the selected authorized Site. Other supported fields
+are `name`, `bmcIpAddress`, `defaultBmcUsername`, `defaultBmcPassword`, `rackId`,
+`skuId`, `manufacturer`, `model`, `fallbackDPUSerialNumbers` (string array),
+`labels` (string-valued object), and `hostLifecycleProfile.disableLockdown`
+(boolean). Response-only and unknown fields are rejected. Files are limited
+to 64 KiB. For example:
+
+```json
+{
+  "name": "prepared-host",
+  "bmcMacAddress": "02:00:00:03:00:04",
+  "chassisSerialNumber": "HOST-001",
+  "isDpfEnabled": false,
+  "fallbackDPUSerialNumbers": ["DPU-001"]
+}
+```
+
+Credentials may be omitted and entered in the form. Imported credentials remain
+only in the current dialog until submission or cancellation; they are not saved
+in browser storage. The original local JSON file remains on disk. Loading another
+file replaces the draft, clearing omitted credentials and optional fields.
 
 ```bash
 npm ci
@@ -462,3 +542,51 @@ shelves; observed rack/tray inventory and validation; hardware power,
 firmware and bring-up operations; and tasks, firmware runs and operation rules.
 See [Hardware inventory and lifecycle](HARDWARE.md) for API paths, all editable
 parameters, authorization rules, examples, batch semantics and verification.
+
+### Onboarding terminal commands
+
+Each required and optional onboarding step includes **CLI command**. The dialog
+uses the current Site, tenant, and authorized inventory to prefill editable
+inputs, then offers a command, shell script, and JSON input download. It never
+executes a command on DANTE or submits a mutation. Existing resources default to
+verification; select **Create new resource** to prepare a separate creation.
+Site registration, automatic provider IP Blocks, and discovery use read-only
+commands because their lifecycle is controlled by NICo. CLI commands use
+`nicocli --config "$HOME/.nico/config.dante.yaml"`.
+
+**CLI download & setup** provides macOS ARM64/x86-64 and Linux ARM64/x86-64
+binaries when the Visualizer's `nico_ui.cli_download_directory` is configured.
+Place builds named `nicocli-darwin-arm64`, `nicocli-darwin-amd64`,
+`nicocli-linux-arm64`, and `nicocli-linux-amd64` in that directory. Only those
+filenames are downloadable. The setup command verifies SHA-256, installs into
+`~/.local/bin`, and creates a mode-600 config without replacing an existing
+config. Keep `~/.local/bin` on PATH for later terminal sessions.
+
+Development-auth configs contain the public `dante-development-proxy` marker;
+DANTE replaces it with its server-held identity at the existing trusted proxy.
+Other deployments require the user's approved CLI authentication configuration.
+No secret, token command, or server-side command execution is added by this UI.
+`prepared_os_file` optionally supplies a private Operating System JSON draft,
+including iPXE and cloud-init. Like `prepared_machine_file`, it is served only
+in live development-auth mode and loaded only while preparing that step. Draft
+contents are not persisted in browser storage. A draft for an already-declared
+machine cannot produce another create command without changing its identity.
+
+Command compatibility can be checked against the REST CLI from
+`infra-controller/rest-api/cli`. Browser tests cover all step buttons, editable
+inputs, multiple instance types, prepared OS data, setup downloads, narrow
+screens, and the absence of API writes when preparing commands.
+
+The final **SSH into an Instance** step selects a Ready Instance and one of its
+returned IP addresses. It shows a generic `ssh user@address` example with an
+editable guest username. It does not execute SSH, retrieve private keys, or
+include any simulator helper, jump host or tunnel. The user's own terminal must
+have the appropriate SSH identity and network access.
+
+The launch form offers named synced SSH key groups associated with the selected
+site. Select an existing group instead of pasting group UUIDs. DANTE or another
+operator can register public keys and groups through the standard NICo APIs.
+
+Browser terminals belong to DANTE's **Instance SSH** page at `/instance-ssh/`.
+NICo UI has no browser-terminal assets or terminal action. See
+[`INSTANCE_SSH.md`](../../report-visualizer/INSTANCE_SSH.md) for the DANTE setup.

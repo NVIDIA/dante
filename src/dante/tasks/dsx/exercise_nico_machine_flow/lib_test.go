@@ -6,6 +6,7 @@ package exercise_nico_machine_flow
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -109,8 +110,10 @@ func (f *fakeMachineFlowAPI) ListMachineValidationRuns(_ context.Context, machin
 
 type fakeMachineFlowVM struct {
 	rearmCalls      int
+	hostRearmCalls  int
 	enrollmentCalls int
 	lastRearm       nico_vm.RearmDPUsRequest
+	lastHostRearm   nico_vm.RearmHostsRequest
 }
 
 func (f *fakeMachineFlowVM) RearmDPUs(req nico_vm.RearmDPUsRequest) error {
@@ -122,7 +125,11 @@ func (f *fakeMachineFlowVM) RearmDPUs(req nico_vm.RearmDPUsRequest) error {
 	return nil
 }
 
-func (f *fakeMachineFlowVM) RearmHosts(_ nico_vm.RearmHostsRequest) error { return nil }
+func (f *fakeMachineFlowVM) RearmHosts(req nico_vm.RearmHostsRequest) error {
+	f.hostRearmCalls++
+	f.lastHostRearm = req
+	return nil
+}
 
 func (f *fakeMachineFlowVM) ObserveDPUAgent(_ string, number int) (nico_vm.DPUAgentObservation, error) {
 	f.enrollmentCalls++
@@ -176,6 +183,8 @@ func TestRunMachineFlowOwnsPollingAndSubmitsMutationsOnce(t *testing.T) {
 			return fmt.Errorf("DPU boot override ran out of order: core_links=%d rearm=%d", coreLinkCalls, vm.rearmCalls)
 		}
 		return nil
+	}, func(context.Context, *types.Result) (map[string]string, error) {
+		return map[string]string{}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -228,7 +237,7 @@ func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 		return nil
 	}, func(context.Context, *types.Result) error {
 		return fmt.Errorf("register-only flow must not set DPU boot overrides")
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +254,60 @@ func TestRunMachineFlowRegisterOnlyStopsAfterCoreLinkage(t *testing.T) {
 		if !spec.IsDPFEnabled {
 			t.Fatal("DPF registration did not reach the NICo client")
 		}
+	}
+}
+
+func TestRunMachineFlowPreservesNICoPowerCycles(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		states    map[string]string
+		readError error
+		preserved []int
+	}{
+		{name: "undiscovered host still boots", states: map[string]string{}},
+		{name: "ready host still rearms", states: map[string]string{"core-1": "Ready"}},
+		{name: "initialization preserves power only for owned hosts", states: map[string]string{
+			"core-1": "DPUInitializing/WaitingForPlatformPowerOff",
+			"core-2": "DPUDiscovering/RebootAllDPUs",
+			"core-3": "Ready",
+		}, preserved: []int{1, 2}},
+		{name: "read failure never powers hosts", readError: fmt.Errorf("Core unavailable")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			runValidation := false
+			task := Task{conf: types.Config{SiteName: "nico-local-dns-lab", RunMachineValidation: &runValidation}}
+			topology := nico_vm.DefaultManagedHostTopology()
+			api, vm := &fakeMachineFlowAPI{}, &fakeMachineFlowVM{}
+			result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{
+				workingDirectory: "/lab/vm", topology: topology,
+			}), api, vm, nil, topology,
+				func(context.Context) error { return nil },
+				func(_ context.Context, result *types.Result) error {
+					for index := range result.ExpectedMachines {
+						result.ExpectedMachines[index].CoreMachineCandidateID = fmt.Sprintf("core-%d", index+1)
+					}
+					return nil
+				},
+				func(context.Context, *types.Result) error { return nil },
+				func(context.Context, *types.Result) (map[string]string, error) {
+					if vm.enrollmentCalls != 3 || vm.hostRearmCalls != 0 {
+						t.Fatal("Core state must be observed after DPU enrollment and before host rearm")
+					}
+					return test.states, test.readError
+				})
+			if test.readError != nil {
+				if err == nil || result.Passed || vm.hostRearmCalls != 0 || api.powerCalls != 0 {
+					t.Fatalf("failed Core observation allowed host mutations: result=%+v vm=%+v error=%v", result, vm, err)
+				}
+				return
+			}
+			if err != nil || !result.Passed || vm.hostRearmCalls != 1 {
+				t.Fatalf("result=%+v vm=%+v error=%v", result, vm, err)
+			}
+			if !slices.Equal(vm.lastHostRearm.HostNumbers, []int{1, 2, 3}) || !slices.Equal(vm.lastHostRearm.PreservePowerHostNumbers, test.preserved) {
+				t.Fatalf("fabric/PXE preparation or power ownership changed: %+v", vm.lastHostRearm)
+			}
+		})
 	}
 }
 
@@ -285,7 +348,7 @@ func TestDPFMachineFlowRequiresProvisioningAndHostReadiness(t *testing.T) {
 				func(context.Context, *types.Result) error {
 					t.Fatal("DPF must not set NICo PXE boot overrides")
 					return nil
-				})
+				}, nil)
 			if api.ensureCalls != 3 || vm.rearmCalls != 0 || vm.enrollmentCalls != 0 || api.powerCalls != 0 || api.validationCalls != 0 {
 				t.Fatalf("DPF replayed enrollment or entered the non-DPF lifecycle: api=%+v vm=%+v", api, vm)
 			}

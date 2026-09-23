@@ -1,0 +1,24 @@
+{
+  "canonical_base_commit": "ff3692a0662f90e0b5ab3eab1606a385fbb12a69",
+  "rendered_patch_applies_to_canonical_base": true,
+  "rendered_source_matches_running_r14_source_files": true,
+  "compared_source_files": 20,
+  "exact_original_count": 193,
+  "exact_approved_count": 191,
+  "partition_counts": [
+    154,
+    37
+  ],
+  "partition_disjoint_union_matches_191": true,
+  "python_sources_parse": true,
+  "image_built": false,
+  "acceptance_executed": false,
+  "final_suite_passed": false,
+  "workflow_rendered_without_launch": true,
+  "rendered_partition_count": 154,
+  "python_source_files": 6,
+  "scope": "Portable package assembly checks, distinct from the separate r15 overlay build proof",
+  "r15_patch_applies_to_r14": true,
+  "r15_resulting_source_hashes_verified": true,
+  "collector_offline_checks_passed": 18
+}

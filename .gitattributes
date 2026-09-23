@@ -12,3 +12,6 @@ src/dante/pkg/dsx/nico_dpf/assets/reference/examples/nico-local-dpf/src/dpu-hard
 docs/examples/dsx/launchlayer-spark/qa/testwave-workflow-annotations.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
 src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/hpe-warm-reset.patch whitespace=-blank-at-eol,-blank-at-eof
 src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/vm-restart-boot-order.patch whitespace=-blank-at-eol,-blank-at-eof
+docs/examples/dsx/nico-sim-acceptance/patches/qa-r14.patch.in whitespace=-blank-at-eol,-blank-at-eof
+docs/examples/dsx/nico-sim-acceptance/patches/qa-r15-prefix-readiness.patch whitespace=-blank-at-eol,-blank-at-eof
+src/dante/pkg/dsx/nico_vm/assets/nico-local/bmc-mock/vmctl-bmc-runtime.patch whitespace=-blank-at-eol,-blank-at-eof

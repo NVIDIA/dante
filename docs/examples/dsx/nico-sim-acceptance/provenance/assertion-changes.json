@@ -1,0 +1,48 @@
+[
+  {
+    "path": "tests/api/instance_type/test_api_instance_type.py",
+    "function": "test_provider_access_to_instance_types",
+    "classification": "existing test assertion change",
+    "removed": [],
+    "added": [
+      "assert tenant_id is not None, 'Provider accounts must include a tenant ID'"
+    ]
+  },
+  {
+    "path": "tests/api/machine/test_api_machine.py",
+    "function": "TestMachine.ready_machine_with_instance_type",
+    "classification": "fixture/helper assertion change",
+    "removed": [],
+    "added": [
+      "assert machine['status'] == 'Ready'",
+      "assert machine['instanceTypeId'] == instance_type_id"
+    ]
+  },
+  {
+    "path": "tests/api/tenant/test_api_tenant_account_create.py",
+    "function": "test_create_tenant_account_missing_fields",
+    "classification": "existing test assertion change",
+    "removed": [
+      "assert response1.status_code in [HTTPStatus.BAD_REQUEST, HTTPStatus.FORBIDDEN]",
+      "assert response2.status_code in [HTTPStatus.BAD_REQUEST, HTTPStatus.FORBIDDEN]"
+    ],
+    "added": [
+      "assert response.status_code == HTTPStatus.BAD_REQUEST, response.text",
+      "assert body.get('message') == 'Error validating Tenant Account creation request data', body",
+      "assert isinstance(errors, dict) and errors.get('tenantOrg'), body"
+    ]
+  },
+  {
+    "path": "tests/api/tenant/test_api_tenant_account_update.py",
+    "function": "invited_tenant_context",
+    "classification": "fixture/helper assertion change",
+    "removed": [],
+    "added": [
+      "assert current.status_code == HTTPStatus.OK, current.text",
+      "assert response.status_code == HTTPStatus.CREATED, response.text",
+      "assert account['status'] == 'Invited', account",
+      "assert deleted.status_code in (HTTPStatus.ACCEPTED, HTTPStatus.NO_CONTENT), deleted.text",
+      "assert remaining.status_code == HTTPStatus.OK, remaining.text"
+    ]
+  }
+]

@@ -136,6 +136,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		func(ctx context.Context, result *types.Result) error {
 			return setDPUBootOverrides(ctx, result, remoteNICo)
 		},
+		func(ctx context.Context, result *types.Result) (map[string]string, error) {
+			return observeCoreMachineStates(ctx, result, remoteNICo)
+		},
 	)
 	return t.finish(r, result, err)
 }
@@ -226,6 +229,7 @@ func (t Task) runMachineFlow(
 	enableMachineCreation func(context.Context) error,
 	waitForCoreLinks func(context.Context, *types.Result) error,
 	setBootOverrides func(context.Context, *types.Result) error,
+	coreMachineStates func(context.Context, *types.Result) (map[string]string, error),
 ) (*types.Result, error) {
 	conf := normalizedConfig(t.conf)
 	if conf.PowerMachineNumber == 0 {
@@ -319,14 +323,32 @@ func (t Task) runMachineFlow(
 	if sudoPassword == "" {
 		sudoPassword = t.workflowConf.SSH.Password
 	}
+	if coreMachineStates == nil {
+		return result, errors.New("observe NICo Core Machine states before host rearm: callback is required")
+	}
+	states, err := coreMachineStates(ctx, result)
+	if err != nil {
+		return result, fmt.Errorf("observe NICo Core Machine states before host rearm: %w", err)
+	}
+	preservePowerHostNumbers := make([]int, 0, len(numbers))
+	for _, expected := range result.ExpectedMachines {
+		machineID := coreMachineID(expected)
+		state := states[machineID]
+		// NICo owns the host-wide power cycle during DPU discovery and
+		// initialization. Powering it on here can strand Core waiting for Off.
+		if strings.HasPrefix(state, "DPUDiscovering/") || strings.HasPrefix(state, "DPUInitializing/") {
+			recordTransition(result, "host-vm", expected.Name, "NICoOwnsPowerCycle", machineID+": "+state)
+			preservePowerHostNumbers = append(preservePowerHostNumbers, expected.Number)
+		}
+	}
 	if err := vm.RearmHosts(nico_vm.RearmHostsRequest{
 		WorkingDirectory: result.WorkingDirectory, HostNumbers: numbers,
 		BMCImage: conf.BMCImage, DPUAgentImage: conf.DPUAgentImage, DHCPServerImage: conf.DHCPServerImage,
-		SudoPassword: sudoPassword,
+		SudoPassword: sudoPassword, PreservePowerHostNumbers: preservePowerHostNumbers,
 	}); err != nil {
 		return result, err
 	}
-	result.Operations = append(result.Operations, localOperation("rearm-hosts-for-pxe", "VM", "vm://nico-local/host", "Hosts re-armed for NICo PXE"))
+	result.Operations = append(result.Operations, localOperation("rearm-hosts-for-pxe", "VM", "vm://nico-local/host", "Host PXE prepared; NICo-owned power cycles preserved"))
 
 	discoveryCtx, cancelDiscovery = context.WithTimeout(ctx, time.Duration(conf.DiscoveryTimeoutSeconds)*time.Second)
 	err = t.pollExpectedMachineAssociations(discoveryCtx, time.Duration(conf.PollIntervalSeconds)*time.Second, result, api)
@@ -536,6 +558,28 @@ func (t Task) pollExpectedMachineCoreLinksWithClient(ctx context.Context, interv
 	return t.pollExpectedMachineCoreLinks(ctx, interval, result, func(observationCtx context.Context) ([]nico.LinkedExpectedMachine, error) {
 		return client.GetExpectedMachineLinks(observationCtx, certificate, request)
 	})
+}
+
+func coreMachineID(expected types.ExpectedMachineResult) string {
+	if id := strings.TrimSpace(expected.MachineID); id != "" {
+		return id
+	}
+	return strings.TrimSpace(expected.CoreMachineCandidateID)
+}
+
+func observeCoreMachineStates(ctx context.Context, result *types.Result, client nico.Client) (states map[string]string, err error) {
+	ids := make([]string, 0, len(result.ExpectedMachines))
+	for _, expected := range result.ExpectedMachines {
+		ids = append(ids, coreMachineID(expected))
+	}
+	certificate, err := client.CreateClientCertificate(nico.ClientCertificateRequest{})
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		err = errors.Join(err, client.RevokeClientCertificate(certificate))
+	}()
+	return client.GetCoreMachineStates(ctx, certificate, ids)
 }
 
 func expectedMachineSpec(conf types.Config, siteID string, host nico_vm.ManagedHostTopology) nico.ExpectedMachineSpec {

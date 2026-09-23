@@ -33,9 +33,9 @@ class AdapterTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.runtime = Path(self.temporary.name) / "runtime"
+        self.runtime = Path(self.temporary.name).resolve() / "runtime"
         self.runtime.mkdir()
-        self.config = dict(working_directory="/home/test/vm", source_path=str(Path(self.temporary.name)/"nico"),
+        self.config = dict(working_directory="/home/test/vm", source_path=str(Path(self.temporary.name).resolve()/"nico"),
             kubeconfig_path="/home/test/.kube/config", kubectl_path="/snap/microk8s/current/kubectl",
             registry="192.0.2.1:5000/team/nico", image_tag="example-v1", chart_version="0.2.1+build.3",
             scout_binary_path="/home/test/source with spaces/forge-scout", cni_artifacts_directory="",
@@ -644,13 +644,13 @@ elif tool=='vm':
             configure.prepare(self.runtime,SNAPSHOT,{**self.config,"image_tag":"changed"})
 
     def cache_workspace(self):
-        self.runtime = Path(self.temporary.name)/"vm/dpf/runtime"
+        self.runtime = Path(self.temporary.name).resolve()/"vm/dpf/runtime"
         self.runtime.mkdir(parents=True)
         self.config["working_directory"] = str(self.runtime.parent.parent)
 
     def reset_cache_runtime(self):
         # Exercise the real lifecycle reset, stopping before any host work.
-        snapshot = Path(self.temporary.name)/"reset-snapshot"
+        snapshot = Path(self.temporary.name).resolve()/"reset-snapshot"
         shutil.copytree(SNAPSHOT, snapshot, dirs_exist_ok=True)
         (snapshot/"dante/preflight.sh").write_text("#!/bin/sh\nexit 73\n")
         script = '''sudo() {
@@ -725,7 +725,7 @@ exec bash "$@"
 
     def test_artifact_cache_separates_snapshot_and_supplied_cni_inputs(self):
         configure = module("configure")
-        self.config["cni_artifacts_directory"] = str(Path(self.temporary.name)/"cni-input")
+        self.config["cni_artifacts_directory"] = str(Path(self.temporary.name).resolve()/"cni-input")
         cni = Path(self.config["cni_artifacts_directory"])
         cni.mkdir()
         for name in ["cni-image.id", "cni-image.ref", "cni-image.tar.gz"]:

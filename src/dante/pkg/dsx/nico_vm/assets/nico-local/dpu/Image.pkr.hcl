@@ -36,6 +36,14 @@ variable "nico_flint_binary" {
   default = "../../../../nico-hardware-shim/build/linux-arm64/nico-flint"
 }
 
+variable "forge_dpu_agent_binary" {
+  type = string
+}
+
+variable "nico_dpu_runtime_dir" {
+  type = string
+}
+
 variable "forge_scout_binary" {
   type = string
 }
@@ -164,6 +172,15 @@ build {
           ip link set dev "$DPU_BRIDGE" up
           ;;
         nico-dpu-agent)
+          ip link property add dev host0 altname pf0hpf
+          # Model the real connected metadata subfunction. The native agent
+          # owns the ARM endpoint; NVUE assigns its peer to the tenant VRF.
+          if ! ip link show dev pf0dpu1 >/dev/null 2>&1; then
+            ip link add pf0dpu1 type veth peer name pf0dpu1_if
+          fi
+          ip link set dev pf0dpu1_if alias nico-hardware-shim
+          ip link set dev pf0dpu1 up
+          ip link set dev pf0dpu1_if up
           : "$${DPU_FABRIC_ADDRESS:?DPU_FABRIC_ADDRESS is required in agent mode}"
           : "$${DPU_FABRIC_PEER_IPS:?DPU_FABRIC_PEER_IPS is required in agent mode}"
           : "$${DPU_ADMIN_MAC:?DPU_ADMIN_MAC is required in agent mode}"
@@ -318,7 +335,16 @@ build {
       version-check-secs = 600
       inventory-update-secs = 3600
       EOF
-          systemctl enable --now nico-hardware-shim.service vm-nico-dpu-scout.service vm-nico-dhcp-server.service vm-nico-dpu-agent.service
+          systemctl enable --now vm-nico-dpu-scout.service vm-nico-dhcp-server.service vm-nico-dpu-agent.service otelcol-contrib.service
+          attempt=0
+          until /usr/local/libexec/nico-shim-health; do
+            attempt=$((attempt + 1))
+            if [ "$attempt" -ge 60 ]; then
+              echo "NICo-managed HBN shim container did not become healthy" >&2
+              exit 1
+            fi
+            sleep 2
+          done
           ;;
         *)
           echo "unsupported DPU_CONTROL_MODE: $DPU_CONTROL_MODE" >&2
@@ -375,6 +401,31 @@ build {
   }
 
   provisioner "file" {
+    source      = var.forge_dpu_agent_binary
+    destination = "/tmp/forge-dpu-agent"
+  }
+
+  provisioner "file" {
+    source      = var.nico_dpu_runtime_dir
+    destination = "/tmp/dpu-runtime"
+  }
+
+  provisioner "file" {
+    source      = "install-runtime.sh"
+    destination = "/tmp/install-runtime.sh"
+  }
+
+  provisioner "file" {
+    source      = "doca_hbn.yaml"
+    destination = "/tmp/doca_hbn.yaml"
+  }
+
+  provisioner "file" {
+    source      = "hbn/healthcheck.sh"
+    destination = "/tmp/nico-shim-health"
+  }
+
+  provisioner "file" {
     source      = "run-scout.sh"
     destination = "/tmp/run-nico-dpu-scout"
   }
@@ -414,6 +465,7 @@ build {
       "sudo cloud-init status --wait",
       "sudo apt-get -o Acquire::Languages=none -o Acquire::Retries=5 -o Acquire::http::Timeout=120 -o Acquire::https::Timeout=120 -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false update",
       "sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=120 -o Acquire::https::Timeout=120 install -y curl frr frr-pythontools linux-modules-extra-$(uname -r) libtss2-esys-3.0.2-0t64 libtss2-tctildr0t64 openvswitch-switch openssl podman socat",
+      "sudo sh /tmp/install-runtime.sh",
       "sudo sed -i 's/^bgpd=no$/bgpd=yes/' /etc/frr/daemons",
       "sudo systemctl disable frr",
       "echo 'network: {config: disabled}' | sudo tee /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg >/dev/null",
@@ -426,6 +478,7 @@ build {
       "sudo install -m 0755 /tmp/nico-hardware-shim /usr/local/bin/nico-hardware-shim",
       "sudo install -m 0755 /tmp/nico-flint /usr/local/bin/flint",
       "sudo install -m 0755 /tmp/forge-scout /opt/forge/forge-scout",
+      "sudo install -m 0755 /tmp/forge-dpu-agent /opt/forge/forge-dpu-agent",
       "sudo install -m 0755 /tmp/run-nico-dpu-scout /usr/local/libexec/run-nico-dpu-scout",
       "sudo install -m 0644 /tmp/vm-vsock-ssh.service /etc/systemd/system/vm-vsock-ssh.service",
       "sudo install -m 0644 /tmp/nico-hardware-shim.service /etc/systemd/system/nico-hardware-shim.service",

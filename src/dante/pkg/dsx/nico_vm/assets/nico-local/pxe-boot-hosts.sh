@@ -39,6 +39,12 @@ for number in $HOST_NUMBERS; do
       --request PATCH \
       --data '{"Boot":{"BootSourceOverrideEnabled":"Once","BootSourceOverrideTarget":"Pxe"}}' \
       'https://127.0.0.1:8443/redfish/v1/Systems/1/settings' >/dev/null
+  case " ${NICO_LOCAL_PRESERVE_POWER_HOST_NUMBERS:-} " in
+    *" $number "*)
+      echo "$machine PXE prepared; NICo owns its power cycle"
+      continue
+      ;;
+  esac
   power_state=$("$VM_BIN" --state-dir "$STATE_DIR" shell "$bmc" -- \
     curl --fail --silent --show-error --insecure \
       --user "$BMC_USERNAME:$BMC_PASSWORD" \

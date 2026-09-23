@@ -41,7 +41,7 @@ func TestMachineEnrollmentWaitsForSiteRegistration(t *testing.T) {
 	api := &siteReadinessAPI{statuses: []string{"Pending", "Registered"}}
 	topology := nico_vm.DefaultManagedHostTopology()
 	result, err := task.runMachineFlow(context.Background(), newResult(resolvedInputs{}), api, &fakeMachineFlowVM{}, nil, topology,
-		func(context.Context) error { return nil }, func(context.Context, *types.Result) error { return nil }, nil)
+		func(context.Context) error { return nil }, func(context.Context, *types.Result) error { return nil }, nil, nil)
 	if err != nil || !result.Passed || api.siteCalls != 2 || api.ensureCalls != len(topology) {
 		t.Fatalf("result=%+v site_calls=%d enrollments=%d error=%v", result, api.siteCalls, api.ensureCalls, err)
 	}
@@ -57,7 +57,7 @@ func TestSiteRegistrationTimeoutDoesNotEnrollMachines(t *testing.T) {
 			defer cancel()
 			api := &siteReadinessAPI{statuses: []string{status}}
 			vm := &fakeMachineFlowVM{}
-			result, err := (Task{}).runMachineFlow(ctx, newResult(resolvedInputs{}), api, vm, nil, nico_vm.DefaultManagedHostTopology(), nil, nil, nil)
+			result, err := (Task{}).runMachineFlow(ctx, newResult(resolvedInputs{}), api, vm, nil, nico_vm.DefaultManagedHostTopology(), nil, nil, nil, nil)
 			if !errors.Is(err, context.DeadlineExceeded) || result.Passed || api.ensureCalls != 0 || vm.rearmCalls != 0 || api.siteCalls != 1 {
 				t.Fatalf("result=%+v calls=%d enrollments=%d rearm=%d error=%v", result, api.siteCalls, api.ensureCalls, vm.rearmCalls, err)
 			}

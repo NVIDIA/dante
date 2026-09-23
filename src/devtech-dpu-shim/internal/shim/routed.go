@@ -13,6 +13,7 @@ import (
 )
 
 const routedLinkOwner = "nico-hardware-shim"
+const metadataPeerPort = "pf0dpu1_if"
 
 // removeRoutedLinks removes only VRFs created by this shim, when their VPC is
 // no longer assigned.
@@ -46,6 +47,9 @@ func (d OVSDataplane) removeRoutedLinks(ctx context.Context, projection *Project
 		}
 	}
 	if projection == nil || projection.VRF == "" {
+		if err := d.clearNativeMetadata(ctx); err != nil {
+			return err
+		}
 		return d.removeEVPNLinks(ctx)
 	}
 	return nil
@@ -115,17 +119,83 @@ func (d OVSDataplane) applyRouted(ctx context.Context, projection *Projection) e
 	// A VM has no physical metadata subfunction. Expose the real agent's
 	// loopback listener only to this host, when Nico requests an FMDS gateway.
 	// Avoid adding a connected /32 route for EVPN redistribution.
-	if slices.Contains(projection.Addresses, "169.254.169.253/30") {
+	if projection.Metadata != nil {
+		if err := d.applyNativeMetadata(ctx, projection.Metadata); err != nil {
+			return err
+		}
+	} else if slices.Contains(projection.Addresses, "169.254.169.253/30") {
+		if err := d.clearNativeMetadata(ctx); err != nil {
+			return err
+		}
 		if err := d.run(ctx, "ip", "address", "add", "169.254.169.254/32", "dev", dhcpPort, "noprefixroute"); err != nil {
 			return err
 		}
 		if err := d.run(ctx, "systemctl", "start", "vm-nico-metadata.service"); err != nil {
 			return err
 		}
-	} else if err := d.run(ctx, "systemctl", "stop", "vm-nico-metadata.service"); err != nil {
-		return err
+	} else {
+		if err := d.clearNativeMetadata(ctx); err != nil {
+			return err
+		}
+		if err := d.run(ctx, "systemctl", "stop", "vm-nico-metadata.service"); err != nil {
+			return err
+		}
 	}
 	return d.applyEVPN(ctx, projection)
+}
+
+func (d OVSDataplane) applyNativeMetadata(ctx context.Context, metadata *MetadataProjection) error {
+	// The image provides a connected veth pair. NICo owns pf0dpu1 and its
+	// .254 endpoint/return routes; NVUE owns this peer and its tenant VRF.
+	commands := [][]string{
+		{"ip", "link", "set", "dev", metadataPeerPort, "master", metadata.VRF},
+		{"ip", "address", "flush", "dev", metadataPeerPort, "scope", "global"},
+	}
+	for _, address := range metadata.Addresses {
+		commands = append(commands, []string{"ip", "address", "add", address, "dev", metadataPeerPort})
+	}
+	commands = append(commands,
+		[]string{"ip", "link", "set", "dev", metadataPeerPort, "up"},
+		[]string{"sysctl", "-w", "net.ipv4.conf." + metadataPeerPort + ".rp_filter=0"},
+		[]string{"systemctl", "start", "vm-nico-metadata.service"},
+	)
+	for _, command := range commands {
+		if err := d.run(ctx, command...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d OVSDataplane) clearNativeMetadata(ctx context.Context) error {
+	output, err := d.Runner.Run(ctx, "ip", "-j", "link", "show")
+	if err != nil {
+		return err
+	}
+	var links []struct {
+		Name  string `json:"ifname"`
+		Owner string `json:"ifalias"`
+	}
+	if err := json.Unmarshal([]byte(output), &links); err != nil {
+		return err
+	}
+	for _, link := range links {
+		if link.Name != metadataPeerPort || link.Owner != routedLinkOwner {
+			continue
+		}
+		// Preserve the physical-boundary pair and the agent-owned endpoint.
+		// Remove only the tenant association and HBN-side addresses.
+		for _, command := range [][]string{
+			{"systemctl", "stop", "vm-nico-metadata.service"},
+			{"ip", "address", "flush", "dev", metadataPeerPort, "scope", "global"},
+			{"ip", "link", "set", "dev", metadataPeerPort, "nomaster"},
+		} {
+			if err := d.run(ctx, command...); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Release the kernel VXLAN socket before OVS restores the bridged admin path.

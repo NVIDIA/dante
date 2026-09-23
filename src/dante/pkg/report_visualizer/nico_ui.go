@@ -7,8 +7,10 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -71,6 +73,9 @@ func NormalizeNICoUIConfig(conf tasks.VisualizerNICoUIConfig) tasks.VisualizerNI
 }
 
 func validateNICoUIConfig(conf tasks.VisualizerNICoUIConfig) error {
+	if conf.PreparedMachineFile != "" && (conf.DataMode != "live" || conf.DevelopmentAuth.Enabled == nil || !*conf.DevelopmentAuth.Enabled) {
+		return fmt.Errorf("prepared machine requires live mode and development auth")
+	}
 	if conf.DataMode != "live" && conf.DataMode != "mock" {
 		return fmt.Errorf("NICo UI data mode must be live or mock")
 	}
@@ -96,6 +101,15 @@ func registerNICoUIHandlers(m *http.ServeMux, conf tasks.VisualizerNICoUIConfig)
 	pathWithoutSlash := strings.TrimSuffix(conf.Path, "/")
 	m.Handle(pathWithoutSlash, http.RedirectHandler(conf.Path, http.StatusTemporaryRedirect))
 	m.Handle(conf.Path+"config.js", nicoUIConfigHandler(conf))
+	if conf.PreparedMachineFile != "" && conf.DevelopmentAuth.Enabled != nil && *conf.DevelopmentAuth.Enabled && conf.DataMode == "live" {
+		m.Handle(conf.Path+"prepared-machine.json", nicoUIPreparedMachineHandler(conf.PreparedMachineFile))
+	}
+	if conf.PreparedOSFile != "" && conf.DevelopmentAuth.Enabled != nil && *conf.DevelopmentAuth.Enabled && conf.DataMode == "live" {
+		m.Handle(conf.Path+"prepared-os.json", nicoUIPreparedMachineHandler(conf.PreparedOSFile))
+	}
+	if conf.CLIDownloadDirectory != "" {
+		registerOnboardingCLIDownloads(m, conf)
+	}
 	staticAssets := http.StripPrefix(conf.Path, http.FileServer(http.FS(assets)))
 	m.Handle(conf.Path, noStoreHandler(staticAssets))
 }
@@ -110,7 +124,16 @@ func noStoreHandler(next http.Handler) http.Handler {
 func nicoUIConfigHandler(conf tasks.VisualizerNICoUIConfig) http.Handler {
 	kubernetesStatus := conf.KubernetesStatus != nil && *conf.KubernetesStatus
 	developmentAuth := conf.DevelopmentAuth.Enabled != nil && *conf.DevelopmentAuth.Enabled
+	preparedMachineURL := ""
+	if conf.PreparedMachineFile != "" && developmentAuth && conf.DataMode == "live" {
+		preparedMachineURL = conf.Path + "prepared-machine.json"
+	}
 	document, err := json.Marshal(map[string]any{
+		"instanceSSHUser":         conf.InstanceSSHUser,
+		"onboardingCLIURL":        conf.Path + "cli/",
+		"onboardingCLIDownloads":  conf.CLIDownloadDirectory != "",
+		"preparedOSURL":           conf.Path + "prepared-os.json",
+		"preparedMachineURL":      preparedMachineURL,
 		"dataMode":                conf.DataMode,
 		"organization":            conf.Organization,
 		"nicoApiBasePath":         conf.NICoAPIBasePath,
@@ -127,6 +150,39 @@ func nicoUIConfigHandler(conf tasks.VisualizerNICoUIConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(body)
+	})
+}
+
+// Prepared drafts are an opt-in part of the trusted development UI. They may
+// include disposable BMC credentials, so keep them out of static assets/config.js
+// and read the private file only when a create dialog requests it.
+func nicoUIPreparedMachineHandler(path string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			http.Error(w, "Cross-site request denied", http.StatusForbidden)
+			return
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			http.Error(w, "Prepared machine is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		defer file.Close()
+		body, err := io.ReadAll(io.LimitReader(file, 65537))
+		var object map[string]json.RawMessage
+		if err != nil || len(body) > 65536 || json.Unmarshal(body, &object) != nil || object == nil {
+			http.Error(w, "Prepared machine is invalid", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(body)
 	})
 }
