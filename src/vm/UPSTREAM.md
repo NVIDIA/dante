@@ -8,14 +8,16 @@ SPDX-License-Identifier: Apache-2.0
 Refreshed on 2026-09-22 from the local `vm-mlx5-standalone` working tree.
 No Git revision is asserted. `source-manifest.sha256` records the unmodified
 source inputs; its SHA-256 is
-`359ba4bdd771058575538f448ff639fd78d03b2153439c092c35e7ca4c2070a3`.
+`38f826298a6063882cae9df758365d63507c4e341626985e568b7c80c2f3c157`.
 
 DANTE rehomes `github.com/nvidia-dev/vmctl` to
 `github.com/nvidia/dante/src/vm`. The snapshot includes production Go code,
 embedded state migrations and native QEMU build inputs, the public device SDK,
-the mlx5 model, and the BMC virsh adapter. Upstream tests, examples, generated
-binaries, VM images, caches, runtime state, and Git metadata are excluded.
-DANTE-specific regression tests are retained and adapted to the new APIs.
+the mlx5 model, and the BMC virsh adapter. General upstream test suites, examples,
+generated binaries, VM images, caches, runtime state, and Git metadata are
+excluded. DANTE-specific regression tests are retained and adapted to the new
+APIs. Selected mlx5 HCA-policy tests cover DOCA Ethernet initialization, including
+signature-error drain policy and empty special-context queries without RDMA keys.
 
 This refresh adds format 0.5 stacks, native device attachments, and the mlx5
 software device framework. Install it with its matching daemon and native QEMU

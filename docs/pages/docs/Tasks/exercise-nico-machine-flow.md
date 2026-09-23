@@ -129,6 +129,7 @@ the standalone deregistration task can set
 | `site_name` | string | `nico-local-dns-lab` | No | Exact NICo Site name used for Expected Machines. |
 | `api_base_url` | string | Private Visualizer NICo REST forward | No | Explicit NICo REST base URL. |
 | `api_token_url` | string | Private Visualizer Keycloak forward | No | Explicit OAuth token URL. |
+| `api_token_host` | string | `keycloak.nico-rest.svc.cluster.local:8082` | No | HTTP Host used through the Keycloak forward; must match the hostname and port in REST's `externalBaseURL`. Use `keycloak.nico-rest:8082` when REST trusts that short service name. |
 | `api_client_id` | string | Visualizer NICo UI development client ID | No | Provider-admin service-account client ID. |
 | `api_client_secret` | string | `NICO_MACHINE_FLOW_CLIENT_SECRET`, then Visualizer NICo UI development secret | Conditional | Provider-admin service-account secret. |
 | `api_organization` | string | Visualizer NICo UI organization | No | Organization used in NICo REST paths. |

@@ -45,6 +45,42 @@ func TestRuntimePackagesIncludeARMBuildSupport(t *testing.T) {
 	}
 }
 
+func TestQEMUUserPackageSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name, available, want, failure string
+	}{
+		{"older-ubuntu", "qemu-user-static", "qemu-user-static", ""},
+		{"ubuntu-26", "qemu-user qemu-user-binfmt", "qemu-user qemu-user-binfmt", ""},
+		{"missing-binfmt", "qemu-user", "", "qemu-user-binfmt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Model apt metadata availability, including apt-cache's success with
+			// no package stanza for an unavailable package.
+			script := `set -euo pipefail
+apt-cache() {
+  for candidate in ${AVAILABLE_PACKAGES}; do
+    if [ "$2" = "$candidate" ]; then
+      printf 'Package: %s\n' "$candidate"
+    fi
+  done
+}
+` + qemuUserPackagesRemoteScript + `printf '%s\n' "$qemu_user_packages"`
+			cmd := exec.Command("bash", "-c", script)
+			cmd.Env = append(os.Environ(), "AVAILABLE_PACKAGES="+tc.available)
+			output, err := cmd.CombinedOutput()
+			if tc.failure != "" {
+				if err == nil || !strings.Contains(string(output), "unavailable: "+tc.failure) {
+					t.Fatalf("expected missing-package failure; got %v: %s", err, output)
+				}
+				return
+			}
+			if err != nil || strings.TrimSpace(string(output)) != tc.want {
+				t.Fatalf("package selection = %q, %v; want %q", output, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestUninstallRetainsSharedHostPackages(t *testing.T) {
 	installed := make(map[string]bool, len(runtimePackages))
 	for _, packageName := range runtimePackages {
