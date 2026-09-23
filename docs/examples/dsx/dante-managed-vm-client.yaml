@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Local NICo development lab: use the existing site CA and CLI client identity.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: dante-managed-vm-client
+  namespace: spark-qa
+spec:
+  secretName: dante-managed-vm-client
+  commonName: dante-nico-vm
+  dnsNames: [dante-nico-vm]
+  subject:
+    organizationalUnits: [nico-cli-client]
+  issuerRef:
+    name: site-issuer
+    kind: ClusterIssuer
+    group: cert-manager.io
+  duration: 720h
+  renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+    rotationPolicy: Always
+  usages: [client auth]

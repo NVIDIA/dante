@@ -263,6 +263,13 @@ func (t Task) pollMachineReady(ctx context.Context, interval time.Duration, resu
 				appendOperations(result, operation)
 				return nil
 			case "Error", "Decommissioned":
+				// REST reports PreventAllocations health alerts as Error even
+				// during normal host initialization and power transitions. Keep
+				// observing the real status until Ready or the existing deadline;
+				// other Error causes (for example failed attestation) stay terminal.
+				if state == "Error" && machineHasAllocationHealthAlert(machine) {
+					break
+				}
 				operation.Passed, operation.Message = false, machineStatusMessage(machine)
 				appendOperations(result, operation)
 				return fmt.Errorf("NICo Machine %s entered terminal state %s: %s", machineID, state, operation.Message)
@@ -272,6 +279,17 @@ func (t Task) pollMachineReady(ctx context.Context, interval time.Duration, resu
 			return pollingTimeout("NICo Machine "+machineID+" readiness", result.Transitions, err)
 		}
 	}
+}
+
+func machineHasAllocationHealthAlert(machine nico.MachineFlowMachine) bool {
+	if len(machine.StatusHistory) == 0 {
+		return false
+	}
+	current := machine.StatusHistory[0]
+	// Match the REST API's MachinePreventAllocationStatusMessage exactly.
+	// An old health entry must not hide a different current Error reason.
+	return strings.TrimSpace(current.Status) == "Error" &&
+		strings.TrimSpace(current.Message) == "Machine has one or more health probe alerts that prevents allocation"
 }
 
 func (t Task) pollDPUEnrollment(ctx context.Context, interval time.Duration, result *types.Result, vm machineFlowVM, numbers []int) error {

@@ -1,0 +1,30 @@
+{
+  "name": "nico-sim-acceptance-UNIQUE-RUN",
+  "namespace": "spark-qa",
+  "cluster": "REPLACE_WITH_TESTWAVE_CLUSTER",
+  "service_account": "nico-qa",
+  "taskrun_timeout": "2h50m",
+  "image": "registry.example.invalid/qa/nico-sim@sha256:REPLACE_WITH_BUILT_QA_DIGEST",
+  "credentials_secret": "nico-qa-credentials",
+  "mtls_secret": "nico-qa-mtls",
+  "environment": {
+    "NICO_BASE_URL": "https://nico.example.invalid",
+    "PROVIDER_API_URL": "https://nico.example.invalid",
+    "FORGE_URL": "https://nico.example.invalid",
+    "NICO_ORG": "REPLACE_WITH_TENANT_ORG",
+    "PROVIDER_ORG_NAME": "REPLACE_WITH_PROVIDER_ORG",
+    "TENANT_ORG_NAME": "REPLACE_WITH_TENANT_ORG",
+    "SECONDARY_TENANT_ORG_NAME": "REPLACE_WITH_INVITEE_ORG",
+    "NICO_API_NAME": "nico",
+    "NICO_TOKEN_URL": "https://auth.example.invalid/realms/nico/protocol/openid-connect/token",
+    "FORGE_SITE": "REPLACE_WITH_REGISTERED_SITE_NAME",
+    "DEFAULT_IP_BLOCK_NAME": "REPLACE_WITH_TENANT_IP_BLOCK_NAME",
+    "OPERATING_SYSTEM_ID": "REPLACE_WITH_VERIFIED_QA_OS_ID",
+    "API_URL": "https://core.example.invalid:1079",
+    "CLOUD_UNSAFE_OP_USER": "REPLACE_WITH_AUTHORIZED_QA_ACTOR",
+    "NICO_QA_MACHINE_IDS": "REPLACE_WITH_DEDICATED_QA_MACHINE_ID",
+    "NICO_TEST_IPXE_SCRIPT": "REPLACE_WITH_SITE_ARM64_ROCKY_IPXE_SCRIPT",
+    "NICO_TEST_REBOOT_IPXE_SCRIPT": "REPLACE_WITH_DISTINCT_REBOOT_IPXE_SCRIPT",
+    "NICO_TEST_USER_DATA": "REPLACE_WITH_SITE_CLOUD_CONFIG"
+  }
+}

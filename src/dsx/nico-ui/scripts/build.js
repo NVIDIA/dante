@@ -28,6 +28,7 @@ const files = [
   "software-stack.js",
   "software-stack.css",
   "routes.js",
+  "onboarding-cli.js",
   "hardware.js",
   "hardware-view.js",
   "bootstrap.js",

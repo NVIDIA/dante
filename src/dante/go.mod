@@ -15,6 +15,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.280.0
 	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.54.6
 	github.com/aws/aws-sdk-go-v2/service/servicequotas v1.34.1
+	github.com/creack/pty v1.1.24
 	github.com/creasty/defaults v1.8.0
 	github.com/ghodss/yaml v1.0.0
 	github.com/google/uuid v1.6.0

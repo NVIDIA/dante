@@ -1,0 +1,837 @@
+diff --git a/conftest.py b/conftest.py
+index cc665af664e25bbbc02a08de15298306f1a77084..615039e2d77b6e4d7dfa406255468d993ae10975 100644
+--- a/conftest.py
++++ b/conftest.py
+@@ -85,6 +85,14 @@ SITE_ALLOWED_MACHINE_IDS = {
+     ],
+ }
+ 
++# Local runtime inventory, provided by the suite and never inferred from other hosts.
++if os.getenv("NICO_QA_MACHINE_IDS") is not None:
++    _ids = [v.strip() for v in os.environ["NICO_QA_MACHINE_IDS"].split(",") if v.strip()]
++    if not _ids or any(not v.startswith("fm1") for v in _ids):
++        raise ValueError("NICO_QA_MACHINE_IDS requires explicit NICo machine IDs")
++    SITE_ALLOWED_MACHINE_IDS[os.environ["FORGE_SITE"]] = _ids
++
++
+ # Environment variables - set defaults based on detected environment.
+ # Disconnected sites (see DISCONNECTED_SITES in lib/api/config/consts.py)
+ # run inside the Carbide cluster and auth via Starfleet SSA instead of
+@@ -137,6 +145,13 @@ else:
+     TENANT_API_KEY = os.getenv('FORGE_TENANT_API_KEY')
+     TENANT_RO_API_KEY = os.getenv('FORGE_TENANT_RO_API_KEY')
+     TENANT_WO_API_KEY = os.getenv('FORGE_TENANT_WO_API_KEY')
++# Distinct real OIDC identities are required before enabling role-boundary tests.
++from lib.common.sp15_oidc import role_separation_enabled
++if role_separation_enabled():
++    PROVIDER_API_KEY = PROVIDER_WO_API_KEY = "sp15-qa:provider"
++    PROVIDER_RO_API_KEY = "sp15-qa:viewer"
++    TENANT_API_KEY = TENANT_RO_API_KEY = TENANT_WO_API_KEY = "sp15-qa:tenant"
++
+ NGC_AUTH_URL = os.getenv('NGC_AUTH_URL', 'https://stg.authn.nvidia.com')
+ # Disconnected (in-cluster Carbide REST) sites use a single org slug for
+ # both provider and tenant — by convention 'ncx', which the carbidecli
+@@ -551,7 +566,7 @@ def secondary_tenant_api_client(secondary_tenant_org_name):
+         _skip_missing_key("NICOCLI_AUTH_TOKEN")
+ 
+     session = APISession(
+-        api_key=TENANT_API_KEY,
++        api_key="sp15-qa:invitee" if role_separation_enabled() else TENANT_API_KEY,
+         org_name=secondary_tenant_org_name,
+         api_endpoint=TENANT_API_URL,
+         ngc_auth=NGC_AUTH_URL,
+@@ -637,6 +652,8 @@ def default_ip_block_name():
+ # another site's value, and sites without an entry fail the fixture
+ # loudly rather than skipping.
+ SITE_DEFAULT_OPERATING_SYSTEM_IDS = {
++    # Verified SP15 acceptance Rocky ARM64 OS; launcher validates tenant access.
++    @SITE_JSON@: @OS_ID_JSON@,
+     # dgxos_qa; from the api_tests_qa6 job in .gitlab-ci.yml.
+     "pdx-qa6": "27e91243-c195-42c5-ae6c-83cd1706912c",
+     # wizhu_os; from .env.qa2.example and the project-level CI variable.
+diff --git a/lib/api/config/consts.py b/lib/api/config/consts.py
+index 80c9769a4daee369b6b69c03ba500149b71b011b..3d159d15e25bef749e1e24c0a085a58811097ad6 100644
+--- a/lib/api/config/consts.py
++++ b/lib/api/config/consts.py
+@@ -98,6 +98,7 @@ DEFAULT_SITE = "pdx-qa2-new"
+ # read this set rather than hard-coding individual site names so adding
+ # more disconnected sites is a one-line change.
+ DISCONNECTED_SITES = frozenset({
++    @SITE_JSON@,
+     "reno-qa4",
+     "pdx-qa6",
+ })
+@@ -229,6 +230,7 @@ def stale_port_forward_message(
+ # All test VPCs route as `internal`, so the pool name is `vpc-vni`,
+ # not `external-vpc-vni`.
+ SITE_EXPLICIT_VPC_VNI_RANGES = {
++    @SITE_JSON@: (@VNI_MIN@, @VNI_MAX@),  # Explicit range in the default EXTERNAL routing pool.
+     "pdx-qa2-new": (60380, 60398),
+     # TODO: add reno-qa3 once its site config exposes an explicit-only sub-range.
+     # TODO(pdx-qa6): add an entry only if you intend to run explicit-VNI VPC tests
+@@ -241,6 +243,7 @@ SITE_EXPLICIT_VPC_VNI_RANGES = {
+ # bearing — any value in the auto range works, as the rejection is
+ # range-level, not value-level.
+ SITE_AUTO_ONLY_TEST_VPC_VNI = {
++    @SITE_JSON@: @AUTO_VNI@,  # Auto-only range in the default EXTERNAL routing pool.
+     "pdx-qa2-new": 60350,  # in [pools.vpc-vni] auto sub-range 60300-60379
+     # TODO: add reno-qa3 once its site config exposes a comparable range.
+     # TODO(pdx-qa6): add an entry only if you intend to run explicit-VNI
+@@ -248,6 +251,12 @@ SITE_AUTO_ONLY_TEST_VPC_VNI = {
+ }
+ 
+ 
++def has_privileged_tenant_identity():
++    """Whether the configured disconnected-site token combines caller roles."""
++    from lib.common.sp15_oidc import role_separation_enabled
++    return is_disconnected_site() and not role_separation_enabled()
++
++
+ def get_site_config():
+     """Get the current site configuration based on FORGE_SITE environment variable."""
+     site_name = os.getenv("FORGE_SITE") or DEFAULT_SITE
+diff --git a/lib/api/utils.py b/lib/api/utils.py
+index e9ebe054ee52793c36c665e1f5bece5c4fca30fd..a9650f759856fb95b30f500ec4f6aa31bb67feb5 100644
+--- a/lib/api/utils.py
++++ b/lib/api/utils.py
+@@ -32,7 +32,7 @@ def _product_segment() -> str:
+     ``DISCONNECTED_SITES`` in ``lib/api/config/consts.py`` for which
+     sites take the carbide path.
+     """
+-    return "carbide" if is_disconnected_site() else "forge"
++    return os.getenv("NICO_API_NAME") or ("carbide" if is_disconnected_site() else "forge")
+ 
+ 
+ def build_url(base_url, org_name, resource_path, resource_id=None, *segments):
+diff --git a/lib/common/starfleet.py b/lib/common/starfleet.py
+index 415620082bb8a2420c781bdfcd0c97ec7812985a..bfe7c03b73021ab3db2ed3c9fde2d0e8fb69157f 100644
+--- a/lib/common/starfleet.py
++++ b/lib/common/starfleet.py
+@@ -76,6 +76,9 @@ def exchange_token(auth_token: str, token_url: str | None = None) -> str:
+     Fails fast (``CURL_TIMEOUT_SECONDS``) at both the curl and subprocess
+     layers so a hung SSA endpoint can't stall the test session.
+     """
++    from lib.common.sp15_oidc import enabled, bearer_token
++    if enabled():
++        return bearer_token(auth_token.removeprefix("sp15-qa:") if auth_token.startswith("sp15-qa:") else "default")
+     resolved_token_url = resolve_token_url(token_url)
+     encoded = base64.b64encode(auth_token.encode()).decode()
+     try:
+diff --git a/lib/forge_admin_cli/__init__.py b/lib/forge_admin_cli/__init__.py
+index 150d8474eaaf02752548f4bc233e3e50bf0c175c..64e1fe71d2805f8cfba4ada642922a955ebaef14 100644
+--- a/lib/forge_admin_cli/__init__.py
++++ b/lib/forge_admin_cli/__init__.py
+@@ -198,6 +198,8 @@ class ForgeAdminCLI:
+                 (Should not be used in production.)
+             auto_manage_certificates: Automatically manage certificates when they're close to expiry
+         """
++        if all(os.environ.get(k) for k in ("CLIENT_CERT_PATH", "CLIENT_KEY_PATH", "ROOT_CA_PATH")):
++            auto_manage_certificates = False
+         self.cli_path = cli_path
+         self.format_type = format_type
+         self.debug = debug
+diff --git a/tests/api/dpu_extension_service/test_api_dpu_extension_service.py b/tests/api/dpu_extension_service/test_api_dpu_extension_service.py
+index a755068349760b67f9fe9ae4c193d9fb324a04e8..b01e32826b078c5ec906e888755e4505263eb865 100644
+--- a/tests/api/dpu_extension_service/test_api_dpu_extension_service.py
++++ b/tests/api/dpu_extension_service/test_api_dpu_extension_service.py
+@@ -17,6 +17,7 @@ from http import HTTPStatus
+ 
+ import pytest
+ 
++from lib.api.config.instance_network import use_fnn_instance_network
+ from lib.api.utils import TestResourceFixtures, build_url
+ from lib.resource_naming import ObjId, generate_resource_name
+ 
+@@ -207,6 +208,9 @@ SITE_IPXE_BUNDLES: dict[str, tuple[str, str | None]] = {
+ 
+ def _ipxe_bundle_for_current_site() -> tuple[str, str | None]:
+     """Return (ipxe_script, user_data) for the current FORGE_SITE."""
++    script = os.getenv("NICO_TEST_IPXE_SCRIPT")
++    if script:
++        return script, os.getenv("NICO_TEST_USER_DATA") or None
+     site = os.getenv("FORGE_SITE", "")
+     return SITE_IPXE_BUNDLES.get(site, (IPXE_PDX_QA2, None))
+ 
+@@ -720,10 +724,13 @@ class TestDpuExtensionService(TestResourceFixtures):
+           one physical interface per DPU (``device``/``deviceInstance``). The
+           test is skipped if the site does not advertise FNN
+           (``nativeNetworking``).
++
++        ``NICO_TEST_NETWORK_MODEL=fnn`` also selects that existing FNN path
++        for one real DPU, without changing the discovered topology.
+         """
+         count = host_dpu_profile["count"]
+ 
+-        if count <= 1:
++        if not use_fnn_instance_network(count):
+             # Lazily resolve the existing legacy fixtures so their setup and
+             # teardown run unchanged for the single-DPU case.
+             legacy_vpc = request.getfixturevalue("legacy_vpc")
+@@ -734,11 +741,11 @@ class TestDpuExtensionService(TestResourceFixtures):
+             yield {"vpc_id": legacy_vpc["id"], "interfaces": interfaces}
+             return
+ 
+-        # Multi-DPU: FNN VPC + one VPC prefix per DPU.
++        # FNN: one VPC prefix per real DPU, including explicit single-DPU use.
+         if not test_site.get("capabilities", {}).get("nativeNetworking"):
+             pytest.skip(
+                 f"Host {host_dpu_profile['machine_id']} has "
+-                f"{count} DPUs which requires the FNN model, but site "
++                f"{count} DPUs and selected the FNN model, but site "
+                 f"'{test_site.get('name')}' has nativeNetworking disabled"
+             )
+ 
+diff --git a/tests/api/dpu_extension_service/test_api_dpu_extension_service_observability_e2e.py b/tests/api/dpu_extension_service/test_api_dpu_extension_service_observability_e2e.py
+index 08ef2243b3f0ee0e1d861826c33a9f293373e78b..c8c0cfecc9e8afb45e0276c574e1230f4cd8b4c2 100644
+--- a/tests/api/dpu_extension_service/test_api_dpu_extension_service_observability_e2e.py
++++ b/tests/api/dpu_extension_service/test_api_dpu_extension_service_observability_e2e.py
+@@ -26,6 +26,7 @@ from typing import Any
+ 
+ import pytest
+ 
++from lib.api.config.instance_network import use_fnn_instance_network
+ from conftest import (
+     _create_allocated_instance_type,
+     _cleanup_allocated_instance_type,
+@@ -151,6 +152,9 @@ SITE_IPXE_BUNDLES: dict[str, tuple[str, str | None]] = {
+ 
+ def _ipxe_bundle_for_current_site() -> tuple[str, str | None]:
+     """Return (ipxe_script, user_data) for the current FORGE_SITE."""
++    script = os.getenv("NICO_TEST_IPXE_SCRIPT")
++    if script:
++        return script, os.getenv("NICO_TEST_USER_DATA") or None
+     site = os.getenv("FORGE_SITE", "")
+     return SITE_IPXE_BUNDLES.get(site, (IPXE_PDX_QA2, None))
+ 
+@@ -465,10 +469,11 @@ class TestDpuExtensionServiceObservabilityE2E(TestResourceFixtures):
+         single interface on 1-DPU hosts, and FNN per-DPU interfaces on
+         multi-DPU hosts (skipped if the site does not advertise
+         ``nativeNetworking``). Yields ``{"vpc_id", "interfaces"}``.
++        ``NICO_TEST_NETWORK_MODEL=fnn`` opts a single real DPU into that FNN path.
+         """
+         count = host_dpu_profile["count"]
+ 
+-        if count <= 1:
++        if not use_fnn_instance_network(count):
+             legacy_vpc = request.getfixturevalue("legacy_vpc")
+             subnet = request.getfixturevalue("subnet")
+             interfaces = self.build_host_interfaces(
+@@ -477,11 +482,11 @@ class TestDpuExtensionServiceObservabilityE2E(TestResourceFixtures):
+             yield {"vpc_id": legacy_vpc["id"], "interfaces": interfaces}
+             return
+ 
+-        # Multi-DPU: FNN VPC + one VPC prefix per DPU.
++        # FNN: one VPC prefix per real DPU, including explicit single-DPU use.
+         if not test_site.get("capabilities", {}).get("nativeNetworking"):
+             pytest.skip(
+                 f"Host {host_dpu_profile['machine_id']} has "
+-                f"{count} DPUs which requires the FNN model, but site "
++                f"{count} DPUs and selected the FNN model, but site "
+                 f"'{test_site.get('name')}' has nativeNetworking disabled"
+             )
+ 
+diff --git a/tests/api/instance/test_api_instance_provider_permissions.py b/tests/api/instance/test_api_instance_provider_permissions.py
+index faab00739f2877584ff01c79e73b9336bfb4cd56..eb0ff2152fd836d7e23da09dd8ac942747d7603f 100644
+--- a/tests/api/instance/test_api_instance_provider_permissions.py
++++ b/tests/api/instance/test_api_instance_provider_permissions.py
+@@ -5,7 +5,7 @@ from http import HTTPStatus
+ 
+ import pytest
+ 
+-from lib.api.config.consts import is_disconnected_site
++from lib.api.config.consts import has_privileged_tenant_identity
+ from lib.api.utils import ForgeApiTestCase, build_url
+ from lib.resource_naming import ObjId, generate_resource_name
+ 
+@@ -19,7 +19,7 @@ class TestInstanceProviderPermissions(ForgeApiTestCase):
+     """Test cases for provider permission restrictions on instances (tenant objects)."""
+ 
+     @pytest.mark.T5451607
+-    @pytest.mark.skipif(is_disconnected_site(), reason=_DISCONNECTED_PRIVILEGED_TENANT_REASON)
++    @pytest.mark.skipif(has_privileged_tenant_identity(), reason=_DISCONNECTED_PRIVILEGED_TENANT_REASON)
+     def test_provider_instance_operations(
+         self, provider_api_client, base_url, provider_org_name
+     ):
+diff --git a/tests/api/instance/test_api_instance_reboot.py b/tests/api/instance/test_api_instance_reboot.py
+index 0b9ff4eee890c02b083370b34d71f1ddde3e9084..969bd7bd190a0a0056fd0be013352d6dad49c8bd 100644
+--- a/tests/api/instance/test_api_instance_reboot.py
++++ b/tests/api/instance/test_api_instance_reboot.py
+@@ -1,4 +1,5 @@
+ import logging
++import os
+ import time
+ from http import HTTPStatus
+ 
+@@ -38,7 +39,7 @@ class TestInstanceReboot(TestResourceFixtures):
+ 
+         # Patch in a custom iPXE script.
+         payload = {
+-            "ipxeScript": (
++            "ipxeScript": os.getenv("NICO_TEST_REBOOT_IPXE_SCRIPT") or (
+                 "chain ${base-url}/internal/x86_64/qcow-imager.efi loglevel=5 "
+                 "console=ttyS0,115200 console=tty0 ifname=bootnic:${mac} "
+                 "ip=bootnic:dhcp pci=realloc=off "
+diff --git a/tests/api/instance_type/test_api_instance_type.py b/tests/api/instance_type/test_api_instance_type.py
+index b8f8ed38a5fa51e34c58c986c03683f77dba2777..3f2d951ccac2c29ab14c51c094d9e8ab6e37fa9b 100644
+--- a/tests/api/instance_type/test_api_instance_type.py
++++ b/tests/api/instance_type/test_api_instance_type.py
+@@ -573,9 +573,9 @@ def test_provider_access_to_instance_types(
+     # Get the first site ID
+     site_id = sites_response.json()[0]["id"]
+ 
+-    # Get tenants
++    # Get the provider's tenant relationships; GET /tenant is not an API route.
+     tenants_url = (
+-        build_url(base_url, provider_org_name, "tenant")
++        build_url(base_url, provider_org_name, "tenant/account")
+     )
+     tenants_response = provider_api_client.get(tenants_url)
+ 
+@@ -584,7 +584,9 @@ def test_provider_access_to_instance_types(
+         pytest.skip("No tenants available for testing provider access")
+ 
+     # Get the first tenant ID
+-    tenant_id = tenants_response.json()[0]["id"]
++    tenant_id = next((account["tenantId"] for account in tenants_response.json()
++                      if account.get("tenantId")), None)
++    assert tenant_id is not None, "Provider accounts must include a tenant ID"
+ 
+     # Test provider access to instance types with allocation stats
+     url = (
+diff --git a/tests/api/machine/test_api_machine.py b/tests/api/machine/test_api_machine.py
+index 43608ab4eff34bf8e2f4c5d726caf4e4833fd467..f595ceb650b9854455fd42f3cb7fa7936b70cc7a 100644
+--- a/tests/api/machine/test_api_machine.py
++++ b/tests/api/machine/test_api_machine.py
+@@ -6,7 +6,7 @@ from http import HTTPStatus
+ 
+ import pytest
+ 
+-from lib.api.config.consts import is_disconnected_site
++from lib.api.config.consts import has_privileged_tenant_identity
+ from lib.api.utils import TestResourceFixtures, build_url
+ 
+ _DISCONNECTED_PRIVILEGED_TENANT_REASON = (
+@@ -27,6 +27,41 @@ class TestMachine(TestResourceFixtures):
+             provider_api_client, base_url, provider_org_name
+         )
+ 
++    @pytest.fixture
++    def ready_machine_with_instance_type(
++        self, provider_api_client, base_url, provider_org_name, test_site, machine_id
++    ):
++        """Associate one allowlisted Ready host for this test, then release it."""
++        instance_type = self.create_instance_type_by_api(
++            provider_api_client, base_url, provider_org_name, test_site["id"]
++        )
++        instance_type_id = instance_type["id"]
++        try:
++            self.assign_machine_to_instance_type(
++                provider_api_client, base_url, provider_org_name,
++                instance_type_id, machine_id,
++            )
++            machine = self.get_machine_by_api(
++                provider_api_client, base_url, provider_org_name, machine_id
++            )
++            assert machine["status"] == "Ready"
++            assert machine["instanceTypeId"] == instance_type_id
++            yield machine_id
++        finally:
++            # Read back ownership even if assignment returned an error after
++            # persisting, so teardown never removes another type's association.
++            machine = self.get_machine_by_api(
++                provider_api_client, base_url, provider_org_name, machine_id
++            )
++            if machine.get("instanceTypeId") == instance_type_id:
++                self.delete_machine_association_by_api(
++                    provider_api_client, base_url, provider_org_name,
++                    instance_type_id, machine_id,
++                )
++            self.delete_instance_type_by_api(
++                provider_api_client, base_url, provider_org_name, instance_type_id
++            )
++
+     def _validate_machine_fields(self, data):
+         """Validate machine fields."""
+         # Machine doesn't have common fields like name and description
+@@ -771,6 +806,8 @@ class TestMachine(TestResourceFixtures):
+             ), f"Machine {machine_id} did not return to Ready status after disabling maintenance mode"
+ 
+     @pytest.mark.T3818314
++    @pytest.mark.machine_pool
++    @pytest.mark.usefixtures("ready_machine_with_instance_type")
+     def test_metadata_returned_from_provider_request(
+         self, provider_api_client, base_url, provider_org_name, test_site
+     ):
+@@ -1106,7 +1143,7 @@ class TestMachine(TestResourceFixtures):
+ 
+     @pytest.mark.T3818318
+     @pytest.mark.skipif(
+-        is_disconnected_site(), reason=_DISCONNECTED_PRIVILEGED_TENANT_REASON
++        has_privileged_tenant_identity(), reason=_DISCONNECTED_PRIVILEGED_TENANT_REASON
+     )
+     def test_metadata_requested_not_returned_from_tenant_instance_owner(
+         self, tenant_api_client, base_url, tenant_org_name
+@@ -1169,12 +1206,12 @@ class TestMachine(TestResourceFixtures):
+     @pytest.mark.T5361172
+     @pytest.mark.machine_pool
+     def test_update_machine_labels(
+-        self, provider_api_client, base_url, provider_org_name, test_site
++        self, provider_api_client, base_url, provider_org_name, test_site, machine_id
+     ):
+         """Test adding a new label (while preserving existing labels)"""
+         machines_url = (
+             f"{self._build_url(base_url, provider_org_name, 'machine')}"
+-            f"?siteId={test_site['id']}"
++            f"?siteId={test_site['id']}&id={machine_id}"
+         )
+         machines_response = provider_api_client.get(machines_url)
+         assert machines_response.status_code == HTTPStatus.OK
+diff --git a/tests/api/network_security_group/test_api_network_security_group.py b/tests/api/network_security_group/test_api_network_security_group.py
+index e9dc28f3d0f47f70bdfffd8b4c5e9cf65c566036..3b903aecfa494f7391afb97ca533617e0bf0fc05 100644
+--- a/tests/api/network_security_group/test_api_network_security_group.py
++++ b/tests/api/network_security_group/test_api_network_security_group.py
+@@ -2,11 +2,13 @@
+ 
+ import json
+ import logging
++import os
+ import sys
+ import time
+ from http import HTTPStatus
+ 
+ import pytest
++from lib.api.config.instance_network import use_fnn_instance_network
+ from lib.api.utils import (
+     TestResourceFixtures,
+     assert_deletion_accepted_json,
+@@ -188,12 +190,16 @@ class TestNetworkSecurityGroup(TestResourceFixtures):
+         os_payload = {
+             "name": os_name,
+             "description": "Custom OS for NSG testing",
+-            "ipxeScript": IPXE_TEST_SCRIPT,
++            "ipxeScript": os.getenv("NICO_TEST_IPXE_SCRIPT") or IPXE_TEST_SCRIPT,
+             "imageType": "IPXE",
+             "allowOverride": True,
+             "phoneHomeEnabled": False,
+             "tenantId": test_tenant_id,
+         }
++        user_data = os.getenv("NICO_TEST_USER_DATA")
++        if os.getenv("NICO_TEST_IPXE_SCRIPT") and user_data:
++            os_payload["userData"] = user_data
++            os_payload["isCloudInit"] = True
+ 
+         os_url = build_url(base_url, tenant_org_name, "operating-system")
+         response = tenant_api_client.post(os_url, json=os_payload)
+@@ -526,10 +532,13 @@ class TestNetworkSecurityGroup(TestResourceFixtures):
+           (``nativeNetworking``).
+         * No DPU host (``count == 0``): TODO this scenario is coming - need to 
+           understand how to handle this.
++
++        ``NICO_TEST_NETWORK_MODEL=fnn`` also selects that existing FNN path
++        for one real DPU, without changing the discovered topology.
+         """
+         count = host_dpu_profile["count"]
+ 
+-        if count <= 1:
++        if not use_fnn_instance_network(count):
+             # Lazily resolve the existing legacy fixtures so their setup and
+             # teardown run unchanged for the single-DPU case.
+             test_vpc = request.getfixturevalue("test_vpc")
+@@ -540,11 +549,11 @@ class TestNetworkSecurityGroup(TestResourceFixtures):
+             yield {"vpc_id": test_vpc["id"], "interfaces": interfaces}
+             return
+ 
+-        # Multi-DPU: FNN VPC + one VPC prefix per DPU.
++        # FNN: one VPC prefix per real DPU, including explicit single-DPU use.
+         if not test_site.get("capabilities", {}).get("nativeNetworking"):
+             pytest.skip(
+                 f"Host {host_dpu_profile['machine_id']} has "
+-                f"{count} DPUs which requires the FNN model, but site "
++                f"{count} DPUs and selected the FNN model, but site "
+                 f"'{test_site.get('name')}' has nativeNetworking disabled"
+             )
+ 
+diff --git a/tests/api/operating_system/test_api_operating_system.py b/tests/api/operating_system/test_api_operating_system.py
+index 8b64fecba9a916632eeb241ca13056f8a89d39ad..b644a19203509a264dc45e1b682cf2e07b68f235 100644
+--- a/tests/api/operating_system/test_api_operating_system.py
++++ b/tests/api/operating_system/test_api_operating_system.py
+@@ -10,6 +10,23 @@ from lib.api.utils import (
+ from lib.resource_naming import ObjId, generate_resource_name
+ 
+ 
++def _os_type_fields_for_site(site):
++    """Choose supported setup for mode-independent OS API assertions."""
++    if not site.get("capabilities", {}).get("imageBasedOperatingSystem"):
++        # These cases inspect OS records; they do not boot this test script.
++        return {"type": "iPXE", "ipxeScript": "#!ipxe\nexit\n"}
++    return {
++        "type": "Image",
++        "imageUrl": "https://example.com/images/test-image.qcow2",
++        "imageSha": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
++        "imageAuthType": "Bearer",
++        "imageAuthToken": "test-token",
++        "imageDisk": "/dev/sda",
++        "rootFsId": "6c2ac315-3040-4728-94eb-b66d320206c1",
++        "siteIds": [site["id"]],
++    }
++
++
+ @pytest.fixture(scope="class")
+ def test_site(provider_api_client, base_url, provider_org_name):
+     """Fixture to get the test site."""
+@@ -566,19 +583,7 @@ def test_delete_operating_system(
+         "description": "Test OS for deletion",
+         "isCloudInit": True,
+         "allowOverride": False,
+-        # Add required fields for OS creation
+-        "type": "Image",
+-        "imageUrl": "https://example.com/images/test-image.qcow2",
+-        "imageSha": (
+-            "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"
+-        ),
+-        "imageAuthType": "Bearer",
+-        "imageAuthToken": "test-token",
+-        "imageDisk": "/dev/sda",
+-        # Add rootFsId as required by the API
+-        "rootFsId": "6c2ac315-3040-4728-94eb-b66d320206c1",
+-        # Use real site ID
+-        "siteIds": [test_site["id"]]
++        **_os_type_fields_for_site(test_site),
+     }
+ 
+     create_response = create_operating_system(create_payload)
+@@ -753,19 +758,7 @@ def test_cloud_init_related_features(
+         "phoneHomeEnabled": True,
+         "userData": "#cloud-config\nhostname: test-host",
+         "allowOverride": False,
+-        # Add required fields for OS creation
+-        "type": "Image",
+-        "imageUrl": "https://example.com/images/test-image.qcow2",
+-        "imageSha": (
+-            "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"
+-        ),
+-        "imageAuthType": "Bearer",
+-        "imageAuthToken": "test-token",
+-        "imageDisk": "/dev/sda",
+-        # Add rootFsId as required by the API
+-        "rootFsId": "6c2ac315-3040-4728-94eb-b66d320206c1",
+-        # Use real site ID
+-        "siteIds": [test_site["id"]]
++        **_os_type_fields_for_site(test_site),
+     }
+ 
+     create_response = create_operating_system(create_payload)
+diff --git a/tests/api/sites/test_api_site.py b/tests/api/sites/test_api_site.py
+index 1dcf11d01f4d4e0ff1302df33315fc2d7f56781e..83f1e04cab8bbd5c2dbd15edeb35491a1c149174 100644
+--- a/tests/api/sites/test_api_site.py
++++ b/tests/api/sites/test_api_site.py
+@@ -4,7 +4,7 @@ from http import HTTPStatus
+ import pytest
+ 
+ from lib.api.auth import APISession
+-from lib.api.config.consts import is_disconnected_site
++from lib.api.config.consts import has_privileged_tenant_identity
+ from lib.api.utils import TestResourceFixtures, assert_deletion_accepted_json
+ from lib.resource_naming import ObjId, generate_resource_name
+ 
+@@ -306,7 +306,7 @@ class TestSite(TestResourceFixtures):
+         assert second_caps.get("nvLinkPartition") is True
+ 
+     @pytest.mark.T6085330
+-    @pytest.mark.skipif(is_disconnected_site(), reason=_DISCONNECTED_PRIVILEGED_TENANT_REASON)
++    @pytest.mark.skipif(has_privileged_tenant_identity(), reason=_DISCONNECTED_PRIVILEGED_TENANT_REASON)
+     def test_update_site_capabilities_tenant_rejected(
+         self,
+         tenant_api_client: APISession,
+diff --git a/tests/api/tenant/test_api_tenant_account_create.py b/tests/api/tenant/test_api_tenant_account_create.py
+index 4ebce522a63bcf7f360c98dfc5b8bd77939228ec..aa28e5e95fc4a7d075187878a1e9487f68dbc2af 100644
+--- a/tests/api/tenant/test_api_tenant_account_create.py
++++ b/tests/api/tenant/test_api_tenant_account_create.py
+@@ -4,7 +4,7 @@ from http import HTTPStatus
+ 
+ import pytest
+ 
+-from lib.api.config.consts import is_disconnected_site
++from lib.api.config.consts import has_privileged_tenant_identity
+ 
+ _DISCONNECTED_PRIVILEGED_TENANT_REASON = (
+     "Disconnected sites have a privileged tenant/provider role; "
+@@ -13,7 +13,7 @@ _DISCONNECTED_PRIVILEGED_TENANT_REASON = (
+ 
+ 
+ @pytest.mark.T3090760
+-@pytest.mark.skipif(is_disconnected_site(), reason=_DISCONNECTED_PRIVILEGED_TENANT_REASON)
++@pytest.mark.skipif(has_privileged_tenant_identity(), reason=_DISCONNECTED_PRIVILEGED_TENANT_REASON)
+ def test_create_tenant_account_unauthorized_for_tenant(
+     api_client, base_url, org_name
+ ):
+@@ -44,36 +44,22 @@ def test_create_tenant_account_unauthorized_for_tenant(
+ 
+ 
+ @pytest.mark.T3090817
+-def test_create_tenant_account_missing_fields(api_client, base_url, org_name):
++def test_create_tenant_account_missing_fields(
++    provider_api_client, base_url, provider_org_name
++):
+     """Test creating a tenant account with missing required fields."""
+-    # Missing infrastructureProviderId
+-    payload1 = {
+-        "tenantOrg": "some-tenant-org"
+-    }
+-
+-    url = build_url(base_url, org_name, "tenant/account")
+-    response1 = api_client.post(url, json=payload1)
+-
+-    # Should fail with 400 Bad Request or 403 Forbidden if user doesn't have
+-    # Provider Admin role
+-    assert response1.status_code in [
+-        HTTPStatus.BAD_REQUEST,
+-        HTTPStatus.FORBIDDEN
+-    ]
+-
+-    # Missing tenantOrg
+-    payload2 = {
+-        "infrastructureProviderId": str(uuid.uuid4())
+-    }
+-
+-    response2 = api_client.post(url, json=payload2)
+-
+-    # Should fail with 400 Bad Request or 403 Forbidden if user doesn't have
+-    # Provider Admin role
+-    assert response2.status_code in [
+-        HTTPStatus.BAD_REQUEST,
+-        HTTPStatus.FORBIDDEN
+-    ]
++    # The provider ID is optional and inferred from the caller's organization.
++    # A tenant ID or nonempty tenant organization is still required.
++    url = build_url(base_url, provider_org_name, "tenant/account")
++    for payload in ({}, {"tenantOrg": ""}):
++        response = provider_api_client.post(url, json=payload)
++        assert response.status_code == HTTPStatus.BAD_REQUEST, response.text
++        body = response.json()
++        assert body.get("message") == (
++            "Error validating Tenant Account creation request data"
++        ), body
++        errors = body.get("data")
++        assert isinstance(errors, dict) and errors.get("tenantOrg"), body
+ 
+ 
+ @pytest.mark.T4885949
+@@ -129,7 +115,7 @@ def test_create_tenant_account_invalid_org(api_client, base_url):
+ 
+ 
+ @pytest.mark.T4885950
+-@pytest.mark.skipif(is_disconnected_site(), reason=_DISCONNECTED_PRIVILEGED_TENANT_REASON)
++@pytest.mark.skipif(has_privileged_tenant_identity(), reason=_DISCONNECTED_PRIVILEGED_TENANT_REASON)
+ def test_create_tenant_account_unauthorized(api_client, base_url, org_name):
+     """Test unauthorized access to tenant account create endpoint."""
+     # Save original headers
+@@ -157,7 +143,7 @@ def test_create_tenant_account_unauthorized(api_client, base_url, org_name):
+ 
+ 
+ @pytest.mark.T4885951
+-@pytest.mark.skipif(is_disconnected_site(), reason=_DISCONNECTED_PRIVILEGED_TENANT_REASON)
++@pytest.mark.skipif(has_privileged_tenant_identity(), reason=_DISCONNECTED_PRIVILEGED_TENANT_REASON)
+ @pytest.mark.parametrize(
+     "invalid_header",
+     [
+diff --git a/tests/api/tenant/test_api_tenant_account_update.py b/tests/api/tenant/test_api_tenant_account_update.py
+index d844038ff5e4f05ba8735361e1c7a805d34a5e93..43d8f1c2a3fb518f23d7241987051f8d6e138462 100644
+--- a/tests/api/tenant/test_api_tenant_account_update.py
++++ b/tests/api/tenant/test_api_tenant_account_update.py
+@@ -1,3 +1,5 @@
++from lib.common.sp15_oidc import role_separation_enabled
++import time
+ import uuid
+ from lib.api.utils import build_url
+ from http import HTTPStatus
+@@ -6,12 +8,14 @@ import pytest
+ 
+ 
+ @pytest.mark.T3090757
+-def test_update_tenant_account_success(api_client, base_url, org_name):
++def test_update_tenant_account_success(invited_tenant_context, base_url):
+     """Test successful update of a tenant account.
+ 
+     Note: This test will only work if there's an invited tenant account
+     that can be accepted. In most cases, this test will be skipped.
+     """
++    api_client, org_name = invited_tenant_context
++
+     # First get the tenant ID
+     tenant_url = build_url(base_url, org_name, "tenant/current")
+     tenant_response = api_client.get(tenant_url)
+@@ -165,3 +169,38 @@ def test_update_tenant_account_nonexistent_contact(api_client, base_url, org_nam
+ 
+     # Should fail with 400 Bad Request or 404 Not Found for non-existent contact
+     assert response.status_code == HTTPStatus.BAD_REQUEST
++
++
++@pytest.fixture
++def invited_tenant_context(request, api_client, org_name, provider_api_client,
++                           base_url, provider_org_name):
++    if not role_separation_enabled():
++        # Preserve the existing caller context on other QA environments.
++        yield api_client, org_name
++        return
++
++    client = request.getfixturevalue("secondary_tenant_api_client")
++    tenant_org = request.getfixturevalue("secondary_tenant_org_name")
++    current = client.get(build_url(base_url, tenant_org, "tenant/current"))
++    assert current.status_code == HTTPStatus.OK, current.text
++    tenant_id = current.json()["id"]
++    accounts_url = build_url(base_url, provider_org_name, "tenant/account")
++    response = provider_api_client.post(accounts_url, json={"tenantId": tenant_id})
++    assert response.status_code == HTTPStatus.CREATED, response.text
++    account = response.json()
++    try:
++        assert account["status"] == "Invited", account
++        yield client, tenant_org
++    finally:
++        # Delete only the invitation this fixture just created.
++        deleted = provider_api_client.delete(accounts_url + "/" + account["id"])
++        assert deleted.status_code in (HTTPStatus.ACCEPTED, HTTPStatus.NO_CONTENT), deleted.text
++        deadline = time.monotonic() + 120
++        while time.monotonic() < deadline:
++            remaining = provider_api_client.get(accounts_url + "/" + account["id"])
++            if remaining.status_code == HTTPStatus.NOT_FOUND:
++                break
++            assert remaining.status_code == HTTPStatus.OK, remaining.text
++            time.sleep(1)
++        else:
++            pytest.fail("The fixture-owned tenant account was not deleted within 120 seconds")
+diff --git a/tests/nicocli/conftest.py b/tests/nicocli/conftest.py
+index a43673f7446dec3924ab0da11ee118bd2c2635d1..3084e0067c8ff23a2ab42323228323eb1f56c338 100644
+--- a/tests/nicocli/conftest.py
++++ b/tests/nicocli/conftest.py
+@@ -33,6 +33,14 @@ SITE_ALLOWED_MACHINE_IDS = {
+     ],
+ }
+ 
++# Local runtime inventory, provided by the suite and never inferred from other hosts.
++if os.getenv("NICO_QA_MACHINE_IDS") is not None:
++    _ids = [v.strip() for v in os.environ["NICO_QA_MACHINE_IDS"].split(",") if v.strip()]
++    if not _ids or any(not v.startswith("fm1") for v in _ids):
++        raise ValueError("NICO_QA_MACHINE_IDS requires explicit NICo machine IDs")
++    SITE_ALLOWED_MACHINE_IDS[os.environ["FORGE_SITE"]] = _ids
++
++
+ 
+ # ---------------------------------------------------------------------------
+ # Pytest hook — inject per-test markers and de-duplicate inherited test names
+@@ -339,10 +347,20 @@ def nicocli():
+         # Use this for the unauthenticated boundary case — distinct from
+         # passing an invalid token (which exercises a server-side 401).
+         no_auth = flags.pop("no_auth", False)
+-        call_env = env
++        from lib.common.sp15_oidc import enabled, bearer_token
++        call_env = env.copy()
++        if enabled():
++            # Refresh normal invocations, but preserve explicit invalid-token tests.
++            if not no_auth and "token" not in flags:
++                call_env["NICO_TOKEN"] = bearer_token()
++            # Tests must not silently turn a bad/missing token into a successful login.
++            for key in ("NICO_CLIENT_ID", "NICO_CLIENT_SECRET", "NICO_TOKEN_COMMAND",
++                        "NICO_TOKEN_URL", "NICO_KEYCLOAK_URL", "NICO_KEYCLOAK_REALM"):
++                call_env.pop(key, None)
++        _redact = _make_redactor(call_env)
+         if no_auth:
+             call_env = {
+-                k: v for k, v in env.items()
++                k: v for k, v in call_env.items()
+                 if k not in ("NICO_TOKEN", "NICOCLI_AUTH_TOKEN")
+             }
+ 
+diff --git a/lib/api/config/instance_network.py b/lib/api/config/instance_network.py
+new file mode 100644
+--- /dev/null
++++ b/lib/api/config/instance_network.py
+@@ -0,0 +1,17 @@
++"""Explicit network-model selection for instance-test fixtures."""
++import os
++
++
++def use_fnn_instance_network(dpu_count: int) -> bool:
++    """Keep the default topology policy, or opt a real DPU host into FNN.
++
++    auto preserves legacy subnet networking for single-DPU hosts and FNN for
++    multiple DPUs. fnn selects the existing FNN fixture even for one DPU;
++    callers must still check the site's nativeNetworking capability.
++    """
++    model = os.getenv("NICO_TEST_NETWORK_MODEL", "auto")
++    if model not in {"auto", "fnn"}:
++        raise ValueError("NICO_TEST_NETWORK_MODEL must be 'auto' or 'fnn'")
++    if model == "fnn" and dpu_count < 1:
++        raise ValueError("FNN instance tests require at least one discovered DPU")
++    return model == "fnn" or dpu_count > 1
+diff --git a/lib/common/sp15_oidc.py b/lib/common/sp15_oidc.py
+new file mode 100644
+--- /dev/null
++++ b/lib/common/sp15_oidc.py
+@@ -0,0 +1,33 @@
++"""Opt-in real Keycloak credentials for SP15, with separate caller roles."""
++import os
++import time
++import requests
++
++_cache = {}
++
++
++def enabled():
++    return os.getenv("NICO_QA_AUTH_MODE") == "keycloak"
++
++
++def role_separation_enabled():
++    return enabled() and os.getenv("NICO_QA_ROLE_SEPARATION") == "true"
++
++
++def bearer_token(profile="default"):
++    if profile not in {"default", "provider", "tenant", "viewer", "invitee"}:
++        raise ValueError("Unknown SP15 OIDC credential profile")
++    cached, expires = _cache.get(profile, (None, 0))
++    if cached is not None and time.monotonic() < expires:
++        return cached
++    prefix = "NICO_" if profile == "default" else "NICO_" + profile.upper() + "_"
++    response = requests.post(os.environ["NICO_TOKEN_URL"], data={
++        "grant_type": "client_credentials",
++        "client_id": os.environ[prefix + "CLIENT_ID"],
++        "client_secret": os.environ[prefix + "CLIENT_SECRET"],
++    }, timeout=20)
++    response.raise_for_status()
++    payload = response.json()
++    token = payload["access_token"]
++    _cache[profile] = (token, time.monotonic() + max(1, int(payload.get("expires_in", 60)) - 30))
++    return token
+diff --git a/tests/unit/test_instance_network_model.py b/tests/unit/test_instance_network_model.py
+new file mode 100644
+--- /dev/null
++++ b/tests/unit/test_instance_network_model.py
+@@ -0,0 +1,28 @@
++"""Pure fixture-configuration checks; no .env, network, or live infrastructure."""
++import pytest
++
++from lib.api.config.instance_network import use_fnn_instance_network
++
++
++@pytest.mark.parametrize("count,expected", [(0, False), (1, False), (2, True)])
++def test_default_preserves_existing_topology_policy(monkeypatch, count, expected):
++    monkeypatch.delenv("NICO_TEST_NETWORK_MODEL", raising=False)
++    assert use_fnn_instance_network(count) is expected
++
++
++@pytest.mark.parametrize("count", [1, 2])
++def test_explicit_fnn_supports_real_single_and_multiple_dpus(monkeypatch, count):
++    monkeypatch.setenv("NICO_TEST_NETWORK_MODEL", "fnn")
++    assert use_fnn_instance_network(count) is True
++
++
++def test_invalid_selector_fails_instead_of_silently_choosing_network(monkeypatch):
++    monkeypatch.setenv("NICO_TEST_NETWORK_MODEL", "FNN-typo")
++    with pytest.raises(ValueError, match="must be 'auto' or 'fnn'"):
++        use_fnn_instance_network(1)
++
++
++def test_forced_fnn_does_not_invent_a_missing_dpu(monkeypatch):
++    monkeypatch.setenv("NICO_TEST_NETWORK_MODEL", "fnn")
++    with pytest.raises(ValueError, match="at least one discovered DPU"):
++        use_fnn_instance_network(0)

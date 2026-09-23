@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Linux simulator adapter. Only this integration knows the router namespace."""
+import argparse
+import ipaddress
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--config', required=True)
+parser.add_argument('--address', required=True)
+parser.add_argument('--user', required=True)
+args = parser.parse_args()
+try:
+    config = json.loads(pathlib.Path(args.config).read_text())
+    required = ['allowed_cidrs', 'kubectl', 'namespace', 'router_selector', 'router_container',
+                'containerd_command', 'vrf', 'source_address', 'private_key_file', 'known_hosts_file']
+    for field in required:
+        if not config.get(field):
+            raise ValueError('Simulator connection config requires ' + field)
+    address = ipaddress.ip_address(args.address)
+    if not any(address in ipaddress.ip_network(c) for c in config['allowed_cidrs']):
+        raise ValueError('Instance address is outside the configured simulator ranges')
+    if not re.fullmatch(r'[a-z_][a-z0-9_-]*[$]?', args.user):
+        raise ValueError('Invalid SSH user')
+    ipaddress.ip_address(config['source_address'])
+    if not re.fullmatch(r'[a-zA-Z0-9_-]+', config['vrf']):
+        raise ValueError('Invalid VRF name')
+    for field in ['private_key_file', 'known_hosts_file']:
+        if not pathlib.Path(config[field]).is_file():
+            raise ValueError('Missing configured ' + field)
+    kube = [config['kubectl'], '--request-timeout=10s']
+    if config.get('kubeconfig'):
+        kube += ['--kubeconfig', config['kubeconfig']]
+    pods = json.loads(subprocess.check_output(kube + ['get', 'pods', '-n', config['namespace'],
+                     '-l', config['router_selector'], '-o', 'json'], timeout=12))
+    pod = next(p for p in pods['items'] if p['status']['phase'] == 'Running' and not p['metadata'].get('deletionTimestamp'))
+    cid = next(c['containerID'].split('://')[1] for c in pod['status']['containerStatuses'] if c['name'] == config['router_container'])
+    tasks = subprocess.check_output(config['containerd_command'] + ['tasks', 'list'], text=True, timeout=10)
+    pid = next(line.split()[1] for line in tasks.splitlines() if line.split() and line.split()[0] == cid)
+    if not pid.isdecimal():
+        raise ValueError('Container runtime returned an invalid router PID')
+    command = ['sudo', '-n', 'nsenter', '-t', pid, '-n', 'ip', 'vrf', 'exec', config['vrf'],
+               'ssh', '-F', '/dev/null', '-b', config['source_address'],
+               '-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',
+               '-o', 'ForwardAgent=no', '-o', 'StrictHostKeyChecking=yes',
+               '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2',
+               '-o', 'UserKnownHostsFile=' + config['known_hosts_file'], '-i', config['private_key_file']]
+    if os.environ.get('DANTE_TERMINAL_SESSION') == '1':
+        command += ['-o', 'PermitLocalCommand=yes', '-o', r"LocalCommand=printf '\033]777;dante-ssh-connected\007'"]
+    command += ['-tt', args.user + '@' + str(address)]
+    os.execvp(command[0], command)
+except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
+    print('Simulator SSH route unavailable: ' + (str(error) or 'router or container task not found'), file=sys.stderr)
+    sys.exit(1)

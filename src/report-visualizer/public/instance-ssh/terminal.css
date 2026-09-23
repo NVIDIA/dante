@@ -1,0 +1,206 @@
+/* SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved. */
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Browser SSH workspace: header and controls stay fixed while terminal fits. */
+.instance-terminal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(9, 12, 15, 0.72);
+}
+.instance-terminal-window {
+  display: flex;
+  flex-direction: column;
+  width: min(1320px, 100%);
+  height: min(840px, calc(100dvh - 48px));
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--background-color-surface-raised);
+  border: 1px solid var(--border-color-base);
+  border-radius: 8px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.4);
+}
+.instance-terminal-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--border-color-base);
+}
+.instance-terminal-heading {
+  min-width: 0;
+}
+.instance-terminal-heading h2 {
+  margin: 3px 0 0;
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+.instance-terminal-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.instance-terminal-toolbar .close-button {
+  flex: none;
+  font-size: 24px;
+}
+.terminal-connection-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.terminal-connection-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d29a28;
+}
+.terminal-connection-state[data-state="connected"]::before {
+  background: #76b900;
+}
+.terminal-connection-state[data-state="closed"]::before {
+  background: #87919b;
+}
+.instance-terminal-meta {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 24px;
+  font-size: 12px;
+  color: var(--text-color-secondary);
+  background: var(--background-color-surface-sunken);
+}
+.instance-terminal-meta [data-terminal-target] {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+.instance-terminal-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  padding: 16px 18px;
+  background: #10151b;
+  overflow: hidden;
+}
+.instance-terminal-emulator {
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.instance-terminal-footer {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border-color-base);
+  font-size: 11px;
+  color: var(--text-color-secondary);
+}
+.terminal-shortcuts {
+  display: flex;
+  gap: 8px;
+}
+.instance-terminal-window .button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.instance-terminal-notice {
+  flex: none;
+  padding: 10px 24px;
+  background: var(--background-color-feedback-warning);
+  color: var(--text-color-feedback-warning);
+  font-size: 12px;
+}
+.instance-terminal-notice[hidden] {
+  display: none;
+}
+@media (max-width: 760px) {
+  .instance-terminal-overlay {
+    padding: 8px;
+  }
+  .instance-terminal-window {
+    height: calc(100dvh - 16px);
+  }
+  .instance-terminal-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+  }
+  .instance-terminal-toolbar {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .instance-terminal-toolbar .button {
+    height: 32px;
+    padding-inline: 10px;
+    font-size: 11px;
+  }
+  .instance-terminal-toolbar .close-button {
+    margin-left: auto;
+  }
+  .instance-terminal-meta,
+  .instance-terminal-footer,
+  .instance-terminal-notice {
+    padding: 10px 16px;
+  }
+  .instance-terminal-body {
+    padding: 12px 8px;
+  }
+}
+
+.instance-terminal-profile-picker {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--border-color-base);
+  font-size: 12px;
+}
+.instance-terminal-profile-picker[hidden] {
+  display: none;
+}
+.instance-terminal-profile-picker label {
+  font-weight: 600;
+}
+.instance-terminal-profile-picker select {
+  min-width: 0;
+  flex: 1 1 240px;
+  height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-color-base);
+  border-radius: 4px;
+  color: var(--text-color-primary);
+  background: var(--background-color-surface-raised);
+}
+.instance-terminal-profile-picker span {
+  color: var(--text-color-secondary);
+}
+@media (max-width: 760px) {
+  .instance-terminal-profile-picker {
+    padding: 12px 16px;
+  }
+  .instance-terminal-profile-picker select {
+    flex-basis: 100%;
+    width: 100%;
+  }
+}

@@ -202,7 +202,8 @@ def prepare(runtime, snapshot, config):
                 raise ValueError("DPF BMC image does not match the pinned simulator")
             vm["env"]["BMC_MOCK_IMAGE"] = {"value": "192.168.50.250:32000/" + repository + "/bmc-mock:" + bmc_tag}
     stack_file.write_text(yaml.safe_dump(stack, sort_keys=False))
-    arch = {"x86_64":"x86_64", "aarch64":"aarch64"}[platform.machine()]
+    # macOS names the same ARM64 architecture arm64; Linux artifacts use aarch64.
+    arch = {"x86_64":"x86_64", "aarch64":"aarch64", "arm64":"aarch64"}[platform.machine()]
     registry, repository = config["registry"].split("/", 1)
     bfb_service = yaml.safe_load((lab/"k8s/dpf-bfb-registry-service.yaml").read_text())
     bfb_ports = [port["nodePort"] for port in bfb_service["spec"]["ports"] if port["name"] == "http"]

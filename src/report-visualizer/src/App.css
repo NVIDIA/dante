@@ -85,6 +85,11 @@
 }
 
 .view-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  text-decoration: none;
   height: 56px;
   padding: 0 16px;
   border: 0;

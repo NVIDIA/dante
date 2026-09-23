@@ -292,13 +292,13 @@ test.describe("provider CRUD workflows", () => {
 
     await workflowAction(page, "associate-machines").click();
     dialog = workflowDialog(page, "Associate machines");
-    const machineSelector = control(dialog, "machineIds");
-    await expect(machineSelector.locator('option[value="machine-free"]')).toBeVisible();
-    await expect(machineSelector.locator('option[value="machine-reset"]')).toBeVisible();
-    await expect(machineSelector.locator('option[value="machine-a"]')).toHaveCount(0);
-    await expect(machineSelector.locator('option[value="machine-unhealthy"]')).toHaveCount(0);
-    await expect(machineSelector.locator('option[value="machine-restricted-free"]')).toHaveCount(0);
-    await machineSelector.selectOption(["machine-free", "machine-reset"]);
+    await expect(dialog.locator('[name="machineIds"][value="machine-free"]')).toBeVisible();
+    await expect(dialog.locator('[name="machineIds"][value="machine-reset"]')).toBeVisible();
+    await expect(dialog.locator('[name="machineIds"][value="machine-a"]')).toHaveCount(0);
+    await expect(dialog.locator('[name="machineIds"][value="machine-unhealthy"]')).toHaveCount(0);
+    await expect(dialog.locator('[name="machineIds"][value="machine-restricted-free"]')).toHaveCount(0);
+    await dialog.locator('[name="machineIds"][value="machine-free"]').check();
+    await dialog.locator('[name="machineIds"][value="machine-reset"]').check();
     await submit(dialog, "Associate machines");
     expect(nicoApi.lastRequest("POST", `instance/type/${instanceType.id}/machine`)?.body).toEqual({ machineIds: ["machine-free", "machine-reset"] });
     expect(nicoApi.state.machineAssociations.find((candidate) => candidate.instanceTypeId === instanceType.id && candidate.machineId === "machine-free")).toBeTruthy();
@@ -357,7 +357,7 @@ test.describe("provider CRUD workflows", () => {
 
     await workflowAction(page, "associate-machines").click();
     const dialog = workflowDialog(page, "Associate machines");
-    await expect(control(dialog, "machineIds").locator("option")).toHaveCount(0);
+    await expect(control(dialog, "machineIds")).toHaveCount(0);
     await expect(dialog).toContainText("No known Ready or Reset unassociated Machines");
     await expect(dialog.getByRole("button", { name: "Associate machines", exact: true })).toBeDisabled();
     expect(nicoApi.matchingRequests("POST", "instance/type/instance-type-a/machine")).toHaveLength(0);
@@ -371,7 +371,7 @@ test.describe("provider CRUD workflows", () => {
 
     await workflowAction(page, "associate-machines").click();
     const dialog = workflowDialog(page, "Associate machines");
-    await expect(control(dialog, "machineIds").locator("option")).toHaveCount(0);
+    await expect(control(dialog, "machineIds")).toHaveCount(0);
     await expect(dialog).toContainText("Machine inventory is unavailable for this site");
     await expect(dialog.getByRole("textbox", { name: /machine ids/i })).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "Associate machines", exact: true })).toBeDisabled();
@@ -409,4 +409,106 @@ test.describe("provider CRUD workflows", () => {
     await expect(workflowAction(page, "associate-machines")).toBeVisible();
     await expect(remove).toBeVisible();
   });
+});
+
+test("association picker keeps selections across search and supports keyboard and clear controls", async ({ page, nicoApi }) => {
+  nicoApi.state.instanceTypes.find((item) => item.id === "instance-type-a").machineCapabilities = [];
+  await openMockNICo(page, nicoApi, "provider");
+  await navigateTo(page, "tenants");
+  await resource(page, "instanceType", "instance-type-a").click();
+  await workflowAction(page, "associate-machines").click();
+  const dialog = workflowDialog(page, "Associate machines");
+  const search = dialog.getByRole("searchbox", { name: "Search eligible machines" });
+  const summary = dialog.locator('[data-machine-selection-summary]');
+  const confirm = dialog.getByRole("button", { name: "Associate machines", exact: true });
+  await expect(confirm).toBeDisabled();
+  await search.fill("machine-free");
+  await expect(dialog.getByRole("checkbox")).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Select shown", exact: true }).click();
+  await expect(summary).toContainText("1 selected");
+  await search.press("Enter");
+  await expect(dialog).toBeVisible();
+  expect(nicoApi.lastRequest("POST", "instance/type/instance-type-a/machine")).toBeFalsy();
+  await search.fill("machine-reset");
+  await expect(summary).toContainText("1 selected outside this search");
+  const reset = dialog.getByRole("checkbox");
+  await reset.focus();
+  await page.keyboard.press("Space");
+  await expect(reset).toBeChecked();
+  await expect(summary).toContainText("2 selected");
+  await search.fill("no-such-machine");
+  await expect(dialog.locator('[data-machine-no-results]')).toBeVisible();
+  await expect(summary).toContainText("2 selected outside this search");
+  await dialog.getByRole("button", { name: "Clear selection", exact: true }).click();
+  await expect(confirm).toBeDisabled();
+  await search.fill("machine-reset");
+  await dialog.getByRole("checkbox").check();
+  await submit(dialog, "Associate machines");
+  expect(nicoApi.lastRequest("POST", "instance/type/instance-type-a/machine")?.body).toEqual({ machineIds: ["machine-reset"] });
+});
+
+test("onboarding chooses among instance types and submits machines only to the selected target", async ({ page, nicoApi }) => {
+  const original = nicoApi.state.instanceTypes[0];
+  nicoApi.state.instanceTypes.push(
+    { ...original, id: "instance-type-cpu", name: "CPU pool", machineCapabilities: [{ type: "CPU", name: "E2E CPU", frequency: "3.0GHz", count: 2 }] },
+    { ...original, id: "instance-type-other-site", name: "Other site pool", siteId: "site-b" },
+    { ...original, id: "instance-type-pending", name: "Pending pool", status: "Pending" }
+  );
+  await openMockNICo(page, nicoApi, "provider");
+  await navigateTo(page, "onboarding");
+  await page.getByRole("button", { name: "Associate machines", exact: true }).click();
+  const dialog = workflowDialog(page, "Associate machines");
+  const target = control(dialog, "associationInstanceTypeId");
+  const confirm = dialog.getByRole("button", { name: "Associate machines", exact: true });
+  await expect(target).toHaveValue("");
+  await expect(confirm).toBeDisabled();
+  await expect(target.locator('option[value="instance-type-other-site"]')).toHaveCount(0);
+  await expect(target.locator('option[value="instance-type-pending"]')).toHaveCount(0);
+  await target.selectOption("instance-type-a");
+  await dialog.locator('[name="machineIds"][value="machine-free"]').check();
+  await expect(confirm).toBeEnabled();
+  await target.selectOption("instance-type-cpu");
+  await expect(dialog.locator('[name="machineIds"][value="machine-free"]')).not.toBeChecked();
+  await expect(confirm).toBeDisabled();
+  await expect(dialog.locator('.machine-picker-context')).toContainText("CPU pool");
+  await dialog.locator('[name="machineIds"][value="machine-reset"]').check();
+  await submit(dialog, "Associate machines");
+  expect(nicoApi.lastRequest("POST", "instance/type/instance-type-cpu/machine")?.body).toEqual({ machineIds: ["machine-reset"] });
+  expect(nicoApi.matchingRequests("POST", "instance/type/instance-type-a/machine")).toHaveLength(0);
+  await expect.poll(() => nicoApi.state.machines.find((machine) => machine.id === "machine-reset")?.instanceTypeId).toBe("instance-type-cpu");
+});
+
+test("instance type switching ignores late replies and keeps failed association reads blocked", async ({ page, nicoApi }) => {
+  nicoApi.state.instanceTypes.push({ ...nicoApi.state.instanceTypes[0], id: "instance-type-cpu", name: "CPU pool" });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route("**/instance/type/instance-type-cpu/machine*", async (route) => {
+    await gate;
+    await route.fulfill({ status: 503, contentType: "application/json", body: '{"message":"associations unavailable"}' });
+  });
+  try {
+    await openMockNICo(page, nicoApi, "provider");
+    await navigateTo(page, "onboarding");
+    await page.getByRole("button", { name: "Associate machines", exact: true }).click();
+    const dialog = workflowDialog(page, "Associate machines");
+    const target = control(dialog, "associationInstanceTypeId");
+    const confirm = dialog.getByRole("button", { name: "Associate machines", exact: true });
+    await target.selectOption("instance-type-cpu");
+    await expect(dialog).toContainText("Loading eligible machines");
+    await expect(confirm).toBeDisabled();
+    await target.selectOption("instance-type-a");
+    await dialog.locator('[name="machineIds"][value="machine-free"]').check();
+    const reply = page.waitForResponse((response) => response.url().includes('/instance/type/instance-type-cpu/machine'));
+    release();
+    await (await reply).finished();
+    await expect(dialog.locator('.machine-picker-context')).toContainText("e2e.gpu.small");
+    await expect(dialog.locator('[name="machineIds"][value="machine-free"]')).toBeChecked();
+    await expect(confirm).toBeEnabled();
+    await target.selectOption("instance-type-cpu");
+    await expect(dialog).toContainText("Machine associations could not be loaded");
+    await expect(confirm).toBeDisabled();
+    await expect(dialog.locator('[name="machineIds"]')).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    expect(nicoApi.requests.filter((request) => request.method !== "GET")).toHaveLength(0);
+  } finally { release(); }
 });

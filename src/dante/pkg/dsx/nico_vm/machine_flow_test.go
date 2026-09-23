@@ -83,6 +83,7 @@ func TestRearmVMsPassEveryRequiredImageEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{
+		"NICO_LOCAL_MACHINE_COUNT",
 		"NICO_LOCAL_BMC_IMAGE",
 		"NICO_LOCAL_DPU_AGENT_IMAGE",
 		"NICO_LOCAL_DHCP_SERVER_IMAGE",

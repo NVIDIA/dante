@@ -1,0 +1,115 @@
+{
+  "scope": "Offline collector checks using saved real results and mutated copies; no NICo tests or cluster calls",
+  "baseline_requested_cases": 154,
+  "checks_passed": 18,
+  "checks": [
+    {
+      "check": "recorded successful run",
+      "passed": true,
+      "gate_passed": true,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "TaskRun failed despite passing pytest",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "TaskRun condition unknown",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "TaskRun condition missing",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "TaskRun completion missing",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "TaskRun step failed",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "TaskRun step nonterminated",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "TaskRun step omitted",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "TaskRun exit code malformed",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "Pod step failed despite successful TaskRun",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "Pod step running",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "Pod step omitted",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "Pod unavailable",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "Malformed TaskRun step list",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "Duplicate JUnit testcase",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "JUnit teardown error",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "Actual pytest nonzero",
+      "passed": true,
+      "gate_passed": false,
+      "artifact_bytes_preserved": true
+    },
+    {
+      "check": "Malformed JUnit preserved without a passing gate",
+      "passed": true,
+      "gate_passed": null,
+      "artifact_bytes_preserved": true
+    }
+  ]
+}

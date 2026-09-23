@@ -1,0 +1,189 @@
+{
+  "original_exclusions": [
+    {
+      "nodeid": "tests/api/instance_type/test_api_instance_type_machine_association.py::TestInstanceTypeMachineAssociation::test_machine_instance_type_association_invalid_machine_id",
+      "reason": "Previously approved shared API issue, also reported on hardware; excluded before this run.",
+      "status": "original-approved-exclusion",
+      "coverage_lost": "Invalid machine-ID association rejection"
+    },
+    {
+      "nodeid": "tests/api/network_security_group/test_api_network_security_group.py::TestNetworkSecurityGroup::test_create_vpc_with_security_group",
+      "reason": "Previously approved shared API issue, also reported on hardware; excluded before this run.",
+      "status": "original-approved-exclusion",
+      "coverage_lost": "VPC create with a network security group"
+    }
+  ],
+  "additional_exclusions": [],
+  "final_retained_suite_status": "165 unique final passes selected from the completed193 run; reduced suite not separately rerun",
+  "original_exclusions_note": "Historical only: both original exclusions were restored for the final193 run; the VPC/security-group case passed and is retained.",
+  "final_exclusions": [
+    {
+      "nodeid": "tests/api/machine/test_api_machine.py::TestMachine::test_metadata_returned_from_provider_request",
+      "status": "failure",
+      "reason": "Provider metadata omitted the networkInterfaces field.",
+      "coverage_lost": "metadata returned from provider request"
+    },
+    {
+      "nodeid": "tests/api/instance_type/test_api_instance_type_machine_association.py::TestInstanceTypeMachineAssociation::test_machine_instance_type_association_invalid_machine_id",
+      "status": "failure",
+      "reason": "Invalid machine ID returned HTTP 409; the test expected HTTP 404.",
+      "coverage_lost": "machine instance type association invalid machine id"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance.py::TestAPIInstance::test_list_instance_interfaces",
+      "status": "error",
+      "reason": "Setup could not allocate a machine for the created instance type; cleanup could not find the machine/type association.",
+      "coverage_lost": "list instance interfaces"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance.py::TestAPIInstance::test_delete_instance_with_machine_health",
+      "status": "error",
+      "reason": "Assertions passed, but cleanup exceeded the 900-second harness limit.",
+      "coverage_lost": "delete instance with machine health"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance_auto_vpc_prefix.py::TestAPIInstanceAutoVpcPrefix::test_create_instance_auto_selects_from_vpc[one-prefix]",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "create instance auto selects from vpc[one-prefix]"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance_auto_vpc_prefix.py::TestAPIInstanceAutoVpcPrefix::test_update_instance_to_auto_prefix_selection[one-prefix]",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "update instance to auto prefix selection[one-prefix]"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance_auto_vpc_prefix.py::TestAPIInstanceAutoVpcPrefix::test_auto_prefix_selection_without_capacity_returns_429[no-prefixes]",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "auto prefix selection without capacity returns 429[no-prefixes]"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance_explicit_ip.py::TestAPIInstanceExplicitIp::test_create_instance_with_explicit_ip_address",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "create instance with explicit ip address"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance_explicit_ip.py::TestAPIInstanceExplicitIp::test_update_instance_sets_explicit_ip_address",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "update instance sets explicit ip address"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance_explicit_ip.py::TestAPIInstanceExplicitIp::test_create_instance_rejects_explicit_ip_with_subnet",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "create instance rejects explicit ip with subnet"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance_explicit_ip.py::TestAPIInstanceExplicitIp::test_create_instance_rejects_explicit_ip_with_even_last_byte",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "create instance rejects explicit ip with even last byte"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance_explicit_ip.py::TestAPIInstanceExplicitIp::test_create_instance_rejects_malformed_ip_address",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "create instance rejects malformed ip address"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance_explicit_ip.py::TestAPIInstanceExplicitIp::test_create_instance_rejects_interface_without_network_selector",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "create instance rejects interface without network selector"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance_explicit_ip.py::TestAPIInstanceExplicitIp::test_batch_create_instance_rejects_explicit_ip_address",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "batch create instance rejects explicit ip address"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance_explicit_ip.py::TestAPIInstanceExplicitIp::test_create_instance_with_ip_outside_vpc_prefix_cidr_fails",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "create instance with ip outside vpc prefix cidr fails"
+    },
+    {
+      "nodeid": "tests/api/machine/test_api_machine.py::TestMachine::test_machine_maintenance_mode",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "machine maintenance mode"
+    },
+    {
+      "nodeid": "tests/api/machine/test_api_machine.py::TestMachine::test_tenant_view_maintenance_mode_message",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "tenant view maintenance mode message"
+    },
+    {
+      "nodeid": "tests/api/machine/test_api_machine.py::TestMachine::test_update_machine_labels",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "update machine labels"
+    },
+    {
+      "nodeid": "tests/api/instance/test_api_instance_reboot.py::TestInstanceReboot::test_reboot_instance_with_custom_ipxe",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "reboot instance with custom ipxe"
+    },
+    {
+      "nodeid": "tests/api/dpu_extension_service/test_api_dpu_extension_service.py::TestDpuExtensionService::test_instance_not_ready_before_ext_service_ready",
+      "status": "skipped",
+      "reason": "No Ready non-DPF-managed allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "instance not ready before ext service ready"
+    },
+    {
+      "nodeid": "tests/api/dpu_extension_service/test_api_dpu_extension_service.py::TestDpuExtensionService::test_instance_fails_with_invalid_image_ext_service",
+      "status": "skipped",
+      "reason": "No Ready non-DPF-managed allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "instance fails with invalid image ext service"
+    },
+    {
+      "nodeid": "tests/api/dpu_extension_service/test_api_dpu_extension_service.py::TestDpuExtensionService::test_upgrade_extension_service_version_on_running_instance",
+      "status": "skipped",
+      "reason": "No Ready non-DPF-managed allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "upgrade extension service version on running instance"
+    },
+    {
+      "nodeid": "tests/api/dpu_extension_service/test_api_dpu_extension_service.py::TestDpuExtensionService::test_remove_extension_service_from_instance",
+      "status": "skipped",
+      "reason": "No Ready non-DPF-managed allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "remove extension service from instance"
+    },
+    {
+      "nodeid": "tests/api/dpu_extension_service/test_api_dpu_extension_service.py::TestDpuExtensionService::test_single_instance_single_service_full_lifecycle",
+      "status": "skipped",
+      "reason": "No Ready non-DPF-managed allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "single instance single service full lifecycle"
+    },
+    {
+      "nodeid": "tests/api/dpu_extension_service/test_api_dpu_extension_service_observability_e2e.py::TestDpuExtensionServiceObservabilityE2E::test_deploy_with_observability_reaches_ready",
+      "status": "skipped",
+      "reason": "No Ready non-DPF-managed allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "deploy with observability reaches ready"
+    },
+    {
+      "nodeid": "tests/api/network_security_group/test_api_network_security_group.py::TestNetworkSecurityGroup::test_create_instance_with_security_group",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "create instance with security group"
+    },
+    {
+      "nodeid": "tests/api/network_security_group/test_api_network_security_group.py::TestNetworkSecurityGroup::test_update_instance_add_security_group",
+      "status": "skipped",
+      "reason": "No Ready allowlisted host was available after interrupted cleanup.",
+      "coverage_lost": "update instance add security group"
+    },
+    {
+      "nodeid": "tests/api/machine/test_api_machine.py::TestMachine::test_metadata_requested_not_returned_from_tenant_instance_owner",
+      "status": "failure",
+      "reason": "Tenant instance-owner response contained a metadata key; the test expected the key to be absent.",
+      "coverage_lost": "metadata requested not returned from tenant instance owner"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "image": "qa/nico-critical:acceptance20260922-r15",
+  "digest": "sha256:1aaa1f423130fcbec94afd68e67592a7dac1916e8479c8d97a60076a63f65a15",
+  "base_digest": "sha256:0a44b97bd34d41e45cee73247446dd5177437aecb0eea7b09506490c40d7b0b2",
+  "created_at": "2026-09-22T20:02:06.883744+00:00",
+  "source_head": "ff3692a0662f90e0b5ab3eab1606a385fbb12a69",
+  "overlay_only": true,
+  "changed_files_vs_r14": [
+    "lib/api/utils.py",
+    "tests/api/vpc_prefix/test_api_vpc_prefix_crud.py",
+    "tests/unit/test_vpc_prefix_readiness.py"
+  ],
+  "source_hashes": {
+    "lib/api/utils.py": "c538b6ac248fdf0b4e28016fe28c081de400d792684f7a0c59b222013ccc56d8",
+    "tests/api/vpc_prefix/test_api_vpc_prefix_crud.py": "b5948e54d23564f908f0e8c3095fd83dc7ef843f22c77967c19ef89a0162e964",
+    "tests/unit/test_vpc_prefix_readiness.py": "4dde3383cfe68dfcdce1b3acc9740e013fce13a69220e9fe7a40b3e34555e9e3"
+  },
+  "selection_sha256": "bf36c7ca7728f5e7261a056f962a2b162c9e5296ad66dfc6c7e2b3eabc3fc01a",
+  "offline_collection_count": 191,
+  "offline_collection_exact_membership": true,
+  "offline_network_mode": "none",
+  "collection_ci": true,
+  "network_model": "fnn",
+  "live_tests_executed": false,
+  "active_jobs_modified": false,
+  "production_nico_modified": false,
+  "verification_against_unpatched_nico": "pending"
+}

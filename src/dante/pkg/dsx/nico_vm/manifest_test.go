@@ -290,10 +290,17 @@ fi
 	if err := os.WriteFile(fakeVMPath, []byte(fakeVM), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// The production script uses GNU timeout for guest probes. The fake VM
+	// returns immediately; keep the probes executable on hosts without it.
+	fakeTimeout := "#!/bin/sh\n[ \"$1\" = 5 ] || exit 2\nshift\nexec \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(testDirectory, "timeout"), []byte(fakeTimeout), 0o700); err != nil {
+		t.Fatal(err)
+	}
 
 	logPath := filepath.Join(testDirectory, "success.log")
 	command := exec.Command("/bin/sh", pxeScriptPath)
 	command.Env = append(os.Environ(),
+		"PATH="+testDirectory+":"+os.Getenv("PATH"),
 		"VM_BIN="+fakeVMPath,
 		"VM_STATE_DIR="+stateDirectory,
 		"VM_TEST_LOG="+logPath,

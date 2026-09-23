@@ -63,17 +63,21 @@ test("guides provider and tenant through a complete onboarding dependency chain"
   await expect(onboardingStep(page, "nvlink")).toHaveCount(0);
   await expect(onboardingStep(page, "site")).toContainText("Completed");
 
-  await onboardingStep(page, "ip-block").getByRole("button", { name: "Create IP Block" }).click();
-  let dialog = workflowDialog(page, "Create provider root IP Block");
-  await control(dialog, "name").fill("Acme Site A provider overlay");
-  await control(dialog, "siteId").selectOption("site-a");
-  await control(dialog, "routingType").selectOption("DatacenterOnly");
-  await control(dialog, "prefix").fill("10.60.0.0");
-  await control(dialog, "prefixLength").fill("16");
-  await control(dialog, "protocolVersion").selectOption("IPv4");
-  await submit(dialog, "Create IP Block");
-  const rootBlock = nicoApi.state.ipBlocks.find((block) => block.name === "Acme Site A provider overlay");
-  expect(rootBlock).toMatchObject({ siteId: "site-a", tenantId: null, prefix: "10.60.0.0", prefixLength: 16 });
+  await expect(onboardingStep(page, "ip-block")).toContainText("Waiting");
+  await expect(onboardingStep(page, "ip-block").getByRole("button", { name: "CLI command" })).toHaveCount(1);
+  await expect(onboardingStep(page, "ip-block").locator("[data-workflow-action]")).toHaveCount(0);
+  // Model the asynchronous Site inventory update, not a browser create request.
+  const rootBlock = {
+    id: "ip-block-auto-site-a", name: "Acme Site A provider overlay",
+    siteId: "site-a", infrastructureProviderId: "provider-a", tenantId: null,
+    routingType: "DatacenterOnly", prefix: "10.60.0.0", prefixLength: 16,
+    protocolVersion: "IPv4", status: "Ready"
+  };
+  nicoApi.state.ipBlocks.push(rootBlock);
+  await page.reload();
+  await expect(onboardingStep(page, "ip-block")).toContainText("Completed");
+  expect(nicoApi.lastRequest("POST", "ipblock")).toBeFalsy();
+  let dialog;
 
   await onboardingStep(page, "expected-machine").getByRole("button", { name: "Add expected machine" }).click();
   dialog = workflowDialog(page, "Add expected machine");
@@ -131,7 +135,7 @@ test("guides provider and tenant through a complete onboarding dependency chain"
 
   await onboardingStep(page, "machine-association").getByRole("button", { name: "Associate machines" }).click();
   dialog = workflowDialog(page, "Associate machines");
-  await control(dialog, "machineIds").selectOption(expectedMachine.machineId);
+  await dialog.locator(`[name="machineIds"][value="${expectedMachine.machineId}"]`).check();
   await submit(dialog, "Associate machines");
   await expect.poll(() => nicoApi.state.machines.find((machine) => machine.id === expectedMachine.machineId)?.instanceTypeId).toBe(instanceType.id);
 
@@ -492,4 +496,373 @@ test("associates the machine used for the suggested instance type when names sor
   await submit(dialog, "Associate machines");
   await expect(onboardingStep(page, "machine-association")).toContainText("Completed");
   expect(nicoApi.state.machineAssociations[0].machineId).toBe("machine-z");
+});
+
+const preparedMachine = {
+  name: "Prepared VM host", siteId: "site-a", bmcMacAddress: "02:00:00:03:00:04",
+  bmcIpAddress: "192.0.2.25", chassisSerialNumber: "PREPARED-001", manufacturer: "HPE",
+  model: "Example host", defaultBmcUsername: "root", defaultBmcPassword: "prepared-test-secret",
+  isDpfEnabled: false, fallbackDPUSerialNumbers: ["DPU-001"], labels: { environment: "test" },
+  hostLifecycleProfile: { disableLockdown: true }
+};
+
+async function openPreparedMachineDialog(page, nicoApi) {
+  prepareEmptyOnboarding(nicoApi);
+  await openMockNICo(page, nicoApi, "provider");
+  await navigateTo(page, "onboarding");
+  await onboardingStep(page, "expected-machine").getByRole("button", { name: "Add expected machine" }).click();
+  return workflowDialog(page, "Add expected machine");
+}
+
+async function loadPreparedMachine(dialog, body) {
+  await dialog.getByLabel("Load prepared machine").setInputFiles({
+    name: "expected-machine.json", mimeType: "application/json",
+    buffer: Buffer.from(typeof body === "string" ? body : JSON.stringify(body))
+  });
+}
+
+test("prepared machine is editable and sends its reviewed fields only on submit", async ({ page, nicoApi }) => {
+  const dialog = await openPreparedMachineDialog(page, nicoApi);
+  await loadPreparedMachine(dialog, preparedMachine);
+  await expect(dialog.getByRole("status")).toContainText("Prepared machine loaded");
+  await expect(control(dialog, "isDpfEnabled")).not.toBeChecked();
+  await expect(control(dialog, "disableLockdown")).toBeChecked();
+  await expect(control(dialog, "defaultBmcPassword")).toHaveValue(preparedMachine.defaultBmcPassword);
+  expect(nicoApi.lastRequest("POST", "expected-machine")).toBeFalsy();
+  expect(nicoApi.state.expectedMachines).toHaveLength(0);
+  await control(dialog, "name").fill("Reviewed VM host");
+  await submit(dialog, "Add expected machine");
+  expect(nicoApi.lastRequest("POST", "expected-machine")?.body).toEqual({ ...preparedMachine, name: "Reviewed VM host" });
+  const storage = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+  expect(storage).not.toContain(preparedMachine.defaultBmcPassword);
+  expect(JSON.stringify(nicoApi.state.expectedMachines)).not.toContain(preparedMachine.defaultBmcPassword);
+});
+
+test("prepared import replaces omitted values and cancelling discards credentials", async ({ page, nicoApi }) => {
+  const dialog = await openPreparedMachineDialog(page, nicoApi);
+  await loadPreparedMachine(dialog, preparedMachine);
+  await expect(dialog.getByRole("status")).toContainText("Prepared machine loaded");
+  await loadPreparedMachine(dialog, {
+    bmcMacAddress: preparedMachine.bmcMacAddress, chassisSerialNumber: "SECOND-001", isDpfEnabled: true
+  });
+  await expect(control(dialog, "chassisSerialNumber")).toHaveValue("SECOND-001");
+  await expect(control(dialog, "siteId")).toHaveValue("site-a");
+  await expect(control(dialog, "defaultBmcPassword")).toHaveValue("");
+  await expect(control(dialog, "defaultBmcUsername")).toHaveValue("");
+  await expect(control(dialog, "disableLockdown")).not.toBeChecked();
+  await expect(control(dialog, "isDpfEnabled")).toBeChecked();
+  await expect(control(dialog, "labels")).toHaveValue("{}");
+  await loadPreparedMachine(dialog, preparedMachine);
+  await expect(control(dialog, "defaultBmcPassword")).toHaveValue(preparedMachine.defaultBmcPassword);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await onboardingStep(page, "expected-machine").getByRole("button", { name: "Add expected machine" }).click();
+  await expect(control(dialog, "defaultBmcPassword")).toHaveValue("");
+  await expect(control(dialog, "bmcMacAddress")).toHaveValue("");
+  expect(nicoApi.state.expectedMachines).toHaveLength(0);
+});
+
+test("invalid prepared files are rejected atomically without leaking their contents", async ({ page, nicoApi }) => {
+  const dialog = await openPreparedMachineDialog(page, nicoApi);
+  await control(dialog, "name").fill("Keep my draft");
+  for (const invalid of [
+    '{"defaultBmcPassword":"do-not-echo-invalid-json",', [],
+    { ...preparedMachine, siteId: "unauthorized-site" },
+    { ...preparedMachine, isDpfEnabled: "false" },
+    { ...preparedMachine, bmcMacAddress: "invalid" },
+    { ...preparedMachine, chassisSerialNumber: "x".repeat(33) },
+    { ...preparedMachine, defaultBmcPassword: "x".repeat(21) },
+    { ...preparedMachine, fallbackDPUSerialNumbers: [42] },
+    { ...preparedMachine, labels: [] },
+    { ...preparedMachine, hostLifecycleProfile: { disableLockdown: "false" } },
+    { ...preparedMachine, status: "Ready" },
+    " ".repeat(65537)
+  ]) {
+    await loadPreparedMachine(dialog, invalid);
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await expect(dialog.getByRole("alert")).not.toContainText("do-not-echo-invalid-json");
+    await expect(dialog.getByRole("alert")).not.toContainText(preparedMachine.defaultBmcPassword);
+    await expect(control(dialog, "name")).toHaveValue("Keep my draft");
+    await expect(control(dialog, "defaultBmcPassword")).toHaveValue("");
+    await expect(dialog.getByRole("button", { name: "Add expected machine", exact: true })).toBeEnabled();
+    expect(nicoApi.state.expectedMachines).toHaveLength(0);
+  }
+});
+
+
+test("deployment preset fills the dialog without a file upload and requires review before creation", async ({ page, nicoApi }) => {
+  nicoApi.preparedMachineURL = "/nico-ui/prepared-machine.json";
+  let reads = 0;
+  await page.route("**/prepared-machine.json", async (route) => {
+    reads++;
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(preparedMachine) });
+  });
+  const dialog = await openPreparedMachineDialog(page, nicoApi);
+  await expect(dialog.getByRole("status")).toContainText("Prepared machine loaded");
+  await expect(control(dialog, "name")).toHaveValue(preparedMachine.name);
+  await expect(control(dialog, "defaultBmcPassword")).toHaveValue(preparedMachine.defaultBmcPassword);
+  await expect(control(dialog, "isDpfEnabled")).not.toBeChecked();
+  expect(reads).toBe(1);
+  expect(nicoApi.state.expectedMachines).toHaveLength(0);
+  await control(dialog, "name").fill("Reviewed built-in host");
+  await submit(dialog, "Add expected machine");
+  expect(nicoApi.lastRequest("POST", "expected-machine")?.body).toEqual({ ...preparedMachine, name: "Reviewed built-in host" });
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage, config: window.NICO_UI_CONFIG })))
+    .not.toContain(preparedMachine.defaultBmcPassword);
+});
+
+test("deployment preset failure can be retried and a late reply does not reopen a cancelled dialog", async ({ page, nicoApi }) => {
+  nicoApi.preparedMachineURL = "/nico-ui/prepared-machine.json";
+  let attempts = 0;
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  await page.route("**/prepared-machine.json", async (route) => {
+    attempts++;
+    if (attempts === 1) {
+      await route.fulfill({ status: 503, body: "private server error" });
+    } else {
+      await pending;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(preparedMachine) });
+    }
+  });
+  const dialog = await openPreparedMachineDialog(page, nicoApi);
+  await expect(dialog.getByRole("alert")).toContainText("could not be loaded");
+  await expect(dialog.getByRole("alert")).not.toContainText("private server error");
+  await expect(control(dialog, "name")).toHaveValue("");
+  const reply = page.waitForResponse("**/prepared-machine.json");
+  await dialog.getByRole("button", { name: "Reload prepared machine" }).click();
+  await expect.poll(() => attempts).toBe(2);
+  await expect(dialog.getByRole("button", { name: "Add expected machine", exact: true })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  release();
+  await reply;
+  await expect(dialog).toBeHidden();
+  expect(nicoApi.state.expectedMachines).toHaveLength(0);
+});
+
+
+test("operator selection waits for mutation refresh instead of silently reverting a switch", async ({ page, nicoApi }) => {
+  const dialog = await openPreparedMachineDialog(page, nicoApi);
+  await loadPreparedMachine(dialog, preparedMachine);
+  await expect(dialog.getByRole("status")).toContainText("Prepared machine loaded");
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  await page.route("**/proxy/nico-rest/**", async (route) => {
+    if (route.request().method() === "GET" && nicoApi.state.expectedMachines.length) await pending;
+    await route.fallback();
+  });
+  try {
+    await submit(dialog, "Add expected machine");
+    await expect(page.getByLabel("Operator view")).toBeDisabled();
+  } finally { release(); }
+  await expect(page.getByLabel("Operator view")).toBeEnabled();
+  await page.getByLabel("Operator view").selectOption("tenant");
+  await expect(page.getByLabel("Operator view")).toHaveValue("tenant");
+});
+
+function seedDiscoveryWatch(nicoApi) {
+  prepareEmptyOnboarding(nicoApi);
+  nicoApi.state.expectedMachines.push({
+    id: "watch-expected", siteId: "site-a", name: "Watched host", machineId: null,
+    bmcMacAddress: "02:00:00:03:00:04", chassisSerialNumber: "WATCH-001"
+  });
+}
+
+const discoveryPanel = (page) => page.locator('[data-discovery-id="watch-expected"]');
+const discoveryReads = (nicoApi) => nicoApi.requests.filter((request) => request.method === "GET" && request.path === "expected-machine/watch-expected").length;
+
+test("discovery watch resumes existing declarations and follows link, errors and readiness through detail APIs", async ({ page, nicoApi }) => {
+  seedDiscoveryWatch(nicoApi);
+  await openMockNICo(page, nicoApi, "provider");
+  await navigateTo(page, "onboarding");
+  const panel = discoveryPanel(page);
+  await expect(panel.getByRole("status")).toContainText("Waiting for a Machine link");
+  const audits = nicoApi.requests.filter((request) => request.path === "audit").length;
+  const machine = { id: "watched-machine", siteId: "site-a", status: "Provisioning", health: { status: "Healthy" } };
+  nicoApi.state.machines.push(machine);
+  nicoApi.state.expectedMachines[0].machineId = machine.id;
+  await expect(panel.getByRole("status")).toContainText("Machine provisioning");
+  machine.status = "Error";
+  machine.health = { status: "Unhealthy", alerts: [{ message: "BMC discovery failed" }] };
+  await expect(panel.locator(".discovery-health-alerts")).toContainText("BMC discovery failed");
+  await expect(panel.getByRole("button", { name: "Pause watch" })).toBeVisible();
+  machine.status = "Ready";
+  machine.health = { status: "Healthy" };
+  await expect(panel).toContainText("Verified");
+  await expect(panel.getByRole("button", { name: "Check again" })).toBeVisible();
+  await panel.getByText("Technical details & recent changes", { exact: true }).click();
+  await expect(panel.getByRole("list", { name: "Observed discovery changes" })).toContainText("Provisioning");
+  await expect(onboardingStep(page, "machine-discovery")).toContainText("Completed");
+  expect(nicoApi.requests.filter((request) => request.path === "audit")).toHaveLength(audits);
+  expect(nicoApi.requests.filter((request) => request.method !== "GET")).toHaveLength(0);
+  await page.reload();
+  await expect(discoveryPanel(page)).toContainText("Verified");
+});
+
+test("discovery watch pauses and stops on navigation, then rechecks on return", async ({ page, nicoApi }) => {
+  seedDiscoveryWatch(nicoApi);
+  await openMockNICo(page, nicoApi, "provider");
+  await navigateTo(page, "onboarding");
+  const panel = discoveryPanel(page);
+  await expect.poll(() => discoveryReads(nicoApi)).toBeGreaterThan(1);
+  await panel.getByRole("button", { name: "Pause watch" }).click();
+  await expect(panel).toContainText("Paused");
+  const pausedReads = discoveryReads(nicoApi);
+  await page.waitForTimeout(200); // Several configured 50ms polling intervals must remain idle.
+  expect(discoveryReads(nicoApi)).toBe(pausedReads);
+  await panel.getByRole("button", { name: "Resume watch" }).click();
+  await expect.poll(() => discoveryReads(nicoApi)).toBeGreaterThan(pausedReads);
+  await navigateTo(page, "overview");
+  const exitedReads = discoveryReads(nicoApi);
+  await page.waitForTimeout(200);
+  expect(discoveryReads(nicoApi)).toBe(exitedReads);
+  await navigateTo(page, "onboarding");
+  await expect.poll(() => discoveryReads(nicoApi)).toBeGreaterThan(exitedReads);
+});
+
+test("discovery watch retries transient API errors but stops on revoked access", async ({ page, nicoApi }) => {
+  seedDiscoveryWatch(nicoApi);
+  const original = nicoApi.expectedMachineResource.bind(nicoApi);
+  let responseStatus = 429;
+  nicoApi.expectedMachineResource = (method, id) => id === "watch-expected" && responseStatus
+    ? { status: responseStatus, body: { message: "private server detail must not be shown" } } : original(method, id);
+  await openMockNICo(page, nicoApi, "provider");
+  await navigateTo(page, "onboarding");
+  const panel = discoveryPanel(page);
+  await expect(panel.getByRole("alert")).toContainText("HTTP 429");
+  await expect(panel.getByRole("alert")).not.toContainText("private server detail");
+  responseStatus = 0;
+  await expect(panel.getByRole("status")).toContainText("Waiting for a Machine link");
+  responseStatus = 403;
+  await expect(panel.getByRole("alert")).toContainText("HTTP 403");
+  await expect(panel.getByRole("button", { name: "Resume watch" })).toBeVisible();
+  const stoppedReads = discoveryReads(nicoApi);
+  await page.waitForTimeout(200);
+  expect(discoveryReads(nicoApi)).toBe(stoppedReads);
+  responseStatus = 0;
+  await panel.getByRole("button", { name: "Resume watch" }).click();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await expect.poll(() => discoveryReads(nicoApi)).toBeGreaterThan(stoppedReads);
+});
+
+test("discovery explains its current gate and keeps technical details open across polls", async ({ page, nicoApi }) => {
+  seedDiscoveryWatch(nicoApi);
+  nicoApi.state.expectedMachines[0].machineId = "watched-machine";
+  nicoApi.state.machines.push({ id: "watched-machine", siteId: "site-a", status: "Initializing",
+    metadata: { lifecycleState: { value: "HostInitializing/WaitingForDiscovery", isAboveSLA: false } },
+    statusHistory: [{status: "Initializing", message: "Machine is initializing", created: "2026-09-23T03:20:00Z"},
+      {status: "Initializing", message: "Machine is waiting for cleanup", created: "2026-09-23T03:00:00Z"}],
+    health: { status: "Healthy" }
+  });
+  await openMockNICo(page, nicoApi, "provider");
+  await navigateTo(page, "onboarding");
+  const panel = discoveryPanel(page);
+  await expect(panel.getByRole("status")).toContainText("Waiting for host discovery");
+  await expect(panel.getByRole("status")).toContainText("Scout");
+  await expect(panel.locator('.discovery-watch-metrics')).toContainText("Initializing");
+  await expect(panel.locator('.discovery-watch-metrics')).toContainText("Healthy");
+  expect(nicoApi.lastRequest("GET", "machine/watched-machine")?.query).toMatchObject({ includeMetadata: "true" });
+  await expect(panel.locator('.discovery-watch-facts')).toBeHidden();
+  await panel.getByText("Technical details & recent changes", {exact:true}).click();
+  await expect(panel.locator('.discovery-watch-facts')).toContainText("HostInitializing/WaitingForDiscovery");
+  const count = discoveryReads(nicoApi);
+  await expect.poll(() => discoveryReads(nicoApi)).toBeGreaterThan(count + 2);
+  await expect(panel.locator('details')).toHaveAttribute('open', '');
+  await expect(panel.locator('.discovery-watch-facts')).toContainText("Machine is initializing");
+  await expect(panel.locator('.discovery-watch-facts')).not.toContainText("waiting for cleanup");
+  nicoApi.state.machines[0].metadata.lifecycleState.value = "HostInitializing/Discovered { skip_reboot_wait: false }";
+  await expect(panel.getByRole("status")).toContainText("Waiting for reboot confirmation");
+  await expect(panel.locator('details')).toHaveAttribute('open', '');
+});
+
+test("startup opens onboarding before slow audit and Kubernetes responses and preserves an open draft", async ({ page, nicoApi }) => {
+  nicoApi.kubernetesStatusEnabled = true;
+  nicoApi.state.activity = [{ id: "late-audit", siteId: "site-a", method: "GET", endpoint: "/late-audit-proof", statusCode: 200, timestamp: "2026-09-23T04:00:00Z" }];
+  let releaseAudit, releaseKubernetes;
+  const auditGate = new Promise((resolve) => { releaseAudit = resolve; });
+  const kubernetesGate = new Promise((resolve) => { releaseKubernetes = resolve; });
+  await page.route("**/proxy/nico-rest/**", async (route) => {
+    if (new URL(route.request().url()).pathname.endsWith("/audit")) await auditGate;
+    await route.fallback();
+  });
+  await page.route("**/proxy/nico-k8s/**", async (route) => {
+    await kubernetesGate;
+    await route.fulfill({ status: 200, contentType: "application/json", body: '{"items":[]}' });
+  });
+  try {
+    await page.goto("./#onboarding");
+    const heading = page.getByRole("heading", { name: "Guided onboarding", exact: true });
+    await expect(heading).toBeVisible();
+    await heading.evaluate((element) => { element.dataset.backgroundSentinel = "keep"; });
+    await onboardingStep(page, "expected-machine").getByRole("button", { name: "Add expected machine" }).click();
+    const dialog = workflowDialog(page, "Add expected machine");
+    await control(dialog, "name").fill("Keep this draft");
+    const auditReply = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith("/audit"));
+    releaseAudit(); releaseKubernetes();
+    await (await auditReply).finished();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await expect(heading).toHaveAttribute("data-background-sentinel", "keep");
+    await expect(control(dialog, "name")).toHaveValue("Keep this draft");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await navigateTo(page, "operations");
+    await expect(page.locator('.activity-list')).toContainText("/late-audit-proof");
+    await navigateTo(page, "platform");
+    await expect(page.locator('main')).toContainText("No enabled workload resources were returned");
+    await expect(page.locator('main')).not.toContainText("Loading Kubernetes");
+  } finally { releaseAudit(); releaseKubernetes(); }
+});
+
+test("background audit loading remains visible and errors do not block onboarding", async ({ page, nicoApi }) => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route("**/proxy/nico-rest/**", async (route) => {
+    if (new URL(route.request().url()).pathname.endsWith("/audit")) {
+      await gate;
+      await route.fulfill({ status: 503, contentType: "application/json", body: '{"message":"audit unavailable"}' });
+    } else await route.fallback();
+  });
+  try {
+    await page.goto("./#onboarding");
+    await expect(page.getByRole("heading", { name: "Guided onboarding", exact: true })).toBeVisible();
+    await navigateTo(page, "operations");
+    await expect(page.locator('.activity-list')).toContainText("Loading audit activity");
+    release();
+    await expect(page.locator('.activity-list')).toContainText("Audit activity is unavailable");
+    await navigateTo(page, "onboarding");
+    await expect(onboardingStep(page, "expected-machine").getByRole("button", { name: "Add expected machine" })).toBeEnabled();
+  } finally { release(); }
+});
+
+test("inventory refresh finishes while audit is pending and ignores results after authorization fails", async ({ page, nicoApi }) => {
+  let release, denyContext = false, auditRequests = 0;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route("**/proxy/nico-rest/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/audit")) {
+      auditRequests++;
+      await gate;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([
+        { id: "old-audit", siteId: "site-a", method: "GET", endpoint: "/stale-authorization-proof", statusCode: 200 }
+      ]) });
+    } else if (denyContext && path.endsWith("/service-account/current")) {
+      await route.fulfill({ status: 401, contentType: "application/json", body: '{"message":"session expired"}' });
+    } else await route.fallback();
+  });
+  try {
+    await page.goto("./#onboarding");
+    await expect(page.getByRole("heading", { name: "Guided onboarding", exact: true })).toBeVisible();
+    await expect.poll(() => auditRequests).toBe(1);
+    nicoApi.state.sites[0].displayName = "Refreshed while audit is pending";
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(page.locator("main")).toContainText("Refreshed while audit is pending");
+    expect(auditRequests).toBe(1);
+    denyContext = true;
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Add expected machine", exact: true })).toHaveCount(0);
+    const reply = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith("/audit"));
+    release();
+    await (await reply).finished();
+    await navigateTo(page, "operations");
+    await expect(page.locator('.activity-list')).toContainText("Audit activity is unavailable");
+    await expect(page.locator('.activity-list')).not.toContainText("/stale-authorization-proof");
+  } finally { release(); }
 });

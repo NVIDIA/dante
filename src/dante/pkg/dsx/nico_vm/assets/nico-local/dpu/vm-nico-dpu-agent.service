@@ -1,51 +1,21 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-
 [Unit]
-Description=Real NICo forge DPU agent (QEMU lab)
-After=network-online.target nico-hardware-shim.service vm-nico-dhcp-server.service
-Requires=nico-hardware-shim.service vm-nico-dhcp-server.service
-PartOf=nico-hardware-shim.service
-
+Description=NICo forge DPU agent
+After=network-online.target openvswitch-switch.service vm-nico-dhcp-server.service kubelet@mgmt.service
+Requires=openvswitch-switch.service vm-nico-dhcp-server.service
+Wants=kubelet@mgmt.service
 [Service]
 EnvironmentFile=/etc/vm/environment
 Environment=IGNORE_MGMT_VRF=1
-Environment=NO_DPU_CONTAINERS=true
 Environment=RUST_LOG=info
-ExecStartPre=/usr/bin/podman pull ${NICO_DPU_AGENT_IMAGE}
-# Persist image layers before NICo can power-cycle the DPU during enrollment.
-ExecStartPre=/usr/bin/sync -f /var/lib/containers/storage
-ExecStartPre=-/usr/bin/podman rm -f vm-nico-dpu-agent
-ExecStartPre=-/usr/bin/podman rm -f vm-nico-dpu-agent-init
-ExecStartPre=/usr/bin/podman run --name vm-nico-dpu-agent-init --rm --network host --pull=never --privileged \
-  --env DPU_FACTORY_MAC --env RUST_LOG \
-  --volume /data:/data:Z \
-  --volume /sys:/sys \
-  --volume /dev:/dev \
-  --volume /run/udev:/run/udev \
-  --volume /proc/cpuinfo:/host-cpu-info:ro \
-  --volume /proc/meminfo:/host-mem-info:ro \
-  --volume /etc/resolv.conf:/host-resolv.conf:ro \
-  --volume /opt/forge:/opt/forge:Z \
-  --volume /opt/forge/forge_root.pem:/var/run/secrets/nico-bootstrap-ca/ca.pem:ro \
-  --volume /usr/local/bin/flint:/usr/local/bin/flint:ro \
-  ${NICO_DPU_AGENT_IMAGE} --config-path=/opt/forge/config.toml init-container \
-  --bootstrap-ca-source=mounted
-ExecStart=/usr/bin/podman run --name vm-nico-dpu-agent --network host --pull=never \
-  --env DPU_FACTORY_MAC --env IGNORE_MGMT_VRF --env NO_DPU_CONTAINERS --env RUST_LOG \
-  --env NVUE_HTTPS_ADDRESS=127.0.0.1:8765 --env NVUE_USERNAME --env NVUE_PASSWORD \
-  --volume /opt/forge:/opt/forge:Z \
-  --volume /data:/data:Z,ro \
-  --volume /var/lib/hbn:/var/lib/hbn:Z \
-  --volume /usr/local/bin/flint:/usr/local/bin/flint:ro \
-  ${NICO_DPU_AGENT_IMAGE} --config-path=/opt/forge/config.toml run \
+Environment=NVUE_HTTPS_ADDRESS=127.0.0.1:8765
+ExecStart=/opt/forge/forge-dpu-agent --config-path=/opt/forge/config.toml run \
   --enable-metadata-service \
   --dhcp-grpc-server=http://127.0.0.1:10079 \
   --hbn-config-mode=nvue-rest \
-  --agent-platform-type=containerized --skip-upgrade-check
-ExecStop=-/usr/bin/podman stop -t 10 vm-nico-dpu-agent
+  --agent-platform-type=dpu-os --skip-upgrade-check
 Restart=always
 RestartSec=5
-
 [Install]
 WantedBy=multi-user.target
