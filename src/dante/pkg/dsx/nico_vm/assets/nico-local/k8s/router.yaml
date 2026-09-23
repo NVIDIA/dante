@@ -36,7 +36,9 @@ data:
      exit-address-family
      address-family l2vpn evpn
       advertise ipv4 unicast
+      ! Return routes for NICo INTERNAL and EXTERNAL tenant profiles.
       route-target import 4266030000:50200
+      route-target import 4266030000:50500
       route-target export 4266030000:50100
      exit-address-family
     exit

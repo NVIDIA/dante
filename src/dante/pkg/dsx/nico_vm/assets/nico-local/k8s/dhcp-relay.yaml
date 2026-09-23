@@ -70,6 +70,7 @@ data:
       "carbide-api.forge": ADMIN_LINK_SELECTION,
       "carbide-pxe.forge": PXE_SERVER,
       "carbide-static-pxe.forge": PXE_SERVER,
+      "socks.forge": ipaddress.IPv4Address("192.168.49.206").packed,
     }
 
     def option_end(message):

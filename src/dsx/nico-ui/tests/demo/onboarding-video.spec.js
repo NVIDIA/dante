@@ -202,19 +202,19 @@ test("records the complete NICo onboarding walkthrough", async ({ page, nicoApi 
   await spotlight(page, onboardingStep(page, "site"));
   await pause(page, 1500);
 
-  await openStep(page, "ip-block", "Create IP Block", {
-    number: "02 / 13", title: "Create the provider root IP Block", detail: "The Site overlay is the source for a later tenant network Allocation."
-  });
-  let dialog = workflowDialog(page, "Create provider root IP Block");
-  await typeSlow(page, control(dialog, "name"), "Acme Site A provider overlay");
-  await typeSlow(page, control(dialog, "description"), "Private Site overlay for tenant address allocation", 24);
-  await choose(page, control(dialog, "siteId"), "site-a");
-  await choose(page, control(dialog, "routingType"), "DatacenterOnly");
-  await typeSlow(page, control(dialog, "prefix"), "10.60.0.0");
-  await typeSlow(page, control(dialog, "prefixLength"), "16");
-  await choose(page, control(dialog, "protocolVersion"), "IPv4");
-  await submitSlow(page, dialog, "Create IP Block");
-  const rootBlock = nicoApi.state.ipBlocks.find((block) => block.name === "Acme Site A provider overlay");
+  await spotlight(page, onboardingStep(page, "ip-block"));
+  await expect(onboardingStep(page, "ip-block")).toContainText("Waiting");
+  const rootBlock = {
+    id: "ip-block-auto-site-a", name: "Acme Site A provider overlay",
+    siteId: "site-a", infrastructureProviderId: "provider-a", tenantId: null,
+    routingType: "DatacenterOnly", prefix: "10.60.0.0", prefixLength: 16,
+    protocolVersion: "IPv4", status: "Ready"
+  };
+  nicoApi.state.ipBlocks.push(rootBlock);
+  await page.reload();
+  await installDemoChrome(page);
+  await expect(onboardingStep(page, "ip-block")).toContainText("Completed");
+  let dialog;
 
   await openStep(page, "expected-machine", "Add expected machine", {
     number: "03 / 13", title: "Declare expected hardware", detail: "One-time BMC credentials are write-only; discovery creates the Machine."
@@ -283,7 +283,7 @@ test("records the complete NICo onboarding walkthrough", async ({ page, nicoApi 
     number: "07 / 13", title: "Associate discovered capacity", detail: "Only Ready or Reset, unassigned Machines at this Site are selectable."
   });
   dialog = workflowDialog(page, "Associate machines");
-  await choose(page, control(dialog, "machineIds"), expectedMachine.machineId);
+  await dialog.locator(`[name="machineIds"][value="${expectedMachine.machineId}"]`).check();
   await submitSlow(page, dialog, "Associate machines", 1800);
   await expect.poll(() => nicoApi.state.machines.find((machine) => machine.id === expectedMachine.machineId)?.instanceTypeId).toBe(instanceType.id);
 

@@ -125,8 +125,8 @@ test.describe("role and tenancy boundaries", () => {
     expect(nicoApi.lastRequest("GET", "instance/type")?.query).not.toHaveProperty("includeAllocationStats");
 
     await navigateTo(page, "instances");
-    await expectTotal(page, "instance-total", 0);
-    await expect(page.getByText("Instance inventory is unavailable for this site.")).toBeVisible();
+    await expect(page.getByTestId("instance-view-gate")).toContainText("This session has no Tenant view.");
+    await expect(page.getByRole("button", { name: "View tenant instances" })).toHaveCount(0);
     await expect(resource(page, "instance", "instance-a")).toHaveCount(0);
     await expect(resource(page, "instance", "instance-secret")).toHaveCount(0);
     await expect(workflowAction(page, "create-instance")).toHaveCount(0);
@@ -416,10 +416,10 @@ test.describe("role and tenancy boundaries", () => {
 
     await openMockNICo(page, nicoApi, "tenant");
     await navigateTo(page, "instances");
-    await expectTotal(page, "instance-total", 0);
+    await expect(page.getByTestId("instance-view-gate")).toBeVisible();
     await expect(resource(page, "instance", "instance-a")).toHaveCount(0);
     await expect(resource(page, "instance", "instance-secret")).toHaveCount(0);
-    await expect(page.getByText("TenantStats total", { exact: true }).locator("..")).toContainText("Not returned");
+    await expect(page.getByRole("heading", { name: "Lifecycle states" })).toHaveCount(0);
     await expect(page.getByLabel("Operator view")).toHaveValue("provider");
 
     await navigateTo(page, "tenants");
@@ -601,4 +601,21 @@ test.describe("role and tenancy boundaries", () => {
     expect(nicoApi.state.allocations.find((allocation) => allocation.id === "allocation-secret")?.name).toBe("Secret reservation");
     expect(nicoApi.state.instances.find((instance) => instance.id === "instance-secret")?.name).toBe("secret-worker-01");
   });
+});
+
+
+test("dual-role Instances explains Provider scope and offers a direct Tenant switch", async ({ page, nicoApi }) => {
+  nicoApi.setSession({ role: "provider", organization: "combined-org", authorizationRoles: ["PROVIDER_ADMIN"], serviceAccountMode: true });
+  nicoApi.instanceTerminalEnabled = true;
+  await page.goto("./#instances");
+  await expect(page.getByTestId("instance-view-gate")).toBeVisible();
+  await expect(page.getByText("The API returned no instance records for this site.")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Lifecycle states" })).toHaveCount(0);
+  await expect(page.locator('.nav-item[data-view="instances"]')).toHaveText("Instances");
+  await page.getByRole("button", { name: "View tenant instances" }).click();
+  await expect(page.getByLabel("Operator view")).toHaveValue("tenant");
+  await expect(resource(page, "instance", "instance-a")).toBeVisible();
+  await expect(resource(page, "instance", "instance-secret")).toHaveCount(0);
+  await resource(page, "instance", "instance-a").click();
+  await expect(page.getByRole("button", { name: "Open SSH terminal" })).toHaveCount(0);
 });

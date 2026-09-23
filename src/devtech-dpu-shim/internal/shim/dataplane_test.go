@@ -34,6 +34,95 @@ func TestExtractRoutedGateway(t *testing.T) {
 	}
 }
 
+func TestNativeMetadataUsesSeparateConnectedPeer(t *testing.T) {
+	// This is the split emitted by NICo's DpuOs FNN startup template:
+	// the tenant subnet stays on pf0hpf_if, FMDS gateway on pf0dpu1_if.
+	var config map[string]any
+	if err := json.Unmarshal([]byte(`{
+		"router":{"bgp":{"autonomous-system":4268060419,"router-id":"10.255.248.111"}},
+		"interface":{
+			"pf0hpf_if":{"ip":{"vrf":"vpc_60005","address":{"10.123.0.12/31":{}}}},
+			"pf0dpu1_if":{"ip":{"vrf":"vpc_60005","address":{"169.254.169.253/30":{}}}}
+		},
+		"vrf":{"vpc_60005":{"evpn":{"vni":{"60005":{}}}}}
+	}`), &config); err != nil {
+		t.Fatal(err)
+	}
+	projection, err := ExtractDataplane(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(projection.Addresses, []string{"10.123.0.12/31"}) {
+		t.Fatalf("host addresses include the metadata gateway: %#v", projection.Addresses)
+	}
+	wantMetadata := &MetadataProjection{VRF: "vpc_60005", Addresses: []string{"169.254.169.253/30"}}
+	if !reflect.DeepEqual(projection.Metadata, wantMetadata) {
+		t.Fatalf("metadata = %#v, want %#v", projection.Metadata, wantMetadata)
+	}
+	runner := &recordingRunner{}
+	dataplane := OVSDataplane{Runner: runner, Config: Config{
+		FabricIP: netip.MustParseAddr("10.120.0.25"), FabricPeerIPs: []netip.Addr{netip.MustParseAddr("10.120.0.1")},
+	}}
+	if err := dataplane.Apply(context.Background(), projection); err != nil {
+		t.Fatal(err)
+	}
+	commands := strings.Join(runner.commands, "\n")
+	for _, command := range []string{
+		"ip link set dev pf0dpu1_if master vpc_60005",
+		"ip address add 169.254.169.253/30 dev pf0dpu1_if",
+		"ip address add 10.123.0.12/31 dev pf0hpf_if",
+		"systemctl start vm-nico-metadata.service",
+		"podman run --detach --replace --name nico-evpn --network host --privileged",
+	} {
+		if !strings.Contains(commands, command) {
+			t.Errorf("missing %q in:\n%s", command, commands)
+		}
+	}
+	for _, forbidden := range []string{
+		"169.254.169.253/30 dev pf0hpf_if", "169.254.169.254", "dev pf0dpu1 ", "MASQUERADE",
+	} {
+		if strings.Contains(commands, forbidden) {
+			t.Errorf("native metadata changed the host or agent endpoint using %q:\n%s", forbidden, commands)
+		}
+	}
+	objectValue(objectValue(objectValue(config["interface"])[metadataPeerPort])["ip"])["vrf"] = "vpc_60006"
+	if _, err := ExtractDataplane(config); err == nil {
+		t.Fatal("metadata must not cross into another tenant VRF")
+	}
+}
+
+func TestReturnToAdminDetachesOnlyOwnedMetadataPeer(t *testing.T) {
+	for _, vrfs := range []string{`[]`, `[{"ifname":"vpc_60005","ifalias":"nico-hardware-shim"}]`} {
+		runner := &recordingRunner{
+			vrfs:  vrfs,
+			links: `[{"ifname":"pf0dpu1_if","ifalias":"nico-hardware-shim"},{"ifname":"pf0dpu1"}]`,
+		}
+		if err := (OVSDataplane{Runner: runner}).Apply(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+		commands := strings.Join(runner.commands, "\n")
+		for _, command := range []string{
+			"systemctl stop vm-nico-metadata.service",
+			"ip address flush dev pf0dpu1_if scope global",
+			"ip link set dev pf0dpu1_if nomaster",
+		} {
+			if !strings.Contains(commands, command) {
+				t.Errorf("missing metadata cleanup %q:\n%s", command, commands)
+			}
+		}
+		if strings.Contains(commands, "delete pf0dpu1") || strings.Contains(commands, "dev pf0dpu1 ") {
+			t.Fatalf("cleanup must preserve the connected pair and agent endpoint:\n%s", commands)
+		}
+	}
+	runner := &recordingRunner{links: `[{"ifname":"pf0dpu1_if","ifalias":"other-owner"}]`}
+	if err := (OVSDataplane{Runner: runner}).Apply(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(runner.commands, "\n"), "dev pf0dpu1_if") {
+		t.Fatal("cleanup modified an unowned metadata interface")
+	}
+}
+
 type recordingRunner struct {
 	commands []string
 	vrfs     string

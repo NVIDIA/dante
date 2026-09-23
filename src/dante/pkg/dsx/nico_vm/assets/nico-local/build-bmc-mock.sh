@@ -34,33 +34,33 @@ install -d -m 0755 "$patched_source"
   cd "$source_dir"
   tar --exclude=.git --exclude=target --exclude='target-*' -cf - .
 ) | tar -xf - -C "$patched_source"
-# Older NICo revisions need the downstream simulator patches. Current NICo
-# already provides both features, including a refactored firmware CLI. The
-# boot-order patch projects the persistent
-# Redfish BootOrder onto the libvirt backend and re-applies it before every
-# boot-capable power action: vmctl's network-boot request is one-shot, while
-# NICo's cleanup and discovery restarts issue no boot override and rely on a
-# network-first persistent order, so without the re-apply a lab host boots its
-# disk on every restart after the first.
-# bmc-event-log.patch (dante's own): record every host power action in a BMC
-# event log served at Managers/{id}/LogServices/IEL/Entries, where libredfish's
-# HPE driver reads it. NICo Core verifies a requested restart by finding a
-# "Server reset." entry created after the request; without it the lab's HPE
-# mock answered 404 and every provisioning sat in WaitingForRebootToReady
-# until someone called RebootCompleted by hand.
+# Build only the simulator implementation whose power observations and reset
+# completion semantics have been checked together. In particular, the older
+# bmc-event-log.patch logs acceptance before backend execution can fail and
+# must never be used as a fallback. Unknown source revisions fail before build.
+runtime_patch=$script_dir/bmc-mock/vmctl-bmc-runtime.patch
+if patch --dry-run --forward --batch --fuzz=0 --directory "$patched_source" -p1 \
+  <"$runtime_patch" >/dev/null 2>&1; then
+  patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$runtime_patch"
+elif patch --dry-run --reverse --forward --batch --fuzz=0 --directory "$patched_source" -p1 \
+  <"$runtime_patch" >/dev/null 2>&1; then
+  echo "bmc-mock uses the verified vmctl power/reset implementation"
+else
+  echo "bmc-mock source is incompatible with the verified vmctl runtime patch; update NICo main or port and validate the simulator patch" >&2
+  exit 1
+fi
+# Firmware overrides and persistent cold-start boot order are already upstream
+# in the tested NICo main source. Retain the exact upstream feature checks.
 for patch_file in \
   configurable-dpu-firmware.patch \
-  persistent-libvirt-boot-order.patch \
-  vm-restart-boot-order.patch \
-  bmc-event-log.patch \
-  hpe-warm-reset.patch; do
+  persistent-libvirt-boot-order.patch; do
   patch_path=$script_dir/bmc-mock/$patch_file
-  if patch --dry-run --batch --fuzz=0 --directory "$patched_source" -p1 \
+  if patch --dry-run --forward --batch --fuzz=0 --directory "$patched_source" -p1 \
     <"$patch_path" >/dev/null 2>&1; then
-    patch --batch --fuzz=0 --directory "$patched_source" -p1 <"$patch_path"
+    patch --forward --batch --fuzz=0 --directory "$patched_source" -p1 <"$patch_path"
     continue
   fi
-  if patch --dry-run --reverse --batch --fuzz=0 --directory "$patched_source" -p1 \
+  if patch --dry-run --reverse --forward --batch --fuzz=0 --directory "$patched_source" -p1 \
     <"$patch_path" >/dev/null 2>&1; then
     echo "bmc-mock patch already applied: $patch_file"
     continue
@@ -69,25 +69,19 @@ for patch_file in \
   case "$patch_file" in
     configurable-dpu-firmware.patch)
       if grep -Fq 'pub(super) dpu_firmware: DpuFirmwareArgs' "$bmc_source/command_line.rs" &&
-        grep -Fq 'dpu_firmware: args.dpu_firmware.clone().into()' "$bmc_source/main.rs" &&
-        grep -Fq 'firmware_versions: config.dpu_firmware.clone()' "$bmc_source/main.rs" &&
-        grep -Fq 'dpu.append_configured_firmware_inventory(&mut config)' "$bmc_source/machine_info.rs"; then
+        { { grep -Fq 'dpu_firmware: args.dpu_firmware.clone().into()' "$bmc_source/main.rs" &&
+            grep -Fq 'firmware_versions: config.dpu_firmware.clone()' "$bmc_source/main.rs"; } ||
+          grep -Fq 'firmware_versions: self.dpu_firmware.clone().into()' "$bmc_source/main.rs"; } &&
+        grep -Eq '(dpu|self)\.append_configured_firmware_inventory\(&mut config\)' "$bmc_source/machine_info.rs"; then
         echo "bmc-mock uses upstream DPU firmware overrides"
         continue
       fi
       ;;
     persistent-libvirt-boot-order.patch)
       if grep -Fq 'fn reapply_effective_boot_order(' "$bmc_source/libvirt.rs" &&
-        grep -Fq 'self.reapply_effective_boot_order()?' "$bmc_source/libvirt.rs" &&
+        grep -Eq 'self\.reapply_effective_boot_order\(\)(\.await)?\?' "$bmc_source/libvirt.rs" &&
         grep -Fq 'fn resolve_persistent_boot_selection(' "$bmc_source/redfish/computer_system.rs"; then
         echo "bmc-mock uses upstream persistent boot order"
-        continue
-      fi
-      ;;
-    vm-restart-boot-order.patch)
-      # The older downstream boot-order patch already reapplies on restarts.
-      if grep -Fq 'matches!(reset_type, On | ForceOn | GracefulRestart | ForceRestart | PowerCycle)' "$bmc_source/libvirt.rs"; then
-        echo "bmc-mock already reapplies boot selection on VM restarts"
         continue
       fi
       ;;

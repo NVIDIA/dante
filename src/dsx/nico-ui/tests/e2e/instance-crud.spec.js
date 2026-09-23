@@ -147,6 +147,7 @@ test.describe("tenant instance CRUD and lifecycle", () => {
   });
 
   test("projects advanced create and update forms to canonical instance request bodies", async ({ page, nicoApi }) => {
+    nicoApi.state.sshKeyGroups[0].status = "Synced";
     const interfaces = [
       {
         vpcPrefixId: "vpc-prefix-primary-a",
@@ -206,7 +207,7 @@ test.describe("tenant instance CRUD and lifecycle", () => {
     await control(dialog, "infinibandInterfaces").fill(JSON.stringify(infinibandInterfaces));
     await control(dialog, "nvLinkInterfaces").fill(JSON.stringify(nvLinkInterfaces));
     await control(dialog, "dpuExtensionServiceDeployments").fill(JSON.stringify(dpuExtensionServiceDeployments));
-    await control(dialog, "sshKeyGroupIds").fill('["ssh-key-group-a"]');
+    await dialog.locator('[name="selectedSSHKeyGroups"][value="ssh-key-group-a"]').check();
     await control(dialog, "labels").fill('{"purpose":"advanced-e2e","owner":"playwright"}');
     await control(dialog, "userData").fill(userData);
     await control(dialog, "phoneHomeEnabled").check();

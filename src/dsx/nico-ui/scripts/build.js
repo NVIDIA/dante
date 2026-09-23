@@ -10,6 +10,7 @@ const embeddedOutput = path.resolve(root, "../../dante/pkg/report_visualizer/nic
 const files = [
   "index.html",
   "app.js",
+  "onboarding-cli.js",
   "hardware.js",
   "hardware-view.js",
   "bootstrap.js",

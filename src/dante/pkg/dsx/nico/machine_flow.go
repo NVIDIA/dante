@@ -369,6 +369,23 @@ func (s *MachineFlowSession) doJSON(ctx context.Context, name, method, requestPa
 	}
 	started := time.Now()
 	response, err := s.client.httpClient.Do(request)
+	// Discovery can outlive the provider token. Renew once for an explicitly
+	// unauthorized observation; never replay a mutation or an uncertain result.
+	if err == nil && method == http.MethodGet && response.StatusCode == http.StatusUnauthorized {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, lifecycleResponseLimit))
+		response.Body.Close()
+		token, _, authErr := s.client.authenticate(ctx, s.req)
+		if authErr != nil {
+			op.StatusCode = http.StatusUnauthorized
+			op.DurationMS = time.Since(started).Milliseconds()
+			op.Message = "renew NICo machine-flow authentication failed"
+			return op, errors.New(op.Message)
+		}
+		s.token = token
+		request = request.Clone(ctx)
+		request.Header.Set("Authorization", "Bearer "+s.token)
+		response, err = s.client.httpClient.Do(request)
+	}
 	op.DurationMS = time.Since(started).Milliseconds()
 	if err != nil {
 		apiErr := &MachineFlowAPIError{Retryable: method == http.MethodGet, message: fmt.Sprintf("NICo machine-flow %s request failed", method)}

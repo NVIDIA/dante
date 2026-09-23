@@ -70,14 +70,9 @@
       }
       return roles;
     };
-    const kubernetesResultPromise = config.kubernetesStatusEnabled
-      ? new window.NICO_KUBERNETES.KubernetesStatusClient({ basePath: config.kubernetesApiBasePath })
-        .loadWorkloads()
-        .then((result) => ({ result }), (error) => ({ error }))
-      : Promise.resolve(null);
     let rawNICoResources;
     try {
-      rawNICoResources = await nicoClient.loadDashboardResources();
+      rawNICoResources = await nicoClient.loadDashboardResources({ includeActivity: false });
     } catch (error) {
       const status = error.status || 0;
       const message = String(error.body?.message || error.message || error);
@@ -100,53 +95,92 @@
     const data = window.NICO_ADAPTERS.adaptNICoResources(rawNICoResources);
     data.kubernetesStatus = {
       enabled: Boolean(config.kubernetesStatusEnabled),
+      loading: Boolean(config.kubernetesStatusEnabled),
       available: false,
       complete: false,
       podsAvailable: false,
       error: ""
     };
 
-    if (config.kubernetesStatusEnabled) {
+    async function finishKubernetesLoad(application) {
+      if (!config.kubernetesStatusEnabled) return;
+      const patch = { kubernetesStatus: { ...data.kubernetesStatus, loading: false } };
+      const warnings = [];
       try {
-        const outcome = await kubernetesResultPromise;
-        if (outcome.error) throw outcome.error;
-        const { result } = outcome;
+        const result = await new window.NICO_KUBERNETES.KubernetesStatusClient({ basePath: config.kubernetesApiBasePath }).loadWorkloads();
         const failedKinds = new Set(result.warnings.map((warning) => warning.kind));
         const controllerKinds = ["Deployment", "StatefulSet", "DaemonSet", "Job"];
-        data.kubernetesStatus.podsAvailable = !failedKinds.has("Pod");
-        data.kubernetesComponents = window.NICO_ADAPTERS.adaptKubernetesWorkloads(
+        patch.kubernetesStatus.podsAvailable = !failedKinds.has("Pod");
+        patch.kubernetesComponents = window.NICO_ADAPTERS.adaptKubernetesWorkloads(
           result.workloads,
           Date.now(),
-          { podsAvailable: data.kubernetesStatus.podsAvailable }
+          { podsAvailable: patch.kubernetesStatus.podsAvailable }
         );
-        data.kubernetesStatus.available = controllerKinds.some((kind) => !failedKinds.has(kind));
-        data.kubernetesStatus.complete = result.warnings.length === 0;
-        data.kubernetesStatus.error = result.warnings.map((warning) => warning.message).join("; ");
-        result.warnings.forEach((warning) => data.loadWarnings.push({
+        patch.kubernetesStatus.available = controllerKinds.some((kind) => !failedKinds.has(kind));
+        patch.kubernetesStatus.complete = result.warnings.length === 0;
+        patch.kubernetesStatus.error = result.warnings.map((warning) => warning.message).join("; ");
+        result.warnings.forEach((warning) => warnings.push({
           resource: "kubernetesComponents",
           subresource: warning.kind,
           status: warning.status,
           message: warning.message
         }));
       } catch (error) {
-        data.kubernetesStatus.error = String(error.message || error);
-        data.loadWarnings.push({
+        patch.kubernetesStatus.error = String(error.message || error);
+        warnings.push({
           resource: "kubernetesComponents",
           status: error.status || 0,
-          message: data.kubernetesStatus.error
+          message: patch.kubernetesStatus.error
         });
         console.warn("Kubernetes workload status is unavailable", error);
       }
+      application.updateBackgroundResources("kubernetesComponents", patch, warnings);
     }
 
     window.NICO_RUNTIME = Object.freeze({ nicoClient });
-    window.NICO_APP.initialize(data, {
+    let application;
+    let auditPromise = null;
+    let auditGeneration = 0;
+    const auditContext = (resources, roles) => JSON.stringify([
+      resources.activityDeferred === true, resources.currentProvider?.id, resources.currentTenant?.id,
+      resources.serviceAccount?.infrastructureProviderId, resources.serviceAccount?.tenantId, [...roles].sort()
+    ]);
+    let currentAuditContext = auditContext(rawNICoResources, authorizationRoles);
+    function loadAuditActivity() {
+      if (auditPromise) return auditPromise;
+      const generation = ++auditGeneration;
+      application.updateBackgroundResources("activity", { activityLoading: true });
+      auditPromise = (async () => {
+        let activity = [];
+        const warnings = [];
+        try { activity = await nicoClient.listAll("activity"); }
+        catch (error) {
+          activity = Array.isArray(error.partialItems) ? error.partialItems : [];
+          warnings.push({ resource: "activity", status: error.status || 0,
+            message: error.status === 403 ? "Forbidden for the current API authorization context" : String(error.message || error),
+            ...(activity.length ? { partialCount: activity.length } : {}) });
+        }
+        if (generation !== auditGeneration) return;
+        const adapted = window.NICO_ADAPTERS.adaptNICoResources({ activity });
+        application.updateBackgroundResources("activity", { activity: adapted.activity, activityLoading: false }, warnings);
+      })().finally(() => { if (generation === auditGeneration) auditPromise = null; });
+      return auditPromise;
+    }
+    application = window.NICO_APP.initialize(data, {
       ...config,
       nicoClient,
       authorizationRoles,
       reloadNICoResources: async () => {
-        const refreshed = await nicoClient.loadDashboardResources();
+        const refreshed = await nicoClient.loadDashboardResources({ includeActivity: false });
         const refreshedRoles = await resolveAuthorizationRoles(refreshed);
+        const nextAuditContext = auditContext(refreshed, refreshedRoles);
+        if (nextAuditContext !== currentAuditContext) {
+          currentAuditContext = nextAuditContext;
+          auditGeneration++;
+          auditPromise = null;
+          application.updateBackgroundResources("activity", { activity: [], activityLoading: refreshed.activityDeferred === true });
+        }
+        if (refreshed.activityDeferred) void loadAuditActivity();
         authorizationRoles.splice(0, authorizationRoles.length, ...refreshedRoles);
         refreshed.authorization = { roles: refreshedRoles };
         return window.NICO_ADAPTERS.adaptNICoResources(refreshed);
@@ -157,6 +191,8 @@
         return window.NICO_ADAPTERS.adaptTaskRun({ ...detail, siteId: detail?.siteId || siteId });
       }
     });
+    if (rawNICoResources.activityDeferred) void loadAuditActivity();
+    void finishKubernetesLoad(application);
   } catch (error) {
     showFatalError(error);
   }

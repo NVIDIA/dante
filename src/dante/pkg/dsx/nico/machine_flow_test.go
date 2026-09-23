@@ -226,6 +226,49 @@ func TestMachineFlowReadErrorsAreRetryableButMutationsAreNot(t *testing.T) {
 	assert.Assert(t, !IsRetryableMachineFlowReadError(mutationErr))
 }
 
+func TestMachineFlowRenewsExpiredReadAuthenticationOnce(t *testing.T) {
+	for _, scenario := range []struct {
+		name, method                                    string
+		authStatus, retryStatus, wantRequests, wantAuth int
+		wantPass                                        bool
+	}{
+		{"renewed read", http.MethodGet, http.StatusOK, http.StatusOK, 2, 1, true},
+		{"still unauthorized", http.MethodGet, http.StatusOK, http.StatusUnauthorized, 2, 1, false},
+		{"renewal rejected", http.MethodGet, http.StatusUnauthorized, http.StatusOK, 1, 1, false},
+		{"mutation not replayed", http.MethodPost, http.StatusOK, http.StatusOK, 1, 0, false},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			requests, authentications := 0, 0
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/token" {
+					authentications++
+					writeLifecycleJSON(t, w, scenario.authStatus, map[string]any{"access_token": "renewed-secret"})
+					return
+				}
+				requests++
+				if requests == 1 {
+					assert.Equal(t, r.Header.Get("Authorization"), "Bearer expired-secret")
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				assert.Equal(t, r.Header.Get("Authorization"), "Bearer renewed-secret")
+				writeLifecycleJSON(t, w, scenario.retryStatus, map[string]any{"id": "machine-1"})
+			})
+			session := &MachineFlowSession{
+				client: NewLifecycleHTTPClient(handlerHTTPClient(handler), false),
+				req:    LifecycleRequest{BaseURL: "http://nico.test", TokenURL: "http://nico.test/token", Organization: "test-org", ClientID: "dante", ClientSecret: "server-secret"},
+				token:  "expired-secret",
+			}
+			op, err := session.doJSON(context.Background(), "observe", scenario.method, "/machine/machine-1", "/machine/{id}", nil, []int{http.StatusOK}, nil)
+			assert.Equal(t, requests, scenario.wantRequests)
+			assert.Equal(t, authentications, scenario.wantAuth)
+			assert.Equal(t, op.Passed, scenario.wantPass)
+			assert.Equal(t, err == nil, scenario.wantPass)
+			assert.Assert(t, !strings.Contains(op.Message, "secret"))
+		})
+	}
+}
+
 func TestMachineFlowContractMergesCanonicalParameterRoutes(t *testing.T) {
 	spec := strings.ReplaceAll(dryRunOpenAPIContract,
 		"/v2/org/{org}/nico/expected-machine/{expectedMachineId}: {get: {}, patch: {}, delete: {}}",

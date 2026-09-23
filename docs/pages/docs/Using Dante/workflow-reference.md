@@ -600,6 +600,8 @@ global:
       data_mode: live
       organization: test-org
       nico_api_base_path: "/proxy/nico-rest/"
+      # Optional trusted-lab draft, automatically fills Add expected machine:
+      # prepared_machine_file: /absolute/path/to/expected-machine.json
       development_auth:
         enabled: true
         client_id: ncx-service
@@ -645,6 +647,28 @@ docker run --rm -it \
   dante-local-run:latest \
   execute --workspace /workspace --config dante.yaml
 ```
+
+### Prepared Expected Machine draft
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `global.visualizer.nico_ui.prepared_machine_file` | Empty (disabled) | Absolute server-local path to one Expected Machine create-request JSON object, at most 64 KiB. Requires `data_mode: live` and `development_auth.enabled: true`. |
+| `global.visualizer.nico_ui.prepared_os_file` | Empty (disabled) | Absolute server-local path to a prepared Operating System JSON draft, at most 64 KiB. Served only in live development-auth mode when preparing an onboarding CLI command. |
+| `global.visualizer.nico_ui.cli_download_directory` | Empty (disabled) | Directory containing platform-specific nicocli binaries for terminal setup. Serves only the four supported filenames and their SHA-256 manifest; does not execute commands. |
+| `global.visualizer.nico_ui.instance_ssh_user` | `rocky` | Default guest username in the final onboarding connection command. |
+| `global.visualizer.nico_ui.instance_ssh_jump_host` | Empty (direct SSH) | SSH alias on the user's computer for an isolated lab connection helper. |
+| `global.visualizer.nico_ui.instance_ssh_helper` | Empty | Absolute path on that host to a helper accepting `--address` and `--user`. Commands are only prepared for the user's terminal. |
+
+When configured, opening **Add expected machine** automatically fills an editable
+draft. The operator must review and submit it to create a resource. Include
+`bmcMacAddress`, `chassisSerialNumber` and a boolean `isDpfEnabled`; `siteId` may
+be omitted to use the selected authorized Site. Other supported fields follow
+the Expected Machine create request, including optional BMC credentials.
+The file is read on demand, not embedded in JavaScript or runtime configuration,
+and responses are marked `no-store`. Its contents are accessible to users who
+can reach the trusted development UI. Use disposable lab credentials, restrict
+Visualizer access and keep the file private on the server. This option works
+on Mac and Linux; **Use another file** remains available in the dialog.
 
 ## Running Dante with Workflow Files
 
