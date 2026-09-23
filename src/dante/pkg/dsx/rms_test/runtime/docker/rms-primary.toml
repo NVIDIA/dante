@@ -1,0 +1,13 @@
+port = 8801
+
+[metrics]
+port = 8811
+
+[tls]
+insecure = true
+
+[switches]
+insecure_switch = true
+
+[workflows]
+firmware_dir = "/var/lib/rack-management/firmware"

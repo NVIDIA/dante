@@ -1,0 +1,55 @@
+# syntax=docker/dockerfile:1.7
+
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+FROM rust:1.96.0-bookworm AS builder
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+ARG SOURCE_REVISION
+ARG RUST_TOOLCHAIN=nightly-2026-05-26
+
+ENV CARGO_NET_GIT_FETCH_WITH_CLI=true \
+    RUSTUP_TOOLCHAIN="$RUST_TOOLCHAIN"
+
+RUN test -n "$SOURCE_REVISION" \
+    && rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates clang cmake git libpq-dev libssl-dev libudev-dev mold pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /source
+COPY . .
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/source/target,sharing=locked \
+    --mount=type=ssh,required=true \
+    set -eu; \
+    export GIT_CONFIG_COUNT=1; \
+    export GIT_CONFIG_KEY_0='url.ssh://git@gitlab-master.nvidia.com:12051/.insteadOf'; \
+    export GIT_CONFIG_VALUE_0='https://gitlab-master.nvidia.com/'; \
+    export GIT_SSH_COMMAND='ssh -o StrictHostKeyChecking=accept-new'; \
+    RUSTFLAGS='--cap-lints=warn' RUSTC_WRAPPER= cargo build --profile ci \
+        --package stratumsim --bin stratumsim \
+        --package stratumsimctl --bin stratumsimctl; \
+    install -d /artifacts; \
+    install -m 0755 target/ci/stratumsim target/ci/stratumsimctl /artifacts
+
+FROM debian:bookworm-slim AS runtime
+
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.revision="$SOURCE_REVISION"
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        bash ca-certificates curl jq libpq5 libssl3 libudev1 openssl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /artifacts/stratumsim /usr/local/bin/stratumsim
+COPY --from=builder /artifacts/stratumsimctl /usr/local/bin/stratumsimctl
+
+ENTRYPOINT ["/usr/local/bin/stratumsim"]
