@@ -298,7 +298,7 @@
     {
       "id": "switch-credential-refresh-and-readback",
       "label": "Switch credential refresh and readback",
-      "description": "Refresh primary RMS inventory after password rotation, then verify firmware and image reads with the updated credentials.",
+      "description": "Refresh primary RMS inventory after password rotation, then verify firmware, image, and fabric-state reads with the updated credentials.",
       "scope": "switch_non_mtls",
       "rms_instance": "primary",
       "sections": [63, 64, 65, 66]
@@ -1200,6 +1200,27 @@
           "expected_result_topology_type": "vr_nvl72r1_c2g4_topology",
           "expected_result_primary_switch_node_id": "switch-01",
           "poll_timeout_seconds": 600
+        },
+        {
+          "action": "get_scale_up_fabric_status",
+          "label": "RMS test fabric repair: verify one primary across the rack",
+          "description": "Reads the full rack through RMS after drift repair and verifies the intended topology and primary assignment were restored.",
+          "nodes": "switches",
+          "expected_status": "RETURN_CODE_SUCCESS",
+          "expected_topology_type": "vr_nvl72r1_c2g4_topology",
+          "expected_enabled_nodes": [
+            "switch-01"
+          ],
+          "expected_disabled_nodes": [
+            "switch-02",
+            "switch-03",
+            "switch-04",
+            "switch-05",
+            "switch-06",
+            "switch-07",
+            "switch-08",
+            "switch-09"
+          ]
         }
       ]
     },
@@ -1343,10 +1364,23 @@
       "expected_status": "RETURN_CODE_SUCCESS"
     },
     {
-      "action": "list_switch_system_images",
-      "label": "RMS test after mTLS removal: list switch system images",
-      "description": "Verifies every switch system-image endpoint remains available through refreshed primary RMS after NVUE mTLS removal.",
-      "nodes": "switches"
+      "label": "RMS test switch reads after credential refresh",
+      "description": "Verifies image and NVUE state reads through primary RMS after switch password rotation and inventory refresh.",
+      "steps": [
+        {
+          "action": "list_switch_system_images",
+          "label": "RMS test after mTLS removal: list switch system images",
+          "description": "Verifies every switch system-image endpoint remains available through refreshed primary RMS after NVUE mTLS removal.",
+          "nodes": "switches"
+        },
+        {
+          "action": "get_scale_up_fabric_state",
+          "label": "RMS test credential refresh: read primary switch fabric state",
+          "description": "Reads the primary switch through RMS NVUE using the rotated credentials and verifies the repaired fabric remains enabled.",
+          "nodes": "primary_switch",
+          "expected_enabled": true
+        }
+      ]
     }
   ]
 }

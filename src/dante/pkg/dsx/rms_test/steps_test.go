@@ -171,7 +171,7 @@ func TestLoadProcedureTestGroupsRejectsUnknownSetup(t *testing.T) {
 	assert.ErrorContains(t, err, "references undefined setup")
 }
 
-func TestEmbeddedProcedureHasOneVersionCheckAnd109Tests(t *testing.T) {
+func TestEmbeddedProcedureHasOneVersionCheckAnd111Tests(t *testing.T) {
 	req := validRequest(t.TempDir())
 	req.RuntimeDir = filepath.Join(t.TempDir(), "runtime")
 	runtimePath, _, err := stageRuntime(req)
@@ -195,7 +195,7 @@ func TestEmbeddedProcedureHasOneVersionCheckAnd109Tests(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, testCount, 109)
+	assert.Equal(t, testCount, 111)
 	assert.Equal(t, versionChecks, 1)
 }
 
