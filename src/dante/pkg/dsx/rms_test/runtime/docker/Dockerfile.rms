@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1.7
+
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Build an unmodified nv-rms checkout for the local test environment without
+# depending on NVIDIA-internal container base images.
+FROM rust:1.96.0-bookworm AS builder
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        clang \
+        cmake \
+        libprotobuf-dev \
+        pkg-config \
+        protobuf-compiler \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+ENV HOME=/root
+
+COPY rust-toolchain.toml .
+COPY Cargo.toml Cargo.lock deny.toml ./
+COPY .cargo/ .cargo/
+COPY crates/ crates/
+
+# The repository config selects lld for developer machines. The container uses
+# the default system linker, matching the repository's production Dockerfile.
+RUN sed -i '/fuse-ld=lld/d' .cargo/config.toml \
+    && cargo build --locked --release --workspace
+
+FROM debian:bookworm-slim AS release
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        ipmitool \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /app/target/release/rackmanagementservice /usr/local/bin/
+COPY --from=builder /app/target/release/nvfwupd /usr/local/bin/
+
+EXPOSE 8801
+
+ENTRYPOINT ["rackmanagementservice"]
