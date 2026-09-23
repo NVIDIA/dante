@@ -101,6 +101,7 @@ COPY --from=stream-client-builder /app/dante/src/web-client/web/dist /app/dante/
 # the frontend assets copied above embedded in the binary; do not rebuild those
 # assets here because that work belongs to the earlier Node builder stage.
 RUN just dante-build-from-embedded-assets
+RUN go build -C /app/dante/src/dante -trimpath -buildvcs=false -o rms-test-runner ./cmd/rms-test-runner
 
 WORKDIR /source
 RUN cd /app/dante/src/dante && go mod vendor
@@ -529,6 +530,7 @@ COPY --from=udprouter-builder /app/src/udprouter/udprouter /udprouter/udprouter
 ENV PATH="${PATH}:/udprouter"
 RUN udprouter --help || true
 COPY --from=go-builder /app/dante/src/dante/dante /bin/dante
+COPY --from=go-builder /app/dante/src/dante/rms-test-runner /bin/rms-test-runner
 
 COPY src/dante/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

@@ -19,8 +19,8 @@ func TestEmbeddedProcedureOnlyUsesImplementedActions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(steps) != 109 {
-		t.Fatalf("procedure contains %d tests, expected 109", len(steps))
+	if len(steps) != 111 {
+		t.Fatalf("procedure contains %d tests, expected 111", len(steps))
 	}
 }
 
@@ -113,8 +113,11 @@ func TestEmbeddedProcedureEndsWithSwitchReadbackWithoutUnsupportedResets(t *test
 		}
 	}
 
-	if document.Steps[65].Action != "list_switch_system_images" {
-		t.Fatalf("terminal switch readback is missing: %+v", document.Steps[65])
+	terminalReadbacks := document.Steps[65].Steps
+	if len(terminalReadbacks) != 2 ||
+		terminalReadbacks[0].Action != "list_switch_system_images" ||
+		terminalReadbacks[1].Action != "get_scale_up_fabric_state" {
+		t.Fatalf("terminal switch readbacks are missing: %+v", document.Steps[65])
 	}
 	for _, test := range flatten(document.Steps) {
 		if test.Action == "batch_reset_switch_sdn_factory_default" || test.Action == "batch_reset_switch_factory_default" {
@@ -193,8 +196,37 @@ func TestEmbeddedProcedureGroupsPartitionAllTests(t *testing.T) {
 		t.Fatalf("groups cover %d of %d procedure sections", len(sections), len(document.Steps))
 	}
 
-	if groupTests != 109 {
-		t.Fatalf("groups contain %d tests, expected 109", groupTests)
+	if groupTests != 111 {
+		t.Fatalf("groups contain %d tests, expected 111", groupTests)
+	}
+}
+
+func TestEmbeddedProcedureVerifiesFabricRepairAndCredentialRefresh(t *testing.T) {
+	path := filepath.Join("..", "runtime", "procedures", "main", "vr_nvl72_full_rack_tests.json")
+
+	fabricTests, err := loadSteps(path, "switch-fabric-manager-v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastFabricTest := fabricTests[len(fabricTests)-1]
+	if lastFabricTest.Action != "get_scale_up_fabric_status" ||
+		lastFabricTest.ExpectedStatus != "RETURN_CODE_SUCCESS" ||
+		len(lastFabricTest.ExpectedEnabledNodes) != 1 ||
+		lastFabricTest.ExpectedEnabledNodes[0] != "switch-01" ||
+		len(lastFabricTest.ExpectedDisabledNodes) != 8 {
+		t.Fatalf("fabric repair lacks full-rack RMS status readback: %+v", lastFabricTest)
+	}
+
+	credentialTests, err := loadSteps(path, "switch-credential-refresh-and-readback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastCredentialTest := credentialTests[len(credentialTests)-1]
+	if lastCredentialTest.Action != "get_scale_up_fabric_state" ||
+		lastCredentialTest.Nodes != "primary_switch" ||
+		lastCredentialTest.ExpectedEnabled == nil ||
+		!*lastCredentialTest.ExpectedEnabled {
+		t.Fatalf("credential refresh lacks RMS NVUE state readback: %+v", lastCredentialTest)
 	}
 }
 
