@@ -5,6 +5,7 @@ package deploy_event_bus
 
 import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/eventbus"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/imagebuild"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -39,7 +40,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	if err := eventbus.DeployReleases(client, t.conf.Releases); err != nil {
+	releases, err := imagebuild.PrepareExchange(client, t.conf.BuildImages, t.conf.GitLabRepo, t.conf.ImageBuild, t.conf.Releases)
+	if err != nil {
+		return r, err
+	}
+	if err := eventbus.DeployReleases(client, releases); err != nil {
 		return r, err
 	}
 	r.DeployEventBus = &types.Result{Deployed: true}

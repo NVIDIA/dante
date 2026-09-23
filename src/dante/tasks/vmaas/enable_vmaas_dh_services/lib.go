@@ -4,6 +4,7 @@
 package enable_vmaas_dh_services
 
 import (
+	"github.com/nvidia/dante/src/dante/pkg/dsx/imagebuild"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/launchlayer"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
@@ -36,11 +37,20 @@ func (t Task) GetName() string { return TaskName }
 // downgraded a release that had been pinned to another version.
 func (t Task) chartSelection(r tasks.WorkflowResults) nico_types.HelmReleaseOverride {
 	selection := launchlayer.ChartSelection(t.conf.LaunchLayerVersion, t.conf.Chart)
-	if selection.Ref == "" && selection.Version == "" && r.DeployLaunchLayerDh != nil && r.DeployLaunchLayerDh.Version != "" {
+	if selection.Ref == "" && selection.Version == "" && r.DeployLaunchLayerDh != nil && (r.DeployLaunchLayerDh.Version != "" || r.DeployLaunchLayerDh.ChartRef != "") {
 		if r.DeployLaunchLayerDh.ChartRef != launchlayer.DefaultChartRef {
 			selection.Ref = r.DeployLaunchLayerDh.ChartRef
 		}
 		selection.Version = r.DeployLaunchLayerDh.Version
+	}
+	// global.defaults.launch_layer_version populates the task's own version,
+	// even when it selects the very same DH chart. Preserve that run's source
+	// image values in this case too; a different chart/version stays independent.
+	if dh := r.DeployLaunchLayerDh; dh != nil {
+		ref, version := launchlayer.ResolveChart(selection)
+		if ref == dh.ChartRef && version == dh.Version {
+			selection.ValuesFiles = append(append([]string(nil), dh.ChartValuesFiles...), selection.ValuesFiles...)
+		}
 	}
 	return selection
 }
@@ -58,6 +68,10 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	selection := t.chartSelection(r)
+	selection, err = imagebuild.Prepare(client, t.conf.BuildImages, t.conf.GitLabRepo, t.conf.ImageBuild, imagebuild.DH, selection)
+	if err != nil {
+		return r, err
+	}
 	if err := launchlayer.DeployLaunchLayerDHWithVMaaSServices(client, selection); err != nil {
 		return r, err
 	}
