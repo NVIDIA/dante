@@ -26,6 +26,9 @@ adapter=$runtime/source/dante
 example=$runtime/source/examples/nico-local-dpf
 lab=$runtime/source/library/nico/lab
 export DANTE_DPF_RUNTIME=$runtime
+# The media publisher runs on this host and consumes the workspace binary.
+# Guest images retain their separate /usr/local/libexec installation paths.
+export NICO_LOCAL_INSTALLER_MEDIA="$runtime/bin/installer-media"
 bash "$adapter/preflight.sh"
 python3 "$adapter/core_values.py" "$runtime" check
 bash "$adapter/networks.sh" prepare

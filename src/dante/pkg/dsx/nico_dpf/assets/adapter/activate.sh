@@ -38,7 +38,7 @@ start_unit() {
       --property=RestartSec=2s "$@"
   fi
 }
-start_unit compatibility "$lab/enable-dpf-compatibility.sh"
+start_unit compatibility /usr/bin/env "NICO_LOCAL_HOST_COUNT=$NICO_LOCAL_HOST_COUNT" "$lab/enable-dpf-compatibility.sh"
 for attempt in {1..60}; do
   if sudo -n test -s "$runtime/dpf-compatibility/registry.crt" && \
      sudo -n test -s "$runtime/dpf-compatibility/redfish.crt"; then break; fi

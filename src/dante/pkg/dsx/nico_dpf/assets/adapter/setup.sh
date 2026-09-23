@@ -14,4 +14,4 @@ verify_runtime_cluster_artifacts
 ensure_multus_crd
 configure_flannel_interface
 VM_BIN="$VM_BIN" bash "$example_dir/configure-dpf-topology.sh"
-bash "$DANTE_DPF_SOURCE/dante/wait-bfb.sh"
+bash "$(dirname -- "${BASH_SOURCE[0]}")/wait-bfb.sh"

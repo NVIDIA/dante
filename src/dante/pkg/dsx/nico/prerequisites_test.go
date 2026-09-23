@@ -5,6 +5,7 @@ package nico
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,6 +15,35 @@ import (
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"gotest.tools/v3/assert"
 )
+
+func TestPrerequisiteOperatorNativeArchitecture(t *testing.T) {
+	for _, test := range []struct {
+		arch, chart string
+		native      bool
+	}{
+		{"aarch64", "postgres-operator/postgres-operator", true},
+		{"arm64", "postgres-operator/postgres-operator", true},
+		{"x86_64", "postgres-operator/postgres-operator", false},
+		{"aarch64", "jetstack/cert-manager", false},
+	} {
+		t.Run(test.arch+"/"+test.chart, func(t *testing.T) {
+			root := t.TempDir()
+			for name, body := range map[string]string{
+				"uname":   "#!/bin/sh\nprintf '%s\\n' '" + test.arch + "'\n",
+				"helm":    "#!/bin/sh\nprintf '%s\\n' \"$@\"\n",
+				"wrapper": prerequisiteHelmDownloadRetry,
+			} {
+				assert.NilError(t, os.WriteFile(filepath.Join(root, name), []byte(body), 0700))
+			}
+			command := exec.Command("bash", filepath.Join(root, "wrapper"), "upgrade", "--install", "operator", test.chart, "--version", "1.11.0")
+			command.Env = append(os.Environ(), "PATH="+root+":"+os.Getenv("PATH"), "DANTE_NICO_HELM_BINARY="+filepath.Join(root, "helm"), "DANTE_NICO_HELM_RETRY_DIR="+root, "DANTE_NICO_HELM_DOWNLOAD_ATTEMPTS=1")
+			output, err := command.CombinedOutput()
+			assert.NilError(t, err, string(output))
+			assert.Equal(t, strings.Contains(string(output), "image.registry=ghcr.io\n--set-string\nimage.repository=zalando/postgres-operator"), test.native)
+			assert.Assert(t, strings.Contains(string(output), "--version\n1.11.0\n"))
+		})
+	}
+}
 
 func TestPrerequisiteChartDownloadRetryBoundary(t *testing.T) {
 	archiveError := "Error: failed to fetch https://charts.example.test/node-feature-discovery-chart-0.18.3.tgz : "

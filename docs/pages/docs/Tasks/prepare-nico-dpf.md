@@ -36,9 +36,11 @@ checks their recorded IDs before startup and removes them during cleanup; the
 stack owns the internal uplink and host links.
 
 The runtime user needs KVM access, Docker, Helm with OCI support, and passwordless
-sudo. Preparation uses `vm host setup --apply --development --native-devices`
+sudo. Preparation uses `vm host setup --apply --development --native-devices --skip-deps`
 to install the matching native QEMU frontend while retaining the workspace-local
-executable. On x86 build hosts, the ARM64 guest agent requires
+executable. `install-nico-vm-prereqs` supplies its build dependencies and owns
+the apt repository configuration, avoiding duplicate HashiCorp signing-key
+entries. On x86 build hosts, the ARM64 guest agent requires
 `aarch64-linux-gnu-gcc`. Supply official MFT 4.34.1-25 packages on the remote host
 using the parameters below. The first build downloads Ubuntu, Go, DOCA/HBN,
 and CNI inputs and can take hours; ARM64 DPUs use emulation on x86 hosts.

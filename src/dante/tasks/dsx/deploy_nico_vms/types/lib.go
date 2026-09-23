@@ -26,10 +26,12 @@ type Config struct {
 }
 
 type DPFConfig struct {
-	Enabled *bool `yaml:"enabled" default:"false" helptext:"Deploy the prepared three-host DPF topology against existing MicroK8s; requires prepare-nico-dpf"`
+	Enabled          *bool `yaml:"enabled" default:"false" helptext:"Deploy the prepared three-host DPF topology against existing MicroK8s; requires prepare-nico-dpf"`
+	ControlPlaneOnly *bool `yaml:"control_plane_only" default:"false" helptext:"Reconcile only the DPU-facing API endpoint and server certificate of an activated DPF deployment; do not operate on VMs or retry provisioning"`
 }
 
 type Result struct {
+	ControlPlaneOnly bool                  `yaml:"control_plane_only,omitempty"`
 	DPFEnabled       bool                  `yaml:"dpf_enabled"`
 	WorkingDirectory string                `yaml:"working_directory"`
 	VMBinaryPath     string                `yaml:"vm_binary_path"`

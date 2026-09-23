@@ -17,7 +17,16 @@ example=$runtime/source/examples/nico-local-dpf
 lab=$runtime/source/library/nico/lab
 export DANTE_DPF_RUNTIME=$runtime
 test -f "$runtime/prepared"
-bash "$adapter/networks.sh" verify
+reconcile_api() {
+  sudo -n python3 "${DANTE_DPF_ASSET_DIRECTORY:?}/dante/api_endpoint.py" "$runtime" "$KUBECTL_BIN" "$KUBECONFIG"
+}
+if [[ ${DANTE_DPF_CONTROL_PLANE_ONLY:-false} == true ]]; then
+  test -f "$runtime/activated"
+  test -f "$runtime/stack-owned"
+  reconcile_api
+  exit 0
+fi
+bash "${DANTE_DPF_ASSET_DIRECTORY:?}/dante/networks.sh" verify
 if [[ ! -f $runtime/stack-owned ]]; then
   existing=$("$VM_BIN" --state-dir "$VM_STATE_DIR" ps --format json)
   python3 - "$example/vm.yaml" "$existing" <<'PY'
@@ -38,8 +47,24 @@ if [[ ! -f $runtime/activated ]]; then
   bash "$adapter/activate.sh"
   touch "$runtime/activated"
 fi
+reconcile_api
+# Reconcile the topology count for existing transient units as well as fresh
+# deployments. systemd-run does not inherit the caller's exported environment.
+unit=$DANTE_DPF_UNIT_PREFIX-compatibility.service
+dropin=/run/systemd/system/$unit.d/20-dante-topology.conf
+[[ $NICO_LOCAL_HOST_COUNT == 3 ]] || { echo 'unexpected modeled DPF topology size' >&2; exit 1; }
+if ! sudo -n test -f "$dropin" || ! sudo -n grep -qx 'Environment=NICO_LOCAL_HOST_COUNT=3' "$dropin"; then
+  [[ $(sudo -n systemctl show "$unit" --property=FragmentPath --value) == "/run/systemd/transient/$unit" ]] || {
+    echo 'refusing to update an unowned compatibility service' >&2; exit 1;
+  }
+  sudo -n install -d -m 0755 "/run/systemd/system/$unit.d"
+  printf '[Service]\nEnvironment=NICO_LOCAL_HOST_COUNT=3\n' | sudo -n tee "$dropin" >/dev/null
+  sudo -n systemctl daemon-reload
+  sudo -n systemctl restart "$unit"
+fi
 "$VM_BIN" --state-dir "$VM_STATE_DIR" stack up -f "$example/vm.yaml"
 "$example/start-power-controller.sh"
-bash "$adapter/setup.sh"
+# Use current lifecycle validation with the recorded image/configuration inputs.
+bash "${DANTE_DPF_ASSET_DIRECTORY:?}/dante/setup.sh"
 "$example/verify.sh"
 touch "$runtime/deployed"

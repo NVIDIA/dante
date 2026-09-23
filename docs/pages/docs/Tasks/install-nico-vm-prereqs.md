@@ -135,11 +135,11 @@ an equivalent generated artifact directory.
 
 ## Installed packages
 
-The apt-managed set includes x86 and ARM QEMU, qemu-img, qemu-user-static,
+The apt-managed set includes x86 and ARM QEMU, qemu-img, QEMU user emulation,
 iPXE, OVMF, AAVMF, the AArch64 cross compiler, networking tools, OpenSSH, ACL,
 AppArmor, WireGuard, xorriso, Go, Make, jq, Skopeo, and supporting host utilities.
 Packer is installed from the HashiCorp apt repository. The foreign-architecture
-`qemu-user-static` registration is activated and validated before installation
+QEMU binfmt registration is activated and validated before installation
 continues on every supported host.
 These packages are DANTE-owned when they were absent at the beginning of the
 task. Do not preinstall them merely to satisfy this task: the ownership marker
