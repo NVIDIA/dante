@@ -67,17 +67,21 @@ type TenantSDNResult struct {
 // soon as the worker appears; validate-vmaas-tenant checks them afterwards.
 //
 // Steps: extract the mirrored admin kubeconfig to the admin host, create the
-// SDN namespaces and the NGC pull secret in each, then the four releases.
-// Idempotent.
+// SDN namespaces and the NGC pull secret in each, stamp the reflector
+// annotations on the copy in ReflectorSourceNamespace (dsx-sbom's
+// launchlayer namespace) so reflector mirrors it into every VPC namespace,
+// then the four releases. Idempotent.
 func InstallTenantSDN(client nico.Client, req TenantSDNRequest) (TenantSDNResult, error) {
 	req = req.withDefaults()
-	namespaces := []string{MultusNamespace, FRRK8sNamespace, OVNKubernetesNamespace}
+	namespaces := []string{MultusNamespace, FRRK8sNamespace, OVNKubernetesNamespace, ReflectorSourceNamespace}
 	output, err := client.RunScriptCapture(tenantKubeconfigAndNamespacesScript, map[string]string{
 		"DANTE_MIRROR_NAMESPACE":        req.MirrorNamespace,
 		"DANTE_MIRROR_SECRET":           req.MirrorSecretName,
 		"DANTE_SDN_NAMESPACES":          strings.Join(namespaces, " "),
 		"DANTE_PULL_SECRET_NAME":        req.PullSecretName,
 		"DANTE_NGC_LAUNCHLAYER_API_KEY": req.NGCAPIKey,
+		"DANTE_REFLECT_SOURCE_NS":       ReflectorSourceNamespace,
+		"DANTE_REFLECT_AUTO_NAMESPACES": ReflectorAutoNamespaces,
 	})
 	if output != "" {
 		fmt.Println(strings.TrimRight(output, "\n"))
@@ -225,6 +229,19 @@ for sdn_ns in ${DANTE_SDN_NAMESPACES}; do
   else
     echo "PRECONDITION FAILED: no NGC API key given and $sdn_ns/${DANTE_PULL_SECRET_NAME} does not exist" >&2
     exit 1
+  fi
+  # The copy in the reflector source namespace carries the reflection
+  # annotations (dsx-sbom cronjob-sync-image-pull-secret.yaml stamps the
+  # same three). 'create --dry-run | apply' drops annotations, so they are
+  # added afterwards; --overwrite also repairs a copy seeded before this
+  # existed. Reflector mirrors the secret into every namespace matching the
+  # regex (VPC namespaces are the only UUID-named ones on the tenant).
+  if [ "$sdn_ns" = "${DANTE_REFLECT_SOURCE_NS}" ]; then
+    tk -n "$sdn_ns" annotate secret "${DANTE_PULL_SECRET_NAME}" --overwrite \
+      reflector.v1.k8s.emberstack.com/reflection-allowed=true \
+      reflector.v1.k8s.emberstack.com/reflection-auto-enabled=true \
+      "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces=${DANTE_REFLECT_AUTO_NAMESPACES}" >/dev/null
+    echo "reflector source $sdn_ns/${DANTE_PULL_SECRET_NAME}: mirrored into namespaces matching ${DANTE_REFLECT_AUTO_NAMESPACES}"
   fi
 done
 echo "DANTE_TENANT_API_SERVER=${server}"

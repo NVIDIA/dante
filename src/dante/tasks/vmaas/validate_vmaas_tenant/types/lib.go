@@ -10,6 +10,7 @@ type Config struct {
 	MinNodes             int    `yaml:"min_nodes" default:"1" helptext:"Minimum number of Ready tenant nodes"`
 	ExpectVirtualization *bool  `yaml:"expect_virtualization" default:"true" helptext:"Also check the virtualization stack (cpu+gpu workers, KubeVirt/CDI Deployed, longhorn default class, gpu-operator, allocator VM capacity)"`
 	SkipGPUOperator      *bool  `yaml:"skip_gpu_operator" default:"false" helptext:"Do not expect gpu-operator (mirror install-vmaas-tenant-virtualization's skip_gpu_operator)"`
+	SkipKyverno          *bool  `yaml:"skip_kyverno" default:"false" helptext:"Do not expect Kyverno and the vm-launcher-imagepullsecret policy (mirror install-vmaas-tenant-virtualization's skip_kyverno)"`
 	WaitSeconds          int    `yaml:"wait_seconds" default:"600" helptext:"How long to keep retrying the checks before the result is final (SDN images are pulled after the join)"`
 }
 

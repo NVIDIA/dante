@@ -60,9 +60,9 @@ cluster *before* the worker is requested.
 |---|---|
 | [`apply-launch-layer-settings`](../launch-layer/apply_launch_layer_settings) | (tasks/launch-layer) PATCHes the settings payload, including the `nke-worker:1.0.0` cluster-node profile, into the running settings service |
 | [`deploy-launch-layer-dh`](../launch-layer/deploy_launch_layer_dh) | (tasks/launch-layer) upgrades the DH release with the `spark-arm-node` instance type (`compute-form: baremetal-node`, `cluster-node-profile: nke-worker:1.0.0`) and the controller's longer SSH command timeout |
-| [`install-vmaas-tenant-sdn`](./install_vmaas_tenant_sdn) | Extracts the mirrored tenant kubeconfig to `~/.dante/vmaas/tenant-admin.conf`, seeds the NGC pull secret into `kube-system`, `frr-k8s-system` and `ovn-kubernetes`, and installs multus 1.0.9, frr-k8s 0.0.25-1, ovn-kubernetes 1.5.14 (chart profile `values-vmaas-no-dpu-ovn-ic.yaml` + `values-images.yaml`) and reflector 10.0.22 without `--wait` |
+| [`install-vmaas-tenant-sdn`](./install_vmaas_tenant_sdn) | Extracts the mirrored tenant kubeconfig to `~/.dante/vmaas/tenant-admin.conf`, seeds the NGC pull secret into `kube-system`, `frr-k8s-system`, `ovn-kubernetes` and `launchlayer` (the `launchlayer` copy carries the reflector annotations that mirror it into every UUID-named VPC namespace, as dsx-sbom's pull-secret syncer does), and installs multus 1.0.9, frr-k8s 0.0.25-1, ovn-kubernetes 1.5.14 (chart profile `values-vmaas-no-dpu-ovn-ic.yaml` + `values-images.yaml`) and reflector 10.0.22 without `--wait` |
 | [`provision-vmaas-tenant-worker`](./provision_vmaas_tenant_worker) | Grants the owner tenant quota when missing, ensures a BARE_METAL VPC and an SSH key, then POSTs one request per configured instance type back to back (default `spark-arm-node`, the `nodeType=cpu` worker, and `spark-arm-gpu-node`, the `nodeType=gpu` VM-capacity worker) so the hosts install in parallel, and follows each through request, instance, BareMetalInstance conditions and tenant node until RUNNING + Ready. Adopts existing instances per type |
-| [`install-vmaas-tenant-virtualization`](./install_vmaas_tenant_virtualization) | The tenant VM stack in dsx-sbom's wave order: KubeVirt operator + CR (NVIDIA dsx build, `use_emulation` lab knob), CDI operator + CR, longhorn 1.7.2 (default StorageClass, one replica), gpu-operator v26.3.0 (ytl values: sandbox/passthrough mode, driver disabled, DCGM ConfigMap). Waits for KubeVirt and CDI `Deployed` |
+| [`install-vmaas-tenant-virtualization`](./install_vmaas_tenant_virtualization) | The tenant VM stack in dsx-sbom's wave order: KubeVirt operator + CR (NVIDIA dsx build, `use_emulation` lab knob), CDI operator + CR, longhorn 1.7.2 (default StorageClass, one replica), gpu-operator v26.3.0 (ytl values: sandbox/passthrough mode, driver disabled, DCGM ConfigMap), and Kyverno 3.7.1 with the `vm-launcher-imagepullsecret` ClusterPolicy (dsx-sbom MR 554: attaches the mirrored pull secret to the `default` ServiceAccount of every VPC namespace; `skip_kyverno` leaves it out). Waits for KubeVirt and CDI `Deployed` and for the policy `Ready` |
 | [`enable-vmaas-dh-services`](./enable_vmaas_dh_services) | Upgrades the DH `inventory` release with `values/vmaas-services.yaml`: virtual-instance-controller, vm-image-controller, vm-images, sg-shard. After the virtualization install: vm-image-controller exits when the tenant has no `kubevirt.io/v1` API. Deploys the same chart version as `deploy-launch-layer-dh` (`global.defaults.launch_layer_version`, its own `launch_layer_version` / `chart`, or the DH task's result in the same run) |
 | [`deprovision-vmaas-tenant-workers`](./deprovision_vmaas_tenant_workers) | `DELETE /v1/instances` for the workers of the given instance types and waits for TERMINATED, the BareMetalInstances and tenant Nodes gone, and the hosts healthy and unreserved again in the allocator |
 | [`validate-vmaas-tenant`](./validate_vmaas_tenant) | Retrying tenant check suite: nodes Ready, cluster-node BareMetalInstances RUNNING, SDN and control-plane addons available; with `expect_virtualization` also cpu+gpu workers, KubeVirt/CDI Deployed, `kubevirt.io/schedulable` on the gpu worker, longhorn default class, gpu-operator, and shard-allocation-pool seeing healthy gpu VM capacity |
@@ -326,3 +326,40 @@ outside dante's scope today.
   mirrored Secret can appear after the controller started (the volume is
   `optional: true`); no restart is needed once
   `mirror-vmaas-tenant-kubeconfig` has run.
+
+## VPC namespace image pull (dsx-sbom MR 554)
+
+virt-launcher pods run in the VPC namespace vpc-shard creates (named after
+the VPC UUID, labelled `k8s.ovn.org/primary-user-defined-network`) and pull
+from the vmaas-dev org, so that namespace needs the NGC pull secret. Two
+pieces provide it, mirroring production:
+
+- `install-vmaas-tenant-sdn` seeds the pull secret into the tenant
+  `launchlayer` namespace with reflector's `reflection-allowed`,
+  `reflection-auto-enabled` and `reflection-auto-namespaces` (UUID regex)
+  annotations. reflector, already part of the SDN release set, mirrors that
+  copy into every matching namespace as it appears. reflector never adopts a
+  same-named secret it did not create; a hand-copied secret must be deleted
+  for the mirror to take over.
+- `install-vmaas-tenant-virtualization` installs Kyverno (upstream chart
+  3.7.1, chart defaults) and the `vm-launcher-imagepullsecret` ClusterPolicy
+  from `assets/manifests/tenant/kyverno-vm-launcher-imagepullsecret.yaml`:
+  an admission rule appends the secret to the `default` ServiceAccount of a
+  labelled namespace on create or update, and a `mutateExistingOnPolicyUpdate`
+  backfill rule patches ServiceAccounts that already exist when the policy is
+  created. The backfill target name is the literal `default` (the MR templates
+  it; Kyverno's mutate-existing authorization pre-check compares that name
+  against the background controller's `resourceNames: ["default"]` RBAC).
+  Production installs Kyverno before the VM stack; dante installs it after
+  the first worker joined, and the create-time backfill covers namespaces
+  made in between. Kyverno's mutating webhook covers ServiceAccount create
+  and update in every namespace except `kube-system` with the default
+  `failurePolicy: Fail`, so while its admission controller is down, `default`
+  ServiceAccount creation anywhere on the tenant waits for it (as in
+  production). Helm owns the oversized `policies.kyverno.io` CRDs; do not
+  `kubectl apply` them.
+
+`validate-vmaas-tenant` checks the Kyverno controllers, the policy's Ready
+condition, and that every labelled namespace has the secret and its
+`default` ServiceAccount lists it.
+

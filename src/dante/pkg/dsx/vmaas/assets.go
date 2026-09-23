@@ -47,6 +47,9 @@ var gpuOperatorResourcesManifest string
 //go:embed assets/values/gpu-operator.yaml
 var gpuOperatorValues string
 
+//go:embed assets/manifests/tenant/kyverno-vm-launcher-imagepullsecret.yaml
+var kyvernoVMLauncherPullSecretManifest string
+
 //go:embed assets/values/longhorn.yaml
 var longhornValues string
 
