@@ -44,6 +44,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		DHNamespace: t.conf.DHNamespace, MinNodes: t.conf.MinNodes, WaitSeconds: t.conf.WaitSeconds,
 		ExpectVirtualization: t.conf.ExpectVirtualization == nil || *t.conf.ExpectVirtualization,
 		SkipGPUOperator:      t.conf.SkipGPUOperator != nil && *t.conf.SkipGPUOperator,
+		SkipKyverno:          t.conf.SkipKyverno != nil && *t.conf.SkipKyverno,
 	}); err != nil {
 		return r, err
 	}
