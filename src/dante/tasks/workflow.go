@@ -88,6 +88,7 @@ import (
 	destroy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rms/types"
 	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_site_agent/types"
 	destroy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_vms/types"
+	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms/types"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests/types"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim/types"
 	diagnose_nico "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
@@ -251,6 +252,7 @@ type TasksConfig struct {
 	DestroyNicoRms                   destroy_nico_rms.Config                    `yaml:"destroy-nico-rms"`
 	DestroyNicoSiteAgent             destroy_nico_site_agent.Config             `yaml:"destroy-nico-site-agent"`
 	DestroyNicoVms                   destroy_nico_vms.Config                    `yaml:"destroy-nico-vms"`
+	DestroyRms                       destroy_rms.Config                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  destroy_rms_tests.Config                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                destroy_stratum_sim.Config                 `yaml:"destroy-stratum-sim"`
 	DiagnoseNico                     diagnose_nico.Config                       `yaml:"diagnose-nico"`
@@ -423,6 +425,7 @@ type WorkflowResults struct {
 	DestroyNicoRms                   *destroy_nico_rms.Result                    `yaml:"destroy-nico-rms"`
 	DestroyNicoSiteAgent             *destroy_nico_site_agent.Result             `yaml:"destroy-nico-site-agent"`
 	DestroyNicoVms                   *destroy_nico_vms.Result                    `yaml:"destroy-nico-vms"`
+	DestroyRms                       *destroy_rms.Result                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  *destroy_rms_tests.Result                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                *destroy_stratum_sim.Result                 `yaml:"destroy-stratum-sim"`
 	DiagnoseNico                     *diagnose_nico.Result                       `yaml:"diagnose-nico"`

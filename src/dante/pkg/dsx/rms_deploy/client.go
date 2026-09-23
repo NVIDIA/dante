@@ -43,6 +43,20 @@ type Result struct {
 	DeploymentName string `yaml:"deployment_name" json:"deployment_name"`
 }
 
+// DestroyRequest identifies the RMS resources installed by Deploy.
+type DestroyRequest struct {
+	Namespace      string
+	DeploymentName string
+}
+
+// DestroyResult records RMS resource cleanup.
+type DestroyResult struct {
+	Executed       bool   `yaml:"executed" json:"executed"`
+	Destroyed      bool   `yaml:"destroyed" json:"destroyed"`
+	Namespace      string `yaml:"namespace" json:"namespace"`
+	DeploymentName string `yaml:"deployment_name" json:"deployment_name"`
+}
+
 type remote interface {
 	Run(script string, env map[string]string) ([]byte, error)
 	Input(command string, payload []byte) ([]byte, error)
@@ -132,6 +146,32 @@ func (c Client) Deploy(ctx context.Context, req Request) (Result, error) {
 	return result, nil
 }
 
+// Destroy removes the named RMS Deployment, Service, and ConfigMap.
+func (c Client) Destroy(ctx context.Context, req DestroyRequest) (DestroyResult, error) {
+	result := DestroyResult{Namespace: req.Namespace, DeploymentName: req.DeploymentName}
+	if err := validateResourceNames(req.Namespace, req.DeploymentName); err != nil {
+		return result, err
+	}
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	if dante_exec.DefaultExecMode == "dry-run" {
+		err := dante_exec.RecordActionEvent("destroy RMS MicroK8s deployment", map[string]interface{}{
+			"namespace": req.Namespace, "deployment_name": req.DeploymentName,
+		})
+		return result, err
+	}
+	_, err := c.remote.Run(destroyScript, map[string]string{
+		"RMS_NAMESPACE": req.Namespace, "RMS_DEPLOYMENT": req.DeploymentName,
+	})
+	result.Executed = true
+	result.Destroyed = err == nil
+	if err != nil {
+		return result, fmt.Errorf("destroy RMS Kubernetes resources: %w", err)
+	}
+	return result, nil
+}
+
 func validate(req Request) error {
 	if strings.TrimSpace(req.Repository) == "" || strings.HasPrefix(req.Repository, "-") {
 		return fmt.Errorf("RMS repository is required")
@@ -142,10 +182,14 @@ func validate(req Request) error {
 	if !path.IsAbs(req.SourcePath) || path.Clean(req.SourcePath) != req.SourcePath || req.SourcePath == "/" {
 		return fmt.Errorf("RMS source_path must be a clean absolute directory path")
 	}
-	if !kubernetesName.MatchString(req.Namespace) || len(req.Namespace) > 63 {
+	return validateResourceNames(req.Namespace, req.DeploymentName)
+}
+
+func validateResourceNames(namespace, deploymentName string) error {
+	if !kubernetesName.MatchString(namespace) || len(namespace) > 63 {
 		return fmt.Errorf("RMS namespace must be a Kubernetes DNS label")
 	}
-	if !kubernetesName.MatchString(req.DeploymentName) || len(req.DeploymentName) > 63 {
+	if !kubernetesName.MatchString(deploymentName) || len(deploymentName) > 63 {
 		return fmt.Errorf("RMS deployment_name must be a Kubernetes DNS label")
 	}
 	return nil
@@ -206,6 +250,14 @@ printf 'DANTE_RMS_IMAGE=%s\n' "$digest"
 const rolloutScript = `set -euo pipefail
 microk8s kubectl -n "$RMS_NAMESPACE" rollout status "deployment/$RMS_DEPLOYMENT" --timeout=300s
 microk8s kubectl -n "$RMS_NAMESPACE" get deployment "$RMS_DEPLOYMENT" -o wide
+`
+
+const destroyScript = `set -euo pipefail
+if microk8s kubectl get namespace "$RMS_NAMESPACE" >/dev/null 2>&1; then
+  microk8s kubectl -n "$RMS_NAMESPACE" delete deployment "$RMS_DEPLOYMENT" --ignore-not-found --wait=true
+  microk8s kubectl -n "$RMS_NAMESPACE" delete service "$RMS_DEPLOYMENT" --ignore-not-found
+  microk8s kubectl -n "$RMS_NAMESPACE" delete configmap "$RMS_DEPLOYMENT" --ignore-not-found
+fi
 `
 
 func deploymentManifest(req Request, image string) ([]byte, error) {
