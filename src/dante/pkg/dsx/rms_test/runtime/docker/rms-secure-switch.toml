@@ -1,0 +1,16 @@
+port = 8802
+
+[metrics]
+port = 8812
+
+[tls]
+insecure = true
+
+[switches]
+switch_cert_root = "/switch-tls/switch"
+client_tls_root = "/switch-tls/client"
+default_switch_domain = "rms-switch.example.com"
+dns_domain = "rms-switch.example.com"
+
+[workflows]
+firmware_dir = "/var/lib/rack-management/secure-switch-firmware"

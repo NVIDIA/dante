@@ -1,0 +1,1352 @@
+{
+  "name": "VR NVL72 RMS tests",
+  "rms_api_compatibility": "v0.11",
+  "supported_rack_families": [
+    "vr_nvl72"
+  ],
+  "setups": {
+    "primary_inventory": [
+      {
+        "action": "cleanup_registered_nodes",
+        "label": "Setup: clear primary RMS inventory",
+        "description": "Deletes stale test nodes from the primary RMS instance before the selected test group runs.",
+        "nodes": "rms_all"
+      },
+      {
+        "action": "create_nodes",
+        "label": "Setup: register rack with primary RMS",
+        "description": "Registers every RMS-supported compute and switch from the selected rack with the primary RMS instance.",
+        "nodes": "rms_all",
+        "expected_successful": 27
+      }
+    ],
+    "switch_mtls_operations": [
+      {
+        "action": "cleanup_registered_nodes",
+        "rms_instance": "secure_switch",
+        "label": "Setup: clear switch mTLS RMS inventory",
+        "description": "Deletes stale test nodes from the switch mTLS RMS instance before the selected test group runs.",
+        "nodes": "rms_all"
+      },
+      {
+        "action": "create_nodes",
+        "rms_instance": "secure_switch",
+        "label": "Setup: register rack with switch mTLS RMS",
+        "description": "Registers every RMS-supported compute and switch from the selected rack with the switch mTLS RMS instance.",
+        "nodes": "rms_all",
+        "expected_successful": 27
+      },
+      {
+        "action": "configure_switch_certificate",
+        "rms_instance": "secure_switch",
+        "label": "Setup: install switch NVUE certificates",
+        "description": "Installs the NVUE API certificate on every switch before the selected mTLS group runs.",
+        "nodes": "switches",
+        "services": [
+          "SWITCH_SERVICE_NVUE_API"
+        ],
+        "test_hello": false,
+        "domain": "rms-switch.example.com",
+        "poll_timeout_seconds": 300,
+        "expected_operation": "install"
+      },
+      {
+        "action": "make_switch_firmware_file",
+        "rms_instance": "secure_switch",
+        "label": "Setup: generate switch firmware payload",
+        "description": "Creates the switch firmware artifact required by the selected switch mTLS operation group.",
+        "size_bytes": 1048576
+      }
+    ],
+    "switch_mtls_removal": [
+      {
+        "action": "cleanup_registered_nodes",
+        "label": "Setup: clear primary RMS inventory",
+        "description": "Deletes stale test nodes from the primary RMS instance before the selected test group runs.",
+        "nodes": "rms_all"
+      },
+      {
+        "action": "create_nodes",
+        "label": "Setup: register rack with primary RMS",
+        "description": "Registers every RMS-supported compute and switch from the selected rack with the primary RMS instance.",
+        "nodes": "rms_all",
+        "expected_successful": 27
+      },
+      {
+        "action": "cleanup_registered_nodes",
+        "rms_instance": "secure_switch",
+        "label": "Setup: clear switch mTLS RMS inventory",
+        "description": "Deletes stale test nodes from the switch mTLS RMS instance before the selected test group runs.",
+        "nodes": "rms_all"
+      },
+      {
+        "action": "create_nodes",
+        "rms_instance": "secure_switch",
+        "label": "Setup: register rack with switch mTLS RMS",
+        "description": "Registers every RMS-supported compute and switch from the selected rack with the switch mTLS RMS instance.",
+        "nodes": "rms_all",
+        "expected_successful": 27
+      },
+      {
+        "action": "make_switch_firmware_file",
+        "label": "Setup: generate switch firmware payload",
+        "description": "Creates the switch firmware artifact required after switch mTLS removal.",
+        "size_bytes": 1048576
+      },
+      {
+        "action": "configure_switch_certificate",
+        "rms_instance": "secure_switch",
+        "label": "Setup: install switch NVUE certificates",
+        "description": "Installs the NVUE API certificate on every switch so the selected group can verify the mTLS removal transition.",
+        "nodes": "switches",
+        "services": [
+          "SWITCH_SERVICE_NVUE_API"
+        ],
+        "test_hello": false,
+        "domain": "rms-switch.example.com",
+        "poll_timeout_seconds": 300,
+        "expected_operation": "install"
+      },
+      {
+        "action": "configure_scale_up_fabric_manager_v2",
+        "rms_instance": "secure_switch",
+        "label": "Setup: configure the full-rack scale-up fabric with mTLS",
+        "description": "Creates the configured fabric baseline required before the selected group unsets NVUE API mTLS.",
+        "nodes": "switches",
+        "topology_type": "vr_nvl72r1_c2g4_topology",
+        "expected_job_state": "completed",
+        "expected_result_topology_type": "vr_nvl72r1_c2g4_topology",
+        "expected_result_primary_switch_node_id": "switch-01",
+        "poll_timeout_seconds": 600
+      },
+      {
+        "action": "batch_set_scale_up_fabric_state",
+        "rms_instance": "secure_switch",
+        "label": "Setup: enable the full-rack scale-up fabric with mTLS",
+        "description": "Matches the enabled fabric state established by the complete procedure before NVUE API mTLS removal.",
+        "nodes": "switches",
+        "enabled": true
+      }
+    ],
+    "fabric_manager_v2": [
+      {
+        "action": "cleanup_registered_nodes",
+        "label": "Setup: clear primary RMS inventory",
+        "description": "Deletes stale test nodes from the primary RMS instance before the selected test group runs.",
+        "nodes": "rms_all"
+      },
+      {
+        "action": "create_nodes",
+        "label": "Setup: register rack with primary RMS",
+        "description": "Registers every RMS-supported compute and switch from the selected rack with the primary RMS instance.",
+        "nodes": "rms_all",
+        "expected_successful": 27
+      },
+      {
+        "action": "configure_scale_up_fabric_manager_v2",
+        "label": "Setup: configure the full-rack scale-up fabric",
+        "description": "Creates the healthy one-primary fabric baseline required by the selected validation, drift, and repair tests.",
+        "nodes": "switches",
+        "topology_type": "vr_nvl72r1_c2g4_topology",
+        "expected_job_state": "completed",
+        "expected_result_topology_type": "vr_nvl72r1_c2g4_topology",
+        "expected_result_primary_switch_node_id": "switch-01",
+        "poll_timeout_seconds": 600
+      }
+    ]
+  },
+  "groups": [
+    {
+      "id": "rack-state-reset",
+      "label": "Rack state reset",
+      "description": "Reapply the selected rack configuration and clear retained rack test state.",
+      "scope": "rack",
+      "rms_instance": "primary",
+      "sections": [1]
+    },
+    {
+      "id": "stateless-power-control",
+      "label": "Stateless power control",
+      "description": "Exercise stateless power reads, transitions, reset operations, and RMS health checks.",
+      "scope": "rack",
+      "rms_instance": "primary",
+      "sections": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    },
+    {
+      "id": "stateless-device-firmware-inventory",
+      "label": "Stateless device and firmware inventory",
+      "description": "Exercise stateless device information, firmware inventory, and RMS health checks.",
+      "scope": "rack",
+      "rms_instance": "primary",
+      "sections": [13, 14, 15]
+    },
+    {
+      "id": "inventory-registration-and-power",
+      "label": "Inventory registration and power control",
+      "description": "Register the rack with primary RMS and exercise inventory-backed power operations.",
+      "scope": "primary_rms",
+      "rms_instance": "primary",
+      "sections": [16, 17, 26, 27, 28, 29, 30]
+    },
+    {
+      "id": "switch-mtls-setup",
+      "label": "Switch mTLS setup",
+      "description": "Register the rack with switch mTLS RMS and install the NVUE API certificate.",
+      "scope": "switch_mtls",
+      "rms_instance": "secure_switch",
+      "sections": [18, 19]
+    },
+    {
+      "id": "inventory-device-reads-with-mtls",
+      "label": "Inventory device reads with mTLS",
+      "description": "Exercise inventory-backed device and power reads through switch mTLS RMS.",
+      "scope": "switch_mtls",
+      "rms_instance": "secure_switch",
+      "setup": "switch_mtls_operations",
+      "sections": [20, 21, 22, 23, 24, 25]
+    },
+    {
+      "id": "firmware-inventory-with-mtls",
+      "label": "Firmware inventory with mTLS",
+      "description": "Exercise compute, switch, and rack firmware inventory reads through switch mTLS RMS.",
+      "scope": "switch_mtls",
+      "rms_instance": "secure_switch",
+      "setup": "switch_mtls_operations",
+      "sections": [31]
+    },
+    {
+      "id": "compute-firmware-updates",
+      "label": "Compute firmware updates",
+      "description": "Exercise firmware package generation, single-node updates, and compute batch updates.",
+      "scope": "compute",
+      "rms_instance": "primary",
+      "setup": "primary_inventory",
+      "sections": [32, 33, 34, 35, 36]
+    },
+    {
+      "id": "switch-firmware-with-mtls",
+      "label": "Switch firmware with mTLS",
+      "description": "Exercise switch firmware and SFTP flows while NVUE mTLS is enabled.",
+      "scope": "switch_mtls",
+      "rms_instance": "secure_switch",
+      "setup": "switch_mtls_operations",
+      "sections": [37, 38, 39, 40, 41]
+    },
+    {
+      "id": "switch-images-firmware-objects-with-mtls",
+      "label": "Switch images and firmware objects with mTLS",
+      "description": "Exercise switch system-image and firmware-object flows while NVUE mTLS is enabled.",
+      "scope": "switch_mtls",
+      "rms_instance": "secure_switch",
+      "setup": "switch_mtls_operations",
+      "sections": [42, 43, 44, 45]
+    },
+    {
+      "id": "switch-fabric-with-mtls",
+      "label": "Switch fabric with mTLS",
+      "description": "Exercise scale-up fabric state operations while NVUE mTLS is enabled.",
+      "scope": "switch_mtls",
+      "rms_instance": "secure_switch",
+      "setup": "switch_mtls_operations",
+      "sections": [46, 47, 48]
+    },
+    {
+      "id": "switch-telemetry-with-mtls",
+      "label": "Switch telemetry with mTLS",
+      "description": "Exercise switch telemetry operations while NVUE mTLS is enabled.",
+      "scope": "switch_mtls",
+      "rms_instance": "secure_switch",
+      "setup": "switch_mtls_operations",
+      "sections": [49, 50]
+    },
+    {
+      "id": "switch-rpc-coverage-with-mtls",
+      "label": "Switch RPC coverage with mTLS",
+      "description": "Exercise firmware, image, fabric, and telemetry RPCs while NVUE API mTLS is enabled.",
+      "scope": "switch_mtls",
+      "rms_instance": "secure_switch",
+      "setup": "switch_mtls_operations",
+      "sections": [51, 52]
+    },
+    {
+      "id": "switch-rpc-coverage-after-mtls-removal",
+      "label": "Switch RPC coverage after mTLS removal",
+      "description": "Configure the primary switch through RackManager V1, unset NVUE API mTLS, then check RackManagerV2's already-applied result and other switch RPCs through primary RMS.",
+      "scope": "switch_non_mtls",
+      "rms_instance": "mixed",
+      "setup": "switch_mtls_removal",
+      "sections": [53, 54]
+    },
+    {
+      "id": "switch-fabric-manager-v2",
+      "label": "Switch fabric manager V2",
+      "description": "Exercise declarative fabric validation, reconciliation, status, drift detection, and repair after NVUE API mTLS removal.",
+      "scope": "switch_non_mtls",
+      "rms_instance": "primary",
+      "setup": "fabric_manager_v2",
+      "sections": [55]
+    },
+    {
+      "id": "switch-password-rotation-without-mtls",
+      "label": "Switch password rotation without mTLS",
+      "description": "Exercise password idempotence, parallel rotation, recovery, failure, partial success, and retry after NVUE API mTLS removal.",
+      "scope": "switch_non_mtls",
+      "rms_instance": "primary",
+      "setup": "primary_inventory",
+      "sections": [56, 57, 58, 59, 60, 61, 62]
+    },
+    {
+      "id": "switch-credential-refresh-and-readback",
+      "label": "Switch credential refresh and readback",
+      "description": "Refresh primary RMS inventory after password rotation, then verify firmware and image reads with the updated credentials.",
+      "scope": "switch_non_mtls",
+      "rms_instance": "primary",
+      "sections": [63, 64, 65, 66]
+    }
+  ],
+  "description": "VR NVL72 full-rack coverage for RMS northbound APIs that drive or observe Redfish, SFTP, NVUE, SSH, and NMX-C behavior. The procedure excludes synthetic chaos, fault injection, direct device-only tests, and unsupported VR NVL72 power-shelf operations.",
+  "steps": [
+    {
+      "action": "get_version",
+      "label": "VR NVL72 setup: verify fresh RMS instance",
+      "description": "Confirms the procedure is running against a newly started RMS instance without retained persistence state."
+    },
+    {
+      "action": "batch_get_power_state",
+      "label": "RMS test stateless power read: all nodes initially on (VR NVL72 supported nodes)",
+      "description": "Runs the same RMS test assertion on compute and switch nodes because current RMS/VR NVL72 test environment power-state support does not include VR NVL72 power shelves.",
+      "nodes": "computes,switches",
+      "expected": "ON"
+    },
+    {
+      "action": "batch_get_power_state",
+      "label": "RMS test stateless power read: computes initially on",
+      "description": "Verifies the compute subset independently through the RMS stateless batch API.",
+      "nodes": "computes",
+      "expected": "ON"
+    },
+    {
+      "action": "batch_set_power_state",
+      "label": "RMS test stateless power transition: all nodes off (VR NVL72 supported nodes)",
+      "description": "Runs the same RMS test assertion on compute and switch nodes because current RMS/VR NVL72 test environment power-state support does not include VR NVL72 power shelves.",
+      "nodes": "computes,switches",
+      "operation": "POWER_OPERATION_FORCE_OFF"
+    },
+    {
+      "action": "batch_get_power_state",
+      "label": "RMS test stateless power transition: switches are off",
+      "description": "Verifies the switch subset reached the requested off state through the RMS stateless batch API.",
+      "nodes": "switches",
+      "expected": "OFF"
+    },
+    {
+      "action": "batch_get_power_state",
+      "label": "RMS test stateless power read: all nodes after off (VR NVL72 supported nodes)",
+      "description": "Runs the same RMS test assertion on compute and switch nodes because current RMS/VR NVL72 test environment power-state support does not include VR NVL72 power shelves.",
+      "nodes": "computes,switches",
+      "expected": "OFF"
+    },
+    {
+      "action": "batch_set_power_state",
+      "label": "RMS test stateless power transition: switches on",
+      "description": "Sends stateless power operation POWER_OPERATION_ON to switches and relies on later reads or RMS responses to verify the transition.",
+      "nodes": "switches",
+      "operation": "POWER_OPERATION_ON"
+    },
+    {
+      "action": "batch_set_power_state",
+      "label": "RMS test stateless power transition: computes on",
+      "description": "Sends stateless power operation POWER_OPERATION_ON to computes and relies on later reads or RMS responses to verify the transition.",
+      "nodes": "computes",
+      "operation": "POWER_OPERATION_ON"
+    },
+    {
+      "action": "batch_get_power_state",
+      "label": "RMS test stateless power read: all nodes after on (VR NVL72 supported nodes)",
+      "description": "Runs the same RMS test assertion on compute and switch nodes because current RMS/VR NVL72 test environment power-state support does not include VR NVL72 power shelves.",
+      "nodes": "computes,switches",
+      "expected": "ON"
+    },
+    {
+      "action": "batch_set_power_state",
+      "label": "RMS test stateless reset: computes and switches",
+      "description": "Sends stateless power operation POWER_OPERATION_RESET to computes and switches and relies on later reads or RMS responses to verify the transition.",
+      "nodes": "computes,switches",
+      "operation": "POWER_OPERATION_RESET"
+    },
+    {
+      "action": "batch_get_node_device_info",
+      "label": "RMS test stateless reset: device APIs recover",
+      "description": "Reads device information after reset to verify compute and switch device APIs are available again.",
+      "nodes": "computes,switches"
+    },
+    {
+      "action": "batch_get_power_state",
+      "label": "RMS test stateless reset verification (VR NVL72 supported nodes)",
+      "description": "Runs the same RMS test assertion on compute and switch nodes because current RMS/VR NVL72 test environment power-state support does not include VR NVL72 power shelves.",
+      "nodes": "computes,switches",
+      "expected": "ON"
+    },
+    {
+      "action": "batch_get_node_device_info",
+      "label": "RMS test stateless device info: computes and switches",
+      "description": "Reads device information for computes and switches through the stateless batch API before nodes are registered with inventory.",
+      "nodes": "computes,switches"
+    },
+    {
+      "action": "batch_get_firmware_inventory",
+      "label": "RMS test stateless firmware inventory: VR NVL72 supported node types",
+      "description": "Reads caller-supplied compute and switch firmware inventory while keeping VR NVL72 power-shelf firmware outside the validated device-environment contract.",
+      "nodes": "compute-01,switch-04"
+    },
+    {
+      "action": "batch_get_firmware_inventory",
+      "label": "RMS test stateless firmware inventory: full supported rack",
+      "description": "Reads firmware inventory for every supported compute and switch through the RMS stateless batch API.",
+      "nodes": "computes,switches"
+    },
+    {
+      "action": "cleanup_registered_nodes",
+      "label": "RMS test inventory setup: delete stale test nodes",
+      "description": "Deletes any previously registered RMS inventory rows for every test node so CreateNodes runs against a clean rack model.",
+      "nodes": "rms_all"
+    },
+    {
+      "action": "create_nodes",
+      "label": "RMS test inventory setup: CreateNodes full discovered rack (VR NVL72 RMS-supported nodes)",
+      "description": "Registers the 18 compute and 9 switch nodes supported by current RMS. The four physical VR NVL72 power shelves remain discovery-only until RMS defines their NodeType.",
+      "nodes": "rms_all",
+      "expected_successful": 27
+    },
+    {
+      "action": "create_nodes",
+      "rms_instance": "secure_switch",
+      "label": "RMS test switch mTLS setup: register the discovered rack",
+      "description": "Registers every RMS-supported compute and switch with the fresh switch mTLS RMS instance.",
+      "nodes": "rms_all",
+      "expected_successful": 27
+    },
+    {
+      "action": "configure_switch_certificate",
+      "rms_instance": "secure_switch",
+      "label": "RMS test switch mTLS setup: install NVUE certificates",
+      "description": "Uses RMS to install the generated NVUE API certificate on every switch before mTLS switch coverage starts.",
+      "nodes": "switches",
+      "services": [
+        "SWITCH_SERVICE_NVUE_API"
+      ],
+      "test_hello": false,
+      "domain": "rms-switch.example.com",
+      "poll_timeout_seconds": 300,
+      "expected_operation": "install"
+    },
+    {
+      "rms_instance": "secure_switch",
+      "label": "RMS test inventory: independent reads",
+      "description": "Groups the VR NVL72 inventory-backed device read through switch mTLS RMS under one report heading.",
+      "parallel": true,
+      "steps": [
+        {
+          "action": "get_node_device_info",
+          "label": "RMS test inventory: GetNodeDeviceInfo every node",
+          "description": "Reads per-node device information for every node through RMS inventory APIs and validates successful responses.",
+          "nodes": "rms_all"
+        }
+      ]
+    },
+    {
+      "action": "list_node_device_info_by_node_type",
+      "rms_instance": "secure_switch",
+      "label": "RMS test VR NVL72 inventory: ListNodeDeviceInfoByNodeType VR NVL72 compute",
+      "description": "Verifies VR NVL72 compute inventory through the family-specific RMS NodeType.",
+      "node_type": "COMPUTE_VRNVL72_NVIDIA"
+    },
+    {
+      "action": "list_node_device_info_by_node_type",
+      "rms_instance": "secure_switch",
+      "label": "RMS test VR NVL72 inventory: ListNodeDeviceInfoByNodeType VR NVL72 switch",
+      "description": "Verifies VR NVL72 switch inventory through the family-specific RMS NodeType. Physical shelves are excluded because current RMS has no VR NVL72 powershelf NodeType.",
+      "node_type": "SWITCH_VRNVL72_NVIDIA"
+    },
+    {
+      "action": "get_power_state",
+      "rms_instance": "secure_switch",
+      "label": "RMS test inventory power read: all nodes (VR NVL72 supported nodes)",
+      "description": "Runs the same RMS test assertion on compute and switch nodes because current RMS/VR NVL72 test environment power-state support does not include VR NVL72 power shelves.",
+      "nodes": "computes,switches",
+      "expected": "ON"
+    },
+    {
+      "action": "batch_get_power_state",
+      "rms_instance": "secure_switch",
+      "label": "RMS test inventory power read: primary switch stateless comparison",
+      "description": "Reads the primary switch through the stateless API before comparing inventory-backed and stateless results.",
+      "nodes": "primary_switch",
+      "expected": "ON"
+    },
+    {
+      "action": "cross_mode_power_state",
+      "rms_instance": "secure_switch",
+      "label": "RMS test VR NVL72 inventory and stateless power reads agree",
+      "description": "Confirms inventory-backed and inline RMS power reads agree for one compute and one switch in the VR NVL72 rack.",
+      "nodes": "compute-01,primary_switch",
+      "expected": "ON"
+    },
+    {
+      "action": "set_power_state",
+      "label": "RMS test inventory power transition: computes off",
+      "description": "Runs the same inventory power operation on computes while unsupported shelf power behavior is skipped for this rack family.",
+      "nodes": "computes",
+      "operation": "POWER_OPERATION_FORCE_OFF"
+    },
+    {
+      "action": "get_power_state",
+      "label": "RMS test inventory power read: computes off",
+      "description": "Runs the same inventory power operation on computes while unsupported shelf power behavior is skipped for this rack family.",
+      "nodes": "computes",
+      "expected": "OFF"
+    },
+    {
+      "action": "set_power_state",
+      "label": "RMS test inventory power transition: computes on",
+      "description": "Sends inventory-backed power operation POWER_OPERATION_ON to computes and relies on later RMS test checks to confirm recovery.",
+      "nodes": "computes",
+      "operation": "POWER_OPERATION_ON"
+    },
+    {
+      "action": "set_power_state",
+      "label": "RMS test inventory power transition: computes and switches reset",
+      "description": "Sends inventory-backed power operation POWER_OPERATION_RESET to computes and switches and relies on later RMS test checks to confirm recovery.",
+      "nodes": "computes,switches",
+      "operation": "POWER_OPERATION_RESET"
+    },
+    {
+      "action": "batch_get_power_state",
+      "label": "RMS test inventory power recovery: all nodes on (VR NVL72 supported nodes)",
+      "description": "Runs the same RMS test assertion on compute and switch nodes because current RMS/VR NVL72 test environment power-state support does not include VR NVL72 power shelves.",
+      "nodes": "computes,switches",
+      "expected": "ON"
+    },
+    {
+      "rms_instance": "secure_switch",
+      "label": "RMS test firmware inventory: independent reads",
+      "description": "Groups compute, switch, and rack firmware inventory reads through switch mTLS RMS under one report heading.",
+      "steps": [
+        {
+          "action": "expect_inventory_component",
+          "label": "RMS test firmware inventory: computes expose BMC firmware",
+          "description": "Verifies firmware inventory for computes includes component HGX_FW_BMC_0 from RMS device APIs data.",
+          "nodes": "computes",
+          "component": "HGX_FW_BMC_0"
+        },
+        {
+          "action": "expect_inventory_component",
+          "label": "RMS test firmware inventory: switches expose BMC firmware",
+          "description": "Verifies firmware inventory for switches includes component BMC from RMS device APIs data.",
+          "nodes": "switches",
+          "component": "BMC"
+        },
+        {
+          "action": "get_rack_firmware_inventory",
+          "label": "RMS test firmware inventory: rack view includes every registered node",
+          "description": "Reads rack firmware inventory and verifies RMS aggregates every registered VR NVL72 compute and switch.",
+          "nodes": "rms_all"
+        }
+      ]
+    },
+    {
+      "action": "make_firmware_package",
+      "label": "RMS test firmware setup: generate compute package",
+      "description": "Builds a valid 1 MiB compute firmware package inside the RMS firmware directory.",
+      "payload_size_bytes": 1048576
+    },
+    {
+      "action": "update_firmware",
+      "label": "VR NVL72 full-rack RMS RMS test: update one compute",
+      "description": "Updates compute-01 BMC firmware and requires the asynchronous RMS job to complete.",
+      "node_id": "compute-01",
+      "activate": false,
+      "force_update": false,
+      "expected_job_state": "FIRMWARE_JOB_STATE_COMPLETED",
+      "expect_timeout": false,
+      "timeout_seconds": 180
+    },
+    {
+      "action": "expect_inventory_component",
+      "label": "VR NVL72 full-rack RMS test: verify compute firmware inventory after update",
+      "description": "Reads compute-01 firmware inventory after the update job and verifies the BMC component remains available.",
+      "nodes": "compute-01",
+      "component": "HGX_FW_BMC_0"
+    },
+    {
+      "action": "batch_update_firmware_by_node_type",
+      "label": "VR NVL72 full-rack RMS RMS test: update computes by VR node type",
+      "description": "Updates all COMPUTE_VRNVL72_NVIDIA nodes and requires every RMS child job to complete.",
+      "node_type": "COMPUTE_VRNVL72_NVIDIA",
+      "activate": false,
+      "force_update": false,
+      "timeout_seconds": 180
+    },
+    {
+      "action": "batch_update_firmware",
+      "label": "RMS test VR NVL72 firmware batch: caller-supplied compute NodeSet",
+      "description": "Updates the caller-supplied VR NVL72 compute NodeSet and requires every RMS child job to complete.",
+      "nodes": "computes",
+      "activate": false,
+      "force_update": true,
+      "timeout_seconds": 180,
+      "verify_inventory_change": false
+    },
+    {
+      "action": "make_switch_firmware_file",
+      "rms_instance": "secure_switch",
+      "label": "RMS test switch mTLS setup: generate firmware and image payload",
+      "description": "Builds 1 MiB switch firmware and system image payloads for switch coverage while NVUE mTLS is enabled.",
+      "size_bytes": 1048576
+    },
+    {
+      "action": "list_switch_firmware",
+      "rms_instance": "secure_switch",
+      "label": "RMS test switch firmware with mTLS: list all switches",
+      "description": "Lists switch firmware through the switch mTLS RMS instance and verifies RETURN_CODE_SUCCESS.",
+      "nodes": "switches",
+      "component_type": "SWITCH_FIRMWARE_COMPONENT_TYPE_BMC",
+      "expected_status": "RETURN_CODE_SUCCESS"
+    },
+    {
+      "action": "switch_rms_host_negative",
+      "rms_instance": "secure_switch",
+      "label": "RMS test switch credential failures during NVUE mTLS: NVUE, SFTP, and CLI",
+      "description": "Validates switch mTLS RMS reports failures when bad switch host credentials are used for NVUE state reads, SSH-backed NVOS CLI telemetry changes, and SFTP firmware push.",
+      "nodes": "switches"
+    },
+    {
+      "action": "push_switch_firmware",
+      "rms_instance": "secure_switch",
+      "label": "RMS test switch firmware with mTLS: SFTP push all switches",
+      "description": "Asks switch mTLS RMS to push switch-bmc.bin to every switch and verifies RETURN_CODE_SUCCESS.",
+      "nodes": "switches",
+      "component_type": "SWITCH_FIRMWARE_COMPONENT_TYPE_BMC",
+      "filename": "switch-bmc.bin",
+      "expected_status": "RETURN_CODE_SUCCESS"
+    },
+    {
+      "action": "list_switch_firmware",
+      "rms_instance": "secure_switch",
+      "label": "VR NVL72 full-rack RMS test with mTLS: verify switch firmware access after upload",
+      "description": "Lists switch firmware through switch mTLS RMS after the upload operation and requires successful responses from every switch.",
+      "nodes": "switches",
+      "component_type": "SWITCH_FIRMWARE_COMPONENT_TYPE_BMC",
+      "expected_status": "RETURN_CODE_SUCCESS"
+    },
+    {
+      "action": "list_switch_system_images",
+      "rms_instance": "secure_switch",
+      "label": "RMS test switch image with mTLS: target absent before update",
+      "description": "Queries ListSwitchSystemImages through RMS and verifies the target image has not been staged on any switch before the update.",
+      "nodes": "switches",
+      "expected_image_filename": "nvos-9.8.8.bin",
+      "expected_image_present": false
+    },
+    {
+      "action": "update_switch_system_image",
+      "rms_instance": "secure_switch",
+      "label": "RMS test switch image with mTLS: install and recover all switches",
+      "description": "Uses UpdateSwitchSystemImage to stage and install the target image, waits for reboot and recovery, and verifies the RMS jobs report a real install and target build readback.",
+      "nodes": "switches",
+      "image_filename": "nvos-9.8.8.bin",
+      "expected_image_job_outcome": "success",
+      "poll_timeout_seconds": 600
+    },
+    {
+      "action": "list_switch_system_images",
+      "rms_instance": "secure_switch",
+      "label": "RMS test switch image with mTLS: target visible after update",
+      "description": "Queries ListSwitchSystemImages through RMS after the install and verifies the target image is available on every switch.",
+      "nodes": "switches",
+      "expected_image_filename": "nvos-9.8.8.bin",
+      "expected_image_present": true
+    },
+    {
+      "action": "firmware_object_lifecycle",
+      "rms_instance": "secure_switch",
+      "label": "VR NVL72 full-rack RMS test with mTLS: firmware object lifecycle",
+      "description": "Exercises catalog, default, stored and ephemeral switch apply, history, and delete flows through switch mTLS RMS.",
+      "nodes": "switches",
+      "switch_nodes": "switches",
+      "object_id": "VRNVL72_ci",
+      "hardware_type": "NVL_VRNVL72",
+      "object_availability_timeout_seconds": 120,
+      "firmware_job_timeout_seconds": 180,
+      "switch_image_job_timeout_seconds": 600
+    },
+    {
+      "action": "batch_set_scale_up_fabric_state",
+      "rms_instance": "secure_switch",
+      "label": "RMS test scale-up fabric with mTLS: disable all switches",
+      "description": "Sets scale-up fabric administrative state to disabled through switch mTLS RMS.",
+      "nodes": "switches",
+      "enabled": false
+    },
+    {
+      "rms_instance": "secure_switch",
+      "label": "RMS test scale-up fabric with mTLS: disabled readback",
+      "description": "Groups two parallel read-only scale-up fabric checks through switch mTLS RMS.",
+      "parallel": true,
+      "steps": [
+        {
+          "action": "batch_get_scale_up_fabric_service_status",
+          "label": "RMS test scale-up fabric: service status all switches",
+          "description": "Reads scale-up fabric service status for switches and verifies RMS can query every switch.",
+          "nodes": "switches"
+        },
+        {
+          "action": "get_scale_up_fabric_state",
+          "label": "RMS test scale-up fabric: read disabled state",
+          "description": "Reads scale-up fabric administrative state for switches and verifies it matches the prior state change.",
+          "nodes": "switches",
+          "expected_enabled": false
+        }
+      ]
+    },
+    {
+      "action": "batch_set_scale_up_fabric_state",
+      "rms_instance": "secure_switch",
+      "label": "RMS test scale-up fabric with mTLS: enable all switches",
+      "description": "Sets scale-up fabric administrative state to enabled through switch mTLS RMS.",
+      "nodes": "switches",
+      "enabled": true
+    },
+    {
+      "action": "set_scale_up_fabric_telemetry_interface_state",
+      "rms_instance": "secure_switch",
+      "label": "RMS test scale-up telemetry with mTLS: disable gNMI on all switches",
+      "description": "Disables each switch gNMI telemetry interface through switch mTLS RMS.",
+      "nodes": "switches",
+      "enable": false
+    },
+    {
+      "action": "set_scale_up_fabric_telemetry_interface_state",
+      "rms_instance": "secure_switch",
+      "label": "RMS test scale-up telemetry with mTLS: enable gNMI on all switches",
+      "description": "Enables each switch gNMI telemetry interface through switch mTLS RMS.",
+      "nodes": "switches",
+      "enable": true
+    },
+    {
+      "action": "update_switch_system_password",
+      "rms_instance": "secure_switch",
+      "label": "RMS test switch password with mTLS: current password succeeds",
+      "description": "Exercises password updates through switch mTLS RMS without changing the initial switch credentials.",
+      "nodes": "switches",
+      "username": "nvosadmin",
+      "password": "nvos-password"
+    },
+    {
+      "label": "RMS test switch mTLS enabled RPC coverage",
+      "description": "Runs additional image, NVUE, telemetry, and NMX-C operations through the switch mTLS RMS instance while only the NVUE API transport uses mTLS.",
+      "steps": [
+        {
+          "action": "update_switch_system_image",
+          "rms_instance": "secure_switch",
+          "label": "RMS test switch mTLS enabled: repeat image update",
+          "description": "Repeats UpdateSwitchSystemImage through certificate-authenticated RMS and verifies a real install or the already-up-to-date job result.",
+          "nodes": "switches",
+          "image_filename": "nvos-9.8.8.bin",
+          "expected_image_job_outcome": "success_or_already_up_to_date",
+          "poll_timeout_seconds": 600
+        },
+        {
+          "action": "batch_set_scale_up_fabric_state",
+          "rms_instance": "secure_switch",
+          "label": "RMS test switch mTLS enabled: disable scale-up fabric",
+          "description": "Disables scale-up fabric through certificate-authenticated NVUE calls from the switch mTLS RMS instance.",
+          "nodes": "switches",
+          "enabled": false
+        },
+        {
+          "action": "batch_get_scale_up_fabric_service_status",
+          "rms_instance": "secure_switch",
+          "label": "RMS test switch mTLS enabled: read fabric service status",
+          "description": "Reads every scale-up fabric service status through certificate-authenticated NVUE calls after disabling the fabric.",
+          "nodes": "switches"
+        },
+        {
+          "action": "get_scale_up_fabric_state",
+          "rms_instance": "secure_switch",
+          "label": "RMS test switch mTLS enabled: read fabric state",
+          "description": "Reads every scale-up fabric state through certificate-authenticated NVUE calls and verifies the disabled transition.",
+          "nodes": "switches",
+          "expected_enabled": false
+        },
+        {
+          "action": "configure_scale_up_fabric_manager_v2",
+          "rms_instance": "secure_switch",
+          "label": "RMS test switch mTLS enabled: configure fabric manager",
+          "description": "Configures every NMX-C fabric manager through switch mTLS RMS after the valid NVUE state-transition coverage completes.",
+          "nodes": "switches",
+          "topology_type": "vr_nvl72r1_c2g4_topology"
+        },
+        {
+          "action": "batch_set_scale_up_fabric_state",
+          "rms_instance": "secure_switch",
+          "label": "RMS test switch mTLS enabled: enable scale-up fabric",
+          "description": "Enables scale-up fabric on every switch after the V2 and disabled-state checks so the following NVUE API mTLS removal starts from a valid state.",
+          "nodes": "switches",
+          "enabled": true
+        },
+        {
+          "action": "set_scale_up_fabric_telemetry_interface_state",
+          "rms_instance": "secure_switch",
+          "label": "RMS test switch mTLS enabled: disable telemetry interface",
+          "description": "Disables every switch telemetry interface through switch mTLS RMS and verifies the resulting gNMI server state.",
+          "nodes": "switches",
+          "enable": false
+        },
+        {
+          "action": "set_scale_up_fabric_telemetry_interface_state",
+          "rms_instance": "secure_switch",
+          "label": "RMS test switch mTLS enabled: enable telemetry interface",
+          "description": "Enables every switch telemetry interface through switch mTLS RMS and verifies the resulting gNMI server state.",
+          "nodes": "switches",
+          "enable": true
+        }
+      ]
+    },
+    {
+      "label": "RMS test V1 fabric configuration before NVUE mTLS removal",
+      "description": "Exercises the RackManager V1 fabric configuration RPC, then unsets NVUE API mTLS before checking the RackManagerV2 already-applied result.",
+      "steps": [
+        {
+          "action": "configure_scale_up_fabric_manager",
+          "rms_instance": "secure_switch",
+          "label": "RMS test RackManager V1 fabric configuration on the primary switch",
+          "description": "Configures the existing primary switch through RackManager V1 and validates the reported topology, fabric state, and external gRPC access.",
+          "nodes": "switch-01",
+          "topology_type": "vr_nvl72r1_c2g4_topology",
+          "poll_timeout_seconds": 300
+        },
+        {
+          "action": "configure_switch_certificate",
+          "rms_instance": "secure_switch",
+          "label": "RMS test switch mTLS transition: unset NVUE certificates",
+          "description": "Uses the switch mTLS RMS instance to unset NVUE API mTLS on all switches.",
+          "nodes": "switches",
+          "services": [
+            "SWITCH_SERVICE_NVUE_API"
+          ],
+          "test_hello": false,
+          "domain": "rms-switch.example.com",
+          "poll_timeout_seconds": 300,
+          "expected_operation": "unset_mtls"
+        }
+      ]
+    },
+    {
+      "label": "RMS test switch mTLS disabled after unset RPC coverage",
+      "description": "Repeats switch firmware, image, NVUE, telemetry, and NMX-C operations through primary RMS after NVUE API mTLS is unset.",
+      "steps": [
+        {
+          "action": "configure_scale_up_fabric_manager_v2",
+          "label": "RMS test switch mTLS disabled: repeated fabric configuration is reported",
+          "description": "Repeats the existing NMX-C fabric configuration after NVUE API mTLS removal and verifies RMS reports the already-applied device configuration.",
+          "nodes": "switches",
+          "topology_type": "vr_nvl72r1_c2g4_topology",
+          "expected_job_state": "failed",
+          "expected_error_contains": "already been applied"
+        },
+        {
+          "action": "batch_set_scale_up_fabric_state",
+          "label": "RMS test switch mTLS disabled: reject disable with configured node servers",
+          "description": "Verifies primary RMS reports NVOS rejection when disabling the configured primary and leaves its state unchanged.",
+          "nodes": "primary_switch",
+          "enabled": false,
+          "expected_status": "RETURN_CODE_FAILURE",
+          "expect_state_unchanged": true
+        },
+        {
+          "action": "list_switch_firmware",
+          "label": "RMS test switch mTLS disabled: list switch firmware",
+          "description": "Lists firmware on every switch through primary RMS after NVUE API mTLS removal and verifies the successful RPC response.",
+          "nodes": "switches",
+          "component_type": "SWITCH_FIRMWARE_COMPONENT_TYPE_BMC",
+          "expected_status": "RETURN_CODE_SUCCESS"
+        },
+        {
+          "action": "push_switch_firmware",
+          "label": "RMS test switch mTLS disabled: push switch firmware",
+          "description": "Pushes the generated switch firmware through primary RMS after NVUE API mTLS removal and verifies every switch succeeds.",
+          "nodes": "switches",
+          "component_type": "SWITCH_FIRMWARE_COMPONENT_TYPE_BMC",
+          "filename": "switch-bmc.bin",
+          "expected_status": "RETURN_CODE_SUCCESS"
+        },
+        {
+          "action": "update_switch_system_image",
+          "label": "RMS test switch mTLS disabled: repeat image update",
+          "description": "Repeats UpdateSwitchSystemImage through primary RMS after NVUE API mTLS removal and verifies a real install or the already-up-to-date job result.",
+          "nodes": "switches",
+          "image_filename": "nvos-9.8.8.bin",
+          "expected_image_job_outcome": "success_or_already_up_to_date",
+          "poll_timeout_seconds": 600
+        },
+        {
+          "action": "list_switch_system_images",
+          "label": "RMS test switch mTLS disabled: confirm target image remains available",
+          "description": "Queries ListSwitchSystemImages through primary RMS after NVUE API mTLS is unset and verifies the target image remains available.",
+          "nodes": "switches",
+          "expected_image_filename": "nvos-9.8.8.bin",
+          "expected_image_present": true
+        },
+        {
+          "action": "batch_get_scale_up_fabric_service_status",
+          "label": "RMS test switch mTLS disabled: read fabric service status",
+          "description": "Reads every scale-up fabric service status through NVUE without mTLS after the rejected state transition.",
+          "nodes": "switches"
+        },
+        {
+          "action": "get_scale_up_fabric_state",
+          "label": "RMS test switch mTLS disabled: read fabric state",
+          "description": "Reads every scale-up fabric state through NVUE without mTLS after verifying the rejected transition was atomic.",
+          "nodes": "switches",
+          "expected_enabled": true
+        },
+        {
+          "action": "batch_set_scale_up_fabric_state",
+          "label": "RMS test switch mTLS disabled: enable scale-up fabric",
+          "description": "Enables scale-up fabric through NVUE without mTLS after the certificate unset transition completes for every switch.",
+          "nodes": "switches",
+          "enabled": true
+        },
+        {
+          "action": "set_scale_up_fabric_telemetry_interface_state",
+          "label": "RMS test switch mTLS disabled: disable telemetry interface",
+          "description": "Disables every switch telemetry interface through primary RMS after NVUE API mTLS removal and verifies the resulting gNMI server state.",
+          "nodes": "switches",
+          "enable": false
+        },
+        {
+          "action": "set_scale_up_fabric_telemetry_interface_state",
+          "label": "RMS test switch mTLS disabled: enable telemetry interface",
+          "description": "Enables every switch telemetry interface through primary RMS after NVUE API mTLS removal and verifies the resulting gNMI server state.",
+          "nodes": "switches",
+          "enable": true
+        }
+      ]
+    },
+    {
+      "label": "RMS test declarative scale-up fabric V2 and status coverage",
+      "description": "Extends RMS test with focused ConfigureScaleUpFabricManagerV2 and GetScaleUpFabricStatus validation, job-failure, partial-status, idempotency, drift, and repair coverage.",
+      "steps": [
+        {
+          "action": "configure_scale_up_fabric_manager_v2",
+          "label": "VR NVL72 full-rack RMS RMS test: reject missing desired config",
+          "description": "Verifies RackManagerV2 rejects a request without the desired fabric config before creating a job.",
+          "nodes": "switch-01",
+          "omit_config": true,
+          "expected_grpc_code": "INVALID_ARGUMENT",
+          "expected_error_contains": "config is required"
+        },
+        {
+          "action": "configure_scale_up_fabric_manager_v2",
+          "label": "VR NVL72 full-rack RMS RMS test: reject duplicate switch IDs",
+          "description": "Verifies RackManagerV2 rejects a NodeSet containing the same switch twice.",
+          "nodes": "switch-01,switch-02",
+          "topology_type": "vr_nvl72r1_c2g4_topology",
+          "duplicate_first_node": true,
+          "expected_grpc_code": "INVALID_ARGUMENT",
+          "expected_error_contains": "duplicate switch node_id"
+        },
+        {
+          "action": "configure_scale_up_fabric_manager_v2",
+          "label": "VR NVL72 full-rack RMS RMS test: reject absent primary",
+          "description": "Verifies RackManagerV2 rejects a primary switch that is not part of the selected NodeSet.",
+          "nodes": "switch-01,switch-02",
+          "primary_switch_node_id": "switch-03",
+          "topology_type": "vr_nvl72r1_c2g4_topology",
+          "expected_grpc_code": "INVALID_ARGUMENT",
+          "expected_error_contains": "is not present in nodes"
+        },
+        {
+          "action": "configure_scale_up_fabric_manager_v2",
+          "label": "VR NVL72 full-rack RMS RMS test: reject missing switch credentials",
+          "description": "Verifies RackManagerV2 validates required switch-host credentials before creating a job.",
+          "nodes": "switch-01",
+          "topology_type": "vr_nvl72r1_c2g4_topology",
+          "omit_host_credentials": [
+            "switch-01"
+          ],
+          "expected_grpc_code": "INVALID_ARGUMENT",
+          "expected_error_contains": "missing host credentials"
+        },
+        {
+          "action": "configure_scale_up_fabric_manager_v2",
+          "label": "VR NVL72 full-rack RMS RMS test: reject malformed switch target",
+          "description": "Verifies RackManagerV2 rejects a malformed switch-host address before creating a job.",
+          "nodes": "switch-01",
+          "topology_type": "vr_nvl72r1_c2g4_topology",
+          "endpoint_ip_overrides": {
+            "switch-01": "not-an-ip-address"
+          },
+          "expected_grpc_code": "INVALID_ARGUMENT",
+          "expected_error_contains": "must be a valid IP address"
+        },
+        {
+          "action": "batch_set_scale_up_fabric_state",
+          "label": "RMS test declarative V2 setup: reject configured-primary disable",
+          "description": "Verifies RMS reports the rejected primary transition while retaining the successful disabled state on secondary switches.",
+          "nodes": "switch-01,switch-02,switch-03",
+          "enabled": false,
+          "expected_status": "RETURN_CODE_FAILURE"
+        },
+        {
+          "action": "get_scale_up_fabric_status",
+          "label": "Status reports per-node non-switch failure",
+          "description": "Inspects a compute node and verifies overall failure retains its node-specific inspection error.",
+          "nodes": "compute-01",
+          "expected_status": "RETURN_CODE_FAILURE",
+          "expected_error_contains": "failed to inspect any requested switch",
+          "expected_switch_error_contains": {
+            "compute-01": "node type must be a switch"
+          }
+        },
+        {
+          "action": "get_scale_up_fabric_status",
+          "label": "Status preserves partial success",
+          "description": "Inspects one valid disabled switch and one invalid compute node, verifying overall success retains the per-node failure.",
+          "nodes": "switch-01,compute-01",
+          "expected_status": "RETURN_CODE_SUCCESS",
+          "expected_enabled_nodes": [
+            "switch-01"
+          ],
+          "expected_switch_error_contains": {
+            "compute-01": "node type must be a switch"
+          }
+        },
+        {
+          "action": "get_scale_up_fabric_status",
+          "label": "Status reads a healthy configured fabric",
+          "description": "Verifies the selected switches retain one configured primary and two disabled secondaries after the rejected transition.",
+          "nodes": "switch-01,switch-02,switch-03",
+          "expected_status": "RETURN_CODE_SUCCESS",
+          "expected_enabled_nodes": [
+            "switch-01"
+          ],
+          "expected_disabled_nodes": [
+            "switch-02",
+            "switch-03"
+          ]
+        },
+        {
+          "action": "configure_scale_up_fabric_manager_v2",
+          "label": "V2 reports automatic-primary discovery failure",
+          "description": "Uses bad credentials while RMS must read tray positions and verifies the operational failure remains a FAILED_PRECONDITION transport status.",
+          "nodes": "switch-01,switch-02",
+          "topology_type": "vr_nvl72r1_c2g4_topology",
+          "endpoint_password_overrides": {
+            "switch-01": "test-wrong-password"
+          },
+          "expected_grpc_code": "FAILED_PRECONDITION",
+          "expected_error_contains": "failed to read tray index"
+        },
+        {
+          "action": "configure_scale_up_fabric_manager_v2",
+          "label": "V2 job reports switch authentication failure",
+          "description": "Uses bad request-scoped host credentials, accepts the asynchronous job, and verifies snapshot failure is terminal and observable.",
+          "nodes": "switch-01,switch-02",
+          "primary_switch_node_id": "switch-02",
+          "topology_type": "vr_nvl72r1_c2g4_topology",
+          "endpoint_password_overrides": {
+            "switch-01": "test-wrong-password"
+          },
+          "expected_job_state": "failed",
+          "expected_error_contains": "failed to snapshot switch state",
+          "poll_timeout_seconds": 120
+        },
+        {
+          "action": "get_scale_up_fabric_status",
+          "label": "Failed V2 job leaves configured fabric unchanged",
+          "description": "Confirms snapshot failure occurs before mutation and preserves the configured primary and disabled secondary.",
+          "nodes": "switch-01,switch-02",
+          "expected_status": "RETURN_CODE_SUCCESS",
+          "expected_enabled_nodes": [
+            "switch-01"
+          ],
+          "expected_disabled_nodes": [
+            "switch-02"
+          ]
+        },
+        {
+          "action": "configure_scale_up_fabric_manager_v2",
+          "label": "VR NVL72 full-rack NMX-C RMS test: configure all switches through RackManagerV2",
+          "description": "Submits all nine switch host endpoints, waits for the RMS job to complete, and validates the application result.",
+          "nodes": "switches",
+          "topology_type": "vr_nvl72r1_c2g4_topology",
+          "expected_job_state": "completed",
+          "expected_result_topology_type": "vr_nvl72r1_c2g4_topology",
+          "expected_result_primary_switch_node_id": "switch-01",
+          "poll_timeout_seconds": 600
+        },
+        {
+          "action": "get_scale_up_fabric_status",
+          "label": "VR NVL72 full-rack NMX-C RMS test: verify full-rack fabric state",
+          "description": "Reads the complete observed fabric and verifies one primary, eight disabled secondaries, and the rack-specific topology.",
+          "nodes": "switches",
+          "expected_status": "RETURN_CODE_SUCCESS",
+          "expected_topology_type": "vr_nvl72r1_c2g4_topology",
+          "expected_enabled_nodes": [
+            "switch-01"
+          ],
+          "expected_disabled_nodes": [
+            "switch-02",
+            "switch-03",
+            "switch-04",
+            "switch-05",
+            "switch-06",
+            "switch-07",
+            "switch-08",
+            "switch-09"
+          ]
+        },
+        {
+          "action": "expect_fabric_manager_status",
+          "label": "VR NVL72 full-rack RMS test: verify fabric manager status and topology",
+          "description": "Polls RMS GetScaleUpFabricStatus until the primary switch fabric manager is healthy and the requested topology is reported.",
+          "nodes": "primary_switch",
+          "expected_fabric_manager_status": "ok",
+          "expected_topology_type": "vr_nvl72r1_c2g4_topology",
+          "timeout_seconds": 300,
+          "retry_interval_millis": 1000
+        },
+        {
+          "action": "configure_scale_up_fabric_manager_v2",
+          "label": "VR NVL72 full-rack NMX-C RMS test: verify idempotent full-rack reconciliation",
+          "description": "Repeats the same complete desired state and requires another successful terminal RMS job with unchanged primary and topology.",
+          "nodes": "switches",
+          "primary_switch_node_id": "switch-01",
+          "topology_type": "vr_nvl72r1_c2g4_topology",
+          "expected_job_state": "completed",
+          "expected_result_topology_type": "vr_nvl72r1_c2g4_topology",
+          "expected_result_primary_switch_node_id": "switch-01",
+          "poll_timeout_seconds": 600
+        },
+        {
+          "action": "get_scale_up_fabric_status",
+          "label": "VR NVL72 full-rack NMX-C RMS test: verify idempotent fabric state",
+          "description": "Reads all nine switches after the repeated reconciliation and verifies the desired state remains unchanged.",
+          "nodes": "switches",
+          "expected_status": "RETURN_CODE_SUCCESS",
+          "expected_topology_type": "vr_nvl72r1_c2g4_topology",
+          "expected_enabled_nodes": [
+            "switch-01"
+          ],
+          "expected_disabled_nodes": [
+            "switch-02",
+            "switch-03",
+            "switch-04",
+            "switch-05",
+            "switch-06",
+            "switch-07",
+            "switch-08",
+            "switch-09"
+          ]
+        },
+        {
+          "action": "expect_fabric_manager_status",
+          "label": "VR NVL72 full-rack RMS test: verify retained fabric manager status and topology",
+          "description": "Verifies through RMS GetScaleUpFabricStatus that the primary switch remains healthy and retains the requested topology after idempotent reconciliation.",
+          "nodes": "primary_switch",
+          "expected_fabric_manager_status": "ok",
+          "expected_topology_type": "vr_nvl72r1_c2g4_topology",
+          "timeout_seconds": 300,
+          "retry_interval_millis": 1000
+        },
+        {
+          "action": "batch_set_scale_up_fabric_state",
+          "label": "VR NVL72 full-rack NMX-C RMS test: create multiple-primary drift",
+          "description": "Enables one secondary switch through the legacy control RPC to create two enabled switches in the observed fabric.",
+          "nodes": "switch-02",
+          "enabled": true
+        },
+        {
+          "action": "get_scale_up_fabric_status",
+          "label": "VR NVL72 full-rack NMX-C RMS test: detect multiple-primary drift",
+          "description": "Verifies the full-rack status call reports both enabled switches and the multiple-primary error.",
+          "nodes": "switches",
+          "expected_status": "RETURN_CODE_FAILURE",
+          "expected_error_contains": "multiple switches report scale-up fabric enabled",
+          "expected_enabled_nodes": [
+            "switch-01",
+            "switch-02"
+          ],
+          "expected_disabled_nodes": [
+            "switch-03",
+            "switch-04",
+            "switch-05",
+            "switch-06",
+            "switch-07",
+            "switch-08",
+            "switch-09"
+          ]
+        },
+        {
+          "action": "configure_scale_up_fabric_manager_v2",
+          "label": "VR NVL72 full-rack NMX-C RMS test: repair multiple-primary drift",
+          "description": "Reconciles all nine switches back to the requested VR topology with one selected primary.",
+          "nodes": "switches",
+          "primary_switch_node_id": "switch-01",
+          "topology_type": "vr_nvl72r1_c2g4_topology",
+          "expected_job_state": "completed",
+          "expected_result_topology_type": "vr_nvl72r1_c2g4_topology",
+          "expected_result_primary_switch_node_id": "switch-01",
+          "poll_timeout_seconds": 600
+        }
+      ]
+    },
+    {
+      "action": "update_switch_system_password",
+      "label": "RMS test switch password idempotence: same password succeeds",
+      "description": "Submits the current endpoint password for all switches and verifies every asynchronous child job completes without changing credential state.",
+      "nodes": "switches",
+      "username": "nvosadmin",
+      "password": "nvos-password"
+    },
+    {
+      "label": "RMS test switch password parallel rotation",
+      "description": "Starts three disjoint UpdateSwitchSystemPassword batches concurrently and verifies all nine switches complete their child jobs.",
+      "parallel": true,
+      "steps": [
+        {
+          "action": "update_switch_system_password",
+          "label": "RMS test switch password parallel rotation: switches 01-03",
+          "description": "Rotates switches 01-03 while two sibling RMS password batches run concurrently.",
+          "nodes": "switch-01,switch-02,switch-03",
+          "username": "nvosadmin",
+          "password": "test-parallel-rotation-password"
+        },
+        {
+          "action": "update_switch_system_password",
+          "label": "RMS test switch password parallel rotation: switches 04-06",
+          "description": "Rotates switches 04-06 while two sibling RMS password batches run concurrently.",
+          "nodes": "switch-04,switch-05,switch-06",
+          "username": "nvosadmin",
+          "password": "test-parallel-rotation-password"
+        },
+        {
+          "action": "update_switch_system_password",
+          "label": "RMS test switch password parallel rotation: switches 07-09",
+          "description": "Rotates switches 07-09 while two sibling RMS password batches run concurrently.",
+          "nodes": "switch-07,switch-08,switch-09",
+          "username": "nvosadmin",
+          "password": "test-parallel-rotation-password"
+        }
+      ]
+    },
+    {
+      "action": "update_switch_system_password",
+      "label": "RMS test switch password recovery: requested password authenticates stale endpoints",
+      "description": "Replays stale endpoint credentials for two already-rotated switches and verifies RMS resumes through the requested password candidate.",
+      "nodes": "switch-01,switch-02",
+      "username": "nvosadmin",
+      "password": "test-parallel-rotation-password",
+      "endpoint_password_overrides": {
+        "switch-01": "nvos-password",
+        "switch-02": "nvos-password"
+      }
+    },
+    {
+      "action": "update_switch_system_password",
+      "label": "RMS test switch password negative: all child credentials fail",
+      "description": "Supplies incorrect endpoint and requested passwords and verifies the parent plus both child jobs fail without changing switch credentials.",
+      "nodes": "switch-01,switch-02",
+      "username": "nvosadmin",
+      "password": "test-wrong-requested-password",
+      "endpoint_password_overrides": {
+        "switch-01": "test-wrong-endpoint-password",
+        "switch-02": "test-wrong-endpoint-password"
+      },
+      "expected_job_state": "failed",
+      "expected_completed_nodes": [],
+      "expected_failed_nodes": [
+        "switch-01",
+        "switch-02"
+      ]
+    },
+    {
+      "action": "update_switch_system_password",
+      "label": "RMS test switch password partial: one child fails",
+      "description": "Forces switch-01 authentication failure while switch-02 rotates successfully and verifies the failed parent reports the exact mixed child outcome.",
+      "nodes": "switch-01,switch-02",
+      "username": "nvosadmin",
+      "password": "test-partial-rotation-password",
+      "endpoint_password_overrides": {
+        "switch-01": "test-wrong-endpoint-password"
+      },
+      "expected_job_state": "failed",
+      "expected_completed_nodes": [
+        "switch-02"
+      ],
+      "expected_failed_nodes": [
+        "switch-01"
+      ]
+    },
+    {
+      "action": "update_switch_system_password",
+      "label": "RMS test switch password partial: retry converges",
+      "description": "Retries the same desired password with the original endpoint credentials so the failed child updates and the completed child resumes through requested-password authentication.",
+      "nodes": "switch-01,switch-02",
+      "username": "nvosadmin",
+      "password": "test-partial-rotation-password",
+      "endpoint_password_overrides": {
+        "switch-01": "test-parallel-rotation-password",
+        "switch-02": "test-parallel-rotation-password"
+      }
+    },
+    {
+      "action": "update_switch_system_password",
+      "label": "RMS test switch mTLS disabled: rotate all switch passwords",
+      "description": "Normalizes every switch to one password after parallel and partial cases, then verifies prior credentials fail while the new credentials succeed.",
+      "nodes": "switches",
+      "username": "nvosadmin",
+      "password": "test-non-mtls-rotation-password",
+      "endpoint_password_overrides": {
+        "switch-01": "test-partial-rotation-password",
+        "switch-02": "test-partial-rotation-password",
+        "switch-03": "test-parallel-rotation-password",
+        "switch-04": "test-parallel-rotation-password",
+        "switch-05": "test-parallel-rotation-password",
+        "switch-06": "test-parallel-rotation-password",
+        "switch-07": "test-parallel-rotation-password",
+        "switch-08": "test-parallel-rotation-password",
+        "switch-09": "test-parallel-rotation-password"
+      }
+    },
+    {
+      "action": "cleanup_registered_nodes",
+      "label": "RMS test after mTLS removal: clear stale primary inventory",
+      "description": "Clears primary RMS inventory after switch password rotation so refreshed credentials can be registered.",
+      "nodes": "rms_all"
+    },
+    {
+      "action": "create_nodes",
+      "label": "RMS test after mTLS removal: register refreshed primary inventory",
+      "description": "Registers the rack with the current switch credentials after NVUE mTLS removal and password rotation.",
+      "nodes": "rms_all",
+      "expected_successful": 27
+    },
+    {
+      "action": "list_switch_firmware",
+      "label": "RMS test after mTLS removal: list switch firmware",
+      "description": "Verifies every switch firmware endpoint remains available through refreshed primary RMS after NVUE mTLS removal.",
+      "nodes": "switches",
+      "component_type": "SWITCH_FIRMWARE_COMPONENT_TYPE_BMC",
+      "expected_status": "RETURN_CODE_SUCCESS"
+    },
+    {
+      "action": "list_switch_system_images",
+      "label": "RMS test after mTLS removal: list switch system images",
+      "description": "Verifies every switch system-image endpoint remains available through refreshed primary RMS after NVUE mTLS removal.",
+      "nodes": "switches"
+    }
+  ]
+}
