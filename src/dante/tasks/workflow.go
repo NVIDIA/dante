@@ -56,6 +56,7 @@ import (
 	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus/types"
 	analyze_nico_run "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run/types"
 	build_nico_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images/types"
+	build_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/build_rms_tests/types"
 	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source/types"
 	configure_nico "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico/types"
 	configure_nico_registry_trust "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico_registry_trust/types"
@@ -70,6 +71,8 @@ import (
 	deploy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rms/types"
 	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent/types"
 	deploy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_vms/types"
+	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms/types"
+	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests/types"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
 	deregister_nico_machines "github.com/nvidia/dante/src/dante/tasks/dsx/deregister_nico_machines/types"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data/types"
@@ -85,6 +88,7 @@ import (
 	destroy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rms/types"
 	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_site_agent/types"
 	destroy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_vms/types"
+	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests/types"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim/types"
 	diagnose_nico "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
 	exercise_nico_machine_flow "github.com/nvidia/dante/src/dante/tasks/dsx/exercise_nico_machine_flow/types"
@@ -101,6 +105,7 @@ import (
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host/types"
 	validate_nico_hardware "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware/types"
 	validate_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_registry/types"
+	validate_rms "github.com/nvidia/dante/src/dante/tasks/dsx/validate_rms/types"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy/types"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config/types"
 	get_kube_logs "github.com/nvidia/dante/src/dante/tasks/get_kube_logs/types"
@@ -214,6 +219,7 @@ type TasksConfig struct {
 	DestroyUcc                       destroy_ucc.Config                         `yaml:"destroy-ucc"`
 	AnalyzeNicoRun                   analyze_nico_run.Config                    `yaml:"analyze-nico-run"`
 	BuildNicoImages                  build_nico_images.Config                   `yaml:"build-nico-images"`
+	BuildRmsTests                    build_rms_tests.Config                     `yaml:"build-rms-tests"`
 	CheckoutNicoSource               checkout_nico_source.Config                `yaml:"checkout-nico-source"`
 	ConfigureNico                    configure_nico.Config                      `yaml:"configure-nico"`
 	ConfigureNicoRegistryTrust       configure_nico_registry_trust.Config       `yaml:"configure-nico-registry-trust"`
@@ -228,6 +234,8 @@ type TasksConfig struct {
 	DeployNicoRms                    deploy_nico_rms.Config                     `yaml:"deploy-nico-rms"`
 	DeployNicoSiteAgent              deploy_nico_site_agent.Config              `yaml:"deploy-nico-site-agent"`
 	DeployNicoVms                    deploy_nico_vms.Config                     `yaml:"deploy-nico-vms"`
+	DeployRms                        deploy_rms.Config                          `yaml:"deploy-rms"`
+	DeployRmsTests                   deploy_rms_tests.Config                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 deploy_stratum_sim.Config                  `yaml:"deploy-stratum-sim"`
 	DeregisterNicoMachines           deregister_nico_machines.Config            `yaml:"deregister-nico-machines"`
 	DestroyMockAifactoryData         destroy_mock_aifactory_data.Config         `yaml:"destroy-mock-aifactory-data"`
@@ -243,6 +251,7 @@ type TasksConfig struct {
 	DestroyNicoRms                   destroy_nico_rms.Config                    `yaml:"destroy-nico-rms"`
 	DestroyNicoSiteAgent             destroy_nico_site_agent.Config             `yaml:"destroy-nico-site-agent"`
 	DestroyNicoVms                   destroy_nico_vms.Config                    `yaml:"destroy-nico-vms"`
+	DestroyRmsTests                  destroy_rms_tests.Config                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                destroy_stratum_sim.Config                 `yaml:"destroy-stratum-sim"`
 	DiagnoseNico                     diagnose_nico.Config                       `yaml:"diagnose-nico"`
 	ExerciseNicoMachineFlow          exercise_nico_machine_flow.Config          `yaml:"exercise-nico-machine-flow"`
@@ -259,6 +268,7 @@ type TasksConfig struct {
 	ValidateNicoBuildHost            validate_nico_build_host.Config            `yaml:"validate-nico-build-host"`
 	ValidateNicoHardware             validate_nico_hardware.Config              `yaml:"validate-nico-hardware"`
 	ValidateNicoRegistry             validate_nico_registry.Config              `yaml:"validate-nico-registry"`
+	ValidateRms                      validate_rms.Config                        `yaml:"validate-rms"`
 	ApplyEventBusCertResources       apply_event_bus_cert_resources.Config      `yaml:"apply-event-bus-cert-resources"`
 	ApplyEventBusJetstreamCrds       apply_event_bus_jetstream_crds.Config      `yaml:"apply-event-bus-jetstream-crds"`
 	BootstrapEventBusVault           bootstrap_event_bus_vault.Config           `yaml:"bootstrap-event-bus-vault"`
@@ -381,6 +391,7 @@ type WorkflowResults struct {
 	DestroyUcc                       *destroy_ucc.Result                         `yaml:"destroy-ucc"`
 	AnalyzeNicoRun                   *analyze_nico_run.Result                    `yaml:"analyze-nico-run"`
 	BuildNicoImages                  *build_nico_images.Result                   `yaml:"build-nico-images"`
+	BuildRmsTests                    *build_rms_tests.Result                     `yaml:"build-rms-tests"`
 	CheckoutNicoSource               *checkout_nico_source.Result                `yaml:"checkout-nico-source"`
 	ConfigureNico                    *configure_nico.Result                      `yaml:"configure-nico"`
 	ConfigureNicoRegistryTrust       *configure_nico_registry_trust.Result       `yaml:"configure-nico-registry-trust"`
@@ -395,6 +406,8 @@ type WorkflowResults struct {
 	DeployNicoRms                    *deploy_nico_rms.Result                     `yaml:"deploy-nico-rms"`
 	DeployNicoSiteAgent              *deploy_nico_site_agent.Result              `yaml:"deploy-nico-site-agent"`
 	DeployNicoVms                    *deploy_nico_vms.Result                     `yaml:"deploy-nico-vms"`
+	DeployRms                        *deploy_rms.Result                          `yaml:"deploy-rms"`
+	DeployRmsTests                   *deploy_rms_tests.Result                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 *deploy_stratum_sim.Result                  `yaml:"deploy-stratum-sim"`
 	DeregisterNicoMachines           *deregister_nico_machines.Result            `yaml:"deregister-nico-machines"`
 	DestroyMockAifactoryData         *destroy_mock_aifactory_data.Result         `yaml:"destroy-mock-aifactory-data"`
@@ -410,6 +423,7 @@ type WorkflowResults struct {
 	DestroyNicoRms                   *destroy_nico_rms.Result                    `yaml:"destroy-nico-rms"`
 	DestroyNicoSiteAgent             *destroy_nico_site_agent.Result             `yaml:"destroy-nico-site-agent"`
 	DestroyNicoVms                   *destroy_nico_vms.Result                    `yaml:"destroy-nico-vms"`
+	DestroyRmsTests                  *destroy_rms_tests.Result                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                *destroy_stratum_sim.Result                 `yaml:"destroy-stratum-sim"`
 	DiagnoseNico                     *diagnose_nico.Result                       `yaml:"diagnose-nico"`
 	ExerciseNicoMachineFlow          *exercise_nico_machine_flow.Result          `yaml:"exercise-nico-machine-flow"`
@@ -426,6 +440,7 @@ type WorkflowResults struct {
 	ValidateNicoBuildHost            *validate_nico_build_host.Result            `yaml:"validate-nico-build-host"`
 	ValidateNicoHardware             *validate_nico_hardware.Result              `yaml:"validate-nico-hardware"`
 	ValidateNicoRegistry             *validate_nico_registry.Result              `yaml:"validate-nico-registry"`
+	ValidateRms                      *validate_rms.Result                        `yaml:"validate-rms"`
 	ApplyEventBusCertResources       *apply_event_bus_cert_resources.Result      `yaml:"apply-event-bus-cert-resources"`
 	ApplyEventBusJetstreamCrds       *apply_event_bus_jetstream_crds.Result      `yaml:"apply-event-bus-jetstream-crds"`
 	BootstrapEventBusVault           *bootstrap_event_bus_vault.Result           `yaml:"bootstrap-event-bus-vault"`
