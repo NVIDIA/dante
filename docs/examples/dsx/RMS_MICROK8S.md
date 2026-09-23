@@ -11,7 +11,7 @@ RMS release on the MicroK8s host. `deploy-rms-tests` builds the device and
 test-runner images on the DANTE host and publishes them to the MicroK8s
 registry. `validate-rms` runs the
 grouped procedure in one fresh Kubernetes Job, and removes the Job and its
-ConfigMap. The 17 reporting groups contain 109 executable test steps.
+ConfigMap. The 17 reporting groups contain 111 executable test steps.
 
 ## Requirements
 
@@ -45,8 +45,10 @@ The `validate` workflow uses the pinned image digests from `deploy-rms` and
 `deploy-rms-tests` tasks in the same run, then
 starts the device environment, two fresh RMS processes, and the runner in one
 Kubernetes Pod. The test Pod has its own network namespace; the standalone RMS
-Deployment stays available. The `destroy` workflow removes the test Job and
-test ConfigMap without deleting the standalone RMS Deployment or image tags.
+Deployment stays available. The `test-rms` workflow removes the test Job and
+test ConfigMap but leaves the standalone RMS Deployment running. The `destroy`
+workflow removes the test resources, then the RMS Deployment, Service, and
+ConfigMap. It retains the namespace, source checkout, and registry images.
 
 For one retryable group, set `tasks.validate-rms.test_group` to a group ID and
 run `test-rms`. The selected group runs in a fresh Job with its own setup steps.

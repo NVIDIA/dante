@@ -89,6 +89,7 @@ import (
 	destroy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rms"
 	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_site_agent"
 	destroy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_vms"
+	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim"
 	diagnose_nico "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico"
@@ -328,6 +329,8 @@ var (
 		"destroy-nico-site-agent": destroy_nico_site_agent.InitTask,
 		// destroy_nico_vms.InitTask located at tasks/dsx/destroy_nico_vms/lib.go:26:1,
 		"destroy-nico-vms": destroy_nico_vms.InitTask,
+		// destroy_rms.InitTask located at tasks/dsx/destroy_rms/lib.go:29:1,
+		"destroy-rms": destroy_rms.InitTask,
 		// destroy_rms_tests.InitTask located at tasks/dsx/destroy_rms_tests/lib.go:30:1,
 		"destroy-rms-tests": destroy_rms_tests.InitTask,
 		// destroy_stratum_sim.InitTask located at tasks/dsx/destroy_stratum_sim/lib.go:29:1,
