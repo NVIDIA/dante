@@ -52,3 +52,11 @@ own Envoy Gateway per tier (CSC and DH), with DH leafnoding into CSC.
 - `bootstrap-event-bus-vault` writes the shared `vault-dgxc-dsx-auth`
   Kubernetes auth role that `tasks/launch-layer`'s tasks also depend on
   -- run this workflow first.
+
+## Optional source image builds
+
+The application deployment tasks accept `build_images: false` by default,
+`gitlab_repo`, and `image_build` options. When enabled they clone and build on
+the DANTE runner, stream the images to the target, push from the target to the
+configured registry, and deploy with generated image values. See the
+[source image build parameters and examples](../../../../docs/pages/docs/Tasks/dsx-source-image-builds.md).
