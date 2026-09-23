@@ -1,0 +1,176 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: dante_rms_tests
+
+services:
+  device-environment:
+    image: ${RMS_TEST_DEVICE_ENVIRONMENT_IMAGE:-rms-test-device-environment:local}
+    pull_policy: never
+    init: true
+    stop_signal: SIGTERM
+    stop_grace_period: 45s
+    user: root
+    cap_add:
+      - NET_ADMIN
+      - NET_BIND_SERVICE
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    command: ["--db-mode", "memory"]
+    volumes:
+      - ${RMS_TEST_RUNTIME_DIR}/configs:/config:ro
+    ports:
+      - "127.0.0.1:20000:8088"
+      - "127.0.0.1:19081:8801"
+      - "127.0.0.1:19082:8802"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8088/api/v1/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 180
+      start_period: 10s
+
+  deploy-device-environment:
+    image: ${RMS_TEST_DEVICE_ENVIRONMENT_IMAGE:-rms-test-device-environment:local}
+    pull_policy: never
+    network_mode: service:device-environment
+    depends_on:
+      device-environment:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/automation/scripts/deploy-device-environment.sh"]
+    command: ["/automation/configs/vr_nvl72_42_racks.json"]
+    volumes:
+      - ${RMS_TEST_RUNTIME_DIR}:/automation:ro
+    restart: "no"
+
+  tls-setup:
+    image: ${RMS_TEST_DEVICE_ENVIRONMENT_IMAGE:-rms-test-device-environment:local}
+    network_mode: service:device-environment
+    depends_on:
+      device-environment:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/automation/scripts/generate-switch-tls.sh"]
+    command: ["/switch-tls", "rms-switch.example.com"]
+    volumes:
+      - ${RMS_TEST_RUNTIME_DIR}:/automation:ro
+      - switch-tls:/switch-tls
+    restart: "no"
+
+  seed-selected-rack:
+    image: ${RMS_TEST_DEVICE_ENVIRONMENT_IMAGE:-rms-test-device-environment:local}
+    network_mode: service:device-environment
+    depends_on:
+      deploy-device-environment:
+        condition: service_completed_successfully
+    entrypoint: ["/bin/bash", "/automation/scripts/seed-selected-rack.sh"]
+    command:
+      - /automation/configs/rack-manifest.json
+      - ${RMS_TEST_RACK_INDEX:-1}
+    volumes:
+      - ${RMS_TEST_RUNTIME_DIR}:/automation:ro
+    restart: "no"
+
+  rms-primary:
+    image: ${RMS_TEST_RMS_IMAGE:-rms-test-service:local}
+    build:
+      context: ${RACK_MANAGEMENT_SERVICE_REPO:?Set RACK_MANAGEMENT_SERVICE_REPO to a clean nv-rms checkout}
+      dockerfile: ${RMS_TEST_RUNTIME_DIR}/docker/Dockerfile.rms
+      target: release
+    network_mode: service:device-environment
+    init: true
+    stop_signal: SIGINT
+    stop_grace_period: 20s
+    depends_on:
+      seed-selected-rack:
+        condition: service_completed_successfully
+      tls-setup:
+        condition: service_completed_successfully
+    command: ["--config", "/etc/rms/config.toml"]
+    environment:
+      RMS_ALLOW_INSECURE: "1"
+    volumes:
+      - ${RMS_TEST_RUNTIME_DIR}/docker/rms-primary.toml:/etc/rms/config.toml:ro
+      - primary-firmware:/var/lib/rack-management/firmware
+      - outside-firmware:/tmp/rms-test-outside-firmware
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - grep -Eq ':2261[[:space:]]+00000000:0000[[:space:]]+0A' /proc/net/tcp /proc/net/tcp6
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  rms-secure-switch:
+    image: ${RMS_TEST_RMS_IMAGE:-rms-test-service:local}
+    network_mode: service:device-environment
+    init: true
+    stop_signal: SIGINT
+    stop_grace_period: 20s
+    depends_on:
+      seed-selected-rack:
+        condition: service_completed_successfully
+      tls-setup:
+        condition: service_completed_successfully
+    command: ["--config", "/etc/rms/config.toml"]
+    environment:
+      RMS_ALLOW_INSECURE: "1"
+    volumes:
+      - ${RMS_TEST_RUNTIME_DIR}/docker/rms-secure-switch.toml:/etc/rms/config.toml:ro
+      - secure-switch-firmware:/var/lib/rack-management/secure-switch-firmware
+      - switch-tls:/switch-tls:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - grep -Eq ':2262[[:space:]]+00000000:0000[[:space:]]+0A' /proc/net/tcp /proc/net/tcp6
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  rms-test-runner:
+    image: ${DANTE_RMS_TEST_RUNNER_IMAGE:-dante-local-run:latest}
+    profiles: [runner]
+    network_mode: service:device-environment
+    depends_on:
+      rms-primary:
+        condition: service_healthy
+      rms-secure-switch:
+        condition: service_healthy
+    entrypoint: ["/bin/rms-test-runner"]
+    command:
+      - --procedure
+      - /automation/procedures/main/vr_nvl72_full_rack_tests.json
+    environment:
+      RMS_TEST_GROUP: ${RMS_TEST_GROUP:-}
+      RMS_TEST_STATE_DIR: /var/lib/rms-tests
+      RMS_TEST_ARTIFACT_ADVERTISE_HOST: 127.0.0.1
+      RMS_TEST_ARTIFACT_BIND_ADDRESS: 127.0.0.1
+      RMS_TEST_FIRMWARE_JOB_POLL_INTERVAL_MILLIS: "250"
+      RMS_TEST_OUTSIDE_FIRMWARE_DIR: /tmp/rms-test-outside-firmware
+      RMS_TEST_RACK_FAMILY: vr_nvl72
+      RMS_TEST_RACK_ID: ${RMS_TEST_RACK_ID:-00000000-0000-4000-8000-000000000001}
+      RMS_TEST_RACK_LABEL: ${RMS_TEST_RACK_LABEL:-lab-vera-rubin-rack-01}
+      RMS_TEST_RACK_NAME: ${RMS_TEST_RACK_NAME:-rack-01}
+      RMS_TEST_RACK_PROFILE: ${RMS_TEST_RACK_PROFILE:-vr_nvl72}
+      RMS_TEST_READINESS_TIMEOUT_SECONDS: "1200"
+      RMS_TEST_RMS_FIRMWARE_DIR: /var/lib/rack-management/firmware
+      RMS_TEST_RMS_TARGET: 127.0.0.1:8801
+      RMS_TEST_SECURE_SWITCH_FIRMWARE_DIR: /var/lib/rack-management/secure-switch-firmware
+      RMS_TEST_SECURE_SWITCH_RMS_TARGET: 127.0.0.1:8802
+      RMS_TEST_SWITCH_TLS_DOMAIN: rms-switch.example.com
+      RMS_TEST_SWITCH_TLS_ROOT: /switch-tls/runner
+    volumes:
+      - ${RMS_TEST_RUNTIME_DIR}:/automation:ro
+      - outside-firmware:/tmp/rms-test-outside-firmware
+      - primary-firmware:/var/lib/rack-management/firmware
+      - runner-state:/var/lib/rms-tests
+      - secure-switch-firmware:/var/lib/rack-management/secure-switch-firmware
+      - switch-tls:/switch-tls:ro
+
+volumes:
+  outside-firmware:
+  primary-firmware:
+  runner-state:
+  secure-switch-firmware:
+  switch-tls:

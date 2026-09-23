@@ -426,6 +426,45 @@ func RunCommandStreamingInput(client Client, command string, input []byte) ([]by
 	return output.Bytes(), nil
 }
 
+// RunCommandStreamingReader sends a large payload without buffering it in memory.
+// The caller retains ownership of input and must close it when appropriate.
+func RunCommandStreamingReader(client Client, command string, input io.Reader) ([]byte, error) {
+	if strings.TrimSpace(command) == "" || input == nil {
+		return nil, fmt.Errorf("remote command and input are required")
+	}
+	if dante_exec.DefaultExecMode == "dry-run" {
+		if err := dante_exec.RecordActionEvent("ssh stream reader", map[string]interface{}{
+			"command_sha256": scriptSHA256(command),
+			"command_bytes":  len(command),
+		}); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if err := RequireClient(client); err != nil {
+		return nil, err
+	}
+	session, err := client.NewSession()
+	if err != nil {
+		return nil, fmt.Errorf("failed to create SSH session: %w", err)
+	}
+	defer session.Close()
+
+	var output bytes.Buffer
+	var mu sync.Mutex
+	stdout := newRemoteOutputRecorder(&mu, &output, os.Stdout, "Remote stdout")
+	stderr := newRemoteOutputRecorder(&mu, &output, os.Stderr, "Remote stderr")
+	defer stdout.Flush()
+	defer stderr.Flush()
+	session.Stdout = stdout
+	session.Stderr = stderr
+	session.Stdin = input
+	if err := session.Run(command); err != nil {
+		return output.Bytes(), fmt.Errorf("ssh input command failed: %w", err)
+	}
+	return output.Bytes(), nil
+}
+
 func runScriptWithEnv(client Client, script string, streamToTaskLog bool, env map[string]string) ([]byte, error) {
 	return runScriptWithEnvOptions(client, script, streamToTaskLog, false, env)
 }

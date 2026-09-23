@@ -116,6 +116,21 @@ func TestRunCommandStreamingInputDryRunRecordsHashesOnly(t *testing.T) {
 	assert.Assert(t, !strings.Contains(content, "install -m 0755"))
 }
 
+func TestRunCommandStreamingReaderDryRunDoesNotConsumePayload(t *testing.T) {
+	recordPath := withSSHDryRunRecord(t)
+	input := strings.NewReader("opaque-image-archive")
+
+	output, err := RunCommandStreamingReader(nil, "docker load", input)
+
+	assert.NilError(t, err)
+	assert.Equal(t, string(output), "")
+	assert.Equal(t, input.Len(), len("opaque-image-archive"))
+	content := readFile(t, recordPath)
+	assert.Assert(t, strings.Contains(content, `"action":"ssh stream reader"`))
+	assert.Assert(t, strings.Contains(content, `\"command_sha256\"`))
+	assert.Assert(t, !strings.Contains(content, "opaque-image-archive"))
+}
+
 func TestCombinedOutputDryRunRecordsCommand(t *testing.T) {
 	recordPath := withSSHDryRunRecord(t)
 
