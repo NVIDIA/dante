@@ -15,14 +15,22 @@ import (
 
 // Projection is the concrete OVS state derived from one NICo/NVUE revision.
 type Projection struct {
-	VLAN      int      `json:"vlan,omitempty"`
-	VNI       int      `json:"vni"`
-	VRF       string   `json:"vrf,omitempty"`
-	Addresses []string `json:"addresses,omitempty"`
-	ASN       int      `json:"asn,omitempty"`
-	RouterID  string   `json:"router_id,omitempty"`
-	ImportRTs []string `json:"import_rts,omitempty"`
-	ExportRTs []string `json:"export_rts,omitempty"`
+	VLAN      int                 `json:"vlan,omitempty"`
+	VNI       int                 `json:"vni"`
+	VRF       string              `json:"vrf,omitempty"`
+	Addresses []string            `json:"addresses,omitempty"`
+	ASN       int                 `json:"asn,omitempty"`
+	RouterID  string              `json:"router_id,omitempty"`
+	ImportRTs []string            `json:"import_rts,omitempty"`
+	ExportRTs []string            `json:"export_rts,omitempty"`
+	Metadata  *MetadataProjection `json:"metadata,omitempty"`
+}
+
+// MetadataProjection describes the HBN side of the real DPU-OS metadata
+// subfunction. Its connected agent-side peer is managed by the NICo agent.
+type MetadataProjection struct {
+	VRF       string   `json:"vrf"`
+	Addresses []string `json:"addresses"`
 }
 
 // Dataplane is the extension boundary for development implementations of HBN.
@@ -232,6 +240,25 @@ func extractRoutedDataplane(config map[string]any, interfaces map[string]any) (*
 			projection.Addresses = append(projection.Addresses, prefix.String())
 		}
 		slices.Sort(projection.Addresses)
+		if metadataInterface := objectValue(interfaces[metadataPeerPort]); metadataInterface != nil {
+			metadataVRF, _ := nestedValue(metadataInterface, "ip", "vrf").(string)
+			if metadataVRF != vrfName {
+				return nil, fmt.Errorf("metadata subfunction must belong to host VRF %s", vrfName)
+			}
+			metadata := &MetadataProjection{VRF: metadataVRF}
+			for address := range nestedObject(metadataInterface, "ip", "address") {
+				prefix, err := netip.ParsePrefix(address)
+				if err != nil {
+					return nil, fmt.Errorf("metadata subfunction address %q is invalid: %w", address, err)
+				}
+				metadata.Addresses = append(metadata.Addresses, prefix.String())
+			}
+			if !slices.Contains(metadata.Addresses, "169.254.169.253/30") {
+				return nil, fmt.Errorf("metadata subfunction requires the NICo gateway 169.254.169.253/30")
+			}
+			slices.Sort(metadata.Addresses)
+			projection.Metadata = metadata
+		}
 		return projection, nil
 	}
 	return nil, nil

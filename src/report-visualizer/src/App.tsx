@@ -23,6 +23,7 @@ import ReportBody from "./components/ReportBody.tsx";
 import LinksBody from "./components/LinksBody.tsx";
 import StatsBody from "./components/StatsBody.tsx";
 import AnalysisBody from "./components/AnalysisBody.tsx";
+import ManagedVMs from "./components/ManagedVMs.tsx";
 import Header from "./components/Header.tsx";
 import type { VisualizerTheme } from "./theme.ts";
 import { buildTaskOccurrences, taskOccurrenceMatchesReport } from "./taskOccurrences.ts";
@@ -90,11 +91,17 @@ function DanteReportVisualizer(props: AppProps) {
     });
   };
 
-  const [viewType, selectViewType] = useState<string>("logs");
+  const [viewType, selectViewType] = useState<string>(window.location.hash === "#managed-vms" ? "managed-vms" : "logs");
   const preferredWorkspaceReportID = useMemo(
     () => preferredWorkspaceReport(workspaceReports)?.id ?? null,
     [workspaceReports],
   );
+
+  useEffect(() => {
+    const onHash = () => selectViewType(window.location.hash === "#managed-vms" ? "managed-vms" : "logs");
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   // Call fetchTaskReport every time refetchKey is updated by the timer!
   //  or the user somehow injects a fixedDanteReport
@@ -298,6 +305,7 @@ function DanteReportVisualizer(props: AppProps) {
 
   let body = <div></div>;
   switch (viewType) {
+    case "managed-vms": body = <ManagedVMs />; break;
     case "logs":
       body = <ReportBody selectedTask={selectedTask} report={effectiveDanteReport} />;
       break;
@@ -322,10 +330,10 @@ function DanteReportVisualizer(props: AppProps) {
   }
 
   return (
-    <div className="app-container">
+    <div className={`app-container${viewType === "managed-vms" ? " managed-view" : ""}`}>
       <Header
         currentView={viewType}
-        selectView={selectViewType}
+        selectView={(view) => { history.replaceState(null, "", view === "managed-vms" ? "#managed-vms" : location.pathname); selectViewType(view); }}
         theme={props.theme}
         setTheme={props.setTheme}
       >
@@ -336,7 +344,7 @@ function DanteReportVisualizer(props: AppProps) {
         />
       </Header>
       <main className="main-content">
-        <Sidebar
+        {viewType !== "managed-vms" && <Sidebar
           selectTask={(newTask: string) => {
             selectTask(newTask);
           }}
@@ -361,7 +369,7 @@ function DanteReportVisualizer(props: AppProps) {
           stats={effectiveDanteStats}
           engineStats={effectiveEngineStats}
           alert={alert}
-        />
+        />}
         <div className="content-right">{body}</div>
       </main>
     </div>

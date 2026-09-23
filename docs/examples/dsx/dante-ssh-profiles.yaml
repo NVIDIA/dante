@@ -1,0 +1,42 @@
+# Merge into the existing DANTE configuration. Replace IDs and credential paths.
+# DANTE must have live NICo API access; normal bearer authentication is used here.
+global:
+  visualizer:
+    nico_ui:
+      instance_terminal:
+        enabled: true
+        # Set this only when a trusted TLS reverse proxy fronts DANTE:
+        # public_origin: https://nico.example.com
+        profiles:
+          - id: operations
+            name: Operations SSH
+            route: ssh
+            site_ids: [SITE_UUID]
+            tenant_ids: [TENANT_UUID]
+            user_ids: [NICO_USER_UUID]
+            guest_user: rocky
+            cidrs: [192.0.2.0/24]
+            private_key_file: /etc/dante/ssh/operations_ed25519
+            known_hosts_file: /etc/dante/ssh/guest_known_hosts
+            # Omit bastion for a direct route from DANTE to the guest.
+            # bastion:
+            #   host: bastion.example.com
+            #   port: 22
+            #   user: jump
+            #   private_key_file: /etc/dante/ssh/bastion_ed25519
+            #   known_hosts_file: /etc/dante/ssh/bastion_known_hosts
+
+# Alternative profile for an existing shared development-auth simulator:
+# Replace the profiles list above with this list. Keep existing onboarding
+# instance_ssh_user, instance_ssh_jump_host and instance_ssh_helper unchanged.
+# profiles:
+#   - id: onboarding
+#     name: Onboarding SSH
+#     route: simulator
+#     allow_development_identity: true
+#     site_ids: [SITE_UUID]
+#     tenant_ids: [TENANT_UUID]
+#     guest_user: rocky
+#     cidrs: [192.0.2.0/24]
+#     helper_path: /opt/dante/ssh-instance
+#     helper_config_file: /etc/dante/simulator-ssh.json

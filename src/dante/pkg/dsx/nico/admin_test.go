@@ -204,6 +204,31 @@ func TestInvokeDynamicUnaryUsesExpectedMachineLinkMethod(t *testing.T) {
 	assert.Equal(t, len(links), 0)
 }
 
+func TestCoreMachineStatesDistinguishesCandidateFromActualMachine(t *testing.T) {
+	service := testForgeServiceDescriptor(t)
+	connection := &captureGRPCConnection{}
+	response, err := invokeDynamicUnaryResponse(context.Background(), connection, service, "FindMachinesByIds", map[protoreflect.Name]any{
+		"machine_ids": []map[protoreflect.Name]any{{"id": "host-1"}, {"id": "candidate-2"}},
+	})
+	assert.NilError(t, err)
+	assert.Equal(t, connection.method, "/forge.Forge/FindMachinesByIds")
+	request := connection.request.(*dynamicpb.Message)
+	assert.Equal(t, request.Get(request.Descriptor().Fields().ByName("machine_ids")).List().Len(), 2)
+	requested := map[string]struct{}{"host-1": {}, "candidate-2": {}}
+	states, err := coreMachineStatesFromDynamic(response, requested)
+	assert.NilError(t, err)
+	assert.Equal(t, len(states), 0)
+	assert.NilError(t, setDynamicMessageFields(response, map[protoreflect.Name]any{
+		"machines": []map[protoreflect.Name]any{{"id": map[protoreflect.Name]any{"id": "host-1"}, "state": "DPUInitializing/WaitingForPlatformPowerOff"}},
+	}))
+	states, err = coreMachineStatesFromDynamic(response, requested)
+	assert.NilError(t, err)
+	assert.Equal(t, len(states), 1)
+	assert.Equal(t, states["host-1"], "DPUInitializing/WaitingForPlatformPowerOff")
+	_, err = coreMachineStatesFromDynamic(response, map[string]struct{}{"candidate-2": {}})
+	assert.ErrorContains(t, err, "unrequested Machine")
+}
+
 func TestNormalizeExpectedMachineLinksRequestRejectsInvalidIdentity(t *testing.T) {
 	_, _, err := normalizeExpectedMachineLinksRequest(ExpectedMachineLinksRequest{ExpectedMachines: []ExpectedMachineLinkIdentity{{
 		ExpectedMachineID: "expected-1", BMCMACAddress: "not-a-mac",
@@ -317,6 +342,16 @@ func testForgeServiceDescriptor(t *testing.T) protoreflect.ServiceDescriptor {
 			{Name: proto.String("LinkedExpectedMachineList"), Field: []*descriptorpb.FieldDescriptorProto{
 				{Name: proto.String("expected_machines"), Number: proto.Int32(1), Label: &repeated, Type: &messageType, TypeName: proto.String(".forge.LinkedExpectedMachine")},
 			}},
+			{Name: proto.String("MachinesByIdsRequest"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("machine_ids"), Number: proto.Int32(1), Label: &repeated, Type: &messageType, TypeName: proto.String(".forge.MachineId")},
+			}},
+			{Name: proto.String("Machine"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("id"), Number: proto.Int32(1), Label: &optional, Type: &messageType, TypeName: proto.String(".forge.MachineId")},
+				{Name: proto.String("state"), Number: proto.Int32(7), Label: &optional, Type: &stringType},
+			}},
+			{Name: proto.String("MachineList"), Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: proto.String("machines"), Number: proto.Int32(1), Label: &repeated, Type: &messageType, TypeName: proto.String(".forge.Machine")},
+			}},
 			{Name: proto.String("MachineInterfaceId"), Field: []*descriptorpb.FieldDescriptorProto{
 				{Name: proto.String("value"), Number: proto.Int32(1), Label: &optional, Type: &stringType},
 			}},
@@ -383,6 +418,7 @@ func testForgeServiceDescriptor(t *testing.T) protoreflect.ServiceDescriptor {
 				{Name: proto.String("SetDynamicConfig"), InputType: proto.String(".forge.SetDynamicConfigRequest"), OutputType: proto.String(".forge.Empty")},
 				{Name: proto.String("DiscoverMachine"), InputType: proto.String(".forge.MachineDiscoveryInfo"), OutputType: proto.String(".forge.Empty")},
 				{Name: proto.String("GetAllExpectedMachinesLinked"), InputType: proto.String(".forge.Empty"), OutputType: proto.String(".forge.LinkedExpectedMachineList")},
+				{Name: proto.String("FindMachinesByIds"), InputType: proto.String(".forge.MachinesByIdsRequest"), OutputType: proto.String(".forge.MachineList")},
 			},
 		}},
 	}, nil)

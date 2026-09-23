@@ -23,6 +23,7 @@ The client owns lifecycle operations plus one-shot Machine-flow phases:
 | `Destroy` | Checks the installed daemon, restores captured NICo resources, withdraws networks, and destroys every resource owned by the VM stack, including older manifest orphans. Even when daemon or stack cleanup fails, it continues by removing the daemon, restoring DANTE-owned lingering, and performing any requested workspace removal. The workspace and its VM image cache are retained by default. |
 | `Uninstall` | Safely removes any remaining per-user daemon and current or legacy DANTE-owned affinity artifacts, restores DANTE-owned lingering, then removes the task-specific apt package set, DANTE-owned host policy, and HashiCorp apt configuration. It removes the validated working directory only when requested. Shared host packages retained by policy are left installed. |
 | `RearmDPUs` | Recreates selected blank DPU guests at the PXE boundary without performing discovery sleeps. It supplies every image required by the selected DPU definitions, accepts generated manifests regardless of YAML indentation, and fails if any requested DPU definition is absent. |
+| `RearmHosts` | Configures the admin fabric and one-shot host PXE override. Restarts selected hosts unless their numbers are in `PreservePowerHostNumbers`, which leaves power cycling to NICo without skipping network or boot preparation. |
 | `ObserveDPUAgent` | Performs one immediate DPU service, admin-network, active-root certificate-chain, and agent-produced DHCP configuration observation. |
 | `ObserveHostBoot` | Performs one immediate host readiness-marker and Linux boot-ID observation. |
 
@@ -56,6 +57,41 @@ strict `power-target` adapter; arbitrary guest-selected libvirt commands or
 domains are rejected. Install owns daemon setup; deploy only validates the
 running service. VM stack names, host bridges, the local registry endpoint,
 and NICo Kubernetes resources use fixed names.
+
+The services router imports both NICo's INTERNAL (`4266030000:50200`) and
+EXTERNAL (`4266030000:50500`) tenant export targets. This provides the return
+route for PXE and other site services while a host is still on its tenant
+network, including the discovery-image boot during instance deletion.
+
+The BMC build applies `vmctl-bmc-runtime.patch` so asynchronous VM power
+changes are observed through the actual backend every second. Failed or
+unrecognized reads expose an unknown power state, never a fabricated `Off`.
+The machine-a-tron adapter reports an error for unknown power. Successful
+vmctl resets consume one-shot boot overrides and restore persistent selection;
+ordinary libvirt restart behavior is unchanged. HPE reset-completion entries
+are emitted after the backend command succeeds, not when the request is
+accepted. Command success does not itself prove guest OS readiness.
+
+The patch was verified against NICo main `55b2cd0e` and `f61be75c` and requires
+exact forward or reverse applicability before building. Older incompatible sources, including the
+previous `c132de88` recovery source, fail before image construction. The builder
+does not fall back to the older request-accepted event-log implementation.
+This source requirement does not modify an already deployed BMC artifact.
+
+`upgrade-bmc-image.sh` can deploy a digest-pinned artifact to explicitly
+selected BMC service containers without restarting their host or DPU VMs. It
+pre-pulls the artifact, atomically updates the BMC image in the existing guest
+defaults file, and verifies the running container and Redfish listener. Active
+boot overrides or non-default boot orders block the rollout. The helper checks
+host and DPU boot identities, pending boot requests and media before and after,
+and emits the evidence as JSON. An entirely absent override in the fresh BMC
+profile is equivalent to `Disabled`; null, partial or unknown overrides are
+rejected. Failed rollouts retain their raw and effective boot snapshots and
+available VM snapshots in the directory printed with the error. An explicit host-only
+`NICO_LOCAL_ALLOW_HOST_NETWORK_REARM=true` permits only the profile's expected
+pending network-boot change from false to true; the caller must first verify
+that the selected QA host is Ready and unallocated. This setting does not
+permit a VM restart or a DPU boot change.
 
 The behavioral DPU disk does not embed a control-plane CA. After attaching
 NICo, deploy copies the public certificate from `cert-manager/site-root` to

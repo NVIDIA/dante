@@ -186,6 +186,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/bmc-mock/vm-restart-boot-order.patch":         false,
 		"examples/nico-local/bmc-mock/hpe-warm-reset.patch":                false,
 		"examples/nico-local/bmc-mock/bmc-event-log.patch":                 false,
+		"examples/nico-local/bmc-mock/vmctl-bmc-runtime.patch":             false,
 		"examples/nico-local/node/Image.pkr.hcl":                           false,
 		"examples/nico-local/node-arm64/Image.pkr.hcl":                     false,
 		"examples/nico-local/dpu/Image.pkr.hcl":                            false,
@@ -246,6 +247,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/bmc-mock/vm-restart-boot-order.patch" ||
 			name == "examples/nico-local/bmc-mock/hpe-warm-reset.patch" ||
 			name == "examples/nico-local/bmc-mock/bmc-event-log.patch" ||
+			name == "examples/nico-local/bmc-mock/vmctl-bmc-runtime.patch" ||
 			name == "examples/nico-local/dpu/Image.pkr.hcl" || name == "examples/nico-local/dpu/machine-interface-id.sh" || name == "examples/nico-local/dpu/run-scout.sh" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-agent.service" ||
 			name == "examples/nico-local/dpu/vm-nico-metadata.service" ||
@@ -594,7 +596,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("BMC image is missing firmware/power contract %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"patch --batch --fuzz=0", "configurable-dpu-firmware.patch", "persistent-libvirt-boot-order.patch", "bmc-event-log.patch", "tar --exclude=.git", `"$patched_source"`} {
+	for _, requiredContract := range []string{"patch --forward --batch --fuzz=0", "configurable-dpu-firmware.patch", "persistent-libvirt-boot-order.patch", "vmctl-bmc-runtime.patch", "tar --exclude=.git", `"$patched_source"`} {
 		if !strings.Contains(contents["examples/nico-local/build-bmc-mock.sh"], requiredContract) {
 			t.Errorf("BMC builder is missing isolated patch contract %q", requiredContract)
 		}
@@ -604,12 +606,11 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("bmc-mock firmware patch is missing upstream simulator fix %q", requiredContract)
 		}
 	}
-	// dante's event-log patch: NICo verifies restarts through the HPE
-	// Managers/{id}/LogServices/IEL entries filtered by Created; the mock must
-	// record power actions with timestamps and honor that filter.
-	for _, requiredContract := range []string{"record_power_event", `EVENT_LOG_ID: &str = "IEL"`, "Created ge ", "Server reset."} {
-		if !strings.Contains(contents["examples/nico-local/bmc-mock/bmc-event-log.patch"], requiredContract) {
-			t.Errorf("bmc-mock event-log patch is missing contract %q", requiredContract)
+	// NICo verifies restarts through timestamped HPE manager IEL entries.
+	// The active patch must distinguish backend success from mere acceptance.
+	for _, requiredContract := range []string{"record_backend_reset_completed", `INTEGRATED_EVENT_LOG: &str = "IEL"`, "Created%20ge%20", "Server reset.", "failed backend command is not a completed reset"} {
+		if !strings.Contains(contents["examples/nico-local/bmc-mock/vmctl-bmc-runtime.patch"], requiredContract) {
+			t.Errorf("bmc-mock runtime patch is missing contract %q", requiredContract)
 		}
 	}
 	// Upstream vmctl's boot-order patch: persistent BootOrder reaches the
@@ -887,7 +888,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		}
 	}
 	rootInstallIndex := strings.Index(dpuImage, `mv -f -- "$site_root_tmp" /opt/forge/forge_root.pem`)
-	agentStartIndex := strings.Index(dpuImage, "systemctl enable --now nico-hardware-shim.service vm-nico-dpu-scout.service vm-nico-dhcp-server.service vm-nico-dpu-agent.service")
+	agentStartIndex := strings.Index(dpuImage, "systemctl enable --now vm-nico-dpu-scout.service vm-nico-dhcp-server.service vm-nico-dpu-agent.service")
 	if rootInstallIndex < 0 || agentStartIndex < 0 || rootInstallIndex > agentStartIndex {
 		t.Error("DPU first boot must install the PXE-published site root before starting NICo services")
 	}
@@ -930,8 +931,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if !strings.Contains(contents["examples/nico-local/boot-artifacts/dhcp.network"], "DHCP=yes") {
 		t.Error("PXE imaging environment does not configure DHCP")
 	}
-	if !strings.Contains(contents["examples/nico-local/dpu/vm-nico-dpu-agent.service"], "PartOf=nico-hardware-shim.service") {
-		t.Error("DPU agent is not coupled to hardware shim restarts")
+	if strings.Contains(contents["examples/nico-local/dpu/vm-nico-dpu-agent.service"], "nico-hardware-shim.service") {
+		t.Error("native DPU startup must let NICo launch the HBN pod without a host-service dependency cycle")
 	}
 	if !strings.Contains(contents["examples/nico-local/dpu/vm-nico-dpu-agent.service"], "--enable-metadata-service") {
 		t.Error("the real DPU agent metadata service must be enabled")
@@ -941,7 +942,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("DPU image is missing metadata contract %q", contract)
 		}
 	}
-	for _, contract := range []string{"bind=169.254.169.254", "so-bindtodevice=pf0hpf_if", "TCP4:127.0.0.1:7777", "PartOf=nico-hardware-shim.service"} {
+	for _, contract := range []string{"bind=169.254.169.254", "so-bindtodevice=pf0dpu1", "TCP4:127.0.0.1:7777", "PartOf=vm-nico-dpu-agent.service"} {
 		if !strings.Contains(contents["examples/nico-local/dpu/vm-nico-metadata.service"], contract) {
 			t.Errorf("metadata transport is missing contract %q", contract)
 		}
@@ -961,9 +962,14 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("DPU Scout runner is missing %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"init-container", "--bootstrap-ca-source=mounted", "/usr/local/bin/flint:/usr/local/bin/flint:ro", "/data:/data:Z"} {
+	for _, requiredContract := range []string{"ExecStart=/opt/forge/forge-dpu-agent", "--agent-platform-type=dpu-os", "kubelet@mgmt.service"} {
 		if !strings.Contains(contents["examples/nico-local/dpu/vm-nico-dpu-agent.service"], requiredContract) {
-			t.Errorf("DPU agent service is missing init-container contract %q", requiredContract)
+			t.Errorf("DPU agent service is missing native runtime contract %q", requiredContract)
+		}
+	}
+	for _, retiredContract := range []string{"NO_DPU_CONTAINERS", "--agent-platform-type=containerized"} {
+		if strings.Contains(contents["examples/nico-local/dpu/vm-nico-dpu-agent.service"], retiredContract) {
+			t.Errorf("DPU agent service retains unsupported extension runtime %q", retiredContract)
 		}
 	}
 	for _, requiredContract := range []string{"d /dev/mst 0755 root root -", "f /dev/mst/mt41692_pciconf0 0600 root root -"} {
@@ -1313,9 +1319,18 @@ while IFS= read -r line; do :; done
 	}
 	sgLog := filepath.Join(t.TempDir(), "sg-groups")
 	testHome := t.TempDir()
+	procStatus := filepath.Join(t.TempDir(), "status")
+	if err := os.WriteFile(procStatus, []byte("Cpus_allowed_list:\t2,3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	runConfigure := func() []byte {
 		t.Helper()
-		command := exec.Command("bash", "-c", remoteShellPrefix()+configureARMVMDaemonKVMRemoteScript(vmBinary, cpuRoot, filepath.Join(commandDirectory, "sg")))
+		// The Linux launcher deliberately uses an absolute setsid path. Route
+		// that dependency to the existing test double on every test platform.
+		script := remoteShellPrefix() + configureARMVMDaemonKVMRemoteScript(vmBinary, cpuRoot, filepath.Join(commandDirectory, "sg"))
+		script = strings.ReplaceAll(script, "/usr/bin/setsid", filepath.Join(commandDirectory, "setsid"))
+		script = strings.ReplaceAll(script, "/proc/self/status", procStatus)
+		command := exec.Command("bash", "-c", script)
 		command.Env = append(os.Environ(),
 			"PATH="+commandDirectory+":"+os.Getenv("PATH"),
 			"HOME="+testHome,
@@ -1344,7 +1359,7 @@ while IFS= read -r line; do :; done
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, required := range []string{"Managed by DANTE install-nico-vm-prereqs for refreshed KVM group access", "runtime_primary_group", `/usr/bin/setsid "${sg_binary}" kvm`, "forward_termination", vmBinary} {
+	for _, required := range []string{"Managed by DANTE install-nico-vm-prereqs for refreshed KVM group access", "runtime_primary_group", filepath.Join(commandDirectory, "setsid") + ` "${sg_binary}" kvm`, "forward_termination", vmBinary} {
 		if !strings.Contains(string(launcher), required) {
 			t.Errorf("KVM daemon launcher is missing %q:\n%s", required, launcher)
 		}

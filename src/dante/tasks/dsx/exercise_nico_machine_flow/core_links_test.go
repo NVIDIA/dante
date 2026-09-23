@@ -60,7 +60,7 @@ func TestCoreLinkRecoveryDoesNotReplayMachineMutations(t *testing.T) {
 		})
 	}, func(context.Context, *types.Result) error {
 		return errors.New("register-only must not set boot overrides")
-	})
+	}, nil)
 	if err != nil || !result.Passed || observations != 5 {
 		t.Fatalf("passed=%v observations=%d error=%v", result.Passed, observations, err)
 	}

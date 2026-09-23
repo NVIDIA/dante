@@ -260,6 +260,7 @@
   const resourceDetailStates = new Map();
   const resourceDetailGenerations = new Map();
   const canonicalDetailKinds = new Set(["tenant", "allocation", "instanceType", "instance", "vpc", "subnet", "vpcPrefix", "infinibandPartition", "nvLinkLogicalPartition"]);
+  const discoveryWatches = new Map();
   const providerPollGenerations = new Map();
   const associationPollGenerations = new Map();
   let convergenceGeneration = 0;
@@ -843,6 +844,7 @@
   }
 
   function displayState(resource, count, siteId = state.activeSiteId === allSitesScope ? "" : state.activeSiteId) {
+    if ((resource === "activity" && data.activityLoading) || (resource === "kubernetesComponents" && data.kubernetesStatus?.loading)) return { state: "loading", label: "Loading" };
     return collectionDisplayState(data.loadWarnings, resource, count, siteId);
   }
 
@@ -929,7 +931,8 @@
         ["overview", "i-grid", "Overview", ""],
         ["platform", "i-settings", "Kubernetes", kubernetesNavigationCount],
         ["sites", "i-network", "Sites", displayCount("sites", sites.length, "")],
-        ["instances", "i-terminal", "Instances", displayCount("instances", siteInstances.length)]
+        ["instances", "i-terminal", "Instances", context.activePerspective === "provider" ? "" : displayCount("instances", siteInstances.length)],
+        ["operations", "i-activity", "Operations", operationNavigationCount(siteRuns, data.loadWarnings, warningSiteId).label]
       ]],
       ["Manage", [
         ["machines", "i-server", "Infrastructure", infrastructureCount(infrastructureMachines().length)],
@@ -946,7 +949,7 @@
         <div class="operator-context" data-testid="operator-role">
           <span class="site-label">Operator view</span>
           ${context.availablePerspectives.length > 1
-            ? `<select class="operator-perspective" aria-label="Operator view">${context.availablePerspectives.map((perspective) => `<option value="${perspective}" ${context.activePerspective === perspective ? "selected" : ""}>${perspective === "provider" ? (context.providerAdmin ? "Provider admin" : "Provider viewer") : "Tenant admin"}</option>`).join("")}</select>`
+            ? `<select class="operator-perspective" aria-label="Operator view"${mutationBusy ? " disabled" : ""}>${context.availablePerspectives.map((perspective) => `<option value="${perspective}" ${context.activePerspective === perspective ? "selected" : ""}>${perspective === "provider" ? (context.providerAdmin ? "Provider admin" : "Provider viewer") : "Tenant admin"}</option>`).join("")}</select>`
             : `<strong>${context.activePerspective === "provider" ? (context.providerAdmin ? "Provider admin" : "Provider viewer") : context.activePerspective === "tenant" ? "Tenant admin" : "Read only"}</strong>`}
         </div>
         <div class="site-label">${state.activeSiteId === allSitesScope ? "Inventory scope" : "Active site"}</div>
@@ -1064,6 +1067,11 @@
     await openWorkflowDialog("create-instance");
   }
 
+  function sshKeyGroupPicker(siteId) {
+    const groups = visibleItems("sshKeyGroups").filter((g) => itemSiteIds(g).includes(siteId) && hasStatus(g.status, ["ready", "synced"]));
+    return `<fieldset class="form-field form-field-wide" data-ssh-key-picker><legend>SSH key groups</legend>${groups.length ? groups.map((g) => `<label class="form-check"><input type="checkbox" name="selectedSSHKeyGroups" value="${escapeHTML(g.id)}"><span>${escapeHTML(g.name)}</span></label>`).join("") : '<p class="form-note">No synced SSH key groups at this site. Register a public key and site-associated key group before launch, or supply your own guest access through cloud-init.</p>'}</fieldset>`;
+  }
+
   function renderOnboarding() {
     const context = operatorContext();
     const site = activeSite();
@@ -1084,7 +1092,8 @@
     const invitation = currentAccounts.find((account) => hasStatus(account.status, ["invited"]));
     const tenantId = readyAccount?.tenantId || currentTenantId;
     const siteInstanceTypes = providerSiteItems("instanceTypes").filter((type) => hasStatus(type.status, ["ready"]));
-    const associationType = [...siteInstanceTypes].reverse().find((type) => canMutate("machineAssociation", "create", type));
+    const associationTypes = siteInstanceTypes.filter((type) => canMutate("machineAssociation", "create", type));
+    const associationType = associationTypes[0];
     const associatedMachines = siteMachines.filter((machine) => machine.instanceTypeId);
     const tenantSiteItems = (collection) => (context.tenantAdmin ? (data[collection] || []) : scoped(collection))
       .filter((item) => item.tenantId === tenantId && (!siteId || itemSiteIds(item).includes(siteId)));
@@ -1126,8 +1135,8 @@
     ];
     const completed = requiredProgress.filter(Boolean).length;
     const percentage = Math.round((completed / requiredProgress.length) * 100);
-    const action = (label, workflow, resource, item = null) => canMutate(resource, "create", item)
-      ? workflowButton(label, workflow, { id: item?.id || "", className: "button button-small button-primary" })
+    const action = (label, workflow, resource, item = null, options = {}) => canMutate(resource, "create", item)
+      ? workflowButton(label, workflow, { id: item?.id || "", className: "button button-small button-primary", ...options })
       : "";
     const acceptAction = invitation && canMutate("tenantAccount", "accept", invitation)
       ? workflowButton("Accept invitation", "accept-tenant-account", { id: invitation.id, className: "button button-small button-primary" })
@@ -1136,12 +1145,12 @@
       <article class="onboarding-step${done ? " complete" : ""}" data-onboarding-step="${escapeHTML(id)}">
         <div class="onboarding-step-index">${escapeHTML(number)}</div>
         <div class="onboarding-step-copy">
-          <div class="onboarding-step-heading"><h3>${escapeHTML(title)}</h3>${statusBadge(done ? "Completed" : stepAction ? "Ready" : "Waiting")}</div>
+          <div class="onboarding-step-heading"><h3>${escapeHTML(title)}</h3>${statusBadge(done ? "Completed" : (id === "ssh" ? instances.some((instance) => hasStatus(instance.status, ["ready"])) : stepAction) ? "Ready" : "Waiting")}</div>
           <p>${detail}</p>
           ${meta ? `<div class="onboarding-step-meta">${meta}</div>` : ""}
           ${documentationLinks(docs, "onboarding-step-docs")}
         </div>
-        <div class="onboarding-step-action">${stepAction}</div>
+        <div class="onboarding-step-action">${stepAction}<button type="button" class="button button-small" data-onboarding-cli="${escapeHTML(id)}">${id === "ssh" ? "SSH command" : "CLI command"}</button></div>
       </article>`;
     const providerHint = context.activePerspective === "provider" ? "" : '<span class="onboarding-role-hint">Continue in Provider admin view</span>';
     const tenantHint = context.activePerspective === "tenant" ? "" : '<span class="onboarding-role-hint">Continue in Tenant admin view</span>';
@@ -1155,11 +1164,12 @@
           <p>Each create form opens with editable booth-demo defaults. Review the values and create; later steps select resources from your current site and tenant.</p>
         </div>
         <div class="onboarding-progress">
-          <strong>${completed} / ${requiredProgress.length}</strong><span>required outcomes observed</span>
+          <strong>${completed} / ${requiredProgress.length}</strong><span>provisioning checks complete</span>
           <div class="progress-track" aria-label="${percentage}% complete"><div class="progress-fill" style="width:${percentage}%"></div></div>
         </div>
       </section>
       ${renderBulkOnboarding()}
+      <section class="cli-setup-card" aria-label="CLI setup"><div><span class="stage-label">Before you begin</span><h2>Set up the NICo CLI</h2><p>Download nicocli and a ready-to-use environment config. Every step below has a prefilled terminal command.</p></div><button type="button" class="button button-primary" data-onboarding-cli="setup">CLI download &amp; setup</button></section>
       <div class="onboarding-role-legend">
         <span>${statusBadge(context.activePerspective === "provider" ? "Provider admin" : "Tenant admin")}</span>
         <span>Site and Machine are controller-owned lifecycle objects: select the registered Site, then declare expected hardware and wait for discovery.</span>
@@ -1168,29 +1178,31 @@
         <section class="onboarding-phase" data-onboarding-phase="foundation">
           <div class="onboarding-phase-head"><div><span class="stage-label">Phase 1 · Provider foundation</span><h2>Register capacity sources</h2><p>Prepare the provider overlay and turn a hardware manifest into a discovered Machine.</p></div>${providerHint}</div>
           <div class="onboarding-step-list">
-            ${step("1", "site", "Use the registered Site", "The Site agent registers this scope during deployment; onboarding must not create a second Site for the same agent.", Boolean(siteId && hasStatus(site.status, ["registered"])), "", `<strong>${escapeHTML(site.status || "Not returned")}</strong> · ${site.isOnline === true ? "online" : "connection not returned"}`, [["siteVerification", "Site verification"], ["siteApi", "Site API"]])}
-            ${step("2", "ip-block", "Create the provider root IP Block", "Define the Site overlay that the later network Allocation will subdivide for the tenant. Repeat this for every network overlay configured for the Site.", readyRootIPBlocks.length > 0, action("Create IP Block", "create-ip-block", "ipBlock"), `${plural(readyRootIPBlocks.length, "Ready root block")} returned`, [["siteIPBlocks", "IP Block guide"], ["createIPBlock", "Create API"]])}
-            ${step("3", "expected-machine", "Declare an Expected Machine", "Send BMC identity and one-time credentials, approve measured boot out of band, then let NICo discover and link the physical Machine.", expectedMachines.length > 0, action("Add expected machine", "create-expected-machine", "expectedMachine"), `${plural(expectedMachines.length, "manifest")} · ${plural(linkedExpectedMachines.length, "linked Machine")}`, [["expectedMachineIngestion", "Host ingestion guide"], ["createExpectedMachine", "Create API"]])}
-            ${step("4", "machine-discovery", "Verify Machine discovery", "The Machine is created by discovery—not by a direct UI create call—and must reach Ready or Reset before Instance Type association.", discoveredReadyMachines.length > 0, "", `${plural(discoveredReadyMachines.length, "discovered Ready / Reset Machine")}`, [["machineIngestionLifecycle", "Discovery lifecycle"], ["machineApi", "Machine API"]])}
+            ${step("1", "site", "Use the registered Site", "The Site agent registers this scope during deployment; onboarding must not create a second Site for the same agent.", Boolean(siteId && hasStatus(site.status, ["registered"])), "", `<strong>${escapeHTML(site.status || "Not returned")}</strong> · ${site.isOnline === true ? "online" : "connection not returned"}`, false, [["siteVerification", "Site verification"], ["siteApi", "Site API"]])}
+            ${step("2", "ip-block", "Wait for the Site network", "NICo creates provider IP Blocks automatically from the Site fabric prefixes. A Ready block supplies the later tenant network Allocation. If none appears, the Site operator must check the fabric-prefix configuration.", readyRootIPBlocks.length > 0, "", `${plural(readyRootIPBlocks.length, "Ready root block")} returned`, false, [["siteIPBlocks", "IP Block guide"], ["createIPBlock", "Create API"]])}
+            ${step("3", "expected-machine", "Declare an Expected Machine", "Send BMC identity and one-time credentials, approve measured boot out of band, then let NICo discover and link the physical Machine.", expectedMachines.length > 0, action("Add expected machine", "create-expected-machine", "expectedMachine"), `${plural(expectedMachines.length, "manifest")} · ${plural(linkedExpectedMachines.length, "linked Machine")}`, false, [["expectedMachineIngestion", "Host ingestion guide"], ["createExpectedMachine", "Create API"]])}
+            ${step("4", "machine-discovery", "Verify Machine discovery", "The Machine is created by discovery—not by a direct UI create call—and must reach Ready or Reset before Instance Type association.", discoveredReadyMachines.length > 0, "", `${plural(discoveredReadyMachines.length, "discovered Ready / Reset Machine")}`, false, [["machineIngestionLifecycle", "Discovery lifecycle"], ["machineApi", "Machine API"]])}
+            ${renderDiscoveryWatch()}
           </div>
         </section>
         <section class="onboarding-phase" data-onboarding-phase="capacity">
           <div class="onboarding-phase-head"><div><span class="stage-label">Phase 2 · Provider → tenant handoff</span><h2>Grant compute and network capacity</h2><p>Establish the relationship first, describe eligible hardware, then reserve each capacity source separately.</p></div><span class="onboarding-role-hint">Provider creates · Tenant accepts</span></div>
           <div class="onboarding-step-list">
-            ${step("5", "tenant-account", "Invite and accept the Tenant Account", "A Provider admin creates the invitation. The matching Tenant admin changes perspective and accepts it before allocations are granted.", Boolean(readyAccount), acceptAction || action("Invite tenant", "create-tenant-account", "tenantAccount"), readyAccount ? `<strong>${escapeHTML(readyAccount.tenantOrg)}</strong> · Ready` : invitation ? `<strong>${escapeHTML(invitation.tenantOrg)}</strong> · Invited` : "No matching relationship returned", [["tenantAccountEstablish", "Tenant Account guide"], ["tenantAccountApi", "Tenant Account API"]])}
-            ${step("6", "instance-type", "Create an Instance Type", "Describe the Site-local machine shape and the GPU or fabric capabilities that tenant workloads may request.", siteInstanceTypes.length > 0, action("Create instance type", "create-instance-type", "instanceType"), `${plural(siteInstanceTypes.length, "Ready type")}`, [["instanceTypesGuide", "Instance Types guide"], ["instanceTypeApi", "Instance Type API"]])}
-            ${step("7", "machine-association", "Associate Ready Machines", "Bind discovered, unassigned Machines to the Instance Type. This is an explicit REST lifecycle operation.", associatedMachines.length > 0, associationType ? action("Associate machines", "associate-machines", "machineAssociation", associationType) : "", `${plural(associatedMachines.length, "associated Machine")}`, [["assignInstanceTypes", "Association guide"], ["createMachineAssociation", "Association API"]])}
-            ${step("8", "compute-allocation", "Create the compute Allocation", "Reserve Instance Type units for the accepted tenant and wait for the Allocation to reach Registered.", computeAllocations.length > 0, action("Create compute allocation", "create-compute-allocation", "allocation"), `${plural(computeAllocations.length, "registered reservation")}`, [["computeAllocationGuide", "Compute allocation guide"], ["createAllocation", "Create API"]])}
-            ${step("9", "network-allocation", "Create the network Allocation", "Reserve a child prefix from the root IP Block. Registration produces the tenant IP Block used by VPC address space.", networkAllocations.length > 0 && tenantIPBlocks.length > 0, action("Create network allocation", "create-network-allocation", "allocation"), `${plural(networkAllocations.length, "registered reservation")} · ${plural(tenantIPBlocks.length, "tenant block")}`, [["networkAllocationGuide", "Network allocation guide"], ["createAllocation", "Create API"]])}
+            ${step("5", "tenant-account", "Invite and accept the Tenant Account", "A Provider admin creates the invitation. The matching Tenant admin changes perspective and accepts it before allocations are granted.", Boolean(readyAccount), acceptAction || action("Invite tenant", "create-tenant-account", "tenantAccount"), readyAccount ? `<strong>${escapeHTML(readyAccount.tenantOrg)}</strong> · Ready` : invitation ? `<strong>${escapeHTML(invitation.tenantOrg)}</strong> · Invited` : "No matching relationship returned", false, [["tenantAccountEstablish", "Tenant Account guide"], ["tenantAccountApi", "Tenant Account API"]])}
+            ${step("6", "instance-type", "Create an Instance Type", "Describe the Site-local machine shape and the GPU or fabric capabilities that tenant workloads may request.", siteInstanceTypes.length > 0, action("Create instance type", "create-instance-type", "instanceType"), `${plural(siteInstanceTypes.length, "Ready type")}`, false, [["instanceTypesGuide", "Instance Types guide"], ["instanceTypeApi", "Instance Type API"]])}
+            ${step("7", "machine-association", "Associate Ready Machines", "Bind discovered, unassigned Machines to the Instance Type. This is an explicit REST lifecycle operation.", associatedMachines.length > 0, associationType ? action("Associate machines", "associate-machines", "machineAssociation", associationType, { secondaryId: associationTypes.length > 1 ? "choose-instance-type" : "" }) : "", `${plural(associatedMachines.length, "associated Machine")}`, false, [["assignInstanceTypes", "Association guide"], ["createMachineAssociation", "Association API"]])}
+            ${step("8", "compute-allocation", "Create the compute Allocation", "Reserve Instance Type units for the accepted tenant and wait for the Allocation to reach Registered.", computeAllocations.length > 0, action("Create compute allocation", "create-compute-allocation", "allocation"), `${plural(computeAllocations.length, "registered reservation")}`, false, [["computeAllocationGuide", "Compute allocation guide"], ["createAllocation", "Create API"]])}
+            ${step("9", "network-allocation", "Create the network Allocation", "Reserve a child prefix from the root IP Block. Registration produces the tenant IP Block used by VPC address space.", networkAllocations.length > 0 && tenantIPBlocks.length > 0, action("Create network allocation", "create-network-allocation", "allocation"), `${plural(networkAllocations.length, "registered reservation")} · ${plural(tenantIPBlocks.length, "tenant block")}`, false, [["networkAllocationGuide", "Network allocation guide"], ["createAllocation", "Create API"]])}
           </div>
         </section>
         <section class="onboarding-phase" data-onboarding-phase="workload">
           <div class="onboarding-phase-head"><div><span class="stage-label">Phase 3 · Tenant workload</span><h2>Build and boot the tenant environment</h2><p>Create the VPC, add address space, register the boot definition, then launch the Instance.</p></div>${tenantHint}</div>
           <div class="onboarding-step-list">
-            ${step("10", "vpc", "Create the VPC", "Select FNN for native networking or Ethernet virtualizer for classic Subnets. NICo validates Site capability and Registered allocation state.", vpcs.some((vpc) => hasStatus(vpc.status, ["ready"])), action("Create VPC", "create-vpc", "vpc"), `${plural(vpcs.length, "VPC")}`, [["vpcCreationGuide", "VPC guide"], ["createVPC", "Create API"]])}
-            ${step("11", "address-space", "Create VPC address space", "Use a VPC Prefix for FNN or an IPv4 Subnet for Ethernet virtualizer, backed by the derived tenant IP Block.", addressSpaces.some((address) => hasStatus(address.status, ["ready"])), action("Create address space", "create-address-space", "subnet"), `${plural(addressSpaces.length, "address space")} · ${escapeHTML(addressKinds)}`, [["addressSpacesGuide", "Address-space guide"], ["createVPCPrefix", "VPC Prefix API"], ["createSubnet", "Subnet API"]])}
-            ${step("12", "operating-system", "Register an Operating System", "Create a raw iPXE boot definition with optional cloud-init user data. Boot content and authentication material are never retained in browser presentation state.", operatingSystems.some((os) => hasStatus(os.status, ["ready"])), action("Register OS", "create-operating-system", "operatingSystem"), `${plural(operatingSystems.length, "boot definition")}`, [["operatingSystemsWorkflow", "Operating System guide"], ["createOperatingSystem", "Create API"]])}
-            ${step("13", "instance", "Launch the Instance", "Choose exactly one capacity source, the VPC and interface, and the Operating System. Wait for top-level Ready; when phone-home is enabled, verify the separate BootCompleted status-history event.", instances.some((instance) => hasStatus(instance.status, ["ready"])), action("Launch instance", "create-instance", "instance"), `${plural(instances.length, "Instance")}`, [["launchInstanceGuide", "Launch guide"], ["createInstance", "Create API"], ["instanceStatusHistory", "Status history API"]])}
+            ${step("10", "vpc", "Create the VPC", "Select FNN for native networking or Ethernet virtualizer for classic Subnets. NICo validates Site capability and Registered allocation state.", vpcs.some((vpc) => hasStatus(vpc.status, ["ready"])), action("Create VPC", "create-vpc", "vpc"), `${plural(vpcs.length, "VPC")}`, false, [["vpcCreationGuide", "VPC guide"], ["createVPC", "Create API"]])}
+            ${step("11", "address-space", "Create VPC address space", "Use a VPC Prefix for FNN or an IPv4 Subnet for Ethernet virtualizer, backed by the derived tenant IP Block.", addressSpaces.some((address) => hasStatus(address.status, ["ready"])), action("Create address space", "create-address-space", "subnet"), `${plural(addressSpaces.length, "address space")} · ${escapeHTML(addressKinds)}`, false, [["addressSpacesGuide", "Address-space guide"], ["createVPCPrefix", "VPC Prefix API"], ["createSubnet", "Subnet API"]])}
+            ${step("12", "operating-system", "Register an Operating System", "Create a raw iPXE boot definition with optional cloud-init user data. Boot content and authentication material are never retained in browser presentation state.", operatingSystems.some((os) => hasStatus(os.status, ["ready"])), action("Register OS", "create-operating-system", "operatingSystem"), `${plural(operatingSystems.length, "boot definition")}`, false, [["operatingSystemsWorkflow", "Operating System guide"], ["createOperatingSystem", "Create API"]])}
+            ${step("13", "instance", "Launch the Instance", "Choose exactly one capacity source, the VPC and interface, and the Operating System. Wait for top-level Ready; when phone-home is enabled, verify the separate BootCompleted status-history event.", instances.some((instance) => hasStatus(instance.status, ["ready"])), action("Launch instance", "create-instance", "instance"), `${plural(instances.length, "Instance")}`, false, [["launchInstanceGuide", "Launch guide"], ["createInstance", "Create API"], ["instanceStatusHistory", "Status history API"]])}
+            ${step("14", "ssh", "SSH into an Instance", "Finish onboarding by connecting to your Instance from your terminal. A successful login verifies that the guest OS and your SSH access work.", false, "", `${plural(instances.filter((instance) => hasStatus(instance.status, ["ready"])).length, "Ready Instance")} · Connection is verified in your terminal`)}
           </div>
         </section>
       </div>
@@ -1260,10 +1272,10 @@
           <div><div class="activity-title">${escapeHTML(event.title)}</div><div class="activity-meta">${escapeHTML(event.detail)}</div></div>
           <span class="activity-time">${relativeTime(event.occurredAt)}</span>
         </li>`).join("")
-      : `<li class="empty-state">${activitySourcesIncomplete
+      : `<li class="empty-state">${data.activityLoading ? "Loading audit activity…" : activitySourcesIncomplete
         ? "Task-run or audit activity is partial or unavailable for this site."
         : "The API returned no audit events or task runs for this site."}</li>`;
-    const recentActivitySummary = activitySourcesIncomplete
+    const recentActivitySummary = data.activityLoading ? "Audit activity loading in the background" : activitySourcesIncomplete
       ? recentEvents.length
         ? `${plural(recentEvents.length, "recent returned event")} · activity sources partial`
         : "Activity sources partial or unavailable"
@@ -1292,14 +1304,14 @@
         : "The API returned no rack records for this site."}</div>`;
 
     const apiHealth = nicoWarnings.length ? "Degraded" : "Healthy";
-    const kubernetesHealth = !kubernetesStatus.enabled
+    const kubernetesHealth = kubernetesStatus.loading ? "Loading" : !kubernetesStatus.enabled
       ? "Disabled"
       : !kubernetesStatus.available
         ? "Unavailable"
         : !kubernetesStatus.complete || unhealthyComponents.length
           ? "Degraded"
           : !enabledComponents.length ? "No data" : "Healthy";
-    const kubernetesDetail = !kubernetesStatus.enabled
+    const kubernetesDetail = kubernetesStatus.loading ? "Loading workload status in the background" : !kubernetesStatus.enabled
       ? "Kubernetes status collection is disabled"
       : !kubernetesStatus.available
         ? "Kubernetes workload status could not be collected"
@@ -1622,6 +1634,19 @@
   }
 
   function renderInstances() {
+    const context = operatorContext();
+    if (context.activePerspective === "provider") {
+      const canSwitch = context.availablePerspectives.includes("tenant");
+      return `${pageHeader("Instances", "Open and manage workloads from your Tenant view.")}
+        <section class="panel instance-view-gate" aria-labelledby="instance-view-title" data-testid="instance-view-gate">
+          <div class="instance-view-copy"><span class="drawer-eyebrow">${context.providerAdmin ? "Provider admin" : "Provider viewer"} view</span>
+            <h2 id="instance-view-title">Instances belong to your Tenant view</h2>
+            <p>Provider view shows infrastructure and capacity. Tenant instances and their counts are hidden in this view.</p>
+            <p>${canSwitch ? "Switch to Tenant admin to see your instances and their connection details." : "This session has no Tenant view. Sign in with access to the tenant that owns the instance."}</p>
+          </div>
+          ${canSwitch ? '<button class="button button-primary" data-switch-operator-view="tenant">View tenant instances</button>' : ""}
+        </section>`;
+    }
     const machines = new Map(infrastructureMachines().filter((machine) => !machine.expectedOnly).map((machine) => [machine.id, machine]));
     const instances = scoped("instances");
     const instanceCollection = displayState("instances", instances.length);
@@ -1703,6 +1728,40 @@
       <div class="notice"><strong>Lifecycle tracking:</strong> these NICo mutations do not return Task IDs. The UI polls each canonical resource until <span class="mono">Ready</span>, <span class="mono">Error</span>, or deletion is confirmed by <span class="mono">404</span>.</div>`;
   }
 
+  function renderOperations() {
+    const taskRuns = scoped("taskRuns");
+    const repairs = scoped("repairs");
+    const activity = scoped("activity");
+    const machines = scoped("machines");
+    const taskRunCollection = displayState("taskRuns", taskRuns.length);
+    const activityCollection = displayState("activity", activity.length);
+    const machineCollection = displayState("machines", machines.length);
+    const taskRows = taskRuns.map((run) => {
+      const progress = taskProgress(run);
+      const progressCell = progress === null
+        ? '<span class="empty-value">Open task for detail stats</span>'
+        : `<div class="progress-track" aria-label="${progress.percent}% processed"><div class="progress-fill" style="width:${progress.percent}%"></div></div>`;
+      return { attrs: detailAttributes("task", run.id), cells: [resourceTitle(run.operationCode, run.id), statusBadge(run.status), progress ? `${progress.processedCount} / ${progress.targetCount}` : '<span class="empty-value">Detail required</span>', progressCell, escapeHTML(run.requestedBy || "Not returned"), relativeTime(run.startedAt)] };
+    });
+    const repairRows = repairs.map((repair) => ({ attrs: detailAttributes("repair", repair.id), cells: [resourceTitle(repair.summary || "No alert detail returned", repair.id), resourceTitle(byId("machines", repair.machineId)?.controllerMachineId || repair.machineId, repair.instanceId), statusBadge(repair.healthStatus || repair.status || "Unknown"), escapeHTML(repair.alertCount ?? "Not returned"), relativeTime(repair.observedAt || repair.openedAt)] }));
+    const healthFindingsEmptyMessage = machineCollection.state === "unavailable"
+      ? "Machine health findings are unavailable because machine inventory is unavailable."
+      : machineCollection.state === "partial"
+        ? "No health findings were present among returned machines; machine inventory is partial."
+        : "No health findings were derived from returned machines.";
+    const machineHealthCollectionSummary = machineCollection.state === "unavailable"
+      ? "Machine inventory unavailable"
+      : machineCollection.state === "partial"
+        ? `${machineCollection.label} machine records returned · partial inventory`
+        : `Derived from ${sourceLabel} machine health`;
+    return `${pageHeader("Operations", "Monitor task runs, validations, firmware, credential rotations, repair cases, and operator activity.", "Start operation")}
+      <div class="content-grid equal">
+        ${panel("Task runs", taskRunCollection.state === "unavailable" ? "Collection unavailable" : `${taskRunCollection.label} records returned${taskRunCollection.state === "partial" ? " · partial collection" : ""}`, table(["Operation", "State", "Targets", "Progress", "Requested by", "Started"], taskRows, "Task runs", emptyCollectionMessage("taskRuns", "The API returned no task runs for this site.", "Task-run inventory is unavailable for this site.")), `<button class="text-link" data-view="hardware" data-hardware-tab="taskRuns">Manage task runs</button>`)}
+        ${panel("Machine health findings", machineHealthCollectionSummary, table(["Finding", "Machine / instance", "Health", "Alerts", "Observed"], repairRows, "Machine health findings", healthFindingsEmptyMessage), `<button class="text-link" data-view="machines">View machines</button>`)}
+      </div>
+      ${panel("Audit activity", data.activityLoading ? "Loading audit activity…" : activityCollection.state === "unavailable" ? "Collection unavailable" : `${activityCollection.label} records returned${activityCollection.state === "partial" ? " · partial collection" : ""}`, `<ul class="activity-list">${activity.length ? activity.map((event) => `<li class="activity-item"><span class="activity-icon ${event.kind === "warning" ? "warning" : ""}">${icon(event.kind === "warning" ? "i-alert" : "i-check")}</span><div><div class="activity-title">${escapeHTML(event.title)}</div><div class="activity-meta">${escapeHTML(event.detail)}</div></div><span class="activity-time">${relativeTime(event.occurredAt)}</span></li>`).join("") : `<li class="empty-state">${data.activityLoading ? "Loading audit activity…" : activityCollection.state === "unavailable" ? "Audit activity is unavailable for this site." : "The API returned no audit records for this site."}</li>`}</ul>`, `<button class="text-link" data-demo-action="Export audit events">Export</button>`)}`;
+  }
+
   function filteredComponents() {
     const query = state.componentQuery.trim().toLowerCase();
     return data.kubernetesComponents.filter((component) => {
@@ -1759,7 +1818,9 @@
       <select id="component-namespace" class="select" aria-label="Filter namespace"><option value="all">All namespaces</option>${namespaces.map((namespace) => `<option ${state.componentNamespace === namespace ? "selected" : ""}>${escapeHTML(namespace)}</option>`).join("")}</select>
     </div><button class="button" data-refresh>${icon("i-refresh")}Refresh status</button></div>`;
 
-    const platformSummary = !kubernetesStatus.enabled
+    const platformSummary = kubernetesStatus.loading
+      ? { warning: false, title: "Loading Kubernetes workload status…", detail: "You can continue using the other pages while this finishes.", source: "Loading" }
+      : !kubernetesStatus.enabled
       ? { warning: true, title: "Kubernetes status collection is disabled.", detail: "Enable the read-only Kubernetes status proxy to assess platform service health.", source: runtime.dataMode === "mock" ? "Mock fixture" : "Live collection disabled" }
       : !kubernetesStatus.available
         ? { warning: true, title: "Kubernetes workload status is unavailable.", detail: kubernetesStatus.error || "The read-only Kubernetes status request failed.", source: "Live collection unavailable" }
@@ -1967,6 +2028,7 @@
     // A scoped link must never silently fall back to broader inventory.
     main.innerHTML = `<section class="page active">${notice}${problem ? "" : (state.view === "software-stack" ? "" : renderLoadWarning()) + renderer()}</section>`;
     bindPageEvents();
+    syncDiscoveryWatches();
     if (!problem && state.view === "software-stack") window.NICO_SOFTWARE_STACK.mount(document.getElementById("software-stack-content"));
     if (!problem && state.view === "hardware") {
       hardware?.mount(document.getElementById("hardware-content"));
@@ -2339,6 +2401,7 @@
       if (canMutate("instance", "delete", instance)) actions.push(
         { label: "Terminate", workflow: "delete-instance", id: instance.id, danger: true }
       );
+
       const links = [
         machine ? { label: "Open machine", kind: "machine", id: machine.id } : null,
         ...allocations.map((allocation) => ({ label: `Matching allocation constraint: ${allocation.name}`, kind: "allocation", id: allocation.id })),
@@ -3150,6 +3213,39 @@
       ? "Only known Ready or Reset, unassociated Machines at this site are selectable."
       : "No known Ready or Reset unassociated Machines are available at this site.";
   };
+  const machineAssociationTypeOptions = (siteId) => visibleItems("instanceTypes")
+    .filter((type) => type.siteId === siteId && canMutate("machineAssociation", "create", type))
+    .map((type) => ({ value: type.id, label: type.name || type.id }))
+    .sort((left, right) => left.label.localeCompare(right.label));
+
+  function machineAssociationChoices(instanceType) {
+    if (!instanceType) return '<p class="form-note" role="status">Choose an instance type to load its eligible machines.</p>';
+    const options = machineAssociationOptions(instanceType);
+    const note = machineAssociationInventoryNote(instanceType, options);
+    return `${machineAssociationPicker(instanceType, options)}${!options.length || note.includes("partial") ? `<div class="form-note">${escapeHTML(note)}</div>` : ""}`;
+  }
+
+  function machineAssociationPicker(instanceType, options) {
+    const site = byId("sites", instanceType?.siteId);
+    return `<div class="machine-picker form-field-wide" data-machine-picker>
+      <div class="machine-picker-context"><span class="discovery-eyebrow">Associate with instance type</span><strong>${escapeHTML(instanceType?.name || instanceType?.id || "Not selected")}</strong><span>${escapeHTML(site?.name || instanceType?.siteId || "Site unavailable")}</span></div>
+      <label class="machine-picker-search">${icon("i-search", "icon")}<input type="search" data-machine-search aria-label="Search eligible machines" placeholder="Search name, serial, IP or machine ID" autocomplete="off"${options.length ? "" : " disabled"}></label>
+      <div class="machine-picker-toolbar"><span data-machine-selection-summary role="status">0 selected · ${options.length} available</span><div>${options.length > 1 ? '<button type="button" class="button button-small" data-machine-select-visible>Select shown</button>' : ""}<button type="button" class="button button-small" data-machine-clear disabled>Clear selection</button></div></div>
+      <fieldset class="machine-picker-list"><legend class="sr-only">Eligible machines</legend>${options.map((option) => {
+        const machine = byId("machines", option.value);
+        const expected = visibleItems("expectedMachines").find((item) => item.machineId === machine.id && item.siteId === machine.siteId);
+        const serial = [machine.metadata?.serialNumber, expected?.chassisSerialNumber].find((value) => value && value !== "—");
+        const name = expected?.name || machine.name || (serial ? `Host ${serial}` : "Machine");
+        const ip = [machine.metadata?.bmcIp, expected?.bmcIpAddress].find((value) => value && value !== "—");
+        const placement = [machine.placementInRack?.rackName, machine.placementInRack?.rackUnit].filter((value) => value && value !== "—" && value !== "Unplaced").join(" ");
+        const search = [name, serial, ip, placement, machine.id, machine.controllerMachineId, machine.status].filter(Boolean).join(" ").toLowerCase();
+        return `<label class="machine-picker-row" data-machine-choice data-machine-search-text="${escapeHTML(search)}"><input type="checkbox" name="machineIds" value="${escapeHTML(machine.id)}" aria-label="Select ${escapeHTML(name)} (${escapeHTML(machine.id)})"><span class="machine-picker-copy"><span class="machine-picker-name">${escapeHTML(name)}</span><span class="machine-picker-meta">${escapeHTML([serial ? `Serial ${serial}` : "Serial not reported", ip, placement].filter(Boolean).join(" · "))}</span><span class="machine-picker-id mono" title="${escapeHTML(machine.id)}">${escapeHTML(machine.id)}</span></span>${statusBadge(machine.status)}</label>`;
+      }).join("")}</fieldset>
+      <div class="machine-picker-empty" data-machine-no-results${options.length ? " hidden" : ""}>${options.length ? "No machines match your search. Try a name, serial number or machine ID." : "No eligible machines are available."}</div>
+      <p class="machine-picker-hint">Choose Ready or Reset machines at this site. NICo checks that they meet this instance type's requirements.</p>
+    </div>`;
+  }
+
   const allocationConstraintRow = (fixedType = "") => `<div class="allocation-constraint-row form-field-wide" data-allocation-constraint-row${fixedType ? ` data-fixed-resource-type="${escapeHTML(fixedType)}"` : ""}>
     ${selectField("Resource type", "resourceType", [{ value: "InstanceType", label: "Instance type" }, { value: "IPBlock", label: "IP block" }], fixedType, { emptyLabel: "Select a resource type", required: Boolean(fixedType), disabled: Boolean(fixedType) })}
     ${selectField("Resource", "resourceTypeId", [], "", { emptyLabel: "Select a resource type first", disabled: true, help: "Only Ready resources from the selected authorized site are offered." })}
@@ -3215,7 +3311,7 @@
       ${textareaField("InfiniBand interfaces JSON", "infinibandInterfaces", "", { rows: 3, mono: true })}
       ${textareaField("NVLink interfaces JSON", "nvLinkInterfaces", "", { rows: 3, mono: true, hidden: selectedSite?.capabilities?.nvLinkPartition !== true, disabled: selectedSite?.capabilities?.nvLinkPartition !== true, help: "Optional GPU subset. With a VPC default partition, every entry must use that partition; leave blank for NICo to attach every NVLink GPU." })}
       ${textareaField("DPU service deployments JSON", "dpuExtensionServiceDeployments", "", { rows: 3, mono: true })}
-      ${textareaField("SSH key group IDs JSON", "sshKeyGroupIds", "[]", { rows: 2, mono: true })}
+      ${sshKeyGroupPicker(siteId)}
       ${textareaField("Labels JSON", "labels", "{}", { rows: 3, mono: true })}
       ${textareaField("User data", "userData", "", { rows: 3, mono: true })}
       ${checkboxField("Always boot with custom iPXE", "alwaysBootWithCustomIpxe")}
@@ -3233,8 +3329,6 @@
     const fabricDetachLimitationNote = editableInfiniBand.length || editableNVLink.length
       ? '<div class="form-note form-field-wide"><strong>Detach limitation:</strong> current NICo does not remove existing InfiniBand or NVLink rows from an empty replacement array. This UI blocks that false-success path; VPC-default NVLink rows remain read-only until server-side detach is fixed.</div>'
       : "";
-    const associationOptions = machineAssociationOptions(instanceType);
-    const associationInventoryNote = machineAssociationInventoryNote(instanceType, associationOptions);
     const topology = vpcTopology(vpc);
     const topologyDependencies = [...topology.subnets, ...topology.prefixes, ...topology.instances];
     const vpcTopologyBlocker = !topology.complete
@@ -3266,7 +3360,7 @@
     const allocationCreateFields = (fixedType = "") => `${inputField("Name", "name", "", { required: true, minLength: 2 })}${inputField("Description", "description")}${selectField("Tenant", "tenantId", accountOptions(), tenantId, { required: true })}${selectField("Site", "siteId", siteOptions(), siteId, { required: true })}<fieldset class="form-fieldset form-field-wide" data-allocation-constraints><legend>${fixedType ? `Required ${fixedType === "IPBlock" ? "network" : "compute"} constraint` : "Optional allocation constraints"}</legend><div class="allocation-constraint-list" data-allocation-constraint-list>${fixedType ? allocationConstraintRow(fixedType) : ""}</div>${fixedType ? "" : '<button type="button" class="button secondary" data-add-allocation-constraint>Add constraint</button>'}<div class="form-note form-field-wide" data-allocation-resource-note>${fixedType ? `This guided action is locked to one ${fixedType === "IPBlock" ? "root IP Block" : "Instance Type"} reservation.` : "Constraints use only known resources returned by NICo for the selected site."}</div></fieldset>`;
 
     const definitions = {
-      "create-expected-machine": { title: "Add expected machine", resource: "expectedMachine", action: "create", submit: "Add expected machine", fields: `${inputField("Name", "name", "", { minLength: 1 })}${selectField("Site", "siteId", expectedMachineSiteOptions(), expectedMachineSiteOptions().some((option) => option.value === siteId) ? siteId : expectedMachineSiteOptions()[0]?.value || "", { required: true })}${inputField("BMC MAC address", "bmcMacAddress", "", { required: true, pattern: "([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})", placeholder: "C4:5A:B1:C8:38:0D" })}${inputField("BMC IP address", "bmcIpAddress", "", { placeholder: "192.0.2.25" })}${inputField("Chassis serial number", "chassisSerialNumber", "", { required: true, minLength: 1, maxLength: 32 })}${inputField("BMC username", "defaultBmcUsername", "", { maxLength: 16, autocomplete: "off" })}${inputField("BMC password", "defaultBmcPassword", "", { type: "password", maxLength: 20, autocomplete: "new-password" })}${inputField("Rack ID", "rackId")}${inputField("SKU ID", "skuId")}${inputField("Manufacturer", "manufacturer")}${inputField("Model", "model")}${textareaField("Fallback DPU serial numbers JSON", "fallbackDPUSerialNumbers", "[]", { rows: 3, mono: true })}${textareaField("Labels JSON", "labels", "{}", { rows: 3, mono: true })}${checkboxField("DPF enabled", "isDpfEnabled", true, "Eligible for DPF-based provisioning.")}${checkboxField("Disable host lockdown", "disableLockdown", false, "Optional per-host lifecycle exception.")}<div class="form-note form-field-wide"><strong>Write-only credentials:</strong> the username and password are submitted only in this create request. NICo does not return them, and the UI does not retain them after submission.</div>` },
+      "create-expected-machine": { title: "Add expected machine", resource: "expectedMachine", action: "create", submit: "Add expected machine", fields: `${runtime.preparedMachineURL ? '<div class="form-field-wide"><button type="button" class="button" data-use-prepared-machine>Reload prepared machine</button><p class="form-note">Your prepared machine is filled in automatically. Review the fields before adding it.</p></div><details class="form-field-wide"><summary>Use another file</summary>' : ""}<label class="form-field form-field-wide"><span>Load prepared machine</span><input type="file" accept=".json,application/json" data-prepared-machine><small>Select a prepared JSON file, review the filled fields, then add the machine. Loading a file does not register it.</small></label>${runtime.preparedMachineURL ? "</details>" : ""}<div class="form-note form-field-wide" role="status" data-prepared-machine-status></div>${inputField("Name", "name", "", { minLength: 1 })}${selectField("Site", "siteId", expectedMachineSiteOptions(), expectedMachineSiteOptions().some((option) => option.value === siteId) ? siteId : expectedMachineSiteOptions()[0]?.value || "", { required: true })}${inputField("BMC MAC address", "bmcMacAddress", "", { required: true, pattern: "([0-9A-Fa-f]{2}(:|-)){5}([0-9A-Fa-f]{2})", placeholder: "C4:5A:B1:C8:38:0D" })}${inputField("BMC IP address", "bmcIpAddress", "", { placeholder: "192.0.2.25" })}${inputField("Chassis serial number", "chassisSerialNumber", "", { required: true, minLength: 1, maxLength: 32 })}${inputField("BMC username", "defaultBmcUsername", "", { maxLength: 16, autocomplete: "off" })}${inputField("BMC password", "defaultBmcPassword", "", { type: "password", maxLength: 20, autocomplete: "new-password" })}${inputField("Rack ID", "rackId")}${inputField("SKU ID", "skuId")}${inputField("Manufacturer", "manufacturer")}${inputField("Model", "model")}${textareaField("Fallback DPU serial numbers JSON", "fallbackDPUSerialNumbers", "[]", { rows: 3, mono: true })}${textareaField("Labels JSON", "labels", "{}", { rows: 3, mono: true })}${checkboxField("DPF enabled", "isDpfEnabled", true, "Eligible for DPF-based provisioning.")}${checkboxField("Disable host lockdown", "disableLockdown", false, "Optional per-host lifecycle exception.")}<div class="form-note form-field-wide"><strong>Write-only credentials:</strong> the username and password are submitted only in this create request. NICo does not return them, and the UI does not retain them after submission.</div>` },
       "create-ip-block": { title: "Create provider root IP Block", resource: "ipBlock", action: "create", submit: "Create IP Block", fields: `${inputField("Name", "name", "", { required: true, minLength: 2 })}${inputField("Description", "description")}${selectField("Site", "siteId", siteOptions(), siteId, { required: true })}${selectField("Routing type", "routingType", [{ value: "DatacenterOnly", label: "Datacenter only" }, { value: "Public", label: "Public" }], "DatacenterOnly", { required: true })}${inputField("Network prefix", "prefix", "", { required: true, placeholder: "10.60.0.0" })}${inputField("Prefix length", "prefixLength", "", { type: "number", required: true, min: 1, max: 128 })}${selectField("Protocol version", "protocolVersion", ["IPv4", "IPv6"], "IPv4", { required: true })}<div class="form-note form-field-wide">Provider root blocks belong to the Site. A later network Allocation derives a tenant-owned block from this prefix.</div>` },
       "create-operating-system": { title: "Register raw iPXE operating system", resource: "operatingSystem", action: "create", submit: "Register OS", fields: `${inputField("Name", "name", "", { required: true, minLength: 2 })}${inputField("Description", "description")}${textareaField("iPXE script", "ipxeScript", "", { rows: 6, mono: true, required: true, placeholder: "#!ipxe\ndhcp\nchain https://boot.example.com/ubuntu.ipxe", help: "Required. Supply a reachable production boot target; raw iPXE is tenant-scoped and does not require a Site association." })}${textareaField("Default user data", "userData", "#cloud-config\npackages:\n  - nvidia-container-toolkit", { rows: 5, mono: true })}${checkboxField("Enable phone home", "phoneHomeEnabled", true, "A successful phone home is reported as a BootCompleted status-history event while the Instance remains Ready.")}${checkboxField("Allow Instance user-data override", "allowOverride", true)}<div class="form-note form-field-wide">This guided path uses the raw iPXE boot model. Templated iPXE and image-based operating systems have additional Site-specific requirements.</div>` },
       "create-tenant-account": { title: "Create tenant account", resource: "tenantAccount", action: "create", submit: "Create invitation", fields: inputField("Tenant organization", "tenantOrg", "", { required: true, pattern: "[A-Za-z0-9_-]+", minLength: 1, wide: true }) },
@@ -3281,7 +3375,7 @@
       "delete-allocation": { title: "Delete allocation", resource: "allocation", action: "delete", submit: "Delete allocation", danger: true, item: allocation, fields: `<p>Delete <strong>${escapeHTML(allocation?.name || id)}</strong>? NICo will validate that dependent resources permit deletion.</p>` },
       "create-instance-type": { title: "Create instance type", resource: "instanceType", action: "create", submit: "Create instance type", fields: `${inputField("Name", "name", "", { required: true, minLength: 2 })}${inputField("Description", "description")}${selectField("Site", "siteId", siteOptions(), siteId, { required: true })}${inputField("Controller machine type", "controllerMachineType")}${textareaField("Labels JSON", "labels", "{}", { rows: 3, mono: true })}${textareaField("Machine capabilities JSON", "machineCapabilities", "[]", { rows: 5, mono: true, help: "Create fields are limited to type, name, frequency, capacity, vendor, count, inactiveDevices, and deviceType." })}` },
       "edit-instance-type": { title: "Edit instance type", resource: "instanceType", action: "update", submit: "Save instance type", item: instanceType, fields: `${inputField("Name", "name", instanceType?.name, { required: true, minLength: 2 })}${inputField("Description", "description", instanceType?.description || "")}${textareaField("Labels JSON", "labels", prettyJSON(instanceType?.labels, {}), { rows: 3, mono: true })}${textareaField("Machine capabilities JSON", "machineCapabilities", prettyJSON(instanceType?.machineCapabilities, []), { rows: 5, mono: true, help: "PATCH fields are schema-projected; response IDs, status, and unknown fields are not sent." })}` },
-      "associate-machines": { title: "Associate machines", resource: "machineAssociation", action: "create", submit: "Associate machines", item: instanceType, fields: `${selectField("Machines", "machineIds", associationOptions, [], { required: true, multiple: true, size: Math.max(3, Math.min(8, associationOptions.length || 3)), wide: true, help: "Select one or more known Ready/Reset, unassociated Machines at this Instance Type's site. Use Ctrl/Command or Shift for multiple selection; NICo validates required capabilities." })}<div class="form-note form-field-wide">${escapeHTML(associationInventoryNote)}</div>` },
+      "associate-machines": { title: "Associate machines", resource: "machineAssociation", action: "create", submit: "Associate machines", item: instanceType, fields: `${selectField("Instance type", "associationInstanceTypeId", machineAssociationTypeOptions(instanceType?.siteId), secondaryId === "choose-instance-type" ? "" : id, { required: true, wide: true, emptyLabel: "Choose an instance type", help: "Choose the target for this batch. Changing it clears your machine selection." })}<div class="form-field-wide" data-association-choices>${machineAssociationChoices(secondaryId === "choose-instance-type" ? null : instanceType)}</div>` },
       "delete-machine-association": { title: "Delete machine association", resource: "machineAssociation", action: "delete", submit: "Remove association", danger: true, item: instanceType, secondaryId, fields: `<p>Remove machine <strong class="mono">${escapeHTML(secondaryId)}</strong> from <strong>${escapeHTML(instanceType?.name || id)}</strong>?</p>` },
       "delete-instance-type": { title: "Delete instance type", resource: "instanceType", action: "delete", submit: "Delete instance type", danger: true, item: instanceType, fields: `<p>Delete <strong>${escapeHTML(instanceType?.name || id)}</strong>? Associated or allocated machines can prevent deletion.</p>` },
       "create-vpc": { title: "Create VPC", resource: "vpc", action: "create", submit: "Create VPC", fields: `${inputField("Name", "name", "", { required: true, minLength: 2 })}${inputField("Description", "description")}${selectField("Site", "siteId", tenantAllocationSiteOptions(), siteId, { required: true, help: "NICo requires a Registered allocation for this tenant at the selected site." })}${selectField("Network virtualization", "networkVirtualizationType", [{ value: "", label: "Use site default" }, { value: "ETHERNET_VIRTUALIZER", label: "Ethernet virtualizer" }, { value: "FNN", label: "FNN native networking" }, { value: "FLAT", label: "Flat underlay" }], "")}${selectField("Routing profile", "routingProfile", routingProfileOptions(siteId), "", { help: "FNN only. Choices are the enum accepted by the deployed REST API; omission uses the site's default." })}${textareaField("Routing profile overrides JSON", "routingProfileOverrides", "", { rows: 4, mono: true, help: "Optional FNN-only object. Omit to inherit the named profile." })}${inputField("Requested VNI", "vni", "", { type: "number", min: 0, max: 65535 })}${selectField("Network security group", "networkSecurityGroupId", networkSecurityGroupOptions(siteId), "", { emptyLabel: "No network security group", hidden: selectedSite?.capabilities?.networkSecurityGroup !== true, disabled: selectedSite?.capabilities?.networkSecurityGroup !== true, help: "Only known Ready groups for this tenant and site are selectable." })}${selectField("Default NVLink logical partition", "nvLinkLogicalPartitionId", nvLinkPartitionOptions(siteId), "", { emptyLabel: "No default partition", hidden: selectedSite?.capabilities?.nvLinkPartition !== true, disabled: selectedSite?.capabilities?.nvLinkPartition !== true })}${textareaField("Labels JSON", "labels", "{}", { rows: 3, mono: true })}${siteCapabilityNote(siteId)}` },
@@ -3356,6 +3450,112 @@
     select.innerHTML = `${emptyOption}${options.map((option) => `<option value="${escapeHTML(option.value)}">${escapeHTML(option.label)}</option>`).join("")}`;
     select.value = selected;
     return selected;
+  }
+
+  function bindPreparedExpectedMachine(form) {
+    const picker = form.querySelector("[data-prepared-machine]");
+    const builtin = form.querySelector("[data-use-prepared-machine]");
+    const status = form.querySelector("[data-prepared-machine-status]");
+    const alert = form.querySelector('[role="alert"]');
+    const submit = form.querySelector('[type="submit"]');
+    const textFields = ["name", "siteId", "bmcMacAddress", "bmcIpAddress", "chassisSerialNumber",
+      "defaultBmcUsername", "defaultBmcPassword", "rackId", "skuId", "manufacturer", "model"];
+    const allowed = new Set([...textFields, "isDpfEnabled", "fallbackDPUSerialNumbers", "labels", "hostLifecycleProfile"]);
+    const load = async (readFile) => {
+      picker.disabled = true;
+      if (builtin) builtin.disabled = true;
+      submit.disabled = true;
+      alert.hidden = true;
+      status.textContent = "Loading prepared machine…";
+      try {
+        const file = await readFile();
+        if (file.size > 65536) throw new Error("Prepared machine files must be 64 KiB or smaller.");
+        let prepared;
+        try { prepared = JSON.parse(await file.text()); }
+        catch { throw new Error("Select a valid prepared machine JSON file."); }
+        if (!prepared || typeof prepared !== "object" || Array.isArray(prepared)) {
+          throw new Error("The file must contain one Expected Machine object.");
+        }
+        if (Object.keys(prepared).some((key) => !allowed.has(key))) {
+          throw new Error("The file contains unsupported fields. Use an Expected Machine create request.");
+        }
+        if (textFields.some((key) => prepared[key] !== undefined && typeof prepared[key] !== "string")) {
+          throw new Error("Machine identity and credential fields must be strings.");
+        }
+        if (!prepared.bmcMacAddress?.trim() || !prepared.chassisSerialNumber?.trim()) {
+          throw new Error("BMC MAC address and chassis serial number are required in the file.");
+        }
+        if (typeof prepared.isDpfEnabled !== "boolean") {
+          throw new Error("Set isDpfEnabled to true or false in the prepared file.");
+        }
+        const siteId = prepared.siteId || form.elements.namedItem("siteId").value;
+        if (!expectedMachineSiteOptions().some((site) => site.value === siteId)
+          || !canCreateExpectedMachineAtSite(siteId)) {
+          throw new Error("The prepared machine Site is not available for Expected Machine creation.");
+        }
+        const serials = prepared.fallbackDPUSerialNumbers ?? [];
+        const labels = prepared.labels ?? {};
+        const profile = prepared.hostLifecycleProfile ?? {};
+        if (!Array.isArray(serials) || serials.some((serial) => typeof serial !== "string" || !serial.trim())) {
+          throw new Error("Fallback DPU serial numbers must be an array of nonempty strings.");
+        }
+        if (!labels || typeof labels !== "object" || Array.isArray(labels)
+          || Object.values(labels).some((value) => typeof value !== "string")) {
+          throw new Error("Labels must be an object with string values.");
+        }
+        if (!profile || typeof profile !== "object" || Array.isArray(profile)
+          || Object.keys(profile).some((key) => key !== "disableLockdown")
+          || (profile.disableLockdown !== undefined && typeof profile.disableLockdown !== "boolean")) {
+          throw new Error("Host lifecycle profile supports a boolean disableLockdown field.");
+        }
+        // Validate detached controls before changing any visible fields. Never retain
+        // the document or credentials in application state or browser storage.
+        const values = Object.fromEntries(textFields.map((key) => [key, prepared[key] ?? ""]));
+        values.siteId = siteId;
+        for (const [key, value] of Object.entries(values)) {
+          const candidate = form.elements.namedItem(key).cloneNode(true);
+          candidate.value = value;
+          if (!candidate.checkValidity() || (candidate.maxLength >= 0 && value.length > candidate.maxLength)) {
+            throw new Error("A prepared field does not meet the form requirements. Check identity formats and field lengths.");
+          }
+        }
+        if (!form.isConnected) return;
+        Object.entries(values).forEach(([key, value]) => { form.elements.namedItem(key).value = value; });
+        form.elements.namedItem("isDpfEnabled").checked = prepared.isDpfEnabled;
+        form.elements.namedItem("disableLockdown").checked = profile.disableLockdown === true;
+        form.elements.namedItem("fallbackDPUSerialNumbers").value = JSON.stringify(serials, null, 2);
+        form.elements.namedItem("labels").value = JSON.stringify(labels, null, 2);
+        status.textContent = "Prepared machine loaded. Review the fields, then select Add expected machine.";
+      } catch (error) {
+        status.textContent = "";
+        alert.textContent = error.message;
+        alert.hidden = false;
+      } finally {
+        picker.value = "";
+        picker.disabled = false;
+        if (builtin) builtin.disabled = false;
+        submit.disabled = false;
+      }
+    };
+    picker.addEventListener("change", () => {
+      const file = picker.files?.[0];
+      if (file) load(() => file);
+    });
+    if (builtin) {
+      const loadBuiltin = () => load(async () => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        try {
+          const response = await fetch(runtime.preparedMachineURL, { cache: "no-store", signal: controller.signal });
+          if (!response.ok) throw new Error("Prepared machine unavailable");
+          return await response.blob();
+        } catch {
+          throw new Error("The prepared machine could not be loaded. Retry or use another file.");
+        } finally { clearTimeout(timeout); }
+      });
+      builtin.addEventListener("click", loadBuiltin);
+      loadBuiltin();
+    }
   }
 
   function bindInstanceCreationDependencies(form, batch) {
@@ -3433,6 +3633,9 @@
         emptyLabel: "Use custom iPXE only",
         preferred: onboardingChoice(form, "operatingSystems", operatingSystemOptions(siteId), field("operatingSystemId")?.value)
       });
+      replaceSelectOptions(field("operatingSystemId"), operatingSystemOptions(siteId), { emptyLabel: "Use custom iPXE only" });
+      const keyPicker = form.querySelector("[data-ssh-key-picker]");
+      if (keyPicker) keyPicker.outerHTML = sshKeyGroupPicker(siteId);
       replaceSelectOptions(field("vpcId"), vpcOptions(siteId), { emptyLabel: "Select an authorized VPC", selectFirst: true });
 
       if (!batch) {
@@ -3583,14 +3786,79 @@
     });
   }
 
-  function bindMachineAssociationSelection(form) {
-    const machines = form.elements?.namedItem("machineIds");
-    const submit = form.querySelector?.('[type="submit"]');
-    const updateSubmit = () => {
-      if (submit) submit.disabled = !machines?.selectedOptions?.length;
+  function bindMachineAssociationType(form, siteId) {
+    const target = form.elements.namedItem("associationInstanceTypeId");
+    const choices = form.querySelector("[data-association-choices]");
+    const submit = form.querySelector('[type="submit"]');
+    let generation = 0;
+    const changeTarget = async () => {
+      const current = ++generation;
+      const id = target.value;
+      form.dataset.associationReady = "";
+      submit.disabled = true;
+      const alert = form.querySelector('[role="alert"]');
+      alert.hidden = true;
+      if (!machineAssociationTypeOptions(siteId).some((option) => option.value === id)) {
+        choices.innerHTML = machineAssociationChoices(null);
+        return;
+      }
+      choices.innerHTML = '<p class="form-note" role="status">Loading eligible machines for this instance type…</p>';
+      await requestInstanceTypeAssociations(id, { force: true });
+      if (!form.isConnected || current !== generation) return;
+      if (instanceTypeAssociations.get(id)?.status !== "loaded") {
+        choices.innerHTML = '<p class="form-note" role="status">Machine associations could not be loaded. Select the instance type again to retry.</p>';
+        return;
+      }
+      if (!machineAssociationTypeOptions(siteId).some((option) => option.value === id)) {
+        choices.innerHTML = '<p class="form-note" role="status">This instance type is no longer available for association.</p>';
+        return;
+      }
+      choices.innerHTML = machineAssociationChoices(byId("instanceTypes", id));
+      form.dataset.associationReady = id;
+      bindMachineAssociationSelection(form);
     };
-    machines?.addEventListener?.("change", updateSubmit);
-    updateSubmit();
+    target.addEventListener("change", changeTarget);
+    if (target.value && instanceTypeAssociations.get(target.value)?.status === "loaded") {
+      form.dataset.associationReady = target.value;
+      bindMachineAssociationSelection(form);
+    } else submit.disabled = true;
+  }
+
+  function bindMachineAssociationSelection(form) {
+    const choices = [...form.querySelectorAll("[data-machine-choice]")];
+    const search = form.querySelector("[data-machine-search]");
+    const summary = form.querySelector("[data-machine-selection-summary]");
+    const clear = form.querySelector("[data-machine-clear]");
+    const selectVisible = form.querySelector("[data-machine-select-visible]");
+    const submit = form.querySelector('[type="submit"]');
+    const update = () => {
+      const selected = choices.filter((row) => row.querySelector("input").checked);
+      const visible = choices.filter((row) => !row.hidden);
+      const hiddenSelected = selected.filter((row) => row.hidden).length;
+      summary.textContent = `${selected.length} selected · ${visible.length} of ${choices.length} shown${hiddenSelected ? ` · ${hiddenSelected} selected outside this search` : ""}`;
+      clear.disabled = selected.length === 0;
+      if (selectVisible) selectVisible.disabled = !visible.some((row) => !row.querySelector("input").checked);
+      submit.disabled = selected.length === 0;
+      form.querySelector("[data-machine-no-results]").hidden = visible.length > 0;
+    };
+    choices.forEach((row) => row.querySelector("input").addEventListener("change", update));
+    search.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") event.preventDefault();
+    });
+    search.addEventListener("input", () => {
+      const query = search.value.trim().toLowerCase();
+      choices.forEach((row) => { row.hidden = !row.dataset.machineSearchText.includes(query); });
+      update();
+    });
+    clear.addEventListener("click", () => {
+      choices.forEach((row) => { row.querySelector("input").checked = false; });
+      update();
+    });
+    selectVisible?.addEventListener("click", () => {
+      choices.filter((row) => !row.hidden).forEach((row) => { row.querySelector("input").checked = true; });
+      update();
+    });
+    update();
   }
 
   function bindVPCCreationDependencies(form) {
@@ -3739,7 +4007,7 @@
         return;
       }
     }
-    if (workflow === "associate-machines" && id) {
+    if (workflow === "associate-machines" && id && secondaryId !== "choose-instance-type") {
       const targetType = byId("instanceTypes", id);
       if (!targetType?.siteId) {
         showToast("Machine association unavailable", "NICo did not return the Instance Type site required to select Machines safely.");
@@ -3786,7 +4054,8 @@
       bindInstanceCreationDependencies(form, workflow === "batch-create-instances");
     }
     if (form && ["create-allocation", "create-compute-allocation", "create-network-allocation"].includes(workflow)) bindAllocationCreationDependencies(form);
-    if (form && workflow === "associate-machines") bindMachineAssociationSelection(form);
+    if (form && workflow === "create-expected-machine") bindPreparedExpectedMachine(form);
+    if (form && workflow === "associate-machines") bindMachineAssociationType(form, definition.item.siteId);
     if (form && workflow === "create-vpc") bindVPCCreationDependencies(form);
     if (form && workflow === "create-address-space") bindAddressSpaceCreationDependencies(form);
     form?.addEventListener("submit", (event) => {
@@ -3861,6 +4130,7 @@
     optionalText(payload, form, "networkSecurityGroupId");
     optionalText(payload, form, "powerProfile");
     if (!payload.operatingSystemId && !payload.ipxeScript) throw new Error("Select an Operating system or provide an iPXE script");
+    payload.sshKeyGroupIds = formValues(form, "selectedSSHKeyGroups");
     payload.alwaysBootWithCustomIpxe = checked(form, "alwaysBootWithCustomIpxe");
     payload.phoneHomeEnabled = checked(form, "phoneHomeEnabled");
     payload.autoNetwork = checked(form, "autoNetwork");
@@ -4042,6 +4312,16 @@
           return [name, value];
         }))
       : null;
+    if (workflow === "associate-machines") {
+      id = formValue(form, "associationInstanceTypeId");
+      if (!id || form.dataset.associationReady !== id) {
+        if (alert) {
+          alert.textContent = "Choose an instance type and wait for its eligible machines to load.";
+          alert.hidden = false;
+        }
+        return;
+      }
+    }
     const currentDefinition = workflowDefinition(workflow, id, secondaryId);
     if (!currentDefinition || !canMutate(currentDefinition.resource, currentDefinition.action, currentDefinition.item)) {
       if (alert) {
@@ -4058,6 +4338,9 @@
       return;
     }
     mutationBusy = true;
+    if (workflow === "associate-machines") form.elements.namedItem("associationInstanceTypeId").disabled = true;
+    const perspective = document.querySelector(".operator-perspective");
+    if (perspective) perspective.disabled = true;
     if (submit) submit.disabled = true;
     // The accepted response closes this dialog before refresh and convergence
     // tracking finish installing. Disable the action controls already rendered
@@ -4504,11 +4787,27 @@
       }
     } finally {
       mutationBusy = false;
+      if (workflow === "associate-machines") form.elements.namedItem("associationInstanceTypeId").disabled = false;
       if (submit) submit.disabled = false;
       // Re-render capability controls even while a failed dialog remains open.
       // In particular, a 403 removes only the exact denied action immediately.
       renderCurrentView({ preserveDrawer: true });
     }
+  }
+
+  function updateBackgroundResources(resource, patch, warnings = []) {
+    const keys = resource === "activity" ? ["activity", "activityLoading"]
+      : resource === "kubernetesComponents" ? ["kubernetesComponents", "kubernetesStatus"] : [];
+    if (!keys.length) return;
+    keys.forEach((key) => {
+      if (!Object.prototype.hasOwnProperty.call(patch, key)) return;
+      // Rendering helpers share this status object, so update it in place.
+      data[key] = key === "kubernetesStatus" ? Object.assign(kubernetesStatus, patch[key]) : patch[key];
+    });
+    data.loadWarnings = [...(data.loadWarnings || []).filter((warning) => warning.resource !== resource), ...warnings];
+    // Don't replace onboarding, editors or hardware views when unrelated data arrives.
+    if (state.view === "overview" || (resource === "activity" && state.view === "operations")
+      || (resource === "kubernetesComponents" && state.view === "platform")) renderCurrentView({ preserveDrawer: true });
   }
 
   async function refreshResources(options = {}) {
@@ -4529,7 +4828,20 @@
     }
     refreshPromise = Promise.resolve().then(loader).then(async (next) => {
       if (refreshStopped || (options.background && mutationBusy)) return null;
+      const kubernetesComponents = data.kubernetesComponents;
+      const kubernetesState = data.kubernetesStatus;
+      const activity = data.activity;
+      const activityLoading = data.activityLoading;
+      const backgroundWarnings = (data.loadWarnings || []).filter((warning) => warning.resource === "activity" || warning.resource === "kubernetesComponents");
       Object.assign(data, next || {});
+      if (next?.activityDeferred) {
+        data.activity = activity;
+        data.activityLoading = activityLoading;
+        data.loadWarnings = [...(data.loadWarnings || []).filter((warning) => warning.resource !== "activity" && warning.resource !== "kubernetesComponents"), ...backgroundWarnings];
+      }
+      if (!next?.kubernetesComponents?.length && kubernetesComponents?.length) data.kubernetesComponents = kubernetesComponents;
+      if (!next?.kubernetesStatus && kubernetesState) data.kubernetesStatus = kubernetesState;
+
       if (next?.kubernetesStatus) kubernetesStatus = next.kubernetesStatus;
       siteCollectionUnavailable = (data.loadWarnings || []).some((warning) => warning.resource === "sites");
       const siteIds = new Set(data.sites.map((site) => site.id));
@@ -4828,76 +5140,176 @@
   }, new Map());
   const serializedStatusHistoryCounts = (entries) => Object.fromEntries(statusHistoryCounts(entries));
 
+  function discoveryWatchCandidates() {
+    return state.view === "onboarding" && mutationClient?.getExpectedMachine && mutationClient?.getMachine
+      ? scoped("expectedMachines") : [];
+  }
+
+  function stopDiscoveryWatch(watch, status = "Paused") {
+    watch.running = false;
+    watch.status = status;
+    clearTimeout(watch.timer);
+    watch.controller?.abort();
+  }
+
+  function syncDiscoveryWatches() {
+    const candidates = discoveryWatchCandidates();
+    const ids = new Set(candidates.map((item) => item.id));
+    discoveryWatches.forEach((watch, id) => {
+      if (!ids.has(id) || watch.perspective !== state.operatorPerspective) {
+        stopDiscoveryWatch(watch);
+        discoveryWatches.delete(id);
+      }
+    });
+    candidates.forEach((item) => {
+      if (!discoveryWatches.has(item.id)) startExpectedMachineDiscoveryPolling({ id: item.id, expectedSiteId: item.siteId });
+    });
+  }
+
+  function discoveryWaitingReason(watch) {
+    if (!watch?.checkedAt) return { title: "Checking discovery", detail: "Reading the latest state from NICo." };
+    if (!watch.machineId) return { title: "Waiting for a Machine link", detail: "NICo has the declaration and is discovering the host's identity." };
+    if (watch.status === "Verified") return { title: "Discovery verified", detail: "The linked Machine is ready for the next onboarding step. OS boot is verified separately." };
+    if (watch.lifecycle === "HostInitializing/WaitingForDiscovery") return {
+      title: "Waiting for host discovery",
+      detail: "NICo is waiting for a fresh hardware report from the host's discovery agent (Scout). The host must boot the discovery image and report back before initialization can continue."
+    };
+    if (watch.lifecycle?.startsWith("HostInitializing/Discovered")) return {
+      title: "Waiting for reboot confirmation",
+      detail: "Hardware discovery is complete. NICo is waiting for Scout to confirm that the host reboot finished before marking it Ready."
+    };
+    const controllerStep = watch.lifecycle?.split("/").pop()?.split("{")[0].trim().replace(/([a-z])([A-Z])/g, "$1 $2");
+    return { title: watch.machineStatus === "Error" ? "Discovery needs attention" : controllerStep ? `Controller step: ${controllerStep}` : `Machine ${String(watch.machineStatus || "initializing").toLowerCase()}`,
+      detail: watch.stateMessage || "NICo has not returned a more specific reason for this state yet." };
+  }
+
+  function renderDiscoveryWatch() {
+    const candidates = discoveryWatchCandidates();
+    return `<section class="discovery-watch" aria-label="Live machine discovery" data-discovery-watch>
+      <header class="discovery-watch-header"><h3>Discovery activity</h3><span class="discovery-watch-cadence">Checks every 3 seconds</span></header>
+      ${candidates.length ? candidates.map((expected) => {
+        const watch = discoveryWatches.get(expected.id);
+        const label = watch?.status || "Connecting";
+        const reason = discoveryWaitingReason(watch);
+        const linked = Boolean(watch?.machineId || expected.machineId);
+        const verified = watch?.status === "Verified";
+        const tone = watch?.error || watch?.aboveSLA ? "attention" : verified ? "verified" : "active";
+        return `<article class="discovery-watch-item" data-discovery-id="${escapeHTML(expected.id)}" data-discovery-tone="${tone}">
+          <header class="discovery-machine-header"><div><span class="discovery-eyebrow">Expected machine</span><h4>${escapeHTML(expected.name || expected.chassisSerialNumber || expected.id)}</h4></div>
+            <div class="discovery-machine-controls"><span class="discovery-connection${watch?.running ? " is-live" : ""}">${escapeHTML(label)}</span><button type="button" class="button button-small" data-discovery-toggle="${escapeHTML(expected.id)}"${watch ? "" : " disabled"}>${watch?.running ? "Pause watch" : verified ? "Check again" : watch ? "Resume watch" : "Connecting"}</button></div></header>
+          <ol class="discovery-stages" aria-label="Discovery progress"><li class="is-done">${icon("i-check", "icon")}<span>Declared</span></li><li class="${linked ? "is-done" : "is-current"}">${icon(linked ? "i-check" : "i-search", "icon")}<span>Machine linked</span></li><li class="${verified ? "is-done" : linked ? "is-current" : ""}">${icon(verified ? "i-check" : "i-refresh", "icon")}<span>Ready for use</span></li></ol>
+          <div class="discovery-reason" role="status"><div class="discovery-reason-icon">${icon(verified ? "i-check" : "i-refresh", "icon")}</div><div><span class="discovery-eyebrow">${verified ? "Confirmed by NICo" : "Waiting on"}</span><h5>${escapeHTML(reason.title)}</h5><p>${escapeHTML(reason.detail)}</p>${watch?.aboveSLA ? '<p class="discovery-sla-warning">The controller reports that this state has exceeded its expected time window.</p>' : ""}</div></div>
+          ${watch?.error ? `<div class="inline-alert" role="alert">${escapeHTML(watch.error)}</div>` : ""}
+          <dl class="discovery-watch-metrics"><div><dt>NICo state</dt><dd>${escapeHTML(watch?.machineStatus || "Checking")}</dd></div><div><dt>Health probes</dt><dd>${escapeHTML(watch?.healthStatus || "Not reported")}</dd></div><div><dt>Last successful check</dt><dd data-discovery-checked="${escapeHTML(expected.id)}">${watch?.checkedAt ? escapeHTML(new Date(watch.checkedAt).toLocaleTimeString()) : "Pending"}</dd></div></dl>
+          ${watch?.alerts?.length ? `<ul class="discovery-health-alerts">${watch.alerts.map((alert) => `<li>${escapeHTML(alert)}</li>`).join("")}</ul>` : ""}
+          <details class="discovery-technical" data-discovery-details="${escapeHTML(expected.id)}"${watch?.detailsOpen ? " open" : ""}><summary>Technical details &amp; recent changes</summary>
+            <dl class="discovery-watch-facts"><dt>Expected Machine ID</dt><dd class="mono">${escapeHTML(expected.id)}</dd><dt>Linked Machine ID</dt><dd class="mono">${escapeHTML(watch?.machineId || expected.machineId || "Not linked yet")}</dd><dt>Controller state</dt><dd class="mono">${escapeHTML(watch?.lifecycle || "Not returned")}</dd><dt>Latest controller message</dt><dd>${escapeHTML(watch?.stateMessage || "Not returned")}</dd><dt>Checks attempted</dt><dd data-discovery-attempts="${escapeHTML(expected.id)}">${watch?.attempt || 0}</dd></dl>
+            ${watch?.history?.length ? `<ol class="discovery-watch-history" aria-label="Observed discovery changes">${watch.history.map((entry) => `<li><time>${escapeHTML(new Date(entry.at).toLocaleTimeString())}</time><span>${escapeHTML(entry.message)}</span></li>`).join("")}</ol>` : ""}
+          </details>
+        </article>`;
+      }).join("") : '<div class="discovery-empty">Add an Expected Machine above. Its discovery progress will appear here automatically.</div>'}
+    </section>`;
+  }
+
   function startExpectedMachineDiscoveryPolling(spec) {
-    if (!spec?.id || !mutationClient?.getExpectedMachine || !mutationClient?.getMachine) return;
-    const key = resourceDetailKey("expectedMachine", spec.id);
-    const generation = ++convergenceGeneration;
-    providerPollGenerations.set(key, generation);
+    if (!spec?.id || !discoveryWatchCandidates().some((item) => item.id === spec.id && item.siteId === spec.expectedSiteId)) return;
+    const previous = discoveryWatches.get(spec.id);
+    if (previous?.running) return;
+    const watch = { running: true, status: "Watching", attempt: 0, history: previous?.history || [], detailsOpen: previous?.detailsOpen || false, perspective: state.operatorPerspective };
+    discoveryWatches.set(spec.id, watch);
     const intervalMs = Math.max(50, Number(runtime.providerPollIntervalMs) || Number(runtime.instancePollIntervalMs) || 3000);
-    const maxAttempts = Math.max(1, Number(runtime.providerPollMaxAttempts) || Number(runtime.instancePollMaxAttempts) || 240);
-    let attempt = 0;
+    const maxAttempts = Math.max(1, Number(runtime.providerPollMaxAttempts) || 240);
+    const current = () => watch.running && discoveryWatches.get(spec.id) === watch
+      && watch.perspective === state.operatorPerspective
+      && discoveryWatchCandidates().some((item) => item.id === spec.id && item.siteId === spec.expectedSiteId);
+    const record = (message) => {
+      if (watch.history[0]?.message !== message) watch.history.unshift({ at: Date.now(), message });
+      watch.history = watch.history.slice(0, 12);
+    };
     const poll = async () => {
-      if (generation !== providerPollGenerations.get(key)) return;
-      attempt += 1;
+      if (!current()) return;
+      const previousObservation = JSON.stringify([watch.status, watch.message, watch.error, watch.lifecycle, watch.stateMessage, watch.healthStatus, watch.aboveSLA]);
+      watch.attempt++;
+      watch.controller = new AbortController();
+      const timeout = setTimeout(() => watch.controller.abort(), 15000);
       try {
-        const rawExpectedMachine = await mutationClient.getExpectedMachine(spec.id);
-        if (!rawExpectedMachine || typeof rawExpectedMachine !== "object" || Array.isArray(rawExpectedMachine)) {
-          const error = new Error("NICo returned an invalid Expected Machine discovery response");
-          error.invalidPayload = true;
-          throw error;
+        const rawExpected = await mutationClient.getExpectedMachine(spec.id, undefined, { signal: watch.controller.signal });
+        if (!current()) return;
+        if (!rawExpected || rawExpected.id !== spec.id || rawExpected.siteId !== spec.expectedSiteId) {
+          throw Object.assign(new Error("NICo returned Expected Machine discovery outside the requested resource or Site"), { invalidPayload: true });
         }
-        const expectedMachine = replaceAdaptedResource("expectedMachine", rawExpectedMachine, spec.id);
-        if (!expectedMachine || (spec.expectedSiteId && expectedMachine.siteId !== spec.expectedSiteId)) {
-          const error = new Error("NICo returned Expected Machine discovery outside the requested resource or Site");
-          error.invalidPayload = true;
-          throw error;
+        const expected = replaceAdaptedResource("expectedMachine", rawExpected, spec.id);
+        if (watch.machineId !== expected.machineId) {
+          watch.machineStatus = "Not observed";
+          watch.healthStatus = "Not observed";
         }
-        if (expectedMachine.machineId) {
-          const rawMachine = await mutationClient.getMachine(expectedMachine.machineId);
-          if (!rawMachine || typeof rawMachine !== "object" || Array.isArray(rawMachine)
-            || rawMachine.id !== expectedMachine.machineId
-            || (spec.expectedSiteId && rawMachine.siteId !== spec.expectedSiteId)) {
-            const error = new Error("NICo returned an invalid, mismatched, or wrong-Site discovered Machine");
-            error.invalidPayload = true;
-            throw error;
+        watch.machineId = expected.machineId;
+        let message = "Waiting for NICo to link a discovered Machine.";
+        let verified = false;
+        if (expected.machineId) {
+          const rawMachine = await mutationClient.getMachine(expected.machineId, operatorContext().currentProviderId ? { includeMetadata: true } : undefined, { signal: watch.controller.signal });
+          if (!current()) return;
+          if (!rawMachine || rawMachine.id !== expected.machineId || rawMachine.siteId !== spec.expectedSiteId) {
+            throw Object.assign(new Error("NICo returned an invalid, mismatched, or wrong-Site discovered Machine"), { invalidPayload: true });
           }
-          if (hasStatus(rawMachine.status, ["ready", "reset"])) {
-            let refreshed = false;
-            await refreshResources().then(() => { refreshed = true; }).catch(() => null);
-            if (generation !== providerPollGenerations.get(key)) return;
-            const refreshedExpected = byId("expectedMachines", spec.id);
-            const refreshedMachine = byId("machines", expectedMachine.machineId);
-            if (refreshed && refreshedExpected?.machineId === expectedMachine.machineId
-              && refreshedMachine
-              && (!spec.expectedSiteId || refreshedMachine.siteId === spec.expectedSiteId)
-              && hasStatus(refreshedMachine.status, ["ready", "reset"])) {
-              providerPollGenerations.delete(key);
-              renderCurrentView({ preserveDrawer: true });
-              showToast("Machine discovered", `${refreshedMachine.controllerMachineId || refreshedMachine.id} reached ${refreshedMachine.status}.`);
-              return;
-            }
-          }
+          const machine = globalThis.NICO_ADAPTERS.adaptNICoResources({ machines: [rawMachine], instances: data.instances, racks: data.racks, sites: data.sites }).machines[0];
+          const index = data.machines.findIndex((item) => item.id === machine.id);
+          if (index < 0) data.machines.push(machine);
+          else data.machines.splice(index, 1, machine);
+          watch.machineStatus = machine.status;
+          watch.healthStatus = machine.health?.status || "Unknown";
+          watch.lifecycle = typeof rawMachine.metadata?.lifecycleState?.value === "string" ? rawMachine.metadata.lifecycleState.value : "";
+          watch.aboveSLA = rawMachine.metadata?.lifecycleState?.isAboveSLA === true;
+          const latest = (Array.isArray(rawMachine.statusHistory) ? rawMachine.statusHistory : [])
+            .filter((item) => typeof item?.message === "string" && normalizedStatus(item.status) === normalizedStatus(rawMachine.status))
+            .sort((a, b) => (Date.parse(b.created || b.updated) || 0) - (Date.parse(a.created || a.updated) || 0))[0];
+          watch.stateMessage = latest?.message || "";
+          const alerts = (machine.health?.alerts || []).map((alert) => alert.message).filter(Boolean).slice(0, 3);
+          watch.alerts = alerts;
+          message = `Machine linked · ${machine.status}${alerts.length ? ` · ${alerts.join("; ")}` : ""}`;
+          verified = hasStatus(machine.status, ["ready", "reset"]);
         }
-        renderCurrentView({ preserveDrawer: true });
+        watch.checkedAt = Date.now();
+        watch.error = "";
+        watch.message = message;
+        watch.status = verified ? "Verified" : hasStatus(watch.machineStatus, ["error", "failed"]) ? "Machine error" : "Watching";
+        record(watch.lifecycle ? `${message} · ${watch.lifecycle}` : message);
+        if (verified) {
+          stopDiscoveryWatch(watch, "Verified");
+          showToast("Machine discovered", `${watch.machineId} reached ${watch.machineStatus}.`);
+        }
       } catch (error) {
-        if (generation !== providerPollGenerations.get(key)) return;
+        if (!current()) return;
         const status = Number(error?.status) || 0;
         const retryable = !error?.invalidPayload && (status === 0 || status === 404 || status === 408 || status === 409 || status === 429 || status >= 500);
+        watch.error = error?.invalidPayload ? error.message
+          : `API check failed${status ? ` (HTTP ${status})` : " or timed out"}. ${retryable ? "Retrying; the last successful observation may be stale." : "Watch stopped. Check access before resuming."}`;
+        watch.status = retryable ? "Retrying" : "Stopped";
+        record(watch.error);
         if (!retryable) {
-          providerPollGenerations.delete(key);
-          renderCurrentView({ preserveDrawer: true });
-          showToast("Machine discovery tracking failed", mutationErrorMessage(error));
-          return;
+          stopDiscoveryWatch(watch, "Stopped");
+          showToast("Machine discovery tracking failed", watch.error);
         }
+      } finally { clearTimeout(timeout); }
+      if (discoveryWatches.get(spec.id) !== watch) return;
+      if (watch.running && watch.attempt >= maxAttempts) {
+        stopDiscoveryWatch(watch, "Paused");
+        watch.error = "The watch reached its polling limit. Resume to keep checking; discovery is not yet verified.";
       }
-      if (attempt < maxAttempts && generation === providerPollGenerations.get(key)) setTimeout(poll, intervalMs);
-      else if (generation === providerPollGenerations.get(key)) {
-        providerPollGenerations.delete(key);
-        renderCurrentView({ preserveDrawer: true });
-        showToast("Machine discovery still converging", `${spec.id} has not linked a Ready or Reset Machine within the UI polling window.`);
+      const observation = JSON.stringify([watch.status, watch.message, watch.error, watch.lifecycle, watch.stateMessage, watch.healthStatus, watch.aboveSLA]);
+      if (observation !== previousObservation) renderCurrentView({ preserveDrawer: true });
+      else {
+        document.querySelectorAll("[data-discovery-checked]").forEach((element) => {
+          if (element.dataset.discoveryChecked === spec.id && watch.checkedAt) element.textContent = new Date(watch.checkedAt).toLocaleTimeString();
+        });
+        document.querySelectorAll("[data-discovery-attempts]").forEach((element) => {
+          if (element.dataset.discoveryAttempts === spec.id) element.textContent = String(watch.attempt);
+        });
       }
+      if (current()) watch.timer = setTimeout(poll, intervalMs);
     };
-    void poll();
+    // Schedule after the current render, so opening a page never recursively renders.
+    watch.timer = setTimeout(poll, 0);
   }
 
   function startProviderResourcePolling(spec) {
@@ -5297,6 +5709,13 @@
   }
 
   function bindWorkflowActions(root = document) {
+    root.querySelectorAll?.("[data-onboarding-cli]").forEach((button) => button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const context = operatorContext();
+      window.NICO_CLI?.open({ data, site: activeSite(), organization: runtime.organization || context.currentTenantOrg,
+        tenantId: context.currentTenantId, tenantOrg: context.currentTenantOrg,
+        canTargetMachine: canTargetMachineAtSite(activeSite().id), runtime, origin: window.location.origin }, button.dataset.onboardingCli);
+    }));
     root.querySelectorAll?.("[data-workflow-action]").forEach((button) => button.addEventListener("click", (event) => {
       event.stopPropagation();
       openWorkflowDialog(button.dataset.workflowAction, button.dataset.resourceId || "", button.dataset.secondaryId || "");
@@ -5347,6 +5766,19 @@
       element.addEventListener("keydown", activate);
     });
     document.querySelectorAll("[data-refresh]").forEach((element) => element.addEventListener("click", () => { void refreshResources().catch(() => {}); }));
+    document.querySelectorAll("[data-discovery-details]").forEach((details) => details.addEventListener("toggle", () => {
+      const watch = discoveryWatches.get(details.dataset.discoveryDetails);
+      if (watch && details.isConnected) watch.detailsOpen = details.open;
+    }));
+    document.querySelectorAll("[data-discovery-toggle]").forEach((button) => button.addEventListener("click", () => {
+      const id = button.dataset.discoveryToggle;
+      const watch = discoveryWatches.get(id);
+      const expected = discoveryWatchCandidates().find((item) => item.id === id);
+      if (!expected) return;
+      if (watch?.running) stopDiscoveryWatch(watch);
+      else startExpectedMachineDiscoveryPolling({ id, expectedSiteId: expected.siteId });
+      renderCurrentView({ preserveDrawer: true });
+    }));
     bindDemoActions();
     bindWorkflowActions();
     bindRelatedLinks();
@@ -5379,6 +5811,13 @@
       applyRoute();
       if (state.view === "onboarding") void refreshResources({ fresh: true }).catch(() => null);
     });
+
+    document.querySelectorAll("[data-switch-operator-view]").forEach((button) => button.addEventListener("click", () => {
+      const perspective = button.dataset.switchOperatorView;
+      if (!perspectiveSelect || !operatorContext().availablePerspectives.includes(perspective)) return;
+      perspectiveSelect.value = perspective;
+      perspectiveSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    }));
 
     const siteSelect = document.querySelector(".site-select");
     if (siteSelect) siteSelect.addEventListener("change", (event) => {
@@ -5493,7 +5932,7 @@
     scheduleRefresh();
     browserWindow?.addEventListener("pagehide", stopRefresh);
     browserWindow?.addEventListener("pageshow", () => { refreshStopped = false; scheduleRefresh(); });
-    return Object.freeze({ openDrawer, closeDrawer, openWorkflowDialog, refreshResources, stopRefresh });
+    return Object.freeze({ openDrawer, closeDrawer, openWorkflowDialog, refreshResources, stopRefresh, updateBackgroundResources });
   }
 
   const application = Object.freeze({

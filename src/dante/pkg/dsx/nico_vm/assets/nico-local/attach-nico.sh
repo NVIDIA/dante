@@ -8,6 +8,7 @@ example_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 KUBECTL_BIN=${KUBECTL_BIN:-/snap/microk8s/current/kubectl}
 KUBECONFIG=${KUBECONFIG:-$HOME/.kube/config}
 PXE_ARTIFACT_IMAGE=${NICO_LOCAL_PXE_ARTIFACT_IMAGE:-127.0.0.1:5000/nico/nico-local-pxe-artifacts:nico-local}
+SOCKS_IMAGE=${NICO_LOCAL_SOCKS_IMAGE:-127.0.0.1:5000/nico/nico-local-socks:nico-local}
 X86_PXE_BOOT_URL=${NICO_LOCAL_X86_PXE_BOOT_URL:-http://192.168.49.202:8080/public/blobs/internal/x86_64/ipxe.efi}
 ARM_PXE_BOOT_URL=${NICO_LOCAL_ARM_PXE_BOOT_URL:-http://192.168.49.202:8080/public/blobs/internal/aarch64/ipxe.efi}
 STATIC_PXE_URL=${NICO_LOCAL_STATIC_PXE_URL:-http://192.168.49.202:8080}
@@ -182,6 +183,12 @@ if [ ! -f "$SNAPSHOT_DIR/.complete" ]; then
   touch "$SNAPSHOT_DIR/.complete"
 fi
 
+# This component was added after the original attachment snapshot format.
+# Capture it separately so reattaching an existing lab is still reversible.
+if [ ! -f "$SNAPSHOT_DIR/socks-deployment.json" ] && [ ! -f "$SNAPSHOT_DIR/socks-deployment.absent" ]; then
+  snapshot_resource deployment/nico-local-socks socks-deployment
+fi
+
 # Site Explorer refuses to process DHCP discoveries until all five development
 # credential classes are populated. Preserve their exact pre-attachment state,
 # along with the per-MAC DPU credentials that NICo uses to track authentication
@@ -303,6 +310,7 @@ kube get configmap nico-api-site-config-files -n nico-system -o json |
 kube apply --server-side --field-manager=dante-nico-vm -f "$example_dir/k8s/networks.yaml"
 kube apply -f "$example_dir/k8s/bmc-time.yaml"
 sed -e "s|DANTE_TENANT_SITE_PREFIX|$TENANT_SITE_PREFIX|g" "$example_dir/k8s/router.yaml" | kube apply -f -
+sed -e "s|DANTE_SOCKS_IMAGE|$SOCKS_IMAGE|g" "$example_dir/k8s/socks.yaml" | kube apply -f -
 
 dhcp_image=$(kube get deployment nico-dhcp -n nico-system -o jsonpath='{.spec.template.spec.containers[0].image}')
 pxe_image=$(kube get deployment nico-pxe -n nico-system -o jsonpath='{.spec.template.spec.containers[?(@.name=="nico-pxe")].image}')
@@ -378,7 +386,7 @@ kube rollout restart deployment/nico-local-dhcp-relay -n nico-system >/dev/null
 # neighbors) and host PXE fetches never arrived at nico-pxe.
 kube rollout restart deployment/nico-local-router -n nico-system >/dev/null
 
-for deployment in nico-pxe nico-dhcp nico-bmc-proxy nico-api nico-local-dhcp-relay nico-local-router; do
+for deployment in nico-pxe nico-dhcp nico-bmc-proxy nico-api nico-local-dhcp-relay nico-local-router nico-local-socks; do
   kube rollout status deployment/"$deployment" -n nico-system --timeout=8m
 done
 

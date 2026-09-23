@@ -4,8 +4,11 @@
 package report_visualizer
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -105,4 +108,76 @@ func TestNICoUIExposesSSHAccessProfile(t *testing.T) {
 		conf.SSHAccess["site-a"] = invalid
 		assert.ErrorContains(t, validateNICoUIConfig(conf), "SSH access requires")
 	}
+}
+func TestPreparedMachineRequiresDevelopmentAuth(t *testing.T) {
+	conf := NormalizeNICoUIConfig(tasks.VisualizerNICoUIConfig{PreparedMachineFile: "/private/machine.json"})
+	assert.ErrorContains(t, validateNICoUIConfig(conf), "development auth")
+	conf.DevelopmentAuth.Enabled = boolPointer(true)
+	assert.NilError(t, validateNICoUIConfig(conf))
+	conf.DataMode = "mock"
+	assert.ErrorContains(t, validateNICoUIConfig(conf), "live mode")
+}
+
+func TestPreparedMachineIsLoadedOnDemandAndExcludedFromConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prepared.json")
+	conf := NormalizeNICoUIConfig(tasks.VisualizerNICoUIConfig{
+		Path: "/custom-ui/", PreparedMachineFile: path,
+		DevelopmentAuth: tasks.VisualizerNICoDevelopmentAuthConfig{Enabled: boolPointer(true)},
+	})
+	mux := http.NewServeMux()
+	registerNICoUIHandlers(mux, conf)
+	config := httptest.NewRecorder()
+	mux.ServeHTTP(config, httptest.NewRequest(http.MethodGet, "/custom-ui/config.js", nil))
+	assert.Assert(t, strings.Contains(config.Body.String(), `"preparedMachineURL":"/custom-ui/prepared-machine.json"`))
+	assert.Assert(t, !strings.Contains(config.Body.String(), path))
+	for _, serial := range []string{"FIRST", "UPDATED"} {
+		body := `{"chassisSerialNumber":"` + serial + `","defaultBmcPassword":"private-draft-secret"}`
+		assert.NilError(t, os.WriteFile(path, []byte(body), 0600))
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/custom-ui/prepared-machine.json", nil))
+		assert.Equal(t, response.Code, http.StatusOK)
+		assert.Equal(t, response.Header().Get("Cache-Control"), "no-store")
+		assert.Equal(t, response.Header().Get("Content-Type"), "application/json")
+		assert.Equal(t, response.Body.String(), body)
+		assert.Assert(t, !strings.Contains(config.Body.String(), "private-draft-secret"))
+	}
+}
+
+func TestPreparedMachineFailuresDoNotExposeFileContents(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "private.json")
+	handler := nicoUIPreparedMachineHandler(path)
+	for _, body := range []string{"missing", `{"secret":"private-draft-secret",`, `[]`, `null`, strings.Repeat("x", 65537)} {
+		if body != "missing" {
+			assert.NilError(t, os.WriteFile(path, []byte(body), 0600))
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/prepared-machine.json", nil))
+		assert.Equal(t, response.Code, http.StatusServiceUnavailable)
+		assert.Equal(t, response.Header().Get("Cache-Control"), "no-store")
+		assert.Assert(t, !strings.Contains(response.Body.String(), "private-draft-secret"))
+		assert.Assert(t, !strings.Contains(response.Body.String(), path))
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(method, "/prepared-machine.json", nil))
+		assert.Equal(t, response.Code, http.StatusMethodNotAllowed)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/prepared-machine.json", nil)
+	request.Header.Set("Sec-Fetch-Site", "cross-site")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	assert.Equal(t, response.Code, http.StatusForbidden)
+
+	// Without configuration there is no preset route or advertised URL.
+	mux := http.NewServeMux()
+	conf := NormalizeNICoUIConfig(tasks.VisualizerNICoUIConfig{})
+	registerNICoUIHandlers(mux, conf)
+	response = httptest.NewRecorder()
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/nico-ui/prepared-machine.json", nil))
+	assert.Equal(t, response.Code, http.StatusNotFound)
+	config := httptest.NewRecorder()
+	mux.ServeHTTP(config, httptest.NewRequest(http.MethodGet, "/nico-ui/config.js", nil))
+	var decoded map[string]any
+	assert.NilError(t, json.Unmarshal([]byte(strings.TrimSuffix(strings.TrimPrefix(config.Body.String(), "window.NICO_UI_CONFIG = Object.freeze("), ");\n")), &decoded))
+	assert.Equal(t, decoded["preparedMachineURL"], "")
 }

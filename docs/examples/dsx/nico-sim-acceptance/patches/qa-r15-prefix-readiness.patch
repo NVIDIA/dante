@@ -1,0 +1,266 @@
+--- a/lib/api/utils.py
++++ b/lib/api/utils.py
+@@ -19,6 +19,42 @@
+ from lib.resource_naming import ObjId, generate_resource_name
+ 
+ logger = logging.getLogger(__name__)
++
++
++def is_transient_vpc_prefix_inventory_error(resource_type, target_status, data):
++    """Allow a bounded Ready wait only for the current missing-prefix inventory error.
++
++    Inventory can briefly omit a prefix while its creation is still reconciling.
++    An old matching history entry must never conceal a different current error.
++    Missing or ambiguous history therefore retains normal terminal behavior.
++    """
++    if (resource_type != "vpc-prefix" or target_status.lower() != "ready"
++            or data.get("status") != "Error"):
++        return False
++
++    history = data.get("statusHistory")
++    if not isinstance(history, list) or not history:
++        return False
++
++    timestamped = []
++    for entry in history:
++        if not isinstance(entry, dict):
++            return False
++        timestamp = entry.get("updated") or entry.get("created")
++        if not isinstance(timestamp, str):
++            return False
++        try:
++            observed_at = datetime.datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
++        except ValueError:
++            return False
++        if observed_at.tzinfo is None:
++            return False
++        timestamped.append((observed_at, entry))
++
++    latest_at = max(observed_at for observed_at, _ in timestamped)
++    latest = [entry for observed_at, entry in timestamped if observed_at == latest_at]
++    return (len(latest) == 1 and latest[0].get("status") == "Error"
++            and latest[0].get("message") == "VPC Prefix is missing on Site")
+ 
+ 
+ def _product_segment() -> str:
+@@ -416,11 +452,18 @@
+ 
+                 # Check for error states
+                 if current_status in error_states:
+-                    logger.error(
+-                        f"{resource_type} {resource_id} entered error state: "
+-                        f"{current_status}"
+-                    )
+-                    return False
++                    if is_transient_vpc_prefix_inventory_error(resource_type, target_status, data):
++                        logger.warning(
++                            f"{resource_type} {resource_id} remains Error: "
++                            "VPC Prefix is missing on Site; continuing within the existing "
++                            f"Ready wait budget. Status history: {data['statusHistory']}"
++                        )
++                    else:
++                        logger.error(
++                            f"{resource_type} {resource_id} entered error state: "
++                            f"{current_status}"
++                        )
++                        return False
+ 
+                 # Check for target status (case-insensitive)
+                 if current_status.lower() == target_status.lower():
+--- a/tests/api/vpc_prefix/test_api_vpc_prefix_crud.py
++++ b/tests/api/vpc_prefix/test_api_vpc_prefix_crud.py
+@@ -11,6 +11,7 @@
+     TestResourceFixtures,
+     assert_deletion_accepted_json,
+     build_url,
++    is_transient_vpc_prefix_inventory_error,
+ )
+ from lib.resource_naming import ObjId, generate_resource_name
+ 
+@@ -283,6 +284,10 @@
+ 
+         for attempt in range(max_attempts):
+             response = api_client.get(get_url)
++            if response.status_code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
++                raise AssertionError(
++                    f"VPC Prefix status request denied: HTTP {response.status_code}"
++                )
+             if response.status_code != HTTPStatus.OK:
+                 logger.warning(
+                     f"Failed to get VPC Prefix status: {response.text}"
+@@ -302,9 +307,16 @@
+                 return True
+ 
+             if status.upper() in ["FAILED", "ERROR"]:
+-                raise AssertionError(
+-                    f"VPC Prefix reached failed state: {status}"
+-                )
++                if is_transient_vpc_prefix_inventory_error("vpc-prefix", "Ready", vpc_prefix):
++                    logger.warning(
++                        f"VPC Prefix {vpc_prefix_id} remains Error: "
++                        "VPC Prefix is missing on Site; continuing within the existing "
++                        f"Ready wait budget. Status history: {vpc_prefix['statusHistory']}"
++                    )
++                else:
++                    raise AssertionError(
++                        f"VPC Prefix reached failed state: {status}"
++                    )
+ 
+             time.sleep(wait_time)
+             # Increase wait time for next attempt
+--- /dev/null
++++ b/tests/unit/test_vpc_prefix_readiness.py
+@@ -0,0 +1,153 @@
++"""Readiness regression for the recorded current missing-on-Site prefix error."""
++import copy
++from http import HTTPStatus
++from types import SimpleNamespace
++
++import pytest
++
++from lib.api import utils
++from tests.api.vpc_prefix import test_api_vpc_prefix_crud as prefix_checks
++
++MISSING = "VPC Prefix is missing on Site"
++ERROR_AT = "2026-09-22T14:32:12.852414Z"
++READY_AT = "2026-09-22T14:32:28.047260Z"
++
++
++def history(status, message, timestamp):
++    return {"status": status, "message": message,
++            "created": timestamp, "updated": timestamp}
++
++
++def missing_prefix():
++    return {"status": "Error", "statusHistory": [
++        history("Error", MISSING, ERROR_AT),
++        history("Provisioning", "VPC Prefix is being provisioned on Site",
++                "2026-09-22T14:31:43.490376Z"),
++    ]}
++
++
++def ready_prefix():
++    return {"status": "Ready", "statusHistory": [
++        history("Ready", "VPC Prefix is ready for use", READY_AT),
++        history("Error", MISSING, ERROR_AT),
++    ]}
++
++
++class FakeClient:
++    def __init__(self, payloads, code=HTTPStatus.OK):
++        self.payloads = payloads
++        self.code = code
++        self.calls = 0
++
++    def get(self, _url):
++        payload = self.payloads[min(self.calls, len(self.payloads) - 1)]
++        self.calls += 1
++        return SimpleNamespace(status_code=self.code, text="unit response",
++                               json=lambda: copy.deepcopy(payload))
++
++
++@pytest.fixture
++def clock(monkeypatch):
++    state = SimpleNamespace(now=0, sleeps=[])
++
++    def sleep(seconds):
++        state.sleeps.append(seconds)
++        state.now += seconds
++
++    fake_time = SimpleNamespace(time=lambda: state.now, sleep=sleep)
++    monkeypatch.setattr(utils, "time", fake_time)
++    monkeypatch.setattr(prefix_checks, "time", fake_time)
++    return state
++
++
++def wait(helper, client, resource_type="vpc-prefix", target="Ready"):
++    if helper == "class":
++        return prefix_checks.TestVpcPrefixCrud()._wait_for_vpc_prefix_ready(
++            client, "https://api.example.test/vpc-prefix", "prefix-id")
++    return utils.TestResourceFixtures()._wait_for_resource_status(
++        client, "https://api.example.test", "test-org", resource_type,
++        "prefix-id", target_status=target, timeout=20, interval=5)
++
++
++def expect_terminal(helper, client):
++    if helper == "class":
++        with pytest.raises(AssertionError):
++            wait(helper, client)
++    else:
++        assert wait(helper, client) is False
++    assert client.calls == 1
++
++
++@pytest.mark.parametrize("helper", ["shared", "class"])
++def test_recorded_missing_on_site_error_then_real_ready(helper, clock, caplog):
++    # Timestamps and exact messages come from the recorded 14:32 incident.
++    # The test failed at14:32:24; real inventory restored Ready four seconds later.
++    client = FakeClient([missing_prefix(), ready_prefix()])
++    assert wait(helper, client) is True
++    assert client.calls == 2
++    assert clock.sleeps == [5]
++    assert MISSING in caplog.text
++    assert "Error" in caplog.text
++
++
++@pytest.mark.parametrize("helper", ["shared", "class"])
++def test_persistent_missing_on_site_error_exhausts_unchanged_budget(helper, clock):
++    client = FakeClient([missing_prefix()])
++    assert wait(helper, client) is False
++    if helper == "shared":
++        assert client.calls == 4
++        assert clock.sleeps == [5, 5, 5, 5]
++        assert clock.now == 20
++    else:
++        assert client.calls == 10
++        assert clock.sleeps == [5 * 1.5 ** n for n in range(10)]
++
++
++@pytest.mark.parametrize("helper", ["shared", "class"])
++@pytest.mark.parametrize("status,message", [
++    ("Error", "Site rejected the prefix"),
++    ("Error", "VPC is missing on Site"),
++    ("Failed", MISSING),
++])
++def test_unrelated_error_or_failed_is_terminal(helper, status, message, clock):
++    payload = {"status": status, "statusHistory": [history(status, message, ERROR_AT)]}
++    expect_terminal(helper, FakeClient([payload, ready_prefix()]))
++    assert clock.sleeps == []
++
++
++@pytest.mark.parametrize("helper", ["shared", "class"])
++def test_old_missing_error_cannot_mask_new_error_even_if_history_unsorted(helper, clock):
++    payload = missing_prefix()
++    payload["statusHistory"].append(history(
++        "Error", "Site rejected the prefix", "2026-09-22T14:32:25Z"))
++    expect_terminal(helper, FakeClient([payload, ready_prefix()]))
++    assert clock.sleeps == []
++
++
++@pytest.mark.parametrize("helper", ["shared", "class"])
++@pytest.mark.parametrize("code", [HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN])
++def test_auth_failure_is_terminal_without_retry(helper, code, clock):
++    expect_terminal(helper, FakeClient([missing_prefix()], code=code))
++    assert clock.sleeps == []
++
++
++@pytest.mark.parametrize("helper", ["shared", "class"])
++@pytest.mark.parametrize("history_value", [None, [], [{"status": "Error", "message": MISSING}],
++    [history("Error", MISSING, "not-a-time")],
++    [history("Error", MISSING, ERROR_AT), history("Error", "Ambiguous newer reason", ERROR_AT)],
++    [history("Ready", MISSING, ERROR_AT)],
++])
++def test_unproven_current_error_is_terminal(helper, history_value, clock):
++    expect_terminal(helper, FakeClient([{"status": "Error", "statusHistory": history_value}]))
++    assert clock.sleeps == []
++
++
++@pytest.mark.parametrize("resource_type,target", [
++    ("vpc", "Ready"), ("subnet", "Ready"), ("instance", "Ready"),
++    ("vpc-prefix", "Deleted"),
++])
++def test_shared_exception_applies_only_to_prefix_ready(resource_type, target, clock):
++    client = FakeClient([missing_prefix(), {"status": target}])
++    assert wait("shared", client, resource_type, target) is False
++    assert client.calls == 1
++    assert clock.sleeps == []

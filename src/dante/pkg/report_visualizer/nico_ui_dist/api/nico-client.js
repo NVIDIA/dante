@@ -307,8 +307,8 @@
       return this.request("POST", this.resourcePath(resource), { body });
     }
 
-    get(resource, id, query) {
-      return this.request("GET", joinURL(this.resourcePath(resource), encodeURIComponent(id)), { query });
+    get(resource, id, query, options = {}) {
+      return this.request("GET", joinURL(this.resourcePath(resource), encodeURIComponent(id)), { query, signal: options.signal });
     }
 
     getTaskRunDetail(id, siteId, options = {}) {
@@ -577,12 +577,12 @@
       return this.create("expectedMachines", body);
     }
 
-    getExpectedMachine(expectedMachineId, query) {
-      return this.get("expectedMachines", expectedMachineId, query);
+    getExpectedMachine(expectedMachineId, query, options = {}) {
+      return this.get("expectedMachines", expectedMachineId, query, options);
     }
 
-    getMachine(machineId, query) {
-      return this.get("machines", machineId, query);
+    getMachine(machineId, query, options = {}) {
+      return this.get("machines", machineId, query, options);
     }
 
     updateInstanceType(instanceTypeId, body) {
@@ -664,7 +664,7 @@
       return this.get("operatingSystems", operatingSystemId, query);
     }
 
-    async loadDashboardResources({ canReadHardware = () => false } = {}) {
+    async loadDashboardResources({ canReadHardware = () => false, includeActivity = true } = {}) {
       const initialNames = ["sites", "tenantAccounts", "allocations", "ipBlocks", "vpcs", "subnets", "vpcPrefixes", "networkSecurityGroups", "infinibandPartitions", "nvLinkLogicalPartitions", "instanceTypes", "instances", "operatingSystems", "expectedMachines", "machines", "sshKeyGroups", "activity"];
       const warnings = [];
       const isRoleAbsence = (error) => error?.status === 403 || error?.status === 404;
@@ -768,9 +768,13 @@
           loadRoleContext("currentTenant", () => this.getCurrentTenant(), true)
         ]);
       }
+      const tenantStatsPromise = currentTenant
+        ? loadRoleContext("tenantStats", () => this.getCurrentTenantStats())
+        : Promise.resolve(null);
       const currentProviderPromise = Promise.resolve(currentProvider);
       const currentTenantPromise = Promise.resolve(currentTenant);
       const entriesPromise = Promise.all(initialNames.map(async (name) => {
+        if (name === "activity" && !includeActivity) return [name, []];
         // Machine metadata is provider-only. Tenant callers must omit this
         // query flag or NICo rejects the otherwise authorized inventory call.
         const providerContext = name === "machines" ? await currentProviderPromise : null;
@@ -788,11 +792,10 @@
         })];
       }));
       const entries = await entriesPromise;
-      const tenantStats = currentTenant
-        ? await loadRoleContext("tenantStats", () => this.getCurrentTenantStats())
-        : null;
+      const tenantStats = await tenantStatsPromise;
       const resources = {
         ...Object.fromEntries(entries),
+        activityDeferred: !includeActivity,
         serviceAccount,
         currentProvider,
         currentTenant,

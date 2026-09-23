@@ -23,3 +23,8 @@ dist-ssr
 *.sln
 *.sw?
 .vite/
+
+/test-results/
+/playwright-report/
+
+/public/instance-ssh/vendor/

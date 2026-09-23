@@ -130,6 +130,9 @@ if [ -f "$SNAPSHOT_DIR/.complete" ]; then
   restore_resource configmap/nico-pxe-env-config pxe-env-config
   restore_resource configmap/nico-dhcp-config dhcp-config
   restore_resource deployment/nico-local-dhcp-relay dhcp-relay-deployment
+  if [ -f "$SNAPSHOT_DIR/socks-deployment.json" ] || [ -f "$SNAPSHOT_DIR/socks-deployment.absent" ]; then
+    restore_resource deployment/nico-local-socks socks-deployment
+  fi
   restore_resource deployment/nico-pxe pxe-deployment
   restore_resource deployment/nico-dhcp dhcp-deployment
   restore_resource deployment/nico-bmc-proxy bmc-proxy-deployment
@@ -155,6 +158,7 @@ fi
 
 kube delete deployment/nico-local-dhcp-relay configmap/nico-local-dhcp-relay \
   deployment/nico-local-router configmap/nico-local-router \
+  deployment/nico-local-socks \
   deployment/nico-local-bmc-time \
   -n nico-system --ignore-not-found >/dev/null
 

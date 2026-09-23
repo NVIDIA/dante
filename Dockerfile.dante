@@ -509,6 +509,7 @@ RUN apt-get update && \
 # Cross-compiled tools are controller payloads. DANTE sends the matching vm
 # executable to the managed host and installs the DPU tools into ARM64 guests.
 COPY --from=nico-vm-tools-builder /out /dante/src/nico-vm-tools
+COPY src/dante/pkg/dsx/nico_vm/ssh-instance /dante/src/nico-vm-tools/ssh-instance
 RUN test -x /dante/src/nico-vm-tools/linux-amd64/vm && \
     test -x /dante/src/nico-vm-tools/linux-amd64/vm-bmc-virsh && \
     test -x /dante/src/nico-vm-tools/linux-arm64/vm && \

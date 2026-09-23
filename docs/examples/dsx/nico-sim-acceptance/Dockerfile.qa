@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+ARG NICO_BASE_IMAGE
+FROM ${NICO_BASE_IMAGE}
+USER root
+RUN test -x /opt/carbide/nico-admin-cli \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends python3 python3-venv curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /opt/qa-tools \
+ && /opt/qa-tools/bin/pip install --no-cache-dir uv==0.11.16
+ENV PATH="/opt/qa-tools/bin:${PATH}" UV_PYTHON_INSTALL_DIR="/opt/qa-python"
+WORKDIR /tests
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen
+COPY . .
+COPY --chmod=755 nicocli /usr/local/bin/nicocli
+ENV UV_PYTHON_DOWNLOADS=never
+ENTRYPOINT []
+CMD ["uv", "run", "python", "run-acceptance.py"]

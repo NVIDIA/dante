@@ -123,9 +123,12 @@ calculate_dpu_input_digest() {
       "$PKR_VAR_nico_hardware_shim_binary" \
       "$PKR_VAR_nico_hardware_shim_service" \
       "$PKR_VAR_nico_flint_binary" \
+      "$PKR_VAR_forge_dpu_agent_binary" \
       "$PKR_VAR_forge_scout_binary"; do
       sha256sum "$input_file" | awk '{ print $1 }'
     done
+    find "$PKR_VAR_nico_dpu_runtime_dir" -type f -print | LC_ALL=C sort |
+      while IFS= read -r input_file; do sha256sum "$input_file" | awk '{ print $1 }'; done
   } | sha256sum | awk '{ print $1 }'
 }
 
@@ -175,11 +178,14 @@ infra_source=$(CDPATH= cd -- "$1" && pwd)
 
 "$example_dir/stop-dpu-builds.sh"
 "$example_dir/build-arm64-nico.sh" "$infra_source"
+"$example_dir/build-dpu-runtime.sh" "$infra_source"
 
 export PKR_VAR_nico_hardware_shim_binary="$NICO_HARDWARE_SHIM_BINARY"
 export PKR_VAR_nico_hardware_shim_service="$NICO_HARDWARE_SHIM_SERVICE"
 export PKR_VAR_nico_flint_binary="$NICO_FLINT_BINARY"
 export PKR_VAR_nico_bmc_virsh_binary="$NICO_BMC_VIRSH_BINARY"
+export PKR_VAR_nico_dpu_runtime_dir="$infra_source/target-arm64-local/dpu-runtime"
+export PKR_VAR_forge_dpu_agent_binary="$infra_source/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-dpu-agent"
 export PKR_VAR_forge_scout_binary="$infra_source/target-arm64-local/aarch64-unknown-linux-gnu/release/forge-scout"
 dpu_serial_log="$phase_dir/packer-dpu-serial.log"
 export PKR_VAR_nico_dpu_serial_log="$dpu_serial_log"
@@ -188,7 +194,8 @@ for binary in \
   "$PKR_VAR_nico_bmc_virsh_binary" \
   "$PKR_VAR_nico_hardware_shim_binary" \
   "$PKR_VAR_nico_flint_binary" \
-  "$PKR_VAR_forge_scout_binary"; do
+  "$PKR_VAR_forge_dpu_agent_binary" \
+      "$PKR_VAR_forge_scout_binary"; do
   [ -x "$binary" ] || {
     echo "required NICo VM binary is missing or not executable: $binary" >&2
     exit 1
@@ -217,6 +224,11 @@ fi
 # hardware shim (nico-evpn container); nothing else builds it.
 if [ "${NICO_LOCAL_SKIP_ROUTER_BUILD:-false}" != true ]; then
   "$example_dir/build-router.sh"
+fi
+
+# Native NICo extension services pull their images through socks.forge.
+if [ "${NICO_LOCAL_SKIP_SOCKS_BUILD:-false}" != true ]; then
+  "$example_dir/build-socks.sh"
 fi
 
 dpu_input_digest=$(calculate_dpu_input_digest)

@@ -609,7 +609,7 @@
 
   function associatedSiteIds(value) {
     return asArray(value?.siteAssociations || value?.sites)
-      .map((association) => identifier(association?.site || association))
+      .map((association) => association?.siteId || identifier(association?.site || association))
       .filter(Boolean);
   }
 
@@ -1163,6 +1163,8 @@
     return {
       generatedAt,
       loadWarnings: asArray(raw.loadWarnings),
+      activityDeferred: raw.activityDeferred === true,
+      activityLoading: raw.activityDeferred === true,
       serviceAccount,
       currentProvider,
       currentTenant,

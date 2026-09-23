@@ -64,11 +64,18 @@ func (c Client) RearmDPUs(req RearmDPUsRequest) error {
 	if strings.TrimSpace(req.DHCPServerImage) == "" {
 		req.DHCPServerImage = "192.168.49.1:5000/nico/forge-dhcp-server:nico-local"
 	}
+	// Standalone flows can select a group added after the saved deployment.
+	// Bound the boot helper by the validated request, not an older phase file.
+	machineCount := defaultMachineCount
+	for _, number := range req.DPUNumbers {
+		machineCount = max(machineCount, number)
+	}
 	env := map[string]string{
 		"VM_BIN":                            path.Join(workingDirectory, "bin", "vm"),
 		"VM_STATE_DIR":                      path.Join(workingDirectory, "state"),
 		"NICO_LOCAL_DISCOVERY_WAIT_SECONDS": "0",
 		"NICO_LOCAL_DPU_NUMBERS":            numbers,
+		"NICO_LOCAL_MACHINE_COUNT":          strconv.Itoa(machineCount),
 		"NICO_LOCAL_BMC_IMAGE":              req.BMCImage,
 		"NICO_LOCAL_DPU_AGENT_IMAGE":        req.DPUAgentImage,
 		"NICO_LOCAL_DHCP_SERVER_IMAGE":      req.DHCPServerImage,
@@ -80,8 +87,8 @@ func (c Client) RearmDPUs(req RearmDPUsRequest) error {
 	return nil
 }
 
-// RearmHosts recreates selected hosts after DPU enrollment so their one-shot
-// firmware PXE attempt reaches NICo when the paired DPU is ready.
+// RearmHosts prepares selected hosts after DPU enrollment so their one-shot
+// firmware PXE attempt reaches NICo, preserving controller-owned power cycles.
 func (c Client) RearmHosts(req RearmHostsRequest) error {
 	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
 	if err != nil {
@@ -90,6 +97,18 @@ func (c Client) RearmHosts(req RearmHostsRequest) error {
 	numbers, err := normalizeDPUNumbers(req.HostNumbers)
 	if err != nil {
 		return err
+	}
+	preservePowerNumbers := ""
+	if len(req.PreservePowerHostNumbers) > 0 {
+		preservePowerNumbers, err = normalizeDPUNumbers(req.PreservePowerHostNumbers)
+		if err != nil {
+			return err
+		}
+		for _, number := range strings.Fields(preservePowerNumbers) {
+			if !strings.Contains(" "+numbers+" ", " "+number+" ") {
+				return fmt.Errorf("preserved power host %s is not selected for PXE preparation", number)
+			}
+		}
 	}
 	assetDirectory, err := c.stageAssets(workingDirectory)
 	if err != nil {
@@ -105,13 +124,14 @@ func (c Client) RearmHosts(req RearmHostsRequest) error {
 		req.DHCPServerImage = "192.168.49.1:5000/nico/forge-dhcp-server:nico-local"
 	}
 	env := map[string]string{
-		"VM_BIN":                       path.Join(workingDirectory, "bin", "vm"),
-		"VM_STATE_DIR":                 path.Join(workingDirectory, "state"),
-		"NICO_LOCAL_HOST_NUMBERS":      numbers,
-		"NICO_LOCAL_BMC_IMAGE":         req.BMCImage,
-		"NICO_LOCAL_DPU_AGENT_IMAGE":   req.DPUAgentImage,
-		"NICO_LOCAL_DHCP_SERVER_IMAGE": req.DHCPServerImage,
-		"SUDO_PASSWORD":                req.SudoPassword,
+		"VM_BIN":                                 path.Join(workingDirectory, "bin", "vm"),
+		"VM_STATE_DIR":                           path.Join(workingDirectory, "state"),
+		"NICO_LOCAL_HOST_NUMBERS":                numbers,
+		"NICO_LOCAL_PRESERVE_POWER_HOST_NUMBERS": preservePowerNumbers,
+		"NICO_LOCAL_BMC_IMAGE":                   req.BMCImage,
+		"NICO_LOCAL_DPU_AGENT_IMAGE":             req.DPUAgentImage,
+		"NICO_LOCAL_DHCP_SERVER_IMAGE":           req.DHCPServerImage,
+		"SUDO_PASSWORD":                          req.SudoPassword,
 	}
 	script := fmt.Sprintf("%s\n", shellQuote(path.Join(assetDirectory, "examples", "nico-local", "pxe-boot-hosts.sh")))
 	if _, err := c.runWithEnv(script, env); err != nil {
@@ -225,8 +245,10 @@ vm_binary=%s
 state_directory=%s
 machine=%s
 "${vm_binary}" --state-dir "${state_directory}" shell "${machine}" -- sh -ec '
-  test -f /run/nico-hardware-shim-ready
-  systemctl is-active --quiet nico-hardware-shim.service
+  systemctl is-active --quiet containerd@mgmt.service
+  systemctl is-active --quiet kubelet@mgmt.service
+  test -f /etc/kubelet.d/doca_hbn.yaml
+  sudo -n /usr/local/libexec/nico-shim-health
   systemctl is-active --quiet vm-nico-dpu-scout.service
   systemctl is-active --quiet vm-nico-dhcp-server.service
   systemctl is-active --quiet vm-nico-dpu-agent.service
