@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+global:
+  environment: microk8s
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+
+ssh:
+  ip_address: REPLACE_WITH_MICROK8S_HOST
+  user: REPLACE_WITH_SSH_USER
+  # Supply SSH_PASSWORD in the process environment or configure ssh_key_path.
+
+tasks:
+  deploy-rms:
+    repository: https://github.com/dsx-ai-factory/nv-rms.git
+    revision: 9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb
+    source_path: /home/REPLACE_WITH_SSH_USER/dante-nv-rms
+    namespace: rms
+    deployment_name: rms
+
+  deploy-rms-tests:
+    dante_source_path: /absolute/path/to/dante/src/dante
+    device_source_path: /absolute/path/to/clean-device-environment
+    device_revision: e3828b16616eb15270125352fe16756a0d1f0ee9
+    timeout: 4h
+
+  validate-rms:
+    namespace: rms-tests
+    rack_profile: vr_nvl72
+    rack_index: 1
+    rack_label: lab-vera-rubin-rack-01
+    rack_name: rack-01
+    rack_id: 00000000-0000-4000-8000-000000000001
+    output_dir: rms-tests
+    timeout: 4h
+    max_retries: 2
+    retry_duration: 10s
+
+  destroy-rms-tests:
+    namespace: rms-tests
+    run_when: always
+
+workflows:
+  deploy:
+    - deploy-rms
+    - deploy-rms-tests
+
+  validate:
+    - deploy-rms
+    - deploy-rms-tests
+    - validate-rms
+
+  destroy:
+    - destroy-rms-tests
+
+  test-rms:
+    - deploy-rms
+    - deploy-rms-tests
+    - validate-rms
+    - destroy-rms-tests
