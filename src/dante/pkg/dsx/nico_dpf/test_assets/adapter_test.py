@@ -284,7 +284,7 @@ if args[:2]==["get","dpudeployments"]:
     print(json.dumps({"items":[{"spec":{"dpus":{"bfb":name}}} for name in names]}))
 elif args[:2]==["get","bfb/built-image"]:
     digest="b"*64 if scenario=="wrong-image" else "a"*64
-    print(json.dumps({"spec":{"url":"http://nico-pxe-external.nico-system.svc.cluster.local:8080/public/blobs/internal/dpu-image/layers/"+digest+"/disk.qcow2"},"status":{"phase":"Ready" if (work/"waited").exists() else "Error"}}))
+    print(json.dumps({"spec":{"url":"http://nico-pxe-external.nico-system.svc.cluster.local:8080/public/blobs/internal/dpu-image/layers/"+digest+"/disk.bfb"},"status":{"phase":"Ready" if (work/"waited").exists() else "Error"}}))
 elif args[0]=="wait":
     assert "--for=jsonpath={.status.phase}=Ready" in args
     assert "--timeout=20m" in args
@@ -319,7 +319,7 @@ else: sys.exit(99)
                 for marker in ["prepared","activated","stack-owned"]:(runtime/marker).touch()
                 vm=runtime/"vm"
                 vm.write_text("#!/bin/sh\nexit 0\n");vm.chmod(0o755)
-                (runtime/"environment").write_text(f'export DANTE_DPF_SOURCE="{source}"\nexport VM_BIN="{vm}"\nexport VM_STATE_DIR="{runtime}/state"\n')
+                (runtime/"environment").write_text(f'export DANTE_DPF_SOURCE="{source}"\nexport VM_BIN="{vm}"\nexport VM_STATE_DIR="{runtime}/state"\nexport KUBECTL_BIN=kubectl\nexport KUBECONFIG=config\nexport NICO_LOCAL_HOST_COUNT=3\nexport DANTE_DPF_UNIT_PREFIX=dante-test\nsudo() {{ return 0; }}\n')
                 (adapter/"networks.sh").write_text("exit 0\n")
                 shutil.copyfile(SNAPSHOT/"dante/setup.sh",adapter/"setup.sh")
                 (adapter/"setup-functions.sh").write_text(f'example_dir="{example}"\ncluster=cluster\nnamespace=dpf\n'+
@@ -328,7 +328,13 @@ else: sys.exit(99)
                     path.write_text("#!/bin/sh\nexit 0\n");path.chmod(0o755)
                 (adapter/"wait-bfb.sh").write_text(f'exit {outcome}\n')
                 (example/"verify.sh").write_text(f'#!/bin/sh\ntouch "{runtime}/verified"\n');(example/"verify.sh").chmod(0o755)
-                result=subprocess.run(["bash",str(TASKS/"deploy_nico_vms/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working)},capture_output=True,text=True,timeout=10)
+                validation=working/"validation/dante"
+                validation.mkdir(parents=True)
+                shutil.copyfile(adapter/"setup.sh",validation/"setup.sh")
+                shutil.copyfile(adapter/"networks.sh",validation/"networks.sh")
+                shutil.copyfile(adapter/"wait-bfb.sh",validation/"wait-bfb.sh")
+                (adapter/"wait-bfb.sh").write_text('exit 99\n')
+                result=subprocess.run(["bash",str(TASKS/"deploy_nico_vms/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working),"DANTE_DPF_ASSET_DIRECTORY":str(validation.parent)},capture_output=True,text=True,timeout=10)
                 self.assertEqual(result.returncode,outcome,result.stderr)
                 self.assertEqual((runtime/"deployed").exists(),outcome==0)
                 self.assertEqual((runtime/"verified").exists(),outcome==0)
@@ -394,6 +400,94 @@ else: sys.exit(99)
                 self.assertEqual(result.stdout.strip(), identity if succeeds else "")
                 self.assertEqual(requests, ["/api/v0/cloud-init/dpu/user-data"] +
                     (["/api/v0/cloud-init/user-data"] if fallback else []))
+
+    def test_api_endpoint_preserves_sans_and_rejects_guest_local_addresses(self):
+        endpoint = module("api_endpoint")
+        for address in ["10.0.2.15", "10.0.2.2", "127.0.0.1", "0.0.0.0"]:
+            with self.assertRaisesRegex(ValueError, "guest-local"):
+                endpoint.validate_address(address)
+        endpoint.validate_address("192.168.50.250")
+        original = "[ alt_names ]\nIP.1 = 127.0.0.1\nDNS.1 = kubernetes\n#MOREIPS\n[ v3_ext ]\n"
+        names = "DNS:kubernetes, DNS:admin.example, IP Address:10.0.2.15, IP Address:127.0.0.1"
+        updated = endpoint.extend_template(original, names, endpoint.ENDPOINT)
+        self.assertIn("IP.2 = 192.168.50.250", updated)
+        self.assertIn("IP.3 = 10.0.2.15", updated)
+        self.assertIn("DNS.2 = admin.example", updated)
+        self.assertIn("#MOREIPS", updated)
+        self.assertEqual(updated, endpoint.extend_template(updated, names, endpoint.ENDPOINT))
+
+    def test_api_certificate_refresh_keeps_ca_and_is_idempotent(self):
+        endpoint = module("api_endpoint")
+        snap = self.runtime/"snap"
+        (snap/"certs").mkdir(parents=True)
+        (snap/"var/lock").mkdir(parents=True)
+        (self.runtime/"backups").mkdir()
+        (snap/"var/lock/no-cert-reissue").write_text(f"dante-nico-dpf:{self.runtime}\n")
+        (snap/"certs/ca.crt").write_bytes(b"existing CA")
+        (snap/"certs/csr.conf.template").write_text("[ alt_names ]\nIP.1 = 127.0.0.1\n#MOREIPS\n")
+        refreshed = False
+        calls = []
+        def run(*args):
+            nonlocal refreshed
+            calls.append(args)
+            if "refresh-certs" in args:
+                self.assertEqual(args, ("/snap/bin/microk8s","refresh-certs","-e","server.crt"))
+                refreshed = True
+                return ""
+            if "-checkip" in args:
+                return f"IP {endpoint.ENDPOINT} does {'match' if refreshed else 'NOT match'} certificate"
+            return "DNS:kubernetes, IP Address:10.0.2.15"
+        with mock.patch.object(endpoint,"run",side_effect=run):
+            endpoint.ensure_certificate(self.runtime,endpoint.ENDPOINT,snap)
+            endpoint.ensure_certificate(self.runtime,endpoint.ENDPOINT,snap)
+        self.assertEqual(len([c for c in calls if "refresh-certs" in c]),1)
+        self.assertEqual((snap/"certs/ca.crt").read_bytes(),b"existing CA")
+        (snap/"var/lock/no-cert-reissue").write_text("administrator")
+        with self.assertRaisesRegex(ValueError,"must own"):
+            endpoint.ensure_certificate(self.runtime,endpoint.ENDPOINT,snap)
+
+    def test_api_endpoint_changes_only_advertised_fields_and_is_idempotent(self):
+        endpoint = module("api_endpoint")
+        (self.runtime/".dante-owned").write_text(str(self.runtime))
+        (self.runtime/"backups").mkdir()
+        path = self.runtime/"backups/kubernetes-after.json"
+        resource = {"metadata":{"uid":"owned","resourceVersion":"7"},
+                    "spec":{"overrides":{"kubernetesAPIServerVIP":"10.0.2.15","kubernetesAPIServerPort":16443,"argoCDNamespace":"existing"}}}
+        path.write_text(json.dumps({endpoint.RESOURCE:resource,"unrelated":{"keep":True}}))
+        calls = []
+        def run(*args):
+            calls.append(args)
+            if args[0] == "ip": return json.dumps([{"addr_info":[{"local":endpoint.ENDPOINT}]}])
+            if "get" in args: return json.dumps(resource)
+            if "patch" in args:
+                patch = json.loads(args[-1])
+                self.assertEqual(patch[0], {"op":"test","path":"/metadata/resourceVersion","value":"7"})
+                self.assertEqual(patch[1:], [{"op":"add","path":"/spec/overrides/kubernetesAPIServerVIP","value":endpoint.ENDPOINT}])
+                resource["spec"]["overrides"]["kubernetesAPIServerVIP"] = endpoint.ENDPOINT
+            return "ok"
+        with mock.patch.object(endpoint,"run",side_effect=run), mock.patch.object(endpoint,"ensure_certificate") as cert:
+            endpoint.configure(self.runtime,"kubectl","config")
+            endpoint.configure(self.runtime,"kubectl","config")
+            self.assertEqual(cert.call_count,2)
+            self.assertEqual(len([c for c in calls if "patch" in c]),1)
+            self.assertTrue(any("--certificate-authority" in c and "--insecure-skip-tls-verify=false" in c and "--raw=/livez" in c for c in calls))
+            self.assertEqual(json.loads(path.read_text())["unrelated"],{"keep":True})
+            resource["spec"]["overrides"]["kubernetesAPIServerVIP"] = "192.0.2.10"
+            with self.assertRaisesRegex(ValueError,"outside DANTE"):
+                endpoint.configure(self.runtime,"kubectl","config")
+
+    def test_control_plane_only_does_not_start_or_reprovision_vms(self):
+        runtime = self.runtime/"dpf/runtime"
+        runtime.mkdir(parents=True)
+        (runtime/".dante-owned").write_text(str(runtime))
+        for marker in ["prepared","activated","stack-owned"]: (runtime/marker).touch()
+        (runtime/"environment").write_text('export KUBECTL_BIN=kubectl\nexport KUBECONFIG=config\nsudo() { printf "%s\\n" "$*"; }\n')
+        result = subprocess.run(["bash",str(TASKS/"deploy_nico_vms/scripts/dpf.sh")],
+            env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(self.runtime),
+                 "DANTE_DPF_ASSET_DIRECTORY":"/staged", "DANTE_DPF_CONTROL_PLANE_ONLY":"true"},capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(result.stdout.strip(),f"-n python3 /staged/dante/api_endpoint.py {runtime} kubectl config")
+        self.assertFalse((runtime/"deployed").exists())
 
     def test_certificate_lock_preserves_existing_and_rejects_changed_ownership(self):
         certs = module("certificate_lock")
@@ -508,28 +602,37 @@ tool=Path(sys.argv[0]).name
 args=sys.argv[1:]
 with open(os.environ['TEST_COMMANDS'],'a') as log: log.write(tool+' '+' '.join(args)+'\\n')
 if tool=='sudo': os.execvp(args[1],args[1:])
+if tool=='iptables' and '-C' in args and os.environ.get('TEST_PHASE')!='destroy': sys.exit(1)
 if tool=='vm':
     if 'inspect' in args:
         name=args[-1].removeprefix('nico-local-dpf-')
         identity=name if os.environ['TEST_IDENTITY']=='valid' else os.environ['TEST_IDENTITY']
-        print(json.dumps({'network':args[-1], 'network_id':None if identity=='missing' else identity}))
+        if identity=='unexported': print(json.dumps({'network':{'id':name}}))
+        else: print(json.dumps({'network':args[-1], 'network_id':None if identity=='missing' else identity}))
     elif 'export' in args: print(json.dumps({'host_interface':'vm-export'}))
 elif tool=='ip' and '-j' in args:
     print(json.dumps([{'ifalias':'dante-nico-dpf:'+os.environ['DANTE_DPF_RUNTIME']}]))
 '''
-        for tool in ["vm", "sudo", "ip"]:
+        for tool in ["vm", "sudo", "ip", "iptables"]:
             (fake/tool).write_text(script)
             (fake/tool).chmod(0o755)
         for phase in ["prepare", "verify", "destroy"]:
-            for identity in ["replacement", "missing", "valid"]:
+            for identity in ["replacement", "missing", "valid", "unexported"]:
                 with self.subTest(phase=phase, identity=identity):
                     log.unlink(missing_ok=True)
+                    for marker in records.glob("*.detached"):
+                        marker.unlink()
                     env={**os.environ, "PATH":str(fake)+":"+os.environ["PATH"], "DANTE_DPF_RUNTIME":str(self.runtime),
-                         "VM_BIN":str(fake/"vm"), "VM_STATE_DIR":str(self.runtime/"state"), "TEST_COMMANDS":str(log), "TEST_IDENTITY":identity}
+                         "VM_BIN":str(fake/"vm"), "VM_STATE_DIR":str(self.runtime/"state"), "TEST_COMMANDS":str(log), "TEST_IDENTITY":identity, "TEST_PHASE":phase}
                     result=subprocess.run(["bash",str(SNAPSHOT/"dante/networks.sh"),phase],env=env,capture_output=True,text=True)
-                    if identity=="valid":
+                    if identity in ["valid", "unexported"]:
                         self.assertEqual(result.returncode,0,result.stderr)
+                        for bridge in ["nico-vm-admin", "nico-vm-oob", "nico-vm-fabric"]:
+                            operation = "-D FORWARD" if phase == "destroy" else "-I FORWARD 1"
+                            self.assertIn(f"iptables -w {operation} -i {bridge} -o {bridge} -m comment --comment dante-nico-dpf:{self.runtime} -j ACCEPT", log.read_text())
                         if phase == "destroy":
+                            if identity == "unexported":
+                                self.assertNotIn("unexport", log.read_text())
                             for name in ["admin", "oob-underlay", "fabric"]:
                                 self.assertIn("network destroy " + name + "\n", log.read_text())
                     else:
@@ -537,6 +640,7 @@ elif tool=='ip' and '-j' in args:
                         self.assertNotIn("ip ",log.read_text())
                         self.assertNotIn("unexport",log.read_text())
                         self.assertNotIn("network destroy",log.read_text())
+                        self.assertNotIn("iptables",log.read_text())
 
     def test_network_verification_requires_live_network_or_ready_export(self):
         if not shutil.which("jq"):

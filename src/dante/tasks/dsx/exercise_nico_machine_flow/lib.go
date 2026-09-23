@@ -111,7 +111,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	restProxy := report_visualizer.NormalizeNICoRESTProxyConfig(t.workflowConf.Global.Visualizer.NICoRESTProxy)
 	keycloakProxy := report_visualizer.NormalizeKeycloakProxyConfig(t.workflowConf.Global.Visualizer.KeycloakProxy)
 	httpClient := nico.NewLifecycleHTTPClient(
-		machineFlowHTTPClient(restProxy, keycloakProxy, insecureSkipVerify, 30*time.Second),
+		machineFlowHTTPClient(restProxy, keycloakProxy, t.conf.APITokenHost, insecureSkipVerify, 30*time.Second),
 		insecureSkipVerify,
 	)
 	result := newResult(resolved)

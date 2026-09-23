@@ -44,19 +44,21 @@ func TestARMOnlyBuildDryRunPublishesOnlyARMArtifacts(t *testing.T) {
 }
 
 func TestARMOnlyBuildCommands(t *testing.T) {
-	for _, modern := range []bool{true, false} {
-		name := "reject-legacy-makefile"
-		if modern {
-			name = "arm-only-targets-and-platforms"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		makefile string
+		failure  string
+	}{
+		{"arm-only-targets-and-platforms", "NICO_ARCHES ?= amd64 arm64\nDPU_ARCHES ?= amd64 arm64\nimages-machine-validation-arm:\nimages-bfb-arm:\n", ""},
+		{"reject-legacy-makefile", "", "supporting NICO_ARCHES"},
+		{"reject-missing-validation-target", "NICO_ARCHES ?= arm64\nDPU_ARCHES ?= arm64\n", "target images-machine-validation-arm"},
+		{"reject-missing-bfb-target", "NICO_ARCHES ?= arm64\nDPU_ARCHES ?= arm64\nimages-machine-validation-arm:\n", "target images-bfb-arm"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			bin := t.TempDir()
 			log := filepath.Join(t.TempDir(), "commands")
-			makefile := "images:\n\t@true\n"
-			if modern {
-				makefile = "NICO_ARCHES ?= amd64 arm64\nDPU_ARCHES ?= amd64 arm64\n" + makefile
-			}
+			makefile := tc.makefile + "images:\n\t@true\n"
 			assert.NilError(t, os.WriteFile(filepath.Join(root, "Makefile"), []byte(makefile), 0o600))
 			assert.NilError(t, os.MkdirAll(filepath.Join(root, "crates/machine-a-tron"), 0o700))
 			assert.NilError(t, os.WriteFile(filepath.Join(root, "crates/machine-a-tron/Dockerfile"), []byte("FROM scratch\n"), 0o600))
@@ -68,11 +70,11 @@ func TestARMOnlyBuildCommands(t *testing.T) {
 			command := exec.Command("bash", "-c", script)
 			command.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "BUILD_TEST_LOG="+log)
 			output, err := command.CombinedOutput()
-			if !modern {
+			if tc.failure != "" {
 				assert.Assert(t, err != nil)
-				assert.Assert(t, strings.Contains(string(output), "requires an infra-controller revision supporting NICO_ARCHES"))
+				assert.Assert(t, strings.Contains(string(output), tc.failure))
 				_, err = os.Stat(log)
-				assert.Assert(t, os.IsNotExist(err), "legacy checkout must fail before any build")
+				assert.Assert(t, os.IsNotExist(err), "unsupported checkout must fail before any build")
 				return
 			}
 			assert.NilError(t, err, string(output))
@@ -92,7 +94,7 @@ func TestDPFBuildDryRunReportsModeledFirmwareSeparately(t *testing.T) {
 	original := dante_exec.DefaultExecMode
 	dante_exec.DefaultExecMode = "dry-run"
 	t.Cleanup(func() { dante_exec.DefaultExecMode = original })
-	for _, target := range []string{"images-arm64", "images-all"} {
+	for _, target := range []string{"images", "images-arm64", "images-all"} {
 		t.Run(target, func(t *testing.T) {
 			result, err := NewClient().BuildImages(BuildImagesRequest{
 				SourcePath: "/srv/nico", Registry: "registry.example/nico", Tag: "test",
@@ -101,6 +103,7 @@ func TestDPFBuildDryRunReportsModeledFirmwareSeparately(t *testing.T) {
 			assert.NilError(t, err)
 			assert.Assert(t, slices.Contains(result.Images, "nico"))
 			assert.Assert(t, slices.Contains(result.Images, "forge-dpu-agent"))
+			assert.Equal(t, slices.Contains(result.Images, "machine-validation"), target != "images")
 			assert.Assert(t, !slices.Contains(result.Images, "boot-artifacts-aarch64"))
 			assert.Equal(t, slices.Contains(result.Images, "boot-artifacts-x86_64"), target == "images-all")
 		})

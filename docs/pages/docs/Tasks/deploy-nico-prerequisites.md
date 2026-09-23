@@ -17,6 +17,11 @@ The wrapper is removed when the installer exits; the host's Helm executable and
 upstream source files are preserved. Dry-run records this operation without
 creating the wrapper or contacting the host.
 
+On ARM64 hosts, the wrapper selects `ghcr.io/zalando/postgres-operator` for the
+`postgres-operator/postgres-operator` chart while retaining its selected image
+tag. This upstream repository supplies native ARM64 images; the chart's legacy
+registry defaults to an x86-64 image for the pinned release.
+
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |

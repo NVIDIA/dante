@@ -4,6 +4,13 @@
 set -euo pipefail
 phase=${1:?}
 owner=dante-nico-dpf:$DANTE_DPF_RUNTIME
+allow_bridge_forwarding() {
+  # Docker can set FORWARD to DROP while bridge netfilter is enabled.
+  # Permit only traffic entering and leaving this verified, owned lab bridge.
+  if ! sudo -n iptables -w -C FORWARD -i "$bridge" -o "$bridge" -m comment --comment "$owner" -j ACCEPT 2>/dev/null; then
+    sudo -n iptables -w -I FORWARD 1 -i "$bridge" -o "$bridge" -m comment --comment "$owner" -j ACCEPT
+  fi
+}
 # vm inspect returns a network before export and an export view afterwards.
 # Parse both views explicitly and reject absent IDs before comparing them.
 network_id='if (.network | type) == "object" then .network.id else .network_id end | select(type == "string" and length > 0)'
@@ -37,12 +44,14 @@ for mapping in admin:nico-vm-admin oob-underlay:nico-vm-oob fabric:nico-vm-fabri
       nico-vm-admin) sudo -n ip address replace 192.168.49.250/24 dev "$bridge" ;;
       nico-vm-oob) sudo -n ip address replace 192.168.50.250/24 dev "$bridge" ;;
     esac
+    allow_bridge_forwarding
   elif [[ $phase == verify ]]; then
     current=$("$VM_BIN" --state-dir "$VM_STATE_DIR" network inspect --format json "$network")
     recorded_id=$(jq -er "$network_id" "$record")
     current_id=$(jq -er "$network_id" <<<"$current")
     [[ $recorded_id == "$current_id" ]] || { echo "DPF network identity changed: $network" >&2; exit 1; }
     ip -j link show dev "$bridge" | jq -e --arg owner "$owner" '.[0].ifalias == $owner' >/dev/null || { echo "DPF bridge ownership changed: $bridge" >&2; exit 1; }
+    allow_bridge_forwarding
   elif [[ $phase == destroy ]]; then
     [[ -f $record ]] || continue
     [[ ! -f $record.detached ]] || continue
@@ -55,8 +64,15 @@ for mapping in admin:nico-vm-admin oob-underlay:nico-vm-oob fabric:nico-vm-fabri
     fi
     if ip link show dev "$bridge" >/dev/null 2>&1; then
       ip -j link show dev "$bridge" | jq -e --arg owner "$owner" '.[0].ifalias == $owner' >/dev/null || { echo "refusing to remove changed DPF bridge: $bridge" >&2; exit 1; }
-      sudo -n "$VM_BIN" --state-dir "$VM_STATE_DIR" network unexport "$network"
+      # A failed export can leave our bridge beside an unexported network.
+      # Only the export view has a string-valued network field.
+      if jq -e '(.network | type) == "string"' <<<"$current" >/dev/null; then
+        sudo -n "$VM_BIN" --state-dir "$VM_STATE_DIR" network unexport "$network"
+      fi
       sudo -n ip link delete dev "$bridge" type bridge
+    fi
+    if sudo -n iptables -w -C FORWARD -i "$bridge" -o "$bridge" -m comment --comment "$owner" -j ACCEPT 2>/dev/null; then
+      sudo -n iptables -w -D FORWARD -i "$bridge" -o "$bridge" -m comment --comment "$owner" -j ACCEPT
     fi
     "$VM_BIN" --state-dir "$VM_STATE_DIR" network destroy "$recorded_id"
     touch "$record.detached"
