@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+global:
+  environment: noop
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+
+tasks:
+  build-rms-tests: &rms-test-inputs
+    runtime_dir: rms-test-runtime
+    # Use a clean checkout whose HEAD resolves to this release.
+    rms_path: /opt/nv-rms
+    rms_revision: 9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb
+    rack_profile: vr_nvl72
+    rack_index: 1
+    rack_label: lab-vera-rubin-rack-01
+    rack_name: rack-01
+    rack_id: 00000000-0000-4000-8000-000000000001
+    compose_project: dante-rms-test
+    output_dir: rms-tests
+
+  deploy-rms-tests:
+    <<: *rms-test-inputs
+
+  validate-rms:
+    <<: *rms-test-inputs
+    # Each retry removes the prior stack and volumes before starting fresh.
+    max_retries: 2
+    retry_duration: 10s
+
+  destroy-rms-tests:
+    <<: *rms-test-inputs
+    run_when: always
+
+workflows:
+  deploy:
+    - build-rms-tests
+    - deploy-rms-tests
+
+  validate:
+    # validate-rms starts its own fresh stack; deploy is not a prerequisite here.
+    - validate-rms
+
+  destroy:
+    - destroy-rms-tests
+
+  test-rms:
+    - build-rms-tests
+    - validate-rms
+    - destroy-rms-tests
