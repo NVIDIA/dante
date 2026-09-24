@@ -17,7 +17,7 @@ func makeComputeFirmwarePackage(path string, payloadSize uint32) error {
 	deviceVersion := []byte("BMC")
 	componentVersion := []byte("1.0.0")
 	recordLength := 2 + 1 + 4 + 1 + 1 + 2 + 1 + len(deviceVersion) + 2 + 2 + len(deviceVersion)
-	headerSize := 16 + 1 + 2 + 13 + 2 + 1 + 1 + len(packageVersion) + 1 + recordLength + 2 + 24 + len(componentVersion) + 4
+	headerSize := 16 + 1 + 2 + 13 + 2 + 1 + 1 + len(packageVersion) + 1 + recordLength + 2 + 22 + len(componentVersion) + 4
 
 	buffer := make([]byte, 0, headerSize)
 	buffer = append(buffer, pldmPackageUUID[:]...)
