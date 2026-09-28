@@ -80,7 +80,7 @@ parameters below configure non-DPF cleanup.
 | Parameter | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `skip` | boolean | `false` | No | Skip VM destruction. |
-| `dpf.enabled` | boolean | `false` | No | Destroy the DPF VM stack after DPF prerequisite removal. |
+| `dpf.enabled` | boolean | `true` | No | Destroy the DPF VM stack after DPF prerequisite removal. |
 | `working_directory` | string | DPF deployment or preparation result in DPF mode; otherwise none | Conditional | Absolute remote NICo VM workspace containing the executable and state. Required when no DPF result supplies it. |
 | `remove_vm_dir` | boolean | `false` | No | Remove the complete VM workspace and cached images after non-DPF teardown. DPF requires `false`; use `uninstall-nico-vm-prereqs` after DPF cleanup to remove the workspace. |
 | `kubeconfig_path` | string | Empty | No | Remote kubeconfig used to restore NICo Multus state. If unavailable, non-Kubernetes cleanup continues and the task reports incomplete cleanup. |

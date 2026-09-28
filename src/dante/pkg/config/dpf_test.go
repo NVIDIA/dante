@@ -55,8 +55,8 @@ func TestDPFConfigurationDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, enabled := range []*bool{conf.Tasks.BuildNicoImages.DPF.Enabled, conf.Tasks.PrepareNicoLabConfig.DPF.Enabled, conf.Tasks.DeployNicoPrerequisites.DPF.Enabled, conf.Tasks.ExerciseNicoMachineFlow.DPF.Enabled} {
-		if enabled == nil || *enabled {
-			t.Fatal("DPF must default to disabled")
+		if enabled == nil || !*enabled {
+			t.Fatal("DPF must default to enabled")
 		}
 	}
 }

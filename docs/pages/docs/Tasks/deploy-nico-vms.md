@@ -201,7 +201,7 @@ Its source checkout, Kubernetes access, images, and networking come from
 | Parameter | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `skip` | boolean | `false` | No | Skip VM deployment. |
-| `dpf.enabled` | boolean | `false` | No | Deploy the prepared 13-VM DPF stack on existing MicroK8s; requires three machines. |
+| `dpf.enabled` | boolean | `true` | No | Deploy the prepared 13-VM DPF stack on existing MicroK8s; requires three machines. |
 | `dpf.control_plane_only` | boolean | `false` | No | Reconcile the API endpoint and server certificate of an activated DPF deployment without operating on VMs or retrying provisioning. |
 | `working_directory` | string | Result from `prepare-nico-dpf`, then `install-nico-vm-prereqs` | Conditional | Absolute remote NICo VM workspace. |
 | `infra_controller_path` | string | Result from `configure-nico` | Conditional | Remote unified infra-controller checkout used by image and PXE builders. |

@@ -43,7 +43,7 @@ type RMSConfig struct {
 
 // DPFConfig contains the task-owned DPF options.
 type DPFConfig struct {
-	Enabled         *bool  `yaml:"enabled" default:"false" helptext:"Enable NICo Core DPF provisioning and secure discovery in generated lab values; requires an installed DPF stack"`
+	Enabled         *bool  `yaml:"enabled" default:"true" helptext:"Enable NICo Core DPF provisioning and secure discovery in generated lab values; requires an installed DPF stack"`
 	ServiceRegistry string `yaml:"service_registry" helptext:"Registry/repository prefix reachable by DPU nodes; defaults to the DPF build result"`
 	HelmRepository  string `yaml:"helm_repository" helptext:"OCI Helm repository reachable by DPF controllers; defaults to the DPF build result"`
 	ImageTag        string `yaml:"image_tag" helptext:"DPF service image tag; defaults to the DPF build result"`

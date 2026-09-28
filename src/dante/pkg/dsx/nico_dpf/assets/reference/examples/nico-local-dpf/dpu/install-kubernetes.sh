@@ -48,9 +48,8 @@ apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold install -y
   lldpd \
   socat
 
-# Native SFs are Ethernet-only; the RDMA representor driver is unsupported.
-printf 'blacklist mlx5_ib\n' >/etc/modprobe.d/mlx5-ethernet-only.conf
-modprobe mlx5_core
+# The DPU base supplies the HWE kernel and its fwctl module.
+# Validate it before publishing an image for native DPF services.
 modprobe fwctl
 test -d /sys/class/fwctl
 

@@ -88,7 +88,7 @@ underlying `mlxconfig get_raw` fails. It then checks:
   VF15 pass bidirectional ping/TCP and independent forwarding checks before
   another reset restores the two-VF default.
 - A service restart restores forwarding without reapplying network setup scripts.
-- OVS replaces the Linux bridges and passes PF/VF forwarding and service recovery.
+- Software OVS forwards through native PF/VF representors and recovers after service restart.
 
 DPU OS replacement is a separate, currently blocked acceptance check. The CLI
 refuses `vm rm` for a stack-owned VM; stack teardown also removes the device.
@@ -317,3 +317,37 @@ VSC removed that blocker. Protocol layouts follow the vendor's
 [VSC implementation](https://github.com/Mellanox/mstflint/blob/master/mtcr_ul/mtcr_ul_com.c)
 and [ICMD implementation](https://github.com/Mellanox/mstflint/blob/master/mtcr_ul/mtcr_ul_icmd_cif.c),
 with live checks against the pinned binary package above.
+
+## Native representor merge qualification (2026-09-23)
+
+The earlier Linux-bridge results above exercised the legacy TAP packet path.
+They do not qualify native representor attachment to Linux bridges. A fresh
+Spark run with stock kernel 7.0.0-30-generic and unchanged MFT 4.34.1-25 passed
+firmware state, privilege, serial persistence, reset, and 16-VF enumeration,
+then failed when attaching a native representor to a Linux bridge. The driver
+requires eswitch metadata offload that this device does not implement.
+
+The standalone workflows now use software OVS from startup, with hardware
+offload disabled. Ping, bidirectional TCP integrity, jumbo frames, isolated
+forwarding, and VF recreation remain required. This is a narrower supported
+networking profile; it does not turn the failed Linux-bridge run into a pass.
+Fresh qualification of this profile passed from a newly created stack with
+unchanged MFT 4.34.1-25, stock mlx5_core from kernel 7.0.0-30-generic, and OVS
+3.7.1. The complete workflow exited zero, including:
+
+- Firmware privilege/state, saved versus effective configuration, service and
+  host/DPU restarts, serial persistence, and capacities 1, 0, 2 and 16.
+- Native driver binding on all 16 VFs, VF0/VF15 traffic and selective isolation,
+  then restoration to the default capacity.
+- PF forwarding and unfragmented MTU 9216 traffic in both directions.
+- Two-VF forwarding, selective isolation, removal/recreation, and driver queue
+  health while the PF remains usable.
+- PF/VF forwarding after backend restart with the same OVS policy.
+
+All 18 TCP checks verified 1,048,576 bytes in each direction with SHA-256
+`fbbab289f7f94b25736c58be46a994c441fd02552cc6022352e3d86d2fab7c83`.
+The existing DPU-only OS replacement case remained an explicit CLI-limited
+skip. No vendor driver or upstream DPF tests were changed. The workflow
+removed its two VMs and logical device; the retained DPF lab was untouched.
+The separate native SF workflow also passed all 63 driver activations and
+both forwarding/recreation cycles, as recorded in [SF.md](SF.md).

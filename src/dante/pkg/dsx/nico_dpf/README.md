@@ -41,4 +41,13 @@ observes provisioning after Expected Machine enrollment, and VM destruction
 uses current cleanup scripts with the saved ownership records. SSH provides
 streamed task logs and dry-run recording for those operations.
 The workflow example is `docs/examples/dsx/dante-nico-dpf.yaml` at repository root.
-All DPF task flags default to disabled.
+All DPF task flags default to enabled.
+
+DPU image builds use Ubuntu 24.04 with a 6.8 generic kernel and checksum-pinned
+DOCA 3.2.3 mlx5 runtime packages. The installer verifies the DKMS module, selects
+that kernel at boot, disables `openibd` so it cannot explicitly load the
+unsupported `mlx5_ib` module, and records the versions in `/usr/share/vm/dpu-driver`.
+This supplies the representor metering control required by paired OVN. Driver
+packages are downloaded during the image build; their kernel source is not part
+of the embedded DANTE source snapshot. Existing deployed DPU disks require an
+in-place installation and reboot to adopt this combination.

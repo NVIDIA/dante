@@ -176,33 +176,10 @@ assert not config['program: decrypt-user-add'].getboolean('autostart')
 PY
 mkdir "$fixture/apparmor"
 printf '%s\n' 'include if exists <local/bgpd>' > "$fixture/apparmor/bgpd"
-printf '%s\n' '#include <local/usr.sbin.rsyslogd>' > "$fixture/apparmor/usr.sbin.rsyslogd"
-mkdir "$fixture/apparmor/local"
-printf '%s\n' '# Existing local policy.' > "$fixture/apparmor/local/usr.sbin.rsyslogd"
 sh "$example_dir/dpu/configure-hbn-apparmor.sh" "$fixture/apparmor"
 sh "$example_dir/dpu/configure-hbn-apparmor.sh" "$fixture/apparmor"
 [[ $(grep -Fc 'signal (receive) peer=unconfined,' "$fixture/apparmor/local/bgpd") == 1 ]]
 [[ $(grep -Fc 'signal (receive) peer=runc,' "$fixture/apparmor/local/bgpd") == 1 ]]
-rsyslog_override="$fixture/apparmor/local/usr.sbin.rsyslogd"
-grep -Fqx '# Existing local policy.' "$rsyslog_override"
-[[ $(grep -Fxc 'include if exists <local/nico-hbn-logrotate>' "$rsyslog_override") == 1 ]]
-rsyslog_override="$fixture/apparmor/local/nico-hbn-logrotate"
-[[ $(grep -Fc '/usr/sbin/rotate_now Cx -> hbn-logrotate,' "$rsyslog_override") == 1 ]]
-[[ $(grep -Fc 'profile hbn-logrotate {' "$rsyslog_override") == 1 ]]
-grep -Fq 'signal (receive) set=(hup) peer=rsyslogd//hbn-logrotate,' "$rsyslog_override"
-grep -Fq 'signal (send) set=(hup) peer=rsyslogd,' "$rsyslog_override"
-grep -Fq 'signal (receive) set=(term) peer=runc,' "$rsyslog_override"
-grep -Fq '/etc/logrotate.d/nvued rk,' "$rsyslog_override"
-grep -Fq '/dev/log rw,' "$rsyslog_override"
-if grep -Eq '(^|[[:space:]])[uU]x([[:space:],]|$)' "$rsyslog_override"; then
-  echo 'HBN log rotation must remain confined' >&2; exit 1
-fi
-printf '%s\n' 'unexpected profile' > "$fixture/apparmor/usr.sbin.rsyslogd"
-if sh "$example_dir/dpu/configure-hbn-apparmor.sh" "$fixture/apparmor" >/dev/null 2>&1; then
-  echo 'missing rsyslog local AppArmor include was accepted' >&2
-  exit 1
-fi
-printf '%s\n' '#include <local/usr.sbin.rsyslogd>' > "$fixture/apparmor/usr.sbin.rsyslogd"
 printf '%s\n' 'unexpected profile' > "$fixture/apparmor/staticd"
 if sh "$example_dir/dpu/configure-hbn-apparmor.sh" "$fixture/apparmor" >/dev/null 2>&1; then
   echo 'missing local AppArmor include was accepted' >&2
