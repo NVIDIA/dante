@@ -11,10 +11,10 @@ done
 sudo -n true || { echo 'DPF network and proxy setup requires passwordless sudo for this lab host' >&2; exit 1; }
 docker info >/dev/null
 test -x "$VM_BIN"
-: "${NICO_LOCAL_MFT_ARM64_DEB:?Configure dpf.mft_arm64_package_path}"
-test -s "$NICO_LOCAL_MFT_ARM64_DEB"
+source "$(dirname "${BASH_SOURCE[0]}")/resolve-mft.sh"
+NICO_LOCAL_MFT_ARM64_DEB=$(resolve_mft_package arm64 "${NICO_LOCAL_MFT_ARM64_DEB:-}")
 case "$(uname -m)" in
-  x86_64) : "${NICO_LOCAL_MFT_HOST_DEB:?Configure dpf.mft_host_package_path}"; test -s "$NICO_LOCAL_MFT_HOST_DEB" ;;
+  x86_64) NICO_LOCAL_MFT_HOST_DEB=$(resolve_mft_package amd64 "${NICO_LOCAL_MFT_HOST_DEB:-}") ;;
 esac
 test -s "$DANTE_DPF_SCOUT"
 test -x "$DANTE_DPF_NICO_SOURCE/pxe/mkosi/bin/mkosi"
