@@ -48,8 +48,10 @@ to install the matching native QEMU frontend while retaining the workspace-local
 executable. `install-nico-vm-prereqs` supplies its build dependencies and owns
 the apt repository configuration, avoiding duplicate HashiCorp signing-key
 entries. On x86 build hosts, the ARM64 guest agent requires
-`aarch64-linux-gnu-gcc`. Supply official MFT 4.34.1-25 packages on the remote host
-using the parameters below. The first build downloads Ubuntu, Go, DOCA/HBN,
+`aarch64-linux-gnu-gcc`. Official MFT packages are used on the remote host;
+supply them explicitly with the parameters below, or leave them unset and
+DANTE downloads the pinned build from NVIDIA's public CUDA apt repository and
+caches it under the DPF artifact directory. The first build downloads Ubuntu, Go, DOCA/HBN,
 and CNI inputs and can take hours; ARM64 DPUs use emulation on x86 hosts.
 Preparation enables MicroK8s Multus when missing and gives the existing
 MicroK8s control-plane node the standard `node-role.kubernetes.io/control-plane`
@@ -86,8 +88,8 @@ ID before discovery continues.
 | `dpf.pxe_artifact_base_image` | image | `<registry>/nico:<image_tag>` | Base for the combined runtime boot image; must support the host's container architecture. |
 | `dpf.host_pxe_artifact_image` | image | `<registry>/boot-artifacts-x86_64:<image_tag>` | x86 Scout/iPXE artifacts, used only on x86 hosts. |
 | `dpf.cni_artifacts_directory` | path | unset | Optional remote directory containing `cni-image.id`, `cni-image.ref`, and `cni-image.tar.gz` from the validated CNI build. Otherwise builds the pinned source. |
-| `dpf.mft_arm64_package_path` | path | unset | Required remote official MFT 4.34.1-25 ARM64 `.deb` for the DPU; also used by ARM64 hosts. |
-| `dpf.mft_host_package_path` | path | unset | Required remote official MFT 4.34.1-25 AMD64 `.deb` on x86 hosts; ignored on ARM64. |
+| `dpf.mft_arm64_package_path` | path | unset | Remote official MFT ARM64 `.deb` for the DPU; also used by ARM64 hosts. When unset, downloaded from NVIDIA's public CUDA apt repository and cached under the DPF artifact directory. |
+| `dpf.mft_host_package_path` | path | unset | Remote official MFT AMD64 `.deb` on x86 hosts; ignored on ARM64. When unset, downloaded from NVIDIA's public CUDA apt repository and cached under the DPF artifact directory. |
 | `dpf.pod_cidr` | CIDR | `10.1.0.0/16` | Actual MicroK8s IPv4 pod CIDR for the modeled BMC routing rule. Must not overlap lab networks. |
 
 ## Example
