@@ -16,8 +16,10 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
-	nemoclawmetrics "github.com/nvidia/dante/src/dante/pkg/nemoclaw_metrics"
-	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/dashboard"
+	nemoclawmetrics "github.com/nvidia/dante/src/dante/pkg/nemoclaw/metrics"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/sandbox"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/userservice"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/nemoclaw/validate_nemoclaw/types"
@@ -229,7 +231,7 @@ func (t Task) dashboardProxyURLs(dashboardURL, dashboardLinkURL string) (string,
 	}
 
 	token := dashboardTokenFromURL(dashboardLinkURL)
-	return report_visualizer.OpenClawProxyURL(t.workflowConf, ""), report_visualizer.OpenClawProxyURL(t.workflowConf, token)
+	return dashboard.OpenClawProxyURL(t.workflowConf.Global.Visualizer.Host, t.workflowConf.Global.Visualizer.Port, t.workflowConf.Global.Visualizer.OpenClawProxy, ""), dashboard.OpenClawProxyURL(t.workflowConf.Global.Visualizer.Host, t.workflowConf.Global.Visualizer.Port, t.workflowConf.Global.Visualizer.OpenClawProxy, token)
 }
 
 func (t Task) hermesProxyURLs(dashboardURL string) (string, string) {
@@ -237,7 +239,7 @@ func (t Task) hermesProxyURLs(dashboardURL string) (string, string) {
 		return dashboardURL, dashboardURL
 	}
 
-	proxyURL := report_visualizer.HermesProxyURL(t.workflowConf)
+	proxyURL := dashboard.HermesProxyURL(t.workflowConf.Global.Visualizer.Host, t.workflowConf.Global.Visualizer.Port, t.workflowConf.Global.Visualizer.HermesProxy)
 	return proxyURL, proxyURL
 }
 
@@ -246,12 +248,12 @@ func (t Task) visualizerEnabled() bool {
 }
 
 func (t Task) openClawProxyEnabled() bool {
-	proxyConf := report_visualizer.NormalizeOpenClawProxyConfig(t.workflowConf.Global.Visualizer.OpenClawProxy)
+	proxyConf := dashboard.NormalizeOpenClawProxyConfig(t.workflowConf.Global.Visualizer.OpenClawProxy)
 	return proxyConf.Enabled == nil || *proxyConf.Enabled
 }
 
 func (t Task) hermesProxyEnabled() bool {
-	proxyConf := report_visualizer.NormalizeHermesProxyConfig(t.workflowConf.Global.Visualizer.HermesProxy)
+	proxyConf := dashboard.NormalizeHermesProxyConfig(t.workflowConf.Global.Visualizer.HermesProxy)
 	return proxyConf.Enabled == nil || *proxyConf.Enabled
 }
 
@@ -367,6 +369,8 @@ func (t Task) buildValidateScript() string {
 	var script strings.Builder
 	script.WriteString("#!/usr/bin/env bash\n")
 	script.WriteString("set -euo pipefail\n")
+	script.WriteString(userservice.SudoScript)
+	script.WriteString(sandbox.LookupScript)
 	script.WriteString("STATE_DIR=" + shellQuote(normalizeRemoteStateDir(t.conf.StateDir)) + "\n")
 	script.WriteString("SANDBOX_NAME=" + shellQuote(t.conf.SandboxName) + "\n")
 	script.WriteString("ACCESS_HOST=" + shellQuote(t.conf.Hostname) + "\n")
@@ -388,13 +392,6 @@ func (t Task) buildValidateScript() string {
 	}
 	script.WriteString("SUDO_PASSWORD=" + shellQuote(t.conf.SudoPassword) + "\n")
 	script.WriteString(`
-sudo_cmd() {
-  if [ -n "$SUDO_PASSWORD" ]; then
-    printf '%s\n' "$SUDO_PASSWORD" | sudo -S -p '' "$@"
-  else
-    sudo -n "$@"
-  fi
-}
 
 log_step() {
   printf '\n==> %s\n' "$1"
@@ -560,11 +557,6 @@ http_endpoint_status() {
   curl -sS -o /dev/null -w '%{http_code}' "$endpoint_url" 2>/dev/null || true
 }
 
-sandbox_container_id() {
-  sandbox_name="${1:-$SANDBOX_NAME}"
-  sudo_cmd docker ps --format '{{.ID}}\t{{.Names}}' | awk -v prefix="openshell-${sandbox_name}-" '$2 ~ "^" prefix { print $1; exit }' || true
-}
-
 docker_sandbox_running() {
   sandbox_name="${1:-$SANDBOX_NAME}"
   container_id="$(sandbox_container_id "$sandbox_name")"
@@ -582,7 +574,7 @@ sandbox_http_code() {
     printf '000\n'
     return
   fi
-  sudo_cmd docker exec "$container_id" sh -c 'curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:$1$2" 2>/dev/null || true' sh "$target_port" "$endpoint_path" 2>/dev/null || true
+  sandbox_network_exec "$container_id" sh -c 'curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:$1$2" 2>/dev/null || true' sh "$target_port" "$endpoint_path" 2>/dev/null || true
 }
 
 openclaw_api_route_status_ok() {
@@ -606,7 +598,7 @@ openclaw_api_route_status_ok() {
 openclaw_api_route_probe() {
   container_id="$1"
   target_port="${2:-18789}"
-  sudo_cmd docker exec "$container_id" sh -c '
+  sandbox_network_exec "$container_id" sh -c '
 tmp_body="$(mktemp)"
 curl_status="$(curl -sS -o "$tmp_body" -w "%{http_code}\t%{content_type}" "http://127.0.0.1:$1/v1/models" 2>/dev/null || true)"
 body_head="$(head -c 512 "$tmp_body" 2>/dev/null | tr "\n\r\t" "   ")"
@@ -636,7 +628,7 @@ sandbox_curl_get() {
     echo "no OpenShell sandbox container found for $SANDBOX_NAME" >&2
     return 1
   fi
-  sudo_cmd docker exec "$container_id" sh -c 'curl -fsS "http://127.0.0.1:$1$2" -H "Authorization: Bearer $3" -H "x-openclaw-agent-id: main"' sh "$target_port" "$endpoint_path" "$openclaw_token"
+  sandbox_network_exec "$container_id" sh -c 'curl -fsS "http://127.0.0.1:$1$2" -H "Authorization: Bearer $3" -H "x-openclaw-agent-id: main"' sh "$target_port" "$endpoint_path" "$openclaw_token"
 }
 
 sandbox_curl_chat() {
@@ -647,7 +639,7 @@ sandbox_curl_chat() {
     echo "no OpenShell sandbox container found for $SANDBOX_NAME" >&2
     return 1
   fi
-  sudo_cmd docker exec "$container_id" sh -c 'curl --max-time 30 -fsS "http://127.0.0.1:$1$2" -H "Authorization: Bearer $3" -H "Content-Type: application/json" -H "x-openclaw-agent-id: main" -d "$4"' sh "$target_port" "$endpoint_path" "$openclaw_token" '{"model":"openclaw/default","messages":[{"role":"user","content":"Reply exactly: OPENCLAW_OK"}],"stream":false,"max_tokens":8,"reasoning_effort":"none"}'
+  sandbox_network_exec "$container_id" sh -c 'curl --max-time 30 -fsS "http://127.0.0.1:$1$2" -H "Authorization: Bearer $3" -H "Content-Type: application/json" -H "x-openclaw-agent-id: main" -d "$4"' sh "$target_port" "$endpoint_path" "$openclaw_token" '{"model":"openclaw/default","messages":[{"role":"user","content":"Reply exactly: OPENCLAW_OK"}],"stream":false,"max_tokens":8,"reasoning_effort":"none"}'
 }
 
 container_endpoint_status() {
@@ -664,7 +656,7 @@ stop_dashboard_forward() {
   sudo_cmd pkill -f "[p]ython3 .*dashboard-forward-proxy.py .* ${forward_port} " >/dev/null 2>&1 || true
   container_id="$(sandbox_container_id "$SANDBOX_NAME")"
   if [ -n "$container_id" ]; then
-    sudo_cmd docker exec "$container_id" sh -c 'pkill -f "[p]ython.* /tmp/dashboard-bridge-proxy.py" >/dev/null 2>&1 || true' >/dev/null 2>&1 || true
+    sandbox_network_exec "$container_id" sh -c 'pkill -f "[p]ython.* /tmp/dashboard-bridge-proxy.py" >/dev/null 2>&1 || true' >/dev/null 2>&1 || true
   fi
   if [ -n "${OPENSHELL_CLI_MODE:-}" ]; then
     openshell_cmd forward stop "$forward_port" "$SANDBOX_NAME" >/dev/null 2>&1 || openshell_cmd forward stop "$forward_port" >/dev/null 2>&1 || true
@@ -745,7 +737,7 @@ PY
     return 1
   }
 
-  sudo_cmd docker exec "$container_id" sh -c '
+  sandbox_network_exec "$container_id" sh -c '
 set -eu
 python_bin=""
 for candidate in python3 python; do
@@ -779,7 +771,7 @@ nohup "$python_bin" /tmp/dashboard-bridge-proxy.py "$1" "$2" 127.0.0.1 "$3" >/tm
     sleep 1
   done
 
-  sudo_cmd docker exec "$container_id" sh -c 'cat /tmp/dashboard-bridge-proxy.log 2>/dev/null || true' >&2 || true
+  sandbox_network_exec "$container_id" sh -c 'cat /tmp/dashboard-bridge-proxy.log 2>/dev/null || true' >&2 || true
   return 1
 }
 
@@ -959,6 +951,18 @@ start_dashboard_forward() {
   sandbox_name="$2"
   target_port="${3:-${bind_port##*:}}"
   forward_port="${bind_port##*:}"
+  local native_container_id native_managed
+  native_container_id="$(sandbox_container_id "$sandbox_name" || true)"
+  native_managed="$(sudo_cmd docker inspect -f '{{index .Config.Labels "openshell.ai/managed-by"}}' "$native_container_id" 2>/dev/null || true)"
+  if [ "$native_managed" = "openshell" ] && [ "${bind_port%:*}" = "127.0.0.1" ] && [ "$target_port" = "$forward_port" ]; then
+    # The native service owns this listener and its recovery verifies sandbox
+    # identity, readiness and forwarding. Do not replace it with a second SSH bind.
+    if resolve_nemoclaw_cli && nemoclaw_cmd sandbox recover "$sandbox_name" </dev/null && probe_dashboard_forward "127.0.0.1" "$forward_port"; then
+      dashboard_forward_method="native-openshell-forward"
+      return 0
+    fi
+    return 1
+  fi
   stop_dashboard_forward "$forward_port"
   if [ -n "${OPENSHELL_CLI_MODE:-}" ]; then
     log_detail "trying OpenShell SSH local dashboard forward before Docker proxy fallback"
@@ -979,131 +983,13 @@ start_dashboard_forward() {
 }
 
 start_openclaw_gateway_in_sandbox() {
-  sandbox_name="$1"
-  gateway_port="${2:-18789}"
-  openclaw_start_log="$(mktemp)"
-  container_id="$(sudo_cmd docker ps --format '{{.ID}}\t{{.Names}}' | awk -v prefix="openshell-${sandbox_name}-" '$2 ~ "^" prefix { print $1; exit }' || true)"
-  if [ -z "$container_id" ]; then
-    echo "could not find OpenShell sandbox container for '$sandbox_name'" >&2
-    rm -f "$openclaw_start_log"
-    return 1
+  local sandbox_name="$1" gateway_port="${2:-18789}" container_id
+  container_id="$(sandbox_container_id "$sandbox_name")" || return 1
+  if openclaw_api_route_status_ok "$(openclaw_api_route_probe "$container_id" "$gateway_port")"; then
+    log_detail "OpenClaw gateway already answers the JSON API"
+    return 0
   fi
-  log_detail "OpenShell sandbox container for '$sandbox_name' is $container_id"
-
-  # Start the gateway as a detached Docker exec process, not as a descendant of
-  # a short-lived OpenShell SSH session. OpenShell may clean up SSH session
-  # descendants when the command returns, which leaves validation with a stale
-  # host-side port forward and no gateway process inside the sandbox.
-  # Run as sandbox with HOME=/sandbox so OpenClaw loads the generated
-  # /sandbox/.openclaw configuration instead of looking under /root.
-  existing_http_code="$(sudo_cmd docker exec "$container_id" sh -c 'curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:'"$gateway_port"'/" 2>/dev/null || true' 2>/dev/null || true)"
-  case "$existing_http_code" in
-    2*|3*|4*)
-      existing_api_probe="$(openclaw_api_route_probe "$container_id" "$gateway_port")"
-      existing_api_summary="$(openclaw_api_route_summary "$existing_api_probe")"
-      if openclaw_api_route_status_ok "$existing_api_probe"; then
-        log_detail "OpenClaw gateway already answers HTTP and JSON /v1/models inside the sandbox on port $gateway_port (root status $existing_http_code, API $existing_api_summary)"
-        rm -f "$openclaw_start_log"
-        return 0
-      fi
-      log_detail "OpenClaw gateway root answers inside the sandbox (status $existing_http_code), but /v1/models is not ready ($existing_api_summary); restarting gateway"
-      ;;
-  esac
-
-  log_detail "stopping stale OpenClaw gateway processes inside the sandbox"
-  if ! sudo_cmd docker exec -e DANTE_OPENCLAW_GATEWAY_PORT="$gateway_port" "$container_id" sh -c '
-set +e
-gateway_port="${DANTE_OPENCLAW_GATEWAY_PORT:-18789}"
-if command -v ss >/dev/null 2>&1; then
-  ss -ltnp "sport = :${gateway_port}" 2>/dev/null | sed -n "s/.*pid=\([0-9][0-9]*\).*/\1/p" | sort -u | while read -r listener_pid; do
-    case "$listener_pid" in
-      ""|*[!0-9]*) ;;
-      *) kill "$listener_pid" >/dev/null 2>&1 || true ;;
-    esac
-  done
-fi
-if [ -s /tmp/gateway.pid ]; then
-  gateway_pid="$(cat /tmp/gateway.pid 2>/dev/null || true)"
-  case "$gateway_pid" in
-    ""|*[!0-9]*) ;;
-    *)
-      gateway_cmd="$(ps -p "$gateway_pid" -o args= 2>/dev/null || true)"
-      if printf "%s\n" "$gateway_cmd" | grep -Eq "openclaw.*gateway.*run"; then
-        kill "$gateway_pid" >/dev/null 2>&1 || true
-      fi
-      ;;
-  esac
-fi
-ps -ef | grep -E "[o]penclaw-gateway|[o]penclaw([[:space:]].*)?[[:space:]]gateway[[:space:]]run([[:space:]]|$)" | while read -r _ pid _; do
-  case "$pid" in
-    ""|*[!0-9]*) ;;
-    *) kill "$pid" >/dev/null 2>&1 || true ;;
-  esac
-done || true
-sleep 2
-rm -f /tmp/gateway.log /tmp/gateway.pid
-exit 0
-' >"$openclaw_start_log" 2>&1; then
-    cat "$openclaw_start_log" >&2 || true
-    rm -f "$openclaw_start_log"
-    return 1
-  fi
-
-  log_detail "launching OpenClaw gateway inside the sandbox on port $gateway_port"
-  set +e
-  sudo_cmd docker exec -d -u sandbox -e HOME=/sandbox -w /sandbox "$container_id" sh -c '
-set -eu
-export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
-if ! command -v openclaw >/dev/null 2>&1; then
-  echo "openclaw CLI not found in sandbox PATH: $PATH" > /tmp/gateway.log
-  exit 127
-fi
-echo "$$" >/tmp/gateway.pid
-exec openclaw gateway run >/tmp/gateway.log 2>&1
-' >>"$openclaw_start_log" 2>&1
-  start_status="$?"
-  set -e
-  if [ "$start_status" -ne 0 ]; then
-    echo "failed to refresh OpenClaw gateway inside sandbox (docker exec exit $start_status)" >&2
-    cat "$openclaw_start_log" >&2 || true
-    rm -f "$openclaw_start_log"
-    return 1
-  fi
-
-  sleep 1
-  gateway_url="http://127.0.0.1:$gateway_port/"
-log_detail "waiting for sandbox-local OpenClaw gateway HTTP at $gateway_url"
-for gateway_attempt in $(seq 1 24); do
-  http_code="$(sudo_cmd docker exec "$container_id" sh -c 'curl -sS -o /dev/null -w "%{http_code}" "'"$gateway_url"'" 2>/dev/null || true' 2>/dev/null || true)"
-  case "$http_code" in
-    2*|3*|4*)
-      api_probe="$(openclaw_api_route_probe "$container_id" "$gateway_port")"
-      api_summary="$(openclaw_api_route_summary "$api_probe")"
-      if openclaw_api_route_status_ok "$api_probe"; then
-        log_detail "sandbox-local OpenClaw gateway answered HTTP and JSON /v1/models (root status $http_code, API $api_summary)"
-        rm -f "$openclaw_start_log"
-        return 0
-      fi
-      if [ "$gateway_attempt" = "1" ] || [ $((gateway_attempt % 6)) -eq 0 ]; then
-        log_detail "sandbox-local gateway root answered, but /v1/models is still waiting (attempt $gateway_attempt/24, API $api_summary)"
-      fi
-      ;;
-  esac
-  if [ "$gateway_attempt" = "1" ] || [ $((gateway_attempt % 6)) -eq 0 ]; then
-    log_detail "sandbox-local gateway still waiting (attempt $gateway_attempt/24, last status ${http_code:-none})"
-  fi
-  if ! sudo_cmd docker exec "$container_id" sh -c 'gateway_pid="$(cat /tmp/gateway.pid 2>/dev/null || true)"; case "$gateway_pid" in ""|*[!0-9]*) exit 1 ;; esac; kill -0 "$gateway_pid"' >/dev/null 2>&1; then
-    echo "OpenClaw gateway exited before it answered HTTP" >&2
-    sudo_cmd docker exec "$container_id" sh -c 'tail -n 80 /tmp/gateway.log 2>/dev/null || true' >&2 || true
-    rm -f "$openclaw_start_log"
-    return 1
-  fi
-  sleep 5
-done
-echo "OpenClaw gateway did not answer HTTP after restart" >&2
-sudo_cmd docker exec "$container_id" sh -c 'tail -n 80 /tmp/gateway.log 2>/dev/null || true' >&2 || true
-rm -f "$openclaw_start_log"
-return 1
+  sandbox_network_exec "$container_id" env -u OPENCLAW_HOME -u OPENCLAW_STATE_DIR -u OPENCLAW_CONFIG_PATH openclaw gateway restart --safe --skip-deferral --json
 }
 
 wait_for_hermes_api_health() {
@@ -1215,16 +1101,16 @@ collect_dashboard_forward_snapshot() {
     ps -ef | grep -E "[s]sh .*:${forward_port}:127[.]0[.]0[.]1:" || true
     printf '\n== OpenShell forward list ==\n'
     if [ -n "${OPENSHELL_CLI_MODE:-}" ]; then
-      openshell_cmd forward list "$SANDBOX_NAME" 2>&1 || openshell_cmd forward list 2>&1 || true
+      openshell_cmd forward list 2>&1 || true
     else
       echo "openshell CLI was not resolved"
     fi
     printf '\n== VM-local dashboard curl probe ==\n'
     curl -sS -v --max-time 8 -o /dev/null "$dashboard_probe_url" 2>&1 || true
     printf '\n== sandbox-local gateway curl probe ==\n'
-    container_id="$(sudo_cmd docker ps --format '{{.ID}}\t{{.Names}}' | awk -v prefix="openshell-${SANDBOX_NAME}-" '$2 ~ "^" prefix { print $1; exit }' || true)"
+    container_id="$(sandbox_container_id "$SANDBOX_NAME" || true)"
     if [ -n "$container_id" ]; then
-      sudo_cmd docker exec "$container_id" sh -c 'curl -sS -v --max-time 8 -o /dev/null "http://127.0.0.1:'"${DASHBOARD_TARGET_PORT:-$forward_port}"'/"' 2>&1 || true
+      sandbox_network_exec "$container_id" sh -c 'curl -sS -v --max-time 8 -o /dev/null "http://127.0.0.1:'"${DASHBOARD_TARGET_PORT:-$forward_port}"'/"' 2>&1 || true
     else
       echo "no OpenShell sandbox container found for $SANDBOX_NAME"
     fi
@@ -1757,15 +1643,15 @@ ready=0
 log_detail "waiting for sandbox '$SANDBOX_NAME' to report Ready"
 for readiness_attempt in $(seq 1 "$VALIDATION_TIMEOUT_SECONDS"); do
   if [ -n "${OPENSHELL_CLI_MODE:-}" ]; then
-    sandbox_status="$(openshell_cmd sandbox get "$SANDBOX_NAME" 2>/dev/null || true)"
-    sandbox_id="$(printf '%s\n' "$sandbox_status" | sed -n 's/.*ID:[[:space:]]*//p' | head -n1 || true)"
+    sandbox_status="$(openshell_cmd sandbox get "$SANDBOX_NAME" 2>/dev/null | tr -d '\033' | sed -E 's/\[[0-9;]*[[:alpha:]]//g' || true)"
+    sandbox_id="$(printf '%s\n' "$sandbox_status" | sed -n 's/.*[Ii][Dd]:[[:space:]]*//p' | head -n1 || true)"
     if printf '%s\n' "$sandbox_status" | grep -Eq 'Phase:[[:space:]]*Ready|[[:space:]]Ready$'; then
       ready=1
       break
     fi
   fi
   docker_container_id="$(sandbox_container_id "$SANDBOX_NAME")"
-  if [ -n "$docker_container_id" ] && docker_sandbox_running "$SANDBOX_NAME"; then
+  if [ "$openshell_has_sandbox" != "true" ] && [ -n "$docker_container_id" ] && docker_sandbox_running "$SANDBOX_NAME"; then
     sandbox_id="$docker_container_id"
     ready=1
     break

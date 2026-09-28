@@ -18,8 +18,11 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
-	nemoclawmetrics "github.com/nvidia/dante/src/dante/pkg/nemoclaw_metrics"
-	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/dashboard"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/dockerdaemon"
+	nemoclawmetrics "github.com/nvidia/dante/src/dante/pkg/nemoclaw/metrics"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/sandbox"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/userservice"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/nemoclaw/deploy_nemoclaw/types"
@@ -407,7 +410,7 @@ func (t Task) dashboardProxyURLs(dashboardURL, dashboardLinkURL string) (string,
 	}
 
 	token := dashboardTokenFromURL(dashboardLinkURL)
-	return report_visualizer.OpenClawProxyURL(t.workflowConf, ""), report_visualizer.OpenClawProxyURL(t.workflowConf, token)
+	return dashboard.OpenClawProxyURL(t.workflowConf.Global.Visualizer.Host, t.workflowConf.Global.Visualizer.Port, t.workflowConf.Global.Visualizer.OpenClawProxy, ""), dashboard.OpenClawProxyURL(t.workflowConf.Global.Visualizer.Host, t.workflowConf.Global.Visualizer.Port, t.workflowConf.Global.Visualizer.OpenClawProxy, token)
 }
 
 func (t Task) visualizerEnabled() bool {
@@ -415,7 +418,7 @@ func (t Task) visualizerEnabled() bool {
 }
 
 func (t Task) openClawProxyEnabled() bool {
-	proxyConf := report_visualizer.NormalizeOpenClawProxyConfig(t.workflowConf.Global.Visualizer.OpenClawProxy)
+	proxyConf := dashboard.NormalizeOpenClawProxyConfig(t.workflowConf.Global.Visualizer.OpenClawProxy)
 	return proxyConf.Enabled == nil || *proxyConf.Enabled
 }
 
@@ -424,7 +427,7 @@ func (t Task) openClawAllowedOrigins() []string {
 		return nil
 	}
 
-	proxyURL := report_visualizer.OpenClawProxyURL(t.workflowConf, "")
+	proxyURL := dashboard.OpenClawProxyURL(t.workflowConf.Global.Visualizer.Host, t.workflowConf.Global.Visualizer.Port, t.workflowConf.Global.Visualizer.OpenClawProxy, "")
 	parsed, err := url.Parse(proxyURL)
 	if err != nil || parsed == nil || parsed.Scheme == "" || parsed.Host == "" {
 		return nil
@@ -1179,6 +1182,10 @@ func (t Task) buildDeployScript() string {
 	var script strings.Builder
 	script.WriteString("#!/usr/bin/env bash\n")
 	script.WriteString("set -euo pipefail\n")
+	script.WriteString(userservice.SudoScript)
+	script.WriteString(sandbox.LookupScript)
+	script.WriteString(userservice.LifecycleScript)
+	script.WriteString(dockerdaemon.ReloadScript)
 	script.WriteString("export DEBIAN_FRONTEND=noninteractive\n")
 	// Serialize the resolved configuration into the remote shell transaction up
 	// front so every later branch reads from explicit shell variables instead of
@@ -1267,13 +1274,6 @@ func (t Task) buildDeployScript() string {
 	script.WriteString(`
 # Remote helpers keep the main flow readable: sudo_cmd centralizes passworded
 # and passwordless sudo usage, while require_cmd gates smoke-test prerequisites.
-sudo_cmd() {
-  if [ -n "$SUDO_PASSWORD" ]; then
-    printf '%s\n' "$SUDO_PASSWORD" | sudo -S -p '' "$@"
-  else
-    sudo -n "$@"
-  fi
-}
 
 log_step() {
   printf '\n==> %s\n' "$1"
@@ -1284,6 +1284,21 @@ require_cmd() {
     echo "required command not found: $1" >&2
     exit 1
   }
+}
+
+prepare_nemoclaw_checkout() {
+  if [ -d "$INSTALL_DIR/.git" ] && [ "$(git -C "$INSTALL_DIR" config --get remote.origin.url)" = "$REPO_URL" ]; then
+    # Keep ignored build/dependency artifacts until upstream has verified its
+    # installed CLI shims. Removing dist first leaves npm's global links dangling.
+    # npm may have created root-owned files during the previous source build.
+    sudo_cmd chown -R "$TARGET_USER" "$INSTALL_DIR"
+    git -C "$INSTALL_DIR" fetch --force origin "$REPO_REF"
+    git -C "$INSTALL_DIR" reset --hard FETCH_HEAD
+    git -C "$INSTALL_DIR" clean -fd
+  else
+    sudo_cmd rm -rf "$INSTALL_DIR"
+    git clone --branch "$REPO_REF" "$REPO_URL" "$INSTALL_DIR"
+  fi
 }
 
 resolve_nemoclaw_cli() {
@@ -2052,8 +2067,8 @@ ensure_docker_default_runtime_runc() {
   printf '%s\n' " - Docker default runtime is '${current_default_runtime:-unknown}'; forcing 'runc' so non-GPU preflight containers start promptly"
 
   if ! command -v python3 >/dev/null 2>&1; then
-    printf '%s\n' " - WARNING: python3 not available to rewrite /etc/docker/daemon.json; leaving Docker configuration unchanged"
-    return 0
+    printf '%s\n' "python3 is required to update Docker configuration" >&2
+    return 1
   fi
 
   sudo_cmd mkdir -p /etc/docker
@@ -2089,34 +2104,18 @@ with open(out_path, "w") as fh:
     fh.write("\n")
 PY
   then
-    printf '%s\n' " - WARNING: failed to rewrite /etc/docker/daemon.json; leaving Docker configuration unchanged"
+    printf '%s\n' "Failed to prepare Docker configuration; leaving it unchanged" >&2
     rm -f "$daemon_json_in" "$daemon_json_out"
-    return 0
+    return 1
   fi
 
-  sudo_cmd cp "$daemon_json_out" /etc/docker/daemon.json
+  if ! apply_docker_config "$daemon_json_out"; then
+    rm -f "$daemon_json_in" "$daemon_json_out"
+    return 1
+  fi
   rm -f "$daemon_json_in" "$daemon_json_out"
 
-  printf '%s\n' " - restarting Docker to apply default-runtime=runc"
-  if command -v systemctl >/dev/null 2>&1; then
-    sudo_cmd systemctl restart docker || true
-  else
-    sudo_cmd service docker restart || true
-  fi
 
-  docker_ready=false
-  i=0
-  while [ "$i" -lt 30 ]; do
-    if sudo_cmd docker info >/dev/null 2>&1; then
-      docker_ready=true
-      break
-    fi
-    i=$((i + 1))
-    sleep 1
-  done
-  if [ "$docker_ready" != "true" ]; then
-    printf '%s\n' " - WARNING: Docker daemon did not report ready after restart; continuing anyway"
-  fi
 }
 
 prewarm_docker_bridge_network() {
@@ -2362,6 +2361,31 @@ print(" - patched NemoClaw Ollama tool-probe override for NEMOCLAW_OLLAMA_REQUIR
 PY
 }
 
+patch_nemoclaw_rebuild_catalog_revision() {
+  local path="$INSTALL_DIR/src/lib/onboard/workload/rebuild.ts"
+  [ -f "$path" ] || return 0
+  python3 - "$path" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]);s=p.read_text()
+marker='// DANTE: resolve rebuild catalogs using the installed source identity.'
+if marker in s: raise SystemExit(0)
+a='  liveE2eManagedImageCatalog,\n'
+b='    const qualificationRevision = liveE2eManagedImageRevision(process.env);\n'
+c='        ...(qualificationRevision ? { catalogRevision: qualificationRevision } : {}),'
+if any(s.count(x)!=1 for x in (a,b,c)): raise SystemExit('NemoClaw rebuild catalog source shape changed; refusing patch')
+s=s.replace('import { isDeepStrictEqual } from "node:util";', 'import { isDeepStrictEqual } from "node:util";\nimport { resolve as resolveRebuildRoot } from "node:path";',1)
+s=s.replace(a,'  installedManagedImageCatalogRevision,\n'+a,1)
+s=s.replace(c,'''        // DANTE: resolve rebuild catalogs using the installed source identity.
+        ...((qualificationRevision ?? (liveCatalog ? null : installedManagedImageCatalogRevision(
+          process.env, resolveRebuildRoot(__dirname, "../../../.."),
+        ))) ? { catalogRevision: qualificationRevision ?? installedManagedImageCatalogRevision(
+          process.env, resolveRebuildRoot(__dirname, "../../../.."),
+        )! } : {}),''',1)
+p.write_text(s)
+PY
+}
+
 patch_deepagents_tool_call_streaming_override() {
   patch_path="$INSTALL_DIR/agents/langchain-deepagents-code/patch-managed-deepagents-code.py"
   if [ ! -f "$patch_path" ]; then
@@ -2380,24 +2404,14 @@ if marker in text:
     print(" - Deep Agents Code streaming tool-call override already present")
     raise SystemExit(0)
 
-old = '''    return {
-        "api_key": "nemoclaw-managed-inference",
-        "base_url": managed_inference_base_url(),
-        "use_responses_api": False,
-    }
-'''
-new = '''    return {
-        "api_key": "nemoclaw-managed-inference",
-        "base_url": managed_inference_base_url(),
-        "use_responses_api": False,
-        # Dante/NIM compatibility: NIM Nemotron tool parsers do not support
-        # streaming tool calls, while Deep Agents Code attaches tools to its
-        # model calls. Let LangChain use non-streaming transport only when
-        # tools are present.
+# Both legacy return literals and current kwargs dictionaries use this managed
+# endpoint. Add the transport override without replacing newer provider options.
+old = '        "base_url": managed_inference_base_url(),\n'
+new = old + '''        # Dante/NIM compatibility: NIM Nemotron tool parsers do not support
+        # streaming tool calls. Preserve upstream provider-specific options.
         "disable_streaming": "tool_calling",
-    }
 '''
-if old not in text:
+if text.count(old) != 1:
     print(" - warning: Deep Agents Code provider kwargs shape changed; continuing without the streaming compatibility patch")
     raise SystemExit(0)
 path.write_text(text.replace(old, new, 1))
@@ -2408,82 +2422,31 @@ PY
 restart_openclaw_gateway_in_sandbox() {
   local container_id="$1"
   local restart_reason="$2"
-  local restart_log
-  restart_log="$(mktemp)"
 
-  # Do not relaunch OpenClaw through an OpenShell SSH command here. OpenShell
-  # can clean up descendants of the short-lived SSH session after the command
-  # exits, which leaves the host dashboard forward pointing at a dead gateway.
-  # docker exec -d makes the gateway process a container-owned exec instead.
-  # Run as the sandbox user with HOME=/sandbox because OpenClaw resolves its
-  # generated configuration from /sandbox/.openclaw, not root's home.
-  sudo_cmd docker exec -e DANTE_OPENCLAW_GATEWAY_PORT="18789" "$container_id" sh -c '
-set +e
-gateway_port="${DANTE_OPENCLAW_GATEWAY_PORT:-18789}"
-if command -v ss >/dev/null 2>&1; then
-  ss -ltnp "sport = :${gateway_port}" 2>/dev/null | sed -n "s/.*pid=\([0-9][0-9]*\).*/\1/p" | sort -u | while read -r listener_pid; do
-    case "$listener_pid" in
-      ""|*[!0-9]*) ;;
-      *) kill "$listener_pid" >/dev/null 2>&1 || true ;;
-    esac
-  done
-fi
-ps -ef | grep -E "[o]penclaw-gateway|[o]penclaw( .*gateway run)?$" | while read -r _ pid _; do
-  case "$pid" in
-    ""|*[!0-9]*) ;;
-    *) kill "$pid" >/dev/null 2>&1 || true ;;
-  esac
-done || true
-sleep 2
-rm -f /tmp/gateway.log /tmp/gateway.pid
-exit 0
-' >"$restart_log" 2>&1 || {
-    cat "$restart_log" >&2 || true
-    rm -f "$restart_log"
-    return 1
-  }
+  if [ "${DEFER_OPENCLAW_RESTART:-false}" = "true" ]; then
+    OPENCLAW_CONFIG_CHANGED=true
+    return 0
+  fi
 
-  set +e
-  sudo_cmd docker exec -d -u sandbox -e HOME=/sandbox -w /sandbox "$container_id" sh -c '
-set -eu
-export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
-if ! command -v openclaw >/dev/null 2>&1; then
-  echo "openclaw CLI not found in sandbox PATH: $PATH" > /tmp/gateway.log
-  exit 127
-fi
-echo "$$" >/tmp/gateway.pid
-exec openclaw gateway run >/tmp/gateway.log 2>&1
-' >>"$restart_log" 2>&1
-  restart_status="$?"
-  set -e
-  if [ "$restart_status" -ne 0 ]; then
-    echo "failed to restart OpenClaw gateway after $restart_reason (docker exec exit $restart_status)" >&2
-    cat "$restart_log" >&2 || true
-    rm -f "$restart_log"
+  # Current OpenClaw runs under the sandbox supervisor. Killing its process
+  # terminates the sandbox; use the native restart handoff and readiness checks.
+  if ! sandbox_network_exec "$container_id" env -u OPENCLAW_HOME -u OPENCLAW_STATE_DIR -u OPENCLAW_CONFIG_PATH openclaw gateway restart --safe --skip-deferral --json; then
+    echo "failed to restart OpenClaw gateway after $restart_reason" >&2
     return 1
   fi
-  sleep 1
-  for _ in $(seq 1 24); do
-    http_code="$(sudo_cmd docker exec "$container_id" sh -c 'curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:18789/" 2>/dev/null || true' 2>/dev/null || true)"
-    case "$http_code" in
-      2*|3*|4*)
-        rm -f "$restart_log"
-        echo "restarted OpenClaw gateway after $restart_reason"
-        return 0
-        ;;
-    esac
-    if ! sudo_cmd docker exec "$container_id" sh -c 'gateway_pid="$(cat /tmp/gateway.pid 2>/dev/null || true)"; case "$gateway_pid" in ""|*[!0-9]*) exit 1 ;; esac; kill -0 "$gateway_pid"' >/dev/null 2>&1; then
-      echo "OpenClaw gateway exited before it answered HTTP after $restart_reason" >&2
-      sudo_cmd docker exec "$container_id" sh -c 'tail -n 80 /tmp/gateway.log 2>/dev/null || true' >&2 || true
-      rm -f "$restart_log"
-      return 1
+  local ready=false
+  for _ in $(seq 1 60); do
+    if sandbox_network_exec "$container_id" sh -c 'curl --max-time 3 -fsS http://127.0.0.1:18789/readyz' 2>/dev/null | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("ready") is True else 1)' 2>/dev/null; then
+      ready=true
+      break
     fi
-    sleep 5
+    sleep 2
   done
-  echo "OpenClaw gateway did not answer HTTP after $restart_reason" >&2
-  sudo_cmd docker exec "$container_id" sh -c 'tail -n 80 /tmp/gateway.log 2>/dev/null || true' >&2 || true
-  rm -f "$restart_log"
-  return 1
+  if [ "$ready" != "true" ]; then
+    echo "OpenClaw gateway did not become ready after $restart_reason" >&2
+    return 1
+  fi
+  echo "restarted OpenClaw gateway after $restart_reason"
 }
 
 patch_openclaw_allowed_origins() {
@@ -2495,7 +2458,7 @@ patch_openclaw_allowed_origins() {
     return 0
   fi
 
-  container_id="$(sudo_cmd docker ps --format '{{.ID}}\t{{.Names}}' | awk -v prefix="openshell-${SANDBOX_NAME}-" '$2 ~ "^" prefix { print $1; exit }' || true)"
+  container_id="$(sandbox_container_id "$SANDBOX_NAME" || true)"
   if [ -z "$container_id" ]; then
     echo "could not find OpenShell sandbox container for '$SANDBOX_NAME'" >&2
     return 1
@@ -2586,7 +2549,7 @@ PY
 }
 
 patch_openclaw_openai_http_api() {
-  container_id="$(sudo_cmd docker ps --format '{{.ID}}\t{{.Names}}' | awk -v prefix="openshell-${SANDBOX_NAME}-" '$2 ~ "^" prefix { print $1; exit }' || true)"
+  container_id="$(sandbox_container_id "$SANDBOX_NAME" || true)"
   if [ -z "$container_id" ]; then
     echo "could not find OpenShell sandbox container for '$SANDBOX_NAME'" >&2
     return 1
@@ -2661,7 +2624,7 @@ patch_openclaw_inference_provider_config() {
     return 0
   fi
 
-  container_id="$(sudo_cmd docker ps --format '{{.ID}}\t{{.Names}}' | awk -v prefix="openshell-${SANDBOX_NAME}-" '$2 ~ "^" prefix { print $1; exit }' || true)"
+  container_id="$(sandbox_container_id "$SANDBOX_NAME" || true)"
   if [ -z "$container_id" ]; then
     echo "could not find OpenShell sandbox container for '$SANDBOX_NAME'" >&2
     return 1
@@ -2678,6 +2641,10 @@ config_path = Path("/sandbox/.openclaw/openclaw.json")
 hash_path = Path("/sandbox/.openclaw/.config-hash")
 model_id = (os.environ.get("DANTE_OPENCLAW_INFERENCE_MODEL") or "").strip()
 endpoint_url = (os.environ.get("DANTE_OPENCLAW_INFERENCE_ENDPOINT_URL") or "").strip()
+# The Ollama endpoint is host-local input for onboarding. Preserve the
+# authenticated sandbox route selected by NemoClaw instead of bypassing it.
+if os.environ.get("DANTE_OPENCLAW_INFERENCE_PROVIDER") == "ollama":
+    endpoint_url = ""
 preferred_api = (os.environ.get("DANTE_OPENCLAW_INFERENCE_PREFERRED_API") or "").strip()
 timeout_raw = (os.environ.get("DANTE_OPENCLAW_PROVIDER_TIMEOUT_SECONDS") or "").strip()
 
@@ -2788,6 +2755,7 @@ PY
 
   set +e
   sudo_cmd docker exec \
+    -e DANTE_OPENCLAW_INFERENCE_PROVIDER="$NEMOCLAW_PROVIDER_VALUE" \
     -e DANTE_OPENCLAW_INFERENCE_MODEL="$NEMOCLAW_MODEL_VALUE" \
     -e DANTE_OPENCLAW_INFERENCE_ENDPOINT_URL="$NEMOCLAW_ENDPOINT_URL_VALUE" \
     -e DANTE_OPENCLAW_INFERENCE_PREFERRED_API="${NEMOCLAW_PREFERRED_API_VALUE:-}" \
@@ -2824,7 +2792,7 @@ patch_nim_openclaw_tool_compat() {
     return 0
   fi
 
-  container_id="$(sudo_cmd docker ps --format '{{.ID}}\t{{.Names}}' | awk -v prefix="openshell-${SANDBOX_NAME}-" '$2 ~ "^" prefix { print $1; exit }' || true)"
+  container_id="$(sandbox_container_id "$SANDBOX_NAME" || true)"
   if [ -z "$container_id" ]; then
     echo "could not find OpenShell sandbox container for '$SANDBOX_NAME'" >&2
     return 1
@@ -3166,20 +3134,20 @@ start_dante_inference_proxy
 CURRENT_PHASE="openclaw_otel_collector"
 start_openclaw_otel_collector
 
-# The checkout is recreated every run on purpose. This keeps deploy idempotent
-# with respect to branch changes, tag changes, and prior partially modified
-# worktrees under /tmp/nemoclaw. Remove it through sudo because previous runs
-# can leave root-owned artifacts behind after installer and sandbox build steps.
+# Reset tracked source and remove untracked source overrides on every run,
+# preserving ignored build artifacts needed to verify existing CLI launchers.
 CURRENT_PHASE="clone_nemoclaw"
-log_step "Cloning NemoClaw"
-sudo_cmd rm -rf "$INSTALL_DIR"
-git clone --branch "$REPO_REF" "$REPO_URL" "$INSTALL_DIR"
+log_step "Preparing NemoClaw source checkout"
+prepare_nemoclaw_checkout
+NEMOCLAW_SOURCE_REVISION="$(git -C "$INSTALL_DIR" rev-parse HEAD)"
+printf '%s\n' " - NemoClaw source ref: $REPO_REF; commit: $NEMOCLAW_SOURCE_REVISION"
 
 CURRENT_PHASE="policy_preset_overrides"
 apply_dante_policy_preset_overrides
 CURRENT_PHASE="nemoclaw_source_overrides"
 patch_nemoclaw_ollama_tool_override
 patch_deepagents_tool_call_streaming_override
+patch_nemoclaw_rebuild_catalog_revision
 
 # Older NemoClaw refs ship a dedicated setup-spark.sh helper for Spark hosts.
 # Newer refs removed that script because the standard install.sh + onboard flow
@@ -3219,10 +3187,8 @@ if [ "$PUBLIC_DASHBOARD_FORWARD" = "true" ]; then
 fi
 
 cd "$INSTALL_DIR"
-if command -v npm >/dev/null 2>&1; then
-  sudo_cmd npm unlink -g nemoclaw >/dev/null 2>&1 || true
-  sudo_cmd npm uninstall -g nemoclaw >/dev/null 2>&1 || true
-fi
+# Upstream verifies existing managed CLI launchers before rebuilding/relinking.
+# Uninstalling first breaks that ownership check by removing their targets.
 
 # Capture the full installer output because it is the primary debugging
 # artifact and the source for simple deployment metadata such as the selected
@@ -3247,6 +3213,9 @@ CURRENT_PHASE="docker_runtime_preflight"
 ensure_docker_default_runtime_runc
 prewarm_docker_bridge_network
 
+CURRENT_PHASE="user_service_preflight"
+prepare_nemoclaw_user_service
+
 log_step "Running upstream NemoClaw installer"
 CURRENT_PHASE="nemoclaw_install"
 printf '%s\n' " - install.sh output is being captured and will be printed after completion"
@@ -3257,6 +3226,7 @@ if [ -n "$INFERENCE_CONFIG_ERROR" ]; then
 fi
 install_start_epoch="$(date +%s)"
 nemoclaw_install_env=(
+  "NEMOCLAW_REPO_ROOT=$INSTALL_DIR"
   "NVIDIA_API_KEY=$NVIDIA_API_KEY"
   "NEMOCLAW_NON_INTERACTIVE=1"
   "NEMOCLAW_ACCEPT_THIRD_PARTY_SOFTWARE=1"
@@ -3396,13 +3366,15 @@ else
   printf '%s\n' " - selected OpenClaw dashboard port: $DASHBOARD_PORT"
 fi
 installer_verified_dashboard=false
-if grep -Eq 'Deployment verified.*gateway and dashboard are healthy' "$install_log" 2>/dev/null; then
+if grep -Eq 'Deployment verified.*gateway.*dashboard.*healthy' "$install_log" 2>/dev/null; then
   installer_verified_dashboard=true
 fi
 
 if [ "$agent_runtime" = "hermes" ]; then
   printf '%s\n' " - Hermes agent selected; skipping OpenClaw dashboard patching"
 else
+  DEFER_OPENCLAW_RESTART=true
+  OPENCLAW_CONFIG_CHANGED=false
   if ! patch_openclaw_allowed_origins; then
     printf '%s\n' " - warning: could not add Dante Visualizer origin to OpenClaw allowedOrigins; proxied dashboard access may be rejected by the OpenClaw gateway"
   fi
@@ -3417,6 +3389,11 @@ else
 
   if ! patch_nim_openclaw_tool_compat; then
     printf '%s\n' " - warning: could not patch OpenClaw NIM model compatibility; chat may fail if the NIM model rejects multi-tool payloads"
+  fi
+  DEFER_OPENCLAW_RESTART=false
+  if [ "$OPENCLAW_CONFIG_CHANGED" = "true" ]; then
+    container_id="$(sandbox_container_id "$SANDBOX_NAME")"
+    restart_openclaw_gateway_in_sandbox "$container_id" "configuration updates" || exit 1
   fi
 fi
 
@@ -3452,6 +3429,8 @@ fi
 # gateway/dashboard/API smoke tests are owned by validate-nemoclaw.
 cat > "$STATE_DIR/deploy.env" <<EOF
 INSTALL_DIR=$INSTALL_DIR
+NEMOCLAW_REPO_REF=$REPO_REF
+NEMOCLAW_SOURCE_REVISION=$NEMOCLAW_SOURCE_REVISION
 SANDBOX_NAME=$SANDBOX_NAME
 TARGET_USER=$TARGET_USER
 PUBLIC_DASHBOARD_FORWARD=$PUBLIC_DASHBOARD_FORWARD

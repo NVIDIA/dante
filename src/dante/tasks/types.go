@@ -8,6 +8,7 @@ package tasks
 import (
 	"encoding/json"
 	"fmt"
+	dashboard "github.com/nvidia/dante/src/dante/pkg/nemoclaw/dashboard/types"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -233,19 +234,9 @@ type VisualizerConfig struct {
 	StatsFile string `yaml:"stats-file" helptext:"If set, visualize this static stats file instead of live stats"`
 }
 
-type VisualizerOpenClawProxyConfig struct {
-	Enabled   *bool  `yaml:"enabled" default:"true" helptext:"If true, serve the OpenClaw dashboard through the Visualizer reverse proxy"`
-	Path      string `yaml:"path" default:"/proxy/openclaw/" helptext:"Browser-facing Visualizer path used for the OpenClaw dashboard proxy"`
-	LocalHost string `yaml:"local_host" default:"127.0.0.1" helptext:"Local host where the DANTE-owned OpenClaw SSH forward listens"`
-	LocalPort int    `yaml:"local_port" default:"18789" helptext:"Local port where the DANTE-owned OpenClaw SSH forward listens"`
-}
+type VisualizerOpenClawProxyConfig = dashboard.OpenClawConfig
 
-type VisualizerHermesProxyConfig struct {
-	Enabled   *bool  `yaml:"enabled" default:"true" helptext:"If true, serve the NemoHermes dashboard through the Visualizer reverse proxy"`
-	Path      string `yaml:"path" default:"/proxy/nemohermes/" helptext:"Browser-facing Visualizer path used for the NemoHermes dashboard proxy"`
-	LocalHost string `yaml:"local_host" default:"127.0.0.1" helptext:"Local host where the DANTE-owned NemoHermes SSH forward listens"`
-	LocalPort int    `yaml:"local_port" default:"19119" helptext:"Local port where the DANTE-owned NemoHermes SSH forward listens"`
-}
+type VisualizerHermesProxyConfig = dashboard.HermesConfig
 
 type VisualizerHTTPProxyConfig struct {
 	Enabled   *bool  `yaml:"enabled" default:"false" helptext:"If true, serve this endpoint through the Visualizer reverse proxy"`

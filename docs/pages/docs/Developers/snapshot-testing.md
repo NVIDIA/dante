@@ -54,15 +54,6 @@ just dante-build
 just dante-regenerate-snapshots
 ```
 
-Regenerate the NemoClaw snapshot when changing NemoClaw provider workflows or
-the `provision-nemoclaw-vm` task:
-
-```bash
-cd src/dante
-just dante-build
-just dante-regenerate-snapshot ci/workspaces/nemoclaw_scheduled
-```
-
 ## CI How-To for Expected Changes
 
 When snapshot diffs are expected in an MR:
