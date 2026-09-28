@@ -36,6 +36,43 @@ async function save(page, label = 'Save', confirm = false) {
   await expect(editor(page)).toHaveCount(0);
 }
 
+test('pending tray discovery preserves paginated inventory without actionable synthetic IDs', async ({ page, nicoApi, hardwareApi }) => {
+  hardwareApi.state.tray.push(...Array.from({ length: 201 }, (_, i) => ({
+    id: '', siteId: 'site-a', rackId: 'A/12', type: 'Compute',
+    name: `Expected host ${i}`, serialNumber: `HOST-${i}`, position: { slotId: i + 2 }
+  })));
+  await open(page, nicoApi, 'Observed trays');
+  await expect(page.locator('.hardware-record-count')).toHaveText('202 records · 1 discovered · 201 awaiting discovery');
+  const pending = page.locator('[data-hw-pending-discovery]');
+  await expect(pending).toHaveCount(201);
+  await expect(pending.last()).toContainText('HOST-200');
+  await expect(pending.last()).toContainText('A/12');
+  await expect(pending.last()).toContainText('Awaiting discovery');
+  await expect(pending.locator('button, a, input, [data-hw-id], [data-hw-select]')).toHaveCount(0);
+  await expect(page.locator('[data-hw-record=""]')).toHaveCount(0);
+  await page.getByLabel('Select tray-a', { exact: true }).check();
+  await clickAction(page, 'power-selected');
+  await input(page, 'state').selectOption('on');
+  await save(page, 'Start operation', true);
+  expect(hardwareApi.last('PATCH', 'tray/power').body.filter.ids).toEqual(['tray-a']);
+  hardwareApi.state.tray[201].id = 'newly-discovered-host';
+  await clickAction(page, 'refresh');
+  await expect(page.locator('.hardware-record-count')).toHaveText('202 records · 2 discovered · 200 awaiting discovery');
+  await expect(page.locator('[data-hw-record="newly-discovered-host"] [data-hw-action="detail"]')).toBeVisible();
+  expect(hardwareApi.requests.some((r) => r.path === 'tray' && r.query.pageNumber === '3')).toBe(true);
+});
+
+for (const invalid of [
+  { name: 'missing serial and Core identity', row: { id: '', name: 'Unidentified tray' }, error: 'invalid identity' },
+  { name: 'another site', row: { id: '', serialNumber: 'OTHER-SITE', siteId: 'site-b' }, error: 'outside the requested site' },
+  { name: 'duplicate discovered Core identity', row: { id: 'tray-a', serialNumber: 'DUPLICATE' }, error: 'repeated item tray-a' }
+]) test(`tray discovery keeps the ${invalid.name} guard`, async ({ page, nicoApi, hardwareApi }) => {
+  await page.route('**/nico/tray?**', (route) => route.fulfill({ json: [hardwareApi.state.tray[0], invalid.row] }));
+  await open(page, nicoApi, 'Observed trays');
+  await expect(page.getByRole('alert')).toContainText(invalid.error);
+  await expect(page.locator('[data-hw-pending-discovery]')).toHaveCount(0);
+});
+
 for (const spec of [
   { tab: 'Expected racks', path: 'expected-rack', fields: { rackId: 'NEW/1', rackProfileId: 'gb300' } },
   { tab: 'Expected machines', path: 'expected-machine', fields: { chassisSerialNumber: 'MC001', bmcMacAddress: '02:00:00:00:00:01' } },

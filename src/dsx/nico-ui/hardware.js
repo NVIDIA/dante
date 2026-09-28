@@ -47,6 +47,9 @@
     const canRead = () => client && (isExpected() ? ctx().permissions.readExpected : ctx().permissions.flow);
     const canWrite = (create = false) => Boolean(client && !forbidden.has(resource) && (isExpected() ? ctx().permissions[create ? "createExpected" : "writeExpected"] : ctx().permissions.flow));
     const itemId = (item) => String(item.id || "");
+    const validRecord = (item, siteId) => M.object(item) && typeof item.id === "string"
+      && (Boolean(item.id) || resource === "trays" && typeof item.serialNumber === "string" && Boolean(item.serialNumber.trim()))
+      && (isExpected() ? item.siteId === siteId : !item.siteId || item.siteId === siteId);
     function unmount() {
       generation += 1;
       clearTimeout(receiptTimer);
@@ -88,12 +91,14 @@
       try {
         const result = await client.listAll(resource, query);
         if (!active(g)) return;
-        if (result.some((r) => !M.object(r) || typeof r.id !== "string" || !r.id || (isExpected() ? r.siteId !== query.siteId : r.siteId && r.siteId !== query.siteId))) throw new Error("Inventory contains an invalid identity or a record outside the requested site");
+        // Flow also returns expected components before a Core ID is assigned.
+        // Keep their real serials visible; only discovered IDs support actions.
+        if (result.some((r) => !validRecord(r, query.siteId))) throw new Error("Inventory contains an invalid identity or a record outside the requested site");
         records = result.map(M.scrub);
         complete = true;
       } catch (e) {
         if (!active(g)) return;
-        records = (e.partialItems || []).filter((r) => r?.id && (isExpected() ? r.siteId === query.siteId : !r.siteId || r.siteId === query.siteId)).map(M.scrub);
+        records = (e.partialItems || []).filter((r) => validRecord(r, query.siteId)).map(M.scrub);
         error = `${errorText(e)}${e.pageNumber ? ` · Page ${e.pageNumber} unavailable; ${records.length} records retained.` : ""}`;
         if (e.status === 403) forbidden.add(resource);
       }
