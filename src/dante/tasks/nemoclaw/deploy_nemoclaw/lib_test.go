@@ -4,6 +4,8 @@
 package deploy_nemoclaw
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/gateway"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/nemoclaw/deploy_nemoclaw/types"
 	deploy_nim "github.com/nvidia/dante/src/dante/tasks/nemoclaw/deploy_nim/types"
@@ -395,7 +398,7 @@ func TestBuildDeployScriptIncludesExpectedSteps(t *testing.T) {
 
 	script := task.buildDeployScript()
 
-	assert.Assert(t, strings.Contains(script, "git clone --branch"))
+	assert.Assert(t, strings.Contains(script, "git clone --no-checkout"))
 	assert.Assert(t, strings.Contains(script, "sudo_cmd rm -rf \"$INSTALL_DIR\""))
 	assert.Assert(t, strings.Contains(script, "sudo -n env XDG_RUNTIME_DIR=/run/user/0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus \"$@\""))
 	assert.Assert(t, strings.Contains(script, "NEMOCLAW_CREDENTIALS_JSON_B64=''"))
@@ -406,6 +409,9 @@ func TestBuildDeployScriptIncludesExpectedSteps(t *testing.T) {
 	assert.Assert(t, !strings.Contains(script, "start_dashboard_forward()"))
 	assert.Assert(t, !strings.Contains(script, "\nstart_openclaw_gateway_in_sandbox()"))
 	assert.Assert(t, strings.Contains(script, "log_step \"Running upstream NemoClaw installer\""))
+	cleanup := strings.Index(script, `cleanup_nemoclaw_host_cli_wrappers "$HOME/.local/bin" /root/.local/bin`)
+	install := strings.Index(script, `bash "$INSTALL_DIR/install.sh" "${nemoclaw_install_args[@]}"`)
+	assert.Assert(t, cleanup >= 0 && install > cleanup, "managed wrapper cleanup must precede the installer")
 	assert.Assert(t, strings.Contains(script, "INSTALLER_VERIFIED_DASHBOARD=$installer_verified_dashboard"))
 	assert.Assert(t, strings.Contains(script, "Run validate-nemoclaw to execute Dante-owned post-install checks."))
 	assert.Assert(t, strings.Contains(script, "NEMOCLAW_PROVIDER_VALUE=''"))
@@ -1505,12 +1511,60 @@ func TestCheckoutRefreshPreservesInstalledCLIAndUpdatesSource(t *testing.T) {
 	assert.Assert(t, os.IsNotExist(err))
 }
 
+func TestFreshCheckoutSupportsBranchTagCommitAndRejectsInvalidRef(t *testing.T) {
+	root := t.TempDir()
+	origin := filepath.Join(root, "origin")
+	assert.NilError(t, os.Mkdir(origin, 0755))
+	git := func(args ...string) string {
+		t.Helper()
+		output, err := exec.Command("git", append([]string{"-C", origin}, args...)...).CombinedOutput()
+		assert.NilError(t, err, string(output))
+		return strings.TrimSpace(string(output))
+	}
+	git("init", "-b", "main")
+	assert.NilError(t, os.WriteFile(filepath.Join(origin, "source.txt"), []byte("pinned"), 0644))
+	git("add", ".")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "pinned")
+	pinned := git("rev-parse", "HEAD")
+	git("tag", "v-fixture")
+	git("branch", "fixture-branch")
+	assert.NilError(t, os.WriteFile(filepath.Join(origin, "source.txt"), []byte("new main"), 0644))
+	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-am", "advance main")
+
+	task := Task{}
+	script := task.buildDeployScript()
+	start := strings.Index(script, "prepare_nemoclaw_checkout() {")
+	assert.Assert(t, start >= 0)
+	end := strings.Index(script[start:], "\nresolve_nemoclaw_cli()")
+	assert.Assert(t, end > 0)
+	for _, ref := range []string{"fixture-branch", "v-fixture", pinned, "missing-ref"} {
+		t.Run(ref, func(t *testing.T) {
+			checkout := filepath.Join(t.TempDir(), "checkout")
+			cmd := exec.Command("bash", "-c", "set -eu\nREPO_URL=$1\nINSTALL_DIR=$2\nREPO_REF=$3\nTARGET_USER=$(id -un)\nsudo_cmd() { if [ \"$1\" = chown ]; then return; fi; \"$@\"; }\n"+script[start:start+end]+"\nprepare_nemoclaw_checkout", "test", origin, checkout, ref)
+			output, err := cmd.CombinedOutput()
+			if ref == "missing-ref" {
+				assert.Assert(t, err != nil, "unavailable ref must fail instead of deploying default branch")
+				_, statErr := os.Stat(filepath.Join(checkout, "source.txt"))
+				assert.Assert(t, os.IsNotExist(statErr))
+				return
+			}
+			assert.NilError(t, err, string(output))
+			output, err = exec.Command("git", "-C", checkout, "rev-parse", "HEAD").CombinedOutput()
+			assert.NilError(t, err, string(output))
+			assert.Equal(t, strings.TrimSpace(string(output)), pinned)
+			data, err := os.ReadFile(filepath.Join(checkout, "source.txt"))
+			assert.NilError(t, err)
+			assert.Equal(t, string(data), "pinned")
+		})
+	}
+}
+
 func TestOllamaConfigPatchPreservesAuthenticatedSandboxRoute(t *testing.T) {
 	for _, provider := range []string{"ollama", "custom"} {
 		t.Run(provider, func(t *testing.T) {
 			root := t.TempDir()
 			path := filepath.Join(root, "openclaw.json")
-			assert.NilError(t, os.WriteFile(path, []byte(`{"models":{"providers":{"inference":{"baseUrl":"https://inference.local/v1","apiKey":"managed-token"}}}}`), 0600))
+			assert.NilError(t, os.WriteFile(path, []byte(`{"models":{"providers":{"inference":{"baseUrl":"https://inference.local/v1","apiKey":"managed-token","models":[{"id":"target-model","compat":{"maxTokensField":"max_completion_tokens","supportsReasoningEffort":false}},{"id":"other-model","compat":{"maxTokensField":"max_completion_tokens"}}]}}}}`), 0600))
 			task := Task{}
 			script := task.buildDeployScript()
 			start := strings.Index(script, "patch_openclaw_inference_provider_config() {")
@@ -1522,7 +1576,7 @@ func TestOllamaConfigPatchPreservesAuthenticatedSandboxRoute(t *testing.T) {
 			cmd.Env = append(os.Environ(),
 				"DANTE_OPENCLAW_INFERENCE_PROVIDER="+provider,
 				"DANTE_OPENCLAW_INFERENCE_ENDPOINT_URL=http://127.0.0.1:11434",
-				"DANTE_OPENCLAW_INFERENCE_MODEL=",
+				"DANTE_OPENCLAW_INFERENCE_MODEL=target-model",
 				"DANTE_OPENCLAW_INFERENCE_PREFERRED_API=",
 				"DANTE_OPENCLAW_PROVIDER_TIMEOUT_SECONDS=300")
 			output, err := cmd.CombinedOutput()
@@ -1535,7 +1589,71 @@ func TestOllamaConfigPatchPreservesAuthenticatedSandboxRoute(t *testing.T) {
 			}
 			assert.Assert(t, strings.Contains(string(data), `"baseUrl": "`+expected+`"`))
 			assert.Assert(t, strings.Contains(string(data), `"apiKey": "managed-token"`))
+			var config struct {
+				Models struct {
+					Providers map[string]struct {
+						Models []struct {
+							Compat map[string]any `json:"compat"`
+						} `json:"models"`
+					} `json:"providers"`
+				} `json:"models"`
+			}
+			assert.NilError(t, json.Unmarshal(data, &config))
+			models := config.Models.Providers["inference"].Models
+			expectedField := "max_completion_tokens"
+			if provider == "ollama" {
+				expectedField = "max_tokens"
+			}
+			assert.Equal(t, models[0].Compat["maxTokensField"], any(expectedField))
+			assert.Equal(t, models[0].Compat["supportsReasoningEffort"], any(false))
+			assert.Equal(t, models[1].Compat["maxTokensField"], any("max_completion_tokens"))
 		})
+	}
+}
+
+func TestNemotronOllamaCapabilitiesPreserveConfiguredThinkingMode(t *testing.T) {
+	script := (&Task{}).buildDeployScript()
+	start := strings.Index(script, "patch_openclaw_inference_provider_config() {")
+	assert.Assert(t, start >= 0)
+	python := strings.SplitN(script[start:], "<<'PY'\n", 2)[1]
+	python = strings.SplitN(python, "\nPY\n", 2)[0]
+	for _, provider := range []string{"ollama", "custom"} {
+		for _, model := range []string{"nemotron-3-nano:30b", "other-model"} {
+			for _, mode := range []string{"off", "high"} {
+				t.Run(provider+"/"+model+"/"+mode, func(t *testing.T) {
+					root := t.TempDir()
+					path := filepath.Join(root, "openclaw.json")
+					fixture := fmt.Sprintf(`{"agents":{"defaults":{"thinkingDefault":%q}},"models":{"providers":{"inference":{"baseUrl":"https://inference.local/v1","models":[{"id":%q,"reasoning":false,"compat":{"supportsUsageInStreaming":true,"reasoningEffortMap":{"low":"low"}}}]}}}}`, mode, model)
+					assert.NilError(t, os.WriteFile(path, []byte(fixture), 0600))
+					cmd := exec.Command("python3", "-c", strings.ReplaceAll(python, "/sandbox/.openclaw", root))
+					cmd.Env = append(os.Environ(), "DANTE_OPENCLAW_INFERENCE_PROVIDER="+provider, "DANTE_OPENCLAW_INFERENCE_MODEL="+model, "DANTE_OPENCLAW_INFERENCE_ENDPOINT_URL=", "DANTE_OPENCLAW_INFERENCE_PREFERRED_API=", "DANTE_OPENCLAW_PROVIDER_TIMEOUT_SECONDS=300")
+					output, err := cmd.CombinedOutput()
+					assert.NilError(t, err, string(output))
+					data, err := os.ReadFile(path)
+					assert.NilError(t, err)
+					var config map[string]any
+					assert.NilError(t, json.Unmarshal(data, &config))
+					defaults := config["agents"].(map[string]any)["defaults"].(map[string]any)
+					assert.Equal(t, defaults["thinkingDefault"], any(mode))
+					inference := config["models"].(map[string]any)["providers"].(map[string]any)["inference"].(map[string]any)
+					selected := inference["models"].([]any)[0].(map[string]any)
+					compat := selected["compat"].(map[string]any)
+					effortMap := compat["reasoningEffortMap"].(map[string]any)
+					assert.Equal(t, compat["supportsUsageInStreaming"], any(true))
+					assert.Equal(t, effortMap["low"], any("low"))
+					expected := provider == "ollama" && model == "nemotron-3-nano:30b"
+					assert.Equal(t, selected["reasoning"], any(expected))
+					if expected {
+						assert.Equal(t, compat["supportsReasoningEffort"], any(true))
+						assert.Equal(t, effortMap["off"], any("none"))
+						assert.DeepEqual(t, compat["supportedReasoningEfforts"], []any{"none", "low", "medium", "high"})
+					} else {
+						assert.Equal(t, effortMap["off"], nil)
+						assert.Equal(t, compat["supportsReasoningEffort"], nil)
+					}
+				})
+			}
+		}
 	}
 }
 
@@ -1550,7 +1668,7 @@ func TestGatewayRestartUsesNativeHandoffAndPropagatesFailure(t *testing.T) {
 	function := script[start : start+end]
 	for _, status := range []string{"0", "7"} {
 		t.Run(status, func(t *testing.T) {
-			cmd := exec.Command("bash", "-c", function+`
+			cmd := exec.Command("bash", "-c", gateway.RestartScript+function+`
 SANDBOX_NAME=nemoclaw
 resolve_root_nemoclaw_cli() { return 0; }
 sandbox_network_exec() {
@@ -1603,4 +1721,13 @@ import {
 	data, err = os.ReadFile(path)
 	assert.NilError(t, err)
 	assert.Equal(t, string(data), "unexpected upstream shape")
+}
+
+func TestRestartApprovalTimeoutPreservesExplicitZero(t *testing.T) {
+	for _, timeout := range []int{0, 5, 300} {
+		task := Task{conf: types.Config{OpenClawRestartApprovalTimeoutSeconds: &timeout}}
+		assert.Equal(t, task.openClawRestartApprovalTimeoutSeconds(), timeout)
+		assert.Assert(t, strings.Contains(task.buildDeployScript(), fmt.Sprintf("OPENCLAW_RESTART_APPROVAL_TIMEOUT_SECONDS=%d\n", timeout)))
+	}
+	assert.Equal(t, (Task{}).openClawRestartApprovalTimeoutSeconds(), 300)
 }

@@ -10,7 +10,7 @@ Root lingering is enabled when needed and recorded in
 `state_dir/root-linger.added` so teardown can restore the previous setting.
 
 Sandbox container discovery uses OpenShell ownership labels in the default
-workspace and namespace, with a fallback for legacy names. Multiple matches
+workspace, including generated gateway namespaces, with a fallback for legacy names. Multiple matches
 are rejected instead of selecting an arbitrary container.
 
 ## Overview
@@ -19,7 +19,11 @@ The `deploy-nemoclaw` task connects to a NemoClaw host over SSH, clones the upst
 
 This task is intentionally limited to the raw NemoClaw install flow. It does not install OpenShell and it does not run Dante-owned post-install gateway, dashboard, API, or credential validation. Use `deploy-openshell` before this task when you need Dante to pin OpenShell, and run `validate-nemoclaw` after this task when you want Dante's post-install checks.
 
-The task always recreates the remote checkout at `/tmp/nemoclaw` and keeps task state in `~/.dante/nemoclaw`.
+The task refreshes the remote checkout at `/tmp/nemoclaw`, preserving ignored build artifacts when the existing repository matches, and keeps task state in `~/.dante/nemoclaw`. Before installation it removes only exact upstream CLI wrapper templates, including stale wrappers left after a reboot clears the temporary checkout. Custom executables and symlinks are preserved.
+
+For Ollama, DANTE preserves the authenticated OpenShell inference route and sets the selected OpenClaw model's `compat.maxTokensField` to `max_tokens`. Ollama does not consume the OpenAI adapter's default `max_completion_tokens` field. This applies the requested cap to each model call without changing agent reasoning settings; a multi-step agent run can still make several model calls.
+
+For Ollama's `nemotron-3-nano:30b`, DANTE also declares reasoning support and maps the configured `off` mode to Ollama's literal `reasoning_effort: "none"`. This capability metadata preserves the configured `thinkingDefault` mode: `off` disables reasoning, while an explicit mode such as `high` remains available. Other models and providers keep their reasoning metadata.
 
 After a successful OpenClaw install, the task extracts the OpenClaw gateway token and publishes a tokenized Visualizer proxy URL in the Dante links section. Browsers reach OpenClaw through the Visualizer proxy; the OpenClaw dashboard itself can remain bound to `127.0.0.1` on the NemoClaw host. Run `connect-nemoclaw-vm` earlier in the workflow to create the SSH local forward that backs this proxy. When the shared installer is invoked with `agent_name: hermes`, Dante skips the OpenClaw dashboard link because Hermes does not expose the OpenClaw browser UI.
 
@@ -151,7 +155,7 @@ Leave `agent_name` unset or set to `openclaw` for the normal OpenClaw install pa
 | `user` | string | `""` | No | Optional task-level override for the SSH username. If omitted, the task falls back to `ssh.user` |
 | `sudo_password` | string | `""` | No | Optional password used for `sudo`. If omitted, the task falls back to `ssh.password` |
 | `repo_url` | string | `"https://github.com/NVIDIA/NemoClaw.git"` | No | Git URL used to clone NemoClaw onto the host |
-| `nemoclaw_repo_ref` | string | `"main"` | No | Git branch, tag, or commit checked out after cloning NemoClaw |
+| `nemoclaw_repo_ref` | string | `"main"` | No | Git branch, tag, or full commit SHA fetched explicitly for both fresh and reused checkouts; an unavailable ref fails deployment |
 | `nemoclaw_credentials_file` | string | `""` | No | Optional workspace-local env file containing provider credentials. If set, Dante writes the parsed keys to NemoClaw and OpenClaw credential stores before `install.sh` runs |
 | `install_dir` | string | `"/tmp/nemoclaw"` | No | Remote checkout refreshed from the selected ref, preserving installed build artifacts until upstream rebuilds them |
 | `state_dir` | string | `"~/.dante/nemoclaw"` | No | Remote directory used for task-managed state, failure artifacts, metrics, and `deploy.env` |
@@ -182,6 +186,7 @@ Leave `agent_name` unset or set to `openclaw` for the normal OpenClaw install pa
 | `openclaw_otel_listen_port` | integer | `4318` | No | Host TCP port published to the OTLP/HTTP receiver inside the collector. Startup fails if the collector exits or the listener is not reachable from the host |
 | `openclaw_otel_traces_file` | string | `"openclaw-traces.jsonl"` | No | File name under `openclaw_otel_output_dir` where the collector writes OpenClaw OTLP trace exports |
 | `openclaw_otel_pull_image` | boolean | `true` | No | If true, pull the configured OTEL collector image before starting the container |
+| `openclaw_restart_approval_timeout_seconds` | integer | `300` | No | Wait up to this many seconds for an explicitly reviewed local CLI scope-upgrade approval during native gateway restart. Range: `0`–`300`; `0` fails immediately. Retries every 5 seconds only for `scope upgrade pending approval`; never approves devices automatically. |
 | `openclaw_provider_timeout_seconds` | integer | `300` | No | Timeout written to OpenClaw's generated inference provider config after install. Keep this above the cold-start latency of slow local or self-hosted providers |
 | `public_dashboard_forward` | boolean | `false` | No | Legacy escape hatch. If true, pass the host dashboard origin into the upstream installer and record a host-facing dashboard URL for `validate-nemoclaw`. The preferred path is the Dante Visualizer proxy, which does not require the OpenClaw dashboard to bind `0.0.0.0` |
 | `agent_name` | string | `"openclaw"` | No | Agent runtime passed to the installer as `NEMOCLAW_AGENT`. Leave unset or use `openclaw` for the default OpenClaw path; use `hermes` only when intentionally onboarding the Hermes agent |
@@ -514,7 +519,11 @@ Current upstream OpenClaw can reject its native restart with `scope upgrade
 pending approval` and a `requestId`. NemoClaw automatically settles only
 pairing, read, and write scopes; a local CLI request for `operator.admin`
 requires explicit operator review and approval. Retrying the restart does not
-grant that scope.
+grant that scope. DANTE waits up to `openclaw_restart_approval_timeout_seconds`
+(default `300`, maximum `300`) and retries that exact pending-approval failure
+every 5 seconds so an operator can approve the verified request while the same
+deploy task remains active. Set `0` to fail immediately. Other restart failures
+fail immediately.
 
 For a root-owned NemoClaw installation on Spark, SSH to the target host and use
 the same sandbox name as the failed deployment. The following helper invokes
@@ -556,5 +565,9 @@ openclaw_native gateway restart --safe --skip-deferral --json
 
 Do not use `--latest`, bulk approvals, or disabled authentication to clear this
 failure. If the request ID changes, inspect the new request before approving
-it. Then rerun DANTE deployment and validation; follow the resume guidance
-above if the runner was replaced.
+it. While DANTE is waiting, approve the reviewed request and let its next
+restart attempt complete; no installer rerun is needed. A fresh onboarding or
+sandbox rebuild intentionally excludes machine-local identity and pairing state,
+so it can create a different local CLI device and a new approval request. If the
+wait expired, inspect the current sandbox and request before choosing the retry
+boundary; follow the resume guidance above if the runner was replaced.

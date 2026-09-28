@@ -19,6 +19,53 @@ import (
 	"gotest.tools/v3/assert"
 )
 
+func TestChatSmokeUsesConfiguredTimeoutForBothTransports(t *testing.T) {
+	task := Task{conf: types.Config{ValidationTimeoutSeconds: 237}}
+	script := task.buildValidateScript()
+	timeoutStart := strings.Index(script, "VALIDATION_TIMEOUT_SECONDS=")
+	assert.Assert(t, timeoutStart >= 0)
+	timeoutLine := strings.SplitN(script[timeoutStart:], "\n", 2)[0]
+	functionStart := strings.Index(script, "sandbox_curl_chat() {")
+	assert.Assert(t, functionStart >= 0)
+	functionEnd := strings.Index(script[functionStart:], "\n}\n")
+	assert.Assert(t, functionEnd > 0)
+	sandboxFunction := script[functionStart : functionStart+functionEnd+3]
+	hostStart := strings.Index(script, `candidate_response="$(curl --max-time`)
+	assert.Assert(t, hostStart >= 0)
+	hostEnd := strings.Index(script[hostStart:], `2>&1 || true)"`)
+	assert.Assert(t, hostEnd > 0)
+	hostCommand := script[hostStart : hostStart+hostEnd+len(`2>&1 || true)"`)]
+
+	for _, transport := range []string{"host-forward", "sandbox-local"} {
+		t.Run(transport, func(t *testing.T) {
+			root := t.TempDir()
+			argsPath := filepath.Join(root, "curl-args.txt")
+			assert.NilError(t, os.WriteFile(filepath.Join(root, "curl"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$CURL_ARGS_FILE\"\nprintf 'OPENCLAW_OK\\n'\n"), 0755))
+			setup := "set -eu\n" + timeoutLine + `
+SANDBOX_NAME=nemoclaw
+openclaw_token=fixture-token
+candidate_url=http://127.0.0.1:18789/v1/chat/completions
+sandbox_container_id() { printf 'fixture-container\n'; }
+sandbox_network_exec() { shift; "$@"; }
+`
+			command := hostCommand
+			if transport == "sandbox-local" {
+				command = sandboxFunction + "\nsandbox_curl_chat /v1/chat/completions"
+			}
+			cmd := exec.Command("bash", "-c", setup+command)
+			cmd.Env = append(os.Environ(), "PATH="+root+":"+os.Getenv("PATH"), "CURL_ARGS_FILE="+argsPath)
+			output, err := cmd.CombinedOutput()
+			assert.NilError(t, err, string(output))
+			args, err := os.ReadFile(argsPath)
+			assert.NilError(t, err)
+			assert.Assert(t, strings.HasPrefix(string(args), "--max-time\n237\n-fsS\n"), string(args))
+			assert.Assert(t, strings.Contains(string(args), "http://127.0.0.1:18789/v1/chat/completions\n"))
+			assert.Assert(t, strings.Contains(string(args), `"max_tokens":8`))
+			assert.Assert(t, strings.Contains(string(args), `"reasoning_effort":"none"`))
+		})
+	}
+}
+
 func TestTask_GetName(t *testing.T) {
 	task := Task{}
 	assert.Equal(t, task.GetName(), TaskName)
@@ -91,7 +138,7 @@ func TestBuildValidateScriptContainsDanteValidationGates(t *testing.T) {
 		"sandbox_curl_get()",
 		"write_openai_chat_probe()",
 		`"model":"openclaw/default"`,
-		`curl --max-time 30 -fsS`,
+		`curl --max-time "$VALIDATION_TIMEOUT_SECONDS" -fsS`,
 		`"max_tokens":8`,
 		`"reasoning_effort":"none"`,
 		"resolve_direct_backend_base_url()",

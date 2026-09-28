@@ -104,7 +104,7 @@ When remote collection is enabled, the task also captures:
 - Raw AIPerf metrics, summary, and per-cell artifacts
 - Destroy metrics when destroy tasks have already run
 
-The OpenClaw gateway log is captured from `/tmp/gateway.log` inside the OpenShell sandbox container. If the workflow destroys the sandbox before `archive-nemoclaw-run`, Dante records a warning in `telemetry/archive-warnings.txt` instead of failing the archive.
+The OpenClaw gateway log is captured from `/tmp/gateway.log` inside the OpenShell sandbox container. When present, its persistent mirror at `/sandbox/.openclaw/logs/gateway-persistent.log` is also saved as `runtime/openclaw/gateway-persistent.log`, preserving earlier gateway history. Native sandbox discovery matches OpenShell ownership, sandbox name, and the default workspace across gateway namespaces; older container names remain supported. Ambiguous matches are skipped with discovery diagnostics. If the workflow destroys the sandbox before `archive-nemoclaw-run`, Dante records a warning in `telemetry/archive-warnings.txt` instead of failing the archive.
 
 OpenClaw OTEL traces are captured from the host-side collector output directory, not from inside the sandbox. If collector startup fails, `collector.log` and `metrics.json` are still archived when present so startup errors are visible in the run bundle. If `deploy-nemoclaw` did not enable OpenClaw diagnostics or the collector produced no files, the `telemetry/openclaw-otel/` directory is simply absent.
 

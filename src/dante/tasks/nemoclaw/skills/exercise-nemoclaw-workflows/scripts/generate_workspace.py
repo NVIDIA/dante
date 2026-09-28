@@ -442,6 +442,13 @@ def provider_config_for_profile(provider: str, profile: dict[str, object]) -> di
         provider_config["hermes_aiperf_model"] = model
         provider_config["aiperf_tokenizer"] = tokenizer
         provider_config["aiperf_tokenizer_models"] = [model]
+        # Ollama's OpenAI endpoint consumes max_tokens, not AIPerf's default
+        # max_completion_tokens. Keep the benchmark output cap effective.
+        provider_config["direct_extra_args"] = ["--use-legacy-max-tokens"]
+        if model == OLLAMA_MODEL:
+            # AIPerf 0.8 can coerce even JSON extra-input strings to null.
+            # Inject the literal string after AIPerf serializes its request.
+            provider_config["direct_request_body_overrides"] = {"reasoning_effort": "none"}
         return provider_config
     if provider != "nim":
         return provider_config
@@ -519,7 +526,8 @@ def render_aiperf_direct_target(provider_config: dict[str, object]) -> str:
     extra_args = provider_config.get("direct_extra_args")
     if extra_args:
         target += "\n        extra_args:\n" + render_string_list([str(arg) for arg in extra_args], 10)
-    request_body_overrides = provider_config.get("request_body_overrides")
+    request_body_overrides = dict(provider_config.get("request_body_overrides") or {})
+    request_body_overrides.update(provider_config.get("direct_request_body_overrides") or {})
     if isinstance(request_body_overrides, dict) and request_body_overrides:
         target += "\n        request_body_overrides:\n" + render_request_body_overrides(request_body_overrides, 10)
     return target
@@ -860,6 +868,7 @@ def render_tasks(
     inference_model: {inference_model}
     inference_endpoint_url: {inference_endpoint_url}{inference_preferred_api_block}{ollama_require_tools_block}
     openclaw_provider_timeout_seconds: {OPENCLAW_PROVIDER_TIMEOUT_SECONDS}
+    openclaw_restart_approval_timeout_seconds: 300
     install_timeout_seconds: 3600
     onboard_session_mode: "auto"
     public_dashboard_forward: false
