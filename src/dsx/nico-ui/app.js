@@ -952,12 +952,12 @@
             ? `<select class="operator-perspective" aria-label="Operator view"${mutationBusy ? " disabled" : ""}>${context.availablePerspectives.map((perspective) => `<option value="${perspective}" ${context.activePerspective === perspective ? "selected" : ""}>${perspective === "provider" ? (context.providerAdmin ? "Provider admin" : "Provider viewer") : "Tenant admin"}</option>`).join("")}</select>`
             : `<strong>${context.activePerspective === "provider" ? (context.providerAdmin ? "Provider admin" : "Provider viewer") : context.activePerspective === "tenant" ? "Tenant admin" : "Read only"}</strong>`}
         </div>
-        <div class="site-label">${state.activeSiteId === allSitesScope ? "Inventory scope" : "Active site"}</div>
-        <div class="site-select-row">${icon("i-network", "icon")}<select class="site-select" aria-label="Inventory site scope" ${sites.length + (showAggregateScope ? 1 : 0) > 1 ? "" : "disabled"}>
+        <label class="site-label" for="inventory-site-scope">${state.activeSiteId === allSitesScope ? "Inventory scope" : "Active site"}</label>
+        <div class="site-select-row"><select id="inventory-site-scope" class="site-select" aria-label="Inventory site scope" ${sites.length + (showAggregateScope ? 1 : 0) > 1 ? "" : "disabled"}>
           ${showAggregateScope ? `<option value="${allSitesScope}" ${state.activeSiteId === allSitesScope ? "selected" : ""}>All returned site scopes${unknownSiteIds.length && context.activePerspective !== "tenant" ? ` · ${unknownSiteIds.length} unknown` : ""}</option>` : ""}
-          ${sites.map((site) => `<option value="${escapeHTML(site.id)}" ${site.id === selectedSite.id ? "selected" : ""}>${escapeHTML(site.name)} · ${escapeHTML(site.location.city)}</option>`).join("")}
+          ${sites.map((site) => `<option value="${escapeHTML(site.id)}" ${site.id === selectedSite.id ? "selected" : ""}>${escapeHTML(site.name)}${site.location.city && site.location.city !== "—" ? ` · ${escapeHTML(site.location.city)}` : ""}</option>`).join("")}
         </select></div>
-        <div class="site-meta">${selectedSite.isOnline === true ? '<span class="live-dot"></span>' : ""}${escapeHTML(selectedSite.status)}${selectedSite.id ? ` · ${escapeHTML(siteConnection)} · ${escapeHTML(siteObservation)}` : " · aggregated, not a site"}</div>
+        <div class="site-meta"><span class="site-status-dot${selectedSite.isOnline === true ? " is-online" : ""}" aria-hidden="true"></span><div><div>${escapeHTML(selectedSite.status)}${selectedSite.id ? ` · ${escapeHTML(siteConnection)}` : " · aggregated, not a site"}</div>${selectedSite.id ? `<div class="site-updated">${escapeHTML(siteObservation.replace(/^record updated /, "Updated "))}</div>` : ""}</div></div>
       </div>
       ${nav.map(([section, items]) => `
         <div class="nav-section-label">${section}</div>

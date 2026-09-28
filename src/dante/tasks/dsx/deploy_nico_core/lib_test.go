@@ -4,6 +4,7 @@
 package deploy_nico_core
 
 import (
+	shared "github.com/nvidia/dante/src/dante/pkg/dsx/nico/release/types"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,7 +27,7 @@ func TestDeployNicoCoreDryRunIncludesReadinessGate(t *testing.T) {
 	})
 
 	task := Task{
-		conf:         types.Config{SourcePath: "/srv/nico"},
+		conf:         types.Config{Config: shared.Config{SourcePath: "/srv/nico"}},
 		workflowConf: tasks.WorkflowConfig{},
 	}
 	result, err := task.Run(tasks.WorkflowResults{})

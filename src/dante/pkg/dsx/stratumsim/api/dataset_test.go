@@ -37,6 +37,16 @@ func parsedFixture(t *testing.T) *Dataset {
 	return d
 }
 
+func TestDatasetPortMapPreservesManagementIdentity(t *testing.T) {
+	d, err := ParseDataset([]byte(strings.Replace(fixture, "port: 19001", "port: 19001, endpoint_mode: port_map, management_interface: bmc", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(d.Payload()), `"endpoint_mode":"port_map"`) || !strings.Contains(string(d.Payload()), `"management_interface":"bmc"`) {
+		t.Fatal("native management endpoint configuration was lost")
+	}
+}
+
 func TestDatasetCanonicalIdentityAndPrivatePayload(t *testing.T) {
 	d := parsedFixture(t)
 	var object any

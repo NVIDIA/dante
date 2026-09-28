@@ -4,6 +4,12 @@
 
 `deploy-nico-site-agent` idempotently installs or upgrades the site-local agent after Core, REST, and Flow are reachable. It reuses the prior site UUID or generates one, seeds the matching REST site record, pre-applies its NICo client certificate, creates the per-site Temporal namespace, and then installs the chart with the resolved identity. DANTE forces its PostgreSQL, Core, Flow, Temporal, and site-manager endpoints to absolute `*.svc.cluster.local.` DNS names.
 
+For an additional site, first register the Site through REST and provision its
+own database, Core, pairing secret and certificate trust. Set
+`prepare_dependencies: false`, `site_uuid`, and an explicit `core_address`.
+A non-default namespace rejects the single-site bootstrap. The explicit Core
+address is retained across redeploys; it overrides the default vmctl endpoint.
+
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |
@@ -21,6 +27,7 @@
 | `wait_jobs` | boolean | `true` | No | Wait for hook jobs |
 | `timeout_seconds` | integer | `600` | No | Helm timeout |
 | `prepare_dependencies` | boolean | `true` | No | Prepare the REST site record, certificate, and Temporal namespace |
+| `core_address` | string | Default Core service | Separate site | Explicit Core gRPC host:port; required outside `nico-rest` |
 | `site_uuid` | string | Prior installation or generated UUID | No | Stable site identity override |
 | `site_name` | string | `siteName` in prerequisite values | No | Site name used for the REST record |
 | `organization` | string | `ncx` | No | NICo organization used for the REST record |

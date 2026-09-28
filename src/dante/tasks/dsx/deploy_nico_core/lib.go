@@ -4,6 +4,7 @@
 package deploy_nico_core
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/eventbus"
@@ -34,6 +35,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if t.conf.Skip != nil && *t.conf.Skip {
 		log.Notice("deploy-nico-core skipped")
 		return r, nil
+	}
+	if (t.conf.Manage == nil || *t.conf.Manage) && t.conf.Namespace != "" && t.conf.Namespace != "nico-system" && (t.conf.PostgreSQLCluster == "" || t.conf.PostgreSQLDatabase == "") {
+		return r, fmt.Errorf("a separate Core namespace requires explicit postgresql_cluster and postgresql_database")
 	}
 	source, values := t.conf.SourcePath, t.conf.ValuesPath
 	if r.ConfigureNico != nil {
@@ -69,13 +73,17 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		conf.Values = withPreservedValues(conf.Values, preserved)
 		log.Notice("deploy-nico-core: carrying nico-api's event-bus wiring through the upgrade (set by wire-nico-event-bus)")
 	}
-	result, err := shared.DeployWith(client, conf, source, values, shared.Defaults{
+	requiredNamespaces := []string{"forge-system"}
+	if conf.Namespace != "" && conf.Namespace != "nico-system" {
+		requiredNamespaces = nil
+	}
+	result, err := shared.DeployWith(client, conf.Config, source, values, shared.Defaults{
 		Phase: TaskName, RelativeChart: "helm", RelativeValues: "helm-prereqs/values/nico-core.yaml",
 		Release: "nico", Namespace: "nico-system",
-		RequiredNamespaces: []string{"forge-system"},
+		RequiredNamespaces: requiredNamespaces,
 		Values:             imageDefaults,
 	}, func(req nico.ChartRequest) (nico.PhaseResult, error) {
-		if err := client.WaitForPostgreSQLWritable(nico.PostgreSQLReadinessRequest{}); err != nil {
+		if err := client.WaitForPostgreSQLWritable(nico.PostgreSQLReadinessRequest{Namespace: conf.PostgreSQLNamespace, ClusterName: conf.PostgreSQLCluster, Database: conf.PostgreSQLDatabase}); err != nil {
 			return nico.PhaseResult{}, err
 		}
 		return client.DeployChart(req)

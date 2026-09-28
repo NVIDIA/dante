@@ -49,7 +49,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	result, err := client.Deploy(context.Background(), stratumsim.Request{
 		Workspace: t.workflowConf.Global.WorkspaceDir, Namespace: t.conf.Namespace, Name: t.conf.Name,
 		Image: t.conf.Image, DatasetFile: t.conf.DatasetFile, Racks: t.conf.Racks,
-		ImagePullSecrets: t.conf.ImagePullSecrets, CPURequest: t.conf.CPURequest, CPULimit: t.conf.CPULimit,
+		RedfishSerialFormat: t.conf.RedfishSerialFormat,
+		EndpointMode:        t.conf.EndpointMode,
+		ImagePullSecrets:    t.conf.ImagePullSecrets, CPURequest: t.conf.CPURequest, CPULimit: t.conf.CPULimit,
 		MemoryRequest: t.conf.MemoryRequest, MemoryLimit: t.conf.MemoryLimit, TimeoutSeconds: t.conf.TimeoutSeconds,
 	})
 	if err != nil {
