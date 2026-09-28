@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // expectedResourcePageSize is the number of resources read in each NICo page.
@@ -467,6 +468,14 @@ func normalizeExpectedResourceSpec(spec *ExpectedResourceSpec) (expectedResource
 		}
 	}
 
+	for _, field := range []string{"chassisSerialNumber", "switchSerialNumber", "shelfSerialNumber"} {
+		if value, exists := normalized[field]; exists {
+			serial, ok := value.(string)
+			if !ok || utf8.RuneCountInString(serial) > 32 {
+				return expectedResourceDefinition{}, fmt.Errorf("%s must be a string of at most 32 characters", field)
+			}
+		}
+	}
 	if err := validateExpectedResourceCredentials(spec.Kind, spec.CreateCredentials); err != nil {
 		return expectedResourceDefinition{}, err
 	}

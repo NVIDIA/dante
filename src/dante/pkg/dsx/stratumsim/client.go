@@ -36,7 +36,7 @@ func (c *Client) Deploy(ctx context.Context, request Request) (Result, error) {
 		return Result{}, err
 	}
 	selection := selectionHash(selected)
-	result := Result{Namespace: req.Namespace, Name: req.Name, DatasetSHA256: dataset.SHA256, Devices: []Device{}, Planned: c.dryRun}
+	result := Result{EndpointMode: req.EndpointMode, Namespace: req.Namespace, Name: req.Name, DatasetSHA256: dataset.SHA256, Devices: []Device{}, Planned: c.dryRun}
 	if c.dryRun {
 		for _, item := range selected {
 			result.Devices = append(result.Devices, Device{Label: item.Label, Type: item.Type})
@@ -116,6 +116,12 @@ func (c *Client) Deploy(ctx context.Context, request Request) (Result, error) {
 	result.Devices, err = runtimeDevices(req, observed)
 	if err != nil {
 		return Result{}, err
+	}
+	if req.EndpointMode == "pod-ports" {
+		if len(existingServices) > 1 {
+			return Result{}, fmt.Errorf("cannot switch to pod-ports while device Services exist; destroy this simulator or use a separate deployment")
+		}
+		return c.publishPodPorts(ctx, req, dataset.SHA256, selection, result)
 	}
 	log.Info("Publishing observed StratumSIM management listeners", "devices", len(result.Devices))
 	wanted := map[string]bool{req.Name + "-api": true}

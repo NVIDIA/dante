@@ -57,6 +57,7 @@ import (
 	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus"
 	analyze_nico_run "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run"
 	build_nico_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images"
+	build_nico_simulator_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_simulator_images"
 	build_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/build_rms_tests"
 	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source"
 	configure_nico "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico"
@@ -95,6 +96,7 @@ import (
 	diagnose_nico "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico"
 	exercise_nico_machine_flow "github.com/nvidia/dante/src/dante/tasks/dsx/exercise_nico_machine_flow"
 	export_nico_kubeconfig "github.com/nvidia/dante/src/dante/tasks/dsx/export_nico_kubeconfig"
+	import_nico_expected_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/import_nico_expected_inventory"
 	install_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/install_nico_vm_prereqs"
 	nico_add_machine_a_tron_instance "github.com/nvidia/dante/src/dante/tasks/dsx/nico_add_machine_a_tron_instance"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
@@ -102,6 +104,7 @@ import (
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config"
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets"
 	recreate_nico_hosts "github.com/nvidia/dante/src/dante/tasks/dsx/recreate_nico_hosts"
+	register_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/register_nico_simulator_site"
 	uninstall_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/uninstall_nico_vm_prereqs"
 	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico"
 	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host"
@@ -265,6 +268,8 @@ var (
 		"analyze-nico-run": analyze_nico_run.InitTask,
 		// build_nico_images.InitTask located at tasks/dsx/build_nico_images/lib.go:24:1,
 		"build-nico-images": build_nico_images.InitTask,
+		// build_nico_simulator_images.InitTask located at tasks/dsx/build_nico_simulator_images/lib.go:20:1,
+		"build-nico-simulator-images": build_nico_simulator_images.InitTask,
 		// build_rms_tests.InitTask located at tasks/dsx/build_rms_tests/lib.go:30:1,
 		"build-rms-tests": build_rms_tests.InitTask,
 		// checkout_nico_source.InitTask located at tasks/dsx/checkout_nico_source/lib.go:24:1,
@@ -273,7 +278,7 @@ var (
 		"configure-nico": configure_nico.InitTask,
 		// configure_nico_registry_trust.InitTask located at tasks/dsx/configure_nico_registry_trust/lib.go:24:1,
 		"configure-nico-registry-trust": configure_nico_registry_trust.InitTask,
-		// deploy_nico_core.InitTask located at tasks/dsx/deploy_nico_core/lib.go:28:1,
+		// deploy_nico_core.InitTask located at tasks/dsx/deploy_nico_core/lib.go:29:1,
 		"deploy-nico-core": deploy_nico_core.InitTask,
 		// deploy_nico_flow.InitTask located at tasks/dsx/deploy_nico_flow/lib.go:27:1,
 		"deploy-nico-flow": deploy_nico_flow.InitTask,
@@ -297,7 +302,7 @@ var (
 		"deploy-nico-vms": deploy_nico_vms.InitTask,
 		// deploy_rms.InitTask located at tasks/dsx/deploy_rms/lib.go:27:1,
 		"deploy-rms": deploy_rms.InitTask,
-		// deploy_rms_tests.InitTask located at tasks/dsx/deploy_rms_tests/lib.go:30:1,
+		// deploy_rms_tests.InitTask located at tasks/dsx/deploy_rms_tests/lib.go:33:1,
 		"deploy-rms-tests": deploy_rms_tests.InitTask,
 		// deploy_stratum_sim.InitTask located at tasks/dsx/deploy_stratum_sim/lib.go:28:1,
 		"deploy-stratum-sim": deploy_stratum_sim.InitTask,
@@ -329,9 +334,9 @@ var (
 		"destroy-nico-site-agent": destroy_nico_site_agent.InitTask,
 		// destroy_nico_vms.InitTask located at tasks/dsx/destroy_nico_vms/lib.go:26:1,
 		"destroy-nico-vms": destroy_nico_vms.InitTask,
-		// destroy_rms.InitTask located at tasks/dsx/destroy_rms/lib.go:29:1,
+		// destroy_rms.InitTask located at tasks/dsx/destroy_rms/lib.go:28:1,
 		"destroy-rms": destroy_rms.InitTask,
-		// destroy_rms_tests.InitTask located at tasks/dsx/destroy_rms_tests/lib.go:30:1,
+		// destroy_rms_tests.InitTask located at tasks/dsx/destroy_rms_tests/lib.go:33:1,
 		"destroy-rms-tests": destroy_rms_tests.InitTask,
 		// destroy_stratum_sim.InitTask located at tasks/dsx/destroy_stratum_sim/lib.go:29:1,
 		"destroy-stratum-sim": destroy_stratum_sim.InitTask,
@@ -341,6 +346,8 @@ var (
 		"exercise-nico-machine-flow": exercise_nico_machine_flow.InitTask,
 		// export_nico_kubeconfig.InitTask located at tasks/dsx/export_nico_kubeconfig/lib.go:24:1,
 		"export-nico-kubeconfig": export_nico_kubeconfig.InitTask,
+		// import_nico_expected_inventory.InitTask located at tasks/dsx/import_nico_expected_inventory/lib.go:25:1,
+		"import-nico-expected-inventory": import_nico_expected_inventory.InitTask,
 		// install_nico_vm_prereqs.InitTask located at tasks/dsx/install_nico_vm_prereqs/lib.go:24:1,
 		"install-nico-vm-prereqs": install_nico_vm_prereqs.InitTask,
 		// nico_add_machine_a_tron_instance.InitTask located at tasks/dsx/nico_add_machine_a_tron_instance/lib.go:31:1,
@@ -355,6 +362,8 @@ var (
 		"prepare-rms-stratumsim-assets": prepare_rms_stratumsim_assets.InitTask,
 		// recreate_nico_hosts.InitTask located at tasks/dsx/recreate_nico_hosts/lib.go:27:1,
 		"recreate-nico-hosts": recreate_nico_hosts.InitTask,
+		// register_nico_simulator_site.InitTask located at tasks/dsx/register_nico_simulator_site/lib.go:22:1,
+		"register-nico-simulator-site": register_nico_simulator_site.InitTask,
 		// uninstall_nico_vm_prereqs.InitTask located at tasks/dsx/uninstall_nico_vm_prereqs/lib.go:24:1,
 		"uninstall-nico-vm-prereqs": uninstall_nico_vm_prereqs.InitTask,
 		// validate_nico.InitTask located at tasks/dsx/validate_nico/lib.go:34:1,
@@ -365,7 +374,7 @@ var (
 		"validate-nico-hardware": validate_nico_hardware.InitTask,
 		// validate_nico_registry.InitTask located at tasks/dsx/validate_nico_registry/lib.go:24:1,
 		"validate-nico-registry": validate_nico_registry.InitTask,
-		// validate_rms.InitTask located at tasks/dsx/validate_rms/lib.go:30:1,
+		// validate_rms.InitTask located at tasks/dsx/validate_rms/lib.go:33:1,
 		"validate-rms": validate_rms.InitTask,
 		// apply_event_bus_cert_resources.InitTask located at tasks/dsx-exchange/apply_event_bus_cert_resources/lib.go:25:1,
 		"apply-event-bus-cert-resources": apply_event_bus_cert_resources.InitTask,

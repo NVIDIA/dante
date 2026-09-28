@@ -49,6 +49,22 @@ func IsRetryableMachineFlowReadError(err error) bool {
 // OpenMachineFlow validates the deployed baseline machine-flow contract and
 // authenticates a session used by the task's individual machine-flow operations.
 func (c *LifecycleHTTPClient) OpenMachineFlow(ctx context.Context, request MachineFlowRequest) (*MachineFlowSession, []LifecycleOperationResult, error) {
+	return c.openMachineFlow(ctx, request, validateMachineFlowOpenAPIContract)
+}
+
+// OpenInventoryFlow authenticates inventory-only tasks without requiring power,
+// validation, or provisioning endpoints. Each inventory operation validates its
+// own contract before writing.
+func (c *LifecycleHTTPClient) OpenInventoryFlow(ctx context.Context, request MachineFlowRequest) (*MachineFlowSession, []LifecycleOperationResult, error) {
+	return c.openMachineFlow(ctx, request, func(req LifecycleRequest) (LifecycleOperationResult, error) {
+		return validateMachineFlowOpenAPIOperations(req, "validate-inventory-session-contract", "Inventory session operations present", "inventory session", []machineFlowOpenAPIOperation{
+			{method: http.MethodGet, route: "/v2/org/{org}/nico/service-account/current"},
+			{method: http.MethodGet, route: "/v2/org/{org}/nico/infrastructure-provider/current"},
+		})
+	})
+}
+
+func (c *LifecycleHTTPClient) openMachineFlow(ctx context.Context, request MachineFlowRequest, validate func(LifecycleRequest) (LifecycleOperationResult, error)) (*MachineFlowSession, []LifecycleOperationResult, error) {
 	req := LifecycleRequest{
 		BaseURL: request.BaseURL, TokenURL: request.TokenURL, ClientID: request.ClientID,
 		ClientSecret: request.ClientSecret, Organization: request.Organization,
@@ -58,7 +74,7 @@ func (c *LifecycleHTTPClient) OpenMachineFlow(ctx context.Context, request Machi
 	if err := normalizeLifecycleRequest(&req); err != nil {
 		return nil, nil, fmt.Errorf("normalize NICo machine-flow request: %w", err)
 	}
-	contractOp, err := validateMachineFlowOpenAPIContract(req)
+	contractOp, err := validate(req)
 	operations := []LifecycleOperationResult{contractOp}
 	if err != nil {
 		return nil, operations, err

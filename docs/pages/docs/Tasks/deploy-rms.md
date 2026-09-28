@@ -8,11 +8,11 @@ task does not deploy a device environment or run RMS tests.
 
 For the complete MicroK8s test workflow, including the device environment,
 fresh RMS test processes, test runner, Visualizer, and cleanup, see
-[RMS tests on MicroK8s](../../../examples/dsx/RMS_MICROK8S.md).
+[RMS tests on MicroK8s](https://github.com/NVIDIA/dante/blob/dev/docs/examples/dsx/RMS_MICROK8S.md).
 
 ## Example
 
-Copy [`dante-deploy-rms-microk8s.yaml`](../../../examples/dsx/dante-deploy-rms-microk8s.yaml)
+Copy [`dante-deploy-rms-microk8s.yaml`](https://github.com/NVIDIA/dante/blob/dev/docs/examples/dsx/dante-deploy-rms-microk8s.yaml)
 to the workspace as `dante.yaml`. Set `ssh.ip_address`, `ssh.user`,
 and `tasks.deploy-rms.source_path`. The example pins public nv-rms commit
 `9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb`.

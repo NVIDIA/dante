@@ -268,8 +268,17 @@ func (c Client) DeployFlow(req FlowRequest) (PhaseResult, error) {
 
 // DeploySiteAgent installs the site-agent with absolute Kubernetes service DNS names.
 func (c Client) DeploySiteAgent(req ChartRequest) (PhaseResult, error) {
+	return c.DeploySiteAgentAt(req, "")
+}
+
+// DeploySiteAgentAt keeps a separately registered site attached to its own
+// Core endpoint instead of applying the single-site lab default.
+func (c Client) DeploySiteAgentAt(req ChartRequest, coreAddress string) (PhaseResult, error) {
 	req.Values = cloneValues(req.Values)
 	forceSiteAgentServiceDNS(req.Values)
+	if err := setSiteAgentCoreAddress(req.Values, coreAddress); err != nil {
+		return PhaseResult{}, err
+	}
 	return c.DeployChart(req)
 }
 
