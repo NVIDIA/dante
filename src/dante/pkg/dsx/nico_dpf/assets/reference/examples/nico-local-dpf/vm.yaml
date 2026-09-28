@@ -182,8 +182,10 @@ vms:
       tag: nico-local-dpf/host
       build:
         path: host
-    # The native ARM Scout loader and its RAM filesystem exceed the 4 GiB budget.
-    memory_mib: 8192
+    # The native ARM Scout loader and its RAM filesystem exceed the 4 GiB budget;
+    # matches the sizing observed on real deployed hosts (32 GiB, 4 vCPUs).
+    cpus: 4
+    memory_mib: 32768
     depends_on: [nico-local-dpf-nico]
     arch: host
     smbios:
@@ -203,7 +205,7 @@ vms:
     image: nico-local-dpf/dpu-target
     depends_on: [nico-local-dpf-nico, nico-local-dpf-tor]
     arch: aarch64
-    cpus: 8
+    cpus: 4
     memory_mib: 8192
     smbios:
       manufacturer: Nvidia
@@ -317,7 +319,7 @@ vms:
     image: nico-local-dpf/dpu-target
     depends_on: [nico-local-dpf-nico, nico-local-dpf-tor]
     arch: aarch64
-    cpus: 8
+    cpus: 4
     memory_mib: 8192
     smbios:
       manufacturer: Nvidia
