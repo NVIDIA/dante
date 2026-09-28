@@ -50,7 +50,7 @@ For an AWS/CSP workspace, `terraform.tfstate`, `terraform.tfstate.backup`, and g
 | AWS EC2/CSP provisioned VM | Blank `ssh.ip_address`; DANTE fills host from `provision-nemoclaw-vm` result, including `127.0.0.1:<port>` when using provision-managed AWS SSM | `ubuntu` with generated `.dante/ssh` key unless `ssh.ssh_key_path` is set | Host-mounted `$HOME/.aws`, `terraform.tfstate`, generated `.dante/ssh` | `deploy-nemoclaw-with-*`, `destroy-nemoclaw-with-*`, `deploy-nemohermes-with-*`, `destroy-nemohermes-with-*`; generated CSP workflows include provision first and deprovision last |
 | Existing AWS EC2 VM | Explicit `ssh.ip_address` or `DANTE_SSH_IPADDRESS` | `ubuntu` with `ssh.ssh_key_path` or a workspace key | No provisioning state required unless DANTE owns lifecycle | `deploy-nemoclaw-with-*`, `destroy-nemoclaw-with-*`, `deploy-nemohermes-with-*`, `destroy-nemohermes-with-*` |
 
-Keep checked-in generated configs under `ci/workspaces` at `global.exec_mode: "dry-run"` so repository examples and CI snapshots do not launch real infrastructure by default. Keep host-local generated workspaces under `$HOME` at `global.exec_mode: "standard"` so actual Spark/CSP runs execute normally. Keep `global.block_on_exit: "always"` in both locations. Include `-e DANTE_GLOBAL_BLOCKONEXIT=never` on every Docker-based Dante command so local runs comply with the repository command policy.
+Generate runtime workspaces outside `ci/workspaces` with `global.exec_mode: "standard"`. Use `dry-run` in validation copies. Keep `global.block_on_exit: "always"`, enable the Visualizer on `0.0.0.0`, and publish its YAML port on `127.0.0.1`. Do not override block-on-exit in Docker commands.
 
 Keep provider-plus-agent configs in the same workspace. Use
 `dante-ollama-nemoclaw.yaml`, `dante-vllm-nemoclaw.yaml`, and
@@ -169,17 +169,9 @@ those preserved credential files.
 After generation, fill only local secret files. Do not copy `reports`, `.dante`,
 Terraform state, or credentials from an unrelated workspace.
 
-The checked-in CSP workspace lives at `ci/workspaces/nemoclaw_scheduled`.
-After changing NemoClaw provider workflows or workspace generation, regenerate
-it from the repository root:
-
-```bash
-python3 src/dante/tasks/nemoclaw/skills/exercise-nemoclaw-workflows/scripts/generate_workspace.py \
-  --profile csp \
-  --aiperf-profile spark-balanced \
-  --output ci/workspaces/nemoclaw_scheduled \
-  --force
-```
+Generate runtime and validation workspaces outside `ci/workspaces`, such as under
+`/tmp`. NemoClaw has no checked-in CI workspace. Refresh the public examples with
+`scripts/generate_examples.py` after changing the generator.
 
 ## Provider YAML Readability
 
@@ -566,7 +558,7 @@ Do not copy generated keys between unrelated workspaces. If a workspace is clone
 
 ## Baseline Provider YAML
 
-This template exercises the full NemoClaw task family. For DGX Spark or an existing EC2 VM, replace placeholder host and user values. For a provisioned CSP workspace, keep `ssh.ip_address` and task-level `hostname` fields blank and use `ssh.user: "ubuntu"` so DANTE can consume the `provision-nemoclaw-vm` result. The checked-in CSP workspace uses `global.exec_mode: "dry-run"`, `global.block_on_exit: "always"`, `tofu.iac_directory: "/iac"`, and `tofu.output_dir: "iac"`; host-local CSP workspaces generated under `$HOME` use `global.exec_mode: "standard"`. Materialize this as one of the six `dante-<provider>-<agent>.yaml` files and keep only the workflow pair plus the direct provider and agent AIPerf targets for that provider/agent combination.
+This template exercises the full NemoClaw task family. For DGX Spark or an existing EC2 VM, replace placeholder host and user values. For a provisioned CSP workspace, keep `ssh.ip_address` and task-level `hostname` fields blank and use `ssh.user: "ubuntu"` so DANTE can consume the `provision-nemoclaw-vm` result. A CSP validation copy uses `global.exec_mode: "dry-run"`, `global.block_on_exit: "always"`, `tofu.iac_directory: "/iac"`, and `tofu.output_dir: "iac"`; host-local CSP workspaces generated under `$HOME` use `global.exec_mode: "standard"`. Materialize this as one of the six `dante-<provider>-<agent>.yaml` files and keep only the workflow pair plus the direct provider and agent AIPerf targets for that provider/agent combination.
 
 The baseline task blocks include the standard comments. When materializing the
 workflow list into a real workspace, keep workflows as compact comma-separated
@@ -1032,8 +1024,7 @@ run_dante_exec () {
   mkdir -p "$WORKSPACE/reports"
   docker run --rm -it \
     --name dante-local-run-spark1 \
-    --network=host \
-    -e DANTE_GLOBAL_BLOCKONEXIT=never \
+    --publish 127.0.0.1:8888:8888 \
     --mount type=bind,source="$WORKSPACE",target=/workspace \
     --env-file "$WORKSPACE/.env" \
     --env-file "$WORKSPACE/.nemoclaw_env" \
@@ -1087,6 +1078,24 @@ successful boundary checkpoint before the recorded task:
 ```bash
 run_dante dante-ollama-nemoclaw.yaml deploy-nemoclaw-with-ollama --resume
 ```
+
+SSH forwards opened by `connect-nemoclaw-vm` belong to the Dante process. A
+replacement runner loses those listeners even though the checkpoint restores
+their task results. Plain `--resume` retries the recorded task; it does not
+recreate completed forwards. Retrying a later checkpoint therefore requires
+externally re-established tunnels in the new runner's network namespace.
+
+To recreate the forwards with Dante, rewind to the connect task:
+
+```bash
+run_dante dante-ollama-nemoclaw.yaml deploy-nemoclaw-with-ollama \
+  --resume-report <run-id> --resume-from connect-nemoclaw-vm
+```
+
+This reruns `connect-nemoclaw-vm` and **every subsequent task**, including
+successful deployment and validation tasks. For `deploy-nemoclaw-all`, it
+restarts all provider passes from the first provider; it does not jump back to
+the later failed task after reconnecting. Review that replay before running it.
 
 Use `--resume-report <run-id>` for exact selection and `--resume-from
 <task>[#occurrence]` to rewind. The selected task runs again from its beginning,

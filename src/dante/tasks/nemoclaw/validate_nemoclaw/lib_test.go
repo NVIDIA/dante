@@ -71,12 +71,11 @@ func TestBuildValidateScriptContainsDanteValidationGates(t *testing.T) {
 		"openclaw_api_route_status_ok()",
 		"openclaw_api_route_probe()",
 		"openclaw_api_route_summary()",
-		"/v1/models is not ready",
-		"sandbox-local OpenClaw gateway answered HTTP and JSON /v1/models",
+		"OpenClaw gateway already answers the JSON API",
 		"OpenShell CLI resolved via $OPENSHELL_CLI_MODE path: $OPENSHELL_CLI_BIN",
 		"trying Docker-based sandbox validation",
 		"sandbox '$SANDBOX_NAME' was not found through OpenShell or Docker after deploy",
-		"docker exec -d -u sandbox -e HOME=/sandbox -w /sandbox \"$container_id\"",
+		"openclaw gateway restart --safe --skip-deferral --json",
 		"start_docker_dashboard_proxy()",
 		"start_openshell_dashboard_forward()",
 		"start_container_dashboard_bridge()",
@@ -129,7 +128,7 @@ func TestBuildValidateScriptContainsDanteValidationGates(t *testing.T) {
 		})
 	}
 
-	unexpectedFragments := []string{"sudo_cmd openshell"}
+	unexpectedFragments := []string{"kill \"$gateway_pid\"", "exec openclaw gateway run"}
 	for index, fragment := range unexpectedFragments {
 		fragment := fragment
 		t.Run(fmt.Sprintf("omits_%02d", index), func(t *testing.T) {
@@ -354,4 +353,60 @@ func TestDashboardURLsForHermesUseAPIBaseWithoutVisualizerProxy(t *testing.T) {
 
 	assert.Equal(t, dashboardURL, "http://127.0.0.1:18789/")
 	assert.Equal(t, dashboardLinkURL, "http://127.0.0.1:18789/")
+}
+
+func TestReadinessUsesOpenShellPhaseRatherThanRunningContainer(t *testing.T) {
+	script := (Task{}).buildValidateScript()
+	start := strings.Index(script, "ready=0\n")
+	end := strings.Index(script[start:], `log_detail "sandbox '$SANDBOX_NAME' is Ready"`)
+	check := script[start : start+end]
+	for _, phase := range []string{"Ready", "Error"} {
+		t.Run(phase, func(t *testing.T) {
+			mock := `set -eu
+SANDBOX_NAME=nemoclaw
+VALIDATION_TIMEOUT_SECONDS=1
+OPENSHELL_CLI_MODE=sudo
+openshell_has_sandbox=true
+openshell_cmd() { printf '\033[2mPhase:\033[0m \033[32m%s\033[0m\n' "$1_PHASE"; }
+sandbox_container_id() { echo container; }
+docker_sandbox_running() { return 0; }
+log_detail() { :; }
+sleep() { :; }
+fail_validation() { exit 1; }
+`
+			mock = strings.ReplaceAll(mock, "$1_PHASE", phase)
+			output, err := exec.Command("bash", "-c", mock+check).CombinedOutput()
+			if phase == "Ready" {
+				assert.NilError(t, err, string(output))
+			} else {
+				assert.Assert(t, err != nil, string(output))
+			}
+		})
+	}
+}
+
+func TestNativeForwardUsesRecoveryWithoutReplacingListener(t *testing.T) {
+	script := (Task{}).buildValidateScript()
+	start := strings.Index(script, "start_dashboard_forward() {")
+	end := strings.Index(script[start:], "\nstart_openclaw_gateway_in_sandbox()")
+	function := script[start : start+end]
+	for _, status := range []string{"0", "1"} {
+		t.Run(status, func(t *testing.T) {
+			mock := `set -eu
+sandbox_container_id() { echo container; }
+sudo_cmd() { echo openshell; }
+resolve_nemoclaw_cli() { return 0; }
+nemoclaw_cmd() { [ "$*" = "sandbox recover nemoclaw" ] || exit 98; return ` + status + `; }
+probe_dashboard_forward() { return 0; }
+stop_dashboard_forward() { exit 99; }
+`
+			cmd := exec.Command("bash", "-c", mock+function+"\nstart_dashboard_forward 127.0.0.1:18789 nemoclaw 18789\n[ \"$dashboard_forward_method\" = native-openshell-forward ]")
+			output, err := cmd.CombinedOutput()
+			if status == "0" {
+				assert.NilError(t, err, string(output))
+			} else {
+				assert.Assert(t, err != nil, string(output))
+			}
+		})
+	}
 }

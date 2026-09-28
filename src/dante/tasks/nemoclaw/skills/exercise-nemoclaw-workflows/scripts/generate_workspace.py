@@ -17,7 +17,7 @@ AIPERF_DIGEST = (
     "@sha256:ddb78491f2dce4bba56da5fc2dacf07fcf0ccafa6d988746effb6c9d9cd9c187"
 )
 AIPERF_TAG = "nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0"
-NEMOCLAW_REPO_REF = "v0.0.77"
+NEMOCLAW_REPO_REF = "main"
 VLLM_IMAGE = "vllm/vllm-openai:nightly"
 OLLAMA_MODEL = "nemotron-3-nano:30b"
 OLLAMA_TOKENIZER = "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
@@ -168,7 +168,7 @@ LOCAL_PROVIDER_CONFIGS = {
     "ollama": {
         "inference_provider": "ollama",
         "inference_model": OLLAMA_MODEL,
-        "inference_endpoint_url": "http://host.openshell.internal:11434",
+        "inference_endpoint_url": "http://127.0.0.1:11434",
         "ollama_require_tools": False,
         "direct_target_name": "ollama-direct",
         "direct_aiperf_base_url": "http://127.0.0.1:11434/v1",
@@ -655,7 +655,7 @@ def render_header(profile: dict[str, object]) -> str:
   block_on_exit: {quote(str(profile["block_on_exit"]))}
   visualizer:
     enabled: true
-    host: "127.0.0.1"
+    host: "0.0.0.0"
     port: {profile["visualizer_port"]}
     theme: "light"
     openclaw_proxy:
@@ -929,7 +929,7 @@ def render_tasks(
     image: "ollama/ollama:latest"
     container_name: "ollama"
     volume_name: "ollama"
-    listen_host: "0.0.0.0"
+    listen_host: "127.0.0.1"
     port: 11434
     preload_models:
       - "{ollama_model}"
@@ -1473,7 +1473,7 @@ set -euo pipefail
 umask 077
 
 # Sourced by dry-run snapshot generation and user-invoked deploy/destroy workflows.
-WORKSPACE=${1:-ci/workspaces/nemoclaw_scheduled}
+WORKSPACE=${1:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}
 
 mkdir -p "${WORKSPACE}"
 chmod 700 "${WORKSPACE}"
@@ -1558,7 +1558,7 @@ run_dante {config_file} {workflow}{resume_arg}
 ```"""
 
 
-def render_dante_runner_helper(*, workspace_name: str, container_name: str, include_aws_config: bool) -> str:
+def render_dante_runner_helper(*, workspace_name: str, container_name: str, include_aws_config: bool, visualizer_port: int) -> str:
     aws_config_mount = ""
     iac_mount = ""
     repo_export = ""
@@ -1575,9 +1575,8 @@ def render_dante_runner_helper(*, workspace_name: str, container_name: str, incl
     return f"""## Manual Run Helper
 
 Source this helper in the shell where you run manual workflows. Keep one active
-DANTE container per workspace name. `DANTE_GLOBAL_BLOCKONEXIT=never` is set on
-every run; keep the visualizer and report browser available with a separate
-persistent `dante visualize` container after the workflow finishes.
+DANTE container per workspace name. The workspace keeps Dante running after
+execution so its Visualizer and reports remain available on the published port.
 
 ```bash
 export WORKSPACE="$HOME/{workspace_name}"
@@ -1597,8 +1596,7 @@ run_dante_exec () {{
 {repo_check}  mkdir -p "$WORKSPACE/reports"
   docker run --rm -it \\
     --name {container_name} \\
-    --network=host \\
-    -e DANTE_GLOBAL_BLOCKONEXIT=never \\
+    --publish 127.0.0.1:{visualizer_port}:{visualizer_port} \\
 {aws_config_mount}{iac_mount}    --mount type=bind,source="$WORKSPACE",target=/workspace \\
     --env-file "$WORKSPACE/.env" \\
     --env-file "$WORKSPACE/.nemoclaw_env" \\
@@ -1840,6 +1838,24 @@ successful workflow boundary checkpoint:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-with-ollama", config_file="dante-ollama-nemoclaw.yaml", include_aws_config=True, resume=True)}
 
+SSH forwards opened by `connect-nemoclaw-vm` belong to the Dante process. A
+replacement runner loses those listeners even though the checkpoint restores
+their task results. Plain `--resume` retries the recorded task; it does not
+recreate completed forwards. Retrying a later checkpoint therefore requires
+externally re-established tunnels in the new runner's network namespace.
+
+To recreate the forwards with Dante, rewind to the connect task:
+
+```bash
+run_dante dante-ollama-nemoclaw.yaml deploy-nemoclaw-with-ollama \\
+  --resume-report <run-id> --resume-from connect-nemoclaw-vm
+```
+
+This reruns `connect-nemoclaw-vm` and **every subsequent task**, including
+successful deployment and validation tasks. For `deploy-nemoclaw-all`, it
+restarts all provider passes from the first provider; it does not jump back to
+the later failed task after reconnecting. Review that replay before running it.
+
 Use `--resume-report <run-id>` for exact report selection. Add `--resume-from
 <task>` to rewind to an earlier task, or `<task>#2` when a task name occurs more
 than once. The selected task reruns from its beginning and must be idempotent.
@@ -1853,10 +1869,21 @@ runtime conflicts, and ends by deprovisioning the EC2 VM:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-all", config_file="dante-all-nemoclaw.yaml", include_aws_config=True)}
 
-To resume the latest interrupted all-provider OpenClaw/NemoClaw run, use the
-same command with `--resume`:
+To retry the recorded task in the latest interrupted all-provider
+OpenClaw/NemoClaw run, use `--resume` only after restoring the required local
+tunnels in the replacement runner's network namespace:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-all", config_file="dante-all-nemoclaw.yaml", include_aws_config=True, resume=True)}
+
+To have Dante recreate the forwards instead, use:
+
+```bash
+run_dante dante-all-nemoclaw.yaml deploy-nemoclaw-all \\
+  --resume-report <run-id> --resume-from connect-nemoclaw-vm
+```
+
+This rewinds to the initial connect task and reruns **all subsequent provider
+passes**, including providers that previously succeeded.
 
 If an all-provider OpenClaw run is interrupted and the CSP VM should be
 archived and deprovisioned, run:
@@ -1959,6 +1986,24 @@ successful workflow boundary checkpoint:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-with-ollama", config_file="dante-ollama-nemoclaw.yaml", include_aws_config=False, resume=True)}
 
+SSH forwards opened by `connect-nemoclaw-vm` belong to the Dante process. A
+replacement runner loses those listeners even though the checkpoint restores
+their task results. Plain `--resume` retries the recorded task; it does not
+recreate completed forwards. Retrying a later checkpoint therefore requires
+externally re-established tunnels in the new runner's network namespace.
+
+To recreate the forwards with Dante, rewind to the connect task:
+
+```bash
+run_dante dante-ollama-nemoclaw.yaml deploy-nemoclaw-with-ollama \\
+  --resume-report <run-id> --resume-from connect-nemoclaw-vm
+```
+
+This reruns `connect-nemoclaw-vm` and **every subsequent task**, including
+successful deployment and validation tasks. For `deploy-nemoclaw-all`, it
+restarts all provider passes from the first provider; it does not jump back to
+the later failed task after reconnecting. Review that replay before running it.
+
 Use `--resume-report <run-id>` for exact report selection. Add `--resume-from
 <task>` to rewind to an earlier task, or `<task>#2` when a task name occurs more
 than once. The selected task reruns from its beginning and must be idempotent.
@@ -1971,10 +2016,21 @@ state between passes, and leaves the Spark VM intact:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-all", config_file="dante-all-nemoclaw.yaml", include_aws_config=False)}
 
-To resume the latest interrupted all-provider OpenClaw/NemoClaw run, use the
-same command with `--resume`:
+To retry the recorded task in the latest interrupted all-provider
+OpenClaw/NemoClaw run, use `--resume` only after restoring the required local
+tunnels in the replacement runner's network namespace:
 
 {render_docker_workflow_command(workspace_name=workspace_name, container_name=container_name, workflow="deploy-nemoclaw-all", config_file="dante-all-nemoclaw.yaml", include_aws_config=False, resume=True)}
+
+To have Dante recreate the forwards instead, use:
+
+```bash
+run_dante dante-all-nemoclaw.yaml deploy-nemoclaw-all \\
+  --resume-report <run-id> --resume-from connect-nemoclaw-vm
+```
+
+This rewinds to the initial connect task and reruns **all subsequent provider
+passes**, including providers that previously succeeded.
 
 If an all-provider OpenClaw run is interrupted and cleanup is needed, run:
 
@@ -2018,6 +2074,12 @@ NemoHermes, custom task sequences, and destroy workflows in this workspace.
 This workspace is generated by
 `src/dante/tasks/nemoclaw/skills/exercise-nemoclaw-workflows/scripts/generate_workspace.py`.
 {secrets_note}
+
+NemoClaw source: `NVIDIA/NemoClaw`, ref `{profile["nemoclaw_repo_ref"]}`. Each
+deploy checks out that ref again and installs from the selected source checkout.
+The resolved commit is printed in the deploy log and saved as
+`NEMOCLAW_SOURCE_REVISION` in the remote state directory
+(`~/.dante/nemoclaw/deploy.env` by default).
 
 ## Reproduce This Workspace
 
@@ -2096,7 +2158,7 @@ bash "$HOME/nemoclaw_workspace_csp/credentials.sh" "$HOME/nemoclaw_workspace_csp
   `dante-all-nemoclaw.yaml` for the continuous OpenClaw all-provider workflow
   and `dante-all-nemohermes.yaml` for the continuous Hermes all-provider
   workflow.
-- Ollama: `{ollama_model}` on `http://host.openshell.internal:11434` for NemoClaw/OpenClaw and `http://127.0.0.1:11434` for host-side checks ({OLLAMA_MODEL_URL})
+- Ollama: `{ollama_model}` on host loopback `http://127.0.0.1:11434`; NemoClaw owns authenticated sandbox proxy access ({OLLAMA_MODEL_URL})
 - vLLM: `{VLLM_MODEL}` on `http://host.openshell.internal:8000/v1` for NemoClaw/OpenClaw and `http://127.0.0.1:8000/v1` for host-side checks ({VLLM_MODEL_URL}). Generated vLLM configs use a Spark-sized Nemotron Nano model so demo workflows can complete without overloading the host.
 - The `deploy-nim` task intentionally has no built-in image or model default. Every NIM workspace YAML must set both `tasks.deploy-nim.image` and `tasks.deploy-nim.model_name`; keep `nim_served_model_name`, agent inference models, and AIPerf targets aligned with that selection. This generator owns those profile-specific values.
 - NIM: `{nim_settings["model"]}` on `http://host.openshell.internal:8000/v1` for NemoClaw/OpenClaw and `http://127.0.0.1:8000/v1` for host-side checks; generated NIM configs set `nim_served_model_name: "{nim_settings["model"]}"` so NIM exposes the same model alias used by OpenClaw and AIPerf ({nim_settings["model_url"]})
@@ -2125,7 +2187,7 @@ commands below:
 docker build --progress=plain -t dante-local-run -f Dockerfile.dante .
 ```
 
-{render_dante_runner_helper(workspace_name=workspace_name, container_name=container_name, include_aws_config=bool(profile["is_csp"]))}
+{render_dante_runner_helper(workspace_name=workspace_name, container_name=container_name, include_aws_config=bool(profile["is_csp"]), visualizer_port=int(profile["visualizer_port"]))}
 {render_demo_workflows_section(workspace_name=workspace_name, container_name=container_name, include_aws_config=bool(profile["is_csp"]))}
 {render_hosted_workflows_section(workspace_name=workspace_name, container_name=container_name, include_aws_config=bool(profile["is_csp"]))}
 {run_notes}

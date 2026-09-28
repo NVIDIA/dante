@@ -9,7 +9,7 @@ import {
   DanteStatsReport,
   DanteHistogramEntry,
 } from "../api.tsx";
-import NemoClawStatsBody from "./NemoClawStatsBody.tsx";
+import NemoClawStatsBody from "./nemoclaw/NemoClawStatsBody.tsx";
 
 const DECIMAL_WIDTH = 4;
 

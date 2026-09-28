@@ -5,6 +5,7 @@ package deploy_nemoclaw
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -396,7 +397,7 @@ func TestBuildDeployScriptIncludesExpectedSteps(t *testing.T) {
 
 	assert.Assert(t, strings.Contains(script, "git clone --branch"))
 	assert.Assert(t, strings.Contains(script, "sudo_cmd rm -rf \"$INSTALL_DIR\""))
-	assert.Assert(t, strings.Contains(script, "sudo -n \"$@\""))
+	assert.Assert(t, strings.Contains(script, "sudo -n env XDG_RUNTIME_DIR=/run/user/0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus \"$@\""))
 	assert.Assert(t, strings.Contains(script, "NEMOCLAW_CREDENTIALS_JSON_B64=''"))
 	assert.Assert(t, !strings.Contains(script, "OPENSHELL_VERSION="))
 	assert.Assert(t, !strings.Contains(script, "install_openshell_release()"))
@@ -432,8 +433,8 @@ func TestBuildDeployScriptIncludesExpectedSteps(t *testing.T) {
 	assert.Assert(t, strings.Contains(script, "if [ -f \"$setup_spark_script\" ]; then"))
 	assert.Assert(t, strings.Contains(script, "sudo_cmd env NVIDIA_API_KEY=\"$NVIDIA_API_KEY\" bash \"$setup_spark_script\""))
 	assert.Assert(t, strings.Contains(script, "scripts/setup-spark.sh not found; skipping legacy setup-spark.sh pre-step and using install.sh onboard flow"))
-	assert.Assert(t, strings.Contains(script, "sudo_cmd npm unlink -g nemoclaw >/dev/null 2>&1 || true"))
-	assert.Assert(t, strings.Contains(script, "sudo_cmd npm uninstall -g nemoclaw >/dev/null 2>&1 || true"))
+	assert.Assert(t, !strings.Contains(script, "npm unlink -g nemoclaw"))
+	assert.Assert(t, !strings.Contains(script, "npm uninstall -g nemoclaw"))
 	assert.Assert(t, strings.Contains(script, "stop_stale_dante_dashboard_proxy()"))
 	assert.Assert(t, strings.Contains(script, "stopping stale Dante dashboard proxy on port 18789 before NemoClaw install"))
 	assert.Assert(t, strings.Contains(script, "pkill -f \"[d]ashboard-forward-proxy[.]py .* 18789 \""))
@@ -447,7 +448,10 @@ func TestBuildDeployScriptIncludesExpectedSteps(t *testing.T) {
 	assert.Assert(t, strings.Contains(script, "start_dante_inference_proxy"))
 	assert.Assert(t, strings.Contains(script, "CURRENT_PHASE=\"policy_preset_overrides\""))
 	assert.Assert(t, strings.Contains(script, "apply_dante_policy_preset_overrides"))
-	assert.Assert(t, strings.Contains(script, "git clone --branch \"$REPO_REF\" \"$REPO_URL\" \"$INSTALL_DIR\"\n\nCURRENT_PHASE=\"policy_preset_overrides\"\napply_dante_policy_preset_overrides\nCURRENT_PHASE=\"nemoclaw_source_overrides\"\npatch_nemoclaw_ollama_tool_override\npatch_deepagents_tool_call_streaming_override\n\n# Older NemoClaw refs"))
+	assert.Assert(t, strings.Contains(script, "CURRENT_PHASE=\"policy_preset_overrides\"\napply_dante_policy_preset_overrides\nCURRENT_PHASE=\"nemoclaw_source_overrides\"\npatch_nemoclaw_ollama_tool_override\npatch_deepagents_tool_call_streaming_override\npatch_nemoclaw_rebuild_catalog_revision\n\n# Older NemoClaw refs"))
+	assert.Assert(t, strings.Contains(script, `NEMOCLAW_SOURCE_REVISION="$(git -C "$INSTALL_DIR" rev-parse HEAD)"`))
+	assert.Assert(t, strings.Contains(script, `"NEMOCLAW_REPO_ROOT=$INSTALL_DIR"`))
+	assert.Assert(t, strings.Contains(script, "NEMOCLAW_SOURCE_REVISION=$NEMOCLAW_SOURCE_REVISION\n"))
 	assert.Assert(t, strings.Contains(script, "NEMOCLAW_NON_INTERACTIVE=1"))
 	assert.Assert(t, strings.Contains(script, "NEMOCLAW_ACCEPT_THIRD_PARTY_SOFTWARE=1"))
 	assert.Assert(t, strings.Contains(script, "\"NEMOCLAW_SANDBOX_NAME=$SANDBOX_NAME\""))
@@ -527,7 +531,7 @@ func TestBuildDeployScriptIncludesExpectedSteps(t *testing.T) {
 	assert.Assert(t, strings.Contains(script, "DASHBOARD_TARGET_PORT=\"$DASHBOARD_PORT\""))
 	assert.Assert(t, strings.Contains(script, "selected OpenClaw dashboard port: $DASHBOARD_PORT"))
 	assert.Assert(t, strings.Contains(script, "installer_verified_dashboard=false"))
-	assert.Assert(t, strings.Contains(script, "Deployment verified.*gateway and dashboard are healthy"))
+	assert.Assert(t, strings.Contains(script, "Deployment verified.*gateway.*dashboard.*healthy"))
 	assert.Assert(t, strings.Contains(script, "METRICS_PATH=\"$STATE_DIR/deploy-nemoclaw-metrics.json\""))
 	assert.Assert(t, strings.Contains(script, "\"sandbox_gpu\": \"${NEMOCLAW_SANDBOX_GPU_VALUE:-auto}\""))
 	assert.Assert(t, strings.Contains(script, "\"sandbox_gpu\": os.environ.get(\"NEMOCLAW_SANDBOX_GPU_VALUE\") or \"auto\""))
@@ -865,8 +869,7 @@ func TestBuildDeployScriptPatchesNIMOpenClawToolCompatibility(t *testing.T) {
 	assert.Assert(t, strings.Contains(script, "Dante/NIM compatibility: disable Qwen chat-template thinking"))
 	assert.Assert(t, strings.Contains(script, "chat_template_kwargs"))
 	assert.Assert(t, strings.Contains(script, "patched OpenClaw NIM compatibility handling"))
-	assert.Assert(t, strings.Contains(script, "docker exec -d -u sandbox -e HOME=/sandbox -w /sandbox \"$container_id\""))
-	assert.Assert(t, strings.Contains(script, "container-owned exec"))
+	assert.Assert(t, strings.Contains(script, "openclaw gateway restart --safe --skip-deferral --json"))
 	assert.Assert(t, strings.Contains(script, `restart_openclaw_gateway_in_sandbox "$container_id" "NIM compatibility patch"`))
 	assert.Assert(t, strings.Contains(script, "could not patch OpenClaw NIM model compatibility"))
 }
@@ -1398,6 +1401,206 @@ func TestBuildDeployScriptPatchesDeepAgentsToolCallStreaming(t *testing.T) {
 	assert.Assert(t, strings.Contains(script, "patch_deepagents_tool_call_streaming_override"))
 }
 
+func TestDeepAgentsStreamingPatchPreservesProviderOptions(t *testing.T) {
+	for name, source := range map[string]string{
+		"legacy": `def provider():
+    return {
+        "api_key": "nemoclaw-managed-inference",
+        "base_url": managed_inference_base_url(),
+        "use_responses_api": False,
+    }
+`,
+		"current": `def provider():
+    kwargs = {
+        "api_key": "nemoclaw-managed-inference",
+        "base_url": managed_inference_base_url(),
+    }
+    kwargs["use_responses_api"] = False
+    kwargs["extra_body"] = {"reasoning_effort": "low"}
+    return kwargs
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "agents", "langchain-deepagents-code", "patch-managed-deepagents-code.py")
+			assert.NilError(t, os.MkdirAll(filepath.Dir(path), 0755))
+			assert.NilError(t, os.WriteFile(path, []byte(source), 0644))
+			task := Task{}
+			script := task.buildDeployScript()
+			start := strings.Index(script, "patch_deepagents_tool_call_streaming_override() {")
+			assert.Assert(t, start >= 0)
+			end := strings.Index(script[start:], "\nrestart_openclaw_gateway_in_sandbox()")
+			assert.Assert(t, end > 0)
+			patch := script[start : start+end]
+			// Run twice to check idempotence, then evaluate the resulting provider
+			// options to catch a patch that drops new upstream configuration.
+			cmd := exec.Command("bash", "-c", "set -eu\nINSTALL_DIR=$1\nrequire_cmd() { command -v \"$1\" >/dev/null; }\n"+patch+"\npatch_deepagents_tool_call_streaming_override\npatch_deepagents_tool_call_streaming_override", "test", root)
+			output, err := cmd.CombinedOutput()
+			assert.NilError(t, err, string(output))
+			check := `import runpy, sys
+ns = runpy.run_path(sys.argv[1], init_globals={"managed_inference_base_url": lambda: "http://managed/v1"})
+value = ns["provider"]()
+assert value["disable_streaming"] == "tool_calling"
+assert value["base_url"] == "http://managed/v1"
+assert value["use_responses_api"] is False
+if sys.argv[2] == "current":
+    assert value["extra_body"] == {"reasoning_effort": "low"}
+assert open(sys.argv[1]).read().count('"disable_streaming": "tool_calling"') == 1
+`
+			output, err = exec.Command("python3", "-c", check, path, name).CombinedOutput()
+			assert.NilError(t, err, string(output))
+		})
+	}
+}
+
+func TestCheckoutRefreshPreservesInstalledCLIAndUpdatesSource(t *testing.T) {
+	root := t.TempDir()
+	origin := filepath.Join(root, "origin")
+	checkout := filepath.Join(root, "checkout")
+	assert.NilError(t, os.Mkdir(origin, 0755))
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", origin}, args...)...)
+		output, err := cmd.CombinedOutput()
+		assert.NilError(t, err, string(output))
+		return strings.TrimSpace(string(output))
+	}
+	git("init", "-b", "main")
+	assert.NilError(t, os.WriteFile(filepath.Join(origin, ".gitignore"), []byte("dist/\nnode_modules/\n"), 0644))
+	assert.NilError(t, os.WriteFile(filepath.Join(origin, "source.txt"), []byte("first"), 0644))
+	git("add", ".")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "initial")
+	task := Task{}
+	script := task.buildDeployScript()
+	start := strings.Index(script, "prepare_nemoclaw_checkout() {")
+	assert.Assert(t, start >= 0)
+	end := strings.Index(script[start:], "\nresolve_nemoclaw_cli()")
+	assert.Assert(t, end > 0)
+	prepare := func() {
+		t.Helper()
+		// Ownership repair is unnecessary for this non-root fixture.
+		cmd := exec.Command("bash", "-c", "set -eu\nREPO_URL=$1\nINSTALL_DIR=$2\nREPO_REF=main\nTARGET_USER=$(id -un)\nsudo_cmd() { if [ \"$1\" = chown ]; then return; fi; \"$@\"; }\n"+script[start:start+end]+"\nprepare_nemoclaw_checkout", "test", origin, checkout)
+		output, err := cmd.CombinedOutput()
+		assert.NilError(t, err, string(output))
+	}
+	prepare()
+	assert.NilError(t, os.MkdirAll(filepath.Join(checkout, "dist"), 0755))
+	artifact := filepath.Join(checkout, "dist", "cli.js")
+	assert.NilError(t, os.WriteFile(artifact, []byte("installed CLI"), 0644))
+	link := filepath.Join(root, "nemoclaw-acp")
+	assert.NilError(t, os.Symlink(artifact, link))
+	assert.NilError(t, os.WriteFile(filepath.Join(checkout, "source.txt"), []byte("local override"), 0644))
+	assert.NilError(t, os.WriteFile(filepath.Join(checkout, "stale-source.txt"), []byte("remove"), 0644))
+	assert.NilError(t, os.WriteFile(filepath.Join(origin, "source.txt"), []byte("updated main"), 0644))
+	git("add", ".")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "update")
+	prepare()
+	data, err := os.ReadFile(filepath.Join(checkout, "source.txt"))
+	assert.NilError(t, err)
+	assert.Equal(t, string(data), "updated main")
+	data, err = os.ReadFile(link)
+	assert.NilError(t, err)
+	assert.Equal(t, string(data), "installed CLI")
+	_, err = os.Stat(filepath.Join(checkout, "stale-source.txt"))
+	assert.Assert(t, os.IsNotExist(err))
+}
+
+func TestOllamaConfigPatchPreservesAuthenticatedSandboxRoute(t *testing.T) {
+	for _, provider := range []string{"ollama", "custom"} {
+		t.Run(provider, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "openclaw.json")
+			assert.NilError(t, os.WriteFile(path, []byte(`{"models":{"providers":{"inference":{"baseUrl":"https://inference.local/v1","apiKey":"managed-token"}}}}`), 0600))
+			task := Task{}
+			script := task.buildDeployScript()
+			start := strings.Index(script, "patch_openclaw_inference_provider_config() {")
+			assert.Assert(t, start >= 0)
+			python := strings.SplitN(script[start:], "<<'PY'\n", 2)[1]
+			python = strings.SplitN(python, "\nPY\n", 2)[0]
+			python = strings.ReplaceAll(python, "/sandbox/.openclaw", root)
+			cmd := exec.Command("python3", "-c", python)
+			cmd.Env = append(os.Environ(),
+				"DANTE_OPENCLAW_INFERENCE_PROVIDER="+provider,
+				"DANTE_OPENCLAW_INFERENCE_ENDPOINT_URL=http://127.0.0.1:11434",
+				"DANTE_OPENCLAW_INFERENCE_MODEL=",
+				"DANTE_OPENCLAW_INFERENCE_PREFERRED_API=",
+				"DANTE_OPENCLAW_PROVIDER_TIMEOUT_SECONDS=300")
+			output, err := cmd.CombinedOutput()
+			assert.NilError(t, err, string(output))
+			data, err := os.ReadFile(path)
+			assert.NilError(t, err)
+			expected := "http://127.0.0.1:11434/v1"
+			if provider == "ollama" {
+				expected = "https://inference.local/v1"
+			}
+			assert.Assert(t, strings.Contains(string(data), `"baseUrl": "`+expected+`"`))
+			assert.Assert(t, strings.Contains(string(data), `"apiKey": "managed-token"`))
+		})
+	}
+}
+
 func boolPtr(v bool) *bool {
 	return &v
+}
+
+func TestGatewayRestartUsesNativeHandoffAndPropagatesFailure(t *testing.T) {
+	script := (&Task{}).buildDeployScript()
+	start := strings.Index(script, "restart_openclaw_gateway_in_sandbox() {")
+	end := strings.Index(script[start:], "\npatch_openclaw_allowed_origins()")
+	function := script[start : start+end]
+	for _, status := range []string{"0", "7"} {
+		t.Run(status, func(t *testing.T) {
+			cmd := exec.Command("bash", "-c", function+`
+SANDBOX_NAME=nemoclaw
+resolve_root_nemoclaw_cli() { return 0; }
+sandbox_network_exec() {
+ if [ "$2" = "sh" ]; then echo '{"ready":true}'; return 0; fi
+ [ "$*" = "container env -u OPENCLAW_HOME -u OPENCLAW_STATE_DIR -u OPENCLAW_CONFIG_PATH openclaw gateway restart --safe --skip-deferral --json" ] || exit 99
+ return `+status+`
+}
+# Any direct process manipulation would fail this fixture.
+sudo_cmd() { exit 98; }
+restart_openclaw_gateway_in_sandbox container "config update"
+`)
+			output, err := cmd.CombinedOutput()
+			if status == "0" {
+				assert.NilError(t, err, string(output))
+			} else {
+				assert.Assert(t, err != nil, string(output))
+			}
+		})
+	}
+}
+
+func TestRebuildCatalogPatchPreservesValidationAndIsIdempotent(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "src/lib/onboard/workload/rebuild.ts")
+	assert.NilError(t, os.MkdirAll(filepath.Dir(path), 0755))
+	original := `import { isDeepStrictEqual } from "node:util";
+import {
+  liveE2eManagedImageCatalog,
+} from "./preparation";
+    const qualificationRevision = liveE2eManagedImageRevision(process.env);
+        policy: "require-managed",
+        ...(qualificationRevision ? { catalogRevision: qualificationRevision } : {}),
+`
+	assert.NilError(t, os.WriteFile(path, []byte(original), 0644))
+	script := (&Task{}).buildDeployScript()
+	start := strings.Index(script, "patch_nemoclaw_rebuild_catalog_revision() {")
+	end := strings.Index(script[start:], "\npatch_deepagents_tool_call_streaming_override()")
+	function := script[start : start+end]
+	cmd := exec.Command("bash", "-c", "set -eu\nINSTALL_DIR=$1\n"+function+"\npatch_nemoclaw_rebuild_catalog_revision\npatch_nemoclaw_rebuild_catalog_revision", "test", root)
+	output, err := cmd.CombinedOutput()
+	assert.NilError(t, err, string(output))
+	data, err := os.ReadFile(path)
+	assert.NilError(t, err)
+	assert.Equal(t, strings.Count(string(data), "// DANTE: resolve rebuild catalogs"), 1)
+	assert.Assert(t, strings.Contains(string(data), `policy: "require-managed"`))
+	// Unknown upstream layouts must fail without partially overwriting source.
+	assert.NilError(t, os.WriteFile(path, []byte("unexpected upstream shape"), 0644))
+	cmd = exec.Command("bash", "-c", "set -eu\nINSTALL_DIR=$1\n"+function+"\npatch_nemoclaw_rebuild_catalog_revision", "test", root)
+	assert.Assert(t, cmd.Run() != nil)
+	data, err = os.ReadFile(path)
+	assert.NilError(t, err)
+	assert.Equal(t, string(data), "unexpected upstream shape")
 }
