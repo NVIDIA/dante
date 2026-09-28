@@ -8,14 +8,13 @@ example=$source_root/examples/nico-local-dpf
 lab=$source_root/library/nico/lab
 source "$example/host-platform.sh"
 nico_local_select_host_platform
-: "${NICO_LOCAL_MFT_ARM64_DEB:?Configure dpf.mft_arm64_package_path}"
+source "$(dirname "${BASH_SOURCE[0]}")/resolve-mft.sh"
+NICO_LOCAL_MFT_ARM64_DEB=$(resolve_mft_package arm64 "${NICO_LOCAL_MFT_ARM64_DEB:-}")
 if [[ $NICO_LOCAL_IMAGE_ARCH == arm64 ]]; then
   NICO_LOCAL_MFT_HOST_DEB=$NICO_LOCAL_MFT_ARM64_DEB
 else
-  : "${NICO_LOCAL_MFT_HOST_DEB:?Configure dpf.mft_host_package_path on x86 hosts}"
+  NICO_LOCAL_MFT_HOST_DEB=$(resolve_mft_package amd64 "${NICO_LOCAL_MFT_HOST_DEB:-}")
 fi
-test -s "$NICO_LOCAL_MFT_ARM64_DEB"
-test -s "$NICO_LOCAL_MFT_HOST_DEB"
 cd "$source_root"
 export GOFLAGS=-buildvcs=false
 install -d "$example/host/output"
