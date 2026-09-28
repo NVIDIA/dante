@@ -62,6 +62,7 @@ import (
 	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source"
 	configure_nico "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico"
 	configure_nico_registry_trust "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico_registry_trust"
+	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet"
 	deploy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_core"
 	deploy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_flow"
 	deploy_nico_k3s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_k3s"
@@ -102,6 +103,8 @@ import (
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
 	prepare_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_dpf"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config"
+	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory"
+	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site"
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets"
 	recreate_nico_hosts "github.com/nvidia/dante/src/dante/tasks/dsx/recreate_nico_hosts"
 	register_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/register_nico_simulator_site"
@@ -278,6 +281,8 @@ var (
 		"configure-nico": configure_nico.InitTask,
 		// configure_nico_registry_trust.InitTask located at tasks/dsx/configure_nico_registry_trust/lib.go:24:1,
 		"configure-nico-registry-trust": configure_nico_registry_trust.InitTask,
+		// connect_nico_simulator_fleet.InitTask located at tasks/dsx/connect_nico_simulator_fleet/lib.go:27:1,
+		"connect-nico-simulator-fleet": connect_nico_simulator_fleet.InitTask,
 		// deploy_nico_core.InitTask located at tasks/dsx/deploy_nico_core/lib.go:29:1,
 		"deploy-nico-core": deploy_nico_core.InitTask,
 		// deploy_nico_flow.InitTask located at tasks/dsx/deploy_nico_flow/lib.go:27:1,
@@ -294,7 +299,7 @@ var (
 		"deploy-nico-registry": deploy_nico_registry.InitTask,
 		// deploy_nico_rest.InitTask located at tasks/dsx/deploy_nico_rest/lib.go:29:1,
 		"deploy-nico-rest": deploy_nico_rest.InitTask,
-		// deploy_nico_rms.InitTask located at tasks/dsx/deploy_nico_rms/lib.go:25:1,
+		// deploy_nico_rms.InitTask located at tasks/dsx/deploy_nico_rms/lib.go:26:1,
 		"deploy-nico-rms": deploy_nico_rms.InitTask,
 		// deploy_nico_site_agent.InitTask located at tasks/dsx/deploy_nico_site_agent/lib.go:28:1,
 		"deploy-nico-site-agent": deploy_nico_site_agent.InitTask,
@@ -358,6 +363,10 @@ var (
 		"prepare-nico-dpf": prepare_nico_dpf.InitTask,
 		// prepare_nico_lab_config.InitTask located at tasks/dsx/prepare_nico_lab_config/lib.go:24:1,
 		"prepare-nico-lab-config": prepare_nico_lab_config.InitTask,
+		// prepare_nico_simulator_inventory.InitTask located at tasks/dsx/prepare_nico_simulator_inventory/lib.go:20:1,
+		"prepare-nico-simulator-inventory": prepare_nico_simulator_inventory.InitTask,
+		// prepare_nico_simulator_site.InitTask located at tasks/dsx/prepare_nico_simulator_site/lib.go:23:1,
+		"prepare-nico-simulator-site": prepare_nico_simulator_site.InitTask,
 		// prepare_rms_stratumsim_assets.InitTask located at tasks/dsx/prepare_rms_stratumsim_assets/lib.go:26:1,
 		"prepare-rms-stratumsim-assets": prepare_rms_stratumsim_assets.InitTask,
 		// recreate_nico_hosts.InitTask located at tasks/dsx/recreate_nico_hosts/lib.go:27:1,

@@ -61,6 +61,7 @@ import (
 	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source/types"
 	configure_nico "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico/types"
 	configure_nico_registry_trust "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico_registry_trust/types"
+	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet/types"
 	deploy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_core/types"
 	deploy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_flow/types"
 	deploy_nico_k3s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_k3s/types"
@@ -101,6 +102,8 @@ import (
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data/types"
 	prepare_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_dpf/types"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config/types"
+	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory/types"
+	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site/types"
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets/types"
 	recreate_nico_hosts "github.com/nvidia/dante/src/dante/tasks/dsx/recreate_nico_hosts/types"
 	register_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/register_nico_simulator_site/types"
@@ -228,6 +231,7 @@ type TasksConfig struct {
 	CheckoutNicoSource               checkout_nico_source.Config                `yaml:"checkout-nico-source"`
 	ConfigureNico                    configure_nico.Config                      `yaml:"configure-nico"`
 	ConfigureNicoRegistryTrust       configure_nico_registry_trust.Config       `yaml:"configure-nico-registry-trust"`
+	ConnectNicoSimulatorFleet        connect_nico_simulator_fleet.Config        `yaml:"connect-nico-simulator-fleet"`
 	DeployNicoCore                   deploy_nico_core.Config                    `yaml:"deploy-nico-core"`
 	DeployNicoFlow                   deploy_nico_flow.Config                    `yaml:"deploy-nico-flow"`
 	DeployNicoK3s                    deploy_nico_k3s.Config                     `yaml:"deploy-nico-k3s"`
@@ -268,6 +272,8 @@ type TasksConfig struct {
 	PopulateMockAifactoryData        populate_mock_aifactory_data.Config        `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoDpf                   prepare_nico_dpf.Config                    `yaml:"prepare-nico-dpf"`
 	PrepareNicoLabConfig             prepare_nico_lab_config.Config             `yaml:"prepare-nico-lab-config"`
+	PrepareNicoSimulatorInventory    prepare_nico_simulator_inventory.Config    `yaml:"prepare-nico-simulator-inventory"`
+	PrepareNicoSimulatorSite         prepare_nico_simulator_site.Config         `yaml:"prepare-nico-simulator-site"`
 	PrepareRmsStratumsimAssets       prepare_rms_stratumsim_assets.Config       `yaml:"prepare-rms-stratumsim-assets"`
 	RecreateNicoHosts                recreate_nico_hosts.Config                 `yaml:"recreate-nico-hosts"`
 	RegisterNicoSimulatorSite        register_nico_simulator_site.Config        `yaml:"register-nico-simulator-site"`
@@ -404,6 +410,7 @@ type WorkflowResults struct {
 	CheckoutNicoSource               *checkout_nico_source.Result                `yaml:"checkout-nico-source"`
 	ConfigureNico                    *configure_nico.Result                      `yaml:"configure-nico"`
 	ConfigureNicoRegistryTrust       *configure_nico_registry_trust.Result       `yaml:"configure-nico-registry-trust"`
+	ConnectNicoSimulatorFleet        *connect_nico_simulator_fleet.Result        `yaml:"connect-nico-simulator-fleet"`
 	DeployNicoCore                   *deploy_nico_core.Result                    `yaml:"deploy-nico-core"`
 	DeployNicoFlow                   *deploy_nico_flow.Result                    `yaml:"deploy-nico-flow"`
 	DeployNicoK3s                    *deploy_nico_k3s.Result                     `yaml:"deploy-nico-k3s"`
@@ -444,6 +451,8 @@ type WorkflowResults struct {
 	PopulateMockAifactoryData        *populate_mock_aifactory_data.Result        `yaml:"populate-mock-aifactory-data"`
 	PrepareNicoDpf                   *prepare_nico_dpf.Result                    `yaml:"prepare-nico-dpf"`
 	PrepareNicoLabConfig             *prepare_nico_lab_config.Result             `yaml:"prepare-nico-lab-config"`
+	PrepareNicoSimulatorInventory    *prepare_nico_simulator_inventory.Result    `yaml:"prepare-nico-simulator-inventory"`
+	PrepareNicoSimulatorSite         *prepare_nico_simulator_site.Result         `yaml:"prepare-nico-simulator-site"`
 	PrepareRmsStratumsimAssets       *prepare_rms_stratumsim_assets.Result       `yaml:"prepare-rms-stratumsim-assets"`
 	RecreateNicoHosts                *recreate_nico_hosts.Result                 `yaml:"recreate-nico-hosts"`
 	RegisterNicoSimulatorSite        *register_nico_simulator_site.Result        `yaml:"register-nico-simulator-site"`

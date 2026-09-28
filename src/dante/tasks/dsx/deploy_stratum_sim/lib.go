@@ -46,9 +46,16 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	httpClient := cluster.HTTPClient()
 	defer httpClient.CloseIdleConnections()
 	client := stratumsim.NewClient(cluster, httpClient, dryRun)
+	datasetFile, image := t.conf.DatasetFile, t.conf.Image
+	if datasetFile == "" && r.PrepareNicoSimulatorInventory != nil {
+		datasetFile = r.PrepareNicoSimulatorInventory.DatasetFile
+	}
+	if image == "" && r.BuildNicoSimulatorImages != nil {
+		image = r.BuildNicoSimulatorImages.StratumImage
+	}
 	result, err := client.Deploy(context.Background(), stratumsim.Request{
 		Workspace: t.workflowConf.Global.WorkspaceDir, Namespace: t.conf.Namespace, Name: t.conf.Name,
-		Image: t.conf.Image, DatasetFile: t.conf.DatasetFile, Racks: t.conf.Racks,
+		Image: image, DatasetFile: datasetFile, Racks: t.conf.Racks,
 		RedfishSerialFormat: t.conf.RedfishSerialFormat,
 		EndpointMode:        t.conf.EndpointMode,
 		ImagePullSecrets:    t.conf.ImagePullSecrets, CPURequest: t.conf.CPURequest, CPULimit: t.conf.CPULimit,

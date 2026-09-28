@@ -193,6 +193,12 @@ are licensed under Apache-2.0. The
 [upstream license](src/dante/pkg/dsx/nico_dpf/assets/reference/LICENSE) is
 retained with those assets.
 
+The QEMU native support files under
+[`src/vm/internal/clients/qemu/native`](src/vm/internal/clients/qemu/native)
+identified in `THIRD_PARTY_NOTICE` are licensed under GPL-2.0-or-later.
+Their [GPL license text](LICENSES/GPL-2.0-or-later.txt) is distributed separately;
+DANTE's Apache-2.0 license does not replace those file-level licenses.
+
 The DANTE name and logo assets are separately governed NVIDIA brand assets and
 are not licensed under Apache-2.0. The Apache License does not grant trademark
 or branding rights. See [Branding and trademarks](BRANDING.md) and the

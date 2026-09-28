@@ -195,7 +195,12 @@
     }
 
     async listAll(resource, query = {}) {
-      return this.listAllAtPath(this.resourcePath(resource), query, resource);
+      // Expected machines default to created-time order in REST. Batch-created
+      // rows can tie and cross page boundaries while inventory updates them.
+      const orderedQuery = resource === "expectedMachines"
+        ? { ...query, orderBy: query.orderBy || "ID_ASC" }
+        : query;
+      return this.listAllAtPath(this.resourcePath(resource), orderedQuery, resource);
     }
 
     async listAllAtPath(path, query = {}, resource = "collection") {
