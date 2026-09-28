@@ -639,7 +639,7 @@ sandbox_curl_chat() {
     echo "no OpenShell sandbox container found for $SANDBOX_NAME" >&2
     return 1
   fi
-  sandbox_network_exec "$container_id" sh -c 'curl --max-time 30 -fsS "http://127.0.0.1:$1$2" -H "Authorization: Bearer $3" -H "Content-Type: application/json" -H "x-openclaw-agent-id: main" -d "$4"' sh "$target_port" "$endpoint_path" "$openclaw_token" '{"model":"openclaw/default","messages":[{"role":"user","content":"Reply exactly: OPENCLAW_OK"}],"stream":false,"max_tokens":8,"reasoning_effort":"none"}'
+  sandbox_network_exec "$container_id" sh -c 'curl --max-time "$5" -fsS "http://127.0.0.1:$1$2" -H "Authorization: Bearer $3" -H "Content-Type: application/json" -H "x-openclaw-agent-id: main" -d "$4"' sh "$target_port" "$endpoint_path" "$openclaw_token" '{"model":"openclaw/default","messages":[{"role":"user","content":"Reply exactly: OPENCLAW_OK"}],"stream":false,"max_tokens":8,"reasoning_effort":"none"}' "$VALIDATION_TIMEOUT_SECONDS"
 }
 
 container_endpoint_status() {
@@ -1959,7 +1959,7 @@ for candidate_path in $completion_candidate_paths; do
   if [ "$control_probe_mode" = "host-forward" ]; then
     candidate_url="$control_base_url$candidate_path"
     log_detail "calling chat completion API candidate $candidate_url"
-    candidate_response="$(curl --max-time 30 -fsS "$candidate_url" \
+    candidate_response="$(curl --max-time "$VALIDATION_TIMEOUT_SECONDS" -fsS "$candidate_url" \
       -H "Authorization: Bearer $openclaw_token" \
       -H "Content-Type: application/json" \
       -H "x-openclaw-agent-id: main" \

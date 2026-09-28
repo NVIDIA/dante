@@ -32,7 +32,7 @@ type Config struct {
 	DashboardPort            int    `yaml:"dashboard_port" default:"0" helptext:"Optional OpenClaw dashboard port override. Hermes validation uses hermes_dashboard_port instead. When unset, validate-nemoclaw reads DASHBOARD_PORT from deploy.env and falls back to 18789"`
 	HermesAPIPort            int    `yaml:"hermes_api_port" default:"8642" helptext:"VM-local OpenShell forward port where the NemoHermes API exposes /v1 during Hermes validation"`
 	HermesDashboardPort      int    `yaml:"hermes_dashboard_port" default:"9119" helptext:"VM-local OpenShell forward port where the native NemoHermes dashboard is probed as a non-fatal diagnostic during Hermes validation"`
-	ValidationTimeoutSeconds int    `yaml:"validation_timeout_seconds" default:"300" helptext:"Maximum number of seconds to wait for sandbox and dashboard readiness during Dante validation"`
+	ValidationTimeoutSeconds int    `yaml:"validation_timeout_seconds" default:"300" helptext:"Maximum seconds per sandbox/dashboard readiness wait and per OpenClaw chat completion request during Dante validation"`
 	NemoclawCredentialsFile  string `yaml:"nemoclaw_credentials_file" path:"true" helptext:"Optional path to the same workspace-local env file used by deploy-nemoclaw. When set, validate-nemoclaw checks that those credential keys exist in the NemoClaw and OpenClaw credential stores"`
 
 	PublicDashboardForward *bool `yaml:"public_dashboard_forward,omitempty" default:"false" helptext:"OpenClaw-only. If true, validate and leave a public OpenClaw dashboard forward on 0.0.0.0:<dashboard-port>. If false, the task uses a VM-local forward on 127.0.0.1:<dashboard-port>"`

@@ -1879,7 +1879,9 @@ def start_header_proxy(target):
                 bytes_forwarded = 0
                 response_preview = bytearray()
                 while True:
-                    chunk = response.read(65536)
+                    # Forward available SSE bytes without waiting for 64 KiB
+                    # or EOF, preserving first-token and inter-token timing.
+                    chunk = response.read1(65536)
                     if not chunk:
                         break
                     if len(response_preview) < HTTP_BODY_PREVIEW_BYTES:

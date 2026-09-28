@@ -67,6 +67,7 @@ tasks:
     inference_endpoint_url: "http://127.0.0.1:11434"
     ollama_require_tools: false
     openclaw_provider_timeout_seconds: 300
+    openclaw_restart_approval_timeout_seconds: 300
     install_timeout_seconds: 3600
     onboard_session_mode: "auto"
     public_dashboard_forward: false
@@ -316,6 +317,10 @@ tasks:
           - "nemotron-3-nano:30b"
         tokenizer: "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
         require_models_available: true
+        extra_args:
+          - "--use-legacy-max-tokens"
+        request_body_overrides:
+          reasoning_effort: "none"
       openclaw-agent:
         group: "agent"
         provider: "ollama"
