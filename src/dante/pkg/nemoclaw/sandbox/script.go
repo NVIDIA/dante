@@ -10,14 +10,21 @@ package sandbox
 // container names. Ambiguity across namespaces fails closed.
 const LookupScript = `
 sandbox_container_id() {
-  local sandbox_name="${1:-$SANDBOX_NAME}" candidates
-  candidates="$(sudo_cmd docker ps \
+  sandbox_container_id_with_docker "${1:-$SANDBOX_NAME}" sudo_cmd docker
+}
+# Accept a caller-owned Docker execution function while sharing discovery and
+# ambiguity checks. The command arguments are invoked as an array, never eval.
+sandbox_container_id_with_docker() {
+  local sandbox_name="$1" candidates
+  shift
+  [ "$#" -gt 0 ] || return 1
+  candidates="$("$@" ps \
     --filter 'label=openshell.ai/managed-by=openshell' \
     --filter "label=openshell.ai/sandbox-name=$sandbox_name" \
     --filter 'label=openshell.ai/sandbox-workspace=default' \
     --format '{{.ID}}')" || return 1
   if [ -z "$candidates" ]; then
-    candidates="$(sudo_cmd docker ps --format '{{.ID}}\t{{.Names}}' | awk -v prefix="openshell-${sandbox_name}-" 'index($2, prefix) == 1 { print $1 }')" || return 1
+    candidates="$("$@" ps --format '{{.ID}}\t{{.Names}}' | awk -v prefix="openshell-${sandbox_name}-" 'index($2, prefix) == 1 { print $1 }')" || return 1
   fi
   set -- $candidates
   case "$#" in

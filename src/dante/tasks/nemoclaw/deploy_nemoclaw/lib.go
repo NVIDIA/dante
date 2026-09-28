@@ -20,6 +20,8 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/dashboard"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/dockerdaemon"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/gateway"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/hostcli"
 	nemoclawmetrics "github.com/nvidia/dante/src/dante/pkg/nemoclaw/metrics"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/sandbox"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/userservice"
@@ -180,6 +182,9 @@ func (t *Task) validateOptions() {
 	}
 	if !onboardSessionModeSupported(t.conf.OnboardSessionMode) {
 		log.Suggestion("onboard_session_mode must be one of auto, fresh, resume, or none", &t.workflowConf, &t.workflowConf.Tasks.DeployNemoclaw.OnboardSessionMode, "auto")
+	}
+	if seconds := t.openClawRestartApprovalTimeoutSeconds(); seconds < 0 || seconds > 300 {
+		log.Suggestion("openclaw_restart_approval_timeout_seconds must be between 0 and 300", &t.workflowConf, &t.workflowConf.Tasks.DeployNemoclaw.OpenClawRestartApprovalTimeoutSeconds, 300)
 	}
 	if t.conf.InferenceProxyPort < 0 || t.conf.InferenceProxyPort > 65535 {
 		log.Suggestion("inference_proxy_port must be between 0 and 65535", &t.workflowConf, &t.workflowConf.Tasks.DeployNemoclaw.InferenceProxyPort, 18000)
@@ -1184,6 +1189,8 @@ func (t Task) buildDeployScript() string {
 	script.WriteString("set -euo pipefail\n")
 	script.WriteString(userservice.SudoScript)
 	script.WriteString(sandbox.LookupScript)
+	script.WriteString(gateway.RestartScript)
+	script.WriteString(hostcli.CleanupScript)
 	script.WriteString(userservice.LifecycleScript)
 	script.WriteString(dockerdaemon.ReloadScript)
 	script.WriteString("export DEBIAN_FRONTEND=noninteractive\n")
@@ -1198,6 +1205,7 @@ func (t Task) buildDeployScript() string {
 	script.WriteString("SANDBOX_NAME=" + shellQuote(t.conf.SandboxName) + "\n")
 	script.WriteString("POLICY_ANSWER=" + shellQuote(t.conf.PolicyAnswer) + "\n")
 	script.WriteString("NEMOCLAW_POLICY_PRESETS_VALUE=" + shellQuote(t.policyPresets()) + "\n")
+	script.WriteString("OPENCLAW_RESTART_APPROVAL_TIMEOUT_SECONDS=" + strconv.Itoa(t.openClawRestartApprovalTimeoutSeconds()) + "\n")
 	script.WriteString("INSTALL_TIMEOUT_SECONDS=" + strconv.Itoa(t.installTimeoutSeconds()) + "\n")
 	script.WriteString("ONBOARD_SESSION_MODE=" + shellQuote(t.onboardSessionMode()) + "\n")
 	script.WriteString("TARGET_USER=" + shellQuote(t.conf.User) + "\n")
@@ -1292,13 +1300,14 @@ prepare_nemoclaw_checkout() {
     # installed CLI shims. Removing dist first leaves npm's global links dangling.
     # npm may have created root-owned files during the previous source build.
     sudo_cmd chown -R "$TARGET_USER" "$INSTALL_DIR"
-    git -C "$INSTALL_DIR" fetch --force origin "$REPO_REF"
-    git -C "$INSTALL_DIR" reset --hard FETCH_HEAD
-    git -C "$INSTALL_DIR" clean -fd
   else
     sudo_cmd rm -rf "$INSTALL_DIR"
-    git clone --branch "$REPO_REF" "$REPO_URL" "$INSTALL_DIR"
+    git clone --no-checkout "$REPO_URL" "$INSTALL_DIR"
   fi
+  # Fetch explicitly on both paths: clone --branch does not accept commit IDs.
+  git -C "$INSTALL_DIR" fetch --force origin "$REPO_REF"
+  git -C "$INSTALL_DIR" reset --hard FETCH_HEAD
+  git -C "$INSTALL_DIR" clean -fd
 }
 
 resolve_nemoclaw_cli() {
@@ -2430,7 +2439,7 @@ restart_openclaw_gateway_in_sandbox() {
 
   # Current OpenClaw runs under the sandbox supervisor. Killing its process
   # terminates the sandbox; use the native restart handoff and readiness checks.
-  if ! sandbox_network_exec "$container_id" env -u OPENCLAW_HOME -u OPENCLAW_STATE_DIR -u OPENCLAW_CONFIG_PATH openclaw gateway restart --safe --skip-deferral --json; then
+  if ! gateway_restart_with_approval_wait "${OPENCLAW_RESTART_APPROVAL_TIMEOUT_SECONDS:-300}" sandbox_network_exec "$container_id" env -u OPENCLAW_HOME -u OPENCLAW_STATE_DIR -u OPENCLAW_CONFIG_PATH openclaw gateway restart --safe --skip-deferral --json; then
     echo "failed to restart OpenClaw gateway after $restart_reason" >&2
     return 1
   fi
@@ -2737,6 +2746,36 @@ if model_id:
     if "maxTokens" not in model:
         model["maxTokens"] = 4096
         patched = True
+    if os.environ.get("DANTE_OPENCLAW_INFERENCE_PROVIDER") == "ollama":
+        # The authenticated inference route hides Ollama from API auto-detection.
+        # Ollama consumes max_tokens, not the adapter's max_completion_tokens.
+        compat = model.get("compat")
+        if not isinstance(compat, dict):
+            compat = {}
+            model["compat"] = compat
+        if compat.get("maxTokensField") != "max_tokens":
+            compat["maxTokensField"] = "max_tokens"
+            patched = True
+        if model_id == "nemotron-3-nano:30b":
+            # Declare the model capability so OpenClaw's configured thinking
+            # mode reaches Ollama, including an explicit "none" when off.
+            if model.get("reasoning") is not True:
+                model["reasoning"] = True
+                patched = True
+            for key, value in {
+                "supportsReasoningEffort": True,
+                "supportedReasoningEfforts": ["none", "low", "medium", "high"],
+            }.items():
+                if compat.get(key) != value:
+                    compat[key] = value
+                    patched = True
+            effort_map = compat.get("reasoningEffortMap")
+            if not isinstance(effort_map, dict):
+                effort_map = {}
+                compat["reasoningEffortMap"] = effort_map
+            if effort_map.get("off") != "none":
+                effort_map["off"] = "none"
+                patched = True
 
 if patched:
     serialized = json.dumps(cfg, indent=2) + "\n"
@@ -3217,6 +3256,10 @@ CURRENT_PHASE="user_service_preflight"
 prepare_nemoclaw_user_service
 
 log_step "Running upstream NemoClaw installer"
+# A reboot can clear the temporary checkout behind npm links. Remove only the
+# exact upstream wrappers so the installer can recreate them without treating
+# its own stale launcher as an unrelated user command.
+cleanup_nemoclaw_host_cli_wrappers "$HOME/.local/bin" /root/.local/bin
 CURRENT_PHASE="nemoclaw_install"
 printf '%s\n' " - install.sh output is being captured and will be printed after completion"
 if [ -n "$INFERENCE_CONFIG_ERROR" ]; then
@@ -3793,4 +3836,11 @@ func boolToShell(v *bool, fallback bool) string {
 		return "true"
 	}
 	return "false"
+}
+
+func (t Task) openClawRestartApprovalTimeoutSeconds() int {
+	if t.conf.OpenClawRestartApprovalTimeoutSeconds == nil {
+		return 300
+	}
+	return *t.conf.OpenClawRestartApprovalTimeoutSeconds
 }
