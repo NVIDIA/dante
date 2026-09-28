@@ -42,6 +42,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		siteID = r.RegisterNicoSimulatorSite.SiteID
 	}
 	name := c.InventoryFile
+	if name == "" && r.PrepareNicoSimulatorInventory != nil {
+		name = r.PrepareNicoSimulatorInventory.InventoryFile
+	}
 	if name == "" {
 		return r, fmt.Errorf("inventory_file is required")
 	}

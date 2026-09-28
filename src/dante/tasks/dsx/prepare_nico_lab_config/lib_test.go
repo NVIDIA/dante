@@ -24,7 +24,7 @@ func TestConfigDefaultsUseIsolatedLabNetworks(t *testing.T) {
 	assert.Equal(t, config.SchedulableNodes, 2)
 	assert.Equal(t, config.PostgresReplicas, 1)
 	assert.Equal(t, config.VaultReplicas, 1)
-	assert.Assert(t, config.DPF.Enabled != nil && !*config.DPF.Enabled)
+	assert.Assert(t, config.DPF.Enabled != nil && *config.DPF.Enabled)
 	assert.Equal(t, config.RMS.APIURL, "")
 	assert.Assert(t, config.RMS.EnforceTLS != nil && *config.RMS.EnforceTLS)
 }

@@ -394,8 +394,8 @@ func TestDPFConfigDefaultsAndRejectsNonDPFVMs(t *testing.T) {
 	if err := defaults.Set(&conf); err != nil {
 		t.Fatal(err)
 	}
-	if conf.DPF.Enabled == nil || *conf.DPF.Enabled {
-		t.Fatal("DPF must default to false")
+	if conf.DPF.Enabled == nil || !*conf.DPF.Enabled {
+		t.Fatal("DPF must default to true")
 	}
 	*conf.DPF.Enabled = true
 	_, err := (Task{conf: conf}).Run(tasks.WorkflowResults{DeployNicoVms: &deploytypes.Result{}})
