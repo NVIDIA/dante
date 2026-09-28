@@ -74,10 +74,15 @@ tasks:
 
 workflows:
   destroy-nico-microk8s:
-    - destroy-nico-core
     - destroy-mock-aifactory-data
-    - destroy-nico-prerequisites
+    - destroy-nico
 ```
+
+The NICo PostgreSQL databases are removed by the `destroy-nico-prerequisites`
+stage of [`destroy-nico`](destroy-nico.md), so run this task before
+`destroy-nico` in the same workflow. With the default
+`require_all_databases: false`, it still succeeds after an interrupted or
+partial deployment where some databases are absent.
 
 Use the same scenario, organization, seed, and scale controls used for
 population. When `require_all_databases` is true, cleanup checks every required

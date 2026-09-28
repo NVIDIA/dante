@@ -9,6 +9,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/vmaas"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
+	install_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/install_nico_vm_prereqs/types"
 	types "github.com/nvidia/dante/src/dante/tasks/vmaas/install_vmaas_host_qemu/types"
 )
 
@@ -45,9 +46,13 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	vmBinary, stateDirectory := "", ""
-	if r.InstallNicoVmPrereqs != nil && r.InstallNicoVmPrereqs.VMBinaryPath != "" {
-		vmBinary = r.InstallNicoVmPrereqs.VMBinaryPath
-		stateDirectory = r.InstallNicoVmPrereqs.WorkingDirectory + "/state"
+	var prereqs *install_nico_vm_prereqs.Result
+	if r.DeployNico != nil {
+		prereqs = r.DeployNico.InstallNicoVmPrereqs
+	}
+	if prereqs != nil && prereqs.VMBinaryPath != "" {
+		vmBinary = prereqs.VMBinaryPath
+		stateDirectory = prereqs.WorkingDirectory + "/state"
 	} else if t.conf.WorkingDirectory != "" {
 		vmBinary = t.conf.WorkingDirectory + "/bin/vm"
 		stateDirectory = t.conf.WorkingDirectory + "/state"

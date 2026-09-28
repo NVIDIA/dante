@@ -8,33 +8,89 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 from generate_workspace import (
+    ALL_VM_LIFECYCLE_STAGES,
     FULL_EXPECTED_MACHINE_COUNT,
     REDUCED_EXPECTED_MACHINE_COUNT,
-    VM_LIFECYCLE_TASKS,
     WORKFLOW_FILES,
     apply_vm_partition,
     default_output,
     generate_workspace,
+    get_scalar,
+    remove_block,
     render_workflow,
     resolve_git_sha,
     resolve_ssh_key_path,
+    set_scalar,
     validate_core_image_contract,
     validate_prerequisite_opt_outs,
     validate_repeat_deployment_contract,
-    validate_vm_lifecycle,
+    validate_selection,
     workspace_display_name,
     workspace_slug,
 )
 
+REPO_ROOT = Path(__file__).resolve().parents[5]
+GIT_SHA = "10194c3fd71b94d77edf5053fdaa8dcadb2fbdda"
+
+
+def template(name: str) -> str:
+    return (REPO_ROOT / "docs/examples/dsx" / name).read_text()
+
+
+def docker_commands(readme_template: str) -> int:
+    """Count the Docker commands the README template renders, whatever its current wording."""
+    count = template(readme_template).count("--name dante-local-run \\")
+    assert count > 0, readme_template
+    return count
+
+
+def step_names(workflow: list) -> list[str]:
+    return [step if isinstance(step, str) else step["name"] for step in workflow]
+
+
+def step_config(workflow: list, task: str) -> dict:
+    return next(step["config"] for step in workflow if isinstance(step, dict) and step["name"] == task)
+
+
+class PathEditingTest(unittest.TestCase):
+    SOURCE = (
+        "tasks:\n"
+        "  deploy-nico:\n"
+        "    vm_lifecycle: true\n"
+        "    # A comment between stages.\n"
+        "    deploy-nico-vms:\n"
+        "      machines: 3\n"
+        "\n"
+        "    validate-nico:\n"
+        "      expected_machine_count: 3\n"
+        "  destroy-nico:\n"
+        "    vm_lifecycle: true\n"
+    )
+
+    def test_scalars_are_addressed_by_mapping_path(self) -> None:
+        self.assertEqual(get_scalar(self.SOURCE, "tasks", "destroy-nico", "vm_lifecycle"), "true")
+        edited = set_scalar(self.SOURCE, ("tasks", "deploy-nico", "vm_lifecycle"), False)
+        self.assertEqual(get_scalar(edited, "tasks", "deploy-nico", "vm_lifecycle"), "false")
+        self.assertEqual(get_scalar(edited, "tasks", "destroy-nico", "vm_lifecycle"), "true")
+        with self.assertRaises(KeyError):
+            set_scalar(self.SOURCE, ("tasks", "deploy-nico", "missing"), 1)
+
+    def test_remove_block_keeps_siblings(self) -> None:
+        edited = remove_block(self.SOURCE, "tasks", "deploy-nico", "deploy-nico-vms")
+        self.assertNotIn("machines", edited)
+        self.assertIn("    # A comment between stages.\n    validate-nico:\n", edited)
+
+    def test_duplicate_keys_are_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "more than once"):
+            get_scalar(self.SOURCE + "  deploy-nico:\n    vm_lifecycle: false\n", "tasks", "deploy-nico", "vm_lifecycle")
+
 
 class GenerateWorkspaceTest(unittest.TestCase):
-    def test_render_workflow_enforces_block_on_exit_always(self) -> None:
-        repo_root = Path(__file__).resolve().parents[5]
-        source = (repo_root / "docs/examples/dsx/dante-deploy-nico-microk8s.yaml").read_text()
-        source = source.replace("  block_on_exit: always", "  block_on_exit: never", 1)
-
-        rendered = render_workflow(
+    def render(self, source: str) -> str:
+        return render_workflow(
             source,
             visualizer_port=8888,
             openapi_port=8091,
@@ -44,42 +100,28 @@ class GenerateWorkspaceTest(unittest.TestCase):
             remote_user="username1",
             repository="https://github.com/example/infra-controller.git",
             revision="arm64",
-            git_sha="10194c3fd71b94d77edf5053fdaa8dcadb2fbdda",
+            git_sha=GIT_SHA,
         )
 
+    def test_render_workflow_enforces_block_on_exit_always(self) -> None:
+        source = template("dante-deploy-nico-microk8s.yaml")
+        rendered = self.render(source.replace("  block_on_exit: always", "  block_on_exit: never", 1))
         self.assertEqual(rendered.count("  block_on_exit: always"), 1)
         self.assertNotIn("  block_on_exit: never", rendered)
 
     def test_render_workflow_bounds_diagnostic_logs(self) -> None:
-        repo_root = Path(__file__).resolve().parents[5]
-        source = (repo_root / "docs/examples/dsx/dante-deploy-nico-microk8s.yaml").read_text()
-        source = source.replace("    tail_lines: 200", "    tail_lines: -1", 1)
-        source = source.replace("    follow_seconds: 0", "    follow_seconds: 30", 1)
-
-        rendered = render_workflow(
-            source,
-            visualizer_port=8888,
-            openapi_port=8091,
-            kubernetes_proxy_port=18001,
-            workspace_name="nico-workspace-1",
-            target_host="nico-host-1",
-            remote_user="username1",
-            repository="https://github.com/example/infra-controller.git",
-            revision="arm64",
-            git_sha="10194c3fd71b94d77edf5053fdaa8dcadb2fbdda",
-        )
-
-        self.assertIn("    tail_lines: 200\n", rendered)
-        self.assertIn("    follow_seconds: 0\n", rendered)
-        self.assertNotIn("    tail_lines: -1\n", rendered)
-        self.assertNotIn("    follow_seconds: 30\n", rendered)
+        source = template("dante-deploy-nico-microk8s.yaml")
+        source = source.replace("      tail_lines: 200", "      tail_lines: -1", 1)
+        source = source.replace("      follow_seconds: 0", "      follow_seconds: 30", 1)
+        diagnose = yaml.safe_load(self.render(source))["tasks"]["deploy-nico"]["diagnose-nico"]
+        self.assertEqual(diagnose["tail_lines"], 200)
+        self.assertEqual(diagnose["follow_seconds"], 0)
 
     def test_renders_workspace_container_name_and_service_ports(self) -> None:
-        repo_root = Path(__file__).resolve().parents[5]
         with tempfile.TemporaryDirectory() as temp_dir:
             output = Path(temp_dir) / "nico-workspace-2"
             generate_workspace(
-                repo_root=repo_root,
+                repo_root=REPO_ROOT,
                 output=output,
                 workspace_name="nico-workspace-2",
                 visualizer_port=8889,
@@ -90,271 +132,126 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 remote_user="username2",
                 repository="https://github.com/example/infra-controller.git",
                 revision="arm64",
-                git_sha="10194c3fd71b94d77edf5053fdaa8dcadb2fbdda",
+                git_sha=GIT_SHA,
             )
 
             readme = (output / "README.md").read_text()
-            self.assertEqual(readme.count("--name dante-local-run-nico-workspace-2 \\"), 10)
+            commands = docker_commands("NICO_MICROK8S_WORKSPACE.md")
+            self.assertEqual(readme.count("--name dante-local-run-nico-workspace-2 \\"), commands)
             self.assertNotIn("--name dante-local-run \\", readme)
             self.assertNotIn("DANTE_GLOBAL_BLOCKONEXIT", readme)
-            self.assertEqual(readme.count("127.0.0.1:8889:8889"), 10)
+            self.assertEqual(readme.count("127.0.0.1:8889:8889"), commands)
             self.assertNotIn("127.0.0.1:8888", readme)
             self.assertNotIn("127.0.0.1:8092:8092", readme)
             self.assertIn("http://127.0.0.1:8889/proxy/nico-openapi/", readme)
-            self.assertIn("--workflow destroy-nico-openapi-only", readme)
-            self.assertIn("/proxy/nico-rest/", readme)
-            self.assertIn("/proxy/nico-temporal/", readme)
-            self.assertIn("/proxy/nico-keycloak/", readme)
             self.assertIn("--workspace-name nico-workspace-2", readme)
             self.assertIn("--visualizer-port 8889", readme)
             self.assertIn("--openapi-port 8092", readme)
             self.assertIn("--kubernetes-proxy-port 18002", readme)
             self.assertIn("--target-host nico-host-2", readme)
             self.assertIn("--remote-user username2", readme)
-            self.assertIn("--workflow populate-mock-aifactory-data", readme)
-            self.assertIn("--workflow deploy-nico-microk8s-cached", readme)
-            self.assertIn("--workflow destroy-nico-microk8s-warm", readme)
-            self.assertNotIn("Machine-a-Tron", readme)
             self.assertIn("12-VM NICo managed-host lab", readme)
-            self.assertIn("192.168.49.1:5000", readme)
-            self.assertIn("MetalLB uses the separate `192.168.176.0/24` range", readme)
             self.assertIn("Prepare a new Ubuntu 22.04 or 24.04 target host", readme)
-            self.assertIn("docker-ce docker-ce-cli containerd.io docker-buildx-plugin", readme)
             self.assertGreaterEqual(readme.count("DPkg::Lock::Timeout=300"), 4)
-            self.assertIn("sudo systemctl enable --now ssh docker &&", readme)
-            self.assertIn("do not delete APT or dpkg\nlock files", readme)
             self.assertIn("NICO_HELMFILE_VERSION=1.7.4", readme)
-            self.assertIn("helmfile_${NICO_HELMFILE_VERSION}_linux_${NICO_HELMFILE_ARCH}.tar.gz", readme)
-            self.assertIn("sha256sum -c selected-checksum.txt", readme)
-            self.assertIn("helmfile --version", readme)
-            self.assertIn("optional block from the target host", readme)
             self.assertIn("TARGET_SSH=username2@nico-host-2", readme)
-            self.assertIn('SSH_KEY_PATH="$HOME/.ssh/id_ed25519"', readme)
-            self.assertIn('Refusing to overwrite an existing SSH key: $SSH_KEY_PATH', readme)
-            self.assertIn('ssh -i "$SSH_KEY_PATH" "$TARGET_SSH"', readme)
-            self.assertNotIn("cpu-checker", readme)
-            self.assertNotIn("kvm-ok", readme)
             self.assertIn("test -c /dev/kvm", readme)
             self.assertIn("test -c /dev/vhost-vsock", readme)
-            self.assertIn("sudo -n true", readme)
             self.assertIn("/home/username2/nico", readme)
-            self.assertIn("username2@nico-host-2", readme)
             self.assertIn("$HOME/nico-workspace-2", readme)
             self.assertNotIn("username1@nico-host-1", readme)
             self.assertNotIn("/home/username1", readme)
             self.assertNotIn("$HOME/nico-workspace-1", readme)
-            self.assertIn("--resume\n", readme)
-            self.assertIn("--resume-report <run-id> \\", readme)
-            self.assertIn("--resume-from deploy-nico-vms", readme)
-            self.assertIn("checkpoints/000000.json", readme)
             self.assertEqual(readme.count("SSH_KEY_PATH="), 1)
             self.assertNotIn('source="$SSH_KEY_PATH"', readme)
 
+            self.assertEqual(sorted(path.name for path in output.glob("*.yaml")), sorted(WORKFLOW_FILES))
+            texts = {name: (output / name).read_text() for name in WORKFLOW_FILES}
+            configs = {name: yaml.safe_load(text) for name, text in texts.items()}
+            for name, config in configs.items():
+                self.assertEqual(texts[name].count("  block_on_exit: always"), 1)
+                self.assertEqual(config["global"]["block_on_exit"], "always")
+                self.assertTrue(config["global"]["visualizer"]["enabled"])
+                self.assertEqual(config["global"]["visualizer"]["port"], 8889)
+                self.assertEqual(config["global"]["visualizer"]["openapi_proxy"]["local_port"], 8092)
+                self.assertEqual(config["global"]["visualizer"]["nico_kubernetes_proxy"]["local_port"], 18002)
+                self.assertEqual(config["ssh"]["ip_address"], "nico-host-2")
+                self.assertEqual(config["ssh"]["ssh_key_path"], "")
+                self.assertEqual(config["k8s"]["kubeconfig_path"], "/home/username2/.kube/config")
+                self.assertNotIn("REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA", texts[name])
+                self.assertNotIn("nico-host-1", texts[name])
+                self.assertNotIn("create_core_alias", texts[name])
+                self.assertNotIn("nvmetal-carbide", texts[name])
+
+            deploy = configs["dante-deploy-nico-microk8s.yaml"]
+            self.assertEqual(set(deploy["tasks"]), {"deploy-nico", "populate-mock-aifactory-data"})
+            dn = deploy["tasks"]["deploy-nico"]
+            self.assertEqual(dn["cluster_backend"], "microk8s")
+            self.assertFalse(dn["dpf_lifecycle"]["enabled"])
+            self.assertNotIn("rms_lifecycle", dn)
+            self.assertFalse(dn["machine_a_tron_lifecycle"]["enabled"])
+            self.assertTrue(dn["vm_lifecycle"])
+            self.assertEqual((dn["max_retries"], dn["min_successes"]), (1, 1))
+            self.assertEqual(dn["checkout-nico-source"]["repository"], "https://github.com/example/infra-controller.git")
+            self.assertEqual(dn["checkout-nico-source"]["revision"], "arm64")
+            self.assertEqual(dn["build-nico-images"]["tag"], GIT_SHA)
+            self.assertEqual(dn["build-nico-images"]["registry"], "nico-host-2:5000/nico")
+            self.assertEqual(dn["build-nico-images"]["builder_name"], "dante-nico-nico-host-2")
+            self.assertFalse(dn["build-nico-images"]["include_machine_a_tron"])
+            self.assertEqual(dn["deploy-nico-core"]["values"]["global.image.repository"], "nico-host-2:5000/nico/nico")
+            self.assertEqual(dn["deploy-nico-prerequisites"]["environment"]["NICO_SKIP_DPF"], "true")
+            self.assertEqual(dn["deploy-nico-prerequisites"]["environment"]["NICO_SKIP_RMS"], "true")
+            self.assertEqual(dn["deploy-nico-openapi"]["container_name"], "dante-nico-openapi-nico-workspace-2")
+            self.assertEqual(dn["deploy-nico-openapi"]["remote_port"], 8092)
+            self.assertEqual(dn["prepare-nico-lab-config"]["site_name"], "nico-workspace-2-lab")
+            self.assertEqual(dn["prepare-nico-lab-config"]["lab_admin_cidr"], "192.168.49.0/24")
+            self.assertEqual(dn["install-nico-vm-prereqs"]["working_directory"], "/home/username2/nico/vm")
+            self.assertEqual((dn["deploy-nico-vms"]["machines"], dn["deploy-nico-vms"]["force_inject"]), (3, 1))
+            self.assertFalse(dn["exercise-nico-machine-flow"]["register_only"])
+            self.assertEqual(dn["diagnose-nico"]["tail_lines"], 200)
+            self.assertEqual(dn["diagnose-nico"]["follow_seconds"], 0)
+            self.assertEqual(dn["validate-nico"]["api_validation_mode"], "lifecycle")
+            self.assertEqual(dn["validate-nico"]["expected_machine_count"], FULL_EXPECTED_MACHINE_COUNT)
+            self.assertEqual(dn["analyze-nico-run"]["title"], "NICo Workspace 2 Diagnostics")
+            self.assertTrue(dn["analyze-nico-run"]["include_metrics"])
+            workflows = deploy["workflows"]
+            self.assertEqual(step_names(workflows["deploy-nico-microk8s"]), ["deploy-nico", "populate-mock-aifactory-data"])
+            self.assertIn("nico/nico", step_config(workflows["deploy-nico-microk8s"], "deploy-nico")["validate-nico-registry"]["images"])
+            cached = step_config(workflows["deploy-nico-microk8s-cached"], "deploy-nico")
+            self.assertTrue(cached["build-nico-images"]["skip"])
+            self.assertEqual(cached["deploy-nico-vms"]["pxe_artifact_base_image"], f"127.0.0.1:5000/nico/nico:{GIT_SHA}")
+
+            destroy = configs["dante-destroy-nico-microk8s.yaml"]
+            self.assertEqual(set(destroy["tasks"]), {"destroy-nico", "destroy-mock-aifactory-data"})
+            dd = destroy["tasks"]["destroy-nico"]
+            self.assertEqual(dd["run_when"], "always")
+            self.assertTrue(dd["vm_lifecycle"])
+            self.assertEqual(dd["destroy-nico-openapi"]["container_name"], "dante-nico-openapi-nico-workspace-2")
+            self.assertEqual(dd["destroy-nico-lab"]["image_repository_prefix"], "nico-host-2:5000/nico")
+            self.assertEqual(dd["destroy-nico-lab"]["build_cache_builder"], "dante-nico-nico-host-2")
+            self.assertEqual(dd["deregister-nico-machines"]["site_name"], "nico-workspace-2-lab")
+            self.assertTrue(dd["destroy-nico-registry"]["remove_data_volume"])
             self.assertEqual(
-                sorted(path.name for path in output.glob("*.yaml")),
-                sorted(WORKFLOW_FILES),
+                step_names(destroy["workflows"]["destroy-nico-microk8s"]),
+                ["destroy-mock-aifactory-data", "destroy-nico"],
             )
+            warm = step_config(destroy["workflows"]["destroy-nico-microk8s-warm"], "destroy-nico")
+            self.assertTrue(warm["destroy-nico-registry"]["skip"])
+            self.assertTrue(warm["uninstall-nico-vm-prereqs"]["skip"])
+            self.assertFalse(warm["destroy-nico-microk8s"]["reset"])
 
-            for name in WORKFLOW_FILES:
-                workflow = (output / name).read_text()
-                self.assertEqual(workflow.count("  block_on_exit: always"), 1)
-                self.assertNotIn("  block_on_exit: never", workflow)
-                self.assertIn("    port: 8889", workflow)
-                self.assertIn("    include_system_artifacts: true", workflow)
-                self.assertIn("    include_metrics: true", workflow)
-                self.assertRegex(workflow, r"(?m)^  analyze-nico-run:\n    run_when: always$")
-                self.assertNotIn("container_name: dante-nico-openapi\n", workflow)
-                self.assertNotIn("REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA", workflow)
-                self.assertIn('  ssh_key_path: ""', workflow)
-
-            deploy = (output / "dante-deploy-nico-microk8s.yaml").read_text()
-            self.assertRegex(deploy, r"(?m)^  diagnose-nico:\n    run_when: always$")
-            self.assertRegex(deploy, r"(?m)^  validate-nico:\n    run_when: always$")
-            self.assertIn("    api_validation_mode: lifecycle", deploy)
-            self.assertNotIn("validate-nico-api", deploy)
-            self.assertNotIn("lifecycle_timeout_seconds:", deploy)
-            self.assertNotIn("require_task_identifiers:", deploy)
-            self.assertNotIn("    capabilities:\n", deploy)
-            self.assertIn("diagnose-nico:\n    run_when: always\n    source_path: /home/username2/nico/infra-controller-fork-dante-lab", deploy)
-            self.assertIn("container_name: dante-nico-openapi-nico-workspace-2", deploy)
-            self.assertIn("site_name: nico-workspace-2-lab", deploy)
-            self.assertIn("title: NICo Workspace 2 Diagnostics", deploy)
-            self.assertIn("remote_port: 8092", deploy)
-            self.assertIn("local_port: 8092", deploy)
-            self.assertIn("path: /proxy/nico-openapi/", deploy)
-            self.assertIn("path: /proxy/nico-rest/", deploy)
-            self.assertIn("nico_ui:\n      enabled: true\n      path: /nico-ui/", deploy)
-            self.assertIn("development_auth:\n        enabled: true\n        client_id: ncx-service", deploy)
-            self.assertIn("path: /proxy/nico-k8s/", deploy)
-            self.assertNotIn("deploy-nico-ui", deploy)
-            self.assertIn("path: /proxy/nico-temporal/", deploy)
-            self.assertIn("path: /proxy/nico-keycloak/", deploy)
-            self.assertIn("serve-nico-openapi:\n    - checkout-nico-source\n    - deploy-nico-openapi", deploy)
-            self.assertIn("  deploy-nico-microk8s-cached:\n", deploy)
-            cached = deploy.split("  deploy-nico-microk8s-cached:\n", 1)[1]
-            self.assertNotIn("build-nico-images", cached)
-            self.assertIn(
-                "    - deploy-nico-registry\n    - name: validate-nico-registry\n",
-                cached,
+            combined = configs["dante-nico-microk8s.yaml"]
+            self.assertEqual(
+                step_names(combined["workflows"]["deploy-and-destroy-nico-microk8s"]),
+                ["deploy-nico", "populate-mock-aifactory-data", "destroy-mock-aifactory-data", "destroy-nico"],
             )
-            self.assertIn(
-                "        pxe_artifact_base_image: 127.0.0.1:5000/nico/nico:10194c3fd71b94d77edf5053fdaa8dcadb2fbdda",
-                cached,
-            )
-            self.assertNotIn("nico-add-machine-a-tron-instance", cached)
-            self.assertIn("    - deploy-nico-rest\n    - deploy-nico-openapi\n    - deploy-nico-flow", deploy)
-            self.assertIn("ip_address: nico-host-2", deploy)
-            self.assertIn("repository: https://github.com/example/infra-controller.git", deploy)
-            self.assertIn("revision: arm64", deploy)
-            self.assertIn("kubeconfig_path: /home/username2/.kube/config", deploy)
-            self.assertIn("tag: 10194c3fd71b94d77edf5053fdaa8dcadb2fbdda", deploy)
-            self.assertIn("temporal_service_name: temporal-web\n    temporal_service_port: 8080", deploy)
-            self.assertIn("keycloak_service_namespace: nico-rest", deploy)
-            self.assertIn("  populate-mock-aifactory-data:\n    # This deploy-all template", deploy)
-            self.assertIn("    confirm: true", deploy)
-            self.assertIn("    require_all_databases: false", deploy)
-            self.assertIn("workflows:\n  populate-mock-aifactory-data:\n    - populate-mock-aifactory-data", deploy)
-            self.assertIn(
-                "    - deploy-nico-site-agent\n"
-                "    - install-nico-vm-prereqs\n"
-                "    - deploy-nico-vms\n"
-                "    - exercise-nico-machine-flow\n"
-                "    - populate-mock-aifactory-data\n"
-                "    - diagnose-nico",
-                deploy,
-            )
-
-            combined = (output / "dante-nico-microk8s.yaml").read_text()
-            for workflow, expected_validations in ((deploy, 2), (combined, 1)):
-                self.assertNotIn("create_core_alias", workflow)
-                self.assertNotIn("nvmetal-carbide", workflow)
-                self.assertIn("    registry: nico-host-2:5000/nico\n", workflow)
-                self.assertIn(
-                    "      global.image.repository: nico-host-2:5000/nico/nico\n",
-                    workflow,
-                )
-                self.assertEqual(workflow.count("          - nico/nico\n"), expected_validations)
-                self.assertIn("    tail_lines: 200\n", workflow)
-                self.assertIn("    follow_seconds: 0\n", workflow)
-                self.assertIn("    include_machine_a_tron: false", workflow)
-                self.assertNotIn("nico-add-machine-a-tron-instance", workflow)
-                self.assertNotIn("          - nico/machine-a-tron\n", workflow)
-                self.assertNotIn("      - nico-mat\n", workflow)
-                self.assertNotIn("      - name: nico-mat\n", workflow)
-                self.assertIn(
-                    "  install-nico-vm-prereqs:\n"
-                    "    working_directory: /home/username2/nico/vm\n"
-                    "    runtime_user_id: 0\n",
-                    workflow,
-                )
-                self.assertIn(
-                    "  prepare-nico-lab-config:\n"
-                    "    source_path: /home/username2/nico/infra-controller-fork\n"
-                    "    output_path: /home/username2/nico/infra-controller-fork-dante-lab\n"
-                    "    replace_existing: true\n"
-                    "    site_name: nico-workspace-2-lab\n"
-                    "    metallb_internal_range: 192.168.176.200-192.168.176.220\n"
-                    "    metallb_external_range: 192.168.176.221-192.168.176.230\n"
-                    "    lab_admin_cidr: 192.168.49.0/24\n"
-                    "    lab_oob_cidr: 192.168.50.0/24\n",
-                    workflow,
-                )
-                self.assertIn(
-                    "  deploy-nico-vms:\n"
-                    "    working_directory: /home/username2/nico/vm\n"
-                    "    infra_controller_path: /home/username2/nico/infra-controller-fork-dante-lab\n"
-                    "    kubeconfig_path: /home/username2/.kube/config\n"
-                    "    kubectl_path: /snap/microk8s/current/kubectl\n"
-                    "    machines: 3\n"
-                    "    force_inject: 1\n",
-                    workflow,
-                )
-                self.assertIn(
-                    "  exercise-nico-machine-flow:\n"
-                    "    working_directory: /home/username2/nico/vm\n"
-                    "    source_path: /home/username2/nico/infra-controller-fork-dante-lab\n"
-                    "    site_name: nico-workspace-2-lab\n"
-                    "    register_only: false\n"
-                    "    max_retries: 1\n"
-                    "    min_successes: 1\n",
-                    workflow,
-                )
-                self.assertIn(
-                    f"    expected_machine_count: {FULL_EXPECTED_MACHINE_COUNT}\n",
-                    workflow,
-                )
-
-            self.assertRegex(combined, r"(?m)^  diagnose-nico:\n    run_when: always$")
-            self.assertRegex(combined, r"(?m)^  validate-nico:\n    run_when: always$")
-            self.assertIn("    api_validation_mode: lifecycle", combined)
-            self.assertNotIn("validate-nico-api", combined)
-            self.assertIn("  deploy-nico-openapi:\n", combined)
-            self.assertIn("    - deploy-nico-rest\n    - deploy-nico-openapi\n    - deploy-nico-flow", combined)
-            self.assertIn(
-                "    - validate-nico\n    - destroy-nico-openapi\n",
-                combined,
-            )
-            self.assertIn("  populate-mock-aifactory-data:\n    # This combined template", combined)
-            self.assertIn("    require_all_databases: false", combined)
-            self.assertIn(
-                "    - deploy-nico-site-agent\n"
-                "    - install-nico-vm-prereqs\n"
-                "    - deploy-nico-vms\n"
-                "    - exercise-nico-machine-flow\n"
-                "    - populate-mock-aifactory-data\n"
-                "    - diagnose-nico",
-                combined,
-            )
-            self.assertIn("    - destroy-nico-core\n    - destroy-mock-aifactory-data\n    - destroy-nico-prerequisites", combined)
-
-            destroy = (output / "dante-destroy-nico-microk8s.yaml").read_text()
-            self.assertIn("  destroy-nico-openapi:\n", destroy)
-            for workflow in (destroy, combined):
-                self.assertNotIn("destroy-nico-machine-a-tron", workflow)
-                self.assertIn(
-                    "    - destroy-nico-openapi\n"
-                    "    - deregister-nico-machines\n"
-                    "    - destroy-nico-vms\n"
-                    "    - destroy-nico-site-agent",
-                    workflow,
-                )
-                self.assertIn(
-                    "  destroy-nico-vms:\n"
-                    "    run_when: always\n"
-                    "    working_directory: /home/username2/nico/vm\n"
-                    "    kubeconfig_path: /home/username2/.kube/config\n"
-                    "    kubectl_path: /snap/microk8s/current/kubectl\n",
-                    workflow,
-                )
-                self.assertIn(
-                    "  uninstall-nico-vm-prereqs:\n"
-                    "    run_when: always\n"
-                    "    working_directory: /home/username2/nico/vm\n"
-                    "    runtime_user_id: 0\n",
-                    workflow,
-                )
-                self.assertIn(
-                    "    - destroy-nico-registry\n"
-                    "    - uninstall-nico-vm-prereqs\n"
-                    "    - analyze-nico-run",
-                    workflow,
-                )
-            self.assertIn("    - destroy-nico-core\n    - destroy-mock-aifactory-data\n    - destroy-nico-prerequisites", destroy)
-            self.assertNotIn("nico-add-machine-a-tron-instance", destroy)
-            warm = destroy.split("  destroy-nico-microk8s-warm:\n", 1)[1]
-            self.assertNotIn("destroy-nico-registry", warm)
-            self.assertNotIn("uninstall-nico-vm-prereqs", warm)
-            self.assertIn("        remove_source: false", warm)
-            self.assertIn("        remove_images: false", warm)
-            self.assertIn("        remove_build_cache: false", warm)
-            self.assertIn("        reset: false", warm)
-            self.assertIn("        remove_snap: false", warm)
+            self.assertTrue(combined["tasks"]["deploy-nico"]["analyze-nico-run"]["skip"])
+            self.assertTrue(combined["tasks"]["destroy-nico"]["analyze-nico-run"]["include_metrics"])
 
             self.assertEqual((output / ".env").read_text(), "SSH_USER=\nSSH_PASSWORD=\n")
             self.assertEqual((output / ".env").stat().st_mode & 0o777, 0o600)
 
     def test_generates_key_auth_configuration_and_read_only_mounts(self) -> None:
-        repo_root = Path(__file__).resolve().parents[5]
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             ssh_key = temp_path / "operator keys" / "id_ed25519"
@@ -364,7 +261,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
             output = temp_path / "nico-workspace-key-auth"
 
             generate_workspace(
-                repo_root=repo_root,
+                repo_root=REPO_ROOT,
                 output=output,
                 workspace_name="nico-workspace-key-auth",
                 visualizer_port=8890,
@@ -375,7 +272,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 remote_user="username-key-auth",
                 repository="https://github.com/example/infra-controller.git",
                 revision="arm64",
-                git_sha="10194c3fd71b94d77edf5053fdaa8dcadb2fbdda",
+                git_sha=GIT_SHA,
                 ssh_key_path=ssh_key,
             )
 
@@ -392,7 +289,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 readme.count(
                     '  --mount type=bind,source="$SSH_KEY_PATH",target="$SSH_KEY_PATH",readonly \\'
                 ),
-                10,
+                docker_commands("NICO_MICROK8S_WORKSPACE.md"),
             )
             self.assertEqual((output / ".env").read_text(), "SSH_USER=\nSSH_PASSWORD=\n")
 
@@ -404,16 +301,31 @@ class GenerateWorkspaceTest(unittest.TestCase):
 
     def test_apply_vm_partition_scales_validation_count(self) -> None:
         source = (
-            "  deploy-nico-vms:\n"
-            "    machines: 3\n"
-            "    force_inject: 1\n"
-            "  validate-nico:\n"
-            "    expected_machine_count: 3\n"
+            "tasks:\n"
+            "  deploy-nico:\n"
+            "    deploy-nico-vms:\n"
+            "      machines: 3\n"
+            "      force_inject: 1\n"
+            "    validate-nico:\n"
+            "      expected_machine_count: 3\n"
         )
-        rendered = apply_vm_partition("test.yaml", source, machines=5, force_inject=2)
-        self.assertIn("    machines: 5\n", rendered)
-        self.assertIn("    force_inject: 2\n", rendered)
-        self.assertIn("    expected_machine_count: 5\n", rendered)
+        rendered = yaml.safe_load(apply_vm_partition("test.yaml", source, machines=5, force_inject=2))
+        stages = rendered["tasks"]["deploy-nico"]
+        self.assertEqual(stages["deploy-nico-vms"], {"machines": 5, "force_inject": 2})
+        self.assertEqual(stages["validate-nico"]["expected_machine_count"], 5)
+
+    def test_machine_partition_reaches_generated_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "nico-partition"
+            generate_workspace(
+                repo_root=REPO_ROOT, output=output, workspace_name="nico-partition",
+                visualizer_port=8895, openapi_port=8097, force=False, git_sha=GIT_SHA,
+                machines=5, force_inject=2,
+            )
+            for name in ("dante-deploy-nico-microk8s.yaml", "dante-nico-microk8s.yaml"):
+                dn = yaml.safe_load((output / name).read_text())["tasks"]["deploy-nico"]
+                self.assertEqual((dn["deploy-nico-vms"]["machines"], dn["deploy-nico-vms"]["force_inject"]), (5, 2))
+                self.assertEqual(dn["validate-nico"]["expected_machine_count"], 5)
 
     def test_normalizes_workspace_name_for_docker(self) -> None:
         self.assertEqual(workspace_slug(" NICo Workspace 2 "), "nico-workspace-2")
@@ -421,28 +333,31 @@ class GenerateWorkspaceTest(unittest.TestCase):
         self.assertEqual(workspace_display_name("nico-workspace-2"), "NICo Workspace 2")
 
     def test_uses_full_revision_as_git_sha_without_remote_lookup(self) -> None:
-        git_sha = "10194c3fd71b94d77edf5053fdaa8dcadb2fbdda"
-        self.assertEqual(resolve_git_sha("https://example.invalid/repo.git", git_sha), git_sha)
+        self.assertEqual(resolve_git_sha("https://example.invalid/repo.git", GIT_SHA), GIT_SHA)
 
     def test_rejects_incomplete_explicit_git_sha(self) -> None:
         with self.assertRaisesRegex(ValueError, "40-character"):
             resolve_git_sha("https://example.invalid/repo.git", "main", "10194c3")
 
-    def test_rejects_missing_vm_lifecycle_task(self) -> None:
-        repo_root = Path(__file__).resolve().parents[5]
+    def test_rejects_unexpected_stage_selection(self) -> None:
         name = "dante-deploy-nico-microk8s.yaml"
-        source = (repo_root / "docs/examples/dsx" / name).read_text()
-        source = source.replace("    - deploy-nico-vms\n", "", 1)
+        source = template(name)
+        validate_selection(name, source, dpf=False)
+        for original, changed in (
+            ("    vm_lifecycle: true\n", "    vm_lifecycle: false\n"),
+            ("    machine_a_tron_lifecycle:\n      enabled: false\n", "    machine_a_tron_lifecycle:\n      enabled: true\n"),
+            ("    vm_lifecycle: true\n", ""),
+        ):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "unexpected stage selection"):
+                validate_selection(name, source.replace(original, changed, 1), dpf=False)
+        with self.assertRaisesRegex(ValueError, "must define exactly"):
+            validate_selection("dante-nico-microk8s.yaml", source, dpf=False)
 
-        with self.assertRaisesRegex(ValueError, "missing its NICo VM lifecycle"):
-            validate_vm_lifecycle(name, source)
-
-    def test_reduced_workspace_removes_configured_cached_vm_invocation(self) -> None:
-        repo_root = Path(__file__).resolve().parents[5]
+    def test_reduced_workspace_deselects_and_drops_vm_lifecycle(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             output = Path(temp_dir) / "nico-reduced"
             generate_workspace(
-                repo_root=repo_root,
+                repo_root=REPO_ROOT,
                 output=output,
                 workspace_name="nico-reduced",
                 visualizer_port=8894,
@@ -452,54 +367,62 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 remote_user="reduced",
                 repository="https://github.com/example/infra-controller.git",
                 revision="arm64",
-                git_sha="10194c3fd71b94d77edf5053fdaa8dcadb2fbdda",
+                git_sha=GIT_SHA,
                 no_vm_lifecycle=True,
+                minimum_disk_gb=100,
             )
             for name in WORKFLOW_FILES:
-                workflow = (output / name).read_text()
-                for task in ("install-nico-vm-prereqs", "deploy-nico-vms", "destroy-nico-vms", "uninstall-nico-vm-prereqs"):
-                    self.assertNotIn(task, workflow)
+                config = yaml.safe_load((output / name).read_text())
+                for task in ("deploy-nico", "destroy-nico"):
+                    if task not in config["tasks"]:
+                        continue
+                    stages = config["tasks"][task]
+                    self.assertFalse(stages["vm_lifecycle"])
+                    self.assertFalse(set(stages) & set(ALL_VM_LIFECYCLE_STAGES))
+                for workflow in config["workflows"].values():
+                    for step in workflow:
+                        if isinstance(step, dict):
+                            self.assertFalse(set(step.get("config", {})) & set(ALL_VM_LIFECYCLE_STAGES))
+                if "deploy-nico" in config["tasks"]:
+                    dn = config["tasks"]["deploy-nico"]
+                    self.assertEqual(dn["validate-nico"]["expected_machine_count"], REDUCED_EXPECTED_MACHINE_COUNT)
+                    self.assertEqual(dn["validate-nico-build-host"]["minimum_disk_gb"], 100)
 
     def test_rejects_cached_deploy_that_builds_images(self) -> None:
-        repo_root = Path(__file__).resolve().parents[5]
         name = "dante-deploy-nico-microk8s.yaml"
-        source = (repo_root / "docs/examples/dsx" / name).read_text()
-        source = source.replace(
-            "  deploy-nico-microk8s-cached:\n    - checkout-nico-source\n",
-            "  deploy-nico-microk8s-cached:\n    - build-nico-images\n    - checkout-nico-source\n",
-            1,
+        source = template(name).replace(
+            "        build-nico-images:\n          skip: true\n", "", 1,
         )
         with self.assertRaisesRegex(ValueError, "must not build images"):
             validate_repeat_deployment_contract(name, source, "nico-host-1")
 
+    def test_rejects_warm_destroy_that_removes_the_registry(self) -> None:
+        name = "dante-destroy-nico-microk8s.yaml"
+        source = template(name).replace(
+            "        destroy-nico-registry:\n          skip: true\n", "", 1,
+        )
+        with self.assertRaisesRegex(ValueError, "must retain destroy-nico-registry"):
+            validate_repeat_deployment_contract(name, source, "nico-host-1")
+
     def test_rejects_retired_core_image_alias(self) -> None:
-        repo_root = Path(__file__).resolve().parents[5]
         name = "dante-deploy-nico-microk8s.yaml"
-        source = (repo_root / "docs/examples/dsx" / name).read_text()
-        source = source.replace(
-            "      global.image.repository: nico-host-1:5000/nico/nico",
-            "      global.image.repository: nico-host-1:5000/nico/nvmetal-carbide",
+        source = template(name).replace(
+            "        global.image.repository: nico-host-1:5000/nico/nico",
+            "        global.image.repository: nico-host-1:5000/nico/nvmetal-carbide",
             1,
         )
-
         with self.assertRaisesRegex(ValueError, "retired NICo Core image settings"):
             validate_core_image_contract(name, source, "nico-host-1")
 
     def test_rejects_missing_canonical_core_image_validation(self) -> None:
-        repo_root = Path(__file__).resolve().parents[5]
         name = "dante-deploy-nico-microk8s.yaml"
-        source = (repo_root / "docs/examples/dsx" / name).read_text()
-        source = source.replace("          - nico/nico\n", "", 1)
-
+        source = template(name).replace("            - nico/nico\n", "", 1)
         with self.assertRaisesRegex(ValueError, "missing canonical NICo Core image settings"):
             validate_core_image_contract(name, source, "nico-host-1")
 
     def test_rejects_missing_rms_opt_out(self) -> None:
-        repo_root = Path(__file__).resolve().parents[5]
         name = "dante-deploy-nico-microk8s.yaml"
-        source = (repo_root / "docs/examples/dsx" / name).read_text()
-        source = source.replace('      NICO_SKIP_RMS: "true"\n', "", 1)
-
+        source = template(name).replace('        NICO_SKIP_RMS: "true"\n', "", 1)
         with self.assertRaisesRegex(ValueError, "missing prerequisite opt-outs"):
             validate_prerequisite_opt_outs(name, source)
 

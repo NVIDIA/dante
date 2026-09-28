@@ -20,6 +20,7 @@ import (
 	deploy_k8s "github.com/nvidia/dante/src/dante/tasks/deploy_k8s"
 	deploy_lls "github.com/nvidia/dante/src/dante/tasks/deploy_lls"
 	deploy_memcached "github.com/nvidia/dante/src/dante/tasks/deploy_memcached"
+	deploy_nico "github.com/nvidia/dante/src/dante/tasks/deploy_nico"
 	deploy_notifications "github.com/nvidia/dante/src/dante/tasks/deploy_notifications"
 	deploy_nvca_operator "github.com/nvidia/dante/src/dante/tasks/deploy_nvca_operator"
 	deploy_nvcf_byoc "github.com/nvidia/dante/src/dante/tasks/deploy_nvcf_byoc"
@@ -37,6 +38,7 @@ import (
 	destroy_gxcache "github.com/nvidia/dante/src/dante/tasks/destroy_gxcache"
 	destroy_k8s "github.com/nvidia/dante/src/dante/tasks/destroy_k8s"
 	destroy_lls "github.com/nvidia/dante/src/dante/tasks/destroy_lls"
+	destroy_nico "github.com/nvidia/dante/src/dante/tasks/destroy_nico"
 	destroy_notifications "github.com/nvidia/dante/src/dante/tasks/destroy_notifications"
 	destroy_nvcf_container_registries "github.com/nvidia/dante/src/dante/tasks/destroy_nvcf_container_registries"
 	destroy_nvcf_control_plane "github.com/nvidia/dante/src/dante/tasks/destroy_nvcf_control_plane"
@@ -55,10 +57,8 @@ import (
 	seed_event_bus_ngc_creds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds"
 	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus"
 	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus"
-	analyze_nico_run "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run"
-	build_nico_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images"
-	build_nico_simulator_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_simulator_images"
 	build_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/build_rms_tests"
+<<<<<<< Updated upstream
 	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source"
 	configure_nico "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico"
 	configure_nico_registry_trust "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico_registry_trust"
@@ -71,48 +71,26 @@ import (
 	deploy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites"
 	deploy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_registry"
 	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest"
+=======
+>>>>>>> Stashed changes
 	deploy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rms"
-	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent"
-	deploy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_vms"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim"
-	deregister_nico_machines "github.com/nvidia/dante/src/dante/tasks/dsx/deregister_nico_machines"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data"
-	destroy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_core"
-	destroy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_flow"
-	destroy_nico_lab "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_lab"
-	destroy_nico_machine_a_tron "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_machine_a_tron"
-	destroy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_microk8s"
-	destroy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_openapi"
-	destroy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_prerequisites"
-	destroy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_registry"
-	destroy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rest"
 	destroy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rms"
-	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_site_agent"
-	destroy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_vms"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim"
-	diagnose_nico "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico"
-	exercise_nico_machine_flow "github.com/nvidia/dante/src/dante/tasks/dsx/exercise_nico_machine_flow"
-	export_nico_kubeconfig "github.com/nvidia/dante/src/dante/tasks/dsx/export_nico_kubeconfig"
-	import_nico_expected_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/import_nico_expected_inventory"
-	install_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/install_nico_vm_prereqs"
-	nico_add_machine_a_tron_instance "github.com/nvidia/dante/src/dante/tasks/dsx/nico_add_machine_a_tron_instance"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
+<<<<<<< Updated upstream
 	prepare_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_dpf"
 	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config"
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site"
+=======
+>>>>>>> Stashed changes
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets"
-	recreate_nico_hosts "github.com/nvidia/dante/src/dante/tasks/dsx/recreate_nico_hosts"
-	register_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/register_nico_simulator_site"
-	uninstall_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/uninstall_nico_vm_prereqs"
-	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico"
-	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host"
-	validate_nico_hardware "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware"
-	validate_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_registry"
 	validate_rms "github.com/nvidia/dante/src/dante/tasks/dsx/validate_rms"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config"
@@ -215,6 +193,8 @@ var (
 		"deploy-lls": deploy_lls.InitTask,
 		// deploy_memcached.InitTask located at tasks/deploy_memcached/lib.go:29:1,
 		"deploy-memcached": deploy_memcached.InitTask,
+		// deploy_nico.InitTask located at tasks/deploy_nico/lib.go:57:1,
+		"deploy-nico": deploy_nico.InitTask,
 		// deploy_notifications.InitTask located at tasks/deploy_notifications/lib.go:31:1,
 		"deploy-notifications": deploy_notifications.InitTask,
 		// deploy_nvca_operator.InitTask located at tasks/deploy_nvca_operator/lib.go:33:1,
@@ -249,6 +229,8 @@ var (
 		"destroy-k8s": destroy_k8s.InitTask,
 		// destroy_lls.InitTask located at tasks/destroy_lls/lib.go:32:1,
 		"destroy-lls": destroy_lls.InitTask,
+		// destroy_nico.InitTask located at tasks/destroy_nico/lib.go:42:1,
+		"destroy-nico": destroy_nico.InitTask,
 		// destroy_notifications.InitTask located at tasks/destroy_notifications/lib.go:27:1,
 		"destroy-notifications": destroy_notifications.InitTask,
 		// destroy_nvcf_container_registries.InitTask located at tasks/destroy_nvcf_container_registries/lib.go:25:1,
@@ -267,14 +249,9 @@ var (
 		"destroy-storage-api-storage": destroy_storage_api_storage.InitTask,
 		// destroy_ucc.InitTask located at tasks/destroy_ucc/lib.go:29:1,
 		"destroy-ucc": destroy_ucc.InitTask,
-		// analyze_nico_run.InitTask located at tasks/dsx/analyze_nico_run/lib.go:109:1,
-		"analyze-nico-run": analyze_nico_run.InitTask,
-		// build_nico_images.InitTask located at tasks/dsx/build_nico_images/lib.go:24:1,
-		"build-nico-images": build_nico_images.InitTask,
-		// build_nico_simulator_images.InitTask located at tasks/dsx/build_nico_simulator_images/lib.go:20:1,
-		"build-nico-simulator-images": build_nico_simulator_images.InitTask,
 		// build_rms_tests.InitTask located at tasks/dsx/build_rms_tests/lib.go:30:1,
 		"build-rms-tests": build_rms_tests.InitTask,
+<<<<<<< Updated upstream
 		// checkout_nico_source.InitTask located at tasks/dsx/checkout_nico_source/lib.go:24:1,
 		"checkout-nico-source": checkout_nico_source.InitTask,
 		// configure_nico.InitTask located at tasks/dsx/configure_nico/lib.go:24:1,
@@ -300,65 +277,29 @@ var (
 		// deploy_nico_rest.InitTask located at tasks/dsx/deploy_nico_rest/lib.go:29:1,
 		"deploy-nico-rest": deploy_nico_rest.InitTask,
 		// deploy_nico_rms.InitTask located at tasks/dsx/deploy_nico_rms/lib.go:26:1,
+=======
+		// deploy_nico_rms.InitTask located at tasks/dsx/deploy_nico_rms/lib.go:25:1,
+>>>>>>> Stashed changes
 		"deploy-nico-rms": deploy_nico_rms.InitTask,
-		// deploy_nico_site_agent.InitTask located at tasks/dsx/deploy_nico_site_agent/lib.go:28:1,
-		"deploy-nico-site-agent": deploy_nico_site_agent.InitTask,
-		// deploy_nico_vms.InitTask located at tasks/dsx/deploy_nico_vms/lib.go:31:1,
-		"deploy-nico-vms": deploy_nico_vms.InitTask,
 		// deploy_rms.InitTask located at tasks/dsx/deploy_rms/lib.go:27:1,
 		"deploy-rms": deploy_rms.InitTask,
 		// deploy_rms_tests.InitTask located at tasks/dsx/deploy_rms_tests/lib.go:33:1,
 		"deploy-rms-tests": deploy_rms_tests.InitTask,
 		// deploy_stratum_sim.InitTask located at tasks/dsx/deploy_stratum_sim/lib.go:28:1,
 		"deploy-stratum-sim": deploy_stratum_sim.InitTask,
-		// deregister_nico_machines.InitTask located at tasks/dsx/deregister_nico_machines/lib.go:28:1,
-		"deregister-nico-machines": deregister_nico_machines.InitTask,
 		// destroy_mock_aifactory_data.InitTask located at tasks/dsx/destroy_mock_aifactory_data/lib.go:26:1,
 		"destroy-mock-aifactory-data": destroy_mock_aifactory_data.InitTask,
-		// destroy_nico_core.InitTask located at tasks/dsx/destroy_nico_core/lib.go:24:1,
-		"destroy-nico-core": destroy_nico_core.InitTask,
-		// destroy_nico_flow.InitTask located at tasks/dsx/destroy_nico_flow/lib.go:24:1,
-		"destroy-nico-flow": destroy_nico_flow.InitTask,
-		// destroy_nico_lab.InitTask located at tasks/dsx/destroy_nico_lab/lib.go:24:1,
-		"destroy-nico-lab": destroy_nico_lab.InitTask,
-		// destroy_nico_machine_a_tron.InitTask located at tasks/dsx/destroy_nico_machine_a_tron/lib.go:27:1,
-		"destroy-nico-machine-a-tron": destroy_nico_machine_a_tron.InitTask,
-		// destroy_nico_microk8s.InitTask located at tasks/dsx/destroy_nico_microk8s/lib.go:24:1,
-		"destroy-nico-microk8s": destroy_nico_microk8s.InitTask,
-		// destroy_nico_openapi.InitTask located at tasks/dsx/destroy_nico_openapi/lib.go:26:1,
-		"destroy-nico-openapi": destroy_nico_openapi.InitTask,
-		// destroy_nico_prerequisites.InitTask located at tasks/dsx/destroy_nico_prerequisites/lib.go:24:1,
-		"destroy-nico-prerequisites": destroy_nico_prerequisites.InitTask,
-		// destroy_nico_registry.InitTask located at tasks/dsx/destroy_nico_registry/lib.go:24:1,
-		"destroy-nico-registry": destroy_nico_registry.InitTask,
-		// destroy_nico_rest.InitTask located at tasks/dsx/destroy_nico_rest/lib.go:28:1,
-		"destroy-nico-rest": destroy_nico_rest.InitTask,
 		// destroy_nico_rms.InitTask located at tasks/dsx/destroy_nico_rms/lib.go:26:1,
 		"destroy-nico-rms": destroy_nico_rms.InitTask,
-		// destroy_nico_site_agent.InitTask located at tasks/dsx/destroy_nico_site_agent/lib.go:24:1,
-		"destroy-nico-site-agent": destroy_nico_site_agent.InitTask,
-		// destroy_nico_vms.InitTask located at tasks/dsx/destroy_nico_vms/lib.go:26:1,
-		"destroy-nico-vms": destroy_nico_vms.InitTask,
 		// destroy_rms.InitTask located at tasks/dsx/destroy_rms/lib.go:28:1,
 		"destroy-rms": destroy_rms.InitTask,
 		// destroy_rms_tests.InitTask located at tasks/dsx/destroy_rms_tests/lib.go:33:1,
 		"destroy-rms-tests": destroy_rms_tests.InitTask,
 		// destroy_stratum_sim.InitTask located at tasks/dsx/destroy_stratum_sim/lib.go:29:1,
 		"destroy-stratum-sim": destroy_stratum_sim.InitTask,
-		// diagnose_nico.InitTask located at tasks/dsx/diagnose_nico/lib.go:24:1,
-		"diagnose-nico": diagnose_nico.InitTask,
-		// exercise_nico_machine_flow.InitTask located at tasks/dsx/exercise_nico_machine_flow/lib.go:50:1,
-		"exercise-nico-machine-flow": exercise_nico_machine_flow.InitTask,
-		// export_nico_kubeconfig.InitTask located at tasks/dsx/export_nico_kubeconfig/lib.go:24:1,
-		"export-nico-kubeconfig": export_nico_kubeconfig.InitTask,
-		// import_nico_expected_inventory.InitTask located at tasks/dsx/import_nico_expected_inventory/lib.go:25:1,
-		"import-nico-expected-inventory": import_nico_expected_inventory.InitTask,
-		// install_nico_vm_prereqs.InitTask located at tasks/dsx/install_nico_vm_prereqs/lib.go:24:1,
-		"install-nico-vm-prereqs": install_nico_vm_prereqs.InitTask,
-		// nico_add_machine_a_tron_instance.InitTask located at tasks/dsx/nico_add_machine_a_tron_instance/lib.go:31:1,
-		"nico-add-machine-a-tron-instance": nico_add_machine_a_tron_instance.InitTask,
 		// populate_mock_aifactory_data.InitTask located at tasks/dsx/populate_mock_aifactory_data/lib.go:26:1,
 		"populate-mock-aifactory-data": populate_mock_aifactory_data.InitTask,
+<<<<<<< Updated upstream
 		// prepare_nico_dpf.InitTask located at tasks/dsx/prepare_nico_dpf/lib.go:20:1,
 		"prepare-nico-dpf": prepare_nico_dpf.InitTask,
 		// prepare_nico_lab_config.InitTask located at tasks/dsx/prepare_nico_lab_config/lib.go:24:1,
@@ -367,22 +308,10 @@ var (
 		"prepare-nico-simulator-inventory": prepare_nico_simulator_inventory.InitTask,
 		// prepare_nico_simulator_site.InitTask located at tasks/dsx/prepare_nico_simulator_site/lib.go:23:1,
 		"prepare-nico-simulator-site": prepare_nico_simulator_site.InitTask,
+=======
+>>>>>>> Stashed changes
 		// prepare_rms_stratumsim_assets.InitTask located at tasks/dsx/prepare_rms_stratumsim_assets/lib.go:26:1,
 		"prepare-rms-stratumsim-assets": prepare_rms_stratumsim_assets.InitTask,
-		// recreate_nico_hosts.InitTask located at tasks/dsx/recreate_nico_hosts/lib.go:27:1,
-		"recreate-nico-hosts": recreate_nico_hosts.InitTask,
-		// register_nico_simulator_site.InitTask located at tasks/dsx/register_nico_simulator_site/lib.go:22:1,
-		"register-nico-simulator-site": register_nico_simulator_site.InitTask,
-		// uninstall_nico_vm_prereqs.InitTask located at tasks/dsx/uninstall_nico_vm_prereqs/lib.go:24:1,
-		"uninstall-nico-vm-prereqs": uninstall_nico_vm_prereqs.InitTask,
-		// validate_nico.InitTask located at tasks/dsx/validate_nico/lib.go:34:1,
-		"validate-nico": validate_nico.InitTask,
-		// validate_nico_build_host.InitTask located at tasks/dsx/validate_nico_build_host/lib.go:24:1,
-		"validate-nico-build-host": validate_nico_build_host.InitTask,
-		// validate_nico_hardware.InitTask located at tasks/dsx/validate_nico_hardware/lib.go:26:1,
-		"validate-nico-hardware": validate_nico_hardware.InitTask,
-		// validate_nico_registry.InitTask located at tasks/dsx/validate_nico_registry/lib.go:24:1,
-		"validate-nico-registry": validate_nico_registry.InitTask,
 		// validate_rms.InitTask located at tasks/dsx/validate_rms/lib.go:33:1,
 		"validate-rms": validate_rms.InitTask,
 		// apply_event_bus_cert_resources.InitTask located at tasks/dsx-exchange/apply_event_bus_cert_resources/lib.go:25:1,
@@ -401,7 +330,7 @@ var (
 		"seed-event-bus-ngc-creds": seed_event_bus_ngc_creds.InitTask,
 		// validate_event_bus.InitTask located at tasks/dsx-exchange/validate_event_bus/lib.go:25:1,
 		"validate-event-bus": validate_event_bus.InitTask,
-		// wire_nico_event_bus.InitTask located at tasks/dsx-exchange/wire_nico_event_bus/lib.go:29:1,
+		// wire_nico_event_bus.InitTask located at tasks/dsx-exchange/wire_nico_event_bus/lib.go:30:1,
 		"wire-nico-event-bus": wire_nico_event_bus.InitTask,
 		// dummy.InitTask located at tasks/dummy/lib.go:26:1,
 		"dummy": dummy.InitTask,
@@ -525,7 +454,7 @@ var (
 		"deprovision-vmaas-tenant-workers": deprovision_vmaas_tenant_workers.InitTask,
 		// enable_vmaas_dh_services.InitTask located at tasks/vmaas/enable_vmaas_dh_services/lib.go:27:1,
 		"enable-vmaas-dh-services": enable_vmaas_dh_services.InitTask,
-		// install_vmaas_host_qemu.InitTask located at tasks/vmaas/install_vmaas_host_qemu/lib.go:25:1,
+		// install_vmaas_host_qemu.InitTask located at tasks/vmaas/install_vmaas_host_qemu/lib.go:26:1,
 		"install-vmaas-host-qemu": install_vmaas_host_qemu.InitTask,
 		// install_vmaas_tenant_sdn.InitTask located at tasks/vmaas/install_vmaas_tenant_sdn/lib.go:25:1,
 		"install-vmaas-tenant-sdn": install_vmaas_tenant_sdn.InitTask,
