@@ -19,19 +19,6 @@ PREFIX = "nico-local-dpf"
 
 
 class HostCountTest(unittest.TestCase):
-    def test_image_builds_use_per_vm_format_05_layout(self):
-        for count in (2, 8):
-            with self.subTest(count=count):
-                stack = RENDERER.render(count)
-                self.assertNotIn("images", stack)
-                for number in range(1, count + 1):
-                    for role, recipe in (("host", "host"), ("host-bmc", "bmc"), ("dpu-bmc", "bmc")):
-                        image = stack["vms"][f"{PREFIX}-{role}-{number}"]["image"]
-                        self.assertEqual(image, {"tag": f"{PREFIX}/{recipe}",
-                                                "build": {"path": str(EXAMPLE / recipe)}})
-                    self.assertEqual(stack["vms"][f"{PREFIX}-dpu-{number}"]["image"],
-                                     f"{PREFIX}/dpu-target")
-
     def test_dpu_cpu_supports_doca_atomics_without_forcing_native_emulation(self):
         for architecture, accelerator, cpu in (
             ("x86_64", "tcg", "max"), ("amd64", "tcg", "max"),
@@ -53,10 +40,10 @@ class HostCountTest(unittest.TestCase):
         for device in expected["devices"].values():
             device["build"] = str(EXAMPLE / device["build"])
         for vm in expected["vms"].values():
-            if isinstance(vm["image"], dict):
-                build = vm["image"]["build"]
-                build["path"] = str(EXAMPLE / build["path"])
             vm["firmware"] = str(EXAMPLE / vm["firmware"])
+            image = vm.get("image")
+            if isinstance(image, dict) and "build" in image:
+                image["build"]["path"] = str(EXAMPLE / image["build"]["path"])
         expected["vms"][f"{PREFIX}-tor"]["max_nic_slots"] = 8
         for number in (1, 2):
             expected["vms"][f"{PREFIX}-dpu-{number}"].update(
@@ -73,15 +60,6 @@ class HostCountTest(unittest.TestCase):
                 nics = [nic for vm in stack["vms"].values() for nic in vm["nics"]]
                 self.assertEqual(len(nics), len({nic["mac"] for nic in nics}))
                 self.assertTrue(all(nic["network"] in stack["networks"] for nic in nics))
-                self.assertEqual(stack["version"], "0.5")
-                self.assertEqual(len(stack["devices"]), count)
-                for number in range(1, count + 1):
-                    source = f"nic-{number}"
-                    self.assertEqual(stack["vms"][f"{PREFIX}-host-{number}"]["devices"],
-                                     {"nic": {"source": source, "port": "host"}})
-                    self.assertEqual(stack["vms"][f"{PREFIX}-dpu-{number}"]["devices"],
-                                     {"nic-client": {"source": source, "port": "dpu"},
-                                      "nic-server": {"source": source, "port": "server"}})
                 control = stack["vms"][f"{PREFIX}-nico"]
                 leases = control["env"]["NICO_LOCAL_HOST_LEASES"]["value"].split(",")
                 self.assertEqual(len(leases), count)

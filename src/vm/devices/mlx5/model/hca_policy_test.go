@@ -5,49 +5,46 @@ package model
 
 import (
 	"bytes"
-	"encoding/binary"
 	"testing"
 )
 
 func TestHCADrainSignatureErrorPolicy(t *testing.T) {
-	m := &Model{}
-	m.resetResources()
+	m, _ := newTestModel(t)
 	m.enabled = true
 	query := make([]byte, 16)
 	query[7] = 1 // QUERY_HCA_CAP, current general capabilities.
 	for _, value := range []byte{0, 1, 0} {
-		caps := hcaFirmware(t, m, 0x100, query, 4112)
+		caps := firmware(t, m, 0x100, query, 4112)
 		request := append(make([]byte, 16), caps[16:]...)
 		// DOCA 26.04 sets drain_sigerr unconditionally during Ethernet HCA
 		// initialization. The captured driver request differs from QUERY's
 		// response only at bit 0x20f (byte 0x41, least-significant bit).
 		request[16+0x41] = request[16+0x41]&^1 | value
-		if out := hcaFirmware(t, m, 0x109, request, 16); out[0] != 0 {
+		if out := firmware(t, m, 0x109, request, 16); out[0] != 0 {
 			t.Fatalf("set drain_sigerr=%d: status %x", value, out[0])
 		}
-		actual := hcaFirmware(t, m, 0x100, query, 4112)
+		actual := firmware(t, m, 0x100, query, 4112)
 		if !bytes.Equal(actual[16:], request[16:]) {
 			t.Fatal("current HCA capabilities did not preserve the requested policy")
 		}
 	}
-	maximum := hcaFirmware(t, m, 0x100, make([]byte, 16), 4112)
+	maximum := firmware(t, m, 0x100, make([]byte, 16), 4112)
 	if maximum[16+0x41]&1 == 0 {
 		t.Fatal("maximum HCA capabilities do not advertise the writable policy")
 	}
 	// A policy write must not authorize unrelated offloads or partial updates.
 	before := m.caps
-	request := append(make([]byte, 16), hcaFirmware(t, m, 0x100, query, 4112)[16:]...)
+	request := append(make([]byte, 16), firmware(t, m, 0x100, query, 4112)[16:]...)
 	request[16+0x41] |= 1
 	set(request[16:], "cmd_hca_cap", "roce", 1)
-	if out := hcaFirmware(t, m, 0x109, request, 16); out[0] != 3 || m.caps != before {
+	if out := firmware(t, m, 0x109, request, 16); out[0] != 3 || m.caps != before {
 		t.Fatal("invalid capabilities changed HCA policy or enabled unsupported RDMA")
 	}
 }
 
 func TestQuerySpecialContextsWithoutRDMAMemoryKeys(t *testing.T) {
-	m := &Model{}
-	m.resetResources()
-	if out := hcaFirmware(t, m, 0x203, make([]byte, 16), 32); out[0] != 4 {
+	m, _ := newTestModel(t)
+	if out := firmware(t, m, 0x203, make([]byte, 16), 32); out[0] != 4 {
 		t.Fatalf("uninitialized HCA query: %x", out)
 	}
 	m.enabled, m.initialized = true, true
@@ -58,7 +55,7 @@ func TestQuerySpecialContextsWithoutRDMAMemoryKeys(t *testing.T) {
 			t.Fatalf("unsupported memory-key capability %s", name)
 		}
 	}
-	if out := hcaFirmware(t, m, 0x203, make([]byte, 16), 32); !allZero(out) {
+	if out := firmware(t, m, 0x203, make([]byte, 16), 32); !allZero(out) {
 		t.Fatalf("query did not report an empty special-context inventory: %x", out)
 	}
 	if len(m.mkeys) != 0 || m.keyAllows(0, 0, false) || m.keyAllows(0, 0, true) {
@@ -82,20 +79,9 @@ func TestQuerySpecialContextsWithoutRDMAMemoryKeys(t *testing.T) {
 			if tc.byteAt != 0 {
 				in[tc.byteAt] = 1
 			}
-			if out := hcaFirmware(t, m, 0x203, in, tc.out); out[0] != tc.status {
+			if out := firmware(t, m, 0x203, in, tc.out); out[0] != tc.status {
 				t.Fatalf("status %x, want %x", out[0], tc.status)
 			}
 		})
 	}
-}
-
-// These command-only policy checks do not map or access guest DMA.
-func hcaFirmware(t *testing.T, m *Model, op uint16, in []byte, outSize int) []byte {
-	t.Helper()
-	binary.BigEndian.PutUint16(in, op)
-	out := make([]byte, outSize)
-	if err := m.dispatch(in, out); err != nil {
-		t.Fatal(err)
-	}
-	return out
 }

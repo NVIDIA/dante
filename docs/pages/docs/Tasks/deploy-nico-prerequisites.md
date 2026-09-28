@@ -28,7 +28,7 @@ registry defaults to an x86-64 image for the pinned release.
 |---|---|---|---|---|
 | `skip` | boolean | `false` | No | Skip this task |
 | `manage` | boolean | `true` | No | Deploy prerequisites; false records reuse |
-| `dpf.enabled` | boolean | `false` | No | Install DPF prerequisites before DPF-enabled Core |
+| `dpf.enabled` | boolean | `true` | No | Install DPF prerequisites before DPF-enabled Core |
 | `dpf.dpu_interface` | string | DPF preparation result, otherwise unset | No | Control-plane interface where DPF keepalived configures the DPU cluster VIP |
 | `dpf.dpu_cluster_vip` | string | DPF preparation result, otherwise unset | No | Virtual IP used by DPUs to reach their DPF-managed Kubernetes API |
 | `source_path` | string | `configure-nico` result | Conditional | Unified `infra-controller` checkout |
@@ -55,4 +55,4 @@ Secrets such as registry credentials should be supplied through the process envi
 
 DPF settings must use this task’s `dpf` mapping. This replaces the flat
 `dpf_*` options; update existing configurations to the nested format.
-Omitting `dpf` keeps DPF disabled.
+Omitting `dpf` keeps DPF enabled (its default).

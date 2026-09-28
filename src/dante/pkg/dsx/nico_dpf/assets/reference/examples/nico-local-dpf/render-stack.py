@@ -21,11 +21,11 @@ def render(count):
     native_arm = platform.machine() in ("aarch64", "arm64")
     templates = {role: stack["vms"][f"{PREFIX}-{role}-1"]
                  for role in ("host", "dpu", "host-bmc", "dpu-bmc")}
+    device_template = stack["devices"]["mlx5nic-1"]
     stack["vms"] = {name: vm for name, vm in stack["vms"].items()
                     if name in (f"{PREFIX}-nico", f"{PREFIX}-tor")}
     stack["networks"] = {name: network for name, network in stack["networks"].items()
                          if name in (f"{PREFIX}-admin", f"{PREFIX}-oob-underlay", f"{PREFIX}-fabric")}
-    stack["devices"] = {}
     tor = stack["vms"][f"{PREFIX}-tor"]
     tor["nics"] = []
     tor["max_nic_slots"] = max(8, count * 2)
@@ -35,11 +35,12 @@ def render(count):
     control["env"]["NICO_LOCAL_HOST_LEASES"]["value"] = ",".join(
         f"02:00:00:{number:02x}:00:02=192.168.49.{number + 4}"
         for number in range(1, count + 1))
+    stack["devices"] = {}
     for number in range(1, count + 1):
         for suffix in ("", "b"):
             network = f"{PREFIX}-uplink-{number}{suffix}"
             stack["networks"][network] = {"mtu": 9216}
-        stack["devices"][f"nic-{number}"] = {"build": str(EXAMPLE / "../../devices/mlx5/cmd/mlx5-device")}
+        stack["devices"][f"mlx5nic-{number}"] = copy.deepcopy(device_template)
         for role, template in templates.items():
             vm = copy.deepcopy(template)
             vm["smbios"]["serial"] = {
@@ -58,8 +59,8 @@ def render(count):
                 else:
                     mac[5] = f"{int(mac[5], 16) + number - 1:02x}"
                 nic["mac"] = ":".join(mac)
-            for attachment in vm.get("devices", {}).values():
-                attachment["source"] = f"nic-{number}"
+            for device in vm.get("devices", {}).values():
+                device["source"] = f"mlx5nic-{number}"
             if role == "dpu":
                 # DOCA OVS needs LSE atomics absent from the default Cortex-A72.
                 vm["cpu_model"] = "host" if native_arm else "max"
@@ -71,11 +72,14 @@ def render(count):
             tor["nics"].append({"network": f"{PREFIX}-uplink-{number}{suffix}",
                                 "mac": f"52:54:00:30:00:{number + offset:02x}"})
     # The rendered file lives under output/; preserve source-relative paths.
+    for device in stack.get("devices", {}).values():
+        if "build" in device:
+            device["build"] = str(EXAMPLE / device["build"])
     for vm in stack["vms"].values():
-        if isinstance(vm["image"], dict):
-            build = vm["image"]["build"]
-            build["path"] = str(EXAMPLE / build["path"])
         vm["firmware"] = str(EXAMPLE / vm["firmware"])
+        image = vm.get("image")
+        if isinstance(image, dict) and "build" in image:
+            image["build"]["path"] = str(EXAMPLE / image["build"]["path"])
     return stack
 
 
