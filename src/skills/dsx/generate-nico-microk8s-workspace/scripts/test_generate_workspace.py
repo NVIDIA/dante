@@ -427,5 +427,14 @@ class GenerateWorkspaceTest(unittest.TestCase):
             validate_prerequisite_opt_outs(name, source)
 
 
+class WorkflowOrderingTest(unittest.TestCase):
+    def test_ci_mock_data_cleanup_precedes_database_teardown(self) -> None:
+        config = yaml.safe_load((REPO_ROOT / "ci/workspaces/dsx/dante.yaml").read_text())
+        for workflow in ("destroy-nico-microk8s", "deploy-and-destroy-nico-microk8s"):
+            with self.subTest(workflow=workflow):
+                steps = step_names(config["workflows"][workflow])
+                self.assertLess(steps.index("destroy-mock-aifactory-data"), steps.index("destroy-nico"))
+
+
 if __name__ == "__main__":
     unittest.main()

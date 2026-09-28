@@ -6,7 +6,14 @@ package deploy_nico
 import (
 	"testing"
 
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/tasks"
+	"github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
+	build_types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_simulator_images/types"
+	configure_types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/config/configure_nico/types"
+	prerequisites_types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/dpf/deploy_nico_prerequisites/types"
+	site_types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/register_nico_simulator_site/types"
+	vm_prerequisites_types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/install_nico_vm_prereqs/types"
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
 	"gotest.tools/v3/assert"
 )
@@ -62,4 +69,91 @@ func TestInitTaskRequiresVMLifecycleForRecreateHosts(t *testing.T) {
 	conf := types.Config{ClusterBackend: types.ClusterBackendMicroK8s, VMLifecycle: boolPtr(false), RecreateHosts: boolPtr(true)}
 	_, err := InitTask(workflowConfig(conf, nil))
 	assert.ErrorContains(t, err, "recreate_hosts")
+}
+
+func skippedDeployConfig() types.Config {
+	conf := types.Config{ClusterBackend: types.ClusterBackendMicroK8s, VMLifecycle: boolPtr(false)}
+	conf.SimulatorSiteLifecycle.Enabled = boolPtr(true)
+	for _, skip := range []**bool{
+		&conf.CheckoutNicoSource.Skip, &conf.ValidateNicoBuildHost.Skip,
+		&conf.DeployNicoRegistry.Skip, &conf.BuildNicoImages.Skip,
+		&conf.BuildNicoSimulatorImages.Skip, &conf.ValidateNicoRegistry.Skip,
+		&conf.DeployNicoMicrok8s.Skip, &conf.ExportNicoKubeconfig.Skip,
+		&conf.PrepareNicoLabConfig.Skip, &conf.ConfigureNico.Skip,
+		&conf.DeployNicoPrerequisites.Skip, &conf.DeployNicoCore.Skip,
+		&conf.DeployNicoRest.Skip, &conf.DeployNicoOpenapi.Skip,
+		&conf.DeployNicoFlow.Skip, &conf.DeployNicoSiteAgent.Skip,
+		&conf.RegisterNicoSimulatorSite.Skip, &conf.ImportNicoExpectedInventory.Skip,
+		&conf.InstallNicoVmPrereqs.Skip, &conf.DeployNicoVms.Skip,
+		&conf.ExerciseNicoMachineFlow.Skip, &conf.DiagnoseNico.Skip,
+		&conf.ValidateNico.Skip, &conf.AnalyzeNicoRun.Skip,
+	} {
+		*skip = boolPtr(true)
+	}
+	return conf
+}
+
+func TestRunRetainsSkippedResultsAcrossInvocations(t *testing.T) {
+	conf := skippedDeployConfig()
+	previous := &types.Result{
+		BuildNicoSimulatorImages:  &build_types.Result{StratumImage: "registry.example/stratum:pinned"},
+		RegisterNicoSimulatorSite: &site_types.Result{SiteID: "site-from-earlier-invocation"},
+		ConfigureNico:             &configure_types.Result{SourcePath: "/srv/nico/current-source"},
+		DeployNicoPrerequisites:   &prerequisites_types.Result{SourcePath: "/srv/nico/old-source", Managed: true},
+	}
+	task := Task{conf: conf, workflowConf: workflowConfig(conf, nil)}
+	first, err := task.Run(tasks.WorkflowResults{DeployNico: previous})
+	assert.NilError(t, err)
+	assert.DeepEqual(t, first.DeployNico, previous)
+	assert.Assert(t, first.DeployNico != previous)
+
+	// Enable one stage that consumes a retained result without issuing commands.
+	conf.DeployNicoPrerequisites.Skip = boolPtr(false)
+	conf.DeployNicoPrerequisites.Manage = boolPtr(false)
+	task = Task{conf: conf, workflowConf: workflowConfig(conf, nil)}
+	second, err := task.Run(first)
+	assert.NilError(t, err)
+	assert.Assert(t, second.DeployNico != first.DeployNico)
+	assert.Equal(t, second.DeployNico.DeployNicoPrerequisites.SourcePath, "/srv/nico/current-source")
+	assert.Assert(t, !second.DeployNico.DeployNicoPrerequisites.Managed)
+	assert.Equal(t, second.DeployNico.BuildNicoSimulatorImages.StratumImage, "registry.example/stratum:pinned")
+	assert.Equal(t, second.DeployNico.RegisterNicoSimulatorSite.SiteID, "site-from-earlier-invocation")
+	assert.Equal(t, first.DeployNico.DeployNicoPrerequisites.SourcePath, "/srv/nico/old-source")
+	assert.Assert(t, previous.DeployNicoPrerequisites.Managed)
+
+	conf.DeployNicoPrerequisites.Skip = boolPtr(true)
+	task = Task{conf: conf, workflowConf: workflowConfig(conf, nil)}
+	third, err := task.Run(second)
+	assert.NilError(t, err)
+	assert.DeepEqual(t, third.DeployNico, second.DeployNico)
+}
+
+func TestRunFailurePreservesEarlierResults(t *testing.T) {
+	conf := skippedDeployConfig()
+	conf.DeployNicoPrerequisites.Skip = boolPtr(false)
+	conf.DeployNicoPrerequisites.Manage = boolPtr(false)
+	previous := &types.Result{
+		RegisterNicoSimulatorSite: &site_types.Result{SiteID: "retained-site"},
+	}
+	task := Task{conf: conf, workflowConf: workflowConfig(conf, nil)}
+	result, err := task.Run(tasks.WorkflowResults{DeployNico: previous})
+	assert.ErrorContains(t, err, "requires source_path")
+	assert.DeepEqual(t, result.DeployNico, previous)
+	assert.Assert(t, result.DeployNico != previous)
+}
+
+func TestVMPrerequisitesRunAgainWhenSelected(t *testing.T) {
+	originalMode := dante_exec.DefaultExecMode
+	dante_exec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { dante_exec.DefaultExecMode = originalMode })
+	conf := skippedDeployConfig()
+	conf.InstallNicoVmPrereqs.Skip = boolPtr(false)
+	conf.InstallNicoVmPrereqs.WorkingDirectory = "/srv/nico/new-vms"
+	conf.InstallNicoVmPrereqs.RemoteVMBinaryPath = "/usr/local/bin/vm"
+	previous := &vm_prerequisites_types.Result{WorkingDirectory: "/srv/nico/old-vms"}
+	result := &stages.Results{Result: types.Result{InstallNicoVmPrereqs: previous}}
+	task := Task{conf: conf, workflowConf: workflowConfig(conf, nil)}
+	assert.NilError(t, task.deployVMs(result))
+	assert.Equal(t, result.InstallNicoVmPrereqs.WorkingDirectory, "/srv/nico/new-vms")
+	assert.Equal(t, previous.WorkingDirectory, "/srv/nico/old-vms")
 }

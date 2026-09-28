@@ -28,10 +28,9 @@ ssh:
   password: ""
 
 tasks:
-  # A full deploy-nico run from scratch that exercises the VM lifecycle
-  # (install-nico-vm-prereqs, deploy-nico-vms, exercise-nico-machine-flow) with
-  # the DPF, RMS, machine-a-tron, and simulator-site lifecycles disabled.
-  # Stages without a block below run with their defaults.
+  # Exercise only the managed-host VMs against an existing NICo deployment.
+  # The source checkout, NICo releases, registry and MicroK8s cluster must
+  # already exist. Replace the SSH inputs and pinned boot-artifact image.
   deploy-nico:
     # exercise-nico-machine-flow submits non-idempotent NICo mutations, so
     # deploy-nico must not be retried as a whole.
@@ -48,6 +47,44 @@ tasks:
     recreate_hosts: false
     hardware_validation: false
 
+    # Keep the existing control plane and source checkout intact.
+    checkout-nico-source:
+      skip: true
+    validate-nico-build-host:
+      skip: true
+    deploy-nico-registry:
+      skip: true
+    build-nico-images:
+      skip: true
+    validate-nico-registry:
+      skip: true
+    deploy-nico-microk8s:
+      skip: true
+    export-nico-kubeconfig:
+      skip: true
+    prepare-nico-lab-config:
+      skip: true
+    configure-nico:
+      skip: true
+    deploy-nico-prerequisites:
+      skip: true
+    deploy-nico-core:
+      skip: true
+    deploy-nico-rest:
+      skip: true
+    deploy-nico-openapi:
+      skip: true
+    deploy-nico-flow:
+      skip: true
+    deploy-nico-site-agent:
+      skip: true
+    diagnose-nico:
+      skip: true
+    validate-nico:
+      skip: true
+    analyze-nico-run:
+      skip: true
+
     install-nico-vm-prereqs:
       working_directory: /home/ubuntu/nico/vm
       runtime_user_id: 0
@@ -57,6 +94,10 @@ tasks:
       infra_controller_path: /home/ubuntu/nico/infra-controller
       kubeconfig_path: /home/ubuntu/.kube/config
       kubectl_path: /snap/microk8s/current/kubectl
+      # Use the boot-artifacts-aarch64 image from the existing NICo build.
+      pxe_artifact_base_image: registry.example.com/nico/boot-artifacts-aarch64:REPLACE_WITH_PINNED_TAG
+      dpf:
+        enabled: false
       machines: 3
       force_inject: 1
 
@@ -65,10 +106,11 @@ tasks:
       source_path: /home/ubuntu/nico/infra-controller
       site_name: nico-local-dns-lab
       register_only: true
+      dpf:
+        enabled: false
 
-  # With vm_lifecycle enabled, destroy-nico runs deregister-nico-machines and
-  # destroy-nico-vms before the NICo releases and uninstall-nico-vm-prereqs
-  # after the registry cleanup.
+  # Cleanup is limited to the VM lifecycle even if deployment fails.
+  # The existing NICo releases, cluster, registry and source are retained.
   destroy-nico:
     run_when: always
     cluster_backend: microk8s
@@ -82,7 +124,8 @@ tasks:
     deregister-nico-machines:
       source_path: /home/ubuntu/nico/infra-controller
       site_name: nico-local-dns-lab
-      deregister_all: true
+      # Remove only Expected Machines created by this workflow.
+      deregister_all: false
 
     destroy-nico-vms:
       working_directory: /home/ubuntu/nico/vm
@@ -91,42 +134,29 @@ tasks:
       kubectl_path: /snap/microk8s/current/kubectl
       source_path: /home/ubuntu/nico/infra-controller
       cleanup_expected_machines: false
+      dpf:
+        enabled: false
 
     destroy-nico-openapi:
-      confirm: true
-      container_name: dante-nico-openapi
-
+      skip: true
     destroy-nico-site-agent:
-      confirm: true
-      wait_timeout_seconds: 300
-
+      skip: true
     destroy-nico-flow:
-      confirm: true
-      wait_timeout_seconds: 300
-
+      skip: true
     destroy-nico-rest:
-      confirm: true
-      source_path: /home/ubuntu/nico/infra-controller
-      wait_timeout_seconds: 300
-
+      skip: true
     destroy-nico-core:
-      confirm: true
-      wait_timeout_seconds: 300
-
+      skip: true
     destroy-nico-prerequisites:
-      confirm: true
-      source_path: /home/ubuntu/nico/infra-controller
-
+      skip: true
+    destroy-nico-lab:
+      skip: true
     destroy-nico-microk8s:
-      confirm: true
-      reset: true
-      remove_snap: true
-
+      skip: true
     destroy-nico-registry:
-      confirm: true
-      name: nico-registry
-      data_volume: nico-registry-data
-      remove_data_volume: true
+      skip: true
+    analyze-nico-run:
+      skip: true
 
     uninstall-nico-vm-prereqs:
       working_directory: /home/ubuntu/nico/vm

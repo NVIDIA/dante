@@ -76,6 +76,13 @@ identities where absent, matching boot NICs, and Redfish listeners for power
 shelves that lack them. It preserves declared management MACs and serials.
 Prepared files cannot be silently replaced with different identities.
 
+The `deploy` workflow invokes `deploy-nico` three times, enabling only the
+simulator image build, site registration, or expected-inventory import in each
+step. The intervening steps start Stratum and RMS, then prepare the dedicated
+site before importing its inventory. Stage results remain available to later
+steps. The existing NICo platform's build, cluster and release stages are
+explicitly skipped. The `build` workflow only builds the simulator images.
+
 The connection task uses the observed simulator listener ports, not assumed
 port numbers. A headless Service follows the hardware Pod after replacement.
 Within the dedicated Core and RMS Pods, bounded TCP bridges forward encrypted

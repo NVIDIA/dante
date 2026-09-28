@@ -58,21 +58,7 @@ import (
 	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus"
 	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus"
 	build_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/build_rms_tests"
-<<<<<<< Updated upstream
-	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source"
-	configure_nico "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico"
-	configure_nico_registry_trust "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico_registry_trust"
 	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet"
-	deploy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_core"
-	deploy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_flow"
-	deploy_nico_k3s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_k3s"
-	deploy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_microk8s"
-	deploy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_openapi"
-	deploy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites"
-	deploy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_registry"
-	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest"
-=======
->>>>>>> Stashed changes
 	deploy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rms"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests"
@@ -83,13 +69,8 @@ import (
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data"
-<<<<<<< Updated upstream
-	prepare_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_dpf"
-	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config"
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site"
-=======
->>>>>>> Stashed changes
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets"
 	validate_rms "github.com/nvidia/dante/src/dante/tasks/dsx/validate_rms"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy"
@@ -251,35 +232,9 @@ var (
 		"destroy-ucc": destroy_ucc.InitTask,
 		// build_rms_tests.InitTask located at tasks/dsx/build_rms_tests/lib.go:30:1,
 		"build-rms-tests": build_rms_tests.InitTask,
-<<<<<<< Updated upstream
-		// checkout_nico_source.InitTask located at tasks/dsx/checkout_nico_source/lib.go:24:1,
-		"checkout-nico-source": checkout_nico_source.InitTask,
-		// configure_nico.InitTask located at tasks/dsx/configure_nico/lib.go:24:1,
-		"configure-nico": configure_nico.InitTask,
-		// configure_nico_registry_trust.InitTask located at tasks/dsx/configure_nico_registry_trust/lib.go:24:1,
-		"configure-nico-registry-trust": configure_nico_registry_trust.InitTask,
 		// connect_nico_simulator_fleet.InitTask located at tasks/dsx/connect_nico_simulator_fleet/lib.go:27:1,
 		"connect-nico-simulator-fleet": connect_nico_simulator_fleet.InitTask,
-		// deploy_nico_core.InitTask located at tasks/dsx/deploy_nico_core/lib.go:29:1,
-		"deploy-nico-core": deploy_nico_core.InitTask,
-		// deploy_nico_flow.InitTask located at tasks/dsx/deploy_nico_flow/lib.go:27:1,
-		"deploy-nico-flow": deploy_nico_flow.InitTask,
-		// deploy_nico_k3s.InitTask located at tasks/dsx/deploy_nico_k3s/lib.go:24:1,
-		"deploy-nico-k3s": deploy_nico_k3s.InitTask,
-		// deploy_nico_microk8s.InitTask located at tasks/dsx/deploy_nico_microk8s/lib.go:24:1,
-		"deploy-nico-microk8s": deploy_nico_microk8s.InitTask,
-		// deploy_nico_openapi.InitTask located at tasks/dsx/deploy_nico_openapi/lib.go:28:1,
-		"deploy-nico-openapi": deploy_nico_openapi.InitTask,
-		// deploy_nico_prerequisites.InitTask located at tasks/dsx/deploy_nico_prerequisites/lib.go:45:1,
-		"deploy-nico-prerequisites": deploy_nico_prerequisites.InitTask,
-		// deploy_nico_registry.InitTask located at tasks/dsx/deploy_nico_registry/lib.go:24:1,
-		"deploy-nico-registry": deploy_nico_registry.InitTask,
-		// deploy_nico_rest.InitTask located at tasks/dsx/deploy_nico_rest/lib.go:29:1,
-		"deploy-nico-rest": deploy_nico_rest.InitTask,
 		// deploy_nico_rms.InitTask located at tasks/dsx/deploy_nico_rms/lib.go:26:1,
-=======
-		// deploy_nico_rms.InitTask located at tasks/dsx/deploy_nico_rms/lib.go:25:1,
->>>>>>> Stashed changes
 		"deploy-nico-rms": deploy_nico_rms.InitTask,
 		// deploy_rms.InitTask located at tasks/dsx/deploy_rms/lib.go:27:1,
 		"deploy-rms": deploy_rms.InitTask,
@@ -299,17 +254,10 @@ var (
 		"destroy-stratum-sim": destroy_stratum_sim.InitTask,
 		// populate_mock_aifactory_data.InitTask located at tasks/dsx/populate_mock_aifactory_data/lib.go:26:1,
 		"populate-mock-aifactory-data": populate_mock_aifactory_data.InitTask,
-<<<<<<< Updated upstream
-		// prepare_nico_dpf.InitTask located at tasks/dsx/prepare_nico_dpf/lib.go:20:1,
-		"prepare-nico-dpf": prepare_nico_dpf.InitTask,
-		// prepare_nico_lab_config.InitTask located at tasks/dsx/prepare_nico_lab_config/lib.go:24:1,
-		"prepare-nico-lab-config": prepare_nico_lab_config.InitTask,
 		// prepare_nico_simulator_inventory.InitTask located at tasks/dsx/prepare_nico_simulator_inventory/lib.go:20:1,
 		"prepare-nico-simulator-inventory": prepare_nico_simulator_inventory.InitTask,
 		// prepare_nico_simulator_site.InitTask located at tasks/dsx/prepare_nico_simulator_site/lib.go:23:1,
 		"prepare-nico-simulator-site": prepare_nico_simulator_site.InitTask,
-=======
->>>>>>> Stashed changes
 		// prepare_rms_stratumsim_assets.InitTask located at tasks/dsx/prepare_rms_stratumsim_assets/lib.go:26:1,
 		"prepare-rms-stratumsim-assets": prepare_rms_stratumsim_assets.InitTask,
 		// validate_rms.InitTask located at tasks/dsx/validate_rms/lib.go:33:1,

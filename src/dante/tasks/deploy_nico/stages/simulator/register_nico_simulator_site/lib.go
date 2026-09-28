@@ -15,8 +15,6 @@ import (
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/register_nico_simulator_site/types"
 )
 
-const stageName = "register-nico-simulator-site"
-
 type stage struct{ conf types.Config }
 
 // Run executes the register-nico-simulator-site stage: Registers an isolated

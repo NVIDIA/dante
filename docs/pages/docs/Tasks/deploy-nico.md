@@ -30,7 +30,9 @@ Stage selection is config-driven:
 - The selection flags in the next section choose which optional stage groups
   run and which Kubernetes backend is used.
 - Every stage block also accepts `skip: true`, which skips that one stage while
-  the rest of the sequence still runs.
+  the rest of the sequence still runs. When the workflow invokes `deploy-nico`
+  more than once, skipped stages retain their earlier outputs for later stages
+  and standalone workflow tasks.
 
 The stage order is fixed. Individual stages cannot be run standalone or
 targeted with `--resume-from`; to repeat part of a deployment, run
@@ -246,6 +248,7 @@ the plan without cloning, compiling, or pushing.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
+| `build_fleet_network` | boolean | `false` | Also build and publish the Python/iproute2 runtime consumed by `connect-nico-simulator-fleet` |
 | `stratum_patch_path` | string | — | Optional build-host patch path applied only during the build |
 | `stratum_patch_sha256` | string | — | Required SHA256 for the optional patch; included in the image tag and result |
 | `bazel_cache_path` | string | — | Optional build-host Bazel cache directory |
@@ -684,7 +687,8 @@ of `expected-machine`, `expected-rack`, `expected-switch`, and
 All entries and API routes are validated before writing; each write is read
 back; reruns resume from current API state. Records are never deleted, and
 protected sites never receive inventory. `site_id` defaults to the
-`register-nico-simulator-site` result. Relative `inventory_file` paths resolve
+`register-nico-simulator-site` result. `inventory_file` defaults to the preceding
+`prepare-nico-simulator-inventory` task result. Relative `inventory_file` paths resolve
 against the workspace; the manifest is limited to 32 MiB and 20000 entries.
 Expected records describe intended equipment only; import does not prove
 discovery or readiness.
@@ -696,7 +700,7 @@ discovery or readiness.
 | `request_timeout_seconds` | integer | `120` | Per-request deadline for synchronous NICo workflows |
 | `skip` | boolean | `false` | Skip expected inventory import |
 | `source_path` | string | — | Local NICo checkout containing the deployed REST OpenAPI contract |
-| `inventory_file` | string | — | JSON inventory manifest containing site-scoped ExpectedResourceSpec records |
+| `inventory_file` | string | Prepare-inventory result | JSON inventory manifest containing site-scoped ExpectedResourceSpec records |
 | `site_id` | string | — | Target site UUID; defaults to register-nico-simulator-site result |
 | `protected_site_ids` | list of string | — | Site UUIDs that must never receive this inventory |
 | `api_base_url` | string | — | NICo REST origin, without the API route |
@@ -1198,10 +1202,13 @@ complete variants are in `docs/examples/dsx/`:
 
 The task records one result, `deploy-nico`, with one field per stage, keyed by
 the same names as the stage blocks (for example `build-nico-images` or
-`deploy-nico-vms`). A stage field is empty when the stage was not selected,
-was not reached because an earlier stage failed, or did not run. Each stage
-result is the same structure the former standalone task produced, as
-summarized in the stage descriptions above.
+`deploy-nico-vms`). Repeated invocations in the same workflow retain earlier
+outputs for stages that are skipped, not selected, or not reached; a stage that
+produces a new result replaces its previous output. A stage field is empty
+until that stage produces a result. Each stage result is the same structure
+the former standalone task produced, as summarized in the stage descriptions
+above. A separate run needs explicit stage inputs unless it restores the
+earlier workflow results from a checkpoint.
 
 `destroy-nico` reads this result when both tasks run in the same DANTE process,
 for example to delete only the Expected Machines that

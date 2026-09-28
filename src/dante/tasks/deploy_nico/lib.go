@@ -83,6 +83,11 @@ func (t Task) GetName() string { return TaskName }
 // earlier stage failed, matching their former run_when: always settings.
 func (t Task) Run(r tasks.WorkflowResults) (out tasks.WorkflowResults, err error) {
 	sr := &stages.Results{Workflow: r}
+	if r.DeployNico != nil {
+		// Repeated invocations can interleave standalone workflow tasks with
+		// selected stages. Keep earlier outputs when their stages are skipped.
+		sr.Result = *r.DeployNico
+	}
 	defer func() {
 		err = errors.Join(err, t.runAlways(sr))
 		result := sr.Result
@@ -203,7 +208,7 @@ func (t Task) deployReleases(sr *stages.Results) error {
 
 func (t Task) deployVMs(sr *stages.Results) error {
 	w, c := t.workflowConf, t.conf
-	if sr.InstallNicoVmPrereqs == nil {
+	if !enabled(c.DPFLifecycle.Enabled) || sr.InstallNicoVmPrereqs == nil {
 		if _, err := install_nico_vm_prereqs.Run(w, c.InstallNicoVmPrereqs, sr); err != nil {
 			return err
 		}

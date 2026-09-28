@@ -40,7 +40,7 @@ func (c Client) WithSimulatorAdmin(ctx context.Context, certificate *ClientCerti
 			}
 			method := service.Methods().ByName(protoreflect.Name(name))
 			if method == nil {
-				return nil, fmt.Errorf("Core lacks required simulator operation %s", name)
+				return nil, fmt.Errorf("the Core lacks required simulator operation %s", name)
 			}
 			if err := sessionCtx.Err(); err != nil {
 				return nil, err
@@ -51,12 +51,12 @@ func (c Client) WithSimulatorAdmin(ctx context.Context, certificate *ClientCerti
 				return nil, fmt.Errorf("encode %s request", name)
 			}
 			if err = protojson.Unmarshal(data, request); err != nil {
-				return nil, fmt.Errorf("Core contract does not accept %s request", name)
+				return nil, fmt.Errorf("the Core contract does not accept %s request", name)
 			}
 			bounded, cancel := context.WithTimeout(callCtx, 45*time.Second)
 			defer cancel()
 			if err = conn.Invoke(bounded, "/forge.Forge/"+name, request, response, grpc.MaxCallRecvMsgSize(128<<20)); err != nil {
-				return nil, fmt.Errorf("Core %s failed; response withheld; inspect state before retrying mutations", name)
+				return nil, fmt.Errorf("the Core %s operation failed; response withheld; inspect state before retrying mutations", name)
 			}
 			data, err = protojson.Marshal(response)
 			if err != nil {

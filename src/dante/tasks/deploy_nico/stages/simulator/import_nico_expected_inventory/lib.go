@@ -16,8 +16,6 @@ import (
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/import_nico_expected_inventory/types"
 )
 
-const stageName = "import-nico-expected-inventory"
-
 type stage struct {
 	conf      types.Config
 	workspace string
@@ -48,6 +46,9 @@ func (t stage) run(prior *stages.Results) error {
 		siteID = prior.RegisterNicoSimulatorSite.SiteID
 	}
 	name := c.InventoryFile
+	if name == "" && prior.Workflow.PrepareNicoSimulatorInventory != nil {
+		name = prior.Workflow.PrepareNicoSimulatorInventory.InventoryFile
+	}
 	if name == "" {
 		return fmt.Errorf("inventory_file is required")
 	}

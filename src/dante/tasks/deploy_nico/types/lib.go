@@ -104,8 +104,9 @@ type SimulatorSiteLifecycleConfig struct {
 	Enabled *bool `yaml:"enabled" default:"false" helptext:"Run build-nico-simulator-images, register-nico-simulator-site, and import-nico-expected-inventory"`
 }
 
-// Result records the result of every deploy-nico stage that ran. A nil field
-// means the stage did not run (not selected, skipped, or not reached).
+// Result records the latest output of every deploy-nico stage that ran in this
+// workflow. Skipped stages retain earlier outputs across deploy-nico invocations;
+// a nil field means the stage has not produced a result.
 type Result struct {
 	CheckoutNicoSource          *checkout_nico_source.Result             `yaml:"checkout-nico-source"`
 	ValidateNicoBuildHost       *validate_nico_build_host.Result         `yaml:"validate-nico-build-host"`

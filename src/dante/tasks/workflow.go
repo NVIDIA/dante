@@ -57,21 +57,7 @@ import (
 	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus/types"
 	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus/types"
 	build_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/build_rms_tests/types"
-<<<<<<< Updated upstream
-	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source/types"
-	configure_nico "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico/types"
-	configure_nico_registry_trust "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico_registry_trust/types"
 	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet/types"
-	deploy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_core/types"
-	deploy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_flow/types"
-	deploy_nico_k3s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_k3s/types"
-	deploy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_microk8s/types"
-	deploy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_openapi/types"
-	deploy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites/types"
-	deploy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_registry/types"
-	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest/types"
-=======
->>>>>>> Stashed changes
 	deploy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rms/types"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms/types"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests/types"
@@ -82,13 +68,8 @@ import (
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests/types"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim/types"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data/types"
-<<<<<<< Updated upstream
-	prepare_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_dpf/types"
-	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config/types"
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory/types"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site/types"
-=======
->>>>>>> Stashed changes
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets/types"
 	validate_rms "github.com/nvidia/dante/src/dante/tasks/dsx/validate_rms/types"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy/types"
@@ -205,21 +186,7 @@ type TasksConfig struct {
 	DestroyStorageApiStorage         destroy_storage_api_storage.Config         `yaml:"destroy-storage-api-storage"`
 	DestroyUcc                       destroy_ucc.Config                         `yaml:"destroy-ucc"`
 	BuildRmsTests                    build_rms_tests.Config                     `yaml:"build-rms-tests"`
-<<<<<<< Updated upstream
-	CheckoutNicoSource               checkout_nico_source.Config                `yaml:"checkout-nico-source"`
-	ConfigureNico                    configure_nico.Config                      `yaml:"configure-nico"`
-	ConfigureNicoRegistryTrust       configure_nico_registry_trust.Config       `yaml:"configure-nico-registry-trust"`
 	ConnectNicoSimulatorFleet        connect_nico_simulator_fleet.Config        `yaml:"connect-nico-simulator-fleet"`
-	DeployNicoCore                   deploy_nico_core.Config                    `yaml:"deploy-nico-core"`
-	DeployNicoFlow                   deploy_nico_flow.Config                    `yaml:"deploy-nico-flow"`
-	DeployNicoK3s                    deploy_nico_k3s.Config                     `yaml:"deploy-nico-k3s"`
-	DeployNicoMicrok8s               deploy_nico_microk8s.Config                `yaml:"deploy-nico-microk8s"`
-	DeployNicoOpenapi                deploy_nico_openapi.Config                 `yaml:"deploy-nico-openapi"`
-	DeployNicoPrerequisites          deploy_nico_prerequisites.Config           `yaml:"deploy-nico-prerequisites"`
-	DeployNicoRegistry               deploy_nico_registry.Config                `yaml:"deploy-nico-registry"`
-	DeployNicoRest                   deploy_nico_rest.Config                    `yaml:"deploy-nico-rest"`
-=======
->>>>>>> Stashed changes
 	DeployNicoRms                    deploy_nico_rms.Config                     `yaml:"deploy-nico-rms"`
 	DeployRms                        deploy_rms.Config                          `yaml:"deploy-rms"`
 	DeployRmsTests                   deploy_rms_tests.Config                    `yaml:"deploy-rms-tests"`
@@ -230,13 +197,8 @@ type TasksConfig struct {
 	DestroyRmsTests                  destroy_rms_tests.Config                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                destroy_stratum_sim.Config                 `yaml:"destroy-stratum-sim"`
 	PopulateMockAifactoryData        populate_mock_aifactory_data.Config        `yaml:"populate-mock-aifactory-data"`
-<<<<<<< Updated upstream
-	PrepareNicoDpf                   prepare_nico_dpf.Config                    `yaml:"prepare-nico-dpf"`
-	PrepareNicoLabConfig             prepare_nico_lab_config.Config             `yaml:"prepare-nico-lab-config"`
 	PrepareNicoSimulatorInventory    prepare_nico_simulator_inventory.Config    `yaml:"prepare-nico-simulator-inventory"`
 	PrepareNicoSimulatorSite         prepare_nico_simulator_site.Config         `yaml:"prepare-nico-simulator-site"`
-=======
->>>>>>> Stashed changes
 	PrepareRmsStratumsimAssets       prepare_rms_stratumsim_assets.Config       `yaml:"prepare-rms-stratumsim-assets"`
 	ValidateRms                      validate_rms.Config                        `yaml:"validate-rms"`
 	ApplyEventBusCertResources       apply_event_bus_cert_resources.Config      `yaml:"apply-event-bus-cert-resources"`
@@ -362,21 +324,7 @@ type WorkflowResults struct {
 	DestroyStorageApiStorage         *destroy_storage_api_storage.Result         `yaml:"destroy-storage-api-storage"`
 	DestroyUcc                       *destroy_ucc.Result                         `yaml:"destroy-ucc"`
 	BuildRmsTests                    *build_rms_tests.Result                     `yaml:"build-rms-tests"`
-<<<<<<< Updated upstream
-	CheckoutNicoSource               *checkout_nico_source.Result                `yaml:"checkout-nico-source"`
-	ConfigureNico                    *configure_nico.Result                      `yaml:"configure-nico"`
-	ConfigureNicoRegistryTrust       *configure_nico_registry_trust.Result       `yaml:"configure-nico-registry-trust"`
 	ConnectNicoSimulatorFleet        *connect_nico_simulator_fleet.Result        `yaml:"connect-nico-simulator-fleet"`
-	DeployNicoCore                   *deploy_nico_core.Result                    `yaml:"deploy-nico-core"`
-	DeployNicoFlow                   *deploy_nico_flow.Result                    `yaml:"deploy-nico-flow"`
-	DeployNicoK3s                    *deploy_nico_k3s.Result                     `yaml:"deploy-nico-k3s"`
-	DeployNicoMicrok8s               *deploy_nico_microk8s.Result                `yaml:"deploy-nico-microk8s"`
-	DeployNicoOpenapi                *deploy_nico_openapi.Result                 `yaml:"deploy-nico-openapi"`
-	DeployNicoPrerequisites          *deploy_nico_prerequisites.Result           `yaml:"deploy-nico-prerequisites"`
-	DeployNicoRegistry               *deploy_nico_registry.Result                `yaml:"deploy-nico-registry"`
-	DeployNicoRest                   *deploy_nico_rest.Result                    `yaml:"deploy-nico-rest"`
-=======
->>>>>>> Stashed changes
 	DeployNicoRms                    *deploy_nico_rms.Result                     `yaml:"deploy-nico-rms"`
 	DeployRms                        *deploy_rms.Result                          `yaml:"deploy-rms"`
 	DeployRmsTests                   *deploy_rms_tests.Result                    `yaml:"deploy-rms-tests"`
@@ -387,13 +335,8 @@ type WorkflowResults struct {
 	DestroyRmsTests                  *destroy_rms_tests.Result                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                *destroy_stratum_sim.Result                 `yaml:"destroy-stratum-sim"`
 	PopulateMockAifactoryData        *populate_mock_aifactory_data.Result        `yaml:"populate-mock-aifactory-data"`
-<<<<<<< Updated upstream
-	PrepareNicoDpf                   *prepare_nico_dpf.Result                    `yaml:"prepare-nico-dpf"`
-	PrepareNicoLabConfig             *prepare_nico_lab_config.Result             `yaml:"prepare-nico-lab-config"`
 	PrepareNicoSimulatorInventory    *prepare_nico_simulator_inventory.Result    `yaml:"prepare-nico-simulator-inventory"`
 	PrepareNicoSimulatorSite         *prepare_nico_simulator_site.Result         `yaml:"prepare-nico-simulator-site"`
-=======
->>>>>>> Stashed changes
 	PrepareRmsStratumsimAssets       *prepare_rms_stratumsim_assets.Result       `yaml:"prepare-rms-stratumsim-assets"`
 	ValidateRms                      *validate_rms.Result                        `yaml:"validate-rms"`
 	ApplyEventBusCertResources       *apply_event_bus_cert_resources.Result      `yaml:"apply-event-bus-cert-resources"`

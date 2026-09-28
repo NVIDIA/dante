@@ -47,12 +47,13 @@ type machineFlowVM interface {
 	ObserveHostBoot(string, int, string) (nico_vm.HostBootObservation, error)
 }
 
-// NOTE(migration): InitTask control-config guard moved to the deploy-nico orchestrator.
 // Run executes the exercise-nico-machine-flow stage: Onboards managed VMs
 // through Expected Machines, observes DPF provisioning when enabled, or
 // exercises the NICo PXE and Machine lifecycle. It records its result on
 // prior.ExerciseNicoMachineFlow so later stages can consume it, and also
 // returns it.
+//
+// The deploy-nico orchestrator validates the control configuration.
 func Run(w tasks.WorkflowConfig, conf types.Config, prior *stages.Results) (*types.Result, error) {
 	err := stage{conf: conf, workflowConf: w}.run(prior)
 	return prior.ExerciseNicoMachineFlow, err

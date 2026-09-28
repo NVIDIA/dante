@@ -55,8 +55,7 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 		case "dante-nico-vms.yaml":
 			assert.Equal(t, conf.Global.BlockOnExit, "always")
 			assert.Assert(t, conf.Global.Visualizer.Enabled != nil && *conf.Global.Visualizer.Enabled)
-			// A VM-lifecycle-flavored full deploy: only the VM lifecycle is
-			// selected among the optional lifecycles.
+			// Exercise the VM lifecycle against an existing NICo deployment.
 			assert.DeepEqual(t, taskNames, []string{"deploy-nico", "destroy-nico"})
 			assert.Assert(t, *deploy.VMLifecycle)
 			assert.Assert(t, !*deploy.DPFLifecycle.Enabled)
@@ -72,7 +71,7 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 			assert.Equal(t, deploy.ExerciseNicoMachineFlow.SiteName, "nico-local-dns-lab")
 			assert.Equal(t, destroy.DeregisterNicoMachines.SourcePath, "/home/ubuntu/nico/infra-controller")
 			assert.Equal(t, destroy.DeregisterNicoMachines.SiteName, "nico-local-dns-lab")
-			assert.Assert(t, destroy.DeregisterNicoMachines.DeregisterAll != nil && *destroy.DeregisterNicoMachines.DeregisterAll)
+			assert.Assert(t, destroy.DeregisterNicoMachines.DeregisterAll != nil && !*destroy.DeregisterNicoMachines.DeregisterAll)
 			assert.Equal(t, destroy.DestroyNicoVms.WorkingDirectory, "/home/ubuntu/nico/vm")
 			assert.Assert(t, destroy.DestroyNicoVms.RemoveVMDir != nil && !*destroy.DestroyNicoVms.RemoveVMDir)
 			assert.Equal(t, destroy.UninstallNicoVmPrereqs.WorkingDirectory, "/home/ubuntu/nico/vm")
