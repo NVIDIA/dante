@@ -11,6 +11,7 @@ The Linux host must provide Docker, Git, `timeout`, `awk`, `mold`, and the Bazel
 
 | Parameter | Default | Description |
 | --- | --- | --- |
+| `build_fleet_network` | `false` | Also build and publish a Python 3.12/iproute2 runtime for the isolated factory TCP bridge; returned as `network_image`. |
 | `skip` | `false` | Skip the task. |
 | `source_root` | Required | Parent directory for clean `stratum` and `nv-rms` checkouts. |
 | `stratum_repository` | Required | Operator-authorized Stratum Git URL. |
@@ -49,4 +50,4 @@ workflows:
 
 Set the workspace `ssh` configuration for the build host. Run `dante execute --workspace <workspace> --workflow build-simulators`. Results contain source revisions and image tags derived from the first 12 commit characters. Use a node-reachable registry address when configuring the deploy tasks; build-host `localhost` is not automatically a node-accessible endpoint.
 
-Dry-run records the build plan without connecting, cloning, compiling, or pushing; `planned` is true. This task does not deploy NICo or register a site. Combine it with `checkout-nico-source`, `build-nico-images`, `deploy-nico-rms`, `deploy-stratum-sim`, and the site registration/import tasks. A separate site requires its own Core database and site agent; the existing single-site lab bootstrap must not be reused against another live site.
+Dry-run records the build plan without connecting, cloning, compiling, or pushing; `planned` is true. This task does not deploy NICo or register a site. Combine it with `checkout-nico-source`, `build-nico-images`, `deploy-nico-rms`, `deploy-stratum-sim`, and the site registration/import tasks. For an isolated factory site, use the [factory workflow](https://github.com/NVIDIA/dante/tree/dev/docs/examples/dsx/nico-simulator-factory), which prepares its own Core database, site agent and Flow service.

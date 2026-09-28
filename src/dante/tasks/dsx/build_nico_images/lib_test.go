@@ -21,7 +21,7 @@ func TestConfigDefaults(t *testing.T) {
 	assert.Equal(t, config.TimeoutSeconds, 28800)
 	assert.Assert(t, config.RegistryInsecure != nil && *config.RegistryInsecure)
 	assert.Assert(t, config.IncludeMachineATron != nil && *config.IncludeMachineATron)
-	assert.Assert(t, config.DPF.Enabled != nil && !*config.DPF.Enabled)
+	assert.Assert(t, config.DPF.Enabled != nil && *config.DPF.Enabled)
 	assert.Equal(t, config.DPF.ChartVersion, "0.1.0")
 }
 

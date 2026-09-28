@@ -27,6 +27,25 @@ func TestSimulatorBuildRequiresPinnedRevisionsAndDryRunDoesNotConnect(t *testing
 	}
 }
 
+func TestFactoryNetworkBuildIsExplicitAndUsesOperatorRegistry(t *testing.T) {
+	before := danteexec.DefaultExecMode
+	danteexec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { danteexec.DefaultExecMode = before })
+	r := SimulatorBuildRequest{BuildFleetNetwork: true, SourceRoot: "/tmp/operator-factory", StratumRepository: "ssh://git@example.invalid/stratum.git", StratumRevision: strings.Repeat("a", 40), RMSRepository: "https://example.invalid/rms.git", RMSRevision: strings.Repeat("b", 40), Registry: "registry.example.invalid/operator", BazelPath: "bazel", Jobs: 4, TimeoutSeconds: 120}
+	got, err := NewClient(nil).BuildSimulatorImages(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Planned || got.NetworkImage != "registry.example.invalid/operator/nico-fleet-network:py312-v1" {
+		t.Fatalf("missing declared runtime provider: %+v", got)
+	}
+	r.BuildFleetNetwork = false
+	got, err = NewClient(nil).BuildSimulatorImages(r)
+	if err != nil || got.NetworkImage != "" {
+		t.Fatal("ordinary simulator build unexpectedly includes fleet runtime", err)
+	}
+}
+
 func TestSimulatorBuildPatchRequiresHashBeforeConnecting(t *testing.T) {
 	r := SimulatorBuildRequest{SourceRoot: "/tmp/lab", StratumRepository: "ssh://git@example.invalid/stratum.git", StratumRevision: strings.Repeat("a", 40), RMSRepository: "https://example.invalid/rms.git", RMSRevision: strings.Repeat("b", 40), Registry: "registry.example.invalid/lab", BazelPath: "bazel", Jobs: 4, TimeoutSeconds: 120, StratumPatchPath: "/tmp/fix.patch"}
 	if _, err := NewClient(nil).BuildSimulatorImages(r); err == nil {

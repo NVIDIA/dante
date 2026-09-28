@@ -539,6 +539,10 @@ type forgeAdminTarget struct {
 }
 
 func (c Client) withForgeAdmin(ctx context.Context, certificate *ClientCertificate, target forgeAdminTarget, operation func(context.Context, grpc.ClientConnInterface, protoreflect.ServiceDescriptor) error) error {
+	return c.withForgeAdminDeadline(ctx, certificate, target, time.Minute, operation)
+}
+
+func (c Client) withForgeAdminDeadline(ctx context.Context, certificate *ClientCertificate, target forgeAdminTarget, timeout time.Duration, operation func(context.Context, grpc.ClientConnInterface, protoreflect.ServiceDescriptor) error) error {
 	if !c.remote {
 		return errors.New("NICo Forge administration requires a remote client")
 	}
@@ -580,7 +584,7 @@ func (c Client) withForgeAdmin(ctx context.Context, certificate *ClientCertifica
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	callCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	files, err := loadReflectionFiles(callCtx, connection, string(forgeServiceName))
 	if err != nil {

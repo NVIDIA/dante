@@ -31,7 +31,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	defer closeSSH()
-	result, err := nico_lab.NewClient(ssh).BuildSimulatorImages(nico_lab.SimulatorBuildRequest{StratumPatchPath: c.StratumPatchPath, StratumPatchSHA256: c.StratumPatchSHA256, SourceRoot: c.SourceRoot, StratumRepository: c.StratumRepository, StratumRevision: c.StratumRevision, RMSRepository: c.RMSRepository, RMSRevision: c.RMSRevision, Registry: c.Registry, BazelPath: c.BazelPath, BazelCachePath: c.BazelCachePath, Jobs: c.Jobs, TimeoutSeconds: c.TimeoutSeconds})
+	result, err := nico_lab.NewClient(ssh).BuildSimulatorImages(nico_lab.SimulatorBuildRequest{BuildFleetNetwork: c.BuildFleetNetwork != nil && *c.BuildFleetNetwork, StratumPatchPath: c.StratumPatchPath, StratumPatchSHA256: c.StratumPatchSHA256, SourceRoot: c.SourceRoot, StratumRepository: c.StratumRepository, StratumRevision: c.StratumRevision, RMSRepository: c.RMSRepository, RMSRevision: c.RMSRevision, Registry: c.Registry, BazelPath: c.BazelPath, BazelCachePath: c.BazelCachePath, Jobs: c.Jobs, TimeoutSeconds: c.TimeoutSeconds})
 	if err != nil {
 		return r, err
 	}

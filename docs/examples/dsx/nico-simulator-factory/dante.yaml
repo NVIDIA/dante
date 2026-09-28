@@ -1,0 +1,106 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Copy to your private workspace and replace the explicit operator inputs.
+global:
+  environment: microk8s
+  exec_mode: standard
+  block_on_exit: always
+  streamer:
+    enabled: false
+  visualizer:
+    enabled: true
+    host: 127.0.0.1
+    port: 8888
+ssh:
+  ip_address: lab.example.com
+  user: laboperator
+  ssh_key_path: /absolute/operator/path/id_ed25519
+  fingerprint: /absolute/operator/path/known_hosts
+k8s:
+  kubeconfig_path: /home/laboperator/.kube/config
+tasks:
+  prepare-nico-simulator-inventory:
+    dataset_file: equipment-source.yaml
+    racks: ['*']
+    bmc_username: REPLACE_WITH_SIMULATOR_FACTORY_USERNAME
+    bmc_password: REPLACE_WITH_SIMULATOR_FACTORY_PASSWORD
+    bmc_network: &bmc_network 198.18.0.0/20
+    host_network: &host_network 198.19.0.0/20
+  build-nico-simulator-images:
+    build_fleet_network: true
+    source_root: /home/laboperator/factory-sources
+    stratum_repository: REPLACE_WITH_AUTHORIZED_STRATUM_GIT_URL
+    stratum_revision: REPLACE_WITH_FULL_COMPATIBLE_SCOUT_COMMIT
+    rms_revision: REPLACE_WITH_FULL_RMS_COMMIT
+    registry: registry.example.com/lab
+    bazel_path: bazel
+    jobs: 4
+  deploy-stratum-sim:
+    namespace: factory-hardware
+    name: factory-hardware
+    # Image and prepared dataset are taken from preceding task results.
+    endpoint_mode: pod-ports
+    racks: ['*']
+    timeout_seconds: 900
+  deploy-nico-rms:
+    namespace: factory-rms
+    release: factory-rms
+    chart_path: /home/laboperator/factory-sources/nv-rms/helm
+    # RMS image is taken from build-nico-simulator-images.
+    database_mode: memory
+    insecure: true
+  register-nico-simulator-site:
+    source_path: &local_nico /absolute/operator/path/infra-controller
+    site_name: factory-sim
+    deployment_id: factory-sim-lab
+    protected_site_ids: &protected_sites [] # Add existing VM/production site UUIDs.
+    api_base_url: &rest https://nico.example.com
+    api_token_url: &token https://identity.example.com/realms/nico/protocol/openid-connect/token
+    api_client_id: &client REPLACE_WITH_PROVIDER_CLIENT_ID
+    api_client_secret: &secret REPLACE_WITH_PROVIDER_CLIENT_SECRET
+    organization: &org REPLACE_WITH_ORGANIZATION
+  prepare-nico-simulator-site:
+    name: factory-core
+    # Site UUID/name are taken from register-nico-simulator-site.
+    core_chart: /home/laboperator/infra-controller/helm/charts/nico-api
+    agent_chart: /home/laboperator/infra-controller/helm/rest/nico-rest-site-agent
+    flow_chart: /home/laboperator/infra-controller/helm/charts/nico-flow
+    core_repository: registry.example.com/lab/nico
+    core_tag: REPLACE_WITH_PINNED_CORE_TAG
+    agent_repository: registry.example.com/lab
+    agent_tag: REPLACE_WITH_PINNED_AGENT_TAG
+    flow_repository: registry.example.com/lab/nico
+    flow_tag: REPLACE_WITH_PINNED_FLOW_TAG
+    rms_address: http://rms-api-server.factory-rms.svc.cluster.local:8801
+    bmc_network: *bmc_network
+    host_network: *host_network
+  import-nico-expected-inventory:
+    source_path: *local_nico
+    # Inventory path and site UUID are taken from earlier results.
+    protected_site_ids: *protected_sites
+    api_base_url: *rest
+    api_token_url: *token
+    api_client_id: *client
+    api_client_secret: *secret
+    organization: *org
+    timeout_seconds: 1800
+  connect-nico-simulator-fleet:
+    name: factory-fleet
+    # Core names, prepared dataset, site UUID and Scout image use task results.
+    bmc_network: *bmc_network
+    host_network: *host_network
+    timeout_seconds: 1800
+workflows:
+  prepare:
+    - prepare-nico-simulator-inventory
+  build:
+    - build-nico-simulator-images
+  deploy:
+    - prepare-nico-simulator-inventory
+    - build-nico-simulator-images
+    - deploy-stratum-sim
+    - deploy-nico-rms
+    - register-nico-simulator-site
+    - prepare-nico-simulator-site
+    - import-nico-expected-inventory
+    - connect-nico-simulator-fleet

@@ -12,6 +12,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rms/types"
+	"strings"
 )
 
 const TaskName = "deploy-nico-rms"
@@ -38,8 +39,15 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	defer closeSSH()
 	dryRun := dante_exec.DefaultExecMode == "dry-run"
 	client := rms.Client{Kube: kube.NewRemote(sshClient, t.workflowConf.GetKubeConfig(r), dryRun), DryRun: dryRun}
+	repository, tag := t.conf.ImageRepository, t.conf.ImageTag
+	if repository == "" && tag == "" && r.BuildNicoSimulatorImages != nil {
+		image := r.BuildNicoSimulatorImages.RMSImage
+		if split := strings.LastIndex(image, ":"); split > strings.LastIndex(image, "/") {
+			repository, tag = image[:split], image[split+1:]
+		}
+	}
 	result, err := client.Deploy(context.Background(), rms.DeployRequest{
-		ChartPath: t.conf.ChartPath, ValuesPath: t.conf.ValuesPath, ImageRepository: t.conf.ImageRepository, ImageTag: t.conf.ImageTag,
+		ChartPath: t.conf.ChartPath, ValuesPath: t.conf.ValuesPath, ImageRepository: repository, ImageTag: tag,
 		Namespace: t.conf.Namespace, Release: t.conf.Release, DatabaseMode: t.conf.DatabaseMode, ImagePullSecret: t.conf.ImagePullSecret,
 		Insecure: t.conf.Insecure != nil && *t.conf.Insecure, WaitTimeoutSeconds: t.conf.WaitTimeoutSeconds,
 	})
