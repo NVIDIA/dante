@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/sandbox"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/pkg/stats"
 	"github.com/nvidia/dante/src/dante/pkg/utils"
@@ -465,6 +466,7 @@ func (t Task) buildRemoteArchiveScript(r tasks.WorkflowResults) string {
 	var script strings.Builder
 	script.WriteString("#!/usr/bin/env bash\n")
 	script.WriteString("set -euo pipefail\n")
+	script.WriteString(sandbox.LookupScript)
 	script.WriteString("STATE_DIR_RAW=" + shellQuote(t.conf.StateDir) + "\n")
 	script.WriteString("AIPERF_ARTIFACT_DIR_RAW=" + shellQuote(t.conf.AIPerfArtifactDir) + "\n")
 	script.WriteString("SANDBOX_NAME=" + shellQuote(sandboxName) + "\n")
@@ -620,9 +622,9 @@ capture_openclaw_gateway_artifacts() {
   fi
 
   local container_id
-  container_id="$(docker_cmd ps --format '{{.ID}}\t{{.Names}}' | awk -v prefix="openshell-${sandbox_name}-" '$2 ~ "^" prefix { print $1; exit }' || true)"
+  container_id="$(sandbox_container_id_with_docker "$sandbox_name" docker_cmd 2>"$ARCHIVE_ROOT/telemetry/sandbox-discovery.stderr" || true)"
   if [ -z "$container_id" ]; then
-    warn "skipped OpenClaw gateway log capture because no running OpenShell sandbox container matched openshell-${sandbox_name}-"
+    warn "skipped OpenClaw gateway log capture because no unique running OpenShell sandbox matched ${sandbox_name}; see telemetry/sandbox-discovery.stderr"
     capture_cmd runtime/openclaw/sandbox-containers.txt docker_cmd ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Status}}\t{{.Image}}'
     return
   fi
@@ -634,12 +636,22 @@ capture_openclaw_gateway_artifacts() {
   capture_cmd runtime/openclaw/processes.txt docker_cmd exec "$container_id" sh -c 'ps -ef | grep -E "[o]penclaw|[g]ateway" || true'
   capture_cmd runtime/openclaw/gateway-pid.txt docker_cmd exec "$container_id" sh -c 'cat /tmp/gateway.pid 2>/dev/null || true'
 
-  if ! docker_cmd exec "$container_id" sh -c 'test -f /tmp/gateway.log' >/dev/null 2>&1; then
-    warn "OpenClaw gateway log /tmp/gateway.log was not present in sandbox ${sandbox_name}"
-    return
-  fi
-  if ! docker_cmd exec "$container_id" sh -c 'cat /tmp/gateway.log' >"$ARCHIVE_ROOT/runtime/openclaw/gateway.log" 2>"$ARCHIVE_ROOT/runtime/openclaw/gateway-log-capture.stderr"; then
-    warn "failed to copy OpenClaw gateway log from sandbox ${sandbox_name}"
+  local log_path log_name captured=false
+  # Current native startup still writes /tmp/gateway.log and mirrors it into
+  # the persistent state volume. Preserve both current and pre-restart history.
+  for log_path in /tmp/gateway.log /sandbox/.openclaw/logs/gateway-persistent.log; do
+    if ! docker_cmd exec "$container_id" test -f "$log_path" >/dev/null 2>&1; then
+      continue
+    fi
+    log_name="${log_path##*/}"
+    if docker_cmd exec "$container_id" cat "$log_path" >"$ARCHIVE_ROOT/runtime/openclaw/$log_name" 2>"$ARCHIVE_ROOT/runtime/openclaw/${log_name}-capture.stderr"; then
+      captured=true
+    else
+      warn "failed to copy OpenClaw gateway log ${log_path} from sandbox ${sandbox_name}"
+    fi
+  done
+  if [ "$captured" != true ]; then
+    warn "no readable OpenClaw gateway logs were present in sandbox ${sandbox_name}"
   fi
 }
 

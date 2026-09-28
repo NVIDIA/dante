@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -147,9 +148,94 @@ func TestBuildRemoteArchiveScriptCapturesOpenClawGatewayLog(t *testing.T) {
 
 	assert.Assert(t, strings.Contains(script, "SANDBOX_NAME='nemoclaw-main'"))
 	assert.Assert(t, strings.Contains(script, "capture_openclaw_gateway_artifacts \"$SANDBOX_NAME\""))
-	assert.Assert(t, strings.Contains(script, "runtime/openclaw/gateway.log"))
-	assert.Assert(t, strings.Contains(script, "cat /tmp/gateway.log"))
+	assert.Assert(t, strings.Contains(script, "sandbox_container_id_with_docker \"$sandbox_name\" docker_cmd"))
+	assert.Assert(t, strings.Contains(script, "for log_path in /tmp/gateway.log /sandbox/.openclaw/logs/gateway-persistent.log"))
 	assert.Assert(t, strings.Contains(script, "openshell-${sandbox_name}-"))
+}
+
+func TestRemoteArchiveUsesSharedSandboxDiscoveryAndCapturesNativeLogs(t *testing.T) {
+	for _, tc := range []struct {
+		name, labeled, legacy, logMode string
+		ambiguous                      bool
+	}{
+		{name: "native", labeled: "native123", logMode: "both"},
+		{name: "persistent only", labeled: "native123", logMode: "persistent"},
+		{name: "legacy", legacy: "native123\topenshell-nemoclaw-uuid", logMode: "both"},
+		{name: "ambiguous", labeled: "native123\nnative456", logMode: "both", ambiguous: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			assert.NilError(t, os.Mkdir(filepath.Join(root, "telemetry"), 0755))
+			script := (Task{}).buildRemoteArchiveScript(tasks.WorkflowResults{})
+			boundary := strings.Index(script, "\nSTATE_DIR=\"$(expand_path")
+			assert.Assert(t, boundary > 0)
+			mock := `
+ARCHIVE_ROOT=$1
+docker_cmd() {
+  case "$1" in
+    ps)
+      if [[ "$*" == *"--filter"* ]]; then
+        [[ "$*" == *"label=openshell.ai/managed-by=openshell"* ]] || return 1
+        [[ "$*" == *"label=openshell.ai/sandbox-name=nemoclaw"* ]] || return 1
+        [[ "$*" == *"label=openshell.ai/sandbox-workspace=default"* ]] || return 1
+        [[ "$*" != *"sandbox-namespace="* ]] || return 1
+        printf '%s\n' "$LABELED"
+      else
+        printf '%s\n' "$LEGACY"
+      fi
+      ;;
+    inspect) printf '{}\n' ;;
+    exec)
+      [ "$2" = native123 ] || return 1
+      printf '%s\n' "$*" >> "$ARCHIVE_ROOT/exec-events.txt"
+      shift 2
+      case "$1" in
+        test)
+          [ "$3" = /sandbox/.openclaw/logs/gateway-persistent.log ] || [ "$LOG_MODE" = both ]
+          ;;
+        cat)
+          case "$2" in
+            /tmp/gateway.log) printf 'native gateway log\n' ;;
+            /sandbox/.openclaw/logs/gateway-persistent.log) printf 'persistent gateway history\n' ;;
+            *) return 1 ;;
+          esac
+          ;;
+        sh) printf 'diagnostic fixture\n' ;;
+        *) return 1 ;;
+      esac
+      ;;
+    *) return 1 ;;
+  esac
+}
+capture_openclaw_gateway_artifacts nemoclaw
+`
+			cmd := exec.Command("bash", "-c", script[:boundary]+mock, "test", root)
+			cmd.Env = append(os.Environ(), "LABELED="+tc.labeled, "LEGACY="+tc.legacy, "LOG_MODE="+tc.logMode)
+			output, err := cmd.CombinedOutput()
+			assert.NilError(t, err, string(output))
+			if tc.ambiguous {
+				_, err := os.Stat(filepath.Join(root, "exec-events.txt"))
+				assert.Assert(t, os.IsNotExist(err), "ambiguous discovery must not execute inside any candidate")
+				diagnostic, err := os.ReadFile(filepath.Join(root, "telemetry/sandbox-discovery.stderr"))
+				assert.NilError(t, err)
+				assert.Assert(t, strings.Contains(string(diagnostic), "Ambiguous OpenShell sandbox"))
+				return
+			}
+			id, err := os.ReadFile(filepath.Join(root, "runtime/openclaw/sandbox-container-id.txt"))
+			assert.NilError(t, err)
+			assert.Equal(t, strings.TrimSpace(string(id)), "native123")
+			persistent, err := os.ReadFile(filepath.Join(root, "runtime/openclaw/gateway-persistent.log"))
+			assert.NilError(t, err)
+			assert.Equal(t, string(persistent), "persistent gateway history\n")
+			gateway, err := os.ReadFile(filepath.Join(root, "runtime/openclaw/gateway.log"))
+			if tc.logMode == "both" {
+				assert.NilError(t, err)
+				assert.Equal(t, string(gateway), "native gateway log\n")
+			} else {
+				assert.Assert(t, os.IsNotExist(err))
+			}
+		})
+	}
 }
 
 func TestContainerNamesIncludeResultsAndConfig(t *testing.T) {

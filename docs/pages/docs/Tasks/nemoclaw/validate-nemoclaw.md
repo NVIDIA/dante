@@ -56,6 +56,8 @@ Keep both `global.visualizer.openclaw_proxy` and `global.visualizer.hermes_proxy
 
 Validation script stdout/stderr is streamed into the Visualizer Logs tab while the task runs, and the combined output is still captured for failure diagnostics.
 
+Each OpenClaw chat completion smoke request uses `validation_timeout_seconds` as its maximum duration, through either the host forward or sandbox-local fallback. This is a per-request limit, not an overall workflow deadline; the smoke payload remains limited to eight output tokens with reasoning disabled.
+
 For OpenClaw runs, validation writes sanitized OpenAI-compatible chat response probes before AIPerf runs. The OpenClaw agent probe is stored at `state_dir/openclaw-chat-completion-probe.json`, and the inferred direct backend probe is stored at `state_dir/direct-backend-chat-completion-probe.json` when a provider endpoint can be inferred from `deploy.env` or provider state. These artifacts include response status, header names, body preview, parsed `object` values, and whether the response looks OpenAI-compatible.
 
 ## Configuration Parameters
@@ -72,7 +74,7 @@ For OpenClaw runs, validation writes sanitized OpenAI-compatible chat response p
 | `dashboard_port` | integer | `0` | No | Optional OpenClaw dashboard port override. Hermes validation uses `hermes_dashboard_port` instead. When unset, the task reads `DASHBOARD_PORT` from `deploy.env` and falls back to `18789` |
 | `hermes_api_port` | integer | `8642` | No | VM-local OpenShell forward port where the NemoHermes API exposes `/v1` during Hermes validation |
 | `hermes_dashboard_port` | integer | `9119` | No | VM-local OpenShell forward port where the native NemoHermes dashboard is exposed during Hermes validation |
-| `validation_timeout_seconds` | integer | `300` | No | Maximum seconds to wait for sandbox and dashboard readiness |
+| `validation_timeout_seconds` | integer | `300` | No | Maximum seconds per sandbox/dashboard readiness wait and per OpenClaw chat completion request |
 | `nemoclaw_credentials_file` | string | `""` | No | Optional workspace-local env file. When set, validation checks that those keys exist in the NemoClaw and OpenClaw credential stores |
 | `public_dashboard_forward` | boolean | `false` | No | OpenClaw-only. If true, validate and leave a public dashboard forward on `0.0.0.0:<dashboard-port>`. If false, use a VM-local forward on `127.0.0.1:<dashboard-port>` |
 | `keep_dashboard_forward` | boolean | `false` | No | OpenClaw-only. If true, leave the VM-local dashboard forward running after successful validation so a Dante-owned SSH tunnel and Visualizer proxy can reach OpenClaw without exposing the dashboard publicly |
