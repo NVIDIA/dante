@@ -1,6 +1,6 @@
 {
   "name": "dsx-codex-plugin",
-  "version": "0.1.0+codex.20260928181206",
+  "version": "0.1.0+codex.20260928224042",
   "description": "Work with DSX in Codex: inspect and provision NICo, and answer RMS, LaunchLayer, and VMaaS questions using documentation and bundled API schemas.",
   "author": {
     "name": "DANTE contributors"
