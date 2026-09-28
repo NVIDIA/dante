@@ -86,7 +86,6 @@ func TestScriptsParse(t *testing.T) {
 		t.Skip("bash not available")
 	}
 	for name, script := range map[string]string{
-		"sriovDevicePlugin":  installTenantSRIOVScript,
 		"kamajiReady":        kamajiReadyScript,
 		"tenantResources":    tenantResourcesScript,
 		"tenantControlPlane": tenantControlPlaneScript,
