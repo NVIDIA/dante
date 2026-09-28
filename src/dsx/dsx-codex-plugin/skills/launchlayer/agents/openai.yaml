@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "LaunchLayer"
+  short_description: "Explain DSX LaunchLayer integrations and API coverage"
+  default_prompt: "Use $launchlayer to explain its documented DSX integrations and identify the available public API references."

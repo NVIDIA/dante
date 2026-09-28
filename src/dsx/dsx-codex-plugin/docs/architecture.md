@@ -11,6 +11,15 @@ reasoning, and authorization. Utilities make connection handling, evidence
 collection, and workflow records repeatable. They do not replace NICo's API or
 server-side authorization.
 
+The `rms`, `launchlayer`, and `vmaas` skills extend documentation-based question
+answering to other DSX services. Each contains a public source table and dated
+API coverage notes. RMS links its gRPC protobuf contracts; LaunchLayer and VMaaS
+use public integration/architecture references and explicitly identify missing
+product guides and REST schemas. These skills do not add a connection backend,
+MCP server, or live client. The existing registry and Python utilities remain
+NICo-specific. Product-specific guidance requires verified documentation or an
+available interface for the selected deployment.
+
 `nico-cli` (`nicocli`) is the only NICo CLI the plugin installs or uses. Operations
 unavailable through supported REST/CLI/MCP interfaces remain explicit coverage
 limits or blockers.
@@ -104,7 +113,7 @@ launch can naturally make the selected Machine InUse.
 
 ## Interaction and evidence
 
-The shared [presentation contract](../skills/nico/references/response-presentation.md)
+The NICo [presentation contract](../skills/nico/references/response-presentation.md)
 keeps each response focused on selected settings, intended action, observed state,
 and result. All generated documentation, nico-ui, and evidence links belong in a
 deduplicated Resources list at the bottom of that response. The agent summarizes

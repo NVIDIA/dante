@@ -1,0 +1,61 @@
+---
+name: rms
+description: Answer questions about NVIDIA Rack Management Service (RMS), including rack power, firmware, inventory, switch operations, configuration, and its gRPC API. Use for DSX RMS documentation and troubleshooting; NICo provisioning belongs to the nico skills.
+---
+
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# RMS
+
+Explain NVIDIA Rack Management Service using the public documentation and API
+contracts below. Fetch the relevant page or schema before giving version-sensitive
+details. Match the deployed release when known; GitHub `main` describes current
+development and may differ from a running server.
+
+## Documentation and API sources
+
+| Source | Use |
+| --- | --- |
+| [Public RMS documentation](https://docs.nvidia.com/rms/) | Documentation entry point and topic navigation |
+| [Overview](https://docs.nvidia.com/rms/documentation/overview/) | Scope, hardware operations, and relationship to higher control planes |
+| [Operations](https://docs.nvidia.com/rms/documentation/operations/overview/) | RPC conventions, failures, and asynchronous jobs |
+| [Configuration](https://docs.nvidia.com/rms/documentation/configuration/configuring-rms/) | Server settings and TLS configuration |
+| [RMS source](https://github.com/dsx-ai-factory/nv-rms) | Release-specific behavior, deployment charts, and dependency versions |
+| [Client and wire types](https://github.com/dsx-ai-factory/nv-rms-client) | Shared protobuf contracts and Rust client |
+| [RackManager protobuf schema](https://github.com/dsx-ai-factory/nv-rms-client/blob/main/proto/rack_manager.proto) ([raw](https://raw.githubusercontent.com/dsx-ai-factory/nv-rms-client/main/proto/rack_manager.proto)) | RPC names, request/response messages, and enums |
+| [RackManagerV2 protobuf schema](https://github.com/dsx-ai-factory/nv-rms-client/blob/main/proto/rack_manager_v2.proto) ([raw](https://raw.githubusercontent.com/dsx-ai-factory/nv-rms-client/main/proto/rack_manager_v2.proto)) | V2 fabric configuration contract; verify server support before use |
+
+Source review: 2026-09-28. RMS exposes gRPC to clients. No public RMS REST/OpenAPI
+schema was found in the server or client repositories. Redfish and NVUE REST are
+interfaces RMS uses to reach hardware; their schemas do not define an RMS REST
+API. Use the protobuf definitions instead of inventing REST paths or translating
+RPC names into HTTP endpoints. For an exact server release, resolve its `librms`
+dependency revision before choosing a client schema.
+
+## Answer and investigate
+
+- RMS owns rack hardware operations. An external system supplies authoritative
+  targets; distinguish registered nodes from caller-supplied ephemeral batch
+  targets. Route bare-metal provisioning and tenant networking to
+  [NICo](../nico/SKILL.md), and VM service questions to [VMaaS](../vmaas/SKILL.md).
+- For API questions, inspect the relevant RPC and its referenced messages,
+  including enum values, authentication, and response semantics. Preserve mTLS
+  prerequisites; do not suggest disabling authentication as a troubleshooting step.
+- Successful gRPC transport can carry a business `Failure`. Check that status and
+  per-node results. A returned job ID means work was accepted: inspect parent and
+  child job outcomes before reporting completion or retrying a partial batch.
+- For troubleshooting, separate evidence about the RMS service, hardware
+  reachability, device state, and job state. Job tracking is in memory; after a
+  restart or retention expiry, an absent job does not prove that no hardware
+  change happened.
+- These skills add documentation guidance, not an RMS connection or client tool.
+  Reuse an available, verified interface for authorized live inspection and state
+  any access gap. A NICo saved connection does not establish RMS access. Teaching
+  or investigating a workflow does not authorize power, firmware, or switch changes.
+
+Explain the result in prose, cite the specific public guide/schema used, and
+provide commands only when requested. Mark source-derived guidance separately
+from observed deployment facts; retain useful partial answers when access is missing.

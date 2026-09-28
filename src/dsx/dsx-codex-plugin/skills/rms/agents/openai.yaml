@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "RMS"
+  short_description: "Explain NVIDIA rack management and its gRPC API"
+  default_prompt: "Use $rms to explain how firmware update jobs work and link the public documentation and API schema."

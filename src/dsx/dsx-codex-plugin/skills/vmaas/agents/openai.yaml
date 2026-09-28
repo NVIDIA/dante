@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "VMaaS"
+  short_description: "Explain DSX VM lifecycle, readiness, and API coverage"
+  default_prompt: "Use $vmaas to explain the dependencies of a GPU VM and link the relevant public documentation."
