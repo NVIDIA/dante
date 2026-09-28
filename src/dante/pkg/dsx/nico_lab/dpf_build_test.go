@@ -179,7 +179,7 @@ func TestDPFBuildCommands(t *testing.T) {
 				}
 				name := filepath.Join(root, file)
 				assert.NilError(t, os.MkdirAll(filepath.Dir(name), 0o755))
-				assert.NilError(t, os.WriteFile(name, []byte("NICO_ARCHES ?= amd64 arm64\nDPU_ARCHES ?= amd64 arm64\n"), 0o644))
+				assert.NilError(t, os.WriteFile(name, []byte("NICO_ARCHES ?= amd64 arm64\nDPU_ARCHES ?= amd64 arm64\nimages-machine-validation-arm:\nimages-bfb-arm:\n"), 0o644))
 			}
 			for _, chart := range dpfServiceCharts {
 				name := filepath.Join(root, "bluefield/charts", chart, "Chart.yaml")

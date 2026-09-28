@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """Configure the NICo DPF example for the selected host."""
+import importlib.util
 import ipaddress
 import json
 import os
@@ -47,6 +48,11 @@ def write_phase_helpers(example, adapter):
 example_dir=$DANTE_DPF_SOURCE/examples/nico-local-dpf
 namespace=${NICO_LOCAL_DPF_NAMESPACE:-dpf-operator-system}
 cluster=${NICO_LOCAL_DPF_CLUSTER:-carbide-dpf-cluster}
+wait_seconds=${NICO_LOCAL_DPF_WAIT_SECONDS:-2700}
+[[ $wait_seconds =~ ^[1-9][0-9]*$ ]] || {
+  echo 'NICO_LOCAL_DPF_WAIT_SECONDS must be positive decimal seconds' >&2
+  exit 1
+}
 host_kubectl=$example_dir/guest-kubectl.sh
 dpu_kubectl=$example_dir/guest-dpu-kubectl.sh
 '''
@@ -57,7 +63,7 @@ dpu_kubectl=$example_dir/guest-dpu-kubectl.sh
 
     observations = ["wait_for_dpu_daemonset", "configure_virtual_network_attachments",
                     "configure_virtual_host_interface", "wait_for_hbn_hardware",
-                    "wait_for_virtual_hardware_consumers", "wait_for_object_name", "wait_for_dpu_node"]
+                    "wait_for_virtual_hardware_consumers", "wait_for_object_name", "dpf_enrollment_query", "wait_for_dpu_node"]
     # Fresh deployments use the chart's native NVUE settings. Keep its Service
     # readiness checks, then assert the live environment instead of repairing
     # older DaemonSet overrides after machines have already been enrolled.
@@ -176,7 +182,10 @@ def prepare(runtime, snapshot, config):
     example = source / "examples/nico-local-dpf"
     lab = source / "library/nico/lab"
     stack_file = example / "vm.yaml"
-    stack = yaml.safe_load(stack_file.read_text())
+    spec = importlib.util.spec_from_file_location("dpf_stack_renderer", example / "render-stack.py")
+    renderer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(renderer)
+    stack = renderer.render(3)
     bmc_pin = (source / "library/bmc/bmc-mock/source.env").read_text()
     bmc_commits = re.findall(r"^BMC_MOCK_UPSTREAM_COMMIT=([0-9a-f]{40})$", bmc_pin, re.MULTILINE)
     if len(bmc_commits) != 1:
@@ -223,11 +232,13 @@ def prepare(runtime, snapshot, config):
         "DANTE_DPF_SCOUT":config["scout_binary_path"], "DANTE_DPF_NICO_SOURCE":config["source_path"],
         "DANTE_DPF_HOST_PXE_IMAGE":config["host_pxe_artifact_image"],
         "DANTE_DPF_CNI_INPUT":config["cni_artifacts_directory"],
+        "NICO_LOCAL_MFT_ARM64_DEB":config.get("mft_arm64_package_path", ""),
+        "NICO_LOCAL_MFT_HOST_DEB":config.get("mft_host_package_path", ""),
         "DANTE_DPF_BFB_NODE_PORT":str(bfb_ports[0]),
         "VM_BIN":config["working_directory"]+"/bin/vm", "VM_STATE_DIR":config["working_directory"]+"/state",
         "KUBECTL_BIN":config["kubectl_path"], "KUBECONFIG":config["kubeconfig_path"],
         "NICO_LOCAL_KUBECTL_BIN":config["kubectl_path"], "NICO_LOCAL_KUBECONFIG":config["kubeconfig_path"],
-        "NICO_LOCAL_HOST_ARCH":arch,
+        "NICO_LOCAL_HOST_ARCH":arch, "NICO_LOCAL_HOST_COUNT":"3",
         "NICO_LOCAL_REGISTRY_ENDPOINT":registry, "NICO_LOCAL_NICO_TAG":config["image_tag"],
         "VM_NICO_ENVIRONMENT_FILE":str(runtime/"environment"),
         "NICO_LOCAL_PROVISIONING_MODE_FILE":str(runtime/"provisioning-mode"),
@@ -284,7 +295,7 @@ def prepare(runtime, snapshot, config):
     replace_checked(pxe,"/usr/share/nico/forge-scout",shlex.quote(config["scout_binary_path"]),2)
     replace_checked(pxe,"/usr/local/libexec/nico-local-oci-append",shlex.quote(str(runtime/"bin/oci-append")),2)
     replace_checked(pxe,"/usr/local/libexec/nico-local-installer-media",shlex.quote(str(runtime/"bin/installer-media")))
-    replace_checked(pxe,'docker system prune --all --force --volumes\nrm -rf "$mkosi_cache"\nsync\nfstrim --all --verbose', '# Guest image disk reclamation is intentionally omitted on the existing host.')
+    replace_checked(pxe,'rm -rf "$mkosi_cache"\nsync\nfstrim --all --verbose', '# Guest image disk reclamation is intentionally omitted on the existing host.')
     replace_checked(pxe,'fstrim --all --verbose', '# No host filesystem trim.')
     # Privileged builder containers leave root-owned files in this exact mktemp
     # directory. Keep the path guard while elevating cleanup.
@@ -300,11 +311,6 @@ def prepare(runtime, snapshot, config):
     for name, command in [("guest-kubectl.sh",'exec "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" "$@"'),
                           ("guest-dpu-kubectl.sh",'exec '+shlex.quote(str(lab/"dpu-kubectl.sh"))+' "$@"')]:
         (example/name).write_text('#!/bin/sh\nset -eu\n. '+shlex.quote(str(runtime/"environment"))+'\nif [ "${1:-}" = --kubeconfig ]; then shift 2; fi\n'+command+'\n')
-    # These charts put name on Pods, not on DaemonSet metadata. Select their
-    # node components using the labels that exist on the owning DaemonSets.
-    replace_checked(example/"provision-dpf.sh",
-        'daemonset=$(wait_for_dpu_daemonset "name=$component" "$component")',
-        'daemonset=$(wait_for_dpu_daemonset "dpu.nvidia.com/component=${component%-node},tier=node" "$component")')
     # Argo can create the agent DaemonSet before its referenced HBN Service.
     # Wait only for absence and retain the node-local routing checks.
     replace_checked(example/"provision-dpf.sh",
@@ -345,9 +351,7 @@ def prepare(runtime, snapshot, config):
     replace_checked(publisher,"localhost:32000",registry)
     verifier = example/"verify.sh"
     replace_checked(verifier, '.network.name == $network and .network.namespace_pid > 0', NETWORK_READY_JQ)
-    replace_checked(verifier,'"$running_count" -eq 14','"$running_count" -eq 13')
-    replace_checked(verifier,"running VMs, expected 14","running VMs, expected 13")
-    replace_checked(verifier,'echo "14 VMs,','echo "13 VMs,')
+    replace_checked(verifier, "expected_count=$((2 + 4 * NICO_LOCAL_HOST_COUNT))", "expected_count=$((1 + 4 * NICO_LOCAL_HOST_COUNT))")
     replace_checked(example/"verify-dpf.sh",'"/$image:nico-local"','"/$image:$DANTE_DPF_IMAGE_TAG"')
     replace_checked(lab/"seed-credentials.sh",'image: "$registry/nico/nvmetal-carbide:$tag"','image: "$DANTE_DPF_REGISTRY/$DANTE_DPF_REPOSITORY/nico:$tag"')
 

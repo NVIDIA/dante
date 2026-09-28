@@ -451,7 +451,18 @@ func renderBuildImagesCommands(req BuildImagesRequest, root, builderName, regist
     exit 1
   }
 done
+grep -Eq '^images-machine-validation-arm[[:space:]]*:' "${root}/Makefile" || {
+  echo 'images-arm64 requires upstream Makefile target images-machine-validation-arm; use target images for native DPF service builds' >&2
+  exit 1
+}
 `
+		if !req.DPFEnabled {
+			architecturePreflight += `grep -Eq '^images-bfb-arm[[:space:]]*:' "${root}/Makefile" || {
+  echo 'images-arm64 requires upstream Makefile target images-bfb-arm' >&2
+  exit 1
+}
+`
+		}
 	}
 	if req.IncludeMachineATron {
 		dockerfile := path.Join("crates", "machine-a-tron", "Dockerfile")

@@ -71,7 +71,7 @@ def modeled_site(site, config, top_digest):
         "dpf":{"enabled":True,"docker_image_pull_secret":None},
         "dpf.dpu_agent_bootstrap_ca":{"source":"mounted","object_kind":"secret","name":"nico-local-site-root","key":"ca.crt"},
         "dpf.deployments.bf3":{
-            "bfb_url":"http://nico-pxe-external.nico-system.svc.cluster.local:8080/public/blobs/internal/dpu-image/layers/"+top_digest+"/disk.qcow2",
+            "bfb_url":"http://nico-pxe-external.nico-system.svc.cluster.local:8080/public/blobs/internal/dpu-image/layers/"+top_digest+"/disk.bfb",
             "flavor_name":"carbide-dpu-flavor","deployment_name":"nico-deployment-v2","node_label_key":"carbide.nvidia.com/controlled.node.v2"},
         "dpf.services.doca_hbn":{
             "helm_repo_url":"oci://192.168.49.250:32443/"+repository,"helm_chart":hbn_chart["name"],"helm_version":hbn_chart["version"],

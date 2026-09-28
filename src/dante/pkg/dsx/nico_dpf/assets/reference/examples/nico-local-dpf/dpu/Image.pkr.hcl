@@ -31,15 +31,11 @@ variable "nico_scout_binary" {
 
 variable "nico_local_devlink_binary" { type = string }
 variable "nico_local_firmware_media_binary" { type = string }
+variable "nico_local_firmware_installer_binary" { type = string }
 variable "nico_local_hardware_init_binary" { type = string }
 variable "nico_local_host_link_binary" { type = string }
 variable "nico_local_vf_link_binary" { type = string }
 variable "nico_local_ovsdb_proxy_binary" { type = string }
-variable "nico_local_mlxconfig_binary" { type = string }
-variable "nico_local_mlxdevm_binary" { type = string }
-variable "nico_local_mlxfwreset_binary" { type = string }
-variable "nico_local_mlnx_sf_binary" { type = string }
-variable "nico_local_mlxprivhost_binary" { type = string }
 variable "nico_local_hbn_ip_binary" { type = string }
 variable "nico_local_platform_detect_binary" { type = string }
 
@@ -92,6 +88,11 @@ source "qemu" "dpu" {
     "meta-data" = "instance-id: vm-dpu\nlocal-hostname: dpu\n"
     "user-data" = <<-CLOUD
       #cloud-config
+      # Serialize package management during this build boot only. cloud-init's
+      # network stage runs before apt-daily's network-online dependency.
+      bootcmd:
+        - |
+          systemctl mask --runtime apt-daily.service apt-daily-upgrade.service
       users:
         - name: vm
           groups: [adm, sudo]
@@ -431,31 +432,6 @@ build {
   }
 
   provisioner "file" {
-    source      = var.nico_local_mlxconfig_binary
-    destination = "/tmp/nico-local-mlxconfig"
-  }
-
-  provisioner "file" {
-    source      = var.nico_local_mlxdevm_binary
-    destination = "/tmp/nico-local-mlxdevm"
-  }
-
-  provisioner "file" {
-    source      = var.nico_local_mlxfwreset_binary
-    destination = "/tmp/nico-local-mlxfwreset"
-  }
-
-  provisioner "file" {
-    source      = var.nico_local_mlnx_sf_binary
-    destination = "/tmp/nico-local-mlnx-sf"
-  }
-
-  provisioner "file" {
-    source      = var.nico_local_mlxprivhost_binary
-    destination = "/tmp/nico-local-mlxprivhost"
-  }
-
-  provisioner "file" {
     source      = var.nico_local_hbn_ip_binary
     destination = "/tmp/nico-local-hbn-ip"
   }
@@ -473,6 +449,16 @@ build {
   provisioner "file" {
     source      = "nico-local-hardware-init.service"
     destination = "/tmp/nico-local-hardware-init.service"
+  }
+
+  provisioner "file" {
+    source      = var.nico_local_firmware_installer_binary
+    destination = "/tmp/nico-local-firmware-installer"
+  }
+
+  provisioner "file" {
+    source      = "nico-local-firmware-status.service"
+    destination = "/tmp/nico-local-firmware-status.service"
   }
 
   provisioner "file" {
@@ -495,6 +481,16 @@ build {
     destination = "/tmp/99-loopback.conf"
   }
 
+  provisioner "file" {
+    source      = "10-nico-local-netplan-timeout.conf"
+    destination = "/tmp/10-nico-local-netplan-timeout.conf"
+  }
+
+  provisioner "file" {
+    source      = "90-nico-local-needrestart.conf"
+    destination = "/tmp/90-nico-local-needrestart.conf"
+  }
+
   provisioner "shell" {
     inline = [
       "sudo cloud-init status --wait",
@@ -510,10 +506,14 @@ build {
       "sudo install -m 0644 /tmp/vm-machine-interface-id /usr/local/libexec/vm-machine-interface-id",
       "sudo install -m 0755 /tmp/forge-scout /opt/forge/forge-scout",
       "sudo install -m 0755 /tmp/run-nico-dpu-scout /usr/local/libexec/run-nico-dpu-scout",
+      "sudo install -d -m 0755 /etc/needrestart/conf.d",
+      "sudo install -m 0644 /tmp/90-nico-local-needrestart.conf /etc/needrestart/conf.d/90-nico-local-needrestart.conf",
       "sudo chmod 0755 /tmp/install-nico-local-kubernetes",
       "sudo NICO_LOCAL_KUBERNETES_MINOR=v1.34 /tmp/install-nico-local-kubernetes",
       "sudo chmod 0755 /tmp/install-nico-local-doca-openvswitch",
       "sudo /tmp/install-nico-local-doca-openvswitch",
+      "sudo install -d -m 0755 /etc/systemd/system/netplan-ovs-cleanup.service.d",
+      "sudo install -m 0644 /tmp/10-nico-local-netplan-timeout.conf /etc/systemd/system/netplan-ovs-cleanup.service.d/10-nico-local-netplan-timeout.conf",
       # Match bf-release's loopback-only bootstrap. DPF's 00-multus.conf
       # takes precedence and owns the primary network with its Flannel delegate.
       # Source: https://github.com/Mellanox/bf-release/blob/master/src/99-loopback.conf
@@ -524,6 +524,9 @@ build {
       "sudo install -m 0644 /tmp/nico-local-dpf.tmpfiles.conf /etc/tmpfiles.d/nico-local-dpf.conf",
       "sudo install -m 0755 /tmp/nico-local-dpf-media-seed /usr/local/libexec/nico-local-dpf-media-seed",
       "sudo install -m 0644 /tmp/nico-local-dpf-media-seed.service /etc/systemd/system/nico-local-dpf-media-seed.service",
+      "sudo install -m 0755 /tmp/nico-local-firmware-installer /usr/local/libexec/nico-local-firmware-installer",
+      "sudo install -m 0644 /tmp/nico-local-firmware-status.service /etc/systemd/system/nico-local-firmware-status.service",
+      "sudo systemctl enable nico-local-firmware-status.service",
       "sudo install -m 0755 /tmp/nico-local-devlink /usr/local/sbin/devlink",
       "sudo install -m 0755 /tmp/nico-local-hardware-init /usr/local/libexec/nico-local-hardware-init",
       "sudo install -m 0755 /tmp/nico-local-host-link /usr/local/libexec/nico-local-host-link",
@@ -531,11 +534,6 @@ build {
       "sudo install -m 0644 /tmp/nico-local-vf-link@.service /etc/systemd/system/nico-local-vf-link@.service",
       "sudo install -m 0755 /tmp/nico-local-ovsdb-proxy /usr/local/libexec/nico-local-ovsdb-proxy",
       "sudo install -m 0644 /tmp/nico-local-ovsdb-proxy.service /etc/systemd/system/nico-local-ovsdb-proxy.service",
-      "sudo install -m 0755 /tmp/nico-local-mlxconfig /usr/local/sbin/mlxconfig",
-      "sudo install -m 0755 /tmp/nico-local-mlxdevm /opt/mellanox/iproute2/sbin/mlxdevm",
-      "sudo install -m 0755 /tmp/nico-local-mlxfwreset /usr/local/sbin/mlxfwreset",
-      "sudo install -m 0755 /tmp/nico-local-mlnx-sf /sbin/mlnx-sf",
-      "sudo install -m 0755 /tmp/nico-local-mlxprivhost /usr/local/sbin/mlxprivhost",
       "sudo install -m 0755 /tmp/nico-local-hbn-ip /usr/local/libexec/nico-local-hbn-ip",
       "sudo install -m 0755 /tmp/nico-local-platform-detect /usr/local/libexec/nico-local-platform-detect",
       "sudo sh /tmp/configure-hbn-apparmor",

@@ -129,6 +129,7 @@ the standalone deregistration task can set
 | `site_name` | string | `nico-local-dns-lab` | No | Exact NICo Site name used for Expected Machines. |
 | `api_base_url` | string | Private Visualizer NICo REST forward | No | Explicit NICo REST base URL. |
 | `api_token_url` | string | Private Visualizer Keycloak forward | No | Explicit OAuth token URL. |
+| `api_token_host` | string | `keycloak.nico-rest.svc.cluster.local:8082` | No | HTTP Host used through the Keycloak forward; must match the hostname and port in REST's `externalBaseURL`. Use `keycloak.nico-rest:8082` when REST trusts that short service name. |
 | `api_client_id` | string | Visualizer NICo UI development client ID | No | Provider-admin service-account client ID. |
 | `api_client_secret` | string | `NICO_MACHINE_FLOW_CLIENT_SECRET`, then Visualizer NICo UI development secret | Conditional | Provider-admin service-account secret. |
 | `api_organization` | string | Visualizer NICo UI organization | No | Organization used in NICo REST paths. |
@@ -140,7 +141,7 @@ the standalone deregistration task can set
 | `dpu_agent_image` | string | Embedded VM default | No | DPU agent image used while recreating blank DPU guests. |
 | `dhcp_server_image` | string | Embedded VM default | No | DHCP server image used while recreating blank DPU guests. |
 | `register_only` | boolean | `false` | No | Stop after direct Core Expected Machine linkage without DPU rearming, REST association, power, or validation. |
-| `dpf.enabled` | boolean | `false` | No | Register DPF Expected Machines, wait for controller provisioning, and verify DPU and enrolled host readiness; `register_only: true` stops after registration. |
+| `dpf.enabled` | boolean | `true` | No | Register DPF Expected Machines, wait for controller provisioning, and verify DPU and enrolled host readiness; `register_only: true` stops after registration. |
 | `poll_interval_seconds` | integer | `5` | No | Delay between task-owned observations. |
 | `discovery_timeout_seconds` | integer | `900` | No | Session initialization, Site registration, direct Core linkage, REST Expected Machine association, and initial Machine readiness deadline. |
 | `dpu_enrollment_timeout_seconds` | integer | `1200` | No | DPU PXE enrollment deadline. |

@@ -10,6 +10,7 @@ set -euo pipefail
 }
 
 example_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+. "$example_dir/topology.sh"
 repo_root=$(cd -- "$example_dir/../.." && pwd)
 : "${NICO_LOCAL_OVS_CNI_ARTIFACTS:?Set the directory produced by cni-image/build-image.sh}"
 for file in cni-image.tar.gz cni-image.id cni-image.ref; do
@@ -129,6 +130,11 @@ fi
 
 VM_BIN="$VM_BIN" bash "$example_dir/check-native-stack.sh" true
 
+install -d -m 0755 "$example_dir/output"
+python3 "$example_dir/render-stack.py" >"$example_dir/output/stack.yaml.tmp"
+mv -- "$example_dir/output/stack.yaml.tmp" "$example_dir/output/stack.yaml"
+stack_file=$example_dir/output/stack.yaml
+
 build_images() (
   "$repo_root/scripts/require-library-kvm.sh"
   cni_artifacts=$(realpath -- "$NICO_LOCAL_OVS_CNI_ARTIFACTS")
@@ -198,8 +204,8 @@ build_images() (
   export PKR_VAR_nico_scout_binary=$input_dir/forge-scout
   build_binary arm64 vf-link -buildvcs=false
   for hardware_command in \
-    devlink firmware-media hardware-init host-link mlxconfig mlxdevm mlxfwreset \
-    mlnx-sf mlxprivhost platform-detect firmware-installer host-firmware-installer; do
+    devlink firmware-media hardware-init host-link \
+    platform-detect firmware-installer host-firmware-installer; do
     build_binary arm64 "$hardware_command"
   done
   build_binary arm64 hbn-ip -buildvcs=false
@@ -207,11 +213,9 @@ build_images() (
   "$repo_root/library/bmc/build-inputs.sh" "$NICO_LOCAL_IMAGE_ARCH"
   build_native_image \
     -t "library/bmc-${NICO_LOCAL_IMAGE_ARCH}:latest" "$bmc_build"
-  if [[ "$NICO_LOCAL_IMAGE_ARCH" != arm64 ]]; then
-    "$VM_BIN" image build \
-      -t library/ubuntu-26.04-arm64:latest \
-      "$repo_root/library/roots/ubuntu-26.04-arm64/build"
-  fi
+  build_arm_image \
+    -t library/ubuntu-24.04-arm64:latest \
+    "$repo_root/library/roots/ubuntu-24.04-arm64/build"
   "$repo_root/library/dpu/build-inputs.sh"
   build_arm_image \
     -t library/dpu:latest "$repo_root/library/dpu/build"
@@ -226,22 +230,24 @@ build_images() (
   for proxy in bmc-proxy dhcp-relay registry-proxy installer-media; do
     build_binary "$NICO_LOCAL_IMAGE_ARCH" "$proxy"
   done
+  # Exported images and generated binaries live outside this recipe directory,
+  # so its cache key cannot detect changes to those embedded payloads.
   PKR_VAR_nico_control_plane_arch="$NICO_LOCAL_HOST_ARCH" \
     PKR_VAR_nico_control_plane_contract=dpf \
-    PKR_VAR_nico_build_cpus=16 PKR_VAR_nico_build_memory_mib=24576 \
+    PKR_VAR_nico_build_cpus=16 PKR_VAR_nico_build_memory_mib=32768 \
     PKR_VAR_nico_local_dpu_image="$input_dir/dpu-image.vmi" \
     PKR_VAR_nico_local_host_image="$input_dir/host-image.vmi" \
     PKR_VAR_nico_local_ovs_cni_artifacts="$cni_artifacts" \
-    build_native_image \
+    build_native_image --no-cache \
       -t nico-local-dpf/control-plane:latest "$repo_root/library/nico/lab"
   PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH" \
     PKR_VAR_nico_bmc_arch="$NICO_LOCAL_HOST_ARCH" \
-    "$VM_BIN" stack build -f "$example_dir/vm.yaml"
+    "$VM_BIN" stack build -f "$stack_file"
 )
 
 build_images
 
-"$VM_BIN" stack up -f "$example_dir/vm.yaml"
+"$VM_BIN" stack up -f "$stack_file"
 VM_BIN="$VM_BIN" "$example_dir/start-power-controller.sh"
 
 # The control-plane first-boot service starts REST only after Keycloak is ready,

@@ -54,6 +54,11 @@ operator or build the VM-compatible DPU OS/BFB, HBN/OVS-CNI adapters,
 or firmware media. With DPF enabled, the build omits upstream physical BlueField
 BFB artifacts. `images-arm64` builds the ARM service images and ARM machine
 validation; `images-all` also retains the x86 host PXE artifacts.
+For a modeled ARM64 DPF lab, use `target: images` with `dpf.enabled: true`.
+This builds native services and the DPF artifacts without requiring upstream
+`images-machine-validation-arm` or `images-bfb-arm` targets. The `images-arm64`
+mode checks that its required targets exist before starting any image build.
+
 Run [prepare-nico-dpf](prepare-nico-dpf.md) to build those modeled hardware
 inputs for DANTE's existing MicroK8s control plane.
 
@@ -69,7 +74,7 @@ inputs for DANTE's existing MicroK8s control plane.
 | `builder_name` | string | `dante-nico` | No | Dedicated Docker Buildx builder. Its cache is owned by this NICo deployment and can be removed safely during destroy |
 | `registry_insecure` | boolean | `true` | No | Configure the dedicated builder to reach the local registry over insecure HTTP |
 | `include_machine_a_tron` | boolean | `true` | No | Build and publish `<registry>/machine-a-tron:<tag>` for the detected target architecture after the upstream target |
-| `dpf.enabled` | boolean | `false` | No | Additionally build and publish the five ARM64 DPF lab service images and four OCI charts |
+| `dpf.enabled` | boolean | `true` | No | Additionally build and publish the five ARM64 DPF lab service images and four OCI charts |
 | `dpf.chart_version` | string | `0.1.0` | No | Complete SemVer version for all four charts; use a new version when publishing changed charts |
 | `dpf.build_version` | string | `v0.0.0-dante` | No | Version embedded in cross-compiled service binaries; must be SemVer with a `v` prefix |
 | `timeout_seconds` | integer | `28800` | No | Complete build timeout |
@@ -89,7 +94,7 @@ tasks:
     source_path: /opt/nico/infra-controller
     registry: nico-host-1:5000/nico
     tag: dev-20260724
-    target: images-arm64
+    target: images
     builder_name: dante-nico
     registry_insecure: true
     dpf:
@@ -193,4 +198,4 @@ tasks:
 
 DPF settings must use this task’s `dpf` mapping. This replaces the flat
 `dpf_*` options; update existing configurations to the nested format.
-Omitting `dpf` keeps DPF disabled.
+Omitting `dpf` keeps DPF enabled (its default).

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 ### DPF contract ###
 
 # Example hardware only; native networking and image values below are unchanged.
@@ -78,6 +81,8 @@ hbnSidecar:
   vxlanStartupProbe:
     enabled: true
     initialDelaySeconds: 10
+    # Allow the five-second OVS query plus process startup under ARM emulation.
+    timeoutSeconds: 10
     periodSeconds: 2
     failureThreshold: 90
 

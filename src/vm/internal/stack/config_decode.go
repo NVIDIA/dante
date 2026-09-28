@@ -56,10 +56,13 @@ func decode(abs string, data []byte) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	if err := validateDeviceFieldVersions(&document, declaredVersion); err != nil {
+		return Config{}, err
+	}
 	if err := validateSMBIOSMappings(&document); err != nil {
 		return Config{}, err
 	}
-	if err := validateNetworkLinkMappings(&document); err != nil {
+	if err := validateNetworkMappings(&document); err != nil {
 		return Config{}, err
 	}
 	if err := rejectCoercedStrings(&document); err != nil {
@@ -89,6 +92,12 @@ func decode(abs string, data []byte) (Config, error) {
 	if config.Name == "" {
 		config.Name = filepath.Base(base)
 	}
+	for name, device := range config.Devices {
+		if device.Build != "" {
+			device.Build = resolvePath(base, device.Build)
+		}
+		config.Devices[name] = device
+	}
 	for tag, image := range config.Images {
 		image.Build = resolvePath(base, image.Build)
 		config.Images[tag] = image
@@ -107,6 +116,10 @@ func decode(abs string, data []byte) (Config, error) {
 		config.Volumes[name] = configured
 	}
 	for name, vm := range config.VMs {
+		for binding, attachment := range vm.Devices {
+			sort.Strings(attachment.Lifecycle)
+			vm.Devices[binding] = attachment
+		}
 		if vm.ImageBuild != nil {
 			vm.ImageBuild.Path = resolvePath(base, vm.ImageBuild.Path)
 			if vm.Image == "" && !vm.imageTagSet {
@@ -206,11 +219,11 @@ func declaredStackVersion(document *yaml.Node) (string, bool, error) {
 }
 
 func supportedFormatVersion(version string) bool {
-	return version == FormatVersion || version == FormatVersionV2 || version == FormatVersionV3 || version == FormatVersionV4
+	return version == FormatVersion || version == FormatVersionV2 || version == FormatVersionV3 || version == FormatVersionV4 || version == FormatVersionV5
 }
 
 func supportedFormatVersionsDescription() string {
-	return fmt.Sprintf("%q, %q, %q, and %q", FormatVersion, FormatVersionV2, FormatVersionV3, FormatVersionV4)
+	return fmt.Sprintf("%q, %q, %q, %q, and %q", FormatVersion, FormatVersionV2, FormatVersionV3, FormatVersionV4, FormatVersionV5)
 }
 
 func resolvePath(base, path string) string {
@@ -267,7 +280,7 @@ func validateSMBIOSMappings(document *yaml.Node) error {
 	return nil
 }
 
-func validateNetworkLinkMappings(document *yaml.Node) error {
+func validateNetworkMappings(document *yaml.Node) error {
 	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 {
 		return nil
 	}
@@ -289,12 +302,21 @@ func validateNetworkLinkMappings(document *yaml.Node) error {
 				continue
 			}
 			for fieldIndex := 0; fieldIndex+1 < len(network.Content); fieldIndex += 2 {
-				if network.Content[fieldIndex].Value != "link" {
+				field := network.Content[fieldIndex].Value
+				if field != "link" && field != "options" {
 					continue
 				}
 				value := network.Content[fieldIndex+1]
 				if value.Kind != yaml.MappingNode {
-					return fmt.Errorf("line %d: network %q link must be a mapping", value.Line, name)
+					return fmt.Errorf("line %d: network %q %s must be a mapping", value.Line, name, field)
+				}
+				if field == "options" {
+					for optionIndex := 0; optionIndex+1 < len(value.Content); optionIndex += 2 {
+						option, setting := value.Content[optionIndex], value.Content[optionIndex+1]
+						if option.Value == "forward-lldp" && (setting.Kind != yaml.ScalarNode || setting.Tag != "!!bool") {
+							return fmt.Errorf("line %d: network %q option forward-lldp must be a boolean", setting.Line, name)
+						}
+					}
 				}
 			}
 		}
@@ -304,9 +326,9 @@ func validateNetworkLinkMappings(document *yaml.Node) error {
 
 func rejectCoercedStrings(node *yaml.Node) error {
 	stringFields := map[string]bool{
-		"name": true, "tag": true, "path": true, "size": true, "source": true,
+		"name": true, "tag": true, "path": true, "size": true, "source": true, "pci_address": true,
 		"build": true, "image": true, "network": true, "interface": true,
-		"ip": true, "mac": true, "arch": true, "machine_type": true, "accelerator": true, "cpu_model": true, "nic_model": true, "manufacturer": true, "product": true, "serial": true, "firmware": true, "ready_timeout": true, "segment": true, "power_target": true,
+		"ip": true, "mac": true, "arch": true, "accelerator": true, "cpu_model": true, "machine_type": true, "nic_model": true, "manufacturer": true, "product": true, "serial": true, "firmware": true, "ready_timeout": true, "segment": true, "power_target": true,
 	}
 	if node.Kind == yaml.MappingNode {
 		for index := 0; index+1 < len(node.Content); index += 2 {

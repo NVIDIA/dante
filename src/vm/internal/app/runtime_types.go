@@ -9,12 +9,13 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/vm/internal/backend"
+	"github.com/nvidia/dante/src/vm/internal/device"
+	"github.com/nvidia/dante/src/vm/internal/devicepackage"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 	vmimage "github.com/nvidia/dante/src/vm/internal/image"
 	"github.com/nvidia/dante/src/vm/internal/lifecycle"
 	"github.com/nvidia/dante/src/vm/internal/network"
 	"github.com/nvidia/dante/src/vm/internal/pairing"
-	"github.com/nvidia/dante/src/vm/internal/reconcile"
 	"github.com/nvidia/dante/src/vm/internal/state"
 	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
 )
@@ -38,13 +39,14 @@ type Scope struct {
 type EventKind string
 
 const (
-	EventMachineWaiting       EventKind = "machine-waiting"
-	EventMachineHealthWaiting EventKind = "machine-health-waiting"
-	EventWarning              EventKind = "warning"
-	EventImageExporting       EventKind = "image-exporting"
-	EventImagePushing         EventKind = "image-pushing"
-	EventImagePulling         EventKind = "image-pulling"
-	EventNetworkExportDrift   EventKind = "network-export-drift"
+	EventMachineWaiting            EventKind = "machine-waiting"
+	EventMachineHealthWaiting      EventKind = "machine-health-waiting"
+	EventWarning                   EventKind = "warning"
+	EventDeviceQEMUVersionMismatch EventKind = "device-qemu-version-mismatch"
+	EventImageExporting            EventKind = "image-exporting"
+	EventImagePushing              EventKind = "image-pushing"
+	EventImagePulling              EventKind = "image-pulling"
+	EventNetworkExportDrift        EventKind = "network-export-drift"
 )
 
 type Event struct {
@@ -64,20 +66,24 @@ type RuntimeFactory func(context.Context, Scope) (Runtime, error)
 
 // Runtime groups the typed application capabilities composed for one scope.
 type Runtime struct {
-	StateDir   string
-	VMDConfig  vmdconfig.VMDConfig
-	Machines   MachineService
-	Images     ImageService
-	System     SystemService
-	Networks   NetworkService
-	Volumes    VolumeService
-	Pairing    PairingService
-	Stacks     StackService
-	Host       HostService
-	Daemon     DaemonService
-	Completion CompletionService
-	Vsock      VsockService
-	Close      func() error
+	machinePower   lifecycle.PowerControl
+	ensureDeviceOn func(context.Context, string, func(context.Context) error) (domain.Machine, error)
+	StateDir       string
+	VMDConfig      vmdconfig.VMDConfig
+	Machines       MachineService
+	Images         ImageService
+	System         SystemService
+	Networks       NetworkService
+	Devices        *device.Service
+	DevicePackages *devicepackage.Service
+	Volumes        VolumeService
+	Pairing        PairingService
+	Stacks         StackService
+	Host           HostService
+	Daemon         DaemonService
+	Completion     CompletionService
+	Vsock          VsockService
+	Close          func() error
 }
 
 type NetworkRuntime struct {
@@ -97,9 +103,9 @@ type ReconcileRuntime func(context.Context) error
 // the background. Requests are hints and must not block the calling command.
 type RequestRuntimeReconcile func(string, vmdconfig.VMDConfig)
 
-// ReconcilerFactory constructs the scoped reconciler after the network
-// runtime is known.
-type ReconcilerFactory func(*state.Store, network.Manager, reconcile.RestartReconciler) ReconcileRuntime
+// RecoveryFactory optionally decorates the shared machine lifecycle recovery capability.
+// Both exact-machine and directory recovery use the same capability.
+type RecoveryFactory func(lifecycle.Recovery) lifecycle.Recovery
 
 // WaitMachineReady waits using the first context and persists its observation
 // using the second, invocation-scoped context. Keeping those lifetimes
@@ -127,12 +133,13 @@ type DaemonServiceFactory func(Scope) DaemonService
 type RuntimeDependencies struct {
 	OpenStore          state.StoreOpener
 	Backend            backend.VM
+	QEMUVersion        device.QEMUVersionReader
 	Console            backend.ConsoleOpener
 	InteractiveConsole backend.ConsoleConnector
 	Disk               lifecycle.MachineDisk
 	ObserveDisk        ObserveMachineDisk
 	Network            NetworkRuntimeFactory
-	Reconciler         ReconcilerFactory
+	Recovery           RecoveryFactory
 	RequestReconcile   RequestRuntimeReconcile
 	Readiness          ReadinessFactory
 	Health             HealthFactory

@@ -19,10 +19,12 @@ type HostDependenciesResponse struct{}
 type ConfigureHostDependencies func(context.Context, HostDependenciesRequest) (HostDependenciesResponse, error)
 
 type HostSetupRequest struct {
-	Apply       bool
-	Development bool
-	SkipDeps    bool
-	UserID      int
+	Apply         bool
+	Development   bool
+	SkipDeps      bool
+	NativeDevices bool
+	DeviceBuilds  bool
+	UserID        int
 }
 
 type HostSetupResponse struct{}
@@ -73,7 +75,8 @@ func NewHostService(config HostServiceConfig) HostService {
 		setup = func(ctx context.Context, request HostSetupRequest) (HostSetupResponse, error) {
 			options := host.SetupOptions{
 				Apply: request.Apply, Development: request.Development,
-				SkipDeps: request.SkipDeps, UserID: request.UserID,
+				SkipDeps: request.SkipDeps, UserID: request.UserID, NativeDevices: request.NativeDevices,
+				DeviceBuilds: request.DeviceBuilds,
 			}
 			return HostSetupResponse{}, config.SetupResolved(ctx, options)
 		}

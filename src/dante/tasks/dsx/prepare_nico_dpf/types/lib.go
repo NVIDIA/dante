@@ -9,11 +9,13 @@ type Config struct {
 	SourcePath       string    `yaml:"source_path" path:"true" helptext:"Prepared NICo lab checkout; defaults to configure-nico or prepare-nico-lab-config results"`
 	KubeconfigPath   string    `yaml:"kubeconfig_path" path:"true" helptext:"Existing single-node MicroK8s kubeconfig on the VM host"`
 	KubectlPath      string    `yaml:"kubectl_path" path:"true" default:"/snap/microk8s/current/kubectl" helptext:"Remote kubectl executable"`
-	DPF              DPFConfig `yaml:"dpf" helptext:"Optional modeled-DPU configuration"`
+	DPF              DPFConfig `yaml:"dpf" helptext:"Modeled-DPU configuration; enabled by default"`
 }
 
 type DPFConfig struct {
-	Enabled               *bool  `yaml:"enabled" default:"false" helptext:"Prepare the three-host DPF lab for the existing MicroK8s control plane"`
+	MFTARM64PackagePath   string `yaml:"mft_arm64_package_path" path:"true" helptext:"Remote official MFT ARM64 package required by mlx5 DPU images; downloaded from NVIDIA's public CUDA apt repository and cached under the DPF artifact directory when omitted"`
+	MFTHostPackagePath    string `yaml:"mft_host_package_path" path:"true" helptext:"Remote official MFT AMD64 package on x86 hosts; ARM64 hosts reuse mft_arm64_package_path. Downloaded from NVIDIA's public CUDA apt repository and cached under the DPF artifact directory when omitted"`
+	Enabled               *bool  `yaml:"enabled" default:"true" helptext:"Prepare the three-host DPF lab for the existing MicroK8s control plane"`
 	Registry              string `yaml:"registry" helptext:"Existing plain-HTTP registry/repository prefix; defaults to the DPF image build result"`
 	ImageTag              string `yaml:"image_tag" helptext:"Published NICo and DPF image tag; defaults to the DPF image build result"`
 	ChartVersion          string `yaml:"chart_version" helptext:"Published DPF chart SemVer version; defaults to the DPF image build result"`

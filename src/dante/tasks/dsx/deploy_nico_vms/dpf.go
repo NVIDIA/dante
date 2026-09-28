@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
@@ -29,10 +30,24 @@ func (t Task) deployDPF(r tasks.WorkflowResults, workingDirectory string) (tasks
 		return r, err
 	}
 	defer closeSSH()
+	archive, digest, err := nico_dpf.RuntimeArchive()
+	if err != nil {
+		return r, fmt.Errorf("package NICo DPF validation: %w", err)
+	}
+	assets := path.Join(workingDirectory, "dpf/snapshots", digest)
+	if _, err := dante_ssh.RunCommandStreamingInput(sshClient, nico_dpf.StageArchiveCommand(assets), archive); err != nil {
+		return r, fmt.Errorf("stage NICo DPF validation: %w", err)
+	}
 	if _, err := dante_ssh.RunScriptStreamingWithEnv(sshClient, deployDPFScript, map[string]string{
-		"DANTE_DPF_WORKING_DIRECTORY": workingDirectory,
+		"DANTE_DPF_WORKING_DIRECTORY":  workingDirectory,
+		"DANTE_DPF_ASSET_DIRECTORY":    assets,
+		"DANTE_DPF_CONTROL_PLANE_ONLY": strconv.FormatBool(t.conf.DPF.ControlPlaneOnly != nil && *t.conf.DPF.ControlPlaneOnly),
 	}); err != nil {
 		return r, fmt.Errorf("deploy NICo DPF VMs: %w", err)
+	}
+	if t.conf.DPF.ControlPlaneOnly != nil && *t.conf.DPF.ControlPlaneOnly {
+		r.DeployNicoVms = &types.Result{DPFEnabled: true, ControlPlaneOnly: true, WorkingDirectory: workingDirectory}
+		return r, nil
 	}
 	hosts := nico_vm.DefaultManagedHostTopology()
 	for index := range hosts {

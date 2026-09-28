@@ -15,6 +15,7 @@ type Config struct {
 	SiteName                    string    `yaml:"site_name" default:"nico-local-dns-lab" helptext:"Exact NICo Site name that owns the VM-backed machines"`
 	APIBaseURL                  string    `yaml:"api_base_url" helptext:"Optional NICo REST base URL; defaults to the private Visualizer REST forward"`
 	APITokenURL                 string    `yaml:"api_token_url" helptext:"Optional Keycloak token URL; defaults to the private Visualizer Keycloak forward"`
+	APITokenHost                string    `yaml:"api_token_host" helptext:"HTTP Host for the forwarded Keycloak token request; must match REST externalBaseURL, defaults to keycloak.nico-rest.svc.cluster.local:8082"`
 	APIClientID                 string    `yaml:"api_client_id" helptext:"Optional provider-admin service-account client ID; defaults to NICo UI development auth"`
 	APIClientSecret             string    `yaml:"api_client_secret" envalias:"NICO_MACHINE_FLOW_CLIENT_SECRET" secret:"true" helptext:"Optional provider-admin service-account secret; defaults to NICo UI development auth"`
 	APIOrganization             string    `yaml:"api_organization" helptext:"NICo organization used in REST paths; defaults to the NICo UI organization"`
@@ -123,7 +124,7 @@ type Result struct {
 
 // DPFConfig contains the task-owned DPF options.
 type DPFConfig struct {
-	Enabled *bool `yaml:"enabled" default:"false" helptext:"Register DPF Expected Machines, wait for controller-driven provisioning, and verify DPU and enrolled host readiness; register_only stops after registration"`
+	Enabled *bool `yaml:"enabled" default:"true" helptext:"Register DPF Expected Machines, wait for controller-driven provisioning, and verify DPU and enrolled host readiness; register_only stops after registration"`
 }
 
 // DPFResult records the provisioning observed after Expected Machine registration.

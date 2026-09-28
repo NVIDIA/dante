@@ -47,11 +47,11 @@ grep -Fq '/usr/local/libexec/run-nico-dpu-scout' "$image_recipe"
 grep -Fq 'interface-id = "$DPU_MACHINE_INTERFACE_ID"' "$image_recipe"
 grep -Fq 'EnvironmentFile=-/etc/vm/environment' "$hardware_init_service"
 grep -Fq 'ExecStartPost=/sbin/mlnx-sf --restore' "$hardware_init_service"
-test "$(grep -Fc 'NICO_SITE_ADMIN_PREFIX:' "$example_dir/vm.yaml")" -eq 4
-test "$(grep -Fc 'NICO_SITE_BMC_GATEWAY:' "$example_dir/vm.yaml")" -eq 4
-test "$(grep -Fc 'DPU_FACTORY_MAC:' "$example_dir/vm.yaml")" -eq 3
-test "$(grep -Fxc '        value: https://carbide-api.forge.' "$example_dir/vm.yaml")" -eq 3
-test "$(grep -Fc 'value: http://192.168.50.201:8080' "$example_dir/vm.yaml")" -eq 4
+test "$(grep -Fc 'NICO_SITE_ADMIN_PREFIX:' "$example_dir/vm.yaml")" -eq 3
+test "$(grep -Fc 'NICO_SITE_BMC_GATEWAY:' "$example_dir/vm.yaml")" -eq 3
+test "$(grep -Fc 'DPU_FACTORY_MAC:' "$example_dir/vm.yaml")" -eq 2
+test "$(grep -Fxc '        value: https://carbide-api.forge.' "$example_dir/vm.yaml")" -eq 2
+test "$(grep -Fc 'value: http://192.168.50.201:8080' "$example_dir/vm.yaml")" -eq 3
 grep -Fq 'add: [NET_ADMIN, NET_BIND_SERVICE, NET_RAW]' "$relay_manifest"
 grep -A2 '^  strategy:' "$relay_manifest" | grep -Fq 'type: Recreate'
 grep -Fq 'command: [/nico-local-dhcp-relay]' "$relay_manifest"
@@ -62,7 +62,6 @@ grep -Fq 'source      = "nico-local-dpf.modules.conf"' "$image_recipe"
 grep -Fq '/etc/modules-load.d/nico-local-dpf.conf' "$image_recipe"
 grep -Fqx 'fwctl' "$modules_load"
 grep -Fqx 'mlx5_fwctl' "$modules_load"
-grep -Fqx 'rdma_rxe' "$modules_load"
 if grep -Eq '^After=.*local-fs.target' "$service"; then
   echo 'DPU media consumer cannot depend on local-fs.target before cloud-init-local' >&2
   exit 1
@@ -82,8 +81,7 @@ if rg -n \
 fi
 grep -Fq 'wait_for_dpu_node "$dpu"' "$example_dir/provision-dpf.sh"
 bash "$example_dir/tests/daemonset-selection/test.sh"
-grep -Fq 'dpu_kube get "node/$dpu" -o name' "$example_dir/provision-dpf.sh"
-grep -Fq "'.status.phase // empty'" "$example_dir/provision-dpf.sh"
+bash "$example_dir/tests/dpf-enrollment/test.sh"
 grep -Fq 'wait_for_virtual_hardware_consumers' "$example_dir/provision-dpf.sh"
 grep -Fq 'configure_virtual_host_interface' "$example_dir/provision-dpf.sh"
 bash "$example_dir/tests/host-link-owner/test.sh"
@@ -175,7 +173,7 @@ if grep -Fq 'if length == 1 then .[0].metadata.name else empty end' \
 fi
 grep -Eq '^[[:space:]]+lldpd[[:space:]]+\\$' "$install_kubernetes"
 install_kubernetes_confold_count=$(
-  grep -Fc 'apt-get -o Dpkg::Options::=--force-confold install' \
+  grep -Fc 'apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold install' \
     "$install_kubernetes"
 )
 [ "$install_kubernetes_confold_count" -eq 2 ]
@@ -183,7 +181,7 @@ grep -Fq 'source      = "install-doca-openvswitch.sh"' "$image_recipe"
 grep -Fq 'sudo /tmp/install-nico-local-doca-openvswitch' "$image_recipe"
 grep -Fq 'doca-openvswitch-switch_3.4.0040-1.2604086_arm64.deb' \
   "$install_doca_openvswitch"
-grep -Fq '29f523274788bf349a7275460de917254c781e63cfe2e389aeb3bc1888587dcc' \
+grep -Fq '195ec6df3da20e19e163e2a7c313926d4fead4eff6678dc62a493f19f0bed68d' \
   "$install_doca_openvswitch"
 grep -Fq -- '--retry 6 --retry-all-errors --retry-delay 2' \
   "$install_doca_openvswitch"
@@ -201,7 +199,7 @@ fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 cp "$test_dir/hbn-supervisor.conf" "$fixture/supervisord.conf"
 sh "$example_dir/src/hbn-chart/files/configure-supervisor.sh" "$fixture/supervisord.conf"
-grep -Fqx 'command = /usr/bin/python3 /usr/sbin/nvued' "$fixture/supervisord.conf"
+grep -Fqx 'command = /usr/bin/python3 /usr/sbin/nvued --daemon' "$fixture/supervisord.conf"
 grep -Fqx 'command = unrelated --daemon' "$fixture/supervisord.conf"
 cp "$fixture/supervisord.conf" "$fixture/expected.conf"
 sh "$example_dir/src/hbn-chart/files/configure-supervisor.sh" "$fixture/supervisord.conf"
