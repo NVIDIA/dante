@@ -22,7 +22,7 @@ type Config struct {
 }
 
 type DPFConfig struct {
-	Enabled *bool `yaml:"enabled" default:"false" helptext:"Destroy the DPF modeled VM stack and restore owned attachments after DPF prerequisites are removed"`
+	Enabled *bool `yaml:"enabled" default:"true" helptext:"Destroy the DPF modeled VM stack and restore owned attachments after DPF prerequisites are removed"`
 }
 
 type Result struct {

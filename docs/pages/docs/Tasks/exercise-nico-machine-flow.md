@@ -141,7 +141,7 @@ the standalone deregistration task can set
 | `dpu_agent_image` | string | Embedded VM default | No | DPU agent image used while recreating blank DPU guests. |
 | `dhcp_server_image` | string | Embedded VM default | No | DHCP server image used while recreating blank DPU guests. |
 | `register_only` | boolean | `false` | No | Stop after direct Core Expected Machine linkage without DPU rearming, REST association, power, or validation. |
-| `dpf.enabled` | boolean | `false` | No | Register DPF Expected Machines, wait for controller provisioning, and verify DPU and enrolled host readiness; `register_only: true` stops after registration. |
+| `dpf.enabled` | boolean | `true` | No | Register DPF Expected Machines, wait for controller provisioning, and verify DPU and enrolled host readiness; `register_only: true` stops after registration. |
 | `poll_interval_seconds` | integer | `5` | No | Delay between task-owned observations. |
 | `discovery_timeout_seconds` | integer | `900` | No | Session initialization, Site registration, direct Core linkage, REST Expected Machine association, and initial Machine readiness deadline. |
 | `dpu_enrollment_timeout_seconds` | integer | `1200` | No | DPU PXE enrollment deadline. |

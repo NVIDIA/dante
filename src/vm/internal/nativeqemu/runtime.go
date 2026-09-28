@@ -14,11 +14,14 @@ import (
 
 const Root = "/usr/local/lib/vm/qemu"
 
-// Resolve uses the managed installation when present. Otherwise the existing
-// daemon PATH workflow remains available for custom frontend development.
+// Resolve preserves an explicit absolute emulator path. Bare executable names
+// use the managed installation when present, falling back to the daemon PATH.
 func Resolve(executable string) (string, error) { return resolve(Root, executable) }
 
 func resolve(root, executable string) (string, error) {
+	if filepath.IsAbs(executable) {
+		return executable, nil
+	}
 	current := filepath.Join(root, "current")
 	if _, err := os.Lstat(current); errors.Is(err, os.ErrNotExist) {
 		return executable, nil
