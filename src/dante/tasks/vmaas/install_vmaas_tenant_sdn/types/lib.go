@@ -5,11 +5,6 @@ package install_vmaas_tenant_sdn
 
 // Config controls install-vmaas-tenant-sdn.
 type Config struct {
-	SkipSRIOVDevicePlugin  *bool             `yaml:"skip_sriov_device_plugin" default:"false" helptext:"Skip installation of the tenant SR-IOV device plugin"`
-	SRIOVResourceConfig    string            `yaml:"sriov_resource_config" helptext:"SR-IOV plugin JSON resourceList; empty uses mlx5 VFs (15b3:101e) as nvidia.com/asap2_vf"`
-	SRIOVDevicePluginImage string            `yaml:"sriov_device_plugin_image" helptext:"SR-IOV plugin image; empty uses the pinned upstream v3.11.0 image"`
-	SRIOVNodeSelector      map[string]string `yaml:"sriov_node_selector" helptext:"Plugin node selector; empty selects Linux VM-capacity workers with nodeType=gpu"`
-
 	Skip                  *bool  `yaml:"skip" default:"false" helptext:"If true, skip install-vmaas-tenant-sdn"`
 	MirrorNamespace       string `yaml:"mirror_namespace" default:"launchlayer-dh" helptext:"Namespace holding the mirrored tenant admin kubeconfig Secret"`
 	MirrorSecretName      string `yaml:"mirror_secret_name" default:"tenant-admin-kubeconfig" helptext:"Mirrored tenant admin kubeconfig Secret name"`

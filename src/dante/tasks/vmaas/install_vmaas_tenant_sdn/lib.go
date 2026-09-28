@@ -14,7 +14,7 @@ import (
 
 const (
 	TaskName    = "install-vmaas-tenant-sdn"
-	Description = "Installs the VMaaS tenant cluster's SDN stack (multus, frr-k8s, ovn-kubernetes overlay mode, reflector, SR-IOV device plugin) into the tenant control plane ahead of the first worker"
+	Description = "Installs the VMaaS tenant cluster's SDN stack (multus, frr-k8s, ovn-kubernetes overlay mode, reflector) into the tenant control plane ahead of the first worker"
 )
 
 type Task struct {
@@ -41,11 +41,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	req := vmaas.TenantSDNRequest{
-		SkipSRIOVDevicePlugin:  *t.conf.SkipSRIOVDevicePlugin,
-		SRIOVResourceConfig:    t.conf.SRIOVResourceConfig,
-		SRIOVDevicePluginImage: t.conf.SRIOVDevicePluginImage,
-		SRIOVNodeSelector:      t.conf.SRIOVNodeSelector,
-		MirrorNamespace:        t.conf.MirrorNamespace, MirrorSecretName: t.conf.MirrorSecretName,
+		MirrorNamespace: t.conf.MirrorNamespace, MirrorSecretName: t.conf.MirrorSecretName,
 		PullSecretName: t.conf.PullSecretName, NGCAPIKey: t.conf.NGCLaunchlayerAPIKey,
 		ServiceCIDR: t.conf.ServiceCIDR, PodNetwork: t.conf.PodNetwork, CoreDNSClusterIP: t.conf.CoreDNSClusterIP,
 		PodMTU: t.conf.PodMTU, ImageRepositoryPrefix: t.conf.ImageRepositoryPrefix,
