@@ -138,8 +138,8 @@ func (c *CLI) networkCommand() *urfavecli.Command {
 		OnUsageError: frameworkUsageError,
 		Commands: []*urfavecli.Command{
 			commandLeaf("create", "create a network", "<name>", func(ctx context.Context, command *urfavecli.Command) int {
-				return c.networkCreate(ctx, command.Args().Slice(), command.Int("mtu"))
-			}, intOption("mtu", 1500, "network MTU")),
+				return c.networkCreate(ctx, command.Args().Slice(), command.Int("mtu"), command.StringSlice("option"))
+			}, intOption("mtu", 1500, "network MTU"), stringSliceOption("option", "repeatable network KEY=VALUE option (forward-lldp=true|false; default: false)")),
 			leaf("list", "list networks", "", c.networkList),
 			commandLeaf("inspect", "inspect a network", "<network>", func(ctx context.Context, command *urfavecli.Command) int {
 				return c.networkInspect(ctx, command.Args().Slice(), command.String("format"))
@@ -267,10 +267,13 @@ func (c *CLI) hostCommand() *urfavecli.Command {
 			commandLeaf("setup", "configure the host for vm", "", func(ctx context.Context, command *urfavecli.Command) int {
 				return c.hostSetup(ctx, command.Args().Slice(), host.SetupOptions{
 					Apply: command.Bool("apply"), Development: command.Bool("development"),
-					SkipDeps: command.Bool("skip-deps"), UserID: command.Int("user-id"),
+					SkipDeps: command.Bool("skip-deps"), UserID: command.Int("user-id"), NativeDevices: command.Bool("native-devices"),
+					DeviceBuilds: command.Bool("device-builds"),
 				})
 			},
 				boolOption("apply", "apply the displayed host setup plan"), boolOption("development", "authorize the current executable path without installing it"),
+				boolOption("native-devices", "build and install QEMU with the native PCI frontend"),
+				boolOption("device-builds", "install the Go toolchain and C compiler that build native devices"),
 				boolOption("skip-deps", "skip host dependency installation"), intOption("user-id", 0, "device ACL user ID when not invoked through sudo")),
 		},
 	}
@@ -457,6 +460,8 @@ func (c *CLI) rootCommands() []*urfavecli.Command {
 		c.daemonActions(c.systemCommand()),
 		c.daemonActions(c.networkCommand()),
 		c.daemonActions(c.volumeCommand()),
+		c.daemonActions(c.deviceCommand()),
+		c.daemonActions(c.devicesCommand()),
 		c.stackCommand(),
 		c.localActions(leaf("completion", "generate a shell completion script", "<bash|zsh|fish>", c.completion)),
 		c.localProcessActions(leaf("doctor", "check host readiness", "", func(ctx context.Context, args []string) int {

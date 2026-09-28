@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"time"
 
 	"github.com/nvidia/dante/src/vm/internal/backend"
 	"github.com/nvidia/dante/src/vm/internal/bootselection"
@@ -32,11 +33,15 @@ type MachineService struct {
 }
 
 type MachineServiceStore interface {
+	RecoveryStore
 	CreationStore
 	CloneStore
 	PublicationStore
 	DestructionStore
 	ClaimMachineOperation(context.Context, string) (func() error, error)
+	PowerOperation(context.Context, string) (domain.PowerOperation, error)
+	FailPowerOperation(context.Context, string, string, string, domain.PowerAction, string) error
+	FailPowerRestart(context.Context, string, string, string, domain.PowerAction, string) error
 }
 
 type machineOperationTryClaimer interface {
@@ -49,12 +54,33 @@ type machineControlContextStore interface {
 	MachineControlNeedsCleanup(context.Context) bool
 }
 
+// MachineDependencies is the complete construction-time lifecycle policy.
+// The same value is used for foreground, device, BMC and recovery entry points.
+type MachineDependencies struct {
+	Store       MachineServiceStore
+	Disk        MachineDisk
+	Backend     backend.VM
+	Network     network.Manager
+	Config      vmdconfig.VMDConfig
+	BeforeStart func(context.Context, domain.Machine) error
+	Media       MediaCleaner
+}
+
 func NewMachineService(store MachineServiceStore, disk MachineDisk, runtime backend.VM, networks network.Manager, configs ...vmdconfig.VMDConfig) MachineService {
 	config := vmdconfig.Default()
 	if len(configs) > 0 && configs[0] != (vmdconfig.VMDConfig{}) {
 		config = configs[0]
 	}
-	transitions := transitionService{Store: store, Backend: runtime, Network: networks, Config: config}
+	return NewMachineServiceWithDependencies(MachineDependencies{Store: store, Disk: disk, Backend: runtime, Network: networks, Config: config})
+}
+
+func NewMachineServiceWithDependencies(deps MachineDependencies) MachineService {
+	store, disk, runtime, networks := deps.Store, deps.Disk, deps.Backend, deps.Network
+	config := deps.Config
+	if config == (vmdconfig.VMDConfig{}) {
+		config = vmdconfig.Default()
+	}
+	transitions := transitionService{Store: store, StateDirectory: store.Dir(), Backend: runtime, Network: networks, Config: config, BeforeStart: deps.BeforeStart}
 	publisher, _ := runtime.(backend.PortPublisher)
 	attacher, _ := runtime.(backend.NetworkAttacher)
 	attachmentObserver, _ := runtime.(backend.NetworkAttachmentObserver)
@@ -69,17 +95,10 @@ func NewMachineService(store MachineServiceStore, disk MachineDisk, runtime back
 		transitions:  transitions,
 		publications: publications,
 		destruction: destructionService{
-			Store: store, Transitions: transitions, Publications: publications,
+			Store: store, Transitions: transitions, Publications: publications, Media: deps.Media,
 		},
 		attachments: attachmentService{Store: store, Runtime: attacher, Observer: attachmentObserver, Cleaner: attachmentCleaner, Networks: nicManager, NetworkObserver: nicObserver, Transitions: transitions},
 	}
-}
-
-// SetMediaCleaner binds relationship-owned virtual-media cleanup to machine
-// destruction without changing the constructor used by lightweight services
-// and tests that do not provide BMC media capabilities.
-func (s *MachineService) SetMediaCleaner(cleaner MediaCleaner) {
-	s.destruction.Media = cleaner
 }
 
 func (s MachineService) ReconcileNetworkAttachments(ctx context.Context, target string) (domain.Machine, error) {
@@ -294,13 +313,24 @@ func (s MachineService) Restart(ctx context.Context, target string, force bool) 
 // runtime. Daemon-owned callers use this as the acknowledgement boundary and
 // ask background reconciliation to execute the saved restart afterward.
 func (s MachineService) RequestRestart(ctx context.Context, target string, force bool) (domain.Machine, error) {
+	return s.RequestRestartForRuntime(ctx, target, force, "")
+}
+
+// RequestRestartForRuntime reserves a restart only while the original runtime
+// still owns the machine. Checking under its claim makes recovery replay-safe.
+func (s MachineService) RequestRestartForRuntime(ctx context.Context, target string, force bool, generation string) (domain.Machine, error) {
+	return s.RequestPowerRestart(ctx, target, force, generation, "")
+}
+
+// RequestPowerRestart associates BMC-owned intent with its durable operation.
+func (s MachineService) RequestPowerRestart(ctx context.Context, target string, force bool, generation, operationID string) (domain.Machine, error) {
 	if force {
 		return s.withMachineControl(ctx, target, true, func(ctx context.Context, machineID string) (domain.Machine, error) {
-			return s.beginRestart(ctx, machineID, true)
+			return s.beginRestartForRuntime(ctx, machineID, true, generation, operationID)
 		})
 	}
 	return withExistingMachineOperationClaim(ctx, s.store, target, func(machineID string) (domain.Machine, error) {
-		return s.beginRestart(ctx, machineID, force)
+		return s.beginRestartForRuntime(ctx, machineID, force, generation, operationID)
 	})
 }
 
@@ -318,20 +348,34 @@ func (s MachineService) ReconcileRestart(ctx context.Context, target string) (do
 }
 
 func (s MachineService) beginRestart(ctx context.Context, target string, force bool) (domain.Machine, error) {
+	return s.beginRestartForRuntime(ctx, target, force, "", "")
+}
+
+func (s MachineService) beginRestartForRuntime(ctx context.Context, target string, force bool, expectedGeneration, operationID string) (domain.Machine, error) {
 	machine, err := s.transitions.Store.Resolve(ctx, target)
 	if err != nil {
 		return domain.Machine{}, err
+	}
+	// A replacement generation prevents starting another reboot, but it must
+	// not suppress a forced-policy upgrade of this operation's existing intent
+	// while that replacement is still booting.
+	ownedRestart := operationID != "" && machine.Restart != nil && machine.Restart.PowerOperationID == operationID
+	if expectedGeneration != "" && machine.Runtime != nil && machine.Runtime.Generation != expectedGeneration && !ownedRestart {
+		return machine, nil
 	}
 	if bootselection.AwaitingReview(machine) {
 		return domain.Machine{}, bootselection.Uncertain(machine)
 	}
 	if machine.Restart != nil {
-		if force && !machine.Restart.Force {
+		if (force && !machine.Restart.Force) || (operationID != "" && machine.Restart.PowerOperationID != operationID) {
 			return s.transitions.Store.Update(ctx, machine.ID, func(current *domain.Machine) error {
 				if current.Restart == nil {
 					return stateRace("force restart", current, "the pending restart intent")
 				}
-				current.Restart.Force = true
+				current.Restart.Force = current.Restart.Force || force
+				if operationID != "" {
+					current.Restart.PowerOperationID = operationID
+				}
 				return nil
 			})
 		}
@@ -360,7 +404,8 @@ func (s MachineService) beginRestart(ctx context.Context, target string, force b
 			return stateRace("prepare restart", current, "the selected running runtime generation")
 		}
 		current.Restart = &domain.MachineRestart{
-			Force: force, Accelerator: options.Accelerator, BootOnceNetwork: current.PendingBootOnceNetwork,
+			PowerOperationID: operationID,
+			Force:            force, Accelerator: options.Accelerator, BootOnceNetwork: current.PendingBootOnceNetwork,
 			MediaBoot: current.PendingMediaBoot,
 		}
 		current.PendingBootOnceNetwork = false
@@ -466,27 +511,24 @@ func (s MachineService) shutdownRestartRuntime(ctx context.Context, machine doma
 		if restart.Force {
 			timeout = s.transitions.config().ForcedShutdownTimeout
 		}
-		shutdownCtx, cancelShutdown := context.WithTimeout(ctx, timeout)
+		deadline := time.Now().Add(timeout)
+		if restart.PowerOperationID != "" {
+			operation, err := s.store.PowerOperation(ctx, restart.PowerOperationID)
+			if err != nil {
+				return domain.Machine{}, err
+			}
+			if operation.Phase == "waiting_shutdown" {
+				// Requeued reconciliation must not acquire the machine claim
+				// for another full shutdown budget after the observer expires.
+				// Retaining this deadline lets terminalization disarm the intent.
+				deadline = operation.UpdatedAt.Add(timeout)
+			}
+		}
+		shutdownCtx, cancelShutdown := context.WithDeadline(ctx, deadline)
 		if restart.Force {
 			shutdownErr = s.transitions.Backend.Kill(shutdownCtx, machine)
 		} else {
 			shutdownErr = s.transitions.Backend.Stop(shutdownCtx, machine)
-			if shutdownErr != nil && !errors.Is(context.Cause(ctx), invocation.ErrClientDisconnected) && !errors.Is(context.Cause(ctx), invocation.ErrOperationPreempted) {
-				// The guest ignored ACPI power-down (a machine parked in UEFI
-				// firmware, or an OS without ACPI handling). The graceful
-				// attempt usually dies with the reconciliation context, so the
-				// escalation gets its own bounded context: a restart that never
-				// completes leaves the BMC-driven controller retrying forever,
-				// so force the stop the way an operator would and let the
-				// restart proceed.
-				forcedCtx, cancelForced := context.WithTimeout(context.WithoutCancel(ctx), s.transitions.config().ForcedShutdownTimeout)
-				if killErr := s.transitions.Backend.Kill(forcedCtx, machine); killErr == nil {
-					shutdownErr = nil
-				} else {
-					shutdownErr = diagnostic.WithRelated(shutdownErr, killErr)
-				}
-				cancelForced()
-			}
 		}
 		cancelShutdown()
 	}

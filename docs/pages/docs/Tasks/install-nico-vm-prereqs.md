@@ -13,7 +13,8 @@ with `apt`, installs Packer from HashiCorp's apt repository, and places the
 `vm` executable at `<working_directory>/bin/vm`. It never writes
 `/usr/local/bin/vm`.
 
-The task also installs Python YAML, ripgrep, OpenSSL, iptables, and Skopeo used by
+The task also installs native mlx5 QEMU build dependencies, Python YAML,
+ripgrep, OpenSSL, iptables, and Skopeo used by
 [prepare-nico-dpf](prepare-nico-dpf.md).
 
 By default the executable is the Linux artifact matching the SSH target host's
@@ -30,6 +31,8 @@ construction is substantially slower because it uses TCG. After installing
 `qemu-user-static`, the task restarts `systemd-binfmt` and requires an enabled
 handler for the foreign architecture with the fix-binary flag and a valid
 interpreter: `qemu-aarch64` on x86_64 hosts and `qemu-x86_64` on ARM64 hosts.
+On Ubuntu 26.04, the task installs `qemu-user` and `qemu-user-binfmt` in place
+of the removed `qemu-user-static` package.
 This registration lets Docker Buildx execute both image build target platforms
 on either supported host architecture.
 ## Hardware and kernel prerequisites
@@ -132,11 +135,11 @@ an equivalent generated artifact directory.
 
 ## Installed packages
 
-The apt-managed set includes x86 and ARM QEMU, qemu-img, qemu-user-static,
+The apt-managed set includes x86 and ARM QEMU, qemu-img, QEMU user emulation,
 iPXE, OVMF, AAVMF, the AArch64 cross compiler, networking tools, OpenSSH, ACL,
 AppArmor, WireGuard, xorriso, Go, Make, jq, Skopeo, and supporting host utilities.
 Packer is installed from the HashiCorp apt repository. The foreign-architecture
-`qemu-user-static` registration is activated and validated before installation
+QEMU binfmt registration is activated and validated before installation
 continues on every supported host.
 These packages are DANTE-owned when they were absent at the beginning of the
 task. Do not preinstall them merely to satisfy this task: the ownership marker

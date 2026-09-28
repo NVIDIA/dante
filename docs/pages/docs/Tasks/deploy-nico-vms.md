@@ -19,9 +19,40 @@ checks, and readiness of the selected built BFB. Then run
 and `register_only: false` to register Expected Machines and observe DPF
 provisioning. Other image and attachment options below configure the non-DPF path.
 
+DANTE advertises the host's OOB address `192.168.50.250:16443` to DPF,
+avoiding the `10.0.2.15` address reused inside nested guests. It preserves the
+MicroK8s CA and existing certificate SANs, adds the OOB SAN when needed, and
+verifies API health using that CA before updating DPF. Refreshing the server
+certificate briefly restarts MicroK8s API services. The additional SAN remains
+in the certificate template after DPF teardown.
+
+For an already activated deployment, reconcile only this endpoint with:
+
+```yaml
+tasks:
+  deploy-nico-vms:
+    working_directory: /home/vm/nico/vm
+    machines: 3
+    dpf:
+      enabled: true
+      control_plane_only: true
+```
+
+Run `dante execute --workspace <workspace> --config <config.yaml> --task deploy-nico-vms`.
+Keep the normal global Visualizer and `block_on_exit: always` settings in that
+configuration. This mode does not start VMs, change existing guest bootstrap
+files, or reset failed provisioning resources. Controllers continue independently;
+existing terminal errors may still require a separate recovery operation.
+Its result sets `control_plane_only: true` and does not claim VM readiness.
+
 Deployment waits up to twenty minutes for the selected BFB to become Ready
 before enrollment. It checks that the BFB URL matches the built DPU image and
 that the selection remains unchanged while waiting.
+The expected URL ends in `disk.bfb`. On resume, DANTE stages its current setup
+validation scripts while retaining the prepared image recipes and configuration.
+The task also ensures forwarding within its owned admin, OOB, and fabric bridges
+when Docker's host forwarding policy would otherwise drop bridged traffic.
+Cleanup removes these bridge-specific rules without changing the host policy.
 
 Before starting VMs, initial attachment uses guarded flavor initialization:
 it requires no enrolled hardware, stops NICo, releases only NICo-owned future
@@ -170,7 +201,8 @@ Its source checkout, Kubernetes access, images, and networking come from
 | Parameter | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `skip` | boolean | `false` | No | Skip VM deployment. |
-| `dpf.enabled` | boolean | `false` | No | Deploy the prepared 13-VM DPF stack on existing MicroK8s; requires three machines. |
+| `dpf.enabled` | boolean | `true` | No | Deploy the prepared 13-VM DPF stack on existing MicroK8s; requires three machines. |
+| `dpf.control_plane_only` | boolean | `false` | No | Reconcile the API endpoint and server certificate of an activated DPF deployment without operating on VMs or retrying provisioning. |
 | `working_directory` | string | Result from `prepare-nico-dpf`, then `install-nico-vm-prereqs` | Conditional | Absolute remote NICo VM workspace. |
 | `infra_controller_path` | string | Result from `configure-nico` | Conditional | Remote unified infra-controller checkout used by image and PXE builders. |
 | `kubeconfig_path` | string | Result from `deploy-nico-microk8s` | Conditional | Remote kubeconfig for the single ready NICo node. |

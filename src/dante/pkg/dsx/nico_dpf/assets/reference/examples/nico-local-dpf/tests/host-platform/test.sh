@@ -34,6 +34,7 @@ host_recipe=$example_dir/host/Image.pkr.hcl
 bmc_recipe=$example_dir/bmc/Image.pkr.hcl
 control_plane_recipe=$repo_root/library/nico/lab/Image.pkr.hcl
 arm_root_recipe=$repo_root/library/roots/ubuntu-26.04-arm64/build/Image.pkr.hcl
+dpu_root_recipe=$repo_root/library/roots/ubuntu-24.04-arm64/build/Image.pkr.hcl
 dpu_recipe=$repo_root/library/dpu/build/Image.pkr.hcl
 example_dpu_recipe=$example_dir/dpu/Image.pkr.hcl
 stack=$example_dir/vm.yaml
@@ -56,7 +57,7 @@ grep -Fq -- '--dpu-bsp-firmware "$BMC_DPU_BSP_FIRMWARE"' \
   "$repo_root/library/bmc/run-bmc-mock.sh"
 grep -Fq 'vm_arch       = var.nico_control_plane_arch' \
   "$control_plane_recipe"
-for recipe in "$arm_root_recipe" "$dpu_recipe" "$example_dpu_recipe"; do
+for recipe in "$arm_root_recipe" "$dpu_root_recipe" "$dpu_recipe" "$example_dpu_recipe"; do
   grep -Eq 'accelerator[[:space:]]+= var.vm_accelerator' "$recipe"
   grep -Eq 'cpu_model[[:space:]]+= var.vm_cpu_model' "$recipe"
 done
@@ -65,8 +66,8 @@ if grep -Fq 'file:output/' "$example_dpu_recipe"; then
   printf 'NICo-local DPF DPU diagnostics must not pollute the image artifact directory.\n' >&2
   exit 1
 fi
-[[ $(grep -Fc 'arch: host' "$stack") -eq 4 ]]
-[[ $(grep -Fc 'firmware: host/output/host-firmware.fd' "$stack") -eq 11 ]]
+[[ $(grep -Fc 'arch: host' "$stack") -eq 3 ]]
+[[ $(grep -Fc 'firmware: host/output/host-firmware.fd' "$stack") -eq 8 ]]
 grep -Fq 'PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH"' \
   "$example_dir/prepare.sh"
 grep -Fq 'PKR_VAR_nico_control_plane_arch="$NICO_LOCAL_HOST_ARCH"' \
@@ -79,7 +80,7 @@ grep -Fq 'PKR_VAR_vm_accelerator=kvm PKR_VAR_vm_cpu_model=host' \
   "$example_dir/prepare.sh"
 firmware_setup_line=$(grep -Fn 'ln -sfn -- "$NICO_LOCAL_HOST_FIRMWARE"' \
   "$example_dir/prepare.sh" | cut -d: -f1)
-stack_up_line=$(grep -Fn 'stack up -f "$example_dir/vm.yaml"' \
+stack_up_line=$(grep -Fn 'stack up -f "$stack_file"' \
   "$example_dir/prepare.sh" | cut -d: -f1)
 test "$firmware_setup_line" -lt "$stack_up_line"
 grep -Fq 'VM_BIN=${VM_BIN:-$(command -v vm || true)}' \

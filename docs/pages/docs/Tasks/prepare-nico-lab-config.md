@@ -121,7 +121,7 @@ it does not enroll simulated racks or prove hardware operations.
 | `source_path` | string | — | Yes | Authoritative unified checkout |
 | `output_path` | string | — | Yes | Detached lab worktree |
 | `replace_existing` | boolean | `false` | No | Replace `output_path` only when Git confirms it is a worktree of `source_path` |
-| `dpf.enabled` | boolean | `false` | No | Activate Core's DPF configuration and use secure discovery; requires the DPF stack before Core deployment |
+| `dpf.enabled` | boolean | `true` | No | Activate Core's DPF configuration and use secure discovery; requires the DPF stack before Core deployment |
 | `dpf.service_registry` | string | DPF build result | No | Registry/repository prefix reachable by DPU nodes, such as `registry.example:5000/nico` |
 | `dpf.helm_repository` | string | DPF build result | No | OCI repository reachable by DPF controllers, such as `oci://registry.example:5000/nico` |
 | `dpf.image_tag` | string | DPF build result | No | Tag for the five DPF service images |
@@ -217,4 +217,4 @@ fragment does not define the remaining task parameters or workflow order.
 
 DPF settings must use this task’s `dpf` mapping. This replaces the flat
 `dpf_*` options; update existing configurations to the nested format.
-Omitting `dpf` keeps DPF disabled.
+Omitting `dpf` keeps DPF enabled (its default).

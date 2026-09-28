@@ -22,9 +22,17 @@ import (
 // Up validates the resolved stack inputs, creates missing networks and
 // machines in dependency order, starts stopped machines, and performs any
 // requested readiness waits.
-func (s StackService) Up(ctx context.Context, config Config, targets UpTargets, request UpRequest) (Result, error) {
+func (s StackService) Up(ctx context.Context, config Config, targets UpTargets, request UpRequest) (_ Result, returnErr error) {
 	if s.Store == nil {
 		return Result{}, invalidStackOperation("stack store is unavailable")
+	}
+	release, err := s.Store.ClaimStackOperation(ctx, config.Name)
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { returnErr = errors.Join(returnErr, release()) }()
+	if err := s.Store.CheckStackActive(ctx, config.Name); err != nil {
+		return Result{}, err
 	}
 	if !targets.valid || targets.stackName != config.Name || request.Config.Name != config.Name {
 		return Result{}, invalidStackOperation("resolved stack targets do not match the request")
@@ -115,6 +123,10 @@ func (s StackService) Up(ctx context.Context, config Config, targets UpTargets, 
 		}
 	}
 
+	deviceMachines, err := s.planDeviceUpdates(ctx, config, targets, request)
+	if err != nil {
+		return Result{}, err
+	}
 	plans := make(map[string]stackMachineNICPlan, len(order))
 	resourcePlans := make(map[string]stackMachineResourcePlan, len(order))
 	recycles := make(map[string]bool, len(order))
@@ -132,6 +144,9 @@ func (s StackService) Up(ctx context.Context, config Config, targets UpTargets, 
 		resolved.Accelerator = accelerator
 		request.Machines[name] = resolved
 		if target.existing != nil {
+			if !sameDeviceAttachments(resolved.Devices, updatedDeviceAttachments(target.existing.Devices, request.DeviceUpdates)) {
+				return Result{}, machineChanged(name, "devices")
+			}
 			if !sameVolumeAttachments(resolved.Volumes, target.existing.Volumes) {
 				return Result{}, machineChanged(name, "volumes")
 			}
@@ -150,7 +165,7 @@ func (s StackService) Up(ctx context.Context, config Config, targets UpTargets, 
 			if acceleratorErr != nil {
 				return Result{}, acceleratorErr
 			}
-			recycles[name] = plan.recycle || active && (resources.changed || currentAccelerator != resolved.Accelerator)
+			recycles[name] = plan.recycle || active && (resources.changed || currentAccelerator != resolved.Accelerator || deviceMachines[name])
 			if recycles[name] {
 				restartMachines = append(restartMachines, name)
 			}
@@ -254,6 +269,31 @@ func (s StackService) Up(ctx context.Context, config Config, targets UpTargets, 
 		}
 	}
 
+	// Shared devices must switch only after every attached guest is stopped.
+	// Stop dependents first, then resume the normal dependency-ordered starts.
+	stoppedForDevice := make(map[string]domain.Machine)
+	for i := len(order) - 1; i >= 0; i-- {
+		name := order[i]
+		if !deviceMachines[name] || !recycles[name] {
+			continue
+		}
+		var stopped domain.Machine
+		if request.ForceRestart {
+			stopped, err = s.Runtime.KillMachine(ctx, targets.machines[name].ID)
+		} else {
+			stopped, err = s.Runtime.StopMachine(ctx, targets.machines[name].ID)
+		}
+		if err != nil {
+			return result, err
+		}
+		stoppedForDevice[name] = stopped
+	}
+	if len(request.DeviceUpdates) != 0 {
+		if err := s.Store.UpdateDeviceImages(ctx, config.Name, request.DeviceUpdates); err != nil {
+			return result, err
+		}
+	}
+
 	for _, name := range order {
 		if err := ctx.Err(); err != nil {
 			return result, err
@@ -273,7 +313,10 @@ func (s StackService) Up(ctx context.Context, config Config, targets UpTargets, 
 			plan := plans[name]
 			resources := resourcePlans[name]
 			machine = *target.existing
-			if recycles[name] {
+			if stopped, ok := stoppedForDevice[name]; ok {
+				machine = stopped
+				changed = true
+			} else if recycles[name] {
 				if request.ForceRestart {
 					machine, err = s.Runtime.KillMachine(ctx, target.ID)
 				} else {
@@ -344,6 +387,9 @@ func (s StackService) Up(ctx context.Context, config Config, targets UpTargets, 
 	}
 
 	if err := s.Runtime.InspectNetworkExports(ctx, request.Config); err != nil {
+		return result, err
+	}
+	if err := s.Store.SetStackDeviceLifecycle(ctx, config.Name, true); err != nil {
 		return result, err
 	}
 	return result, nil

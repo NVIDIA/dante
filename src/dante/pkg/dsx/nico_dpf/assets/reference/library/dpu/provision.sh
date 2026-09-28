@@ -16,6 +16,12 @@ apt-get install -y --no-install-recommends \
   openssl \
   podman
 
+# Keep Noble userspace for HBN and use the vendor driver for representor
+# miss_rl_cfg. Its runtime DKMS package also supplies fwctl for telemetry.
+bash /tmp/install-mlx5-driver.sh
+install -d -m 0755 /etc/modules-load.d
+printf '%s\n' fwctl >/etc/modules-load.d/vm-dpu.conf
+
 install -d -m 0755 \
   /etc/containers/registries.conf.d \
   /usr/local/bin \

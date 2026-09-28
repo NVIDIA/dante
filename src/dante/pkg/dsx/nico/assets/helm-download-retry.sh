@@ -10,6 +10,22 @@ case ${1:-} in
   *) exec "$DANTE_NICO_HELM_BINARY" "$@" ;;
 esac
 
+# The chart's legacy registry contains only amd64 for the pinned operator.
+# Its upstream GHCR repository publishes the same tags for both architectures.
+# Keep the chart-selected version and scope the override to this prerequisite.
+case $(uname -m) in
+  aarch64|arm64)
+    if [[ ${1:-} == install || ${1:-} == upgrade || ${1:-} == template ]]; then
+      for argument in "$@"; do
+        if [[ $argument == postgres-operator/postgres-operator ]]; then
+          set -- "$@" --set-string image.registry=ghcr.io --set-string image.repository=zalando/postgres-operator
+          break
+        fi
+      done
+    fi
+    ;;
+esac
+
 errors=$(mktemp "$DANTE_NICO_HELM_RETRY_DIR/stderr.XXXXXXXX")
 trap 'rm -f -- "$errors"' EXIT
 for ((attempt=1; attempt<=DANTE_NICO_HELM_DOWNLOAD_ATTEMPTS; attempt++)); do

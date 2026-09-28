@@ -7,12 +7,15 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/nvidia/dante/src/vm/internal/backend"
 	"github.com/nvidia/dante/src/vm/internal/commandlog"
+	"github.com/nvidia/dante/src/vm/internal/device"
+	"github.com/nvidia/dante/src/vm/internal/devicepackage"
 	"github.com/nvidia/dante/src/vm/internal/diagnostic"
 	"github.com/nvidia/dante/src/vm/internal/domain"
 	"github.com/nvidia/dante/src/vm/internal/identity"
@@ -81,14 +84,23 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 			networkRuntime = dependencies.Network(store)
 		}
 		networkManager := networkRuntime.Attachments
-		resourceService := lifecycle.NewMachineService(store, dependencies.Disk, dependencies.Backend, networkManager, config)
-		recoverRestart := func(ctx context.Context, target string) error {
-			_, err := resourceService.ReconcileRestart(ctx, target)
-			return err
+		deviceService := &device.Service{Store: store}
+		devicePackages, err := devicepackage.New(store)
+		if err != nil {
+			return Runtime{}, errors.Join(err, closeStore())
+		}
+		deviceService.Packages = devicePackages
+		mediaResourceService := vmmedia.NewService(store)
+		resourceService := newMachineResources(store, dependencies.Disk, dependencies.Backend, networkManager, config, deviceService, dependencies.QEMUVersion, mediaResourceService, scope.Emit)
+		var recovery lifecycle.Recovery = resourceService
+		if dependencies.Recovery != nil {
+			recovery = dependencies.Recovery(resourceService)
 		}
 		var reconcile ReconcileRuntime
-		if dependencies.Reconciler != nil {
-			reconcile = dependencies.Reconciler(store, networkManager, recoverRestart)
+		var reconcileMachine func(context.Context, string) error
+		if recovery != nil {
+			reconcile = recovery.RecoverAll
+			reconcileMachine = recovery.Recover
 		}
 		var requestReconcile func()
 		if scope.DaemonRequest && dependencies.RequestReconcile != nil {
@@ -113,8 +125,6 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 		registryTransfer := ociregistry.NewTransferService(store.Dir(), imageResourceService, config)
 		networkResourceService := network.NewNetworkService(store, networkManager)
 		volumeResourceService := vmvolume.NewService(store)
-		mediaResourceService := vmmedia.NewService(store)
-		resourceService.SetMediaCleaner(mediaResourceService)
 		networkExportService := network.NewExportService(store, networkRuntime.Exports)
 		networkLinkService := network.NewLinkService(store, networkRuntime.Links, networkExportService)
 		networkObservationService := network.NewObservationService(store, networkRuntime.Exports, reconcileRuntimeAdapter{reconcile: reconcile}, config)
@@ -153,7 +163,6 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 			CloneResolved:              resourceService.Clone,
 			StartResolved:              resourceService.Start,
 			StopResolved:               resourceService.Stop,
-			DetachConfigDriveResolved:  resourceService.DetachConfigDrive,
 			RestartResolved:            resourceService.Restart,
 			KillResolved:               resourceService.Kill,
 			FreezeResolved:             resourceService.Freeze,
@@ -171,8 +180,10 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 			AttachNetworkResolved:      resourceService.AttachNetwork,
 			DetachNetworkResolved:      resourceService.DetachNetwork,
 			DetachRequiresRestart:      resourceService.NetworkDetachRequiresRestart,
+			DetachConfigDriveResolved:  resourceService.DetachConfigDrive,
 			Emit:                       scope.Emit,
 			Reconcile:                  reconcile,
+			ReconcileMachine:           reconcileMachine,
 			RequestReconcile:           requestReconcile,
 			HostArchitecture:           dependencies.HostArchitecture,
 			AllowReadinessWithoutProbe: dependencies.AllowReadinessWithoutProbe,
@@ -273,7 +284,9 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 			Emit:                   scope.Emit,
 		})
 		stackResourceService := vmstack.NewStackService(store, stackRuntime)
+		stackResourceService.RemoveDevice = deviceService.Remove
 		stacks := NewStackService(StackServiceConfig{
+			Devices:                   deviceService,
 			VMDConfig:                 config,
 			ResolveUpResolved:         stackResourceService.ResolveUp,
 			UpResolved:                stackResourceService.Up,
@@ -295,7 +308,7 @@ func NewRuntimeFactory(dependencies RuntimeDependencies) RuntimeFactory {
 			AllowReadinessWithoutProbe: dependencies.AllowReadinessWithoutProbe,
 			ManagedSSHPublicKey:        resolveManagedSSHPublicKey,
 		})
-		return Runtime{StateDir: store.Dir(), VMDConfig: config, Machines: machines, Images: images, System: system, Networks: networks, Volumes: volumes, Pairing: pairs, Stacks: stacks, Host: hostService, Daemon: daemonService, Completion: completion, Vsock: vsockService, Close: closeStore}, nil
+		return Runtime{machinePower: resourceService, ensureDeviceOn: resourceService.EnsureDeviceOn, StateDir: store.Dir(), VMDConfig: config, Machines: machines, Images: images, System: system, Networks: networks, Volumes: volumes, Devices: deviceService, DevicePackages: devicePackages, Pairing: pairs, Stacks: stacks, Host: hostService, Daemon: daemonService, Completion: completion, Vsock: vsockService, Close: closeStore}, nil
 	}
 }
 

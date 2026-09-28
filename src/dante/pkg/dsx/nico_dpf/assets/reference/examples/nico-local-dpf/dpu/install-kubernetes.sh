@@ -4,6 +4,12 @@
 
 set -eu
 
+configure_bootstrap_cni() {
+  # Noble's Podman package supplies a usable CNI bridge. It lets kubelet start
+  # pods before DPF installs Multus, bypassing their service interfaces.
+  rm -f -- "$1/87-podman-bridge.conflist"
+}
+
 configure_containerd() {
   # NICo may power-cycle a DPU shortly after a pull. Commit unpacked image data
   # before reporting success; containerd 2.1+ requires local pull for sync-fs.
@@ -30,7 +36,8 @@ case "$kubernetes_minor" in
   *) echo "invalid Kubernetes minor version: $kubernetes_minor" >&2; exit 2 ;;
 esac
 apt-get update
-apt-get -o Dpkg::Options::=--force-confold install -y --no-install-recommends \
+# Cloud-init readiness does not imply unattended upgrades have released dpkg.
+apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold install -y --no-install-recommends \
   ca-certificates \
   conntrack \
   containerd \
@@ -41,6 +48,11 @@ apt-get -o Dpkg::Options::=--force-confold install -y --no-install-recommends \
   lldpd \
   socat
 
+# The DPU base supplies the HWE kernel and its fwctl module.
+# Validate it before publishing an image for native DPF services.
+modprobe fwctl
+test -d /sys/class/fwctl
+
 install -d -m 0755 /etc/apt/keyrings
 curl --fail --silent --show-error --location \
   "https://pkgs.k8s.io/core:/stable:/$kubernetes_minor/deb/Release.key" |
@@ -50,7 +62,7 @@ printf '%s\n' \
   >/etc/apt/sources.list.d/kubernetes.list
 
 apt-get update
-apt-get -o Dpkg::Options::=--force-confold install -y --no-install-recommends \
+apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold install -y --no-install-recommends \
   kubeadm kubelet kubectl
 apt-mark hold kubeadm kubelet kubectl
 
@@ -58,6 +70,7 @@ install -d -m 0755 /etc/containerd
 containerd config default >/etc/containerd/config.toml
 configure_containerd /etc/containerd/config.toml
 install -d -m 0755 /etc/containerd/certs.d
+configure_bootstrap_cni /etc/cni/net.d
 
 cat >/etc/modules-load.d/kubernetes.conf <<'EOF'
 overlay
@@ -70,6 +83,7 @@ net.ipv4.ip_forward = 1
 EOF
 
 systemctl enable --now containerd.service
+# DPF starts kubelet after creating SFs on every boot; preserve that ordering.
 systemctl disable --now kubelet.service
 apt-get clean
 rm -rf /var/lib/apt/lists/*

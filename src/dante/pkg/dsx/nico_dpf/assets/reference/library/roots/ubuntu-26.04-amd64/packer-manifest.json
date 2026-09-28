@@ -1,0 +1,27 @@
+{
+  "builds": [
+    {
+      "name": "ubuntu",
+      "builder_type": "qemu",
+      "build_time": 1787781345,
+      "files": [
+        {
+          "name": "output/ubuntu/ubuntu-26.04-amd64.qcow2",
+          "size": 2730098688
+        }
+      ],
+      "artifact_id": "VM",
+      "packer_run_uuid": "6f59dbf9-bc9a-1ecf-bff7-acdd245025a1",
+      "custom_data": {
+        "vm.arch": "x86_64",
+        "vm.cpus": "1",
+        "vm.disk_path": "output/ubuntu/ubuntu-26.04-amd64.qcow2",
+        "vm.format": "qcow2",
+        "vm.memory_mib": "1024",
+        "vm.probes": "{\"readiness\":{\"command\":[\"systemctl\",\"is-active\",\"--quiet\",\"sshd-vsock.socket\"],\"provider\":\"ssh\",\"timeout\":\"30s\",\"user\":\"vm\"},\"version\":1}",
+        "vm.ssh_user": "vm"
+      }
+    }
+  ],
+  "last_run_uuid": "6f59dbf9-bc9a-1ecf-bff7-acdd245025a1"
+}

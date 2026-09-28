@@ -5,10 +5,11 @@
 set -eu
 
 example_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+. "$example_dir/topology.sh"
 repo_root=$(CDPATH= cd -- "$example_dir/../.." && pwd)
 VM_BIN=${VM_BIN:-$(command -v vm || true)}
 namespace=${NICO_LOCAL_DPF_NAMESPACE:-dpf-operator-system}
-wait_seconds=${NICO_LOCAL_DPF_WAIT_SECONDS:-900}
+wait_seconds=${NICO_LOCAL_DPF_WAIT_SECONDS:-2700}
 
 host_kube() {
   VM_BIN="$VM_BIN" timeout 30s "$example_dir/guest-kubectl.sh" --request-timeout=20s "$@"
@@ -58,8 +59,8 @@ printf '%s' "$operator_config" | jq -e --arg image "$NICO_LOCAL_OVS_CNI_IMAGE" \
   exit 1
 }
 wait_for_dpf_health
-printf '%s' "$node_json" | jq -e -f "$example_dir/dpu/routable-nodes.jq" >/dev/null || {
-  echo 'DPU nodes must advertise three unique OOB InternalIP addresses, not QEMU NAT addresses' >&2
+printf '%s' "$node_json" | jq -e --argjson count "$NICO_LOCAL_HOST_COUNT" -f "$example_dir/dpu/routable-nodes.jq" >/dev/null || {
+  echo 'DPU nodes must advertise unique OOB InternalIP addresses, not QEMU NAT addresses' >&2
   exit 1
 }
 
@@ -80,7 +81,7 @@ bfb_name=$(printf '%s' "$referenced_bfbs" | jq -r '.[0]')
 bfb_json=$(host_kube get "bfb/$bfb_name" -n "$namespace" -o json)
 printf '%s' "$bfb_json" | jq -e '
   .spec.url |
-  test("^http://nico-pxe-external\\.nico-system\\.svc\\.cluster\\.local:8080/public/blobs/internal/dpu-image/layers/[0-9a-f]{64}/disk\\.qcow2$")
+  test("^http://nico-pxe-external\\.nico-system\\.svc\\.cluster\\.local:8080/public/blobs/internal/dpu-image/layers/[0-9a-f]{64}/disk\\.bfb$")
 ' >/dev/null || {
   echo "NICo DPUDeployment does not reference a BFB created from the built DPU image" >&2
   printf 'referenced BFB: %s\n' "$bfb_name" >&2
@@ -92,11 +93,12 @@ printf '%s' "$bfb_json" | jq -e '
 }
 
 expected_images='forge-dpu-agent forge-dhcp-server carbide-fmds otelcol-contrib'
+service_deadline=$(( $(date +%s) + wait_seconds ))
 for image in $expected_images; do
   found=false
-  for _attempt in $(seq 1 180); do
+  while [ "$(date +%s)" -lt "$service_deadline" ]; do
     if dpu_kube get pods -A -o json |
-      jq -e --arg image "/$image:nico-local" \
+      jq -e --arg image "/$image:nico-local" --argjson count "$NICO_LOCAL_HOST_COUNT" \
         -f "$example_dir/dpu/ready-service-nodes.jq" \
         >/dev/null; then
       found=true
@@ -105,7 +107,7 @@ for image in $expected_images; do
     sleep 2
   done
   [ "$found" = true ] || {
-    echo "DPF did not make the NICo service image $image Ready on all three nodes" >&2
+    echo "DPF did not make the NICo service image $image Ready on all $NICO_LOCAL_HOST_COUNT nodes" >&2
     if ! dpu_kube get pods -A -o wide >&2; then
       echo "warning: could not collect DPF tenant pod diagnostics" >&2
     fi
@@ -113,4 +115,25 @@ for image in $expected_images; do
   }
 done
 
-echo "DPF's selected BFB provisioned three OperationalReady DPU nodes with a stable OVS rollout and all four local NICo service workloads Ready"
+agent_pods=$(dpu_kube get pods -n "$namespace" \
+  -l app.kubernetes.io/name=nico-dpu-agent -o json)
+for number in $host_numbers; do
+  "$VM_BIN" shell "nico-local-dpf-dpu-$number" -- \
+    sudo test -s /var/lib/nico-local/dpf-firmware-media.sha256
+  node=$(printf 'node-02-00-00-%02d-00-04-device-02-00-00-%02d-00-01' "$number" "$number")
+  agent_ip=$(printf '%s' "$agent_pods" | jq -er --arg node "$node" '
+    [.items[] | select(.spec.nodeName == $node and .metadata.deletionTimestamp == null) |
+      select(any(.status.containerStatuses[]?; .name == "nico-dpu-agent" and .ready)) |
+      .status.podIP | select(. != null)] |
+    if length == 1 then .[0] else error("expected one Ready DPU agent per node") end
+  ')
+  metrics=$("$VM_BIN" shell "nico-local-dpf-dpu-$number" -- \
+    curl --fail --silent --show-error --max-time 5 "http://$agent_ip:8888/metrics")
+  printf '%s\n' "$metrics" | awk -f "$example_dir/dpu/external-fmds.awk" || {
+    echo "DPU $number is not using external FMDS; pod readiness alone is insufficient" >&2
+    echo '  hint: inspect the agent startup log and FMDS availability before restarting the affected agent' >&2
+    exit 1
+  }
+done
+
+echo "DPF's selected BFB and bf.cfg provisioned $NICO_LOCAL_HOST_COUNT OperationalReady DPU nodes with a stable OVS rollout, all four local NICo service workloads Ready and external FMDS connected"

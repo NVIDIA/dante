@@ -3,15 +3,15 @@
     {
       "name": "bmc",
       "builder_type": "qemu",
-      "build_time": 1788137218,
+      "build_time": 1787857704,
       "files": [
         {
           "name": "output/bmc/bmc.qcow2",
-          "size": 25821184
+          "size": 26345472
         }
       ],
       "artifact_id": "VM",
-      "packer_run_uuid": "a6717f9b-5f86-78ed-238f-5d60929c6b53",
+      "packer_run_uuid": "a798b9ef-a423-1eef-1300-1be5a874272c",
       "custom_data": {
         "vm.arch": "x86_64",
         "vm.cpus": "1",
@@ -23,5 +23,5 @@
       }
     }
   ],
-  "last_run_uuid": "a6717f9b-5f86-78ed-238f-5d60929c6b53"
+  "last_run_uuid": "a798b9ef-a423-1eef-1300-1be5a874272c"
 }
