@@ -184,8 +184,8 @@ func (Client) Run(parent context.Context, req Request) (Result, error) {
 		runnerService,
 	)
 
-	var composeStdout io.Writer = io.Discard
-	var composeStderr io.Writer = io.Discard
+	var composeStdout = io.Discard
+	var composeStderr = io.Discard
 	var composeFile *os.File
 	if dante_exec.DefaultExecMode != "dry-run" {
 		var err error

@@ -7,8 +7,9 @@ import (
 	"testing"
 
 	"github.com/nvidia/dante/src/dante/tasks"
+	deploy_nico_core "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/releases/deploy_nico_core/types"
+	deploy_nico "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus/types"
-	deploy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_core/types"
 	"gotest.tools/v3/assert"
 )
 
@@ -34,7 +35,7 @@ func TestWireNicoEventBusChartPath(t *testing.T) {
 	assert.Equal(t, chart, "/opt/nico/chart")
 
 	task = Task{}
-	chart, err = task.chartPath(tasks.WorkflowResults{DeployNicoCore: &deploy_nico_core.Result{ChartPath: "/home/nvidia/nico/checkout/helm"}})
+	chart, err = task.chartPath(tasks.WorkflowResults{DeployNico: &deploy_nico.Result{DeployNicoCore: &deploy_nico_core.Result{ChartPath: "/home/nvidia/nico/checkout/helm"}}})
 	assert.NilError(t, err)
 	assert.Equal(t, chart, "/home/nvidia/nico/checkout/helm")
 

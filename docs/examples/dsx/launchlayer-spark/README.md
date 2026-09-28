@@ -35,9 +35,10 @@ existing site-agent setting:
 
 ```yaml
 tasks:
-  deploy-nico-site-agent:
-    values:
-      envConfig.TEMPORAL_INVENTORY_SCHEDULE: "@every 15s"
+  deploy-nico:
+    deploy-nico-site-agent:
+      values:
+        envConfig.TEMPORAL_INVENTORY_SCHEDULE: "@every 15s"
 ```
 
 Include this setting in the generated DANTE workspace before initial deployment.

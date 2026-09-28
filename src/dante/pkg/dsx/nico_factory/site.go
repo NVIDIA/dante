@@ -230,7 +230,7 @@ func (c Client) PrepareSite(ctx context.Context, r factorytypes.SiteRequest) (fa
 func (c Client) helm(ctx context.Context, release, chart, ns string, values map[string]any) error {
 	cluster, ok := c.Kube.(SiteKubernetes)
 	if !ok {
-		return fmt.Errorf("Helm adapter required")
+		return fmt.Errorf("a Helm adapter is required")
 	}
 	data, _ := json.Marshal(values)
 	_, e := cluster.Helm(ctx, data, "upgrade", "--install", release, chart, "--namespace", ns, "--values", "-", "--wait", "--timeout", "300s")

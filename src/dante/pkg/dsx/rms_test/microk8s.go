@@ -164,7 +164,7 @@ func durationOrDefault(duration, fallback time.Duration) time.Duration {
 }
 
 // Run launches a fresh Job from published images and reports every test step.
-func (c MicroK8sClient) Run(ctx context.Context, req MicroK8sRequest) (Result, error) {
+func (c MicroK8sClient) Run(_ context.Context, req MicroK8sRequest) (Result, error) {
 	result := newRunResult(req.Request)
 	if dante_exec.DefaultExecMode == "dry-run" {
 		if err := dante_exec.RecordActionEvent("run RMS MicroK8s tests", map[string]interface{}{
@@ -178,8 +178,6 @@ func (c MicroK8sClient) Run(ctx context.Context, req MicroK8sRequest) (Result, e
 		return result, err
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout(req.Request, 4*time.Hour))
-	defer cancel()
 	runtime, digest, err := stageRuntime(req.Request)
 	if err != nil {
 		return result, err

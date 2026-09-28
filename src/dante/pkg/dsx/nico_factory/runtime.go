@@ -64,11 +64,11 @@ func (c Client) preflight(ctx context.Context, r Request, p plan) (map[string]an
 	}
 	prior := str(obj(obj(deployment["metadata"])["labels"])[ownerKey])
 	if prior != "" && prior != r.Name {
-		return nil, nil, fmt.Errorf("Core belongs to another simulator fleet")
+		return nil, nil, fmt.Errorf("the Core belongs to another simulator fleet")
 	}
 	containers := array(spec["containers"])
 	if prior == "" && (len(containers) != 1 || len(array(spec["hostAliases"])) != 0) {
-		return nil, nil, fmt.Errorf("Core has preexisting sidecars or host aliases; refusing to overwrite")
+		return nil, nil, fmt.Errorf("the Core has preexisting sidecars or host aliases; refusing to overwrite")
 	}
 	state, e := c.Kube.Get(ctx, r.Namespace, "configmap", r.Name)
 	if e != nil {
@@ -85,14 +85,14 @@ func (c Client) preflight(ctx context.Context, r Request, p plan) (map[string]an
 		return nil, nil, e
 	}
 	if str(obj(secret["data"])["ca.crt"]) == "" {
-		return nil, nil, fmt.Errorf("Core CA Secret must contain ca.crt")
+		return nil, nil, fmt.Errorf("the Core CA Secret must contain ca.crt")
 	}
 	config, e := c.Kube.Get(ctx, r.Namespace, "configmap", r.CoreConfigMap)
 	if e != nil {
 		return nil, nil, e
 	}
 	if config == nil {
-		return nil, nil, fmt.Errorf("Core site ConfigMap is missing")
+		return nil, nil, fmt.Errorf("the Core site ConfigMap is missing")
 	}
 	copyData, _ := json.Marshal(config)
 	var copyConfig map[string]any

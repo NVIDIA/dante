@@ -1,0 +1,184 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package destroy_nico
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/tasks"
+	deploystages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
+	analyze_nico_run "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/validate/analyze_nico_run"
+	stages "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages"
+	destroy_nico_registry "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/build/destroy_nico_registry"
+	destroy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/cluster/destroy_nico_microk8s"
+	destroy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/dpf/destroy_nico_prerequisites"
+	destroy_nico_lab "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/lab/destroy_nico_lab"
+	destroy_nico_core "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/releases/destroy_nico_core"
+	destroy_nico_flow "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/releases/destroy_nico_flow"
+	destroy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/releases/destroy_nico_openapi"
+	destroy_nico_rest "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/releases/destroy_nico_rest"
+	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/releases/destroy_nico_site_agent"
+	destroy_nico_machine_a_tron "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/simulator/destroy_nico_machine_a_tron"
+	deregister_nico_machines "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/vms/deregister_nico_machines"
+	destroy_nico_vms "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/vms/destroy_nico_vms"
+	uninstall_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/vms/uninstall_nico_vm_prereqs"
+	types "github.com/nvidia/dante/src/dante/tasks/destroy_nico/types"
+)
+
+const (
+	TaskName    = "destroy-nico"
+	Description = "Tears the NICo lab down in reverse dependency order: releases, optional simulator, and VM lifecycle stages, prerequisites, lab, cluster, and registry, then analyzes the run"
+)
+
+type Task struct {
+	conf         types.Config
+	workflowConf tasks.WorkflowConfig
+}
+
+func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
+	conf := c.Tasks.DestroyNico
+	switch strings.TrimSpace(conf.ClusterBackend) {
+	case types.ClusterBackendMicroK8s, types.ClusterBackendK3s:
+	default:
+		return nil, fmt.Errorf("%s cluster_backend must be %q or %q, got %q", TaskName, types.ClusterBackendMicroK8s, types.ClusterBackendK3s, conf.ClusterBackend)
+	}
+	return &Task{conf: conf, workflowConf: c}, nil
+}
+
+func (t Task) GetName() string { return TaskName }
+
+// step is one teardown stage. Every stage records its own result on the
+// accumulator, so the orchestrator only needs the error.
+type step struct {
+	name string
+	run  func() error
+}
+
+// Run executes the teardown stages in reverse dependency order. With
+// best_effort (the default, matching the former run_when: always settings on
+// every teardown task) a failed stage does not stop later stages; all failures
+// are reported together. analyze-nico-run always runs last.
+func (t Task) Run(r tasks.WorkflowResults) (out tasks.WorkflowResults, err error) {
+	sr := &stages.Results{Workflow: r}
+	if r.DeployNico != nil {
+		sr.Deploy = *r.DeployNico
+	}
+	defer func() {
+		err = errors.Join(err, t.analyze(sr))
+		result := sr.Result
+		r.DestroyNico = &result
+		out = r
+	}()
+	bestEffort := t.conf.BestEffort == nil || *t.conf.BestEffort
+	var errs []error
+	for _, s := range t.steps(sr) {
+		if stepErr := s.run(); stepErr != nil {
+			log.Error(fmt.Sprintf("%s: %s failed: %s", TaskName, s.name, stepErr))
+			errs = append(errs, stepErr)
+			if !bestEffort {
+				break
+			}
+		}
+	}
+	return r, errors.Join(errs...)
+}
+
+func (t Task) steps(sr *stages.Results) []step {
+	w, c := t.workflowConf, t.conf
+	vm := enabled(c.VMLifecycle)
+	dpf := enabled(c.DPFLifecycle.Enabled)
+	var steps []step
+	add := func(name string, run func() error) {
+		steps = append(steps, step{name: name, run: run})
+	}
+	add("destroy-nico-openapi", func() error {
+		_, err := destroy_nico_openapi.Run(w, c.DestroyNicoOpenapi, sr)
+		return err
+	})
+	if enabled(c.MachineATronLifecycle.Enabled) {
+		add("destroy-nico-machine-a-tron", func() error {
+			_, err := destroy_nico_machine_a_tron.Run(w, c.DestroyNicoMachineATron, sr)
+			return err
+		})
+	}
+	destroyVMs := func() error {
+		_, err := destroy_nico_vms.Run(w, c.DestroyNicoVms, sr)
+		return err
+	}
+	if vm {
+		add("deregister-nico-machines", func() error {
+			_, err := deregister_nico_machines.Run(w, c.DeregisterNicoMachines, sr)
+			return err
+		})
+		// Without DPF the managed-host VMs go before the NICo releases; the DPF
+		// modeled VM stack is removed after its prerequisites instead.
+		if !dpf {
+			add("destroy-nico-vms", destroyVMs)
+		}
+	}
+	add("destroy-nico-site-agent", func() error {
+		_, err := destroy_nico_site_agent.Run(w, c.DestroyNicoSiteAgent, sr)
+		return err
+	})
+	add("destroy-nico-flow", func() error {
+		_, err := destroy_nico_flow.Run(w, c.DestroyNicoFlow, sr)
+		return err
+	})
+	add("destroy-nico-rest", func() error {
+		_, err := destroy_nico_rest.Run(w, c.DestroyNicoRest, sr)
+		return err
+	})
+	add("destroy-nico-core", func() error {
+		_, err := destroy_nico_core.Run(w, c.DestroyNicoCore, sr)
+		return err
+	})
+	add("destroy-nico-prerequisites", func() error {
+		_, err := destroy_nico_prerequisites.Run(w, c.DestroyNicoPrerequisites, sr)
+		return err
+	})
+	if vm && dpf {
+		add("destroy-nico-vms", destroyVMs)
+	}
+	add("destroy-nico-lab", func() error {
+		_, err := destroy_nico_lab.Run(w, c.DestroyNicoLab, sr)
+		return err
+	})
+	if strings.TrimSpace(c.ClusterBackend) == types.ClusterBackendMicroK8s {
+		add("destroy-nico-microk8s", func() error {
+			_, err := destroy_nico_microk8s.Run(w, c.DestroyNicoMicrok8s, sr)
+			return err
+		})
+	}
+	add("destroy-nico-registry", func() error {
+		_, err := destroy_nico_registry.Run(w, c.DestroyNicoRegistry, sr)
+		return err
+	})
+	if vm {
+		add("uninstall-nico-vm-prereqs", func() error {
+			_, err := uninstall_nico_vm_prereqs.Run(w, c.UninstallNicoVmPrereqs, sr)
+			return err
+		})
+	}
+	return steps
+}
+
+// analyze runs the shared analyze-nico-run stage against the deploy-side view
+// of the accumulator, which is the shape that stage reads, then records its
+// result on the destroy accumulator.
+func (t Task) analyze(sr *stages.Results) error {
+	view := &deploystages.Results{Result: sr.Deploy, Workflow: sr.Workflow}
+	result, err := analyze_nico_run.Run(t.workflowConf, t.conf.AnalyzeNicoRun, view)
+	sr.AnalyzeNicoRun = result
+	if err != nil {
+		log.Error(fmt.Sprintf("%s: analyze-nico-run failed: %s", TaskName, err))
+	}
+	return err
+}
+
+func enabled(value *bool) bool {
+	return value != nil && *value
+}

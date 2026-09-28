@@ -30,11 +30,11 @@ func (c Client) request(ctx context.Context, method, url string, payload any) (m
 	req.Header.Set("Content-Type", "application/json")
 	res, e := c.HTTP.Do(req)
 	if e != nil {
-		return nil, fmt.Errorf("Scout API request failed; inspect persisted state before retry")
+		return nil, fmt.Errorf("the Scout API request failed; inspect persisted state before retry")
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return nil, fmt.Errorf("Scout API returned HTTP %d", res.StatusCode)
+		return nil, fmt.Errorf("the Scout API returned HTTP %d", res.StatusCode)
 	}
 	var out map[string]any
 	e = json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&out)
@@ -64,7 +64,7 @@ func (c Client) scout(ctx context.Context, r Request, p plan) (int, error) {
 	}
 	ip := str(obj(active[0]["status"])["podIP"])
 	if ip == "" {
-		return 0, fmt.Errorf("Core Pod has no address")
+		return 0, fmt.Errorf("the Core Pod has no address")
 	}
 	base := "http://" + ip + ":8088"
 	expected := map[string]bool{}
@@ -105,7 +105,7 @@ func (c Client) scout(ctx context.Context, r Request, p plan) (int, error) {
 			return 0, e
 		}
 		if response["success"] != true {
-			return 0, fmt.Errorf("Scout configuration not accepted; inspect persisted state before retry")
+			return 0, fmt.Errorf("the Scout configuration was not accepted; inspect persisted state before retry")
 		}
 	} else if marker == nil || obj(marker["data"])["fingerprint"] != p.Fingerprint {
 		return 0, fmt.Errorf("existing Scout sessions do not have this deployment's enrollment marker")
@@ -117,7 +117,7 @@ func (c Client) scout(ctx context.Context, r Request, p plan) (int, error) {
 		}
 		data := obj(status["data"])
 		if len(array(data["unsupported_sessions"])) > 0 {
-			return 0, fmt.Errorf("Scout image does not support the selected fleet")
+			return 0, fmt.Errorf("the Scout image does not support the selected fleet")
 		}
 		sessions = array(data["sessions"])
 		seen := map[string]bool{}
@@ -126,11 +126,11 @@ func (c Client) scout(ctx context.Context, r Request, p plan) (int, error) {
 			s := obj(raw)
 			label := str(s["equipment"])
 			if !expected[label] || seen[label] {
-				return 0, fmt.Errorf("Scout returned unexpected or duplicate session")
+				return 0, fmt.Errorf("the Scout returned an unexpected or duplicate session")
 			}
 			seen[label] = true
 			if s["state"] == "failed" {
-				return 0, fmt.Errorf("Scout failed for %s; inspect simulator logs; no registration replayed", label)
+				return 0, fmt.Errorf("the Scout failed for %s; inspect simulator logs; no registration replayed", label)
 			}
 			if s["state"] == "succeeded" && s["certificate_received"] == true && str(s["machine_id"]) != "" {
 				succeeded++
