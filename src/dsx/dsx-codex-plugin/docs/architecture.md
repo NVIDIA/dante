@@ -115,7 +115,11 @@ launch can naturally make the selected Machine InUse.
 
 The NICo [presentation contract](../skills/nico/references/response-presentation.md)
 keeps each response focused on selected settings, intended action, observed state,
-and result. All generated documentation, nico-ui, and evidence links belong in a
+and result. It sets short-answer targets and selected STE writing practices,
+without claiming full controlled-language compliance. Relevant deployment facts
+share a compact table of observed state and practical effect. Detailed inventory
+remains in evidence, and shorter answers retain material limitations.
+All generated documentation, nico-ui, and evidence links belong in a
 deduplicated Resources list at the bottom of that response. The agent summarizes
 operations and supporting reads without an unsolicited command transcript.
 An explicit request for CLI or curl commands receives the requested form; asking

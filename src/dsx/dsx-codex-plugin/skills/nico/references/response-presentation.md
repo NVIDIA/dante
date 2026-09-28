@@ -10,6 +10,64 @@ connections, CLI setup, and onboarding. It governs user-facing commentary,
 answers, and generated reports; links inside skill source files remain navigation
 for the agent. Keep the underlying discovery, authorization, and evidence checks.
 
+## Keep the answer proportional to the question
+
+Answer a simple status question in one short paragraph. For an ordinary how-to,
+aim for 150–300 words, including table text and resource labels. An explicit deep
+dive can use 500–800 words. These are editing targets, not minimums or truncation
+limits. Preserve necessary prerequisites, completion checks, material failures,
+and uncertainty even when that requires more space. Honor requests for more detail.
+
+Lead with the answer in one or two sentences. Use a short numbered list for a
+procedure and a small table for comparable facts. Do not force every answer into
+the same template. Explain the path relevant to this deployment first; include
+other paths only when they affect the user's choice. Do not repeat the answer in
+a closing summary or add an offer to continue. State a limitation once, beside
+the claim it limits. Keep detailed discovery and unrelated inventory out of the
+answer. Use only the Resources entries needed to support the explanation.
+
+## Use simple technical English
+
+Apply these practices from [ASD-STE100 Issue 9](https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf)
+to user-facing prose:
+
+- Keep instructions within 20 words per sentence and descriptions within 25.
+  Split long sentences without removing the subject, verb, or necessary articles.
+- Give one instruction per sentence. Use a direct action verb and name the actor
+  when ownership changes, such as provider, tenant, or identity administrator.
+- Use active voice and consistent terms. Explain an unfamiliar abbreviation on
+  first use. Keep exact product names, API fields, resource names, and status values.
+- Give each paragraph one topic. Replace abstract phrases with concrete actions
+  or results. Avoid idioms, semicolons, and long strings of noun modifiers.
+
+This is guidance based on selected STE rules, not verified ASD-STE100 compliance.
+Full compliance also requires the controlled dictionary, approved meanings and
+parts of speech, domain terms, and all applicable writing rules. A word count or
+short-answer target cannot establish compliance. Do not add this qualification
+to every infrastructure answer; state it when asked about the writing standard.
+
+## Show relevant deployment facts together
+
+Include deployment context when it changes the workflow, explains a blocker, or
+helps the user choose a resource. For several comparable facts, prefer a table
+with **Component**, **Observed state**, and **Effect on this task** columns.
+Usually three to six rows are enough. A single fact needs only a sentence.
+
+Put the connection, organization/site, observation time, and source in one short
+line. Choose rows for the relevant service, machine capacity, tenant allocation,
+network, or workload. Include the API version when it affects compatibility.
+Separate sites when their capabilities or state differ. Keep each cell short and
+state the practical effect rather than listing fields without explanation.
+
+Only use observed facts. Label unavailable reads, incomplete coverage, and
+unverified prerequisites where they matter. Do not infer a product is absent
+because it was not inspected. Do not treat API reachability, resource Ready,
+OS boot, and application health as equivalent. Omit irrelevant transport ports,
+credential mechanisms, build timestamps, and empty resource categories.
+Use a compact dependency chain only when relationships explain the workflow.
+Do not run a wider inventory merely to fill a table. Offline answers describe
+the documented components and do not present an example as the user's deployment.
+
 ## Lead with the useful result
 
 Explain what the user needs to know or decide in a short paragraph. For an active

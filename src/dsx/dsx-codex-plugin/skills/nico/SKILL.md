@@ -17,6 +17,8 @@ read client for REST and upstream MCP, with native Codex MCP registration during
 connection setup.
 
 Read [clear responses and resource links](references/response-presentation.md).
+Use its short-answer targets, simple technical English, and compact deployment
+tables when several observed facts affect the answer. Keep deeper evidence linked.
 Explain the workflow and results without CLI or curl commands by default.
 Show commands only when the user explicitly requests them, using only the requested
 interface(s) and the shared command guidance. Summarize supporting checks and keep

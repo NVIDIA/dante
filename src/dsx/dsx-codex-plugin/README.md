@@ -121,6 +121,10 @@ actions even when upstream exposes them as GETs; server-side roles remain author
 
 Use `$nico-health` for a scoped healthcheck or `$nico` for a specific investigation.
 Reports include observation time, target, resource IDs, findings, and coverage limits.
+Routine explanations aim for 150–300 words; explicit deep dives can use 500–800.
+Relevant deployment facts appear in compact tables with their effect on the task.
+Answers use selected ASD-STE100 writing practices, but full STE compliance is not
+verified. Shortening an answer must preserve prerequisites and evidence limits.
 How-to answers explain the requested workflow in prose, using the selected
 connection's known target and relevant resource state. All skills provide CLI,
 curl, or shell commands only when the user specifically requests commands, and
