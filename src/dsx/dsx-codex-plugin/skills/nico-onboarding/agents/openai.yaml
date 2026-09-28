@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Onboarding"
+  short_description: "Guide and resume verified NICo provisioning"
+  default_prompt: "Use $nico-onboarding to guide me through the NICo onboarding steps in order, reuse existing resources, and save verified progress."

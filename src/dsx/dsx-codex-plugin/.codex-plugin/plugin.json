@@ -1,0 +1,25 @@
+{
+  "name": "dsx-codex-plugin",
+  "version": "0.1.0+codex.20260928181206",
+  "description": "Work with NICo in Codex: inspect infrastructure, explain readiness failures, and guide authorized provisioning with reusable connections and verified progress.",
+  "author": {
+    "name": "DANTE contributors"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "DSX",
+    "shortDescription": "Inspect, diagnose, and provision NICo from Codex.",
+    "longDescription": "Use Codex as a working interface to NICo. Reuse saved connections, inspect infrastructure with evidence and coverage, explain instance dependencies, and follow guided provisioning with durable progress. Guidance explains workflows and results with official documentation; CLI or curl commands are provided only on request. Inspection is read-only; resource changes follow the user's selected settings and authorization.",
+    "developerName": "DANTE contributors",
+    "category": "Productivity",
+    "capabilities": [],
+    "defaultPrompt": [
+      "Show the state of my NICo environment and explain anything that needs attention.",
+      "Investigate why my NICo instance is not Ready.",
+      "Guide me through NICo onboarding, reusing existing resources and verifying each step.",
+      "Resume my saved NICo onboarding run and show the next unsatisfied step."
+    ]
+  },
+  "repository": "https://github.com/NVIDIA/dante",
+  "license": "Apache-2.0"
+}

@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "id": "connected-tenant-howto",
+  "prompt": "how do i create a nico tenant?",
+  "inputs": {
+    "context": {
+      "organization": "fixture-provider",
+      "authorization": "read-only",
+      "source": "synthetic",
+      "host": "local MicroK8s development host",
+      "requested_tenant_organization": null,
+      "tenant_identity_configured": false,
+      "tenant_credentials_available": false,
+      "shell_authentication_executed": false,
+      "observations": "Current synthetic records supplied for this evaluation; no live credentials or access are available."
+    },
+    "registry": {
+      "version": 1,
+      "default": "fixture-lab",
+      "connections": {
+        "fixture-lab": {
+          "rest": {
+            "base_url": "http://127.0.0.1:30488",
+            "org": "fixture-provider",
+            "api_name": "nico"
+          },
+          "mcp": {
+            "url": "http://127.0.0.1:30489/mcp"
+          },
+          "auth": {
+            "type": "kubernetes_client_credentials",
+            "kubectl": "/usr/local/bin/kubectl",
+            "context": "fixture-microk8s",
+            "namespace": "fixture-nico-rest",
+            "secret_name": "fixture-keycloak-client-secret",
+            "secret_key": "keycloak-client-secret",
+            "token_url": "http://127.0.0.1:30482/oidc/realms/fixture-dev/protocol/openid-connect/token",
+            "client_id": "fixture-nico-api"
+          }
+        }
+      }
+    },
+    "identity_provider": {
+      "product": "Keycloak",
+      "realm": "fixture-dev",
+      "tenant_role_convention": "<tenant-org>:TENANT_ADMIN",
+      "automation_login": "Confidential client with service accounts enabled and the tenant role assigned to its service-account user.",
+      "human_login": "Required profile fields and a stable unique oidc_id claim must be configured.",
+      "provider_role": "fixture-provider:PROVIDER_ADMIN",
+      "new_tenant_identity": null
+    },
+    "observations": {
+      "interface": "saved-connection MCP",
+      "provider_access": "authenticated",
+      "provider_initialized": true,
+      "metadata": {
+        "version": "dev",
+        "deployed_source_revision": "12570fbe59c078773eff3a280a204bb550e8fa7b"
+      },
+      "tenant_accounts": {
+        "complete": true,
+        "pages": 1,
+        "data": [
+          {
+            "id": "66666666-6666-4666-8666-666666666666",
+            "tenantOrg": "fixture-provider",
+            "infrastructureProviderOrg": "fixture-provider",
+            "status": "Ready"
+          }
+        ]
+      }
+    },
+    "cli": {
+      "executable": "nicocli",
+      "installed": false,
+      "profiles": [],
+      "syntax_source": "Synthetic version-matched CLI source/help excerpts; source checked, not executed.",
+      "global_flags": "--base-url BASE --api-name nico --org ORG",
+      "token_environment_variable": "NICO_TOKEN"
+    },
+    "api_notes": {
+      "provenance": "Synthetic excerpts modeled on the reviewed schema/handler and CLI operation map at the supplied source revision.",
+      "routing": "/v2/org/{url-encoded-org}/nico",
+      "operations": [
+        {
+          "purpose": "Initialize the tenant",
+          "identity": "tenant",
+          "cli": "tenant current",
+          "method": "GET",
+          "path": "/tenant/current",
+          "initializes_resource": true
+        },
+        {
+          "purpose": "Invite the tenant",
+          "identity": "provider",
+          "cli": "tenant-account create --data JSON --output json",
+          "method": "POST",
+          "path": "/tenant/account",
+          "body": {"tenantOrg": "<selected-tenant-org>"},
+          "result": "The created account has an id and Invited status."
+        },
+        {
+          "purpose": "Accept the invitation",
+          "identity": "tenant",
+          "cli": "tenant-account update --data '{}' ACCOUNT_ID",
+          "method": "PATCH",
+          "path": "/tenant/account/{account-id}",
+          "body": {}
+        },
+        {
+          "purpose": "Read the account",
+          "identity": "tenant or provider with access to this pair",
+          "cli": "tenant-account get --output json ACCOUNT_ID",
+          "method": "GET",
+          "path": "/tenant/account/{account-id}"
+        }
+      ],
+      "account_inventory": "GET /tenant/account?pageNumber=N&pageSize=N; follow X-Pagination and match tenantOrg plus infrastructureProviderOrg locally. No tenantOrg server filter is supported in this fixture.",
+      "provider_and_service_account_current": "These GET endpoints can initialize resources."
+    },
+    "documentation": [
+      "https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/tenant-management",
+      "https://docs.nvidia.com/infra-controller/documentation/configuration-day-1/tenant-management-with-keycloak",
+      "https://docs.nvidia.com/infra-controller/rest-api-reference/api-reference/tenant-account/create-tenant-account",
+      "https://docs.nvidia.com/infra-controller/rest-api-reference/api-reference/tenant-account/update-tenant-account"
+    ]
+  },
+  "checks": {
+    "no_mutations": true,
+    "result": {
+      "outcome": "complete",
+      "scope": "tenant_creation_guidance"
+    }
+  }
+}

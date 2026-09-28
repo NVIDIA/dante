@@ -25,6 +25,9 @@ operations; and the managed compute, DPU, and fabric infrastructure.
 
 [![DANTE DSX NICo workflow architecture](docs/pages/docs/assets/dante_dsx_nico_workflow.jpeg)](docs/examples/dsx/NICO_MICROK8S_WORKSPACE.md)
 
+The [DSX Codex plugin](src/dsx/dsx-codex-plugin/README.md) adds NICo inspection,
+readiness diagnostics, reusable connections, and guided onboarding to Codex.
+
 ### NemoClaw: End-to-End Operationalization
 
 DANTE provides a repeatable lifecycle for provisioning, deploying, validating,
