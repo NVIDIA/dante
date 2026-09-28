@@ -33,6 +33,12 @@ var imageDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var imageTag = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 
 func normalize(req Request) Request {
+	if req.RedfishSerialFormat == "" {
+		req.RedfishSerialFormat = "legacy"
+	}
+	if req.EndpointMode == "" {
+		req.EndpointMode = "services"
+	}
 	if req.Namespace == "" {
 		req.Namespace = "stratumsim"
 	}
@@ -69,6 +75,12 @@ func validateIdentity(namespace, name string) error {
 }
 
 func validate(req Request) error {
+	if req.RedfishSerialFormat != "legacy" && req.RedfishSerialFormat != "compact32" {
+		return fmt.Errorf("redfish_serial_format must be legacy or compact32")
+	}
+	if req.EndpointMode != "services" && req.EndpointMode != "pod-ports" {
+		return fmt.Errorf("endpoint_mode must be services or pod-ports")
+	}
 	if err := validateIdentity(req.Namespace, req.Name); err != nil {
 		return err
 	}
@@ -155,7 +167,7 @@ func configMap(req Request, dataset, selection string) map[string]any {
 	return map[string]any{
 		"apiVersion": "v1", "kind": "ConfigMap",
 		"metadata": metadata(req, req.Name+"-config", dataset, selection),
-		"data":     map[string]any{"SIMULATOR_API_PORT": strconv.Itoa(apiPort), "RUST_LOG": "info"},
+		"data":     map[string]any{"SIMULATOR_API_PORT": strconv.Itoa(apiPort), "RUST_LOG": "info", "STRATUMSIM_REDFISH_SERIAL_FORMAT": req.RedfishSerialFormat},
 	}
 }
 
@@ -193,6 +205,7 @@ func deployment(req Request, dataset, selection string) map[string]any {
 					"containers": []any{map[string]any{
 						"name": "stratumsim", "image": req.Image, "imagePullPolicy": "IfNotPresent",
 						"args":    []string{"--db-mode", "memory"},
+						"env":     []any{map[string]any{"name": "STRATUMSIM_REDFISH_SERIAL_FORMAT", "value": req.RedfishSerialFormat}},
 						"envFrom": []any{map[string]any{"configMapRef": map[string]any{"name": req.Name + "-config"}}},
 						"ports":   []any{map[string]any{"name": "api", "containerPort": apiPort}},
 						"resources": map[string]any{

@@ -176,8 +176,8 @@ func validateProtocol(p Protocol, enabled bool, listeners map[string]bool) error
 	if ip.IsLoopback() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
 		return errors.New("dataset protocol bind address must be reachable through Pod networking; use a wildcard bind")
 	}
-	if p.EndpointMode != "" && p.EndpointMode != "direct" {
-		return errors.New("dataset protocol endpoint_mode must be direct for device Services")
+	if p.EndpointMode != "" && p.EndpointMode != "direct" && p.EndpointMode != "port_map" {
+		return errors.New("dataset protocol endpoint_mode must be direct or port_map for device Services")
 	}
 	ports := []int{p.Port}
 	if strings.EqualFold(p.Type, "NVOS") {

@@ -3,6 +3,28 @@
 
 package nico
 
+import (
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+)
+
+func setSiteAgentCoreAddress(values map[string]any, address string) error {
+	if address == "" {
+		return nil
+	}
+	host, port, err := net.SplitHostPort(address)
+	n, parseErr := strconv.Atoi(port)
+	if err != nil || parseErr != nil || n < 1 || n > 65535 || host == "" || strings.ContainsAny(host, " /\t\r\n") {
+		return fmt.Errorf("site-agent core_address must be a valid host:port")
+	}
+	for _, field := range []string{"CORE_GRPC_ADDRESS", "CARBIDE_ADDRESS", "NICO_ADDRESS"} {
+		setNestedValue(values, "envConfig."+field, address)
+	}
+	return nil
+}
+
 const (
 	nicoPostgresServiceDNS     = "nico-pg-cluster.postgres.svc.cluster.local."
 	nicoCoreServiceDNS         = "nico-api.nico-system.svc.cluster.local."

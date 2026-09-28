@@ -10,8 +10,9 @@ SPDX-License-Identifier: Apache-2.0
 `deploy-stratum-sim` installs one StratumSIM development runtime in the existing
 Kubernetes cluster reached through the workflow's SSH host. It loads a local
 equipment dataset, starts the selected racks, reads the running simulator's
-actual listener ports, and creates a stable ClusterIP Service for each device
-management interface. It is independently usable alongside NICo and RMS.
+actual listener ports, and by default creates a stable ClusterIP Service for each device
+management interface. Set `endpoint_mode: pod-ports` for large inventory labs that cannot
+allocate one Service IP per management interface. It is independently usable alongside NICo and RMS.
 
 The deployment has one replica, a `Recreate` strategy, resource requests and
 limits, and API startup, readiness, and liveness probes. Runtime environment
@@ -40,7 +41,8 @@ not a qualification of any currently available image.
 
 Dataset files must be regular YAML or JSON files of at most 32 MiB inside the
 workspace, with unique equipment labels and unambiguous listener ports.
-Explicit multiplexed or header-routed endpoints are unsupported. Listeners must
+Legacy `direct` and native `port_map` protocol modes are supported.
+Multiplexed or header-routed endpoints are unsupported. Listeners must
 bind to pod-reachable addresses, normally `0.0.0.0`, and avoid the reserved
 API/WebTransport ports 8088 and 8089. All dataset inventory is loaded; only the
 selected enabled equipment listeners are started.
@@ -54,12 +56,21 @@ selected enabled equipment listeners are started.
 | SSH/SFTP | Switch NVOS | 22/TCP | Observed SSH listener |
 | NMX-C | Switch NVOS | 9370/TCP | Observed NMX-C listener |
 | gNMI | Switch NVOS | 9339/TCP | Observed gNMI listener, when present |
+| `redfish_serial_format` | `legacy` | `legacy` (default) or `compact32`. Requires Stratum support; choose before enrollment and verify observed serials. |
 
 BMC and NVOS receive separate, Kubernetes-allocated IP addresses. The task
 preserves existing Service IPs on repeated deployment and verifies TCP
 reachability from the SSH host. Services are internal to the cluster; NICo and
 RMS must be able to reach its Service network. Other protocols are reported in
 `unsupported_protocols` without a fabricated endpoint.
+
+In `pod-ports` mode, endpoints use the current ready Pod IP and the observed
+native listener ports. Only the API Service is created. Device `service` and
+`dns_name` fields are empty. Rerun after Pod replacement to refresh addresses;
+consumers must refresh their saved endpoints too. This mode does not provide
+stable per-device IPs or NICo DHCP discovery. It is suitable for explicit-port
+RMS calls and expected-inventory preparation. Switching away from existing
+per-device Services requires an explicit simulator reset or a separate instance.
 
 ### Lifecycle and integration boundary
 
@@ -91,6 +102,7 @@ and acceptance procedures against the resulting inventory.
 | `skip` | boolean | `false` | No | Skip deployment |
 | `namespace` | string | `stratumsim` | No | Namespace for owned resources; existing namespaces are retained |
 | `name` | string | `stratumsim` | No | Instance identity; DNS label, at most 40 characters |
+| `endpoint_mode` | string | `services` | No | `services` for stable per-device ClusterIPs, or `pod-ports` for observed Pod IP and native ports |
 | `image` | string | — | Yes | Compatible runtime image with an explicit version tag or full SHA-256 digest; moving tags such as `latest` and `main` are rejected |
 | `dataset_file` | path | — | Yes | Local equipment YAML/JSON inside the workspace; relative paths resolve from the workspace |
 | `racks` | list of strings | First rack by sorted label | No | Rack labels to start; `["*"]` selects all; datasets without racks select all equipment |
