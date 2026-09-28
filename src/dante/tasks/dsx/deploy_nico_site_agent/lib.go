@@ -35,6 +35,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice("deploy-nico-site-agent skipped")
 		return r, nil
 	}
+	if (t.conf.Manage == nil || *t.conf.Manage) && t.conf.Namespace != "" && t.conf.Namespace != "nico-rest" {
+		if t.conf.PrepareDependencies == nil || *t.conf.PrepareDependencies || t.conf.CoreAddress == "" {
+			return r, fmt.Errorf("a separate site namespace requires prepare_dependencies: false, an API-registered site_uuid, and an explicit core_address; the default bootstrap manages only nico-rest")
+		}
+	}
 	source, values := t.conf.SourcePath, t.conf.ValuesPath
 	if r.ConfigureNico != nil {
 		if source == "" {
@@ -95,7 +100,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		RelativeValues: "helm-prereqs/values/nico-site-agent.yaml",
 		Release:        "nico-rest-site-agent", Namespace: "nico-rest",
 		Values: imageDefaults,
-	}, client.DeploySiteAgent)
+	}, func(req nico.ChartRequest) (nico.PhaseResult, error) {
+		return client.DeploySiteAgentAt(req, conf.CoreAddress)
+	})
 	if err != nil {
 		return r, err
 	}

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"golang.org/x/sync/errgroup"
 	"io"
 	"net"
 	"net/http"
@@ -203,23 +204,39 @@ func (c *Client) Discover(ctx context.Context, d *Dataset, selected []Equipment)
 	for _, item := range d.inventory {
 		items[item.Label] = item
 	}
+	type simulatorDetail struct {
+		Label       string       `json:"label"`
+		Type        string       `json:"equipment_type"`
+		Connections []Connection `json:"connections"`
+	}
+	details := make([]simulatorDetail, len(selected))
+	group, readCtx := errgroup.WithContext(ctx)
+	group.SetLimit(8)
+	for i, item := range selected {
+		if !item.Enabled || len(item.Protocols) == 0 {
+			continue
+		}
+		i, item := i, item
+		group.Go(func() error {
+			if !status[item.Label].Running {
+				return ErrNotReady
+			}
+			return c.request(readCtx, http.MethodGet, "/api/v1/simulators/"+url.PathEscape(item.Label), nil, &details[i])
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
 	devices := []Device{}
 	listeners := map[string]bool{}
-	for _, item := range selected {
+	for i, item := range selected {
 		if !item.Enabled || len(item.Protocols) == 0 {
 			continue
 		}
 		if !status[item.Label].Running {
 			return nil, ErrNotReady
 		}
-		var detail struct {
-			Label       string       `json:"label"`
-			Type        string       `json:"equipment_type"`
-			Connections []Connection `json:"connections"`
-		}
-		if err := c.request(ctx, http.MethodGet, "/api/v1/simulators/"+url.PathEscape(item.Label), nil, &detail); err != nil {
-			return nil, err
-		}
+		detail := details[i]
 		if (detail.Label != "" && detail.Label != item.Label) || (detail.Type != "" && detail.Type != item.Type) {
 			return nil, ErrDatasetMismatch
 		}

@@ -30,6 +30,7 @@ type Device struct {
 }
 
 type Result struct {
+	EndpointMode  string   `json:"endpoint_mode" yaml:"endpoint_mode"`
 	Namespace     string   `json:"namespace" yaml:"namespace"`
 	Name          string   `json:"name" yaml:"name"`
 	DatasetSHA256 string   `json:"dataset_sha256" yaml:"dataset_sha256"`

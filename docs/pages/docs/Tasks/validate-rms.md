@@ -19,7 +19,7 @@ For `global.environment: microk8s`, `validate-rms` uses the pinned images from
 the preceding `deploy-rms` and `deploy-rms-tests` results. It runs the same
 procedure in a fresh Kubernetes Job without rebuilding images. The Job has one network
 namespace for the device environment, setup, two RMS processes, and runner.
-See the [MicroK8s workflow example](../../../examples/dsx/RMS_MICROK8S.md).
+See the [MicroK8s workflow example](https://github.com/NVIDIA/dante/blob/dev/docs/examples/dsx/RMS_MICROK8S.md).
 
 ## Test groups
 

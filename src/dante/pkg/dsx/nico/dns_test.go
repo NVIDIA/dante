@@ -92,3 +92,15 @@ func nestedString(t *testing.T, values map[string]any, path ...string) string {
 	assert.Assert(t, ok, "DNS value path %v is not a string", path)
 	return value
 }
+
+func TestExplicitSiteAgentCoreAddressPreservesSiteIsolation(t *testing.T) {
+	values := map[string]any{}
+	forceSiteAgentServiceDNS(values)
+	address := "nico-stratum-api.nico-stratum.svc.cluster.local.:1079"
+	assert.NilError(t, setSiteAgentCoreAddress(values, address))
+	for _, key := range []string{"CORE_GRPC_ADDRESS", "CARBIDE_ADDRESS", "NICO_ADDRESS"} {
+		assert.Equal(t, nestedString(t, values, "envConfig", key), address)
+	}
+	assert.Equal(t, nestedString(t, values, "envConfig", "TEMPORAL_HOST"), temporalHeadlessServiceDNS)
+	assert.Assert(t, setSiteAgentCoreAddress(values, "https://wrong-host") != nil)
+}
