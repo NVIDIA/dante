@@ -20,7 +20,7 @@ It retries only bare HTTP `.tgz` chart-download errors with status 429, 500, 502
 503, or 504, before Helm applies the release. Defaults are three total attempts
 with 5- and 10-second delays, configurable through `ChartDownloadAttempts` and
 `ChartDownloadRetryDelay` on `PrerequisitesRequest` and the corresponding
-[task YAML parameters](../Tasks/deploy-nico-prerequisites.md). Setting attempts
+[`deploy-nico.deploy-nico-prerequisites` task YAML parameters](../Tasks/deploy-nico.md#deploy-nico-prerequisites). Setting attempts
 to one disables retries. Hook, API, readiness, TLS, and other HTTP failures stop
 immediately. The installer and earlier releases are not replayed. Both local
 and remote execution use the same wrapper; dry-run records it through the
@@ -33,12 +33,13 @@ the request lifetime and are never included in operation results, logs, or
 archived reports.
 
 The client also issues and revokes short-lived identities from NICo's dedicated
-`nico-cli-client` Vault role. `exercise-nico-machine-flow` uses those identities
+`nico-cli-client` Vault role. The `exercise-nico-machine-flow` stage of
+`deploy-nico` uses those identities
 to call Forge directly over a local mTLS tunnel, reconcile the DPU BMC
 credentials for the population assigned to full lifecycle onboarding, and
 enable Site Explorer Machine creation only after all corresponding Expected
 Machines exist. The client also reads Forge's
-`GetAllExpectedMachinesLinked` result so the task can wait for Core's predicted
+`GetAllExpectedMachinesLinked` result so the stage can wait for Core's predicted
 host links before allowing the DPUs to cross the one-shot PXE boundary. Vault
 tokens stay on the remote host, private keys remain in memory, and API
 descriptors are discovered from the running server rather than copied from
@@ -49,7 +50,7 @@ NICo's private generated Go module.
 performs one observation per call; this classification must never be used to
 replay a Forge mutation.
 
-`deploy-nico-vms` uses the same in-memory identity and reflected Forge contract
+The `deploy-nico-vms` stage uses the same in-memory identity and reflected Forge contract
 to call `DiscoverMachine(create_machine=true)` for exactly the leading
 `force_inject` population. Dante supplies each DPU's real DHCP-created
 Machine-interface ID and deterministic BlueField hardware identity, discards
@@ -115,9 +116,9 @@ The NICo client uses existing workflow configuration rather than adding a new to
 
 | Input | Source | Description |
 |---|---|---|
-| Kubeconfig | `k8s.kubeconfig_path` or earlier task result | Kubernetes cluster targeted by deploy and validation operations |
-| NICo checkout | `configure-nico.source_path` or deploy task `source_path` | Unified NVIDIA `infra-controller` checkout containing `helm/` and `helm-prereqs/` |
-| Values | Task `values_path` or `configure-nico` result | Site-specific Helm values kept outside DANTE source |
+| Kubeconfig | `k8s.kubeconfig_path` or earlier stage result | Kubernetes cluster targeted by deploy and validation operations |
+| NICo checkout | `deploy-nico.configure-nico.source_path` or a stage block's `source_path` | Unified NVIDIA `infra-controller` checkout containing `helm/` and `helm-prereqs/` |
+| Values | Stage block `values_path` or `configure-nico` stage result | Site-specific Helm values kept outside DANTE source |
 
 REST database credentials are read from the operator-generated `nico-rest-pg-creds` Secret and written only to a mode-0600 temporary Helm values file. They are not placed in command arguments or task results.
 
@@ -127,16 +128,13 @@ Set `global.exec_mode: dry-run`. Prerequisite, bootstrap, Helm, and Kubernetes o
 
 ## Related tasks
 
-- `configure-nico`
-- `deploy-nico-prerequisites`
-- `deploy-nico-core`
-- `deploy-nico-rest`
-- `deploy-nico-flow`
-- `deploy-nico-site-agent`
-- `nico-add-machine-a-tron-instance`
-- `destroy-nico-machine-a-tron`
-- `populate-mock-aifactory-data`
-- `destroy-mock-aifactory-data`
-- `validate-nico`
-- `exercise-nico-machine-flow`
-- `destroy-nico-vms`
+- [`deploy-nico`](../Tasks/deploy-nico.md), through its `configure-nico`,
+  `deploy-nico-prerequisites`, `deploy-nico-core`, `deploy-nico-rest`,
+  `deploy-nico-flow`, `deploy-nico-site-agent`,
+  `nico-add-machine-a-tron-instance`, `deploy-nico-vms`,
+  `exercise-nico-machine-flow`, and `validate-nico` stage blocks
+- [`destroy-nico`](../Tasks/destroy-nico.md), through its
+  `destroy-nico-machine-a-tron`, `destroy-nico-vms`, and
+  `deregister-nico-machines` stage blocks
+- [`populate-mock-aifactory-data`](../Tasks/populate-mock-aifactory-data.md)
+- [`destroy-mock-aifactory-data`](../Tasks/destroy-mock-aifactory-data.md)

@@ -254,8 +254,8 @@ func runLoggedCommand(
 	logPath string,
 	appendLog bool,
 ) error {
-	var stdout io.Writer = io.Discard
-	var stderr io.Writer = io.Discard
+	var stdout = io.Discard
+	var stderr = io.Discard
 	var logFile *os.File
 	if dante_exec.DefaultExecMode != "dry-run" {
 		if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {

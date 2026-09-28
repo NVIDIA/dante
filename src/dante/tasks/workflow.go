@@ -19,6 +19,7 @@ import (
 	deploy_k8s "github.com/nvidia/dante/src/dante/tasks/deploy_k8s/types"
 	deploy_lls "github.com/nvidia/dante/src/dante/tasks/deploy_lls/types"
 	deploy_memcached "github.com/nvidia/dante/src/dante/tasks/deploy_memcached/types"
+	deploy_nico "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
 	deploy_notifications "github.com/nvidia/dante/src/dante/tasks/deploy_notifications/types"
 	deploy_nvca_operator "github.com/nvidia/dante/src/dante/tasks/deploy_nvca_operator/types"
 	deploy_nvcf_byoc "github.com/nvidia/dante/src/dante/tasks/deploy_nvcf_byoc/types"
@@ -36,6 +37,7 @@ import (
 	destroy_gxcache "github.com/nvidia/dante/src/dante/tasks/destroy_gxcache/types"
 	destroy_k8s "github.com/nvidia/dante/src/dante/tasks/destroy_k8s/types"
 	destroy_lls "github.com/nvidia/dante/src/dante/tasks/destroy_lls/types"
+	destroy_nico "github.com/nvidia/dante/src/dante/tasks/destroy_nico/types"
 	destroy_notifications "github.com/nvidia/dante/src/dante/tasks/destroy_notifications/types"
 	destroy_nvcf_container_registries "github.com/nvidia/dante/src/dante/tasks/destroy_nvcf_container_registries/types"
 	destroy_nvcf_control_plane "github.com/nvidia/dante/src/dante/tasks/destroy_nvcf_control_plane/types"
@@ -54,64 +56,21 @@ import (
 	seed_event_bus_ngc_creds "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds/types"
 	validate_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/validate_event_bus/types"
 	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus/types"
-	analyze_nico_run "github.com/nvidia/dante/src/dante/tasks/dsx/analyze_nico_run/types"
-	build_nico_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_images/types"
-	build_nico_simulator_images "github.com/nvidia/dante/src/dante/tasks/dsx/build_nico_simulator_images/types"
 	build_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/build_rms_tests/types"
-	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source/types"
-	configure_nico "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico/types"
-	configure_nico_registry_trust "github.com/nvidia/dante/src/dante/tasks/dsx/configure_nico_registry_trust/types"
 	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet/types"
-	deploy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_core/types"
-	deploy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_flow/types"
-	deploy_nico_k3s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_k3s/types"
-	deploy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_microk8s/types"
-	deploy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_openapi/types"
-	deploy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_prerequisites/types"
-	deploy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_registry/types"
-	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rest/types"
 	deploy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rms/types"
-	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_site_agent/types"
-	deploy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_vms/types"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms/types"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests/types"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
-	deregister_nico_machines "github.com/nvidia/dante/src/dante/tasks/dsx/deregister_nico_machines/types"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data/types"
-	destroy_nico_core "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_core/types"
-	destroy_nico_flow "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_flow/types"
-	destroy_nico_lab "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_lab/types"
-	destroy_nico_machine_a_tron "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_machine_a_tron/types"
-	destroy_nico_microk8s "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_microk8s/types"
-	destroy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_openapi/types"
-	destroy_nico_prerequisites "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_prerequisites/types"
-	destroy_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_registry/types"
-	destroy_nico_rest "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rest/types"
 	destroy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rms/types"
-	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_site_agent/types"
-	destroy_nico_vms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_vms/types"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms/types"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests/types"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim/types"
-	diagnose_nico "github.com/nvidia/dante/src/dante/tasks/dsx/diagnose_nico/types"
-	exercise_nico_machine_flow "github.com/nvidia/dante/src/dante/tasks/dsx/exercise_nico_machine_flow/types"
-	export_nico_kubeconfig "github.com/nvidia/dante/src/dante/tasks/dsx/export_nico_kubeconfig/types"
-	import_nico_expected_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/import_nico_expected_inventory/types"
-	install_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/install_nico_vm_prereqs/types"
-	nico_add_machine_a_tron_instance "github.com/nvidia/dante/src/dante/tasks/dsx/nico_add_machine_a_tron_instance/types"
 	populate_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/populate_mock_aifactory_data/types"
-	prepare_nico_dpf "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_dpf/types"
-	prepare_nico_lab_config "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_lab_config/types"
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory/types"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site/types"
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets/types"
-	recreate_nico_hosts "github.com/nvidia/dante/src/dante/tasks/dsx/recreate_nico_hosts/types"
-	register_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/register_nico_simulator_site/types"
-	uninstall_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/dsx/uninstall_nico_vm_prereqs/types"
-	validate_nico "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico/types"
-	validate_nico_build_host "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_build_host/types"
-	validate_nico_hardware "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_hardware/types"
-	validate_nico_registry "github.com/nvidia/dante/src/dante/tasks/dsx/validate_nico_registry/types"
 	validate_rms "github.com/nvidia/dante/src/dante/tasks/dsx/validate_rms/types"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy/types"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config/types"
@@ -198,6 +157,7 @@ type TasksConfig struct {
 	DeployK8s                        deploy_k8s.Config                          `yaml:"deploy-k8s"`
 	DeployLls                        deploy_lls.Config                          `yaml:"deploy-lls"`
 	DeployMemcached                  deploy_memcached.Config                    `yaml:"deploy-memcached"`
+	DeployNico                       deploy_nico.Config                         `yaml:"deploy-nico"`
 	DeployNotifications              deploy_notifications.Config                `yaml:"deploy-notifications"`
 	DeployNvcaOperator               deploy_nvca_operator.Config                `yaml:"deploy-nvca-operator"`
 	DeployNvcfByoc                   deploy_nvcf_byoc.Config                    `yaml:"deploy-nvcf-byoc"`
@@ -215,6 +175,7 @@ type TasksConfig struct {
 	DestroyGxcache                   destroy_gxcache.Config                     `yaml:"destroy-gxcache"`
 	DestroyK8s                       destroy_k8s.Config                         `yaml:"destroy-k8s"`
 	DestroyLls                       destroy_lls.Config                         `yaml:"destroy-lls"`
+	DestroyNico                      destroy_nico.Config                        `yaml:"destroy-nico"`
 	DestroyNotifications             destroy_notifications.Config               `yaml:"destroy-notifications"`
 	DestroyNvcfContainerRegistries   destroy_nvcf_container_registries.Config   `yaml:"destroy-nvcf-container-registries"`
 	DestroyNvcfControlPlane          destroy_nvcf_control_plane.Config          `yaml:"destroy-nvcf-control-plane"`
@@ -224,64 +185,21 @@ type TasksConfig struct {
 	DestroyStorageApiDiscovery       destroy_storage_api_discovery.Config       `yaml:"destroy-storage-api-discovery"`
 	DestroyStorageApiStorage         destroy_storage_api_storage.Config         `yaml:"destroy-storage-api-storage"`
 	DestroyUcc                       destroy_ucc.Config                         `yaml:"destroy-ucc"`
-	AnalyzeNicoRun                   analyze_nico_run.Config                    `yaml:"analyze-nico-run"`
-	BuildNicoImages                  build_nico_images.Config                   `yaml:"build-nico-images"`
-	BuildNicoSimulatorImages         build_nico_simulator_images.Config         `yaml:"build-nico-simulator-images"`
 	BuildRmsTests                    build_rms_tests.Config                     `yaml:"build-rms-tests"`
-	CheckoutNicoSource               checkout_nico_source.Config                `yaml:"checkout-nico-source"`
-	ConfigureNico                    configure_nico.Config                      `yaml:"configure-nico"`
-	ConfigureNicoRegistryTrust       configure_nico_registry_trust.Config       `yaml:"configure-nico-registry-trust"`
 	ConnectNicoSimulatorFleet        connect_nico_simulator_fleet.Config        `yaml:"connect-nico-simulator-fleet"`
-	DeployNicoCore                   deploy_nico_core.Config                    `yaml:"deploy-nico-core"`
-	DeployNicoFlow                   deploy_nico_flow.Config                    `yaml:"deploy-nico-flow"`
-	DeployNicoK3s                    deploy_nico_k3s.Config                     `yaml:"deploy-nico-k3s"`
-	DeployNicoMicrok8s               deploy_nico_microk8s.Config                `yaml:"deploy-nico-microk8s"`
-	DeployNicoOpenapi                deploy_nico_openapi.Config                 `yaml:"deploy-nico-openapi"`
-	DeployNicoPrerequisites          deploy_nico_prerequisites.Config           `yaml:"deploy-nico-prerequisites"`
-	DeployNicoRegistry               deploy_nico_registry.Config                `yaml:"deploy-nico-registry"`
-	DeployNicoRest                   deploy_nico_rest.Config                    `yaml:"deploy-nico-rest"`
 	DeployNicoRms                    deploy_nico_rms.Config                     `yaml:"deploy-nico-rms"`
-	DeployNicoSiteAgent              deploy_nico_site_agent.Config              `yaml:"deploy-nico-site-agent"`
-	DeployNicoVms                    deploy_nico_vms.Config                     `yaml:"deploy-nico-vms"`
 	DeployRms                        deploy_rms.Config                          `yaml:"deploy-rms"`
 	DeployRmsTests                   deploy_rms_tests.Config                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 deploy_stratum_sim.Config                  `yaml:"deploy-stratum-sim"`
-	DeregisterNicoMachines           deregister_nico_machines.Config            `yaml:"deregister-nico-machines"`
 	DestroyMockAifactoryData         destroy_mock_aifactory_data.Config         `yaml:"destroy-mock-aifactory-data"`
-	DestroyNicoCore                  destroy_nico_core.Config                   `yaml:"destroy-nico-core"`
-	DestroyNicoFlow                  destroy_nico_flow.Config                   `yaml:"destroy-nico-flow"`
-	DestroyNicoLab                   destroy_nico_lab.Config                    `yaml:"destroy-nico-lab"`
-	DestroyNicoMachineATron          destroy_nico_machine_a_tron.Config         `yaml:"destroy-nico-machine-a-tron"`
-	DestroyNicoMicrok8s              destroy_nico_microk8s.Config               `yaml:"destroy-nico-microk8s"`
-	DestroyNicoOpenapi               destroy_nico_openapi.Config                `yaml:"destroy-nico-openapi"`
-	DestroyNicoPrerequisites         destroy_nico_prerequisites.Config          `yaml:"destroy-nico-prerequisites"`
-	DestroyNicoRegistry              destroy_nico_registry.Config               `yaml:"destroy-nico-registry"`
-	DestroyNicoRest                  destroy_nico_rest.Config                   `yaml:"destroy-nico-rest"`
 	DestroyNicoRms                   destroy_nico_rms.Config                    `yaml:"destroy-nico-rms"`
-	DestroyNicoSiteAgent             destroy_nico_site_agent.Config             `yaml:"destroy-nico-site-agent"`
-	DestroyNicoVms                   destroy_nico_vms.Config                    `yaml:"destroy-nico-vms"`
 	DestroyRms                       destroy_rms.Config                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  destroy_rms_tests.Config                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                destroy_stratum_sim.Config                 `yaml:"destroy-stratum-sim"`
-	DiagnoseNico                     diagnose_nico.Config                       `yaml:"diagnose-nico"`
-	ExerciseNicoMachineFlow          exercise_nico_machine_flow.Config          `yaml:"exercise-nico-machine-flow"`
-	ExportNicoKubeconfig             export_nico_kubeconfig.Config              `yaml:"export-nico-kubeconfig"`
-	ImportNicoExpectedInventory      import_nico_expected_inventory.Config      `yaml:"import-nico-expected-inventory"`
-	InstallNicoVmPrereqs             install_nico_vm_prereqs.Config             `yaml:"install-nico-vm-prereqs"`
-	NicoAddMachineATronInstance      nico_add_machine_a_tron_instance.Config    `yaml:"nico-add-machine-a-tron-instance"`
 	PopulateMockAifactoryData        populate_mock_aifactory_data.Config        `yaml:"populate-mock-aifactory-data"`
-	PrepareNicoDpf                   prepare_nico_dpf.Config                    `yaml:"prepare-nico-dpf"`
-	PrepareNicoLabConfig             prepare_nico_lab_config.Config             `yaml:"prepare-nico-lab-config"`
 	PrepareNicoSimulatorInventory    prepare_nico_simulator_inventory.Config    `yaml:"prepare-nico-simulator-inventory"`
 	PrepareNicoSimulatorSite         prepare_nico_simulator_site.Config         `yaml:"prepare-nico-simulator-site"`
 	PrepareRmsStratumsimAssets       prepare_rms_stratumsim_assets.Config       `yaml:"prepare-rms-stratumsim-assets"`
-	RecreateNicoHosts                recreate_nico_hosts.Config                 `yaml:"recreate-nico-hosts"`
-	RegisterNicoSimulatorSite        register_nico_simulator_site.Config        `yaml:"register-nico-simulator-site"`
-	UninstallNicoVmPrereqs           uninstall_nico_vm_prereqs.Config           `yaml:"uninstall-nico-vm-prereqs"`
-	ValidateNico                     validate_nico.Config                       `yaml:"validate-nico"`
-	ValidateNicoBuildHost            validate_nico_build_host.Config            `yaml:"validate-nico-build-host"`
-	ValidateNicoHardware             validate_nico_hardware.Config              `yaml:"validate-nico-hardware"`
-	ValidateNicoRegistry             validate_nico_registry.Config              `yaml:"validate-nico-registry"`
 	ValidateRms                      validate_rms.Config                        `yaml:"validate-rms"`
 	ApplyEventBusCertResources       apply_event_bus_cert_resources.Config      `yaml:"apply-event-bus-cert-resources"`
 	ApplyEventBusJetstreamCrds       apply_event_bus_jetstream_crds.Config      `yaml:"apply-event-bus-jetstream-crds"`
@@ -377,6 +295,7 @@ type WorkflowResults struct {
 	DeployK8s                        *deploy_k8s.Result                          `yaml:"deploy-k8s"`
 	DeployLls                        *deploy_lls.Result                          `yaml:"deploy-lls"`
 	DeployMemcached                  *deploy_memcached.Result                    `yaml:"deploy-memcached"`
+	DeployNico                       *deploy_nico.Result                         `yaml:"deploy-nico"`
 	DeployNotifications              *deploy_notifications.Result                `yaml:"deploy-notifications"`
 	DeployNvcaOperator               *deploy_nvca_operator.Result                `yaml:"deploy-nvca-operator"`
 	DeployNvcfByoc                   *deploy_nvcf_byoc.Result                    `yaml:"deploy-nvcf-byoc"`
@@ -394,6 +313,7 @@ type WorkflowResults struct {
 	DestroyGxcache                   *destroy_gxcache.Result                     `yaml:"destroy-gxcache"`
 	DestroyK8s                       *destroy_k8s.Result                         `yaml:"destroy-k8s"`
 	DestroyLls                       *destroy_lls.Result                         `yaml:"destroy-lls"`
+	DestroyNico                      *destroy_nico.Result                        `yaml:"destroy-nico"`
 	DestroyNotifications             *destroy_notifications.Result               `yaml:"destroy-notifications"`
 	DestroyNvcfContainerRegistries   *destroy_nvcf_container_registries.Result   `yaml:"destroy-nvcf-container-registries"`
 	DestroyNvcfControlPlane          *destroy_nvcf_control_plane.Result          `yaml:"destroy-nvcf-control-plane"`
@@ -403,64 +323,21 @@ type WorkflowResults struct {
 	DestroyStorageApiDiscovery       *destroy_storage_api_discovery.Result       `yaml:"destroy-storage-api-discovery"`
 	DestroyStorageApiStorage         *destroy_storage_api_storage.Result         `yaml:"destroy-storage-api-storage"`
 	DestroyUcc                       *destroy_ucc.Result                         `yaml:"destroy-ucc"`
-	AnalyzeNicoRun                   *analyze_nico_run.Result                    `yaml:"analyze-nico-run"`
-	BuildNicoImages                  *build_nico_images.Result                   `yaml:"build-nico-images"`
-	BuildNicoSimulatorImages         *build_nico_simulator_images.Result         `yaml:"build-nico-simulator-images"`
 	BuildRmsTests                    *build_rms_tests.Result                     `yaml:"build-rms-tests"`
-	CheckoutNicoSource               *checkout_nico_source.Result                `yaml:"checkout-nico-source"`
-	ConfigureNico                    *configure_nico.Result                      `yaml:"configure-nico"`
-	ConfigureNicoRegistryTrust       *configure_nico_registry_trust.Result       `yaml:"configure-nico-registry-trust"`
 	ConnectNicoSimulatorFleet        *connect_nico_simulator_fleet.Result        `yaml:"connect-nico-simulator-fleet"`
-	DeployNicoCore                   *deploy_nico_core.Result                    `yaml:"deploy-nico-core"`
-	DeployNicoFlow                   *deploy_nico_flow.Result                    `yaml:"deploy-nico-flow"`
-	DeployNicoK3s                    *deploy_nico_k3s.Result                     `yaml:"deploy-nico-k3s"`
-	DeployNicoMicrok8s               *deploy_nico_microk8s.Result                `yaml:"deploy-nico-microk8s"`
-	DeployNicoOpenapi                *deploy_nico_openapi.Result                 `yaml:"deploy-nico-openapi"`
-	DeployNicoPrerequisites          *deploy_nico_prerequisites.Result           `yaml:"deploy-nico-prerequisites"`
-	DeployNicoRegistry               *deploy_nico_registry.Result                `yaml:"deploy-nico-registry"`
-	DeployNicoRest                   *deploy_nico_rest.Result                    `yaml:"deploy-nico-rest"`
 	DeployNicoRms                    *deploy_nico_rms.Result                     `yaml:"deploy-nico-rms"`
-	DeployNicoSiteAgent              *deploy_nico_site_agent.Result              `yaml:"deploy-nico-site-agent"`
-	DeployNicoVms                    *deploy_nico_vms.Result                     `yaml:"deploy-nico-vms"`
 	DeployRms                        *deploy_rms.Result                          `yaml:"deploy-rms"`
 	DeployRmsTests                   *deploy_rms_tests.Result                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 *deploy_stratum_sim.Result                  `yaml:"deploy-stratum-sim"`
-	DeregisterNicoMachines           *deregister_nico_machines.Result            `yaml:"deregister-nico-machines"`
 	DestroyMockAifactoryData         *destroy_mock_aifactory_data.Result         `yaml:"destroy-mock-aifactory-data"`
-	DestroyNicoCore                  *destroy_nico_core.Result                   `yaml:"destroy-nico-core"`
-	DestroyNicoFlow                  *destroy_nico_flow.Result                   `yaml:"destroy-nico-flow"`
-	DestroyNicoLab                   *destroy_nico_lab.Result                    `yaml:"destroy-nico-lab"`
-	DestroyNicoMachineATron          *destroy_nico_machine_a_tron.Result         `yaml:"destroy-nico-machine-a-tron"`
-	DestroyNicoMicrok8s              *destroy_nico_microk8s.Result               `yaml:"destroy-nico-microk8s"`
-	DestroyNicoOpenapi               *destroy_nico_openapi.Result                `yaml:"destroy-nico-openapi"`
-	DestroyNicoPrerequisites         *destroy_nico_prerequisites.Result          `yaml:"destroy-nico-prerequisites"`
-	DestroyNicoRegistry              *destroy_nico_registry.Result               `yaml:"destroy-nico-registry"`
-	DestroyNicoRest                  *destroy_nico_rest.Result                   `yaml:"destroy-nico-rest"`
 	DestroyNicoRms                   *destroy_nico_rms.Result                    `yaml:"destroy-nico-rms"`
-	DestroyNicoSiteAgent             *destroy_nico_site_agent.Result             `yaml:"destroy-nico-site-agent"`
-	DestroyNicoVms                   *destroy_nico_vms.Result                    `yaml:"destroy-nico-vms"`
 	DestroyRms                       *destroy_rms.Result                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  *destroy_rms_tests.Result                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                *destroy_stratum_sim.Result                 `yaml:"destroy-stratum-sim"`
-	DiagnoseNico                     *diagnose_nico.Result                       `yaml:"diagnose-nico"`
-	ExerciseNicoMachineFlow          *exercise_nico_machine_flow.Result          `yaml:"exercise-nico-machine-flow"`
-	ExportNicoKubeconfig             *export_nico_kubeconfig.Result              `yaml:"export-nico-kubeconfig"`
-	ImportNicoExpectedInventory      *import_nico_expected_inventory.Result      `yaml:"import-nico-expected-inventory"`
-	InstallNicoVmPrereqs             *install_nico_vm_prereqs.Result             `yaml:"install-nico-vm-prereqs"`
-	NicoAddMachineATronInstance      *nico_add_machine_a_tron_instance.Result    `yaml:"nico-add-machine-a-tron-instance"`
 	PopulateMockAifactoryData        *populate_mock_aifactory_data.Result        `yaml:"populate-mock-aifactory-data"`
-	PrepareNicoDpf                   *prepare_nico_dpf.Result                    `yaml:"prepare-nico-dpf"`
-	PrepareNicoLabConfig             *prepare_nico_lab_config.Result             `yaml:"prepare-nico-lab-config"`
 	PrepareNicoSimulatorInventory    *prepare_nico_simulator_inventory.Result    `yaml:"prepare-nico-simulator-inventory"`
 	PrepareNicoSimulatorSite         *prepare_nico_simulator_site.Result         `yaml:"prepare-nico-simulator-site"`
 	PrepareRmsStratumsimAssets       *prepare_rms_stratumsim_assets.Result       `yaml:"prepare-rms-stratumsim-assets"`
-	RecreateNicoHosts                *recreate_nico_hosts.Result                 `yaml:"recreate-nico-hosts"`
-	RegisterNicoSimulatorSite        *register_nico_simulator_site.Result        `yaml:"register-nico-simulator-site"`
-	UninstallNicoVmPrereqs           *uninstall_nico_vm_prereqs.Result           `yaml:"uninstall-nico-vm-prereqs"`
-	ValidateNico                     *validate_nico.Result                       `yaml:"validate-nico"`
-	ValidateNicoBuildHost            *validate_nico_build_host.Result            `yaml:"validate-nico-build-host"`
-	ValidateNicoHardware             *validate_nico_hardware.Result              `yaml:"validate-nico-hardware"`
-	ValidateNicoRegistry             *validate_nico_registry.Result              `yaml:"validate-nico-registry"`
 	ValidateRms                      *validate_rms.Result                        `yaml:"validate-rms"`
 	ApplyEventBusCertResources       *apply_event_bus_cert_resources.Result      `yaml:"apply-event-bus-cert-resources"`
 	ApplyEventBusJetstreamCrds       *apply_event_bus_jetstream_crds.Result      `yaml:"apply-event-bus-jetstream-crds"`

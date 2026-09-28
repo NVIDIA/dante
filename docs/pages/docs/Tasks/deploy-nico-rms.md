@@ -17,6 +17,17 @@ connectivity to the RMS Service from the SSH target. The result reports
 NICo configuration, or simulated hardware operations. Complete a separate
 NICo-to-RMS-to-simulator check before treating rack management as ready.
 
+`deploy-nico-rms` is a standalone task, not a stage of
+[deploy-nico](deploy-nico.md). It needs an existing Kubernetes cluster and a
+chart already on the SSH target, so in a full lab workflow it runs after
+`deploy-nico` (which creates the cluster) and after
+[prepare-rms-stratumsim-assets](prepare-rms-stratumsim-assets.md) (which stages
+the chart). Configure NICo Core to use it with
+`deploy-nico.prepare-nico-lab-config.rms.api_url`, and keep
+`NICO_SKIP_RMS: "true"` in `deploy-nico.deploy-nico-prerequisites.environment`
+so NICo does not install its own RMS. It is unrelated to
+[deploy-rms](deploy-rms.md), which builds and deploys RMS from source.
+
 ## Requirements and behavior
 
 - Configure the workspace SSH connection and kubeconfig. The remote target needs
@@ -84,7 +95,18 @@ tasks:
     database_mode: memory
 
 workflows:
-  deploy-rms:
+  deploy-rms-release:
+    - deploy-nico-rms
+```
+
+In a full lab, place it after `deploy-nico` and the chart staging task:
+
+```yaml
+workflows:
+  deploy-nico-with-rms:
+    - deploy-nico
+    - prepare-rms-stratumsim-assets
+    - deploy-stratum-sim
     - deploy-nico-rms
 ```
 

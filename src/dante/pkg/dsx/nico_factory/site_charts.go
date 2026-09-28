@@ -136,14 +136,14 @@ func (c Client) deployFlow(ctx context.Context, r factorytypes.SiteRequest) erro
 		return e
 	}
 	if prior != nil && obj(obj(prior["metadata"])["annotations"])[fingerprintKey] != digest {
-		return fmt.Errorf("Flow configuration changed; explicit migration/upgrade is required")
+		return fmt.Errorf("the Flow configuration changed; explicit migration/upgrade is required")
 	}
 	if prior != nil && obj(prior["spec"])["replicas"] == float64(1) {
 		return c.Kube.WaitDeployment(ctx, ns, "flow")
 	}
 	cluster, ok := c.Kube.(SiteKubernetes)
 	if !ok {
-		return fmt.Errorf("Helm adapter required")
+		return fmt.Errorf("a Helm adapter is required")
 	}
 	render, e := cluster.Helm(ctx, raw, "template", r.Name+"-flow", r.FlowChart, "-n", ns, "-f", "-")
 	if e != nil {
@@ -166,11 +166,11 @@ func (c Client) deployFlow(ctx context.Context, r factorytypes.SiteRequest) erro
 		m := obj(resource["metadata"])
 		if resource["kind"] == "Namespace" {
 			if m["name"] != ns {
-				return fmt.Errorf("Flow chart rendered foreign namespace")
+				return fmt.Errorf("the Flow chart rendered a foreign namespace")
 			}
 			continue
 		} else if m["namespace"] != ns {
-			return fmt.Errorf("Flow chart rendered cross-namespace resource")
+			return fmt.Errorf("the Flow chart rendered a cross-namespace resource")
 		}
 		labels := obj(m["labels"])
 		labels[ownerKey] = r.Name
@@ -184,7 +184,7 @@ func (c Client) deployFlow(ctx context.Context, r factorytypes.SiteRequest) erro
 			deployment = resource
 			containers := array(obj(obj(obj(resource["spec"])["template"])["spec"])["containers"])
 			if len(containers) != 1 || obj(containers[0])["name"] != "flow" {
-				return fmt.Errorf("Flow chart must render exactly one flow container")
+				return fmt.Errorf("the Flow chart must render exactly one flow container")
 			}
 			container := obj(containers[0])
 			container["command"] = []any{"/app/flow", "serve"}
@@ -196,7 +196,7 @@ func (c Client) deployFlow(ctx context.Context, r factorytypes.SiteRequest) erro
 		}
 	}
 	if deployment == nil {
-		return fmt.Errorf("Flow chart did not render a deployment")
+		return fmt.Errorf("the Flow chart did not render a deployment")
 	}
 	for _, name := range []string{"flow-certificate", "temporal-client-certs"} {
 		if _, e = c.Kube.Kubectl(ctx, nil, "-n", ns, "wait", "--for=condition=Ready", "certificate/"+name, "--timeout=120s"); e != nil {
@@ -212,7 +212,7 @@ func (c Client) deployFlow(ctx context.Context, r factorytypes.SiteRequest) erro
 		return e
 	}
 	if job != nil && fmt.Sprint(obj(job["status"])["failed"]) != "<nil>" && fmt.Sprint(obj(job["status"])["failed"]) != "0" {
-		return fmt.Errorf("Flow migration previously failed; inspect before explicit retry")
+		return fmt.Errorf("the Flow migration previously failed; inspect before explicit retry")
 	}
 	if job == nil {
 		copyData, _ := json.Marshal(obj(deployment["spec"])["template"])

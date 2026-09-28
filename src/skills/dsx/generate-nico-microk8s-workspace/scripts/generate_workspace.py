@@ -2,7 +2,17 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Generate a NICo MicroK8s workspace from Dante's canonical templates."""
+"""Generate a NICo MicroK8s workspace from Dante's canonical templates.
+
+Every NICo stage runs inside the two orchestrator tasks, `deploy-nico` and
+`destroy-nico`, whose stage selection is config-driven. The generator therefore
+never assembles a task graph: it copies the checked-in templates and edits
+values in place (hosts, paths, ports, the image tag, the workspace name, and
+the selection flags such as `vm_lifecycle`). The emitted files keep the
+templates' comments and layout, so the YAML is edited as text; the helpers
+below address a value by its mapping path and fail when it is absent or
+ambiguous rather than guessing.
+"""
 
 from __future__ import annotations
 
@@ -13,123 +23,177 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from dpf_workspace import DPF_README_TEMPLATE, DPF_TEMPLATE, dpf_readme_source, dpf_workflow_sources
-
 WORKFLOW_FILES = (
     "dante-deploy-nico-microk8s.yaml",
     "dante-destroy-nico-microk8s.yaml",
     "dante-nico-microk8s.yaml",
 )
 README_TEMPLATE = "NICO_MICROK8S_WORKSPACE.md"
+DPF_TEMPLATE = "dante-nico-dpf.yaml"
+DPF_README_TEMPLATE = "NICO_DPF_WORKSPACE.md"
 GIT_SHA_PLACEHOLDER = "REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA"
 FULL_GIT_SHA = re.compile(r"^[0-9a-fA-F]{40}$")
 DIAGNOSE_TAIL_LINES = 200
 DIAGNOSE_FOLLOW_SECONDS = 0
-ANALYSIS_SAFETY_SETTINGS = (
-    "    include_metrics: true\n",
-)
-# The tasks that own the scalable managed-host lab and its NICo Machines. They
-# are dropped as a set, never individually: deploy-nico-vms
-# needs the prereqs task to have installed KVM and vhost_vsock, the Machine flow
-# needs the deployed topology, and deregistration must not outlive that flow.
-VM_LIFECYCLE_TASKS = (
-    "install-nico-vm-prereqs",
-    "deploy-nico-vms",
-    "exercise-nico-machine-flow",
-    "deregister-nico-machines",
-    "destroy-nico-vms",
-    "uninstall-nico-vm-prereqs",
-)
+DEPLOY_TASK = "deploy-nico"
+DESTROY_TASK = "destroy-nico"
+# The orchestrator task(s) each canonical file defines, in file order.
+FILE_TASKS = {
+    "dante-deploy-nico-microk8s.yaml": (DEPLOY_TASK,),
+    "dante-destroy-nico-microk8s.yaml": (DESTROY_TASK,),
+    "dante-nico-microk8s.yaml": (DEPLOY_TASK, DESTROY_TASK),
+}
+# Stages owned by `vm_lifecycle`. With the flag off the orchestrators never run
+# them, and --no-vm-lifecycle also drops their configuration so a reduced
+# workspace does not carry a VM topology that will never be created.
+VM_LIFECYCLE_STAGES = {
+    DEPLOY_TASK: ("install-nico-vm-prereqs", "deploy-nico-vms", "exercise-nico-machine-flow"),
+    DESTROY_TASK: ("deregister-nico-machines", "destroy-nico-vms", "uninstall-nico-vm-prereqs"),
+}
+ALL_VM_LIFECYCLE_STAGES = tuple(stage for stages in VM_LIFECYCLE_STAGES.values() for stage in stages)
 FULL_EXPECTED_MACHINE_COUNT = 3
 REDUCED_EXPECTED_MACHINE_COUNT = 0
 DEFAULT_VM_MACHINE_COUNT = 3
 DEFAULT_FORCE_INJECT_COUNT = 1
-VM_LIFECYCLE_REQUIREMENTS = {
-    "dante-deploy-nico-microk8s.yaml": (
-        "  install-nico-vm-prereqs:\n",
-        "  deploy-nico-vms:\n",
-        "  exercise-nico-machine-flow:\n",
-        "    metallb_internal_range: 192.168.176.200-192.168.176.220\n",
-        "    metallb_external_range: 192.168.176.221-192.168.176.230\n",
-        "    lab_admin_cidr: 192.168.49.0/24\n",
-        "    lab_oob_cidr: 192.168.50.0/24\n",
-        "    machines: 3\n",
-        "    force_inject: 1\n",
-        "    expected_machine_count: 3\n",
-        "    - deploy-nico-site-agent\n"
-        "    - install-nico-vm-prereqs\n"
-        "    - deploy-nico-vms\n"
-        "    - exercise-nico-machine-flow\n"
-        "    - populate-mock-aifactory-data\n",
-    ),
-    "dante-destroy-nico-microk8s.yaml": (
-        "  deregister-nico-machines:\n",
-        "  destroy-nico-vms:\n",
-        "  uninstall-nico-vm-prereqs:\n",
-        "    deregister_all: true\n",
-        "    cleanup_expected_machines: false\n",
-        "    - deregister-nico-machines\n"
-        "    - destroy-nico-vms\n"
-        "    - destroy-nico-site-agent\n",
-        "    - destroy-nico-registry\n"
-        "    - uninstall-nico-vm-prereqs\n"
-        "    - analyze-nico-run\n",
-    ),
-    "dante-nico-microk8s.yaml": (
-        "  install-nico-vm-prereqs:\n",
-        "  deploy-nico-vms:\n",
-        "  exercise-nico-machine-flow:\n",
-        "    metallb_internal_range: 192.168.176.200-192.168.176.220\n",
-        "    metallb_external_range: 192.168.176.221-192.168.176.230\n",
-        "    lab_admin_cidr: 192.168.49.0/24\n",
-        "    lab_oob_cidr: 192.168.50.0/24\n",
-        "    machines: 3\n",
-        "    force_inject: 1\n",
-        "  deregister-nico-machines:\n",
-        "  destroy-nico-vms:\n",
-        "  uninstall-nico-vm-prereqs:\n",
-        "    expected_machine_count: 3\n",
-        "    deregister_all: true\n",
-        "    cleanup_expected_machines: false\n",
-        "    - deploy-nico-site-agent\n"
-        "    - install-nico-vm-prereqs\n"
-        "    - deploy-nico-vms\n"
-        "    - exercise-nico-machine-flow\n"
-        "    - populate-mock-aifactory-data\n",
-        "    - deregister-nico-machines\n"
-        "    - destroy-nico-vms\n"
-        "    - destroy-nico-site-agent\n",
-        "    - destroy-nico-registry\n"
-        "    - uninstall-nico-vm-prereqs\n"
-        "    - analyze-nico-run\n",
-    ),
-}
+DPF_MACHINE_COUNT = 3
+DPF_IMAGE_TARGETS = {"arm64": "images-arm64", "amd64": "images-all"}
 
-# The orderings --no-vm-lifecycle is expected to leave behind, asserted for the
-# same reason VM_LIFECYCLE_REQUIREMENTS is asserted for the canonical shape: a
-# reduced graph is still a graph whose order matters, and a template edit that
-# renamed or reordered a neighbouring task would otherwise silently produce a
-# different reduced graph under the same flag.
-NO_VM_LIFECYCLE_REQUIREMENTS = {
-    "dante-deploy-nico-microk8s.yaml": (
-        "    expected_machine_count: 0\n",
-        "    - deploy-nico-site-agent\n"
-        "    - populate-mock-aifactory-data\n",
-    ),
-    "dante-destroy-nico-microk8s.yaml": (
-        "    - destroy-nico-site-agent\n",
-        "    - destroy-nico-registry\n"
-        "    - analyze-nico-run\n",
-    ),
-    "dante-nico-microk8s.yaml": (
-        "    expected_machine_count: 0\n",
-        "    - deploy-nico-site-agent\n"
-        "    - populate-mock-aifactory-data\n",
-        "    - destroy-nico-site-agent\n",
-        "    - destroy-nico-registry\n"
-        "    - analyze-nico-run\n",
-    ),
-}
+
+# --- Path-addressed editing of the canonical templates -----------------------
+#
+# The templates indent every mapping level by two spaces: `tasks:` at column 0,
+# `deploy-nico:` at 2, a stage such as `deploy-nico-vms:` at 4, and its settings
+# at 6. A block ends at the first non-blank line indented no deeper than its
+# header, so a comment introducing the next sibling ends the previous block.
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _block_end(lines: list[str], start: int, indent: int, limit: int) -> int:
+    end = start + 1
+    while end < limit and (not lines[end].strip() or _indent(lines[end]) > indent):
+        end += 1
+    return end
+
+
+def _find_block(lines: list[str], keys: tuple[str, ...]) -> tuple[int, int]:
+    """Return the [start, end) line span of the mapping block at `keys`."""
+    start, end = -1, len(lines)
+    for depth, key in enumerate(keys):
+        indent = depth * 2
+        header = re.compile(rf"^ {{{indent}}}{re.escape(key)}:\s*$")
+        matches = [index for index in range(start + 1, end) if header.match(lines[index])]
+        if not matches:
+            raise KeyError(".".join(keys))
+        if len(matches) > 1:
+            raise ValueError(f"template defines {'.'.join(keys[:depth + 1])} more than once")
+        start = matches[0]
+        end = _block_end(lines, start, indent, end)
+    return start, end
+
+
+def has_block(text: str, *keys: str) -> bool:
+    try:
+        _find_block(text.splitlines(keepends=True), keys)
+    except KeyError:
+        return False
+    return True
+
+
+def block_text(text: str, *keys: str) -> str:
+    """Return the block at `keys`, header included, without trailing blank lines."""
+    lines = text.splitlines(keepends=True)
+    start, end = _find_block(lines, keys)
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1
+    return "".join(lines[start:end])
+
+
+def replace_block(text: str, keys: tuple[str, ...], replacement: str) -> str:
+    """Replace the block at `keys`, keeping any blank lines that followed it."""
+    lines = text.splitlines(keepends=True)
+    start, end = _find_block(lines, keys)
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1
+    return "".join(lines[:start]) + replacement + "".join(lines[end:])
+
+
+def remove_block(text: str, *keys: str) -> str:
+    """Drop the block at `keys`, including the blank lines that followed it."""
+    lines = text.splitlines(keepends=True)
+    start, end = _find_block(lines, keys)
+    return "".join(lines[:start] + lines[end:])
+
+
+def _scalar_line(lines: list[str], keys: tuple[str, ...]) -> int:
+    parent, key = keys[:-1], keys[-1]
+    start, end = _find_block(lines, parent) if parent else (-1, len(lines))
+    pattern = re.compile(rf"^ {{{len(parent) * 2}}}{re.escape(key)}:[ \t]*\S")
+    matches = [index for index in range(start + 1, end) if pattern.match(lines[index])]
+    if len(matches) != 1:
+        raise KeyError(".".join(keys))
+    return matches[0]
+
+
+def get_scalar(text: str, *keys: str) -> str:
+    lines = text.splitlines(keepends=True)
+    line = lines[_scalar_line(lines, keys)]
+    value = line.split(":", 1)[1].strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        value = value[1:-1]
+    return value
+
+
+def set_scalar(text: str, keys: tuple[str, ...], value: object) -> str:
+    """Replace one existing scalar value, preserving its key and indentation."""
+    lines = text.splitlines(keepends=True)
+    index = _scalar_line(lines, keys)
+    prefix = lines[index].split(":", 1)[0]
+    rendered = str(value).lower() if isinstance(value, bool) else str(value)
+    lines[index] = f"{prefix}: {rendered}\n"
+    return "".join(lines)
+
+
+def is_enabled(text: str, *keys: str) -> bool:
+    return get_scalar(text, *keys) == "true"
+
+
+def stage_skipped(text: str, task: str, stage: str) -> bool:
+    try:
+        return is_enabled(text, "tasks", task, stage, "skip")
+    except KeyError:
+        return False
+
+
+def file_tasks(text: str) -> tuple[str, ...]:
+    return tuple(task for task in (DEPLOY_TASK, DESTROY_TASK) if has_block(text, "tasks", task))
+
+
+def workflow_body(text: str, workflow: str) -> str:
+    try:
+        return block_text(text, "workflows", workflow)
+    except KeyError:
+        raise ValueError(f"canonical workflow is missing {workflow}") from None
+
+
+def task_block_with_comments(text: str, task: str) -> str:
+    """Return a top-level task block together with the comment lines introducing it."""
+    lines = text.splitlines(keepends=True)
+    start, end = _find_block(lines, ("tasks", task))
+    while start > 0 and lines[start - 1].startswith("  #"):
+        start -= 1
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1
+    return "".join(lines[start:end])
+
+
+def uncommented(text: str) -> str:
+    return "".join(line for line in text.splitlines(keepends=True) if not line.lstrip().startswith("#"))
+
+
+# --- Workspace identity -------------------------------------------------------
 
 
 def workspace_slug(value: str) -> str:
@@ -199,6 +263,9 @@ def resolve_ssh_key_path(ssh_key_path: Path | None) -> str:
     return str(resolved)
 
 
+# --- Rendering ---------------------------------------------------------------
+
+
 def render_workflow(
     text: str,
     visualizer_port: int,
@@ -221,21 +288,13 @@ def render_workflow(
     if block_on_exit_count != 1:
         raise ValueError("canonical workflow is missing global.block_on_exit")
 
-    if "  diagnose-nico:\n" in rendered:
-        rendered, tail_lines_count = re.subn(
-            r"(?m)^    tail_lines:\s*-?\d+\s*$",
-            f"    tail_lines: {DIAGNOSE_TAIL_LINES}",
-            rendered,
-            count=1,
-        )
-        rendered, follow_seconds_count = re.subn(
-            r"(?m)^    follow_seconds:\s*\d+\s*$",
-            f"    follow_seconds: {DIAGNOSE_FOLLOW_SECONDS}",
-            rendered,
-            count=1,
-        )
-        if tail_lines_count != 1 or follow_seconds_count != 1:
-            raise ValueError("canonical diagnose-nico task is missing bounded log settings")
+    if has_block(rendered, "tasks", DEPLOY_TASK, "diagnose-nico"):
+        diagnose = ("tasks", DEPLOY_TASK, "diagnose-nico")
+        try:
+            rendered = set_scalar(rendered, (*diagnose, "tail_lines"), DIAGNOSE_TAIL_LINES)
+            rendered = set_scalar(rendered, (*diagnose, "follow_seconds"), DIAGNOSE_FOLLOW_SECONDS)
+        except KeyError:
+            raise ValueError("canonical diagnose-nico stage is missing bounded log settings") from None
 
     rendered, count = re.subn(
         r"(?m)^(  visualizer:\n(?:    .*\n)*?    port:) 8888$",
@@ -245,10 +304,10 @@ def render_workflow(
     )
     if count != 1:
         raise ValueError("canonical workflow is missing global.visualizer.port: 8888")
-    rendered = re.sub(r"(?m)^(      local_port:) 18001$", rf"\g<1> {kubernetes_proxy_port}", rendered)
+    rendered = re.sub(r"(?m)^( +local_port:) 18001$", rf"\g<1> {kubernetes_proxy_port}", rendered)
     rendered = rendered.replace("dante-nico-openapi", f"dante-nico-openapi-{workspace_name}")
-    rendered = re.sub(r"(?m)^(    remote_port:) 8091$", rf"\g<1> {openapi_port}", rendered)
-    rendered = re.sub(r"(?m)^(      local_port:) 8091$", rf"\g<1> {openapi_port}", rendered)
+    rendered = re.sub(r"(?m)^( +remote_port:) 8091$", rf"\g<1> {openapi_port}", rendered)
+    rendered = re.sub(r"(?m)^( +local_port:) 8091$", rf"\g<1> {openapi_port}", rendered)
     rendered = rendered.replace("nico-host-1", target_host)
     rendered = rendered.replace("/home/username1", f"/home/{remote_user}")
     rendered, ssh_key_path_count = re.subn(
@@ -340,16 +399,54 @@ def render_readme(
     return rendered
 
 
-def validate_vm_lifecycle(name: str, rendered: str) -> None:
-    missing = [
-        requirement
-        for requirement in VM_LIFECYCLE_REQUIREMENTS[name]
-        if requirement not in rendered
-    ]
-    if missing:
-        raise ValueError(
-            f"canonical workflow {name} is missing its NICo VM lifecycle task configuration or ordering"
-        )
+# --- Contracts on the canonical templates ------------------------------------
+
+
+def validate_selection(name: str, rendered: str, dpf: bool) -> None:
+    """Require the orchestrators to select the stages this profile promises.
+
+    This replaces the ordering assertions of the former task-list templates:
+    with a single orchestrator task per direction, the stage order is fixed in
+    code and the only thing a template can get wrong is which stages it selects.
+    """
+    expected = FILE_TASKS[name]
+    if file_tasks(rendered) != expected:
+        raise ValueError(f"canonical workflow {name} must define exactly: {', '.join(expected)}")
+    flags = {
+        ("dpf_lifecycle", "enabled"): dpf,
+        ("machine_a_tron_lifecycle", "enabled"): False,
+        ("vm_lifecycle",): True,
+    }
+    deploy_flags = {
+        ("simulator_site_lifecycle", "enabled"): False,
+        ("recreate_hosts",): False,
+        ("hardware_validation",): False,
+    }
+    wrong = []
+    for task in expected:
+        for keys, value in (flags | (deploy_flags if task == DEPLOY_TASK else {})).items():
+            try:
+                actual = is_enabled(rendered, "tasks", task, *keys)
+            except KeyError:
+                actual = None
+            if actual is not value:
+                wrong.append(f"{task}.{'.'.join(keys)}: {str(value).lower()}")
+    if wrong:
+        raise ValueError(f"canonical workflow {name} has unexpected stage selection: " + ", ".join(wrong))
+
+
+def validate_analysis_settings(name: str, rendered: str) -> None:
+    for task in file_tasks(rendered):
+        if not has_block(rendered, "tasks", task, "analyze-nico-run") or stage_skipped(rendered, task, "analyze-nico-run"):
+            continue
+        try:
+            complete = is_enabled(rendered, "tasks", task, "analyze-nico-run", "include_metrics")
+        except KeyError:
+            complete = False
+        if not complete:
+            raise ValueError(
+                f"canonical {task}.analyze-nico-run in {name} is missing portable-bundle settings: include_metrics: true"
+            )
 
 
 def validate_core_image_contract(name: str, rendered: str, target_host: str) -> None:
@@ -371,16 +468,18 @@ def validate_core_image_contract(name: str, rendered: str, target_host: str) -> 
             + ", ".join(present_retired_settings)
         )
 
-    if "  build-nico-images:\n" not in rendered:
+    if not has_block(rendered, "tasks", DEPLOY_TASK, "build-nico-images"):
         return
 
-    required_settings = (
-        f"    registry: {target_host}:5000/nico\n",
-        f"      global.image.repository: {target_host}:5000/nico/nico\n",
-    )
-    missing = [setting.strip() for setting in required_settings if setting not in rendered]
+    missing = []
+    build = block_text(rendered, "tasks", DEPLOY_TASK, "build-nico-images")
+    if f"      registry: {target_host}:5000/nico\n" not in build:
+        missing.append(f"build-nico-images.registry: {target_host}:5000/nico")
+    core = block_text(rendered, "tasks", DEPLOY_TASK, "deploy-nico-core")
+    if f"        global.image.repository: {target_host}:5000/nico/nico\n" not in core:
+        missing.append(f"deploy-nico-core global.image.repository: {target_host}:5000/nico/nico")
     expected_core_validations = 2 if name == "dante-deploy-nico-microk8s.yaml" else 1
-    if rendered.count("          - nico/nico\n") != expected_core_validations:
+    if rendered.count("            - nico/nico\n") != expected_core_validations:
         missing.append(
             f"nico/nico validation in all {expected_core_validations} image-consuming workflow(s)"
         )
@@ -393,29 +492,22 @@ def validate_core_image_contract(name: str, rendered: str, target_host: str) -> 
 
 def validate_prerequisite_opt_outs(name: str, rendered: str) -> None:
     """Require explicit opt-outs for unsupported default prerequisite stacks."""
-    if "  deploy-nico-prerequisites:\n" not in rendered:
+    if not has_block(rendered, "tasks", DEPLOY_TASK, "deploy-nico-prerequisites"):
         return
 
-    required_settings = (
-        '      NICO_SKIP_DPF: "true"\n',
-        '      NICO_SKIP_RMS: "true"\n',
-    )
-    missing = [setting.strip() for setting in required_settings if setting not in rendered]
+    environment = ("tasks", DEPLOY_TASK, "deploy-nico-prerequisites", "environment")
+    missing = []
+    for variable in ("NICO_SKIP_DPF", "NICO_SKIP_RMS"):
+        try:
+            if get_scalar(rendered, *environment, variable) != "true":
+                missing.append(f'{variable}: "true"')
+        except KeyError:
+            missing.append(f'{variable}: "true"')
     if missing:
         raise ValueError(
             f"canonical workflow {name} is missing prerequisite opt-outs: "
             + ", ".join(missing)
         )
-
-
-def named_workflow_body(rendered: str, workflow_name: str) -> str:
-    match = re.search(
-        rf"(?ms)^  {re.escape(workflow_name)}:\n(?P<body>.*?)(?=^  [a-z0-9][^:\n]*:\n|\Z)",
-        rendered,
-    )
-    if match is None:
-        raise ValueError(f"canonical workflow is missing {workflow_name}")
-    return match.group("body")
 
 
 def validate_repeat_deployment_contract(name: str, rendered: str, target_host: str) -> None:
@@ -427,180 +519,223 @@ def validate_repeat_deployment_contract(name: str, rendered: str, target_host: s
     the registry, source, builder cache, cluster, and owned packages intact.
     """
     if name == "dante-deploy-nico-microk8s.yaml":
-        body = named_workflow_body(rendered, "deploy-nico-microk8s-cached")
+        body = workflow_body(rendered, "deploy-nico-microk8s-cached")
         required = (
-            "    - deploy-nico-registry\n"
-            "    - name: validate-nico-registry\n",
-            "          - nico/nico\n",
-            "        pxe_artifact_base_image: 127.0.0.1:5000/nico/nico:",
+            "        validate-nico-registry:\n",
+            "            - nico/nico\n",
+            "          pxe_artifact_base_image: 127.0.0.1:5000/nico/nico:",
         )
         missing = [setting.strip() for setting in required if setting not in body]
-        if missing or "build-nico-images" in body:
-            details = missing + (["cached workflow must not build images"] if "build-nico-images" in body else [])
+        if "        build-nico-images:\n          skip: true\n" not in body:
+            missing.append("cached workflow must not build images (build-nico-images.skip: true)")
+        if missing:
             raise ValueError(
                 "canonical cached deploy workflow violates its immutable image contract: "
-                + ", ".join(details)
+                + ", ".join(missing)
             )
     elif name == "dante-destroy-nico-microk8s.yaml":
-        body = named_workflow_body(rendered, "destroy-nico-microk8s-warm")
+        body = workflow_body(rendered, "destroy-nico-microk8s-warm")
         required = (
-            "        remove_source: false\n",
-            "        remove_images: false\n",
-            "        remove_build_cache: false\n",
-            "        reset: false\n",
-            "        remove_snap: false\n",
+            "          remove_source: false\n",
+            "          remove_images: false\n",
+            "          remove_build_cache: false\n",
+            "          reset: false\n",
+            "          remove_snap: false\n",
         )
         missing = [setting.strip() for setting in required if setting not in body]
-        forbidden = [
-            task
-            for task in ("destroy-nico-registry", "uninstall-nico-vm-prereqs")
-            if task in body
+        retained = [
+            f"must retain {stage}"
+            for stage in ("destroy-nico-registry", "uninstall-nico-vm-prereqs")
+            if f"        {stage}:\n          skip: true\n" not in body
         ]
-        if missing or forbidden:
-            details = missing + [f"must retain {task}" for task in forbidden]
+        if missing or retained:
             raise ValueError(
                 "canonical warm destroy workflow violates its retention contract: "
-                + ", ".join(details)
+                + ", ".join(missing + retained)
             )
 
 
-def remove_task_definition(text: str, task: str) -> str:
-    """Drop one task's whole block from the top-level `tasks:` mapping.
+def validate_dpf_template(source: str) -> None:
+    """Require the DPF template to select the DPF lifecycle and retain the host."""
+    problems = []
 
-    Task names sit at two spaces and their settings at four or more, so the block
-    ends at the next non-blank line that is not indented past two spaces. Trailing
-    blank lines are consumed with the block so removing a task does not leave a
-    widening gap behind. Absent tasks are not an error: the three canonical
-    configs each carry a different subset of the lifecycle.
-    """
-    lines = text.splitlines(keepends=True)
-    header = f"  {task}:\n"
-    if header not in lines:
-        return text
+    def expect(keys: tuple[str, ...], value: str) -> None:
+        try:
+            actual = get_scalar(source, "tasks", *keys)
+        except KeyError:
+            actual = None
+        if actual != value:
+            problems.append(f"{'.'.join(keys)}: {value}")
 
-    start = lines.index(header)
-    end = start + 1
-    while end < len(lines) and (not lines[end].strip() or lines[end].startswith("   ")):
-        end += 1
-    return "".join(lines[:start] + lines[end:])
+    for task in (DEPLOY_TASK, DESTROY_TASK):
+        expect((task, "dpf_lifecycle", "enabled"), "true")
+        expect((task, "vm_lifecycle"), "true")
+        expect((task, "machine_a_tron_lifecycle", "enabled"), "false")
+    for stage in ("build-nico-images", "prepare-nico-lab-config", "prepare-nico-dpf",
+                  "deploy-nico-prerequisites", "deploy-nico-vms", "exercise-nico-machine-flow"):
+        expect((DEPLOY_TASK, stage, "dpf", "enabled"), "true")
+    expect((DESTROY_TASK, "destroy-nico-vms", "dpf", "enabled"), "true")
+    expect((DEPLOY_TASK, "checkout-nico-source", "skip"), "true")
+    expect((DEPLOY_TASK, "build-nico-images", "target"), DPF_IMAGE_TARGETS["arm64"])
+    expect((DEPLOY_TASK, "deploy-nico-microk8s", "install_if_missing"), "false")
+    expect((DEPLOY_TASK, "exercise-nico-machine-flow", "register_only"), "false")
+    expect((DEPLOY_TASK, "deploy-nico-vms", "machines"), str(DPF_MACHINE_COUNT))
+    # The DPF lifecycle reuses the host's MicroK8s, registry, sources, images,
+    # and VM runtime, so destroy-nico must leave all of them in place.
+    for stage in ("destroy-nico-lab", "destroy-nico-microk8s", "destroy-nico-registry", "uninstall-nico-vm-prereqs"):
+        expect((DESTROY_TASK, stage, "skip"), "true")
+    if has_block(source, "tasks", DEPLOY_TASK, "deploy-nico-prerequisites") and "NICO_SKIP_DPF" in block_text(
+        source, "tasks", DEPLOY_TASK, "deploy-nico-prerequisites"
+    ):
+        problems.append("deploy-nico-prerequisites must not opt out of DPF")
+    if problems:
+        raise ValueError("DPF template has unexpected settings: " + ", ".join(problems))
 
 
-def remove_sequence_entries(text: str, tasks: tuple[str, ...]) -> str:
-    """Drop plain and configured workflow invocations naming `tasks`."""
-    lines = text.splitlines(keepends=True)
-    unwanted_plain = {f"    - {task}\n" for task in tasks}
-    unwanted_named = {f"    - name: {task}\n" for task in tasks}
-    kept: list[str] = []
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        if line in unwanted_plain:
-            index += 1
-            continue
-        if line in unwanted_named:
-            index += 1
-            while index < len(lines):
-                candidate = lines[index]
-                if candidate.strip() and len(candidate) - len(candidate.lstrip()) <= 4:
-                    break
-                index += 1
-            continue
-        kept.append(line)
-        index += 1
-    return "".join(kept)
+# --- Profile edits -----------------------------------------------------------
 
 
 def strip_vm_lifecycle(name: str, rendered: str) -> str:
-    """Remove the VM lifecycle from a rendered config, definitions included.
+    """Deselect the VM lifecycle and drop the configuration only it consumes.
 
-    The definitions go too, rather than being left defined but unreachable, so
-    the emitted workspace lists exactly the tasks that can run. A reviewer
-    reading it should not have to cross-check a workflow sequence to know whether
-    12 VMs are about to be created.
+    `vm_lifecycle: false` alone is what stops the orchestrators from creating
+    the fleet. The six stage blocks, and any per-workflow overrides of them,
+    are removed as well so a reviewer reading the reduced workspace does not
+    find a VM topology that will never be created.
     """
-    rendered = remove_sequence_entries(rendered, VM_LIFECYCLE_TASKS)
-    for task in VM_LIFECYCLE_TASKS:
-        rendered = remove_task_definition(rendered, task)
+    for task in file_tasks(rendered):
+        rendered = set_scalar(rendered, ("tasks", task, "vm_lifecycle"), False)
+        for stage in VM_LIFECYCLE_STAGES[task]:
+            if has_block(rendered, "tasks", task, stage):
+                rendered = remove_block(rendered, "tasks", task, stage)
 
-    if name != "dante-destroy-nico-microk8s.yaml":
-        rendered, count = re.subn(
-            rf"(?m)^    expected_machine_count: {FULL_EXPECTED_MACHINE_COUNT}$",
-            f"    expected_machine_count: {REDUCED_EXPECTED_MACHINE_COUNT}",
+    # Step-level overrides sit under `workflows.<name>[i].config.<stage>`.
+    lines = rendered.splitlines(keepends=True)
+    override = re.compile(rf"^        ({'|'.join(map(re.escape, ALL_VM_LIFECYCLE_STAGES))}):\s*$")
+    kept: list[str] = []
+    index = 0
+    while index < len(lines):
+        if override.match(lines[index]):
+            index = _block_end(lines, index, 8, len(lines))
+            continue
+        kept.append(lines[index])
+        index += 1
+    rendered = "".join(kept)
+
+    if DEPLOY_TASK in file_tasks(rendered):
+        rendered = set_scalar(
             rendered,
-            count=1,
+            ("tasks", DEPLOY_TASK, "validate-nico", "expected_machine_count"),
+            REDUCED_EXPECTED_MACHINE_COUNT,
         )
-        if count != 1:
-            raise ValueError(
-                f"failed to reduce validate-nico.expected_machine_count in {name}"
-            )
 
-    # A plain substring check, because it also catches the block form
-    # (`- name: deploy-nico-vms`) and any other reference the line-oriented
-    # removals above are not looking for.
-    remaining = [task for task in VM_LIFECYCLE_TASKS if task in rendered]
+    remaining = [stage for stage in ALL_VM_LIFECYCLE_STAGES if stage in uncommented(rendered)]
     if remaining:
         raise ValueError(
-            f"failed to remove the NICo VM lifecycle from {name}: "
-            + ", ".join(remaining)
-        )
-
-    missing = [
-        requirement
-        for requirement in NO_VM_LIFECYCLE_REQUIREMENTS[name]
-        if requirement not in rendered
-    ]
-    if missing:
-        raise ValueError(
-            f"removing the NICo VM lifecycle from {name} did not leave the expected task ordering"
+            f"failed to remove the NICo VM lifecycle from {name}: " + ", ".join(remaining)
         )
     return rendered
 
 
 def apply_minimum_disk_gb(name: str, rendered: str, minimum_disk_gb: int) -> str:
-    """Rewrite the validate-nico-build-host disk floor.
-
-    Only the deploy and combined configs validate the build host, so a config
-    without the setting is left alone rather than treated as a failure.
-    """
-    if "    minimum_disk_gb:" not in rendered:
+    """Rewrite the validate-nico-build-host disk floor where the build host is validated."""
+    keys = ("tasks", DEPLOY_TASK, "validate-nico-build-host", "minimum_disk_gb")
+    if not has_block(rendered, *keys[:-1]):
         return rendered
-
-    rendered, count = re.subn(
-        r"(?m)^    minimum_disk_gb: \d+$",
-        f"    minimum_disk_gb: {minimum_disk_gb}",
-        rendered,
-    )
-    if count != 1:
-        raise ValueError(f"failed to rewrite minimum_disk_gb in {name}")
-    return rendered
+    try:
+        return set_scalar(rendered, keys, minimum_disk_gb)
+    except KeyError:
+        raise ValueError(f"failed to rewrite minimum_disk_gb in {name}") from None
 
 
 def apply_vm_partition(name: str, rendered: str, machines: int, force_inject: int) -> str:
     """Set the scalable VM topology and its two onboarding populations."""
-    if "  deploy-nico-vms:\n" not in rendered:
+    if not has_block(rendered, "tasks", DEPLOY_TASK, "deploy-nico-vms"):
         return rendered
-
-    rendered, machine_count = re.subn(
-        r"(?m)^    machines: \d+$",
-        f"    machines: {machines}",
-        rendered,
-        count=1,
-    )
-    rendered, force_count = re.subn(
-        r"(?m)^    force_inject: \d+$",
-        f"    force_inject: {force_inject}",
-        rendered,
-        count=1,
-    )
-    rendered, validation_count = re.subn(
-        rf"(?m)^    expected_machine_count: {FULL_EXPECTED_MACHINE_COUNT}$",
-        f"    expected_machine_count: {REDUCED_EXPECTED_MACHINE_COUNT + machines}",
-        rendered,
-        count=1,
-    )
-    if machine_count != 1 or force_count != 1 or validation_count != 1:
-        raise ValueError(f"failed to apply the NICo VM machine partition in {name}")
+    try:
+        rendered = set_scalar(rendered, ("tasks", DEPLOY_TASK, "deploy-nico-vms", "machines"), machines)
+        rendered = set_scalar(rendered, ("tasks", DEPLOY_TASK, "deploy-nico-vms", "force_inject"), force_inject)
+        rendered = set_scalar(
+            rendered, ("tasks", DEPLOY_TASK, "validate-nico", "expected_machine_count"), machines,
+        )
+    except KeyError:
+        raise ValueError(f"failed to apply the NICo VM machine partition in {name}") from None
     return rendered
+
+
+def dpf_workflow_sources(examples: Path, host_arch: str) -> dict[str, str]:
+    """Derive the three DPF workflow files from the DPF template.
+
+    The template defines one `deploy-nico` and one `destroy-nico` block with the
+    DPF lifecycle selected. The deploy, destroy, and combined files each carry
+    the block(s) they run. Only three values change: checkout-nico-source is
+    enabled from the normal template so --repository/--revision take effect,
+    the image target follows --dpf-host-arch, and analysis runs once, at the end
+    of whichever orchestrator runs last.
+    """
+    source = (examples / DPF_TEMPLATE).read_text()
+    validate_dpf_template(source)
+    header = source.split("\ntasks:\n", 1)[0] + "\n"
+    deploy = task_block_with_comments(source, DEPLOY_TASK)
+    destroy = task_block_with_comments(source, DESTROY_TASK)
+    deploy = deploy.replace(
+        "The existing checkout is used as-is, so\n"
+        "  # checkout-nico-source, validate-nico-registry, and validate-nico are skipped.\n",
+        "The generator enables\n"
+        "  # checkout-nico-source for --repository and --revision; validate-nico-registry\n"
+        "  # and validate-nico are skipped.\n",
+    )
+    if not re.search(rf"(?m)^  {DESTROY_TASK}:\n    run_when:", destroy):
+        # Cleanup and its analysis must still be attempted after a failed deploy.
+        destroy = destroy.replace(f"  {DESTROY_TASK}:\n", f"  {DESTROY_TASK}:\n    run_when: always\n", 1)
+
+    canonical = (examples / "dante-deploy-nico-microk8s.yaml").read_text()
+    checkout = block_text(canonical, "tasks", DEPLOY_TASK, "checkout-nico-source")
+    analysis = block_text(source, "tasks", DEPLOY_TASK, "analyze-nico-run")
+    deferred_analysis = "    analyze-nico-run:\n      skip: true\n"
+
+    blocks = {DEPLOY_TASK: deploy, DESTROY_TASK: destroy}
+    workflows = {
+        "dante-deploy-nico-microk8s.yaml": "deploy-nico-microk8s",
+        "dante-destroy-nico-microk8s.yaml": "destroy-nico-microk8s",
+        "dante-nico-microk8s.yaml": "deploy-and-destroy-nico-microk8s",
+    }
+    outputs = {
+        name: header + "tasks:\n" + "".join(blocks[task] for task in FILE_TASKS[name])
+        + f"workflows:\n  {workflow}:\n" + "".join(f"    - {task}\n" for task in FILE_TASKS[name])
+        for name, workflow in workflows.items()
+    }
+    for name, text in outputs.items():
+        tasks = file_tasks(text)
+        if DEPLOY_TASK in tasks:
+            text = replace_block(text, ("tasks", DEPLOY_TASK, "checkout-nico-source"), checkout)
+            text = set_scalar(text, ("tasks", DEPLOY_TASK, "build-nico-images", "target"), DPF_IMAGE_TARGETS[host_arch])
+        if DESTROY_TASK in tasks:
+            text = replace_block(text, ("tasks", DESTROY_TASK, "analyze-nico-run"), analysis)
+            if DEPLOY_TASK in tasks:
+                text = replace_block(text, ("tasks", DEPLOY_TASK, "analyze-nico-run"), deferred_analysis)
+        outputs[name] = text
+    return outputs
+
+
+def dpf_readme_source(examples: Path) -> str:
+    standard = (examples / README_TEMPLATE).read_text()
+    bootstrap = "## Prepare a new Ubuntu 22.04 or 24.04 target host\n" + standard.split(
+        "## Prepare a new Ubuntu 22.04 or 24.04 target host\n", 1,
+    )[1].split("## Generate the workspace\n", 1)[0]
+    bootstrap = bootstrap.replace("at least 150 GB", "at least 300 GB")
+    bootstrap = bootstrap.replace(
+        "Do not preinstall MicroK8s: the\ngenerated workflow sets `install_if_missing: true` and installs it from the\nconfigured snap channel.",
+        "DPF uses an existing single-node MicroK8s cluster. The generated workflow\nsets `install_if_missing: false`; prepare the cluster before deployment.",
+    )
+    bootstrap = bootstrap.replace(
+        "Use `--no-vm-lifecycle` only when `/dev/kvm` or `/dev/vhost-vsock` cannot be\nprovided. That reduced graph deploys the NICo control plane and\nMachine-a-Tron, but it does not exercise the managed-host VM lifecycle.",
+        "DPF requires the VM lifecycle; `--no-vm-lifecycle` cannot be combined with `--dpf`.",
+    )
+    return (examples / DPF_README_TEMPLATE).read_text().replace("<!-- NICO_HOST_BOOTSTRAP -->", bootstrap.rstrip())
+
+
+# --- Entry point -------------------------------------------------------------
 
 
 def generate_workspace(
@@ -630,9 +765,9 @@ def generate_workspace(
     if not dpf and not 0 <= force_inject <= machines:
         raise ValueError("force_inject must be between 0 and machines")
     if dpf:
-        if no_vm_lifecycle or machines != 3:
-            raise ValueError("--dpf requires the VM lifecycle and --machines 3")
-        if dpf_host_arch not in (None, "arm64", "amd64"):
+        if no_vm_lifecycle or machines != DPF_MACHINE_COUNT:
+            raise ValueError(f"--dpf requires the VM lifecycle and --machines {DPF_MACHINE_COUNT}")
+        if dpf_host_arch not in (None, *DPF_IMAGE_TARGETS):
             raise ValueError("--dpf-host-arch must be arm64 or amd64")
         dpf_host_arch = dpf_host_arch or "arm64"
     elif dpf_host_arch is not None:
@@ -649,21 +784,14 @@ def generate_workspace(
     resolved_git_sha = resolve_git_sha(repository, revision, git_sha)
     resolved_ssh_key_path = resolve_ssh_key_path(ssh_key_path)
 
-    output = output.expanduser().resolve()
-    output.mkdir(parents=True, exist_ok=True)
-    (output / "reports").mkdir(exist_ok=True)
-
-    destinations = [output / name for name in (*WORKFLOW_FILES, "README.md")]
-    existing = [str(path) for path in destinations if path.exists()]
-    if existing and not force:
-        raise FileExistsError(f"refusing to overwrite existing workspace files: {', '.join(existing)}")
-
+    # Render and validate everything before touching the output directory.
     sources = (
         dpf_workflow_sources(examples_dir, dpf_host_arch)
         if dpf else {name: (examples_dir / name).read_text() for name in WORKFLOW_FILES}
     )
     rendered_workflows: dict[str, str] = {}
     for name in WORKFLOW_FILES:
+        validate_selection(name, sources[name], dpf)
         rendered = render_workflow(
             sources[name],
             visualizer_port,
@@ -681,24 +809,11 @@ def generate_workspace(
             raise ValueError(f"failed to replace the infra-controller Git SHA in {name}")
         if "  block_on_exit: always" not in rendered or "  block_on_exit: never" in rendered:
             raise ValueError(f"failed to enforce global.block_on_exit: always in {name}")
-        if "  diagnose-nico:\n" in rendered:
-            if f"    tail_lines: {DIAGNOSE_TAIL_LINES}\n" not in rendered:
-                raise ValueError(f"failed to bound diagnose-nico.tail_lines in {name}")
-            if f"    follow_seconds: {DIAGNOSE_FOLLOW_SECONDS}\n" not in rendered:
-                raise ValueError(f"failed to disable diagnose-nico live log following in {name}")
-        if "  analyze-nico-run:\n" in rendered:
-            missing_analysis_settings = [setting.strip() for setting in ANALYSIS_SAFETY_SETTINGS if setting not in rendered]
-            if missing_analysis_settings:
-                raise ValueError(
-                    f"canonical analyze-nico-run task in {name} is missing portable-bundle settings: "
-                    + ", ".join(missing_analysis_settings)
-                )
+        validate_analysis_settings(name, rendered)
         if not dpf:
             validate_core_image_contract(name, rendered, target_host)
             validate_prerequisite_opt_outs(name, rendered)
             validate_repeat_deployment_contract(name, rendered, target_host)
-            # Assert the canonical ordering before deriving a reduced graph.
-            validate_vm_lifecycle(name, rendered)
             if no_vm_lifecycle:
                 rendered = strip_vm_lifecycle(name, rendered)
             else:
@@ -725,6 +840,14 @@ def generate_workspace(
         readme = readme.replace("DPF_HOST_ARCH", dpf_host_arch)
         if minimum_disk_gb is not None:
             readme = readme.replace("at least 300 GB", f"at least {minimum_disk_gb} GB")
+
+    output = output.expanduser().resolve()
+    destinations = [output / name for name in (*WORKFLOW_FILES, "README.md")]
+    existing = [str(path) for path in destinations if path.exists()]
+    if existing and not force:
+        raise FileExistsError(f"refusing to overwrite existing workspace files: {', '.join(existing)}")
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "reports").mkdir(exist_ok=True)
     for name, rendered in rendered_workflows.items():
         (output / name).write_text(rendered)
     (output / "README.md").write_text(readme)
@@ -736,7 +859,7 @@ def generate_workspace(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument(
         "--output",
         type=Path,
@@ -786,16 +909,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--force", action="store_true", help="Refresh generated YAML and README files")
     parser.add_argument(
         "--dpf", action=argparse.BooleanOptionalAction, default=False,
-        help="Deploy NICo with DPF and 13 VMs on existing MicroK8s; disabled by default",
+        help="Select dpf_lifecycle (DPF with 13 VMs on existing MicroK8s) from the DPF template; disabled by default",
     )
     parser.add_argument(
-        "--dpf-host-arch", choices=("arm64", "amd64"),
+        "--dpf-host-arch", choices=tuple(DPF_IMAGE_TARGETS),
         help="DPF target-host architecture; defaults to arm64 (amd64 includes x86 host PXE artifacts)",
     )
     parser.add_argument(
         "--no-vm-lifecycle",
         action="store_true",
-        help="Emit a reduced graph with the managed-host VM lifecycle tasks removed, for targets without hardware virtualization",
+        help="Set vm_lifecycle: false on deploy-nico and destroy-nico, for targets without hardware virtualization",
     )
     parser.add_argument(
         "--minimum-disk-gb",
@@ -806,13 +929,13 @@ def parse_args() -> argparse.Namespace:
         "--machines",
         type=int,
         default=DEFAULT_VM_MACHINE_COUNT,
-        help="Managed hosts to model; deploy-nico-vms creates four guests per host",
+        help="Managed hosts to model; the deploy-nico-vms stage creates four guests per host",
     )
     parser.add_argument(
         "--force-inject",
         type=int,
         default=DEFAULT_FORCE_INJECT_COUNT,
-        help="Leading managed hosts to register directly; the lifecycle task fully onboards the remainder",
+        help="Leading managed hosts to register directly; the machine-flow stage fully onboards the remainder",
     )
     args = parser.parse_args()
     if args.minimum_disk_gb is not None and args.minimum_disk_gb < 1:

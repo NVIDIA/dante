@@ -50,8 +50,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if datasetFile == "" && r.PrepareNicoSimulatorInventory != nil {
 		datasetFile = r.PrepareNicoSimulatorInventory.DatasetFile
 	}
-	if image == "" && r.BuildNicoSimulatorImages != nil {
-		image = r.BuildNicoSimulatorImages.StratumImage
+	if image == "" && r.DeployNico != nil && r.DeployNico.BuildNicoSimulatorImages != nil {
+		image = r.DeployNico.BuildNicoSimulatorImages.StratumImage
 	}
 	result, err := client.Deploy(context.Background(), stratumsim.Request{
 		Workspace: t.workflowConf.Global.WorkspaceDir, Namespace: t.conf.Namespace, Name: t.conf.Name,

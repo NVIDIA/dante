@@ -72,14 +72,18 @@ func (t Task) Run(r tasks.WorkflowResults) (result tasks.WorkflowResults, err er
 		}
 	}
 
-	if req.SiteID == "" && r.RegisterNicoSimulatorSite != nil {
-		req.SiteID = r.RegisterNicoSimulatorSite.SiteID
-	}
-	if req.NetworkImage == "" && r.BuildNicoSimulatorImages != nil {
-		req.NetworkImage = r.BuildNicoSimulatorImages.NetworkImage
-	}
-	if req.ScoutImage == "" && r.BuildNicoSimulatorImages != nil {
-		req.ScoutImage = r.BuildNicoSimulatorImages.StratumImage
+	if r.DeployNico != nil {
+		if req.SiteID == "" && r.DeployNico.RegisterNicoSimulatorSite != nil {
+			req.SiteID = r.DeployNico.RegisterNicoSimulatorSite.SiteID
+		}
+		if images := r.DeployNico.BuildNicoSimulatorImages; images != nil {
+			if req.NetworkImage == "" {
+				req.NetworkImage = images.NetworkImage
+			}
+			if req.ScoutImage == "" {
+				req.ScoutImage = images.StratumImage
+			}
+		}
 	}
 	dry := danteexec.DefaultExecMode == "dry-run"
 	if e := nico_factory.ValidateRequest(req, *r.DeployStratumSim, dry); e != nil {

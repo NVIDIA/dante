@@ -27,15 +27,22 @@ required. Dry-run records normal cluster cleanup without probing the host.
 
 ## Caller shutdown
 
-For full lab teardown, stop NICo before RMS and retain the simulators and cluster
-dependencies until RMS is gone:
+`destroy-nico-rms` is a standalone task, not a stage of
+[destroy-nico](destroy-nico.md). Because `destroy-nico` removes the NICo
+releases and the Kubernetes cluster in one task, a full lab teardown runs
+`destroy-nico-rms` before it and retains the simulators and cluster until RMS is
+gone:
 
-1. Stop/destroy the NICo workloads that submit RMS operations.
-2. Run `destroy-nico-rms`.
-3. Remove StratumSim, then prerequisites and the Kubernetes cluster.
+1. Run `destroy-nico-rms` with `clients_detached: true`, because `nico-api` is
+   still running at this point.
+2. Run `destroy-stratum-sim`.
+3. Run `destroy-nico`, which removes NICo, its prerequisites and the cluster.
 
-For RMS-only removal, first detach its callers and finish known jobs, then set
-`clients_detached: true`. Without that acknowledgement the task rejects a running
+Give these steps `run_when: healthy` so a failed RMS uninstall stops the
+teardown before the cluster is reset.
+
+For RMS-only removal while NICo stays in place, first detach its callers and
+finish known jobs, then set `clients_detached: true`. Without that acknowledgement the task rejects a running
 `nico-api` Deployment in `nico_namespace`. This is a check of that known caller,
 not proof that every possible client is idle. The task does not edit NICo's
 configuration or use an RMS drain/cancel API. Such a public API is not available
@@ -67,19 +74,28 @@ kubeconfig, `global.block_on_exit: always`, and enabled Visualizer remain in eff
 
 ```yaml
 tasks:
-  destroy-nico-core:
-    confirm: true
   destroy-nico-rms:
     confirm: true
     namespace: rack-manager
     release: rack-manager
+    # Callers were detached, or destroy-nico follows immediately.
+    clients_detached: true
     wait_timeout_seconds: 600
+    run_when: healthy
+  destroy-stratum-sim:
+    namespace: stratumsim
+    name: stratumsim
+    confirm: true
+    run_when: healthy
 
 workflows:
-  remove-core-and-rms:
-    - destroy-nico-core
+  destroy-nico-with-rms:
     - destroy-nico-rms
+    - destroy-stratum-sim
+    - destroy-nico
 ```
+
+Merge the `destroy-nico` block from the full NICo workspace.
 
 Dry-run records the intended uninstall without connecting to the cluster or
 claiming that live callers, ownership, or shutdown were verified.

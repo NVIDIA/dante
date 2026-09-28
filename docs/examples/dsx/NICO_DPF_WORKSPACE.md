@@ -17,11 +17,16 @@ it does not include the normal workspace's Machine-a-Tron fleet or mock data.
 | `dante-destroy-nico-microk8s.yaml` | `destroy-nico-microk8s` |
 | `dante-nico-microk8s.yaml` | `deploy-and-destroy-nico-microk8s` |
 
-Deploy prepares the NICo checkout, builds service images and charts, reuses
-MicroK8s, and prepares the modeled hardware before Core starts.
-`deploy-nico-vms` completes DPF lab configuration and the BFB readiness gate.
-`exercise-nico-machine-flow` registers three DPF Expected Machines, waits for
-controller-driven provisioning, and verifies the deployment. Teardown
+Each workflow runs the single
+[`deploy-nico`](../../pages/docs/Tasks/deploy-nico.md) or
+[`destroy-nico`](../../pages/docs/Tasks/destroy-nico.md) task with
+`dpf_lifecycle.enabled: true`. Deploy prepares the NICo checkout, builds
+service images and charts, reuses MicroK8s, and runs the `prepare-nico-dpf`
+stage to prepare the modeled hardware before Core starts. Its
+`deploy-nico-vms` stage completes DPF lab configuration and the BFB readiness
+gate, and its `exercise-nico-machine-flow` stage registers three DPF Expected
+Machines, waits for controller-driven provisioning, and verifies the
+deployment. See the task pages for the exact stage order. Teardown
 deregisters the machines, removes NICo services and DPF
 prerequisites, then destroys the modeled VMs and restores DANTE's network
 attachments. It retains MicroK8s, the registry, source checkouts, images, and
@@ -36,7 +41,7 @@ MicroK8s Multus is enabled when missing and retained after cleanup.
 <!-- NICO_HOST_BOOTSTRAP -->
 
 DPF additionally requires usable Helm with OCI support and passwordless sudo.
-Verify `helm version --short` on the target. The VM prerequisite task installs
+Verify `helm version --short` on the target. The `install-nico-vm-prereqs` stage installs
 Skopeo for publishing the validated CNI archive to the HTTP registry.
 The first image build downloads Ubuntu, Go, DOCA/HBN, and CNI inputs and can
 take hours. ARM64 DPUs use emulation on x86 hosts.
@@ -74,7 +79,12 @@ The key stays on the workstation and is mounted read-only into DANTE.
 | `--machines` | `3` | DPF deployment requires exactly three managed hosts. |
 | `--minimum-disk-gb` | `300` with DPF | Free-space floor for the remote build checkout. |
 
-All task feature switches are nested under `dpf.enabled`. Service image and
+The generator sets the top-level `deploy-nico.dpf_lifecycle.enabled` and
+`destroy-nico.dpf_lifecycle.enabled` selectors, which run the DPF stages and
+select DPF teardown ordering. Each stage's own DPF behavior is switched by the
+`dpf.enabled` key nested in that stage block (`build-nico-images`,
+`prepare-nico-lab-config`, `deploy-nico-prerequisites`, `deploy-nico-vms`,
+`exercise-nico-machine-flow`, and `destroy-nico-vms`). Service image and
 chart settings live under `build-nico-images.dpf` and `prepare-nico-dpf.dpf`.
 The latter also sets `pod_cidr`; its default `10.1.0.0/16` must match the
 existing MicroK8s IPv4 pod CIDR. Hardware chart versions are pinned in the
@@ -126,31 +136,40 @@ docker run --rm -it \
 ```
 
 The Visualizer is at `http://127.0.0.1:8888`; NICo UI and service links appear
-there as the tasks complete. `global.block_on_exit: always` keeps it available
+there as the stages complete. `global.block_on_exit: always` keeps it available
 until `Ctrl+C`. Close the preceding container before starting another command.
 
 ## Resume an interrupted workflow
 
 Add `--resume` to the same deploy command to restart the recorded task from
-the latest compatible failed or incomplete run. To select an exact boundary,
-add `--resume-report <run-id> --resume-from prepare-nico-dpf` instead. The
-ordered task list must remain compatible; corrected task configuration is
-allowed. Each selected task reruns from its beginning and owns its idempotency.
-The engine owns checkpoint files under the run directory; no extra resume
-configuration is needed in YAML.
+the latest compatible failed or incomplete run. Checkpoints are recorded per
+workflow task, and each workflow here contains only `deploy-nico` or
+`destroy-nico`, so resume reruns that task from its first stage.
+`--resume-from` accepts only workflow task names; individual stages such as
+`prepare-nico-dpf` cannot be selected. Corrected task configuration is
+allowed between attempts: to avoid repeating long completed stages, set
+`skip: true` on their blocks (for example `deploy-nico.build-nico-images.skip:
+true` once the images for the configured tag are published). Each stage owns
+its idempotency. The engine owns checkpoint files under the run directory; no
+extra resume configuration is needed in YAML.
 
 DPF preparation pins its assets and inputs. Changed inputs require cleanup
 before rebuilding. Retain `/home/username1/nico/vm/dpf/runtime` until cleanup
 finishes: it holds the ownership records and Kubernetes restoration state.
 
-The generated teardown keeps `destroy-nico-vms.remove_vm_dir: false`, preserving
+The generated teardown keeps `destroy-nico.destroy-nico-vms.remove_vm_dir: false`, preserving
 VM images and `/home/username1/nico/vm/dpf/cache`. DPF stores downloaded mkosi
 packages and build artifacts there, so recreating `dpf/runtime` preserves them.
 Changed inputs select a separate artifact directory while retaining package
 downloads. Preparation migrates an older runtime's cache after cleanup.
 Completed CNI packages are republished; the PXE builder and image exports still
-run. To remove these caches, run `uninstall-nico-vm-prereqs` with
-`remove_vm_dir: true` after DPF teardown.
+run. The generated DPF teardown skips the `uninstall-nico-vm-prereqs` stage.
+To remove these caches after DPF teardown, run `destroy-nico` again with
+`uninstall-nico-vm-prereqs.skip: false` and
+`uninstall-nico-vm-prereqs.remove_vm_dir: true`, for example through a
+workflow-level `config` override. Also set `deregister-nico-machines.skip:
+true` for that run, because NICo REST is already gone; the other completed
+teardown stages are no-ops.
 
 ## Reports and validation
 
@@ -161,5 +180,5 @@ kubeconfig is `reports/<run-id>/kubeconfig/nico-microk8s.yaml` with mode `0600`.
 For local dry-run validation, use a copy of each generated YAML with
 `global.exec_mode: dry-run`, `global.block_on_exit: always`,
 `global.visualizer.enabled: true`, and `tofu.iac_directory` set to the absolute
-path of this checkout's `iac` directory. Dry-run checks task/result flow; live
+path of this checkout's `iac` directory. Dry-run checks stage/result flow; live
 DPF readiness requires deployment on the selected target.

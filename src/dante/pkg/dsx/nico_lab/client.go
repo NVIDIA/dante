@@ -1075,7 +1075,7 @@ printf 'DANTE_NICO_HARDWARE_%d_DURATION_MS=%%s\n' "${duration_ms}"
 
 func (c Client) Destroy(req DestroyRequest) (DestroyResult, error) {
 	if !req.Confirm {
-		return DestroyResult{}, fmt.Errorf("destroy-nico-lab requires confirm: true")
+		return DestroyResult{}, fmt.Errorf("destroy-nico.destroy-nico-lab requires confirm: true")
 	}
 	source := cleanRemotePath(req.SourcePath)
 	labSource := cleanRemotePath(req.LabSourcePath)
@@ -1249,7 +1249,7 @@ func validateRemovalPath(value, name string) error {
 func (c Client) DestroyMicrok8s(req DestroyMicrok8sRequest) (DestroyMicrok8sResult, error) {
 	result := DestroyMicrok8sResult{}
 	if !req.Confirm {
-		return result, fmt.Errorf("destroy-nico-microk8s requires confirm: true")
+		return result, fmt.Errorf("destroy-nico.destroy-nico-microk8s requires confirm: true")
 	}
 	script := fmt.Sprintf(`
 sudo_cmd() {
@@ -1305,13 +1305,13 @@ func (c Client) DestroyRegistry(req DestroyRegistryRequest) (DestroyRegistryResu
 		DataVolume: strings.TrimSpace(req.DataVolume),
 	}
 	if !req.Confirm {
-		return result, fmt.Errorf("destroy-nico-registry requires confirm: true")
+		return result, fmt.Errorf("destroy-nico.destroy-nico-registry requires confirm: true")
 	}
 	if result.Name == "" {
-		return result, fmt.Errorf("destroy-nico-registry requires a registry name")
+		return result, fmt.Errorf("destroy-nico.destroy-nico-registry requires a registry name")
 	}
 	if req.RemoveDataVolume && result.DataVolume == "" {
-		return result, fmt.Errorf("destroy-nico-registry requires data_volume when remove_data_volume is true")
+		return result, fmt.Errorf("destroy-nico.destroy-nico-registry requires data_volume when remove_data_volume is true")
 	}
 	volumeScript := ""
 	if req.RemoveDataVolume {
