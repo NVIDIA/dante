@@ -214,6 +214,19 @@ calls, while Codex controls the display of its built-in tool activity. See
 [interaction requirements](skills/nico/references/interactive-prompts.md) and
 [desktop verification/recovery](skills/nico/references/desktop-prompts.md).
 
+## LaunchLayer and VMaaS live reads
+
+The plugin includes `launchlayer_read.py` and `vmaas_read.py` for bounded REST
+observations using saved service endpoints. Connections can combine NICo and DSX
+services or contain DSX services alone. Each service uses its own authentication
+source and declared tenant/deployment scope. VMaaS and LaunchLayer share the
+compute-provisioning endpoint; VM images use a separate service.
+
+See [service read access](docs/service-read-access.md) for connection fields,
+allowed routes, query filters, coverage, and setup. The readers report unavailable
+services and incomplete reads; they do not enable missing controllers or perform
+provisioning. Quota reads verify configuration, not enforcement.
+
 ## Development and validation
 
 The plugin root contains `.codex-plugin/plugin.json`, `skills/`, bundled Python

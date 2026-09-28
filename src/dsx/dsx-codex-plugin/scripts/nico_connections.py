@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from nico_common import atomic_json, locked_file, registry_path, validate_url
+from dsx_service_config import service_summaries, validate_auth, validate_services
 
 
 def load(path):
@@ -25,34 +26,22 @@ def load(path):
 def validate(profile):
     if not isinstance(profile, dict):
         raise ValueError('Connection profile must be a JSON object')
-    allowed = {'rest', 'auth', 'mcp', 'sites', 'description', 'deployment', 'verification'}
+    allowed = {'rest', 'auth', 'mcp', 'sites', 'description', 'deployment', 'verification', 'services'}
     if set(profile) - allowed:
         raise ValueError('Unknown connection fields')
-    rest = profile.get('rest', {})
-    if not isinstance(rest, dict) or set(rest) - {'base_url', 'org', 'api_name'} or not rest.get('org'):
-        raise ValueError('REST settings require base_url and org; api_name is optional')
-    validate_url(rest['base_url'])
-    for field in ('org', 'api_name'):
-        if not re.fullmatch(r'[A-Za-z0-9_-]+', rest.get(field, 'nico')):
-            raise ValueError('Invalid organization or API name')
-    auth = profile.get('auth', {})
-    if not isinstance(auth, dict):
-        raise ValueError('Authentication settings must be a JSON object')
-    if auth.get('type') == 'token_command':
-        if set(auth) != {'type', 'command'}:
-            raise ValueError('token_command accepts only type and command')
-        cmd = auth['command']
-        if not isinstance(cmd, list) or not cmd or not all(isinstance(v, str) and v for v in cmd) or not Path(cmd[0]).is_absolute():
-            raise ValueError('Use an absolute trusted token helper with an argv list')
-    elif auth.get('type') == 'kubernetes_client_credentials':
-        required = {'type', 'kubectl', 'context', 'namespace', 'secret_name', 'secret_key', 'token_url', 'client_id'}
-        if set(auth) != required or not all(isinstance(v, str) and v for v in auth.values()):
-            raise ValueError('Kubernetes authentication requires exact context and secret references')
-        if not Path(auth['kubectl']).is_absolute():
-            raise ValueError('kubectl must be an absolute path')
-        validate_url(auth['token_url'])
-    else:
-        raise ValueError('Use kubernetes_client_credentials or token_command authentication; do not save bearer tokens')
+    if 'services' in profile:
+        validate_services(profile['services'])
+    if 'rest' in profile or 'auth' in profile:
+        rest = profile.get('rest', {})
+        if not isinstance(rest, dict) or set(rest) - {'base_url', 'org', 'api_name'} or not rest.get('org'):
+            raise ValueError('REST settings require base_url and org; api_name is optional')
+        validate_url(rest['base_url'])
+        for field in ('org', 'api_name'):
+            if not re.fullmatch(r'[A-Za-z0-9_-]+', rest.get(field, 'nico')):
+                raise ValueError('Invalid organization or API name')
+        validate_auth(profile.get('auth'))
+    elif not profile.get('services') or profile.get('mcp'):
+        raise ValueError('Configure NICo REST/auth or DSX services; MCP requires NICo')
     if profile.get('mcp'):
         if not isinstance(profile['mcp'], dict) or set(profile['mcp']) != {'url'}:
             raise ValueError('MCP settings accept only url')
@@ -65,8 +54,9 @@ save = atomic_json
 
 
 def summary(name, profile, default):
-    return {'name': name, 'default': name == default, 'rest': profile['rest'],
-            'mcp': profile.get('mcp'), 'auth_type': profile['auth']['type'],
+    return {'name': name, 'default': name == default, 'rest': profile.get('rest'),
+            'mcp': profile.get('mcp'), 'auth_type': profile.get('auth', {}).get('type'),
+            'services': service_summaries(profile.get('services', {})),
             'sites': profile.get('sites', []), 'verification': profile.get('verification')}
 
 

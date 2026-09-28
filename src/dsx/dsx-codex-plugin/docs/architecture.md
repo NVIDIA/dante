@@ -20,10 +20,12 @@ references. Large YAML contracts load only for the relevant service. The shared
 compute-provisioning schema is stored once under LaunchLayer and linked from VMaaS;
 VM images have their own source snapshot. Live-served contracts take precedence
 over unverified source copies, and historical endpoints are not connection defaults.
-These skills do not add a connection backend,
-MCP server, or live client. The existing registry and Python utilities remain
-NICo-specific. Product-specific guidance requires verified documentation or an
-available interface for the selected deployment.
+`launchlayer_read.py` and `vmaas_read.py` add bounded live REST reads using
+independent service profiles in the existing registry. Their shared
+`dsx_service_read.py` implements service routing, query validation, and coverage;
+HTTP credential/redaction primitives are shared with NICo. Service-only profiles
+need no NICo endpoint. See [service read access](service-read-access.md). RMS
+remains documentation-based; no new native MCP server is introduced.
 
 `nico-cli` (`nicocli`) is the only NICo CLI the plugin installs or uses. Operations
 unavailable through supported REST/CLI/MCP interfaces remain explicit coverage

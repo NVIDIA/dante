@@ -1,0 +1,340 @@
+{
+  "compute-api": {
+    "/healthz": {
+      "query": {},
+      "text_response": true
+    },
+    "/v1/instances": {
+      "query": {
+        "org_id": {
+          "type": "string",
+          "required": true
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "vpc_id": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "CREATED",
+            "PENDING",
+            "RUNNING",
+            "TERMINATING",
+            "TERMINATED",
+            "FAILED"
+          ],
+          "type": "string"
+        }
+      },
+      "org_query": "org_id",
+      "collection": "instances"
+    },
+    "/v1/instances/{instance_id}": {
+      "query": {}
+    },
+    "/v1/requests": {
+      "query": {
+        "org_id": {
+          "type": "string",
+          "required": true
+        },
+        "vpc_id": {
+          "type": "string"
+        }
+      },
+      "org_query": "org_id",
+      "collection": "requests"
+    },
+    "/v1/requests/{request_id}": {
+      "query": {}
+    }
+  },
+  "vpc": {
+    "/healthz": {
+      "query": {},
+      "text_response": true
+    },
+    "/v1/version": {
+      "query": {}
+    },
+    "/v1/vpcs": {
+      "query": {
+        "org_id": {
+          "maxLength": 253,
+          "type": "string",
+          "required": true
+        },
+        "vpc_type": {
+          "enum": [
+            "BARE_METAL",
+            "VIRTUALIZED"
+          ],
+          "type": "string"
+        }
+      },
+      "org_query": "org_id",
+      "collection": "vpcs"
+    },
+    "/v1/vpcs/{vpcID}": {
+      "query": {}
+    },
+    "/v1/power/profiles": {
+      "query": {
+        "org_id": {
+          "maxLength": 253,
+          "type": "string",
+          "required": true
+        }
+      },
+      "org_query": "org_id",
+      "collection": "profiles"
+    }
+  },
+  "compute-provisioning": {
+    "/v1/status": {
+      "query": {}
+    },
+    "/v1/baremetal-instances": {
+      "query": {
+        "is_cluster_node": {
+          "type": "boolean"
+        }
+      },
+      "collection": "items"
+    },
+    "/v1/baremetal-instances/{id}": {
+      "query": {}
+    },
+    "/v1/virtual-instances": {
+      "query": {},
+      "collection": "items"
+    },
+    "/v1/virtual-instances/{id}": {
+      "query": {}
+    }
+  },
+  "inventory": {
+    "/v1/status": {
+      "query": {}
+    },
+    "/v1/machines": {
+      "query": {
+        "capability": {
+          "enum": [
+            "GPU",
+            "DPU",
+            "CPU-ONLY"
+          ],
+          "type": "string"
+        },
+        "provisioned": {
+          "type": "boolean"
+        },
+        "fleet_role": {
+          "enum": [
+            "gpu",
+            "storage",
+            "control"
+          ],
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "json"
+          ],
+          "type": "string"
+        }
+      },
+      "collection": "machines"
+    },
+    "/v1/machines/{id}": {
+      "query": {}
+    },
+    "/v1/hosts": {
+      "query": {
+        "name": {
+          "type": "string"
+        },
+        "vpc_id": {
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "json"
+          ],
+          "type": "string"
+        }
+      },
+      "collection": "entries"
+    },
+    "/v1/hosts/{host_id}": {
+      "query": {
+        "by_name": {
+          "type": "boolean"
+        }
+      }
+    },
+    "/v1/inventory": {
+      "query": {
+        "asset_type": {
+          "enum": [
+            "machine",
+            "powershelf",
+            "switch"
+          ],
+          "type": "string",
+          "required": true
+        },
+        "fleet_role": {
+          "enum": [
+            "gpu",
+            "storage",
+            "control"
+          ],
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "json"
+          ],
+          "type": "string"
+        }
+      },
+      "collection": "assets"
+    },
+    "/v1/inventory/{id}": {
+      "query": {
+        "asset_type": {
+          "enum": [
+            "machine",
+            "powershelf",
+            "switch"
+          ],
+          "type": "string",
+          "required": true
+        }
+      }
+    }
+  },
+  "tenant-mgmt": {
+    "/health": {
+      "query": {},
+      "text_response": true
+    },
+    "/healthz": {
+      "query": {},
+      "text_response": true
+    },
+    "/v1/tenants": {
+      "query": {},
+      "collection": "data"
+    },
+    "/v1/tenants/settings": {
+      "query": {}
+    },
+    "/v1/tenants/{org_id}": {
+      "query": {},
+      "org_path": true
+    }
+  },
+  "settings": {
+    "/health": {
+      "query": {},
+      "text_response": true
+    },
+    "/healthz": {
+      "query": {},
+      "text_response": true
+    },
+    "/ping": {
+      "query": {},
+      "text_response": true
+    },
+    "/v1/version": {
+      "query": {}
+    },
+    "/v1/settings": {
+      "query": {
+        "fields": {
+          "type": "string"
+        }
+      }
+    },
+    "/v1/settings/instance-types": {
+      "query": {},
+      "collection": ""
+    },
+    "/v1/settings/instance-types/{name}": {
+      "query": {
+        "profile_ref": {
+          "type": "string"
+        },
+        "cluster_node_profile_ref": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "events": {
+    "/healthz": {
+      "query": {},
+      "text_response": true
+    },
+    "/v1/events/metering": {
+      "query": {
+        "date_from": {
+          "maxLength": 30,
+          "type": "string"
+        },
+        "date_to": {
+          "type": "string"
+        },
+        "page": {
+          "maximum": 10000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "instance_id": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string"
+        },
+        "organization_id": {
+          "type": "string"
+        }
+      },
+      "org_query": "organization_id",
+      "collection": "vm_metering",
+      "pagination": "page-limit-total"
+    }
+  },
+  "events-monitor": {
+    "/healthz": {
+      "query": {},
+      "text_response": true
+    },
+    "/v1/ping": {
+      "query": {}
+    }
+  },
+  "vm-images": {
+    "/v1/vm-images": {
+      "query": {},
+      "collection": "entries"
+    },
+    "/v1/vm-images/{name}": {
+      "query": {}
+    }
+  }
+}

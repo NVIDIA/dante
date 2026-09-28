@@ -41,9 +41,10 @@ Use generic examples when no connection exists or the user explicitly requests
 generic/offline guidance. Teaching a workflow does not authorize provisioning or
 start a setup flow. Identify steps owned by other systems and any missing verified
 interface or documentation. Use [RMS](../rms/SKILL.md) for rack management,
-[LaunchLayer](../launchlayer/SKILL.md) for its documented integrations, and
+[LaunchLayer](../launchlayer/SKILL.md) for its service APIs and integrations, and
 [VMaaS](../vmaas/SKILL.md) for VM service questions. Their source tables state
-API coverage; a saved NICo connection does not establish access to those services.
+API coverage; check the selected connection's optional `services` map for their
+independent endpoints. A NICo endpoint alone does not establish service access.
 
 For initial plugin setup or adding/managing saved deployment connections, use
 [connection setup](../nico-connect/SKILL.md). A request such as “add a connection

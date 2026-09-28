@@ -81,7 +81,7 @@ credentials, or services. The manager never calls NICo. Atomic writes use privat
 permissions. Don't show raw registry contents; `list`/`show` omit credential sources.
 
 Registry format is `{ "version": 1, "default": "lab", "connections": {"lab": PROFILE} }`.
-A profile contains `rest: {base_url, org, api_name}`, optional `mcp: {url}` and `sites`
+A NICo profile contains `rest: {base_url, org, api_name}`, optional `mcp: {url}` and `sites`
 (site ID strings), and one supported `auth` object:
 
 - `type: kubernetes_client_credentials`: `kubectl` (absolute executable path),
@@ -97,6 +97,12 @@ and observed checks. They are not credentials, a substitute for current evidence
 or authorization to change infrastructure. HTTPS is required except for HTTP on
 loopback for local development. Tokens are acquired per client invocation and never
 persisted by these scripts. Profiles must not contain bearer tokens or passwords.
+
+Profiles may additionally contain a `services` map for independent LaunchLayer
+and VMaaS endpoints. A profile containing only services is also valid; it needs
+no NICo REST/auth or MCP configuration. See [service read access](../../../docs/service-read-access.md)
+for service fields, tenant/deployment scope, and product readers. Existing NICo
+profiles remain valid.
 
 ## Discover the deployed MCP server
 

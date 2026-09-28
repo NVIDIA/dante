@@ -49,7 +49,8 @@ For a live question, reuse the user's selected deployment and authorized access.
 Resolve actual Service/Ingress/Gateway endpoints, ports, and ready backends before
 making requests. A ClusterIP is internal, not a listener on the SSH host's address.
 Do not copy historical lab IPs into a new environment or use NICo connection
-credentials/routing for these services. The plugin has no Launch Layer client.
+credentials/routing for these services. The bundled `launchlayer_read.py` uses
+independent saved service profiles; see [live read access](../../../docs/service-read-access.md).
 
 In the inspected deployment, compute-api, vpc, settings, tenant-mgmt, events, and
 events-monitor lived in `launchlayer-csc`; inventory and compute-provisioning lived

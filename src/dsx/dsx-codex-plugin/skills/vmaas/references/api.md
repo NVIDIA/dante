@@ -29,6 +29,10 @@ plugin; no source checkout or external helper is needed to read them. Do not cal
 them a universal VMaaS release contract. Prefer a matching live schema when one
 is available and identify the source-only fallback when it is not.
 
+Use [live read access](../../../docs/service-read-access.md) to select saved
+service endpoints and invoke `vmaas_read.py`. The shared reader also supports
+LaunchLayer compute requests, settings, and VPC reads through `launchlayer_read.py`.
+
 ## Served documentation and endpoint selection
 
 The observed compute-provisioning service served OpenAPI YAML at `/openapi.yaml`

@@ -1,6 +1,6 @@
 ---
 name: nico-connect
-description: Add and manage saved NICo deployment connections for this plugin, including reusable REST access and native Codex MCP registration. Use for initial plugin setup, adding an environment, listing connections, changing the default or settings, and forgetting a connection. Configuring a nicocli-only profile belongs to nico-cli.
+description: Add and manage saved NICo deployment connections for this plugin, including reusable NICo REST/MCP access and optional LaunchLayer/VMaaS service reads. Use for initial plugin setup, adding an environment, listing connections, changing the default or settings, and forgetting a connection. Configuring a nicocli-only profile belongs to nico-cli.
 ---
 
 <!--
@@ -74,6 +74,15 @@ Use `scripts/nico_connections.py` from the plugin root. Pass nonsecret profiles 
 `--file`; never store a token or password in the registry. Preserve other connections
 and do not overwrite an existing name with `add`. Connection edits are not evidence
 of live access: verify changes to routing or authentication before reporting success.
+
+## Add LaunchLayer or VMaaS services
+
+For a request to connect these services, follow [service read access](../../docs/service-read-access.md).
+Add independent endpoints/authentication to the selected connection's `services`
+map, or save a service-only connection when no NICo endpoint is needed. Preserve
+existing fields and the selected default. Verify each available service through
+its product reader, and report missing or unavailable services. Service-only setup
+does not require the NICo MCP workflow below.
 
 ## Configure read access
 

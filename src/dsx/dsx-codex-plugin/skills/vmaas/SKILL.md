@@ -1,6 +1,6 @@
 ---
 name: vmaas
-description: Answer NVIDIA DSX VMaaS (Virtual Machine as a Service) questions about VM lifecycle, virtualization, networking, readiness, REST APIs, and OpenAPI schemas. Use for DSX VM service guidance; distinguish this from Red Hat Vulnerability Metadata as a Service.
+description: Answer NVIDIA DSX VMaaS (Virtual Machine as a Service) questions about VM lifecycle, virtualization, networking, readiness, REST APIs, OpenAPI schemas, and live service inspection. Use for DSX VM service guidance; distinguish this from Red Hat Vulnerability Metadata as a Service.
 ---
 
 <!--
@@ -61,10 +61,12 @@ of that gap with a live compute-provisioning contract and a source VM-image cont
 - When asked for schemas, provide the actual YAML file links plus any verified
   serving URLs. Separate VMaaS and Launch Layer tables when both are requested;
   identify that compute-provisioning also exposes bare-metal operations.
-- These skills do not add a VMaaS client or saved connection type. Use an existing
-  verified interface for authorized live reads, and state any coverage gap. Keep
-  VMaaS credentials separate from NICo credentials. Questions and diagnostics do
-  not authorize VM creation, deletion, migration, or power changes.
+- For live reads, follow [service read access](../../docs/service-read-access.md).
+  Resolve saved services and use `scripts/vmaas_read.py` for virtual instances and
+  VM images; use `scripts/launchlayer_read.py` for compute requests, settings, and
+  VPCs. Reuse the shared provisioning endpoint. Report missing services and failed
+  reads explicitly. Questions and diagnostics do not authorize VM creation,
+  deletion, migration, or power changes.
 
 Cite the specific guide or schema used, distinguish requirements from
 observed behavior, and show commands only when requested. Revisit the dated source

@@ -1,6 +1,6 @@
 ---
 name: launchlayer
-description: Answer questions about NVIDIA DSX LaunchLayer (Launch Layer), its documented integrations, and its relationship to NICo and VMaaS. Use for LaunchLayer architecture, workflow, REST API, OpenAPI schema, and deployed-service questions.
+description: Answer questions about NVIDIA DSX LaunchLayer (Launch Layer), its documented integrations, and its relationship to NICo and VMaaS. Use for LaunchLayer architecture, workflow, REST API, OpenAPI schema, and live service inspection questions.
 ---
 
 <!--
@@ -59,8 +59,10 @@ documentation gap does not mean the product lacks REST APIs: the bundled
   Do not answer with only the public documentation gap or unrelated NICo schemas.
 - A gateway configuration example is not evidence that LaunchLayer MCP tools are
   connected. Inspect the actual available catalog before claiming live access.
-  The plugin's saved connections and bundled clients currently cover NICo only;
-  do not route LaunchLayer requests through those clients.
+  For live REST reads, follow [service read access](../../docs/service-read-access.md)
+  and use `scripts/launchlayer_read.py` with the selected connection and service.
+  Resolve saved services before declaring access unavailable. Do not route these
+  operations through `nico_read.py`; service endpoints and authentication are separate.
 - Treat documentation questions as explanation, without starting deployment,
   account setup, or resource creation. For a live investigation, reuse existing
   authorized access, distinguish observations from hypotheses, and state what
