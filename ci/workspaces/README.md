@@ -40,7 +40,6 @@ kept in exactly one place.
 | [`dsx/`](dsx) | NICo with MicroK8s, covering the full deploy, destroy, and combined DSX task graph | no | `dry-run` |
 | [`ec2-oneshot/`](ec2-oneshot) | One-shot EC2 provisioning | yes | unset (`standard`) |
 | [`isaac-sim-6-slim-kit/`](isaac-sim-6-slim-kit) | Isaac Sim 6 slim kit deployment | yes | unset (`standard`) |
-| [`nemoclaw_scheduled/`](nemoclaw_scheduled) | NemoClaw and NemoHermes across 21 inference-provider variants | yes | `dry-run` |
 
 ## Directory contract
 
@@ -78,8 +77,8 @@ committed by accident.
 A workspace that needs credentials to resolve provides a `credentials.sh`, which
 both checks source before running Dante. In dry-run these scripts write synthetic
 secrets and a mock OpenTofu state into the workspace rather than reading anything
-real, which is what lets a credential-dependent workspace such as
-`nemoclaw_scheduled` validate on a runner with no cloud access. The validation
+real, which lets credential-dependent fixtures validate on a runner with no
+cloud access. The validation
 script removes those generated files afterwards, leaving a real
 `terraform.tfstate` alone if one is present.
 
@@ -153,8 +152,8 @@ runner label, and a job timeout. Locally the same thing is:
 
 **The workspace YAML decides whether anything real happens.**
 `ci/run-workspace.sh` deliberately does not set `DANTE_GLOBAL_EXECUTIONMODE`, so
-the `exec_mode` column in the table above tells you what a run will do. `dsx` and
-`nemoclaw_scheduled` pin `dry-run` and stay rehearsals; the other three leave
+the `exec_mode` column in the table above tells you what a run will do. `dsx`
+pins `dry-run` and stays a rehearsal; the other three leave
 `exec_mode` unset, take the `standard` default from `tasks.GlobalConfig`, and
 really execute. The script prints the mode it resolved before it starts.
 

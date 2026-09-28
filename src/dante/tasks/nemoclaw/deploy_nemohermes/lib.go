@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
-	nemoclawmetrics "github.com/nvidia/dante/src/dante/pkg/nemoclaw_metrics"
+	nemoclawmetrics "github.com/nvidia/dante/src/dante/pkg/nemoclaw/metrics"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
 	deploy_nemoclaw "github.com/nvidia/dante/src/dante/tasks/nemoclaw/deploy_nemoclaw"

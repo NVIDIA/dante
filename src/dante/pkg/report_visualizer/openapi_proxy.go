@@ -5,6 +5,7 @@ package report_visualizer
 
 import (
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/proxy/httphelpers"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -180,7 +181,7 @@ func (h *httpEndpointProxyHandler) ServeHTTP(w http.ResponseWriter, req *http.Re
 		http.Error(w, h.serviceName+" proxy is not reachable", http.StatusBadGateway)
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
-		rewriteProxyHeaders(resp, conf.Path)
+		httphelpers.RewriteHeaders(resp, conf.Path)
 		return nil
 	}
 	proxy.ServeHTTP(w, req)

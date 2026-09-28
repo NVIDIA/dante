@@ -9,6 +9,8 @@ Use this skill to turn an operator request into a runnable DANTE workspace for N
 
 For standard workspaces, generate files with `scripts/generate_workspace.py` instead of recreating YAML from memory. Supported deterministic profiles are `spark1`, `spark2`, and `csp`; the script writes `dante.yaml` as the default OpenClaw all-provider config, six provider-plus-agent config files (`dante-<ollama|vllm|nim>-<nemoclaw|nemohermes>.yaml`), two all-provider config files (`dante-all-nemoclaw.yaml` and `dante-all-nemohermes.yaml`), two demo all-provider config files (`dante-demo-all-nemoclaw.yaml` and `dante-demo-all-nemohermes.yaml`), six provider-specific demo config files (`dante-demo-<ollama|vllm|nim>-<nemoclaw|nemohermes>.yaml`), two legacy Ollama demo aliases (`dante-demo-nemoclaw.yaml` and `dante-demo-nemohermes.yaml`), `.env`, `.nemoclaw_env`, `README.md`, and `credentials.sh` for CSP. Fresh generation writes credential placeholders only; `--force` preserves the existing workspace's secret and runtime files without rendering their values into YAML or README output. The provider-specific NemoClaw demo configs also include DeepCode demo workflows named `deploy-nemo-deep-code-with-<provider>`. CSP workspaces use top-level `aws.profile` plus a host-mounted `$HOME/.aws` directory, not a workspace AWS env file.
 
+Generated workspaces track the NemoClaw `main` branch. DANTE installs from the selected source checkout and records its resolved commit in the deploy log and remote `deploy.env`. Preserve that revision when reporting installation failures because `main` can advance between runs.
+
 When the skill is needed outside the Dante container, export only the NemoClaw skill collection into the target workspace:
 
 ```bash
@@ -47,6 +49,7 @@ If strict output-token comparability is required, ask whether to add the fixed-o
 
 - Keep secrets out of provider YAML files, `README.md`, and chat output. Put SSH, sudo, NVIDIA, NGC, Hugging Face, CSP, or provider credentials in `.env` or `.nemoclaw_env`.
 - For cloud-provider credentials, keep generated YAML provider-neutral and selector-based. CSP/AWS workspaces should use top-level `aws.profile`, `aws.region`, `aws.sdk_load_config`, and `aws.shared_config_file` with the host `$HOME/.aws` directory mounted to `/root/.aws` in the Dante container; this keeps AWS SSO and CLI caches available. Do not generate workspace-local `.aws_credentials` env files for new workspaces. The standard CSP profile uses `aws.profile: "default"`; users can select another profile available in their mounted config. Future GCP and Azure provisioning should follow the same pattern: mount the provider config store, then put only project/account/subscription selectors in `dante.yaml`.
+- For Ollama workspaces, bind the host publish to `127.0.0.1:11434` and let NemoClaw manage authenticated sandbox proxy access. Current upstream rejects wildcard-bound Ollama.
 - For Ollama workspaces, use `nemotron-3-nano:30b` with tokenizer `nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4` as the standard DGX Spark baseline. The CSP `g5.4xlarge` profile must instead use `nemotron-3-nano:4b` with the standard `gpt2` tokenizer for AIPerf; the 30B image does not fit the instance's 24 GB A10G and causes NemoClaw to select a non-Nemotron fallback, while the custom 4B Hugging Face tokenizer is not reliably loadable by AIPerf. Set `deploy-nemoclaw.ollama_require_tools: false` for generated Ollama/Nemotron configs because these models pass chat completion validation but may not satisfy NemoClaw's strict structured tool-call probe. DANTE patches the cloned NemoClaw source before build so `NEMOCLAW_OLLAMA_REQUIRE_TOOLS=0` also relaxes the later strict chat-completions tool-call probe for affected refs. Keep `deploy-nemoclaw.openclaw_provider_timeout_seconds` at 300 so OpenClaw does not use its short default upstream timeout for slow local providers.
 - Keep the DGX Spark vLLM default at a 65,536-token model length and 0.80 GPU-memory utilization. The CSP `g5.4xlarge` profile uses an 8,192-token model length and 0.90 utilization so the 9B BF16 weights and runtime caches fit the 24 GB A10G during smoke validation.
 - The `deploy-nim` task intentionally has no built-in `image` or `model_name` default. Every generated or custom NIM workspace must set both fields explicitly for the target hardware and CPU architecture. Keep `nim_served_model_name`, `deploy-nemoclaw.inference_model`, `deploy-nemohermes.inference_model`, and direct NIM AIPerf model/tokenizer mappings aligned with that selection. Never rely on task code to choose a NIM model.
@@ -72,7 +75,7 @@ If strict output-token comparability is required, ask whether to add the fixed-o
 - For provisioned EC2 workspaces, include the manual interactive SSH recipe in the workspace README: `docker exec -it <dante-container> /bin/bash`, then `ssh -i /workspace/.dante/ssh/nemoclaw-spark_id_ed25519 -p <ssm-local-port> -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new ubuntu@127.0.0.1`. If the SSM local port is no longer listening, document the matching `aws ssm start-session` command using the latest report's instance id, region, and local port.
 - Create both `.env` and `.nemoclaw_env` when the run command uses `--env-file` for them. An empty `.nemoclaw_env` is valid for Docker, but do not point `tasks.deploy-nemoclaw.nemoclaw_credentials_file` at it unless it contains real `KEY=VALUE` credentials.
 - Do not copy runtime artifacts between unrelated workspaces. Exclude `reports`, failure artifacts, logs, Docker cache directories, and generated provider state; preserve `.dante/ssh` only when intentionally continuing or deprovisioning the same AWS EC2 VM.
-- Keep checked-in provider YAML files under `ci/workspaces` at `global.exec_mode: "dry-run"`. Keep host-local workspaces under `$HOME` at `global.exec_mode: "standard"` so actual Spark/CSP runs are not accidentally rendered as dry-run. Keep `global.block_on_exit: "always"` in both places, and pass `-e DANTE_GLOBAL_BLOCKONEXIT=never` on every Docker-based Dante command. Run the visualizer as a separate persistent container after execution.
+- Generate NemoClaw runtime workspaces outside `ci/workspaces`, with `global.exec_mode: "standard"`. Use `dry-run` only in validation copies. Keep `global.block_on_exit: "always"` and the Visualizer enabled with bind address `0.0.0.0`; publish its YAML port on host `127.0.0.1`. Do not override block-on-exit in Docker commands. The workflow container retains its Visualizer after execution.
 - Name Docker containers after the workspace/profile only. Use `dante-local-run-spark1`, `dante-local-run-spark2`, or `dante-local-run-csp` for all NemoClaw/OpenClaw, NemoHermes, custom task sequence, and destroy runs in that workspace; do not append agent, workflow, or custom suffixes.
 - Make generated provider YAML files readable. The generator already adds standard task comments before each task config block, with blank lines between task config blocks. Define workflows as compact comma-separated task-name rows scoped to the selected provider. Do not create one-task workflow aliases; use `--task <task-name>` for single-task execution. If hand-editing custom YAML, preserve that style.
 - Set task-control retry fields on `validate-nemoclaw`, `agent-eval`, `validate-nemo-deep-code` when present, `aiperf`, and `archive-nemoclaw-run`: `max_retries: 3`, `min_successes: 1`, and `retry_duration: 10s`. Set `run_when: always` only on `archive-nemoclaw-run` so bundle collection still runs after an earlier task fails.
@@ -92,7 +95,7 @@ If strict output-token comparability is required, ask whether to add the fixed-o
    ```
 
    For custom workspaces, use the provider configuration matrix and task comments in `references/workspace-and-workflows.md` so every task block has the model, endpoint, tokenizer, workflow ordering, and explanation it needs. If the runtime is NIM, resolve and pin the NIM image tag before writing the NIM config files. If AIPerf is enabled, choose and document a performance profile, and set direct-plus-agent targets and tokenizers explicitly.
-3. The checked-in CSP workspace lives at `ci/workspaces/nemoclaw_scheduled`. After changing NemoClaw provider workflows or workspace generation, regenerate it from the repository root with the workspace generator so the checked-in YAMLs match the source template.
+3. Generate NemoClaw runtime and validation workspaces outside `ci/workspaces` (for example under `/tmp`). After generator changes, refresh the public examples with `scripts/generate_examples.py`; do not recreate a checked-in NemoClaw CI workspace.
 4. Select the smallest workflow that exercises the requested path.
 5. Run `dante-local-run` with the workspace mounted at `/workspace`.
 6. Analyze the newest `reports/<run>/engine` files, especially `report.json`, `log.json`, and `stats.json`.
@@ -158,8 +161,7 @@ run_dante_exec () {
   mkdir -p "$WORKSPACE/reports"
   docker run --rm -it \
     --name dante-local-run-spark1 \
-    --network=host \
-    -e DANTE_GLOBAL_BLOCKONEXIT=never \
+    --publish 127.0.0.1:8889:8889 \
     --mount type=bind,source="$WORKSPACE",target=/workspace \
     --env-file "$WORKSPACE/.env" \
     --env-file "$WORKSPACE/.nemoclaw_env" \
@@ -187,6 +189,24 @@ and restores the successful boundary checkpoint before the recorded task:
 ```bash
 run_dante dante-ollama-nemoclaw.yaml deploy-nemoclaw-with-ollama --resume
 ```
+
+SSH forwards opened by `connect-nemoclaw-vm` belong to the Dante process. A
+replacement runner loses those listeners even though the checkpoint restores
+their task results. Plain `--resume` retries the recorded task; it does not
+recreate completed forwards. Retrying a later checkpoint therefore requires
+externally re-established tunnels in the new runner's network namespace.
+
+To recreate the forwards with Dante, rewind to the connect task:
+
+```bash
+run_dante dante-ollama-nemoclaw.yaml deploy-nemoclaw-with-ollama \
+  --resume-report <run-id> --resume-from connect-nemoclaw-vm
+```
+
+This reruns `connect-nemoclaw-vm` and **every subsequent task**, including
+successful deployment and validation tasks. For `deploy-nemoclaw-all`, it
+restarts all provider passes from the first provider; it does not jump back to
+the later failed task after reconnecting. Review that replay before running it.
 
 Use `--resume-report <run-id>` for exact selection and `--resume-from
 <task>[#occurrence]` to rewind. The selected task runs again from its beginning,
