@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command prepare_rms_stratumsim prepares a private, repeatable CI workspace
-// from the committed RMS/StratumSIM task graph. It performs no remote I/O.
+// from the generated NICo configuration and the committed RMS/StratumSIM
+// add-on template. It adds the standalone RMS and StratumSIM tasks around the
+// deploy-nico and destroy-nico orchestrators. It performs no remote I/O.
 package main
 
 import (
@@ -20,6 +22,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/assets"
@@ -39,6 +42,25 @@ const (
 	registryName   = "registry-config.json"
 	identityName   = ".rms-stratumsim-prepared.json"
 	maxConfigBytes = 1 << 20
+
+	deployTask     = "deploy-nico"
+	destroyTask    = "destroy-nico"
+	rmsDeployTask  = "deploy-nico-rms"
+	rmsDestroyTask = "destroy-nico-rms"
+	baseWorkflow   = "deploy-and-destroy-nico-microk8s"
+)
+
+// standaloneAddons are registered tasks rather than deploy-nico/destroy-nico
+// stages, so they are composed as separate workflow steps.
+var standaloneAddons = []string{"prepare-rms-stratumsim-assets", "deploy-stratum-sim", rmsDeployTask, rmsDestroyTask, "destroy-stratum-sim"}
+
+// The add-on deploy steps need the cluster that deploy-nico creates, and
+// deploy-nico-rms installs the chart staged by prepare-rms-stratumsim-assets,
+// so they follow deploy-nico in this order. Teardown is the exact reverse and
+// precedes destroy-nico, which removes the cluster they run on.
+var (
+	addonDeploySteps  = []string{"prepare-rms-stratumsim-assets", "deploy-stratum-sim", rmsDeployTask}
+	addonDestroySteps = []string{rmsDestroyTask, "destroy-stratum-sim"}
 )
 
 type options struct {
@@ -95,7 +117,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) er
 	flags.StringVar(&opts.ExecMode, "exec-mode", "standard", "standard or dry-run")
 	flags.StringVar(&opts.IACDirectory, "iac-directory", "", "Absolute repository IAC directory")
 	flags.StringVar(&opts.Workflow, "workflow", "", "RMS/StratumSIM deploy or destroy workflow")
-	flags.BoolVar(&opts.SelfTarget, "self-target", false, "Use the NICo graph without VM lifecycle tasks")
+	flags.BoolVar(&opts.SelfTarget, "self-target", false, "Use the NICo configuration with vm_lifecycle: false")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -377,7 +399,7 @@ func validateDeployment(document *yaml.Node, workspace string) error {
 	if err != nil {
 		return fmt.Errorf("validate StratumSIM deployment settings: %w", err)
 	}
-	rmsNode, err := lookup(document.Content[0], "tasks", "deploy-nico-rms")
+	rmsNode, err := lookup(document.Content[0], "tasks", rmsDeployTask)
 	if err != nil {
 		return err
 	}
@@ -425,15 +447,31 @@ func stringNode(value string) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value}
 }
 
-// Compose from the generated NICo graph, retaining mapping steps and their
-// per-step configuration. Only the reviewed insertion points are changed.
+// Compose from the generated NICo configuration. The NICo stages run inside
+// the deploy-nico and destroy-nico orchestrators. The RMS and StratumSIM tasks
+// are standalone and are added as separate workflow steps around the
+// orchestrators, in the same way the canonical configuration places the mock
+// AI-factory data tasks.
 func compose(document, addons *yaml.Node, selfTarget bool) error {
 	root := document.Content[0]
 	tasks, err := lookup(root, "tasks")
 	if err != nil || tasks.Kind != yaml.MappingNode {
 		return errors.New("base config must define NICo task settings")
 	}
-	for _, name := range []string{"prepare-rms-stratumsim-assets", "deploy-stratum-sim", "deploy-nico-rms", "destroy-nico-rms", "destroy-stratum-sim"} {
+	for _, name := range []string{deployTask, destroyTask} {
+		task, err := lookup(tasks, name)
+		if err != nil || task.Kind != yaml.MappingNode {
+			return fmt.Errorf("base config must define the %s task", name)
+		}
+		vm, err := lookup(task, "vm_lifecycle")
+		if err != nil || vm.Kind != yaml.ScalarNode {
+			return fmt.Errorf("base %s must set vm_lifecycle explicitly", name)
+		}
+		if vm.Value != strconv.FormatBool(!selfTarget) {
+			return errors.New("base config VM lifecycle does not match --self-target")
+		}
+	}
+	for _, name := range standaloneAddons {
 		if _, err := lookup(tasks, name); err == nil {
 			return fmt.Errorf("base config already defines add-on task %s", name)
 		}
@@ -443,67 +481,80 @@ func compose(document, addons *yaml.Node, selfTarget bool) error {
 		}
 		tasks.Content = append(tasks.Content, stringNode(name), node)
 	}
+	// The combined base defers analysis to destroy-nico. The RMS deploy-only
+	// workflow must still analyze its run, so deploy-nico analyzes with the
+	// same settings; in the combined workflow the later destroy-nico analysis
+	// replaces it in the run's analysis directory.
+	analysis, err := lookup(tasks, destroyTask, "analyze-nico-run")
+	if err != nil || analysis.Kind != yaml.MappingNode {
+		return errors.New("base destroy-nico must configure analyze-nico-run")
+	}
+	var copied yaml.Node
+	if encoded, err := yaml.Marshal(analysis); err != nil || yaml.Unmarshal(encoded, &copied) != nil {
+		return errors.New("cannot copy the NICo analysis settings")
+	}
+	deployNico, _ := lookup(tasks, deployTask)
+	replaced := false
+	for i := 0; i < len(deployNico.Content); i += 2 {
+		if deployNico.Content[i].Value == "analyze-nico-run" {
+			deployNico.Content[i+1], replaced = copied.Content[0], true
+		}
+	}
+	if !replaced {
+		deployNico.Content = append(deployNico.Content, stringNode("analyze-nico-run"), copied.Content[0])
+	}
+
 	workflows, err := lookup(root, "workflows")
 	if err != nil || workflows.Kind != yaml.MappingNode {
 		return errors.New("base config must define workflows")
 	}
-	combined, err := lookup(workflows, "deploy-and-destroy-nico-microk8s")
+	combined, err := lookup(workflows, baseWorkflow)
 	if err != nil || combined.Kind != yaml.SequenceNode {
 		return errors.New("base config must define the canonical combined NICo workflow")
 	}
 	var deploySteps, destroySteps []*yaml.Node
-	destroying, sawVM := false, false
-	prerequisites, coreDeploy, coreDestroy, analysis := 0, 0, 0, 0
+	destroying := false
+	deploys, destroys := 0, 0
 	for i, step := range combined.Content {
 		name, err := taskName(step)
 		if err != nil {
 			return err
 		}
-		if name == "analyze-nico-run" {
-			analysis++
-			if i != len(combined.Content)-1 {
-				return errors.New("canonical NICo analysis must be the terminal step")
+		// The first destroy- step starts the teardown, as destroy-mock-aifactory-data
+		// must run before destroy-nico removes the databases it cleans.
+		destroying = destroying || strings.HasPrefix(name, "destroy-")
+		switch name {
+		case deployTask:
+			if destroying {
+				return errors.New("canonical NICo workflow deploys after its teardown boundary")
+			}
+			deploys++
+			deploySteps = append(deploySteps, step)
+			for _, name := range addonDeploySteps {
+				deploySteps = append(deploySteps, stringNode(name))
 			}
 			continue
-		}
-		if name == "destroy-nico-openapi" {
-			if destroying {
-				return errors.New("canonical NICo workflow repeats its teardown boundary")
+		case destroyTask:
+			if i != len(combined.Content)-1 {
+				return errors.New("canonical NICo teardown must be the terminal step")
 			}
-			destroying = true
-		}
-		if name == "deploy-nico-vms" {
-			sawVM = true
+			destroys++
+			for _, name := range addonDestroySteps {
+				destroySteps = append(destroySteps, stringNode(name))
+			}
 		}
 		if destroying {
 			destroySteps = append(destroySteps, step)
-			if name == "destroy-nico-core" {
-				coreDestroy++
-				destroySteps = append(destroySteps, stringNode("destroy-nico-rms"), stringNode("destroy-stratum-sim"))
-			}
 		} else {
 			deploySteps = append(deploySteps, step)
-			if name == "deploy-nico-prerequisites" {
-				prerequisites++
-				deploySteps = append(deploySteps, stringNode("prepare-rms-stratumsim-assets"), stringNode("deploy-stratum-sim"), stringNode("deploy-nico-rms"))
-			}
-			if name == "deploy-nico-core" {
-				coreDeploy++
-				if prerequisites != 1 {
-					return errors.New("canonical NICo prerequisites must precede core deployment")
-				}
-			}
 		}
 	}
-	if !destroying || prerequisites != 1 || coreDeploy != 1 || coreDestroy != 1 || analysis != 1 {
-		return errors.New("canonical NICo workflow is missing a unique lifecycle insertion point")
-	}
-	if sawVM == selfTarget {
-		return errors.New("base config VM lifecycle does not match --self-target")
+	if deploys != 1 || destroys != 1 {
+		return errors.New("canonical NICo workflow must run deploy-nico and destroy-nico exactly once")
 	}
 	// Do not retain a combined workflow that silently omits the new services.
 	for i := 0; i < len(workflows.Content); i += 2 {
-		if workflows.Content[i].Value == "deploy-and-destroy-nico-microk8s" {
+		if workflows.Content[i].Value == baseWorkflow {
 			workflows.Content = append(workflows.Content[:i], workflows.Content[i+2:]...)
 			break
 		}
@@ -516,9 +567,12 @@ func compose(document, addons *yaml.Node, selfTarget bool) error {
 		{"destroy-nico-rms-stratumsim", destroySteps},
 		{"deploy-and-destroy-nico-rms-stratumsim", append(append([]*yaml.Node{}, deploySteps...), destroySteps...)},
 	} {
-		steps := append(append([]*yaml.Node{}, workflow.steps...), stringNode("analyze-nico-run"))
+		steps := append([]*yaml.Node{}, workflow.steps...)
 		workflows.Content = append(workflows.Content, stringNode(workflow.name), &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: steps})
 	}
+	// Destructive steps stop after any teardown failure, so a failed RMS
+	// uninstall cannot be followed by a cluster reset. Diagnostics and
+	// analysis are always-run stages inside the orchestrators.
 	for i := 0; i < len(tasks.Content); i += 2 {
 		name := tasks.Content[i].Value
 		if strings.HasPrefix(name, "destroy-") || strings.HasPrefix(name, "deregister-") || strings.HasPrefix(name, "uninstall-") {
@@ -527,12 +581,7 @@ func compose(document, addons *yaml.Node, selfTarget bool) error {
 			}
 		}
 	}
-	for _, name := range []string{"diagnose-nico", "validate-nico", "analyze-nico-run"} {
-		if err := set(root, "always", "tasks", name, "run_when"); err != nil {
-			return err
-		}
-	}
-	return nil
+	return set(root, false, "tasks", destroyTask, "best_effort")
 }
 
 func readDataset(name string, racks []string) ([]byte, error) {
@@ -701,11 +750,13 @@ func quoteStrings(node *yaml.Node) {
 
 func render(document *yaml.Node, opts options, target identity, values runtimeValues, deploy bool) error {
 	root := document.Content[0]
-	labOutput, err := lookup(root, "tasks", "prepare-nico-lab-config", "output_path")
+	labOutput, err := lookup(root, "tasks", deployTask, "prepare-nico-lab-config", "output_path")
 	if err != nil || labOutput.Kind != yaml.ScalarNode || !path.IsAbs(labOutput.Value) || strings.ContainsAny(labOutput.Value, "\x00\r\n") {
 		return errors.New("base NICo lab output_path must be an absolute remote path")
 	}
-	chartPath := path.Join(labOutput.Value, ".dante-rms", "rack-manager.tgz")
+	// Stage the chart beside, not inside, the lab worktree, which the
+	// prepare-nico-lab-config stage of deploy-nico replaces on every run.
+	chartPath := path.Join(path.Dir(labOutput.Value), ".dante-rms", "rack-manager.tgz")
 	type override struct {
 		keys  []string
 		value any
@@ -715,17 +766,20 @@ func render(document *yaml.Node, opts options, target identity, values runtimeVa
 		{[]string{"k8s", "kubeconfig_path"}, target.Kubeconfig},
 		{[]string{"global", "exec_mode"}, opts.ExecMode},
 		{[]string{"tofu", "iac_directory"}, opts.IACDirectory},
-		{[]string{"tasks", "destroy-nico-rms", "clients_detached"}, false},
-		{[]string{"tasks", "prepare-nico-lab-config", "rms", "api_url"}, "http://rms-api-server.rack-manager.svc.cluster.local:8801"},
-		{[]string{"tasks", "prepare-nico-lab-config", "rms", "enforce_tls"}, false},
-		{[]string{"tasks", "deploy-nico-prerequisites", "environment", "NICO_SKIP_RMS"}, "true"},
-		{[]string{"tasks", "deploy-nico-microk8s", "kubeconfig_path"}, target.Kubeconfig},
+		// destroy-nico-rms runs before destroy-nico, so nico-api is still
+		// running. The composed teardown removes NICo immediately afterwards and
+		// stops at the first failure, so its RMS callers are treated as detached.
+		{[]string{"tasks", rmsDestroyTask, "clients_detached"}, true},
+		{[]string{"tasks", deployTask, "prepare-nico-lab-config", "rms", "api_url"}, "http://rms-api-server.rack-manager.svc.cluster.local:8801"},
+		{[]string{"tasks", deployTask, "prepare-nico-lab-config", "rms", "enforce_tls"}, false},
+		{[]string{"tasks", deployTask, "deploy-nico-prerequisites", "environment", "NICO_SKIP_RMS"}, "true"},
+		{[]string{"tasks", deployTask, "deploy-nico-microk8s", "kubeconfig_path"}, target.Kubeconfig},
 		{[]string{"tasks", "prepare-rms-stratumsim-assets", "chart_path"}, chartPath},
-		{[]string{"tasks", "deploy-nico-rms", "chart_path"}, chartPath},
+		{[]string{"tasks", rmsDeployTask, "chart_path"}, chartPath},
 	}
-	for _, name := range []string{"deploy-nico-vms", "destroy-nico-vms"} {
-		if _, err := lookup(root, "tasks", name); err == nil {
-			entries = append(entries, override{[]string{"tasks", name, "kubeconfig_path"}, target.Kubeconfig})
+	for _, stage := range []struct{ task, name string }{{deployTask, "deploy-nico-vms"}, {destroyTask, "destroy-nico-vms"}} {
+		if _, err := lookup(root, "tasks", stage.task, stage.name); err == nil {
+			entries = append(entries, override{[]string{"tasks", stage.task, stage.name, "kubeconfig_path"}, target.Kubeconfig})
 		}
 	}
 	if deploy {
@@ -743,9 +797,9 @@ func render(document *yaml.Node, opts options, target identity, values runtimeVa
 			override{[]string{"tasks", "deploy-stratum-sim", "dataset_file"}, datasetName},
 			override{[]string{"tasks", "deploy-stratum-sim", "racks"}, values.Racks},
 			override{[]string{"tasks", "deploy-stratum-sim", "image_pull_secrets"}, secrets},
-			override{[]string{"tasks", "deploy-nico-rms", "image_repository"}, values.RMSRepository},
-			override{[]string{"tasks", "deploy-nico-rms", "image_tag"}, values.RMSTag},
-			override{[]string{"tasks", "deploy-nico-rms", "image_pull_secret"}, pullSecret},
+			override{[]string{"tasks", rmsDeployTask, "image_repository"}, values.RMSRepository},
+			override{[]string{"tasks", rmsDeployTask, "image_tag"}, values.RMSTag},
+			override{[]string{"tasks", rmsDeployTask, "image_pull_secret"}, pullSecret},
 		)
 	}
 	for _, entry := range entries {
@@ -753,30 +807,9 @@ func render(document *yaml.Node, opts options, target identity, values runtimeVa
 			return err
 		}
 	}
-	for _, task := range []string{"diagnose-nico", "validate-nico"} {
-		namespaces, err := lookup(root, "tasks", task, "namespaces")
-		if err != nil || namespaces.Kind != yaml.SequenceNode {
-			return fmt.Errorf("base %s must define namespace checks", task)
-		}
-		for _, namespace := range []string{"rack-manager", "stratumsim"} {
-			present := false
-			for _, node := range namespaces.Content {
-				if task == "validate-nico" {
-					node, err = lookup(node, "name")
-					if err != nil {
-						return errors.New("invalid validation namespace entry")
-					}
-				}
-				present = present || node.Value == namespace
-			}
-			if !present {
-				node := stringNode(namespace)
-				if task == "validate-nico" {
-					node = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{stringNode("name"), node}}
-				}
-				namespaces.Content = append(namespaces.Content, node)
-			}
-		}
-	}
+	// diagnose-nico and validate-nico run inside deploy-nico, before the
+	// standalone RMS and StratumSIM tasks create their namespaces, so their
+	// namespace lists are left as generated. deploy-stratum-sim and
+	// deploy-nico-rms wait for and validate their own rollouts.
 	return nil
 }

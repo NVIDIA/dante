@@ -13,6 +13,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
+	deploy_nico "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
 	types "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus/types"
 )
 
@@ -32,18 +33,28 @@ func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 
 func (t Task) GetName() string { return TaskName }
 
+// deployNicoResults returns the deploy-nico stage results recorded earlier in
+// the same run, or an empty set when deploy-nico did not run.
+func deployNicoResults(r tasks.WorkflowResults) deploy_nico.Result {
+	if r.DeployNico == nil {
+		return deploy_nico.Result{}
+	}
+	return *r.DeployNico
+}
+
 // chartPath resolves the NICo chart from the task config or, in the same run,
-// from deploy-nico-core's or configure-nico's result.
+// from deploy-nico's deploy-nico-core or configure-nico stage result.
 func (t Task) chartPath(r tasks.WorkflowResults) (string, error) {
 	if p := strings.TrimSpace(t.conf.ChartPath); p != "" {
 		return p, nil
 	}
-	if r.DeployNicoCore != nil && strings.TrimSpace(r.DeployNicoCore.ChartPath) != "" {
-		return r.DeployNicoCore.ChartPath, nil
+	nicoResults := deployNicoResults(r)
+	if nicoResults.DeployNicoCore != nil && strings.TrimSpace(nicoResults.DeployNicoCore.ChartPath) != "" {
+		return nicoResults.DeployNicoCore.ChartPath, nil
 	}
 	source := strings.TrimSpace(t.conf.SourcePath)
-	if source == "" && r.ConfigureNico != nil {
-		source = r.ConfigureNico.SourcePath
+	if source == "" && nicoResults.ConfigureNico != nil {
+		source = nicoResults.ConfigureNico.SourcePath
 	}
 	if source == "" {
 		return "", fmt.Errorf("%s requires source_path or chart_path (or deploy-nico-core / configure-nico results in the same run)", TaskName)
@@ -61,12 +72,12 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	release, namespace := t.conf.ReleaseName, t.conf.Namespace
-	if r.DeployNicoCore != nil {
+	if core := deployNicoResults(r).DeployNicoCore; core != nil {
 		if release == "" {
-			release = r.DeployNicoCore.Release
+			release = core.Release
 		}
 		if namespace == "" {
-			namespace = r.DeployNicoCore.Namespace
+			namespace = core.Namespace
 		}
 	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, TaskName)

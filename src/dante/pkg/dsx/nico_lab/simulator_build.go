@@ -39,7 +39,7 @@ func (c Client) BuildSimulatorImages(r SimulatorBuildRequest) (SimulatorBuildRes
 		return SimulatorBuildResult{}, fmt.Errorf("registry must be a Docker repository prefix")
 	}
 	if (r.StratumPatchPath == "") != (r.StratumPatchSHA256 == "") || (r.StratumPatchSHA256 != "" && !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(r.StratumPatchSHA256)) {
-		return SimulatorBuildResult{}, fmt.Errorf("Stratum patch requires both a build-host path and its full SHA256")
+		return SimulatorBuildResult{}, fmt.Errorf("the Stratum patch requires both a build-host path and its full SHA256")
 	}
 	for _, source := range []SourceCheckoutRequest{{Repository: r.StratumRepository, Revision: r.StratumRevision, SourcePath: path.Join(r.SourceRoot, "stratum"), Update: true}, {Repository: r.RMSRepository, Revision: r.RMSRevision, SourcePath: path.Join(r.SourceRoot, "nv-rms"), Update: true}} {
 		if _, err := c.CheckoutSource(source); err != nil {

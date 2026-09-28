@@ -26,22 +26,22 @@ committed snapshots before execution.
 
 ## What one run does
 
-1. Check out pinned NICo source, validate the build host, create the local
-   registry and build NICo images.
-2. Install MicroK8s, export its kubeconfig, prepare NICo's lab values and install
-   its prerequisites, including databases and authentication services.
-3. Transfer the RMS Helm chart from the runner to the new lab. When registry
+1. Run `deploy-nico`: check out pinned NICo source, validate the build host,
+   create the local registry and build NICo images; install MicroK8s, export
+   its kubeconfig, prepare NICo's lab values and install its prerequisites;
+   deploy NICo Core, REST, OpenAPI, Flow and the site agent, with NICo's chart
+   explicitly configured to use RMS at
+   `http://rms-api-server.rack-manager.svc.cluster.local:8801`; then run the
+   existing NICo machine/demo setup and validation. The dedicated-host variant
+   includes the VM lifecycle; `self_target` omits VMs and expects no machines.
+2. Transfer the RMS Helm chart from the runner to the new lab. When registry
    credentials are supplied, create owned image pull Secrets in both simulator
    and RMS namespaces.
-4. Deploy StratumSIM, load the selected equipment, start its native listeners
+3. Deploy StratumSIM, load the selected equipment, start its native listeners
    and publish stable per-device Kubernetes Services.
-5. Deploy RMS using the staged chart and check its rollout and TCP reachability.
-6. Deploy NICo Core, REST, OpenAPI, Flow and the site agent. NICo's chart is
-   explicitly configured to use RMS at
-   `http://rms-api-server.rack-manager.svc.cluster.local:8801`.
-7. Run the existing NICo machine/demo setup and validation. The dedicated-host
-   variant includes the VM lifecycle; `self_target` omits VMs and expects no
-   machines. Both include the existing mock demo data.
+4. Deploy RMS with the standalone `deploy-nico-rms` task using the staged chart
+   and check its rollout and TCP reachability.
+5. Populate the existing mock demo data.
 
 The profile uses insecure RMS transport and memory persistence for a disposable
 lab. RMS and StratumSIM images must already be published for the target's CPU
@@ -112,11 +112,13 @@ dry-run` to validate configuration and task ordering. Choose `standard` to run
 the installation. Dry run does not create the cluster or prove image pulls,
 SSH reachability or device compatibility.
 
-Destroy stops NICo's site agent, Flow, REST and Core before uninstalling RMS,
-then removes StratumSIM, prerequisites and the cluster. RMS's default NICo-caller
-check remains enabled; no manual `clients_detached` bypass is needed. Destructive
-steps stop after any teardown failure, so a failed RMS uninstall cannot be
-followed by a cluster reset. Diagnostic/report tasks still run.
+Destroy reverses the deployment: it uninstalls RMS with the standalone
+`destroy-nico-rms` task, removes StratumSIM, and then runs `destroy-nico`, which
+removes NICo, its prerequisites and the cluster. Because RMS is removed while
+NICo is still running and NICo is removed immediately afterwards, the profile
+sets `destroy-nico-rms.clients_detached: true`. Destructive steps stop after any
+teardown failure, so a failed RMS uninstall cannot be followed by a cluster
+reset. Diagnostic/report tasks still run.
 
 For a failure before MicroK8s was installed, the RMS and simulator cleanup tasks
 verify that its snap installation/data paths are absent and skip Kubernetes

@@ -20,6 +20,7 @@ import yaml
 
 SNAPSHOT = Path(sys.argv.pop(1))
 TASKS = Path(sys.argv.pop(1)).resolve()
+DESTROY_TASKS = Path(sys.argv.pop(1)).resolve()
 
 
 def module(name):
@@ -209,7 +210,7 @@ else: sys.exit(99)
                 shutil.copyfile(adapter/"networks.sh",validation/"networks.sh")
                 shutil.copyfile(adapter/"wait-bfb.sh",validation/"wait-bfb.sh")
                 (adapter/"wait-bfb.sh").write_text('exit 99\n')
-                result=subprocess.run(["bash",str(TASKS/"deploy_nico_vms/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working),"DANTE_DPF_ASSET_DIRECTORY":str(validation.parent)},capture_output=True,text=True,timeout=10)
+                result=subprocess.run(["bash",str(TASKS/"vms/deploy_nico_vms/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working),"DANTE_DPF_ASSET_DIRECTORY":str(validation.parent)},capture_output=True,text=True,timeout=10)
                 self.assertEqual(result.returncode,outcome,result.stderr)
                 self.assertEqual((runtime/"deployed").exists(),outcome==0)
                 self.assertEqual((runtime/"verified").exists(),outcome==0)
@@ -231,7 +232,7 @@ else: sys.exit(99)
                 for name in ["verify-dpf.sh","verify.sh"]:
                     path=example/name
                     path.write_text(f'#!/bin/sh\ntouch "{runtime}/{name}.called"\n');path.chmod(0o755)
-                result=subprocess.run(["bash",str(TASKS/"exercise_nico_machine_flow/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working)},capture_output=True,text=True,timeout=10)
+                result=subprocess.run(["bash",str(TASKS/"vms/exercise_nico_machine_flow/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working)},capture_output=True,text=True,timeout=10)
                 self.assertEqual(result.returncode,outcome,result.stderr)
                 self.assertEqual((runtime/"provisioned").exists(),outcome==0)
                 for name in ["verify-dpf.sh","verify.sh"]:self.assertEqual((runtime/(name+".called")).exists(),outcome==0)
@@ -357,7 +358,7 @@ else: sys.exit(99)
         (runtime/".dante-owned").write_text(str(runtime))
         for marker in ["prepared","activated","stack-owned"]: (runtime/marker).touch()
         (runtime/"environment").write_text('export KUBECTL_BIN=kubectl\nexport KUBECONFIG=config\nsudo() { printf "%s\\n" "$*"; }\n')
-        result = subprocess.run(["bash",str(TASKS/"deploy_nico_vms/scripts/dpf.sh")],
+        result = subprocess.run(["bash",str(TASKS/"vms/deploy_nico_vms/scripts/dpf.sh")],
             env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(self.runtime),
                  "DANTE_DPF_ASSET_DIRECTORY":"/staged", "DANTE_DPF_CONTROL_PLANE_ONLY":"true"},capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
@@ -585,7 +586,7 @@ elif tool=='vm':
         current = self.runtime/"current/dante"
         current.mkdir(parents=True)
         (current/"destroy.sh").write_text('test -f "$DANTE_DPF_RUNTIME/.dante-owned"\ntest "$DANTE_DPF_SOURCE" = "$DANTE_DPF_RUNTIME/source"\nprintf "current cleanup, retained ownership\\n"\n')
-        result = subprocess.run(["bash",str(TASKS/"destroy_nico_vms/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working),"DANTE_DPF_ASSET_DIRECTORY":str(current.parent)},capture_output=True,text=True)
+        result = subprocess.run(["bash",str(DESTROY_TASKS/"vms/destroy_nico_vms/scripts/dpf.sh")],env={**os.environ,"DANTE_DPF_WORKING_DIRECTORY":str(working),"DANTE_DPF_ASSET_DIRECTORY":str(current.parent)},capture_output=True,text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "current cleanup, retained ownership\n")
         self.assertEqual((legacy/"destroy.sh").read_text(), "exit 99\n")
@@ -663,7 +664,7 @@ exec bash "$@"
 '''
         (self.runtime/".dante-owned").write_text(str(self.runtime)+"\n")
         (self.runtime/"destroyed").touch()
-        reset = subprocess.run(["bash", "-c", script, "bash", str(TASKS/"prepare_nico_dpf/scripts/dpf.sh")], text=True, capture_output=True,
+        reset = subprocess.run(["bash", "-c", script, "bash", str(TASKS/"dpf/prepare_nico_dpf/scripts/dpf.sh")], text=True, capture_output=True,
             env={**os.environ, "DPF_TEST_RUNTIME":str(self.runtime),
                  "DANTE_DPF_CONFIG":json.dumps(self.config),
                  "DANTE_DPF_WORKING_DIRECTORY":self.config["working_directory"],"DANTE_DPF_ASSET_DIRECTORY":str(snapshot)})

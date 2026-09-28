@@ -129,7 +129,9 @@ type Config struct {
 
 ## Task Delegation Rule (`src/dante/**/*.go`)
 
-Delegated tasks must be self-contained and independently usable.
+This rule covers delegation from one registered `tasks.Task` to another
+registered `tasks.Task` (for example, a task calling another task's
+`InitTask`). Delegated tasks must be self-contained and independently usable.
 
 Delegated tasks SHOULD depend on:
 
@@ -141,6 +143,19 @@ Delegated tasks MUST NOT:
 
 - reference parent task config (`Tasks.ParentTask.*`)
 - reference parent task results (`results.ParentTask`)
+
+## Stage Function Rule (`src/dante/tasks/deploy_nico/stages/**`, `src/dante/tasks/destroy_nico/stages/**`)
+
+Stage functions are not registered tasks; the `deploy-nico` and `destroy-nico`
+orchestrators call them in dependency order.
+
+- Stage functions MUST depend only on their own `Config`, the `stages.Results`
+  accumulator passed by the orchestrator, and global/client configuration.
+- Stage functions MUST NOT reach into sibling stage `Config` directly (for
+  example through `WorkflowConfig.Tasks`). When a stage needs another stage's
+  configuration, the orchestrator passes it in explicitly.
+- Each stage MUST record its result only on its own `stages.Results` field and
+  read earlier stages' output from the accumulator.
 
 ## Documentation Standards (`docs/pages/**/*.md`)
 

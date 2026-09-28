@@ -56,7 +56,7 @@ func TestHostAdapterAgainstSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	command := exec.Command("python3", "test_assets/adapter_test.py", snapshot, "../../../tasks/dsx")
+	command := exec.Command("python3", "test_assets/adapter_test.py", snapshot, "../../../tasks/deploy_nico/stages", "../../../tasks/destroy_nico/stages")
 	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("adapter tests: %v\n%s", err, output)
