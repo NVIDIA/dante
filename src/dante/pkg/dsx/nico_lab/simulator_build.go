@@ -11,11 +11,13 @@ import (
 )
 
 type SimulatorBuildRequest struct {
+	BuildFleetNetwork                                                                                               bool
 	SourceRoot, StratumRepository, StratumRevision, RMSRepository, RMSRevision, Registry, BazelPath, BazelCachePath string
 	StratumPatchPath, StratumPatchSHA256                                                                            string
 	Jobs, TimeoutSeconds                                                                                            int
 }
 type SimulatorBuildResult struct {
+	NetworkImage       string `yaml:"network_image"`
 	StratumPatchSHA256 string `yaml:"stratum_patch_sha256,omitempty"`
 	Planned            bool   `yaml:"planned"`
 	StratumRevision    string `yaml:"stratum_revision"`
@@ -45,6 +47,9 @@ func (c Client) BuildSimulatorImages(r SimulatorBuildRequest) (SimulatorBuildRes
 		}
 	}
 	result := SimulatorBuildResult{Planned: danteexec.DefaultExecMode == "dry-run", StratumRevision: r.StratumRevision, RMSRevision: r.RMSRevision, StratumImage: strings.TrimRight(r.Registry, "/") + "/stratumsim:" + r.StratumRevision[:12], RMSImage: strings.TrimRight(r.Registry, "/") + "/rms:" + r.RMSRevision[:12]}
+	if r.BuildFleetNetwork {
+		result.NetworkImage = strings.TrimRight(r.Registry, "/") + "/nico-fleet-network:py312-v1"
+	}
 	patchScript := ""
 	if r.StratumPatchPath != "" {
 		result.StratumPatchSHA256 = r.StratumPatchSHA256
@@ -85,6 +90,17 @@ awk '/AS builder/ { print; print "ENV CARGO_HTTP_MULTIPLEXING=false CARGO_BUILD_
 timeout -k 30 %d docker build --network=host --target release -f "${build_dir}/RMS.Dockerfile" --build-arg VERGEN_GIT_SHA=%s --build-arg VERGEN_GIT_DESCRIBE=%s -t %s .
 docker push %s
 `, shellQuote(r.SourceRoot), shellQuote(r.BazelPath), shellQuote(r.BazelCachePath), patchScript, r.TimeoutSeconds, r.Jobs, shellQuote(result.StratumImage), shellQuote(result.StratumImage), r.Jobs, r.TimeoutSeconds, shellQuote(r.RMSRevision), shellQuote(r.RMSRevision[:12]), shellQuote(result.RMSImage), shellQuote(result.RMSImage))
+	if r.BuildFleetNetwork {
+		script += fmt.Sprintf(`
+cat >"${build_dir}/FleetNetwork.Dockerfile" <<'DANTE_FACTORY_NETWORK_DOCKERFILE'
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends iproute2 && rm -rf /var/lib/apt/lists/*
+DANTE_FACTORY_NETWORK_DOCKERFILE
+timeout -k 30 %d docker build -t %s - <"${build_dir}/FleetNetwork.Dockerfile"
+timeout -k 5 30 docker run --rm --pull never --network none --entrypoint sh %s -ec 'command -v ip; python3 -c "import asyncio, socket"'
+docker push %s
+`, r.TimeoutSeconds, shellQuote(result.NetworkImage), shellQuote(result.NetworkImage), shellQuote(result.NetworkImage))
+	}
 	if _, err := c.run(script); err != nil {
 		return result, fmt.Errorf("build simulator images: %w", err)
 	}

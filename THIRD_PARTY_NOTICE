@@ -316,8 +316,8 @@ retained with the imported snapshot so its license and source provenance remain
 intact when the example is refreshed.
 
 `src/dante/pkg/dsx/nico_dpf/assets/reference/manifest.json` records the original
-paths and SHA-256 values of all 479 imported files. The source snapshot digest is
-`00c6e23bb86ccc15d98395c27ea42e2dabd2edec509f4cd605e2f34684afd7e4`.
+paths and SHA-256 values of all 792 imported files. The source snapshot digest is
+`c0a367a14d10d3abb1b0bf2241e91764344a1cf920ea26cf611d7b571246e253`.
 Existing upstream headers are preserved, including source files that do not
 carry an SPDX header. Go source and module files are stored with a `.txt`
 suffix and restored to their original names when the snapshot is staged.
@@ -325,6 +325,29 @@ suffix and restored to their original names when the snapshot is staged.
 DANTE's adapter code is maintained separately under
 `src/dante/pkg/dsx/nico_dpf/assets/adapter/` and is covered by DANTE's root
 Apache-2.0 license.
+
+## vmctl QEMU native support
+
+The imported vmctl source under `src/vm` includes these separately licensed
+QEMU native support files:
+
+- `src/vm/internal/clients/qemu/native/vmctl-pci.c`
+- `src/vm/internal/clients/qemu/native/vmctl-trace.h`
+- `src/vm/internal/clients/qemu/native/trace-read.py`
+- `src/vm/internal/clients/qemu/native/tests/trace-test.c`
+
+Their existing `GPL-2.0-or-later` declarations and attribution are preserved.
+The native PCI frontend carries Copyright (c) 2026 NVIDIA CORPORATION &
+AFFILIATES. All rights reserved. The other files retain their upstream notices;
+no new ownership attribution is asserted here.
+
+The GPL license text is distributed in `LICENSES/GPL-2.0-or-later.txt`, copied
+from QEMU v10.2.4 `COPYING`:
+https://gitlab.com/qemu-project/qemu/-/blob/v10.2.4/COPYING
+
+The native builder targets QEMU 10.2.4. These files are not relicensed under
+DANTE's Apache-2.0 license. The remaining vmctl import retains its existing
+file-level notices and source manifest.
 
 ## Copied NVIDIA source under the MIT License
 

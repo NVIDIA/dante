@@ -69,6 +69,52 @@ test("listAll bounds endless unique pages and preserves every completed page", a
   assert.deepEqual(requestedPages, [1, 2]);
 });
 
+test("expected-machine pagination uses stable IDs while preserving explicit ordering and duplicate failures", async (t) => {
+  const rows = Array.from({ length: 201 }, (_, i) => ({
+    id: `expected-${String(i).padStart(3, "0")}`, siteId: "site-a", created: "2026-09-23T22:04:47Z"
+  }));
+  for (const scenario of [
+    { name: "default ordering resolves tied creation times", query: { siteId: "site-a" }, order: "ID_ASC" },
+    { name: "explicit ordering is preserved", query: { siteId: "site-a", orderBy: "ID_DESC" }, order: "ID_DESC" },
+    { name: "overlapping responses still fail", query: { siteId: "site-a" }, order: "ID_ASC", overlap: true }
+  ]) await t.test(scenario.name, async () => {
+    const requests = [];
+    const queryBefore = { ...scenario.query };
+    const client = new NicoApiClient({
+      organization: "test-org",
+      fetch: async (url) => {
+        const query = new URL(url, "http://nico.test").searchParams;
+        requests.push(Object.fromEntries(query));
+        const pageNumber = Number(query.get("pageNumber"));
+        const sorted = query.get("orderBy") === "ID_DESC" ? [...rows].reverse() : rows;
+        // An unspecified sort can repeat tied rows; an erroneous server can
+        // also return overlap despite a unique requested order.
+        const offset = !query.get("orderBy") || scenario.overlap && pageNumber === 2 ? 0 : (pageNumber - 1) * 100;
+        return new Response(JSON.stringify(sorted.slice(offset, offset + 100)), {
+          headers: { "X-Pagination": JSON.stringify({ pageNumber, pageSize: 100, total: rows.length }) }
+        });
+      }
+    });
+    if (scenario.overlap) {
+      await assert.rejects(client.listAll("expectedMachines", scenario.query), (error) => {
+        assert.ok(error instanceof NicoCollectionError);
+        assert.equal(error.pageNumber, 2);
+        assert.match(error.message, /repeated item expected-000/);
+        assert.equal(error.partialItems.length, 100);
+        return true;
+      });
+    } else {
+      const result = await client.listAll("expectedMachines", scenario.query);
+      const expected = scenario.order === "ID_DESC" ? [...rows].reverse() : rows;
+      assert.deepEqual(result, expected);
+      assert.equal(new Set(result.map((r) => r.id)).size, 201);
+      assert.deepEqual(requests.map((r) => r.pageNumber), ["1", "2", "3"]);
+    }
+    assert.ok(requests.every((r) => r.orderBy === scenario.order && r.siteId === "site-a"));
+    assert.deepEqual(scenario.query, queryBefore);
+  });
+});
+
 test("client routes hardware inventory through the versioned NICo API", async () => {
   const calls = [];
   const client = new NicoApiClient({

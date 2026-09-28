@@ -3,6 +3,7 @@
 package build_nico_simulator_images
 
 type Config struct {
+	BuildFleetNetwork  *bool  `yaml:"build_fleet_network" default:"false" helptext:"Also build and publish the Python/iproute2 runtime used by connect-nico-simulator-fleet"`
 	StratumPatchPath   string `yaml:"stratum_patch_path" helptext:"Optional build-host patch path applied only during the build"`
 	StratumPatchSHA256 string `yaml:"stratum_patch_sha256" helptext:"Required SHA256 for the optional patch; included in the image tag and result"`
 	BazelCachePath     string `yaml:"bazel_cache_path" helptext:"Optional build-host Bazel cache directory"`
@@ -18,6 +19,7 @@ type Config struct {
 	TimeoutSeconds     int    `yaml:"timeout_seconds" default:"2700" helptext:"Deadline per source build, up to 14400 seconds"`
 }
 type Result struct {
+	NetworkImage       string `yaml:"network_image"`
 	StratumPatchSHA256 string `yaml:"stratum_patch_sha256,omitempty"`
 	Planned            bool   `yaml:"planned"`
 	StratumRevision    string `yaml:"stratum_revision"`
