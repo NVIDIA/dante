@@ -14,7 +14,8 @@ import (
 
 	report_generator "github.com/nvidia/dante/src/dante/pkg/report_generator/types"
 	"github.com/nvidia/dante/src/dante/tasks"
-	export_nico_kubeconfig "github.com/nvidia/dante/src/dante/tasks/dsx/export_nico_kubeconfig/types"
+	export_nico_kubeconfig "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/cluster/export_nico_kubeconfig/types"
+	deploy_nico "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy/types"
 )
 
@@ -167,8 +168,10 @@ func TestResolveReportPathsPlacesNicoKubeconfigInRunDirectory(t *testing.T) {
 			},
 		},
 		Tasks: tasks.TasksConfig{
-			ExportNicoKubeconfig: export_nico_kubeconfig.Config{
-				OutputPath: "kubeconfig/nico-microk8s.yaml",
+			DeployNico: deploy_nico.Config{
+				ExportNicoKubeconfig: export_nico_kubeconfig.Config{
+					OutputPath: "kubeconfig/nico-microk8s.yaml",
+				},
 			},
 		},
 	}
@@ -177,7 +180,7 @@ func TestResolveReportPathsPlacesNicoKubeconfigInRunDirectory(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Equal(
 		t,
-		got.Tasks.ExportNicoKubeconfig.OutputPath,
+		got.Tasks.DeployNico.ExportNicoKubeconfig.OutputPath,
 		filepath.Join(workspaceDir, "reports", "2025-01-01_00-00-00-08tbk0oal269avs4", "kubeconfig", "nico-microk8s.yaml"),
 	)
 }

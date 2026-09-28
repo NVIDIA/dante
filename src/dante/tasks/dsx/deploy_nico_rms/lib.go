@@ -40,8 +40,8 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	dryRun := dante_exec.DefaultExecMode == "dry-run"
 	client := rms.Client{Kube: kube.NewRemote(sshClient, t.workflowConf.GetKubeConfig(r), dryRun), DryRun: dryRun}
 	repository, tag := t.conf.ImageRepository, t.conf.ImageTag
-	if repository == "" && tag == "" && r.BuildNicoSimulatorImages != nil {
-		image := r.BuildNicoSimulatorImages.RMSImage
+	if repository == "" && tag == "" && r.DeployNico != nil && r.DeployNico.BuildNicoSimulatorImages != nil {
+		image := r.DeployNico.BuildNicoSimulatorImages.RMSImage
 		if split := strings.LastIndex(image, ":"); split > strings.LastIndex(image, "/") {
 			repository, tag = image[:split], image[split+1:]
 		}

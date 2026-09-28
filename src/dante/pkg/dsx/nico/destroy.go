@@ -78,25 +78,26 @@ const (
 // NICo database, DPF custom-resource, Core configuration, and Vault cleanup.
 func (c Client) DestroyMachineATron(req DestroyMachineATronRequest) (DestroyPhaseResult, error) {
 	const (
-		phase   = "destroy-nico-machine-a-tron"
-		release = "nico-machine-a-tron"
+		phase      = "destroy-nico-machine-a-tron"
+		configPath = "destroy-nico.destroy-nico-machine-a-tron"
+		release    = "nico-machine-a-tron"
 	)
 
 	result := DestroyPhaseResult{Phase: phase, Release: release}
 	if !req.Confirm {
-		return result, fmt.Errorf("%s requires confirm: true; cleanup truncates all NICo machine inventory and is only safe for simulation-only clusters", phase)
+		return result, fmt.Errorf("%s requires confirm: true; cleanup truncates all NICo machine inventory and is only safe for simulation-only clusters", configPath)
 	}
 	if !c.remote {
-		return result, fmt.Errorf("%s requires a remote NICo client", phase)
+		return result, fmt.Errorf("%s requires a remote NICo client", configPath)
 	}
 	root := strings.TrimSpace(req.SourcePath)
 	if root == "" {
-		return result, fmt.Errorf("%s requires source_path", phase)
+		return result, fmt.Errorf("%s requires source_path", configPath)
 	}
 	req = withDestroyMachineATronDefaults(req)
 	result.Namespace = req.Namespace
 	if req.DeleteNamespace && (req.KeepDatabase || req.KeepNicoCoreConfig || req.KeepVaultCredential || req.KeepDPFCustomResources) {
-		return result, fmt.Errorf("%s cannot delete the Machine-a-Tron namespace while retaining database, NICo Core, Vault, or DPF state", phase)
+		return result, fmt.Errorf("%s cannot delete the Machine-a-Tron namespace while retaining database, NICo Core, Vault, or DPF state", configPath)
 	}
 
 	cleaner := filepath.ToSlash(filepath.Join(root, "helm-prereqs", "cleanup-machine-a-tron.sh"))
@@ -543,10 +544,10 @@ echo 'Machine-a-Tron cleanup postconditions verified'
 func (c Client) DestroyREST(req DestroyRESTRequest) (DestroyPhaseResult, error) {
 	result := DestroyPhaseResult{Phase: "rest", Release: "nico-rest", Namespace: "nico-rest"}
 	if !req.Confirm {
-		return result, fmt.Errorf("destroy-nico-rest requires confirm: true")
+		return result, fmt.Errorf("destroy-nico.destroy-nico-rest requires confirm: true")
 	}
 	if !c.remote {
-		return result, fmt.Errorf("destroy-nico-rest requires a remote NICo client")
+		return result, fmt.Errorf("destroy-nico.destroy-nico-rest requires a remote NICo client")
 	}
 	timeout := req.WaitTimeoutSeconds
 	if timeout <= 0 {
@@ -600,14 +601,14 @@ done
 func (c Client) DestroyPrerequisites(req DestroyPrerequisitesRequest) (DestroyPhaseResult, error) {
 	result := DestroyPhaseResult{Phase: "prerequisites"}
 	if !req.Confirm {
-		return result, fmt.Errorf("destroy-nico-prerequisites requires confirm: true")
+		return result, fmt.Errorf("destroy-nico.destroy-nico-prerequisites requires confirm: true")
 	}
 	if !c.remote {
-		return result, fmt.Errorf("destroy-nico-prerequisites requires a remote NICo client")
+		return result, fmt.Errorf("destroy-nico.destroy-nico-prerequisites requires a remote NICo client")
 	}
 	root := strings.TrimSpace(req.SourcePath)
 	if root == "" {
-		return result, fmt.Errorf("destroy-nico-prerequisites requires source_path")
+		return result, fmt.Errorf("destroy-nico.destroy-nico-prerequisites requires source_path")
 	}
 	cleaner := filepath.ToSlash(filepath.Join(root, "helm-prereqs", "clean.sh"))
 	script := fmt.Sprintf(`

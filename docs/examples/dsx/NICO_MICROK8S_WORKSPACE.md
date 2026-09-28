@@ -11,6 +11,16 @@ and cleanup on the target host. DANTE itself does not run on the target host.
 
 ## Canonical workflow files
 
+The complete NICo lifecycle is two DANTE tasks:
+[`deploy-nico`](../../pages/docs/Tasks/deploy-nico.md) and
+[`destroy-nico`](../../pages/docs/Tasks/destroy-nico.md). Each runs a fixed,
+internal sequence of stages (checkout, image build, MicroK8s, NICo releases,
+VM lifecycle, validation, and so on) that is selected by flags such as
+`vm_lifecycle` and `dpf_lifecycle.enabled` and configured through one nested
+block per stage. The workflows therefore list `deploy-nico` or `destroy-nico`
+rather than individual NICo steps; see the task pages for the stage order and
+every stage parameter.
+
 The generated workspace contains exactly these three workflow YAML files:
 
 | File | Workflow | Purpose |
@@ -157,7 +167,7 @@ test -c /dev/vhost-vsock
 
 Both device tests must succeed. Hardware virtualization and the host kernel's
 `vhost_vsock` support cannot be installed by DANTE. The
-`install-nico-vm-prereqs` task loads `vhost_vsock`, installs and refreshes the
+`install-nico-vm-prereqs` stage of `deploy-nico` loads `vhost_vsock`, installs and refreshes the
 cross-architecture QEMU binfmt handlers, and grants the selected runtime user
 access to `/dev/kvm` and `/dev/vhost-vsock`. Do not preinstall MicroK8s: the
 generated workflow sets `install_if_missing: true` and installs it from the
@@ -169,8 +179,9 @@ as `--target-host` must resolve from the target itself and from MicroK8s pods
 because it is also the address of the workflow's local image registry.
 
 Use `--no-vm-lifecycle` only when `/dev/kvm` or `/dev/vhost-vsock` cannot be
-provided. That reduced graph deploys only the NICo control plane and does not
-exercise a managed-host lifecycle.
+provided. It sets `vm_lifecycle: false` on `deploy-nico` and `destroy-nico`, so
+only the NICo control plane is deployed and no managed-host lifecycle is
+exercised.
 
 ## Generate the workspace
 
@@ -226,12 +237,12 @@ networks. `--force-inject N` assigns the first `N` groups to the existing
 direct DPU-agent registration path and the remaining `M-N` groups to the full
 Expected Machine, Site Explorer/Redfish, PXE/Scout, and DPU enrollment flow.
 Deploy holds Site Explorer Machine creation off until all `N` direct agents
-have registered. The Machine-flow task creates every remaining Expected
+have registered. The `exercise-nico-machine-flow` stage creates every remaining Expected
 Machine and then enables Site Explorer creation through Forge before polling
 Core's predicted-host links. It re-arms those DPUs only after every link is
 present, then waits for DPU enrollment before requiring the final REST
 Expected Machine associations.
-The generated `validate-nico.expected_machine_count` is `M`. The default
+The generated `deploy-nico.validate-nico.expected_machine_count` is `M`. The default
 `M=3`, `N=1` exercises both VM onboarding paths.
 
 The generated lab config declares the VM admin and BMC relay networks as
@@ -248,7 +259,7 @@ offline environment, pass `--git-sha COMMIT_SHA`. Alternatively, omit
 `REPLACE_WITH_...` value before running a standard workflow.
 
 The generated Spark lab workflows explicitly set `NICO_SKIP_DPF: "true"` and
-`NICO_SKIP_RMS: "true"` in the prerequisite task. These environments do not
+`NICO_SKIP_RMS: "true"` in `deploy-nico.deploy-nico-prerequisites.environment`. These environments do not
 provide the DPF control-plane or RMS image, registry credentials, and rack
 management inputs that upstream NICo now installs by default. Remove an opt-out
 only after supplying and validating the corresponding integration inputs.
@@ -262,20 +273,24 @@ named registry container and data volume. It preserves unrelated host files, Doc
 artifacts outside that repository prefix, and all local `reports/<run-id>/`
 history.
 
-Every destroy task uses `run_when: always`. If an interrupted deployment never
-created Kubernetes or an early teardown phase fails, DANTE still proceeds to
-remove the NICo source trees, dedicated Buildx builder and driver containers,
-MicroK8s, registry container, and registry data volume. The workflow reports
-the first teardown error after attempting all cleanup stages.
+`destroy-nico` uses `run_when: always` and `best_effort: true`. If an
+interrupted deployment never created Kubernetes or an early teardown stage
+fails, DANTE still proceeds to remove the NICo source trees, dedicated Buildx
+builder and driver containers, MicroK8s, registry container, and registry data
+volume. The task reports every teardown error after attempting all cleanup
+stages.
 
 For repeat deployments of the same immutable image tag, use
-`destroy-nico-microk8s-warm` followed by `deploy-nico-microk8s-cached`. Warm
+`destroy-nico-microk8s-warm` followed by `deploy-nico-microk8s-cached`. These
+workflows override stage blocks for that workflow only (for example
+`build-nico-images.skip: true` and `destroy-nico-registry.skip: true`). Warm
 destroy still removes the VM fleet, NICo workloads,
 mock data, prerequisites, and generated lab worktree. It deliberately retains
 the authoritative checkout, scoped Docker tags, dedicated Buildx cache,
 running registry and its data volume, MicroK8s installation and cluster
 storage, and VM prerequisite packages. The cached deploy starts or reuses the
-registry and validates every required manifest before changing MicroK8s. It
+registry and its `validate-nico-registry` stage checks every required manifest
+before the MicroK8s stage runs. It
 does not fall back to a build: if any manifest is absent, run the regular
 `deploy-nico-microk8s` workflow instead. Always use the regular workflow after
 changing the configured source revision or immutable image tag.
@@ -291,9 +306,9 @@ provisioning, and power validation exercise the VM-backed lifecycle.
 The VM stack uses fixed resource names and supports only one NICo VM lab per
 target host; do not run two generated workspaces against the same host at once.
 
-Destroy runs `destroy-nico-vms` while NICo and MicroK8s are still available so captured
+`destroy-nico` runs its `destroy-nico-vms` stage while NICo and MicroK8s are still available so captured
 Kubernetes configuration and Multus state can be restored. After NICo,
-MicroK8s, and the registry are removed, `uninstall-nico-vm-prereqs` removes only
+MicroK8s, and the registry are removed, its `uninstall-nico-vm-prereqs` stage removes only
 the apt packages and host policy that DANTE recorded as owned by the VM setup.
 
 If `.env` does not exist, create it with mode `0600` and only the target-host SSH
@@ -365,30 +380,6 @@ docker run --rm -it \
   --config dante-deploy-nico-microk8s.yaml \
   --workflow populate-mock-aifactory-data
 
-# Serve the checked-in NICo REST OpenAPI specification through Swagger UI Mock
-# Mode. Try it out returns stateless browser fixtures and never calls NICo REST.
-docker run --rm -it \
-  --name dante-local-run \
-  --env-file "$WORKSPACE/.env" \
-  -p 127.0.0.1:8888:8888 \
-  --mount type=bind,source="$WORKSPACE",target=/workspace \
-  dante-local-run:latest \
-  execute --workspace /workspace \
-  --config dante-deploy-nico-microk8s.yaml \
-  --workflow serve-nico-openapi
-
-# Remove the DANTE-owned Swagger UI container and mock assets on the target host. This is
-# also the first cleanup step in the full destroy workflow below.
-docker run --rm -it \
-  --name dante-local-run \
-  --env-file "$WORKSPACE/.env" \
-  -p 127.0.0.1:8888:8888 \
-  --mount type=bind,source="$WORKSPACE",target=/workspace \
-  dante-local-run:latest \
-  execute --workspace /workspace \
-  --config dante-destroy-nico-microk8s.yaml \
-  --workflow destroy-nico-openapi-only
-
 # Repeat deployment only: remove NICo workloads and simulated hosts while
 # retaining the registry, images, source, Buildx cache, MicroK8s, and VM host
 # packages. Follow this with deploy-nico-microk8s-cached for the same tag.
@@ -431,6 +422,15 @@ restores the successful `WorkflowResults`, action-log, lifecycle, and metrics
 prefix, and reruns the selected task from its beginning. The earlier failed
 attempt is not retained in the final report history.
 
+Checkpoints are recorded per workflow task, not per NICo stage. `deploy-nico`
+is a single task, so resuming a failed deployment reruns `deploy-nico` from its
+first stage. The stages are idempotent and reuse existing state (checkout,
+registry, cached VM images, installed releases), but long stages such as the
+image build still repeat unless skipped. To avoid that, correct the
+configuration and set `skip: true` on the stage blocks that already completed,
+for example `deploy-nico.build-nico-images.skip: true` after images for the
+configured tag were published.
+
 Resume the latest compatible failed or interrupted deploy run at the task
 recorded in its `workflow-cursor.json`:
 
@@ -448,8 +448,11 @@ docker run --rm -it \
 ```
 
 For deterministic selection or an intentional rewind, provide the original
-report ID and the task to rerun. If a task name occurs more than once, append
-its one-based occurrence, such as `deploy-nico-vms#2`:
+report ID and the workflow task to rerun. `--resume-from` accepts only workflow
+task names such as `deploy-nico` or `populate-mock-aifactory-data`; individual
+NICo stages such as `deploy-nico-vms` cannot be selected. If a task name occurs
+more than once, append its one-based occurrence, such as
+`populate-mock-aifactory-data#2`:
 
 ```bash
 docker run --rm -it \
@@ -462,12 +465,12 @@ docker run --rm -it \
   --config dante-deploy-nico-microk8s.yaml \
   --workflow deploy-nico-microk8s \
   --resume-report <run-id> \
-  --resume-from deploy-nico-vms
+  --resume-from populate-mock-aifactory-data
 ```
 
-The ordered workflow task list must remain compatible, but task configuration
-can be corrected between attempts. Each NICo task remains responsible for
-being safe and idempotent when rerun. To resume a completed report without
+The ordered workflow task list must remain compatible, but task configuration,
+including stage `skip` settings, can be corrected between attempts. Each NICo
+stage remains responsible for being safe and idempotent when rerun. To resume a completed report without
 rerunning tasks, select it with `--resume-report <run-id>` and omit
 `--resume-from`.
 
@@ -489,25 +492,27 @@ than failing mock population. This generated workflow is for isolated demo
 deployments only. Reusing the same scenario and seed is idempotent; it does not
 seed Keycloak or Temporal platform state. The
 regular destroy workflow runs
-`destroy-mock-aifactory-data` before PostgreSQL prerequisites are removed and
-deletes only rows belonging to the matching deterministic dataset.
+`destroy-mock-aifactory-data` before `destroy-nico` removes the PostgreSQL
+prerequisites and deletes only rows belonging to the matching deterministic
+dataset.
 
-The full deploy workflow starts OpenAPI immediately after NICo REST. For the
-standalone OpenAPI workflow, open the Visualizer and select
+`deploy-nico` runs its `deploy-nico-openapi` stage immediately after the
+`deploy-nico-rest` stage, serving the checked-in NICo REST OpenAPI
+specification through Swagger UI Mock Mode. Open the Visualizer and select
 `NICo OpenAPI` in its **Links** section. The browser URL is
 <http://127.0.0.1:8888/proxy/nico-openapi/>. Swagger UI runs only on target-host
 loopback. DANTE keeps a private SSH forward inside its own process and exposes
 that forward through the Visualizer proxy; do not publish port `8091` from the
-outer Docker container. The standalone workflow first refreshes the remote
-`infra-controller` checkout, then mounts its specification read-only. Swagger
+outer Docker container. The container mounts the specification from the
+`infra-controller` checkout read-only. Swagger
 rendering and **Try it out** work independently of NICo REST availability.
 Mock responses are deterministic and stateless, and the browser does not send
 requests to NICo REST or change real resources.
 
 The Visualizer serves the embedded NICo UI directly at
 <http://127.0.0.1:8888/nico-ui/> and publishes it in the **Links** section.
-No UI assets or web container are copied to the target host. After `deploy-nico-rest`
-establishes the backend tunnels, the UI uses them for live data.
+No UI assets or web container are copied to the target host. After the `deploy-nico-rest`
+stage establishes the backend tunnels, the UI uses them for live data.
 The generated development configuration enables a DANTE-managed Keycloak
 service identity for `test-org`. The Visualizer acquires and refreshes its JWT
 server-side and injects it into the NICo REST proxy; the browser receives
@@ -527,8 +532,8 @@ API. `/proxy/nico-k8s/` allows only `GET` and `HEAD` requests for deployments,
 stateful sets, daemon sets, jobs, and pods. Other Kubernetes paths and all
 mutation methods are rejected by the Visualizer proxy.
 
-The full deploy workflow publishes these additional NICo links after
-`deploy-nico-rest` succeeds:
+The full deploy workflow publishes these additional NICo links after the
+`deploy-nico-rest` stage succeeds:
 
 | Visualizer link | Browser route | Target-host Kubernetes service |
 |---|---|---|
@@ -541,7 +546,7 @@ Each service remains a Kubernetes ClusterIP. DANTE creates a loopback-only
 `microk8s kubectl port-forward` on the target host, carries it through a private SSH
 forward inside the DANTE container, and exposes only the route on the
 Visualizer port. DANTE supervises each target-host `kubectl` process and restarts
-unexpected exits with bounded backoff. The REST destroy task disables the
+unexpected exits with bounded backoff. The `destroy-nico-rest` stage of `destroy-nico` disables the
 supervisors and stops these DANTE-owned remote forwards, including the read-only
 Kubernetes status proxy, before removing the REST platform. The status proxy
 uses port-specific ownership state and a unique launch marker; DANTE leaves
@@ -576,7 +581,7 @@ Resumable runs also contain `workflow-cursor.json` and boundary snapshots under
 indexes. These files belong to the report and must remain together when a run
 is archived or copied.
 
-The final `analyze-nico-run` step also captures detailed remote evidence under
+The final `analyze-nico-run` stage also captures detailed remote evidence under
 `reports/<run-id>/analysis/system/`. Host facts, Docker state, NVIDIA GPU
 telemetry, listening ports, and MicroK8s inventory are separated into
 `environment/`, `docker/`, `gpu/`, `network/`, and `microk8s/` directories.
@@ -598,8 +603,8 @@ readiness fails and API operations are skipped. The VM profile is classified
 as simulated-hardware evidence and is never reported as physical-machine
 certification.
 
-The deploy and combined workflows run `export-nico-kubeconfig`. Its protected
-output is:
+The deploy and combined workflows run the `export-nico-kubeconfig` stage of
+`deploy-nico`. Its protected output is:
 
 ```text
 reports/<run-id>/kubeconfig/nico-microk8s.yaml

@@ -29,10 +29,10 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, nil
 	}
 	req := t.conf.SiteRequest
-	if req.SiteID == "" && r.RegisterNicoSimulatorSite != nil {
-		req.SiteID = r.RegisterNicoSimulatorSite.SiteID
+	if req.SiteID == "" && r.DeployNico != nil && r.DeployNico.RegisterNicoSimulatorSite != nil {
+		req.SiteID = r.DeployNico.RegisterNicoSimulatorSite.SiteID
 		if req.SiteName == "" {
-			req.SiteName = r.RegisterNicoSimulatorSite.SiteName
+			req.SiteName = r.DeployNico.RegisterNicoSimulatorSite.SiteName
 		}
 	}
 	dry := danteexec.DefaultExecMode == "dry-run"

@@ -2,6 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Composed in Go with the canonical NICo lifecycle. See canonical/ and
 # no-vm-lifecycle/ for the complete reviewed graphs.
+#
+# All tasks here are standalone and become separate workflow steps.
+# prepare-rms-stratumsim-assets, deploy-stratum-sim and deploy-nico-rms run in
+# that order after deploy-nico, which creates the cluster they need;
+# destroy-nico-rms and destroy-stratum-sim run before destroy-nico.
 tasks:
   prepare-rms-stratumsim-assets:
     chart_archive: rms-chart.tgz
@@ -20,6 +25,12 @@ tasks:
     racks: []
     image_pull_secrets: []
     timeout_seconds: 600
+  destroy-stratum-sim:
+    namespace: stratumsim
+    name: stratumsim
+    confirm: true
+    skip_if_microk8s_absent: true
+    run_when: healthy
   deploy-nico-rms:
     namespace: rack-manager
     release: rack-manager
@@ -35,13 +46,8 @@ tasks:
     namespace: rack-manager
     release: rack-manager
     confirm: true
-    clients_detached: false
+    # Runs before destroy-nico, which removes NICo immediately afterwards.
+    clients_detached: true
     skip_if_microk8s_absent: true
     wait_timeout_seconds: 600
-    run_when: healthy
-  destroy-stratum-sim:
-    namespace: stratumsim
-    name: stratumsim
-    confirm: true
-    skip_if_microk8s_absent: true
     run_when: healthy

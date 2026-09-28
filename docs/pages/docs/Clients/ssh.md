@@ -118,6 +118,7 @@ The `ssh` client is used by tasks that require remote system access:
 - **get-kube-logs** - Remote log collection
 - **deploy-infra** - Remote infrastructure deployment
 - **test-streaming-network** - Remote network testing
+- **deploy-nico** / **destroy-nico** - Remote NICo lab deployment and teardown
 
 ## Long-Lived Connections
 
@@ -128,8 +129,9 @@ exponential backoff. Existing callers continue using ordinary client methods;
 each new command or tunnel connection transparently uses the current
 generation.
 
-`deploy-nico-rest` uses this mode for both its remote endpoint supervisors and
-its local HTTP forwards. An operation already in flight when the transport
+The `deploy-nico-rest` stage of [`deploy-nico`](../Tasks/deploy-nico.md#deploy-nico-rest)
+(configured under `deploy-nico.deploy-nico-rest`) uses this mode for both its
+remote endpoint supervisors and its local HTTP forwards. An operation already in flight when the transport
 ends can still return an error; DANTE does not replay remote commands whose
 completion state is unknown.
 

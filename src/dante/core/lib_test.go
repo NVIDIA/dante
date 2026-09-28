@@ -16,7 +16,8 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/stats"
 	tasklifecycle "github.com/nvidia/dante/src/dante/pkg/task_lifecycle"
 	"github.com/nvidia/dante/src/dante/tasks"
-	checkoutnico "github.com/nvidia/dante/src/dante/tasks/dsx/checkout_nico_source/types"
+	checkoutnico "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/source/checkout_nico_source/types"
+	deploynico "github.com/nvidia/dante/src/dante/tasks/deploy_nico/types"
 	"gotest.tools/v3/assert"
 )
 
@@ -324,7 +325,7 @@ func TestExecuteTasksResumeRestoresNicoResultsAndSuccessfulPrefix(t *testing.T) 
 	initFuncNames[producerName] = func(conf tasks.WorkflowConfig) (tasks.Task, error) {
 		return resultTask{name: producerName, run: func(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			danteLog.Notice("producer durable history")
-			r.CheckoutNicoSource = &checkoutnico.Result{Revision: "checkpoint-revision", SourcePath: "/tmp/source"}
+			r.DeployNico = &deploynico.Result{CheckoutNicoSource: &checkoutnico.Result{Revision: "checkpoint-revision", SourcePath: "/tmp/source"}}
 			return r, nil
 		}}, nil
 	}
@@ -334,7 +335,7 @@ func TestExecuteTasksResumeRestoresNicoResultsAndSuccessfulPrefix(t *testing.T) 
 				danteLog.Error("consumer failed attempt")
 				return r, fmt.Errorf("intentional consumer failure")
 			}
-			consumerSawResult = r.CheckoutNicoSource != nil && r.CheckoutNicoSource.Revision == "checkpoint-revision"
+			consumerSawResult = r.DeployNico != nil && r.DeployNico.CheckoutNicoSource != nil && r.DeployNico.CheckoutNicoSource.Revision == "checkpoint-revision"
 			danteLog.Notice("consumer resumed successfully")
 			return r, nil
 		}}, nil
@@ -368,8 +369,8 @@ func TestExecuteTasksResumeRestoresNicoResultsAndSuccessfulPrefix(t *testing.T) 
 
 	checkpoint, err := readWorkflowCheckpoint(reportDir, 1)
 	assert.NilError(t, err)
-	assert.Assert(t, checkpoint.Results.CheckoutNicoSource != nil)
-	assert.Equal(t, checkpoint.Results.CheckoutNicoSource.Revision, "checkpoint-revision")
+	assert.Assert(t, checkpoint.Results.DeployNico != nil && checkpoint.Results.DeployNico.CheckoutNicoSource != nil)
+	assert.Equal(t, checkpoint.Results.DeployNico.CheckoutNicoSource.Revision, "checkpoint-revision")
 	_, err = os.Stat(workflowCheckpointPath(reportDir, 0))
 	assert.NilError(t, err)
 	_, err = os.Stat(workflowCheckpointPath(reportDir, 1))
@@ -398,7 +399,7 @@ func TestExecuteTasksResumeRestoresNicoResultsAndSuccessfulPrefix(t *testing.T) 
 	results, err := executeTasks("test-workflow", conf)
 	assert.NilError(t, err)
 	assert.Assert(t, consumerSawResult)
-	assert.Assert(t, results.CheckoutNicoSource != nil)
+	assert.Assert(t, results.DeployNico != nil && results.DeployNico.CheckoutNicoSource != nil)
 
 	var report map[string]danteLog.TaskLog
 	assert.NilError(t, json.Unmarshal([]byte(danteLog.GetReport()), &report))

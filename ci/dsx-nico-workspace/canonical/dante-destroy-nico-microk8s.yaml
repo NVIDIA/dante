@@ -69,54 +69,95 @@ ssh:
   password: ""
 
 tasks:
-  destroy-nico-openapi:
+  # destroy-nico runs its teardown stages in a fixed internal order:
+  # destroy-nico-openapi, deregister-nico-machines, destroy-nico-vms,
+  # destroy-nico-site-agent, destroy-nico-flow, destroy-nico-rest,
+  # destroy-nico-core, destroy-nico-prerequisites, destroy-nico-lab,
+  # destroy-nico-microk8s, destroy-nico-registry, uninstall-nico-vm-prereqs,
+  # and finally analyze-nico-run. With best_effort a failed stage does not stop
+  # later stages.
+  destroy-nico:
     run_when: always
-    confirm: true
-    container_name: dante-nico-openapi-dsx-nico
-    max_retries: 3
-    retry_duration: 15s
+    cluster_backend: microk8s
+    dpf_lifecycle:
+      enabled: false
+    machine_a_tron_lifecycle:
+      enabled: false
+    vm_lifecycle: true
+    best_effort: true
 
-  deregister-nico-machines:
-    run_when: always
-    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
-    site_name: dsx-nico-lab
-    deregister_all: true
+    destroy-nico-openapi:
+      confirm: true
+      container_name: dante-nico-openapi-dsx-nico
 
-  destroy-nico-vms:
-    run_when: always
-    working_directory: /home/dante-ci/nico/vm
-    kubeconfig_path: /home/dante-ci/.kube/config
-    kubectl_path: /snap/microk8s/current/kubectl
-    cleanup_expected_machines: false
+    deregister-nico-machines:
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      site_name: dsx-nico-lab
+      deregister_all: true
 
-  destroy-nico-site-agent:
-    run_when: always
-    confirm: true
-    wait_timeout_seconds: 300
-    max_retries: 3
-    retry_duration: 15s
+    destroy-nico-vms:
+      working_directory: /home/dante-ci/nico/vm
+      kubeconfig_path: /home/dante-ci/.kube/config
+      kubectl_path: /snap/microk8s/current/kubectl
+      cleanup_expected_machines: false
 
-  destroy-nico-flow:
-    run_when: always
-    confirm: true
-    wait_timeout_seconds: 300
-    max_retries: 3
-    retry_duration: 15s
+    destroy-nico-site-agent:
+      confirm: true
+      wait_timeout_seconds: 300
 
-  destroy-nico-rest:
-    run_when: always
-    confirm: true
-    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
-    wait_timeout_seconds: 300
-    max_retries: 3
-    retry_duration: 15s
+    destroy-nico-flow:
+      confirm: true
+      wait_timeout_seconds: 300
 
-  destroy-nico-core:
-    run_when: always
-    confirm: true
-    wait_timeout_seconds: 300
-    max_retries: 3
-    retry_duration: 15s
+    destroy-nico-rest:
+      confirm: true
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      wait_timeout_seconds: 300
+
+    destroy-nico-core:
+      confirm: true
+      wait_timeout_seconds: 300
+
+    destroy-nico-prerequisites:
+      confirm: true
+      source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+
+    destroy-nico-lab:
+      skip: false
+      confirm: true
+      clean_nico: false
+      source_path: /home/dante-ci/nico/infra-controller-fork
+      lab_source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
+      remove_source: true
+      remove_images: true
+      image_repository_prefix: nico-host.invalid:5000/nico
+      remove_build_cache: true
+      build_cache_builder: dante-nico-nico-host.invalid
+      build_cache_filter: description~=nico|infra-controller
+      uninstall_k3s: false
+      remove_registry: false
+
+    destroy-nico-microk8s:
+      confirm: true
+      reset: true
+      remove_snap: true
+
+    destroy-nico-registry:
+      confirm: true
+      name: nico-registry
+      data_volume: nico-registry-data
+      remove_data_volume: true
+
+    uninstall-nico-vm-prereqs:
+      working_directory: /home/dante-ci/nico/vm
+      runtime_user_id: 0
+
+    analyze-nico-run:
+      title: NICo MicroK8s Destroy
+      include_system_snapshot: true
+      include_system_artifacts: true
+      include_metrics: true
+      registry_name: nico-registry
 
   destroy-mock-aifactory-data:
     run_when: always
@@ -137,101 +178,29 @@ tasks:
     max_retries: 3
     retry_duration: 15s
 
-  destroy-nico-prerequisites:
-    run_when: always
-    confirm: true
-    source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
-    max_retries: 3
-    retry_duration: 15s
-
-  destroy-nico-lab:
-    run_when: always
-    skip: false
-    confirm: true
-    clean_nico: false
-    source_path: /home/dante-ci/nico/infra-controller-fork
-    lab_source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
-    remove_source: true
-    remove_images: true
-    image_repository_prefix: nico-host.invalid:5000/nico
-    remove_build_cache: true
-    build_cache_builder: dante-nico-nico-host.invalid
-    build_cache_filter: description~=nico|infra-controller
-    uninstall_k3s: false
-    remove_registry: false
-    max_retries: 3
-    retry_duration: 15s
-
-  destroy-nico-microk8s:
-    run_when: always
-    confirm: true
-    reset: true
-    remove_snap: true
-    max_retries: 3
-    retry_duration: 15s
-
-  destroy-nico-registry:
-    run_when: always
-    confirm: true
-    name: nico-registry
-    data_volume: nico-registry-data
-    remove_data_volume: true
-    max_retries: 3
-    retry_duration: 15s
-
-  uninstall-nico-vm-prereqs:
-    run_when: always
-    working_directory: /home/dante-ci/nico/vm
-    runtime_user_id: 0
-
-  analyze-nico-run:
-    run_when: always
-    title: NICo MicroK8s Destroy
-    include_system_snapshot: true
-    include_system_artifacts: true
-    include_metrics: true
-    registry_name: nico-registry
-
 workflows:
-  destroy-nico-openapi-only:
-    - destroy-nico-openapi
-
+  # destroy-mock-aifactory-data needs the NICo PostgreSQL databases, which
+  # destroy-nico removes, so it runs first.
   destroy-nico-microk8s:
-    - destroy-nico-openapi
-    - deregister-nico-machines
-    - destroy-nico-vms
-    - destroy-nico-site-agent
-    - destroy-nico-flow
-    - destroy-nico-rest
-    - destroy-nico-core
     - destroy-mock-aifactory-data
-    - destroy-nico-prerequisites
-    - destroy-nico-lab
-    - destroy-nico-microk8s
-    - destroy-nico-registry
-    - uninstall-nico-vm-prereqs
-    - analyze-nico-run
+    - destroy-nico
 
   # Remove deployed NICo workloads and both simulated-host environments while
-  # retaining the expensive host-side inputs needed by a repeat deployment.
-  # The clean-room destroy workflow above remains the recovery path.
+  # retaining the expensive host-side inputs needed by a repeat deployment
+  # (source checkouts, images, build cache, MicroK8s, registry, and the VM
+  # runtime). The clean-room destroy workflow above remains the recovery path.
   destroy-nico-microk8s-warm:
-    - destroy-nico-openapi
-    - deregister-nico-machines
-    - destroy-nico-vms
-    - destroy-nico-site-agent
-    - destroy-nico-flow
-    - destroy-nico-rest
-    - destroy-nico-core
     - destroy-mock-aifactory-data
-    - destroy-nico-prerequisites
-    - name: destroy-nico-lab
+    - name: destroy-nico
       config:
-        remove_source: false
-        remove_images: false
-        remove_build_cache: false
-    - name: destroy-nico-microk8s
-      config:
-        reset: false
-        remove_snap: false
-    - analyze-nico-run
+        destroy-nico-lab:
+          remove_source: false
+          remove_images: false
+          remove_build_cache: false
+        destroy-nico-microk8s:
+          reset: false
+          remove_snap: false
+        destroy-nico-registry:
+          skip: true
+        uninstall-nico-vm-prereqs:
+          skip: true

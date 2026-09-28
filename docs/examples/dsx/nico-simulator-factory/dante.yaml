@@ -26,15 +26,85 @@ tasks:
     bmc_password: REPLACE_WITH_SIMULATOR_FACTORY_PASSWORD
     bmc_network: &bmc_network 198.18.0.0/20
     host_network: &host_network 198.19.0.0/20
-  build-nico-simulator-images:
-    build_fleet_network: true
-    source_root: /home/laboperator/factory-sources
-    stratum_repository: REPLACE_WITH_AUTHORIZED_STRATUM_GIT_URL
-    stratum_revision: REPLACE_WITH_FULL_COMPATIBLE_SCOUT_COMMIT
-    rms_revision: REPLACE_WITH_FULL_RMS_COMMIT
-    registry: registry.example.com/lab
-    bazel_path: bazel
-    jobs: 4
+  # Each workflow invocation enables one simulator stage. Other stages are
+  # skipped so this profile extends an existing NICo platform.
+  deploy-nico:
+    cluster_backend: microk8s
+    vm_lifecycle: false
+    dpf_lifecycle:
+      enabled: false
+    machine_a_tron_lifecycle:
+      enabled: false
+    simulator_site_lifecycle:
+      enabled: true
+    checkout-nico-source:
+      skip: true
+    validate-nico-build-host:
+      skip: true
+    deploy-nico-registry:
+      skip: true
+    build-nico-images:
+      skip: true
+    validate-nico-registry:
+      skip: true
+    deploy-nico-microk8s:
+      skip: true
+    export-nico-kubeconfig:
+      skip: true
+    prepare-nico-lab-config:
+      skip: true
+    configure-nico:
+      skip: true
+    deploy-nico-prerequisites:
+      skip: true
+    deploy-nico-core:
+      skip: true
+    deploy-nico-rest:
+      skip: true
+    deploy-nico-openapi:
+      skip: true
+    deploy-nico-flow:
+      skip: true
+    deploy-nico-site-agent:
+      skip: true
+    diagnose-nico:
+      skip: true
+    validate-nico:
+      skip: true
+    analyze-nico-run:
+      skip: true
+    build-nico-simulator-images:
+      skip: true
+      build_fleet_network: true
+      source_root: /home/laboperator/factory-sources
+      stratum_repository: REPLACE_WITH_AUTHORIZED_STRATUM_GIT_URL
+      stratum_revision: REPLACE_WITH_FULL_COMPATIBLE_SCOUT_COMMIT
+      rms_revision: REPLACE_WITH_FULL_RMS_COMMIT
+      registry: registry.example.com/lab
+      bazel_path: bazel
+      jobs: 4
+    register-nico-simulator-site:
+      skip: true
+      source_path: &local_nico /absolute/operator/path/infra-controller
+      site_name: factory-sim
+      deployment_id: factory-sim-lab
+      protected_site_ids: &protected_sites [] # Add existing VM/production site UUIDs.
+      api_base_url: &rest https://nico.example.com
+      api_token_url: &token https://identity.example.com/realms/nico/protocol/openid-connect/token
+      api_client_id: &client REPLACE_WITH_PROVIDER_CLIENT_ID
+      api_client_secret: &secret REPLACE_WITH_PROVIDER_CLIENT_SECRET
+      organization: &org REPLACE_WITH_ORGANIZATION
+    import-nico-expected-inventory:
+      skip: true
+      source_path: *local_nico
+      # Inventory path and site UUID are taken from earlier results.
+      protected_site_ids: *protected_sites
+      api_base_url: *rest
+      api_token_url: *token
+      api_client_id: *client
+      api_client_secret: *secret
+      organization: *org
+      timeout_seconds: 1800
   deploy-stratum-sim:
     namespace: factory-hardware
     name: factory-hardware
@@ -49,16 +119,6 @@ tasks:
     # RMS image is taken from build-nico-simulator-images.
     database_mode: memory
     insecure: true
-  register-nico-simulator-site:
-    source_path: &local_nico /absolute/operator/path/infra-controller
-    site_name: factory-sim
-    deployment_id: factory-sim-lab
-    protected_site_ids: &protected_sites [] # Add existing VM/production site UUIDs.
-    api_base_url: &rest https://nico.example.com
-    api_token_url: &token https://identity.example.com/realms/nico/protocol/openid-connect/token
-    api_client_id: &client REPLACE_WITH_PROVIDER_CLIENT_ID
-    api_client_secret: &secret REPLACE_WITH_PROVIDER_CLIENT_SECRET
-    organization: &org REPLACE_WITH_ORGANIZATION
   prepare-nico-simulator-site:
     name: factory-core
     # Site UUID/name are taken from register-nico-simulator-site.
@@ -74,16 +134,6 @@ tasks:
     rms_address: http://rms-api-server.factory-rms.svc.cluster.local:8801
     bmc_network: *bmc_network
     host_network: *host_network
-  import-nico-expected-inventory:
-    source_path: *local_nico
-    # Inventory path and site UUID are taken from earlier results.
-    protected_site_ids: *protected_sites
-    api_base_url: *rest
-    api_token_url: *token
-    api_client_id: *client
-    api_client_secret: *secret
-    organization: *org
-    timeout_seconds: 1800
   connect-nico-simulator-fleet:
     name: factory-fleet
     # Core names, prepared dataset, site UUID and Scout image use task results.
@@ -94,13 +144,25 @@ workflows:
   prepare:
     - prepare-nico-simulator-inventory
   build:
-    - build-nico-simulator-images
+    - name: deploy-nico
+      config:
+        build-nico-simulator-images:
+          skip: false
   deploy:
     - prepare-nico-simulator-inventory
-    - build-nico-simulator-images
+    - name: deploy-nico
+      config:
+        build-nico-simulator-images:
+          skip: false
     - deploy-stratum-sim
     - deploy-nico-rms
-    - register-nico-simulator-site
+    - name: deploy-nico
+      config:
+        register-nico-simulator-site:
+          skip: false
     - prepare-nico-simulator-site
-    - import-nico-expected-inventory
+    - name: deploy-nico
+      config:
+        import-nico-expected-inventory:
+          skip: false
     - connect-nico-simulator-fleet
