@@ -36,7 +36,7 @@ observing, and destroying NemoClaw environments. The workflow connects cloud or
 local GPU infrastructure, OpenShell isolation, OpenClaw or Hermes agent
 runtimes, inference providers, messaging integrations, and operational reports.
 
-[![NemoClaw end-to-end operationalization workflow](docs/pages/docs/assets/nemoclaw_workflow.jpeg)](docs/pages/docs/Tasks/deploy-nemoclaw.md)
+[![NemoClaw end-to-end operationalization workflow](docs/pages/docs/assets/nemoclaw/nemoclaw_workflow.jpeg)](docs/pages/docs/Tasks/nemoclaw/deploy-nemoclaw.md)
 
 ### Omniverse Streaming on NVIDIA Cloud Functions
 
@@ -143,7 +143,7 @@ choose one of the supported deployment guides:
 <summary>Deployment guides</summary>
 
 1. [DSX NICo Deployment Guide](docs/examples/dsx/NICO_MICROK8S_WORKSPACE.md)
-2. [NemoClaw Deployment Guide](docs/pages/docs/Tasks/deploy-nemoclaw.md)
+2. [NemoClaw Deployment Guide](docs/examples/nemoclaw/README.md)
 3. [OVS Deployment Guide](docs/pages/docs/Dante%20by%20Example/validate-nvcf-cluster.md)
 
 </details>
