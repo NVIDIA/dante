@@ -22,9 +22,59 @@ enable_function() {
     fi
 }
 
-command=${1:?expected install, client, find-client, or enable-server}
+native_port() {
+    local function=${1:?expected host function number} port path deadline=$((SECONDS+60))
+    [[ $function =~ ^[0-9]+$ && $function -le 16 ]]
+    port=c1pf0
+    if [[ $function != 0 ]]; then port=c1pf0vf$((function-1)); fi
+    local -a matches
+    while :; do
+        # A new representor first appears under a temporary kernel name such
+        # as eth0; wait for udev to apply its persistent name before reading it.
+        udevadm settle --timeout=30
+        matches=()
+        for path in /sys/class/net/*; do
+            if [[ -r $path/phys_port_name ]] && [[ $(cat "$path/phys_port_name" 2>/dev/null) == "$port" ]]; then
+                matches+=("${path##*/}")
+            fi
+        done
+        if [[ ${#matches[@]} == 1 ]]; then
+            printf '%s\n' "${matches[0]}"
+            return
+        fi
+        [[ ${#matches[@]} == 0 && $SECONDS -lt $deadline ]] || {
+            printf 'Expected one native %s representor; found %s.\n' "$port" "${#matches[@]}" >&2
+            if ! devlink port show >&2; then echo 'Could not inspect devlink ports.' >&2; fi
+            if ! ip -details link show >&2; then echo 'Could not inspect interfaces.' >&2; fi
+            if ! dmesg | tail -n 120 >&2; then echo 'Could not inspect kernel log.' >&2; fi
+            return 1
+        }
+        sleep 1
+    done
+}
+
+command=${1:?expected standalone guest command}
 shift
 case "$command" in
+    native-prepare)
+        find_function 0x1234 0x11f2 >/dev/null
+        printf 'blacklist mlx5_ib\n' > /etc/modprobe.d/mlx5-ethernet-only.conf
+        if [[ -d /sys/module/mlx5_ib ]]; then rmmod mlx5_ib; fi
+        client=$(find_function 0x15b3 0xa2d6)
+        devlink dev eswitch set "pci/${client##*/}" mode switchdev
+        ;;
+    native-port)
+        native_port "$@"
+        ;;
+    native-attach)
+        interface=$(native_port "${1:?expected function number}")
+        ovs-vsctl --timeout=5 --may-exist add-port "${2:?expected OVS bridge}" "$interface"
+        ip link set "$interface" up
+        ;;
+    native-detach)
+        interface=$(native_port "${1:?expected function number}")
+        ovs-vsctl --timeout=5 del-port "$interface"
+        ;;
     find-client)
         find_function 0x15b3 0xa2d6
         ;;
@@ -66,10 +116,14 @@ case "$command" in
         printf 'MLX5_SERVER_BAR=%s/resource0\nMLX5_PACKET_BAR=%s/resource1\nMLX5_MANAGEMENT_BAR=%s/resource2\n' "$server" "$server" "$server" > /etc/mlx5-backend/nic.conf
         install -d /etc/systemd/system/mlx5-backend@nic.service.d
         cat > /etc/systemd/system/mlx5-backend@nic.service.d/standalone.conf <<'UNIT'
+[Unit]
+Requires=openvswitch-switch.service
+After=openvswitch-switch.service
+
 [Service]
 ExecStartPre=/usr/local/libexec/mlx5-standalone enable-server ${MLX5_SERVER_BAR}
 ExecStart=
-ExecStart=/usr/local/bin/mlx5-backend agent --bar ${MLX5_SERVER_BAR} --packet-bar ${MLX5_PACKET_BAR} --networking linux
+ExecStart=/usr/local/bin/mlx5-backend agent --bar ${MLX5_SERVER_BAR} --packet-bar ${MLX5_PACKET_BAR} --networking ovs
 UNIT
         systemctl daemon-reload
         systemctl enable --now mlx5-backend@nic.service

@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 `prepare-nico-dpf` prepares DPF images and networking for DANTE's existing,
 single-node MicroK8s cluster on the VM host. The topology contains a ToR and
-three groups of host, DPU, host BMC, and DPU BMC: 13 VMs. DPF is disabled by default.
+three groups of host, DPU, host BMC, and DPU BMC: 13 VMs. DPF is enabled by default.
 
 Run after `build-nico-images`, `prepare-nico-lab-config`, `configure-nico`, and
 `install-nico-vm-prereqs`, and **before** `deploy-nico-prerequisites` and
@@ -18,7 +18,14 @@ with the modeled BF3 BFB and service settings. These two hardware chart versions
 are pinned in the build assets; `dpf.chart_version` controls the four NICo service charts.
 The image build includes the native mlx5 DPU agent, linked statically for ARM64,
 and official MFT packages. Hosts and DPUs attach to the same logical mlx5 device
-and use the stock Linux driver. DPU images use Ubuntu 24.04.
+with stock Linux drivers on the hosts. DPU images use Ubuntu 24.04, the 6.8
+generic kernel, and the pinned DOCA 3.2.3 vendor mlx5 driver
+(`25.10.OFED.25.10.3.1.8.1-1`) for representor miss metering and fwctl.
+The image build installs checksum-verified external runtime packages and verifies
+that the vendor module is selected; vendor kernel source is not bundled into
+DANTE. The DPU build disk is 16 GiB to accommodate DKMS compilation.
+The Ethernet-only image disables `openibd` and blacklists `mlx5_ib`;
+`mlx5_core` loads through normal PCI discovery.
 It also builds the pinned, patched BMC simulator and publishes its
 exact tag for all six BMC guests. This image supplies the virtual-media boot and
 firmware behavior required for DPF; the ordinary NICo BMC image cannot replace it.
@@ -71,7 +78,7 @@ ID before discovery continues.
 | `source_path` | path | Configure or lab preparation result | Prepared NICo checkout containing Core values and PXE sources. |
 | `kubeconfig_path` | path | MicroK8s deployment result | Remote kubeconfig for the existing cluster. |
 | `kubectl_path` | path | `/snap/microk8s/current/kubectl` | Remote Kubernetes client. |
-| `dpf.enabled` | boolean | `false` | Enable the modeled DPU preparation. |
+| `dpf.enabled` | boolean | `true` | Enable the modeled DPU preparation. |
 | `dpf.registry` | string | DPF build result | Existing HTTP registry/repository prefix, e.g. `lab-host:5000/nico`. |
 | `dpf.image_tag` | string | DPF build result | Published NICo and DPF image tag; use an immutable tag. |
 | `dpf.chart_version` | string | DPF build result | Complete SemVer version of the four published DPF charts. |

@@ -7,8 +7,9 @@ SPDX-License-Identifier: Apache-2.0
 
 This device implements a stock-driver NIC with host PF/VF allocation and
 DPU forwarding. The DPU's embedded switch manager exposes native host PF/VF
-representors to the unchanged `mlx5_core`/`mlx5e` driver. Linux bridges or
-software OVS select how those representors forward traffic.
+representors to the unchanged `mlx5_core`/`mlx5e` driver. Software OVS
+selects how those representors forward traffic. Direct native Linux-bridge
+attachment requires metadata offload that is not implemented.
 The DPU also supports [native Ethernet SFs and software OVS](standalone/SF.md)
 through the stock driver's auxiliary devices and representors.
 
@@ -37,7 +38,8 @@ The model implements:
   events, PD/UAR/transport-domain allocation, and physical memory keys.
 - A DPU-client switch-manager identity derived from the persisted device ID,
   allowing the native driver to expose `phys_switch_id`. Bounded e-switch
-  steering connects native SFs and remote host PF/VFs to their representors. TC, tunnel and
+  steering connects native SFs and remote host PF/VFs to their representors. The DPU reserves all 16 host VF slots, so
+  activating a larger host VF limit requires only the host restart. TC, tunnel and
   RDMA acceleration are not advertised; host PFs and VFs do not advertise switch
   management.
 - MSI-X event queues; cyclic send/receive queues; 64/128-byte completion
@@ -49,10 +51,62 @@ The model implements:
   backpressure. Interfaces retain a default MTU of 1500.
 - Declared SR-IOV capacity, PF-controlled VF enable/disable, separate PCI
   functions, and per-function packet demultiplexing.
+- Q counter allocation, deallocation, and always-zero query, with an
+  advertised `max_qp_cnt`. This lets the stock driver's IB representor load
+  succeed on kernel 7.0, where `mlx5_ib` is not blacklisted; the stock driver
+  otherwise fails `ALLOC_Q_COUNTER`, which fails the representor probe and can
+  reach a driver unwind bug when tearing an eswitch representor back down.
+- ACCESS_REG PPCNT (always-present IEEE 802.3/RFC 2863/RFC 2819 groups,
+  always-zero counters) and NODE_DESC, both queried unconditionally by the
+  stock driver during representor and RDMA device bring-up on kernel 7.0.
 - Embedded-CPU identity, `QUERY_ESW_FUNCTIONS`, remote host capability/vport
   queries, and native e-switch function-change events. PCI attachment publishes
   the complete enabled VF set; disconnect and last-VF removal withdraw it.
   Reconnect exchanges a fresh snapshot through peer notifications.
+
+### Representor miss meters
+
+The switch manager implements flow-meter ASO objects (`0x24`), unconditional
+byte-mask ACCESS_ASO writes, one execute-ASO action per FDB entry, metadata
+register color matching, and one flow counter per entry. Counter allocation
+supports single counters and aligned groups of 128, with 256 counters per
+function and bulk reads of up to 128 slots. Unallocated slots in a bulk read
+return zero; referenced allocations cannot be freed. Objects contain two
+independent single-bucket meters; allocation ranges are bounded to 64 objects
+and the function to 256 objects. Meter programming completes without carrier.
+Packet-mode meters charge 128 internal bytes per packet. Transport retries do not consume credit
+or increment counters until the packet is accepted or dropped. Referenced
+meters, counters, and protection domains cannot be freed.
+
+This supports the vendor representor `rep_config/miss_rl_cfg` command path.
+The stock Ubuntu driver does not supply that interface. The
+[library DPU image](../../library/dpu/build/install-mlx5-driver.sh) installs unmodified,
+SHA256-pinned DOCA 3.2.3 runtime packages with Ubuntu 24.04's 6.8 generic kernel
+and matching headers. Vendor kernel source stays in the guest runtime package;
+it is not copied into this source tree. Other ASO object types, conditional or
+readback WQEs, byte-mode or dual-bucket meters, and NIC-RX execute-ASO are unsupported and
+return errors.
+
+Model regression tests cover allocation, programming, packet coloring, burst
+exhaustion/refill, drop counters, lifetime checks, and transport backpressure.
+Station ARM64 nested-KVM acceptance with the vendor driver on kernel 6.8.0-142
+passed installation, nonzero sysfs configuration, disable/re-enable, counter
+clear, and guest restart. At 1 packet/s with a burst of 2, a 200-frame burst
+delivered 2 frames and counted 198 drops; disabling the meter delivered all 200.
+Two bursts separated by 2.2 seconds delivered 4 frames and counted 396 drops.
+The test interfaces disable DHCP and IPv6 to isolate the measured traffic.
+These checks validate representor miss metering, not general OVS meter offload
+or OVN/VPC forwarding.
+
+Firmware statistics queries support `QUERY_VPORT_COUNTER` and read-only PPCNT
+IEEE 802.3, RFC 2863, RFC 2819, per-priority, and physical-error groups. Counters
+track successful software packet transfers per function, including Ethernet
+unicast/multicast/broadcast classes and VLAN PCP before receive VLAN stripping.
+Vport read-and-clear leaves PPCNT totals intact. These counters are independent
+of optional profiling. PHY errors, collisions, and pause events remain zero
+because the model does not simulate them; unsupported register groups and PPCNT
+writes still return errors. These are software-function statistics, not measurements
+of a physical wire.
 
 The authenticated packet transport carries Ethernet frames tagged by function.
 Jumbo frames use bounded device-local fragments within the core's 4 KiB peer
@@ -67,7 +121,7 @@ Host PF/VF frames travel directly to the DPU client's firmware FDB, which
 delivers them through native representor receive queues. Representor transmit
 rules select the corresponding host function's independent DMA context. The
 driver identifies these remote ports as `c1pf0` and `c1pf0vfN`; interface names
-remain OS policy. Configure their Linux bridge or OVS membership in the DPU OS.
+remain OS policy. Configure their software OVS membership in the DPU OS.
 Trusted-host mode also permits the host PF to configure VF MAC addresses and
 function GUIDs through native vport commands; zero-trust
 mode rejects those remote-function writes. The authority pushes committed
@@ -86,11 +140,12 @@ and owned by the backend process. Addresses and uplink policy belong to the OS.
 The service consumes packets arriving while a TAP is down as
 ordinary packet loss; errors on an active TAP remain terminal.
 
-`mlx5-backend agent --bar RESOURCE0 --packet-bar RESOURCE1 --networking linux`
+`mlx5-backend agent --bar RESOURCE0 --packet-bar RESOURCE1 --networking ovs`
 queries firmware at startup and on generation changes. The systemd service has
 no database. Restarting it recreates the effective TAPs and their bridge
-membership. Use `--networking ovs` for OVS, or `none` for externally managed
-network membership. `mlx5-backend query --bar RESOURCE0` displays the same
+membership. Use `--networking none` for externally managed membership.
+The legacy `linux` backend configures TAP bridges only; it does not enable
+native representor attachment to a Linux bridge. `mlx5-backend query --bar RESOURCE0` displays the same
 snapshot while the agent runs.
 
 The server exposes a level-triggered INTx interrupt through Linux
@@ -189,10 +244,19 @@ disabled, since sampling itself adds overhead.
 
 ## Verification
 
+The [native representor qualification](standalone/MFT.md#native-representor-merge-qualification-2026-09-23)
+passed firmware state/reset checks, all 16 VF bindings, PF/VF forwarding, jumbo
+packets, isolation, VF recreation and OVS recovery. A separate fresh stack
+passed all 63 native SF activations and forwarding/recreation. Direct
+Linux-bridge attachment remains unsupported. The
+older PF/VF results below used the legacy TAP path and do not establish native
+Linux-bridge support.
+
 The [Spark run with main's installed runtime](standalone/MFT.md#spark-main-runtime-and-16-vf-verification-2026-09-20)
 passed the complete official MFT workflow, including 16-VF enumeration,
 VF0/VF15 traffic and isolation, restoration to two VFs, and PF/VF Linux
-bridge and OVS recovery. The DPF example conversion is separate work.
+bridge and OVS recovery. The DPF example conversion is a separate follow-up;
+full DPF/OVN userspace networking requires the unimplemented DOCA/DPDK path.
 
 The current revision uses the merged DMA, setup, filesystem, MSI-X, PCI vendor
 capability, and SR-IOV APIs. A fresh [standalone amd64 run](standalone/MFT.md#merged-framework-and-filesystem-verification-2026-09-20)
@@ -263,9 +327,10 @@ backpressure, function isolation and cleanup. A 20-second firmware-dispatch fuzz
 run completed over 250,000 executions. Use the repository build and checks:
 
 ```sh
-just build
-go test ./devices/mlx5/... ./pkg/device/native ./internal/devicecore ./internal/clients/qemu
-go test -race ./devices/mlx5/... ./pkg/device/native
+go -C devices/mlx5 test ./...
+go test ./pkg/device/native ./internal/devicecore ./internal/clients/qemu
+go -C devices/mlx5 test -race ./...
+go test -race ./pkg/device/native
 ```
 
 For that initial implementation, the full Go suites in ordinary and recovery-instrumented builds, builder tests,

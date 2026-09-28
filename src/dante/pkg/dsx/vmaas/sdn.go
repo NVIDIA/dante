@@ -13,6 +13,10 @@ import (
 
 // TenantSDNRequest controls InstallTenantSDN.
 type TenantSDNRequest struct {
+	SkipSRIOVDevicePlugin  bool
+	SRIOVResourceConfig    string
+	SRIOVDevicePluginImage string
+	SRIOVNodeSelector      map[string]string
 	// MirrorNamespace and MirrorSecretName locate the mirrored tenant admin
 	// kubeconfig (mirror-vmaas-tenant-kubeconfig). Defaults launchlayer-dh /
 	// tenant-admin-kubeconfig.
@@ -58,7 +62,8 @@ type TenantSDNResult struct {
 
 // InstallTenantSDN installs the tenant cluster's networking stack into the
 // (still worker-less) tenant control plane: multus, frr-k8s, ovn-kubernetes
-// and reflector, in dsx-sbom's sync-wave order, without --wait. The tenant
+// and reflector in dsx-sbom's sync-wave order, then the SR-IOV device plugin.
+// Installation does not wait for DaemonSets. The tenant
 // control plane has no kubelet behind it until compute-api provisions the
 // first cluster node, and that node only turns Ready once a CNI runs on it,
 // so the SDN has to be registered before the worker joins (the bare-metal
@@ -70,9 +75,14 @@ type TenantSDNResult struct {
 // SDN namespaces and the NGC pull secret in each, stamp the reflector
 // annotations on the copy in ReflectorSourceNamespace (dsx-sbom's
 // launchlayer namespace) so reflector mirrors it into every VPC namespace,
-// then the four releases. Idempotent.
+// then the four releases and the device plugin. Idempotent.
 func InstallTenantSDN(client nico.Client, req TenantSDNRequest) (TenantSDNResult, error) {
 	req = req.withDefaults()
+	if !req.SkipSRIOVDevicePlugin {
+		if _, err := sriovDevicePluginManifest(req); err != nil {
+			return TenantSDNResult{}, err
+		}
+	}
 	namespaces := []string{MultusNamespace, FRRK8sNamespace, OVNKubernetesNamespace, ReflectorSourceNamespace}
 	output, err := client.RunScriptCapture(tenantKubeconfigAndNamespacesScript, map[string]string{
 		"DANTE_MIRROR_NAMESPACE":        req.MirrorNamespace,
@@ -146,6 +156,11 @@ func InstallTenantSDN(client nico.Client, req TenantSDNRequest) (TenantSDNResult
 	for _, r := range releases {
 		if err := deployRelease(client, r); err != nil {
 			return TenantSDNResult{}, fmt.Errorf("vmaas.InstallTenantSDN: release %s: %w", r.name, err)
+		}
+	}
+	if !req.SkipSRIOVDevicePlugin {
+		if err := InstallTenantSRIOVDevicePlugin(client, req); err != nil {
+			return TenantSDNResult{}, fmt.Errorf("vmaas.InstallTenantSDN: SR-IOV device plugin: %w", err)
 		}
 	}
 	return TenantSDNResult{APIServer: apiServer}, nil

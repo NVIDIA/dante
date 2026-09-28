@@ -25,7 +25,7 @@ type Result struct {
 
 // DPFConfig contains the task-owned DPF options.
 type DPFConfig struct {
-	Enabled       *bool  `yaml:"enabled" default:"false" helptext:"Install the DPF operator and prerequisites before deploying DPF-enabled Core"`
+	Enabled       *bool  `yaml:"enabled" default:"true" helptext:"Install the DPF operator and prerequisites before deploying DPF-enabled Core"`
 	DPUInterface  string `yaml:"dpu_interface" helptext:"Control-plane network interface where DPF keepalived configures the DPU cluster VIP"`
 	DPUClusterVIP string `yaml:"dpu_cluster_vip" helptext:"Virtual IP used by DPUs to reach the NICo control plane"`
 }

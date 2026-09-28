@@ -49,7 +49,8 @@ func systemEmulator(requested, host string) (string, string, error) {
 }
 
 // Version inspects the emulator selected for native-device launches, preferring
-// the managed installation over the daemon PATH. It never starts a guest.
+// an explicit absolute override, then the managed installation, then the daemon
+// PATH. It never starts a guest.
 func (c *Live) Version(ctx context.Context, guestArchitecture string) (string, error) {
 	host := c.HostArchitecture
 	if host == "" {

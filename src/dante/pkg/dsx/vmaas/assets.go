@@ -55,3 +55,6 @@ var longhornValues string
 
 //go:embed assets/values/longhorn-lab.yaml
 var longhornLabValues string
+
+//go:embed assets/manifests/tenant/sriov-device-plugin.yaml
+var sriovDevicePluginTemplate string
