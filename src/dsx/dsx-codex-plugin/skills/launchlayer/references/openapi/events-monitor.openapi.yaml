@@ -1,0 +1,146 @@
+components:
+  schemas:
+    models.ErrorResponse:
+      properties:
+        code:
+          example: 400
+          format: int32
+          maximum: 599
+          minimum: 100
+          type: integer
+        error:
+          example: request parameter error
+          maxLength: 200
+          type: string
+        message:
+          example: detailed error message
+          maxLength: 500
+          type: string
+      type: object
+    models.HealthResponse:
+      properties:
+        status:
+          enum:
+          - ok
+          - degraded
+          - down
+          example: ok
+          maxLength: 20
+          type: string
+      type: object
+    models.PingResponse:
+      properties:
+        message:
+          example: pong
+          maxLength: 100
+          type: string
+        service:
+          example: events-monitor-service
+          maxLength: 100
+          type: string
+        timestamp:
+          example: 1640995200
+          format: int64
+          maximum: 9999999999
+          minimum: 0
+          type: integer
+      type: object
+  securitySchemes:
+    BasicAuth:
+      scheme: basic
+      type: http
+externalDocs:
+  description: ""
+  url: ""
+info:
+  contact:
+    email: support@swagger.io
+    name: API Support
+    url: http://www.swagger.io/support
+  description: 'Events Monitor Service API, nSpectId: NSPECT-NS69-69M6.'
+  license:
+    name: Apache 2.0
+    url: http://www.apache.org/licenses/LICENSE-2.0.html
+  termsOfService: http://swagger.io/terms/
+  title: Events Monitor Service API
+  version: "1.0"
+openapi: 3.1.0
+paths:
+  /healthz:
+    get:
+      description: return service health status
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.HealthResponse'
+          description: Health check success
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Bad request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Too many requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Internal server error
+      security:
+      - BasicAuth: []
+      summary: Health check interface
+      tags:
+      - Health
+  /v1/ping:
+    get:
+      description: return pong response, for testing if the service is running
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.PingResponse'
+          description: Success response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Bad request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Too many requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Internal server error
+      security:
+      - BasicAuth: []
+      summary: Ping interface
+      tags:
+      - Health

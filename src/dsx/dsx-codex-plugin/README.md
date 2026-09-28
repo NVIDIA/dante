@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 Use Codex to inspect NVIDIA Infra Controller (NICo), explain readiness failures,
 guide authorized infrastructure provisioning, and answer questions about NVIDIA
-RMS, LaunchLayer, and VMaaS with public documentation. Reusable NICo connections, local
+RMS, LaunchLayer, and VMaaS with public documentation and bundled API schemas. Reusable NICo connections, local
 evidence snapshots, and durable workflow progress help an agent carry work across
 conversations. The plugin is maintained in DANTE at
 `src/dsx/dsx-codex-plugin`. Its NICo skills keep their `$nico*` names.
@@ -31,21 +31,25 @@ user state and remain usable during the transition.
 
 ## Questions about RMS, LaunchLayer, and VMaaS
 
-Three documentation skills cover additional DSX services. They link verified
-public sources, explain which system owns a workflow, and distinguish documented
-behavior from live observations. They do not add clients or connection types.
+Three documentation skills cover additional DSX services. They link public
+sources and bundled Launch Layer/VMaaS OpenAPI snapshots, explain workflow
+ownership, and distinguish contracts from live observations. They do not add
+clients or connection types.
 
-| Skill | Public documentation and API coverage (reviewed 2026-09-28) |
+| Skill | Documentation and API coverage (reviewed 2026-09-28) |
 | --- | --- |
 | [`$rms`](skills/rms/SKILL.md) | [RMS docs](https://docs.nvidia.com/rms/) and [protobuf schemas](https://github.com/dsx-ai-factory/nv-rms-client/tree/main/proto). Its client API is gRPC; no public REST/OpenAPI schema was found. |
-| [`$launchlayer`](skills/launchlayer/SKILL.md) | [DSX Exchange integration docs](https://docs.nvidia.com/dsx-exchange/agent-gateway/deployment). No standalone public product guide or REST/OpenAPI schema was found; the public notification schema file is only a placeholder. |
-| [`$vmaas`](skills/vmaas/SKILL.md) | [NVIDIA IaaS architecture](https://docs.nvidia.com/dsx/ncp/part-1-software-reference-guide/infrastructure-as-a-service) and [VM validation requirements](https://github.com/NVIDIA/ai-cloud-validation/blob/main/docs/requirements/test-requirements-matrix.adoc). No dedicated public DSX VMaaS product guide or REST/OpenAPI schema was found. |
+| [`$launchlayer`](skills/launchlayer/SKILL.md) | [REST service guide and OpenAPI schemas](skills/launchlayer/references/api.md) for compute, VPC, provisioning, inventory, tenants, settings, and events; [DSX Exchange integration docs](https://docs.nvidia.com/dsx-exchange/agent-gateway/deployment) for public context. |
+| [`$vmaas`](skills/vmaas/SKILL.md) | [Virtual-instance and VM-image REST APIs and schemas](skills/vmaas/references/api.md), with API availability distinguished from controller and guest readiness; public architecture and validation references for context. |
 
 For example, ask how RMS firmware jobs report partial failures, how LaunchLayer
 integrates with the DSX agent gateway, or which dependencies determine GPU VM
-readiness. Exact LaunchLayer/VMaaS API guidance requires a verified product
-contract; the skills identify that gap while answering what the available sources
-support. Newer public documentation or user-supplied schemas can fill those gaps.
+readiness, or ask for the actual Launch Layer and VMaaS OpenAPI YAML files. Nine
+OpenAPI 3.1.0 snapshots are bundled: six retrieved from running services and three
+from source. The [provenance manifest](docs/api-schema-provenance.json) distinguishes
+those origins and records hashes. Source-only schemas have no verified match to
+deployed images. A selected deployment's current served schema takes precedence;
+the bundle does not configure lab endpoints or assert current service health.
 
 ## Work with NICo
 

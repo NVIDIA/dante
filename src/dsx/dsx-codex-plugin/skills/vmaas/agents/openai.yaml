@@ -3,5 +3,5 @@
 
 interface:
   display_name: "VMaaS"
-  short_description: "Explain DSX VM lifecycle, readiness, and API coverage"
-  default_prompt: "Use $vmaas to explain the dependencies of a GPU VM and link the relevant public documentation."
+  short_description: "Explain VMaaS REST APIs and provisioning readiness"
+  default_prompt: "Use $vmaas to explain VM provisioning APIs, provide their OpenAPI schemas, and distinguish API availability from VM readiness."

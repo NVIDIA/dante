@@ -13,9 +13,14 @@ server-side authorization.
 
 The `rms`, `launchlayer`, and `vmaas` skills extend documentation-based question
 answering to other DSX services. Each contains a public source table and dated
-API coverage notes. RMS links its gRPC protobuf contracts; LaunchLayer and VMaaS
-use public integration/architecture references and explicitly identify missing
-product guides and REST schemas. These skills do not add a connection backend,
+API coverage notes. RMS links its gRPC protobuf contracts. LaunchLayer and VMaaS
+add service-specific OpenAPI 3.1 snapshots with provenance, separate API guides,
+and verified schema-serving observations alongside public integration/architecture
+references. Large YAML contracts load only for the relevant service. The shared
+compute-provisioning schema is stored once under LaunchLayer and linked from VMaaS;
+VM images have their own source snapshot. Live-served contracts take precedence
+over unverified source copies, and historical endpoints are not connection defaults.
+These skills do not add a connection backend,
 MCP server, or live client. The existing registry and Python utilities remain
 NICo-specific. Product-specific guidance requires verified documentation or an
 available interface for the selected deployment.

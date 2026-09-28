@@ -1,6 +1,6 @@
 ---
 name: vmaas
-description: Answer NVIDIA DSX VMaaS (Virtual Machine as a Service) questions about VM lifecycle, virtualization, networking, readiness, and API documentation. Use for DSX VM service guidance; distinguish this from Red Hat Vulnerability Metadata as a Service.
+description: Answer NVIDIA DSX VMaaS (Virtual Machine as a Service) questions about VM lifecycle, virtualization, networking, readiness, REST APIs, and OpenAPI schemas. Use for DSX VM service guidance; distinguish this from Red Hat Vulnerability Metadata as a Service.
 ---
 
 <!--
@@ -10,9 +10,10 @@ SPDX-License-Identifier: Apache-2.0
 
 # VMaaS
 
-Answer VMaaS questions in the NVIDIA DSX context. Start with the public NVIDIA
-architecture and validation references below. They describe requirements and
-integration responsibilities, not a specific VMaaS implementation's REST contract.
+Answer VMaaS questions in the NVIDIA DSX context. For exact REST APIs, read the
+[VM API guide](references/api.md) and its bundled OpenAPI schemas. For conceptual
+questions, use the public architecture and validation references below. Those
+public references describe requirements, not the deployment's REST contract.
 Do not substitute the unrelated RedHatInsights/vmaas vulnerability service.
 
 ## Public documentation and API coverage
@@ -31,6 +32,8 @@ REST/OpenAPI schema was found in NVIDIA or dsx-ai-factory GitHub repositories or
 NVIDIA documentation. The linked public architecture and validation material
 supports conceptual answers. A NICo OpenAPI schema defines NICo operations, not
 the VMaaS service API; neither that schema nor Red Hat's VMaaS API is a substitute.
+The bundled [VM API schemas](references/api.md#schemas-and-operations) fill part
+of that gap with a live compute-provisioning contract and a source VM-image contract.
 
 ## Explain and diagnose
 
@@ -46,16 +49,23 @@ the VMaaS service API; neither that schema nor Red Hat's VMaaS API is a substitu
   resources, [RMS](../rms/SKILL.md) for rack hardware operations, and
   [LaunchLayer](../launchlayer/SKILL.md) for questions about that product. Explain
   ownership without turning the VM request into a NICo bare-metal launch.
-- Before supplying an exact REST request, locate a release-matched public schema
-  or use the user's product documentation/schema. Resolve paths, referenced
-  models, authentication, tenancy, asynchronous status, and pagination from it.
-  State any missing contract and give the supported conceptual answer; do not
-  guess URLs, payloads, state names, or a default `/openapi.json` endpoint.
+- For exact REST guidance, use the VM API guide to select the shared
+  compute-provisioning or VM-image schema. Resolve paths, referenced models,
+  authentication, tenancy, asynchronous status, and pagination from that schema.
+  Prefer the selected deployment's served contract over a bundled snapshot and
+  label source-only contracts when their runtime match is unverified.
+- A served schema or a successful virtual-instance list does not prove VM
+  provisioning works. Check the virtual-instance controller, VM image service and
+  controller, and the selected tenant-cluster virtualization dependencies before
+  claiming readiness; inspect current resources rather than reusing snapshot health.
+- When asked for schemas, provide the actual YAML file links plus any verified
+  serving URLs. Separate VMaaS and Launch Layer tables when both are requested;
+  identify that compute-provisioning also exposes bare-metal operations.
 - These skills do not add a VMaaS client or saved connection type. Use an existing
   verified interface for authorized live reads, and state any coverage gap. Keep
   VMaaS credentials separate from NICo credentials. Questions and diagnostics do
   not authorize VM creation, deletion, migration, or power changes.
 
-Cite the specific public guide or schema used, distinguish requirements from
+Cite the specific guide or schema used, distinguish requirements from
 observed behavior, and show commands only when requested. Revisit the dated source
 gap when newer public documentation becomes available or the user supplies it.

@@ -1,6 +1,6 @@
 ---
 name: launchlayer
-description: Answer questions about NVIDIA DSX LaunchLayer (Launch Layer), its documented integrations, and its relationship to NICo and VMaaS. Use for LaunchLayer architecture, workflow, and API questions, identifying gaps in public product documentation.
+description: Answer questions about NVIDIA DSX LaunchLayer (Launch Layer), its documented integrations, and its relationship to NICo and VMaaS. Use for LaunchLayer architecture, workflow, REST API, OpenAPI schema, and deployed-service questions.
 ---
 
 <!--
@@ -12,8 +12,10 @@ SPDX-License-Identifier: Apache-2.0
 
 Handle questions about LaunchLayer in the NVIDIA DSX context. Distinguish this
 product from unrelated web-app builders and Steam launchers with the same name.
-Use the public integration references below for what they actually document;
-they do not establish a complete LaunchLayer product or REST API contract.
+For REST API questions, read the [service API guide](references/api.md) and only
+the relevant bundled OpenAPI schema. The bundle contains observed deployment
+contracts and source snapshots; the public references below provide integration
+context. They are different kinds of evidence.
 
 ## Public sources and coverage
 
@@ -31,11 +33,14 @@ product repository, or REST/OpenAPI schema was found in searches of NVIDIA and
 dsx-ai-factory GitHub repositories and NVIDIA documentation. The linked integration
 examples are public documentation about LaunchLayer integration, not a replacement
 for its product guide. AsyncAPI describes messaging and is not REST OpenAPI; the
-notification file above is currently a placeholder even for messaging.
+notification file above is currently a placeholder even for messaging. This public
+documentation gap does not mean the product lacks REST APIs: the bundled
+[OpenAPI snapshots](references/api.md#schema-catalog) cover individual services.
 
 ## Answer questions within the available evidence
 
-- Fetch the relevant public page or source for the question. Use the deployment's
+- Read the relevant bundled schema for exact REST questions; fetch a public guide
+  when the question needs architecture or integration context. Use the deployment's
   version when available and label general architecture as such. Do not infer
   resource kinds, lifecycle states, quotas, endpoint paths, or authentication
   requirements from product names or neighboring APIs.
@@ -43,11 +48,15 @@ notification file above is currently a placeholder even for messaging.
   [NICo](../nico/SKILL.md), or [VMaaS](../vmaas/SKILL.md), using verified product
   documentation or observed interfaces. A NICo instance or allocation does not
   establish LaunchLayer request completion or VM readiness.
-- For exact LaunchLayer API examples, first locate a public release-matched schema
-  or use documentation/schema supplied by the user. Inspect OpenAPI `paths`,
-  referenced models, security, and server/base-path declarations before proposing
-  a request. If unavailable, explain the supported conceptual portion and name
-  the missing contract instead of manufacturing a curl command or NICo equivalent.
+- For exact API guidance, identify the service and schema provenance, then inspect
+  `paths`, referenced request/response models, security, and `servers`. Prefer the
+  selected deployment's served schema when available; source-only snapshots are
+  fallback contracts with an unverified runtime match. Follow the API guide for
+  schema serving, endpoint discovery, and version differences.
+- When asked for schemas, provide the actual relevant YAML file links and any
+  verified live schema/Swagger URLs. Separate Launch Layer and VMaaS API tables
+  when both are requested, explaining the shared compute-provisioning service.
+  Do not answer with only the public documentation gap or unrelated NICo schemas.
 - A gateway configuration example is not evidence that LaunchLayer MCP tools are
   connected. Inspect the actual available catalog before claiming live access.
   The plugin's saved connections and bundled clients currently cover NICo only;
@@ -57,7 +66,7 @@ notification file above is currently a placeholder even for messaging.
   authorized access, distinguish observations from hypotheses, and state what
   cannot be checked. Keep credentials out of responses and stored artifacts.
 
-Cite the relevant public references and explain their coverage briefly. Provide
+Cite the schema or guide actually used and explain its coverage briefly. Provide
 commands only when requested and supported by a verified interface. If the user
 provides a newer public product guide or schema, use it and identify its version;
 the dated discovery gap above is not proof that no public source can exist.
