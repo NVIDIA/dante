@@ -53,6 +53,9 @@
     const itemId = (item) => String(item.id || "");
     const getRoute = () => ({ resource, id: detail?.resultsOnly ? "" : detail?.id || detail?.item?.id || "" });
     const notifyRoute = () => onRouteChange(getRoute());
+    const validRecord = (item, siteId) => M.object(item) && typeof item.id === "string"
+      && (Boolean(item.id) || resource === "trays" && typeof item.serialNumber === "string" && Boolean(item.serialNumber.trim()))
+      && (isExpected() ? item.siteId === siteId : !item.siteId || item.siteId === siteId);
     function unmount() {
       generation += 1;
       backgroundRefresh = null;
@@ -83,7 +86,7 @@
     }
     const inventoryQuery = () => ({ siteId: ctx().site.id, ...(resource === "racks" ? { includeComponents: true } : {}), ...(resource === "tasks" ? { includeReport: true } : {}) });
     function validateInventory(result, siteId) {
-      if (result.some((r) => !M.object(r) || typeof r.id !== "string" || !r.id || (isExpected() ? r.siteId !== siteId : r.siteId && r.siteId !== siteId))) throw new Error("Inventory contains an invalid identity or a record outside the requested site");
+      if (result.some((r) => !validRecord(r, siteId))) throw new Error("Inventory contains an invalid identity or a record outside the requested site");
       return result.map(M.scrub);
     }
     function load() {
@@ -114,7 +117,7 @@
         complete = true;
       } catch (e) {
         if (!active(g)) return;
-        records = (e.partialItems || []).filter((r) => r?.id && (isExpected() ? r.siteId === query.siteId : !r.siteId || r.siteId === query.siteId)).map(M.scrub);
+        records = (e.partialItems || []).filter((r) => validRecord(r, query.siteId)).map(M.scrub);
         error = `${errorText(e)}${e.pageNumber ? ` · Page ${e.pageNumber} unavailable; ${records.length} records retained.` : ""}`;
         if (e.status === 403) forbidden.add(resource);
       }
