@@ -70,8 +70,8 @@ tasks:
       enabled: false
 
     checkout-nico-source:
-      repository: https://github.com/NVIDIA-dev/infra-controller.git
-      revision: main
+      repository: https://github.com/NVIDIA/infra-controller.git
+      revision: 37f9d534a2c3d2451daae326f7114c32fdae9ceb
       source_path: /home/vm/nico/infra-controller
       update: true
       include_submodules: true
@@ -97,8 +97,11 @@ tasks:
         enabled: true
       source_path: /home/vm/nico/infra-controller
       registry: 127.0.0.1:5000/nico
+      tag: 37f9d534a2c3d2451daae326f7114c32fdae9ceb
       target: images-arm64
+      builder_name: dante-nico-acwrenn
       registry_insecure: true
+      include_machine_a_tron: true
       timeout_seconds: 28800
 
     deploy-nico-microk8s:
