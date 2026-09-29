@@ -6,6 +6,8 @@ The `archive-nemoclaw-run` task creates a local, machine-readable evidence bundl
 
 The task writes manifest, timeline, log, metric, host snapshot, runtime, validation, agent-eval, nemo-deep-code, benchmark, telemetry, and cleanup artifacts into one report folder. It also validates that the bundle is structurally complete, JSON artifacts are parseable, and secret-looking values were redacted. It does not rank backends, declare performance winners, or generate a natural-language benchmark analysis.
 
+For each provider pass, the manifest uses the collected successful agent-deployment metrics to resolve the actual provider and model before generating analysis. Missing or failed deployment evidence does not turn workspace defaults into runtime facts. Resumed workflows that reuse an existing Ollama, vLLM, or NIM container recover its name from the selected provider's task state, so its inspect output and enabled Docker logs are captured even without a runtime deployment result. Raw deployment metrics remain unchanged.
+
 Run this task after `validate-nemoclaw`, `agent-eval`, `validate-nemo-deep-code`, and `aiperf` so the bundle can include deployment results, validation metrics, task-efficacy metrics, Deep Code CLI artifacts, and raw AIPerf artifacts. If the workflow also destroys runtime resources while preserving the VM, run `archive-nemoclaw-run` after the destroy task to capture cleanup state.
 
 By default, the bundle is written to the active report run directory:
@@ -37,9 +39,10 @@ Dante writes the final engine report files after all tasks finish, so the siblin
 | Field | Description |
 |-------|-------------|
 | `workflow_name` | Active Dante workflow |
-| `backend` | Runtime backend label, such as `ollama`, `vllm`, `nim`, or a comma-separated all-provider run |
+| `backend` | Selected provider from successfully collected deployment metrics; falls back to runtime results when unavailable. An explicit archive label overrides this display value |
 | `agent` | Agent label, such as `openclaw` or `nemohermes` |
-| `model` | Model name inferred from runtime or agent task results unless explicitly configured |
+| `model` | Model from successfully collected deployment metrics, then an unambiguous runtime result, unless explicitly configured. Workspace agent defaults are not evidence of the current pass |
+| `inference_provenance` | Actual provider, model, successful deployment status, and relative source artifact when available; retained even with explicit display labels |
 | `started_at` / `ended_at` | Best-effort workflow time range derived from Dante lifecycle metrics |
 | `dante.version` / `dante.git_commit_sha` | Dante build/version and VCS metadata when embedded by the Go build or supplied through environment variables |
 | `cloud_instance` | Provider, instance ID, region, availability zone, instance type, and host/IP metadata when available |

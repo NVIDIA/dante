@@ -186,6 +186,16 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		}
 	}
 
+	if remoteExtracted {
+		if err := t.applyDeploymentProvenance(bundleDir, manifest); err != nil {
+			warnings = append(warnings, err.Error())
+			log.Warn("Could not resolve archived deployment provenance", "error", err)
+		}
+		if err := writeJSON(filepath.Join(bundleDir, "manifest.json"), manifest); err != nil {
+			return r, err
+		}
+	}
+
 	if err := writeRuntimeSummary(bundleDir); err != nil {
 		warnings = append(warnings, err.Error())
 		log.Warn("Failed to write derived runtime summary", "error", err)
@@ -324,6 +334,48 @@ func (t Task) buildManifest(r tasks.WorkflowResults, runID, bundleDir string, ex
 		"archive_task_version":  "initial",
 	}
 	return manifest
+}
+
+// Deployment metrics capture the resolved configuration of this provider pass,
+// unlike workflow defaults or accumulated results from earlier provider passes.
+func (t Task) applyDeploymentProvenance(bundleDir string, manifest map[string]any) error {
+	agent := stringMapValue(manifest, "agent")
+	metricsName := "deploy-nemoclaw-metrics.json"
+	if agent == "nemohermes" {
+		metricsName = "deploy-nemohermes-metrics.json"
+	} else if agent != "openclaw" {
+		return nil
+	}
+	relative := filepath.Join("deploy", metricsName)
+	metrics, err := readOptionalLocalJSONMap(filepath.Join(bundleDir, relative))
+	if err != nil {
+		return err
+	}
+	if stringMapValue(metrics, "status") != "success" {
+		return nil
+	}
+	if name := stringMapValue(mapValue(metrics, "sandbox"), "name"); name != "" && name != stringMapValue(manifest, "sandbox_name") {
+		return fmt.Errorf("archived deployment sandbox %q does not match this archive", name)
+	}
+	inference := mapValue(metrics, "inference")
+	provider := stringMapValue(inference, "selected_provider")
+	model := stringMapValue(inference, "model")
+	if provider == "" || model == "" {
+		return nil
+	}
+	manifest["inference_provenance"] = map[string]any{
+		"provider": provider,
+		"model":    model,
+		"source":   filepath.ToSlash(relative),
+		"status":   "success",
+	}
+	if strings.TrimSpace(t.conf.Backend) == "" {
+		manifest["backend"] = provider
+	}
+	if strings.TrimSpace(t.conf.Model) == "" {
+		manifest["model"] = model
+	}
+	return nil
 }
 
 func (t Task) buildTimeline(r tasks.WorkflowResults, exportedStats []byte) []timelineEvent {
@@ -474,6 +526,7 @@ func (t Task) buildRemoteArchiveScript(r tasks.WorkflowResults) string {
 	script.WriteString("INCLUDE_DOCKER_LOGS=" + includeDockerLogs + "\n")
 	script.WriteString(fmt.Sprintf("MAX_AIPERF_ARTIFACT_MB=%d\n", maxAIPerfMB))
 	script.WriteString("CONTAINER_NAMES=(" + containerArray + ")\n")
+	script.WriteString("ARCHIVE_AGENT=" + shellQuote(t.agent(r)) + "\n")
 	script.WriteString(fmt.Sprintf("BEGIN_MARKER=%s\n", shellQuote(archiveBeginMarker)))
 	script.WriteString(fmt.Sprintf("END_MARKER=%s\n", shellQuote(archiveEndMarker)))
 	script.WriteString(`
@@ -655,6 +708,32 @@ capture_openclaw_gateway_artifacts() {
   fi
 }
 
+selected_runtime_container() {
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 - "$STATE_DIR" "$ARCHIVE_AGENT" <<'PY'
+import json
+import re
+import sys
+from pathlib import Path
+
+state = Path(sys.argv[1])
+agent = sys.argv[2]
+metric_file = {"openclaw": "deploy-nemoclaw-metrics.json", "nemohermes": "deploy-nemohermes-metrics.json"}.get(agent)
+if not metric_file:
+    raise SystemExit(0)
+try:
+    metrics = json.loads((state / metric_file).read_text())
+    provider = metrics.get("inference", {}).get("selected_provider")
+    if provider not in {"ollama", "vllm", "nim"}:
+        raise SystemExit(0)
+    name = (state / provider / "container-name").read_text().strip()
+except (OSError, ValueError, AttributeError):
+    raise SystemExit(0)
+if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
+    print(name)
+PY
+}
+
 STATE_DIR="$(expand_path "$STATE_DIR_RAW" "$HOME/.dante/nemoclaw")"
 AIPERF_ARTIFACT_DIR="$(expand_path "$AIPERF_ARTIFACT_DIR_RAW" "$STATE_DIR/aiperf/artifacts")"
 ARCHIVE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/dante-nemoclaw-archive.XXXXXX")"
@@ -679,6 +758,17 @@ capture_json_lines_array runtime/docker-ps.json docker_cmd ps -a --no-trunc --fo
 capture_cmd runtime/docker-images.txt docker_cmd images --digests
 capture_cmd runtime/docker-volumes.txt docker_cmd volume ls
 capture_openclaw_gateway_artifacts "$SANDBOX_NAME"
+
+# A resumed workflow may use an existing provider without a deploy-runtime
+# result. Recover only that selected provider's task-owned container name.
+while IFS= read -r name; do
+  [ -n "$name" ] || continue
+  found=false
+  for existing in "${CONTAINER_NAMES[@]}"; do
+    [ "$existing" != "$name" ] || found=true
+  done
+  [ "$found" = true ] || CONTAINER_NAMES+=("$name")
+done < <(selected_runtime_container)
 
 for name in "${CONTAINER_NAMES[@]}"; do
   [ -n "$name" ] || continue
@@ -812,22 +902,17 @@ func (t Task) model(r tasks.WorkflowResults) string {
 	if strings.TrimSpace(t.conf.Model) != "" {
 		return strings.TrimSpace(t.conf.Model)
 	}
-	if r.DeployNim != nil && strings.TrimSpace(r.DeployNim.ModelName) != "" {
+	backend := t.backend(r)
+	if backend == "nim" && r.DeployNim != nil && strings.TrimSpace(r.DeployNim.ModelName) != "" {
 		return r.DeployNim.ModelName
 	}
-	if r.DeployVllm != nil {
+	if backend == "vllm" && r.DeployVllm != nil {
 		if value := stringMapValue(r.DeployVllm.VLLMArgs, "model"); value != "" {
 			return value
 		}
 	}
-	if r.DeployOllama != nil && len(r.DeployOllama.PreloadModels) > 0 {
+	if backend == "ollama" && r.DeployOllama != nil && len(r.DeployOllama.PreloadModels) > 0 {
 		return r.DeployOllama.PreloadModels[0]
-	}
-	if r.DeployNemoclaw != nil && strings.TrimSpace(t.workflowConf.Tasks.DeployNemoclaw.InferenceModel) != "" {
-		return strings.TrimSpace(t.workflowConf.Tasks.DeployNemoclaw.InferenceModel)
-	}
-	if r.DeployNemohermes != nil && strings.TrimSpace(t.workflowConf.Tasks.DeployNemohermes.InferenceModel) != "" {
-		return strings.TrimSpace(t.workflowConf.Tasks.DeployNemohermes.InferenceModel)
 	}
 	return ""
 }
