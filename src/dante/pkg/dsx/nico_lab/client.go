@@ -234,6 +234,12 @@ const validateSourceCheckoutScript = `if ! "${created}"; then
   # revisions do not ignore. Allow only its untracked directory entry; tracked
   # edits, a file/symlink at that path, and unrelated untracked files still fail.
   checkout_status="$(printf '%s\n' "${checkout_status}" | sed '\|^?? target-arm64-local/$|d')"
+  # prepare-nico-lab-config clones submodules into its own detached worktree,
+  # but git's submodule bookkeeping is shared across worktrees of the same
+  # repository, which can leave an empty, unpopulated submodule directory
+  # stub behind in this checkout too. Allow only those exact untracked
+  # directory entries; tracked edits or populated content there still fail.
+  checkout_status="$(printf '%s\n' "${checkout_status}" | sed -E '\#^\?\? (helm-prereqs/(doca-platform|nv-rms)|pxe/(ipxe/upstream|mkosi))/$#d')"
   if [ -n "${checkout_status}" ]; then
     echo "NICo source checkout has uncommitted changes: ${source_path}" >&2
     exit 1

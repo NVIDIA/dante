@@ -62,6 +62,10 @@ func TestSourceCheckoutAllowsOnlyUntrackedDPFBuildOutput(t *testing.T) {
 		{name: "file or symlink", status: "?? target-arm64-local\n", wantError: true},
 		{name: "similar directory", status: "?? target-arm64-local-backup/\n", wantError: true},
 		{name: "status failure", statusExit: "128", wantError: true},
+		{name: "stray lab worktree submodule stub", status: "?? helm-prereqs/doca-platform/\n?? helm-prereqs/nv-rms/\n?? pxe/ipxe/upstream/\n?? pxe/mkosi/\n"},
+		{name: "tracked edit inside stray submodule stub", status: " M helm-prereqs/doca-platform/file\n", wantError: true},
+		{name: "submodule stub file or symlink", status: "?? helm-prereqs/doca-platform\n", wantError: true},
+		{name: "similar submodule directory", status: "?? helm-prereqs/doca-platform-backup/\n", wantError: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			// Exercise the remote guard with a fixture, without invoking Git.
