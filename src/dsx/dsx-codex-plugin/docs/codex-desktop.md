@@ -21,10 +21,22 @@ python3 scripts/codex_desktop.py nemotron
 
 `default` opens or focuses the normal desktop, using its normal app data and
 `~/.codex`. It does not change the configuration. `nemotron` opens an independent
-desktop using `nvidia/nvidia/nemotron-3.5-lightning` at
+desktop using `nvidia/nvidia/nemotron-3-super-v3` at
 `https://inference-api.nvidia.com/v1`. It reads `OPENAI_API_KEY` from `~/.bashrc`,
 including files with an early non-interactive-shell return. The picker entry is
-**Nemotron 3.5 Lightning (NVIDIA)**.
+**Nemotron 3 Super v3 (NVIDIA)**.
+
+To upgrade an existing Lightning instance, close that custom desktop window and run:
+
+```sh
+python3 scripts/codex_desktop.py nemotron --update-preset
+```
+
+This backs up and replaces the model ID and picker/provider name in the existing
+instance. It preserves authentication, context limits, plugins, projects, and task
+history. Repeating it is safe. Use a new task after the upgrade; existing tasks
+retain their model. The normal desktop can remain open. Use `--prepare-only` to
+update files without launching, then restart the custom desktop separately.
 
 On the first launch, complete or skip the new window's welcome flow, then switch
 to **Codex** using its upper-left mode selector. Add the desired local project.
@@ -67,6 +79,7 @@ already be installed. Windows is not supported by this launcher.
 | --- | --- |
 | `--app PATH` | Desktop executable or macOS `.app` bundle; do not pass the Codex CLI |
 | `--prepare-only` | Create/validate the custom configuration without opening a window; default mode performs no writes |
+| `--update-preset` | Nemotron only: back up and upgrade an existing Lightning preset to Super v3, preserving other settings |
 | `--state-dir PATH` | Parent directory for custom instances; defaults to `~/.local/share/dsx-codex-plugin/desktop` |
 | `--base-url URL` | API base URL, usually ending in `/v1`; omit `/responses` and `/chat/completions` |
 | `--model ID` | Provider's exact model identifier |
@@ -116,9 +129,10 @@ catalog advertises text and function tools; image input, hosted search, adjustab
 reasoning, and provider-specific tools are not advertised.
 
 The Nemotron preset records `model_context_window = 1048576` in `config.toml`
-and the same value in its local model catalog. This matches NVIDIA's
-[published 1M context length](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/build)
-for Nemotron 3.5 Lightning. It controls Codex's local context budget; a different
+and the same value in its local model catalog. NVIDIA documents
+[up to 1M context for Nemotron 3 Super](https://research.nvidia.com/labs/nemotron/Nemotron-3-Super/).
+The exact `nemotron-3-super-v3` endpoint limit was not measured. This setting
+retains the existing local context budget; a different
 deployment may impose a smaller server-side limit, in which case pass that verified
 value with `--context-window` when creating a new instance.
 

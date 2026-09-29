@@ -16,6 +16,10 @@ import sys
 import tempfile
 from urllib.parse import urlsplit
 
+NEMOTRON_MODEL = "nvidia/nvidia/nemotron-3-super-v3"
+NEMOTRON_NAME = "Nemotron 3 Super v3 (NVIDIA)"
+NEMOTRON_BASE_URL = "https://inference-api.nvidia.com/v1"
+
 
 class LaunchError(Exception):
     pass
@@ -108,6 +112,55 @@ def configuration(settings: dict, catalog_path: Path) -> str:
     return text
 
 
+def update_nemotron(root: Path, settings: dict) -> dict:
+    """Update only the preset's model identity, preserving all other instance state."""
+    if settings["base_url"].rstrip("/") != NEMOTRON_BASE_URL:
+        raise LaunchError("--update-preset requires the NVIDIA inference endpoint")
+    if settings["model"] not in {"nvidia/nvidia/nemotron-3.5-lightning", NEMOTRON_MODEL}:
+        raise LaunchError("--update-preset only upgrades a recognized Nemotron preset")
+    paths = [root / "codex/config.toml", root / "codex/models.json", root / "backend.json"]
+    original = [path.read_text() for path in paths]
+    # Only touch the root model assignment; project/plugin tables can also have
+    # model fields. Refuse unexpected layouts instead of rewriting user settings.
+    sections = re.split(r"(?m)(?=^\[)", original[0], maxsplit=1)
+    pattern = r"(?m)^(model[ \t]*=[ \t]*)" + re.escape(json.dumps(settings["model"])) + r"([ \t]*(?:#.*)?)$"
+    sections[0], count = re.subn(pattern, lambda m: m[1] + json.dumps(NEMOTRON_MODEL) + m[2], sections[0])
+    if count != 1 or not re.search(r'(?m)^model_provider\s*=\s*"custom"\s*(?:#.*)?$', sections[0]):
+        raise LaunchError("The instance's model/provider settings were edited; restore them before updating the preset")
+    config = "".join(sections)
+    table = re.search(r"(?ms)^\[model_providers\.custom\][ \t]*\n(.*?)(?=^\[|\Z)", config)
+    if not table:
+        raise LaunchError("The custom provider table is missing")
+    provider, count = re.subn(
+        r"(?m)^(name[ \t]*=[ \t]*)" + re.escape(json.dumps(settings["display_name"], ensure_ascii=False)) + r"([ \t]*(?:#.*)?)$",
+        lambda m: m[1] + json.dumps(NEMOTRON_NAME) + m[2], table[1],
+    )
+    if count != 1:
+        raise LaunchError("The custom provider name was edited; restore it before updating the preset")
+    config = config[:table.start(1)] + provider + config[table.end(1):]
+    models = json.loads(original[1])
+    matches = [model for model in models["models"] if model["slug"] == settings["model"]]
+    if len(matches) != 1:
+        raise LaunchError("Expected exactly one preset model in the instance catalog")
+    matches[0].update(slug=NEMOTRON_MODEL, display_name=NEMOTRON_NAME)
+    updated = dict(settings, model=NEMOTRON_MODEL, display_name=NEMOTRON_NAME)
+    desired = [config, json.dumps(models, indent=2) + "\n", json.dumps(updated, indent=2) + "\n"]
+    if desired != original:
+        backup = Path(tempfile.mkdtemp(prefix="before-model-update-", dir=root))
+        for path, content in zip(paths, original):
+            private_write(backup / path.relative_to(root), content)
+        try:
+            for path, content in zip(paths, desired):
+                private_write(path, content)
+        except OSError:
+            for path, content in zip(paths, original):
+                private_write(path, content)
+            raise
+        print(f"Updated Nemotron preset. Previous files: {backup}")
+        print("Restart the custom desktop and use a new task to load the new model.")
+    return updated
+
+
 def prepare(args: argparse.Namespace) -> tuple[Path, dict]:
     name = "nemotron" if args.mode == "nemotron" else args.name
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
@@ -120,9 +173,9 @@ def prepare(args: argparse.Namespace) -> tuple[Path, dict]:
         settings = {"env_key": "OPENAI_API_KEY", "key_file": None, "no_auth": False,
                     "context_window": 32768}
         if args.mode == "nemotron":
-            settings.update(model="nvidia/nvidia/nemotron-3.5-lightning",
-                            base_url="https://inference-api.nvidia.com/v1",
-                            display_name="Nemotron 3.5 Lightning (NVIDIA)",
+            settings.update(model=NEMOTRON_MODEL,
+                            base_url=NEMOTRON_BASE_URL,
+                            display_name=NEMOTRON_NAME,
                             key_file=str(Path.home() / ".bashrc"),
                             context_window=1048576)
     updates = {key: getattr(args, key) for key in
@@ -167,6 +220,8 @@ def prepare(args: argparse.Namespace) -> tuple[Path, dict]:
         private_write(settings_path, json.dumps(settings, indent=2) + "\n")
     elif not config_path.is_file() or not (codex_home / "models.json").is_file():
         raise LaunchError("Instance configuration is incomplete; use a new instance name")
+    if args.mode == "nemotron" and args.update_preset:
+        settings = update_nemotron(root, settings)
     return root, settings
 
 
@@ -222,6 +277,9 @@ def main(argv: list[str] | None = None) -> int:
             continue
         if mode == "custom":
             command.add_argument("name", help="Persistent instance name")
+        if mode == "nemotron":
+            command.add_argument("--update-preset", action="store_true",
+                                 help="Back up and upgrade an existing Nemotron preset; restart its desktop afterward")
         command.add_argument("--state-dir", type=Path,
                              default=Path.home() / ".local/share/dsx-codex-plugin/desktop")
         command.add_argument("--base-url", help="Responses-compatible API base URL, usually ending in /v1")

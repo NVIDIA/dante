@@ -97,15 +97,68 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.create("existing", "--no-auth"), 1)
         self.assertEqual(old, config.read_bytes())
 
-    def test_nemotron_uses_published_one_million_token_context(self):
+    def test_nemotron_uses_super_v3_and_one_million_token_budget(self):
         (self.home / ".bashrc").write_text("export OPENAI_API_KEY=fixture-key\n")
         self.assertEqual(self.invoke("nemotron", "--state-dir", str(self.state),
                                      "--prepare-only"), 0)
         root = self.state / "nemotron"
         self.assertEqual(json.loads((root / "backend.json").read_text())["context_window"], 1048576)
         model = json.loads((root / "codex/models.json").read_text())["models"][0]
+        self.assertEqual(model["slug"], "nvidia/nvidia/nemotron-3-super-v3")
+        self.assertEqual(model["display_name"], "Nemotron 3 Super v3 (NVIDIA)")
         self.assertEqual(model["context_window"], 1048576)
         self.assertIn("model_context_window = 1048576", (root / "codex/config.toml").read_text())
+
+    def legacy_instance(self):
+        self.assertEqual(self.invoke(
+            "custom", "nemotron", "--state-dir", str(self.state), "--prepare-only",
+            "--base-url", "https://inference-api.nvidia.com/v1", "--no-auth",
+            "--model", "nvidia/nvidia/nemotron-3.5-lightning",
+            "--display-name", "Nemotron 3.5 Lightning (NVIDIA)", "--context-window", "65536",
+        ), 0)
+        return self.state / "nemotron"
+
+    def test_upgrade_preserves_settings_and_backs_up_then_is_idempotent(self):
+        root = self.legacy_instance()
+        config = root / "codex/config.toml"
+        extra = '\n[plugins.example]\nenabled = true\n[projects.demo]\nmodel = "unrelated"\n'
+        config.write_text(config.read_text() + extra)
+        old_config = config.read_bytes()
+        task = root / "codex/sessions/existing.txt"
+        task.parent.mkdir()
+        task.write_text("preserve task history")
+        args = ["nemotron", "--state-dir", str(self.state), "--update-preset", "--prepare-only"]
+        self.assertEqual(self.invoke(*args), 0)
+        self.assertTrue(config.read_text().endswith(extra))
+        settings = json.loads((root / "backend.json").read_text())
+        self.assertEqual(settings["model"], "nvidia/nvidia/nemotron-3-super-v3")
+        self.assertEqual(settings["context_window"], 65536)
+        model = json.loads((root / "codex/models.json").read_text())["models"][0]
+        self.assertEqual(model["slug"], settings["model"])
+        self.assertEqual(model["context_window"], 65536)
+        backups = list(root.glob("before-model-update-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / "codex/config.toml").read_bytes(), old_config)
+        self.assertEqual(self.invoke(*args), 0)
+        self.assertEqual(list(root.glob("before-model-update-*")), backups)
+        self.assertEqual(task.read_text(), "preserve task history")
+        self.assertEqual(self.normal.read_text(), self.original)
+
+    def test_upgrade_rejects_edited_model_before_any_write(self):
+        root = self.legacy_instance()
+        config = root / "codex/config.toml"
+        config.write_text(config.read_text().replace('model = "nvidia/nvidia/nemotron-3.5-lightning"',
+                                                    'model = "manually-selected"'))
+        before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        self.assertEqual(self.invoke("nemotron", "--state-dir", str(self.state),
+                                     "--update-preset", "--prepare-only"), 1)
+        self.assertEqual({p: p.read_bytes() for p in root.rglob("*") if p.is_file()}, before)
+
+    def test_existing_instance_is_not_migrated_without_flag(self):
+        root = self.legacy_instance()
+        original = (root / "codex/config.toml").read_bytes()
+        self.assertEqual(self.invoke("nemotron", "--state-dir", str(self.state), "--prepare-only"), 0)
+        self.assertEqual((root / "codex/config.toml").read_bytes(), original)
 
     def test_invalid_names_and_api_routes_are_rejected(self):
         for name in ("../escape", "/absolute", "Upper", "a/b"):
