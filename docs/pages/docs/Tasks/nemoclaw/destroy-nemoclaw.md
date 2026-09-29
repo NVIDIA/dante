@@ -6,7 +6,7 @@ The `destroy-nemoclaw` task removes a task-managed NemoClaw installation from an
 
 This task is specialized for cleaning up a DANTE-managed NemoClaw installation. It is not a general-purpose NemoClaw removal workflow for unrelated host installations.
 
-The task removes the NemoClaw sandbox and NemoClaw-managed host state, deletes known NemoClaw inference providers, uninstalls the global `nemoclaw` npm package, restores the Docker daemon state captured by `deploy-nemoclaw`, and optionally removes the cloned repository and related Docker artifacts. It also stops the VM-local OpenClaw dashboard forward that `validate-nemoclaw` may have kept alive for the Visualizer proxy and the VM-local inference proxy that `deploy-nemoclaw` may have started for loopback-bound vLLM or NIM. It does not remove OpenShell binaries; use `destroy-openshell` for that separate cleanup.
+The task removes the NemoClaw sandbox and NemoClaw-managed host state, deletes known NemoClaw inference providers, uninstalls the global `nemoclaw` npm package, restores the Docker daemon state captured by `deploy-nemoclaw`, and removes related runtime containers, volumes and networks. By default it retains images and a clean source checkout for the next deployment. It also stops the VM-local OpenClaw dashboard forward that `validate-nemoclaw` may have kept alive for the Visualizer proxy and the VM-local inference proxy that `deploy-nemoclaw` may have started for loopback-bound vLLM or NIM. It does not remove OpenShell binaries; use `destroy-openshell` for that separate cleanup.
 
 Teardown stops and removes `nemoclaw-openshell-gateway.service` only when its
 unit contains the upstream NemoClaw ownership marker. It disables root lingering
@@ -20,9 +20,43 @@ that would block reinstall. Only exact installer templates targeting the same
 CLI in `/usr/bin` or `/usr/local/bin` are removed; unrelated scripts and symlinks
 are preserved.
 
-The task always normalizes the remote checkout path to `/tmp/nemoclaw`, matching the deploy task's ephemeral checkout location.
+The task always normalizes the remote checkout path to `/tmp/nemoclaw`, matching the deploy task's checkout location. This cache survives destroy but is not guaranteed to survive host reboot or temporary-directory cleanup.
 
 The task streams remote stdout/stderr into Dante's live task logs, including cleanup commands and remaining-artifact snapshots, so the Visualizer can show the cleanup trace while the task is still running.
+
+## Cache lifecycle
+
+Normal destroy removes identities, pairing grants, credentials, sessions and application
+state, including both root and SSH-user `.nemoclaw`, `.openclaw` and their application
+cache directories. These directories are not reusable download caches. A new deployment
+requires fresh pairing. Archive evidence before cleanup; generated destroy/purge workflows
+do this automatically.
+
+Reusable host-installer downloads live separately under `/var/cache/dante/nemoclaw`
+(root-only npm, pip and uv caches). Docker images and shared BuildKit layers are retained;
+normal destroy performs no global image or builder prune. Redeploy still fetches the
+selected source revision, invokes the upstream installer and its security checks, and
+checks configured image/model tags for updates. Cache retention is not offline mode.
+
+Generated Spark workspaces provide `purge-nemoclaw-with-ollama` (and matching vLLM/NIM
+variants) and `purge-nemoclaw-all`. These archive first and run normal cleanup with
+`purge_cache: true`. Purge deletes agent images, source and dedicated installer downloads;
+provider model volumes remain controlled by `destroy-ollama.remove_volume` and
+`destroy-vllm`/`destroy-nim.remove_cache_volume`. Shared BuildKit caches and global package
+caches are intentionally untouched, including by purge. CSP destroy deprovisions the VM,
+so its local caches do not survive.
+
+Example override in a generated provider workspace:
+
+```yaml
+workflows:
+  purge-nemoclaw-with-ollama:
+    - name: archive-nemoclaw-run
+    - name: destroy-ollama
+    - name: destroy-nemoclaw
+      config:
+        purge_cache: true
+```
 
 ## Configuration
 
@@ -80,14 +114,14 @@ tasks:
     sandbox_name: "nemoclaw"
     dashboard_port: 18789
 
-  destroy-openshell: {}
+  archive-nemoclaw-run: {}
 
 workflows:
   deploy:
     - name: deploy-nemoclaw
   destroy:
+    - name: archive-nemoclaw-run
     - name: destroy-nemoclaw
-    - name: destroy-openshell
 ```
 
 This mirrors the current workspace structure in `$HOME/nemoclaw_workspace/dante-ollama-nemoclaw.yaml`. Keep secrets in the workspace `.env` file and leave the password fields blank in YAML when key-based SSH is available.
@@ -108,8 +142,10 @@ For SSH authentication, Dante tries key-based auth first. It checks `ssh.ssh_key
 | `state_dir` | string | `"~/.dante/nemoclaw"` | No | Remote directory containing task-managed backup files and cleanup markers |
 | `sandbox_name` | string | `"my-assistant"` | No | Sandbox name to destroy before removing host-side NemoClaw artifacts |
 | `dashboard_port` | integer | `0` | No | Optional OpenClaw dashboard port to clean up. When unset, the task reads `validate.env` or `deploy.env` and falls back to `18789` |
-| `remove_install_dir` | boolean | `true` | No | If true, remove the cloned NemoClaw repository from the remote host |
-| `remove_related_docker_artifacts` | boolean | `true` | No | If true, remove Docker containers, images, volumes, and networks whose names match `nemoclaw`, `openclaw`, or `openshell` |
+| `remove_install_dir` | boolean | `false` | No | If true, remove the cloned NemoClaw repository from the remote host |
+| `remove_related_docker_artifacts` | boolean | `true` | No | If true, remove Docker containers, volumes, and networks whose names match `nemoclaw`, `openclaw`, or `openshell` |
+| `remove_docker_images` | boolean | `false` | No | Also remove matching images during related-artifact cleanup |
+| `purge_cache` | boolean | `false` | No | Force related-artifact cleanup and remove matching images, the checkout and `/var/cache/dante/nemoclaw`; overrides retention toggles. Does not prune shared BuildKit caches or provider model volumes |
 | `remove_docker_group_membership` | boolean | `false` | No | If true, remove the target user from the `docker` group when `deploy-nemoclaw` added that membership |
 
 `NVIDIA_API_KEY` is not a `destroy-nemoclaw` parameter, but if you reuse the same workspace for deploy and destroy, keep exporting the workspace `.env` file because deploy reads `NVIDIA_API_KEY` from the environment rather than from provider YAML.
@@ -149,8 +185,8 @@ workflows:
   deploy:
     - name: deploy-nemoclaw
   destroy:
+    - name: archive-nemoclaw-run
     - name: destroy-nemoclaw
-    - name: destroy-openshell
 ```
 
 Create `$HOME/nemoclaw_workspace/.env`:
@@ -204,8 +240,8 @@ workflows:
   deploy:
     - name: deploy-nemoclaw
   destroy:
+    - name: archive-nemoclaw-run
     - name: destroy-nemoclaw
-    - name: destroy-openshell
 ```
 
 ## How It Works
@@ -218,16 +254,16 @@ workflows:
 6. Deletes the known NemoClaw-managed inference providers
 7. Uninstalls the global `nemoclaw` npm package
 8. Removes `~/.nemoclaw`, `~/.config/openshell`, `~/.config/nemoclaw`, `~/.openclaw`, `~/.cache/nemoclaw`, and `~/.cache/openclaw`
-9. Optionally removes Docker containers, images, volumes, and networks related to NemoClaw, OpenClaw, or OpenShell
+9. Removes related runtime containers, volumes and networks when enabled; images are retained unless `remove_docker_images` or `purge_cache` is true
 10. Restores the prior `/etc/docker/daemon.json` snapshot captured by `deploy-nemoclaw` and reloads Docker when `default-runtime` or `runtimes` changed. It refuses differences in other settings, including registry and network configuration, retaining the snapshot for recovery
 11. Optionally removes Docker group membership if the deploy task added it
-12. Optionally removes the cloned repository under `/tmp/nemoclaw`
+12. Resets tracked checkout files and removes all ignored/untracked files (including `.env`, `node_modules` and `dist`), or removes the checkout when requested. Preserves dedicated package downloads but removes npm diagnostic logs; purge removes the dedicated download cache too
 13. Removes the task-owned state directory and prints any remaining related artifacts
 
 ## Caveats
 
 - The task restores only the Docker daemon snapshot captured by `deploy-nemoclaw`
-- `remove_related_docker_artifacts` uses name matching and may remove other OpenShell or OpenClaw containers, images, volumes, or networks on the same host
+- `remove_related_docker_artifacts` uses name matching and may remove other OpenShell or OpenClaw runtime artifacts on the same host (and images when explicitly requested)
 - Removing Docker group membership is disabled by default because it can disrupt other host workflows
 - Export the workspace `.env` file so password fallback values such as `SSH_USER`, `SSH_PASSWORD`, or `NEMOCLAW_SUDO_PASSWORD` are available to Dante when the same workspace is reused for deploy and destroy
 - If deploy uses `nemoclaw_credentials_file`, keep that `.nemoclaw_env` file alongside the provider YAML files in the same workspace so repeated deploy and destroy runs keep a consistent workspace layout
@@ -265,7 +301,7 @@ In container runs, mount the workspace so `/workspace/.dante/ssh` is visible; ke
 ## Verify
 
 ```bash
-ssh <ssh-user>@nemoclaw-host.example.internal 'test ! -d /tmp/nemoclaw'
+ssh <ssh-user>@nemoclaw-host.example.internal 'test -d /tmp/nemoclaw/.git'
 ssh <ssh-user>@nemoclaw-host.example.internal 'test ! -d ~/.dante/nemoclaw'
 ssh <ssh-user>@nemoclaw-host.example.internal 'if command -v docker >/dev/null 2>&1; then ! docker ps -a --format "{{.Names}}" | grep -E "nemoclaw|openclaw|openshell"; fi'
 ```

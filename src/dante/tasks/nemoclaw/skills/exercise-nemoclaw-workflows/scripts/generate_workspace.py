@@ -868,6 +868,7 @@ def render_tasks(
     inference_model: {inference_model}
     inference_endpoint_url: {inference_endpoint_url}{inference_preferred_api_block}{ollama_require_tools_block}
     openclaw_provider_timeout_seconds: {OPENCLAW_PROVIDER_TIMEOUT_SECONDS}
+    openclaw_cli_admin_policy: "managed-local-cli"
     openclaw_restart_approval_timeout_seconds: 300
     install_timeout_seconds: 3600
     onboard_session_mode: "auto"
@@ -920,8 +921,10 @@ def render_tasks(
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     dashboard_port: {dashboard_port}
-    remove_install_dir: true
+    remove_install_dir: false
     remove_related_docker_artifacts: true
+    remove_docker_images: false
+    purge_cache: false
     remove_docker_group_membership: false
 
 {section_comment("destroy-nemohermes")}  destroy-nemohermes:
@@ -930,6 +933,7 @@ def render_tasks(
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     deployment_name: "nemohermes"
+    purge_cache: false
     destroy_command: ""
 
 {section_comment("deploy-ollama")}  deploy-ollama:
@@ -1250,10 +1254,11 @@ def render_all_destroy_workflow(
         steps.append("    - name: archive-nemoclaw-run")
         steps.append("    - name: deprovision-nemoclaw-vm")
     else:
+        steps.append("    - name: archive-nemoclaw-run")
         for _provider, (_deploy_runtime, destroy_runtime) in PROVIDER_RUNTIME_TASKS.items():
             steps.append(f"    - name: {destroy_runtime}")
         steps.append(f"    - name: {destroy_task}")
-        steps.append("    - name: archive-nemoclaw-run")
+        steps.append(render_purge_workflow(name, ["archive-nemoclaw-run", *[pair[1] for pair in PROVIDER_RUNTIME_TASKS.values()], destroy_task], agent))
     return "\n".join(steps)
 
 
@@ -1310,21 +1315,25 @@ def render_deep_code_workflow(profile: dict[str, object], provider: str) -> str:
 
 
 def render_deep_code_destroy_workflow(profile: dict[str, object], provider: str) -> str:
-    steps = ["destroy-nemoclaw", "archive-nemoclaw-run"]
+    steps = ["destroy-nemoclaw"]
     if provider_has_runtime(provider):
         _deploy_runtime, destroy_runtime = provider_runtime_tasks(provider)
         steps = [destroy_runtime, *steps]
+    steps.insert(0, "archive-nemoclaw-run")
     workflow_name = provider_deep_code_destroy_workflow_name(provider)
     steps = workflow_steps_for_profile(
         profile,
         workflow_name,
         steps,
     )
-    return "\n".join([
+    rendered = [
         "",
         f"  # {provider.upper()} Nemo Deep Code cleanup workflow",
         render_workflow(workflow_name, steps),
-    ])
+    ]
+    if not profile["is_csp"]:
+        rendered.append(render_purge_workflow(workflow_name, steps, "nemoclaw"))
+    return "\n".join(rendered)
 
 
 def workflow_steps_for_profile(profile: dict[str, object], name: str, steps: list[str]) -> list[str]:
@@ -1342,7 +1351,7 @@ def workflows_for_provider_agent(provider: str, agent: str) -> list[tuple[str, l
     deploy_name = provider_agent_workflow_name(provider, agent)
     destroy_name = provider_agent_destroy_workflow_name(provider, agent)
     deploy_steps = []
-    destroy_steps = []
+    destroy_steps = ["archive-nemoclaw-run"]
     if provider_has_runtime(provider):
         deploy_runtime, destroy_runtime = provider_runtime_tasks(provider)
         deploy_steps.append(deploy_runtime)
@@ -1355,10 +1364,7 @@ def workflows_for_provider_agent(provider: str, agent: str) -> list[tuple[str, l
         "aiperf",
         "archive-nemoclaw-run",
     ])
-    destroy_steps.extend([
-        str(agent_config["destroy_task"]),
-        "archive-nemoclaw-run",
-    ])
+    destroy_steps.append(str(agent_config["destroy_task"]))
     return [(deploy_name, deploy_steps), (destroy_name, destroy_steps)]
 
 
@@ -1394,11 +1400,25 @@ def provider_deep_code_destroy_workflow_name(provider: str) -> str:
     return f"destroy-nemo-deep-code-with-{provider}"
 
 
+def render_purge_workflow(destroy_name: str, steps: list[str], agent: str) -> str:
+    """An explicit purge of agent assets; provider model volumes stay opt-in."""
+    name = "purge" if destroy_name == "destroy" else destroy_name.replace("destroy-", "purge-", 1)
+    lines = ["", f"  {name}:"]
+    for step in steps:
+        lines.append(f"    - name: {step}")
+        if step == AGENT_CONFIGS[agent]["destroy_task"]:
+            lines.extend(["      config:", "        purge_cache: true"])
+    return "\n".join(lines)
+
+
 def render_workflows(profile: dict[str, object], provider: str, agent: str) -> str:
     rendered = ["workflows:"]
     rendered.append(f"  # {provider.upper()} {agent} workflows")
     workflows = workflows_for_provider_agent(provider, agent)
     rendered.extend(render_workflow(name, workflow_steps_for_profile(profile, name, steps)) for name, steps in workflows)
+    if not profile["is_csp"]:
+        destroy_name, destroy_steps = workflows[1]
+        rendered.append(render_purge_workflow(destroy_name, destroy_steps, agent))
     if agent == "nemoclaw":
         rendered.append(render_deep_code_workflow(profile, provider))
         rendered.append(render_deep_code_destroy_workflow(profile, provider))
@@ -2084,6 +2104,14 @@ This workspace is generated by
 `src/dante/tasks/nemoclaw/skills/exercise-nemoclaw-workflows/scripts/generate_workspace.py`.
 {secrets_note}
 
+Destroy archives evidence first and removes deployment state, credentials and pairing.
+On Spark, it keeps provider model volumes, agent images, a cleaned Git checkout and
+installer downloads under `/var/cache/dante/nemoclaw`. Use the matching `purge-` workflow
+instead of `destroy-` to also delete agent images, checkout and installer downloads.
+Purge does not remove provider model volumes or prune shared BuildKit caches. CSP destroy
+deprovisions the VM, including its caches. Redeploy still checks for updates and runs
+upstream security checks; caching does not imply offline operation.
+
 NemoClaw source: `NVIDIA/NemoClaw`, ref `{profile["nemoclaw_repo_ref"]}`. Each
 deploy checks out that ref again and installs from the selected source checkout.
 The resolved commit is printed in the deploy log and saved as
@@ -2157,6 +2185,7 @@ bash "$HOME/nemoclaw_workspace_csp/credentials.sh" "$HOME/nemoclaw_workspace_csp
 
 ## Runtime Defaults
 
+- Generated OpenClaw deployments set `openclaw_cli_admin_policy: "managed-local-cli"`. Running this configuration authorizes the required `operator.admin` grant for the verified primary CLI identity inside the managed sandbox, including a fresh identity after destroy. DANTE matches the device ID and public key, approves only the exact native request, and records the decision without credentials. Browser, unrelated-device, and unexpected-scope requests are excluded. Set the policy to `manual` for operator-reviewed grants.
 - Provider configs are split by runtime and agent. Use
   `dante-ollama-nemoclaw.yaml`, `dante-vllm-nemoclaw.yaml`, and
   `dante-nim-nemoclaw.yaml` for OpenClaw/NemoClaw runs; use

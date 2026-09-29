@@ -72,6 +72,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Notice("OK: DestroyNemoHermes skipped")
 		return r, nil
 	}
+	if boolValue(t.conf.PurgeCache, false) && strings.TrimSpace(t.conf.DestroyCommand) != "" {
+		return r, fmt.Errorf("purge_cache requires the default NemoClaw cleanup, not destroy_command")
+	}
 	t.applyDefaultsFromResults(r)
 	hostname, err := t.resolveHostname(r)
 	if err != nil {
@@ -127,6 +130,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 
 func (t Task) runNemoclawDestroy(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	destroyConf := t.workflowConf
+	destroyConf.Tasks.DestroyNemoclaw.PurgeCache = t.conf.PurgeCache
 	if strings.TrimSpace(t.conf.Hostname) != "" {
 		destroyConf.Tasks.DestroyNemoclaw.Hostname = t.conf.Hostname
 	}
