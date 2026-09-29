@@ -205,6 +205,8 @@ does not establish readiness or change the selected API target or authorization.
 separate Codex and Electron state. Custom instances use a direct Responses API
 provider and their own model catalog. The launcher writes no settings in the
 normal Codex home and runs no inference service. See [desktop launch](codex-desktop.md).
+`scripts/codex_inkling.py` is a fixed-backend entry point for the NVIDIA-hosted
+Inkling model and delegates instance creation and startup to that shared launcher.
 
 `scripts/plugin_dev.py` prepares and validates the bundle through installed creator
 helpers, then reinstalls and compares the installed file set. Desktop discovery

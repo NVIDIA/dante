@@ -36,6 +36,10 @@ keeping normal Codex/Astra available, use the
 [desktop launcher](docs/codex-desktop.md). The script lives in `scripts/` and can
 also be copied on its own to a demo machine.
 
+For the NVIDIA-hosted `nvidia/thinkingmachines/inkling` backend, use the dedicated
+[Inkling launcher](docs/codex-inkling.md). It creates its own persistent desktop
+instance while reusing the shared launcher's isolation and credential handling.
+
 Use `$dsx-demo` to open the ten-question picker and guided onboarding choices in
 Codex. Select a question to preview it, then ask it in the current conversation;
 the host may request confirmation. The same picker can start or resume the existing
