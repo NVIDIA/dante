@@ -147,8 +147,20 @@
       return joinURL(this.basePath, `v2/org/${encodeURIComponent(this.organization)}/nico/${path}`);
     }
 
-    initializeOrganization(options = {}) {
-      return this.request("GET", this.organizationPath("service-account/current"), options).then(parseServiceAccount);
+    async initializeOrganization(options = {}) {
+      const token = await this.tokenProvider();
+      const key = JSON.stringify([this.basePath, this.organization, token]);
+      if (this.organizationInitialization?.key === key) return this.organizationInitialization.promise;
+
+      const initialization = { key };
+      initialization.promise = this.requestWithMetadataAndToken(
+        "GET", this.organizationPath("service-account/current"), options, token
+      ).then(({ payload }) => parseServiceAccount(payload)).catch((error) => {
+        if (this.organizationInitialization === initialization) this.organizationInitialization = null;
+        throw error;
+      });
+      this.organizationInitialization = initialization;
+      return initialization.promise;
     }
 
     getCurrentInfrastructureProvider(options = {}) {
@@ -163,10 +175,9 @@
       return this.request("GET", this.organizationPath("tenant/current/stats"), options);
     }
 
-    async requestWithMetadata(method, path, options = {}) {
+    async requestWithMetadataAndToken(method, path, options, token) {
       const headers = new Headers(options.headers || {});
       headers.set("Accept", "application/json");
-      const token = await this.tokenProvider();
       if (token) headers.set("Authorization", token.startsWith("Bearer ") ? token : `Bearer ${token}`);
       let body;
       if (options.body !== undefined) {
@@ -183,6 +194,11 @@
         throw new NicoApiError(`NICo API ${method} ${path} returned ${response.status}`, response.status, payload);
       }
       return { payload, headers: response.headers };
+    }
+
+    async requestWithMetadata(method, path, options = {}) {
+      const token = await this.tokenProvider();
+      return this.requestWithMetadataAndToken(method, path, options, token);
     }
 
     async request(method, path, options = {}) {
