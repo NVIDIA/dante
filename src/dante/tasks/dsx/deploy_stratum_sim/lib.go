@@ -6,7 +6,9 @@ package deploy_stratum_sim
 import (
 	"context"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/imagebuild"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/kube"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
@@ -50,7 +52,13 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if datasetFile == "" && r.PrepareNicoSimulatorInventory != nil {
 		datasetFile = r.PrepareNicoSimulatorInventory.DatasetFile
 	}
-	if image == "" && r.DeployNico != nil && r.DeployNico.BuildNicoSimulatorImages != nil {
+	if t.conf.BuildImage != nil && *t.conf.BuildImage {
+		built, err := imagebuild.PrepareStratumSim(nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)), t.conf.BuildImage, t.conf.Build)
+		if err != nil {
+			return r, err
+		}
+		image = built
+	} else if image == "" && r.DeployNico != nil && r.DeployNico.BuildNicoSimulatorImages != nil {
 		image = r.DeployNico.BuildNicoSimulatorImages.StratumImage
 	}
 	result, err := client.Deploy(context.Background(), stratumsim.Request{
