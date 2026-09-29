@@ -67,6 +67,7 @@ tasks:
     inference_endpoint_url: "http://127.0.0.1:11434"
     ollama_require_tools: false
     openclaw_provider_timeout_seconds: 300
+    openclaw_cli_admin_policy: "managed-local-cli"
     openclaw_restart_approval_timeout_seconds: 300
     install_timeout_seconds: 3600
     onboard_session_mode: "auto"
@@ -123,8 +124,10 @@ tasks:
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     dashboard_port: 18789
-    remove_install_dir: true
+    remove_install_dir: false
     remove_related_docker_artifacts: true
+    remove_docker_images: false
+    purge_cache: false
     remove_docker_group_membership: false
 
   # Cleans up NemoHermes by reusing the NemoClaw destroy flow.
@@ -134,6 +137,7 @@ tasks:
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     deployment_name: "nemohermes"
+    purge_cache: false
     destroy_command: ""
 
   # Starts the Ollama runtime container and preloads the configured models.
@@ -368,7 +372,14 @@ tasks:
 workflows:
   # OLLAMA nemoclaw workflows
   deploy-nemoclaw-with-ollama: deploy-ollama, connect-nemoclaw-vm, deploy-nemoclaw, validate-nemoclaw, agent-eval, aiperf, archive-nemoclaw-run
-  destroy-nemoclaw-with-ollama: destroy-ollama, destroy-nemoclaw, archive-nemoclaw-run
+  destroy-nemoclaw-with-ollama: archive-nemoclaw-run, destroy-ollama, destroy-nemoclaw
+
+  purge-nemoclaw-with-ollama:
+    - name: archive-nemoclaw-run
+    - name: destroy-ollama
+    - name: destroy-nemoclaw
+      config:
+        purge_cache: true
 
   # OLLAMA Nemo Deep Code workflow
   deploy-nemo-deep-code-with-ollama:
@@ -388,4 +399,11 @@ workflows:
     - name: archive-nemoclaw-run
 
   # OLLAMA Nemo Deep Code cleanup workflow
-  destroy-nemo-deep-code-with-ollama: destroy-ollama, destroy-nemoclaw, archive-nemoclaw-run
+  destroy-nemo-deep-code-with-ollama: archive-nemoclaw-run, destroy-ollama, destroy-nemoclaw
+
+  purge-nemo-deep-code-with-ollama:
+    - name: archive-nemoclaw-run
+    - name: destroy-ollama
+    - name: destroy-nemoclaw
+      config:
+        purge_cache: true

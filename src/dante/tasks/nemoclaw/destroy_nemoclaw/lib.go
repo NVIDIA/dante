@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/cache"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/dockerdaemon"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/hostcli"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/userservice"
@@ -115,7 +116,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		InstallDir:           normalizeRemoteInstallDir(t.conf.InstallDir),
 		StateDir:             normalizeRemoteStateDir(t.conf.StateDir),
 		SandboxName:          t.conf.SandboxName,
-		RemovedInstallDir:    boolValue(t.conf.RemoveInstallDir, true),
+		RemovedInstallDir:    boolValue(t.conf.RemoveInstallDir, false) || boolValue(t.conf.PurgeCache, false),
 		RestoredDockerDaemon: true,
 	}
 	return r, nil
@@ -163,6 +164,7 @@ func (t Task) buildDestroyScript() string {
 	script.WriteString(userservice.SudoScript)
 	script.WriteString(userservice.LifecycleScript)
 	script.WriteString(hostcli.CleanupScript)
+	script.WriteString(cache.LifecycleScript)
 	script.WriteString(dockerdaemon.ReloadScript)
 	// Destroy follows the same serialized-config pattern as deploy so the
 	// destructive remote flow is fully transparent in the generated shell.
@@ -172,8 +174,10 @@ func (t Task) buildDestroyScript() string {
 	script.WriteString("DASHBOARD_PORT_CONFIG=" + fmt.Sprintf("%d", t.conf.DashboardPort) + "\n")
 	script.WriteString("TARGET_USER=" + shellQuote(t.conf.User) + "\n")
 	script.WriteString("SUDO_PASSWORD=" + shellQuote(t.conf.SudoPassword) + "\n")
-	script.WriteString("REMOVE_INSTALL_DIR=" + boolToShell(t.conf.RemoveInstallDir, true) + "\n")
+	script.WriteString("REMOVE_INSTALL_DIR=" + boolToShell(t.conf.RemoveInstallDir, false) + "\n")
 	script.WriteString("REMOVE_DOCKER_ARTIFACTS=" + boolToShell(t.conf.RemoveRelatedDockerArtifacts, true) + "\n")
+	script.WriteString("REMOVE_DOCKER_IMAGES=" + boolToShell(t.conf.RemoveDockerImages, false) + "\n")
+	script.WriteString("PURGE_CACHE=" + boolToShell(t.conf.PurgeCache, false) + "\n")
 	script.WriteString("REMOVE_DOCKER_GROUP=" + boolToShell(t.conf.RemoveDockerGroupMembership, false) + "\n")
 	script.WriteString(`
 
@@ -371,7 +375,7 @@ run_cleanup "remove /root/.cache/nemoclaw" sudo_cmd rm -rf /root/.cache/nemoclaw
 run_cleanup "remove /root/.cache/openclaw" sudo_cmd rm -rf /root/.cache/openclaw
 run_cleanup "remove NemoClaw temp build directories" sudo_cmd find /tmp -maxdepth 1 -type d -name 'nemoclaw-build-*' -exec rm -rf {} +
 
-if [ "$REMOVE_DOCKER_ARTIFACTS" = "true" ] && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+if { [ "$REMOVE_DOCKER_ARTIFACTS" = "true" ] || [ "$PURGE_CACHE" = "true" ]; } && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   # Restrict Docker cleanup to artifacts whose names/images clearly belong to
   # NemoClaw/OpenClaw/OpenShell so destroy avoids becoming a generic host prune.
   log_step "Removing Docker containers"
@@ -389,6 +393,7 @@ if [ "$REMOVE_DOCKER_ARTIFACTS" = "true" ] && command -v docker >/dev/null 2>&1 
     docker rm -f "$container_id" >/dev/null 2>&1 || true
   done
 
+  if [ "$REMOVE_DOCKER_IMAGES" = true ] || [ "$PURGE_CACHE" = true ]; then
   log_step "Removing Docker images"
   docker images --format '{{.ID}} {{.Repository}}:{{.Tag}}' | awk '
     BEGIN { IGNORECASE=1 }
@@ -403,6 +408,8 @@ if [ "$REMOVE_DOCKER_ARTIFACTS" = "true" ] && command -v docker >/dev/null 2>&1 
     printf ' - remove image %s\n' "$image_id"
     docker rmi -f "$image_id" >/dev/null 2>&1 || true
   done
+
+  fi
 
   log_step "Removing Docker volumes and networks"
   docker volume ls --format '{{.Name}}' | awk '
@@ -446,10 +453,9 @@ if [ "$REMOVE_DOCKER_GROUP" = "true" ] && [ -f "$STATE_DIR/docker-group.added" ]
   run_cleanup "remove user '$TARGET_USER' from docker group" sudo_cmd gpasswd -d "$TARGET_USER" docker
 fi
 
-if [ "$REMOVE_INSTALL_DIR" = "true" ]; then
-  log_step "Removing NemoClaw checkout"
-  run_cleanup "remove install dir '$INSTALL_DIR'" sudo_cmd rm -rf "$INSTALL_DIR"
-fi
+log_step "Cleaning checkout and installer downloads"
+clean_nemoclaw_checkout
+clean_nemoclaw_download_cache
 
 restore_nemoclaw_user_service
 

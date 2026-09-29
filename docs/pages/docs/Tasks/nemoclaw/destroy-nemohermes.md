@@ -8,6 +8,8 @@ Use this task in workflows where `deploy-nemohermes` replaced `deploy-nemoclaw`.
 
 By default, the task reuses the `destroy-nemoclaw` cleanup flow because NemoHermes is installed as the Hermes agent variant of NemoClaw. If the target uses a different cleanup command, set `destroy_command`; custom commands do not require the `nemoclaw` CLI to be present first.
 
+Normal cleanup preserves reusable images and downloads, following the [NemoClaw cache lifecycle](destroy-nemoclaw.md#cache-lifecycle). Generated Spark configs also include explicit `purge-nemohermes-with-*` and `purge-nemohermes-all` workflows.
+
 ## Configuration
 
 ```yaml
@@ -19,7 +21,7 @@ tasks:
     sandbox_name: "nemoclaw"
 
 workflows:
-  destroy-nemohermes-with-ollama: destroy-ollama, destroy-nemohermes, destroy-openshell
+  destroy-nemohermes-with-ollama: archive-nemoclaw-run, destroy-ollama, destroy-nemohermes
 ```
 
 Custom command example:
@@ -45,6 +47,7 @@ The custom command runs on the remote host and can reference `SANDBOX_NAME`, `NE
 | `state_dir` | string | `"~/.dante/nemoclaw"` | No | Remote directory used to find NemoHermes/NemoClaw cleanup state |
 | `sandbox_name` | string | `""` | No | Existing NemoClaw sandbox containing the NemoHermes deployment. If omitted, the task uses a preceding `deploy-nemohermes` or `deploy-nemoclaw` result when available, otherwise `nemoclaw` |
 | `deployment_name` | string | `"nemohermes"` | No | Logical NemoHermes deployment name recorded in task results |
+| `purge_cache` | boolean | `false` | No | With default cleanup, remove agent images, checkout and dedicated installer downloads too; cannot be combined with `destroy_command` |
 | `destroy_command` | string | `""` | No | Optional shell command executed on the remote host instead of the default NemoClaw destroy flow |
 
 ## Results

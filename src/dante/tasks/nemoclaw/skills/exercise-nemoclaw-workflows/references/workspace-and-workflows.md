@@ -42,6 +42,31 @@ failure-artifacts/
 
 For an AWS/CSP workspace, `terraform.tfstate`, `terraform.tfstate.backup`, and generated `.dante/ssh` keys are operational state for the same VM lifecycle. Preserve them when continuing or deprovisioning the same VM, but do not copy them into a new target workspace unless the intent is to manage the same EC2 instance.
 
+## Unattended OpenClaw CLI authorization
+
+Generated workspaces declare this deployment authorization:
+
+```yaml
+tasks:
+  deploy-nemoclaw:
+    openclaw_cli_admin_policy: "managed-local-cli"
+    openclaw_restart_approval_timeout_seconds: 300
+```
+
+Running this configuration authorizes DANTE to grant `operator.admin` to the
+verified primary CLI inside the managed sandbox when a native gateway restart
+requires it. DANTE checks the device ID and public key against the sandbox's
+local identity, requires the expected operator CLI role and scope, and approves
+the exact native request ID. It records approval metadata without credentials.
+Browser and unrelated-device requests remain outside this policy. Destroy removes
+the identity and grant; redeploy verifies a new identity under the same policy.
+
+The task default for configurations that omit the setting remains `manual`.
+Set `openclaw_cli_admin_policy: "manual"` for operator-reviewed deployments.
+The timeout bounds the existing manual wait. Never enable a blanket device
+approval loop or change upstream authentication to avoid a failed identity check.
+This policy is OpenClaw-specific; it does not grant privileges to Hermes or DeepCode.
+
 ## Workspace Profiles
 
 | Profile | Host source | SSH auth | Extra files | Workflows |
@@ -1202,3 +1227,19 @@ After confirming the list, remove them:
 ```bash
 find "$WORKSPACE/reports" -mindepth 1 -maxdepth 1 -type d ! -path "$latest" -exec rm -rf {} +
 ```
+
+## Cache defaults and short validation
+
+Normal Spark destroy retains local agent images, BuildKit layers, provider model
+volumes, cleaned Git source and dedicated installer downloads. No private image
+registry is required for repeated deployment on the same host. Runtime state,
+credentials and device identities are removed. Explicit `purge-*` workflows also
+remove agent images, checkout and dedicated downloads; they never globally prune
+Docker/BuildKit or remove provider model volumes implicitly.
+
+For quick all-provider validation use `dante-demo-all-nemoclaw.yaml` with
+`deploy-nemoclaw-all`. Its demo profile runs one non-streaming request per direct
+and agent target, no warmup and no forced AIPerf image pull. It still performs
+agent efficacy checks and archives each provider before cleanup. Preserve each
+provider archive before the next provider overwrites the current report bundle.
+This is a smoke validation, not a throughput benchmark.

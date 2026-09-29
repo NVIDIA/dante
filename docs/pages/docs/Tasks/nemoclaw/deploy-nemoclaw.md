@@ -186,7 +186,8 @@ Leave `agent_name` unset or set to `openclaw` for the normal OpenClaw install pa
 | `openclaw_otel_listen_port` | integer | `4318` | No | Host TCP port published to the OTLP/HTTP receiver inside the collector. Startup fails if the collector exits or the listener is not reachable from the host |
 | `openclaw_otel_traces_file` | string | `"openclaw-traces.jsonl"` | No | File name under `openclaw_otel_output_dir` where the collector writes OpenClaw OTLP trace exports |
 | `openclaw_otel_pull_image` | boolean | `true` | No | If true, pull the configured OTEL collector image before starting the container |
-| `openclaw_restart_approval_timeout_seconds` | integer | `300` | No | Wait up to this many seconds for an explicitly reviewed local CLI scope-upgrade approval during native gateway restart. Range: `0`–`300`; `0` fails immediately. Retries every 5 seconds only for `scope upgrade pending approval`; never approves devices automatically. |
+| `openclaw_cli_admin_policy` | string | `manual` | No | `manual` waits for operator-reviewed CLI grants. `managed-local-cli` authorizes native approval of the exact required `operator.admin` request for the sandbox primary CLI after verifying its device ID and public key. Generated workspaces explicitly select `managed-local-cli`. Browser, unrelated-device, and unexpected-scope requests are excluded. |
+| `openclaw_restart_approval_timeout_seconds` | integer | `300` | No | Maximum wait for a pending native restart scope upgrade. Range: `0`–`300`; `0` disables waiting. Manual mode retries every 5 seconds without granting access. |
 | `openclaw_provider_timeout_seconds` | integer | `300` | No | Timeout written to OpenClaw's generated inference provider config after install. Keep this above the cold-start latency of slow local or self-hosted providers |
 | `public_dashboard_forward` | boolean | `false` | No | Legacy escape hatch. If true, pass the host dashboard origin into the upstream installer and record a host-facing dashboard URL for `validate-nemoclaw`. The preferred path is the Dante Visualizer proxy, which does not require the OpenClaw dashboard to bind `0.0.0.0` |
 | `agent_name` | string | `"openclaw"` | No | Agent runtime passed to the installer as `NEMOCLAW_AGENT`. Leave unset or use `openclaw` for the default OpenClaw path; use `hermes` only when intentionally onboarding the Hermes agent |
@@ -366,7 +367,7 @@ workflows:
 2. Saves a backup copy of `/etc/docker/daemon.json` when present
 3. Records whether the target user was already in the `docker` group
 4. Installs host prerequisites such as `git`, `curl`, `ca-certificates`, and `openssh-client`
-5. Recreates the NemoClaw checkout in `/tmp/nemoclaw`
+5. Fetches the selected ref into the reusable NemoClaw checkout in `/tmp/nemoclaw`
 6. Applies Dante policy preset overrides to the cloned NemoClaw checkout when the sandbox-facing local inference proxy is enabled
 7. Runs `scripts/setup-spark.sh` under `sudo` when the checked-out ref includes that helper
 8. Writes provider credentials from `nemoclaw_credentials_file` into NemoClaw and OpenClaw credential stores when configured
@@ -518,10 +519,30 @@ DANTE batches OpenClaw configuration changes before requesting one native restar
 ### Gateway restart requests an administrative scope upgrade
 
 Current upstream OpenClaw can reject its native restart with `scope upgrade
-pending approval` and a `requestId`. NemoClaw automatically settles only
-pairing, read, and write scopes; a local CLI request for `operator.admin`
-requires explicit operator review and approval. Retrying the restart does not
-grant that scope. DANTE waits up to `openclaw_restart_approval_timeout_seconds`
+pending approval` and a `requestId`. NemoClaw's general pairing policy settles
+only pairing, read, and write scopes.
+
+Generated DANTE workspaces explicitly set
+`openclaw_cli_admin_policy: "managed-local-cli"` for unattended deployment.
+Running this policy authorizes the required `operator.admin` upgrade for the
+primary CLI inside the managed sandbox. DANTE verifies its device ID and public
+key against local sandbox identity state, checks the pending operator CLI role
+and scope, and uses native approval for that exact request ID. Approval metadata
+is logged without credentials. Browser devices, unrelated identities, and
+unexpected scopes are excluded. Destroy removes identity and pairing state;
+redeploy verifies the replacement CLI identity before granting access again.
+The policy applies only to OpenClaw gateway lifecycle operations.
+
+```yaml
+tasks:
+  deploy-nemoclaw:
+    openclaw_cli_admin_policy: "managed-local-cli"
+```
+
+The task default remains `manual` for configurations that omit this setting.
+The following recovery procedure applies to manual mode: a local CLI admin
+request requires explicit operator review, and retrying the restart grants no
+scope. DANTE waits up to `openclaw_restart_approval_timeout_seconds`
 (default `300`, maximum `300`) and retries that exact pending-approval failure
 every 5 seconds so an operator can approve the verified request while the same
 deploy task remains active. Set `0` to fail immediately. Other restart failures
@@ -573,3 +594,14 @@ sandbox rebuild intentionally excludes machine-local identity and pairing state,
 so it can create a different local CLI device and a new approval request. If the
 wait expired, inspect the current sandbox and request before choosing the retry
 boundary; follow the resume guidance above if the runner was replaced.
+
+## Reusable downloads
+
+The host installer receives `npm_config_cache`, `PIP_CACHE_DIR` and `UV_CACHE_DIR`
+pointing to root-only subdirectories of `/var/cache/dante/nemoclaw`. These are package
+download caches, separate from credentials, pairing state and generated application
+configuration. Normal destroy retains these downloads and Docker images; `purge_cache`
+on the destroy task removes the dedicated downloads, checkout and agent images.
+Upstream installer integrity/audit checks remain enabled. Mutable refs/tags may still
+fetch updates, and sandbox dependency reuse follows Docker's build cache validity rules.
+See [destroy-nemoclaw](destroy-nemoclaw.md#cache-lifecycle) for the exact cleanup boundary.

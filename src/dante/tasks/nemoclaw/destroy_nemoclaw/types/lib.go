@@ -30,7 +30,9 @@ type Config struct {
 	SandboxName   string `yaml:"sandbox_name" default:"my-assistant" helptext:"Sandbox name to destroy before removing host-side NemoClaw artifacts"`
 	DashboardPort int    `yaml:"dashboard_port" default:"0" helptext:"Optional OpenClaw dashboard port to clean up. When unset, destroy-nemoclaw reads validate.env or deploy.env and falls back to 18789"`
 
-	RemoveInstallDir             *bool `yaml:"remove_install_dir" default:"true" helptext:"If true, remove the cloned NemoClaw repository from the remote host"`
-	RemoveRelatedDockerArtifacts *bool `yaml:"remove_related_docker_artifacts" default:"true" helptext:"If true, remove Docker containers and images whose names match nemoclaw, openclaw, or openshell"`
+	RemoveInstallDir             *bool `yaml:"remove_install_dir" default:"false" helptext:"If true, remove the cloned NemoClaw repository from the remote host"`
+	RemoveRelatedDockerArtifacts *bool `yaml:"remove_related_docker_artifacts" default:"true" helptext:"If true, remove Docker containers, volumes and networks whose names match nemoclaw, openclaw, or openshell"`
+	RemoveDockerImages           *bool `yaml:"remove_docker_images" default:"false" helptext:"Remove related images as well as runtime artifacts; normal destroy preserves images"`
+	PurgeCache                   *bool `yaml:"purge_cache" default:"false" helptext:"Remove the checkout, dedicated installer download cache and related images in addition to deployment state; does not prune shared BuildKit or provider model caches"`
 	RemoveDockerGroupMembership  *bool `yaml:"remove_docker_group_membership" default:"false" helptext:"If true, remove the target user from the docker group when deploy-nemoclaw added that membership"`
 }

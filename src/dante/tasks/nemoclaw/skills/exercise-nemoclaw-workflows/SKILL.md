@@ -47,6 +47,18 @@ If strict output-token comparability is required, ask whether to add the fixed-o
 
 ## Operating Rules
 
+- Generated OpenClaw workspaces explicitly set `deploy-nemoclaw.openclaw_cli_admin_policy: "managed-local-cli"` for unattended deployment. Running that configuration authorizes the required `operator.admin` upgrade only for the sandbox primary CLI whose device ID and public key match the native pending request. The task records safe approval metadata and uses native exact-request approval. Preserve this policy in generated workflows; use `manual` when the operator requires review. Do not extend it to browser devices, unrelated identities, broader scopes, or bulk approvals. Destroy removes identities and grants; the policy verifies the replacement identity on redeploy. Older containers without this setting retain manual approval behavior.
+
+- Generated Spark destroy workflows archive before deleting runtime state and preserve
+  agent images, the cleaned Git checkout and dedicated installer downloads. Explicit
+  `purge-nemoclaw-with-*`/`purge-nemoclaw-all` (or NemoHermes equivalents) additionally
+  remove agent images, checkout and `/var/cache/dante/nemoclaw`. Provider model volume
+  removal remains opt-in; shared BuildKit caches are never globally pruned. CSP destroy
+  deprovisions the VM and cannot preserve host-local caches.
+- Do not preserve `.nemoclaw` or `.openclaw` wholesale as caches: identities, credentials,
+  sessions and pairing approvals must be removed by destroy. A new deployment requires
+  fresh pairing. Redeploy still runs upstream installation and security checks.
+
 - Keep secrets out of provider YAML files, `README.md`, and chat output. Put SSH, sudo, NVIDIA, NGC, Hugging Face, CSP, or provider credentials in `.env` or `.nemoclaw_env`.
 - For cloud-provider credentials, keep generated YAML provider-neutral and selector-based. CSP/AWS workspaces should use top-level `aws.profile`, `aws.region`, `aws.sdk_load_config`, and `aws.shared_config_file` with the host `$HOME/.aws` directory mounted to `/root/.aws` in the Dante container; this keeps AWS SSO and CLI caches available. Do not generate workspace-local `.aws_credentials` env files for new workspaces. The standard CSP profile uses `aws.profile: "default"`; users can select another profile available in their mounted config. Future GCP and Azure provisioning should follow the same pattern: mount the provider config store, then put only project/account/subscription selectors in `dante.yaml`.
 - For Ollama workspaces, bind the host publish to `127.0.0.1:11434` and let NemoClaw manage authenticated sandbox proxy access. Current upstream rejects wildcard-bound Ollama.
@@ -218,6 +230,8 @@ example `dante-local-run-spark1`, `dante-local-run-spark2`, and
 suffixes; there should be one active Dante container per workspace name.
 
 ## Workflow Selection
+
+- Need quick all-provider smoke validation: `--config dante-demo-all-nemoclaw.yaml --workflow deploy-nemoclaw-all`; the demo profile and cache-preserving destroy defaults are already generated. Keep local Docker/BuildKit caches; no private registry is required.
 
 - Need Ollama-backed NemoClaw: `deploy-nemoclaw-with-ollama`
 - Need vLLM-backed NemoClaw: `deploy-nemoclaw-with-vllm`
