@@ -10,6 +10,25 @@ Sources: [resource overview](https://docs.nvidia.com/infra-controller/rest-api-r
 and [OpenAPI](https://github.com/dsx-ai-factory/infra-controller/blob/main/rest-api/openapi/spec.yaml).
 See [source/version notes](api.md).
 
+## Teaching observation and failure handling
+
+For “how do I observe my system,” explain the layers: NICo resource state and
+history for infrastructure, machine health for hardware, and guest/application
+metrics and logs for the workload. Use a small live NICo example if connected;
+include other services only when the workload or question involves them. A general
+question does not require a full healthcheck or a sweep of every saved service.
+
+For “how do I handle ticketing and failures,” explain a practical incident flow:
+identify the affected resource, inspect status/history and relevant dependencies,
+collect sanitized evidence for the operator's support channel, then verify recovery.
+Do not claim a built-in ticket integration, configured alert delivery, or an SLA
+without supporting configuration or documentation. Existing support processes can
+receive the evidence. No current incident is required to teach this workflow;
+query a relevant resource if its history helps illustrate the process. Keep generic
+support advice distinct from product features through the wording, without labeling
+every step as an inference. Retry uncertain writes only after reconciling resource
+IDs and state; a ticket or accepted request is not proof of recovery.
+
 ## Establish scope and evidence
 
 Record effective endpoint, organization, site ID, API version, and observation time.

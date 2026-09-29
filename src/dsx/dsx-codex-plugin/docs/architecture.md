@@ -120,12 +120,12 @@ launch can naturally make the selected Machine InUse.
 
 ## Interaction and evidence
 
-The NICo [presentation contract](../skills/nico/references/response-presentation.md)
+The shared DSX [presentation contract](../skills/nico/references/response-presentation.md)
 keeps each response focused on selected settings, intended action, observed state,
-and result. It sets short-answer targets and selected STE writing practices,
-without claiming full controlled-language compliance. Relevant deployment facts
-share a compact table of observed state and practical effect. Detailed inventory
-remains in evidence, and shorter answers retain material limitations.
+and result. It distinguishes workflow explanations from health and investigation reports.
+How-to answers teach the requested operation and use relevant bounded live reads
+for examples. Tables are optional comparisons. Exact observation metadata stays
+in evidence unless the question needs it; material blockers stay in the answer.
 All generated documentation, nico-ui, and evidence links belong in a
 deduplicated Resources list at the bottom of that response. The agent summarizes
 operations and supporting reads without an unsolicited command transcript.

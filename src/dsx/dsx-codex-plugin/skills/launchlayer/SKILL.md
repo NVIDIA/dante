@@ -17,6 +17,11 @@ the relevant bundled OpenAPI schema. The bundle contains observed deployment
 contracts and source snapshots; the public references below provide integration
 context. They are different kinds of evidence.
 
+Read the shared [response guidance](../nico/references/response-presentation.md).
+Lead with the requested workflow, use live examples when relevant, and explain
+material limits in concrete terms. Source tables below guide research; they are
+not an answer template or a list of disclaimers to repeat.
+
 ## Public sources and coverage
 
 | Source | Use and limit |
@@ -28,20 +33,17 @@ context. They are different kinds of evidence.
 | [Launch-layer notification file](https://github.com/dsx-ai-factory/dsx-exchange/blob/main/schemas/asyncapi/launch-layer/notifications.yaml) | At review time this contained only license comments, with no usable event schema |
 | [NVIDIA IaaS reference architecture](https://docs.nvidia.com/dsx/ncp/part-1-software-reference-guide/infrastructure-as-a-service) | Generic control-plane, compute, networking, and storage responsibilities; not LaunchLayer-specific behavior |
 
-Source review: 2026-09-28. No standalone public LaunchLayer documentation site,
-product repository, or REST/OpenAPI schema was found in searches of NVIDIA and
-dsx-ai-factory GitHub repositories and NVIDIA documentation. The linked integration
-examples are public documentation about LaunchLayer integration, not a replacement
-for its product guide. AsyncAPI describes messaging and is not REST OpenAPI; the
-notification file above is currently a placeholder even for messaging. This public
-documentation gap does not mean the product lacks REST APIs: the bundled
-[OpenAPI snapshots](references/api.md#schema-catalog) cover individual services.
+The bundled API guide records schema origins and version limits. Use it for
+contract details; the public sources provide architectural context. Teach
+capabilities supported by those contracts without leading with the history of
+public-documentation searches. Review newer sources when the question needs them.
 
 ## Answer questions within the available evidence
 
 - Read the relevant bundled schema for exact REST questions; fetch a public guide
   when the question needs architecture or integration context. Use the deployment's
-  version when available and label general architecture as such. Do not infer
+  version when available and distinguish architecture from deployment behavior.
+  Do not infer
   resource kinds, lifecycle states, quotas, endpoint paths, or authentication
   requirements from product names or neighboring APIs.
 - For a workflow spanning systems, identify which step belongs to LaunchLayer,
@@ -51,8 +53,8 @@ documentation gap does not mean the product lacks REST APIs: the bundled
 - For exact API guidance, identify the service and schema provenance, then inspect
   `paths`, referenced request/response models, security, and `servers`. Prefer the
   selected deployment's served schema when available; source-only snapshots are
-  fallback contracts with an unverified runtime match. Follow the API guide for
-  schema serving, endpoint discovery, and version differences.
+  fallback contracts. Explain a mismatch when it affects the requested operation.
+  Follow the API guide for schema serving, endpoint discovery, and version differences.
 - When asked for schemas, provide the actual relevant YAML file links and any
   verified live schema/Swagger URLs. Separate Launch Layer and VMaaS API tables
   when both are requested, explaining the shared compute-provisioning service.
@@ -70,5 +72,4 @@ documentation gap does not mean the product lacks REST APIs: the bundled
 
 Cite the schema or guide actually used and explain its coverage briefly. Provide
 commands only when requested and supported by a verified interface. If the user
-provides a newer public product guide or schema, use it and identify its version;
-the dated discovery gap above is not proof that no public source can exist.
+provides a newer product guide or schema, use it and identify its version.

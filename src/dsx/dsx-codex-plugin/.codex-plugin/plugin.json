@@ -1,6 +1,6 @@
 {
   "name": "dsx-codex-plugin",
-  "version": "0.1.0+codex.20260928230533",
+  "version": "0.1.0+codex.20260929000920",
   "description": "Work with DSX in Codex: inspect and provision NICo, and answer RMS, LaunchLayer, and VMaaS questions using documentation and bundled API schemas.",
   "author": {
     "name": "DANTE contributors"
@@ -9,7 +9,7 @@
   "interface": {
     "displayName": "DSX",
     "shortDescription": "Operate NICo and explore RMS, LaunchLayer, and VMaaS.",
-    "longDescription": "Use Codex as a working interface to NICo with saved connections, readiness diagnostics, and guided provisioning. Explore RMS protobuf contracts and bundled Launch Layer/VMaaS OpenAPI schemas with source provenance and deployment coverage limits. The additional documentation skills do not supply live clients. Commands are provided on request; resource changes follow the user's selected settings and authorization.",
+    "longDescription": "Use Codex to inspect NICo, LaunchLayer, and VMaaS through saved connections, explain infrastructure workflows with relevant live examples, and guide authorized NICo provisioning. Explore RMS firmware operations and product API contracts. Commands are provided on request; changes follow the user\u2019s selected settings and authorization.",
     "developerName": "DANTE contributors",
     "category": "Productivity",
     "capabilities": [],

@@ -30,8 +30,9 @@ If the target is known to be unreachable or login failed, lead with that access
 prerequisite and a narrow next check; do not claim dependent writes are runnable.
 
 Check the API's metadata and matching schema/handler before relying on inferred
-provider IDs, list filters, or acceptance payloads. A metadata version of `dev`
-requires deployment image/source evidence to choose the matching revision. Before
+provider IDs, list filters, or acceptance payloads. For exact commands, payloads, or execution, a metadata version of `dev` requires
+deployment image/source evidence to choose the matching revision. A conceptual
+tenant workflow does not need a version-compatibility disclaimer. Before
 using or supplying requested `nicocli` commands, check the installed help separately;
 if the CLI is absent, label examples as syntax-checked or unverified. Do not add
 curl alternatives unless requested.
@@ -117,8 +118,8 @@ require the correct pair and `status: "Ready"` before reporting acceptance.
 
 Follow [presentation](response-presentation.md#show-commands-only-when-requested):
 give a short workflow explanation and authentication prerequisites in prose.
-Identify what actually ran and label proposed writes **not executed**. Keep the
-explanation proportional to the current branch: an existing invitation needs no
+Keep proposed steps prospective; label executable write examples **not executed**
+when commands are requested. Keep the explanation proportional to the current branch: an existing invitation needs no
 create recipe. Summarize background metadata/inventory checks.
 
 Only when the user explicitly asks for commands, provide complete commands for the

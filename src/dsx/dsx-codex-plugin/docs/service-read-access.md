@@ -100,7 +100,8 @@ use one request. Requests have a 20-second timeout and a 16 MiB response bound.
 Output includes service identity, observation time, scope, pages, coverage, and
 redacted data or failures. Incomplete reads cannot establish absence. HTTP errors,
 missing connections, incompatible response shapes, and unavailable services must
-remain visible in the answer. An empty successful collection is distinct from a
+remain visible when they limit the requested answer. State their practical effect
+once; do not append an inventory of unrelated access gaps to a how-to. An empty successful collection is distinct from a
 failed read. Contract matching is limited to the bundled snapshot; a responding
 service does not establish a matching release.
 
@@ -110,6 +111,8 @@ lookups. Deployment scope explicitly permits operator-wide reads. A client-side
 selector is not server-side authorization; use appropriately scoped credentials.
 
 These readers establish REST observations. They do not inspect Kubernetes
-controllers, prove guest boot, test quota enforcement, or create resources. When
-REST lacks dependency readiness, state that limit or use separately authorized
-Kubernetes reads outside a benchmark restricted to these readers.
+controllers, prove guest boot, test quota enforcement, or create resources. When the user requests a readiness assessment that REST cannot establish, explain
+the specific missing check or use separately authorized Kubernetes reads outside
+a benchmark restricted to these readers. A how-to about configuring a quota does
+not need a controller-readiness disclaimer: describe the observed value as a saved
+limit, not proof of enforcement.

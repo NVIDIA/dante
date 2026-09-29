@@ -16,6 +16,11 @@ questions, use the public architecture and validation references below. Those
 public references describe requirements, not the deployment's REST contract.
 Do not substitute the unrelated RedHatInsights/vmaas vulnerability service.
 
+Read the shared [response guidance](../nico/references/response-presentation.md).
+Lead with the requested workflow, use live examples when relevant, and explain
+material limits in concrete terms. Source tables below guide research; they are
+not an answer template or a list of disclaimers to repeat.
+
 ## Public documentation and API coverage
 
 | Source | Use and limit |
@@ -27,13 +32,10 @@ Do not substitute the unrelated RedHatInsights/vmaas vulnerability service.
 | [NVIDIA AI Cloud Validation](https://github.com/NVIDIA/ai-cloud-validation) | Validation tooling; not a VM provisioning API |
 | [Validation requirements matrix](https://github.com/NVIDIA/ai-cloud-validation/blob/main/docs/requirements/test-requirements-matrix.adoc) | VMaaS requirements and test coverage; requirements do not prove a deployment supports a feature |
 
-Source review: 2026-09-28. No dedicated public NVIDIA DSX VMaaS product guide or
-REST/OpenAPI schema was found in NVIDIA or dsx-ai-factory GitHub repositories or
-NVIDIA documentation. The linked public architecture and validation material
-supports conceptual answers. A NICo OpenAPI schema defines NICo operations, not
-the VMaaS service API; neither that schema nor Red Hat's VMaaS API is a substitute.
-The bundled [VM API schemas](references/api.md#schemas-and-operations) fill part
-of that gap with a live compute-provisioning contract and a source VM-image contract.
+The bundled API guide records schema origins and version limits. Use it for
+contract details; the public sources provide architectural context. Teach
+capabilities supported by those contracts without leading with the history of
+public-documentation searches. Review newer sources when the question needs them.
 
 ## Explain and diagnose
 
@@ -53,7 +55,7 @@ of that gap with a live compute-provisioning contract and a source VM-image cont
   compute-provisioning or VM-image schema. Resolve paths, referenced models,
   authentication, tenancy, asynchronous status, and pagination from that schema.
   Prefer the selected deployment's served contract over a bundled snapshot and
-  label source-only contracts when their runtime match is unverified.
+  explain version differences that affect the requested operation.
 - A served schema or a successful virtual-instance list does not prove VM
   provisioning works. Check the virtual-instance controller, VM image service and
   controller, and the selected tenant-cluster virtualization dependencies before
@@ -64,10 +66,11 @@ of that gap with a live compute-provisioning contract and a source VM-image cont
 - For live reads, follow [service read access](../../docs/service-read-access.md).
   Resolve saved services and use `scripts/vmaas_read.py` for virtual instances and
   VM images; use `scripts/launchlayer_read.py` for compute requests, settings, and
-  VPCs. Reuse the shared provisioning endpoint. Report missing services and failed
-  reads explicitly. Questions and diagnostics do not authorize VM creation,
+  VPCs. Reuse the shared provisioning endpoint. State failed reads that limit the
+  requested answer once, with their practical consequence; do not inventory unrelated
+  services. Questions and diagnostics do not authorize VM creation,
   deletion, migration, or power changes.
 
 Cite the specific guide or schema used, distinguish requirements from
-observed behavior, and show commands only when requested. Revisit the dated source
-gap when newer public documentation becomes available or the user supplies it.
+observed behavior, and show commands only when requested. Use newer product
+documentation when available or supplied by the user.

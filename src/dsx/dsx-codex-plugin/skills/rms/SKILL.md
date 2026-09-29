@@ -15,6 +15,16 @@ contracts below. Fetch the relevant page or schema before giving version-sensiti
 details. Match the deployed release when known; GitHub `main` describes current
 development and may differ from a running server.
 
+Read the shared [response guidance](../nico/references/response-presentation.md).
+Lead with the requested workflow, use live examples when relevant, and explain
+material limits in concrete terms. Source tables below guide research; they are
+not an answer template or a list of disclaimers to repeat.
+
+For firmware questions, read [firmware maintenance](references/firmware.md).
+It supplies the inventory → compatible artifacts → update jobs → verification
+workflow even when web access is unavailable. A general how-to need not inspect
+unrelated NICo inventory or establish a live RMS session before explaining it.
+
 ## Documentation and API sources
 
 | Source | Use |
@@ -57,5 +67,5 @@ dependency revision before choosing a client schema.
   or investigating a workflow does not authorize power, firmware, or switch changes.
 
 Explain the result in prose, cite the specific public guide/schema used, and
-provide commands only when requested. Mark source-derived guidance separately
-from observed deployment facts; retain useful partial answers when access is missing.
+provide commands only when requested. Use prospective language for the procedure and identify actual live examples
+naturally. State a missing live interface once when relevant to the requested work.

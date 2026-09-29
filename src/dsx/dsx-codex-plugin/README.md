@@ -33,8 +33,8 @@ user state and remain usable during the transition.
 
 Three documentation skills cover additional DSX services. They link public
 sources and bundled Launch Layer/VMaaS OpenAPI snapshots, explain workflow
-ownership, and distinguish contracts from live observations. They do not add
-clients or connection types.
+ownership, and distinguish contracts from live observations. LaunchLayer and VMaaS also have bounded readers described below; RMS provides
+documentation guidance without a bundled live client.
 
 | Skill | Documentation and API coverage (reviewed 2026-09-28) |
 | --- | --- |
@@ -124,11 +124,12 @@ actions even when upstream exposes them as GETs; server-side roles remain author
 ## Inspect and explain
 
 Use `$nico-health` for a scoped healthcheck or `$nico` for a specific investigation.
-Reports include observation time, target, resource IDs, findings, and coverage limits.
-Routine explanations aim for 150–300 words; explicit deep dives can use 500–800.
-Relevant deployment facts appear in compact tables with their effect on the task.
-Answers use selected ASD-STE100 writing practices, but full STE compliance is not
-verified. Shortening an answer must preserve prerequisites and evidence limits.
+Health and investigation reports retain observation time, scope, findings, and
+coverage. Ordinary how-to answers lead with the workflow and integrate relevant
+live examples without an audit preamble. Routine explanations aim for 150–300
+words; explicit deep dives can use 500–800. Tables serve real comparisons, such as
+tenant limits, rather than imposing the same deployment inventory on every answer.
+Material blockers remain explicit and specific to the requested task.
 How-to answers explain the requested workflow in prose, using the selected
 connection's known target and relevant resource state. All skills provide CLI,
 curl, or shell commands only when the user specifically requests commands, and
@@ -152,7 +153,7 @@ and later allocations. Teaching a workflow does not authorize provisioning.
 Answers include relevant official guide/API links. Questions spanning other
 systems identify which product owns each step and use its verified interfaces and
 documentation; they do not invent NICo commands for another product's operations.
-All NICo skills collect generated documentation, live nico-ui, and evidence links
+All DSX skills collect generated documentation, live nico-ui, and evidence links
 in one deduplicated **Resources** list at the bottom of each response. The body
 stays focused on the operational result. Live links use actual resource and Site
 IDs, with encoded components and the selected deployment's UI base. See the shared

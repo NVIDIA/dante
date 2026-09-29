@@ -36,8 +36,10 @@ separate facts, both of which must remain visible in a demonstration.
 
 ## A consistent evidence view
 
-Follow [response presentation](response-presentation.md). Lead with the answer,
-then include only the evidence needed to assess it:
+Use this view for requested health reports, investigations, and before/after
+comparisons. For how-to answers, follow [response presentation](response-presentation.md)
+and integrate only relevant live examples. Lead with the answer, then include
+only the evidence needed to assess it:
 
 1. **Scope:** connection, organization/site, observation time, and live or fixture source.
 2. **Observed state:** compact counts or a resource's current state; include coverage

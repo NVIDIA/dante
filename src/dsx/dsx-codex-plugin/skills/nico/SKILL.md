@@ -17,8 +17,8 @@ read client for REST and upstream MCP, with native Codex MCP registration during
 connection setup.
 
 Read [clear responses and resource links](references/response-presentation.md).
-Use its short-answer targets, simple technical English, and compact deployment
-tables when several observed facts affect the answer. Keep deeper evidence linked.
+Teach the requested workflow directly. Use relevant live examples and tables only
+when they help explain or compare; keep detailed investigation in the evidence.
 Explain the workflow and results without CLI or curl commands by default.
 Show commands only when the user explicitly requests them, using only the requested
 interface(s) and the shared command guidance. Summarize supporting checks and keep
@@ -30,8 +30,9 @@ show them in prose when needed. Use the shared
 
 ## Choose the relevant workflow
 
-For “how do I” or conceptual questions, resolve the existing connection first and
-answer for that stack by default. Follow [grounded how-to guidance](references/response-presentation.md#ground-how-to-guidance-in-the-connected-stack)
+For “how do I” questions, explain the workflow and use an existing connection for
+relevant examples. For a conceptual question, inspect live state only when it
+helps answer the question. Follow [grounded how-to guidance](references/response-presentation.md#ground-how-to-guidance-in-the-connected-stack)
 to verify the relevant facts and explain the workflow for that stack.
 State the user's authentication prerequisites separately from the workflow;
 agent-side verification need not appear as user commands. Do not present known
@@ -39,8 +40,8 @@ access failures or missing identities as satisfied prerequisites. For tenant
 questions, read [tenant setup](references/tenant-setup.md) before explaining the workflow.
 Use generic examples when no connection exists or the user explicitly requests
 generic/offline guidance. Teaching a workflow does not authorize provisioning or
-start a setup flow. Identify steps owned by other systems and any missing verified
-interface or documentation. Use [RMS](../rms/SKILL.md) for rack management,
+start a setup flow. Identify steps owned by other systems. State a missing interface or source only
+when it limits the requested answer. Use [RMS](../rms/SKILL.md) for rack management,
 [LaunchLayer](../launchlayer/SKILL.md) for its service APIs and integrations, and
 [VMaaS](../vmaas/SKILL.md) for VM service questions. Their source tables state
 API coverage; check the selected connection's optional `services` map for their
@@ -80,7 +81,7 @@ user's choices and authorization; dependent work waits for missing required answ
 
 ## Establish context
 
-For live tasks and how-to questions, read [plugin connections](references/connections.md)
+For live tasks and connected how-to examples, read [plugin connections](references/connections.md)
 and resolve the explicit/default/sole connection before discovery. Apply the
 following checks to live work and the facts needed for connected how-to answers;
 an explicit generic/offline request can skip live discovery. Saved state is shared
@@ -130,7 +131,7 @@ across conversations, outside the plugin cache.
   Do not substitute a plan or ask the user to invoke another skill for a live task.
   Never present examples as live infrastructure data.
 
-For evidence-rich results, use the compact view in [evidence](references/evidence.md):
+For requested investigations and health reports, use the compact view in [evidence](references/evidence.md):
 answer, scope/time, relevant state and coverage, explanation, and next action.
 For provisioning or resumption, link the durable run record and distinguish
 accepted requests, verified resource readiness, and OS boot confirmation.

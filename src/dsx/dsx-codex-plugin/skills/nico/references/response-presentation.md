@@ -5,68 +5,85 @@ SPDX-License-Identifier: Apache-2.0
 
 # Clear responses and resource links
 
-Apply this presentation contract to every NICo skill: inspection, health,
-connections, CLI setup, and onboarding. It governs user-facing commentary,
-answers, and generated reports; links inside skill source files remain navigation
-for the agent. Keep the underlying discovery, authorization, and evidence checks.
+Apply this guidance to every DSX skill and to commentary as well as final
+answers. Keep discovery, authorization, and evidence checks; choose what to show
+according to the user's question.
 
-## Keep the answer proportional to the question
+## Explain the task the user asked about
 
-Answer a simple status question in one short paragraph. For an ordinary how-to,
-aim for 150–300 words, including table text and resource labels. An explicit deep
-dive can use 500–800 words. These are editing targets, not minimums or truncation
-limits. Preserve necessary prerequisites, completion checks, material failures,
-and uncertainty even when that requires more space. Honor requests for more detail.
+For a how-to or conceptual question, teach the workflow: what the product does,
+who performs the main steps, and what successful completion looks like. Lead
+with that answer. Use short paragraphs or a short numbered procedure. Aim for
+150–300 words for ordinary questions and 500–800 for an explicit deep dive;
+these are soft editing targets, not minimums. Explain unfamiliar terms on first
+use. Prefer concrete verbs and consistent product terms over compliance labels. Explain
+settings in plain language; reserve endpoint paths, payload field lists, and RPC
+names for API or command questions unless one is needed to identify a setting.
 
-Lead with the answer in one or two sentences. Use a short numbered list for a
-procedure and a small table for comparable facts. Do not force every answer into
-the same template. Explain the path relevant to this deployment first; include
-other paths only when they affect the user's choice. Do not repeat the answer in
-a closing summary or add an offer to continue. State a limitation once, beside
-the claim it limits. Keep detailed discovery and unrelated inventory out of the
-answer. Use only the Resources entries needed to support the explanation.
+A how-to question does not request an environment audit. Mention prerequisite
+roles and resources where they enter the workflow. Do not investigate the user's
+personal login or attach a checklist of everything that has not been tested.
+For requested status checks, diagnostics, audits, and execution, lead with the
+observed result or blocker and retain the scope needed to assess it.
 
-## Use simple technical English
+Keep commentary brief and useful: say which relevant fact you are checking or
+what you learned. Do not narrate reading skills, selecting helpers, reviewing
+schemas, or every API call. Honor any higher-priority skill disclosure rule with
+one short acknowledgment. Explain meaningful delays or failures without repeating
+them in every update. The final answer must stand on its own.
 
-Apply these practices from [ASD-STE100 Issue 9](https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf)
-to user-facing prose:
+## Use live data when it helps explain or decide
 
-- Keep instructions within 20 words per sentence and descriptions within 25.
-  Split long sentences without removing the subject, verb, or necessary articles.
-- Give one instruction per sentence. Use a direct action verb and name the actor
-  when ownership changes, such as provider, tenant, or identity administrator.
-- Use active voice and consistent terms. Explain an unfamiliar abbreviation on
-  first use. Keep exact product names, API fields, resource names, and status values.
-- Give each paragraph one topic. Replace abstract phrases with concrete actions
-  or results. Avoid idioms, semicolons, and long strings of noun modifiers.
+For a connected how-to, resolve the saved connection and make bounded reads that
+can supply a useful example or affect the proposed workflow. Tenant accounts can
+illustrate tenant setup; allocations and VPCs can illustrate network partitioning;
+instance grants can illustrate quotas. Use the appropriate product's reader.
+Do not turn each question into an inventory of every service, site, or dependency.
+For a general firmware explanation, NICo machine counts do not establish firmware
+versions and need not be queried. RMS firmware inventory would be relevant if
+an authorized RMS interface is available.
 
-This is guidance based on selected STE rules, not verified ASD-STE100 compliance.
-Full compliance also requires the controlled dictionary, approved meanings and
-parts of speech, domain terms, and all applicable writing rules. A word count or
-short-answer target cannot establish compliance. Do not add this qualification
-to every infrastructure answer; state it when asked about the writing standard.
+Integrate one or two useful observations naturally, usually after the procedure:
+“In the current lab, …” followed by the resource, actual state, and its meaning.
+Name the connection/site or tenant needed to understand the observation. Preserve
+exact read times and collection coverage in tool results or evidence; put a full
+timestamp in the answer for a requested health report, incident timeline,
+before/after comparison, or when freshness changes the conclusion.
 
-## Show relevant deployment facts together
+Use a table when it makes a real comparison easier: tenant limits, machine states,
+or several affected resources. Choose columns specific to that comparison.
+Do not default to a Component / Observed state / Effect on this task table.
+A few facts or a single live example usually need only a sentence. Omit unrelated
+API versions, simulator inventory, empty categories, and service reachability.
+When simulated hardware is relevant, identify it as simulated.
 
-Include deployment context when it changes the workflow, explains a blocker, or
-helps the user choose a resource. For several comparable facts, prefer a table
-with **Component**, **Observed state**, and **Effect on this task** columns.
-Usually three to six rows are enough. A single fact needs only a sentence.
+## Make qualifications specific and useful
 
-Put the connection, organization/site, observation time, and source in one short
-line. Choose rows for the relevant service, machine capacity, tenant allocation,
-network, or workload. Include the API version when it affects compatibility.
-Separate sites when their capabilities or state differ. Keep each cell short and
-state the practical effect rather than listing fields without explanation.
+State a material limit beside the claim it affects, once. Explain its consequence:
+“The VM image service is not connected, so I cannot show available images” is
+more useful than “VM readiness remains unverified.” A failed read is not an empty
+inventory or proof that a service is absent. Preserve incomplete-list scope when
+reporting counts or absence. Do not hide a failure that prevents the requested
+live answer or makes a suggested resource unusable.
 
-Only use observed facts. Label unavailable reads, incomplete coverage, and
-unverified prerequisites where they matter. Do not infer a product is absent
-because it was not inspected. Do not treat API reachability, resource Ready,
-OS boot, and application health as equivalent. Omit irrelevant transport ports,
-credential mechanisms, build timestamps, and empty resource categories.
-Use a compact dependency chain only when relationships explain the workflow.
-Do not run a wider inventory merely to fill a table. Offline answers describe
-the documented components and do not present an example as the user's deployment.
+For explanations, express necessary future checks as steps: after creating an
+instance, check readiness and then guest connectivity. Do not append a broad
+“not verified” paragraph about operations the user did not ask you to execute.
+Do not report an irrelevant successful metadata read beside a missing service.
+Do not turn absence of a documented integration into a catalog of missing
+features; name the actual operator workflow and its relevant boundary.
+An API version of `dev` alone does not prevent teaching a documented workflow.
+Match exact commands and write payloads to the deployed contract when those are
+requested or executed. Discuss source/runtime mismatch only where it changes a
+specific claim. Never invent features, supported integrations, successful writes,
+firmware versions, quota enforcement, or guest health to improve presentation.
+
+Describe documented capabilities directly and use conditional language for
+planned work. Reserve “observed” for actual reads and “completed” for checked
+results. Explicit evidence labels belong in an audit when useful; avoid tagging
+every instructional step “documented,” “inferred,” or “not executed.” A procedural
+explanation is already prospective. Distinguish API acceptance, resource readiness,
+OS boot, and application health whenever claiming those outcomes.
 
 ## Lead with the useful result
 
@@ -128,8 +145,9 @@ login. Before calling a newly composed authentication procedure tested, run that
 exact procedure privately and a bounded authenticated read. Otherwise label its
 prerequisites and validation limits; do not imply a conditional example ran.
 
-When the selected endpoint is known to be unreachable or authentication failed,
-state that prerequisite first and give the narrow next check. A short conditional
+For a requested live action, lead with a known endpoint or authentication failure
+and the narrow next check. For a how-to, teach the workflow and state any relevant
+live-access limitation once. A short conditional
 workflow may explain what follows, but do not present dependent writes as ready to
 run. Keep the known target; do not substitute unrelated endpoints. Apply
 [access recovery](access-recovery.md) only within existing authorization.
@@ -230,7 +248,7 @@ follows the list in that response. Omit it when there are no relevant links.
   answers, plans, and explained API actions, even when nothing was executed. Use
   [the source guide](api.md) to verify applicable documentation; link the specific
   operations and concepts being taught. State when relevant documentation cannot
-  be verified rather than inventing a URL or silently omitting the gap.
+  be established when that prevents answering the question; never invent a URL.
 - Include the concrete objects discussed, using the verified IDs, scope, and
   labeled fallbacks from [UI links](ui-links.md). Before an ID exists, link known
   dependencies or a clearly labeled page; never fabricate an object link.
