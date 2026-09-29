@@ -87,6 +87,7 @@ def configuration(settings: dict, catalog_path: Path) -> str:
         f"model = {quote(settings['model'])}\n"
         'model_provider = "custom"\n'
         f"model_catalog_json = {quote(str(catalog_path))}\n"
+        f"model_context_window = {settings['context_window']}\n"
         "model_supports_reasoning_summaries = false\n"
         "\n[model_providers.custom]\n"
         f"name = {quote(settings['display_name'])}\n"
@@ -122,7 +123,8 @@ def prepare(args: argparse.Namespace) -> tuple[Path, dict]:
             settings.update(model="nvidia/nvidia/nemotron-3.5-lightning",
                             base_url="https://inference-api.nvidia.com/v1",
                             display_name="Nemotron 3.5 Lightning (NVIDIA)",
-                            key_file=str(Path.home() / ".bashrc"))
+                            key_file=str(Path.home() / ".bashrc"),
+                            context_window=1048576)
     updates = {key: getattr(args, key) for key in
                ("model", "base_url", "display_name", "env_key", "key_file", "no_auth", "context_window")
                if getattr(args, key) is not None}
@@ -229,7 +231,8 @@ def main(argv: list[str] | None = None) -> int:
         auth.add_argument("--key-file", help="Bash file defining the credential variable")
         auth.add_argument("--no-auth", action="store_true", default=None)
         command.add_argument("--env-key", help="Credential environment variable name; default OPENAI_API_KEY")
-        command.add_argument("--context-window", type=int, help="Local context budget; default 32768")
+        command.add_argument("--context-window", type=int,
+                             help="Local context budget; custom default 32768, Nemotron default 1048576")
     args = parser.parse_args(argv)
     try:
         app = None if args.prepare_only else find_app(args.app)

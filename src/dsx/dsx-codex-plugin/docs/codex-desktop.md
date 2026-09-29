@@ -74,7 +74,7 @@ already be installed. Windows is not supported by this launcher.
 | `--env-key NAME` | Credential environment variable name; defaults to `OPENAI_API_KEY` |
 | `--key-file PATH` | Bash file defining the variable; optional for generic custom instances, defaults to `~/.bashrc` for Nemotron |
 | `--no-auth` | Backend requires no authentication; mutually exclusive with `--key-file` |
-| `--context-window N` | Local token budget, default 32768; not a claim about the model's maximum |
+| `--context-window N` | Local token budget; custom default 32768, Nemotron default 1048576 |
 
 With no key file, export the selected variable before launching. With a key file,
 the runtime reads the variable through a credential command; startup banners are
@@ -114,6 +114,13 @@ NVIDIA accepted `/v1/responses` for this exact Nemotron model, including a shell
 tool round trip. Other providers need their own compatibility check. The generic
 catalog advertises text and function tools; image input, hosted search, adjustable
 reasoning, and provider-specific tools are not advertised.
+
+The Nemotron preset records `model_context_window = 1048576` in `config.toml`
+and the same value in its local model catalog. This matches NVIDIA's
+[published 1M context length](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/build)
+for Nemotron 3.5 Lightning. It controls Codex's local context budget; a different
+deployment may impose a smaller server-side limit, in which case pass that verified
+value with `--context-window` when creating a new instance.
 
 Linux launch and concurrent windows were checked with desktop `26.901.51231` and
 bundled Codex `0.153.4`. macOS command construction is unit-tested; a real macOS

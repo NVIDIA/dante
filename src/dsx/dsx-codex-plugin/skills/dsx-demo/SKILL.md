@@ -18,6 +18,19 @@ A bare `nico-onboarding` invocation still starts its existing guide at Step 1.
 
 ## Show the picker
 
+The successful path is only:
+
+1. Run `../../scripts/dsx_demo.py --output /absolute/task-owned/path.html`.
+2. Copy the helper's complete `visualize{"path":"...","title":"DSX demo"}`
+   output into the final response on its own line, outside a code block.
+3. Stop. Do not read the generated HTML, open it as a file, call a file-opening
+   tool, or replace the visualization reference with a path or Markdown link.
+
+The visualization reference is what renders the picker **inline in this Codex
+conversation**. Never say that the picker is opening in a side or right panel.
+Keep any accompanying final prose to one short sentence. A successful helper run
+is sufficient; do not inspect the HTML before returning its reference.
+
 Pass explicit or already selected connection/site settings using the shared
 [connection contract](../nico/references/connections.md). The renderer reads saved
 connection names locally and selects the explicit target, saved default, or sole
@@ -35,12 +48,12 @@ provided; otherwise use an authorized task output directory. Pass `--connection`
 and optional `--site` only for the user's selected scope. Use `--view onboarding`
 only when the user asks to see onboarding choices rather than start the guide.
 
-Emit the helper's `visualize{"path":"/absolute/path.html","title":"DSX demo"}`
-reference on its own line in the final response. Keep accompanying prose brief.
 Use the host's visualization guidance when available. Do not require another
 plugin, network server, or source checkout to load the catalog or render the menu.
-If the host cannot render inline content, offer a numbered list from `--list`;
-if its message bridge is absent, the picker exposes the full request for copying.
+Only when the helper fails or the host explicitly reports that it cannot render
+visualization references, offer a numbered list from `--list`. Do not infer that
+inline rendering failed merely because the model cannot preview the HTML itself.
+If the host's message bridge is absent, the picker exposes the full request for copying.
 
 ## Selection behavior
 

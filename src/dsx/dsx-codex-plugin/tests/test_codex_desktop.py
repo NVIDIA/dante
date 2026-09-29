@@ -97,6 +97,16 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.create("existing", "--no-auth"), 1)
         self.assertEqual(old, config.read_bytes())
 
+    def test_nemotron_uses_published_one_million_token_context(self):
+        (self.home / ".bashrc").write_text("export OPENAI_API_KEY=fixture-key\n")
+        self.assertEqual(self.invoke("nemotron", "--state-dir", str(self.state),
+                                     "--prepare-only"), 0)
+        root = self.state / "nemotron"
+        self.assertEqual(json.loads((root / "backend.json").read_text())["context_window"], 1048576)
+        model = json.loads((root / "codex/models.json").read_text())["models"][0]
+        self.assertEqual(model["context_window"], 1048576)
+        self.assertIn("model_context_window = 1048576", (root / "codex/config.toml").read_text())
+
     def test_invalid_names_and_api_routes_are_rejected(self):
         for name in ("../escape", "/absolute", "Upper", "a/b"):
             self.assertEqual(self.create(name, "--no-auth"), 1)
