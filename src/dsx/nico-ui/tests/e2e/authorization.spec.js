@@ -290,6 +290,7 @@ test.describe("role and tenancy boundaries", () => {
     await expect(workflowAction(page, "create-allocation")).toHaveCount(0);
     await expect(workflowAction(page, "create-instance-type")).toHaveCount(0);
     await expect(page.getByText("Tenant-account total").locator("..")).toContainText("1");
+    await expect(page.getByText("Instance total", { exact: true }).locator("..")).toContainText("1");
     const tenantIPBlockIds = await page.evaluate(async () => (await window.NICO_RUNTIME.nicoClient.listIPBlocks()).map((block) => block.id));
     expect(tenantIPBlockIds).toEqual(["ip-block-derived-tenant-a"]);
 
@@ -298,8 +299,6 @@ test.describe("role and tenancy boundaries", () => {
     await expect(resource(page, "instance", "instance-a")).toBeVisible();
     await expect(resource(page, "instance", "instance-secret")).toHaveCount(0);
     await expect(page.getByText("secret-worker-01", { exact: true })).toHaveCount(0);
-    await expect(page.getByText("TenantStats total").locator("..")).toContainText("1");
-    await expect(page.getByText(/Reconciled with TenantStats \(1\)/)).toBeVisible();
     await expect(workflowAction(page, "create-instance")).toBeVisible();
     await expect(workflowAction(page, "batch-create-instances")).toBeVisible();
     expect(nicoApi.lastRequest("GET", "instance/type")?.query).toMatchObject({ includeAllocationStats: "true" });
@@ -419,10 +418,10 @@ test.describe("role and tenancy boundaries", () => {
     await expectTotal(page, "instance-total", 0);
     await expect(resource(page, "instance", "instance-a")).toHaveCount(0);
     await expect(resource(page, "instance", "instance-secret")).toHaveCount(0);
-    await expect(page.getByText("TenantStats total", { exact: true }).locator("..")).toContainText("Not returned");
     await expect(page.getByLabel("Operator view")).toHaveValue("provider");
 
     await navigateTo(page, "tenants");
+    await expect(page.getByRole("heading", { name: "Current tenant", exact: true })).toHaveCount(0);
     await resource(page, "instanceType", "instance-type-a").click();
     await expect(page.getByLabel("Resource detail")).toContainText("Visible matched machines");
     await expect(page.getByLabel("Resource detail")).toContainText("Provider-authorized machine inventory");
@@ -432,11 +431,11 @@ test.describe("role and tenancy boundaries", () => {
     await page.getByLabel("Inventory site scope").selectOption("site-default-targeted");
     await page.locator('.nav-item[data-view="machines"]').click();
     await resource(page, "machine", "machine-default-targeted").click();
-    await expect(page).toHaveURL(/#machines\/machine-default-targeted$/);
+    await expect(page).toHaveURL(/#provider\/machines\/machine\/machine-default-targeted\?site=site-default-targeted$/);
     await expect(page.getByLabel("Resource detail")).toContainText("DUAL-PROVIDER-SERIAL");
     await page.getByLabel("Operator view").selectOption("tenant");
     await expect(page.getByLabel("Operator view")).toHaveValue("tenant");
-    await expect(page).toHaveURL(/#machines$/);
+    await expect(page).toHaveURL(/#tenant\/machines\?site=site-default-targeted$/);
     await expect(page.getByLabel("Resource detail")).toHaveAttribute("aria-hidden", "true");
     await expect(page.getByText("DUAL-PROVIDER-SERIAL", { exact: false })).toHaveCount(0);
     await page.getByLabel("Inventory site scope").selectOption("site-disabled");
@@ -477,10 +476,10 @@ test.describe("role and tenancy boundaries", () => {
     await page.getByLabel("Inventory site scope").selectOption("site-disabled");
     await navigateTo(page, "instances");
 
-    await expect(page.getByText(/Targeted machine creation:/).locator("..")).toContainText("Disabled");
     await workflowAction(page, "create-instance").click();
     const dialog = workflowDialog(page, "Create instance");
     await expect(dialog).toBeVisible();
+    await expect(dialog.locator("[data-site-capability-note]")).toContainText("Targeted machines disabled");
     await expect(control(dialog, "instanceTypeId")).toBeVisible();
     const targetedMachine = control(dialog, "machineId");
     if (await targetedMachine.count()) await expect(targetedMachine).toBeDisabled();

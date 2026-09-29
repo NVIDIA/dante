@@ -27,7 +27,7 @@ test.describe("tenant instance CRUD and lifecycle", () => {
     expect(nicoApi.matchingRequests("GET", "instance/instance-a/status-history").length).toBeGreaterThan(0);
 
     await page.locator('[data-related-kind="machine"][data-related-id="machine-a"]').click();
-    await expect(page).toHaveURL(/#machines\/machine-a$/);
+    await expect(page).toHaveURL(/#tenant\/machines\/machine\/machine-a\?site=site-a$/);
     await expect(page.getByRole("heading", { name: "machine-a" })).toBeVisible();
     await expect(page.locator('[data-view="machines"]')).toHaveClass(/active/);
 
@@ -76,8 +76,6 @@ test.describe("tenant instance CRUD and lifecycle", () => {
     await expect.poll(() => nicoApi.matchingRequests("GET", "instance").length).toBeGreaterThan(initialInstanceRefreshes);
     const instance = nicoApi.state.instances.find((candidate) => candidate.name === "alpha-worker-e2e");
     await expectTotal(page, "instance-total", 2);
-    await expect(page.getByText("TenantStats total").locator("..")).toContainText("2");
-    await expect(page.getByText(/Reconciled with TenantStats \(2\)/)).toBeVisible();
     await expect(page.getByRole("heading", { name: "alpha-worker-e2e" })).toBeVisible();
     await expect.poll(() => nicoApi.state.instances.find((candidate) => candidate.id === instance.id)?.status).toBe("Ready");
     await expect(page.getByTestId("instance-status-history")).toContainText("Ready");
@@ -142,8 +140,6 @@ test.describe("tenant instance CRUD and lifecycle", () => {
     await expect(resource(page, "instance", instance.id)).toContainText("Terminating");
     await expect(resource(page, "instance", instance.id)).toHaveCount(0, { timeout: 7_500 });
     await expectTotal(page, "instance-total", 1);
-    await expect(page.getByText("TenantStats total").locator("..")).toContainText("1");
-    await expect(page.getByText(/Reconciled with TenantStats \(1\)/)).toBeVisible();
   });
 
   test("projects advanced create and update forms to canonical instance request bodies", async ({ page, nicoApi }) => {

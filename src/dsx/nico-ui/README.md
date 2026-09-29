@@ -462,3 +462,72 @@ shelves; observed rack/tray inventory and validation; hardware power,
 firmware and bring-up operations; and tasks, firmware runs and operation rules.
 See [Hardware inventory and lifecycle](HARDWARE.md) for API paths, all editable
 parameters, authorization rules, examples, batch semantics and verification.
+
+## Automatic refresh
+
+Live pages refresh NICo inventory and Kubernetes workloads every 15 seconds
+after the previous refresh completes. Hardware inventory and open resource
+details (including status history and associations) refresh with the page.
+External creates, updates, and deletes appear without reloading the browser.
+Filters, input focus, and unfinished workflow forms are preserved; polling
+waits while a mutation is being submitted and retries after read failures.
+Mock mode remains a static fixture.
+
+| Runtime configuration | Default | Description |
+| --- | --- | --- |
+| `refreshIntervalMs` | `15000` | Positive interval in milliseconds between completed live refreshes. Invalid values use the default. |
+
+For standalone deployments, set `refreshIntervalMs: 30000` in
+`window.NICO_UI_CONFIG` to refresh every 30 seconds. DANTE's embedded UI uses
+the 15-second default.
+
+## Resource links
+
+Opening a resource updates the browser URL. Copy the address or use **Link to
+this resource** in a detail drawer to share it. Reload and browser Back/Forward
+restore the resource, operator perspective, and site. Hardware tabs and details
+also have URLs. Links use the fragment, so they work under DANTE's `/nico-ui/`
+path or a custom proxy path without additional server routes.
+
+Examples (replace identifiers with records from your deployment):
+
+```text
+/nico-ui/#provider/tenants/allocation/allocation-id?site=site-id
+/nico-ui/#tenant/instances/instance/instance-id?site=site-id
+/nico-ui/#tenant/network/vpc/vpc-id?site=site-id
+/nico-ui/#provider/hardware/expectedMachines/expected-machine-id?site=site-id
+/nico-ui/#provider/hardware/racks/A%2F12?site=site-id
+/nico-ui/#tenant/network?site=site-id
+```
+
+| URL part | Description |
+| --- | --- |
+| Perspective | `provider`, `tenant`, or `read-only`; selects an available operator view. A link never grants additional access. |
+| Page | A navigation page such as `tenants`, `instances`, `network`, or `hardware`. |
+| Resource kind | Drawer kind from the table below, or a Hardware collection. Omit the kind and ID for a page link. |
+| Resource ID | URI-encoded identifier; encode `/` as `%2F`, for example. Omit the ID to link to a Hardware tab. |
+| `site` | Optional site ID; `all` selects all returned site scopes. Resource links include their site where known. |
+
+| Page | Resource kinds |
+| --- | --- |
+| `sites` | `site` |
+| `machines` | `machine` |
+| `tenants` | `tenant` (Tenant Account ID), `allocation`, `instanceType` |
+| `instances` | `instance` |
+| `network` | `vpc`, `subnet`, `vpcPrefix`, `infinibandPartition`, `nvLinkLogicalPartition` |
+| `operations` | `task` (Task Run ID), `repair` |
+| `platform` | `component` |
+| `configuration` | `os`, `ssh`, `credential` (when returned) |
+| `hardware` | `expectedRacks`, `expectedMachines`, `expectedSwitches`, `expectedPowerShelves`, `racks`, `trays`, `tasks`, `taskRules`, `taskRuns` |
+
+Links use the current deployment's configured organization and API identity.
+A dual-role identity follows the perspective in the link. Unavailable scopes,
+malformed links, and missing resources display an explicit message. A missing
+resource link is retained, and background refresh can open the detail when the
+resource becomes available. Existing `#page`, `#machines/<id>`, and collection
+links such as `#instances/<id>` remain supported in the current perspective.
+The former Racks & DPUs page is part of Hardware. Existing `#racks`,
+`#racks/<id>`, and `#racks/rack/<id>` links, including perspective-prefixed
+`#provider/racks` and `#provider/racks/rack/<id>` forms, open the Hardware racks
+tab or rack detail while preserving the requested perspective and site.
+Shared rack links use `#<perspective>/hardware/racks/<id>?site=<site-id>`.

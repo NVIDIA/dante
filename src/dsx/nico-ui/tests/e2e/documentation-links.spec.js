@@ -66,7 +66,6 @@ const pageDocumentation = Object.freeze({
   instances: ["instanceApi"],
   operations: ["taskRunApi", "monitoringAndHealth"],
   machines: ["machineApi", "ingestingHosts"],
-  racks: ["rackApi", "rackAdministration"],
   tenants: ["tenantManagement"],
   network: ["exampleWorkflows"],
   configuration: ["resourceOverview"]

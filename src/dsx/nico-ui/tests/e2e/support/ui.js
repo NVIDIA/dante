@@ -13,7 +13,7 @@ async function openMockNICo(page, nicoApi, role = "provider") {
 }
 
 async function navigateTo(page, view) {
-  await page.locator(`[data-view="${view}"]`).click();
+  await page.locator(`.nav-item[data-view="${view}"]`).click();
   const headings = {
     tenants: "Tenants & capacity",
     instances: "Instances"
