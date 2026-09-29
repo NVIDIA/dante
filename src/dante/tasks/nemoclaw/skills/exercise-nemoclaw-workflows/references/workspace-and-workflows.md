@@ -2,6 +2,22 @@
 
 This reference is for local Claude or Codex agents that need to create a DANTE workspace, choose a NemoClaw workflow, run the `dante-local-run` container, and analyze the reports.
 
+## Spark Workflow Ownership
+
+Run all Spark lifecycle mutations through DANTE. The generated all-provider
+workflow currently pulls each runtime image and downloads its model during that
+provider's deployment, in Ollama, vLLM, then NIM order. It does not prefetch all
+providers at workflow startup.
+
+Do not supplement a run with manual `docker pull`, model-download containers,
+background SSH prefetches, installation patches, or cleanup commands on Spark.
+Such actions hide dependencies and timing from the workflow and prevent an
+unattended user from reproducing the same result. Read-only SSH diagnostics and
+log inspection remain available for troubleshooting. Implement any required
+prefetching, repair or optimization in DANTE tasks and their `pkg` clients, with
+generator configuration and normal task history, before executing it through
+DANTE. Retain the configured caches across normal destroy/redeploy operations.
+
 ## Workspace Layout
 
 Create one workspace directory per target:
@@ -285,8 +301,8 @@ tasks:
         provider: "ollama"
         base_url: "http://127.0.0.1:11434/v1"
         models:
-          - "nemotron-3-nano:30b"
-        tokenizer: "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
+          - "nemotron-3.5-lightning:30b"
+        tokenizer: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
         require_models_available: true
       openclaw-agent:
         group: "agent"
@@ -295,7 +311,7 @@ tasks:
         base_url: "http://127.0.0.1:18789/v1"
         models:
           - "openclaw/default"
-        tokenizer: "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
+        tokenizer: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
         headers:
           Authorization: "Bearer ${OPENCLAW_GATEWAY_TOKEN}"
           x-openclaw-agent-id: "main"
@@ -307,8 +323,8 @@ tasks:
         headers:
           Authorization: "Bearer ${HERMES_API_SERVER_KEY}"
         models:
-          - "nemotron-3-nano:30b"
-        tokenizer: "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
+          - "nemotron-3.5-lightning:30b"
+        tokenizer: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
     ui: "none"
     extra_args:
       - "--no-server-metrics"
@@ -687,7 +703,7 @@ tasks:
     # Set provider, model, and endpoint explicitly for the model OpenClaw should
     # use. Do not rely on a runtime deploy task to fill these model settings.
     inference_provider: "ollama"
-    inference_model: "nemotron-3-nano:30b"
+    inference_model: "nemotron-3.5-lightning:30b"
     inference_endpoint_url: "http://host.openshell.internal:11434"
     openclaw_provider_timeout_seconds: 300
     # Local runtimes publish on 0.0.0.0 so OpenClaw inside the OpenShell
@@ -697,17 +713,17 @@ tasks:
 
     # Explicit Ollama switch:
     # inference_provider: "ollama"
-    # inference_model: "nemotron-3-nano:30b"
+    # inference_model: "nemotron-3.5-lightning:30b"
     # inference_endpoint_url: "http://host.openshell.internal:11434"
 
     # Explicit NIM switch:
     # inference_provider: "nim"
-    # inference_model: "nvidia/nvidia-nemotron-nano-9b-v2"
+    # inference_model: "nvidia/nemotron-3.5-lightning-30b-a3b"
     # inference_endpoint_url: "http://host.openshell.internal:8000/v1"
 
     # Explicit vLLM switch:
     # inference_provider: "vllm"
-    # inference_model: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
+    # inference_model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
     # inference_endpoint_url: "http://host.openshell.internal:8000/v1"
 
     # Explicit OpenAI-compatible endpoint switch:
@@ -727,7 +743,7 @@ tasks:
     deploy_command: ""
     sandbox_gpu: false
     inference_provider: "ollama"
-    inference_model: "nemotron-3-nano:30b"
+    inference_model: "nemotron-3.5-lightning:30b"
     inference_endpoint_url: "http://host.openshell.internal:11434"
     install_timeout_seconds: 3600
     onboard_session_mode: "auto"
@@ -760,14 +776,14 @@ tasks:
     listen_host: "0.0.0.0"
     port: 11434
     preload_models:
-      - "nemotron-3-nano:30b"
+      - "nemotron-3.5-lightning:30b"
     use_gpus: true
     pull_image: true
     smoke_test_inference: false
 
   # Starts the vLLM OpenAI-compatible runtime container with the configured model args.
   deploy-vllm:
-    image: "vllm/vllm-openai:nightly"
+    image: "vllm/vllm-openai:v0.27.1"
     container_name: "vllm"
     cache_volume_name: "vllm-huggingface"
     listen_host: "0.0.0.0"
@@ -778,8 +794,8 @@ tasks:
     pull_image: true
     smoke_test_inference: true
     vllm_args:
-      model: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
-      served_model_name: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
+      model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+      served_model_name: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
       tensor_parallel_size: 1
       trust_remote_code: true
       gpu_memory_utilization: 0.80
@@ -796,9 +812,9 @@ tasks:
     retry_duration: 30s
     # Pin an exact tag from the NGC catalog for the selected model/platform.
     # Latest known-good tag for this generated DGX Spark profile: 1.0.0-variant.
-    image: "nvcr.io/nim/nvidia/nvidia-nemotron-nano-9b-v2-dgx-spark:1.0.0-variant"
-    model_name: "nvidia/nvidia-nemotron-nano-9b-v2"
-    nim_served_model_name: "nvidia/nvidia-nemotron-nano-9b-v2"
+    image: "nvcr.io/nim/nvidia/nemotron-3.5-lightning-30b-a3b:2.0.13"
+    model_name: "nvidia/nemotron-3.5-lightning-30b-a3b"
+    nim_served_model_name: "nvidia/nemotron-3.5-lightning-30b-a3b"
     container_name: "nim"
     cache_volume_name: "nim-cache"
     listen_host: "0.0.0.0"
@@ -835,8 +851,8 @@ tasks:
         provider: "ollama"
         base_url: "http://127.0.0.1:11434/v1"
         models:
-          - "nemotron-3-nano:30b"
-        tokenizer: "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
+          - "nemotron-3.5-lightning:30b"
+        tokenizer: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
         require_models_available: true
       openclaw-agent:
         group: "agent"
@@ -856,7 +872,7 @@ tasks:
         headers:
           Authorization: "Bearer ${HERMES_API_SERVER_KEY}"
         models:
-          - "nemotron-3-nano:30b"
+          - "nemotron-3.5-lightning:30b"
     # Default Spark balanced profile. Use smoke only for endpoint wiring and
     # throughput-sweep only when a deeper load-scaling run is acceptable.
     concurrency: [1, 2, 5]
@@ -869,10 +885,10 @@ tasks:
     endpoint_type: "chat"
     tokenizer: ""
     tokenizers:
-      "nemotron-3-nano:30b": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
-      "openclaw": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
-      "openclaw/default": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
-      "hermes": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
+      "nemotron-3.5-lightning:30b": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+      "openclaw": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+      "openclaw/default": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+      "hermes": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
     ui: "none"
     streaming: true
     fail_on_benchmark_error: false
@@ -959,9 +975,9 @@ all listed task fields before running the workflow.
 
 | Provider | Runtime deploy task config | `deploy-nemoclaw` config | `aiperf` config |
 | --- | --- | --- | --- |
-| Ollama | `deploy-ollama.preload_models: ["nemotron-3-nano:30b"]`, `listen_host: "0.0.0.0"`, `port: 11434` | `inference_provider: "ollama"`, `inference_model: "nemotron-3-nano:30b"`, `inference_endpoint_url: "http://host.openshell.internal:11434"`, `ollama_require_tools: false`, `openclaw_provider_timeout_seconds: 300` | Direct target `ollama-direct` at `http://127.0.0.1:11434/v1`, model `nemotron-3-nano:30b`, tokenizer `nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4`; agent target OpenClaw at `http://127.0.0.1:18789/v1` with auth headers and model `openclaw/default`, or Hermes at `http://127.0.0.1:8642/v1` with `Authorization: Bearer ${HERMES_API_SERVER_KEY}` and model `nemotron-3-nano:30b`; `skip_unreachable_targets: true` |
-| vLLM | `deploy-vllm.image: "vllm/vllm-openai:nightly"`, `deploy-vllm.vllm_args.model: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"`, `max_model_len: 65536`, `max_num_seqs: 8`, `max_num_batched_tokens: 4096`, `enable_chunked_prefill: true`, `enable_prefix_caching: true`, `mamba_ssm_cache_dtype: "float32"`, `enable_auto_tool_choice: true`, `tool_call_parser: "qwen3_coder"`, `gpu_memory_utilization: 0.80`, `trust_remote_code: true` | `inference_provider: "vllm"`, `inference_model: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"`, `inference_endpoint_url: "http://host.openshell.internal:8000/v1"` | Direct target `vllm-direct` at `http://127.0.0.1:8000/v1`, model/tokenizer `nvidia/NVIDIA-Nemotron-Nano-9B-v2`; same OpenClaw or Hermes agent target wired with provider `vllm` |
-| NIM | `deploy-nim.image: "nvcr.io/nim/nvidia/nvidia-nemotron-nano-9b-v2-dgx-spark:1.0.0-variant"`, `deploy-nim.model_name: "nvidia/nvidia-nemotron-nano-9b-v2"`, `deploy-nim.nim_served_model_name: "nvidia/nvidia-nemotron-nano-9b-v2"`, `listen_host: "0.0.0.0"`, `port: 8000`, `nim_args: {}` | `inference_provider: "nim"`, `inference_model: "nvidia/nvidia-nemotron-nano-9b-v2"`, `inference_endpoint_url: "http://host.openshell.internal:8000/v1"` | Direct target `nim-direct` at `http://127.0.0.1:8000/v1`, model `nvidia/nvidia-nemotron-nano-9b-v2`, tokenizer `nvidia/NVIDIA-Nemotron-Nano-9B-v2`; same OpenClaw or Hermes agent target wired with provider `nim` |
+| Ollama | `deploy-ollama.preload_models: ["nemotron-3.5-lightning:30b"]`, `listen_host: "127.0.0.1"`, `port: 11434` | `inference_provider: "ollama"`, `inference_model: "nemotron-3.5-lightning:30b"`, `inference_endpoint_url: "http://127.0.0.1:11434"`, `ollama_require_tools: false`, `openclaw_provider_timeout_seconds: 300` | Direct target `ollama-direct` at `http://127.0.0.1:11434/v1`, model `nemotron-3.5-lightning:30b`, tokenizer `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4`; agent target OpenClaw at `http://127.0.0.1:18789/v1` with auth headers and model `openclaw/default`, or Hermes at `http://127.0.0.1:8642/v1` with `Authorization: Bearer ${HERMES_API_SERVER_KEY}` and model `nemotron-3.5-lightning:30b`; `skip_unreachable_targets: true` |
+| vLLM | `deploy-vllm.image: "vllm/vllm-openai:v0.27.1"`, `deploy-vllm.vllm_args.model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"`, `max_model_len: 65536`, `max_num_seqs: 8`, `max_num_batched_tokens: 4096`, `enable_chunked_prefill: true`, `enable_prefix_caching: true`, `moe_backend: "marlin"`, `kv_cache_dtype: "fp8"`, `mamba_backend: "flashinfer"`, `mamba_cache_mode: "align"`, `reasoning_parser: "nemotron_v3"`, `enable_auto_tool_choice: true`, `tool_call_parser: "qwen3_coder"`, `gpu_memory_utilization: 0.80`, `trust_remote_code: true` | `inference_provider: "vllm"`, `inference_model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"`, `inference_endpoint_url: "http://host.openshell.internal:8000/v1"` | Direct target `vllm-direct` at `http://127.0.0.1:8000/v1`, model/tokenizer `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4`; same OpenClaw or Hermes agent target wired with provider `vllm` |
+| NIM | `deploy-nim.image: "nvcr.io/nim/nvidia/nemotron-3.5-lightning-30b-a3b:2.0.13"`, `deploy-nim.model_name: "nvidia/nemotron-3.5-lightning-30b-a3b"`, `deploy-nim.nim_served_model_name: "nvidia/nemotron-3.5-lightning-30b-a3b"`, `listen_host: "0.0.0.0"`, `port: 8000`, `nim_args: {}` | `inference_provider: "nim"`, `inference_model: "nvidia/nemotron-3.5-lightning-30b-a3b"`, `inference_endpoint_url: "http://host.openshell.internal:8000/v1"` | Direct target `nim-direct` at `http://127.0.0.1:8000/v1`, model `nvidia/nemotron-3.5-lightning-30b-a3b`, tokenizer `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4`; same OpenClaw or Hermes agent target wired with provider `nim` |
 | NVIDIA-hosted | None | `inference_provider: "nvidia"`, `inference_model: "nvidia/nemotron-3-ultra-550b-a55b"`, empty `inference_endpoint_url`; requires `NVIDIA_API_KEY` | Direct target `nvidia-hosted-direct` at `https://integrate.api.nvidia.com/v1` with `Authorization: Bearer ${NVIDIA_API_KEY}`, model `nvidia/nemotron-3-ultra-550b-a55b`, tokenizer `nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4`, and `require_models_available: false`; same OpenClaw or Hermes agent target wired with provider label `nvidia-hosted` |
 
 Generated NVIDIA-hosted workflow names must identify both the hosted provider
@@ -986,7 +1002,7 @@ For NIM:
 
 - `deploy-nim` has no built-in image or model default. Every workspace must explicitly set both `tasks.deploy-nim.image` and `tasks.deploy-nim.model_name`; generated workspaces get these values from the selected generator profile.
 - Put `NGC_API_KEY` or `NVIDIA_API_KEY` in `.env` if the host must log in to `nvcr.io`.
-- Resolve the NIM image tag before writing `dante-nim-nemoclaw.yaml` and `dante-nim-nemohermes.yaml`: check the NGC catalog or official NVIDIA NIM model documentation for the selected model and host CPU architecture, then pin `tasks.deploy-nim.image` to the exact tag. Do not generate NIM workspaces with a broad `:latest` tag unless the operator explicitly asks for it. The standard generated DGX Spark Nemotron Nano 9B v2 path uses `nvcr.io/nim/nvidia/nvidia-nemotron-nano-9b-v2-dgx-spark:1.0.0-variant`. If Docker starts downloading layers for an exact tag but then fails, the reference resolved; check NGC entitlement, API-key scope, and org/account access to the NIM repository.
+- Resolve the NIM image tag before writing `dante-nim-nemoclaw.yaml` and `dante-nim-nemohermes.yaml`: check the NGC catalog or official NVIDIA NIM model documentation for the selected model and host CPU architecture, then pin `tasks.deploy-nim.image` to the exact tag. Do not generate NIM workspaces with a broad `:latest` tag unless the operator explicitly asks for it. The standard generated DGX Spark Nemotron 3.5 Lightning path uses `nvcr.io/nim/nvidia/nemotron-3.5-lightning-30b-a3b:2.0.13`. If Docker starts downloading layers for an exact tag but then fails, the reference resolved; check NGC entitlement, API-key scope, and org/account access to the NIM repository.
 - Set `nim_served_model_name` to the same alias used by `deploy-nemoclaw.inference_model`, `deploy-nemohermes.inference_model`, and direct NIM AIPerf targets.
 - Use `listen_host: "0.0.0.0"` and `inference_endpoint_url: "http://host.openshell.internal:8000/v1"` so the OpenShell sandbox can reach NIM directly.
 - Keep NIM `nim_args` empty unless the selected NIM image documentation lists supported server flags.
@@ -996,14 +1012,14 @@ For NIM:
 For vLLM:
 
 - Use `listen_host: "0.0.0.0"` and `inference_endpoint_url: "http://host.openshell.internal:8000/v1"` so the OpenShell sandbox can reach vLLM directly.
-- Set `mamba_ssm_cache_dtype: "float32"` for model accuracy. For tool calling, set `enable_auto_tool_choice: true` and `tool_call_parser: "qwen3_coder"`. This is vLLM's built-in compatibility parser identifier for the Nemotron Nano tool-call format, not a Qwen model selection. OpenClaw agent requests use `tool_choice: auto`, and vLLM rejects them unless the automatic tool-choice flag and parser are both configured.
+- Use the Lightning Spark backend settings in [model-versions.md](model-versions.md). Enable automatic tool choice with `qwen3_coder` and separate reasoning with `nemotron_v3`; default chat-template thinking to false for short smoke requests.
 - Keep `use_host_ipc: true` unless the host has a reason to avoid host IPC.
 
 For Ollama:
 
-- Use `listen_host: "0.0.0.0"` and `inference_endpoint_url: "http://host.openshell.internal:11434"` so the OpenShell sandbox can reach Ollama directly.
+- Bind Ollama to `127.0.0.1:11434` and configure `inference_endpoint_url: "http://127.0.0.1:11434"`; NemoClaw owns authenticated sandbox proxy access.
 - Preload at least one model if the downstream workflow expects `/api/tags` to show a model immediately.
-- Set `ollama_require_tools: false` for the generated Nemotron Nano Ollama path so NemoClaw accepts chat-capable models that do not satisfy its strict structured tool-call probe.
+- Set `ollama_require_tools: false` for the generated Nemotron Ollama path so NemoClaw accepts chat-capable models that do not satisfy its strict structured tool-call probe.
 - DANTE applies a source patch to affected cloned NemoClaw refs before `install.sh` builds the CLI so `NEMOCLAW_OLLAMA_REQUIRE_TOOLS=0` relaxes both the early capability check and the later strict chat-completions tool-call probe.
 
 For AIPerf:

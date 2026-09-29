@@ -29,7 +29,7 @@ Use `vllm_args` for provider-native vLLM server flags that Dante should not mode
 
 Only include flags supported by the selected vLLM image. Dante does not validate opaque `vllm_args`; for example, generated Qwen NVFP4 workspaces omit `enable_reasoning` because some `vllm/vllm-openai:nightly` builds reject it as an unknown CLI argument.
 
-Generated DGX Spark demo workspaces use `nvidia/NVIDIA-Nemotron-Nano-9B-v2` with a Spark-sized vLLM configuration so demo workflows can complete without overloading the host.
+Generated DGX Spark demo workspaces use `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4` with a Spark-sized vLLM configuration so demo workflows can complete without overloading the host.
 
 Each run writes `~/.dante/nemoclaw/vllm/metrics.json` on the remote host and publishes the same scalar metrics into Dante's report `stats.json`. The artifact captures image pull timing and digest, container launch details, opaque provider argument hash and raw non-secret config, `/health` readiness timing, served model discovery, capacity after load, smoke-test latency and token stats when available, and failure logs.
 
@@ -108,11 +108,12 @@ ssh:
 
 tasks:
   deploy-vllm:
+    image: "vllm/vllm-openai:v0.27.1"
     listen_host: "0.0.0.0"
     port: 8000
     vllm_args:
-      model: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
-      served_model_name: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
+      model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+      served_model_name: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
       tensor_parallel_size: 1
       trust_remote_code: true
       gpu_memory_utilization: 0.80
@@ -121,7 +122,13 @@ tasks:
       max_num_batched_tokens: 4096
       enable_chunked_prefill: true
       enable_prefix_caching: true
-      mamba_ssm_cache_dtype: "float32"
+      moe_backend: "marlin"
+      kv_cache_dtype: "fp8"
+      mamba_backend: "flashinfer"
+      mamba_cache_mode: "align"
+      reasoning_parser: "nemotron_v3"
+      default_chat_template_kwargs:
+        enable_thinking: false
       enable_auto_tool_choice: true
       tool_call_parser: "qwen3_coder"
     smoke_test_inference: true
@@ -142,7 +149,7 @@ tasks:
   deploy-nemoclaw:
     sandbox_name: "nemoclaw"
     inference_provider: "vllm"
-    inference_model: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
+    inference_model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
     inference_endpoint_url: "http://host.openshell.internal:8000/v1"
 
   validate-nemoclaw:
@@ -154,14 +161,14 @@ tasks:
   destroy-openshell: {}
 
   deploy-vllm:
-    image: "vllm/vllm-openai:nightly"
+    image: "vllm/vllm-openai:v0.27.1"
     container_name: "vllm"
     cache_volume_name: "vllm-huggingface"
     listen_host: "0.0.0.0"
     port: 8000
     vllm_args:
-      model: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
-      served_model_name: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
+      model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+      served_model_name: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
       tensor_parallel_size: 1
       trust_remote_code: true
       gpu_memory_utilization: 0.80
@@ -170,6 +177,15 @@ tasks:
       max_num_batched_tokens: 4096
       enable_chunked_prefill: true
       enable_prefix_caching: true
+      moe_backend: "marlin"
+      kv_cache_dtype: "fp8"
+      mamba_backend: "flashinfer"
+      mamba_cache_mode: "align"
+      reasoning_parser: "nemotron_v3"
+      default_chat_template_kwargs:
+        enable_thinking: false
+      enable_auto_tool_choice: true
+      tool_call_parser: "qwen3_coder"
     use_gpus: true
     use_host_ipc: true
     smoke_test_inference: true

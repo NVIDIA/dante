@@ -4,7 +4,7 @@
 
 The `deploy-nim` task connects to a NemoClaw host over SSH, validates Docker and optional NVIDIA GPU container runtime support, starts an NVIDIA NIM OpenAI-compatible server as a Docker container, waits for the local API to respond, runs an OpenAI-compatible inference smoke test, and returns the OpenAI-compatible base URL for downstream NemoClaw provider configuration. A failed inference smoke request is logged and recorded in metrics as a warning; it does not fail the deploy after the service is healthy.
 
-The task intentionally has no default NIM image or model. Every workspace must set `tasks.deploy-nim.image` and `tasks.deploy-nim.model_name` explicitly for the target hardware and CPU architecture. Generated NemoClaw workspaces own these selections: Spark profiles use the DGX Spark Nemotron Nano 9B v2 image, while the CSP `g5.4xlarge` profile uses its x86/A10G-compatible image. This prevents task code from silently selecting an oversized or incompatible model.
+The task intentionally has no default NIM image or model. Every workspace must set `tasks.deploy-nim.image` and `tasks.deploy-nim.model_name` explicitly for the target hardware and CPU architecture. Generated NemoClaw workspaces own these selections: Spark profiles use the DGX Spark Nemotron 3.5 Lightning image, while the CSP `g5.4xlarge` profile uses its x86/A10G-compatible image. This prevents task code from silently selecting an oversized or incompatible model.
 
 Unless overridden, the task publishes the selected NIM API on `0.0.0.0:8000`, mounts Docker volume `nim-cache` at `/opt/nim/.cache`, and sets Docker `--shm-size=16g`. The Docker-published port is reachable from the OpenShell sandbox through `host.openshell.internal`. Dante still reports a loopback `openai_base_url` for host-side checks and SSH-forwarded operator access.
 
@@ -12,7 +12,7 @@ Publishing on `0.0.0.0` may expose the NIM API outside the host unless firewall 
 
 NIM models can spend time populating the NIM cache on first run. Generated Spark and CSP workspaces set `startup_timeout_seconds: 3600` and retry `deploy-nim` once so an initial cold-cache timeout can complete model downloads and then succeed on the retry.
 
-Some NIM images expose a canonical model id that differs from the model alias used by OpenClaw or benchmark configs. For generated DGX Spark Nemotron Nano 9B v2 workspaces, set `nim_served_model_name` to `nvidia/nvidia-nemotron-nano-9b-v2` so NIM serves the same alias used by `deploy-nemoclaw.inference_model` and direct NIM AIPerf targets.
+Some NIM images expose a canonical model id that differs from the model alias used by OpenClaw or benchmark configs. For generated DGX Spark Nemotron 3.5 Lightning workspaces, set `nim_served_model_name` to `nvidia/nemotron-3.5-lightning-30b-a3b` so NIM serves the same alias used by `deploy-nemoclaw.inference_model` and direct NIM AIPerf targets.
 
 When `deploy-nemoclaw` runs later with `inference_provider: "nim"`, Dante passes NemoClaw a sandbox-facing OpenAI-compatible endpoint such as `http://host.openshell.internal:8000/v1` through the custom-compatible provider flow. The `openai_base_url` remains loopback-scoped for host-side smoke tests, AIPerf, and SSH forwards.
 
@@ -118,9 +118,16 @@ tasks:
     max_retries: 2
     min_successes: 1
     retry_duration: 30s
-    image: "nvcr.io/nim/nvidia/nvidia-nemotron-nano-9b-v2-dgx-spark:1.0.0-variant"
-    model_name: "nvidia/nvidia-nemotron-nano-9b-v2"
-    nim_served_model_name: "nvidia/nvidia-nemotron-nano-9b-v2"
+    image: "nvcr.io/nim/nvidia/nemotron-3.5-lightning-30b-a3b:2.0.13"
+    model_name: "nvidia/nemotron-3.5-lightning-30b-a3b"
+    nim_served_model_name: "nvidia/nemotron-3.5-lightning-30b-a3b"
+    use_host_ipc: true
+    container_env:
+      NIM_PASSTHROUGH_ARGS: >-
+        --reasoning-parser nemotron_v3 --enable-auto-tool-choice
+        --tool-call-parser qwen3_coder --gpu-memory-utilization 0.75
+        --max-model-len 65536 --max-num-seqs 8
+        --default-chat-template-kwargs '{"enable_thinking":false}'
     listen_host: "0.0.0.0"
     port: 8000
     use_gpus: true
@@ -144,9 +151,16 @@ tasks:
     max_retries: 2
     min_successes: 1
     retry_duration: 30s
-    image: "nvcr.io/nim/nvidia/nvidia-nemotron-nano-9b-v2-dgx-spark:1.0.0-variant"
-    model_name: "nvidia/nvidia-nemotron-nano-9b-v2"
-    nim_served_model_name: "nvidia/nvidia-nemotron-nano-9b-v2"
+    image: "nvcr.io/nim/nvidia/nemotron-3.5-lightning-30b-a3b:2.0.13"
+    model_name: "nvidia/nemotron-3.5-lightning-30b-a3b"
+    nim_served_model_name: "nvidia/nemotron-3.5-lightning-30b-a3b"
+    use_host_ipc: true
+    container_env:
+      NIM_PASSTHROUGH_ARGS: >-
+        --reasoning-parser nemotron_v3 --enable-auto-tool-choice
+        --tool-call-parser qwen3_coder --gpu-memory-utilization 0.75
+        --max-model-len 65536 --max-num-seqs 8
+        --default-chat-template-kwargs '{"enable_thinking":false}'
     container_name: "nim"
     cache_volume_name: "nim-cache"
     listen_host: "0.0.0.0"
@@ -156,7 +170,7 @@ tasks:
   deploy-nemoclaw:
     sandbox_name: "nemoclaw"
     inference_provider: "nim"
-    inference_model: "nvidia/nvidia-nemotron-nano-9b-v2"
+    inference_model: "nvidia/nemotron-3.5-lightning-30b-a3b"
     inference_endpoint_url: "http://host.openshell.internal:8000/v1"
 
   validate-nemoclaw:
@@ -191,8 +205,8 @@ Run locally:
 | Symptom | Likely cause | Action |
 |---------|--------------|--------|
 | `401 Unauthorized`, `DENIED`, or `Check your ability to access the remote source` during pull/startup | The remote Docker daemon or the NIM container cannot authenticate to NGC | Export `NGC_API_KEY` or `NVIDIA_API_KEY`. Dante logs into `nvcr.io` before pull and passes the key to the container |
-| `error from registry: Incorrect Repository Format` during pull | NGC rejected the image reference or account access. This can happen with broad tags such as `:latest`, but if Docker has already started downloading layers for an exact tag, the tag resolved and the remaining issue is usually NGC entitlement, API-key scope, or registry-side repository access | Use an exact tag from the NGC catalog, such as `nvcr.io/nim/nvidia/nvidia-nemotron-nano-9b-v2-dgx-spark:1.0.0-variant`, instead of `:latest`. If the exact tag still fails after layer downloads start, verify the API key can access that NIM repository from the same NGC org/account |
-| `NIM container did not become healthy before startup_timeout_seconds elapsed` while logs show `Downloaded filename: ...safetensors` | Cold or incomplete model cache; the container is still fetching model profile files and has not reached `/v1/models` or health readiness | Preserve `nim-cache`, increase `startup_timeout_seconds` for large models, and allow one deploy retry. The standard generated DGX Spark Nemotron Nano 9B v2 workspaces use `startup_timeout_seconds: 3600`, `max_retries: 2`, and `retry_duration: 30s` |
+| `error from registry: Incorrect Repository Format` during pull | NGC rejected the image reference or account access. This can happen with broad tags such as `:latest`, but if Docker has already started downloading layers for an exact tag, the tag resolved and the remaining issue is usually NGC entitlement, API-key scope, or registry-side repository access | Use an exact tag from the NGC catalog, such as `nvcr.io/nim/nvidia/nemotron-3.5-lightning-30b-a3b:2.0.13`, instead of `:latest`. If the exact tag still fails after layer downloads start, verify the API key can access that NIM repository from the same NGC org/account |
+| `NIM container did not become healthy before startup_timeout_seconds elapsed` while logs show `Downloaded filename: ...safetensors` | Cold or incomplete model cache; the container is still fetching model profile files and has not reached `/v1/models` or health readiness | Preserve `nim-cache`, increase `startup_timeout_seconds` for large models, and allow one deploy retry. The standard generated DGX Spark Nemotron 3.5 Lightning workspaces use `startup_timeout_seconds: 3600`, `max_retries: 2`, and `retry_duration: 30s` |
 | Logs show `Detected 0 compatible profile(s)` and `NIMProfileIDNotFound` | The NIM image manifest rejected the detected host profile before model load | Use a NIM image/profile that supports the host, or set non-secret profile overrides in `container_env`, such as `NIM_MODEL_PROFILE`, `NIM_STRICT_PROFILE_SELECTION`, and memory sizing knobs when the image supports them. `NIM_MODEL_PROFILE` must match a real profile id or profile description in that image's manifest |
 | NemoClaw/OpenClaw smoke check fails with `The requested model '<alias>' does not exist` even though `deploy-nim` succeeded | NIM is serving a canonical model id that does not match the alias configured for OpenClaw or AIPerf | Set `nim_served_model_name` to the same alias used by `deploy-nemoclaw.inference_model`, `deploy-nemohermes.inference_model`, and direct NIM AIPerf targets, then rerun `deploy-nim` so the container restarts with `NIM_SERVED_MODEL_NAME` |
 

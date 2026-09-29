@@ -47,6 +47,44 @@ class ManagedCLIAdminPolicyTest(unittest.TestCase):
             self.assertEqual(config["tasks"]["deploy-nemoclaw"]["openclaw_cli_admin_policy"], "managed-local-cli")
 
 
+class ModelAlignmentTest(unittest.TestCase):
+    def test_spark_runtime_agent_and_benchmark_models_match(self):
+        import yaml
+        for name in ("spark1", "spark2"):
+            for provider in ("ollama", "vllm", "nim"):
+                for agent in ("nemoclaw", "nemohermes"):
+                    config = yaml.safe_load(render_dante_yaml(PROFILES[name], provider, agent, "demo"))
+                    tasks = config["tasks"]
+                    model = tasks[f"deploy-{agent}"]["inference_model"]
+                    self.assertIn("3.5", model)
+                    runtime = tasks[f"deploy-{provider}"]
+                    if provider == "ollama":
+                        self.assertEqual(runtime["preload_models"], [model])
+                    elif provider == "vllm":
+                        self.assertEqual(runtime["vllm_args"]["model"], model)
+                        self.assertEqual(runtime["vllm_args"]["served_model_name"], model)
+                        self.assertEqual(runtime["vllm_args"]["moe_backend"], "marlin")
+                        self.assertFalse(runtime["vllm_args"]["default_chat_template_kwargs"]["enable_thinking"])
+                    else:
+                        self.assertEqual(runtime["model_name"], model)
+                        self.assertEqual(runtime["nim_served_model_name"], model)
+                        self.assertIn("nemotron_v3", runtime["container_env"]["NIM_PASSTHROUGH_ARGS"])
+                    direct = tasks["aiperf"]["targets"][f"{provider}-direct"]
+                    self.assertEqual(direct["models"], [model])
+                    self.assertIn("3.5-Lightning", direct["tokenizer"])
+
+    def test_csp_keeps_its_smaller_hardware_specific_models(self):
+        import yaml
+        for provider in ("ollama", "vllm", "nim"):
+            config = yaml.safe_load(render_dante_yaml(PROFILES["csp"], provider, "nemoclaw", "demo"))
+            tasks = config["tasks"]
+            model = tasks["deploy-nemoclaw"]["inference_model"]
+            self.assertNotIn("3.5", model)
+            self.assertEqual(tasks["aiperf"]["targets"][f"{provider}-direct"]["models"], [model])
+            self.assertNotIn("moe_backend", tasks["deploy-vllm"]["vllm_args"])
+            self.assertNotIn("NIM_PASSTHROUGH_ARGS", tasks["deploy-nim"]["container_env"])
+
+
 class CacheLifecycleTest(unittest.TestCase):
     def test_generated_destroy_and_purge(self):
         import yaml

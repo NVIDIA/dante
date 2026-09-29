@@ -1674,7 +1674,7 @@ func TestNemotronOllamaCapabilitiesPreserveConfiguredThinkingMode(t *testing.T) 
 	python := strings.SplitN(script[start:], "<<'PY'\n", 2)[1]
 	python = strings.SplitN(python, "\nPY\n", 2)[0]
 	for _, provider := range []string{"ollama", "custom"} {
-		for _, model := range []string{"nemotron-3-nano:30b", "other-model"} {
+		for _, model := range []string{"nemotron-3-nano:30b", "nemotron-3.5-lightning:30b", "other-model"} {
 			for _, mode := range []string{"off", "high"} {
 				t.Run(provider+"/"+model+"/"+mode, func(t *testing.T) {
 					root := t.TempDir()
@@ -1697,7 +1697,7 @@ func TestNemotronOllamaCapabilitiesPreserveConfiguredThinkingMode(t *testing.T) 
 					effortMap := compat["reasoningEffortMap"].(map[string]any)
 					assert.Equal(t, compat["supportsUsageInStreaming"], any(true))
 					assert.Equal(t, effortMap["low"], any("low"))
-					expected := provider == "ollama" && model == "nemotron-3-nano:30b"
+					expected := provider == "ollama" && (model == "nemotron-3-nano:30b" || model == "nemotron-3.5-lightning:30b")
 					assert.Equal(t, selected["reasoning"], any(expected))
 					if expected {
 						assert.Equal(t, compat["supportsReasoningEffort"], any(true))
