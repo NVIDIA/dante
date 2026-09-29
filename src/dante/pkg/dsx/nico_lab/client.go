@@ -24,6 +24,50 @@ type Client struct {
 	sshClient dante_ssh.Client
 }
 
+// ensureBuildToolsScript installs the NICo build host tools DANTE knows how
+// to provision when they are missing. It only covers the toolchain actually
+// required by checkout-nico-source/build-nico-images: apt packages for
+// git/make/docker, and upstream install scripts for helm/helmfile, since none
+// of those ship a recent enough version (or any version) in every base image
+// DANTE targets. docker buildx ships as a separate CLI plugin, not a binary
+// `command -v` can see, so it is reconciled unconditionally whenever docker
+// is present rather than being added to the command list.
+const ensureBuildToolsScript = `for candidate_command in %s; do
+  command -v "${candidate_command}" >/dev/null 2>&1 && continue
+  case "${candidate_command}" in
+    git|make)
+      sudo apt-get update -qq
+      sudo apt-get install -y -qq "${candidate_command}"
+      ;;
+    docker)
+      sudo apt-get update -qq
+      sudo apt-get install -y -qq docker.io
+      sudo systemctl enable --now docker
+      sudo usermod -aG docker "$(id -un)"
+      ;;
+    helm)
+      curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | sudo bash
+      ;;
+    helmfile)
+      helmfile_arch="$(uname -m)"
+      case "${helmfile_arch}" in aarch64) helmfile_arch=arm64 ;; x86_64) helmfile_arch=amd64 ;; esac
+      helmfile_version="$(curl -fsSL https://api.github.com/repos/helmfile/helmfile/releases/latest | grep -m1 '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/')"
+      curl -fsSL -o /tmp/helmfile.tar.gz "https://github.com/helmfile/helmfile/releases/download/v${helmfile_version}/helmfile_${helmfile_version}_linux_${helmfile_arch}.tar.gz"
+      sudo tar -xzf /tmp/helmfile.tar.gz -C /usr/local/bin helmfile
+      rm -f /tmp/helmfile.tar.gz
+      ;;
+  esac
+done
+if command -v docker >/dev/null 2>&1 && ! docker buildx version >/dev/null 2>&1; then
+  mkdir -p "${HOME}/.docker/cli-plugins"
+  buildx_arch="$(uname -m)"
+  case "${buildx_arch}" in aarch64) buildx_arch=arm64 ;; x86_64) buildx_arch=amd64 ;; esac
+  buildx_version="$(curl -fsSL https://api.github.com/repos/docker/buildx/releases/latest | grep -m1 '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/')"
+  curl -fsSL -o "${HOME}/.docker/cli-plugins/docker-buildx" "https://github.com/docker/buildx/releases/download/v${buildx_version}/buildx-v${buildx_version}.linux-${buildx_arch}"
+  chmod +x "${HOME}/.docker/cli-plugins/docker-buildx"
+fi
+`
+
 const reconcileBuildxBuilderScript = `builder_create_args=(--name "${builder_name}" --driver docker-container --driver-opt network=host)
 if [ -n "${builder_config}" ]; then
   builder_create_args+=(--buildkitd-config "${builder_config}")
@@ -236,6 +280,10 @@ func (c Client) ValidateBuildHost(req BuildHostRequest) (BuildHostResult, error)
 		fmt.Fprintf(&commandChecks, "command -v %s >/dev/null || { echo %s >&2; exit 1; }\n",
 			shellQuote(command), shellQuote("required NICo build command is unavailable: "+command))
 	}
+	installBlock := ""
+	if req.InstallMissing {
+		installBlock = fmt.Sprintf(ensureBuildToolsScript, strings.Join(requiredCommands, " "))
+	}
 	script := fmt.Sprintf(`
 root=%s
 os_name="$(uname -s | tr '[:upper:]' '[:lower:]')"
@@ -252,6 +300,7 @@ for required in Makefile helm/Chart.yaml helm-prereqs/setup.sh; do
   [ -e "${root}/${required}" ] || { echo "NICo checkout is missing ${required} under ${root}" >&2; exit 1; }
 done
 %s
+%s
 free_disk_gb="$(df -Pk "${root}" | awk 'NR==2 {print int($4/1024/1024)}')"
 if [ "${free_disk_gb}" -lt %d ]; then
   echo "NICo build host has ${free_disk_gb} GB free; at least %d GB is required" >&2
@@ -260,7 +309,7 @@ fi
 printf 'DANTE_NICO_OS=%%s\n' "${os_name}"
 printf 'DANTE_NICO_ARCH=%%s\n' "${architecture}"
 printf 'DANTE_NICO_FREE_DISK_GB=%%s\n' "${free_disk_gb}"
-`, shellQuote(root), shellBool(req.RequireLinux), commandChecks.String(), req.MinimumDiskGB, req.MinimumDiskGB)
+`, shellQuote(root), shellBool(req.RequireLinux), installBlock, commandChecks.String(), req.MinimumDiskGB, req.MinimumDiskGB)
 	output, err := c.run(script)
 	result := BuildHostResult{
 		OperatingSystem: markerValue(output, "DANTE_NICO_OS"),

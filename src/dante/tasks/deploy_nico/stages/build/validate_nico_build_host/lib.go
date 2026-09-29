@@ -37,7 +37,7 @@ func (t stage) run(prior *stages.Results) error {
 	}
 	commands := t.conf.Commands
 	if len(commands) == 0 {
-		commands = []string{"git", "make", "docker", "helmfile"}
+		commands = []string{"git", "make", "docker", "helm", "helmfile"}
 	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, stageName)
 	if err != nil {
@@ -46,7 +46,9 @@ func (t stage) run(prior *stages.Results) error {
 	defer closeSSH()
 	result, err := nico_lab.NewClient(sshClient).ValidateBuildHost(nico_lab.BuildHostRequest{
 		SourcePath: t.conf.SourcePath, MinimumDiskGB: t.conf.MinimumDiskGB,
-		RequireLinux: t.conf.RequireLinux == nil || *t.conf.RequireLinux, Commands: commands,
+		RequireLinux:   t.conf.RequireLinux == nil || *t.conf.RequireLinux,
+		Commands:       commands,
+		InstallMissing: t.conf.InstallMissing == nil || *t.conf.InstallMissing,
 	})
 	if err != nil {
 		return err

@@ -18,10 +18,11 @@ type SourceCheckoutResult struct {
 }
 
 type BuildHostRequest struct {
-	SourcePath    string
-	MinimumDiskGB int
-	RequireLinux  bool
-	Commands      []string
+	SourcePath     string
+	MinimumDiskGB  int
+	RequireLinux   bool
+	Commands       []string
+	InstallMissing bool
 }
 
 type BuildHostResult struct {
