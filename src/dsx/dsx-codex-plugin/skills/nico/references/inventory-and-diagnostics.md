@@ -21,9 +21,10 @@ question does not require a full healthcheck or a sweep of every saved service.
 For “how do I handle ticketing and failures,” explain a practical incident flow:
 identify the affected resource, inspect status/history and relevant dependencies,
 collect sanitized evidence for the operator's support channel, then verify recovery.
-Do not claim a built-in ticket integration, configured alert delivery, or an SLA
-without supporting configuration or documentation. Existing support processes can
-receive the evidence. No current incident is required to teach this workflow;
+Use the operator's existing support process for ticket submission and routing;
+explain how NICo evidence fits that process. If asked about a particular integration
+or service commitment, verify its configured behavior before describing it.
+No current incident is required to teach this workflow;
 query a relevant resource if its history helps illustrate the process. Keep generic
 support advice distinct from product features through the wording, without labeling
 every step as an inference. Retry uncertain writes only after reconciling resource
