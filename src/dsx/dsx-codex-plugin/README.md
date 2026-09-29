@@ -31,6 +31,11 @@ user state and remain usable during the transition.
 
 ## Demo entry point
 
+For a separate desktop using Nemotron or another custom model provider while
+keeping normal Codex/Astra available, use the
+[desktop launcher](docs/codex-desktop.md). The script lives in `scripts/` and can
+also be copied on its own to a demo machine.
+
 Use `$dsx-demo` to open the ten-question picker and guided onboarding choices in
 Codex. Select a question to preview it, then ask it in the current conversation;
 the host may request confirmation. The same picker can start or resume the existing

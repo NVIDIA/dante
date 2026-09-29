@@ -1,0 +1,127 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Normal and custom-provider Codex desktop instances
+
+Use `scripts/codex_desktop.py` to keep your normal Codex desktop with Astra and
+the other default models, alongside a separate window using a custom backend.
+The custom instance connects directly to the provider. No local model router,
+proxy, background service, or modification to the application is involved.
+
+## Launch
+
+From this plugin directory:
+
+```sh
+python3 scripts/codex_desktop.py default
+python3 scripts/codex_desktop.py nemotron
+```
+
+`default` opens or focuses the normal desktop, using its normal app data and
+`~/.codex`. It does not change the configuration. `nemotron` opens an independent
+desktop using `nvidia/nvidia/nemotron-3.5-lightning` at
+`https://inference-api.nvidia.com/v1`. It reads `OPENAI_API_KEY` from `~/.bashrc`,
+including files with an early non-interactive-shell return. The picker entry is
+**Nemotron 3.5 Lightning (NVIDIA)**.
+
+On the first launch, complete or skip the new window's welcome flow, then switch
+to **Codex** using its upper-left mode selector. Add the desired local project.
+Sign in if the application requests it. The launcher does not copy login tokens,
+browser profiles, projects, plugins, MCP configuration, automations, or task history
+from your development instance. OS-level login storage and files outside the two
+instance directories may still be shared by the application; this is configuration
+isolation, not an OS security boundary.
+
+For another Responses-compatible provider:
+
+```sh
+python3 scripts/codex_desktop.py custom demo \
+  --base-url https://inference.example.com/v1 \
+  --model provider/company/model \
+  --display-name 'Demo model' \
+  --env-key OPENAI_API_KEY \
+  --key-file "$HOME/.bashrc"
+```
+
+Use your provider's actual endpoint and model ID. After first setup, relaunch with:
+
+```sh
+python3 scripts/codex_desktop.py custom demo
+```
+
+Configuration is saved on first launch. Repeating backend options for an existing
+instance is rejected, so a running window cannot silently keep an older provider.
+Use a new instance name for a different backend. The app's subsequent settings,
+plugin installations, and project choices survive relaunches.
+
+## Options and requirements
+
+Requires Python 3.10+, Codex desktop, and `/bin/bash` when using a key file. The
+launcher is a standalone standard-library Python file and can be copied by itself
+to a demo machine, or used from a copied plugin directory. Codex and Python must
+already be installed. Windows is not supported by this launcher.
+
+| Option | Purpose |
+| --- | --- |
+| `--app PATH` | Desktop executable or macOS `.app` bundle; do not pass the Codex CLI |
+| `--prepare-only` | Create/validate the custom configuration without opening a window; default mode performs no writes |
+| `--state-dir PATH` | Parent directory for custom instances; defaults to `~/.local/share/dsx-codex-plugin/desktop` |
+| `--base-url URL` | API base URL, usually ending in `/v1`; omit `/responses` and `/chat/completions` |
+| `--model ID` | Provider's exact model identifier |
+| `--display-name NAME` | Picker label; defaults to the model identifier |
+| `--env-key NAME` | Credential environment variable name; defaults to `OPENAI_API_KEY` |
+| `--key-file PATH` | Bash file defining the variable; optional for generic custom instances, defaults to `~/.bashrc` for Nemotron |
+| `--no-auth` | Backend requires no authentication; mutually exclusive with `--key-file` |
+| `--context-window N` | Local token budget, default 32768; not a claim about the model's maximum |
+
+With no key file, export the selected variable before launching. With a key file,
+the runtime reads the variable through a credential command; startup banners are
+excluded from its output. Key values are never saved in launcher configuration,
+printed, or included in command-line arguments. Provision the key on each demo
+machine separately. Remote providers require HTTPS; HTTP is accepted for loopback
+endpoints. The script validates credential availability without making inference
+requests.
+
+## Instance layout and compatibility
+
+Each custom name gets:
+
+```text
+~/.local/share/dsx-codex-plugin/desktop/NAME/
+  backend.json         # Nonsecret endpoint/model and credential-source references
+  codex/config.toml    # Independent Codex settings
+  codex/models.json    # Named custom-model catalog
+  app-data/            # Independent desktop preferences and instance lock
+  desktop.log          # Application startup output
+```
+
+The launcher passes both `CODEX_HOME` and `CODEX_ELECTRON_USER_DATA_PATH`, plus
+`--user-data-dir`. Changing only `CODEX_HOME` is insufficient for two independent
+desktop instances. Launching the same name again focuses that instance. Closing
+the custom window does not reconfigure the normal instance. `default` clears these
+custom overrides even when invoked from a custom instance's terminal.
+
+Install the DSX plugin in the custom window if needed, and configure its MCP
+connections there. A user-level DSX connection registry remains shared unless
+`NICO_CONNECTIONS_FILE` selects a different registry. Projects may also have
+their own `.codex/config.toml`; check those if a project overrides your model.
+
+The backend must implement the **Responses API**, including streaming and tools.
+A Chat Completions endpoint alone is insufficient for the tested Codex runtime.
+NVIDIA accepted `/v1/responses` for this exact Nemotron model, including a shell
+tool round trip. Other providers need their own compatibility check. The generic
+catalog advertises text and function tools; image input, hosted search, adjustable
+reasoning, and provider-specific tools are not advertised.
+
+Linux launch and concurrent windows were checked with desktop `26.901.51231` and
+bundled Codex `0.153.4`. macOS command construction is unit-tested; a real macOS
+launch has not been tested. These application environment hooks may change in
+future desktop builds. The launcher leaves startup logs in the instance directory.
+
+Run the offline launcher tests from the plugin root:
+
+```sh
+python3 -m unittest discover -s tests -p test_codex_desktop.py -v
+```
