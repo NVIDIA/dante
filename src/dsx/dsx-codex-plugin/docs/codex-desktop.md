@@ -17,6 +17,7 @@ From this plugin directory:
 ```sh
 python3 scripts/codex_desktop.py default
 python3 scripts/codex_desktop.py nemotron
+python3 scripts/codex_desktop.py qwen
 ```
 
 `default` opens or focuses the normal desktop, using its normal app data and
@@ -25,6 +26,11 @@ desktop using `nvidia/nvidia/nemotron-3-super-v3` at
 `https://inference-api.nvidia.com/v1`. It reads `OPENAI_API_KEY` from `~/.bashrc`,
 including files with an early non-interactive-shell return. The picker entry is
 **Nemotron 3 Super v3 (NVIDIA)**.
+
+`qwen` uses the same isolation and credential defaults for an independent desktop
+with `nvidia/qwen/qwen3.6-35b-a3b`. The picker entry is
+**Qwen 3.6 35B A3B (NVIDIA)**. See the [Qwen preset notes](codex-qwen.md) for API
+compatibility details.
 
 To upgrade an existing Lightning instance, close that custom desktop window and run:
 
@@ -87,7 +93,7 @@ already be installed. Windows is not supported by this launcher.
 | `--env-key NAME` | Credential environment variable name; defaults to `OPENAI_API_KEY` |
 | `--key-file PATH` | Bash file defining the variable; optional for generic custom instances, defaults to `~/.bashrc` for Nemotron |
 | `--no-auth` | Backend requires no authentication; mutually exclusive with `--key-file` |
-| `--context-window N` | Local token budget; custom default 32768, Nemotron default 1048576 |
+| `--context-window N` | Local token budget; custom/Qwen default 32768, Nemotron default 1048576 |
 
 With no key file, export the selected variable before launching. With a key file,
 the runtime reads the variable through a credential command; startup banners are
