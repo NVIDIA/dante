@@ -24,7 +24,6 @@ import (
 	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/releases/deploy_nico_rest/types"
 	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/releases/deploy_nico_site_agent/types"
 	import_nico_expected_inventory "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/import_nico_expected_inventory/types"
-	nico_add_machine_a_tron_instance "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/nico_add_machine_a_tron_instance/types"
 	register_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/register_nico_simulator_site/types"
 	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/source/checkout_nico_source/types"
 	analyze_nico_run "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/validate/analyze_nico_run/types"
@@ -49,42 +48,40 @@ const (
 type Config struct {
 	ClusterBackend         string                       `yaml:"cluster_backend" default:"microk8s" helptext:"Kubernetes backend for the NICo control plane: microk8s (deploy-nico-microk8s, then export-nico-kubeconfig) or k3s (deploy-nico-k3s, then configure-nico-registry-trust)"`
 	DPFLifecycle           DPFLifecycleConfig           `yaml:"dpf_lifecycle" helptext:"Selects the DPF stages (prepare-nico-dpf, with install-nico-vm-prereqs moved ahead of it when vm_lifecycle is enabled)"`
-	MachineATronLifecycle  MachineATronLifecycleConfig  `yaml:"machine_a_tron_lifecycle" helptext:"Selects the nico-add-machine-a-tron-instance stage, which runs after the NICo releases"`
 	SimulatorSiteLifecycle SimulatorSiteLifecycleConfig `yaml:"simulator_site_lifecycle" helptext:"Selects build-nico-simulator-images (after build-nico-images) and register-nico-simulator-site plus import-nico-expected-inventory (after the NICo releases)"`
 	VMLifecycle            *bool                        `yaml:"vm_lifecycle" default:"true" helptext:"Run install-nico-vm-prereqs, deploy-nico-vms, and exercise-nico-machine-flow"`
 	RecreateHosts          *bool                        `yaml:"recreate_hosts" default:"false" helptext:"Run recreate-nico-hosts after deploy-nico-vms; requires vm_lifecycle and uses the deploy-nico-vms configuration"`
 	HardwareValidation     *bool                        `yaml:"hardware_validation" default:"false" helptext:"Run validate-nico-hardware after the VM lifecycle stages"`
 
-	CheckoutNicoSource          checkout_nico_source.Config             `yaml:"checkout-nico-source" helptext:"Configuration for the checkout-nico-source stage. Clones or updates a pinned unified NICo source checkout"`
-	ValidateNicoBuildHost       validate_nico_build_host.Config         `yaml:"validate-nico-build-host" helptext:"Configuration for the validate-nico-build-host stage. Validates the Linux host, NICo checkout, tools, architecture, and free disk space before building images"`
-	DeployNicoRegistry          deploy_nico_registry.Config             `yaml:"deploy-nico-registry" helptext:"Configuration for the deploy-nico-registry stage. Deploys an idempotent persistent OCI registry for NICo lab images"`
-	ValidateNicoRegistry        validate_nico_registry.Config           `yaml:"validate-nico-registry" helptext:"Configuration for the validate-nico-registry stage. Validates registry reachability and the requested NICo image manifests"`
-	BuildNicoImages             build_nico_images.Config                `yaml:"build-nico-images" helptext:"Configuration for the build-nico-images stage. Builds and publishes unified NICo images, including machine-a-tron by default"`
-	BuildNicoSimulatorImages    build_nico_simulator_images.Config      `yaml:"build-nico-simulator-images" helptext:"Configuration for the build-nico-simulator-images stage. Clones pinned Stratum and RMS sources, builds native images and publishes them to the configured registry"`
-	ConfigureNicoRegistryTrust  configure_nico_registry_trust.Config    `yaml:"configure-nico-registry-trust" helptext:"Configuration for the configure-nico-registry-trust stage. Installs explicit K3s registry transport or certificate trust on the current cluster node"`
-	DeployNicoMicrok8s          deploy_nico_microk8s.Config             `yaml:"deploy-nico-microk8s" helptext:"Configuration for the deploy-nico-microk8s stage. Installs or reuses MicroK8s with Multus networking on the remote NICo host"`
-	DeployNicoK3s               deploy_nico_k3s.Config                  `yaml:"deploy-nico-k3s" helptext:"Configuration for the deploy-nico-k3s stage. Installs the current host as an independently configured K3s server or agent for the NICo lab"`
-	ExportNicoKubeconfig        export_nico_kubeconfig.Config           `yaml:"export-nico-kubeconfig" helptext:"Configuration for the export-nico-kubeconfig stage. Securely exports the remote NICo MicroK8s kubeconfig into the current DANTE run report"`
-	PrepareNicoLabConfig        prepare_nico_lab_config.Config          `yaml:"prepare-nico-lab-config" helptext:"Configuration for the prepare-nico-lab-config stage. Creates a detached NICo worktree with explicit non-HA services and isolated admin and OOB networks"`
-	ConfigureNico               configure_nico.Config                   `yaml:"configure-nico" helptext:"Configuration for the configure-nico stage. Discovers and validates site-specific NVIDIA Infrastructure Controller configuration"`
-	PrepareNicoDpf              prepare_nico_dpf.Config                 `yaml:"prepare-nico-dpf" helptext:"Configuration for the prepare-nico-dpf stage. Prepares DPF boot images, CNI, modeled networks and NICo values for the existing MicroK8s control plane"`
-	DeployNicoPrerequisites     deploy_nico_prerequisites.Config        `yaml:"deploy-nico-prerequisites" helptext:"Configuration for the deploy-nico-prerequisites stage. Deploys or reuses the ordered storage, PostgreSQL, MetalLB, PKI, Vault, and External Secrets prerequisites for NICo"`
-	DeployNicoCore              deploy_nico_core.Config                 `yaml:"deploy-nico-core" helptext:"Configuration for the deploy-nico-core stage. Installs or upgrades the NICo Core Helm release"`
-	DeployNicoRest              deploy_nico_rest.Config                 `yaml:"deploy-nico-rest" helptext:"Configuration for the deploy-nico-rest stage. Installs or upgrades the NICo REST control-plane Helm release"`
-	DeployNicoFlow              deploy_nico_flow.Config                 `yaml:"deploy-nico-flow" helptext:"Configuration for the deploy-nico-flow stage. Installs or upgrades the NICo Flow Helm release"`
-	DeployNicoSiteAgent         deploy_nico_site_agent.Config           `yaml:"deploy-nico-site-agent" helptext:"Configuration for the deploy-nico-site-agent stage. Installs or upgrades the NICo REST site-agent Helm release"`
-	DeployNicoOpenapi           deploy_nico_openapi.Config              `yaml:"deploy-nico-openapi" helptext:"Configuration for the deploy-nico-openapi stage. Serves the NICo REST OpenAPI specification with stateless browser mocks from a remote Swagger UI container and opens a Dante-owned SSH forward"`
-	InstallNicoVmPrereqs        install_nico_vm_prereqs.Config          `yaml:"install-nico-vm-prereqs" helptext:"Configuration for the install-nico-vm-prereqs stage. Installs apt-based VM host prerequisites, streams DANTE's bundled vm executable into a workspace-local directory, enables owned user lingering, starts its user daemon, and validates readiness with vm doctor"`
-	DeployNicoVms               deploy_nico_vms.Config                  `yaml:"deploy-nico-vms" helptext:"Configuration for the deploy-nico-vms stage. Creates a scalable NICo managed-host VM lab, directly registers a configurable leading population, and reserves the remaining population for full lifecycle onboarding"`
-	ExerciseNicoMachineFlow     exercise_nico_machine_flow.Config       `yaml:"exercise-nico-machine-flow" helptext:"Configuration for the exercise-nico-machine-flow stage. Onboards managed VMs through Expected Machines, observes DPF provisioning when enabled, or exercises the NICo PXE and Machine lifecycle"`
-	RecreateNicoHosts           recreate_nico_hosts.Config              `yaml:"recreate-nico-hosts" helptext:"Configuration for the recreate-nico-hosts stage. Recreates selected NICo managed-host guests from the current deploy-nico-vms inputs after a recreate-class host change (for example nested_virtualization); DPUs, BMCs, networks and NICo attachment stay up, the hosts re-enter NICo through PXE, and the deploy markers are refreshed"`
-	NicoAddMachineATronInstance nico_add_machine_a_tron_instance.Config `yaml:"nico-add-machine-a-tron-instance" helptext:"Configuration for the nico-add-machine-a-tron-instance stage. Adds a configurable fleet of machine-a-tron simulated hosts to a deployed NICo control plane"`
-	RegisterNicoSimulatorSite   register_nico_simulator_site.Config     `yaml:"register-nico-simulator-site" helptext:"Configuration for the register-nico-simulator-site stage. Registers an isolated simulator site through the NICo REST API"`
-	ImportNicoExpectedInventory import_nico_expected_inventory.Config   `yaml:"import-nico-expected-inventory" helptext:"Configuration for the import-nico-expected-inventory stage. Imports observed simulator inventory through the site-scoped NICo Expected Resource APIs"`
-	ValidateNico                validate_nico.Config                    `yaml:"validate-nico" helptext:"Configuration for the validate-nico stage. Validates NICo workload readiness and optional authenticated read-only API behavior"`
-	ValidateNicoHardware        validate_nico_hardware.Config           `yaml:"validate-nico-hardware" helptext:"Configuration for the validate-nico-hardware stage. Measures explicit hardware-network reachability gates without claiming full machine lifecycle certification"`
-	DiagnoseNico                diagnose_nico.Config                    `yaml:"diagnose-nico" helptext:"Configuration for the diagnose-nico stage. Captures read-only Kubernetes state, events, pod descriptions, and container logs from a remote NICo cluster"`
-	AnalyzeNicoRun              analyze_nico_run.Config                 `yaml:"analyze-nico-run" helptext:"Configuration for the analyze-nico-run stage. Builds a NICo-only lifecycle summary for the Visualizer Analysis tab"`
+	CheckoutNicoSource          checkout_nico_source.Config           `yaml:"checkout-nico-source" helptext:"Configuration for the checkout-nico-source stage. Clones or updates a pinned unified NICo source checkout"`
+	ValidateNicoBuildHost       validate_nico_build_host.Config       `yaml:"validate-nico-build-host" helptext:"Configuration for the validate-nico-build-host stage. Validates the Linux host, NICo checkout, tools, architecture, and free disk space before building images"`
+	DeployNicoRegistry          deploy_nico_registry.Config           `yaml:"deploy-nico-registry" helptext:"Configuration for the deploy-nico-registry stage. Deploys an idempotent persistent OCI registry for NICo lab images"`
+	ValidateNicoRegistry        validate_nico_registry.Config         `yaml:"validate-nico-registry" helptext:"Configuration for the validate-nico-registry stage. Validates registry reachability and the requested NICo image manifests"`
+	BuildNicoImages             build_nico_images.Config              `yaml:"build-nico-images" helptext:"Configuration for the build-nico-images stage. Builds and publishes unified NICo images, including machine-a-tron by default"`
+	BuildNicoSimulatorImages    build_nico_simulator_images.Config    `yaml:"build-nico-simulator-images" helptext:"Configuration for the build-nico-simulator-images stage. Clones pinned Stratum and RMS sources, builds native images and publishes them to the configured registry"`
+	ConfigureNicoRegistryTrust  configure_nico_registry_trust.Config  `yaml:"configure-nico-registry-trust" helptext:"Configuration for the configure-nico-registry-trust stage. Installs explicit K3s registry transport or certificate trust on the current cluster node"`
+	DeployNicoMicrok8s          deploy_nico_microk8s.Config           `yaml:"deploy-nico-microk8s" helptext:"Configuration for the deploy-nico-microk8s stage. Installs or reuses MicroK8s with Multus networking on the remote NICo host"`
+	DeployNicoK3s               deploy_nico_k3s.Config                `yaml:"deploy-nico-k3s" helptext:"Configuration for the deploy-nico-k3s stage. Installs the current host as an independently configured K3s server or agent for the NICo lab"`
+	ExportNicoKubeconfig        export_nico_kubeconfig.Config         `yaml:"export-nico-kubeconfig" helptext:"Configuration for the export-nico-kubeconfig stage. Securely exports the remote NICo MicroK8s kubeconfig into the current DANTE run report"`
+	PrepareNicoLabConfig        prepare_nico_lab_config.Config        `yaml:"prepare-nico-lab-config" helptext:"Configuration for the prepare-nico-lab-config stage. Creates a detached NICo worktree with explicit non-HA services and isolated admin and OOB networks"`
+	ConfigureNico               configure_nico.Config                 `yaml:"configure-nico" helptext:"Configuration for the configure-nico stage. Discovers and validates site-specific NVIDIA Infrastructure Controller configuration"`
+	PrepareNicoDpf              prepare_nico_dpf.Config               `yaml:"prepare-nico-dpf" helptext:"Configuration for the prepare-nico-dpf stage. Prepares DPF boot images, CNI, modeled networks and NICo values for the existing MicroK8s control plane"`
+	DeployNicoPrerequisites     deploy_nico_prerequisites.Config      `yaml:"deploy-nico-prerequisites" helptext:"Configuration for the deploy-nico-prerequisites stage. Deploys or reuses the ordered storage, PostgreSQL, MetalLB, PKI, Vault, and External Secrets prerequisites for NICo"`
+	DeployNicoCore              deploy_nico_core.Config               `yaml:"deploy-nico-core" helptext:"Configuration for the deploy-nico-core stage. Installs or upgrades the NICo Core Helm release"`
+	DeployNicoRest              deploy_nico_rest.Config               `yaml:"deploy-nico-rest" helptext:"Configuration for the deploy-nico-rest stage. Installs or upgrades the NICo REST control-plane Helm release"`
+	DeployNicoFlow              deploy_nico_flow.Config               `yaml:"deploy-nico-flow" helptext:"Configuration for the deploy-nico-flow stage. Installs or upgrades the NICo Flow Helm release"`
+	DeployNicoSiteAgent         deploy_nico_site_agent.Config         `yaml:"deploy-nico-site-agent" helptext:"Configuration for the deploy-nico-site-agent stage. Installs or upgrades the NICo REST site-agent Helm release"`
+	DeployNicoOpenapi           deploy_nico_openapi.Config            `yaml:"deploy-nico-openapi" helptext:"Configuration for the deploy-nico-openapi stage. Serves the NICo REST OpenAPI specification with stateless browser mocks from a remote Swagger UI container and opens a Dante-owned SSH forward"`
+	InstallNicoVmPrereqs        install_nico_vm_prereqs.Config        `yaml:"install-nico-vm-prereqs" helptext:"Configuration for the install-nico-vm-prereqs stage. Installs apt-based VM host prerequisites, streams DANTE's bundled vm executable into a workspace-local directory, enables owned user lingering, starts its user daemon, and validates readiness with vm doctor"`
+	DeployNicoVms               deploy_nico_vms.Config                `yaml:"deploy-nico-vms" helptext:"Configuration for the deploy-nico-vms stage. Creates a scalable NICo managed-host VM lab, directly registers a configurable leading population, and reserves the remaining population for full lifecycle onboarding"`
+	ExerciseNicoMachineFlow     exercise_nico_machine_flow.Config     `yaml:"exercise-nico-machine-flow" helptext:"Configuration for the exercise-nico-machine-flow stage. Onboards managed VMs through Expected Machines, observes DPF provisioning when enabled, or exercises the NICo PXE and Machine lifecycle"`
+	RecreateNicoHosts           recreate_nico_hosts.Config            `yaml:"recreate-nico-hosts" helptext:"Configuration for the recreate-nico-hosts stage. Recreates selected NICo managed-host guests from the current deploy-nico-vms inputs after a recreate-class host change (for example nested_virtualization); DPUs, BMCs, networks and NICo attachment stay up, the hosts re-enter NICo through PXE, and the deploy markers are refreshed"`
+	RegisterNicoSimulatorSite   register_nico_simulator_site.Config   `yaml:"register-nico-simulator-site" helptext:"Configuration for the register-nico-simulator-site stage. Registers an isolated simulator site through the NICo REST API"`
+	ImportNicoExpectedInventory import_nico_expected_inventory.Config `yaml:"import-nico-expected-inventory" helptext:"Configuration for the import-nico-expected-inventory stage. Imports observed simulator inventory through the site-scoped NICo Expected Resource APIs"`
+	ValidateNico                validate_nico.Config                  `yaml:"validate-nico" helptext:"Configuration for the validate-nico stage. Validates NICo workload readiness and optional authenticated read-only API behavior"`
+	ValidateNicoHardware        validate_nico_hardware.Config         `yaml:"validate-nico-hardware" helptext:"Configuration for the validate-nico-hardware stage. Measures explicit hardware-network reachability gates without claiming full machine lifecycle certification"`
+	DiagnoseNico                diagnose_nico.Config                  `yaml:"diagnose-nico" helptext:"Configuration for the diagnose-nico stage. Captures read-only Kubernetes state, events, pod descriptions, and container logs from a remote NICo cluster"`
+	AnalyzeNicoRun              analyze_nico_run.Config               `yaml:"analyze-nico-run" helptext:"Configuration for the analyze-nico-run stage. Builds a NICo-only lifecycle summary for the Visualizer Analysis tab"`
 }
 
 // DPFLifecycleConfig selects the DPF stages. It is distinct from the dpf blocks
@@ -92,11 +89,6 @@ type Config struct {
 // behavior once it runs.
 type DPFLifecycleConfig struct {
 	Enabled *bool `yaml:"enabled" default:"false" helptext:"Run prepare-nico-dpf and order install-nico-vm-prereqs ahead of it"`
-}
-
-// MachineATronLifecycleConfig selects the machine-a-tron simulator stages.
-type MachineATronLifecycleConfig struct {
-	Enabled *bool `yaml:"enabled" default:"false" helptext:"Run nico-add-machine-a-tron-instance"`
 }
 
 // SimulatorSiteLifecycleConfig selects the isolated simulator-site stages.
@@ -108,34 +100,33 @@ type SimulatorSiteLifecycleConfig struct {
 // workflow. Skipped stages retain earlier outputs across deploy-nico invocations;
 // a nil field means the stage has not produced a result.
 type Result struct {
-	CheckoutNicoSource          *checkout_nico_source.Result             `yaml:"checkout-nico-source"`
-	ValidateNicoBuildHost       *validate_nico_build_host.Result         `yaml:"validate-nico-build-host"`
-	DeployNicoRegistry          *deploy_nico_registry.Result             `yaml:"deploy-nico-registry"`
-	ValidateNicoRegistry        *validate_nico_registry.Result           `yaml:"validate-nico-registry"`
-	BuildNicoImages             *build_nico_images.Result                `yaml:"build-nico-images"`
-	BuildNicoSimulatorImages    *build_nico_simulator_images.Result      `yaml:"build-nico-simulator-images"`
-	ConfigureNicoRegistryTrust  *configure_nico_registry_trust.Result    `yaml:"configure-nico-registry-trust"`
-	DeployNicoMicrok8s          *deploy_nico_microk8s.Result             `yaml:"deploy-nico-microk8s"`
-	DeployNicoK3s               *deploy_nico_k3s.Result                  `yaml:"deploy-nico-k3s"`
-	ExportNicoKubeconfig        *export_nico_kubeconfig.Result           `yaml:"export-nico-kubeconfig"`
-	PrepareNicoLabConfig        *prepare_nico_lab_config.Result          `yaml:"prepare-nico-lab-config"`
-	ConfigureNico               *configure_nico.Result                   `yaml:"configure-nico"`
-	PrepareNicoDpf              *prepare_nico_dpf.Result                 `yaml:"prepare-nico-dpf"`
-	DeployNicoPrerequisites     *deploy_nico_prerequisites.Result        `yaml:"deploy-nico-prerequisites"`
-	DeployNicoCore              *deploy_nico_core.Result                 `yaml:"deploy-nico-core"`
-	DeployNicoRest              *deploy_nico_rest.Result                 `yaml:"deploy-nico-rest"`
-	DeployNicoFlow              *deploy_nico_flow.Result                 `yaml:"deploy-nico-flow"`
-	DeployNicoSiteAgent         *deploy_nico_site_agent.Result           `yaml:"deploy-nico-site-agent"`
-	DeployNicoOpenapi           *deploy_nico_openapi.Result              `yaml:"deploy-nico-openapi"`
-	InstallNicoVmPrereqs        *install_nico_vm_prereqs.Result          `yaml:"install-nico-vm-prereqs"`
-	DeployNicoVms               *deploy_nico_vms.Result                  `yaml:"deploy-nico-vms"`
-	ExerciseNicoMachineFlow     *exercise_nico_machine_flow.Result       `yaml:"exercise-nico-machine-flow"`
-	RecreateNicoHosts           *recreate_nico_hosts.Result              `yaml:"recreate-nico-hosts"`
-	NicoAddMachineATronInstance *nico_add_machine_a_tron_instance.Result `yaml:"nico-add-machine-a-tron-instance"`
-	RegisterNicoSimulatorSite   *register_nico_simulator_site.Result     `yaml:"register-nico-simulator-site"`
-	ImportNicoExpectedInventory *import_nico_expected_inventory.Result   `yaml:"import-nico-expected-inventory"`
-	ValidateNico                *validate_nico.Result                    `yaml:"validate-nico"`
-	ValidateNicoHardware        *validate_nico_hardware.Result           `yaml:"validate-nico-hardware"`
-	DiagnoseNico                *diagnose_nico.Result                    `yaml:"diagnose-nico"`
-	AnalyzeNicoRun              *analyze_nico_run.Result                 `yaml:"analyze-nico-run"`
+	CheckoutNicoSource          *checkout_nico_source.Result           `yaml:"checkout-nico-source"`
+	ValidateNicoBuildHost       *validate_nico_build_host.Result       `yaml:"validate-nico-build-host"`
+	DeployNicoRegistry          *deploy_nico_registry.Result           `yaml:"deploy-nico-registry"`
+	ValidateNicoRegistry        *validate_nico_registry.Result         `yaml:"validate-nico-registry"`
+	BuildNicoImages             *build_nico_images.Result              `yaml:"build-nico-images"`
+	BuildNicoSimulatorImages    *build_nico_simulator_images.Result    `yaml:"build-nico-simulator-images"`
+	ConfigureNicoRegistryTrust  *configure_nico_registry_trust.Result  `yaml:"configure-nico-registry-trust"`
+	DeployNicoMicrok8s          *deploy_nico_microk8s.Result           `yaml:"deploy-nico-microk8s"`
+	DeployNicoK3s               *deploy_nico_k3s.Result                `yaml:"deploy-nico-k3s"`
+	ExportNicoKubeconfig        *export_nico_kubeconfig.Result         `yaml:"export-nico-kubeconfig"`
+	PrepareNicoLabConfig        *prepare_nico_lab_config.Result        `yaml:"prepare-nico-lab-config"`
+	ConfigureNico               *configure_nico.Result                 `yaml:"configure-nico"`
+	PrepareNicoDpf              *prepare_nico_dpf.Result               `yaml:"prepare-nico-dpf"`
+	DeployNicoPrerequisites     *deploy_nico_prerequisites.Result      `yaml:"deploy-nico-prerequisites"`
+	DeployNicoCore              *deploy_nico_core.Result               `yaml:"deploy-nico-core"`
+	DeployNicoRest              *deploy_nico_rest.Result               `yaml:"deploy-nico-rest"`
+	DeployNicoFlow              *deploy_nico_flow.Result               `yaml:"deploy-nico-flow"`
+	DeployNicoSiteAgent         *deploy_nico_site_agent.Result         `yaml:"deploy-nico-site-agent"`
+	DeployNicoOpenapi           *deploy_nico_openapi.Result            `yaml:"deploy-nico-openapi"`
+	InstallNicoVmPrereqs        *install_nico_vm_prereqs.Result        `yaml:"install-nico-vm-prereqs"`
+	DeployNicoVms               *deploy_nico_vms.Result                `yaml:"deploy-nico-vms"`
+	ExerciseNicoMachineFlow     *exercise_nico_machine_flow.Result     `yaml:"exercise-nico-machine-flow"`
+	RecreateNicoHosts           *recreate_nico_hosts.Result            `yaml:"recreate-nico-hosts"`
+	RegisterNicoSimulatorSite   *register_nico_simulator_site.Result   `yaml:"register-nico-simulator-site"`
+	ImportNicoExpectedInventory *import_nico_expected_inventory.Result `yaml:"import-nico-expected-inventory"`
+	ValidateNico                *validate_nico.Result                  `yaml:"validate-nico"`
+	ValidateNicoHardware        *validate_nico_hardware.Result         `yaml:"validate-nico-hardware"`
+	DiagnoseNico                *diagnose_nico.Result                  `yaml:"diagnose-nico"`
+	AnalyzeNicoRun              *analyze_nico_run.Result               `yaml:"analyze-nico-run"`
 }

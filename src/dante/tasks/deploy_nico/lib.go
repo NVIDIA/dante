@@ -30,7 +30,6 @@ import (
 	deploy_nico_rest "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/releases/deploy_nico_rest"
 	deploy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/releases/deploy_nico_site_agent"
 	import_nico_expected_inventory "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/import_nico_expected_inventory"
-	nico_add_machine_a_tron_instance "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/nico_add_machine_a_tron_instance"
 	register_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/simulator/register_nico_simulator_site"
 	checkout_nico_source "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/source/checkout_nico_source"
 	analyze_nico_run "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/validate/analyze_nico_run"
@@ -151,11 +150,6 @@ func (t Task) deploy(sr *stages.Results) error {
 			return err
 		}
 		if _, err := import_nico_expected_inventory.Run(w, c.ImportNicoExpectedInventory, sr); err != nil {
-			return err
-		}
-	}
-	if enabled(c.MachineATronLifecycle.Enabled) {
-		if _, err := nico_add_machine_a_tron_instance.Run(w, c.NicoAddMachineATronInstance, sr); err != nil {
 			return err
 		}
 	}

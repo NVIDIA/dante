@@ -63,9 +63,6 @@ tasks:
       enabled: true
     simulator_site_lifecycle:
       enabled: false
-    machine_a_tron_lifecycle:
-      enabled: false
-
     checkout-nico-source:
       repository: https://github.com/NVIDIA/infra-controller.git
       # Pin to an exact commit SHA, not a floating branch: build-nico-images.tag
@@ -136,8 +133,6 @@ tasks:
     dpf_lifecycle:
       enabled: true
     simulator_site_lifecycle:
-      enabled: false
-    machine_a_tron_lifecycle:
       enabled: false
 
   deploy-rms:

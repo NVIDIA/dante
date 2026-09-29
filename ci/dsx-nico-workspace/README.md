@@ -22,8 +22,7 @@ self-target variants. Select one of its three workflows in the same Actions UI.
 ## Why it exists
 
 NICo tasks depend on side effects of earlier tasks. `deploy-nico-vms` needs the
-prereqs task to have installed KVM and `vhost_vsock`; `nico-add-machine-a-tron-instance`
-needs a site agent that is already serving; `validate-nico` needs hosts that
+prereqs task to have installed KVM and `vhost_vsock`; `validate-nico` needs hosts that
 something earlier ingested. None of that is declared anywhere, so **the ordering
 is the thing under test**, and a change to it is a change to what a deploy does.
 

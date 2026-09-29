@@ -82,8 +82,6 @@ tasks:
     cluster_backend: microk8s
     dpf_lifecycle:
       enabled: true
-    machine_a_tron_lifecycle:
-      enabled: false
     simulator_site_lifecycle:
       enabled: false
     vm_lifecycle: true
@@ -268,8 +266,6 @@ tasks:
     cluster_backend: microk8s
     dpf_lifecycle:
       enabled: true
-    machine_a_tron_lifecycle:
-      enabled: false
     vm_lifecycle: true
     best_effort: true
     deregister-nico-machines:
