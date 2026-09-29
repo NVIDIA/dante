@@ -69,7 +69,13 @@ tasks:
     checkout-nico-source:
       repository: https://github.com/NVIDIA/infra-controller.git
       # Pin to an exact commit SHA, not a floating branch: build-nico-images.tag
-      # must match this value exactly.
+      # must match this value exactly. Also pin deliberately, not just for
+      # reproducible builds: upstream has reorganized Helm chart layout at
+      # least once (helm/charts/<name>/ -> helm/<name>/) without DANTE's
+      # nico task family being updated for it, so resolving a floating branch
+      # to whatever is newest can silently break prepare-nico-lab-config and
+      # deploy-nico-flow with a FileNotFoundError on values.yaml. Verify a new
+      # pin against a real deploy-nico run before trusting it in this template.
       revision: PINNED_REVISION_SHA
       source_path: /home/REMOTE_USER/nico/infra-controller
       update: true
@@ -137,10 +143,9 @@ tasks:
   deploy-rms:
     namespace: rack-manager
     release: rack-manager
-    # Stage a matching RMS chart on the target before deployment.
-    chart_path: /home/REMOTE_USER/nv-rms/helm
-    image_repository: registry.example.com/lab/rms-api
-    image_tag: REPLACE_WITH_VERSIONED_RMS_TAG
+    repository: https://github.com/dsx-ai-factory/nv-rms.git
+    revision: PINNED_REVISION_SHA
+    source_path: /home/REMOTE_USER/nico/rms-source
     database_mode: memory
     insecure: true
 
