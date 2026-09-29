@@ -45,18 +45,19 @@ func (t stage) run(prior *stages.Results) error {
 		sudoPassword = t.workflowConf.SSH.Password
 	}
 	result, err := nico_lab.NewClient(sshClient).DeployMicrok8s(nico_lab.Microk8sRequest{
-		SudoPassword:       sudoPassword,
-		InstallIfMissing:   t.conf.InstallIfMissing != nil && *t.conf.InstallIfMissing,
-		Channel:            t.conf.Channel,
-		RestartExisting:    t.conf.RestartExisting != nil && *t.conf.RestartExisting,
-		BridgeNetfilter:    t.conf.BridgeNetfilter != nil && *t.conf.BridgeNetfilter,
-		ProxyMode:          t.conf.ProxyMode,
-		EnableDNS:          t.conf.EnableDNS != nil && *t.conf.EnableDNS,
-		EnableHostpath:     t.conf.EnableHostpath != nil && *t.conf.EnableHostpath,
-		EnsureSchedulable:  t.conf.EnsureSchedulable != nil && *t.conf.EnsureSchedulable,
-		InsecureRegistries: t.conf.InsecureRegistries,
-		KubeconfigPath:     t.conf.KubeconfigPath,
-		WaitTimeoutSeconds: t.conf.WaitTimeoutSeconds,
+		SudoPassword:        sudoPassword,
+		InstallIfMissing:    t.conf.InstallIfMissing != nil && *t.conf.InstallIfMissing,
+		Channel:             t.conf.Channel,
+		RestartExisting:     t.conf.RestartExisting != nil && *t.conf.RestartExisting,
+		BridgeNetfilter:     t.conf.BridgeNetfilter != nil && *t.conf.BridgeNetfilter,
+		ProxyMode:           t.conf.ProxyMode,
+		EnableDNS:           t.conf.EnableDNS != nil && *t.conf.EnableDNS,
+		EnableHostpath:      t.conf.EnableHostpath != nil && *t.conf.EnableHostpath,
+		EnsureSchedulable:   t.conf.EnsureSchedulable != nil && *t.conf.EnsureSchedulable,
+		RaiseIPAMBlockLimit: t.conf.RaiseIPAMBlockLimit == nil || *t.conf.RaiseIPAMBlockLimit,
+		InsecureRegistries:  t.conf.InsecureRegistries,
+		KubeconfigPath:      t.conf.KubeconfigPath,
+		WaitTimeoutSeconds:  t.conf.WaitTimeoutSeconds,
 	})
 	if err != nil {
 		return err
