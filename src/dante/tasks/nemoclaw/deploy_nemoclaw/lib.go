@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/cache"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/dashboard"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/dockerdaemon"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/gateway"
@@ -185,6 +186,9 @@ func (t *Task) validateOptions() {
 	}
 	if seconds := t.openClawRestartApprovalTimeoutSeconds(); seconds < 0 || seconds > 300 {
 		log.Suggestion("openclaw_restart_approval_timeout_seconds must be between 0 and 300", &t.workflowConf, &t.workflowConf.Tasks.DeployNemoclaw.OpenClawRestartApprovalTimeoutSeconds, 300)
+	}
+	if !gateway.CLIAdminPolicySupported(t.conf.OpenClawCLIAdminPolicy) {
+		log.Suggestion("openclaw_cli_admin_policy must be manual or managed-local-cli", &t.workflowConf, &t.workflowConf.Tasks.DeployNemoclaw.OpenClawCLIAdminPolicy, "manual")
 	}
 	if t.conf.InferenceProxyPort < 0 || t.conf.InferenceProxyPort > 65535 {
 		log.Suggestion("inference_proxy_port must be between 0 and 65535", &t.workflowConf, &t.workflowConf.Tasks.DeployNemoclaw.InferenceProxyPort, 18000)
@@ -1190,7 +1194,9 @@ func (t Task) buildDeployScript() string {
 	script.WriteString(userservice.SudoScript)
 	script.WriteString(sandbox.LookupScript)
 	script.WriteString(gateway.RestartScript)
+	script.WriteString(gateway.ManagedRestartScript)
 	script.WriteString(hostcli.CleanupScript)
+	script.WriteString(cache.LifecycleScript)
 	script.WriteString(userservice.LifecycleScript)
 	script.WriteString(dockerdaemon.ReloadScript)
 	script.WriteString("export DEBIAN_FRONTEND=noninteractive\n")
@@ -1206,6 +1212,7 @@ func (t Task) buildDeployScript() string {
 	script.WriteString("POLICY_ANSWER=" + shellQuote(t.conf.PolicyAnswer) + "\n")
 	script.WriteString("NEMOCLAW_POLICY_PRESETS_VALUE=" + shellQuote(t.policyPresets()) + "\n")
 	script.WriteString("OPENCLAW_RESTART_APPROVAL_TIMEOUT_SECONDS=" + strconv.Itoa(t.openClawRestartApprovalTimeoutSeconds()) + "\n")
+	script.WriteString("OPENCLAW_CLI_ADMIN_POLICY=" + shellQuote(t.conf.OpenClawCLIAdminPolicy) + "\n")
 	script.WriteString("INSTALL_TIMEOUT_SECONDS=" + strconv.Itoa(t.installTimeoutSeconds()) + "\n")
 	script.WriteString("ONBOARD_SESSION_MODE=" + shellQuote(t.onboardSessionMode()) + "\n")
 	script.WriteString("TARGET_USER=" + shellQuote(t.conf.User) + "\n")
@@ -2439,7 +2446,7 @@ restart_openclaw_gateway_in_sandbox() {
 
   # Current OpenClaw runs under the sandbox supervisor. Killing its process
   # terminates the sandbox; use the native restart handoff and readiness checks.
-  if ! gateway_restart_with_approval_wait "${OPENCLAW_RESTART_APPROVAL_TIMEOUT_SECONDS:-300}" sandbox_network_exec "$container_id" env -u OPENCLAW_HOME -u OPENCLAW_STATE_DIR -u OPENCLAW_CONFIG_PATH openclaw gateway restart --safe --skip-deferral --json; then
+  if ! gateway_restart_with_cli_policy "${OPENCLAW_CLI_ADMIN_POLICY:-manual}" "${OPENCLAW_RESTART_APPROVAL_TIMEOUT_SECONDS:-300}" sandbox_network_exec "$container_id" env -u OPENCLAW_HOME -u OPENCLAW_STATE_DIR -u OPENCLAW_CONFIG_PATH; then
     echo "failed to restart OpenClaw gateway after $restart_reason" >&2
     return 1
   fi
@@ -3284,7 +3291,11 @@ if [ -n "$INFERENCE_CONFIG_ERROR" ]; then
   exit 1
 fi
 install_start_epoch="$(date +%s)"
+prepare_nemoclaw_download_cache
 nemoclaw_install_env=(
+  "npm_config_cache=$NEMOCLAW_DOWNLOAD_CACHE/npm"
+  "PIP_CACHE_DIR=$NEMOCLAW_DOWNLOAD_CACHE/pip"
+  "UV_CACHE_DIR=$NEMOCLAW_DOWNLOAD_CACHE/uv"
   "NEMOCLAW_REPO_ROOT=$INSTALL_DIR"
   "NVIDIA_API_KEY=$NVIDIA_API_KEY"
   "NEMOCLAW_NON_INTERACTIVE=1"

@@ -4,7 +4,9 @@
 package destroy_nemoclaw
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -253,7 +255,7 @@ func TestBuildDestroyScriptIncludesExpectedCleanupSteps(t *testing.T) {
 	assert.Assert(t, strings.Contains(script, "systemctl reload docker"))
 	assert.Assert(t, strings.Contains(script, "INSTALL_DIR='/tmp/nemoclaw'"))
 	assert.Assert(t, strings.Contains(script, "STATE_DIR='~/.dante/nemoclaw'"))
-	assert.Assert(t, strings.Contains(script, "sudo_cmd rm -rf \"$INSTALL_DIR\""))
+	assert.Assert(t, strings.Contains(script, "sudo_cmd rm -rf -- \"$INSTALL_DIR\""))
 	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"delete provider '$provider'\" openshell provider delete \"$provider\""))
 	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"delete root-owned provider '$provider'\" sudo_cmd openshell provider delete \"$provider\""))
 	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"npm unlink global nemoclaw package\" sudo_cmd npm unlink -g nemoclaw"))
@@ -293,4 +295,42 @@ func TestBuildDestroyScriptIsBashSyntaxValid(t *testing.T) {
 
 func boolPtr(v bool) *bool {
 	return &v
+}
+
+func TestDockerCleanupRetainsImagesUntilPurge(t *testing.T) {
+	for _, purge := range []string{"false", "true"} {
+		t.Run(purge, func(t *testing.T) {
+			body := (Task{}).buildDestroyScript()
+			start := strings.Index(body, `if { [ "$REMOVE_DOCKER_ARTIFACTS"`)
+			end := strings.Index(body[start:], `log_step "Restoring Docker daemon configuration"`) + start
+			calls := filepath.Join(t.TempDir(), "docker-calls")
+			mock := `
+log_step() { :; }
+docker() {
+  case "$1 $2" in
+    'info ') return 0 ;;
+    'ps -a') printf 'agent-container nemoclaw:build openshell-default\nregistry-container registry:2 nico-registry\n' ;;
+    'images --format') printf 'agent-image nemoclaw:build\nregistry-image registry:2\n' ;;
+    'volume ls') printf 'openshell-state\nollama\nnim-cache\n' ;;
+    'network ls') printf 'agent-network openshell-network\nother-network bridge\n' ;;
+    *) printf '%s\n' "$*" >> "$CALL_LOG" ;;
+  esac
+}
+`
+			cmd := exec.Command("bash", "-e", "-c", mock+body[start:end])
+			cmd.Env = append(os.Environ(), "PURGE_CACHE="+purge, "REMOVE_DOCKER_ARTIFACTS=true", "REMOVE_DOCKER_IMAGES=false", "CALL_LOG="+calls)
+			output, err := cmd.CombinedOutput()
+			assert.NilError(t, err, string(output))
+			data, err := os.ReadFile(calls)
+			assert.NilError(t, err)
+			got := string(data)
+			assert.Assert(t, strings.Contains(got, "rm -f agent-container"), got)
+			assert.Assert(t, strings.Contains(got, "volume rm -f openshell-state"), got)
+			assert.Assert(t, strings.Contains(got, "network rm agent-network"), got)
+			assert.Equal(t, strings.Contains(got, "rmi -f agent-image"), purge == "true", got)
+			for _, unrelated := range []string{"registry", "ollama", "nim-cache", "other-network", "prune"} {
+				assert.Assert(t, !strings.Contains(got, unrelated), got)
+			}
+		})
+	}
 }
