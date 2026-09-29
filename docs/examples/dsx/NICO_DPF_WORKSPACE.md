@@ -9,7 +9,7 @@ This workspace deploys NICo with DPF on an existing
 single-node MicroK8s cluster. Its 13 VMs are a ToR plus three groups of host,
 DPU, host BMC, and DPU BMC. DPF installs the DPU OS and schedules DPU services.
 The workspace uses Expected Machine enrollment and DPF readiness verification;
-it does not include the normal workspace's Machine-a-Tron fleet or mock data.
+it does not include mock data.
 
 | File | Workflow |
 | --- | --- |

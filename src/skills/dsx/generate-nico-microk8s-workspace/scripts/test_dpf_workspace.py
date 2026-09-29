@@ -56,7 +56,6 @@ class DPFWorkspaceTest(unittest.TestCase):
                         self.assertTrue(settings["dpf_lifecycle"]["enabled"])
                         self.assertTrue(settings["vm_lifecycle"])
                         self.assertNotIn("rms_lifecycle", settings)
-                        self.assertFalse(settings["machine_a_tron_lifecycle"]["enabled"])
                     if "deploy-nico" in config["tasks"]:
                         dn = config["tasks"]["deploy-nico"]
                         self.assertEqual(dn["checkout-nico-source"]["revision"], "a" * 40)

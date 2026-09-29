@@ -33,8 +33,6 @@ tasks:
     vm_lifecycle: false
     dpf_lifecycle:
       enabled: false
-    machine_a_tron_lifecycle:
-      enabled: false
     simulator_site_lifecycle:
       enabled: true
     checkout-nico-source:

@@ -22,7 +22,6 @@ import (
 	destroy_nico_openapi "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/releases/destroy_nico_openapi"
 	destroy_nico_rest "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/releases/destroy_nico_rest"
 	destroy_nico_site_agent "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/releases/destroy_nico_site_agent"
-	destroy_nico_machine_a_tron "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/simulator/destroy_nico_machine_a_tron"
 	deregister_nico_machines "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/vms/deregister_nico_machines"
 	destroy_nico_vms "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/vms/destroy_nico_vms"
 	uninstall_nico_vm_prereqs "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/vms/uninstall_nico_vm_prereqs"
@@ -121,12 +120,6 @@ func (t Task) steps(sr *stages.Results) []step {
 		_, err := destroy_nico_openapi.Run(w, c.DestroyNicoOpenapi, sr)
 		return err
 	})
-	if enabled(c.MachineATronLifecycle.Enabled) {
-		add("destroy-nico-machine-a-tron", func() error {
-			_, err := destroy_nico_machine_a_tron.Run(w, c.DestroyNicoMachineATron, sr)
-			return err
-		})
-	}
 	destroyVMs := func() error {
 		_, err := destroy_nico_vms.Run(w, c.DestroyNicoVms, sr)
 		return err

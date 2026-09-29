@@ -29,7 +29,7 @@ or a speedup from source inspection or a generator test.
 For NICo with StratumSIM only, read [StratumSIM-only workspaces](references/stratumsim.md)
 and use `--stratumsim-only`. That mode uses separate templates and emits two
 distinctly named YAML files. Do not apply the legacy three-file requirement or
-VM/Machine-a-Tron/mock-data requirements below to that mode. Do not modify the
+VM/mock-data requirements below to that mode. Do not modify the
 legacy templates, snapshot check, or existing no-VM snapshots to accommodate it.
 
 Run from a Dante checkout. Use these files as the canonical templates:
@@ -67,7 +67,6 @@ adding or reordering workflow steps:
 |---|---|---|
 | `vm_lifecycle` | both | `install-nico-vm-prereqs`, `deploy-nico-vms`, `exercise-nico-machine-flow`; `deregister-nico-machines`, `destroy-nico-vms`, `uninstall-nico-vm-prereqs` |
 | `dpf_lifecycle.enabled` | both | `prepare-nico-dpf` (VM prerequisites move ahead of it) and DPF teardown ordering |
-| `machine_a_tron_lifecycle.enabled` | both | `nico-add-machine-a-tron-instance`; `destroy-nico-machine-a-tron` |
 | `simulator_site_lifecycle.enabled` | `deploy-nico` | simulator image build, site registration, and inventory import |
 | `recreate_hosts`, `hardware_validation` | `deploy-nico` | `recreate-nico-hosts`, `validate-nico-hardware` |
 
@@ -292,7 +291,7 @@ target host itself.
    - **Stage selection.** Each file defines exactly the orchestrator(s) it
      runs (`deploy-nico`, `destroy-nico`, or both for the combined file). The
      normal profile selects `vm_lifecycle: true` and leaves the DPF, RMS,
-     Machine-a-Tron, and simulator-site lifecycles, `recreate_hosts`, and
+     and simulator-site lifecycles, `recreate_hosts`, and
      `hardware_validation` disabled. The DPF profile differs only by
      `dpf_lifecycle.enabled: true`.
    - **Clean-room destroy.** The destroy-only and combined YAML keep
