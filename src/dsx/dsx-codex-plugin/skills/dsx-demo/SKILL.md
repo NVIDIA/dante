@@ -20,7 +20,9 @@ A bare `nico-onboarding` invocation still starts its existing guide at Step 1.
 
 The successful path is only:
 
-1. Run `../../scripts/dsx_demo.py --output /absolute/task-owned/path.html`.
+1. Run `../../scripts/dsx_demo.py --output /absolute/task-owned/dsx-demo-picker.html`.
+   Use the filename `dsx-demo-picker.html` exactly; Codex rejects underscores in
+   inline visualization filenames.
 2. Copy the helper's complete `visualize{"path":"...","title":"DSX demo"}`
    output into the final response on its own line, outside a code block.
 3. Stop. Do not read the generated HTML, open it as a file, call a file-opening
