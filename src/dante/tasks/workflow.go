@@ -58,12 +58,10 @@ import (
 	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus/types"
 	build_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/build_rms_tests/types"
 	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet/types"
-	deploy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rms/types"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms/types"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests/types"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data/types"
-	destroy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rms/types"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms/types"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests/types"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim/types"
@@ -187,12 +185,10 @@ type TasksConfig struct {
 	DestroyUcc                       destroy_ucc.Config                         `yaml:"destroy-ucc"`
 	BuildRmsTests                    build_rms_tests.Config                     `yaml:"build-rms-tests"`
 	ConnectNicoSimulatorFleet        connect_nico_simulator_fleet.Config        `yaml:"connect-nico-simulator-fleet"`
-	DeployNicoRms                    deploy_nico_rms.Config                     `yaml:"deploy-nico-rms"`
 	DeployRms                        deploy_rms.Config                          `yaml:"deploy-rms"`
 	DeployRmsTests                   deploy_rms_tests.Config                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 deploy_stratum_sim.Config                  `yaml:"deploy-stratum-sim"`
 	DestroyMockAifactoryData         destroy_mock_aifactory_data.Config         `yaml:"destroy-mock-aifactory-data"`
-	DestroyNicoRms                   destroy_nico_rms.Config                    `yaml:"destroy-nico-rms"`
 	DestroyRms                       destroy_rms.Config                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  destroy_rms_tests.Config                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                destroy_stratum_sim.Config                 `yaml:"destroy-stratum-sim"`
@@ -325,12 +321,10 @@ type WorkflowResults struct {
 	DestroyUcc                       *destroy_ucc.Result                         `yaml:"destroy-ucc"`
 	BuildRmsTests                    *build_rms_tests.Result                     `yaml:"build-rms-tests"`
 	ConnectNicoSimulatorFleet        *connect_nico_simulator_fleet.Result        `yaml:"connect-nico-simulator-fleet"`
-	DeployNicoRms                    *deploy_nico_rms.Result                     `yaml:"deploy-nico-rms"`
 	DeployRms                        *deploy_rms.Result                          `yaml:"deploy-rms"`
 	DeployRmsTests                   *deploy_rms_tests.Result                    `yaml:"deploy-rms-tests"`
 	DeployStratumSim                 *deploy_stratum_sim.Result                  `yaml:"deploy-stratum-sim"`
 	DestroyMockAifactoryData         *destroy_mock_aifactory_data.Result         `yaml:"destroy-mock-aifactory-data"`
-	DestroyNicoRms                   *destroy_nico_rms.Result                    `yaml:"destroy-nico-rms"`
 	DestroyRms                       *destroy_rms.Result                         `yaml:"destroy-rms"`
 	DestroyRmsTests                  *destroy_rms_tests.Result                   `yaml:"destroy-rms-tests"`
 	DestroyStratumSim                *destroy_stratum_sim.Result                 `yaml:"destroy-stratum-sim"`

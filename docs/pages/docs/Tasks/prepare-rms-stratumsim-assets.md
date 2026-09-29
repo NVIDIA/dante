@@ -18,7 +18,7 @@ inside the workspace, including after resolving symlinks.
 The chart travels over SSH stdin and is written through a temporary file with
 mode `0600`, then atomically replaces the configured destination. Identical
 content is retained. No chart extraction occurs during staging. Point
-`deploy-nico-rms.chart_path` at the same remote `.tgz` path.
+`deploy-rms.chart_path` at the same remote `.tgz` path.
 
 ## Registry credentials
 
@@ -67,7 +67,9 @@ tasks:
     image: registry.example.com/lab/stratumsim:v0.2.0-rc10
     dataset_file: equipment.yaml
     image_pull_secrets: [dante-simulator-registry]
-  deploy-nico-rms:
+  deploy-rms:
+    namespace: rack-manager
+    release: rack-manager
     chart_path: /home/nico/nico/lab/.dante-rms/rack-manager.tgz
     image_repository: registry.example.com/lab/rms-api
     image_tag: v0.8.0-rc4
@@ -79,7 +81,7 @@ workflows:
   prepare-and-deploy-addons:
     - prepare-rms-stratumsim-assets
     - deploy-stratum-sim
-    - deploy-nico-rms
+    - deploy-rms
 ```
 
 Use the normal workspace settings `global.block_on_exit: always` and

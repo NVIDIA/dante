@@ -113,8 +113,18 @@ tasks:
       bridge_netfilter: true
       proxy_mode: iptables
 
+    prepare-nico-lab-config:
+      rms:
+        api_url: http://rms-api-server.rack-manager.svc.cluster.local:8801
+        enforce_tls: false
+
+    deploy-nico-prerequisites:
+      environment:
+        NICO_SKIP_RMS: "true"
+
   destroy-nico:
-    run_when: always
+    run_when: healthy
+    best_effort: false
     cluster_backend: microk8s
     vm_lifecycle: false
     dpf_lifecycle:
@@ -124,11 +134,23 @@ tasks:
     machine_a_tron_lifecycle:
       enabled: false
 
-  deploy-nico-rms:
-    working_directory: /home/REMOTE_USER/nico/infra-controller
+  deploy-rms:
+    namespace: rack-manager
+    release: rack-manager
+    # Stage a matching RMS chart on the target before deployment.
+    chart_path: /home/REMOTE_USER/nv-rms/helm
+    image_repository: registry.example.com/lab/rms-api
+    image_tag: REPLACE_WITH_VERSIONED_RMS_TAG
+    database_mode: memory
+    insecure: true
 
-  destroy-nico-rms:
-    working_directory: /home/REMOTE_USER/nico/infra-controller
+  destroy-rms:
+    namespace: rack-manager
+    release: rack-manager
+    # The applications phase removes NICo callers before RMS cleanup.
+    clients_detached: false
+    skip_if_microk8s_absent: true
+    run_when: healthy
 
   # --- DSX Exchange -----------------------------------------------------
   # Order: bootstrap-event-bus-vault, generate-event-bus-nkeys,
@@ -193,7 +215,7 @@ tasks:
 workflows:
   deploy-nico-full-stack:
     - deploy-nico
-    - deploy-nico-rms
+    - deploy-rms
     - bootstrap-event-bus-vault
     - generate-event-bus-nkeys
     - deploy-event-bus
@@ -233,5 +255,10 @@ workflows:
     - validate-vmaas-tenant
 
   destroy-nico-full-stack:
-    - destroy-nico-rms
-    - destroy-nico
+    - name: destroy-nico
+      config:
+        phase: applications
+    - destroy-rms
+    - name: destroy-nico
+      config:
+        phase: infrastructure

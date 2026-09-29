@@ -1,45 +1,275 @@
-# Deploy RMS
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved. -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 
-`deploy-rms` installs a pinned nv-rms release on an SSH-accessible MicroK8s host.
-The task clones or updates a clean checkout, builds the release container on that
-host, pushes it to the MicroK8s registry, and deploys the image by digest. The
-RMS pod uses host networking for direct access to the management network. The
-task does not deploy a device environment or run RMS tests.
+# deploy-rms
 
-For the complete MicroK8s test workflow, including the device environment,
-fresh RMS test processes, test runner, Visualizer, and cleanup, see
-[RMS tests on MicroK8s](https://github.com/NVIDIA/dante/blob/dev/docs/examples/dsx/RMS_MICROK8S.md).
+## Overview
 
-## Example
+Builds a pinned RMS source revision or selects a versioned prebuilt image,
+then installs or upgrades one DANTE-owned release using the authoritative
+`nv-rms/helm` chart. Both image paths share the same Helm deployment, ownership
+checks, values handling, and NICo attachment behavior. Configure chart values
+directly under `tasks.deploy-rms.values` in `dante.yaml`, with an optional
+remote `values_path` for site configuration.
 
-Copy [`dante-deploy-rms-microk8s.yaml`](https://github.com/NVIDIA/dante/blob/dev/docs/examples/dsx/dante-deploy-rms-microk8s.yaml)
-to the workspace as `dante.yaml`. Set `ssh.ip_address`, `ssh.user`,
-and `tasks.deploy-rms.source_path`. The example pins public nv-rms commit
-`9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb`.
-Use SSH key authentication or set `SSH_PASSWORD` in the DANTE process
-environment. MicroK8s and Docker must be installed on the host, and the SSH
-user must be able to run both without sudo.
-The remote Git origin must contain the selected ref and permit the SSH user to
-fetch it without an interactive prompt.
+The task validates the rendered chart before creating resources, records release
+ownership in a ConfigMap, installs with Helm, and checks rollout plus TCP
+connectivity to the RMS Service from the SSH target. The result reports
+`validation: deployment-rollout-and-tcp`: this does not verify gRPC, certificates,
+NICo configuration, or simulated hardware operations. Complete a separate
+NICo-to-RMS-to-simulator check before treating rack management as ready.
 
-```bash
-dante execute --workspace /absolute/path/to/workspace \
-  --config dante.yaml --workflow deploy
-```
+`deploy-rms` is a standalone task, not a stage of
+[deploy-nico](deploy-nico.md). It needs an existing Kubernetes cluster and a
+chart on the SSH target. Source builds use the chart in the source checkout;
+prebuilt images require `chart_path`. In a full lab workflow it runs after
+`deploy-nico` (which creates the cluster), and after
+[prepare-rms-stratumsim-assets](prepare-rms-stratumsim-assets.md) when staging
+a chart archive and registry Secrets. Configure NICo Core to use it with
+`deploy-nico.prepare-nico-lab-config.rms.api_url`, and keep
+`NICO_SKIP_RMS: "true"` in `deploy-nico.deploy-nico-prerequisites.environment`
+so NICo does not install its own RMS.
 
-The task enables the MicroK8s registry at `localhost:32000` if needed. RMS
-uses in-memory persistence and listens on host port `8801`. The deployment
-contains no database, proxy, or device simulator.
+## Requirements and behavior
+
+- Configure the workspace SSH connection. With an explicit kubeconfig, the
+  remote target needs `helm` and `kubectl`. Without one, the task uses
+  `microk8s helm3` and `microk8s kubectl`; enable Helm with
+  `microk8s enable helm3`. The host must reach the Kubernetes API and Service
+  network.
+- Use a dedicated namespace. Existing namespaces are retained; unrelated RMS
+  deployments or releases are rejected instead of adopted.
+- Secure mode is the default and requires RMS API and switch certificate
+  configuration in `values_path` or inline `values`. Certificates, registry
+  Secrets, and an optional external database must already be available. Chart-managed
+  certificates require the site's cert-manager installation and issuer.
+- `database_mode: memory` is the disposable-lab default. `external` requires
+  explicit database host, name, and credentials Secret in the site values.
+  The task does not provision Postgres, run external-secret helpers, or patch
+  a shared Postgres operator. Standalone chart Postgres is unsupported.
+- Task overrides always select one replica, disable database deletion hooks,
+  ServiceMonitor and Grafana resources, and enforce the requested image and
+  namespace. Insecure mode also disables certificate mounts/issuance for the
+  simulator switch connection.
+- Helm renders the Deployment with a `Recreate` strategy and 330 seconds of
+  termination grace before Kubernetes creates or updates it. The protections
+  are part of the Helm release, including its first Pod, and do not require a
+  second rollout after installation. RMS shutdown can wait up to five minutes
+  for cooperative job cancellation. There is no public drain-all-jobs API.
+  Quiesce callers and finish known jobs before upgrading; memory state and unfinished job tracking
+  do not survive replacement.
+- Failed installs retain ownership so a corrected rerun can reconcile them.
+  Errors include a bounded pod-state summary without application logs or secret
+  payloads. Dry-run validates local inputs and records an intended operation;
+  it does not inspect the remote chart, image, or cluster.
+
+## Image selection and chart values
+
+For a source build, set `revision` and an absolute `source_path` on the
+MicroK8s host. The SSH user needs Git, Docker, and MicroK8s access without sudo,
+plus noninteractive access to the repository. The Linux host also needs Bash,
+GNU `timeout`, and `setsid` for bounded source execution. DANTE checks the
+existing origin and clean working tree, fetches the revision, builds and publishes the image to
+the MicroK8s registry, and pins its registry digest. If `chart_path` is omitted,
+Helm uses `<source_path>/helm` from that checkout. This default requires a
+chart-bearing revision. For older source revisions, supply a separately staged,
+compatible chart in `chart_path` and record its version alongside the source
+pin. Validate the selected chart and image together. DANTE checks the chart
+before starting the image build.
+
+Source checkout has a 35-minute deadline, including bounded cluster readiness
+and Git operations. The build/publish stage has a five-hour deadline, with
+individual limits of four hours for Docker build and 20 minutes for push.
+Registry readiness probes also have connection and response timeouts.
+`wait_timeout_seconds` controls the later Helm deployment; it does not shorten
+these source-stage limits.
+
+Source commands run in a supervised process group. Cancellation or loss of
+the SSH control stream stops that group; a ten-second heartbeat timeout handles
+a silent connection failure. Termination escalates to a forced kill after two
+seconds. Operations completed before interruption are retained; there is no
+rollback. DANTE does not proceed to image publication or Helm
+installation after a source stage fails. Check the retained checkout and build
+cache before retrying an interrupted build; no successful deployment is
+reported for a canceled stage.
+
+For an existing image, set `image_repository`, `image_tag`, and `chart_path`.
+The image and chart must be compatible and support the target architecture.
+Do not combine source-build inputs with a prebuilt image. If neither is
+configured, the preceding `deploy-nico.build-nico-simulator-images` result may
+supply the image; it still needs a chart path. Explicit inputs take precedence
+over that fallback.
+
+Helm values are applied in this order, with later layers taking precedence:
+
+1. The chart defaults.
+2. The remote `values_path` file, when configured.
+3. The nested `values` map from `dante.yaml`.
+4. DANTE's managed fields for image selection, namespace, transport,
+   persistence, one replica, and safe lifecycle behavior.
+
+Use nested YAML keys in `values`, following your selected chart's schema.
+For example, `apiServer.logLevel` and `apiServer.maxTrackedJobs` configure the
+server, while `commonLabels` adds chart-supported resource labels.
+Protected fields cannot enable database deletion hooks, shared database
+helpers, additional replicas, or a different image. Use the corresponding task
+parameters to select the managed image, transport, and database mode. Rendered
+resources are validated before installation. Helm post-rendering applies the
+managed Deployment lifecycle fields to both preflight output and the release
+manifest, using the target's existing `kubectl` (or `microk8s kubectl`).
 
 ## Parameters
 
-| Parameter | Default | Description |
-| --- | --- | --- |
-| `skip` | `false` | Skip deployment. |
-| `repository` | `https://github.com/dsx-ai-factory/nv-rms.git` | Git origin for the RMS checkout. |
-| `revision` | Required | Git ref to fetch and check out detached. |
-| `source_path` | Required | Absolute source path on the MicroK8s host. Existing checkouts must have the configured origin and no local changes. |
-| `namespace` | `rms` | Kubernetes namespace. |
-| `deployment_name` | `rms` | Deployment, ConfigMap, and Service name. |
+| Parameter | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `skip` | boolean | `false` | No | Skip deployment. |
+| `repository` | string | `https://github.com/dsx-ai-factory/nv-rms.git` | Source build | RMS Git repository. |
+| `revision` | string | — | Source build | Git ref to fetch; pin an immutable commit for reproducibility. |
+| `source_path` | string | — | Source build | Absolute clean checkout path on the MicroK8s host. |
+| `chart_path` | string | `<source_path>/helm` for source builds | Prebuilt image | Absolute remote path to the authoritative chart directory or packaged `.tgz`. |
+| `values_path` | string | — | No | Absolute remote Helm values file. |
+| `values` | map | `{}` | No | Inline Helm values; override the site file while retaining DANTE-managed fields. |
+| `image_repository` | string | — | Prebuilt image | Container repository without scheme or tag. May come from the simulator image build result. |
+| `image_tag` | string | — | Prebuilt image | Versioned image tag; moving aliases such as `latest` and `main` are rejected. |
+| `namespace` | string | `rms` | No | Dedicated RMS namespace. |
+| `release` | string | `rms` | No | DANTE-owned Helm release name, at most 53 characters. |
+| `database_mode` | string | `memory` | No | `memory` or `external`. |
+| `insecure` | boolean | `false` | No | Disposable-lab opt-in: plaintext RMS API and insecure outbound switch transport. |
+| `image_pull_secret` | string | — | No | Existing registry Secret in the RMS namespace; site values may also supply pull Secrets. |
+| `wait_timeout_seconds` | integer | `600` | No | Helm operation deadline, 1–3600 seconds. |
 
-The task result records the resolved Git commit and registry image digest.
+## Source-build example
+
+The source build and RMS test workflow is in
+[`dante-deploy-rms-microk8s.yaml`](https://github.com/NVIDIA/dante/blob/dev/docs/examples/dsx/dante-deploy-rms-microk8s.yaml).
+It retains source/image provenance for `deploy-rms-tests` and `validate-rms`
+while the standalone RMS installation uses Helm. The test Job starts fresh RMS
+processes; it does not exercise NICo's deployed RMS connection. See
+[RMS tests on MicroK8s](https://github.com/NVIDIA/dante/blob/dev/docs/examples/dsx/RMS_MICROK8S.md)
+for prerequisites and validation limits.
+
+```yaml
+tasks:
+  deploy-rms:
+    repository: https://github.com/dsx-ai-factory/nv-rms.git
+    revision: 9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb
+    source_path: /home/laboperator/dante-nv-rms
+    # Select a compatible, pinned chart staged separately on the target.
+    chart_path: /home/laboperator/nv-rms-chart/helm
+    namespace: rms
+    release: rms
+    insecure: true
+    database_mode: memory
+    values:
+      apiServer:
+        logLevel: debug
+        maxTrackedJobs: 20000
+```
+
+## NICo attachment example
+
+Add this to a workspace whose SSH connection, kubeconfig, registry and chart
+checkout have been prepared. Replace the paths and image with available lab
+artifacts. Keep runtime defaults in the workspace YAML.
+
+```yaml
+global:
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+
+tasks:
+  deploy-rms:
+    namespace: rack-manager
+    release: rack-manager
+    chart_path: /opt/nv-rms/helm
+    image_repository: registry.example.com/lab/rms-api
+    image_tag: v0.8.0-rc4
+    insecure: true
+    database_mode: memory
+    values:
+      apiServer:
+        logLevel: debug
+        maxTrackedJobs: 20000
+
+workflows:
+  deploy-rms-release:
+    - deploy-rms
+```
+
+In a full lab, place it after `deploy-nico` and the chart staging task:
+
+```yaml
+workflows:
+  deploy-nico-with-rms:
+    - deploy-nico
+    - prepare-rms-stratumsim-assets
+    - deploy-stratum-sim
+    - deploy-rms
+```
+
+Configure the Core before its deployment:
+
+```yaml
+tasks:
+  deploy-nico:
+    prepare-nico-lab-config:
+      rms:
+        api_url: http://rms-api-server.rack-manager.svc.cluster.local:8801
+        enforce_tls: false
+    deploy-nico-prerequisites:
+      environment:
+        NICO_SKIP_RMS: "true"
+```
+
+For a dedicated simulator Core, `prepare-nico-simulator-site` can consume the
+preceding `deploy-rms` endpoint automatically. The fleet connector consumes the
+namespace/release result and checks Helm ownership before attaching BMC routing.
+
+For secure external Postgres, set `insecure: false`, `database_mode: external`,
+and supply the required TLS and database configuration through `values` or
+`values_path: /opt/lab/rms-site-values.yaml`. Replace chart placeholders with
+real site settings and reference Kubernetes Secrets for credentials.
+
+## Results
+
+| Field | Meaning |
+| --- | --- |
+| `executed` | Whether the deployment operation ran. |
+| `repository`, `revision`, `source_path` | Source-build provenance; the revision is resolved to a commit. |
+| `namespace`, `release` | Managed Helm release identity. |
+| `chart_path` | Remote chart directory or package used for deployment. |
+| `endpoint` | In-cluster RMS URL on port 8801, using the selected transport. |
+| `image` | Selected image; source builds include an immutable registry digest. |
+| `database_mode` | Selected persistence mode. |
+| `validation` | `deployment-rollout-and-tcp` or `dry-run`; never a full rack-readiness claim. |
+
+For removal, use [destroy-rms](destroy-rms.md).
+
+## Migration
+
+Replace the removed `deploy-nico-rms` and `destroy-nico-rms` task names with
+`deploy-rms` and `destroy-rms` in task blocks and workflow lists. Keep explicit
+`namespace` and `release` values to retain the existing Helm identity; the
+canonical defaults are `rms`. Existing DANTE-owned Helm releases and ownership
+markers remain compatible. Remove the old destroy task's `confirm` field;
+release ownership and detached-caller checks remain enforced.
+
+Earlier source-build `deploy-rms` versions created raw Kubernetes manifests.
+Their `deployment_name` configuration is replaced by `release`; the chart's
+Service is `rms-api-server`, so update callers to
+`http://rms-api-server.<namespace>.svc.cluster.local:8801` for insecure labs.
+DANTE does not adopt those old manifests or remove them automatically. Stop
+callers, finish known jobs, verify the old resource identity, and remove only
+that deployment's resources on the MicroK8s host before switching:
+
+```bash
+microk8s kubectl -n rms delete deployment/rms service/rms configmap/rms \
+  --ignore-not-found --wait=true --timeout=600s
+```
+
+Use the old namespace and deployment name. The namespace, source checkout,
+and images remain, but in-memory RMS state is lost. Then run the canonical
+Helm deployment and verify a client operation against the new endpoint.

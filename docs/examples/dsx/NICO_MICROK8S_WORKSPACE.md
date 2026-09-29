@@ -181,7 +181,19 @@ because it is also the address of the workflow's local image registry.
 Use `--no-vm-lifecycle` only when `/dev/kvm` or `/dev/vhost-vsock` cannot be
 provided. It sets `vm_lifecycle: false` on `deploy-nico` and `destroy-nico`, so
 only the NICo control plane is deployed and no managed-host lifecycle is
-exercised.
+exercised. This profile uses `build-nico-images.target: images` to build service
+images for the target host's native architecture (`amd64` or `arm64`), without
+the VM boot and machine-validation images. Normal VM workspaces retain
+`images-arm64` and require an Arm64 target.
+
+The reduced profile retains upstream health checks, strict workload readiness
+and the stability interval, then probes the REST `/readyz` endpoint for HTTP
+200. The probe runs on the SSH target through the existing REST forward at
+`http://127.0.0.1:18388/readyz`; the generator derives the port from
+`global.visualizer.nico_rest_proxy.local_port`. Keep `validate-nico.api_url`
+in sync if changing that port manually. Full VM workspaces keep the authenticated
+`lifecycle` API suite, whose populated-topology checks require racks and
+allocations that an empty no-VM lab does not create.
 
 ## Generate the workspace
 
@@ -259,10 +271,13 @@ offline environment, pass `--git-sha COMMIT_SHA`. Alternatively, omit
 `REPLACE_WITH_...` value before running a standard workflow.
 
 The generated Spark lab workflows explicitly set `NICO_SKIP_DPF: "true"` and
-`NICO_SKIP_RMS: "true"` in `deploy-nico.deploy-nico-prerequisites.environment`. These environments do not
-provide the DPF control-plane or RMS image, registry credentials, and rack
-management inputs that upstream NICo now installs by default. Remove an opt-out
-only after supplying and validating the corresponding integration inputs.
+`NICO_SKIP_RMS: "true"` in `deploy-nico.deploy-nico-prerequisites.environment`.
+They also set `dpf.enabled: false` in the image build, lab configuration,
+prerequisite, VM deployment, machine-flow and VM teardown stages. These nested
+flags control each stage's behavior independently of `dpf_lifecycle.enabled`;
+the prerequisite stage derives `NICO_SKIP_DPF` from its own flag. Use the
+dedicated `--dpf` profile to enable the supported DPF integration. Keep the RMS
+prerequisite opt-out when deploying RMS through the separate `deploy-rms` task.
 
 The canonical destroy path is a clean-room reset for NICo. It removes the
 VM stack, exported VM networks, NICo-specific Multus attachments and host prerequisites,

@@ -96,6 +96,8 @@ tasks:
       deregister_all: true
 
     destroy-nico-vms:
+      dpf:
+        enabled: false
       working_directory: /home/username1/nico/vm
       kubeconfig_path: /home/username1/.kube/config
       kubectl_path: /snap/microk8s/current/kubectl

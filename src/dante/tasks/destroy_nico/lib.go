@@ -41,6 +41,15 @@ type Task struct {
 
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	conf := c.Tasks.DestroyNico
+	conf.Phase = strings.TrimSpace(conf.Phase)
+	if conf.Phase == "" {
+		conf.Phase = types.PhaseAll
+	}
+	switch conf.Phase {
+	case types.PhaseAll, types.PhaseApplications, types.PhaseInfrastructure:
+	default:
+		return nil, fmt.Errorf("%s phase must be all, applications, or infrastructure, got %q", TaskName, conf.Phase)
+	}
 	switch strings.TrimSpace(conf.ClusterBackend) {
 	case types.ClusterBackendMicroK8s, types.ClusterBackendK3s:
 	default:
@@ -64,6 +73,11 @@ type step struct {
 // are reported together. analyze-nico-run always runs last.
 func (t Task) Run(r tasks.WorkflowResults) (out tasks.WorkflowResults, err error) {
 	sr := &stages.Results{Workflow: r}
+	// A phased workflow invokes this task twice. Keep the application cleanup
+	// evidence when the later infrastructure phase adds its own results.
+	if t.conf.Phase == types.PhaseInfrastructure && r.DestroyNico != nil {
+		sr.Result = *r.DestroyNico
+	}
 	if r.DeployNico != nil {
 		sr.Deploy = *r.DeployNico
 	}
@@ -73,9 +87,17 @@ func (t Task) Run(r tasks.WorkflowResults) (out tasks.WorkflowResults, err error
 		r.DestroyNico = &result
 		out = r
 	}()
+	t, err = t.preparePhasedCleanup(t.restNamespaceAbsent)
+	if err != nil {
+		return r, err
+	}
 	bestEffort := t.conf.BestEffort == nil || *t.conf.BestEffort
+	return r, runSteps(t.steps(sr), bestEffort)
+}
+
+func runSteps(steps []step, bestEffort bool) error {
 	var errs []error
-	for _, s := range t.steps(sr) {
+	for _, s := range steps {
 		if stepErr := s.run(); stepErr != nil {
 			log.Error(fmt.Sprintf("%s: %s failed: %s", TaskName, s.name, stepErr))
 			errs = append(errs, stepErr)
@@ -84,7 +106,7 @@ func (t Task) Run(r tasks.WorkflowResults) (out tasks.WorkflowResults, err error
 			}
 		}
 	}
-	return r, errors.Join(errs...)
+	return errors.Join(errs...)
 }
 
 func (t Task) steps(sr *stages.Results) []step {
@@ -136,6 +158,9 @@ func (t Task) steps(sr *stages.Results) []step {
 		_, err := destroy_nico_core.Run(w, c.DestroyNicoCore, sr)
 		return err
 	})
+	// Attached services such as RMS can be removed after the application phase
+	// has stopped their NICo callers, while their cluster is still available.
+	infrastructureStart := len(steps)
 	add("destroy-nico-prerequisites", func() error {
 		_, err := destroy_nico_prerequisites.Run(w, c.DestroyNicoPrerequisites, sr)
 		return err
@@ -163,7 +188,14 @@ func (t Task) steps(sr *stages.Results) []step {
 			return err
 		})
 	}
-	return steps
+	switch c.Phase {
+	case types.PhaseApplications:
+		return steps[:infrastructureStart]
+	case types.PhaseInfrastructure:
+		return steps[infrastructureStart:]
+	default:
+		return steps
+	}
 }
 
 // analyze runs the shared analyze-nico-run stage against the deploy-side view

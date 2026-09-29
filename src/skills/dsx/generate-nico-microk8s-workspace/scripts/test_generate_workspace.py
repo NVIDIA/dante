@@ -27,6 +27,7 @@ from generate_workspace import (
     resolve_git_sha,
     resolve_ssh_key_path,
     set_scalar,
+    strip_vm_lifecycle,
     validate_core_image_contract,
     validate_prerequisite_opt_outs,
     validate_repeat_deployment_contract,
@@ -92,6 +93,24 @@ class PathEditingTest(unittest.TestCase):
 
 
 class GenerateWorkspaceTest(unittest.TestCase):
+    def assert_dpf_disabled(self, config: dict) -> None:
+        for task, stages in (
+            ("deploy-nico", ("build-nico-images", "prepare-nico-lab-config", "deploy-nico-prerequisites",
+                             "deploy-nico-vms", "exercise-nico-machine-flow")),
+            ("destroy-nico", ("destroy-nico-vms",)),
+        ):
+            if task not in config["tasks"]:
+                continue
+            settings = config["tasks"][task]
+            self.assertFalse(settings["dpf_lifecycle"]["enabled"])
+            for stage in stages:
+                if stage in settings:
+                    self.assertFalse(settings[stage]["dpf"]["enabled"], f"{task}.{stage}")
+        if "deploy-nico" in config["tasks"]:
+            environment = config["tasks"]["deploy-nico"]["deploy-nico-prerequisites"]["environment"]
+            self.assertEqual(environment["NICO_SKIP_DPF"], "true")
+            self.assertEqual(environment["NICO_SKIP_RMS"], "true")
+
     def render(self, source: str) -> str:
         return render_workflow(
             source,
@@ -172,6 +191,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
             texts = {name: (output / name).read_text() for name in WORKFLOW_FILES}
             configs = {name: yaml.safe_load(text) for name, text in texts.items()}
             for name, config in configs.items():
+                self.assert_dpf_disabled(config)
                 self.assertEqual(texts[name].count("  block_on_exit: always"), 1)
                 self.assertEqual(config["global"]["block_on_exit"], "always")
                 self.assertTrue(config["global"]["visualizer"]["enabled"])
@@ -185,6 +205,9 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 self.assertNotIn("nico-host-1", texts[name])
                 self.assertNotIn("create_core_alias", texts[name])
                 self.assertNotIn("nvmetal-carbide", texts[name])
+                if "deploy-nico" in config["tasks"]:
+                    self.assertEqual(config["tasks"]["deploy-nico"]["build-nico-images"]["target"], "images-arm64")
+                    self.assertEqual(config["tasks"]["deploy-nico"]["validate-nico"]["api_validation_mode"], "lifecycle")
 
             deploy = configs["dante-deploy-nico-microk8s.yaml"]
             self.assertEqual(set(deploy["tasks"]), {"deploy-nico", "populate-mock-aifactory-data"})
@@ -376,6 +399,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
             )
             for name in WORKFLOW_FILES:
                 config = yaml.safe_load((output / name).read_text())
+                self.assert_dpf_disabled(config)
                 for task in ("deploy-nico", "destroy-nico"):
                     if task not in config["tasks"]:
                         continue
@@ -388,8 +412,36 @@ class GenerateWorkspaceTest(unittest.TestCase):
                             self.assertFalse(set(step.get("config", {})) & set(ALL_VM_LIFECYCLE_STAGES))
                 if "deploy-nico" in config["tasks"]:
                     dn = config["tasks"]["deploy-nico"]
+                    self.assertEqual(dn["build-nico-images"]["target"], "images")
                     self.assertEqual(dn["validate-nico"]["expected_machine_count"], REDUCED_EXPECTED_MACHINE_COUNT)
+                    self.assertEqual(dn["validate-nico"]["api_validation_mode"], "probe")
+                    self.assertEqual(dn["validate-nico"]["api_url"], "http://127.0.0.1:18388/readyz")
+                    self.assertEqual(dn["validate-nico"]["api_expected_status"], 200)
+                    full_validation = yaml.safe_load(template(name))["tasks"]["deploy-nico"]["validate-nico"]
+                    for key, value in full_validation.items():
+                        if key not in ("api_validation_mode", "expected_machine_count", "source_path"):
+                            self.assertEqual(dn["validate-nico"][key], value, key)
                     self.assertEqual(dn["validate-nico-build-host"]["minimum_disk_gb"], 100)
+
+    def test_reduced_probe_uses_configured_rest_forward_port(self) -> None:
+        name = "dante-deploy-nico-microk8s.yaml"
+        source = set_scalar(template(name), ("global", "visualizer", "nico_rest_proxy", "local_port"), 19388)
+        reduced = strip_vm_lifecycle(name, source)
+        validation = yaml.safe_load(reduced)["tasks"]["deploy-nico"]["validate-nico"]
+        self.assertEqual(validation["api_url"], "http://127.0.0.1:19388/readyz")
+        self.assertEqual(validation["api_expected_status"], 200)
+        # Regeneration updates an existing probe without creating duplicate keys.
+        changed = set_scalar(reduced, ("global", "visualizer", "nico_rest_proxy", "local_port"), 20388)
+        regenerated = strip_vm_lifecycle(name, changed)
+        self.assertEqual(regenerated.count("      api_url:"), 1)
+        self.assertEqual(get_scalar(regenerated, "tasks", "deploy-nico", "validate-nico", "api_url"),
+                         "http://127.0.0.1:20388/readyz")
+
+    def test_reduced_probe_requires_rest_forward(self) -> None:
+        name = "dante-deploy-nico-microk8s.yaml"
+        source = set_scalar(template(name), ("global", "visualizer", "nico_rest_proxy", "enabled"), False)
+        with self.assertRaisesRegex(ValueError, "requires the NICo REST forward"):
+            strip_vm_lifecycle(name, source)
 
     def test_rejects_cached_deploy_that_builds_images(self) -> None:
         name = "dante-deploy-nico-microk8s.yaml"
@@ -429,6 +481,23 @@ class GenerateWorkspaceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing prerequisite opt-outs"):
             validate_prerequisite_opt_outs(name, source)
 
+    def test_rejects_implicit_or_enabled_dpf_in_normal_profile(self) -> None:
+        name = "dante-nico-microk8s.yaml"
+        source = template(name)
+        for task, settings in yaml.safe_load(source)["tasks"].items():
+            for stage, options in settings.items():
+                if not isinstance(options, dict) or "dpf" not in options:
+                    continue
+                for enabled in (None, True):
+                    with self.subTest(task=task, stage=stage, enabled=enabled):
+                        changed = (
+                            remove_block(source, "tasks", task, stage, "dpf")
+                            if enabled is None else
+                            set_scalar(source, ("tasks", task, stage, "dpf", "enabled"), enabled)
+                        )
+                        with self.assertRaisesRegex(ValueError, f"{task}.{stage}.dpf.enabled"):
+                            validate_prerequisite_opt_outs(name, changed)
+
 
 class WorkflowOrderingTest(unittest.TestCase):
     def test_ci_mock_data_cleanup_precedes_database_teardown(self) -> None:
@@ -448,8 +517,8 @@ class FullStackTemplateTest(unittest.TestCase):
     EXPECTED_TASKS = (
         "deploy-nico",
         "destroy-nico",
-        "deploy-nico-rms",
-        "destroy-nico-rms",
+        "deploy-rms",
+        "destroy-rms",
         "bootstrap-event-bus-vault",
         "deploy-event-bus",
         "wire-nico-event-bus",
@@ -474,14 +543,25 @@ class FullStackTemplateTest(unittest.TestCase):
         deploy_steps = step_names(config["workflows"]["deploy-nico-full-stack"])
         for task in self.EXPECTED_TASKS:
             with self.subTest(task=task):
-                if task in ("destroy-nico", "destroy-nico-rms"):
+                if task in ("destroy-nico", "destroy-rms"):
                     continue
                 self.assertIn(task, deploy_steps)
         # NICo/DPF and RMS must land before the dependent DSX Exchange chain,
         # which must land before Launch Layer, which must land before VMaaS.
-        self.assertLess(deploy_steps.index("deploy-nico-rms"), deploy_steps.index("bootstrap-event-bus-vault"))
+        self.assertLess(deploy_steps.index("deploy-rms"), deploy_steps.index("bootstrap-event-bus-vault"))
         self.assertLess(deploy_steps.index("validate-event-bus"), deploy_steps.index("deploy-cnpg-operator"))
         self.assertLess(deploy_steps.index("validate-launch-layer-dh"), deploy_steps.index("deploy-kamaji"))
+
+    def test_rms_teardown_stops_nico_before_removing_services_and_cluster(self) -> None:
+        config = yaml.safe_load(template(FULL_STACK_TEMPLATE))
+        steps = config["workflows"]["destroy-nico-full-stack"]
+        self.assertEqual(step_names(steps), ["destroy-nico", "destroy-rms", "destroy-nico"])
+        self.assertEqual(steps[0]["config"]["phase"], "applications")
+        self.assertEqual(steps[-1]["config"]["phase"], "infrastructure")
+        self.assertFalse(config["tasks"]["destroy-nico"]["best_effort"])
+        self.assertFalse(config["tasks"]["destroy-rms"]["clients_detached"])
+        for name in ("destroy-nico", "destroy-rms"):
+            self.assertEqual(config["tasks"][name]["run_when"], "healthy")
 
     def test_generate_full_stack_workspace_renders_target_and_block_on_exit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
