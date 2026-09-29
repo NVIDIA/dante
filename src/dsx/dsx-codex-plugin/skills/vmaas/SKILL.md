@@ -43,6 +43,11 @@ public-documentation searches. Review newer sources when the question needs them
   requested workflow without requiring a live connection. For implementation
   details, identify the actual VM platform and release from supplied context;
   do not assume every DSX deployment uses the same hypervisor or API.
+- When teaching a LaunchLayer VM launch, include tenant enablement and sufficient
+  instance grants alongside the usable VM type/profile, image, and virtualized
+  VPC. Consult the Tenant Management schema for the allowance semantics. An
+  authorized login and available host capacity do not themselves grant a tenant
+  permission to consume that capacity.
 - Separate the requested VM's state from its host, image, placement/capacity,
   GPU assignment, network attachment, storage, and guest boot evidence. Use the
   platform's verified relationships and states; a ready bare-metal host or an
