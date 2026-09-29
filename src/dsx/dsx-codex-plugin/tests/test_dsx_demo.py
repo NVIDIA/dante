@@ -5,6 +5,7 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -13,6 +14,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
 spec = importlib.util.spec_from_file_location("demo_under_test", ROOT / "scripts/dsx_demo.py")
 demo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(demo)
@@ -22,17 +24,52 @@ class DemoTests(unittest.TestCase):
     def setUp(self):
         self.suite = demo.read_questions(ROOT / demo.CATALOG)
 
-    def test_catalog_contains_ten_questions_and_three_followups(self):
+    def test_catalog_contains_one_rest_followup_per_question(self):
         self.assertEqual(10, len(self.suite["questions"]))
-        self.assertEqual(3, sum(len(q.get("followups", [])) for q in self.suite["questions"]))
         data = demo.picker_data(self.suite, "fixture-lab", "fixture-site")
         for original, item in zip(self.suite["questions"], data["questions"]):
+            self.assertEqual(1, len(item["followups"]))
+            self.assertEqual("Show me the REST API calls", item["followups"][0]["label"])
             self.assertEqual(original["question"], item["question"])
             self.assertTrue(item["prompt"].endswith("\n\n" + original["question"]))
             self.assertIn("Use saved connection fixture-lab.", item["prompt"])
             self.assertIn("NICo site scope: fixture-site.", item["prompt"])
             for followup, rendered in zip(original.get("followups", []), item["followups"]):
                 self.assertTrue(rendered["prompt"].endswith("\n\n" + followup))
+                self.assertIn(original["question"], rendered["prompt"])
+                self.assertIn("Use saved connection fixture-lab.", rendered["prompt"])
+
+    @staticmethod
+    def payload(html):
+        return json.loads(re.search(r'<script type="application/json" data-catalog>(.*?)</script>', html, re.S).group(1))
+
+    def test_selection_precedence_and_ambiguity(self):
+        for explicit, default, names, expected in [
+            ("b", "a", ["a", "b"], "b"),
+            (None, "a", ["a", "b"], "a"),
+            (None, None, ["b"], "b"),
+            (None, None, ["a", "b"], None),
+            (None, None, [], None),
+        ]:
+            with self.subTest(explicit=explicit, default=default, names=names):
+                data = self.payload(demo.render_picker(self.suite, explicit, connections=names, default=default))
+                self.assertEqual(expected, data["connection"])
+                self.assertEqual(names, [target["name"] for target in data["connections"]])
+        with self.assertRaises(ValueError):
+            demo.render_picker(self.suite, "missing", connections=["a"])
+
+    def test_switching_scopes_all_requests_and_does_not_carry_site(self):
+        data = self.payload(demo.render_picker(self.suite, "a", "site-a", connections=["a", "b"]))
+        for target in data["connections"]:
+            for item in target["questions"] + target["onboarding"]:
+                requests = [item] + item.get("followups", [])
+                for request in requests:
+                    self.assertIn(f"Use saved connection {target['name']}.", request["prompt"])
+                    if target["name"] == "a":
+                        self.assertIn("NICo site scope: site-a.", request["prompt"])
+                    else:
+                        self.assertNotIn("site-a", request["prompt"])
+                        self.assertIn("NICo scope is connection-wide.", request["prompt"])
 
     def test_onboarding_routes_to_existing_skill_without_question_scope(self):
         data = demo.picker_data(self.suite, "fixture-lab", "fixture-site")
@@ -73,13 +110,28 @@ class DemoTests(unittest.TestCase):
     def test_cli_renders_outside_plugin_and_prints_host_reference(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "picker.html"
+            registry = Path(directory) / "connections.json"
+            registry.write_text(json.dumps({"version": 1, "default": "fixture-lab", "connections": {
+                "fixture-lab": {"auth": {"command": ["must-not-run"], "private": "NEVER_EMBED_THIS"}},
+                "other-lab": {"description": "PRIVATE_PROFILE_CONTEXT"},
+            }}))
+            original_registry = registry.read_bytes()
+            env = {**os.environ, "NICO_CONNECTIONS_FILE": str(registry)}
             result = subprocess.run([sys.executable, str(ROOT / "scripts/dsx_demo.py"),
-                                     "--output", str(path), "--connection", "fixture-lab"],
-                                    text=True, capture_output=True)
+                                     "--output", str(path)], env=env, text=True, capture_output=True)
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertIn(str(path), result.stdout)
             self.assertIn("visualize", result.stdout)
             self.assertIn("fixture-lab", path.read_text())
+            self.assertEqual("fixture-lab", self.payload(path.read_text())["connection"])
+            self.assertNotIn("NEVER_EMBED_THIS", path.read_text())
+            self.assertNotIn("PRIVATE_PROFILE_CONTEXT", path.read_text())
+            self.assertNotIn("must-not-run", path.read_text())
+            self.assertEqual(original_registry, registry.read_bytes())
+            result = subprocess.run([sys.executable, str(ROOT / "scripts/dsx_demo.py"),
+                                     "--output", str(path), "--connection", "unknown"],
+                                    env=env, text=True, capture_output=True)
+            self.assertEqual(2, result.returncode)
         result = subprocess.run([sys.executable, str(ROOT / "scripts/dsx_demo.py"),
                                  "--output", str(ROOT / "forbidden.html")], text=True, capture_output=True)
         self.assertEqual(2, result.returncode)

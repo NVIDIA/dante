@@ -27,6 +27,12 @@ def read_questions(path):
     questions = data.get("questions")
     if not isinstance(questions, list) or not questions:
         raise ValueError("questions must be a nonempty list")
+    followup = data.get("followup")
+    if followup is not None and (not isinstance(followup, dict) or any(
+        not isinstance(followup.get(key), str) or not followup[key].strip()
+        for key in ("label", "question")
+    )):
+        raise ValueError("Shared follow-up needs a label and question")
     seen = set()
     for q in questions:
         if not isinstance(q, dict):
@@ -47,6 +53,8 @@ def read_questions(path):
             raise ValueError(f"{q['id']}: context must be text and products a list")
         if not all(isinstance(p, str) for p in q["products"]):
             raise ValueError(f"{q['id']}: products must contain strings")
+        if followup is not None:
+            q.setdefault("followups", [followup["question"] + "\n\nOriginal question:\n" + q["question"]])
         if not isinstance(q.get("followups", []), list) or any(
             not isinstance(item, str) or not item.strip() for item in q.get("followups", [])
         ):
@@ -91,7 +99,8 @@ def picker_data(suite, connection=None, site=None):
             "id": q["id"], "group": q["persona"].split(" — ")[0],
             "label": q.get("title", q["question"].splitlines()[0]),
             "question": q["question"], "prompt": question_prompt(q, connection, site),
-            "followups": [{"id": f"{q['id']}-followup-{i}", "label": followup,
+            "followups": [{"id": f"{q['id']}-followup-{i}",
+                           "label": suite.get("followup", {}).get("label", followup),
                            "question": followup,
                            "prompt": question_prompt({"question": followup}, connection, site)}
                           for i, followup in enumerate(q.get("followups", []), 1)],
@@ -110,8 +119,41 @@ def picker_data(suite, connection=None, site=None):
             "scope": (connection + (" · " + site if site else " · All sites")) if connection else "Use conversation settings"}
 
 
-def render_picker(suite, connection=None, site=None, view="questions"):
-    data = picker_data(suite, connection, site)
+def saved_connections():
+    """Read only connection names/default; never embed profiles or acquire auth."""
+    # Lazy imports keep the recorded evaluation helper independently reusable.
+    from nico_common import registry_path
+    from nico_connections import load
+
+    try:
+        registry = load(registry_path())
+        names = sorted(registry["connections"])
+        for name in names:
+            target_scope(name)
+        default = registry.get("default")
+        if default is not None and default not in names:
+            raise ValueError("Missing default")
+        return names, default
+    except (OSError, ValueError, TypeError):
+        raise ValueError("Cannot read saved connection names. Check the plugin connection registry.") from None
+
+
+def render_picker(suite, connection=None, site=None, view="questions", *, connections=None, default=None):
+    names = list(connections) if connections is not None else ([connection] if connection else [])
+    for name in names:
+        target_scope(name)
+    if len(names) != len(set(names)):
+        raise ValueError("Duplicate connection name")
+    if connection and connection not in names:
+        raise ValueError("The selected connection is not saved")
+    if default is not None and default not in names:
+        raise ValueError("The default connection is not saved")
+    selected = connection or default or (names[0] if len(names) == 1 else None)
+    target_scope(selected, site)
+    data = picker_data(suite, selected, site)
+    data["connection"] = selected
+    data["connections"] = [{"name": name, **picker_data(suite, name, site if name == selected else None)}
+                           for name in names]
     data["view"] = view
     # JSON inside a script element must not terminate the element or start markup.
     encoded = json.dumps(data, ensure_ascii=True).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
@@ -140,8 +182,10 @@ def main(argv=None):
         output = args.output.expanduser().resolve()
         if output.is_relative_to(PLUGIN_ROOT):
             raise ValueError("--output must be outside the plugin source/cache")
+        names, default = saved_connections()
+        html = render_picker(suite, args.connection, args.site, args.view, connections=names, default=default)
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(render_picker(suite, args.connection, args.site, args.view), encoding="utf-8")
+        output.write_text(html, encoding="utf-8")
         print('visualize' + json.dumps({"path": str(output), "title": "DSX demo"}) + '')
         return 0
     except (OSError, ValueError) as error:

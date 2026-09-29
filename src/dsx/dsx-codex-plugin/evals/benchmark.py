@@ -38,7 +38,7 @@ else:
 from dsx_demo import CATALOG, QUESTION_SCOPE, question_prompt, read_questions
 
 SCHEMA_VERSION = 1
-PROMPT_VERSION = 10
+PROMPT_VERSION = 11
 EFFORTS = ("default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 PROMPT = """Answer the question below as an infrastructure assistant using the DSX plugin.
 

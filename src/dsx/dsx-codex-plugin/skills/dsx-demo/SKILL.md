@@ -18,11 +18,13 @@ A bare `nico-onboarding` invocation still starts its existing guide at Step 1.
 
 ## Show the picker
 
-Resolve explicit or already selected connection/site settings using the shared
-[connection contract](../nico/references/connections.md). Rendering the menu
-requires no service access or credentials. If no target is selected, render with
-conversation settings; resolve any ambiguity when a question is actually asked.
-Do not establish or repair connections just to show the menu.
+Pass explicit or already selected connection/site settings using the shared
+[connection contract](../nico/references/connections.md). The renderer reads saved
+connection names locally and selects the explicit target, saved default, or sole
+connection. Its always-visible top selector lets the docent change connections;
+if selection is ambiguous, it requires a choice before sending. With no saved
+connections, it shows that state and points to `nico-connect`. Rendering needs no
+service access or credentials. Do not establish or repair connections to show it.
 
 Use the installed plugin's `scripts/dsx_demo.py` to render the bundled
 [question catalog](assets/questions.json) through [the template](assets/picker.html).
@@ -48,14 +50,28 @@ connection/site scope and a read-only boundary for that question. Codex may show
 its own confirmation. It sends to the current conversation; do not claim it fills
 an unsent draft or creates a new task. Never automatically submit a question merely
 because the picker was opened or a selection changed.
+Changing connections updates all requests locally without changing the saved
+default. A site filter applies only to its original connection; other connections
+start with connection-wide scope. The selector remains visible in both demo paths.
 
 On submission, use the relevant NICo, RMS, LaunchLayer, or VMaaS skill and shared
 [presentation guidance](../nico/references/response-presentation.md). Do not read
 evaluation reports, rubrics, or expected answers to answer a demo question. The
 catalog is the single source for prompts and follow-ups; preserve their wording.
-Use prepared access and explain failed reads without setup or repair. Follow-up
-buttons refer to the answer in this same conversation; resolve unclear resource
-references rather than guessing.
+Use prepared access and explain failed reads without setup or repair.
+
+Each question has one follow-up: **Show me the REST API calls**. Clicking it sends
+a request immediately through the same host confirmation flow. Use the matching
+question's answer and tool evidence for that connection/site in this conversation.
+If there is no matching answer, ask the docent to ask that question first. Give one
+simple Bash/curl code block with short comments covering the actual REST requests,
+including filters and pagination. Placeholder base URLs and a token are sufficient;
+omit authentication setup, credential retrieval, helper scripts, and retries.
+Do not run the examples or reread services to reconstruct the answer. Label verified
+REST equivalents for MCP reads separately, and state non-REST or documentation-only
+steps without inventing endpoints. Keep failed calls distinguishable from successful
+ones. This explicit request for curl examples overrides the normal prose-only
+presentation default; it does not request provisioning commands for the whole workflow.
 
 The onboarding buttons request the existing `nico-onboarding` workflow. Selecting
 them does not grant blanket provisioning permission. Preserve the user's existing

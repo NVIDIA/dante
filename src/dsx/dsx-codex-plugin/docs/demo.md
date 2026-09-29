@@ -20,6 +20,20 @@ selected scope and use prepared read-only access. Selecting onboarding hands off
 to the existing ordered guide; the menu itself does not authorize provisioning.
 A direct `$nico-onboarding` invocation still begins at Step 1 without a menu.
 
+The top **Active connection** selector shows the explicit/conversation target,
+saved default, or sole saved connection. Switch it to target another saved
+deployment; this changes the picker's requests without saving a new default.
+When several connections have no default, choose one before sending. A selected
+site remains tied to its original connection; other connections start at all sites.
+Reopen the picker after adding or removing saved connections to refresh the list.
+
+After an answer, click **Show me the REST API calls** for the selected question.
+This is its only follow-up button. It requests a simple Bash/curl demonstration
+of the calls used in that answer, with placeholder authentication and brief comments.
+It uses existing task evidence; it does not execute the snippet or repeat service
+reads. Ask the question on the chosen target first. Verified REST equivalents for
+MCP reads are labeled, and non-REST interfaces are identified without invented APIs.
+
 Use the [question evaluation suite](../evals/README.md) for reproducible rehearsals
 and the [review rubric](../evals/review-rubric.md) for answer quality. CLI execution,
 browser tests, and actual desktop interaction are separate checks.

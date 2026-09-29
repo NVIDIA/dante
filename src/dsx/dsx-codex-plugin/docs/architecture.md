@@ -35,7 +35,11 @@ limits or blockers.
 
 `dsx-demo` owns a packaged question catalog and an inline picker template.
 `scripts/dsx_demo.py` validates the catalog, builds scoped requests, and renders
-local HTML without service access. The Codex host supplies rendering and the
+local HTML without service access. It reads only saved connection names/default
+into the picker; credential sources and profiles never enter the HTML. Each choice
+has prebuilt scoped requests, so local switching updates questions, curl follow-ups,
+and onboarding together without mutating the registry or carrying another
+connection's site filter. The Codex host supplies rendering and the
 follow-up message bridge. Missing host support falls back to a selectable prompt
 or numbered list; there is no separate web server or new native MCP dependency.
 The onboarding actions route to the existing skill without duplicating its steps.

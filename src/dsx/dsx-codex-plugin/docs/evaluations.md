@@ -15,7 +15,7 @@ behavior separately within the user's test scope.
 
 The [question evaluation runner](../evals/README.md) and
 [review rubric](../evals/review-rubric.md) cover the plugin's ten demo questions and
-three follow-ups. The installed modes exercise automatic skill discovery using
+one REST-call follow-up per question. The installed modes exercise automatic skill discovery using
 the same request builder as the picker. Fast catalog, renderer, and runner tests
 join the existing utility suite; live and desktop checks remain explicitly scoped.
 

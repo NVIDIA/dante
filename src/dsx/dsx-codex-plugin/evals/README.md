@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # DSX demo question evaluations
 
-The plugin owns the ten-question catalog, three follow-ups, picker, and evaluation
+The plugin owns the ten-question catalog, ten REST-call follow-ups, picker, and evaluation
 runner. The catalog is `skills/dsx-demo/assets/questions.json`, relative to the
 plugin root. The picker and installed-plugin evaluations use the same request
 builder in `scripts/dsx_demo.py`. Keep credentials, deployment settings, and saved
@@ -27,7 +27,7 @@ python3 evals/benchmark.py --output /tmp/dsx-offline-evaluation
 # Fresh sessions with automatic installed-plugin discovery.
 python3 evals/benchmark.py --installed --connection lab --output /tmp/dsx-installed-evaluation
 
-# One continuing conversation, including all three follow-ups (13 turns).
+# One continuing conversation, including each REST-call follow-up (20 turns).
 python3 evals/benchmark.py --conversation --connection lab --output /tmp/dsx-conversation-evaluation
 
 # Focused rehearsal; add --dry-run to save inputs without a model call.
@@ -66,7 +66,7 @@ Each run saves the plugin snapshot, catalog, runner and shared prompt helper,
 source/installation hashes, model/effort, prompts, commands, raw events, answers,
 commentary, durations, token usage, and session IDs. `report.md`, `answers.md`, and
 `results.json` retain the benchmark's versioned reporting contract. Prompt version
-10 adds the shared picker request to installed evaluations; older snapshots retain
+11 adds one evidence-based REST-call follow-up per question; older snapshots retain
 their original inputs. The runner captures outputs; agents must not read prior
 answers, expected results, or the review rubric to compose responses.
 
@@ -74,6 +74,10 @@ Execution `ok` is not a correctness verdict. Apply [the review rubric](review-ru
 to the raw answer and trace, separately marking explanation and live inspection as
 pass, revise, or blocked. Check product ownership, actual supporting reads, selected
 scope, partial-access reporting, no unauthorized mutations, and follow-up identity.
+For REST-call follow-ups, compare the curl methods, paths, filters, and pagination
+with the preceding answer's tool trace. Authentication may be illustrative; no
+snippet execution or new service reads are needed. Non-REST operations must not
+be presented as REST calls that ran.
 Do not compare prose to a golden answer or treat word counts as quality scores.
 
 Fast tests run with the ordinary plugin suite:
@@ -91,7 +95,8 @@ host bridge. It requires Playwright in Node's module path and a Chrome executabl
 node evals/test_picker.cjs /tmp/dsx-picker-check /usr/bin/google-chrome
 ```
 
-The browser harness checks every question and follow-up, both onboarding actions,
+The browser harness checks connection selection and switching, every question's
+single REST follow-up, both onboarding actions,
 duplicate-click handling, rejection, and missing bridge fallback. It does not send
 real chat messages. Rehearse the installed `$dsx-demo` separately in Codex: inspect
 the rendered picker, preview a question, verify the host confirmation and exact

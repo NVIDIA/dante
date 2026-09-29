@@ -13,9 +13,6 @@
     },
     {
       "id": "ncp-tenant-network",
-      "followups": [
-        "Pick one of the VPCs you just showed. Which tenant owns it, and is its address space ready?"
-      ],
       "persona": "NCP — How do I slice up the infra for my customer?",
       "context": "I have all these racks — how do I allocate these to each of my tenants?",
       "question": "How do I partition the network for each tenant?\n\nThen show me the current network allocations and VPCs for each tenant, grouped by site, including their address ranges and status.",
@@ -86,9 +83,6 @@
     },
     {
       "id": "workload-observability",
-      "followups": [
-        "Pick one machine from that summary and show its detailed health report. Explain any access limitation without trying to repair it."
-      ],
       "persona": "Customer Workload — Management once in use",
       "context": "",
       "question": "How do I observe my system?\n\nThen show me the current health of each site, including machine and instance counts by status and any reported machine health issues.",
@@ -97,14 +91,15 @@
     },
     {
       "id": "workload-failures",
-      "followups": [
-        "Check that same resource again. Has its state changed since your last read?"
-      ],
       "persona": "Customer Workload — Management once in use",
       "context": "",
       "question": "How do I handle ticketing and other failures?\n\nThen find a machine or instance currently in an error state and show me the status history and diagnostic evidence I would include in a support ticket. If nothing is failing, confirm that from the current inventory.",
       "products": [],
       "title": "Investigate failures"
     }
-  ]
+  ],
+  "followup": {
+    "label": "Show me the REST API calls",
+    "question": "Show me the REST API calls used to answer the original question below on the selected connection and site. Find the matching answer and tool evidence in this conversation; if it has not been answered for that target, ask me to ask the original question first rather than inventing a call history.\n\nGive me one simple, demonstrative Bash code block using curl, with short comments explaining the calls. Cover every distinct REST request used for the answer, including methods, endpoint paths, query parameters, any request bodies, tenant/site filters, and pagination. Use placeholder base URLs and TOKEN where needed; omit login flows, credential retrieval, setup, retries, and helper scripts. Do not execute these examples or make fresh service calls just to produce the snippet.\n\nDerive the calls from the actual evidence, not just endpoints that could answer a similar question. If a read used MCP, label a verified REST equivalent as an equivalent rather than claiming curl was run. If a step used documentation or a non-REST interface such as RMS gRPC, say so briefly; do not invent REST calls. Keep failed requests identifiable and distinguish any documented workflow examples from calls actually used."
+  }
 }
