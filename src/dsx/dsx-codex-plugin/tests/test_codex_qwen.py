@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Check the dedicated Inkling desktop launcher without calling inference."""
+"""Check the dedicated Qwen desktop launcher without calling inference."""
 
 import importlib.util
 import json
@@ -12,12 +12,12 @@ from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-spec = importlib.util.spec_from_file_location("codex_inkling", SCRIPTS / "codex_inkling.py")
-inkling = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(inkling)
+spec = importlib.util.spec_from_file_location("codex_qwen", SCRIPTS / "codex_qwen.py")
+qwen = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(qwen)
 
 
-class InklingLauncherTests(unittest.TestCase):
+class QwenLauncherTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -28,32 +28,32 @@ class InklingLauncherTests(unittest.TestCase):
         self.addCleanup(self.home_patch.stop)
 
     def test_first_launch_uses_requested_backend(self):
-        command = inkling.desktop_arguments([
+        command = qwen.desktop_arguments([
             "--state-dir", str(self.state), "--prepare-only", "--no-auth",
         ])
-        self.assertEqual(command[:2], ["custom", "inkling"])
+        self.assertEqual(command[:2], ["custom", "qwen"])
         self.assertEqual(command[command.index("--base-url") + 1],
                          "https://inference-api.nvidia.com/v1")
         self.assertEqual(command[command.index("--model") + 1],
-                         "nvidia/thinkingmachines/inkling")
+                         "nvidia/qwen/qwen3.6-35b-a3b")
         self.assertIn("--no-auth", command)
         self.assertNotIn("/chat/completions", command)
 
     def test_existing_instance_relaunches_without_backend_options(self):
-        root = self.state / "inkling"
+        root = self.state / "qwen"
         root.mkdir(parents=True)
-        (root / "backend.json").write_text(json.dumps({"model": inkling.MODEL}))
-        command = inkling.desktop_arguments(["--state-dir", str(self.state), "--prepare-only"])
+        (root / "backend.json").write_text(json.dumps({"model": qwen.MODEL}))
+        command = qwen.desktop_arguments(["--state-dir", str(self.state), "--prepare-only"])
         self.assertEqual(command, [
-            "custom", "inkling", "--state-dir", str(self.state), "--prepare-only",
+            "custom", "qwen", "--state-dir", str(self.state), "--prepare-only",
         ])
 
     def test_existing_instance_rejects_backend_changes(self):
-        root = self.state / "inkling"
+        root = self.state / "qwen"
         root.mkdir(parents=True)
         (root / "backend.json").write_text("{}")
         with self.assertRaises(SystemExit):
-            inkling.desktop_arguments([
+            qwen.desktop_arguments([
                 "--state-dir", str(self.state), "--context-window", "65536",
             ])
 

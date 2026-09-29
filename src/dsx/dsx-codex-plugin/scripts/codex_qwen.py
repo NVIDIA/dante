@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Launch an isolated Codex desktop configured for NVIDIA's Inkling model."""
+"""Launch an isolated Codex desktop configured for NVIDIA's Qwen model."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from pathlib import Path
 
 import codex_desktop
 
-MODEL = "nvidia/thinkingmachines/inkling"
-DISPLAY_NAME = "Inkling (Thinking Machines via NVIDIA)"
+MODEL = "nvidia/qwen/qwen3.6-35b-a3b"
+DISPLAY_NAME = "Qwen 3.6 35B A3B (NVIDIA)"
 BASE_URL = "https://inference-api.nvidia.com/v1"
-INSTANCE_NAME = "inkling"
+INSTANCE_NAME = "qwen"
 
 
 def desktop_arguments(argv: list[str] | None = None) -> list[str]:
@@ -55,7 +55,7 @@ def desktop_arguments(argv: list[str] | None = None) -> list[str]:
         if args.context_window is not None:
             command.extend(["--context-window", str(args.context_window)])
     elif any((args.key_file, args.no_auth, args.env_key, args.context_window is not None)):
-        parser.error("this Inkling instance is already configured; backend options require a new state directory")
+        parser.error("this Qwen instance is already configured; backend options require a new state directory")
     return command
 
 
