@@ -104,8 +104,11 @@ def visible_result(name, arguments, result):
             else:
                 pagination = None
                 coverage["reason"] = "Missing or inconsistent pagination; collection coverage unknown"
+    meta = result.get("_meta")
+    observation = meta.get("observation") if isinstance(meta, dict) else None
     projected = {"content": [{"type": "text", "text": json.dumps(data, allow_nan=False)},
-                              {"type": "text", "text": json.dumps({"pagination": pagination, "coverage": coverage}, allow_nan=False)}]}
+                              {"type": "text", "text": json.dumps({"pagination": pagination, "coverage": coverage,
+                                  "observation": observation}, allow_nan=False)}]}
     if pagination is not None:
         projected["_meta"] = {"pagination": pagination}
     return projected

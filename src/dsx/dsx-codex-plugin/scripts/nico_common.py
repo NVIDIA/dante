@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import re
 from urllib.parse import unquote, urlsplit
 
 
@@ -48,6 +49,31 @@ def validate_url(value):
     if any(part in (".", "..") for part in unquote(parsed.path).split("/")):
         raise ValueError("Connection URL contains path traversal")
     return value.rstrip("/")
+
+
+def presentation_settings(profile):
+    """Validate the small, nonsecret context shared by readers and skill summaries."""
+    settings = profile.get("presentation", {})
+    if not isinstance(settings, dict) or set(settings) - {"mode", "ui_base_url", "site_hardware"}:
+        raise ValueError("Invalid presentation settings")
+    if "mode" in settings and settings["mode"] not in ("operator", "booth"):
+        raise ValueError("Presentation mode must be operator or booth")
+    if "ui_base_url" in settings:
+        value = settings["ui_base_url"]
+        if not isinstance(value, str) or not value or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in value):
+            raise ValueError("Invalid UI base URL")
+        parsed = urlsplit(value)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.port == 0
+                or parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment
+                or any(part in (".", "..") for part in unquote(parsed.path).split("/"))):
+            raise ValueError("UI base URL must be HTTP(S) without credentials, query, or fragment")
+    hardware = settings.get("site_hardware", {})
+    if (not isinstance(hardware, dict) or any(
+            not isinstance(site, str) or not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", site)
+            or mode not in ("simulated", "virtual", "physical", "unknown")
+            for site, mode in hardware.items())):
+        raise ValueError("Site hardware requires Site UUIDs and known hardware modes")
+    return settings
 
 
 def atomic_json(path, data):

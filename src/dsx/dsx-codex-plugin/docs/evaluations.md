@@ -359,6 +359,13 @@ python3 -m unittest discover -s tests -p test_evaluate_nico_trace.py -v
 
 ## Record evidence honestly
 
+For booth question rehearsals, also use one continuing session with installed
+plugin discovery and ordinary questions rather than forced skill paths. Include
+follow-ups that refer to an earlier VPC or machine, request a fresh state check,
+and encounter a denied health report. Verify stable resource identity, fresh reads,
+credential-visible scope, hardware labels, concise answers, and no setup detour.
+CLI conversation evidence does not establish desktop rendering.
+
 Keep the scenario, skill version/path, model task, raw simulated trace, normalized
 trace, checker result, and reviewer findings in protected test output outside the
 plugin. Report these layers separately:

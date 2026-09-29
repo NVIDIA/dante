@@ -74,6 +74,9 @@ Use `scripts/nico_connections.py` from the plugin root. Pass nonsecret profiles 
 `--file`; never store a token or password in the registry. Preserve other connections
 and do not overwrite an existing name with `add`. Connection edits are not evidence
 of live access: verify changes to routing or authentication before reporting success.
+For booth setup, save only verified nonsecret `presentation` settings from the
+connection contract: mode, UI base URL, and operator-declared hardware labels by
+Site UUID. Preserve existing settings and leave unverified sites unknown.
 
 ## Add LaunchLayer or VMaaS services
 

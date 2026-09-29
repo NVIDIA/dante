@@ -130,6 +130,12 @@ live examples without an audit preamble. Routine explanations aim for 150–300
 words; explicit deep dives can use 500–800. Tables serve real comparisons, such as
 tenant limits, rather than imposing the same deployment inventory on every answer.
 Material blockers remain explicit and specific to the requested task.
+For booth conversations, lead combined explanation/live questions with the live
+finding and keep the explanation short. Use prepared access; a failed read stays a
+scoped limitation until the docent requests maintenance. Optional saved
+`presentation` settings carry booth mode, a verified UI base, and operator-declared
+hardware labels by Site UUID. Reader evidence includes time, target, credential
+visibility, and these labels; completed pagination does not prove fleet-wide access.
 How-to answers explain the requested workflow in prose, using the selected
 connection's known target and relevant resource state. All skills provide CLI,
 curl, or shell commands only when the user specifically requests commands, and

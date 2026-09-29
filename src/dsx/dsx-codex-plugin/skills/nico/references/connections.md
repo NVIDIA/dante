@@ -98,6 +98,15 @@ or authorization to change infrastructure. HTTPS is required except for HTTP on
 loopback for local development. Tokens are acquired per client invocation and never
 persisted by these scripts. Profiles must not contain bearer tokens or passwords.
 
+Optional `presentation` is included in safe connection summaries and NICo reader
+observations. It accepts `mode` (`operator` or `booth`), a verified `ui_base_url`
+(HTTP(S), no credentials/query/fragment), and `site_hardware` (Site UUIDs mapped to
+`simulated`, `virtual`, `physical`, or `unknown`). Verify the UI belongs to this
+deployment before saving it. Hardware labels record an operator declaration;
+they do not independently attest physical hardware. Do not infer them from names.
+Booth mode uses prepared access and leaves connection maintenance to an explicit
+request. Preserve these fields when updating endpoints or authentication.
+
 Profiles may additionally contain a `services` map for independent LaunchLayer
 and VMaaS endpoints. A profile containing only services is also valid; it needs
 no NICo REST/auth or MCP configuration. See [service read access](../../../docs/service-read-access.md)

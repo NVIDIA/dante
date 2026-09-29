@@ -158,12 +158,25 @@ class PersistentAdapterTests(unittest.TestCase):
         calls = [(request, auth) for request, auth in self.server.requests if request["method"] == "tools/call"]
         self.assertEqual(3, len({auth for _, auth in calls}))
         self.assertTrue(all(request["params"]["arguments"]["api_name"] == "nico" for request, _ in calls))
+        self.assertEqual("saved-org", evidence["observation"]["target"]["organization"])
+        self.assertIn("credential-visible", evidence["observation"]["visibility"])
+
+    def test_presentation_changes_are_reloaded_between_calls(self):
+        self.call()
+        self.profile["presentation"] = {"mode": "booth", "site_hardware": {RESOURCE: "simulated"},
+                                        "ui_base_url": "http://ui.example.test/nico-ui/"}
+        self.save_profile()
+        result = self.call()
+        observation = json.loads(result["content"][1]["text"])["observation"]
+        self.assertEqual(self.profile["presentation"], observation["presentation"])
+        self.assertIn("operator declaration", observation["hardwareBasis"])
 
     def test_upstream_auth_error_is_safe_and_next_call_gets_fresh_credentials(self):
         self.server.mode = "auth-error"
         failure = self.call()
         self.assertTrue(failure["isError"])
         self.assertNotIn(CANARIES[0], json.dumps(failure))
+        self.assertIn("HTTP 401: authentication", failure["content"][0]["text"])
         self.server.mode = "normal"
         self.assertNotIn("isError", self.call())
         self.assertEqual("2", self.count.read_text())

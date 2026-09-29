@@ -126,6 +126,13 @@ and result. It distinguishes workflow explanations from health and investigation
 How-to answers teach the requested operation and use relevant bounded live reads
 for examples. Tables are optional comparisons. Exact observation metadata stays
 in evidence unless the question needs it; material blockers stay in the answer.
+REST envelopes and native MCP result metadata carry observation time, target,
+credential-visible scope, and validated nonsecret presentation settings. Saved
+hardware labels are operator declarations, not attestations. Collection completeness
+describes pagination only. MCP failures retain safe HTTP status categories while
+withholding raw error bodies and credentials.
+In booth mode, combined questions lead with the live finding and a short explanation.
+Read failures do not trigger connection repair or client setup during the answer.
 All generated documentation, nico-ui, and evidence links belong in a
 deduplicated Resources list at the bottom of that response. The agent summarizes
 operations and supporting reads without an unsolicited command transcript.

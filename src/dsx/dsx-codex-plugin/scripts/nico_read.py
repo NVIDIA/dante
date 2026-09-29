@@ -11,17 +11,20 @@ for each invocation and are never accepted as command-line tool arguments.
 import argparse
 import base64
 import copy
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import socket
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from nico_common import registry_path, validate_url
+from nico_common import registry_path, validate_url, presentation_settings
 
 
 TIMEOUT = 20
@@ -113,6 +116,7 @@ def load_connection(name=None):
         if selected not in connections:
             raise ReadError("Selected connection does not exist")
         profile = copy.deepcopy(connections[selected])
+        presentation_settings(profile)
         rest = profile["rest"]
         rest.setdefault("api_name", "nico")
         rest["base_url"] = valid_url(rest["base_url"])
@@ -189,10 +193,32 @@ def redact(value, secrets=()):
 
 def safe_failure(prefix, raw=b""):
     text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
+    if not re.search(r"HTTP [45]\d\d", prefix):
+        status = re.search(r"\b(?:HTTP(?: status)?|API error|status(?: code)?)\s*[:=]?\s*([45]\d\d)\b", text, re.I)
+        if status:
+            code = int(status[1])
+            category = {401: "authentication", 403: "authorization", 404: "not found", 429: "rate limited"}.get(
+                code, "service failure" if code >= 500 else "request rejected")
+            prefix += f" (HTTP {code}: {category})"
     for reason in SAFE_REASONS:
         if reason.lower() in text.lower():
             return ReadError(prefix + ": " + reason)
     return ReadError(prefix + "; response details withheld")
+
+
+def transport_failure(error):
+    reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(reason, (TimeoutError, socket.timeout)):
+        return ReadError("Request timed out")
+    if isinstance(reason, ssl.SSLError):
+        return ReadError("TLS verification or handshake failed")
+    if isinstance(reason, socket.gaierror):
+        return ReadError("Host name could not be resolved")
+    if isinstance(reason, ConnectionRefusedError):
+        return ReadError("Connection refused")
+    if isinstance(reason, ValueError):
+        return ReadError("Service returned invalid JSON")
+    return ReadError("Network request failed; response details withheld")
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -216,8 +242,8 @@ def http_json(url, method="GET", data=None, headers=None):
         raise safe_failure("HTTP " + str(error.code), raw) from None
     except ReadError:
         raise
-    except (urllib.error.URLError, OSError, ValueError):
-        raise ReadError("Request failed (network/TLS or invalid JSON response)") from None
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        raise transport_failure(error) from None
 
 
 def private_command(command):
@@ -298,6 +324,15 @@ class Reader:
         self.initialized = False
         self.protocol = "2025-03-26"
 
+    def observation(self):
+        rest = self.profile["rest"]
+        return {"observedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "target": {"restBase": rest["base_url"], "organization": rest["org"],
+                           "apiName": rest.get("api_name", "nico")},
+                "visibility": "credential-visible; complete describes pagination, not fleet-wide access",
+                "presentation": copy.deepcopy(presentation_settings(self.profile)),
+                "hardwareBasis": "saved operator declaration; unknown for unlisted sites"}
+
     def headers(self):
         if self.token is None:
             self.token = acquire_token(self.profile["auth"])
@@ -306,6 +341,7 @@ class Reader:
     def rest(self, path, query=None, all_pages=False):
         path, route = route_for(path)
         query = dict(validate_arguments(query or {}))
+        observation = self.observation()
         is_list = ROUTES[route].startswith("get-all-") or route.endswith(("status-history", "/machine"))
         if all_pages and not is_list:
             raise ReadError("--all is only valid for collection reads")
@@ -326,7 +362,7 @@ class Reader:
             if not collected:
                 raise error
             return redact({"data": collected, "pagination": pagination, "pages": pages,
-                           "complete": False, "error": str(error)}, (self.token,))
+                           "complete": False, "error": str(error), "observation": observation}, (self.token,))
         for page in range(1, MAX_PAGES + 1):
             if paginate:
                 query.update(pageNumber=page)
@@ -346,7 +382,7 @@ class Reader:
                 if not isinstance(body, list):
                     raise ReadError("Expected an array from the nonpaginated collection")
                 return redact({"data": body, "pagination": None, "pages": 1,
-                               "complete": True}, (self.token,))
+                               "complete": True, "observation": observation}, (self.token,))
             if is_list and pagination is not None:
                 if not isinstance(pagination, dict):
                     return incomplete(ReadError("Invalid pagination header; collection coverage unknown"), page - 1)
@@ -354,7 +390,7 @@ class Reader:
                 if not all(isinstance(x, int) and not isinstance(x, bool) for x in (total, size, actual_page)) or total < 0 or size < 1 or actual_page < 1 or (paginate and actual_page != page):
                     return incomplete(ReadError("Inconsistent pagination metadata; collection coverage unknown"), page - 1)
             if not paginate:
-                return redact({"data": body, "pagination": pagination, "pages": 1,
+                return redact({"data": body, "pagination": pagination, "pages": 1, "observation": observation,
                                "complete": not is_list or (pagination is not None and actual_page == 1 and isinstance(body, list)
                                     and len(body) == total and len(body) <= size and len({item_identity(item) for item in body}) == len(body))}, (self.token,))
             if not isinstance(body, list) or not isinstance(pagination, dict):
@@ -381,7 +417,8 @@ class Reader:
             if len(body) != min(size, max(0, total - (page - 1) * size)):
                 return incomplete(ReadError("Collection page length disagrees with pagination; collection coverage unknown"), page)
             if len(collected) == total:
-                return redact({"data": collected, "pagination": pagination, "pages": page, "complete": True}, (self.token,))
+                return redact({"data": collected, "pagination": pagination, "pages": page, "complete": True,
+                               "observation": observation}, (self.token,))
             if not body:
                 return incomplete(ReadError("Collection ended before advertised total"), page)
             previous_page = body
@@ -465,9 +502,13 @@ class Reader:
                 raise ReadError("MCP resource IDs must be UUIDs (or opaque Core machine IDs)")
         # Pin organization and API routing internally; callers cannot override.
         arguments.update(org=self.profile["rest"]["org"], api_name=self.profile["rest"]["api_name"])
+        observation = self.observation()
         result = self.rpc("tools/call", {"name": name, "arguments": arguments})
         if result.get("isError"):
             raise safe_failure("MCP tool failed", json.dumps(result))
+        if not isinstance(result.get("_meta"), dict):
+            result["_meta"] = {}
+        result["_meta"]["observation"] = observation
         return redact(result, (self.token,))
 
 

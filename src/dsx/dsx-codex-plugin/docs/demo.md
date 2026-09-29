@@ -14,6 +14,15 @@ Do not introduce a scenario menu into a bare `$nico-onboarding` invocation.
 
 ## Prepare the live path
 
+For a question-and-answer booth, start with “Use connection NAME for this booth
+demo.” Optional connection `presentation` settings can save `mode: booth`, a
+verified `ui_base_url`, and `site_hardware` labels keyed by Site UUID; see the
+[connection contract](../skills/nico/references/connections.md). Unlisted sites
+remain unknown. These labels describe operator-declared hardware, not API liveness.
+During questions, use prepared access and explain failed reads in place. Ask for
+maintenance separately when setup or repair is needed. Rehearse follow-ups in one
+conversation, including “check that resource again” and a denied health-report read.
+
 Before opening the booth, choose the saved connection, exact site, tenant, Instance
 Type or targeted machine, networking, and boot source. Verify the same resources
 and permissions that the demonstration will use. Ready machine counts are not a

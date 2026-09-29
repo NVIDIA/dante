@@ -21,7 +21,7 @@ import urllib.request
 from nico_common import registry_path
 from nico_connections import load, validate
 from nico_read import (MAX_RESPONSE, NoRedirect, ReadError, TIMEOUT, acquire_token,
-                       redact, safe_failure)
+                       redact, safe_failure, transport_failure)
 
 ROUTES = json.loads(Path(__file__).with_name('dsx_read_routes.json').read_text())
 PRODUCT_SERVICES = {
@@ -127,8 +127,8 @@ def http_get(url, headers, ca_file=None, text_response=False):
         raise safe_failure('HTTP ' + str(error.code), raw) from None
     except ReadError:
         raise
-    except (OSError, ValueError, urllib.error.URLError):
-        raise ReadError('Service request failed (network/TLS or invalid response)') from None
+    except (OSError, ValueError, urllib.error.URLError) as error:
+        raise transport_failure(error) from None
 
 
 class ServiceReader:

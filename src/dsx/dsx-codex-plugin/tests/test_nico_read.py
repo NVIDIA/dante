@@ -130,10 +130,18 @@ class ReadTests(unittest.TestCase):
             read.route_for("machine/current")
 
     def test_pagination_reads_every_page_and_redacts(self):
+        self.reader.profile["presentation"] = {"mode": "booth", "ui_base_url": "https://ui.example/nico-ui/",
+                                                "site_hardware": {RESOURCE_ID: "simulated"}}
         result = self.reader.rest("machine", all_pages=True)
         self.assertEqual(["machine-1", "machine-2"], [x["id"] for x in result["data"]])
         self.assertEqual(2, result["pages"])
         self.assertTrue(result["complete"])
+        observed = result["observation"]
+        self.assertEqual("test-org", observed["target"]["organization"])
+        self.assertIn("credential-visible", observed["visibility"])
+        self.assertEqual("simulated", observed["presentation"]["site_hardware"][RESOURCE_ID])
+        self.assertTrue(observed["observedAt"].endswith("+00:00"))
+        self.assertNotIn("auth", observed)
         self.assertEqual("[REDACTED]", result["data"][0]["registrationToken"])
         self.assertTrue(all(request[2] == "Bearer " + BEARER for request in FixtureHandler.requests))
 
@@ -199,6 +207,26 @@ class ReadTests(unittest.TestCase):
         notification = FixtureHandler.requests[1][1]
         self.assertNotIn("id", notification)
 
+    def test_safe_mcp_errors_preserve_status_without_raw_messages(self):
+        for code, category in ((401, "authentication"), (403, "authorization"),
+                               (404, "not found"), (429, "rate limited"), (503, "service failure")):
+            with self.subTest(code=code):
+                error = read.safe_failure("MCP tool failed", f"API error {code}: private-error-canary")
+                self.assertIn(f"HTTP {code}: {category}", str(error))
+                self.assertNotIn("private-error-canary", str(error))
+        self.assertEqual("MCP tool failed; response details withheld",
+                         str(read.safe_failure("MCP tool failed", "unstructured private-error-canary")))
+
+    def test_transport_errors_have_safe_distinct_categories(self):
+        for error, expected in ((TimeoutError("private"), "timed out"),
+                                (ConnectionRefusedError("private"), "refused"),
+                                (read.socket.gaierror("private"), "resolved"),
+                                (read.ssl.SSLError("private"), "TLS"),
+                                (ValueError("private"), "JSON")):
+            safe = str(read.transport_failure(read.urllib.error.URLError(error)))
+            self.assertIn(expected, safe)
+            self.assertNotIn("private", safe)
+
     def test_malformed_pagination_fails_cleanly_in_both_read_modes(self):
         valid = {"pageNumber": 1, "pageSize": 100, "total": 1}
         malformed = [[], 1, False, "invalid", {}]
@@ -253,6 +281,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(1, result["data"][0]["id"])
         self.assertNotIn(BEARER, json.dumps(result))
         self.assertIn("503", result["error"])
+        self.assertIn("credential-visible", result["observation"]["visibility"])
 
     def test_rest_diagnostic_preserves_safe_reason_but_not_secrets(self):
         with self.assertRaises(read.ReadError) as result:

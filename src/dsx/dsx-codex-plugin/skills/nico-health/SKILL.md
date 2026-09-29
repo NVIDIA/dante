@@ -18,6 +18,8 @@ environment; infrastructure inspection remains read-only. Do not repair
 infrastructure, launch hardware validation, or create resources during a healthcheck.
 
 Read [clear responses and resource links](../nico/references/response-presentation.md).
+In booth mode, use prepared access and report its limits; run connection recovery
+only when requested. Apply that exception before the recovery steps below.
 Explain the workflow and results without CLI or curl commands by default.
 Show commands only when the user explicitly requests them, using only the requested
 interface(s) and the shared command guidance. Summarize supporting checks and keep

@@ -9,6 +9,28 @@ Apply this guidance to every DSX skill and to commentary as well as final
 answers. Keep discovery, authorization, and evidence checks; choose what to show
 according to the user's question.
 
+## Booth conversations
+
+When the user is presenting a demo or the selected connection has
+`presentation.mode: booth`, reuse prepared access. A question does not start
+connection repair, registration, installation, or tunnel setup. If a read fails,
+explain the affected limit once and continue with the evidence available; perform
+maintenance only when the docent asks for it. These rules also apply to health
+checks and take precedence over their automatic access-recovery guidance.
+
+For a question combining explanation and live inspection, open with the useful
+live finding, then give the short explanation and a compact comparison if helpful.
+Keep detailed histories and support-ticket evidence in a local report when that
+keeps the screen readable, while retaining the requested information. Simple
+counts and follow-ups need only a few sentences; do not repeat the earlier lesson.
+
+Use the observation's actual target, visibility, and timestamp. Keep simulated
+or virtual labels beside the relevant site/count, including in tables. Saved
+`presentation.site_hardware` labels are operator declarations, not hardware
+attestation; unlisted sites are unknown. Never infer physical hardware from a live
+API response. Use current reads for “now” or “what changed,” and distinguish those
+from earlier observations in the conversation.
+
 ## Explain the task the user asked about
 
 For a how-to or conceptual question, teach the workflow: what the product does,

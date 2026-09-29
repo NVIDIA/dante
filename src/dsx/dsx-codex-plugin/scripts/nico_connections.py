@@ -10,7 +10,7 @@ import re
 import sys
 from pathlib import Path
 
-from nico_common import atomic_json, locked_file, registry_path, validate_url
+from nico_common import atomic_json, locked_file, registry_path, validate_url, presentation_settings
 from dsx_service_config import service_summaries, validate_auth, validate_services
 
 
@@ -26,9 +26,10 @@ def load(path):
 def validate(profile):
     if not isinstance(profile, dict):
         raise ValueError('Connection profile must be a JSON object')
-    allowed = {'rest', 'auth', 'mcp', 'sites', 'description', 'deployment', 'verification', 'services'}
+    allowed = {'rest', 'auth', 'mcp', 'sites', 'description', 'deployment', 'verification', 'services', 'presentation'}
     if set(profile) - allowed:
         raise ValueError('Unknown connection fields')
+    presentation_settings(profile)
     if 'services' in profile:
         validate_services(profile['services'])
     if 'rest' in profile or 'auth' in profile:
@@ -57,7 +58,8 @@ def summary(name, profile, default):
     return {'name': name, 'default': name == default, 'rest': profile.get('rest'),
             'mcp': profile.get('mcp'), 'auth_type': profile.get('auth', {}).get('type'),
             'services': service_summaries(profile.get('services', {})),
-            'sites': profile.get('sites', []), 'verification': profile.get('verification')}
+            'sites': profile.get('sites', []), 'verification': profile.get('verification'),
+            'presentation': presentation_settings(profile)}
 
 
 def main():

@@ -6,8 +6,10 @@ SPDX-License-Identifier: Apache-2.0
 # NICo UI object links
 
 Use this shared contract in every NICo skill when discussing infrastructure.
-The local demo UI is `http://127.0.0.1:8888/nico-ui/` unless the user supplies
-another UI base. Keep each deployment's UI base separate from its REST/MCP
+Use the user's explicitly selected UI base or the selected connection's verified
+`presentation.ui_base_url`. If neither exists, follow the connection guide's bounded
+discovery and omit UI links until verified; there is no assumed localhost default.
+Keep each deployment's UI base separate from its REST/MCP
 endpoints; do not derive a browser URL from an API endpoint or link another
 deployment's resources to this demo. Retain the chosen UI base in task context.
 

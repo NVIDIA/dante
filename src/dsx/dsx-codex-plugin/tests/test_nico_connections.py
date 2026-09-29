@@ -88,6 +88,25 @@ class ConnectionManagerTests(unittest.TestCase):
         self.assertEqual(self.registry_data()['connections'], {'local': replacement})
         self.assertEqual(self.registry_data()['default'], 'local')
 
+    def test_presentation_survives_save_show_and_list_without_exposing_credentials(self):
+        self.profile['presentation'] = {'mode': 'booth', 'ui_base_url': 'http://ui.example.test/nico-ui/',
+            'site_hardware': {'11111111-1111-4111-8111-111111111111': 'simulated'}}
+        self.add()
+        self.assertEqual(self.profile['presentation'], self.run_cli('show', 'local')['presentation'])
+        self.assertEqual(self.profile['presentation'], self.run_cli('list')['connections'][0]['presentation'])
+        self.assertNotIn('/never/', json.dumps(self.run_cli('show', 'local')))
+
+    def test_presentation_rejects_secret_urls_unknown_fields_and_unidentified_sites(self):
+        for settings in ({'ui_base_url': 'https://user:private@ui.example.test/'},
+                         {'ui_base_url': 'https://ui.example.test/?token=private'},
+                         {'ui_base_url': 'https://ui.example.test/#private'},
+                         {'site_hardware': {'lab': 'physical'}}, {'mode': 'unattended'},
+                         {'token': 'private'}):
+            with self.subTest(settings=settings):
+                self.profile['presentation'] = settings
+                self.run_cli('add', 'local', '--file', self.write_profile(), success=False)
+        self.assertFalse(self.registry.exists())
+
     def test_concurrent_adds_serialize_the_entire_read_modify_write(self):
         self.add()
         profile_file = self.write_profile()

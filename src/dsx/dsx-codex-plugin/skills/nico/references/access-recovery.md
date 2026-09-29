@@ -5,6 +5,10 @@ SPDX-License-Identifier: Apache-2.0
 
 # Recover access and resume the requested task
 
+During a booth demo, inspect through prepared access and explain unavailable
+reads. Run this recovery workflow only when the docent requests access maintenance;
+a status or health question alone does not start setup.
+
 Use this workflow when a requested live NICo operation encounters a missing client,
 incomplete connection, or failed authentication. Instructional questions follow
 [grounded how-to guidance](response-presentation.md#ground-how-to-guidance-in-the-connected-stack):
