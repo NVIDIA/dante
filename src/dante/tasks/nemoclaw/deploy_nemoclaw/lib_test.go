@@ -1724,7 +1724,7 @@ func TestGatewayRestartUsesNativeHandoffAndPropagatesFailure(t *testing.T) {
 	function := script[start : start+end]
 	for _, status := range []string{"0", "7"} {
 		t.Run(status, func(t *testing.T) {
-			cmd := exec.Command("bash", "-c", gateway.RestartScript+function+`
+			cmd := exec.Command("bash", "-c", gateway.RestartScript+gateway.ManagedRestartScript+function+`
 SANDBOX_NAME=nemoclaw
 resolve_root_nemoclaw_cli() { return 0; }
 sandbox_network_exec() {
@@ -1732,6 +1732,7 @@ sandbox_network_exec() {
  [ "$*" = "container env -u OPENCLAW_HOME -u OPENCLAW_STATE_DIR -u OPENCLAW_CONFIG_PATH openclaw gateway restart --safe --skip-deferral --json" ] || exit 99
  return `+status+`
 }
+
 # Any direct process manipulation would fail this fixture.
 sudo_cmd() { exit 98; }
 restart_openclaw_gateway_in_sandbox container "config update"
@@ -1742,6 +1743,21 @@ restart_openclaw_gateway_in_sandbox container "config update"
 			} else {
 				assert.Assert(t, err != nil, string(output))
 			}
+		})
+	}
+}
+
+func TestDeployScriptCLIAdminPolicyAndShellSyntax(t *testing.T) {
+	for _, policy := range []string{"", "manual", "managed-local-cli"} {
+		t.Run(policy, func(t *testing.T) {
+			task := Task{conf: types.Config{OpenClawCLIAdminPolicy: policy}}
+			script := task.buildDeployScript()
+			assert.Assert(t, strings.Contains(script, "OPENCLAW_CLI_ADMIN_POLICY="+shellQuote(policy)+"\n"))
+			assert.Assert(t, strings.Contains(script, `gateway_restart_with_cli_policy "${OPENCLAW_CLI_ADMIN_POLICY:-manual}"`))
+			command := exec.Command("bash", "-n")
+			command.Stdin = strings.NewReader(script)
+			output, err := command.CombinedOutput()
+			assert.NilError(t, err, string(output))
 		})
 	}
 }

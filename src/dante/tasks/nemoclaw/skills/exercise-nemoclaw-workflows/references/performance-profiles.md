@@ -152,7 +152,7 @@ aiperf:
   fail_on_benchmark_error: false
 ```
 
-Expected behavior: one short agent-path request after deploy and validation.
+Expected behavior: one short direct-provider request and one agent-path request after deploy and validation. This is smoke validation, not a statistically useful performance comparison.
 
 ## Spark Balanced
 
