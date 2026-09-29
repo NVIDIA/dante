@@ -160,6 +160,64 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.invoke("nemotron", "--state-dir", str(self.state), "--prepare-only"), 0)
         self.assertEqual((root / "codex/config.toml").read_bytes(), original)
 
+    def test_nemotron_disables_overlapping_plugin_and_backs_up(self):
+        root = self.legacy_instance()
+        config = root / "codex/config.toml"
+        extra = ('\n[plugins."unified-computer-use@openai-bundled"]\nenabled = true\n'
+                 '\n[mcp_servers.node_repl]\ncommand = "/app/cua_node/bin/node_repl"\nargs = []\n'
+                 '\n[mcp_servers.node_repl.env]\nEXAMPLE = "preserved"\n'
+                 '\n[projects.demo]\nmodel = "unrelated"\n')
+        for enabled in ("", "enabled = true # legacy\n"):
+            with self.subTest(enabled=enabled):
+                original = desktop.configuration(json.loads((root / "backend.json").read_text()),
+                                                 root / "codex/models.json") + extra.replace(
+                                                     "[mcp_servers.node_repl]\n", "[mcp_servers.node_repl]\n" + enabled)
+                config.write_text(original)
+                args = ["nemotron", "--state-dir", str(self.state), "--prepare-only"]
+                self.assertEqual(self.invoke(*args), 0)
+                expected = original.replace('[plugins."unified-computer-use@openai-bundled"]\nenabled = true',
+                                            '[plugins."unified-computer-use@openai-bundled"]\nenabled = false')
+                self.assertEqual(config.read_text(), expected)
+                backups = list(root.glob("before-tool-repair-*"))
+                self.assertTrue(any((p / "config.toml").read_text() == original for p in backups))
+                self.assertEqual(self.invoke(*args), 0)
+                self.assertEqual(config.read_text(), expected)
+                self.assertEqual(list(root.glob("before-tool-repair-*")), backups)
+        self.assertEqual(self.normal.read_text(), self.original)
+
+    def test_nemotron_keeps_legacy_repl_without_enabled_replacement(self):
+        root = self.legacy_instance()
+        config = root / "codex/config.toml"
+        base = config.read_text()
+        legacy = '\n[mcp_servers.node_repl]\ncommand = "/app/cua_node/bin/node_repl"\n'
+        for plugin in ("", '\n[plugins."unified-computer-use@openai-bundled"]\nenabled = false\n'):
+            original = base + plugin + legacy
+            config.write_text(original)
+            self.assertEqual(self.invoke("nemotron", "--state-dir", str(self.state), "--prepare-only"), 0)
+            self.assertEqual(config.read_text(), original)
+        self.assertFalse(list(root.glob("before-tool-repair-*")))
+
+    def test_nemotron_preserves_user_defined_node_repl(self):
+        root = self.legacy_instance()
+        config = root / "codex/config.toml"
+        original = config.read_text() + ('\n[plugins."unified-computer-use@openai-bundled"]\nenabled = true\n'
+                                       '\n[mcp_servers.node_repl]\ncommand = "/my/custom/server"\n')
+        config.write_text(original)
+        self.assertEqual(self.invoke("nemotron", "--state-dir", str(self.state), "--prepare-only"), 0)
+        self.assertEqual(config.read_text(), original)
+        self.assertFalse(list(root.glob("before-tool-repair-*")))
+
+    def test_nemotron_keeps_unified_plugin_when_legacy_server_is_disabled(self):
+        root = self.legacy_instance()
+        config = root / "codex/config.toml"
+        original = config.read_text() + ('\n[plugins."unified-computer-use@openai-bundled"]\nenabled = true\n'
+                                       '\n[mcp_servers.node_repl]\nenabled = false\n'
+                                       'command = "/app/cua_node/bin/node_repl"\n')
+        config.write_text(original)
+        self.assertEqual(self.invoke("nemotron", "--state-dir", str(self.state), "--prepare-only"), 0)
+        self.assertEqual(config.read_text(), original)
+        self.assertFalse(list(root.glob("before-tool-repair-*")))
+
     def test_invalid_names_and_api_routes_are_rejected(self):
         for name in ("../escape", "/absolute", "Upper", "a/b"):
             self.assertEqual(self.create(name, "--no-auth"), 1)
