@@ -1,0 +1,232 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Canonical template for a full-stack workspace: NICo (with DPF), RMS, DSX
+# Exchange, Launch Layer, and VMaaS on a single existing MicroK8s cluster.
+#
+# DSX Exchange, Launch Layer, and VMaaS tasks have no orchestrator: unlike
+# deploy-nico/destroy-nico, each is an independent top-level task with its
+# own (mostly self-defaulting) Config, so this template lists them individually
+# under `tasks:` and sequences them explicitly under `workflows:`. Nearly
+# every field defaults sensibly; the one config surface every DSX
+# Exchange/Launch Layer/VMaaS task in the seed-credential path shares is
+# `ngc_launchlayer_api_key`, which dante's config loader auto-sources from the
+# `NGC_LAUNCHLAYER_API_KEY` environment variable via its `envalias` struct tag
+# -- do not put the NGC key in this file or template it with `${...}`; dante's
+# loader does not expand yaml scalars that way (see
+# src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds/types/lib.go).
+#
+# Task ordering below follows the field-level dependencies documented in each
+# task's Config struct (src/dante/tasks/dsx-exchange/*/types/lib.go,
+# src/dante/tasks/launch-layer/*/types/lib.go, src/dante/tasks/vmaas/*/types/lib.go),
+# not a proven end-to-end run: DSX Exchange and Launch Layer's Go tasks mirror
+# a hand-run numbered script sequence (see a station host's
+# ~/dsx-exchange/scripts/00-*.sh for the reference implementation) but have not
+# themselves been exercised end-to-end anywhere in this repo. Validate a run
+# against a disposable cluster before trusting this template in CI.
+
+global:
+  environment: microk8s
+  exec_mode: "standard"
+  dry_run_action_log_enabled: false
+  block_on_exit: always
+  logging:
+    level: debug
+    structured: false
+    stream_capture_max_bytes: 268435456
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+    theme: light
+  streamer:
+    enabled: false
+  reporter:
+    output_mode: file
+    file:
+      directory: engine/
+
+k8s:
+  kubeconfig_path: "/home/vm/.kube/config"
+
+ssh:
+  ip_address: 127.0.0.1
+  port: 22220
+  user: vm
+  # Bind-mount /raid/dante-nico-acwrenn/state/ssh/identity to this path
+  # (read-only) in the dante Docker container when running on station.
+  ssh_key_path: "/keys/dante-nico-acwrenn-identity"
+  password: ""
+
+tasks:
+  deploy-nico:
+    cluster_backend: microk8s
+    vm_lifecycle: false
+    dpf_lifecycle:
+      enabled: true
+    simulator_site_lifecycle:
+      enabled: false
+    machine_a_tron_lifecycle:
+      enabled: false
+
+    checkout-nico-source:
+      repository: https://github.com/NVIDIA-dev/infra-controller.git
+      revision: main
+      source_path: /home/vm/nico/infra-controller
+      update: true
+      include_submodules: true
+
+    validate-nico-build-host:
+      source_path: /home/vm/nico/infra-controller
+      minimum_disk_gb: 300
+
+    deploy-nico-registry:
+      name: nico-registry
+      image: registry:2
+      address: 127.0.0.1
+      port: 5000
+      data_volume: nico-registry-data
+
+    validate-nico-registry:
+      endpoint: 127.0.0.1:5000
+      scheme: http
+      images: []
+
+    build-nico-images:
+      dpf:
+        enabled: true
+      source_path: /home/vm/nico/infra-controller
+      registry: 127.0.0.1:5000/nico
+      target: images-arm64
+      registry_insecure: true
+      timeout_seconds: 28800
+
+    deploy-nico-microk8s:
+      install_if_missing: true
+      channel: 1.32/stable
+      restart_existing: false
+      bridge_netfilter: true
+      proxy_mode: iptables
+
+  destroy-nico:
+    run_when: always
+    cluster_backend: microk8s
+    vm_lifecycle: false
+    dpf_lifecycle:
+      enabled: true
+    simulator_site_lifecycle:
+      enabled: false
+    machine_a_tron_lifecycle:
+      enabled: false
+
+  deploy-nico-rms:
+    working_directory: /home/vm/nico/infra-controller
+
+  destroy-nico-rms:
+    working_directory: /home/vm/nico/infra-controller
+
+  # --- DSX Exchange -----------------------------------------------------
+  # Order: bootstrap-event-bus-vault, generate-event-bus-nkeys,
+  # deploy-event-bus, apply-event-bus-jetstream-crds,
+  # apply-event-bus-cert-resources, configure-event-bus-keycloak-realm,
+  # seed-event-bus-ngc-creds, wire-nico-event-bus, validate-event-bus.
+  bootstrap-event-bus-vault: {}
+  generate-event-bus-nkeys: {}
+  deploy-event-bus: {}
+  apply-event-bus-jetstream-crds: {}
+  apply-event-bus-cert-resources: {}
+  configure-event-bus-keycloak-realm: {}
+  seed-event-bus-ngc-creds: {}
+  wire-nico-event-bus: {}
+  validate-event-bus: {}
+
+  # --- Launch Layer -------------------------------------------------------
+  # Order: deploy-cnpg-operator, deploy-cnpg-shared-cluster,
+  # apply-cnpg-resources, enable-vault-agent-injector, apply-csc-resources,
+  # seed-csc-db-credentials, deploy-launch-layer-csc,
+  # create-launchlayer-nats-streams, apply-launch-layer-dh-resources,
+  # seed-launch-layer-dh-credentials, deploy-launch-layer-dh,
+  # apply-launch-layer-settings, fix-nico-vpc-vni-pool,
+  # validate-launch-layer-csc, validate-launch-layer-dh.
+  deploy-cnpg-operator: {}
+  deploy-cnpg-shared-cluster: {}
+  apply-cnpg-resources: {}
+  enable-vault-agent-injector: {}
+  apply-csc-resources: {}
+  seed-csc-db-credentials: {}
+  deploy-launch-layer-csc: {}
+  create-launchlayer-nats-streams: {}
+  apply-launch-layer-dh-resources: {}
+  seed-launch-layer-dh-credentials: {}
+  deploy-launch-layer-dh: {}
+  apply-launch-layer-settings: {}
+  fix-nico-vpc-vni-pool: {}
+  validate-launch-layer-csc: {}
+  validate-launch-layer-dh: {}
+
+  # --- VMaaS ----------------------------------------------------------------
+  # Order: deploy-kamaji, install-vmaas-host-qemu,
+  # create-vmaas-tenant-control-plane, mirror-vmaas-tenant-kubeconfig,
+  # apply-vmaas-tenant-resources, install-vmaas-tenant-sdn,
+  # install-vmaas-tenant-virtualization, provision-vmaas-tenant-worker,
+  # provision-vmaas-vm, create-vmaas-vm-image, enable-vmaas-dh-services,
+  # validate-vmaas-bootstrap, validate-vmaas-tenant.
+  deploy-kamaji: {}
+  install-vmaas-host-qemu: {}
+  create-vmaas-tenant-control-plane: {}
+  mirror-vmaas-tenant-kubeconfig: {}
+  apply-vmaas-tenant-resources: {}
+  install-vmaas-tenant-sdn: {}
+  install-vmaas-tenant-virtualization: {}
+  provision-vmaas-tenant-worker: {}
+  provision-vmaas-vm: {}
+  create-vmaas-vm-image: {}
+  enable-vmaas-dh-services: {}
+  validate-vmaas-bootstrap: {}
+  validate-vmaas-tenant: {}
+
+workflows:
+  deploy-nico-full-stack:
+    - deploy-nico
+    - deploy-nico-rms
+    - bootstrap-event-bus-vault
+    - generate-event-bus-nkeys
+    - deploy-event-bus
+    - apply-event-bus-jetstream-crds
+    - apply-event-bus-cert-resources
+    - configure-event-bus-keycloak-realm
+    - seed-event-bus-ngc-creds
+    - wire-nico-event-bus
+    - validate-event-bus
+    - deploy-cnpg-operator
+    - deploy-cnpg-shared-cluster
+    - apply-cnpg-resources
+    - enable-vault-agent-injector
+    - apply-csc-resources
+    - seed-csc-db-credentials
+    - deploy-launch-layer-csc
+    - create-launchlayer-nats-streams
+    - apply-launch-layer-dh-resources
+    - seed-launch-layer-dh-credentials
+    - deploy-launch-layer-dh
+    - apply-launch-layer-settings
+    - fix-nico-vpc-vni-pool
+    - validate-launch-layer-csc
+    - validate-launch-layer-dh
+    - deploy-kamaji
+    - install-vmaas-host-qemu
+    - create-vmaas-tenant-control-plane
+    - mirror-vmaas-tenant-kubeconfig
+    - apply-vmaas-tenant-resources
+    - install-vmaas-tenant-sdn
+    - install-vmaas-tenant-virtualization
+    - provision-vmaas-tenant-worker
+    - provision-vmaas-vm
+    - create-vmaas-vm-image
+    - enable-vmaas-dh-services
+    - validate-vmaas-bootstrap
+    - validate-vmaas-tenant
+
+  destroy-nico-full-stack:
+    - destroy-nico-rms
+    - destroy-nico
