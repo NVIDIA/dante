@@ -68,6 +68,7 @@ func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, er
 	req := prepareConfig{MFTARM64PackagePath: dpf.MFTARM64PackagePath, MFTHostPackagePath: dpf.MFTHostPackagePath, WorkingDirectory: conf.WorkingDirectory, SourcePath: conf.SourcePath, KubeconfigPath: conf.KubeconfigPath, KubectlPath: conf.KubectlPath,
 		Registry: dpf.Registry, ImageTag: dpf.ImageTag, ChartVersion: dpf.ChartVersion, ScoutBinaryPath: dpf.ScoutBinaryPath,
 		PXEArtifactBaseImage: dpf.PXEArtifactBaseImage, HostPXEArtifactImage: dpf.HostPXEArtifactImage, CNIArtifactsDirectory: dpf.CNIArtifactsDirectory, PodCIDR: dpf.PodCIDR}
+	req.NestedVirtualization = dpf.NestedVirtualization != nil && *dpf.NestedVirtualization
 	if install := prior.InstallNicoVmPrereqs; install != nil {
 		if req.WorkingDirectory == "" {
 			req.WorkingDirectory = install.WorkingDirectory
@@ -118,6 +119,7 @@ type prepareConfig struct {
 	PXEArtifactBaseImage  string `json:"pxe_artifact_base_image"`
 	CNIArtifactsDirectory string `json:"cni_artifacts_directory"`
 	PodCIDR               string `json:"pod_cidr"`
+	NestedVirtualization  bool   `json:"nested_virtualization"`
 }
 
 var registryPath = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)+$`)

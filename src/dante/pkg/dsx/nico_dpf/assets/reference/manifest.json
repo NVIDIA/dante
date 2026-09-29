@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "9b4d296e6853e2f1a89666a02adff427ac2b30a77064f7ccf0347c08100d5e4a",
+  "snapshot_sha256": "bf2d37dceda2a124424556a96c60e46a3cd10933d975c304836d947f32ae8a7b",
   "files": [
     {
       "path": "LICENSE",
@@ -1180,7 +1180,7 @@
     {
       "path": "examples/nico-local-dpf/render-stack.py",
       "storage": "examples/nico-local-dpf/render-stack.py",
-      "sha256": "76fdcc654a1a4dd5e30771a40a08b029943e7b44d70787cbf1f169ba60275f7c"
+      "sha256": "b5fe0e82b87d014dbf4842e8689bc6a2cd0f45e405b5e40f50538c1bcfe21f65"
     },
     {
       "path": "examples/nico-local-dpf/run.sh",
@@ -2050,7 +2050,7 @@
     {
       "path": "examples/nico-local-dpf/tests/host-count/test.py",
       "storage": "examples/nico-local-dpf/tests/host-count/test.py",
-      "sha256": "0a91cfebe97e4bac2081437f03f3279928a6ac21e1663ed6267bd898025e5fce"
+      "sha256": "9e0be1988dc644f9a693cf79eaeef2bcf57240089209aeac26a9de26deb99df7"
     },
     {
       "path": "examples/nico-local-dpf/tests/host-count/test.sh",

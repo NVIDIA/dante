@@ -89,6 +89,12 @@ chart settings live under `build-nico-images.dpf` and `prepare-nico-dpf.dpf`.
 The latter also sets `pod_cidr`; its default `10.1.0.0/16` must match the
 existing MicroK8s IPv4 pod CIDR. Hardware chart versions are pinned in the
 build assets, while `dpf.chart_version` selects the four NICo service charts.
+`prepare-nico-dpf.dpf.nested_virtualization: true` starts the ARM64 modeled
+hosts with the virtual EL2 exposed (QEMU machine `virt,virtualization=on`,
+CPU `host,sve=off`, edk2 2025.11+ firmware from `install-vmaas-host-qemu` at
+`/opt/qemu-efi-aarch64/QEMU_EFI.fd`) so guests scheduled on them, such as
+VMaaS tenant workers, get `/dev/kvm`; it needs a host kernel booted with
+`kvm-arm.mode=nested` and is ignored on x86 hosts.
 
 To change a workspace between DPF and normal NICo, clean up with its current
 configuration first, then regenerate with the other option. `--force` replaces

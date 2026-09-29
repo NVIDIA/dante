@@ -35,6 +35,25 @@ class HostCountTest(unittest.TestCase):
                         self.assertEqual(dpu["arch"], "aarch64")
                         self.assertEqual(dpu.get("cpus"), 8)
 
+    def test_nested_virtualization_hosts_only_on_native_arm(self):
+        for architecture, nested_expected in (("aarch64", True), ("arm64", True), ("x86_64", False)):
+            with self.subTest(architecture=architecture), patch("platform.machine", return_value=architecture):
+                vms = RENDERER.render(3, nested_virtualization=True)["vms"]
+                for number in range(1, 4):
+                    host = vms[f"{PREFIX}-host-{number}"]
+                    if nested_expected:
+                        self.assertEqual(host["machine_type"], RENDERER.NESTED_HOST_MACHINE_TYPE)
+                        self.assertEqual(host["cpu_model"], RENDERER.NESTED_HOST_CPU_MODEL)
+                        self.assertEqual(host["accelerator"], "kvm")
+                        self.assertEqual(host["firmware"], RENDERER.NESTED_HOST_FIRMWARE)
+                    else:
+                        self.assertNotIn("machine_type", host)
+                    # The recipe is for hosts only; DPUs and BMCs keep their own settings.
+                    self.assertNotIn("machine_type", vms[f"{PREFIX}-dpu-{number}"])
+                    self.assertNotIn("machine_type", vms[f"{PREFIX}-host-bmc-{number}"])
+                default = RENDERER.render(3)["vms"]
+                self.assertNotIn("machine_type", default[f"{PREFIX}-host-1"])
+
     def test_default_matches_checked_in_topology(self):
         expected = yaml.safe_load((EXAMPLE / "vm.yaml").read_text())
         for image in expected["images"].values():

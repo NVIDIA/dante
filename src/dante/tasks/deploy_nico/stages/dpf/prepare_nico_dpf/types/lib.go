@@ -24,6 +24,7 @@ type DPFConfig struct {
 	HostPXEArtifactImage  string `yaml:"host_pxe_artifact_image" helptext:"Published x86 boot artifact image for x86 hosts; defaults to registry/boot-artifacts-x86_64:image_tag"`
 	CNIArtifactsDirectory string `yaml:"cni_artifacts_directory" path:"true" helptext:"Optional remote validated OVS CNI package directory; builds the pinned CNI sources when omitted"`
 	PodCIDR               string `yaml:"pod_cidr" default:"10.1.0.0/16" helptext:"MicroK8s IPv4 pod network used by the scoped modeled-BMC Redfish routing rule"`
+	NestedVirtualization  *bool  `yaml:"nested_virtualization" default:"false" helptext:"Start the ARM64 modeled hosts with the virtual EL2 exposed (QEMU machine virt,virtualization=on, cpu host,sve=off) so guests running on them, such as VMaaS tenant workers, get KVM. Needs a host kernel booted with kvm-arm.mode=nested and the edk2 2025.11+ firmware from install-vmaas-host-qemu at /opt/qemu-efi-aarch64/QEMU_EFI.fd; ignored on x86 hosts"`
 }
 
 type Result struct {

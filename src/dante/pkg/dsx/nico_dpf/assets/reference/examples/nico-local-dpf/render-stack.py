@@ -12,9 +12,17 @@ import yaml
 
 EXAMPLE = Path(__file__).resolve().parent
 PREFIX = "nico-local-dpf"
+# Nested-virtualization recipe for ARM64 modeled hosts whose guests must run KVM
+# (VMaaS tenant workers): the virt machine with the virtual EL2 exposed, SVE hidden
+# (nested KVM on the 6.17 host does not emulate ZCR_EL2 writes), and the edk2 2025.11+
+# firmware installed by install-vmaas-host-qemu (the distro's 2024.02 edk2 faults at EL2).
+# Mirrors dante's non-DPF path (src/dante/pkg/dsx/nico_vm/manifest.go).
+NESTED_HOST_MACHINE_TYPE = "virt,virtualization=on"
+NESTED_HOST_CPU_MODEL = "host,sve=off"
+NESTED_HOST_FIRMWARE = "/opt/qemu-efi-aarch64/QEMU_EFI.fd"
 
 
-def render(count):
+def render(count, nested_virtualization=False):
     if not 2 <= count <= 8:
         raise ValueError("NICO_LOCAL_HOST_COUNT must be an integer from 2 through 8")
     stack = yaml.safe_load((EXAMPLE / "vm.yaml").read_text())
@@ -62,6 +70,11 @@ def render(count):
                 vm["cpu_model"] = "host" if native_arm else "max"
                 vm["accelerator"] = "kvm" if native_arm else "tcg"
                 vm["env"]["DPU_FACTORY_MAC"]["value"] = f"02:00:00:{number:02x}:00:02"
+            if role == "host" and nested_virtualization and native_arm:
+                vm["machine_type"] = NESTED_HOST_MACHINE_TYPE
+                vm["cpu_model"] = NESTED_HOST_CPU_MODEL
+                vm["accelerator"] = "kvm"
+                vm["firmware"] = NESTED_HOST_FIRMWARE
             stack["vms"][f"{PREFIX}-{role}-{number}"] = vm
     for suffix, offset in (("", 0), ("b", 16)):
         for number in range(1, count + 1):
@@ -78,7 +91,8 @@ def render(count):
 if __name__ == "__main__":
     try:
         count = int(os.environ.get("NICO_LOCAL_HOST_COUNT", "2"))
-        yaml.safe_dump(render(count), sys.stdout, sort_keys=False)
+        nested = os.environ.get("NICO_LOCAL_HOST_NESTED_VIRT", "").lower() in ("1", "true", "on", "yes")
+        yaml.safe_dump(render(count, nested_virtualization=nested), sys.stdout, sort_keys=False)
     except (OSError, ValueError, yaml.YAMLError) as error:
         print(f"cannot render NICo DPF topology: {error}", file=sys.stderr)
         sys.exit(1)

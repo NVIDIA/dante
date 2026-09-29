@@ -185,7 +185,7 @@ def prepare(runtime, snapshot, config):
     spec = importlib.util.spec_from_file_location("dpf_stack_renderer", example / "render-stack.py")
     renderer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(renderer)
-    stack = renderer.render(3)
+    stack = renderer.render(3, nested_virtualization=bool(config.get("nested_virtualization", False)))
     bmc_pin = (source / "library/bmc/bmc-mock/source.env").read_text()
     bmc_commits = re.findall(r"^BMC_MOCK_UPSTREAM_COMMIT=([0-9a-f]{40})$", bmc_pin, re.MULTILINE)
     if len(bmc_commits) != 1:
