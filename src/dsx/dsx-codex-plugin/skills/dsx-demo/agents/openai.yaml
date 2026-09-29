@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+interface:
+  display_name: "DSX Demo"
+  short_description: "Choose DSX questions or guided NICo onboarding"
+  default_prompt: "Use $dsx-demo to show the DSX questions and guided onboarding picker."

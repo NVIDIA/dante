@@ -29,6 +29,20 @@ remains a separate package; disable or uninstall it when switching to DSX to avo
 duplicate `$nico*` skills. Saved connections and existing native MCP entries are
 user state and remain usable during the transition.
 
+## Demo entry point
+
+Use `$dsx-demo` to open the ten-question picker and guided onboarding choices in
+Codex. Select a question to preview it, then ask it in the current conversation;
+the host may request confirmation. The same picker can start or resume the existing
+`$nico-onboarding` guide. It preserves the ordered workflow and authorization checks.
+Connection/site selection is shared with the other skills. Direct product questions
+and direct onboarding invocations continue to use their existing skills.
+
+The catalog, template, and helpers are bundled, so the installed plugin needs no
+demo repository or local server. The [question evaluation suite](evals/README.md)
+uses the same catalog and request builder. See [the demo guide](docs/demo.md) for
+booth preparation and [development](docs/development.md) for UI verification.
+
 ## Questions about RMS, LaunchLayer, and VMaaS
 
 Three documentation skills cover additional DSX services. They link public

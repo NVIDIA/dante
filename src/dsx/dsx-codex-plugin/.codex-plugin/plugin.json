@@ -1,6 +1,6 @@
 {
   "name": "dsx-codex-plugin",
-  "version": "0.1.0+codex.20260929141428",
+  "version": "0.1.0+codex.20260929154159",
   "description": "Work with DSX in Codex: inspect and provision NICo, and answer RMS, LaunchLayer, and VMaaS questions using documentation and bundled API schemas.",
   "author": {
     "name": "DANTE contributors"
@@ -14,6 +14,7 @@
     "category": "Productivity",
     "capabilities": [],
     "defaultPrompt": [
+      "Show the DSX demo questions and guided onboarding picker.",
       "Show the state of my NICo environment and explain anything that needs attention.",
       "Investigate why my NICo instance is not Ready.",
       "Guide me through NICo onboarding, reusing existing resources and verifying each step.",

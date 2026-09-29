@@ -1,0 +1,99 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# DSX demo question evaluations
+
+The plugin owns the ten-question catalog, three follow-ups, picker, and evaluation
+runner. The catalog is `skills/dsx-demo/assets/questions.json`, relative to the
+plugin root. The picker and installed-plugin evaluations use the same request
+builder in `scripts/dsx_demo.py`. Keep credentials, deployment settings, and saved
+answers outside this package. Historical demo runs remain in their original
+repository with their source paths and snapshots intact.
+
+## Run from the plugin root
+
+Requires Python 3.10+, Codex CLI and authentication. Default model/effort remain
+`gpt-6-astra` / `ultra`; overrides are explicit. No Python packages are needed.
+
+```sh
+# Inspect the plugin-owned catalog without calling a model.
+python3 evals/benchmark.py --list
+
+# Offline source-snapshot evaluation; no deployment access.
+python3 evals/benchmark.py --output /tmp/dsx-offline-evaluation
+
+# Fresh sessions with automatic installed-plugin discovery.
+python3 evals/benchmark.py --installed --connection lab --output /tmp/dsx-installed-evaluation
+
+# One continuing conversation, including all three follow-ups (13 turns).
+python3 evals/benchmark.py --conversation --connection lab --output /tmp/dsx-conversation-evaluation
+
+# Focused rehearsal; add --dry-run to save inputs without a model call.
+python3 evals/benchmark.py --conversation --connection lab --only ncp-tenant-network --output /tmp/dsx-network-evaluation
+```
+
+Replace `lab` with a prepared saved connection. `--site NAME_OR_ID` restricts NICo
+examples; omit it for connection-wide scope. Live runs use a read-only filesystem
+profile with networking and observational instructions. This is not a server-side
+read-only credential. They do not authorize provisioning or connection repair.
+Missing access remains a reported limitation.
+
+`--installed` and `--conversation` require an enabled installation matching every
+recorded source file. Refresh the plugin before evaluating it. Both use ordinary
+requests without naming product skills or injecting their paths. Conversation mode
+resumes the same session and stops on failure or session loss. Isolated source mode
+still exists for controlled skill comparisons and explicitly loads product skills;
+it does not test automatic discovery. Apps/hooks and repository instructions are
+disabled by the runner; CLI evaluation does not prove desktop rendering.
+
+`--plugin PATH` selects a source and its catalog. `--questions FILE` supplies an
+explicit custom suite. `--only ID` is repeatable. File order is preserved.
+`--model`, `--reasoning-effort`, `--timeout` (900 seconds per turn), `--web-search`,
+`--base-url`, and `--api-key-env` retain the original benchmark controls. Run
+`--help` for all arguments. Custom keys come from the named environment variable.
+
+Output directories must be new and outside the plugin. The default is
+`$XDG_STATE_HOME/dsx-codex-plugin/evals/<timestamp>-<label>`, using
+`~/.local/state` when `XDG_STATE_HOME` is unset. The demo
+repository's compatibility launcher keeps its existing `benchmarks/results/`
+default. Never rewrite historical runs to reflect a later plugin change.
+
+## Evidence and acceptance
+
+Each run saves the plugin snapshot, catalog, runner and shared prompt helper,
+source/installation hashes, model/effort, prompts, commands, raw events, answers,
+commentary, durations, token usage, and session IDs. `report.md`, `answers.md`, and
+`results.json` retain the benchmark's versioned reporting contract. Prompt version
+10 adds the shared picker request to installed evaluations; older snapshots retain
+their original inputs. The runner captures outputs; agents must not read prior
+answers, expected results, or the review rubric to compose responses.
+
+Execution `ok` is not a correctness verdict. Apply [the review rubric](review-rubric.md)
+to the raw answer and trace, separately marking explanation and live inspection as
+pass, revise, or blocked. Check product ownership, actual supporting reads, selected
+scope, partial-access reporting, no unauthorized mutations, and follow-up identity.
+Do not compare prose to a golden answer or treat word counts as quality scores.
+
+Fast tests run with the ordinary plugin suite:
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+They check catalog validity, scope preservation, injection-safe rendering, runner
+failure handling, installation drift, and conversation continuity using a fake CLI.
+`test_picker.cjs` additionally exercises real browser interactions against a stub
+host bridge. It requires Playwright in Node's module path and a Chrome executable:
+
+```sh
+node evals/test_picker.cjs /tmp/dsx-picker-check /usr/bin/google-chrome
+```
+
+The browser harness checks every question and follow-up, both onboarding actions,
+duplicate-click handling, rejection, and missing bridge fallback. It does not send
+real chat messages. Rehearse the installed `$dsx-demo` separately in Codex: inspect
+the rendered picker, preview a question, verify the host confirmation and exact
+submitted message, and verify onboarding reaches the existing skill. Never infer
+live provisioning success from menu routing or helper tests.

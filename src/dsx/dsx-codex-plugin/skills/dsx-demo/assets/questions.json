@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "questions": [
+    {
+      "id": "ncp-create-tenants",
+      "persona": "NCP — How do I slice up the infra for my customer?",
+      "context": "I have all these racks — how do I allocate these to each of my tenants?",
+      "question": "How do you create tenants?\n\nThen show me all tenants, their account status, and which sites they have allocations in. Include tenants that don't have any allocations yet.",
+      "products": [
+        "NICo"
+      ],
+      "title": "Create tenants"
+    },
+    {
+      "id": "ncp-tenant-network",
+      "followups": [
+        "Pick one of the VPCs you just showed. Which tenant owns it, and is its address space ready?"
+      ],
+      "persona": "NCP — How do I slice up the infra for my customer?",
+      "context": "I have all these racks — how do I allocate these to each of my tenants?",
+      "question": "How do I partition the network for each tenant?\n\nThen show me the current network allocations and VPCs for each tenant, grouped by site, including their address ranges and status.",
+      "products": [
+        "NICo"
+      ],
+      "title": "Partition tenant networks"
+    },
+    {
+      "id": "ncp-bare-metal",
+      "persona": "NCP — How do I slice up the infra for my customer?",
+      "context": "I have all these racks — how do I allocate these to each of my tenants?",
+      "question": "How do I launch bare metal capacity?\n\nThen show me the instance types available at each site and the readiness and allocation status of their machines.",
+      "products": [
+        "NICo or LaunchLayer"
+      ],
+      "title": "Launch bare metal"
+    },
+    {
+      "id": "ncp-virtual-machines",
+      "persona": "NCP — How do I slice up the infra for my customer?",
+      "context": "I have all these racks — how do I allocate these to each of my tenants?",
+      "question": "How do I launch virtual machines?\n\nThen show me the virtual machines currently in this environment, including each VM's instance type, provisioning state, and readiness conditions.",
+      "products": [
+        "LaunchLayer",
+        "VMaaS"
+      ],
+      "title": "Launch virtual machines"
+    },
+    {
+      "id": "ncp-tenant-quotas",
+      "persona": "NCP — How do I slice up the infra for my customer?",
+      "context": "I have all these racks — how do I allocate these to each of my tenants?",
+      "question": "How can I set quotas per tenant?\n\nThen show me each tenant's current instance limits and the instance types covered by each limit.",
+      "products": [
+        "LaunchLayer"
+      ],
+      "title": "Set tenant quotas"
+    },
+    {
+      "id": "infra-ingest-capacity",
+      "persona": "Infra Eng — How do I manage the lifecycle of my hardware? (Day 0)",
+      "context": "",
+      "question": "How do I ingest capacity into the system?\n\nThen show me the machines registered for ingestion at each site. Which have become ready, which are still progressing, and which have errors or haven't been discovered yet?",
+      "products": [
+        "NICo"
+      ],
+      "title": "Ingest capacity"
+    },
+    {
+      "id": "infra-firmware",
+      "persona": "Infra Eng — How do I manage the lifecycle of my hardware? (Day 0)",
+      "context": "",
+      "question": "How do I do firmware patching?\n\nThen, before planning a firmware maintenance window, show me which machines currently host instances and which tenants those instances belong to.",
+      "products": [
+        "NICo",
+        "RMS"
+      ],
+      "title": "Patch firmware"
+    },
+    {
+      "id": "infra-imaging-bringup",
+      "persona": "Infra Eng — How do I manage the lifecycle of my hardware? (Day 0)",
+      "context": "",
+      "question": "Deep dive into the imaging and bring-up process for a machine.\n\nThen pick a machine that is still being brought up and show me its recorded state history, current stage, and any reported errors. If none are in progress, use a recently ingested machine.",
+      "products": [],
+      "title": "Machine imaging and bring-up"
+    },
+    {
+      "id": "workload-observability",
+      "followups": [
+        "Pick one machine from that summary and show its detailed health report. Explain any access limitation without trying to repair it."
+      ],
+      "persona": "Customer Workload — Management once in use",
+      "context": "",
+      "question": "How do I observe my system?\n\nThen show me the current health of each site, including machine and instance counts by status and any reported machine health issues.",
+      "products": [],
+      "title": "Observe system health"
+    },
+    {
+      "id": "workload-failures",
+      "followups": [
+        "Check that same resource again. Has its state changed since your last read?"
+      ],
+      "persona": "Customer Workload — Management once in use",
+      "context": "",
+      "question": "How do I handle ticketing and other failures?\n\nThen find a machine or instance currently in an error state and show me the status history and diagnostic evidence I would include in a support ticket. If nothing is failing, confirm that from the current inventory.",
+      "products": [],
+      "title": "Investigate failures"
+    }
+  ]
+}

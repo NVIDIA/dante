@@ -11,6 +11,14 @@ Use the synthetic scenarios in `tests/fixtures/agent/` to evaluate those decisio
 without credentials or infrastructure mutations, then verify desktop and live
 behavior separately within the user's test scope.
 
+## Demo question suite
+
+The [question evaluation runner](../evals/README.md) and
+[review rubric](../evals/review-rubric.md) cover the plugin's ten demo questions and
+three follow-ups. The installed modes exercise automatic skill discovery using
+the same request builder as the picker. Fast catalog, renderer, and runner tests
+join the existing utility suite; live and desktop checks remain explicitly scoped.
+
 ## Scenario coverage
 
 | Scenario | Decision under test |

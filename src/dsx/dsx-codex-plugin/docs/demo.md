@@ -12,6 +12,18 @@ the full Dante Guided onboarding sequence for the longer walkthrough; a short
 demonstration can explicitly request an instance using an existing foundation.
 Do not introduce a scenario menu into a bare `$nico-onboarding` invocation.
 
+## Choose the demo path
+
+Invoke `$dsx-demo` for the in-conversation question picker and onboarding choices.
+The question catalog lives in the installed plugin. Question submissions preserve
+selected scope and use prepared read-only access. Selecting onboarding hands off
+to the existing ordered guide; the menu itself does not authorize provisioning.
+A direct `$nico-onboarding` invocation still begins at Step 1 without a menu.
+
+Use the [question evaluation suite](../evals/README.md) for reproducible rehearsals
+and the [review rubric](../evals/review-rubric.md) for answer quality. CLI execution,
+browser tests, and actual desktop interaction are separate checks.
+
 ## Prepare the live path
 
 For a question-and-answer booth, start with “Use connection NAME for this booth

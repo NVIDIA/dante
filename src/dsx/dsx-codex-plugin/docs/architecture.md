@@ -31,6 +31,20 @@ remains documentation-based; no new native MCP server is introduced.
 unavailable through supported REST/CLI/MCP interfaces remain explicit coverage
 limits or blockers.
 
+## Demo catalog and entry point
+
+`dsx-demo` owns a packaged question catalog and an inline picker template.
+`scripts/dsx_demo.py` validates the catalog, builds scoped requests, and renders
+local HTML without service access. The Codex host supplies rendering and the
+follow-up message bridge. Missing host support falls back to a selectable prompt
+or numbered list; there is no separate web server or new native MCP dependency.
+The onboarding actions route to the existing skill without duplicating its steps.
+
+`evals/benchmark.py` consumes the catalog from the selected plugin and uses the
+same request builder for installed-plugin evaluations. Source-snapshot mode remains
+available for controlled comparisons. All reports and live settings stay outside
+the plugin. Evaluation rubrics are developer material, not model answer context.
+
 ## Connection and observation
 
 `scripts/nico_connections.py` manages a user-owned registry without calling NICo.
