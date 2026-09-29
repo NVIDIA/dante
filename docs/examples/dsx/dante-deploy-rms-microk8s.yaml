@@ -19,8 +19,17 @@ tasks:
     repository: https://github.com/dsx-ai-factory/nv-rms.git
     revision: 9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb
     source_path: /home/REPLACE_WITH_SSH_USER/dante-nv-rms
+    # Stage a compatible, pinned chart without relying on the source checkout layout.
+    chart_path: /home/REPLACE_WITH_SSH_USER/nv-rms-chart/helm
     namespace: rms
-    deployment_name: rms
+    release: rms
+    database_mode: memory
+    insecure: true
+    # Both source and prebuilt images use this same Helm values map.
+    values:
+      apiServer:
+        logLevel: debug
+        maxTrackedJobs: 20000
 
   deploy-rms-tests:
     dante_source_path: /absolute/path/to/dante/src/dante
@@ -46,7 +55,7 @@ tasks:
 
   destroy-rms:
     namespace: rms
-    deployment_name: rms
+    release: rms
 
 workflows:
   deploy:

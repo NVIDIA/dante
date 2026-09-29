@@ -14,6 +14,48 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func TestRMSCanonicalTaskRegistry(t *testing.T) {
+	for _, name := range []string{"build-rms-tests", "deploy-rms", "deploy-rms-tests", "validate-rms", "destroy-rms-tests", "destroy-rms"} {
+		if _, exists := initFuncNames[name]; !exists {
+			t.Errorf("missing canonical RMS task %q", name)
+		}
+	}
+	for _, name := range []string{"deploy-nico-rms", "destroy-nico-rms"} {
+		if _, exists := initFuncNames[name]; exists {
+			t.Errorf("duplicate RMS task is still registered: %q", name)
+		}
+	}
+}
+
+func TestRMSSourceExampleDryRun(t *testing.T) {
+	conf, err := config.LoadWorkflowConfig("../../../docs/examples/dsx/dante-deploy-rms-microk8s.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := danteexec.DefaultExecMode
+	danteexec.DefaultExecMode = "dry-run"
+	t.Cleanup(func() { danteexec.DefaultExecMode = previous })
+	settings, ok := conf.Tasks.DeployRms.Values["apiServer"].(map[string]any)
+	if !ok || settings["logLevel"] != "debug" || settings["maxTrackedJobs"] != 20000 {
+		t.Fatalf("inline Helm values were not loaded from dante.yaml: %#v", conf.Tasks.DeployRms.Values)
+	}
+	task, err := initFuncNames["deploy-rms"](conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, err := task.Run(tasks.WorkflowResults{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := results.DeployRms
+	if result == nil || result.Executed || result.Validation != "dry-run" || result.Image != "" || result.Revision != conf.Tasks.DeployRms.Revision {
+		t.Fatalf("source build dry-run claimed execution or lost source provenance: %+v", result)
+	}
+	if result.Endpoint != "http://rms-api-server.rms.svc.cluster.local:8801" {
+		t.Fatalf("Helm endpoint does not match the source example: %q", result.Endpoint)
+	}
+}
+
 // Exercise the documented workflow through the real config loader and task
 // registry. No live SSH, Kubernetes cluster, image or remote chart is needed.
 func TestRMSStratumSIMExampleDryRun(t *testing.T) {
@@ -82,13 +124,13 @@ func TestRMSStratumSIMExampleDryRun(t *testing.T) {
 			t.Fatal("dry run invented management addresses")
 		}
 	}
-	if results.DeployNicoRms == nil || results.DeployNicoRms.Validation != "dry-run" {
+	if results.DeployRms == nil || results.DeployRms.Validation != "dry-run" {
 		t.Fatal("dry run reported validated RMS readiness")
 	}
 	if results.DestroyStratumSim == nil || !results.DestroyStratumSim.Planned || len(results.DestroyStratumSim.Removed) != 0 {
 		t.Fatal("dry run reported actual simulator deletion")
 	}
-	if results.DestroyNicoRms == nil || results.DestroyNicoRms.Removed {
+	if results.DestroyRms == nil || results.DestroyRms.Removed {
 		t.Fatal("dry run reported actual RMS deletion")
 	}
 }

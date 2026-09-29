@@ -16,7 +16,7 @@ type SiteRequest struct {
 	AgentTag             string   `yaml:"agent_tag" helptext:"Pinned site-agent image tag"`
 	FlowRepository       string   `yaml:"flow_repository" helptext:"Operator-published Flow image repository"`
 	FlowTag              string   `yaml:"flow_tag" helptext:"Pinned Flow image tag"`
-	RMSAddress           string   `yaml:"rms_address" helptext:"Dedicated RMS HTTP endpoint"`
+	RMSAddress           string   `yaml:"rms_address" helptext:"Dedicated RMS endpoint; defaults to the deploy-rms result"`
 	BaseCoreNamespace    string   `yaml:"base_core_namespace" default:"nico-system" helptext:"Existing DANTE platform namespace supplying Vault trust and operator token"`
 	DatabaseNamespace    string   `yaml:"database_namespace" default:"postgres" helptext:"Namespace with the Zalando PostgreSQL operator"`
 	DatabaseStorageClass string   `yaml:"database_storage_class" helptext:"PostgreSQL volume storage class; empty uses the default"`

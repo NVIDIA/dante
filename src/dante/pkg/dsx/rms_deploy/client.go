@@ -1,198 +1,232 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// Package rms_deploy installs a pinned RMS release on a remote MicroK8s host.
+// Package rms_deploy builds pinned RMS images and manages a dedicated RMS Helm release.
 package rms_deploy
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"path"
 	"regexp"
 	"strings"
+	"time"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/kube"
+	rms_types "github.com/nvidia/dante/src/dante/pkg/dsx/rms_deploy/types"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 )
 
+const DefaultRepository = "https://github.com/dsx-ai-factory/nv-rms.git"
+
 var (
-	kubernetesName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
-	gitRevision    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/-]*$`)
-	commitSHA      = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	imageDigest    = regexp.MustCompile(`^localhost:32000/rms@sha256:[0-9a-f]{64}$`)
+	gitRevision = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/-]*$`)
+	commitSHA   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	imageDigest = regexp.MustCompile(`^localhost:32000/rms@sha256:[0-9a-f]{64}$`)
 )
 
-// Request identifies the remote source, image, and Kubernetes deployment.
+// Request selects either a source build or a published image for the same Helm lifecycle.
 type Request struct {
-	Repository     string
-	Revision       string
-	SourcePath     string
-	Namespace      string
-	DeploymentName string
+	Repository, Revision, SourcePath                  string
+	ChartPath, ValuesPath, ImageRepository, ImageTag  string
+	Namespace, Release, DatabaseMode, ImagePullSecret string
+	// Values are delivered to Helm over stdin and never copied into public results.
+	Values             map[string]any
+	Insecure           bool
+	WaitTimeoutSeconds int
 }
 
-// Result records the immutable inputs and deployed image.
-type Result struct {
-	Executed       bool   `yaml:"executed" json:"executed"`
-	Repository     string `yaml:"repository" json:"repository"`
-	Revision       string `yaml:"revision" json:"revision"`
-	SourcePath     string `yaml:"source_path" json:"source_path"`
-	Image          string `yaml:"image" json:"image"`
-	Namespace      string `yaml:"namespace" json:"namespace"`
-	DeploymentName string `yaml:"deployment_name" json:"deployment_name"`
-}
+type Result = rms_types.Result
 
-// DestroyRequest identifies the RMS resources installed by Deploy.
 type DestroyRequest struct {
-	Namespace      string
-	DeploymentName string
+	Namespace, Release, NICoNamespace     string
+	ClientsDetached, SkipIfMicroK8sAbsent bool
+	WaitTimeoutSeconds                    int
 }
 
-// DestroyResult records RMS resource cleanup.
-type DestroyResult struct {
-	Executed       bool   `yaml:"executed" json:"executed"`
-	Destroyed      bool   `yaml:"destroyed" json:"destroyed"`
-	Namespace      string `yaml:"namespace" json:"namespace"`
-	DeploymentName string `yaml:"deployment_name" json:"deployment_name"`
-}
+type DestroyResult = rms_types.DestroyResult
 
 type remote interface {
-	Run(script string, env map[string]string) ([]byte, error)
-	Input(command string, payload []byte) ([]byte, error)
+	Run(ctx context.Context, script string, env map[string]string) ([]byte, error)
 }
 
 type sshRemote struct{ client dante_ssh.Client }
 
-func (r sshRemote) Run(script string, env map[string]string) ([]byte, error) {
-	return dante_ssh.RunScriptStreamingWithEnv(r.client, script, env)
+func (r sshRemote) Run(ctx context.Context, script string, env map[string]string) ([]byte, error) {
+	return dante_ssh.RunSupervisedScriptStreamingWithEnv(ctx, r.client, script, env)
 }
 
-func (r sshRemote) Input(command string, payload []byte) ([]byte, error) {
-	return dante_ssh.RunCommandStreamingInput(r.client, command, payload)
+// Client shares one Helm installation path between source builds and prebuilt images.
+type Client struct {
+	Kube   Kubernetes
+	DryRun bool
+	remote remote
 }
 
-// Client executes the remote RMS deployment lifecycle.
-type Client struct{ remote remote }
-
-// NewClient binds the deployment client to the task's SSH connection.
-func NewClient(sshClient dante_ssh.Client) Client {
-	return Client{remote: sshRemote{client: sshClient}}
+// NewClient uses the workflow's remote kubeconfig when supplied. Otherwise it
+// preserves the standalone MicroK8s workflow using its bundled cluster tools.
+func NewClient(sshClient dante_ssh.Client, kubeconfig ...string) Client {
+	dryRun := dante_exec.DefaultExecMode == "dry-run"
+	cluster := kube.NewMicroK8sRemote(sshClient, dryRun)
+	if len(kubeconfig) > 0 && kubeconfig[0] != "" {
+		cluster = kube.NewRemote(sshClient, kubeconfig[0], dryRun)
+	}
+	return Client{remote: sshRemote{client: sshClient}, Kube: cluster, DryRun: dryRun}
 }
 
-// Deploy clones a clean release, builds and publishes its image, and installs it.
+// APIURL is the in-cluster API address exposed by the authoritative RMS chart.
+func APIURL(namespace string, insecure bool) string {
+	scheme := "https"
+	if insecure {
+		scheme = "http"
+	}
+	return scheme + "://rms-api-server." + namespace + ".svc.cluster.local:8801"
+}
+
+// ValidateRequest validates the complete deployment plan without checking out
+// source, building images, connecting to SSH, or mutating a cluster.
+func ValidateRequest(req Request) error {
+	_, _, err := prepareRequest(req)
+	return err
+}
+
+func prepareRequest(req Request) (Request, bool, error) {
+	source := req.ImageRepository == "" && req.ImageTag == ""
+	if source {
+		if req.Repository == "" {
+			req.Repository = DefaultRepository
+		}
+		if strings.TrimSpace(req.Repository) == "" || strings.HasPrefix(req.Repository, "-") || strings.ContainsAny(req.Repository, "\x00\r\n") {
+			return req, source, fmt.Errorf("RMS repository is required")
+		}
+		if !gitRevision.MatchString(req.Revision) || strings.Contains(req.Revision, "..") {
+			return req, source, fmt.Errorf("RMS revision must be a commit, branch, or tag without shell metacharacters")
+		}
+		if !path.IsAbs(req.SourcePath) || path.Clean(req.SourcePath) != req.SourcePath || req.SourcePath == "/" || strings.ContainsAny(req.SourcePath, "\x00\r\n") {
+			return req, source, fmt.Errorf("RMS source_path must be a clean absolute directory path")
+		}
+		if req.ChartPath == "" {
+			req.ChartPath = path.Join(req.SourcePath, "helm")
+		}
+		// Validate Helm options before any source work. The real image is resolved
+		// from Docker's pushed registry digest immediately before installation.
+		req.ImageRepository, req.ImageTag = "localhost:32000/rms", "source-build"
+	} else if req.SourcePath != "" || req.Revision != "" {
+		return req, source, fmt.Errorf("configure either RMS source_path/revision or image_repository/image_tag, not both")
+	}
+	normalized, err := normalizeDeploy(req)
+	if source {
+		normalized.ImageRepository, normalized.ImageTag = "", ""
+	} else {
+		normalized.Repository = ""
+	}
+	return normalized, source, err
+}
+
+// Deploy builds from clean source when requested, then installs the authoritative Helm chart.
 func (c Client) Deploy(ctx context.Context, req Request) (Result, error) {
-	result := Result{
-		Repository: req.Repository, Revision: req.Revision, SourcePath: req.SourcePath,
-		Namespace: req.Namespace, DeploymentName: req.DeploymentName,
-	}
-	if err := validate(req); err != nil {
-		return result, err
-	}
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-
-	env := map[string]string{
-		"RMS_REPOSITORY": req.Repository,
-		"RMS_REVISION":   req.Revision,
-		"RMS_SOURCE":     req.SourcePath,
-	}
-	output, err := c.remote.Run(checkoutScript, env)
+	req, source, err := prepareRequest(req)
 	if err != nil {
-		return result, fmt.Errorf("checkout RMS source: %w", err)
-	}
-	if dante_exec.DefaultExecMode == "dry-run" {
-		return result, nil
-	}
-	result.Revision = marker(output, "DANTE_RMS_REVISION")
-	if !commitSHA.MatchString(result.Revision) {
-		return result, fmt.Errorf("RMS checkout did not report a commit SHA")
+		return Result{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return result, err
+		return Result{}, err
 	}
-
-	output, err = c.remote.Run(buildScript, map[string]string{
-		"RMS_SOURCE": req.SourcePath,
-		"RMS_SHA":    result.Revision,
-		"RMS_REF":    req.Revision,
-	})
-	if err != nil {
-		return result, fmt.Errorf("build and publish RMS image: %w", err)
+	c.DryRun = c.DryRun || dante_exec.DefaultExecMode == "dry-run"
+	result := Result{Repository: req.Repository, Revision: req.Revision, SourcePath: req.SourcePath,
+		ChartPath: req.ChartPath, Namespace: req.Namespace, Release: req.Release,
+		Endpoint: APIURL(req.Namespace, req.Insecure), DatabaseMode: req.DatabaseMode, Validation: "pending"}
+	if !source {
+		result.Image = req.ImageRepository + ":" + req.ImageTag
 	}
-	result.Image = marker(output, "DANTE_RMS_IMAGE")
-	if !imageDigest.MatchString(result.Image) {
-		return result, fmt.Errorf("RMS build did not report a registry image digest")
+	if c.DryRun {
+		result.Validation = "dry-run"
+		return result, dante_exec.RecordActionEvent("deploy RMS Helm release", result)
 	}
-	if err := ctx.Err(); err != nil {
-		return result, err
+	if c.Kube == nil {
+		return result, fmt.Errorf("RMS Kubernetes client is required")
 	}
-
-	manifest, err := deploymentManifest(req, result.Image)
-	if err != nil {
-		return result, err
-	}
-	if _, err := c.remote.Input("microk8s kubectl apply -f -", manifest); err != nil {
-		return result, fmt.Errorf("apply RMS Kubernetes resources: %w", err)
-	}
-	if _, err := c.remote.Run(rolloutScript, map[string]string{
-		"RMS_NAMESPACE":  req.Namespace,
-		"RMS_DEPLOYMENT": req.DeploymentName,
-	}); err != nil {
-		return result, fmt.Errorf("wait for RMS rollout: %w", err)
-	}
-	result.Executed = true
-	return result, nil
-}
-
-// Destroy removes the named RMS Deployment, Service, and ConfigMap.
-func (c Client) Destroy(ctx context.Context, req DestroyRequest) (DestroyResult, error) {
-	result := DestroyResult{Namespace: req.Namespace, DeploymentName: req.DeploymentName}
-	if err := validateResourceNames(req.Namespace, req.DeploymentName); err != nil {
-		return result, err
-	}
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	if dante_exec.DefaultExecMode == "dry-run" {
-		err := dante_exec.RecordActionEvent("destroy RMS MicroK8s deployment", map[string]interface{}{
-			"namespace": req.Namespace, "deployment_name": req.DeploymentName,
+	if source {
+		if c.remote == nil {
+			return result, fmt.Errorf("RMS source build requires a remote client")
+		}
+		checkoutCtx, cancelCheckout := context.WithTimeout(ctx, 35*time.Minute)
+		output, err := c.remote.Run(checkoutCtx, checkoutScript, map[string]string{
+			"RMS_REPOSITORY": req.Repository, "RMS_REVISION": req.Revision, "RMS_SOURCE": req.SourcePath,
 		})
-		return result, err
+		cancelCheckout()
+		if err != nil {
+			return result, fmt.Errorf("checkout RMS source: %w", err)
+		}
+		result.Revision = marker(output, "DANTE_RMS_REVISION")
+		if !commitSHA.MatchString(result.Revision) {
+			return result, fmt.Errorf("RMS checkout did not report a commit SHA")
+		}
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		if _, err := c.Kube.Helm(ctx, nil, "show", "chart", req.ChartPath); err != nil {
+			return result, fmt.Errorf("inspect RMS Helm chart before image build (set chart_path when the selected revision has no helm directory): %w", err)
+		}
+		buildCtx, cancelBuild := context.WithTimeout(ctx, 5*time.Hour)
+		output, err = c.remote.Run(buildCtx, buildScript, map[string]string{
+			"RMS_SOURCE": req.SourcePath, "RMS_SHA": result.Revision, "RMS_REF": req.Revision,
+		})
+		cancelBuild()
+		if err != nil {
+			return result, fmt.Errorf("build and publish RMS image: %w", err)
+		}
+		digest := marker(output, "DANTE_RMS_IMAGE")
+		if !imageDigest.MatchString(digest) {
+			return result, fmt.Errorf("RMS build did not report a registry image digest")
+		}
+		result.Image = digest
+		req.ImageRepository = "localhost:32000/rms"
+		req.ImageTag = result.Revision + strings.TrimPrefix(digest, req.ImageRepository)
 	}
-	_, err := c.remote.Run(destroyScript, map[string]string{
-		"RMS_NAMESPACE": req.Namespace, "RMS_DEPLOYMENT": req.DeploymentName,
-	})
-	result.Executed = true
-	result.Destroyed = err == nil
+	deployed, err := c.deployHelm(ctx, req)
+	deployed.Repository, deployed.Revision, deployed.SourcePath = result.Repository, result.Revision, result.SourcePath
+	deployed.ChartPath = req.ChartPath
+	if source {
+		deployed.Image = result.Image
+	}
+	return deployed, err
+}
+
+// Destroy removes the owned Helm release without executing database deletion hooks.
+func (c Client) Destroy(ctx context.Context, req DestroyRequest) (DestroyResult, error) {
+	var err error
+	req.Namespace, req.Release, req.WaitTimeoutSeconds, err = releaseDefaults(req.Namespace, req.Release, req.WaitTimeoutSeconds)
 	if err != nil {
-		return result, fmt.Errorf("destroy RMS Kubernetes resources: %w", err)
+		return DestroyResult{}, err
 	}
-	return result, nil
-}
-
-func validate(req Request) error {
-	if strings.TrimSpace(req.Repository) == "" || strings.HasPrefix(req.Repository, "-") {
-		return fmt.Errorf("RMS repository is required")
+	if req.NICoNamespace == "" {
+		req.NICoNamespace = "nico-system"
 	}
-	if !gitRevision.MatchString(req.Revision) || strings.Contains(req.Revision, "..") {
-		return fmt.Errorf("RMS revision must be a commit, branch, or tag without shell metacharacters")
+	if !dnsName.MatchString(req.NICoNamespace) || len(req.NICoNamespace) > 63 {
+		return DestroyResult{}, fmt.Errorf("invalid nico_namespace")
 	}
-	if !path.IsAbs(req.SourcePath) || path.Clean(req.SourcePath) != req.SourcePath || req.SourcePath == "/" {
-		return fmt.Errorf("RMS source_path must be a clean absolute directory path")
+	if err := ctx.Err(); err != nil {
+		return DestroyResult{}, err
 	}
-	return validateResourceNames(req.Namespace, req.DeploymentName)
-}
-
-func validateResourceNames(namespace, deploymentName string) error {
-	if !kubernetesName.MatchString(namespace) || len(namespace) > 63 {
-		return fmt.Errorf("RMS namespace must be a Kubernetes DNS label")
+	c.DryRun = c.DryRun || dante_exec.DefaultExecMode == "dry-run"
+	if !c.DryRun && req.SkipIfMicroK8sAbsent {
+		probe, ok := c.Kube.(interface {
+			MicroK8sAbsent(context.Context) (bool, error)
+		})
+		if !ok {
+			return DestroyResult{}, fmt.Errorf("MicroK8s absence probe requires a compatible Kubernetes client")
+		}
+		absent, err := probe.MicroK8sAbsent(ctx)
+		if err != nil {
+			return DestroyResult{}, err
+		}
+		if absent {
+			return DestroyResult{Namespace: req.Namespace, Release: req.Release, DataRetained: true, SkipReason: "microk8s-absent"}, nil
+		}
 	}
-	if !kubernetesName.MatchString(deploymentName) || len(deploymentName) > 63 {
-		return fmt.Errorf("RMS deployment_name must be a Kubernetes DNS label")
-	}
-	return nil
+	return c.destroyHelm(ctx, req)
 }
 
 func marker(output []byte, key string) string {
@@ -207,14 +241,14 @@ func marker(output []byte, key string) string {
 
 const checkoutScript = `set -euo pipefail
 export GIT_TERMINAL_PROMPT=0
-for command in git docker curl microk8s; do
+for command in git docker curl microk8s timeout; do
   command -v "$command" >/dev/null || { echo "missing $command" >&2; exit 1; }
 done
-microk8s status --wait-ready >/dev/null
-microk8s kubectl wait node --all --for=condition=Ready --timeout=120s
+timeout --foreground --kill-after=15s 10m microk8s status --wait-ready >/dev/null
+timeout --foreground --kill-after=15s 150s microk8s kubectl wait node --all --for=condition=Ready --timeout=120s
 if [ ! -e "$RMS_SOURCE" ]; then
   mkdir -p "$(dirname "$RMS_SOURCE")"
-  timeout 10m git clone "$RMS_REPOSITORY" "$RMS_SOURCE"
+  timeout --foreground --kill-after=15s 10m git clone "$RMS_REPOSITORY" "$RMS_SOURCE"
 fi
 [ -d "$RMS_SOURCE/.git" ] || { echo "RMS source path is not a Git checkout" >&2; exit 1; }
 [ "$(git -C "$RMS_SOURCE" remote get-url origin)" = "$RMS_REPOSITORY" ] || {
@@ -223,7 +257,7 @@ fi
 [ -z "$(git -C "$RMS_SOURCE" status --porcelain --untracked-files=all)" ] || {
   echo "RMS source checkout has local modifications" >&2; exit 1;
 }
-timeout 10m git -C "$RMS_SOURCE" fetch origin "$RMS_REVISION"
+timeout --foreground --kill-after=15s 10m git -C "$RMS_SOURCE" fetch origin "$RMS_REVISION"
 git -C "$RMS_SOURCE" checkout --detach FETCH_HEAD
 [ -z "$(git -C "$RMS_SOURCE" status --porcelain --untracked-files=all)" ] || {
   echo "RMS source checkout is not clean after checkout" >&2; exit 1;
@@ -233,75 +267,16 @@ printf 'DANTE_RMS_REVISION=%s\n' "$(git -C "$RMS_SOURCE" rev-parse HEAD)"
 `
 
 const buildScript = `set -euo pipefail
-timeout 10m microk8s enable registry
+timeout --foreground --kill-after=15s 10m microk8s enable registry
 for attempt in $(seq 1 60); do
-  if curl --noproxy '*' -fsS http://localhost:32000/v2/ >/dev/null; then break; fi
+  if curl --connect-timeout 5 --max-time 10 --noproxy '*' -fsS http://localhost:32000/v2/ >/dev/null; then break; fi
   [ "$attempt" -lt 60 ] || { echo "MicroK8s registry did not become ready" >&2; exit 1; }
   sleep 2
 done
 image="localhost:32000/rms:$RMS_SHA"
-timeout 4h docker build --target release --build-arg "VERGEN_GIT_SHA=$RMS_SHA" --build-arg "VERGEN_GIT_DESCRIBE=$RMS_REF" -t "$image" "$RMS_SOURCE"
-timeout 20m docker push "$image"
-digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")"
+timeout --foreground --kill-after=15s 4h docker build --target release --build-arg "VERGEN_GIT_SHA=$RMS_SHA" --build-arg "VERGEN_GIT_DESCRIBE=$RMS_REF" -t "$image" "$RMS_SOURCE"
+timeout --foreground --kill-after=15s 20m docker push "$image"
+digest="$(timeout --foreground --kill-after=15s 30s docker image inspect --format '{{index .RepoDigests 0}}' "$image")"
 case "$digest" in localhost:32000/rms@sha256:*) ;; *) echo "unexpected RMS image digest: $digest" >&2; exit 1 ;; esac
 printf 'DANTE_RMS_IMAGE=%s\n' "$digest"
 `
-
-const rolloutScript = `set -euo pipefail
-microk8s kubectl -n "$RMS_NAMESPACE" rollout status "deployment/$RMS_DEPLOYMENT" --timeout=300s
-microk8s kubectl -n "$RMS_NAMESPACE" get deployment "$RMS_DEPLOYMENT" -o wide
-`
-
-const destroyScript = `set -euo pipefail
-if microk8s kubectl get namespace "$RMS_NAMESPACE" >/dev/null 2>&1; then
-  microk8s kubectl -n "$RMS_NAMESPACE" delete deployment "$RMS_DEPLOYMENT" --ignore-not-found --wait=true
-  microk8s kubectl -n "$RMS_NAMESPACE" delete service "$RMS_DEPLOYMENT" --ignore-not-found
-  microk8s kubectl -n "$RMS_NAMESPACE" delete configmap "$RMS_DEPLOYMENT" --ignore-not-found
-fi
-`
-
-func deploymentManifest(req Request, image string) ([]byte, error) {
-	labels := map[string]string{"app.kubernetes.io/name": req.DeploymentName, "app.kubernetes.io/managed-by": "dante"}
-	config := "port = 8801\n\n[tls]\ninsecure = true\n\n[switches]\ninsecure_switch = true\n\n[workflows]\nfirmware_dir = \"/var/lib/rack-management/firmware\"\n"
-	resources := map[string]any{
-		"apiVersion": "v1", "kind": "List",
-		"items": []any{
-			map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": req.Namespace}},
-			map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": req.DeploymentName, "namespace": req.Namespace}, "data": map[string]string{"config.toml": config}},
-			map[string]any{
-				"apiVersion": "apps/v1", "kind": "Deployment",
-				"metadata": map[string]any{"name": req.DeploymentName, "namespace": req.Namespace},
-				"spec": map[string]any{
-					"replicas": 1, "strategy": map[string]any{"type": "Recreate"},
-					"selector": map[string]any{"matchLabels": labels},
-					"template": map[string]any{
-						"metadata": map[string]any{"labels": labels},
-						"spec": map[string]any{
-							"hostNetwork": true, "dnsPolicy": "ClusterFirstWithHostNet",
-							"containers": []any{map[string]any{
-								"name": "rms", "image": image, "imagePullPolicy": "Always",
-								"args":           []string{"--config", "/etc/rms/config.toml"},
-								"env":            []any{map[string]any{"name": "RMS_ALLOW_INSECURE", "value": "1"}},
-								"ports":          []any{map[string]any{"name": "grpc", "containerPort": 8801, "protocol": "TCP"}},
-								"readinessProbe": map[string]any{"tcpSocket": map[string]any{"port": 8801}, "periodSeconds": 5},
-								"volumeMounts": []any{
-									map[string]any{"name": "config", "mountPath": "/etc/rms", "readOnly": true},
-									map[string]any{"name": "firmware", "mountPath": "/var/lib/rack-management/firmware"},
-								},
-							}},
-							"volumes": []any{
-								map[string]any{"name": "config", "configMap": map[string]any{"name": req.DeploymentName}},
-								map[string]any{"name": "firmware", "emptyDir": map[string]any{}},
-							},
-						},
-					},
-				},
-			},
-			map[string]any{
-				"apiVersion": "v1", "kind": "Service", "metadata": map[string]any{"name": req.DeploymentName, "namespace": req.Namespace},
-				"spec": map[string]any{"selector": labels, "ports": []any{map[string]any{"name": "grpc", "port": 8801, "targetPort": 8801}}},
-			},
-		},
-	}
-	return json.Marshal(resources)
-}

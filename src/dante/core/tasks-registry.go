@@ -59,12 +59,10 @@ import (
 	wire_nico_event_bus "github.com/nvidia/dante/src/dante/tasks/dsx-exchange/wire_nico_event_bus"
 	build_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/build_rms_tests"
 	connect_nico_simulator_fleet "github.com/nvidia/dante/src/dante/tasks/dsx/connect_nico_simulator_fleet"
-	deploy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rms"
 	deploy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms"
 	deploy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms_tests"
 	deploy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim"
 	destroy_mock_aifactory_data "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_mock_aifactory_data"
-	destroy_nico_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_nico_rms"
 	destroy_rms "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms"
 	destroy_rms_tests "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_rms_tests"
 	destroy_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/destroy_stratum_sim"
@@ -234,9 +232,7 @@ var (
 		"build-rms-tests": build_rms_tests.InitTask,
 		// connect_nico_simulator_fleet.InitTask located at tasks/dsx/connect_nico_simulator_fleet/lib.go:27:1,
 		"connect-nico-simulator-fleet": connect_nico_simulator_fleet.InitTask,
-		// deploy_nico_rms.InitTask located at tasks/dsx/deploy_nico_rms/lib.go:26:1,
-		"deploy-nico-rms": deploy_nico_rms.InitTask,
-		// deploy_rms.InitTask located at tasks/dsx/deploy_rms/lib.go:27:1,
+		// deploy_rms.InitTask located at tasks/dsx/deploy_rms/lib.go:28:1,
 		"deploy-rms": deploy_rms.InitTask,
 		// deploy_rms_tests.InitTask located at tasks/dsx/deploy_rms_tests/lib.go:33:1,
 		"deploy-rms-tests": deploy_rms_tests.InitTask,
@@ -244,8 +240,6 @@ var (
 		"deploy-stratum-sim": deploy_stratum_sim.InitTask,
 		// destroy_mock_aifactory_data.InitTask located at tasks/dsx/destroy_mock_aifactory_data/lib.go:26:1,
 		"destroy-mock-aifactory-data": destroy_mock_aifactory_data.InitTask,
-		// destroy_nico_rms.InitTask located at tasks/dsx/destroy_nico_rms/lib.go:26:1,
-		"destroy-nico-rms": destroy_nico_rms.InitTask,
 		// destroy_rms.InitTask located at tasks/dsx/destroy_rms/lib.go:28:1,
 		"destroy-rms": destroy_rms.InitTask,
 		// destroy_rms_tests.InitTask located at tasks/dsx/destroy_rms_tests/lib.go:33:1,

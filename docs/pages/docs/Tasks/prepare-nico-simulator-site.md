@@ -28,7 +28,7 @@ This task does not establish machine Ready state or OS provisioning.
 | `agent_tag` | Explicit input or preceding task result | Pinned site-agent image tag |
 | `flow_repository` | Explicit input or preceding task result | Operator-published Flow image repository |
 | `flow_tag` | Explicit input or preceding task result | Pinned Flow image tag |
-| `rms_address` | Explicit input or preceding task result | Dedicated RMS HTTP endpoint |
+| `rms_address` | `deploy-rms.endpoint` result | Dedicated RMS HTTP endpoint; an explicit address takes precedence |
 | `base_core_namespace` | `nico-system` | Existing DANTE platform namespace supplying Vault trust and operator token |
 | `database_namespace` | `postgres` | Namespace with the Zalando PostgreSQL operator |
 | `database_storage_class` | Explicit input or preceding task result | PostgreSQL volume storage class; empty uses the default |

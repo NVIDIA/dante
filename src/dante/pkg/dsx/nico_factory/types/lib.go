@@ -3,8 +3,8 @@
 package types
 
 type Request struct {
-	RMSNamespace        string   `yaml:"rms_namespace" helptext:"Dedicated RMS namespace from deploy-nico-rms"`
-	RMSRelease          string   `yaml:"rms_release" helptext:"DANTE-owned RMS release from deploy-nico-rms"`
+	RMSNamespace        string   `yaml:"rms_namespace" helptext:"Dedicated RMS namespace from deploy-rms"`
+	RMSRelease          string   `yaml:"rms_release" helptext:"DANTE-owned RMS release from deploy-rms"`
 	Workspace           string   `yaml:"-"`
 	DatasetFile         string   `yaml:"dataset_file" path:"true" helptext:"Prepared equipment YAML used by deploy-stratum-sim"`
 	Name                string   `yaml:"name" default:"simulator-fleet" helptext:"Stable resource owner name"`

@@ -12,7 +12,10 @@ with a single task. It removes the NICo releases, the optional
 machine-a-tron, and managed-host VM stacks, the NICo prerequisites, the lab
 worktree and images, the MicroK8s cluster, and the registry, in reverse
 dependency order. Run analysis always runs at the end. Remove a DANTE-owned
-RMS release with the standalone [destroy-nico-rms](destroy-nico-rms.md) task.
+RMS release with the standalone [destroy-rms](destroy-rms.md) task. For a
+combined NICo/RMS lab, select `phase: applications` first to stop NICo callers,
+remove RMS and its simulators, then run `phase: infrastructure` to remove the
+cluster. The default `phase: all` retains the complete NICo teardown.
 
 Like `deploy-nico`, the task runs a fixed, internal sequence of **stages**.
 Each stage corresponds to a task that was previously registered separately
@@ -44,6 +47,7 @@ corresponding `deploy-nico` settings. All are optional.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
+| `phase` | string | `all` | `all` runs the complete teardown; `applications` runs through `destroy-nico-core`; `infrastructure` starts with `destroy-nico-prerequisites` and removes the remaining lab/cluster resources. |
 | `cluster_backend` | string | `microk8s` | Kubernetes backend used by `deploy-nico`. `microk8s` runs `destroy-nico-microk8s`; `k3s` leaves cluster cleanup to `destroy-nico-lab` (`uninstall_k3s`). Any other value fails task initialization. |
 | `dpf_lifecycle.enabled` | boolean | `false` | Select DPF teardown ordering: `destroy-nico-vms` runs after `destroy-nico-prerequisites` (once the DPF operator namespace is gone) instead of before the NICo releases. |
 | `machine_a_tron_lifecycle.enabled` | boolean | `false` | Run `destroy-nico-machine-a-tron` after `destroy-nico-openapi` and before the other NICo releases. |
@@ -52,9 +56,10 @@ corresponding `deploy-nico` settings. All are optional.
 
 `destroy-nico` also accepts the standard task control keys (`run_when`,
 `max_retries`, and so on) described in the
-[Workflow Reference](../Using%20Dante/workflow-reference.md). Set
-`run_when: always` when `destroy-nico` follows `deploy-nico` in the same
-workflow so teardown runs even after a failed deployment.
+[Workflow Reference](../Using%20Dante/workflow-reference.md). A standalone
+`phase: all` cleanup can use `run_when: always` after `deploy-nico` so cleanup
+runs even after a failed deployment. The phased RMS teardown below uses
+`run_when: healthy` to preserve dependencies when an earlier cleanup step fails.
 
 ## Stage Execution Order
 
@@ -73,7 +78,58 @@ workflow so teardown runs even after a failed deployment.
 13. `destroy-nico-registry`
 14. `uninstall-nico-vm-prereqs` — only with `vm_lifecycle`
 
-`analyze-nico-run` always runs last, after the sequence completes or stops.
+`analyze-nico-run` always runs last, after the selected sequence completes or
+stops. `phase: applications` selects stages 1–8. `phase: infrastructure` selects
+stages 9–14; with DPF enabled, its VM cleanup therefore stays after prerequisite
+removal. Results from the applications invocation remain available when the
+same workflow invokes the infrastructure phase.
+
+### Teardown with RMS
+
+Merge this workflow into a complete NICo workspace whose nested destruction
+stages have their required confirmations. Keep the cluster and simulator alive
+until RMS has stopped. `best_effort: false` stops a failed application teardown
+before later stages; `run_when: healthy` prevents subsequent tasks from removing
+RMS or cluster prerequisites after that failure.
+
+```yaml
+tasks:
+  destroy-nico:
+    best_effort: false
+    run_when: healthy
+  destroy-rms:
+    namespace: rack-manager
+    release: rack-manager
+    clients_detached: false
+    run_when: healthy
+  destroy-stratum-sim:
+    namespace: stratumsim
+    name: stratumsim
+    confirm: true
+    run_when: healthy
+
+workflows:
+  destroy-nico-with-rms:
+    - name: destroy-nico
+      config:
+        phase: applications
+    - destroy-rms
+    - destroy-stratum-sim
+    - name: destroy-nico
+      config:
+        phase: infrastructure
+```
+
+RMS's caller check stays enabled: the applications phase must remove `nico-api`
+before `destroy-rms` proceeds. Stop any other RMS clients before this workflow.
+For a partial-installation recovery that no longer has a healthy workflow
+state, diagnose the failed stage and rerun the appropriate teardown workflow.
+In either explicit phase, DANTE skips Expected Machine API cleanup only after
+verifying that the NICo REST namespace is absent, or that the local MicroK8s
+installation is physically absent when no remote kubeconfig was specified.
+VM and release removal still run. A terminating namespace, permission error,
+or connection failure does not establish absence. This also permits deferred
+DPF VM cleanup after the applications phase has removed the API.
 
 ## Parameters
 

@@ -19,8 +19,8 @@
 # Two variants are snapshotted, one per graph shape a run can execute:
 #
 #   canonical        what a real Spark deploy runs, VM lifecycle included.
-#   no-vm-lifecycle  what --self-target runs, the four VM lifecycle tasks
-#                    removed and the build-host disk floor lowered.
+#   no-vm-lifecycle  what --self-target runs, with native service images,
+#                    no VM lifecycle, and a lowered build-host disk floor.
 #
 # Only the dante*.yaml configs are snapshotted. The generated README.md is
 # operator documentation and cannot change what executes, so committing it here

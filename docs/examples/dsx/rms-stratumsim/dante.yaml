@@ -29,7 +29,7 @@ tasks:
     # Defaults to the first rack (sorted by label); ["*"] selects all racks.
     # racks: [rack-01]
     timeout_seconds: 600
-  deploy-nico-rms:
+  deploy-rms:
     namespace: rack-manager
     release: rack-manager
     chart_path: /absolute/remote/path/to/nv-rms/helm
@@ -39,14 +39,15 @@ tasks:
     # Explicit opt-in for an isolated development cluster.
     insecure: true
     wait_timeout_seconds: 600
-  destroy-nico-rms:
+  destroy-rms:
+    run_when: healthy
     namespace: rack-manager
     release: rack-manager
-    confirm: true
     # Keep false for the normal workflow: stop NICo callers before teardown.
     clients_detached: false
     wait_timeout_seconds: 600
   destroy-stratum-sim:
+    run_when: healthy
     namespace: stratumsim
     name: stratumsim
     confirm: true
@@ -54,7 +55,7 @@ tasks:
 workflows:
   deploy:
     - deploy-stratum-sim
-    - deploy-nico-rms
+    - deploy-rms
   destroy:
-    - destroy-nico-rms
+    - destroy-rms
     - destroy-stratum-sim

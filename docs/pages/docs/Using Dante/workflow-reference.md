@@ -236,7 +236,7 @@ The `tasks` section contains configuration for individual tasks that can be exec
 | Deploy Infrastructure | `setup-infra` | Deploy cloud infrastructure |
 | Deploy Kubernetes | `deploy-k8s` | Deploy Kubernetes clusters |
 | Deploy NICo | `deploy-nico` | Deploy a complete NICo lab: source, images, cluster, configuration, prerequisites, Core, REST, Flow, and site-agent releases, optional DPF, simulator, and VM stages, then diagnose, validate, and analyze. See [Deploy NICo](../Tasks/deploy-nico.md) |
-| Deploy NICo RMS | `deploy-nico-rms` | Install a DANTE-owned RMS Helm release alongside NICo; runs after `deploy-nico`. See [Deploy NICo RMS](../Tasks/deploy-nico-rms.md) |
+| Deploy RMS | `deploy-rms` | Install a DANTE-owned RMS Helm release alongside NICo; runs after `deploy-nico`. See [Deploy RMS](../Tasks/deploy-rms.md) |
 | Populate Mock AI Factory Data | `populate-mock-aifactory-data` | Seed deterministic demo resources across all NICo domain PostgreSQL databases |
 | Destroy Mock AI Factory Data | `destroy-mock-aifactory-data` | Remove the matching deterministic demo resources without deleting unrelated data |
 | Deploy OpenShell | `deploy-openshell` | Install OpenShell binaries where NemoClaw expects them |
@@ -246,7 +246,7 @@ The `tasks` section contains configuration for individual tasks that can be exec
 | Deploy vLLM | `deploy-vllm` | Run vLLM as a Docker-hosted local inference provider for OpenClaw |
 | Destroy Kubernetes | `destroy-k8s` | Destroy Kubernetes clusters |
 | Destroy NICo | `destroy-nico` | Tear down a NICo lab created by `deploy-nico` in reverse dependency order. See [Destroy NICo](../Tasks/destroy-nico.md) |
-| Destroy NICo RMS | `destroy-nico-rms` | Uninstall the DANTE-owned RMS release and retain persistent data; runs before `destroy-nico`. See [Destroy NICo RMS](../Tasks/destroy-nico-rms.md) |
+| Destroy RMS | `destroy-rms` | Uninstall the DANTE-owned RMS release and retain persistent data; runs between the `applications` and `infrastructure` phases of `destroy-nico`. See [Destroy RMS](../Tasks/destroy-rms.md) |
 | Destroy NemoClaw | `destroy-nemoclaw` | Remove a NemoClaw install and restore task-managed host state |
 | Destroy NIM | `destroy-nim` | Remove the task-managed NIM container and optional model cache volume |
 | Destroy OpenShell | `destroy-openshell` | Remove OpenShell binaries installed by Dante |
