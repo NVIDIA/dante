@@ -129,7 +129,7 @@ three containers when Redfish is enabled:
 | `redfish_proxy_image` | Existing `nico-runtime-container` image built and pushed by `build-nico-images`, unless explicitly overridden. | Both `redfish-path-proxy` and `bmc-identity-proxy`. |
 
 The full workflow first checks out the configured `infra-controller` revision
-and runs [build-nico-images](build-nico-images.md) on the SSH build host.
+and runs [build-nico-images](deploy-nico.md#build-nico-images) on the SSH build host.
 That task invokes the checkout's `make images` target with the configured
 registry, image tag, and detected target architecture. The upstream
 `images-core` target invokes `images-base`, which builds and pushes the NICo
