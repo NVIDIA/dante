@@ -25,12 +25,17 @@ import (
 const (
 	ClusterBackendMicroK8s = "microk8s"
 	ClusterBackendK3s      = "k3s"
+
+	PhaseAll            = "all"
+	PhaseApplications   = "applications"
+	PhaseInfrastructure = "infrastructure"
 )
 
 // Config selects which destroy-nico stages run and carries one nested block
 // per stage. Each nested block uses the yaml key of the former standalone task,
 // so existing per-task configuration moves under destroy-nico unchanged.
 type Config struct {
+	Phase                 string                      `yaml:"phase" default:"all" helptext:"Teardown phase: all, applications (machines, VMs and NICo releases), or infrastructure (prerequisites, lab, cluster and build resources); run applications before removing attached services, then infrastructure"`
 	ClusterBackend        string                      `yaml:"cluster_backend" default:"microk8s" helptext:"Kubernetes backend used by deploy-nico: microk8s runs destroy-nico-microk8s; k3s leaves cluster cleanup to destroy-nico-lab"`
 	DPFLifecycle          DPFLifecycleConfig          `yaml:"dpf_lifecycle" helptext:"Selects DPF teardown ordering: destroy-nico-vms runs after destroy-nico-prerequisites instead of before the NICo releases"`
 	MachineATronLifecycle MachineATronLifecycleConfig `yaml:"machine_a_tron_lifecycle" helptext:"Selects the destroy-nico-machine-a-tron stage, which runs after destroy-nico-openapi and before the other NICo releases"`

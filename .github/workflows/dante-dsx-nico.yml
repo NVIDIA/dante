@@ -47,9 +47,9 @@
 # self_target is the interim option while no Spark exists. It makes the runner
 # its own target over loopback SSH, minus the VM lifecycle, which needs /dev/kvm
 # and vhost_vsock that non-metal EC2 does not expose. It exercises the real
-# deploy and destroy against real Docker, snap, and MicroK8s, but on amd64
-# rather than a Spark's Arm64, so it cannot show that the Arm64 cross-build
-# works. See ci/workspaces/README.md.
+# deploy and destroy against real Docker, snap, and MicroK8s. NICo service
+# images use the runner's native architecture (amd64 or arm64); VM boot and
+# machine-validation images are omitted. See ci/workspaces/README.md.
 #
 # On timeouts: build-nico-images alone allows up to 8 hours
 # (timeout_seconds: 28800), and a GitHub-hosted runner terminates any job at 6
@@ -194,6 +194,8 @@ jobs:
       DSX_RMS_IMAGE_REPOSITORY: ${{ vars.DSX_RMS_IMAGE_REPOSITORY }}
       DSX_RMS_IMAGE_TAG: ${{ vars.DSX_RMS_IMAGE_TAG }}
       DSX_KUBECONFIG_PATH: ${{ vars.DSX_KUBECONFIG_PATH }}
+      HELM_VERSION: "3.21.4"
+      KUBECTL_VERSION: "1.32.13"
 
     steps:
       - name: Check out the repository
@@ -326,9 +328,7 @@ jobs:
       - name: Install the NICo build-host toolchain
         if: ${{ inputs.self_target && inputs.exec_mode == 'standard' }}
         env:
-          HELM_VERSION: "3.21.4"
           HELMFILE_VERSION: "1.7.4"
-          KUBECTL_VERSION: "1.32.13"
         run: |
           set -euo pipefail
 
@@ -373,6 +373,32 @@ jobs:
           path: .ci-rms-source
           persist-credentials: false
 
+      # Render the exact pinned chart before any remote deployment. This checks
+      # Helm values and resource compatibility; it does not prove live RMS RPCs.
+      - name: Validate the pinned RMS Helm chart
+        if: ${{ contains(inputs.workflow, 'nico-rms-stratumsim') && inputs.workflow != 'destroy-nico-rms-stratumsim' }}
+        env:
+          RMS_TEST_CHART_PATH: ${{ github.workspace }}/.ci-rms-source/helm
+        run: |
+          set -euo pipefail
+          export PATH="${HOME}/.local/bin:${PATH}"
+          if ! command -v helm >/dev/null || [[ "$(helm version --template '{{.Version}}')" != "v${HELM_VERSION}" ]]; then
+            if ! command -v just >/dev/null; then
+              ./install_just.sh
+            fi
+            just --set HELM_VERSION "v${HELM_VERSION}" install-helm
+          fi
+          if ! command -v kubectl >/dev/null; then
+            arch="$(dpkg --print-architecture)"
+            mkdir -p "${HOME}/.local/bin"
+            curl -fsSLo "${HOME}/.local/bin/kubectl" \
+              "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/${arch}/kubectl"
+            chmod +x "${HOME}/.local/bin/kubectl"
+          fi
+          kubectl kustomize --help >/dev/null
+          test -f "${RMS_TEST_CHART_PATH}/Chart.yaml"
+          (cd src/dante && go test ./pkg/dsx/rms_deploy ./pkg/dsx/kube -count=1 -run '^Test(AuthoritativeChartRendering|InlineValuesRenderWithAuthoritativeChart|HelmPostRenderer.*)$')
+
       - name: Package the RMS chart for the new lab
         if: ${{ contains(inputs.workflow, 'nico-rms-stratumsim') && inputs.workflow != 'destroy-nico-rms-stratumsim' }}
         run: |
@@ -408,8 +434,8 @@ jobs:
 
           ci/run-dsx-nico.sh "${args[@]}"
 
-      # Reuses the complete deployment configuration. The full profile first
-      # stops NICo callers, then removes RMS/simulator, then cluster prerequisites.
+      # Reuses the complete deployment configuration. The full profile removes
+      # NICo applications, then RMS and StratumSIM, then cluster prerequisites.
       # Any failed destructive step stops the remaining teardown; a failed RMS
       # uninstall must never be followed by a MicroK8s reset.
       #

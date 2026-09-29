@@ -116,6 +116,8 @@ tasks:
       tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
 
     build-nico-images:
+      dpf:
+        enabled: false
       source_path: /home/username1/nico/infra-controller-fork
       registry: nico-host-1:5000/nico
       tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
@@ -143,6 +145,8 @@ tasks:
       output_path: kubeconfig/nico-microk8s.yaml
 
     prepare-nico-lab-config:
+      dpf:
+        enabled: false
       source_path: /home/username1/nico/infra-controller-fork
       output_path: /home/username1/nico/infra-controller-fork-dante-lab
       replace_existing: true
@@ -159,6 +163,8 @@ tasks:
       source_path: /home/username1/nico/infra-controller-fork-dante-lab
 
     deploy-nico-prerequisites:
+      dpf:
+        enabled: false
       source_path: /home/username1/nico/infra-controller-fork-dante-lab
       manage: true
       environment:
@@ -225,6 +231,8 @@ tasks:
       runtime_user_id: 0
 
     deploy-nico-vms:
+      dpf:
+        enabled: false
       working_directory: /home/username1/nico/vm
       infra_controller_path: /home/username1/nico/infra-controller-fork-dante-lab
       kubeconfig_path: /home/username1/.kube/config
@@ -233,6 +241,8 @@ tasks:
       force_inject: 1
 
     exercise-nico-machine-flow:
+      dpf:
+        enabled: false
       working_directory: /home/username1/nico/vm
       source_path: /home/username1/nico/infra-controller-fork-dante-lab
       site_name: nico-workspace-1-lab
@@ -321,6 +331,8 @@ tasks:
       deregister_all: true
 
     destroy-nico-vms:
+      dpf:
+        enabled: false
       working_directory: /home/username1/nico/vm
       kubeconfig_path: /home/username1/.kube/config
       kubectl_path: /snap/microk8s/current/kubectl

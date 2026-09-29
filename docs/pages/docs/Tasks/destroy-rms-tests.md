@@ -11,7 +11,7 @@ For the local Compose workflow, `destroy-rms-tests` removes containers, networks
 
 For `global.environment: microk8s`, the task deletes the `rms-tests` Job and
 `rms-test-config` ConfigMap from the configured namespace. It leaves the
-standalone `deploy-rms` Deployment and published images in place. Configure
+standalone `deploy-rms` Helm release and published images in place. Configure
 `run_when: always` so cleanup runs after test failures. Cleanup does not
 require another task's result. Run `destroy-rms` afterward when the standalone
 RMS Deployment is no longer needed.

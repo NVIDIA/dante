@@ -21,8 +21,9 @@ The local example below remains useful when adding services to an existing lab.
 1. Copy this directory into a new Dante workspace. Keep your existing NICo
    workspace; these tasks can also be inserted into its workflows.
 2. Provide a versioned StratumSIM image, an RMS image, and the authoritative
-   `nv-rms/helm` chart checkout on the SSH target. Dante does not download or
-   build these products. Images must support the target node architecture.
+   `nv-rms/helm` chart checkout on the SSH target. This profile uses prebuilt
+   images; `deploy-rms` can also build a pinned RMS source revision. Images
+   must support the target node architecture.
    The StratumSIM image must expose the equipment API used by the reviewed
    branch: `/api/v1/config/load`, `/api/v1/deployments/current`, and
    `/api/v1/simulators` with per-device start and connection details. Images
@@ -48,8 +49,9 @@ The local example below remains useful when adding services to an existing lab.
 
 The example explicitly enables insecure RMS transport and memory persistence
 for a disposable lab. For TLS or external PostgreSQL, use a remote site values
-file and the options in the RMS task documentation. Create registry Secrets
-in the appropriate namespaces before deployment. When running Dante in a
+file or inline `deploy-rms.values` and the options in the RMS task documentation.
+For example, `values.apiServer.logLevel` configures RMS logging. Create registry
+Secrets in the appropriate namespaces before deployment. When running Dante in a
 container, publish the Visualizer with `-p 127.0.0.1:8888:8888`.
 
 ## What connects to what
@@ -129,10 +131,16 @@ calling the setup operational.
   This reconciliation is task-driven; there is no background controller.
 - Treat image/config upgrades as maintenance: quiesce callers and finish known
   RMS jobs first. RMS tracks active jobs in process memory, even with external
-  PostgreSQL.
-- Stop or detach NICo's RMS callers before destroy. Destroy RMS first, then
-  StratumSIM, and only then remove cluster prerequisites. Destroy does not
-  remove namespaces, external databases, PVCs, image pull Secrets or NICo.
+  PostgreSQL. Helm owns the `Recreate` strategy and 330-second shutdown grace
+  from the first deployment; the installer does not start a second rollout to
+  add those protections afterward.
+- For this add-on-only workspace, stop or detach NICo's RMS callers before
+  destroy. It removes RMS, then StratumSIM, and retains namespaces, external
+  databases, PVCs, image pull Secrets, and NICo. For a complete lab teardown,
+  run `destroy-nico` with `phase: applications` first, remove RMS and StratumSIM,
+  then run `destroy-nico` with `phase: infrastructure`. Set
+  `best_effort: false` and `run_when: healthy` on that orchestrator so caller
+  shutdown failures preserve the remaining services for recovery.
 
   ```bash
   src/dante/dante destroy --workspace /absolute/path/to/workspace --config dante.yaml
@@ -176,5 +184,5 @@ kubectl -n rack-manager logs deployment/rms-api-server --tail=100
 | --- | --- |
 | [deploy-stratum-sim](../../../pages/docs/Tasks/deploy-stratum-sim.md) | Deploy simulator, load/start equipment and publish observed endpoints |
 | [destroy-stratum-sim](../../../pages/docs/Tasks/destroy-stratum-sim.md) | Remove only the selected Dante-owned simulator resources |
-| [deploy-nico-rms](../../../pages/docs/Tasks/deploy-nico-rms.md) | Install or reconcile a dedicated RMS Helm release |
-| [destroy-nico-rms](../../../pages/docs/Tasks/destroy-nico-rms.md) | Uninstall RMS without database deletion hooks |
+| [deploy-rms](../../../pages/docs/Tasks/deploy-rms.md) | Install or reconcile a dedicated RMS Helm release |
+| [destroy-rms](../../../pages/docs/Tasks/destroy-rms.md) | Uninstall RMS without database deletion hooks |

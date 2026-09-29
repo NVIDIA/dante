@@ -38,12 +38,12 @@ func (t Task) Run(r tasks.WorkflowResults) (result tasks.WorkflowResults, err er
 		return result, fmt.Errorf("deploy-stratum-sim must run before connect-nico-simulator-fleet")
 	}
 	req := c.Request
-	if r.DeployNicoRms != nil {
+	if r.DeployRms != nil {
 		if req.RMSNamespace == "" {
-			req.RMSNamespace = r.DeployNicoRms.Namespace
+			req.RMSNamespace = r.DeployRms.Namespace
 		}
 		if req.RMSRelease == "" {
-			req.RMSRelease = r.DeployNicoRms.Release
+			req.RMSRelease = r.DeployRms.Release
 		}
 	}
 	req.Workspace = t.workflow.Global.WorkspaceDir

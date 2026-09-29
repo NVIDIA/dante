@@ -120,6 +120,8 @@ tasks:
       tag: 0000000000000000000000000000000000000000
 
     build-nico-images:
+      dpf:
+        enabled: false
       source_path: /home/dante-ci/nico/infra-controller-fork
       registry: nico-host.invalid:5000/nico
       tag: 0000000000000000000000000000000000000000
@@ -147,6 +149,8 @@ tasks:
       output_path: kubeconfig/nico-microk8s.yaml
 
     prepare-nico-lab-config:
+      dpf:
+        enabled: false
       source_path: /home/dante-ci/nico/infra-controller-fork
       output_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
       replace_existing: true
@@ -163,6 +167,8 @@ tasks:
       source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
 
     deploy-nico-prerequisites:
+      dpf:
+        enabled: false
       source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
       manage: true
       environment:
@@ -229,6 +235,8 @@ tasks:
       runtime_user_id: 0
 
     deploy-nico-vms:
+      dpf:
+        enabled: false
       working_directory: /home/dante-ci/nico/vm
       infra_controller_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
       kubeconfig_path: /home/dante-ci/.kube/config
@@ -237,6 +245,8 @@ tasks:
       force_inject: 1
 
     exercise-nico-machine-flow:
+      dpf:
+        enabled: false
       working_directory: /home/dante-ci/nico/vm
       source_path: /home/dante-ci/nico/infra-controller-fork-dante-lab
       site_name: dsx-nico-lab

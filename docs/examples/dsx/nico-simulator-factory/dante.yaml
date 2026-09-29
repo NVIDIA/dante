@@ -112,7 +112,7 @@ tasks:
     endpoint_mode: pod-ports
     racks: ['*']
     timeout_seconds: 900
-  deploy-nico-rms:
+  deploy-rms:
     namespace: factory-rms
     release: factory-rms
     chart_path: /home/laboperator/factory-sources/nv-rms/helm
@@ -131,7 +131,7 @@ tasks:
     agent_tag: REPLACE_WITH_PINNED_AGENT_TAG
     flow_repository: registry.example.com/lab/nico
     flow_tag: REPLACE_WITH_PINNED_FLOW_TAG
-    rms_address: http://rms-api-server.factory-rms.svc.cluster.local:8801
+    # RMS address is taken from the deploy-rms result.
     bmc_network: *bmc_network
     host_network: *host_network
   connect-nico-simulator-fleet:
@@ -155,7 +155,7 @@ workflows:
         build-nico-simulator-images:
           skip: false
     - deploy-stratum-sim
-    - deploy-nico-rms
+    - deploy-rms
     - name: deploy-nico
       config:
         register-nico-simulator-site:
