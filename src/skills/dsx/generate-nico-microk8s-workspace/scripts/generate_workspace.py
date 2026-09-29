@@ -488,7 +488,6 @@ def validate_selection(name: str, rendered: str, dpf: bool) -> None:
         raise ValueError(f"canonical workflow {name} must define exactly: {', '.join(expected)}")
     flags = {
         ("dpf_lifecycle", "enabled"): dpf,
-        ("machine_a_tron_lifecycle", "enabled"): False,
         ("vm_lifecycle",): True,
     }
     deploy_flags = {
@@ -660,7 +659,6 @@ def validate_dpf_template(source: str) -> None:
     for task in (DEPLOY_TASK, DESTROY_TASK):
         expect((task, "dpf_lifecycle", "enabled"), "true")
         expect((task, "vm_lifecycle"), "true")
-        expect((task, "machine_a_tron_lifecycle", "enabled"), "false")
     for stage in ("build-nico-images", "prepare-nico-lab-config", "prepare-nico-dpf",
                   "deploy-nico-prerequisites", "deploy-nico-vms", "exercise-nico-machine-flow"):
         expect((DEPLOY_TASK, stage, "dpf", "enabled"), "true")

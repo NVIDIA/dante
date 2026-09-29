@@ -152,10 +152,10 @@ Set `global.exec_mode: dry-run`. Prerequisite, bootstrap, Helm, and Kubernetes o
 - [`deploy-nico`](../Tasks/deploy-nico.md), through its `configure-nico`,
   `deploy-nico-prerequisites`, `deploy-nico-core`, `deploy-nico-rest`,
   `deploy-nico-flow`, `deploy-nico-site-agent`,
-  `nico-add-machine-a-tron-instance`, `deploy-nico-vms`,
+  `deploy-nico-vms`,
   `exercise-nico-machine-flow`, and `validate-nico` stage blocks
 - [`destroy-nico`](../Tasks/destroy-nico.md), through its
-  `destroy-nico-machine-a-tron`, `destroy-nico-vms`, and
+  `destroy-nico-vms`, and
   `deregister-nico-machines` stage blocks
 - [`populate-mock-aifactory-data`](../Tasks/populate-mock-aifactory-data.md)
 - [`destroy-mock-aifactory-data`](../Tasks/destroy-mock-aifactory-data.md)

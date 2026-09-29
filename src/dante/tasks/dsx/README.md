@@ -43,13 +43,11 @@ usable so it can produce its own timing, logs, and report.
 | [`deploy-nico-openapi`](./deploy_nico_openapi) | Serve the NICo REST OpenAPI specification with stateless browser mocks through Swagger UI and an SSH forward |
 | [`deploy-nico-flow`](./deploy_nico_flow) | Prepare dependencies and install or upgrade NICo Flow |
 | [`deploy-nico-site-agent`](./deploy_nico_site_agent) | Prepare site identity and install or upgrade the REST site-agent |
-| [`nico-add-machine-a-tron-instance`](./nico_add_machine_a_tron_instance) | Add a configurable fleet of machine-a-tron simulated hosts to NICo |
 | [`validate-nico`](./validate_nico) | Run the upstream health check, exact DSX-managed readiness gates, and optional authenticated read-only NICo API validation |
 | [`validate-nico-hardware`](./validate_nico_hardware) | Measure explicit BMC, Redfish, DHCP, PXE, or DPU network gates |
 | [`diagnose-nico`](./diagnose_nico) | Capture logs, Kubernetes state, versions, Helm releases, runtime images, and configuration hashes |
 | [`analyze-nico-run`](./analyze_nico_run) | Render lifecycle, inventory, and exact-readiness evidence for the Visualizer Analysis tab |
 | [`destroy-nico-lab`](./destroy_nico_lab) | Perform explicitly confirmed NICo, K3s, registry, and worktree cleanup |
-| [`destroy-nico-machine-a-tron`](./destroy_nico_machine_a_tron) | Run the simulation-only Machine-a-Tron release, inventory, DPF, Core configuration, and credential cleanup |
 | [`destroy-nico-microk8s`](./destroy_nico_microk8s) | Reset or remove the Spark MicroK8s installation |
 | [`destroy-nico-vms`](./destroy_nico_vms) | Optionally delete Expected Machines created by the Machine flow, restore NICo Multus state, withdraw networks, destroy the managed-host VM stack, and remove its daemon and workspace |
 | [`uninstall-nico-vm-prereqs`](./uninstall_nico_vm_prereqs) | Remove any remaining user daemon, task-specific VM apt dependencies, DANTE-owned host policy, and VM workspace |
@@ -92,8 +90,7 @@ The supported top-level build has two scopes:
 Neither upstream target publishes the `machine-a-tron` simulator, so DANTE
 builds it from `crates/machine-a-tron/Dockerfile` by default with the shared
 registry, tag, and Buildx builder. The simulator always targets `linux/amd64`,
-and the resulting shared build result is consumed by
-`nico-add-machine-a-tron-instance`. Set
+and the image can be used by externally managed simulators. Set
 `build-nico-images.include_machine_a_tron: false` to omit it explicitly.
 
 Use `make images` for initial Kubernetes control-plane deployment. Use

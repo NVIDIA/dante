@@ -215,7 +215,6 @@ class GenerateWorkspaceTest(unittest.TestCase):
             self.assertEqual(dn["cluster_backend"], "microk8s")
             self.assertFalse(dn["dpf_lifecycle"]["enabled"])
             self.assertNotIn("rms_lifecycle", dn)
-            self.assertFalse(dn["machine_a_tron_lifecycle"]["enabled"])
             self.assertTrue(dn["vm_lifecycle"])
             self.assertEqual((dn["max_retries"], dn["min_successes"]), (1, 1))
             self.assertEqual(dn["checkout-nico-source"]["repository"], "https://github.com/example/infra-controller.git")
@@ -371,7 +370,6 @@ class GenerateWorkspaceTest(unittest.TestCase):
         validate_selection(name, source, dpf=False)
         for original, changed in (
             ("    vm_lifecycle: true\n", "    vm_lifecycle: false\n"),
-            ("    machine_a_tron_lifecycle:\n      enabled: false\n", "    machine_a_tron_lifecycle:\n      enabled: true\n"),
             ("    vm_lifecycle: true\n", ""),
         ):
             with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "unexpected stage selection"):

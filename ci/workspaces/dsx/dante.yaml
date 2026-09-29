@@ -101,9 +101,6 @@ tasks:
       enabled: false
     simulator_site_lifecycle:
       enabled: false
-    machine_a_tron_lifecycle:
-      enabled: true
-
     checkout-nico-source:
       repository: https://github.com/NVIDIA-dev/infra-controller.git
       revision: main
@@ -137,9 +134,8 @@ tasks:
       target: images
       builder_name: dante-nico-nico-host-invalid
       registry_insecure: true
-      # Stated explicitly so the CI task graph makes the build scope visible even
-      # though the task default is already true.
-      include_machine_a_tron: true
+      # This workflow no longer deploys a Machine-a-Tron fleet.
+      include_machine_a_tron: false
       timeout_seconds: 28800
 
     deploy-nico-microk8s:
@@ -240,11 +236,6 @@ tasks:
         global.image.tag: "0000000000000000000000000000000000000000"
       timeout_seconds: 1800
 
-    nico-add-machine-a-tron-instance:
-      # Deploy a persistent simulator fleet after every NICo service is ready.
-      instances: 10
-      namespace: nico-mat
-
     diagnose-nico:
       source_path: /home/nico-ci/nico/infra-controller-fork-dante-lab
       namespaces:
@@ -256,7 +247,6 @@ tasks:
         - vault
         - external-secrets
         - nico-system
-        - nico-mat
         - temporal
         - nico-rest
         - flow
@@ -272,13 +262,12 @@ tasks:
         - name: postgres
         - name: temporal
         - name: nico-system
-        - name: nico-mat
         - name: nico-rest
         - name: flow
       stability_seconds: 60
       api_validation_mode: lifecycle
       environment_type: simulator
-      expected_machine_count: 10
+      expected_machine_count: 0
 
     analyze-nico-run:
       title: NICo MicroK8s CI Validation
@@ -294,19 +283,9 @@ tasks:
     best_effort: true
     dpf_lifecycle:
       enabled: false
-    machine_a_tron_lifecycle:
-      enabled: true
-
     destroy-nico-openapi:
       confirm: true
       container_name: dante-nico-openapi-ci-dsx
-
-    destroy-nico-machine-a-tron:
-      confirm: true
-      source_path: /home/nico-ci/nico/infra-controller-fork-dante-lab
-      namespace: nico-mat
-      delete_namespace: true
-      wait_timeout_seconds: 300
 
     destroy-nico-site-agent:
       confirm: true
@@ -406,10 +385,6 @@ workflows:
   destroy-nico-openapi-only:
     - name: destroy-nico
       config:
-        machine_a_tron_lifecycle:
-          enabled: false
-        destroy-nico-machine-a-tron:
-          skip: true
         destroy-nico-site-agent:
           skip: true
         destroy-nico-flow:
@@ -433,8 +408,6 @@ workflows:
   serve-nico-openapi:
     - name: deploy-nico
       config:
-        machine_a_tron_lifecycle:
-          enabled: false
         validate-nico-build-host:
           skip: true
         deploy-nico-registry:
@@ -461,8 +434,6 @@ workflows:
           skip: true
         deploy-nico-site-agent:
           skip: true
-        nico-add-machine-a-tron-instance:
-          skip: true
         diagnose-nico:
           skip: true
         validate-nico:
@@ -476,7 +447,6 @@ workflows:
         validate-nico-registry:
           images:
             - nico/nico
-            - nico/machine-a-tron
             - nico/nico-rest-api
             - nico/nico-rest-workflow
             - nico/nico-rest-site-manager
@@ -500,7 +470,6 @@ workflows:
         validate-nico-registry:
           images:
             - nico/nico
-            - nico/machine-a-tron
             - nico/nico-rest-api
             - nico/nico-rest-workflow
             - nico/nico-rest-site-manager
