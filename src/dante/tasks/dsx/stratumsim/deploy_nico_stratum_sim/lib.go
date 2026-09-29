@@ -9,6 +9,8 @@ import (
 	"net"
 	"time"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/imagebuild"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim"
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -96,8 +98,16 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			return r, err
 		}
 	}
+	image := t.conf.Image
+	if t.conf.BuildImage != nil && *t.conf.BuildImage {
+		built, err := imagebuild.PrepareStratumSim(nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)), t.conf.BuildImage, t.conf.Build)
+		if err != nil {
+			return r, err
+		}
+		image = built
+	}
 	request := stratumsim.StratumSIMRequest{
-		Image: t.conf.Image, Namespace: t.conf.Namespace, Name: t.conf.Name,
+		Image: image, Namespace: t.conf.Namespace, Name: t.conf.Name,
 		APIHost: t.conf.APIHost, APIPort: t.conf.APIPort, WebTransportPort: t.conf.WebTransportPort,
 		EnableRedfish: dataset == nil && t.conf.RedfishEnabled != nil && *t.conf.RedfishEnabled,
 		RedfishPort:   t.conf.RedfishPort, RedfishProxyImage: proxyImage,
