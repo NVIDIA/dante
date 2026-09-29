@@ -4,11 +4,12 @@
 package validate_nico_build_host
 
 type Config struct {
-	Skip          *bool    `yaml:"skip" default:"false" helptext:"If true, skip NICo build-host validation"`
-	SourcePath    string   `yaml:"source_path" path:"true" helptext:"Path to the unified NVIDIA infra-controller checkout"`
-	MinimumDiskGB int      `yaml:"minimum_disk_gb" default:"150" helptext:"Minimum free disk space required on the build filesystem"`
-	RequireLinux  *bool    `yaml:"require_linux" default:"true" helptext:"Require a Linux build host"`
-	Commands      []string `yaml:"commands" helptext:"Commands that must be available; defaults to git, make, docker, and helmfile"`
+	Skip           *bool    `yaml:"skip" default:"false" helptext:"If true, skip NICo build-host validation"`
+	SourcePath     string   `yaml:"source_path" path:"true" helptext:"Path to the unified NVIDIA infra-controller checkout"`
+	MinimumDiskGB  int      `yaml:"minimum_disk_gb" default:"150" helptext:"Minimum free disk space required on the build filesystem"`
+	RequireLinux   *bool    `yaml:"require_linux" default:"true" helptext:"Require a Linux build host"`
+	Commands       []string `yaml:"commands" helptext:"Commands that must be available; defaults to git, make, docker, helm, and helmfile"`
+	InstallMissing *bool    `yaml:"install_missing" default:"true" helptext:"Install missing required commands (and docker buildx) on the build host instead of only failing validation"`
 }
 
 type Result struct {
