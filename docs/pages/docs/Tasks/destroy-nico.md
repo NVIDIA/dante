@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 
 `destroy-nico` tears down a NICo lab created by [deploy-nico](deploy-nico.md)
 with a single task. It removes the NICo releases, the optional
-machine-a-tron, and managed-host VM stacks, the NICo prerequisites, the lab
+managed-host VM stacks, the NICo prerequisites, the lab
 worktree and images, the MicroK8s cluster, and the registry, in reverse
 dependency order. Run analysis always runs at the end. Remove a DANTE-owned
 RMS release with the standalone [destroy-rms](destroy-rms.md) task. For a
@@ -50,7 +50,6 @@ corresponding `deploy-nico` settings. All are optional.
 | `phase` | string | `all` | `all` runs the complete teardown; `applications` runs through `destroy-nico-core`; `infrastructure` starts with `destroy-nico-prerequisites` and removes the remaining lab/cluster resources. |
 | `cluster_backend` | string | `microk8s` | Kubernetes backend used by `deploy-nico`. `microk8s` runs `destroy-nico-microk8s`; `k3s` leaves cluster cleanup to `destroy-nico-lab` (`uninstall_k3s`). Any other value fails task initialization. |
 | `dpf_lifecycle.enabled` | boolean | `false` | Select DPF teardown ordering: `destroy-nico-vms` runs after `destroy-nico-prerequisites` (once the DPF operator namespace is gone) instead of before the NICo releases. |
-| `machine_a_tron_lifecycle.enabled` | boolean | `false` | Run `destroy-nico-machine-a-tron` after `destroy-nico-openapi` and before the other NICo releases. |
 | `vm_lifecycle` | boolean | `true` | Run `deregister-nico-machines`, `destroy-nico-vms`, and `uninstall-nico-vm-prereqs`. |
 | `best_effort` | boolean | `true` | Keep running later stages after a stage fails and report every failure. If `false`, stop at the first failure. `analyze-nico-run` always runs. |
 
@@ -64,19 +63,18 @@ runs even after a failed deployment. The phased RMS teardown below uses
 ## Stage Execution Order
 
 1. `destroy-nico-openapi`
-2. `destroy-nico-machine-a-tron` — only with `machine_a_tron_lifecycle.enabled`
-3. `deregister-nico-machines` — only with `vm_lifecycle`
-4. `destroy-nico-vms` — only with `vm_lifecycle` and DPF disabled
-5. `destroy-nico-site-agent`
-6. `destroy-nico-flow`
-7. `destroy-nico-rest`
-8. `destroy-nico-core`
-9. `destroy-nico-prerequisites`
-10. `destroy-nico-vms` — only with `vm_lifecycle` and `dpf_lifecycle.enabled`
-11. `destroy-nico-lab`
-12. `destroy-nico-microk8s` — only with `cluster_backend: microk8s`
-13. `destroy-nico-registry`
-14. `uninstall-nico-vm-prereqs` — only with `vm_lifecycle`
+2. `deregister-nico-machines` — only with `vm_lifecycle`
+3. `destroy-nico-vms` — only with `vm_lifecycle` and DPF disabled
+4. `destroy-nico-site-agent`
+5. `destroy-nico-flow`
+6. `destroy-nico-rest`
+7. `destroy-nico-core`
+8. `destroy-nico-prerequisites`
+9. `destroy-nico-vms` — only with `vm_lifecycle` and `dpf_lifecycle.enabled`
+10. `destroy-nico-lab`
+11. `destroy-nico-microk8s` — only with `cluster_backend: microk8s`
+12. `destroy-nico-registry`
+13. `uninstall-nico-vm-prereqs` — only with `vm_lifecycle`
 
 `analyze-nico-run` always runs last, after the selected sequence completes or
 stops. `phase: applications` selects stages 1–8. `phase: infrastructure` selects
@@ -163,44 +161,6 @@ DANTE owner marker. The DANTE-side SSH listener ends with the DANTE process.
 | `skip` | boolean | `false` | If true, skip NICo OpenAPI container cleanup |
 | `confirm` | boolean | `false` | Required confirmation before removing the DANTE-owned NICo OpenAPI container |
 | `container_name` | string | `dante-nico-openapi` | DANTE-owned Swagger UI container name on the remote NICo host |
-
-#### `destroy-nico-machine-a-tron`
-
-Runs only with `machine_a_tron_lifecycle.enabled`. Runs the upstream
-`helm-prereqs/cleanup-machine-a-tron.sh` contract: it uninstalls
-Machine-a-Tron and, unless a matching `keep_*` option is set, resets the NICo
-machine graph, removes simulator DPF custom resources, reverts the NICo Core
-BMC proxy configuration, and deletes Machine-a-Tron BMC credentials from
-Vault. It runs before the NICo releases because the cleanup needs PostgreSQL,
-Vault, and the NICo API configuration.
-
-!!! danger
-
-    This stage is only safe for simulation-only clusters. Its default database
-    cleanup truncates all NICo machine inventory, including inventory for real
-    hardware. `confirm: true` is required.
-
-Shared cleanup uses the canonical namespaces `nico-system`, `postgres`,
-`vault`, and `dpf-operator-system`; `namespace` selects only the
-Machine-a-Tron namespace. Without a Helm release, a DANTE cleanup marker, or
-`force_cleanup_without_release`, the stage only verifies the requested
-cleanup state. `delete_namespace` cannot be combined with a `keep_*` option.
-`source_path` defaults to the deploy-side `configure-nico` result when both
-tasks run in the same process.
-
-| Parameter | Type | Default | Description |
-| --- | --- | --- | --- |
-| `skip` | boolean | `false` | If true, skip Machine-a-Tron cleanup |
-| `confirm` | boolean | `false` | Required acknowledgement that this simulation-only cleanup truncates all NICo machine inventory |
-| `source_path` | string | — | NICo deployment source containing helm-prereqs/cleanup-machine-a-tron.sh |
-| `namespace` | string | `nico-mat` | Machine-a-Tron Kubernetes namespace; shared dependency namespaces remain canonical |
-| `force_cleanup_without_release` | boolean | `false` | If true, permit global cleanup without a Helm release or DANTE retry marker after an interrupted upstream setup |
-| `delete_namespace` | boolean | `false` | If true, delete the Machine-a-Tron namespace; cannot be combined with a keep option |
-| `wait_timeout_seconds` | integer | `300` | Maximum time to wait for NICo Core readiness and Machine-a-Tron namespace deletion |
-| `keep_database` | boolean | `false` | If true, preserve the NICo machine graph instead of truncating simulation inventory |
-| `keep_nico_core_config` | boolean | `false` | If true, preserve the Machine-a-Tron BMC proxy settings in NICo Core |
-| `keep_vault_credential` | boolean | `false` | If true, preserve Machine-a-Tron site, factory, and per-MAC BMC credentials in Vault |
-| `keep_dpf_custom_resources` | boolean | `false` | If true, preserve DPF custom resources created for simulated machines |
 
 #### `destroy-nico-site-agent`
 
@@ -455,8 +415,6 @@ tasks:
     cluster_backend: microk8s
     dpf_lifecycle:
       enabled: false
-    machine_a_tron_lifecycle:
-      enabled: false
     vm_lifecycle: true
     best_effort: true
 
@@ -568,7 +526,6 @@ produced, for example:
 | Stage | Result highlights |
 | --- | --- |
 | `destroy-nico-openapi` | `container_name`, `removed` |
-| `destroy-nico-machine-a-tron` | `source_path`, `release`, `namespace`, `removed`, `namespace_removed` |
 | `deregister-nico-machines` | All-Site mode, resolved Site, selected and removed Expected Machine IDs, secret-free API evidence |
 | `destroy-nico-vms` | `stack_removed`, `networks_detached`, `multus_removed`, `daemon_removed`, `workspace_removed`, deleted Expected Machine IDs |
 | `uninstall-nico-vm-prereqs` | Daemon removal, package removal, and workspace deletion status |

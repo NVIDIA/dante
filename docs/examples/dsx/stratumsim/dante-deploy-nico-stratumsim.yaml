@@ -87,9 +87,6 @@ tasks:
       enabled: false
     simulator_site_lifecycle:
       enabled: false
-    machine_a_tron_lifecycle:
-      enabled: false
-
     checkout-nico-source:
       repository: REPLACE_WITH_INFRA_CONTROLLER_REPOSITORY
       revision: REPLACE_WITH_INFRA_CONTROLLER_REVISION

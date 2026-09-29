@@ -71,9 +71,6 @@ tasks:
       enabled: false
     simulator_site_lifecycle:
       enabled: false
-    machine_a_tron_lifecycle:
-      enabled: false
-
     checkout-nico-source:
       repository: https://github.com/NVIDIA/infra-controller.git
       revision: b2a72e643609a8c188d06fb31ee2781c638d6bf8
@@ -264,8 +261,6 @@ tasks:
     dpf_lifecycle:
       enabled: false
     simulator_site_lifecycle:
-      enabled: false
-    machine_a_tron_lifecycle:
       enabled: false
 
   deploy-rms:

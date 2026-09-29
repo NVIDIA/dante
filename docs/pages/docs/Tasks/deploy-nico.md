@@ -11,7 +11,7 @@ SPDX-License-Identifier: Apache-2.0
 on the configured SSH host with a single task. It checks out and builds the
 unified `infra-controller` source, starts a registry and a Kubernetes cluster,
 generates lab configuration, installs the NICo prerequisites and Helm
-releases, and optionally runs the DPF, machine-a-tron, simulator-site,
+releases, and optionally runs the DPF, simulator-site,
 managed-host VM, and hardware-validation stages. Diagnostics, validation, and
 run analysis always run at the end, even when an earlier stage fails.
 A DANTE-owned RMS release is not a stage: install it with the standalone
@@ -48,7 +48,6 @@ These top-level keys are what most operators change. All are optional.
 | --- | --- | --- | --- |
 | `cluster_backend` | string | `microk8s` | Kubernetes backend for the NICo control plane. `microk8s` runs `deploy-nico-microk8s`, then `export-nico-kubeconfig`. `k3s` runs `deploy-nico-k3s`, then `configure-nico-registry-trust`. Any other value fails task initialization. |
 | `dpf_lifecycle.enabled` | boolean | `false` | Run `prepare-nico-dpf` before `deploy-nico-prerequisites`. When `vm_lifecycle` is also enabled, `install-nico-vm-prereqs` is moved ahead of `prepare-nico-dpf`, because DPF preparation consumes its result. |
-| `machine_a_tron_lifecycle.enabled` | boolean | `false` | Run `nico-add-machine-a-tron-instance` after the NICo releases. |
 | `simulator_site_lifecycle.enabled` | boolean | `false` | Run `build-nico-simulator-images` after `build-nico-images`, and `register-nico-simulator-site` plus `import-nico-expected-inventory` after the NICo releases. |
 | `vm_lifecycle` | boolean | `true` | Run `install-nico-vm-prereqs`, `deploy-nico-vms`, and `exercise-nico-machine-flow`. Set `false` when the host cannot provide `/dev/kvm` and `/dev/vhost-vsock`; the managed-host VM fleet is then not validated. |
 | `recreate_hosts` | boolean | `false` | Run `recreate-nico-hosts` after `deploy-nico-vms`. Requires `vm_lifecycle: true` (task initialization fails otherwise) and reuses the `deploy-nico-vms` block for the VM topology. |
@@ -99,13 +98,11 @@ always-run stages then execute and the task returns every error.
     `deploy-nico-openapi`, `deploy-nico-flow`, `deploy-nico-site-agent`
 13. Simulator site — only with `simulator_site_lifecycle.enabled`:
     `register-nico-simulator-site`, then `import-nico-expected-inventory`
-14. `nico-add-machine-a-tron-instance` — only with
-    `machine_a_tron_lifecycle.enabled`
-15. VM lifecycle — only with `vm_lifecycle`: `install-nico-vm-prereqs`
+14. VM lifecycle — only with `vm_lifecycle`: `install-nico-vm-prereqs`
     (unless it already ran in step 10), `deploy-nico-vms`,
     `recreate-nico-hosts` (only with `recreate_hosts`), then
     `exercise-nico-machine-flow`
-16. `validate-nico-hardware` — only with `hardware_validation`
+15. `validate-nico-hardware` — only with `hardware_validation`
 
 Always run, in this order, after the sequence completes or fails. Each runs
 regardless of the others' outcome:
@@ -710,29 +707,6 @@ discovery or readiness.
 | `organization` | string | — | NICo organization |
 | `timeout_seconds` | integer | `900` | Overall import deadline |
 
-#### `nico-add-machine-a-tron-instance`
-
-Runs only with `machine_a_tron_lifecycle.enabled`. Adds `instances` simulated
-hosts by invoking NICo's idempotent `helm-prereqs/setup-machine-a-tron.sh`,
-which owns namespace and secret setup, BMC credential seeding, `bmc_proxy`
-configuration, DHCP pool sizing, and Helm deployment. The source path and
-kubeconfig come from earlier stage results first, then from this block (or
-`k8s.kubeconfig_path`). The image comes from `image_registry`/`image_tag` or the
-`build-nico-images` result; use an NGC repository with `REGISTRY_PULL_SECRET` to
-pull a prebuilt image instead.
-
-| Parameter | Type | Default | Description |
-| --- | --- | --- | --- |
-| `skip` | boolean | `false` | If true, skip adding machine-a-tron instances |
-| `instances` | integer | `10` | Number of simulated host instances to add |
-| `source_path` | string | — | Optional infra-controller checkout fallback when no prior NICo task result provides it |
-| `kubeconfig_path` | string | — | Optional remote NICo kubeconfig fallback when no prior task result provides it |
-| `image_registry` | string | — | Optional machine-a-tron registry prefix override; when unset, use an earlier image-build result Environment alias: `NICO_IMAGE_REGISTRY`. |
-| `image_tag` | string | — | Optional machine-a-tron image tag override; when unset, use an earlier image-build result Environment alias: `MAT_IMAGE_TAG`. |
-| `namespace` | string | `nico-mat` | Kubernetes namespace for machine-a-tron |
-| `registry_pull_username` | string | `$oauthtoken` | Username used only when the machine-a-tron image pull secret must be created Environment alias: `REGISTRY_PULL_USERNAME`. |
-| `registry_pull_secret` | string | — | Optional password or API key used only when the image pull secret is absent (secret) Environment alias: `REGISTRY_PULL_SECRET`. |
-
 ### VM Lifecycle Stages
 
 #### `install-nico-vm-prereqs`
@@ -981,8 +955,8 @@ Lifecycle areas the run could not prove are recorded as `not_exercised` or
 
 This example is based on
 [`dante-deploy-nico-microk8s.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/dsx/dante-deploy-nico-microk8s.yaml).
-It deploys NICo on MicroK8s with the VM lifecycle enabled and the optional DPF,
-machine-a-tron, and simulator-site stages disabled.
+It deploys NICo on MicroK8s with the VM lifecycle enabled and the optional DPF
+and simulator-site stages disabled.
 
 ```yaml
 global:
@@ -1044,8 +1018,6 @@ tasks:
     min_successes: 1
     cluster_backend: microk8s
     dpf_lifecycle:
-      enabled: false
-    machine_a_tron_lifecycle:
       enabled: false
     simulator_site_lifecycle:
       enabled: false

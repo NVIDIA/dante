@@ -60,10 +60,8 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 			assert.DeepEqual(t, taskNames, []string{"deploy-nico", "destroy-nico"})
 			assert.Assert(t, *deploy.VMLifecycle)
 			assert.Assert(t, !*deploy.DPFLifecycle.Enabled)
-			assert.Assert(t, !*deploy.MachineATronLifecycle.Enabled)
 			assert.Assert(t, *destroy.VMLifecycle)
 			assert.Assert(t, !*destroy.DPFLifecycle.Enabled)
-			assert.Assert(t, !*destroy.MachineATronLifecycle.Enabled)
 			assert.Equal(t, deploy.InstallNicoVmPrereqs.WorkingDirectory, "/home/ubuntu/nico/vm")
 			assert.Equal(t, deploy.DeployNicoVms.WorkingDirectory, "/home/ubuntu/nico/vm")
 			assert.Equal(t, deploy.DeployNicoVms.Machines, 3)
@@ -78,8 +76,6 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 			assert.Equal(t, destroy.UninstallNicoVmPrereqs.WorkingDirectory, "/home/ubuntu/nico/vm")
 			assert.Assert(t, destroy.UninstallNicoVmPrereqs.RemoveVMDir != nil && !*destroy.UninstallNicoVmPrereqs.RemoveVMDir)
 		case "dante-destroy-nico-microk8s.yaml":
-			// The destroy-only workflow must not touch machine-a-tron.
-			assert.Assert(t, !*destroy.MachineATronLifecycle.Enabled)
 			assert.DeepEqual(t, taskNames, []string{"destroy-mock-aifactory-data", "destroy-nico"})
 		default:
 			assert.Equal(t, deploy.ExportNicoKubeconfig.OutputPath, "kubeconfig/nico-microk8s.yaml")
@@ -159,12 +155,10 @@ func TestNicoDPFExampleUsesExistingMicrok8s(t *testing.T) {
 	assert.Assert(t, *deploy.VMLifecycle)
 	assert.Assert(t, !*deploy.PrepareNicoDpf.Skip && !*deploy.DeployNicoPrerequisites.Skip)
 	assert.Assert(t, !*deploy.DeployNicoVms.Skip && !*deploy.ExerciseNicoMachineFlow.Skip && !*deploy.DiagnoseNico.Skip)
-	assert.Assert(t, !*deploy.MachineATronLifecycle.Enabled)
 	// With the DPF lifecycle selected, destroy-nico removes the modeled VM
 	// stack after destroy-nico-prerequisites.
 	assert.Assert(t, *destroy.DPFLifecycle.Enabled)
 	assert.Assert(t, *destroy.VMLifecycle)
-	assert.Assert(t, !*destroy.MachineATronLifecycle.Enabled)
 	// Cleanup retains MicroK8s, the registry, and the installed VM runtime.
 	assert.Assert(t, *destroy.DestroyNicoMicrok8s.Skip)
 	assert.Assert(t, *destroy.DestroyNicoRegistry.Skip)
