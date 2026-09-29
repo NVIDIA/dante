@@ -67,8 +67,10 @@ tasks:
       enabled: false
 
     checkout-nico-source:
-      repository: https://github.com/NVIDIA-dev/infra-controller.git
-      revision: main
+      repository: https://github.com/NVIDIA/infra-controller.git
+      # Pin to an exact commit SHA, not a floating branch: build-nico-images.tag
+      # must match this value exactly.
+      revision: PINNED_REVISION_SHA
       source_path: /home/REMOTE_USER/nico/infra-controller
       update: true
       include_submodules: true
@@ -94,8 +96,14 @@ tasks:
         enabled: true
       source_path: /home/REMOTE_USER/nico/infra-controller
       registry: TARGET_HOST:5000/nico
+      # Must match checkout-nico-source.revision exactly: build-nico-images
+      # requires an immutable tag and will not derive one from a floating
+      # branch name.
+      tag: PINNED_REVISION_SHA
       target: images-arm64
+      builder_name: TARGET_HOST_BUILDER_NAME
       registry_insecure: true
+      include_machine_a_tron: true
       timeout_seconds: 28800
 
     deploy-nico-microk8s:
