@@ -80,8 +80,12 @@ The `deploy` workflow invokes `deploy-nico` three times, enabling only the
 simulator image build, site registration, or expected-inventory import in each
 step. The intervening steps start Stratum and RMS, then prepare the dedicated
 site before importing its inventory. Stage results remain available to later
-steps. The existing NICo platform's build, cluster and release stages are
-explicitly skipped. The `build` workflow only builds the simulator images.
+steps. `deploy-rms` consumes the image built by the simulator stage and uses
+its authoritative Helm chart. The dedicated Core reads that task's endpoint,
+and the fleet connector reads its namespace and release, so attachment follows
+the same RMS deployment without a second installer. Set inline Helm overrides
+under `deploy-rms.values` when needed. The existing NICo platform's build,
+cluster and release stages are explicitly skipped. The `build` workflow only builds the simulator images.
 
 The connection task uses the observed simulator listener ports, not assumed
 port numbers. A headless Service follows the hardware Pod after replacement.

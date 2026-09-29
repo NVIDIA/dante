@@ -55,6 +55,7 @@ on:
   push:
     branches:
       - main
+      - dev
     paths:
       - "ci/**"
       - ".github/workflows/dante-validate-workspaces.yml"
@@ -343,7 +344,7 @@ jobs:
       - name: Validate the RMS and StratumSIM runner profile
         run: |
           set -euo pipefail
-          (cd src/dante && go test ./scripts/prepare_rms_stratumsim)
+          (cd src/dante && go test ./scripts/prepare_rms_stratumsim ./pkg/dsx/rms_deploy ./tasks/dsx/deploy_rms ./tasks/dsx/destroy_rms)
           ci/check-rms-stratumsim-workspace.sh
 
       - name: Confirm the generated workspace left no tracked changes

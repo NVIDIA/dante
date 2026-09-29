@@ -29,6 +29,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, nil
 	}
 	req := t.conf.SiteRequest
+	if req.RMSAddress == "" && r.DeployRms != nil {
+		req.RMSAddress = r.DeployRms.Endpoint
+	}
 	if req.SiteID == "" && r.DeployNico != nil && r.DeployNico.RegisterNicoSimulatorSite != nil {
 		req.SiteID = r.DeployNico.RegisterNicoSimulatorSite.SiteID
 		if req.SiteName == "" {

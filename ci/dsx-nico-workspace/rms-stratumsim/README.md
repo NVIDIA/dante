@@ -24,6 +24,10 @@ for `self_target`. A Go preparer composes the existing NICo lifecycle with
 [`addons.yaml`](addons.yaml). Both complete configurations are checked against
 committed snapshots before execution.
 
+Both variants disable DPF in each selected NICo stage. The prerequisite stage
+keeps `NICO_SKIP_DPF: "true"` and `NICO_SKIP_RMS: "true"`; the dedicated
+`deploy-rms` task owns the single RMS deployment.
+
 ## What one run does
 
 1. Run `deploy-nico`: check out pinned NICo source, validate the build host,
@@ -39,8 +43,10 @@ committed snapshots before execution.
    and RMS namespaces.
 3. Deploy StratumSIM, load the selected equipment, start its native listeners
    and publish stable per-device Kubernetes Services.
-4. Deploy RMS with the standalone `deploy-nico-rms` task using the staged chart
-   and check its rollout and TCP reachability.
+4. Deploy RMS with the standalone `deploy-rms` task using the staged chart
+   and published image, then check its rollout and TCP reachability. Additional
+   Helm settings can be supplied through `deploy-rms.values` in `addons.yaml`;
+   the configured namespace also determines NICo's RMS endpoint.
 5. Populate the existing mock demo data.
 
 The profile uses insecure RMS transport and memory persistence for a disposable
@@ -54,7 +60,11 @@ Dante; Capsule-only images require an adapter.
   privileged sudo and snap support; set `self_target: true`. The workflow sets
   up loopback SSH and the NICo Helm/kubectl toolchain, then creates the cluster
   on that runner. Leave `target_host` and `remote_user` empty. Use the combined
-  lifecycle for runners whose lifetime ends with the job.
+  lifecycle for runners whose lifetime ends with the job. NICo service images
+  are built for the runner's native `amd64` or `arm64` architecture; this profile
+  omits VM boot and machine-validation images. It retains strict workload and
+  stability checks, then probes REST `/readyz` through the existing loopback
+  forward instead of requiring a populated managed-machine topology.
 - **On a dedicated host:** leave `self_target: false`; set `target_host` and
   `remote_user`, and configure `SSH_USER` / `SSH_PASSWORD` repository secrets.
   The runner must reach that host over SSH. The host needs the existing NICo
@@ -98,11 +108,19 @@ The existing NICo build credentials, such as `REGISTRY_PULL_USERNAME`,
 roles. They are separate from the Kubernetes image pull credentials above.
 Large datasets can use the runner-file option when unsuitable for a GitHub secret.
 
-The workflow fetches the pinned RMS source and packages its chart on the runner;
-no pre-existing RMS checkout or Kubernetes Secret is required on the target.
+The workflow fetches the pinned RMS source, validates the real chart's rendering
+with the Helm values contract tests, and packages its chart on the runner. These
+checks cover inline overrides, disposable memory storage, TLS and external
+database settings before any remote deployment. They do not exercise live RMS
+RPCs. No pre-existing RMS checkout or Kubernetes Secret is required on the target.
 The equipment file, chart archive and optional registry JSON are staged privately
 inside the job workspace. Reports are uploaded; these input files and exported
 kubeconfigs are excluded.
+
+Prepared workspaces created with the former `deploy-nico-rms` task names must
+be regenerated in a new workspace. Keep the old workspace for teardown with
+the Dante version that created it; do not discard its target configuration.
+The new profile preserves the existing Helm release and Service defaults.
 
 ## Dispatch and cleanup
 
@@ -112,13 +130,19 @@ dry-run` to validate configuration and task ordering. Choose `standard` to run
 the installation. Dry run does not create the cluster or prove image pulls,
 SSH reachability or device compatibility.
 
-Destroy reverses the deployment: it uninstalls RMS with the standalone
-`destroy-nico-rms` task, removes StratumSIM, and then runs `destroy-nico`, which
-removes NICo, its prerequisites and the cluster. Because RMS is removed while
-NICo is still running and NICo is removed immediately afterwards, the profile
-sets `destroy-nico-rms.clients_detached: true`. Destructive steps stop after any
-teardown failure, so a failed RMS uninstall cannot be followed by a cluster
-reset. Diagnostic/report tasks still run.
+Destroy first runs `destroy-nico` with `phase: applications`: it deregisters
+machines while NICo is available, removes VMs, and uninstalls NICo's releases.
+The standalone `destroy-rms` and `destroy-stratum-sim` tasks then remove their
+services while the cluster remains available. Finally, `destroy-nico` with
+`phase: infrastructure` removes prerequisites, lab files, MicroK8s and build
+resources. The two NICo phases share the existing teardown implementation and
+retain the application cleanup results in the final report.
+
+The profile keeps `destroy-rms.clients_detached: false`, so RMS removal checks
+that its NICo callers have actually stopped. Destructive steps stop after any
+teardown failure: unsuccessful NICo removal prevents RMS uninstall, and a failed
+RMS or simulator uninstall prevents cluster reset. Diagnostic/report stages
+still run inside each NICo phase.
 
 For a failure before MicroK8s was installed, the RMS and simulator cleanup tasks
 verify that its snap installation/data paths are absent and skip Kubernetes

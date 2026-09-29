@@ -37,6 +37,7 @@ func TestCanonicalNicoMicrok8sExamples(t *testing.T) {
 		"dante-deploy-nico-microk8s.yaml",
 		"dante-destroy-nico-microk8s.yaml",
 		"dante-nico-dpf.yaml",
+		"dante-nico-full-stack.yaml",
 		"dante-nico-microk8s.yaml",
 		"dante-nico-vms.yaml",
 	})

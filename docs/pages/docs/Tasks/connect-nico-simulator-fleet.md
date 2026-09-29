@@ -17,8 +17,8 @@ This task does not establish machine Ready state or OS provisioning.
 | --- | --- | --- |
 | `dataset_file` | Explicit input or preceding task result | Prepared equipment YAML used by deploy-stratum-sim |
 | `name` | `simulator-fleet` | Stable resource owner name |
-| `rms_namespace` | `deploy-nico-rms` result | Dedicated RMS namespace, distinct from Core and hardware namespaces |
-| `rms_release` | `deploy-nico-rms` result | DANTE-owned Helm release to attach BMC routing to |
+| `rms_namespace` | `deploy-rms` result | Dedicated RMS namespace, distinct from Core and hardware namespaces |
+| `rms_release` | `deploy-rms` result | DANTE-owned Helm release to attach BMC routing to |
 | `namespace` | Explicit input or preceding task result | Dedicated Core namespace; system and vmctl namespaces are forbidden |
 | `core_deployment` | Explicit input or preceding task result | Dedicated Core Deployment to attach simulator networking to |
 | `core_service` | Explicit input or preceding task result | Dedicated Core gRPC Service |

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-package rms
+package rms_deploy
 
 import (
 	"context"
@@ -20,18 +20,24 @@ import (
 )
 
 type fakeKube struct {
-	objects     map[string]map[string]any
-	release     bool
-	manifest    string
-	commands    [][]string
-	inputs      [][]byte
-	mutations   int
-	patches     int
-	failInstall bool
-	dialError   error
+	objects        map[string]map[string]any
+	release        bool
+	manifest       string
+	commands       [][]string
+	inputs         [][]byte
+	mutations      int
+	patches        int
+	kustomizations [][]byte
+	failInstall    bool
+	failUninstall  error
+	dialError      error
+	pods           map[string]string
+	podErrors      map[string]error
 }
 
-func newFake() *fakeKube               { return &fakeKube{objects: map[string]map[string]any{}} }
+func newFake() *fakeKube {
+	return &fakeKube{objects: map[string]map[string]any{}, pods: map[string]string{}, podErrors: map[string]error{}}
+}
 func key(ns, kind, name string) string { return ns + "/" + kind + "/" + name }
 func (f *fakeKube) Get(_ context.Context, ns, kind, name string) (map[string]any, error) {
 	return f.objects[key(ns, kind, name)], nil
@@ -62,6 +68,21 @@ func (f *fakeKube) DialContext(_ context.Context, network, address string) (net.
 }
 func (f *fakeKube) Kubectl(_ context.Context, input []byte, args ...string) ([]byte, error) {
 	f.commands = append(f.commands, args)
+	if args[0] == "get" && args[1] == "pods" {
+		namespace := ""
+		for i, arg := range args {
+			if arg == "--namespace" && i+1 < len(args) {
+				namespace = args[i+1]
+			}
+		}
+		if namespace == "" {
+			return nil, errors.New("Pod query must specify a namespace")
+		}
+		if f.pods[namespace] == "" {
+			return []byte(`{"items":[]}`), f.podErrors[namespace]
+		}
+		return []byte(f.pods[namespace]), f.podErrors[namespace]
+	}
 	f.mutations++
 	f.patches++
 	var patch map[string]any
@@ -78,6 +99,8 @@ func (f *fakeKube) Helm(_ context.Context, input []byte, args ...string) ([]byte
 	f.commands = append(f.commands, args)
 	f.inputs = append(f.inputs, input)
 	switch args[0] {
+	case "show":
+		return []byte("apiVersion: v2\nname: rms\n"), nil
 	case "list":
 		if f.release {
 			return []byte(`[{"name":"rack-manager"}]`), nil
@@ -94,12 +117,15 @@ func (f *fakeKube) Helm(_ context.Context, input []byte, args ...string) ([]byte
 		if f.failInstall {
 			return nil, errors.New("install failed")
 		}
-		if f.objects[key("rack-manager", "deployment", "rms-api-server")] == nil {
-			f.objects[key("rack-manager", "deployment", "rms-api-server")] = ownedDeployment()
-		}
+		deployment := ownedDeployment()
+		deployment["spec"] = map[string]any{"replicas": 1, "strategy": map[string]any{"type": "Recreate"}, "template": map[string]any{"spec": map[string]any{"terminationGracePeriodSeconds": 330}}}
+		f.objects[key("rack-manager", "deployment", "rms-api-server")] = deployment
 		f.objects[key("rack-manager", "service", "rms-api-server")] = map[string]any{"spec": map[string]any{"clusterIP": "10.152.183.20"}}
 	case "uninstall":
 		f.mutations++
+		if f.failUninstall != nil {
+			return nil, f.failUninstall
+		}
 		f.release = false
 		delete(f.objects, key("rack-manager", "deployment", "rms-api-server"))
 	default:
@@ -107,18 +133,22 @@ func (f *fakeKube) Helm(_ context.Context, input []byte, args ...string) ([]byte
 	}
 	return nil, nil
 }
+func (f *fakeKube) HelmWithKustomize(ctx context.Context, input, kustomization []byte, args ...string) ([]byte, error) {
+	f.kustomizations = append(f.kustomizations, append([]byte(nil), kustomization...))
+	return f.Helm(ctx, input, args...)
+}
 func ownedDeployment() map[string]any {
 	return map[string]any{"metadata": map[string]any{"annotations": map[string]any{"meta.helm.sh/release-name": "rack-manager", "meta.helm.sh/release-namespace": "rack-manager"}}, "spec": map[string]any{"replicas": 1}}
 }
 func ownedFake() *fakeKube {
 	f := newFake()
 	f.release = true
-	f.objects[key("rack-manager", "configmap", markerName("rack-manager"))] = marker("rack-manager", "rack-manager")
+	f.objects[key("rack-manager", "configmap", markerName("rack-manager"))] = ownershipMarker("rack-manager", "rack-manager")
 	f.objects[key("rack-manager", "deployment", "rms-api-server")] = ownedDeployment()
 	return f
 }
-func labRequest() DeployRequest {
-	return DeployRequest{ChartPath: "/src/nv-rms/helm", ImageRepository: "registry.example/rms", ImageTag: "v1.2.3", Insecure: true}
+func labRequest() Request {
+	return Request{Namespace: "rack-manager", Release: "rack-manager", ChartPath: "/src/nv-rms/helm", ImageRepository: "registry.example/rms", ImageTag: "v1.2.3", Insecure: true}
 }
 
 const validManifest = `apiVersion: apps/v1
@@ -128,8 +158,11 @@ metadata:
   namespace: rack-manager
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   template:
     spec:
+      terminationGracePeriodSeconds: 330
       containers:
         - name: rms-api-server
           image: registry.example/rms:v1.2.3
@@ -149,7 +182,7 @@ data:
   config.toml: "port = 8801"
 `
 
-func TestDeployRerunRetainsOwnershipAndDoesNotRepeatLifecyclePatch(t *testing.T) {
+func TestDeployLifecycleIsPartOfEveryHelmInstallWithoutLivePatches(t *testing.T) {
 	f := newFake()
 	c := Client{Kube: f}
 	for range 2 {
@@ -161,8 +194,16 @@ func TestDeployRerunRetainsOwnershipAndDoesNotRepeatLifecyclePatch(t *testing.T)
 			t.Fatalf("unexpected result: %#v", result)
 		}
 	}
-	if f.patches != 1 {
+	if f.patches != 0 {
 		t.Fatalf("lifecycle policy patched %d times", f.patches)
+	}
+	if len(f.kustomizations) != 4 {
+		t.Fatalf("preflight/install did not share post-rendering on each deployment: %d calls", len(f.kustomizations))
+	}
+	for _, overlay := range f.kustomizations {
+		if string(overlay) != string(lifecycleKustomization("rack-manager")) {
+			t.Fatal("Helm lifecycle overlay changed between preflight and install")
+		}
 	}
 	deployment := f.objects[key("rack-manager", "deployment", "rms-api-server")]
 	if field(deployment, "spec", "strategy", "type") != "Recreate" || fmt.Sprint(field(deployment, "spec", "template", "spec", "terminationGracePeriodSeconds")) != "330" {
@@ -204,6 +245,7 @@ func TestDeployRejectsUnsafeChartBeforeMutation(t *testing.T) {
 		validManifest + "---\nkind: Job\nmetadata:\n  name: drop-database\n  namespace: rack-manager\n  annotations:\n    helm.sh/hook: pre-delete\n",
 		strings.ReplaceAll(validManifest, "replicas: 1", "replicas: 2"),
 		strings.ReplaceAll(validManifest, "registry.example/rms:v1.2.3", "foreign/image:latest"),
+		strings.ReplaceAll(validManifest, "terminationGracePeriodSeconds: 330", "terminationGracePeriodSeconds: 30"),
 		"secret: [\nplaintext-password: sensitive-value\n",
 	} {
 		f := newFake()
@@ -234,7 +276,7 @@ func TestInstallFailureRetainsMarkerForRetry(t *testing.T) {
 func TestUninstallSuppressesHooksAndPreservesOtherResources(t *testing.T) {
 	f := ownedFake()
 	f.objects[key("rack-manager", "persistentvolumeclaim", "firmware")] = map[string]any{"kind": "PersistentVolumeClaim"}
-	req := DestroyRequest{Confirm: true}
+	req := DestroyRequest{Namespace: "rack-manager", Release: "rack-manager"}
 	result, err := (Client{Kube: f}).Destroy(context.Background(), req)
 	if err != nil || !result.Removed || !result.DataRetained {
 		t.Fatalf("result=%+v err=%v", result, err)
@@ -242,11 +284,12 @@ func TestUninstallSuppressesHooksAndPreservesOtherResources(t *testing.T) {
 	found := false
 	for _, args := range f.commands {
 		if args[0] == "uninstall" {
-			found = strings.Contains(strings.Join(args, " "), "--no-hooks")
+			command := strings.Join(args, " ")
+			found = strings.Contains(command, "--no-hooks") && strings.Contains(command, "--cascade foreground") && strings.Contains(command, "--wait")
 		}
 	}
 	if !found || f.objects[key("rack-manager", "persistentvolumeclaim", "firmware")] == nil {
-		t.Fatal("uninstall must suppress hooks and preserve data")
+		t.Fatal("uninstall must wait for dependent Pods, suppress hooks and preserve data")
 	}
 	result, err = (Client{Kube: f}).Destroy(context.Background(), req)
 	if err != nil || result.Removed {
@@ -254,23 +297,122 @@ func TestUninstallSuppressesHooksAndPreservesOtherResources(t *testing.T) {
 	}
 }
 
+func TestUninstallFailureRetainsOwnershipForRetry(t *testing.T) {
+	f := ownedFake()
+	f.failUninstall = errors.New("uninstall failed")
+	req := DestroyRequest{Namespace: "rack-manager", Release: "rack-manager"}
+	result, err := (Client{Kube: f}).Destroy(context.Background(), req)
+	if err == nil || result.Removed {
+		t.Fatalf("failed uninstall reported success: result=%+v err=%v", result, err)
+	}
+	if f.objects[key("rack-manager", "configmap", markerName("rack-manager"))] == nil {
+		t.Fatal("failed uninstall discarded ownership needed for retry")
+	}
+	f.failUninstall = nil
+	result, err = (Client{Kube: f}).Destroy(context.Background(), req)
+	if err != nil || !result.Removed || f.objects[key("rack-manager", "configmap", markerName("rack-manager"))] != nil {
+		t.Fatalf("retry did not finish owned removal: result=%+v err=%v", result, err)
+	}
+}
+
+func TestUninstallRetryRetainsOwnershipUntilRMSPodsStop(t *testing.T) {
+	for _, test := range []struct {
+		name, pods string
+		podError   error
+	}{
+		{"terminating", `{"items":[{"metadata":{"name":"rms-api-server-abc","deletionTimestamp":"2026-09-29T00:00:00Z"},"status":{"phase":"Running"}}]}`, nil},
+		{"orphan", `{"items":[{"metadata":{"name":"orphan","labels":{"app":"rms-api-server"}},"status":{"phase":"Pending"}}]}`, nil},
+		{"unknown-phase", `{"items":[{"metadata":{"name":"orphan","labels":{"app.kubernetes.io/name":"rms-api-server"}}}]}`, nil},
+		{"forbidden", "", errors.New("forbidden")},
+		{"invalid-list", "invalid", nil},
+		{"missing-list", "{}", nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := ownedFake()
+			f.failUninstall = context.DeadlineExceeded
+			req := DestroyRequest{Namespace: "rack-manager", Release: "rack-manager"}
+			if _, err := (Client{Kube: f}).Destroy(context.Background(), req); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("uninstall timeout was lost: %v", err)
+			}
+			// A timed-out Helm uninstall can remove its release record, while
+			// Pods from the deleted Deployment are still shutting down.
+			f.failUninstall, f.release = nil, false
+			delete(f.objects, key("rack-manager", "deployment", "rms-api-server"))
+			f.pods["rack-manager"], f.podErrors["rack-manager"] = test.pods, test.podError
+			before := f.mutations
+			_, err := (Client{Kube: f}).Destroy(context.Background(), req)
+			if err == nil || f.mutations != before || f.objects[key("rack-manager", "configmap", markerName("rack-manager"))] == nil {
+				t.Fatalf("unsafe retry discarded ownership: err=%v mutations=%d", err, f.mutations-before)
+			}
+			f.pods["rack-manager"], f.podErrors["rack-manager"] = "", nil
+			result, err := (Client{Kube: f}).Destroy(context.Background(), req)
+			if err != nil || result.Removed || f.objects[key("rack-manager", "configmap", markerName("rack-manager"))] != nil {
+				t.Fatalf("retry after Pod shutdown failed: result=%+v err=%v", result, err)
+			}
+		})
+	}
+}
+
+func TestUninstallChecksRMSPodsAfterHelmAndKeepsNamespacesSeparate(t *testing.T) {
+	f := ownedFake()
+	f.pods["rack-manager"] = `{"items":[{"metadata":{"name":"rms-api-server-abc"},"status":{"phase":"Running"}}]}`
+	req := DestroyRequest{Namespace: "rack-manager", Release: "rack-manager", ClientsDetached: true}
+	_, err := (Client{Kube: f}).Destroy(context.Background(), req)
+	if err == nil || f.release || f.objects[key("rack-manager", "configmap", markerName("rack-manager"))] == nil {
+		t.Fatalf("remaining RMS Pod after Helm removal was ignored: %v", err)
+	}
+	// Detached NICo callers may still run in their own namespace. Terminal
+	// RMS Pods and unrelated workloads are safe for ownership cleanup.
+	f.pods["nico-system"] = `{"items":[{"metadata":{"name":"nico-api-abc"},"status":{"phase":"Running"}}]}`
+	f.pods["rack-manager"] = `{"items":[{"metadata":{"name":"rms-api-server-abc"},"status":{"phase":"Succeeded"}},{"metadata":{"name":"other"},"status":{"phase":"Running"}}]}`
+	if _, err = (Client{Kube: f}).Destroy(context.Background(), req); err != nil {
+		t.Fatalf("RMS shutdown check used unrelated Pods: %v", err)
+	}
+}
+
 func TestUninstallBlocksLiveNICoUntilDetached(t *testing.T) {
 	f := ownedFake()
 	f.objects[key("nico-system", "deployment", "nico-api")] = map[string]any{"spec": map[string]any{"replicas": 1}}
-	_, err := (Client{Kube: f}).Destroy(context.Background(), DestroyRequest{Confirm: true})
+	_, err := (Client{Kube: f}).Destroy(context.Background(), DestroyRequest{Namespace: "rack-manager", Release: "rack-manager"})
 	if err == nil || f.mutations != 0 {
 		t.Fatal("removed RMS with active NICo callers")
 	}
-	if _, err = (Client{Kube: f}).Destroy(context.Background(), DestroyRequest{Confirm: true, ClientsDetached: true}); err != nil {
+	if _, err = (Client{Kube: f}).Destroy(context.Background(), DestroyRequest{Namespace: "rack-manager", Release: "rack-manager", ClientsDetached: true}); err != nil {
 		t.Fatal(err)
 	}
 }
 
+func TestUninstallWaitsForActualNICoPodTermination(t *testing.T) {
+	for _, test := range []struct {
+		name, pods string
+		podError   error
+		blocked    bool
+	}{
+		{"terminating", `{"items":[{"metadata":{"name":"nico-api-abc","deletionTimestamp":"2026-09-29T00:00:00Z"},"status":{"phase":"Running"}}]}`, nil, true},
+		{"orphan", `{"items":[{"metadata":{"name":"orphan","labels":{"app.kubernetes.io/name":"nico-api"}},"status":{"phase":"Pending"}}]}`, nil, true},
+		{"finished-job", `{"items":[{"metadata":{"name":"nico-api-migration"},"status":{"phase":"Succeeded"}}]}`, nil, false},
+		{"other-workload", `{"items":[{"metadata":{"name":"other"},"status":{"phase":"Running"}}]}`, nil, false},
+		{"forbidden", "", errors.New("forbidden"), true},
+		{"invalid-list", "invalid", nil, true},
+		{"missing-list", "{}", nil, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := ownedFake()
+			f.objects[key("nico-system", "deployment", "nico-api")] = map[string]any{"spec": map[string]any{"replicas": 0}}
+			f.pods["nico-system"], f.podErrors["nico-system"] = test.pods, test.podError
+			_, err := (Client{Kube: f}).Destroy(context.Background(), DestroyRequest{Namespace: "rack-manager", Release: "rack-manager"})
+			if (err != nil) != test.blocked || (test.blocked && f.mutations != 0) {
+				t.Fatalf("err=%v mutations=%d blocked=%t", err, f.mutations, test.blocked)
+			}
+		})
+	}
+}
+
 func TestValidationAndDryRunRequireNoCluster(t *testing.T) {
-	for _, edit := range []func(*DeployRequest){
-		func(r *DeployRequest) { r.ImageTag = "latest" }, func(r *DeployRequest) { r.ImageTag = "main" }, func(r *DeployRequest) { r.ChartPath = "relative" },
-		func(r *DeployRequest) { r.Insecure = false }, func(r *DeployRequest) { r.DatabaseMode = "external" },
-		func(r *DeployRequest) { r.DatabaseMode = "standalone" }, func(r *DeployRequest) { r.ImageRepository = "repo:tag" },
+	for _, edit := range []func(*Request){
+		func(r *Request) { r.ImageTag = "latest" }, func(r *Request) { r.ImageTag = "main" }, func(r *Request) { r.ChartPath = "relative" },
+		func(r *Request) { r.Insecure = false }, func(r *Request) { r.DatabaseMode = "external" },
+		func(r *Request) { r.DatabaseMode = "standalone" }, func(r *Request) { r.ImageRepository = "repo:tag" },
 	} {
 		req := labRequest()
 		edit(&req)
@@ -281,10 +423,7 @@ func TestValidationAndDryRunRequireNoCluster(t *testing.T) {
 	if _, err := (Client{DryRun: true}).Deploy(context.Background(), labRequest()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (Client{DryRun: true}).Destroy(context.Background(), DestroyRequest{}); err == nil {
-		t.Fatal("destroy missing confirmation accepted")
-	}
-	if _, err := (Client{DryRun: true}).Destroy(context.Background(), DestroyRequest{Confirm: true}); err != nil {
+	if _, err := (Client{DryRun: true}).Destroy(context.Background(), DestroyRequest{Namespace: "rack-manager", Release: "rack-manager"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -352,10 +491,34 @@ func TestAuthoritativeChartRendering(t *testing.T) {
 			if err != nil {
 				t.Fatalf("render authoritative chart: %v", err)
 			}
+			out = postRenderLifecycle(t, out, req.Namespace)
 			err = validateManifest(out, req)
 			if (err != nil) != profile.wantErr {
 				t.Fatalf("manifest validation error=%v, wantErr=%v", err, profile.wantErr)
 			}
+			if err = validateLifecycle(out); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
+}
+
+func postRenderLifecycle(t *testing.T, raw []byte, namespace string) []byte {
+	t.Helper()
+	if _, err := osexec.LookPath("kubectl"); err != nil {
+		t.Fatal("kubectl is required to test RMS Helm post-rendering")
+	}
+	dir := t.TempDir()
+	for name, contents := range map[string][]byte{"resources.yaml": raw, "kustomization.yaml": lifecycleKustomization(namespace)} {
+		if err := os.WriteFile(filepath.Join(dir, name), contents, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	output, err := osexec.CommandContext(ctx, "kubectl", "kustomize", dir).CombinedOutput()
+	if err != nil {
+		t.Fatalf("post-render lifecycle: %v: %s", err, output)
+	}
+	return output
 }

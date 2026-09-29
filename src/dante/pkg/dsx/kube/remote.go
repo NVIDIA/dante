@@ -18,7 +18,10 @@ import (
 
 const maxCommandOutput = 32 << 20
 
-type remoteRunner struct{ client dantessh.Client }
+type remoteRunner struct {
+	client   dantessh.Client
+	microk8s bool
+}
 
 // Keep machine-readable exit status without exposing remote output or messages.
 type commandExitError struct {
@@ -70,8 +73,19 @@ func quoteArg(value string) (string, error) {
 }
 
 func commandLine(args []string) (string, error) {
+	return clusterCommandLine(args, false)
+}
+
+func clusterCommandLine(args []string, microk8s bool) (string, error) {
 	if len(args) < 2 || (args[0] != "kubectl" && args[0] != "helm" && args[0] != "test") {
 		return "", fmt.Errorf("cluster command requires a supported executable and operation")
+	}
+	if microk8s && args[0] != "test" {
+		tool := args[0]
+		if tool == "helm" {
+			tool = "helm3"
+		}
+		args = append([]string{"microk8s", tool}, args[1:]...)
 	}
 	quoted := make([]string, len(args))
 	for i, arg := range args {
@@ -86,10 +100,14 @@ func commandLine(args []string) (string, error) {
 }
 
 func (r remoteRunner) Run(ctx context.Context, input []byte, args ...string) ([]byte, error) {
-	command, err := commandLine(args)
+	command, err := clusterCommandLine(args, r.microk8s)
 	if err != nil {
 		return nil, err
 	}
+	return r.runCommand(ctx, input, command, args[0], args[1])
+}
+
+func (r remoteRunner) runCommand(ctx context.Context, input []byte, command, tool, operation string) ([]byte, error) {
 	if r.client == nil {
 		return nil, fmt.Errorf("SSH client is required")
 	}
@@ -129,15 +147,15 @@ func (r remoteRunner) Run(ctx context.Context, input []byte, args ...string) ([]
 			// it to an error or task report. Callers add safe resource diagnostics.
 			var exit *golangssh.ExitError
 			if errors.As(err, &exit) {
-				err = &commandExitError{tool: args[0], operation: args[1], status: exit.ExitStatus(), cause: err}
+				err = &commandExitError{tool: tool, operation: operation, status: exit.ExitStatus(), cause: err}
 			} else {
-				err = fmt.Errorf("%s transport failed: %w", args[0], err)
+				err = fmt.Errorf("%s transport failed: %w", tool, err)
 			}
 			ready <- result{nil, err}
 			return
 		}
 		if overflow {
-			ready <- result{nil, fmt.Errorf("%s output exceeds %d MiB", args[0], maxCommandOutput>>20)}
+			ready <- result{nil, fmt.Errorf("%s output exceeds %d MiB", tool, maxCommandOutput>>20)}
 			return
 		}
 		ready <- result{output, nil}
@@ -147,6 +165,6 @@ func (r remoteRunner) Run(ctx context.Context, input []byte, args ...string) ([]
 		return value.output, value.err
 	case <-ctx.Done():
 		dantessh.InvalidateTransport(r.client)
-		return nil, fmt.Errorf("%s %s: %w", args[0], args[1], ctx.Err())
+		return nil, fmt.Errorf("%s %s: %w", tool, operation, ctx.Err())
 	}
 }

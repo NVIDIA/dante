@@ -26,10 +26,10 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/assets"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/rms"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/rms_deploy"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/api"
-	rmsconfig "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_nico_rms/types"
+	rmsconfig "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_rms/types"
 	simconfig "github.com/nvidia/dante/src/dante/tasks/dsx/deploy_stratum_sim/types"
 	assetconfig "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets/types"
 	"gopkg.in/yaml.v3"
@@ -45,8 +45,8 @@ const (
 
 	deployTask     = "deploy-nico"
 	destroyTask    = "destroy-nico"
-	rmsDeployTask  = "deploy-nico-rms"
-	rmsDestroyTask = "destroy-nico-rms"
+	rmsDeployTask  = "deploy-rms"
+	rmsDestroyTask = "destroy-rms"
 	baseWorkflow   = "deploy-and-destroy-nico-microk8s"
 )
 
@@ -55,9 +55,9 @@ const (
 var standaloneAddons = []string{"prepare-rms-stratumsim-assets", "deploy-stratum-sim", rmsDeployTask, rmsDestroyTask, "destroy-stratum-sim"}
 
 // The add-on deploy steps need the cluster that deploy-nico creates, and
-// deploy-nico-rms installs the chart staged by prepare-rms-stratumsim-assets,
-// so they follow deploy-nico in this order. Teardown is the exact reverse and
-// precedes destroy-nico, which removes the cluster they run on.
+// deploy-rms installs the chart staged by prepare-rms-stratumsim-assets,
+// so they follow deploy-nico in this order. Teardown first removes NICo's
+// applications, then these add-ons, then the remaining NICo infrastructure.
 var (
 	addonDeploySteps  = []string{"prepare-rms-stratumsim-assets", "deploy-stratum-sim", rmsDeployTask}
 	addonDestroySteps = []string{rmsDestroyTask, "destroy-stratum-sim"}
@@ -170,7 +170,7 @@ func requestedIdentity(opts options, getenv func(string) string) (identity, erro
 	if !path.IsAbs(kubeconfig) || strings.ContainsAny(kubeconfig, "\x00\r\n") {
 		return identity{}, errors.New("DSX_KUBECONFIG_PATH must be an absolute remote path")
 	}
-	return identity{Version: 2, TargetHost: opts.TargetHost, RemoteUser: opts.RemoteUser, Kubeconfig: kubeconfig, ExecMode: opts.ExecMode, SelfTarget: opts.SelfTarget}, nil
+	return identity{Version: 4, TargetHost: opts.TargetHost, RemoteUser: opts.RemoteUser, Kubeconfig: kubeconfig, ExecMode: opts.ExecMode, SelfTarget: opts.SelfTarget}, nil
 }
 
 func readRuntime(getenv func(string) string, deploy bool) (runtimeValues, error) {
@@ -351,7 +351,13 @@ func verifyReuse(root *os.Root, wanted identity, config []byte, deploy bool) err
 		return errors.New("existing config has no readable preparation identity; use a new workspace")
 	}
 	var saved identity
-	if json.Unmarshal(data, &saved) != nil || !sameTarget(saved, wanted) {
+	if json.Unmarshal(data, &saved) != nil {
+		return errors.New("existing workspace preparation identity is invalid; use a new workspace")
+	}
+	if saved.Version != wanted.Version {
+		return errors.New("existing workspace uses an older RMS task schema; generate a new workspace and retain the old one for teardown with its original Dante version")
+	}
+	if !sameTarget(saved, wanted) {
 		return errors.New("existing workspace target, remote user, kubeconfig, or execution mode differs; use a new workspace")
 	}
 	if saved.ConfigSHA256 == "" || saved.ConfigSHA256 != checksum(config) {
@@ -407,8 +413,9 @@ func validateDeployment(document *yaml.Node, workspace string) error {
 	if rmsNode.Decode(&conf) != nil {
 		return errors.New("invalid RMS task configuration")
 	}
-	_, err = (rms.Client{DryRun: true}).Deploy(context.Background(), rms.DeployRequest{
-		ChartPath: conf.ChartPath, ValuesPath: conf.ValuesPath, ImageRepository: conf.ImageRepository, ImageTag: conf.ImageTag,
+	err = rms_deploy.ValidateRequest(rms_deploy.Request{
+		Repository: conf.Repository, Revision: conf.Revision, SourcePath: conf.SourcePath,
+		ChartPath: conf.ChartPath, ValuesPath: conf.ValuesPath, Values: conf.Values, ImageRepository: conf.ImageRepository, ImageTag: conf.ImageTag,
 		Namespace: conf.Namespace, Release: conf.Release, DatabaseMode: conf.DatabaseMode, ImagePullSecret: conf.ImagePullSecret,
 		Insecure: conf.Insecure != nil && *conf.Insecure, WaitTimeoutSeconds: conf.WaitTimeoutSeconds,
 	})
@@ -539,9 +546,19 @@ func compose(document, addons *yaml.Node, selfTarget bool) error {
 				return errors.New("canonical NICo teardown must be the terminal step")
 			}
 			destroys++
-			for _, name := range addonDestroySteps {
-				destroySteps = append(destroySteps, stringNode(name))
+			for _, phase := range []string{"applications", "infrastructure"} {
+				phased, err := teardownPhase(step, phase)
+				if err != nil {
+					return err
+				}
+				destroySteps = append(destroySteps, phased)
+				if phase == "applications" {
+					for _, name := range addonDestroySteps {
+						destroySteps = append(destroySteps, stringNode(name))
+					}
+				}
 			}
+			continue
 		}
 		if destroying {
 			destroySteps = append(destroySteps, step)
@@ -582,6 +599,34 @@ func compose(document, addons *yaml.Node, selfTarget bool) error {
 		}
 	}
 	return set(root, false, "tasks", destroyTask, "best_effort")
+}
+
+// Retain reviewed inline overrides except the required teardown safety controls.
+func teardownPhase(step *yaml.Node, phase string) (*yaml.Node, error) {
+	var copied yaml.Node
+	if step.Kind == yaml.ScalarNode {
+		copied = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{stringNode("name"), stringNode(destroyTask)}}
+	} else {
+		raw, err := yaml.Marshal(step)
+		if err != nil {
+			return nil, err
+		}
+		var document yaml.Node
+		if err := yaml.Unmarshal(raw, &document); err != nil {
+			return nil, err
+		}
+		copied = *document.Content[0]
+	}
+	if err := set(&copied, phase, "config", "phase"); err != nil {
+		return nil, err
+	}
+	if err := set(&copied, false, "config", "best_effort"); err != nil {
+		return nil, err
+	}
+	if err := set(&copied, "healthy", "config", "run_when"); err != nil {
+		return nil, err
+	}
+	return &copied, nil
 }
 
 func readDataset(name string, racks []string) ([]byte, error) {
@@ -750,6 +795,23 @@ func quoteStrings(node *yaml.Node) {
 
 func render(document *yaml.Node, opts options, target identity, values runtimeValues, deploy bool) error {
 	root := document.Content[0]
+	rmsNode, err := lookup(root, "tasks", rmsDeployTask)
+	if err != nil {
+		return err
+	}
+	var rmsConfig rmsconfig.Config
+	if err := rmsNode.Decode(&rmsConfig); err != nil {
+		return errors.New("invalid RMS task configuration")
+	}
+	insecure := rmsConfig.Insecure != nil && *rmsConfig.Insecure
+	simNamespace, err := lookup(root, "tasks", "deploy-stratum-sim", "namespace")
+	if err != nil || simNamespace.Kind != yaml.ScalarNode {
+		return errors.New("simulator namespace must be configured")
+	}
+	secretNamespaces := []string{simNamespace.Value}
+	if simNamespace.Value != rmsConfig.Namespace {
+		secretNamespaces = append(secretNamespaces, rmsConfig.Namespace)
+	}
 	labOutput, err := lookup(root, "tasks", deployTask, "prepare-nico-lab-config", "output_path")
 	if err != nil || labOutput.Kind != yaml.ScalarNode || !path.IsAbs(labOutput.Value) || strings.ContainsAny(labOutput.Value, "\x00\r\n") {
 		return errors.New("base NICo lab output_path must be an absolute remote path")
@@ -766,12 +828,14 @@ func render(document *yaml.Node, opts options, target identity, values runtimeVa
 		{[]string{"k8s", "kubeconfig_path"}, target.Kubeconfig},
 		{[]string{"global", "exec_mode"}, opts.ExecMode},
 		{[]string{"tofu", "iac_directory"}, opts.IACDirectory},
-		// destroy-nico-rms runs before destroy-nico, so nico-api is still
-		// running. The composed teardown removes NICo immediately afterwards and
-		// stops at the first failure, so its RMS callers are treated as detached.
-		{[]string{"tasks", rmsDestroyTask, "clients_detached"}, true},
-		{[]string{"tasks", deployTask, "prepare-nico-lab-config", "rms", "api_url"}, "http://rms-api-server.rack-manager.svc.cluster.local:8801"},
-		{[]string{"tasks", deployTask, "prepare-nico-lab-config", "rms", "enforce_tls"}, false},
+		// The applications phase uninstalls NICo before RMS; keep the live
+		// caller check enabled so an incomplete cleanup cannot remove RMS.
+		{[]string{"tasks", rmsDestroyTask, "clients_detached"}, false},
+		{[]string{"tasks", rmsDestroyTask, "namespace"}, rmsConfig.Namespace},
+		{[]string{"tasks", rmsDestroyTask, "release"}, rmsConfig.Release},
+		{[]string{"tasks", "prepare-rms-stratumsim-assets", "namespaces"}, secretNamespaces},
+		{[]string{"tasks", deployTask, "prepare-nico-lab-config", "rms", "api_url"}, rms_deploy.APIURL(rmsConfig.Namespace, insecure)},
+		{[]string{"tasks", deployTask, "prepare-nico-lab-config", "rms", "enforce_tls"}, !insecure},
 		{[]string{"tasks", deployTask, "deploy-nico-prerequisites", "environment", "NICO_SKIP_RMS"}, "true"},
 		{[]string{"tasks", deployTask, "deploy-nico-microk8s", "kubeconfig_path"}, target.Kubeconfig},
 		{[]string{"tasks", "prepare-rms-stratumsim-assets", "chart_path"}, chartPath},
@@ -810,6 +874,6 @@ func render(document *yaml.Node, opts options, target identity, values runtimeVa
 	// diagnose-nico and validate-nico run inside deploy-nico, before the
 	// standalone RMS and StratumSIM tasks create their namespaces, so their
 	// namespace lists are left as generated. deploy-stratum-sim and
-	// deploy-nico-rms wait for and validate their own rollouts.
+	// deploy-rms wait for and validate their own rollouts.
 	return nil
 }

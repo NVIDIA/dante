@@ -16,10 +16,10 @@ import (
 
 const (
 	TaskName    = "destroy-rms"
-	Description = "Removes the RMS Deployment, Service, and ConfigMap from MicroK8s"
+	Description = "Uninstalls the owned RMS Helm release without hooks and retains persistent data"
 )
 
-// Task removes only the named RMS Kubernetes resources.
+// Task removes only the named, DANTE-owned RMS Helm release.
 type Task struct {
 	conf         types.Config
 	workflowConf tasks.WorkflowConfig
@@ -46,12 +46,14 @@ func (t Task) Run(results tasks.WorkflowResults) (tasks.WorkflowResults, error) 
 	if err := dante_ssh.RequireClient(connection.Client); err != nil {
 		return results, err
 	}
-	result, err := rms_deploy.NewClient(connection.Client).Destroy(context.Background(), rms_deploy.DestroyRequest{
-		Namespace: t.conf.Namespace, DeploymentName: t.conf.DeploymentName,
+	// With no explicit remote path, use MicroK8s' own credentials instead of
+	// reusing a controller-local kubeconfig returned by GetKubeConfig.
+	result, err := rms_deploy.NewClient(connection.Client, t.workflowConf.K8s.KubeConfigPath).Destroy(context.Background(), rms_deploy.DestroyRequest{
+		Namespace: t.conf.Namespace, Release: t.conf.Release, NICoNamespace: t.conf.NICoNamespace,
+		ClientsDetached:      t.conf.ClientsDetached != nil && *t.conf.ClientsDetached,
+		SkipIfMicroK8sAbsent: t.conf.SkipIfMicroK8sAbsent != nil && *t.conf.SkipIfMicroK8sAbsent,
+		WaitTimeoutSeconds:   t.conf.WaitTimeoutSeconds,
 	})
-	results.DestroyRms = &types.Result{
-		Executed: result.Executed, Destroyed: result.Destroyed,
-		Namespace: result.Namespace, DeploymentName: result.DeploymentName,
-	}
+	results.DestroyRms = &result
 	return results, err
 }

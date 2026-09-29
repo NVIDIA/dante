@@ -19,7 +19,7 @@ func (c Client) preflightRMS(ctx context.Context, r Request, p plan) (map[string
 	}
 	labels, data := obj(obj(marker["metadata"])["labels"]), obj(marker["data"])
 	if labels["app.kubernetes.io/managed-by"] != "DANTE" || labels["dante.nvidia.com/component"] != "rms" || data["namespace"] != r.RMSNamespace || data["release"] != r.RMSRelease {
-		return nil, fmt.Errorf("RMS must be a dedicated deploy-nico-rms release with a matching ownership marker")
+		return nil, fmt.Errorf("RMS must be a dedicated deploy-rms release with a matching ownership marker")
 	}
 	dep, err := c.Kube.Get(ctx, r.RMSNamespace, "deployment", "rms-api-server")
 	if err != nil {

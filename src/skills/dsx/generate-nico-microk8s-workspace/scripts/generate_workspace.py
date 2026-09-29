@@ -565,18 +565,34 @@ def validate_core_image_contract(name: str, rendered: str, target_host: str) -> 
 
 
 def validate_prerequisite_opt_outs(name: str, rendered: str) -> None:
-    """Require explicit opt-outs for unsupported default prerequisite stacks."""
-    if not has_block(rendered, "tasks", DEPLOY_TASK, "deploy-nico-prerequisites"):
-        return
-
-    environment = ("tasks", DEPLOY_TASK, "deploy-nico-prerequisites", "environment")
+    """Require stage-level DPF opt-outs as well as prerequisite environment."""
     missing = []
-    for variable in ("NICO_SKIP_DPF", "NICO_SKIP_RMS"):
-        try:
-            if get_scalar(rendered, *environment, variable) != "true":
+    # Lifecycle selection only controls whether stages run. Selected stages
+    # have their own DPF configuration, whose default is enabled.
+    for task, stages in (
+        (DEPLOY_TASK, ("build-nico-images", "prepare-nico-lab-config", "deploy-nico-prerequisites",
+                       "deploy-nico-vms", "exercise-nico-machine-flow")),
+        (DESTROY_TASK, ("destroy-nico-vms",)),
+    ):
+        for stage in stages:
+            if not has_block(rendered, "tasks", task, stage):
+                continue
+            keys = ("tasks", task, stage, "dpf", "enabled")
+            try:
+                enabled = get_scalar(rendered, *keys)
+            except KeyError:
+                enabled = None
+            if enabled != "false":
+                missing.append(f"{task}.{stage}.dpf.enabled: false")
+
+    if has_block(rendered, "tasks", DEPLOY_TASK, "deploy-nico-prerequisites"):
+        environment = ("tasks", DEPLOY_TASK, "deploy-nico-prerequisites", "environment")
+        for variable in ("NICO_SKIP_DPF", "NICO_SKIP_RMS"):
+            try:
+                if get_scalar(rendered, *environment, variable) != "true":
+                    missing.append(f'{variable}: "true"')
+            except KeyError:
                 missing.append(f'{variable}: "true"')
-        except KeyError:
-            missing.append(f'{variable}: "true"')
     if missing:
         raise ValueError(
             f"canonical workflow {name} is missing prerequisite opt-outs: "
@@ -697,11 +713,35 @@ def strip_vm_lifecycle(name: str, rendered: str) -> str:
     rendered = "".join(kept)
 
     if DEPLOY_TASK in file_tasks(rendered):
+        # Without the VM fleet, only native service images are needed; the
+        # ARM boot and machine-validation images belong to the full lifecycle.
+        rendered = set_scalar(
+            rendered, ("tasks", DEPLOY_TASK, "build-nico-images", "target"), "images",
+        )
         rendered = set_scalar(
             rendered,
             ("tasks", DEPLOY_TASK, "validate-nico", "expected_machine_count"),
             REDUCED_EXPECTED_MACHINE_COUNT,
         )
+        # The populated-topology API suite requires racks and allocations even
+        # when expected_machine_count is zero. Keep workload/stability checks
+        # and probe the existing REST forward for an intentionally empty lab.
+        proxy = ("global", "visualizer", "nico_rest_proxy")
+        if not is_enabled(rendered, *proxy, "enabled"):
+            raise ValueError(f"reduced workflow {name} requires the NICo REST forward")
+        rest_port = int(get_scalar(rendered, *proxy, "local_port"))
+        validation = ("tasks", DEPLOY_TASK, "validate-nico")
+        rendered = set_scalar(rendered, (*validation, "api_validation_mode"), "probe")
+        for key, value in (
+            ("api_url", f"http://127.0.0.1:{rest_port}/readyz"),
+            ("api_expected_status", 200),
+        ):
+            block = block_text(rendered, *validation)
+            indent = " " * (2 * len(validation))
+            if re.search(rf"^{indent}{key}:", block, re.MULTILINE):
+                rendered = set_scalar(rendered, (*validation, key), value)
+            else:
+                rendered = replace_block(rendered, validation, block + f"{indent}{key}: {value}\n")
 
     remaining = [stage for stage in ALL_VM_LIFECYCLE_STAGES if stage in uncommented(rendered)]
     if remaining:
