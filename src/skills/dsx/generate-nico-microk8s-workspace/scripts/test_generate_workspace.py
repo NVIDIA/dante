@@ -13,10 +13,13 @@ import yaml
 from generate_workspace import (
     ALL_VM_LIFECYCLE_STAGES,
     FULL_EXPECTED_MACHINE_COUNT,
+    FULL_STACK_OUTPUT,
+    FULL_STACK_TEMPLATE,
     REDUCED_EXPECTED_MACHINE_COUNT,
     WORKFLOW_FILES,
     apply_vm_partition,
     default_output,
+    generate_full_stack_workspace,
     generate_workspace,
     get_scalar,
     remove_block,
@@ -434,6 +437,88 @@ class WorkflowOrderingTest(unittest.TestCase):
             with self.subTest(workflow=workflow):
                 steps = step_names(config["workflows"][workflow])
                 self.assertLess(steps.index("destroy-mock-aifactory-data"), steps.index("destroy-nico"))
+
+
+class FullStackTemplateTest(unittest.TestCase):
+    """The full-stack template chains DSX Exchange, Launch Layer, and VMaaS as
+    independent tasks (no orchestrator like deploy-nico), so it is copied and
+    lightly rendered rather than validated stage-by-stage.
+    """
+
+    EXPECTED_TASKS = (
+        "deploy-nico",
+        "destroy-nico",
+        "deploy-nico-rms",
+        "destroy-nico-rms",
+        "bootstrap-event-bus-vault",
+        "deploy-event-bus",
+        "wire-nico-event-bus",
+        "validate-event-bus",
+        "deploy-cnpg-operator",
+        "deploy-launch-layer-csc",
+        "deploy-launch-layer-dh",
+        "validate-launch-layer-csc",
+        "validate-launch-layer-dh",
+        "deploy-kamaji",
+        "install-vmaas-host-qemu",
+        "create-vmaas-tenant-control-plane",
+        "provision-vmaas-vm",
+        "validate-vmaas-tenant",
+    )
+
+    def test_template_is_valid_yaml_with_expected_tasks_and_workflow(self) -> None:
+        config = yaml.safe_load(template(FULL_STACK_TEMPLATE))
+        for task in self.EXPECTED_TASKS:
+            with self.subTest(task=task):
+                self.assertIn(task, config["tasks"])
+        deploy_steps = step_names(config["workflows"]["deploy-nico-full-stack"])
+        for task in self.EXPECTED_TASKS:
+            with self.subTest(task=task):
+                if task in ("destroy-nico", "destroy-nico-rms"):
+                    continue
+                self.assertIn(task, deploy_steps)
+        # NICo/DPF and RMS must land before the dependent DSX Exchange chain,
+        # which must land before Launch Layer, which must land before VMaaS.
+        self.assertLess(deploy_steps.index("deploy-nico-rms"), deploy_steps.index("bootstrap-event-bus-vault"))
+        self.assertLess(deploy_steps.index("validate-event-bus"), deploy_steps.index("deploy-cnpg-operator"))
+        self.assertLess(deploy_steps.index("validate-launch-layer-dh"), deploy_steps.index("deploy-kamaji"))
+
+    def test_generate_full_stack_workspace_renders_target_and_block_on_exit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "ws"
+            generate_full_stack_workspace(
+                repo_root=REPO_ROOT,
+                output=output,
+                force=False,
+                target_host="station.example.com",
+                remote_user="vm",
+                ssh_key_path=None,
+                ssh_port=22220,
+                visualizer_port=8888,
+            )
+            rendered = (output / FULL_STACK_OUTPUT).read_text()
+        config = yaml.safe_load(rendered)
+        self.assertEqual(config["global"]["block_on_exit"], "always")
+        self.assertEqual(config["ssh"]["ip_address"], "station.example.com")
+        self.assertEqual(config["ssh"]["port"], 22220)
+        self.assertEqual(config["ssh"]["user"], "vm")
+        self.assertNotIn("TARGET_HOST", rendered)
+        self.assertNotIn("REMOTE_USER", rendered)
+
+    def test_generate_full_stack_workspace_requires_force_to_overwrite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "ws"
+            kwargs = dict(
+                repo_root=REPO_ROOT,
+                output=output,
+                target_host="station.example.com",
+                remote_user="vm",
+                ssh_key_path=None,
+                ssh_port=22220,
+            )
+            generate_full_stack_workspace(force=True, **kwargs)
+            with self.assertRaises(FileExistsError):
+                generate_full_stack_workspace(force=False, **kwargs)
 
 
 if __name__ == "__main__":

@@ -31,6 +31,14 @@ WORKFLOW_FILES = (
 README_TEMPLATE = "NICO_MICROK8S_WORKSPACE.md"
 DPF_TEMPLATE = "dante-nico-dpf.yaml"
 DPF_README_TEMPLATE = "NICO_DPF_WORKSPACE.md"
+# The full-stack template chains NICo+DPF, RMS, DSX Exchange, Launch Layer,
+# and VMaaS as independent workflow steps rather than orchestrator stages, so
+# it does not fit the WORKFLOW_FILES/FILE_TASKS three-file model above. It is
+# copied and lightly rendered (target host, remote user, SSH key, ports) as a
+# single dante.yaml, without the per-stage validation the DPF/normal profiles
+# get, because there is no proven canonical run to validate against yet.
+FULL_STACK_TEMPLATE = "dante-nico-full-stack.yaml"
+FULL_STACK_OUTPUT = "dante.yaml"
 GIT_SHA_PLACEHOLDER = "REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA"
 FULL_GIT_SHA = re.compile(r"^[0-9a-fA-F]{40}$")
 DIAGNOSE_TAIL_LINES = 200
@@ -261,6 +269,72 @@ def resolve_ssh_key_path(ssh_key_path: Path | None) -> str:
     if not resolved.is_file():
         raise FileNotFoundError(f"SSH private key is not a regular file: {resolved}")
     return str(resolved)
+
+
+def generate_full_stack_workspace(
+    *,
+    repo_root: Path,
+    output: Path,
+    force: bool,
+    target_host: str = "nico-host-1",
+    remote_user: str = "username1",
+    ssh_key_path: Path | None = None,
+    ssh_port: int | None = None,
+    visualizer_port: int = 8888,
+) -> None:
+    """Copy and lightly render the full-stack template into `output/dante.yaml`.
+
+    Unlike `generate_workspace`, this does not validate stage selection or
+    require the three-file NICo workflow convention: DSX Exchange, Launch
+    Layer, and VMaaS are independent tasks chained by a single `workflows:`
+    entry in one file.
+    """
+    if not 1 <= visualizer_port <= 65535:
+        raise ValueError("visualizer_port must be between 1 and 65535")
+    examples_dir = repo_root.resolve() / "docs" / "examples" / "dsx"
+    template_path = examples_dir / FULL_STACK_TEMPLATE
+    if not template_path.is_file():
+        raise FileNotFoundError(f"missing canonical full-stack template: {template_path}")
+
+    resolved_ssh_key_path = resolve_ssh_key_path(ssh_key_path)
+    text = template_path.read_text()
+
+    text, block_on_exit_count = re.subn(
+        r"(?m)^  block_on_exit:\s*\S+\s*$", "  block_on_exit: always", text, count=1
+    )
+    if block_on_exit_count != 1:
+        raise ValueError("full-stack template is missing global.block_on_exit")
+
+    text, port_count = re.subn(
+        r"(?m)^(  visualizer:\n(?:    .*\n)*?    port:) 8888$",
+        rf"\g<1> {visualizer_port}",
+        text,
+        count=1,
+    )
+    if port_count != 1:
+        raise ValueError("full-stack template is missing global.visualizer.port")
+
+    text = text.replace("REMOTE_USER", remote_user).replace("TARGET_HOST", target_host)
+    text = set_scalar(text, ("ssh", "ip_address"), target_host)
+    text = set_scalar(text, ("ssh", "user"), remote_user)
+    text = set_scalar(text, ("ssh", "ssh_key_path"), resolved_ssh_key_path)
+    if ssh_port is not None:
+        if not 1 <= ssh_port <= 65535:
+            raise ValueError("ssh_port must be between 1 and 65535")
+        text, count = re.subn(
+            r"(?m)^(  ip_address:.*)$",
+            rf"\1\n  port: {ssh_port}",
+            text,
+            count=1,
+        )
+        if count != 1:
+            raise ValueError("full-stack template is missing ssh.ip_address")
+
+    output.mkdir(parents=True, exist_ok=True)
+    destination = output / FULL_STACK_OUTPUT
+    if destination.exists() and not force:
+        raise FileExistsError(f"{destination} already exists; pass --force to overwrite")
+    destination.write_text(text)
 
 
 # --- Rendering ---------------------------------------------------------------
@@ -916,6 +990,21 @@ def parse_args() -> argparse.Namespace:
         help="DPF target-host architecture; defaults to arm64 (amd64 includes x86 host PXE artifacts)",
     )
     parser.add_argument(
+        "--full-stack",
+        action="store_true",
+        help=(
+            "Copy the full-stack template (NICo+DPF, RMS, DSX Exchange, Launch Layer, "
+            "VMaaS chained as one workflows: entry) to <output>/dante.yaml instead of "
+            "generating the three-file NICo workspace. Ignores --dpf, --machines, "
+            "--no-vm-lifecycle, and the other NICo-only options."
+        ),
+    )
+    parser.add_argument(
+        "--ssh-port",
+        type=int,
+        help="Target-host SSH port for --full-stack, when the target is reached through a forwarded port",
+    )
+    parser.add_argument(
         "--no-vm-lifecycle",
         action="store_true",
         help="Set vm_lifecycle: false on deploy-nico and destroy-nico, for targets without hardware virtualization",
@@ -962,6 +1051,18 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    if args.full_stack:
+        generate_full_stack_workspace(
+            repo_root=args.dante_repo,
+            output=args.output,
+            force=args.force,
+            target_host=args.target_host,
+            remote_user=args.remote_user,
+            ssh_key_path=args.ssh_key_path,
+            ssh_port=args.ssh_port,
+            visualizer_port=args.visualizer_port,
+        )
+        return
     generate_workspace(
         repo_root=args.dante_repo,
         output=args.output,
