@@ -50,8 +50,8 @@ adding or reordering workflow steps:
 | `recreate_hosts`, `hardware_validation` | `deploy-nico` | `recreate-nico-hosts`, `validate-nico-hardware` |
 
 Non-NICo tasks such as `populate-mock-aifactory-data` and
-`destroy-mock-aifactory-data`, and the standalone RMS tasks `deploy-nico-rms`
-and `destroy-nico-rms`, remain separate workflow steps around the
+`destroy-mock-aifactory-data`, and the standalone RMS tasks `deploy-rms`
+and `destroy-rms`, remain separate workflow steps around the
 orchestrators. Named workflows that vary a stage for one run, such as the
 cached deploy or warm destroy, use a workflow step's `config:` override on the
 orchestrator instead of a different task list.
@@ -298,7 +298,12 @@ target host itself.
    - **Prerequisite opt-outs.** The normal profile keeps
      `deploy-nico-prerequisites.environment.NICO_SKIP_DPF: "true"` and
      `NICO_SKIP_RMS: "true"`; upstream NICo installs both stacks unless told
-     otherwise.
+     otherwise. It also explicitly sets `dpf.enabled: false` on
+     `build-nico-images`, `prepare-nico-lab-config`, `deploy-nico-prerequisites`,
+     `deploy-nico-vms`, `exercise-nico-machine-flow`, and `destroy-nico-vms`.
+     The lifecycle selector controls stage selection; it does not override
+     these stage defaults. A missing or enabled nested DPF flag is rejected
+     in normal templates. The dedicated `--dpf` profile keeps its enabled flags.
    - **Diagnostics and analysis.** `deploy-nico.diagnose-nico` is bounded to
      `tail_lines: 200` and `follow_seconds: 0` so large pod-log payloads cannot
      make the Visualizer unresponsive. Every enabled `analyze-nico-run` stage
@@ -353,7 +358,21 @@ tofu:
 drops the six VM stage blocks (and any workflow-step overrides of them), so the
 reduced workspace does not describe a fleet that will never be created. Use it
 only when the target cannot host the VM fleet, which needs `/dev/kvm`,
-`vhost_vsock`, and QEMU binfmt handlers. `--minimum-disk-gb` overrides the
+`vhost_vsock`, and QEMU binfmt handlers. It also sets
+`deploy-nico.build-nico-images.target: images` to build service images for the
+target host's native architecture (`amd64` or `arm64`), omitting the VM boot and
+machine-validation images. Normal VM workspaces retain `images-arm64`.
+The reduced profile retains upstream health, exact workload readiness and
+stability checks, then uses `validate-nico.api_validation_mode: probe` with
+`api_expected_status: 200`. Its `api_url` is
+`http://127.0.0.1:<nico_rest_proxy.local_port>/readyz`, reached on the SSH target
+through the REST forward created by `deploy-nico-rest`. The generator derives
+the port from `global.visualizer.nico_rest_proxy.local_port`; keep both values
+in sync if editing a generated workspace. This readiness probe does not run the
+authenticated populated-topology suite. Normal VM workspaces retain `lifecycle`
+mode, which requires populated racks and allocations even when machine count
+is zero.
+`--minimum-disk-gb` overrides the
 canonical `validate-nico-build-host.minimum_disk_gb: 150` floor for the same
 class of target.
 
@@ -427,8 +446,20 @@ It does not run the DPF/normal profiles' per-stage `validate_*` checks,
 because there is no proven canonical run of DSX Exchange, Launch Layer, or
 VMaaS to validate against yet — see the template's header comment.
 
-Every task's `Config` in this template accepts its defaults except the shared
-`ngc_launchlayer_api_key` field on `apply-csc-resources`,
+RMS uses the standalone `deploy-rms` and `destroy-rms` tasks. Before running,
+replace the RMS image placeholder and supply the matching remote `chart_path`.
+The template configures Core's RMS URL and keeps `NICO_SKIP_RMS: "true"` to
+avoid a second installer. Put chart-specific overrides under `deploy-rms.values`
+in `dante.yaml`; for example, `apiServer.logLevel: debug`. The destroy workflow
+first invokes `destroy-nico` with `phase: applications` to remove NICo callers,
+then `destroy-rms`, then `destroy-nico` with `phase: infrastructure`. Keep
+`clients_detached: false` so RMS verifies that NICo stopped, and keep
+`best_effort: false` on the orchestrator and `run_when: healthy` on teardown
+tasks so a failure retains dependencies for recovery. Other RMS callers must
+be stopped before running that workflow.
+
+The DSX Exchange, Launch Layer, and VMaaS tasks accept their defaults except
+the shared `ngc_launchlayer_api_key` field on `apply-csc-resources`,
 `deploy-launch-layer-csc`, `seed-launch-layer-dh-credentials`,
 `apply-vmaas-tenant-resources`, and `install-vmaas-tenant-sdn`: dante's config
 loader auto-sources it from the `NGC_LAUNCHLAYER_API_KEY` environment

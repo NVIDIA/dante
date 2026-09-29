@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// Package rms manages a dedicated, DANTE-owned RMS Helm release.
-package rms
+// Helm operations use the authoritative RMS chart with bounded ownership checks.
+package rms_deploy
 
 import (
 	"bytes"
@@ -16,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	rms_types "github.com/nvidia/dante/src/dante/pkg/dsx/rms/types"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"gopkg.in/yaml.v3"
@@ -25,6 +24,7 @@ import (
 // Kubernetes is the bounded, dry-run-aware Kubernetes client used by RMS.
 type Kubernetes interface {
 	Helm(context.Context, []byte, ...string) ([]byte, error)
+	HelmWithKustomize(context.Context, []byte, []byte, ...string) ([]byte, error)
 	Kubectl(context.Context, []byte, ...string) ([]byte, error)
 	Get(context.Context, string, string, string) (map[string]any, error)
 	Apply(context.Context, map[string]any) error
@@ -35,38 +35,16 @@ type Kubernetes interface {
 	Diagnostics(context.Context, string, string) string
 }
 
-type Client struct {
-	Kube   Kubernetes
-	DryRun bool
-}
-
-type DeployRequest struct {
-	ChartPath, ValuesPath, ImageRepository, ImageTag  string
-	Namespace, Release, DatabaseMode, ImagePullSecret string
-	Insecure                                          bool
-	WaitTimeoutSeconds                                int
-}
-
-type DeployResult = rms_types.DeployResult
-
-type DestroyRequest struct {
-	Namespace, Release, NICoNamespace string
-	Confirm, ClientsDetached          bool
-	WaitTimeoutSeconds                int
-}
-
-type DestroyResult = rms_types.DestroyResult
-
 var dnsName = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`)
 var imageRepository = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$`)
-var imageTag = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
+var imageTag = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}(@sha256:[0-9a-f]{64})?$`)
 
 func releaseDefaults(namespace, release string, seconds int) (string, string, int, error) {
 	if namespace == "" {
-		namespace = "rack-manager"
+		namespace = "rms"
 	}
 	if release == "" {
-		release = "rack-manager"
+		release = "rms"
 	}
 	if seconds == 0 {
 		seconds = 600
@@ -80,7 +58,7 @@ func releaseDefaults(namespace, release string, seconds int) (string, string, in
 	return namespace, release, seconds, nil
 }
 
-func normalizeDeploy(req DeployRequest) (DeployRequest, error) {
+func normalizeDeploy(req Request) (Request, error) {
 	var err error
 	req.Namespace, req.Release, req.WaitTimeoutSeconds, err = releaseDefaults(req.Namespace, req.Release, req.WaitTimeoutSeconds)
 	if err != nil {
@@ -103,7 +81,7 @@ func normalizeDeploy(req DeployRequest) (DeployRequest, error) {
 	if !imageTag.MatchString(req.ImageTag) {
 		return req, fmt.Errorf("image_tag must be an explicit versioned RMS tag")
 	}
-	switch strings.ToLower(req.ImageTag) {
+	switch strings.ToLower(strings.SplitN(req.ImageTag, "@", 2)[0]) {
 	case "latest", "main", "master", "dev", "stable", "nightly", "edge":
 		return req, fmt.Errorf("image_tag must be an explicit versioned RMS tag; moving aliases are not accepted")
 	}
@@ -113,18 +91,21 @@ func normalizeDeploy(req DeployRequest) (DeployRequest, error) {
 	if req.DatabaseMode != "memory" && req.DatabaseMode != "external" {
 		return req, fmt.Errorf("database_mode must be memory or external; standalone Postgres is not managed by this task")
 	}
-	if (req.DatabaseMode == "external" || !req.Insecure) && req.ValuesPath == "" {
-		return req, fmt.Errorf("values_path is required for external Postgres or secure RMS certificate configuration")
+	if (req.DatabaseMode == "external" || !req.Insecure) && req.ValuesPath == "" && len(req.Values) == 0 {
+		return req, fmt.Errorf("values or values_path is required for external Postgres or secure RMS certificate configuration")
 	}
 	if req.ImagePullSecret != "" && (!dnsName.MatchString(req.ImagePullSecret) || len(req.ImagePullSecret) > 63) {
 		return req, fmt.Errorf("image_pull_secret must be a Kubernetes Secret name")
+	}
+	if _, err := values(req); err != nil {
+		return req, err
 	}
 	return req, nil
 }
 
 func markerName(release string) string { return "dante-rms-" + release }
 
-func marker(namespace, release string) map[string]any {
+func ownershipMarker(namespace, release string) map[string]any {
 	return map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{
 		"name": markerName(release), "namespace": namespace,
 		"labels": map[string]any{"app.kubernetes.io/managed-by": "DANTE", "dante.nvidia.com/component": "rms"},
@@ -186,7 +167,7 @@ func (c Client) ownership(ctx context.Context, namespace, release string) (bool,
 	return present, owned != nil, nil
 }
 
-func values(req DeployRequest) ([]byte, error) {
+func values(req Request) ([]byte, error) {
 	global := map[string]any{"image": map[string]any{"tag": req.ImageTag, "pullPolicy": "IfNotPresent"}}
 	if req.ImagePullSecret != "" {
 		global["imagePullSecrets"] = []any{map[string]any{"name": req.ImagePullSecret}}
@@ -211,10 +192,43 @@ func values(req DeployRequest) ([]byte, error) {
 		api["defaultSwitchDomain"] = ""
 		api["dnsDomain"] = ""
 	}
-	return yaml.Marshal(overrides)
+	// Copy inline values before overlaying the managed settings. The same task
+	// config can be reused across workflow invocations, so it must stay intact.
+	// JSON validation also rejects non-string map keys and unsupported Go values
+	// without exposing the potentially sensitive values in an error.
+	merged := map[string]any{}
+	if len(req.Values) > 0 {
+		raw, err := json.Marshal(req.Values)
+		if err != nil {
+			return nil, fmt.Errorf("RMS values must be a JSON-compatible YAML mapping")
+		}
+		if err = yaml.Unmarshal(raw, &merged); err != nil {
+			return nil, fmt.Errorf("cannot decode RMS inline values")
+		}
+	}
+	mergeManagedValues(merged, overrides)
+	return yaml.Marshal(merged)
 }
 
-func chartArgs(req DeployRequest) []string {
+// Only the managed leaves replace inline settings. User-provided siblings,
+// including TLS Secret references, firmware storage and application options,
+// remain available to the authoritative chart.
+func mergeManagedValues(destination, managed map[string]any) {
+	for key, value := range managed {
+		if nested, ok := value.(map[string]any); ok {
+			target, ok := destination[key].(map[string]any)
+			if !ok {
+				target = map[string]any{}
+			}
+			mergeManagedValues(target, nested)
+			destination[key] = target
+		} else {
+			destination[key] = value
+		}
+	}
+}
+
+func chartArgs(req Request) []string {
 	args := []string{"--namespace", req.Namespace}
 	if req.ValuesPath != "" {
 		args = append(args, "--values", req.ValuesPath)
@@ -224,7 +238,7 @@ func chartArgs(req DeployRequest) []string {
 
 // validateManifest rejects hooks, other namespaces, unexpected workloads and
 // placeholder DB settings before the task creates any resource.
-func validateManifest(raw []byte, req DeployRequest) error {
+func validateManifest(raw []byte, req Request) error {
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
 	deployment, service, config, database := false, false, false, false
 	for {
@@ -315,32 +329,47 @@ func (c Client) deploymentError(namespace string, err error) error {
 	return fmt.Errorf("%w; RMS pod status: %s", err, c.Kube.Diagnostics(ctx, namespace, "app=rms-api-server"))
 }
 
-func (c Client) ensureLifecycle(ctx context.Context, namespace string, allowAbsent bool) error {
-	deployment, err := c.Kube.Get(ctx, namespace, "deployment", "rms-api-server")
-	if err != nil {
-		return err
-	}
-	if deployment == nil {
-		if allowAbsent {
+// The upstream chart need not expose lifecycle values. Helm post-rendering
+// makes these safeguards part of the stored release and the first Pod template,
+// avoiding a second rollout and an initial period with Kubernetes defaults.
+func lifecycleKustomization(namespace string) []byte {
+	return []byte(fmt.Sprintf(`apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - resources.yaml
+patches:
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: rms-api-server
+      namespace: %s
+    patch: |-
+      - op: add
+        path: /spec/strategy
+        value: {type: Recreate}
+      - op: add
+        path: /spec/template/spec/terminationGracePeriodSeconds
+        value: 330
+`, namespace))
+}
+
+func validateLifecycle(raw []byte) error {
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var object map[string]any
+		if err := decoder.Decode(&object); err == io.EOF {
+			return fmt.Errorf("RMS post-renderer did not produce its Deployment")
+		} else if err != nil {
+			return fmt.Errorf("decode RMS post-rendering: invalid YAML")
+		}
+		if object["kind"] == "Deployment" && field(object, "metadata", "name") == "rms-api-server" {
+			if field(object, "spec", "strategy", "type") != "Recreate" || field(object, "spec", "strategy", "rollingUpdate") != nil || fmt.Sprint(field(object, "spec", "template", "spec", "terminationGracePeriodSeconds")) != "330" {
+				return fmt.Errorf("RMS post-renderer did not apply the shutdown policy")
+			}
 			return nil
 		}
-		return fmt.Errorf("RMS Deployment is absent after Helm installation")
 	}
-	grace := fmt.Sprint(field(deployment, "spec", "template", "spec", "terminationGracePeriodSeconds"))
-	var seconds int
-	_, _ = fmt.Sscan(grace, &seconds)
-	if seconds >= 330 && field(deployment, "spec", "strategy", "type") == "Recreate" {
-		return nil
-	}
-	if seconds < 330 {
-		seconds = 330
-	}
-	payload, _ := json.Marshal(map[string]any{"spec": map[string]any{
-		"strategy": map[string]any{"type": "Recreate", "rollingUpdate": nil},
-		"template": map[string]any{"spec": map[string]any{"terminationGracePeriodSeconds": seconds}},
-	}})
-	_, err = c.Kube.Kubectl(ctx, payload, "patch", "deployment", "rms-api-server", "--namespace", namespace, "--type=merge", "--patch-file=/dev/stdin")
-	return err
 }
 
 func (c Client) waitForTCP(ctx context.Context, address string) error {
@@ -361,16 +390,12 @@ func (c Client) waitForTCP(ctx context.Context, address string) error {
 	}
 }
 
-func (c Client) Deploy(ctx context.Context, req DeployRequest) (DeployResult, error) {
+func (c Client) deployHelm(ctx context.Context, req Request) (Result, error) {
 	req, err := normalizeDeploy(req)
 	if err != nil {
-		return DeployResult{}, err
+		return Result{}, err
 	}
-	endpoint := "https://"
-	if req.Insecure {
-		endpoint = "http://"
-	}
-	result := DeployResult{Namespace: req.Namespace, Release: req.Release, Endpoint: endpoint + "rms-api-server." + req.Namespace + ".svc.cluster.local:8801", Image: req.ImageRepository + ":" + req.ImageTag, DatabaseMode: req.DatabaseMode, Validation: "deployment-rollout-and-tcp"}
+	result := Result{Namespace: req.Namespace, Release: req.Release, Endpoint: APIURL(req.Namespace, req.Insecure), Image: req.ImageRepository + ":" + req.ImageTag, DatabaseMode: req.DatabaseMode, Validation: "deployment-rollout-and-tcp"}
 	if c.DryRun {
 		result.Validation = "dry-run"
 		return result, dante_exec.RecordActionEvent("deploy DANTE RMS Helm release", result)
@@ -378,67 +403,61 @@ func (c Client) Deploy(ctx context.Context, req DeployRequest) (DeployResult, er
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(req.WaitTimeoutSeconds)*time.Second)
 	defer cancel()
 	log.Info("Checking RMS release ownership and chart", "namespace", req.Namespace, "release", req.Release)
-	present, _, err := c.ownership(ctx, req.Namespace, req.Release)
+	_, _, err = c.ownership(ctx, req.Namespace, req.Release)
 	if err != nil {
-		return DeployResult{}, err
+		return Result{}, err
 	}
 	overrides, err := values(req)
 	if err != nil {
-		return DeployResult{}, err
+		return Result{}, err
 	}
 	args := append([]string{"template", req.Release, req.ChartPath}, chartArgs(req)...)
-	rendered, err := c.Kube.Helm(ctx, overrides, args...)
+	lifecycle := lifecycleKustomization(req.Namespace)
+	rendered, err := c.Kube.HelmWithKustomize(ctx, overrides, lifecycle, args...)
 	if err != nil {
-		return DeployResult{}, fmt.Errorf("render RMS chart: %w", err)
+		return Result{}, fmt.Errorf("render RMS chart: %w", err)
 	}
 	if err = validateManifest(rendered, req); err != nil {
-		return DeployResult{}, err
+		return Result{}, err
+	}
+	if err = validateLifecycle(rendered); err != nil {
+		return Result{}, err
 	}
 	log.Info("Installing RMS release", "namespace", req.Namespace, "release", req.Release, "database_mode", req.DatabaseMode)
 	if err = c.Kube.EnsureNamespace(ctx, req.Namespace); err != nil {
-		return DeployResult{}, err
+		return Result{}, err
 	}
-	if err = c.Kube.Apply(ctx, marker(req.Namespace, req.Release)); err != nil {
-		return DeployResult{}, err
+	if err = c.Kube.Apply(ctx, ownershipMarker(req.Namespace, req.Release)); err != nil {
+		return Result{}, err
 	}
-	if present {
-		if err = c.ensureLifecycle(ctx, req.Namespace, true); err != nil {
-			return DeployResult{}, c.deploymentError(req.Namespace, err)
-		}
-	}
-	args = append([]string{"upgrade", "--install", req.Release, req.ChartPath, "--reset-values", "--wait", "--timeout", fmt.Sprintf("%ds", req.WaitTimeoutSeconds)}, chartArgs(req)...)
-	if _, err = c.Kube.Helm(ctx, overrides, args...); err != nil {
-		return DeployResult{}, c.deploymentError(req.Namespace, fmt.Errorf("install RMS chart (ownership retained for retry): %w", err))
-	}
-	if err = c.ensureLifecycle(ctx, req.Namespace, false); err != nil {
-		return DeployResult{}, c.deploymentError(req.Namespace, err)
+	args = append([]string{"upgrade", "--install", req.Release, req.ChartPath, "--reset-values", "--no-hooks", "--wait", "--timeout", fmt.Sprintf("%ds", req.WaitTimeoutSeconds)}, chartArgs(req)...)
+	if _, err = c.Kube.HelmWithKustomize(ctx, overrides, lifecycle, args...); err != nil {
+		return Result{}, c.deploymentError(req.Namespace, fmt.Errorf("install RMS chart (ownership retained for retry): %w", err))
 	}
 	log.Info("Waiting for RMS rollout and TCP connectivity", "namespace", req.Namespace)
 	if err = c.Kube.WaitDeployment(ctx, req.Namespace, "rms-api-server"); err != nil {
-		return DeployResult{}, c.deploymentError(req.Namespace, err)
+		return Result{}, c.deploymentError(req.Namespace, err)
 	}
 	service, err := c.Kube.Get(ctx, req.Namespace, "service", "rms-api-server")
 	if err != nil {
-		return DeployResult{}, err
+		return Result{}, err
 	}
 	ip, _ := field(service, "spec", "clusterIP").(string)
 	if net.ParseIP(ip) == nil {
-		return DeployResult{}, fmt.Errorf("RMS Service has no routable ClusterIP")
+		return Result{}, fmt.Errorf("RMS Service has no routable ClusterIP")
 	}
 	if err = c.waitForTCP(ctx, net.JoinHostPort(ip, "8801")); err != nil {
-		return DeployResult{}, c.deploymentError(req.Namespace, fmt.Errorf("RMS TCP endpoint is unavailable; deployment remains installed for retry: %w", err))
+		return Result{}, c.deploymentError(req.Namespace, fmt.Errorf("RMS TCP endpoint is unavailable; deployment remains installed for retry: %w", err))
 	}
+	result.Executed = true
 	return result, nil
 }
 
-func (c Client) Destroy(ctx context.Context, req DestroyRequest) (DestroyResult, error) {
+func (c Client) destroyHelm(ctx context.Context, req DestroyRequest) (DestroyResult, error) {
 	var err error
 	req.Namespace, req.Release, req.WaitTimeoutSeconds, err = releaseDefaults(req.Namespace, req.Release, req.WaitTimeoutSeconds)
 	if err != nil {
 		return DestroyResult{}, err
-	}
-	if !req.Confirm {
-		return DestroyResult{}, fmt.Errorf("destroy-nico-rms requires confirm: true")
 	}
 	if req.NICoNamespace == "" {
 		req.NICoNamespace = "nico-system"
@@ -459,20 +478,28 @@ func (c Client) Destroy(ctx context.Context, req DestroyRequest) (DestroyResult,
 	}
 	if present {
 		if !req.ClientsDetached {
-			nico, err := c.Kube.Get(ctx, req.NICoNamespace, "deployment", "nico-api")
-			if err != nil {
+			if err := c.requireDetachedNICo(ctx, req.NICoNamespace); err != nil {
 				return DestroyResult{}, err
-			}
-			if nico != nil && fmt.Sprint(field(nico, "spec", "replicas")) != "0" {
-				return DestroyResult{}, fmt.Errorf("NICo API is still running; stop its RMS callers or explicitly set clients_detached after detaching them")
 			}
 		}
 		// Never execute chart uninstall hooks: some RMS versions drop the DB.
 		log.Info("Uninstalling RMS; retaining namespace and persistent data", "namespace", req.Namespace, "release", req.Release)
-		if _, err = c.Kube.Helm(ctx, nil, "uninstall", req.Release, "--namespace", req.Namespace, "--no-hooks", "--wait", "--timeout", fmt.Sprintf("%ds", req.WaitTimeoutSeconds)); err != nil {
+		if _, err = c.Kube.Helm(ctx, nil, "uninstall", req.Release, "--namespace", req.Namespace, "--no-hooks", "--cascade", "foreground", "--wait", "--timeout", fmt.Sprintf("%ds", req.WaitTimeoutSeconds)); err != nil {
 			return DestroyResult{}, fmt.Errorf("uninstall RMS release: %w", err)
 		}
 		result.Removed = true
+		result.Executed = true
+	}
+	if present || owned {
+		// Helm can purge its release record even when its deletion wait fails.
+		// Retain ownership on retry until any remaining RMS Pods have stopped.
+		live, err := c.hasLivePods(ctx, req.Namespace, "rms-api-server")
+		if err != nil {
+			return result, fmt.Errorf("verify RMS shutdown: %w", err)
+		}
+		if live {
+			return result, fmt.Errorf("RMS Pods have not stopped; wait for shutdown before retrying removal")
+		}
 	}
 	if owned {
 		if err = c.Kube.Delete(ctx, req.Namespace, "configmap", markerName(req.Release)); err != nil {
@@ -480,4 +507,50 @@ func (c Client) Destroy(ctx context.Context, req DestroyRequest) (DestroyResult,
 		}
 	}
 	return result, nil
+}
+
+func (c Client) requireDetachedNICo(ctx context.Context, namespace string) error {
+	nico, err := c.Kube.Get(ctx, namespace, "deployment", "nico-api")
+	if err != nil {
+		return err
+	}
+	if nico != nil && fmt.Sprint(field(nico, "spec", "replicas")) != "0" {
+		return fmt.Errorf("NICo API is still running; stop its RMS callers or explicitly set clients_detached after detaching them")
+	}
+	// Scaling a Deployment to zero or deleting it does not mean its callers
+	// have exited yet. Include terminating and orphaned Pods in this check.
+	live, err := c.hasLivePods(ctx, namespace, "nico-api")
+	if err != nil {
+		return fmt.Errorf("verify NICo RMS callers have stopped: %w", err)
+	}
+	if live {
+		return fmt.Errorf("NICo API Pods have not stopped; wait for caller termination before removing RMS")
+	}
+	return nil
+}
+
+func (c Client) hasLivePods(ctx context.Context, namespace, name string) (bool, error) {
+	raw, err := c.Kube.Kubectl(ctx, nil, "get", "pods", "--namespace", namespace, "--output", "json")
+	if err != nil {
+		return false, err
+	}
+	var pods struct {
+		Items *[]struct {
+			Metadata struct {
+				Name   string
+				Labels map[string]string
+			}
+			Status struct{ Phase string }
+		}
+	}
+	if err := json.Unmarshal(raw, &pods); err != nil || pods.Items == nil {
+		return false, fmt.Errorf("invalid Pod list")
+	}
+	for _, pod := range *pods.Items {
+		matches := pod.Metadata.Labels["app.kubernetes.io/name"] == name || pod.Metadata.Labels["app"] == name || strings.HasPrefix(pod.Metadata.Name, name+"-")
+		if matches && pod.Status.Phase != "Succeeded" && pod.Status.Phase != "Failed" {
+			return true, nil
+		}
+	}
+	return false, nil
 }

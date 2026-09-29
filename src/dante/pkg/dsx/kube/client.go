@@ -36,6 +36,12 @@ func NewRemote(client dantessh.Client, kubeconfig string, dryRun bool) *Client {
 	return &Client{DryRun: dryRun, runner: remoteRunner{client: client}, ssh: client, kubeconfig: kubeconfig}
 }
 
+// NewMicroK8sRemote uses MicroK8s' bundled kubectl and Helm, preserving their
+// cluster credentials without requiring a separate kubeconfig or host binaries.
+func NewMicroK8sRemote(client dantessh.Client, dryRun bool) *Client {
+	return &Client{DryRun: dryRun, runner: remoteRunner{client: client, microk8s: true}, ssh: client}
+}
+
 // NewWithRunner supports alternate transports and deterministic client tests.
 func NewWithRunner(runner Runner, kubeconfig string, dryRun bool) *Client {
 	return &Client{DryRun: dryRun, runner: runner, kubeconfig: kubeconfig}

@@ -15,7 +15,7 @@ releases, and optionally runs the DPF, machine-a-tron, simulator-site,
 managed-host VM, and hardware-validation stages. Diagnostics, validation, and
 run analysis always run at the end, even when an earlier stage fails.
 A DANTE-owned RMS release is not a stage: install it with the standalone
-[deploy-nico-rms](deploy-nico-rms.md) task in a later workflow step.
+[deploy-rms](deploy-rms.md) task in a later workflow step.
 
 The task runs a fixed, internal sequence of **stages**. Each stage corresponds
 to a task that was previously registered separately (for example
@@ -381,7 +381,7 @@ overrides are set (supply all four overrides when using prebuilt artifacts).
 Set `dpf.bfb_url` to select a published BlueField-3 boot image.
 
 Set `rms.api_url` to connect Core to RMS deployed by the standalone
-[`deploy-nico-rms`](deploy-nico-rms.md) task; HTTP
+[`deploy-rms`](deploy-rms.md) task; HTTP
 requires the explicit lab opt-in `rms.enforce_tls: false`. Keep
 `NICO_SKIP_RMS: "true"` in `deploy-nico-prerequisites.environment` when DANTE
 owns the separate RMS release.

@@ -50,7 +50,8 @@
 #
 #   - The VM lifecycle is dropped. Those tasks need /dev/kvm and vhost_vsock on
 #     the target, and the shared CPU fleet is non-metal EC2 with no hardware
-#     virtualization exposed.
+#     virtualization exposed. The reduced profile builds native service images
+#     with target `images`, omitting VM boot and machine-validation images.
 #   - minimum_disk_gb is lowered from the canonical 150. Every shared runner has
 #     a 150 GB disk in total, so the canonical floor can never be met.
 #
@@ -62,10 +63,9 @@
 # a self-target run executes a graph that was reviewed, not one improvised at
 # dispatch time.
 #
-# It also inverts the architecture: a Spark is Arm64 and Machine-a-Tron is
-# linux/amd64, so an amd64 self-target run skips the cross-build the real target
-# has to do. A pass here says the NICo control plane deploys and tears down; it
-# says nothing about Arm64.
+# The native service build supports amd64 and arm64 runners. A pass here checks
+# the NICo control plane on that architecture; it does not validate the Spark VM
+# fleet or its boot and machine-validation images.
 #
 # Usage:
 #   ci/run-dsx-nico.sh --target-host <host> --remote-user <user> \

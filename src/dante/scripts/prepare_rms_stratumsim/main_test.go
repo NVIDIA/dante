@@ -7,6 +7,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -164,8 +165,8 @@ func TestComposeSelectsRMSForBothNICoLifecycles(t *testing.T) {
 			root := document(t, config)
 			baseRoot := document(t, base)
 
-			deploy := []string{"deploy-nico", "prepare-rms-stratumsim-assets", "deploy-stratum-sim", "deploy-nico-rms", "populate-mock-aifactory-data"}
-			destroy := []string{"destroy-mock-aifactory-data", "destroy-nico-rms", "destroy-stratum-sim", "destroy-nico"}
+			deploy := []string{"deploy-nico", "prepare-rms-stratumsim-assets", "deploy-stratum-sim", "deploy-rms", "populate-mock-aifactory-data"}
+			destroy := []string{"destroy-mock-aifactory-data", "destroy-nico", "destroy-rms", "destroy-stratum-sim", "destroy-nico"}
 			if got := workflowNames(t, root, "deploy-nico-rms-stratumsim"); !reflect.DeepEqual(got, deploy) {
 				t.Fatalf("deploy graph wrong: %v", got)
 			}
@@ -174,6 +175,18 @@ func TestComposeSelectsRMSForBothNICoLifecycles(t *testing.T) {
 			}
 			if got := workflowNames(t, root, "deploy-and-destroy-nico-rms-stratumsim"); !reflect.DeepEqual(got, append(append([]string{}, deploy...), destroy...)) {
 				t.Fatalf("combined graph wrong: %v", got)
+			}
+			for _, workflow := range []string{"destroy-nico-rms-stratumsim", "deploy-and-destroy-nico-rms-stratumsim"} {
+				sequence, _ := lookup(root, "workflows", workflow)
+				var phases []string
+				for _, step := range sequence.Content {
+					if name, _ := taskName(step); name == destroyTask {
+						phases = append(phases, scalar(t, step, "config", "phase"))
+					}
+				}
+				if !reflect.DeepEqual(phases, []string{"applications", "infrastructure"}) {
+					t.Fatalf("%s does not stop NICo before RMS while retaining the cluster: %v", workflow, phases)
+				}
 			}
 			if _, err := lookup(root, "workflows", "deploy-and-destroy-nico-microk8s"); err == nil {
 				t.Fatal("retained bypass workflow")
@@ -196,7 +209,7 @@ func TestComposeSelectsRMSForBothNICoLifecycles(t *testing.T) {
 					t.Fatalf("%s VM lifecycle changed", task)
 				}
 			}
-			if scalar(t, root, "tasks", rmsDeployTask, "database_mode") != "memory" || scalar(t, root, "tasks", rmsDestroyTask, "confirm") != "true" {
+			if scalar(t, root, "tasks", rmsDeployTask, "database_mode") != "memory" || scalar(t, root, "tasks", rmsDestroyTask, "release") != "rack-manager" {
 				t.Fatal("RMS task settings not added")
 			}
 			for _, name := range []string{rmsDeployTask, rmsDestroyTask} {
@@ -264,12 +277,113 @@ func TestComposeSelectsRMSForBothNICoLifecycles(t *testing.T) {
 					t.Fatal("VM kubeconfig not updated")
 				}
 			}
-			// destroy-nico-rms precedes destroy-nico, so nico-api is still
-			// running; the composed teardown removes it immediately afterwards.
-			if scalar(t, root, "tasks", rmsDestroyTask, "clients_detached") != "true" {
-				t.Fatal("RMS teardown before destroy-nico does not acknowledge detached clients")
+			if scalar(t, root, "tasks", rmsDestroyTask, "clients_detached") != "false" {
+				t.Fatal("RMS teardown bypasses verification that NICo callers have stopped")
 			}
 		})
+	}
+}
+
+func TestNICoEndpointAndCleanupFollowRMSRelease(t *testing.T) {
+	opts, env := inputs(t)
+	template := string(readFile(t, opts.Template))
+	template = strings.Replace(template, "  deploy-rms:\n    namespace: rack-manager\n    release: rack-manager\n", "  deploy-rms:\n    namespace: custom-rms\n    release: rack-api\n", 1)
+	template = strings.Replace(template, "    insecure: true\n", "    insecure: false\n", 1)
+	template = strings.Replace(template, "    values_path: \"\"\n", "    values_path: /etc/rms/tls-values.yaml\n", 1)
+	opts.Template = filepath.Join(filepath.Dir(opts.Workspace), "addons.yaml")
+	if err := os.WriteFile(opts.Template, []byte(template), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prepare(opts, environment(env)); err != nil {
+		t.Fatal(err)
+	}
+	root := document(t, readFile(t, filepath.Join(opts.Workspace, configName)))
+	if got := scalar(t, root, "tasks", deployTask, "prepare-nico-lab-config", "rms", "api_url"); got != "https://rms-api-server.custom-rms.svc.cluster.local:8801" {
+		t.Fatalf("NICo uses the wrong RMS endpoint: %s", got)
+	}
+	if scalar(t, root, "tasks", deployTask, "prepare-nico-lab-config", "rms", "enforce_tls") != "true" {
+		t.Fatal("NICo transport does not match the RMS TLS configuration")
+	}
+	if scalar(t, root, "tasks", rmsDestroyTask, "namespace") != "custom-rms" || scalar(t, root, "tasks", rmsDestroyTask, "release") != "rack-api" {
+		t.Fatal("RMS cleanup does not target the configured release")
+	}
+	namespaces, err := lookup(root, "tasks", "prepare-rms-stratumsim-assets", "namespaces")
+	if err != nil || len(namespaces.Content) != 2 || namespaces.Content[1].Value != "custom-rms" {
+		t.Fatal("RMS pull Secret targets the wrong namespace")
+	}
+}
+
+func TestInlineHelmValuesSurviveWorkspacePreparation(t *testing.T) {
+	opts, env := inputs(t)
+	template := strings.Replace(string(readFile(t, opts.Template)), "    values: {}\n", "    values:\n      apiServer:\n        maxTrackedJobs: 321\n        logLevel: debug\n", 1)
+	opts.Template = filepath.Join(filepath.Dir(opts.Workspace), "addons.yaml")
+	if err := os.WriteFile(opts.Template, []byte(template), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prepare(opts, environment(env)); err != nil {
+		t.Fatal(err)
+	}
+	original := readFile(t, filepath.Join(opts.Workspace, configName))
+	root := document(t, original)
+	if scalar(t, root, "tasks", rmsDeployTask, "values", "apiServer", "maxTrackedJobs") != "321" || scalar(t, root, "tasks", rmsDeployTask, "values", "apiServer", "logLevel") != "debug" {
+		t.Fatal("inline Helm values were lost while composing the NICo workspace")
+	}
+	opts.Workflow = "destroy-nico-rms-stratumsim"
+	if reused, err := prepare(opts, environment(nil)); err != nil || !reused {
+		t.Fatalf("reuse: reused=%v err=%v", reused, err)
+	}
+	if !bytes.Equal(original, readFile(t, filepath.Join(opts.Workspace, configName))) {
+		t.Fatal("teardown changed the prepared Helm values")
+	}
+}
+
+func TestReuseRejectsRetiredTaskWorkspace(t *testing.T) {
+	opts, env := inputs(t)
+	if _, err := prepare(opts, environment(env)); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(opts.Workspace, identityName)
+	var saved identity
+	if err := json.Unmarshal(readFile(t, file), &saved); err != nil {
+		t.Fatal(err)
+	}
+	saved.Version = 3
+	data, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	opts.Workflow = "destroy-nico-rms-stratumsim"
+	if _, err := prepare(opts, environment(nil)); err == nil || !strings.Contains(err.Error(), "older RMS task schema") {
+		t.Fatalf("retired task config was reused: %v", err)
+	}
+}
+
+func TestTeardownPhasesPreserveInlineOverrides(t *testing.T) {
+	original := document(t, []byte("name: destroy-nico\nconfig:\n  best_effort: true\n  run_when: always\n  analyze-nico-run:\n    include_metrics: false\n"))
+	applications, err := teardownPhase(original, "applications")
+	if err != nil {
+		t.Fatal(err)
+	}
+	infrastructure, err := teardownPhase(original, "infrastructure")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []*yaml.Node{applications, infrastructure} {
+		if scalar(t, step, "config", "best_effort") != "false" || scalar(t, step, "config", "run_when") != "healthy" {
+			t.Fatal("inline overrides bypassed required teardown safety controls")
+		}
+		if scalar(t, step, "config", "analyze-nico-run", "include_metrics") != "false" {
+			t.Fatal("splitting the teardown lost its inline configuration")
+		}
+	}
+	if scalar(t, applications, "config", "phase") != "applications" || scalar(t, infrastructure, "config", "phase") != "infrastructure" {
+		t.Fatal("phase configuration leaked between repeated task invocations")
+	}
+	if _, err := lookup(original, "config", "phase"); err == nil {
+		t.Fatal("phase selection changed the base template")
 	}
 }
 
@@ -409,13 +523,13 @@ func TestDeployRequiresInputsButStandaloneDestroyDoesNot(t *testing.T) {
 	}
 	opts, _ := inputs(t)
 	opts.Workflow = "destroy-nico-rms-stratumsim"
-	env := map[string]string{"DSX_RMS_CLIENTS_DETACHED": "false", "DSX_STRATUMSIM_DATASET_FILE": "not-a-file"}
+	env := map[string]string{"DSX_RMS_CLIENTS_DETACHED": "true", "DSX_STRATUMSIM_DATASET_FILE": "not-a-file"}
 	if _, err := prepare(opts, environment(env)); err != nil {
 		t.Fatal(err)
 	}
 	root := document(t, readFile(t, filepath.Join(opts.Workspace, configName)))
-	if scalar(t, root, "tasks", rmsDestroyTask, "clients_detached") != "true" {
-		t.Fatal("removed client-detachment override was accepted")
+	if scalar(t, root, "tasks", rmsDestroyTask, "clients_detached") != "false" {
+		t.Fatal("client-detachment environment override bypassed the caller check")
 	}
 	if _, err := os.Stat(filepath.Join(opts.Workspace, datasetName)); !os.IsNotExist(err) {
 		t.Fatal("destroy staged a dataset")
@@ -610,7 +724,7 @@ func TestBaseConfigMustHaveReviewedShape(t *testing.T) {
 			case "self-target mismatch":
 				opts.SelfTarget = true
 			case "RMS task already configured":
-				base = strings.Replace(base, "\n  destroy-nico:\n", "\n  destroy-nico-rms:\n    confirm: true\n  destroy-nico:\n", 1)
+				base = strings.Replace(base, "\n  destroy-nico:\n", "\n  destroy-rms:\n    clients_detached: true\n  destroy-nico:\n", 1)
 			}
 			if base == string(readFile(t, opts.BaseConfig)) && scenario != "self-target mismatch" {
 				t.Fatal("scenario did not change the base config")
