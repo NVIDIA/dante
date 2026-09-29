@@ -18,24 +18,26 @@ AIPERF_DIGEST = (
 )
 AIPERF_TAG = "nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0"
 NEMOCLAW_REPO_REF = "main"
-VLLM_IMAGE = "vllm/vllm-openai:nightly"
-OLLAMA_MODEL = "nemotron-3-nano:30b"
-OLLAMA_TOKENIZER = "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
-OLLAMA_MODEL_URL = "https://ollama.com/library/nemotron-3-nano/tags"
+VLLM_IMAGE = "vllm/vllm-openai:v0.27.1"
+OLLAMA_MODEL = "nemotron-3.5-lightning:30b"
+OLLAMA_TOKENIZER = "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+OLLAMA_MODEL_URL = "https://ollama.com/library/nemotron-3.5-lightning"
 CSP_OLLAMA_MODEL = "nemotron-3-nano:4b"
 CSP_OLLAMA_TOKENIZER = "gpt2"
 CSP_VLLM_GPU_MEMORY_UTILIZATION = 0.90
 CSP_VLLM_MAX_MODEL_LEN = 8192
+CSP_VLLM_MODEL = "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
+CSP_NIM_MODEL = "nvidia/nvidia-nemotron-nano-9b-v2"
 CSP_NIM_IMAGE = "nvcr.io/nim/nvidia/nvidia-nemotron-nano-9b-v2:1.12.2"
 CSP_NIM_MODEL_URL = "https://docs.nvidia.com/nim/large-language-models/1.15.0/models.html"
 OPENCLAW_PROVIDER_TIMEOUT_SECONDS = 300
-VLLM_MODEL = "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
-VLLM_MODEL_URL = "https://huggingface.co/nvidia/NVIDIA-Nemotron-Nano-9B-v2"
-VLLM_RECIPE_URL = "https://huggingface.co/nvidia/NVIDIA-Nemotron-Nano-9B-v2"
-NIM_SPARK_MODEL = "nvidia/nvidia-nemotron-nano-9b-v2"
-NIM_SPARK_IMAGE = "nvcr.io/nim/nvidia/nvidia-nemotron-nano-9b-v2-dgx-spark:1.0.0-variant"
-NIM_SPARK_TOKENIZER = "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
-NIM_SPARK_MODEL_URL = "https://catalog.ngc.nvidia.com/orgs/nim/teams/nvidia/containers/nvidia-nemotron-nano-9b-v2-dgx-spark/tags?version=1.0.0-variant"
+VLLM_MODEL = "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+VLLM_MODEL_URL = "https://huggingface.co/" + VLLM_MODEL
+VLLM_RECIPE_URL = VLLM_MODEL_URL + "#1x-dgx-spark-gb10"
+NIM_SPARK_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+NIM_SPARK_IMAGE = "nvcr.io/nim/nvidia/nemotron-3.5-lightning-30b-a3b:2.0.13"
+NIM_SPARK_TOKENIZER = VLLM_MODEL
+NIM_SPARK_MODEL_URL = "https://catalog.ngc.nvidia.com/orgs/nim/teams/nvidia/containers/nemotron-3.5-lightning-30b-a3b"
 NIM_ULTRA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 NIM_ULTRA_IMAGE = "nvcr.io/nim/nvidia/nemotron-3-ultra-550b-a55b:2.0.5-variant"
 NIM_ULTRA_TOKENIZER = "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4"
@@ -102,7 +104,7 @@ PROFILES = {
         "nim_model": NIM_SPARK_MODEL,
         "nim_tokenizer": NIM_SPARK_TOKENIZER,
         "nim_model_url": NIM_SPARK_MODEL_URL,
-        "nim_model_label": "Nemotron Nano 9B v2 DGX Spark",
+        "nim_model_label": "Nemotron 3.5 Lightning DGX Spark",
         "aiperf_image": AIPERF_TAG,
         "is_csp": False,
     },
@@ -122,7 +124,7 @@ PROFILES = {
         "nim_model": NIM_SPARK_MODEL,
         "nim_tokenizer": NIM_SPARK_TOKENIZER,
         "nim_model_url": NIM_SPARK_MODEL_URL,
-        "nim_model_label": "Nemotron Nano 9B v2 DGX Spark",
+        "nim_model_label": "Nemotron 3.5 Lightning DGX Spark",
         "aiperf_image": AIPERF_TAG,
         "is_csp": False,
     },
@@ -147,9 +149,11 @@ PROFILES = {
         "ollama_tokenizer": CSP_OLLAMA_TOKENIZER,
         "vllm_gpu_memory_utilization": CSP_VLLM_GPU_MEMORY_UTILIZATION,
         "vllm_max_model_len": CSP_VLLM_MAX_MODEL_LEN,
+        "vllm_model": CSP_VLLM_MODEL,
+        "vllm_image": "vllm/vllm-openai:nightly",
         "nim_image": CSP_NIM_IMAGE,
-        "nim_model": NIM_SPARK_MODEL,
-        "nim_tokenizer": NIM_SPARK_TOKENIZER,
+        "nim_model": CSP_NIM_MODEL,
+        "nim_tokenizer": CSP_VLLM_MODEL,
         "nim_model_url": CSP_NIM_MODEL_URL,
         "nim_model_label": "Nemotron Nano 9B v2 A10G",
         "nim_container_env": {
@@ -163,6 +167,16 @@ PROFILES = {
 for profile in PROFILES.values():
     profile.setdefault("block_on_exit", "always")
     profile.setdefault("aws_profile", "default")
+    if not profile["is_csp"]:
+        profile["nim_use_host_ipc"] = True
+        profile["nim_container_env"] = {
+            "NIM_PASSTHROUGH_ARGS": (
+                "--reasoning-parser nemotron_v3 --enable-auto-tool-choice "
+                "--tool-call-parser qwen3_coder --gpu-memory-utilization 0.75 "
+                "--max-model-len 65536 --max-num-seqs 8 "
+                "--default-chat-template-kwargs '{\"enable_thinking\":false}'"
+            ),
+        }
 
 LOCAL_PROVIDER_CONFIGS = {
     "ollama": {
@@ -449,6 +463,15 @@ def provider_config_for_profile(provider: str, profile: dict[str, object]) -> di
             # AIPerf 0.8 can coerce even JSON extra-input strings to null.
             # Inject the literal string after AIPerf serializes its request.
             provider_config["direct_request_body_overrides"] = {"reasoning_effort": "none"}
+        return provider_config
+    if provider == "vllm":
+        model = str(profile.get("vllm_model", VLLM_MODEL))
+        provider_config.update(
+            inference_model=model,
+            hermes_aiperf_model=model,
+            aiperf_tokenizer=model,
+            aiperf_tokenizer_models=[model],
+        )
         return provider_config
     if provider != "nim":
         return provider_config
@@ -790,6 +813,17 @@ def render_tasks(
     dashboard_port = 18789
     provider_config = provider_config_for_profile(provider, profile)
     ollama_model = str(provider_config_for_profile("ollama", profile)["inference_model"])
+    vllm_model = str(provider_config_for_profile("vllm", profile)["inference_model"])
+    vllm_image = str(profile.get("vllm_image", VLLM_IMAGE))
+    vllm_model_args = '      mamba_ssm_cache_dtype: "float32"'
+    if vllm_model == VLLM_MODEL:
+        vllm_model_args = '''      moe_backend: "marlin"
+      kv_cache_dtype: "fp8"
+      mamba_backend: "flashinfer"
+      mamba_cache_mode: "align"
+      reasoning_parser: "nemotron_v3"
+      default_chat_template_kwargs:
+        enable_thinking: false'''
     vllm_gpu_memory_utilization = float(profile.get("vllm_gpu_memory_utilization", 0.80))
     vllm_max_model_len = int(profile.get("vllm_max_model_len", 65536))
     agent_config = AGENT_CONFIGS[agent]
@@ -960,14 +994,14 @@ def render_tasks(
 {section_comment("deploy-vllm")}  deploy-vllm:
     hostname: {host}
     user: {user}
-    image: "{VLLM_IMAGE}"
+    image: "{vllm_image}"
     container_name: "vllm"
     cache_volume_name: "vllm-huggingface"
     listen_host: "0.0.0.0"
     port: 8000
     vllm_args:
-      model: "{VLLM_MODEL}"
-      served_model_name: "{VLLM_MODEL}"
+      model: "{vllm_model}"
+      served_model_name: "{vllm_model}"
       tensor_parallel_size: 1
       trust_remote_code: true
       gpu_memory_utilization: {vllm_gpu_memory_utilization:.2f}
@@ -976,7 +1010,7 @@ def render_tasks(
       max_num_batched_tokens: 4096
       enable_chunked_prefill: true
       enable_prefix_caching: true
-      mamba_ssm_cache_dtype: "float32"
+{vllm_model_args}
       enable_auto_tool_choice: true
       tool_call_parser: "qwen3_coder"
     use_gpus: true
@@ -1817,6 +1851,7 @@ def render_readme(profile_name: str, profile: dict[str, object], aiperf_profile_
     aiperf_profile_label = str(AIPERF_PROFILES[aiperf_profile_name]["label"])
     nim_settings = nim_profile_settings(profile)
     ollama_model = str(provider_config_for_profile("ollama", profile)["inference_model"])
+    vllm_model = str(provider_config_for_profile("vllm", profile)["inference_model"])
     nim_env = nim_container_env(profile)
     nim_env_note = ""
     if nim_env:
@@ -2196,8 +2231,8 @@ bash "$HOME/nemoclaw_workspace_csp/credentials.sh" "$HOME/nemoclaw_workspace_csp
   `dante-all-nemoclaw.yaml` for the continuous OpenClaw all-provider workflow
   and `dante-all-nemohermes.yaml` for the continuous Hermes all-provider
   workflow.
-- Ollama: `{ollama_model}` on host loopback `http://127.0.0.1:11434`; NemoClaw owns authenticated sandbox proxy access ({OLLAMA_MODEL_URL})
-- vLLM: `{VLLM_MODEL}` on `http://host.openshell.internal:8000/v1` for NemoClaw/OpenClaw and `http://127.0.0.1:8000/v1` for host-side checks ({VLLM_MODEL_URL}). Generated vLLM configs use a Spark-sized Nemotron Nano model so demo workflows can complete without overloading the host.
+- Ollama: `{ollama_model}` on host loopback `http://127.0.0.1:11434`; NemoClaw owns authenticated sandbox proxy access (https://ollama.com/library/{ollama_model.split(":")[0]})
+- vLLM: `{vllm_model}` on `http://host.openshell.internal:8000/v1` for NemoClaw/OpenClaw and `http://127.0.0.1:8000/v1` for host-side checks (https://huggingface.co/{vllm_model}). Spark uses Nemotron 3.5 Lightning with the published ARM64 vLLM recipe; the 24 GB A10G CSP profile retains its smaller model. Spark vLLM/NIM defaults disable thinking in the chat template so short smoke requests have a visible answer; callers may explicitly enable thinking with an adequate output budget.
 - The `deploy-nim` task intentionally has no built-in image or model default. Every NIM workspace YAML must set both `tasks.deploy-nim.image` and `tasks.deploy-nim.model_name`; keep `nim_served_model_name`, agent inference models, and AIPerf targets aligned with that selection. This generator owns those profile-specific values.
 - NIM: `{nim_settings["model"]}` on `http://host.openshell.internal:8000/v1` for NemoClaw/OpenClaw and `http://127.0.0.1:8000/v1` for host-side checks; generated NIM configs set `nim_served_model_name: "{nim_settings["model"]}"` so NIM exposes the same model alias used by OpenClaw and AIPerf ({nim_settings["model_url"]})
 - Hosted NVIDIA: `{NIM_ULTRA_MODEL}` through `{NVIDIA_HOSTED_BASE_URL}` with `NVIDIA_API_KEY`

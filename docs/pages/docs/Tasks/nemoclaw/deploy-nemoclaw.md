@@ -23,11 +23,25 @@ The task refreshes the remote checkout at `/tmp/nemoclaw`, preserving ignored bu
 
 For Ollama, DANTE preserves the authenticated OpenShell inference route and sets the selected OpenClaw model's `compat.maxTokensField` to `max_tokens`. Ollama does not consume the OpenAI adapter's default `max_completion_tokens` field. This applies the requested cap to each model call without changing agent reasoning settings; a multi-step agent run can still make several model calls.
 
-For Ollama's `nemotron-3-nano:30b`, DANTE also declares reasoning support and maps the configured `off` mode to Ollama's literal `reasoning_effort: "none"`. This capability metadata preserves the configured `thinkingDefault` mode: `off` disables reasoning, while an explicit mode such as `high` remains available. Other models and providers keep their reasoning metadata.
+For Ollama's `nemotron-3-nano:30b` and `nemotron-3.5-lightning:30b`, DANTE also declares reasoning support and maps the configured `off` mode to Ollama's literal `reasoning_effort: "none"`. This capability metadata preserves the configured `thinkingDefault` mode: `off` disables reasoning, while an explicit mode such as `high` remains available. Other models and providers keep their reasoning metadata.
 
 After a successful OpenClaw install, the task extracts the OpenClaw gateway token and publishes a tokenized Visualizer proxy URL in the Dante links section. Browsers reach OpenClaw through the Visualizer proxy; the OpenClaw dashboard itself can remain bound to `127.0.0.1` on the NemoClaw host. Run `connect-nemoclaw-vm` earlier in the workflow to create the SSH local forward that backs this proxy. When the shared installer is invoked with `agent_name: hermes`, Dante skips the OpenClaw dashboard link because Hermes does not expose the OpenClaw browser UI.
 
 For OpenClaw diagnostics, this task starts a host-side OTEL collector by default and passes `NEMOCLAW_OPENCLAW_OTEL=1` plus the configured OTLP/HTTP endpoint to the NemoClaw installer. OpenClaw runs inside the OpenShell sandbox, so the default endpoint is `http://host.openshell.internal:4318`. NemoHermes deploys do not enable this OpenClaw-specific collector path.
+
+## Spark Workflow Ownership
+
+DANTE owns Spark image pulls, model downloads, cache preparation, deployment,
+validation and cleanup. Run these operations through DANTE tasks; do not add
+manual SSH prefetches, download containers or installation patches alongside a
+workflow. Read-only diagnostics are available for troubleshooting. Implement
+required automation in DANTE tasks and their `pkg` clients so the generated
+workspace runs unattended with the same behavior and task history.
+
+The generated all-provider workflow currently downloads each provider's image
+and model during its deployment, in Ollama, vLLM, then NIM order. It does not
+prefetch all providers at startup. Retained images and model volumes are reused
+according to the configured cache and pull settings.
 
 ## Workspace Skill Export
 
