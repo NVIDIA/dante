@@ -120,18 +120,19 @@ type K3sResult struct {
 }
 
 type Microk8sRequest struct {
-	SudoPassword       string
-	InstallIfMissing   bool
-	Channel            string
-	RestartExisting    bool
-	BridgeNetfilter    bool
-	ProxyMode          string
-	EnableDNS          bool
-	EnableHostpath     bool
-	EnsureSchedulable  bool
-	InsecureRegistries []string
-	KubeconfigPath     string
-	WaitTimeoutSeconds int
+	SudoPassword        string
+	InstallIfMissing    bool
+	Channel             string
+	RestartExisting     bool
+	BridgeNetfilter     bool
+	ProxyMode           string
+	EnableDNS           bool
+	EnableHostpath      bool
+	EnsureSchedulable   bool
+	RaiseIPAMBlockLimit bool
+	InsecureRegistries  []string
+	KubeconfigPath      string
+	WaitTimeoutSeconds  int
 }
 
 type Microk8sResult struct {

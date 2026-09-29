@@ -161,6 +161,38 @@ sudo_cmd timeout --foreground "${wait_timeout_seconds}s" sh -c '
 '
 printf 'DANTE_NICO_MULTUS_STATUS=Ready\n'`
 
+// raiseCalicoIPAMBlockLimitScript lifts Calico's per-node IPAM block limit on
+// the default IPPool. A single-node NICo lab schedules many namespaces
+// (DPF, Kamaji, MetalLB, Argo CD, Postgres, external-secrets, ...) on that
+// one node, and Calico's default per-node block limit is sized for
+// multi-node clusters; on one node it is reached quickly and every
+// subsequent pod sandbox fails with "cannot allocate new block due to per
+// host block limit" until pods across the whole cluster are stuck pending
+// forever. The IPAMConfig CRD may not exist on non-Calico CNIs, so this is
+// best-effort and does not fail the stage.
+const raiseCalicoIPAMBlockLimitScript = `if sudo_cmd microk8s kubectl get ipamconfigs.crd.projectcalico.org default >/dev/null 2>&1; then
+  sudo_cmd microk8s kubectl patch ipamconfigs.crd.projectcalico.org default --type=merge -p '{"spec":{"maxBlocksPerHost":1000}}' >/dev/null
+fi`
+
+// loosenCalicoNodeProbesScript raises the calico-node DaemonSet's liveness
+// and readiness probe failure thresholds. calico-node's default liveness
+// window (6 failures x 10s = 60s) assumes felix finishes reconciling
+// workload endpoints well within that window; a single-node NICo lab
+// schedules dozens of namespaces (DPF, Kamaji, MetalLB, Argo CD, Postgres,
+// external-secrets, NICo itself, ...) on that one node, and felix can take
+// longer than 60s to reconcile all of their endpoints, especially right
+// after a burst of pod creation. When that happens kubelet kills calico-node
+// mid-reconciliation, which then cascades into the exact pod-networking
+// failures the IPAM block-limit fix above addresses, so this must run
+// alongside it, not instead of it. Best-effort: does not fail the stage if
+// the calico-node DaemonSet is absent (non-Calico CNI).
+const loosenCalicoNodeProbesScript = `if sudo_cmd microk8s kubectl get daemonset calico-node -n kube-system >/dev/null 2>&1; then
+  sudo_cmd microk8s kubectl patch daemonset calico-node -n kube-system --type=json -p '[
+    {"op":"replace","path":"/spec/template/spec/containers/0/livenessProbe/failureThreshold","value":30},
+    {"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/failureThreshold","value":15}
+  ]' >/dev/null
+fi`
+
 // NewClient creates a NICo lab client bound to an existing SSH connection. A
 // nil client is valid only in dry-run mode, where the SSH package records the
 // remote execution intent without opening a session.
@@ -847,6 +879,11 @@ fi
 		addons = append(addons, "hostpath-storage")
 	}
 
+	ipamBlockLimitScript := ""
+	if req.RaiseIPAMBlockLimit {
+		ipamBlockLimitScript = raiseCalicoIPAMBlockLimitScript + "\n" + loosenCalicoNodeProbesScript
+	}
+
 	script := fmt.Sprintf(`
 channel=%s
 kubeconfig_path=%s
@@ -892,6 +929,7 @@ for addon in %s; do
   sudo_cmd microk8s enable "${addon}"
 done
 %s
+%s
 if %s; then
   sudo_cmd microk8s kubectl taint nodes --all node-role.kubernetes.io/control-plane- >/dev/null 2>&1 || true
   sudo_cmd microk8s kubectl taint nodes --all node-role.kubernetes.io/master- >/dev/null 2>&1 || true
@@ -920,6 +958,7 @@ printf 'DANTE_NICO_KUBECONFIG=%%s\n' "${kubeconfig_path}"
 `, shellQuote(channel), shellQuote(kubeconfigPath), timeout, shellBool(req.InstallIfMissing),
 		timeout, shellBool(req.RestartExisting), timeout, bridgeNetfilterScript,
 		registryTrustScript.String(), proxyModeScript, timeout, shellJoin(addons), enableMicrok8sMultusScript,
+		ipamBlockLimitScript,
 		shellBool(req.EnsureSchedulable), shellBool(req.EnableDNS), timeout,
 		timeout, timeout)
 

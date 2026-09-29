@@ -63,7 +63,7 @@ tasks:
     cluster_backend: microk8s
     vm_lifecycle: false
     dpf_lifecycle:
-      enabled: true
+      enabled: false
     simulator_site_lifecycle:
       enabled: false
     machine_a_tron_lifecycle:
@@ -71,7 +71,7 @@ tasks:
 
     checkout-nico-source:
       repository: https://github.com/NVIDIA/infra-controller.git
-      revision: 37f9d534a2c3d2451daae326f7114c32fdae9ceb
+      revision: b2a72e643609a8c188d06fb31ee2781c638d6bf8
       source_path: /home/vm/nico/infra-controller
       update: true
       include_submodules: true
@@ -97,8 +97,8 @@ tasks:
         enabled: true
       source_path: /home/vm/nico/infra-controller
       registry: 127.0.0.1:5000/nico
-      tag: 37f9d534a2c3d2451daae326f7114c32fdae9ceb
-      target: images-arm64
+      tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+      target: images
       builder_name: dante-nico-acwrenn
       registry_insecure: true
       include_machine_a_tron: true
@@ -110,13 +110,150 @@ tasks:
       restart_existing: false
       bridge_netfilter: true
       proxy_mode: iptables
+      enable_dns: true
+      enable_hostpath_storage: true
+      ensure_schedulable: true
+      kubeconfig_path: /home/vm/.kube/config
+      insecure_registries:
+        - 127.0.0.1:5000
+      wait_timeout_seconds: 1800
+
+    export-nico-kubeconfig:
+      output_path: kubeconfig/nico-microk8s.yaml
+
+    prepare-nico-lab-config:
+      source_path: /home/vm/nico/infra-controller
+      output_path: /home/vm/nico/infra-controller-dante-lab
+      replace_existing: true
+      site_name: dante-nico-acwrenn-lab
+      metallb_internal_range: 10.0.2.200-10.0.2.220
+      metallb_external_range: 10.0.2.221-10.0.2.230
+      schedulable_nodes: 1
+      postgres_replicas: 1
+      vault_replicas: 1
+      dpf:
+        enabled: true
+
+    configure-nico:
+      source_path: /home/vm/nico/infra-controller-dante-lab
+
+    deploy-nico-prerequisites:
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      manage: true
+      environment:
+        NICO_SKIP_RMS: "true"
+        VAULT_STATUS_RETRIES: "120"
+        VAULT_STATUS_SLEEP_SECONDS: "5"
+        VAULT_UNSEAL_ROUNDS: "10"
+        VAULT_INIT_STABILIZE_SECONDS: "30"
+      # No physical DPU hardware is attached to this VM. nico-api itself
+      # expects the DPF operator/CRDs to be installed (it fails hard without
+      # them), so DPF must stay enabled here; the VIP/interface are only used
+      # for a keepalived config that idles with no real DPU ever attaching.
+      dpf:
+        enabled: true
+        dpu_interface: enp0s4
+        dpu_cluster_vip: 10.0.2.240
+
+    deploy-nico-core:
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      values:
+        global.image.repository: 127.0.0.1:5000/nico/nico
+        global.image.tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+        unbound.enabled: false
+      timeout_seconds: 1800
+
+    deploy-nico-rest:
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      bootstrap_dependencies: true
+      rest_service_namespace: nico-rest
+      rest_service_name: nico-rest-api
+      rest_service_port: 8388
+      temporal_service_namespace: temporal
+      temporal_service_name: temporal-web
+      temporal_service_port: 8080
+      keycloak_service_namespace: nico-rest
+      keycloak_service_name: keycloak
+      keycloak_service_port: 8082
+      values:
+        global.image.repository: 127.0.0.1:5000/nico
+        global.image.tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+      timeout_seconds: 1800
+
+    deploy-nico-openapi:
+      source_path: /home/vm/nico/infra-controller
+      spec_path: rest-api/openapi/spec.yaml
+      container_name: dante-nico-openapi-acwrenn
+      remote_host: 127.0.0.1
+      remote_port: 8091
+
+    deploy-nico-flow:
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      prepare_dependencies: true
+      values:
+        global.image.repository: 127.0.0.1:5000/nico
+        global.image.tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+      timeout_seconds: 1800
+
+    deploy-nico-site-agent:
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      prepare_dependencies: true
+      site_name: dante-nico-acwrenn-lab
+      flow_enabled: true
+      values:
+        global.image.repository: 127.0.0.1:5000/nico
+        global.image.tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+      timeout_seconds: 1800
+
+    diagnose-nico:
+      run_when: always
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      namespaces:
+        - kube-system
+        - postgres
+        - local-path-storage
+        - metallb-system
+        - cert-manager
+        - vault
+        - external-secrets
+        - nico-system
+        - temporal
+        - nico-rest
+        - flow
+        - dpf-operator-system
+      tail_lines: 200
+      follow_seconds: 0
+      registry_name: nico-registry
+
+    validate-nico:
+      run_when: always
+      source_path: /home/vm/nico/infra-controller-dante-lab
+      namespaces:
+        - name: kube-system
+        - name: postgres
+        - name: local-path-storage
+        - name: metallb-system
+        - name: cert-manager
+        - name: vault
+        - name: external-secrets
+        - name: nico-system
+        - name: temporal
+        - name: nico-rest
+        - name: flow
+
+    analyze-nico-run:
+      title: NICo full-stack on dante-nico-acwrenn
+      include_system_snapshot: true
+      include_system_artifacts: true
+      include_metrics: true
+      registry_name: nico-registry
 
   destroy-nico:
     run_when: always
     cluster_backend: microk8s
     vm_lifecycle: false
     dpf_lifecycle:
-      enabled: true
+      enabled: false
     simulator_site_lifecycle:
       enabled: false
     machine_a_tron_lifecycle:
