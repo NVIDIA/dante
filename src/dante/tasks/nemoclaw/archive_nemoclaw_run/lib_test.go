@@ -20,6 +20,7 @@ import (
 	types "github.com/nvidia/dante/src/dante/tasks/nemoclaw/archive_nemoclaw_run/types"
 	deploy_nemoclaw "github.com/nvidia/dante/src/dante/tasks/nemoclaw/deploy_nemoclaw/types"
 	deploy_nim "github.com/nvidia/dante/src/dante/tasks/nemoclaw/deploy_nim/types"
+	deploy_ollama "github.com/nvidia/dante/src/dante/tasks/nemoclaw/deploy_ollama/types"
 	deploy_vllm "github.com/nvidia/dante/src/dante/tasks/nemoclaw/deploy_vllm/types"
 	provision_nemoclaw_vm "github.com/nvidia/dante/src/dante/tasks/nemoclaw/provision_nemoclaw_vm/types"
 	validate_nemoclaw "github.com/nvidia/dante/src/dante/tasks/nemoclaw/validate_nemoclaw/types"
@@ -29,6 +30,77 @@ import (
 func TestTaskGetName(t *testing.T) {
 	task := Task{}
 	assert.Equal(t, task.GetName(), TaskName)
+}
+
+func TestManifestUsesCurrentDeploymentAcrossProviderPasses(t *testing.T) {
+	task := Task{}
+	task.workflowConf.Tasks.DeployNemoclaw.InferenceModel = "stale-workspace-model"
+	results := tasks.WorkflowResults{
+		DeployNemoclaw: &deploy_nemoclaw.Result{SandboxName: "nemoclaw"},
+		DeployOllama:   &deploy_ollama.Result{PreloadModels: []string{"old-ollama"}},
+		DeployVllm:     &deploy_vllm.Result{VLLMArgs: map[string]any{"model": "old-vllm"}},
+		DeployNim:      &deploy_nim.Result{ModelName: "old-nim"},
+	}
+	for _, provider := range []string{"ollama", "vllm", "nim"} {
+		t.Run(provider, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "deploy", "deploy-nemoclaw-metrics.json")
+			assert.NilError(t, os.MkdirAll(filepath.Dir(path), 0755))
+			raw := []byte(`{"status":"success","sandbox":{"name":"nemoclaw"},"inference":{"selected_provider":"` + provider + `","model":"actual-` + provider + `"}}`)
+			assert.NilError(t, os.WriteFile(path, raw, 0600))
+			manifest := task.buildManifest(results, "run", root, nil)
+			assert.Equal(t, manifest["model"], "", "accumulated results are ambiguous")
+			assert.NilError(t, task.applyDeploymentProvenance(root, manifest))
+			assert.Equal(t, manifest["backend"], provider)
+			assert.Equal(t, manifest["model"], "actual-"+provider)
+			assert.Equal(t, mapValue(manifest, "inference_provenance")["source"], "deploy/deploy-nemoclaw-metrics.json")
+			captured, err := os.ReadFile(path)
+			assert.NilError(t, err)
+			assert.Equal(t, string(captured), string(raw), "raw evidence must remain unchanged")
+			// Intentional archive labels do not conceal the recorded actual values.
+			task.conf.Model, task.conf.Backend = "custom-label", "custom-backend"
+			assert.NilError(t, task.applyDeploymentProvenance(root, manifest))
+			labeled := task.buildManifest(results, "run", root, nil)
+			assert.NilError(t, task.applyDeploymentProvenance(root, labeled))
+			assert.Equal(t, labeled["model"], "custom-label")
+			assert.Equal(t, labeled["backend"], "custom-backend")
+			assert.Equal(t, mapValue(labeled, "inference_provenance")["model"], "actual-"+provider)
+			task.conf.Model, task.conf.Backend = "", ""
+		})
+	}
+	// A resumed archive without runtime deploy results must not use global defaults.
+	manifest := task.buildManifest(tasks.WorkflowResults{DeployNemoclaw: results.DeployNemoclaw}, "run", t.TempDir(), nil)
+	assert.Equal(t, manifest["model"], "")
+	for _, raw := range []string{
+		`{"status":"failed","inference":{"selected_provider":"nim","model":"attempted-model"}}`,
+		`{"status":"success","inference":{"selected_provider":"nim"}}`,
+	} {
+		root := t.TempDir()
+		assert.NilError(t, os.MkdirAll(filepath.Join(root, "deploy"), 0755))
+		assert.NilError(t, os.WriteFile(filepath.Join(root, "deploy", "deploy-nemoclaw-metrics.json"), []byte(raw), 0600))
+		assert.NilError(t, task.applyDeploymentProvenance(root, manifest))
+		assert.Equal(t, manifest["model"], "")
+		assert.Assert(t, manifest["inference_provenance"] == nil)
+	}
+}
+
+func TestSelectedRuntimeContainerUsesDeploymentStateWithoutRuntimeResult(t *testing.T) {
+	script := (Task{}).buildRemoteArchiveScript(tasks.WorkflowResults{DeployNemoclaw: &deploy_nemoclaw.Result{}})
+	start := strings.Index(script, "selected_runtime_container() {")
+	end := strings.Index(script[start:], "\nSTATE_DIR=")
+	assert.Assert(t, start >= 0 && end > 0)
+	root := t.TempDir()
+	for _, provider := range []string{"ollama", "vllm", "nim"} {
+		assert.NilError(t, os.Mkdir(filepath.Join(root, provider), 0755))
+		assert.NilError(t, os.WriteFile(filepath.Join(root, provider, "container-name"), []byte("custom-"+provider+"\n"), 0600))
+	}
+	for _, test := range []struct{ provider, want string }{{"nim", "custom-nim"}, {"vllm", "custom-vllm"}, {"ollama", "custom-ollama"}, {"../outside", ""}} {
+		assert.NilError(t, os.WriteFile(filepath.Join(root, "deploy-nemoclaw-metrics.json"), []byte(`{"inference":{"selected_provider":"`+test.provider+`"}}`), 0600))
+		cmd := exec.Command("bash", "-c", "set -eu\nSTATE_DIR=$1\nARCHIVE_AGENT=openclaw\n"+script[start:start+end]+"\nselected_runtime_container", "test", root)
+		output, err := cmd.CombinedOutput()
+		assert.NilError(t, err, string(output))
+		assert.Equal(t, strings.TrimSpace(string(output)), test.want)
+	}
 }
 
 func TestRunSkipsWhenSkipPointerIsTrue(t *testing.T) {
