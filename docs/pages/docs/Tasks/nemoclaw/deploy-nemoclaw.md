@@ -316,6 +316,8 @@ For OpenClaw-backed deployments, Dante enables OpenClaw's OpenAI-compatible HTTP
 
 For NIM-backed OpenAI-compatible chat models, Dante also patches the generated OpenClaw model metadata to set `compat.supportsTools: false`, patches OpenClaw's bundled OpenAI-compatible provider to omit `tools` when the tool list is empty, and restarts the sandbox gateway so the patched provider code is loaded. This is scoped to `inference_provider: "nim"` and prevents NIM images that do not accept OpenClaw tool payloads from rejecting requests with either a multi-tool payload or `tools: []`. Ollama and vLLM deployments are not changed by this compatibility patch.
 
+For these chat-only NIM models, Dante removes the generated `bundle-mcp` entry from `tools.alsoAllow`. Current OpenClaw otherwise treats it as an explicit tool requirement and rejects the request before inference because the model does not support tools. Other tool settings and operator allowlists are preserved; an explicit requirement for another tool still needs to be reconciled with the selected model.
+
 ```yaml
 tasks:
   deploy-openshell:
