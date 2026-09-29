@@ -291,12 +291,13 @@ function mountApplication(data, hash = "#overview", runtime = { dataMode: "live"
   const backdrop = element();
   const drawer = element();
   const drawerClose = element();
+  const modal = element();
   const body = element();
   const documentElement = element();
 
   global.window = {
     location: { hash },
-    history: { pushState() {}, replaceState() {} },
+    history: { pushState(_state, _title, hash) { global.window.location.hash = hash; }, replaceState(_state, _title, hash) { global.window.location.hash = hash; } },
     addEventListener() {}
   };
   global.document = {
@@ -309,7 +310,8 @@ function mountApplication(data, hash = "#overview", runtime = { dataMode: "live"
         "theme-toggle": themeToggle,
         "drawer-backdrop": backdrop,
         "machine-drawer": drawer,
-        "drawer-close-v2": drawerClose
+        "drawer-close-v2": drawerClose,
+        "nico-modal-root": modal
       }[id] || null;
     },
     querySelector(selector) {
@@ -327,8 +329,10 @@ function mountApplication(data, hash = "#overview", runtime = { dataMode: "live"
     sidebar,
     main,
     drawer,
+    modal,
     controller,
     restore() {
+      controller.stopRefresh();
       global.window = previousWindow;
       global.document = previousDocument;
     }
@@ -351,6 +355,31 @@ function navigationBadge(sidebar, label) {
   const valueStart = markerIndex + marker.length;
   return sidebar.slice(valueStart, sidebar.indexOf("</span>", valueStart));
 }
+
+test("background refresh preserves a canonical detail request preparing an edit dialog", async () => {
+  const data = capacityWorkflowData();
+  let resolveDetail;
+  const mounted = mountApplication(data, "#tenants", {
+    dataMode: "live",
+    roles: ["PROVIDER_ADMIN"],
+    nicoClient: {
+      getInstanceType: () => new Promise((resolve) => { resolveDetail = resolve; })
+    },
+    reloadNICoResources: async () => capacityWorkflowData()
+  });
+  try {
+    const preparing = mounted.controller.openWorkflowDialog("edit-instance-type", "type-a");
+    await Promise.resolve();
+    assert.equal(typeof resolveDetail, "function");
+    await mounted.controller.refreshResources({ background: true });
+    resolveDetail({ ...data.instanceTypes[0], name: "Canonical instance type" });
+    await preparing;
+    assert.match(mounted.modal.innerHTML, /Edit instance type/);
+    assert.match(mounted.modal.innerHTML, /Canonical instance type/);
+  } finally {
+    mounted.restore();
+  }
+});
 
 test("successful empty collections display an exact zero", () => {
   assert.deepEqual(collectionDisplayState([], "instances", 0, "site-a"), {
@@ -409,7 +438,7 @@ test("overview render does not replace unavailable NICo collections with zero", 
 
   assert.equal(navigationBadge(rendered.sidebar, "Kubernetes"), "0");
   assert.equal(navigationBadge(rendered.sidebar, "Infrastructure"), "—");
-  assert.equal(navigationBadge(rendered.sidebar, "Racks & DPUs"), "—");
+  assert.doesNotMatch(rendered.sidebar, /Racks & DPUs|data-view="racks"/);
   assert.equal(navigationBadge(rendered.sidebar, "Operations"), "—");
   assert.match(rendered.main, /Tenant count unavailable/);
   assert.match(rendered.main, /Activity sources partial or unavailable/);
@@ -649,7 +678,7 @@ test("tenant rendering and detail lookup do not expose cross-tenant identifiers 
   }
 });
 
-test("null or absent TenantStats totals remain unavailable rather than becoming zero", () => {
+test("instance inventory remains available when TenantStats totals are unavailable", () => {
   assert.deepEqual(reconciledTotal(0, null), { state: "unavailable", returned: 0, apiTotal: null });
   assert.deepEqual(reconciledTotal(0, undefined), { state: "unavailable", returned: 0, apiTotal: null });
 
@@ -663,9 +692,9 @@ test("null or absent TenantStats totals remain unavailable rather than becoming 
     nicoClient: {}
   }).main;
 
-  assert.match(rendered, /TenantStats total unavailable/);
-  assert.match(rendered, /<span>TenantStats total<\/span><strong>Not returned<\/strong>/);
-  assert.doesNotMatch(rendered, /Reconciled with TenantStats \(0\)/);
+  assert.match(rendered, /data-testid="instance-total" data-total="2"/);
+  assert.match(rendered, /Authorized Instance A/);
+  assert.match(rendered, /Authorized Instance B/);
 });
 
 test("authorized allocation and instance totals reconcile across list, summary, and detail views", () => {
@@ -679,6 +708,7 @@ test("authorized allocation and instance totals reconcile across list, summary, 
   try {
     assert.match(tenants.main.innerHTML, /data-testid="tenant-account-total" data-total="1"/);
     assert.match(tenants.main.innerHTML, /data-testid="allocation-total" data-total="1"/);
+    assert.match(tenants.main.innerHTML, /<span>Instance total<\/span><strong>2<\/strong>/);
     tenants.controller.openDrawer("tenant", "account-own");
     assert.match(tenants.drawer.innerHTML, /<dt>Allocations<\/dt><dd[^>]*>1<\/dd>/);
     assert.match(tenants.drawer.innerHTML, /<dt>Instances<\/dt><dd[^>]*>2<\/dd>/);
@@ -694,9 +724,6 @@ test("authorized allocation and instance totals reconcile across list, summary, 
   const instances = mountApplication(data, "#instances", runtime);
   try {
     assert.match(instances.main.innerHTML, /data-testid="instance-total" data-total="2"/);
-    assert.match(instances.main.innerHTML, /Reconciled with TenantStats \(2\)/);
-    assert.match(instances.main.innerHTML, /<span>All authorized instances<\/span><strong>2<\/strong>/);
-    assert.match(instances.main.innerHTML, /<span>TenantStats total<\/span><strong>2<\/strong>/);
     instances.controller.openDrawer("instance", "instance-own-a");
     assert.match(instances.drawer.innerHTML, /Matching allocation constraint: Authorized Allocation/);
     assert.match(instances.drawer.innerHTML, /<dt>Instance ID<\/dt><dd[^>]*>instance-own-a<\/dd>/);
@@ -815,7 +842,7 @@ test("site, machine, and allocation rendering uses canonical NICo meanings", () 
   assert.match(tenantCapacity, /maximum allocatable to one tenant: 20/);
 });
 
-test("instance lifecycle counts Provisioning and preserves returned extension states", () => {
+test("instance inventory displays Provisioning and returned extension states", () => {
   const rendered = renderApplication(baseData({
     instances: [
       { id: "instance-a", name: "Instance A", siteId: "site-a", status: "Provisioning", interfaces: [] },
@@ -823,31 +850,22 @@ test("instance lifecycle counts Provisioning and preserves returned extension st
     ]
   }), "#instances").main;
 
-  assert.match(rendered, /<span>Provisioning<\/span><strong>1<\/strong>/);
-  assert.match(rendered, /<span>Decommissioning<\/span><strong>1<\/strong>/);
+  assert.match(rendered, /data-resource-id="instance-a"[^]*?<span class="badge warning">Provisioning<\/span>/);
+  assert.match(rendered, /data-resource-id="instance-b"[^]*?<span class="badge ">Decommissioning<\/span>/);
 });
 
-test("rack lifecycle metrics stay unavailable when the rack API omits status", () => {
-  const rendered = renderApplication(baseData({
-    racks: [{
-      id: "rack-a",
-      siteId: "site-a",
-      name: "Rack A",
-      status: "Unknown",
-      nodeCount: 18,
-      componentCount: 24,
-      utilization: 70,
-      attention: 0,
-      unknownHealth: 0
-    }]
-  }), "#racks").main;
-
-  const readyMetricStart = rendered.indexOf('<div class="metric-top"><span>Ready racks</span>');
-  const readyMetric = rendered.slice(readyMetricStart, rendered.indexOf("</article>", readyMetricStart));
-  assert.notEqual(readyMetricStart, -1);
-  assert.match(readyMetric, /metric-value">—<\/div>/);
-  assert.match(rendered, /Rack lifecycle status not returned by the rack API/);
-  assert.doesNotMatch(readyMetric, /metric-value">0<\/div>/);
+test("legacy rack detail links retain the inventory site when the URL omits scope", () => {
+  const data = baseData();
+  data.sites.push({ ...data.sites[0], id: "site-b", name: "Site B" });
+  data.racks = [{ id: "rack/b", siteId: "site-b", name: "Rack B" }];
+  const mounted = mountApplication(data, "#racks/rack%2Fb", { dataMode: "live", roles: ["PROVIDER_ADMIN"] });
+  try {
+    assert.equal(global.window.location.hash, "#provider/hardware/racks/rack%2Fb?site=site-b");
+    assert.match(mounted.sidebar.innerHTML, /<option value="site-b" selected>/);
+    assert.match(mounted.main.innerHTML, /id="hardware-content"/);
+  } finally {
+    mounted.restore();
+  }
 });
 
 test("configuration explicitly reports that credential inventory is unsupported", () => {

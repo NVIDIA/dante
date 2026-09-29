@@ -70,87 +70,91 @@
       }
       return roles;
     };
-    const kubernetesResultPromise = config.kubernetesStatusEnabled
+    const kubernetesClient = config.kubernetesStatusEnabled
       ? new window.NICO_KUBERNETES.KubernetesStatusClient({ basePath: config.kubernetesApiBasePath })
-        .loadWorkloads()
-        .then((result) => ({ result }), (error) => ({ error }))
-      : Promise.resolve(null);
-    let rawNICoResources;
-    try {
-      rawNICoResources = await nicoClient.loadDashboardResources();
-    } catch (error) {
-      const status = error.status || 0;
-      const message = String(error.body?.message || error.message || error);
-      const names = Object.keys(window.NICO_API.collectionPaths);
-      rawNICoResources = {
-        ...Object.fromEntries(names.map((name) => [name, []])),
-        loadWarnings: [
-          { resource: "nicoApi", status, message },
-          ...names.map((resource) => ({
-            resource,
-            dependency: "nicoApi",
-            status,
-            message: "Collection was not completed because NICo initialization failed"
-          }))
-        ]
-      };
-    }
-    const authorizationRoles = await resolveAuthorizationRoles(rawNICoResources);
-    rawNICoResources.authorization = { roles: authorizationRoles };
-    const data = window.NICO_ADAPTERS.adaptNICoResources(rawNICoResources);
-    data.kubernetesStatus = {
-      enabled: Boolean(config.kubernetesStatusEnabled),
-      available: false,
-      complete: false,
-      podsAvailable: false,
-      error: ""
-    };
+      : null;
+    const authorizationRoles = [];
 
-    if (config.kubernetesStatusEnabled) {
+    async function loadResources({ allowNICoFailure = false } = {}) {
+      const kubernetesResultPromise = kubernetesClient
+        ? kubernetesClient.loadWorkloads().then((result) => ({ result }), (error) => ({ error }))
+        : Promise.resolve(null);
+      let rawNICoResources;
       try {
-        const outcome = await kubernetesResultPromise;
-        if (outcome.error) throw outcome.error;
-        const { result } = outcome;
-        const failedKinds = new Set(result.warnings.map((warning) => warning.kind));
-        const controllerKinds = ["Deployment", "StatefulSet", "DaemonSet", "Job"];
-        data.kubernetesStatus.podsAvailable = !failedKinds.has("Pod");
-        data.kubernetesComponents = window.NICO_ADAPTERS.adaptKubernetesWorkloads(
-          result.workloads,
-          Date.now(),
-          { podsAvailable: data.kubernetesStatus.podsAvailable }
-        );
-        data.kubernetesStatus.available = controllerKinds.some((kind) => !failedKinds.has(kind));
-        data.kubernetesStatus.complete = result.warnings.length === 0;
-        data.kubernetesStatus.error = result.warnings.map((warning) => warning.message).join("; ");
-        result.warnings.forEach((warning) => data.loadWarnings.push({
-          resource: "kubernetesComponents",
-          subresource: warning.kind,
-          status: warning.status,
-          message: warning.message
-        }));
+        rawNICoResources = await nicoClient.loadDashboardResources();
       } catch (error) {
-        data.kubernetesStatus.error = String(error.message || error);
-        data.loadWarnings.push({
-          resource: "kubernetesComponents",
-          status: error.status || 0,
-          message: data.kubernetesStatus.error
-        });
-        console.warn("Kubernetes workload status is unavailable", error);
+        if (!allowNICoFailure) throw error;
+        const status = error.status || 0;
+        const message = String(error.body?.message || error.message || error);
+        const names = Object.keys(window.NICO_API.collectionPaths);
+        rawNICoResources = {
+          ...Object.fromEntries(names.map((name) => [name, []])),
+          loadWarnings: [
+            { resource: "nicoApi", status, message },
+            ...names.map((resource) => ({
+              resource,
+              dependency: "nicoApi",
+              status,
+              message: "Collection was not completed because NICo initialization failed"
+            }))
+          ]
+        };
       }
+      const refreshedRoles = await resolveAuthorizationRoles(rawNICoResources);
+      authorizationRoles.splice(0, authorizationRoles.length, ...refreshedRoles);
+      rawNICoResources.authorization = { roles: refreshedRoles };
+      const data = window.NICO_ADAPTERS.adaptNICoResources(rawNICoResources);
+      data.kubernetesComponents = [];
+      data.kubernetesStatus = {
+        enabled: Boolean(config.kubernetesStatusEnabled),
+        available: false,
+        complete: false,
+        podsAvailable: false,
+        error: ""
+      };
+
+      if (kubernetesClient) {
+        try {
+          const outcome = await kubernetesResultPromise;
+          if (outcome.error) throw outcome.error;
+          const { result } = outcome;
+          const failedKinds = new Set(result.warnings.map((warning) => warning.kind));
+          const controllerKinds = ["Deployment", "StatefulSet", "DaemonSet", "Job"];
+          data.kubernetesStatus.podsAvailable = !failedKinds.has("Pod");
+          data.kubernetesComponents = window.NICO_ADAPTERS.adaptKubernetesWorkloads(
+            result.workloads,
+            Date.now(),
+            { podsAvailable: data.kubernetesStatus.podsAvailable }
+          );
+          data.kubernetesStatus.available = controllerKinds.some((kind) => !failedKinds.has(kind));
+          data.kubernetesStatus.complete = result.warnings.length === 0;
+          data.kubernetesStatus.error = result.warnings.map((warning) => warning.message).join("; ");
+          result.warnings.forEach((warning) => data.loadWarnings.push({
+            resource: "kubernetesComponents",
+            subresource: warning.kind,
+            status: warning.status,
+            message: warning.message
+          }));
+        } catch (error) {
+          data.kubernetesStatus.error = String(error.message || error);
+          data.loadWarnings.push({
+            resource: "kubernetesComponents",
+            status: error.status || 0,
+            message: data.kubernetesStatus.error
+          });
+          console.warn("Kubernetes workload status is unavailable", error);
+        }
+      }
+      return data;
     }
 
+    const data = await loadResources({ allowNICoFailure: true });
     window.NICO_RUNTIME = Object.freeze({ nicoClient });
     window.NICO_APP.initialize(data, {
       ...config,
       nicoClient,
       authorizationRoles,
-      reloadNICoResources: async () => {
-        const refreshed = await nicoClient.loadDashboardResources();
-        const refreshedRoles = await resolveAuthorizationRoles(refreshed);
-        authorizationRoles.splice(0, authorizationRoles.length, ...refreshedRoles);
-        refreshed.authorization = { roles: refreshedRoles };
-        return window.NICO_ADAPTERS.adaptNICoResources(refreshed);
-      },
+      reloadNICoResources: loadResources,
       loadTaskRunDetail: async (id, siteId, options = {}) => {
         const detail = await nicoClient.getTaskRunDetail(id, siteId, options);
         if (!detail || typeof detail !== "object" || Array.isArray(detail)) return detail;

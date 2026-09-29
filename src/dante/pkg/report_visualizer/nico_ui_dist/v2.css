@@ -279,7 +279,7 @@ button.resource-card:hover {
 
 .capacity-bar {
   display: grid;
-  grid-template-columns: minmax(90px, 150px) minmax(120px, 1fr) 70px;
+  grid-template-columns: minmax(90px, 150px) minmax(120px, 1fr) minmax(160px, auto);
   gap: 12px;
   align-items: center;
   padding: 10px 0;
