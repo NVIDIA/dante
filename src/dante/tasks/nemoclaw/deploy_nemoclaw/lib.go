@@ -2892,6 +2892,22 @@ if not matched:
     print("no OpenClaw inference model found to patch", file=sys.stderr)
     sys.exit(1)
 
+# NemoClaw generates this additive MCP allowance even for chat-only NIM models.
+# OpenClaw expands it to an explicit allowlist and rejects the request before
+# inference when supportsTools=false. Remove only that generated allowance;
+# preserve operator allowlists and all other tool settings.
+tools = cfg.get("tools")
+if isinstance(tools, dict) and isinstance(tools.get("alsoAllow"), list):
+    also_allow = tools["alsoAllow"]
+    remaining = [entry for entry in also_allow if entry != "bundle-mcp"]
+    if remaining != also_allow:
+        if remaining:
+            tools["alsoAllow"] = remaining
+        else:
+            del tools["alsoAllow"]
+        patched = True
+        print("removed generated bundle-mcp tool allowance for chat-only NIM")
+
 if patched:
     serialized = json.dumps(cfg, indent=2) + "\n"
     config_path.write_text(serialized)
