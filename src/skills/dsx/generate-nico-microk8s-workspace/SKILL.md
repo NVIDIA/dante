@@ -409,6 +409,53 @@ MicroK8s pod CIDR, and cleanup before switching profiles. Preserve `.env` and
 `reports/` on forced regeneration. Validate all three named workflows in
 dry-run mode using validation copies as above.
 
+## Full-stack workspaces (NICo, RMS, DSX Exchange, Launch Layer, VMaaS)
+
+Use `--full-stack` when the operator wants NICo (with DPF), RMS, DSX Exchange,
+Launch Layer, and VMaaS on one existing MicroK8s cluster. Unlike the
+deploy-nico/destroy-nico orchestrators above, DSX Exchange, Launch Layer, and
+VMaaS have no orchestrator task: each stage (`bootstrap-event-bus-vault`,
+`deploy-cnpg-operator`, `deploy-kamaji`, and so on) is its own independently
+registered top-level task with a mostly self-defaulting `Config`. There is
+therefore no three-file deploy/destroy/combined convention to generate here;
+`--full-stack` copies the single canonical template
+`docs/examples/dsx/dante-nico-full-stack.yaml` to `<output>/dante.yaml`,
+rendering only the target host, remote user, SSH key path, an optional
+`--ssh-port` (for targets reached through a forwarded port, such as a VM whose
+SSH port is published on a loopback-only host port), and the Visualizer port.
+It does not run the DPF/normal profiles' per-stage `validate_*` checks,
+because there is no proven canonical run of DSX Exchange, Launch Layer, or
+VMaaS to validate against yet — see the template's header comment.
+
+Every task's `Config` in this template accepts its defaults except the shared
+`ngc_launchlayer_api_key` field on `apply-csc-resources`,
+`deploy-launch-layer-csc`, `seed-launch-layer-dh-credentials`,
+`apply-vmaas-tenant-resources`, and `install-vmaas-tenant-sdn`: dante's config
+loader auto-sources it from the `NGC_LAUNCHLAYER_API_KEY` environment
+variable via its `envalias` struct tag. Do not write the NGC key into the
+workspace YAML or template it with `${...}` — dante's loader does not expand
+yaml scalars that way. Export `NGC_LAUNCHLAYER_API_KEY` (and, separately,
+`NGC_CLI_API_KEY`/`NGC_PERSONAL_API_KEY` for `seed-event-bus-ngc-creds`'s
+`ngc.api_key`) in the environment the `dante` process runs in instead. If the
+target cluster already has the `ngc-launchlayer-vmaas-dev-registry-creds`
+dockerconfigjson Secret seeded (for example, mirrored from another cluster),
+leave the env var unset and the tasks skip re-seeding it.
+
+The task order in `dante-nico-full-stack.yaml` follows the field-level
+dependencies documented in each task's `Config` struct
+(`src/dante/tasks/dsx-exchange/*/types/lib.go`,
+`src/dante/tasks/launch-layer/*/types/lib.go`,
+`src/dante/tasks/vmaas/*/types/lib.go`) — for example
+`wire-nico-event-bus.client_id` defaults to the client
+`configure-event-bus-keycloak-realm` creates, and `deploy-launch-layer-csc`
+depends on `apply-csc-resources`' preflight. DSX Exchange and Launch Layer's
+Go tasks mirror a hand-run numbered script sequence used as their reference
+implementation (see a station host's `~/dsx-exchange/scripts/00-*.sh`), but
+have not themselves been exercised end-to-end in this repo. Treat a
+`--full-stack` run as unvalidated until proven against a disposable cluster,
+and update this template and `dante-nico-full-stack.yaml`'s ordering comments
+when that changes.
+
 ## Artifact layout
 
 All runtime artifacts belong under the matching `reports/<run-id>/` directory.
