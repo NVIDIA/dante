@@ -894,6 +894,62 @@ func TestBuildDeployScriptKeepsExperimentalNIMProviderWithoutEndpoint(t *testing
 	assert.Assert(t, strings.Contains(script, "NEMOCLAW_ENDPOINT_URL_VALUE=''"))
 }
 
+func TestNIMCompatibilityRemovesOnlyGeneratedMCPAllowance(t *testing.T) {
+	script := (&Task{}).buildDeployScript()
+	start := strings.Index(script, "patch_nim_openclaw_tool_compat() {")
+	assert.Assert(t, start >= 0)
+	function := script[start:]
+	pythonStart := strings.Index(function, "import hashlib\n")
+	pythonEnd := strings.Index(function, "\ndef patch_file(")
+	assert.Assert(t, pythonStart >= 0 && pythonEnd > pythonStart)
+	for _, test := range []struct {
+		name     string
+		tools    string
+		expected string
+	}{
+		{"generated", `{"alsoAllow":["bundle-mcp"],"web":{"search":{"enabled":false}},"toolSearch":{"mode":"tools"}}`, `{"web":{"search":{"enabled":false}},"toolSearch":{"mode":"tools"}}`},
+		{"operator_additions", `{"alsoAllow":["bundle-mcp","custom-tool"],"deny":["exec"]}`, `{"alsoAllow":["custom-tool"],"deny":["exec"]}`},
+		{"operator_allowlist", `{"allow":["read"],"byProvider":{"other":{"allow":["exec"]}}}`, `{"allow":["read"],"byProvider":{"other":{"allow":["exec"]}}}`},
+		{"already_compatible", `{"web":{"fetch":{"enabled":true}}}`, `{"web":{"fetch":{"enabled":true}}}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			configPath := filepath.Join(root, "openclaw.json")
+			original := `{"models":{"providers":{"inference":{"models":[{"id":"nim-model","compat":{"supportsTools":false,"supportsStore":false}}]},"other":{"models":[{"id":"other-model","compat":{"supportsTools":true}}]}}},"tools":` + test.tools + `}`
+			assert.NilError(t, os.WriteFile(configPath, []byte(original), 0600))
+			python := strings.ReplaceAll(function[pythonStart:pythonEnd], "/sandbox/.openclaw", filepath.ToSlash(root))
+			var first []byte
+			for attempt := 0; attempt < 2; attempt++ {
+				cmd := exec.Command("python3", "-c", python)
+				cmd.Env = append(os.Environ(), "DANTE_NIM_MODEL=nim-model")
+				output, err := cmd.CombinedOutput()
+				assert.NilError(t, err, string(output))
+				data, err := os.ReadFile(configPath)
+				assert.NilError(t, err)
+				var actual, want map[string]any
+				assert.NilError(t, json.Unmarshal(data, &actual))
+				assert.NilError(t, json.Unmarshal([]byte(strings.Replace(original, test.tools, test.expected, 1)), &want))
+				assert.DeepEqual(t, actual, want)
+				if attempt == 0 {
+					first = data
+				} else {
+					assert.Equal(t, string(data), string(first), "second application must not rewrite config")
+				}
+			}
+		})
+	}
+	end := strings.Index(function, "\n# Normalise any legacy")
+	assert.Assert(t, end > 0)
+	for _, provider := range []string{"ollama", "vllm", "nvidia", "custom"} {
+		t.Run(provider+"_unchanged", func(t *testing.T) {
+			// Any sandbox lookup or mutation fails; non-NIM must return first.
+			cmd := exec.Command("bash", "-c", "set -eu\nNEMOCLAW_PROVIDER_SELECTED=$1\nsandbox_container_id() { exit 91; }\nsudo_cmd() { exit 92; }\n"+function[:end]+"\npatch_nim_openclaw_tool_compat", "test", provider)
+			output, err := cmd.CombinedOutput()
+			assert.NilError(t, err, string(output))
+		})
+	}
+}
+
 func TestBuildDeployScriptStartsConfiguredInferenceProxy(t *testing.T) {
 	task := Task{
 		conf: types.Config{
