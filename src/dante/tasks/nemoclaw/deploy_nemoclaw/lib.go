@@ -2763,7 +2763,7 @@ if model_id:
         if compat.get("maxTokensField") != "max_tokens":
             compat["maxTokensField"] = "max_tokens"
             patched = True
-        if model_id == "nemotron-3-nano:30b":
+        if model_id in ("nemotron-3-nano:30b", "nemotron-3.5-lightning:30b"):
             # Declare the model capability so OpenClaw's configured thinking
             # mode reaches Ollama, including an explicit "none" when off.
             if model.get("reasoning") is not True:

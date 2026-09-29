@@ -63,7 +63,7 @@ tasks:
     sandbox_gpu: false
     policy_presets: "local-inference,npm,pypi,brew,github,huggingface,brave,slack,discord,telegram,wechat,whatsapp,jira,outlook,openclaw-pricing,openclaw-diagnostics-otel-local"
     inference_provider: "ollama"
-    inference_model: "nemotron-3-nano:30b"
+    inference_model: "nemotron-3.5-lightning:30b"
     inference_endpoint_url: "http://127.0.0.1:11434"
     ollama_require_tools: false
     openclaw_provider_timeout_seconds: 300
@@ -88,7 +88,7 @@ tasks:
     sandbox_gpu: false
     policy_presets: "local-inference,npm,pypi,brew,github,huggingface,brave,slack,discord,telegram,wechat,whatsapp,jira,outlook,openclaw-pricing,openclaw-diagnostics-otel-local"
     inference_provider: "ollama"
-    inference_model: "nemotron-3-nano:30b"
+    inference_model: "nemotron-3.5-lightning:30b"
     inference_endpoint_url: "http://127.0.0.1:11434"
     ollama_require_tools: false
     install_timeout_seconds: 3600
@@ -150,7 +150,7 @@ tasks:
     listen_host: "127.0.0.1"
     port: 11434
     preload_models:
-      - "nemotron-3-nano:30b"
+      - "nemotron-3.5-lightning:30b"
     use_gpus: true
     smoke_test_inference: false
     smoke_test_prompt: "Reply with OK."
@@ -167,14 +167,14 @@ tasks:
   deploy-vllm:
     hostname: "spark-example"
     user: "operator"
-    image: "vllm/vllm-openai:nightly"
+    image: "vllm/vllm-openai:v0.27.1"
     container_name: "vllm"
     cache_volume_name: "vllm-huggingface"
     listen_host: "0.0.0.0"
     port: 8000
     vllm_args:
-      model: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
-      served_model_name: "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
+      model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+      served_model_name: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
       tensor_parallel_size: 1
       trust_remote_code: true
       gpu_memory_utilization: 0.80
@@ -183,7 +183,13 @@ tasks:
       max_num_batched_tokens: 4096
       enable_chunked_prefill: true
       enable_prefix_caching: true
-      mamba_ssm_cache_dtype: "float32"
+      moe_backend: "marlin"
+      kv_cache_dtype: "fp8"
+      mamba_backend: "flashinfer"
+      mamba_cache_mode: "align"
+      reasoning_parser: "nemotron_v3"
+      default_chat_template_kwargs:
+        enable_thinking: false
       enable_auto_tool_choice: true
       tool_call_parser: "qwen3_coder"
     use_gpus: true
@@ -207,17 +213,19 @@ tasks:
     retry_duration: 30s
     hostname: "spark-example"
     user: "operator"
-    image: "nvcr.io/nim/nvidia/nvidia-nemotron-nano-9b-v2-dgx-spark:1.0.0-variant"
+    image: "nvcr.io/nim/nvidia/nemotron-3.5-lightning-30b-a3b:2.0.13"
     container_name: "nim"
     cache_volume_name: "nim-cache"
     cache_path: "/opt/nim/.cache"
-    model_name: "nvidia/nvidia-nemotron-nano-9b-v2"
-    nim_served_model_name: "nvidia/nvidia-nemotron-nano-9b-v2"
+    model_name: "nvidia/nemotron-3.5-lightning-30b-a3b"
+    nim_served_model_name: "nvidia/nemotron-3.5-lightning-30b-a3b"
     listen_host: "0.0.0.0"
     port: 8000
     nim_args: {}
+    container_env:
+      NIM_PASSTHROUGH_ARGS: "--reasoning-parser nemotron_v3 --enable-auto-tool-choice --tool-call-parser qwen3_coder --gpu-memory-utilization 0.75 --max-model-len 65536 --max-num-seqs 8 --default-chat-template-kwargs '{\"enable_thinking\":false}'"
     use_gpus: true
-    use_host_ipc: false
+    use_host_ipc: true
     shm_size: "16g"
     startup_timeout_seconds: 3600
     pull_image: true
@@ -255,14 +263,14 @@ tasks:
     scenarios:
       - name: "provider-agent-summary"
         description: "Verify the agent can follow a structured diagnostic task with supplied provider facts."
-        prompt: "Using only these facts, return exactly five short lines: provider=ollama; agent=openclaw; model=nemotron-3-nano:30b; endpoint=http://127.0.0.1:18789/v1; purpose=DANTE agent efficacy evaluation."
+        prompt: "Using only these facts, return exactly five short lines: provider=ollama; agent=openclaw; model=nemotron-3.5-lightning:30b; endpoint=http://127.0.0.1:18789/v1; purpose=DANTE agent efficacy evaluation."
         required_facts:
           - name: "provider"
             pattern: "ollama"
           - name: "agent"
             pattern: "openclaw"
           - name: "model"
-            pattern: "nemotron-3-nano:30b"
+            pattern: "nemotron-3.5-lightning:30b"
           - name: "endpoint"
             pattern: "http://127.0.0.1:18789/v1"
           - name: "purpose"
@@ -318,8 +326,8 @@ tasks:
         provider: "ollama"
         base_url: "http://127.0.0.1:11434/v1"
         models:
-          - "nemotron-3-nano:30b"
-        tokenizer: "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
+          - "nemotron-3.5-lightning:30b"
+        tokenizer: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
         require_models_available: true
         extra_args:
           - "--use-legacy-max-tokens"
@@ -332,7 +340,7 @@ tasks:
         base_url: "http://127.0.0.1:18789/v1"
         models:
           - "openclaw/default"
-        tokenizer: "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
+        tokenizer: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
         headers:
           Authorization: "Bearer ${OPENCLAW_GATEWAY_TOKEN}"
           x-openclaw-agent-id: "main"
@@ -353,9 +361,9 @@ tasks:
 
     tokenizer: ""
     tokenizers:
-      "nemotron-3-nano:30b": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
-      "openclaw": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
-      "openclaw/default": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
+      "nemotron-3.5-lightning:30b": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+      "openclaw": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+      "openclaw/default": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
     ui: "none"
     extra_args:
       - "--no-server-metrics"
@@ -388,7 +396,7 @@ workflows:
     - name: deploy-nemoclaw
       config:
         inference_provider: "ollama"
-        inference_model: "nemotron-3-nano:30b"
+        inference_model: "nemotron-3.5-lightning:30b"
         inference_endpoint_url: "http://127.0.0.1:11434"
         openclaw_provider_timeout_seconds: 300
         ollama_require_tools: false

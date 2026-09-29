@@ -27,7 +27,7 @@ python3 src/dante/tasks/nemoclaw/skills/exercise-nemoclaw-workflows/scripts/gene
 - Keep `request_count >= max(concurrency)`. If `concurrency` includes `50`, set `request_count` to at least `50`.
 - Avoid `ignore_eos:true` for quick runs. It improves fixed-output comparability, but usually makes tests slower because the model keeps generating instead of stopping naturally.
 - For Qwen NIM targets, set target-level `request_body_overrides.chat_template_kwargs.enable_thinking: false` on both the direct provider target and the OpenClaw/Hermes agent target. Qwen NIM rejects `reasoning_effort:none`, and if thinking stays enabled it can spend the full output budget on `reasoning_content` without returning assistant `content`, which makes OpenClaw emit `incomplete_result`.
-- Generated direct Ollama targets set `--use-legacy-max-tokens` because Ollama consumes `max_tokens`, not `max_completion_tokens`. Spark's default Nemotron 3 Nano 30B direct target also sets `request_body_overrides.reasoning_effort: "none"` so the proxy injects the literal string after AIPerf serializes the request. AIPerf 0.8 can coerce `none` to JSON null through `--extra-inputs`, even with the JSON-object form. This override is limited to that direct model target; agent targets and other models retain their existing settings.
+- Generated direct Ollama targets set `--use-legacy-max-tokens` because Ollama consumes `max_tokens`, not `max_completion_tokens`. Spark's default Nemotron 3.5 Lightning 30B direct target also sets `request_body_overrides.reasoning_effort: "none"` so the proxy injects the literal string after AIPerf serializes the request. AIPerf 0.8 can coerce `none` to JSON null through `--extra-inputs`, even with the JSON-object form. This override is limited to that direct model target; agent targets and other models retain their existing settings.
 - With the default Docker runner, put `NGC_API_KEY` or `NVIDIA_API_KEY` in `.env` before pulling the `nvcr.io` AIPerf image.
 - Always set the AIPerf endpoint targets explicitly in `tasks.aiperf`. Generated workspaces must benchmark the selected direct provider endpoint and the active OpenClaw or Hermes agent API in the same task. Do not depend on `deploy-ollama`, `deploy-vllm`, or `deploy-nim` results to supply target URLs or models; task-level retry must remain self-contained.
 - Standard generated non-demo profiles set `header_proxy_timeout_seconds: 300` for OpenClaw header-injection targets and pass `--no-server-metrics` because OpenClaw/Hermes endpoints do not provide AIPerf's optional server metrics API. Generated demo configs keep the same `300s` proxy timeout so slow agent initialization is not mistaken for broken wiring, keep both direct provider and agent targets, disable streaming, and avoid pulling the AIPerf image.
@@ -48,8 +48,8 @@ aiperf:
       provider: "ollama"
       base_url: "http://127.0.0.1:11434/v1"
       models:
-        - "nemotron-3-nano:30b"
-      tokenizer: "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
+        - "nemotron-3.5-lightning:30b"
+      tokenizer: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
       require_models_available: true
     openclaw-agent:
       group: "agent"
@@ -69,12 +69,12 @@ aiperf:
       headers:
         Authorization: "Bearer ${HERMES_API_SERVER_KEY}"
       models:
-        - "nemotron-3-nano:30b"
+        - "nemotron-3.5-lightning:30b"
   tokenizers:
-    "nemotron-3-nano:30b": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
-    "openclaw": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
-    "openclaw/default": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
-    "hermes": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4"
+    "nemotron-3.5-lightning:30b": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+    "openclaw": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+    "openclaw/default": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
+    "hermes": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
   ui: "none"
   extra_args:
     - "--no-server-metrics"
@@ -417,9 +417,9 @@ Use these Spark GB10 heuristic bands when no better local baseline exists:
 
 | Target class | Model/runtime example | C10 output tok/s | C10 p50 latency | C10 p50 TTFT | Output length expectation |
 | --- | --- | ---: | ---: | ---: | --- |
-| `vllm-direct` | `nvidia/NVIDIA-Nemotron-Nano-9B-v2` on `vllm/vllm-openai:nightly` | `baseline needed` | `baseline needed` | `baseline needed` | `126-130` when fixed-output controls are active |
-| `nim-direct` | `nvidia/nvidia-nemotron-nano-9b-v2` DGX Spark NIM | `baseline needed` | `baseline needed` | `baseline needed` | `126-130` when fixed-output controls are active |
-| `ollama-direct` | `nemotron-3-nano:30b` | `baseline needed; natural EOS or hidden reasoning can make this not comparable unless OSL is controlled` | `baseline needed` | `baseline needed` | `126-130` when fixed-output controls are active |
+| `vllm-direct` | `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4` on `vllm/vllm-openai:v0.27.1` | `baseline needed` | `baseline needed` | `baseline needed` | `126-130` when fixed-output controls are active |
+| `nim-direct` | `nvidia/nemotron-3.5-lightning-30b-a3b` NIM 2.0.13 | `baseline needed` | `baseline needed` | `baseline needed` | `126-130` when fixed-output controls are active |
+| `ollama-direct` | `nemotron-3.5-lightning:30b` | `baseline needed; natural EOS or hidden reasoning can make this not comparable unless OSL is controlled` | `baseline needed` | `baseline needed` | `126-130` when fixed-output controls are active |
 | OpenClaw/Hermes agent over vLLM | same served model as direct vLLM | should complete all C1/C5/C10 cells | direct vLLM plus modest overhead | `<2s` | `126-130` |
 | OpenClaw/Hermes agent over NIM | same served model as direct NIM | should complete all C1/C5/C10 cells | direct NIM plus modest overhead | `<2s` | `126-130` |
 
