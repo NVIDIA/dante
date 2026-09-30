@@ -19,9 +19,6 @@ from urllib.parse import urlsplit
 NEMOTRON_MODEL = "nvidia/nvidia/nemotron-3-super-v3"
 NEMOTRON_NAME = "Nemotron 3 Super v3 (NVIDIA)"
 NEMOTRON_BASE_URL = "https://inference-api.nvidia.com/v1"
-QWEN_MODEL = "nvidia/qwen/qwen3.6-35b-a3b"
-QWEN_NAME = "Qwen 3.6 35B A3B (NVIDIA)"
-QWEN_BASE_URL = "https://inference-api.nvidia.com/v1"
 
 
 class LaunchError(Exception):
@@ -200,7 +197,7 @@ def repair_nemotron_tool_names(root: Path, settings: dict) -> None:
 
 
 def prepare(args: argparse.Namespace) -> tuple[Path, dict]:
-    name = args.mode if args.mode in {"nemotron", "qwen"} else args.name
+    name = args.mode if args.mode == "nemotron" else args.name
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
         raise LaunchError("Instance name must use 1–64 lowercase letters, digits, hyphens or underscores")
     root = args.state_dir.expanduser().resolve() / name
@@ -216,11 +213,6 @@ def prepare(args: argparse.Namespace) -> tuple[Path, dict]:
                             display_name=NEMOTRON_NAME,
                             key_file=str(Path.home() / ".bashrc"),
                             context_window=1048576)
-        elif args.mode == "qwen":
-            settings.update(model=QWEN_MODEL,
-                            base_url=QWEN_BASE_URL,
-                            display_name=QWEN_NAME,
-                            key_file=str(Path.home() / ".bashrc"))
     updates = {key: getattr(args, key) for key in
                ("model", "base_url", "display_name", "env_key", "key_file", "no_auth", "context_window")
                if getattr(args, key) is not None}
@@ -314,7 +306,7 @@ def launch_command(app: Path, root: Path | None) -> tuple[list[str], dict]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
-    for mode in ("default", "nemotron", "qwen", "custom"):
+    for mode in ("default", "nemotron", "custom"):
         command = modes.add_parser(mode)
         command.add_argument("--app", help="Desktop executable or macOS .app bundle")
         command.add_argument("--prepare-only", action="store_true", help="Prepare configuration without opening a window")

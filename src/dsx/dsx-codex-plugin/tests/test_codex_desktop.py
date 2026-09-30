@@ -109,29 +109,6 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(model["context_window"], 1048576)
         self.assertIn("model_context_window = 1048576", (root / "codex/config.toml").read_text())
 
-    def test_qwen_uses_requested_nvidia_backend(self):
-        (self.home / ".bashrc").write_text("export OPENAI_API_KEY=fixture-key\n")
-        self.assertEqual(self.invoke("qwen", "--state-dir", str(self.state),
-                                     "--prepare-only"), 0)
-        root = self.state / "qwen"
-        settings = json.loads((root / "backend.json").read_text())
-        self.assertEqual(settings["base_url"], "https://inference-api.nvidia.com/v1")
-        self.assertEqual(settings["model"], "nvidia/qwen/qwen3.6-35b-a3b")
-        model = json.loads((root / "codex/models.json").read_text())["models"][0]
-        self.assertEqual(model["display_name"], "Qwen 3.6 35B A3B (NVIDIA)")
-        self.assertNotIn("/chat/completions", settings["base_url"])
-
-    def test_qwen_relaunches_without_reconfiguration(self):
-        (self.home / ".bashrc").write_text("export OPENAI_API_KEY=fixture-key\n")
-        args = ["qwen", "--state-dir", str(self.state), "--prepare-only"]
-        self.assertEqual(self.invoke(*args), 0)
-        config = self.state / "qwen/codex/config.toml"
-        original = config.read_bytes()
-        self.assertEqual(self.invoke(*args), 0)
-        self.assertEqual(config.read_bytes(), original)
-        self.assertEqual(self.invoke(*args, "--context-window", "65536"), 1)
-        self.assertEqual(config.read_bytes(), original)
-
     def legacy_instance(self):
         self.assertEqual(self.invoke(
             "custom", "nemotron", "--state-dir", str(self.state), "--prepare-only",
