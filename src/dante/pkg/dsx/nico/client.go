@@ -23,6 +23,7 @@ type Client struct {
 	kubeconfigPath string
 	sshClient      dante_ssh.Client
 	remote         bool
+	adminSession   *adminSession
 }
 
 // NewClient creates a NICo client bound to one Kubernetes cluster.

@@ -6,6 +6,7 @@ package prepare_nico_lab_config
 import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/lab"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/tasks"
 	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
@@ -51,6 +52,10 @@ func (t stage) run(prior *stages.Results) error {
 		VaultReplicas: t.conf.VaultReplicas,
 	}
 	if err := applyDPFArtifactDefaults(&request, t.conf.DPF, prior); err != nil {
+		return err
+	}
+	request, err = lab.Apply(request, t.conf.Config)
+	if err != nil {
 		return err
 	}
 	result, err := nico_lab.NewClient(sshClient).PrepareLabConfig(request)

@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
@@ -23,10 +24,12 @@ import (
 // MachineFlowSession holds an authenticated, short-lived NICo API session.
 // The bearer token is never exposed in task results or error messages.
 type MachineFlowSession struct {
-	client *LifecycleHTTPClient
-	req    LifecycleRequest
-	token  string
-	dryRun bool
+	client       *LifecycleHTTPClient
+	req          LifecycleRequest
+	token        string
+	dryRun       bool
+	tokenRefresh time.Time
+	tokenMu      sync.Mutex
 }
 
 // MachineFlowAPIError classifies read failures so task-owned polling can retry
@@ -262,6 +265,21 @@ func (s *MachineFlowSession) GetMachine(ctx context.Context, id string) (Machine
 	return result, op, err
 }
 
+// DeleteMachine requests deletion of one explicitly identified Machine through
+// NICo REST. The asynchronous deletion remains owned by NICo Core.
+func (s *MachineFlowSession) DeleteMachine(ctx context.Context, id string) (LifecycleOperationResult, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return LifecycleOperationResult{}, fmt.Errorf("delete Machine requires an id")
+	}
+	if s.dryRun {
+		return dryRunMachineFlowOperation("delete-machine", http.MethodDelete, "/v2/org/{org}/nico/machine/{id}", "machine", id), nil
+	}
+	op, err := s.doJSON(ctx, "delete-machine", http.MethodDelete, "/machine/"+url.PathEscape(id), "/v2/org/{org}/nico/machine/{id}", nil, []int{http.StatusAccepted, http.StatusNotFound}, nil)
+	op.ResourceType, op.ResourceID = "machine", id
+	return op, err
+}
+
 // ListMachines performs one live Machine collection observation with hardware
 // metadata. Callers own identity matching and bounded polling.
 func (s *MachineFlowSession) ListMachines(ctx context.Context) ([]MachineFlowMachine, LifecycleOperationResult, error) {
@@ -364,6 +382,53 @@ func (s *MachineFlowSession) GetTaskRun(ctx context.Context, siteID, runID strin
 }
 
 func (s *MachineFlowSession) doJSON(ctx context.Context, name, method, requestPath, evidencePath string, payload any, expectedStatuses []int, output any) (LifecycleOperationResult, error) {
+	token, authOp, err := s.machineFlowToken(ctx)
+	if err != nil {
+		return authOp, err
+	}
+	return s.doJSONWithToken(ctx, token, name, method, requestPath, evidencePath, payload, expectedStatuses, output)
+}
+
+// Only token refresh is serialized; independent API requests remain parallel.
+func (s *MachineFlowSession) machineFlowToken(ctx context.Context) (string, LifecycleOperationResult, error) {
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", LifecycleOperationResult{}, err
+	}
+	if !s.dryRun && !s.tokenRefresh.IsZero() && !time.Now().Before(s.tokenRefresh) {
+		token, op, err := s.client.authenticate(ctx, s.req)
+		if err != nil {
+			return "", op, err
+		}
+		s.token = token
+		s.tokenRefresh = time.Now().Add(time.Minute)
+	}
+	return s.token, LifecycleOperationResult{}, nil
+}
+
+func (s *MachineFlowSession) renewMachineFlowToken(ctx context.Context, rejectedToken string) (string, error) {
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	// Another request may have renewed the rejected token while this one waited.
+	if s.token != rejectedToken {
+		return s.token, nil
+	}
+	token, _, err := s.client.authenticate(ctx, s.req)
+	if err != nil {
+		return "", err
+	}
+	s.token = token
+	if !s.tokenRefresh.IsZero() {
+		s.tokenRefresh = time.Now().Add(time.Minute)
+	}
+	return token, nil
+}
+
+func (s *MachineFlowSession) doJSONWithToken(ctx context.Context, token, name, method, requestPath, evidencePath string, payload any, expectedStatuses []int, output any) (LifecycleOperationResult, error) {
 	var body io.Reader
 	if payload != nil {
 		encoded, err := json.Marshal(payload)
@@ -378,7 +443,7 @@ func (s *MachineFlowSession) doJSON(ctx context.Context, name, method, requestPa
 		op.Message = err.Error()
 		return op, err
 	}
-	request.Header.Set("Authorization", "Bearer "+s.token)
+	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Accept", "application/json")
 	if payload != nil {
 		request.Header.Set("Content-Type", "application/json")
@@ -390,16 +455,15 @@ func (s *MachineFlowSession) doJSON(ctx context.Context, name, method, requestPa
 	if err == nil && method == http.MethodGet && response.StatusCode == http.StatusUnauthorized {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, lifecycleResponseLimit))
 		response.Body.Close()
-		token, _, authErr := s.client.authenticate(ctx, s.req)
+		renewedToken, authErr := s.renewMachineFlowToken(ctx, token)
 		if authErr != nil {
 			op.StatusCode = http.StatusUnauthorized
 			op.DurationMS = time.Since(started).Milliseconds()
 			op.Message = "renew NICo machine-flow authentication failed"
 			return op, errors.New(op.Message)
 		}
-		s.token = token
 		request = request.Clone(ctx)
-		request.Header.Set("Authorization", "Bearer "+s.token)
+		request.Header.Set("Authorization", "Bearer "+renewedToken)
 		response, err = s.client.httpClient.Do(request)
 	}
 	op.DurationMS = time.Since(started).Milliseconds()
@@ -411,9 +475,22 @@ func (s *MachineFlowSession) doJSON(ctx context.Context, name, method, requestPa
 	defer response.Body.Close()
 	op.StatusCode = response.StatusCode
 	if !slices.Contains(expectedStatuses, response.StatusCode) {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, lifecycleResponseLimit))
+		responseBody, _ := io.ReadAll(io.LimitReader(response.Body, lifecycleResponseLimit))
 		retryable := method == http.MethodGet && (response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500)
-		apiErr := &MachineFlowAPIError{StatusCode: response.StatusCode, Retryable: retryable, message: fmt.Sprintf("NICo machine-flow API %s returned HTTP %d", method, response.StatusCode)}
+		message := fmt.Sprintf("NICo machine-flow API %s returned HTTP %d", method, response.StatusCode)
+		var apiResponse struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(responseBody, &apiResponse) == nil {
+			detail := strings.TrimSpace(apiResponse.Message)
+			if len(detail) > 512 {
+				detail = detail[:512]
+			}
+			if detail != "" {
+				message += ": " + detail
+			}
+		}
+		apiErr := &MachineFlowAPIError{StatusCode: response.StatusCode, Retryable: retryable, message: message}
 		op.Message = apiErr.Error()
 		return op, apiErr
 	}
@@ -511,6 +588,7 @@ func validateMachineFlowOpenAPIOperations(
 		op.Message = err.Error()
 		return op, fmt.Errorf("decode deployed NICo OpenAPI specification: %w", err)
 	}
+
 	available := make(map[string]map[string]bool)
 	// Different OpenAPI versions name path parameters differently. Compare only
 	// their canonical paths.

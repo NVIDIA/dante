@@ -69,6 +69,9 @@ import (
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory/types"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site/types"
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets/types"
+	deploy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim/types"
+	destroy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_nico_stratum_sim/types"
+	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/integrate_nico_stratum_sim/types"
 	validate_rms "github.com/nvidia/dante/src/dante/tasks/dsx/validate_rms/types"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy/types"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config/types"
@@ -196,6 +199,9 @@ type TasksConfig struct {
 	PrepareNicoSimulatorInventory    prepare_nico_simulator_inventory.Config    `yaml:"prepare-nico-simulator-inventory"`
 	PrepareNicoSimulatorSite         prepare_nico_simulator_site.Config         `yaml:"prepare-nico-simulator-site"`
 	PrepareRmsStratumsimAssets       prepare_rms_stratumsim_assets.Config       `yaml:"prepare-rms-stratumsim-assets"`
+	DeployNicoStratumSim             deploy_nico_stratum_sim.Config             `yaml:"deploy-nico-stratum-sim"`
+	DestroyNicoStratumSim            destroy_nico_stratum_sim.Config            `yaml:"destroy-nico-stratum-sim"`
+	IntegrateNicoStratumSim          integrate_nico_stratum_sim.Config          `yaml:"integrate-nico-stratum-sim"`
 	ValidateRms                      validate_rms.Config                        `yaml:"validate-rms"`
 	ApplyEventBusCertResources       apply_event_bus_cert_resources.Config      `yaml:"apply-event-bus-cert-resources"`
 	ApplyEventBusJetstreamCrds       apply_event_bus_jetstream_crds.Config      `yaml:"apply-event-bus-jetstream-crds"`
@@ -332,6 +338,9 @@ type WorkflowResults struct {
 	PrepareNicoSimulatorInventory    *prepare_nico_simulator_inventory.Result    `yaml:"prepare-nico-simulator-inventory"`
 	PrepareNicoSimulatorSite         *prepare_nico_simulator_site.Result         `yaml:"prepare-nico-simulator-site"`
 	PrepareRmsStratumsimAssets       *prepare_rms_stratumsim_assets.Result       `yaml:"prepare-rms-stratumsim-assets"`
+	DeployNicoStratumSim             *deploy_nico_stratum_sim.Result             `yaml:"deploy-nico-stratum-sim"`
+	DestroyNicoStratumSim            *destroy_nico_stratum_sim.Result            `yaml:"destroy-nico-stratum-sim"`
+	IntegrateNicoStratumSim          *integrate_nico_stratum_sim.Result          `yaml:"integrate-nico-stratum-sim"`
 	ValidateRms                      *validate_rms.Result                        `yaml:"validate-rms"`
 	ApplyEventBusCertResources       *apply_event_bus_cert_resources.Result      `yaml:"apply-event-bus-cert-resources"`
 	ApplyEventBusJetstreamCrds       *apply_event_bus_jetstream_crds.Result      `yaml:"apply-event-bus-jetstream-crds"`

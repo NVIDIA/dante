@@ -195,6 +195,20 @@ in sync if changing that port manually. Full VM workspaces keep the authenticate
 `lifecycle` API suite, whose populated-topology checks require racks and
 allocations that an empty no-VM lab does not create.
 
+## Run DANTE on Spark itself
+
+Spark may also be the operator workstation. Generate the workspace on Spark
+using its real hostname for `--target-host`, a Spark-local workspace, and an
+existing Spark-local private key for `--ssh-key-path`. Use the generated
+bridge-network Docker commands unchanged; do not set the SSH target to
+`127.0.0.1` inside a bridge-network container. The configured user must still
+authenticate to Spark's SSH server and satisfy the normal sudo/Docker checks.
+
+See `docs/examples/dsx/NICO_SPARK_LOCAL.md` in the DANTE checkout for complete
+commands, laptop browser access, and the optional native Linux host-network
+variant. This changes where DANTE runs, not the chosen VM, DPF, or StratumSIM
+workflow family. The remote-workstation instructions below remain valid.
+
 ## Generate the workspace
 
 The default `--no-dpf` generates the normal NICo workspace described here.

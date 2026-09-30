@@ -1,14 +1,36 @@
 ---
 name: generate-nico-microk8s-workspace
-description: Generate or refresh a DANTE NICo MicroK8s workspace with or without DPF. Every NICo stage runs inside the deploy-nico and destroy-nico tasks; the generator copies the canonical deploy, destroy, and combined templates and sets their stage-selection flags and target values, with a VM-backed managed-host fleet for the normal profile and run-scoped reports and kubeconfig.
+description: Generate or refresh a DANTE NICo MicroK8s workspace, choosing the VM-backed family with or without DPF or the separate StratumSIM-only deploy and destroy family, with run-scoped reports and kubeconfig.
 ---
 
 # Generate NICo MicroK8s Workspace
 
 Use this skill when asked to create, refresh, or normalize a DANTE workspace
-for NICo on a remote host with MicroK8s.
+for NICo on a host with MicroK8s, including when DANTE runs on that same host.
+
+## Running DANTE on Spark itself
+
+For colocated execution, read the checkout's
+`docs/examples/dsx/NICO_SPARK_LOCAL.md`. Generate the workspace on Spark with
+Spark-local workspace/private-key paths and its real hostname as `--target-host`.
+Prefer the existing bridge-network Docker commands; do not add a new workflow
+family or change VM/StratumSIM task selection. Preserve this option in generated
+READMEs. A Mac's working SSH key does not imply Spark has a usable private key.
+
+Native Linux host networking is an advanced launch variant, not a generator
+flag. Keep registry and service identities routable; never globally replace the
+target hostname with loopback. Persist any SSH/Visualizer changes in all selected
+workspace YAML files, remove Docker port publication only for host networking,
+and keep browser access loopback-only. Do not claim a live colocated deployment
+or a speedup from source inspection or a generator test.
 
 ## Source of truth
+
+For NICo with StratumSIM only, read [StratumSIM-only workspaces](references/stratumsim.md)
+and use `--stratumsim-only`. That mode uses separate templates and emits two
+distinctly named YAML files. Do not apply the legacy three-file requirement or
+VM/mock-data requirements below to that mode. Do not modify the
+legacy templates, snapshot check, or existing no-VM snapshots to accommodate it.
 
 Run from a Dante checkout. Use these files as the canonical templates:
 
@@ -45,7 +67,6 @@ adding or reordering workflow steps:
 |---|---|---|
 | `vm_lifecycle` | both | `install-nico-vm-prereqs`, `deploy-nico-vms`, `exercise-nico-machine-flow`; `deregister-nico-machines`, `destroy-nico-vms`, `uninstall-nico-vm-prereqs` |
 | `dpf_lifecycle.enabled` | both | `prepare-nico-dpf` (VM prerequisites move ahead of it) and DPF teardown ordering |
-| `machine_a_tron_lifecycle.enabled` | both | `nico-add-machine-a-tron-instance`; `destroy-nico-machine-a-tron` |
 | `simulator_site_lifecycle.enabled` | `deploy-nico` | simulator image build, site registration, and inventory import |
 | `recreate_hosts`, `hardware_validation` | `deploy-nico` | `recreate-nico-hosts`, `validate-nico-hardware` |
 
@@ -270,7 +291,7 @@ target host itself.
    - **Stage selection.** Each file defines exactly the orchestrator(s) it
      runs (`deploy-nico`, `destroy-nico`, or both for the combined file). The
      normal profile selects `vm_lifecycle: true` and leaves the DPF, RMS,
-     Machine-a-Tron, and simulator-site lifecycles, `recreate_hosts`, and
+     and simulator-site lifecycles, `recreate_hosts`, and
      `hardware_validation` disabled. The DPF profile differs only by
      `dpf_lifecycle.enabled: true`.
    - **Clean-room destroy.** The destroy-only and combined YAML keep

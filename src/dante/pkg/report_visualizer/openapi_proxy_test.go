@@ -34,6 +34,14 @@ func TestNormalizeOpenAPIProxyConfigAppliesPrivateDefaults(t *testing.T) {
 	assert.Equal(t, conf.Path, "/proxy/nico-openapi/")
 	assert.Equal(t, conf.LocalHost, "127.0.0.1")
 	assert.Equal(t, conf.LocalPort, 8091)
+	assert.Equal(t, conf.RemotePort, 8091)
+}
+
+func TestNormalizeKeycloakProxyConfigPreservesDistinctRemotePort(t *testing.T) {
+	conf := NormalizeKeycloakProxyConfig(tasks.VisualizerHTTPProxyConfig{LocalPort: 18082, RemotePort: 18083})
+
+	assert.Equal(t, conf.LocalPort, 18082)
+	assert.Equal(t, conf.RemotePort, 18083)
 }
 
 func TestOpenAPIProxyRewritesToDANTEPrivateForward(t *testing.T) {

@@ -482,7 +482,7 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	if err != nil {
 		return LabConfigResult{}, err
 	}
-	script, err := buildPrepareLabConfigScript(req, source, output, siteName)
+	script, err := BuildPrepareLabConfigScript(req, source, output, siteName)
 	if err != nil {
 		return LabConfigResult{}, err
 	}
@@ -505,7 +505,7 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	}, nil
 }
 
-func buildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName string) (string, error) {
+func BuildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName string) (string, error) {
 	serviceConfig, err := renderDPFServicesPython(req)
 	if err != nil {
 		return "", err
@@ -513,6 +513,12 @@ func buildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName 
 	coreProvisioningConfig := nicoCoreInsecureDiscoveryCompatibilityPython
 	if req.DPFEnabled {
 		coreProvisioningConfig = nicoCoreDPFConfigurationPython
+	}
+	machineATronCompatibility := machineATronCompatibilityPython + "\n" +
+		machineATronRedfishSerialConsoleCompatibilityPython + "\n" + machineATronAbsoluteDNSPython
+	if req.SkipMachineATronCompatibility {
+		// Its source-layout guards must not block this independent workflow.
+		machineATronCompatibility = ""
 	}
 	return fmt.Sprintf(`
 source=%s
@@ -1050,8 +1056,7 @@ cleanup=false
 		strconv.Itoa(req.PostgresReplicas), strconv.Itoa(req.VaultReplicas),
 		nicoCoreDatacenterASNCompatibilityPython+"\n"+
 			coreProvisioningConfig+"\n"+serviceConfig+"\n"+
+			strings.Join(req.AdditionalPatches, "\n")+"\n"+
 			metalLBReleaseParserCompatibilityPython+"\n"+
-			machineATronCompatibilityPython+"\n"+
-			machineATronRedfishSerialConsoleCompatibilityPython+"\n"+
-			machineATronAbsoluteDNSPython), nil
+			machineATronCompatibility), nil
 }

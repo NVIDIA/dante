@@ -171,8 +171,8 @@ func (s *MachineFlowSession) ReconcileExpectedInventory(ctx context.Context, sit
 				if err := phaseCtx.Err(); err != nil {
 					return err
 				}
-				// Each worker owns its bearer token, including token refresh on reads.
-				session := *s
+				// Share synchronized token refresh while requests run independently.
+				session := s
 				definition := definitions[spec.Kind]
 				matches := findExpectedResource(inventory[spec.Kind], spec, definition)
 				var result ExpectedResourceResult

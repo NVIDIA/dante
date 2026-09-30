@@ -488,7 +488,6 @@ def validate_selection(name: str, rendered: str, dpf: bool) -> None:
         raise ValueError(f"canonical workflow {name} must define exactly: {', '.join(expected)}")
     flags = {
         ("dpf_lifecycle", "enabled"): dpf,
-        ("machine_a_tron_lifecycle", "enabled"): False,
         ("vm_lifecycle",): True,
     }
     deploy_flags = {
@@ -660,7 +659,6 @@ def validate_dpf_template(source: str) -> None:
     for task in (DEPLOY_TASK, DESTROY_TASK):
         expect((task, "dpf_lifecycle", "enabled"), "true")
         expect((task, "vm_lifecycle"), "true")
-        expect((task, "machine_a_tron_lifecycle", "enabled"), "false")
     for stage in ("build-nico-images", "prepare-nico-lab-config", "prepare-nico-dpf",
                   "deploy-nico-prerequisites", "deploy-nico-vms", "exercise-nico-machine-flow"):
         expect((DEPLOY_TASK, stage, "dpf", "enabled"), "true")
@@ -972,6 +970,22 @@ def generate_workspace(
         env_path.chmod(0o600)
 
 
+def workspace_plugins():
+    """Load optional workflow families; removing a plugin leaves legacy generation usable."""
+    import importlib
+    import importlib.util
+    plugins = []
+    for name in ("stratumsim",):
+        entrypoint = Path(__file__).resolve().parent / name / "__init__.py"
+        if not entrypoint.is_file():
+            continue
+        spec = importlib.util.find_spec(name)
+        if spec is None or Path(spec.origin).resolve() != entrypoint:
+            raise RuntimeError("workspace plugin must resolve inside the generator: " + name)
+        plugins.append(importlib.import_module(name))
+    return plugins
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument(
@@ -1021,6 +1035,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--dante-repo", type=Path, default=default_repo_root(), help="Dante repository root")
     parser.add_argument("--force", action="store_true", help="Refresh generated YAML and README files")
+    for plugin in workspace_plugins():
+        plugin.register_arguments(parser)
     parser.add_argument(
         "--dpf", action=argparse.BooleanOptionalAction, default=False,
         help="Select dpf_lifecycle (DPF with 13 VMs on existing MicroK8s) from the DPF template; disabled by default",
@@ -1082,6 +1098,8 @@ def parse_args() -> argparse.Namespace:
     if not 1 <= args.kubernetes_proxy_port <= 65535:
         parser.error("--kubernetes-proxy-port must be between 1 and 65535")
     ports = [args.visualizer_port, args.openapi_port, args.kubernetes_proxy_port]
+    for plugin in workspace_plugins():
+        plugin.validate_arguments(parser, args, ports)
     if len(set(ports)) != len(ports):
         parser.error("Visualizer, OpenAPI, and Kubernetes proxy ports must be distinct")
     if args.output is None:
@@ -1103,6 +1121,9 @@ def main() -> None:
             visualizer_port=args.visualizer_port,
         )
         return
+    for plugin in workspace_plugins():
+        if plugin.generate_if_selected(args):
+            return
     generate_workspace(
         repo_root=args.dante_repo,
         output=args.output,

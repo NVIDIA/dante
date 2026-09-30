@@ -5,7 +5,9 @@
 // validating NVIDIA Infrastructure Controller components.
 package nico
 
-import "time"
+import (
+	"time"
+)
 
 // ClientCertificateRequest describes a short-lived certificate issued by the
 // NICo prerequisite Vault for direct administrative API calls.
@@ -37,6 +39,21 @@ type BMCRootCredential struct {
 	MACAddress string
 	Username   string
 	Password   string
+}
+
+// SiteExplorerCredentialsRequest contains the three site-wide credentials
+// required before NICo Site Explorer will examine any BMC endpoint.
+type SiteExplorerCredentialsRequest struct {
+	TokenSecretName      string
+	TokenSecretNamespace string
+	VaultNamespace       string
+	VaultPod             string
+	KVMount              string
+	SiteRootUsername     string
+	SiteRootPassword     string
+	UEFIUsername         string
+	DPUUEFIPassword      string
+	HostUEFIPassword     string
 }
 
 // ForgeAdminRequest describes direct access to NICo Core's Forge service.
@@ -397,6 +414,7 @@ type LifecycleRequest struct {
 	Organization         string
 	EnvironmentType      string
 	ExpectedMachineCount int
+	ExpectedMachineID    string
 	OpenAPISpec          []byte
 	OpenAPISource        string
 	OpenAPIRevision      string

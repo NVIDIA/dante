@@ -19,6 +19,7 @@ func TestNewLifecycleHTTPClientWithTimeoutUsesConfiguredTimeout(t *testing.T) {
 	client := NewLifecycleHTTPClientWithTimeout(nil, false, 2*time.Minute)
 
 	assert.Equal(t, client.httpClient.Timeout, 2*time.Minute)
+	assert.Equal(t, NewLifecycleHTTPClient(nil, false).httpClient.Timeout, 30*time.Second)
 }
 
 func TestDoJSONRetriesTransientGatewayFailure(t *testing.T) {
@@ -152,7 +153,8 @@ func TestValidateLifecycleExercisesOnlyAuthenticatedReadAPIs(t *testing.T) {
 	result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), LifecycleRequest{
 		BaseURL: "http://nico.test", TokenURL: "http://nico.test/token", ClientID: "dante", ClientSecret: "server-secret",
 		Organization: "test-org", EnvironmentType: "simulator", ExpectedMachineCount: 1,
-		OpenAPISpec: []byte(dryRunOpenAPIContract), OpenAPISource: "/srv/nico/rest-api/openapi/spec.yaml", OpenAPIRevision: "abc123",
+		ExpectedMachineID: "machine-1",
+		OpenAPISpec:       []byte(dryRunOpenAPIContract), OpenAPISource: "/srv/nico/rest-api/openapi/spec.yaml", OpenAPIRevision: "abc123",
 	})
 	assert.NilError(t, err)
 	assert.Assert(t, result.Passed)
@@ -171,6 +173,16 @@ func TestValidateLifecycleExercisesOnlyAuthenticatedReadAPIs(t *testing.T) {
 	}
 }
 
+func TestValidateLifecycleRequiresIntegratedMachineDetail(t *testing.T) {
+	req := validLifecycleRequest()
+	req.ExpectedMachineID = "stratumsim-machine"
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(successfulLifecycleHandler(t, nil)), false).ValidateLifecycle(context.Background(), req)
+
+	assert.ErrorContains(t, err, "/machine/stratumsim-machine returned HTTP 404")
+	assert.Assert(t, !result.Passed)
+	assert.Assert(t, !operationNamed(result.Operations, "verify-machine-detail").Passed)
+}
+
 func TestValidateLifecycleFailsOnEmptyRequiredCollection(t *testing.T) {
 	handler := successfulLifecycleHandler(t, map[string]any{
 		"/v2/org/test-org/nico/expected-machine": []any{},
@@ -179,6 +191,35 @@ func TestValidateLifecycleFailsOnEmptyRequiredCollection(t *testing.T) {
 	assert.ErrorContains(t, err, "verify-expected-machine-inventory returned an empty collection")
 	assert.Assert(t, !result.Passed)
 	assert.Assert(t, !operationNamed(result.Operations, "verify-expected-machine-inventory").Passed)
+}
+
+func TestValidateLifecycleAllowsEmptyRackInventoryWithoutConfiguration(t *testing.T) {
+	handler := successfulLifecycleHandler(t, map[string]any{"/v2/org/test-org/nico/rack": []any{}})
+	result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), validLifecycleRequest())
+	assert.NilError(t, err)
+	assert.Assert(t, result.Passed)
+	op := operationNamed(result.Operations, "verify-site-topology")
+	assert.Assert(t, op.Passed)
+	assert.Equal(t, op.StatusCode, http.StatusOK)
+	assert.Equal(t, op.ActualTerminal, "count=0")
+}
+
+func TestValidateLifecycleRacklessFixtureStillFailsBrokenRackAPI(t *testing.T) {
+	for _, code := range []int{http.StatusForbidden, http.StatusOK} {
+		req := validLifecycleRequest()
+		fallback := successfulLifecycleHandler(t, nil)
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v2/org/test-org/nico/rack" {
+				writeLifecycleJSON(t, w, code, map[string]any{"message": "not a collection"})
+				return
+			}
+			fallback.ServeHTTP(w, r)
+		})
+		result, err := NewLifecycleHTTPClient(handlerHTTPClient(handler), false).ValidateLifecycle(context.Background(), req)
+		assert.Assert(t, err != nil)
+		assert.Assert(t, !result.Passed)
+		assert.Assert(t, !operationNamed(result.Operations, "verify-site-topology").Passed)
+	}
 }
 
 func TestValidateLifecycleFailsWhenDetailIDDoesNotMatch(t *testing.T) {

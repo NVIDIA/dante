@@ -298,8 +298,8 @@ which `export-nico-kubeconfig` fills with MicroK8s admin credentials.
 
 Worth stating plainly, because the target is a DGX: nothing here needs a GPU. No
 DSX task references CUDA or `nvidia-smi`, and `validate-nico-build-host` checks
-only Linux, `git`/`make`/`docker`, and free disk. Machine-a-Tron *simulates*
-managed hosts and the VM fleet is QEMU, so the whole stack is control plane. The
+only Linux, `git`/`make`/`docker`, and free disk. The VM fleet is QEMU,
+so the whole stack is control plane. The
 shared GPU runner groups (`nv-gpu-amd64-h100-1gpu`, `nv-gpu-amd64-a100-1gpu`)
 therefore buy nothing over `nv-cpu-general` for this workflow: the runner only
 has to be a Go toolchain plus an SSH client, which `linux-amd64-cpu4` already is.
@@ -335,9 +335,8 @@ result is committed at
 [`ci/dsx-nico-workspace/no-vm-lifecycle`](../dsx-nico-workspace/no-vm-lifecycle).
 `diff -r` against `canonical/` in that directory shows exactly what is given up.
 
-It also inverts the architecture. A Spark is Arm64 and Machine-a-Tron is
-`linux/amd64`, so an amd64 self-target run never performs the cross-build the
-real target has to. **A pass shows the NICo control plane deploys and tears down;
+It also changes the target architecture. A Spark is Arm64, so an amd64
+self-target run does not exercise the real target architecture. **A pass shows the NICo control plane deploys and tears down;
 it says nothing about Arm64.** `linux-amd64-cpu16` (16 vCPU, 64 GB) is a more
 realistic label than `cpu4` for this, since the runner is now also building
 images and hosting MicroK8s.
@@ -401,8 +400,8 @@ exposure is bounded; adopt NemoClaw's split if it ever accepts pull requests fro
 untrusted forks.
 
 Note that the runner architecture describes the machine running Dante, not the
-deployment target. The DSX workspace targets an Arm64 host, and its
-Machine-a-Tron image is `linux/amd64`; neither is exercised by a dry-run.
+deployment target. The DSX workspace targets an Arm64 host; target-specific
+image builds are not exercised by a dry-run.
 
 ## Adding a NICo workspace
 

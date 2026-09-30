@@ -70,6 +70,9 @@ import (
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site"
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets"
+	deploy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim"
+	destroy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_nico_stratum_sim"
+	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/integrate_nico_stratum_sim"
 	validate_rms "github.com/nvidia/dante/src/dante/tasks/dsx/validate_rms"
 	dummy "github.com/nvidia/dante/src/dante/tasks/dummy"
 	get_kube_config "github.com/nvidia/dante/src/dante/tasks/get_kube_config"
@@ -172,7 +175,7 @@ var (
 		"deploy-lls": deploy_lls.InitTask,
 		// deploy_memcached.InitTask located at tasks/deploy_memcached/lib.go:29:1,
 		"deploy-memcached": deploy_memcached.InitTask,
-		// deploy_nico.InitTask located at tasks/deploy_nico/lib.go:57:1,
+		// deploy_nico.InitTask located at tasks/deploy_nico/lib.go:56:1,
 		"deploy-nico": deploy_nico.InitTask,
 		// deploy_notifications.InitTask located at tasks/deploy_notifications/lib.go:31:1,
 		"deploy-notifications": deploy_notifications.InitTask,
@@ -208,7 +211,7 @@ var (
 		"destroy-k8s": destroy_k8s.InitTask,
 		// destroy_lls.InitTask located at tasks/destroy_lls/lib.go:32:1,
 		"destroy-lls": destroy_lls.InitTask,
-		// destroy_nico.InitTask located at tasks/destroy_nico/lib.go:42:1,
+		// destroy_nico.InitTask located at tasks/destroy_nico/lib.go:41:1,
 		"destroy-nico": destroy_nico.InitTask,
 		// destroy_notifications.InitTask located at tasks/destroy_notifications/lib.go:27:1,
 		"destroy-notifications": destroy_notifications.InitTask,
@@ -236,7 +239,7 @@ var (
 		"deploy-rms": deploy_rms.InitTask,
 		// deploy_rms_tests.InitTask located at tasks/dsx/deploy_rms_tests/lib.go:33:1,
 		"deploy-rms-tests": deploy_rms_tests.InitTask,
-		// deploy_stratum_sim.InitTask located at tasks/dsx/deploy_stratum_sim/lib.go:28:1,
+		// deploy_stratum_sim.InitTask located at tasks/dsx/deploy_stratum_sim/lib.go:30:1,
 		"deploy-stratum-sim": deploy_stratum_sim.InitTask,
 		// destroy_mock_aifactory_data.InitTask located at tasks/dsx/destroy_mock_aifactory_data/lib.go:26:1,
 		"destroy-mock-aifactory-data": destroy_mock_aifactory_data.InitTask,
@@ -254,6 +257,12 @@ var (
 		"prepare-nico-simulator-site": prepare_nico_simulator_site.InitTask,
 		// prepare_rms_stratumsim_assets.InitTask located at tasks/dsx/prepare_rms_stratumsim_assets/lib.go:26:1,
 		"prepare-rms-stratumsim-assets": prepare_rms_stratumsim_assets.InitTask,
+		// deploy_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/deploy_nico_stratum_sim/lib.go:38:1,
+		"deploy-nico-stratum-sim": deploy_nico_stratum_sim.InitTask,
+		// destroy_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/destroy_nico_stratum_sim/lib.go:29:1,
+		"destroy-nico-stratum-sim": destroy_nico_stratum_sim.InitTask,
+		// integrate_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/integrate_nico_stratum_sim/lib.go:37:1,
+		"integrate-nico-stratum-sim": integrate_nico_stratum_sim.InitTask,
 		// validate_rms.InitTask located at tasks/dsx/validate_rms/lib.go:33:1,
 		"validate-rms": validate_rms.InitTask,
 		// apply_event_bus_cert_resources.InitTask located at tasks/dsx-exchange/apply_event_bus_cert_resources/lib.go:25:1,

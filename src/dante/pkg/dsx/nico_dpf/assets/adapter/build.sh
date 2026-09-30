@@ -49,7 +49,7 @@ PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH" native_image -t nico-local-dpf/ho
 export PKR_VAR_nico_scout_binary=$DANTE_DPF_SCOUT
 # DPUs are ARM64 even when the managed hosts use x86 images. Rebuild shared
 # helpers after host-os has consumed the native binaries.
-for binary in flint vf-link devlink firmware-media hardware-init host-link platform-detect firmware-installer host-firmware-installer hbn-ip ovsdb-proxy; do
+for binary in flint devlink firmware-media hardware-init host-link vf-link ovsdb-proxy hbn-ip mlxconfig mlxdevm mlxfwreset mlnx-sf mlxprivhost platform-detect firmware-installer host-firmware-installer; do
   build_binary arm64 "$binary"
 done
 "$source_root/library/bmc/build-inputs.sh" "$NICO_LOCAL_IMAGE_ARCH"

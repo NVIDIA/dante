@@ -136,10 +136,12 @@ type Microk8sRequest struct {
 }
 
 type Microk8sResult struct {
-	Channel          string
-	ContainerRuntime string
-	KubeconfigPath   string
-	Status           string
+	CalicoAutodetectionMethod string
+	CalicoNodeIP              string
+	Channel                   string
+	ContainerRuntime          string
+	KubeconfigPath            string
+	Status                    string
 }
 
 type KubeconfigExportRequest struct {
@@ -154,25 +156,29 @@ type KubeconfigExportResult struct {
 }
 
 type LabConfigRequest struct {
-	RMSAPIURL            string
-	RMSEnforceTLS        bool
-	DPFEnabled           bool
-	DPFServiceRegistry   string
-	DPFHelmRepository    string
-	DPFImageTag          string
-	DPFChartVersion      string
-	DPFBFBURL            string
-	SourcePath           string
-	OutputPath           string
-	ReplaceExisting      bool
-	SiteName             string
-	MetalLBInternalRange string
-	MetalLBExternalRange string
-	LabAdminCIDR         string
-	LabOOBCIDR           string
-	SchedulableNodes     int
-	PostgresReplicas     int
-	VaultReplicas        int
+	RMSAPIURL     string
+	RMSEnforceTLS bool
+	// AdditionalPatches are trusted in-process extensions applied to the lab
+	// copy, never to the authoritative source checkout.
+	AdditionalPatches             []string
+	SkipMachineATronCompatibility bool
+	DPFEnabled                    bool
+	DPFServiceRegistry            string
+	DPFHelmRepository             string
+	DPFImageTag                   string
+	DPFChartVersion               string
+	DPFBFBURL                     string
+	SourcePath                    string
+	OutputPath                    string
+	ReplaceExisting               bool
+	SiteName                      string
+	MetalLBInternalRange          string
+	MetalLBExternalRange          string
+	LabAdminCIDR                  string
+	LabOOBCIDR                    string
+	SchedulableNodes              int
+	PostgresReplicas              int
+	VaultReplicas                 int
 }
 
 type LabConfigResult struct {

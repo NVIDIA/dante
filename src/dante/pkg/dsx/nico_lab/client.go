@@ -234,6 +234,12 @@ const validateSourceCheckoutScript = `if ! "${created}"; then
   # revisions do not ignore. Allow only its untracked directory entry; tracked
   # edits, a file/symlink at that path, and unrelated untracked files still fail.
   checkout_status="$(printf '%s\n' "${checkout_status}" | sed '\|^?? target-arm64-local/$|d')"
+  # prepare-nico-lab-config clones submodules into its own detached worktree,
+  # but git's submodule bookkeeping is shared across worktrees of the same
+  # repository, which can leave an empty, unpopulated submodule directory
+  # stub behind in this checkout too. Allow only those exact untracked
+  # directory entries; tracked edits or populated content there still fail.
+  checkout_status="$(printf '%s\n' "${checkout_status}" | sed -E '\#^\?\? (helm-prereqs/(doca-platform|nv-rms)|pxe/(ipxe/upstream|mkosi))/$#d')"
   if [ -n "${checkout_status}" ]; then
     echo "NICo source checkout has uncommitted changes: ${source_path}" >&2
     exit 1
@@ -957,22 +963,25 @@ printf 'DANTE_NICO_MICROK8S_CHANNEL=%%s\n' "${channel}"
 printf 'DANTE_NICO_KUBECONFIG=%%s\n' "${kubeconfig_path}"
 `, shellQuote(channel), shellQuote(kubeconfigPath), timeout, shellBool(req.InstallIfMissing),
 		timeout, shellBool(req.RestartExisting), timeout, bridgeNetfilterScript,
-		registryTrustScript.String(), proxyModeScript, timeout, shellJoin(addons), enableMicrok8sMultusScript,
+		registryTrustScript.String(), proxyModeScript, timeout, shellJoin(addons), configureMicrok8sCalicoScript(timeout)+enableMicrok8sMultusScript,
 		ipamBlockLimitScript,
 		shellBool(req.EnsureSchedulable), shellBool(req.EnableDNS), timeout,
 		timeout, timeout)
 
 	output, err := c.runWithEnv(script, map[string]string{"DANTE_NICO_SUDO_PASSWORD": req.SudoPassword})
 	result := Microk8sResult{
-		Channel:          markerValue(output, "DANTE_NICO_MICROK8S_CHANNEL"),
-		ContainerRuntime: "containerd",
-		KubeconfigPath:   markerValue(output, "DANTE_NICO_KUBECONFIG"),
-		Status:           markerValue(output, "DANTE_NICO_MICROK8S_STATUS"),
+		Channel:                   markerValue(output, "DANTE_NICO_MICROK8S_CHANNEL"),
+		ContainerRuntime:          "containerd",
+		KubeconfigPath:            markerValue(output, "DANTE_NICO_KUBECONFIG"),
+		Status:                    markerValue(output, "DANTE_NICO_MICROK8S_STATUS"),
+		CalicoAutodetectionMethod: markerValue(output, "DANTE_NICO_CALICO_AUTODETECTION"),
+		CalicoNodeIP:              markerValue(output, "DANTE_NICO_CALICO_NODE_IP"),
 	}
 	if dante_exec.DefaultExecMode == "dry-run" {
 		result.Channel = channel
 		result.KubeconfigPath = kubeconfigPath
 		result.Status = "dry-run"
+		result.CalicoAutodetectionMethod = "kubernetes-internal-ip"
 	}
 	if err != nil {
 		return result, fmt.Errorf("install or reuse MicroK8s on remote NICo host: %w", err)

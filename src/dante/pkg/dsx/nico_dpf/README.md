@@ -45,11 +45,16 @@ streamed task logs and dry-run recording for those operations.
 The workflow example is `docs/examples/dsx/dante-nico-dpf.yaml` at repository root.
 All DPF task flags default to enabled.
 
-DPU image builds use Ubuntu 24.04 with a 6.8 generic kernel and checksum-pinned
-DOCA 3.2.3 mlx5 runtime packages. The installer verifies the DKMS module, selects
-that kernel at boot, disables `openibd` so it cannot explicitly load the
-unsupported `mlx5_ib` module, and records the versions in `/usr/share/vm/dpu-driver`.
-This supplies the representor metering control required by paired OVN. Driver
-packages are downloaded during the image build; their kernel source is not part
-of the embedded DANTE source snapshot. Existing deployed DPU disks require an
-in-place installation and reboot to adopt this combination.
+The reference snapshot comes from published vmctl main at
+`9ebda356ed6c28c3457c164f73e625460ed5715e`, matching the vendored VM runtime.
+The DPF example uses stack format 0.1 with separate OOB, uplink, host-link,
+and secondary-uplink virtio NICs. Its first-boot template, renderer, hardware
+model, and verification scripts are imported together. Runtime source provenance
+and downstream adaptations are documented in `src/vm/UPSTREAM.md`.
+
+Rebuild DPU/BFB artifacts and recreate the DPF workspace to adopt the changed
+network topology. Existing deployed VMs are not migrated by updating sources.
+
+The DPU image includes simulated `mlxconfig`, `mlxdevm`, `mlxfwreset`,
+`mlnx-sf`, and `mlxprivhost` commands for the vmctl hardware model.
+Rebuild the DPU image and redeploy to restore these commands on existing VMs.

@@ -58,7 +58,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			return r, nil
 		}
 	}
-	client := stratumsim.NewClient(cluster, nil, dryRun)
+	client := stratumsim.NewEquipmentClient(cluster, nil, dryRun)
 	result, err := client.Destroy(context.Background(), stratumsim.DestroyRequest{
 		Namespace: t.conf.Namespace, Name: t.conf.Name, Confirm: t.conf.Confirm != nil && *t.conf.Confirm,
 	})

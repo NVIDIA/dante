@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 
+	simvisualizer "github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/visualizer"
+
 	"github.com/nvidia/dante/src/dante/pkg/dantai"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/managed_vm"
 	"github.com/nvidia/dante/src/dante/pkg/log"
@@ -90,14 +92,15 @@ type Config struct {
 	StatsFile                string        `helptext:"Path to static stats file (if not using live stats)"`
 	Theme                    string        `helptext:"Initial visualizer theme. Valid values are 'light' and 'dark'"`
 
-	OpenClawProxy tasks.VisualizerOpenClawProxyConfig `helptext:"OpenClaw dashboard reverse proxy configuration"`
-	HermesProxy   tasks.VisualizerHermesProxyConfig   `helptext:"NemoHermes dashboard reverse proxy configuration"`
-	OpenAPIProxy  tasks.VisualizerHTTPProxyConfig     `helptext:"NICo OpenAPI Swagger UI reverse proxy configuration"`
-	NICoUI        tasks.VisualizerNICoUIConfig        `helptext:"Embedded NICo UI configuration"`
-	NICoK8sProxy  tasks.VisualizerHTTPProxyConfig     `helptext:"NICo Kubernetes status reverse proxy configuration"`
-	NICoRESTProxy tasks.VisualizerHTTPProxyConfig     `helptext:"NICo REST API reverse proxy configuration"`
-	TemporalProxy tasks.VisualizerHTTPProxyConfig     `helptext:"NICo Temporal UI reverse proxy configuration"`
-	KeycloakProxy tasks.VisualizerHTTPProxyConfig     `helptext:"NICo Keycloak reverse proxy configuration"`
+	OpenClawProxy   tasks.VisualizerOpenClawProxyConfig `helptext:"OpenClaw dashboard reverse proxy configuration"`
+	HermesProxy     tasks.VisualizerHermesProxyConfig   `helptext:"NemoHermes dashboard reverse proxy configuration"`
+	OpenAPIProxy    tasks.VisualizerHTTPProxyConfig     `helptext:"NICo OpenAPI Swagger UI reverse proxy configuration"`
+	NICoUI          tasks.VisualizerNICoUIConfig        `helptext:"Embedded NICo UI configuration"`
+	NICoK8sProxy    tasks.VisualizerHTTPProxyConfig     `helptext:"NICo Kubernetes status reverse proxy configuration"`
+	NICoRESTProxy   tasks.VisualizerHTTPProxyConfig     `helptext:"NICo REST API reverse proxy configuration"`
+	TemporalProxy   tasks.VisualizerHTTPProxyConfig     `helptext:"NICo Temporal UI reverse proxy configuration"`
+	KeycloakProxy   tasks.VisualizerHTTPProxyConfig     `helptext:"NICo Keycloak reverse proxy configuration"`
+	StratumSIMProxy tasks.VisualizerHTTPProxyConfig     `helptext:"StratumSIM API reverse proxy configuration"`
 
 	UseLiveReport bool `helptext:"Use live report data from running DANTE instance"`
 
@@ -121,6 +124,9 @@ type Server struct {
 func NewServer(conf Config) (Server, error) {
 	if conf.Host == "" {
 		conf.Host = "127.0.0.1"
+	}
+	if err := validateVisualizerEndpoints(conf); err != nil {
+		return Server{}, err
 	}
 
 	m := http.NewServeMux()
@@ -215,6 +221,10 @@ func NewServer(conf Config) (Server, error) {
 	if keycloakProxy.Enabled != nil && *keycloakProxy.Enabled {
 		registerHTTPProxyHandler(m, keycloakProxy, "NICo Keycloak")
 	}
+	stratumSIMProxy := NormalizeStratumSIMProxyConfig(conf.StratumSIMProxy)
+	if stratumSIMProxy.Enabled != nil && *stratumSIMProxy.Enabled {
+		registerStratumSIMProxyHandler(m, stratumSIMProxy)
+	}
 	m.Handle("/visualizer-config.json", &configReporter{
 		config: ClientConfig{
 			Theme: normalizeTheme(conf.Theme),
@@ -255,6 +265,66 @@ func NewServer(conf Config) (Server, error) {
 		Handler: handler,
 	}
 	return Server{conf: conf, server: svr}, nil
+}
+
+func validateVisualizerEndpoints(conf Config) error {
+	sim := NormalizeStratumSIMProxyConfig(conf.StratumSIMProxy)
+	if sim.Enabled == nil || !*sim.Enabled {
+		return nil
+	}
+	type endpoint struct {
+		name    string
+		enabled bool
+		path    string
+		port    int
+	}
+	openClaw := NormalizeOpenClawProxyConfig(conf.OpenClawProxy)
+	hermes := NormalizeHermesProxyConfig(conf.HermesProxy)
+	proxies := []endpoint{
+		{"OpenClaw", openClaw.Enabled == nil || *openClaw.Enabled, openClaw.Path, openClaw.LocalPort},
+		{"NemoHermes", hermes.Enabled == nil || *hermes.Enabled, hermes.Path, hermes.LocalPort},
+	}
+	for _, proxy := range []struct {
+		name string
+		conf tasks.VisualizerHTTPProxyConfig
+	}{
+		{"NICo OpenAPI", NormalizeOpenAPIProxyConfig(conf.OpenAPIProxy)},
+		{"NICo Kubernetes", NormalizeNICoKubernetesProxyConfig(conf.NICoK8sProxy)},
+		{"NICo REST", NormalizeNICoRESTProxyConfig(conf.NICoRESTProxy)},
+		{"NICo Temporal", NormalizeTemporalProxyConfig(conf.TemporalProxy)},
+		{"NICo Keycloak", NormalizeKeycloakProxyConfig(conf.KeycloakProxy)},
+		{"StratumSIM", NormalizeStratumSIMProxyConfig(conf.StratumSIMProxy)},
+	} {
+		if proxy.name == "StratumSIM" {
+			if err := simvisualizer.ValidateHost(proxy.conf.Enabled != nil && *proxy.conf.Enabled, proxy.conf.LocalHost); err != nil {
+				return err
+			}
+		}
+		proxies = append(proxies, endpoint{proxy.name, proxy.conf.Enabled != nil && *proxy.conf.Enabled, proxy.conf.Path, proxy.conf.LocalPort})
+	}
+	owners := make(map[int]string, len(proxies))
+	paths := make(map[string]string, len(proxies))
+	if conf.Port > 0 {
+		owners[conf.Port] = "Visualizer"
+	}
+	for _, proxy := range proxies {
+		if !proxy.enabled {
+			continue
+		}
+		if proxy.port < 1 || proxy.port > 65535 {
+			return fmt.Errorf("%s proxy local port must be between 1 and 65535", proxy.name)
+		}
+		if owner, found := owners[proxy.port]; found {
+			return fmt.Errorf("visualizer proxy local port %d is shared by %s and %s; enabled proxy ports must be distinct", proxy.port, owner, proxy.name)
+		}
+		owners[proxy.port] = proxy.name
+		path := normalizeHandlerPath(proxy.path)
+		if owner, found := paths[path]; found {
+			return fmt.Errorf("visualizer proxy path %s is shared by %s and %s; enabled proxy paths must be distinct", path, owner, proxy.name)
+		}
+		paths[path] = proxy.name
+	}
+	return nil
 }
 
 func (s staticHandler) getReportContent(conf Config) (string, error) {

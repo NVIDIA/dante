@@ -90,10 +90,10 @@ func TestNicoOpenAPIWorkflowsOnlyManageDocumentation(t *testing.T) {
 
 func TestNicoCIExampleDryRun(t *testing.T) {
 	results := runNicoExampleDryRun(t, "ci/workspaces/dsx/dante.yaml", "deploy-and-destroy-nico-microk8s")
-	if results.DeployNico == nil || results.DeployNico.NicoAddMachineATronInstance == nil ||
+	if results.DeployNico == nil ||
 		results.PopulateMockAifactoryData == nil || results.DestroyMockAifactoryData == nil ||
 		results.DestroyNico == nil || results.DestroyNico.DestroyNicoMicrok8s == nil {
-		t.Fatal("the CI workflow did not complete its simulator, mock-data and cluster lifecycle")
+		t.Fatal("the CI workflow did not complete its mock-data and cluster lifecycle")
 	}
 }
 

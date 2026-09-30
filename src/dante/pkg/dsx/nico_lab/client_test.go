@@ -62,6 +62,10 @@ func TestSourceCheckoutAllowsOnlyUntrackedDPFBuildOutput(t *testing.T) {
 		{name: "file or symlink", status: "?? target-arm64-local\n", wantError: true},
 		{name: "similar directory", status: "?? target-arm64-local-backup/\n", wantError: true},
 		{name: "status failure", statusExit: "128", wantError: true},
+		{name: "stray lab worktree submodule stub", status: "?? helm-prereqs/doca-platform/\n?? helm-prereqs/nv-rms/\n?? pxe/ipxe/upstream/\n?? pxe/mkosi/\n"},
+		{name: "tracked edit inside stray submodule stub", status: " M helm-prereqs/doca-platform/file\n", wantError: true},
+		{name: "submodule stub file or symlink", status: "?? helm-prereqs/doca-platform\n", wantError: true},
+		{name: "similar submodule directory", status: "?? helm-prereqs/doca-platform-backup/\n", wantError: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			// Exercise the remote guard with a fixture, without invoking Git.
@@ -652,7 +656,7 @@ func TestPrepareLabConfigScriptForcesAbsoluteNICoServiceDNS(t *testing.T) {
 		PostgresReplicas:     1,
 		VaultReplicas:        1,
 	}
-	script, err := buildPrepareLabConfigScript(
+	script, err := BuildPrepareLabConfigScript(
 		req,
 		"/srv/nico/infra-controller",
 		"/srv/nico/infra-controller-dante-lab",
@@ -704,7 +708,7 @@ func TestPrepareLabConfigScriptAcceptsSupportedVaultAddresses(t *testing.T) {
 		PostgresReplicas:     1,
 		VaultReplicas:        1,
 	}
-	script, err := buildPrepareLabConfigScript(
+	script, err := BuildPrepareLabConfigScript(
 		req,
 		"/srv/nico/infra-controller",
 		"/srv/nico/infra-controller-dante-lab",
@@ -1012,6 +1016,7 @@ func TestDeployMicrok8sDryRun(t *testing.T) {
 	assert.Equal(t, result.ContainerRuntime, "containerd")
 	assert.Equal(t, result.KubeconfigPath, "/home/devtech1/.kube/config")
 	assert.Equal(t, result.Status, "dry-run")
+	assert.Equal(t, result.CalicoAutodetectionMethod, "kubernetes-internal-ip")
 }
 
 func TestExportMicrok8sKubeconfigDryRunDoesNotWriteCredentials(t *testing.T) {

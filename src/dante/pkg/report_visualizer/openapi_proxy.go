@@ -59,6 +59,9 @@ func normalizeHTTPProxyConfig(conf tasks.VisualizerHTTPProxyConfig, defaultPath 
 	if conf.LocalPort == 0 {
 		conf.LocalPort = defaultPort
 	}
+	if conf.RemotePort == 0 {
+		conf.RemotePort = conf.LocalPort
+	}
 	return conf
 }
 
@@ -94,11 +97,12 @@ func httpProxyURL(conf tasks.WorkflowConfig, proxyConf tasks.VisualizerHTTPProxy
 }
 
 type httpEndpointProxyHandler struct {
-	conf         tasks.VisualizerHTTPProxyConfig
-	serviceName  string
-	readOnly     bool
-	allowedPaths map[string]struct{}
-	bearerTokens bearerTokenProvider
+	conf           tasks.VisualizerHTTPProxyConfig
+	serviceName    string
+	readOnly       bool
+	allowedPaths   map[string]struct{}
+	bearerTokens   bearerTokenProvider
+	modifyResponse func(*http.Response, string) error
 }
 
 func registerHTTPProxyHandler(m *http.ServeMux, conf tasks.VisualizerHTTPProxyConfig, serviceName string) {
@@ -181,6 +185,9 @@ func (h *httpEndpointProxyHandler) ServeHTTP(w http.ResponseWriter, req *http.Re
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		rewriteProxyHeaders(resp, conf.Path)
+		if h.modifyResponse != nil {
+			return h.modifyResponse(resp, conf.Path)
+		}
 		return nil
 	}
 	proxy.ServeHTTP(w, req)

@@ -134,6 +134,11 @@ func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
 			})
 		case http.MethodDelete + " " + root + "/expected-machine/expected-1":
 			w.WriteHeader(http.StatusNoContent)
+		case http.MethodPost + " " + root + "/site-explorer/endpoint/action":
+			var request map[string]any
+			assert.NilError(t, json.NewDecoder(r.Body).Decode(&request))
+			assert.Equal(t, request["action"], "ReExplore")
+			writeLifecycleJSON(t, w, http.StatusOK, request)
 		case http.MethodGet + " " + root + "/machine":
 			assert.Equal(t, r.URL.Query().Get("includeMetadata"), "true")
 			writeLifecycleJSON(t, w, http.StatusOK, []any{map[string]any{
@@ -175,6 +180,8 @@ func TestMachineFlowSessionExercisesTypedOperations(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Equal(t, len(listed), 1)
 	assert.Equal(t, listed[0].ID, "expected-1")
+	_, err = session.TriggerSiteExplorerEndpointAction(context.Background(), site.ID, "192.168.50.250", "ReExplore")
+	assert.NilError(t, err)
 	machine, _, err := session.GetMachine(context.Background(), expected.MachineID)
 	assert.NilError(t, err)
 	assert.Equal(t, machine.Status, "Ready")

@@ -256,11 +256,15 @@ state_tmp=''
 
 ready=false
 for _ in $(seq 1 30); do
-  if curl --fail --silent "http://127.0.0.1:${port}/version" >/dev/null; then
+  # Snap wrappers can temporarily change argv while starting kubectl. Keep
+  # waiting while the launched process exists, but require full ownership
+  # together with HTTP readiness before reporting success.
+  if process_is_owned "${proxy_pid}" "${proxy_start}" "${nonce}" &&
+      curl --fail --silent --connect-timeout 2 --max-time 3 "http://127.0.0.1:${port}/version" >/dev/null; then
     ready=true
     break
   fi
-  process_is_owned "${proxy_pid}" "${proxy_start}" "${nonce}" || break
+  kill -0 "${proxy_pid}" 2>/dev/null || break
   sleep 1
 done
 if [ "${ready}" != true ]; then

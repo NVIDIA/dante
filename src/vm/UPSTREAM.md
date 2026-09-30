@@ -5,23 +5,22 @@ SPDX-License-Identifier: Apache-2.0
 
 # Vendored vm source
 
-Refreshed on 2026-09-28 from committed vmctl `main`, revision
-`9a26876710886a38053fa9934aed830f0f21b510` (native QEMU 10.2.4).
-`source-manifest.sha256` records the unmodified source inputs; its SHA-256 is
-`559a9480ce41ef11dde67d8d8d2f989e2efb4edec8563b1d5e50600b478054f6`.
+Refreshed on 2026-09-30 from published vmctl `main`, revision
+`9ebda356ed6c28c3457c164f73e625460ed5715e`, cloned over SSH from
+`git@github.com:NVIDIA-dev/vmctl.git`. The runtime and embedded DPF reference
+use the same checkout. `source-manifest.sha256` records the unmodified runtime
+inputs; its SHA-256 is
+`2460bc90c87e1a176af2fb0d58add3e96182c8a4fbbebc057dc6bca591567fff`.
 
 DANTE rehomes `github.com/nvidia-dev/vmctl` to
 `github.com/nvidia/dante/src/vm`. The snapshot includes production Go code,
 embedded state migrations and native QEMU build inputs, the public device SDK,
-the mlx5 model, and the BMC virsh adapter. General upstream test suites, examples,
-generated binaries, VM images, caches, runtime state, and Git metadata are
-excluded. DANTE-specific regression tests are retained and adapted to the new
-APIs. Selected mlx5 HCA-policy tests cover DOCA Ethernet initialization, including
-signature-error drain policy and empty special-context queries without RDMA keys.
+the mlx5 model, and the BMC virsh adapter. General upstream test suites,
+examples, generated binaries, VM images, caches, runtime state, and Git metadata
+are excluded from the runtime. Existing DANTE regression tests are retained.
 
-This refresh upgrades managed native QEMU to 10.2.4 and includes upstream
-PCI-placement and durable power-operation updates. Install it with its matching daemon and native QEMU
-support. Existing runtime state must be backed up before upgrading a host.
+This refresh includes upstream firmware OCI packages and schema migration 46.
+Install the VM client with its matching daemon and native QEMU support.
 
 ## DANTE adaptations
 
@@ -40,14 +39,31 @@ support. Existing runtime state must be backed up before upgrading a host.
 
 ## Embedded DPF reference
 
-The embedded `nico_dpf/assets/reference` snapshot refreshes `internal`, `pkg`,
-`devices/mlx5`, and `examples/nico-local-dpf` from the same commit, run through
-`src/dante/scripts/import_nico_dpf.py`. Its `manifest.json` records every
-imported file digest. This refresh imports upstream main's current
-`examples/nico-local-dpf` tree as-is, including its device topology and test
-layout; it no longer preserves a DANTE-specific topology distinct from
-upstream's. See "2026-09-28 device build and SDK refresh" below for the
-resulting DANTE-side test breakage this surfaced.
+The complete source dependency closure selected by
+`src/dante/scripts/import_nico_dpf.py` is imported from the same published
+revision without content patches. Its `manifest.json` records every imported
+file digest. Reproduce and verify the import using that revision's checkout:
+
+```sh
+python3 src/dante/scripts/import_nico_dpf.py /path/to/vmctl
+python3 src/dante/scripts/import_nico_dpf.py /path/to/vmctl --check
+```
+
+Published main uses stack format 0.1 and four virtio NICs per DPU: OOB, primary
+uplink, host link, and secondary uplink. The first-boot template's slot-7 host
+lookup now matches the stack. The renderer, image templates, hardware shims,
+and verification scripts are imported together; the previous native-device
+0.5 DPF topology is replaced. The VM runtime continues to support both stack
+formats and native mlx5 devices for other workflows.
+
+The DANTE adapter remains outside the imported snapshot. Its regression test
+executes first-boot NIC renames against all three rendered DPUs and requires
+serial publication before hardware-init restart. Rebuild the DPU/BFB artifacts
+and recreate the DPF workspace to adopt this topology; this source refresh
+does not change an already running attempt.
+
+The sections below describe previous imports and their limitations, superseded
+by this coherent refresh.
 
 ## 2026-09-28 device build and SDK refresh
 

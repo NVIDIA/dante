@@ -31,6 +31,60 @@ def module(name):
 
 
 class AdapterTests(unittest.TestCase):
+    def test_first_boot_nic_renames_match_rendered_stack(self):
+        """Execute image-owned NIC setup with the rendered PCI inventory."""
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        example = self.runtime/"source/examples/nico-local-dpf"
+        stack = yaml.safe_load((example/"vm.yaml").read_text())
+        template = (example/"dpu/Image.pkr.hcl").read_text()
+        setup = template.split("      rename_interface() {", 1)[1]
+        setup = "rename_interface() {" + setup.split("      # p0 is a transparent wire", 1)[0]
+        setup = setup.replace("$${", "${")
+        for number in range(1, 4):
+            with self.subTest(dpu=number):
+                vm = stack["vms"][f"nico-local-dpf-dpu-{number}"]
+                work = self.runtime/f"first-boot-{number}"
+                work.mkdir()
+                net = work/"net"
+                net.mkdir()
+                slots = (3, 4, 7, 8)
+                discovery = []
+                for slot, nic in zip(slots, vm["nics"]):
+                    name = f"enp0s{slot}"
+                    (net/name).mkdir()
+                    (net/name/"address").write_text(nic["mac"] + "\n")
+                    discovery.append(f'00:{slot:02x}.0) echo {name};;')
+                secondary = next(nic["mac"] for nic in vm["nics"]
+                                 if nic["network"] == f"nico-local-dpf-uplink-{number}b")
+                (work/"serial").write_text(vm["smbios"]["serial"] + "\n")
+                environment = work/"environment"
+                runner = work/"setup.sh"
+                runner.write_text("set -eu\n" +
+                    "interface_for_pci_slot() { case $1 in " + " ".join(discovery) +
+                    " *) return 1;; esac; }\n" +
+                    f"secondary_fabric_mac() {{ echo {secondary}; }}\n" +
+                    'interface_for_mac() { for dev in "$TEST_NET"/*; do '
+                    '[ "$(cat "$dev/address")" != "$1" ] || { basename "$dev"; return; }; done; return 1; }\n' +
+                    'ip() { [ "$1 $2 $3" = "link set dev" ]; '
+                    '[ -d "$TEST_NET/$4" ]; if [ "$5" = name ]; then '
+                    '[ ! -e "$TEST_NET/$6" ]; mv "$TEST_NET/$4" "$TEST_NET/$6"; fi; }\n' +
+                    'systemctl() { if [ "$1" = restart ]; then '
+                    '[ "$2" = nico-local-hardware-init.service ]; '
+                    'for dev in oob_net0 host0 p0 p1; do [ -d "$TEST_NET/$dev" ]; done; '
+                    'grep -qx "DPU_SERIAL=$EXPECTED_SERIAL" "$TEST_ENVIRONMENT"; '
+                    'touch "$TEST_RESTARTED"; fi; }\n' +
+                    setup.replace("/sys/class/net", str(net))
+                         .replace("/sys/class/dmi/id/product_serial", str(work/"serial"))
+                         .replace("/etc/vm/environment", str(environment)))
+                result = subprocess.run(["sh", str(runner)], capture_output=True, text=True,
+                    env={**os.environ, **{key: str(value["value"]) for key, value in vm["env"].items()},
+                         "TEST_NET": str(net), "TEST_ENVIRONMENT": str(environment),
+                         "TEST_RESTARTED": str(work/"restarted"),
+                         "EXPECTED_SERIAL": vm["smbios"]["serial"]}, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((work/"restarted").exists())
+                self.assertEqual((net/"p1/address").read_text().strip(), secondary)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
