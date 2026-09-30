@@ -76,7 +76,9 @@ Small wiring points deliberately remain in the host application:
   these hooks are no-ops.
 - `pkg/dsx/nico_factory` predates this integration and owns a separate,
   simulator-aware managed-host factory; it is not part of the removable
-  plugin surface.
+  plugin surface. Its `tasks/dsx/connect_nico_simulator_fleet/lib_test.go`
+  integration test supplies the upstream equipment result type to verify RMS
+  result handling.
 - `tasks/types.go`, `core/lib.go` and `pkg/report_visualizer` carry/register the
   `stratumsim_proxy` setting. Simulator response policy lives in this package;
   shared routing and proxy transport remain in the Visualizer.
@@ -98,7 +100,9 @@ rejects direct dependencies from this plugin onto the VM lifecycle client.
    generator skill's StratumSIM reference/entry and plugin-specific configuration
    example test (`pkg/config/nico_stratumsim_examples_test.go`).
 3. Remove the lab config embedding/`lab.Apply` wiring and the validation hook
-   calls/imports listed above. Keep generic NICo readiness and VM behavior.
+   calls/imports listed above. Update the simulator-fleet integration test's
+   equipment result fixture if that result type is removed. Keep generic NICo
+   readiness and VM behavior.
 4. Remove the StratumSIM Visualizer config field, core forwarding and proxy
    registration/URL/validation entries and their wiring tests.
 5. Run `just dante-build` to regenerate registry/config code, then

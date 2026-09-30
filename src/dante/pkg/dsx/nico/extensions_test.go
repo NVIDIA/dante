@@ -49,6 +49,53 @@ func TestLongRunningSessionRefreshesOnceAcrossConcurrentOperations(t *testing.T)
 	}
 }
 
+func TestConcurrentUnauthorizedReadsRenewSessionOnce(t *testing.T) {
+	const workers = 20
+	var authentication, observations, rejected atomic.Int32
+	allRejected := make(chan struct{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			authentication.Add(1)
+			writeLifecycleJSON(t, w, http.StatusOK, map[string]string{"access_token": "fresh"})
+			return
+		}
+		if r.Header.Get("Authorization") == "Bearer expired" {
+			if rejected.Add(1) == workers {
+				close(allRejected)
+			}
+			select {
+			case <-allRejected:
+			case <-ctx.Done():
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer fresh" {
+			http.Error(w, "wrong identity", http.StatusUnauthorized)
+			return
+		}
+		observations.Add(1)
+		writeLifecycleJSON(t, w, http.StatusOK, map[string]string{"id": "resource"})
+	}))
+	defer server.Close()
+	session := &MachineFlowSession{client: NewLifecycleHTTPClient(server.Client(), false), req: LifecycleRequest{BaseURL: server.URL, TokenURL: server.URL + "/token", Organization: "test"}, token: "expired"}
+	var group sync.WaitGroup
+	for range workers {
+		group.Go(func() {
+			_, err := session.DoJSON(ctx, "observe", http.MethodGet, "/instance", "/instance", nil, []int{http.StatusOK}, nil)
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	group.Wait()
+	if authentication.Load() != 1 || observations.Load() != workers || rejected.Load() != workers {
+		t.Fatalf("auth=%d reads=%d rejected=%d", authentication.Load(), observations.Load(), rejected.Load())
+	}
+}
+
 func TestScopedAdminTransportRejectsRevokedOrDifferentIdentity(t *testing.T) {
 	cert := &ClientCertificate{privateKeyPEM: []byte("test")}
 	original := NewClient("")

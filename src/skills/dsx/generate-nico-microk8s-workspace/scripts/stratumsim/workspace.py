@@ -8,12 +8,12 @@ import hashlib
 from pathlib import Path
 
 from generate_workspace import (
-    WORKFLOW_FILES as LEGACY_FILES, VM_LIFECYCLE_TASKS,
+    WORKFLOW_FILES as LEGACY_FILES, ALL_VM_LIFECYCLE_STAGES,
     apply_minimum_disk_gb, render_workflow, resolve_git_sha, resolve_ssh_key_path,
 )
 
 WORKFLOW_FILES = ("dante-deploy-nico-stratumsim.yaml", "dante-destroy-nico-stratumsim.yaml")
-FORBIDDEN = (*VM_LIFECYCLE_TASKS, "nico-add-machine-a-tron-instance",
+FORBIDDEN = (*ALL_VM_LIFECYCLE_STAGES, "nico-add-machine-a-tron-instance",
              "destroy-nico-machine-a-tron", "populate-mock-aifactory-data",
              "destroy-mock-aifactory-data", "nico/machine-a-tron", "nico-mat")
 
@@ -86,23 +86,23 @@ def generate_stratumsim_workspace(args):
                 if performance_profile:
                     text = text.replace("  integrate-nico-stratum-sim:\n", "  integrate-nico-stratum-sim:\n    dataset_performance_profile: " + performance_profile + "\n", 1)
                 if performance_profile == "stress":
-                    prepare = "  prepare-nico-lab-config:\n"
+                    prepare = "    prepare-nico-lab-config:\n"
                     if text.count(prepare) != 1:
                         raise ValueError("expected one dedicated lab preparation task")
-                    text = text.replace(prepare, prepare + "    stratumsim_dataset_performance_profile: stress\n", 1)
-                    marker = "      unbound.enabled: false\n"
+                    text = text.replace(prepare, prepare + "      stratumsim_dataset_performance_profile: stress\n", 1)
+                    marker = "        unbound.enabled: false\n"
                     if text.count(marker) != 1:
                         raise ValueError("expected one NICo Core values block for stress CPU allowance")
-                    text = text.replace(marker, marker + "      nico-api.resources.limits.cpu: 8\n"
-                                        "      nico-api.terminationGracePeriodSeconds: 30\n", 1)
-                    agent = re.search(r"(?ms)^  deploy-nico-site-agent:\n.*?(?=^  \S|\Z)", text)
-                    if not agent or agent[0].count("    values:\n") != 1:
+                    text = text.replace(marker, marker + "        nico-api.resources.limits.cpu: 8\n"
+                                        "        nico-api.terminationGracePeriodSeconds: 30\n", 1)
+                    agent = re.search(r"(?ms)^    deploy-nico-site-agent:\n.*?(?=^ {2,4}\S|\Z)", text)
+                    if not agent or agent[0].count("      values:\n") != 1:
                         raise ValueError("expected one site-agent values block for stress inventory cadence")
-                    agent_body = agent[0].replace("    values:\n", "    values:\n      envConfig.TEMPORAL_INVENTORY_SCHEDULE: '@every 30s'\n"
-                                                "      resources.requests.cpu: 500m\n"
-                                                "      resources.requests.memory: 256Mi\n"
-                                                "      resources.limits.cpu: 2\n"
-                                                "      resources.limits.memory: 1Gi\n", 1)
+                    agent_body = agent[0].replace("      values:\n", "      values:\n        envConfig.TEMPORAL_INVENTORY_SCHEDULE: '@every 30s'\n"
+                                                "        resources.requests.cpu: 500m\n"
+                                                "        resources.requests.memory: 256Mi\n"
+                                                "        resources.limits.cpu: 2\n"
+                                                "        resources.limits.memory: 1Gi\n", 1)
                     text = text[:agent.start()] + agent_body + text[agent.end():]
                     # Stress runs are benchmarks: fail once, with one shared
                     # enrollment/UI budget rather than hiding failed attempts.
