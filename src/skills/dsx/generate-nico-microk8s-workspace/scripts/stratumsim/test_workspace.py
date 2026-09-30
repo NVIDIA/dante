@@ -15,14 +15,13 @@ from stratumsim.workspace import FORBIDDEN, WORKFLOW_FILES, generate_stratumsim_
 
 class StratumSIMWorkspaceTests(unittest.TestCase):
     def test_legacy_generator_runs_without_plugin_installed(self):
-        # Copy the legacy entrypoint and its DPF dependency, not this optional package.
+        # Copy the standalone legacy entrypoint, not this optional package.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             scripts = root / "src/skills/dsx/generate-nico-microk8s-workspace/scripts"
             scripts.mkdir(parents=True)
             entrypoint = scripts / "generate_workspace.py"
             shutil.copy2(Path(__file__).resolve().parents[1] / "generate_workspace.py", entrypoint)
-            shutil.copy2(Path(__file__).resolve().parents[1] / "dpf_workspace.py", scripts / "dpf_workspace.py")
             result = subprocess.run([sys.executable, str(entrypoint), "--help"],
                                     capture_output=True, text=True, check=True)
             self.assertIn("--no-vm-lifecycle", result.stdout)
@@ -63,11 +62,13 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
                 self.assertEqual("envConfig.TEMPORAL_INVENTORY_SCHEDULE: '@every 30s'" in deploy, mode == "dataset")
                 config = yaml.safe_load(deploy)['tasks']['integrate-nico-stratum-sim']
                 tasks = yaml.safe_load(deploy)['tasks']
-                self.assertEqual(tasks['prepare-nico-lab-config'].get('stratumsim_dataset_performance_profile'),
+                deploy_stages = tasks['deploy-nico']
+                self.assertEqual(deploy_stages['prepare-nico-lab-config'].get('stratumsim_dataset_performance_profile'),
                                  'stress' if mode == 'dataset' else None)
                 if mode == 'dataset':
-                    self.assertEqual(tasks['deploy-nico-site-agent']['values']['resources.requests.cpu'], '500m')
-                    self.assertEqual(tasks['deploy-nico-site-agent']['values']['resources.limits.cpu'], 2)
+                    self.assertEqual(deploy_stages['deploy-nico-site-agent']['values']['resources.requests.cpu'], '500m')
+                    self.assertEqual(deploy_stages['deploy-nico-site-agent']['values']['resources.limits.cpu'], 2)
+                    self.assertEqual(deploy_stages['deploy-nico-core']['values']['nico-api.resources.limits.cpu'], 8)
                 self.assertEqual(config['max_retries'], 1 if mode == 'dataset' else 5)
                 self.assertEqual(config['discovery_timeout_seconds'], 1200)
 
@@ -95,14 +96,20 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
             generate_stratumsim_workspace(args)
             text = (args.output / WORKFLOW_FILES[0]).read_text()
             self.assertIn('dataset_racks: ["*"]', text)
-            tasks = yaml.safe_load(text)["tasks"]
+            config = yaml.safe_load(text)
+            tasks = config["tasks"]
             namespace = tasks["deploy-nico-stratum-sim"]["namespace"]
             self.assertTrue(namespace.startswith("stratumsim-dataset-"))
             self.assertEqual(tasks["integrate-nico-stratum-sim"]["stratumsim_namespace"], namespace)
-            self.assertIn(namespace, tasks["diagnose-nico"]["namespaces"])
-            validation_namespaces = [entry["name"] for entry in tasks["validate-nico"]["namespaces"]]
-            self.assertIn(namespace, validation_namespaces)
+            deploy_stages = tasks["deploy-nico"]
+            # NICo stage validation precedes creation of the simulator. Its
+            # dataset readiness belongs to integrate-nico-stratum-sim instead.
+            self.assertNotIn(namespace, deploy_stages["diagnose-nico"]["namespaces"])
+            validation_namespaces = [entry["name"] for entry in deploy_stages["validate-nico"]["namespaces"]]
+            self.assertNotIn(namespace, validation_namespaces)
             self.assertNotIn("stratumsim", validation_namespaces)
+            self.assertEqual(config["workflows"]["deploy-nico-stratumsim"],
+                             ["deploy-nico", "deploy-nico-stratum-sim", "integrate-nico-stratum-sim"])
             destroy = yaml.safe_load((args.output / WORKFLOW_FILES[1]).read_text())["tasks"]
             self.assertEqual(destroy["destroy-nico-stratum-sim"]["namespace"], namespace)
             self.assertIn("expected_machine_count: 1", text)  # generic validator minimum; dataset has exact gates

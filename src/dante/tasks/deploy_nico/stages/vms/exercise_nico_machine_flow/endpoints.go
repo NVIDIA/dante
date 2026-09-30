@@ -14,7 +14,6 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
-	"github.com/nvidia/dante/src/dante/tasks"
 )
 
 // Forwarded token requests must use the issuer hostname trusted by REST.
@@ -70,16 +69,23 @@ func (t stage) machineFlowRequest(contract nico.OpenAPIContract) (nico.MachineFl
 
 // machineFlowHTTPClient returns an *http.Client whose requests still
 // physically connect through DANTE's existing local SSH port-forwards
-// (restProxy/keycloakProxy's LocalHost:LocalPort), but with the HTTP Host
-// header rewritten to the real cluster-internal Service DNS name for
-// whichever of those two forwards the request is going to. See the package
-// doc comment above nicoRESTServiceHost for why this is needed. Only
+// (restProxy/keycloakProxy's LocalHost:LocalPort), with the token Host matching
+// the issuer trusted by REST. Managed development auth trusts the tunnel
+// address; other deployments default to the cluster Service DNS name. Only
 // rewrites the two forwarded addresses -- an operator-supplied
 // t.conf.APIBaseURL/APITokenURL pointing somewhere else passes through
 // unmodified, since real endpoints don't have this issuer-mismatch problem
 // in the first place.
-func machineFlowHTTPClient(restProxy, keycloakProxy tasks.VisualizerHTTPProxyConfig, tokenHost string, insecureSkipVerify bool, timeout time.Duration) *http.Client {
-	if strings.TrimSpace(tokenHost) == "" {
+func (t stage) machineFlowHTTPClient(insecureSkipVerify bool, timeout time.Duration) *http.Client {
+	restProxy := report_visualizer.NormalizeNICoRESTProxyConfig(t.workflowConf.Global.Visualizer.NICoRESTProxy)
+	keycloakProxy := report_visualizer.NormalizeKeycloakProxyConfig(t.workflowConf.Global.Visualizer.KeycloakProxy)
+	nicoUI := report_visualizer.NormalizeNICoUIConfig(t.workflowConf.Global.Visualizer.NICoUI)
+	tokenHost := strings.TrimSpace(t.conf.APITokenHost)
+	if tokenHost == "" && nicoUI.DevelopmentAuth.Enabled != nil && *nicoUI.DevelopmentAuth.Enabled {
+		// deploy-nico-rest registers this address as externalBaseURL.
+		tokenHost = net.JoinHostPort(keycloakProxy.LocalHost, fmt.Sprint(keycloakProxy.LocalPort))
+	}
+	if tokenHost == "" {
 		tokenHost = nicoKeycloakServiceHost
 	}
 	rewrites := map[string]string{
