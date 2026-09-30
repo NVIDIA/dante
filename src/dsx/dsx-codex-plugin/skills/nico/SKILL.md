@@ -10,6 +10,12 @@ SPDX-License-Identifier: Apache-2.0
 
 # NICo
 
+For every connected question, **run `scripts/nico_read.py` against the selected
+operational deployment in this turn, use its returned resource state, and include
+a verified nico-ui link in the answer**. This includes how-to, conceptual, and all
+demo questions. Follow the shared [live inspection contract](references/response-presentation.md#complete-requested-live-inspection)
+for scope, pagination, and unavailable access. Documentation alone is incomplete.
+
 Use NICo's supported interfaces to answer the user's infrastructure question or carry out
 their authorized workflow. This plugin supplies guidance; it does not supply
 credentials or a NICo deployment. It includes a connection manager and a bounded
@@ -30,9 +36,15 @@ show them in prose when needed. Use the shared
 
 ## Choose the relevant workflow
 
-For “how do I” questions, explain the workflow and use an existing connection for
-relevant examples. For a conceptual question, inspect live state only when it
-helps answer the question. Follow [grounded how-to guidance](references/response-presentation.md#ground-how-to-guidance-in-the-connected-stack)
+When a question combines an explanation with “then show me”, “list”, “current”,
+or another request to inspect the deployment, complete both parts. The inspection
+requires actual reads of the selected connection in this turn and returned state
+in the answer; instructions for the user to run those reads are not completion.
+Follow the shared [live inspection contract](references/response-presentation.md#complete-requested-live-inspection),
+including bundled readers for every connected question and verified nico-ui links.
+
+For “how do I” and conceptual questions, explain the workflow and ground it in
+bounded live reads from the existing connection. Follow [grounded how-to guidance](references/response-presentation.md#ground-how-to-guidance-in-the-connected-stack)
 to verify the relevant facts and explain the workflow for that stack.
 State the user's authentication prerequisites separately from the workflow;
 agent-side verification need not appear as user commands. Do not present known
@@ -87,7 +99,9 @@ following checks to live work and the facts needed for connected how-to answers;
 an explicit generic/offline request can skip live discovery. Saved state is shared
 across conversations, outside the plugin cache.
 
-- Prefer native NICo MCP tools for supported observational reads when their
+- For connected questions, execute the bundled readers as required by the live
+  inspection contract. For other live tasks, prefer native NICo MCP tools for
+  supported observational reads when their
   registered target matches the selected connection. Inspect the actual task
   catalog; a saved URL or Codex configuration entry alone does not establish tool
   availability. Follow [interface selection](references/interfaces-and-mcp.md)

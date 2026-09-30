@@ -10,6 +10,12 @@ SPDX-License-Identifier: Apache-2.0
 
 # LaunchLayer
 
+For every connected question, **run `scripts/nico_read.py` against the selected
+operational NICo deployment in this turn and include a verified nico-ui link**.
+Read the relevant NICo Site/dependencies for context, then use `launchlayer_read.py`
+for LaunchLayer state. Follow the shared [live inspection contract](../nico/references/response-presentation.md#complete-requested-live-inspection)
+even for how-to and conceptual questions. Documentation alone is incomplete.
+
 Handle questions about LaunchLayer in the NVIDIA DSX context. Distinguish this
 product from unrelated web-app builders and Steam launchers with the same name.
 For REST API questions, read the [service API guide](references/api.md) and only

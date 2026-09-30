@@ -10,6 +10,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # Health
 
+For every connected question, **run `scripts/nico_read.py` against the selected
+operational deployment in this turn and include verified nico-ui links**. Use
+the shared [live inspection contract](../nico/references/response-presentation.md#complete-requested-live-inspection)
+for the requested inventory, coverage, and unavailable access.
+
 Inspect the selected NICo environment and report its observed health. Use existing
 clients and credentials where available. When access needs setup, follow the
 [shared access recovery workflow](../nico/references/access-recovery.md) in this
@@ -44,8 +49,8 @@ repeated. Verify REST and configured MCP access separately.
 
 Reuse the user's endpoint, organization, site, and connection profile. Read the
 [CLI/auth guide](../nico/references/cli-and-auth.md) to resolve effective settings
-without exposing credentials. Prefer native MCP tools for supported observational
-reads against that connection, following [interface selection](../nico/references/interfaces-and-mcp.md).
+without exposing credentials. Use the bundled readers for connected questions;
+otherwise follow [interface selection](../nico/references/interfaces-and-mcp.md).
 Use the bundled MCP client when native tools are unavailable, and REST/CLI for
 capability gaps. Check installed CLI help or deployment-matched API documentation
 before choosing commands, filters, and fields.

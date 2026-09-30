@@ -192,9 +192,10 @@ and use `codex mcp remove <server-name>` as well as removing the registry record
 
 ## Read REST and MCP
 
-Prefer matching native tools for supported observational reads as described in
-[interface selection](interfaces-and-mcp.md). The bundled client provides fallback
-and redaction, and supports deterministic helper workflows:
+For connected questions, execute the bundled readers under the
+[live inspection contract](response-presentation.md#complete-requested-live-inspection).
+For other observational work, follow [interface selection](interfaces-and-mcp.md).
+The bundled client provides redaction and supports deterministic helper workflows:
 
 ```sh
 python3 <plugin-root>/scripts/nico_read.py --connection lab rest metadata

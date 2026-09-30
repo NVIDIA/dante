@@ -11,6 +11,26 @@ the caller eligible; `tenant current` initializes the NICo Tenant; a provider's
 Tenant Account invitation and tenant acceptance establish their relationship.
 Compute/network allocations are a subsequent operation with their own scope.
 
+## Answer tenant inventory requests with live results
+
+For “show all tenants, their account status, and site allocations”, execute the
+[live inspection contract](response-presentation.md#complete-requested-live-inspection).
+Read the complete provider-visible Tenant Account, Allocation, and Site collections
+on the selected connection. In demo questions use `nico_read.py` REST resources
+`tenant/account`, `allocation`, and `site` with `--all`. Apply the selected site
+filter only where supported; Tenant Accounts remain organization-scoped.
+
+Start from Tenant Accounts and join allocations by the actual tenant identity,
+then resolve allocation site IDs against Site records. Include every visible
+account, including Invited accounts and accounts with no allocations in scope.
+Only say “no allocations” when the relevant allocation read is complete; otherwise
+say that allocation coverage is incomplete or unavailable. Report tenant/org,
+account status, and allocated sites in a compact table when useful, then explain
+the creation workflow. Include Tenant Account links using `account.id` (not
+`tenantId`) and relevant Site/Allocation links in Resources. Reading metadata or
+describing these queries does not satisfy the inventory request. These reads do
+not authorize tenant initialization, invitations, acceptance, or allocation writes.
+
 ## Establish the prerequisites for the selected workflow
 
 Resolve the saved connection using [connections](connections.md). Determine the
@@ -18,7 +38,7 @@ actual API base, gateway prefix, API segment, provider organization, authenticat
 mode, and execution host. A loopback address belongs to that host. Never transplant
 a prior environment's port, realm, organization, or client.
 
-Use current evidence or bounded metadata/account reads to ground the answer.
+Use this turn's account reads to ground the answer; metadata alone is insufficient.
 Summarize agent-side verification in prose; display commands only when requested
 under [presentation](response-presentation.md#show-commands-only-when-requested).
 A successful bundled read does not verify a separately composed shell login. Test

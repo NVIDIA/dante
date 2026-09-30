@@ -12,14 +12,17 @@ See [source/version notes](api.md).
 Instructional questions default to the selected stack when a connection exists;
 follow [grounded how-to guidance](response-presentation.md#ground-how-to-guidance-in-the-connected-stack).
 Generic/offline questions can use documentation without querying infrastructure.
-For each live operation, including bounded discovery for a connected how-to,
+Every connected question exercises the bundled readers against the selected deployment as
+required by the [live inspection contract](response-presentation.md#complete-requested-live-inspection).
+Use `nico_read.py` for NICo in that path, including when native MCP tools exist.
+An explicit user choice of interface also takes precedence over the defaults below.
+For other live operations,
 resolve the selected [connection](connections.md) and use:
 
 1. **Native NICo MCP tools** for supported observational reads when the plugin's
    registered stdio adapter matches that connection. Inspect the actual task's
    catalog and schemas;
-   do not assume a tool name from a different deployment. Live observational
-   questions should take this path without the user having to request MCP.
+   do not assume a tool name from a different deployment.
 2. **The bundled MCP client** when the deployed server supports the read but native
    tools are missing or stale in this task. Keep working and report native catalog
    verification separately; do not describe a Python client call as a native call.

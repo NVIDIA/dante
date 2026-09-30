@@ -10,6 +10,13 @@ SPDX-License-Identifier: Apache-2.0
 
 # VMaaS
 
+For every connected question, **run `scripts/nico_read.py` against the selected
+operational NICo deployment in this turn and include a verified nico-ui link**.
+Read the relevant NICo Site/dependencies for context, then use `vmaas_read.py` and
+`launchlayer_read.py` for VM service state. Follow the shared
+[live inspection contract](../nico/references/response-presentation.md#complete-requested-live-inspection)
+even for how-to and conceptual questions. Documentation alone is incomplete.
+
 Answer VMaaS questions in the NVIDIA DSX context. For exact REST APIs, read the
 [VM API guide](references/api.md) and its bundled OpenAPI schemas. For conceptual
 questions, use the public architecture and validation references below. Those

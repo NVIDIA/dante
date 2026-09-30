@@ -10,6 +10,14 @@ SPDX-License-Identifier: Apache-2.0
 
 # DSX demo
 
+When answering any catalog question, **run `scripts/nico_read.py` against the
+selected operational deployment in this turn, report the requested live state,
+and include a verified nico-ui link**. Run the additional product readers for
+LaunchLayer/VMaaS state. Apply this to all ten questions using the shared
+[live inspection contract](../nico/references/response-presentation.md#complete-requested-live-inspection).
+Rendering the picker itself requires no live reads; the REST-call follow-up below
+reuses the preceding answer's evidence.
+
 Offer the question catalog and guided onboarding in one in-conversation picker.
 For a direct request to start or resume onboarding, read and follow
 [nico-onboarding](../nico-onboarding/SKILL.md) immediately, preserving its ordered
@@ -84,6 +92,10 @@ On submission, use the relevant NICo, RMS, LaunchLayer, or VMaaS skill and share
 evaluation reports, rubrics, or expected answers to answer a demo question. The
 catalog is the single source for prompts and follow-ups; preserve their wording.
 Use prepared access and explain failed reads without setup or repair.
+
+Every catalog question's inspection clause is required live work. A documentation-only
+explanation or instructions for running queries leave the question incomplete.
+Report actual failures or missing connection/service configuration explicitly.
 
 Each question has one follow-up: **Show me the REST API calls**. Clicking it sends
 a request immediately through the same host confirmation flow. Use the matching

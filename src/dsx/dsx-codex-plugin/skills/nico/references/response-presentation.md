@@ -54,16 +54,73 @@ schemas, or every API call. Honor any higher-priority skill disclosure rule with
 one short acknowledgment. Explain meaningful delays or failures without repeating
 them in every update. The final answer must stand on its own.
 
+## Complete requested live inspection
+
+Every connected DSX question requires fresh operational NICo reads through the
+bundled read script and a verified nico-ui link before the answer is complete.
+This includes every demo catalog question, how-to question, and conceptual question.
+Select a bounded resource read relevant to the question; for another DSX service,
+inspect the selected NICo Site as deployment context and query that service for
+its own resource state. NICo context does not establish another service's health.
+If the question also asks to show, list, find, compare, or inspect current resources,
+the explanation and the full requested inspection are both required. Proportional
+discovery limits the reads to relevant scope; it does not permit skipping them.
+
+1. Resolve the selected connection and site through [connections](connections.md).
+   Execute relevant observational reads against that operational deployment in
+   this turn. A saved profile, documentation search, metadata-only preflight,
+   fixture, historical answer, or command recipe does not establish the requested
+   resource state. A follow-up asking for current state requires fresh reads.
+2. Execute the bundled read scripts with the selected `--connection`:
+   `nico_read.py` for NICo inventory, allocations, health, and history; `launchlayer_read.py` and
+   `vmaas_read.py` for their respective saved services. Resolve scripts relative to
+   the loaded plugin. This question path takes precedence over the usual native MCP
+   preference. Use supported observational endpoints and follow pagination;
+   `nico_read.py rest <resource> --all` collects REST lists. Keep helper commands
+   internal unless the user requests commands.
+3. Ground the explanation in the returned resource state and selected scope.
+   When inventory is requested, cover that inventory and its relationships rather
+   than choosing one illustrative example. Preserve entries with no related
+   resources, and distinguish confirmed empty results from failed or incomplete
+   reads. State credential visibility and
+   partial coverage wherever they limit a claim about “all” resources.
+4. Every connected answer must include verified nico-ui links in Resources using
+   [UI links](ui-links.md), the selected `presentation.ui_base_url`, and actual
+   returned record IDs. For an empty collection or unsupported detail route, use
+   a labeled page fallback. For LaunchLayer, VMaaS, and RMS questions, link the
+   inspected NICo Site or relevant NICo dependencies as deployment context; do not
+   invent NICo routes for other products' objects. A failed read can still link a
+   verified deployment page, without claiming that an object was retrieved.
+   If the UI base cannot be verified through bounded discovery, explicitly say
+   that the UI link is unavailable and why. Official
+   documentation links alone do not satisfy this requirement.
+5. If access fails, report the attempted read and its concrete limitation, retain
+   any partial results, and give the workflow explanation with that limit. If no
+   connection is configured or its target is ambiguous, state that missing input.
+   Do not silently replace requested inspection with generic instructions, claim
+   an unattempted read failed, or start setup/repair during a demo question.
+
+Before sending, verify: **Did the reader actually run? Does the answer use the
+returned state and cover the requested inventory? Does Resources contain the
+selected deployment's nico-ui link?** Resolve any missing item or state its
+concrete blocker. A plan to query or a list of commands is not a completed read.
+
+An explicit generic/offline request can omit live inspection and deployment links.
+With no NICo connection, state that live inspection and UI links are unavailable;
+do not fabricate them. The separate “Show me the REST API calls” follow-up
+explains the matching answer's existing tool evidence and retains its verified
+nico-ui links; it does not request fresh reads or execution of its curl examples.
+
 ## Use live data when it helps explain or decide
 
-For a connected how-to, resolve the saved connection and make bounded reads that
+For a connected how-to without an explicit inventory request, make bounded reads that
 can supply a useful example or affect the proposed workflow. Tenant accounts can
 illustrate tenant setup; allocations and VPCs can illustrate network partitioning;
 instance grants can illustrate quotas. Use the appropriate product's reader.
 Do not turn each question into an inventory of every service, site, or dependency.
-For a general firmware explanation, NICo machine counts do not establish firmware
-versions and need not be queried. RMS firmware inventory would be relevant if
-an authorized RMS interface is available.
+For a general firmware explanation, a NICo Site read supplies deployment context;
+it does not establish firmware versions. RMS firmware inventory would be relevant
+if an authorized RMS interface is available.
 
 Integrate one or two useful observations naturally, usually after the procedure:
 “In the current lab, …” followed by the resource, actual state, and its meaning.
@@ -150,8 +207,8 @@ For “how do I” questions, resolve the explicit/default/sole saved
 and version. Ask only if the target is ambiguous. Use generic examples when no
 connection exists or the user requests generic/offline guidance.
 
-Keep discovery proportional to the question. Reuse current verified evidence and
-make only the bounded reads needed to establish relevant state or version-sensitive
+Keep discovery proportional to the question. Reuse reads from this turn and
+make the bounded reads needed to establish relevant state or version-sensitive
 behavior. Teaching a workflow does not authorize identity initialization, resource
 creation, CLI installation, connection repair, or a full healthcheck.
 
