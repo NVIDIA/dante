@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+# Public keys are explicitly selected by the operator; no credentials in user data.
+install -d -m 0700 -o ubuntu -g ubuntu /home/ubuntu/.ssh
+cat >/home/ubuntu/.ssh/authorized_keys <<'DSX_AUTHORIZED_PUBLIC_KEYS'
+%{ for key in public_keys ~}
+${key}
+%{ endfor ~}
+DSX_AUTHORIZED_PUBLIC_KEYS
+chown ubuntu:ubuntu /home/ubuntu/.ssh/authorized_keys
+chmod 0600 /home/ubuntu/.ssh/authorized_keys
+
+apt-get -o DPkg::Lock::Timeout=300 update
+apt-get -o DPkg::Lock::Timeout=300 install -y \
+  ca-certificates curl git make openssh-server snapd gnupg jq \
+  python3 python3-yaml python3-venv rsync unzip util-linux
+
+install -d -m 0755 /etc/apt/keyrings
+curl --fail --silent --show-error --location --retry 5 \
+  https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod 0644 /etc/apt/keyrings/docker.asc
+. /etc/os-release
+host_arch=$(dpkg --print-architecture)
+case "$host_arch" in amd64|arm64) ;; *) echo 'Unsupported host architecture' >&2; exit 1 ;; esac
+cat >/etc/apt/sources.list.d/docker.sources <<DOCKER_APT_SOURCE
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $VERSION_CODENAME
+Components: stable
+Architectures: $host_arch
+Signed-By: /etc/apt/keyrings/docker.asc
+DOCKER_APT_SOURCE
+apt-get -o DPkg::Lock::Timeout=300 update
+apt-get -o DPkg::Lock::Timeout=300 install -y \
+  docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+systemctl enable --now ssh docker
+usermod -aG docker ubuntu
+
+# Versions used by the previous validated DSX run; checksums come from releases.
+helm_version=3.21.4
+helmfile_version=1.7.4
+download_dir=$(mktemp -d)
+trap 'rm -rf "$download_dir"' EXIT
+helm_asset="helm-v$helm_version-linux-$host_arch.tar.gz"
+curl --fail --silent --show-error --location --retry 5 \
+  "https://get.helm.sh/$helm_asset" -o "$download_dir/$helm_asset"
+curl --fail --silent --show-error --location --retry 5 \
+  "https://get.helm.sh/$helm_asset.sha256sum" -o "$download_dir/helm.sha256sum"
+(cd "$download_dir" && sha256sum -c helm.sha256sum)
+tar -xzf "$download_dir/$helm_asset" -C "$download_dir" "linux-$host_arch/helm"
+install -m 0755 "$download_dir/linux-$host_arch/helm" /usr/local/bin/helm
+
+helmfile_asset="helmfile_$helmfile_version"_linux_"$host_arch".tar.gz
+helmfile_release="https://github.com/helmfile/helmfile/releases/download/v$helmfile_version"
+curl --fail --silent --show-error --location --retry 5 \
+  "$helmfile_release/$helmfile_asset" -o "$download_dir/$helmfile_asset"
+curl --fail --silent --show-error --location --retry 5 \
+  "$helmfile_release/helmfile_$helmfile_version"_checksums.txt -o "$download_dir/helmfile-checksums.txt"
+awk -v asset="$helmfile_asset" '$2 == asset { print; found=1 } END { if (!found) exit 1 }' \
+  "$download_dir/helmfile-checksums.txt" >"$download_dir/helmfile-selected.sha256"
+(cd "$download_dir" && sha256sum -c helmfile-selected.sha256)
+tar -xzf "$download_dir/$helmfile_asset" -C "$download_dir" helmfile
+install -m 0755 "$download_dir/helmfile" /usr/local/bin/helmfile
+
+%{ if enable_ssm ~}
+if [ -x /usr/bin/amazon-ssm-agent ]; then
+  systemctl enable --now amazon-ssm-agent
+else
+  snap wait system seed.loaded
+  if ! snap list amazon-ssm-agent >/dev/null 2>&1; then
+    snap install amazon-ssm-agent --classic
+  fi
+  snap start --enable amazon-ssm-agent
+fi
+%{ endif ~}
+
+# DANTE owns QEMU, Packer, firmware, binfmt handlers, the VM daemon and MicroK8s.
+# Only establish access to the kernel virtualization interfaces here.
+groupadd -f kvm
+usermod -aG kvm ubuntu
+if [ ! -c /dev/kvm ]; then
+  modprobe kvm
+  udevadm settle
+fi
+modprobe vhost_vsock
+printf 'vhost_vsock\n' >/etc/modules-load.d/dsx-vhost-vsock.conf
+test -c /dev/kvm
+test -c /dev/vhost-vsock
+runuser -u ubuntu -- test -r /dev/kvm
+runuser -u ubuntu -- test -w /dev/kvm
+runuser -u ubuntu -- sudo -n true
+runuser -u ubuntu -- docker info >/dev/null
+docker buildx version
+helm version --short
+helmfile --version
+
+# Record nonsecret identity using IMDSv2; the session token is never logged.
+metadata_token=$(curl --fail --silent --show-error --connect-timeout 5 --max-time 15 \
+  -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' \
+  http://169.254.169.254/latest/api/token)
+instance_id=$(curl --fail --silent --show-error --connect-timeout 5 --max-time 15 \
+  -H "X-aws-ec2-metadata-token: $metadata_token" \
+  http://169.254.169.254/latest/meta-data/instance-id)
+unset metadata_token
+printf '%s\n' "$instance_id" >/var/lib/dsx-host-instance-id
+
+install -d -m 0755 -o ubuntu -g ubuntu /home/ubuntu/dsx-e2e
+date -u +%Y-%m-%dT%H:%M:%SZ >/var/lib/dsx-host-bootstrap-complete
+echo 'DSX host bootstrap complete; DANTE-owned runtime and cluster are not installed.'

@@ -7,6 +7,13 @@ This is the canonical location for bundled Dante skills.
 - `csp/` contains provider-agnostic cloud skills.
 - `dsx/` contains DSX and NICo workspace skills.
 
+The development-only
+[`manage-ec2-test-environment`](dsx/manage-ec2-test-environment/SKILL.md) skill
+manages isolated EC2 hosts and prepares modeled DPF tests. See the
+[EC2 environment guide](../../docs/pages/docs/Using%20Dante/ec2-test-environment.md).
+Keep this skill, its environment tooling, and these links on `dev`; exclude
+them from promotion to `main`.
+
 Use `dante skills list` to inspect the catalog, `dante skills path` to locate it, and `dante skills export --dest <dir>` to copy the bundled skills for use outside the repository. Use `dante skills export nemoclaw --workspace <workspace>` to copy the NemoClaw skill collection into `<workspace>/skills`.
 
 Keep these skills aligned with the Dante tasks they reference. The old task-local copies under `src/dante/tasks/deploy_slim_kit_task/skills` are deprecated forwarding notes and should not be updated as independent sources of truth.

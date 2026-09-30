@@ -7,6 +7,12 @@ Dante bundles AWS, Azure, DSX, and provider-agnostic agent skills under `src/ski
 - `src/skills/dsx` for DSX and NICo workflows.
 - `src/skills/csp` for provider-agnostic cloud workflows.
 
+The development-only `manage-ec2-test-environment` skill manages independent
+EC2 hosts for modeled NICo/DPF tests. Follow the
+[EC2 test environment guide](ec2-test-environment.md) for cloud lifecycle and
+workload preparation. This skill and its integration stay on `dev` and are
+excluded from promotion to `main`.
+
 The DSX collection also includes
 `generate-nico-microk8s-workspace`, which creates the three canonical
 NICo/MicroK8s workflow files and keeps runtime artifacts under each
