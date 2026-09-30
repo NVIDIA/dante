@@ -29,6 +29,12 @@ variable "nico_scout_binary" {
   type = string
 }
 
+variable "nico_local_mlxconfig_binary" { type = string }
+variable "nico_local_mlxdevm_binary" { type = string }
+variable "nico_local_mlxfwreset_binary" { type = string }
+variable "nico_local_mlnx_sf_binary" { type = string }
+variable "nico_local_mlxprivhost_binary" { type = string }
+
 variable "nico_local_devlink_binary" { type = string }
 variable "nico_local_firmware_media_binary" { type = string }
 variable "nico_local_firmware_installer_binary" { type = string }
@@ -491,6 +497,31 @@ build {
     destination = "/tmp/90-nico-local-needrestart.conf"
   }
 
+  provisioner "file" {
+    source      = var.nico_local_mlxconfig_binary
+    destination = "/tmp/nico-local-mlxconfig"
+  }
+
+  provisioner "file" {
+    source      = var.nico_local_mlxdevm_binary
+    destination = "/tmp/nico-local-mlxdevm"
+  }
+
+  provisioner "file" {
+    source      = var.nico_local_mlxfwreset_binary
+    destination = "/tmp/nico-local-mlxfwreset"
+  }
+
+  provisioner "file" {
+    source      = var.nico_local_mlnx_sf_binary
+    destination = "/tmp/nico-local-mlnx-sf"
+  }
+
+  provisioner "file" {
+    source      = var.nico_local_mlxprivhost_binary
+    destination = "/tmp/nico-local-mlxprivhost"
+  }
+
   provisioner "shell" {
     inline = [
       "sudo cloud-init status --wait",
@@ -528,6 +559,11 @@ build {
       "sudo install -m 0644 /tmp/nico-local-firmware-status.service /etc/systemd/system/nico-local-firmware-status.service",
       "sudo systemctl enable nico-local-firmware-status.service",
       "sudo install -m 0755 /tmp/nico-local-devlink /usr/local/sbin/devlink",
+      "sudo install -m 0755 /tmp/nico-local-mlxconfig /usr/local/sbin/mlxconfig",
+      "sudo install -m 0755 /tmp/nico-local-mlxdevm /opt/mellanox/iproute2/sbin/mlxdevm",
+      "sudo install -m 0755 /tmp/nico-local-mlxfwreset /usr/local/sbin/mlxfwreset",
+      "sudo install -m 0755 /tmp/nico-local-mlnx-sf /sbin/mlnx-sf",
+      "sudo install -m 0755 /tmp/nico-local-mlxprivhost /usr/local/sbin/mlxprivhost",
       "sudo install -m 0755 /tmp/nico-local-hardware-init /usr/local/libexec/nico-local-hardware-init",
       "sudo install -m 0755 /tmp/nico-local-host-link /usr/local/libexec/nico-local-host-link",
       "sudo install -m 0755 /tmp/nico-local-vf-link /usr/local/libexec/nico-local-vf-link",

@@ -53,3 +53,7 @@ This supplies the representor metering control required by paired OVN. Driver
 packages are downloaded during the image build; their kernel source is not part
 of the embedded DANTE source snapshot. Existing deployed DPU disks require an
 in-place installation and reboot to adopt this combination.
+
+The DPU image includes simulated `mlxconfig`, `mlxdevm`, `mlxfwreset`,
+`mlnx-sf`, and `mlxprivhost` commands for the vmctl hardware model.
+Rebuild the DPU image and redeploy to restore these commands on existing VMs.

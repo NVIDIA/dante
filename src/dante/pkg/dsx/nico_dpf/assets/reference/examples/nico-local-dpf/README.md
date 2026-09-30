@@ -188,3 +188,7 @@ Trusted-host provisioning remains experimental; the
 
 This disposable lab contains known credentials and signing material.
 Do not expose it to untrusted networks or publish its images to an untrusted registry.
+
+The DPU image includes simulated `mlxconfig`, `mlxdevm`, `mlxfwreset`,
+`mlnx-sf`, and `mlxprivhost` commands for the vmctl hardware model.
+Rebuild the DPU image and redeploy to restore these commands on existing VMs.
