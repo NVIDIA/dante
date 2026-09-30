@@ -294,7 +294,9 @@ AIPERF_PROFILES = {
         "label": "demo smoke",
         "concurrency": [1],
         "input_tokens": [32],
-        "output_tokens": [16],
+        # Agent requests can emit tool-call JSON before answering. A 16-token
+        # cap can truncate that JSON and make OpenClaw reject the response.
+        "output_tokens": [128],
         "request_count": 1,
         "warmup_requests": 0,
         "timeout_seconds": 300,

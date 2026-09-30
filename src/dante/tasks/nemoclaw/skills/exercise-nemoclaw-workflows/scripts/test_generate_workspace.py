@@ -35,6 +35,38 @@ class OllamaRequestControlsTest(unittest.TestCase):
         self.assertNotIn("reasoning_effort", render_aiperf_direct_target(config))
 
 
+class DemoAgentBudgetTest(unittest.TestCase):
+    def test_demo_budget_survives_provider_and_all_workflow_generation(self):
+        import yaml
+        for profile in PROFILES.values():
+            for agent in AGENT_CONFIGS:
+                configs = [render_all_yaml(profile, agent, "demo")]
+                configs.extend(
+                    render_dante_yaml(profile, provider, agent, "demo")
+                    for provider in ("ollama", "vllm", "nim")
+                )
+                for rendered in configs:
+                    config = yaml.safe_load(rendered)
+                    perf = config["tasks"]["aiperf"]
+                    # The old 16-token demo cap can truncate OpenClaw tool calls.
+                    self.assertGreaterEqual(min(perf["output_tokens"]), 128)
+                    self.assertEqual(perf["request_count"], 1)
+                    self.assertFalse(perf["streaming"])
+                    effective_configs = [perf] if perf["targets"] else []
+                    for steps in config["workflows"].values():
+                        if isinstance(steps, list):
+                            for step in steps:
+                                if isinstance(step, dict) and step.get("name") == "aiperf":
+                                    effective_configs.append(dict(perf, **step.get("config", {})))
+                    self.assertTrue(effective_configs)
+                    for effective in effective_configs:
+                        self.assertGreaterEqual(min(effective["output_tokens"]), 128)
+                        self.assertEqual(
+                            {target["group"] for target in effective["targets"].values()},
+                            {"direct", "agent"},
+                        )
+
+
 class ManagedCLIAdminPolicyTest(unittest.TestCase):
     def test_generated_workspaces_declare_unattended_cli_authorization(self):
         import yaml
