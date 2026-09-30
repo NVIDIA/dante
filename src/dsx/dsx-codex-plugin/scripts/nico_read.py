@@ -25,6 +25,7 @@ import urllib.parse
 import urllib.request
 
 from nico_common import registry_path, validate_url, presentation_settings
+from read_output import emit
 
 
 TIMEOUT = 20
@@ -76,6 +77,14 @@ ROUTES = {
 # The deployment OpenAPI declares this full-array response with no pagination
 # parameters or X-Pagination header. Other allowlisted collection routes paginate.
 NONPAGINATED_COLLECTIONS = {"machine/{machineId}/health-report"}
+COLLECTIONS = {"sites": "site", "machines": "machine", "instances": "instance",
+               "tenants": "tenant/account", "allocations": "allocation",
+               "instance-types": "instance/type", "ip-blocks": "ipblock",
+               "expected-machines": "expected-machine", "vpcs": "vpc",
+               "vpc-prefixes": "vpc-prefix", "operating-systems": "operating-system"}
+# Only verified site-filterable collections; tenants are organization-wide.
+SITE_COLLECTIONS = {"machines", "instances", "allocations", "instance-types", "ip-blocks",
+                    "expected-machines", "vpcs", "vpc-prefixes"}
 OVERRIDES = {"base_url", "baseurl", "org", "organization", "api_name", "apiname",
              "token", "authorization", "headers", "url", "endpoint"}
 SENSITIVE = re.compile(r"token|secret|password|private.?key|api.?key|credential|authorization|cookie|user.?data|cloud.?init|ipxe", re.I)
@@ -335,6 +344,7 @@ class Reader:
         path, route = route_for(path)
         query = dict(validate_arguments(query or {}))
         observation = self.observation()
+        observation["requests"] = []
         is_list = ROUTES[route].startswith("get-all-") or route.endswith(("status-history", "/machine"))
         if all_pages and not is_list:
             raise ReadError("--all is only valid for collection reads")
@@ -361,9 +371,13 @@ class Reader:
                 query.update(pageNumber=page)
                 query.setdefault("pageSize", 100)
             encoded = urllib.parse.urlencode({key: str(value).lower() if isinstance(value, bool) else value for key, value in query.items()})
+            request = {"method": "GET", "url": base + ("?" + encoded if encoded else ""), "outcome": "pending"}
+            observation["requests"].append(request)
             try:
                 body, headers = http_json(base + ("?" + encoded if encoded else ""), headers=self.headers())
+                request["outcome"] = "success"
             except ReadError as error:
+                request.update(outcome="error", error=str(error))
                 return incomplete(error, page - 1)
             pagination = None
             try:
@@ -433,15 +447,28 @@ def main(argv=None):
     rest.add_argument("path")
     rest.add_argument("--query", type=json_argument, default={})
     rest.add_argument("--all", action="store_true", dest="all_pages")
+    rest.add_argument("--summary", action="store_true", help="Project at most 20 rows; preserve coverage metadata")
+    rest.add_argument("--output", help="Save full sanitized evidence to a new absolute file")
+    listing = commands.add_parser("list", help="Read a named inventory collection with automatic pagination and compact output")
+    listing.add_argument("resource", choices=sorted(COLLECTIONS))
+    listing.add_argument("--site", help="Verified site UUID; supported only for site-filterable collections")
+    listing.add_argument("--output", help="Save full sanitized evidence to a new absolute file")
     args = parser.parse_args(argv)
     try:
+        if args.interface == "list":
+            args.path, args.query, args.all_pages, args.summary = COLLECTIONS[args.resource], {}, True, True
+            if args.site:
+                if args.resource not in SITE_COLLECTIONS or not re.fullmatch(UUID, args.site):
+                    raise ReadError("--site requires a verified UUID and a site-filterable resource; list sites first to resolve names")
+                args.query["siteId"] = args.site
         _, profile = load_connection(args.connection)
         reader = Reader(profile)
         result = reader.rest(args.path, args.query, args.all_pages)
-        print(json.dumps(result, indent=2))
-        return 0
-    except ReadError as error:
-        print(json.dumps({"error": str(error)}), file=sys.stderr)
+        emit(result, args.summary, args.output)
+        return 1 if result.get("error") else 0
+    except (ReadError, OSError, ValueError) as error:
+        message = str(error) if isinstance(error, ReadError) else "Could not save evidence; use a new absolute file in an existing writable directory"
+        print(json.dumps({"error": message}), file=sys.stderr)
         return 1
 
 

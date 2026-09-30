@@ -10,6 +10,27 @@ SPDX-License-Identifier: Apache-2.0
 
 # VMaaS
 
+## First action
+
+Resolve `PLUGIN_ROOT` as the directory two levels above this `SKILL.md`; use
+absolute paths derived from the installed skill, not the working directory.
+The following commands are agent actions; show commands to the user only when requested.
+Use the selected saved connection name for `NAME`. If none is selected, resolve the
+saved default or sole connection; omit `--connection NAME` only for that resolution.
+
+For “show virtual instances”, start with:
+
+```sh
+python3 "$PLUGIN_ROOT/scripts/nico_read.py" --connection NAME list sites
+python3 "$PLUGIN_ROOT/scripts/vmaas_read.py" --connection NAME --service compute-provisioning --path /v1/virtual-instances --all --summary
+```
+
+Use the selected NICo site's detail when a site is already resolved. Read relevant
+VM images with `--service vm-images --path /v1/vm-images --all --summary` and
+LaunchLayer requests with its reader when required by the question. Keep these
+service scopes separate from the NICo site. Missing service configuration is an
+access limit; never guess its URL or substitute NICo instances for VMs.
+
 For every connected question, **run `scripts/nico_read.py` against the selected
 operational NICo deployment in this turn and include a verified nico-ui link**.
 Read the relevant NICo Site/dependencies for context, then use `vmaas_read.py` and

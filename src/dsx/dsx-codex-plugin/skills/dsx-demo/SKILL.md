@@ -87,7 +87,9 @@ Changing connections updates all requests locally without changing the saved
 default. A site filter applies only to its original connection; other connections
 start with connection-wide scope. The selector remains visible in both demo paths.
 
-On submission, use the relevant NICo, RMS, LaunchLayer, or VMaaS skill and shared
+On submission, first read the installed `SKILL.md` paths included in the request.
+A skill name in visualization text does not prove its instructions were loaded.
+Then use the relevant NICo, RMS, LaunchLayer, or VMaaS skill and shared
 [presentation guidance](../nico/references/response-presentation.md). Do not read
 evaluation reports, rubrics, or expected answers to answer a demo question. The
 catalog is the single source for prompts and follow-ups; preserve their wording.

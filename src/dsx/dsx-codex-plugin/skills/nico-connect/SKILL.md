@@ -10,6 +10,24 @@ SPDX-License-Identifier: Apache-2.0
 
 # Connect
 
+## First action
+
+Resolve `PLUGIN_ROOT` as the directory two levels above this `SKILL.md`; use
+absolute paths derived from the installed skill, not the working directory.
+The following commands are agent actions; show commands to the user only when requested.
+Use the selected saved connection name for `NAME`. If none is selected, resolve the
+saved default or sole connection; omit `--connection NAME` only for that resolution.
+
+First inspect saved connection summaries without exposing credentials:
+
+```sh
+python3 "$PLUGIN_ROOT/scripts/nico_connections.py" list
+```
+
+For “list connections”, report that result. For adding or changing access, read
+`../nico/references/connections.md` and follow the authorized setup below.
+Listing connections does not authorize changing the default or configuring access.
+
 Connect Codex to an existing NICo deployment so later conversations can use its
 REST endpoints without repeating setup. Connections belong to the plugin, not NICo.
 Adding, updating, selecting, or removing a connection changes local configuration

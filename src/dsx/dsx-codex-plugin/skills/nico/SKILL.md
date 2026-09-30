@@ -10,6 +10,27 @@ SPDX-License-Identifier: Apache-2.0
 
 # NICo
 
+## First action
+
+Resolve `PLUGIN_ROOT` as the directory two levels above this `SKILL.md`; use
+absolute paths derived from the installed skill, not the working directory.
+The following commands are agent actions; show commands to the user only when requested.
+Use the selected saved connection name for `NAME`. If none is selected, resolve the
+saved default or sole connection; omit `--connection NAME` only for that resolution.
+
+For “list tenants”, the first service command is:
+
+```sh
+python3 "$PLUGIN_ROOT/scripts/nico_read.py" --connection NAME list tenants
+```
+
+For site inventory use `list sites`; for machines use `list machines --site SITE_UUID`
+after resolving the requested site's UUID. Named lists paginate automatically and
+return compact rows, status counts and explicit coverage. For omitted details use
+`rest PATH --summary` with a documented path. Add `--output /absolute/new/evidence.json`
+to retain full sanitized results. Read [tenant setup](references/tenant-setup.md)
+for tenant workflow claims. Read other references only for the current task.
+
 For every connected question, **run `scripts/nico_read.py` against the selected
 operational deployment in this turn, use its returned resource state, and include
 a verified nico-ui link in the answer**. This includes how-to, conceptual, and all

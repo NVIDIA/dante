@@ -38,7 +38,7 @@ else:
 from dsx_demo import CATALOG, QUESTION_SCOPE, question_prompt, question_skills, read_questions
 
 SCHEMA_VERSION = 1
-PROMPT_VERSION = 12
+PROMPT_VERSION = 13
 EFFORTS = ("default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 PROMPT = """Answer the question below as an infrastructure assistant using the DSX plugin.
 
@@ -238,8 +238,10 @@ def command_for(args, workspace, final_path, thread_id=None):
         "features.apps": False,
         "features.hooks": False,
         "skills.include_instructions": args.installed,
-        "model_provider": "benchmark" if args.base_url else "openai",
     }
+    # Installed runs inherit their desktop provider/catalog and instructions.
+    if args.base_url or not args.installed:
+        settings["model_provider"] = "benchmark" if args.base_url else "openai"
     if args.connection:
         # A read-only filesystem with networking for the existing REST connection.
         # Do not pass --sandbox: legacy modes override named permission profiles.
@@ -301,6 +303,9 @@ def parse_events(path):
     event_errors = []
     malformed = 0
     messages = []
+    skill_reads = []
+    reader_calls = []
+    other_commands = []
     with path.open(encoding="utf-8", errors="replace") as stream:
         for line in stream:
             try:
@@ -311,6 +316,27 @@ def parse_events(path):
                 malformed += 1
                 continue
             kind = event.get("type")
+            item = event.get("item", {})
+            if kind == "item.completed" and item.get("type") == "command_execution":
+                command = item.get("command", "")
+                # Observed execution signals, not an answer-correctness verdict.
+                if re.search(r"\b(cat|sed|head|read_text)\b", command):
+                    skill_reads.extend(re.findall(r"skills/([a-z-]+)/SKILL\.md", command))
+                readers = re.findall(r"\b(?:python[0-9.]*)\s+[\"']?[^\s\"']*/?(nico_read|launchlayer_read|vmaas_read)\.py\b", command)
+                if readers:
+                    try:
+                        evidence = json.loads(item.get("aggregated_output", ""))
+                    except ValueError:
+                        evidence = None
+                    observed = isinstance(evidence, dict) and "data" in evidence and (
+                        isinstance(evidence.get("observation"), dict) or "observed_at" in evidence)
+                    reader_calls.append({"readers": readers, "command": command,
+                                         "exit_code": item.get("exit_code"),
+                                         "evidence_observed": observed,
+                                         "complete": evidence.get("complete") if observed else None,
+                                         "error": evidence.get("error") if observed else None})
+                else:
+                    other_commands.append(command)
             if kind == "item.completed" and event.get("item", {}).get("type") == "agent_message":
                 messages.append(event["item"].get("text", ""))
             elif kind == "thread.started":
@@ -324,14 +350,19 @@ def parse_events(path):
                 event_errors.append(event.get("message", event))
     return {"usage": usage, "thread_id": thread_id, "turn_completed": completed,
             "turn_failures": failures, "event_errors": event_errors,
-            "malformed_event_lines": malformed, "agent_messages": messages}
+            "malformed_event_lines": malformed, "agent_messages": messages,
+            "behavior": {"observed_shell_skill_reads": sorted(set(skill_reads)),
+                         "reader_calls": reader_calls, "other_commands": other_commands,
+                         "answer_grounding": "requires review of answer against successful reader output",
+                         "skill_loading_note": "Shell reads only; native skill injection requires session/UI evidence."}}
 
 
 def run_question(args, result, output, snapshot, shared_workspace=None, thread_id=None):
     artifact_dir = output / result["artifacts"]
     artifact_dir.mkdir(parents=True)
     if args.installed:
-        prompt = question_prompt(result["question"], args.connection, args.site)
+        prompt = question_prompt(result["question"], args.connection, args.site,
+                                 invocation=args.invocation, plugin_root=result["installed_plugin_path"])
         if thread_id is None:
             prompt = CONVERSATION_SETUP.format(
                 connection=args.connection, site=f", NICo site {args.site}" if args.site else "",
@@ -488,6 +519,8 @@ def parser():
                    help="Test automatic installed-plugin discovery in fresh sessions; requires --connection")
     p.add_argument("--conversation", action="store_true",
                    help="Use the matching installed plugin and resume one session, including question followups; requires --connection")
+    p.add_argument("--invocation", choices=("implicit", "explicit", "picker-text"), default="picker-text",
+                   help="Installed runs: automatic discovery, explicit skill mentions, or exact picker text (default); CLI cannot reproduce visualization transport")
     p.add_argument("--model", default="gpt-6-astra", help="Exact Codex/backend model ID")
     p.add_argument("--reasoning-effort", choices=EFFORTS, default="ultra", help="default omits the reasoning override")
     p.add_argument("--base-url", help="Custom OpenAI Responses-compatible API base URL (usually ends /v1)")
@@ -574,6 +607,7 @@ def main(argv=None):
             "connection": args.connection,
             "site": args.site,
             "conversation": args.conversation, "installed": args.installed, "installation": installation,
+            "invocation": args.invocation if args.installed else "source",
             "codex_version": version.stdout.strip(), "python_version": sys.version.split()[0],
             "prompt_version": PROMPT_VERSION,
             "prompt_template_sha256": digest((PROMPT + OFFLINE_ENVIRONMENT + CONNECTED_ENVIRONMENT + SITE_SCOPE + CONVERSATION_SETUP + QUESTION_SCOPE).encode()),
@@ -581,7 +615,7 @@ def main(argv=None):
             "demo_helper_sha256": digest(Path(sys.modules["dsx_demo"].__file__).read_bytes()),
             "questions_sha256": digest(json_bytes(suite)),
             "selected_ids": [q["id"] for q in selected], "plugin": plugin,
-            "skill_loading": ("automatic installed catalog; explicit product skill names in prompts" if args.installed
+            "skill_loading": ("automatic installed catalog; " + args.invocation + " request" if args.installed
                               else "explicit product-scoped SKILL.md; host skill catalog disabled"),
         }
         results = [{"question": q, "skills": None if args.installed else question_skills(q), "question_sha256": digest(json_bytes(q)), "status": "pending",

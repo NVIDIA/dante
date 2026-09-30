@@ -10,6 +10,25 @@ SPDX-License-Identifier: Apache-2.0
 
 # Health
 
+## First action
+
+Resolve `PLUGIN_ROOT` as the directory two levels above this `SKILL.md`; use
+absolute paths derived from the installed skill, not the working directory.
+The following commands are agent actions; show commands to the user only when requested.
+Use the selected saved connection name for `NAME`. If none is selected, resolve the
+saved default or sole connection; omit `--connection NAME` only for that resolution.
+
+Start by resolving the requested sites:
+
+```sh
+python3 "$PLUGIN_ROOT/scripts/nico_read.py" --connection NAME list sites
+```
+
+Then use `list machines --site SITE_UUID` and `list instances --site SITE_UUID`
+for each selected site, followed by relevant detail reads. Check `complete` and
+projection omissions before making fleet-wide claims. Preserve the scope of a
+narrow health question. A connection failure is not evidence of unhealthy hardware.
+
 For every connected question, **run `scripts/nico_read.py` against the selected
 operational deployment in this turn and include verified nico-ui links**. Use
 the shared [live inspection contract](../nico/references/response-presentation.md#complete-requested-live-inspection)

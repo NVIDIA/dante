@@ -35,3 +35,23 @@ Use [authentication](authentication.md) for renewable credential sources and
 requested curl examples. Documentation retrieval does not establish live state.
 If the service has no verified REST endpoint, report live access as unavailable;
 do not invent an endpoint or switch to another service transport.
+
+## Named inventory and compact evidence
+
+For common inventory reads, run `scripts/nico_read.py --connection NAME list RESOURCE`
+from the resolved plugin root. Supported names are `sites`, `tenants`, `machines`,
+`instances`, `allocations`, `instance-types`, `ip-blocks`, `expected-machines`, `vpcs`,
+`vpc-prefixes`, and `operating-systems`. The command maps these names to allowlisted
+REST routes and follows pagination automatically. `--site SITE_UUID` is supported
+for site-filterable collections; resolve names with `list sites` first. Tenant
+accounts remain organization-wide.
+
+Named lists project at most 20 rows, include status counts over all collected rows,
+and preserve `complete`, pagination errors, observation scope, and a request ledger.
+Projection omissions do not change collection coverage. Use `--output /absolute/new/file.json`
+to save full sanitized evidence privately, then read the required fields from that
+file when all rows or omitted details are needed. A new path is required; evidence
+is never overwritten. Without a saved file, use documented detail reads for omitted
+fields. Raw `rest PATH` output remains available; add `--summary` for projection.
+LaunchLayer and VMaaS readers support the same `--summary` and `--output` options.
+A partial collection carrying an error returns a nonzero exit code with its evidence.

@@ -55,7 +55,25 @@ class DemoTests(unittest.TestCase):
         ]
         for question, expected in cases:
             with self.subTest(products=question["products"]):
-                self.assertEqual(expected, demo.skill_routing(question))
+                routing = demo.skill_routing(question)
+                self.assertTrue(routing.startswith(expected + "\n"))
+                for skill in demo.question_skills(question):
+                    self.assertIn(str(ROOT / "skills" / skill / "SKILL.md"), routing)
+
+    def test_invocation_modes_isolate_discovery_from_picker_handoff(self):
+        question = {"products": ["NICo"], "question": "List tenant accounts."}
+        implicit = demo.question_prompt(question, "lab", invocation="implicit")
+        explicit = demo.question_prompt(question, "lab", invocation="explicit")
+        picker = demo.question_prompt(question, "lab", plugin_root=Path('/installed/plugin'))
+        self.assertNotIn('$nico', implicit)
+        self.assertNotIn('SKILL.md', implicit)
+        self.assertIn('$nico', explicit)
+        self.assertNotIn('SKILL.md', explicit)
+        self.assertIn('/installed/plugin/skills/nico/SKILL.md', picker)
+        self.assertNotIn(str(ROOT), picker)
+        for prompt in (implicit, explicit, picker):
+            self.assertTrue(prompt.endswith('\n\n' + question['question']))
+            self.assertIn('Use saved connection lab.', prompt)
 
     @staticmethod
     def payload(html):

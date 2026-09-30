@@ -10,6 +10,26 @@ SPDX-License-Identifier: Apache-2.0
 
 # LaunchLayer
 
+## First action
+
+Resolve `PLUGIN_ROOT` as the directory two levels above this `SKILL.md`; use
+absolute paths derived from the installed skill, not the working directory.
+The following commands are agent actions; show commands to the user only when requested.
+Use the selected saved connection name for `NAME`. If none is selected, resolve the
+saved default or sole connection; omit `--connection NAME` only for that resolution.
+
+For “show current LaunchLayer requests”, start with:
+
+```sh
+python3 "$PLUGIN_ROOT/scripts/nico_read.py" --connection NAME list sites
+python3 "$PLUGIN_ROOT/scripts/launchlayer_read.py" --connection NAME --service compute-api --path /v1/requests --all --summary
+```
+
+Use the selected NICo site's detail when a site is already resolved. The service
+reader supplies organization scope from its saved service profile. For another
+operation, use `--service SERVICE --list-paths` and the relevant API reference to
+select a supported path; never derive it from the product name.
+
 For every connected question, **run `scripts/nico_read.py` against the selected
 operational NICo deployment in this turn and include a verified nico-ui link**.
 Read the relevant NICo Site/dependencies for context, then use `launchlayer_read.py`

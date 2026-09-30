@@ -32,7 +32,7 @@ verified REST endpoints remain explicit coverage limits or blockers. The service
 readers share transport, authentication, and redaction primitives; observation and
 workflow helpers compose those readers.
 
-## Demo catalog## Demo catalog and entry point
+## Demo catalog and entry point
 
 `dsx-demo` owns a packaged question catalog and an inline picker template.
 `scripts/dsx_demo.py` validates the catalog, builds scoped requests, and renders
@@ -44,9 +44,10 @@ connection's site filter. The Codex host supplies rendering and the
 follow-up message bridge. Missing host support falls back to a selectable prompt
 or numbered list; the picker needs no separate web server.
 The onboarding actions route to the existing skill without duplicating its steps.
-Question requests add only the relevant explicit product skill names before the
-unchanged catalog wording, so installed discovery is reliable without turning the
-simulated user question into a presentation specification. REST requests append
+Question requests add the relevant product skill names and installed `SKILL.md`
+paths before the unchanged catalog wording. The model must read those files before
+choosing service tools. This supports loading after a visualization handoff without
+claiming that text mentions trigger native skill injection. REST requests append
 the command request to the original question, retaining its product routing and
 scope without requiring a preceding answer.
 

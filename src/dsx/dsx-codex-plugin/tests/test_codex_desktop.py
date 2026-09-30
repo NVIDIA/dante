@@ -71,6 +71,32 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.normal.read_text(), self.original)
         self.assertFalse(self.state.exists())
 
+    def test_skill_routing_is_opt_in_backed_up_and_idempotent(self):
+        self.assertEqual(self.create("qwen", "--no-auth"), 0)
+        path = self.state / "qwen/codex/config.toml"
+        original = path.read_bytes()
+        args = ("custom", "qwen", "--state-dir", str(self.state), "--prepare-only", "--dsx-skill-routing")
+        self.assertEqual(self.invoke(*args), 0)
+        first, rest = path.read_text().split("\n", 1)
+        self.assertEqual(json.loads(first.split(" = ", 1)[1]), desktop.DSX_SKILL_ROUTING)
+        self.assertEqual(rest.encode(), original)
+        backups = list((self.state / "qwen").glob("before-skill-routing-*/config.toml"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), original)
+        self.assertEqual(self.invoke(*args), 0)
+        self.assertEqual(len(list((self.state / "qwen").glob("before-skill-routing-*"))), 1)
+        self.assertEqual(self.normal.read_text(), self.original)
+
+    def test_skill_routing_preserves_existing_developer_instructions(self):
+        self.assertEqual(self.create("customized", "--no-auth"), 0)
+        path = self.state / "customized/codex/config.toml"
+        original = 'developer_instructions = """Existing\nuser instructions"""\n' + path.read_text()
+        path.write_text(original)
+        self.assertEqual(self.invoke("custom", "customized", "--state-dir", str(self.state),
+                                     "--prepare-only", "--dsx-skill-routing"), 1)
+        self.assertEqual(path.read_text(), original)
+        self.assertFalse(list((self.state / "customized").glob("before-skill-routing-*")))
+
     def test_key_file_with_spaces_and_banners_outputs_only_credential(self):
         key_file = self.home / "key source 'quoted'.bash"
         value = "fixture-" + self.home.name

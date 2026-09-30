@@ -10,6 +10,25 @@ SPDX-License-Identifier: Apache-2.0
 
 # RMS
 
+## First action
+
+Resolve `PLUGIN_ROOT` as the directory two levels above this `SKILL.md`; use
+absolute paths derived from the installed skill, not the working directory.
+The following commands are agent actions; show commands to the user only when requested.
+Use the selected saved connection name for `NAME`. If none is selected, resolve the
+saved default or sole connection; omit `--connection NAME` only for that resolution.
+
+For a connected rack question, begin with NICo site context:
+
+```sh
+python3 "$PLUGIN_ROOT/scripts/nico_read.py" --connection NAME list sites
+```
+
+Use the selected site's detail when already resolved. Then read the relevant RMS
+guide below (firmware questions use `references/firmware.md`). There is no bundled
+RMS live reader; report that coverage limit and use only a separately verified RMS
+interface. Do not invent an RMS MCP server or translate protobuf RPCs to REST URLs.
+
 For every connected question, **run `scripts/nico_read.py` against the selected
 operational NICo deployment in this turn and include a verified nico-ui link**.
 Read the relevant NICo Site/dependencies for context; use a separately available

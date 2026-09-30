@@ -1,6 +1,6 @@
 {
   "name": "dsx-codex-plugin",
-  "version": "0.1.0+codex.20260930161955",
+  "version": "0.1.0+codex.20260930164829",
   "description": "Inspect and provision NICo through REST APIs, query LaunchLayer and VMaaS REST services, and explain DSX workflows using documentation and API schemas.",
   "author": {
     "name": "DANTE contributors"

@@ -10,6 +10,25 @@ SPDX-License-Identifier: Apache-2.0
 
 # Onboarding
 
+## First action
+
+Resolve `PLUGIN_ROOT` as the directory two levels above this `SKILL.md`; use
+absolute paths derived from the installed skill, not the working directory.
+The following commands are agent actions; show commands to the user only when requested.
+Use the selected saved connection name for `NAME`. If none is selected, resolve the
+saved default or sole connection; omit `--connection NAME` only for that resolution.
+
+First read `references/steps.md` and resolve the saved run when resuming.
+For a new guide, the first live read verifies Step 1's registered site:
+
+```sh
+python3 "$PLUGIN_ROOT/scripts/nico_read.py" --connection NAME list sites
+```
+
+Match the chosen site by ID, then continue at its first incomplete numbered step.
+Do not create resources from this initial read; preserve the guide's authorization
+and readiness gates. Load operation details for the current step only.
+
 Turn Dante's Guided onboarding into a conversation and authorized execution.
 Discover facts, collect resource choices, verify each result, and retain progress
 for resumption. For plugin access alone, use [Connect](../nico-connect/SKILL.md).

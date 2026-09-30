@@ -69,6 +69,41 @@ keep an older provider.
 Use a new instance name for a different backend. The app's subsequent settings,
 plugin installations, and project choices survive relaunches.
 
+### Enable explicit DSX skill routing
+
+For the dedicated Qwen instance:
+
+```sh
+python3 scripts/codex_desktop.py custom qwen --dsx-skill-routing --prepare-only
+```
+
+This opt-in adds a short `developer_instructions` routing rule to that instance.
+It asks the model to read the selected installed skill before choosing service tools,
+and to follow its bundled reader commands. It backs up the previous configuration,
+preserves unrelated settings, and is idempotent. Existing user-managed developer
+instructions are preserved: the helper stops so the two instructions can be merged
+explicitly. The normal desktop and other custom instances are unaffected. Use a
+fresh task to evaluate the loaded instructions; verify them in the session trace.
+
+Custom instances have separate plugin installations. Refresh Qwen's installation
+from the same prepared source version used by the normal desktop:
+
+```sh
+python3 scripts/plugin_dev.py reload --no-bump \
+  --codex-home "$HOME/.local/share/dsx-codex-plugin/desktop/qwen/codex" \
+  --plugin-creator-root "$HOME/.codex/skills/.system/plugin-creator" \
+  --skill-creator-root "$HOME/.codex/skills/.system/skill-creator"
+```
+
+Follow [desktop refresh](development.md#agent-operated-desktop-refresh) in each
+running instance and compare the installed file sets. For important direct tasks,
+select the product skill with Codex's `$` picker. A skill name embedded in a
+visualization message is not proof of native skill injection: the demo handoff now
+includes its actual installed skill file paths and asks the model to read them.
+The [evaluation runner](../evals/README.md) compares automatic selection, explicit
+mentions, and picker text separately; real visualization transport still requires
+a desktop check.
+
 ### Increase the Qwen context budget
 
 For a saved custom instance named `qwen`, double the original 32768-token budget
@@ -107,6 +142,7 @@ already be installed. Windows is not supported by this launcher.
 | `--env-key NAME` | Credential environment variable name; defaults to `OPENAI_API_KEY` |
 | `--key-file PATH` | Bash file defining the variable; optional for generic custom instances, defaults to `~/.bashrc` for Nemotron |
 | `--no-auth` | Backend requires no authentication; mutually exclusive with `--key-file` |
+| `--dsx-skill-routing` | Opt in to DSX skill-loading instructions for this instance, with a backup |
 | `--context-window N` | Set or update the local token budget, backing up existing settings; custom default 32768, Nemotron default 1048576 |
 
 With no key file, export the selected variable before launching. With a key file,

@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 NEMOTRON_MODEL = "nvidia/nvidia/nemotron-3-super-v3"
 NEMOTRON_NAME = "Nemotron 3 Super v3 (NVIDIA)"
 NEMOTRON_BASE_URL = "https://inference-api.nvidia.com/v1"
+DSX_SKILL_ROUTING = """For DSX questions, select the relevant installed dsx-codex-plugin skill and read its SKILL.md before choosing service tools or answering. Use the file paths supplied in the available-skills list or the DSX picker. NICo inventory and tenants use nico; health uses nico-health; saved connections use nico-connect; guided provisioning uses nico-onboarding; LaunchLayer, VMaaS and RMS use their corresponding skills. Follow the skill's bundled reader workflow. Never invent tool names, MCP resources or API routes. Read only supporting references needed for the current task. Preserve the user's target, scope and authorization."""
 
 
 class LaunchError(Exception):
@@ -198,6 +199,23 @@ def update_context_window(root: Path, settings: dict, tokens: int) -> dict:
     return updated
 
 
+def enable_dsx_skill_routing(root: Path) -> None:
+    """Opt in without replacing existing instructions or unrelated settings."""
+    path = root / "codex/config.toml"
+    original = path.read_text()
+    assignment = "developer_instructions = " + json.dumps(DSX_SKILL_ROUTING) + "\n"
+    top = re.split(r"(?m)(?=^\[)", original, maxsplit=1)[0]
+    if assignment in top:
+        return
+    if re.search(r'(?m)^\s*(?:developer_instructions|"developer_instructions"|\'developer_instructions\')\s*=', top):
+        raise LaunchError("Existing developer_instructions are user-managed; merge the DSX routing guidance explicitly")
+    backup = Path(tempfile.mkdtemp(prefix="before-skill-routing-", dir=root))
+    private_write(backup / "config.toml", original)
+    private_write(path, assignment + original)
+    print(f"Enabled DSX skill routing. Previous configuration: {backup / 'config.toml'}")
+    print("Use a fresh task in the custom desktop to load these instructions.")
+
+
 def prepare(args: argparse.Namespace) -> tuple[Path, dict]:
     name = args.mode if args.mode == "nemotron" else args.name
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
@@ -265,6 +283,8 @@ def prepare(args: argparse.Namespace) -> tuple[Path, dict]:
         settings = update_context_window(root, settings, args.context_window)
     if args.mode == "nemotron" and args.update_preset:
         settings = update_nemotron(root, settings)
+    if args.dsx_skill_routing:
+        enable_dsx_skill_routing(root)
     return root, settings
 
 
@@ -335,6 +355,8 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--context-window", type=int,
                              help="Set or update the local context budget; custom default 32768, "
                                   "Nemotron default 1048576; restart an existing desktop afterward")
+        command.add_argument("--dsx-skill-routing", action="store_true",
+                             help="Add DSX skill-loading instructions to this instance, with a backup")
     args = parser.parse_args(argv)
     try:
         app = None if args.prepare_only else find_app(args.app)

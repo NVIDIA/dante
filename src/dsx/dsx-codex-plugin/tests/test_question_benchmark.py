@@ -309,12 +309,12 @@ class BenchmarkCliTests(unittest.TestCase):
             self.assertIn(reader, prompt)
         self.assertIn("do not bypass its read allowlist", prompt)
         self.assertEqual(self.results()["results"][0]["skills"], ["launchlayer", "vmaas"])
-        self.assertEqual(self.results()["run"]["prompt_version"], 12)
+        self.assertEqual(self.results()["run"]["prompt_version"], 13)
 
     def test_conversation_uses_installed_discovery_and_resumes_followups_in_one_workspace(self):
         self.question_list[0]['followups'] = ['Show that tenant again. Has its state changed?']
         self.write_questions(self.question_list)
-        self.assert_succeeded(self.run_cli('--conversation', '--connection', 'lab'))
+        self.assert_succeeded(self.run_cli('--conversation', '--connection', 'lab', '--invocation', 'implicit'))
         calls = self.calls()
         self.assertEqual(3, len(calls))
         workspaces = {call['argv'][call['argv'].index('--cd') + 1] for call in calls}
@@ -356,7 +356,8 @@ class BenchmarkCliTests(unittest.TestCase):
             self.assertNotIn('resume', call['argv'])
             self.assertIn('features.plugins=true', call['argv'])
             self.assertNotIn('--ignore-user-config', call['argv'])
-            self.assertNotIn('SKILL.md', call['stdin'])
+            self.assertIn(str(self.cache / 'skills/nico/SKILL.md'), call['stdin'])
+            self.assertNotIn('model_provider="openai"', call['argv'])
             self.assertIn('Use saved connection lab.', call['stdin'])
             self.assertIn('NICo site scope: site-a.', call['stdin'])
             self.assertIn('Use $', call['stdin'])

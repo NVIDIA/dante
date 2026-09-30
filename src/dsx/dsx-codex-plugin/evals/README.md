@@ -41,8 +41,8 @@ read-only credential. They do not authorize provisioning or connection repair.
 Missing access remains a reported limitation.
 
 `--installed` and `--conversation` require an enabled installation matching every
-recorded source file. Refresh the plugin before evaluating it. Both use ordinary
-requests without naming product skills or injecting their paths. Conversation mode
+recorded source file. Refresh the plugin before evaluating it. Both default to `--invocation picker-text`, the exact picker request with product
+skill names and installed file paths. Conversation mode
 resumes the same session and stops on failure or session loss. Isolated source mode
 still exists for controlled skill comparisons and explicitly loads product skills;
 it does not test automatic discovery. Apps/hooks and repository instructions are
@@ -103,3 +103,36 @@ real chat messages. Rehearse the installed `$dsx-demo` separately in Codex: insp
 the rendered picker, preview a question, verify the host confirmation and exact
 submitted message, and verify onboarding reaches the existing skill. Never infer
 live provisioning success from menu routing or helper tests.
+
+## Compare skill selection and execution
+
+Use the same source/installation, model, context limit, connection, and selected
+questions in fresh sessions. Run three separate output directories:
+
+```sh
+python3 evals/benchmark.py --installed --connection lab --invocation implicit --output /tmp/dsx-implicit
+python3 evals/benchmark.py --installed --connection lab --invocation explicit --output /tmp/dsx-explicit
+python3 evals/benchmark.py --installed --connection lab --invocation picker-text --output /tmp/dsx-picker-text
+```
+
+`implicit` adds no skill names or paths. `explicit` names the product skills.
+`picker-text` additionally gives their installed `SKILL.md` paths and first-action
+instruction. It reproduces message text only, not the desktop visualization bridge.
+Select the same `--model` and `--reasoning-effort` for each run; installed runs inherit
+the chosen Codex home's provider, catalog and developer instructions unless an
+explicit `--base-url` overrides the provider. Pass `--only ID` for a focused comparison.
+
+`results.json` includes `event_summary.behavior`: observed shell skill reads, reader
+commands and exit codes, recognizable returned evidence, coverage and errors, plus
+other commands for review. Native skill injection may not appear in CLI command
+events; verify it separately in the session or desktop. A command exit code, skill
+mention, or answer's claim to have used a skill is not a correctness verdict.
+Review whether the right skill was loaded, the required readers executed, scope was
+preserved, and answer claims match actual returned evidence. Include unrelated
+requests as negative controls when maintaining a broader selection suite.
+
+For real picker acceptance, render the installed demo in the Qwen desktop, submit
+a selected question through its visualization bridge, and inspect the resulting
+session for the installed skill load and reader results. Separately select a skill
+through the native composer picker. Preserve raw failures and distinguish these
+observations from the stub-host browser tests.

@@ -95,16 +95,28 @@ def question_skills(question):
     return skills or ["nico"]
 
 
-def skill_routing(question):
+def skill_routing(question, plugin_root=None):
     skills = ["$" + name for name in question_skills(question)]
     names = skills[0] if len(skills) == 1 else ", ".join(skills[:-1]) + " and " + skills[-1]
-    return f"Use {names} to answer this question."
+    root = Path(plugin_root or PLUGIN_ROOT).resolve()
+    paths = ", ".join(str(root / "skills" / name / "SKILL.md") for name in question_skills(question))
+    return (f"Use {names} to answer this question.\n"
+            f"First read the full installed skill files: {paths}. "
+            "Then execute their documented bundled readers before answering live-state questions. "
+            "Resolve scripts from that plugin root; do not guess tools, MCP resources, or HTTP routes.")
 
 
-def question_prompt(question, connection=None, site=None):
+def question_prompt(question, connection=None, site=None, *, invocation="picker-text", plugin_root=None):
     """The same visible request is used by the picker and installed-plugin evals."""
-    return (target_scope(connection, site) + "\n" + skill_routing(question) + "\n" +
-            QUESTION_SCOPE + "\n\n" + question["question"])
+    if invocation == "implicit":
+        routing = ""
+    elif invocation == "explicit":
+        routing = "Use " + ", ".join("$" + s for s in question_skills(question)) + " to answer this question.\n"
+    elif invocation == "picker-text":
+        routing = skill_routing(question, plugin_root) + "\n"
+    else:
+        raise ValueError("Unknown invocation mode")
+    return (target_scope(connection, site) + "\n" + routing + QUESTION_SCOPE + "\n\n" + question["question"])
 
 
 def picker_data(suite, connection=None, site=None):
