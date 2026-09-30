@@ -23,9 +23,9 @@ historical test records. Follow the DANTE task sequence below for this package's
 deployment on existing MicroK8s.
 
 Preparation configures a 13-VM topology on the existing MicroK8s host: a ToR
-and three groups of host, DPU, host BMC, and DPU BMC. Each group shares one
-native mlx5 logical device with host, DPU-client, and DPU-server attachments.
-Preparation installs the matching native QEMU frontend and uses official MFT
+and three groups of host, DPU, host BMC, and DPU BMC. The stack uses virtio
+NICs and software RDMA, with no native mlx5 device attachments.
+Preparation installs the matching QEMU frontend and uses official MFT
 packages, configurable through `dpf.mft_arm64_package_path` (and
 `dpf.mft_host_package_path` on x86). When left unset, DANTE downloads the
 pinned MFT build from NVIDIA's public CUDA apt repository and caches it under
@@ -52,8 +52,21 @@ and secondary-uplink virtio NICs. Its first-boot template, renderer, hardware
 model, and verification scripts are imported together. Runtime source provenance
 and downstream adaptations are documented in `src/vm/UPSTREAM.md`.
 
-Rebuild DPU/BFB artifacts and recreate the DPF workspace to adopt the changed
-network topology. Existing deployed VMs are not migrated by updating sources.
+For this topology, the adapter builds the DPU base with Ubuntu Noble's HWE
+kernel instead of the generic library's vendor OFED driver. It verifies that
+the selected boot kernel supplies in-tree RDMA and firmware-control modules;
+the DPU child image still requires `rdma_rxe` and `fwctl` to load and
+`/sys/class/fwctl` to exist. Mixing stock RXE with a vendor RDMA core can fail
+these checks because their kernel symbol versions differ. The adapter rejects
+other stack versions, native device attachments, and non-virtio NIC models
+before applying this image adaptation. The imported reference stays intact.
+
+The adapted provisioner is materialized inside the base image's build directory
+and consumed by its Packer recipe, so VM image caching includes the provisioner
+bytes. Changes invalidate that base and its dependent DPU/BFB layers without
+discarding unrelated images. Rebuild DPU/BFB artifacts and recreate the DPF
+workspace to adopt kernel or topology changes. Updating sources does not
+migrate existing deployed VMs.
 
 The DPU image includes simulated `mlxconfig`, `mlxdevm`, `mlxfwreset`,
 `mlnx-sf`, and `mlxprivhost` commands for the vmctl hardware model.

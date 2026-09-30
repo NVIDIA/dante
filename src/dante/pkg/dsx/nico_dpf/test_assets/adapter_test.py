@@ -31,6 +31,98 @@ def module(name):
 
 
 class AdapterTests(unittest.TestCase):
+    def test_dpf_hwe_provisioner_is_a_recipe_cache_input(self):
+        configure = module("configure")
+        original = SNAPSHOT/"library/dpu/provision.sh"
+        recipe_source = SNAPSHOT/"library/dpu/build/Image.pkr.hcl"
+        before = original.read_bytes(), recipe_source.read_bytes()
+        configure.prepare(self.runtime, SNAPSHOT, self.config)
+        library = self.runtime/"source/library/dpu"
+        recipe = (library/"build/Image.pkr.hcl").read_text()
+        script = re.search(r'^\s*script\s*=\s*"([^"]+)"', recipe, re.M).group(1)
+        provision = (library/"build"/script).resolve()
+        # The real VM cache hashes this directory, not ../provision.sh.
+        self.assertEqual(provision.parent, (library/"build").resolve())
+        self.assertNotIn("install-mlx5-driver", recipe)
+        self.assertIn("linux-image-generic-hwe-24.04", provision.read_text())
+        self.assertNotIn("bash /tmp/install-mlx5-driver.sh", provision.read_text())
+        self.assertEqual(before, (original.read_bytes(), recipe_source.read_bytes()))
+        self.assertEqual((library/"provision.sh").read_bytes(), before[0])
+        self.assertEqual(provision.stat().st_mode & 0o777, 0o755)
+        checks = self.runtime/"source/examples/nico-local-dpf/dpu/install-kubernetes.sh"
+        self.assertEqual(checks.read_bytes(), (SNAPSHOT/"examples/nico-local-dpf/dpu/install-kubernetes.sh").read_bytes())
+        for required in ("modprobe rdma_rxe", "modprobe fwctl", "test -d /sys/class/fwctl"):
+            self.assertIn(required, checks.read_text().splitlines())
+        # Future provisioner changes must reach a consumed, cache-visible file.
+        changed = self.runtime/"changed-image"
+        shutil.copytree(SNAPSHOT/"library/dpu", changed/"library/dpu")
+        upstream = changed/"library/dpu/provision.sh"
+        upstream.write_text(upstream.read_text().replace("  openssl \\\n", "  openssl \\\n  iproute2 \\\n"))
+        configure.configure_software_rdma_image(changed, {"version":"0.1", "vms":{"dpu":{}}})
+        materialized = changed/"library/dpu/build"/script
+        self.assertNotEqual(materialized.read_bytes(), provision.read_bytes())
+        self.assertIn("  iproute2 \\", materialized.read_text().splitlines())
+
+    def test_software_rdma_rejects_other_topologies_before_adapting_image(self):
+        configure = module("configure")
+        topologies = [
+            {"version":"0.5", "vms":{"dpu":{}}},
+            {"version":"0.1", "devices":{"mlx5":{}}, "vms":{"dpu":{}}},
+            {"version":"0.1", "vms":{"dpu":{"devices":{"mlx5":{}}}}},
+            {"version":"0.1", "vms":{"dpu":{"nic_model":"e1000"}}},
+        ]
+        for stack in topologies:
+            with self.subTest(stack=stack), self.assertRaisesRegex(ValueError, "virtio topology without native devices"):
+                configure.configure_software_rdma_image(self.runtime/"absent-source", stack)
+
+    def test_dpf_hwe_provisioner_selects_and_checks_the_boot_kernel(self):
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        provision = self.runtime/"source/library/dpu/build/dante-software-rdma-provision.sh"
+        # Execute the real package/kernel-selection prefix against command
+        # models. All output paths are redirected into the disposable fixture.
+        prefix = provision.read_text().split("install -d -m 0755 /etc/modules-load.d", 1)[0]
+        for scenario, kernel, succeeds in [
+                ("ready", "7.0.0-34-generic", True),
+                ("ready", "6.17.0-29-generic", True),
+                ("missing-fwctl", "7.0.0-34-generic", False),
+                ("vendor-rxe", "7.0.0-34-generic", False),
+                ("vendor-core", "7.0.0-34-generic", False),
+                ("missing-kernel", "7.0.0-34-generic", False)]:
+            with self.subTest(scenario=scenario, kernel=kernel):
+                work = self.runtime/(scenario+kernel)
+                work.mkdir()
+                script = r'''set -euo pipefail
+cloud-init() { [[ $* == 'status --wait' ]]; }
+apt-get() { printf '%s\n' "$*" >>"$TEST_ROOT/packages"; }
+dpkg-query() {
+  [[ $* == *linux-image-generic-hwe-24.04 ]]
+  if [[ $TEST_SCENARIO == missing-kernel ]]; then echo 'linux-firmware';
+  else printf 'linux-image-%s, linux-modules-extra-%s, linux-firmware\n' "$TEST_KERNEL" "$TEST_KERNEL"; fi
+}
+depmod() { [[ $* == "-a $TEST_KERNEL" ]]; }
+modinfo() {
+  [[ $1 == -k && $2 == "$TEST_KERNEL" && $3 == -F && $4 == filename ]]
+  printf '%s\n' "$5" >>"$TEST_ROOT/modules"
+  [[ $TEST_SCENARIO != missing-fwctl || $5 != fwctl ]] || return 1
+  if [[ $TEST_SCENARIO == vendor-rxe && $5 == rdma_rxe || $TEST_SCENARIO == vendor-core && $5 == ib_core ]]; then
+    printf '/lib/modules/%s/updates/dkms/%s.ko\n' "$TEST_KERNEL" "$5"
+  else printf '/lib/modules/%s/kernel/drivers/%s.ko.zst\n' "$TEST_KERNEL" "$5"; fi
+}
+update-initramfs() { [[ $* == "-u -k $TEST_KERNEL" ]]; touch "$TEST_ROOT/initramfs"; }
+update-grub() { touch "$TEST_ROOT/grub-updated"; }
+'''+prefix.replace("/etc/default/grub.d", str(work/"etc/default/grub.d")).replace("/usr/share/vm", str(work/"usr/share/vm"))
+                result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10,
+                    env={**os.environ, "TEST_ROOT":str(work), "TEST_KERNEL":kernel, "TEST_SCENARIO":scenario})
+                self.assertEqual(result.returncode == 0, succeeds, result.stdout+result.stderr)
+                self.assertIn("linux-image-generic-hwe-24.04", (work/"packages").read_text())
+                self.assertEqual((work/"grub-updated").exists(), succeeds)
+                if succeeds:
+                    self.assertEqual((work/"modules").read_text().splitlines(),
+                                     ["ib_core", "ib_uverbs", "rdma_rxe", "fwctl", "mlx5_fwctl"])
+                    self.assertIn("Ubuntu, with Linux "+kernel, (work/"etc/default/grub.d/60-dante-dpf-hwe.cfg").read_text())
+                    self.assertEqual((work/"usr/share/vm/dpu-driver").read_text(),
+                                     "kernel="+kernel+"\ndriver=in-tree-hwe\n")
+
     def test_first_boot_nic_renames_match_rendered_stack(self):
         """Execute image-owned NIC setup with the rendered PCI inventory."""
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
