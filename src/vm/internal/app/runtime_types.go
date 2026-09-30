@@ -12,6 +12,7 @@ import (
 	"github.com/nvidia/dante/src/vm/internal/device"
 	"github.com/nvidia/dante/src/vm/internal/devicepackage"
 	"github.com/nvidia/dante/src/vm/internal/domain"
+	"github.com/nvidia/dante/src/vm/internal/firmwarepackage"
 	vmimage "github.com/nvidia/dante/src/vm/internal/image"
 	"github.com/nvidia/dante/src/vm/internal/lifecycle"
 	"github.com/nvidia/dante/src/vm/internal/network"
@@ -66,24 +67,25 @@ type RuntimeFactory func(context.Context, Scope) (Runtime, error)
 
 // Runtime groups the typed application capabilities composed for one scope.
 type Runtime struct {
-	machinePower   lifecycle.PowerControl
-	ensureDeviceOn func(context.Context, string, func(context.Context) error) (domain.Machine, error)
-	StateDir       string
-	VMDConfig      vmdconfig.VMDConfig
-	Machines       MachineService
-	Images         ImageService
-	System         SystemService
-	Networks       NetworkService
-	Devices        *device.Service
-	DevicePackages *devicepackage.Service
-	Volumes        VolumeService
-	Pairing        PairingService
-	Stacks         StackService
-	Host           HostService
-	Daemon         DaemonService
-	Completion     CompletionService
-	Vsock          VsockService
-	Close          func() error
+	machinePower     lifecycle.PowerControl
+	ensureDeviceOn   func(context.Context, string, func(context.Context) error) (domain.Machine, error)
+	StateDir         string
+	VMDConfig        vmdconfig.VMDConfig
+	Machines         MachineService
+	Images           ImageService
+	System           SystemService
+	Networks         NetworkService
+	Devices          *device.Service
+	DevicePackages   *devicepackage.Service
+	FirmwarePackages *firmwarepackage.Service
+	Volumes          VolumeService
+	Pairing          PairingService
+	Stacks           StackService
+	Host             HostService
+	Daemon           DaemonService
+	Completion       CompletionService
+	Vsock            VsockService
+	Close            func() error
 }
 
 type NetworkRuntime struct {
