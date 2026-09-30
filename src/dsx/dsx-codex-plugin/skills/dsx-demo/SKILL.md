@@ -18,20 +18,29 @@ A bare `nico-onboarding` invocation still starts its existing guide at Step 1.
 
 ## Show the picker
 
-The successful path is only:
+The picker is complete only when it is visibly rendered inline in the current
+conversation. Generating, finding, or validating an HTML file is not completion,
+and a file left by an earlier run does not mean the current request was answered.
+For every request to show the picker, follow exactly this path in the same turn:
 
 1. Run `../../scripts/dsx_demo.py --output /absolute/task-owned/dsx-demo-picker.html`.
    Use the filename `dsx-demo-picker.html` exactly; Codex rejects underscores in
    inline visualization filenames.
 2. Copy the helper's complete `visualize{"path":"...","title":"DSX demo"}`
    output into the final response on its own line, outside a code block.
-3. Stop. Do not read the generated HTML, open it as a file, call a file-opening
-   tool, or replace the visualization reference with a path or Markdown link.
+   This step is mandatory even if the output file already existed or the task was
+   resumed after context compaction.
+3. Stop immediately after emitting that reference. Do not read the generated
+   HTML, open it as a file, call a file-opening tool, paste its HTML source, or
+   replace the visualization reference with a path, Markdown link, status report,
+   or description of the picker.
 
 The visualization reference is what renders the picker **inline in this Codex
 conversation**. Never say that the picker is opening in a side or right panel.
-Keep any accompanying final prose to one short sentence. A successful helper run
-is sufficient; do not inspect the HTML before returning its reference.
+Never claim that the picker was already launched unless the current response
+contains the visualization reference. Keep any accompanying final prose to one
+short sentence. A successful helper run supplies everything needed; return its
+reference without inspecting the HTML.
 
 Pass explicit or already selected connection/site settings using the shared
 [connection contract](../nico/references/connections.md). The renderer reads saved
