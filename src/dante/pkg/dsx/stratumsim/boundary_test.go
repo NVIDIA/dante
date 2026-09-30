@@ -38,11 +38,12 @@ func TestPluginDependencyBoundary(t *testing.T) {
 		"pkg/report_visualizer/stratumsim_proxy_test.go":                       true,
 		// nico_factory predates this integration and owns a separate,
 		// simulator-aware managed-host factory; not part of the removable plugin.
-		"pkg/dsx/nico_factory/factory_test.go": true,
-		"pkg/dsx/nico_factory/inventory.go":    true,
-		"pkg/dsx/nico_factory/plan.go":         true,
-		"pkg/dsx/nico_factory/scout.go":        true,
-		"pkg/dsx/nico_factory/types.go":        true,
+		"pkg/dsx/nico_factory/factory_test.go":               true,
+		"pkg/dsx/nico_factory/inventory.go":                  true,
+		"pkg/dsx/nico_factory/plan.go":                       true,
+		"pkg/dsx/nico_factory/scout.go":                      true,
+		"pkg/dsx/nico_factory/types.go":                      true,
+		"tasks/dsx/connect_nico_simulator_fleet/lib_test.go": true,
 	}
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {

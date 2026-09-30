@@ -58,9 +58,25 @@ formats and native mlx5 devices for other workflows.
 
 The DANTE adapter remains outside the imported snapshot. Its regression test
 executes first-boot NIC renames against all three rendered DPUs and requires
-serial publication before hardware-init restart. Rebuild the DPU/BFB artifacts
-and recreate the DPF workspace to adopt this topology; this source refresh
-does not change an already running attempt.
+serial publication before hardware-init restart.
+
+For this virtio-only DPF topology, the adapter replaces the copied base image's
+vendor-driver invocation with Ubuntu Noble's HWE kernel package. It selects
+the installed kernel from the HWE package dependency, verifies that `ib_core`,
+`ib_uverbs`, `rdma_rxe`, `fwctl`, and `mlx5_fwctl` belong to that kernel's
+in-tree modules, and configures GRUB to boot it. This avoids mixing stock RXE
+with OFED's incompatible RDMA core. The existing DPU child provisioner still
+loads `rdma_rxe` and `fwctl` and requires `/sys/class/fwctl`. The adapter requires
+stack format 0.1, virtio NICs, and no native device attachments; the imported
+generic vendor-driver profile and reference manifest are unchanged.
+
+The generated provisioner lives inside `library/dpu/build`, and the copied
+Packer recipe consumes it there. This includes the adapted package and kernel
+logic in VM's build-input hash; a changed base output also invalidates its
+dependent image layers. Runtime archive provenance includes the adapter bytes.
+Rebuild the DPU/BFB artifacts and recreate the DPF workspace to adopt these
+kernel and topology changes; updating sources does not change an already
+running attempt or require removing unrelated cached images.
 
 The sections below describe previous imports and their limitations, superseded
 by this coherent refresh.

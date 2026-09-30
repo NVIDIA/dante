@@ -31,6 +31,212 @@ def module(name):
 
 
 class AdapterTests(unittest.TestCase):
+    def test_external_fmds_counter_contract(self):
+        counter = module("external_fmds").success_counter
+        metric = 'carbide_dpu_agent_report_total'
+        sample = metric + '{outcome="ok",report_loop="fmds_push"} '
+        for value in ["0", "54", "54.0", "5.4e1"]:
+            with self.subTest(value=value):
+                self.assertEqual(counter(sample + value), int(float(value)))
+        self.assertEqual(counter(metric + '{report_loop="fmds_push",outcome="ok"} 54'), 54)
+        self.assertEqual(counter('# HELP metric documentation\n' +
+            metric + '{outcome="error",report_loop="fmds_push"} 23\n' + sample + '54\n'), 54)
+        for metrics in ["", 'carbide_dpu_agent_fmds_external_connected 1',
+                metric + '{report_loop="fmds_push"} 54',
+                metric + '{outcome="error",report_loop="fmds_push"} 54',
+                metric + '{outcome="ok",report_loop="main_loop"} 54',
+                sample + '54\n' + sample + '55',
+                metric + '{outcome="ok",outcome="ok",report_loop="fmds_push"} 54',
+                metric + '{outcome="ok",report_loop="fmds_push",} 54'] + [
+                sample + value for value in ["NaN", "+Inf", "-1", "1.5", "bad", "1_0"]]:
+            with self.subTest(metrics=metrics), self.assertRaises(ValueError):
+                counter(metrics)
+
+    def test_external_fmds_requires_fresh_success_without_reset(self):
+        checker = module("external_fmds")
+        sample = 'carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} '
+        for values, succeeds in [
+                ([0, 1], True), ([54, 54, 55], True),
+                ([0, 0, 0], False), ([54, 54, 54], False),
+                ([54, 0, 1], False), ([54, None, 55], False)]:
+            with self.subTest(values=values):
+                now, calls = [0], []
+
+                def fetch(timeout):
+                    self.assertGreater(timeout, 0)
+                    self.assertLessEqual(timeout, 10)
+                    value = values[min(len(calls), len(values) - 1)]
+                    calls.append(value)
+                    return '' if value is None else sample + str(value)
+
+                def sleep(seconds):
+                    now[0] += seconds
+
+                if succeeds:
+                    checker.observe(fetch, timeout=15, interval=5, clock=lambda: now[0], sleep=sleep)
+                else:
+                    with self.assertRaises(ValueError):
+                        checker.observe(fetch, timeout=15, interval=5, clock=lambda: now[0], sleep=sleep)
+                self.assertLessEqual(now[0], 15)
+                self.assertGreaterEqual(len(calls), 2)
+
+        now, calls = [0], []
+
+        def late_fetch(timeout):
+            calls.append(timeout)
+            if len(calls) > 1:
+                now[0] += 20
+            return sample + str(len(calls))
+
+        with self.assertRaisesRegex(ValueError, 'for 15 seconds'):
+            checker.observe(late_fetch, timeout=15, interval=5, clock=lambda: now[0],
+                            sleep=lambda seconds: now.__setitem__(0, now[0]+seconds))
+
+    def test_external_fmds_scrape_errors_fail_closed(self):
+        checker = module("external_fmds")
+        for failure in [subprocess.CompletedProcess([], 7, stdout='', stderr='unavailable'),
+                        subprocess.TimeoutExpired('vm', 10)]:
+            with self.subTest(failure=failure), mock.patch.object(sys, 'argv',
+                    ['external_fmds.py', 'vm', 'guest', 'http://192.0.2.1:8888/metrics']):
+                options = {'side_effect':failure} if isinstance(failure, Exception) else {'return_value':failure}
+                with mock.patch.object(checker.subprocess, 'run', **options) as run:
+                    with self.assertRaises((ValueError, subprocess.TimeoutExpired)):
+                        checker.main()
+                    self.assertEqual(run.call_count, 1)
+                    self.assertEqual(run.call_args.kwargs['timeout'], 10)
+
+    def test_runtime_verifier_observes_actual_fmds_metrics(self):
+        reference = SNAPSHOT/'examples/nico-local-dpf'
+        original = (reference/'verify-dpf.sh').read_bytes()
+        legacy_parser = (reference/'dpu/external-fmds.awk').read_bytes()
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        example = self.runtime/'source/examples/nico-local-dpf'
+        verifier = (example/'verify-dpf.sh').read_text()
+        self.assertEqual((reference/'verify-dpf.sh').read_bytes(), original)
+        self.assertEqual((reference/'dpu/external-fmds.awk').read_bytes(), legacy_parser)
+        self.assertEqual((example/'dpu/external-fmds.awk').read_bytes(), legacy_parser)
+        self.assertNotIn('awk -f "$example_dir/dpu/external-fmds.awk"', verifier)
+        self.assertIn('wait_for_dpf_health\n', verifier)
+        lines = verifier.splitlines()
+        start = next(index for index, line in enumerate(lines) if 'external_fmds.py' in line)
+        invocation = '\n'.join(lines[start:start+2]).removesuffix(' || {')
+        vm = self.runtime/'fake-vm'
+        vm.write_text('''#!/usr/bin/env python3
+import json, os, pathlib, sys
+state = pathlib.Path(os.environ['TEST_FMDS_CALLS'])
+calls = json.loads(state.read_text()) if state.exists() else []
+calls.append(sys.argv[1:])
+state.write_text(json.dumps(calls))
+print('carbide_dpu_agent_report_total{outcome="error",report_loop="fmds_push"} 3')
+print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + str(53 + len(calls)))
+''')
+        vm.chmod(0o755)
+        calls = self.runtime/'fmds-calls.json'
+        result = subprocess.run(['sh', '-c', invocation], capture_output=True, text=True, timeout=15,
+            env={**os.environ, 'DANTE_DPF_SOURCE':str(self.runtime/'source'),
+                 'VM_BIN':str(vm), 'number':'1', 'agent_ip':'192.0.2.1', 'TEST_FMDS_CALLS':str(calls)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = ['shell', 'nico-local-dpf-dpu-1', '--', 'curl', '--fail', '--silent',
+                    '--show-error', '--max-time', '5', 'http://192.0.2.1:8888/metrics']
+        self.assertEqual(json.loads(calls.read_text()), [expected, expected])
+        # The imported check fails on the same telemetry emitted by NICo.
+        old = subprocess.run(['awk', '-f', str(reference/'dpu/external-fmds.awk')],
+            input='carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} 55\n',
+            capture_output=True, text=True, timeout=5)
+        self.assertNotEqual(old.returncode, 0)
+
+    def test_dpf_hwe_provisioner_is_a_recipe_cache_input(self):
+        configure = module("configure")
+        original = SNAPSHOT/"library/dpu/provision.sh"
+        recipe_source = SNAPSHOT/"library/dpu/build/Image.pkr.hcl"
+        before = original.read_bytes(), recipe_source.read_bytes()
+        configure.prepare(self.runtime, SNAPSHOT, self.config)
+        library = self.runtime/"source/library/dpu"
+        recipe = (library/"build/Image.pkr.hcl").read_text()
+        script = re.search(r'^\s*script\s*=\s*"([^"]+)"', recipe, re.M).group(1)
+        provision = (library/"build"/script).resolve()
+        # The real VM cache hashes this directory, not ../provision.sh.
+        self.assertEqual(provision.parent, (library/"build").resolve())
+        self.assertNotIn("install-mlx5-driver", recipe)
+        self.assertIn("linux-image-generic-hwe-24.04", provision.read_text())
+        self.assertNotIn("bash /tmp/install-mlx5-driver.sh", provision.read_text())
+        self.assertEqual(before, (original.read_bytes(), recipe_source.read_bytes()))
+        self.assertEqual((library/"provision.sh").read_bytes(), before[0])
+        self.assertEqual(provision.stat().st_mode & 0o777, 0o755)
+        checks = self.runtime/"source/examples/nico-local-dpf/dpu/install-kubernetes.sh"
+        self.assertEqual(checks.read_bytes(), (SNAPSHOT/"examples/nico-local-dpf/dpu/install-kubernetes.sh").read_bytes())
+        for required in ("modprobe rdma_rxe", "modprobe fwctl", "test -d /sys/class/fwctl"):
+            self.assertIn(required, checks.read_text().splitlines())
+        # Future provisioner changes must reach a consumed, cache-visible file.
+        changed = self.runtime/"changed-image"
+        shutil.copytree(SNAPSHOT/"library/dpu", changed/"library/dpu")
+        upstream = changed/"library/dpu/provision.sh"
+        upstream.write_text(upstream.read_text().replace("  openssl \\\n", "  openssl \\\n  iproute2 \\\n"))
+        configure.configure_software_rdma_image(changed, {"version":"0.1", "vms":{"dpu":{}}})
+        materialized = changed/"library/dpu/build"/script
+        self.assertNotEqual(materialized.read_bytes(), provision.read_bytes())
+        self.assertIn("  iproute2 \\", materialized.read_text().splitlines())
+
+    def test_software_rdma_rejects_other_topologies_before_adapting_image(self):
+        configure = module("configure")
+        topologies = [
+            {"version":"0.5", "vms":{"dpu":{}}},
+            {"version":"0.1", "devices":{"mlx5":{}}, "vms":{"dpu":{}}},
+            {"version":"0.1", "vms":{"dpu":{"devices":{"mlx5":{}}}}},
+            {"version":"0.1", "vms":{"dpu":{"nic_model":"e1000"}}},
+        ]
+        for stack in topologies:
+            with self.subTest(stack=stack), self.assertRaisesRegex(ValueError, "virtio topology without native devices"):
+                configure.configure_software_rdma_image(self.runtime/"absent-source", stack)
+
+    def test_dpf_hwe_provisioner_selects_and_checks_the_boot_kernel(self):
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        provision = self.runtime/"source/library/dpu/build/dante-software-rdma-provision.sh"
+        # Execute the real package/kernel-selection prefix against command
+        # models. All output paths are redirected into the disposable fixture.
+        prefix = provision.read_text().split("install -d -m 0755 /etc/modules-load.d", 1)[0]
+        for scenario, kernel, succeeds in [
+                ("ready", "7.0.0-34-generic", True),
+                ("ready", "6.17.0-29-generic", True),
+                ("missing-fwctl", "7.0.0-34-generic", False),
+                ("vendor-rxe", "7.0.0-34-generic", False),
+                ("vendor-core", "7.0.0-34-generic", False),
+                ("missing-kernel", "7.0.0-34-generic", False)]:
+            with self.subTest(scenario=scenario, kernel=kernel):
+                work = self.runtime/(scenario+kernel)
+                work.mkdir()
+                script = r'''set -euo pipefail
+cloud-init() { [[ $* == 'status --wait' ]]; }
+apt-get() { printf '%s\n' "$*" >>"$TEST_ROOT/packages"; }
+dpkg-query() {
+  [[ $* == *linux-image-generic-hwe-24.04 ]]
+  if [[ $TEST_SCENARIO == missing-kernel ]]; then echo 'linux-firmware';
+  else printf 'linux-image-%s, linux-modules-extra-%s, linux-firmware\n' "$TEST_KERNEL" "$TEST_KERNEL"; fi
+}
+depmod() { [[ $* == "-a $TEST_KERNEL" ]]; }
+modinfo() {
+  [[ $1 == -k && $2 == "$TEST_KERNEL" && $3 == -F && $4 == filename ]]
+  printf '%s\n' "$5" >>"$TEST_ROOT/modules"
+  [[ $TEST_SCENARIO != missing-fwctl || $5 != fwctl ]] || return 1
+  if [[ $TEST_SCENARIO == vendor-rxe && $5 == rdma_rxe || $TEST_SCENARIO == vendor-core && $5 == ib_core ]]; then
+    printf '/lib/modules/%s/updates/dkms/%s.ko\n' "$TEST_KERNEL" "$5"
+  else printf '/lib/modules/%s/kernel/drivers/%s.ko.zst\n' "$TEST_KERNEL" "$5"; fi
+}
+update-initramfs() { [[ $* == "-u -k $TEST_KERNEL" ]]; touch "$TEST_ROOT/initramfs"; }
+update-grub() { touch "$TEST_ROOT/grub-updated"; }
+'''+prefix.replace("/etc/default/grub.d", str(work/"etc/default/grub.d")).replace("/usr/share/vm", str(work/"usr/share/vm"))
+                result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10,
+                    env={**os.environ, "TEST_ROOT":str(work), "TEST_KERNEL":kernel, "TEST_SCENARIO":scenario})
+                self.assertEqual(result.returncode == 0, succeeds, result.stdout+result.stderr)
+                self.assertIn("linux-image-generic-hwe-24.04", (work/"packages").read_text())
+                self.assertEqual((work/"grub-updated").exists(), succeeds)
+                if succeeds:
+                    self.assertEqual((work/"modules").read_text().splitlines(),
+                                     ["ib_core", "ib_uverbs", "rdma_rxe", "fwctl", "mlx5_fwctl"])
+                    self.assertIn("Ubuntu, with Linux "+kernel, (work/"etc/default/grub.d/60-dante-dpf-hwe.cfg").read_text())
+                    self.assertEqual((work/"usr/share/vm/dpu-driver").read_text(),
+                                     "kernel="+kernel+"\ndriver=in-tree-hwe\n")
+
     def test_first_boot_nic_renames_match_rendered_stack(self):
         """Execute image-owned NIC setup with the rendered PCI inventory."""
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
@@ -698,6 +904,86 @@ elif tool=='vm':
         self.assertEqual(original,manifest.read_bytes())
         with self.assertRaisesRegex(ValueError,"inputs changed"):
             configure.prepare(self.runtime,SNAPSHOT,{**self.config,"image_tag":"changed"})
+
+    def test_image_builds_receive_all_recipe_binaries_for_the_guest_architecture(self):
+        for architecture in ["amd64", "arm64"]:
+            with self.subTest(architecture=architecture):
+                runtime = self.runtime/architecture
+                runtime.mkdir()
+                module("configure").prepare(runtime, SNAPSHOT, self.config)
+                source = runtime/"source"
+                example = source/"examples/nico-local-dpf"
+                firmware = runtime/"firmware.fd"
+                firmware.touch()
+                platform = example/"host-platform.sh"
+                platform.write_text(platform.read_text()
+                    .replace("/usr/share/ovmf/OVMF.fd", str(firmware))
+                    .replace("/usr/share/qemu-efi-aarch64/QEMU_EFI.fd", str(firmware)))
+                for name in ["scripts/require-library-kvm.sh", "dante/build-bmc.sh",
+                             "examples/nico-local-dpf/src/hbn-chart/tools/publish.sh",
+                             "library/bmc/build-inputs.sh", "library/dpu/build-inputs.sh"]:
+                    (source/name).write_text("#!/bin/sh\nexit 0\n")
+                bmc = source/"library/bmc/output/shims/vm-bmc-virsh"
+                bmc.parent.mkdir(parents=True, exist_ok=True)
+                bmc.write_text("#!/bin/sh\nexit 0\n")
+                mft = runtime/"mft.deb"
+                mft.write_text("fixture")
+                scout = runtime/"forge-scout"
+                scout.write_text("arm64")
+                commands = runtime/"commands"
+                commands.mkdir()
+                (commands/"uname").write_text("#!/bin/sh\nprintf '%s\\n' "+architecture+"\n")
+                (commands/"go").write_text("#!"+sys.executable+'''
+import os, sys
+from pathlib import Path
+args = sys.argv[1:]
+package = Path(args[-1])
+assert package.is_dir() and list(package.glob("*.go")), "missing Go package: " + str(package)
+output = Path(args[args.index("-o") + 1])
+output.parent.mkdir(parents=True, exist_ok=True)
+output.write_text(os.environ["GOARCH"])
+''')
+                (commands/"vm").write_text("#!"+sys.executable+'''
+import json, os, re, sys
+from pathlib import Path
+args = sys.argv[1:]
+assert args[2:4] == ["image", "build"], args
+tag = args[args.index("-t") + 1]
+if tag not in ["nico-local-dpf/host-os", "nico-local-dpf/dpu-os"]:
+    sys.exit(0)
+recipe = (Path(args[-1])/"Image.pkr.hcl").read_text()
+variables = re.findall(r'variable "([^" ]+_binary)"', recipe)
+assert variables, "no binary inputs found in " + tag
+architecture = os.environ["DPF_TEST_ARCH"] if tag.endswith("/host-os") else "arm64"
+for name in variables:
+    value = os.environ.get("PKR_VAR_"+name)
+    assert value, "missing Packer input: " + name
+    assert Path(value).read_text() == architecture, "wrong guest architecture: " + name
+with (Path(os.environ["DPF_TEST_RUNTIME"])/"builds.jsonl").open("a") as output:
+    output.write(json.dumps({"tag": tag, "architecture": architecture})+"\\n")
+if tag.endswith("/dpu-os"):
+    sys.exit(73)  # Stop before exporting images or publishing PXE artifacts.
+''')
+                for command in commands.iterdir():
+                    command.chmod(0o755)
+                script = '''source "$DPF_TEST_RUNTIME/environment"
+export PATH="$DPF_TEST_RUNTIME/commands:$PATH"
+export VM_BIN="$DPF_TEST_RUNTIME/commands/vm"
+export NICO_LOCAL_MFT_ARM64_DEB="$DPF_TEST_RUNTIME/mft.deb"
+export NICO_LOCAL_MFT_HOST_DEB="$DPF_TEST_RUNTIME/mft.deb"
+export DANTE_DPF_SCOUT="$DPF_TEST_RUNTIME/forge-scout"
+exec bash "$DANTE_DPF_SOURCE/dante/build.sh"
+'''
+                environment = {key: value for key, value in os.environ.items()
+                               if not key.startswith("PKR_VAR_")}
+                result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                    timeout=30, env={**environment, "DPF_TEST_RUNTIME":str(runtime),
+                                     "DPF_TEST_ARCH":architecture})
+                self.assertEqual(result.returncode, 73, result.stdout+result.stderr)
+                builds = [json.loads(line) for line in (runtime/"builds.jsonl").read_text().splitlines()]
+                self.assertEqual(builds, [
+                    {"tag":"nico-local-dpf/host-os", "architecture":architecture},
+                    {"tag":"nico-local-dpf/dpu-os", "architecture":"arm64"}])
 
     def cache_workspace(self):
         self.runtime = Path(self.temporary.name).resolve()/"vm/dpf/runtime"

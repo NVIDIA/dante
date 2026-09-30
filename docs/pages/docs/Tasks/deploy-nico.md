@@ -819,6 +819,12 @@ with `created: true` unless configured otherwise. See
 [Task control settings](#task-control-settings) for the required retry
 settings.
 
+Forwarded token requests use the Visualizer Keycloak tunnel host and port when
+NICo UI development auth is enabled, matching the issuer configured by
+`deploy-nico-rest`. Otherwise they use the cluster Keycloak service hostname.
+Set `api_token_host` explicitly if REST trusts a different issuer; this changes
+the HTTP Host header while retaining the private tunnel connection.
+
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip the live NICo Machine flow |
@@ -829,7 +835,7 @@ settings.
 | `site_name` | string | `nico-local-dns-lab` | Exact NICo Site name that owns the VM-backed machines |
 | `api_base_url` | string | — | Optional NICo REST base URL; defaults to the private Visualizer REST forward |
 | `api_token_url` | string | — | Optional Keycloak token URL; defaults to the private Visualizer Keycloak forward |
-| `api_token_host` | string | — | HTTP Host for the forwarded Keycloak token request; must match REST externalBaseURL, defaults to keycloak.nico-rest.svc.cluster.local:8082 |
+| `api_token_host` | string | — | HTTP Host for the forwarded Keycloak token request; must match REST externalBaseURL. Defaults to the normalized Visualizer Keycloak tunnel host and port when NICo UI development auth is enabled, otherwise keycloak.nico-rest.svc.cluster.local:8082 |
 | `api_client_id` | string | — | Optional provider-admin service-account client ID; defaults to NICo UI development auth |
 | `api_client_secret` | string | — | Optional provider-admin service-account secret; defaults to NICo UI development auth (secret) Environment alias: `NICO_MACHINE_FLOW_CLIENT_SECRET`. |
 | `api_organization` | string | — | NICo organization used in REST paths; defaults to the NICo UI organization |

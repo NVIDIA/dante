@@ -43,9 +43,12 @@ native_image -t "library/ubuntu-26.04-$NICO_LOCAL_IMAGE_ARCH:latest" "$source_ro
 native_image -t "library/tor-$NICO_LOCAL_IMAGE_ARCH:latest" "$source_root/library/network/tor/$NICO_LOCAL_IMAGE_ARCH/build"
 PKR_VAR_nico_fabric_arch="$NICO_LOCAL_HOST_ARCH" native_image -t nico-local-dpf/fabric:latest "$example/fabric"
 build_binary "$NICO_LOCAL_IMAGE_ARCH" tenant-bgp
+build_binary "$NICO_LOCAL_IMAGE_ARCH" vf-link
 export PKR_VAR_nico_local_mft_package=$NICO_LOCAL_MFT_HOST_DEB
 PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH" native_image -t nico-local-dpf/host-os "$example/host-os"
 export PKR_VAR_nico_scout_binary=$DANTE_DPF_SCOUT
+# DPUs are ARM64 even when the managed hosts use x86 images. Rebuild shared
+# helpers after host-os has consumed the native binaries.
 for binary in flint devlink firmware-media hardware-init host-link vf-link ovsdb-proxy hbn-ip mlxconfig mlxdevm mlxfwreset mlnx-sf mlxprivhost platform-detect firmware-installer host-firmware-installer; do
   build_binary arm64 "$binary"
 done
