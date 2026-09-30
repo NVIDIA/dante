@@ -34,11 +34,11 @@ const (
 // per stage. Each nested block uses the yaml key of the former standalone task,
 // so existing per-task configuration moves under destroy-nico unchanged.
 type Config struct {
-	Phase                 string                      `yaml:"phase" default:"all" helptext:"Teardown phase: all, applications (machines, VMs and NICo releases), or infrastructure (prerequisites, lab, cluster and build resources); run applications before removing attached services, then infrastructure"`
-	ClusterBackend        string                      `yaml:"cluster_backend" default:"microk8s" helptext:"Kubernetes backend used by deploy-nico: microk8s runs destroy-nico-microk8s; k3s leaves cluster cleanup to destroy-nico-lab"`
-	DPFLifecycle          DPFLifecycleConfig          `yaml:"dpf_lifecycle" helptext:"Selects DPF teardown ordering: destroy-nico-vms runs after destroy-nico-prerequisites instead of before the NICo releases"`
-	VMLifecycle           *bool                       `yaml:"vm_lifecycle" default:"true" helptext:"Run deregister-nico-machines, destroy-nico-vms, and uninstall-nico-vm-prereqs"`
-	BestEffort            *bool                       `yaml:"best_effort" default:"true" helptext:"Keep running later teardown stages after a stage fails and report every failure; if false, stop at the first failure. analyze-nico-run always runs"`
+	Phase          string             `yaml:"phase" default:"all" helptext:"Teardown phase: all, applications (machines, VMs and NICo releases), or infrastructure (prerequisites, lab, cluster and build resources); run applications before removing attached services, then infrastructure"`
+	ClusterBackend string             `yaml:"cluster_backend" default:"microk8s" helptext:"Kubernetes backend used by deploy-nico: microk8s runs destroy-nico-microk8s; k3s leaves cluster cleanup to destroy-nico-lab"`
+	DPFLifecycle   DPFLifecycleConfig `yaml:"dpf_lifecycle" helptext:"Selects DPF teardown ordering: destroy-nico-vms runs after destroy-nico-prerequisites instead of before the NICo releases"`
+	VMLifecycle    *bool              `yaml:"vm_lifecycle" default:"true" helptext:"Run deregister-nico-machines, destroy-nico-vms, and uninstall-nico-vm-prereqs"`
+	BestEffort     *bool              `yaml:"best_effort" default:"true" helptext:"Keep running later teardown stages after a stage fails and report every failure; if false, stop at the first failure. analyze-nico-run always runs"`
 
 	DeregisterNicoMachines   deregister_nico_machines.Config   `yaml:"deregister-nico-machines" helptext:"Configuration for the deregister-nico-machines stage. Deletes selected or explicitly all Expected Machines from one NICo Site without changing VMs, Multus, or the NICo control plane"`
 	DestroyNicoVms           destroy_nico_vms.Config           `yaml:"destroy-nico-vms" helptext:"Configuration for the destroy-nico-vms stage. Removes task-created Expected Machines, stops workspace-owned DPU image builds, detaches NICo Multus networks, removes exported VM bridges, destroys the managed-host VM stack, removes its user daemon, restores owned lingering, and optionally deletes its DANTE workspace"`
