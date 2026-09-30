@@ -159,9 +159,6 @@ type TasksConfig struct {
 	DeployLls                        deploy_lls.Config                          `yaml:"deploy-lls"`
 	DeployMemcached                  deploy_memcached.Config                    `yaml:"deploy-memcached"`
 	DeployNico                       deploy_nico.Config                         `yaml:"deploy-nico"`
-	DeployNicoStratumSim             deploy_nico_stratum_sim.Config             `yaml:"deploy-nico-stratum-sim"`
-	DestroyNicoStratumSim            destroy_nico_stratum_sim.Config            `yaml:"destroy-nico-stratum-sim"`
-	IntegrateNicoStratumSim          integrate_nico_stratum_sim.Config          `yaml:"integrate-nico-stratum-sim"`
 	DeployNotifications              deploy_notifications.Config                `yaml:"deploy-notifications"`
 	DeployNvcaOperator               deploy_nvca_operator.Config                `yaml:"deploy-nvca-operator"`
 	DeployNvcfByoc                   deploy_nvcf_byoc.Config                    `yaml:"deploy-nvcf-byoc"`
@@ -202,6 +199,9 @@ type TasksConfig struct {
 	PrepareNicoSimulatorInventory    prepare_nico_simulator_inventory.Config    `yaml:"prepare-nico-simulator-inventory"`
 	PrepareNicoSimulatorSite         prepare_nico_simulator_site.Config         `yaml:"prepare-nico-simulator-site"`
 	PrepareRmsStratumsimAssets       prepare_rms_stratumsim_assets.Config       `yaml:"prepare-rms-stratumsim-assets"`
+	DeployNicoStratumSim             deploy_nico_stratum_sim.Config             `yaml:"deploy-nico-stratum-sim"`
+	DestroyNicoStratumSim            destroy_nico_stratum_sim.Config            `yaml:"destroy-nico-stratum-sim"`
+	IntegrateNicoStratumSim          integrate_nico_stratum_sim.Config          `yaml:"integrate-nico-stratum-sim"`
 	ValidateRms                      validate_rms.Config                        `yaml:"validate-rms"`
 	ApplyEventBusCertResources       apply_event_bus_cert_resources.Config      `yaml:"apply-event-bus-cert-resources"`
 	ApplyEventBusJetstreamCrds       apply_event_bus_jetstream_crds.Config      `yaml:"apply-event-bus-jetstream-crds"`
@@ -338,6 +338,9 @@ type WorkflowResults struct {
 	PrepareNicoSimulatorInventory    *prepare_nico_simulator_inventory.Result    `yaml:"prepare-nico-simulator-inventory"`
 	PrepareNicoSimulatorSite         *prepare_nico_simulator_site.Result         `yaml:"prepare-nico-simulator-site"`
 	PrepareRmsStratumsimAssets       *prepare_rms_stratumsim_assets.Result       `yaml:"prepare-rms-stratumsim-assets"`
+	DeployNicoStratumSim             *deploy_nico_stratum_sim.Result             `yaml:"deploy-nico-stratum-sim"`
+	DestroyNicoStratumSim            *destroy_nico_stratum_sim.Result            `yaml:"destroy-nico-stratum-sim"`
+	IntegrateNicoStratumSim          *integrate_nico_stratum_sim.Result          `yaml:"integrate-nico-stratum-sim"`
 	ValidateRms                      *validate_rms.Result                        `yaml:"validate-rms"`
 	ApplyEventBusCertResources       *apply_event_bus_cert_resources.Result      `yaml:"apply-event-bus-cert-resources"`
 	ApplyEventBusJetstreamCrds       *apply_event_bus_jetstream_crds.Result      `yaml:"apply-event-bus-jetstream-crds"`
@@ -417,9 +420,6 @@ type WorkflowResults struct {
 	ProvisionVmaasVm                 *provision_vmaas_vm.Result                  `yaml:"provision-vmaas-vm"`
 	ValidateVmaasBootstrap           *validate_vmaas_bootstrap.Result            `yaml:"validate-vmaas-bootstrap"`
 	ValidateVmaasTenant              *validate_vmaas_tenant.Result               `yaml:"validate-vmaas-tenant"`
-	DeployNicoStratumSim             *deploy_nico_stratum_sim.Result             `yaml:"deploy-nico-stratum-sim"`
-	DestroyNicoStratumSim            *destroy_nico_stratum_sim.Result            `yaml:"destroy-nico-stratum-sim"`
-	IntegrateNicoStratumSim          *integrate_nico_stratum_sim.Result          `yaml:"integrate-nico-stratum-sim"`
 }
 
 var (
