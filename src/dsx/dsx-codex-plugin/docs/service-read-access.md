@@ -116,9 +116,3 @@ the specific missing check or use separately authorized Kubernetes reads outside
 a benchmark restricted to these readers. A how-to about configuring a quota does
 not need a controller-readiness disclaimer: describe the observed value as a saved
 limit, not proof of enforcement.
-
-For booth questions and follow-ups, use `--compact --output /absolute/new.json`.
-This saves full sanitized evidence privately and prints a bounded projection.
-Use `--fields` for requested fields and `--limit` for preview rows; inspect omitted
-fields/rows from the artifact as needed. Request records retain actual page queries
-and outcomes. Projection does not change `complete`, errors or credential scope.

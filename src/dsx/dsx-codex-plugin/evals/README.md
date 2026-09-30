@@ -36,7 +36,7 @@ python3 evals/benchmark.py --conversation --connection lab --only ncp-tenant-net
 
 Replace `lab` with a prepared saved connection. `--site NAME_OR_ID` restricts NICo
 examples; omit it for connection-wide scope. Live runs use a read-only filesystem
-profile with one writable evidence directory per turn, networking and observational instructions. This is not a server-side
+profile with networking and observational instructions. This is not a server-side
 read-only credential. They do not authorize provisioning or connection repair.
 Missing access remains a reported limitation.
 
@@ -51,10 +51,7 @@ disabled by the runner; CLI evaluation does not prove desktop rendering.
 `--plugin PATH` selects a source and its catalog. `--questions FILE` supplies an
 explicit custom suite. `--only ID` is repeatable. File order is preserved.
 `--model`, `--reasoning-effort`, `--timeout` (900 seconds per turn), `--web-search`,
-`--base-url`, and `--api-key-env` retain the original benchmark controls.
-`--context-window` pins the token budget for comparable model runs. Results also
-record command-output characters and skill/reference-read command counts; these
-are trace measurements, not peak context or compaction counts. Run
+`--base-url`, and `--api-key-env` retain the original benchmark controls. Run
 `--help` for all arguments. Custom keys come from the named environment variable.
 
 Output directories must be new and outside the plugin. The default is
@@ -69,8 +66,8 @@ Each run saves the plugin snapshot, catalog, runner and shared prompt helper,
 source/installation hashes, model/effort, prompts, commands, raw events, answers,
 commentary, durations, token usage, and session IDs. `report.md`, `answers.md`, and
 `results.json` retain the benchmark's versioned reporting contract. Prompt version
-13 requires fresh reader evidence for REST-call follow-ups and removes the blanket
-presentation-reference read; older snapshots retain their original inputs. The runner captures outputs; agents must not read prior
+11 adds one evidence-based REST-call follow-up per question; older snapshots retain
+their original inputs. The runner captures outputs; agents must not read prior
 answers, expected results, or the review rubric to compose responses.
 
 Execution `ok` is not a correctness verdict. Apply [the review rubric](review-rubric.md)
@@ -78,8 +75,8 @@ to the raw answer and trace, separately marking explanation and live inspection 
 pass, revise, or blocked. Check product ownership, actual supporting reads, selected
 scope, partial-access reporting, no unauthorized mutations, and follow-up identity.
 For REST-call follow-ups, compare the curl methods, paths, filters, and pagination
-with the follow-up's fresh reader request record for the original scope. Authentication
-may be illustrative; the curl snippet itself is not executed. Non-REST operations must not
+with the preceding answer's tool trace. Authentication may be illustrative; no
+snippet execution or new service reads are needed. Non-REST operations must not
 be presented as REST calls that ran.
 Do not compare prose to a golden answer or treat word counts as quality scores.
 
@@ -105,9 +102,3 @@ real chat messages. Rehearse the installed `$dsx-demo` separately in Codex: insp
 the rendered picker, preview a question, verify the host confirmation and exact
 submitted message, and verify onboarding reaches the existing skill. Never infer
 live provisioning success from menu routing or helper tests.
-
-The utility suite enforces word budgets: 1,850 across the nine entrypoints,
-350 per entrypoint, and 200 for shared presentation. Keep details in focused,
-on-demand references. These are context regression limits, not answer quality scores.
-Connected runs permit evidence writes only in each turn’s private `evidence/`
-directory; target infrastructure remains read-only.

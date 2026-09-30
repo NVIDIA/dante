@@ -1,6 +1,6 @@
 ---
 name: launchlayer
-description: Explain LaunchLayer APIs and workflows; inspect its connected services.
+description: Answer questions about NVIDIA DSX LaunchLayer (Launch Layer), its documented integrations, and its relationship to NICo and VMaaS. Use for LaunchLayer architecture, workflow, REST API, OpenAPI schema, and live service inspection questions.
 ---
 
 <!--
@@ -10,8 +10,72 @@ SPDX-License-Identifier: Apache-2.0
 
 # LaunchLayer
 
-Use `../../scripts/launchlayer_read.py` for relevant service state and `nico_read.py` for NICo context, including follow-ups. Follow [live reading](../nico/references/reading.md); use prepared access and report unavailable services without repair.
+For every connected question, **run `scripts/nico_read.py` against the selected
+operational NICo deployment in this turn and include a verified nico-ui link**.
+Read the relevant NICo Site/dependencies for context, then use `launchlayer_read.py`
+for LaunchLayer state. Follow the shared [live inspection contract](../nico/references/response-presentation.md#complete-requested-live-inspection)
+even for how-to and conceptual questions. Documentation alone is incomplete.
 
-Read the relevant section of the [API guide](references/api.md), then only the operation and referenced types needed from its schema. LaunchLayer services have independent endpoints/authentication. Compute API owns requests; compute-provisioning includes bare-metal and virtual instances. Schema availability does not establish controller or guest readiness. Questions authorize reads only.
+Handle questions about LaunchLayer in the NVIDIA DSX context. Distinguish this
+product from unrelated web-app builders and Steam launchers with the same name.
+For REST API questions, read the [service API guide](references/api.md) and only
+the relevant bundled OpenAPI schema. The bundle contains observed deployment
+contracts and source snapshots; the public references below provide integration
+context. They are different kinds of evidence.
 
-For integration context, consult [DSX Exchange](https://docs.nvidia.com/dsx-exchange/); cite the specific page used. Finish with relevant documentation and verified [nico-ui links](../nico/references/ui-links.md) in **Resources**. Keep explanations to 150–250 words; show commands only when requested.
+Read the shared [response guidance](../nico/references/response-presentation.md).
+Lead with the requested workflow, use live examples when relevant, and explain
+material limits in concrete terms. Source tables below guide research; they are
+not an answer template or a list of disclaimers to repeat.
+
+## Public sources and coverage
+
+| Source | Use and limit |
+| --- | --- |
+| [DSX Exchange documentation](https://docs.nvidia.com/dsx-exchange/) | Event bus and agent gateway context |
+| [Event bus pre-deployment](https://docs.nvidia.com/dsx-exchange/pre-deployment) | Includes LaunchLayer account/key-generation integration examples |
+| [Agent gateway deployment](https://docs.nvidia.com/dsx-exchange/agent-gateway/deployment) | Includes LaunchLayer MCP discovery examples; does not guarantee a deployed tool catalog |
+| [DSX Exchange source](https://github.com/dsx-ai-factory/dsx-exchange) | Public implementation and versioned integration configuration |
+| [Launch-layer notification file](https://github.com/dsx-ai-factory/dsx-exchange/blob/main/schemas/asyncapi/launch-layer/notifications.yaml) | At review time this contained only license comments, with no usable event schema |
+| [NVIDIA IaaS reference architecture](https://docs.nvidia.com/dsx/ncp/part-1-software-reference-guide/infrastructure-as-a-service) | Generic control-plane, compute, networking, and storage responsibilities; not LaunchLayer-specific behavior |
+
+The bundled API guide records schema origins and version limits. Use it for
+contract details; the public sources provide architectural context. Teach
+capabilities supported by those contracts without leading with the history of
+public-documentation searches. Review newer sources when the question needs them.
+
+## Answer questions within the available evidence
+
+- Read the relevant bundled schema for exact REST questions; fetch a public guide
+  when the question needs architecture or integration context. Use the deployment's
+  version when available and distinguish architecture from deployment behavior.
+  Do not infer
+  resource kinds, lifecycle states, quotas, endpoint paths, or authentication
+  requirements from product names or neighboring APIs.
+- For a workflow spanning systems, identify which step belongs to LaunchLayer,
+  [NICo](../nico/SKILL.md), or [VMaaS](../vmaas/SKILL.md), using verified product
+  documentation or observed interfaces. A NICo instance or allocation does not
+  establish LaunchLayer request completion or VM readiness.
+- For exact API guidance, identify the service and schema provenance, then inspect
+  `paths`, referenced request/response models, security, and `servers`. Prefer the
+  selected deployment's served schema when available; source-only snapshots are
+  fallback contracts. Explain a mismatch when it affects the requested operation.
+  Follow the API guide for schema serving, endpoint discovery, and version differences.
+- When asked for schemas, provide the actual relevant YAML file links and any
+  verified live schema/Swagger URLs. Separate Launch Layer and VMaaS API tables
+  when both are requested, explaining the shared compute-provisioning service.
+  Do not answer with only the public documentation gap or unrelated NICo schemas.
+- A gateway configuration example is not evidence that LaunchLayer MCP tools are
+  connected. Inspect the actual available catalog before claiming live access.
+  For live REST reads, follow [service read access](../../docs/service-read-access.md)
+  and use `scripts/launchlayer_read.py` with the selected connection and service.
+  Resolve saved services before declaring access unavailable. Do not route these
+  operations through `nico_read.py`; service endpoints and authentication are separate.
+- Treat documentation questions as explanation, without starting deployment,
+  account setup, or resource creation. For a live investigation, reuse existing
+  authorized access, distinguish observations from hypotheses, and state what
+  cannot be checked. Keep credentials out of responses and stored artifacts.
+
+Cite the schema or guide actually used and explain its coverage briefly. Provide
+commands only when requested and supported by a verified interface. If the user
+provides a newer product guide or schema, use it and identify its version.

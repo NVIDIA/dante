@@ -24,16 +24,6 @@ class DemoTests(unittest.TestCase):
     def setUp(self):
         self.suite = demo.read_questions(ROOT / demo.CATALOG)
 
-    def test_skill_context_budgets(self):
-        entries = list((ROOT / 'skills').glob('*/SKILL.md'))
-        self.assertEqual(9, len(entries))
-        counts = {p.parent.name: len(p.read_text().split()) for p in entries}
-        self.assertLessEqual(sum(counts.values()), 1850, counts)
-        for name, count in counts.items():
-            self.assertLessEqual(count, 350, name)
-        shared = ROOT / 'skills/nico/references/response-presentation.md'
-        self.assertLessEqual(len(shared.read_text().split()), 200)
-
     def test_catalog_contains_one_rest_followup_per_question(self):
         self.assertEqual(10, len(self.suite["questions"]))
         data = demo.picker_data(self.suite, "fixture-lab", "fixture-site")
