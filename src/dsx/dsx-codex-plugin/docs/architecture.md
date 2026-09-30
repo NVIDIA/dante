@@ -118,6 +118,15 @@ Persistent relationships such as machine-to-type associations have stable field
 gates; availability for a new launch is checked separately because a successful
 launch can naturally make the selected Machine InUse.
 
+`nico-onboarding-undo` and `scripts/nico_undo.py` reverse proven run-owned changes.
+Forward records distinguish reused, derived, and unknown resources; single-machine
+association writes capture an explicit null type before submission. Undo previews
+and checks are observational; each authorized apply sends one DELETE, journals its
+attempt before I/O, and blocks prerequisites until disappearance or restoration is
+verified. Skills review external dependents and deployment contracts; NICo retains
+server-side reference protection. Unknown ownership and irreversible baseline
+changes block reset. A started rollback disables forward writes on that journal.
+
 ## Interaction and evidence
 
 The shared DSX [presentation contract](../skills/nico/references/response-presentation.md)

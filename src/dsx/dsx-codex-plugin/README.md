@@ -38,7 +38,8 @@ also be copied on its own to a demo machine.
 Use `$dsx-demo` to open the ten-question picker and guided onboarding choices in
 Codex. Select a question to preview it, then ask it in the current conversation;
 the host may request confirmation. The same picker can start or resume the existing
-`$nico-onboarding` guide. It preserves the ordered workflow and authorization checks.
+`$nico-onboarding` guide and preview a saved run’s reset with **Undo onboarding**.
+It preserves the ordered workflow and authorization checks.
 The active connection appears at the top with a selector for saved connections.
 Changing it scopes the picker's next requests without changing your saved default.
 Each question has one **Show me the REST API calls** button that submits the original
@@ -97,6 +98,7 @@ reported separately.
 | `$nico-connect` | Connect to an existing deployment and manage saved connections |
 | `$nico-health` | Explain environment/site health with observed scope and coverage |
 | `$nico-onboarding` | Guide or resume the thirteen-step NICo onboarding sequence |
+| `$nico-onboarding-undo` | Reset a saved run, preserving its pre-existing resources |
 
 ## Connect once
 
@@ -219,6 +221,24 @@ agent-imposed deadline. The plugin reduces duplicate narration and avoidable too
 calls, while Codex controls the display of its built-in tool activity. See
 [interaction requirements](skills/nico/references/interactive-prompts.md) and
 [desktop verification/recovery](skills/nico/references/desktop-prompts.md).
+
+## Reset and repeat onboarding
+
+Ask “Use `$nico-onboarding-undo` to reset this saved run for the next demo,” or
+choose **Undo onboarding** in the demo picker to preview the reset. The skill
+uses acknowledged resource IDs and captured association baselines to remove this
+run’s changes in reverse dependency order. It preserves reused resources, waits
+for asynchronous deletion and Machine release, and retains progress for resumption.
+The picker preview itself does not authorize deletion.
+
+Initialize each new run before provisioning and explicitly record reused resources.
+Machine associations now use the workflow helper so it can capture their baseline
+before writing. Retain the completed journal and start a new one for each demo.
+Use already discovered hardware and Ready tenant relationships for repeatable
+runs. Legacy external records, new hardware discovery, and acceptance of an
+existing invitation can prevent full automatic restoration; the skill reports
+those limits instead of deleting uncertain resources. Guest disks and audit history
+are outside infrastructure rollback. See [Undo onboarding](skills/nico-onboarding-undo/SKILL.md).
 
 ## LaunchLayer and VMaaS live reads
 

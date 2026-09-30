@@ -124,8 +124,9 @@ Verify the new type reaches Ready through `GET /instance/type/{id}`.
 
 Associate selected same-site, known Ready/Reset machines that are unassigned and
 eligible for that type using `POST /instance/type/{id}/machine` with
-`{"machineIds":["resolved-machine-id"]}`. Reuse an existing correct association;
-do not steal a machine from another type/tenant or replace associations implicitly.
+`{"machineIds":["resolved-machine-id"]}`. Reuse an existing correct association.
+Use the workflow helper's single-machine plan/apply to capture the pre-write baseline.
+Do not steal a machine from another type/tenant or replace associations implicitly.
 Verify the exact links through `GET /instance/type/{id}/machine` and machine detail.
 For the durable Step 7 record, use the exact `instanceTypeId` in `expected` with
 `readyStates: []` and `requireFields: ["instanceTypeId"]`; see the

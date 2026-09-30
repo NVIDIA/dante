@@ -109,12 +109,15 @@ class DemoTests(unittest.TestCase):
 
     def test_onboarding_routes_to_existing_skill_without_question_scope(self):
         data = demo.picker_data(self.suite, "fixture-lab", "fixture-site")
-        self.assertEqual(["start", "resume"], [item["id"] for item in data["onboarding"]])
+        self.assertEqual(["start", "resume", "undo"], [item["id"] for item in data["onboarding"]])
         for item in data["onboarding"]:
             self.assertIn("$nico-onboarding", item["prompt"])
             self.assertIn("fixture-site", item["prompt"])
             self.assertNotIn(demo.QUESTION_SCOPE, item["prompt"])
             self.assertIn("does not authorize new infrastructure changes", item["prompt"])
+        undo = data["onboarding"][-1]
+        self.assertIn("$nico-onboarding-undo", undo["prompt"])
+        self.assertIn(str(ROOT / "skills/nico-onboarding-undo/SKILL.md"), undo["prompt"])
 
     def test_embedded_catalog_cannot_terminate_its_script(self):
         attack = '</script><script>window.injected=true</script>&<img src=x>'

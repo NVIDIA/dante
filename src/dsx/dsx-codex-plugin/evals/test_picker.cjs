@@ -73,7 +73,7 @@ const { chromium } = require('playwright');
     await page.locator('[data-view="onboarding"]').click();
     assert.ok(await page.locator('[data-connection]').isVisible());
     assert.ok(await page.locator('[data-followup]').isHidden());
-    for (const id of ['start', 'resume']) {
+    for (const id of ['start', 'resume', 'undo']) {
       await page.locator(`[data-choice="${id}"]`).click();
       await page.locator('[data-send]').click();
       const sent = await page.evaluate(() => window.calls.at(-1));

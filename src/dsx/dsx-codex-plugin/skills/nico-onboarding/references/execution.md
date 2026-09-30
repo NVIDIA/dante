@@ -54,6 +54,9 @@ observed status, and next checks. It stores a request path and digest, never the
 body. Choose `full`, `tenant-capacity`, or `instance` scope to match the user's request.
 The scope is descriptive run metadata; it grants no authorization and does not
 automatically select or execute the permitted steps.
+For a full provider-to-tenant run, initialize with the provider connection and
+select the tenant connection on its actions. This preserves Site and Machine
+visibility during rollback after the last tenant allocation is removed.
 
 ```sh
 python3 <plugin-root>/scripts/nico_workflow.py init --run /user/state/nico/demo.json --connection lab --site SITE_ID --scope full
@@ -91,8 +94,9 @@ python3 <plugin-root>/scripts/nico_workflow.py check --run /user/state/nico/demo
 python3 <plugin-root>/scripts/nico_workflow.py resume --run /user/state/nico/demo.json
 ```
 
-`apply` sends one supported guided POST or tenant-acceptance PATCH. `--execute`
-records execution intent; it does not grant user authorization. The helper checks
+`apply` sends one supported guided POST, single-machine association POST, or
+tenant-acceptance PATCH. `--execute` records execution intent; it does not grant
+user authorization. The helper checks
 declared dependencies again, saves uncertain state before sending, and saves the
 accepted ID before polling. It rejects duplicate request identities within the run
 and refuses automatic resubmission. This does not prove uniqueness across other
@@ -101,11 +105,21 @@ runs or live resources: discover and verify existing matches before planning.
 perform only reads; `resume` checks recorded actions rather than scheduling later
 steps. Use short polling calls so the task remains responsive.
 
-For a reused or directly REST-created resource, use `record --run PATH --action-file PATH`
+For a reused resource, use `record --run PATH --action-file PATH`
 with `name`, `step`, `connection`, exact `detailPath`, `expected`, `readyStates`,
-and `dependsOn`; omit `method`, `path`, and `requestFile`. Record only resource types
-that belong to that numbered step. Unsupported writes, including Step 7 machine
-associations, use the authorized direct REST operation followed by `record`.
+and `dependsOn`, plus `disposition: "reused"`; omit `method`, `path`, and `requestFile`.
+Record only resource types that belong to that numbered step. A missing disposition
+is `unknown`, which blocks automatic undo. Do not mark a directly created resource
+as reused. Use `plan`/`apply` before writes so accepted IDs and provenance survive
+interruptions. Unsupported direct mutations need separate before/after evidence
+and an explicitly reviewed recovery plan.
+
+Record the Step 9 tenant IP Block as `disposition: "derived"` with `dependsOn`
+naming its network-allocation action when that allocation was created by this run.
+For a pre-existing network allocation and its existing tenant block, record both as
+`reused`. Verify the actual allocation constraint's `derivedResourceId` before
+recording the child. Undo removes the parent and waits for the child; it never
+directly deletes derived blocks.
 
 Choose milestone gates that remain true after the next authorized stage succeeds:
 
@@ -124,20 +138,28 @@ Invited to Ready without invalidating the earlier invitation milestone. These
 broader milestone states never establish eligibility for another launch or remove
 the independent Ready acceptance gate.
 
-For each Step 7 association, retain the stable machine-to-type link separately
-from transient placement readiness:
+For a new Step 7 association, use a protected request file containing exactly
+`{"machineIds":["RESOLVED_MACHINE_ID"]}`. Plan and apply one Machine at a time.
+The helper reads the exact Machine immediately before the write, requires an
+explicit null type and Ready/Reset unassigned capacity, and captures that baseline.
+The action verifies the stable link separately from transient placement readiness:
 
 ```json
 {
   "name": "associate-machine",
   "step": 7,
   "connection": "provider-lab",
-  "detailPath": "machine/RESOLVED_MACHINE_ID",
+  "method": "POST",
+  "path": "instance/type/RESOLVED_INSTANCE_TYPE_ID/machine",
+  "requestFile": "/user/private/nico/association-request.json",
   "expected": {"siteId": "RESOLVED_SITE_ID", "instanceTypeId": "RESOLVED_INSTANCE_TYPE_ID"},
   "readyStates": [],
   "requireFields": ["instanceTypeId"]
 }
 ```
+
+For an already-correct link, use `record` with `detailPath: "machine/ID"`,
+`disposition: "reused"`, and the same gate; omit request/method/path fields.
 
 This verifies the exact selected association, not availability for another launch.
 Check Ready/Reset, health, ownership, and unassigned placement eligibility before
@@ -214,3 +236,10 @@ convergence is slow.
 - Leave accepted resources in place on failure. Deletion, global trust changes,
   reimaging, and cleanup of existing shared resources require separately established
   scope; they are not automatic rollback steps.
+
+## Reset for another demo
+
+Use [Undo onboarding](../../nico-onboarding-undo/SKILL.md) when reset is requested.
+It previews exact inverses, preserves reused resources, and records deletion
+progress in this journal. Once rollback starts, forward writes on the run are
+disabled. Keep its history and initialize a distinct run after verified release.

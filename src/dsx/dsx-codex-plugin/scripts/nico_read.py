@@ -101,6 +101,10 @@ SAFE_REASONS = (
 class ReadError(Exception):
     """Safe, user-visible error; never wrap raw credential-bearing exceptions."""
 
+    def __init__(self, message, status_code=None):
+        super().__init__(message)
+        self.status_code = status_code
+
 
 def valid_url(value):
     try:
@@ -244,7 +248,9 @@ def http_json(url, method="GET", data=None, headers=None):
     except urllib.error.HTTPError as error:
         with error:
             raw = error.read(4096)
-        raise safe_failure("HTTP " + str(error.code), raw) from None
+        failure = safe_failure("HTTP " + str(error.code), raw)
+        failure.status_code = error.code
+        raise failure from None
     except ReadError:
         raise
     except (urllib.error.URLError, OSError, ValueError) as error:

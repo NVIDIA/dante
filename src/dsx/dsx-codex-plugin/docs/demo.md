@@ -245,3 +245,18 @@ Both snapshots' coverage is retained. Reduced visibility is a reported change ev
 when the visible resource rows are identical; incomplete evidence keeps the
 comparison pending. Zero observed resource changes does not mean nothing changed.
 Diffs discard timestamp-only resource changes and do not compare raw response data.
+
+## Between demonstrations
+
+Use `$nico-onboarding-undo` with the exact saved run to reset its created resources
+and added Machine associations. The demo picker’s **Undo onboarding** previews the
+plan; an explicit reset request authorizes the selected run’s proven inverses.
+Verify preservation of shared workloads and wait for deletion, derived network
+cleanup, and Machine release before beginning again. Keep each completed journal
+and initialize a new one for the next run.
+
+For repeatable booth preparation, establish discovered hardware and accepted tenant
+relationships once, then record them as reused. New hardware discovery and acceptance
+of a pre-existing invitation do not have an automatic inverse. Older run records
+that lack ownership or baseline evidence require a reviewed recovery plan; names
+alone never authorize cleanup. See the [undo skill](../skills/nico-onboarding-undo/SKILL.md).

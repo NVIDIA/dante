@@ -144,6 +144,14 @@ def picker_data(suite, connection=None, site=None):
             "Follow the existing thirteen-step guide and its authorization and readiness checks. "
             "Selecting this guide does not authorize new infrastructure changes. Preserve existing explicit authorization and collect missing choices."
         )})
+    onboarding.append({"id": "undo", "label": "Undo onboarding", "prompt": (
+        "Use $nico-onboarding-undo to reset a saved onboarding demo. " + scope + "\n"
+        "First read the installed skill: " + str(PLUGIN_ROOT / "skills/nico-onboarding-undo/SKILL.md") + ".\n"
+        "Find the run for this connection and site; ask which run if ambiguous. "
+        "Preview its exact deletions, preserved resources, and any rollback limits. "
+        "Selecting this preview does not authorize new infrastructure changes or deletion. "
+        "Preserve existing explicit reset authorization; otherwise obtain it for the concrete plan."
+    )})
     return {"questions": questions, "onboarding": onboarding,
             "scope": (connection + (" · " + site if site else " · All sites")) if connection else "Use conversation settings"}
 

@@ -83,6 +83,8 @@ For initial plugin setup or adding/managing saved deployment connections, use
 to my lab” belongs there.
 For explicitly requested site, tenant, or instance creation, use
 [resource provisioning](../nico-onboarding/SKILL.md).
+For a saved onboarding run's rollback or booth reset, use
+[Undo onboarding](../nico-onboarding-undo/SKILL.md).
 The default connection workflow is read-only.
 
 Load only the references needed for the task:

@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 from nico_common import atomic_json, locked_file
-from nico_read import Reader, ReadError, UUID, SENSITIVE, http_json, load_connection, route_for, sensitive_payload_field
+from nico_read import Reader, ReadError, UUID, MACHINE_ID, SENSITIVE, http_json, load_connection, route_for, sensitive_payload_field
 
 
 class WorkflowError(Exception):
@@ -103,8 +103,19 @@ def validate_mutation(action):
     method, path, step = action.get("method"), action.get("path", ""), action.get("step")
     create = method == "POST" and path in CREATE_STEPS and step in CREATE_STEPS[path]
     accept = method == "PATCH" and step == 5 and re.fullmatch(r"tenant/account/" + UUID, path)
-    if not (create or accept):
+    association = method == "POST" and step == 7 and re.fullmatch(r"instance/type/" + UUID + r"/machine", path)
+    if not (create or accept or association):
         raise WorkflowError("Unsupported guided mutation; use the verified CLI/API and record its exact resource")
+
+
+def association_machine(action, body):
+    """Journal each link separately so partial batch acceptance is unambiguous."""
+    ids = body.get("machineIds")
+    if set(body) != {"machineIds"} or not isinstance(ids, list) or len(ids) != 1 or not isinstance(ids[0], str) or not re.fullmatch(MACHINE_ID, ids[0]):
+        raise WorkflowError("Journal one association at a time with exactly one machineIds entry")
+    if action["expected"].get("instanceTypeId") != action["path"].split("/")[2]:
+        raise WorkflowError("Association expectation must name the target Instance Type")
+    return ids[0]
 
 
 def same_intent(first, second):
@@ -134,6 +145,11 @@ class Workflow:
         run["updatedAt"] = now()
         atomic_json(self.path, run)
 
+    @staticmethod
+    def require_forward(run):
+        if run.get("rollback"):
+            raise WorkflowError("Rollback has started; finish undo and initialize a new onboarding run")
+
     def init(self, connection, site, scope="full"):
         if not re.fullmatch(UUID, site):
             raise WorkflowError("Use the selected REST Site UUID")
@@ -145,7 +161,7 @@ class Workflow:
                 raise WorkflowError("Run already exists; use show or resume")
             run = {"version": 1, "kind": "nico-workflow", "createdAt": now(),
                    "connection": name, "target": target(profile, site), "scope": scope,
-                   "actions": {}, "skippedSteps": []}
+                   "actions": {}, "skippedSteps": [], "rollbackTracking": 1}
             self.save(run)
             return run
 
@@ -164,7 +180,8 @@ class Workflow:
     def plan(self, spec, external=False):
         with locked_file(self.path):
             run = self.load()
-            if not isinstance(spec, dict) or set(spec) - {"name", "step", "connection", "method", "path", "requestFile", "expected", "readyStates", "dependsOn", "detailPath", "requireFields"}:
+            self.require_forward(run)
+            if not isinstance(spec, dict) or set(spec) - {"name", "step", "connection", "method", "path", "requestFile", "expected", "readyStates", "dependsOn", "detailPath", "requireFields", "disposition"}:
                 raise WorkflowError("Invalid action fields")
             name, step = spec.get("name", ""), spec.get("step")
             if not isinstance(name, str) or not NAME.fullmatch(name) or name in run["actions"]:
@@ -196,11 +213,17 @@ class Workflow:
                       "dependsOn": dependencies, "state": "planned", "createdAt": now(),
                       "disposition": "external" if external else "created"}
             if external:
+                disposition = spec.get("disposition", "unknown")
+                if disposition not in ("reused", "derived", "unknown"):
+                    raise WorkflowError("Records must declare reused, derived, or unknown ownership; journal writes before executing")
+                action["disposition"] = disposition
                 path, _ = route_for(spec.get("detailPath", ""))
                 if not self.is_detail(path):
                     raise WorkflowError("Record an exact resource detail path, not a collection")
                 if step not in RECORD_STEPS.get(path.rsplit("/", 1)[0], ()):
                     raise WorkflowError("Recorded resource does not belong to this guided step")
+                if disposition == "derived" and not (step == 9 and path.startswith("ipblock/") and any(run["actions"][d].get("path") == "allocation" and run["actions"][d]["step"] == 9 for d in dependencies)):
+                    raise WorkflowError("A derived tenant block must depend on its journaled network allocation")
                 action.update(detailPath=path, state="pending")
             else:
                 method, path = spec.get("method"), spec.get("path", "")
@@ -217,6 +240,11 @@ class Workflow:
                 if body.get("siteId", run["target"]["siteId"]) != run["target"]["siteId"]:
                     raise WorkflowError("Request Site differs from this run")
                 action.update(method=method, path=path, requestFile=str(request_file), requestDigest=body_digest(body))
+                if method == "PATCH":
+                    action["disposition"] = "modified"
+                if step == 7:
+                    machine = association_machine(action, body)
+                    action.update(disposition="modified", resourceId=machine)
                 if any("method" in existing and same_intent(existing, action) for existing in run["actions"].values()):
                     raise WorkflowError("This request identity already has an action; check or reconcile it instead of replanning")
             run["actions"][name] = action
@@ -260,6 +288,7 @@ class Workflow:
             raise WorkflowError("apply needs --execute and previously established user authorization")
         with locked_file(self.path):
             run = self.load()
+            self.require_forward(run)
             action = run["actions"][name]
             if action["state"] != "planned" or "method" not in action:
                 raise WorkflowError("Action already attempted or recorded; check/reconcile instead of resending")
@@ -277,6 +306,22 @@ class Workflow:
                 raise WorkflowError("Journal identity no longer matches the prepared request")
             if body.get("siteId", run["target"]["siteId"]) != run["target"]["siteId"]:
                 raise WorkflowError("Request Site differs from this run")
+            if action["step"] == 7:
+                machine = association_machine(action, body)
+                result = reader.rest("machine/" + machine)
+                actual = result.get("data")
+                if result.get("complete") is not True or not isinstance(actual, dict) or actual.get("id") != machine or actual.get("siteId") != run["target"]["siteId"]:
+                    raise WorkflowError("Cannot capture the exact Machine baseline")
+                if "instanceTypeId" not in actual or actual["instanceTypeId"] is not None or actual.get("status") not in ("Ready", "Reset") or "instanceId" not in actual or actual["instanceId"] is not None or actual.get("allocationStatus") == "Allocated":
+                    raise WorkflowError("Association requires an explicitly unassociated, available Machine")
+                action.update(before={"instanceTypeId": None}, detailPath="machine/" + machine)
+            elif action["method"] == "PATCH":
+                # Acceptance cannot generally be reversed on a pre-existing invitation.
+                result = reader.rest(action["path"])
+                actual = result.get("data")
+                if result.get("complete") is not True or not isinstance(actual, dict) or actual.get("id") != action["path"].rsplit("/", 1)[1]:
+                    raise WorkflowError("Cannot capture the Tenant Account baseline")
+                action["before"] = {"status": actual.get("status") if actual.get("status") in READY else "Unknown"}
             # Resolve credentials before marking a request uncertain: no API write yet.
             headers = reader.headers() | {"Content-Type": "application/json"}
             action.update(state="uncertain", attemptedAt=now(), nextCheck="Reconcile the exact scoped resource before retrying")
@@ -285,6 +330,13 @@ class Workflow:
             url = ctx["baseUrl"] + "/v2/org/" + quote(ctx["org"], safe="") + "/" + ctx["apiName"] + "/" + action["path"]
             try:
                 result, _ = self.transport(url, action["method"], json.dumps(body).encode(), headers)
+                if action["step"] == 7:
+                    # This endpoint returns an association list, not a resource object.
+                    if not isinstance(result, list) or len(result) != 1 or not isinstance(result[0], dict) or result[0].get("machineId") != action["resourceId"] or result[0].get("instanceTypeId") != action["expected"]["instanceTypeId"]:
+                        raise WorkflowError("Association response did not match the exact Machine/type; reconcile before continuing")
+                    action.update(state="pending", acceptedAt=now(), nextCheck="Read the exact Machine association")
+                    self.save(run)
+                    return action
                 resource_id = result.get("id") if isinstance(result, dict) else None
                 if not isinstance(resource_id, str) or not re.fullmatch(UUID, resource_id):
                     raise WorkflowError("Response did not contain a valid resource ID; reconcile before retrying")
@@ -321,6 +373,9 @@ class Workflow:
             return {"state": "mismatch", "observedAt": now(), "nextCheck": "Resolve resource identity/scope or requested-field mismatch"}
         status = actual.get("status")
         evidence = {"observedAt": now(), "observedStatus": status if isinstance(status, str) and status in READY | {"Pending", "Provisioning", "Error", "Failed", "Deleting"} else "Unknown"}
+        if resource_type == "instance" and actual.get("machineId"):
+            route_for("machine/" + actual["machineId"])
+            evidence["observedMachineId"] = actual["machineId"]
         if status in ("Error", "Failed", "Deleting"):
             return evidence | {"state": "failed", "nextCheck": "Inspect status history and dependencies; do not resubmit creation"}
         ready = (not action["readyStates"] or status in action["readyStates"]) and all(actual.get(f) is not None and actual[f] != "" for f in action["requireFields"])
@@ -361,7 +416,8 @@ class Workflow:
                 raise WorkflowError("Reconcile an attempted/recorded action with an exact detail path")
             if "detailPath" in action and action["detailPath"] != path:
                 raise WorkflowError("A recorded resource cannot be replaced by reconciliation")
-            if "path" in action and path != action["path"] and not (action.get("method") == "POST" and path.rsplit("/", 1)[0] == action["path"]):
+            association = action["step"] == 7 and path == "machine/" + action.get("resourceId", "")
+            if "path" in action and not association and path != action["path"] and not (action.get("method") == "POST" and path.rsplit("/", 1)[0] == action["path"]):
                 raise WorkflowError("Reconciliation resource type differs from the planned operation")
             candidate = dict(action, detailPath=path)
             evidence = self.observe(candidate, self.context(action))

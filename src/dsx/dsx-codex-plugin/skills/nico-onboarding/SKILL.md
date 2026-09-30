@@ -63,6 +63,15 @@ A full guide reaches Step 13 and requested boot verification unless the user lim
 scope, cancels, or a concrete blocker remains. Intermediate milestones do not change
 that endpoint. The sequence itself is not blanket authorization to create resources.
 
+For repeatable booth runs, initialize the journal before the first mutation and
+record reused prerequisites explicitly. Journal each Step 7 association before
+writing so its unassociated baseline is captured. See the tracking contract in
+[execution](references/execution.md). Reuse discovered hardware and Ready tenant
+relationships for a repeatable baseline; explain before writing if new discovery
+or acceptance of an existing invitation prevents an exact automatic reset.
+An explicit undo/reset request routes to
+[Undo onboarding](../nico-onboarding-undo/SKILL.md). Never undo automatically on failure.
+
 ## Resolve access and actual resources
 
 Resolve [saved connections](../nico/references/connections.md) and the selected site,
