@@ -31,8 +31,8 @@ After an answer, click **Show me the REST API calls** for the selected question.
 This is its only follow-up button. It requests a simple Bash/curl demonstration
 of the calls used in that answer, with placeholder authentication and brief comments.
 It uses existing task evidence; it does not execute the snippet or repeat service
-reads. Ask the question on the chosen target first. Verified REST equivalents for
-MCP reads are labeled, and non-REST interfaces are identified without invented APIs.
+reads. Ask the question on the chosen target first. Identify documentation-only
+steps explicitly without inventing service calls.
 
 Use the [question evaluation suite](../evals/README.md) for reproducible rehearsals
 and the [review rubric](../evals/review-rubric.md) for answer quality. CLI execution,
@@ -56,12 +56,10 @@ promise of allocatable capacity: a machine must have the correct associations,
 ownership, health, and available allocation. Keep any existing resources selected
 for reuse separate from resources created for this demonstration.
 
-Complete [connection setup and native MCP registration](../skills/nico/references/connections.md#register-native-codex-mcp)
-before rehearsal. Verify the saved endpoint and Codex registration, then separately
-check that the booth task's actual catalog contains the matching NICo tools and
-complete one native inventory call. CLI/backend discovery alone does not establish
-those task checks. Record any pending catalog refresh; bundled MCP can provide live
-reads in the meantime, but does not prove the native tool demonstration passed.
+Complete [connection setup](../skills/nico/references/connections.md)
+before rehearsal. Verify metadata and inventory through the saved REST connection
+in a fresh subprocess, using its renewable credential source. Verify any configured
+LaunchLayer and VMaaS endpoints through their respective REST readers.
 
 Run an initial snapshot, then diagnose the specific instance once it exists:
 
@@ -72,8 +70,7 @@ python3 scripts/nico_observe.py diagnose --connection booth --instance INSTANCE_
   --output /tmp/nico-diagnosis.json --report /tmp/nico-diagnosis.md
 ```
 
-These deterministic reports use observational REST reads; ordinary supported
-questions and follow-up reads prefer the matching native MCP tools. Replace the
+These reports, ordinary questions, and follow-up reads use the same REST readers. Replace the
 connection and UUIDs with values obtained from the selected deployment. For unattended access, use an
 existing trusted credential source in the saved connection. The helper creates one
 `Reader` for the whole run, so it shares the acquired credential instead of starting

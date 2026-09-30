@@ -6,8 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 # Sources and version selection
 
 Reviewed 2026-09-16. These are curated operational notes, not a vendored API
-specification. Match documentation to the deployed REST/Core release and the
-installed CLI's embedded schema before executing version-sensitive commands.
+specification. Match documentation to the deployed REST/Core release before executing version-sensitive REST requests.
 
 ## Authoritative sources
 
@@ -18,8 +17,6 @@ installed CLI's embedded schema before executing version-sensitive commands.
   monorepo's `rest-api/` directory for current development.
 - [REST overview](https://github.com/dsx-ai-factory/infra-controller/blob/main/rest-api/README.md)
   explains deployment topology and REST/Core compatibility.
-- [CLI guide](https://github.com/dsx-ai-factory/infra-controller/blob/main/rest-api/cli/README.md)
-  covers configuration, authentication, commands, bootstrap, and upstream MCP.
 - [Issuer configuration](https://github.com/dsx-ai-factory/infra-controller/blob/main/rest-api/auth/README.md)
   explains claim mapping and authentication failures.
 - [OpenAPI schema](https://github.com/dsx-ai-factory/infra-controller/blob/main/rest-api/openapi/spec.yaml)
@@ -38,9 +35,6 @@ installed CLI's embedded schema before executing version-sensitive commands.
 Public pages support a `.md` suffix. The
 [documentation index](https://docs.nvidia.com/infra-controller/llms.txt) currently
 lists only a small top-level subset; follow links from relevant pages as needed.
-The docs advertise a documentation MCP endpoint at
-`https://docs.nvidia.com/infra-controller/_mcp/server`; it provides documentation
-access, not credentials or control of a NICo deployment.
 
 The upstream HEAD observed during this review was
 `bb31acac1591dfafbf3880daec6d0fb9ed2acc25`. The OpenAPI schema was fetched at that
@@ -48,11 +42,7 @@ commit; README sources were fetched from `main` on the review date. For reproduc
 future work, select a release/ref and replace `main` in source links with that ref.
 Public docs are rolling content and may differ from both the checkout and deployment.
 
-Known discrepancy: public getting-started instructions describe manually creating
-Site IP Blocks; the current CLI bootstrap guide describes automatic discovery from
-site fabric prefixes. See [provisioning](provisioning.md) before choosing a path.
-
 To refresh these notes, inspect upstream changes to the relevant documents and
 schema, update only affected workflows, and record the new review date/ref. Validate
-command examples against the matching CLI help. Do not silently resolve differences
+REST examples against the matching API schema. Do not silently resolve differences
 by assuming the newest repository behavior is deployed everywhere.

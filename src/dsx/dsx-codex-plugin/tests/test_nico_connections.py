@@ -26,7 +26,6 @@ class ConnectionManagerTests(unittest.TestCase):
         self.profile = {
             'rest': {'base_url': 'http://127.0.0.1:30388', 'org': 'test-org'},
             'auth': {'type': 'token_command', 'command': ['/never/execute/this/helper']},
-            'mcp': {'url': 'http://127.0.0.1:30389/mcp'},
             'sites': ['site-one'],
         }
 
@@ -58,6 +57,27 @@ class ConnectionManagerTests(unittest.TestCase):
         self.assertEqual(result['connections'], [])
         self.assertEqual(result['registry'], str(self.registry))
         self.assertFalse(self.registry.exists())
+
+    def test_extra_service_transport_is_rejected_without_changing_saved_state(self):
+        self.add()
+        original = self.registry.read_bytes()
+        profile = dict(self.profile, transport={'url': 'https://unused.example.test'})
+        self.run_cli('update', 'local', '--file', self.write_profile(profile), success=False)
+        self.assertEqual(original, self.registry.read_bytes())
+
+    def test_saved_rest_reads_ignore_unrelated_legacy_metadata(self):
+        profile = dict(self.profile, retired_transport={'url': 'invalid-retired-url'})
+        self.registry.parent.mkdir(parents=True)
+        self.registry.write_text(json.dumps({'version': 1, 'default': 'local',
+                                            'connections': {'local': profile}}))
+        shown = self.run_cli('show', 'local')
+        self.assertEqual(self.profile['rest'], shown['rest'])
+        self.assertNotIn('retired_transport', shown)
+        result = subprocess.run(
+            [sys.executable, '-c', 'import nico_read; print(nico_read.load_connection()[0])'],
+            env=dict(self.env, PYTHONPATH=str(SCRIPT.parent)), capture_output=True, text=True, timeout=5)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('local', result.stdout.strip())
 
     def test_add_list_show_and_select_default(self):
         self.add()
@@ -223,14 +243,13 @@ connections.main()
             'https://nico.example.test/./api',
             'https://nico.example.test/\x7fapi',
         ]
-        for endpoint in ('rest', 'mcp'):
-            for url in bad_urls:
-                with self.subTest(endpoint=endpoint, url=url):
-                    profile = copy.deepcopy(self.profile)
-                    profile[endpoint]['base_url' if endpoint == 'rest' else 'url'] = url
-                    result = self.run_cli('add', 'unsafe', '--file', self.write_profile(profile), success=False)
-                    self.assertNotIn('secret', result.stdout + result.stderr)
-                    self.assertFalse(self.registry.exists())
+        for url in bad_urls:
+            with self.subTest(url=url):
+                profile = copy.deepcopy(self.profile)
+                profile['rest']['base_url'] = url
+                result = self.run_cli('add', 'unsafe', '--file', self.write_profile(profile), success=False)
+                self.assertNotIn('secret', result.stdout + result.stderr)
+                self.assertFalse(self.registry.exists())
 
     def test_manager_and_reader_accept_the_same_valid_endpoint_forms(self):
         for url in ('http://127.0.0.2:30388', 'http://[::1]:30388', 'http://LOCALHOST:30388',

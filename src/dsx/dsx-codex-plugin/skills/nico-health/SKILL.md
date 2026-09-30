@@ -25,9 +25,8 @@ infrastructure, launch hardware validation, or create resources during a healthc
 Read [clear responses and resource links](../nico/references/response-presentation.md).
 In booth mode, use prepared access and report its limits; run connection recovery
 only when requested. Apply that exception before the recovery steps below.
-Explain the workflow and results without CLI or curl commands by default.
-Show commands only when the user explicitly requests them, using only the requested
-interface(s) and the shared command guidance. Summarize supporting checks and keep
+Explain the workflow and results without curl commands by default.
+Show commands only when the user explicitly requests them, using REST API examples and the shared command guidance. Summarize supporting checks and keep
 authentication prerequisites separate from the resource workflow.
 For instructional-only questions, follow the shared connected-stack how-to rules:
 resolve existing access and ground the guidance in that stack using relevant bounded
@@ -40,20 +39,18 @@ retaining exact IDs in evidence and object URLs and observed state in the summar
 ## Resolve scope and access
 
 Load [plugin connections](../nico/references/connections.md) first. List connections,
-select the explicit/default/sole connection, and resolve its available interfaces. If none
+select the explicit/default/sole connection, and resolve its REST endpoint. If none
 exists, execute [plugin onboarding](../nico-connect/SKILL.md) to save access and
 resume this healthcheck. Reuse its read-only scope; don't ask about provisioning.
 When this healthcheck is already called by onboarding, use its selected record
 without recursing. A fresh conversation should not need the endpoint or credentials
-repeated. Verify REST and configured MCP access separately.
+repeated. Verify access through the saved REST endpoint.
 
 Reuse the user's endpoint, organization, site, and connection profile. Read the
-[CLI/auth guide](../nico/references/cli-and-auth.md) to resolve effective settings
-without exposing credentials. Use the bundled readers for connected questions;
-otherwise follow [interface selection](../nico/references/interfaces-and-mcp.md).
-Use the bundled MCP client when native tools are unavailable, and REST/CLI for
-capability gaps. Check installed CLI help or deployment-matched API documentation
-before choosing commands, filters, and fields.
+[authentication guide](../nico/references/authentication.md) to resolve settings
+without exposing credentials. Use the bundled REST readers for service queries and
+[REST access](../nico/references/rest-access.md) for their observational boundaries.
+Check deployment-matched API documentation before choosing paths, filters, and fields.
 
 Use [interactive prompt cards](../nico/references/interactive-prompts.md) for any
 missing target choices; never ask questions inline. Do not select the first site when several
@@ -122,8 +119,7 @@ the user's stated expectations when available.
 
 REST readiness does not prove OS boot, workload health, physical fabric programming,
 or complete hardware health. Include those checks only when requested and supported
-by available evidence. Use native MCP when it exposes the required evidence, or
-supported REST reads/`nicocli` commands for deeper site diagnostics. Report missing
+by available evidence. Use supported REST reads for deeper site diagnostics. Report missing
 diagnostic coverage when the supported interfaces do not expose the required evidence.
 Read existing validation results; do not launch validation jobs, reboot, reset,
 re-explore, change trust, or rotate credentials during the check.

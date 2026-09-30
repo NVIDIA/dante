@@ -45,7 +45,7 @@ absent from both the task screen and the Plugins browse page; opening Manage mad
 it visible. This route was checked in the actual running UI, not inferred from a
 command definition in the application bundle.
 
-The current names are `nico`, `nico-connect`, `nico-cli`, `nico-health`, and
+The current names are `nico`, `nico-connect`, `nico-health`, and
 `nico-onboarding`. After a rename, check both that the new name appears and that
 the removed name disappears. Ask the new task to report its available NICo skill
 names and `SKILL.md` paths without reading the source or inferring the names.
@@ -64,7 +64,7 @@ catalog to reload.
 
 For the reported stale installation, uninstalling through the desktop app and
 clicking **Install plugin** on NICo's plugin details page also restored discovery.
-The actual `$nico` picker then showed **NICo, CLI, Health, Connect, Onboarding**.
+The actual `$nico` picker then showed the NICo skills available at that time.
 Use the Manage-page reload for normal development; a desktop reinstall is a
 recovery path, and still needs the picker check.
 
@@ -102,7 +102,7 @@ Navigate the route above from the observed UI, verify **Force reload skills** is
 actually in the command palette, then select it. Check the picker afterward; a
 closed palette alone does not establish that the catalog refreshed. On the tested
 build, the command returned to Manage without a success toast, and the subsequent
-`$nico` picker displayed **NICo, CLI, Health, Connect, Onboarding**. Selecting a
+`$nico` picker displayed the NICo skills available at that time. Selecting a
 skill and clicking its composer chip opened its `SKILL.md` preview without sending
 a message. Restore the prior task and draft after inspection. Do not submit test
 input, invoke onboarding, or create a separate task as a side effect of refreshing.
@@ -111,27 +111,6 @@ Keep CLI bundle checks, observed command execution, picker/preview results, and
 fresh-task context paths distinct in the report. If screen access fails, describe
 the specific failure and leave only the affected check pending; do not routinely
 ask the user to execute the refresh for the agent.
-
-## Refresh native MCP in the running desktop
-
-Native MCP registration is separate from skill discovery. After the registration
-helper writes Codex configuration, inspect the current task's tool catalog. If
-the server is absent, refresh the actual running backend; starting another CLI
-app-server verifies that separate process only.
-
-On the tested desktop build (bundled Codex 0.153.4), open **Plugins → Manage**,
-observe the NICo plugin's current enabled state, then disable and re-enable that
-plugin. This is a local configuration refresh; restore the enabled state before
-continuing. Inspect each screen rather than replaying coordinates. The plugin
-toggle reloads runtime configuration in existing tasks; the MCP server's own
-toggle does not perform the same reload. **Force reload skills** remains the
-separate skill-catalog refresh described above.
-
-In the September 17 test, all 35 native NICo tools appeared during the existing
-task after this refresh. A native `nico_get_all_site` call then returned the
-Registered `nico-microk8s-site`, matching the earlier REST/MCP target checks.
-No new task or submitted user message was needed. Always verify actual tool
-availability and a call; UI toggle success alone is insufficient evidence.
 
 ## Test the guided onboarding interaction
 
@@ -300,66 +279,6 @@ submitted authorization returned to the active task. The floating question card
 was not observed before the answer arrived, so this run does not revalidate its
 rendering or lifetime behavior. Desktop refresh/picker observations and fresh-task
 instruction loading must still be reported separately for each installation.
-
-## September 17 native MCP connection validation
-
-This records the original direct HTTP registration. It is superseded by the stdio
-adapter described in [architecture](architecture.md). Upgrading an existing
-installation requires re-running `scripts/nico_codex_mcp.py register` for each
-plugin-managed connection, followed by the native MCP desktop refresh above.
-The adapter renews credentials per operation, pins routing, redacts responses,
-and exposes pagination to the agent. The original header-helper tests below did
-not establish recovery from a backend REST 401 wrapped in an HTTP 200 MCP result.
-
-The connection flow discovered the existing `nico-rest/nico-mcp` Deployment and
-its `nico-mcp-nodeport` Service in MicroK8s. One ready backend served
-`http://127.0.0.1:30080/mcp`. Allowlisted deployment arguments pinned the same REST
-service, organization, and API segment as the saved `local-microk8s` connection.
-Authenticated MCP metadata and the first site page matched canonical REST reads.
-Safe deployment identity and verification evidence were saved outside the plugin.
-
-The native registration helper installed a private, content-addressed authentication
-runtime outside the checkout/cache and configured `nico-local-microk8s` through
-Codex's structured configuration API. It used renewable Kubernetes client
-credentials and enabled 35 observational tools. Repeated registration preserved
-the existing entry. A fresh, task-free Codex app-server discovered all 35 tools,
-and the running desktop's MCP settings showed the server enabled. The subsequent
-desktop runtime refresh exposed all 35 tools in the existing task, and its native
-site inventory call passed. Safe evidence was saved in the connection registry.
-The 144-test suite, plugin validation, and all five skill validations passed.
-Helper renewal was tested with changing credentials; a live token-expiry cycle
-was not exercised.
-
-Regression coverage includes target mismatch, malformed upstream results,
-credential-source failures without secret output, preserved unrelated settings,
-registration ownership, interrupted runtime installation, and recovery after a
-configuration write whose final verification was interrupted. Endpoint discovery
-remains agent-guided; snapshot and workflow helpers retain their REST backend.
-
-## September 17 audit regression validation
-
-Regression tests cover the follow-up audit's script failures: secret-bearing
-MCP results, credentials expiring during a persistent session, server-default
-organization mismatch, incomplete ownership and secondary VPC checks, historical
-boot events after a reboot, degraded comparison coverage, and onboarding prerequisite
-order. Skill descriptions, routing, and UI metadata were separately reviewed to
-distinguish plugin connections from CLI profiles.
-
-The adapter's portable tests use a persistent stdio subprocess and a local fake
-MCP endpoint. A separate integration check used the actual upstream `nico-mcp`
-binary at `b8625464` with a fake REST endpoint. It discovered all 35 tools, pinned
-the selected organization despite a different server default, removed secret
-canaries, exposed coverage, acquired changed credentials in the same process,
-and recovered on the next call after a backend 401. No live credentials or
-infrastructure mutations were needed for these failure cases.
-
-The saved `local-microk8s` registration was migrated to the adapter. After the
-running desktop's plugin toggle refresh, a native site read in the existing task
-returned `test-org` and a second content block containing pagination and complete
-coverage. This verifies the running native path; it does not establish a live
-token-expiry cycle, physical boot, or newly loaded skill behavior in a fresh task.
-Observer failure cases use synthetic fixtures, with separate positive cases for
-valid current boots, provider-owned operating systems, and supported VPC selectors.
 
 ## Before and after a commit
 

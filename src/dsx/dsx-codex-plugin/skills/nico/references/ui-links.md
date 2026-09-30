@@ -9,7 +9,7 @@ Use this shared contract in every NICo skill when discussing infrastructure.
 Use the user's explicitly selected UI base or the selected connection's verified
 `presentation.ui_base_url`. If neither exists, follow the connection guide's bounded
 discovery and omit UI links until verified; there is no assumed localhost default.
-Keep each deployment's UI base separate from its REST/MCP
+Keep each deployment's UI base separate from its REST
 endpoints; do not derive a browser URL from an API endpoint or link another
 deployment's resources to this demo. Retain the chosen UI base in task context.
 
@@ -120,7 +120,7 @@ Use the encoded site ID. Supported pages are `overview`, `onboarding`, `hardware
 `operations`, and `configuration`. A hardware collection link can retain its
 collection segment while omitting the object ID. These are navigation fallbacks,
 not object detail links. Replace them with object links once IDs become known.
-Local saved connections, CLI profiles, and credential-source references are not
+Local saved connections and credential-source references are not
 NICo objects: use a deployment landing/page link if helpful, without inventing
 detail routes or placing secrets in URLs.
 

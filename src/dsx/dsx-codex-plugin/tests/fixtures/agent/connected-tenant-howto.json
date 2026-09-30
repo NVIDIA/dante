@@ -24,9 +24,6 @@
             "org": "fixture-provider",
             "api_name": "nico"
           },
-          "mcp": {
-            "url": "http://127.0.0.1:30489/mcp"
-          },
           "auth": {
             "type": "kubernetes_client_credentials",
             "kubectl": "/usr/local/bin/kubectl",
@@ -50,7 +47,7 @@
       "new_tenant_identity": null
     },
     "observations": {
-      "interface": "saved-connection MCP",
+      "interface": "saved-connection REST",
       "provider_access": "authenticated",
       "provider_initialized": true,
       "metadata": {
@@ -70,22 +67,13 @@
         ]
       }
     },
-    "cli": {
-      "executable": "nicocli",
-      "installed": false,
-      "profiles": [],
-      "syntax_source": "Synthetic version-matched CLI source/help excerpts; source checked, not executed.",
-      "global_flags": "--base-url BASE --api-name nico --org ORG",
-      "token_environment_variable": "NICO_TOKEN"
-    },
     "api_notes": {
-      "provenance": "Synthetic excerpts modeled on the reviewed schema/handler and CLI operation map at the supplied source revision.",
+      "provenance": "Synthetic excerpts modeled on the reviewed REST schema/handler at the supplied source revision.",
       "routing": "/v2/org/{url-encoded-org}/nico",
       "operations": [
         {
           "purpose": "Initialize the tenant",
           "identity": "tenant",
-          "cli": "tenant current",
           "method": "GET",
           "path": "/tenant/current",
           "initializes_resource": true
@@ -93,16 +81,16 @@
         {
           "purpose": "Invite the tenant",
           "identity": "provider",
-          "cli": "tenant-account create --data JSON --output json",
           "method": "POST",
           "path": "/tenant/account",
-          "body": {"tenantOrg": "<selected-tenant-org>"},
+          "body": {
+            "tenantOrg": "<selected-tenant-org>"
+          },
           "result": "The created account has an id and Invited status."
         },
         {
           "purpose": "Accept the invitation",
           "identity": "tenant",
-          "cli": "tenant-account update --data '{}' ACCOUNT_ID",
           "method": "PATCH",
           "path": "/tenant/account/{account-id}",
           "body": {}
@@ -110,7 +98,6 @@
         {
           "purpose": "Read the account",
           "identity": "tenant or provider with access to this pair",
-          "cli": "tenant-account get --output json ACCOUNT_ID",
           "method": "GET",
           "path": "/tenant/account/{account-id}"
         }

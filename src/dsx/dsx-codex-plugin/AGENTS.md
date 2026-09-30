@@ -11,7 +11,7 @@ This directory packages the DSX Codex plugin within DANTE. The repository root
 
 - `.codex-plugin/plugin.json` defines plugin metadata and skill discovery.
 - `skills/` contains task instructions, agent metadata, and focused references.
-- `scripts/` contains the Python connection manager and read-only REST/MCP client.
+- `scripts/` contains the Python connection manager and read-only REST client.
 - `tests/` contains standard-library unit tests for the scripts.
 
 Keep connection onboarding and read-only inspection separate from infrastructure

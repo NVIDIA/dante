@@ -3,5 +3,5 @@
 
 interface:
   display_name: "RMS"
-  short_description: "Explain NVIDIA rack management and its gRPC API"
+  short_description: "Explain NVIDIA rack management and API contracts"
   default_prompt: "Use $rms to explain how firmware update jobs work and link the public documentation and API schema."

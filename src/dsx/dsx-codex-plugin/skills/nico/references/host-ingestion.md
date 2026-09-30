@@ -16,7 +16,7 @@ chassis serial, and first-contact BMC credentials. The canonical workflow is
 provider-side. Tenant access to Expected Machine registration depends on effective
 targeted-instance-creation capability at the site; do not assume all tenants have it.
 
-Use REST/`nicocli` where the deployed version supports it. Current public parity
+Use REST where the deployed version supports it. Current public parity
 notes cover site BMC/host UEFI/DPU UEFI credentials, Expected Machines, measured-boot
 trust, and Site Explorer actions. Consult that page to verify REST coverage for
 the deployment; report unsupported operations as blockers.

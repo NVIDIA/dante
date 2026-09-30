@@ -74,8 +74,7 @@ discovery limits the reads to relevant scope; it does not permit skipping them.
 2. Execute the bundled read scripts with the selected `--connection`:
    `nico_read.py` for NICo inventory, allocations, health, and history; `launchlayer_read.py` and
    `vmaas_read.py` for their respective saved services. Resolve scripts relative to
-   the loaded plugin. This question path takes precedence over the usual native MCP
-   preference. Use supported observational endpoints and follow pagination;
+   the loaded plugin. All service queries use REST API calls. Use supported observational endpoints and follow pagination;
    `nico_read.py rest <resource> --all` collects REST lists. Keep helper commands
    internal unless the user requests commands.
 3. Ground the explanation in the returned resource state and selected scope.
@@ -120,7 +119,7 @@ instance grants can illustrate quotas. Use the appropriate product's reader.
 Do not turn each question into an inventory of every service, site, or dependency.
 For a general firmware explanation, a NICo Site read supplies deployment context;
 it does not establish firmware versions. RMS firmware inventory would be relevant
-if an authorized RMS interface is available.
+if an authorized, verified RMS REST endpoint is available; otherwise state the live access gap.
 
 Integrate one or two useful observations naturally, usually after the procedure:
 “In the current lab, …” followed by the resource, actual state, and its meaning.
@@ -210,7 +209,7 @@ connection exists or the user requests generic/offline guidance.
 Keep discovery proportional to the question. Reuse reads from this turn and
 make the bounded reads needed to establish relevant state or version-sensitive
 behavior. Teaching a workflow does not authorize identity initialization, resource
-creation, CLI installation, connection repair, or a full healthcheck.
+creation, connection repair, or a full healthcheck.
 
 Lead with the requested workflow and its prerequisites. Summarize background
 metadata, inventory, and authentication checks in one short statement when useful;
@@ -219,7 +218,7 @@ is not an execution transcript. Explain recovery steps in prose; include diagnos
 commands only when the user explicitly requests commands.
 
 Distinguish three claims: source-checked syntax, verified live reads, and executed
-mutations. A working MCP/helper credential does not prove the user's CLI or shell
+mutations. A working bundled-reader credential does not prove the user's shell
 login. Before calling a newly composed authentication procedure tested, run that
 exact procedure privately and a bounded authenticated read. Otherwise label its
 prerequisites and validation limits; do not imply a conditional example ran.
@@ -236,7 +235,7 @@ run. Keep the known target; do not substitute unrelated endpoints. Apply
 A saved connection describes how the **agent** authenticates. It does not make
 that credential retrieval procedure a prerequisite for the user's NICo workflow.
 For ordinary how-to answers, state the required identities/roles and reuse an
-existing user login, protected CLI profile, or privately supplied access token.
+existing user login, protected credential source, or privately supplied access token.
 Explain each token's identity and source/sign-in prerequisite. Keep provider and
 tenant credentials distinct; never imply a provider token grants a new tenant's
 membership. An unset token guard can make a conditional example fail closed, but
@@ -251,7 +250,7 @@ it does not create a NICo tenant.
 
 When login instructions are needed, explain the required sign-in or credential
 source in prose. For explicitly requested login commands, use
-[CLI/auth](cli-and-auth.md#verified-shell-authentication) for credential safety and
+[Authentication](authentication.md#verified-shell-authentication) for credential safety and
 the detailed Kubernetes recipe only for that credential source. Put necessary
 authentication commands before the requested resource commands without burying the
 workflow under a general-purpose login, dependency-check, or diagnostics script.
@@ -259,19 +258,16 @@ workflow under a general-purpose login, dependency-check, or diagnostics script.
 ## Show commands only when requested
 
 By default, explain the workflow, selected settings, result, completion condition,
-and useful next step in prose. Do not include CLI, curl, shell, or helper commands
+and useful next step in prose. Do not include curl, shell, or helper commands
 in commentary, answers, or generated reports unless the user explicitly requests
-commands. A how-to question, setup request, skill invocation (including `nico-cli`),
+commands. A how-to question, setup request, skill invocation,
 diagnosis, or execution request alone does not ask for command output. Commands in
 skill references support agent execution and explicit command requests; their
 presence does not require reproducing them for the user.
 
-When commands are requested, provide the requested interface only: CLI for CLI,
-curl for curl, and both only when both are requested. If the user asks for commands
-without specifying an interface, choose one supported interface suitable for the
-task. Label its shell block; when both are requested, use separate **nicocli** and
-**curl** sections. Keep short authentication prerequisites explicit, define each
-block's nonsecret settings locally, and name shared credential inputs.
+When service commands are requested, provide REST API calls using curl. Keep short
+authentication prerequisites explicit, define each block's nonsecret settings
+locally, and name shared credential inputs.
 
 Keep requested command examples compact: prerequisites, commands, and the
 completion condition. State execution/validation limits once.
@@ -288,14 +284,13 @@ For execution reports, summarize the result; include command reproductions only
 when explicitly requested and identify the actual execution interface when relevant.
 Summarize supporting reads and identical polls. Keep proposed writes labeled
 **not executed** and conditional on unresolved identity/input prerequisites; never
-repeat a write just to show another interface.
+repeat a write just to produce an example.
 
 - Match the effective REST base (including gateway prefix), API segment, org,
   IDs, method, filters, pagination, and body. Use real known values and clearly
   mark genuinely unresolved choices. Capture new IDs from responses, not samples.
-- Check CLI syntax against installed help or matching source, and REST operations
-  against applicable schema/docs. Label unsupported/unverified requested forms honestly;
-  do not install a CLI merely to explain it or invent a configured profile.
+- Check REST operations against the deployed schema/docs. Label unverified examples
+  honestly and report unavailable REST endpoints without inventing alternatives.
 - Show requested raw commands directly in the response. Never ask users to run or
   source a Bash file or depend on a local helper outside the skill. Inline small
   nonsecret bodies; identify required private request/input files and how to
@@ -303,7 +298,7 @@ repeat a write just to show another interface.
   Keep short shared prerequisites explicit. Use shell quoting and JSON/URL encoders
   for user inputs, guard required tokens/IDs, and stop dependent writes on failure.
   Check Bash syntax; syntax validation alone is not an end-to-end API test.
-- Keep secrets out of chat, logs, and process arguments. Use protected CLI auth or
+- Keep secrets out of chat, logs, and process arguments. Use a protected credential source or
   private token input; send curl bearer headers through stdin. Retain TLS trust.
   If acquisition uses a subshell, consume its variables in that scope or explicitly
   capture the result; do not leave later blocks depending on expired shell scope.
@@ -340,7 +335,7 @@ follows the list in that response. Omit it when there are no relevant links.
   itself stays self-contained in plain language, with the concrete choices and
   consequences; do not duplicate the URLs inside the card. Follow
   [interactive choices](interactive-prompts.md) for input and authorization.
-- REST/MCP endpoint strings are connection metadata, not browser links. They may
+- REST endpoint strings are connection metadata, not browser links. They may
   remain inline code when needed to identify the target. Executable URLs inside
   command blocks also stay with their commands; the Resources rule governs
   documentation, UI, and evidence links.

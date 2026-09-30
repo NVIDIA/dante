@@ -41,7 +41,7 @@ update files without launching, then restart the custom desktop separately.
 On the first launch, complete or skip the new window's welcome flow, then switch
 to **Codex** using its upper-left mode selector. Add the desired local project.
 Sign in if the application requests it. The launcher does not copy login tokens,
-browser profiles, projects, plugins, MCP configuration, automations, or task history
+browser profiles, projects, plugins, automations, or task history
 from your development instance. OS-level login storage and files outside the two
 instance directories may still be shared by the application; this is configuration
 isolation, not an OS security boundary.
@@ -136,7 +136,7 @@ desktop instances. Launching the same name again focuses that instance. Closing
 the custom window does not reconfigure the normal instance. `default` clears these
 custom overrides even when invoked from a custom instance's terminal.
 
-Install the DSX plugin in the custom window if needed, and configure its MCP
+Install the DSX plugin in the custom window if needed, and configure its REST
 connections there. A user-level DSX connection registry remains shared unless
 `NICO_CONNECTIONS_FILE` selects a different registry. Projects may also have
 their own `.codex/config.toml`; check those if a project overrides your model.
@@ -147,35 +147,6 @@ NVIDIA accepted `/v1/responses` for this exact Nemotron model, including a shell
 tool round trip. Other providers need their own compatibility check. The generic
 catalog advertises text and function tools; image input, hosted search, adjustable
 reasoning, and provider-specific tools are not advertised.
-
-### Duplicate browser tool names
-
-NVIDIA's Responses converter rejects requests with `Responses function tool names
-are ambiguous after namespace flattening` when the desktop registers both its
-legacy `node_repl` server and the bundled `cua_repl` browser server. Both expose
-`js` and `js_reset`; a minimal shell-only provider test does not catch this.
-
-On each `nemotron` launch, the launcher checks for the enabled bundled
-`unified-computer-use` plugin and the app-generated legacy Node REPL entry. When
-both are present, it backs up the custom configuration and disables only the
-`unified-computer-use@openai-bundled` plugin in that instance. The desktop restores
-its legacy browser skill and keeps `node_repl` available for browser interaction.
-DSX skills, projects, and normal desktop configuration remain available. Disabling
-the legacy server itself is ineffective because the desktop recreates it on
-startup. The repair does not touch user-defined servers with a different command
-or disable the plugin when the legacy server is absent or disabled. Backups live
-in `before-tool-repair-*` under the custom instance.
-
-If this error appears after installing browser support, quit only the custom
-desktop and launch it again with `python3 scripts/codex_desktop.py nemotron`.
-An already running desktop needs to restart to pick up the repair. No router is
-used. Other MCP servers with duplicate function names may still need provider-side
-namespace support or separate configuration.
-
-Verification must include the installed plugins and MCP servers. With the overlapping
-plugin disabled, both a shell tool call and a `node_repl.js` JavaScript call
-passed through NVIDIA with the configured tool set. This establishes tool
-dispatch, not complete browser automation or compatibility with every desktop tool.
 
 The Nemotron preset records `model_context_window = 1048576` in `config.toml`
 and the same value in its local model catalog. NVIDIA documents

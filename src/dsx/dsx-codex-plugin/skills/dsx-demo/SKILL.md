@@ -104,9 +104,8 @@ If there is no matching answer, ask the docent to ask that question first. Give 
 simple Bash/curl code block with short comments covering the actual REST requests,
 including filters and pagination. Placeholder base URLs and a token are sufficient;
 omit authentication setup, credential retrieval, helper scripts, and retries.
-Do not run the examples or reread services to reconstruct the answer. Label verified
-REST equivalents for MCP reads separately, and state non-REST or documentation-only
-steps without inventing endpoints. Keep failed calls distinguishable from successful
+Do not run the examples or reread services to reconstruct the answer. Identify
+documentation-only steps without inventing REST endpoints. Keep failed calls distinguishable from successful
 ones. This explicit request for curl examples overrides the normal prose-only
 presentation default; it does not request provisioning commands for the whole workflow.
 

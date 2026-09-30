@@ -13,7 +13,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
@@ -68,29 +68,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
             else:
                 self.respond({"access_token": BEARER})
             return
-        request = json.loads(raw)
-        self.requests.append(("POST", request, self.headers.get("Authorization")))
-        method = request["method"]
-        if method == "notifications/initialized":
-            self.send_response(202)
-            self.end_headers()
-            return
-        if method == "initialize":
-            result = {"protocolVersion": "2025-03-26", "capabilities": {}, "serverInfo": {"name": "fixture", "version": "1"}}
-        elif method == "tools/list":
-            result = {"tools": [
-                {"name": "nico_get_all_site", "inputSchema": {"type": "object", "properties": {"org": {}, "token": {}, "base_url": {}, "api_name": {}, "pageNumber": {"type": "integer"}}, "required": []}},
-                {"name": "nico_get_site", "inputSchema": {"type": "object", "properties": {"siteId": {}}, "required": ["siteId"]}},
-                {"name": "nico_get_current_tenant", "inputSchema": {"type": "object"}},
-                {"name": "nico_create_site", "inputSchema": {"type": "object"}},
-                {"name": "nico_get_tenant_identity_token_delegation", "inputSchema": {"type": "object"}},
-            ]}
-        elif method == "tools/call":
-            result = {"content": [{"type": "text", "text": json.dumps([{"id": RESOURCE_ID, "registrationToken": "private-registration", "password": SECRET}])}], "_meta": {"pagination": {"total": 1}}}
-        else:
-            self.respond({"jsonrpc": "2.0", "id": request["id"], "error": {"message": SECRET}})
-            return
-        self.respond({"jsonrpc": "2.0", "id": request["id"], "result": result})
+        self.respond({"error": "Unexpected POST"}, 405)
 
 
 class ReadTests(unittest.TestCase):
@@ -111,7 +89,6 @@ class ReadTests(unittest.TestCase):
         FixtureHandler.requests = []
         FixtureHandler.oauth_requests = 0
         self.profile = {"rest": {"base_url": self.base, "org": "test-org", "api_name": "nico"},
-                        "mcp": {"url": self.base + "/mcp"},
                         "auth": {"type": "token_command", "command": ["/trusted/token-helper"]}}
         self.reader = read.Reader(self.profile)
         self.reader.token = BEARER
@@ -144,6 +121,34 @@ class ReadTests(unittest.TestCase):
         self.assertNotIn("auth", observed)
         self.assertEqual("[REDACTED]", result["data"][0]["registrationToken"])
         self.assertTrue(all(request[2] == "Bearer " + BEARER for request in FixtureHandler.requests))
+
+    def test_command_reads_saved_rest_target_with_pagination(self):
+        output = io.StringIO()
+        with mock.patch.object(read, "load_connection", return_value=("lab", self.profile)), \
+                mock.patch.object(read, "acquire_token", return_value=BEARER), redirect_stdout(output):
+            status = read.main(["--connection", "lab", "rest", "machine", "--all"])
+        self.assertEqual(0, status)
+        result = json.loads(output.getvalue())
+        self.assertTrue(result["complete"])
+        self.assertEqual(2, result["pages"])
+        self.assertTrue(all(method == "GET" and path.startswith("/v2/org/test-org/nico/machine?")
+                            for method, path, _ in FixtureHandler.requests))
+        self.assertNotIn(BEARER, output.getvalue())
+
+    def test_unsupported_interface_fails_before_credentials_or_network(self):
+        with mock.patch.object(read, "load_connection") as load, \
+                mock.patch.object(read, "http_json") as send, redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as raised:
+                read.main(["tools"])
+        self.assertEqual(2, raised.exception.code)
+        load.assert_not_called()
+        send.assert_not_called()
+
+    def test_failed_rest_read_stops_without_an_alternate_service_request(self):
+        with self.assertRaisesRegex(read.ReadError, "HTTP 403"):
+            self.reader.rest("instance")
+        self.assertEqual([("GET", "/v2/org/test-org/nico/instance", "Bearer " + BEARER)],
+                         FixtureHandler.requests)
 
     def test_missing_and_repeated_pagination_never_claim_complete(self):
         with mock.patch.object(read, "http_json", return_value=([{"id": 1}], {})), self.assertRaisesRegex(read.ReadError, "pagination"):
@@ -195,27 +200,20 @@ class ReadTests(unittest.TestCase):
                 self.assertEqual("GET", FixtureHandler.requests[-1][0])
                 self.assertIn("pageNumber=1", FixtureHandler.requests[-1][1])
                 self.assertEqual(resource + "/{" + parameter + "}", read.route_for(resource + "/" + RESOURCE_ID)[1])
-                self.assertEqual(resource, read.ALLOWED_TOOLS["nico_get_all_" + resource.replace("-", "_")])
                 for suffix in ("current", "validate", "../tenant", RESOURCE_ID + "/reboot"):
                     with self.assertRaises(read.ReadError):
                         self.reader.rest(resource + "/" + suffix)
 
-    def test_mcp_sends_initialized_notification_before_discovery(self):
-        self.reader.tools()
-        self.assertEqual(["initialize", "notifications/initialized", "tools/list"],
-                         [request[1]["method"] for request in FixtureHandler.requests])
-        notification = FixtureHandler.requests[1][1]
-        self.assertNotIn("id", notification)
 
-    def test_safe_mcp_errors_preserve_status_without_raw_messages(self):
+    def test_safe_request_errors_preserve_status_without_raw_messages(self):
         for code, category in ((401, "authentication"), (403, "authorization"),
                                (404, "not found"), (429, "rate limited"), (503, "service failure")):
             with self.subTest(code=code):
-                error = read.safe_failure("MCP tool failed", f"API error {code}: private-error-canary")
+                error = read.safe_failure("REST request failed", f"API error {code}: private-error-canary")
                 self.assertIn(f"HTTP {code}: {category}", str(error))
                 self.assertNotIn("private-error-canary", str(error))
-        self.assertEqual("MCP tool failed; response details withheld",
-                         str(read.safe_failure("MCP tool failed", "unstructured private-error-canary")))
+        self.assertEqual("REST request failed; response details withheld",
+                         str(read.safe_failure("REST request failed", "unstructured private-error-canary")))
 
     def test_transport_errors_have_safe_distinct_categories(self):
         for error, expected in ((TimeoutError("private"), "timed out"),
@@ -298,7 +296,7 @@ class ReadTests(unittest.TestCase):
         self.assertNotIn(BEARER, json.dumps(result))
         self.assertEqual("fixture", result["data"]["version"])
 
-    def test_os_image_url_credentials_are_redacted_through_rest_and_mcp(self):
+    def test_os_image_url_credentials_are_redacted_through_rest(self):
         image_url = ("https://fixture-user:fixture-password@images.example/os.img?version=2"
                      "&X-Amz-Credential=fixture-credential&X-Amz-Signature=fixture-signature"
                      "&X-Amz-Security-Token=fixture-session")
@@ -308,11 +306,6 @@ class ReadTests(unittest.TestCase):
         self.assertIn("images.example/os.img?version=2", result["imageUrl"])
         for secret in ("fixture-user", "fixture-password", "fixture-credential", "fixture-signature", "fixture-session", "fixture-image-token"):
             self.assertNotIn(secret, json.dumps(result))
-        remote = {"content": [{"type": "text", "text": json.dumps(payload)}]}
-        catalog = {"tools": [{"name": "nico_get_operating_system", "inputSchema": {"properties": {"operatingSystemId": {}}, "required": ["operatingSystemId"]}}]}
-        with mock.patch.object(self.reader, "tools", return_value=catalog), mock.patch.object(self.reader, "rpc", return_value=remote):
-            response = self.reader.call("nico_get_operating_system", {"operatingSystemId": RESOURCE_ID})
-        self.assertEqual(result, json.loads(response["content"][0]["text"]))
 
     def test_embedded_signed_urls_are_redacted_without_changing_ordinary_urls(self):
         ordinary = "https://images.example/os.img?version=2&arch=arm64#download"
@@ -336,35 +329,9 @@ class ReadTests(unittest.TestCase):
                 read.valid_url(url)
         self.assertEqual("http://[::1]:8080", read.valid_url("http://[::1]:8080"))
 
-    def test_mcp_catalog_excludes_initializers_and_connection_overrides(self):
-        result = self.reader.tools()
-        self.assertEqual({"nico_get_all_site", "nico_get_site"}, {tool["name"] for tool in result["tools"]})
-        schema = result["tools"][0]["inputSchema"]
-        self.assertEqual({"pageNumber"}, set(schema["properties"]))
-
-    def test_mcp_pins_saved_org_and_redacts_nested_text_json(self):
-        result = self.reader.call("nico_get_all_site", {"pageNumber": 1})
-        self.assertNotIn(SECRET, json.dumps(result))
-        self.assertNotIn("private-registration", json.dumps(result))
-        request = FixtureHandler.requests[-1][1]
-        self.assertEqual("test-org", request["params"]["arguments"]["org"])
-        self.assertEqual("nico", request["params"]["arguments"]["api_name"])
-        self.assertNotIn("token", request["params"]["arguments"])
-
-    def test_mcp_rejects_unknown_tools_overrides_and_missing_ids(self):
-        for arguments in ({"org": "other"}, {"base_url": "https://foreign.invalid"}, {"token": "wrong"}, {"headers": "bad"}, {"authorization": "bad"}):
-            with self.subTest(arguments=arguments), self.assertRaises(read.ReadError):
-                self.reader.call("nico_get_all_site", arguments)
-        self.assertEqual([], FixtureHandler.requests)
-        with self.assertRaisesRegex(read.ReadError, "allowlist"):
-            self.reader.call("nico_get_current_tenant")
-        with self.assertRaisesRegex(read.ReadError, "required"):
-            self.reader.call("nico_get_site")
-        with self.assertRaisesRegex(read.ReadError, "UUID"):
-            self.reader.call("nico_get_site", {"siteId": "../tenant"})
 
     def test_kubernetes_auth_reacquires_each_reader_and_reads_exact_secret(self):
-        auth = {"type": "kubernetes_client_credentials", "kubectl": "/snap/bin/kubectl", "context": "microk8s", "namespace": "nico", "secret_name": "oidc-client", "secret_key": "client-secret", "token_url": self.base + "/token", "client_id": "nico-cli"}
+        auth = {"type": "kubernetes_client_credentials", "kubectl": "/snap/bin/kubectl", "context": "microk8s", "namespace": "nico", "secret_name": "oidc-client", "secret_key": "client-secret", "token_url": self.base + "/token", "client_id": "fixture-api"}
         secret_json = json.dumps({"data": {"client-secret": base64.b64encode(SECRET.encode()).decode()}}).encode()
         self.profile["auth"] = auth
         with mock.patch.object(read.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, secret_json, b"")) as run:

@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 Read this for tenant creation, tenant invitations, and failed tenant how-to
 commands. NICo associates one Tenant with an organization. IdP membership makes
-the caller eligible; `tenant current` initializes the NICo Tenant; a provider's
+the caller eligible; `GET /tenant/current` initializes the NICo Tenant; a provider's
 Tenant Account invitation and tenant acceptance establish their relationship.
 Compute/network allocations are a subsequent operation with their own scope.
 
@@ -52,17 +52,15 @@ prerequisite and a narrow next check; do not claim dependent writes are runnable
 Check the API's metadata and matching schema/handler before relying on inferred
 provider IDs, list filters, or acceptance payloads. For exact commands, payloads, or execution, a metadata version of `dev` requires
 deployment image/source evidence to choose the matching revision. A conceptual
-tenant workflow does not need a version-compatibility disclaimer. Before
-using or supplying requested `nicocli` commands, check the installed help separately;
-if the CLI is absent, label examples as syntax-checked or unverified. Do not add
-curl alternatives unless requested.
+tenant workflow does not need a version-compatibility disclaimer. Verify requested
+REST examples against that deployed contract and label unexecuted examples clearly.
 
 How-to questions allow these observational checks, not tenant/IdP provisioning.
-`infrastructure-provider current`, `tenant current`, and `service-account current`
+`GET /infrastructure-provider/current`, `GET /tenant/current`, and `GET /service-account/current`
 can initialize entities despite using GET. Keep those calls in the proposed setup
 sequence unless their execution is already authorized. An invited tenant uses
-`tenant current`; an OAuth service-account token does not imply that it should use
-NICo's combined provider/tenant `service-account current` setup path.
+`GET /tenant/current`; an OAuth service-account token does not imply that it should use
+NICo's combined provider/tenant `GET /service-account/current` setup path.
 
 ## Prepare each identity explicitly
 
@@ -96,12 +94,11 @@ distinct `PROVIDER_TOKEN` and `TENANT_TOKEN` inputs. Do not imply the
 provider credential can authenticate as the new tenant.
 
 Show full token-acquisition commands only when the user asks for those commands,
-following [CLI/auth](cli-and-auth.md#verified-shell-authentication). Kubernetes Secret
+following [Authentication](authentication.md#verified-shell-authentication). Kubernetes Secret
 retrieval by the saved connection is not a tenant-creation step. An authentication
 setup request or login blocker alone does not request command output. In requested
 command guidance, put any necessary login section before the resource commands and
-include only the requested interface(s). When both are requested, label the
-**nicocli** and **curl** workflows separately; never combine them in a dispatcher.
+use REST requests through curl.
 Keep login and requests in compatible shell scope.
 
 For a direct client-credentials exchange, encode the form with a library, pass it
@@ -143,9 +140,8 @@ when commands are requested. Keep the explanation proportional to the current br
 create recipe. Summarize background metadata/inventory checks.
 
 Only when the user explicitly asks for commands, provide complete commands for the
-requested interface(s) covering initialization, invitation, acceptance, and
-verification as applicable. If both are requested, use separate **nicocli** and
-**curl** blocks. The following authoring guidance applies to those requested blocks.
+REST operations covering initialization, invitation, acceptance, and
+verification as applicable. The following authoring guidance applies to requested curl examples.
 For an unspecified new organization, a clearly proposed literal such as `team-a`
 keeps the example readable; it is not an observed or authorized resource. Show the
 applicable path, not a configurable script covering every account state. Explain
@@ -154,7 +150,7 @@ of `id`, `tenantOrg`, `infrastructureProviderOrg`, and `status` with the expecte
 pair and Ready condition is sufficient for instructional verification.
 
 Each independent command set defines its nonsecret settings and explicitly guards
-any shared credential inputs; curl must not depend on running the CLI alternative.
+any shared credential inputs.
 Run each sequence in a Bash subshell with `set +x` and `set -euo pipefail`, require
 nonempty tokens/inputs with `${VAR:?message}`, and keep dependent calls after
 successful authentication. Define the provider and tenant prefixes from the
@@ -165,18 +161,18 @@ script; use the documented login prerequisite or private credential input.
 
 The following is an **operation map for authoring**, not a runnable script. Resolve
 the host, values, payload, current account state, pagination, and credentials
-before turning it into a user command set. CLI global flags pin `--base-url`,
-`--api-name`, and `--org`; provide the appropriate fresh token via `NICO_TOKEN`.
+before turning it into a user command set. Pin the REST base, API segment, and
+organization in each request and use the appropriate fresh bearer credential.
 
-| Operation | `nicocli` command suffix | REST request relative to the appropriate org/API prefix |
-| --- | --- | --- |
-| API preflight | `metadata get` | `GET /metadata` |
-| Account inventory | `tenant-account list --page-number N --page-size N --output json` | `GET /tenant/account?pageNumber=N&pageSize=N`, following `X-Pagination` |
-| Provider initialization when needed | `infrastructure-provider current` | `GET /infrastructure-provider/current` with provider identity |
-| Tenant initialization | `tenant current` | `GET /tenant/current` with tenant identity |
-| New provider invitation | `tenant-account create --data "$BODY" --output json` | `POST /tenant/account`, JSON body containing the selected tenant org and other fields required by the deployed schema |
-| Accept existing invitation | `tenant-account update --data '{}' "$ACCOUNT_ID"` | `PATCH /tenant/account/$ACCOUNT_ID`, JSON `{}`, with tenant identity when supported as below |
-| Verify account | `tenant-account get --output json "$ACCOUNT_ID"` | `GET /tenant/account/$ACCOUNT_ID` |
+| Operation | REST request relative to the appropriate org/API prefix |
+| --- | --- |
+| API preflight | `GET /metadata` |
+| Account inventory | `GET /tenant/account?pageNumber=N&pageSize=N`, following `X-Pagination` |
+| Provider initialization when needed | `GET /infrastructure-provider/current` with provider identity |
+| Tenant initialization | `GET /tenant/current` with tenant identity |
+| New provider invitation | `POST /tenant/account`, JSON body containing the selected tenant org and other fields required by the deployed schema |
+| Accept existing invitation | `PATCH /tenant/account/$ACCOUNT_ID`, JSON `{}`, with tenant identity when supported as below |
+| Verify account | `GET /tenant/account/$ACCOUNT_ID` |
 
 Do not copy Markdown escapes into code: assignments contain plain URLs, names
 such as `PROVIDER_TOKEN` contain literal underscores, and `--data` has no preceding

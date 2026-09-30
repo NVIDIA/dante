@@ -13,37 +13,20 @@ and exact IDs in run artifacts unless needed or requested.
 Verified defaults may be selected within existing authorization. Missing required
 facts or execution authorization still need input.
 
-## Choose a usable execution interface
+## Execute through REST
 
-Use installed `nicocli` with explicitly selected config/organization, existing
-write-capable tools, or authenticated direct REST. Check CLI help and request
-schemas before execution. Do not add a custom MCP server as part of onboarding.
-The upstream GET-only MCP connection can support discovery but cannot replace the
-create/PATCH calls in this workflow.
+Use authenticated REST calls against the saved connection. Read with the bundled
+reader and perform authorized writes through the workflow helper described below.
+Resolve paths and request schemas from [operations](operations.md) and the deployed
+OpenAPI contract. Serialize JSON with a proper encoder; never construct executable
+shell fragments from user strings. Validate CIDRs with an IP parser and check
+allocation bounds. Use bounded HTTP requests, respect rate limits, and retain safe
+HTTP status summaries on failure.
 
-Commands to inspect or use, with paths/IDs replaced by resolved user inputs:
-
-```sh
-nicocli --version
-nicocli --config <provider-config> site list --all --output json
-nicocli --config <provider-config> allocation create --help
-nicocli --config <provider-config> allocation create --data-file <request-file>
-nicocli --config <tenant-config> tenant account update --help
-```
-
-CLI groups vary with the embedded spec; verify `tenant account` locally rather
-than assuming every version supports the example. Direct REST operation paths are
-listed in [operations](operations.md). Serialize JSON with a proper encoder; never
-construct executable shell fragments from user strings. Validate CIDRs with a real
-IP parser and check allocation bounds rather than trusting string syntax alone.
-Use bounded HTTP requests, respect rate limits, and retain HTTP status on failure.
-
-Before writes, resolve config/environment precedence so `NICO_ORG` or
-`NICO_BASE_URL` cannot silently override the selected config. Provider and tenant
-may use distinct configs or the same identity authorized for both. Reading a
-successful current-identity endpoint proves context better than guessing JWT role
-names; these endpoints can initialize entities, so include initialization in setup
-scope and avoid it for a strictly observational request without authorization.
+Before writes, verify the saved REST base, organization, API segment, and identity.
+Provider and tenant may require distinct saved connections or one identity permitted
+in both. Identity retrieval endpoints can initialize entities; include those calls
+only in authorized setup, never as strictly observational discovery.
 
 Do not copy DANTE's browser proxy URL into a direct NICo connection. Use the actual
 configured REST base, or a deliberately configured authenticated proxy. DANTE's
@@ -55,7 +38,7 @@ Keep tokens and BMC credentials in configured credential sources, not model-visi
 arguments, chat, or a journal. Sensitive JSON must be assembled without displaying
 secret values; use a protected temporary file (owner-only permissions) or stdin.
 Do not write credentials, iPXE, cloud-init, or raw response bodies into source files.
-Avoid shell tracing and `--debug`. Redact echoed request data from errors. Retain
+Avoid shell tracing and verbose HTTP logs. Redact echoed request data from errors. Retain
 only safe summaries and IDs; clean up temporary sensitive files after submission.
 Write-only credential fields cannot be compared on read-back; their absence is not
 failure and should not trigger resubmission.
@@ -118,11 +101,11 @@ runs or live resources: discover and verify existing matches before planning.
 perform only reads; `resume` checks recorded actions rather than scheduling later
 steps. Use short polling calls so the task remains responsive.
 
-For a reused or CLI-created resource, use `record --run PATH --action-file PATH`
+For a reused or directly REST-created resource, use `record --run PATH --action-file PATH`
 with `name`, `step`, `connection`, exact `detailPath`, `expected`, `readyStates`,
 and `dependsOn`; omit `method`, `path`, and `requestFile`. Record only resource types
 that belong to that numbered step. Unsupported writes, including Step 7 machine
-associations, use the authorized CLI/direct REST operation followed by `record`.
+associations, use the authorized direct REST operation followed by `record`.
 
 Choose milestone gates that remain true after the next authorized stage succeeds:
 

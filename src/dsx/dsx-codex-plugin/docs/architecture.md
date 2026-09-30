@@ -13,7 +13,7 @@ server-side authorization.
 
 The `rms`, `launchlayer`, and `vmaas` skills extend documentation-based question
 answering to other DSX services. Each contains a public source table and dated
-API coverage notes. RMS links its gRPC protobuf contracts. LaunchLayer and VMaaS
+API coverage notes. RMS links its documented API contracts for reference only. LaunchLayer and VMaaS
 add service-specific OpenAPI 3.1 snapshots with provenance, separate API guides,
 and verified schema-serving observations alongside public integration/architecture
 references. Large YAML contracts load only for the relevant service. The shared
@@ -25,13 +25,14 @@ independent service profiles in the existing registry. Their shared
 `dsx_service_read.py` implements service routing, query validation, and coverage;
 HTTP credential/redaction primitives are shared with NICo. Service-only profiles
 need no NICo endpoint. See [service read access](service-read-access.md). RMS
-remains documentation-based; no new native MCP server is introduced.
+remains documentation-based, with no live service reader.
 
-`nico-cli` (`nicocli`) is the only NICo CLI the plugin installs or uses. Operations
-unavailable through supported REST/CLI/MCP interfaces remain explicit coverage
-limits or blockers.
+All service queries and authorized writes use REST API calls. Operations without
+verified REST endpoints remain explicit coverage limits or blockers. The service
+readers share transport, authentication, and redaction primitives; observation and
+workflow helpers compose those readers.
 
-## Demo catalog and entry point
+## Demo catalog## Demo catalog and entry point
 
 `dsx-demo` owns a packaged question catalog and an inline picker template.
 `scripts/dsx_demo.py` validates the catalog, builds scoped requests, and renders
@@ -41,7 +42,7 @@ has prebuilt scoped requests, so local switching updates questions, curl follow-
 and onboarding together without mutating the registry or carrying another
 connection's site filter. The Codex host supplies rendering and the
 follow-up message bridge. Missing host support falls back to a selectable prompt
-or numbered list; there is no separate web server or new native MCP dependency.
+or numbered list; the picker needs no separate web server.
 The onboarding actions route to the existing skill without duplicating its steps.
 Question requests add only the relevant explicit product skill names before the
 unchanged catalog wording, so installed discovery is reliable without turning the
@@ -61,7 +62,7 @@ asking for target details. Registry and credential sources live outside the
 repository and installed cache. The same connection survives tasks and updates;
 bearer tokens are acquired when needed and never stored in the registry.
 
-`scripts/nico_read.py` makes bounded observational REST or upstream MCP calls,
+`scripts/nico_read.py` makes bounded observational REST calls,
 excluding initialization and validation actions and redacting secret fields.
 Its client-side filter does not turn an administrative credential into a read-only
 server role.
@@ -71,7 +72,7 @@ Boot content, malformed values under that name, and other sensitive fields remai
 redacted. The field does not establish valid cloud-config or completed OS boot.
 
 User-facing instructions explain workflows, results, and next steps in prose.
-All skills show CLI, curl, or shell commands only when the user specifically asks
+All skills show curl or shell commands only when the user specifically asks
 for commands; ordinary how-to, setup, diagnosis, and execution requests do not
 imply that request. Internal command execution remains available for authorized
 work. When requested, show only the requested interface or interfaces, with
@@ -80,42 +81,17 @@ complete raw procedure from the relevant reference without an external Bash
 helper. Credential stores remain outside the plugin and tokens stay private.
 Verification distinguishes source-checked syntax, live reads, and executed writes.
 
-Connection setup discovers the deployed Kubernetes `nico-mcp` workload, Service,
-Ingress, and ready endpoints before considering a local process. It verifies the
-server's REST target, organization/API segment, reachable address, authentication,
-catalog, and an observational inventory result. Authorized local setup can maintain
-a loopback tunnel to an existing service; it does not mutate the cluster or create
-a duplicate server to work around unavailable access.
-
-`scripts/nico_codex_mcp.py` verifies that saved endpoint and registers a native Codex
-stdio connection through `scripts/nico_mcp_adapter.py`. The adapter forwards the
-upstream server's discovered observational tools through the existing read client;
-it has no NICo resource implementation or listening network service. Each operation
-reloads and checks the saved target, acquires fresh credentials, pins organization
-and API routing, and redacts results before delivering them to Codex. Collection
-results expose pagination and coverage in model-visible text. This avoids relying
-on HTTP authentication challenges from upstream: the deployed server can report a
-backend 401 inside an HTTP 200 tool error, which does not trigger Codex's header
-helper refresh. Credentials stay in memory and authenticated upstream transport.
-A content-addressed runtime outside the plugin cache survives plugin upgrades;
-re-running registration installs current code and replaces only an unchanged,
-plugin-owned entry. Registration preserves unrelated settings and enables only
-the catalog's supported observational tools.
-The helper handles registration, while the connection skill owns Kubernetes
-discovery and target verification. Saved records, Codex configuration, and actual
-task tool availability remain distinct evidence.
-
-Skills prefer matching adapter-backed native MCP tools for supported observational
-reads. They fall back to the bundled MCP client when task tools are absent, then REST/CLI for
-capability gaps and authorized writes. They never pass credential or REST endpoint
-overrides to native tools; any organization/API arguments must match the selected
-connection. Older direct HTTP registrations must be upgraded before use; until
-then, the bundled read client provides the same pinned routing and redaction.
+Connection setup discovers an existing REST service and verifies its deployment,
+organization/API segment, reachable address, renewable authentication, and inventory.
+Authorized local setup can maintain a loopback tunnel to that service. The connection
+manager persists nonsecret target and credential-source references outside the
+plugin cache. Service queries use the saved REST endpoint without per-call routing
+or credential overrides.
 
 `scripts/nico_observe.py` builds scoped snapshots, dependency-oriented instance
 diagnoses, before/after comparisons, and demo preflight reports from the read client.
-Its deterministic collection backend remains REST, as do the workflow helper's
-execution and read-back paths; native registration does not replace those helpers.
+Its collection backend and the workflow helper’s execution and read-back paths
+share REST access.
 Artifacts carry source, time, target, evidence, findings, and coverage. Incomplete
 inventory cannot prove absence, and fixture rehearsals cannot establish live health.
 The agent explains these results and collects further evidence for the actual task.
@@ -148,18 +124,17 @@ and result. It distinguishes workflow explanations from health and investigation
 How-to answers teach the requested operation and use relevant bounded live reads
 for examples. Tables are optional comparisons. Exact observation metadata stays
 in evidence unless the question needs it; material blockers stay in the answer.
-REST envelopes and native MCP result metadata carry observation time, target,
+REST result metadata carry observation time, target,
 credential-visible scope, and validated nonsecret presentation settings. Saved
 hardware labels are operator declarations, not attestations. Collection completeness
-describes pagination only. MCP failures retain safe HTTP status categories while
+describes pagination only. REST failures retain safe HTTP status categories while
 withholding raw error bodies and credentials.
 In booth mode, combined questions lead with the live finding and a short explanation.
 Read failures do not trigger connection repair or client setup during the answer.
 All generated documentation, nico-ui, and evidence links belong in a
 deduplicated Resources list at the bottom of that response. The agent summarizes
 operations and supporting reads without an unsolicited command transcript.
-An explicit request for CLI or curl commands receives the requested form; asking
-for both receives separate labeled sections. Requested commands preserve target,
+An explicit request for service commands receives REST examples using curl. Requested commands preserve target,
 inputs, pagination, and identity scope, and identify what actually ran.
 How-to answers resolve the saved connection and use current evidence or bounded
 reads for relevant facts. Authentication prerequisites are distinct from the

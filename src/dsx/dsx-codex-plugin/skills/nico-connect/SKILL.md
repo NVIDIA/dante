@@ -1,6 +1,6 @@
 ---
 name: nico-connect
-description: Add and manage saved NICo deployment connections for this plugin, including reusable NICo REST/MCP access and optional LaunchLayer/VMaaS service reads. Use for initial plugin setup, adding an environment, listing connections, changing the default or settings, and forgetting a connection. Configuring a nicocli-only profile belongs to nico-cli.
+description: Add and manage saved NICo deployment connections for this plugin, including reusable NICo REST access and optional LaunchLayer/VMaaS REST reads. Use for initial plugin setup, adding an environment, listing connections, changing the default or settings, and forgetting a connection.
 ---
 
 <!--
@@ -11,19 +11,18 @@ SPDX-License-Identifier: Apache-2.0
 # Connect
 
 Connect Codex to an existing NICo deployment so later conversations can use its
-native MCP tools without repeating setup. Connections belong to the plugin, not NICo.
+REST endpoints without repeating setup. Connections belong to the plugin, not NICo.
 Adding, updating, selecting, or removing a connection changes local configuration
 only. Do not create tenants, allocations, networks, machines, or instances.
 For explicitly requested infrastructure setup use
 [resource provisioning](../nico-onboarding/SKILL.md).
-Generic requests such as “add a connection to my lab” use this workflow. Reuse an
-existing `nicocli` profile as a credential/target source where suitable, but finish
-the plugin registry and MCP setup rather than stopping at CLI configuration.
+Generic requests such as “add a connection to my lab” use this workflow. Reuse
+existing verified target and credential-source references in the saved registry.
+All live service queries use REST API calls.
 
 Read [clear responses and resource links](../nico/references/response-presentation.md).
-Explain the workflow and results without CLI or curl commands by default.
-Show commands only when the user explicitly requests them, using only the requested
-interface(s) and the shared command guidance. Summarize supporting checks and keep
+Explain the workflow and results without curl commands by default.
+Show commands only when the user explicitly requests them, using REST API examples and the shared command guidance. Summarize supporting checks and keep
 authentication prerequisites separate from the resource workflow.
 For instructional-only questions, follow the shared connected-stack how-to rules:
 resolve existing access and ground the guidance in that stack. The setup workflow
@@ -59,16 +58,13 @@ about tenant capacity, networking types, or launching a server for plugin setup.
 
 Expose connection operations conversationally:
 
-- “List my NICo connections”: list saved names, endpoints labeled REST API or MCP, and default,
+- “List my NICo connections”: list saved names, endpoints labeled REST API, and default,
   using the [connection-target presentation guidance](../nico/references/connections.md#present-connection-targets-and-browser-links).
 - “Connect to NICo on this host”: discover and add a named local connection.
 - “Use the lab connection”: select it as the plugin default.
 - “Change the lab endpoint”: update that connection while preserving other settings.
 - “Forget the lab connection”: remove its local record; do not delete NICo resources
-  or shared credentials. Remove its matching plugin-managed Codex MCP entry with
-  `codex mcp remove <server-name>` after verifying ownership and target; preserve
-  unrelated entries and shared services. Removing a default clears it, without
-  choosing a replacement.
+  or shared credentials. Removing a default clears it without choosing a replacement.
 
 Use `scripts/nico_connections.py` from the plugin root. Pass nonsecret profiles via
 `--file`; never store a token or password in the registry. Preserve other connections
@@ -85,58 +81,38 @@ Add independent endpoints/authentication to the selected connection's `services`
 map, or save a service-only connection when no NICo endpoint is needed. Preserve
 existing fields and the selected default. Verify each available service through
 its product reader, and report missing or unavailable services. Service-only setup
-does not require the NICo MCP workflow below.
+uses the same REST-only access contract with each service’s own credentials.
 
-## Configure read access
+## Configure REST access
 
-Resolve the REST base URL, organization/API segment, credential source, and MCP
-endpoint. Follow [deployed MCP discovery](../nico/references/connections.md#discover-the-deployed-mcp-server):
-inspect the selected Kubernetes context's existing Deployment, Service, Ingress,
-and EndpointSlices before considering a local process. Verify that the MCP server
-targets the same REST deployment, organization, and API segment. Derive a reachable
-endpoint from those resources; use an authorized local tunnel when needed.
-Reuse the deployment's existing credentials privately.
-Persist a renewable credential-source reference, not a one-time bearer.
+Resolve the REST base URL, organization/API segment, and renewable credential
+source. Follow [REST endpoint discovery](../nico/references/connections.md#discover-the-rest-endpoint):
+inspect the selected deployment's existing Service, Ingress, and ready endpoints.
+Derive a reachable address from those resources and verify that it identifies the
+intended deployment. Authorized local setup may establish a loopback tunnel to an
+existing service. Keep its lifecycle outside the repository and plugin cache.
 
-Do not start a duplicate MCP server when a deployed server exists but is inaccessible.
-Resolve its routing/access issue and preserve any verified REST access. Only if no
-server exists may authorized setup use the [local MCP lifecycle](../nico/references/connections.md#local-mcp-lifecycle).
-Do not deploy a control plane, write Kubernetes resources, or reconfigure a shared
-MCP service. Verify MCP authentication, its observational catalog, and an inventory
-result, then save the URL while preserving other connection fields.
-
-Register that saved connection with Codex using
-`scripts/nico_codex_mcp.py register --connection NAME` from the plugin root. Follow
-[native registration and verification](../nico/references/connections.md#register-native-codex-mcp).
-It uses a stable external runtime and renewable authentication, retaining only
-allowed observational tools. Connection setup includes this local configuration;
-reuse the user's existing authorization rather than asking for it again.
-If CLI installation is useful, follow [CLI setup](../nico-cli/SKILL.md), but
-a working bundled read client doesn't require installing a CLI.
+Reuse existing credentials privately. Save a renewable credential-source reference,
+never a bearer token. Do not deploy a control plane or reconfigure shared services
+as a connection workaround. Preserve the selected target and other connection fields.
 
 ## Verify and finish
 
-Use the saved record in a fresh subprocess, without ephemeral environment tokens
-or prior task state. Verify authenticated REST metadata and site inventory, then
-MCP discovery and an authenticated inventory tool call when MCP is configured.
-Inspect the actual task catalog for the registered server and perform a native
-inventory call when available. Record endpoint, registration, and native tool
-availability separately; a successful bundled-client call does not verify native
-tools. Continue via bundled MCP if this task's catalog cannot refresh, identifying
-only that missing verification as pending.
+Use the saved record in a fresh subprocess without ephemeral environment tokens
+or prior task state. Verify authenticated REST metadata and site inventory through
+`scripts/nico_read.py`. This establishes the saved target and renewable credentials.
 Run [healthcheck](../nico-health/SKILL.md) using that same saved connection.
 Save safe verification results/timestamps in the connection record.
 
 Connection onboarding is complete when the selected connection can authenticate,
 read the intended deployment, and be rediscovered in a later conversation. State
-REST/MCP verification separately if one is unavailable. Missing tenant allocations
+any unavailable REST endpoint or resource class explicitly. Missing tenant allocations
 are resource-readiness observations, not failed plugin onboarding. Do not provision
 resources to remove a site-filter 403. Report its sanitized reason and actual scope.
 
-Finish with the saved connection name, default selection, Codex MCP server name,
-tested interfaces, actual task catalog status, health findings, and a simple next
-prompt such as “Show my NICo machines.” If access still requires user action,
-retain the connection and state the exact missing step.
+Finish with the saved connection name, default selection, verified REST target,
+health findings, and a simple next prompt such as “Show my NICo machines.” If access
+still requires user action, retain the connection and state the exact missing step.
 Include nico-ui links for the verified Sites/resources in the final Resources list. A local
 snapshot can also preserve the evidence; verified plugin access does not establish
 the user's browser session.

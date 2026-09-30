@@ -34,7 +34,7 @@ not an answer template or a list of disclaimers to repeat.
 | --- | --- |
 | [DSX Exchange documentation](https://docs.nvidia.com/dsx-exchange/) | Event bus and agent gateway context |
 | [Event bus pre-deployment](https://docs.nvidia.com/dsx-exchange/pre-deployment) | Includes LaunchLayer account/key-generation integration examples |
-| [Agent gateway deployment](https://docs.nvidia.com/dsx-exchange/agent-gateway/deployment) | Includes LaunchLayer MCP discovery examples; does not guarantee a deployed tool catalog |
+| [Agent gateway deployment](https://docs.nvidia.com/dsx-exchange/agent-gateway/deployment) | Describes integration architecture; does not establish live service access |
 | [DSX Exchange source](https://github.com/dsx-ai-factory/dsx-exchange) | Public implementation and versioned integration configuration |
 | [Launch-layer notification file](https://github.com/dsx-ai-factory/dsx-exchange/blob/main/schemas/asyncapi/launch-layer/notifications.yaml) | At review time this contained only license comments, with no usable event schema |
 | [NVIDIA IaaS reference architecture](https://docs.nvidia.com/dsx/ncp/part-1-software-reference-guide/infrastructure-as-a-service) | Generic control-plane, compute, networking, and storage responsibilities; not LaunchLayer-specific behavior |
@@ -65,12 +65,8 @@ public-documentation searches. Review newer sources when the question needs them
   verified live schema/Swagger URLs. Separate Launch Layer and VMaaS API tables
   when both are requested, explaining the shared compute-provisioning service.
   Do not answer with only the public documentation gap or unrelated NICo schemas.
-- A gateway configuration example is not evidence that LaunchLayer MCP tools are
-  connected. Inspect the actual available catalog before claiming live access.
-  For live REST reads, follow [service read access](../../docs/service-read-access.md)
-  and use `scripts/launchlayer_read.py` with the selected connection and service.
-  Resolve saved services before declaring access unavailable. Do not route these
-  operations through `nico_read.py`; service endpoints and authentication are separate.
+- A gateway configuration example does not establish live REST access. Verify the
+  selected service endpoint through the bundled REST reader.
 - Treat documentation questions as explanation, without starting deployment,
   account setup, or resource creation. For a live investigation, reuse existing
   authorized access, distinguish observations from hypotheses, and state what

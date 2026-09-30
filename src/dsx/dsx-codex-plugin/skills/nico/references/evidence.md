@@ -5,10 +5,9 @@ SPDX-License-Identifier: Apache-2.0
 
 # Inspect, diagnose, and explain changes
 
-Use native MCP for supported direct questions and follow-up reads. Use the bundled
-observer when a reproducible baseline, snapshot, or comparison is useful; its
-collection backend remains REST. Do not repeat every native read through the observer
-for a simple question. Resolve the plugin root and connection
+Use the bundled REST reader for direct questions and follow-up reads. Use the
+observer when a reproducible baseline, snapshot, or comparison is useful; it uses
+the same reader. Resolve the plugin root and connection
 through [connections](connections.md). A saved default or explicit connection
 avoids repeating setup; an ambiguous target still needs the user's choice.
 

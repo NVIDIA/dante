@@ -91,16 +91,3 @@ Using `print()` here would append a newline to the final form field and can brea
 authentication. Form data and bearer headers reach curl through stdin, not process
 arguments. Credentials remain in memory; do not print them or enable tracing.
 Retain TLS verification and the deployment's configured CA trust.
-
-When `nicocli` is installed and its syntax verified, the metadata read below can
-replace the final curl pipeline **inside the same block**. Show only the requested
-interface(s). When both alternatives are requested, label them **nicocli** and
-**curl** separately, never use an interface switch/dispatcher, and do not require
-the user to execute both. This invocation passes
-the token through the command environment, without persisting a CLI login file.
-
-```bash
-NICO_TOKEN="$NICO_TOKEN" nicocli --base-url "$NICO_BASE_URL" \
-  --api-name "$NICO_API_NAME" --org "$NICO_ORG" metadata get --output json |
-  jq -e 'select(type == "object") | {version, buildTime}'
-```

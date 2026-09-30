@@ -3,5 +3,5 @@
 
 interface:
   display_name: "Connections"
-  short_description: "Manage saved plugin connections and native MCP access"
+  short_description: "Manage saved plugin connections and REST access"
   default_prompt: "Use $nico-connect to add my NICo deployment as a saved plugin connection and verify access."

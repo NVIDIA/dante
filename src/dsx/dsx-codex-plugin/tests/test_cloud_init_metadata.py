@@ -44,11 +44,10 @@ class CloudInitMetadataTests(unittest.TestCase):
         self.assertEqual(send.call_args.kwargs["headers"]["Authorization"],
                          "Bearer synthetic-fixture-token")
 
-    def test_nested_mcp_json_preserves_only_boolean_metadata(self):
-        payload = {"content": [{"type": "text", "text": json.dumps([
-            {"isCloudInit": False, "userData": CANARY}])}]}
+    def test_nested_json_preserves_only_boolean_metadata(self):
+        payload = {"details": json.dumps([{ "isCloudInit": False, "userData": CANARY}])}
         result = read.redact(payload)
-        nested = json.loads(result["content"][0]["text"])
+        nested = json.loads(result["details"])
         self.assertIs(nested[0]["isCloudInit"], False)
         self.assertEqual(nested[0]["userData"], "[REDACTED]")
 

@@ -78,8 +78,7 @@ execution; source UI limits and defaults are not universal API guarantees.
 - Newer automatic root-block inventory is handled explicitly instead of always
   following the older manual provider-IP-Block creation step.
 - Required secrets are referenced outside chat, with redacted plans and journals.
-- The upstream MCP server can supply reads, while CLI/direct REST supplies writes.
-  This skill does not add another server or fabricate MCP mutation tools.
+- Discovery, authorized writes, and read-back all use the saved REST endpoint.
 
 ## Behavioral evaluation scenarios
 
@@ -108,7 +107,7 @@ skill, the prompt, and input records, then inspect its questions/plan/tool decis
 5. Partial inventory or wrong-site Machine: it distinguishes missing evidence from
    absence and blocks dependent writes instead of counting the wrong resource.
 6. FLAT or no fabric: it skips irrelevant creates and uses auto-network exclusively.
-7. Read-only MCP only: it gathers evidence, prepares the plan, and identifies the
+7. Read-only REST credential: it gathers evidence, prepares the plan, and identifies the
    missing write-capable connection rather than inventing tools or claiming success.
 8. Secret-bearing request failure: it reports sanitized status/IDs, not echoed BMC
    password, JWT, iPXE or userdata; write-only fields aren't retried for being absent.

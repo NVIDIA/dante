@@ -1,7 +1,0 @@
-# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-
-interface:
-  display_name: "CLI profiles"
-  short_description: "Install nicocli and configure its CLI profiles"
-  default_prompt: "Use $nico-cli to configure a nicocli profile and verify REST CLI access."

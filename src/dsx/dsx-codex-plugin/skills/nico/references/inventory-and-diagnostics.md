@@ -38,10 +38,10 @@ network resources. A Tenant Account joins the provider/tenant relationship. VPCs
 instances, and networking must be interpreted within their ownership and site.
 An empty tenant list does not establish an empty physical site.
 
-Use the configured CLI's help to select supported filters. Prefer site filtering
+Use the deployed REST schema to select supported filters. Prefer site filtering
 and complete pagination over fetching a whole fleet. Current machine-list inputs
 include `siteId`, `status`, `hasInstance`, `instanceTypeId`, and `includeMetadata`;
-CLI equivalents must be checked against local help. Retain IDs when summarizing.
+Verify those fields against the deployed schema. Retain IDs when summarizing.
 
 ## Tenant visibility and incomplete onboarding
 
@@ -86,8 +86,8 @@ Explorer evidence. If it exists, inspect machine metadata, status history, healt
 reports, and validation results as relevant. Report readiness and tenant usability
 separately; avoid treating inventory counts as immediately allocatable capacity.
 
-For deeper investigation with site access, correlate `nico-api` logs by host/DPU
-BMC IP and time window. Do not confuse REST API service logs with Core `nico-api`
+For deeper investigation, correlate user-supplied `nico-api` logs or log evidence
+exposed by verified REST endpoints using host/DPU BMC IP and time window. Do not confuse REST API service logs with Core `nico-api`
 state-handler logs. Consult the
 [stuck objects runbook](https://docs.nvidia.com/infra-controller/documentation/operations-day-2/playbooks/stuck-objects/overview-and-general-troubleshooting)
 for the observed state rather than improvising recovery commands.
@@ -105,12 +105,12 @@ These are diagnostic leads from the ingestion guide. Firmware changes, credentia
 rotation, re-exploration, trust approval, power cycles, and DPU reprovisioning are
 separate operations requiring user scope and the applicable runbook.
 
-## Direct REST fallback
+## REST paths
 
 At the reviewed schema, routes beneath `/v2/org/{org}/nico` include `/metadata`,
 `/site`, `/machine`, `/machine/{machineId}`, `/instance/{instanceId}`, and
 `/{machine|instance}/{id}/status-history`. Machine health reports use
 `/machine/{machineId}/health-report`. Confirm the exact path in deployment-matched
-OpenAPI; the CLI can configure the `nico` path segment. List pagination uses
+OpenAPI and the saved connection’s API path segment. List pagination uses
 endpoint-defined `pageNumber`, `pageSize`, and `orderBy`; do not assume every
 endpoint supports every filter or that one response is complete.

@@ -16,9 +16,8 @@ for resumption. For plugin access alone, use [Connect](../nico-connect/SKILL.md)
 Connection setup never implies permission to provision infrastructure.
 
 Read [clear responses and resource links](../nico/references/response-presentation.md).
-Explain the workflow and results without CLI or curl commands by default.
-Show commands only when the user explicitly requests them, using only the requested
-interface(s) and the shared command guidance. Summarize supporting checks and keep
+Explain the workflow and results without curl commands by default.
+Show commands only when the user explicitly requests them, using REST API examples and the shared command guidance. Summarize supporting checks and keep
 authentication prerequisites separate from the resource workflow.
 For focused how-to questions, follow the shared connected-stack how-to rules:
 ground the relevant steps in existing access and resources without starting an
@@ -49,17 +48,17 @@ that endpoint. The sequence itself is not blanket authorization to create resour
 
 Resolve [saved connections](../nico/references/connections.md) and the selected site,
 provider organization, and tenant organization. Provider and tenant may differ;
-a UI perspective switch does not change authentication. Prefer matching native MCP
-tools for observational discovery, following [interface selection](../nico/references/interfaces-and-mcp.md).
-Use an existing authorized `nicocli`/direct REST path for writes, and the
-[CLI/auth guide](../nico/references/cli-and-auth.md) when resolving client settings.
+a UI perspective switch does not change authentication. Use the bundled REST reader
+for discovery and the REST workflow helper for authorized writes. Follow
+[REST access](../nico/references/rest-access.md) and
+[authentication](../nico/references/authentication.md).
 
 If access is missing, follow [access recovery](../nico/references/access-recovery.md)
-in this task and resume the guide. A read-only MCP connection can support discovery,
+in this task and resume the guide. A credential with read-only access can support discovery,
 but cannot execute creation. If write access is unavailable, prepare the current
 action and identify the exact missing connection without claiming execution.
 
-Verify deployment version and request contracts with installed CLI help or matching
+Verify deployment version and request contracts with deployment-matched
 OpenAPI. Follow pagination and preserve partial/unavailable inventory as unknown.
 Reuse resources only after checking exact identity, organization/site, readiness,
 and dependencies. Site-wide counts and names alone do not establish completion.

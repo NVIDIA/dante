@@ -26,8 +26,7 @@ Install `dsx-codex-plugin@<marketplace-name>` from the selected marketplace, the
 start a new task to load its skills. See [development](docs/development.md) for
 validation and local reloads. An existing installation of `nico-codex-plugin`
 remains a separate package; disable or uninstall it when switching to DSX to avoid
-duplicate `$nico*` skills. Saved connections and existing native MCP entries are
-user state and remain usable during the transition.
+duplicate `$nico*` skills. Saved REST connections are user state and remain usable during the transition.
 
 ## Demo entry point
 
@@ -61,7 +60,7 @@ documentation guidance without a bundled live client.
 
 | Skill | Documentation and API coverage (reviewed 2026-09-28) |
 | --- | --- |
-| [`$rms`](skills/rms/SKILL.md) | [RMS docs](https://docs.nvidia.com/rms/) and [protobuf schemas](https://github.com/dsx-ai-factory/nv-rms-client/tree/main/proto). Its client API is gRPC; no public REST/OpenAPI schema was found. |
+| [`$rms`](skills/rms/SKILL.md) | [RMS docs](https://docs.nvidia.com/rms/) and [protobuf schemas](https://github.com/dsx-ai-factory/nv-rms-client/tree/main/proto). Documentation only; no verified RMS REST endpoint is configured. |
 | [`$launchlayer`](skills/launchlayer/SKILL.md) | [REST service guide and OpenAPI schemas](skills/launchlayer/references/api.md) for compute, VPC, provisioning, inventory, tenants, settings, and events; [DSX Exchange integration docs](https://docs.nvidia.com/dsx-exchange/agent-gateway/deployment) for public context. |
 | [`$vmaas`](skills/vmaas/SKILL.md) | [Virtual-instance and VM-image REST APIs and schemas](skills/vmaas/references/api.md), with API availability distinguished from controller and guest readiness; public architecture and validation references for context. |
 
@@ -97,52 +96,36 @@ reported separately.
 | `$nico-connect` | Connect to an existing deployment and manage saved connections |
 | `$nico-health` | Explain environment/site health with observed scope and coverage |
 | `$nico-onboarding` | Guide or resume the thirteen-step NICo onboarding sequence |
-| `$nico-cli` | Install/configure the NICo REST CLI (`nicocli`) when needed |
 
 ## Connect once
 
 Invoke `$nico-connect`, for example:
 
 > Connect this plugin to the NICo deployment on this host in MicroK8s. Verify
-> read-only REST and MCP access, register its MCP server with Codex, then run a healthcheck.
+> authenticated REST access, then run a healthcheck.
 
-The agent discovers the deployed Kubernetes MCP service and a reachable endpoint,
-verifies its REST target, authentication, catalog, and an inventory call, and
-registers it in Codex's native MCP configuration. It reuses existing credential
-sources, collects unresolved connection choices, and saves a named record outside
-the repository and plugin cache.
-New installations use `~/.config/dsx-codex-plugin/connections.json`. If that file
-is absent and `~/.config/nico-codex-plugin/connections.json` exists, all helpers
-continue using the existing registry in place. `NICO_CONNECTIONS_FILE` overrides
-both paths. This preserves saved connections, credential-source references, and
-MCP registrations across the package rename without copying credentials. The
-registry stores renewable credential-source references, never bearer tokens.
-An explicit connection overrides the saved default; ambiguous targets require selection.
+The agent discovers the deployment's REST endpoint, verifies its target and
+renewable credential source, and saves a named connection outside the repository
+and plugin cache. NICo, LaunchLayer, and VMaaS queries use authenticated REST API
+calls through the bundled readers. Authorized NICo writes also use REST.
 
-Codex's MCP entry uses a small local adapter outside the plugin cache. It forwards
-reads to the deployed NICo MCP server, gets fresh credentials for each operation,
-pins the saved organization, and removes secret fields before returning results.
-Collection results include visible pagination and coverage information.
-Registration and tools visible in the current task are verified separately:
-an existing task may need a catalog refresh before the tools
-appear. Once available, ordinary questions such as “Show my NICo machines” use the
-matching native MCP tools for supported observational reads. The bundled MCP client
-supports ongoing work while native catalog verification is pending; REST/CLI covers
-capability gaps and authorized writes.
+New installations use `~/.config/dsx-codex-plugin/connections.json`. If absent,
+helpers reuse `~/.config/nico-codex-plugin/connections.json` in place.
+`NICO_CONNECTIONS_FILE` overrides both paths. Registries store credential-source
+references, never bearer tokens. An explicit connection overrides the default;
+ambiguous targets require selection.
 
 Manage connections conversationally: list them, add a deployment, select a default,
 change an endpoint, or forget a local record. Forgetting a connection does not delete
 NICo resources, credentials, or shared services. See the
 [connection contract](skills/nico/references/connections.md) for credential sources
-and endpoint lifecycle.
+and endpoint lifecycle. Authorized local setup may maintain a loopback tunnel to
+an existing REST service when it is cluster-internal.
 
-The bundled read client supports REST and the existing upstream MCP server without
-requiring `nicocli`. The plugin's only supported NICo CLI is `nico-cli` (`nicocli`).
-Connection setup discovers existing cluster services first; authorized local setup
-can maintain a tunnel to a cluster-internal service. A separate local upstream MCP
-process is a fallback only when no deployed server exists. Native registration and
-the bundled client's observational allowlists exclude initialization and validation
-actions even when upstream exposes them as GETs; server-side roles remain authoritative.
+The readers exclude initialization and validation actions even when exposed as GETs.
+They redact secret fields and retain pagination and coverage limits. Server roles
+remain authoritative. If a service lacks a verified REST endpoint, the plugin
+reports live access as unavailable and uses documentation for product guidance.
 
 ## Inspect and explain
 
@@ -160,16 +143,15 @@ scoped limitation until the docent requests maintenance. Optional saved
 hardware labels by Site UUID. Reader evidence includes time, target, credential
 visibility, and these labels; completed pagination does not prove fleet-wide access.
 How-to answers explain the requested workflow in prose, using the selected
-connection's known target and relevant resource state. All skills provide CLI,
-curl, or shell commands only when the user specifically requests commands, and
-then only for the requested interface or interfaces. Setup, diagnosis, and
+connection's known target and relevant resource state. All skills provide curl or shell commands only when the user specifically
+requests commands. Service examples use REST API calls. Setup, diagnosis, and
 execution reports summarize results and next steps without command transcripts.
 The agent can still use commands internally to perform authorized work.
 
 Authentication setup has its own section when needed. The agent's saved credential
 source does not become a new user prerequisite: a Kubernetes-backed connection
 does not add `kubectl get secret` to an ordinary tenant how-to. Existing user login,
-protected CLI profiles, or privately supplied tokens can satisfy the stated role
+protected credential sources, or privately supplied tokens can satisfy the stated role
 requirements. Explicit requests for login/setup commands receive complete raw
 commands, and a newly composed shell login must be verified before being called tested.
 Skills never ask users to run/source a Bash file or depend on a checkout helper.
@@ -197,7 +179,6 @@ From the plugin root, the underlying utilities are also usable directly:
 
 ```sh
 python3 scripts/nico_connections.py list
-python3 scripts/nico_codex_mcp.py register --connection lab
 python3 scripts/nico_read.py rest site --all
 python3 scripts/nico_observe.py snapshot --connection lab --site SITE_ID --output /user/state/nico/before.json
 python3 scripts/nico_observe.py diagnose --connection lab --instance INSTANCE_ID --output /user/state/nico/instance.json
@@ -207,14 +188,8 @@ python3 scripts/nico_observe.py diff /user/state/nico/before.json /user/state/ni
 Replace example names, IDs, and paths with the selected environment. See
 [evidence and observation helpers](skills/nico/references/evidence.md) for report
 generation and [the demo guide](docs/demo.md) for preflight and rehearsals.
-The registration command validates an already saved MCP URL; Kubernetes discovery
-is part of the connection skill. Snapshot/workflow helpers retain their REST backend.
-Fixture mode is explicitly synthetic and makes no NICo or credential calls.
-
-After updating an existing installation, re-run `nico_codex_mcp.py register` for
-each saved connection used by Codex. This replaces the plugin's older direct HTTP
-registration and installs the current adapter. Refresh the running desktop MCP
-connections afterward; see [the refresh procedure](docs/development.md#refresh-native-mcp-in-the-running-desktop).
+Snapshot and workflow helpers share the REST reader. Fixture mode is explicitly
+synthetic and makes no NICo or credential calls.
 
 ## Provision and resume
 

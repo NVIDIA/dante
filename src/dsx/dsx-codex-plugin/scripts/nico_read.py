@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Bounded observational REST/MCP access using the plugin's saved connections.
+"""Bounded observational REST access using the plugin's saved connections.
 
 Only the Python standard library is required. Credentials are acquired in memory
 for each invocation and are never accepted as command-line tool arguments.
@@ -73,8 +73,6 @@ ROUTES = {
     "nvlink-logical-partition": "get-all-nvlink-logical-partition",
     "nvlink-logical-partition/{nvLinkLogicalPartitionId}": "get-nvlink-logical-partition",
 }
-ALLOWED_TOOLS = {"nico_" + operation.replace("-", "_"): route
-                 for route, operation in ROUTES.items()}
 # The deployment OpenAPI declares this full-array response with no pagination
 # parameters or X-Pagination header. Other allowlisted collection routes paginate.
 NONPAGINATED_COLLECTIONS = {"machine/{machineId}/health-report"}
@@ -123,8 +121,6 @@ def load_connection(name=None):
         for field in ("org", "api_name"):
             if not isinstance(rest.get(field), str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", rest[field]) or rest[field] in (".", ".."):
                 raise ReadError("Connection organization and API name must be single path segments")
-        if profile.get("mcp"):
-            profile["mcp"]["url"] = valid_url(profile["mcp"]["url"])
         if not isinstance(profile.get("auth"), dict):
             raise ReadError("Connection requires an authentication source")
         return selected, profile
@@ -175,7 +171,7 @@ def redact(value, secrets=()):
     if isinstance(value, list):
         return [redact(item, secrets) for item in value]
     if isinstance(value, str):
-        # MCP encodes REST JSON as a text content block.
+        # Responses can contain nested JSON encoded as text.
         try:
             parsed = json.loads(value)
         except (ValueError, TypeError):
@@ -320,9 +316,6 @@ class Reader:
     def __init__(self, profile):
         self.profile = profile
         self.token = None
-        self.rpc_id = 0
-        self.initialized = False
-        self.protocol = "2025-03-26"
 
     def observation(self):
         rest = self.profile["rest"]
@@ -424,93 +417,6 @@ class Reader:
             previous_page = body
         return incomplete(ReadError("Collection exceeded bounded page limit; narrow the requested scope"), MAX_PAGES)
 
-    def rpc(self, method, params):
-        if not self.profile.get("mcp"):
-            raise ReadError("This connection has no saved MCP endpoint")
-        self.rpc_id += 1
-        body = {"jsonrpc": "2.0", "id": self.rpc_id, "method": method, "params": params}
-        headers = self.headers() | {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-                                    "MCP-Protocol-Version": self.protocol}
-        result, _ = http_json(self.profile["mcp"]["url"], "POST", json.dumps(body).encode(), headers)
-        if not isinstance(result, dict) or result.get("id") != self.rpc_id or "error" in result:
-            raise ReadError("MCP JSON-RPC request failed; details withheld")
-        if not isinstance(result.get("result"), dict):
-            raise ReadError("MCP returned an invalid result")
-        return result["result"]
-
-    def initialize(self):
-        if not self.initialized:
-            result = self.rpc("initialize", {"protocolVersion": self.protocol, "capabilities": {},
-                                             "clientInfo": {"name": "dsx-codex-plugin-read", "version": "1"}})
-            protocol = result.get("protocolVersion")
-            if protocol not in ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"):
-                raise ReadError("MCP negotiated an unsupported protocol version")
-            self.protocol = protocol
-            # The supported upstream endpoint is stateless and JSON-only, but it
-            # still uses the MCP initialization lifecycle.
-            headers = self.headers() | {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-                                        "MCP-Protocol-Version": self.protocol}
-            http_json(self.profile["mcp"]["url"], "POST",
-                      json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode(), headers)
-            self.initialized = True
-
-    def tools(self):
-        self.initialize()
-        selected = []
-        cursor = None
-        seen = set()
-        for _ in range(MAX_PAGES):
-            result = self.rpc("tools/list", {"cursor": cursor} if cursor else {})
-            if not isinstance(result.get("tools"), list):
-                raise ReadError("MCP returned an invalid tool catalog")
-            for tool in result["tools"]:
-                if not isinstance(tool, dict):
-                    raise ReadError("MCP returned an invalid tool catalog entry")
-                if tool.get("name") in ALLOWED_TOOLS:
-                    safe_tool = copy.deepcopy(tool)
-                    schema = safe_tool.get("inputSchema", {})
-                    if not isinstance(schema, dict) or not isinstance(schema.get("properties", {}), dict):
-                        raise ReadError("MCP returned an invalid tool input schema")
-                    schema["properties"] = {key: value for key, value in schema.get("properties", {}).items()
-                                            if key not in OVERRIDES and not SENSITIVE.search(key)}
-                    schema["required"] = [key for key in schema.get("required", []) if key in schema["properties"]]
-                    selected.append(safe_tool)
-            cursor = result.get("nextCursor")
-            if not cursor:
-                return redact({"tools": selected, "complete": True}, (self.token,))
-            if cursor in seen:
-                raise ReadError("MCP repeated a catalog cursor")
-            seen.add(cursor)
-        raise ReadError("MCP catalog exceeded bounded page limit")
-
-    def call(self, name, arguments=None):
-        arguments = dict(validate_arguments(arguments or {}))
-        if name not in ALLOWED_TOOLS:
-            raise ReadError("MCP tool is outside the observational allowlist")
-        catalog = {tool["name"]: tool for tool in self.tools()["tools"]}
-        if name not in catalog:
-            raise ReadError("Observational tool is not present in this MCP server's catalog")
-        schema = catalog[name].get("inputSchema", {})
-        if set(arguments) - set(schema.get("properties", {})):
-            raise ReadError("Arguments are not supported by the discovered MCP tool")
-        if set(schema.get("required", [])) - set(arguments):
-            raise ReadError("A required MCP tool argument is missing")
-        route = ALLOWED_TOOLS[name]
-        for parameter in re.findall(r"\{([^}]+)\}", route):
-            pattern = MACHINE_ID if parameter == "machineId" else UUID
-            if not re.fullmatch(pattern, str(arguments.get(parameter, ""))):
-                raise ReadError("MCP resource IDs must be UUIDs (or opaque Core machine IDs)")
-        # Pin organization and API routing internally; callers cannot override.
-        arguments.update(org=self.profile["rest"]["org"], api_name=self.profile["rest"]["api_name"])
-        observation = self.observation()
-        result = self.rpc("tools/call", {"name": name, "arguments": arguments})
-        if result.get("isError"):
-            raise safe_failure("MCP tool failed", json.dumps(result))
-        if not isinstance(result.get("_meta"), dict):
-            result["_meta"] = {}
-        result["_meta"]["observation"] = observation
-        return redact(result, (self.token,))
-
 
 def json_argument(value):
     try:
@@ -527,22 +433,11 @@ def main(argv=None):
     rest.add_argument("path")
     rest.add_argument("--query", type=json_argument, default={})
     rest.add_argument("--all", action="store_true", dest="all_pages")
-    mcp = commands.add_parser("mcp")
-    actions = mcp.add_subparsers(dest="action", required=True)
-    actions.add_parser("tools")
-    call = actions.add_parser("call")
-    call.add_argument("name")
-    call.add_argument("--arguments", type=json_argument, default={})
     args = parser.parse_args(argv)
     try:
         _, profile = load_connection(args.connection)
         reader = Reader(profile)
-        if args.interface == "rest":
-            result = reader.rest(args.path, args.query, args.all_pages)
-        elif args.action == "tools":
-            result = reader.tools()
-        else:
-            result = reader.call(args.name, args.arguments)
+        result = reader.rest(args.path, args.query, args.all_pages)
         print(json.dumps(result, indent=2))
         return 0
     except ReadError as error:

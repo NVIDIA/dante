@@ -26,7 +26,7 @@ def load(path):
 def validate(profile):
     if not isinstance(profile, dict):
         raise ValueError('Connection profile must be a JSON object')
-    allowed = {'rest', 'auth', 'mcp', 'sites', 'description', 'deployment', 'verification', 'services', 'presentation'}
+    allowed = {'rest', 'auth', 'sites', 'description', 'deployment', 'verification', 'services', 'presentation'}
     if set(profile) - allowed:
         raise ValueError('Unknown connection fields')
     presentation_settings(profile)
@@ -41,12 +41,8 @@ def validate(profile):
             if not re.fullmatch(r'[A-Za-z0-9_-]+', rest.get(field, 'nico')):
                 raise ValueError('Invalid organization or API name')
         validate_auth(profile.get('auth'))
-    elif not profile.get('services') or profile.get('mcp'):
-        raise ValueError('Configure NICo REST/auth or DSX services; MCP requires NICo')
-    if profile.get('mcp'):
-        if not isinstance(profile['mcp'], dict) or set(profile['mcp']) != {'url'}:
-            raise ValueError('MCP settings accept only url')
-        validate_url(profile['mcp']['url'])
+    elif not profile.get('services'):
+        raise ValueError('Configure NICo REST/auth or DSX services')
     if 'sites' in profile and (not isinstance(profile['sites'], list) or not all(isinstance(v, str) for v in profile['sites'])):
         raise ValueError('sites must contain site ID strings')
 
@@ -56,7 +52,7 @@ save = atomic_json
 
 def summary(name, profile, default):
     return {'name': name, 'default': name == default, 'rest': profile.get('rest'),
-            'mcp': profile.get('mcp'), 'auth_type': profile.get('auth', {}).get('type'),
+            'auth_type': profile.get('auth', {}).get('type'),
             'services': service_summaries(profile.get('services', {})),
             'sites': profile.get('sites', []), 'verification': profile.get('verification'),
             'presentation': presentation_settings(profile)}

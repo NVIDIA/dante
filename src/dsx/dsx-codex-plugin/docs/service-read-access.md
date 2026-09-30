@@ -15,7 +15,7 @@ standard library is required.
 
 Use the existing connection manager to list/select a deployment. Resolve an
 explicit connection, then the saved default, then the sole connection. An optional
-`services` map extends each registry profile. Existing NICo `rest`, `auth`, `mcp`,
+`services` map extends each registry profile. Existing NICo `rest`, `auth`,
 and `sites` fields remain unchanged. A service-only profile is valid and needs no
 NICo endpoint or credentials. The registry remains version 1.
 
@@ -61,7 +61,7 @@ Example **nonsecret service-only profile**, after verifying the endpoint:
 Use the connection manager's `add` or `update` with a private profile file.
 `update` replaces that named record: preserve all its existing fields. The manager's
 `list` and `show` include safe service summaries, omitting credential sources.
-Adding only DSX services does not require NICo MCP registration.
+Adding only DSX services requires only their own REST endpoints and credentials.
 
 ## Agent-side reads
 

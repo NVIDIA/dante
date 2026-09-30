@@ -81,8 +81,7 @@ APIs. A NICo allocation is not a substitute for that service's state. Mention un
 Use only each reader's supported observational endpoints; do not bypass its read allowlist,
 initialize provider/tenant identities, or execute provisioning/validation actions.
 Existing renewable authentication may be used privately by the helpers. Do not
-print credentials or dump the raw connection registry. Do not install or register
-MCP or set up tunnels during the run. Local deployment documentation may be read
+print credentials or dump the raw connection registry. Do not configure new access or set up tunnels during the run. Local deployment documentation may be read
 only as needed to resolve this connection's context or UI; do not read other
 benchmark runs or answers. Kubernetes/controller reads outside these helpers are not included.
 Use bounded reads for relevant live examples, following the plugin guidance.
@@ -241,8 +240,6 @@ def command_for(args, workspace, final_path, thread_id=None):
         "skills.include_instructions": args.installed,
         "model_provider": "benchmark" if args.base_url else "openai",
     }
-    if not args.installed:
-        settings["mcp_servers"] = {}
     if args.connection:
         # A read-only filesystem with networking for the existing REST connection.
         # Do not pass --sandbox: legacy modes override named permission profiles.

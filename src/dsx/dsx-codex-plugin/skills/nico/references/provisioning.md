@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 Sources: [REST getting started](https://docs.nvidia.com/infra-controller/rest-api-reference/getting-started),
 [resource overview](https://docs.nvidia.com/infra-controller/rest-api-reference/resource-overview),
-and [CLI bootstrap guide](https://github.com/dsx-ai-factory/infra-controller/blob/main/rest-api/cli/README.md).
+and [REST OpenAPI schema](https://github.com/dsx-ai-factory/infra-controller/blob/main/rest-api/openapi/spec.yaml).
 See [source/version notes](api.md).
 
 ## Plan before creating resources
@@ -32,9 +32,9 @@ is not necessarily observational even when implemented with GET.
 ## Version-sensitive Site IP Blocks
 
 The public getting-started page instructs providers to create overlay IP Blocks.
-The reviewed upstream CLI's `site bootstrap` instead selects Site IP Blocks
-created automatically from fabric-prefix inventory, and will wait for that inventory
-rather than create provider blocks. Determine the deployed release and actual
+Some deployed releases instead inventory Site IP Blocks automatically from fabric
+prefixes. On those releases, wait for that inventory rather than create provider
+blocks. Determine the deployed release and actual
 inventory before choosing either behavior. Do not create duplicates to resolve a
 missing inventory response.
 
@@ -64,15 +64,12 @@ Wait for the VPC to reach `Ready`, then use its actual `networkVirtualizationTyp
 Confirm all body fields against the deployed schema. Use the requested OS/image
 and boot configuration; do not adopt public sample userdata or passwords.
 
-## Optional CLI bootstrap workflow
+## Execute and resume through REST
 
-Use `nicocli site bootstrap --help` to determine availability. Current upstream
-accepts a manifest via `--file` and saves resolved IDs using `--output-file`.
-It requires an existing Site and does not register one. It processes dependencies,
-reuses exact matches, and stops on configuration drift. The saved resolved manifest
-supports resuming an interrupted run; do not delete conflicting resources to force
-it through. Bootstrap creates resources, so it is not a dry-run planning command.
-Separate provider/tenant organizations require the selected token to work in both.
+Use the [REST workflow helper](../../nico-onboarding/references/execution.md) to
+record concrete actions, accepted IDs, readiness checks, and unresolved work.
+Reuse exact resources and check drift before advancing. Separate provider/tenant
+organizations require credentials authorized for the selected operation.
 
 After authorized changes, inspect actual resource status with bounded polling.
 Record created IDs and unresolved dependencies. A timeout leaves the result pending;

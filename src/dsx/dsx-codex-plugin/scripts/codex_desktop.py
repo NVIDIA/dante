@@ -161,41 +161,6 @@ def update_nemotron(root: Path, settings: dict) -> dict:
     return updated
 
 
-def repair_nemotron_tool_names(root: Path, settings: dict) -> None:
-    """Avoid overlapping desktop REPL tools in NVIDIA's flat tool namespace."""
-    if settings["base_url"] != NEMOTRON_BASE_URL:
-        return
-    path = root / "codex/config.toml"
-    original = path.read_text()
-    plugin = re.search(
-        r'(?ms)^\[plugins\."unified-computer-use@openai-bundled"\][ \t]*\n(.*?)(?=^\[|\Z)',
-        original,
-    )
-    legacy = re.search(r"(?ms)^\[mcp_servers\.node_repl\][ \t]*\n(.*?)(?=^\[|\Z)", original)
-    if not plugin or not legacy:
-        return
-    enabled = re.search(r"(?m)^enabled[ \t]*=[ \t]*(true|false)([ \t]*(?:#.*)?)$", plugin[1])
-    if not enabled or enabled[1] != "true":
-        return
-    # Only recognize the app-generated legacy server. The app recreates this
-    # server on startup, so disabling it does not persist. Disabling the newer
-    # overlapping plugin is respected by the app and restores legacy browser skills.
-    body = legacy[1]
-    if not re.search(r'(?m)^command\s*=\s*"[^"\n]*/cua_node/bin/node_repl"\s*(?:#.*)?$', body):
-        return
-    if re.search(r"(?m)^args\s*=", body) and not re.search(r"(?m)^args\s*=\s*\[\s*\]\s*(?:#.*)?$", body):
-        return
-    if re.search(r"(?m)^enabled\s*=\s*false\s*(?:#.*)?$", body):
-        return
-    offset = plugin.start(1)
-    updated = original[:offset + enabled.start(1)] + "false" + original[offset + enabled.end(1):]
-    backup = Path(tempfile.mkdtemp(prefix="before-tool-repair-", dir=root))
-    private_write(backup / "config.toml", original)
-    private_write(path, updated)
-    print(f"Disabled the overlapping unified-computer-use plugin. Previous configuration: {backup}")
-    print("The legacy browser REPL remains available. Restart the custom desktop if it is already open.")
-
-
 def update_context_window(root: Path, settings: dict, tokens: int) -> dict:
     """Keep the saved budget, Codex config and model catalog in sync."""
     if tokens < 4096:
@@ -300,8 +265,6 @@ def prepare(args: argparse.Namespace) -> tuple[Path, dict]:
         settings = update_context_window(root, settings, args.context_window)
     if args.mode == "nemotron" and args.update_preset:
         settings = update_nemotron(root, settings)
-    if args.mode == "nemotron":
-        repair_nemotron_tool_names(root, settings)
     return root, settings
 
 

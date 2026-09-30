@@ -1,6 +1,6 @@
 ---
 name: rms
-description: Answer questions about NVIDIA Rack Management Service (RMS), including rack power, firmware, inventory, switch operations, configuration, and its gRPC API. Use for DSX RMS documentation and troubleshooting; NICo provisioning belongs to the nico skills.
+description: Answer questions about NVIDIA Rack Management Service (RMS), including rack power, firmware, inventory, switch operations, configuration, and its documented API contracts. Use for DSX RMS documentation and troubleshooting; NICo provisioning belongs to the nico skills.
 ---
 
 <!--
@@ -13,7 +13,8 @@ SPDX-License-Identifier: Apache-2.0
 For every connected question, **run `scripts/nico_read.py` against the selected
 operational NICo deployment in this turn and include a verified nico-ui link**.
 Read the relevant NICo Site/dependencies for context; use a separately available
-RMS interface for RMS state. Follow the shared
+verified RMS REST endpoint for RMS state, if one exists. This plugin bundles no RMS
+reader; otherwise report live RMS state as unavailable. Follow the shared
 [live inspection contract](../nico/references/response-presentation.md#complete-requested-live-inspection)
 even for how-to and conceptual questions. Documentation alone is incomplete.
 
@@ -45,11 +46,11 @@ unrelated NICo inventory or establish a live RMS session before explaining it.
 | [RackManager protobuf schema](https://github.com/dsx-ai-factory/nv-rms-client/blob/main/proto/rack_manager.proto) ([raw](https://raw.githubusercontent.com/dsx-ai-factory/nv-rms-client/main/proto/rack_manager.proto)) | RPC names, request/response messages, and enums |
 | [RackManagerV2 protobuf schema](https://github.com/dsx-ai-factory/nv-rms-client/blob/main/proto/rack_manager_v2.proto) ([raw](https://raw.githubusercontent.com/dsx-ai-factory/nv-rms-client/main/proto/rack_manager_v2.proto)) | V2 fabric configuration contract; verify server support before use |
 
-Source review: 2026-09-28. RMS exposes gRPC to clients. No public RMS REST/OpenAPI
+Source review: 2026-09-28. No public RMS REST/OpenAPI
 schema was found in the server or client repositories. Redfish and NVUE REST are
 interfaces RMS uses to reach hardware; their schemas do not define an RMS REST
-API. Use the protobuf definitions instead of inventing REST paths or translating
-RPC names into HTTP endpoints. For an exact server release, resolve its `librms`
+API. Use the protobuf definitions for documentation research only. All live service
+queries must use verified REST endpoints; do not translate RPC names into HTTP paths. For an exact server release, resolve its `librms`
 dependency revision before choosing a client schema.
 
 ## Answer and investigate
@@ -61,7 +62,7 @@ dependency revision before choosing a client schema.
 - For API questions, inspect the relevant RPC and its referenced messages,
   including enum values, authentication, and response semantics. Preserve mTLS
   prerequisites; do not suggest disabling authentication as a troubleshooting step.
-- Successful gRPC transport can carry a business `Failure`. Check that status and
+- A successful transport response can carry a business `Failure`. Check that status and
   per-node results. A returned job ID means work was accepted: inspect parent and
   child job outcomes before reporting completion or retrying a partial batch.
 - For troubleshooting, separate evidence about the RMS service, hardware
@@ -69,8 +70,8 @@ dependency revision before choosing a client schema.
   restart or retention expiry, an absent job does not prove that no hardware
   change happened.
 - These skills add documentation guidance, not an RMS connection or client tool.
-  Reuse an available, verified interface for authorized live inspection and state
-  any access gap. A NICo saved connection does not establish RMS access. Teaching
+  Use only an available, verified REST endpoint for authorized live inspection and
+  state any access gap. A NICo saved connection does not establish RMS access. Teaching
   or investigating a workflow does not authorize power, firmware, or switch changes.
 
 Explain the result in prose, cite the specific public guide/schema used, and

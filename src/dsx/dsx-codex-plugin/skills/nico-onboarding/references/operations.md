@@ -8,7 +8,7 @@ SPDX-License-Identifier: Apache-2.0
 This is the executable contract distilled from the source UI, not permission to
 call every endpoint. Follow the [numbered step guide](steps.md) in order and show
 its official documentation at each step. Respect an explicitly narrower scope.
-Check deployment-matched OpenAPI or CLI help before sending a body; the UI revision
+Check deployment-matched OpenAPI before sending a body; the UI revision
 is recorded in [source notes](source-and-parity.md). Braced values below are resolved
 IDs, not names, and are URL-encoded when forming paths.
 

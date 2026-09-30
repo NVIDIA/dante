@@ -19,15 +19,13 @@ for scope, pagination, and unavailable access. Documentation alone is incomplete
 Use NICo's supported interfaces to answer the user's infrastructure question or carry out
 their authorized workflow. This plugin supplies guidance; it does not supply
 credentials or a NICo deployment. It includes a connection manager and a bounded
-read client for REST and upstream MCP, with native Codex MCP registration during
-connection setup.
+REST read client. All service queries and authorized writes use REST API endpoints.
 
 Read [clear responses and resource links](references/response-presentation.md).
 Teach the requested workflow directly. Use relevant live examples and tables only
 when they help explain or compare; keep detailed investigation in the evidence.
-Explain the workflow and results without CLI or curl commands by default.
-Show commands only when the user explicitly requests them, using only the requested
-interface(s) and the shared command guidance. Summarize supporting checks and keep
+Explain the workflow and results without curl commands by default.
+Show commands only when the user explicitly requests them, using REST API examples and the shared command guidance. Summarize supporting checks and keep
 authentication prerequisites separate from the resource workflow.
 Lead with the useful finding or action and put documentation, nico-ui, and evidence
 links in one final Resources list. Keep exact IDs in evidence and object URLs;
@@ -61,7 +59,7 @@ independent endpoints. A NICo endpoint alone does not establish service access.
 
 For initial plugin setup or adding/managing saved deployment connections, use
 [connection setup](../nico-connect/SKILL.md). A request such as “add a connection
-to my lab” belongs there; a `nicocli` profile alone does not connect this plugin.
+to my lab” belongs there.
 For explicitly requested site, tenant, or instance creation, use
 [resource provisioning](../nico-onboarding/SKILL.md).
 The default connection workflow is read-only.
@@ -70,16 +68,15 @@ Load only the references needed for the task:
 
 | Task | Reference |
 | --- | --- |
-| Add, select, update, or forget a saved plugin connection; register native MCP access | [Connection setup skill](../nico-connect/SKILL.md) |
-| Install nicocli, configure its CLI profile, or repair CLI authentication | [CLI setup skill](../nico-cli/SKILL.md) |
+| Add, select, update, or forget a saved plugin connection | [Connection setup skill](../nico-connect/SKILL.md) |
 | Check environment or site health and summarize findings and coverage | [Healthcheck skill](../nico-health/SKILL.md) |
 | Capture infrastructure state, diagnose an instance, or explain before/after changes | [Evidence and observation helpers](references/evidence.md) |
-| Inspect REST CLI configuration precedence or authentication details | [CLI and auth](references/cli-and-auth.md) |
+| Resolve REST connection and authentication details | [Authentication](references/authentication.md) |
 | Explain tenant creation, identity-provider prerequisites, invitations, or acceptance | [Tenant setup](references/tenant-setup.md) |
 | Inspect inventory, unhealthy machines, or an instance that is not ready | [Inventory and diagnostics](references/inventory-and-diagnostics.md) |
 | Plan or execute allocations, networking, and instance provisioning | [Provisioning](references/provisioning.md) |
 | Register hardware, verify ingestion, or manage site trust | [Host ingestion](references/host-ingestion.md) |
-| Choose between REST, CLI, and existing MCP tools | [Interface boundaries](references/interfaces-and-mcp.md) |
+| Use REST reads and authorized writes | [REST access](references/rest-access.md) |
 | Find authoritative docs or resolve a version discrepancy | [Sources and versions](references/api.md) |
 
 These references were curated from upstream GitHub documentation and public docs
@@ -99,16 +96,10 @@ following checks to live work and the facts needed for connected how-to answers;
 an explicit generic/offline request can skip live discovery. Saved state is shared
 across conversations, outside the plugin cache.
 
-- For connected questions, execute the bundled readers as required by the live
-  inspection contract. For other live tasks, prefer native NICo MCP tools for
-  supported observational reads when their
-  registered target matches the selected connection. Inspect the actual task
-  catalog; a saved URL or Codex configuration entry alone does not establish tool
-  availability. Follow [interface selection](references/interfaces-and-mcp.md)
-  for bundled MCP, REST/CLI fallbacks, and credential/routing constraints.
-- Use the deterministic REST observation/workflow helpers when their evidence or
-  durable execution contract is needed. `nico-cli` (`nicocli`) is the only NICo CLI
-  this plugin installs or uses. Check its local version/help before using it.
+- Execute the bundled REST readers for live service queries, following
+  [REST access](references/rest-access.md) and the live inspection contract.
+- Use the REST observation/workflow helpers when their evidence or durable
+  execution contract is needed. Preserve the selected target and credential scope.
 - Resolve the API endpoint, organization, site, and provider/tenant/service-account
   context from existing configuration. Ask only for missing details needed for the
   task. Have credentials configured outside the conversation; do not print tokens.
@@ -118,9 +109,7 @@ across conversations, outside the plugin cache.
 - Read [the source guide](references/api.md) when locating authoritative documentation
   or resolving a discrepancy. Retrieve the relevant endpoint documentation as
   needed, rather than loading the entire API catalog.
-- Avoid CLI `--debug` as the default diagnostic path: older versions log secrets,
-  and newer redaction depends on the version and recognized fields. Keep tokens,
-  config secrets, and credential request bodies out of logs.
+- Keep tokens, configuration secrets, and credential request bodies out of logs.
 
 ## Investigate and act
 
