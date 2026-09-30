@@ -196,6 +196,43 @@ def repair_nemotron_tool_names(root: Path, settings: dict) -> None:
     print("The legacy browser REPL remains available. Restart the custom desktop if it is already open.")
 
 
+def update_context_window(root: Path, settings: dict, tokens: int) -> dict:
+    """Keep the saved budget, Codex config and model catalog in sync."""
+    if tokens < 4096:
+        raise LaunchError("--context-window must be at least 4096 tokens")
+    paths = [root / "codex/config.toml", root / "codex/models.json", root / "backend.json"]
+    original = [path.read_text() for path in paths]
+    sections = re.split(r"(?m)(?=^\[)", original[0], maxsplit=1)
+    pattern = (r"(?m)^(model_context_window[ \t]*=[ \t]*)"
+               + re.escape(str(settings["context_window"])) + r"([ \t]*(?:#.*)?)$")
+    sections[0], count = re.subn(pattern, lambda m: m[1] + str(tokens) + m[2], sections[0])
+    if count != 1:
+        raise LaunchError("The instance's context setting was edited; restore it before updating the budget")
+    models = json.loads(original[1])
+    matches = [model for model in models["models"] if model["slug"] == settings["model"]]
+    if len(matches) != 1 or matches[0].get("context_window") != settings["context_window"]:
+        raise LaunchError("The model catalog's context setting does not match the saved instance")
+    if tokens == settings["context_window"]:
+        return settings
+    matches[0]["context_window"] = tokens
+    updated = dict(settings, context_window=tokens)
+    desired = ["".join(sections), json.dumps(models, indent=2) + "\n",
+               json.dumps(updated, indent=2) + "\n"]
+    backup = Path(tempfile.mkdtemp(prefix="before-context-update-", dir=root))
+    for path, content in zip(paths, original):
+        private_write(backup / path.relative_to(root), content)
+    try:
+        for path, content in zip(paths, desired):
+            private_write(path, content)
+    except OSError:
+        for path, content in zip(paths, original):
+            private_write(path, content)
+        raise
+    print(f"Updated context budget to {tokens} tokens. Previous files: {backup}")
+    print("Restart the custom desktop and use a new task to load the new budget.")
+    return updated
+
+
 def prepare(args: argparse.Namespace) -> tuple[Path, dict]:
     name = args.mode if args.mode == "nemotron" else args.name
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
@@ -216,6 +253,10 @@ def prepare(args: argparse.Namespace) -> tuple[Path, dict]:
     updates = {key: getattr(args, key) for key in
                ("model", "base_url", "display_name", "env_key", "key_file", "no_auth", "context_window")
                if getattr(args, key) is not None}
+    if settings_path.exists():
+        updates.pop("context_window", None)
+    if args.context_window is not None and args.context_window < 4096:
+        raise LaunchError("--context-window must be at least 4096 tokens")
     if updates and settings_path.exists():
         raise LaunchError("This instance is already configured; use a new name for another backend. "
                           "Relaunch an existing instance without backend options.")
@@ -255,6 +296,8 @@ def prepare(args: argparse.Namespace) -> tuple[Path, dict]:
         private_write(settings_path, json.dumps(settings, indent=2) + "\n")
     elif not config_path.is_file() or not (codex_home / "models.json").is_file():
         raise LaunchError("Instance configuration is incomplete; use a new instance name")
+    if args.context_window is not None:
+        settings = update_context_window(root, settings, args.context_window)
     if args.mode == "nemotron" and args.update_preset:
         settings = update_nemotron(root, settings)
     if args.mode == "nemotron":
@@ -327,7 +370,8 @@ def main(argv: list[str] | None = None) -> int:
         auth.add_argument("--no-auth", action="store_true", default=None)
         command.add_argument("--env-key", help="Credential environment variable name; default OPENAI_API_KEY")
         command.add_argument("--context-window", type=int,
-                             help="Local context budget; custom default 32768, Nemotron default 1048576")
+                             help="Set or update the local context budget; custom default 32768, "
+                                  "Nemotron default 1048576; restart an existing desktop afterward")
     args = parser.parse_args(argv)
     try:
         app = None if args.prepare_only else find_app(args.app)

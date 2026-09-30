@@ -97,6 +97,84 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.create("existing", "--no-auth"), 1)
         self.assertEqual(old, config.read_bytes())
 
+    def test_context_update_preserves_instance_and_is_idempotent(self):
+        self.assertEqual(self.create("qwen", "--no-auth"), 0)
+        root = self.state / "qwen"
+        config = root / "codex/config.toml"
+        extra = ('\n[plugins.example]\nenabled = true\n'
+                 '[projects.demo]\nmodel_context_window = 32768\n')
+        config.write_text(config.read_text().replace('model_context_window = 32768\n',
+                                                    'model_context_window = 32768 # budget\n') + extra)
+        model_path = root / "codex/models.json"
+        models = json.loads(model_path.read_text())
+        models["models"].append({"slug": "another/model", "context_window": 32768})
+        model_path.write_text(json.dumps(models))
+        paths = [config, model_path, root / "backend.json"]
+        original = {p.relative_to(root): p.read_bytes() for p in paths}
+        task = root / "codex/sessions/existing.txt"
+        task.parent.mkdir()
+        task.write_text("preserve task history")
+        args = ["custom", "qwen", "--state-dir", str(self.state),
+                "--context-window", "65536", "--prepare-only"]
+        self.assertEqual(self.invoke(*args), 0)
+        self.assertIn("model_context_window = 65536 # budget\n", config.read_text())
+        self.assertTrue(config.read_text().endswith(extra))
+        settings = json.loads((root / "backend.json").read_text())
+        self.assertEqual(settings, dict(json.loads(original[Path("backend.json")]), context_window=65536))
+        models["models"][0]["context_window"] = 65536
+        self.assertEqual(json.loads(model_path.read_text()), models)
+        backups = list(root.glob("before-context-update-*"))
+        self.assertEqual(len(backups), 1)
+        for relative, content in original.items():
+            self.assertEqual((backups[0] / relative).read_bytes(), content)
+        updated = {p: p.read_bytes() for p in paths}
+        self.assertEqual(self.invoke(*args), 0)
+        self.assertEqual({p: p.read_bytes() for p in paths}, updated)
+        self.assertEqual(list(root.glob("before-context-update-*")), backups)
+        self.assertEqual(task.read_text(), "preserve task history")
+        self.assertEqual(self.normal.read_text(), self.original)
+
+    def test_context_update_rejects_invalid_or_inconsistent_settings_before_writing(self):
+        for case in ("invalid", "config", "catalog"):
+            with self.subTest(case=case):
+                self.assertEqual(self.create(case, "--no-auth"), 0)
+                root = self.state / case
+                if case == "config":
+                    path = root / "codex/config.toml"
+                    path.write_text(path.read_text().replace("model_context_window = 32768",
+                                                            "model_context_window = 16384"))
+                elif case == "catalog":
+                    path = root / "codex/models.json"
+                    path.write_text(path.read_text().replace('"context_window": 32768',
+                                                            '"context_window": 16384'))
+                before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+                self.assertEqual(self.invoke("custom", case, "--state-dir", str(self.state),
+                                             "--context-window", "4095" if case == "invalid" else "65536",
+                                             "--prepare-only"), 1)
+                self.assertEqual({p: p.read_bytes() for p in root.rglob("*") if p.is_file()}, before)
+                self.assertFalse(list(root.glob("before-context-update-*")))
+
+    def test_context_update_restores_original_files_after_write_failure(self):
+        self.assertEqual(self.create("rollback", "--no-auth"), 0)
+        root = self.state / "rollback"
+        paths = [root / "codex/config.toml", root / "codex/models.json", root / "backend.json"]
+        original = {p: p.read_bytes() for p in paths}
+        write = desktop.private_write
+        failed = False
+
+        def fail_once(path, content):
+            nonlocal failed
+            if path == root / "codex/models.json" and not failed:
+                failed = True
+                raise OSError("Simulated disk write failure")
+            write(path, content)
+
+        with patch.object(desktop, "private_write", side_effect=fail_once):
+            self.assertEqual(self.invoke("custom", "rollback", "--state-dir", str(self.state),
+                                         "--context-window", "65536", "--prepare-only"), 1)
+        self.assertTrue(failed)
+        self.assertEqual({p: p.read_bytes() for p in paths}, original)
+
     def test_nemotron_uses_super_v3_and_one_million_token_budget(self):
         (self.home / ".bashrc").write_text("export OPENAI_API_KEY=fixture-key\n")
         self.assertEqual(self.invoke("nemotron", "--state-dir", str(self.state),

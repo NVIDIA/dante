@@ -63,10 +63,30 @@ Use your provider's actual endpoint and model ID. After first setup, relaunch wi
 python3 scripts/codex_desktop.py custom demo
 ```
 
-Configuration is saved on first launch. Repeating backend options for an existing
-instance is rejected, so a running window cannot silently keep an older provider.
+Configuration is saved on first launch. Repeating backend identity or authentication
+options for an existing instance is rejected, so a running window cannot silently
+keep an older provider.
 Use a new instance name for a different backend. The app's subsequent settings,
 plugin installations, and project choices survive relaunches.
+
+### Increase the Qwen context budget
+
+For a saved custom instance named `qwen`, double the original 32768-token budget
+to 65536 tokens:
+
+```sh
+python3 scripts/codex_desktop.py custom qwen --context-window 65536 --prepare-only
+```
+
+The launcher backs up `backend.json`, `codex/config.toml`, and `codex/models.json`
+under `before-context-update-*`, then updates the budget in all three files.
+It preserves unrelated settings and task history; repeating the same value makes
+no further changes. Restart the Qwen desktop and use a new task to load the
+increased budget. For a new custom instance, include `--context-window 65536`
+alongside its backend options during setup.
+
+This option also updates other saved custom or Nemotron instances. It changes
+the local Codex budget; the provider must support the requested context size.
 
 ## Options and requirements
 
@@ -87,7 +107,7 @@ already be installed. Windows is not supported by this launcher.
 | `--env-key NAME` | Credential environment variable name; defaults to `OPENAI_API_KEY` |
 | `--key-file PATH` | Bash file defining the variable; optional for generic custom instances, defaults to `~/.bashrc` for Nemotron |
 | `--no-auth` | Backend requires no authentication; mutually exclusive with `--key-file` |
-| `--context-window N` | Local token budget; custom default 32768, Nemotron default 1048576 |
+| `--context-window N` | Set or update the local token budget, backing up existing settings; custom default 32768, Nemotron default 1048576 |
 
 With no key file, export the selected variable before launching. With a key file,
 the runtime reads the variable through a credential command; startup banners are
