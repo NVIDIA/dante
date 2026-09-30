@@ -140,7 +140,7 @@ result.
 aiperf:
   concurrency: [1]
   input_tokens: [32]
-  output_tokens: [16]
+  output_tokens: [128]
   request_count: 1
   warmup_requests: 0
   timeout_seconds: 300
@@ -153,6 +153,13 @@ aiperf:
 ```
 
 Expected behavior: one short direct-provider request and one agent-path request after deploy and validation. This is smoke validation, not a statistically useful performance comparison.
+
+The 128-token completion allowance gives agent tool calls room to serialize.
+A 16-token cap reproduced HTTP 500 errors from OpenClaw when the provider
+returned incomplete tool-call arguments. This is a maximum, not a forced
+output length; keep natural stopping enabled. Synthetic text can still trigger
+tool searches, so an agent request can take longer than the direct request.
+Inspect raw request errors even when the best-effort workflow finishes.
 
 ## Spark Balanced
 
