@@ -27,12 +27,12 @@ When several connections have no default, choose one before sending. A selected
 site remains tied to its original connection; other connections start at all sites.
 Reopen the picker after adding or removing saved connections to refresh the list.
 
-After an answer, click **Show me the REST API calls** for the selected question.
-This is its only follow-up button. It requests a simple Bash/curl demonstration
-of the calls used in that answer, with placeholder authentication and brief comments.
-It uses existing task evidence; it does not execute the snippet or repeat service
-reads. Ask the question on the chosen target first. Identify documentation-only
-steps explicitly without inventing service calls.
+Click **Show me the REST API calls** to submit the selected question plus a request
+for REST commands. It works as the first request: Codex answers the question,
+performs its requested inspection, and includes a simple Bash/curl demonstration
+of the calls used, with placeholder authentication and brief comments. The example
+commands are not executed separately. Identify documentation-only steps explicitly
+without inventing service calls.
 
 Use the [question evaluation suite](../evals/README.md) for reproducible rehearsals
 and the [review rubric](../evals/review-rubric.md) for answer quality. CLI execution,

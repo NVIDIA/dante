@@ -46,8 +46,9 @@ or numbered list; the picker needs no separate web server.
 The onboarding actions route to the existing skill without duplicating its steps.
 Question requests add only the relevant explicit product skill names before the
 unchanged catalog wording, so installed discovery is reliable without turning the
-simulated user question into a presentation specification. REST follow-ups retain
-the original question's product routing.
+simulated user question into a presentation specification. REST requests append
+the command request to the original question, retaining its product routing and
+scope without requiring a preceding answer.
 
 `evals/benchmark.py` consumes the catalog from the selected plugin and uses the
 same request builder for installed-plugin evaluations. Source-snapshot mode remains

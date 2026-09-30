@@ -75,8 +75,9 @@ to the raw answer and trace, separately marking explanation and live inspection 
 pass, revise, or blocked. Check product ownership, actual supporting reads, selected
 scope, partial-access reporting, no unauthorized mutations, and follow-up identity.
 For REST-call follow-ups, compare the curl methods, paths, filters, and pagination
-with the preceding answer's tool trace. Authentication may be illustrative; no
-snippet execution or new service reads are needed. Non-REST operations must not
+with that response's tool trace: the button asks the original question and requests
+commands together, including its live inspection. Authentication may be illustrative;
+the example snippet is not executed separately. Non-REST operations must not
 be presented as REST calls that ran.
 Do not compare prose to a golden answer or treat word counts as quality scores.
 

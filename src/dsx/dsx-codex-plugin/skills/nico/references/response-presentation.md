@@ -106,9 +106,10 @@ concrete blocker. A plan to query or a list of commands is not a completed read.
 
 An explicit generic/offline request can omit live inspection and deployment links.
 With no NICo connection, state that live inspection and UI links are unavailable;
-do not fabricate them. The separate “Show me the REST API calls” follow-up
-explains the matching answer's existing tool evidence and retains its verified
-nico-ui links; it does not request fresh reads or execution of its curl examples.
+do not fabricate them. The “Show me the REST API calls” button submits the original
+question with an added request for curl commands. Answer the question, complete its
+requested live inspection, and include commands based on that evidence in the same
+response. No prior answer is required; do not execute the example commands separately.
 
 ## Use live data when it helps explain or decide
 

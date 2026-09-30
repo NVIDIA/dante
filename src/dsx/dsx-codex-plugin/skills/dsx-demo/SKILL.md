@@ -15,8 +15,8 @@ selected operational deployment in this turn, report the requested live state,
 and include a verified nico-ui link**. Run the additional product readers for
 LaunchLayer/VMaaS state. Apply this to all ten questions using the shared
 [live inspection contract](../nico/references/response-presentation.md#complete-requested-live-inspection).
-Rendering the picker itself requires no live reads; the REST-call follow-up below
-reuses the preceding answer's evidence.
+Rendering the picker itself requires no live reads. The REST button submits the
+same question with an added request for the commands used to answer it.
 
 Offer the question catalog and guided onboarding in one in-conversation picker.
 For a direct request to start or resume onboarding, read and follow
@@ -97,14 +97,14 @@ Every catalog question's inspection clause is required live work. A documentatio
 explanation or instructions for running queries leave the question incomplete.
 Report actual failures or missing connection/service configuration explicitly.
 
-Each question has one follow-up: **Show me the REST API calls**. Clicking it sends
-a request immediately through the same host confirmation flow. Use the matching
-question's answer and tool evidence for that connection/site in this conversation.
-If there is no matching answer, ask the docent to ask that question first. Give one
+Each question has one **Show me the REST API calls** button. Clicking it sends
+the original question followed by a request for REST commands through the same
+host confirmation flow. Answer the question, including its requested live reads,
+and show the commands in that response; no prior answer is required. Give one
 simple Bash/curl code block with short comments covering the actual REST requests,
 including filters and pagination. Placeholder base URLs and a token are sufficient;
 omit authentication setup, credential retrieval, helper scripts, and retries.
-Do not run the examples or reread services to reconstruct the answer. Identify
+Do not run the example commands separately. Identify
 documentation-only steps without inventing REST endpoints. Keep failed calls distinguishable from successful
 ones. This explicit request for curl examples overrides the normal prose-only
 presentation default; it does not request provisioning commands for the whole workflow.

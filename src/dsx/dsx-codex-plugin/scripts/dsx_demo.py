@@ -55,7 +55,7 @@ def read_questions(path):
         if not all(isinstance(p, str) for p in q["products"]):
             raise ValueError(f"{q['id']}: products must contain strings")
         if followup is not None:
-            q.setdefault("followups", [followup["question"] + "\n\nOriginal question:\n" + q["question"]])
+            q.setdefault("followups", [q["question"] + "\n\n" + followup["question"]])
         if not isinstance(q.get("followups", []), list) or any(
             not isinstance(item, str) or not item.strip() for item in q.get("followups", [])
         ):

@@ -39,7 +39,8 @@ class DemoTests(unittest.TestCase):
                 self.assertIn(skill, item["prompt"])
             for followup, rendered in zip(original.get("followups", []), item["followups"]):
                 self.assertTrue(rendered["prompt"].endswith("\n\n" + followup))
-                self.assertIn(original["question"], rendered["prompt"])
+                self.assertEqual(item["prompt"] + "\n\n" + self.suite["followup"]["question"],
+                                 rendered["prompt"])
                 self.assertIn("Use saved connection fixture-lab.", rendered["prompt"])
                 for skill in expected_skills:
                     self.assertIn(skill, rendered["prompt"])

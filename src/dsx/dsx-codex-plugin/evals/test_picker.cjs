@@ -41,19 +41,22 @@ const { chromium } = require('playwright');
     for (const q of catalog.questions) {
       await page.locator(`[data-choice="${q.id}"]`).click();
       assert.equal(await page.locator('[data-preview]').innerText(), q.question);
+      // The REST button must work before the question has been submitted.
+      assert.equal(await page.locator('[data-followup]:visible').count(), 1);
+      assert.equal(await page.locator('[data-followup]').innerText(), 'Show me the REST API calls');
       const before = await page.evaluate(() => window.calls.length);
-      await page.locator('[data-send]').click();
+      await page.locator('[data-followup]').click();
       await page.waitForFunction(n => window.calls.length === n + 1, before);
       let sent = await page.evaluate(() => window.calls.at(-1));
+      assert.equal(sent.prompt, q.followups[0].prompt);
+      assert.ok(sent.prompt.startsWith(q.prompt + '\n\n'));
+      assert.ok(sent.prompt.slice(q.prompt.length).includes('curl'));
+      await page.locator('[data-send]').click();
+      await page.waitForFunction(n => window.calls.length === n + 2, before);
+      sent = await page.evaluate(() => window.calls.at(-1));
       assert.ok(sent.prompt.endsWith('\n\n' + q.question));
       assert.ok(sent.prompt.includes('Use saved connection fixture-lab.'));
       assert.ok(sent.prompt.includes('NICo site scope: fixture-site.'));
-      assert.equal(await page.locator('[data-followup]:visible').count(), 1);
-      assert.equal(await page.locator('[data-followup]').innerText(), 'Show me the REST API calls');
-      await page.locator('[data-followup]').click();
-      sent = await page.evaluate(() => window.calls.at(-1));
-      assert.equal(sent.prompt, q.followups[0].prompt);
-      assert.ok(sent.prompt.includes('Original question:\n' + q.question));
     }
     assert.equal(await page.evaluate(() => window.calls.length), 20);
     await page.locator('[data-connection]').selectOption('other-lab');

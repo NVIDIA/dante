@@ -41,8 +41,9 @@ the host may request confirmation. The same picker can start or resume the exist
 `$nico-onboarding` guide. It preserves the ordered workflow and authorization checks.
 The active connection appears at the top with a selector for saved connections.
 Changing it scopes the picker's next requests without changing your saved default.
-Each question has one **Show me the REST API calls** follow-up for a short Bash/curl
-demonstration based on the answer's actual calls, with placeholder authentication.
+Each question has one **Show me the REST API calls** button that submits the original
+question plus a request for a short Bash/curl demonstration of the answer's actual
+calls, with placeholder authentication. No prior answer is required.
 Connection/site selection is shared with the other skills. Direct product questions
 and direct onboarding invocations continue to use their existing skills.
 
