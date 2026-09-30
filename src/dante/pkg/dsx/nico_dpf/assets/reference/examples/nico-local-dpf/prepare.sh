@@ -205,8 +205,7 @@ build_images() (
   build_binary arm64 vf-link -buildvcs=false
   for hardware_command in \
     devlink firmware-media hardware-init host-link mlxconfig mlxdevm mlxfwreset \
-    mlnx-sf mlxprivhost \
-    platform-detect firmware-installer host-firmware-installer; do
+    mlnx-sf mlxprivhost platform-detect firmware-installer host-firmware-installer; do
     build_binary arm64 "$hardware_command"
   done
   build_binary arm64 hbn-ip -buildvcs=false
