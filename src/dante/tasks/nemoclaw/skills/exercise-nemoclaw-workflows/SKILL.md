@@ -33,7 +33,7 @@ Available AIPerf profiles:
 | Profile | Use when | Matrix |
 | --- | --- | --- |
 | `smoke` | Fast wiring check only | `concurrency: [1]`, `input_tokens: [20]`, `output_tokens: [8]`, `request_count: 1`, `warmup_requests: 0`, `timeout_seconds: 300`, `endpoint_timeout_seconds: 300` |
-| `demo` | Generated provider-specific and demo-all workflows | `concurrency: [1]`, `input_tokens: [32]`, `output_tokens: [16]`, `request_count: 1`, `warmup_requests: 0`, `endpoint_timeout_seconds: 300`, `header_proxy_timeout_seconds: 300`, direct and agent targets, non-streaming |
+| `demo` | Generated provider-specific and demo-all workflows | `concurrency: [1]`, `input_tokens: [32]`, `output_tokens: [128]`, `request_count: 1`, `warmup_requests: 0`, `endpoint_timeout_seconds: 300`, `header_proxy_timeout_seconds: 300`, direct and agent targets, non-streaming |
 | `spark-balanced` | Default Spark-friendly benchmark | `concurrency: [1, 2, 5]`, `input_tokens: [200]`, `output_tokens: [128]`, `request_count: 20`, `warmup_requests: 1`, `timeout_seconds: 1800`, `endpoint_timeout_seconds: 900` |
 | `short-comparison` | Faster iterative provider comparison | `concurrency: [1, 5, 10]`, `input_tokens: [200]`, `output_tokens: [128]`, `request_count: 30`, `warmup_requests: 2`, `timeout_seconds: 1800`, `endpoint_timeout_seconds: 900` |
 | `latency-shape` | Prompt-length sensitivity | `concurrency: [1]`, `input_tokens: [200, 1000, 4000]`, `output_tokens: [128]`, `request_count: 10`, `warmup_requests: 1`, `timeout_seconds: 1200`, `endpoint_timeout_seconds: 900` |
@@ -42,6 +42,11 @@ Available AIPerf profiles:
 | `full-matrix` | Overnight or publication-quality broad sweep | `concurrency: [1, 2, 5, 10, 25, 50]`, `input_tokens: [200, 1000, 4000]`, `output_tokens: [128, 512]`, `request_count: 50`, `warmup_requests: 2`, `timeout_seconds: 3600`, `endpoint_timeout_seconds: 1800` |
 
 Generated non-demo profiles also set `endpoint_type: "chat"`, `streaming: true`, `header_proxy_timeout_seconds: 300`, `extra_args: ["--no-server-metrics"]`, and `fail_on_benchmark_error: false`. The generated demo profile deliberately sets `streaming: false`, keeps both the direct provider and agent targets, and avoids pulling the AIPerf image. With `fail_on_benchmark_error: false`, AIPerf is best-effort: failures are preserved in metrics and reports, but the workflow continues to archive and later provider tasks.
+
+Keep the demo completion allowance at 128 tokens. A 16-token limit can truncate
+agent tool-call arguments and cause OpenClaw HTTP 500 errors. This allowance
+does not force the model to produce 128 tokens; preserve natural stopping and
+check the raw benchmark results rather than treating workflow completion as a pass.
 
 If strict output-token comparability is required, ask whether to add the fixed-output modifier from `references/performance-profiles.md` after choosing the base profile. Do not apply fixed-output controls by default.
 
