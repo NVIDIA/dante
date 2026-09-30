@@ -107,21 +107,143 @@ private workspace securely; do not initialize a second state for existing hosts.
 
 ## Verify the host
 
+### Give developers access
+
+Developers with AWS account access can use AWS CLI v2 and the Session Manager
+plugin after authenticating their own profile. Their IAM policy must permit
+`ssm:StartSession` on the assigned instance and the selected session document,
+plus the appropriate own-session resume/termination operations. The instance
+profile created by this module enables the host agent; it does not grant
+developers permission to start sessions. Scope caller permissions to their
+assigned hosts through instance ARNs or deployment/host tags.
+
+```bash
+aws sso login --profile "$AWS_PROFILE"
+aws --profile "$AWS_PROFILE" --region "$AWS_REGION" ssm start-session \
+  --target "$ASSIGNED_INSTANCE_ID"
+# In the session, use the prepared developer account:
+sudo -iu ubuntu
+```
+
+An interactive session normally starts as `ssm-user`; account-specific
+Session Manager preferences may select a different user. Use the `ubuntu`
+account for the documented toolchain, kubeconfig and group membership.
+SSM requires no inbound SSH port. Session Manager supports port forwarding
+for local dashboard access without exposing application ports.
+
+For developers using SSH, collect each public `.pub` key, approved source
+CIDR and assigned host. Keep their private keys on their own computers.
+Configure these optional fields in that host's entry in the private
+`terraform.tfvars.json`; leave the global operator key and CIDRs intact:
+
+| Per-host setting | Default | Meaning |
+| --- | --- | --- |
+| `instances.<name>.ssh_public_key_paths` | `[]` | Public-key files to install on only this host, added to global operator keys. |
+| `instances.<name>.ssh_allowed_cidrs` | `[]` | Additional restricted IPv4 SSH ranges, attached through a security group unique to this host. Per-host public keys must also be selected. |
+
+For example, merge the following fields into the assigned host entry,
+preserving its existing AMI, zone and other settings:
+
+```json
+{
+  "ssh_public_key_paths": ["/absolute/operator/path/developer.pub"],
+  "ssh_allowed_cidrs": ["192.0.2.25/32"]
+}
+```
+
+The address and key path above are placeholders. A key assigned to `lab-02`
+is not installed on `lab-01` or `lab-03`; its additional source range is
+attached only to `lab-02`. All selected keys authenticate as `ubuntu` with
+the same sudo privileges, so dedicate each host to its assigned developer.
+The lists remain empty until real keys and permitted ranges are provided.
+
+Review the plan before any apply: updating keys changes user data and
+therefore replaces the host. For live access grants, explicitly install the
+authorized public key and scoped ingress separately while preserving existing
+keys and workload data, and record the same configuration for replacements.
+The prerequisite bootstrap's `--prepare-existing` mode never grants SSH access.
+Do not modify the immutable sources of an older private helper workspace to
+add fields; preserve its state and use an explicitly reviewed migration for
+Terraform feature upgrades.
+
+### Check readiness
+
 Use the public and private addresses from `status`. SSH as `ubuntu` with the
 matching private key. Allow bare-metal startup and cloud-init to finish:
 
 ```bash
 ssh -i "$SSH_PRIVATE_KEY" "ubuntu@$HOST_PUBLIC_IP" \
-  'sudo cloud-init status --wait && test -f /var/lib/dsx-host-bootstrap-complete'
+  'sudo timeout 900 cloud-init status --wait && test -f /var/lib/dsx-host-bootstrap-complete'
 ssh -i "$SSH_PRIVATE_KEY" "ubuntu@$HOST_PUBLIC_IP" \
-  'uname -m; free -h; df -h /; test -r /dev/kvm && test -w /dev/kvm && test -c /dev/vhost-vsock && sudo -n true && docker info >/dev/null && docker buildx version && helm version --short && helmfile --version'
+  'uname -m; free -h; df -h /; test -r /dev/kvm && test -w /dev/kvm && test -r /dev/vhost-vsock && test -w /dev/vhost-vsock && sudo -n true && docker info >/dev/null && docker buildx version && command -v strings && go version && just --version && helm version --short && helmfile --version && kubectl --kubeconfig=$HOME/.kube/dsx-host.config get nodes'
 ```
 
-Bootstrap installs Git, Make, Snap, SSH, Docker/Buildx, Helm, Helmfile, and
-Python, and checks KVM/vsock access. DANTE owns QEMU, Packer, firmware, binfmt,
-the VM daemon, and MicroK8s; those are prepared by the workload stages.
+Bootstrap installs the following shared prerequisites before recording
+`/var/lib/dsx-host-bootstrap-complete`:
+
+| Prerequisite | Installation and validation |
+| --- | --- |
+| Developer tools | Git, Make, just, ripgrep, binutils, Python/PyYAML/venv and build-essential. Go 1.26.7 matches `src/vm/go.mod`; the release checksum is verified. Node.js 22.23.3/npm supports the UI build and uses pinned release checksums. Both Go and C programs are compiled and run as `ubuntu`. |
+| VM build dependencies | Meson, Ninja, pkg-config, QEMU development libraries, Arm cross-compiler, xorriso, skopeo, networking and archive tools. |
+| Containers and charts | Docker, Buildx, Compose, Helm 3.21.4 and Helmfile 1.7.4; release archives are checksum-verified and Docker is checked as `ubuntu`. |
+| Virtualization | Non-root read/write access to KVM and vhost-vsock, persistent vsock module and device permissions, passwordless sudo, and at least 300 GiB free build storage. |
+| Kubernetes | Single-node MicroK8s `1.32/stable`, matching DANTE's default, with ready Calico, DNS and hostpath storage. The pod pool must be `10.1.0.0/16`; Calico autodetection is pinned to the EC2 default-route interface so modeled guest bridges do not change its node address. |
+| Kubernetes access | `ubuntu` joins the `microk8s` group; a mode-0600 kubeconfig is saved to `~/.kube/dsx-host.config`, and also to `~/.kube/config` only if absent. `kubectl` and Helm access are verified as `ubuntu`. |
+
+DANTE installs the exact QEMU, Packer, firmware, binfmt and VM daemon versions
+required by each workload. Its package ownership tracking retains packages
+that already existed, including these shared developer tools. MicroK8s is a
+shared prerequisite; keep the DPF profile's cluster-retention settings.
 Diagnose cloud-init failures before deployment. Do not delete APT lock files
 to bypass an active package operation.
+
+### Prepare an existing idle host
+
+New deployments use the current bootstrap automatically. For hosts created
+from an older template, run this same bootstrap in `--prepare-existing` mode
+over SSH or SSM. This mode preserves SSH keys, SSM and instance metadata,
+waits for cloud-init with a 15-minute bound, and takes an exclusive lock.
+Completed cloud-init errors are reported and allowed through for repair;
+timeouts, running status and unrecognized status stop preparation before any
+host changes. The original cloud-init error record remains available even
+after repair, so check the new bootstrap completion marker and readiness
+commands to verify the repaired host.
+It removes the old completion marker first and recreates it only after all
+checks pass. APT installs required packages without a general OS upgrade.
+
+Render from the repository root with Terraform; this expression needs no
+provider, credentials, state or infrastructure apply:
+
+```bash
+BOOTSTRAP_SCRIPT=$(mktemp)
+printf '%s\n' 'base64encode(templatefile("iac/one_shots/aws/dsx-test-hosts/user_data.sh.tftpl", {public_keys=[], enable_ssm=false}))' \
+  | terraform console \
+  | python3 -c 'import base64,json,sys; sys.stdout.buffer.write(base64.b64decode(json.load(sys.stdin)))' \
+  >"$BOOTSTRAP_SCRIPT"
+bash -n "$BOOTSTRAP_SCRIPT"
+scp -i "$SSH_PRIVATE_KEY" "$BOOTSTRAP_SCRIPT" "ubuntu@$HOST_PUBLIC_IP:/tmp/dsx-host-bootstrap.sh"
+ssh -i "$SSH_PRIVATE_KEY" "ubuntu@$HOST_PUBLIC_IP" \
+  'sudo bash /tmp/dsx-host-bootstrap.sh --prepare-existing'
+rm -f "$BOOTSTRAP_SCRIPT"
+```
+
+Use the same remote `bash ... --prepare-existing` command when transferring
+the rendered script through SSM. The flag is required for this rendering:
+the first-boot mode installs the selected public keys, and this example has
+none. Open a new login after bootstrap to refresh group membership.
+
+Bootstrap can be rerun after a failure. It only configures clusters with its
+`/var/lib/dsx-microk8s-bootstrap-owned` marker; preexisting unowned clusters
+are verified without refresh or reset. A different pod CIDR, missing addons
+or different Calico autodetection needs investigation before readiness can
+pass. No NICo source credentials, developer private keys, images, or workload
+configuration are copied to other hosts. Developers bring their reviewed
+source revision and access credentials when preparing their own workload.
+
+Retain existing private Terraform workspaces unchanged. Their copied sources
+are immutable; this host preparation does not modify state or replace hosts.
+A fresh deployment uses the updated module. An older deployment that recreates
+hosts from its original sources needs this preparation step again.
 
 ## Prepare one DPF workload
 
@@ -198,7 +320,8 @@ registry access. An SSH loopback address is appropriate only when running
 DANTE on the target with separately configured authentication. Never change
 the registry to loopback: guests must reach it.
 
-The DPF profile requires existing single-node MicroK8s. Create a bootstrap
+The DPF profile requires existing single-node MicroK8s, supplied by the EC2
+bootstrap above. Create a workload bootstrap
 configuration from the execution deploy file before running the full workload.
 This example requires PyYAML and keeps the source checkout, registry, cluster,
 and kubeconfig export stages only:
@@ -223,7 +346,7 @@ keep = {"checkout-nico-source", "deploy-nico-registry",
 for name, stage in deploy.items():
     if "-" in name and isinstance(stage, dict):
         stage["skip"] = name not in keep
-deploy["deploy-nico-microk8s"]["install_if_missing"] = True
+deploy["deploy-nico-microk8s"]["install_if_missing"] = False
 bootstrap["workflows"] = {"bootstrap-dpf-host": ["deploy-nico"]}
 (run / "bootstrap.yaml").write_text(yaml.safe_dump(bootstrap, sort_keys=False))
 PY
@@ -240,7 +363,9 @@ Visualizer before the next run.
 
 After bootstrap succeeds, run `dante-deploy-nico-microk8s.yaml` with workflow
 `deploy-nico-microk8s`, using the same README command. The original execution
-profile retains `install_if_missing: false`. Check the MicroK8s pod CIDR matches
+profile retains `install_if_missing: false`; both stages reuse the ready host
+cluster and DANTE adds its workload-specific networking and registry trust.
+Check the MicroK8s pod CIDR matches
 `prepare-nico-dpf.dpf.pod_cidr` (`10.1.0.0/16` by default). Keep the EC2 VPC
 separate from that range and the modeled admin `192.168.49.0/24`, OOB
 `192.168.50.0/24`, and fabric `10.120.0.0/24` networks. Run only one modeled

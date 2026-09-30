@@ -59,10 +59,14 @@ their hosts. Do not expose private keys or generated secrets in summaries.
 
 ## Prepare and exercise DPF
 
-Verify cloud-init's completion marker, non-root KVM access, the vsock device,
-passwordless sudo, Docker/Buildx, Helm/Helmfile, architecture, and free disk.
-The EC2 bootstrap installs host prerequisites. DANTE installs its QEMU,
-firmware, VM runtime, and cluster; avoid competing installations.
+Verify cloud-init's completion marker, non-root KVM/vsock access,
+passwordless sudo, Docker/Buildx, Helm/Helmfile, Go/C compilation, just,
+architecture, free disk, and a ready MicroK8s node with DNS/storage. The EC2
+bootstrap installs shared prerequisites and MicroK8s `1.32/stable` with pod
+CIDR `10.1.0.0/16` and Calico pinned to the EC2 interface. For older idle hosts,
+use the guide's rendered bootstrap with `--prepare-existing`; preserve keys,
+state and private Terraform source copies. DANTE installs its exact QEMU,
+Packer, firmware and VM runtime; avoid competing installations.
 
 Use the existing `generate-nico-microk8s-workspace` skill when generating
 workflows. Its source templates and generator live beside this skill in the
@@ -77,8 +81,8 @@ The guide records the non-obvious EC2 adjustments:
 - Stage the reviewed DANTE `src/vm` on the target and set
   `install-nico-vm-prereqs.remote_vm_source_path` to compile the native runtime.
 - Clear both explicit MFT package paths to select the built-in pinned downloads.
-- Run the source/registry/MicroK8s bootstrap before the DPF profile, which
-  deliberately requires an existing cluster. Match its pod CIDR, and avoid
+- Run the source/registry/MicroK8s workload bootstrap before the DPF profile,
+  reusing the host cluster with `install_if_missing: false`. Match its pod CIDR, and avoid
   overlap with the modeled admin, OOB, and fabric subnets.
 - Keep top-level lifecycle selectors and nested DPF flags enabled. An
   empty-fleet NICo readiness test does not exercise the 13-VM DPF lifecycle.

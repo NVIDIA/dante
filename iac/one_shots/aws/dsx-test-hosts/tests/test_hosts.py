@@ -81,6 +81,18 @@ class WorkspaceTest(unittest.TestCase):
         self.assertNotIn("aws_profile", variables)
         self.assertEqual(hosts.load_workspace(str(self.workspace))[1]["profile"], "team-sso")
 
+    def test_per_host_key_changes_invalidate_saved_plan(self):
+        developer_key = self.root / "developer.pub"
+        developer_key.write_text("ssh-ed25519 ZGV2ZWxvcGVy developer\n")
+        variables = hosts.read_json(self.workspace / hosts.VARIABLES)
+        variables["instances"]["lab-01"]["ssh_public_key_paths"] = [str(developer_key)]
+        hosts.write_json(self.workspace / hosts.VARIABLES, variables)
+        self.save_plan()
+        developer_key.write_text("ssh-ed25519 Y2hhbmdlZA== changed\n")
+        with mock.patch.object(hosts, "terraform_json") as show, self.assertRaisesRegex(hosts.Error, "changed since planning"):
+            hosts.reviewed_plan(self.workspace, self.config, {}, False, False)
+        show.assert_not_called()
+
     def test_init_supports_more_than_three_hosts_and_distributes_zones(self):
         target = self.root / "larger-lab"
         args = hosts.parser().parse_args([

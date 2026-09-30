@@ -256,7 +256,10 @@ def input_hashes(workspace):
     files = [*SOURCE_FILES, MANIFEST, VARIABLES, ".terraform.lock.hcl"]
     hashes = {name: digest(workspace / name) for name in files if (workspace / name).exists()}
     variables = read_json(workspace / VARIABLES)
-    for value in variables.get("ssh_public_key_paths", []):
+    key_paths = list(variables.get("ssh_public_key_paths", []))
+    for instance in variables.get("instances", {}).values():
+        key_paths.extend(instance.get("ssh_public_key_paths", []))
+    for value in key_paths:
         path = Path(public_key_path(value))
         hashes["public-key:" + str(path)] = digest(path)
     return hashes

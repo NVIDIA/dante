@@ -55,14 +55,25 @@ Advanced settings live in the workspace's `terraform.tfvars.json`:
 | `instances.<name>.availability_zone` / `ami_id` | Set by initialization | Explicit placement and pinned image. Removing `ami_id` opts into Terraform's latest matching Canonical Ubuntu image on each plan. |
 | `instances.<name>.nested_virtualization_enabled` | `false` | Required for a separately reviewed virtual EC2 host; use only an AWS-supported type. Bare-metal defaults need no nested option. |
 | `instances.<name>.cpu_core_count` / `threads_per_core` | Unset | Optional AWS CPU options, applied only when nested virtualization is enabled. |
+| `instances.<name>.ssh_public_key_paths` | `[]` | Explicit developer `.pub` files installed only on this host, in addition to the global operator keys. |
+| `instances.<name>.ssh_allowed_cidrs` | `[]` | Additional restricted IPv4 SSH sources in a security group attached only to this host; requires per-host public keys. |
 
 Keep `name`, `region`, and `expected_account_id` consistent with the workspace
 identity. Public-key paths and SSH CIDRs may be changed explicitly, but changes
 to installed keys replace hosts because they change cloud-init user data.
+Keep both per-host SSH lists empty until the assigned developer's public key
+and permitted source ranges are known. The helper hashes every selected key
+when reviewing a plan, including per-host keys, and rejects later changes.
 
-The bootstrap installs Docker, Helm, Helmfile, and basic host tools. DANTE owns
-the VM runtime, QEMU, Packer, MicroK8s, and DSX services. EC2 running status alone
-does not establish successful bootstrap or a passing DPF workflow.
+The bootstrap installs Go 1.26.7, Node.js 22.23.3/npm, C/build tools, binutils, just, ripgrep,
+Docker/Buildx, Helm, Helmfile, VM build dependencies, and a ready MicroK8s
+`1.32/stable` cluster with DNS and storage. It checks non-root virtualization,
+compilation and cluster access before writing its completion marker. DANTE
+installs the exact VM runtime, QEMU, Packer, firmware and DSX services for the
+workload. See the runbook's `--prepare-existing` procedure to bring an idle host
+up to date without Terraform apply or changes to its SSH keys. Keep private
+workspace source copies unchanged. EC2 running status alone does not establish
+successful bootstrap or a passing DPF workflow.
 
 Offline helper regressions:
 

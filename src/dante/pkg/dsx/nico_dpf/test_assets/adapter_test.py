@@ -645,6 +645,86 @@ elif tool=='vm':
         with self.assertRaisesRegex(ValueError,"inputs changed"):
             configure.prepare(self.runtime,SNAPSHOT,{**self.config,"image_tag":"changed"})
 
+    def test_image_builds_receive_all_recipe_binaries_for_the_guest_architecture(self):
+        for architecture in ["amd64", "arm64"]:
+            with self.subTest(architecture=architecture):
+                runtime = self.runtime/architecture
+                runtime.mkdir()
+                module("configure").prepare(runtime, SNAPSHOT, self.config)
+                source = runtime/"source"
+                example = source/"examples/nico-local-dpf"
+                firmware = runtime/"firmware.fd"
+                firmware.touch()
+                platform = example/"host-platform.sh"
+                platform.write_text(platform.read_text()
+                    .replace("/usr/share/ovmf/OVMF.fd", str(firmware))
+                    .replace("/usr/share/qemu-efi-aarch64/QEMU_EFI.fd", str(firmware)))
+                for name in ["scripts/require-library-kvm.sh", "dante/build-bmc.sh",
+                             "examples/nico-local-dpf/src/hbn-chart/tools/publish.sh",
+                             "library/bmc/build-inputs.sh", "library/dpu/build-inputs.sh"]:
+                    (source/name).write_text("#!/bin/sh\nexit 0\n")
+                bmc = source/"library/bmc/output/shims/vm-bmc-virsh"
+                bmc.parent.mkdir(parents=True, exist_ok=True)
+                bmc.write_text("#!/bin/sh\nexit 0\n")
+                mft = runtime/"mft.deb"
+                mft.write_text("fixture")
+                scout = runtime/"forge-scout"
+                scout.write_text("arm64")
+                commands = runtime/"commands"
+                commands.mkdir()
+                (commands/"uname").write_text("#!/bin/sh\nprintf '%s\\n' "+architecture+"\n")
+                (commands/"go").write_text("#!"+sys.executable+'''
+import os, sys
+from pathlib import Path
+args = sys.argv[1:]
+package = Path(args[-1])
+assert package.is_dir() and list(package.glob("*.go")), "missing Go package: " + str(package)
+output = Path(args[args.index("-o") + 1])
+output.parent.mkdir(parents=True, exist_ok=True)
+output.write_text(os.environ["GOARCH"])
+''')
+                (commands/"vm").write_text("#!"+sys.executable+'''
+import json, os, re, sys
+from pathlib import Path
+args = sys.argv[1:]
+assert args[2:4] == ["image", "build"], args
+tag = args[args.index("-t") + 1]
+if tag not in ["nico-local-dpf/host-os", "nico-local-dpf/dpu-os"]:
+    sys.exit(0)
+recipe = (Path(args[-1])/"Image.pkr.hcl").read_text()
+variables = re.findall(r'variable "([^" ]+_binary)"', recipe)
+assert variables, "no binary inputs found in " + tag
+architecture = os.environ["DPF_TEST_ARCH"] if tag.endswith("/host-os") else "arm64"
+for name in variables:
+    value = os.environ.get("PKR_VAR_"+name)
+    assert value, "missing Packer input: " + name
+    assert Path(value).read_text() == architecture, "wrong guest architecture: " + name
+with (Path(os.environ["DPF_TEST_RUNTIME"])/"builds.jsonl").open("a") as output:
+    output.write(json.dumps({"tag": tag, "architecture": architecture})+"\\n")
+if tag.endswith("/dpu-os"):
+    sys.exit(73)  # Stop before exporting images or publishing PXE artifacts.
+''')
+                for command in commands.iterdir():
+                    command.chmod(0o755)
+                script = '''source "$DPF_TEST_RUNTIME/environment"
+export PATH="$DPF_TEST_RUNTIME/commands:$PATH"
+export VM_BIN="$DPF_TEST_RUNTIME/commands/vm"
+export NICO_LOCAL_MFT_ARM64_DEB="$DPF_TEST_RUNTIME/mft.deb"
+export NICO_LOCAL_MFT_HOST_DEB="$DPF_TEST_RUNTIME/mft.deb"
+export DANTE_DPF_SCOUT="$DPF_TEST_RUNTIME/forge-scout"
+exec bash "$DANTE_DPF_SOURCE/dante/build.sh"
+'''
+                environment = {key: value for key, value in os.environ.items()
+                               if not key.startswith("PKR_VAR_")}
+                result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                    timeout=30, env={**environment, "DPF_TEST_RUNTIME":str(runtime),
+                                     "DPF_TEST_ARCH":architecture})
+                self.assertEqual(result.returncode, 73, result.stdout+result.stderr)
+                builds = [json.loads(line) for line in (runtime/"builds.jsonl").read_text().splitlines()]
+                self.assertEqual(builds, [
+                    {"tag":"nico-local-dpf/host-os", "architecture":architecture},
+                    {"tag":"nico-local-dpf/dpu-os", "architecture":"arm64"}])
+
     def cache_workspace(self):
         self.runtime = Path(self.temporary.name).resolve()/"vm/dpf/runtime"
         self.runtime.mkdir(parents=True)

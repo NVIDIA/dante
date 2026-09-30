@@ -5,6 +5,10 @@ locals {
   architectures = toset([for host in values(var.instances) : host.architecture if host.ami_id == null])
   zones         = sort(distinct([for host in values(var.instances) : host.availability_zone]))
   public_keys   = distinct([for key_path in var.ssh_public_key_paths : trimspace(file(pathexpand(key_path)))])
+  host_public_keys = {
+    for name, host in var.instances : name => distinct(concat(local.public_keys,
+    [for key_path in host.ssh_public_key_paths : trimspace(file(pathexpand(key_path)))]))
+  }
 }
 
 data "aws_ami" "ubuntu" {
@@ -57,7 +61,7 @@ resource "terraform_data" "configuration" {
       error_message = "Opening extra ports requires explicit allowed CIDRs."
     }
     precondition {
-      condition     = alltrue([for key in local.public_keys : can(regex("^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[^ ]+) [A-Za-z0-9+/=]+( .*)?$", key))])
+      condition     = alltrue([for key in flatten(values(local.host_public_keys)) : can(regex("^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[^ ]+) [A-Za-z0-9+/=]+( .*)?$", key))])
       error_message = "Every selected key must be a single public SSH key line."
     }
   }
@@ -137,6 +141,28 @@ resource "aws_security_group" "hosts" {
   tags = { Name = var.name }
 }
 
+# Additional developer ingress is attached only to explicitly selected hosts.
+# The shared security group continues to provide the operator's SSH access.
+resource "aws_security_group" "developer_ssh" {
+  for_each    = { for name, host in var.instances : name => host if length(host.ssh_allowed_cidrs) > 0 }
+  name_prefix = "${var.name}-${each.key}-ssh-"
+  description = "Explicit developer SSH access for one test host"
+  vpc_id      = aws_vpc.this.id
+
+  ingress {
+    description = "Assigned developer SSH"
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = each.value.ssh_allowed_cidrs
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+  tags = { Name = "${var.name}-${each.key}-ssh" }
+}
+
 resource "aws_iam_role" "ssm" {
   count       = var.enable_ssm ? 1 : 0
   name_prefix = "${var.name}-ssm-"
@@ -174,12 +200,12 @@ resource "aws_instance" "hosts" {
   ami                         = each.value.ami_id != null ? each.value.ami_id : data.aws_ami.ubuntu[each.value.architecture].id
   instance_type               = each.value.instance_type
   subnet_id                   = aws_subnet.public[each.value.availability_zone].id
-  vpc_security_group_ids      = [aws_security_group.hosts.id]
+  vpc_security_group_ids      = concat([aws_security_group.hosts.id], contains(keys(aws_security_group.developer_ssh), each.key) ? [aws_security_group.developer_ssh[each.key].id] : [])
   iam_instance_profile        = var.enable_ssm ? aws_iam_instance_profile.ssm[0].name : null
   associate_public_ip_address = true
   user_data_replace_on_change = true
   user_data = templatefile("${path.module}/user_data.sh.tftpl", {
-    public_keys = local.public_keys
+    public_keys = local.host_public_keys[each.key]
     enable_ssm  = var.enable_ssm
   })
 

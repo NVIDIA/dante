@@ -42,6 +42,8 @@ variable "instances" {
     nested_virtualization_enabled = optional(bool, false)
     cpu_core_count                = optional(number)
     threads_per_core              = optional(number)
+    ssh_public_key_paths          = optional(list(string), [])
+    ssh_allowed_cidrs             = optional(list(string), [])
   }))
   description = "One or more independent test hosts. Match architecture, AMI and CPU options to the selected instance type."
 
@@ -92,6 +94,34 @@ variable "instances" {
       instance.nested_virtualization_enabled || (instance.cpu_core_count == null && instance.threads_per_core == null)
     ])
     error_message = "CPU overrides are only applied when nested_virtualization_enabled is true; omit them otherwise."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for instance in values(var.instances) : [
+        for key_path in instance.ssh_public_key_paths :
+        endswith(key_path, ".pub") && fileexists(pathexpand(key_path))
+      ]
+    ]))
+    error_message = "Per-host SSH keys must be explicitly selected existing .pub files."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for instance in values(var.instances) : [
+        for cidr in instance.ssh_allowed_cidrs :
+        can(cidrnetmask(cidr)) && try(cidrnetmask(cidr) != "0.0.0.0", false)
+      ]
+    ]))
+    error_message = "Per-host SSH CIDRs must be restricted IPv4 ranges; unrestricted /0 is not accepted."
+  }
+
+  validation {
+    condition = alltrue([
+      for instance in values(var.instances) :
+      length(instance.ssh_allowed_cidrs) == 0 || length(instance.ssh_public_key_paths) > 0
+    ])
+    error_message = "Additional per-host SSH ingress requires explicitly selected per-host public keys."
   }
 }
 
