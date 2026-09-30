@@ -46,15 +46,9 @@ build_binary "$NICO_LOCAL_IMAGE_ARCH" tenant-bgp
 export PKR_VAR_nico_local_mft_package=$NICO_LOCAL_MFT_HOST_DEB
 PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH" native_image -t nico-local-dpf/host-os "$example/host-os"
 export PKR_VAR_nico_scout_binary=$DANTE_DPF_SCOUT
-for binary in flint firmware-media hardware-init mlxconfig mlxfwreset mlxprivhost platform-detect firmware-installer host-firmware-installer; do
+for binary in flint devlink firmware-media hardware-init host-link vf-link ovsdb-proxy hbn-ip mlxconfig mlxdevm mlxfwreset mlnx-sf mlxprivhost platform-detect firmware-installer host-firmware-installer; do
   build_binary arm64 "$binary"
 done
-mlx5_cc=${CC:-cc}
-if [[ $NICO_LOCAL_IMAGE_ARCH != arm64 ]]; then mlx5_cc=${NICO_LOCAL_ARM64_CC:-aarch64-linux-gnu-gcc}; fi
-command -v "$mlx5_cc" >/dev/null
-GOOS=linux GOARCH=arm64 CGO_ENABLED=1 CGO_LDFLAGS=-static CC="$mlx5_cc" \
-  go build -buildvcs=false -tags netgo,osusergo -trimpath -o "$runtime/inputs/mlx5-dpf" "$example/src/mlx5-dpf"
-export PKR_VAR_nico_local_mlx5_dpf_binary=$runtime/inputs/mlx5-dpf
 "$source_root/library/bmc/build-inputs.sh" "$NICO_LOCAL_IMAGE_ARCH"
 bmc_build=$source_root/library/bmc/build
 [[ $NICO_LOCAL_IMAGE_ARCH != arm64 ]] || bmc_build=$source_root/library/bmc/arm64/build

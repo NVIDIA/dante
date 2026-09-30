@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "c0a367a14d10d3abb1b0bf2241e91764344a1cf920ea26cf611d7b571246e253",
+  "snapshot_sha256": "c6861d4f9e6dc01d5d3fe07648cbeac8b3d26ad33bfbea1b472074c295829146",
   "files": [
     {
       "path": "LICENSE",
@@ -770,7 +770,7 @@
     {
       "path": "examples/nico-local-dpf/README.md",
       "storage": "examples/nico-local-dpf/README.md",
-      "sha256": "a70106729bd6d9a9af8c7fac62fa27bd2cd5e89a04892c0cf13f13a199eeacd2"
+      "sha256": "f4b11daad2803209b3670b2255b546eee752d4ce9b414310b022b66d57b35297"
     },
     {
       "path": "examples/nico-local-dpf/bmc/Image.pkr.hcl",
@@ -895,7 +895,7 @@
     {
       "path": "examples/nico-local-dpf/dpu/Image.pkr.hcl",
       "storage": "examples/nico-local-dpf/dpu/Image.pkr.hcl",
-      "sha256": "4faf090a8cb4f805f47a44368df1cfcc83300404f3201a219e8db1aa51086a02"
+      "sha256": "43765881116657a1786f33248684191947e24ea421c778c585fa0f55142fa8f1"
     },
     {
       "path": "examples/nico-local-dpf/dpu/configure-hbn-apparmor.sh",
@@ -1165,7 +1165,7 @@
     {
       "path": "examples/nico-local-dpf/prepare.sh",
       "storage": "examples/nico-local-dpf/prepare.sh",
-      "sha256": "1ec22064b5254fd2c720b9dca3983d6b8751f580c5afae2cfeb7b463dfe0988d"
+      "sha256": "d5ac2d13fd2aa3f1edddb7f5b438969ddd868bf3b9092843b446ba1340b850c2"
     },
     {
       "path": "examples/nico-local-dpf/progress.sh",
@@ -1651,6 +1651,56 @@
       "path": "examples/nico-local-dpf/src/internal/installermedia/testdata/installer.efi.hex",
       "storage": "examples/nico-local-dpf/src/internal/installermedia/testdata/installer.efi.hex",
       "sha256": "4dadc7e4e228511a04337debb19e3d23c8823c5d4e389b94e803c659cf70ebfb"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlnx-sf/main.go",
+      "storage": "examples/nico-local-dpf/src/mlnx-sf/main.go.txt",
+      "sha256": "c08494c24f3d1d727b4ca7c998c6cec2b9be750e380cf43e7afbf32d4f7054df"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlnx-sf/main_test.go",
+      "storage": "examples/nico-local-dpf/src/mlnx-sf/main_test.go.txt",
+      "sha256": "af12e0cd41869ca836156943c1203318efe96564c0038980a4161de9ca950fbb"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlxconfig/main.go",
+      "storage": "examples/nico-local-dpf/src/mlxconfig/main.go.txt",
+      "sha256": "175916154cd335c25d9191fa9661c3a004bf5a5f743e2c8baa4fcdfd859f9e6f"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlxconfig/main_test.go",
+      "storage": "examples/nico-local-dpf/src/mlxconfig/main_test.go.txt",
+      "sha256": "25ca612ef84fb3eb47778f12505400e0511ddbbfea06dea61aa3204d1850c82c"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlxconfig/testdata/README.md",
+      "storage": "examples/nico-local-dpf/src/mlxconfig/testdata/README.md",
+      "sha256": "d78919be387c5bd95f563b918dab12b53b4a73dbc3fe635a4254cd0deb6d218c"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlxconfig/testdata/check_dpu_mode.sh",
+      "storage": "examples/nico-local-dpf/src/mlxconfig/testdata/check_dpu_mode.sh",
+      "sha256": "20854d40bf8b09b5f9e49631cd2e14ddc63ef8a4e66a1779a481812d27836923"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlxdevm/main.go",
+      "storage": "examples/nico-local-dpf/src/mlxdevm/main.go.txt",
+      "sha256": "0d8a5f3f4671a80ee5c8897db0362a4dd5530b95d756f07fbd26ef92db794a49"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlxfwreset/main.go",
+      "storage": "examples/nico-local-dpf/src/mlxfwreset/main.go.txt",
+      "sha256": "a7bac13d6fa32c383cdedc8ece9ace5b04d975878a4498f0d9a8ce45f651e8f0"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlxprivhost/main.go",
+      "storage": "examples/nico-local-dpf/src/mlxprivhost/main.go.txt",
+      "sha256": "34d8c27b1976f33f17de3b17be2e6ae5984d65f0ca73de6bee40586dea18ee46"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/mlxprivhost/main_test.go",
+      "storage": "examples/nico-local-dpf/src/mlxprivhost/main_test.go.txt",
+      "sha256": "6d44942dc0fa9cb13916e5f2b3bfbc838fe70f42691041bc9e36ce4e9fdb5749"
     },
     {
       "path": "examples/nico-local-dpf/src/ovs-cni/cache_linked.go",
