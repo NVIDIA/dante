@@ -14,10 +14,11 @@ import uuid
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 CATALOG = Path("skills/dsx-demo/assets/questions.json")
+PRODUCT_SKILLS = ("nico", "launchlayer", "vmaas", "rms")
 QUESTION_SCOPE = """For this question, use prepared access for read-only inspection and booth presentation.
 Do not provision, repair connections, install software, change configuration,
 create tickets, or contact anyone. Explain unavailable access without attempting repair.
-Keep credentials private. Use the DSX product skills and their presentation guidance."""
+Keep credentials private."""
 
 
 def read_questions(path):
@@ -86,9 +87,24 @@ def target_scope(connection=None, site=None):
     return scope
 
 
+def question_skills(question):
+    """Select the installed product skills named by a catalog question."""
+    products = " ".join(question.get("products", [])).lower()
+    skills = [name for name in PRODUCT_SKILLS
+              if re.search(r"\b" + name + r"\b", products)]
+    return skills or ["nico"]
+
+
+def skill_routing(question):
+    skills = ["$" + name for name in question_skills(question)]
+    names = skills[0] if len(skills) == 1 else ", ".join(skills[:-1]) + " and " + skills[-1]
+    return f"Use {names} to answer this question."
+
+
 def question_prompt(question, connection=None, site=None):
     """The same visible request is used by the picker and installed-plugin evals."""
-    return target_scope(connection, site) + "\n" + QUESTION_SCOPE + "\n\n" + question["question"]
+    return (target_scope(connection, site) + "\n" + skill_routing(question) + "\n" +
+            QUESTION_SCOPE + "\n\n" + question["question"])
 
 
 def picker_data(suite, connection=None, site=None):
@@ -102,7 +118,8 @@ def picker_data(suite, connection=None, site=None):
             "followups": [{"id": f"{q['id']}-followup-{i}",
                            "label": suite.get("followup", {}).get("label", followup),
                            "question": followup,
-                           "prompt": question_prompt({"question": followup}, connection, site)}
+                           "prompt": question_prompt({"question": followup, "products": q["products"]},
+                                                     connection, site)}
                           for i, followup in enumerate(q.get("followups", []), 1)],
         })
     onboarding = []

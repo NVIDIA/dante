@@ -309,7 +309,7 @@ class BenchmarkCliTests(unittest.TestCase):
             self.assertIn(reader, prompt)
         self.assertIn("do not bypass its read allowlist", prompt)
         self.assertEqual(self.results()["results"][0]["skills"], ["launchlayer", "vmaas"])
-        self.assertEqual(self.results()["run"]["prompt_version"], 11)
+        self.assertEqual(self.results()["run"]["prompt_version"], 12)
 
     def test_conversation_uses_installed_discovery_and_resumes_followups_in_one_workspace(self):
         self.question_list[0]['followups'] = ['Show that tenant again. Has its state changed?']
@@ -359,6 +359,7 @@ class BenchmarkCliTests(unittest.TestCase):
             self.assertNotIn('SKILL.md', call['stdin'])
             self.assertIn('Use saved connection lab.', call['stdin'])
             self.assertIn('NICo site scope: site-a.', call['stdin'])
+            self.assertIn('Use $', call['stdin'])
             self.assertTrue(call['stdin'].rstrip().endswith(question['question']))
         self.assertTrue(self.results()['run']['installed'])
         self.assertFalse(self.results()['run']['conversation'])

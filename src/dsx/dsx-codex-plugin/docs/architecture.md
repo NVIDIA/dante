@@ -43,6 +43,10 @@ connection's site filter. The Codex host supplies rendering and the
 follow-up message bridge. Missing host support falls back to a selectable prompt
 or numbered list; there is no separate web server or new native MCP dependency.
 The onboarding actions route to the existing skill without duplicating its steps.
+Question requests add only the relevant explicit product skill names before the
+unchanged catalog wording, so installed discovery is reliable without turning the
+simulated user question into a presentation specification. REST follow-ups retain
+the original question's product routing.
 
 `evals/benchmark.py` consumes the catalog from the selected plugin and uses the
 same request builder for installed-plugin evaluations. Source-snapshot mode remains

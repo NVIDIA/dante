@@ -61,7 +61,8 @@ If the host's message bridge is absent, the picker exposes the full request for 
 
 Selecting a question previews its exact text. **Ask this question** calls the
 host's `window.openai.sendFollowUpMessage` with the full request, including
-connection/site scope and a read-only boundary for that question. Codex may show
+connection/site scope, the relevant product skill names, and a read-only boundary
+for that question. The catalog question itself remains unchanged. Codex may show
 its own confirmation. It sends to the current conversation; do not claim it fills
 an unsent draft or creates a new task. Never automatically submit a question merely
 because the picker was opened or a selection changed.

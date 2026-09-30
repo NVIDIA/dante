@@ -35,10 +35,10 @@ if (ROOT / "demo-helper.py").is_file():
     spec.loader.exec_module(helper)
 else:
     sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))
-from dsx_demo import CATALOG, QUESTION_SCOPE, question_prompt, read_questions
+from dsx_demo import CATALOG, QUESTION_SCOPE, question_prompt, question_skills, read_questions
 
 SCHEMA_VERSION = 1
-PROMPT_VERSION = 11
+PROMPT_VERSION = 12
 EFFORTS = ("default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 PROMPT = """Answer the question below as an infrastructure assistant using the DSX plugin.
 
@@ -106,14 +106,6 @@ only with independent read-only work. Do not write answer files; the runner capt
 
 {question}
 """
-
-
-def question_skills(question):
-    products = " ".join(question["products"]).lower()
-    skills = [name for name in ("nico", "launchlayer", "vmaas", "rms")
-              if re.search(r"\b" + name + r"\b", products)]
-    return skills or ["nico"]
-
 
 
 def utc_now():
@@ -592,7 +584,7 @@ def main(argv=None):
             "demo_helper_sha256": digest(Path(sys.modules["dsx_demo"].__file__).read_bytes()),
             "questions_sha256": digest(json_bytes(suite)),
             "selected_ids": [q["id"] for q in selected], "plugin": plugin,
-            "skill_loading": ("automatic installed catalog; no skill names or paths in prompts" if args.installed
+            "skill_loading": ("automatic installed catalog; explicit product skill names in prompts" if args.installed
                               else "explicit product-scoped SKILL.md; host skill catalog disabled"),
         }
         results = [{"question": q, "skills": None if args.installed else question_skills(q), "question_sha256": digest(json_bytes(q)), "status": "pending",

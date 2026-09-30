@@ -34,10 +34,27 @@ class DemoTests(unittest.TestCase):
             self.assertTrue(item["prompt"].endswith("\n\n" + original["question"]))
             self.assertIn("Use saved connection fixture-lab.", item["prompt"])
             self.assertIn("NICo site scope: fixture-site.", item["prompt"])
+            expected_skills = ["$" + name for name in demo.question_skills(original)]
+            for skill in expected_skills:
+                self.assertIn(skill, item["prompt"])
             for followup, rendered in zip(original.get("followups", []), item["followups"]):
                 self.assertTrue(rendered["prompt"].endswith("\n\n" + followup))
                 self.assertIn(original["question"], rendered["prompt"])
                 self.assertIn("Use saved connection fixture-lab.", rendered["prompt"])
+                for skill in expected_skills:
+                    self.assertIn(skill, rendered["prompt"])
+
+    def test_product_skill_routing_is_minimal_and_specific(self):
+        cases = [
+            ({"products": ["NICo"]}, "Use $nico to answer this question."),
+            ({"products": ["NICo", "RMS"]}, "Use $nico and $rms to answer this question."),
+            ({"products": ["LaunchLayer", "VMaaS"]},
+             "Use $launchlayer and $vmaas to answer this question."),
+            ({"products": []}, "Use $nico to answer this question."),
+        ]
+        for question, expected in cases:
+            with self.subTest(products=question["products"]):
+                self.assertEqual(expected, demo.skill_routing(question))
 
     @staticmethod
     def payload(html):
