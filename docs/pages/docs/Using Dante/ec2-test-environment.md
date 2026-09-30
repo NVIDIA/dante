@@ -183,7 +183,7 @@ Bootstrap installs the following shared prerequisites before recording
 
 | Prerequisite | Installation and validation |
 | --- | --- |
-| Developer tools | Git, Make, just, ripgrep, binutils, Python/PyYAML/venv and build-essential. Go 1.26.7 matches `src/vm/go.mod`; the release checksum is verified. Node.js 22.23.3/npm supports the UI build and uses pinned release checksums. Both Go and C programs are compiled and run as `ubuntu`. |
+| Developer tools | Git, Make, just 1.39.0, ripgrep, binutils, Python/PyYAML/venv and build-essential. Go 1.26.7 matches `src/vm/go.mod`; the release checksum is verified. Node.js 22.23.3/npm supports the UI build and uses pinned release checksums. Both Go and C programs are compiled and run as `ubuntu`; a representative DANTE Justfile is parsed and executed. |
 | VM build dependencies | Meson, Ninja, pkg-config, QEMU development libraries, Arm cross-compiler, xorriso, skopeo, networking and archive tools. |
 | Containers and charts | Docker, Buildx, Compose, Helm 3.21.4 and Helmfile 1.7.4; release archives are checksum-verified and Docker is checked as `ubuntu`. |
 | Virtualization | Non-root read/write access to KVM and vhost-vsock, persistent vsock module and device permissions, passwordless sudo, and at least 300 GiB free build storage. |
@@ -194,6 +194,9 @@ DANTE installs the exact QEMU, Packer, firmware, binfmt and VM daemon versions
 required by each workload. Its package ownership tracking retains packages
 that already existed, including these shared developer tools. MicroK8s is a
 shared prerequisite; keep the DPF profile's cluster-retention settings.
+The checksum-verified just release matches `install_just.sh`; Ubuntu 24.04's
+older package cannot parse DANTE's grouped recipes. The bootstrap exercises
+recipe groups, working directories, optional imports and `env()` as `ubuntu`.
 Diagnose cloud-init failures before deployment. Do not delete APT lock files
 to bypass an active package operation.
 

@@ -68,7 +68,12 @@ class BootstrapTest(unittest.TestCase):
         template = Path(__file__).resolve().parents[1] / "user_data.sh.tftpl"
         for enable_ssm in (False, True):
             with self.subTest(enable_ssm=enable_ssm), tempfile.TemporaryDirectory() as directory:
-                arguments = '{public_keys=["ssh-ed25519 dGVzdA== test"], enable_ssm=' + str(enable_ssm).lower() + '}'
+                # Exercise space for a 4096-bit RSA operator key and two
+                # developer Ed25519 keys, not just an unrealistically short key.
+                keys = ["ssh-rsa " + "A" * 716 + " operator"] + [
+                    "ssh-ed25519 " + "A" * 68 + " developer" for _ in range(2)
+                ]
+                arguments = '{public_keys=' + json.dumps(keys) + ', enable_ssm=' + str(enable_ssm).lower() + '}'
                 expression = f"base64encode(templatefile({json.dumps(str(template))}, {arguments}))\n"
                 result = subprocess.run(
                     ["terraform", "console"], input=expression, text=True,
@@ -85,6 +90,25 @@ class BootstrapTest(unittest.TestCase):
                     subprocess.run(
                         ["shellcheck", "--exclude=SC1091", str(path)], check=True, capture_output=True,
                     )
+
+
+@unittest.skipUnless(shutil.which("just"), "just is needed to exercise developer recipes")
+class JustCompatibilityTest(unittest.TestCase):
+    def test_bootstrap_smoke_recipes_parse_and_run(self):
+        module = Path(__file__).resolve().parents[1]
+        template = (module / "user_data.sh.tftpl").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            for name, delimiter in (("Justfile", "DSX_JUSTFILE"), ("checks.just", "DSX_JUST_CHECK")):
+                content = template.split("<<'" + delimiter + "'\n", 1)[1].split("\n" + delimiter, 1)[0]
+                (Path(directory) / name).write_text(content + "\n")
+            subprocess.run(["just", "--list"], cwd=directory, check=True, capture_output=True)
+            subprocess.run(["just", "check"], cwd=directory, check=True, capture_output=True)
+
+    def test_current_dante_recipe_graph_parses(self):
+        repository = Path(__file__).resolve().parents[5]
+        result = subprocess.run(["just", "--list"], cwd=repository, text=True, capture_output=True, check=True)
+        self.assertIn("dante-build", result.stdout)
+        subprocess.run(["just", "--dry-run", "dante-build"], cwd=repository, check=True, capture_output=True)
 
 
 if __name__ == "__main__":

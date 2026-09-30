@@ -7,9 +7,10 @@ export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_SUSPEND=1
 export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
 
+download() { curl --fail --silent --show-error --location --retry 5 "$@"; }
+
 wait_for_cloud_init_completion() {
-  # Exit 1/2 can describe a completed failed/degraded boot, which this run
-  # repairs. Require a terminal JSON status before touching host packages.
+  # Exit 1/2 permits repair only after a terminal status.
   local cloud_init_status cloud_init_exit=0
   cloud_init_status=$(timeout 900 cloud-init status --wait --format=json) || cloud_init_exit=$?
   case "$cloud_init_exit" in
@@ -42,14 +43,14 @@ case "$${1:-}" in
   *) echo 'Usage: bootstrap.sh [--prepare-existing]' >&2; exit 1 ;;
 esac
 if "$prepare_existing"; then
-  # Never wait on ourselves when invoked by first-boot cloud-init.
+  # First-boot cloud-init must not wait on itself.
   wait_for_cloud_init_completion
 fi
 exec 9>/var/lock/dsx-host-bootstrap.lock
 flock -n 9 || { echo 'Another host bootstrap is running.' >&2; exit 1; }
 rm -f /var/lib/dsx-host-bootstrap-complete
 
-# Public keys are explicitly selected by the operator; no credentials in user data.
+# Explicit operator-selected public keys; existing access is preserved.
 if ! "$prepare_existing"; then
 install -d -m 0700 -o ubuntu -g ubuntu /home/ubuntu/.ssh
 cat >/home/ubuntu/.ssh/authorized_keys <<'DSX_AUTHORIZED_PUBLIC_KEYS'
@@ -64,14 +65,14 @@ fi
 apt-get -o DPkg::Lock::Timeout=300 update
 apt-get -o DPkg::Lock::Timeout=300 install -y \
   ca-certificates curl git make binutils openssh-server snapd gnupg jq \
-  python3 python3-yaml python3-venv rsync unzip util-linux just ripgrep \
+  python3 python3-yaml python3-venv rsync unzip util-linux ripgrep \
   build-essential meson ninja-build pkg-config libglib2.0-dev libpixman-1-dev \
   zlib1g-dev libfdt-dev libslirp-dev xz-utils gcc-aarch64-linux-gnu \
   acl apparmor conntrack ethtool iproute2 iptables kmod openssl patch \
   skopeo socat udev wireguard-tools xorriso
 
 install -d -m 0755 /etc/apt/keyrings
-curl --fail --silent --show-error --location --retry 5 \
+download \
   https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
 chmod 0644 /etc/apt/keyrings/docker.asc
 . /etc/os-release
@@ -91,15 +92,14 @@ apt-get -o DPkg::Lock::Timeout=300 install -y \
 systemctl enable --now ssh docker
 usermod -aG docker ubuntu
 
-# Versions used by the previous validated DSX run; checksums come from releases.
 helm_version=3.21.4
 helmfile_version=1.7.4
 download_dir=$(mktemp -d)
 trap 'rm -rf "$download_dir"' EXIT
 helm_asset="helm-v$helm_version-linux-$host_arch.tar.gz"
-curl --fail --silent --show-error --location --retry 5 \
+download \
   "https://get.helm.sh/$helm_asset" -o "$download_dir/$helm_asset"
-curl --fail --silent --show-error --location --retry 5 \
+download \
   "https://get.helm.sh/$helm_asset.sha256sum" -o "$download_dir/helm.sha256sum"
 (cd "$download_dir" && sha256sum -c helm.sha256sum)
 tar -xzf "$download_dir/$helm_asset" -C "$download_dir" "linux-$host_arch/helm"
@@ -107,9 +107,9 @@ install -m 0755 "$download_dir/linux-$host_arch/helm" /usr/local/bin/helm
 
 helmfile_asset="helmfile_$${helmfile_version}_linux_$host_arch.tar.gz"
 helmfile_release="https://github.com/helmfile/helmfile/releases/download/v$helmfile_version"
-curl --fail --silent --show-error --location --retry 5 \
+download \
   "$helmfile_release/$helmfile_asset" -o "$download_dir/$helmfile_asset"
-curl --fail --silent --show-error --location --retry 5 \
+download \
   "$helmfile_release/helmfile_$helmfile_version"_checksums.txt -o "$download_dir/helmfile-checksums.txt"
 awk -v asset="$helmfile_asset" '$2 == asset { print; found=1 } END { if (!found) exit 1 }' \
   "$download_dir/helmfile-checksums.txt" >"$download_dir/helmfile-selected.sha256"
@@ -117,18 +117,17 @@ awk -v asset="$helmfile_asset" '$2 == asset { print; found=1 } END { if (!found)
 tar -xzf "$download_dir/$helmfile_asset" -C "$download_dir" helmfile
 install -m 0755 "$download_dir/helmfile" /usr/local/bin/helmfile
 
-# Match src/vm/go.mod. Use a versioned directory so an interrupted download
-# cannot damage an installed toolchain; verify the official release checksum.
+# Match src/vm/go.mod; install verified archives into versioned directories.
 go_version=1.26.7
 go_prefix="/usr/local/lib/go$go_version"
 if [ ! -x "$go_prefix/bin/go" ] || [ "$(GOTOOLCHAIN=local "$go_prefix/bin/go" version)" != "go version go$go_version linux/$host_arch" ]; then
   go_asset="go$go_version.linux-$host_arch.tar.gz"
-  curl --fail --silent --show-error --location --retry 5 \
+  download \
     'https://go.dev/dl/?mode=json&include=all' -o "$download_dir/go-releases.json"
   go_sha256=$(jq -er --arg asset "$go_asset" \
     'first(.[] | .files[] | select(.filename == $asset)) | .sha256 | select(test("^[a-f0-9]{64}$"))' \
     "$download_dir/go-releases.json")
-  curl --fail --silent --show-error --location --retry 5 \
+  download \
     "https://go.dev/dl/$go_asset" -o "$download_dir/$go_asset"
   printf '%s  %s\n' "$go_sha256" "$download_dir/$go_asset" | sha256sum --check --strict
   tar -xzf "$download_dir/$go_asset" -C "$download_dir"
@@ -138,8 +137,7 @@ fi
 ln -sfn "$go_prefix/bin/go" /usr/local/bin/go
 ln -sfn "$go_prefix/bin/gofmt" /usr/local/bin/gofmt
 
-# DANTE's build embeds the NICo UI with Node 22 (the CI build major).
-# SHA-256 values are from nodejs.org/dist/v22.23.3/SHASUMS256.txt.
+# Node checksums: nodejs.org/dist/v22.23.3/SHASUMS256.txt.
 node_version=22.23.3
 case "$host_arch" in
   arm64) node_arch=arm64; node_sha256=a44aeb94849a299b22df10b9e622ec2f605c2183501bc40590705131de7c740f ;;
@@ -149,7 +147,7 @@ node_directory="node-v$node_version-linux-$node_arch"
 node_prefix="/usr/local/lib/$node_directory"
 if [ ! -x "$node_prefix/bin/node" ] || [ "$("$node_prefix/bin/node" --version)" != "v$node_version" ]; then
   node_asset="$node_directory.tar.xz"
-  curl --fail --silent --show-error --location --retry 5 \
+  download \
     "https://nodejs.org/dist/v$node_version/$node_asset" -o "$download_dir/$node_asset"
   printf '%s  %s\n' "$node_sha256" "$download_dir/$node_asset" | sha256sum --check --strict
   tar -xJf "$download_dir/$node_asset" -C "$download_dir"
@@ -159,6 +157,21 @@ fi
 for command in node npm npx; do
   ln -sfn "$node_prefix/bin/$command" "/usr/local/bin/$command"
 done
+
+# Match install_just.sh; Ubuntu 24.04's just lacks DANTE recipe attributes.
+just_version=1.39.0
+case "$host_arch" in
+  arm64) just_arch=aarch64; just_sha256=f1b9acdb4374983539c765d60374350932527df807b25975e05abb152c9021e7 ;;
+  amd64) just_arch=x86_64; just_sha256=1c53fa85a8c021ce7b19814e1a5e1dc0aa10c04bddca75196f7ab6db6130d2cd ;;
+esac
+if [ ! -x /usr/local/bin/just ] || [ "$(/usr/local/bin/just --version)" != "just $just_version" ]; then
+  just_asset="just-$just_version-$just_arch-unknown-linux-musl.tar.gz"
+  download \
+    "https://github.com/casey/just/releases/download/$just_version/$just_asset" -o "$download_dir/$just_asset"
+  printf '%s  %s\n' "$just_sha256" "$download_dir/$just_asset" | sha256sum --check --strict
+  tar -xzf "$download_dir/$just_asset" -C "$download_dir" just
+  install -m 0755 "$download_dir/just" /usr/local/bin/just
+fi
 
 if ! "$prepare_existing"; then
   : # The Terraform SSM branch may be empty.
@@ -175,8 +188,7 @@ fi
 %{ endif ~}
 fi
 
-# DANTE owns the exact QEMU, Packer, firmware, binfmt and VM daemon versions.
-# Shared build tools are installed before its package ownership is recorded.
+# DANTE owns QEMU, Packer, firmware, binfmt and the VM daemon.
 groupadd -f kvm
 usermod -aG kvm ubuntu
 if [ ! -c /dev/kvm ]; then
@@ -202,8 +214,7 @@ command -v strings >/dev/null
 helm version --short
 helmfile --version
 
-# The DPF profile requires an existing cluster. Match DANTE's default channel
-# and keep networking on the EC2 interface when modeled guest bridges appear.
+# Match DANTE; keep Calico on EC2 networking when VM bridges appear.
 microk8s_channel=1.32/stable
 primary_interface=$(ip -j route show default | jq -er 'first(.[] | select(.dev != null)) | .dev')
 [[ "$primary_interface" =~ ^[a-zA-Z0-9_.:-]+$ ]]
@@ -228,7 +239,6 @@ DSX_SYSCTL
 fi
 timeout 600 microk8s status --wait-ready
 if [ -f "$cluster_marker" ]; then
-  # Persist the same setting in the snap's manifest and the live DaemonSet.
   python3 - "$primary_interface" <<'DSX_CALICO'
 from pathlib import Path
 import sys
@@ -247,7 +257,6 @@ DSX_CALICO
   microk8s kubectl --request-timeout=30s -n kube-system set env daemonset/calico-node "IP_AUTODETECTION_METHOD=interface=$primary_interface"
   timeout 600 microk8s enable dns hostpath-storage
 fi
-# Clusters without our ownership marker are verified, never reconfigured here.
 timeout 660 microk8s kubectl wait --for=condition=Ready nodes --all --timeout=600s
 timeout 660 microk8s kubectl -n kube-system rollout status daemonset/calico-node --timeout=600s
 calico_method=$(microk8s kubectl --request-timeout=30s -n kube-system get daemonset calico-node -o json | \
@@ -256,7 +265,6 @@ if [ "$calico_method" != "interface=$primary_interface" ]; then
   echo "Calico autodetection mismatch: expected interface=$primary_interface, found $calico_method" >&2
   exit 1
 fi
-# Calico may publish its pool shortly after the API first becomes available.
 for _attempt in $(seq 1 60); do
   pod_cidrs=$(microk8s kubectl --request-timeout=30s get ippools.crd.projectcalico.org -o json | \
     jq -r '[.items[].spec.cidr] | join(",")')
@@ -286,15 +294,29 @@ fi
 runuser -u ubuntu -- kubectl --request-timeout=30s --kubeconfig=/home/ubuntu/.kube/dsx-host.config get nodes
 timeout 60 runuser -u ubuntu -- helm --kubeconfig=/home/ubuntu/.kube/dsx-host.config list --all-namespaces
 
-# Exercise both compilers as the developer user, beyond command presence.
-install -d -m 0755 -o ubuntu -g ubuntu "$download_dir/build-check"
+# Exercise developer tools as ubuntu.
+check_dir="$download_dir/build-check"
+install -d -m 0755 -o ubuntu -g ubuntu "$check_dir"
 chmod 0755 "$download_dir"
-printf 'package main\nfunc main() {}\n' >"$download_dir/build-check/main.go"
-printf 'int main(void) { return 0; }\n' >"$download_dir/build-check/main.c"
-runuser -u ubuntu -- env GOTOOLCHAIN=local go build -o "$download_dir/build-check/go-check" "$download_dir/build-check/main.go"
-runuser -u ubuntu -- gcc -o "$download_dir/build-check/c-check" "$download_dir/build-check/main.c"
-runuser -u ubuntu -- "$download_dir/build-check/go-check"
-runuser -u ubuntu -- "$download_dir/build-check/c-check"
+printf 'package main\nfunc main() {}\n' >"$check_dir/main.go"
+printf 'int main(void) { return 0; }\n' >"$check_dir/main.c"
+runuser -u ubuntu -- env GOTOOLCHAIN=local go build -o "$check_dir/go-check" "$check_dir/main.go"
+runuser -u ubuntu -- gcc -o "$check_dir/c-check" "$check_dir/main.c"
+runuser -u ubuntu -- "$check_dir/go-check"
+runuser -u ubuntu -- "$check_dir/c-check"
+cat >"$check_dir/Justfile" <<'DSX_JUSTFILE'
+set shell := ["bash", "-c"]
+import? 'checks.just'
+DSX_JUSTFILE
+cat >"$check_dir/checks.just" <<'DSX_JUST_CHECK'
+message := env('DSX_HOST_SMOKE', 'ready')
+[group("dante")]
+[working-directory: "."]
+check:
+    test "{{message}}" = ready
+DSX_JUST_CHECK
+runuser -u ubuntu -- just --justfile "$check_dir/Justfile" --list
+runuser -u ubuntu -- just --justfile "$check_dir/Justfile" check
 runuser -u ubuntu -- go version
 runuser -u ubuntu -- node --version
 runuser -u ubuntu -- npm --version
@@ -302,7 +324,6 @@ just --version
 rg --version
 test "$(df --output=avail -BG /home/ubuntu | tail -1 | tr -dc '0-9')" -ge 300
 
-# Record nonsecret identity using IMDSv2; the session token is never logged.
 if ! "$prepare_existing"; then
 metadata_token=$(curl --fail --silent --show-error --connect-timeout 5 --max-time 15 \
   -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' \
@@ -316,4 +337,4 @@ fi
 
 install -d -m 0755 -o ubuntu -g ubuntu /home/ubuntu/dsx-e2e
 date -u +%Y-%m-%dT%H:%M:%SZ >/var/lib/dsx-host-bootstrap-complete
-echo 'DSX developer host ready; DANTE installs workload-specific VM runtime, images and services.'
+echo 'DSX developer prerequisites ready.'
