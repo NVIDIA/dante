@@ -471,9 +471,17 @@ def save_reports(output, data):
     answers = render_answers(data["results"])
     save_text(output / "answers.md", answers)
     run = data["run"]
+    backend = run["base_url"] or (
+        "inherited from the selected CODEX_HOME" if run.get("installed")
+        else "Codex built-in OpenAI provider")
+    session_mode = ("All turns resume one Codex session." if run.get("conversation")
+                    else "Each question uses a fresh Codex session.")
+    skill_mode = (f"Installed skills; invocation: `{run.get('invocation', 'picker-text')}`. "
+                  "This is a CLI rehearsal, not desktop rendering verification."
+                  if run.get("installed") else "Each session uses the same plugin snapshot.")
     lines = ["# NICo benchmark review", "", f"- Label: {run['label']}",
              f"- Model: `{run['model']}`; reasoning: `{run['reasoning_effort']}`",
-             f"- Backend: `{run['base_url'] or 'Codex built-in OpenAI provider'}`",
+             f"- Backend: `{backend}`",
              f"- Codex: `{run['codex_version']}`",
              f"- Environment: `{run['environment']}`; connection: `{run['connection'] or 'none'}`",
              f"- NICo site scope: `{run.get('site') or 'connection-wide'}`",
@@ -481,9 +489,7 @@ def save_reports(output, data):
              f"- Plugin SHA-256: `{run['plugin']['sha256']}`",
              f"- Question set SHA-256: `{run['questions_sha256']}`",
              f"- Prompt version: {PROMPT_VERSION}; web search: `{run['web_search']}`", "",
-             ("All turns resume one Codex session with automatic installed-plugin skill selection. This is a CLI rehearsal, not desktop rendering verification."
-              if run.get("conversation") else ("Each question uses a fresh session with automatic installed-plugin selection." if run.get("installed")
-                    else "Each question uses a fresh Codex session and the same plugin snapshot.")),
+             f"{session_mode} {skill_mode}",
              "Answers are preserved as returned by the model. Status measures execution, not correctness.", "",
              "Answer words are approximate whitespace counts of the raw final Markdown, including markup and links.",
              "They measure length, not STE compliance. Output tokens can include reasoning and tool activity.", "",

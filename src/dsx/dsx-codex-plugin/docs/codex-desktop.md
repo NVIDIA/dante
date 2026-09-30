@@ -89,8 +89,8 @@ Custom instances have separate plugin installations. Refresh Qwen's installation
 from the same prepared source version used by the normal desktop:
 
 ```sh
-python3 scripts/plugin_dev.py reload --no-bump \
-  --codex-home "$HOME/.local/share/dsx-codex-plugin/desktop/qwen/codex" \
+env CODEX_HOME="$HOME/.local/share/dsx-codex-plugin/desktop/qwen/codex" \
+  python3 scripts/plugin_dev.py reload --no-bump \
   --plugin-creator-root "$HOME/.codex/skills/.system/plugin-creator" \
   --skill-creator-root "$HOME/.codex/skills/.system/skill-creator"
 ```
