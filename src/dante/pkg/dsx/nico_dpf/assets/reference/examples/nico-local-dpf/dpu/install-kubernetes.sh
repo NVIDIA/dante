@@ -48,8 +48,9 @@ apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold install -y
   lldpd \
   socat
 
-# The DPU base supplies the HWE kernel and its fwctl module.
-# Validate it before publishing an image for native DPF services.
+# The DPU base supplies the HWE kernel and its software-RDMA/fwctl modules.
+# Validate both before publishing an image for native DPF services.
+modprobe rdma_rxe
 modprobe fwctl
 test -d /sys/class/fwctl
 
