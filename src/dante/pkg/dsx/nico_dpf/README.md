@@ -45,6 +45,18 @@ streamed task logs and dry-run recording for those operations.
 The workflow example is `docs/examples/dsx/dante-nico-dpf.yaml` at repository root.
 All DPF task flags default to enabled.
 
+Final verification requires fresh external FMDS activity from every DPU agent.
+The adapter observes `carbide_dpu_agent_report_total` with
+`outcome="ok",report_loop="fmds_push"` twice or more, requiring an increase
+within 90 seconds. NICo emits this counter only from its external FMDS update
+path; embedded FMDS does not emit it. This proves current external connection
+activity, not delivery of a particular metadata payload. Missing, malformed,
+duplicate, unchanged, or reset counters fail verification. Historical error
+samples do not invalidate a fresh successful update. The imported verifier's
+older `fmds_external_connected` gauge is absent from the supported NICo source,
+so the adapter replaces that check only in the runtime copy. The reference
+snapshot and its manifest remain unchanged.
+
 The reference snapshot comes from published vmctl main at
 `9ebda356ed6c28c3457c164f73e625460ed5715e`, matching the vendored VM runtime.
 The DPF example uses stack format 0.1 with separate OOB, uplink, host-link,

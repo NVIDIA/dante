@@ -31,6 +31,120 @@ def module(name):
 
 
 class AdapterTests(unittest.TestCase):
+    def test_external_fmds_counter_contract(self):
+        counter = module("external_fmds").success_counter
+        metric = 'carbide_dpu_agent_report_total'
+        sample = metric + '{outcome="ok",report_loop="fmds_push"} '
+        for value in ["0", "54", "54.0", "5.4e1"]:
+            with self.subTest(value=value):
+                self.assertEqual(counter(sample + value), int(float(value)))
+        self.assertEqual(counter(metric + '{report_loop="fmds_push",outcome="ok"} 54'), 54)
+        self.assertEqual(counter('# HELP metric documentation\n' +
+            metric + '{outcome="error",report_loop="fmds_push"} 23\n' + sample + '54\n'), 54)
+        for metrics in ["", 'carbide_dpu_agent_fmds_external_connected 1',
+                metric + '{report_loop="fmds_push"} 54',
+                metric + '{outcome="error",report_loop="fmds_push"} 54',
+                metric + '{outcome="ok",report_loop="main_loop"} 54',
+                sample + '54\n' + sample + '55',
+                metric + '{outcome="ok",outcome="ok",report_loop="fmds_push"} 54',
+                metric + '{outcome="ok",report_loop="fmds_push",} 54'] + [
+                sample + value for value in ["NaN", "+Inf", "-1", "1.5", "bad", "1_0"]]:
+            with self.subTest(metrics=metrics), self.assertRaises(ValueError):
+                counter(metrics)
+
+    def test_external_fmds_requires_fresh_success_without_reset(self):
+        checker = module("external_fmds")
+        sample = 'carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} '
+        for values, succeeds in [
+                ([0, 1], True), ([54, 54, 55], True),
+                ([0, 0, 0], False), ([54, 54, 54], False),
+                ([54, 0, 1], False), ([54, None, 55], False)]:
+            with self.subTest(values=values):
+                now, calls = [0], []
+
+                def fetch(timeout):
+                    self.assertGreater(timeout, 0)
+                    self.assertLessEqual(timeout, 10)
+                    value = values[min(len(calls), len(values) - 1)]
+                    calls.append(value)
+                    return '' if value is None else sample + str(value)
+
+                def sleep(seconds):
+                    now[0] += seconds
+
+                if succeeds:
+                    checker.observe(fetch, timeout=15, interval=5, clock=lambda: now[0], sleep=sleep)
+                else:
+                    with self.assertRaises(ValueError):
+                        checker.observe(fetch, timeout=15, interval=5, clock=lambda: now[0], sleep=sleep)
+                self.assertLessEqual(now[0], 15)
+                self.assertGreaterEqual(len(calls), 2)
+
+        now, calls = [0], []
+
+        def late_fetch(timeout):
+            calls.append(timeout)
+            if len(calls) > 1:
+                now[0] += 20
+            return sample + str(len(calls))
+
+        with self.assertRaisesRegex(ValueError, 'for 15 seconds'):
+            checker.observe(late_fetch, timeout=15, interval=5, clock=lambda: now[0],
+                            sleep=lambda seconds: now.__setitem__(0, now[0]+seconds))
+
+    def test_external_fmds_scrape_errors_fail_closed(self):
+        checker = module("external_fmds")
+        for failure in [subprocess.CompletedProcess([], 7, stdout='', stderr='unavailable'),
+                        subprocess.TimeoutExpired('vm', 10)]:
+            with self.subTest(failure=failure), mock.patch.object(sys, 'argv',
+                    ['external_fmds.py', 'vm', 'guest', 'http://192.0.2.1:8888/metrics']):
+                options = {'side_effect':failure} if isinstance(failure, Exception) else {'return_value':failure}
+                with mock.patch.object(checker.subprocess, 'run', **options) as run:
+                    with self.assertRaises((ValueError, subprocess.TimeoutExpired)):
+                        checker.main()
+                    self.assertEqual(run.call_count, 1)
+                    self.assertEqual(run.call_args.kwargs['timeout'], 10)
+
+    def test_runtime_verifier_observes_actual_fmds_metrics(self):
+        reference = SNAPSHOT/'examples/nico-local-dpf'
+        original = (reference/'verify-dpf.sh').read_bytes()
+        legacy_parser = (reference/'dpu/external-fmds.awk').read_bytes()
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        example = self.runtime/'source/examples/nico-local-dpf'
+        verifier = (example/'verify-dpf.sh').read_text()
+        self.assertEqual((reference/'verify-dpf.sh').read_bytes(), original)
+        self.assertEqual((reference/'dpu/external-fmds.awk').read_bytes(), legacy_parser)
+        self.assertEqual((example/'dpu/external-fmds.awk').read_bytes(), legacy_parser)
+        self.assertNotIn('awk -f "$example_dir/dpu/external-fmds.awk"', verifier)
+        self.assertIn('wait_for_dpf_health\n', verifier)
+        lines = verifier.splitlines()
+        start = next(index for index, line in enumerate(lines) if 'external_fmds.py' in line)
+        invocation = '\n'.join(lines[start:start+2]).removesuffix(' || {')
+        vm = self.runtime/'fake-vm'
+        vm.write_text('''#!/usr/bin/env python3
+import json, os, pathlib, sys
+state = pathlib.Path(os.environ['TEST_FMDS_CALLS'])
+calls = json.loads(state.read_text()) if state.exists() else []
+calls.append(sys.argv[1:])
+state.write_text(json.dumps(calls))
+print('carbide_dpu_agent_report_total{outcome="error",report_loop="fmds_push"} 3')
+print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + str(53 + len(calls)))
+''')
+        vm.chmod(0o755)
+        calls = self.runtime/'fmds-calls.json'
+        result = subprocess.run(['sh', '-c', invocation], capture_output=True, text=True, timeout=15,
+            env={**os.environ, 'DANTE_DPF_SOURCE':str(self.runtime/'source'),
+                 'VM_BIN':str(vm), 'number':'1', 'agent_ip':'192.0.2.1', 'TEST_FMDS_CALLS':str(calls)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = ['shell', 'nico-local-dpf-dpu-1', '--', 'curl', '--fail', '--silent',
+                    '--show-error', '--max-time', '5', 'http://192.0.2.1:8888/metrics']
+        self.assertEqual(json.loads(calls.read_text()), [expected, expected])
+        # The imported check fails on the same telemetry emitted by NICo.
+        old = subprocess.run(['awk', '-f', str(reference/'dpu/external-fmds.awk')],
+            input='carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} 55\n',
+            capture_output=True, text=True, timeout=5)
+        self.assertNotEqual(old.returncode, 0)
+
     def test_dpf_hwe_provisioner_is_a_recipe_cache_input(self):
         configure = module("configure")
         original = SNAPSHOT/"library/dpu/provision.sh"

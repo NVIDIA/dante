@@ -32,6 +32,19 @@ def replace_checked(path, old, new, count=1):
     path.write_text(text.replace(old, new))
 
 
+def configure_external_fmds_verifier(example, adapter):
+    """Adapt only a copied verifier to the NICo external-update metric contract."""
+    replace_checked(example/"verify-dpf.sh", '''  metrics=$("$VM_BIN" shell "nico-local-dpf-dpu-$number" -- \\
+    curl --fail --silent --show-error --max-time 5 "http://$agent_ip:8888/metrics")
+  printf '%s\\n' "$metrics" | awk -f "$example_dir/dpu/external-fmds.awk"''',
+        '  python3 ' + shlex.quote(str(adapter/"external_fmds.py")) + ''' \\
+    "$VM_BIN" "nico-local-dpf-dpu-$number" "http://$agent_ip:8888/metrics"''')
+    replace_checked(example/"verify-dpf.sh", 'is not using external FMDS; pod readiness alone is insufficient',
+                    'did not show fresh external FMDS activity; pod readiness alone is insufficient')
+    replace_checked(example/"verify-dpf.sh", 'inspect the agent startup log and FMDS availability before restarting the affected agent',
+                    'inspect the agent update logs and FMDS availability before retrying verification')
+
+
 def configure_software_rdma_image(source, stack):
     """Keep the virtio DPF image's RDMA and firmware modules on one kernel ABI."""
     if (stack.get("version") != "0.1" or stack.get("devices") or
@@ -405,6 +418,7 @@ def prepare(runtime, snapshot, config):
     replace_checked(verifier, '.network.name == $network and .network.namespace_pid > 0', NETWORK_READY_JQ)
     replace_checked(verifier, "expected_count=$((2 + 4 * NICO_LOCAL_HOST_COUNT))", "expected_count=$((1 + 4 * NICO_LOCAL_HOST_COUNT))")
     replace_checked(example/"verify-dpf.sh",'"/$image:nico-local"','"/$image:$DANTE_DPF_IMAGE_TAG"')
+    configure_external_fmds_verifier(example, source/"dante")
     replace_checked(lab/"seed-credentials.sh",'image: "$registry/nico/nvmetal-carbide:$tag"','image: "$DANTE_DPF_REGISTRY/$DANTE_DPF_REPOSITORY/nico:$tag"')
 
 
