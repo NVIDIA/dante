@@ -54,18 +54,22 @@ def validate(profile):
 save = atomic_json
 
 
-def summary(name, profile, default):
-    return {'name': name, 'default': name == default, 'rest': profile.get('rest'),
+def summary(name, profile, default, brief=False):
+    result = {'name': name, 'default': name == default, 'rest': profile.get('rest'),
             'mcp': profile.get('mcp'), 'auth_type': profile.get('auth', {}).get('type'),
             'services': service_summaries(profile.get('services', {})),
             'sites': profile.get('sites', []), 'verification': profile.get('verification'),
             'presentation': presentation_settings(profile)}
+    if brief:
+        result.pop('verification', None)
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
-    commands.add_parser('list', help='List saved connections; makes no network calls')
+    commands.add_parser('list', help='List saved connections; makes no network calls').add_argument(
+        '--brief', action='store_true', help='Omit historical verification reports')
     for action in ('show', 'remove', 'use'):
         commands.add_parser(action).add_argument('name')
     for action in ('add', 'update'):
@@ -80,7 +84,7 @@ def main():
             d = load(path)
             connections = d['connections']
             if a.action == 'list':
-                print(json.dumps({'registry': str(path), 'connections': [summary(k, v, d.get('default')) for k, v in connections.items()]}, indent=2))
+                print(json.dumps({'registry': str(path), 'connections': [summary(k, v, d.get('default'), a.brief) for k, v in connections.items()]}, indent=2))
                 return
             if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}', a.name):
                 raise ValueError('Connection names use lowercase letters, digits, hyphens, underscores')

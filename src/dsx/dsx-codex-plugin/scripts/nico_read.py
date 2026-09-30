@@ -342,6 +342,7 @@ class Reader:
         path, route = route_for(path)
         query = dict(validate_arguments(query or {}))
         observation = self.observation()
+        observation['requests'] = []
         is_list = ROUTES[route].startswith("get-all-") or route.endswith(("status-history", "/machine"))
         if all_pages and not is_list:
             raise ReadError("--all is only valid for collection reads")
@@ -368,9 +369,14 @@ class Reader:
                 query.update(pageNumber=page)
                 query.setdefault("pageSize", 100)
             encoded = urllib.parse.urlencode({key: str(value).lower() if isinstance(value, bool) else value for key, value in query.items()})
+            request = {'method': 'GET', 'path': urllib.parse.urlsplit(base).path,
+                       'query': dict(query), 'outcome': 'attempted'}
+            observation['requests'].append(request)
             try:
                 body, headers = http_json(base + ("?" + encoded if encoded else ""), headers=self.headers())
+                request['outcome'] = 'received'
             except ReadError as error:
+                request.update(outcome='failed', error=str(error))
                 return incomplete(error, page - 1)
             pagination = None
             try:
@@ -520,6 +526,8 @@ def json_argument(value):
 
 
 def main(argv=None):
+    from read_output import add_output_arguments, emit_result, validate_output_arguments
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--connection")
     commands = parser.add_subparsers(dest="interface", required=True)
@@ -527,6 +535,7 @@ def main(argv=None):
     rest.add_argument("path")
     rest.add_argument("--query", type=json_argument, default={})
     rest.add_argument("--all", action="store_true", dest="all_pages")
+    add_output_arguments(rest)
     mcp = commands.add_parser("mcp")
     actions = mcp.add_subparsers(dest="action", required=True)
     actions.add_parser("tools")
@@ -534,6 +543,8 @@ def main(argv=None):
     call.add_argument("name")
     call.add_argument("--arguments", type=json_argument, default={})
     args = parser.parse_args(argv)
+    if args.interface == 'rest':
+        validate_output_arguments(parser, args)
     try:
         _, profile = load_connection(args.connection)
         reader = Reader(profile)
@@ -543,8 +554,14 @@ def main(argv=None):
             result = reader.tools()
         else:
             result = reader.call(args.name, args.arguments)
-        print(json.dumps(result, indent=2))
+        if args.interface == 'rest':
+            emit_result(result, args)
+        else:
+            print(json.dumps(result, indent=2))
         return 0
+    except OSError:
+        print(json.dumps({'error': 'Cannot write the evidence file; use a new writable path'}), file=sys.stderr)
+        return 1
     except ReadError as error:
         print(json.dumps({"error": str(error)}), file=sys.stderr)
         return 1

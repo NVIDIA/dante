@@ -72,6 +72,17 @@ class ConnectionManagerTests(unittest.TestCase):
         self.assertEqual(self.registry_data()['default'], 'local')
         self.assertTrue(self.run_cli('show', 'local')['default'])
 
+    def test_brief_listing_omits_history_but_preserves_connection_scope(self):
+        self.profile['verification'] = {'old-report': 'x' * 10000}
+        self.add()
+        self.run_cli('use', 'local')
+        full = self.run_cli('list')['connections'][0]
+        brief = self.run_cli('list', '--brief')['connections'][0]
+        self.assertIn('verification', full)
+        self.assertEqual({k: v for k, v in full.items() if k != 'verification'}, brief)
+        self.assertNotIn('/never/', json.dumps(brief))
+        self.assertEqual(self.profile['verification'], self.registry_data()['connections']['local']['verification'])
+
     def test_update_and_remove_preserve_independent_connections(self):
         self.add()
         second = copy.deepcopy(self.profile)

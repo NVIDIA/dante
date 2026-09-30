@@ -43,7 +43,7 @@ the host may request confirmation. The same picker can start or resume the exist
 The active connection appears at the top with a selector for saved connections.
 Changing it scopes the picker's next requests without changing your saved default.
 Each question has one **Show me the REST API calls** follow-up for a short Bash/curl
-demonstration based on the answer's actual calls, with placeholder authentication.
+demonstration based on refreshed reader calls for that question, with placeholder authentication.
 Connection/site selection is shared with the other skills. Direct product questions
 and direct onboarding invocations continue to use their existing skills.
 
@@ -146,52 +146,30 @@ actions even when upstream exposes them as GETs; server-side roles remain author
 
 ## Inspect and explain
 
-Use `$nico-health` for a scoped healthcheck or `$nico` for a specific investigation.
-Health and investigation reports retain observation time, scope, findings, and
-coverage. Ordinary how-to answers lead with the workflow and integrate relevant
-live examples without an audit preamble. Routine explanations aim for 150–300
-words; explicit deep dives can use 500–800. Tables serve real comparisons, such as
-tenant limits, rather than imposing the same deployment inventory on every answer.
-Material blockers remain explicit and specific to the requested task.
-For booth conversations, lead combined explanation/live questions with the live
-finding and keep the explanation short. Use prepared access; a failed read stays a
-scoped limitation until the docent requests maintenance. Optional saved
-`presentation` settings carry booth mode, a verified UI base, and operator-declared
-hardware labels by Site UUID. Reader evidence includes time, target, credential
-visibility, and these labels; completed pagination does not prove fleet-wide access.
-How-to answers explain the requested workflow in prose, using the selected
-connection's known target and relevant resource state. All skills provide CLI,
-curl, or shell commands only when the user specifically requests commands, and
-then only for the requested interface or interfaces. Setup, diagnosis, and
-execution reports summarize results and next steps without command transcripts.
-The agent can still use commands internally to perform authorized work.
+Booth answers explain the requested workflow in 150–250 words, supported by actual
+reads from the selected operational connection. Questions and follow-ups use
+`nico_read.py`, with independent LaunchLayer/VMaaS readers where relevant. Use
+prepared access; report failures without starting repair or provisioning.
 
-Authentication setup has its own section when needed. The agent's saved credential
-source does not become a new user prerequisite: a Kubernetes-backed connection
-does not add `kubectl get secret` to an ordinary tenant how-to. Existing user login,
-protected CLI profiles, or privately supplied tokens can satisfy the stated role
-requirements. Explicit requests for login/setup commands receive complete raw
-commands, and a newly composed shell login must be verified before being called tested.
-Skills never ask users to run/source a Bash file or depend on a checkout helper.
+Return requested inventory completely and label partial coverage. Keep product
+ownership and documented capabilities distinct from observed readiness. Finish
+with a **Resources** list of specific official documentation and verified nico-ui
+object links. Commands appear only when requested. REST-call follow-ups refresh
+relevant reads and show curl equivalents of the recorded requests, with placeholder
+authentication; they do not execute the examples.
 
-Generic examples apply when no connection exists or the user asks for them. A
-known access failure is stated before dependent steps; missing identity/input
-prerequisites stay explicit in conditional guidance. Tenant guidance separates
-IdP roles and login, tenant initialization, provider invitation, tenant acceptance,
-and later allocations. Teaching a workflow does not authorize provisioning.
-Answers include relevant official guide/API links. Questions spanning other
-systems identify which product owns each step and use its verified interfaces and
-documentation; they do not invent NICo commands for another product's operations.
-All DSX skills collect generated documentation, live nico-ui, and evidence links
-in one deduplicated **Resources** list at the bottom of each response. The body
-stays focused on the operational result. Live links use actual resource and Site
-IDs, with encoded components and the selected deployment's UI base. See the shared
-[presentation contract](skills/nico/references/response-presentation.md) and
-[route table and fallbacks](skills/nico/references/ui-links.md).
-Missing allocations are resource-readiness observations, not failed connection
-setup. A 403 is diagnosed from its safe API reason instead of assumed to mean bad
-credentials. Local snapshots let you share findings within the task without a
-NICo browser login; the administration UI has its own authentication.
+Skills are concise entrypoints with task-specific references. Use the
+[live reading guide](skills/nico/references/reading.md) for connection selection,
+compact output and request evidence; read only the needed reference section.
+`--compact --output /absolute/new-evidence.json` retains sanitized full results in a
+private file and prints a bounded projection with explicit omissions. `--fields`
+and `--limit` control the preview; collection completeness remains independent.
+Default reader output remains available for existing integrations.
+
+Use `$nico-health` for scoped health reports and the observation helpers for
+requested snapshots or comparisons. Readiness does not prove OS boot or workload
+health; missing access is not an empty inventory. The [UI route table](skills/nico/references/ui-links.md)
+keeps browser links separate from REST/MCP endpoint metadata.
 
 From the plugin root, the underlying utilities are also usable directly:
 

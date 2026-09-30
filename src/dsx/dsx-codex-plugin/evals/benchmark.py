@@ -38,13 +38,12 @@ else:
 from dsx_demo import CATALOG, QUESTION_SCOPE, question_prompt, question_skills, read_questions
 
 SCHEMA_VERSION = 1
-PROMPT_VERSION = 12
+PROMPT_VERSION = 13
 EFFORTS = ("default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 PROMPT = """Answer the question below as an infrastructure assistant using the DSX plugin.
 
 Start by reading these product skills: {skills}. Follow relevant skills and
-references in that same plugin snapshot. Read the shared presentation guidance at
-plugin/skills/nico/references/response-presentation.md.
+references in that same plugin snapshot. Read only task-relevant sections.
 {environment}
 Do not provision, change settings, repair authentication, install software,
 create tickets, or contact anyone. Do not inspect unrelated files.
@@ -55,7 +54,10 @@ asking a follow-up question or attempting setup. Use the plugin's guidance for
 presentation and product-specific workflows. Do not invent features, commands,
 interfaces, or successful operations. Include useful source references.
 Return ordinary, human-readable Markdown. Do not write answer files; the caller
-captures your final response. Finish when the explanation is complete.
+captures your final response. Use one short workflow paragraph, one compact results
+table, and a Resources list of clickable official documentation and verified nico-ui
+links. Keep the whole reply within 250 words plus requested inventory rows or curl. Complete requested live reads,
+including follow-ups; use compact output and retain sanitized evidence in the designated directory.
 
 Context: {context}
 Products / scope: {products}
@@ -255,6 +257,8 @@ def command_for(args, workspace, final_path, thread_id=None):
         command.extend(["--sandbox", "read-only"])
     if args.reasoning_effort != "default":
         settings["model_reasoning_effort"] = args.reasoning_effort
+    if args.context_window:
+        settings['model_context_window'] = args.context_window
     if args.base_url:
         settings.update({
             "model_providers.benchmark.name": "Benchmark endpoint",
@@ -267,6 +271,10 @@ def command_for(args, workspace, final_path, thread_id=None):
     for key, value in settings.items():
         # These values are only TOML-compatible strings, booleans, [] and {}.
         command.extend(["-c", f"{key}={json.dumps(value)}"])
+    if args.connection:
+        # CLI dotted-key parsing splits literal periods even inside quotes; pass a TOML table.
+        evidence_key = json.dumps(str(final_path.parent / 'evidence'))
+        command.extend(['-c', 'permissions.nico-benchmark.filesystem={' + evidence_key + '="write"}'])
     if thread_id:
         command.extend(["resume", thread_id])
     command.append("-")
@@ -304,6 +312,8 @@ def parse_events(path):
     event_errors = []
     malformed = 0
     messages = []
+    output_chars = 0
+    reference_commands = 0
     with path.open(encoding="utf-8", errors="replace") as stream:
         for line in stream:
             try:
@@ -314,6 +324,11 @@ def parse_events(path):
                 malformed += 1
                 continue
             kind = event.get("type")
+            if kind == 'item.completed' and event.get('item', {}).get('type') == 'command_execution':
+                item = event['item']
+                output_chars += len(item.get('aggregated_output', ''))
+                if re.search(r'SKILL\.md|references/', item.get('command', '')):
+                    reference_commands += 1
             if kind == "item.completed" and event.get("item", {}).get("type") == "agent_message":
                 messages.append(event["item"].get("text", ""))
             elif kind == "thread.started":
@@ -327,7 +342,9 @@ def parse_events(path):
                 event_errors.append(event.get("message", event))
     return {"usage": usage, "thread_id": thread_id, "turn_completed": completed,
             "turn_failures": failures, "event_errors": event_errors,
-            "malformed_event_lines": malformed, "agent_messages": messages}
+            "malformed_event_lines": malformed, "agent_messages": messages,
+            'recorded_command_output_chars': output_chars,
+            'skill_reference_commands': reference_commands}
 
 
 def run_question(args, result, output, snapshot, shared_workspace=None, thread_id=None):
@@ -342,6 +359,12 @@ def run_question(args, result, output, snapshot, shared_workspace=None, thread_i
                 question=prompt)
     else:
         prompt = make_prompt(result["question"], args.web_search, args.connection, args.site)
+    if args.connection:
+        evidence_dir = artifact_dir / 'evidence'
+        evidence_dir.mkdir(mode=0o700)
+        prompt = (f'Save full sanitized reader evidence only in {evidence_dir}. '
+                  'Use --compact --output with new filenames there. Other filesystem paths are read-only.\n\n'
+                  + prompt)
     (artifact_dir / "prompt.md").write_text(prompt, encoding="utf-8")
     result["prompt_sha256"] = digest(prompt.encode())
     final_path = artifact_dir / "answer.md"
@@ -385,6 +408,8 @@ def run_question(args, result, output, snapshot, shared_workspace=None, thread_i
         result["finished_at"] = utc_now()
         events = parse_events(artifact_dir / "events.jsonl")
         result["usage"] = events["usage"]
+        result['recorded_command_output_chars'] = events['recorded_command_output_chars']
+        result['skill_reference_commands'] = events['skill_reference_commands']
         result["thread_id"] = events["thread_id"]
         messages = events.pop("agent_messages")
         result["event_summary"] = events
@@ -495,6 +520,7 @@ def parser():
     p.add_argument("--reasoning-effort", choices=EFFORTS, default="ultra", help="default omits the reasoning override")
     p.add_argument("--base-url", help="Custom OpenAI Responses-compatible API base URL (usually ends /v1)")
     p.add_argument("--api-key-env", help="Environment variable holding the custom backend key; never the key itself")
+    p.add_argument('--context-window', type=int, help='Explicit model context budget for comparable runs (tokens)')
     p.add_argument("--web-search", choices=("disabled", "cached", "live"), default="disabled",
                    help="disabled uses only the plugin snapshot's local documentation")
     p.add_argument("--timeout", type=float, default=900, help="Maximum seconds per question")
@@ -509,6 +535,8 @@ def main(argv=None):
     p = parser()
     args = p.parse_args(argv)
     try:
+        if args.context_window is not None and args.context_window < 4096:
+            raise ValueError('--context-window must be at least 4096')
         args.installed = args.installed or args.conversation
         args.plugin = args.plugin.expanduser().resolve()
         args.questions = args.questions or args.plugin / CATALOG
@@ -571,6 +599,7 @@ def main(argv=None):
         run = {
             "label": args.label, "started_at": utc_now(), "finished_at": None,
             "status": "running", "model": args.model, "reasoning_effort": args.reasoning_effort,
+            "context_window": args.context_window,
             "base_url": args.base_url, "api_key_env": args.api_key_env,
             "web_search": args.web_search, "timeout_seconds": args.timeout,
             "environment": "connected-read-only" if args.connection else "documentation-only",

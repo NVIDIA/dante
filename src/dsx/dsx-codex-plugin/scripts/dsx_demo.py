@@ -18,7 +18,10 @@ PRODUCT_SKILLS = ("nico", "launchlayer", "vmaas", "rms")
 QUESTION_SCOPE = """For this question, use prepared access for read-only inspection and booth presentation.
 Do not provision, repair connections, install software, change configuration,
 create tickets, or contact anyone. Explain unavailable access without attempting repair.
-Keep credentials private."""
+Keep credentials private. Use one short workflow paragraph, one compact results table,
+and a Resources list of clickable official documentation and verified nico-ui links.
+Keep the whole reply within 250 words plus requested inventory rows or curl. Use bundled readers for current state
+on questions and follow-ups."""
 
 
 def read_questions(path):

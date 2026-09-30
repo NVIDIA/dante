@@ -260,16 +260,22 @@ class BenchmarkCliTests(unittest.TestCase):
         self.assertTrue((self.output / "plugin/skills/nico/SKILL.md").is_file())
 
     def test_connected_run_selects_live_target_and_read_only_network_profile(self) -> None:
-        self.assert_succeeded(self.run_cli("--connection", "local-vmctl"))
+        self.assert_succeeded(self.run_cli("--connection", "local-vmctl", "--context-window", "32768"))
         run = self.results()["run"]
         self.assertEqual(run["environment"], "connected-read-only")
         self.assertEqual(run["connection"], "local-vmctl")
+        self.assertEqual(run["context_window"], 32768)
         for call in self.calls():
             args = call["argv"]
             self.assertNotIn("--sandbox", args)
             self.assertIn('default_permissions="nico-benchmark"', args)
             self.assertIn('permissions.nico-benchmark.extends=":read-only"', args)
             self.assertIn('permissions.nico-benchmark.network.enabled=true', args)
+            evidence = Path(args[args.index('--output-last-message') + 1]).parent / 'evidence'
+            self.assertIn('permissions.nico-benchmark.filesystem={' + json.dumps(str(evidence)) + '="write"}', args)
+            self.assertTrue(evidence.is_dir())
+            self.assertIn(str(evidence), call['stdin'])
+            self.assertIn('model_context_window=32768', args)
             self.assertIn("--connection local-vmctl", call["stdin"])
             self.assertIn("do not bypass its read allowlist", call["stdin"])
             self.assertNotIn("Do not inspect live NICo", call["stdin"])
@@ -309,7 +315,7 @@ class BenchmarkCliTests(unittest.TestCase):
             self.assertIn(reader, prompt)
         self.assertIn("do not bypass its read allowlist", prompt)
         self.assertEqual(self.results()["results"][0]["skills"], ["launchlayer", "vmaas"])
-        self.assertEqual(self.results()["run"]["prompt_version"], 12)
+        self.assertEqual(self.results()["run"]["prompt_version"], 13)
 
     def test_conversation_uses_installed_discovery_and_resumes_followups_in_one_workspace(self):
         self.question_list[0]['followups'] = ['Show that tenant again. Has its state changed?']

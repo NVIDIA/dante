@@ -8,7 +8,7 @@ SPDX-License-Identifier: Apache-2.0
 All NICo skills first inspect the plugin-owned registry with:
 
 ```sh
-python3 <plugin-root>/scripts/nico_connections.py list
+python3 <plugin-root>/scripts/nico_connections.py list --brief
 ```
 
 Resolve `<plugin-root>` from the loaded skill's directory (two levels above
@@ -27,47 +27,12 @@ plugin default; passing `--connection` makes only that invocation explicit.
 
 ## Present connection targets and browser links
 
-Label connection targets by interface: REST API or MCP. In summaries,
-show these service endpoints as inline code for diagnostic context; do not open
-them as web previews or present them as dashboard links. A REST base URL may have
-no route at `/`, even when authenticated metadata and inventory reads succeed.
-
-For concrete NICo objects discussed in any skill, include their live nico-ui links
-using the shared [object-link contract](ui-links.md). It supplies the user-selected
-local demo base, supported routes, Site scope, and ID encoding. Keep official
-Infra Controller documentation in the same final Resources list as the object
-links, following [response presentation](response-presentation.md). These live links are
-separate from REST/MCP endpoint labels and any local evidence artifact.
-
-For cluster-state and health requests, present the results in the conversation.
-When a linked report or preview would help, prefer a local, self-contained Markdown
-or HTML snapshot built from the sanitized authenticated results. Include observation
-time, scope, and coverage limits; identify it as a snapshot. It should open without
-a NICo login and make no live API calls. Keep credentials, tokens, and secret-bearing
-response fields out of the artifact. Link the local file in Resources; do not publish
-cluster data to a remote host merely to provide a link.
-
-When a UI URL has not already been supplied for the selected deployment, discover
-it from the deployment's service/configuration or matching documentation. Verify
-that it serves the expected NICo UI or login page. Report a sign-in requirement when observed;
-do not assume the configured local demo needs another login. An HTTP 200 serving
-the UI shell or login page does not establish authenticated browser access;
-the plugin's REST/MCP credentials do not establish the user's browser session. Do not infer a UI address
-by changing an API port or assume the API root serves it. If no browser URL is
-verified, omit the dashboard link; UI discovery is not a prerequisite for an API
-healthcheck or connection setup.
-
-If asked for a live UI link that avoids login, check the deployment's documented
-session/SSO support before promising a sign-in handoff. Do not embed passwords,
-bearer/refresh tokens, or service-account credentials in links or generated pages,
-or disable authentication to make a preview work. If no supported handoff exists,
-explain that the live UI needs its own login and provide the local snapshot for
-viewing the requested state without signing in.
+REST/MCP addresses are API metadata. For browser links use the selected verified UI base and [route table](ui-links.md); never infer a UI port. Keep credentials out of URLs. Summarize verification in prose and finish with documentation/nico-ui Resources.
 
 ## Manage
 
 ```sh
-python3 <plugin-root>/scripts/nico_connections.py list
+python3 <plugin-root>/scripts/nico_connections.py list --brief
 python3 <plugin-root>/scripts/nico_connections.py show lab
 python3 <plugin-root>/scripts/nico_connections.py add lab --file /path/to/nonsecret-profile.json
 python3 <plugin-root>/scripts/nico_connections.py update lab --file /path/to/nonsecret-profile.json
@@ -192,31 +157,7 @@ and use `codex mcp remove <server-name>` as well as removing the registry record
 
 ## Read REST and MCP
 
-For connected questions, execute the bundled readers under the
-[live inspection contract](response-presentation.md#complete-requested-live-inspection).
-For other observational work, follow [interface selection](interfaces-and-mcp.md).
-The bundled client provides redaction and supports deterministic helper workflows:
-
-```sh
-python3 <plugin-root>/scripts/nico_read.py --connection lab rest metadata
-python3 <plugin-root>/scripts/nico_read.py --connection lab rest site --all
-python3 <plugin-root>/scripts/nico_read.py --connection lab rest machine --all --query '{"siteId":"SITE_ID"}'
-python3 <plugin-root>/scripts/nico_read.py --connection lab rest instance --all
-python3 <plugin-root>/scripts/nico_read.py --connection lab mcp tools
-python3 <plugin-root>/scripts/nico_read.py --connection lab mcp call nico_get_all_site --arguments '{}'
-```
-
-The bundled read client exposes a bounded inventory/health surface through explicit
-REST paths and upstream MCP tool names. It blocks identity initialization endpoints,
-validation actions, credential/routing overrides, and mutations. Use `--all` for REST
-list pagination. MCP calls return the upstream page; follow the tool's page schema.
-API reason summaries distinguish missing tenant/site association from failed login.
-Secret fields in successful inventory responses are redacted before output.
-
-This filter constrains the bundled client. It does not convert an admin credential
-into a read-only credential on the server. Don't bypass the client to perform a write
-under read-only scope. For a later explicitly authorized provisioning task, use the
-separate resource-provisioning workflow and its verified CLI/REST execution path.
+Use [live reading](reading.md) for questions and follow-ups. The bundled readers enforce observational allowlists and redact results. Native MCP must match the selected target; follow its pagination schema. Read-only client filtering does not change server-side credential permissions.
 
 ## Local MCP lifecycle
 

@@ -67,3 +67,9 @@ and one resumed session. Verify that follow-ups retain the same selected resourc
 refresh its state when asked, preserve credential visibility and hardware labels,
 and explain failed reads without starting connection setup. Check that repeated
 answers stay concise. Rehearse actual desktop display separately.
+
+For REST-call follow-ups, require fresh bundled-reader calls on the selected target,
+then compare the snippet against their recorded requests and outcomes. Explanations
+should fit 150–250 words unless more detail is requested; requested inventory, code
+and Resources may add necessary content. Require specific documentation and verified
+nico-ui links, or an explicit access limitation.

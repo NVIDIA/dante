@@ -105,9 +105,9 @@ The helper handles registration, while the connection skill owns Kubernetes
 discovery and target verification. Saved records, Codex configuration, and actual
 task tool availability remain distinct evidence.
 
-Skills prefer matching adapter-backed native MCP tools for supported observational
-reads. They fall back to the bundled MCP client when task tools are absent, then REST/CLI for
-capability gaps and authorized writes. They never pass credential or REST endpoint
+Connected questions and follow-ups use the bundled readers for bounded REST evidence.
+Other observational tasks can use matching adapter-backed native MCP tools; the bundled
+MCP client and REST/CLI cover capability gaps and authorized writes. They never pass credential or REST endpoint
 overrides to native tools; any organization/API arguments must match the selected
 connection. Older direct HTTP registrations must be upgraded before use; until
 then, the bundled read client provides the same pinned routing and redaction.
@@ -142,66 +142,25 @@ launch can naturally make the selected Machine InUse.
 
 ## Interaction and evidence
 
-The shared DSX [presentation contract](../skills/nico/references/response-presentation.md)
-keeps each response focused on selected settings, intended action, observed state,
-and result. It distinguishes workflow explanations from health and investigation reports.
-How-to answers teach the requested operation and use relevant bounded live reads
-for examples. Tables are optional comparisons. Exact observation metadata stays
-in evidence unless the question needs it; material blockers stay in the answer.
-REST envelopes and native MCP result metadata carry observation time, target,
-credential-visible scope, and validated nonsecret presentation settings. Saved
-hardware labels are operator declarations, not attestations. Collection completeness
-describes pagination only. MCP failures retain safe HTTP status categories while
-withholding raw error bodies and credentials.
-In booth mode, combined questions lead with the live finding and a short explanation.
-Read failures do not trigger connection repair or client setup during the answer.
-All generated documentation, nico-ui, and evidence links belong in a
-deduplicated Resources list at the bottom of that response. The agent summarizes
-operations and supporting reads without an unsolicited command transcript.
-An explicit request for CLI or curl commands receives the requested form; asking
-for both receives separate labeled sections. Requested commands preserve target,
-inputs, pagination, and identity scope, and identify what actually ran.
-How-to answers resolve the saved connection and use current evidence or bounded
-reads for relevant facts. Authentication prerequisites are distinct from the
-workflow: the connection's Kubernetes credential source does not require the user
-to run kubectl for a resource how-to. Explicit requests for login/setup commands
-retain the full raw authentication procedure and its verification requirement.
+Small skill entrypoints route to task-specific facts. The agent reads only the
+relevant operation or onboarding step. Booth answers explain the requested
+workflow briefly and finish with documentation and verified nico-ui Resources.
+Questions and follow-ups use bundled readers against the selected connection;
+prepared-access failures remain coverage limits until maintenance is requested.
 
-Applicable official guide/API documentation accompanies conditional, unexecuted
-examples. Generic examples apply when no connection exists or generic/offline
-guidance is requested. A known access failure stays explicit and comes before
-dependent steps; repair needs corresponding authorization. Missing tenant
-credentials remain a stated prerequisite rather than displacing the workflow with
-provider diagnostics. Complete existing-account inventory is still required before
-asserting an invitation is absent or submitting a new one.
-Mixed-system explanations identify ownership and verified interfaces for each
-step without treating other products' operations as NICo capabilities. Detailed
-read evidence and repeated identifiers remain available in linked artifacts
-rather than repeated narration. Skills can reduce avoidable tool churn; they
-cannot hide Codex's built-in tool activity.
+`scripts/read_output.py` provides optional compact REST output while saving full,
+already-redacted evidence to a new private file. Projection preserves top-level
+coverage, errors and request records; omissions are explicit. Follow-up snippets
+use fresh reader request records, including pagination and failed requests.
+Default output and native MCP behavior remain available to existing consumers.
 
-Existing authorization and verified defaults permit automatic progress within the
-selected scope. An actual missing choice or required authorization uses an eligible
-input-tool card. The immediately preceding assistant response carries the question's
-official documentation and actual-object links in its Resources footer; the tool
-question is concise plain text without duplicated links. The interaction contract
-preserves answers and keeps required asynchronous input active. If input is
-unavailable, dependent work pauses without inventing a choice. Build-specific card
-rendering and recovery belong to a separate desktop reference; tool acceptance,
-visual verification, answer delivery, and live execution remain distinct claims.
-
-Findings use a consistent evidence view: scope/time, observed state and coverage,
-explanation with IDs, and the next useful action. Reports are local snapshots;
-API credentials do not authenticate a browser UI. Before/after observations do not
-by themselves prove causation.
-
-The shared [nico-ui link contract](../skills/nico/references/ui-links.md) gives all
-skills a common route table for live resource links. Skills combine the selected
-UI base with verified object/Site IDs and encode each component; they preserve
-official documentation and local evidence links in the same Resources footer.
-Onboarding carries these references through choices, accepted results, reuse, and
-resumption. Objects without detail routes use labeled page or related-object links. UI navigation
-does not establish readiness or change the selected API target or authorization.
+Onboarding preserves selected scope, existing authorization, the thirteen steps,
+exact-resource gates and durable progress. Missing choices use interactive input;
+accepted requests, readiness and guest boot remain separate. UI links use actual
+IDs and a verified UI base. Neither API credentials nor a UI shell proves browser
+access. See the [reading guide](../skills/nico/references/reading.md),
+[UI routes](../skills/nico/references/ui-links.md) and conditional
+[presentation guidance](../skills/nico/references/response-presentation.md).
 
 ## Development and evaluation
 

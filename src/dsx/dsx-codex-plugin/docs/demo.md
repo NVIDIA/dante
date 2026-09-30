@@ -30,8 +30,8 @@ Reopen the picker after adding or removing saved connections to refresh the list
 After an answer, click **Show me the REST API calls** for the selected question.
 This is its only follow-up button. It requests a simple Bash/curl demonstration
 of the calls used in that answer, with placeholder authentication and brief comments.
-It uses existing task evidence; it does not execute the snippet or repeat service
-reads. Ask the question on the chosen target first. Verified REST equivalents for
+It refreshes the relevant reads on the selected target and derives the snippet
+from the recorded requests; the curl examples are not executed. Verified REST equivalents for
 MCP reads are labeled, and non-REST interfaces are identified without invented APIs.
 
 Use the [question evaluation suite](../evals/README.md) for reproducible rehearsals
@@ -73,7 +73,7 @@ python3 scripts/nico_observe.py diagnose --connection booth --instance INSTANCE_
 ```
 
 These deterministic reports use observational REST reads; ordinary supported
-questions and follow-up reads prefer the matching native MCP tools. Replace the
+questions and follow-ups use the bundled readers with compact output. Replace the
 connection and UUIDs with values obtained from the selected deployment. For unattended access, use an
 existing trusted credential source in the saved connection. The helper creates one
 `Reader` for the whole run, so it shares the acquired credential instead of starting

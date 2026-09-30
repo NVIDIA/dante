@@ -20,6 +20,7 @@ import urllib.request
 
 from nico_common import registry_path
 from nico_connections import load, validate
+from read_output import add_output_arguments, emit_result, validate_output_arguments
 from nico_read import (MAX_RESPONSE, NoRedirect, ReadError, TIMEOUT, acquire_token,
                        redact, safe_failure, transport_failure)
 
@@ -157,7 +158,7 @@ class ServiceReader:
             'base_url': self.profile['base_url'], 'method': 'GET', 'path': path,
             'query': query, 'scope': self.profile['scope'], 'org': self.profile.get('org'),
             'observed_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
-            'pages': 0, 'complete': False,
+            'pages': 0, 'complete': False, 'requests': [],
             'contract': 'bundled snapshot; runtime version match unverified',
         }
         items = []
@@ -172,8 +173,12 @@ class ServiceReader:
                 page_query['page'] += index
             encoded = urllib.parse.urlencode({k: str(v).lower() if type(v) is bool else v for k, v in page_query.items()})
             url = self.profile['base_url'].rstrip('/') + path + ('?' + encoded if encoded else '')
+            request = {'method': 'GET', 'path': urllib.parse.urlsplit(url).path,
+                       'query': dict(page_query), 'outcome': 'attempted'}
+            evidence['requests'].append(request)
             try:
                 body = http_get(url, headers, self.profile.get('ca_file'), rule.get('text_response', False))
+                request['outcome'] = 'received'
                 evidence['pages'] += 1
                 if not collection:
                     evidence.update(data=body, complete=True)
@@ -211,6 +216,8 @@ class ServiceReader:
                 if not page_items or len(items) > total:
                     raise ReadError('Pagination ended before complete coverage')
             except ReadError as error:
+                if request['outcome'] == 'attempted':
+                    request.update(outcome='failed', error=str(error))
                 evidence.update(error=str(error), complete=False)
                 break
         if all_pages and not evidence['complete'] and 'error' not in evidence:
@@ -226,7 +233,9 @@ def main(product, argv=None):
     parser.add_argument('--query', default='{}', help='Schema-supported query parameters as JSON')
     parser.add_argument('--all', action='store_true', help='Read all pages within bounds')
     parser.add_argument('--list-paths', action='store_true', help='List supported paths without connecting')
+    add_output_arguments(parser)
     args = parser.parse_args(argv)
+    validate_output_arguments(parser, args)
     try:
         if args.list_paths:
             paths = []
@@ -241,7 +250,7 @@ def main(product, argv=None):
         select_route(product, args.service, args.path)
         name, profile = load_service(args.connection, args.service)
         result = ServiceReader(product, name, args.service, profile).read(args.path, json.loads(args.query), args.all)
-        print(json.dumps(result, indent=2))
+        emit_result(result, args)
         return 1 if result.get('error') else 0
     except (ReadError, ValueError, OSError) as error:
         message = str(error) if isinstance(error, ReadError) else 'Invalid input or local service configuration'
