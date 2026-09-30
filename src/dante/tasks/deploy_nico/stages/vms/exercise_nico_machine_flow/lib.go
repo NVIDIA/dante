@@ -14,7 +14,6 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	"github.com/nvidia/dante/src/dante/pkg/log"
-	"github.com/nvidia/dante/src/dante/pkg/report_visualizer"
 	"github.com/nvidia/dante/src/dante/tasks"
 	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/exercise_nico_machine_flow/types"
@@ -110,10 +109,8 @@ func (t stage) run(prior *stages.Results) error {
 		return t.finish(prior, newResult(resolved), err)
 	}
 	insecureSkipVerify := t.conf.APIInsecureSkipVerify != nil && *t.conf.APIInsecureSkipVerify
-	restProxy := report_visualizer.NormalizeNICoRESTProxyConfig(t.workflowConf.Global.Visualizer.NICoRESTProxy)
-	keycloakProxy := report_visualizer.NormalizeKeycloakProxyConfig(t.workflowConf.Global.Visualizer.KeycloakProxy)
 	httpClient := nico.NewLifecycleHTTPClient(
-		machineFlowHTTPClient(restProxy, keycloakProxy, t.conf.APITokenHost, insecureSkipVerify, 30*time.Second),
+		t.machineFlowHTTPClient(insecureSkipVerify, 30*time.Second),
 		insecureSkipVerify,
 	)
 	result := newResult(resolved)

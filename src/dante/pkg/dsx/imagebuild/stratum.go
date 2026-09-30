@@ -101,7 +101,7 @@ func buildStratumSim(client target, execute commandRunner, options StratumOption
 		return "", err
 	}
 	if revision != options.Revision {
-		return "", fmt.Errorf("Stratum checkout resolved to %s, expected %s", revision, options.Revision)
+		return "", fmt.Errorf("stratum checkout resolved to %s, expected %s", revision, options.Revision)
 	}
 	builderImage := "stratumsim-rust-builder:" + revision[:12]
 	if _, err := execute(source, "docker", "build", "-t", builderImage, "-f", "Dockerfile.stratumsim-rust-builder", "."); err != nil {

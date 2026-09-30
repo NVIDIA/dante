@@ -407,6 +407,27 @@ func (s *MachineFlowSession) machineFlowToken(ctx context.Context) (string, Life
 	return s.token, LifecycleOperationResult{}, nil
 }
 
+func (s *MachineFlowSession) renewMachineFlowToken(ctx context.Context, rejectedToken string) (string, error) {
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	// Another request may have renewed the rejected token while this one waited.
+	if s.token != rejectedToken {
+		return s.token, nil
+	}
+	token, _, err := s.client.authenticate(ctx, s.req)
+	if err != nil {
+		return "", err
+	}
+	s.token = token
+	if !s.tokenRefresh.IsZero() {
+		s.tokenRefresh = time.Now().Add(time.Minute)
+	}
+	return token, nil
+}
+
 func (s *MachineFlowSession) doJSONWithToken(ctx context.Context, token, name, method, requestPath, evidencePath string, payload any, expectedStatuses []int, output any) (LifecycleOperationResult, error) {
 	var body io.Reader
 	if payload != nil {
@@ -434,16 +455,15 @@ func (s *MachineFlowSession) doJSONWithToken(ctx context.Context, token, name, m
 	if err == nil && method == http.MethodGet && response.StatusCode == http.StatusUnauthorized {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, lifecycleResponseLimit))
 		response.Body.Close()
-		token, _, authErr := s.client.authenticate(ctx, s.req)
+		renewedToken, authErr := s.renewMachineFlowToken(ctx, token)
 		if authErr != nil {
 			op.StatusCode = http.StatusUnauthorized
 			op.DurationMS = time.Since(started).Milliseconds()
 			op.Message = "renew NICo machine-flow authentication failed"
 			return op, errors.New(op.Message)
 		}
-		s.token = token
 		request = request.Clone(ctx)
-		request.Header.Set("Authorization", "Bearer "+s.token)
+		request.Header.Set("Authorization", "Bearer "+renewedToken)
 		response, err = s.client.httpClient.Do(request)
 	}
 	op.DurationMS = time.Since(started).Milliseconds()

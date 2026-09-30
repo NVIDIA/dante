@@ -1,5 +1,21 @@
 # Dante Agent Guide
 
+## Development-only EC2 Test Environment
+
+The shared EC2 test-environment tooling is intended for `dev`, not `main`:
+
+- `iac/one_shots/aws/dsx-test-hosts/`
+- `src/skills/dsx/manage-ec2-test-environment/`
+- `docs/pages/docs/Using Dante/ec2-test-environment.md`
+- `.github/workflows/dante-ec2-environment.yml`
+- Links, validation jobs, and other integration changes specific to these files.
+
+When preparing or reviewing a `dev` to `main` merge, identify and exclude this
+environment and its integration changes. Do not carry them into `main` unless
+the user explicitly changes this development-only scope. Do not drop unrelated
+DSX or RMS changes while excluding the environment. Include this section itself
+in that exclusion review so the merge instructions do not become stale.
+
 ## Required Lifecycle Skills
 
 The private repository `git@github.com:NVIDIA-dev/devtech-dante-skills.git` is

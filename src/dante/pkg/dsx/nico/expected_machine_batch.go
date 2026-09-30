@@ -41,7 +41,7 @@ func (s *MachineFlowSession) createExpectedMachineBatch(ctx context.Context, spe
 	for i, spec := range specs {
 		i, spec := i, spec
 		group.Go(func() error {
-			session := *s
+			session := s
 			result, observations, err := session.readAndVerifyExpectedResource(ctx, spec, definition, ids[i], nil, ExpectedResourceCreated)
 			readOps[i] = observations
 			if err == nil {
