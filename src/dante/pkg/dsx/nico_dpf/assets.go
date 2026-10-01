@@ -82,7 +82,7 @@ func archiveReference(root fs.FS) (payload []byte, digest string, resultErr erro
 			return nil, "", fmt.Errorf("NICo DPF snapshot input checksum mismatch: %s", entry.Path)
 		}
 		mode := int64(0o644)
-		if strings.HasSuffix(entry.Path, ".sh") || strings.HasSuffix(entry.Path, ".py") || path.Base(entry.Path) == "build" {
+		if bytes.HasPrefix(content, []byte("#!")) || strings.HasSuffix(entry.Path, ".sh") || strings.HasSuffix(entry.Path, ".py") || path.Base(entry.Path) == "build" {
 			mode = 0o755
 		}
 		if err := archive.WriteHeader(&tar.Header{Name: entry.Path, Mode: mode, Size: int64(len(content)), Typeflag: tar.TypeReg}); err != nil {

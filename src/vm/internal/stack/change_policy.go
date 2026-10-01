@@ -19,9 +19,9 @@ const (
 )
 
 var machineSpecStackFields = map[machinespec.Field]string{
-	machinespec.FieldMachineType:        "MachineType",
 	machinespec.FieldImage:              "Image",
 	machinespec.FieldArch:               "Arch",
+	machinespec.FieldMachineType:        "MachineType",
 	machinespec.FieldCPUModel:           "CPUModel",
 	machinespec.FieldSMBIOSManufacturer: "SMBIOS",
 	machinespec.FieldSMBIOSProduct:      "SMBIOS",

@@ -739,7 +739,7 @@ func (s stackApplication) prepareFirmwareBuild(ctx context.Context, request Stac
 				break
 			}
 		}
-		if _, err := s.config.FirmwarePackages.Prepare(ctx, vm.FirmwareImage.Image, digest, arch, ""); err != nil {
+		if _, err := s.config.FirmwarePackages.Prepare(ctx, vm.FirmwareImage.Image, digest, arch, vm.MachineType); err != nil {
 			return err
 		}
 	}

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
-for command in docker go jq python3 packer helm curl ip iptables openssl rg flock sudo skopeo; do
+for command in docker go jq python3 packer helm curl ip iptables openssl rg flock sudo skopeo aarch64-linux-gnu-gcc; do
   command -v "$command" >/dev/null || { echo "required DPF build command missing: $command; run install-nico-vm-prereqs" >&2; exit 1; }
 done
 [[ $(uname -s) == Linux && $(id -u) != 0 && -r /dev/kvm && -w /dev/kvm ]] || {
@@ -19,7 +19,22 @@ esac
 test -s "$DANTE_DPF_SCOUT"
 test -x "$DANTE_DPF_NICO_SOURCE/pxe/mkosi/bin/mkosi"
 python3 -c 'import yaml, tomllib'
-# configure.py enforces a virtio-only topology without native device attachments.
+# Native ARM hosts retain the upstream EL2-capable firmware selection. Check
+# absolute firmware inputs before image builds or any cluster changes.
+python3 - "$DANTE_DPF_SOURCE/examples/nico-local-dpf/vm.yaml" <<'PY'
+import pathlib
+import sys
+import yaml
+
+stack = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text())
+for name, vm in stack["vms"].items():
+    firmware = pathlib.Path(vm["firmware"])
+    # The adapter builds this shared firmware link later.
+    if firmware.name == "host-firmware.fd":
+        continue
+    if not firmware.is_file():
+        raise SystemExit(f"missing firmware for {name}: {firmware}; install the upstream native ARM firmware prerequisites before retrying")
+PY
 # install-nico-vm-prereqs owns runtime installation, host policy and daemon setup;
 # preparation validates that runtime without changing its executable or policy.
 systemctl --user is-active --quiet vm-daemon.service

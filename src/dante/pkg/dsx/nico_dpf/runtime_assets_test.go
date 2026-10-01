@@ -68,7 +68,21 @@ func TestHostAdapterAgainstSnapshot(t *testing.T) {
 		}
 	}
 	command := exec.Command("python3", "test_assets/adapter_test.py", snapshot, "../../../tasks/deploy_nico/stages", "../../../tasks/destroy_nico/stages")
-	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	helper, err := os.ReadFile("test_assets/export_device_sdk.go.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sdkRoot := t.TempDir()
+	helperPath := filepath.Join(t.TempDir(), "main.go")
+	if err := os.WriteFile(helperPath, helper, 0644); err != nil {
+		t.Fatal(err)
+	}
+	export := exec.Command("go", "run", helperPath, sdkRoot)
+	export.Dir = "../../../../vm"
+	if output, err := export.CombinedOutput(); err != nil {
+		t.Fatalf("export vendored device SDK: %v\n%s", err, output)
+	}
+	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1", "DANTE_TEST_DEVICE_SDK="+sdkRoot)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("adapter tests: %v\n%s", err, output)
 	}

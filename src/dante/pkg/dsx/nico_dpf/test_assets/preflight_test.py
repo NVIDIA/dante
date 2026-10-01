@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise preflight's runtime boundary without host or cluster changes."""
 import os
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -22,6 +23,11 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(source.count(boundary), 1)
             prefix = source.split(boundary, 1)[0]
             (root / "kvm").touch()
+            (root / "firmware.fd").touch()
+            (root / "examples/nico-local-dpf").mkdir(parents=True)
+            (root / "examples/nico-local-dpf/vm.yaml").write_text(json.dumps({
+                "vms": {"dpu": {"firmware": str(root / "firmware.fd")},
+                        "host": {"firmware": str(root / "host-firmware.fd")}}}))
             (root / "scout").write_text("fixture")
             (root / "pxe/mkosi/bin").mkdir(parents=True)
             (root / "pxe/mkosi/bin/mkosi").write_text("#!/bin/sh\nexit 0\n")
@@ -48,8 +54,8 @@ systemctl() {
   [[ $* == '--user is-active --quiet vm-daemon.service' ]] || return 89
 }
 docker() { [[ $* == info ]]; }
-python3() { [[ $* == '-c import yaml, tomllib' ]]; }
-for name in go jq packer helm curl ip iptables openssl rg flock skopeo; do
+python3() { "$TEST_PYTHON" "$@"; }
+for name in go jq packer helm curl ip iptables openssl rg flock skopeo aarch64-linux-gnu-gcc; do
   eval "$name() { return 89; }"
 done
 '''
@@ -58,6 +64,7 @@ done
                               'printf "runtime checks complete\\n"\n')
             result = subprocess.run(["bash", str(script)], capture_output=True,
                 text=True, timeout=10, env={**os.environ,
+                    "TEST_PYTHON": sys.executable, "DANTE_DPF_SOURCE": str(root),
                     "TEST_ROOT": str(root), "TEST_DOCTOR_STATUS": str(doctor_status),
                     "VM_BIN": str(root / "vm"), "VM_STATE_DIR": str(root / "state"),
                     "DANTE_DPF_SCOUT": str(root / "scout"),

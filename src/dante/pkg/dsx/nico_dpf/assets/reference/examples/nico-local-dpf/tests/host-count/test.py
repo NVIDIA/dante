@@ -19,6 +19,26 @@ PREFIX = "nico-local-dpf"
 
 
 class HostCountTest(unittest.TestCase):
+    def test_vmaas_hosts_and_control_plane_capacity(self):
+        for architecture in ("aarch64", "x86_64"):
+            with patch("platform.machine", return_value=architecture):
+                stack = RENDERER.render(3)
+            control = stack["vms"][f"{PREFIX}-nico"]
+            self.assertEqual((control["cpus"], control["memory_mib"]), (32, 49152))
+            for number in range(1, 4):
+                host = stack["vms"][f"{PREFIX}-host-{number}"]
+                self.assertEqual((host["cpus"], host["memory_mib"]), (8, 32768))
+                self.assertEqual(host["accelerator"], "kvm")
+                if architecture == "aarch64":
+                    self.assertEqual(host["machine_type"], "virt,virtualization=on")
+                    self.assertEqual(host["cpu_model"], "host,sve=off")
+                    self.assertEqual(host["firmware"], "/opt/qemu-efi-aarch64/QEMU_EFI.fd")
+                else:
+                    self.assertNotIn("machine_type", host)
+                    self.assertEqual(host["cpu_model"], "host")
+                for role in ("dpu", "host-bmc", "dpu-bmc"):
+                    self.assertNotIn("machine_type", stack["vms"][f"{PREFIX}-{role}-{number}"])
+
     def test_dpu_cpu_supports_doca_atomics_without_forcing_native_emulation(self):
         for architecture, accelerator, cpu in (
             ("x86_64", "tcg", "max"), ("amd64", "tcg", "max"),
@@ -35,16 +55,48 @@ class HostCountTest(unittest.TestCase):
                         self.assertEqual(dpu["arch"], "aarch64")
                         self.assertEqual(dpu.get("cpus"), 8)
 
+    def test_each_host_controls_only_its_own_dpu(self):
+        for count in (2, 3, 8):
+            stack = RENDERER.render(count)
+            for number in range(1, count + 1):
+                source = f"board-power-{number}"
+                self.assertTrue(stack["devices"][source]["build"].endswith("devices/power_reset_controller"))
+                bindings = [(name, device) for name, vm in stack["vms"].items()
+                            for device in vm.get("devices", {}).values()
+                            if device["source"] == source]
+                self.assertEqual(len(bindings), 2)
+                for role, port, grant in (("host", "host", "observe"), ("dpu", "chip", "ensure_on")):
+                    binding = stack["vms"][f"{PREFIX}-{role}-{number}"]["devices"]["board_power"]
+                    self.assertEqual(binding, {"source": source, "port": port, "lifecycle": [grant]})
+                self.assertEqual(stack["vms"][f"{PREFIX}-host-{number}"]["devices"]["nic"]["source"],
+                                 f"mlx5nic-{number}")
+
+    def test_dpu_pfs_match_bluefield_addresses(self):
+        for count in (2, 8):
+            stack = RENDERER.render(count)
+            for number in range(1, count + 1):
+                devices = stack["vms"][f"{PREFIX}-dpu-{number}"]["devices"]
+                addresses = sorted(d["pci_address"] for d in devices.values() if "pci_address" in d)
+                self.assertEqual(addresses, ["0000:03:00.0", "0000:03:00.1"])
+
     def test_default_matches_checked_in_topology(self):
         expected = yaml.safe_load((EXAMPLE / "vm.yaml").read_text())
-        for image in expected["images"].values():
-            image["build"] = str(EXAMPLE / image["build"])
+        for device in expected["devices"].values():
+            device["build"] = str(EXAMPLE / device["build"])
         for vm in expected["vms"].values():
             vm["firmware"] = str(EXAMPLE / vm["firmware"])
+            image = vm.get("image")
+            if isinstance(image, dict) and "build" in image:
+                image["build"]["path"] = str(EXAMPLE / image["build"]["path"])
         expected["vms"][f"{PREFIX}-tor"]["max_nic_slots"] = 8
         for number in (1, 2):
             expected["vms"][f"{PREFIX}-dpu-{number}"].update(
                 cpu_model="max", accelerator="tcg")
+        for number in (1, 2):
+            host = expected["vms"][f"{PREFIX}-host-{number}"]
+            host.pop("machine_type")
+            host["cpu_model"] = "host"
+            host["firmware"] = str(EXAMPLE / "host/output/host-firmware.fd")
         with patch("platform.machine", return_value="x86_64"):
             self.assertEqual(RENDERER.render(2), expected)
 
@@ -79,11 +131,11 @@ class HostCountTest(unittest.TestCase):
         for count in (2, 3, 4, 8):
             with self.subTest(count=count):
                 vms = RENDERER.render(count)["vms"]
-                self.assertEqual(vms[f"{PREFIX}-nico"].get("memory_mib"), 24576)
+                self.assertEqual(vms[f"{PREFIX}-nico"].get("memory_mib"), 49152)
                 for number in range(1, count + 1):
                     self.assertGreaterEqual(vms[f"{PREFIX}-host-{number}"].get("memory_mib"), 8192,
                                             "Scout loader and its RAM root filesystem need at least 8 GiB")
-                    self.assertEqual(vms[f"{PREFIX}-dpu-{number}"].get("memory_mib"), 8192)
+                    self.assertEqual(vms[f"{PREFIX}-dpu-{number}"].get("memory_mib"), 12288)
 
     def test_frr_peers_and_health_follow_count(self):
         for count in (2, 3, 4, 8):
