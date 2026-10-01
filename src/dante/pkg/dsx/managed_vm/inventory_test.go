@@ -43,6 +43,15 @@ func TestRuntimeInventoryIncludesNonLauncherAndStoppedVMsWithoutSecrets(t *testi
 	}
 }
 
+func TestDPFTopologyRoles(t *testing.T) {
+	for _, role := range []string{"host", "dpu", "host-bmc", "dpu-bmc"} {
+		items, err := decodeVirtualMachines([]byte(`{"machines":[{"id":"native","name":"nico-local-dpf-` + role + `-1","state":"running"}]}`))
+		if err != nil || len(items) != 1 || items[0].Role != role {
+			t.Fatalf("role %s: %+v %v", role, items, err)
+		}
+	}
+}
+
 func TestNICoInventoryPaginatesAndRejectsWrongScope(t *testing.T) {
 	for _, invalid := range []string{"", "site", "duplicate", "failure"} {
 		t.Run(invalid, func(t *testing.T) {

@@ -43,6 +43,26 @@ func (c Client) request(ctx context.Context, method, url string, payload any) (m
 	}
 	return out, nil
 }
+
+func (c Client) loadScoutConfig(ctx context.Context, url string, payload any) (map[string]any, error) {
+	deadline, ok := ctx.Deadline()
+	if !ok || time.Until(deadline) <= 0 {
+		return nil, fmt.Errorf("Scout configuration submission requires an active workflow deadline")
+	}
+	// Loading a fleet admits its sessions before replying. The ordinary short
+	// read timeout can interrupt this operation after only part of the fleet.
+	client := *c.HTTP
+	client.Timeout = time.Until(deadline)
+	if transport, ok := client.Transport.(*http.Transport); ok {
+		copyTransport := transport.Clone()
+		copyTransport.ResponseHeaderTimeout = client.Timeout
+		client.Transport = copyTransport
+		defer copyTransport.CloseIdleConnections()
+	}
+	c.HTTP = &client
+	return c.request(ctx, http.MethodPost, url, payload)
+}
+
 func (c Client) scout(ctx context.Context, r Request, p plan) (int, error) {
 	raw, e := c.Kube.Kubectl(ctx, nil, "-n", r.Namespace, "get", "pods", "-l", "dante.nvidia.com/simulator-fleet="+r.Name, "-o", "json")
 	if e != nil {
@@ -93,6 +113,9 @@ func (c Client) scout(ctx context.Context, r Request, p plan) (int, error) {
 		if marker != nil {
 			return 0, fmt.Errorf("prior Scout submission has no sessions; inspect persistent Scout state before explicit recovery, registration was not replayed")
 		}
+		if _, e = c.request(ctx, http.MethodPut, base+"/api/v1/settings", map[string]any{"http_api_request_timeout_secs": r.TimeoutSeconds}); e != nil {
+			return 0, fmt.Errorf("could not configure the owned Scout server's fleet submission deadline: %w", e)
+		}
 		marker = map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": meta(r, markerName, r.Namespace), "data": map[string]any{"fingerprint": p.Fingerprint, "phase": "submitting"}}
 		// Create, never apply: two concurrent invocations cannot both submit.
 		data, _ := json.Marshal(marker)
@@ -100,7 +123,7 @@ func (c Client) scout(ctx context.Context, r Request, p plan) (int, error) {
 			return 0, e
 		}
 		config := map[string]any{"name": "DANTE simulator fleet " + r.Name, "version": "1.0", "management_networks": []any{map[string]any{"label": "fleet-scout", "family": "ipv4", "cidr": r.HostNetwork}}, "equipment": equipment}
-		response, e := c.request(ctx, "POST", base+"/api/v1/config/load", config)
+		response, e := c.loadScoutConfig(ctx, base+"/api/v1/config/load", config)
 		if e != nil {
 			return 0, e
 		}
