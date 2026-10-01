@@ -111,6 +111,26 @@ reference bypasses automatic selection for that chart. Version-only and values
 overrides retain registry preference. Deployment-specific values and runtime
 chart modifications are applied locally after retrieving the pristine chart.
 
+For NICo, explicit `chart_registry` settings on `deploy-nico-core`,
+`deploy-nico-rest`, `deploy-nico-flow`, and `deploy-nico-site-agent` select the
+pristine charts during `prepare-nico-lab-config`, before lab values and patches
+are applied. Their original chart names are `nico`, `nico-rest`, `nico-flow`,
+and `nico-rest-site-agent`. Unset release settings preserve preparation's
+overrides. A release-wide repository/version/enablement choice applies to its
+primary chart; explicit `charts` entries apply to the named charts. Parent
+`nico` and nested `nico-flow` selections are independent.
+
+A new explicit release selection requires preparation to run. Skipping it is
+allowed when the workflow retains a successful preparation result with the same
+selection; unrelated stage-only reruns and existing source-only workflows stay
+supported. The release source must be the prepared output. Enabling a release
+cache while preparation caching is disabled is rejected: enable preparation
+caching and disable unwanted charts individually instead. An explicit external
+`chart_path` remains a source override. Internal known leaf paths are protected
+from parent hydration; a custom parent or unknown path inside the prepared
+worktree requires moving the override outside that tree or disabling preparation
+caching.
+
 ## Versions and preservation
 
 Existing published upstream packages retain their exact `Chart.yaml` names and

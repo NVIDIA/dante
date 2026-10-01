@@ -33,6 +33,9 @@ func Run(w tasks.WorkflowConfig, conf types.Config, prior *stages.Results) (*typ
 
 func (t stage) run(prior *stages.Results) error {
 	if t.conf.Skip != nil && *t.conf.Skip {
+		if err := t.conf.ValidateSkippedChartSelection(prior.PrepareNicoLabConfig); err != nil {
+			return err
+		}
 		log.Notice(stageName + " skipped")
 		return nil
 	}
@@ -64,7 +67,8 @@ func (t stage) run(prior *stages.Results) error {
 		return err
 	}
 	prior.PrepareNicoLabConfig = &types.Result{
-		RMSAPIURL: result.RMSAPIURL, RMSEnforceTLS: result.RMSEnforceTLS,
+		ChartSelection: t.conf.ChartSelectionFingerprint(),
+		RMSAPIURL:      result.RMSAPIURL, RMSEnforceTLS: result.RMSEnforceTLS,
 		DPFEnabled: result.DPFEnabled,
 		SourcePath: result.SourcePath, SiteName: result.SiteName,
 		MetalLBInternalRange: result.MetalLBInternalRange, MetalLBExternalRange: result.MetalLBExternalRange,

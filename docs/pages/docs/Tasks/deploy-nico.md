@@ -40,6 +40,47 @@ targeted with `--resume-from`; to repeat part of a deployment, run
 idempotent and reuse existing state). [destroy-nico](destroy-nico.md) is the
 matching teardown task.
 
+### Helm chart selection
+
+`chart_registry` inherits [the shared chart registry configuration](publish-dsx-charts.md#shared-chart-selection).
+Primary release charts are selected while `prepare-nico-lab-config` still has a
+pristine worktree; generated values and local patches are applied afterwards.
+
+| Scope | Preparation behavior |
+| --- | --- |
+| `prepare-nico-lab-config.chart_registry` | Base policy for pristine source charts. Unset release settings preserve its overrides. |
+| `deploy-nico-core.chart_registry` | Explicit common settings select `nico`; explicit `charts` entries select their original chart names. |
+| `deploy-nico-rest.chart_registry` | Explicit common settings select `nico-rest`. |
+| `deploy-nico-flow.chart_registry` | Explicit common settings select `nico-flow`, independently of parent `nico`. |
+| `deploy-nico-site-agent.chart_registry` | Explicit common settings select `nico-rest-site-agent`. |
+| Release `chart_path` | An explicit external path uses that source chart. Known leaf roots inside the prepared tree are protected from parent hydration; custom parent or unknown internal paths require moving the chart outside the tree or disabling preparation caching. |
+
+For example, retain Core's published chart while keeping Flow's pristine source:
+
+```yaml
+tasks:
+  deploy-nico:
+    prepare-nico-lab-config:
+      skip: false
+    deploy-nico-core:
+      chart_registry:
+        repository: oci://nvcr.io/0494871591892252/devtech-core
+    deploy-nico-flow:
+      chart_registry:
+        enabled: false
+```
+
+A release selection must use `prepare-nico-lab-config.output_path` as its source.
+When changing that selection, run preparation again; skipping it requires a
+retained preparation result with the same chart-selection fingerprint. Existing
+workflows that reuse a prepared source without explicit release overrides, and
+invocations that skip or do not manage the affected releases, retain their prior
+behavior. Enabling a release's cache while preparation caching is disabled is
+an error; enable preparation caching and opt out unwanted charts individually.
+Disabling a parent chart does not disable an independently selected nested chart.
+Conflicting release selections for one chart must be consolidated under
+`prepare-nico-lab-config.chart_registry`.
+
 ## Selection Flags
 
 These top-level keys are what most operators change. All are optional.
