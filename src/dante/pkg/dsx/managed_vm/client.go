@@ -69,6 +69,19 @@ func ValidateRequest(r Request) error {
 }
 
 func ValidateConfig(c Config) error {
+	if c.InventoryOnly != nil && *c.InventoryOnly {
+		for _, p := range []string{c.RuntimeDirectory, c.WorkingDirectory, c.ExpectedMachineFile, c.JobsDirectory} {
+			if !filepath.IsAbs(p) {
+				return fmt.Errorf("managed VM paths must be absolute")
+			}
+		}
+		for _, p := range []string{c.ExpectedMachineFile, filepath.Join(c.WorkingDirectory, "bin", "vm")} {
+			if _, err := os.Stat(p); err != nil {
+				return fmt.Errorf("managed VM dependency is unavailable: %s", p)
+			}
+		}
+		return nil
+	}
 	for _, p := range []string{c.RuntimeDirectory, c.WorkingDirectory, c.ManifestFile, c.ExpectedMachineFile, c.JobsDirectory, c.KubectlPath} {
 		if !filepath.IsAbs(p) {
 			return fmt.Errorf("managed VM paths must be absolute")

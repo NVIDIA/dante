@@ -57,6 +57,27 @@ func TestManagedVMCreationGuards(t *testing.T) {
 	}
 }
 
+func TestManagedVMInventoryOnlyRejectsCreateAndResume(t *testing.T) {
+	h := &managedVMHandler{config: managed_vm.Config{JobsDirectory: t.TempDir(), InventoryOnly: func() *bool { v := true; return &v }()}, token: "token", run: func(context.Context, managed_vm.Config, managed_vm.Job) { t.Error("unexpected VM mutation") }}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "http://dante.test/api/managed-vms", nil))
+	var snapshot map[string]any
+	if json.Unmarshal(w.Body.Bytes(), &snapshot) != nil || snapshot["creationEnabled"] != false || snapshot["enabled"] != true {
+		t.Fatal(w.Body.String())
+	}
+	for _, query := range []string{"", "?retry=existing"} {
+		r := httptest.NewRequest("POST", "http://dante.test/api/managed-vms"+query, strings.NewReader(`{"name":"test-vm","cpus":4,"memoryMiB":16384}`))
+		r.Header.Set("Origin", "http://dante.test")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Dante-VM-Token", "token")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 405 || w.Header().Get("Allow") != "GET" {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+}
+
 func TestManagedVMResumeDoesNotCreateAnotherJob(t *testing.T) {
 	done := make(chan struct{})
 	defer close(done)

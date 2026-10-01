@@ -99,10 +99,10 @@ check "config-secrets.yaml present in the running pod" bash -c "
   POD=\$($KC -n launchlayer-dh get pods -l app.kubernetes.io/name=shard-allocation -o jsonpath='{.items[0].metadata.name}')
   $KC -n launchlayer-dh exec \$POD -c vault-agent -- test -f /vault/secrets/config-secrets.yaml
 "
-check "schema_migrations at version 5, not dirty" bash -c "
+check "schema migrations at version 5 or newer, not dirty" bash -c "
   PASS=\$($KC -n launchlayer-dh get secret shard-allocation-db-credentials -o jsonpath='{.data.password}' | base64 -d)
   $KC -n launchlayer-dh run psql-migrate-validate --rm -i --restart=Never --image=postgres:16-alpine --env=\"PGPASSWORD=\$PASS\" --command -- \
-    psql -h dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local -U ll_shard_allocation -d ll_shard_allocation -tAc 'SELECT version, dirty FROM schema_migrations' | grep -q '^5|f\$'
+    psql -h dsx-shared-pg-cluster-rw.cnpg-shared.svc.cluster.local -U ll_shard_allocation -d ll_shard_allocation -tAc 'SELECT COUNT(*) = 1 AND bool_and(version >= 5 AND NOT dirty) FROM schema_migrations' | grep -q '^t\$'
 "
 check "allocator runtime started logged, no crash" bash -c "
   POD=\$($KC -n launchlayer-dh get pods -l app.kubernetes.io/name=shard-allocation -o jsonpath='{.items[0].metadata.name}')

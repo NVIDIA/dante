@@ -50,6 +50,33 @@ func TestGetDoesNotConfuseFailuresWithAbsence(t *testing.T) {
 	}
 }
 
+func TestExecDoesNotPassKubeconfigToContainer(t *testing.T) {
+	command := []string{"sh", "-c", "cat", "literal argument"}
+	client := NewWithRunner(runnerFunc(func(_ context.Context, input []byte, args ...string) ([]byte, error) {
+		separator := -1
+		for i, arg := range args {
+			if arg == "--" {
+				separator = i
+				break
+			}
+		}
+		if separator < 0 || !reflect.DeepEqual(args[separator+1:], command) {
+			t.Fatalf("container command changed: %q", args)
+		}
+		if separator < 2 || !reflect.DeepEqual(args[separator-2:separator], []string{"--kubeconfig", "/tmp/config with spaces"}) {
+			t.Fatalf("missing Kubernetes connection options: %q", args)
+		}
+		if string(input) != "opaque stdin" {
+			t.Fatal("exec stdin changed")
+		}
+		return nil, nil
+	}), "/tmp/config with spaces", false)
+	args := append([]string{"-n", "lab", "exec", "-i", "pod", "--"}, command...)
+	if _, err := client.Kubectl(context.Background(), []byte("opaque stdin"), args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDryRunAndCancellationNeverCallRunner(t *testing.T) {
 	client := NewWithRunner(runnerFunc(func(context.Context, []byte, ...string) ([]byte, error) {
 		t.Fatal("unexpected side effect")

@@ -68,6 +68,22 @@ func TestExpectedInventoryListsOnceAndPreservesOtherSite(t *testing.T) {
 	}
 }
 
+func TestExpectedInventoryBindsPreparedRecordsToImportSite(t *testing.T) {
+	registered := expectedResourceTestSpec(ExpectedMachineResource)
+	prepared := registered
+	prepared.SiteID = ""
+	server := &expectedResourceTestServer{pages: map[int][]map[string]any{
+		1: {expectedResourceResponse("existing-machine", registered)},
+	}}
+	result, _, err := server.session(t).ReconcileExpectedInventory(context.Background(), registered.SiteID, []string{"protected-site"}, []ExpectedResourceSpec{prepared})
+	assert.NilError(t, err)
+	assert.Equal(t, len(result), 1)
+	assert.Equal(t, result[0].ID, "existing-machine")
+	assert.Equal(t, result[0].Action, ExpectedResourceUnchanged)
+	assert.Equal(t, server.postCount, 0)
+	assert.Equal(t, prepared.SiteID, "")
+}
+
 func TestExpectedInventoryDryRunAndCancellation(t *testing.T) {
 	spec := expectedResourceTestSpec(ExpectedMachineResource)
 	session := &MachineFlowSession{dryRun: true}

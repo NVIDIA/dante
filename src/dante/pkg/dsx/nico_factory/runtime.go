@@ -126,18 +126,28 @@ func (c Client) preflight(ctx context.Context, r Request, p plan) (map[string]an
 	return deployment, config, nil
 }
 func enableExplorer(config map[string]any) error {
-	found := 0
 	re := regexp.MustCompile(`(?ms)^\[site_explorer\]\s*\n.*?(?:\z|\n\[)`)
-	for key, value := range obj(config["data"]) {
-		if !strings.HasSuffix(key, ".toml") {
-			continue
+	data := obj(config["data"])
+	sections := map[string][]int{}
+	for key, value := range data {
+		if strings.HasSuffix(key, ".toml") {
+			locations := re.FindAllStringIndex(str(value), -1)
+			if len(locations) > 1 {
+				return fmt.Errorf("expected exactly one site_explorer TOML section")
+			}
+			if len(locations) == 1 {
+				sections[key] = locations[0]
+			}
 		}
-		text := str(value)
-		loc := re.FindStringIndex(text)
-		if loc == nil {
-			continue
-		}
-		found++
+	}
+	// Core charts publish both names while consumers migrate from carbide to nico.
+	// Only accept these aliases when the complete configuration is identical.
+	aliases := len(sections) == 2 && sections["carbide-api-site-config.toml"] != nil && sections["nico-api-site-config.toml"] != nil && data["carbide-api-site-config.toml"] == data["nico-api-site-config.toml"]
+	if len(sections) != 1 && !aliases {
+		return fmt.Errorf("expected exactly one site_explorer TOML section or identical Core configuration aliases")
+	}
+	for key, loc := range sections {
+		text := str(data[key])
 		end := loc[1]
 		if strings.HasSuffix(text[loc[0]:end], "\n[") {
 			end -= 2
@@ -152,10 +162,7 @@ func enableExplorer(config map[string]any) error {
 				section = strings.TrimRight(section, "\n") + "\n" + setting + "\n"
 			}
 		}
-		obj(config["data"])[key] = text[:loc[0]] + section + text[end:]
-	}
-	if found != 1 {
-		return fmt.Errorf("expected exactly one site_explorer TOML section")
+		data[key] = text[:loc[0]] + section + text[end:]
 	}
 	return nil
 }

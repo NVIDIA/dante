@@ -64,8 +64,21 @@ func (c *Client) command(ctx context.Context, tool string, input []byte, args ..
 		return nil, fmt.Errorf("cluster command runner is required")
 	}
 	argv := append([]string{tool}, args...)
+	// Keep exec's container command untouched. Other operations retain their
+	// existing argument order, including Helm's post-renderer transport.
 	if c.kubeconfig != "" {
+		position := len(args)
+		if tool == "kubectl" {
+			for i, arg := range args {
+				if arg == "--" {
+					position = i
+					break
+				}
+			}
+		}
+		argv = append([]string{tool}, args[:position]...)
 		argv = append(argv, "--kubeconfig", c.kubeconfig)
+		argv = append(argv, args[position:]...)
 	}
 	return c.runner.Run(ctx, input, argv...)
 }
