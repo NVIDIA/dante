@@ -65,6 +65,18 @@ so NICo does not install its own RMS.
 
 ## Image selection and chart values
 
+When `global.image_registry.repository` or the task's `image_registry.repository`
+is configured, source-backed deployment checks the `rms` image first. Its default
+path is `rms-api`, and its tag is the pinned source commit's first 12 characters
+(or `0.0.1` without a known version). Per-image settings under
+`image_registry.images.rms` can override `repository`, `path`, and `tag`;
+`image_registry.tag` overrides the common version. A cache hit is pulled and
+republished to the MicroK8s registry without building. Missing images are built
+and published to both registries. Registry errors stop deployment. An absent
+default Helm chart is still fetched from the pinned source checkout; use
+`chart_path` for a separately staged chart. Explicit `image_repository` and
+`image_tag` remain authoritative prebuilt-image inputs.
+
 For a source build, set `revision` and an absolute `source_path` on the
 MicroK8s host. The SSH user needs Git, Docker, and MicroK8s access without sudo,
 plus noninteractive access to the repository. The Linux host also needs Bash,
@@ -122,6 +134,9 @@ manifest, using the target's existing `kubectl` (or `microk8s kubectl`).
 
 | Parameter | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
+| `image_registry.repository` | string | Inherits global repository | No | Shared registry base for reusable DSX images. |
+| `image_registry.tag` | string | Source version, then `0.0.1` | No | Optional common image tag. |
+| `image_registry.images` | map | Inherits global overrides | No | Per-image `repository`, `path`, and `tag` overrides. |
 | `skip` | boolean | `false` | No | Skip deployment. |
 | `repository` | string | `https://github.com/dsx-ai-factory/nv-rms.git` | Source build | RMS Git repository. |
 | `revision` | string | — | Source build | Git ref to fetch; pin an immutable commit for reproducibility. |

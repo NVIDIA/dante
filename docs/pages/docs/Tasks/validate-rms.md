@@ -51,6 +51,9 @@ The example workspace sets `max_retries: 2` and `retry_duration: 10s` on `valida
 
 | Parameter | Type | Default | Required | Description |
 |---|---|---|---|---|
+| `image_registry.repository` | string | Inherits global repository | No | Shared registry base for reusable DSX images. |
+| `image_registry.tag` | string | Source version, then `0.0.1` | No | Optional common image tag. |
+| `image_registry.images` | map | Inherits global overrides | No | Per-image `repository`, `path`, and `tag` overrides. |
 | `skip` | boolean | `false` | No | Skip the task. |
 | `test_group` | string | empty | No | Procedure-defined group ID. Empty runs the complete grouped procedure once. |
 | `runtime_dir` | string | `rms-test-runtime` | No | Workspace directory containing DANTE's staged RMS test runtime. |
@@ -91,3 +94,5 @@ Run one group by setting `tasks.validate-rms.test_group` in `dante.yaml`, then r
 ## Output
 
 The result records every group and test-step result, exact source revisions, procedure and runtime configuration digests, and the task's test and diagnostic log paths. MicroK8s results also record the pinned RMS, device, and runner image digests. A dry-run records runner actions and never reports tests as passed.
+
+Registry settings under `image_registry` inherit `global.image_registry`. Configure the same repository and image selections throughout the Compose build, deploy, and validation lifecycle so validation checks the pinned image IDs without requiring source checkout access on cache hits.

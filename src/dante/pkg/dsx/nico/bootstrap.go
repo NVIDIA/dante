@@ -389,12 +389,23 @@ kubectl exec -n postgres "${primary}" -- su postgres -c "psql -d nico_rest -tAc 
 }
 
 func (c Client) runBashOutput(directory, script string) (string, error) {
+	return c.runBashOutputWithEnv(directory, script, nil)
+}
+
+func (c Client) runBashOutputWithEnv(directory, script string, env map[string]string) (string, error) {
 	if c.remote {
-		return c.remoteScript(c.withRemoteKubeconfig(remoteWorkingDirectory(directory)+script), nil)
+		return c.remoteScript(c.withRemoteKubeconfig(remoteWorkingDirectory(directory)+script), env)
+	}
+	script, env, err := c.wrapChartScript(script, env)
+	if err != nil {
+		return "", err
 	}
 	cmd := dante_exec.Command("bash", "-c", script)
 	cmd.Dir = directory
 	cmd.Env = filteredEnvironment(false)
+	for key, value := range env {
+		cmd.Env = append(cmd.Env, key+"="+value)
+	}
 	if c.kubeconfigPath != "" {
 		cmd.Env = append(cmd.Env, "KUBECONFIG="+c.kubeconfigPath)
 	}
@@ -448,9 +459,17 @@ func (c Client) runBashWithEnv(directory, script string, env map[string]string) 
 		_, err := c.remoteScript(c.withRemoteKubeconfig(remoteWorkingDirectory(directory)+script), env)
 		return err
 	}
+	var err error
+	script, env, err = c.wrapChartScript(script, env)
+	if err != nil {
+		return err
+	}
 	cmd := dante_exec.Command("bash", "-c", script)
 	cmd.Dir = directory
 	cmd.Env = filteredEnvironment(false)
+	for key, value := range env {
+		cmd.Env = append(cmd.Env, key+"="+value)
+	}
 	if c.kubeconfigPath != "" {
 		cmd.Env = append(cmd.Env, "KUBECONFIG="+c.kubeconfigPath)
 	}
@@ -492,7 +511,7 @@ func filteredEnvironment(includeInstaller bool) []string {
 
 func isSensitiveEnvironmentKey(key string) bool {
 	upper := strings.ToUpper(key)
-	return strings.Contains(upper, "PASSWORD") || strings.Contains(upper, "SECRET") || strings.Contains(upper, "TOKEN") || strings.HasSuffix(upper, "_KEY")
+	return strings.Contains(upper, "PASSWORD") || strings.Contains(upper, "SECRET") || strings.Contains(upper, "TOKEN") || strings.HasSuffix(upper, "_KEY") || upper == "DANTE_CHART_SOURCE_KEYS"
 }
 
 func shellQuote(value string) string {

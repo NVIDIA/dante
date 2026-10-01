@@ -75,9 +75,16 @@ The key stays on the workstation and is mounted read-only into DANTE.
 | Option | Default | Behavior |
 | --- | --- | --- |
 | `--dpf` / `--no-dpf` | `--no-dpf` | Enable or disable DPF in the generated NICo workspace. |
-| `--dpf-host-arch` | `arm64` | `arm64` selects `images-arm64`; `amd64` selects `images-all` to include x86 host PXE artifacts. DPF builds its own modeled ARM firmware. |
+| `--dpf-host-arch` | `arm64` | `arm64` selects `images` for native services; `amd64` selects `images-all` to include x86 host PXE artifacts. DPF builds its own modeled ARM firmware. |
 | `--machines` | `3` | DPF deployment requires exactly three managed hosts. |
 | `--minimum-disk-gb` | `300` with DPF | Free-space floor for the remote build checkout. |
+
+ARM64 DPF uses the native service target for both registry cache hits and
+source builds, including source revisions without
+`images-machine-validation-arm`. `prepare-nico-dpf` builds its modeled
+firmware. The DPF lifecycle verifies OperationalReady, Expected Machine
+associations, and MachineReady; the separate machine-validation artifact is
+used by the non-DPF lifecycle.
 
 The generator sets the top-level `deploy-nico.dpf_lifecycle.enabled` and
 `destroy-nico.dpf_lifecycle.enabled` selectors, which run the DPF stages and

@@ -353,8 +353,15 @@ type machineATronSSHExecution struct {
 	err     error
 }
 
-func newMachineATronCaptureSSHClient(t *testing.T) (*cryptossh.Client, <-chan machineATronSSHExecution) {
+func newMachineATronCaptureSSHClient(t *testing.T, exitStatuses ...uint32) (*cryptossh.Client, <-chan machineATronSSHExecution) {
 	t.Helper()
+	var exitStatus uint32
+	if len(exitStatuses) > 1 {
+		t.Fatal("SSH fixture accepts at most one exit status")
+	}
+	if len(exitStatuses) == 1 {
+		exitStatus = exitStatuses[0]
+	}
 
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	assert.NilError(t, err)
@@ -366,7 +373,7 @@ func newMachineATronCaptureSSHClient(t *testing.T) (*cryptossh.Client, <-chan ma
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	assert.NilError(t, err)
 	capture := make(chan machineATronSSHExecution, 1)
-	go serveMachineATronSSHExecution(listener, serverConfig, capture)
+	go serveMachineATronSSHExecution(listener, serverConfig, capture, exitStatus)
 
 	client, err := cryptossh.Dial("tcp", listener.Addr().String(), &cryptossh.ClientConfig{
 		User:            "machine-a-tron-test",
@@ -385,6 +392,7 @@ func serveMachineATronSSHExecution(
 	listener net.Listener,
 	config *cryptossh.ServerConfig,
 	capture chan<- machineATronSSHExecution,
+	exitStatus uint32,
 ) {
 	connection, err := listener.Accept()
 	if err != nil {
@@ -434,7 +442,7 @@ func serveMachineATronSSHExecution(
 		}
 		stdin, err := io.ReadAll(channel)
 		capture <- machineATronSSHExecution{command: payload.Command, stdin: stdin, err: err}
-		_, _ = channel.SendRequest("exit-status", false, cryptossh.Marshal(struct{ Status uint32 }{Status: 0}))
+		_, _ = channel.SendRequest("exit-status", false, cryptossh.Marshal(struct{ Status uint32 }{Status: exitStatus}))
 		return
 	}
 	capture <- machineATronSSHExecution{err: fmt.Errorf("SSH session closed without an exec request")}

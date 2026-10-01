@@ -7,7 +7,18 @@
 # The deploy workflow keeps the deployment running. Cleanup retains MicroK8s,
 # registry, source checkouts, images, and the installed VM runtime.
 
+ngc:
+  # Your NGC key for Docker and Helm NVCR login; empty uses NGC_PERSONAL_API_KEY or existing tool authentication.
+  api_key: ""
+
 global:
+  chart_registry:
+    repository: oci://nvcr.io/0494871591892252/devtech-core
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
+    images:
+      nico-vm-bmc-mock:
+        tag: f61be75cfaae
   environment: microk8s
   exec_mode: standard
   dry_run_action_log_enabled: false
@@ -103,10 +114,16 @@ tasks:
       port: 5000
       data_volume: nico-registry-data
     build-nico-images:
+      image_registry:
+        # Other components retain their original image names and the build tag.
+        images:
+          nico:
+            path: nico
+            tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
       source_path: /home/username1/nico/infra-controller-fork
       registry: nico-host-1:5000/nico
       tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
-      target: images-arm64
+      target: images
       builder_name: dante-nico-nico-host-1
       registry_insecure: true
       include_machine_a_tron: false
@@ -221,6 +238,8 @@ tasks:
         global.image.tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
       timeout_seconds: 1800
     deploy-nico-vms:
+      bmc_source_repository: https://github.com/dsx-ai-factory/infra-controller.git
+      bmc_source_revision: f61be75cfaaea41c6bd86806246c7430b7649f65
       working_directory: /home/username1/nico/vm
       infra_controller_path: /home/username1/nico/infra-controller-fork-dante-lab
       kubeconfig_path: /home/username1/.kube/config

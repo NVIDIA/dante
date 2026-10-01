@@ -21,7 +21,9 @@ type Task struct {
 }
 
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
-	return &Task{c.Tasks.PrepareNicoSimulatorSite, c}, nil
+	conf := c.Tasks.PrepareNicoSimulatorSite
+	conf.ChartRegistry = conf.ChartRegistry.WithDefaults(c.ChartRegistryDefaults())
+	return &Task{conf, c}, nil
 }
 func (t Task) GetName() string { return TaskName }
 func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
@@ -49,7 +51,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 			return r, e
 		}
 		defer closeSSH()
-		client.Kube = kube.NewRemote(ssh, t.workflow.GetKubeConfig(r), false)
+		client.Kube = kube.NewRemote(ssh, t.workflow.GetKubeConfig(r), false).WithChartRegistry(t.conf.ChartRegistry)
 	}
 	result, e := client.PrepareSite(context.Background(), req)
 	r.PrepareNicoSimulatorSite = &result

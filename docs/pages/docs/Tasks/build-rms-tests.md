@@ -9,14 +9,33 @@ SPDX-License-Identifier: Apache-2.0
 
 `build-rms-tests` stages DANTE's embedded RMS test runtime and generates the 42-rack VR NVL72 topology from deterministic rack, address, and device formulas. It validates a clean, pinned nv-rms checkout and builds the RMS service image without changing the source checkout. DANTE does not clone or fetch nv-rms. The configured revision must already exist in the local checkout and resolve to its `HEAD`.
 
-The task does not build the runner image or device-environment image. Build `dante-local-run:latest` from `Dockerfile.dante` before running this task, or set `DANTE_RMS_TEST_RUNNER_IMAGE` to another local DANTE image containing `/bin/rms-test-runner`. The task resolves the runner and device-environment images before the build, builds the RMS service image, then resolves all three images to immutable IDs. Docker may pull base layers referenced by the embedded RMS Dockerfile, but DANTE never pulls RMS source. Build output is streamed into the active DANTE task log for the Visualizer and retained in `build.log`. The task records the RMS revision, all three image IDs, and SHA-256 digests for the embedded runtime, procedure, and generated VR NVL72 configuration in `runtime.json`.
+With `image_registry` enabled, the task first pulls all three configured images.
+Only missing images are built and published. Authentication, network, and platform
+errors stop the task. Cache hits need no source checkout; fallback builds require
+clean pinned source paths. The keys are `rms-test-service`,
+`rms-test-device-environment`, and `rms-test-runner`, with default image names
+`rms-test-service`, `rms-test-device-environment`, and `dante-local-run`, respectively. RMS and device tags default to the first 12 characters of a pinned
+source commit; the runner defaults to `0.0.1`. The task records immutable local
+image IDs and the embedded runtime/procedure/configuration digests in `runtime.json`.
+
+Without an image registry, the original local-image behavior remains: prebuild
+`dante-local-run:latest` and `rms-test-device-environment:local`, then this task
+builds only RMS. The environment variables `DANTE_RMS_TEST_RUNNER_IMAGE`,
+`RMS_TEST_DEVICE_ENVIRONMENT_IMAGE`, and `RMS_TEST_RMS_IMAGE` select local aliases.
+
 
 ## Parameters
 
 | Parameter | Type | Default | Required | Description |
 |---|---|---|---|---|
+| `image_registry.repository` | string | Inherits `global.image_registry.repository` | No | Shared registry base used to pull existing images and publish missing source builds. |
+| `image_registry.tag` | string | Existing source version, then `0.0.1` | No | Optional common tag override. |
+| `image_registry.images` | map | Inherits global overrides | No | Per-image `repository`, `path`, and `tag` overrides. |
 | `skip` | boolean | `false` | No | Skip the task. |
 | `runtime_dir` | string | `rms-test-runtime` | No | Workspace directory where DANTE stages its embedded RMS test runtime. |
+| `dante_source_path` | string | - | Runner cache miss | DANTE Go module containing `cmd/rms-test-runner`. |
+| `device_source_path` | string | - | Device cache miss | Clean Stratum source checkout. |
+| `device_revision` | string | - | Device cache miss | Pinned Stratum commit. |
 | `rms_path` | string | - | Yes | Clean nv-rms checkout. |
 | `rms_revision` | string | - | Yes | Required nv-rms commit or ref. |
 | `rack_profile` | string | `vr_nvl72` | No | Rack profile. Only `vr_nvl72` is accepted. |
@@ -26,6 +45,7 @@ The task does not build the runner image or device-environment image. Build `dan
 | `rack_id` | string | rack 1 UUID | No | UUID `00000000-0000-4000-8000-NNNNNNNNNNNN` for `rack_index`. |
 | `compose_project` | string | `dante-rms-test` | No | Isolated Compose project name. |
 | `output_dir` | string | `rms-tests` | No | Lifecycle logs and runtime metadata. |
+| `platform` | string | `linux/arm64` | No | Image platform, `linux/arm64` or `linux/amd64`. |
 | `timeout` | duration | `4h` | No | Maximum validation and build duration. |
 
 ## Example

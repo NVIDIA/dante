@@ -7,12 +7,24 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Synopsis
 
-The Launch Layer, Exchange and VMaaS application deploy tasks accept
-`build_images: true`. The default is `false`, preserving published-image
-installation. Builds run on the machine running DANTE. Each image is saved to a
-local archive, streamed over the task's SSH connection into `docker load` on the
-target, and pushed from that target to the selected registry. Helm runs only
-after every selected image has been published successfully.
+Set `global.image_registry.repository` to reuse DSX images between test runs.
+Each enabled task resolves its image references, checks the registry and pulls
+available images. Missing images are built from the task's configured source
+and published before deployment. Authentication failures, connection errors and
+platform mismatches fail the task instead of silently starting a source build.
+
+With `ngc.api_key` and an NVCR cache, these tasks also create or update the
+Dante-owned `dante-dsx-registry` Kubernetes pull secret before their Helm
+deployment. It is created in the selected Launch Layer or Exchange deployment
+namespaces and used for the cached application images. Existing upstream
+Launch Layer credentials remain separate. An explicit `image_build.pull_secret`
+selects an existing caller-managed secret instead; Dante does not overwrite it.
+
+Use [publish-dsx-images](publish-dsx-images.md) to populate the repository ahead
+of test runs. Without `image_registry`, the existing `build_images` option keeps
+its original behavior: `false` installs the configured published images;
+`true` builds source images on the runner, transfers them to the target Docker
+daemon and publishes them before Helm runs.
 
 ## Supported tasks
 
@@ -48,12 +60,17 @@ chart, release and deployment options.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `build_images` | boolean | `false` | Enable clone, build, transfer, push and image overrides. |
+| `build_images` | boolean | `false` | Enable the original source-build path when no shared image repository is configured. |
+| `image_registry.repository` | string | inherit global | Base repository for cached images; task values override `global.image_registry.repository`. |
+| `image_registry.tag` | string | existing version or `0.0.1` | Optional common tag override for this task. |
+| `image_registry.images.<key>.repository` | string | inherit task/global | Optional base repository for one image. |
+| `image_registry.images.<key>.path` | string | `<key>` | Relative image path; Launch Layer keys are `mono-<service>` and Exchange uses `auth-callout`. |
+| `image_registry.images.<key>.tag` | string | inherit task/global or existing version | Tag override for one image. |
 | `gitlab_repo` | string | unset | Required when building. GitLab HTTPS, SSH, or `git@host:group/repo.git` URL. Embedded credentials are rejected; use the runner's configured Git authentication. |
 | `image_build.git_ref` | string | unset | Required when building. Branch, tag, or full commit ID fetched from the repository. |
 | `image_build.registry` | string | `nvcr.io/0494871591892252/devtech-core` | Destination registry and namespace, without scheme, tag or digest. |
 | `image_build.platform` | string | `linux/arm64` | `linux/arm64` or `linux/amd64`; must match workload nodes. |
-| `image_build.pull_secret` | string | unset | Existing Kubernetes pull-secret name in each affected namespace. Empty retains chart-configured secrets. |
+| `image_build.pull_secret` | string | automatic for NVCR cache with `ngc.api_key` | An explicit value selects an existing caller-managed Kubernetes pull secret. Empty selects Dante's owned `dante-dsx-registry` for authenticated NVCR caching; otherwise retains chart-configured secrets. |
 
 ## Requirements
 
@@ -69,19 +86,28 @@ images from the registry.
 The source checkout does not replace the Helm chart. Select a compatible chart
 using `launch_layer_version`, `chart`, or Exchange's `releases` overrides.
 The generated image values are applied last, after user-supplied values files.
-Images use a tag containing the resolved source commit, architecture and unique
-build suffix so repeated builds do not reuse cached tags. LL repositories are
-named `mono-<service>`; Exchange uses `auth-callout`.
+With the shared repository enabled, known versions are retained: Launch Layer
+uses its configured source ref and Exchange uses its configured release tag.
+Images without a known version start at `0.0.1`. Increase the tag when the source
+or build inputs change. The legacy source-build path retains its generated
+commit/architecture/build-suffix tags.
+
+The NVCR team namespace accepts one image name after `devtech-core`; use
+`mono-settings`, `auth-callout`, and similar names. An extra `/dsx/`
+level is rejected by that registry.
 
 ## Example
 
-Merge these task settings into an existing DSX workspace. Replace the Exchange
-mirror URL with your GitLab repository. The registry pull secret must already
-exist in `launchlayer-csc`, `launchlayer-dh`, `event-bus-csc` and `event-bus-dh`.
+Merge these task settings into an existing DSX workspace. This example explicitly
+selects a caller-managed registry pull secret, which must already exist in
+`launchlayer-csc`, `launchlayer-dh`, `event-bus-csc` and `event-bus-dh`. To use
+automatic creation from `ngc.api_key`, omit the four `pull_secret` overrides.
 Run the existing workflows in their prerequisite order.
 
 ```yaml
 global:
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
   block_on_exit: always
   visualizer:
     enabled: true
@@ -92,41 +118,51 @@ global:
 
 tasks:
   deploy-launch-layer-dh:
-    build_images: true
     gitlab_repo: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
     image_build:
       git_ref: v1.1.0-rc.11
       platform: linux/arm64
       pull_secret: devtech-core-registry
   deploy-launch-layer-csc:
-    build_images: true
+    image_registry:
+      images:
+        mono-settings:
+          # Other images inherit the global repository and default path.
+          repository: nvcr.io/0494871591892252/devtech-core
+          path: mono-settings
+          tag: v1.1.0-rc.11
     gitlab_repo: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
     image_build:
       git_ref: v1.1.0-rc.11
       pull_secret: devtech-core-registry
   enable-vmaas-dh-services:
-    build_images: true
     gitlab_repo: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
     image_build:
       git_ref: v1.1.0-rc.11
       pull_secret: devtech-core-registry
   deploy-event-bus:
-    build_images: true
-    gitlab_repo: git@gitlab.example.com:team/dsx-exchange.git
+    gitlab_repo: https://github.com/NVIDIA/dsx-exchange.git
     image_build:
       git_ref: v2.9.0
-      registry: nvcr.io/0494871591892252/devtech-core
       pull_secret: devtech-core-registry
 ```
 
 ## Repeated runs, failures and dry-run
 
-Each enabled task performs a fresh checkout and build; Docker's build cache can
-reuse layers. The VMaaS task inherits DH chart values from the DH result in the
-same workflow run when it inherits that chart. It can then reuse those images
-with `build_images: false`, or build a new set with `true`. A separate invocation
-with builds disabled returns to the configured published-image path unless
-explicit chart values preserve the desired custom image references.
+A registry hit avoids a source build. Missing images require configured source
+repository/revision and the relevant Docker or Buck2 toolchain. A failed build
+does not overwrite the requested tag with a partial image. The VMaaS task can
+reuse the DH images through the same shared repository and image versions.
+
+Set the workflow's top-level `ngc.api_key` to authenticate automatically when
+the local or remote builder uses cached NVCR images. An empty value uses
+`DANTE_NGC_API_KEY`, `NGC_CLI_API_KEY`, or `NGC_PERSONAL_API_KEY`, then existing
+Docker authentication. The key is supplied through `docker login
+--password-stdin` only to `nvcr.io`; custom registries use their own Docker
+credentials. The CI workflows also accept a `DSX_NVCR_KEY` login secret.
+The builder's Docker login and Kubernetes pull secret are separate credentials
+stores. For the four tasks above, the same configured NGC key supplies both
+when the owned cache secret is selected.
 
 The temporary local checkout and archive are removed on success or failure.
 Built/loaded Docker images and successfully pushed tags are retained. A later

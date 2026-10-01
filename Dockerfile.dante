@@ -503,7 +503,7 @@ RUN az --help
 # operators can exec into this image and open an interactive shell on provisioned
 # NemoClaw VMs through direct SSH or the SSM-backed local endpoint.
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends openssh-client && \
+    apt-get install -y --no-install-recommends openssh-client python3-yaml && \
     rm -rf /var/lib/apt/lists/* && \
     ssh -V
 

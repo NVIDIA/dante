@@ -5,15 +5,18 @@ package types
 
 import (
 	buildtypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagebuild/types"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/dataset"
 )
 
 type Config struct {
+	ImageRegistry      cachetypes.Config         `yaml:"image_registry" helptext:"Shared image repository, tag, and per-image overrides; inherits global.image_registry"`
 	DatasetFile        string                    `yaml:"dataset_file,omitempty" path:"true" helptext:"Optional equipment YAML inside the workspace; suppresses the H100 fixture and loads the dataset without starting it"`
 	Skip               *bool                     `yaml:"skip" default:"false" helptext:"If true, skip StratumSIM deployment"`
 	BuildImage         *bool                     `yaml:"build_image" default:"false" helptext:"Build StratumSIM locally on the runner (native architecture, inside Stratum's own published toolchain container) and push it, instead of using an existing image"`
 	Build              buildtypes.StratumOptions `yaml:"build" helptext:"Configuration for the local StratumSIM build; used only when build_image is true"`
 	Image              string                    `yaml:"image" helptext:"Existing StratumSIM image in the target Spark registry, including immutable tag or digest; ignored when build_image is true"`
+	ImagePullSecrets   []string                  `yaml:"image_pull_secrets" helptext:"Existing image-pull Secret names; empty automatically prepares dante-dsx-registry for an NVCR image when ngc.api_key is set"`
 	Namespace          string                    `yaml:"namespace" default:"stratumsim" helptext:"Dedicated Kubernetes namespace owned by DANTE StratumSIM"`
 	Name               string                    `yaml:"name" default:"stratumsim" helptext:"Kubernetes Deployment and Service name"`
 	APIHost            string                    `yaml:"api_host" default:"0.0.0.0" helptext:"Address StratumSIM binds inside its pod"`

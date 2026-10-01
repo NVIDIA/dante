@@ -36,6 +36,7 @@ func ApplyCertResources(client nico.Client) error {
 }
 
 const applyCertResourcesScript = `
+set -euo pipefail
 workdir="$(mktemp -d)"
 trap 'rm -rf "${workdir}"' EXIT
 printf '%s' "${DANTE_EVENT_BUS_NAMESPACES_MANIFEST}" > "${workdir}/namespaces.yaml"

@@ -4,7 +4,9 @@
 package enable_vmaas_dh_services
 
 import (
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	imagebuild_types "github.com/nvidia/dante/src/dante/pkg/dsx/imagebuild/types"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
 )
 
@@ -13,6 +15,8 @@ import (
 // chart: an explicit chart override, then launch_layer_version, then
 // deploy-launch-layer-dh's result from the same run, then the default.
 type Config struct {
+	ChartRegistry      charttypes.Config              `yaml:"chart_registry" helptext:"Helm chart cache repository, enable flag, version and per-chart overrides; inherits global.chart_registry"`
+	ImageRegistry      cachetypes.Config              `yaml:"image_registry" helptext:"Shared image repository, tag, and per-image overrides; inherits global.image_registry"`
 	BuildImages        *bool                          `yaml:"build_images" default:"false" helptext:"Clone and build application images on the runner, sync to the target, push to the registry, and deploy them"`
 	GitLabRepo         string                         `yaml:"gitlab_repo" helptext:"Source GitLab HTTPS or SSH repository URL; required when build_images is true"`
 	ImageBuild         imagebuild_types.Options       `yaml:"image_build" helptext:"Source revision, destination registry and build platform"`

@@ -366,6 +366,10 @@ def prepare(runtime, snapshot, config):
     # directory. Keep the path guard while elevating cleanup.
     replace_checked(pxe, 'rm -rf -- "$work_dir"', 'sudo -n rm -rf -- "$work_dir"')
     replace_checked(pxe, 'rm -rf "$work_dir"', 'sudo -n rm -rf -- "$work_dir"')
+    pxe_cache_spec = importlib.util.spec_from_file_location("dpf_pxe_cache", source / "dante/configure-pxe-cache.py")
+    pxe_cache = importlib.util.module_from_spec(pxe_cache_spec)
+    pxe_cache_spec.loader.exec_module(pxe_cache)
+    pxe_cache.wire(source)
     proxy = example/"src/bmc-proxy/main.go"
     replace_checked(proxy,'"/var/lib/nico-local/dpf-media"',json.dumps(str(runtime/"dpf-media")))
     replace_checked(proxy,'"/usr/share/nico-local/boot-artifacts/dpu-installer-template.img"',json.dumps(str(runtime/"boot-artifacts/dpu-installer-template.img")))

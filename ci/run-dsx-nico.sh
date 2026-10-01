@@ -92,6 +92,8 @@
 # REGISTRY_PULL_SECRET.
 #
 # Set DANTE_BIN to reuse a prebuilt binary and skip the build step.
+# DSX_IMAGE_REPOSITORY overrides the generated global.image_registry.repository.
+# Authenticate Docker to that registry on the runner and target before standard runs.
 #
 # The *-rms-stratumsim workflows use the committed profile under
 # ci/dsx-nico-workspace/rms-stratumsim, composed with the canonical NICo graph
@@ -182,6 +184,7 @@ ensure_workspace() {
         --remote-user "${remote_user}"
         --repository "${repository}"
         --revision "${revision}"
+        --image-repository "${DSX_IMAGE_REPOSITORY:-nvcr.io/0494871591892252/devtech-core}"
         --machines "${machines}"
         --force-inject "${force_inject}"
     )
@@ -251,6 +254,9 @@ run_dante() {
     local config="${3}"
     local workflow="${4}"
     local exec_mode="${5}"
+
+    # Registry login is complete; build subprocesses use Docker's stored auth.
+    unset DSX_NVCR_KEY
 
     export DANTE_GLOBAL_BLOCKONEXIT=never
     export DANTE_TOFU_IACDIRECTORY="${ROOT}/iac"

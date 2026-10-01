@@ -96,9 +96,11 @@ func (t stage) run(prior *stages.Results) error {
 	}
 	vmClient := nico_vm.NewClient(sshClient)
 	result, err := vmClient.Deploy(nico_vm.DeployRequest{
+		ImageRegistry:    t.conf.ImageRegistry,
 		WorkingDirectory: workingDirectory, InfraControllerPath: infraControllerPath,
 		KubeconfigPath: kubeconfigPath, KubectlPath: t.conf.KubectlPath,
 		BMCImage: t.conf.BMCImage, DPUAgentImage: t.conf.DPUAgentImage,
+		BMCSourceRepository: t.conf.BMCSourceRepository, BMCSourceRevision: t.conf.BMCSourceRevision,
 		DHCPServerImage: t.conf.DHCPServerImage, PXEArtifactImage: t.conf.PXEArtifactImage, PXEBuilderBaseImage: t.conf.PXEBuilderBaseImage,
 		PXEArtifactBaseImage: pxeArtifactBaseImage, CoreImage: t.conf.CoreImage,
 		RuntimeImage: t.conf.RuntimeImage, Machines: machines, ForceInject: t.conf.ForceInject,

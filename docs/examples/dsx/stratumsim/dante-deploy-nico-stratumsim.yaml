@@ -1,7 +1,15 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+ngc:
+  # Your NGC key for Docker and Helm NVCR login; empty uses NGC_PERSONAL_API_KEY or existing tool authentication.
+  api_key: ""
+
 global:
+  chart_registry:
+    repository: oci://nvcr.io/0494871591892252/devtech-core
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
   environment: microk8s
   exec_mode: standard
   dry_run_action_log_enabled: false
@@ -131,6 +139,12 @@ tasks:
       retry_duration: 15s
 
     build-nico-images:
+      image_registry:
+        # Other components retain their original image names and the build tag.
+        images:
+          nico:
+            path: nico
+            tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
       source_path: /home/username1/nico/infra-controller
       registry: nico-host-1:5000/nico
       tag: REPLACE_WITH_INFRA_CONTROLLER_GIT_SHA
@@ -303,7 +317,18 @@ tasks:
       registry_name: nico-registry
 
   deploy-nico-stratum-sim:
-    image: nico-host-1:5000/dante/stratumsim:v0.2.0-rc10-arm64
+    build_image: true
+    build:
+      repository: ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git
+      # Override this pin together with the image tag for another source build.
+      revision: 7e3296a19ec584055b52c52e4f5ea60454ee4361
+    image_registry:
+      images:
+        stratumsim:
+          repository: ""
+          path: stratumsim-arm64
+          tag: 7e3296a19ec5
+    image: nico-host-1:5000/dante/stratumsim:7e3296a19ec5
     namespace: stratumsim
     name: stratumsim
     registry_insecure: true

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
@@ -30,6 +31,8 @@ var registryDigest = regexp.MustCompile(`^localhost:32000/[a-z0-9-]+@sha256:[0-9
 
 // MicroK8sPublishRequest selects the local sources for test images.
 type MicroK8sPublishRequest struct {
+	ImageRegistry    cachetypes.Config
+	Platform         string
 	RuntimeDir       string
 	DanteSourcePath  string
 	DeviceSourcePath string
@@ -117,6 +120,9 @@ func (c MicroK8sClient) Publish(ctx context.Context, req MicroK8sPublishRequest)
 		})
 		return result, err
 	}
+	if req.ImageRegistry.Enabled() {
+		return c.publishCachedImages(ctx, req)
+	}
 	if req.RuntimeDir == "" || req.DanteSourcePath == "" || req.DeviceSourcePath == "" || req.DeviceRevision == "" {
 		return result, fmt.Errorf("runtime, DANTE source, device source, and device revision are required")
 	}
@@ -137,11 +143,11 @@ func (c MicroK8sClient) Publish(ctx context.Context, req MicroK8sPublishRequest)
 	runnerTag := "localhost:32000/dante-rms-test-runner:" + digest[:12]
 	result.Executed = true
 	log.Notice("Building RMS test device image", "revision", deviceRevision)
-	if err := buildDeviceImage(ctx, req, runtime, deviceTag); err != nil {
+	if err := prepareMicroK8sImage(ctx, req, runtime, deviceTag, "rms-test-device-environment"); err != nil {
 		return result, err
 	}
 	log.Notice("Building RMS test runner image", "runtime_sha256", digest)
-	if err := buildRunnerImage(ctx, req, runtime, runnerTag); err != nil {
+	if err := prepareMicroK8sImage(ctx, req, runtime, runnerTag, "rms-test-runner"); err != nil {
 		return result, err
 	}
 	result.DeviceImage, err = c.publishImage(ctx, deviceTag)
@@ -271,11 +277,16 @@ func validateMicroK8sRequest(req MicroK8sRequest) error {
 }
 
 func buildDeviceImage(ctx context.Context, req MicroK8sPublishRequest, runtime, tag string) error {
-	inspect := dante_exec.CommandContext(ctx, "docker", "image", "inspect", tag, "--format", "{{index .Config.Labels \"org.opencontainers.image.revision\"}}")
-	if output, err := inspect.Output(); err == nil && strings.TrimSpace(string(output)) == req.DeviceRevision {
+	platform := req.Platform
+	if platform == "" {
+		platform = "linux/arm64"
+	}
+	inspect := dante_exec.CommandContext(ctx, "docker", "image", "inspect", tag, "--format", "{{index .Config.Labels \"org.opencontainers.image.revision\"}} {{.Os}}/{{.Architecture}}")
+	if output, err := inspect.Output(); err == nil && strings.TrimSpace(string(output)) == req.DeviceRevision+" "+platform {
 		return nil
 	}
-	args := []string{"build", "--ssh", "default", "--build-arg", "SOURCE_REVISION=" + req.DeviceRevision,
+
+	args := []string{"build", "--platform", platform, "--ssh", "default", "--build-arg", "SOURCE_REVISION=" + req.DeviceRevision,
 		"-f", filepath.Join(runtime, "docker", "Dockerfile.device-environment"), "-t", tag, req.DeviceSourcePath}
 	output, err := dante_exec.CommandContext(ctx, "docker", args...).CombinedOutput()
 	if err != nil {
@@ -293,14 +304,18 @@ func buildRunnerImage(ctx context.Context, req MicroK8sPublishRequest, runtime, 
 	binary := filepath.Join(buildContext, "rms-test-runner")
 	build := dante_exec.CommandContext(ctx, "go", "build", "-o", binary, "./cmd/rms-test-runner")
 	build.Dir = req.DanteSourcePath
-	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH=arm64")
+	platform := req.Platform
+	if platform == "" {
+		platform = "linux/arm64"
+	}
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+strings.TrimPrefix(platform, "linux/"))
 	if output, err := build.CombinedOutput(); err != nil {
 		return fmt.Errorf("build RMS test runner: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 	if err := copyRuntime(runtime, filepath.Join(buildContext, "automation")); err != nil {
 		return err
 	}
-	buildImage := dante_exec.CommandContext(ctx, "docker", "build", "-f", filepath.Join(runtime, "docker", "Dockerfile.runner"), "-t", tag, buildContext)
+	buildImage := dante_exec.CommandContext(ctx, "docker", "build", "--platform", platform, "-f", filepath.Join(runtime, "docker", "Dockerfile.runner"), "-t", tag, buildContext)
 	if output, err := buildImage.CombinedOutput(); err != nil {
 		return fmt.Errorf("build RMS test runner image: %w: %s", err, strings.TrimSpace(string(output)))
 	}
@@ -377,7 +392,8 @@ func (c MicroK8sClient) publishImage(ctx context.Context, tag string) (string, e
 
 const microK8sPushScript = `set -euo pipefail
 docker push "$RMS_TEST_IMAGE_TAG"
-image="$(docker image inspect --format '{{index .RepoDigests 0}}' "$RMS_TEST_IMAGE_TAG")"
+repository="${RMS_TEST_IMAGE_TAG%:*}"
+image="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$RMS_TEST_IMAGE_TAG" | awk -v prefix="$repository@sha256:" 'index($0,prefix)==1 { print; exit }')"
 printf 'DANTE_RMS_TEST_IMAGE=%s\n' "$image"
 `
 

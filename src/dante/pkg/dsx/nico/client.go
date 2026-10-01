@@ -5,6 +5,7 @@ package nico
 
 import (
 	"fmt"
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,6 +21,7 @@ import (
 
 // Client owns all third-party tool usage for the DSX NICo tasks.
 type Client struct {
+	chartRegistry  charttypes.Config
 	kubeconfigPath string
 	sshClient      dante_ssh.Client
 	remote         bool
@@ -55,7 +57,7 @@ func (c Client) RunScriptCapture(script string, env map[string]string) (string, 
 	if c.remote {
 		return c.remoteScriptCapture(c.withRemoteKubeconfig(script), env)
 	}
-	return c.runBashOutput("", script)
+	return c.runBashOutputWithEnv("", script, env)
 }
 
 // Configure validates the checkout and resolves the conventional site values files.
@@ -145,19 +147,23 @@ func (c Client) DeployPrerequisites(req PrerequisitesRequest) (PhaseResult, erro
 
 	args := []string{script, "-y", "--skip-core", "--skip-rest"}
 	args = append(args, req.ExtraArgs...)
-	cmd := dante_exec.Command("bash", "-c", prerequisiteInstallerScript(script, args, req))
+	wrapped, environment, err := c.wrapChartScript(prerequisiteInstallerScript(script, args, req), req.Environment)
+	if err != nil {
+		return PhaseResult{}, err
+	}
+	cmd := dante_exec.Command("bash", "-c", wrapped)
 	cmd.Dir = filepath.Dir(script)
 	cmd.Env = filteredEnvironment(true)
 	if c.kubeconfigPath != "" {
 		cmd.Env = append(cmd.Env, "KUBECONFIG="+c.kubeconfigPath)
 	}
-	keys := make([]string, 0, len(req.Environment))
-	for key := range req.Environment {
+	keys := make([]string, 0, len(environment))
+	for key := range environment {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		value := req.Environment[key]
+		value := environment[key]
 		if dante_exec.DefaultExecMode == "dry-run" && isSensitiveEnvironmentKey(key) {
 			value = "DRY_RUN_REDACTED"
 		}
@@ -222,7 +228,7 @@ func (c Client) DeployChart(req ChartRequest) (PhaseResult, error) {
 		}
 	}
 
-	h := helm.NewClient(helm.WithConfigPath(c.kubeconfigPath))
+	h := helm.NewClient(helm.WithConfigPath(c.kubeconfigPath), helm.WithChartRegistry(c.chartRegistry))
 	if err := h.Install(helm.InstallRequest{
 		Name:              req.Name,
 		RepoPath:          chartPath,

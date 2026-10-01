@@ -69,19 +69,23 @@ func (c Client) AddMachineATronInstances(req MachineATronRequest) (MachineATronR
 			return MachineATronResult{}, fmt.Errorf("resolve NICo source path: %w", err)
 		}
 		installer := filepath.Join(root, "helm-prereqs", "setup-machine-a-tron.sh")
-		command := dante_exec.Command("bash", installer, "-y")
+		script, environment, err := c.wrapChartScript("bash "+shellQuote(installer)+" -y", env)
+		if err != nil {
+			return MachineATronResult{}, err
+		}
+		command := dante_exec.Command("bash", "-c", script)
 		command.Dir = filepath.Dir(installer)
 		command.Env = filteredEnvironment(false)
 		if c.kubeconfigPath != "" {
 			command.Env = append(command.Env, "KUBECONFIG="+c.kubeconfigPath)
 		}
-		keys := make([]string, 0, len(env))
-		for key := range env {
+		keys := make([]string, 0, len(environment))
+		for key := range environment {
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
 		for _, key := range keys {
-			value := env[key]
+			value := environment[key]
 			if dante_exec.DefaultExecMode == "dry-run" && isSensitiveEnvironmentKey(key) {
 				value = "DRY_RUN_REDACTED"
 			}

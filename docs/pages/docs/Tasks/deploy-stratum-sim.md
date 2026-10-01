@@ -106,7 +106,7 @@ and acceptance procedures against the resulting inventory.
 | `image` | string | — | Yes | Compatible runtime image with an explicit version tag or full SHA-256 digest; moving tags such as `latest` and `main` are rejected |
 | `dataset_file` | path | — | Yes | Local equipment YAML/JSON inside the workspace; relative paths resolve from the workspace |
 | `racks` | list of strings | First rack by sorted label | No | Rack labels to start; `["*"]` selects all; datasets without racks select all equipment |
-| `image_pull_secrets` | list of strings | `[]` | No | Existing registry Secret names in this namespace |
+| `image_pull_secrets` | list of strings | `[]` | No | Existing registry Secret names. When empty, a selected NVCR image and `ngc.api_key` enable the owned `dante-dsx-registry` Secret. |
 | `cpu_request` | string | `250m` | No | Container CPU request |
 | `cpu_limit` | string | `4` | No | Container CPU limit |
 | `memory_request` | string | `512Mi` | No | Container memory request |
@@ -115,7 +115,12 @@ and acceptance procedures against the resulting inventory.
 
 SSH and kubeconfig settings come from the workflow's normal `ssh` and `k8s`
 configuration. The remote host needs a working `kubectl`, registry access, and
-connectivity to cluster Services. Image pull Secrets must already exist.
+connectivity to cluster Services. For a selected `nvcr.io` image, a nonempty
+workflow `ngc.api_key` creates or refreshes the dedicated `dante-dsx-registry`
+Secret before deployment when `image_pull_secrets` is empty. An existing Secret
+with that name must be Dante-owned. Explicit `image_pull_secrets` remain
+caller-managed and must already exist in the namespace. Kubernetes pulls the
+image using these credentials and the task waits for readiness.
 
 ## Example
 

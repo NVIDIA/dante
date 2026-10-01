@@ -30,3 +30,4 @@ __pycache__/
 *.pyc
 dante.yaml
 !docs/examples/dsx/nico-simulator-factory/dante.yaml
+!docs/examples/dsx/images/dante.yaml
