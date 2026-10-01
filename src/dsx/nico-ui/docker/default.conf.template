@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    add_header Cache-Control "no-store" always;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    location /proxy/nico-rest/ {
+        # NICO_REST_URL includes the upstream base path and a trailing slash.
+        proxy_pass ${NICO_REST_URL};
+        proxy_ssl_server_name on;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+    }
+}
