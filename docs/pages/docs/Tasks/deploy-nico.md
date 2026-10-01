@@ -907,6 +907,10 @@ stops after the Core linkage barrier. With `dpf.enabled`, it registers DPF
 Expected Machines, waits for DPF provisioning, and verifies DPU and host
 readiness without power or validation mutations.
 
+Both VM stacks register `hostLifecycleProfile.disableLockdown: true`, matching
+the vendored examples' policy of not exercising physical-host lockdown.
+DPU provisioning and final NICo host readiness are still required.
+
 `api_organization` must match `deploy-nico-site-agent.organization`. Supply
 `NICO_MACHINE_FLOW_CLIENT_SECRET` when the Visualizer configuration does not
 already contain the development service-account secret. Expected Machines
