@@ -19,7 +19,7 @@ The `deploy-nemoclaw` task connects to a NemoClaw host over SSH, clones the upst
 
 This task is intentionally limited to the raw NemoClaw install flow. It does not install OpenShell and it does not run Dante-owned post-install gateway, dashboard, API, or credential validation. Use `deploy-openshell` before this task when you need Dante to pin OpenShell, and run `validate-nemoclaw` after this task when you want Dante's post-install checks.
 
-The task refreshes the remote checkout at `/tmp/nemoclaw`, preserving ignored build artifacts when the existing repository matches, and keeps task state in `~/.dante/nemoclaw`. Before installation it removes only exact upstream CLI wrapper templates, including stale wrappers left after a reboot clears the temporary checkout. Custom executables and symlinks are preserved.
+The task refreshes the remote checkout at `/var/lib/dante/nemoclaw`, preserving ignored build artifacts when the existing repository matches, and keeps task state in `~/.dante/nemoclaw`. Before installation it removes only exact upstream CLI wrapper templates, including stale wrappers left after a reboot clears the temporary checkout. Custom executables and symlinks are preserved.
 
 For Ollama, DANTE preserves the authenticated OpenShell inference route and sets the selected OpenClaw model's `compat.maxTokensField` to `max_tokens`. Ollama does not consume the OpenAI adapter's default `max_completion_tokens` field. This applies the requested cap to each model call without changing agent reasoning settings; a multi-step agent run can still make several model calls.
 
@@ -171,7 +171,8 @@ Leave `agent_name` unset or set to `openclaw` for the normal OpenClaw install pa
 | `repo_url` | string | `"https://github.com/NVIDIA/NemoClaw.git"` | No | Git URL used to clone NemoClaw onto the host |
 | `nemoclaw_repo_ref` | string | `"main"` | No | Git branch, tag, or full commit SHA fetched explicitly for both fresh and reused checkouts; an unavailable ref fails deployment |
 | `nemoclaw_credentials_file` | string | `""` | No | Optional workspace-local env file containing provider credentials. If set, Dante writes the parsed keys to NemoClaw and OpenClaw credential stores before `install.sh` runs |
-| `install_dir` | string | `"/tmp/nemoclaw"` | No | Remote checkout refreshed from the selected ref, preserving installed build artifacts until upstream rebuilds them |
+| `boot_recovery` | boolean | `true` | No | Install DANTE boot recovery on Linux systemd hosts; use native sandbox start to restore agent processes and loopback forwards after reboot |
+| `install_dir` | string | `"/var/lib/dante/nemoclaw"` | No | Remote checkout refreshed from the selected ref, preserving installed build artifacts until upstream rebuilds them |
 | `state_dir` | string | `"~/.dante/nemoclaw"` | No | Remote directory used for task-managed state, failure artifacts, metrics, and `deploy.env` |
 | `sandbox_name` | string | `"my-assistant"` | No | Sandbox name supplied to NemoClaw onboarding |
 | `sandbox_gpu` | boolean | `true` | No | Set to `false` to pass `NEMOCLAW_SANDBOX_GPU=0` and force CPU sandbox behavior. The default leaves upstream sandbox GPU auto-detection enabled |
@@ -381,7 +382,7 @@ workflows:
 2. Saves a backup copy of `/etc/docker/daemon.json` when present
 3. Records whether the target user was already in the `docker` group
 4. Installs host prerequisites such as `git`, `curl`, `ca-certificates`, and `openssh-client`
-5. Fetches the selected ref into the reusable NemoClaw checkout in `/tmp/nemoclaw`
+5. Fetches the selected ref into the reusable NemoClaw checkout in `/var/lib/dante/nemoclaw`
 6. Applies Dante policy preset overrides to the cloned NemoClaw checkout when the sandbox-facing local inference proxy is enabled
 7. Runs `scripts/setup-spark.sh` under `sudo` when the checked-out ref includes that helper
 8. Writes provider credentials from `nemoclaw_credentials_file` into NemoClaw and OpenClaw credential stores when configured
@@ -611,3 +612,51 @@ on the destroy task removes the dedicated downloads, checkout and agent images.
 Upstream installer integrity/audit checks remain enabled. Mutable refs/tags may still
 fetch updates, and sandbox dependency reuse follows Docker's build cache validity rules.
 See [destroy-nemoclaw](destroy-nemoclaw.md#cache-lifecycle) for the exact cleanup boundary.
+
+## Host Reboot Recovery
+
+DANTE installs a sandbox-scoped `dante-nemoclaw-<name-hash>.service` by default.
+Docker starts on boot; Ollama, vLLM, NIM and the OpenClaw OTEL collector use
+`unless-stopped`. The OpenShell gateway uses its upstream user service with
+root lingering. DANTE supervises its inference proxy with a separate systemd
+service and keeps the NemoClaw checkout at `/var/lib/dante/nemoclaw`, so CLI
+wrappers do not break when `/tmp` is cleared.
+
+After Docker and the user manager start, DANTE invokes `nemoclaw sandbox start`
+for the configured sandbox. NemoClaw performs its identity, readiness, agent and
+forward recovery checks. DANTE does not change OpenShell-owned sandbox restart
+policies, rerun onboarding, or recreate pairing credentials. A failed boot
+attempt retries after 15 seconds; each attempt is bounded to 10 minutes.
+This is DANTE-managed orchestration of the native lifecycle commands, not an
+upstream guarantee of unattended reboot recovery.
+
+`destroy-nemoclaw` disables and removes these exact owned services before
+removing the sandbox or restoring lingering. Destroyed workloads cannot return
+on reboot. To keep a sandbox deliberately stopped across reboot without destroying
+it, disable its `dante-nemoclaw-<name-hash>.service`. Inference containers stopped
+explicitly remain stopped under `unless-stopped`; transient AIPerf containers
+are never restarted. A pre-existing host Ollama service is disabled while the
+Docker Ollama workload owns the port; its prior enablement is restored on destroy.
+
+A Mac-hosted DANTE Visualizer is outside the Spark boot lifecycle. Its SSH client
+reconnects when Spark returns, but restarting the Mac or its runner requires
+starting DANTE again. The demo-all workflow destroys each provider after its
+pass and ends with no deployed agent; use a provider deploy workflow to leave
+services running.
+
+For an explicit reboot test, set:
+
+```yaml
+tasks:
+  deploy-nemoclaw:
+    boot_recovery: true
+  validate-nemoclaw:
+    reboot_before_validation: true
+    reboot_timeout_seconds: 1800
+```
+
+Validation first requires a changed boot ID and a successful boot-service receipt
+for that boot, before executing any normal validation recovery commands. Inspect
+`journalctl -u dante-nemoclaw-<name-hash>.service` for recovery failures.
+
+GPU provider containers explicitly include NVIDIA device nodes in their Docker configuration. This preserves GPU access when systemd reloads service units; relying only on the legacy NVIDIA runtime hook can lose its device cgroup permissions. See [NVIDIA Container Toolkit troubleshooting](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/troubleshooting.html#containers-losing-access-to-gpus-with-error-failed-to-initialize-nvml-unknown-error).

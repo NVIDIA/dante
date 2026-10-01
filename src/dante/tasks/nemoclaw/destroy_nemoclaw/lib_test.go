@@ -131,7 +131,7 @@ func TestApplySSHDefaults(t *testing.T) {
 	assert.Equal(t, task.conf.Hostname, "spark-host")
 	assert.Equal(t, task.conf.User, "spark-user")
 	assert.Equal(t, task.conf.SudoPassword, "")
-	assert.Equal(t, task.conf.InstallDir, "/tmp/nemoclaw")
+	assert.Equal(t, task.conf.InstallDir, "/var/lib/dante/nemoclaw")
 	assert.Equal(t, task.conf.StateDir, "~/.dante/nemoclaw")
 }
 
@@ -177,9 +177,9 @@ func TestResolveHostnameFallsBackToProvisionPublicIP(t *testing.T) {
 }
 
 func TestNormalizeRemoteInstallDir(t *testing.T) {
-	assert.Equal(t, normalizeRemoteInstallDir(""), "/tmp/nemoclaw")
-	assert.Equal(t, normalizeRemoteInstallDir("~/NemoClaw"), "/tmp/nemoclaw")
-	assert.Equal(t, normalizeRemoteInstallDir("/home/example-user/~/NemoClaw"), "/tmp/nemoclaw")
+	assert.Equal(t, normalizeRemoteInstallDir(""), "/var/lib/dante/nemoclaw")
+	assert.Equal(t, normalizeRemoteInstallDir("~/NemoClaw"), "/var/lib/dante/nemoclaw")
+	assert.Equal(t, normalizeRemoteInstallDir("/home/example-user/~/NemoClaw"), "/var/lib/dante/nemoclaw")
 }
 
 func TestNormalizeRemoteStateDir(t *testing.T) {
@@ -194,7 +194,7 @@ func TestBuildDestroyScriptIncludesExpectedCleanupSteps(t *testing.T) {
 			Hostname:                     "spark-host",
 			User:                         "spark-user",
 			SudoPassword:                 "secret",
-			InstallDir:                   "/tmp/nemoclaw",
+			InstallDir:                   "/var/lib/dante/nemoclaw",
 			StateDir:                     "~/.dante/nemoclaw",
 			SandboxName:                  "nemoclaw",
 			DashboardPort:                18789,
@@ -253,7 +253,7 @@ func TestBuildDestroyScriptIncludesExpectedCleanupSteps(t *testing.T) {
 	assert.Assert(t, strings.Contains(script, "docker volume ls"))
 	assert.Assert(t, strings.Contains(script, "docker network ls"))
 	assert.Assert(t, strings.Contains(script, "systemctl reload docker"))
-	assert.Assert(t, strings.Contains(script, "INSTALL_DIR='/tmp/nemoclaw'"))
+	assert.Assert(t, strings.Contains(script, "INSTALL_DIR='/var/lib/dante/nemoclaw'"))
 	assert.Assert(t, strings.Contains(script, "STATE_DIR='~/.dante/nemoclaw'"))
 	assert.Assert(t, strings.Contains(script, "sudo_cmd rm -rf -- \"$INSTALL_DIR\""))
 	assert.Assert(t, strings.Contains(script, "run_cleanup_quiet \"delete provider '$provider'\" openshell provider delete \"$provider\""))
@@ -277,7 +277,7 @@ func TestBuildDestroyScriptIsBashSyntaxValid(t *testing.T) {
 			Hostname:                     "spark-host",
 			User:                         "spark-user",
 			SudoPassword:                 "secret",
-			InstallDir:                   "/tmp/nemoclaw",
+			InstallDir:                   "/var/lib/dante/nemoclaw",
 			StateDir:                     "~/.dante/nemoclaw",
 			SandboxName:                  "nemoclaw",
 			DashboardPort:                18789,

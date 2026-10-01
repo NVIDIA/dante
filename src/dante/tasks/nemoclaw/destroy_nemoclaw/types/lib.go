@@ -24,7 +24,7 @@ type Config struct {
 	User         string `yaml:"user" helptext:"SSH username used to connect to the NemoClaw host"`
 	SudoPassword string `yaml:"sudo_password" envalias:"NEMOCLAW_SUDO_PASSWORD" secret:"true" helptext:"Optional sudo password override for the NemoClaw host. If omitted, the task falls back to ssh.password"`
 
-	InstallDir string `yaml:"install_dir" default:"/tmp/nemoclaw" helptext:"Remote NemoClaw clone directory to remove during cleanup. This matches deploy-nemoclaw's ephemeral checkout path"`
+	InstallDir string `yaml:"install_dir" default:"/var/lib/dante/nemoclaw" helptext:"Remote NemoClaw clone directory to remove during cleanup. This matches deploy-nemoclaw's persistent checkout path"`
 	StateDir   string `yaml:"state_dir" default:"~/.dante/nemoclaw" helptext:"Remote directory containing task-managed backup files and cleanup markers"`
 
 	SandboxName   string `yaml:"sandbox_name" default:"my-assistant" helptext:"Sandbox name to destroy before removing host-side NemoClaw artifacts"`

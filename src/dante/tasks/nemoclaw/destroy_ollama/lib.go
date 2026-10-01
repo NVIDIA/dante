@@ -261,6 +261,9 @@ if [ "$REMOVE_VOLUME" = "true" ]; then
 fi
 
 log_step "Removing task-managed Ollama state"
+if [ -f "$OLLAMA_STATE_DIR/host-service.enabled" ]; then
+  run_cleanup "restore host ollama service enablement" sudo_cmd systemctl enable ollama.service
+fi
 run_cleanup "remove '$OLLAMA_STATE_DIR'" rm -rf "$OLLAMA_STATE_DIR"
 
 log_step "Remaining Ollama artifacts"

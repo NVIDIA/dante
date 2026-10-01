@@ -689,7 +689,7 @@ tasks:
   deploy-nemoclaw:
     repo_url: "https://github.com/NVIDIA/NemoClaw.git"
     nemoclaw_repo_ref: "latest"
-    install_dir: "/tmp/nemoclaw"
+    install_dir: "/var/lib/dante/nemoclaw"
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     sandbox_gpu: false
@@ -735,7 +735,7 @@ tasks:
   deploy-nemohermes:
     nemoclaw_credentials_file: ".nemoclaw_env"
     nemoclaw_repo_ref: "latest"
-    install_dir: "/tmp/nemoclaw"
+    install_dir: "/var/lib/dante/nemoclaw"
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     deployment_name: "nemohermes"
@@ -902,7 +902,7 @@ tasks:
 
   # Uninstalls NemoClaw/OpenClaw and removes the configured sandbox and related artifacts.
   destroy-nemoclaw:
-    install_dir: "/tmp/nemoclaw"
+    install_dir: "/var/lib/dante/nemoclaw"
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     remove_install_dir: true

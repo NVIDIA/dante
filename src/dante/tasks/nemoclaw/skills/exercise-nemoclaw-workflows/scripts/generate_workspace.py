@@ -895,7 +895,8 @@ def render_tasks(
     user: {user}
     nemoclaw_credentials_file: ".nemoclaw_env"
     nemoclaw_repo_ref: {repo_ref}
-    install_dir: "/tmp/nemoclaw"
+    install_dir: "/var/lib/dante/nemoclaw"
+    boot_recovery: true
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     sandbox_gpu: false
@@ -915,7 +916,8 @@ def render_tasks(
     user: {user}
     nemoclaw_credentials_file: ".nemoclaw_env"
     nemoclaw_repo_ref: {repo_ref}
-    install_dir: "/tmp/nemoclaw"
+    install_dir: "/var/lib/dante/nemoclaw"
+    boot_recovery: true
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     deployment_name: "nemohermes"
@@ -947,13 +949,15 @@ def render_tasks(
     hermes_dashboard_port: 9119
     public_dashboard_forward: false
     validation_timeout_seconds: 300
+    reboot_before_validation: false
+    reboot_timeout_seconds: 1800
     keep_dashboard_forward: true
     nemoclaw_credentials_file: ".nemoclaw_env"
 
 {section_comment("destroy-nemoclaw")}  destroy-nemoclaw:
     hostname: {host}
     user: {user}
-    install_dir: "/tmp/nemoclaw"
+    install_dir: "/var/lib/dante/nemoclaw"
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     dashboard_port: {dashboard_port}

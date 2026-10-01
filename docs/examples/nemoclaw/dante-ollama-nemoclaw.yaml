@@ -57,7 +57,8 @@ tasks:
     user: "operator"
     nemoclaw_credentials_file: ".nemoclaw_env"
     nemoclaw_repo_ref: "main"
-    install_dir: "/tmp/nemoclaw"
+    install_dir: "/var/lib/dante/nemoclaw"
+    boot_recovery: true
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     sandbox_gpu: false
@@ -79,7 +80,8 @@ tasks:
     user: "operator"
     nemoclaw_credentials_file: ".nemoclaw_env"
     nemoclaw_repo_ref: "main"
-    install_dir: "/tmp/nemoclaw"
+    install_dir: "/var/lib/dante/nemoclaw"
+    boot_recovery: true
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     deployment_name: "nemohermes"
@@ -113,6 +115,8 @@ tasks:
     hermes_dashboard_port: 9119
     public_dashboard_forward: false
     validation_timeout_seconds: 300
+    reboot_before_validation: false
+    reboot_timeout_seconds: 1800
     keep_dashboard_forward: true
     nemoclaw_credentials_file: ".nemoclaw_env"
 
@@ -120,7 +124,7 @@ tasks:
   destroy-nemoclaw:
     hostname: "spark-example"
     user: "operator"
-    install_dir: "/tmp/nemoclaw"
+    install_dir: "/var/lib/dante/nemoclaw"
     state_dir: "~/.dante/nemoclaw"
     sandbox_name: "nemoclaw"
     dashboard_port: 18789
