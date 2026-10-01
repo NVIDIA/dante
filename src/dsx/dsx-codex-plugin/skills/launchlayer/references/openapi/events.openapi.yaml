@@ -1,0 +1,399 @@
+components:
+  schemas:
+    gitlab-master_nvidia_com_ncp_vmaas_services_services_events_internal_models.VmEventData:
+      description: "Data contains the event payload. The structure of this payload
+        is defined by the 'type' and 'source'.\n\t@Description\tThe event payload.
+        The structure of this data is application-specific and should be documented
+        separately.\n\t@example\t\t{\"userId\": \"user-123\", \"status\": \"approved\"}"
+      properties:
+        instance_id:
+          type: string
+        organization_id:
+          type: string
+        request_id:
+          type: string
+        user_id:
+          type: string
+      required:
+      - instance_id
+      - organization_id
+      - request_id
+      - user_id
+      type: object
+    internal_router.CloudEventInput:
+      description: 'It provides a common structure for event data to enhance interoperability
+        between services, platforms, and systems. See the specification at: https://github.com/cloudevents/spec/blob/v1.0/spec.md'
+      properties:
+        data:
+          $ref: '#/components/schemas/gitlab-master_nvidia_com_ncp_vmaas_services_services_events_internal_models.VmEventData'
+        datacontenttype:
+          description: "DataContentType is the content type of the 'data' attribute
+            value, when present.\n\t@Description\tThe content type of the 'data' attribute
+            value.\n\t@example\t\tapplication/json"
+          type: string
+        id:
+          description: "ID uniquely identifies the event within the scope of its source.\n\t@Description\tA
+            unique identifier for the event.\n\t@Required\n\t@example\ta89b-4269-8339-b9c5a8e23f10"
+          type: string
+        source:
+          description: "Source identifies the context in which an event happened,
+            expressed as a URI-reference.\n\t@Description\tA URI that identifies the
+            context in which the event happened.\n\t@Required\n\t@example\t/api/v1/users"
+          type: string
+        specversion:
+          description: "SpecVersion is the version of the CloudEvents specification
+            which this event adheres to.\n\t@Description\tThe version of the CloudEvents
+            specification. Must be \"1.0\".\n\t@Required\n\t@example\t1.0"
+          type: string
+        subject:
+          description: "Subject describes the subject of the event in the context
+            of the event producer (identified by source).\n\t@Description\tA value
+            describing the subject of the event in the context of the event producer.\n\t@example\t\tusers/user-123"
+          type: string
+        time:
+          description: "Time is the timestamp of when the event happened in RFC3339
+            format.\n\t@Description\tThe timestamp (in RFC3339 UTC format) of when
+            the event was generated.\n\t@format\t\t\tdate-time\n\t@example\t\t2025-07-22T17:13:51.123Z"
+          type: string
+        type:
+          description: "Type describes the type of event related to the originating
+            occurrence.\n\t@Description\tA string describing the type of event, in
+            a reverse-DNS format.\n\t@Required\n\t@example\tcom.example.user.created"
+          type: string
+      required:
+      - id
+      - source
+      - specversion
+      - type
+      type: object
+    internal_router.PostResponse:
+      properties:
+        id:
+          type: string
+        message:
+          type: string
+      type: object
+    models.ErrorResponse:
+      description: Standard error response structure for API failures.
+      properties:
+        code:
+          example: 400
+          format: int32
+          type: integer
+        error:
+          example: Bad Request
+          maxLength: 200
+          type: string
+        message:
+          example: detailed error message
+          maxLength: 500
+          type: string
+      type: object
+    models.HealthResponse:
+      description: Health check response indicating the current operational status
+        of the service.
+      properties:
+        status:
+          enum:
+          - ok
+          - degraded
+          - down
+          example: ok
+          maxLength: 20
+          type: string
+      type: object
+    models.MeteringListResponse:
+      properties:
+        limit:
+          example: 10
+          format: int32
+          maximum: 100
+          minimum: 1
+          type: integer
+        page:
+          example: 1
+          format: int32
+          maximum: 10000
+          minimum: 1
+          type: integer
+        total:
+          example: 100
+          format: int32
+          maximum: 1000000
+          minimum: 0
+          type: integer
+        vm_metering:
+          items:
+            $ref: '#/components/schemas/models.VmMetering'
+          type: array
+          uniqueItems: false
+      type: object
+    models.VmMetering:
+      properties:
+        end_time:
+          type: string
+        instance_id:
+          type: string
+        last_heartbeat:
+          type: string
+        organization_id:
+          type: string
+        request_id:
+          type: string
+        start_time:
+          type: string
+        user_id:
+          type: string
+      type: object
+  securitySchemes:
+    BearerAuth:
+      description: 'JWT Bearer token (format: "Bearer <token>"). Validated and enforced
+        by the Envoy proxy sidecar before requests reach this service.'
+      in: header
+      name: Authorization
+      type: apiKey
+externalDocs:
+  description: ""
+  url: ""
+info:
+  description: Authentication (401), authorization (403), and rate limiting (429)
+    on protected endpoints are enforced by the Envoy proxy sidecar before requests
+    reach this service; the service itself does not validate JWTs or enforce rate
+    limits.
+  license:
+    name: Apache 2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+  title: Events Service API
+  version: 1.0.0
+openapi: 3.1.0
+paths:
+  /healthz:
+    get:
+      description: Return service health status.
+      operationId: getHealthz
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.HealthResponse'
+          description: Health check success.
+      summary: Health check
+      tags:
+      - Status
+  /v1/events/metering:
+    get:
+      description: Retrieve a list of VM metering information with filtering and pagination.
+      operationId: listEvents
+      parameters:
+      - description: Filter events from this date (ISO 8601).
+        in: query
+        name: date_from
+        schema:
+          maxLength: 30
+          type: string
+      - description: Filter events to this date (ISO 8601).
+        in: query
+        name: date_to
+        schema:
+          type: string
+      - description: 'Page number (default: 1).'
+        in: query
+        name: page
+        schema:
+          maximum: 10000
+          minimum: 1
+          type: integer
+      - description: 'Items per page (default: 10, max: 100).'
+        in: query
+        name: limit
+        schema:
+          maximum: 100
+          minimum: 1
+          type: integer
+      - description: Filter by VM instance ID.
+        in: query
+        name: instance_id
+        schema:
+          type: string
+      - description: Filter by request ID.
+        in: query
+        name: request_id
+        schema:
+          type: string
+      - description: Filter by user ID.
+        in: query
+        name: user_id
+        schema:
+          type: string
+      - description: Filter by organization ID.
+        in: query
+        name: organization_id
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.MeteringListResponse'
+          description: List of events retrieved successfully.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Bad request due to invalid parameters or malformed request.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Internal server error occurred while processing request.
+      security:
+      - BearerAuth: []
+      summary: Query VM metering information
+      tags:
+      - Metering
+    post:
+      description: Ingest and processes a metering CloudEvent. Supports both binary
+        mode (HTTP headers) and structured mode (JSON body) as per CloudEvents HTTP
+        Protocol Binding specification.
+      operationId: ingestEvent
+      parameters:
+      - description: CloudEvent ID (binary mode).
+        example: 550e8400-e29b-41d4-a716-446655440000
+        in: header
+        name: ce-id
+        schema:
+          format: uuid
+          maxLength: 36
+          type: string
+      - description: CloudEvent source (binary mode).
+        example: com.example.string
+        in: header
+        name: ce-source
+        schema:
+          format: string
+          maxLength: 255
+          type: string
+      - description: CloudEvent type (binary mode).
+        example: com.example.sampletype1
+        in: header
+        name: ce-type
+        schema:
+          format: string
+          maxLength: 255
+          type: string
+      - description: CloudEvent spec version (binary mode).
+        example: "1.0"
+        in: header
+        name: ce-specversion
+        schema:
+          enum:
+          - "1.0"
+          maxLength: 10
+          type: string
+      - description: CloudEvent subject (binary mode).
+        example: example-subject
+        in: header
+        name: ce-subject
+        schema:
+          format: string
+          maxLength: 255
+          type: string
+      - description: CloudEvent time (binary mode).
+        example: "2024-01-01T12:00:00Z"
+        in: header
+        name: ce-time
+        schema:
+          format: date-time
+          maxLength: 30
+          type: string
+      requestBody:
+        content:
+          application/cloudevents+json:
+            schema:
+              type: string
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/internal_router.CloudEventInput'
+                description: CloudEvent data (structured mode).
+                summary: body
+        description: CloudEvent data (structured mode).
+        required: true
+      responses:
+        "201":
+          content:
+            application/cloudevents+json:
+              schema:
+                $ref: '#/components/schemas/internal_router.PostResponse'
+          description: Event created successfully.
+        "400":
+          content:
+            application/cloudevents+json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Bad request due to invalid parameters or malformed request.
+        "401":
+          content:
+            application/cloudevents+json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Returned by the Envoy auth sidecar - missing or invalid authentication
+            credentials
+        "403":
+          content:
+            application/cloudevents+json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Returned by the Envoy auth sidecar - caller does not have the
+            required permissions
+        "429":
+          content:
+            application/cloudevents+json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Returned by the Envoy rate limiter - request rate limit exceeded,
+            try again later
+        "500":
+          content:
+            application/cloudevents+json:
+              schema:
+                $ref: '#/components/schemas/models.ErrorResponse'
+          description: Internal server error occurred while processing request.
+      security:
+      - BearerAuth: []
+      summary: Ingests a metering CloudEvent
+      tags:
+      - Metering
+servers:
+- url: /
+tags:
+- description: VM metering event ingestion and query operations.
+  name: Metering
+- description: Service health and observability endpoints.
+  name: Status

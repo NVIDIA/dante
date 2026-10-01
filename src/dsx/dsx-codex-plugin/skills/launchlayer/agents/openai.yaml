@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "LaunchLayer"
+  short_description: "Explain Launch Layer REST APIs and integrations"
+  default_prompt: "Use $launchlayer to identify the REST services and provide the relevant OpenAPI schemas and verified serving URLs."

@@ -25,6 +25,10 @@ operations; and the managed compute, DPU, and fabric infrastructure.
 
 [![DANTE DSX NICo workflow architecture](docs/pages/docs/assets/dante_dsx_nico_workflow.jpeg)](docs/examples/dsx/NICO_MICROK8S_WORKSPACE.md)
 
+The [DSX Codex plugin](src/dsx/dsx-codex-plugin/README.md) adds NICo inspection,
+readiness diagnostics, reusable connections, guided onboarding, and public-source
+guidance for RMS, LaunchLayer, and VMaaS to Codex.
+
 ### NemoClaw: End-to-End Operationalization
 
 DANTE provides a repeatable lifecycle for provisioning, deploying, validating,
@@ -186,6 +190,10 @@ Participation in project spaces is governed by the
 DANTE is licensed under the [Apache License 2.0](LICENSE). Third-party
 components and separately licensed files are documented in
 [THIRD_PARTY_NOTICE](THIRD_PARTY_NOTICE).
+
+The independently installable bundle under `src/dsx/dsx-codex-plugin` retains an
+[Apache-2.0 license](src/dsx/dsx-codex-plugin/LICENSE) for distribution outside
+this repository.
 
 The NICo DPF assets from vmctl under
 [`src/dante/pkg/dsx/nico_dpf/assets/reference`](src/dante/pkg/dsx/nico_dpf/assets/reference)

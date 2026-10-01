@@ -29,7 +29,7 @@ func TestNICoUIIsServedDirectlyByVisualizer(t *testing.T) {
 	server.server.Handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/nico-ui/", nil))
 	assert.Equal(t, page.Code, http.StatusOK)
 	assert.Equal(t, page.Header().Get("Cache-Control"), "no-store")
-	assert.Assert(t, strings.Contains(page.Body.String(), "NICo Control Plane"))
+	assert.Assert(t, strings.Contains(page.Body.String(), "NVIDIA DSX"))
 
 	config := httptest.NewRecorder()
 	server.server.Handler.ServeHTTP(config, httptest.NewRequest(http.MethodGet, "/nico-ui/config.js", nil))
