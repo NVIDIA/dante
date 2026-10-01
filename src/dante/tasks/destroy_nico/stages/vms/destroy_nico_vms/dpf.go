@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"path"
 
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_dpf"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	stages "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages"
 	types "github.com/nvidia/dante/src/dante/tasks/destroy_nico/stages/vms/destroy_nico_vms/types"
@@ -25,16 +25,16 @@ func (t stage) destroyDPF(sshClient dante_ssh.Client, prior *stages.Results, rem
 	if working == "" && prior.Deploy.PrepareNicoDpf != nil {
 		working = prior.Deploy.PrepareNicoDpf.WorkingDirectory
 	}
-	if err := nico_dpf.ValidateWorkingDirectory(working); err != nil {
+	if err := nico_vm.ValidateWorkingDirectory(working); err != nil {
 		return err
 	}
 	// Use current cleanup scripts with the recorded deployment ownership.
-	archive, digest, err := nico_dpf.RuntimeArchive()
+	archive, digest, err := nico_vm.DPFArchive()
 	if err != nil {
 		return fmt.Errorf("package NICo DPF cleanup: %w", err)
 	}
 	assets := path.Join(working, "dpf/snapshots", digest)
-	if _, err := dante_ssh.RunCommandStreamingInput(sshClient, nico_dpf.StageArchiveCommand(assets), archive); err != nil {
+	if _, err := dante_ssh.RunCommandStreamingInput(sshClient, nico_vm.StageArchiveCommand(assets), archive); err != nil {
 		return fmt.Errorf("stage NICo DPF cleanup: %w", err)
 	}
 	if _, err := dante_ssh.RunScriptStreamingWithEnv(sshClient, destroyDPFScript, map[string]string{

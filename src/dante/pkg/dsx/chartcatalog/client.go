@@ -24,8 +24,8 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/chartcatalog/types"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/eventbus"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecatalog"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_dpf"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"gopkg.in/yaml.v3"
 )
@@ -400,7 +400,7 @@ func publish(ctx context.Context, config types.Config, ops operations) (types.Re
 		if err != nil {
 			fail("embedded/nico-dpf", err)
 		} else {
-			archive, err := nico_dpf.PristineChartArchive()
+			archive, err := nico_vm.DPFPristineChartArchive()
 			if err == nil {
 				err = extractArchive(archive, path)
 			}

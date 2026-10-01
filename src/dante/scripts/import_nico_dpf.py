@@ -21,10 +21,12 @@ ROOTS = (
     "library/roots/ubuntu-24.04-arm64", "devices/mlx5", "devices/power_reset_controller",
     "scripts/require-library-kvm.sh", "go.mod", "go.sum", "LICENSE",
 )
-EXCLUDED = {"output", "node_modules", ".git", "__pycache__", "diagrams", "hbn-fidelity", "cni-attachment"}
+EXCLUDED = {"output", "node_modules", ".git", "__pycache__", "testdata", "diagrams", "hbn-fidelity", "cni-attachment"}
 EXCLUDED_FILES = {"packer-manifest.json"}
+EXCLUDED_PATHS = {"library/bmc/provision.sh", "library/bmc/run-bmc-mock.sh", "library/bmc/vm-bmc-mock.service"}
 # DANTE supplies NICo images through build-nico-images; these vmctl recipes are unused.
-EXCLUDED_TREES = ("library/nico/images", "library/nico/images-arm64")
+EXCLUDED_TREES = ("library/nico/images", "library/nico/images-arm64",
+                  "library/bmc/bmc-mock", "library/bmc/build", "library/bmc/arm64", "examples/nico-local-dpf/bmc")
 IMPORT = re.compile(rb'"github.com/nvidia-dev/vmctl/([^"\s]+)"')
 
 
@@ -36,7 +38,15 @@ def source_files(root, relative):
         name = item.relative_to(root)
         if any(part in EXCLUDED for part in name.parts) or item.name in EXCLUDED_FILES or not item.is_file():
             continue
+        if str(name) in EXCLUDED_PATHS:
+            continue
         if any(name.is_relative_to(tree) for tree in EXCLUDED_TREES):
+            continue
+        if item.name.endswith("_test.go"):
+            continue
+        if "tests" in name.parts and str(name) != "examples/nico-local-dpf/tests/static-dpf-flavor/test.sh":
+            continue
+        if item.suffix == ".md":
             continue
         if item.suffix in {".png", ".svg", ".qcow2", ".vmi", ".fd", ".pyc"}:
             continue
@@ -65,6 +75,14 @@ def collect(root):
 
 
 def storage_name(name):
+    if name == "examples/nico-local-dpf/vm.yaml":
+        return "_dpf/vm.yaml"
+    for source, target in (("examples/nico-local-dpf/dpu/", "dpu/"),
+                           ("examples/nico-local-dpf/dpu-target/", "dpu-target/"),
+                           ("library/dpu/", "base/")):
+        if name.startswith(source):
+            name = "_dpf/" + target + name.removeprefix(source)
+            break
     return name + ".txt" if name.endswith(".go") or Path(name).name in {"go.mod", "go.sum"} else name
 
 
@@ -83,7 +101,7 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    destination = Path(__file__).resolve().parents[1] / "pkg/dsx/nico_dpf/assets/reference"
+    destination = Path(__file__).resolve().parents[1] / "pkg/dsx/nico_vm/assets/reference"
     files = collect(args.source.resolve())
     entries = [dict(path=name, storage=storage_name(name), sha256=hashlib.sha256(content).hexdigest())
                for name, content in sorted(files.items())]
@@ -99,7 +117,11 @@ def main():
     old_files = set()
     if previous.exists():
         old_files = {entry["storage"] for entry in json.loads(previous.read_text())["files"]}
-    targets = {name: destination_path(destination, name) for name in payloads.keys() | old_files}
+    profile = destination.parents[2] / "nico_dpf/assets"
+    targets = {name: destination_path(profile, name.removeprefix("_dpf/"))
+               if name.startswith("_dpf/") else
+               destination_path(destination, name)
+               for name in payloads.keys() | old_files}
     if args.check:
         changed = [name for name, content in payloads.items()
                    if not targets[name].is_file() or targets[name].read_bytes() != content]

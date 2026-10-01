@@ -1,57 +1,37 @@
-diff --git a/crates/bmc-mock/src/lib.rs b/crates/bmc-mock/src/lib.rs
-index 02bf906c1..4d93c0267 100644
---- a/crates/bmc-mock/src/lib.rs
-+++ b/crates/bmc-mock/src/lib.rs
-@@ -244,6 +244,8 @@ pub enum MockPowerState {
-     #[default]
-     On,
-     Off,
-+    /// The backend has not obtained a valid physical power observation.
-+    Unknown,
-     /// Power-on accepted; the host is not yet `On` (POST has not begun).
-     PoweringOn,
-     /// Graceful shutdown accepted; the OS is going down but power is still applied.
-@@ -287,6 +289,7 @@ impl fmt::Display for MockPowerState {
-         match self {
-             Self::On => "On".fmt(f),
-             Self::Off => "Off".fmt(f),
-+            Self::Unknown => "Unknown".fmt(f),
-             Self::PoweringOn => "PoweringOn".fmt(f),
-             Self::PoweringOff => "PoweringOff".fmt(f),
-             Self::PowerCycling { since } => write!(f, "PowerCycling {:?}", since.elapsed()),
-diff --git a/crates/bmc-mock/src/libvirt.rs b/crates/bmc-mock/src/libvirt.rs
-index 5749b1d2f..1c4c94912 100644
 --- a/crates/bmc-mock/src/libvirt.rs
 +++ b/crates/bmc-mock/src/libvirt.rs
-@@ -43,6 +43,9 @@ const VIRSH_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
- /// Additional grace period for reaping after a kill request, independent of the command deadline.
- const VIRSH_CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
+@@ -27,6 +27,7 @@
+ use quick_xml::{Reader, Writer};
+ use tokio::io::AsyncReadExt;
+ use tokio::process::Command;
++use tokio::sync::oneshot;
+ use tokio::task::JoinSet;
+ use tokio::time::Instant;
+ use tokio_util::sync::{CancellationToken, DropGuard};
+@@ -130,8 +131,21 @@
  
-+/// Refresh physical power after asynchronous actions and out-of-band changes.
-+const POWER_STATE_POLL_INTERVAL: Duration = Duration::from_secs(1);
-+
- #[derive(Clone, Debug)]
- pub struct Config {
-     pub virsh_path: PathBuf,
-@@ -54,7 +57,7 @@ pub struct Config {
- /// Backend handle that sends operations to one sequential libvirt actor.
- ///
- /// Commands use an unbounded mailbox. Refresh notifications coalesce into one pending signal.
--/// Power reads return the last observation, initially Off, updated at actor startup
-+/// Power reads return the last observation, initially Unknown, refreshed periodically
- /// and after power commands, binding, and refresh notifications. Power commands
- /// return once enqueued; execution failures are logged by the actor.
- /// Dropping the handle cancels the actor. Once binding starts, it finishes even if
-@@ -101,7 +104,7 @@ impl LibvirtCallbacks {
-     /// The owner must observe task failures and shut down the set when stopping the BMC.
-     pub fn new(config: Config, tasks: &mut JoinSet<()>) -> Self {
-         let refresh_pending = Arc::new(AtomicBool::new(false));
--        let power_state = Arc::new(RwLock::new(MockPowerState::Off));
-+        let power_state = Arc::new(RwLock::new(MockPowerState::Unknown));
-         let (actor, mailbox) = Actor::new(
-             LibvirtBackend {
-                 config,
-@@ -246,6 +249,20 @@ impl LibvirtBackend {
+ #[derive(Debug)]
+ enum LibvirtMessage {
++    MediaIdentity {
++        device: String,
++        image: String,
++        reply: oneshot::Sender<Result<Option<String>, ActionError>>,
++    },
++    BootMedia {
++        device: String,
++        image: String,
++        media_id: String,
++        reply: oneshot::Sender<Result<(), ActionError>>,
++    },
+     PollPower,
+-    SendPowerCommand { reset_type: ResourceResetType },
++    SendPowerCommand {
++        reset_type: ResourceResetType,
++    },
+     Refresh,
+ }
+ 
+@@ -241,6 +255,20 @@
  
      async fn start(&mut self) -> eyre::Result<()> {
          self.domain_command("start").await?;
@@ -72,29 +52,18 @@ index 5749b1d2f..1c4c94912 100644
          let restore_boot = std::mem::take(&mut self.restore_boot_after_power_on);
          if restore_boot {
              if let Some(system_state) = self.system_state.as_ref().and_then(Weak::upgrade) {
-@@ -517,7 +534,11 @@ impl LibvirtBackend {
-                 "running" | "idle" | "blocked" | "paused" | "in shutdown" | "pmsuspended" => {
-                     MockPowerState::On
-                 }
--                _ => MockPowerState::Off,
-+                "shut off" | "crashed" => MockPowerState::Off,
-+                state => {
-+                    tracing::warn!(domain = %self.config.domain, state, "unrecognized libvirt domain power state");
-+                    MockPowerState::Unknown
-+                }
-             },
-             Err(error) => {
-                 tracing::warn!(
-@@ -525,7 +546,7 @@ impl LibvirtBackend {
-                     error = ?error,
-                     "could not read libvirt domain power state",
-                 );
--                MockPowerState::Off
-+                MockPowerState::Unknown
-             }
-         }
-     }
-@@ -540,9 +561,12 @@ impl LibvirtBackend {
+@@ -384,7 +412,9 @@
+         write_protected: bool,
+     ) -> eyre::Result<()> {
+         let target = self.target_for_device(device_id)?;
+-        self.detach_target(target).await?;
++        if self.config.uri != "vm:///system" {
++            self.detach_target(target).await?;
++        }
+         let xml = virtual_media_xml(device_id, target, image, write_protected)?;
+         let file =
+             tempfile::NamedTempFile::new().context("could not create temporary device XML")?;
+@@ -539,9 +569,12 @@
          reset_type: ResourceResetType,
      ) -> Result<(), ActionError> {
          use ResourceResetType::*;
@@ -110,7 +79,7 @@ index 5749b1d2f..1c4c94912 100644
              self.reapply_effective_boot_order().await?;
          }
          match reset_type {
-@@ -555,14 +579,8 @@ impl LibvirtBackend {
+@@ -554,14 +587,8 @@
                  .domain_command("destroy")
                  .await
                  .map_err(ActionError::Internal),
@@ -127,30 +96,184 @@ index 5749b1d2f..1c4c94912 100644
              PowerCycle | FullPowerCycle => {
                  self.domain_command("destroy")
                      .await
-@@ -620,11 +638,20 @@ impl LibvirtBackend {
- impl ActorCallbacks<LibvirtMessage> for LibvirtBackend {
-     async fn message(
-         &mut self,
--        _mailbox: &ActorMailbox<LibvirtMessage>,
-+        mailbox: &ActorMailbox<LibvirtMessage>,
+@@ -586,6 +613,136 @@
+                 )))
+             }
+         }
++    }
++
++    async fn reconcile_current_media(&mut self) -> Result<(), ActionError> {
++        let state = self
++            .system_state
++            .as_ref()
++            .and_then(Weak::upgrade)
++            .ok_or_else(|| ActionError::Internal(eyre::eyre!("BMC state is unavailable")))?;
++        let system = state.controlled_system().ok_or_else(|| {
++            ActionError::BadRequest(eyre::eyre!("controlled system is unavailable"))
++        })?;
++        self.reconcile_state(AppliedState::from(system))
++            .await
++            .map_err(|e| ActionError::Internal(eyre::eyre!(e)))
++    }
++
++    async fn inserted_media_id(
++        &self,
++        device: &str,
++        image: &str,
++    ) -> Result<Option<String>, ActionError> {
++        if self.config.uri != "vm:///system" {
++            return Ok(None);
++        }
++        let Some(media) = self.applied_state.virtual_media.get(device) else {
++            return Ok(None);
++        };
++        if media["Image"].as_str() != Some(image)
++            || media["Inserted"].as_bool() != Some(true)
++            || media["WriteProtected"].as_bool() != Some(true)
++        {
++            return Ok(None);
++        }
++        let target = self.target_for_device(device)?;
++        let output = self
++            .virsh(&["domblklist", "--details", &self.config.domain])
++            .await
++            .map_err(ActionError::Internal)?;
++        let text = String::from_utf8(output.stdout).map_err(|e| ActionError::Internal(e.into()))?;
++        let mut identity = None;
++        for line in text.lines() {
++            let fields: Vec<_> = line.split_whitespace().collect();
++            if fields.len() == 4 && fields[2] == target {
++                let id = fields[3]
++                    .strip_prefix("vm-media://")
++                    .filter(|id| !id.is_empty())
++                    .ok_or_else(|| {
++                        ActionError::BadRequest(eyre::eyre!(
++                            "backend did not supply a media identity"
++                        ))
++                    })?;
++                if identity.replace(id.to_owned()).is_some() {
++                    return Err(ActionError::BadRequest(eyre::eyre!(
++                        "multiple media identities match the device"
++                    )));
++                }
++            }
++        }
++        Ok(identity)
++    }
++
++    async fn boot_virtual_media_once(
++        &self,
++        device: &str,
++        image: &str,
++        media_id: &str,
++    ) -> Result<(), ActionError> {
++        if self.inserted_media_id(device, image).await?.as_deref() != Some(media_id) {
++            return Err(ActionError::BadRequest(eyre::eyre!(
++                "inserted media identity changed"
++            )));
++        }
++        let output = self
++            .virsh(&["boot-selection", &self.config.domain])
++            .await
++            .map_err(ActionError::Internal)?;
++        let selection: serde_json::Value =
++            serde_json::from_slice(&output.stdout).map_err(|e| ActionError::Internal(e.into()))?;
++        if selection["reserved"]["media_id"].as_str() == Some(media_id) {
++            return Ok(());
++        }
++        if selection["attempt"]["media_id"].as_str() == Some(media_id) {
++            return match selection["attempt"]["state"].as_str() {
++                Some("started") => Ok(()),
++                _ => Err(ActionError::BadRequest(eyre::eyre!(
++                    "previous media boot outcome is uncertain; inspect the target before rearming"
++                ))),
++            };
++        }
++        match selection["pending"]["boot_device"].as_str() {
++            Some("network") => {
++                self.virsh(&["boot-default", &self.config.domain])
++                    .await
++                    .map_err(ActionError::Internal)?;
++            }
++            Some("media") if selection["pending"]["media_id"].as_str() != Some(media_id) => {
++                return Err(ActionError::BadRequest(eyre::eyre!(
++                    "another media boot selection is pending"
++                )));
++            }
++            _ => {}
++        }
++        self.virsh(&["boot-once-media", &self.config.domain, media_id])
++            .await
++            .map_err(ActionError::Internal)?;
++        let output = self
++            .virsh(&["domstate", &self.config.domain])
++            .await
++            .map_err(ActionError::Internal)?;
++        let command = match String::from_utf8_lossy(&output.stdout).trim() {
++            "running" => "reset",
++            "shut off" => "start",
++            _ => {
++                return Err(ActionError::BadRequest(eyre::eyre!(
++                    "target power state is not bootable"
++                )));
++            }
++        };
++        // Preserve ordinary Redfish boot policy; the daemon owns this exact media intent.
++        self.domain_command(command)
++            .await
++            .map_err(ActionError::Internal)?;
++        if let Some(state) = self.system_state.as_ref().and_then(Weak::upgrade) {
++            state.record_backend_reset_completed(if command == "reset" {
++                ResourceResetType::ForceRestart
++            } else {
++                ResourceResetType::On
++            });
++        }
++        Ok(())
+     }
+ 
+     async fn refresh(&mut self) {
+@@ -623,6 +780,39 @@
          message: LibvirtMessage,
      ) -> ActorResult {
          match message {
--            LibvirtMessage::Run => self.refresh_power_state().await,
-+            LibvirtMessage::Run => {
-+                self.refresh_power_state().await;
-+                // Slow backends must not accumulate polling messages or overlap reads.
-+                if let Err(error) = mailbox.send_at(
-+                    std::time::Instant::now() + POWER_STATE_POLL_INTERVAL,
-+                    LibvirtMessage::Run,
-+                ) {
-+                    tracing::warn!(%error, "could not schedule libvirt power observation");
++            LibvirtMessage::MediaIdentity {
++                device,
++                image,
++                reply,
++            } => {
++                let result = match self.reconcile_current_media().await {
++                    Ok(()) => self.inserted_media_id(&device, &image).await,
++                    Err(error) => Err(error),
++                };
++                if reply.send(result).is_err() {
++                    tracing::debug!("media identity requester disconnected");
 +                }
++                ActorResult::Noop
 +            }
-             LibvirtMessage::Bind { state, reply } => {
-                 if !reply.is_closed() {
-                     let result = self.bind_state(state).await;
-@@ -640,8 +667,15 @@ impl ActorCallbacks<LibvirtMessage> for LibvirtBackend {
++            LibvirtMessage::BootMedia {
++                device,
++                image,
++                media_id,
++                reply,
++            } => {
++                let result = match self.reconcile_current_media().await {
++                    Ok(()) => {
++                        self.boot_virtual_media_once(&device, &image, &media_id)
++                            .await
++                    }
++                    Err(error) => Err(error),
++                };
++                self.refresh_power_state().await;
++                if reply.send(result).is_err() {
++                    tracing::debug!("media boot requester disconnected");
++                }
++                ActorResult::Noop
++            }
+             LibvirtMessage::PollPower => {
+                 self.refresh_power_state().await;
+                 mailbox
+@@ -640,8 +830,15 @@
                              since: Instant::now(),
                          };
                  }
@@ -163,66 +286,56 @@ index 5749b1d2f..1c4c94912 100644
 +                        }
 +                    }
 +                    Err(error) => {
-+                        tracing::error!(domain = %self.config.domain, ?reset_type, %error, "libvirt power command failed");
++                        tracing::error!(domain = %self.config.domain, ?reset_type, %error, "libvirt power command failed")
 +                    }
                  }
                  self.refresh_power_state().await;
-             }
-@@ -846,6 +880,348 @@ mod tests {
+                 ActorResult::Noop
+@@ -658,6 +855,40 @@
+ }
  
-     use super::*;
- 
-+    #[tokio::test]
-+    async fn observes_async_power_changes_and_reports_read_failures() {
-+        use std::os::unix::fs::PermissionsExt;
-+
-+        async fn wait_for(callbacks: &LibvirtCallbacks, expected: fn(MockPowerState) -> bool) {
-+            tokio::time::timeout(Duration::from_secs(5), async {
-+                while !expected(callbacks.get_power_state()) {
-+                    tokio::time::sleep(Duration::from_millis(20)).await;
-+                }
+ impl Callbacks for LibvirtCallbacks {
++    async fn virtual_media_id(
++        &self,
++        device: &str,
++        image: &str,
++    ) -> Result<Option<String>, ActionError> {
++        let (reply, receive) = oneshot::channel();
++        self.mailbox
++            .send(LibvirtMessage::MediaIdentity {
++                device: device.into(),
++                image: image.into(),
++                reply,
 +            })
-+            .await
-+            .expect("periodic power observation did not converge");
-+        }
-+
-+        let directory = tempfile::tempdir().unwrap();
-+        let state = directory.path().join("power-state");
-+        let virsh = directory.path().join("virsh");
-+        std::fs::write(&state, "running\n").unwrap();
-+        std::fs::write(
-+            &virsh,
-+            b"#!/bin/sh\nstate=$(cat \"$(dirname \"$0\")/power-state\")\n[ \"$state\" != fail ] || exit 1\nprintf '%s\\n' \"$state\"\n",
-+        )
-+        .unwrap();
-+        std::fs::set_permissions(&virsh, std::fs::Permissions::from_mode(0o755)).unwrap();
-+        let mut tasks = JoinSet::new();
-+        let callbacks = LibvirtCallbacks::new(
-+            Config {
-+                virsh_path: virsh,
-+                uri: "test:///default".into(),
-+                domain: "power-target".into(),
-+                virtual_media_targets: BTreeMap::new(),
-+            },
-+            &mut tasks,
-+        );
-+        assert!(matches!(
-+            callbacks.get_power_state(),
-+            MockPowerState::Unknown
-+        ));
-+        wait_for(&callbacks, |state| matches!(state, MockPowerState::On)).await;
-+        // The physical change occurs without a new BMC command or settings PATCH.
-+        std::fs::write(&state, "shut off\n").unwrap();
-+        wait_for(&callbacks, |state| matches!(state, MockPowerState::Off)).await;
-+        std::fs::write(&state, "unrecognized\n").unwrap();
-+        wait_for(&callbacks, |state| matches!(state, MockPowerState::Unknown)).await;
-+        std::fs::write(&state, "running\n").unwrap();
-+        wait_for(&callbacks, |state| matches!(state, MockPowerState::On)).await;
-+        std::fs::write(&state, "fail\n").unwrap();
-+        wait_for(&callbacks, |state| matches!(state, MockPowerState::Unknown)).await;
-+        drop(callbacks);
-+        tasks.shutdown().await;
++            .map_err(|e| ActionError::Internal(e.into()))?;
++        receive.await.map_err(|e| ActionError::Internal(e.into()))?
 +    }
++
++    async fn boot_virtual_media_once(
++        &self,
++        device: &str,
++        image: &str,
++        media_id: &str,
++    ) -> Result<(), ActionError> {
++        let (reply, receive) = oneshot::channel();
++        self.mailbox
++            .send(LibvirtMessage::BootMedia {
++                device: device.into(),
++                image: image.into(),
++                media_id: media_id.into(),
++                reply,
++            })
++            .map_err(|e| ActionError::Internal(e.into()))?;
++        receive.await.map_err(|e| ActionError::Internal(e.into()))?
++    }
++
+     fn get_power_state(&self) -> MockPowerState {
+         *self.power_state.read().expect("power state lock poisoned")
+     }
+@@ -853,6 +1084,452 @@
+     use super::*;
+     use crate::test_support::host_info;
+     use crate::{HardwareType, MachineRouterOptions, machine_router};
 +
 +    #[tokio::test]
 +    async fn integrated_event_log_records_only_successful_backend_resets() {
@@ -293,15 +406,17 @@ index 5749b1d2f..1c4c94912 100644
 +            .unwrap();
 +            std::fs::set_permissions(&virsh, std::fs::Permissions::from_mode(0o755)).unwrap();
 +            let mut tasks = JoinSet::new();
-+            let callbacks = Arc::new(LibvirtCallbacks::new(
++            let stop = CancellationToken::new();
++            let (actor, callbacks) = LibvirtActor::new(
 +                Config {
 +                    virsh_path: virsh,
 +                    uri: uri.to_owned(),
 +                    domain: "reset-target".to_owned(),
 +                    virtual_media_targets: BTreeMap::new(),
 +                },
-+                &mut tasks,
-+            ));
++                stop.clone().drop_guard(),
++            );
++            let callbacks = Arc::new(callbacks);
 +            let (router, state) = machine_router(
 +                &host_info(HardwareType::HpeProliantDl380aGen11),
 +                callbacks.clone(),
@@ -309,7 +424,7 @@ index 5749b1d2f..1c4c94912 100644
 +                false,
 +                MachineRouterOptions::default(),
 +            );
-+            callbacks.bind_state(&state).await.unwrap();
++            actor.run(&state, &mut tasks, stop).await.unwrap();
 +            std::fs::write(path.join("commands"), "").unwrap();
 +            let response = router
 +                .clone()
@@ -438,15 +553,17 @@ index 5749b1d2f..1c4c94912 100644
 +            .unwrap();
 +            std::fs::set_permissions(&virsh, std::fs::Permissions::from_mode(0o755)).unwrap();
 +            let mut tasks = JoinSet::new();
-+            let callbacks = Arc::new(LibvirtCallbacks::new(
++            let stop = CancellationToken::new();
++            let (actor, callbacks) = LibvirtActor::new(
 +                Config {
 +                    virsh_path: virsh,
 +                    uri: uri.to_owned(),
 +                    domain: "once-target".to_owned(),
 +                    virtual_media_targets: BTreeMap::new(),
 +                },
-+                &mut tasks,
-+            ));
++                stop.clone().drop_guard(),
++            );
++            let callbacks = Arc::new(callbacks);
 +            let (router, state) = machine_router(
 +                &host_info(HardwareType::HpeProliantDl380aGen11),
 +                callbacks.clone(),
@@ -454,7 +571,7 @@ index 5749b1d2f..1c4c94912 100644
 +                false,
 +                MachineRouterOptions::default(),
 +            );
-+            callbacks.bind_state(&state).await.unwrap();
++            actor.run(&state, &mut tasks, stop).await.unwrap();
 +            let system = state.system_state.controlled_system().unwrap();
 +            let persistent_network =
 +                system.resolve_persistent_boot_selection() == Some(BootOptionKind::Network);
@@ -514,252 +631,217 @@ index 5749b1d2f..1c4c94912 100644
 +        }
 +    }
 +
-     #[test]
-     fn replaces_domain_boot_order() {
-         let xml = "<domain><os><type>hvm</type><boot dev='hd'/></os><devices/></domain>";
-diff --git a/crates/bmc-mock/src/redfish/computer_system.rs b/crates/bmc-mock/src/redfish/computer_system.rs
-index b1f27b5ae..7d69d2ef2 100644
---- a/crates/bmc-mock/src/redfish/computer_system.rs
-+++ b/crates/bmc-mock/src/redfish/computer_system.rs
-@@ -234,6 +234,7 @@ pub(crate) struct Config<C: Callbacks> {
- 
- pub struct SystemState<C: Callbacks> {
-     systems: Vec<SingleSystemState<C>>,
-+    hpe_reset_log: Option<redfish::log_service::EventLog>,
- }
- 
- #[derive(Default)]
-@@ -285,6 +286,32 @@ impl<C: Callbacks> SystemState<C> {
-         &self.systems
-     }
- 
-+    pub(super) fn hpe_reset_log(&self) -> Option<&redfish::log_service::EventLog> {
-+        self.hpe_reset_log.as_ref()
-+    }
-+
-+    /// Record successful backend reset-command completion, not HTTP acceptance
-+    /// or an independently observed guest boot.
-+    pub(crate) fn record_backend_reset_completed(&self, reset_type: crate::ResourceResetType) {
-+        use crate::ResourceResetType::{ForceRestart, FullPowerCycle, GracefulRestart, PowerCycle};
-+        if !matches!(
-+            reset_type,
-+            GracefulRestart | ForceRestart | PowerCycle | FullPowerCycle
-+        ) {
-+            return;
-+        }
-+        let Some(log) = self.hpe_reset_log.as_ref() else {
-+            return;
-+        };
-+        let Some(system) = self.primary_system_odata_id() else {
-+            return;
-+        };
-+        log.append(
-+            redfish::log_service::LogEntryDraft::backend_reset_completed(&system),
-+            &chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-+        );
-+    }
-+
-     pub(crate) fn find(&self, system_id: &str) -> Option<&SingleSystemState<C>> {
-         self.systems
-             .iter()
-@@ -321,6 +348,17 @@ impl<C: Callbacks> SystemState<C> {
-         configs: Vec<SingleSystemConfig<C>>,
-         virtual_media_devices: Option<Vec<redfish::virtual_media::DeviceConfig>>,
-     ) -> Self {
-+        let hpe_reset_log = configs
-+            .iter()
-+            .any(|config| config.model.as_deref() == Some("ProLiant DL380a Gen11"))
-+            .then(|| {
-+                redfish::log_service::EventLog::new(
-+                    "IEL",
-+                    redfish::log_service::DEFAULT_MAX_RECORDS,
-+                    None,
-+                    [],
-+                )
-+            });
-         let mut virtual_media =
-             virtual_media_devices.map(redfish::virtual_media::VirtualMediaState::new);
-         let systems = configs
-@@ -334,7 +372,10 @@ impl<C: Callbacks> SystemState<C> {
-                 SingleSystemState::new(config, virtual_media)
-             })
-             .collect();
--        Self { systems }
-+        Self {
-+            systems,
-+            hpe_reset_log,
-+        }
-     }
- 
-     pub(crate) fn controlled_system(&self) -> Option<&SingleSystemState<C>> {
-@@ -922,7 +963,15 @@ async fn post_reset_system<C: Callbacks>(
-     // introduce a deadlock if the API server holds a lock on the row for this machine
-     // while issuing a redfish call, and MachineStateMachine is blocked waiting for the row lock
-     // to be released.
--    match callbacks.computer_system_reset(reset_type).await {
-+    let backend_reset_type = if system_state.config.model.as_deref()
-+        == Some("ProLiant DL380a Gen11")
-+        && reset_type == crate::ResourceResetType::GracefulRestart
-+    {
-+        crate::ResourceResetType::ForceRestart
-+    } else {
-+        reset_type
-+    };
-+    match callbacks.computer_system_reset(backend_reset_type).await {
-         Ok(_) => {
-             state.record_event(redfish::log_service::LogEntryDraft::reset_requested(
-                 &resource(&system_id).odata_id,
-@@ -1436,6 +1485,7 @@ impl SystemBuilder {
-         let power_state = match state {
-             MockPowerState::On => "On",
-             MockPowerState::Off => "Off",
-+            MockPowerState::Unknown => return self.apply_patch(json!({"PowerState": null})),
-             MockPowerState::PoweringOn => "PoweringOn",
-             MockPowerState::PoweringOff => "PoweringOff",
-             MockPowerState::PowerCycling { since } => {
-@@ -1519,6 +1569,67 @@ mod tests {
-         serde_json::from_slice(&body).unwrap()
-     }
- 
++    #[cfg(unix)]
 +    #[tokio::test]
-+    async fn unavailable_physical_power_is_null_not_off() {
-+        let (router, _) = machine_router(
-+            &host_info(HardwareType::DellPowerEdgeR750),
-+            Arc::new(TestCallbacks::new(MockPowerState::Unknown)),
-+            String::new(),
-+            false,
-+            MachineRouterOptions::default(),
++    async fn explicit_media_boot_preserves_identity_and_never_replays_a_started_attempt() {
++        use serde_json::json;
++        use std::fs;
++        use std::os::unix::fs::PermissionsExt;
++        let directory = tempfile::tempdir().unwrap();
++        let virsh = directory.path().join("virsh");
++        let log = directory.path().join("log");
++        let selection = directory.path().join("selection");
++        fs::write(
++            &virsh,
++            format!(
++                r#"#!/bin/sh
++set -eu
++printf '%s\n' "$*" >> '{log}'
++case "$3" in
++  domblklist) printf 'Type Device Target Source\nfile cdrom sdc vm-media://media-1\n' ;;
++  boot-selection) cat '{selection}' ;;
++  boot-default)
++    if grep -q 'cancel_fails' '{selection}'; then exit 1; fi
++    printf '%s\n' '{{"pending":{{"boot_device":"disk"}}}}' > '{selection}' ;;
++  boot-once-media)
++    test "$5" = media-1
++    if grep -Eq '"boot_device":"network"|other-media' '{selection}'; then exit 1; fi ;;
++  domstate) printf 'running\n' ;;
++  reset) ;;
++  *) exit 1 ;;
++esac
++"#,
++                log = log.display(),
++                selection = selection.display()
++            ),
++        )
++        .unwrap();
++        fs::set_permissions(&virsh, fs::Permissions::from_mode(0o755)).unwrap();
++        let stop = CancellationToken::new();
++        let (actor, _callbacks) = LibvirtActor::new(
++            Config {
++                virsh_path: virsh,
++                uri: "vm:///system".into(),
++                domain: "power-target".into(),
++                virtual_media_targets: BTreeMap::from([("ConfigCd".into(), "sdc".into())]),
++            },
++            stop.drop_guard(),
 +        );
-+        let system = get_json(&router, "/redfish/v1/Systems/System.Embedded.1").await;
-+        assert!(
-+            system
-+                .get("PowerState")
-+                .is_some_and(serde_json::Value::is_null)
++        let mut callbacks = actor.backend;
++        let image = "http://example.test/request-1.img";
++        callbacks.applied_state.virtual_media.insert(
++            "ConfigCd".into(),
++            json!({"Image": image, "Inserted": true, "WriteProtected": true}),
 +        );
-+    }
-+
-+    #[tokio::test]
-+    async fn hpe_ilo6_restart_uses_warm_reset() {
-+        for (hardware, action, expected) in [
++        for (name, state, success, boots) in [
 +            (
-+                HardwareType::HpeProliantDl380aGen11,
-+                crate::ResourceResetType::GracefulRestart,
-+                crate::ResourceResetType::ForceRestart,
++                "initial",
++                json!({"pending":{"boot_device":"disk"}}),
++                true,
++                true,
 +            ),
 +            (
-+                HardwareType::HpeProliantDl380aGen11,
-+                crate::ResourceResetType::GracefulShutdown,
-+                crate::ResourceResetType::GracefulShutdown,
++                "pending network",
++                json!({"pending":{"boot_device":"network"}}),
++                true,
++                true,
 +            ),
 +            (
-+                HardwareType::LenovoGB300Nvl,
-+                crate::ResourceResetType::GracefulRestart,
-+                crate::ResourceResetType::GracefulRestart,
++                "cancel failure",
++                json!({"pending":{"boot_device":"network"},"cancel_fails":true}),
++                false,
++                false,
++            ),
++            (
++                "pending same media",
++                json!({"pending":{"boot_device":"media","media_id":"media-1"}}),
++                true,
++                true,
++            ),
++            (
++                "pending other media",
++                json!({"pending":{"boot_device":"media","media_id":"other-media"}}),
++                false,
++                false,
++            ),
++            (
++                "reserved",
++                json!({"reserved":{"media_id":"media-1"}}),
++                true,
++                false,
++            ),
++            (
++                "started",
++                json!({"attempt":{"media_id":"media-1","state":"started"}}),
++                true,
++                false,
++            ),
++            (
++                "uncertain",
++                json!({"attempt":{"media_id":"media-1","state":"uncertain"}}),
++                false,
++                false,
 +            ),
 +        ] {
-+            let callbacks = Arc::new(TestCallbacks::default());
-+            let (router, state) = machine_router(
-+                &host_info(hardware),
-+                callbacks.clone(),
-+                "test-host".to_string(),
-+                false,
-+                MachineRouterOptions::default(),
++            fs::write(&selection, state.to_string()).unwrap();
++            fs::write(&log, "").unwrap();
++            assert_eq!(
++                callbacks
++                    .boot_virtual_media_once("ConfigCd", image, "media-1")
++                    .await
++                    .is_ok(),
++                success,
++                "{name}"
 +            );
-+            let system_id = &state.system_state.controlled_system().unwrap().config.id;
-+            let response = router
-+                .oneshot(
-+                    Request::builder()
-+                        .method(Method::POST)
-+                        .uri(reset_target(system_id))
-+                        .header(CONTENT_TYPE, "application/json")
-+                        .body(Body::from(json!({"ResetType": action}).to_string()))
-+                        .unwrap(),
-+                )
-+                .await
-+                .unwrap();
-+            assert_eq!(response.status(), StatusCode::OK);
-+            assert_eq!(*callbacks.commands.lock().unwrap(), vec![expected]);
++            let commands = fs::read_to_string(&log).unwrap();
++            assert_eq!(
++                commands.contains(" boot-once-media power-target media-1"),
++                boots,
++                "{name}"
++            );
++            assert_eq!(commands.contains(" reset power-target"), boots, "{name}");
++            assert_eq!(
++                commands.contains(" boot-default power-target"),
++                state["pending"]["boot_device"] == "network",
++                "{name}"
++            );
++            if name == "pending network" {
++                assert!(
++                    commands.find(" boot-default ").unwrap()
++                        < commands.find(" boot-once-media ").unwrap()
++                );
++            }
++            if name == "cancel failure" {
++                assert!(!commands.contains(" boot-once-media "));
++            }
++            assert!(
++                !commands.contains(" define "),
++                "{name} changed ordinary boot policy"
++            );
 +        }
++        fs::write(&log, "").unwrap();
++        assert!(
++            callbacks
++                .boot_virtual_media_once("ConfigCd", image, "replaced-media")
++                .await
++                .is_err()
++        );
++        assert!(
++            !fs::read_to_string(&log)
++                .unwrap()
++                .contains("boot-once-media")
++        );
 +    }
-+
+ 
      #[tokio::test]
-     async fn log_services_discovery_names_the_log_collection() {
-         let (router, _) = machine_router(
-diff --git a/crates/bmc-mock/src/redfish/log_service.rs b/crates/bmc-mock/src/redfish/log_service.rs
-index 47d35fc4c..0148c6d26 100644
---- a/crates/bmc-mock/src/redfish/log_service.rs
-+++ b/crates/bmc-mock/src/redfish/log_service.rs
-@@ -34,6 +34,38 @@ pub(super) fn manager_collection(manager_id: &str) -> redfish::Collection<'stati
+     async fn observes_external_power_changes_and_recovers_from_unavailable_state() {
+--- a/crates/bmc-mock/src/main.rs
++++ b/crates/bmc-mock/src/main.rs
+@@ -277,7 +277,11 @@
+                     media_types: vec![Cow::Borrowed("CD"), Cow::Borrowed("DVD")],
+                 },
+             ]),
+-            MachineRole::Dpu => None,
++            MachineRole::Dpu => Some(vec![VirtualMediaDeviceConfig {
++                id: Cow::Borrowed("ConfigCd"),
++                name: Cow::Borrowed("Configuration Virtual CD"),
++                media_types: vec![Cow::Borrowed("CD"), Cow::Borrowed("DVD")],
++            }]),
+         }
      }
  }
+--- a/crates/bmc-mock/src/lib.rs
++++ b/crates/bmc-mock/src/lib.rs
+@@ -319,6 +319,27 @@
+     ) -> impl Future<Output = Result<(), ActionError>> + Send;
  
-+pub(super) fn manager_resource<'a>(manager_id: &str, service_id: &'a str) -> redfish::Resource<'a> {
-+    redfish::Resource {
-+        odata_id: Cow::Owned(format!(
-+            "/redfish/v1/Managers/{manager_id}/LogServices/{service_id}"
-+        )),
-+        odata_type: Cow::Borrowed("#LogService.v1_2_0.LogService"),
-+        name: Cow::Borrowed("Integrated Event Log"),
-+        id: Cow::Borrowed(service_id),
+     fn state_refresh_indication(&self);
++
++    fn virtual_media_id(
++        &self,
++        _device: &str,
++        _image: &str,
++    ) -> impl Future<Output = Result<Option<String>, ActionError>> + Send {
++        async { Ok(None) }
 +    }
-+}
 +
-+pub(super) fn manager_entries_collection<'a>(
-+    manager_id: &str,
-+    service_id: &'a str,
-+) -> redfish::Collection<'a> {
-+    redfish::Collection {
-+        odata_id: Cow::Owned(format!(
-+            "{}/Entries",
-+            manager_resource(manager_id, service_id).odata_id
-+        )),
-+        odata_type: Cow::Borrowed("#LogEntryCollection.LogEntryCollection"),
-+        name: Cow::Borrowed("Log Entries"),
-+    }
-+}
-+
-+pub(super) fn manager_clear_log_target(manager_id: &str, service_id: &str) -> String {
-+    format!(
-+        "{}/Actions/LogService.ClearLog",
-+        manager_resource(manager_id, service_id).odata_id
-+    )
-+}
-+
- pub(super) fn system_collection(system_id: &str) -> redfish::Collection<'static> {
-     let odata_id = format!("/redfish/v1/Systems/{system_id}/LogServices");
-     redfish::Collection {
-@@ -196,6 +228,17 @@ pub(crate) struct LogEntryDraft {
- }
- 
- impl LogEntryDraft {
-+    /// A backend reset command completed successfully. This is distinct from
-+    /// accepting a request and does not claim the guest OS has finished booting.
-+    pub(crate) fn backend_reset_completed(system: &str) -> Self {
-+        Self {
-+            message_id: "ResourceEvent.1.3.ResourceStateChanged",
-+            message: "Server reset.".to_owned(),
-+            severity: Severity::Ok,
-+            origin: system.to_owned(),
++    fn boot_virtual_media_once(
++        &self,
++        _device: &str,
++        _image: &str,
++        _media_id: &str,
++    ) -> impl Future<Output = Result<(), ActionError>> + Send {
++        async {
++            Err(ActionError::BadRequest(eyre::eyre!(
++                "explicit media boot is unsupported"
++            )))
 +        }
 +    }
-+
-     /// A `ComputerSystem.Reset` action the mock accepted.
-     pub(crate) fn reset_requested(system: &str, reset_type: ResourceResetType) -> Self {
-         let (message_id, message) = match reset_type {
-diff --git a/crates/bmc-mock/src/redfish/manager.rs b/crates/bmc-mock/src/redfish/manager.rs
-index a2993a09f..785e494f1 100644
+ }
+ 
+ pub trait HostnameQuerying: std::fmt::Debug + Send + Sync {
 --- a/crates/bmc-mock/src/redfish/manager.rs
 +++ b/crates/bmc-mock/src/redfish/manager.rs
-@@ -32,6 +32,8 @@ use crate::json::{JsonExt, JsonPatch};
+@@ -31,6 +31,8 @@
+ use crate::json::{JsonExt, JsonPatch};
  use crate::redfish::Builder;
  use crate::{Callbacks, http, redfish};
- 
-+const INTEGRATED_EVENT_LOG: &str = "IEL";
 +
++const INTEGRATED_EVENT_LOG: &str = "IEL";
+ 
  pub(super) fn collection() -> redfish::Collection<'static> {
      redfish::Collection {
-         odata_id: Cow::Borrowed("/redfish/v1/Managers"),
-@@ -220,7 +222,28 @@ pub(crate) fn add_routes<C: Callbacks>(r: Router<BmcState<C>>) -> Router<BmcStat
+@@ -220,7 +222,28 @@
          )
          .route(
              &redfish::log_service::manager_collection(MGR_ID).odata_id,
@@ -789,7 +871,7 @@ index a2993a09f..785e494f1 100644
          )
  }
  
-@@ -671,8 +694,103 @@ async fn post_reset_manager<C: Callbacks>(
+@@ -671,8 +694,103 @@
      json!({}).into_ok_response()
  }
  
@@ -895,15 +977,364 @@ index a2993a09f..785e494f1 100644
  }
  
  fn not_implemented() -> Response {
-diff --git a/crates/machine-a-tron/src/control_router.rs b/crates/machine-a-tron/src/control_router.rs
-index b9b20cdca..4f2581fdf 100644
---- a/crates/machine-a-tron/src/control_router.rs
-+++ b/crates/machine-a-tron/src/control_router.rs
-@@ -264,6 +264,7 @@ impl RmsInventory for ControlState {
-     fn power_state(&self, bmc_mac: MacAddress) -> eyre::Result<SimPowerState> {
-         Ok(match self.device_by_bmc_mac(bmc_mac)?.power_state() {
-             MockPowerState::On => SimPowerState::On,
-+            MockPowerState::Unknown => eyre::bail!("physical power state is unavailable"),
-             // The Redfish mock reports a cycling device as off until the
-             // cycle's delay has run, and RMS has no state in between.
-             MockPowerState::Off | MockPowerState::PowerCycling { .. } => SimPowerState::Off,
+--- a/crates/bmc-mock/src/redfish/log_service.rs
++++ b/crates/bmc-mock/src/redfish/log_service.rs
+@@ -34,6 +34,38 @@
+     }
+ }
+ 
++pub(super) fn manager_resource<'a>(manager_id: &str, service_id: &'a str) -> redfish::Resource<'a> {
++    redfish::Resource {
++        odata_id: Cow::Owned(format!(
++            "/redfish/v1/Managers/{manager_id}/LogServices/{service_id}"
++        )),
++        odata_type: Cow::Borrowed("#LogService.v1_2_0.LogService"),
++        name: Cow::Borrowed("Integrated Event Log"),
++        id: Cow::Borrowed(service_id),
++    }
++}
++
++pub(super) fn manager_entries_collection<'a>(
++    manager_id: &str,
++    service_id: &'a str,
++) -> redfish::Collection<'a> {
++    redfish::Collection {
++        odata_id: Cow::Owned(format!(
++            "{}/Entries",
++            manager_resource(manager_id, service_id).odata_id
++        )),
++        odata_type: Cow::Borrowed("#LogEntryCollection.LogEntryCollection"),
++        name: Cow::Borrowed("Log Entries"),
++    }
++}
++
++pub(super) fn manager_clear_log_target(manager_id: &str, service_id: &str) -> String {
++    format!(
++        "{}/Actions/LogService.ClearLog",
++        manager_resource(manager_id, service_id).odata_id
++    )
++}
++
+ pub(super) fn system_collection(system_id: &str) -> redfish::Collection<'static> {
+     let odata_id = format!("/redfish/v1/Systems/{system_id}/LogServices");
+     redfish::Collection {
+@@ -196,6 +228,17 @@
+ }
+ 
+ impl LogEntryDraft {
++    /// A backend reset command completed successfully. This is distinct from
++    /// accepting a request and does not claim the guest OS has finished booting.
++    pub(crate) fn backend_reset_completed(system: &str) -> Self {
++        Self {
++            message_id: "ResourceEvent.1.3.ResourceStateChanged",
++            message: "Server reset.".to_owned(),
++            severity: Severity::Ok,
++            origin: system.to_owned(),
++        }
++    }
++
+     /// A `ComputerSystem.Reset` action the mock accepted.
+     pub(crate) fn reset_requested(system: &str, reset_type: ResourceResetType) -> Self {
+         let (message_id, message) = match reset_type {
+--- a/crates/bmc-mock/src/redfish/virtual_media.rs
++++ b/crates/bmc-mock/src/redfish/virtual_media.rs
+@@ -20,7 +20,8 @@
+ 
+ use axum::Router;
+ use axum::extract::{Json, Path, State};
+-use axum::response::Response;
++use axum::http::StatusCode;
++use axum::response::{IntoResponse, Response};
+ use axum::routing::{get, post};
+ use serde_json::json;
+ 
+@@ -126,6 +127,13 @@
+             post(insert_media::<C>),
+         )
+         .route(
++            &format!(
++                "{}/Actions/Oem/VM.BootOnce",
++                resource(SYSTEM_ID, DEVICE_ID).odata_id
++            ),
++            post(boot_once::<C>),
++        )
++        .route(
+             &eject_media_target(SYSTEM_ID, DEVICE_ID),
+             post(eject_media::<C>),
+         )
+@@ -164,7 +172,72 @@
+     else {
+         return http::not_found();
+     };
+-    device.to_json(&system_id).into_ok_response()
++    let mut body = device.to_json(&system_id);
++    if let Some(image) = body.get("Image").and_then(serde_json::Value::as_str)
++        && let Some(callbacks) = &state.callbacks
++    {
++        match callbacks.virtual_media_id(&device_id, image).await {
++            Ok(Some(id)) => body["Oem"] = json!({"VM": {"MediaId": id}}),
++            Ok(None) => {}
++            Err(error) => return media_error(error),
++        }
++    }
++    body.into_ok_response()
++}
++
++fn media_error(error: crate::ActionError) -> Response {
++    match error {
++        crate::ActionError::BadRequest(error) => http::bad_request(&error.to_string()),
++        crate::ActionError::Internal(error) => {
++            tracing::error!(%error, "virtual media backend failed");
++            StatusCode::INTERNAL_SERVER_ERROR.into_response()
++        }
++    }
++}
++
++async fn boot_once<C: Callbacks>(
++    State(state): State<BmcState<C>>,
++    Path((system_id, device_id)): Path<(String, String)>,
++    Json(request): Json<serde_json::Value>,
++) -> Response {
++    let Some(device) = state
++        .system_state
++        .find(&system_id)
++        .and_then(|s| s.virtual_media())
++        .and_then(|m| m.find_device(&device_id))
++    else {
++        return http::not_found();
++    };
++    let (Some(image), Some(id)) = (
++        request.get("Image").and_then(serde_json::Value::as_str),
++        request.get("MediaId").and_then(serde_json::Value::as_str),
++    ) else {
++        return http::bad_request("Image and MediaId must be strings");
++    };
++    {
++        let current = device.media.lock().expect("mutex poisoned");
++        if !current.inserted
++            || !current.write_protected
++            || current.image.as_deref() != Some(image)
++            || id.is_empty()
++        {
++            return http::bad_request(
++                "boot requires the exact inserted read-only image and media identity",
++            );
++        }
++    }
++    // The actor rechecks current media, reconciles it, and serializes this action
++    // with replacement and power commands. No mutex is held across an await.
++    let Some(callbacks) = &state.callbacks else {
++        return http::bad_request("media boot backend is unavailable");
++    };
++    match callbacks
++        .boot_virtual_media_once(&device_id, image, id)
++        .await
++    {
++        Ok(()) => json!({"MediaId": id, "Image": image}).into_ok_response(),
++        Err(error) => media_error(error),
++    }
+ }
+ 
+ async fn insert_media<C: Callbacks>(
+@@ -301,6 +374,111 @@
+         (router, callbacks)
+     }
+ 
++    struct MediaCallbacks(std::sync::atomic::AtomicUsize);
++    impl Callbacks for MediaCallbacks {
++        fn get_power_state(&self) -> MockPowerState {
++            MockPowerState::Off
++        }
++        async fn computer_system_reset(
++            &self,
++            _: crate::ResourceResetType,
++        ) -> Result<(), crate::ActionError> {
++            Ok(())
++        }
++        fn state_refresh_indication(&self) {}
++        async fn virtual_media_id(
++            &self,
++            _: &str,
++            _: &str,
++        ) -> Result<Option<String>, crate::ActionError> {
++            Ok(Some("media-1".into()))
++        }
++        async fn boot_virtual_media_once(
++            &self,
++            device: &str,
++            image: &str,
++            id: &str,
++        ) -> Result<(), crate::ActionError> {
++            assert_eq!(device, "ConfigCd");
++            assert_eq!(image, "http://example.com/config.iso");
++            if id != "media-1" {
++                return Err(crate::ActionError::BadRequest(eyre::eyre!("stale media")));
++            }
++            self.0.fetch_add(1, Ordering::SeqCst);
++            Ok(())
++        }
++    }
++
++    #[tokio::test]
++    async fn explicit_media_route_requires_inserted_readonly_identity() {
++        let callbacks = Arc::new(MediaCallbacks(std::sync::atomic::AtomicUsize::new(0)));
++        let router = machine_router(
++            &host_info(HardwareType::DellPowerEdgeR750),
++            callbacks.clone(),
++            "media-test".into(),
++            false,
++            MachineRouterOptions {
++                event_service: crate::EventServiceOverride::Profile,
++                bmc_reset_duration: None,
++                firmware_upgrade_duration: None,
++                virtual_media_devices: Some(vec![DeviceConfig {
++                    id: "ConfigCd".into(),
++                    name: "Config".into(),
++                    media_types: vec!["CD".into()],
++                }]),
++            },
++        )
++        .0;
++        let base = "/redfish/v1/Systems/System.Embedded.1/VirtualMedia/ConfigCd";
++        let image = "http://example.com/config.iso";
++        let boot = format!("{base}/Actions/Oem/VM.BootOnce");
++        let intent = json!({"Image":image,"MediaId":"media-1"});
++        assert_eq!(
++            request(&router, Method::POST, &boot, Some(intent.clone()))
++                .await
++                .0,
++            StatusCode::BAD_REQUEST
++        );
++        for writable in [true, false] {
++            assert_eq!(
++                request(
++                    &router,
++                    Method::POST,
++                    &format!("{base}/Actions/VirtualMedia.InsertMedia"),
++                    Some(json!({"Image":image,"Inserted":true,"WriteProtected":!writable}))
++                )
++                .await
++                .0,
++                StatusCode::NO_CONTENT
++            );
++            let expected = if writable {
++                StatusCode::BAD_REQUEST
++            } else {
++                StatusCode::OK
++            };
++            assert_eq!(
++                request(&router, Method::POST, &boot, Some(intent.clone()))
++                    .await
++                    .0,
++                expected
++            );
++        }
++        let (status, body) = request(&router, Method::GET, base, None).await;
++        assert_eq!(status, StatusCode::OK);
++        assert_eq!(body.unwrap()["Oem"]["VM"]["MediaId"], "media-1");
++        for invalid in [
++            json!({"Image":image,"MediaId":"stale"}),
++            json!({"Image":"http://example.com/other.iso","MediaId":"media-1"}),
++            json!({"Image":image}),
++        ] {
++            assert_eq!(
++                request(&router, Method::POST, &boot, Some(invalid)).await.0,
++                StatusCode::BAD_REQUEST
++            );
++        }
++        assert_eq!(callbacks.0.load(Ordering::SeqCst), 1);
++    }
++
+     #[tokio::test]
+     async fn attaches_virtual_media_to_the_controlled_system_not_the_first_member() {
+         let (router, _) = test_router_for(HardwareType::NvidiaDgxGb300);
+--- a/crates/bmc-mock/src/redfish/computer_system.rs
++++ b/crates/bmc-mock/src/redfish/computer_system.rs
+@@ -234,6 +234,7 @@
+ 
+ pub struct SystemState<C: Callbacks> {
+     systems: Vec<SingleSystemState<C>>,
++    hpe_reset_log: Option<redfish::log_service::EventLog>,
+ }
+ 
+ #[derive(Default)]
+@@ -283,6 +284,32 @@
+ 
+     pub(crate) fn systems(&self) -> &[SingleSystemState<C>] {
+         &self.systems
++    }
++
++    pub(super) fn hpe_reset_log(&self) -> Option<&redfish::log_service::EventLog> {
++        self.hpe_reset_log.as_ref()
++    }
++
++    /// Record successful backend reset-command completion, not HTTP acceptance
++    /// or an independently observed guest boot.
++    pub(crate) fn record_backend_reset_completed(&self, reset_type: crate::ResourceResetType) {
++        use crate::ResourceResetType::{ForceRestart, FullPowerCycle, GracefulRestart, PowerCycle};
++        if !matches!(
++            reset_type,
++            GracefulRestart | ForceRestart | PowerCycle | FullPowerCycle
++        ) {
++            return;
++        }
++        let Some(log) = self.hpe_reset_log.as_ref() else {
++            return;
++        };
++        let Some(system) = self.primary_system_odata_id() else {
++            return;
++        };
++        log.append(
++            redfish::log_service::LogEntryDraft::backend_reset_completed(&system),
++            &chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
++        );
+     }
+ 
+     pub(crate) fn find(&self, system_id: &str) -> Option<&SingleSystemState<C>> {
+@@ -321,6 +348,17 @@
+         configs: Vec<SingleSystemConfig<C>>,
+         virtual_media_devices: Option<Vec<redfish::virtual_media::DeviceConfig>>,
+     ) -> Self {
++        let hpe_reset_log = configs
++            .iter()
++            .any(|config| config.model.as_deref() == Some("ProLiant DL380a Gen11"))
++            .then(|| {
++                redfish::log_service::EventLog::new(
++                    "IEL",
++                    redfish::log_service::DEFAULT_MAX_RECORDS,
++                    None,
++                    [],
++                )
++            });
+         let mut virtual_media =
+             virtual_media_devices.map(redfish::virtual_media::VirtualMediaState::new);
+         let systems = configs
+@@ -334,7 +372,10 @@
+                 SingleSystemState::new(config, virtual_media)
+             })
+             .collect();
+-        Self { systems }
++        Self {
++            systems,
++            hpe_reset_log,
++        }
+     }
+ 
+     pub(crate) fn controlled_system(&self) -> Option<&SingleSystemState<C>> {
+@@ -926,7 +967,15 @@
+     // introduce a deadlock if the API server holds a lock on the row for this machine
+     // while issuing a redfish call, and MachineStateMachine is blocked waiting for the row lock
+     // to be released.
+-    match callbacks.computer_system_reset(reset_type).await {
++    let backend_reset_type = if system_state.config.model.as_deref()
++        == Some("ProLiant DL380a Gen11")
++        && reset_type == crate::ResourceResetType::GracefulRestart
++    {
++        crate::ResourceResetType::ForceRestart
++    } else {
++        reset_type
++    };
++    match callbacks.computer_system_reset(backend_reset_type).await {
+         Ok(_) => {
+             state.record_event(redfish::log_service::LogEntryDraft::reset_requested(
+                 &resource(&system_id).odata_id,

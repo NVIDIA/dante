@@ -4,8 +4,8 @@
 
 set -eu
 
-. /etc/vm/environment
 . /etc/vm/nico-local-defaults
+. /etc/vm/environment
 : "${BMC_MAC:?BMC_MAC is required}"
 : "${BMC_MACHINE_ROLE:?BMC_MACHINE_ROLE is required}"
 : "${BMC_INSTANCE_INDEX:?BMC_INSTANCE_INDEX is required}"
@@ -16,13 +16,14 @@ set -eu
 : "${BMC_DPU_CEC_FIRMWARE:?BMC_DPU_CEC_FIRMWARE is required}"
 : "${BMC_DPU_NIC_FIRMWARE:?BMC_DPU_NIC_FIRMWARE is required}"
 
+BMC_PORT=${BMC_PORT:-8443}
 BMC_DPU_COUNT=${BMC_DPU_COUNT:-1}
 BMC_DPU_INDEX=${BMC_DPU_INDEX:-0}
 
 case "$NICO_BMC_IMAGE" in *[!A-Za-z0-9._:/@-]*|'') echo "invalid NICO_BMC_IMAGE" >&2; exit 2 ;; esac
 case "$BMC_HARDWARE_PROFILE" in *[!A-Za-z0-9_-]*|'') echo "invalid BMC_HARDWARE_PROFILE" >&2; exit 2 ;; esac
 case "$BMC_MACHINE_ROLE" in host|dpu) ;; *) echo "invalid BMC_MACHINE_ROLE" >&2; exit 2 ;; esac
-for numeric in "$BMC_INSTANCE_INDEX" "$BMC_DPU_COUNT" "$BMC_DPU_INDEX"; do
+for numeric in "$BMC_INSTANCE_INDEX" "$BMC_DPU_COUNT" "$BMC_DPU_INDEX" "$BMC_PORT"; do
   case "$numeric" in *[!0-9]*|'') echo "invalid numeric BMC configuration" >&2; exit 2 ;; esac
 done
 for firmware in \
@@ -81,7 +82,7 @@ if ! podman image exists "$NICO_BMC_IMAGE"; then
   podman pull "$NICO_BMC_IMAGE"
 fi
 set -- \
-  --port 8443 \
+  --port "$BMC_PORT" \
   --machine-role "$BMC_MACHINE_ROLE" \
   --state-backend libvirt \
   --hardware-profile "$BMC_HARDWARE_PROFILE" \
@@ -94,6 +95,12 @@ set -- \
   --libvirt-domain power-target \
   --libvirt-uri vm:///system \
   --virsh-path /usr/local/libexec/vm-bmc-virsh
+if [ -n "${BMC_DPU_BSP_FIRMWARE:-}" ]; then
+  case "$BMC_DPU_BSP_FIRMWARE" in
+    *[!A-Za-z0-9_./,:=@-]*) echo "invalid DPU BSP firmware" >&2; exit 2 ;;
+  esac
+  set -- "$@" --dpu-bsp-firmware "$BMC_DPU_BSP_FIRMWARE"
+fi
 if [ "$BMC_MACHINE_ROLE" = dpu ]; then
   set -- "$@" --dpu-index "$BMC_DPU_INDEX"
 fi
@@ -111,12 +118,12 @@ for attempt in $(seq 1 60); do
     echo "NICo BMC container exited before its Redfish listener became ready" >&2
     exit 1
   fi
-  if timeout 2 bash -c '</dev/tcp/127.0.0.1/8443' 2>/dev/null; then
+  if timeout 2 bash -c '</dev/tcp/127.0.0.1/"$1"' -- "$BMC_PORT" 2>/dev/null; then
     touch "$ready_file"
     break
   fi
   [ "$attempt" -ne 60 ] || {
-    echo "timed out waiting for NICo BMC Redfish listener on port 8443" >&2
+    echo "timed out waiting for NICo BMC Redfish listener on port $BMC_PORT" >&2
     podman stop -t 5 "$container_name" >/dev/null 2>&1 || true
     exit 1
   }

@@ -13,10 +13,14 @@ archive before DANTE adaptations. `source-manifest.sha256` records those raw
 inputs; its SHA-256 is
 `9b26436cc271104abee98b4b1e04d44a51913d95e42458bb738be06946e1500e`.
 
-The active DPF reference contains 847 files with snapshot SHA-256
-`6dfc02228dd248000055d00ef60b17ee406d6c1ad051307fc67686e368753354`.
+The active DPF reference contains 440 files with snapshot SHA-256
+`76045fd613c0c57fbe5ec589d4af96b4080f836e7589e4f63096e11a866d88b5`.
 Reproduce the DPF import from that commit. Generated Packer manifests, build
-outputs, and caches are excluded.
+outputs, caches, upstream documentation/tests, superseded BMC recipes and
+NICo service-image recipes are excluded. Shared inputs and their manifest live
+in `nico_vm/assets/reference`; `nico_dpf/assets` holds only the stack and DPU
+image inputs. Both stacks use `nico_vm/assets/nico-local/bmc` and its shared
+simulator builder.
 
 DANTE retains its existing MicroK8s control plane. The runtime adapter renders
 three worker hosts, three native mlx5 DPUs, six BMCs, and one ToR. Each worker

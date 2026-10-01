@@ -24,17 +24,28 @@ the DANTE adaptations. The adapted copies in this directory are DANTE source
 files licensed under Apache-2.0, as declared by their SPDX headers and the
 repository's root `LICENSE` file.
 
-On 2026-09-04 the BMC path was aligned with the current `vm` implementation.
-`bmc-mock/configurable-dpu-firmware.patch` is the current vmctl downstream
-patch (SHA-256
-`1c7bdc9bcc96640c12c9c82b201e2e2318770cebe47e31332b948c880203b2e6`).
-The builder copies the configured infra-controller checkout into an isolated
-temporary directory and applies that patch with fuzz disabled, leaving the
-operator's source checkout unchanged. The patch makes generated DPU firmware
-inventory configurable and synchronizes persistent Redfish boot order with
-the bounded libvirt backend. The BMC guest runs that backend through the
-vendored `vm-bmc-virsh` adapter and the native VM daemon's vsock protocol.
-The retired `nico-redfish-overlay` is intentionally absent.
+On 2026-10-01 the DPF and non-DPF BMC paths were unified here. Both use
+`nico-local/bmc`, `nico-local/build-bmc-mock.sh`, and one simulator patch,
+`nico-local/bmc-mock/vmctl-bmc-runtime.patch`. The default source is
+infra-controller commit `921fe91f7826bb0947e47c9fda74578c26639e32`, recorded
+in `nico-local/bmc-mock/source.env`. Config may override the source directory,
+repository, or full commit. Builds use isolated copies and exact patch
+applicability; the original checkout is never patched.
+
+The unified patch combines successful-reset event logs and one-shot boot
+handling with DPF's media identity and explicit media boot actions. Periodic
+power observation, unknown-state handling, configurable firmware inventory,
+and persistent Redfish boot selection are already in the pinned upstream.
+The former separate firmware/boot-order/event-log patches and DPF simulator
+copy have been removed. Both x86_64 and aarch64 guest images use the native
+`vm-bmc-virsh` adapter and daemon power protocol.
+
+DPF source inputs from vmctl `b62508e73d1c54e98939c0281204104a143f743d`
+live in `reference`, with host adaptation scripts in `adapter` and only DPU
+image inputs and the stack in `../../nico_dpf/assets`. The importer manifest
+records each raw input and its storage path. DANTE's existing BMC recipe
+replaces the upstream BMC recipes; service images remain owned by
+`build-nico-images`. See `src/vm/UPSTREAM.md` for runtime provenance.
 
 On 2026-09-08 the embedded Packer recipes were aligned with vmctl's current
 recipe metadata contract. Runtime image metadata now uses reserved top-level

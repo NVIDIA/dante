@@ -12,7 +12,7 @@ global:
     repository: nvcr.io/0494871591892252/devtech-core
     images:
       nico-vm-bmc-mock:
-        tag: f61be75cfaae
+        tag: 921fe91f7826
   environment: noop
   exec_mode: standard
   block_on_exit: always
@@ -100,7 +100,7 @@ tasks:
 
     deploy-nico-vms:
       bmc_source_repository: https://github.com/dsx-ai-factory/infra-controller.git
-      bmc_source_revision: f61be75cfaaea41c6bd86806246c7430b7649f65
+      bmc_source_revision: 921fe91f7826bb0947e47c9fda74578c26639e32
       working_directory: /home/ubuntu/nico/vm
       infra_controller_path: /home/ubuntu/nico/infra-controller
       kubeconfig_path: /home/ubuntu/.kube/config
