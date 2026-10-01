@@ -20,7 +20,9 @@ type Result struct {
 // Config contains the Dante-owned post-install validation controls for a
 // NemoClaw sandbox.
 type Config struct {
-	Skip *bool `yaml:"skip" default:"false" helptext:"If true, skip this task"`
+	RebootBeforeValidation *bool `yaml:"reboot_before_validation" default:"false" helptext:"Explicit disruptive test: reboot the target and require automatic boot recovery before any validation repair"`
+	RebootTimeoutSeconds   int   `yaml:"reboot_timeout_seconds" default:"1800" helptext:"Maximum seconds to wait for a changed host boot ID and successful DANTE boot recovery"`
+	Skip                   *bool `yaml:"skip" default:"false" helptext:"If true, skip this task"`
 
 	Hostname     string `yaml:"hostname" helptext:"Hostname or IP address of the NemoClaw host to validate"`
 	User         string `yaml:"user" helptext:"SSH username used to connect to the NemoClaw host"`

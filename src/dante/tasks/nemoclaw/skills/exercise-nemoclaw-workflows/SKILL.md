@@ -62,6 +62,19 @@ check the raw benchmark results rather than treating workflow completion as a pa
 
 If strict output-token comparability is required, ask whether to add the fixed-output modifier from `references/performance-profiles.md` after choosing the base profile. Do not apply fixed-output controls by default.
 
+## Reboot Recovery
+
+Generated deployments enable `boot_recovery: true` and use the persistent
+`/var/lib/dante/nemoclaw` checkout. DANTE installs owned systemd recovery and
+inference-proxy services; destroy removes them before deleting sandbox state.
+AIPerf runs remain transient. The normal demo-all workflow still ends in cleanup.
+For an explicitly requested reboot test, set
+`validate-nemoclaw.reboot_before_validation: true` and
+`reboot_timeout_seconds: 1800` in the generated validation workspace. This reboots
+the host at each validation occurrence. Require changed boot IDs, successful
+boot-service evidence, normal validation, agent-eval and AIPerf outcomes; never
+substitute an SSH repair or deploy replay for automatic recovery evidence.
+
 ## Operating Rules
 
 - DANTE must own Spark lifecycle operations, including image pulls, model downloads,

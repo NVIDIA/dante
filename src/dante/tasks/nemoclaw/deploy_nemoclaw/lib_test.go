@@ -256,7 +256,7 @@ func TestApplySSHDefaults(t *testing.T) {
 	assert.Equal(t, task.conf.Hostname, "spark-host")
 	assert.Equal(t, task.conf.User, "spark-user")
 	assert.Equal(t, task.conf.SudoPassword, "")
-	assert.Equal(t, task.conf.InstallDir, "/tmp/nemoclaw")
+	assert.Equal(t, task.conf.InstallDir, "/var/lib/dante/nemoclaw")
 	assert.Equal(t, task.conf.StateDir, "~/.dante/nemoclaw")
 }
 
@@ -354,10 +354,10 @@ func TestInitTaskDoesNotRequireNVIDIAAPIKeyForLocalInferenceProviders(t *testing
 }
 
 func TestNormalizeRemoteInstallDir(t *testing.T) {
-	assert.Equal(t, normalizeRemoteInstallDir(""), "/tmp/nemoclaw")
-	assert.Equal(t, normalizeRemoteInstallDir("~/NemoClaw"), "/tmp/nemoclaw")
-	assert.Equal(t, normalizeRemoteInstallDir("/home/example-user/~/NemoClaw"), "/tmp/nemoclaw")
-	assert.Equal(t, normalizeRemoteInstallDir("/custom/root/~/nested/path"), "/tmp/nemoclaw")
+	assert.Equal(t, normalizeRemoteInstallDir(""), "/var/lib/dante/nemoclaw")
+	assert.Equal(t, normalizeRemoteInstallDir("~/NemoClaw"), "/var/lib/dante/nemoclaw")
+	assert.Equal(t, normalizeRemoteInstallDir("/home/example-user/~/NemoClaw"), "/var/lib/dante/nemoclaw")
+	assert.Equal(t, normalizeRemoteInstallDir("/custom/root/~/nested/path"), "/var/lib/dante/nemoclaw")
 }
 
 func TestNormalizeRemoteStateDir(t *testing.T) {
@@ -389,7 +389,7 @@ func TestBuildDeployScriptIncludesExpectedSteps(t *testing.T) {
 			NVIDIAAPIKey:    "test-nvidia-api-key",
 			RepoURL:         "https://github.com/NVIDIA/NemoClaw.git",
 			NemoclawRepoRef: "latest",
-			InstallDir:      "/tmp/nemoclaw",
+			InstallDir:      "/var/lib/dante/nemoclaw",
 			StateDir:        "~/.dante/nemoclaw",
 			SandboxName:     "nemoclaw",
 			PolicyAnswer:    "",
@@ -570,7 +570,7 @@ func TestBuildDeployScriptIncludesExpectedSteps(t *testing.T) {
 	assert.Assert(t, strings.Contains(script, "rm -f \"$install_log\""))
 	assert.Assert(t, strings.Contains(script, "exit 0"))
 	assert.Assert(t, strings.Contains(script, "http://127.0.0.1:$DASHBOARD_PORT/"))
-	assert.Assert(t, strings.Contains(script, `INSTALL_DIR='/tmp/nemoclaw'`))
+	assert.Assert(t, strings.Contains(script, `INSTALL_DIR='/var/lib/dante/nemoclaw'`))
 	assert.Assert(t, strings.Contains(script, `STATE_DIR='~/.dante/nemoclaw'`))
 	assert.Assert(t, strings.Contains(script, `NEMOCLAW_POLICY_MODE="suggested"`))
 	assert.Assert(t, strings.Contains(script, "NEMOCLAW_POLICY_PRESETS_VALUE='"+defaultPolicyPresets+"'"))
@@ -630,7 +630,7 @@ func TestBuildDeployScriptNormalizesLegacyInstallDir(t *testing.T) {
 
 	script := task.buildDeployScript()
 
-	assert.Assert(t, strings.Contains(script, "INSTALL_DIR='/tmp/nemoclaw'"))
+	assert.Assert(t, strings.Contains(script, "INSTALL_DIR='/var/lib/dante/nemoclaw'"))
 }
 
 // TestBuildDeployScriptEnablesPublicDashboardForward ensures public UI exposure is configured before API diagnostics.
@@ -644,7 +644,7 @@ func TestBuildDeployScriptEnablesPublicDashboardForward(t *testing.T) {
 			NVIDIAAPIKey:           "test-nvidia-api-key",
 			RepoURL:                "https://github.com/NVIDIA/NemoClaw.git",
 			NemoclawRepoRef:        "latest",
-			InstallDir:             "/tmp/nemoclaw",
+			InstallDir:             "/var/lib/dante/nemoclaw",
 			StateDir:               "~/.dante/nemoclaw",
 			SandboxName:            "nemoclaw",
 			PublicDashboardForward: &publicForward,
@@ -1331,7 +1331,7 @@ func TestBuildDeployScriptIncludesNemoclawCredentialsPayload(t *testing.T) {
 			NVIDIAAPIKey:    "test-nvidia-api-key",
 			RepoURL:         "https://github.com/NVIDIA/NemoClaw.git",
 			NemoclawRepoRef: "latest",
-			InstallDir:      "/tmp/nemoclaw",
+			InstallDir:      "/var/lib/dante/nemoclaw",
 			StateDir:        "~/.dante/nemoclaw",
 			SandboxName:     "nemoclaw",
 		},

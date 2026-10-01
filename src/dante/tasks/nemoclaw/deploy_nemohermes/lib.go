@@ -161,6 +161,7 @@ func (t Task) runHermesInstaller(r tasks.WorkflowResults) (tasks.WorkflowResults
 func (t Task) nemoclawInstallerConfig() deploy_nemoclaw_types.Config {
 	hermesDashboardEnabled := boolValue(t.conf.HermesDashboardEnabled, true)
 	return deploy_nemoclaw_types.Config{
+		BootRecovery:            t.conf.BootRecovery,
 		Hostname:                t.conf.Hostname,
 		User:                    t.conf.User,
 		SudoPassword:            t.conf.SudoPassword,

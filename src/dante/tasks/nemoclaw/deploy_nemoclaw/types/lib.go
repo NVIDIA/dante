@@ -21,7 +21,8 @@ type Result struct {
 // the task can inherit sane defaults without duplicating them in every
 // workspace file.
 type Config struct {
-	Skip *bool `yaml:"skip" default:"false" helptext:"If true, skip this task"`
+	BootRecovery *bool `yaml:"boot_recovery" default:"true" helptext:"Enable DANTE systemd boot recovery using the native NemoClaw sandbox start command; requires Linux systemd"`
+	Skip         *bool `yaml:"skip" default:"false" helptext:"If true, skip this task"`
 
 	Hostname     string `yaml:"hostname" helptext:"Hostname or IP address of the NemoClaw host to configure"`
 	User         string `yaml:"user" helptext:"SSH username used to connect to the NemoClaw host"`
@@ -31,7 +32,7 @@ type Config struct {
 	NemoclawRepoRef         string `yaml:"nemoclaw_repo_ref" default:"main" helptext:"Git branch, tag, or commit to checkout after cloning NemoClaw"`
 	NemoclawCredentialsFile string `yaml:"nemoclaw_credentials_file" path:"true" helptext:"Optional path to a workspace-local env file containing provider credentials that Dante writes to both ~/.nemoclaw/credentials.json and ~/.openclaw/credentials.json on the remote host before install.sh runs"`
 
-	InstallDir string `yaml:"install_dir" default:"/tmp/nemoclaw" helptext:"Remote directory where the NemoClaw repository is cloned. Dante refreshes tracked source on each deploy while preserving installed build artifacts until upstream rebuilds them"`
+	InstallDir string `yaml:"install_dir" default:"/var/lib/dante/nemoclaw" helptext:"Remote directory where the NemoClaw repository is cloned. Dante refreshes tracked source on each deploy while preserving installed build artifacts until upstream rebuilds them"`
 	StateDir   string `yaml:"state_dir" default:"~/.dante/nemoclaw" helptext:"Remote directory used to store task-managed backup files and cleanup markers"`
 
 	SandboxName           string `yaml:"sandbox_name" default:"my-assistant" helptext:"Sandbox name supplied to nemoclaw onboard"`
