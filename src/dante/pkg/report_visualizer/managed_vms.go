@@ -136,7 +136,12 @@ func (h *managedVMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
 		active := h.active
 		h.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"enabled": true, "active": active, "csrfToken": h.token, "jobs": h.jobs()})
+		_ = json.NewEncoder(w).Encode(map[string]any{"enabled": true, "creationEnabled": !(h.config.InventoryOnly != nil && *h.config.InventoryOnly), "active": active, "csrfToken": h.token, "jobs": h.jobs()})
+		return
+	}
+	if h.config.InventoryOnly != nil && *h.config.InventoryOnly {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "VM creation is disabled for this workspace's fixed topology", http.StatusMethodNotAllowed)
 		return
 	}
 	if r.Method != http.MethodPost {

@@ -24,6 +24,7 @@ type Job = {
 };
 type Snapshot = {
   enabled: boolean;
+  creationEnabled?: boolean;
   active?: boolean;
   csrfToken?: string;
   jobs: Job[];
@@ -86,7 +87,7 @@ export default function ManagedVMs() {
   }, []);
   async function create(event: React.FormEvent) {
     event.preventDefault();
-    if (sending || snapshot?.active) return;
+    if (sending || snapshot?.active || snapshot?.creationEnabled === false) return;
     setSending(true);
     setError("");
     try {
@@ -119,7 +120,7 @@ export default function ManagedVMs() {
     }
   }
   async function resume(job: Job) {
-    if (sending || snapshot?.active) return;
+    if (sending || snapshot?.active || snapshot?.creationEnabled === false) return;
     setSending(true);
     setError("");
     try {
@@ -163,7 +164,7 @@ export default function ManagedVMs() {
           <p className="managed-eyebrow">DANTE · NICo development lab</p>
           <h1>Managed VMs</h1>
           <p>
-            View every VM in this workspace and create new machines for NICo.
+            View every VM in this workspace.
           </p>
         </div>
         <div className="managed-links">
@@ -189,8 +190,9 @@ export default function ManagedVMs() {
       ) : (
         <>
           <ManagedVMInventory />
+          {snapshot.creationEnabled === false && <p className="managed-panel">This workspace has a fixed VM topology. Use NICo or LaunchLayer to provision its available hosts.</p>}
           <div className="managed-grid">
-          <form className="managed-panel managed-form" onSubmit={create}>
+          {snapshot.creationEnabled !== false && <form className="managed-panel managed-form" onSubmit={create}>
             <h2>Create managed VM</h2>
             <p className="managed-muted">
               Adds one host, one DPU and their two BMCs using the lab's cached
@@ -273,7 +275,7 @@ export default function ManagedVMs() {
                 to its progress.
               </p>
             )}
-          </form>
+          </form>}
           <div className="managed-jobs">
             <div className="managed-jobs-heading">
               <h2>Creation activity</h2>
@@ -330,7 +332,7 @@ export default function ManagedVMs() {
                     <span className="managed-muted">
                       Updated {new Date(job.updatedAt).toLocaleTimeString()}
                     </span>
-                    {job.status === "failed" &&
+                    {snapshot.creationEnabled !== false && job.status === "failed" &&
                       (!job.registrationAttempted || job.expectedMachineId) && (
                         <button
                           type="button"

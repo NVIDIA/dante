@@ -49,11 +49,21 @@ src/dante/dante --workspace /absolute/path/to/private-workspace execute --workfl
 
 Use the complete example's `deploy` workflow so prerequisite task results are
 available. The local inventory preparer has a separate `prepare` workflow.
+Initial Scout configuration loading uses `timeout_seconds` for both the client
+and the owned Scout server so a large fleet is not cut off by the ordinary
+short inventory-read timeout. An uncertain submission retains its marker and
+is never automatically replayed.
+
 Dry-run mode validates declared inputs and returns a planned result without
 remote connections. Local prepared files must exist for downstream tasks that
 read them.
 
 ## Failure and ownership
+
+The current Core chart may publish both `carbide-api-site-config.toml` and
+`nico-api-site-config.toml`. The connector updates both when their complete
+contents are identical. Conflicting aliases or unrelated duplicate
+`site_explorer` sections stop the workflow before either file is changed.
 
 Errors stop the workflow. Existing resources from another owner or conflicting
 identities are refused. No database machine records, cleanup completions, or
