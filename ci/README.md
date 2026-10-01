@@ -15,6 +15,7 @@ The pipeline uses the existing Just recipes and `Dockerfile.dante`:
 | --- | --- |
 | Workflow lint | Actionlint, including ShellCheck on workflow shell commands |
 | Frontend checks | NICo UI syntax checks and unit tests; ESLint for the report visualizer and stream client |
+| DSX Codex plugin | Python utility tests via `dsx-codex-plugin-test` in the frontend job |
 | Frontend build | NICo UI, report visualizer, stream client, and strict MkDocs build; these assets are passed to the Go job |
 | Go checks | `dante-check-fmt`, `dante-build`, generated-code drift, `go mod verify`, `dante-vet`, `dante-check-deadcode` (Staticcheck), and `dante-test` |
 | Action snapshots | `dante-check-snapshots` compares planned actions with committed baselines |
@@ -83,6 +84,7 @@ The pinned Just installer is `./install_just.sh`; add `~/.local/bin` and
 just install-staticcheck install-mkdocs install-helm
 python3 -m pip install PyYAML==6.0.3
 just nico-ui-check nico-ui-test
+just dsx-codex-plugin-test
 just nico-ui-embed dante-enable-report-visualizer dante-enable-stream-client
 npm --prefix src/report-visualizer run lint
 npm --prefix src/web-client/web run lint

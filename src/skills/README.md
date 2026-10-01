@@ -7,6 +7,10 @@ This is the canonical location for bundled Dante skills.
 - `csp/` contains provider-agnostic cloud skills.
 - `dsx/` contains DSX and NICo workspace skills.
 
+The installable [DSX Codex plugin](../dsx/dsx-codex-plugin/README.md) lives under
+`src/dsx/dsx-codex-plugin`, alongside the NICo UI. Its skills, Python utilities,
+and Codex manifest ship together; they are separate from this CLI-exported catalog.
+
 Use `dante skills list` to inspect the catalog, `dante skills path` to locate it, and `dante skills export --dest <dir>` to copy the bundled skills for use outside the repository. Use `dante skills export nemoclaw --workspace <workspace>` to copy the NemoClaw skill collection into `<workspace>/skills`.
 
 Keep these skills aligned with the Dante tasks they reference. The old task-local copies under `src/dante/tasks/deploy_slim_kit_task/skills` are deprecated forwarding notes and should not be updated as independent sources of truth.

@@ -62,6 +62,8 @@ jobs:
           "${HOME}/.local/bin/just" install-mkdocs
       - name: Check and test the NICo UI
         run: just nico-ui-check nico-ui-test
+      - name: Test the DSX Codex plugin
+        run: just dsx-codex-plugin-test
       - name: Build the embedded frontends and documentation
         run: just nico-ui-embed dante-enable-report-visualizer dante-enable-stream-client
       - name: Lint the report visualizer

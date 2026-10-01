@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "Undo onboarding"
+  short_description: "Choose a tenant instance to release for another demo"
+  default_prompt: "Use $nico-onboarding-undo to list allocated tenant instances and let me choose one to release, preserving the foundation for another onboarding demo."

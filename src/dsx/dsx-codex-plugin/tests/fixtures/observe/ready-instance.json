@@ -1,0 +1,305 @@
+{
+  "schemaVersion": 1,
+  "scenario": "synthetic-ready-instance",
+  "target": {
+    "restBase": "https://fixture.invalid",
+    "organization": "fixture-org",
+    "apiName": "nico"
+  },
+  "responses": {
+    "metadata": {
+      "data": {
+        "version": "fixture-contract-v1"
+      },
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "site/00000000-0000-4000-8000-000000000001": {
+      "data": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "status": "Registered",
+        "siteId": "00000000-0000-4000-8000-000000000001",
+        "created": "2026-09-16T12:00:00Z",
+        "updated": "2026-09-16T12:01:00Z",
+        "name": "Synthetic booth site",
+        "isOnline": true,
+        "capabilities": {
+          "nativeNetworking": true
+        }
+      },
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "instance/00000000-0000-4000-8000-000000000002": {
+      "data": {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "status": "Ready",
+        "siteId": "00000000-0000-4000-8000-000000000001",
+        "created": "2026-09-16T12:00:00Z",
+        "updated": "2026-09-16T12:01:00Z",
+        "name": "synthetic-instance",
+        "tenantId": "00000000-0000-4000-8000-000000000009",
+        "vpcId": "00000000-0000-4000-8000-000000000003",
+        "operatingSystemId": "00000000-0000-4000-8000-000000000004",
+        "instanceTypeId": "00000000-0000-4000-8000-000000000005",
+        "machineId": "00000000-0000-4000-8000-000000000006",
+        "phoneHomeEnabled": true,
+        "interfaces": [
+          {
+            "id": "00000000-0000-4000-8000-000000000011",
+            "vpcPrefixId": "00000000-0000-4000-8000-000000000007",
+            "status": "Ready"
+          }
+        ],
+        "ipxeScript": "fixture-boot-data-never-export",
+        "userData": "fixture-userdata-never-export"
+      },
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "instance/00000000-0000-4000-8000-000000000002/status-history": {
+      "data": [
+        {
+          "status": "Provisioning",
+          "created": "2026-09-16T12:00:00Z"
+        },
+        {
+          "status": "Ready",
+          "created": "2026-09-16T12:01:00Z"
+        },
+        {
+          "status": "BootCompleted",
+          "created": "2026-09-16T12:02:00Z",
+          "message": "fixture-message-secret-never-export"
+        }
+      ],
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "vpc/00000000-0000-4000-8000-000000000003": {
+      "data": {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "status": "Ready",
+        "siteId": "00000000-0000-4000-8000-000000000001",
+        "created": "2026-09-16T12:00:00Z",
+        "updated": "2026-09-16T12:01:00Z",
+        "name": "synthetic-vpc",
+        "tenantId": "00000000-0000-4000-8000-000000000009",
+        "networkVirtualizationType": "FNN",
+        "routingProfile": "internal"
+      },
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "operating-system/00000000-0000-4000-8000-000000000004": {
+      "data": {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "name": "synthetic-os",
+        "tenantId": "00000000-0000-4000-8000-000000000009",
+        "status": "Ready",
+        "phoneHomeEnabled": true,
+        "ipxeScript": "fixture-boot-data-never-export"
+      },
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "instance/type/00000000-0000-4000-8000-000000000005": {
+      "data": {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "status": "Ready",
+        "siteId": "00000000-0000-4000-8000-000000000001",
+        "created": "2026-09-16T12:00:00Z",
+        "updated": "2026-09-16T12:01:00Z",
+        "name": "synthetic-shape",
+        "machineCapabilities": [
+          {
+            "type": "CPU",
+            "name": "Fixture CPU",
+            "count": 1
+          }
+        ]
+      },
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "machine/00000000-0000-4000-8000-000000000006": {
+      "data": {
+        "id": "00000000-0000-4000-8000-000000000006",
+        "status": "InUse",
+        "siteId": "00000000-0000-4000-8000-000000000001",
+        "created": "2026-09-16T12:00:00Z",
+        "updated": "2026-09-16T12:01:00Z",
+        "name": "synthetic-machine",
+        "instanceTypeId": "00000000-0000-4000-8000-000000000005",
+        "instanceId": "00000000-0000-4000-8000-000000000002",
+        "tenantId": "00000000-0000-4000-8000-000000000009",
+        "health": {
+          "observedAt": "2026-09-16T12:02:00Z",
+          "source": "fixture",
+          "alerts": []
+        }
+      },
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "vpc-prefix/00000000-0000-4000-8000-000000000007": {
+      "data": {
+        "id": "00000000-0000-4000-8000-000000000007",
+        "status": "Ready",
+        "siteId": "00000000-0000-4000-8000-000000000001",
+        "created": "2026-09-16T12:00:00Z",
+        "updated": "2026-09-16T12:01:00Z",
+        "name": "synthetic-prefix",
+        "vpcId": "00000000-0000-4000-8000-000000000003",
+        "ipBlockId": "00000000-0000-4000-8000-000000000010",
+        "prefix": "198.18.0.0/28",
+        "prefixLength": 28
+      },
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "allocation": {
+      "data": [
+        {
+          "id": "00000000-0000-4000-8000-000000000008",
+          "status": "Registered",
+          "siteId": "00000000-0000-4000-8000-000000000001",
+          "created": "2026-09-16T12:00:00Z",
+          "updated": "2026-09-16T12:01:00Z",
+          "name": "synthetic-compute",
+          "tenantId": "00000000-0000-4000-8000-000000000009",
+          "allocationConstraints": [
+            {
+              "resourceType": "InstanceType",
+              "resourceTypeId": "00000000-0000-4000-8000-000000000005",
+              "constraintType": "Reserved",
+              "constraintValue": 1
+            }
+          ]
+        }
+      ],
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "ipblock": {
+      "data": [
+        {
+          "id": "00000000-0000-4000-8000-000000000010",
+          "status": "Ready",
+          "siteId": "00000000-0000-4000-8000-000000000001",
+          "created": "2026-09-16T12:00:00Z",
+          "updated": "2026-09-16T12:01:00Z",
+          "tenantId": "00000000-0000-4000-8000-000000000009",
+          "prefix": "198.18.0.0/24",
+          "prefixLength": 24
+        }
+      ],
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "machine": {
+      "data": [
+        {
+          "id": "00000000-0000-4000-8000-000000000006",
+          "status": "InUse",
+          "siteId": "00000000-0000-4000-8000-000000000001",
+          "created": "2026-09-16T12:00:00Z",
+          "updated": "2026-09-16T12:01:00Z",
+          "name": "synthetic-machine",
+          "instanceTypeId": "00000000-0000-4000-8000-000000000005",
+          "instanceId": "00000000-0000-4000-8000-000000000002",
+          "tenantId": "00000000-0000-4000-8000-000000000009",
+          "health": {
+            "observedAt": "2026-09-16T12:02:00Z",
+            "source": "fixture",
+            "alerts": []
+          }
+        }
+      ],
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "instance": {
+      "data": [
+        {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "status": "Ready",
+          "siteId": "00000000-0000-4000-8000-000000000001",
+          "created": "2026-09-16T12:00:00Z",
+          "updated": "2026-09-16T12:01:00Z",
+          "name": "synthetic-instance",
+          "tenantId": "00000000-0000-4000-8000-000000000009",
+          "vpcId": "00000000-0000-4000-8000-000000000003",
+          "operatingSystemId": "00000000-0000-4000-8000-000000000004",
+          "instanceTypeId": "00000000-0000-4000-8000-000000000005",
+          "machineId": "00000000-0000-4000-8000-000000000006",
+          "phoneHomeEnabled": true,
+          "interfaces": [
+            {
+              "id": "00000000-0000-4000-8000-000000000011",
+              "vpcPrefixId": "00000000-0000-4000-8000-000000000007",
+              "status": "Ready"
+            }
+          ],
+          "ipxeScript": "fixture-boot-data-never-export",
+          "userData": "fixture-userdata-never-export"
+        }
+      ],
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "vpc": {
+      "data": [
+        {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "status": "Ready",
+          "siteId": "00000000-0000-4000-8000-000000000001",
+          "created": "2026-09-16T12:00:00Z",
+          "updated": "2026-09-16T12:01:00Z",
+          "name": "synthetic-vpc",
+          "tenantId": "00000000-0000-4000-8000-000000000009",
+          "networkVirtualizationType": "FNN",
+          "routingProfile": "internal"
+        }
+      ],
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    },
+    "instance/type": {
+      "data": [
+        {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "status": "Ready",
+          "siteId": "00000000-0000-4000-8000-000000000001",
+          "created": "2026-09-16T12:00:00Z",
+          "updated": "2026-09-16T12:01:00Z",
+          "name": "synthetic-shape",
+          "machineCapabilities": [
+            {
+              "type": "CPU",
+              "name": "Fixture CPU",
+              "count": 1
+            }
+          ]
+        }
+      ],
+      "complete": true,
+      "pages": 1,
+      "pagination": null
+    }
+  }
+}
