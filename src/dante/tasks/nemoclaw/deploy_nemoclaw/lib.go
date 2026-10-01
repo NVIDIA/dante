@@ -24,6 +24,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/gateway"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/hostcli"
 	nemoclawmetrics "github.com/nvidia/dante/src/dante/pkg/nemoclaw/metrics"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/recovery"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/sandbox"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/userservice"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
@@ -34,7 +35,7 @@ import (
 const (
 	TaskName                              = "deploy-nemoclaw"
 	Description                           = "Clones NemoClaw onto an SSH-reachable host and runs the upstream NemoClaw install flow"
-	defaultInstallDir                     = "/tmp/nemoclaw"
+	defaultInstallDir                     = "/var/lib/dante/nemoclaw"
 	defaultStateDir                       = "~/.dante/nemoclaw"
 	defaultInstallTimeoutSeconds          = 1200
 	defaultCompatibleAPIKey               = "dummy"
@@ -1198,8 +1199,10 @@ func (t Task) buildDeployScript() string {
 	script.WriteString(hostcli.CleanupScript)
 	script.WriteString(cache.LifecycleScript)
 	script.WriteString(userservice.LifecycleScript)
+	script.WriteString(recovery.Script)
 	script.WriteString(dockerdaemon.ReloadScript)
 	script.WriteString("export DEBIAN_FRONTEND=noninteractive\n")
+	script.WriteString("BOOT_RECOVERY=" + boolToShell(t.conf.BootRecovery, true) + "\n")
 	// Serialize the resolved configuration into the remote shell transaction up
 	// front so every later branch reads from explicit shell variables instead of
 	// re-embedding Go values throughout the script.
@@ -1309,6 +1312,8 @@ prepare_nemoclaw_checkout() {
     sudo_cmd chown -R "$TARGET_USER" "$INSTALL_DIR"
   else
     sudo_cmd rm -rf "$INSTALL_DIR"
+    sudo_cmd mkdir -p "$INSTALL_DIR"
+    sudo_cmd chown "$TARGET_USER" "$INSTALL_DIR"
     git clone --no-checkout "$REPO_URL" "$INSTALL_DIR"
   fi
   # Fetch explicitly on both paths: clone --branch does not accept commit IDs.
@@ -1611,6 +1616,7 @@ start_openclaw_otel_collector() {
   collector_uid="$(id -u)"
   collector_gid="$(id -g)"
   if ! sudo_cmd docker run -d \
+    --restart unless-stopped \
     --name "$OPENCLAW_OTEL_COLLECTOR_CONTAINER_NAME" \
     --user "${collector_uid}:${collector_gid}" \
     -p "${OPENCLAW_OTEL_COLLECTOR_LISTEN_HOST}:${OPENCLAW_OTEL_COLLECTOR_LISTEN_PORT}:4318" \
@@ -3099,7 +3105,7 @@ expand_path() {
 }
 
 STATE_DIR="$(expand_path "$STATE_DIR" "$HOME/.dante/nemoclaw")"
-INSTALL_DIR="$(expand_path "$INSTALL_DIR" "/tmp/nemoclaw")"
+INSTALL_DIR="$(expand_path "$INSTALL_DIR" "/var/lib/dante/nemoclaw")"
 OPENCLAW_OTEL_OUTPUT_DIR="$(expand_path "$OPENCLAW_OTEL_OUTPUT_DIR_RAW" "$STATE_DIR/otel")"
 OPENCLAW_OTEL_COLLECTOR_CONFIG_PATH="$OPENCLAW_OTEL_OUTPUT_DIR/collector-config.yaml"
 OPENCLAW_OTEL_COLLECTOR_METRICS_PATH="$OPENCLAW_OTEL_OUTPUT_DIR/metrics.json"
@@ -3188,6 +3194,9 @@ fi
 sudo_cmd apt-get update -qq
 sudo_cmd apt-get install -y -qq git curl ca-certificates openssh-client python3
 
+if [ -d /run/systemd/system ]; then
+  dante_boot_recovery remove "$SANDBOX_NAME"
+fi
 CURRENT_PHASE="openshell_gateway_preflight"
 stop_stale_dante_dashboard_proxy
 repair_stale_openshell_docker_gateway
@@ -3493,6 +3502,24 @@ else
   else
     printf '%s\n' " - warning: could not extract OpenClaw gateway token; dashboard link will not include a token"
   fi
+fi
+
+if [ "$BOOT_RECOVERY" = "true" ]; then
+  CURRENT_PHASE="boot_recovery"
+  resolve_root_nemoclaw_cli || { echo "NemoClaw CLI missing for boot recovery" >&2; exit 1; }
+  proxy_script=""
+  proxy_args=()
+  if [ "$INFERENCE_PROXY_ENABLED" = "true" ]; then
+    proxy_script="$STATE_DIR/inference-forward-proxy.py"
+    proxy_args=("$INFERENCE_PROXY_BIND_HOST" "$INFERENCE_PROXY_PORT" "$INFERENCE_PROXY_TARGET_HOST" "$INFERENCE_PROXY_TARGET_PORT")
+    stop_stale_dante_inference_proxy
+  fi
+  recovery_dashboard_port="$DASHBOARD_PORT"
+  case "${NEMOCLAW_AGENT_VALUE:-openclaw}" in
+    hermes|nemohermes) recovery_dashboard_port="$NEMOCLAW_HERMES_DASHBOARD_PORT_VALUE" ;;
+    langchain-deepagents-code|deepagents|deepcode) recovery_dashboard_port=0 ;;
+  esac
+  dante_boot_recovery install "$SANDBOX_NAME" "$NEMOCLAW_CLI_BIN" "$recovery_dashboard_port" "$proxy_script" "${proxy_args[@]}"
 fi
 
 # Persist only the raw install outputs and operator-selected settings. Dante's

@@ -82,6 +82,11 @@ rerendering the same manifest and evidence replaces the same snapshot and is
 byte-identical. Snapshots from a different run ID are excluded. Timestamps come
 from the archived manifest, not the renderer's clock.
 
+The analyzer supports legacy AIPerf configuration exports and the 0.13
+`models.items` / `phases` layout. Each archive refresh recomputes derived findings
+from retained raw exports, so parser fixes also apply to earlier passes without
+changing measurements. Multiple profiling phases are treated as ambiguous.
+
 | Finding | Deterministic rule |
 | --- | --- |
 | `valid` | Explicit successful process status/exit code, matching raw model/concurrency, required numeric metrics and supported units, no recorded request errors, and no limitations below |

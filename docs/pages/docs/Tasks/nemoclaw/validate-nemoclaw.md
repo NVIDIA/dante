@@ -74,6 +74,8 @@ For OpenClaw runs, validation writes sanitized OpenAI-compatible chat response p
 | `dashboard_port` | integer | `0` | No | Optional OpenClaw dashboard port override. Hermes validation uses `hermes_dashboard_port` instead. When unset, the task reads `DASHBOARD_PORT` from `deploy.env` and falls back to `18789` |
 | `hermes_api_port` | integer | `8642` | No | VM-local OpenShell forward port where the NemoHermes API exposes `/v1` during Hermes validation |
 | `hermes_dashboard_port` | integer | `9119` | No | VM-local OpenShell forward port where the native NemoHermes dashboard is exposed during Hermes validation |
+| `reboot_before_validation` | boolean | `false` | No | Disruptive opt-in: reboot the target and require automatic recovery before validation can repair anything |
+| `reboot_timeout_seconds` | integer | `1800` | No | Maximum wait for a new host boot ID and successful DANTE boot recovery |
 | `validation_timeout_seconds` | integer | `300` | No | Maximum seconds per sandbox/dashboard readiness wait and per OpenClaw chat completion request |
 | `nemoclaw_credentials_file` | string | `""` | No | Optional workspace-local env file. When set, validation checks that those keys exist in the NemoClaw and OpenClaw credential stores |
 | `public_dashboard_forward` | boolean | `false` | No | OpenClaw-only. If true, validate and leave a public dashboard forward on `0.0.0.0:<dashboard-port>`. If false, use a VM-local forward on `127.0.0.1:<dashboard-port>` |

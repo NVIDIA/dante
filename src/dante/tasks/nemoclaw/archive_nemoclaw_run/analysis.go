@@ -29,6 +29,51 @@ type analysisSnapshot struct {
 	Findings    []string         `json:"findings"`
 }
 
+// RegenerateAnalysis recomputes derived findings from retained raw evidence.
+// No host access or model inference is involved; raw measurements remain unchanged.
+func RegenerateAnalysis(bundleDir string) error {
+	manifest, err := readLocalJSONMap(filepath.Join(bundleDir, "manifest.json"))
+	if err != nil {
+		return err
+	}
+	paths, err := filepath.Glob(filepath.Join(bundleDir, "analysis", "passes", "*.json"))
+	if err != nil {
+		return err
+	}
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var pass analysisSnapshot
+		if err := json.Unmarshal(data, &pass); err != nil {
+			return err
+		}
+		if pass.RunID != stringMapValue(manifest, "run_id") {
+			continue
+		}
+		for i, cell := range pass.Cells {
+			raw := mapValue(cell, "raw_export")
+			source := stringMapValue(cell, "raw_source")
+			if len(raw) == 0 || source == "" {
+				continue
+			}
+			updated := analyzeRawCell(map[string]any{"matrix": cell["matrix"]}, mapValue(cell, "run"), raw, source, nil)
+			if stringMapValue(pass.BundleCheck, "status") != "ok" {
+				if updated["validity"] == "valid" {
+					updated["validity"] = "limited"
+				}
+				updated["findings"] = append(updated["findings"].([]string), "Archive check did not pass; completeness and safety require review.")
+			}
+			pass.Cells[i] = updated
+		}
+		if err := writeJSON(path, pass); err != nil {
+			return err
+		}
+	}
+	return writeDeterministicAnalysis(bundleDir)
+}
+
 func writeDeterministicAnalysis(bundleDir string) error {
 	manifest, err := readLocalJSONMap(filepath.Join(bundleDir, "manifest.json"))
 	if err != nil {
@@ -255,7 +300,48 @@ func rawNumber(raw map[string]any, key, stat string) (float64, bool) {
 	return analysisNumber(rawMetric(raw, key)[stat])
 }
 
+// AIPerf 0.13 moved model names and load settings into models.items and phases.
+// Reject ambiguous multi-phase exports instead of guessing which phase ran.
+func rawProfileConfig(raw map[string]any) ([]string, map[string]any) {
+	config := mapValue(raw, "input_config")
+	if _, modern := config["models"]; !modern {
+		return stringSliceFromAny(mapValue(config, "endpoint")["model_names"]), mapValue(config, "loadgen")
+	}
+	models := []string{}
+	for _, item := range anySlice(mapValue(config, "models")["items"]) {
+		model, _ := item.(map[string]any)
+		models = append(models, stringMapValue(model, "name"))
+	}
+	profiles := []map[string]any{}
+	for _, item := range anySlice(config["phases"]) {
+		phase, _ := item.(map[string]any)
+		if stringMapValue(phase, "kind") == "profiling" {
+			profiles = append(profiles, phase)
+		}
+	}
+	if len(profiles) != 1 {
+		return models, nil
+	}
+	return models, map[string]any{"concurrency": profiles[0]["concurrency"], "request_count": profiles[0]["requests"]}
+}
+
 func analyzeCell(bundleDir string, metrics, run map[string]any) map[string]any {
+	relative, ok := archivedProfilePath(metrics, run)
+	raw := map[string]any{}
+	var rawError error
+	if !ok {
+		rawError = fmt.Errorf("Raw AIPerf export has no safe archive-relative path.")
+	} else {
+		var err error
+		raw, err = readLocalJSONMap(filepath.Join(bundleDir, relative))
+		if err != nil {
+			rawError = fmt.Errorf("Raw AIPerf JSON export is missing or unreadable.")
+		}
+	}
+	return analyzeRawCell(metrics, run, raw, relative, rawError)
+}
+
+func analyzeRawCell(metrics, run, raw map[string]any, relative string, rawError error) map[string]any {
 	findings := []string{}
 	validity := "valid"
 	flag := func(reason string, invalid bool) {
@@ -275,25 +361,19 @@ func analyzeCell(bundleDir string, metrics, run map[string]any) map[string]any {
 	if count, ok := analysisNumber(run["failed_requests"]); ok && count > 0 {
 		flag("Benchmark recorded failed requests.", true)
 	}
-	relative, ok := archivedProfilePath(metrics, run)
-	raw := map[string]any{}
-	if ok {
-		var err error
-		raw, err = readLocalJSONMap(filepath.Join(bundleDir, relative))
-		if err != nil {
-			flag("Raw AIPerf JSON export is missing or unreadable.", true)
-		}
+	if rawError != nil {
+		flag(rawError.Error(), true)
+	}
+	if relative != "" {
 		cell["raw_source"] = filepath.ToSlash(relative)
-	} else {
-		flag("Raw AIPerf export has no safe archive-relative path.", true)
 	}
 	// Retain raw metrics and input settings with this pass before the next provider overwrites them.
 	cell["raw_export"] = raw
-	config := mapValue(raw, "input_config")
-	if models := stringSliceFromAny(mapValue(config, "endpoint")["model_names"]); len(models) != 1 || models[0] != stringMapValue(run, "model") {
+	models, loadgen := rawProfileConfig(raw)
+	if len(models) != 1 || models[0] != stringMapValue(run, "model") {
 		flag("Raw export model does not match the recorded cell.", true)
 	}
-	rawConcurrency, hasConcurrency := analysisNumber(mapValue(config, "loadgen")["concurrency"])
+	rawConcurrency, hasConcurrency := analysisNumber(loadgen["concurrency"])
 	concurrency, hasRecordedConcurrency := analysisNumber(run["concurrency"])
 	if !hasConcurrency || !hasRecordedConcurrency || rawConcurrency != concurrency {
 		flag("Raw export concurrency does not match the recorded cell.", true)
@@ -330,7 +410,7 @@ func analyzeCell(bundleDir string, metrics, run map[string]any) map[string]any {
 	} else if count < 10 {
 		flag("Fewer than 10 successful requests: smoke evidence only, not a reliable percentile comparison.", false)
 	}
-	expected, expectedOK := analysisNumber(mapValue(mapValue(raw, "input_config"), "loadgen")["request_count"])
+	expected, expectedOK := analysisNumber(loadgen["request_count"])
 	if !expectedOK {
 		expected, expectedOK = analysisNumber(mapValue(metrics, "matrix")["request_count"])
 	}

@@ -199,3 +199,51 @@ func TestComparisonDoesNotTreatUnequalSettingsAsComparable(t *testing.T) {
 	checks = analysisComparisonChecks([]analysisSnapshot{a, b})
 	assert.Assert(t, strings.Contains(stringMapValue(checks[0], "status"), "equivalence unverified"))
 }
+
+func TestAnalysisAIPerf013Config(t *testing.T) {
+	for _, ambiguous := range []bool{false, true} {
+		dir := t.TempDir()
+		metrics, run, raw := analysisFixture(t, dir, "ollama", "fixed")
+		phases := []any{map[string]any{"name": "warmup", "kind": "warmup", "concurrency": 9}, map[string]any{"name": "profiling", "kind": "profiling", "type": "concurrency", "requests": 20, "concurrency": 1}}
+		if ambiguous {
+			phases = append(phases, phases[1])
+		}
+		raw["input_config"] = map[string]any{"models": map[string]any{"items": []any{map[string]any{"name": "test-model"}}}, "phases": phases}
+		assert.NilError(t, writeJSON(filepath.Join(dir, "benchmark/aiperf-artifacts/agent/profile_export_aiperf.json"), raw))
+		cell := analyzeCell(dir, metrics, run)
+		want := "valid"
+		if ambiguous {
+			want = "invalid"
+		}
+		assert.Equal(t, stringMapValue(cell, "validity"), want)
+	}
+}
+
+func TestRegenerateAnalysisUsesRetainedEvidence(t *testing.T) {
+	dir := t.TempDir()
+	analysisFixture(t, dir, "ollama", "first")
+	assert.NilError(t, writeDeterministicAnalysis(dir))
+	paths, err := filepath.Glob(filepath.Join(dir, "analysis/passes/*.json"))
+	assert.NilError(t, err)
+	pass, err := readLocalJSONMap(paths[0])
+	assert.NilError(t, err)
+	cell := anySlice(pass["cells"])[0].(map[string]any)
+	cell["validity"] = "invalid"
+	cell["findings"] = []string{"old parser mismatch"}
+	rawBefore, _ := json.Marshal(cell["raw_export"])
+	assert.NilError(t, writeJSON(paths[0], pass))
+	analysisFixture(t, dir, "nim", "second")
+	assert.NilError(t, RegenerateAnalysis(dir))
+	pass, err = readLocalJSONMap(paths[0])
+	assert.NilError(t, err)
+	cell = anySlice(pass["cells"])[0].(map[string]any)
+	assert.Equal(t, stringMapValue(cell, "validity"), "valid")
+	rawAfter, _ := json.Marshal(cell["raw_export"])
+	assert.Equal(t, string(rawBefore), string(rawAfter))
+	before, err := os.ReadFile(filepath.Join(dir, "analysis/perf-summary.json"))
+	assert.NilError(t, err)
+	assert.NilError(t, RegenerateAnalysis(dir))
+	after, err := os.ReadFile(filepath.Join(dir, "analysis/perf-summary.json"))
+	assert.NilError(t, err)
+	assert.Equal(t, string(before), string(after))
+}
