@@ -225,7 +225,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	})); err != nil {
 		return r, err
 	}
-	if err := writeDeterministicAnalysis(bundleDir); err != nil {
+	if err := RegenerateAnalysis(bundleDir); err != nil {
 		return r, fmt.Errorf("generate deterministic NemoClaw analysis: %w", err)
 	}
 

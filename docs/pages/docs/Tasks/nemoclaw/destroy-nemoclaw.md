@@ -20,7 +20,7 @@ that would block reinstall. Only exact installer templates targeting the same
 CLI in `/usr/bin` or `/usr/local/bin` are removed; unrelated scripts and symlinks
 are preserved.
 
-The task always normalizes the remote checkout path to `/tmp/nemoclaw`, matching the deploy task's checkout location. This cache survives destroy but is not guaranteed to survive host reboot or temporary-directory cleanup.
+The task always normalizes the remote checkout path to `/var/lib/dante/nemoclaw`, matching the deploy task's checkout location. This persistent cache survives normal destroy and host reboot; `purge_cache: true` removes it.
 
 The task streams remote stdout/stderr into Dante's live task logs, including cleanup commands and remaining-artifact snapshots, so the Visualizer can show the cleanup trace while the task is still running.
 
@@ -138,7 +138,7 @@ For SSH authentication, Dante tries key-based auth first. It checks `ssh.ssh_key
 | `hostname` | string | `""` | No | Optional task-level override for the NemoClaw host name or IP address. If omitted, the task falls back to `ssh.ip_address` |
 | `user` | string | `""` | No | Optional task-level override for the SSH username used to connect to the NemoClaw host. If omitted, the task falls back to `ssh.user` |
 | `sudo_password` | string | `""` | No | Optional task-level override for the password used for `sudo` on the NemoClaw host. If omitted, the task falls back to `ssh.password` |
-| `install_dir` | string | `"/tmp/nemoclaw"` | No | Remote NemoClaw clone directory to remove during cleanup. The task currently normalizes this to `/tmp/nemoclaw` |
+| `install_dir` | string | `"/var/lib/dante/nemoclaw"` | No | Remote NemoClaw clone directory to remove during cleanup. The task currently normalizes this to `/var/lib/dante/nemoclaw` |
 | `state_dir` | string | `"~/.dante/nemoclaw"` | No | Remote directory containing task-managed backup files and cleanup markers |
 | `sandbox_name` | string | `"my-assistant"` | No | Sandbox name to destroy before removing host-side NemoClaw artifacts |
 | `dashboard_port` | integer | `0` | No | Optional OpenClaw dashboard port to clean up. When unset, the task reads `validate.env` or `deploy.env` and falls back to `18789` |
@@ -301,7 +301,7 @@ In container runs, mount the workspace so `/workspace/.dante/ssh` is visible; ke
 ## Verify
 
 ```bash
-ssh <ssh-user>@nemoclaw-host.example.internal 'test -d /tmp/nemoclaw/.git'
+ssh <ssh-user>@nemoclaw-host.example.internal 'test -d /var/lib/dante/nemoclaw/.git'
 ssh <ssh-user>@nemoclaw-host.example.internal 'test ! -d ~/.dante/nemoclaw'
 ssh <ssh-user>@nemoclaw-host.example.internal 'if command -v docker >/dev/null 2>&1; then ! docker ps -a --format "{{.Names}}" | grep -E "nemoclaw|openclaw|openshell"; fi'
 ```

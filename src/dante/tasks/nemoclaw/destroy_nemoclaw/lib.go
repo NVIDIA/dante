@@ -11,6 +11,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/cache"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/dockerdaemon"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/hostcli"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/recovery"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/userservice"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
@@ -20,7 +21,7 @@ import (
 const (
 	TaskName          = "destroy-nemoclaw"
 	Description       = "Removes a NemoClaw install from an SSH-reachable host and restores host state captured by deploy-nemoclaw"
-	defaultInstallDir = "/tmp/nemoclaw"
+	defaultInstallDir = "/var/lib/dante/nemoclaw"
 	defaultStateDir   = "~/.dante/nemoclaw"
 )
 
@@ -163,6 +164,7 @@ func (t Task) buildDestroyScript() string {
 	script.WriteString("set -euo pipefail\n")
 	script.WriteString(userservice.SudoScript)
 	script.WriteString(userservice.LifecycleScript)
+	script.WriteString(recovery.Script)
 	script.WriteString(hostcli.CleanupScript)
 	script.WriteString(cache.LifecycleScript)
 	script.WriteString(dockerdaemon.ReloadScript)
@@ -256,7 +258,7 @@ read_inference_proxy_from_env() {
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
 STATE_DIR="$(expand_path "$STATE_DIR" "$HOME/.dante/nemoclaw")"
-INSTALL_DIR="$(expand_path "$INSTALL_DIR" "/tmp/nemoclaw")"
+INSTALL_DIR="$(expand_path "$INSTALL_DIR" "/var/lib/dante/nemoclaw")"
 DASHBOARD_PORT=18789
 INFERENCE_PROXY_ENABLED=false
 INFERENCE_PROXY_PORT=0
@@ -280,6 +282,10 @@ if [ "$INFERENCE_PROXY_ENABLED" = "true" ] && [ "${INFERENCE_PROXY_PORT:-0}" -gt
   printf 'Inference proxy port: %s\n' "$INFERENCE_PROXY_PORT"
 fi
 
+log_step "Removing DANTE boot recovery before teardown"
+if [ -d /run/systemd/system ]; then
+  dante_boot_recovery remove "$SANDBOX_NAME"
+fi
 log_step "Stopping managed NemoClaw gateway service"
 stop_nemoclaw_user_service
 

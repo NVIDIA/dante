@@ -13,6 +13,7 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	nemoclawmetrics "github.com/nvidia/dante/src/dante/pkg/nemoclaw/metrics"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/recovery"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"github.com/nvidia/dante/src/dante/tasks"
 	types "github.com/nvidia/dante/src/dante/tasks/nemoclaw/deploy_vllm/types"
@@ -266,6 +267,7 @@ func (t Task) buildDeployScript() string {
 	var script strings.Builder
 	script.WriteString("#!/usr/bin/env bash\n")
 	script.WriteString("set -euo pipefail\n")
+	script.WriteString(recovery.GPUDevicesScript)
 	script.WriteString("STATE_DIR=" + shellQuote(t.conf.StateDir) + "\n")
 	script.WriteString("IMAGE=" + shellQuote(t.conf.Image) + "\n")
 	script.WriteString("CONTAINER_NAME=" + shellQuote(t.conf.ContainerName) + "\n")
@@ -757,9 +759,13 @@ else
   docker_cmd image inspect "$IMAGE" --format '{{index .RepoDigests 0}}' > "$VLLM_STATE_DIR/image-digest" 2>/dev/null || true
 fi
 
+if [ -d /run/systemd/system ]; then
+  sudo_cmd systemctl enable docker.service
+fi
 run_args=(run -d --restart unless-stopped --name "$CONTAINER_NAME" --label io.nvidia.dante.managed=true --label io.nvidia.dante.task=deploy-vllm -v "${CACHE_VOLUME_NAME}:/root/.cache/huggingface" -e "HF_HOME=/root/.cache/huggingface" -p "${LISTEN_HOST}:${PORT}:8000")
 if [ "$USE_GPUS" = "true" ]; then
   run_args+=(--gpus=all)
+  dante_gpu_devices
 fi
 if [ "$USE_HOST_IPC" = "true" ]; then
   run_args+=(--ipc=host)

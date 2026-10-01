@@ -68,7 +68,8 @@ Generated hosted provider workflows do not need a local runtime deploy task. The
 | `repo_url` | string | `"https://github.com/NVIDIA/NemoClaw.git"` | No | Git URL used to clone NemoClaw before onboarding the Hermes agent |
 | `nemoclaw_repo_ref` | string | `"main"` | No | Git branch, tag, or commit to checkout after cloning NemoClaw |
 | `nemoclaw_credentials_file` | string | `""` | No | Optional workspace-local env file containing provider credentials |
-| `install_dir` | string | `"/tmp/nemoclaw"` | No | Remote directory where the NemoClaw repository is cloned |
+| `boot_recovery` | boolean | `true` | No | Install DANTE boot recovery on Linux systemd hosts; use native sandbox start to restore agent processes and loopback forwards after reboot |
+| `install_dir` | string | `"/var/lib/dante/nemoclaw"` | No | Remote directory where the NemoClaw repository is cloned |
 | `state_dir` | string | `"~/.dante/nemoclaw"` | No | Remote directory used to store NemoHermes task state and metrics |
 | `sandbox_name` | string | `""` | No | NemoHermes/NemoClaw sandbox name. If omitted, the task uses `nemoclaw` |
 | `deployment_name` | string | `"nemohermes"` | No | Logical NemoHermes deployment name recorded in task results |

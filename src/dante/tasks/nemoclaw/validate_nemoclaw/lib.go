@@ -8,12 +8,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/recovery"
 	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nvidia/dante/src/dante/pkg/log"
 	"github.com/nvidia/dante/src/dante/pkg/nemoclaw/dashboard"
@@ -138,6 +140,15 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		log.Debug("Validate NemoClaw SSH auth selected", "method", sshResult.Method, "host", t.conf.Hostname, "user", t.conf.User)
 	}
 
+	if boolValue(t.conf.RebootBeforeValidation, false) {
+		timeout := t.conf.RebootTimeoutSeconds
+		if timeout <= 0 {
+			timeout = 1800
+		}
+		if err := recovery.RebootAndVerify(client, t.conf.SudoPassword, t.conf.SandboxName, time.Duration(timeout)*time.Second); err != nil {
+			return r, err
+		}
+	}
 	log.Notice("Running Dante NemoClaw validation", "host", t.conf.Hostname, "user", t.conf.User, "sandbox", t.conf.SandboxName)
 	output, err := dante_ssh.RunScriptStreaming(client, t.buildValidateScript())
 	if len(output) > 0 {

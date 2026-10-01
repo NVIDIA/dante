@@ -80,7 +80,7 @@ func TestResolveHostnameFallsBackToProvisionResult(t *testing.T) {
 func TestBuildDeployScriptIncludesDefaultAndConfiguredPaths(t *testing.T) {
 	task := Task{
 		conf: types.Config{
-			StateDir:       "/tmp/nemoclaw-state",
+			StateDir:       "/var/lib/dante/nemoclaw-state",
 			SandboxName:    "hermes-sandbox",
 			DeploymentName: "hermes-deployment",
 			ConfigPath:     "/tmp/hermes.yaml",
@@ -91,7 +91,7 @@ func TestBuildDeployScriptIncludesDefaultAndConfiguredPaths(t *testing.T) {
 	script := task.buildDeployScript()
 
 	for _, expected := range []string{
-		"STATE_DIR='/tmp/nemoclaw-state'",
+		"STATE_DIR='/var/lib/dante/nemoclaw-state'",
 		"SANDBOX_NAME='hermes-sandbox'",
 		"NEMOHERMES_DEPLOYMENT_NAME='hermes-deployment'",
 		"NEMOHERMES_CONFIG_PATH='/tmp/hermes.yaml'",
@@ -134,7 +134,7 @@ func TestNemoclawInstallerConfigUsesDeployNemohermesConfig(t *testing.T) {
 			RepoURL:                 "https://example.test/NemoClaw.git",
 			NemoclawRepoRef:         "v0.0.50",
 			NemoclawCredentialsFile: ".nemoclaw_env",
-			InstallDir:              "/tmp/nemoclaw",
+			InstallDir:              "/var/lib/dante/nemoclaw",
 			StateDir:                "~/.dante/nemoclaw",
 			SandboxName:             "hermes",
 			SandboxGPU:              &falseValue,
