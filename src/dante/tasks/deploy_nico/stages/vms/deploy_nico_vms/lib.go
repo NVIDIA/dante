@@ -99,6 +99,7 @@ func (t stage) run(prior *stages.Results) error {
 		ImageRegistry:    t.conf.ImageRegistry,
 		WorkingDirectory: workingDirectory, InfraControllerPath: infraControllerPath,
 		KubeconfigPath: kubeconfigPath, KubectlPath: t.conf.KubectlPath,
+		BMC:      t.conf.BMC,
 		BMCImage: t.conf.BMCImage, DPUAgentImage: t.conf.DPUAgentImage,
 		BMCSourceRepository: t.conf.BMCSourceRepository, BMCSourceRevision: t.conf.BMCSourceRevision,
 		DHCPServerImage: t.conf.DHCPServerImage, PXEArtifactImage: t.conf.PXEArtifactImage, PXEBuilderBaseImage: t.conf.PXEBuilderBaseImage,

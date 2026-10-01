@@ -219,7 +219,7 @@ func TestBMCCacheHitDoesNotRequireSourceCheckout(t *testing.T) {
 	cmd := exec.Command("sh", "assets/nico-local/build-bmc-mock.sh", filepath.Join(dir, "absent-source"))
 	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DANTE_NICO_IMAGE_CACHE_SCRIPT="+helperPath)
 	output, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(output), "/bmc-mock:f61be75cfaae") {
+	if err != nil || !strings.Contains(string(output), "/bmc-mock:921fe91f7826") {
 		t.Fatalf("cached BMC required source or used wrong source tag: %v %s", err, output)
 	}
 }

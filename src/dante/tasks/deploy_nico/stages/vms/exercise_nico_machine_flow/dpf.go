@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_dpf"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/vms/exercise_nico_machine_flow/types"
 )
@@ -19,7 +19,7 @@ import (
 var observeDPFScript string
 
 func observeDPF(sshClient dante_ssh.Client, workingDirectory string) error {
-	if err := nico_dpf.ValidateWorkingDirectory(workingDirectory); err != nil {
+	if err := nico_vm.ValidateWorkingDirectory(workingDirectory); err != nil {
 		return err
 	}
 	_, err := dante_ssh.RunScriptStreamingWithEnv(sshClient, observeDPFScript, map[string]string{

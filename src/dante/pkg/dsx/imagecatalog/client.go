@@ -13,7 +13,7 @@ import (
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecatalog/types"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_dpf"
+
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/rms_test"
@@ -33,7 +33,7 @@ func DefaultSources() map[string]types.Source {
 		"launch-layer":  {Repository: "ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git", Revision: "v1.1.0-rc.11"},
 		"exchange":      {Repository: "https://github.com/NVIDIA/dsx-exchange.git", Revision: "v2.9.0"},
 		"nico":          {Repository: "https://github.com/NVIDIA/infra-controller.git", Revision: "b2a72e643609a8c188d06fb31ee2781c638d6bf8"},
-		"nico-vm-bmc":   {Repository: "https://github.com/dsx-ai-factory/infra-controller.git", Revision: "f61be75cfaaea41c6bd86806246c7430b7649f65"},
+		"nico-vm-bmc":   {Repository: "https://github.com/dsx-ai-factory/infra-controller.git", Revision: "921fe91f7826bb0947e47c9fda74578c26639e32"},
 		"stratum":       {Repository: "ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git", Revision: "7e3296a19ec584055b52c52e4f5ea60454ee4361"},
 		"rms":           {Repository: "https://github.com/dsx-ai-factory/nv-rms.git", Revision: "5db9c6b3c3805a8549920111c097358d67b4c2c4"},
 		"rms-tests":     {Repository: "https://github.com/dsx-ai-factory/nv-rms.git", Revision: "9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb"},
@@ -152,15 +152,15 @@ func supportRequest(c types.Config) nico_vm.BuildSupportImagesRequest {
 	registry.Images["nico-vm-bmc-mock"] = bmc
 	return nico_vm.BuildSupportImagesRequest{Architecture: strings.TrimPrefix(c.Platform, "linux/"), WorkingDirectory: filepath.Join(c.WorkDir, "vm-support"), InfraControllerPath: sourcePath(c, "nico"), BMCSourcePath: sourcePath(c, "nico-vm-bmc"), Registry: c.StagingRegistry, Tag: "0.0.1", HardwareShimBinary: filepath.Join(c.WorkDir, "bin", "nico-hardware-shim"), PXEArtifactBaseImage: c.PXEArtifactBaseImage, DPUImagePath: c.DPUImagePath, IncludePXE: enabled(c.IncludePXE, false), ImageRegistry: registry}
 }
-func dpfRequest(c types.Config) nico_dpf.BuildSupportImagesRequest {
-	return nico_dpf.BuildSupportImagesRequest{WorkingDirectory: filepath.Join(c.WorkDir, "dpf-support"), Registry: c.StagingRegistry, ImageRegistry: c.ImageRegistry}
+func dpfRequest(c types.Config) nico_vm.DPFBuildSupportImagesRequest {
+	return nico_vm.DPFBuildSupportImagesRequest{WorkingDirectory: filepath.Join(c.WorkDir, "dpf-support"), Registry: c.StagingRegistry, ImageRegistry: c.ImageRegistry}
 }
-func dpfPXERequest(c types.Config) nico_dpf.BuildPXEImagesRequest {
+func dpfPXERequest(c types.Config) nico_vm.DPFBuildPXEImagesRequest {
 	scout := c.DPFScoutBinaryPath
 	if scout == "" {
 		scout = filepath.Join(sourcePath(c, "nico"), "target-arm64-local", "aarch64-unknown-linux-gnu", "release", "forge-scout")
 	}
-	return nico_dpf.BuildPXEImagesRequest{
+	return nico_vm.DPFBuildPXEImagesRequest{
 		WorkingDirectory: filepath.Join(c.WorkDir, "dpf-pxe"), SourcePath: sourcePath(c, "nico"), ScoutBinaryPath: scout,
 		PXEArtifactBaseImage: c.DPFPXEBaseImage, HostPXEArtifactImage: c.DPFHostPXEImage,
 		DPUVMIPath: c.DPFDPUVMIPath, HostVMIPath: c.DPFHostVMIPath,
@@ -234,12 +234,12 @@ func Inventory(config types.Config) ([]types.Image, error) {
 				return nil, err
 			}
 			if group == "vm-support" && enabled(c.IncludeDPF, true) {
-				extra, e := nico_dpf.SupportImageInventory(dpfRequest(c))
+				extra, e := nico_vm.DPFSupportImageInventory(dpfRequest(c))
 				if e != nil {
 					return nil, e
 				}
 				specs = append(specs, extra...)
-				pxe, e := nico_dpf.PXEImageInventory(dpfPXERequest(c))
+				pxe, e := nico_vm.DPFPXEImageInventory(dpfPXERequest(c))
 				if e != nil {
 					return nil, e
 				}
@@ -251,7 +251,7 @@ func Inventory(config types.Config) ([]types.Image, error) {
 				case "nico-vm-bmc-mock":
 					source = c.Sources["nico-vm-bmc"]
 				case "nico-dpf-bmc-mock":
-					source = types.Source{Repository: "https://github.com/NVIDIA/infra-controller.git", Revision: "cefabca687c50384d52161eea744349b947fb7ba"}
+					source = types.Source{Repository: nico_vm.DefaultBMCSourceRepository, Revision: nico_vm.DefaultBMCSourceRevision}
 				case "nico-dpf-ovs-cni":
 					source = types.Source{Repository: "nvcr.io/nvidia/doca/ovs-cni-plugin", Revision: "sha256:162caeb599709a48bd847beadd9ea158b657158b64a7313ef9d9ea8862ead41e"}
 				}
@@ -493,12 +493,12 @@ func publishGroup(ctx context.Context, c types.Config, group string, result *typ
 			}
 		}
 		if enabled(c.IncludeDPF, true) {
-			_, dpfErr := nico_dpf.BuildSupportImages(dpfRequest(c))
+			_, dpfErr := nico_vm.DPFBuildSupportImages(dpfRequest(c))
 			err = errors.Join(err, dpfErr)
 			if dpfErr == nil {
 				markImagePrefixAvailable(result, "nico-dpf-bmc-mock", "nico-dpf-ovs-cni")
 			}
-			pxeRefs, pxeErr := nico_dpf.BuildPXEImages(dpfPXERequest(c))
+			pxeRefs, pxeErr := nico_vm.DPFBuildPXEImages(dpfPXERequest(c))
 			err = errors.Join(err, pxeErr, recordDPFPXEReferences(c, result, pxeRefs))
 		}
 		return err
@@ -584,7 +584,7 @@ func imageReferenceBases(config cachetypes.Config, specs []nico_lab.ImageSpec) (
 }
 
 func recordDPFPXEReferences(c types.Config, result *types.Result, references map[string]string) error {
-	specs, err := nico_dpf.PXEImageInventory(dpfPXERequest(c))
+	specs, err := nico_vm.DPFPXEImageInventory(dpfPXERequest(c))
 	if err != nil {
 		return err
 	}

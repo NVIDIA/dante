@@ -201,7 +201,7 @@ The example pins every source used by the catalog:
 | `launch-layer` | `ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git` | `v1.1.0-rc.11` |
 | `exchange` | `https://github.com/NVIDIA/dsx-exchange.git` | `v2.9.0` |
 | `nico` | `https://github.com/NVIDIA/infra-controller.git` | `b2a72e643609a8c188d06fb31ee2781c638d6bf8` |
-| `nico-vm-bmc` | `https://github.com/dsx-ai-factory/infra-controller.git` | `f61be75cfaaea41c6bd86806246c7430b7649f65` |
+| `nico-vm-bmc` | `https://github.com/dsx-ai-factory/infra-controller.git` | `921fe91f7826bb0947e47c9fda74578c26639e32` |
 | `stratum` | `ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git` | `7e3296a19ec584055b52c52e4f5ea60454ee4361` |
 | `rms` | `https://github.com/dsx-ai-factory/nv-rms.git` | `5db9c6b3c3805a8549920111c097358d67b4c2c4` |
 | `rms-tests` | `https://github.com/dsx-ai-factory/nv-rms.git` | `9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb` |
@@ -217,12 +217,12 @@ global:
     repository: nvcr.io/0494871591892252/devtech-core
     images:
       nico-vm-bmc-mock:
-        tag: f61be75cfaae
+        tag: 921fe91f7826
 tasks:
   deploy-nico:
     deploy-nico-vms:
       bmc_source_repository: https://github.com/dsx-ai-factory/infra-controller.git
-      bmc_source_revision: f61be75cfaaea41c6bd86806246c7430b7649f65
+      bmc_source_revision: 921fe91f7826bb0947e47c9fda74578c26639e32
 ```
 
 When changing that source revision, update the matching per-image tag in the
