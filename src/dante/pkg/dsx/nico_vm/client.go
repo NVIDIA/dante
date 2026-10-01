@@ -407,6 +407,17 @@ case "$(uname -m)" in
     }
     ;;
 esac
+# New runtimes own native-device installation. Keep the compatibility policy for
+# older binaries that do not expose this capability.
+if host_setup_help="$("${vm_binary}" host setup --help 2>/dev/null)" &&
+   printf '%%s\n' "${host_setup_help}" | grep -q -- '--native-devices'; then
+  sudo_cmd "${vm_binary}" host setup --apply --development --native-devices --skip-deps --user-id "${runtime_uid}"
+  # This profile was installed above for this executable. vm-dev now owns its
+  # attachment; remove the competing compatibility profile before daemon setup.
+  sudo_cmd apparmor_parser -R "${profile_path}"
+  sudo_cmd rm -- "${profile_path}"
+fi
+
 `, shellQuote(vmBinaryPath), runtimeUID, shellQuote(kvmGroupOwnershipMarker(workingDirectory)))
 }
 

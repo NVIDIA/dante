@@ -18,10 +18,11 @@ ROOTS = (
     "examples/nico-local-dpf", "library/nico", "library/bmc", "library/dpu",
     "library/network/tor", "library/roots/ubuntu-26.04-amd64",
     "library/roots/ubuntu-26.04-arm64", "library/agents/vmctl",
-    "library/roots/ubuntu-24.04-arm64", "devices/mlx5",
+    "library/roots/ubuntu-24.04-arm64", "devices/mlx5", "devices/power_reset_controller",
     "scripts/require-library-kvm.sh", "go.mod", "go.sum", "LICENSE",
 )
-EXCLUDED = {"output", "node_modules", ".git", "diagrams", "hbn-fidelity", "cni-attachment"}
+EXCLUDED = {"output", "node_modules", ".git", "__pycache__", "diagrams", "hbn-fidelity", "cni-attachment"}
+EXCLUDED_FILES = {"packer-manifest.json"}
 # DANTE supplies NICo images through build-nico-images; these vmctl recipes are unused.
 EXCLUDED_TREES = ("library/nico/images", "library/nico/images-arm64")
 IMPORT = re.compile(rb'"github.com/nvidia-dev/vmctl/([^"\s]+)"')
@@ -33,7 +34,7 @@ def source_files(root, relative):
         raise ValueError(f"missing reference input: {relative}")
     for item in sorted(candidate.rglob("*") if candidate.is_dir() else [candidate]):
         name = item.relative_to(root)
-        if any(part in EXCLUDED for part in name.parts) or not item.is_file():
+        if any(part in EXCLUDED for part in name.parts) or item.name in EXCLUDED_FILES or not item.is_file():
             continue
         if any(name.is_relative_to(tree) for tree in EXCLUDED_TREES):
             continue

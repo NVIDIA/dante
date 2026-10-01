@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 # Existing single-node MicroK8s, a dedicated NICo site, and a prepared NICo checkout.
+# Native mlx5 DPUs and shared board power controllers; three workers plus ToR.
+# Workers + DPUs need 132 GiB, plus BMCs, ToR, existing control plane and build headroom.
+# Enrollment workers use ordinary KVM and workflow-installed firmware (no nested VMaaS).
 # ARM64 modeled-DPF host: build native services; prepare-nico-dpf builds firmware.
 # On x86 set deploy-nico.build-nico-images.target to images-all for host PXE artifacts.
 # Replace the host, username, paths, and immutable image tag before running.

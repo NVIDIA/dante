@@ -1773,3 +1773,53 @@ func TestDeployDryRunScalesAndPartitionsManagedHosts(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeHostSetupPreservesCompatibilityOnFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		supported bool
+		status    int
+	}{
+		{"legacy", false, 0}, {"native", true, 0}, {"failed-native", true, 42},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			vm := filepath.Join(root, "vm")
+			help := "exit 1"
+			if tc.supported {
+				help = "echo --native-devices"
+			}
+			if err := os.WriteFile(vm, []byte("#!/bin/sh\n"+help+"\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			script := configureHostPolicyRemoteScript(vm, 1000)
+			_, native, found := strings.Cut(script, "# New runtimes own native-device installation.")
+			if !found {
+				t.Fatal("missing native setup boundary")
+			}
+			prefix := fmt.Sprintf(`set -euo pipefail
+vm_binary=%s
+runtime_uid=1000
+profile_path=/fixture/compatibility-profile
+sudo_cmd() {
+  printf '%%s\n' "$*"
+  if [ "$1" = "$vm_binary" ]; then return %d; fi
+}
+`, shellQuote(vm), tc.status)
+			output, err := exec.Command("bash", "-c", prefix+"# New runtimes own native-device installation."+native).CombinedOutput()
+			if (err != nil) != (tc.status != 0) {
+				t.Fatalf("unexpected result: %v\n%s", err, output)
+			}
+			want := ""
+			if tc.supported {
+				want = vm + " host setup --apply --development --native-devices --skip-deps --user-id 1000\n"
+				if tc.status == 0 {
+					want += "apparmor_parser -R /fixture/compatibility-profile\nrm -- /fixture/compatibility-profile\n"
+				}
+			}
+			if string(output) != want {
+				t.Fatalf("calls = %q, want %q", output, want)
+			}
+		})
+	}
+}
