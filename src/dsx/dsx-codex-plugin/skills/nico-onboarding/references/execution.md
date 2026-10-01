@@ -240,6 +240,8 @@ convergence is slow.
 ## Reset for another demo
 
 Use [Undo onboarding](../../nico-onboarding-undo/SKILL.md) when reset is requested.
-It previews exact inverses, preserves reused resources, and records deletion
-progress in this journal. Once rollback starts, forward writes on the run are
-disabled. Keep its history and initialize a distinct run after verified release.
+By default it lists live tenant Instances and releases the selected one through a
+separate release record, preserving foundation resources and this journal's history.
+After verified Machine release, initialize a distinct run and revalidate/reuse the
+foundation in guide order. An explicitly requested full saved-run rollback uses
+`nico_undo.py`; once that rollback starts, forward writes on its journal are disabled.

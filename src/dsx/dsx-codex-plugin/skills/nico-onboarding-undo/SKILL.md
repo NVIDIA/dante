@@ -1,6 +1,6 @@
 ---
 name: nico-onboarding-undo
-description: Preview, execute, and resume rollback of a saved NICo onboarding run to prepare another booth demo, preserving pre-existing resources. Use for onboarding undo, rollback, or demo reset; not cluster destruction or plugin disconnection.
+description: List allocated NICo tenant instances and release a selected instance for another onboarding demo, preserving tenant capacity and networking. Use for undo, unallocate, or demo reset; full saved-run rollback is available only when explicitly requested.
 ---
 
 <!--
@@ -8,59 +8,64 @@ SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All 
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Undo onboarding
+# Release an instance for another demo
 
-Resolve `PLUGIN_ROOT` two levels above this file. Read
-[rollback execution](references/execution.md), then resolve the selected saved
-run under `~/.local/state/nico/onboarding/` or the user-supplied path. Match its
-connection, endpoint, provider/tenant organizations, and Site UUID. Use the run
-already selected in this conversation; ask which run only when ambiguous. Never
-choose a run merely because it is newest or its names resemble demo resources.
+The default undo releases **one selected tenant Instance** while retaining the
+foundation for the next launch. It requires live inventory, not an onboarding run
+or proof that the plugin created the Instance. NICo implements this with
+`DELETE /instance/{id}` (termination); there is no separate unregister operation.
+Deleting the Instance ends its workload. Preserve the tenant's compute/network
+Allocations, VPC, address space, OS, fabric, Machine/type associations, discovered
+hardware, and tenant relationship.
 
-First run the bundled read-only preview:
+Resolve `PLUGIN_ROOT` two levels above this file and read
+[instance release execution](references/instance-release.md). Resolve the selected
+[saved connection](../nico/references/connections.md) and optional Site/Tenant
+scope. Then run the bundled live list:
 
 ```sh
-python3 "$PLUGIN_ROOT/scripts/nico_undo.py" plan --run /absolute/path/to/run.json
+python3 "$PLUGIN_ROOT/scripts/nico_instance_release.py" list --connection NAME
 ```
 
-Explain the concrete deletions, associations to remove, resources to preserve,
-and any limits preventing restoration. An explicit request to reset this selected
-run authorizes those proven run-owned inverses; proceed after the preview when
-that scope is already clear. A preview request, picker selection, or authorization
-to create infrastructure alone does not authorize deletion. Collect only missing
-scope or authorization, using the shared
-[interaction guidance](../nico/references/interactive-prompts.md).
+Pass `--site` and `--tenant` only for selected filters. Show a concise table of
+visible allocated tenant instances: name, ID, tenant, Site, status, and Machine.
+Label unplaced or terminating rows as unavailable/pending. If none are selectable,
+explain that result; do not create or repair resources. Report incomplete or denied
+inventory as a coverage limit, not an empty environment. Connection-wide results
+may span tenants and Sites; never infer that an administrator sees every tenant.
 
-Before deleting, inspect current dependents through deployment-matched REST
-contracts and complete inventory in the relevant provider and tenant contexts.
-Stop on unrecorded consumers, changed ownership/settings, incomplete coverage,
-or unresolved writes. Preserve reused resources, even when deleting them would
-make cleanup easier. Names, step completion, and `Ready` do not prove ownership.
+Let the user select one instance through the shared
+[interaction guidance](../nico/references/interactive-prompts.md), preserving an
+already selected exact ID. Before the question, explain that release terminates
+that instance and keeps the shared foundation for reuse. A card asking **which
+instance to release** can collect the selection and authorization together; make
+its effect explicit and include a cancel choice. Merely opening undo, displaying a
+list, previewing, or selecting an item in a browse-only picker does not authorize
+DELETE. Preserve existing explicit release authorization and do not reconfirm it.
+Never pick the newest instance or the sole instance automatically.
 
-Execute one supported inverse at a time, following the helper's order. Check
-until the resource is absent or the prior association is restored before deleting
-its prerequisites. API acceptance and `Deleting` are pending. Resume interrupted
-undo with `check`; never blindly resend an uncertain DELETE. Keep the run journal
-and use bounded checks with meaningful progress updates. Do not start another
-onboarding run against the same capacity while release is pending.
+Use the helper to plan the selected ID into a new local release record, revalidate
+its identity and Machine assignment, apply the one authorized DELETE, then check
+until the Instance is absent and the Machine is Ready/Reset and Unallocated with
+no instance assigned. Accepted deletion and Terminating are pending. An uncertain
+write resumes with `check`, never another DELETE. Do not launch on capacity while
+release is pending. Missing provider visibility leaves Machine release unverified.
 
-The helper covers acknowledged creations, captured unassociated-machine baselines,
-and allocation-derived tenant blocks. Legacy external records need evidence-based
-ownership reconstruction; retain unknown resources and report the blocker. A new
-Expected Machine/discovery or acceptance of a pre-existing tenant invitation has
-no automatic inverse here. Explain that limit before a repeatable demo creates
-such state; use already discovered hardware and Ready tenant relationships as the
-repeatable baseline. Do not claim a partial cleanup restored the full baseline.
-There is no database wipe, Site/Machine deletion, trust reset, image rollback,
-firmware change, or force/cascade deletion in this workflow.
+After release, revalidate retained prerequisites through the ordered
+[onboarding guide](../nico-onboarding/SKILL.md). Keep old journals and create a new
+journal for another run. A full demonstration still visits Steps 1–13, recording
+Steps 1–12 as reused when their gates pass and creating a fresh Instance at Step
+13. This repeats the walkthrough and launch; it does not repeat creation of the
+foundation or guarantee preservation of the terminated guest's disks. Starting a
+new provisioning run still follows the user's scope and authorization.
 
-Finish only after run-owned resources are gone, recorded derived resources have
-converged, reused resources pass their gates, and released machines are Ready/Reset
-and unassigned. Report remaining blockers honestly. Preserve the completed journal
-as evidence and initialize a **new** journal for the next
-[onboarding run](../nico-onboarding/SKILL.md); never erase the old run to reuse it.
-An infrastructure reset does not restore guest disks or erase audit/history records.
+For an **explicit full rollback of a saved run's resources**, read
+[full rollback execution](references/execution.md) and use `nico_undo.py`. Do not
+enter that workflow for an ordinary undo/reset request or as a fallback when
+instance release is blocked. Resolve the exact run and preview its proven inverses
+before any broader deletion. Preserve its ownership and irreversible-step limits.
 
 Follow [response presentation](../nico/references/response-presentation.md) and
-[object links](../nico/references/ui-links.md). Explain results without shell
-commands unless requested, with the run and relevant resource links in Resources.
+[object links](../nico/references/ui-links.md). Include the relevant live nico-ui
+links, release record, and official API documentation in Resources. Explain the
+result without shell commands unless requested.

@@ -67,10 +67,14 @@ For repeatable booth runs, initialize the journal before the first mutation and
 record reused prerequisites explicitly. Journal each Step 7 association before
 writing so its unassociated baseline is captured. See the tracking contract in
 [execution](references/execution.md). Reuse discovered hardware and Ready tenant
-relationships for a repeatable baseline; explain before writing if new discovery
-or acceptance of an existing invitation prevents an exact automatic reset.
-An explicit undo/reset request routes to
-[Undo onboarding](../nico-onboarding-undo/SKILL.md). Never undo automatically on failure.
+relationships for a repeatable baseline. The default
+[Undo onboarding](../nico-onboarding-undo/SKILL.md) lists allocated tenant Instances
+and releases the selected one, preserving the foundation. After verified release,
+start a new journal, visit all thirteen steps in order, record matching prerequisites
+as reused, and launch a fresh Instance at Step 13. Do not resume an old completed
+run to recreate its deleted Instance. Full foundation rollback requires an explicit
+request and has discovery/invitation restoration limits. Never undo automatically
+on failure.
 
 ## Resolve access and actual resources
 

@@ -3,5 +3,5 @@
 
 interface:
   display_name: "Undo onboarding"
-  short_description: "Reset a saved NICo demo while preserving existing resources"
-  default_prompt: "Use $nico-onboarding-undo to reset my selected onboarding run to its recorded baseline and verify it is ready for another demo."
+  short_description: "Choose a tenant instance to release for another demo"
+  default_prompt: "Use $nico-onboarding-undo to list allocated tenant instances and let me choose one to release, preserving the foundation for another onboarding demo."

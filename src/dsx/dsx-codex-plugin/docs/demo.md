@@ -248,15 +248,16 @@ Diffs discard timestamp-only resource changes and do not compare raw response da
 
 ## Between demonstrations
 
-Use `$nico-onboarding-undo` with the exact saved run to reset its created resources
-and added Machine associations. The demo picker’s **Undo onboarding** previews the
-plan; an explicit reset request authorizes the selected run’s proven inverses.
-Verify preservation of shared workloads and wait for deletion, derived network
-cleanup, and Machine release before beginning again. Keep each completed journal
-and initialize a new one for the next run.
+Use `$nico-onboarding-undo` or the demo picker’s **Undo onboarding** to list live
+allocated tenant instances and select one to release. This needs no saved run.
+Explain that the selection authorizes termination of that exact Instance while
+retaining its tenant capacity, networking, OS, fabric and Machine/type associations.
+Opening the list alone does not authorize deletion. Wait for Instance disappearance
+and the Machine's Ready/Reset, Unallocated, unassigned state before another launch.
 
-For repeatable booth preparation, establish discovered hardware and accepted tenant
-relationships once, then record them as reused. New hardware discovery and acceptance
-of a pre-existing invitation do not have an automatic inverse. Older run records
-that lack ownership or baseline evidence require a reviewed recovery plan; names
-alone never authorize cleanup. See the [undo skill](../skills/nico-onboarding-undo/SKILL.md).
+Keep each completed onboarding journal and the separate release record. Start a
+new journal for the next demo, walk through all thirteen steps, revalidate and reuse
+the existing foundation, and launch a fresh Instance at Step 13. Demonstrating the
+creation of every foundation resource again requires a separately requested full
+saved-run rollback and its ownership/restoration checks. See the
+[undo skill](../skills/nico-onboarding-undo/SKILL.md).

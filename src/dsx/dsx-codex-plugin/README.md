@@ -38,7 +38,7 @@ also be copied on its own to a demo machine.
 Use `$dsx-demo` to open the ten-question picker and guided onboarding choices in
 Codex. Select a question to preview it, then ask it in the current conversation;
 the host may request confirmation. The same picker can start or resume the existing
-`$nico-onboarding` guide and preview a saved run’s reset with **Undo onboarding**.
+`$nico-onboarding` guide and list allocated tenant instances with **Undo onboarding**.
 It preserves the ordered workflow and authorization checks.
 The active connection appears at the top with a selector for saved connections.
 Changing it scopes the picker's next requests without changing your saved default.
@@ -98,7 +98,7 @@ reported separately.
 | `$nico-connect` | Connect to an existing deployment and manage saved connections |
 | `$nico-health` | Explain environment/site health with observed scope and coverage |
 | `$nico-onboarding` | Guide or resume the thirteen-step NICo onboarding sequence |
-| `$nico-onboarding-undo` | Reset a saved run, preserving its pre-existing resources |
+| `$nico-onboarding-undo` | Choose an allocated tenant Instance to release, preserving the foundation |
 
 ## Connect once
 
@@ -224,21 +224,24 @@ calls, while Codex controls the display of its built-in tool activity. See
 
 ## Reset and repeat onboarding
 
-Ask “Use `$nico-onboarding-undo` to reset this saved run for the next demo,” or
-choose **Undo onboarding** in the demo picker to preview the reset. The skill
-uses acknowledged resource IDs and captured association baselines to remove this
-run’s changes in reverse dependency order. It preserves reused resources, waits
-for asynchronous deletion and Machine release, and retains progress for resumption.
-The picker preview itself does not authorize deletion.
+Ask “Use `$nico-onboarding-undo` to let me choose an instance to release,” or
+choose **Undo onboarding** in the demo picker. It lists live allocated tenant
+Instances with tenant, Site, status, and Machine, then lets you select one for
+termination. It works without an onboarding journal. Opening the list does not
+authorize deletion; a concrete release selection can supply that authorization.
 
-Initialize each new run before provisioning and explicitly record reused resources.
-Machine associations now use the workflow helper so it can capture their baseline
-before writing. Retain the completed journal and start a new one for each demo.
-Use already discovered hardware and Ready tenant relationships for repeatable
-runs. Legacy external records, new hardware discovery, and acceptance of an
-existing invitation can prevent full automatic restoration; the skill reports
-those limits instead of deleting uncertain resources. Guest disks and audit history
-are outside infrastructure rollback. See [Undo onboarding](skills/nico-onboarding-undo/SKILL.md).
+Release deletes only the selected Instance and waits until its Machine is
+Ready/Reset and Unallocated. Tenant relationships, compute/network Allocations,
+VPCs, address space, OS registrations, fabric and Machine/type associations stay
+in place. Keep the release record and previous journals, then start a new onboarding
+journal. The full thirteen-step guide verifies and reuses the foundation before
+launching a fresh Instance at Step 13. This repeats the walkthrough and launch;
+it does not recreate the foundation each time or restore terminated guest disks.
+
+Full saved-run rollback remains available only on an explicit request to remove
+that run's resources. It requires proven ownership, preserves pre-existing resources,
+and retains its discovery/invitation restoration limits. See
+[Undo onboarding](skills/nico-onboarding-undo/SKILL.md).
 
 ## LaunchLayer and VMaaS live reads
 

@@ -24,8 +24,9 @@ For a direct request to start or resume onboarding, read and follow
 steps, run journal, selected scope, and authorization. Do not interpose a menu.
 A bare `nico-onboarding` invocation still starts its existing guide at Step 1.
 For undo, rollback, or reset of a saved demo, follow
-[nico-onboarding-undo](../nico-onboarding-undo/SKILL.md). The picker offers a
-preview of that run's reset; opening it does not authorize deletion.
+[nico-onboarding-undo](../nico-onboarding-undo/SKILL.md). The picker opens a live
+list of allocated tenant instances to choose one for release; opening it does not
+authorize deletion or require an onboarding journal.
 
 ## Show the picker
 
@@ -115,8 +116,9 @@ ones. This explicit request for curl examples overrides the normal prose-only
 presentation default; it does not request provisioning commands for the whole workflow.
 
 Start/resume buttons request `nico-onboarding`; Undo onboarding requests
-`nico-onboarding-undo` and previews the saved run's concrete reset. Selecting
-them does not grant blanket provisioning permission. Preserve the user's existing
+`nico-onboarding-undo` and lists allocated tenant instances for a selected release.
+It preserves the foundation for another launch. Selecting these entry points does
+not grant blanket provisioning or deletion permission. Preserve the user's existing
 authorization and ask for genuinely missing choices through that workflow.
 Question-specific read-only constraints apply to the question; onboarding retains
 its own authorization checks and the user's broader session constraints.
