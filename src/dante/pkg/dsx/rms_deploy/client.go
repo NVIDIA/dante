@@ -12,6 +12,9 @@ import (
 	"strings"
 	"time"
 
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/kube"
 	rms_types "github.com/nvidia/dante/src/dante/pkg/dsx/rms_deploy/types"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
@@ -23,11 +26,13 @@ const DefaultRepository = "https://github.com/dsx-ai-factory/nv-rms.git"
 var (
 	gitRevision = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/-]*$`)
 	commitSHA   = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	imageDigest = regexp.MustCompile(`^localhost:32000/rms@sha256:[0-9a-f]{64}$`)
+	imageDigest = regexp.MustCompile(`^localhost:32000/rms-api@sha256:[0-9a-f]{64}$`)
 )
 
 // Request selects either a source build or a published image for the same Helm lifecycle.
 type Request struct {
+	ChartRegistry                                     charttypes.Config
+	ImageRegistry                                     cachetypes.Config
 	Repository, Revision, SourcePath                  string
 	ChartPath, ValuesPath, ImageRepository, ImageTag  string
 	Namespace, Release, DatabaseMode, ImagePullSecret string
@@ -92,6 +97,12 @@ func ValidateRequest(req Request) error {
 }
 
 func prepareRequest(req Request) (Request, bool, error) {
+	if err := req.ChartRegistry.Validate(); err != nil {
+		return req, false, err
+	}
+	if req.ChartPath != "" {
+		req.ChartRegistry = req.ChartRegistry.WithoutReferences(req.ChartPath)
+	}
 	source := req.ImageRepository == "" && req.ImageTag == ""
 	if source {
 		if req.Repository == "" {
@@ -111,7 +122,7 @@ func prepareRequest(req Request) (Request, bool, error) {
 		}
 		// Validate Helm options before any source work. The real image is resolved
 		// from Docker's pushed registry digest immediately before installation.
-		req.ImageRepository, req.ImageTag = "localhost:32000/rms", "source-build"
+		req.ImageRepository, req.ImageTag = "localhost:32000/rms-api", "source-build"
 	} else if req.SourcePath != "" || req.Revision != "" {
 		return req, source, fmt.Errorf("configure either RMS source_path/revision or image_repository/image_tag, not both")
 	}
@@ -148,8 +159,24 @@ func (c Client) Deploy(ctx context.Context, req Request) (Result, error) {
 		return result, fmt.Errorf("RMS Kubernetes client is required")
 	}
 	if source {
+		cacheImage := ""
+		if req.ImageRegistry.Enabled() {
+			cacheImage, err = req.ImageRegistry.Resolve("rms", "rms-api", cacheRevisionTag(req.Revision))
+			if err != nil {
+				return result, err
+			}
+		}
 		if c.remote == nil {
 			return result, fmt.Errorf("RMS source build requires a remote client")
+		}
+		if cacheImage != "" {
+			cached, found, err := c.deployCachedImage(ctx, req, cacheImage)
+			if err != nil {
+				return result, err
+			}
+			if found {
+				return cached, nil
+			}
 		}
 		checkoutCtx, cancelCheckout := context.WithTimeout(ctx, 35*time.Minute)
 		output, err := c.remote.Run(checkoutCtx, checkoutScript, map[string]string{
@@ -169,9 +196,19 @@ func (c Client) Deploy(ctx context.Context, req Request) (Result, error) {
 		if _, err := c.Kube.Helm(ctx, nil, "show", "chart", req.ChartPath); err != nil {
 			return result, fmt.Errorf("inspect RMS Helm chart before image build (set chart_path when the selected revision has no helm directory): %w", err)
 		}
+		var cleanupChart func()
+		req, cleanupChart, err = c.prepareDeploymentChart(ctx, req)
+		if err != nil {
+			return result, err
+		}
+		defer cleanupChart()
 		buildCtx, cancelBuild := context.WithTimeout(ctx, 5*time.Hour)
-		output, err = c.remote.Run(buildCtx, buildScript, map[string]string{
-			"RMS_SOURCE": req.SourcePath, "RMS_SHA": result.Revision, "RMS_REF": req.Revision,
+		script := buildScript
+		if cacheImage != "" {
+			script = imagecache.ShellHelpers() + script
+		}
+		output, err = c.remote.Run(buildCtx, script, map[string]string{
+			"RMS_SOURCE": req.SourcePath, "RMS_SHA": result.Revision, "RMS_REF": req.Revision, "RMS_CACHE_IMAGE": cacheImage,
 		})
 		cancelBuild()
 		if err != nil {
@@ -182,12 +219,12 @@ func (c Client) Deploy(ctx context.Context, req Request) (Result, error) {
 			return result, fmt.Errorf("RMS build did not report a registry image digest")
 		}
 		result.Image = digest
-		req.ImageRepository = "localhost:32000/rms"
+		req.ImageRepository = "localhost:32000/rms-api"
 		req.ImageTag = result.Revision + strings.TrimPrefix(digest, req.ImageRepository)
 	}
 	deployed, err := c.deployHelm(ctx, req)
 	deployed.Repository, deployed.Revision, deployed.SourcePath = result.Repository, result.Revision, result.SourcePath
-	deployed.ChartPath = req.ChartPath
+	deployed.ChartPath = result.ChartPath
 	if source {
 		deployed.Image = result.Image
 	}
@@ -251,7 +288,7 @@ if [ ! -e "$RMS_SOURCE" ]; then
   timeout --foreground --kill-after=15s 10m git clone "$RMS_REPOSITORY" "$RMS_SOURCE"
 fi
 [ -d "$RMS_SOURCE/.git" ] || { echo "RMS source path is not a Git checkout" >&2; exit 1; }
-[ "$(git -C "$RMS_SOURCE" remote get-url origin)" = "$RMS_REPOSITORY" ] || {
+[ "$(git -C "$RMS_SOURCE" config --get remote.origin.url)" = "$RMS_REPOSITORY" ] || {
   echo "RMS source origin does not match configured repository" >&2; exit 1;
 }
 [ -z "$(git -C "$RMS_SOURCE" status --porcelain --untracked-files=all)" ] || {
@@ -273,10 +310,23 @@ for attempt in $(seq 1 60); do
   [ "$attempt" -lt 60 ] || { echo "MicroK8s registry did not become ready" >&2; exit 1; }
   sleep 2
 done
-image="localhost:32000/rms:$RMS_SHA"
-timeout --foreground --kill-after=15s 4h docker build --target release --build-arg "VERGEN_GIT_SHA=$RMS_SHA" --build-arg "VERGEN_GIT_DESCRIBE=$RMS_REF" -t "$image" "$RMS_SOURCE"
+image="localhost:32000/rms-api:$RMS_SHA"
+cache_hit=false
+if [ -n "${RMS_CACHE_IMAGE:-}" ]; then
+  platform="$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')"
+  if dante_pull_cached_image "$RMS_CACHE_IMAGE" "$platform" "$image"; then
+    cache_hit=true
+  else
+    status=$?
+    [ "$status" -eq 3 ] || exit "$status"
+  fi
+fi
+if [ "$cache_hit" = false ]; then
+  timeout --foreground --kill-after=15s 4h docker build --target release --build-arg "VERGEN_GIT_SHA=$RMS_SHA" --build-arg "VERGEN_GIT_DESCRIBE=$RMS_REF" -t "$image" "$RMS_SOURCE"
+  if [ -n "${RMS_CACHE_IMAGE:-}" ]; then dante_publish_cached_image "$image" "$RMS_CACHE_IMAGE"; fi
+fi
 timeout --foreground --kill-after=15s 20m docker push "$image"
-digest="$(timeout --foreground --kill-after=15s 30s docker image inspect --format '{{index .RepoDigests 0}}' "$image")"
-case "$digest" in localhost:32000/rms@sha256:*) ;; *) echo "unexpected RMS image digest: $digest" >&2; exit 1 ;; esac
+digest="$(timeout --foreground --kill-after=15s 30s docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | awk '/^localhost:32000\/rms-api@sha256:/ {print; exit}')"
+case "$digest" in localhost:32000/rms-api@sha256:*) ;; *) echo "unexpected RMS image digest: $digest" >&2; exit 1 ;; esac
 printf 'DANTE_RMS_IMAGE=%s\n' "$digest"
 `

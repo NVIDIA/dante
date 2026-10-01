@@ -26,6 +26,22 @@ func workflowConfig(conf types.Config, control map[string]tasks.TaskControlConfi
 	return c
 }
 
+func TestInitTaskCachedBuildDefaultsIncludeRegistryAuthPrerequisites(t *testing.T) {
+	c := workflowConfig(types.Config{ClusterBackend: types.ClusterBackendMicroK8s, VMLifecycle: boolPtr(false)}, nil)
+	c.Global.ImageRegistry.Repository = "nvcr.io/example/team"
+	c.NGC.APIKey = "nico-configured-test-key"
+	initialized, err := InitTask(c)
+	assert.NilError(t, err)
+	task := initialized.(*Task)
+	assert.DeepEqual(t, task.conf.ValidateNicoBuildHost.Commands, []string{"git", "make", "docker", "helm", "helmfile", "python3", "skopeo"})
+	assert.Equal(t, task.conf.BuildNicoImages.ImageRegistry.Repository, "nvcr.io/example/team")
+	assert.Equal(t, task.conf.BuildNicoImages.ImageRegistry.NGCAPIKey, c.NGC.APIKey)
+	assert.Equal(t, task.conf.BuildNicoSimulatorImages.ImageRegistry.NGCAPIKey, c.NGC.APIKey)
+	assert.Equal(t, task.conf.DeployNicoVms.ImageRegistry.NGCAPIKey, c.NGC.APIKey)
+	assert.Equal(t, task.conf.PrepareNicoDpf.ImageRegistry.NGCAPIKey, c.NGC.APIKey)
+	assert.Equal(t, len(c.Tasks.DeployNico.ValidateNicoBuildHost.Commands), 0)
+}
+
 func TestInitTaskRejectsWorkflowControlsThatCanReplayMachineFlowMutations(t *testing.T) {
 	conf := types.Config{ClusterBackend: types.ClusterBackendMicroK8s, VMLifecycle: boolPtr(true)}
 	for name, control := range map[string]tasks.TaskControlConfig{

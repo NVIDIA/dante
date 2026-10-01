@@ -8,13 +8,12 @@
 # deploy-nico/destroy-nico, each is an independent top-level task with its
 # own (mostly self-defaulting) Config, so this template lists them individually
 # under `tasks:` and sequences them explicitly under `workflows:`. Nearly
-# every field defaults sensibly; the one config surface every DSX
-# Exchange/Launch Layer/VMaaS task in the seed-credential path shares is
-# `ngc_launchlayer_api_key`, which dante's config loader auto-sources from the
-# `NGC_LAUNCHLAYER_API_KEY` environment variable via its `envalias` struct tag
-# -- do not put the NGC key in this file or template it with `${...}`; dante's
-# loader does not expand yaml scalars that way (see
-# src/dante/tasks/dsx-exchange/seed_event_bus_ngc_creds/types/lib.go).
+# every field defaults sensibly. Set `ngc.api_key` below for cached NVCR images and Helm charts
+# and the existing Exchange credential bootstrap. The separate
+# `NGC_LAUNCHLAYER_API_KEY` environment variable still supplies upstream
+# Launch Layer/VMaaS credentials; the cache key does not replace those secrets.
+# NGC environment aliases are also supported. Do not use `${...}` in YAML
+# values: the config loader does not expand those placeholders.
 #
 # Task ordering below follows the field-level dependencies documented in each
 # task's Config struct (src/dante/tasks/dsx-exchange/*/types/lib.go,
@@ -25,7 +24,17 @@
 # themselves been exercised end-to-end anywhere in this repo. Validate a run
 # against a disposable cluster before trusting this template in CI.
 
+ngc:
+  # Your NGC key for Docker and Helm NVCR login; empty uses NGC_PERSONAL_API_KEY or existing tool authentication.
+  api_key: ""
+
 global:
+  chart_registry:
+    repository: oci://nvcr.io/0494871591892252/devtech-core
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
+  defaults:
+    launch_layer_version: v1.1.0-rc.11
   environment: microk8s
   exec_mode: "standard"
   dry_run_action_log_enabled: false
@@ -95,6 +104,12 @@ tasks:
       images: []
 
     build-nico-images:
+      image_registry:
+        # Other components retain their original image names and the build tag.
+        images:
+          nico:
+            path: nico
+            tag: b2a72e643609a8c188d06fb31ee2781c638d6bf8
       dpf:
         enabled: true
       source_path: /home/vm/nico/infra-controller
@@ -264,6 +279,11 @@ tasks:
       enabled: false
 
   deploy-rms:
+    image_registry:
+      images:
+        rms:
+          path: rms-api
+          tag: 5db9c6b3c380
     namespace: rack-manager
     release: rack-manager
     repository: https://github.com/dsx-ai-factory/nv-rms.git
@@ -288,9 +308,14 @@ tasks:
   # imagebuild-based pattern already used by deploy-launch-layer-dh,
   # deploy-launch-layer-csc, deploy-event-bus, and enable-vmaas-dh-services.
   deploy-stratum-sim:
+    image_registry:
+      images:
+        stratumsim:
+          path: stratumsim-arm64
+          tag: 7e3296a19ec5
     build_image: true
     build:
-      repository: git@gitlab-master.nvidia.com:dcgm/stratum/stratum.git
+      repository: ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git
       revision: 7e3296a19ec584055b52c52e4f5ea60454ee4361
       registry: 127.0.0.1:5000
     namespace: stratumsim
@@ -304,24 +329,33 @@ tasks:
     name: stratumsim
 
   # --- DSX Exchange -----------------------------------------------------
-  # Order: bootstrap-event-bus-vault, generate-event-bus-nkeys,
-  # deploy-event-bus, apply-event-bus-jetstream-crds,
+  # Order: bootstrap-event-bus-vault, seed-event-bus-ngc-creds, generate-event-bus-nkeys,
+  # apply-event-bus-jetstream-crds, deploy-event-bus,
   # apply-event-bus-cert-resources, configure-event-bus-keycloak-realm,
-  # seed-event-bus-ngc-creds, wire-nico-event-bus, validate-event-bus.
+  # wire-nico-event-bus, validate-event-bus.
   bootstrap-event-bus-vault: {}
+  seed-event-bus-ngc-creds: {}
   generate-event-bus-nkeys: {}
-  deploy-event-bus: {}
+  deploy-event-bus:
+    gitlab_repo: https://github.com/NVIDIA/dsx-exchange.git
+    image_build:
+      git_ref: v2.9.0
+      platform: linux/arm64
+    image_registry:
+      images:
+        auth-callout:
+          path: auth-callout
+          tag: v2.9.0
   apply-event-bus-jetstream-crds: {}
   apply-event-bus-cert-resources: {}
   configure-event-bus-keycloak-realm: {}
-  seed-event-bus-ngc-creds: {}
   wire-nico-event-bus: {}
   validate-event-bus: {}
 
   # --- Launch Layer -------------------------------------------------------
   # Order: deploy-cnpg-operator, deploy-cnpg-shared-cluster,
-  # apply-cnpg-resources, enable-vault-agent-injector, apply-csc-resources,
-  # seed-csc-db-credentials, deploy-launch-layer-csc,
+  # apply-cnpg-resources, enable-vault-agent-injector, seed-csc-db-credentials,
+  # apply-csc-resources, deploy-launch-layer-csc,
   # create-launchlayer-nats-streams, apply-launch-layer-dh-resources,
   # seed-launch-layer-dh-credentials, deploy-launch-layer-dh,
   # apply-launch-layer-settings, fix-nico-vpc-vni-pool,
@@ -332,11 +366,31 @@ tasks:
   enable-vault-agent-injector: {}
   apply-csc-resources: {}
   seed-csc-db-credentials: {}
-  deploy-launch-layer-csc: {}
+  deploy-launch-layer-csc:
+    gitlab_repo: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
+    image_build:
+      git_ref: v1.1.0-rc.11
+      platform: linux/arm64
+    image_registry:
+      tag: v1.1.0-rc.11
+      images:
+        mono-settings:
+          path: mono-settings
+          tag: v1.1.0-rc.11
   create-launchlayer-nats-streams: {}
   apply-launch-layer-dh-resources: {}
   seed-launch-layer-dh-credentials: {}
-  deploy-launch-layer-dh: {}
+  deploy-launch-layer-dh:
+    gitlab_repo: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
+    image_build:
+      git_ref: v1.1.0-rc.11
+      platform: linux/arm64
+    image_registry:
+      tag: v1.1.0-rc.11
+      images:
+        mono-inventory:
+          path: mono-inventory
+          tag: v1.1.0-rc.11
   apply-launch-layer-settings: {}
   fix-nico-vpc-vni-pool: {}
   validate-launch-layer-csc: {}
@@ -359,7 +413,17 @@ tasks:
   provision-vmaas-tenant-worker: {}
   provision-vmaas-vm: {}
   create-vmaas-vm-image: {}
-  enable-vmaas-dh-services: {}
+  enable-vmaas-dh-services:
+    gitlab_repo: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
+    image_build:
+      git_ref: v1.1.0-rc.11
+      platform: linux/arm64
+    image_registry:
+      tag: v1.1.0-rc.11
+      images:
+        mono-inventory:
+          path: mono-inventory
+          tag: v1.1.0-rc.11
   validate-vmaas-bootstrap: {}
   validate-vmaas-tenant: {}
 
@@ -369,20 +433,20 @@ workflows:
     - deploy-rms
     - deploy-stratum-sim
     - bootstrap-event-bus-vault
+    - seed-event-bus-ngc-creds
     - generate-event-bus-nkeys
-    - deploy-event-bus
     - apply-event-bus-jetstream-crds
+    - deploy-event-bus
     - apply-event-bus-cert-resources
     - configure-event-bus-keycloak-realm
-    - seed-event-bus-ngc-creds
     - wire-nico-event-bus
     - validate-event-bus
     - deploy-cnpg-operator
     - deploy-cnpg-shared-cluster
     - apply-cnpg-resources
     - enable-vault-agent-injector
-    - apply-csc-resources
     - seed-csc-db-credentials
+    - apply-csc-resources
     - deploy-launch-layer-csc
     - create-launchlayer-nats-streams
     - apply-launch-layer-dh-resources

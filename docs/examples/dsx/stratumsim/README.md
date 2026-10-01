@@ -2,8 +2,13 @@
 
 This separate workflow family runs a dedicated NICo lab with StratumSIM hosts.
 There are no VM lifecycle, Machine-a-Tron, or mock AI Factory population tasks.
-Generate with `--stratumsim-only`; use `--stratumsim-image` to select a tested
-versioned image or digest. The generator does not build or publish that image.
+Generate with `--stratumsim-only`. The deployment checks the shared image
+repository, pulls an available image, and builds missing images from pinned
+Stratum source. To select another image, provide `--stratumsim-image` with a tag
+and `--stratumsim-source-revision` with its full matching source commit. Override
+the source URL with `--stratumsim-source-repository` when needed. Digest-only
+overrides cannot be used as publication tags. The generator writes configuration;
+the later Dante deployment performs the pull or build.
 Do not use full destroy on a shared NICo/vmctl site: it removes NICo infrastructure.
 
 The full deploy workflow derives its Redfish compatibility image from the
@@ -58,6 +63,12 @@ selected repository and `infra-controller-dante-lab` for the generated lab
 worktree. The checkout task verifies the repository origin; it does not overwrite
 an existing checkout from a different repository. Older workspaces retain their
 configured paths until explicitly regenerated.
+
+The default StratumSIM source is pinned to
+`7e3296a19ec584055b52c52e4f5ea60454ee4361`, with cache tag `7e3296a19ec5`,
+matching the shared image-publication workflow. Providing
+`--stratumsim-source-revision` derives the cache tag from that revision's first
+12 characters unless `--stratumsim-image` supplies an explicit tagged image.
 
 ## Prepare a new Ubuntu 22.04 or 24.04 target host
 

@@ -40,6 +40,47 @@ targeted with `--resume-from`; to repeat part of a deployment, run
 idempotent and reuse existing state). [destroy-nico](destroy-nico.md) is the
 matching teardown task.
 
+### Helm chart selection
+
+`chart_registry` inherits [the shared chart registry configuration](publish-dsx-charts.md#shared-chart-selection).
+Primary release charts are selected while `prepare-nico-lab-config` still has a
+pristine worktree; generated values and local patches are applied afterwards.
+
+| Scope | Preparation behavior |
+| --- | --- |
+| `prepare-nico-lab-config.chart_registry` | Base policy for pristine source charts. Unset release settings preserve its overrides. |
+| `deploy-nico-core.chart_registry` | Explicit common settings select `nico`; explicit `charts` entries select their original chart names. |
+| `deploy-nico-rest.chart_registry` | Explicit common settings select `nico-rest`. |
+| `deploy-nico-flow.chart_registry` | Explicit common settings select `nico-flow`, independently of parent `nico`. |
+| `deploy-nico-site-agent.chart_registry` | Explicit common settings select `nico-rest-site-agent`. |
+| Release `chart_path` | An explicit external path uses that source chart. Known leaf roots inside the prepared tree are protected from parent hydration; custom parent or unknown internal paths require moving the chart outside the tree or disabling preparation caching. |
+
+For example, retain Core's published chart while keeping Flow's pristine source:
+
+```yaml
+tasks:
+  deploy-nico:
+    prepare-nico-lab-config:
+      skip: false
+    deploy-nico-core:
+      chart_registry:
+        repository: oci://nvcr.io/0494871591892252/devtech-core
+    deploy-nico-flow:
+      chart_registry:
+        enabled: false
+```
+
+A release selection must use `prepare-nico-lab-config.output_path` as its source.
+When changing that selection, run preparation again; skipping it requires a
+retained preparation result with the same chart-selection fingerprint. Existing
+workflows that reuse a prepared source without explicit release overrides, and
+invocations that skip or do not manage the affected releases, retain their prior
+behavior. Enabling a release's cache while preparation caching is disabled is
+an error; enable preparation caching and opt out unwanted charts individually.
+Disabling a parent chart does not disable an independently selected nested chart.
+Conflicting release selections for one chart must be consolidated under
+`prepare-nico-lab-config.chart_registry`.
+
 ## Selection Flags
 
 These top-level keys are what most operators change. All are optional.
@@ -167,7 +208,7 @@ running the task. The filesystem containing `source_path` must meet
 | `source_path` | string | — | Path to the unified NVIDIA infra-controller checkout |
 | `minimum_disk_gb` | integer | `150` | Minimum free disk space required on the build filesystem |
 | `require_linux` | boolean | `true` | Require a Linux build host |
-| `commands` | list of string | — | Commands that must be available; defaults to git, make, docker, and helmfile |
+| `commands` | list of string | — | Commands that must be available; defaults to git, make, docker, helm, helmfile, and python3. Image caching additionally requires skopeo. |
 
 #### `deploy-nico-registry`
 
@@ -184,6 +225,13 @@ host. The data volume is retained during normal cleanup.
 | `data_volume` | string | `nico-registry-data` | Persistent Docker volume used for registry data |
 
 #### `build-nico-images`
+
+When shared image caching is configured, the workflow's top-level
+`ngc.api_key` authenticates the image builder to NVCR automatically. Leave it
+empty to use the existing NGC environment aliases or Docker authentication.
+The key travels through Docker's standard input and is not part of image
+references or publication reports. This also applies to the simulator, VM and
+DPF image stages; custom registry hosts use their own Docker credentials.
 
 Runs the upstream image targets and builds `crates/machine-a-tron/Dockerfile`
 for the simulator image. Command output streams into the report and the
@@ -224,6 +272,8 @@ and `prepare-nico-dpf` use the DPF artifacts by default.
 | `tag` | string | — | Immutable image tag |
 | `target` | string | `images` | Build scope: images (native services), images-all (upstream multi-architecture), or images-arm64 (ARM-only services and ARM boot artifacts; requires an ARM host) |
 | `builder_name` | string | `dante-nico` | Dedicated Docker Buildx builder whose cache is owned by this NICo deployment |
+| `packaging_builder_name` | string | unset | Optional existing Buildx builder for machine-validation runner/config and boot-artifact packaging only. Empty uses `builder_name`; `default` keeps these large payloads on the build host's local Docker daemon. |
+| `bfb_kernel_version` | string | unset | Explicit NVIDIA 64K kernel ABI, such as `6.8.0-1064-nvidia-64k`, for the physical BFB ARM Scout and loader profiles. Requires `target: images-all` and `dpf.enabled: false`; empty preserves upstream kernel selection. |
 | `registry_insecure` | boolean | `true` | Configure the dedicated builder to push to the registry over insecure HTTP |
 | `include_machine_a_tron` | boolean | `true` | Build and publish the machine-a-tron simulator image for the detected target architecture |
 | `dpf` | object | — | DPF configuration; enabled by default |
@@ -231,6 +281,25 @@ and `prepare-nico-dpf` use the DPF artifacts by default.
 | `dpf.chart_version` | string | `0.1.0` | SemVer version assigned to the four published DPF service charts |
 | `dpf.build_version` | string | `v0.0.0-dante` | Version embedded in the cross-compiled NICo DPF service binaries |
 | `timeout_seconds` | integer | `28800` | Maximum time allowed for the complete image build |
+
+Set `build-nico-images.packaging_builder_name: default` when the native compiler
+builder has remote workers but the generated boot artifacts are already on the
+build host. Only the five machine-validation and boot-artifact packaging recipes
+use this override; compiler and service builds retain their existing builder.
+The packaging builder is not created or reconfigured by Dante. It must reach
+the staging registry and support the requested image platforms, including
+AMD64 shell commands through binfmt when packaging on ARM. Image tags, target
+platforms and source revisions are unchanged.
+
+For the physical CI source `956544eb66ab86b60df9452d9ec649a711f82304`, the
+workspace generator selects `bfb_kernel_version: 6.8.0-1064-nvidia-64k` to retain
+compatibility with NVIDIA driver `580.126.16`. Only the ARM Scout and loader
+mkosi inputs are overridden; the source checkout is unchanged. The shared
+`boot-artifacts-aarch64` cache tag becomes `<tag>-kernel-<bfb_kernel_version>`
+while the upstream deployment tag remains `<tag>`. Publication and consumer
+workspaces must select the same kernel. Explicit image-cache tag overrides take
+precedence over the generated suffix. Native service-only and DPF profiles leave
+this field empty.
 
 #### `build-nico-simulator-images`
 
@@ -429,6 +498,12 @@ use these paths and the source path when their own fields are empty.
 ### DPF and Prerequisite Stages
 
 #### `prepare-nico-dpf`
+
+The DPF topology uses virtio NICs without native device attachments. Preparation
+checks the existing VM daemon and `vm doctor`; `install-nico-vm-prereqs` owns
+runtime installation and host policy. Preparation does not install native QEMU,
+change AppArmor profiles, or restart the VM daemon. When reusing an existing
+runtime, its client, daemon, host policy, and KVM access must already be ready.
 
 Runs only with `dpf_lifecycle.enabled`. Prepares DPF images and networking for
 the existing single-node MicroK8s cluster: a ToR plus three host, DPU, host

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/chartcache"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 )
 
@@ -486,7 +487,11 @@ func (c Client) PrepareLabConfig(req LabConfigRequest) (LabConfigResult, error) 
 	if err != nil {
 		return LabConfigResult{}, err
 	}
-	if _, err := c.run(script); err != nil {
+	script, chartEnv, err := chartcache.WrapScript(script, req.ChartRegistry)
+	if err != nil {
+		return LabConfigResult{}, err
+	}
+	if _, err := c.runWithEnv(script, chartEnv); err != nil {
 		return LabConfigResult{}, fmt.Errorf("prepare NICo lab configuration on remote host: %w", err)
 	}
 	if err := c.configureLabRMS(output, req.RMSAPIURL, req.RMSEnforceTLS); err != nil {
@@ -513,12 +518,19 @@ func BuildPrepareLabConfigScript(req LabConfigRequest, source, output, siteName 
 	coreProvisioningConfig := nicoCoreInsecureDiscoveryCompatibilityPython
 	if req.DPFEnabled {
 		coreProvisioningConfig = nicoCoreDPFConfigurationPython
+		if req.ChartRegistry.IsEnabled() {
+			coreProvisioningConfig += "\n" + nicoDPFOperatorChartHydrationPython
+		}
 	}
 	machineATronCompatibility := machineATronCompatibilityPython + "\n" +
 		machineATronRedfishSerialConsoleCompatibilityPython + "\n" + machineATronAbsoluteDNSPython
 	if req.SkipMachineATronCompatibility {
 		// Its source-layout guards must not block this independent workflow.
 		machineATronCompatibility = ""
+	}
+	hydration := ""
+	if req.ChartRegistry.IsEnabled() {
+		hydration = chartcache.HydrationCommand(output)
 	}
 	return fmt.Sprintf(`
 source=%s
@@ -539,7 +551,7 @@ git -C "${source}" worktree add --detach "${output}" HEAD
 cleanup=true
 trap 'if ${cleanup}; then git -C "${source}" worktree remove --force "${output}" || true; fi' EXIT
 git -C "${output}" submodule update --init --recursive
-remote_arch="$(uname -m)"
+%sremote_arch="$(uname -m)"
 python3 - "${output}" %s %s %s %s %s %s %s %s "${remote_arch}" <<'PY'
 from pathlib import Path
 import ipaddress
@@ -1049,7 +1061,7 @@ for relative, replacements in absolute_dns_replacements.items():
 %s
 PY
 cleanup=false
-`, shellQuote(source), shellQuote(output), strconv.FormatBool(req.ReplaceExisting),
+`, shellQuote(source), shellQuote(output), strconv.FormatBool(req.ReplaceExisting), hydration,
 		shellQuote(siteName), shellQuote(strings.TrimSpace(req.MetalLBInternalRange)),
 		shellQuote(strings.TrimSpace(req.MetalLBExternalRange)), shellQuote(strings.TrimSpace(req.LabAdminCIDR)),
 		shellQuote(strings.TrimSpace(req.LabOOBCIDR)), strconv.Itoa(req.SchedulableNodes),

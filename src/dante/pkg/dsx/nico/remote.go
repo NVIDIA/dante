@@ -22,6 +22,10 @@ func (c Client) remoteScript(script string, env map[string]string) (string, erro
 		output []byte
 		err    error
 	)
+	script, env, err = c.wrapChartScript(script, env)
+	if err != nil {
+		return "", err
+	}
 	script = "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n" + script
 	if len(env) > 0 {
 		output, err = dante_ssh.RunScriptStreamingWithEnv(c.sshClient, script, env)
@@ -38,6 +42,11 @@ func (c Client) remoteScript(script string, env map[string]string) (string, erro
 func (c Client) remoteScriptCapture(script string, env map[string]string) (string, error) {
 	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
 		return "", err
+	}
+	var wrapErr error
+	script, env, wrapErr = c.wrapChartScript(script, env)
+	if wrapErr != nil {
+		return "", wrapErr
 	}
 	script = "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n" + script
 	output, err := dante_ssh.RunScriptCaptureWithEnv(c.sshClient, script, env)

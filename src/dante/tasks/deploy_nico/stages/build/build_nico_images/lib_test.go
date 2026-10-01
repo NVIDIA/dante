@@ -19,6 +19,8 @@ func TestConfigDefaults(t *testing.T) {
 	config := task_types.Config{}
 	assert.NilError(t, defaults.Set(&config))
 	assert.Equal(t, config.BuilderName, "dante-nico")
+	assert.Equal(t, config.PackagingBuilderName, "")
+	assert.Equal(t, config.BFBKernelVersion, "")
 	assert.Equal(t, config.TimeoutSeconds, 28800)
 	assert.Assert(t, config.RegistryInsecure != nil && *config.RegistryInsecure)
 	assert.Assert(t, config.IncludeMachineATron != nil && *config.IncludeMachineATron)

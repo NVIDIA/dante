@@ -85,7 +85,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	defer closeSSH()
-	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
+	registry := t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults())
+	if t.conf.ChartPath != "" {
+		registry = registry.WithoutReferences(t.conf.ChartPath)
+	}
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).WithChartRegistry(registry)
 	result, err := eventbus.WireNICo(client, eventbus.WireNICoRequest{
 		ChartPath: chart, Release: release, Namespace: namespace,
 		ClientID: t.conf.ClientID, MQTTEndpoint: t.conf.MQTTEndpoint, MQTTPort: t.conf.MQTTPort,

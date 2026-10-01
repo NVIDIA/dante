@@ -7,6 +7,7 @@ package stratumsim
 type StratumSIMRequest struct {
 	DatasetSHA256     string
 	Image             string
+	ImagePullSecrets  []string
 	Namespace         string
 	Name              string
 	APIHost           string

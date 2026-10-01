@@ -80,3 +80,18 @@ var eventBusResourcesTemplateTrafficPolicy string
 
 //go:embed assets/chart/templates/vault.yaml
 var eventBusResourcesTemplateVault string
+
+// PristineChartFiles returns the embedded event-bus-resources chart before any
+// deployment-specific values or credentials are applied. Each call owns its bytes.
+func PristineChartFiles() map[string][]byte {
+	return map[string][]byte{
+		"Chart.yaml":                []byte(eventBusResourcesChartYAML),
+		"values.yaml":               []byte(eventBusResourcesChartValuesYAML),
+		"templates/envoyproxy.yaml": []byte(eventBusResourcesTemplateEnvoyproxy),
+		"templates/gateway.yaml":    []byte(eventBusResourcesTemplateGateway),
+		"templates/issuer-service-account-token-job.yaml": []byte(eventBusResourcesTemplateIssuerJob),
+		"templates/security-policy.yaml":                  []byte(eventBusResourcesTemplateSecurityPolicy),
+		"templates/traffic-policy.yaml":                   []byte(eventBusResourcesTemplateTrafficPolicy),
+		"templates/vault.yaml":                            []byte(eventBusResourcesTemplateVault),
+	}
+}

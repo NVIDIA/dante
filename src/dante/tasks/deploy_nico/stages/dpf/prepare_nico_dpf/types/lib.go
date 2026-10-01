@@ -3,13 +3,20 @@
 
 package prepare_nico_dpf
 
+import (
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+)
+
 type Config struct {
-	Skip             *bool     `yaml:"skip" default:"false" helptext:"Skip DPF modeled-hardware preparation"`
-	WorkingDirectory string    `yaml:"working_directory" path:"true" helptext:"Remote VM workspace; defaults to install-nico-vm-prereqs results"`
-	SourcePath       string    `yaml:"source_path" path:"true" helptext:"Prepared NICo lab checkout; defaults to configure-nico or prepare-nico-lab-config results"`
-	KubeconfigPath   string    `yaml:"kubeconfig_path" path:"true" helptext:"Existing single-node MicroK8s kubeconfig on the VM host"`
-	KubectlPath      string    `yaml:"kubectl_path" path:"true" default:"/snap/microk8s/current/kubectl" helptext:"Remote kubectl executable"`
-	DPF              DPFConfig `yaml:"dpf" helptext:"Modeled-DPU configuration; enabled by default"`
+	ChartRegistry    charttypes.Config `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
+	ImageRegistry    cachetypes.Config `yaml:"image_registry" helptext:"Published cache for patched DPF BMC and OVS CNI containers"`
+	Skip             *bool             `yaml:"skip" default:"false" helptext:"Skip DPF modeled-hardware preparation"`
+	WorkingDirectory string            `yaml:"working_directory" path:"true" helptext:"Remote VM workspace; defaults to install-nico-vm-prereqs results"`
+	SourcePath       string            `yaml:"source_path" path:"true" helptext:"Prepared NICo lab checkout; defaults to configure-nico or prepare-nico-lab-config results"`
+	KubeconfigPath   string            `yaml:"kubeconfig_path" path:"true" helptext:"Existing single-node MicroK8s kubeconfig on the VM host"`
+	KubectlPath      string            `yaml:"kubectl_path" path:"true" default:"/snap/microk8s/current/kubectl" helptext:"Remote kubectl executable"`
+	DPF              DPFConfig         `yaml:"dpf" helptext:"Modeled-DPU configuration; enabled by default"`
 }
 
 type DPFConfig struct {

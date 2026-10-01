@@ -45,7 +45,8 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
                            "--dante-repo", str(repo), "--output", str(output),
                            "--workspace-name", "plugin-test", "--target-host", "nico.invalid",
                            "--remote-user", "lab", "--repository", "https://example.invalid/nico.git",
-                           "--revision", "a"*40, "--git-sha", "a"*40, "--stratumsim-only"]
+                           "--revision", "a"*40, "--git-sha", "a"*40, "--stratumsim-only",
+                           "--chart-repository", "oci://registry.example.com/stratum-charts"]
                 if mode == "dataset":
                     command += ["--stratumsim-dataset-file", "datasets/brickyard.yaml",
                                 "--stratumsim-dataset-racks", "*",
@@ -55,6 +56,8 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
                 self.assertIn("deploy-nico-stratum-sim", deploy)
                 for name in WORKFLOW_FILES:
                     self.assertEqual(yaml.safe_load((output / name).read_text())["ssh"]["user"], "lab")
+                    self.assertEqual(yaml.safe_load((output / name).read_text())["global"]["chart_registry"]["repository"],
+                                     "oci://registry.example.com/stratum-charts")
                 self.assertEqual("dataset_file:" in deploy, mode == "dataset")
                 self.assertEqual("dataset_performance_profile: stress" in deploy, mode == "dataset")
                 self.assertEqual("nico-api.resources.limits.cpu: 8" in deploy, mode == "dataset")
@@ -179,18 +182,35 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
     def test_explicit_simulator_image(self):
         with tempfile.TemporaryDirectory() as directory:
             args = self.args(Path(directory))
-            args.stratumsim_image = "spark.example:5000/dante/stratumsim@sha256:" + "b" * 64
+            args.stratumsim_image = "spark.example:5000/dante/stratumsim:source-v1"
+            args.stratumsim_source_revision = "b" * 40
             generate_stratumsim_workspace(args)
             text = (args.output / WORKFLOW_FILES[0]).read_text()
             self.assertIn("    image: " + args.stratumsim_image, text)
             self.assertNotIn("redfish_proxy_image:", text)
             self.assertNotIn("nico-runtime-container:", text)
+            selected = yaml.safe_load(text)['tasks']['deploy-nico-stratum-sim']
+            self.assertEqual(selected['build']['revision'], "b" * 40)
+            self.assertEqual(selected['image_registry']['images']['stratumsim'], {'repository': 'spark.example:5000/dante', 'path': 'stratumsim', 'tag': 'source-v1'})
+
+    def test_simulator_source_and_cache_tags_remain_aligned(self):
+        for revision in (None, "c" * 40):
+            with self.subTest(revision=revision), tempfile.TemporaryDirectory() as directory:
+                args = self.args(Path(directory))
+                args.stratumsim_source_revision = revision
+                generate_stratumsim_workspace(args)
+                selected = yaml.safe_load((args.output / WORKFLOW_FILES[0]).read_text())['tasks']['deploy-nico-stratum-sim']
+                source_revision = revision or "7e3296a19ec584055b52c52e4f5ea60454ee4361"
+                self.assertEqual(selected['build']['revision'], source_revision)
+                self.assertEqual(selected['image_registry']['images']['stratumsim']['tag'], source_revision[:12])
+                self.assertTrue(selected['image'].endswith(":" + source_revision[:12]))
 
     def test_invalid_simulator_image_leaves_output_absent(self):
-        for image in ("stratumsim", "registry:5000/stratumsim", "stratumsim:latest", "stratumsim:v1\nother: true"):
+        for image in ("stratumsim", "registry:5000/stratumsim", "stratumsim:latest", "stratumsim:v1\nother: true", "registry.example/stratumsim@sha256:" + "b" * 64):
             with self.subTest(image=image), tempfile.TemporaryDirectory() as directory:
                 args = self.args(Path(directory) / "workspace")
                 args.stratumsim_image = image
+                args.stratumsim_source_revision = "b" * 40
                 with self.assertRaisesRegex(ValueError, "image requires"):
                     generate_stratumsim_workspace(args)
                 self.assertFalse(args.output.exists())

@@ -45,6 +45,10 @@ func (r remoteRunner) RunHelmWithKustomize(ctx context.Context, input, kustomiza
 	// One newline-delimited header leaves the remaining stdin untouched for
 	// Helm's --values -. It also keeps the overlay out of process arguments.
 	payload := append([]byte(base64.StdEncoding.EncodeToString(kustomization)+"\n"), input...)
+	command, payload, err = r.wrapChartCommand(command, payload, r.chartRegistry)
+	if err != nil {
+		return nil, err
+	}
 	return r.runCommand(ctx, payload, command, "helm", args[0])
 }
 
