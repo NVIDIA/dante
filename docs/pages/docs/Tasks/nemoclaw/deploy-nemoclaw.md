@@ -465,30 +465,22 @@ Use `--resume-report <run-id>` for exact report selection. Add
 name occurs more than once. The task is rerun from its beginning and must be
 idempotent.
 
-Local agents can add a post-run performance report before the resumed
-visualizer is relaunched. Write the generated HTML and metadata under
-`reports/<run-id>/analysis/`:
+`archive-nemoclaw-run` automatically generates the analysis during the workflow:
 
 ```text
 reports/<run-id>/analysis/
   manifest.json
   perf-summary.html
   perf-summary.json
+  passes/<snapshot-id>.json
 ```
 
-The manifest should point at the HTML artifact:
-
-```json
-{
-  "title": "NemoClaw Performance Summary",
-  "type": "perf-summary",
-  "html": "perf-summary.html",
-  "source": "local-agent",
-  "created_at": "2026-06-26T00:00:00Z"
-}
-```
-
-The Visualizer `Analysis` tab renders that HTML from the same report folder.
+The Visualizer `Analysis` tab displays this DANTE-generated report. No AI agent,
+manual HTML generation, or relaunch is needed to complete it. Existing reports
+can be viewed with `dante visualize`. See
+[Archive NemoClaw Run](archive-nemoclaw-run.md#automatic-analysis) for the report
+format and validity rules. The analysis captures archive-time evidence; final
+workflow and cleanup outcomes remain in `engine/report.json`.
 
 ## Verify
 

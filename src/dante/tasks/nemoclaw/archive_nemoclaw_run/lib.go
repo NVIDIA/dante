@@ -225,6 +225,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	})); err != nil {
 		return r, err
 	}
+	if err := writeDeterministicAnalysis(bundleDir); err != nil {
+		return r, fmt.Errorf("generate deterministic NemoClaw analysis: %w", err)
+	}
 
 	result := &types.Result{
 		Hostname:               t.conf.Hostname,
@@ -416,7 +419,7 @@ func (t Task) buildTimeline(r tasks.WorkflowResults, exportedStats []byte) []tim
 			continue
 		}
 		status := "configured"
-		if taskResultPresent(name, r) {
+		if occurrenceIndexes[name] == 1 && taskResultPresent(name, r) {
 			status = "completed"
 		}
 		if name == TaskName {
@@ -1481,7 +1484,7 @@ func writeAIPerfAnalysis(bundleDir string, manifest map[string]any) error {
 		return nil
 	}
 
-	createdAt := time.Now().UTC().Format(time.RFC3339Nano)
+	createdAt := stringMapValue(manifest, "created_at")
 	runID := stringMapValue(manifest, "run_id")
 	label := nemoClawAnalysisLabel(manifest)
 	title := fmt.Sprintf("%s NemoClaw Perf Analysis", label)
@@ -1619,7 +1622,9 @@ func aiperfSummaryRows(label string, metrics map[string]any) []map[string]any {
 		}
 		status := stringMapValue(run, "status")
 		if status == "" {
-			if intMapValue(run, "exit_code") == 0 {
+			if run["exit_code"] == nil {
+				status = "unknown"
+			} else if intMapValue(run, "exit_code") == 0 {
 				status = "success"
 			} else {
 				status = "failed"
@@ -1652,7 +1657,7 @@ func aiperfSummaryRows(label string, metrics map[string]any) []map[string]any {
 			"input_tokens_mean":      run["input_tokens_mean"],
 			"output_tokens_mean":     run["output_tokens_mean"],
 		}))
-		seenTargets[target] = true
+		seenTargets[stringMapValue(run, "provider")+"|"+target] = true
 	}
 
 	for _, item := range anySlice(metrics["targets"]) {
@@ -1661,7 +1666,7 @@ func aiperfSummaryRows(label string, metrics map[string]any) []map[string]any {
 			continue
 		}
 		name := stringMapValue(target, "name")
-		if name == "" || seenTargets[name] {
+		if name == "" || seenTargets[stringMapValue(target, "provider")+"|"+name] {
 			continue
 		}
 		rows = append(rows, compactMap(map[string]any{
@@ -1809,7 +1814,7 @@ func writeNemoDeepCodeAnalysis(bundleDir string, manifest map[string]any) error 
 		return err
 	}
 
-	createdAt := time.Now().UTC().Format(time.RFC3339Nano)
+	createdAt := stringMapValue(manifest, "created_at")
 	runID := stringMapValue(manifest, "run_id")
 	label := nemoDeepCodeAnalysisLabel(manifest)
 	title := fmt.Sprintf("%s Nemo Deep Code Perf Analysis", label)
@@ -2172,9 +2177,9 @@ func boolMapValue(values map[string]any, key string) bool {
 
 func statusClass(status string) string {
 	switch strings.ToLower(status) {
-	case "success", "ok", "passed":
+	case "success", "ok", "passed", "valid":
 		return "success"
-	case "warning", "not run":
+	case "warning", "not run", "limited", "unknown":
 		return "warning"
 	default:
 		return "failed"
