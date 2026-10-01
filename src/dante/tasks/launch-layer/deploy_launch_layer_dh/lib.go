@@ -40,7 +40,11 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	defer closeSSH()
-	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
+	registry := t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults())
+	if t.conf.Chart.Ref != "" {
+		registry = registry.WithoutReferences(t.conf.Chart.Ref)
+	}
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).WithChartRegistry(registry)
 	selection := launchlayer.ChartSelection(t.conf.LaunchLayerVersion, t.conf.Chart)
 	imageBuild := t.conf.ImageBuild
 	imageBuild.ImageRegistry = t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults())

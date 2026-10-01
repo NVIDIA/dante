@@ -64,6 +64,7 @@ REDUCED_EXPECTED_MACHINE_COUNT = 0
 DEFAULT_VM_MACHINE_COUNT = 3
 DEFAULT_FORCE_INJECT_COUNT = 1
 DEFAULT_IMAGE_REPOSITORY = "nvcr.io/0494871591892252/devtech-core"
+DEFAULT_CHART_REPOSITORY = "oci://nvcr.io/0494871591892252/devtech-core"
 DPF_MACHINE_COUNT = 3
 DPF_IMAGE_TARGETS = {"arm64": "images-arm64", "amd64": "images-all"}
 # This CI source has the combined multi-architecture targets, but predates
@@ -293,6 +294,7 @@ def generate_full_stack_workspace(
     ssh_port: int | None = None,
     visualizer_port: int = 8888,
     image_repository: str = DEFAULT_IMAGE_REPOSITORY,
+    chart_repository: str = DEFAULT_CHART_REPOSITORY,
 ) -> None:
     """Copy and lightly render the full-stack template into `output/dante.yaml`.
 
@@ -311,6 +313,7 @@ def generate_full_stack_workspace(
     resolved_ssh_key_path = resolve_ssh_key_path(ssh_key_path)
     text = template_path.read_text()
     text = set_scalar(text, ("global", "image_registry", "repository"), image_repository)
+    text = set_scalar(text, ("global", "chart_registry", "repository"), chart_repository)
 
     text, block_on_exit_count = re.subn(
         r"(?m)^  block_on_exit:\s*\S+\s*$", "  block_on_exit: always", text, count=1
@@ -885,6 +888,7 @@ def generate_workspace(
     dpf: bool = False,
     dpf_host_arch: str | None = None,
     image_repository: str = DEFAULT_IMAGE_REPOSITORY,
+    chart_repository: str = DEFAULT_CHART_REPOSITORY,
     bfb_kernel_version: str | None = None,
 ) -> None:
     if bfb_kernel_version:
@@ -938,6 +942,7 @@ def generate_workspace(
             resolved_ssh_key_path,
         )
         rendered = set_scalar(rendered, ("global", "image_registry", "repository"), image_repository)
+        rendered = set_scalar(rendered, ("global", "chart_registry", "repository"), chart_repository)
         if resolved_git_sha != GIT_SHA_PLACEHOLDER and GIT_SHA_PLACEHOLDER in rendered:
             raise ValueError(f"failed to replace the infra-controller Git SHA in {name}")
         if "  block_on_exit: always" not in rendered or "  block_on_exit: never" in rendered:
@@ -1054,6 +1059,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--image-repository", default=DEFAULT_IMAGE_REPOSITORY,
         help="Shared image repository checked before source builds; the local deployment registry is retained",
+    )
+    parser.add_argument(
+        "--chart-repository", default=DEFAULT_CHART_REPOSITORY,
+        help="Shared OCI chart repository checked before original Helm sources",
     )
     parser.add_argument(
         "--ssh-key-path",
@@ -1173,6 +1182,7 @@ def main() -> None:
             ssh_port=args.ssh_port,
             visualizer_port=args.visualizer_port,
             image_repository=args.image_repository,
+            chart_repository=args.chart_repository,
         )
         return
     for plugin in workspace_plugins():
@@ -1199,6 +1209,7 @@ def main() -> None:
         dpf=args.dpf,
         dpf_host_arch=args.dpf_host_arch,
         image_repository=args.image_repository,
+        chart_repository=args.chart_repository,
         bfb_kernel_version=args.bfb_kernel_version,
     )
 

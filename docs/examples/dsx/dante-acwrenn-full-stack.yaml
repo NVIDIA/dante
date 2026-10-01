@@ -8,7 +8,7 @@
 # deploy-nico/destroy-nico, each is an independent top-level task with its
 # own (mostly self-defaulting) Config, so this template lists them individually
 # under `tasks:` and sequences them explicitly under `workflows:`. Nearly
-# every field defaults sensibly. Set `ngc.api_key` below for cached NVCR images
+# every field defaults sensibly. Set `ngc.api_key` below for cached NVCR images and Helm charts
 # and the existing Exchange credential bootstrap. The separate
 # `NGC_LAUNCHLAYER_API_KEY` environment variable still supplies upstream
 # Launch Layer/VMaaS credentials; the cache key does not replace those secrets.
@@ -25,10 +25,12 @@
 # against a disposable cluster before trusting this template in CI.
 
 ngc:
-  # Your NGC key for automatic NVCR login; empty uses NGC_PERSONAL_API_KEY or existing Docker auth.
+  # Your NGC key for Docker and Helm NVCR login; empty uses NGC_PERSONAL_API_KEY or existing tool authentication.
   api_key: ""
 
 global:
+  chart_registry:
+    repository: oci://nvcr.io/0494871591892252/devtech-core
   image_registry:
     repository: nvcr.io/0494871591892252/devtech-core
   defaults:

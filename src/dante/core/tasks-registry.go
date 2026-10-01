@@ -70,6 +70,7 @@ import (
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site"
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets"
+	publish_dsx_charts "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_charts"
 	publish_dsx_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_images"
 	deploy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim"
 	destroy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_nico_stratum_sim"
@@ -258,6 +259,8 @@ var (
 		"prepare-nico-simulator-site": prepare_nico_simulator_site.InitTask,
 		// prepare_rms_stratumsim_assets.InitTask located at tasks/dsx/prepare_rms_stratumsim_assets/lib.go:26:1,
 		"prepare-rms-stratumsim-assets": prepare_rms_stratumsim_assets.InitTask,
+		// publish_dsx_charts.InitTask located at tasks/dsx/publish_dsx_charts/lib.go:18:1,
+		"publish-dsx-charts": publish_dsx_charts.InitTask,
 		// publish_dsx_images.InitTask located at tasks/dsx/publish_dsx_images/lib.go:18:1,
 		"publish-dsx-images": publish_dsx_images.InitTask,
 		// deploy_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/deploy_nico_stratum_sim/lib.go:38:1,

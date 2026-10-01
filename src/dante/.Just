@@ -78,6 +78,18 @@ dante-dsx-images-inventory workspace="docs/examples/dsx/images":
 dante-dsx-images-publish workspace="docs/examples/dsx/images":
     ./src/dante/dante execute --workspace "{{workspace}}" --config dante.yaml --workflow images-publish-all
 
+# Acquire pristine chart packages and enumerate their dependency closure.
+[group("dante")]
+[working-directory: "."]
+dante-dsx-charts-inventory workspace="docs/examples/dsx/charts":
+    ./src/dante/dante execute --workspace "{{workspace}}" --config dante.yaml --workflow charts-inventory
+
+# Publish the complete DSX/NICo chart catalog without deploying releases.
+[group("dante")]
+[working-directory: "."]
+dante-dsx-charts-publish workspace="docs/examples/dsx/charts":
+    ./src/dante/dante execute --workspace "{{workspace}}" --config dante.yaml --workflow charts-publish
+
 [group("dante")]
 [working-directory: "."]
 dante-regenerate-snapshot workspace:

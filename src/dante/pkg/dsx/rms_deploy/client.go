@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/kube"
@@ -30,6 +31,7 @@ var (
 
 // Request selects either a source build or a published image for the same Helm lifecycle.
 type Request struct {
+	ChartRegistry                                     charttypes.Config
 	ImageRegistry                                     cachetypes.Config
 	Repository, Revision, SourcePath                  string
 	ChartPath, ValuesPath, ImageRepository, ImageTag  string
@@ -95,6 +97,12 @@ func ValidateRequest(req Request) error {
 }
 
 func prepareRequest(req Request) (Request, bool, error) {
+	if err := req.ChartRegistry.Validate(); err != nil {
+		return req, false, err
+	}
+	if req.ChartPath != "" {
+		req.ChartRegistry = req.ChartRegistry.WithoutReferences(req.ChartPath)
+	}
 	source := req.ImageRepository == "" && req.ImageTag == ""
 	if source {
 		if req.Repository == "" {
@@ -188,6 +196,12 @@ func (c Client) Deploy(ctx context.Context, req Request) (Result, error) {
 		if _, err := c.Kube.Helm(ctx, nil, "show", "chart", req.ChartPath); err != nil {
 			return result, fmt.Errorf("inspect RMS Helm chart before image build (set chart_path when the selected revision has no helm directory): %w", err)
 		}
+		var cleanupChart func()
+		req, cleanupChart, err = c.prepareDeploymentChart(ctx, req)
+		if err != nil {
+			return result, err
+		}
+		defer cleanupChart()
 		buildCtx, cancelBuild := context.WithTimeout(ctx, 5*time.Hour)
 		script := buildScript
 		if cacheImage != "" {
@@ -210,7 +224,7 @@ func (c Client) Deploy(ctx context.Context, req Request) (Result, error) {
 	}
 	deployed, err := c.deployHelm(ctx, req)
 	deployed.Repository, deployed.Revision, deployed.SourcePath = result.Repository, result.Revision, result.SourcePath
-	deployed.ChartPath = req.ChartPath
+	deployed.ChartPath = result.ChartPath
 	if source {
 		deployed.Image = result.Image
 	}

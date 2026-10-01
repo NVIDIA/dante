@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecatalog/types"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
@@ -20,6 +21,15 @@ import (
 
 func catalogConfig() types.Config {
 	return types.Config{ImageRegistry: cachetypes.Config{Repository: "nvcr.io/0494871591892252/devtech-core"}}
+}
+
+func TestNICoImageBuildReceivesPristineChartRegistry(t *testing.T) {
+	config := catalogConfig()
+	config.ChartRegistry = charttypes.Config{Repository: "oci://nvcr.io/org/team", NGCAPIKey: "runtime-test-key"}
+	request := nicoRequest(config)
+	if request.ChartRegistry.Repository != config.ChartRegistry.Repository || request.ChartRegistry.NGCAPIKey != config.ChartRegistry.NGCAPIKey {
+		t.Fatal("image publication lost inherited chart registry")
+	}
 }
 func indexImages(images []types.Image) map[string]types.Image {
 	out := map[string]types.Image{}

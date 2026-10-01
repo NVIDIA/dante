@@ -34,7 +34,7 @@ func TestConfiguredSecretMaskedInDryRunLogsAndRecords(t *testing.T) {
 	ConfigureExec(conf)
 	command := Command("missing-dry-run-command", "--test-key="+secret)
 	command.Env = []string{"NGC_CLI_API_KEY=" + secret, "VISIBLE=value"}
-	for _, name := range []string{"DSX_NVCR_KEY", "NGC_PERSONAL_API_KEY", "DANTE_NGC_API_KEY", "DANTE_DSX_NGC_KEY"} {
+	for _, name := range []string{"DSX_NVCR_KEY", "NGC_PERSONAL_API_KEY", "DANTE_NGC_API_KEY", "DANTE_DSX_NGC_KEY", "DANTE_CHART_NGC_KEY"} {
 		command.Env = append(command.Env, name+"=ignored-environment-secret")
 	}
 	originalEnvironment := append([]string(nil), command.Env...)

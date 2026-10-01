@@ -42,11 +42,13 @@ class DPFWorkspaceTest(unittest.TestCase):
         }
         for architecture, target in (("arm64", "images-arm64"), ("amd64", "images-all")):
             with self.subTest(architecture=architecture):
-                configs = self.generate(dpf=True, dpf_host_arch=architecture, force=True)
+                configs = self.generate(dpf=True, dpf_host_arch=architecture, force=True,
+                                        chart_repository="oci://registry.example.com/dpf-charts")
                 self.assertEqual(sorted(p.name for p in self.output.glob("*.yaml")), sorted(WORKFLOW_FILES))
                 for name, config in configs.items():
                     workflow, tasks = expected_tasks[name]
                     self.assertEqual(config["global"]["block_on_exit"], "always")
+                    self.assertEqual(config["global"]["chart_registry"]["repository"], "oci://registry.example.com/dpf-charts")
                     self.assertTrue(config["global"]["visualizer"]["enabled"])
                     self.assertEqual(config["global"]["visualizer"]["port"], 9888)
                     self.assertEqual(config["ssh"]["ip_address"], "nico-test.invalid")

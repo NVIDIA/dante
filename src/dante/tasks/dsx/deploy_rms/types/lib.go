@@ -4,12 +4,14 @@
 package deploy_rms
 
 import (
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	rms_deploy "github.com/nvidia/dante/src/dante/pkg/dsx/rms_deploy/types"
 )
 
 // Config builds or selects an RMS image and installs the authoritative Helm chart.
 type Config struct {
+	ChartRegistry      charttypes.Config `yaml:"chart_registry" helptext:"Helm chart cache repository, enable flag, version and per-chart overrides; inherits global.chart_registry; explicit chart_path bypasses the cache"`
 	ImageRegistry      cachetypes.Config `yaml:"image_registry" helptext:"Shared image repository, tag, and per-image overrides; inherits global.image_registry"`
 	Skip               *bool             `yaml:"skip" default:"false" helptext:"Skip RMS deployment"`
 	Repository         string            `yaml:"repository" default:"https://github.com/dsx-ai-factory/nv-rms.git" helptext:"RMS Git repository used when building from source"`

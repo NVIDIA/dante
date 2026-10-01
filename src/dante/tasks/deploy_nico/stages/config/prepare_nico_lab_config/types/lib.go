@@ -3,9 +3,13 @@
 
 package prepare_nico_lab_config
 
-import lab "github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/lab/config"
+import (
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+	lab "github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/lab/config"
+)
 
 type Config struct {
+	ChartRegistry        charttypes.Config `yaml:"chart_registry" helptext:"Published Helm chart cache; hydrate pristine charts before generating lab values"`
 	lab.Config           `yaml:",inline"`
 	Skip                 *bool     `yaml:"skip" default:"false" helptext:"If true, skip NICo lab worktree generation"`
 	SourcePath           string    `yaml:"source_path" path:"true" helptext:"Path to the authoritative unified NVIDIA infra-controller checkout"`

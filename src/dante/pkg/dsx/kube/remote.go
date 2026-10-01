@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	dantessh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	golangssh "golang.org/x/crypto/ssh"
 )
@@ -19,8 +20,9 @@ import (
 const maxCommandOutput = 32 << 20
 
 type remoteRunner struct {
-	client   dantessh.Client
-	microk8s bool
+	client        dantessh.Client
+	microk8s      bool
+	chartRegistry charttypes.Config
 }
 
 // Keep machine-readable exit status without exposing remote output or messages.
@@ -103,6 +105,12 @@ func (r remoteRunner) Run(ctx context.Context, input []byte, args ...string) ([]
 	command, err := clusterCommandLine(args, r.microk8s)
 	if err != nil {
 		return nil, err
+	}
+	if args[0] == "helm" {
+		command, input, err = r.wrapChartCommand(command, input, r.chartRegistry)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return r.runCommand(ctx, input, command, args[0], args[1])
 }

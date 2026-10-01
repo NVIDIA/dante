@@ -42,7 +42,8 @@ func (t stage) run(prior *stages.Results) error {
 	}
 	defer closeSSH()
 	request := nico_lab.LabConfigRequest{
-		RMSAPIURL: t.conf.RMS.APIURL, RMSEnforceTLS: t.conf.RMS.EnforceTLS == nil || *t.conf.RMS.EnforceTLS,
+		ChartRegistry: t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()),
+		RMSAPIURL:     t.conf.RMS.APIURL, RMSEnforceTLS: t.conf.RMS.EnforceTLS == nil || *t.conf.RMS.EnforceTLS,
 		SourcePath: t.conf.SourcePath, OutputPath: t.conf.OutputPath,
 		ReplaceExisting: *t.conf.ReplaceExisting, SiteName: t.conf.SiteName,
 		DPFEnabled:           t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled,

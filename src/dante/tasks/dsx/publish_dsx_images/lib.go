@@ -18,6 +18,7 @@ type Task struct{ conf types.Config }
 func InitTask(conf tasks.WorkflowConfig) (tasks.Task, error) {
 	settings := conf.Tasks.PublishDsxImages
 	settings.ImageRegistry = settings.ImageRegistry.WithDefaults(conf.ImageRegistryDefaults())
+	settings.ChartRegistry = settings.ChartRegistry.WithDefaults(conf.ChartRegistryDefaults())
 	return Task{conf: settings}, nil
 }
 func (Task) GetName() string { return TaskName }

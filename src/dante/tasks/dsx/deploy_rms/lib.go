@@ -65,7 +65,12 @@ func (t Task) request(results tasks.WorkflowResults) rms_deploy.Request {
 			repository, tag = image[:split], image[split+1:]
 		}
 	}
+	registry := t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults())
+	if t.conf.ChartPath != "" {
+		registry = registry.WithoutReferences(t.conf.ChartPath)
+	}
 	return rms_deploy.Request{
+		ChartRegistry: registry,
 		ImageRegistry: t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults()),
 		Repository:    t.conf.Repository, Revision: t.conf.Revision, SourcePath: t.conf.SourcePath,
 		ChartPath: t.conf.ChartPath, ValuesPath: t.conf.ValuesPath, Values: t.conf.Values,

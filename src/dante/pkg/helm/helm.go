@@ -9,6 +9,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/chartcache"
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	"io"
 	"net/url"
 	"os"
@@ -22,6 +24,10 @@ import (
 )
 
 type HelmOption func(c Client) Client
+
+func WithChartRegistry(config charttypes.Config) HelmOption {
+	return func(c Client) Client { c.chartRegistry = config; return c }
+}
 
 func WithConfigPath(path string) HelmOption {
 	return func(c Client) Client {
@@ -51,7 +57,8 @@ func NewClient(options ...HelmOption) Client {
 }
 
 type Client struct {
-	configPath string
+	chartRegistry charttypes.Config
+	configPath    string
 
 	retries    int
 	retryTimer time.Duration
@@ -69,9 +76,19 @@ func (c Client) execWithOutput(cmd string) ([]byte, error) {
 
 func (c Client) execWithStreams(cmd string, sout io.Writer, serr io.Writer) error {
 	var err error
+	wrapped, env, err := chartcache.WrapScript(cmd, c.chartRegistry)
+	if err != nil {
+		return err
+	}
 	for i := 0; i < c.retries; i++ {
-		cmd := exec.Command("bash", "-c", cmd)
+		cmd := exec.Command("bash", "-c", wrapped)
 		cmd.Env = append(cmd.Env, os.Environ()...)
+		for key, value := range env {
+			if exec.DefaultExecMode == "dry-run" && (key == "DANTE_CHART_NGC_KEY" || key == "DANTE_CHART_SOURCE_KEYS") {
+				value = "DRY_RUN_REDACTED"
+			}
+			cmd.Env = append(cmd.Env, key+"="+value)
+		}
 		if c.configPath != "" {
 			cmd.Env = append(cmd.Env, fmt.Sprintf("KUBECONFIG=%s", c.configPath))
 		}

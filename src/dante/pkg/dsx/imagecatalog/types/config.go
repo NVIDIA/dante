@@ -3,7 +3,10 @@
 
 package types
 
-import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+import (
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+)
 
 type Source struct {
 	Repository string `yaml:"repository" helptext:"Git source URL using the builder's existing Git credentials"`
@@ -12,6 +15,7 @@ type Source struct {
 
 type Config struct {
 	ImageRegistry        cachetypes.Config `yaml:"image_registry" helptext:"Destination repository and image overrides; inherits global.image_registry"`
+	ChartRegistry        charttypes.Config `yaml:"chart_registry" helptext:"Optional pristine DPF chart cache used during image builds; inherits global.chart_registry"`
 	Platform             string            `yaml:"platform" default:"linux/arm64" helptext:"Build platform, linux/arm64 or linux/amd64"`
 	WorkDir              string            `yaml:"work_dir" default:"/var/tmp/dante-dsx-images" path:"true" helptext:"Dedicated build workspace on the Linux runner"`
 	DanteSourcePath      string            `yaml:"dante_source_path" path:"true" helptext:"DANTE repository root used to build test runners and hardware support binaries"`

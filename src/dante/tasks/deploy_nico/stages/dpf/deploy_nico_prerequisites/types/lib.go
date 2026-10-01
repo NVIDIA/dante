@@ -3,10 +3,14 @@
 
 package deploy_nico_prerequisites
 
-import "time"
+import (
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+	"time"
+)
 
 // Config controls the upstream NICo prerequisites-only installer path.
 type Config struct {
+	ChartRegistry           charttypes.Config `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
 	Skip                    *bool             `yaml:"skip" default:"false" helptext:"If true, skip NICo prerequisite deployment"`
 	Manage                  *bool             `yaml:"manage" default:"true" helptext:"If false, treat prerequisites as DSX-managed and record reuse without changing them"`
 	DPF                     DPFConfig         `yaml:"dpf" helptext:"DPF configuration; enabled by default"`

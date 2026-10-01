@@ -26,6 +26,8 @@ const testWorkspace = `global:
     enabled: true
   image_registry:
     repository: registry.example.com/dsx
+  chart_registry:
+    repository: oci://registry.example.com/charts
 tasks:
   publish-dsx-images:
     work_dir: build
@@ -66,6 +68,9 @@ func TestPublicationPassesYAMLNGCKeyOnlyInRuntimeConfiguration(t *testing.T) {
 		func(_ context.Context, selection catalogtypes.Config) (catalogtypes.Result, error) {
 			if selection.ImageRegistry.NGCAPIKey != key {
 				t.Fatal("publication did not receive the YAML NGC credential")
+			}
+			if selection.ChartRegistry.NGCAPIKey != key || selection.ChartRegistry.Repository != "oci://registry.example.com/charts" {
+				t.Fatal("image publication did not inherit the chart registry and runtime credential")
 			}
 			encoded, err := json.Marshal(selection)
 			if err != nil || bytes.Contains(encoded, []byte(key)) {

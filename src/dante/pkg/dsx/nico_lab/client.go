@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/chartcache"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"gopkg.in/yaml.v3"
@@ -523,7 +524,11 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 	if err := c.authenticateImageRegistry(req.ImageRegistry); err != nil {
 		return BuildImagesResult{}, err
 	}
-	if _, err := c.run(script); err != nil {
+	script, chartEnv, err := chartcache.WrapScript(script, req.ChartRegistry)
+	if err != nil {
+		return BuildImagesResult{}, err
+	}
+	if _, err := c.runWithEnv(script, chartEnv); err != nil {
 		return BuildImagesResult{}, fmt.Errorf("build and publish NICo images on remote host: %w", err)
 	}
 	images := RequiredImages(req)

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/chartcache"
 	"golang.org/x/mod/semver"
 )
 
@@ -134,6 +135,10 @@ printf '%%s' %s | base64 -d >"${dpf_work}/flint.go"
 func renderDPFChartCommands(req BuildImagesRequest) string {
 	var script strings.Builder
 	script.WriteString("mkdir -p \"${dpf_work}/charts/source\"\ncp -a \"${root}/bluefield/charts/.\" \"${dpf_work}/charts/source/\"\n")
+	if req.ChartRegistry.IsEnabled() {
+		// Work on the pristine temporary copy before applying the fixed adapter.
+		script.WriteString("(cd \"${dpf_work}/charts/source\"; " + chartcache.HydrationCommand(".") + ")\n")
+	}
 	fmt.Fprintf(&script, "printf '%%s' %s | base64 -d >\"${dpf_work}/configure-agent-chart.py\"\npython3 \"${dpf_work}/configure-agent-chart.py\" \"${dpf_work}/charts/source/nico-dpu-agent\"\n", shellQuote(base64.StdEncoding.EncodeToString([]byte(dpfAgentChartAdapter))))
 	for _, chart := range dpfServiceCharts {
 		fmt.Fprintf(&script, "helm package \"${dpf_work}/charts/source/%s\" --destination \"${dpf_work}\" --version %s --app-version %s\n",

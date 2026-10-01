@@ -3,9 +3,13 @@
 
 package build_nico_images
 
-import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+import (
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+)
 
 type Config struct {
+	ChartRegistry        charttypes.Config `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
 	ImageRegistry        cachetypes.Config `yaml:"image_registry" helptext:"Published container cache; inherits global image_registry and supports per-image repository, path and tag overrides"`
 	Skip                 *bool             `yaml:"skip" default:"false" helptext:"If true, skip NICo image builds"`
 	SourcePath           string            `yaml:"source_path" path:"true" helptext:"Path to the unified NVIDIA infra-controller checkout"`

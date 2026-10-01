@@ -10,7 +10,7 @@ from pathlib import Path
 from generate_workspace import (
     WORKFLOW_FILES as LEGACY_FILES, ALL_VM_LIFECYCLE_STAGES,
     apply_minimum_disk_gb, render_workflow, resolve_git_sha, resolve_ssh_key_path,
-    set_scalar, DEFAULT_IMAGE_REPOSITORY,
+    set_scalar, DEFAULT_IMAGE_REPOSITORY, DEFAULT_CHART_REPOSITORY,
 )
 
 WORKFLOW_FILES = ("dante-deploy-nico-stratumsim.yaml", "dante-destroy-nico-stratumsim.yaml")
@@ -75,6 +75,7 @@ def generate_stratumsim_workspace(args):
                                args.kubernetes_proxy_port, args.workspace_name,
                                args.target_host, args.remote_user, args.repository, args.revision, sha, key)
         text = set_scalar(text, ("global", "image_registry", "repository"), getattr(args, "image_repository", DEFAULT_IMAGE_REPOSITORY))
+        text = set_scalar(text, ("global", "chart_registry", "repository"), getattr(args, "chart_repository", DEFAULT_CHART_REPOSITORY))
         if name == WORKFLOW_FILES[0]:
             if source_revision:
                 text = set_scalar(text, ("tasks", "deploy-nico-stratum-sim", "build", "revision"), source_revision)

@@ -23,7 +23,7 @@ func sanitizeDryRunEnvironment(environment []string) []string {
 	for index, entry := range environment {
 		name, value, found := strings.Cut(entry, "=")
 		switch name {
-		case "DSX_NVCR_KEY", "NGC_CLI_API_KEY", "NGC_PERSONAL_API_KEY", "DANTE_NGC_API_KEY", "DANTE_DSX_NGC_KEY":
+		case "DSX_NVCR_KEY", "NGC_CLI_API_KEY", "NGC_PERSONAL_API_KEY", "DANTE_NGC_API_KEY", "DANTE_DSX_NGC_KEY", "DANTE_CHART_NGC_KEY", "DANTE_CHART_SOURCE_KEYS", "NGC_LAUNCHLAYER_API_KEY", "NGC_EXCHANGE_API_KEY":
 			if found && value != "" {
 				redacted[index] = name + "=********"
 				continue

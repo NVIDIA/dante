@@ -55,6 +55,15 @@ type Task struct {
 
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	conf := c.Tasks.DeployNico
+	conf.ChartRegistry = conf.ChartRegistry.WithDefaults(c.ChartRegistryDefaults())
+	conf.BuildNicoImages.ChartRegistry = conf.BuildNicoImages.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.PrepareNicoLabConfig.ChartRegistry = conf.PrepareNicoLabConfig.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.PrepareNicoDpf.ChartRegistry = conf.PrepareNicoDpf.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.DeployNicoPrerequisites.ChartRegistry = conf.DeployNicoPrerequisites.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.DeployNicoCore.ChartRegistry = conf.DeployNicoCore.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.DeployNicoRest.ChartRegistry = conf.DeployNicoRest.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.DeployNicoFlow.ChartRegistry = conf.DeployNicoFlow.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.DeployNicoSiteAgent.ChartRegistry = conf.DeployNicoSiteAgent.ChartRegistry.WithDefaults(conf.ChartRegistry)
 	conf.ImageRegistry = conf.ImageRegistry.WithDefaults(c.ImageRegistryDefaults())
 	conf.BuildNicoImages.ImageRegistry = conf.BuildNicoImages.ImageRegistry.WithDefaults(conf.ImageRegistry)
 	if conf.BuildNicoImages.ImageRegistry.Enabled() {

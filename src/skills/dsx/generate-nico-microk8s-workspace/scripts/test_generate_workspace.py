@@ -223,6 +223,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 revision="arm64",
                 git_sha=GIT_SHA,
                 image_repository="registry.example.com/custom/dsx",
+                chart_repository="oci://registry.example.com/custom/charts",
             )
 
             readme = (output / "README.md").read_text()
@@ -261,6 +262,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
             for name, config in configs.items():
                 self.assert_dpf_disabled(config)
                 self.assertEqual(config["global"]["image_registry"]["repository"], "registry.example.com/custom/dsx")
+                self.assertEqual(config["global"]["chart_registry"]["repository"], "oci://registry.example.com/custom/charts")
                 if "deploy-nico" in config["tasks"]:
                     images = config["tasks"]["deploy-nico"]["build-nico-images"]["image_registry"]["images"]
                     self.assertEqual(images["nico"], {"path": "nico", "tag": GIT_SHA})
@@ -665,11 +667,13 @@ class FullStackTemplateTest(unittest.TestCase):
                 ssh_port=22220,
                 visualizer_port=8888,
                 image_repository="registry.example.com/full-stack",
+                chart_repository="oci://registry.example.com/full-stack-charts",
             )
             rendered = (output / FULL_STACK_OUTPUT).read_text()
         config = yaml.safe_load(rendered)
         self.assertEqual(config["global"]["block_on_exit"], "always")
         self.assertEqual(config["global"]["image_registry"]["repository"], "registry.example.com/full-stack")
+        self.assertEqual(config["global"]["chart_registry"]["repository"], "oci://registry.example.com/full-stack-charts")
         self.assertEqual(config["ssh"]["ip_address"], "station.example.com")
         self.assertEqual(config["ssh"]["port"], 22220)
         self.assertEqual(config["ssh"]["user"], "vm")

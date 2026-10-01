@@ -94,6 +94,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, publish p
 		}
 		settings[index] = invocation.Tasks.PublishDsxImages
 		settings[index].ImageRegistry = settings[index].ImageRegistry.WithDefaults(conf.ImageRegistryDefaults())
+		settings[index].ChartRegistry = settings[index].ChartRegistry.WithDefaults(conf.ChartRegistryDefaults())
 		workDir := filepath.Clean(settings[index].WorkDir)
 		if workDirectories[workDir] {
 			return fmt.Errorf("publication invocations must have distinct work_dir values: %s", workDir)

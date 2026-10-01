@@ -3,9 +3,13 @@
 
 package prepare_nico_dpf
 
-import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+import (
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+)
 
 type Config struct {
+	ChartRegistry    charttypes.Config `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
 	ImageRegistry    cachetypes.Config `yaml:"image_registry" helptext:"Published cache for patched DPF BMC and OVS CNI containers"`
 	Skip             *bool             `yaml:"skip" default:"false" helptext:"Skip DPF modeled-hardware preparation"`
 	WorkingDirectory string            `yaml:"working_directory" path:"true" helptext:"Remote VM workspace; defaults to install-nico-vm-prereqs results"`

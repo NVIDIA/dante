@@ -68,7 +68,14 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 	} {
 		env[key] = value
 	}
-	if _, err := dante_ssh.RunScriptStreamingWithEnv(ssh, prepareScript, env); err != nil {
+	script, chartEnv, err := nico_dpf.PrepareChartCacheScript(prepareScript, req.WorkingDirectory, t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()))
+	if err != nil {
+		return err
+	}
+	for key, value := range chartEnv {
+		env[key] = value
+	}
+	if _, err := dante_ssh.RunScriptStreamingWithEnv(ssh, script, env); err != nil {
 		return fmt.Errorf("prepare NICo DPF on existing MicroK8s: %w", err)
 	}
 	prior.PrepareNicoDpf = &types.Result{WorkingDirectory: req.WorkingDirectory, AssetDirectory: assets, AssetSHA256: digest,

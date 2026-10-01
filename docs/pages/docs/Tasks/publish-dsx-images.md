@@ -40,6 +40,7 @@ inputs described below.
 | `platform` | `linux/arm64` | Native builder platform. Individual image targets are reported separately in the inventory. |
 | `work_dir` | `/var/tmp/dante-dsx-images` | Builder checkout and working directory. |
 | `dante_source_path` | workspace selection | Dante repository root for embedded test and VM support builds. The example resolves `../../../..` relative to its workspace. |
+| `chart_registry` | Global setting | Optional pristine chart cache used by the NICo DPF build; see [publish-dsx-charts](publish-dsx-charts.md). |
 | `groups` | all groups | Select `launch-layer`, `exchange`, `nico`, `simulators`, `rms-tests`, or `vm-support`. |
 | `sources.<name>.repository` | task source defaults | Git URL override for a source checkout. |
 | `sources.<name>.revision` | task source defaults | Source revision override. Source names: `launch-layer`, `exchange`, `nico`, `nico-vm-bmc`, `stratum`, `rms`, `rms-tests`, `stratum-tests`. |

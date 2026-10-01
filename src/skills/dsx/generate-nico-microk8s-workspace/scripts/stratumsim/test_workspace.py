@@ -45,7 +45,8 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
                            "--dante-repo", str(repo), "--output", str(output),
                            "--workspace-name", "plugin-test", "--target-host", "nico.invalid",
                            "--remote-user", "lab", "--repository", "https://example.invalid/nico.git",
-                           "--revision", "a"*40, "--git-sha", "a"*40, "--stratumsim-only"]
+                           "--revision", "a"*40, "--git-sha", "a"*40, "--stratumsim-only",
+                           "--chart-repository", "oci://registry.example.com/stratum-charts"]
                 if mode == "dataset":
                     command += ["--stratumsim-dataset-file", "datasets/brickyard.yaml",
                                 "--stratumsim-dataset-racks", "*",
@@ -55,6 +56,8 @@ class StratumSIMWorkspaceTests(unittest.TestCase):
                 self.assertIn("deploy-nico-stratum-sim", deploy)
                 for name in WORKFLOW_FILES:
                     self.assertEqual(yaml.safe_load((output / name).read_text())["ssh"]["user"], "lab")
+                    self.assertEqual(yaml.safe_load((output / name).read_text())["global"]["chart_registry"]["repository"],
+                                     "oci://registry.example.com/stratum-charts")
                 self.assertEqual("dataset_file:" in deploy, mode == "dataset")
                 self.assertEqual("dataset_performance_profile: stress" in deploy, mode == "dataset")
                 self.assertEqual("nico-api.resources.limits.cpu: 8" in deploy, mode == "dataset")

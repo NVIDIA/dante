@@ -50,10 +50,16 @@ func (c Client) deployCachedImage(ctx context.Context, req Request, image string
 			return Result{}, true, fmt.Errorf("inspect cached RMS deployment chart: %w", err)
 		}
 	}
+	originalChart := req.ChartPath
+	req, cleanupChart, err := c.prepareDeploymentChart(ctx, req)
+	if err != nil {
+		return Result{}, true, err
+	}
+	defer cleanupChart()
 	req.ImageRepository = "localhost:32000/rms-api"
 	req.ImageTag = "dante-cache" + strings.TrimPrefix(digest, req.ImageRepository)
 	result, err := c.deployHelm(ctx, req)
-	result.Repository, result.SourcePath, result.ChartPath = req.Repository, req.SourcePath, req.ChartPath
+	result.Repository, result.SourcePath, result.ChartPath = req.Repository, req.SourcePath, originalChart
 	result.Revision = marker(output, "DANTE_RMS_REVISION")
 	if result.Revision == "" || result.Revision == "<no value>" {
 		result.Revision = req.Revision

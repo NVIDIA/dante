@@ -63,6 +63,14 @@ func processStructDefaults(v reflect.Value) error {
 		return nil
 	}
 
+	// Some configuration types must defer pointer initialization until YAML and
+	// environment values have merged so that unset remains distinguishable.
+	if v.CanAddr() {
+		if initializer, ok := v.Addr().Interface().(interface{ InitializeDefaults() }); ok {
+			initializer.InitializeDefaults()
+		}
+	}
+
 	t := v.Type()
 	for i := range t.NumField() {
 		field := t.Field(i)
