@@ -1,7 +1,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 # Copy to your private workspace and replace the explicit operator inputs.
+ngc:
+  # Your NGC key for automatic NVCR login; empty uses NGC_PERSONAL_API_KEY or existing Docker auth.
+  api_key: ""
+
 global:
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
   environment: microk8s
   exec_mode: standard
   block_on_exit: always

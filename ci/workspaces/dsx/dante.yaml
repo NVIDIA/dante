@@ -24,7 +24,13 @@
 # rewrite this value to "never" to work around a hanging local run; export the
 # override instead.
 
+ngc:
+  # Your NGC key for automatic NVCR login; empty uses NGC_PERSONAL_API_KEY or existing Docker auth.
+  api_key: ""
+
 global:
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
   environment: microk8s
   exec_mode: dry-run
   dry_run_action_log_enabled: false
@@ -126,6 +132,12 @@ tasks:
       tag: "0000000000000000000000000000000000000000"
 
     build-nico-images:
+      image_registry:
+        # Other components retain their original image names and the build tag.
+        images:
+          nico:
+            path: nico
+            tag: "0000000000000000000000000000000000000000"
       dpf:
         enabled: false
       source_path: /home/nico-ci/nico/infra-controller-fork

@@ -70,8 +70,24 @@ a self-target run gives up.
 
 The reduced profile selects `build-nico-images.target: images`, which builds
 service images for the target's native `amd64` or `arm64` architecture and omits
-VM boot and machine-validation images. The canonical profile retains
-`images-arm64` for the full Spark VM lifecycle.
+VM boot and machine-validation images. The canonical profile normally selects
+`images-arm64` for the full Spark VM lifecycle. The real Actions source pin
+`956544eb66ab86b60df9452d9ec649a711f82304` predates those ARM-only Make targets,
+so the generator selects its supported `images-all` target instead. That target
+includes ARM64 boot and machine-validation images and both service architectures;
+the source revision and runtime image tags stay pinned. The publication workspace's
+`images-publish-all` workflow includes this CI source profile.
+
+The canonical CI source also selects `bfb_kernel_version: 6.8.0-1064-nvidia-64k`
+for its physical BFB ARM Scout and loader profiles. This kernel builds with the
+pinned NVIDIA driver `580.126.16`; the moving upstream HWE kernel does not. The
+publisher uses the same setting, and the ARM boot-artifact cache tag includes
+`-kernel-6.8.0-1064-nvidia-64k`. Other image and runtime staging tags retain their
+source version. The generator leaves this setting empty for other source pins
+and the no-VM profile. `--bfb-kernel-version VERSION` selects another explicit
+NVIDIA 64K kernel ABI for a physical `images-all` workspace; an empty argument
+restores upstream selection. DPF and native service-only profiles reject a
+nonempty kernel override.
 
 No-VM validation retains upstream health, strict workload readiness and
 stability checks, then requires HTTP 200 from REST `/readyz` through the target's

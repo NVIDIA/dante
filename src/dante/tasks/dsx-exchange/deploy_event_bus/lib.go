@@ -40,7 +40,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	releases, err := imagebuild.PrepareExchange(client, t.conf.BuildImages, t.conf.GitLabRepo, t.conf.ImageBuild, t.conf.Releases)
+	imageBuild := t.conf.ImageBuild
+	imageBuild.ImageRegistry = t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults())
+	releases, err := imagebuild.PrepareExchange(client, t.conf.BuildImages, t.conf.GitLabRepo, imageBuild, t.conf.Releases)
 	if err != nil {
 		return r, err
 	}

@@ -1,6 +1,12 @@
 # Merge into the existing DANTE configuration. Replace IDs and credential paths.
 # DANTE must have live NICo API access; normal bearer authentication is used here.
+ngc:
+  # Your NGC key for automatic NVCR login; empty uses NGC_PERSONAL_API_KEY or existing Docker auth.
+  api_key: ""
+
 global:
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
   visualizer:
     nico_ui:
       instance_terminal:

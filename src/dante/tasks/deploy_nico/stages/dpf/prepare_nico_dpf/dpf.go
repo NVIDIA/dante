@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_dpf"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
@@ -37,6 +38,12 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 		return err
 	}
 	defer closeSSH()
+	if err := imagecache.AuthenticateRemote(t.conf.ImageRegistry, func(script string, env map[string]string) error {
+		_, err := dante_ssh.RunScriptStreamingWithEnv(ssh, script, env)
+		return err
+	}); err != nil {
+		return err
+	}
 	archive, digest, err := nico_dpf.RuntimeArchive()
 	if err != nil {
 		return err
@@ -49,12 +56,19 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 	if err != nil {
 		return err
 	}
-	if _, err := dante_ssh.RunScriptStreamingWithEnv(ssh, prepareScript, map[string]string{
+	env, err := nico_dpf.ImageCacheEnvironment(t.conf.ImageRegistry, "")
+	if err != nil {
+		return err
+	}
+	for key, value := range map[string]string{
 		"DANTE_DPF_WORKING_DIRECTORY": req.WorkingDirectory,
 		"DANTE_DPF_ASSET_DIRECTORY":   assets,
 		"DANTE_DPF_CONFIG":            string(config),
 		"GOFLAGS":                     "-buildvcs=false",
-	}); err != nil {
+	} {
+		env[key] = value
+	}
+	if _, err := dante_ssh.RunScriptStreamingWithEnv(ssh, prepareScript, env); err != nil {
 		return fmt.Errorf("prepare NICo DPF on existing MicroK8s: %w", err)
 	}
 	prior.PrepareNicoDpf = &types.Result{WorkingDirectory: req.WorkingDirectory, AssetDirectory: assets, AssetSHA256: digest,

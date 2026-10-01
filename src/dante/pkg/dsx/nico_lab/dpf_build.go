@@ -127,6 +127,12 @@ printf '%%s' %s | base64 -d >"${dpf_work}/flint.go"
 		fmt.Fprintf(&script, "dpf_buildx_build %s --builder \"${builder_name}\" --platform linux/arm64 --push --file %s --tag %s \"${root}\"\n",
 			tag, shellQuote("bluefield/containers/"+image+"/Dockerfile"), tag)
 	}
+	script.WriteString(renderDPFChartCommands(req))
+	return script.String()
+}
+
+func renderDPFChartCommands(req BuildImagesRequest) string {
+	var script strings.Builder
 	script.WriteString("mkdir -p \"${dpf_work}/charts/source\"\ncp -a \"${root}/bluefield/charts/.\" \"${dpf_work}/charts/source/\"\n")
 	fmt.Fprintf(&script, "printf '%%s' %s | base64 -d >\"${dpf_work}/configure-agent-chart.py\"\npython3 \"${dpf_work}/configure-agent-chart.py\" \"${dpf_work}/charts/source/nico-dpu-agent\"\n", shellQuote(base64.StdEncoding.EncodeToString([]byte(dpfAgentChartAdapter))))
 	for _, chart := range dpfServiceCharts {

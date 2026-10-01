@@ -70,6 +70,7 @@ import (
 	prepare_nico_simulator_inventory "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_inventory"
 	prepare_nico_simulator_site "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_nico_simulator_site"
 	prepare_rms_stratumsim_assets "github.com/nvidia/dante/src/dante/tasks/dsx/prepare_rms_stratumsim_assets"
+	publish_dsx_images "github.com/nvidia/dante/src/dante/tasks/dsx/publish_dsx_images"
 	deploy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/deploy_nico_stratum_sim"
 	destroy_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/destroy_nico_stratum_sim"
 	integrate_nico_stratum_sim "github.com/nvidia/dante/src/dante/tasks/dsx/stratumsim/integrate_nico_stratum_sim"
@@ -231,7 +232,7 @@ var (
 		"destroy-storage-api-storage": destroy_storage_api_storage.InitTask,
 		// destroy_ucc.InitTask located at tasks/destroy_ucc/lib.go:29:1,
 		"destroy-ucc": destroy_ucc.InitTask,
-		// build_rms_tests.InitTask located at tasks/dsx/build_rms_tests/lib.go:30:1,
+		// build_rms_tests.InitTask located at tasks/dsx/build_rms_tests/lib.go:31:1,
 		"build-rms-tests": build_rms_tests.InitTask,
 		// connect_nico_simulator_fleet.InitTask located at tasks/dsx/connect_nico_simulator_fleet/lib.go:27:1,
 		"connect-nico-simulator-fleet": connect_nico_simulator_fleet.InitTask,
@@ -257,6 +258,8 @@ var (
 		"prepare-nico-simulator-site": prepare_nico_simulator_site.InitTask,
 		// prepare_rms_stratumsim_assets.InitTask located at tasks/dsx/prepare_rms_stratumsim_assets/lib.go:26:1,
 		"prepare-rms-stratumsim-assets": prepare_rms_stratumsim_assets.InitTask,
+		// publish_dsx_images.InitTask located at tasks/dsx/publish_dsx_images/lib.go:18:1,
+		"publish-dsx-images": publish_dsx_images.InitTask,
 		// deploy_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/deploy_nico_stratum_sim/lib.go:38:1,
 		"deploy-nico-stratum-sim": deploy_nico_stratum_sim.InitTask,
 		// destroy_nico_stratum_sim.InitTask located at tasks/dsx/stratumsim/destroy_nico_stratum_sim/lib.go:29:1,

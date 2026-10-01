@@ -3,24 +3,28 @@
 
 package validate_rms
 
-import "time"
+import (
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+	"time"
+)
 
 // Config selects the RMS source checkout, one rack, and an optional test group.
 type Config struct {
-	Skip           *bool         `yaml:"skip" default:"false" helptext:"Skip RMS validation"`
-	TestGroup      string        `yaml:"test_group" helptext:"Procedure-defined RMS test group ID; empty runs the complete grouped procedure"`
-	RuntimeDir     string        `yaml:"runtime_dir" path:"true" default:"rms-test-runtime" helptext:"Directory where DANTE stages its embedded RMS test runtime"`
-	RMSPath        string        `yaml:"rms_path" path:"true" helptext:"Clean nv-rms checkout used as the RMS build context"`
-	RMSRevision    string        `yaml:"rms_revision" helptext:"Required nv-rms commit or ref; the checkout HEAD must resolve to this commit"`
-	RackProfile    string        `yaml:"rack_profile" default:"vr_nvl72" helptext:"Rack profile exposed to the RMS test runtime"`
-	RackIndex      int           `yaml:"rack_index" default:"1" helptext:"One-based rack selected from the bundled 42-rack test environment; rack identity fields must use the same index"`
-	RackLabel      string        `yaml:"rack_label" default:"lab-vera-rubin-rack-01" helptext:"Equipment label lab-vera-rubin-rack-NN for the selected rack index"`
-	RackName       string        `yaml:"rack_name" default:"rack-01" helptext:"Rack name rack-NN for the selected rack index"`
-	RackID         string        `yaml:"rack_id" default:"00000000-0000-4000-8000-000000000001" helptext:"Persistent UUID with the selected rack index as a 12-digit decimal suffix"`
-	ComposeProject string        `yaml:"compose_project" default:"dante-rms-test" helptext:"Docker Compose project name used to isolate resources and cleanup"`
-	OutputDir      string        `yaml:"output_dir" report:"true" default:"rms-tests" helptext:"Shared lifecycle directory containing runtime metadata, test logs, and diagnostics"`
-	Timeout        time.Duration `yaml:"timeout" default:"4h" helptext:"Maximum duration for the selected RMS test procedure"`
-	Namespace      string        `yaml:"namespace" default:"rms-tests" helptext:"MicroK8s namespace for the isolated RMS test Job"`
+	ImageRegistry  cachetypes.Config `yaml:"image_registry" helptext:"Shared image repository configuration used by the RMS test lifecycle"`
+	Skip           *bool             `yaml:"skip" default:"false" helptext:"Skip RMS validation"`
+	TestGroup      string            `yaml:"test_group" helptext:"Procedure-defined RMS test group ID; empty runs the complete grouped procedure"`
+	RuntimeDir     string            `yaml:"runtime_dir" path:"true" default:"rms-test-runtime" helptext:"Directory where DANTE stages its embedded RMS test runtime"`
+	RMSPath        string            `yaml:"rms_path" path:"true" helptext:"Clean nv-rms checkout used as the RMS build context"`
+	RMSRevision    string            `yaml:"rms_revision" helptext:"Required nv-rms commit or ref; the checkout HEAD must resolve to this commit"`
+	RackProfile    string            `yaml:"rack_profile" default:"vr_nvl72" helptext:"Rack profile exposed to the RMS test runtime"`
+	RackIndex      int               `yaml:"rack_index" default:"1" helptext:"One-based rack selected from the bundled 42-rack test environment; rack identity fields must use the same index"`
+	RackLabel      string            `yaml:"rack_label" default:"lab-vera-rubin-rack-01" helptext:"Equipment label lab-vera-rubin-rack-NN for the selected rack index"`
+	RackName       string            `yaml:"rack_name" default:"rack-01" helptext:"Rack name rack-NN for the selected rack index"`
+	RackID         string            `yaml:"rack_id" default:"00000000-0000-4000-8000-000000000001" helptext:"Persistent UUID with the selected rack index as a 12-digit decimal suffix"`
+	ComposeProject string            `yaml:"compose_project" default:"dante-rms-test" helptext:"Docker Compose project name used to isolate resources and cleanup"`
+	OutputDir      string            `yaml:"output_dir" report:"true" default:"rms-tests" helptext:"Shared lifecycle directory containing runtime metadata, test logs, and diagnostics"`
+	Timeout        time.Duration     `yaml:"timeout" default:"4h" helptext:"Maximum duration for the selected RMS test procedure"`
+	Namespace      string            `yaml:"namespace" default:"rms-tests" helptext:"MicroK8s namespace for the isolated RMS test Job"`
 }
 
 // Result identifies the exact sources, procedure, and retained report artifacts.

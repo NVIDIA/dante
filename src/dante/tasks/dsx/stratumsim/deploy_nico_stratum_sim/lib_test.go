@@ -4,6 +4,9 @@
 package deploy_nico_stratum_sim
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim"
@@ -135,5 +138,43 @@ func TestCachedProxyImageTaskSelection(t *testing.T) {
 		image, err := task.redfishProxyImage(results)
 		assert.NilError(t, err)
 		assert.Equal(t, image, "registry.example:5000/nico/nico-runtime-container:revision1-arm64")
+	}
+}
+
+func TestDeployStratumSIMPrivateImageCredentialsInDryRun(t *testing.T) {
+	previous, previousRecord := exec.DefaultExecMode, exec.DefaultRecordFile
+	t.Cleanup(func() { exec.DefaultExecMode, exec.DefaultRecordFile = previous, previousRecord })
+	exec.DefaultExecMode = "dry-run"
+	for _, tc := range []struct {
+		name    string
+		secrets []string
+		auto    bool
+	}{
+		{name: "automatic", auto: true},
+		{name: "explicit", secrets: []string{"caller-owned"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exec.DefaultRecordFile = filepath.Join(t.TempDir(), "actions.jsonl")
+			enabled, disabled := true, false
+			conf := tasks.WorkflowConfig{Global: tasks.GlobalConfig{Visualizer: tasks.VisualizerConfig{
+				Enabled: &enabled, Port: 8888,
+				StratumSIMProxy: tasks.VisualizerHTTPProxyConfig{Enabled: &enabled},
+			}}}
+			conf.NGC.APIKey = "private-test-ngc-credential"
+			task := Task{workflowConf: conf, conf: types.Config{
+				Image: "nvcr.io/org/team/dsx-stratumsim:version", ImagePullSecrets: tc.secrets,
+				Namespace: "stratumsim", Name: "stratumsim", APIHost: "0.0.0.0",
+				APIPort: 8088, WebTransportPort: 8089, DatabaseMode: "memory", RunAsUser: 10001,
+				RemoteForwardPort: 18089, WaitTimeoutSeconds: 300, RedfishEnabled: &disabled,
+			}}
+			results, err := task.Run(tasks.WorkflowResults{})
+			assert.NilError(t, err)
+			assert.Equal(t, results.DeployNicoStratumSim.Image, task.conf.Image)
+			assert.NilError(t, stratumsim.StopRetainedStratumSIMTunnel("127.0.0.1", 18089))
+			record, err := os.ReadFile(exec.DefaultRecordFile)
+			assert.NilError(t, err)
+			assert.Equal(t, strings.Contains(string(record), "prepare DSX image-pull secret"), tc.auto)
+			assert.Assert(t, !strings.Contains(string(record), conf.NGC.APIKey))
+		})
 	}
 }

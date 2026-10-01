@@ -52,8 +52,10 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	if datasetFile == "" && r.PrepareNicoSimulatorInventory != nil {
 		datasetFile = r.PrepareNicoSimulatorInventory.DatasetFile
 	}
-	if t.conf.BuildImage != nil && *t.conf.BuildImage {
-		built, err := imagebuild.PrepareStratumSim(nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)), t.conf.BuildImage, t.conf.Build)
+	imageBuild := t.conf.Build
+	imageBuild.ImageRegistry = t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults())
+	if (t.conf.BuildImage != nil && *t.conf.BuildImage) || (image == "" && imageBuild.ImageRegistry.Enabled() && (r.DeployNico == nil || r.DeployNico.BuildNicoSimulatorImages == nil)) {
+		built, err := imagebuild.PrepareStratumSim(nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)), t.conf.BuildImage, imageBuild)
 		if err != nil {
 			return r, err
 		}
@@ -61,12 +63,16 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	} else if image == "" && r.DeployNico != nil && r.DeployNico.BuildNicoSimulatorImages != nil {
 		image = r.DeployNico.BuildNicoSimulatorImages.StratumImage
 	}
+	pullSecrets, err := stratumsim.PrepareImagePullSecrets(nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)), image, t.conf.Namespace, t.workflowConf.NGC.APIKey, t.conf.ImagePullSecrets)
+	if err != nil {
+		return r, err
+	}
 	result, err := client.Deploy(context.Background(), stratumsim.Request{
 		Workspace: t.workflowConf.Global.WorkspaceDir, Namespace: t.conf.Namespace, Name: t.conf.Name,
 		Image: image, DatasetFile: datasetFile, Racks: t.conf.Racks,
 		RedfishSerialFormat: t.conf.RedfishSerialFormat,
 		EndpointMode:        t.conf.EndpointMode,
-		ImagePullSecrets:    t.conf.ImagePullSecrets, CPURequest: t.conf.CPURequest, CPULimit: t.conf.CPULimit,
+		ImagePullSecrets:    pullSecrets, CPURequest: t.conf.CPURequest, CPULimit: t.conf.CPULimit,
 		MemoryRequest: t.conf.MemoryRequest, MemoryLimit: t.conf.MemoryLimit, TimeoutSeconds: t.conf.TimeoutSeconds,
 	})
 	if err != nil {

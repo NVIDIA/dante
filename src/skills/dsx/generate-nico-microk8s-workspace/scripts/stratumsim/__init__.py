@@ -6,6 +6,8 @@
 def register_arguments(parser):
     parser.add_argument("--stratumsim-only", action="store_true", help="Generate the separate StratumSIM-only deploy and destroy workflows")
     parser.add_argument("--stratumsim-image", help="Versioned StratumSIM application image; requires --stratumsim-only")
+    parser.add_argument("--stratumsim-source-repository", help="Stratum Git URL for a missing image's source build")
+    parser.add_argument("--stratumsim-source-revision", help="Full Stratum commit matching a custom --stratumsim-image tag")
     parser.add_argument("--stratumsim-dataset-file", help="Workspace-relative equipment YAML supplied by the operator; requires --stratumsim-only")
     parser.add_argument("--stratumsim-dataset-racks", nargs="+", help="Rack labels, or quoted '*' for all racks; requires a StratumSIM dataset file")
     parser.add_argument("--stratumsim-dataset-performance-profile", choices=("standard", "stress"), help="Dataset-only throughput profile; stress is an experimental dedicated-lab load test")
@@ -17,6 +19,8 @@ def validate_arguments(parser, args, ports):
         parser.error("--stratumsim-dataset-performance-profile requires --stratumsim-only and --stratumsim-dataset-file")
     if args.stratumsim_image and not args.stratumsim_only:
         parser.error("--stratumsim-image requires --stratumsim-only")
+    if (args.stratumsim_source_repository or args.stratumsim_source_revision) and not args.stratumsim_only:
+        parser.error("Stratum source overrides require --stratumsim-only")
     if args.stratumsim_dataset_file and not args.stratumsim_only:
         parser.error("--stratumsim-dataset-file requires --stratumsim-only")
     if args.stratumsim_dataset_racks and not (args.stratumsim_only and args.stratumsim_dataset_file):

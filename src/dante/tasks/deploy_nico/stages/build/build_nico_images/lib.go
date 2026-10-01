@@ -40,8 +40,10 @@ func (t stage) run(prior *stages.Results) error {
 	}
 	defer closeSSH()
 	result, err := nico_lab.NewClient(sshClient).BuildImages(nico_lab.BuildImagesRequest{
-		SourcePath: t.conf.SourcePath, Registry: t.conf.Registry, Tag: t.conf.Tag,
-		Target: t.conf.Target, BuilderName: t.conf.BuilderName,
+		ImageRegistry: t.conf.ImageRegistry,
+		SourcePath:    t.conf.SourcePath, Registry: t.conf.Registry, Tag: t.conf.Tag,
+		Target: t.conf.Target, BuilderName: t.conf.BuilderName, PackagingBuilderName: t.conf.PackagingBuilderName,
+		BFBKernelVersion:    t.conf.BFBKernelVersion,
 		RegistryInsecure:    t.conf.RegistryInsecure == nil || *t.conf.RegistryInsecure,
 		IncludeMachineATron: t.conf.IncludeMachineATron == nil || *t.conf.IncludeMachineATron,
 		DPFEnabled:          t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled,

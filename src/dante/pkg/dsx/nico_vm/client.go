@@ -6,6 +6,7 @@
 package nico_vm
 
 import (
+	"bytes"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -38,11 +39,15 @@ var retainedRuntimePackages = map[string]struct{}{
 
 type Client struct {
 	sshClient dante_ssh.Client
+	local     bool
 }
 
 func NewClient(client dante_ssh.Client) Client { return Client{sshClient: client} }
 
 func (c Client) run(script string) (string, error) {
+	if c.local {
+		return localScript(script, nil)
+	}
 	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
 		return "", err
 	}
@@ -51,6 +56,9 @@ func (c Client) run(script string) (string, error) {
 }
 
 func (c Client) runWithEnv(script string, env map[string]string) (string, error) {
+	if c.local {
+		return localScript(script, env)
+	}
 	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
 		return "", err
 	}
@@ -981,6 +989,9 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	if err != nil {
 		return DeployResult{}, err
 	}
+	if err := c.authenticateImageRegistry(req.ImageRegistry); err != nil {
+		return DeployResult{}, err
+	}
 	assetDirectory, err := c.stageAssets(workingDirectory)
 	if err != nil {
 		return DeployResult{}, err
@@ -1030,6 +1041,12 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	vmBinary := path.Join(workingDirectory, "bin", "vm")
 	stateDirectory := path.Join(workingDirectory, "state")
 	assetSHA256 := path.Base(assetDirectory)
+	if req.BMCSourceRepository == "" {
+		req.BMCSourceRepository = DefaultBMCSourceRepository
+	}
+	if req.BMCSourceRevision == "" {
+		req.BMCSourceRevision = DefaultBMCSourceRevision
+	}
 	env := map[string]string{
 		"VM_BIN":                              vmBinary,
 		"VM_STATE_DIR":                        stateDirectory,
@@ -1046,6 +1063,8 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 		"NICO_LOCAL_CARGO_HOME":               path.Join(stateDirectory, "cargo-home"),
 		"SUDO_PASSWORD":                       req.SudoPassword,
 		"NICO_LOCAL_BMC_IMAGE":                req.BMCImage,
+		"NICO_BMC_SOURCE_REPOSITORY":          req.BMCSourceRepository,
+		"NICO_BMC_SOURCE_REVISION":            req.BMCSourceRevision,
 		"NICO_LOCAL_SKIP_BMC_BUILD":           strconv.FormatBool(strings.TrimSpace(req.BMCImage) != ""),
 		"NICO_LOCAL_DPU_AGENT_IMAGE":          req.DPUAgentImage,
 		"NICO_LOCAL_SKIP_DPU_AGENT_BUILD":     strconv.FormatBool(strings.TrimSpace(req.DPUAgentImage) != ""),
@@ -1065,6 +1084,11 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 		"NICO_LOCAL_BOOTSTRAP_VM_MANIFEST":    bootstrapStackPath,
 		"NICO_LOCAL_DEFERRED_VM_MANIFEST":     deferredStackPath,
 	}
+	cacheScript, err := c.stageImageCache(assetDirectory, bmcSourceCacheConfig(req.ImageRegistry, req.BMCSourceRevision), "")
+	if err != nil {
+		return DeployResult{}, err
+	}
+	env["DANTE_NICO_IMAGE_CACHE_SCRIPT"] = cacheScript
 	deployScript := deployRemoteScript(assetDirectory, req.InfraControllerPath, workingDirectory)
 	if _, err := c.runWithEnv(deployScript, env); err != nil {
 		return DeployResult{WorkingDirectory: workingDirectory, VMBinaryPath: vmBinary, StateDirectory: stateDirectory, AssetDirectory: assetDirectory, AssetSHA256: assetSHA256, ToolDirectory: toolDirectory, ToolSHA256: toolSHA256, StackPath: stackPath, VMCount: 4 * req.Machines, MachineCount: req.Machines, ForceInjected: req.ForceInject, ManagedHosts: ManagedHostTopologyForCount(req.Machines, req.ForceInject)}, fmt.Errorf("deploy NICo managed-host VMs: %w", err)
@@ -1420,7 +1444,16 @@ rm -rf -- "${target}"
 mv "${temporary}" "${target}"
 `, shellQuote(target))
 	command := "bash -c " + shellQuote(inputScript)
-	if _, err := dante_ssh.RunCommandStreamingInput(c.sshClient, command, archive); err != nil {
+	var stageErr error
+	if c.local {
+		cmd := dante_exec.Command("bash", "-c", inputScript)
+		cmd.Stdin = bytes.NewReader(archive)
+		stageErr = cmd.Run()
+	} else {
+		_, stageErr = dante_ssh.RunCommandStreamingInput(c.sshClient, command, archive)
+	}
+	if stageErr != nil {
+		err := stageErr
 		return "", fmt.Errorf("stage embedded NICo VM assets: %w", err)
 	}
 	return target, nil

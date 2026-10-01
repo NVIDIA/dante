@@ -5,6 +5,7 @@
 package types
 
 import (
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	build_nico_images "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_images/types"
 	build_nico_simulator_images "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/build_nico_simulator_images/types"
 	configure_nico_registry_trust "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/build/configure_nico_registry_trust/types"
@@ -46,6 +47,7 @@ const (
 // stage. Each nested block uses the yaml key of the former standalone task, so
 // existing per-task configuration moves under deploy-nico unchanged.
 type Config struct {
+	ImageRegistry          cachetypes.Config            `yaml:"image_registry" helptext:"Published container cache inherited by NICo stages; defaults to global.image_registry"`
 	ClusterBackend         string                       `yaml:"cluster_backend" default:"microk8s" helptext:"Kubernetes backend for the NICo control plane: microk8s (deploy-nico-microk8s, then export-nico-kubeconfig) or k3s (deploy-nico-k3s, then configure-nico-registry-trust)"`
 	DPFLifecycle           DPFLifecycleConfig           `yaml:"dpf_lifecycle" helptext:"Selects the DPF stages (prepare-nico-dpf, with install-nico-vm-prereqs moved ahead of it when vm_lifecycle is enabled)"`
 	SimulatorSiteLifecycle SimulatorSiteLifecycleConfig `yaml:"simulator_site_lifecycle" helptext:"Selects build-nico-simulator-images (after build-nico-images) and register-nico-simulator-site plus import-nico-expected-inventory (after the NICo releases)"`

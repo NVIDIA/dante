@@ -51,7 +51,9 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
 	selection := launchlayer.ChartSelection(t.conf.LaunchLayerVersion, t.conf.Chart)
-	selection, err = imagebuild.Prepare(client, t.conf.BuildImages, t.conf.GitLabRepo, t.conf.ImageBuild, imagebuild.CSC, selection)
+	imageBuild := t.conf.ImageBuild
+	imageBuild.ImageRegistry = t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults())
+	selection, err = imagebuild.Prepare(client, t.conf.BuildImages, t.conf.GitLabRepo, imageBuild, imagebuild.CSC, selection)
 	if err != nil {
 		return r, err
 	}

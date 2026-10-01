@@ -63,8 +63,19 @@ FULL_EXPECTED_MACHINE_COUNT = 3
 REDUCED_EXPECTED_MACHINE_COUNT = 0
 DEFAULT_VM_MACHINE_COUNT = 3
 DEFAULT_FORCE_INJECT_COUNT = 1
+DEFAULT_IMAGE_REPOSITORY = "nvcr.io/0494871591892252/devtech-core"
 DPF_MACHINE_COUNT = 3
 DPF_IMAGE_TARGETS = {"arm64": "images-arm64", "amd64": "images-all"}
+# This CI source has the combined multi-architecture targets, but predates
+# images-machine-validation-arm and images-bfb-arm required by images-arm64.
+NICO_IMAGES_ALL_ONLY_REVISIONS = {"956544eb66ab86b60df9452d9ec649a711f82304"}
+NICO_BFB_KERNEL_VERSIONS = {
+    "956544eb66ab86b60df9452d9ec649a711f82304": "6.8.0-1064-nvidia-64k",
+}
+NICO_SOURCE_VM_IMAGE_KEYS = (
+    "nico-vm-arm64-builder", "nico-vm-arm64-binaries", "nico-vm-forge-dpu-agent",
+    "nico-vm-forge-dhcp-server", "nico-vm-otelcol-contrib",
+)
 
 
 # --- Path-addressed editing of the canonical templates -----------------------
@@ -281,6 +292,7 @@ def generate_full_stack_workspace(
     ssh_key_path: Path | None = None,
     ssh_port: int | None = None,
     visualizer_port: int = 8888,
+    image_repository: str = DEFAULT_IMAGE_REPOSITORY,
 ) -> None:
     """Copy and lightly render the full-stack template into `output/dante.yaml`.
 
@@ -298,6 +310,7 @@ def generate_full_stack_workspace(
 
     resolved_ssh_key_path = resolve_ssh_key_path(ssh_key_path)
     text = template_path.read_text()
+    text = set_scalar(text, ("global", "image_registry", "repository"), image_repository)
 
     text, block_on_exit_count = re.subn(
         r"(?m)^  block_on_exit:\s*\S+\s*$", "  block_on_exit: always", text, count=1
@@ -871,7 +884,14 @@ def generate_workspace(
     force_inject: int = DEFAULT_FORCE_INJECT_COUNT,
     dpf: bool = False,
     dpf_host_arch: str | None = None,
+    image_repository: str = DEFAULT_IMAGE_REPOSITORY,
+    bfb_kernel_version: str | None = None,
 ) -> None:
+    if bfb_kernel_version:
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-nvidia-64k", bfb_kernel_version):
+            raise ValueError("bfb_kernel_version must be an explicit NVIDIA 64K kernel ABI such as 6.8.0-1064-nvidia-64k")
+        if dpf or no_vm_lifecycle:
+            raise ValueError("bfb_kernel_version requires physical BFB builds with the VM lifecycle and DPF disabled")
     if not 1 <= machines <= 99:
         raise ValueError("machines must be between 1 and 99")
     if not dpf and not 0 <= force_inject <= machines:
@@ -917,6 +937,7 @@ def generate_workspace(
             resolved_git_sha,
             resolved_ssh_key_path,
         )
+        rendered = set_scalar(rendered, ("global", "image_registry", "repository"), image_repository)
         if resolved_git_sha != GIT_SHA_PLACEHOLDER and GIT_SHA_PLACEHOLDER in rendered:
             raise ValueError(f"failed to replace the infra-controller Git SHA in {name}")
         if "  block_on_exit: always" not in rendered or "  block_on_exit: never" in rendered:
@@ -932,6 +953,28 @@ def generate_workspace(
                 rendered = apply_vm_partition(name, rendered, machines, force_inject)
         if minimum_disk_gb is not None:
             rendered = apply_minimum_disk_gb(name, rendered, minimum_disk_gb)
+        if (
+            resolved_git_sha in NICO_IMAGES_ALL_ONLY_REVISIONS
+            and has_block(rendered, "tasks", DEPLOY_TASK, "build-nico-images")
+            and get_scalar(rendered, "tasks", DEPLOY_TASK, "build-nico-images", "target") == "images-arm64"
+        ):
+            rendered = set_scalar(rendered, ("tasks", DEPLOY_TASK, "build-nico-images", "target"), "images-all")
+        if not dpf and has_block(rendered, "tasks", DEPLOY_TASK, "build-nico-images"):
+            kernel = bfb_kernel_version
+            if kernel is None:
+                kernel = "" if no_vm_lifecycle else NICO_BFB_KERNEL_VERSIONS.get(resolved_git_sha, "")
+            if kernel and get_scalar(rendered, "tasks", DEPLOY_TASK, "build-nico-images", "target") != "images-all":
+                raise ValueError("bfb_kernel_version requires build-nico-images.target: images-all")
+            rendered = set_scalar(
+                rendered, ("tasks", DEPLOY_TASK, "build-nico-images", "bfb_kernel_version"), kernel or '""',
+            )
+        if resolved_git_sha in NICO_IMAGES_ALL_ONLY_REVISIONS and not no_vm_lifecycle and has_block(rendered, "tasks", DEPLOY_TASK):
+            # The first publication uses 0.0.1 for the base b2a72e VM images.
+            # Keep this other concrete source pin isolated from those binaries.
+            cache_images = block_text(rendered, "global", "image_registry", "images")
+            for key in NICO_SOURCE_VM_IMAGE_KEYS:
+                cache_images += f"      {key}:\n        tag: {resolved_git_sha[:12]}\n"
+            rendered = replace_block(rendered, ("global", "image_registry", "images"), cache_images)
         rendered_workflows[name] = rendered
 
     readme = render_readme(
@@ -1009,6 +1052,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--target-host", default="nico-host-1", help="Target SSH and registry hostname")
     parser.add_argument("--remote-user", default="username1", help="Target-host login name used in remote paths")
     parser.add_argument(
+        "--image-repository", default=DEFAULT_IMAGE_REPOSITORY,
+        help="Shared image repository checked before source builds; the local deployment registry is retained",
+    )
+    parser.add_argument(
         "--ssh-key-path",
         type=Path,
         help="Optional host path to an unencrypted SSH private key; generated Docker commands mount it read-only",
@@ -1026,6 +1073,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--git-sha",
         help="Exact infra-controller commit used for image tags; defaults to resolving --revision with git ls-remote",
+    )
+    parser.add_argument(
+        "--bfb-kernel-version",
+        help="Physical BFB Scout/loader kernel pin; known CI sources select a reviewed version by default, and an empty value keeps upstream selection",
     )
     parser.add_argument(
         "--openapi-port",
@@ -1083,6 +1134,8 @@ def parse_args() -> argparse.Namespace:
         help="Leading managed hosts to register directly; the machine-flow stage fully onboards the remainder",
     )
     args = parser.parse_args()
+    if args.bfb_kernel_version and (args.full_stack or args.stratumsim_only):
+        parser.error("--bfb-kernel-version requires the physical NICo VM workspace")
     if args.minimum_disk_gb is not None and args.minimum_disk_gb < 1:
         parser.error("--minimum-disk-gb must be a positive whole number of GB")
     if not 1 <= args.machines <= 99:
@@ -1119,6 +1172,7 @@ def main() -> None:
             ssh_key_path=args.ssh_key_path,
             ssh_port=args.ssh_port,
             visualizer_port=args.visualizer_port,
+            image_repository=args.image_repository,
         )
         return
     for plugin in workspace_plugins():
@@ -1144,6 +1198,8 @@ def main() -> None:
         force_inject=args.force_inject,
         dpf=args.dpf,
         dpf_host_arch=args.dpf_host_arch,
+        image_repository=args.image_repository,
+        bfb_kernel_version=args.bfb_kernel_version,
     )
 
 

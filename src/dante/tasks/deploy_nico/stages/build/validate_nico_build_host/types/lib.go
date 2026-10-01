@@ -8,7 +8,7 @@ type Config struct {
 	SourcePath     string   `yaml:"source_path" path:"true" helptext:"Path to the unified NVIDIA infra-controller checkout"`
 	MinimumDiskGB  int      `yaml:"minimum_disk_gb" default:"150" helptext:"Minimum free disk space required on the build filesystem"`
 	RequireLinux   *bool    `yaml:"require_linux" default:"true" helptext:"Require a Linux build host"`
-	Commands       []string `yaml:"commands" helptext:"Commands that must be available; defaults to git, make, docker, helm, and helmfile"`
+	Commands       []string `yaml:"commands" helptext:"Commands that must be available; defaults to git, make, docker, helm, helmfile, and python3"`
 	InstallMissing *bool    `yaml:"install_missing" default:"true" helptext:"Install missing required commands (and docker buildx) on the build host instead of only failing validation"`
 }
 

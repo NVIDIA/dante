@@ -1,7 +1,15 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+ngc:
+  # Your NGC key for automatic NVCR login; empty uses NGC_PERSONAL_API_KEY or existing Docker auth.
+  api_key: ""
 global:
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
+    images:
+      nico-vm-bmc-mock:
+        tag: f61be75cfaae
   environment: microk8s
   exec_mode: "standard"
   dry_run_action_log_enabled: false
@@ -106,12 +114,19 @@ tasks:
       images: []
       tag: 0000000000000000000000000000000000000000
     build-nico-images:
+      image_registry:
+        # Other components retain their original image names and the build tag.
+        images:
+          nico:
+            path: nico
+            tag: 0000000000000000000000000000000000000000
       dpf:
         enabled: false
       source_path: /home/dante-ci/nico/infra-controller-fork
       registry: nico-host.invalid:5000/nico
       tag: 0000000000000000000000000000000000000000
       target: images
+      bfb_kernel_version: ""
       builder_name: dante-nico-nico-host.invalid
       registry_insecure: true
       include_machine_a_tron: false
@@ -354,6 +369,16 @@ tasks:
       - "rack-manager"
     timeout_seconds: 300
   deploy-stratum-sim:
+    build_image: true
+    build:
+      repository: "ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git"
+      revision: "7e3296a19ec584055b52c52e4f5ea60454ee4361"
+    image_registry:
+      images:
+        stratumsim:
+          "repository": "registry.invalid"
+          "path": "stratumsim"
+          "tag": "ci-v1"
     namespace: stratumsim
     name: stratumsim
     image: "registry.invalid/stratumsim:ci-v1"
@@ -364,11 +389,20 @@ tasks:
       - "dante-simulator-registry"
     timeout_seconds: 600
   deploy-rms:
+    repository: "https://github.com/dsx-ai-factory/nv-rms.git"
+    revision: "5db9c6b3c3805a8549920111c097358d67b4c2c4"
+    source_path: "/home/dante-ci/nico/.dante-rms/source"
+    image_registry:
+      images:
+        rms:
+          "repository": "registry.invalid"
+          "path": "rms"
+          "tag": "ci-v1"
     namespace: rack-manager
     release: rack-manager
     chart_path: "/home/dante-ci/nico/.dante-rms/rack-manager.tgz"
-    image_repository: "registry.invalid/rms"
-    image_tag: "ci-v1"
+    image_repository: ""
+    image_tag: ""
     values_path: ""
     values: {}
     image_pull_secret: "dante-simulator-registry"

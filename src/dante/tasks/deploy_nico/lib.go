@@ -55,6 +55,17 @@ type Task struct {
 
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	conf := c.Tasks.DeployNico
+	conf.ImageRegistry = conf.ImageRegistry.WithDefaults(c.ImageRegistryDefaults())
+	conf.BuildNicoImages.ImageRegistry = conf.BuildNicoImages.ImageRegistry.WithDefaults(conf.ImageRegistry)
+	if conf.BuildNicoImages.ImageRegistry.Enabled() {
+		if len(conf.ValidateNicoBuildHost.Commands) == 0 {
+			conf.ValidateNicoBuildHost.Commands = []string{"git", "make", "docker", "helm", "helmfile", "python3"}
+		}
+		conf.ValidateNicoBuildHost.Commands = append(conf.ValidateNicoBuildHost.Commands, "skopeo")
+	}
+	conf.BuildNicoSimulatorImages.ImageRegistry = conf.BuildNicoSimulatorImages.ImageRegistry.WithDefaults(conf.ImageRegistry)
+	conf.DeployNicoVms.ImageRegistry = conf.DeployNicoVms.ImageRegistry.WithDefaults(conf.ImageRegistry)
+	conf.PrepareNicoDpf.ImageRegistry = conf.PrepareNicoDpf.ImageRegistry.WithDefaults(conf.ImageRegistry)
 	switch strings.TrimSpace(conf.ClusterBackend) {
 	case types.ClusterBackendMicroK8s, types.ClusterBackendK3s:
 	default:

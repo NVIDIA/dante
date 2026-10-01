@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	buildtypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagebuild/types"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
@@ -49,7 +51,7 @@ func validateStratum(options StratumOptions) (StratumOptions, error) {
 // PrepareStratumSim builds and publishes a StratumSIM image when enabled, or
 // is a no-op otherwise.
 func PrepareStratumSim(client target, enabled *bool, options StratumOptions) (string, error) {
-	if enabled == nil || !*enabled {
+	if (enabled == nil || !*enabled) && !options.ImageRegistry.Enabled() {
 		return "", nil
 	}
 	return buildStratumSim(client, run, options)
@@ -60,12 +62,18 @@ func PrepareStratumSim(client target, enabled *bool, options StratumOptions) (st
 // stratumsim-rust-builder toolchain image, so the runner itself never needs
 // Bazel, mold, or a Rust toolchain installed directly. It loads the resulting
 // StratumSIM OCI image into the runner's local Docker daemon through Bazel's
-// runnable oci_load target (mounting the runner's Docker socket into the
-// toolchain container so that load reaches the runner's own daemon), then
+// OCI tarball target and the runner's Docker client, then
 // publishes the image through the deployment target the same way
 // imagebuild.Prepare does: docker save on the runner, stream into the
 // target's Docker daemon, and push from there.
 func buildStratumSim(client target, execute commandRunner, options StratumOptions) (string, error) {
+	if options.ImageRegistry.Enabled() {
+		return buildCachedStratum(client, execute, options)
+	}
+	return buildStratumSource(client, execute, options, "")
+}
+
+func buildStratumSource(client target, execute commandRunner, options StratumOptions, destination string) (string, error) {
 	options, err := validateStratum(options)
 	if err != nil {
 		return "", err
@@ -74,6 +82,9 @@ func buildStratumSim(client target, execute commandRunner, options StratumOption
 		return "", dante_exec.RecordActionEvent("dsx build sync push stratumsim image", map[string]interface{}{
 			"repository": options.Repository, "revision": options.Revision, "registry": options.Registry,
 		})
+	}
+	if err := authenticateTarget(client, options.ImageRegistry, options.Registry); err != nil {
+		return "", fmt.Errorf("authenticate Stratum image publication target: %w", err)
 	}
 	work, err := os.MkdirTemp("", "dante-stratumsim-build-")
 	if err != nil {
@@ -103,17 +114,28 @@ func buildStratumSim(client target, execute commandRunner, options StratumOption
 	if revision != options.Revision {
 		return "", fmt.Errorf("stratum checkout resolved to %s, expected %s", revision, options.Revision)
 	}
-	builderImage := "stratumsim-rust-builder:" + revision[:12]
-	if _, err := execute(source, "docker", "build", "-t", builderImage, "-f", "Dockerfile.stratumsim-rust-builder", "."); err != nil {
-		return "", fmt.Errorf("build stratumsim-rust-builder toolchain image: %w", err)
+	builderImage, err := prepareStratumBuilder(execute, StratumBuilderRequest{SourcePath: source, Revision: revision, Platform: "linux/arm64", ImageRegistry: options.ImageRegistry})
+	if err != nil {
+		return "", err
 	}
-	if _, err := execute(source, "docker", "run", "--rm",
-		"-v", source+":/workspace", "-v", "/var/run/docker.sock:/var/run/docker.sock",
-		"-w", "/workspace", builderImage,
-		"bazel", "run", "//bazel/images:stratumsim_image_load_linux_arm64"); err != nil {
+	arguments := []string{"run", "--rm", "--platform", "linux/arm64", "--user", "0:0",
+		"-v", source + ":/workspace", "-w", "/workspace"}
+	arguments, err = stratumSSHAgentArguments(arguments)
+	if err != nil {
+		return "", err
+	}
+	buildScript := "set -e\n" + imagecache.BazelPublicRegistryShellHelper() + "\ndante_bazel_with_public_registry_auth bazel --output_user_root=/workspace/.dante-bazel-cache build --config=release //bazel/images:stratumsim_image_oci_tarball_linux_arm64\ncp bazel-bin/bazel/images/stratumsim_image_load_linux_arm64/tarball.tar /workspace/.dante-stratumsim.tar\n"
+	arguments = append(arguments, builderImage, "bash", "-c", stratumBuildUserScript, "dante-stratum-build", strconv.Itoa(os.Getuid()), strconv.Itoa(os.Getgid()), buildScript)
+	if _, err := execute(source, "docker", arguments...); err != nil {
 		return "", fmt.Errorf("build StratumSIM image: %w", err)
 	}
-	image := strings.TrimRight(options.Registry, "/") + "/stratumsim:" + revision[:12]
+	if _, err := execute(source, "docker", "load", "--input", filepath.Join(source, ".dante-stratumsim.tar")); err != nil {
+		return "", fmt.Errorf("load StratumSIM image: %w", err)
+	}
+	image := strings.TrimRight(options.Registry, "/") + "/stratumsim-arm64:" + revision[:12]
+	if destination != "" {
+		image = destination
+	}
 	if _, err := execute("", "docker", "tag", "stratumsim-arm64:latest", image); err != nil {
 		return "", err
 	}
@@ -138,4 +160,49 @@ func buildStratumSim(client target, execute commandRunner, options StratumOption
 		return "", err
 	}
 	return image, nil
+}
+
+// The host UID can differ from the upstream compiler's UID 10001. Provision a
+// matching passwd entry for SSH, then build as that user so generated files can
+// be cleaned up by the host. runuser selects the account's normal environment.
+const stratumBuildUserScript = `set -e
+dante_build_uid=$1
+dante_build_gid=$2
+if ! getent group "${dante_build_gid}" >/dev/null; then
+  groupadd --gid "${dante_build_gid}" dante-source-build
+fi
+if ! getent passwd "${dante_build_uid}" >/dev/null; then
+  useradd --uid "${dante_build_uid}" --gid "${dante_build_gid}" --no-create-home --home-dir /tmp --shell /bin/bash dante-source-build
+fi
+dante_build_user="$(getent passwd "${dante_build_uid}" | cut -d: -f1)"
+dante_build_group="$(getent group "${dante_build_gid}" | cut -d: -f1)"
+exec runuser -u "${dante_build_user}" -g "${dante_build_group}" -- bash -c "$3"
+`
+
+func stratumSSHAgentArguments(arguments []string) ([]string, error) {
+	// Forward the caller's agent when available; never copy private keys into a
+	// build context or image. Public-source forks need no agent.
+	socket := os.Getenv("SSH_AUTH_SOCK")
+	if socket == "" {
+		return arguments, nil
+	}
+	info, err := os.Stat(socket)
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		return nil, fmt.Errorf("SSH_AUTH_SOCK must refer to an accessible SSH agent socket for Stratum source builds")
+	}
+	arguments = append(arguments, "-v", socket+":/run/dante-source-ssh-agent", "-e", "SSH_AUTH_SOCK=/run/dante-source-ssh-agent",
+		"-e", "GIT_CONFIG_COUNT=1", "-e", "GIT_CONFIG_KEY_0=url.ssh://git@gitlab-master.nvidia.com:12051/.insteadOf", "-e", "GIT_CONFIG_VALUE_0=https://gitlab-master.nvidia.com/")
+	hosts := ""
+	if directory, err := os.UserHomeDir(); err == nil {
+		candidate := filepath.Join(directory, ".ssh", "known_hosts")
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+			hosts = candidate
+		}
+	}
+	if hosts != "" {
+		arguments = append(arguments, "-v", hosts+":/run/dante-source-known-hosts:ro", "-e", "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/dante-source-known-hosts")
+	} else {
+		arguments = append(arguments, "-e", "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/workspace/.dante-known-hosts")
+	}
+	return arguments, nil
 }

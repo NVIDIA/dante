@@ -1,0 +1,117 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+// Package types defines registry selection shared by DSX image producers.
+package types
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// Config selects reusable images independently of a deployment's local registry.
+// Empty configuration preserves the task's original image behavior.
+type Config struct {
+	Repository string               `yaml:"repository" helptext:"Base registry and namespace; empty inherits the workflow image_registry.repository"`
+	Tag        string               `yaml:"tag" helptext:"Optional common image tag; empty preserves each image's existing tag, then defaults to 0.0.1"`
+	Images     map[string]Reference `yaml:"images" helptext:"Per-image repository, path and tag overrides keyed by the image catalog name"`
+	NGCAPIKey  string               `yaml:"-" json:"-" ignored:"true" secret:"true"`
+}
+
+type Reference struct {
+	Repository string `yaml:"repository" helptext:"Optional base registry override for this image"`
+	Path       string `yaml:"path" helptext:"Image repository path relative to the base repository"`
+	Tag        string `yaml:"tag" helptext:"Image tag; empty inherits the task tag or the image's known version"`
+}
+
+var (
+	repositoryPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*(?::[0-9]+)?(?:/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)*$`)
+	pathPattern       = regexp.MustCompile(`^[a-z0-9]+(?:[._-]+[a-z0-9]+)*(?:/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)*$`)
+	tagPattern        = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+)
+
+// WithDefaults returns an independent merged configuration. Explicit task and
+// per-image fields take precedence over workflow defaults.
+func (c Config) WithDefaults(global Config) Config {
+	if c.NGCAPIKey == "" {
+		c.NGCAPIKey = global.NGCAPIKey
+	}
+	if c.Repository == "" {
+		c.Repository = global.Repository
+	}
+	if c.Tag == "" {
+		c.Tag = global.Tag
+	}
+	merged := make(map[string]Reference, len(global.Images)+len(c.Images))
+	for k, v := range global.Images {
+		merged[k] = v
+	}
+	for k, v := range c.Images {
+		old := merged[k]
+		if v.Repository == "" {
+			v.Repository = old.Repository
+		}
+		if v.Path == "" {
+			v.Path = old.Path
+		}
+		if v.Tag == "" {
+			v.Tag = old.Tag
+		}
+		merged[k] = v
+	}
+	c.Images = merged
+	return c
+}
+
+func (c Config) Enabled() bool { return c.Repository != "" || len(c.Images) != 0 }
+
+// UsesNVCR identifies whether the selected repositories can use an NGC key.
+// NGC credentials must never be sent to a different registry hostname.
+func (c Config) UsesNVCR() bool {
+	uses := func(repository string) bool {
+		return repository == "nvcr.io" || strings.HasPrefix(repository, "nvcr.io/")
+	}
+	if uses(c.Repository) {
+		return true
+	}
+	for _, image := range c.Images {
+		if uses(image.Repository) {
+			return true
+		}
+	}
+	return false
+}
+
+// Resolve creates a complete Docker reference. A version already known by the
+// caller is retained unless explicitly overridden; unversioned images use 0.0.1.
+func (c Config) Resolve(key, defaultPath, defaultTag string) (string, error) {
+	r := c.Images[key]
+	if r.Repository == "" {
+		r.Repository = c.Repository
+	}
+	if r.Path == "" {
+		r.Path = defaultPath
+		if r.Path == "" {
+			r.Path = key
+		}
+	}
+	if r.Tag == "" {
+		r.Tag = c.Tag
+	}
+	if r.Tag == "" {
+		r.Tag = defaultTag
+	}
+	if r.Tag == "" {
+		r.Tag = "0.0.1"
+	}
+	r.Repository = strings.TrimRight(r.Repository, "/")
+	if !repositoryPattern.MatchString(r.Repository) || !pathPattern.MatchString(r.Path) || !tagPattern.MatchString(r.Tag) {
+		return "", fmt.Errorf("image %q requires a registry/namespace, relative image path, and valid tag without credentials or a URL scheme", key)
+	}
+	// NVCR supports org/image or org/team/image, not arbitrary subdirectories.
+	if strings.HasPrefix(r.Repository, "nvcr.io/") && strings.Count(r.Repository+"/"+r.Path, "/") > 3 {
+		return "", fmt.Errorf("image %q exceeds NVCR's org/team/image path depth; use a flat image name such as %s", key, key)
+	}
+	return r.Repository + "/" + r.Path + ":" + r.Tag, nil
+}

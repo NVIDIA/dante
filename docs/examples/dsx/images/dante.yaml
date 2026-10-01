@@ -1,0 +1,156 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Run on the Linux Docker builder. Set ngc.api_key or authenticate Docker to NVCR.
+# Source repository authentication remains in the builder's Git configuration.
+ngc:
+  # Your NGC key for automatic NVCR login; empty uses NGC_PERSONAL_API_KEY or existing Docker auth.
+  api_key: ""
+
+global:
+  environment: noop
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
+    # NVCR accepts org/team/image; retain original image names at that depth.
+    images:
+      auth-callout:
+        path: auth-callout
+        tag: v2.9.0
+  exec_mode: standard
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 127.0.0.1
+    port: 8888
+
+tasks:
+  publish-dsx-images:
+    # Independent source profiles continue even if an earlier profile fails.
+    run_when: always
+    dante_source_path: ../../../..
+    platform: linux/arm64
+    work_dir: /var/tmp/dante-dsx-images
+    staging_registry: 127.0.0.1:5000/dsx-build
+    builder_name: dante-dsx-images
+    reuse_builder: false
+    # Keep large artifact packaging on the prepared local Docker daemon.
+    packaging_builder_name: default
+    nico_target: images-all
+    include_dpf: true
+    include_machine_a_tron: true
+    # Compiler images are included by default. Generated images need disks/base images.
+    include_pxe: false
+    include_dpf_pxe: false
+    # dpu_image_path: /absolute/path/to/dpu.qcow2
+    # pxe_artifact_base_image: registry.example/nico/boot-artifacts-aarch64:PINNED_TAG
+    # dpf_pxe_base_image: registry.example/nico/static-base:PINNED_TAG
+    # dpf_dpu_vmi_path: /absolute/path/to/flattened-dpu.vmi
+    # dpf_host_vmi_path: /absolute/path/to/flattened-host.vmi
+    groups:
+      - launch-layer
+      - exchange
+      - nico
+      - simulators
+      - rms-tests
+      - vm-support
+    sources:
+      launch-layer:
+        repository: ssh://git@gitlab-master.nvidia.com:12051/ncp/vmaas/services.git
+        revision: v1.1.0-rc.11
+      exchange:
+        repository: https://github.com/NVIDIA/dsx-exchange.git
+        revision: v2.9.0
+      nico:
+        repository: https://github.com/NVIDIA/infra-controller.git
+        revision: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+      nico-vm-bmc:
+        repository: https://github.com/dsx-ai-factory/infra-controller.git
+        revision: f61be75cfaaea41c6bd86806246c7430b7649f65
+      stratum:
+        repository: ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git
+        revision: 7e3296a19ec584055b52c52e4f5ea60454ee4361
+      rms:
+        repository: https://github.com/dsx-ai-factory/nv-rms.git
+        revision: 5db9c6b3c3805a8549920111c097358d67b4c2c4
+      rms-tests:
+        repository: https://github.com/dsx-ai-factory/nv-rms.git
+        revision: 9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb
+      stratum-tests:
+        repository: ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git
+        revision: e3828b16616eb15270125352fe16756a0d1f0ee9
+
+workflows:
+  images-inventory:
+    - name: publish-dsx-images
+      config:
+        inventory_only: true
+  images-publish:
+    - publish-dsx-images
+  # The real NICo CI has a separate source pin for its chart rewrite contract.
+  # images-all covers canonical ARM VM images and native service-only CI.
+  images-inventory-ci-nico:
+    - name: publish-dsx-images
+      config: &ci-nico-images
+        inventory_only: true
+        work_dir: /var/tmp/dante-dsx-images/ci-nico
+        groups: [nico, vm-support]
+        nico_target: images-all
+        include_dpf: false
+        include_machine_a_tron: false
+        # The pinned NVIDIA driver builds against this reviewed Ubuntu kernel.
+        bfb_kernel_version: 6.8.0-1064-nvidia-64k
+        image_registry:
+          images:
+            # These VM images contain source-specific compiler inputs or binaries.
+            nico-vm-arm64-builder: {tag: 956544eb66ab}
+            nico-vm-arm64-binaries: {tag: 956544eb66ab}
+            nico-vm-forge-dpu-agent: {tag: 956544eb66ab}
+            nico-vm-forge-dhcp-server: {tag: 956544eb66ab}
+            nico-vm-otelcol-contrib: {tag: 956544eb66ab}
+        sources:
+          nico:
+            repository: https://github.com/ahunnargikar-nvidia/infra-controller.git
+            revision: 956544eb66ab86b60df9452d9ec649a711f82304
+  images-publish-ci-nico:
+    - name: publish-dsx-images
+      config:
+        <<: *ci-nico-images
+        inventory_only: false
+  # The standalone MicroK8s RMS example uses this additional release revision.
+  images-inventory-rms-release:
+    - name: publish-dsx-images
+      config: &rms-release-images
+        inventory_only: true
+        work_dir: /var/tmp/dante-dsx-images/rms-release
+        groups: [simulators]
+        sources:
+          rms:
+            repository: https://github.com/dsx-ai-factory/nv-rms.git
+            revision: 9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb
+  images-publish-rms-release:
+    - name: publish-dsx-images
+      config:
+        <<: *rms-release-images
+        inventory_only: false
+  # Publish every concrete version selected by the checked-in runnable profiles.
+  images-inventory-all:
+    - name: publish-dsx-images
+      config:
+        inventory_only: true
+        work_dir: /var/tmp/dante-dsx-images/base
+    - name: publish-dsx-images
+      config: *ci-nico-images
+    - name: publish-dsx-images
+      config: *rms-release-images
+  images-publish-all:
+    - name: publish-dsx-images
+      config:
+        work_dir: /var/tmp/dante-dsx-images/base
+    - name: publish-dsx-images
+      config:
+        <<: *ci-nico-images
+        inventory_only: false
+    - name: publish-dsx-images
+      config:
+        <<: *rms-release-images
+        inventory_only: false

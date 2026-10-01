@@ -19,6 +19,15 @@ tasks:
       - rack-manager
     timeout_seconds: 300
   deploy-stratum-sim:
+    build_image: true
+    build:
+      repository: ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git
+      revision: ""
+    image_registry:
+      images:
+        stratumsim:
+          path: stratumsim-arm64
+          tag: ""
     namespace: stratumsim
     name: stratumsim
     image: ""
@@ -33,6 +42,14 @@ tasks:
     skip_if_microk8s_absent: true
     run_when: healthy
   deploy-rms:
+    repository: https://github.com/dsx-ai-factory/nv-rms.git
+    revision: ""
+    source_path: ""
+    image_registry:
+      images:
+        rms:
+          path: rms-api
+          tag: ""
     namespace: rack-manager
     release: rack-manager
     chart_path: ""

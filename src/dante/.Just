@@ -66,6 +66,18 @@ dante-vet:
 dante-test:
     go test ./...
 
+# Resolve the source image catalog without building or publishing images.
+[group("dante")]
+[working-directory: "."]
+dante-dsx-images-inventory workspace="docs/examples/dsx/images":
+    ./src/dante/dante execute --workspace "{{workspace}}" --config dante.yaml --workflow images-inventory-all
+
+# Build and publish missing DSX/NICo images on the configured Linux builder.
+[group("dante")]
+[working-directory: "."]
+dante-dsx-images-publish workspace="docs/examples/dsx/images":
+    ./src/dante/dante execute --workspace "{{workspace}}" --config dante.yaml --workflow images-publish-all
+
 [group("dante")]
 [working-directory: "."]
 dante-regenerate-snapshot workspace:

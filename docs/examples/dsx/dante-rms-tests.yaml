@@ -1,7 +1,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+ngc:
+  # Your NGC key for automatic NVCR login; empty uses NGC_PERSONAL_API_KEY or existing Docker auth.
+  api_key: ""
+
 global:
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
   environment: noop
   block_on_exit: always
   visualizer:
@@ -11,6 +17,22 @@ global:
 
 tasks:
   build-rms-tests: &rms-test-inputs
+    image_registry:
+      images:
+        rms-test-service:
+          path: rms-test-service
+          tag: 9a8549cfb322
+        rms-test-device-environment:
+          path: rms-test-device-environment
+          tag: e3828b16616e
+        rms-test-runner:
+          path: dante-local-run
+          tag: 0.0.1
+    # Used to build missing images; see RMS_TEST_WORKSPACE.md for checkout setup.
+    dante_source_path: /opt/dante/src/dante
+    device_source_path: /opt/stratum
+    device_revision: e3828b16616eb15270125352fe16756a0d1f0ee9
+    platform: linux/arm64
     runtime_dir: rms-test-runtime
     # Use a clean checkout whose HEAD resolves to this release.
     rms_path: /opt/nv-rms

@@ -2,7 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # Dedicated development workspace. Replace host, paths, images and dataset.
 # Existing MicroK8s, working kubectl/Helm and registry access are prerequisites.
+ngc:
+  # Your NGC key for automatic NVCR login; empty uses NGC_PERSONAL_API_KEY or existing Docker auth.
+  api_key: ""
+
 global:
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
   environment: microk8s
   exec_mode: standard
   block_on_exit: always
@@ -22,6 +28,15 @@ k8s:
 
 tasks:
   deploy-stratum-sim:
+    build_image: true
+    build:
+      repository: ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git
+      revision: REPLACE_WITH_MATCHING_STRATUM_COMMIT
+    image_registry:
+      images:
+        stratumsim:
+          path: stratumsim-arm64
+          tag: REPLACE_WITH_VERSION
     namespace: stratumsim
     name: stratumsim
     image: registry.example.com/lab/stratumsim:REPLACE_WITH_VERSION
@@ -30,11 +45,17 @@ tasks:
     # racks: [rack-01]
     timeout_seconds: 600
   deploy-rms:
+    repository: https://github.com/dsx-ai-factory/nv-rms.git
+    revision: REPLACE_WITH_MATCHING_RMS_COMMIT
+    source_path: /absolute/remote/path/to/nv-rms
+    image_registry:
+      images:
+        rms:
+          path: rms-api
+          tag: REPLACE_WITH_VERSION
     namespace: rack-manager
     release: rack-manager
     chart_path: /absolute/remote/path/to/nv-rms/helm
-    image_repository: registry.example.com/lab/rms-api
-    image_tag: REPLACE_WITH_VERSION
     database_mode: memory
     # Explicit opt-in for an isolated development cluster.
     insecure: true

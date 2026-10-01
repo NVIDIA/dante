@@ -23,12 +23,13 @@ type stackBuilder interface {
 
 // Task stages the embedded test runtime and builds the RMS service image.
 type Task struct {
-	conf   types.Config
-	client stackBuilder
+	conf         types.Config
+	client       stackBuilder
+	workflowConf tasks.WorkflowConfig
 }
 
 func InitTask(conf tasks.WorkflowConfig) (tasks.Task, error) {
-	return Task{conf: conf.Tasks.BuildRmsTests, client: rms_test.NewClient()}, nil
+	return Task{conf: conf.Tasks.BuildRmsTests, client: rms_test.NewClient(), workflowConf: conf}, nil
 }
 
 func (Task) GetName() string { return TaskName }
@@ -39,6 +40,8 @@ func (t Task) Run(results tasks.WorkflowResults) (tasks.WorkflowResults, error) 
 		return results, nil
 	}
 	result, err := t.client.Build(context.Background(), rms_test.Request{
+		ImageRegistry:   t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults()),
+		DanteSourcePath: t.conf.DanteSourcePath, DeviceSourcePath: t.conf.DeviceSourcePath, DeviceRevision: t.conf.DeviceRevision, Platform: t.conf.Platform,
 		RuntimeDir:  t.conf.RuntimeDir,
 		RMSPath:     t.conf.RMSPath,
 		RMSRevision: t.conf.RMSRevision,

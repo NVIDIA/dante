@@ -3,6 +3,8 @@
 
 package nico_lab
 
+import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+
 type SourceCheckoutRequest struct {
 	Repository        string
 	Revision          string
@@ -60,17 +62,22 @@ type RegistryValidationResult struct {
 }
 
 type BuildImagesRequest struct {
-	SourcePath          string
-	Registry            string
-	Tag                 string
-	Target              string
-	BuilderName         string
-	RegistryInsecure    bool
-	IncludeMachineATron bool
-	DPFEnabled          bool
-	DPFChartVersion     string
-	DPFBuildVersion     string
-	Timeout             int
+	ImageRegistry        cachetypes.Config `yaml:"image_registry" helptext:"Published container cache; inherits global image_registry and supports per-image repository, path and tag overrides"`
+	SourcePath           string
+	Registry             string
+	Tag                  string
+	Target               string
+	Architecture         string
+	BuilderName          string
+	PackagingBuilderName string
+	BFBKernelVersion     string
+	ReuseBuilder         bool
+	RegistryInsecure     bool
+	IncludeMachineATron  bool
+	DPFEnabled           bool
+	DPFChartVersion      string
+	DPFBuildVersion      string
+	Timeout              int
 }
 
 type BuildImagesResult struct {

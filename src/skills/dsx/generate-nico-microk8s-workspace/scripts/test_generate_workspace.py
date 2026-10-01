@@ -131,6 +131,73 @@ class GenerateWorkspaceTest(unittest.TestCase):
         self.assertEqual(rendered.count("  block_on_exit: always"), 1)
         self.assertNotIn("  block_on_exit: never", rendered)
 
+    def test_ci_source_uses_supported_vm_target_and_preserves_native_only_scope(self) -> None:
+        revision = "956544eb66ab86b60df9452d9ec649a711f82304"
+        for no_vm_lifecycle, target in ((False, "images-all"), (True, "images")):
+            with self.subTest(no_vm_lifecycle=no_vm_lifecycle), tempfile.TemporaryDirectory() as temp_dir:
+                output = Path(temp_dir) / "workspace"
+                generate_workspace(
+                    repo_root=REPO_ROOT, output=output, workspace_name="ci-source",
+                    visualizer_port=8888, openapi_port=8091, force=False,
+                    repository="https://github.com/ahunnargikar-nvidia/infra-controller.git",
+                    revision=revision, git_sha=revision, no_vm_lifecycle=no_vm_lifecycle,
+                )
+                config = yaml.safe_load((output / "dante-deploy-nico-microk8s.yaml").read_text())
+                task = config["tasks"]["deploy-nico"]
+                self.assertEqual(task["build-nico-images"]["target"], target)
+                self.assertEqual(task["build-nico-images"]["tag"], revision)
+                self.assertEqual(task["checkout-nico-source"]["revision"], revision)
+                self.assertFalse(task["build-nico-images"]["dpf"]["enabled"])
+                self.assertEqual(task["build-nico-images"]["bfb_kernel_version"], "" if no_vm_lifecycle else "6.8.0-1064-nvidia-64k")
+                if not no_vm_lifecycle:
+                    publication = yaml.safe_load((REPO_ROOT / "docs/examples/dsx/images/dante.yaml").read_text())
+                    profile = publication["workflows"]["images-inventory-ci-nico"][0]["config"]
+                    self.assertEqual(profile["bfb_kernel_version"], task["build-nico-images"]["bfb_kernel_version"])
+                    for key, selection in profile["image_registry"]["images"].items():
+                        self.assertEqual(config["global"]["image_registry"]["images"][key], selection)
+                        self.assertEqual(selection["tag"], revision[:12])
+
+    def test_physical_bfb_kernel_can_be_selected_or_left_upstream(self) -> None:
+        for revision, selection, expected in (
+            (GIT_SHA, None, ""),
+            ("956544eb66ab86b60df9452d9ec649a711f82304", "", ""),
+            ("956544eb66ab86b60df9452d9ec649a711f82304", "6.8.0-1064-nvidia-64k", "6.8.0-1064-nvidia-64k"),
+        ):
+            with self.subTest(revision=revision, selection=selection), tempfile.TemporaryDirectory() as temp_dir:
+                output = Path(temp_dir) / "workspace"
+                generate_workspace(
+                    repo_root=REPO_ROOT, output=output, workspace_name="kernel-selection",
+                    visualizer_port=8888, openapi_port=8091, force=False,
+                    repository="https://github.com/example/infra-controller.git",
+                    revision=revision, git_sha=revision, bfb_kernel_version=selection,
+                )
+                config = yaml.safe_load((output / "dante-deploy-nico-microk8s.yaml").read_text())
+                task = config["tasks"]["deploy-nico"]
+                self.assertEqual(task["build-nico-images"]["bfb_kernel_version"], expected)
+                self.assertEqual(task["build-nico-images"]["tag"], revision)
+
+    def test_physical_bfb_kernel_rejects_incompatible_profiles_before_writing(self) -> None:
+        for options, expected in (
+            ({"no_vm_lifecycle": True}, "requires physical BFB builds"),
+            ({"dpf": True}, "requires physical BFB builds"),
+            ({"git_sha": GIT_SHA}, "target: images-all"),
+            ({"bfb_kernel_version": "6.8.0-generic"}, "NVIDIA 64K kernel ABI"),
+        ):
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as temp_dir:
+                output = Path(temp_dir) / "workspace"
+                arguments = dict(
+                    repo_root=REPO_ROOT, output=output, workspace_name="bad-kernel-selection",
+                    visualizer_port=8888, openapi_port=8091, force=False,
+                    repository="https://github.com/example/infra-controller.git",
+                    revision="956544eb66ab86b60df9452d9ec649a711f82304",
+                    git_sha="956544eb66ab86b60df9452d9ec649a711f82304",
+                    bfb_kernel_version="6.8.0-1064-nvidia-64k",
+                )
+                arguments.update(options)
+                with self.assertRaisesRegex(ValueError, expected):
+                    generate_workspace(**arguments)
+                self.assertFalse(output.exists())
+
     def test_render_workflow_bounds_diagnostic_logs(self) -> None:
         source = template("dante-deploy-nico-microk8s.yaml")
         source = source.replace("      tail_lines: 200", "      tail_lines: -1", 1)
@@ -155,6 +222,7 @@ class GenerateWorkspaceTest(unittest.TestCase):
                 repository="https://github.com/example/infra-controller.git",
                 revision="arm64",
                 git_sha=GIT_SHA,
+                image_repository="registry.example.com/custom/dsx",
             )
 
             readme = (output / "README.md").read_text()
@@ -192,6 +260,14 @@ class GenerateWorkspaceTest(unittest.TestCase):
             configs = {name: yaml.safe_load(text) for name, text in texts.items()}
             for name, config in configs.items():
                 self.assert_dpf_disabled(config)
+                self.assertEqual(config["global"]["image_registry"]["repository"], "registry.example.com/custom/dsx")
+                if "deploy-nico" in config["tasks"]:
+                    images = config["tasks"]["deploy-nico"]["build-nico-images"]["image_registry"]["images"]
+                    self.assertEqual(images["nico"], {"path": "nico", "tag": GIT_SHA})
+                    vm = config["tasks"]["deploy-nico"]["deploy-nico-vms"]
+                    self.assertEqual(vm["bmc_source_repository"], "https://github.com/dsx-ai-factory/infra-controller.git")
+                    self.assertEqual(vm["bmc_source_revision"], "f61be75cfaaea41c6bd86806246c7430b7649f65")
+                    self.assertEqual(config["global"]["image_registry"]["images"]["nico-vm-bmc-mock"]["tag"], vm["bmc_source_revision"][:12])
                 self.assertEqual(texts[name].count("  block_on_exit: always"), 1)
                 self.assertEqual(config["global"]["block_on_exit"], "always")
                 self.assertTrue(config["global"]["visualizer"]["enabled"])
@@ -561,6 +637,21 @@ class FullStackTemplateTest(unittest.TestCase):
         for name in ("destroy-nico", "destroy-rms"):
             self.assertEqual(config["tasks"][name]["run_when"], "healthy")
 
+    def test_full_stack_seeds_registry_credentials_before_waiting_for_pods(self) -> None:
+        for filename in (FULL_STACK_TEMPLATE, "dante-acwrenn-full-stack.yaml"):
+            with self.subTest(filename=filename):
+                config = yaml.safe_load(template(filename))
+                steps = step_names(config["workflows"]["deploy-nico-full-stack"])
+                self.assertLess(steps.index("bootstrap-event-bus-vault"), steps.index("seed-event-bus-ngc-creds"))
+                self.assertLess(steps.index("seed-event-bus-ngc-creds"), steps.index("deploy-event-bus"))
+                self.assertEqual(steps.count("seed-event-bus-ngc-creds"), 1)
+                self.assertLess(steps.index("seed-launch-layer-dh-credentials"), steps.index("deploy-launch-layer-dh"))
+                self.assertIn("api_key", config["ngc"])
+                for task in ("deploy-event-bus", "deploy-launch-layer-csc", "deploy-launch-layer-dh", "enable-vmaas-dh-services"):
+                    # A named custom secret is caller-managed; these examples use
+                    # the automatically reconciled NVCR cache credential.
+                    self.assertFalse(config["tasks"][task]["image_build"].get("pull_secret"))
+
     def test_generate_full_stack_workspace_renders_target_and_block_on_exit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "ws"
@@ -573,10 +664,12 @@ class FullStackTemplateTest(unittest.TestCase):
                 ssh_key_path=None,
                 ssh_port=22220,
                 visualizer_port=8888,
+                image_repository="registry.example.com/full-stack",
             )
             rendered = (output / FULL_STACK_OUTPUT).read_text()
         config = yaml.safe_load(rendered)
         self.assertEqual(config["global"]["block_on_exit"], "always")
+        self.assertEqual(config["global"]["image_registry"]["repository"], "registry.example.com/full-stack")
         self.assertEqual(config["ssh"]["ip_address"], "station.example.com")
         self.assertEqual(config["ssh"]["port"], 22220)
         self.assertEqual(config["ssh"]["user"], "vm")

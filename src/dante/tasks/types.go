@@ -8,6 +8,7 @@ package tasks
 import (
 	"encoding/json"
 	"fmt"
+	imagecache "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	managed_vm "github.com/nvidia/dante/src/dante/pkg/dsx/managed_vm/types"
 	"math/rand"
 	"os"
@@ -331,7 +332,8 @@ type BrokerProxy struct {
 }
 
 type GlobalConfig struct {
-	Logging LogConfig `yaml:"logging"`
+	Logging       LogConfig         `yaml:"logging"`
+	ImageRegistry imagecache.Config `yaml:"image_registry" helptext:"Shared DSX/NICo image repository and per-image defaults; task image_registry settings override these values"`
 
 	ExecutionMode          string `yaml:"exec_mode" default:"standard" helptext:"The ExecMode for Dante controls calls to 3rd parties. Valid values are 'standard' or 'dry-run'. 'record' is deprecated and treated as 'dry-run'. In dry-run mode, Dante does not mutate external systems and writes a JSONL action log."`
 	ExecutionFile          string `yaml:"-" envconfig:"-" default:"dante-actions.jsonl" path:"true" helptext:"Path to the dry-run JSONL action log file."`
@@ -417,6 +419,14 @@ func (c WorkflowConfig) Clients() ClientConfig {
 		SSH:  c.SSH,
 		K8s:  c.K8s,
 	}
+}
+
+// ImageRegistryDefaults supplies the workflow's NGC credential at runtime.
+// The credential is excluded from the image selection's YAML and JSON forms.
+func (c WorkflowConfig) ImageRegistryDefaults() imagecache.Config {
+	defaults := c.Global.ImageRegistry
+	defaults.NGCAPIKey = c.NGC.APIKey
+	return defaults
 }
 
 // GetStringsToMask returns all string values tagged with secret:"true".

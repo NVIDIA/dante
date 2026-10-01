@@ -66,7 +66,8 @@ func (t Task) request(results tasks.WorkflowResults) rms_deploy.Request {
 		}
 	}
 	return rms_deploy.Request{
-		Repository: t.conf.Repository, Revision: t.conf.Revision, SourcePath: t.conf.SourcePath,
+		ImageRegistry: t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults()),
+		Repository:    t.conf.Repository, Revision: t.conf.Revision, SourcePath: t.conf.SourcePath,
 		ChartPath: t.conf.ChartPath, ValuesPath: t.conf.ValuesPath, Values: t.conf.Values,
 		ImageRepository: repository, ImageTag: tag, Namespace: t.conf.Namespace,
 		Release: t.conf.Release, DatabaseMode: t.conf.DatabaseMode, ImagePullSecret: t.conf.ImagePullSecret,
