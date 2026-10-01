@@ -50,7 +50,7 @@ PKR_VAR_nico_host_arch="$NICO_LOCAL_HOST_ARCH" native_image -t nico-local-dpf/ho
 export PKR_VAR_nico_scout_binary=$DANTE_DPF_SCOUT
 # DPUs are ARM64 even when the managed hosts use x86 images. Rebuild shared
 # helpers after host-os has consumed the native binaries.
-for binary in flint devlink firmware-media hardware-init host-link vf-link ovsdb-proxy hbn-ip mlxconfig mlxdevm mlxfwreset mlnx-sf mlxprivhost platform-detect firmware-installer host-firmware-installer; do
+for binary in flint firmware-media hardware-init host-link vf-link ovsdb-proxy platform-detect firmware-installer host-firmware-installer; do
   build_binary arm64 "$binary"
 done
 "$source_root/library/bmc/build-inputs.sh" "$NICO_LOCAL_IMAGE_ARCH"
@@ -60,6 +60,9 @@ install -m 0755 "$source_root/library/bmc/output/shims/vm-bmc-virsh" "$bmc_build
 native_image -t "library/bmc-$NICO_LOCAL_IMAGE_ARCH:latest" "$bmc_build"
 arm_image -t library/ubuntu-24.04-arm64:latest "$source_root/library/roots/ubuntu-24.04-arm64/build"
 "$source_root/library/dpu/build-inputs.sh"
+for binary in nico-hardware-shim nico-flint mlx5-backend; do
+  install -m 0755 "$source_root/library/dpu/output/shims/$binary" "$source_root/library/dpu/build/dante-$binary"
+done
 arm_image -t library/dpu:latest "$source_root/library/dpu/build"
 export PKR_VAR_nico_local_mft_package=$NICO_LOCAL_MFT_ARM64_DEB
 arm_image -t nico-local-dpf/dpu-os "$example/dpu"
