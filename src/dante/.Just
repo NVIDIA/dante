@@ -19,7 +19,7 @@ dante-build: rv-embed nico-ui-embed dante-generate
 [group("dante")]
 [working-directory: "./src/dante"]
 dante-build-from-embedded-assets: dante-generate
-    go build -o ${OVAS_BINARY}
+    bash scripts/build.sh -o ${OVAS_BINARY}
 
 # generate dante code
 [group("dante")]

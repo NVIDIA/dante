@@ -35,7 +35,7 @@ Qwen is added alongside `test-model`. It does not replace that sample or reinsta
 
 ## Example
 
-Copy [dante-qwen.yaml](../../../examples/nvcf/dante-qwen.yaml) to your workspace and fill in the SSH address, key path, private backend IPv4 address, and GPU UUID/device. Keep the same state directory and instance across the three tasks. The example enables the Visualizer and sets `global.block_on_exit: always`.
+Copy [dante-qwen.yaml](https://github.com/NVIDIA/dante/blob/main/docs/examples/nvcf/dante-qwen.yaml) to your workspace and fill in the SSH address, key path, private backend IPv4 address, and GPU UUID/device. Keep the same state directory and instance across the three tasks. The example enables the Visualizer and sets `global.block_on_exit: always`.
 
 ```bash
 dante execute --workspace /path/to/workspace --config dante-qwen.yaml --workflow deploy

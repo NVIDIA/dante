@@ -46,7 +46,7 @@ Chat completions require the API key in the owner-only `credentials.json` file i
 
 ## Example
 
-Copy [`dante-nvcf-sample.yaml`](../../../examples/nvcf/dante-nvcf-sample.yaml) into your workspace, fill in `ssh`. The build task downloads source and prepares its build tools automatically. Stable runtime settings belong in YAML:
+Copy [`dante-nvcf-sample.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/nvcf/dante-nvcf-sample.yaml) into your workspace, fill in `ssh`. The build task downloads source and prepares its build tools automatically. Stable runtime settings belong in YAML:
 
 ```yaml
 global:

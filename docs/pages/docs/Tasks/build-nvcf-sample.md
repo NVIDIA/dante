@@ -35,7 +35,7 @@ Imported images are local to the SSH host; multi-node image distribution is not 
 
 ## Example
 
-Copy [`dante-nvcf-sample.yaml`](../../../examples/nvcf/dante-nvcf-sample.yaml) into your workspace, fill in `ssh`, and ensure the controller can access the NVCF repository. Stable runtime settings belong in YAML:
+Copy [`dante-nvcf-sample.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/nvcf/dante-nvcf-sample.yaml) into your workspace, fill in `ssh`, and ensure the controller can access the NVCF repository. Stable runtime settings belong in YAML:
 
 ```yaml
 global:

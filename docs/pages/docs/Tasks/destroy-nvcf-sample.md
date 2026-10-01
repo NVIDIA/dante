@@ -27,7 +27,7 @@ The MicroK8s installation, unrelated namespaces and workloads, external vLLM ser
 
 ## Example
 
-Copy [`dante-nvcf-sample.yaml`](../../../examples/nvcf/dante-nvcf-sample.yaml) into your workspace, fill in `ssh`. The build task downloads source and prepares its build tools automatically. Stable runtime settings belong in YAML:
+Copy [`dante-nvcf-sample.yaml`](https://github.com/NVIDIA/dante/blob/main/docs/examples/nvcf/dante-nvcf-sample.yaml) into your workspace, fill in `ssh`. The build task downloads source and prepares its build tools automatically. Stable runtime settings belong in YAML:
 
 ```yaml
 global:
