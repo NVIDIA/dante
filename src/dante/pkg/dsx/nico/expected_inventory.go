@@ -52,6 +52,11 @@ func (s *MachineFlowSession) ReconcileExpectedInventory(ctx context.Context, sit
 	identities := make(map[string]bool)
 	for i := range specs {
 		spec := &specs[i]
+		// Prepared inventory precedes site registration. Bind unscoped records
+		// to the explicit import target, while rejecting any conflicting scope.
+		if strings.TrimSpace(spec.SiteID) == "" {
+			spec.SiteID = siteID
+		}
 		definition, err := normalizeExpectedResourceSpec(spec)
 		if err != nil {
 			return nil, nil, fmt.Errorf("inventory item %d: %w", i+1, err)

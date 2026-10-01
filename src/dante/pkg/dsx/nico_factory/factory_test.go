@@ -179,6 +179,32 @@ func TestExplorerEditsOnlyTargetSection(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+func TestExplorerCoreAliases(t *testing.T) {
+	const original = "[site_explorer]\ncreate_machines = false\n[rms]\napi_url = \"http://test\"\n"
+	for _, tt := range []struct {
+		name, secondKey, secondText string
+		wantError                   bool
+	}{
+		{"identical aliases", "nico-api-site-config.toml", original, false},
+		{"conflicting aliases", "nico-api-site-config.toml", original + "other = true\n", true},
+		{"unrelated duplicate", "other.toml", original, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			data := map[string]any{"carbide-api-site-config.toml": original, tt.secondKey: tt.secondText}
+			err := enableExplorer(map[string]any{"data": data})
+			if (err != nil) != tt.wantError {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if tt.wantError {
+				if data["carbide-api-site-config.toml"] != original || data[tt.secondKey] != tt.secondText {
+					t.Fatal("rejected configuration was partially changed")
+				}
+			} else if data["carbide-api-site-config.toml"] != data[tt.secondKey] || !strings.Contains(str(data[tt.secondKey]), "create_machines = true") {
+				t.Fatal("Core aliases were not updated together")
+			}
+		})
+	}
+}
 func TestDryRunDoesNotRequireLiveClients(t *testing.T) {
 	r, s, _ := prepared(t)
 	got, e := (Client{DryRun: true}).Connect(context.Background(), r, s)

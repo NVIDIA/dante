@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fakeCluster struct {
@@ -153,6 +154,8 @@ type transportFunc func(*http.Request) (*http.Response, error)
 
 func (f transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestScoutDoesNotReplayUncertainSubmission(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
 	r, s, rs := prepared(t)
 	p, e := (Client{RPC: fakeRPC(rs)}).makePlan(context.Background(), r, s)
 	if e != nil {
@@ -167,10 +170,10 @@ func TestScoutDoesNotReplayUncertainSubmission(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":{"sessions":[]}}`)), Header: http.Header{}}, nil
 	})}}
-	if _, e = client.scout(context.Background(), r, p); e == nil {
+	if _, e = client.scout(ctx, r, p); e == nil {
 		t.Fatal("uncertain submission reported success")
 	}
-	if _, e = client.scout(context.Background(), r, p); e == nil {
+	if _, e = client.scout(ctx, r, p); e == nil {
 		t.Fatal("missing persistent sessions accepted")
 	}
 	if posts != 1 {

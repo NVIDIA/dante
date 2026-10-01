@@ -4,6 +4,7 @@
 package types
 
 type Config struct {
+	InventoryOnly       *bool  `yaml:"inventory_only" default:"false" json:"inventoryOnly"`
 	RuntimeDirectory    string `yaml:"runtime_directory" json:"runtimeDirectory"`
 	Enabled             *bool  `yaml:"enabled" default:"false" json:"-"`
 	WorkingDirectory    string `yaml:"working_directory" json:"workingDirectory"`

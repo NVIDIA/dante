@@ -210,3 +210,12 @@ test("runtime failure is not presented as an empty inventory", async ({page}) =>
   await expect(page.getByText("Inventory unavailable.",{exact:true})).toBeVisible();
   await expect(page.getByRole("table",{name:"Managed VM inventory"})).toHaveCount(0);
 });
+
+test("fixed topology exposes inventory without VM creation", async ({ page }) => {
+  await page.route("**/api/managed-vms", route => route.fulfill({ json: { enabled: true, creationEnabled: false, active: false, jobs: [] } }));
+  await page.route("**/api/managed-vms/inventory", route => route.fulfill({ json: { observedAt: new Date().toISOString(), machines: [{ id: "host", name: "nico-local-dpf-host-1", role: "host", state: "running", cpus: 2, memoryMiB: 8192, architecture: "aarch64" }] } }));
+  await page.goto("/#managed-vms");
+  await expect(page.getByRole("table", { name: "Managed VM inventory" })).toContainText("nico-local-dpf-host-1");
+  await expect(page.getByText("This workspace has a fixed VM topology.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create managed VM", exact: true })).toHaveCount(0);
+});
