@@ -18,7 +18,7 @@ type Result struct {
 
 // Config controls creation of a self-contained local evidence bundle for a
 // NemoClaw backend run. The task is intentionally archival: it captures raw
-// logs, metrics, host snapshots, and benchmark artifacts for later analysis.
+// logs, metrics, host snapshots, and benchmark artifacts for deterministic analysis.
 type Config struct {
 	Skip *bool `yaml:"skip" default:"false" helptext:"If true, skip this task"`
 

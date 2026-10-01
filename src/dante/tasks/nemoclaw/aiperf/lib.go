@@ -28,7 +28,7 @@ const (
 	defaultStateDir       = "~/.dante/nemoclaw"
 	defaultArtifactDir    = "~/.dante/nemoclaw/aiperf/artifacts"
 	defaultRunner         = "docker"
-	defaultContainerImage = "nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0"
+	defaultContainerImage = "nvcr.io/nvidia/ai-dynamo/aiperf:0.13.0"
 	defaultAIPerfBinary   = "aiperf"
 	defaultEndpointType   = "chat"
 	defaultUI             = "none"
@@ -2015,7 +2015,7 @@ def cleanup_docker_container(container_name, reason):
 
 def build_docker_profile_command(runtime, model, endpoint_type, base_url, tokenizer, input_tokens, output_tokens, concurrency, request_count, ui, artifact_dir, streaming, extra_args):
     docker = str(config.get("resolved_docker_binary") or "docker")
-    image = str(config.get("container_image") or "nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0").strip()
+    image = str(config.get("container_image") or "nvcr.io/nvidia/ai-dynamo/aiperf:0.13.0").strip()
     container_dir = container_artifact_path(artifact_dir)
     container_args = clean_strings(config.get("container_args"))
     container_name = configured_container_name(container_args)
@@ -2344,7 +2344,7 @@ def prepare_docker_runner():
             "failure": "Docker CLI was not found on the remote host; install Docker or set tasks.aiperf.runner: local",
             "attempts": attempts,
         }
-    image = str(config.get("container_image") or "nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0").strip()
+    image = str(config.get("container_image") or "nvcr.io/nvidia/ai-dynamo/aiperf:0.13.0").strip()
     if not image:
         return None, {
             "failure": "AIPerf container image is empty; set tasks.aiperf.container_image",

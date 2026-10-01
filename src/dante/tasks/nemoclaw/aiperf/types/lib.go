@@ -56,14 +56,14 @@ type Config struct {
 	ArtifactDir string `yaml:"artifact_dir" default:"~/.dante/nemoclaw/aiperf/artifacts" helptext:"Remote directory used to store raw AIPerf profile artifacts for every matrix entry"`
 
 	Runner             string   `yaml:"runner" default:"docker" helptext:"AIPerf execution mode. Use docker for the NGC AIPerf container or local for a host binary"`
-	ContainerImage     string   `yaml:"container_image" default:"nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0" helptext:"AIPerf container image used when runner is docker"`
+	ContainerImage     string   `yaml:"container_image" default:"nvcr.io/nvidia/ai-dynamo/aiperf:0.13.0" helptext:"AIPerf container image used when runner is docker"`
 	PullContainerImage *bool    `yaml:"pull_container_image" default:"true" helptext:"Pull the AIPerf container image before running benchmarks"`
 	ContainerUseGPUs   *bool    `yaml:"container_use_gpus" default:"true" helptext:"Pass --gpus all to the AIPerf container so GPU telemetry can be collected when available"`
 	ContainerArgs      []string `yaml:"container_args" helptext:"Additional raw docker run arguments inserted before the AIPerf container image"`
 	NGCAPIKey          string   `yaml:"-" envconfig:"ngc_api_key" envalias:"NGC_API_KEY,NVIDIA_API_KEY" helptext:"Optional NGC API key used for nvcr.io docker login before pulling the AIPerf container" secret:"true"`
 	AIPerfBinary       string   `yaml:"aiperf_binary" default:"aiperf" helptext:"AIPerf executable name or absolute path on the remote host when runner is local"`
 	InstallIfMissing   *bool    `yaml:"install_if_missing" default:"false" helptext:"When runner is local, install AIPerf into a Dante-managed Python virtual environment if aiperf_binary is not found"`
-	AIPerfPackage      string   `yaml:"aiperf_package" default:"aiperf" helptext:"Python package spec installed when runner is local and install_if_missing is true, for example aiperf or aiperf==0.8.0"`
+	AIPerfPackage      string   `yaml:"aiperf_package" default:"aiperf" helptext:"Python package spec installed when runner is local and install_if_missing is true, for example aiperf or aiperf==0.13.0"`
 	AIPerfVenv         string   `yaml:"aiperf_venv" default:"~/.dante/nemoclaw/aiperf/venv" helptext:"Remote Python virtual environment path used for Dante-managed local AIPerf installs"`
 	Runtime            string   `yaml:"runtime" helptext:"Runtime label used when openai_base_url targets a single endpoint, for example ollama, vllm, or nim"`
 	// RuntimeEndpoints lets one task benchmark several already-running runtimes.

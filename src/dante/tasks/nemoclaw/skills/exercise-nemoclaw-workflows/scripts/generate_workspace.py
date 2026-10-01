@@ -14,9 +14,9 @@ from pathlib import Path
 
 AIPERF_DIGEST = (
     "nvcr.io/nvidia/ai-dynamo/aiperf"
-    "@sha256:ddb78491f2dce4bba56da5fc2dacf07fcf0ccafa6d988746effb6c9d9cd9c187"
+    "@sha256:3f384faff67d7135653c00b274744e7be7c1fe25d9d61a8e5b17ad740aa4812b"
 )
-AIPERF_TAG = "nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0"
+AIPERF_TAG = "nvcr.io/nvidia/ai-dynamo/aiperf:0.13.0"
 NEMOCLAW_REPO_REF = "main"
 VLLM_IMAGE = "vllm/vllm-openai:v0.27.1"
 OLLAMA_MODEL = "nemotron-3.5-lightning:30b"
@@ -84,7 +84,7 @@ TASK_COMMENTS = {
     "agent-eval": "# Runs deterministic agent task-efficacy scenarios and publishes quality metrics.",
     "validate-nemo-deep-code": "# Validates NemoClaw Deep Code prompts through dcode inside the OpenShell sandbox and records perf metrics.",
     "aiperf": "# Runs AIPerf through the selected agent API and direct runtime API, then publishes metrics.",
-    "archive-nemoclaw-run": "# Archives the current NemoClaw run bundle for later analysis and completeness checks.",
+    "archive-nemoclaw-run": "# Archives evidence and generates the deterministic NemoClaw analysis report.",
 }
 
 PROFILES = {
@@ -1745,6 +1745,11 @@ demo configs with a smoke-sized AIPerf profile instead of the full comparison
 profile. DeepCode demos use the same provider-specific demo NemoClaw configs,
 but run `validate-nemo-deep-code` instead of `agent-eval` and AIPerf.
 
+Every archive step automatically generates `analysis/perf-summary.html` and
+`analysis/perf-summary.json` for the Visualizer, retaining separate provider
+passes. No AI agent or extra reporting command is required. The report records
+archive-time state; consult `engine/report.json` for final cleanup outcomes.
+
 Provider-specific demo configs are generated for Ollama, vLLM, and NIM. The
 older `dante-demo-nemoclaw.yaml` and `dante-demo-nemohermes.yaml` filenames
 remain Ollama aliases for compatibility.
@@ -2133,6 +2138,8 @@ root can return HTTP 404 and is not a browser UI.
     readme = f"""# NemoClaw DANTE Workspace: {profile_name}
 
 Target: {target}
+
+AIPerf image: `{profile["aiperf_image"]}` (default release 0.13.0).
 
 Container name: `{container_name}`. Use this same name for NemoClaw/OpenClaw,
 NemoHermes, custom task sequences, and destroy workflows in this workspace.

@@ -712,8 +712,10 @@ historical report distinct from the actual latest report.
 
 ### Post-Run Analysis Artifacts
 
-The report visualizer can render post-run analysis generated after a Dante
-container exits. Write the analysis into the selected run directory:
+The report visualizer renders analysis artifacts from the selected run directory.
+NemoClaw's `archive-nemoclaw-run` task generates these artifacts automatically;
+no AI agent or manual report-authoring step is required. Other report producers
+can use the same artifact contract:
 
 ```text
 reports/<run-id>/analysis/
@@ -726,16 +728,16 @@ reports/<run-id>/analysis/
 
 ```json
 {
-  "title": "NemoClaw Performance Summary",
+  "title": "NemoClaw Run Analysis",
   "type": "perf-summary",
   "html": "perf-summary.html",
-  "source": "local-agent",
+  "source": "archive-nemoclaw-run",
   "created_at": "2026-06-26T00:00:00Z"
 }
 ```
 
-Relaunch Dante against the same workspace with `--resume-report <run-id>`, then
-open the Visualizer `Analysis` tab. The visualizer only serves files below
+Open the Visualizer `Analysis` tab while the workflow is running, or use
+`dante visualize` to view existing reports without rerunning the workflow. The visualizer only serves files below
 `reports/<run-id>/analysis/` and only allows `.html`, `.json`, `.md`, and `.txt`
 artifacts.
 

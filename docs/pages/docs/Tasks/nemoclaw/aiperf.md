@@ -1,5 +1,12 @@
 # AIPerf
 
+The workspace generator defaults to AIPerf **0.13.0**. Before generating a new
+benchmark workspace, check the [latest stable NGC release](https://catalog.ngc.nvidia.com/orgs/nvidia/ai-dynamo/containers/aiperf)
+and ask whether to use it if the operator has not specified a version. An explicit
+version or request for the latest release already selects it. Pin the selected
+version, record it in the workspace README, and use it for every provider pass.
+Existing workspaces retain their configured image until explicitly updated.
+
 ## Overview
 
 The `aiperf` task connects to a NemoClaw host over SSH, runs AIPerf against one or more OpenAI-compatible inference endpoints, keeps every raw `profile_export_aiperf.json` artifact, normalizes the benchmark output into a compact summary, and publishes that summary into Dante's report `stats.json` for the visualizer.
@@ -49,13 +56,13 @@ While the benchmark is running, Dante streams the foreground AIPerf process stdo
 | `state_dir` | string | `"~/.dante/nemoclaw"` | No | Remote directory used to store normalized AIPerf metrics |
 | `artifact_dir` | string | `"~/.dante/nemoclaw/aiperf/artifacts"` | No | Remote directory used to store raw AIPerf profile artifacts |
 | `runner` | string | `"docker"` | No | AIPerf execution mode. Use `docker` for the NGC AIPerf container or `local` for a host binary |
-| `container_image` | string | `"nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0"` | No | AIPerf container image used when `runner` is `docker` |
+| `container_image` | string | `"nvcr.io/nvidia/ai-dynamo/aiperf:0.13.0"` | No | AIPerf container image used when `runner` is `docker` |
 | `pull_container_image` | boolean | `true` | No | Pull the AIPerf container image before running benchmarks |
 | `container_use_gpus` | boolean | `true` | No | Pass `--gpus all` to the AIPerf container so GPU telemetry can be collected when available |
 | `container_args` | list | `[]` | No | Additional raw `docker run` arguments inserted before the AIPerf container image |
 | `aiperf_binary` | string | `"aiperf"` | No | AIPerf executable name or absolute path on the remote host when `runner` is `local` |
 | `install_if_missing` | boolean | `false` | No | When `runner` is `local`, install AIPerf into a Dante-managed Python virtual environment when `aiperf_binary` is not found |
-| `aiperf_package` | string | `"aiperf"` | No | Python package spec installed when `runner` is `local` and `install_if_missing` is true, for example `aiperf` or `aiperf==0.8.0` |
+| `aiperf_package` | string | `"aiperf"` | No | Python package spec installed when `runner` is `local` and `install_if_missing` is true, for example `aiperf` or `aiperf==0.13.0` |
 | `aiperf_venv` | string | `"~/.dante/nemoclaw/aiperf/venv"` | No | Remote Python virtual environment path used for Dante-managed local AIPerf installs |
 | `runtime` | string | `""` | No | Runtime label for a single endpoint, for example `ollama`, `vllm`, or `nim` |
 | `runtime_endpoints` | map | `{}` | No | Map of runtime name to OpenAI-compatible base URL, used to benchmark multiple active runtimes in one matrix |
@@ -137,7 +144,7 @@ tasks:
 
   aiperf:
     runner: "docker"
-    container_image: "nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0"
+    container_image: "nvcr.io/nvidia/ai-dynamo/aiperf:0.13.0"
     pull_container_image: true
     container_use_gpus: true
     runtime: "ollama"
@@ -179,7 +186,7 @@ tasks:
 
   aiperf:
     runner: "docker"
-    container_image: "nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0"
+    container_image: "nvcr.io/nvidia/ai-dynamo/aiperf:0.13.0"
     pull_container_image: true
     container_use_gpus: true
     runtime: "nim"

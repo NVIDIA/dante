@@ -656,3 +656,10 @@ func lifecycleStatsJSON(taskName string, occurrence int, startedMS int64, durati
 	content, _ := json.Marshal(entries)
 	return content
 }
+
+func TestTimelineDoesNotReuseEarlierResultForLaterOccurrence(t *testing.T) {
+	task := Task{workflowConf: tasks.WorkflowConfig{WorkflowName: "bench", Workflows: tasks.WorkflowMap{"bench": {{Name: "deploy-vllm"}, {Name: TaskName}, {Name: "deploy-vllm"}}}}}
+	timeline := task.buildTimeline(tasks.WorkflowResults{DeployVllm: &deploy_vllm.Result{}}, nil)
+	assert.Equal(t, timeline[0].Status, "completed")
+	assert.Equal(t, timeline[2].Status, "configured")
+}

@@ -14,6 +14,27 @@ python3 src/dante/tasks/nemoclaw/skills/exercise-nemoclaw-workflows/scripts/gene
   --force
 ```
 
+## AIPerf Version Selection
+
+The generator defaults to AIPerf **0.13.0**. Spark profiles use
+`nvcr.io/nvidia/ai-dynamo/aiperf:0.13.0`; CSP pins that release's linux/amd64
+manifest digest to preserve the architecture-specific pull workaround.
+Both linux/amd64 and linux/arm64 manifests were verified in the registry.
+
+Before generating a workspace, verify the latest stable version in the
+[NGC catalog](https://catalog.ngc.nvidia.com/orgs/nvidia/ai-dynamo/containers/aiperf)
+and [GitHub releases](https://github.com/ai-dynamo/aiperf/releases).
+Ask whether to use that latest stable release when the operator has not selected
+a version; recommend the latest. Do not ask again when the operator already
+requested a particular version or the latest release. Pin the exact selected
+version or matching architecture digest, record it in the README, and keep all
+provider passes on it. Changing the generator does not upgrade an existing run.
+
+The 0.13.0 release is documented in [NGC](https://catalog.ngc.nvidia.com/orgs/nvidia/ai-dynamo/containers/aiperf/0.13.0)
+and the [upstream release notes](https://github.com/ai-dynamo/aiperf/releases/tag/v0.13.0).
+DANTE owns any image pull required by the selected workflow; do not prefetch it
+onto Spark with auxiliary SSH commands.
+
 ## Selection Rules
 
 - Default generated standard workspaces to **Spark Balanced** so the built-in AIPerf step produces useful low-concurrency latency and throughput data for all-provider OpenClaw/Hermes comparisons without making every run a stress test.
@@ -386,53 +407,22 @@ When explaining comparison profiles:
 - If the yellow output-sequence-length warnings appeared, note that natural EOS made generated output shorter than requested. That can make latency look better than a strict fixed-output run.
 - If `ignore_eos:true` or `min_tokens` was used, note that results are better for fixed-output comparability but can be slower than natural-answer latency.
 
-## Expected-Range Perf Reports
+## Generated Performance Reports
 
-When the operator asks for a performance summary, produce observed-versus-expected tables instead of only raw metrics. Expected ranges are health bands for triage, not hard SLAs. Build them in this order:
+`archive-nemoclaw-run` automatically generates the Visualizer report and matching
+JSON from archived evidence. There is no AI-authored report, mandatory post-run
+analysis step, or heuristic expected-range table to fill in. The generated
+report owns the primary-cell tables, per-pass evidence, and validity findings.
+See `workspace-and-workflows.md` for output paths and the archive task
+documentation for deterministic rules.
 
-1. Prefer a prior successful run on the same workspace, host, GPU, profile, model, target, streaming mode, and fixed-output setting.
-2. If no exact prior run exists, use the latest same-host same-runtime run with the same model family and profile, and call the range heuristic.
-3. If no local baseline exists, use the Spark GB10 bands below and label them heuristic. For the new Nemotron NIM and Ollama defaults, report `baseline needed` until at least one successful local run exists.
-4. If output sequence length, model family, tokenizer, request count, streaming mode, or fixed-output controls differ, mark the row `not comparable`.
+When an operator requests interpretation, use the generated measurements and
+findings. An expected-range comparison requires an explicitly identified,
+comparable baseline; do not substitute guessed hardware performance bands.
+Keep direct-provider and agent-layer outcomes separate, and investigate recorded
+errors before attributing a root cause.
 
-Use this report shape:
-
-```markdown
-Latest usable perf run is `<run-id>` (`<workflow>`). The adjacent `<run-id>` run is destroy-only, so it is excluded.
-
-| Target | Model | Observed C10 output tok/s | Expected range | Output length behavior | Expected range | Finding |
-| --- | --- | ---: | ---: | --- | --- | --- |
-| `vllm-direct` | `<model>` | `<value>` | `<range>` | avg `<tokens>` | `<range>` | Healthy. |
-
-| Target | Observed C10 p50 latency | Expected range | Observed C10 p50 TTFT | Expected range | Finding |
-| --- | ---: | ---: | ---: | ---: | --- |
-| `vllm-direct` | `<value>` | `<range>` | `<value>` | `<range>` | Healthy. |
-```
-
-Always include:
-
-- A one-sentence run context with workspace, run id, workflow, provider set, GPU, profile, matrix, and whether any newer destroy-only run was skipped.
-- A compact primary-cell AIPerf table first, especially in visualizer HTML, with columns `Run`, `Target`, `Conc.`, `Status`, `Failed req.`, `Req/s`, `Out tok/s`, `Tok/s/user`, `p50 latency`, `p90 latency`, `p50 TTFT`, and `p90 TTFT`. Use `Spark1` and `Spark2` in the `Run` column for Spark comparison pages; keep the same column for single-workspace pages. Include only targets configured in the archived workflow's AIPerf summary or task config; do not add direct-provider, OpenClaw, or Hermes rows solely because they are useful comparison targets. When a configured primary target is absent from the archived result rows, render that configured target as `not run` with `n/a` metrics. Start the visualizer iframe body with this table in a white card, without a duplicate title above it, and use the visualizer table treatment: muted gray header band, thin row separators, dense padding, bold row text, and rounded status pills. Put complete normalized AIPerf fields in a later minutiae table, not before this compact table.
-- A throughput table with observed output tokens/sec, expected range, output length behavior, expected output length range, and a clear finding.
-- A latency table with p50 request latency and p50 TTFT versus expected ranges.
-- Validity notes for missing artifacts, null metrics, raw `error_summary`, `Unsupported OpenAI object type: None`, profile timeouts, output-sequence-length mismatch, and any target that is skipped because `/models` is unreachable.
-- A bottom-line conclusion that separates direct-provider health from OpenClaw/Hermes agent-layer health.
-
-For `short-comparison` with `output_tokens: [128]`, an output length average of about `126-130` tokens is healthy for fixed-output comparison. If a model produces far less or far more, mark throughput and latency as not comparable to true 128-token rows unless the operator explicitly asked to measure natural-EOS behavior.
-
-Use these Spark GB10 heuristic bands when no better local baseline exists:
-
-| Target class | Model/runtime example | C10 output tok/s | C10 p50 latency | C10 p50 TTFT | Output length expectation |
-| --- | --- | ---: | ---: | ---: | --- |
-| `vllm-direct` | `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4` on `vllm/vllm-openai:v0.27.1` | `baseline needed` | `baseline needed` | `baseline needed` | `126-130` when fixed-output controls are active |
-| `nim-direct` | `nvidia/nemotron-3.5-lightning-30b-a3b` NIM 2.0.13 | `baseline needed` | `baseline needed` | `baseline needed` | `126-130` when fixed-output controls are active |
-| `ollama-direct` | `nemotron-3.5-lightning:30b` | `baseline needed; natural EOS or hidden reasoning can make this not comparable unless OSL is controlled` | `baseline needed` | `baseline needed` | `126-130` when fixed-output controls are active |
-| OpenClaw/Hermes agent over vLLM | same served model as direct vLLM | should complete all C1/C5/C10 cells | direct vLLM plus modest overhead | `<2s` | `126-130` |
-| OpenClaw/Hermes agent over NIM | same served model as direct NIM | should complete all C1/C5/C10 cells | direct NIM plus modest overhead | `<2s` | `126-130` |
-
-If the direct provider is healthy but the agent-layer target is slow, has null metrics, parser errors, or AIPerf timeouts, report it as an agent/API compatibility or gateway behavior issue. Do not average agent failures into direct-provider performance.
-
-Useful report commands:
+Optional commands for investigating the underlying evidence:
 
 ```bash
 latest="$(find "$WORKSPACE/reports" -mindepth 1 -maxdepth 1 -type d | sort | tail -n1)"

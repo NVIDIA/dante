@@ -2,9 +2,9 @@
 
 ## Overview
 
-The `archive-nemoclaw-run` task creates a local, machine-readable evidence bundle for a NemoClaw backend run. It is intended for benchmark pipelines where Dante should collect data deterministically and a later agent or operator should perform the analysis.
+The `archive-nemoclaw-run` task creates a local, machine-readable evidence bundle for a NemoClaw backend run. It also generates a deterministic analysis report from the collected evidence without an AI agent or network service.
 
-The task writes manifest, timeline, log, metric, host snapshot, runtime, validation, agent-eval, nemo-deep-code, benchmark, telemetry, and cleanup artifacts into one report folder. It also validates that the bundle is structurally complete, JSON artifacts are parseable, and secret-looking values were redacted. It does not rank backends, declare performance winners, or generate a natural-language benchmark analysis.
+The task writes manifest, timeline, log, metric, host snapshot, runtime, validation, agent-eval, nemo-deep-code, benchmark, telemetry, and cleanup artifacts into one report folder. It also validates that the bundle is structurally complete, JSON artifacts are parseable, and secret-looking values were redacted. It publishes measured outcomes and rule-based validity findings; it does not guess root causes or declare performance winners.
 
 For each provider pass, the manifest uses the collected successful agent-deployment metrics to resolve the actual provider and model before generating analysis. Missing or failed deployment evidence does not turn workspace defaults into runtime facts. Resumed workflows that reuse an existing Ollama, vLLM, or NIM container recover its name from the selected provider's task state, so its inspect output and enabled Docker logs are captured even without a runtime deployment result. Raw deployment metrics remain unchanged.
 
@@ -17,6 +17,11 @@ reports/<run-id>/
   manifest.json
   timeline.json
   bundle-check.json
+  analysis/
+    perf-summary.html
+    perf-summary.json
+    manifest.json
+    passes/<snapshot-id>.json
   environment/
   deploy/
   validation/
@@ -55,6 +60,57 @@ Dante writes the final engine report files after all tasks finish, so the siblin
 `timeline.json` records lifecycle events from Dante task lifecycle metrics when available. For completed tasks it emits `started` and terminal events with `duration_ms`, `attempt`, and `occurrence`; older or incomplete runs fall back to configured/completed/running placeholders.
 
 `bundle-check.json` records archive completeness without making performance judgments. It checks required files and directories, parses JSON artifacts, and reports post-redaction secret-shape findings without echoing secret values.
+
+## Automatic Analysis
+
+Every archive task generates `analysis/perf-summary.html`, the matching structured
+`perf-summary.json`, and a Visualizer `manifest.json`. This is enabled by default
+in existing and newly generated workspaces; no extra task, flag, model, or agent
+is required. For example, a generated `dante-demo-all-nemoclaw.yaml` workflow
+publishes the report at each existing `archive-nemoclaw-run` step.
+
+The report contains compact AIPerf tables, task outcomes and durations, agent
+scenario scores and missing facts, recorded errors, model/image provenance,
+container state, archive checks, and cleanup already observed at archive time.
+Agent quality comes from the configured required-fact/forbidden-claim rubric.
+It is not an unrestricted assessment of answer quality.
+
+Each archive snapshot retains its own raw AIPerf exports, matrix, agent results,
+and provenance under `analysis/passes/`. Later provider passes cannot overwrite
+those measurements. Retries with a different archive timestamp remain separate;
+rerendering the same manifest and evidence replaces the same snapshot and is
+byte-identical. Snapshots from a different run ID are excluded. Timestamps come
+from the archived manifest, not the renderer's clock.
+
+| Finding | Deterministic rule |
+| --- | --- |
+| `valid` | Explicit successful process status/exit code, matching raw model/concurrency, required numeric metrics and supported units, no recorded request errors, and no limitations below |
+| `invalid` | Failed or unknown process outcome, missing/unreadable raw JSON export, missing metrics or units, wrong model/concurrency, cancellation, request errors, or fewer successful requests than requested |
+| `limited` | Archive check did not pass, fewer than 10 successful samples, missing error summary or streaming timing, unknown streaming mode, or output/token-usage mismatch; 10 is a reporting guardrail, not statistical confidence |
+| `not run` | Configured model/concurrency/input/output cell has no recorded result |
+| `n/a` | Measurement absent; TTFT is always unavailable for non-streaming requests |
+
+Measurements come from each cell's explicitly named archived raw JSON export,
+not a directory-wide search that could find stale provider files. Unsupported or
+CSV-only exports are reported as missing evidence. Normalized wrapper success
+alone cannot make a benchmark valid. Requested output length and tokenizer/server
+usage remain distinct; natural early stopping is a limitation for comparing
+throughput, not automatically a request failure.
+
+The report shows providers side by side without ranking them. Machine-readable
+`comparison_checks` compare the latest retained pass per provider and flag
+different or missing matrix settings, different model identities, and limited,
+invalid or missing cells. Equal concurrency
+and token limits do not prove equal prompts, warmup, model identity, or runtime
+settings. Review those retained settings before interpreting a provider comparison.
+No expected performance bands or speculative root causes are generated.
+
+This report is an **archive-time snapshot**. The archive task itself and later
+cleanup may still be running or pending; final workflow outcomes remain in
+`engine/report.json`. A destroy-only archive without benchmark evidence still
+produces a report and explicitly states that no benchmark outcome is available.
+Existing archives are not changed automatically. Newly built DANTE binaries
+produce this report when the archive task runs.
 
 ## Configuration Parameters
 
