@@ -1,0 +1,91 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Dante DSX chart publication
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Prepared runner with Helm 3, Git and access to the pinned source repositories."
+        type: string
+        required: true
+      workflow:
+        description: "Inventory downloads pristine packages; publish also uploads verified charts."
+        type: choice
+        default: charts-inventory
+        options: [charts-inventory, charts-publish]
+      chart_repository:
+        description: "OCI parent repository; charts retain their original names."
+        type: string
+        default: oci://nvcr.io/0494871591892252/devtech-core
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dante-dsx-charts-${{ inputs.runner }}
+  cancel-in-progress: false
+
+jobs:
+  charts:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
+    env:
+      DSX_CHART_REPOSITORY: ${{ inputs.chart_repository }}
+      DSX_CHART_WORKFLOW: ${{ inputs.workflow }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/dante/go.mod
+          cache-dependency-path: src/dante/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check chart tools
+        run: |
+          set -euo pipefail
+          for tool in git helm bash; do command -v "${tool}" >/dev/null; done
+          helm version --short
+          python3 -m pip install PyYAML==6.0.2
+      - name: Prepare chart workspace
+        run: |
+          set -euo pipefail
+          workspace="${RUNNER_TEMP}/dante-dsx-charts-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir -p "${workspace}"
+          cp docs/examples/dsx/charts/dante.yaml "${workspace}/dante.yaml"
+          echo "DSX_CHART_WORKSPACE=${workspace}" >>"${GITHUB_ENV}"
+          DSX_CHART_WORKSPACE="${workspace}" python3 - <<'PY'
+          import os, pathlib, yaml
+          path = pathlib.Path(os.environ['DSX_CHART_WORKSPACE']) / 'dante.yaml'
+          config = yaml.safe_load(path.read_text())
+          config['global']['chart_registry']['repository'] = os.environ['DSX_CHART_REPOSITORY']
+          config['tasks']['publish-dsx-charts']['work_dir'] = str(path.parent / 'publication')
+          path.write_text(yaml.safe_dump(config, sort_keys=False))
+          PY
+      - name: Build chart publication command
+        run: cd src/dante && go build -o "${RUNNER_TEMP}/dante-dsx-charts" ./scripts/publish_dsx_charts
+      - name: Run chart workflow
+        env:
+          # Loaded through the same ngc.api_key alias as local workspace runs.
+          NGC_PERSONAL_API_KEY: ${{ secrets.DSX_NVCR_KEY }}
+          NGC_LAUNCHLAYER_API_KEY: ${{ secrets.NGC_LAUNCHLAYER_API_KEY }}
+          NGC_EXCHANGE_API_KEY: ${{ secrets.NGC_EXCHANGE_API_KEY }}
+        run: |
+          set -euo pipefail
+          "${RUNNER_TEMP}/dante-dsx-charts" \
+            --workspace "${DSX_CHART_WORKSPACE}" --config dante.yaml \
+            --workflow "${DSX_CHART_WORKFLOW}"
+      - name: Upload chart inventory and publication reports
+        if: ${{ always() && env.DSX_CHART_WORKSPACE != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-charts-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.DSX_CHART_WORKSPACE }}/reports
+            ${{ env.DSX_CHART_WORKSPACE }}/publication/publication.json
+          if-no-files-found: warn
+          retention-days: 14

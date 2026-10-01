@@ -47,6 +47,8 @@ func (t Task) Run(results tasks.WorkflowResults) (tasks.WorkflowResults, error) 
 		return results, err
 	}
 	result, err := t.client.Deploy(context.Background(), rms_test.Request{
+		ImageRegistry:   t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults()),
+		DanteSourcePath: t.conf.DanteSourcePath, DeviceSourcePath: t.conf.DeviceSourcePath, DeviceRevision: t.conf.DeviceRevision, Platform: t.conf.Platform,
 		RuntimeDir:  t.conf.RuntimeDir,
 		RMSPath:     t.conf.RMSPath,
 		RMSRevision: t.conf.RMSRevision,
@@ -82,6 +84,7 @@ func (t Task) publishMicroK8s() (*types.Result, error) {
 		return nil, err
 	}
 	result, err := rms_test.NewMicroK8sClient(connection.Client).Publish(context.Background(), rms_test.MicroK8sPublishRequest{
+		ImageRegistry: t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults()), Platform: t.conf.Platform,
 		RuntimeDir:       t.conf.RuntimeDir,
 		DanteSourcePath:  t.conf.DanteSourcePath,
 		DeviceSourcePath: t.conf.DeviceSourcePath,

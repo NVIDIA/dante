@@ -29,7 +29,7 @@ func (r *recordingRemote) Run(_ context.Context, script string, _ map[string]str
 	if len(r.runs) == 1 {
 		return []byte("DANTE_RMS_REVISION=" + strings.Repeat("a", 40) + "\n"), nil
 	}
-	return []byte("DANTE_RMS_IMAGE=localhost:32000/rms@sha256:" + strings.Repeat("b", 64) + "\n"), nil
+	return []byte("DANTE_RMS_IMAGE=localhost:32000/rms-api@sha256:" + strings.Repeat("b", 64) + "\n"), nil
 }
 
 func testRequest() Request {
@@ -38,13 +38,13 @@ func testRequest() Request {
 
 func TestSourceBuildFeedsPinnedDigestIntoSharedHelmInstaller(t *testing.T) {
 	remote, cluster := &recordingRemote{}, newFake()
-	wantImage := "localhost:32000/rms:" + strings.Repeat("a", 40) + "@sha256:" + strings.Repeat("b", 64)
+	wantImage := "localhost:32000/rms-api:" + strings.Repeat("a", 40) + "@sha256:" + strings.Repeat("b", 64)
 	cluster.manifest = strings.ReplaceAll(validManifest, "registry.example/rms:v1.2.3", wantImage)
 	result, err := (Client{remote: remote, Kube: cluster}).Deploy(context.Background(), testRequest())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.Executed || result.Revision != strings.Repeat("a", 40) || result.Image != "localhost:32000/rms@sha256:"+strings.Repeat("b", 64) || result.ChartPath != "/home/test/nv-rms/helm" {
+	if !result.Executed || result.Revision != strings.Repeat("a", 40) || result.Image != "localhost:32000/rms-api@sha256:"+strings.Repeat("b", 64) || result.ChartPath != "/home/test/nv-rms/helm" {
 		t.Fatalf("unexpected source deployment result: %+v", result)
 	}
 	if len(remote.runs) != 2 || remote.runs[0] != checkoutScript || remote.runs[1] != buildScript {
@@ -63,7 +63,7 @@ func TestSourceBuildFeedsPinnedDigestIntoSharedHelmInstaller(t *testing.T) {
 		if err := yaml.Unmarshal(cluster.inputs[i], &overrides); err != nil {
 			t.Fatal(err)
 		}
-		if field(overrides, "apiServer", "image", "repository") != "localhost:32000/rms" || field(overrides, "apiServer", "image", "tag") != strings.TrimPrefix(wantImage, "localhost:32000/rms:") {
+		if field(overrides, "apiServer", "image", "repository") != "localhost:32000/rms-api" || field(overrides, "apiServer", "image", "tag") != strings.TrimPrefix(wantImage, "localhost:32000/rms-api:") {
 			t.Fatalf("source digest was not passed through Helm: %v", overrides)
 		}
 	}
@@ -104,7 +104,7 @@ func TestSourceChartOverrideAndMissingChartFailBeforeBuild(t *testing.T) {
 		req.ChartPath = "/operator/pinned-rms-chart.tgz"
 		remote := &recordingRemote{}
 		cluster := &chartProbeKube{fakeKube: newFake()}
-		cluster.manifest = strings.ReplaceAll(validManifest, "registry.example/rms:v1.2.3", "localhost:32000/rms:"+strings.Repeat("a", 40)+"@sha256:"+strings.Repeat("b", 64))
+		cluster.manifest = strings.ReplaceAll(validManifest, "registry.example/rms:v1.2.3", "localhost:32000/rms-api:"+strings.Repeat("a", 40)+"@sha256:"+strings.Repeat("b", 64))
 		if !available {
 			cluster.chartError = errors.New("chart is absent")
 		}

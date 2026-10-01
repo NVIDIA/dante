@@ -47,7 +47,7 @@ func (c Client) request(ctx context.Context, method, url string, payload any) (m
 func (c Client) loadScoutConfig(ctx context.Context, url string, payload any) (map[string]any, error) {
 	deadline, ok := ctx.Deadline()
 	if !ok || time.Until(deadline) <= 0 {
-		return nil, fmt.Errorf("Scout configuration submission requires an active workflow deadline")
+		return nil, fmt.Errorf("scout configuration submission requires an active workflow deadline")
 	}
 	// Loading a fleet admits its sessions before replying. The ordinary short
 	// read timeout can interrupt this operation after only part of the fleet.

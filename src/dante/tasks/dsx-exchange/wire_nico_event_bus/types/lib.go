@@ -3,9 +3,12 @@
 
 package wire_nico_event_bus
 
+import charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+
 // Config controls wiring nico-api into the DSX Exchange event bus.
 type Config struct {
-	Skip *bool `yaml:"skip" default:"false" helptext:"If true, leave nico-api's [dsx_exchange_event_bus] publisher as it is"`
+	ChartRegistry charttypes.Config `yaml:"chart_registry" helptext:"Helm chart cache repository, enable flag, version and per-chart overrides; inherits global.chart_registry"`
+	Skip          *bool             `yaml:"skip" default:"false" helptext:"If true, leave nico-api's [dsx_exchange_event_bus] publisher as it is"`
 	// SourcePath is the NICo checkout deploy-nico-core installed from; the
 	// chart is <source_path>/helm. Left empty, it is resolved from
 	// deploy-nico-core's or configure-nico's result in the same run.

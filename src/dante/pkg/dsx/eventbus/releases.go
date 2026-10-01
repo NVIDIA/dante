@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/chartcache"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 )
 
@@ -34,8 +35,10 @@ type release struct {
 // vault-secrets-operator; nats-event-bus-csc needs event-bus-resources-csc;
 // nats-event-bus-dh needs event-bus-resources-dh AND nats-event-bus-csc,
 // since DH's leafnode remote points at CSC's already-provisioned Gateway).
-// Requires SeedNGCCreds (dsx-ngc repo) and ApplyJetstreamCRDs (nack CRDs)
-// to have already run for the nats-event-bus releases to succeed.
+// Requires BootstrapVault (PKI and Kubernetes authentication), SeedNGCCreds
+// (dsx-ngc repo), and ApplyJetstreamCRDs (nack CRDs) to have already run.
+// After installing vault-secrets-operator, establishes its CRDs and reconciles
+// VaultAuth and TLS certificates before the dependent resources and NATS pods.
 // Idempotent -- each release is installed via `helm upgrade --install`.
 func DeployReleases(client nico.Client, overrides ...map[string]nico_types.HelmReleaseOverride) error {
 	releases := []release{
@@ -71,24 +74,24 @@ func DeployReleases(client nico.Client, overrides ...map[string]nico_types.HelmR
 		},
 	}
 
-	if err := client.RunScript(writeEventBusResourcesChartScript, map[string]string{
-		"DANTE_EVENT_BUS_CHART_YAML":                eventBusResourcesChartYAML,
-		"DANTE_EVENT_BUS_CHART_TEMPLATE_ENVOYPROXY": eventBusResourcesTemplateEnvoyproxy,
-		"DANTE_EVENT_BUS_CHART_TEMPLATE_GATEWAY":    eventBusResourcesTemplateGateway,
-		"DANTE_EVENT_BUS_CHART_TEMPLATE_ISSUERJOB":  eventBusResourcesTemplateIssuerJob,
-		"DANTE_EVENT_BUS_CHART_TEMPLATE_SECPOLICY":  eventBusResourcesTemplateSecurityPolicy,
-		"DANTE_EVENT_BUS_CHART_TEMPLATE_TRAFPOLICY": eventBusResourcesTemplateTrafficPolicy,
-		"DANTE_EVENT_BUS_CHART_TEMPLATE_VAULT":      eventBusResourcesTemplateVault,
-	}); err != nil {
-		return fmt.Errorf("write event-bus-resources chart to remote host: %w", err)
+	needsEmbeddedChart := false
+	for i := range releases {
+		if len(overrides) > 0 {
+			selection := overrides[0][releases[i].name]
+			releases[i].chartRef, releases[i].version = selection.Resolve(releases[i].chartRef, releases[i].version)
+			releases[i].valuesFiles = selection.ValuesFiles
+		}
+		if releases[i].localChart && releases[i].chartRef == eventBusResourcesChartRemoteDir {
+			needsEmbeddedChart = true
+		}
+	}
+	if needsEmbeddedChart {
+		if err := client.RunScript(writeEventBusResourcesChartScript, eventBusResourcesChartEnvironment()); err != nil {
+			return fmt.Errorf("prepare event-bus-resources chart on remote host: %w", err)
+		}
 	}
 
 	for _, r := range releases {
-		if len(overrides) > 0 {
-			selection := overrides[0][r.name]
-			r.chartRef, r.version = selection.Resolve(r.chartRef, r.version)
-			r.valuesFiles = selection.ValuesFiles
-		}
 		if err := deployRelease(client, r); err != nil {
 			return fmt.Errorf("deploy Helm release %s: %w", r.name, err)
 		}
@@ -97,8 +100,38 @@ func DeployReleases(client nico.Client, overrides ...map[string]nico_types.HelmR
 				return fmt.Errorf("apply eg GatewayClass: %w", err)
 			}
 		}
+		if r.name == "vault-secrets-operator" {
+			if err := client.RunScript(waitVaultSecretsCRDsScript, nil); err != nil {
+				return fmt.Errorf("wait for Vault Secrets Operator CRDs: %w", err)
+			}
+			if err := ApplyCertResources(client); err != nil {
+				return fmt.Errorf("prepare event-bus VaultAuth and certificates: %w", err)
+			}
+		}
 	}
 	return nil
+}
+
+// Check the API definitions explicitly before applying VaultAuth and the
+// event-bus chart's VaultStaticSecrets, including upgrades of existing releases.
+const waitVaultSecretsCRDsScript = `
+set -euo pipefail
+microk8s kubectl wait --for=condition=Established \
+  crd/vaultauths.secrets.hashicorp.com \
+  crd/vaultstaticsecrets.secrets.hashicorp.com --timeout=120s
+`
+
+func eventBusResourcesChartEnvironment() map[string]string {
+	return map[string]string{
+		"DANTE_EVENT_BUS_CHART_YAML":                eventBusResourcesChartYAML,
+		"DANTE_EVENT_BUS_CHART_VALUES_YAML":         eventBusResourcesChartValuesYAML,
+		"DANTE_EVENT_BUS_CHART_TEMPLATE_ENVOYPROXY": eventBusResourcesTemplateEnvoyproxy,
+		"DANTE_EVENT_BUS_CHART_TEMPLATE_GATEWAY":    eventBusResourcesTemplateGateway,
+		"DANTE_EVENT_BUS_CHART_TEMPLATE_ISSUERJOB":  eventBusResourcesTemplateIssuerJob,
+		"DANTE_EVENT_BUS_CHART_TEMPLATE_SECPOLICY":  eventBusResourcesTemplateSecurityPolicy,
+		"DANTE_EVENT_BUS_CHART_TEMPLATE_TRAFPOLICY": eventBusResourcesTemplateTrafficPolicy,
+		"DANTE_EVENT_BUS_CHART_TEMPLATE_VAULT":      eventBusResourcesTemplateVault,
+	}
 }
 
 // applyGatewayClassScript creates the "eg" GatewayClass every Gateway
@@ -124,19 +157,23 @@ EOF
 
 // eventBusResourcesChartRemoteDir is where DeployReleases materializes the
 // embedded event-bus-resources chart on the target host before installing
-// from it. Not chart values -- the chart's own values.yaml is layered in
-// separately, first, via values instead.
+// from it. Complete pristine contents also provide the same source identity as
+// the published package, before the CSC and DH values are layered separately.
 const eventBusResourcesChartRemoteDir = "/tmp/dante-event-bus-resources-chart"
 
-const writeEventBusResourcesChartScript = `
+var writeEventBusResourcesChartScript = `
+set -euo pipefail
 mkdir -p ` + eventBusResourcesChartRemoteDir + `/templates
 printf '%s' "${DANTE_EVENT_BUS_CHART_YAML}" > ` + eventBusResourcesChartRemoteDir + `/Chart.yaml
+printf '%s' "${DANTE_EVENT_BUS_CHART_VALUES_YAML}" > ` + eventBusResourcesChartRemoteDir + `/values.yaml
 printf '%s' "${DANTE_EVENT_BUS_CHART_TEMPLATE_ENVOYPROXY}" > ` + eventBusResourcesChartRemoteDir + `/templates/envoyproxy.yaml
 printf '%s' "${DANTE_EVENT_BUS_CHART_TEMPLATE_GATEWAY}" > ` + eventBusResourcesChartRemoteDir + `/templates/gateway.yaml
 printf '%s' "${DANTE_EVENT_BUS_CHART_TEMPLATE_ISSUERJOB}" > ` + eventBusResourcesChartRemoteDir + `/templates/issuer-service-account-token-job.yaml
 printf '%s' "${DANTE_EVENT_BUS_CHART_TEMPLATE_SECPOLICY}" > ` + eventBusResourcesChartRemoteDir + `/templates/security-policy.yaml
 printf '%s' "${DANTE_EVENT_BUS_CHART_TEMPLATE_TRAFPOLICY}" > ` + eventBusResourcesChartRemoteDir + `/templates/traffic-policy.yaml
 printf '%s' "${DANTE_EVENT_BUS_CHART_TEMPLATE_VAULT}" > ` + eventBusResourcesChartRemoteDir + `/templates/vault.yaml
+if [ -n "${DANTE_CHART_HELPER:-}" ]; then
+` + chartcache.HydrationCommand(eventBusResourcesChartRemoteDir) + `fi
 `
 
 // deployRelease runs one idempotent `helm upgrade --install`, replicating

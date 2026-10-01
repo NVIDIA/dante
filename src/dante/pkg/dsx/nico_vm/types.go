@@ -3,6 +3,8 @@
 
 package nico_vm
 
+import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+
 type InstallRequest struct {
 	WorkingDirectory   string
 	LocalVMBinaryPath  string
@@ -27,8 +29,11 @@ type InstallResult struct {
 }
 
 type DeployRequest struct {
+	ImageRegistry         cachetypes.Config
 	WorkingDirectory      string
 	InfraControllerPath   string
+	BMCSourceRepository   string
+	BMCSourceRevision     string
 	KubeconfigPath        string
 	KubectlPath           string
 	BMCImage              string

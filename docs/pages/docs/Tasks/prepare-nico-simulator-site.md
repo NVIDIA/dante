@@ -15,6 +15,7 @@ This task does not establish machine Ready state or OS provisioning.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
+| `chart_registry` | `global.chart_registry` | OCI cache settings for remote chart references; explicit local chart paths use the supplied source |
 | `image_pull_secrets` | None | Registry Secret names copied from `base_core_namespace` into the owned Core and Flow namespaces |
 | `name` | Explicit input or preceding task result | Stable deployment owner and dedicated Core namespace |
 | `site_id` | Explicit input or preceding task result | Site UUID returned by register-nico-simulator-site |
@@ -51,6 +52,8 @@ available. The local inventory preparer has a separate `prepare` workflow.
 Dry-run mode validates declared inputs and returns a planned result without
 remote connections. Local prepared files must exist for downstream tasks that
 read them.
+
+The required `core_chart`, `agent_chart`, and `flow_chart` settings are explicit chart selections. Local paths remain source overrides and are not replaced by registry charts. Remote chart references use the inherited chart cache; configure a per-chart version when the reference does not provide one. For ordinary `deploy-nico` workflows, configure source chart selection on `prepare-nico-lab-config.chart_registry` before site values are generated; later release stages retain that prepared chart tree.
 
 ## Failure and ownership
 

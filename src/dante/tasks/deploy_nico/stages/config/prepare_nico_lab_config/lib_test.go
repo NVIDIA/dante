@@ -66,6 +66,7 @@ func TestPrepareNicoLabConfigDryRunDelegatesGeneratedLabTransform(t *testing.T) 
 	err := task.run(result)
 	assert.NilError(t, err)
 	assert.Assert(t, result.PrepareNicoLabConfig != nil)
+	assert.Equal(t, result.PrepareNicoLabConfig.ChartSelection, task.conf.ChartSelectionFingerprint())
 	assert.Equal(t, result.PrepareNicoLabConfig.SourcePath,
 		"/srv/nico/infra-controller-dante-lab")
 	assert.Equal(t, result.PrepareNicoLabConfig.LabOOBCIDR, "10.96.64.0/24")

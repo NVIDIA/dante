@@ -33,6 +33,9 @@ func Run(w tasks.WorkflowConfig, conf types.Config, prior *stages.Results) (*typ
 
 func (t stage) run(prior *stages.Results) error {
 	if t.conf.Skip != nil && *t.conf.Skip {
+		if err := t.conf.ValidateSkippedChartSelection(prior.PrepareNicoLabConfig); err != nil {
+			return err
+		}
 		log.Notice(stageName + " skipped")
 		return nil
 	}
@@ -42,7 +45,8 @@ func (t stage) run(prior *stages.Results) error {
 	}
 	defer closeSSH()
 	request := nico_lab.LabConfigRequest{
-		RMSAPIURL: t.conf.RMS.APIURL, RMSEnforceTLS: t.conf.RMS.EnforceTLS == nil || *t.conf.RMS.EnforceTLS,
+		ChartRegistry: t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()),
+		RMSAPIURL:     t.conf.RMS.APIURL, RMSEnforceTLS: t.conf.RMS.EnforceTLS == nil || *t.conf.RMS.EnforceTLS,
 		SourcePath: t.conf.SourcePath, OutputPath: t.conf.OutputPath,
 		ReplaceExisting: *t.conf.ReplaceExisting, SiteName: t.conf.SiteName,
 		DPFEnabled:           t.conf.DPF.Enabled != nil && *t.conf.DPF.Enabled,
@@ -63,7 +67,8 @@ func (t stage) run(prior *stages.Results) error {
 		return err
 	}
 	prior.PrepareNicoLabConfig = &types.Result{
-		RMSAPIURL: result.RMSAPIURL, RMSEnforceTLS: result.RMSEnforceTLS,
+		ChartSelection: t.conf.ChartSelectionFingerprint(),
+		RMSAPIURL:      result.RMSAPIURL, RMSEnforceTLS: result.RMSEnforceTLS,
 		DPFEnabled: result.DPFEnabled,
 		SourcePath: result.SourcePath, SiteName: result.SiteName,
 		MetalLBInternalRange: result.MetalLBInternalRange, MetalLBExternalRange: result.MetalLBExternalRange,

@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/assets"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/rms_deploy"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/stratumsim/api"
@@ -88,14 +89,20 @@ type identity struct {
 }
 
 type runtimeValues struct {
-	StratumImage   string
-	DatasetFile    string
-	DatasetYAML    string
-	Racks          []string
-	ChartArchive   string
-	RMSRepository  string
-	RMSTag         string
-	RegistryConfig string
+	StratumImage            string
+	DatasetFile             string
+	DatasetYAML             string
+	Racks                   []string
+	ChartArchive            string
+	RMSRepository           string
+	RMSTag                  string
+	RegistryConfig          string
+	StratumSourceRepository string
+	StratumSourceRevision   string
+	RMSSourceRepository     string
+	RMSSourceRevision       string
+	StratumCacheImage       cachetypes.Reference
+	RMSCacheImage           cachetypes.Reference
 }
 
 func main() {
@@ -217,7 +224,64 @@ func readRuntime(getenv func(string) string, deploy bool) (runtimeValues, error)
 			values.Racks = append(values.Racks, rack)
 		}
 	}
+	var err error
+	values.StratumCacheImage, err = taggedCacheImage(values.StratumImage)
+	if err != nil {
+		return values, fmt.Errorf("DSX_STRATUMSIM_IMAGE: %w", err)
+	}
+	values.RMSCacheImage, err = taggedCacheImage(values.RMSRepository + ":" + values.RMSTag)
+	if err != nil {
+		return values, fmt.Errorf("DSX_RMS_IMAGE_REPOSITORY/TAG: %w", err)
+	}
+	values.StratumSourceRepository = getenv("DSX_STRATUM_REPOSITORY")
+	values.StratumSourceRevision = getenv("DSX_STRATUM_REVISION")
+	if values.StratumSourceRepository == "" {
+		values.StratumSourceRepository = "ssh://git@gitlab-master.nvidia.com:12051/dcgm/stratum/stratum.git"
+	}
+	if values.StratumSourceRevision == "" {
+		const revision = "7e3296a19ec584055b52c52e4f5ea60454ee4361"
+		if values.StratumCacheImage.Tag != revision && values.StratumCacheImage.Tag != revision[:12] {
+			return values, errors.New("DSX_STRATUM_REVISION must identify the source for the configured StratumSIM image tag before source fallback can be enabled")
+		}
+		values.StratumSourceRevision = revision
+	}
+	values.RMSSourceRepository = getenv("DSX_RMS_REPOSITORY")
+	values.RMSSourceRevision = getenv("DSX_RMS_REVISION")
+	if values.RMSSourceRepository == "" {
+		values.RMSSourceRepository = rms_deploy.DefaultRepository
+	} else if regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`).MatchString(values.RMSSourceRepository) {
+		values.RMSSourceRepository = "https://github.com/" + values.RMSSourceRepository + ".git"
+	}
+	if values.RMSSourceRevision == "" {
+		const revision = "5db9c6b3c3805a8549920111c097358d67b4c2c4"
+		if values.RMSTag != revision && values.RMSTag != revision[:12] {
+			return values, errors.New("DSX_RMS_REVISION must identify the source for the configured RMS image tag before source fallback can be enabled")
+		}
+		values.RMSSourceRevision = revision
+	}
+	for variable, revision := range map[string]string{"DSX_STRATUM_REVISION": values.StratumSourceRevision, "DSX_RMS_REVISION": values.RMSSourceRevision} {
+		if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(revision) {
+			return values, fmt.Errorf("%s must be a full immutable source commit", variable)
+		}
+	}
 	return values, nil
+}
+
+func taggedCacheImage(image string) (cachetypes.Reference, error) {
+	if strings.Contains(image, "@") {
+		return cachetypes.Reference{}, errors.New("source fallback requires an explicit image tag; a digest cannot be used as a publication tag")
+	}
+	repository, tag, ok := strings.Cut(image[strings.LastIndex(image, "/")+1:], ":")
+	if !ok || repository == "" || tag == "" || strings.EqualFold(tag, "latest") || strings.EqualFold(tag, "main") {
+		return cachetypes.Reference{}, errors.New("source fallback requires an explicit immutable image tag")
+	}
+	slash := strings.LastIndex(image, "/")
+	if slash < 1 {
+		return cachetypes.Reference{}, errors.New("image must include its registry and repository")
+	}
+	ref := cachetypes.Reference{Repository: image[:slash], Path: repository, Tag: tag}
+	_, err := (cachetypes.Config{Images: map[string]cachetypes.Reference{"image": ref}}).Resolve("image", "", "")
+	return ref, err
 }
 
 func prepare(opts options, getenv func(string) string) (bool, error) {
@@ -858,11 +922,19 @@ func render(document *yaml.Node, opts options, target identity, values runtimeVa
 			override{[]string{"tasks", "prepare-rms-stratumsim-assets", "registry_config_file"}, registryFile},
 			override{[]string{"tasks", "prepare-rms-stratumsim-assets", "image_pull_secret"}, "dante-simulator-registry"},
 			override{[]string{"tasks", "deploy-stratum-sim", "image"}, values.StratumImage},
+			override{[]string{"tasks", "deploy-stratum-sim", "build_image"}, true},
+			override{[]string{"tasks", "deploy-stratum-sim", "build", "repository"}, values.StratumSourceRepository},
+			override{[]string{"tasks", "deploy-stratum-sim", "build", "revision"}, values.StratumSourceRevision},
+			override{[]string{"tasks", "deploy-stratum-sim", "image_registry", "images", "stratumsim"}, values.StratumCacheImage},
 			override{[]string{"tasks", "deploy-stratum-sim", "dataset_file"}, datasetName},
 			override{[]string{"tasks", "deploy-stratum-sim", "racks"}, values.Racks},
 			override{[]string{"tasks", "deploy-stratum-sim", "image_pull_secrets"}, secrets},
-			override{[]string{"tasks", rmsDeployTask, "image_repository"}, values.RMSRepository},
-			override{[]string{"tasks", rmsDeployTask, "image_tag"}, values.RMSTag},
+			override{[]string{"tasks", rmsDeployTask, "image_repository"}, ""},
+			override{[]string{"tasks", rmsDeployTask, "image_tag"}, ""},
+			override{[]string{"tasks", rmsDeployTask, "repository"}, values.RMSSourceRepository},
+			override{[]string{"tasks", rmsDeployTask, "revision"}, values.RMSSourceRevision},
+			override{[]string{"tasks", rmsDeployTask, "source_path"}, path.Join(path.Dir(labOutput.Value), ".dante-rms", "source")},
+			override{[]string{"tasks", rmsDeployTask, "image_registry", "images", "rms"}, values.RMSCacheImage},
 			override{[]string{"tasks", rmsDeployTask, "image_pull_secret"}, pullSecret},
 		)
 	}

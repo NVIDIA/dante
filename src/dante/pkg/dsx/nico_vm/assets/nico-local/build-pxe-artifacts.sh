@@ -4,6 +4,10 @@
 
 set -eu
 
+if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
+  . "$DANTE_NICO_IMAGE_CACHE_SCRIPT"
+fi
+
 if [ "$#" -ne 1 ]; then
   echo "usage: $0 /path/to/infra-controller" >&2
   exit 2
@@ -47,6 +51,28 @@ if [ ! -f "$vendor_source/pxe/ipxe/upstream/src/Makefile" ] ||
   fi
 fi
 
+if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
+  test -s "$dpu_image"
+  docker pull "$artifact_base_image"
+  DANTE_NICO_PXE_CACHE_SUFFIX=$(
+    {
+      sha256sum "$dpu_image" | awk '{print $1}'
+      docker image inspect --format '{{.Id}}' "$artifact_base_image"
+      git -C "$source_dir" rev-parse HEAD
+      printf '%s\n' "$builder_arch" "$pxe_dpu_url" "${NICO_VM_ASSET_SHA256:?DANTE asset digest required for cached PXE images}"
+      (cd "$example_dir" && find boot-artifacts -type f -exec sha256sum {} \; | LC_ALL=C sort)
+    } | sha256sum | awk '{print substr($1,1,32)}'
+  )
+  export DANTE_NICO_PXE_CACHE_SUFFIX
+fi
+if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
+  if dante_vm_cache_pull nico-vm-pxe-artifacts "linux/$builder_arch" "$artifact_image" true; then
+    exit 0
+  else
+    cache_status=$?
+    [ "$cache_status" -eq 3 ] || exit "$cache_status"
+  fi
+fi
 work_dir=$(mktemp -d -p /tmp nico-local-pxe.XXXXXX)
 prep_container=
 artifact_container=
@@ -134,23 +160,9 @@ install -m 0644 "$example_dir/boot-artifacts/dhcp.network" \
 # The upstream profile already enables disk-imaging.service for this script.
 # A second service would write the same disk concurrently.
 
-if ! docker image inspect "$builder_image" >/dev/null 2>&1; then
-  prep_container="nico-local-pxe-builder-$(id -u)-$$"
-  docker create --name "$prep_container" --entrypoint sh "$builder_base_image" -ec '
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y --no-install-recommends \
-      binutils bubblewrap btrfs-progs cpio debian-archive-keyring debootstrap \
-      dosfstools e2fsprogs erofs-utils fakeroot file mtools openssl \
-      python3-pefile kmod qemu-utils sbsigntool squashfs-tools systemd systemd-boot \
-      systemd-boot-efi systemd-repart systemd-ukify uidmap util-linux \
-      xfsprogs xz-utils zstd
-    rm -rf /var/lib/apt/lists/*
-  ' >/dev/null
-  docker start --attach "$prep_container"
-  docker commit "$prep_container" "$builder_image" >/dev/null
-  docker rm "$prep_container" >/dev/null
-  prep_container=
-fi
+NICO_LOCAL_PXE_BUILDER_IMAGE="$builder_image" \
+NICO_LOCAL_PXE_BUILDER_BASE_IMAGE="$builder_base_image" \
+  sh "$example_dir/build-pxe-builder.sh"
 
 docker run --rm \
   --volume "$artifact_input_dir:/artifacts" \
@@ -214,6 +226,9 @@ docker buildx build --platform "linux/$builder_arch" --push \
   --file "$example_dir/boot-artifacts/Dockerfile" \
   --tag "$artifact_image" "$context_dir"
 
+if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
+  dante_vm_cache_publish nico-vm-pxe-artifacts "$artifact_image" true
+fi
 trap - EXIT
 cleanup
 printf '%s\n' "$artifact_image"

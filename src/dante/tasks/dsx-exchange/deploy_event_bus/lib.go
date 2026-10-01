@@ -39,8 +39,16 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		return r, err
 	}
 	defer closeSSH()
-	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	releases, err := imagebuild.PrepareExchange(client, t.conf.BuildImages, t.conf.GitLabRepo, t.conf.ImageBuild, t.conf.Releases)
+	registry := t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults())
+	for _, selection := range t.conf.Releases {
+		if selection.Ref != "" {
+			registry = registry.WithoutReferences(selection.Ref)
+		}
+	}
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)).WithChartRegistry(registry)
+	imageBuild := t.conf.ImageBuild
+	imageBuild.ImageRegistry = t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults())
+	releases, err := imagebuild.PrepareExchange(client, t.conf.BuildImages, t.conf.GitLabRepo, imageBuild, t.conf.Releases)
 	if err != nil {
 		return r, err
 	}

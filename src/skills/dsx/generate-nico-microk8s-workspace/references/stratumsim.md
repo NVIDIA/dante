@@ -21,9 +21,13 @@ Canonical templates are under `docs/examples/dsx/stratumsim/`:
 
 Run the existing generator entrypoint with `--stratumsim-only` and the normal
 workspace, host, SSH key, repository, immutable revision, and port arguments.
-Use `--stratumsim-image <versioned-image-or-digest>` to select a tested native
-simulator build without editing generated YAML. This option is exclusive to
-StratumSIM-only mode; it does not build or publish the image.
+Use `--stratumsim-image <versioned-image>` together with
+`--stratumsim-source-revision <full-commit>` to select a tested native simulator
+build and its matching source fallback without editing generated YAML. These
+options are exclusive to StratumSIM-only mode. The generated task pulls the
+selected image, or builds the pinned source when the image is missing. Optional
+`--stratumsim-source-repository` overrides the Stratum Git URL. Digest-only
+inputs cannot serve as publication tags.
 Use the unmodified simulator image. The DANTE-owned pod-local BMC adapter reads
 the native static BMC lease to correct Redfish identity projection after host
 DHCP, and maintains explicit BIOS/Host Interface state for NICo lockdown writes

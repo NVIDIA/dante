@@ -239,6 +239,16 @@ target host itself.
    commands with the container name `dante-local-run-<workspace-name>` and the
    DANTE-owned OpenAPI container name `dante-nico-openapi-<workspace-name>`.
 
+   `--image-repository` and `--chart-repository` set the independent global
+   image and Helm chart caches in every generated profile, including DPF,
+   StratumSIM, and full-stack. The chart default is
+   `oci://nvcr.io/0494871591892252/devtech-core`. Preserve an explicit argument
+   instead of replacing it with the template's repository. Set `ngc.api_key`
+   in the generated workspace for Docker and Helm registry authentication;
+   credentials must never appear in generator command arguments. Operators can
+   set `global.chart_registry.enabled: false` to retain original chart sources,
+   or disable only a named chart under `global.chart_registry.charts`.
+
    `--remote-user` supplies the required SSH username. `--ssh-key-path` is
    optional and selects key authentication instead of requiring a password.
    When supplied, the generator must resolve an existing private-key file,
@@ -412,9 +422,13 @@ this generator or its templates surfaces as a reviewable diff.
 
 Use `--dpf` to generate the 13-VM NICo deployment with DPF on the target's
 existing single-node MicroK8s cluster. `--dpf-host-arch arm64` is the default
-and sets `deploy-nico.build-nico-images.target: images-arm64`; choose `amd64`
+and sets `deploy-nico.build-nico-images.target: images`; choose `amd64`
 for an x86 target so the build uses `images-all` and includes x86 host PXE
-artifacts. DPF builds its own modeled ARM firmware.
+artifacts. DPF builds its own modeled ARM firmware. Its lifecycle checks DPF
+OperationalReady, Expected Machine associations, and MachineReady. The
+separate machine-validation image belongs to the non-DPF lifecycle. Selecting
+native services keeps source fallback compatible with pinned sources that
+lack `images-machine-validation-arm`.
 
 The DPF workspace is derived from `dante-nico-dpf.yaml`, whose `deploy-nico` and
 `destroy-nico` blocks select `dpf_lifecycle.enabled: true` and carry each

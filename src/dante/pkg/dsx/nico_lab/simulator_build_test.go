@@ -22,7 +22,7 @@ func TestSimulatorBuildRequiresPinnedRevisionsAndDryRunDoesNotConnect(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.Planned || result.StratumImage != "registry.example.invalid/lab/stratumsim:"+strings.Repeat("a", 12) {
+	if !result.Planned || result.StratumImage != "registry.example.invalid/lab/stratumsim-remote:"+strings.Repeat("a", 12) || result.RMSImage != "registry.example.invalid/lab/rms-api:"+strings.Repeat("b", 12) {
 		t.Fatalf("incorrect build plan: %+v", result)
 	}
 }

@@ -99,18 +99,19 @@ func (t Task) Execute() (*types.Result, error) {
 
 func (t Task) request() rms_test.Request {
 	return rms_test.Request{
-		RuntimeDir:  t.conf.RuntimeDir,
-		RMSPath:     t.conf.RMSPath,
-		RMSRevision: t.conf.RMSRevision,
-		RackProfile: t.conf.RackProfile,
-		RackIndex:   t.conf.RackIndex,
-		RackLabel:   t.conf.RackLabel,
-		RackName:    t.conf.RackName,
-		RackID:      t.conf.RackID,
-		ProjectName: t.conf.ComposeProject,
-		OutputDir:   t.conf.OutputDir,
-		Timeout:     t.conf.Timeout,
-		TestGroup:   t.conf.TestGroup,
+		ImageRegistry: t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults()),
+		RuntimeDir:    t.conf.RuntimeDir,
+		RMSPath:       t.conf.RMSPath,
+		RMSRevision:   t.conf.RMSRevision,
+		RackProfile:   t.conf.RackProfile,
+		RackIndex:     t.conf.RackIndex,
+		RackLabel:     t.conf.RackLabel,
+		RackName:      t.conf.RackName,
+		RackID:        t.conf.RackID,
+		ProjectName:   t.conf.ComposeProject,
+		OutputDir:     t.conf.OutputDir,
+		Timeout:       t.conf.Timeout,
+		TestGroup:     t.conf.TestGroup,
 	}
 }
 

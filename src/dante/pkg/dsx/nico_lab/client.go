@@ -6,8 +6,10 @@
 package nico_lab
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path"
@@ -15,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/chartcache"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	"gopkg.in/yaml.v3"
@@ -22,6 +25,7 @@ import (
 
 type Client struct {
 	sshClient dante_ssh.Client
+	local     bool
 }
 
 // ensureBuildToolsScript installs the NICo build host tools DANTE knows how
@@ -35,7 +39,7 @@ type Client struct {
 const ensureBuildToolsScript = `for candidate_command in %s; do
   command -v "${candidate_command}" >/dev/null 2>&1 && continue
   case "${candidate_command}" in
-    git|make)
+    git|make|skopeo|python3)
       sudo apt-get update -qq
       sudo apt-get install -y -qq "${candidate_command}"
       ;;
@@ -79,6 +83,16 @@ if docker buildx inspect "${builder_name}" >/dev/null 2>&1; then
 fi
 docker buildx create "${builder_create_args[@]}"
 docker buildx inspect --bootstrap "${builder_name}" >/dev/null`
+
+func buildxBuilderSetupScript(reuse bool) string {
+	if reuse {
+		return `docker buildx inspect --bootstrap "${builder_name}" >/dev/null || {
+  echo "configured existing NICo Buildx builder is unavailable: ${builder_name}" >&2
+  exit 1
+}`
+	}
+	return reconcileBuildxBuilderScript
+}
 
 const configureBuildkitDNSScript = `dns_source=
 for candidate in /run/systemd/resolve/resolv.conf /etc/resolv.conf; do
@@ -204,7 +218,13 @@ func NewClient(clients ...dante_ssh.Client) Client {
 	return Client{sshClient: client}
 }
 
+// NewLocalClient executes the same build-only operations on the current Linux builder.
+func NewLocalClient() Client { return Client{local: true} }
+
 func (c Client) run(script string) (string, error) {
+	if c.local {
+		return runLocalScript(script, nil, true)
+	}
 	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
 		return "", err
 	}
@@ -213,6 +233,9 @@ func (c Client) run(script string) (string, error) {
 }
 
 func (c Client) runWithEnv(script string, env map[string]string) (string, error) {
+	if c.local {
+		return runLocalScript(script, env, true)
+	}
 	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
 		return "", err
 	}
@@ -221,6 +244,9 @@ func (c Client) runWithEnv(script string, env map[string]string) (string, error)
 }
 
 func (c Client) runCapture(script string) (string, error) {
+	if c.local {
+		return runLocalScript(script, nil, false)
+	}
 	if err := dante_ssh.RequireClient(c.sshClient); err != nil {
 		return "", err
 	}
@@ -228,7 +254,9 @@ func (c Client) runCapture(script string) (string, error) {
 	return string(output), err
 }
 
-const validateSourceCheckoutScript = `if ! "${created}"; then
+var validateSourceCheckoutScript = strings.Replace(sourceCheckoutGuardTemplate, "# DANTE_BUILD_OUTPUT_VALIDATION", sourceBuildOutputValidationScript(), 1)
+
+const sourceCheckoutGuardTemplate = `if ! "${created}"; then
   checkout_status="$(git -C "${source_path}" status --porcelain)"
   # The DPF build uses the ARM64 output directory, which older NICo
   # revisions do not ignore. Allow only its untracked directory entry; tracked
@@ -240,6 +268,7 @@ const validateSourceCheckoutScript = `if ! "${created}"; then
   # stub behind in this checkout too. Allow only those exact untracked
   # directory entries; tracked edits or populated content there still fail.
   checkout_status="$(printf '%s\n' "${checkout_status}" | sed -E '\#^\?\? (helm-prereqs/(doca-platform|nv-rms)|pxe/(ipxe/upstream|mkosi))/$#d')"
+  # DANTE_BUILD_OUTPUT_VALIDATION
   if [ -n "${checkout_status}" ]; then
     echo "NICo source checkout has uncommitted changes: ${source_path}" >&2
     exit 1
@@ -265,7 +294,7 @@ if [ ! -d "${source_path}/.git" ]; then
   git clone --no-checkout "${repository}" "${source_path}"
   created=true
 fi
-actual_origin="$(git -C "${source_path}" remote get-url origin)"
+actual_origin="$(git -C "${source_path}" config --get remote.origin.url)"
 normalize_repository() { printf '%%s' "$1" | sed 's/\.git$//'; }
 if [ "$(normalize_repository "${actual_origin}")" != "$(normalize_repository "${repository}")" ]; then
   echo "NICo source origin ${actual_origin} does not match configured repository ${repository}" >&2
@@ -441,6 +470,9 @@ func renderRegistryValidationScript(base string, images []string, tag string) st
 }
 
 func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
+	if err := validateBFBKernelVersion(req); err != nil {
+		return BuildImagesResult{}, err
+	}
 	if err := normalizeDPFBuild(&req); err != nil {
 		return BuildImagesResult{}, err
 	}
@@ -483,29 +515,25 @@ func (c Client) BuildImages(req BuildImagesRequest) (BuildImagesResult, error) {
 		return BuildImagesResult{}, err
 	}
 	makeArgs := buildImagesMakeArgs(req, architecture)
+	req.Architecture = architecture
 	script := renderBuildImagesScript(req, root, builderName, registryEndpoint, timeout, architecture, makeArgs)
-	if _, err := c.run(script); err != nil {
+	script, err = renderCachedBuild(req, architecture, script)
+	if err != nil {
+		return BuildImagesResult{}, err
+	}
+	if err := c.authenticateImageRegistry(req.ImageRegistry); err != nil {
+		return BuildImagesResult{}, err
+	}
+	script, chartEnv, err := chartcache.WrapScript(script, req.ChartRegistry)
+	if err != nil {
+		return BuildImagesResult{}, err
+	}
+	if _, err := c.runWithEnv(script, chartEnv); err != nil {
 		return BuildImagesResult{}, fmt.Errorf("build and publish NICo images on remote host: %w", err)
 	}
-	images := []string{"nico", "nico-rest-api", "nico-rest-workflow", "nico-rest-site-manager", "nico-rest-site-agent", "nico-rest-db", "nico-rest-cert-manager", "nico-flow", "nico-psm", "nico-nsm", "nico-mcp"}
-	if req.Target == "images-all" {
-		images = append(images, "machine-validation", "boot-artifacts-x86_64")
-		if !req.DPFEnabled {
-			images = append(images, "boot-artifacts-aarch64")
-		}
-	}
-	if req.Target == "images-arm64" {
-		images = append(images, "machine-validation")
-		if !req.DPFEnabled {
-			images = append(images, "boot-artifacts-aarch64")
-		}
-	}
-	if req.IncludeMachineATron {
-		images = append(images, "machine-a-tron")
-	}
+	images := RequiredImages(req)
 	var charts []string
 	if req.DPFEnabled {
-		images = append(images, dpfServiceImages...)
 		for _, chart := range dpfServiceCharts {
 			charts = append(charts, "oci://"+registry+"/"+chart+":"+strings.ReplaceAll(req.DPFChartVersion, "+", "_"))
 		}
@@ -530,7 +558,7 @@ func renderBuildImagesCommands(req BuildImagesRequest, root, builderName, regist
 		dpfPreflight = renderDPFBuildPreflight()
 		dpfBuild = renderDPFBuildCommands(req, architecture)
 	}
-	architecturePreflight := ""
+	architecturePreflight := renderPXEBuildPreflight(req)
 	if req.Target == "images-arm64" {
 		architecturePreflight = `for selector in NICO_ARCHES DPU_ARCHES; do
   grep -Eq "^${selector}[[:space:]]*\\?=" "${root}/Makefile" || {
@@ -559,6 +587,7 @@ grep -Eq '^images-machine-validation-arm[[:space:]]*:' "${root}/Makefile" || {
 			shellQuote(dockerfilePath), shellQuote("machine-a-tron Dockerfile not found: "+dockerfilePath))
 		machineATronBuild = shellJoin(machineATronBuildArgs(builderName, dockerfile, image, architecture)) + "\n"
 	}
+	sourceBuild := "set -euo pipefail\nmake " + shellJoin(makeArgs) + "\n" + machineATronBuild + "\n" + dpfBuild
 	return fmt.Sprintf(`set -euo pipefail
 root=%s
 builder_name=%s
@@ -567,6 +596,7 @@ builder_config="$(mktemp)"
 preflight_log="$(mktemp)"
 trap 'rm -f "${builder_config}" "${preflight_log}"' EXIT
 [ -f "${root}/Makefile" ] || { echo "NICo Makefile not found under ${root}" >&2; exit 1; }
+command -v python3 >/dev/null || { echo 'NICo source builds require Python 3 for isolated registry authentication' >&2; exit 1; }
 %s
 %s
 %s
@@ -578,11 +608,13 @@ fi
 %s
 export BUILDX_BUILDER="${builder_name}"
 cd "${root}"
-make %s
 %s
-%s`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), dpfPreflight, architecturePreflight, machineATronPreflight,
-		shellBool(req.RegistryInsecure), configureBuildkitDNSScript, reconcileBuildxBuilderScript,
-		validateBuildkitDNSScript, shellJoin(makeArgs), machineATronBuild, dpfBuild)
+%s
+export root builder_name builder_config preflight_log
+dante_nico_with_public_nvcr_auth "${registry_endpoint}" bash -c %s
+`, shellQuote(root), shellQuote(builderName), shellQuote(registryEndpoint), dpfPreflight, architecturePreflight, machineATronPreflight,
+		shellBool(req.RegistryInsecure), configureBuildkitDNSScript, buildxBuilderSetupScript(req.ReuseBuilder),
+		validateBuildkitDNSScript, renderBaseImageCacheCommands(req)+renderPXEBuildCommands(req, architecture)+renderBFBBuildCommands(req, architecture), publicNVCRBuildAuth, shellQuote(sourceBuild))
 }
 
 func buildImagesArchitecture(target, detected string) (string, error) {
@@ -1712,4 +1744,24 @@ func shellQuote(value string) string {
 
 func remoteShellPrefix() string {
 	return "set -euo pipefail\nexport PATH=\"${HOME}/.local/bin:${HOME}/bin:/usr/local/bin:/snap/bin:${PATH}\"\n"
+}
+
+func runLocalScript(script string, env map[string]string, stream bool) (string, error) {
+	command := dante_exec.Command("bash", "-c", remoteShellPrefix()+script)
+	if len(env) > 0 && dante_exec.DefaultExecMode != "dry-run" {
+		command.Env = os.Environ()
+		for key, value := range env {
+			command.Env = append(command.Env, key+"="+value)
+		}
+	}
+	var output bytes.Buffer
+	command.Stdout = &output
+	command.Stderr = &output
+	if stream {
+		combined := io.MultiWriter(&output, os.Stdout)
+		command.Stdout = combined
+		command.Stderr = combined
+	}
+	err := command.Run()
+	return output.String(), err
 }

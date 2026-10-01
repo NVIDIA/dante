@@ -1,7 +1,15 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+ngc:
+  # Your NGC key for Docker and Helm NVCR login; empty uses NGC_PERSONAL_API_KEY or existing tool authentication.
+  api_key: ""
+
 global:
+  chart_registry:
+    repository: oci://nvcr.io/0494871591892252/devtech-core
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
   environment: microk8s
   block_on_exit: always
   visualizer:
@@ -16,6 +24,11 @@ ssh:
 
 tasks:
   deploy-rms:
+    image_registry:
+      images:
+        rms:
+          path: rms-api
+          tag: 9a8549cfb322
     repository: https://github.com/dsx-ai-factory/nv-rms.git
     revision: 9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb
     source_path: /home/REPLACE_WITH_SSH_USER/dante-nv-rms
@@ -32,6 +45,14 @@ tasks:
         maxTrackedJobs: 20000
 
   deploy-rms-tests:
+    image_registry:
+      images:
+        rms-test-device-environment:
+          path: rms-test-device-environment
+          tag: e3828b16616e
+        rms-test-runner:
+          path: dante-local-run
+          tag: 0.0.1
     dante_source_path: /absolute/path/to/dante/src/dante
     device_source_path: /absolute/path/to/clean-device-environment
     device_revision: e3828b16616eb15270125352fe16756a0d1f0ee9
