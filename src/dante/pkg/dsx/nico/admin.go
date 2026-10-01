@@ -52,7 +52,7 @@ const (
 	forgeSetDynamicConfigMethod        = protoreflect.Name("SetDynamicConfig")
 	forgeDiscoverMachineMethod         = protoreflect.Name("DiscoverMachine")
 	forgeGetExpectedMachineLinksMethod = protoreflect.Name("GetAllExpectedMachinesLinked")
-	forgeIdentifyMACMethod             = protoreflect.Name("IdentifyMac")
+	forgeFindInterfacesMethod          = protoreflect.Name("FindInterfaces")
 	forgeSetMachineBootOverrideMethod  = protoreflect.Name("SetMachineBootOverride")
 	forgeFindMachinesByIDsMethod       = protoreflect.Name("FindMachinesByIds")
 	forgeAdminForceDeleteMachineMethod = protoreflect.Name("AdminForceDeleteMachine")
@@ -636,14 +636,14 @@ func (c Client) SetMachineBootOverrides(ctx context.Context, certificate *Client
 		return err
 	}
 	return c.withForgeAdmin(ctx, certificate, target, func(callCtx context.Context, connection grpc.ClientConnInterface, service protoreflect.ServiceDescriptor) error {
+		response, err := invokeDynamicUnaryResponse(callCtx, connection, service, forgeFindInterfacesMethod, nil)
+		if err != nil {
+			return fmt.Errorf("find NICo Machine interfaces: Forge RPC returned %s: %w", status.Code(err), err)
+		}
 		for _, macAddress := range macAddresses {
-			response, err := invokeDynamicUnaryResponse(callCtx, connection, service, forgeIdentifyMACMethod, map[protoreflect.Name]any{"mac_address": macAddress})
+			interfaceID, err := machineBootInterfaceID(response, macAddress)
 			if err != nil {
-				return fmt.Errorf("resolve NICo Machine interface for %s: Forge RPC returned %s: %w", macAddress, status.Code(err), err)
-			}
-			interfaceID := dynamicOptionalString(response, "primary_key")
-			if interfaceID == "" {
-				return fmt.Errorf("resolve NICo Machine interface for %s: Forge returned an empty id", macAddress)
+				return err
 			}
 			values := map[protoreflect.Name]any{
 				"machine_interface_id": map[protoreflect.Name]any{"value": interfaceID},
@@ -655,6 +655,39 @@ func (c Client) SetMachineBootOverrides(ctx context.Context, certificate *Client
 		}
 		return nil
 	})
+}
+
+// IdentifyMac can resolve an explored BMC endpoint before DHCP creates an
+// interface. Its primary key is then an IP address, not a boot-interface UUID.
+// Resolve against the interface collection and reject absent or ambiguous MACs.
+func machineBootInterfaceID(response protoreflect.Message, macAddress string) (string, error) {
+	field := response.Descriptor().Fields().ByName("interfaces")
+	if field == nil || !field.IsList() || field.Kind() != protoreflect.MessageKind {
+		return "", errors.New("invalid Forge interface response")
+	}
+	interfaces := response.Get(field).List()
+	var result string
+	for index := 0; index < interfaces.Len(); index++ {
+		item := interfaces.Get(index).Message()
+		if !strings.EqualFold(dynamicOptionalString(item, "mac_address"), macAddress) {
+			continue
+		}
+		id, err := dynamicOptionalNestedString(item, "id", "value")
+		if err != nil {
+			return "", err
+		}
+		if _, err := uuid.Parse(id); err != nil {
+			return "", fmt.Errorf("resolve NICo Machine interface for %s: invalid interface UUID", macAddress)
+		}
+		if result != "" {
+			return "", fmt.Errorf("resolve NICo Machine interface for %s: multiple interfaces match", macAddress)
+		}
+		result = id
+	}
+	if result == "" {
+		return "", fmt.Errorf("resolve NICo Machine interface for %s: DHCP has not created an interface", macAddress)
+	}
+	return result, nil
 }
 
 func normalizeMachineBootOverrideRequest(req MachineBootOverrideRequest) ([]string, string, error) {

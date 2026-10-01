@@ -1,0 +1,77 @@
+--- a/cmd/dsx-os-cli/internal/service/compute.go
++++ b/cmd/dsx-os-cli/internal/service/compute.go
+@@ -250,6 +250,9 @@
+ 		return nil, err
+ 	}
+ 
++	// The compute API requires both lists, including an explicitly empty choice.
++	primaryGroups := append([]string{}, opts.PrimarySecurityGroups...)
++	gpuGroups := append([]string{}, opts.GpuSecurityGroups...)
+ 	req := compute_api.CreateComputeRequest{
+ 		FulfillmentStrategy: strategy,
+ 		InstanceType:        instanceType,
+@@ -260,8 +263,8 @@
+ 			Username: username,
+ 		},
+ 		SecurityGroups: compute_api.SecurityGroups{
+-			PrimaryNetworkInterface: optionalStringSlice(opts.PrimarySecurityGroups),
+-			GpuNetworkInterface:     optionalStringSlice(opts.GpuSecurityGroups),
++			PrimaryNetworkInterface: &primaryGroups,
++			GpuNetworkInterface:     &gpuGroups,
+ 		},
+ 		VpcId:                vpcID,
+ 		BlockDeviceMapping:   optionalStringSlice(opts.BlockDeviceMapping),
+--- /dev/null
++++ b/cmd/dsx-os-cli/internal/service/empty_groups_test.go
+@@ -0,0 +1,51 @@
++// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++// SPDX-License-Identifier: Apache-2.0
++package service
++
++import (
++	"context"
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++
++	"github.com/stretchr/testify/require"
++)
++
++func TestProvisionSecurityGroupWireContract(t *testing.T) {
++	for _, tt := range []struct {
++		name         string
++		primary, gpu []string
++	}{
++		{name: "unset"},
++		{name: "explicitly empty", primary: []string{}, gpu: []string{}},
++		{name: "selected", primary: []string{"sg-1"}, gpu: []string{"sg-2"}},
++	} {
++		t.Run(tt.name, func(t *testing.T) {
++			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++				require.Equal(t, "/v1/requests", r.URL.Path)
++				var body map[string]json.RawMessage
++				require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
++				var groups map[string]json.RawMessage
++				require.NoError(t, json.Unmarshal(body["security_groups"], &groups))
++				for key, want := range map[string][]string{"primary_network_interface": tt.primary, "gpu_network_interface": tt.gpu} {
++					require.Contains(t, groups, key)
++					require.NotEqual(t, "null", string(groups[key]))
++					var actual []string
++					require.NoError(t, json.Unmarshal(groups[key], &actual))
++					require.Equal(t, append([]string{}, want...), actual)
++				}
++				w.Header().Set("Content-Type", "application/json")
++				w.WriteHeader(http.StatusCreated)
++				_, err := w.Write([]byte(`{"request_id":"test-request","status":"PENDING"}`))
++				require.NoError(t, err)
++			}))
++			defer srv.Close()
++			opts := validProvisionOptions("org-1")
++			opts.PrimarySecurityGroups, opts.GpuSecurityGroups = tt.primary, tt.gpu
++			ack, err := ProvisionInstances(context.Background(), newComputeClient(t, srv.URL), opts)
++			require.NoError(t, err)
++			require.Equal(t, "test-request", ack.RequestID)
++		})
++	}
++}

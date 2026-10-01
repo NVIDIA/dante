@@ -422,7 +422,8 @@
   const vpcName = (id) => id ? byId("vpcs", id)?.name || id : "—";
   const infinibandPartitionName = (id) => id ? byId("infinibandPartitions", id)?.name || id : "—";
   const nvLinkPartitionName = (id) => id ? byId("nvLinkLogicalPartitions", id)?.name || id : "—";
-  const osName = (id) => id ? byId("operatingSystems", id)?.name || id : "No managed OS";
+  const osName = (id) => id ? byId("operatingSystems", id)?.name || id : "Not returned";
+  const instanceOsName = (instance) => instance.operatingSystemId ? osName(instance.operatingSystemId) : instance.ipxeScript?.trim() ? "Custom iPXE" : "Not returned";
   const icon = (id, className = "icon icon-sm") => `<svg class="${className}" aria-hidden="true"><use href="#${id}"/></svg>`;
   const activeSite = () => state.activeSiteId === allSitesScope ? unavailableSite : byId("sites", state.activeSiteId) || unavailableSite;
   const itemSiteIds = (item) => [...new Set([item?.siteId, ...(item?.siteIds || [])].filter(Boolean))];
@@ -1337,7 +1338,7 @@
         ${metric("Machines", machineCollection.label, `Selected site: ${escapeHTML(activeSite().name)}`, "", "i-server")}
         ${metric("Available", displayCount("machines", siteMachines.filter(isMachineAvailable).length), "Usable and ready without an assignment", "success", "i-check")}
         ${metric("Allocated", displayCount("machines", siteMachines.filter((machine) => machine.allocationStatus === "Allocated").length), "Machine assignment present", "", "i-users")}
-        ${metric("In lifecycle", displayCount("machines", siteMachines.filter((machine) => hasStatus(machine.status, ["pending", "provisioning", "configuring", "rebooting"])).length), "Provisioning or transition", "warning", "i-refresh")}
+        ${metric("In lifecycle", displayCount("machines", siteMachines.filter((machine) => hasStatus(machine.status, ["initializing", "pending", "provisioning", "configuring", "rebooting"])).length), "Provisioning or transition", "warning", "i-refresh")}
         ${metric("Needs attention", displayCount("machines", siteMachines.filter((machine) => machine.health.status !== "Healthy" || hasStatus(machine.status, ["error", "failed", "degraded", "notready", "not ready", "unavailable"])).length), `${displayCount("machines", degradedHealth.length)} degraded · ${displayCount("machines", unknownHealth.length)} health unknown`, "danger", "i-alert")}
       </div>
       ${panel("Machine inventory", `${matchingMachines.length} matching · ${machineCollection.label} ${sourceLabel} site records returned`, `${toolbar}${table(visibleColumns.map((column) => column.label), rows, "Machine inventory", machineCollection.state === "unavailable" ? "Machine inventory is unavailable for this site." : `No ${sourceLabel} machine records match the current scope and filters.`)}${footer}`, `<button class="text-link" data-view="racks">Open rack view</button>`)}`;
@@ -1487,7 +1488,7 @@
       const machine = machinesById.get(instance.machineId);
       return {
         attrs: detailAttributes("instance", instance.id),
-        cells: [resourceTitle(instance.name, instance.id), statusBadge(instance.status), escapeHTML(tenantName(instance.tenantId)), escapeHTML(instanceTypeName(instance.instanceTypeId)), escapeHTML(vpcName(instance.vpcId)), escapeHTML(osName(instance.operatingSystemId)), resourceTitle(machine?.controllerMachineId || instance.machineId || "Not returned", instance.interfaces[0]?.address || "Not returned")]
+        cells: [resourceTitle(instance.name, instance.id), statusBadge(instance.status), escapeHTML(tenantName(instance.tenantId)), escapeHTML(instanceTypeName(instance.instanceTypeId)), escapeHTML(vpcName(instance.vpcId)), escapeHTML(instanceOsName(instance)), resourceTitle(machine?.controllerMachineId || instance.machineId || "Not returned", instance.interfaces[0]?.address || "Not returned")]
       };
     });
     const canonicalStates = ["Pending", "Provisioning", "Configuring", "Ready", "Updating", "Repairing", "Rebooting", "Terminating", "Error"];
@@ -2210,7 +2211,7 @@
       ].filter(Boolean);
       return { eyebrow: "Instance details", title: instance.name, status: instance.status, actions, links, history: historyState, sections: [
         ["Ownership & capacity", [["Instance ID", instance.id], ["Tenant", tenantName(instance.tenantId)], ["Instance type", instanceTypeName(instance.instanceTypeId)], ["Machine", machine?.controllerMachineId || instance.machineId || "Not returned"]]],
-        ["Network & OS", [["VPC", vpcName(instance.vpcId)], ["Address", instance.interfaces?.[0]?.address || "Not returned"], ["Ethernet interfaces", instance.interfaces?.length ?? "Not returned"], ["InfiniBand interfaces", instance.infinibandInterfaces?.length ?? "Not returned"], ["NVLink interfaces", instance.nvLinkInterfaces?.length ?? "Not returned"], ["Operating system", osName(instance.operatingSystemId)], ["Created", relativeTime(instance.createdAt)]]],
+        ["Network & OS", [["VPC", vpcName(instance.vpcId)], ["Address", instance.interfaces?.[0]?.address || "Not returned"], ["Ethernet interfaces", instance.interfaces?.length ?? "Not returned"], ["InfiniBand interfaces", instance.infinibandInterfaces?.length ?? "Not returned"], ["NVLink interfaces", instance.nvLinkInterfaces?.length ?? "Not returned"], ["Operating system", instanceOsName(instance)], ["Created", relativeTime(instance.createdAt)]]],
         ["Lifecycle", [["Current state", instance.status], ["Updated", relativeTime(instance.updatedAt)], ["Status observations", historyState.items?.length ?? 0]]]
       ] };
     }
