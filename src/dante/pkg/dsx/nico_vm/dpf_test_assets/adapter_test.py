@@ -199,6 +199,55 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
             with self.assertRaises(ValueError):
                 module("configure").configure_native_device_image(source, broken)
 
+    def test_factory_identity_is_restored_after_runtime_directory_loss(self):
+        tool = shutil.which("systemd-tmpfiles")
+        if not tool:
+            self.skipTest("systemd-tmpfiles is required")
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        dpu = self.runtime / "source/examples/nico-local-dpf/dpu"
+        recipe = (dpu / "Image.pkr.hcl").read_text()
+        self.assertIn("install -m 0644 /run/udev/nico-local/factory-mac /var/lib/nico-local/factory-mac", recipe)
+        guest = self.runtime / "guest"
+        persistent = guest / "var/lib/nico-local/factory-mac"
+        persistent.parent.mkdir(parents=True)
+        identity = "02:00:00:01:00:03\n"
+        # Run without root privileges; preserve the production paths and copy
+        # rule while assigning fixture ownership to the test process.
+        config = self.runtime / "identity-test.conf"
+        config.write_text((dpu / "nico-local-dpf.tmpfiles.conf").read_text().replace(
+            "0644 root root", f"0644 {os.getuid()} {os.getgid()}"))
+        # Before first-boot provisioning has published identity, tmpfiles must
+        # not fail the boot or invent an identity.
+        subprocess.run([tool, "--root=" + str(guest), "--create", str(config)],
+                       check=True, capture_output=True, text=True)
+        self.assertFalse((guest / "run/udev/nico-local/factory-mac").exists())
+        persistent.write_text(identity)
+        for _ in range(2):
+            subprocess.run([tool, "--root=" + str(guest), "--create",
+                            str(config)], check=True,
+                           capture_output=True, text=True)
+            self.assertEqual((guest / "run/udev/nico-local/factory-mac").read_text(), identity)
+            shutil.rmtree(guest / "run")
+
+    def test_cni_gopath_build_resolves_rehomed_internal_imports(self):
+        module("configure").prepare(self.runtime, SNAPSHOT, self.config)
+        source = self.runtime/"source"
+        script = (source/"examples/nico-local-dpf/cni-image/build-linked.sh").read_text()
+        assignments = [line for line in script.splitlines()
+                       if line.startswith(("checkout=", "package="))]
+        self.assertEqual(len(assignments), 2)
+        work = self.runtime/"cni-gopath-test"
+        command = 'work=$1\n' + '\n'.join(assignments) + '\nprintf "%s\\n" "$checkout" "$package"\n'
+        checkout, package = subprocess.check_output(["bash", "-c", command, "bash", str(work)], text=True).splitlines()
+        for name in ["examples/nico-local-dpf/src/ovs-cni", "internal/diagnostic"]:
+            shutil.copytree(source/name, Path(checkout)/name)
+        # The unlinked entrypoint has the same internal imports and needs no
+        # network/vendor downloads. The live build checks the linked variant.
+        result = subprocess.run(["go", "build", "-buildvcs=false", "-o", str(work/"ovs"), package],
+            env={**os.environ, "GOPATH":str(work/"gopath"), "GO111MODULE":"off", "GOWORK":"off", "GOPROXY":"off"},
+            text=True, capture_output=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_devices_compile_against_dante_embedded_sdk(self):
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         sdk = os.environ["DANTE_TEST_DEVICE_SDK"]

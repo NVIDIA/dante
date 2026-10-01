@@ -247,6 +247,23 @@ def prepare(runtime, snapshot, config):
     source = runtime / "source"
     shutil.copytree(snapshot, source, dirs_exist_ok=True)
     configure_device_modules(source)
+    # /run is cleared by the DPF power cycle. Preserve factory identity on the
+    # guest disk and recreate the agent-visible file during every boot.
+    dpu_image = source / "examples/nico-local-dpf/dpu"
+    replace_checked(dpu_image / "Image.pkr.hcl",
+                    'install -d -m 0755 /run/udev/nico-local',
+                    'install -d -m 0755 /var/lib/nico-local /run/udev/nico-local')
+    replace_checked(dpu_image / "Image.pkr.hcl",
+                    'chmod 0644 /run/udev/nico-local/factory-mac',
+                    'chmod 0644 /run/udev/nico-local/factory-mac\n'
+                    '      install -m 0644 /run/udev/nico-local/factory-mac /var/lib/nico-local/factory-mac')
+    tmpfiles = dpu_image / "nico-local-dpf.tmpfiles.conf"
+    tmpfiles.write_text(tmpfiles.read_text() +
+        "C /run/udev/nico-local/factory-mac 0644 root root - /var/lib/nico-local/factory-mac\n")
+    # The linked CNI build creates its own GOPATH; keep its checkout and package
+    # names aligned with the rewritten Go imports, including internal packages.
+    replace_checked(source / "examples/nico-local-dpf/cni-image/build-linked.sh",
+                    "github.com/nvidia-dev/vmctl", "github.com/nvidia/dante/src/vm", 2)
     example = source / "examples/nico-local-dpf"
     lab = source / "library/nico/lab"
     stack_file = example / "vm.yaml"

@@ -43,7 +43,10 @@ def source_files(root, relative):
         if any(name.is_relative_to(tree) for tree in EXCLUDED_TREES):
             continue
         if item.name.endswith("_test.go"):
-            continue
+            # build-linked.sh runs this package's tests before packaging CNI.
+            # Disposable OVS reproduction fixtures are not part of that build.
+            if str(name.parent) != "examples/nico-local-dpf/src/ovs-cni" or item.name.endswith("_repro_test.go"):
+                continue
         if "tests" in name.parts and str(name) != "examples/nico-local-dpf/tests/static-dpf-flavor/test.sh":
             continue
         if item.suffix == ".md":
