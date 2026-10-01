@@ -507,14 +507,23 @@ runtime, its client, daemon, host policy, and KVM access must already be ready.
 
 Runs only with `dpf_lifecycle.enabled`. Prepares DPF images and networking for
 the existing single-node MicroK8s cluster: a ToR plus three host, DPU, host
-BMC, and DPU BMC groups (13 VMs). It exports the admin, OOB, and fabric
+BMC, and DPU BMC groups (13 VMs). Each pair shares native mlx5 and board power
+controller devices; the existing MicroK8s control plane is retained. It exports the admin, OOB, and fabric
 networks; builds boot and install images, the pinned OVS CNI, and the patched
 BMC simulator; publishes the images and the HBN and DPU hardware charts; and
 updates the prepared Core values with the modeled BF3 BFB and service settings
 (original values are kept under `dpf/runtime/backups`). DPU images use Ubuntu
 24.04 with the pinned DOCA vendor mlx5 driver and official MFT packages, which
 are downloaded from NVIDIA's public CUDA apt repository when the package paths
-are not set.
+are not set. Native DPU packet transport uses a CGO ARM64 backend and a
+separate software OVS instance. The old virtio-only software-RDMA topology
+requires teardown before adopting this stack.
+
+The stack allocates 32 GiB per worker and 12 GiB per DPU, plus BMC, ToR,
+control-plane and build headroom. Workers use ordinary native KVM and the
+workflow-installed firmware. This DPF enrollment profile does not enable the
+standalone example's nested VMaaS virtualization. Preparation checks required
+firmware paths before image builds.
 
 Use a dedicated lab site with admin `192.168.49.0/24`, OOB `192.168.50.0/24`,
 and fabric `10.120.0.0/24`. The runtime user needs KVM access, Docker, Helm

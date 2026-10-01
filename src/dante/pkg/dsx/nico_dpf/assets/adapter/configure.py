@@ -45,55 +45,55 @@ def configure_external_fmds_verifier(example, adapter):
                     'inspect the agent update logs and FMDS availability before retrying verification')
 
 
-def configure_software_rdma_image(source, stack):
-    """Keep the virtio DPF image's RDMA and firmware modules on one kernel ABI."""
-    if (stack.get("version") != "0.1" or stack.get("devices") or
-            any(vm.get("devices") or vm.get("nic_model", "virtio-net-pci") != "virtio-net-pci"
-                for vm in stack["vms"].values())):
-        raise ValueError("DPF software RDMA requires the version 0.1 virtio topology without native devices")
+def configure_native_device_image(source, stack):
+    """Require paired native hardware and cache the unchanged DPU provisioner."""
+    if stack.get("version") != "0.5":
+        raise ValueError("DPF native devices require stack version 0.5")
+    for number in range(1, 4):
+        nic = f"mlx5nic-{number}"
+        power = f"board-power-{number}"
+        for device in (nic, power):
+            definition = stack.get("devices", {}).get(device, {})
+            build = Path(definition.get("build", ""))
+            if not build.is_dir() or not build.resolve().is_relative_to(source.resolve()):
+                raise ValueError("missing native device build input: " + device)
+        for role, port, lifecycle in [("host", "host", ["observe"]), ("dpu", "chip", ["ensure_on"])]:
+            name = f"nico-local-dpf-{role}-{number}"
+            vm = stack["vms"][name]
+            if vm.get("devices", {}).get("board_power") != dict(source=power, port=port, lifecycle=lifecycle):
+                raise ValueError("invalid board power attachment: " + name)
+            if stack["vms"][f"nico-local-dpf-{role}-bmc-{number}"].get("power_target") != name:
+                raise ValueError("invalid BMC power target: " + name)
+        dpu = stack["vms"][f"nico-local-dpf-dpu-{number}"]["devices"]
+        for name, port, address in [("nic-client", "dpu", "0000:03:00.0"),
+                                    ("nic-fabric-b", "dpu-b", "0000:03:00.1")]:
+            if dpu.get(name) != dict(source=nic, port=port, pci_address=address):
+                raise ValueError("invalid native DPU PCI attachment: " + name)
+        if dpu.get("nic-server") != dict(source=nic, port="server"):
+            raise ValueError("missing native DPU packet server")
+        if stack["vms"][f"nico-local-dpf-host-{number}"]["devices"].get("nic") != dict(source=nic, port="host"):
+            raise ValueError("invalid native host NIC attachment")
     library = source / "library/dpu"
     recipe = library / "build/Image.pkr.hcl"
-    provision = library / "build/dante-software-rdma-provision.sh"
-    # vm hashes the build directory. Include the provisioner itself so later
-    # kernel/package changes invalidate this base image and its child layers.
+    # Cache the provisioner and generated backend bytes inside the recipe directory.
+    # Keep upstream's vendor driver, DMA helper, and separate software OVS intact.
+    provision = library / "build/dante-native-provision.sh"
     provision.write_bytes((library / "provision.sh").read_bytes())
     provision.chmod(0o755)
-    replace_checked(provision, "  libtss2-esys-3.0.2-0t64 \\\n",
-                    "  linux-image-generic-hwe-24.04 \\\n  libtss2-esys-3.0.2-0t64 \\\n")
-    replace_checked(provision, """# Keep Noble userspace for HBN and use the vendor driver for representor
-# miss_rl_cfg. Its runtime DKMS package also supplies fwctl for telemetry.
-bash /tmp/install-mlx5-driver.sh""", r'''# Virtio DPF uses software RDMA, not the native mlx5 vendor-driver profile.
-# Select the kernel installed by the HWE meta-package, not the builder's
-# running kernel. Stock RXE must not use an OFED replacement RDMA core.
-kernel_package=$(dpkg-query -W -f='${Depends}\n' linux-image-generic-hwe-24.04 |
-  tr ',' '\n' | sed -n 's/^[[:space:]]*\(linux-image-[0-9][^[:space:]]*\).*/\1/p')
-kernel=${kernel_package#linux-image-}
-if [[ ! $kernel =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-generic$ ]]; then
-  echo 'Cannot identify the installed DPF HWE kernel.' >&2
-  exit 1
-fi
-depmod -a "$kernel"
-for module in ib_core ib_uverbs rdma_rxe fwctl mlx5_fwctl; do
-  module_path=$(modinfo -k "$kernel" -F filename "$module")
-  case "$module_path" in
-    */"$kernel"/kernel/*) ;;
-    *) echo "DPF requires an in-tree $module for kernel $kernel: $module_path" >&2; exit 1 ;;
-  esac
-done
-install -d -m 0755 /etc/default/grub.d /usr/share/vm
-printf 'GRUB_DEFAULT="Advanced options for Ubuntu>Ubuntu, with Linux %s"\n' "$kernel" \
-  >/etc/default/grub.d/60-dante-dpf-hwe.cfg
-update-initramfs -u -k "$kernel"
-update-grub
-printf '%s\n' "kernel=$kernel" 'driver=in-tree-hwe' >/usr/share/vm/dpu-driver''')
-    replace_checked(recipe, '''  provisioner "file" {
-    source      = "../install-mlx5-driver.sh"
-    destination = "/tmp/install-mlx5-driver.sh"
-  }
-
-''', "")
     replace_checked(recipe, 'script          = "../provision.sh"',
-                    'script          = "dante-software-rdma-provision.sh"')
+                    'script          = "dante-native-provision.sh"')
+    for binary in ("nico-hardware-shim", "nico-flint", "mlx5-backend"):
+        replace_checked(recipe, f'"../output/shims/{binary}"', f'"dante-{binary}"')
+
+
+def configure_device_modules(source):
+    """Match device imports to the SDK embedded in DANTE's vm executable."""
+    for path in source.rglob("*"):
+        if path.is_file() and (path.suffix == ".go" or path.name == "go.mod"):
+            content = path.read_bytes()
+            rewritten = content.replace(b"github.com/nvidia-dev/vmctl", b"github.com/nvidia/dante/src/vm")
+            if rewritten != content:
+                path.write_bytes(rewritten)
 
 
 def write_phase_helpers(example, adapter):
@@ -243,6 +243,7 @@ def prepare(runtime, snapshot, config):
     cache, artifacts = bind_artifact_cache(runtime, snapshot, config)
     source = runtime / "source"
     shutil.copytree(snapshot, source, dirs_exist_ok=True)
+    configure_device_modules(source)
     example = source / "examples/nico-local-dpf"
     lab = source / "library/nico/lab"
     stack_file = example / "vm.yaml"
@@ -250,7 +251,15 @@ def prepare(runtime, snapshot, config):
     renderer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(renderer)
     stack = renderer.render(3)
-    configure_software_rdma_image(source, stack)
+    configure_native_device_image(source, stack)
+    # DANTE's DPF enrollment profile does not deploy nested VMaaS guests.
+    # Keep ordinary host KVM and the workflow-owned firmware, rather than
+    # importing the standalone example's optional EL2/VMaaS prerequisites.
+    for number in range(1, 4):
+        host = stack["vms"][f"nico-local-dpf-host-{number}"]
+        host.pop("machine_type", None)
+        host["cpu_model"] = "host"
+        host["firmware"] = str(example / "host/output/host-firmware.fd")
     bmc_pin = (source / "library/bmc/bmc-mock/source.env").read_text()
     bmc_commits = re.findall(r"^BMC_MOCK_UPSTREAM_COMMIT=([0-9a-f]{40})$", bmc_pin, re.MULTILINE)
     if len(bmc_commits) != 1:
