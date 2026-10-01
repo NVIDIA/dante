@@ -35,6 +35,31 @@ SOURCE_VERSION = "dante.nvidia.com/source-version"
 MAX_ARCHIVE = 512 * 1024 * 1024
 
 
+def cache_event(event, reference="", version="", reason="", result=None, archive=None):
+    """Only bounded artifact identity goes to stderr; stdout remains machine-readable."""
+    record = {"event": event}
+    if reference:
+        # Direct native fetches can name an upstream source, outside selection's
+        # validation. Never turn a credential-bearing URL or arbitrary version
+        # into an observation on the streaming SSH path.
+        if not re.fullmatch(r"oci://[a-z0-9][a-z0-9.-]*(?::[0-9]+)?(?:/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)+", reference) or not SEMVER.fullmatch(version):
+            return
+        record.update(reference=reference + ":" + version.replace("+", "_"), version=version)
+    if reason:
+        record["reason"] = reason
+    if result is not None:
+        digests = re.findall(rb"(?m)^Digest:\s*(sha256:[0-9a-f]{64})\s*$", result.stdout + b"\n" + result.stderr)
+        if digests:
+            record["manifest_digest"] = digests[-1].decode("ascii")
+    if archive is not None:
+        digest = hashlib.sha256()
+        with Path(archive).open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        record["package_sha256"] = digest.hexdigest()
+    print("DANTE_CHART_CACHE " + json.dumps(record, sort_keys=True), file=sys.stderr, flush=True)
+
+
 class ChartError(Exception):
     pass
 
@@ -203,9 +228,11 @@ def selection(name, version):
     cfg = config()
     ref = cfg.get("charts", {}).get(name, {})
     if not enabled(cfg) or ref.get("enabled") is False:
+        cache_event("bypass", reason="chart_disabled" if ref.get("enabled") is False else "registry_disabled")
         return None
     repository = ref.get("repository") or cfg.get("repository", "")
     if not repository:
+        cache_event("bypass", reason="no_repository")
         return None
     path = ref.get("path") or name
     version = ref.get("version") or cfg.get("version") or version or "0.0.1"
@@ -378,6 +405,7 @@ def pull_reference(reference, version, destination):
         result = helm(["pull", reference, "--version", version, "--destination", temporary], check=False)
         if result.returncode:
             if genuinely_missing(result.stderr, reference, version):
+                cache_event("miss", reference, version)
                 return None
             raise ChartError("Cannot pull registry chart " + reference + ": " + diagnostic(result.stderr))
         archives = list(Path(temporary).glob("*.tgz"))
@@ -388,6 +416,7 @@ def pull_reference(reference, version, destination):
             raise ChartError("Registry chart name/version differs from the requested reference")
         output = destination / archives[0].name
         os.replace(archives[0], output)
+        cache_event("hit", reference, version, result=result, archive=output)
         return output
 
 
@@ -823,8 +852,10 @@ def cached_command(args):
     # Local charts were hydrated before site-specific mutation. A later pull
     # here would discard private values and the caller's audited chart patches.
     if Path(source).exists() or source.startswith(("/", ".")):
+        cache_event("bypass", reason="local_chart")
         return args
     if source in cfg.get("skip_references", []):
+        cache_event("bypass", reason="explicit_source")
         ensure_source_repository(source, args)
         return args
     name = source.rstrip("/").rsplit("/", 1)[-1]

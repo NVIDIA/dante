@@ -33,7 +33,9 @@ if mode == "static":
     digest.update(subprocess.check_output(["git", "-C", str(source), "diff", "--binary", "HEAD", "--", "pxe"]))
     file("scout", scout)
     for path in sorted(assets.rglob("*")):
-        if path.is_file():
+        # The pinned PXE recipe writes this output back into the asset tree.
+        # Hashing it would make each build invalidate its own cached inputs.
+        if path.is_file() and path.relative_to(assets).as_posix() != "dpu-installer-template.img":
             file(str(path.relative_to(assets)), path)
 else:
     digest.update(sys.argv[3].encode())

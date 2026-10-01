@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nvidia/dante/src/dante/pkg/dsx/chartcache"
 	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	dantessh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	golangssh "golang.org/x/crypto/ssh"
@@ -150,6 +151,10 @@ func (r remoteRunner) runCommand(ctx context.Context, input []byte, command, too
 		session.Stdin = bytes.NewReader(input)
 		err = session.Run(command)
 		output, overflow := stdout.result()
+		if tool == "helm" {
+			diagnostics, _ := stderr.result()
+			chartcache.RecordEvents(diagnostics)
+		}
 		if err != nil {
 			// Command output can include rendered Secrets and values. Never attach
 			// it to an error or task report. Callers add safe resource diagnostics.

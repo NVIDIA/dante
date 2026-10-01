@@ -330,7 +330,7 @@ tasks:
 
   # --- DSX Exchange -----------------------------------------------------
   # Order: bootstrap-event-bus-vault, seed-event-bus-ngc-creds, generate-event-bus-nkeys,
-  # deploy-event-bus, apply-event-bus-jetstream-crds,
+  # apply-event-bus-jetstream-crds, deploy-event-bus,
   # apply-event-bus-cert-resources, configure-event-bus-keycloak-realm,
   # wire-nico-event-bus, validate-event-bus.
   bootstrap-event-bus-vault: {}
@@ -354,8 +354,8 @@ tasks:
 
   # --- Launch Layer -------------------------------------------------------
   # Order: deploy-cnpg-operator, deploy-cnpg-shared-cluster,
-  # apply-cnpg-resources, enable-vault-agent-injector, apply-csc-resources,
-  # seed-csc-db-credentials, deploy-launch-layer-csc,
+  # apply-cnpg-resources, enable-vault-agent-injector, seed-csc-db-credentials,
+  # apply-csc-resources, deploy-launch-layer-csc,
   # create-launchlayer-nats-streams, apply-launch-layer-dh-resources,
   # seed-launch-layer-dh-credentials, deploy-launch-layer-dh,
   # apply-launch-layer-settings, fix-nico-vpc-vni-pool,
@@ -435,8 +435,8 @@ workflows:
     - bootstrap-event-bus-vault
     - seed-event-bus-ngc-creds
     - generate-event-bus-nkeys
-    - deploy-event-bus
     - apply-event-bus-jetstream-crds
+    - deploy-event-bus
     - apply-event-bus-cert-resources
     - configure-event-bus-keycloak-realm
     - wire-nico-event-bus
@@ -445,8 +445,8 @@ workflows:
     - deploy-cnpg-shared-cluster
     - apply-cnpg-resources
     - enable-vault-agent-injector
-    - apply-csc-resources
     - seed-csc-db-credentials
+    - apply-csc-resources
     - deploy-launch-layer-csc
     - create-launchlayer-nats-streams
     - apply-launch-layer-dh-resources

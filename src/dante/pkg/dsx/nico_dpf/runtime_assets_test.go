@@ -14,6 +14,17 @@ import (
 	"testing"
 )
 
+func TestVirtioPreflightPreservesInstalledRuntime(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is required for preflight tests")
+	}
+	command := exec.Command("python3", "test_assets/preflight_test.py", "assets/adapter/preflight.sh")
+	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("preflight tests: %v\n%s", err, output)
+	}
+}
+
 func TestHostAdapterAgainstSnapshot(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 is required for adapter tests")

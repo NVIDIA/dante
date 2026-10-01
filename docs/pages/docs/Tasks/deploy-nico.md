@@ -499,6 +499,12 @@ use these paths and the source path when their own fields are empty.
 
 #### `prepare-nico-dpf`
 
+The DPF topology uses virtio NICs without native device attachments. Preparation
+checks the existing VM daemon and `vm doctor`; `install-nico-vm-prereqs` owns
+runtime installation and host policy. Preparation does not install native QEMU,
+change AppArmor profiles, or restart the VM daemon. When reusing an existing
+runtime, its client, daemon, host policy, and KVM access must already be ready.
+
 Runs only with `dpf_lifecycle.enabled`. Prepares DPF images and networking for
 the existing single-node MicroK8s cluster: a ToR plus three host, DPU, host
 BMC, and DPU BMC groups (13 VMs). It exports the admin, OOB, and fabric

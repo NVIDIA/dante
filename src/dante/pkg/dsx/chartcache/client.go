@@ -181,7 +181,9 @@ func operation(ctx context.Context, config types.Config, op string, args ...stri
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err = cmd.Run(); err != nil {
+	err = cmd.Run()
+	RecordEvents(stderr.Bytes())
+	if err != nil {
 		// The helper reports only bounded credential-free diagnostics. Still
 		// redact an operator key defensively before surfacing its error.
 		message := strings.TrimSpace(stderr.String())

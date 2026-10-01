@@ -19,6 +19,7 @@ import (
 
 	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
+	"github.com/nvidia/dante/src/dante/pkg/log"
 	dantessh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	golangssh "golang.org/x/crypto/ssh"
 )
@@ -110,6 +111,36 @@ func (c *chartSessionChannel) SendRequest(kind string, _ bool, payload []byte) (
 func newChartSessionClient(env []string, observed chan chartSSHInvocation, bin string) dantessh.Client {
 	memory := &golangssh.Client{Conn: chartSessionConn{env: env, observed: observed, fixtureBin: bin}}
 	return &cancellationSSHClient{session: memory.NewSession}
+}
+
+func TestRemoteHelmForwardsOnlyChartCacheIdentity(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(map[bool]string{false: "success", true: "failure"}[fail], func(t *testing.T) {
+			observed := make(chan chartSSHInvocation, 1)
+			client := newChartSessionClient(os.Environ(), observed, "")
+			runner := remoteRunner{client: client}
+			log.SetTaskContext("chart-cache-forwarding", 1)
+			defer log.SetTaskContext("", 0)
+			command := `printf '%s\n' '{"ok":true}'; printf '%s\n' 'rendered-private-helm-values' 'DANTE_CHART_CACHE {"event":"bypass","reason":"local_chart"}' >&2`
+			if fail {
+				command += "; exit 7"
+			}
+			output, err := runner.runCommand(context.Background(), nil, command, "helm", "template")
+			if (err != nil) != fail {
+				t.Fatalf("unexpected command result: %v", err)
+			}
+			if !fail && string(output) != "{\"ok\":true}\n" {
+				t.Fatal("chart evidence corrupted machine-readable Helm stdout")
+			}
+			if err != nil && strings.Contains(err.Error(), "rendered-private") {
+				t.Fatal("command error exposed private Helm output")
+			}
+			report := log.GetReport()
+			if !strings.Contains(report, "DSX chart cache event=bypass reason=local_chart") || strings.Contains(report, "rendered-private") {
+				t.Fatal("safe evidence was dropped or private stderr was exposed")
+			}
+		})
+	}
 }
 
 func TestChartRegistrySSHProtectsKeyAndPreservesInput(t *testing.T) {

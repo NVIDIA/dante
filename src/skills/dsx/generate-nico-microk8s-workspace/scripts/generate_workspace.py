@@ -66,7 +66,9 @@ DEFAULT_FORCE_INJECT_COUNT = 1
 DEFAULT_IMAGE_REPOSITORY = "nvcr.io/0494871591892252/devtech-core"
 DEFAULT_CHART_REPOSITORY = "oci://nvcr.io/0494871591892252/devtech-core"
 DPF_MACHINE_COUNT = 3
-DPF_IMAGE_TARGETS = {"arm64": "images-arm64", "amd64": "images-all"}
+# Modeled ARM DPF builds its firmware through prepare-nico-dpf and observes
+# DPF readiness; its lifecycle does not consume the machine-validation image.
+DPF_IMAGE_TARGETS = {"arm64": "images", "amd64": "images-all"}
 # This CI source has the combined multi-architecture targets, but predates
 # images-machine-validation-arm and images-bfb-arm required by images-arm64.
 NICO_IMAGES_ALL_ONLY_REVISIONS = {"956544eb66ab86b60df9452d9ec649a711f82304"}

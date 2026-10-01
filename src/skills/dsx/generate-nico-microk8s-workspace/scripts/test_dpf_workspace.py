@@ -40,7 +40,7 @@ class DPFWorkspaceTest(unittest.TestCase):
             "dante-destroy-nico-microk8s.yaml": ("destroy-nico-microk8s", ["destroy-nico"]),
             "dante-nico-microk8s.yaml": ("deploy-and-destroy-nico-microk8s", ["deploy-nico", "destroy-nico"]),
         }
-        for architecture, target in (("arm64", "images-arm64"), ("amd64", "images-all")):
+        for architecture, target in (("arm64", "images"), ("amd64", "images-all")):
             with self.subTest(architecture=architecture):
                 configs = self.generate(dpf=True, dpf_host_arch=architecture, force=True,
                                         chart_repository="oci://registry.example.com/dpf-charts")
@@ -86,6 +86,31 @@ class DPFWorkspaceTest(unittest.TestCase):
                     self.assertEqual([not a.get("skip", False) for a in analyses], [False] * (len(analyses) - 1) + [True])
                     self.assertTrue(analyses[-1]["include_metrics"])
 
+    def test_arm_dpf_pins_use_native_services_and_retain_full_dpf_lifecycle(self):
+        # These published source pins lack images-machine-validation-arm.
+        # DPF uses modeled firmware and OperationalReady/MachineReady checks,
+        # so a cache miss must select the supported native service recipe.
+        for revision in (
+            "b2a72e643609a8c188d06fb31ee2781c638d6bf8",
+            "956544eb66ab86b60df9452d9ec649a711f82304",
+        ):
+            with self.subTest(revision=revision):
+                configs = self.generate(dpf=True, revision=revision, force=True)
+                for config in configs.values():
+                    if "deploy-nico" not in config["tasks"]:
+                        continue
+                    task = config["tasks"]["deploy-nico"]
+                    self.assertEqual(task["checkout-nico-source"]["revision"], revision)
+                    self.assertEqual(task["build-nico-images"]["tag"], revision)
+                    self.assertEqual(task["build-nico-images"]["target"], "images")
+                    self.assertTrue(task["build-nico-images"]["dpf"]["enabled"])
+                    self.assertTrue(task["vm_lifecycle"])
+                    self.assertTrue(task["dpf_lifecycle"]["enabled"])
+                    self.assertEqual(task["deploy-nico-vms"]["machines"], 3)
+                    flow = task["exercise-nico-machine-flow"]
+                    self.assertTrue(flow["dpf"]["enabled"])
+                    self.assertFalse(flow["register_only"])
+
     def test_default_and_explicit_opt_out_preserve_normal_workflows(self):
         self.generate()
         original = {name: (self.output / name).read_bytes() for name in WORKFLOW_FILES}
@@ -93,6 +118,7 @@ class DPFWorkspaceTest(unittest.TestCase):
         self.assertEqual(original, {name: (self.output / name).read_bytes() for name in WORKFLOW_FILES})
         dn = configs[WORKFLOW_FILES[0]]["tasks"]["deploy-nico"]
         self.assertFalse(dn["dpf_lifecycle"]["enabled"])
+        self.assertEqual(dn["build-nico-images"]["target"], "images-arm64")
         self.assertEqual(dn["deploy-nico-vms"]["force_inject"], 1)
         self.assertEqual(dn["deploy-nico-prerequisites"]["environment"]["NICO_SKIP_DPF"], "true")
         self.assertNotIn("prepare-nico-dpf", dn)

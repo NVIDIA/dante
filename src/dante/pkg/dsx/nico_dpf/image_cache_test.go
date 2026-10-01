@@ -86,8 +86,11 @@ fi
 				if strings.Contains(string(data), "BUILD\n") != (mode == "missing") {
 					t.Fatalf("wrong source fallback: %s", data)
 				}
-				if mode != "denied" && !strings.Contains(string(data), "pull --platform linux/"+architecture.name+" ") {
+				if mode != "denied" && mode != "missing" && !strings.Contains(string(data), "pull --platform linux/"+architecture.name+" ") {
 					t.Fatalf("pull did not select the host architecture: %s", data)
+				}
+				if mode == "missing" && !strings.Contains(string(data), "image inspect --format {{.Os}}/{{.Architecture}} localhost:5000/nico/bmc-mock:pinned") {
+					t.Fatalf("source output platform was not checked: %s", data)
 				}
 				if (mode == "denied" || mode == "wrong-platform") && strings.Contains(string(data), "push ") {
 					t.Fatalf("failed cache lookup published an image: %s", data)

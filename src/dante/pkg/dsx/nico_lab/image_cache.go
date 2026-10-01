@@ -203,10 +203,18 @@ func renderCachedBuild(req BuildImagesRequest, architecture, build string) (stri
 	s.WriteString(imagecache.ShellHelpers())
 	s.WriteString(renderRegistryCopyHelpers(req.RegistryInsecure))
 	s.WriteString("\ndante_nico_missing=''\ndante_nico_cached=''\n")
+	artifactReference := ""
+	if req.DPFEnabled {
+		s.WriteString("dante_nico_artifact_cached=false\n")
+	}
 	for index, spec := range inventory {
 		fmt.Fprintf(&s, "if dante_registry_image_exists %s; then\n", shellQuote(spec.Reference))
 		for _, platform := range requiredImagePlatforms(req, spec) {
 			fmt.Fprintf(&s, "  dante_nico_require_platform %s %s || exit 1\n", shellQuote(spec.Reference), shellQuote(platform))
+		}
+		if spec.Key == "nico-dpf-build-artifacts" {
+			artifactReference = spec.Reference
+			s.WriteString("  dante_nico_artifact_cached=true\n")
 		}
 		fmt.Fprintf(&s, "  dante_nico_cached+=\"%d \"\nelse\n  cache_status=$?\n  [ \"${cache_status}\" -eq 3 ] || exit \"${cache_status}\"\n  dante_nico_missing+=\"%d \"\nfi\n", index, index)
 	}
@@ -214,7 +222,8 @@ func renderCachedBuild(req BuildImagesRequest, architecture, build string) (stri
 	s.WriteString(build)
 	if req.Target == "images-all" {
 		local := req.Registry + "/machine-validation-runner:" + req.Tag
-		fmt.Fprintf(&s, "docker tag %s %s\ndocker push %s\n", shellQuote("machine-validation-runner:"+req.Tag), shellQuote(local), shellQuote(local))
+		fmt.Fprintf(&s, "docker tag %s %s\n", shellQuote("machine-validation-runner:"+req.Tag), shellQuote(local))
+		s.WriteString(renderStagingImagePush(req, local))
 	}
 	if req.DPFEnabled {
 		s.WriteString(renderDPFBinaryArtifact(req))
@@ -234,34 +243,71 @@ func renderCachedBuild(req BuildImagesRequest, architecture, build string) (stri
 	s.WriteString("esac\ndone\n")
 	if req.DPFEnabled {
 		local := req.Registry + "/nico-dpf-build-artifacts:" + req.Tag
-		fmt.Fprintf(&s, `docker pull --platform linux/arm64 %s
-dante_artifact_container=$(docker create %s /bin/true)
+		// Skopeo already mirrored the artifact for registry consumers. Extraction
+		// must not make Docker pull that potentially HTTP-only staging endpoint.
+		// A grouped source build can also replace the local tag of a cache hit,
+		// so retain the original selected cache image when restoring binaries.
+		fmt.Fprintf(&s, `(
+dante_artifact_container=''
+trap 'if [ -n "${dante_artifact_container}" ]; then docker rm -f "${dante_artifact_container}" >/dev/null 2>&1 || true; fi' EXIT
+if [ "${dante_nico_artifact_cached}" = true ]; then
+  dante_artifact_image=%s
+  dante_pull_cached_image "${dante_artifact_image}" linux/arm64
+else
+  dante_artifact_image=%s
+  dante_detect_platform_inspect
+  if [ "${_dante_platform_inspect_supported}" = true ]; then
+    dante_artifact_platform=$(docker image inspect --platform linux/arm64 --format '{{.Os}}/{{.Architecture}}' "${dante_artifact_image}")
+  else
+    dante_artifact_platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "${dante_artifact_image}")
+  fi
+  if [ "${dante_artifact_platform}" != linux/arm64 ]; then
+    printf 'Built DPF artifact has platform %%s; required linux/arm64\n' "${dante_artifact_platform}" >&2
+    exit 1
+  fi
+fi
+dante_artifact_container=$(docker create --pull=never --platform linux/arm64 "${dante_artifact_image}" /bin/true)
 mkdir -p %s
 docker cp "${dante_artifact_container}:/release/." %s
 docker rm "${dante_artifact_container}" >/dev/null
+dante_artifact_container=''
+)
 if [ -z "${dante_nico_missing}" ]; then
 root=%s
 dpf_work=$(mktemp -d)
 trap 'rm -rf -- "${dpf_work}"' EXIT
 %s
 fi
-`, shellQuote(local), shellQuote(local), shellQuote(req.SourcePath+"/target-arm64-local/aarch64-unknown-linux-gnu/release"), shellQuote(req.SourcePath+"/target-arm64-local/aarch64-unknown-linux-gnu/release"), shellQuote(req.SourcePath), renderDPFChartCommands(req))
+`, shellQuote(artifactReference), shellQuote(local), shellQuote(req.SourcePath+"/target-arm64-local/aarch64-unknown-linux-gnu/release"), shellQuote(req.SourcePath+"/target-arm64-local/aarch64-unknown-linux-gnu/release"), shellQuote(req.SourcePath), renderDPFChartCommands(req))
 	}
 	return s.String(), nil
 }
 
 func renderDPFBinaryArtifact(req BuildImagesRequest) string {
+	compiler := req.Registry + "/nico-dpf-arm64-builder:" + req.Tag
+	artifact := req.Registry + "/nico-dpf-build-artifacts:" + req.Tag
 	return fmt.Sprintf(`
 docker tag %s %s
-docker push %s
+%s(
 dante_artifact_dir=$(mktemp -d)
+trap 'rm -rf -- "${dante_artifact_dir}"' EXIT
 for binary in forge-scout forge-dpu-agent forge-dhcp-server carbide-fmds; do
  install -m 0755 %s/"${binary}" "${dante_artifact_dir}/${binary}"
 done
 printf 'FROM scratch\nCOPY . /release/\n' | docker build --platform linux/arm64 --tag %s --file - "${dante_artifact_dir}"
-docker push %s
-rm -rf -- "${dante_artifact_dir}"
-`, shellQuote(req.BuilderName+"-dpf-cross:"+req.Tag), shellQuote(req.Registry+"/nico-dpf-arm64-builder:"+req.Tag), shellQuote(req.Registry+"/nico-dpf-arm64-builder:"+req.Tag), shellQuote(req.SourcePath+"/target-arm64-local/aarch64-unknown-linux-gnu/release"), shellQuote(req.Registry+"/nico-dpf-build-artifacts:"+req.Tag), shellQuote(req.Registry+"/nico-dpf-build-artifacts:"+req.Tag))
+%s)
+`, shellQuote(req.BuilderName+"-dpf-cross:"+req.Tag), shellQuote(compiler), renderStagingImagePush(req, compiler), shellQuote(req.SourcePath+"/target-arm64-local/aarch64-unknown-linux-gnu/release"), shellQuote(artifact), renderStagingImagePush(req, artifact))
+}
+
+// Only the explicitly configured staging namespace uses anonymous HTTP.
+// Secure registries and images outside that namespace keep Docker's normal
+// authentication and TLS behavior, including cache references on NVCR.
+func renderStagingImagePush(req BuildImagesRequest, image string) string {
+	registry := strings.TrimSuffix(req.Registry, "/")
+	if req.RegistryInsecure && registry != "" && strings.HasPrefix(image, registry+"/") {
+		return "skopeo copy --dest-no-creds --dest-tls-verify=false " + shellQuote("docker-daemon:"+image) + " " + shellQuote("docker://"+image) + "\n"
+	}
+	return "docker push " + shellQuote(image) + "\n"
 }
 
 func renderRegistryCopyHelpers(insecure bool) string {

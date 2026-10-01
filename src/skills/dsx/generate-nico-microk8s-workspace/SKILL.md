@@ -422,9 +422,13 @@ this generator or its templates surfaces as a reviewable diff.
 
 Use `--dpf` to generate the 13-VM NICo deployment with DPF on the target's
 existing single-node MicroK8s cluster. `--dpf-host-arch arm64` is the default
-and sets `deploy-nico.build-nico-images.target: images-arm64`; choose `amd64`
+and sets `deploy-nico.build-nico-images.target: images`; choose `amd64`
 for an x86 target so the build uses `images-all` and includes x86 host PXE
-artifacts. DPF builds its own modeled ARM firmware.
+artifacts. DPF builds its own modeled ARM firmware. Its lifecycle checks DPF
+OperationalReady, Expected Machine associations, and MachineReady. The
+separate machine-validation image belongs to the non-DPF lifecycle. Selecting
+native services keeps source fallback compatible with pinned sources that
+lack `images-machine-validation-arm`.
 
 The DPF workspace is derived from `dante-nico-dpf.yaml`, whose `deploy-nico` and
 `destroy-nico` blocks select `dpf_lifecycle.enabled: true` and carry each

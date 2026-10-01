@@ -654,6 +654,23 @@ class FullStackTemplateTest(unittest.TestCase):
                     # the automatically reconciled NVCR cache credential.
                     self.assertFalse(config["tasks"][task]["image_build"].get("pull_secret"))
 
+    def assert_full_stack_bootstrap_order(self, config: dict) -> None:
+        steps = step_names(config["workflows"]["deploy-nico-full-stack"])
+        for prerequisite, consumer in (
+            ("seed-event-bus-ngc-creds", "apply-event-bus-jetstream-crds"),
+            ("apply-event-bus-jetstream-crds", "deploy-event-bus"),
+            ("deploy-event-bus", "apply-event-bus-cert-resources"),
+            ("enable-vault-agent-injector", "seed-csc-db-credentials"),
+            ("seed-csc-db-credentials", "apply-csc-resources"),
+            ("apply-csc-resources", "deploy-launch-layer-csc"),
+        ):
+            self.assertLess(steps.index(prerequisite), steps.index(consumer))
+
+    def test_full_stack_bootstraps_crds_and_vault_passwords_before_consumers(self) -> None:
+        for filename in (FULL_STACK_TEMPLATE, "dante-acwrenn-full-stack.yaml"):
+            with self.subTest(filename=filename):
+                self.assert_full_stack_bootstrap_order(yaml.safe_load(template(filename)))
+
     def test_generate_full_stack_workspace_renders_target_and_block_on_exit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "ws"
@@ -674,6 +691,7 @@ class FullStackTemplateTest(unittest.TestCase):
         self.assertEqual(config["global"]["block_on_exit"], "always")
         self.assertEqual(config["global"]["image_registry"]["repository"], "registry.example.com/full-stack")
         self.assertEqual(config["global"]["chart_registry"]["repository"], "oci://registry.example.com/full-stack-charts")
+        self.assert_full_stack_bootstrap_order(config)
         self.assertEqual(config["ssh"]["ip_address"], "station.example.com")
         self.assertEqual(config["ssh"]["port"], 22220)
         self.assertEqual(config["ssh"]["user"], "vm")

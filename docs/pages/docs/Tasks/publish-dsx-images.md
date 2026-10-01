@@ -443,7 +443,16 @@ pull directly from NVCR still need Kubernetes image-pull credentials configured.
 The full-stack examples seed the existing Exchange Vault credentials and private
 chart repository after Vault bootstrap and before `deploy-event-bus` waits for
 its pods. That upstream access remains a separate prerequisite from access to
-the shared image repository.
+the shared image repository. Before `deploy-event-bus`, run
+`bootstrap-event-bus-vault` to configure Vault PKI and Kubernetes authentication,
+then seed the Exchange credentials, generate NKeys, and run
+`apply-event-bus-jetstream-crds`. During deployment, Dante installs Vault Secrets
+Operator, waits for its VaultAuth and VaultStaticSecret CRDs, and reconciles the
+VaultAuth and TLS certificates before the dependent resource and NATS releases.
+The later `apply-event-bus-cert-resources` task is safe to repeat. Cert-manager
+and the initialized NICo Vault must already be available. The Launch Layer CSC
+sequence seeds its database passwords with `seed-csc-db-credentials` before
+`apply-csc-resources` waits for their VaultStaticSecret mirrors.
 
 For a local dry run, use a validation copy with `global.exec_mode: dry-run`,
 `global.block_on_exit: always`, Visualizer enabled and `tofu.iac_directory` set

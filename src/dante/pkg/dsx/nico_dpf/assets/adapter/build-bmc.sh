@@ -5,10 +5,11 @@ set -euo pipefail
 bmc=$DANTE_DPF_SOURCE/library/bmc/bmc-mock
 image=$("$bmc/image-reference.sh" "$DANTE_DPF_REGISTRY/$DANTE_DPF_REPOSITORY")
 source "$DANTE_DPF_SOURCE/dante/image-cache.sh"
-case $(uname -m) in aarch64|arm64) platform=linux/arm64 ;; x86_64|amd64) platform=linux/amd64 ;; *) exit 1 ;; esac
+source "$(dirname "${BASH_SOURCE[0]}")/pxe-cache.sh"
+platform=$(dante_dpf_native_platform)
 if [[ -n ${DANTE_DPF_BMC_CACHE_IMAGE:-} ]]; then
   if dante_pull_cached_image "$DANTE_DPF_BMC_CACHE_IMAGE" "$platform" "$image"; then
-    docker push "$image"
+    dante_dpf_push_image "$image"
     exit 0
   else
     status=$?
@@ -18,14 +19,12 @@ fi
 # The builder verifies the source archive and applies its virtual-media and
 # firmware patches. The ordinary NICo bmc-mock image lacks these behaviors.
 "$bmc/build.sh" "$image"
-docker pull --platform "$platform" "$image"
-auth=$(mktemp "$DANTE_DPF_RUNTIME/bmc-auth.XXXXXX")
-trap 'rm -f -- "$auth"' EXIT
-printf '%s\n' '{"auths":{}}' >"$auth"
-skopeo copy --dest-tls-verify=false --authfile "$auth" \
-  "docker-daemon:$image" "docker://$image"
+# configure.py changes the pinned builder to --load. Verify that local output
+# before publishing it; pulling its staging tag would require a prior push.
+actual=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")
+[[ $actual == "$platform" ]] || { echo "DPF BMC image $image has platform $actual; expected $platform" >&2; exit 1; }
+dante_dpf_push_image "$image"
 
 if [[ -n ${DANTE_DPF_BMC_CACHE_IMAGE:-} ]]; then
-  docker pull --platform "$platform" "$image"
   dante_publish_cached_image "$image" "$DANTE_DPF_BMC_CACHE_IMAGE"
 fi

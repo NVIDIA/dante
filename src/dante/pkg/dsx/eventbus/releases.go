@@ -35,8 +35,10 @@ type release struct {
 // vault-secrets-operator; nats-event-bus-csc needs event-bus-resources-csc;
 // nats-event-bus-dh needs event-bus-resources-dh AND nats-event-bus-csc,
 // since DH's leafnode remote points at CSC's already-provisioned Gateway).
-// Requires SeedNGCCreds (dsx-ngc repo) and ApplyJetstreamCRDs (nack CRDs)
-// to have already run for the nats-event-bus releases to succeed.
+// Requires BootstrapVault (PKI and Kubernetes authentication), SeedNGCCreds
+// (dsx-ngc repo), and ApplyJetstreamCRDs (nack CRDs) to have already run.
+// After installing vault-secrets-operator, establishes its CRDs and reconciles
+// VaultAuth and TLS certificates before the dependent resources and NATS pods.
 // Idempotent -- each release is installed via `helm upgrade --install`.
 func DeployReleases(client nico.Client, overrides ...map[string]nico_types.HelmReleaseOverride) error {
 	releases := []release{
@@ -98,9 +100,26 @@ func DeployReleases(client nico.Client, overrides ...map[string]nico_types.HelmR
 				return fmt.Errorf("apply eg GatewayClass: %w", err)
 			}
 		}
+		if r.name == "vault-secrets-operator" {
+			if err := client.RunScript(waitVaultSecretsCRDsScript, nil); err != nil {
+				return fmt.Errorf("wait for Vault Secrets Operator CRDs: %w", err)
+			}
+			if err := ApplyCertResources(client); err != nil {
+				return fmt.Errorf("prepare event-bus VaultAuth and certificates: %w", err)
+			}
+		}
 	}
 	return nil
 }
+
+// Check the API definitions explicitly before applying VaultAuth and the
+// event-bus chart's VaultStaticSecrets, including upgrades of existing releases.
+const waitVaultSecretsCRDsScript = `
+set -euo pipefail
+microk8s kubectl wait --for=condition=Established \
+  crd/vaultauths.secrets.hashicorp.com \
+  crd/vaultstaticsecrets.secrets.hashicorp.com --timeout=120s
+`
 
 func eventBusResourcesChartEnvironment() map[string]string {
 	return map[string]string{

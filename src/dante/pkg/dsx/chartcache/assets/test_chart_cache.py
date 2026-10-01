@@ -4,6 +4,8 @@
 """Chart integrity and fallback checks without registry or cluster mutations."""
 
 import importlib.util
+import contextlib
+import hashlib
 import io
 import json
 import os
@@ -69,6 +71,49 @@ class ChartCache(unittest.TestCase):
         with patch.object(cache, "helm", side_effect=fake_helm):
             with self.assertRaisesRegex(cache.ChartError, "differs"):
                 cache.pull_reference("oci://nvcr.io/org/team/chart", "1.0.0", self.root / "downloads")
+
+    def test_pull_identity_events_preserve_stdout_and_hide_private_output(self):
+        reference, version = "oci://nvcr.io/org/team/chart", "1.0.0+source.abcd"
+        digest = "a" * 64
+        def fake_helm(args, **kwargs):
+            target = Path(args[args.index("--destination") + 1]) / "chart.tgz"
+            archive(target, {"chart/Chart.yaml": f"apiVersion: v2\nname: chart\nversion: {version}\n",
+                             "chart/values.yaml": "password: private-values-must-not-log\n"})
+            return subprocess.CompletedProcess([], 0, b"private-helm-output\n", ("private-helm-error\nDigest: sha256:" + digest + "\n").encode())
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(cache, "helm", side_effect=fake_helm), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            path = cache.pull_reference(reference, version, self.root / "downloads")
+        self.assertEqual(stdout.getvalue(), "")
+        line = stderr.getvalue().strip()
+        self.assertTrue(line.startswith("DANTE_CHART_CACHE "))
+        event = json.loads(line.removeprefix("DANTE_CHART_CACHE "))
+        self.assertEqual(event, {"event": "hit", "reference": reference + ":1.0.0_source.abcd", "version": version,
+                                 "manifest_digest": "sha256:" + digest,
+                                 "package_sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
+        self.assertNotIn("private-", line)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            cache.cache_event("hit", "oci://user:private-password@registry.example/chart", version)
+            cache.cache_event("miss", reference, "private-version-credential")
+        self.assertEqual(stderr.getvalue(), "")
+
+    def test_only_genuine_miss_emits_miss_and_disabled_selection_emits_bypass(self):
+        reference, version = "oci://nvcr.io/org/team/chart", "1.0.0"
+        stderr = io.StringIO()
+        with patch.object(cache, "helm", return_value=subprocess.CompletedProcess([], 1, b"", b"manifest_unknown: no such manifest")), contextlib.redirect_stderr(stderr):
+            self.assertIsNone(cache.pull_reference(reference, version, self.root / "downloads"))
+        self.assertEqual(json.loads(stderr.getvalue().removeprefix("DANTE_CHART_CACHE ")),
+                         {"event": "miss", "reference": reference + ":" + version, "version": version})
+        stderr = io.StringIO()
+        with patch.object(cache, "helm", return_value=subprocess.CompletedProcess([], 1, b"", b"403 Forbidden")), contextlib.redirect_stderr(stderr):
+            with self.assertRaises(cache.ChartError):
+                cache.pull_reference(reference, version, self.root / "downloads")
+        self.assertEqual(stderr.getvalue(), "")
+        with patch.object(cache, "config", return_value={"enabled": False}), patch.object(cache, "helm") as helm, contextlib.redirect_stderr(stderr):
+            self.assertEqual(cache.pull("chart", version, self.root / "downloads"), {"found": False})
+        helm.assert_not_called()
+        self.assertEqual(json.loads(stderr.getvalue().removeprefix("DANTE_CHART_CACHE ")),
+                         {"event": "bypass", "reason": "registry_disabled"})
 
     def test_source_version_tracks_only_chart_payload(self):
         source = self.source()
