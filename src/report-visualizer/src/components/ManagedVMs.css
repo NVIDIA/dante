@@ -313,3 +313,18 @@
   flex-wrap: wrap;
   gap: 16px;
 }
+
+.managed-inventory { margin-bottom: 24px; }
+.managed-inventory-counts { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 20px 0; }
+.managed-inventory-counts span { font-size: 13px; color: var(--text-color-secondary); }
+.managed-inventory-counts strong { font-size: 22px; color: var(--text-color-primary); margin-right: 5px; }
+.managed-inventory-filters { display: flex; flex-wrap: wrap; gap: 16px; margin: 16px 0; }
+.managed-inventory-filters label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.managed-inventory-filters input, .managed-inventory-filters select { font: inherit; color: inherit; background: var(--background-color-surface-base, #fff); border: 1px solid var(--border-color-base, #bbb); border-radius: 5px; padding: 9px; min-width: 180px; }
+.managed-inventory-filters input { width: min(300px, 100%); }
+.managed-inventory-scroll { overflow-x: auto; }
+.managed-inventory-table { border-collapse: collapse; width: 100%; text-align: left; font-size: 13px; }
+.managed-inventory-table th, .managed-inventory-table td { padding: 12px 10px; border-bottom: 1px solid var(--border-color-base, #ddd); vertical-align: top; }
+.managed-inventory-table th { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--text-color-secondary); }
+.managed-inventory-table small { display: block; color: var(--text-color-secondary); font-size: 11px; margin-top: 4px; }
+.managed-inventory-table td:first-child { min-width: 195px; }

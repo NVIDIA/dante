@@ -21,11 +21,16 @@ import (
 )
 
 type managedVMHandler struct {
-	config managed_vm.Config
-	mu     sync.Mutex
-	active bool
-	token  string
-	run    func(context.Context, managed_vm.Config, managed_vm.Job)
+	config         managed_vm.Config
+	mu             sync.Mutex
+	active         bool
+	token          string
+	run            func(context.Context, managed_vm.Config, managed_vm.Job)
+	inventoryMu    sync.Mutex
+	inventoryAt    time.Time
+	inventoryCache managed_vm.Inventory
+	inventoryErr   error
+	readInventory  func(context.Context, managed_vm.Config) (managed_vm.Inventory, error)
 }
 
 func registerManagedVMs(m *http.ServeMux, conf Config) error {
@@ -63,7 +68,47 @@ func registerManagedVMs(m *http.ServeMux, conf Config) error {
 		}
 	}
 	m.Handle("/api/managed-vms", h)
+	m.HandleFunc("/api/managed-vms/inventory", h.serveInventory)
 	return nil
+}
+
+func (h *managedVMHandler) serveInventory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	h.inventoryMu.Lock()
+	if h.inventoryAt.IsZero() || time.Since(h.inventoryAt) >= 10*time.Second {
+		read := h.readInventory
+		if read == nil {
+			read = managed_vm.ReadInventory
+		}
+		h.inventoryCache, h.inventoryErr = read(r.Context(), h.config)
+		h.inventoryAt = time.Now()
+	}
+	result, err := h.inventoryCache, h.inventoryErr
+	// Decorate a copy: creation history must never become the inventory source.
+	result.Machines = append([]managed_vm.VirtualMachine{}, result.Machines...)
+	h.inventoryMu.Unlock()
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	jobs := h.jobs()
+	for i := range result.Machines {
+		m := &result.Machines[i]
+		for _, j := range jobs {
+			if j.HostName == m.Name && j.Stack == m.Stack {
+				m.JobID, m.DisplayName = j.ID, j.Name
+				break
+			}
+		}
+	}
+	_ = json.NewEncoder(w).Encode(result)
 }
 func (h *managedVMHandler) jobs() []managed_vm.Job {
 	entries, _ := os.ReadDir(h.config.JobsDirectory)
@@ -125,13 +170,16 @@ func (h *managedVMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if prior.ID != retryID {
 				continue
 			}
-			if prior.Status != "failed" || prior.RegistrationAttempted || prior.ExpectedMachineID != "" {
+			if prior.Status != "failed" || (prior.RegistrationAttempted && prior.ExpectedMachineID == "") {
 				http.Error(w, "This job cannot be resumed automatically; inspect its NICo registration", http.StatusConflict)
 				return
 			}
 			prior.Status = "running"
 			prior.Stage = "Queued"
 			prior.Message = "Resuming setup of the same VM group."
+			if prior.ExpectedMachineID != "" {
+				prior.Message = "Resuming observation of the existing registration. No VM or registration action will be replayed."
+			}
 			prior.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 			if err := managed_vm.Save(filepath.Join(h.config.JobsDirectory, prior.ID), prior); err != nil {
 				http.Error(w, "could not save resumed job", http.StatusInternalServerError)

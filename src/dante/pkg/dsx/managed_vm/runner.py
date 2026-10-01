@@ -125,6 +125,38 @@ def main():
     created_pod = False
     lock = None
     try:
+        if job.get('expectedMachineId'):
+            # A successful registration receipt permits observation only.
+            # Never replay creation, power actions or a registration POST here.
+            number = job.get('number')
+            if type(number) is not int or not 1 <= number <= 79:
+                raise RuntimeError('Registered job has no valid VM identity')
+            host = f'nico-local-host-{number}'
+            if job.get('hostName') != host or job.get('stack') != f'nico-managed-{number}':
+                raise RuntimeError('Registered job VM identity does not match its reserved group')
+            machine = json.loads(run(vm + ['inspect', host], 'Verify registered VM identity'))
+            if machine.get('name') != host or machine.get('stack') != job['stack']:
+                raise RuntimeError('Registered VM is missing or belongs to another stack')
+            draft = json.loads((directory/'expected-machine.json').read_text())
+            expected = rest('GET', '/expected-machine/' + job['expectedMachineId'])
+            for key in ('siteId', 'chassisSerialNumber', 'bmcMacAddress'):
+                if not draft.get(key) or str(expected.get(key, '')).lower() != str(draft[key]).lower():
+                    raise RuntimeError('Registered Expected Machine no longer matches the saved VM identity')
+            def observe_registered():
+                expected = rest('GET', '/expected-machine/' + job['expectedMachineId'])
+                if not expected.get('machineId'):
+                    return False
+                machine = rest('GET', '/machine/' + expected['machineId'] + '?includeMetadata=true')
+                if machine.get('siteId') != draft['siteId'] or machine.get('serialNumber') != draft['chassisSerialNumber']:
+                    raise RuntimeError('Discovered Machine does not match the registered Site and chassis identity')
+                state = machine.get('status', 'Unknown')
+                save('Discovering', f'NICo machine is {state}. Waiting for Ready or Reset.', machineId=machine['id'], machineStatus=state)
+                if state == 'Error':
+                    raise RuntimeError('NICo reported a machine error. Open onboarding for lifecycle details.')
+                return state in ('Ready', 'Reset')
+            poll('Discovering', 'Observing the existing registration; no VM or registration action is replayed.', observe_registered, 1200)
+            save('Complete', 'VM is discovered and ready to associate with an Instance Type.', status='complete')
+            return
         lock = open(Path(conf['workingDirectory'])/'managed-vm-create.lock', 'a')
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         save('Preparing', 'Checking cached images and reserving a unique VM identity.')
@@ -180,11 +212,10 @@ def main():
         run(kube+['wait','-n',namespace,'--for=condition=Ready','pod/'+pod,'--timeout=90s'], 'Wait for NICo boot helper', timeout=100)
         mac = f'02:00:00:{number:02x}:00:03'
         interface = poll('Preparing boot', 'Waiting for the new DPU DHCP registration.', lambda: next((i for i in json.loads(core(['--format','json','machine-interfaces','show']))['interfaces'] if i['mac_address']==mac), None))
-        admin_cidr = manifest['vms'][dpu].get('env', {}).get('DPU_ADMIN_CIDR', {'value':'192.168.49.0/24'})
-        if isinstance(admin_cidr, dict):
-            admin_cidr = admin_cidr['value']
-        if not any(ipaddress.ip_address(a) in ipaddress.ip_network(admin_cidr) for a in interface.get('address', [])):
-            raise RuntimeError('The new DPU received a lease outside its admin subnet. Check DHCP relay classification before enrollment.')
+        # New managed DPU OOB interfaces are predicted on Core's underlay.
+        # DPU_ADMIN_CIDR describes the route to management services, not this lease.
+        if not any(ipaddress.ip_address(a) in ipaddress.ip_network('192.168.50.0/24') for a in interface.get('address', [])):
+            raise RuntimeError('The new DPU received a lease outside its underlay subnet. Check DHCP relay classification before enrollment.')
         script = 'chain ${base-url}/internal/aarch64/nico-local-dpu-imager.efi loglevel=7 console=tty0 console=ttyAMA0\n'
         if manifest['vms'][dpu].get('arch') != 'aarch64':
             raise RuntimeError('This managed VM launcher requires an ARM64 managed-host template')
@@ -235,8 +266,13 @@ def main():
                 raise
             return True
         poll('Preparing host', 'Waiting for the DPU admin-network configuration before host boot.', connect_fabric, 600)
+        before_boot = json.loads(run(vm + ['inspect', host], 'Read host boot identity')).get('runtime', {}).get('generation')
         redfish(f'nico-local-host-bmc-{number}', '1', '/settings', {'Boot':{'BootSourceOverrideEnabled':'Once','BootSourceOverrideTarget':'Pxe'}})
         redfish(f'nico-local-host-bmc-{number}', '1', '/Actions/ComputerSystem.Reset', {'ResetType':'ForceRestart'})
+        def restarted():
+            runtime = json.loads(run(vm + ['inspect', host], 'Observe asynchronous host restart')).get('runtime') or {}
+            return runtime.get('phase') == 'running' and runtime.get('generation') and runtime['generation'] != before_boot
+        poll('Preparing host', 'Waiting for the BMC-requested host boot generation.', restarted, 120)
         def discovered():
             console = run(vm+['logs',host], 'Read host boot progress')
             if host_boot_failed(console):

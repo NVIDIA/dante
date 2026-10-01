@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 import { test, expect } from "@playwright/test";
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/managed-vms/inventory", route => route.fulfill({json:{machines:[], observedAt:new Date().toISOString()}}));
+});
+
 for (const automatic of [true, false])
   test(`managed VM request preserves automatic registration choice ${automatic}`, async ({
     page,
@@ -177,4 +181,32 @@ test("resuming setup keeps the same job and VM identity", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "paused-host" })).toHaveCount(
     1,
   );
+});
+
+test("runtime inventory includes deployment VMs without creation jobs", async ({page}) => {
+  await page.route("**/api/managed-vms", route => route.fulfill({json:{enabled:true,active:false,jobs:[]}}));
+  await page.route("**/api/managed-vms/inventory", route => route.fulfill({json:{observedAt:new Date().toISOString(), machines:[
+    {id:"old-host",name:"nico-local-host-2",role:"host",state:"stopped",cpus:4,memoryMiB:16384,architecture:"aarch64",machineId:"real-host-id",machineStatus:"Ready"},
+    {id:"other-host",name:"nico-local-host-1",role:"host",state:"running",cpus:4,memoryMiB:16384,architecture:"aarch64"},
+    {id:"bmc",name:"nico-local-host-bmc-2",role:"host-bmc",state:"running",cpus:1,memoryMiB:1024,architecture:"x86_64"}
+  ]}}));
+  await page.goto("/#managed-vms");
+  const table=page.getByRole("table",{name:"Managed VM inventory"});
+  await expect(table.getByRole("row")).toHaveCount(4);
+  await expect(table.getByRole("row").filter({hasText:"nico-local-host-2"})).toContainText("stopped");
+  await expect(table.getByRole("link",{name:"Ready"})).toHaveAttribute("href","/nico-ui/#machines/real-host-id");
+  await expect(table.getByRole("row").filter({hasText:"nico-local-host-1"})).toContainText("Not discovered");
+  await page.getByLabel("VM role",{exact:true}).selectOption("host");
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await page.getByLabel("Search VMs",{exact:true}).fill("host-2");
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await expect(page.getByRole("heading",{name:"Creation activity"})).toBeVisible();
+});
+test("runtime failure is not presented as an empty inventory", async ({page}) => {
+  await page.route("**/api/managed-vms", route => route.fulfill({json:{enabled:true,active:false,jobs:[]}}));
+  await page.route("**/api/managed-vms/inventory", route => route.fulfill({status:503,json:{error:"unavailable"}}));
+  await page.goto("/#managed-vms");
+  await expect(page.getByRole("alert")).toContainText("VM inventory could not be refreshed");
+  await expect(page.getByText("Inventory unavailable.",{exact:true})).toBeVisible();
+  await expect(page.getByRole("table",{name:"Managed VM inventory"})).toHaveCount(0);
 });

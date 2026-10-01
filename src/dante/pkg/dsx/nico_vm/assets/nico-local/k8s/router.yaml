@@ -50,6 +50,9 @@ data:
     ip link set bmcadmin master services
     ip route replace table 10050100 unreachable default metric 4278198272
     ip route replace table 10050100 192.168.49.202/32 dev bmcadmin
+    # Scout can retain the tenant DNS resolver while returning to the admin
+    # network during instance cleanup. Reach that resolver through the relay.
+    ip route replace table 10050100 192.168.50.1/32 via 192.168.49.1 dev bmcadmin
     # A container restart reuses the pod's netns, where the EVPN links from
     # the previous run still exist and "bridge vlan add ... tunnel_info"
     # fails with EEXIST under set -e. Start from a clean slate every time.
@@ -116,7 +119,8 @@ data:
       chain postrouting {
         type nat hook postrouting priority srcnat; policy accept;
         oifname "eth0" ip saddr $tenant_site_prefix counter masquerade
-        oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 udp dport 53 counter masquerade
+        oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr { 192.168.49.1, 192.168.50.1 } udp dport 53 counter masquerade
+        oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.50.1 tcp dport 53 counter masquerade
         oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 tcp dport { 53, 443, 5000 } counter masquerade
       }
     }

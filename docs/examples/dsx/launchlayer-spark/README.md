@@ -405,3 +405,25 @@ tenant-derived `launchlayer-allocation` IP block for VPC-prefix tests, and
 marks Core-disabled VPC peering as unavailable. Machine-dependent tests still
 require the managed-host enrollment flow to complete. Broad LL tests require
 additional scopes and services such as block-device that are not deployed.
+
+### Native CLI with no security groups
+
+The CLI source at `fd96e71dc364c1bd349abffb27e3df913098250d` omits both
+security-group arrays when no flags are supplied. The compute API rejects that
+request with `security_groups is required`. The compatibility patch in
+[`patches/cli-required-security-groups.patch`](patches/cli-required-security-groups.patch)
+sends explicit empty arrays and includes wire-contract regression cases for
+unset, empty, and selected groups. Apply it to that LaunchLayer source revision
+before building the native CLI:
+
+```sh
+git apply /path/to/dante/docs/examples/dsx/launchlayer-spark/patches/cli-required-security-groups.patch
+go test -mod=vendor ./cmd/dsx-os-cli/internal/service/...
+go build -mod=vendor -o ./dsx-os-cli ./cmd/dsx-os-cli
+```
+
+Use the CLI's own config for service endpoints and authentication. For a local
+lab with internal APIs, bind Kubernetes port forwards to loopback and configure
+those loopback endpoints. Keep deployment authentication requirements in place
+for remote endpoints. The patch changes provisioning requests only; it does not
+change update semantics for omitted fields or invent security-group IDs.

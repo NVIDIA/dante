@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useRef, useState } from "react";
 import "./ManagedVMs.css";
+import ManagedVMInventory from "./ManagedVMInventory";
 
 type Job = {
   registrationAttempted?: boolean;
@@ -162,7 +163,7 @@ export default function ManagedVMs() {
           <p className="managed-eyebrow">DANTE · NICo development lab</p>
           <h1>Managed VMs</h1>
           <p>
-            Create a VM-backed machine and follow its registration into NICo.
+            View every VM in this workspace and create new machines for NICo.
           </p>
         </div>
         <div className="managed-links">
@@ -186,7 +187,9 @@ export default function ManagedVMs() {
           VM creation is not configured for this DANTE workspace.
         </div>
       ) : (
-        <div className="managed-grid">
+        <>
+          <ManagedVMInventory />
+          <div className="managed-grid">
           <form className="managed-panel managed-form" onSubmit={create}>
             <h2>Create managed VM</h2>
             <p className="managed-muted">
@@ -328,15 +331,14 @@ export default function ManagedVMs() {
                       Updated {new Date(job.updatedAt).toLocaleTimeString()}
                     </span>
                     {job.status === "failed" &&
-                      !job.registrationAttempted &&
-                      !job.expectedMachineId && (
+                      (!job.registrationAttempted || job.expectedMachineId) && (
                         <button
                           type="button"
                           className="managed-link"
                           disabled={sending || snapshot.active}
                           onClick={() => void resume(job)}
                         >
-                          Resume setup
+                          {job.expectedMachineId ? "Resume discovery" : "Resume setup"}
                         </button>
                       )}
                     {job.expectedMachineId && (
@@ -363,6 +365,7 @@ export default function ManagedVMs() {
             )}
           </div>
         </div>
+        </>
       )}
     </section>
   );

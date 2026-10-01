@@ -187,7 +187,7 @@ while :; do
     if ! output=$(timeout --signal=TERM --kill-after=2s 20s \
       "${vm_binary}" --state-dir "${state_directory}" shell "${machine}" -- sh -ec '
         test -f /run/vm-behavioral-dpu-ready
-        ip -4 -o address show dev admin0 | grep -F "inet 192.168.49." >/dev/null
+        ip -4 -o address show dev admin0 | grep -E "inet 192[.]168[.](49|50)[.]" >/dev/null
         interface_id=$(sudo -n sed -n "s/^DPU_MACHINE_INTERFACE_ID=//p" /etc/vm/environment | tail -n 1)
         case "$interface_id" in
           ????????-????-????-????-????????????) ;;
@@ -253,7 +253,7 @@ machine=%s
   systemctl is-active --quiet vm-nico-dhcp-server.service
   systemctl is-active --quiet vm-nico-dpu-agent.service
   test -f /var/lib/vm-nico-scout/completed
-  ip -4 -o address show dev admin0 | grep -F "inet 192.168.49." >/dev/null
+  ip -4 -o address show dev admin0 | grep -E "inet 192[.]168[.](49|50)[.]" >/dev/null
   test -s /var/lib/hbn/var/support/forge-dhcp/conf/dhcp.yaml
   test -s /var/lib/hbn/var/support/forge-dhcp/conf/host.yaml
   sudo -n openssl verify -CAfile /opt/forge/forge_root.pem /opt/forge/machine_cert.pem >/dev/null

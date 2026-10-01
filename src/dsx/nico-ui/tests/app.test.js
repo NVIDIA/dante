@@ -779,7 +779,8 @@ test("site, machine, and allocation rendering uses canonical NICo meanings", () 
     status: "Ready",
     allocationStats: { source: "api", assigned: 30, total: 10, used: 3, unused: 7, unusedUsable: 6, maxAllocatable: 20 }
   };
-  const data = baseData({ machines: [machine], instanceTypes: [instanceType] });
+  const initializing = { ...machine, id: "machine-b", status: "Initializing", instanceTypeId: null, isUsableByTenant: false };
+  const data = baseData({ machines: [machine, initializing], instanceTypes: [instanceType] });
 
   const sites = renderApplication(data, "#sites").main;
   assert.match(sites, /Native networking/);
@@ -791,6 +792,7 @@ test("site, machine, and allocation rendering uses canonical NICo meanings", () 
   const machines = renderApplication(data, "#machines").main;
   assert.match(machines, /gpu · x86_64/);
   assert.match(machines, /GPU type · Healthy/);
+  assert.equal(machines.match(/<span>In lifecycle<\/span>[\s\S]*?<div class="metric-value">([^<]+)<\/div>/)[1], "1");
 
   const providerCapacity = renderApplication(data, "#tenants").main;
   assert.match(providerCapacity, /Provider-authorized machine inventory/);
