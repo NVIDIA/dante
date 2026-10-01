@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_dpf"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
@@ -22,7 +21,7 @@ import (
 var deployDPFScript string
 
 func (t stage) deployDPF(prior *stages.Results, workingDirectory string) error {
-	if err := nico_dpf.ValidateWorkingDirectory(workingDirectory); err != nil {
+	if err := nico_vm.ValidateWorkingDirectory(workingDirectory); err != nil {
 		return err
 	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, stageName)
@@ -30,12 +29,12 @@ func (t stage) deployDPF(prior *stages.Results, workingDirectory string) error {
 		return err
 	}
 	defer closeSSH()
-	archive, digest, err := nico_dpf.RuntimeArchive()
+	archive, digest, err := nico_vm.DPFArchive()
 	if err != nil {
 		return fmt.Errorf("package NICo DPF validation: %w", err)
 	}
 	assets := path.Join(workingDirectory, "dpf/snapshots", digest)
-	if _, err := dante_ssh.RunCommandStreamingInput(sshClient, nico_dpf.StageArchiveCommand(assets), archive); err != nil {
+	if _, err := dante_ssh.RunCommandStreamingInput(sshClient, nico_vm.StageArchiveCommand(assets), archive); err != nil {
 		return fmt.Errorf("stage NICo DPF validation: %w", err)
 	}
 	if _, err := dante_ssh.RunScriptStreamingWithEnv(sshClient, deployDPFScript, map[string]string{
