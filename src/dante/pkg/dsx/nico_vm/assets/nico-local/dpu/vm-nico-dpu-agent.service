@@ -4,12 +4,13 @@
 Description=NICo forge DPU agent
 After=network-online.target openvswitch-switch.service vm-nico-dhcp-server.service kubelet@mgmt.service
 Requires=openvswitch-switch.service vm-nico-dhcp-server.service
-Wants=kubelet@mgmt.service
+Wants=kubelet@mgmt.service vm-nico-metadata.service
 [Service]
 EnvironmentFile=/etc/vm/environment
 Environment=IGNORE_MGMT_VRF=1
 Environment=RUST_LOG=info
 Environment=NVUE_HTTPS_ADDRESS=127.0.0.1:8765
+ExecStartPre=/usr/local/libexec/nico-prepare-interfaces
 ExecStart=/opt/forge/forge-dpu-agent --config-path=/opt/forge/config.toml run \
   --enable-metadata-service \
   --dhcp-grpc-server=http://127.0.0.1:10079 \
