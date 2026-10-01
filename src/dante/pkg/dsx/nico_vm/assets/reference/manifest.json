@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "76045fd613c0c57fbe5ec589d4af96b4080f836e7589e4f63096e11a866d88b5",
+  "snapshot_sha256": "1547222c8e11a3782ba09d01f84052770e51fbd971533743cac894c3015e4a07",
   "files": [
     {
       "path": "LICENSE",
@@ -1243,6 +1243,11 @@
       "sha256": "b8eeaa18d8c953fd19a6ce07795b8d0a6c06f88f4a0c4f5d630a9dfc5a15f586"
     },
     {
+      "path": "examples/nico-local-dpf/src/ovs-cni/cleanup_test.go",
+      "storage": "examples/nico-local-dpf/src/ovs-cni/cleanup_test.go.txt",
+      "sha256": "25f8ea6b60000b5af03dde4b5c28d99bb966f9239889185078144b6ad82cb378"
+    },
+    {
       "path": "examples/nico-local-dpf/src/ovs-cni/external.go",
       "storage": "examples/nico-local-dpf/src/ovs-cni/external.go.txt",
       "sha256": "c8982f2d8d6244d646f2f6b8cfbd9340f89080d1faf11b4c3fd8aece78d7ec5d"
@@ -1253,14 +1258,34 @@
       "sha256": "46d89282da69ed125ef504a07d20052111446ce3b87e119ed778e6be50baadfb"
     },
     {
+      "path": "examples/nico-local-dpf/src/ovs-cni/linked_test.go",
+      "storage": "examples/nico-local-dpf/src/ovs-cni/linked_test.go.txt",
+      "sha256": "c803b3f95aa4d8ddcf07966130a952cc8d988460485a27bb8a05f680a573fff8"
+    },
+    {
       "path": "examples/nico-local-dpf/src/ovs-cni/main.go",
       "storage": "examples/nico-local-dpf/src/ovs-cni/main.go.txt",
       "sha256": "2aae118b4921ca88be310a4b965a9dfd8a00734ed6cc4d294cdc9ea80cda1dce"
     },
     {
+      "path": "examples/nico-local-dpf/src/ovs-cni/main_test.go",
+      "storage": "examples/nico-local-dpf/src/ovs-cni/main_test.go.txt",
+      "sha256": "c2bb7c836f16f4cc558f76a7eead7d88085b0654df46c4646438f7b125063d5f"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/ovs-cni/mtu_test.go",
+      "storage": "examples/nico-local-dpf/src/ovs-cni/mtu_test.go.txt",
+      "sha256": "5757d459353dbb0c4a65c627b4b70fc0271687287f158d84ec95e590d9c659d5"
+    },
+    {
       "path": "examples/nico-local-dpf/src/ovs-cni/native_linux.go",
       "storage": "examples/nico-local-dpf/src/ovs-cni/native_linux.go.txt",
       "sha256": "7ca9ea8fa27f7b4ec07e4053da9ebc909fbecc3b5f898c71c2c888154c725e8b"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/ovs-cni/native_linux_test.go",
+      "storage": "examples/nico-local-dpf/src/ovs-cni/native_linux_test.go.txt",
+      "sha256": "eecb77ea7dc4d582c34c3d06821247d3b4dcaf999dd54b88d82716fb6a5f334f"
     },
     {
       "path": "examples/nico-local-dpf/src/ovs-cni/port_linked.go",

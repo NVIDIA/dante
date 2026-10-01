@@ -127,10 +127,10 @@ import (
  "testing"
 )
 func TestQuery(t *testing.T) {
- args := []string{"-d", "/dev/mst/mt41692_pciconf0", "q", "full"}
+ args := []string{"-d", "/dev/mst/mt41686_pciconf0", "q", "full"}
  var output bytes.Buffer
  read := func(path string) ([]byte, error) {
-  if path != args[1] { t.Fatalf("unexpected firmware path %q", path) }
+  if path != "/run/udev/nico-local/factory-mac" { t.Fatalf("unexpected firmware path %q", path) }
   return []byte("02:00:00:01:00:03\n"), nil
  }
  if err := run(args, &output, read); err != nil { t.Fatal(err) }

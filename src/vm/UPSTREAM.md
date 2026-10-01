@@ -13,11 +13,12 @@ archive before DANTE adaptations. `source-manifest.sha256` records those raw
 inputs; its SHA-256 is
 `9b26436cc271104abee98b4b1e04d44a51913d95e42458bb738be06946e1500e`.
 
-The active DPF reference contains 440 files with snapshot SHA-256
-`76045fd613c0c57fbe5ec589d4af96b4080f836e7589e4f63096e11a866d88b5`.
+The active DPF reference contains 445 files with snapshot SHA-256
+`1547222c8e11a3782ba09d01f84052770e51fbd971533743cac894c3015e4a07`.
 Reproduce the DPF import from that commit. Generated Packer manifests, build
 outputs, caches, upstream documentation/tests, superseded BMC recipes and
-NICo service-image recipes are excluded. Shared inputs and their manifest live
+NICo service-image recipes are excluded. The five CNI unit-test inputs run
+by its linked-image builder are retained. Shared inputs and their manifest live
 in `nico_vm/assets/reference`; `nico_dpf/assets` holds only the stack and DPU
 image inputs. Both stacks use `nico_vm/assets/nico-local/bmc` and its shared
 simulator builder.
