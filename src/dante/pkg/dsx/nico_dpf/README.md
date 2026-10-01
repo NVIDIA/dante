@@ -16,7 +16,12 @@ through the stack environment.
 The shared source manifest is `../nico_vm/assets/reference/manifest.json`.
 It validates imported file hashes before archiving. Generated images, caches,
 upstream test trees and documentation, obsolete BMC recipes, and NICo service
-image recipes are excluded. DANTE builds NICo services with `build-nico-images`.
+image recipes are excluded, except the five CNI unit tests required by its
+linked-image builder. DANTE builds NICo services with `build-nico-images`,
+using the same vendored native-DPU firmware query adapter from `nico_vm`
+for the DPU-agent container and DPU image. The DPU image persists factory
+identity on disk and restores the agent-visible `/run` copy at each boot,
+including DPF and NICo power cycles.
 Go build inputs use `.txt` on disk and regain their original names in archives.
 
 The lifecycle tasks own execution in their `dpf.go` and `scripts/dpf.sh`
