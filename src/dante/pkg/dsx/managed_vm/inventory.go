@@ -45,7 +45,7 @@ type Inventory struct {
 	NICoError  string           `json:"nicoError,omitempty"`
 }
 
-var labVMRole = regexp.MustCompile(`^nico-local-(host|dpu|host-bmc|dpu-bmc)-[0-9]+$`)
+var labVMRole = regexp.MustCompile(`^nico-local-(?:dpf-)?(host|dpu|host-bmc|dpu-bmc)-[0-9]+$`)
 
 // ReadInventory reads the configured daemon state, including machines with no
 // launcher job. NICo enrichment is independently fallible and never hides VMs.

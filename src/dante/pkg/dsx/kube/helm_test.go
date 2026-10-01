@@ -15,6 +15,28 @@ import (
 	"time"
 )
 
+type validatingPostRenderRunner struct{}
+
+func (validatingPostRenderRunner) Run(context.Context, []byte, ...string) ([]byte, error) {
+	return nil, errors.New("expected post-renderer transport")
+}
+
+func (validatingPostRenderRunner) RunHelmWithKustomize(_ context.Context, _, _ []byte, args ...string) ([]byte, error) {
+	command, err := helmKustomizeCommand(args, false)
+	return []byte(command), err
+}
+
+func TestHelmPostRendererWithExplicitKubeconfig(t *testing.T) {
+	client := NewWithRunner(validatingPostRenderRunner{}, "/tmp/config with spaces", false)
+	command, err := client.HelmWithKustomize(context.Background(), nil, nil, "template", "rms", "/chart")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(command), "'helm' 'template' 'rms' '/chart' '--kubeconfig' '/tmp/config with spaces'") {
+		t.Fatalf("missing Helm operation or connection options: %s", command)
+	}
+}
+
 func TestHelmPostRendererAppliesBeforeOutputAndCleansSecrets(t *testing.T) {
 	for _, tool := range []string{"helm", "kubectl"} {
 		if _, err := exec.LookPath(tool); err != nil {
