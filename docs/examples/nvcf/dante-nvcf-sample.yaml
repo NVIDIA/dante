@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+global:
+  environment: microk8s
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+
+ssh:
+  ip_address: REPLACE_WITH_MICROK8S_HOST
+  user: REPLACE_WITH_SSH_USER
+  ssh_key_path: REPLACE_WITH_SSH_KEY_PATH
+
+tasks:
+  build-nvcf-sample:
+    source_repository: NVIDIA/nvcf
+    source_revision: feat/new-llm-stack
+    state_dir: /var/tmp/dante-nvcf-sample
+    instance: dante-nvcf
+    timeout_seconds: 7200
+  deploy-nvcf-sample:
+    state_dir: /var/tmp/dante-nvcf-sample
+    instance: dante-nvcf
+    timeout_seconds: 600
+    # To register an existing Qwen server instead of the fixed-response sample:
+    # backend_address: 10.110.104.160
+    # backend_port: 8000
+    # model_name: qwen3.8-27b
+    # gpu_product: NVIDIA RTX PRO 6000 Blackwell Workstation Edition
+  destroy-nvcf-sample:
+    state_dir: /var/tmp/dante-nvcf-sample
+    instance: dante-nvcf
+    confirm: false
+    timeout_seconds: 600
+
+workflows:
+  build: [build-nvcf-sample]
+  deploy: [deploy-nvcf-sample]
+  build-deploy: [build-nvcf-sample, deploy-nvcf-sample]
+  destroy: [destroy-nvcf-sample]

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Manage Qwen with NVCF"
+  short_description: "Run Qwen and NVCF lifecycle workflows with DANTE"
+  default_prompt: "Use $manage-qwen-nvcf to build, deploy, verify, or remove Qwen behind the NVCF gateway on my MicroK8s host."
