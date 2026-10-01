@@ -33,8 +33,9 @@ func TestDryRunPreservesOptionalFleetNetworkImage(t *testing.T) {
 		assert.NilError(t, err)
 		assert.Assert(t, result != nil && result.Planned)
 		assert.Equal(t, prior.BuildNicoSimulatorImages, result)
-		assert.Equal(t, result.StratumImage, "registry.example.invalid/simulators/stratumsim:aaaaaaaaaaaa")
-		assert.Equal(t, result.RMSImage, "registry.example.invalid/simulators/rms:bbbbbbbbbbbb")
+		// Dry-run cannot inspect the build host; real execution resolves arm64 or amd64.
+		assert.Equal(t, result.StratumImage, "registry.example.invalid/simulators/stratumsim-remote:aaaaaaaaaaaa")
+		assert.Equal(t, result.RMSImage, "registry.example.invalid/simulators/rms-api:bbbbbbbbbbbb")
 		expectedNetwork := ""
 		if buildNetwork {
 			expectedNetwork = "registry.example.invalid/simulators/nico-fleet-network:py312-v1"

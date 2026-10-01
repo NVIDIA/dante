@@ -10,6 +10,7 @@ from pathlib import Path
 from generate_workspace import (
     WORKFLOW_FILES as LEGACY_FILES, ALL_VM_LIFECYCLE_STAGES,
     apply_minimum_disk_gb, render_workflow, resolve_git_sha, resolve_ssh_key_path,
+    set_scalar, DEFAULT_IMAGE_REPOSITORY, DEFAULT_CHART_REPOSITORY,
 )
 
 WORKFLOW_FILES = ("dante-deploy-nico-stratumsim.yaml", "dante-destroy-nico-stratumsim.yaml")
@@ -47,6 +48,12 @@ def generate_stratumsim_workspace(args):
     sha = resolve_git_sha(args.repository, args.revision, args.git_sha)
     key = resolve_ssh_key_path(args.ssh_key_path)
     image = getattr(args, "stratumsim_image", None)
+    source_revision = getattr(args, "stratumsim_source_revision", None)
+    source_repository = getattr(args, "stratumsim_source_repository", None)
+    if image and ("@" in image or not source_revision):
+        raise ValueError("a custom StratumSIM image requires a tag and matching --stratumsim-source-revision for source fallback")
+    if source_revision and not re.fullmatch(r"[a-f0-9]{40}", source_revision):
+        raise ValueError("--stratumsim-source-revision must be a full immutable source commit")
     dataset_file = getattr(args, "stratumsim_dataset_file", None)
     racks = getattr(args, "stratumsim_dataset_racks", None)
     performance_profile = getattr(args, "stratumsim_dataset_performance_profile", None)
@@ -60,13 +67,26 @@ def generate_stratumsim_workspace(args):
         if path.is_absolute() or ".." in path.parts or path.suffix.lower() not in (".yaml", ".yml") or any(c in dataset_file for c in "\r\n\\"):
             raise ValueError("StratumSIM dataset file must be a workspace-relative YAML path without traversal")
         namespace = "stratumsim-dataset-" + hashlib.sha256(args.workspace_name.encode()).hexdigest()[:10]
-    if image and not re.fullmatch(r"[a-z0-9][a-z0-9./:_-]*(?::(?!latest$)[A-Za-z0-9_][A-Za-z0-9_.-]*|@sha256:[a-f0-9]{64})", image):
-        raise ValueError("StratumSIM image requires an explicit version tag or SHA256 digest")
+    if image and ("/" not in image or not re.fullmatch(r"[a-z0-9][a-z0-9./:_-]*(?::(?!latest$)[A-Za-z0-9_][A-Za-z0-9_.-]*|@sha256:[a-f0-9]{64})", image)):
+        raise ValueError("StratumSIM image requires a registry path and an explicit version tag")
     files = {}
     for name in WORKFLOW_FILES:
         text = render_workflow((source / name).read_text(), args.visualizer_port, args.openapi_port,
                                args.kubernetes_proxy_port, args.workspace_name,
                                args.target_host, args.remote_user, args.repository, args.revision, sha, key)
+        text = set_scalar(text, ("global", "image_registry", "repository"), getattr(args, "image_repository", DEFAULT_IMAGE_REPOSITORY))
+        text = set_scalar(text, ("global", "chart_registry", "repository"), getattr(args, "chart_repository", DEFAULT_CHART_REPOSITORY))
+        if name == WORKFLOW_FILES[0]:
+            if source_revision:
+                text = set_scalar(text, ("tasks", "deploy-nico-stratum-sim", "build", "revision"), source_revision)
+                if not image:
+                    text = set_scalar(text, ("tasks", "deploy-nico-stratum-sim", "image_registry", "images", "stratumsim", "tag"), source_revision[:12])
+                    text, count = re.subn(r"(?m)^(    image: [^\n]+/dante/stratumsim:)[^\n]+$",
+                                          lambda match: match[1] + source_revision[:12], text)
+                    if count != 1:
+                        raise ValueError("expected exactly one source-derived StratumSIM image in the deploy template")
+            if source_repository:
+                text = set_scalar(text, ("tasks", "deploy-nico-stratum-sim", "build", "repository"), source_repository)
         text, user_count = re.subn(r'(?m)^  user: ""$',
                                   "  user: " + json.dumps(args.remote_user), text)
         if user_count != 1:
@@ -77,6 +97,11 @@ def generate_stratumsim_workspace(args):
             text, count = re.subn(r"(?m)^    image: [^\n]+/dante/stratumsim:[^\n]+$", "    image: " + image, text)
             if count != 1:
                 raise ValueError("expected exactly one StratumSIM image in the deploy template")
+            repository, tagged = image.rsplit("/", 1)
+            image_path, tag = tagged.rsplit(":", 1)
+            text = set_scalar(text, ("tasks", "deploy-nico-stratum-sim", "image_registry", "images", "stratumsim", "repository"), repository)
+            text = set_scalar(text, ("tasks", "deploy-nico-stratum-sim", "image_registry", "images", "stratumsim", "path"), image_path)
+            text = set_scalar(text, ("tasks", "deploy-nico-stratum-sim", "image_registry", "images", "stratumsim", "tag"), tag)
         if args.minimum_disk_gb is not None:
             text = apply_minimum_disk_gb(name, text, args.minimum_disk_gb)
         validate(text, name == WORKFLOW_FILES[0])

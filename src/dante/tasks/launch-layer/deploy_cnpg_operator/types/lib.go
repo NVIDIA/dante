@@ -3,9 +3,12 @@
 
 package deploy_cnpg_operator
 
+import charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+
 // Config controls the CloudNativePG operator Helm release.
 type Config struct {
-	Skip *bool `yaml:"skip" default:"false" helptext:"If true, skip deploy-cnpg-operator"`
+	ChartRegistry charttypes.Config `yaml:"chart_registry" helptext:"Helm chart cache repository, enable flag, version and per-chart overrides; inherits global.chart_registry"`
+	Skip          *bool             `yaml:"skip" default:"false" helptext:"If true, skip deploy-cnpg-operator"`
 }
 
 // Result records that the CloudNativePG operator was deployed.

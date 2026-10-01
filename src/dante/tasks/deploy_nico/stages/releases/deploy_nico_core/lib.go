@@ -65,7 +65,7 @@ func (t stage) run(prior *stages.Results) error {
 		return err
 	}
 	defer closeSSH()
-	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow))
+	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(prior.Workflow)).WithChartRegistry(t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()))
 	// A redeploy installs from the checkout's values file, not --reuse-values,
 	// so anything wire-nico-event-bus set on the live release would be dropped
 	// and nico-api would silently stop publishing to the event bus (this is

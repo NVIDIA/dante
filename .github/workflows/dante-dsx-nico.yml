@@ -131,6 +131,10 @@ on:
         description: "Optional exact 40-character infra-controller commit for image tags. Resolved from revision when empty."
         type: string
         default: ""
+      image_repository:
+        description: "Shared image repository checked before building missing DSX/NICo images."
+        type: string
+        default: "nvcr.io/0494871591892252/devtech-core"
       destroy_on_failure:
         description: "Run the selected profile's destroy workflow if deployment fails or is cancelled."
         type: boolean
@@ -170,6 +174,7 @@ jobs:
       NICO_LIFECYCLE_CLIENT_SECRET: ${{ secrets.NICO_LIFECYCLE_CLIENT_SECRET }}
       REGISTRY_PULL_USERNAME: ${{ secrets.REGISTRY_PULL_USERNAME }}
       REGISTRY_PULL_SECRET: ${{ secrets.REGISTRY_PULL_SECRET }}
+      DSX_IMAGE_REPOSITORY: ${{ inputs.image_repository }}
       # Dispatch inputs reach the run steps through the environment rather than
       # by expression interpolation, so a value containing shell syntax stays
       # data instead of becoming part of the command.
@@ -185,6 +190,8 @@ jobs:
       # Full NICo/RMS/StratumSIM profile. Its Go preparer stages private inputs
       # in the workspace; the assets task transfers the chart to the new lab.
       DSX_STRATUMSIM_IMAGE: ${{ vars.DSX_STRATUMSIM_IMAGE }}
+      DSX_STRATUM_REPOSITORY: ${{ vars.DSX_STRATUM_REPOSITORY }}
+      DSX_STRATUM_REVISION: ${{ vars.DSX_STRATUM_REVISION }}
       DSX_STRATUMSIM_DATASET_FILE: ${{ vars.DSX_STRATUMSIM_DATASET_FILE }}
       DSX_STRATUMSIM_RACKS: ${{ vars.DSX_STRATUMSIM_RACKS }}
       DSX_STRATUMSIM_DATASET_YAML: ${{ secrets.DSX_STRATUMSIM_DATASET_YAML }}
@@ -313,6 +320,18 @@ jobs:
         with:
           username: ${{ secrets.DOCKER_LOGIN }}
           password: ${{ secrets.DOCKER_PAT }}
+
+      - name: Authenticate the shared image repository
+        if: ${{ inputs.exec_mode == 'standard' && !startsWith(inputs.workflow, 'destroy-') }}
+        env:
+          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
+        run: |
+          set -euo pipefail
+          args=(--registry "${DSX_IMAGE_REPOSITORY%%/*}")
+          if [[ "${DSX_SELF_TARGET}" != "true" ]]; then
+            args+=(--target-host "${DSX_TARGET_HOST}" --remote-user "${SSH_USER}")
+          fi
+          (cd src/dante && go run ./scripts/login_dsx_registry "${args[@]}")
 
       # validate-nico-build-host requires helmfile, and NICo's helm-prereqs
       # setup.sh documents helm, kubectl, and jq alongside it. A real NICo build

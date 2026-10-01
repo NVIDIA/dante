@@ -33,6 +33,16 @@ own Envoy Gateway per tier (CSC and DH), with DH leafnoding into CSC.
 | [`wire-nico-event-bus`](./wire_nico_event_bus) | Connects NICo itself to the bus: NICo Core's `[dsx_exchange_event_bus]` publisher (`NICO.v1.machine.*.state`, `BMS.v1.NICO.>`) is off unless configured. Reads the `carbide-event-bus` client's secret from the Keycloak realm, seeds it into Vault (`kv/components/nico/event-bus-credentials`), syncs it into `nico-system` through a `VaultStaticSecret` in the credential shape nico-api parses, and `helm upgrade --reuse-values` the NICo release with `nico-api.dsxExchangeEventBusConfig` pointed at the CSC MQTT listener with OAuth2 client credentials; proves it by the auth-callout authorizing the client. Idempotent; `deploy-nico-core` carries the wiring through later NICo upgrades |
 | [`validate-event-bus`](./validate_event_bus) | Runs the full event-bus post-deploy check suite (pod readiness, JetStream stream health, Gateway routes, CSC↔DH leafnode federation, an OAuth2 auth + pub/sub round trip, NICo↔event-bus wiring, mTLS enforcement) and fails the task -- not just logs a warning -- if any check fails; this is the deploy's actual success signal |
 
+For a fresh cluster, NICo's initialized Vault and cert-manager must already be
+ready. Run `bootstrap-event-bus-vault`, `seed-event-bus-ngc-creds`,
+`generate-event-bus-nkeys`, and `apply-event-bus-jetstream-crds` before
+`deploy-event-bus`. The deployment installs Vault Secrets Operator, waits for
+the VaultAuth and VaultStaticSecret CRDs to be established, then applies the
+VaultAuth and waits for the TLS certificates before installing the dependent
+resource and NATS releases. A failed CRD or certificate check stops deployment.
+The separate `apply-event-bus-cert-resources` task remains an idempotent way to
+reconcile these resources after deployment.
+
 ## Real infrastructure quirks found while building these tasks
 
 - **`nico-api` needs an explicit restart after `deploy-event-bus`

@@ -37,7 +37,7 @@ func (t stage) run(prior *stages.Results) error {
 	}
 	commands := t.conf.Commands
 	if len(commands) == 0 {
-		commands = []string{"git", "make", "docker", "helm", "helmfile"}
+		commands = []string{"git", "make", "docker", "helm", "helmfile", "python3"}
 	}
 	sshClient, closeSSH, err := connection.Connect(t.workflowConf.SSH, t.workflowConf.Global.WorkspaceDir, stageName)
 	if err != nil {

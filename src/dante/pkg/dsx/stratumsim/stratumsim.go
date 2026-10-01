@@ -145,12 +145,8 @@ name=%s
 manifest_url=%s
 registry_host=%s
 timeout=%s
-status="$(curl --silent --show-error --location --noproxy "${registry_host}" --output /dev/null --write-out '%%{http_code}' --header 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' "${manifest_url}")"
-[ "${status}" = 200 ] || { echo "StratumSIM registry manifest preflight failed: url=${manifest_url} http_status=${status}" >&2; exit 1; }
-if microk8s kubectl get namespace "${namespace}" >/dev/null 2>&1; then
-  existing_owner="$(microk8s kubectl get namespace "${namespace}" -o jsonpath='{.metadata.labels.app\.kubernetes\.io/managed-by}' 2>/dev/null || true)"
-	  [ "${existing_owner}" = %s ] || { echo "refusing to manage namespace ${namespace}: expected %s=%s, found '${existing_owner}'" >&2; exit 1; }
-fi
+%s
+%s
 if microk8s kubectl --namespace "${namespace}" get deployment "${name}" >/dev/null 2>&1; then
   dataset_owner="$(microk8s kubectl --namespace "${namespace}" get deployment "${name}" -o jsonpath='{.metadata.annotations.dante\.nvidia\.com/dataset-sha256}')"
   [ "${dataset_owner}" = "${DANTE_STRATUMSIM_DATASET_SHA256}" ] || { echo "refusing to switch an existing StratumSIM deployment between datasets or single-host mode; use a separate deployment or an explicitly approved teardown" >&2; exit 1; }
@@ -203,7 +199,7 @@ printf 'DANTE_STRATUMSIM_NAMESPACE=%%s\n' "${namespace}"
 printf 'DANTE_STRATUMSIM_NAME=%%s\n' "${name}"
 printf 'DANTE_STRATUMSIM_IMAGE=%%s\n' %s
 `, nico.ShellQuote(req.Namespace), nico.ShellQuote(req.Name), nico.ShellQuote(manifestURL), nico.ShellQuote(registryHost), nico.ShellQuote(strconv.Itoa(timeout)),
-		nico.ShellQuote(stratumSIMManagedByValue), nico.ShellQuote(stratumSIMManagedByLabel), nico.ShellQuote(stratumSIMManagedByValue), req.APIPort, req.RedfishPort, nico.ShellQuote(req.Image))
+		stratumSIMRegistryPreflight(req), stratumSIMNamespaceOwnershipCheck, req.APIPort, req.RedfishPort, nico.ShellQuote(req.Image))
 	output, err := c.RemoteScript(c.WithRemoteKubeconfig(script), map[string]string{
 		"DANTE_STRATUMSIM_MANIFEST_BASE64": base64.StdEncoding.EncodeToString(manifest),
 		"DANTE_STRATUMSIM_CONFIG_BASE64":   base64.StdEncoding.EncodeToString(configuration),
@@ -520,6 +516,11 @@ func validateStratumSIMRequest(req StratumSIMRequest) error {
 	if !validKubernetesName(req.Namespace) || !validKubernetesName(req.Name) {
 		return fmt.Errorf("StratumSIM namespace and name must be valid Kubernetes names")
 	}
+	for _, secret := range req.ImagePullSecrets {
+		if !validKubernetesName(secret) {
+			return fmt.Errorf("StratumSIM image-pull secrets must be valid Kubernetes names")
+		}
+	}
 	if req.APIHost != "0.0.0.0" {
 		return fmt.Errorf("StratumSIM API host must be 0.0.0.0 inside the pod")
 	}
@@ -700,6 +701,14 @@ func stratumSIMManifest(req StratumSIMRequest) ([]byte, error) {
 				"ports":    servicePorts,
 			},
 		},
+	}
+	if len(req.ImagePullSecrets) != 0 {
+		secrets := make([]map[string]string, 0, len(req.ImagePullSecrets))
+		for _, name := range req.ImagePullSecrets {
+			secrets = append(secrets, map[string]string{"name": name})
+		}
+		pod := documents[2]["spec"].(map[string]interface{})["template"].(map[string]interface{})["spec"].(map[string]interface{})
+		pod["imagePullSecrets"] = secrets
 	}
 	if req.DatasetSHA256 != "" {
 		documents[2]["metadata"].(map[string]interface{})["annotations"] = map[string]string{"dante.nvidia.com/dataset-sha256": req.DatasetSHA256}

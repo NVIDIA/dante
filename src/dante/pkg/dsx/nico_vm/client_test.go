@@ -209,6 +209,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/build-arm64-nico.sh":                          false,
 		"examples/nico-local/build-bmc-mock.sh":                            false,
 		"examples/nico-local/build-pxe-artifacts.sh":                       false,
+		"examples/nico-local/build-pxe-builder.sh":                         false,
 		"examples/nico-local/boot-artifacts/patch-scout-pxe-url.sh":        false,
 		"examples/nico-local/publish-site-root.sh":                         false,
 		"examples/nico-local/boot-artifacts/arm64.ipxe":                    false,
@@ -294,7 +295,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/dpu/vm-nico-dpu-agent-scout.conf" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-scout.service" ||
 			name == "examples/nico-local/dpu/vm-nico-agent-filesystem.conf" ||
-			name == "examples/nico-local/build-pxe-artifacts.sh" || name == "examples/nico-local/boot-artifacts/arm64.ipxe" ||
+			name == "examples/nico-local/build-pxe-artifacts.sh" || name == "examples/nico-local/build-pxe-builder.sh" || name == "examples/nico-local/boot-artifacts/arm64.ipxe" ||
 			name == "examples/nico-local/boot-artifacts/dhcp.network" ||
 			name == "examples/nico-local/build-arm64-nico.sh" || name == "examples/nico-local/pxe-boot-dpus.sh" ||
 			name == "examples/nico-local/pxe-boot-hosts.sh" ||
@@ -950,9 +951,14 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			}
 		}
 	}
-	for _, requiredContract := range []string{`"$example_dir/cmd/nico-local-tftpd/main.go"`, "boot-artifacts/dhcp.network", "docker.io/library/debian:trixie-slim", "nico-local-$builder_arch-trixie-v1", "--tools-tree=", "openssl", "systemd-ukify", "artifact_base_image=${NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE:-}", "NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE is required", `GOARCH="$builder_arch"`, `--platform "linux/$builder_arch"`} {
+	for _, requiredContract := range []string{`"$example_dir/cmd/nico-local-tftpd/main.go"`, "boot-artifacts/dhcp.network", "docker.io/library/debian:trixie-slim", "nico-local-$builder_arch-trixie-v1", "--tools-tree=", `sh "$example_dir/build-pxe-builder.sh"`, "artifact_base_image=${NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE:-}", "NICO_LOCAL_PXE_ARTIFACT_BASE_IMAGE is required", `GOARCH="$builder_arch"`, `--platform "linux/$builder_arch"`} {
 		if !strings.Contains(contents["examples/nico-local/build-pxe-artifacts.sh"], requiredContract) {
 			t.Errorf("PXE artifact builder is missing contract %q", requiredContract)
+		}
+	}
+	for _, requiredContract := range []string{"docker.io/library/debian:trixie-slim", "openssl", "systemd-ukify", "docker commit", "dante_vm_cache_pull nico-vm-pxe-builder"} {
+		if !strings.Contains(contents["examples/nico-local/build-pxe-builder.sh"], requiredContract) {
+			t.Errorf("standalone PXE compiler is missing prerequisite %q", requiredContract)
 		}
 	}
 	for _, architectureContract := range []string{

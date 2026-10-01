@@ -3,9 +3,12 @@
 
 package deploy_cnpg_shared_cluster
 
+import charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+
 // Config controls the shared CloudNativePG Postgres cluster Helm release.
 type Config struct {
-	Skip *bool `yaml:"skip" default:"false" helptext:"If true, skip deploy-cnpg-shared-cluster"`
+	ChartRegistry charttypes.Config `yaml:"chart_registry" helptext:"Helm chart cache repository, enable flag, version and per-chart overrides; inherits global.chart_registry"`
+	Skip          *bool             `yaml:"skip" default:"false" helptext:"If true, skip deploy-cnpg-shared-cluster"`
 }
 
 // Result records that the shared CNPG cluster was deployed.

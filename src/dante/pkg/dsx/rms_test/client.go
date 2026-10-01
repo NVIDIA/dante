@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 	"github.com/nvidia/dante/src/dante/pkg/log"
 )
@@ -40,19 +41,21 @@ var composeProjectPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
 
 // Request identifies the RMS source checkout and rack selected for one lifecycle operation.
 type Request struct {
-	RuntimeDir          string
-	RMSPath             string
-	RMSRevision         string
-	RackProfile         string
-	RackIndex           int
-	RackLabel           string
-	RackName            string
-	RackID              string
-	ProjectName         string
-	OutputDir           string
-	RuntimeManifestPath string
-	Timeout             time.Duration
-	TestGroup           string
+	ImageRegistry                                               cachetypes.Config
+	DanteSourcePath, DeviceSourcePath, DeviceRevision, Platform string
+	RuntimeDir                                                  string
+	RMSPath                                                     string
+	RMSRevision                                                 string
+	RackProfile                                                 string
+	RackIndex                                                   int
+	RackLabel                                                   string
+	RackName                                                    string
+	RackID                                                      string
+	ProjectName                                                 string
+	OutputDir                                                   string
+	RuntimeManifestPath                                         string
+	Timeout                                                     time.Duration
+	TestGroup                                                   string
 }
 
 // BuildResult records source identity and RMS image-build artifacts.
@@ -379,9 +382,13 @@ func validateSourceCheckouts(ctx context.Context, req Request) (runtimeManifest,
 
 	manifest.RuntimeSHA256 = digest
 
-	manifest.RMSRevision, err = validateCheckout(ctx, "RMS", req.RMSPath, req.RMSRevision)
-	if err != nil {
-		return manifest, err
+	if req.ImageRegistry.Enabled() {
+		manifest.RMSRevision = req.RMSRevision
+	} else {
+		manifest.RMSRevision, err = validateCheckout(ctx, "RMS", req.RMSPath, req.RMSRevision)
+		if err != nil {
+			return manifest, err
+		}
 	}
 
 	manifest.ProcedureSHA256, err = fileSHA256(filepath.Join(runtime, filepath.FromSlash(procedurePath)))

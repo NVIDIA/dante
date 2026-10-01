@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
+source "$DANTE_DPF_SOURCE/dante/image-cache.sh"
 runtime=$DANTE_DPF_RUNTIME
 source_root=$DANTE_DPF_SOURCE
 example=$source_root/examples/nico-local-dpf
@@ -99,8 +100,13 @@ if [[ ! -f $runtime/cni/.complete ]]; then
       test -s "$DANTE_DPF_CNI_INPUT/$file"
       cp "$DANTE_DPF_CNI_INPUT/$file" "$cni_output/$file"
     done
+  elif dante_dpf_restore_cni "$cni_output"; then
+    :
   else
+    cache_status=$?
+    [[ $cache_status == 3 ]] || exit "$cache_status"
     cni_base=nvcr.io/nvidia/doca/ovs-cni-plugin@sha256:162caeb599709a48bd847beadd9ea158b657158b64a7313ef9d9ea8862ead41e
+    dante_dpf_pull_public_cni "$cni_base"
     container=$(docker create --platform linux/arm64 "$cni_base" /bin/true)
     trap 'docker rm "$container" >/dev/null' EXIT
     docker cp "$container:/source-code.tar.gz" "$runtime/inputs/cni-source.tar.gz"
@@ -108,6 +114,7 @@ if [[ ! -f $runtime/cni/.complete ]]; then
     trap - EXIT
     "$example/cni-image/build-linked.sh" "$runtime/inputs/cni-source.tar.gz" "$cni_output"
     "$example/cni-image/build-image.sh" "$cni_output"
+    dante_dpf_publish_cni "$cni_output"
   fi
   "$example/cni-image/publish.sh" "$cni_output"
   touch "$cni_output/.complete"

@@ -53,3 +53,27 @@ func TestSiteUsesDeployedRMSEndpointWithoutSSH(t *testing.T) {
 		})
 	}
 }
+
+func TestSiteChartRegistryInheritanceKeepsExplicitSourcePaths(t *testing.T) {
+	var conf tasks.WorkflowConfig
+	conf.Global.ChartRegistry.Repository = "nvcr.io/global/team"
+	conf.NGC.APIKey = "private-factory-chart-key"
+	conf.Tasks.PrepareNicoSimulatorSite.ChartRegistry.Repository = "nvcr.io/task/team"
+	conf.Tasks.PrepareNicoSimulatorSite.CoreChart = "/custom/core"
+	conf.Tasks.PrepareNicoSimulatorSite.AgentChart = "/custom/agent"
+	conf.Tasks.PrepareNicoSimulatorSite.FlowChart = "/custom/flow"
+	initialized, err := InitTask(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := initialized.(*Task).conf
+	if c.ChartRegistry.Repository != "nvcr.io/task/team" || c.ChartRegistry.NGCAPIKey != conf.NGC.APIKey {
+		t.Fatal("factory chart cache lost task override or runtime authentication")
+	}
+	if c.CoreChart != "/custom/core" || c.AgentChart != "/custom/agent" || c.FlowChart != "/custom/flow" {
+		t.Fatal("explicit local chart selections were replaced")
+	}
+	if conf.Tasks.PrepareNicoSimulatorSite.ChartRegistry.NGCAPIKey != "" {
+		t.Fatal("runtime authentication mutated the workflow source configuration")
+	}
+}

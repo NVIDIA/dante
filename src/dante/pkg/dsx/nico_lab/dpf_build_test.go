@@ -163,6 +163,8 @@ func TestDPFBuildCommands(t *testing.T) {
 		{name: "disabled"},
 		{name: "missing-input", enabled: true, missing: "Cargo.lock"},
 		{name: "missing-fmds-recipe", enabled: true, missing: "bluefield/containers/carbide-fmds/Dockerfile"},
+		{name: "missing-native-pxe-builder", enabled: true, target: "images-all", missing: "dev/docker/Dockerfile.pxe-build-container"},
+		{name: "missing-pxe-submodule", enabled: true, target: "images-all", missing: "pxe/ipxe/upstream/src/Makefile"},
 		{name: "compiler-failure", enabled: true, failTool: "compiler"},
 		{name: "strip-failure", enabled: true, failTool: "strip"},
 		{name: "version-mismatch", enabled: true, failTool: "version"},
@@ -173,7 +175,7 @@ func TestDPFBuildCommands(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			root, bin, temporary := t.TempDir(), t.TempDir(), t.TempDir()
 			logPath := filepath.Join(t.TempDir(), "commands")
-			for _, file := range []string{"Makefile", "Cargo.lock", "dev/docker/Dockerfile.build-artifacts-container-cross-aarch64", "bluefield/containers/carbide-fmds/Dockerfile", "bluefield/containers/otelcol-contrib/Dockerfile", "bluefield/containers/transceiver-exporter/Dockerfile"} {
+			for _, file := range []string{"Makefile", "Cargo.lock", "dev/docker/Dockerfile.build-artifacts-container-cross-aarch64", "dev/docker/Dockerfile.pxe-build-container", "pxe/mkosi/bin/mkosi", "pxe/ipxe/upstream/src/Makefile", "bluefield/containers/carbide-fmds/Dockerfile", "bluefield/containers/otelcol-contrib/Dockerfile", "bluefield/containers/transceiver-exporter/Dockerfile"} {
 				if file == scenario.missing {
 					continue
 				}
@@ -197,6 +199,9 @@ if [[ $tool == make && $DPF_TEST_ENABLED == true ]]; then
       images-bfb|images-bfb-arm|images-all) echo 'physical BFB build invoked for modeled DPF hardware' >&2; exit 47;;
     esac
   done
+  if [[ " $* " == *' images-boot-artifacts '* ]]; then
+    VERSION=v0.0.0-dante cargo make --cwd pxe --env SA_ENABLEMENT=1 build-boot-artifacts-x86-host-sa
+  fi
 fi
 if [[ $tool == docker && ${1:-} == run ]]; then
   case " $* " in
@@ -288,10 +293,14 @@ fi
 			}
 			entries, readErr := os.ReadDir(temporary)
 			assert.NilError(t, readErr)
-			assert.Equal(t, len(entries), 0, "temporary build inputs must be cleaned after success or failure")
+			assert.Equal(t, len(entries), 0, "temporary build inputs must be cleaned after success or failure: %v", entries)
 			commands, readErr := os.ReadFile(logPath)
 			if scenario.missing != "" {
-				assert.Assert(t, os.IsNotExist(readErr), "missing inputs must fail before the build")
+				if os.IsNotExist(readErr) {
+					return
+				}
+				assert.NilError(t, readErr)
+				assert.Assert(t, !strings.Contains(string(commands), "docker buildx build") && !strings.Contains(string(commands), "make "), "missing inputs must fail before building; read-only chart probes are allowed")
 				return
 			}
 			assert.NilError(t, readErr)
@@ -310,6 +319,9 @@ fi
 			}
 			if scenario.target == "images-all" {
 				assert.Assert(t, strings.Contains(text, "images-machine-validation images-boot-artifacts"))
+				assert.Assert(t, strings.Contains(text, "Dockerfile.pxe-build-container"))
+				assert.Assert(t, strings.Contains(text, "docker run --rm --privileged"))
+				assert.Assert(t, strings.Contains(text, "--env PKG_VERSION=0.0.0-dante"))
 			}
 			if !scenario.enabled {
 				assert.Assert(t, !strings.Contains(text, "helm ") && !strings.Contains(text, "dpf-cross"))

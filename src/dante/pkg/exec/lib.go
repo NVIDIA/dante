@@ -32,8 +32,7 @@ func ConfigureExec(c tasks.WorkflowConfig) {
 	if c.Global.DryRunActionLogEnabled != nil && !*c.Global.DryRunActionLogEnabled {
 		DefaultRecordFile = ""
 	}
-	// String masking sources are added in a later feature branch.
-	stringsToMask = nil
+	stringsToMask = c.GetStringsToMask()
 	stringsToTrimFromLog = make([]string, 0, 2)
 	if c.Global.WorkspaceDir != "" {
 		stringsToTrimFromLog = append(stringsToTrimFromLog, c.Global.WorkspaceDir)
@@ -143,7 +142,7 @@ func (c *Cmd) run() error {
 func (c *Cmd) Start() error {
 	switch c.execMode {
 	case "dry-run":
-		log.Info("dry-run: would start command", "path", c.Path, "args", c.Args)
+		log.Info("dry-run: would start command", "path", sanitizeRecordString(c.Path), "args", sanitizePayload(c.Args))
 		if err := writeRecordEvent("exec", c.Path, c.Args); err != nil {
 			return err
 		}

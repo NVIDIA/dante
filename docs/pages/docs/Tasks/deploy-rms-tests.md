@@ -9,11 +9,12 @@ SPDX-License-Identifier: Apache-2.0
 
 `deploy-rms-tests` verifies that the clean RMS revision, embedded test inputs, and immutable runner, RMS service, and device-environment image IDs still match `runtime.json`. It starts the device environment plus primary and switch mTLS RMS services from those image IDs and waits for Compose readiness. Each RMS process uses in-memory persistence; no database service is started. RMS reaches device endpoints through the shared management network. The test runner is not started.
 
-Run `build-rms-tests` first. The prebuilt `rms-test-device-environment:local` image must also exist locally. Compose sets `pull_policy: never` for that image, and DANTE has no device-environment image build or pull path. Deployment and failure diagnostics are streamed into the active DANTE task log for the Visualizer and retained in `deploy.log` and `deploy-diagnostics.log`.
+Run `build-rms-tests` first. It prepares the local image aliases, pulling or building them when the shared image registry is enabled. Compose consumes the pinned image IDs without rebuilding. Deployment and failure diagnostics are streamed into the active DANTE task log for the Visualizer and retained in `deploy.log` and `deploy-diagnostics.log`.
 
-With `global.environment: microk8s`, this task builds the device-environment
-and focused Go runner images from local sources and publishes them to the
-MicroK8s registry. The result contains both immutable image digests and the
+With `global.environment: microk8s`, this task pulls cached device-environment
+and focused Go runner images, builds only missing images from local sources,
+and publishes their immutable digests to the MicroK8s registry. With no shared
+image registry configured it preserves the original source-build behavior. The result contains both immutable image digests and the
 embedded runtime digest. `validate-rms` uses those digests without rebuilding
 or republishing images.
 
@@ -21,6 +22,9 @@ or republishing images.
 
 | Parameter | Type | Default | Required | Description |
 |---|---|---|---|---|
+| `image_registry.repository` | string | Inherits `global.image_registry.repository` | No | Shared registry base used to pull existing images and publish missing source builds. |
+| `image_registry.tag` | string | Existing source version, then `0.0.1` | No | Optional common tag override. |
+| `image_registry.images` | map | Inherits global overrides | No | Per-image `repository`, `path`, and `tag` overrides. |
 | `skip` | boolean | `false` | No | Skip the task. |
 | `runtime_dir` | string | `rms-test-runtime` | No | Workspace directory containing DANTE's staged RMS test runtime. |
 | `rms_path` | string | - | Compose | Clean nv-rms checkout. |
@@ -32,6 +36,7 @@ or republishing images.
 | `rack_id` | string | rack 1 UUID | No | UUID `00000000-0000-4000-8000-NNNNNNNNNNNN` for `rack_index`. |
 | `compose_project` | string | `dante-rms-test` | No | Compose project built by the build task. |
 | `output_dir` | string | `rms-tests` | No | Directory containing `runtime.json`. |
+| `platform` | string | `linux/arm64` | No | Image platform, `linux/arm64` or `linux/amd64`. |
 | `timeout` | duration | `30m` | No | Maximum deployment and readiness duration. |
 | `dante_source_path` | string | - | MicroK8s | Local DANTE Go module used to build the focused runner image. |
 | `device_source_path` | string | - | MicroK8s | Clean local device-environment checkout. |

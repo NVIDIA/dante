@@ -45,6 +45,11 @@ func (Client) Build(parent context.Context, req Request) (BuildResult, error) {
 	defer cancel()
 
 	manifest := runtimeManifest{}
+	if req.ImageRegistry.Enabled() {
+		if _, err := PublishImages(ctx, PublishImagesRequest{ImageRegistry: req.ImageRegistry, RuntimeDir: req.RuntimeDir, DanteSourcePath: req.DanteSourcePath, DeviceSourcePath: req.DeviceSourcePath, DeviceRevision: req.DeviceRevision, RMSPath: req.RMSPath, RMSRevision: req.RMSRevision, Platform: req.Platform}); err != nil {
+			return result, err
+		}
+	}
 	if dante_exec.DefaultExecMode != "dry-run" {
 		var err error
 		manifest, err = validateSourceCheckouts(ctx, req)
@@ -65,13 +70,21 @@ func (Client) Build(parent context.Context, req Request) (BuildResult, error) {
 		return result, err
 	}
 	buildArgs := append(composeArgs(req.ProjectName), "--profile", "runner", "build")
-	buildErr := runLoggedCommand(ctx, req, runtime, composeEnvironment(req, runtime, manifest), buildArgs, result.BuildLog, false)
+	var buildErr error
+	if !req.ImageRegistry.Enabled() {
+		buildErr = runLoggedCommand(ctx, req, runtime, composeEnvironment(req, runtime, manifest), buildArgs, result.BuildLog, false)
+	}
 	result.Executed = dante_exec.DefaultExecMode != "dry-run"
 	result.Built = buildErr == nil && result.Executed
 	if buildErr != nil {
 		return result, fmt.Errorf("build RMS test stack: %w", buildErr)
 	}
 	if result.Executed {
+		if req.ImageRegistry.Enabled() {
+			if err := os.WriteFile(result.BuildLog, []byte("RMS test images prepared from the shared registry; missing images were built and published. Docker output is retained in the workflow task log.\n"), 0o600); err != nil {
+				return result, fmt.Errorf("write registry image preparation log: %w", err)
+			}
+		}
 		manifest.RMSImageID, err = resolveLocalImage(ctx, "RMS test service", requestedRMSImage())
 		if err != nil {
 			return result, err

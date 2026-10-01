@@ -3,6 +3,8 @@
 
 package seed_event_bus_ngc_creds
 
+import charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+
 // Config controls seeding the real NGC API key into Vault and adding the
 // private NGC Helm repo nats-event-bus is published to. The key itself
 // comes from the workflow's global `ngc.api_key` field (WorkflowConfig.NGC,
@@ -15,7 +17,8 @@ package seed_event_bus_ngc_creds
 // tried exactly that, and the literal, unexpanded "${NGC_CLI_API_KEY}"
 // string got passed straight through as the "key").
 type Config struct {
-	Skip *bool `yaml:"skip" default:"false" helptext:"If true, skip seeding NGC credentials"`
+	ChartRegistry charttypes.Config `yaml:"chart_registry" helptext:"Helm chart cache repository, enable flag, version and per-chart overrides; inherits global.chart_registry"`
+	Skip          *bool             `yaml:"skip" default:"false" helptext:"If true, skip seeding NGC credentials"`
 }
 
 // Result records that NGC credentials were seeded.

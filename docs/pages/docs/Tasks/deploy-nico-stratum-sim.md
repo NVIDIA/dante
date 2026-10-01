@@ -343,7 +343,10 @@ tasks:
 
 Apply the image choice through the workspace's canonical configuration/generator
 rather than editing only rendered workflow output. The StratumSIM-only generator
-exposes `--stratumsim-image` together with `--stratumsim-only`. Keep the remaining
+exposes `--stratumsim-image` together with `--stratumsim-only` and a matching
+`--stratumsim-source-revision` full commit. The generated task uses the selected
+tag for its registry lookup and builds that source only when the image is
+missing. Set `--stratumsim-source-repository` for another source mirror. Keep the remaining
 workspace settings and the selected release's fixture/API contract consistent.
 Then run the existing `deploy-nico-stratum-sim-only` workflow and verify rollout,
 readiness, and the running container image ID. Pushing an image does not change
@@ -374,6 +377,16 @@ as needed. All three containers use `imagePullPolicy: IfNotPresent`, so cached
 images can be reused. Registry reachability and any insecure-registry trust
 must already be configured for MicroK8s; this task's `registry_insecure`
 parameter controls its HTTP manifest preflight, not container-runtime trust.
+
+When the selected simulator image is hosted at `nvcr.io`, a nonempty workflow
+`ngc.api_key` and empty `image_pull_secrets` create or refresh the dedicated
+`dante-dsx-registry` Secret before deployment. The task first verifies that the
+namespace is DANTE-owned, or creates it with that ownership label. It refuses
+an existing foreign namespace or a non-Dante-owned Secret of the same name.
+Explicit `image_pull_secrets` are preserved and must already exist in the
+namespace. When pull secrets are present, Kubernetes pulls all Pod images and
+the existing rollout/readiness checks validate them; anonymous manifest probes
+are skipped for both the simulator and its compatibility image.
 
 | Container | Startup command or arguments | Role |
 |---|---|---|
@@ -430,6 +443,7 @@ microk8s kubectl -n stratumsim logs deployment/stratumsim -c bmc-identity-proxy 
 |---|---|---:|:---:|---|
 | `skip` | boolean | `false` | No | Skip deployment when `true`. |
 | `image` | string | — | Yes | Existing target-registry image with an immutable tag or digest. |
+| `image_pull_secrets` | list of strings | `[]` | No | Existing registry Secret names. Empty enables the owned `dante-dsx-registry` Secret for a selected NVCR image when `ngc.api_key` is configured. |
 | `dataset_file` | string | empty | No | Workspace-contained equipment YAML. Replaces automatic H100 fixture loading, not the simulator runtime config. Dataset onboarding is staged as described above. |
 | `namespace` | string | `stratumsim` | No | Dedicated DANTE-owned Kubernetes namespace. |
 | `name` | string | `stratumsim` | No | Deployment and Service name. |
@@ -438,7 +452,7 @@ microk8s kubectl -n stratumsim logs deployment/stratumsim -c bmc-identity-proxy 
 | `webtransport_port` | integer | `8089` | No | WebTransport UDP Service port. |
 | `redfish_enabled` | boolean | `true` | No | Load and start the DANTE-owned NICo Redfish fixture. |
 | `redfish_port` | integer | `10000` | No | In-cluster HTTPS Redfish Service port. |
-| `redfish_proxy_image` | string | Derived from build results or verified cached NICo image and host architecture | Only for Redfish runs without either result set | Optional versioned image or digest containing `nginx`, `openssl`, and `python3`; overrides the NICo runtime image used for Redfish compatibility and native BMC identity projection. Its registry manifest is checked before deployment. |
+| `redfish_proxy_image` | string | Derived from build results or verified cached NICo image and host architecture | Only for Redfish runs without either result set | Optional versioned image or digest containing `nginx`, `openssl`, and `python3`; overrides the NICo runtime image used for Redfish compatibility and native BMC identity projection. Its registry manifest is checked before deployment when no pull secrets are configured; otherwise Kubernetes rollout validates the pull. |
 | `redfish_label` | string | `nico-dgx-h100` | No | Stable simulator label used for identity observation. |
 | `redfish_type` | string | `dgx-h100` | No | NICo-facing StratumSIM equipment type. |
 | `database_mode` | string | `memory` | No | Database mode for the single shared instance. |

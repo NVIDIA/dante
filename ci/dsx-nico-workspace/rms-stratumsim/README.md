@@ -31,7 +31,7 @@ keeps `NICO_SKIP_DPF: "true"` and `NICO_SKIP_RMS: "true"`; the dedicated
 ## What one run does
 
 1. Run `deploy-nico`: check out pinned NICo source, validate the build host,
-   create the local registry and build NICo images; install MicroK8s, export
+   create the local registry, pull shared NICo images and build missing images; install MicroK8s, export
    its kubeconfig, prepare NICo's lab values and install its prerequisites;
    deploy NICo Core, REST, OpenAPI, Flow and the site agent, with NICo's chart
    explicitly configured to use RMS at
@@ -43,15 +43,17 @@ keeps `NICO_SKIP_DPF: "true"` and `NICO_SKIP_RMS: "true"`; the dedicated
    and RMS namespaces.
 3. Deploy StratumSIM, load the selected equipment, start its native listeners
    and publish stable per-device Kubernetes Services.
-4. Deploy RMS with the standalone `deploy-rms` task using the staged chart
-   and published image, then check its rollout and TCP reachability. Additional
+4. Deploy RMS with the standalone `deploy-rms` task using the staged chart.
+   StratumSIM and RMS pull their configured cached images and build from pinned
+   source when the registry confirms that an image is missing. Check the RMS
+   rollout and TCP reachability. Additional
    Helm settings can be supplied through `deploy-rms.values` in `addons.yaml`;
    the configured namespace also determines NICo's RMS endpoint.
 5. Populate the existing mock demo data.
 
 The profile uses insecure RMS transport and memory persistence for a disposable
-lab. RMS and StratumSIM images must already be published for the target's CPU
-architecture. The simulator image must expose the equipment API supported by
+lab. Images and source builds must match the target's CPU architecture.
+The simulator image must expose the equipment API supported by
 Dante; Capsule-only images require an adapter.
 
 ## Choose where the lab runs
@@ -87,6 +89,8 @@ Set these repository variables:
 | --- | --- |
 | `DSX_RMS_REPOSITORY` | RMS source repository in `owner/repo` form; its `helm/` directory is packaged automatically |
 | `DSX_RMS_REVISION` | Full 40-character commit SHA for that chart checkout |
+| `DSX_STRATUM_REPOSITORY` | Optional Stratum source Git URL; defaults to the documented Stratum GitLab repository |
+| `DSX_STRATUM_REVISION` | Full Stratum commit matching the selected simulator image; required for custom image versions |
 | `DSX_RMS_IMAGE_REPOSITORY` | Published RMS image repository, without tag |
 | `DSX_RMS_IMAGE_TAG` | Versioned RMS image tag compatible with that chart |
 | `DSX_STRATUMSIM_IMAGE` | Versioned equipment-API simulator image |
@@ -99,6 +103,7 @@ Set these secrets as needed:
 | Secret | Meaning |
 | --- | --- |
 | `DSX_RMS_SOURCE_TOKEN` | Read access to a private RMS source repository when the workflow's normal token cannot access it |
+| `DSX_NVCR_KEY` | Optional NVCR Docker credential for the runner and target; both must already be authenticated when absent |
 | `DSX_STRATUMSIM_DATASET_YAML` | Equipment YAML contents, allowing a fresh runner to start without a pre-staged file; provide exactly one of this secret or `DSX_STRATUMSIM_DATASET_FILE` |
 | `DSX_SIM_REGISTRY_CONFIG_JSON` | Optional Docker config JSON containing `auths` for the RMS and StratumSIM registries; creates pull Secrets automatically |
 | `SSH_USER`, `SSH_PASSWORD` | Required for a separate target; `self_target` uses its generated SSH key |
@@ -107,6 +112,15 @@ The existing NICo build credentials, such as `REGISTRY_PULL_USERNAME`,
 `REGISTRY_PULL_SECRET`, `DOCKER_LOGIN` and `DOCKER_PAT`, retain their existing
 roles. They are separate from the Kubernetes image pull credentials above.
 Large datasets can use the runner-file option when unsuitable for a GitHub secret.
+
+The image repository and tag variables are recorded as per-image overrides in
+`image_registry`, so a cached hit uses the requested reference. A missing image
+builds the explicitly configured source revision. Custom tags require matching
+`DSX_STRATUM_REVISION` and `DSX_RMS_REVISION`; the preparer only supplies a known
+default revision when the tag already matches that revision. Digest-only image
+inputs are rejected for this publication path because a missing digest cannot
+be recreated as a publication tag. Source access is required only when an image
+or its independently staged chart must be built or fetched.
 
 The workflow fetches the pinned RMS source, validates the real chart's rendering
 with the Helm values contract tests, and packages its chart on the runner. These

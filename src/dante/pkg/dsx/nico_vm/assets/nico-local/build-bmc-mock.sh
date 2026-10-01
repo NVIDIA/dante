@@ -4,13 +4,44 @@
 
 set -eu
 
+if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
+  . "$DANTE_NICO_IMAGE_CACHE_SCRIPT"
+fi
+
 if [ "$#" -ne 1 ]; then
   echo "usage: $0 /path/to/infra-controller" >&2
   exit 2
 fi
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-source_dir=$(CDPATH= cd -- "$1" && pwd)
+registry=${NICO_LOCAL_REGISTRY:-localhost:5000/nico}
+tag=${NICO_LOCAL_BMC_TAG:-nico-local}
+if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
+  if dante_vm_cache_pull nico-vm-bmc-mock "linux/amd64" "$registry/bmc-mock:$tag" true; then
+    exit 0
+  else
+    cache_status=$?
+    [ "$cache_status" -eq 3 ] || exit "$cache_status"
+  fi
+fi
+work_dir=$(mktemp -d "${TMPDIR:-/tmp}/dante-nico-bmc-build.XXXXXX")
+[ -n "$work_dir" ] || {
+  echo "could not create bmc-mock build directory" >&2
+  exit 1
+}
+trap 'rm -rf -- "$work_dir"' EXIT HUP INT TERM
+if [ -n "${NICO_BMC_SOURCE_REPOSITORY:-}" ] || [ -n "${NICO_BMC_SOURCE_REVISION:-}" ]; then
+  : "${NICO_BMC_SOURCE_REPOSITORY:?BMC source repository required}"
+  : "${NICO_BMC_SOURCE_REVISION:?BMC source revision required}"
+  case "$NICO_BMC_SOURCE_REVISION" in -*) echo 'invalid BMC source revision' >&2; exit 1 ;; esac
+  source_dir=$work_dir/bmc-source
+  git init -q "$source_dir"
+  git -C "$source_dir" remote add origin "$NICO_BMC_SOURCE_REPOSITORY"
+  git -C "$source_dir" fetch --depth 1 origin "$NICO_BMC_SOURCE_REVISION"
+  git -C "$source_dir" checkout --detach FETCH_HEAD
+else
+  source_dir=$(CDPATH= cd -- "$1" && pwd)
+fi
 [ -f "$source_dir/crates/bmc-mock/Dockerfile" ] || {
   echo "infra-controller checkout is missing crates/bmc-mock/Dockerfile" >&2
   exit 1
@@ -22,12 +53,6 @@ for command_name in docker patch tar; do
   }
 done
 
-work_dir=$(mktemp -d "${TMPDIR:-/tmp}/dante-nico-bmc-build.XXXXXX")
-[ -n "$work_dir" ] || {
-  echo "could not create bmc-mock build directory" >&2
-  exit 1
-}
-trap 'rm -rf -- "$work_dir"' EXIT HUP INT TERM
 patched_source=$work_dir/infra-controller
 install -d -m 0755 "$patched_source"
 (
@@ -100,3 +125,7 @@ docker buildx build --platform linux/amd64 --push \
   --tag "$registry/bmc-mock:$tag" \
   "$patched_source"
 printf '%s\n' "$registry/bmc-mock:$tag"
+
+if [ -n "${DANTE_NICO_IMAGE_CACHE_SCRIPT:-}" ]; then
+  dante_vm_cache_publish nico-vm-bmc-mock "$registry/bmc-mock:$tag" true
+fi

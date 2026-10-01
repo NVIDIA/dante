@@ -3,6 +3,11 @@
 
 package nico_lab
 
+import (
+	charttypes "github.com/nvidia/dante/src/dante/pkg/dsx/chartcache/types"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+)
+
 type SourceCheckoutRequest struct {
 	Repository        string
 	Revision          string
@@ -60,17 +65,23 @@ type RegistryValidationResult struct {
 }
 
 type BuildImagesRequest struct {
-	SourcePath          string
-	Registry            string
-	Tag                 string
-	Target              string
-	BuilderName         string
-	RegistryInsecure    bool
-	IncludeMachineATron bool
-	DPFEnabled          bool
-	DPFChartVersion     string
-	DPFBuildVersion     string
-	Timeout             int
+	ChartRegistry        charttypes.Config `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
+	ImageRegistry        cachetypes.Config `yaml:"image_registry" helptext:"Published container cache; inherits global image_registry and supports per-image repository, path and tag overrides"`
+	SourcePath           string
+	Registry             string
+	Tag                  string
+	Target               string
+	Architecture         string
+	BuilderName          string
+	PackagingBuilderName string
+	BFBKernelVersion     string
+	ReuseBuilder         bool
+	RegistryInsecure     bool
+	IncludeMachineATron  bool
+	DPFEnabled           bool
+	DPFChartVersion      string
+	DPFBuildVersion      string
+	Timeout              int
 }
 
 type BuildImagesResult struct {
@@ -156,6 +167,7 @@ type KubeconfigExportResult struct {
 }
 
 type LabConfigRequest struct {
+	ChartRegistry charttypes.Config `yaml:"chart_registry" helptext:"Published Helm chart cache; inherits global chart_registry"`
 	RMSAPIURL     string
 	RMSEnforceTLS bool
 	// AdditionalPatches are trusted in-process extensions applied to the lab

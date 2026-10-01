@@ -93,22 +93,29 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		}
 	}()
 	client := stratumsim.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
-	if proxyImage != "" {
-		if err := client.CheckStratumSIMProxyImage(proxyImage, t.conf.RegistryInsecure != nil && *t.conf.RegistryInsecure); err != nil {
-			return r, err
-		}
-	}
 	image := t.conf.Image
-	if t.conf.BuildImage != nil && *t.conf.BuildImage {
-		built, err := imagebuild.PrepareStratumSim(nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)), t.conf.BuildImage, t.conf.Build)
+	imageBuild := t.conf.Build
+	imageBuild.ImageRegistry = t.conf.ImageRegistry.WithDefaults(t.workflowConf.ImageRegistryDefaults())
+	if (t.conf.BuildImage != nil && *t.conf.BuildImage) || (image == "" && imageBuild.ImageRegistry.Enabled()) {
+		built, err := imagebuild.PrepareStratumSim(nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r)), t.conf.BuildImage, imageBuild)
 		if err != nil {
 			return r, err
 		}
 		image = built
 	}
+	pullSecrets, err := client.PrepareImagePullSecrets(image, t.conf.Namespace, t.workflowConf.NGC.APIKey, t.conf.ImagePullSecrets)
+	if err != nil {
+		return r, err
+	}
+	if proxyImage != "" && len(pullSecrets) == 0 {
+		if err := client.CheckStratumSIMProxyImage(proxyImage, t.conf.RegistryInsecure != nil && *t.conf.RegistryInsecure); err != nil {
+			return r, err
+		}
+	}
 	request := stratumsim.StratumSIMRequest{
 		Image: image, Namespace: t.conf.Namespace, Name: t.conf.Name,
-		APIHost: t.conf.APIHost, APIPort: t.conf.APIPort, WebTransportPort: t.conf.WebTransportPort,
+		ImagePullSecrets: pullSecrets,
+		APIHost:          t.conf.APIHost, APIPort: t.conf.APIPort, WebTransportPort: t.conf.WebTransportPort,
 		EnableRedfish: dataset == nil && t.conf.RedfishEnabled != nil && *t.conf.RedfishEnabled,
 		RedfishPort:   t.conf.RedfishPort, RedfishProxyImage: proxyImage,
 		RedfishLabel: t.conf.RedfishLabel, RedfishType: t.conf.RedfishType,

@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+ngc:
+  # Paste your NGC key here, or leave empty to use NGC_PERSONAL_API_KEY.
+  api_key: ""
+
+global:
+  environment: noop
+  chart_registry:
+    repository: oci://nvcr.io/0494871591892252/devtech-core
+    # Optional exact per-chart repository/version overrides:
+    # charts:
+    #   vault: {repository: oci://registry.example/team, version: 0.25.0}
+  exec_mode: standard
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 127.0.0.1
+    port: 8888
+
+tasks:
+  publish-dsx-charts:
+    # Optional original-source entitlements, separate from the destination key.
+    # Or set NGC_LAUNCHLAYER_API_KEY and NGC_EXCHANGE_API_KEY.
+    ngc_launchlayer_api_key: ""
+    ngc_exchange_api_key: ""
+    work_dir: /var/tmp/dante-dsx-charts
+    # All current source profiles and optional task chart versions are included.
+    groups: [launch-layer, exchange, vmaas, nico, nico-dpf, rms]
+    sources:
+      # Public v2.9.0 release fallback for the private nats-event-bus package.
+      exchange:
+        repository: https://github.com/dsx-ai-factory/dsx-exchange.git
+        revision: e0ce1b38c831fc107700caef948c35c1debaa262
+      nico:
+        repository: https://github.com/NVIDIA/infra-controller.git
+        revision: b2a72e643609a8c188d06fb31ee2781c638d6bf8
+      nico-ci:
+        repository: https://github.com/ahunnargikar-nvidia/infra-controller.git
+        revision: 956544eb66ab86b60df9452d9ec649a711f82304
+      rms:
+        repository: https://github.com/dsx-ai-factory/nv-rms.git
+        revision: 5db9c6b3c3805a8549920111c097358d67b4c2c4
+      rms-release:
+        repository: https://github.com/dsx-ai-factory/nv-rms.git
+        revision: 9a8549cfb32297bbcfe2ade7a5bed5d9396acbdb
+      doca-platform:
+        repository: https://github.com/NVIDIA/doca-platform.git
+        revision: v26.4.0
+    # Add an exact version when an existing deployment uses another chart.
+    # extra_charts:
+    #   - name: vault
+    #     version: 0.25.0
+    #     repository: https://helm.releases.hashicorp.com
+
+workflows:
+  charts-inventory:
+    - name: publish-dsx-charts
+      config:
+        inventory_only: true
+  charts-publish:
+    - publish-dsx-charts

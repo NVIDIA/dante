@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	buildtypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagebuild/types"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 	nicotypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
 	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
@@ -50,7 +51,7 @@ func run(dir, command string, args ...string) (string, error) {
 	cmd := dante_exec.Command(command, args...)
 	cmd.Dir = dir
 	cmd.Stderr = os.Stderr
-	if !(command == "git" && len(args) > 0 && args[0] == "rev-parse") && !(command == "docker" && len(args) > 1 && args[0] == "image" && args[1] == "inspect") {
+	if !(command == "git" && len(args) > 0 && (args[0] == "rev-parse" || args[0] == "status")) && !(command == "docker" && len(args) > 1 && args[0] == "image" && args[1] == "inspect") {
 		cmd.Stdout = os.Stdout
 		return "", cmd.Run()
 	}
@@ -65,12 +66,25 @@ func run(dir, command string, args ...string) (string, error) {
 // image references are applied after user values. Existing chart selection stays
 // intact: callers must choose a chart compatible with their source revision.
 func Prepare(client nico.Client, enabled *bool, repo string, options buildtypes.Options, components []Component, chart nicotypes.HelmReleaseOverride) (nicotypes.HelmReleaseOverride, error) {
-	if enabled == nil || !*enabled {
+	return prepare(client, run, enabled, repo, options, components, chart)
+}
+
+func prepare(client target, execute commandRunner, enabled *bool, repo string, options buildtypes.Options, components []Component, chart nicotypes.HelmReleaseOverride) (nicotypes.HelmReleaseOverride, error) {
+	if (enabled == nil || !*enabled) && !options.ImageRegistry.Enabled() {
 		return chart, nil
 	}
-	file, err := build(client, run, repo, options, components)
+	options, reconcileSecret, err := preparePullSecret(client, options, components, launchLayerNamespaces(components))
 	if err != nil {
 		return chart, err
+	}
+	file, err := build(client, execute, repo, options, components)
+	if err != nil {
+		return chart, err
+	}
+	if reconcileSecret != nil {
+		if err := reconcileSecret(); err != nil {
+			return chart, err
+		}
 	}
 	chart.ValuesFiles = append(append([]string(nil), chart.ValuesFiles...), file)
 	return chart, nil
@@ -78,12 +92,25 @@ func Prepare(client nico.Client, enabled *bool, repo string, options buildtypes.
 
 // PrepareExchange builds auth-callout once and applies its override to both buses.
 func PrepareExchange(client nico.Client, enabled *bool, repo string, options buildtypes.Options, releases map[string]nicotypes.HelmReleaseOverride) (map[string]nicotypes.HelmReleaseOverride, error) {
-	if enabled == nil || !*enabled {
+	return prepareExchange(client, run, enabled, repo, options, releases)
+}
+
+func prepareExchange(client target, execute commandRunner, enabled *bool, repo string, options buildtypes.Options, releases map[string]nicotypes.HelmReleaseOverride) (map[string]nicotypes.HelmReleaseOverride, error) {
+	if (enabled == nil || !*enabled) && !options.ImageRegistry.Enabled() {
 		return releases, nil
 	}
-	file, err := build(client, run, repo, options, Exchange)
+	options, reconcileSecret, err := preparePullSecret(client, options, Exchange, []string{"event-bus-csc", "event-bus-dh"})
 	if err != nil {
 		return nil, err
+	}
+	file, err := build(client, execute, repo, options, Exchange)
+	if err != nil {
+		return nil, err
+	}
+	if reconcileSecret != nil {
+		if err := reconcileSecret(); err != nil {
+			return nil, err
+		}
 	}
 	out := make(map[string]nicotypes.HelmReleaseOverride, len(releases)+2)
 	for k, v := range releases {
@@ -133,7 +160,7 @@ func validate(repo string, options buildtypes.Options) (buildtypes.Options, erro
 	return options, nil
 }
 
-func build(client target, execute commandRunner, repo string, options buildtypes.Options, components []Component) (string, error) {
+func buildSource(client target, execute commandRunner, repo string, options buildtypes.Options, components []Component, references map[string]string) (string, error) {
 	options, err := validate(repo, options)
 	if err != nil {
 		return "", err
@@ -148,6 +175,9 @@ func build(client target, execute commandRunner, repo string, options buildtypes
 			"repository": repo, "git_ref": options.GitRef, "registry": options.Registry,
 			"platform": options.Platform, "components": components,
 		})
+	}
+	if err := authenticateTarget(client, options.ImageRegistry, options.Registry); err != nil {
+		return "", fmt.Errorf("authenticate image publication target: %w", err)
 	}
 	work, err := os.MkdirTemp("", "dante-source-images-")
 	if err != nil {
@@ -222,10 +252,16 @@ func build(client target, execute commandRunner, repo string, options buildtypes
 			dockerfile = filepath.Join(context, "build", "package", "Dockerfile")
 		}
 		image := imageRepo + ":" + tag
+		imageTag := tag
+		if ref := references[component.Name]; ref != "" {
+			image = ref
+			split := strings.LastIndex(ref, ":")
+			imageRepo, imageTag = ref[:split], ref[split+1:]
+		}
 		if _, err := os.Stat(dockerfile); err == nil {
 			if _, err := execute("", "docker", "build", "--platform", options.Platform,
-				"--build-arg", "GIT_HASH="+revision, "--build-arg", "CICD_IMAGE_TAG="+tag,
-				"--build-arg", "LABEL_REVISION="+revision, "--build-arg", "LABEL_VERSION="+tag,
+				"--build-arg", "GIT_HASH="+revision, "--build-arg", "CICD_IMAGE_TAG="+imageTag,
+				"--build-arg", "LABEL_REVISION="+revision, "--build-arg", "LABEL_VERSION="+imageTag,
 				"-f", dockerfile, "-t", image, context); err != nil {
 				return "", fmt.Errorf("build %s: %w", component.Name, err)
 			}
@@ -262,24 +298,28 @@ func build(client target, execute commandRunner, repo string, options buildtypes
 		if err := client.LoadDockerArchive(archive); err != nil {
 			return "", err
 		}
-		if err := client.RunScript("docker push '"+image+"'\n", nil); err != nil {
+		push := "docker push '" + image + "'\n"
+		if len(references) > 0 {
+			push = imagecache.ShellHelpers() + "\ndante_publish_cached_image " + quote(image) + " " + quote(image) + "\n"
+		}
+		if err := client.RunScript(push, nil); err != nil {
 			return "", fmt.Errorf("push %s from target: %w", image, err)
 		}
 		if err := os.Remove(archive); err != nil {
 			return "", err
 		}
-		imageValues := map[string]interface{}{"repository": imageRepo, "tag": tag, "pullPolicy": "IfNotPresent"}
+		imageValues := map[string]interface{}{"repository": imageRepo, "tag": imageTag, "pullPolicy": "IfNotPresent"}
 		if component.Name != "auth-callout" {
 			registry, repository, _ := strings.Cut(imageRepo, "/")
 			values["global"] = map[string]interface{}{"registry": map[string]interface{}{"server": registry}}
 			imageValues["repository"] = repository
 			if options.PullSecret != "" {
-				values["global"].(map[string]interface{})["imagePullSecrets"] = []map[string]string{{"name": options.PullSecret}}
+				values["global"].(map[string]interface{})["imagePullSecrets"] = pullSecretValues(options)
 			}
 		}
 		values[component.Key] = map[string]interface{}{"image": imageValues}
 		if component.Name == "auth-callout" && options.PullSecret != "" {
-			values[component.Key].(map[string]interface{})["imagePullSecrets"] = []map[string]string{{"name": options.PullSecret}}
+			values[component.Key].(map[string]interface{})["imagePullSecrets"] = pullSecretValues(options)
 		}
 	}
 	content, err := yaml.Marshal(values)

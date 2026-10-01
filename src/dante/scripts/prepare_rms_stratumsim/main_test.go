@@ -88,6 +88,9 @@ func inputs(t *testing.T) (options, map[string]string) {
 		"DSX_RMS_CHART_ARCHIVE":       chart,
 		"DSX_RMS_IMAGE_REPOSITORY":    "registry.example/rms-api",
 		"DSX_RMS_IMAGE_TAG":           "1.2.3",
+		"DSX_RMS_REPOSITORY":          "dsx-ai-factory/nv-rms",
+		"DSX_RMS_REVISION":            "5db9c6b3c3805a8549920111c097358d67b4c2c4",
+		"DSX_STRATUM_REVISION":        "7e3296a19ec584055b52c52e4f5ea60454ee4361",
 	}
 	return opts, env
 }
@@ -287,7 +290,7 @@ func TestComposeSelectsRMSForBothNICoLifecycles(t *testing.T) {
 func TestNICoEndpointAndCleanupFollowRMSRelease(t *testing.T) {
 	opts, env := inputs(t)
 	template := string(readFile(t, opts.Template))
-	template = strings.Replace(template, "  deploy-rms:\n    namespace: rack-manager\n    release: rack-manager\n", "  deploy-rms:\n    namespace: custom-rms\n    release: rack-api\n", 1)
+	template = strings.Replace(template, "    namespace: rack-manager\n    release: rack-manager\n", "    namespace: custom-rms\n    release: rack-api\n", 1)
 	template = strings.Replace(template, "    insecure: true\n", "    insecure: false\n", 1)
 	template = strings.Replace(template, "    values_path: \"\"\n", "    values_path: /etc/rms/tls-values.yaml\n", 1)
 	opts.Template = filepath.Join(filepath.Dir(opts.Workspace), "addons.yaml")
@@ -440,8 +443,8 @@ func TestRuntimeStringsAreYAMLData(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := document(t, readFile(t, filepath.Join(opts.Workspace, configName)))
-	for key, variable := range map[string]string{"image_tag": "DSX_RMS_IMAGE_TAG"} {
-		node, err := lookup(root, "tasks", rmsDeployTask, key)
+	for key, variable := range map[string]string{"tag": "DSX_RMS_IMAGE_TAG"} {
+		node, err := lookup(root, "tasks", rmsDeployTask, "image_registry", "images", "rms", key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -488,6 +491,41 @@ func TestTaskValidationPrecedesConfigPublication(t *testing.T) {
 			t.Fatal("published config with reserved API port")
 		}
 	})
+}
+
+func TestImageCacheRetainsRequestedImagesAndMatchingFallbackSources(t *testing.T) {
+	opts, env := inputs(t)
+	if _, err := prepare(opts, environment(env)); err != nil {
+		t.Fatal(err)
+	}
+	root := document(t, readFile(t, filepath.Join(opts.Workspace, configName)))
+	if scalar(t, root, "tasks", "deploy-stratum-sim", "build_image") != "true" || scalar(t, root, "tasks", rmsDeployTask, "image_repository") != "" {
+		t.Fatal("source-image cache path was bypassed")
+	}
+	if scalar(t, root, "tasks", rmsDeployTask, "repository") != "https://github.com/dsx-ai-factory/nv-rms.git" {
+		t.Fatal("RMS source repository was not resolved")
+	}
+	for _, item := range []struct{ task, key, repository, imagePath, tag string }{
+		{"deploy-stratum-sim", "stratumsim", "registry.example", "stratumsim", "0.2.0-rc10"},
+		{rmsDeployTask, "rms", "registry.example", "rms-api", "1.2.3"},
+	} {
+		keys := []string{"tasks", item.task, "image_registry", "images", item.key}
+		if scalar(t, root, append(keys, "repository")...) != item.repository || scalar(t, root, append(keys, "path")...) != item.imagePath || scalar(t, root, append(keys, "tag")...) != item.tag {
+			t.Fatalf("%s image reference changed", item.key)
+		}
+	}
+}
+
+func TestUnmappedImageVersionRequiresFallbackSource(t *testing.T) {
+	for _, variable := range []string{"DSX_RMS_REVISION", "DSX_STRATUM_REVISION"} {
+		t.Run(variable, func(t *testing.T) {
+			opts, env := inputs(t)
+			delete(env, variable)
+			if _, err := prepare(opts, environment(env)); err == nil || !strings.Contains(err.Error(), variable) {
+				t.Fatalf("unmapped image accepted without source revision: %v", err)
+			}
+		})
+	}
 }
 
 func TestDestroyOnlyWorkspaceCannotBeReusedForDeploy(t *testing.T) {

@@ -55,6 +55,29 @@ type Task struct {
 
 func InitTask(c tasks.WorkflowConfig) (tasks.Task, error) {
 	conf := c.Tasks.DeployNico
+	conf.ChartRegistry = conf.ChartRegistry.WithDefaults(c.ChartRegistryDefaults())
+	conf.BuildNicoImages.ChartRegistry = conf.BuildNicoImages.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.PrepareNicoLabConfig.ChartRegistry = conf.PrepareNicoLabConfig.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	if err := prepareReleaseChartSelections(&conf, c.Tasks.DeployNico); err != nil {
+		return nil, err
+	}
+	conf.PrepareNicoDpf.ChartRegistry = conf.PrepareNicoDpf.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.DeployNicoPrerequisites.ChartRegistry = conf.DeployNicoPrerequisites.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.DeployNicoCore.ChartRegistry = conf.DeployNicoCore.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.DeployNicoRest.ChartRegistry = conf.DeployNicoRest.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.DeployNicoFlow.ChartRegistry = conf.DeployNicoFlow.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.DeployNicoSiteAgent.ChartRegistry = conf.DeployNicoSiteAgent.ChartRegistry.WithDefaults(conf.ChartRegistry)
+	conf.ImageRegistry = conf.ImageRegistry.WithDefaults(c.ImageRegistryDefaults())
+	conf.BuildNicoImages.ImageRegistry = conf.BuildNicoImages.ImageRegistry.WithDefaults(conf.ImageRegistry)
+	if conf.BuildNicoImages.ImageRegistry.Enabled() {
+		if len(conf.ValidateNicoBuildHost.Commands) == 0 {
+			conf.ValidateNicoBuildHost.Commands = []string{"git", "make", "docker", "helm", "helmfile", "python3"}
+		}
+		conf.ValidateNicoBuildHost.Commands = append(conf.ValidateNicoBuildHost.Commands, "skopeo")
+	}
+	conf.BuildNicoSimulatorImages.ImageRegistry = conf.BuildNicoSimulatorImages.ImageRegistry.WithDefaults(conf.ImageRegistry)
+	conf.DeployNicoVms.ImageRegistry = conf.DeployNicoVms.ImageRegistry.WithDefaults(conf.ImageRegistry)
+	conf.PrepareNicoDpf.ImageRegistry = conf.PrepareNicoDpf.ImageRegistry.WithDefaults(conf.ImageRegistry)
 	switch strings.TrimSpace(conf.ClusterBackend) {
 	case types.ClusterBackendMicroK8s, types.ClusterBackendK3s:
 	default:
@@ -98,6 +121,9 @@ func (t Task) Run(r tasks.WorkflowResults) (out tasks.WorkflowResults, err error
 
 func (t Task) deploy(sr *stages.Results) error {
 	w, c := t.workflowConf, t.conf
+	if err := c.PrepareNicoLabConfig.ValidateSkippedChartSelection(sr.PrepareNicoLabConfig); err != nil {
+		return err
+	}
 	if _, err := checkout_nico_source.Run(w, c.CheckoutNicoSource, sr); err != nil {
 		return err
 	}
