@@ -14,28 +14,35 @@ import (
 )
 
 func TestPatchedBMCCacheDistinguishesMissingFromDenied(t *testing.T) {
-	for _, mode := range []string{"hit", "missing", "denied"} {
-		t.Run(mode, func(t *testing.T) {
-			root := t.TempDir()
-			bin := filepath.Join(root, "bin")
-			bmc := filepath.Join(root, "library/bmc/bmc-mock")
-			for _, dir := range []string{bin, bmc, filepath.Join(root, "dante")} {
-				if err := os.MkdirAll(dir, 0755); err != nil {
+	for _, architecture := range []struct {
+		name, uname, wrongPlatform string
+	}{
+		{"amd64", "x86_64", "linux/arm64"},
+		{"arm64", "aarch64", "linux/amd64"},
+	} {
+		for _, mode := range []string{"hit", "missing", "denied", "wrong-platform"} {
+			t.Run(architecture.name+"/"+mode, func(t *testing.T) {
+				root := t.TempDir()
+				bin := filepath.Join(root, "bin")
+				bmc := filepath.Join(root, "library/bmc/bmc-mock")
+				for _, dir := range []string{bin, bmc, filepath.Join(root, "dante")} {
+					if err := os.MkdirAll(dir, 0755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				helper, err := os.ReadFile("assets/adapter/image-cache.sh")
+				if err != nil {
 					t.Fatal(err)
 				}
-			}
-			helper, err := os.ReadFile("assets/adapter/image-cache.sh")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err = os.WriteFile(filepath.Join(root, "dante/image-cache.sh"), helper, 0600); err != nil {
-				t.Fatal(err)
-			}
-			fixtures := map[string]string{
-				filepath.Join(bmc, "image-reference.sh"): "#!/bin/sh\nprintf 'localhost:5000/nico/bmc-mock:pinned\\n'\n",
-				filepath.Join(bmc, "build.sh"):           "#!/bin/sh\nprintf 'BUILD\\n' >>\"$DPF_CACHE_LOG\"\n",
-				filepath.Join(bin, "skopeo"):             "#!/bin/sh\nexit 0\n",
-				filepath.Join(bin, "docker"): `#!/bin/bash
+				if err = os.WriteFile(filepath.Join(root, "dante/image-cache.sh"), helper, 0600); err != nil {
+					t.Fatal(err)
+				}
+				fixtures := map[string]string{
+					filepath.Join(bmc, "image-reference.sh"): "#!/bin/sh\nprintf 'localhost:5000/nico/bmc-mock:pinned\\n'\n",
+					filepath.Join(bmc, "build.sh"):           "#!/bin/sh\nprintf 'BUILD\\n' >>\"$DPF_CACHE_LOG\"\n",
+					filepath.Join(bin, "skopeo"):             "#!/bin/sh\nexit 0\n",
+					filepath.Join(bin, "uname"):              "#!/bin/sh\n[ \"$1\" = -m ] || exit 1\nprintf '%s\\n' \"$DPF_CACHE_UNAME\"\n",
+					filepath.Join(bin, "docker"): `#!/bin/bash
 printf '%s\n' "$*" >>"$DPF_CACHE_LOG"
 if [[ $1 == manifest ]]; then
  case "$DPF_CACHE_MODE" in
@@ -43,36 +50,50 @@ if [[ $1 == manifest ]]; then
  denied) echo 'unauthorized: authentication required' >&2; exit 1;;
  esac
 fi
-if [[ $1 == image ]]; then printf 'linux/arm64\n'; fi
+if [[ $1 == image ]]; then
+ if [[ $DPF_CACHE_MODE == wrong-platform ]]; then
+  printf '%s\n' "$DPF_CACHE_WRONG_PLATFORM"
+ else
+  printf '%s\n' "$DPF_CACHE_PLATFORM"
+ fi
+fi
 `,
-			}
-			for path, body := range fixtures {
-				if err = os.WriteFile(path, []byte(body), 0755); err != nil {
+				}
+				for path, body := range fixtures {
+					if err = os.WriteFile(path, []byte(body), 0755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				env, err := ImageCacheEnvironment(cachetypes.Config{Repository: "nvcr.io/org/team"}, "")
+				if err != nil {
 					t.Fatal(err)
 				}
-			}
-			env, err := ImageCacheEnvironment(cachetypes.Config{Repository: "nvcr.io/org/team"}, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			log := filepath.Join(root, "commands")
-			cmd := exec.Command("bash", "assets/adapter/build-bmc.sh")
-			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "DANTE_DPF_SOURCE="+root, "DANTE_DPF_RUNTIME="+root, "DANTE_DPF_REGISTRY=localhost:5000", "DANTE_DPF_REPOSITORY=nico", "DPF_CACHE_MODE="+mode, "DPF_CACHE_LOG="+log)
-			for key, value := range env {
-				cmd.Env = append(cmd.Env, key+"="+value)
-			}
-			output, err := cmd.CombinedOutput()
-			if (err != nil) != (mode == "denied") {
-				t.Fatalf("unexpected result: %v %s", err, output)
-			}
-			data, err := os.ReadFile(log)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strings.Contains(string(data), "BUILD\n") != (mode == "missing") {
-				t.Fatalf("wrong source fallback: %s", data)
-			}
-		})
+				log := filepath.Join(root, "commands")
+				cmd := exec.Command("bash", "assets/adapter/build-bmc.sh")
+				cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "DANTE_DPF_SOURCE="+root, "DANTE_DPF_RUNTIME="+root, "DANTE_DPF_REGISTRY=localhost:5000", "DANTE_DPF_REPOSITORY=nico", "DPF_CACHE_MODE="+mode, "DPF_CACHE_LOG="+log)
+				cmd.Env = append(cmd.Env, "DPF_CACHE_UNAME="+architecture.uname, "DPF_CACHE_PLATFORM=linux/"+architecture.name, "DPF_CACHE_WRONG_PLATFORM="+architecture.wrongPlatform)
+				for key, value := range env {
+					cmd.Env = append(cmd.Env, key+"="+value)
+				}
+				output, err := cmd.CombinedOutput()
+				if (err != nil) != (mode == "denied" || mode == "wrong-platform") {
+					t.Fatalf("unexpected result: %v %s", err, output)
+				}
+				data, err := os.ReadFile(log)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(data), "BUILD\n") != (mode == "missing") {
+					t.Fatalf("wrong source fallback: %s", data)
+				}
+				if mode != "denied" && !strings.Contains(string(data), "pull --platform linux/"+architecture.name+" ") {
+					t.Fatalf("pull did not select the host architecture: %s", data)
+				}
+				if (mode == "denied" || mode == "wrong-platform") && strings.Contains(string(data), "push ") {
+					t.Fatalf("failed cache lookup published an image: %s", data)
+				}
+			})
+		}
 	}
 }
 
