@@ -41,7 +41,54 @@ class ReleaseTests(unittest.TestCase):
         return self.release.plan("tenant", INSTANCE, "provider", SITE)
 
     def free_machine(self):
-        self.machine.update(status="Reset", allocationStatus="Unallocated", instanceId=None)
+        self.machine.update(status="Reset", allocationStatus="Unallocated", instanceId=None, tenantId=None)
+
+    def test_rest_assignment_fields_without_ui_allocation_status(self):
+        del self.machine["allocationStatus"]
+        self.assertEqual(self.plan()["state"], "ready")
+        self.assertEqual(self.release.apply(True)["state"], "pending")
+        self.machine.update(status="Ready", instanceId=None)
+        self.assertEqual(self.release.check()["state"], "pending")  # Tenant still assigned.
+        self.machine["tenantId"] = None
+        self.assertEqual(self.release.check()["state"], "released")
+        self.assertEqual(len(self.api.writes), 1)
+        self.assertEqual(self.machine["instanceTypeId"], TYPE)
+
+    def test_missing_or_contradictory_assignment_cannot_prove_release(self):
+        self.plan()
+        self.release.apply(True)
+        self.free_machine()
+        for field in ("instanceId", "tenantId"):
+            with self.subTest(missing=field):
+                value = self.machine.pop(field)
+                self.assertEqual(self.release.check()["state"], "pending")
+                self.machine[field] = value
+        for field, value in (("tenantId", OTHER), ("isAssigned", True),
+                             ("allocationStatus", "Allocated"), ("allocationStatus", None),
+                             ("status", "Initializing")):
+            with self.subTest(field=field, value=value):
+                previous = copy.deepcopy(self.machine)
+                self.machine[field] = value
+                self.assertEqual(self.release.check()["state"], "pending")
+                self.machine.clear()
+                self.machine.update(previous)
+        self.assertEqual(self.release.check()["state"], "released")
+
+    def test_wrong_or_missing_instance_attachment_blocks_without_ui_field(self):
+        del self.machine["allocationStatus"]
+        for value in (None, OTHER):
+            with self.subTest(instanceId=value):
+                self.machine["instanceId"] = value
+                with self.assertRaises(WorkflowError):
+                    self.plan()
+        del self.machine["instanceId"]
+        with self.assertRaises(WorkflowError):
+            self.plan()
+        self.machine["instanceId"] = INSTANCE
+        self.machine["allocationStatus"] = "Unallocated"
+        with self.assertRaises(WorkflowError):
+            self.plan()
+        self.assertEqual(self.api.writes, [])
 
     def test_inventory_no_run_filters_and_pending_rows(self):
         self.api.objects["instance/" + OTHER] = {
@@ -172,7 +219,7 @@ class ReleaseTests(unittest.TestCase):
             self.release.check()
         self.api.denied.clear()
         del self.machine["allocationStatus"]
-        self.assertEqual(self.release.check()["state"], "pending")
+        self.assertEqual(self.release.check()["state"], "released")
         self.machine["allocationStatus"] = "Unallocated"
         self.machine["instanceTypeId"] = None
         with self.assertRaises(WorkflowError):

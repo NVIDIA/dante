@@ -53,7 +53,11 @@ A 409/4xx does not authorize removal of dependencies or another instance.
 
 Instance absence needs canonical detail plus complete same-context inventory and
 a visible Site. Machine release requires the recorded Machine and type association,
-`status` Ready/Reset, `allocationStatus` Unallocated, and `instanceId: null`.
+`status` Ready/Reset, and explicit `instanceId: null` and `tenantId: null` in the
+REST response. The [Machine API](https://docs.nvidia.com/infra-controller/rest-api-reference/api-reference/machine/get-machine)
+reports assignment through those IDs. `allocationStatus` is derived by nico-ui;
+do not require that UI field from REST. If a response also returns
+`allocationStatus` or `isAssigned`, they must confirm Unallocated or false.
 If any check is denied, inconsistent, or incomplete, report the exact pending check.
 Use the forward guide's bounded polling (normally up to twelve minutes), with
 meaningful updates. Do not add an unrequested background monitor.

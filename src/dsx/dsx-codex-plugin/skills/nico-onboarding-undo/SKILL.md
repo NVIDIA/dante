@@ -46,8 +46,10 @@ Never pick the newest instance or the sole instance automatically.
 
 Use the helper to plan the selected ID into a new local release record, revalidate
 its identity and Machine assignment, apply the one authorized DELETE, then check
-until the Instance is absent and the Machine is Ready/Reset and Unallocated with
-no instance assigned. Accepted deletion and Terminating are pending. An uncertain
+until the Instance is absent and the Machine is Ready/Reset with explicit null
+instance and tenant assignments in REST. This is the unallocated gate; see the
+execution reference for optional assignment fields. Accepted deletion and
+Terminating are pending. An uncertain
 write resumes with `check`, never another DELETE. Do not launch on capacity while
 release is pending. Missing provider visibility leaves Machine release unverified.
 

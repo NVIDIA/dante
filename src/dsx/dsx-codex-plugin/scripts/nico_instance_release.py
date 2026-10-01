@@ -74,13 +74,21 @@ class Release:
         if actual is None:
             if machine.get("instanceId") is not None:
                 raise WorkflowError("Machine still has an assigned instance; release is not verified")
-            return "released" if ("instanceId" in machine and machine.get("status") in {"Ready", "Reset"}
-                                  and machine.get("allocationStatus") == "Unallocated") else "pending"
+            # REST exposes assignment through nullable IDs; allocationStatus is
+            # a nico-ui view-model field, not part of the REST Machine contract.
+            # Require explicit nulls, and honor contradictory optional evidence.
+            unallocated = ("instanceId" in machine and "tenantId" in machine
+                           and machine["tenantId"] is None
+                           and machine.get("isAssigned", False) is False
+                           and ("allocationStatus" not in machine
+                                or machine["allocationStatus"] == "Unallocated"))
+            return "released" if unallocated and machine.get("status") in {"Ready", "Reset"} else "pending"
         if not matches(actual, expected):
             raise WorkflowError("Selected instance identity or placement changed; review the selection")
         if actual.get("status") in TERMINATING:
             return "pending"
-        if machine.get("instanceId") != expected["id"] or machine.get("allocationStatus") != "Allocated":
+        if (machine.get("instanceId") != expected["id"]
+                or ("allocationStatus" in machine and machine["allocationStatus"] != "Allocated")):
             raise WorkflowError("Machine does not confirm the selected instance allocation")
         if machine.get("tenantId") not in (None, expected["tenantId"]):
             raise WorkflowError("Machine tenant differs from the selected instance")
