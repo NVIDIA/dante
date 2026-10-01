@@ -314,7 +314,7 @@ tasks:
     hostname: "spark-example"
     user: "operator"
     runner: "docker"
-    container_image: "nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0"
+    container_image: "nvcr.io/nvidia/ai-dynamo/aiperf:0.13.0"
     pull_container_image: true
     container_use_gpus: true
     state_dir: "~/.dante/nemoclaw"
@@ -370,7 +370,7 @@ tasks:
     streaming: true
     fail_on_benchmark_error: false
 
-  # Archives the current NemoClaw run bundle for later analysis and completeness checks.
+  # Archives evidence and generates the deterministic NemoClaw analysis report.
   archive-nemoclaw-run:
     max_retries: 3
     min_successes: 1

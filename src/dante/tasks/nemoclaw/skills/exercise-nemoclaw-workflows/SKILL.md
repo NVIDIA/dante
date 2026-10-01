@@ -1,6 +1,6 @@
 ---
 name: exercise-nemoclaw-workflows
-description: Create and exercise DANTE NemoClaw workspaces for DGX Spark or cloud VM targets. Use when an agent must generate workspace files such as dante-ollama-nemoclaw.yaml, dante-vllm-nemoclaw.yaml, dante-nim-nemoclaw.yaml, dante-ollama-nemohermes.yaml, dante-vllm-nemohermes.yaml, dante-nim-nemohermes.yaml, .env, .nemoclaw_env, and README.md, select Ollama, vLLM, NIM, validation, agent-eval, validate-nemo-deep-code, destroy, AWS SSM-backed provision, deprovision, connect, or AIPerf workflows, run the dante-local-run container against that workspace, and analyze the resulting reports.
+description: Create and exercise DANTE NemoClaw workspaces for DGX Spark or cloud VM targets. Use when an agent must generate workspace files such as dante-ollama-nemoclaw.yaml, dante-vllm-nemoclaw.yaml, dante-nim-nemoclaw.yaml, dante-ollama-nemohermes.yaml, dante-vllm-nemohermes.yaml, dante-nim-nemohermes.yaml, .env, .nemoclaw_env, and README.md, select Ollama, vLLM, NIM, validation, agent-eval, validate-nemo-deep-code, destroy, AWS SSM-backed provision, deprovision, connect, or AIPerf workflows, run the dante-local-run container against that workspace, and locate DANTE-generated reports.
 ---
 
 # Exercise NemoClaw Workflows
@@ -25,6 +25,18 @@ This writes `skills/nemoclaw/exercise-nemoclaw-workflows/` under the mounted wor
 Read `references/workspace-and-workflows.md` only when customizing beyond those profiles or when you need details about env-file handling, SSH/SSM access, workflow selection, or report triage.
 
 When the request mentions performance, benchmarking, AIPerf, latency, throughput, concurrency, token lengths, cross-runtime comparisons, or asks what benchmark results mean, also read `references/performance-profiles.md`. Select an explicit AIPerf profile before the run and use its interpretation guidance after the run. Generated standard workspaces default to the `spark-balanced` profile so Spark all-provider OpenClaw/Hermes workflows produce useful low-concurrency data without turning every run into a deep stress test; use the smoke profile only when the operator needs a quick wiring check, use short comparison only for faster iterative runs that still need concurrency 10, and use throughput sweep or full matrix only when the operator accepts the longer runtime. Generated deploy workflows also run `agent-eval` before AIPerf so every run has a lightweight task-efficacy result in addition to synthetic throughput metrics.
+
+Before generating a workspace that includes AIPerf, check the latest stable release
+in the [NVIDIA NGC catalog](https://catalog.ngc.nvidia.com/orgs/nvidia/ai-dynamo/containers/aiperf)
+and confirm its matching [upstream release](https://github.com/ai-dynamo/aiperf/releases).
+If the operator has not specified a version, ask whether to use that latest stable
+version and recommend it. A request for the latest version or an explicit version
+already answers this question. Pin the selected version rather than using a mutable
+`latest` tag, record it in the workspace README, and keep it consistent across
+provider passes. The generator currently defaults to 0.13.0; recheck the catalog
+rather than assuming that pin is still newest. Existing/running workspaces retain
+their selected version unless an upgrade is requested. See
+`references/performance-profiles.md` for version selection details.
 
 When generating or updating a workspace for a run that includes AIPerf, ask the operator which AIPerf profile to apply unless they already specified one. Use the profile name with `scripts/generate_workspace.py --aiperf-profile <profile>`.
 
@@ -92,10 +104,10 @@ If strict output-token comparability is required, ask whether to add the fixed-o
 - Generated workspaces must benchmark both the selected direct provider endpoint and the active agent layer. Include exactly one direct target for the selected provider (`ollama-direct` at `http://127.0.0.1:11434/v1`, `vllm-direct` at `http://127.0.0.1:8000/v1`, `nim-direct` at `http://127.0.0.1:8000/v1`, or the hosted provider's HTTPS endpoint) with `group: "direct"`. Local direct targets should use `require_models_available: true`; hosted direct targets can use `require_models_available: false` because hosted catalogs may advertise aliases differently. Also include exactly one agent target: NemoClaw configs use `aiperf.targets.openclaw-agent` with `base_url: http://127.0.0.1:18789/v1`, `models: ["openclaw/default"]`, OpenClaw auth headers using `${OPENCLAW_GATEWAY_TOKEN}`, and target `provider` / `tokenizer` values matched to the selected provider model. NemoHermes configs use `aiperf.targets.hermes-agent` with `base_url: http://127.0.0.1:8642/v1`, `Authorization: Bearer ${HERMES_API_SERVER_KEY}`, `models` set to the selected provider model, and target `provider` / `tokenizer` values matched to that provider. Set `skip_unreachable_targets: false` so both targets must be reachable, while `fail_on_benchmark_error: false` keeps the demo focused on transport and execution viability.
 - Keep direct provider and agent targets side by side because the direct runtime can succeed while OpenClaw/Hermes fails. Typical agent-only failure causes include auth/header injection, gateway routing, sandbox egress policy, model aliasing, streaming translation, response-shape normalization, tool metadata handling, and agent timeout behavior.
 - Use direct-only AIPerf `runtime` / `openai_base_url` / `models` only when the operator explicitly asks to bypass the agent layer entirely. The known exception is local vLLM/NIM onboarding through Dante's sandbox-facing proxy: leaving `deploy-nemoclaw.inference_endpoint_url` or `deploy-nemohermes.inference_endpoint_url` empty intentionally consumes the runtime deploy result to build that proxy, but `inference_model` must still be explicit.
-- After any DANTE run that includes `agent-eval`, inspect `agent-eval/metrics.json`, `agent-eval/summary.json`, and `agent-eval/final-report.md` in the archived bundle. Report `successful_runs`, `failed_runs`, `quality_score`, `wall_clock_seconds`, scenario-level `time_to_first_token`, token usage when present, `required_facts_found`, missing facts, and `hallucination_flags`. Treat this as a task-efficacy signal, not a latency/throughput benchmark.
-- After any DANTE run that includes `validate-nemo-deep-code`, inspect `nemo-deep-code/metrics.json`, `nemo-deep-code/summary.json`, `nemo-deep-code/final-report.md`, and per-prompt stdout/stderr artifacts in the archived bundle. Report prompt count, total runs, successes, failures, pass rate, p50/p90 prompt wall time, wall-clock time, whether `dcode` was available, whether the Deep Agents config was present, and the relevant per-prompt stdout/stderr excerpts. Treat this as a terminal coding-agent exercise, not an OpenAI endpoint benchmark.
-- After any DANTE run that includes `aiperf`, the agent that invoked the run must analyze the newest run bundle before giving a final answer. Exclude newer destroy-only bundles when the operator asks for performance findings. Check `bundle-check.json` first; if its status is `incomplete` or `unsafe`, report the missing, unparseable, or secret-scan findings before interpreting performance. Parse `manifest.json`, `timeline.json`, `runtime/container-summary.json`, `agent-eval/metrics.json` when present, `benchmark/aiperf-summary.json`, `benchmark/aiperf-metrics.json`, and each raw `benchmark/aiperf-artifacts/**/profile_export_aiperf.json` or `.csv` file. Do not treat the wrapper task's `status: success` as a valid benchmark by itself; verify that latency, throughput, token, and error fields are present in the raw AIPerf output. If raw exports contain benchmark errors or metrics are null/missing, state that the run is not a valid latency/throughput comparison even if the Dante task completed.
-- For all-provider workflows, summarize every provider pass that has retained AIPerf artifacts and explicitly list missing providers. If the final run bundle only retained the last provider's AIPerf summary, say so and use deploy/runtime metrics only as supporting context, not as benchmark results for the missing providers.
+- DANTE includes `agent-eval` rubric results and `validate-nemo-deep-code` results in the generated analysis. These describe task efficacy and terminal coding exercises respectively; they are distinct from AIPerf latency/throughput measurements.
+- `archive-nemoclaw-run` generates `analysis/perf-summary.html` and `.json` deterministically by default, retaining provider passes under `analysis/passes/`. Review the generated report and `bundle-check.json`; do not manually write or replace the report. Use the final `engine/report.json` to establish terminal workflow and cleanup outcomes because analysis is an archive-time snapshot. Exclude newer destroy-only bundles when asked for performance findings.
+- Report the generated validity findings before interpreting measurements. `invalid`, `limited`, and `not run` are distinct from workflow task success. Raw JSON metrics, units, sample counts, request errors and token mismatches drive those findings. A sample threshold is not statistical confidence. Additional investigation is only needed when requested or when resolving an operational failure. For older bundles without generated analysis, identify that limitation rather than treating manual report creation as a workflow step.
+- When asked to interpret results, use the retained provider passes and identify missing providers. Do not invent cross-provider rankings from smoke samples, unequal prompts/models/settings, or incomplete raw evidence. See `references/workspace-and-workflows.md` for the report contract.
 - Document the SSH access mode for every workspace. DGX Spark targets usually use `ssh.user` plus password auth from `.env`; provisioned EC2 targets usually use `ubuntu` plus a workspace-generated or operator-provided SSH key. For private EC2 hosts, document whether DANTE will use its provision-managed `aws-ssm` tunnel or an operator-managed path such as VPN/Tailscale, bastion, or EC2 Instance Connect Endpoint.
 - For provisioned EC2 workspaces, include the manual interactive SSH recipe in the workspace README: `docker exec -it <dante-container> /bin/bash`, then `ssh -i /workspace/.dante/ssh/nemoclaw-spark_id_ed25519 -p <ssm-local-port> -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new ubuntu@127.0.0.1`. If the SSM local port is no longer listening, document the matching `aws ssm start-session` command using the latest report's instance id, region, and local port.
 - Create both `.env` and `.nemoclaw_env` when the run command uses `--env-file` for them. An empty `.nemoclaw_env` is valid for Docker, but do not point `tasks.deploy-nemoclaw.nemoclaw_credentials_file` at it unless it contains real `KEY=VALUE` credentials.
@@ -123,49 +135,21 @@ If strict output-token comparability is required, ask whether to add the fixed-o
 3. Generate NemoClaw runtime and validation workspaces outside `ci/workspaces` (for example under `/tmp`). After generator changes, refresh the public examples with `scripts/generate_examples.py`; do not recreate a checked-in NemoClaw CI workspace.
 4. Select the smallest workflow that exercises the requested path.
 5. Run `dante-local-run` with the workspace mounted at `/workspace`.
-6. Analyze the newest `reports/<run>/engine` files, especially `report.json`, `log.json`, and `stats.json`.
-7. If `agent-eval` ran, inspect the archived `agent-eval` metrics and report whether the agent completed the configured task, which required facts were found or missing, whether hallucination flags fired, and how long the task took.
-8. If AIPerf ran, inspect the `archive-nemoclaw-run` bundle and raw `profile_export_aiperf.json` artifacts. State whether the run was a smoke check or benchmark, summarize successful and failed provider passes, include latency/throughput/error results where present, and call out comparability caveats.
-9. Report the root cause, OpenClaw dashboard links when the OpenClaw path was used, task-efficacy summary, benchmark summaries, and cleanup state without exposing secrets.
+6. Confirm terminal workflow status from `reports/<run-id>/engine/report.json` and provide the Visualizer or report location. DANTE generates the analysis automatically during `archive-nemoclaw-run`; report authoring is not a post-run step.
+7. If a workflow fails, use its generated findings and logs to diagnose the failure. Report confirmed outcomes, relevant dashboard links, and cleanup state without exposing secrets.
 
-## Benchmark Summary
+## Generated Analysis
 
-When AIPerf artifacts are present, include a concise benchmark summary in the final response:
+DANTE owns the report content, HTML layout, JSON, and Visualizer manifest. No AI
+agent is required to fill in, rewrite, or approve the analysis. The report's
+format and validity rules are documented in
+`docs/pages/docs/Tasks/nemoclaw/archive-nemoclaw-run.md`; output locations and
+review commands are in `references/workspace-and-workflows.md`.
 
-- Run context: workspace, run id, workflow, agent (`openclaw` or `hermes`), provider(s), model(s), GPU type/count, AIPerf image/version, and benchmark profile.
-- Agent efficacy: if `agent-eval` artifacts are present, report scenario count, successes, failures, average `quality_score`, total `wall_clock_seconds`, scenario `time_to_first_token` when available, required facts found/missing, and hallucination flags before the synthetic performance table.
-- Matrix: endpoint type, streaming mode, concurrency, request count, input tokens, output tokens, tokenizer, and whether this is a smoke run or a benchmark run.
-- Provider table: provider, target, model, status, error count, request latency p50/p90/p99, TTFT p50/p90/p99, inter-token latency p50/p90/p99, request throughput, output tokens/sec, output token count behavior, and notes.
-- Visualizer analysis table: when writing `reports/<run-id>/analysis/perf-summary.html`, make the first AIPerf table a compact primary-cell table with columns `Run`, `Target`, `Conc.`, `Status`, `Failed req.`, `Req/s`, `Out tok/s`, `Tok/s/user`, `p50 latency`, `p90 latency`, `p50 TTFT`, and `p90 TTFT`. Use the workspace/run label in `Run` such as `Spark1`, `Spark2`, or the provider pass name. Include only targets configured in the archived workflow's AIPerf summary or task config; do not synthesize `ollama-direct`, `openclaw-agent`, or `hermes-agent` rows merely because they are useful comparison targets. If a configured primary target is present in the archived target list but has no result row, render that configured target as `not run` with `n/a` metrics. For streaming profiles title it `Primary Streaming AIPerf Cells`; for non-streaming profiles title it `Primary AIPerf Cells` and state the streaming mode in the subtitle. In the visualizer iframe, start the HTML body with this table inside a white card; do not repeat the manifest title above it. Match the visualizer style with a muted gray table header, thin row separators, dense padding, bold row text, and rounded green/yellow/red status pills. Preserve raw normalized AIPerf fields in a secondary minutiae table below this compact table.
-- Expected range table: for the most important observed values, include an `Expected range` column or a companion latency table. Treat ranges as health bands, not hard SLAs. Base them on the exact model, runtime, GPU, profile, and prior same-workspace/same-host runs when available; otherwise label them as heuristic expectations. Include expected ranges for output tokens/sec, output sequence length, p50 request latency, and p50 TTFT. Mark values as `not comparable` when output length, model family, tokenizer, request count, streaming mode, or fixed-output settings differ.
-- Validity notes: missing provider artifacts, null metrics, raw `error_summary` entries, output-token mismatch warnings, single-request limitations, timeout events, and any deploy/validation warnings that affect comparability.
-- Conclusion: whether the run is a valid benchmark comparison, a smoke validation only, or an invalid benchmark, plus the most likely next action.
-
-For all-provider runs, compare Ollama, vLLM, and NIM only when all three providers have retained AIPerf artifacts with non-null latency/throughput metrics. If only one provider's final AIPerf summary is available, present that result and state that the bundle is incomplete for cross-provider comparison.
-
-Use this report shape when the operator asks for a perf summary:
-
-```markdown
-Latest usable perf run: `<run-id>` (`<workflow>`). Excluded `<run-id>` because it was destroy-only.
-
-| Target | Model | Observed C10 output tok/s | Expected range | Output length behavior | Expected range | Finding |
-| --- | --- | ---: | ---: | --- | --- | --- |
-| `vllm-direct` | `<model>` | `<value>` | `<range>` | avg `<tokens>` | `<range>` | Healthy, degraded, invalid, or not comparable. |
-
-| Target | Observed C10 p50 latency | Expected range | Observed C10 p50 TTFT | Expected range | Finding |
-| --- | ---: | ---: | ---: | ---: | --- |
-| `vllm-direct` | `<value>` | `<range>` | `<value>` | `<range>` | Healthy, degraded, invalid, or not comparable. |
-```
-
-When publishing visualizer HTML, the primary-cell table should use this shape:
-
-```markdown
-| Run | Target | Conc. | Status | Failed req. | Req/s | Out tok/s | Tok/s/user | p50 latency | p90 latency | p50 TTFT | p90 TTFT |
-| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Spark1 | `nim-direct` | 1 | success | 0 | 0.332 | 42.50 | 42.50 | 2.97 s | 3.37 s | 2.97 s | 3.37 s |
-```
-
-Call out direct-provider versus agent-layer behavior explicitly. Direct provider success with agent-layer failure is a key result, not a contradiction. If the agent path reports `Unsupported OpenAI object type: None`, null metrics, or AIPerf timeouts, report it as an agent/API compatibility problem and do not compare its throughput to direct-provider throughput as if it were healthy.
+When the operator asks for an interpretation, summarize the generated findings.
+Keep smoke measurements, invalid cells, and missing evidence distinct from a
+valid performance comparison. Do not invent expected performance ranges or
+root causes. Reading or explaining the report does not replace DANTE's output.
 
 ## Common Run Command
 

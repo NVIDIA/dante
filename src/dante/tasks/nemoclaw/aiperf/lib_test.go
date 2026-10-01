@@ -66,7 +66,7 @@ func TestApplySSHDefaultsAndStaticDefaults(t *testing.T) {
 	assert.Equal(t, task.conf.StateDir, "~/.dante/nemoclaw")
 	assert.Equal(t, task.conf.ArtifactDir, "~/.dante/nemoclaw/aiperf/artifacts")
 	assert.Equal(t, task.conf.Runner, "docker")
-	assert.Equal(t, task.conf.ContainerImage, "nvcr.io/nvidia/ai-dynamo/aiperf:0.8.0")
+	assert.Equal(t, task.conf.ContainerImage, "nvcr.io/nvidia/ai-dynamo/aiperf:0.13.0")
 	assert.Equal(t, *task.conf.PullContainerImage, true)
 	assert.Equal(t, *task.conf.ContainerUseGPUs, true)
 	assert.Equal(t, task.conf.AIPerfBinary, "aiperf")

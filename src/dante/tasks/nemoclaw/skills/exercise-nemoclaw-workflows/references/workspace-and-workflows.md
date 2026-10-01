@@ -1,6 +1,6 @@
 # NemoClaw Workspace And Workflow Reference
 
-This reference is for local Claude or Codex agents that need to create a DANTE workspace, choose a NemoClaw workflow, run the `dante-local-run` container, and analyze the reports.
+This reference is for local Claude or Codex agents that need to create a DANTE workspace, choose a NemoClaw workflow, run the `dante-local-run` container, and locate the generated reports.
 
 ## Spark Workflow Ownership
 
@@ -233,9 +233,9 @@ stays alive, and destroy variants should end with `deprovision-nemoclaw-vm`.
 Run `archive-nemoclaw-run` before `deprovision-nemoclaw-vm` so the VM is still
 available for remote artifact collection.
 The archive bundle must include `manifest.json`, `timeline.json`, and
-`bundle-check.json`; agents should inspect `bundle-check.json` before reporting
-performance so missing artifacts, parse failures, or unredacted secret-shaped
-values are surfaced separately from benchmark conclusions.
+`bundle-check.json`. DANTE incorporates these checks into the generated analysis
+so missing artifacts, parse failures, and secret-scan findings remain explicit.
+No separate report-authoring step is required.
 The all-provider files are the exception to the compact workflow style: their
 deploy workflows use expanded `{name, config}` workflow entries because each
 provider pass must override the agent deploy task, `agent-eval`, and `aiperf`
@@ -277,7 +277,7 @@ Do not change config values just to add comments.
 | `agent-eval` | `# Runs deterministic agent task-efficacy scenarios and publishes quality metrics.` |
 | `validate-nemo-deep-code` | `# Validates NemoClaw Deep Code prompts through dcode inside the OpenShell sandbox and records perf metrics.` |
 | `aiperf` | `# Runs AIPerf through the selected agent API and direct runtime API, then publishes metrics.` |
-| `archive-nemoclaw-run` | `# Archives the current NemoClaw run bundle for later analysis and completeness checks.` |
+| `archive-nemoclaw-run` | `# Archives evidence and generates the deterministic NemoClaw analysis report.` |
 
 Example task block formatting:
 
@@ -330,7 +330,7 @@ tasks:
       - "--no-server-metrics"
     streaming: true
 
-  # Archives the current NemoClaw run bundle for later analysis and completeness checks.
+  # Archives evidence and generates the deterministic NemoClaw analysis report.
   archive-nemoclaw-run:
     max_retries: 3
     min_successes: 1
@@ -835,10 +835,10 @@ tasks:
     state_dir: "~/.dante/nemoclaw"
     artifact_dir: "~/.dante/nemoclaw/aiperf/artifacts"
     runner: "docker"
-    # Pin the linux/amd64 manifest digest for AIPerf 0.8.0 on x86_64 hosts.
+    # Pin the linux/amd64 manifest digest for AIPerf 0.13.0 on x86_64 hosts.
     # Pulling the multi-platform tag can fail on nvcr.io with
     # "Incorrect Repository Format" after all layers download.
-    container_image: "nvcr.io/nvidia/ai-dynamo/aiperf@sha256:ddb78491f2dce4bba56da5fc2dacf07fcf0ccafa6d988746effb6c9d9cd9c187"
+    container_image: "nvcr.io/nvidia/ai-dynamo/aiperf@sha256:3f384faff67d7135653c00b274744e7be7c1fe25d9d61a8e5b17ad740aa4812b"
     pull_container_image: true
     container_use_gpus: true
     # Keep AIPerf independent and explicit. Standard generated workspaces
@@ -893,7 +893,7 @@ tasks:
     streaming: true
     fail_on_benchmark_error: false
 
-  # Archives the current NemoClaw run bundle for later analysis and completeness checks.
+  # Archives evidence and generates the deterministic NemoClaw analysis report.
   archive-nemoclaw-run:
     max_retries: 3
     min_successes: 1
@@ -1173,48 +1173,28 @@ jq -r '.. | objects | select(.level? == "WARN") | [.timestamp, .message] | @tsv'
 jq '.' "$latest/engine/stats.json"
 ```
 
-If AIPerf ran, interpret the benchmark using `performance-profiles.md` before
-summarizing it. Read `benchmark/aiperf-summary.json`,
-`benchmark/aiperf-metrics.json`, and every retained
-`benchmark/aiperf-artifacts/**/profile_export_aiperf.json` or `.csv` file.
-Verify raw AIPerf output before calling a run successful: a Dante wrapper
-success with null latency/throughput metrics or raw `error_summary` entries is
-not a valid benchmark result. At minimum, report the chosen profile, matrix
-size, successful/failed run counts, latency percentiles, TTFT, inter-token
-latency, throughput, error counts, and whether output-token mismatch warnings
-limit comparability.
+DANTE generates `analysis/perf-summary.html` and `analysis/perf-summary.json`
+automatically during `archive-nemoclaw-run`; `analysis/manifest.json` makes the
+report visible in the Visualizer. Read this report instead of authoring HTML.
+The report includes per-provider performance, agent rubric results, task history,
+recorded failures, image/model provenance, archive validity and observed cleanup.
+Provider evidence is retained under `analysis/passes/` before another pass reuses
+remote artifact paths. Rendering identical evidence is deterministic.
 
-When publishing visualizer-ready analysis into
-`reports/<run-id>/analysis/perf-summary.html`, make the first AIPerf table a
-compact primary-cell table before any raw-field drill-down. Use this column
-order:
+Check `bundle-check.json` first. Interpret `invalid`, `limited`, and `not run`
+findings before comparing performance. Non-streaming TTFT is `n/a`, fewer than
+10 samples is flagged as smoke evidence, and token-count mismatches remain
+explicit. Ten samples is a guardrail, not a claim of statistical significance.
+Only explicitly referenced raw JSON exports are used for metric validation.
+If evidence is missing, report that limitation; do not replace it with a guess.
+The report does not infer model equivalence or rank providers from different
+prompts, warmup, runtime settings, or failed/incomplete cells.
 
-```markdown
-| Run | Target | Conc. | Status | Failed req. | Req/s | Out tok/s | Tok/s/user | p50 latency | p90 latency | p50 TTFT | p90 TTFT |
-| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Spark1 | `nim-direct` | 1 | success | 0 | 0.332 | 42.50 | 42.50 | 2.97 s | 3.37 s | 2.97 s | 3.37 s |
-```
-
-For Spark comparison pages, use `Spark1` and `Spark2` in the `Run` column. For
-single-workspace pages, still include the `Run` column with the workspace label.
-Only include targets configured in the archived workflow's AIPerf summary or
-task config. Do not add direct-provider, OpenClaw, or Hermes rows solely because
-they are useful comparison targets. If a configured primary target appears in
-the archived target list but has no result row, keep a row for that configured
-target with status `not run` and `n/a` metrics.
-In the visualizer iframe, start the body with this table inside a white card and
-do not duplicate the manifest title above it. Style it like the Dante visualizer:
-muted gray header band, thin horizontal row separators, dense cell padding, bold
-row text, and rounded green/yellow/red status pills. Preserve the complete
-normalized AIPerf fields in a separate minutiae table below the compact
-primary-cell table.
-
-For all-provider workflows, produce a provider-by-provider summary for Ollama,
-vLLM, and NIM. Compare providers only when each provider has retained AIPerf
-artifacts with non-null latency and throughput metrics. If only the final
-provider's AIPerf summary is present in the bundle, state that cross-provider
-benchmark comparison is incomplete and treat deploy/runtime metrics as
-supporting context only.
+The analysis captures archive-time state. Consult final `engine/report.json`
+for tasks that finished later, particularly the archive task and cleanup.
+Older bundles lacking generated analysis remain available as raw evidence.
+Their absence of a generated report does not introduce a mandatory manual
+report-authoring step. Raw metrics and logs remain available for troubleshooting.
 
 For OpenClaw dashboard or chat failures, collect:
 
