@@ -6,6 +6,9 @@ This is the canonical location for bundled Dante skills.
 - `azure/` contains Azure and AKS skills.
 - `csp/` contains provider-agnostic cloud skills.
 - `dsx/` contains DSX and NICo workspace skills.
+- `nvcf/` contains local NVCF and Qwen lifecycle skills.
+
+Use [manage-qwen-nvcf](nvcf/manage-qwen-nvcf/SKILL.md) to run the six NVCF/Qwen lifecycle tasks on an existing MicroK8s host. Its [combined workflow example](nvcf/manage-qwen-nvcf/assets/dante-qwen-nvcf.yaml) is bundled with the skill for export.
 
 The development-only
 [`manage-ec2-test-environment`](dsx/manage-ec2-test-environment/SKILL.md) skill

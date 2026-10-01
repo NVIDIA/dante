@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+global:
+  environment: microk8s
+  block_on_exit: always
+  visualizer:
+    enabled: true
+    host: 0.0.0.0
+    port: 8888
+ssh:
+  ip_address: REPLACE_WITH_MICROK8S_HOST
+  user: REPLACE_WITH_SSH_USER
+  ssh_key_path: REPLACE_WITH_SSH_KEY_PATH
+tasks:
+  build-qwen:
+    state_dir: /var/tmp/dante-qwen
+    instance: dante-qwen
+    image: vllm/vllm-openai@sha256:8a69ffad015f138d7170c4ddc429e230a3bc1c1719f67e14324749df200a4b90
+    model: Qwen/Qwen3.8-27B-FP8
+    revision: 017b9c7af6b5689d5dd426a76e0bc077eb5ca20a
+    # Optional existing cache root, containing hub/models--Qwen--...:
+    # cache_dir: /home/nvidia/qwen-vllm/cache
+    timeout_seconds: 7200
+  deploy-qwen:
+    state_dir: /var/tmp/dante-qwen
+    instance: dante-qwen
+    namespace: dante-nvcf-models
+    model_name: qwen3.8-27b
+    backend_address: REPLACE_WITH_MICROK8S_HOST_IPV4
+    backend_port: 8000
+    gpu_uuid: REPLACE_WITH_GPU_UUID
+    gpu_device: /dev/nvidia0
+    max_model_len: 1000000
+    timeout_seconds: 1200
+  destroy-qwen:
+    state_dir: /var/tmp/dante-qwen
+    instance: dante-qwen
+    namespace: dante-nvcf-models
+    confirm: false
+    timeout_seconds: 600
+workflows:
+  build: [build-qwen]
+  deploy: [deploy-qwen]
+  build-deploy: [build-qwen, deploy-qwen]
+  destroy: [destroy-qwen]
