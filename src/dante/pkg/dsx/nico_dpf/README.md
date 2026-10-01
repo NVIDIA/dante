@@ -5,22 +5,23 @@ SPDX-License-Identifier: Apache-2.0
 
 # NICo DPF assets
 
-This package bundles the DPF VM definitions, hardware image recipes,
-and host scripts, along with archive and path helpers. The lifecycle tasks own
-DPF execution in their `dpf.go` files and run their embedded `scripts/dpf.sh`
-through the existing SSH client.
+This package owns the DPF stack YAML and DPU image inputs under `assets`.
+Shared BMC images, simulator source/patches, workers, ToR, native devices,
+host adapters, archive validation, and staging live in `../nico_vm`.
+`nico_vm.DPFArchive` assembles the DPF profile with those shared inputs.
+There is one BMC implementation and build recipe for both profiles, supporting
+x86_64 and aarch64 guests. DPF selects its listener port and firmware values
+through the stack environment.
 
-The build assets live under `assets/reference`, with host configuration and
-build scripts under `assets/adapter`. The asset manifest validates file SHA-256
-values before archiving. Generated disks, firmware, build outputs, and caches
-are excluded. DANTE builds NICo service images through `build-nico-images`.
-Go build inputs use `.txt` suffixes in the package and regain their original
-names when archived.
+The shared source manifest is `../nico_vm/assets/reference/manifest.json`.
+It validates imported file hashes before archiving. Generated images, caches,
+upstream test trees and documentation, obsolete BMC recipes, and NICo service
+image recipes are excluded. DANTE builds NICo services with `build-nico-images`.
+Go build inputs use `.txt` on disk and regain their original names in archives.
 
-Component READMEs under `assets/reference` describe those components in the
-original vmctl source tree, including its paths, standalone topology, and
-historical test records. Follow the DANTE task sequence below for this package's
-deployment on existing MicroK8s.
+The lifecycle tasks own execution in their `dpf.go` and `scripts/dpf.sh`
+files through the existing SSH client. Configure `prepare-nico-dpf.bmc` to
+select the shared simulator source; see the [NICo VM client documentation](../../../../../docs/pages/docs/Clients/nico-vm.md#shared-bmc-source).
 
 Preparation configures a 13-VM topology on the existing MicroK8s host: a ToR
 and three groups of host, DPU, host BMC, and DPU BMC. The stack uses native mlx5 devices and one shared board power controller per
@@ -65,7 +66,7 @@ The active reference is imported from vmctl `main` revision
 `b62508e73d1c54e98939c0281204104a143f743d` on 2026-10-01. Its stack
 format is 0.5. Runtime
 provenance and retained DANTE adaptations are documented in `src/vm/UPSTREAM.md`.
-The unused `assets/native_reference` directory is historical and is not embedded.
+The redundant historical `assets/native_reference` copy has been removed.
 
 The adapter rewrites Go module paths only in the staged runtime source so both
 native device modules compile against DANTE's embedded SDK. The vendor driver,

@@ -72,11 +72,60 @@ ordinary libvirt restart behavior is unchanged. HPE reset-completion entries
 are emitted after the backend command succeeds, not when the request is
 accepted. Command success does not itself prove guest OS readiness.
 
-The patch was verified against NICo main `55b2cd0e` and `f61be75c` and requires
-exact forward or reverse applicability before building. Older incompatible sources, including the
-previous `c132de88` recovery source, fail before image construction. The builder
-does not fall back to the older request-accepted event-log implementation.
-This source requirement does not modify an already deployed BMC artifact.
+The same implementation serves the DPF and non-DPF stacks. It also exposes
+DPU `ConfigCd` media and the `VM.BootOnce` action: the backend serializes media
+changes with power operations, checks the exact inserted read-only media
+identity, and avoids replaying a started boot attempt. The shared VM recipe
+supports x86_64 and aarch64; the stack selects the Redfish port and firmware
+versions through environment values.
+
+### Shared BMC source
+
+Both profiles use `assets/nico-local/build-bmc-mock.sh`, one pinned source,
+and one `vmctl-bmc-runtime.patch`. The default repository is
+`https://github.com/dsx-ai-factory/infra-controller.git`, commit
+`921fe91f7826bb0947e47c9fda74578c26639e32`. The BMC source is independent of
+the NICo control-plane source. Overrides must accept the shared patch exactly
+(forward or already applied); incompatible revisions fail before publishing.
+
+Configure `deploy-nico.deploy-nico-vms.bmc` for the non-DPF stack, or
+`deploy-nico.prepare-nico-dpf.bmc` for DPF. DPF deployment consumes the
+already prepared BMC, so its source selection belongs to preparation.
+
+| Parameter | Default | Behavior |
+| --- | --- | --- |
+| `bmc.source_path` | Empty | Existing absolute source directory on the VM host. Without `revision`, copies its working files, including local edits, into an isolated build directory. Excludes `repository`. |
+| `bmc.repository` | Shared repository above | Override source repository; requires a full `revision`. |
+| `bmc.revision` | Shared commit above when no source path is set | Full lowercase 40-character commit. With `source_path`, archives that exact local commit; otherwise fetches it into the isolated build directory. Mutable branch names and short hashes are rejected. |
+
+For example, pin the DPF simulator independently of NICo:
+
+```yaml
+tasks:
+  deploy-nico:
+    prepare-nico-dpf:
+      bmc:
+        revision: "921fe91f7826bb0947e47c9fda74578c26639e32"
+```
+
+To build local simulator changes in the non-DPF profile:
+
+```yaml
+tasks:
+  deploy-nico:
+    deploy-nico-vms:
+      dpf:
+        enabled: false
+      bmc:
+        source_path: /opt/infra-controller-bmc
+```
+
+The builder never patches the original checkout. It labels the image with the
+selected revision (`local-source` for uncommitted working files) and patch
+SHA-256. An explicit `bmc_image` skips building and cannot be combined with
+source overrides. These settings select builds for a fresh deployment; they
+do not roll a new simulator into running BMC containers. Recreate the owned
+lab for changed source inputs, or use the explicit image-upgrade helper below.
 
 `upgrade-bmc-image.sh` can deploy a digest-pinned artifact to explicitly
 selected BMC service containers without restarting their host or DPU VMs. It

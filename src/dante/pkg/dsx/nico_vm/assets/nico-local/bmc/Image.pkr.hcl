@@ -11,6 +11,20 @@ packer {
   }
 }
 
+variable "nico_bmc_arch" {
+  type = string
+  default = "x86_64"
+  validation {
+    condition = contains(["x86_64", "aarch64"], var.nico_bmc_arch)
+    error_message = "BMC architecture must be x86_64 or aarch64."
+  }
+}
+
+locals {
+  bmc_arm64 = var.nico_bmc_arch == "aarch64"
+  bmc_image_arch = local.bmc_arm64 ? "arm64" : "amd64"
+}
+
 variable "vm_ssh_authorized_key" {
   type      = string
   sensitive = true
@@ -75,9 +89,16 @@ variable "nico_dpu_nic_firmware" {
 }
 
 source "qemu" "bmc" {
-  iso_url              = "https://cloud-images.ubuntu.com/releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-amd64.img"
+  iso_url              = "https://cloud-images.ubuntu.com/releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-${local.bmc_image_arch}.img"
   iso_checksum         = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"
   disk_image           = true
+  qemu_binary          = local.bmc_arm64 ? "qemu-system-aarch64" : "qemu-system-x86_64"
+  machine_type         = local.bmc_arm64 ? "virt" : "q35"
+  cpu_model            = var.nico_local_x86_accelerator == "kvm" ? "host" : (local.bmc_arm64 ? "cortex-a72" : "qemu64")
+  efi_boot             = local.bmc_arm64
+  efi_firmware_code    = local.bmc_arm64 ? "/usr/share/AAVMF/AAVMF_CODE.fd" : null
+  efi_firmware_vars    = local.bmc_arm64 ? "/usr/share/AAVMF/AAVMF_VARS.fd" : null
+  efi_drop_efivars     = local.bmc_arm64
   accelerator          = var.nico_local_x86_accelerator
   headless             = true
   format               = "qcow2"
@@ -179,7 +200,7 @@ build {
 
 locals {
   vm_format     = "qcow2"
-  vm_arch       = "x86_64"
+  vm_arch       = var.nico_bmc_arch
   vm_cpus       = "1"
   vm_memory_mib = "1024"
   vm_ssh_user   = "vm"

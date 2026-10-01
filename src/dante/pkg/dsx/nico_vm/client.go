@@ -954,6 +954,18 @@ func (c Client) stageVMBinary(req InstallRequest, target string) error {
 }
 
 func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
+	if strings.TrimSpace(req.BMCImage) != "" && req.BMC != (BMCSourceConfig{}) {
+		return DeployResult{}, fmt.Errorf("bmc source overrides cannot be combined with bmc_image, which skips the source build")
+	}
+	if req.BMC.Repository == "" && req.BMC.SourcePath == "" {
+		req.BMC.Repository = req.BMCSourceRepository
+	}
+	if req.BMC.Revision == "" {
+		req.BMC.Revision = req.BMCSourceRevision
+	}
+	if err := ValidateBMCSource(req.BMC); err != nil {
+		return DeployResult{}, err
+	}
 	workingDirectory, err := validateWorkingDirectory(req.WorkingDirectory)
 	if err != nil {
 		return DeployResult{}, err
@@ -1052,12 +1064,6 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 	vmBinary := path.Join(workingDirectory, "bin", "vm")
 	stateDirectory := path.Join(workingDirectory, "state")
 	assetSHA256 := path.Base(assetDirectory)
-	if req.BMCSourceRepository == "" {
-		req.BMCSourceRepository = DefaultBMCSourceRepository
-	}
-	if req.BMCSourceRevision == "" {
-		req.BMCSourceRevision = DefaultBMCSourceRevision
-	}
 	env := map[string]string{
 		"VM_BIN":                              vmBinary,
 		"VM_STATE_DIR":                        stateDirectory,
@@ -1074,8 +1080,9 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 		"NICO_LOCAL_CARGO_HOME":               path.Join(stateDirectory, "cargo-home"),
 		"SUDO_PASSWORD":                       req.SudoPassword,
 		"NICO_LOCAL_BMC_IMAGE":                req.BMCImage,
-		"NICO_BMC_SOURCE_REPOSITORY":          req.BMCSourceRepository,
-		"NICO_BMC_SOURCE_REVISION":            req.BMCSourceRevision,
+		"NICO_BMC_SOURCE_PATH":                req.BMC.SourcePath,
+		"NICO_BMC_SOURCE_REPOSITORY":          req.BMC.Repository,
+		"NICO_BMC_SOURCE_REVISION":            req.BMC.Revision,
 		"NICO_LOCAL_SKIP_BMC_BUILD":           strconv.FormatBool(strings.TrimSpace(req.BMCImage) != ""),
 		"NICO_LOCAL_DPU_AGENT_IMAGE":          req.DPUAgentImage,
 		"NICO_LOCAL_SKIP_DPU_AGENT_BUILD":     strconv.FormatBool(strings.TrimSpace(req.DPUAgentImage) != ""),
@@ -1095,7 +1102,7 @@ func (c Client) Deploy(req DeployRequest) (DeployResult, error) {
 		"NICO_LOCAL_BOOTSTRAP_VM_MANIFEST":    bootstrapStackPath,
 		"NICO_LOCAL_DEFERRED_VM_MANIFEST":     deferredStackPath,
 	}
-	cacheScript, err := c.stageImageCache(assetDirectory, bmcSourceCacheConfig(req.ImageRegistry, req.BMCSourceRevision), "")
+	cacheScript, err := c.stageImageCache(assetDirectory, bmcSourceCacheConfig(req.ImageRegistry, req.BMC.Revision), "")
 	if err != nil {
 		return DeployResult{}, err
 	}

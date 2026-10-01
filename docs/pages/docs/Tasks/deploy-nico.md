@@ -545,6 +545,9 @@ contacting Kubernetes.
 | `skip` | boolean | `false` | Skip DPF modeled-hardware preparation |
 | `working_directory` | string | — | Remote VM workspace; defaults to install-nico-vm-prereqs results |
 | `source_path` | string | — | Prepared NICo lab checkout; defaults to configure-nico or prepare-nico-lab-config results |
+| `bmc.source_path` | string | — | Optional absolute remote simulator source directory; isolated copy, or exact local commit when revision is set. Excludes repository. |
+| `bmc.repository` | string | Shared infra-controller repository | Optional simulator source repository; requires a full revision. |
+| `bmc.revision` | string | `921fe91f7826bb0947e47c9fda74578c26639e32` without source_path | Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
 | `kubeconfig_path` | string | — | Existing single-node MicroK8s kubeconfig on the VM host |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | Remote kubectl executable |
 | `dpf` | object | — | Modeled-DPU configuration; enabled by default |
@@ -837,6 +840,11 @@ segments, and snapshots every NICo resource it patches so
 `destroy-nico-vms` can restore it exactly. The VM host and the single-node
 MicroK8s host must be the same SSH target; one lab is supported per host.
 
+Both profiles share one BMC image recipe and simulator implementation. See
+[shared BMC source configuration](../Clients/nico-vm.md#shared-bmc-source).
+Set this stage's `bmc` fields for non-DPF builds; DPF uses the source configured
+on `prepare-nico-dpf`. `bmc_image` and source overrides are mutually exclusive.
+
 With `dpf.enabled`, it starts the 13-VM DPF stack prepared by
 `prepare-nico-dpf` (`machines: 3`), advertises the host OOB address to DPF,
 and waits for the selected BFB to become Ready before enrollment. Set
@@ -847,9 +855,13 @@ and certificate of an activated deployment.
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo managed-host VM deployment |
 | `working_directory` | string | — | Absolute remote NICo VM working directory; may come from install-nico-vm-prereqs |
-| `infra_controller_path` | string | — | Remote unified infra-controller checkout used for BMC, ARM64 Scout, agent, DHCP, iPXE, and PXE artifact builds |
+| `infra_controller_path` | string | — | Remote unified infra-controller checkout used for ARM64 Scout, agent, DHCP, iPXE, and PXE artifact builds |
 | `kubeconfig_path` | string | — | Remote kubeconfig for the single-node NICo MicroK8s cluster |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | Remote kubectl executable used for Multus attachment and NICo readiness |
+| `bmc.source_path` | string | — | Optional absolute remote simulator source directory; isolated copy, or exact local commit when revision is set. Excludes repository. |
+| `bmc.repository` | string | Shared infra-controller repository | Optional simulator source repository; requires a full revision. |
+| `bmc.revision` | string | `921fe91f7826bb0947e47c9fda74578c26639e32` without source_path | Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
+| `bmc_source_repository`, `bmc_source_revision` | string | — | Legacy non-DPF aliases for `bmc.repository` and `bmc.revision`; explicit `bmc` fields take precedence. |
 | `bmc_image` | string | — | BMC mock image consumed by the VM stack; the embedded builder default is used when empty |
 | `dpu_agent_image` | string | — | ARM64 NICo DPU agent image consumed by DPU VMs; the embedded builder default is used when empty |
 | `dhcp_server_image` | string | — | ARM64 NICo DHCP server image consumed by DPU VMs; the embedded builder default is used when empty |
