@@ -8,6 +8,8 @@ package core
 import (
 	"github.com/nvidia/dante/src/dante/tasks"
 	add_nvcf_container_registries "github.com/nvidia/dante/src/dante/tasks/add_nvcf_container_registries"
+	build_nvcf_sample "github.com/nvidia/dante/src/dante/tasks/build_nvcf_sample"
+	build_qwen "github.com/nvidia/dante/src/dante/tasks/build_qwen"
 	create_kube_users "github.com/nvidia/dante/src/dante/tasks/create_kube_users"
 	create_nvcf_function "github.com/nvidia/dante/src/dante/tasks/create_nvcf_function"
 	csp_diff "github.com/nvidia/dante/src/dante/tasks/csp_diff"
@@ -27,6 +29,8 @@ import (
 	deploy_nvcf_control_plane "github.com/nvidia/dante/src/dante/tasks/deploy_nvcf_control_plane"
 	deploy_nvcf_function "github.com/nvidia/dante/src/dante/tasks/deploy_nvcf_function"
 	deploy_nvcf_gateway_routes "github.com/nvidia/dante/src/dante/tasks/deploy_nvcf_gateway_routes"
+	deploy_nvcf_sample "github.com/nvidia/dante/src/dante/tasks/deploy_nvcf_sample"
+	deploy_qwen "github.com/nvidia/dante/src/dante/tasks/deploy_qwen"
 	deploy_slim_kit_task "github.com/nvidia/dante/src/dante/tasks/deploy_slim_kit_task"
 	deploy_storage_api_discovery "github.com/nvidia/dante/src/dante/tasks/deploy_storage_api_discovery"
 	deploy_storage_api_storage "github.com/nvidia/dante/src/dante/tasks/deploy_storage_api_storage"
@@ -44,6 +48,8 @@ import (
 	destroy_nvcf_control_plane "github.com/nvidia/dante/src/dante/tasks/destroy_nvcf_control_plane"
 	destroy_nvcf_function "github.com/nvidia/dante/src/dante/tasks/destroy_nvcf_function"
 	destroy_nvcf_gateway_routes "github.com/nvidia/dante/src/dante/tasks/destroy_nvcf_gateway_routes"
+	destroy_nvcf_sample "github.com/nvidia/dante/src/dante/tasks/destroy_nvcf_sample"
+	destroy_qwen "github.com/nvidia/dante/src/dante/tasks/destroy_qwen"
 	destroy_slim_kit_task "github.com/nvidia/dante/src/dante/tasks/destroy_slim_kit_task"
 	destroy_storage_api_discovery "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_discovery"
 	destroy_storage_api_storage "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_storage"
@@ -151,6 +157,10 @@ var (
 	initFuncNames = map[string]initFunc{
 		// add_nvcf_container_registries.InitTask located at tasks/add_nvcf_container_registries/lib.go:25:1,
 		"add-nvcf-container-registries": add_nvcf_container_registries.InitTask,
+		// build_nvcf_sample.InitTask located at tasks/build_nvcf_sample/lib.go:24:1,
+		"build-nvcf-sample": build_nvcf_sample.InitTask,
+		// build_qwen.InitTask located at tasks/build_qwen/lib.go:24:1,
+		"build-qwen": build_qwen.InitTask,
 		// create_kube_users.InitTask located at tasks/create_kube_users/lib.go:38:1,
 		"create-kube-users": create_kube_users.InitTask,
 		// create_nvcf_function.InitTask located at tasks/create_nvcf_function/lib.go:28:1,
@@ -189,6 +199,10 @@ var (
 		"deploy-nvcf-function": deploy_nvcf_function.InitTask,
 		// deploy_nvcf_gateway_routes.InitTask located at tasks/deploy_nvcf_gateway_routes/lib.go:35:1,
 		"deploy-nvcf-gateway-routes": deploy_nvcf_gateway_routes.InitTask,
+		// deploy_nvcf_sample.InitTask located at tasks/deploy_nvcf_sample/lib.go:24:1,
+		"deploy-nvcf-sample": deploy_nvcf_sample.InitTask,
+		// deploy_qwen.InitTask located at tasks/deploy_qwen/lib.go:24:1,
+		"deploy-qwen": deploy_qwen.InitTask,
 		// deploy_slim_kit_task.InitTask located at tasks/deploy_slim_kit_task/lib.go:54:1,
 		"deploy-slim-kit-task": deploy_slim_kit_task.InitTask,
 		// deploy_storage_api_discovery.InitTask located at tasks/deploy_storage_api_discovery/lib.go:32:1,
@@ -223,6 +237,10 @@ var (
 		"destroy-nvcf-function": destroy_nvcf_function.InitTask,
 		// destroy_nvcf_gateway_routes.InitTask located at tasks/destroy_nvcf_gateway_routes/lib.go:31:1,
 		"destroy-nvcf-gateway-routes": destroy_nvcf_gateway_routes.InitTask,
+		// destroy_nvcf_sample.InitTask located at tasks/destroy_nvcf_sample/lib.go:24:1,
+		"destroy-nvcf-sample": destroy_nvcf_sample.InitTask,
+		// destroy_qwen.InitTask located at tasks/destroy_qwen/lib.go:24:1,
+		"destroy-qwen": destroy_qwen.InitTask,
 		// destroy_slim_kit_task.InitTask located at tasks/destroy_slim_kit_task/lib.go:42:1,
 		"destroy-slim-kit-task": destroy_slim_kit_task.InitTask,
 		// destroy_storage_api_discovery.InitTask located at tasks/destroy_storage_api_discovery/lib.go:27:1,

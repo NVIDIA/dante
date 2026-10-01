@@ -7,6 +7,8 @@ package tasks
 
 import (
 	add_nvcf_container_registries "github.com/nvidia/dante/src/dante/tasks/add_nvcf_container_registries/types"
+	build_nvcf_sample "github.com/nvidia/dante/src/dante/tasks/build_nvcf_sample/types"
+	build_qwen "github.com/nvidia/dante/src/dante/tasks/build_qwen/types"
 	create_kube_users "github.com/nvidia/dante/src/dante/tasks/create_kube_users/types"
 	create_nvcf_function "github.com/nvidia/dante/src/dante/tasks/create_nvcf_function/types"
 	csp_diff "github.com/nvidia/dante/src/dante/tasks/csp_diff/types"
@@ -26,6 +28,8 @@ import (
 	deploy_nvcf_control_plane "github.com/nvidia/dante/src/dante/tasks/deploy_nvcf_control_plane/types"
 	deploy_nvcf_function "github.com/nvidia/dante/src/dante/tasks/deploy_nvcf_function/types"
 	deploy_nvcf_gateway_routes "github.com/nvidia/dante/src/dante/tasks/deploy_nvcf_gateway_routes/types"
+	deploy_nvcf_sample "github.com/nvidia/dante/src/dante/tasks/deploy_nvcf_sample/types"
+	deploy_qwen "github.com/nvidia/dante/src/dante/tasks/deploy_qwen/types"
 	deploy_slim_kit_task "github.com/nvidia/dante/src/dante/tasks/deploy_slim_kit_task/types"
 	deploy_storage_api_discovery "github.com/nvidia/dante/src/dante/tasks/deploy_storage_api_discovery/types"
 	deploy_storage_api_storage "github.com/nvidia/dante/src/dante/tasks/deploy_storage_api_storage/types"
@@ -43,6 +47,8 @@ import (
 	destroy_nvcf_control_plane "github.com/nvidia/dante/src/dante/tasks/destroy_nvcf_control_plane/types"
 	destroy_nvcf_function "github.com/nvidia/dante/src/dante/tasks/destroy_nvcf_function/types"
 	destroy_nvcf_gateway_routes "github.com/nvidia/dante/src/dante/tasks/destroy_nvcf_gateway_routes/types"
+	destroy_nvcf_sample "github.com/nvidia/dante/src/dante/tasks/destroy_nvcf_sample/types"
+	destroy_qwen "github.com/nvidia/dante/src/dante/tasks/destroy_qwen/types"
 	destroy_slim_kit_task "github.com/nvidia/dante/src/dante/tasks/destroy_slim_kit_task/types"
 	destroy_storage_api_discovery "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_discovery/types"
 	destroy_storage_api_storage "github.com/nvidia/dante/src/dante/tasks/destroy_storage_api_storage/types"
@@ -146,6 +152,8 @@ import (
 
 type TasksConfig struct {
 	AddNvcfContainerRegistries       add_nvcf_container_registries.Config       `yaml:"add-nvcf-container-registries"`
+	BuildNvcfSample                  build_nvcf_sample.Config                   `yaml:"build-nvcf-sample"`
+	BuildQwen                        build_qwen.Config                          `yaml:"build-qwen"`
 	CreateKubeUsers                  create_kube_users.Config                   `yaml:"create-kube-users"`
 	CreateNvcfFunction               create_nvcf_function.Config                `yaml:"create-nvcf-function"`
 	CspDiff                          csp_diff.Config                            `yaml:"csp-diff"`
@@ -165,6 +173,8 @@ type TasksConfig struct {
 	DeployNvcfControlPlane           deploy_nvcf_control_plane.Config           `yaml:"deploy-nvcf-control-plane"`
 	DeployNvcfFunction               deploy_nvcf_function.Config                `yaml:"deploy-nvcf-function"`
 	DeployNvcfGatewayRoutes          deploy_nvcf_gateway_routes.Config          `yaml:"deploy-nvcf-gateway-routes"`
+	DeployNvcfSample                 deploy_nvcf_sample.Config                  `yaml:"deploy-nvcf-sample"`
+	DeployQwen                       deploy_qwen.Config                         `yaml:"deploy-qwen"`
 	DeploySlimKitTask                deploy_slim_kit_task.Config                `yaml:"deploy-slim-kit-task"`
 	DeployStorageApiDiscovery        deploy_storage_api_discovery.Config        `yaml:"deploy-storage-api-discovery"`
 	DeployStorageApiStorage          deploy_storage_api_storage.Config          `yaml:"deploy-storage-api-storage"`
@@ -182,6 +192,8 @@ type TasksConfig struct {
 	DestroyNvcfControlPlane          destroy_nvcf_control_plane.Config          `yaml:"destroy-nvcf-control-plane"`
 	DestroyNvcfFunction              destroy_nvcf_function.Config               `yaml:"destroy-nvcf-function"`
 	DestroyNvcfGatewayRoutes         destroy_nvcf_gateway_routes.Config         `yaml:"destroy-nvcf-gateway-routes"`
+	DestroyNvcfSample                destroy_nvcf_sample.Config                 `yaml:"destroy-nvcf-sample"`
+	DestroyQwen                      destroy_qwen.Config                        `yaml:"destroy-qwen"`
 	DestroySlimKitTask               destroy_slim_kit_task.Config               `yaml:"destroy-slim-kit-task"`
 	DestroyStorageApiDiscovery       destroy_storage_api_discovery.Config       `yaml:"destroy-storage-api-discovery"`
 	DestroyStorageApiStorage         destroy_storage_api_storage.Config         `yaml:"destroy-storage-api-storage"`
@@ -285,6 +297,8 @@ type TasksConfig struct {
 
 type WorkflowResults struct {
 	AddNvcfContainerRegistries       *add_nvcf_container_registries.Result       `yaml:"add-nvcf-container-registries"`
+	BuildNvcfSample                  *build_nvcf_sample.Result                   `yaml:"build-nvcf-sample"`
+	BuildQwen                        *build_qwen.Result                          `yaml:"build-qwen"`
 	CreateKubeUsers                  *create_kube_users.Result                   `yaml:"create-kube-users"`
 	CreateNvcfFunction               *create_nvcf_function.Result                `yaml:"create-nvcf-function"`
 	CspDiff                          *csp_diff.Result                            `yaml:"csp-diff"`
@@ -304,6 +318,8 @@ type WorkflowResults struct {
 	DeployNvcfControlPlane           *deploy_nvcf_control_plane.Result           `yaml:"deploy-nvcf-control-plane"`
 	DeployNvcfFunction               *deploy_nvcf_function.Result                `yaml:"deploy-nvcf-function"`
 	DeployNvcfGatewayRoutes          *deploy_nvcf_gateway_routes.Result          `yaml:"deploy-nvcf-gateway-routes"`
+	DeployNvcfSample                 *deploy_nvcf_sample.Result                  `yaml:"deploy-nvcf-sample"`
+	DeployQwen                       *deploy_qwen.Result                         `yaml:"deploy-qwen"`
 	DeploySlimKitTask                *deploy_slim_kit_task.Result                `yaml:"deploy-slim-kit-task"`
 	DeployStorageApiDiscovery        *deploy_storage_api_discovery.Result        `yaml:"deploy-storage-api-discovery"`
 	DeployStorageApiStorage          *deploy_storage_api_storage.Result          `yaml:"deploy-storage-api-storage"`
@@ -321,6 +337,8 @@ type WorkflowResults struct {
 	DestroyNvcfControlPlane          *destroy_nvcf_control_plane.Result          `yaml:"destroy-nvcf-control-plane"`
 	DestroyNvcfFunction              *destroy_nvcf_function.Result               `yaml:"destroy-nvcf-function"`
 	DestroyNvcfGatewayRoutes         *destroy_nvcf_gateway_routes.Result         `yaml:"destroy-nvcf-gateway-routes"`
+	DestroyNvcfSample                *destroy_nvcf_sample.Result                 `yaml:"destroy-nvcf-sample"`
+	DestroyQwen                      *destroy_qwen.Result                        `yaml:"destroy-qwen"`
 	DestroySlimKitTask               *destroy_slim_kit_task.Result               `yaml:"destroy-slim-kit-task"`
 	DestroyStorageApiDiscovery       *destroy_storage_api_discovery.Result       `yaml:"destroy-storage-api-discovery"`
 	DestroyStorageApiStorage         *destroy_storage_api_storage.Result         `yaml:"destroy-storage-api-storage"`
