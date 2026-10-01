@@ -12,6 +12,13 @@ rv-init:
 rv-build: rv-init
     npm run build
 
+# Embed fresh frontend assets when building the Go executable locally.
+[group("report-visualizer")]
+[working-directory: "./src/report-visualizer"]
+rv-embed:
+    npm run build
+    node scripts/embed.mjs
+
 [group("report-visualizer")]
 [working-directory: "./src/report-visualizer"]
 rv-run:
