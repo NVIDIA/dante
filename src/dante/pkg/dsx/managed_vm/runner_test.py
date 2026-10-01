@@ -53,13 +53,17 @@ class LifecycleTests(unittest.TestCase):
                 job={'id':'testjob','name':'new-host','cpus':4,'memoryMiB':16384,'registerExpectedMachine':automatic,'status':'running'}
                 conf={'job':job,'jobDirectory':root,'runtimeDirectory':root,'workingDirectory':root,'manifestFile':str(directory/'manifest.yaml'),'expectedMachineFile':str(directory/'expected.json'),'kubectlPath':'kubectl','cliNamespace':'test','cliImage':'test/image','cliSecret':'test-secret','coreAPIURL':'https://core','restURL':'http://rest'}
                 if automatic:conf.update(cliCertificateKey='tls.crt',cliPrivateKeyKey='tls.key')
-                calls=[];registered=False;fabric_connected=False;dpu_is_ready=False;machine_reads=0;projection_reads=0;relay_reads=0
+                calls=[];registered=False;fabric_connected=False;dpu_is_ready=False;machine_reads=0;projection_reads=0;relay_reads=0;host_reset=False;restart_reads=0
                 def command(args, **_kwargs):
-                    nonlocal fabric_connected, dpu_is_ready, projection_reads, relay_reads
+                    nonlocal fabric_connected, dpu_is_ready, projection_reads, relay_reads, host_reset, restart_reads
                     calls.append(args)
                     body=''
                     if 'ps' in args:body=json.dumps({'machines':[{'name':'nico-local-host-3'}]})
-                    elif 'inspect' in args:body=json.dumps({'config_drive_path':'/bootstrap.img' if retained_drive else None})
+                    elif 'inspect' in args:
+                        if host_reset:restart_reads+=1
+                        body=json.dumps({'config_drive_path':'/bootstrap.img' if retained_drive else None,'runtime':{'generation':'new-boot' if restart_reads>=2 else 'old-boot','phase':'running'}})
+                    elif 'logs' in args:
+                        self.assertGreaterEqual(restart_reads,2,'Old UEFI console must not be read before the asynchronous restart completes')
                     elif args[:3]==['kubectl','get','deployment']:body=json.dumps({'spec':{'template':{'spec':{'containers':[{'env':[{'name':'NICO_LOCAL_MACHINE_COUNT','value':'3'}]}]}}}})
                     elif args[:3]==['kubectl','get','pods']:
                         relay_reads+=1
@@ -68,7 +72,7 @@ class LifecycleTests(unittest.TestCase):
                         pod=json.loads(_kwargs['input'])
                         items=pod['spec']['volumes'][0]['secret']['items']
                         self.assertEqual(items,[{'key':'tls.crt' if automatic else 'client.crt','path':'client.crt'},{'key':'tls.key' if automatic else 'client.key','path':'client.key'},{'key':'ca.crt','path':'ca.crt'}])
-                    elif 'machine-interfaces' in args:body=json.dumps({'interfaces':[{'id':'interface-4','mac_address':'02:00:00:04:00:03','address':['192.168.49.9']}]})
+                    elif 'machine-interfaces' in args:body=json.dumps({'interfaces':[{'id':'interface-4','mac_address':'02:00:00:04:00:03','address':['192.168.50.9']}]})
                     elif 'stack' in args and 'validate' in args:
                         rendered=json.loads((directory/'vm.yaml').read_text())
                         self.assertEqual(rendered['vms']['nico-local-host-4']['cpus'],4)
@@ -89,6 +93,7 @@ class LifecycleTests(unittest.TestCase):
                         fabric_connected=True
                     elif 'nico-local-host-bmc-4' in args and any('/Actions/' in a for a in args):
                         self.assertTrue(fabric_connected,'Host must not boot before the admin fabric is connected')
+                        host_reset=True
                     return SimpleNamespace(returncode=0,stdout=body,stderr='')
                 class Response(io.BytesIO):
                     def __enter__(self):return self
@@ -112,6 +117,8 @@ class LifecycleTests(unittest.TestCase):
                     if relay_reads==2:
                         self.assertIn('Waiting for previous DHCP relay to stop',status['message'])
                         self.assertFalse(any('stack' in c and 'up' in c for c in calls))
+                    elif host_reset and restart_reads==1:
+                        self.assertIn('Waiting for the BMC-requested host boot generation',status['message'])
                     elif projection_reads==1:
                         self.assertIn('Waiting for the DPU admin-network configuration',status['message'])
                         self.assertFalse(fabric_connected)

@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "9b4d296e6853e2f1a89666a02adff427ac2b30a77064f7ccf0347c08100d5e4a",
+  "snapshot_sha256": "f5e46ccfff583bde6ed8bc05a989c8ad91076e9b06e67a0d7513218a326836ca",
   "files": [
     {
       "path": "LICENSE",
@@ -1475,7 +1475,7 @@
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/templates/_hardware.tpl",
       "storage": "examples/nico-local-dpf/src/hbn-chart/templates/_hardware.tpl",
-      "sha256": "6fd74915ae6e215f7ca8f8e4dd67d72615a288819d8bf9a3b45da86dfd8a6a4c"
+      "sha256": "b6df80aeb3ff1d012e0a9b44c69036243d5e1f9366d978ce62be6516af7bef3d"
     },
     {
       "path": "examples/nico-local-dpf/src/hbn-chart/templates/_helpers.tpl",

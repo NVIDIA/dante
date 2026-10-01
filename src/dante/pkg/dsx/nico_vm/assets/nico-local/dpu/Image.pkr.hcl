@@ -112,6 +112,11 @@ build {
   sources = ["source.qemu.dpu"]
 
   provisioner "file" {
+    source      = "prepare-interfaces.sh"
+    destination = "/tmp/nico-prepare-interfaces"
+  }
+
+  provisioner "file" {
     destination = "/tmp/vm-first-boot"
     content     = <<-SCRIPT
       #!/bin/sh
@@ -456,6 +461,11 @@ build {
   }
 
   provisioner "file" {
+    source      = "run-metadata-relay.py"
+    destination = "/tmp/run-metadata-relay.py"
+  }
+
+  provisioner "file" {
     source      = "vm-nico-agent-filesystem.conf"
     destination = "/tmp/vm-nico-agent-filesystem.conf"
   }
@@ -474,6 +484,7 @@ build {
       "sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf",
       "sudo install -d -m 0755 /usr/local/libexec /opt/forge /data /var/lib/hbn /etc/systemd/system/vm-nico-dpu-agent.service.d",
       "sudo install -m 0755 /tmp/vm-first-boot /usr/local/libexec/vm-first-boot",
+      "sudo install -m 0755 /tmp/nico-prepare-interfaces /usr/local/libexec/nico-prepare-interfaces",
       "sudo install -m 0644 /tmp/vm-machine-interface-id /usr/local/libexec/vm-machine-interface-id",
       "sudo install -m 0755 /tmp/nico-hardware-shim /usr/local/bin/nico-hardware-shim",
       "sudo install -m 0755 /tmp/nico-flint /usr/local/bin/flint",
@@ -487,6 +498,7 @@ build {
       "sudo install -m 0644 /tmp/vm-nico-dpu-agent-scout.conf /etc/systemd/system/vm-nico-dpu-agent.service.d/10-scout.conf",
       "sudo install -m 0644 /tmp/vm-nico-dhcp-server.service /etc/systemd/system/vm-nico-dhcp-server.service",
       "sudo install -m 0644 /tmp/vm-nico-metadata.service /etc/systemd/system/vm-nico-metadata.service",
+      "sudo install -m 0755 /tmp/run-metadata-relay.py /usr/local/libexec/nico-metadata-relay",
       "sudo install -m 0644 /tmp/vm-nico-agent-filesystem.conf /usr/lib/tmpfiles.d/vm-nico-agent-filesystem.conf",
       "sudo systemd-tmpfiles --create /usr/lib/tmpfiles.d/vm-nico-agent-filesystem.conf",
       "sudo install -d -m 0700 /opt/forge",

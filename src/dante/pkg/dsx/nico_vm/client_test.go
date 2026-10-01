@@ -209,6 +209,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/build-arm64-nico.sh":                          false,
 		"examples/nico-local/build-bmc-mock.sh":                            false,
 		"examples/nico-local/build-pxe-artifacts.sh":                       false,
+		"examples/nico-local/boot-artifacts/patch-scout-pxe-url.sh":        false,
 		"examples/nico-local/publish-site-root.sh":                         false,
 		"examples/nico-local/boot-artifacts/arm64.ipxe":                    false,
 		"examples/nico-local/boot-artifacts/dhcp.network":                  false,
@@ -233,6 +234,8 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"examples/nico-local/dpu/vm-nico-dpu-scout.service":                false,
 		"examples/nico-local/dpu/vm-nico-dhcp-server.service":              false,
 		"examples/nico-local/dpu/vm-nico-metadata.service":                 false,
+		"examples/nico-local/dpu/run-metadata-relay.py":                    false,
+		"examples/nico-local/dpu/prepare-interfaces.sh":                    false,
 		"examples/nico-local/dpu/vm-nico-agent-filesystem.conf":            false,
 		"examples/nico-local/k8s/networks.yaml":                            false,
 		"examples/nico-local/k8s/router.yaml":                              false,
@@ -287,6 +290,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/dpu/Image.pkr.hcl" || name == "examples/nico-local/dpu/machine-interface-id.sh" || name == "examples/nico-local/dpu/run-scout.sh" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-agent.service" ||
 			name == "examples/nico-local/dpu/vm-nico-metadata.service" ||
+			name == "examples/nico-local/dpu/run-metadata-relay.py" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-agent-scout.conf" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-scout.service" ||
 			name == "examples/nico-local/dpu/vm-nico-agent-filesystem.conf" ||
@@ -495,7 +499,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 		"table ip nico_egress {",
 		"type nat hook postrouting priority srcnat; policy accept;",
 		`oifname "eth0" ip saddr $tenant_site_prefix counter masquerade`,
-		`oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 udp dport 53 counter masquerade`,
+		`oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr { 192.168.49.1, 192.168.50.1 } udp dport 53 counter masquerade`,
 		`oifname "bmcadmin" ip saddr $tenant_site_prefix ip daddr 192.168.49.1 tcp dport { 53, 443, 5000 } counter masquerade`,
 		"sysctl -w net.bridge.bridge-nf-call-iptables=0",
 		// Mutable tag rebuilt by build-router.sh: a cached stale image has no
@@ -818,7 +822,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	}
 	for _, requiredContract := range []string{
 		"DPU_CLIENT_MACS = {\n      bytes.fromhex(f\"020000{number:02x}0003\")\n      for number in range(1, MACHINE_COUNT + 1)\n    }",
-		"ADMIN_CLIENT_MACS = HOST_CLIENT_MACS | DPU_CLIENT_MACS\n",
+		"ADMIN_CLIENT_MACS = HOST_CLIENT_MACS | INJECTED_DPU_CLIENT_MACS\n",
 		"command: [sysctl, -w, net.ipv4.ip_forward=1]",
 		"PXE_BOOT_CLIENT_MACS = HOST_CLIENT_MACS | BLANK_DPU_CLIENT_MACS",
 		"client_mac in PXE_BOOT_CLIENT_MACS",
@@ -973,14 +977,22 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if !strings.Contains(contents["examples/nico-local/dpu/vm-nico-dpu-agent.service"], "--enable-metadata-service") {
 		t.Error("the real DPU agent metadata service must be enabled")
 	}
+	if !strings.Contains(contents["examples/nico-local/dpu/vm-nico-dpu-agent.service"], "Wants=kubelet@mgmt.service vm-nico-metadata.service") {
+		t.Error("starting the DPU agent must also start its tenant metadata transport")
+	}
 	for _, contract := range []string{`[metadata-service]`, `address = "127.0.0.1:7777"`, `source      = "vm-nico-metadata.service"`, `/etc/systemd/system/vm-nico-metadata.service`} {
 		if !strings.Contains(dpuImage, contract) {
 			t.Errorf("DPU image is missing metadata contract %q", contract)
 		}
 	}
-	for _, contract := range []string{"bind=169.254.169.254", "so-bindtodevice=pf0dpu1", "TCP4:127.0.0.1:7777", "PartOf=vm-nico-dpu-agent.service"} {
+	for _, contract := range []string{"/usr/local/libexec/nico-metadata-relay", "PartOf=vm-nico-dpu-agent.service"} {
 		if !strings.Contains(contents["examples/nico-local/dpu/vm-nico-metadata.service"], contract) {
 			t.Errorf("metadata transport is missing contract %q", contract)
+		}
+	}
+	for _, contract := range []string{"bind=169.254.169.254", "pf0dpu1", "so-bindtodevice={name}", "TCP4:127.0.0.1:7777"} {
+		if !strings.Contains(contents["examples/nico-local/dpu/run-metadata-relay.py"], contract) {
+			t.Errorf("metadata relay is missing contract %q", contract)
 		}
 	}
 	for _, requiredContract := range []string{"Requires=vm-nico-dpu-scout.service", "After=vm-nico-dpu-scout.service"} {

@@ -87,6 +87,7 @@ for required in \
   "$vendor_source/pxe/ipxe/upstream/src/Makefile" \
   "$vendor_source/pxe/mkosi/bin/mkosi" \
   "$example_dir/boot-artifacts/disk-imaging.sh" \
+  "$example_dir/boot-artifacts/patch-scout-pxe-url.sh" \
   "$source_dir/pxe/mkosi.profiles/qcow-imager-aarch64/mkosi.extra/etc/systemd/system/disk-imaging.service" \
   "$dpu_image"; do
   [ -f "$required" ] || {
@@ -150,6 +151,16 @@ if ! docker image inspect "$builder_image" >/dev/null 2>&1; then
   docker rm "$prep_container" >/dev/null
   prep_container=
 fi
+
+docker run --rm \
+  --volume "$artifact_input_dir:/artifacts" \
+  --volume "$example_dir/boot-artifacts/patch-scout-pxe-url.sh:/patch-scout-pxe-url.sh:ro" \
+  --env "HOST_UID=$(id -u)" --env "HOST_GID=$(id -g)" \
+  --entrypoint sh "$builder_image" -ec '
+    sh /patch-scout-pxe-url.sh /artifacts/scout.efi /artifacts/scout-patched.efi
+    mv /artifacts/scout-patched.efi /artifacts/scout.efi
+    chown "$HOST_UID:$HOST_GID" /artifacts/scout.efi
+  '
 
 docker run --rm --privileged \
   --volume "$source_dir:/source:ro" \
