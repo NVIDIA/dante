@@ -165,6 +165,27 @@ that proof separate from a successful archive or source test. Cross-host
 migration, replacement of the physical OS, recovery from corrupt vmctl
 metadata, and restoration after certificate expiry need separate validation.
 
+## HBN logging on Ubuntu DPU VMs
+
+The optional `hbn-rsyslog.apparmor` fragment extends Ubuntu's existing
+`rsyslogd` profile inside an owned DPU VM. It permits HBN's rotation helper,
+its configuration-file lock, required file ownership changes and supervisor
+signals while retaining profile enforcement. Append it to the profile's local
+include and reload `/etc/apparmor.d/usr.sbin.rsyslogd` with `apparmor_parser`
+inside that VM. Verify the installed base profile uses this local include;
+this fragment is not a standalone replacement profile.
+
+Use the native HBN chart's supervisor initializer, including its rsyslog
+PID-file signal hook. The pinned HBN image's original rotation hook invokes
+an unavailable `killall`. When rotation fails, NVUE logging can stop at its
+size limit, preventing the startup validator from observing a successful
+configuration. The validator then shuts down HBN after ten minutes, even
+though a socket-readiness probe may have passed. Verify actual rotation,
+successful native startup validation and stable container restart counts.
+Keep this validator enabled and retain the log evidence with the recovery
+test. A restore profile must also start background command consumers after
+their streams exist; test both a fresh deployment and its asynchronous cleanup.
+
 ## Optional VM console trust for browser SSH
 
 A fresh guest generates a new SSH host key. `ssh_vm_console.py` can serve as
