@@ -16,7 +16,6 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
@@ -52,7 +51,7 @@ type BuildSupportImagesRequest struct {
 }
 
 // SupportImageInventory includes source dependencies and exported ARM64 binaries.
-func SupportImageInventory(req BuildSupportImagesRequest) ([]nico_lab.ImageSpec, error) {
+func SupportImageInventory(req BuildSupportImagesRequest) ([]cachetypes.ImageSpec, error) {
 	return supportImageInventory(req, false)
 }
 
@@ -71,12 +70,12 @@ func supportImageRepositoryName(key string) string {
 	}
 }
 
-func supportImageInventory(req BuildSupportImagesRequest, resolveGeneratedBase bool) ([]nico_lab.ImageSpec, error) {
+func supportImageInventory(req BuildSupportImagesRequest, resolveGeneratedBase bool) ([]cachetypes.ImageSpec, error) {
 	names := []string{"nico-vm-arm64-builder", "nico-vm-arm64-binaries", "nico-vm-bmc-mock", "nico-vm-forge-dpu-agent", "nico-vm-forge-dhcp-server", "nico-vm-otelcol-contrib", "nico-vm-hbn-shim", "nico-vm-router", "nico-vm-socks", "nico-vm-pxe-builder"}
 	if req.IncludePXE {
 		names = append(names, "nico-vm-pxe-artifacts")
 	}
-	var out []nico_lab.ImageSpec
+	var out []cachetypes.ImageSpec
 	tag := req.Tag
 	if tag == "" {
 		tag = "0.0.1"
@@ -92,7 +91,7 @@ func supportImageInventory(req BuildSupportImagesRequest, resolveGeneratedBase b
 				platform = "linux/" + req.Architecture
 			}
 		}
-		spec := nico_lab.ImageSpec{Key: key, Name: key, Path: supportImageRepositoryName(key), Tag: tag, Platform: platform}
+		spec := cachetypes.ImageSpec{Key: key, Name: key, Path: supportImageRepositoryName(key), Tag: tag, Platform: platform}
 		if key == "nico-vm-pxe-builder" {
 			architecture := strings.TrimPrefix(req.Architecture, "linux/")
 			if architecture == "" {
