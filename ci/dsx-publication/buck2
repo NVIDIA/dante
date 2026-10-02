@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# A cache hit never needs private Launch Layer sources or its Buck2 toolchain.
+# On a cache miss the publisher calls buck2 from the selected source checkout.
+set -euo pipefail
+installer="$PWD/scripts/buck2/install-buck2.sh"
+[[ -f "$installer" ]] || { echo "Selected source has no pinned Buck2 installer: $installer" >&2; exit 1; }
+: "${DSX_TOOL_CACHE:?Publication tool cache is required}"
+digest=$(sha256sum "$installer")
+destination="$DSX_TOOL_CACHE/buck2-${digest%% *}"
+if [[ ! -x "$destination" ]]; then
+  mkdir -p "$DSX_TOOL_CACHE"
+  BUCK2_DEST="$destination" BUCK2_FORCE_INSTALL=1 bash "$installer"
+fi
+exec "$destination" "$@"

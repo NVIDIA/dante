@@ -147,7 +147,7 @@ func ValidateChartArchive(data []byte) error {
 		}
 		if name == root+"/Chart.yaml" && entry.Typeflag != tar.TypeDir {
 			if entry.Size > 1<<20 {
-				return errors.New("Chart.yaml exceeds the size limit")
+				return errors.New("chart metadata file Chart.yaml exceeds the size limit")
 			}
 			metadata, err := io.ReadAll(archive)
 			if err != nil {
@@ -159,7 +159,7 @@ func ValidateChartArchive(data []byte) error {
 				Version    string `yaml:"version"`
 			}
 			if yaml.Unmarshal(metadata, &chart) != nil || chart.Name == "" || chart.Version == "" || (chart.APIVersion != "v1" && chart.APIVersion != "v2") {
-				return errors.New("Chart.yaml requires apiVersion, name and version")
+				return errors.New("chart metadata file Chart.yaml requires apiVersion, name and version")
 			}
 			chartFound = true
 		}
