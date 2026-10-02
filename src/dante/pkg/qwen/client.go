@@ -64,38 +64,38 @@ func absolute(p string) bool {
 }
 func Validate(r Request) error {
 	if !label.MatchString(r.Instance) || len(r.Instance) > 40 {
-		return fmt.Errorf("Qwen instance must be a DNS label of at most 40 characters")
+		return fmt.Errorf("qwen instance must be a DNS label of at most 40 characters")
 	}
 	if !absolute(r.StateDir) {
-		return fmt.Errorf("Qwen state_dir must be an absolute non-root path")
+		return fmt.Errorf("qwen state_dir must be an absolute non-root path")
 	}
 	if r.TimeoutSeconds < 1 {
-		return fmt.Errorf("Qwen timeout_seconds must be positive")
+		return fmt.Errorf("qwen timeout_seconds must be positive")
 	}
 	switch r.Operation {
 	case "build":
 		if !image.MatchString(r.Image) || !model.MatchString(r.Model) || !commit.MatchString(r.Revision) {
-			return fmt.Errorf("Qwen build requires a digest-pinned image, model repository, and immutable model revision")
+			return fmt.Errorf("qwen build requires a digest-pinned image, model repository, and immutable model revision")
 		}
 		if r.CacheDir != "" && !absolute(r.CacheDir) {
-			return fmt.Errorf("Qwen cache_dir must be an absolute non-root path")
+			return fmt.Errorf("qwen cache_dir must be an absolute non-root path")
 		}
 	case "deploy":
 		ip := net.ParseIP(r.BackendAddress)
 		if ip == nil || ip.To4() == nil || ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() {
-			return fmt.Errorf("Qwen backend_address must be a non-loopback IPv4 address reachable from pods")
+			return fmt.Errorf("qwen backend_address must be a non-loopback IPv4 address reachable from pods")
 		}
 		if r.BackendPort < 1 || r.BackendPort > 65535 {
-			return fmt.Errorf("Qwen backend_port must be between 1 and 65535")
+			return fmt.Errorf("qwen backend_port must be between 1 and 65535")
 		}
 		if !gpu.MatchString(r.GPUUUID) || !device.MatchString(r.GPUDevice) {
-			return fmt.Errorf("Qwen gpu_uuid and corresponding gpu_device are required")
+			return fmt.Errorf("qwen gpu_uuid and corresponding gpu_device are required")
 		}
 		if r.MaxModelLen < 1 || r.MaxModelLen > 1000000 {
-			return fmt.Errorf("Qwen max_model_len must be between 1 and 1000000")
+			return fmt.Errorf("qwen max_model_len must be between 1 and 1000000")
 		}
 		if strings.TrimSpace(r.ModelName) == "" || strings.ContainsAny(r.ModelName, "\x00\r\n") {
-			return fmt.Errorf("Qwen model_name is required")
+			return fmt.Errorf("qwen model_name is required")
 		}
 	case "destroy":
 		if !r.Confirm {
@@ -105,7 +105,7 @@ func Validate(r Request) error {
 		return fmt.Errorf("unknown Qwen operation %q", r.Operation)
 	}
 	if r.Operation != "build" && (!label.MatchString(r.Namespace) || len(r.Namespace) > 63) {
-		return fmt.Errorf("Qwen namespace must be a DNS label")
+		return fmt.Errorf("qwen namespace must be a DNS label")
 	}
 	return nil
 }
@@ -123,7 +123,7 @@ func (c Client) Run(r Request) (Result, error) {
 	}
 	script := "set -euo pipefail\npython3 - <<'DANTE_QWEN_PY'\n" + lifecycle + "\nDANTE_QWEN_PY\n"
 	if _, err := c.remote.Run(script, map[string]string{"DANTE_QWEN_REQUEST": base64.StdEncoding.EncodeToString(data)}); err != nil {
-		return result, fmt.Errorf("Qwen %s failed: %w", r.Operation, err)
+		return result, fmt.Errorf("qwen %s failed: %w", r.Operation, err)
 	}
 	result.Executed = true
 	return result, nil
