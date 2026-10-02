@@ -282,7 +282,8 @@ func TestPublicationExamplePinsMatchCatalogAndInventoryRunsOffline(t *testing.T)
 	}
 	for _, image := range result.Images {
 		if image.Key == "nico-vm-bmc-mock" {
-			if image.Source != imagecatalog.DefaultSources()["nico-vm-bmc"] || !strings.HasSuffix(image.Reference, ":f61be75cfaae") {
+			source := imagecatalog.DefaultSources()["nico-vm-bmc"]
+			if image.Source != source || !strings.HasSuffix(image.Reference, ":"+source.Revision[:12]) {
 				t.Fatalf("BMC cache tag and independent source are inconsistent: %+v", image)
 			}
 			return

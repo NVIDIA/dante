@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Each shared runner is an isolated native worker. Images cross jobs through
+# NGC; no inbound connectivity or persistent host registration is required.
+
+prepare_builder() {
+  local run_dir=${1:?Run directory is required}
+  local builder=${2:?Builder name is required}
+  local architecture=${3:?Native architecture is required}
+  local machine
+  case "$architecture" in arm64) machine=aarch64 ;; amd64) machine=x86_64 ;; *) return 2 ;; esac
+  [[ $(uname -s) == Linux && $(uname -m) == "$machine" ]] || {
+    echo "This job requires a native Linux $architecture runner." >&2; return 1;
+  }
+  docker info >/dev/null
+  # Check real filesystems rather than assuming the configured disk is empty.
+  python3 - "$run_dir" "$(docker info --format '{{.DockerRootDir}}')" <<'PY'
+import os, sys
+for path in sys.argv[1:]:
+    usage = os.statvfs(path if os.access(path, os.R_OK) else os.path.dirname(path))
+    gib = usage.f_bavail * usage.f_frsize // 2**30
+    print(f"Free space at {path}: {gib} GiB")
+    if gib < 150:
+        raise SystemExit("Image publication needs at least 150 GiB free on both workspace and Docker filesystems.")
+PY
+  # Retain the fleet's Docker Hub mirror and other operator BuildKit settings.
+  if [[ -r /etc/buildkit/buildkitd.toml ]]; then
+    cat /etc/buildkit/buildkitd.toml > "$run_dir/auth/buildkitd.toml"
+  else
+    : > "$run_dir/auth/buildkitd.toml"
+  fi
+  cat >> "$run_dir/auth/buildkitd.toml" <<'TOML'
+
+[registry."127.0.0.1:5000"]
+  http = true
+  insecure = true
+TOML
+  docker buildx create --name "$builder" --node "${builder}-${architecture}" \
+    --driver docker-container --driver-opt network=host \
+    --buildkitd-config "$run_dir/auth/buildkitd.toml" \
+    unix:///var/run/docker.sock
+  # shellcheck disable=SC2034
+  builder_created=true
+  # Binfmt remains available for COPY/package-install steps. Heavy amd64 Rust
+  # compilation is supplied by the native job and intercepted by our adapter.
+  export BUILDX_BUILDER="$builder"
+  docker buildx inspect --bootstrap "$builder"
+  docker buildx inspect --bootstrap default
+}
