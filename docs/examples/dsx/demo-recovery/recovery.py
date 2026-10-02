@@ -1,0 +1,456 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Capture and restore one explicitly owned, stopped demo VM installation.
+
+Validate the complete target demo through replacement before relying on a bundle.
+Bundles contain executable operator configuration and must come from a trusted
+capture. SHA256 checks detect corruption; they are not publisher signatures.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import platform
+import re
+import shlex
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+OWNER = 'dante-demo-recovery'
+SCHEMA = 'dante-demo-kit/v1'
+
+
+def run(args, *, capture=False, timeout=600):
+    print('+ ' + shlex.join(map(str, args)), flush=True)
+    return subprocess.run(list(map(str, args)), check=True, text=True,
+                          capture_output=capture, timeout=timeout)
+
+
+def read_json(path):
+    return json.loads(Path(path).read_text())
+
+
+def write_json(path, value):
+    path = Path(path)
+    tmp = path.with_name(path.name + '.partial')
+    tmp.write_text(json.dumps(value, indent=2) + '\n')
+    tmp.replace(path)
+
+
+def digest(path):
+    with Path(path).open('rb') as f:
+        h = hashlib.sha256()
+        for chunk in iter(lambda: f.read(8 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def relative_path(value):
+    p = PurePosixPath(value)
+    if not value or p.is_absolute() or '..' in p.parts or p == PurePosixPath('.'):
+        raise ValueError(f'Unsafe payload path: {value!r}')
+    return p
+
+
+def owned_root(profile):
+    root = Path(profile['root'])
+    if not root.is_absolute() or root.resolve() != root or len(root.parts) < 4:
+        raise ValueError('Expected an absolute, non-symlink demo installation directory')
+    if read_json(root / 'owner.json').get('owner') != OWNER:
+        raise ValueError('Destination has no matching demo ownership marker')
+    if root.stat().st_uid != os.getuid():
+        raise ValueError('Run as the user who owns this demo installation')
+    paths = [relative_path(path) for path in profile['payload_paths']]
+    if not paths or len(set(paths)) != len(paths):
+        raise ValueError('Payload paths must be nonempty and unique')
+    for path in paths:
+        if any(other != path and other in path.parents for other in paths):
+            raise ValueError('Payload paths must not overlap')
+        if path.parts[0] in {'owner.json', 'recovery.lock', 'replaced', 'restore-result.json'}:
+            raise ValueError('Recovery control files cannot be replaced by a payload')
+    services = [profile['daemon_service'], *profile.get('sidecar_services', [])]
+    if len(services) != len(set(services)) or any(
+            not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*\.service', name)
+            for name in services):
+        raise ValueError('Invalid or duplicate demo service name')
+    vm = Path(profile['vm_client'])
+    if not vm.is_relative_to(root) or vm.resolve() != vm:
+        raise ValueError('VM client must be inside the owned demo root')
+    return root
+
+
+def host_contract():
+    os_release = platform.freedesktop_os_release()
+    return {'architecture': platform.machine(), 'os': os_release.get('ID'),
+            'os_version': os_release.get('VERSION_ID'), 'uid': os.getuid()}
+
+
+def boot_id():
+    return Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+
+
+@contextlib.contextmanager
+def exclusive(root):
+    with (root / 'recovery.lock').open('a') as f:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def verify_commands(profile):
+    checks = profile.get('verify_commands', [])
+    if not checks:
+        raise ValueError('No application acceptance checks configured; cannot declare READY')
+    for check in checks:
+        if not check or not all(isinstance(x, str) for x in check):
+            raise ValueError('Acceptance checks must be argument arrays')
+        run(check, timeout=3600)
+
+
+def vm_inventory(profile):
+    return json.loads(run([profile['vm_client'], 'ps', '--format', 'json'],
+                          capture=True).stdout)['machines']
+
+
+def stop_demo(profile, replacement=False):
+    allowed = set(profile['stacks'])
+    inventory = vm_inventory(profile)
+    for vm in inventory:
+        if vm.get('stack') not in allowed:
+            raise ValueError(f'Unexpected VM ownership: {vm.get("name")}')
+    for service in reversed(profile.get('sidecar_services', [])):
+        run(['systemctl', '--user', 'stop', service])
+    if inventory:
+        for command in profile.get('quiesce_commands', []):
+            try:
+                run(command, timeout=60 if replacement else 600)
+            except subprocess.SubprocessError:
+                if not replacement:
+                    raise
+                print('Application shutdown unavailable; stopping the owned VM runtime for replacement.', flush=True)
+        try:
+            for manifest in reversed(profile['stack_files']):
+                run([profile['vm_client'], 'stack', '-f', manifest, 'stop'], timeout=900)
+        except subprocess.SubprocessError:
+            if not replacement:
+                raise
+            for vm in vm_inventory(profile):
+                if vm.get('stack') not in allowed:
+                    raise ValueError('Unexpected VM appeared during replacement shutdown')
+                if vm.get('state') != 'stopped' or vm.get('runtime'):
+                    run([profile['vm_client'], 'kill', vm['id']], timeout=120)
+    for vm in vm_inventory(profile):
+        if vm.get('state') != 'stopped' or vm.get('runtime'):
+            raise ValueError(f'VM did not stop completely: {vm.get("name")}')
+    run(['systemctl', '--user', 'stop', profile['daemon_service']])
+
+
+def assert_quiescent(root):
+    # Inspect the closed database, without changing VM metadata or SQL schemas.
+    with sqlite3.connect((root / 'state/state.db').as_uri() + '?mode=ro', uri=True) as db:
+        if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+            raise ValueError('VM metadata failed SQLite integrity check')
+        tables = [x[0] for x in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        for table in tables:
+            if not re.fullmatch(r'[A-Za-z0-9_]+', table):
+                raise ValueError('Unexpected VM database table name')
+            columns = [x[1] for x in db.execute(f'PRAGMA table_info("{table}")')]
+            if 'namespace_pid' in columns and db.execute(
+                    f'SELECT count(*) FROM "{table}" WHERE namespace_pid > 0').fetchone()[0]:
+                raise ValueError(f'Active network namespace remains in {table}')
+        if 'machine_runtimes' in tables and db.execute(
+                'SELECT count(*) FROM machine_runtimes').fetchone()[0]:
+            raise ValueError('VM runtime metadata remains after shutdown')
+
+
+def start_demo(profile):
+    run(['systemctl', '--user', 'start', profile['daemon_service']])
+    for manifest in profile['stack_files']:
+        run([profile['vm_client'], 'stack', '-f', manifest, 'up'], timeout=3000)
+    for command in profile.get('resume_commands', []):
+        run(command, timeout=600)
+    for service in profile.get('sidecar_services', []):
+        run(['systemctl', '--user', 'start', service])
+
+
+def scan_payload(root, names):
+    total = 0
+    for name in names:
+        p = root / name
+        if not p.exists():
+            raise ValueError(f'Missing payload: {p}')
+        items = [p, *p.rglob('*')] if p.is_dir() else [p]
+        for item in items:
+            if item.is_symlink() or not (item.is_dir() or item.is_file()):
+                raise ValueError(f'Payload requires explicit treatment of special file: {item}')
+            if item.is_file():
+                total += item.stat().st_size
+    return total
+
+
+def capture(profile_path, output):
+    profile = read_json(profile_path)
+    root = owned_root(profile)
+    output = Path(output).absolute()
+    if output.exists() or output.is_relative_to(root):
+        raise ValueError('Use a new bundle directory outside the demo root')
+    with exclusive(root):
+        verify_commands(profile)
+        before = boot_id()
+        inventory = vm_inventory(profile)
+        output.mkdir(parents=True, mode=0o700)
+        stopping = False
+        try:
+            stopping = True
+            stop_demo(profile)
+            assert_quiescent(root)
+            logical_bytes = scan_payload(root, profile['payload_paths'])
+            archive = output / 'demo.tar.zst.partial'
+            run(['tar', '--sparse', '--hard-dereference', '--zstd', '-cf', archive,
+                 '-C', root, '--', *profile['payload_paths']], timeout=14400)
+            archive.rename(output / 'demo.tar.zst')
+            shutil.copyfile(__file__, output / 'recovery.py')
+            shutil.copyfile(profile_path, output / 'profile.json')
+            manifest = {'schema': SCHEMA, 'captured_at': datetime.datetime.now(
+                datetime.timezone.utc).isoformat(), 'host_contract': host_contract(),
+                'root': str(root), 'scope': profile['acceptance_scope'],
+                'logical_bytes': logical_bytes, 'inventory': inventory,
+                'sha256': {name: digest(output / name) for name in
+                           ['demo.tar.zst', 'recovery.py', 'profile.json']}}
+            write_json(output / 'manifest.json', manifest)
+        finally:
+            if stopping:
+                start_demo(profile)
+        verify_commands(profile)
+        if boot_id() != before:
+            raise RuntimeError('Physical-host boot ID changed')
+        write_json(output / 'capture-verified.json', {'host_boot_id': before,
+                   'scope': profile['acceptance_scope'], 'captured': True})
+        print(f'CAPTURED {output}. Restore verification is still required.', flush=True)
+
+
+def validate_bundle(bundle):
+    bundle = Path(bundle).resolve()
+    manifest = read_json(bundle / 'manifest.json')
+    if manifest.get('schema') != SCHEMA:
+        raise ValueError('Unsupported bundle schema')
+    expected = {'demo.tar.zst', 'recovery.py', 'profile.json'}
+    if set(manifest['sha256']) != expected:
+        raise ValueError('Incomplete bundle inventory')
+    for name, expected_hash in manifest['sha256'].items():
+        if not re.fullmatch('[0-9a-f]{64}', expected_hash):
+            raise ValueError('Invalid checksum')
+        if digest(bundle / name) != expected_hash:
+            raise ValueError(f'Checksum mismatch: {name}; existing demo untouched')
+    profile = read_json(bundle / 'profile.json')
+    if profile['root'] != manifest['root']:
+        raise ValueError('Bundle destination mismatch')
+    return manifest, profile
+
+
+def unpack(bundle, destination, allowed):
+    proc = subprocess.Popen(['zstd', '-qdc', str(bundle / 'demo.tar.zst')], stdout=subprocess.PIPE)
+    try:
+        with tarfile.open(fileobj=proc.stdout, mode='r|') as archive:
+            for member in archive:
+                name = relative_path(member.name)
+                if not any(name == p or p in name.parents for p in allowed):
+                    raise ValueError(f'Archive member outside declared payload: {member.name}')
+                if not (member.isfile() or member.isdir()):
+                    raise ValueError(f'Unsupported archive member: {member.name}')
+                archive.extract(member, destination, filter='data')
+        proc.stdout.close()
+        if proc.wait() != 0:
+            raise RuntimeError('Archive decompression failed')
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait()
+
+
+def exchange_payload(root, stage, backup, names):
+    """Install staged files, restoring original files if any rename fails."""
+    moved = []
+    try:
+        for name in names:
+            current, previous, replacement = root / name, backup / name, stage / name
+            previous.parent.mkdir(parents=True, exist_ok=True)
+            current.parent.mkdir(parents=True, exist_ok=True)
+            had_previous = current.exists()
+            moved.append((current, previous, replacement, had_previous))
+            if had_previous:
+                current.rename(previous)
+            replacement.rename(current)
+    except Exception:
+        for current, previous, replacement, had_previous in reversed(moved):
+            if previous.exists():
+                if current.exists():
+                    replacement.parent.mkdir(parents=True, exist_ok=True)
+                    current.rename(replacement)
+                previous.rename(current)
+            elif not had_previous and current.exists():
+                replacement.parent.mkdir(parents=True, exist_ok=True)
+                current.rename(replacement)
+        raise
+
+
+def restore(bundle, replace):
+    if not replace:
+        raise ValueError('Replacing the demo requires --replace-demo')
+    bundle = Path(bundle).resolve()
+    manifest, profile = validate_bundle(bundle)
+    root = owned_root(profile)
+    if bundle.is_relative_to(root):
+        raise ValueError('Stage the recovery kit outside the demo installation')
+    if manifest['host_contract'] != host_contract():
+        raise ValueError('Host architecture, OS version or operator UID differs from this tested profile')
+    if shutil.disk_usage(root.parent).free < manifest['logical_bytes'] + (2 << 30):
+        raise ValueError('Insufficient disk space to stage a verified replacement')
+    before = boot_id()
+    with exclusive(root), tempfile.TemporaryDirectory(prefix='.demo-restore-', dir=root.parent) as tmp:
+        stage = Path(tmp)
+        unpack(bundle, stage, [relative_path(x) for x in profile['payload_paths']])
+        scan_payload(stage, profile['payload_paths'])
+        for command in profile.get('host_preflight_commands', []):
+            run([argument.replace('{stage}', str(stage)) for argument in command], timeout=120)
+        # Doctor must inspect the runtime shipped in this kit, including QEMU.
+        run(['env', 'PATH=' + str(stage / 'runtime/qemu-10.2.4/bin') + ':' + os.environ['PATH'],
+             stage / 'runtime/bin/vm', 'doctor'])
+        backup = root / 'replaced' / datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+        backup.mkdir(parents=True)
+        exchanged = False
+        previous_inventory = vm_inventory(profile)
+        try:
+            write_json(root / 'restore-result.json', {
+                'result': 'IN_PROGRESS', 'previous_state': str(backup),
+                'bundle_sha256': manifest['sha256']['demo.tar.zst']})
+            stop_demo(profile, replacement=True)
+            exchange_payload(root, stage, backup, profile['payload_paths'])
+            exchanged = True
+            start_demo(profile)
+            verify_commands(profile)
+        except Exception as restore_error:
+            write_json(root / 'restore-result.json', {
+                'result': 'FAILED', 'error': str(restore_error),
+                'previous_state': str(backup), 'previous_demo_ready': False})
+            if exchanged:
+                # Preserve failed replacement state for diagnosis and restore the
+                # previous installation only after its VMs are confirmed stopped.
+                stop_demo(profile, replacement=True)
+                failed = backup / 'failed-replacement'
+                failed.mkdir()
+                exchange_payload(root, backup, failed, profile['payload_paths'])
+            try:
+                if previous_inventory:
+                    start_demo(profile)
+                else:
+                    # A failed replacement must not create VMs in a previously
+                    # empty catalog from its retained stack declaration.
+                    run(['systemctl', '--user', 'start', profile['daemon_service']])
+                    for service in profile.get('sidecar_services', []):
+                        run(['systemctl', '--user', 'start', service])
+            except Exception as restart_error:
+                raise RuntimeError(f'Restore failed and prior demo restart failed; saved state: {backup}') from restart_error
+            raise RuntimeError(f'Restore failed; previous files restored and startup completed. Saved state: {backup}') from restore_error
+        if boot_id() != before:
+            raise RuntimeError('Physical-host boot ID changed')
+        record = {'restored_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                  'host_boot_id': before, 'bundle_sha256': manifest['sha256']['demo.tar.zst'],
+                  'scope': manifest['scope'], 'result': 'READY', 'previous_state': str(backup)}
+        write_json(root / 'restore-result.json', record)
+        print(json.dumps(record, indent=2), flush=True)
+
+
+def remote_restore(bundle, target, replace, staged=False):
+    if not replace:
+        raise ValueError('Replacing the demo requires --replace-demo')
+    if not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.@-]*', target):
+        raise ValueError('Use a trusted SSH config alias or user@hostname')
+    ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', target]
+    if staged:
+        if not Path(bundle).is_absolute() or '\n' in str(bundle):
+            raise ValueError('A remote bundle must have an absolute path')
+        manifest = json.loads(run(ssh + [shlex.join(['cat', str(Path(bundle) / 'manifest.json')])], capture=True).stdout)
+        if manifest.get('schema') != SCHEMA or not re.fullmatch('[0-9a-f]{64}', manifest.get('sha256', {}).get('demo.tar.zst', '')):
+            raise ValueError('Invalid remote bundle manifest')
+    else:
+        manifest, _ = validate_bundle(bundle)
+    identifier = manifest['sha256']['demo.tar.zst'][:20]
+    remote = '.cache/dante-demo-kits/' + identifier
+    if not staged:
+        run(ssh + ['umask 077; mkdir -p ' + shlex.quote(remote)])
+        # The destination uses only a fixed prefix and a checksum. Avoid
+        # --protect-args, which the macOS system openrsync does not support.
+        run(['rsync', '-a', '--partial', '-e',
+             'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes',
+             str(Path(bundle).resolve()) + '/', target + ':' + remote + '/'], timeout=14400)
+    remote_home = run(ssh + ['pwd'], capture=True).stdout.strip()
+    if not remote_home.startswith('/') or '\n' in remote_home:
+        raise ValueError('Could not resolve the remote home directory')
+    remote_absolute = str(bundle) if staged else remote_home + '/' + remote
+    args = ['python3', remote_absolute + '/recovery.py', 'restore', '--bundle', remote_absolute]
+    if replace:
+        args += ['--replace-demo']
+    # Store output remotely rather than attaching a pipe that breaks on SSH loss.
+    print('Remote restore log: ' + remote_absolute + '/restore.log', flush=True)
+    started = float(run(ssh + ['date +%s'], capture=True).stdout.strip())
+    command = ['systemd-run', '--user', '--unit=dante-demo-restore-' + identifier,
+               '--collect', '--wait', '--property=WorkingDirectory=' + remote_home,
+               '--property=StandardOutput=append:' + remote_absolute + '/restore.log',
+               '--property=StandardError=append:' + remote_absolute + '/restore.log', *args]
+    run(ssh + [shlex.join(command)], timeout=14400)
+    record_path = str(Path(manifest['root']) / 'restore-result.json')
+    record = json.loads(run(ssh + [shlex.join(['cat', record_path])], capture=True).stdout)
+    if (record.get('result') != 'READY'
+            or record.get('bundle_sha256') != manifest['sha256']['demo.tar.zst']
+            or datetime.datetime.fromisoformat(record.get('restored_at', '1970-01-01T00:00:00+00:00')).timestamp() < started):
+        raise RuntimeError('Remote job ended without a fresh READY record for this bundle')
+    print(json.dumps(record, indent=2), flush=True)
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    c = commands.add_parser('capture')
+    c.add_argument('--profile', required=True)
+    c.add_argument('--output', required=True)
+    r = commands.add_parser('restore')
+    source = r.add_mutually_exclusive_group(required=True)
+    source.add_argument('--bundle')
+    source.add_argument('--remote-bundle', help='Use a kit already present on the SSH target')
+    r.add_argument('--replace-demo', action='store_true')
+    r.add_argument('--ssh')
+    v = commands.add_parser('verify')
+    v.add_argument('--profile', required=True)
+    args = parser.parse_args()
+    if args.command == 'capture':
+        capture(args.profile, args.output)
+    elif args.command == 'restore' and args.ssh:
+        remote_restore(args.remote_bundle or args.bundle, args.ssh, args.replace_demo, bool(args.remote_bundle))
+    elif args.command == 'restore':
+        if args.remote_bundle:
+            raise ValueError('--remote-bundle requires --ssh')
+        restore(args.bundle, args.replace_demo)
+    else:
+        profile = read_json(args.profile)
+        owned_root(profile)
+        verify_commands(profile)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as error:
+        print(f'FAILED: {error}', file=sys.stderr, flush=True)
+        raise SystemExit(1)
