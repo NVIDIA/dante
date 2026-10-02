@@ -1,0 +1,190 @@
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved. -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# Capture and restore an owned demo
+
+`recovery.py` saves a stopped vmctl installation and restores it from a mounted
+bundle or through SSH. A profile supplies the owned VM stacks, application
+shutdown and startup commands, and acceptance checks. The physical host stays
+running. Application readiness is established by the profile's checks.
+
+The target must be the prepared Linux host: the same architecture, OS version,
+operator UID and absolute installation directory as the capture. Its native
+vmctl host dependencies and user services must already be installed. Bundles
+contain private demo state and executable operator configuration; use a bundle
+from a trusted capture. Checksums detect corruption, not publisher identity.
+
+## Commands
+
+Capture using the installation's validated profile. The output directory must
+be new and outside the owned installation:
+
+```sh
+python3 recovery.py capture --profile /home/demo/demo-recovery/kit/profile.json \
+  --output /home/demo/demo-kits/golden
+```
+
+Restore a bundle from a mounted drive, as the installation owner:
+
+```sh
+python3 /media/demo/DEMO/golden/recovery.py restore \
+  --bundle /media/demo/DEMO/golden --replace-demo
+```
+
+Upload a local bundle and restore it through an existing, trusted SSH alias:
+
+```sh
+python3 golden/recovery.py restore --bundle golden \
+  --ssh demo-host --replace-demo
+```
+
+Restore a bundle already staged on the SSH target:
+
+```sh
+python3 recovery.py restore --ssh demo-host \
+  --remote-bundle /home/demo/demo-kits/golden --replace-demo
+```
+
+Run the existing installation's application checks:
+
+```sh
+python3 recovery.py verify --profile /home/demo/demo-recovery/kit/profile.json
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `capture --profile` | JSON profile for the owned installation. |
+| `capture --output` | New bundle directory outside the installation. |
+| `restore --bundle` | Bundle directory on the current computer. |
+| `restore --remote-bundle` | Absolute bundle directory on the SSH target; requires `--ssh`. |
+| `restore --ssh` | SSH alias or `user@hostname`; use SSH configuration for ports and credentials. |
+| `restore --replace-demo` | Required acknowledgement that the owned demo will be replaced. |
+| `verify --profile` | Existing profile whose application checks should run. |
+
+Capture first checks the applications, stops the sidecars and applications,
+then stops the VMs and their daemon. It checks the closed vmctl database and
+archives the complete declared payload. It starts and checks the demo again
+before producing `capture-verified.json`.
+
+Restore verifies all bundle checksums and host prerequisites before shutdown.
+It stages the archive, checks the bundled runtime, preserves the old files under
+`replaced/`, starts the replacement and runs acceptance. It records `READY` in
+`restore-result.json` only after those checks pass. On a startup or acceptance
+failure it attempts to restore and start the previous installation, records
+`FAILED` and exits nonzero. A failed rollback leaves saved files for diagnosis;
+it does not claim the previous applications are ready. If the previous VM
+catalog was empty, rollback starts only its daemon and sidecars; it does not
+create VMs from a retained stack declaration.
+
+SSH delivery uses resumable rsync. The remote restore runs as a systemd user
+job and writes a log in the remote bundle directory. Losing the SSH connection
+does not cancel that job. The SSH command also requires a fresh `READY` record
+matching the bundle checksum; a successful systemd exit alone is insufficient.
+Inspect its printed log path before submitting a
+second restore. A lock prevents simultaneous operations on the same owned root.
+
+## Profile contract
+
+The installation root must contain `owner.json` with
+`{"owner":"dante-demo-recovery"}` and belong to the current user. Profiles and
+bundles must be authored by the trusted operator of that installation.
+
+| Profile field | Required | Meaning |
+| --- | --- | --- |
+| `root` | Yes | Absolute, non-symlink owned installation directory. |
+| `vm_client` | Yes | Executable vmctl wrapper inside `root`, selecting this installation's state. |
+| `daemon_service` | Yes | systemd user service for this owned VM daemon. |
+| `sidecar_services` | No | User services stopped before the VMs and started after them. |
+| `stacks` | Yes | Allowed stack names; an unexpected VM owner blocks replacement. |
+| `stack_files` | Yes | Absolute manifests, started in order and stopped in reverse order. |
+| `payload_paths` | Yes | Unique, non-overlapping paths relative to `root` that form the complete saved state. |
+| `quiesce_commands` | No | Argument arrays that stop application writes before a capture. A failed quiesce blocks capture. |
+| `resume_commands` | No | Argument arrays run after VM startup, including application services stopped during capture. |
+| `host_preflight_commands` | No | Argument arrays that verify prepared host prerequisites before replacement. Use `{stage}` for scripts shipped in the verified payload, such as `["python3", "{stage}/kit/check-host.py"]`. |
+| `verify_commands` | Yes | Nonempty list of real application acceptance commands; each must return zero. |
+| `acceptance_scope` | Yes | Human-readable description of what those checks establish. |
+
+VM boot services must resume any application needed by the VM's readiness probe.
+`resume_commands` run after `stack up` finishes, so they cannot start a service
+that `stack up` itself waits for. For example, after quiescing MicroK8s, the
+control-plane VM must start its snap services before Vault unseal and NICo
+readiness checks. Test this ordering on a cold VM boot before relying on a
+capture.
+
+The archive saves persistent files, not guest RAM. A profile using in-memory
+event streams must recreate their prerequisites through its saved startup
+workflow and restrict capture to an idle baseline, or use separately validated
+persistent storage. Do not describe such a bundle as an in-flight transaction
+checkpoint.
+
+The supported payload layout contains `state/state.db`, `runtime/bin/vm` and
+`runtime/qemu-10.2.4/bin`. Host preflight must check the actual native QEMU and
+other dependencies selected by the installed runtime. Include all VM disks,
+firmware, device packages, persistent device volumes, runtime configuration,
+credentials, console configuration, helper scripts and cached application
+images that the demo needs. Do not substitute a root-disk-only image capture
+for that inventory.
+
+Payload symlinks and special files are rejected. The restore stages regular
+files and directories only, rejects escaping archive paths, and checks free
+space against the archive's logical file sizes. This deliberately favors a
+complete replacement over assuming sparse-file allocation will remain small.
+Preflight scripts can run from this staged payload even when the old demo's
+copy of those scripts is broken.
+
+The target needs Python 3.12+, systemd user services, GNU tar, zstd and the
+prepared vmctl runtime. SSH upload also needs rsync and OpenSSH on the sender
+and target. `--remote-bundle` avoids uploading bytes that are already there.
+
+Validate a newly prepared profile by capturing, removing its owned demo, and
+restoring the bundle. Then repeat the user-facing operation, such as a fresh
+LaunchLayer deployment and authenticated guest SSH, and its cleanup. Keep
+that proof separate from a successful archive or source test. Cross-host
+migration, replacement of the physical OS, recovery from corrupt vmctl
+metadata, and restoration after certificate expiry need separate validation.
+
+## Optional VM console trust for browser SSH
+
+A fresh guest generates a new SSH host key. `ssh_vm_console.py` can serve as
+DANTE's simulator terminal helper for a trusted development-identity profile.
+It resolves the address through the local authorized REST proxy, requires one
+Ready instance in the configured site and tenant, and matches its machine serial
+to one running VM in the owned stack. It reads that VM's console fingerprints
+before calling `verify_console_key.py` inside the configured control-plane VM.
+The verifier scans the guest through the router container's network namespace
+and updates only that address in the SSH trust file when the key matches the
+console. The existing simulator SSH helper then uses strict host-key checking.
+A missing or mismatched identity stops the connection.
+
+Install `verify_console_key.py` in the control-plane VM and `ssh_vm_console.py`
+on its vmctl host. Point the DANTE simulator profile's `helper_path` at the host
+script. Its `helper_config_file` is private operator configuration containing:
+
+| Field | Provider |
+| --- | --- |
+| `allowed_cidrs`, `guest_user` | The terminal profile's permitted tenant networks and guest account. |
+| `rest_base_url` | The loopback DANTE REST proxy URL, including the organization and NICo path. |
+| `site_id`, `tenant_id`, `owned_stack` | The exact owned demo scope. |
+| `vm_client`, `control_plane` | The host vmctl wrapper and control-plane VM name. |
+| `guest_key_verifier` | Installed path to `verify_console_key.py` inside that VM. |
+| `guest_helper`, `guest_config` | Existing simulator SSH helper and its private configuration inside that VM. |
+
+The guest configuration supplies the existing simulator helper's `kubectl`,
+optional `kubeconfig`, `namespace`, `router_selector`, `router_container`,
+`containerd_command`, `allowed_cidrs`, `known_hosts_file`, routing and key paths.
+The verifier requires Linux namespace access and the privilege to enter the
+router container's network namespace. The host must be allowed to run it using
+noninteractive sudo through `vm shell`. Save both helpers and their configuration
+in the recovery payload.
+
+This adapter assumes that the local development REST proxy is already authorized.
+It does not forward an individual production user's bearer token and is not a
+replacement for production SSH authorization or physical-host attestation.
+Validate a fresh browser connection before any separate test prepopulates its
+host-key trust file.
+
+## Focused tests
+
+```sh
+python3 -m unittest discover -s docs/examples/dsx/demo-recovery -p 'test_*.py'
+```
