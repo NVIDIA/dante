@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Local additions to Ubuntu's rsyslogd profile inside an owned HBN DPU VM.
+# Keep the native profile enforced; allow the pinned HBN log-rotation path.
+capability chown,
+capability fowner,
+/usr/sbin/rotate_now rix,
+/usr/sbin/logrotate rix,
+/usr/bin/dash rix,
+/usr/bin/bash rix,
+/usr/bin/logger rix,
+/usr/bin/gzip rix,
+/usr/bin/cat rix,
+/usr/bin/kill rix,
+/etc/logrotate.conf r,
+/etc/logrotate.d/nvued rk,
+/var/lib/logrotate/ rw,
+/var/lib/logrotate/** rwk,
+/run/lock/logrotate* rwk,
+unix (send) type=dgram,
+signal (send, receive) peer=rsyslogd,
+signal (receive) peer=runc,
