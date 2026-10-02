@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Exercise workspace preparation and job lifecycle without Docker or network."""
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+
+import yaml
+
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("prepare_workspace", SCRIPTS / "prepare-workspace.py")
+prepare_workspace = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(prepare_workspace)
+
+
+def template(mode):
+    registry = "image_registry" if mode == "images" else "chart_registry"
+    return textwrap.dedent(f"""\
+        global:
+          environment: noop
+          exec_mode: standard
+          block_on_exit: always
+          visualizer: {{enabled: true, host: 127.0.0.1, port: 8888}}
+          {registry}: {{repository: original.example/team}}
+        tasks:
+          publish-dsx-{mode}:
+            work_dir: /var/tmp/dante-dsx-{mode}
+            sources:
+              nico: {{repository: https://example.test/nico.git, revision: pinned-source}}
+        workflows:
+          {mode}-inventory-all:
+            - name: publish-dsx-{mode}
+              config: {{inventory_only: true, work_dir: /var/tmp/dante-dsx-{mode}/base}}
+            - name: publish-dsx-{mode}
+              config: &ci
+                inventory_only: true
+                work_dir: /var/tmp/dante-dsx-{mode}/ci-nico
+                sources:
+                  nico: {{repository: https://example.test/ci.git, revision: pinned-ci}}
+            - name: publish-dsx-{mode}
+              config: {{inventory_only: true, work_dir: /var/tmp/dante-dsx-{mode}/rms-release}}
+          {mode}-inventory:
+            - name: publish-dsx-{mode}
+              config: *ci
+          {mode}-publish:
+            - name: publish-dsx-{mode}
+              config:
+                <<: *ci
+                inventory_only: false
+    """)
+
+
+class PublicationTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="dante-publication-test-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name).resolve()
+        self.source = self.root / "publisher"
+        for mode in ("images", "charts"):
+            path = self.source / "docs/examples/dsx" / mode / "dante.yaml"
+            path.parent.mkdir(parents=True)
+            path.write_text(template(mode))
+            command = self.source / "src/dante/scripts" / f"publish_dsx_{mode}" / "main.go"
+            command.parent.mkdir(parents=True)
+            command.write_text("package main\n")
+
+    def test_all_image_profile_directories_and_pins_survive_relocation(self):
+        before = yaml.safe_load(template("images"))
+        run_dir = self.root / "run with spaces"
+        path = prepare_workspace.prepare("images", self.source, run_dir, "images-inventory-all",
+                                         "nvcr.io/test/images", builder="job-builder")
+        config = yaml.safe_load(path.read_text())
+        task = config["tasks"]["publish-dsx-images"]
+        self.assertEqual(task["work_dir"], str(run_dir / "build"))
+        self.assertEqual(task["dante_source_path"], str(self.source))
+        self.assertEqual(task["builder_name"], "job-builder")
+        self.assertTrue(task["reuse_builder"])
+        self.assertEqual(task["packaging_builder_name"], "default")
+        self.assertEqual(task["platform"], "linux/arm64")
+        for suffix, invocation in zip(("base", "ci-nico", "rms-release"),
+                                      config["workflows"]["images-inventory-all"]):
+            self.assertEqual(invocation["config"]["work_dir"], str(run_dir / "build" / suffix))
+        self.assertFalse(config["workflows"]["images-publish"][0]["config"]["inventory_only"])
+        self.assertEqual(config["workflows"]["images-publish"][0]["config"]["sources"],
+                         before["workflows"]["images-publish"][0]["config"]["sources"])
+        self.assertEqual(task["sources"], before["tasks"]["publish-dsx-images"]["sources"])
+        before["global"]["image_registry"]["repository"] = "nvcr.io/test/images"
+        self.assertEqual(config["global"], before["global"])
+        self.assertEqual((self.source / "docs/examples/dsx/images/dante.yaml").read_text(), template("images"))
+
+    def test_chart_relocation_preserves_runtime_policy_and_source_selection(self):
+        run_dir = self.root / "charts"
+        path = prepare_workspace.prepare("charts", self.source, run_dir, "charts-publish",
+                                         "oci://nvcr.io/test/charts")
+        config = yaml.safe_load(path.read_text())
+        before = yaml.safe_load(template("charts"))
+        before["global"]["chart_registry"]["repository"] = "oci://nvcr.io/test/charts"
+        self.assertEqual(config["global"], before["global"])
+        task = config["tasks"]["publish-dsx-charts"]
+        self.assertEqual(task["work_dir"], str(run_dir / "build"))
+        self.assertEqual(task["sources"], before["tasks"]["publish-dsx-charts"]["sources"])
+        for workflow in config["workflows"].values():
+            for invocation in workflow:
+                self.assertTrue(invocation["config"]["work_dir"].startswith(str(run_dir / "build") + "/"))
+        self.assertNotIn("builder_name", task)
+
+    def test_unavailable_workflow_fails_before_writing_workspace(self):
+        destination = self.root / "invalid"
+        with self.assertRaisesRegex(ValueError, "does not define workflow"):
+            prepare_workspace.prepare("images", self.source, destination, "images-unknown", "nvcr.io/test/images")
+        self.assertFalse(destination.exists())
+
+    def make_mocks(self):
+        self.mock_bin = self.root / "mock-bin"
+        self.mock_bin.mkdir()
+        self.log = self.root / "commands.jsonl"
+        publisher = self.root / "mock-publisher.py"
+        publisher.write_text(self.python_script("""
+            import json, os, pathlib, stat, sys
+            keys = ('DSX_NVCR_KEY', 'DSX_BUILD_SSH_KEY', 'NGC_PERSONAL_API_KEY',
+                    'NGC_LAUNCHLAYER_API_KEY', 'NGC_EXCHANGE_API_KEY')
+            with open(os.environ['DSX_TEST_LOG'], 'a') as stream:
+                stream.write(json.dumps({'tool': 'publish', 'credentials': {k: bool(os.getenv(k)) for k in keys}}) + '\\n')
+            root = pathlib.Path(sys.argv[sys.argv.index('--workspace') + 1])
+            output = root / 'build/profile'
+            output.mkdir(parents=True)
+            build_input = output / 'source.txt'
+            build_input.write_text('source copied into a container build')
+            permissions = {name: stat.S_IMODE(path.stat().st_mode) for name, path in {
+                'input': build_input, 'build_directory': output, 'workspace': root, 'auth': root / 'auth',
+            }.items()}
+            (root / 'reports/permissions.json').write_text(json.dumps(permissions))
+            (output / 'publication.json').write_text('{"result":"report"}')
+            (root / 'reports/publication.json').write_text('{"result":"batch"}')
+            sys.exit(int(os.environ.get('DSX_TEST_PUBLISH_EXIT', '0')))
+        """))
+        publisher.chmod(0o700)
+        common = self.python_script("""
+            import json, os, pathlib, shutil, sys
+            tool = pathlib.Path(sys.argv[0]).name
+            args = sys.argv[1:]
+            keys = ('DSX_NVCR_KEY', 'DSX_BUILD_SSH_KEY', 'DSX_BUILD_KNOWN_HOSTS',
+                    'NGC_PERSONAL_API_KEY', 'NGC_LAUNCHLAYER_API_KEY', 'NGC_EXCHANGE_API_KEY')
+            event = {'tool': tool, 'args': args, 'credentials': {k: bool(os.getenv(k)) for k in keys}}
+            if tool == 'ssh-add':
+                event['key_received'] = bool(sys.stdin.read().strip())
+            with open(os.environ['DSX_TEST_LOG'], 'a') as stream:
+                stream.write(json.dumps(event) + '\\n')
+            if tool == 'git':
+                print('a' * 40)
+            elif tool == 'go':
+                shutil.copyfile(os.environ['DSX_TEST_PUBLISHER'], args[args.index('-o') + 1])
+                pathlib.Path(args[args.index('-o') + 1]).chmod(0o700)
+            elif tool == 'ssh-agent' and args == ['-s']:
+                print('SSH_AUTH_SOCK=/tmp/mock-dante-agent; export SSH_AUTH_SOCK; SSH_AGENT_PID=12345; export SSH_AGENT_PID;')
+            elif tool == 'docker':
+                sys.exit('Unexpected Docker operation in inventory/chart test')
+        """)
+        for command in ("git", "go", "docker", "ssh", "ssh-agent", "ssh-add"):
+            path = self.mock_bin / command
+            path.write_text(common)
+            path.chmod(0o700)
+        python = self.mock_bin / "python3"
+        python.write_text(self.python_script("""
+            import os, sys
+            os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+        """))
+        python.chmod(0o700)
+        runner_temp = self.root / "runner-temp"
+        runner_temp.mkdir()
+        inherited_auth = self.root / "existing-auth"
+        inherited_auth.mkdir()
+        (inherited_auth / "config.json").write_text("existing runner credentials")
+        env = os.environ.copy()
+        env.update(PATH=str(self.mock_bin) + os.pathsep + env["PATH"], RUNNER_TEMP=str(runner_temp),
+                   GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2", DSX_TEST_LOG=str(self.log),
+                   DSX_TEST_PUBLISHER=str(publisher), DSX_REPOSITORY="nvcr.io/test/images",
+                   DSX_NVCR_KEY="test-ngc-key", DSX_BUILD_SSH_KEY="test-source-key",
+                   DSX_BUILD_KNOWN_HOSTS="worker.example ssh-ed25519 test-host-key",
+                   NGC_LAUNCHLAYER_API_KEY="test-launchlayer-key", NGC_EXCHANGE_API_KEY="test-exchange-key",
+                   DOCKER_CONFIG=str(inherited_auth), HELM_REGISTRY_CONFIG=str(inherited_auth / "helm.json"))
+        return env
+
+    @staticmethod
+    def python_script(body):
+        return f"#!{sys.executable}\n" + textwrap.dedent(body).lstrip()
+
+    def run_job(self, mode, workflow, **overrides):
+        env = self.make_mocks()
+        env.update(DSX_WORKFLOW=workflow, **overrides)
+        result = subprocess.run(["bash", str(SCRIPTS / "run-publication.sh"), mode, str(self.source)],
+                                env=env, text=True, capture_output=True, timeout=30, umask=0o022)
+        for value in ("test-ngc-key", "test-source-key", "test-launchlayer-key", "test-exchange-key"):
+            self.assertNotIn(value, result.stdout + result.stderr)
+        events = [json.loads(line) for line in self.log.read_text().splitlines()]
+        root = Path(env["RUNNER_TEMP"]) / "dante-publication-123-2"
+        self.assertFalse((root / "auth").exists(), result.stderr)
+        self.assertFalse((root / "build").exists(), result.stderr)
+        self.assertEqual((self.root / "existing-auth/config.json").read_text(), "existing runner credentials")
+        for event in events:
+            if event["tool"] != "publish":
+                self.assertFalse(any(event["credentials"].values()), event)
+        return result, events, root
+
+    def test_image_inventory_needs_no_builder_or_registry_credentials(self):
+        result, events, root = self.run_job("images", "images-inventory-all", DSX_NVCR_KEY="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("docker", [event["tool"] for event in events])
+        publisher = next(event for event in events if event["tool"] == "publish")
+        self.assertFalse(any(publisher["credentials"].values()))
+        self.assertEqual(json.loads((root / "reports/profile-01.json").read_text()), {"result": "report"})
+        self.assertEqual(json.loads((root / "reports/source.json").read_text())["publisher_commit"], "a" * 40)
+
+    def test_chart_keys_are_scoped_and_cleanup_preserves_failure_status(self):
+        result, events, root = self.run_job("charts", "charts-publish", DSX_TEST_PUBLISH_EXIT="19")
+        self.assertEqual(result.returncode, 19, result.stderr)
+        publisher = next(event for event in events if event["tool"] == "publish")
+        self.assertEqual(publisher["credentials"], {
+            "DSX_NVCR_KEY": False, "DSX_BUILD_SSH_KEY": False, "NGC_PERSONAL_API_KEY": True,
+            "NGC_LAUNCHLAYER_API_KEY": True, "NGC_EXCHANGE_API_KEY": True,
+        })
+        self.assertTrue((root / "reports/profile-01.json").exists())
+        self.assertTrue(any(event["tool"] == "ssh-agent" and event["args"] == ["-k"] for event in events))
+
+    def test_build_inputs_remain_readable_while_authentication_is_private(self):
+        result, _, root = self.run_job("images", "images-inventory-all", DSX_NVCR_KEY="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        permissions = json.loads((root / "reports/permissions.json").read_text())
+        self.assertEqual(permissions, {
+            "input": 0o644, "build_directory": 0o755, "workspace": 0o755, "auth": 0o700,
+        })
+
+    def test_missing_image_push_key_fails_before_registry_or_builder_mutation(self):
+        result, events, _ = self.run_job("images", "images-publish", DSX_NVCR_KEY="")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("DSX_NVCR_KEY", result.stderr)
+        self.assertNotIn("docker", [event["tool"] for event in events])
+        self.assertNotIn("publish", [event["tool"] for event in events])
+
+if __name__ == "__main__":
+    unittest.main()

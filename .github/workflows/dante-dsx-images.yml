@@ -1,0 +1,152 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Dante DSX image publication
+
+on:
+  workflow_dispatch:
+    inputs:
+      workflow:
+        description: "Inventory lists images; publish builds and uploads missing images."
+        type: choice
+        default: images-inventory-all
+        options: [images-inventory-all, images-publish-all, images-inventory, images-publish, images-inventory-ci-nico, images-publish-ci-nico, images-inventory-rms-release, images-publish-rms-release]
+      source_ref:
+        description: "Dante publisher revision (independent of the workflow branch)."
+        type: string
+        default: 28fab190e66a9f0614bfe0c2443de660d5f1c465
+      runner:
+        description: "Native ARM64 publication runner. Inventory uses ubuntu-24.04."
+        type: string
+        default: linux-arm64-cpu32
+      amd64_runner:
+        description: "Native amd64 runner for NICo compiler and core images."
+        type: string
+        default: linux-amd64-cpu32
+      image_repository:
+        description: "Destination parent repository; images retain their names and tags."
+        type: string
+        default: nvcr.io/0494871591892252/devtech-core
+      timeout_minutes:
+        description: "Publication timeout (full builds may take several hours)."
+        type: string
+        default: "600"
+
+permissions:
+  contents: read
+
+# Serialize publication of immutable tags across branches and source revisions.
+concurrency:
+  group: dante-dsx-image-publication
+  cancel-in-progress: false
+
+jobs:
+  native-amd64:
+    if: ${{ startsWith(inputs.workflow, 'images-publish') && inputs.workflow != 'images-publish-rms-release' }}
+    runs-on: ${{ inputs.amd64_runner }}
+    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out workflow tooling
+        uses: actions/checkout@v4
+        with:
+          path: workflow-tools
+          persist-credentials: false
+      - name: Check out publisher source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+          path: publisher
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: publisher/src/dante/go.mod
+          cache-dependency-path: publisher/src/dante/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install native build prerequisites
+        run: |
+          bash workflow-tools/ci/dsx-publication/install-prerequisites.sh images
+          python3 -m pip install PyYAML==6.0.3
+      - name: Prepare native amd64 images
+        env:
+          DSX_WORKFLOW: ${{ inputs.workflow }}
+          DSX_REPOSITORY: ${{ inputs.image_repository }}
+          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
+          DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
+          DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
+        run: bash workflow-tools/ci/dsx-publication/run-publication.sh native "$GITHUB_WORKSPACE/publisher"
+      - name: Share native image digests
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-native-amd64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}/reports/native-images.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload native build reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-native-reports-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}/reports
+          if-no-files-found: warn
+          retention-days: 14
+  images:
+    needs: native-amd64
+    if: ${{ !cancelled() && (needs.native-amd64.result == 'success' || needs.native-amd64.result == 'skipped') }}
+    runs-on: ${{ startsWith(inputs.workflow, 'images-publish') && inputs.runner || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out workflow tooling
+        uses: actions/checkout@v4
+        with:
+          path: workflow-tools
+          persist-credentials: false
+      - name: Check out publisher source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+          path: publisher
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: publisher/src/dante/go.mod
+          cache-dependency-path: publisher/src/dante/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install workspace parser
+        run: python3 -m pip install PyYAML==6.0.3
+      - name: Install publication prerequisites
+        if: ${{ startsWith(inputs.workflow, 'images-publish') }}
+        run: bash workflow-tools/ci/dsx-publication/install-prerequisites.sh images
+      - name: Retrieve native image digests
+        if: ${{ needs.native-amd64.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: dsx-native-amd64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dsx-native-images
+      - name: Run image workflow
+        env:
+          DSX_WORKFLOW: ${{ inputs.workflow }}
+          DSX_REPOSITORY: ${{ inputs.image_repository }}
+          DSX_IMAGE_PLATFORM: linux/arm64
+          DSX_NATIVE_IMAGES: ${{ needs.native-amd64.result == 'success' && format('{0}/dsx-native-images/native-images.json', runner.temp) || '' }}
+          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
+          DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
+          DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
+        run: bash workflow-tools/ci/dsx-publication/run-publication.sh images "$GITHUB_WORKSPACE/publisher"
+      - name: Upload image publication reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-images-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}/reports
+          if-no-files-found: warn
+          retention-days: 14
