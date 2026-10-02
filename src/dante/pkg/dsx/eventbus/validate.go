@@ -90,11 +90,36 @@ for ns in event-bus-csc event-bus-dh; do
 done
 
 echo "== CSC<->DH leafnode federation =="
-check "CSC sees leaf connections from DH" bash -c "
-  n=\$($KC -n event-bus-csc exec nats-0 -c nats -- wget -qO- http://localhost:8222/leafz | \
-    python3 -c 'import json,sys; print(json.load(sys.stdin)[\"leafnodes\"])')
-  [ \"\$n\" -gt 0 ]
-"
+# The monitor reports one server, and leaf connections can land on any replica.
+# Inspect the full StatefulSet rather than requiring a connection on nats-0.
+check_csc_leaf_connections() {
+  local pods pod response count total=0
+  response=$($KC -n event-bus-csc get statefulset nats -o json) || return 1
+  pods=$(printf '%s' "$response" | python3 -c '
+import json,sys
+state=json.load(sys.stdin)
+replicas=state["spec"].get("replicas",1)
+start=state["spec"].get("ordinals",{}).get("start",0)
+if type(replicas) is not int or replicas < 1 or type(start) is not int or start < 0:
+    raise ValueError("expected a nonempty NATS StatefulSet with valid ordinals")
+print(" ".join(state["metadata"]["name"]+"-"+str(i) for i in range(start,start+replicas)))
+') || return 1
+  [ -n "$pods" ] || return 1
+  for pod in $pods; do
+    response=$($KC -n event-bus-csc exec "$pod" -c nats -- wget -qO- http://localhost:8222/leafz) || return 1
+    count=$(printf '%s' "$response" | python3 -c '
+import json,sys
+value=json.load(sys.stdin)["leafnodes"]
+if type(value) is not int or value < 0:
+    raise ValueError("invalid leaf connection count")
+print(value)
+') || return 1
+    printf '%s: %s leaf connections\n' "$pod" "$count"
+    total=$((total + count))
+  done
+  [ "$total" -gt 0 ]
+}
+check "CSC cluster has leaf connections" check_csc_leaf_connections
 
 echo "== OAuth2 (Keycloak) auth + pub/sub round trip =="
 LAUNCHLAYER_SECRET=$(keycloak_client_secret event-bus launchlayer "${SECRETS_DIR}/launchlayer.secret" || true)
