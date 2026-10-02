@@ -53,7 +53,7 @@ jobs:
         run: |
           for script in ci/dsx-publication/*.sh ci/dsx-publication/buck2; do
             bash -n "$script"
-            shellcheck "$script"
+            shellcheck --norc --external-sources "$script"
           done
       - name: Check publication workflows
         run: |
