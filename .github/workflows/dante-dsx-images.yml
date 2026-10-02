@@ -14,7 +14,7 @@ on:
       source_ref:
         description: "Dante publisher revision (independent of the workflow branch)."
         type: string
-        default: 28fab190e66a9f0614bfe0c2443de660d5f1c465
+        default: 5a2c377e92e2640dba4f1160e5addc67a7f493c0
       runner:
         description: "Native ARM64 publication runner. Inventory uses ubuntu-24.04."
         type: string

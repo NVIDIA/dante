@@ -13,9 +13,11 @@ select `main`, `dev`, or another branch containing these definitions when
 dispatching a run. The workflow branch supplies the Actions configuration and
 runner setup scripts.
 
-The publication implementation is checked out separately at `source_ref`. Its
-default is the pinned revision
-`28fab190e66a9f0614bfe0c2443de660d5f1c465`. This revision supplies the Go commands,
+The publication implementation is checked out separately at `source_ref`. The
+image workflow defaults to `5a2c377e92e2640dba4f1160e5addc67a7f493c0`, which
+runs large NICo build scripts from private temporary files to avoid the OS
+command-argument size limit. The chart workflow defaults to
+`28fab190e66a9f0614bfe0c2443de660d5f1c465`. These revisions supply the Go commands,
 catalogs, source pins, and example workspaces. Keeping that checkout separate
 allows the same workflow definitions to run from both `main` and `dev` without
 bringing the rest of `dev` into `main`. To test a publisher change, set
@@ -86,7 +88,8 @@ host-key verification.
 
 | Input | Workflow | Default | Behavior |
 | --- | --- | --- | --- |
-| `source_ref` | Both | `28fab190e66a9f0614bfe0c2443de660d5f1c465` | Revision of the separate publisher checkout. Must contain the DSX publisher code and example workspaces. |
+| `source_ref` | Images | `5a2c377e92e2640dba4f1160e5addc67a7f493c0` | Revision of the separate publisher checkout. Must contain the DSX publisher code and example workspaces. |
+| `source_ref` | Charts | `28fab190e66a9f0614bfe0c2443de660d5f1c465` | Revision of the separate publisher checkout. Must contain the DSX publisher code and example workspaces. |
 | `runner` | Images | `linux-arm64-cpu32` | Native ARM64 publication runner. Inventory always uses `ubuntu-24.04`. |
 | `amd64_runner` | Images | `linux-amd64-cpu32` | Native amd64 runner for prerequisite compiler and NICo core images. |
 | `runner` | Charts | `linux-amd64-cpu4` | Runner for chart inventory/publication. |
@@ -139,6 +142,6 @@ source checkout and packaging can still occur on each run.
 
 For the complete catalog, source requirements, and local workspace options,
 see the pinned
-[image publication guide](https://github.com/NVIDIA/dante/blob/28fab190e66a9f0614bfe0c2443de660d5f1c465/docs/pages/docs/Tasks/publish-dsx-images.md)
+[image publication guide](https://github.com/NVIDIA/dante/blob/5a2c377e92e2640dba4f1160e5addc67a7f493c0/docs/pages/docs/Tasks/publish-dsx-images.md)
 and
 [chart publication guide](https://github.com/NVIDIA/dante/blob/28fab190e66a9f0614bfe0c2443de660d5f1c465/docs/pages/docs/Tasks/publish-dsx-charts.md).
