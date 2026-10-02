@@ -376,6 +376,47 @@ its Go binary.
 
 For local fixture development, serve `dist/` from an HTTP server after building. In a DANTE workflow, enable `global.visualizer.nico_ui`; the Visualizer injects live runtime configuration, serves the UI at `/nico-ui/`, and publishes `NICo UI` in the **Links** section. No UI assets or web container are copied to Spark. The existing NICo REST lifecycle owns the API and read-only Kubernetes backend tunnels.
 
+### Standalone Docker service
+
+Build using this directory as the entire Docker build context; neither DANTE
+nor Go is needed. The image runs nginx on port 8080 and serves the UI at `/`.
+The existing DANTE build, embedding, and workflow configuration are unchanged.
+
+```bash
+cd src/dsx/nico-ui
+docker build -t nico-ui:local .
+cp docker/config.js /tmp/nico-ui-config.js
+# Edit /tmp/nico-ui-config.js to set your NICo organization.
+docker run --rm --name nico-ui --network dsx \
+  -p 127.0.0.1:8080:8080 \
+  -e NICO_REST_URL=http://nico-rest:8080/ \
+  --mount type=bind,src=/tmp/nico-ui-config.js,dst=/usr/share/nginx/html/config.js,readonly \
+  nico-ui:local
+```
+
+Use the existing Docker network shared by your DSX services in place of `dsx`,
+and replace `http://nico-rest:8080/` with the NICo REST address reachable from
+the container. Open `http://127.0.0.1:8080/`. The proxy removes
+`/proxy/nico-rest/` and forwards the remaining path, query, request body, and
+browser Authorization header to NICo. Browser requests stay on the UI origin.
+HTTPS upstreams use certificate verification; private CAs require a mounted CA
+bundle and corresponding nginx configuration.
+
+| Deployment setting | Default | Description |
+| --- | --- | --- |
+| `NICO_REST_URL` | Required | Container-reachable NICo REST base URL, including scheme, optional base path, and trailing `/`. Set at container startup; nginx fails to start if omitted. |
+| Published port | Container `8080` | Map to the desired host port, or expose through a Kubernetes Service/Ingress. |
+| `/usr/share/nginx/html/config.js` | `docker/config.js` | Mount public runtime configuration (for example, a Kubernetes ConfigMap) to change organization or browser settings without rebuilding. |
+| `/etc/nginx/templates/default.conf.template` | `docker/default.conf.template` | Mount a replacement to customize routing, upstream TLS trust, or additional backends. |
+
+The bundled runtime config uses live data, organization `test-org`, and the
+same browser JWT authentication described below. DANTE's development
+service-account token acquisition is not part of this image. Kubernetes status
+is disabled because its restricted proxy is provided by DANTE; enable
+`kubernetesStatusEnabled` and set `kubernetesApiBasePath` only when deploying
+an equivalent authenticated, read-only status backend. Runtime config is
+public JavaScript and must not contain service credentials.
+
 By default, live authentication uses a short-lived JWT from browser session storage:
 
 ```javascript
