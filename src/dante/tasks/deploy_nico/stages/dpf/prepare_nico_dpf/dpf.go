@@ -14,7 +14,7 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico/connection"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_dpf"
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 	dante_ssh "github.com/nvidia/dante/src/dante/pkg/ssh"
 	stages "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages"
 	types "github.com/nvidia/dante/src/dante/tasks/deploy_nico/stages/dpf/prepare_nico_dpf/types"
@@ -44,19 +44,19 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 	}); err != nil {
 		return err
 	}
-	archive, digest, err := nico_dpf.RuntimeArchive()
+	archive, digest, err := nico_vm.DPFArchive()
 	if err != nil {
 		return err
 	}
 	assets := path.Join(req.WorkingDirectory, "dpf/snapshots", digest)
-	if _, err := dante_ssh.RunCommandStreamingInput(ssh, nico_dpf.StageArchiveCommand(assets), archive); err != nil {
+	if _, err := dante_ssh.RunCommandStreamingInput(ssh, nico_vm.StageArchiveCommand(assets), archive); err != nil {
 		return fmt.Errorf("stage NICo DPF example: %w", err)
 	}
 	config, err := json.Marshal(req)
 	if err != nil {
 		return err
 	}
-	env, err := nico_dpf.ImageCacheEnvironment(t.conf.ImageRegistry, "")
+	env, err := nico_vm.DPFImageCacheEnvironment(t.conf.ImageRegistry, "")
 	if err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 	} {
 		env[key] = value
 	}
-	script, chartEnv, err := nico_dpf.PrepareChartCacheScript(prepareScript, req.WorkingDirectory, t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()))
+	script, chartEnv, err := nico_vm.DPFPrepareChartCacheScript(prepareScript, req.WorkingDirectory, t.conf.ChartRegistry.WithDefaults(t.workflowConf.ChartRegistryDefaults()))
 	if err != nil {
 		return err
 	}
@@ -86,7 +86,7 @@ func (t stage) prepareDPF(prior *stages.Results) error {
 
 func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, error) {
 	dpf := conf.DPF
-	req := prepareConfig{MFTARM64PackagePath: dpf.MFTARM64PackagePath, MFTHostPackagePath: dpf.MFTHostPackagePath, WorkingDirectory: conf.WorkingDirectory, SourcePath: conf.SourcePath, KubeconfigPath: conf.KubeconfigPath, KubectlPath: conf.KubectlPath,
+	req := prepareConfig{BMC: conf.BMC, MFTARM64PackagePath: dpf.MFTARM64PackagePath, MFTHostPackagePath: dpf.MFTHostPackagePath, WorkingDirectory: conf.WorkingDirectory, SourcePath: conf.SourcePath, KubeconfigPath: conf.KubeconfigPath, KubectlPath: conf.KubectlPath,
 		Registry: dpf.Registry, ImageTag: dpf.ImageTag, ChartVersion: dpf.ChartVersion, ScoutBinaryPath: dpf.ScoutBinaryPath,
 		PXEArtifactBaseImage: dpf.PXEArtifactBaseImage, HostPXEArtifactImage: dpf.HostPXEArtifactImage, CNIArtifactsDirectory: dpf.CNIArtifactsDirectory, PodCIDR: dpf.PodCIDR}
 	if install := prior.InstallNicoVmPrereqs; install != nil {
@@ -125,27 +125,31 @@ func resolveRequest(conf types.Config, prior *stages.Results) (prepareConfig, er
 }
 
 type prepareConfig struct {
-	MFTARM64PackagePath   string `json:"mft_arm64_package_path"`
-	MFTHostPackagePath    string `json:"mft_host_package_path"`
-	WorkingDirectory      string `json:"working_directory"`
-	SourcePath            string `json:"source_path"`
-	KubeconfigPath        string `json:"kubeconfig_path"`
-	KubectlPath           string `json:"kubectl_path"`
-	Registry              string `json:"registry"`
-	ImageTag              string `json:"image_tag"`
-	ChartVersion          string `json:"chart_version"`
-	ScoutBinaryPath       string `json:"scout_binary_path"`
-	HostPXEArtifactImage  string `json:"host_pxe_artifact_image"`
-	PXEArtifactBaseImage  string `json:"pxe_artifact_base_image"`
-	CNIArtifactsDirectory string `json:"cni_artifacts_directory"`
-	PodCIDR               string `json:"pod_cidr"`
+	BMC                   nico_vm.BMCSourceConfig `json:"bmc"`
+	MFTARM64PackagePath   string                  `json:"mft_arm64_package_path"`
+	MFTHostPackagePath    string                  `json:"mft_host_package_path"`
+	WorkingDirectory      string                  `json:"working_directory"`
+	SourcePath            string                  `json:"source_path"`
+	KubeconfigPath        string                  `json:"kubeconfig_path"`
+	KubectlPath           string                  `json:"kubectl_path"`
+	Registry              string                  `json:"registry"`
+	ImageTag              string                  `json:"image_tag"`
+	ChartVersion          string                  `json:"chart_version"`
+	ScoutBinaryPath       string                  `json:"scout_binary_path"`
+	HostPXEArtifactImage  string                  `json:"host_pxe_artifact_image"`
+	PXEArtifactBaseImage  string                  `json:"pxe_artifact_base_image"`
+	CNIArtifactsDirectory string                  `json:"cni_artifacts_directory"`
+	PodCIDR               string                  `json:"pod_cidr"`
 }
 
 var registryPath = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)+$`)
 var imageTag = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$`)
 
 func normalizePrepareConfig(req prepareConfig) (prepareConfig, error) {
-	if err := nico_dpf.ValidateWorkingDirectory(req.WorkingDirectory); err != nil {
+	if err := nico_vm.ValidateBMCSource(req.BMC); err != nil {
+		return prepareConfig{}, err
+	}
+	if err := nico_vm.ValidateWorkingDirectory(req.WorkingDirectory); err != nil {
 		return prepareConfig{}, err
 	}
 	if req.KubectlPath == "" {
@@ -164,13 +168,13 @@ func normalizePrepareConfig(req prepareConfig) (prepareConfig, error) {
 		}
 	}
 	for name, value := range map[string]string{"source_path": req.SourcePath, "kubeconfig_path": req.KubeconfigPath, "kubectl_path": req.KubectlPath} {
-		if err := nico_dpf.ValidatePath(name, value); err != nil {
+		if err := nico_vm.ValidatePath(name, value); err != nil {
 			return prepareConfig{}, err
 		}
 	}
 	for name, value := range map[string]string{"dpf.mft_arm64_package_path": req.MFTARM64PackagePath, "dpf.mft_host_package_path": req.MFTHostPackagePath, "dpf.scout_binary_path": req.ScoutBinaryPath, "dpf.cni_artifacts_directory": req.CNIArtifactsDirectory} {
 		if value != "" {
-			if err := nico_dpf.ValidatePath(name, value); err != nil {
+			if err := nico_vm.ValidatePath(name, value); err != nil {
 				return prepareConfig{}, err
 			}
 		}

@@ -587,8 +587,10 @@ func expectedMachineSpec(conf types.Config, siteID string, host nico_vm.ManagedH
 		Name:         host.HostName, SiteID: siteID, BMCMACAddress: host.BMCMACAddress,
 		DefaultBMCUsername: conf.DefaultBMCUsername, DefaultBMCPassword: conf.DefaultBMCPassword,
 		ChassisSerialNumber: host.ChassisSerial, FallbackDPUSerialNumbers: []string{host.DPUSerial},
-		Description: "DANTE VM-backed NICo managed host",
-		Labels:      map[string]string{"dante.nvidia.com/owner": stageName, "dante.nvidia.com/topology": "nico-local"},
+		// Match both vendored VM examples' policy of not exercising physical-host lockdown.
+		HostLifecycleProfile: map[string]any{"disableLockdown": true},
+		Description:          "DANTE VM-backed NICo managed host",
+		Labels:               map[string]string{"dante.nvidia.com/owner": stageName, "dante.nvidia.com/topology": "nico-local"},
 	}
 }
 

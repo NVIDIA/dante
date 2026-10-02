@@ -21,7 +21,7 @@ import (
 )
 
 const DefaultBMCSourceRepository = "https://github.com/dsx-ai-factory/infra-controller.git"
-const DefaultBMCSourceRevision = "f61be75cfaaea41c6bd86806246c7430b7649f65"
+const DefaultBMCSourceRevision = "921fe91f7826bb0947e47c9fda74578c26639e32"
 
 func bmcSourceCacheConfig(config cachetypes.Config, revision string) cachetypes.Config {
 	if !config.Enabled() || config.Tag != "" || revision == "" {

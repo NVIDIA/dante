@@ -5,6 +5,59 @@ SPDX-License-Identifier: Apache-2.0
 
 # Vendored vm source
 
+Refreshed on 2026-10-01 from fetched vmctl `origin/main`, revision
+`b62508e73d1c54e98939c0281204104a143f743d`. Both the runtime inputs and
+DPF reference were verified against a local Git archive of that exact commit,
+independent of the source working tree. All 599 runtime inputs match the
+archive before DANTE adaptations. `source-manifest.sha256` records those raw
+inputs; its SHA-256 is
+`9b26436cc271104abee98b4b1e04d44a51913d95e42458bb738be06946e1500e`.
+
+The active DPF reference contains 445 files with snapshot SHA-256
+`1547222c8e11a3782ba09d01f84052770e51fbd971533743cac894c3015e4a07`.
+Reproduce the DPF import from that commit. Generated Packer manifests, build
+outputs, caches, upstream documentation/tests, superseded BMC recipes and
+NICo service-image recipes are excluded. The five CNI unit-test inputs run
+by its linked-image builder are retained. Shared inputs and their manifest live
+in `nico_vm/assets/reference`; `nico_dpf/assets` holds only the stack and DPU
+image inputs. Both stacks use `nico_vm/assets/nico-local/bmc` and its shared
+simulator builder.
+
+DANTE retains its existing MicroK8s control plane. The runtime adapter renders
+three worker hosts, three native mlx5 DPUs, six BMCs, and one ToR. Each worker
+pair shares an mlx5 model and a `power_reset_controller`; the host observes
+board power and the DPU chip attachment ensures power is on. Both DPU PFs
+share PCI bus 03, at functions 0 and 1. Virtio links carry the host wire and
+both external uplinks; native mlx5 owns the guest physical ports.
+
+The runtime refresh includes the corresponding SDK, PCI multifunction/QEMU
+frontend, DMA/packet transport, device model, and upstream runtime changes.
+The raw reference also includes the board power device and DPU image inputs.
+The DPF adapter retains ordinary KVM worker boot settings and workflow-owned
+firmware; it does not import the standalone example's nested VMaaS defaults.
+Device modules are rehomed only in the staged runtime copy to compile against
+DANTE's embedded SDK. Importing a snapshot does not migrate running VMs.
+
+DANTE adaptations retained:
+
+- Module path `github.com/nvidia/dante/src/vm`, including its embedded SDK.
+- `machine_type` whitespace validation and recreation policy.
+- Explicit QEMU executable overrides, including native device launches.
+- BMC graceful-shutdown forced-stop fallback, excluding canceled operations.
+
+The old virtio/software-RDMA HWE adaptation is removed. The native DPU base
+uses the captured vendor-driver recipe, DMA kernel helper, guest packet
+backend, and separate software OVS instances. The adapter stages the unchanged
+provisioner and compiled backend inputs inside the image recipe directory for
+cache invalidation. Existing external FMDS verification and control-plane
+ownership/cleanup adaptations remain.
+
+See `src/dante/pkg/dsx/nico_dpf/README.md` for test prerequisites and the
+fresh-deployment acceptance sequence. Local source and adapter tests do not
+establish live DPF or tenant-network acceptance.
+
+## Previous imports (historical)
+
 Refreshed on 2026-09-30 from published vmctl `main`, revision
 `9ebda356ed6c28c3457c164f73e625460ed5715e`, cloned over SSH from
 `git@github.com:NVIDIA-dev/vmctl.git`. The runtime and embedded DPF reference

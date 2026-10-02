@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 # Existing single-node MicroK8s, a dedicated NICo site, and a prepared NICo checkout.
+# Native mlx5 DPUs and shared board power controllers; three workers plus ToR.
+# Workers + DPUs need 132 GiB, plus BMCs, ToR, existing control plane and build headroom.
+# Enrollment workers use ordinary KVM and workflow-installed firmware (no nested VMaaS).
 # ARM64 modeled-DPF host: build native services; prepare-nico-dpf builds firmware.
 # On x86 set deploy-nico.build-nico-images.target to images-all for host PXE artifacts.
 # Replace the host, username, paths, and immutable image tag before running.
@@ -18,7 +21,7 @@ global:
     repository: nvcr.io/0494871591892252/devtech-core
     images:
       nico-vm-bmc-mock:
-        tag: f61be75cfaae
+        tag: 921fe91f7826
   environment: microk8s
   exec_mode: standard
   dry_run_action_log_enabled: false
@@ -239,7 +242,7 @@ tasks:
       timeout_seconds: 1800
     deploy-nico-vms:
       bmc_source_repository: https://github.com/dsx-ai-factory/infra-controller.git
-      bmc_source_revision: f61be75cfaaea41c6bd86806246c7430b7649f65
+      bmc_source_revision: 921fe91f7826bb0947e47c9fda74578c26639e32
       working_directory: /home/username1/nico/vm
       infra_controller_path: /home/username1/nico/infra-controller-fork-dante-lab
       kubeconfig_path: /home/username1/.kube/config

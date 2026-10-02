@@ -207,7 +207,7 @@ done
 }
 
 if [ "${NICO_LOCAL_SKIP_BMC_BUILD:-false}" != true ]; then
-  "$example_dir/build-bmc-mock.sh" "$infra_source"
+  "$example_dir/build-bmc-mock.sh"
 fi
 
 if [ "${NICO_LOCAL_SKIP_DHCP_SERVER_BUILD:-false}" != true ]; then

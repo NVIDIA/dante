@@ -3,7 +3,10 @@
 
 package nico_vm
 
-import cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+import (
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
+	vmtypes "github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm/types"
+)
 
 type InstallRequest struct {
 	WorkingDirectory   string
@@ -36,6 +39,7 @@ type DeployRequest struct {
 	BMCSourceRevision     string
 	KubeconfigPath        string
 	KubectlPath           string
+	BMC                   BMCSourceConfig
 	BMCImage              string
 	DPUAgentImage         string
 	DHCPServerImage       string
@@ -182,3 +186,5 @@ type UninstallResult struct {
 	PackagesRemoved  bool
 	WorkspaceRemoved bool
 }
+
+type BMCSourceConfig = vmtypes.BMCSourceConfig

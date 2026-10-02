@@ -507,14 +507,23 @@ runtime, its client, daemon, host policy, and KVM access must already be ready.
 
 Runs only with `dpf_lifecycle.enabled`. Prepares DPF images and networking for
 the existing single-node MicroK8s cluster: a ToR plus three host, DPU, host
-BMC, and DPU BMC groups (13 VMs). It exports the admin, OOB, and fabric
+BMC, and DPU BMC groups (13 VMs). Each pair shares native mlx5 and board power
+controller devices; the existing MicroK8s control plane is retained. It exports the admin, OOB, and fabric
 networks; builds boot and install images, the pinned OVS CNI, and the patched
 BMC simulator; publishes the images and the HBN and DPU hardware charts; and
 updates the prepared Core values with the modeled BF3 BFB and service settings
 (original values are kept under `dpf/runtime/backups`). DPU images use Ubuntu
 24.04 with the pinned DOCA vendor mlx5 driver and official MFT packages, which
 are downloaded from NVIDIA's public CUDA apt repository when the package paths
-are not set.
+are not set. Native DPU packet transport uses a CGO ARM64 backend and a
+separate software OVS instance. The old virtio-only software-RDMA topology
+requires teardown before adopting this stack.
+
+The stack allocates 32 GiB per worker and 12 GiB per DPU, plus BMC, ToR,
+control-plane and build headroom. Workers use ordinary native KVM and the
+workflow-installed firmware. This DPF enrollment profile does not enable the
+standalone example's nested VMaaS virtualization. Preparation checks required
+firmware paths before image builds.
 
 Use a dedicated lab site with admin `192.168.49.0/24`, OOB `192.168.50.0/24`,
 and fabric `10.120.0.0/24`. The runtime user needs KVM access, Docker, Helm
@@ -536,6 +545,9 @@ contacting Kubernetes.
 | `skip` | boolean | `false` | Skip DPF modeled-hardware preparation |
 | `working_directory` | string | — | Remote VM workspace; defaults to install-nico-vm-prereqs results |
 | `source_path` | string | — | Prepared NICo lab checkout; defaults to configure-nico or prepare-nico-lab-config results |
+| `bmc.source_path` | string | — | Optional absolute remote simulator source directory; isolated copy, or exact local commit when revision is set. Excludes repository. |
+| `bmc.repository` | string | Shared infra-controller repository | Optional simulator source repository; requires a full revision. |
+| `bmc.revision` | string | `921fe91f7826bb0947e47c9fda74578c26639e32` without source_path | Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
 | `kubeconfig_path` | string | — | Existing single-node MicroK8s kubeconfig on the VM host |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | Remote kubectl executable |
 | `dpf` | object | — | Modeled-DPU configuration; enabled by default |
@@ -828,6 +840,11 @@ segments, and snapshots every NICo resource it patches so
 `destroy-nico-vms` can restore it exactly. The VM host and the single-node
 MicroK8s host must be the same SSH target; one lab is supported per host.
 
+Both profiles share one BMC image recipe and simulator implementation. See
+[shared BMC source configuration](../Clients/nico-vm.md#shared-bmc-source).
+Set this stage's `bmc` fields for non-DPF builds; DPF uses the source configured
+on `prepare-nico-dpf`. `bmc_image` and source overrides are mutually exclusive.
+
 With `dpf.enabled`, it starts the 13-VM DPF stack prepared by
 `prepare-nico-dpf` (`machines: 3`), advertises the host OOB address to DPF,
 and waits for the selected BFB to become Ready before enrollment. Set
@@ -838,9 +855,13 @@ and certificate of an activated deployment.
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo managed-host VM deployment |
 | `working_directory` | string | — | Absolute remote NICo VM working directory; may come from install-nico-vm-prereqs |
-| `infra_controller_path` | string | — | Remote unified infra-controller checkout used for BMC, ARM64 Scout, agent, DHCP, iPXE, and PXE artifact builds |
+| `infra_controller_path` | string | — | Remote unified infra-controller checkout used for ARM64 Scout, agent, DHCP, iPXE, and PXE artifact builds |
 | `kubeconfig_path` | string | — | Remote kubeconfig for the single-node NICo MicroK8s cluster |
 | `kubectl_path` | string | `/snap/microk8s/current/kubectl` | Remote kubectl executable used for Multus attachment and NICo readiness |
+| `bmc.source_path` | string | — | Optional absolute remote simulator source directory; isolated copy, or exact local commit when revision is set. Excludes repository. |
+| `bmc.repository` | string | Shared infra-controller repository | Optional simulator source repository; requires a full revision. |
+| `bmc.revision` | string | `921fe91f7826bb0947e47c9fda74578c26639e32` without source_path | Full lowercase 40-character source commit for the shared BMC builder; independent of NICo control-plane source. |
+| `bmc_source_repository`, `bmc_source_revision` | string | — | Legacy non-DPF aliases for `bmc.repository` and `bmc.revision`; explicit `bmc` fields take precedence. |
 | `bmc_image` | string | — | BMC mock image consumed by the VM stack; the embedded builder default is used when empty |
 | `dpu_agent_image` | string | — | ARM64 NICo DPU agent image consumed by DPU VMs; the embedded builder default is used when empty |
 | `dhcp_server_image` | string | — | ARM64 NICo DHCP server image consumed by DPU VMs; the embedded builder default is used when empty |
@@ -885,6 +906,10 @@ action, and optionally runs on-demand Machine validation. `register_only: true`
 stops after the Core linkage barrier. With `dpf.enabled`, it registers DPF
 Expected Machines, waits for DPF provisioning, and verifies DPU and host
 readiness without power or validation mutations.
+
+Both VM stacks register `hostLifecycleProfile.disableLockdown: true`, matching
+the vendored examples' policy of not exercising physical-host lockdown.
+DPU provisioning and final NICo host readiness are still required.
 
 `api_organization` must match `deploy-nico-site-agent.organization`. Supply
 `NICO_MACHINE_FLOW_CLIENT_SECRET` when the Visualizer configuration does not

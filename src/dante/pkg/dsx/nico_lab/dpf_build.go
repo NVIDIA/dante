@@ -12,13 +12,14 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/chartcache"
 	"golang.org/x/mod/semver"
+
+	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_vm"
 )
 
 //go:embed assets/dpf/services.Dockerfile
 var dpfServicesDockerfile string
 
-//go:embed assets/dpf/flint.go.txt
-var dpfFlintSource string
+var dpfFlintSource = nico_vm.DPFFlintSource()
 
 //go:embed assets/dpf/configure-agent-chart.py
 var dpfAgentChartAdapter string
