@@ -6,172 +6,147 @@ name: Dante DSX image publication
 on:
   workflow_dispatch:
     inputs:
-      runner:
-        description: "Prepared Linux builder label; see publish-dsx-images prerequisites (Docker/Buildx, Skopeo, Helm, Bazel, mold)."
-        type: string
-        required: true
       workflow:
-        description: "Inventory resolves the catalog; publish builds missing images and uploads them."
+        description: "Inventory lists images; publish builds and uploads missing images."
         type: choice
         default: images-inventory-all
-        options:
-          - images-inventory-all
-          - images-publish-all
-          - images-inventory
-          - images-publish
-          - images-inventory-ci-nico
-          - images-publish-ci-nico
-          - images-inventory-rms-release
-          - images-publish-rms-release
-      platform:
-        description: "Must match the builder; use a separate image repository for existing tags of a different platform."
-        type: choice
-        default: linux/arm64
-        options: [linux/arm64, linux/amd64]
+        options: [images-inventory-all, images-publish-all, images-inventory, images-publish, images-inventory-ci-nico, images-publish-ci-nico, images-inventory-rms-release, images-publish-rms-release]
+      source_ref:
+        description: "Dante publisher revision (independent of the workflow branch)."
+        type: string
+        default: 28fab190e66a9f0614bfe0c2443de660d5f1c465
+      runner:
+        description: "Native ARM64 publication runner. Inventory uses ubuntu-24.04."
+        type: string
+        default: linux-arm64-cpu32
+      amd64_runner:
+        description: "Native amd64 runner for NICo compiler and core images."
+        type: string
+        default: linux-amd64-cpu32
       image_repository:
-        description: "Base repository for images using their original names."
+        description: "Destination parent repository; images retain their names and tags."
         type: string
         default: nvcr.io/0494871591892252/devtech-core
-      builder_name:
-        description: "Buildx builder prepared with native ARM64 and amd64 workers for images-all."
-        type: string
-        default: dante-dsx-images
-      reuse_builder:
-        description: "Preserve and use the prepared Buildx builder. False creates the dedicated builder from YAML."
-        type: boolean
-        default: true
-      packaging_builder_name:
-        description: "Existing builder for machine-validation/boot packaging; default keeps large artifacts local. Empty uses the main builder."
-        type: string
-        default: default
       timeout_minutes:
-        description: "NICo and Stratum builds may take several hours."
+        description: "Publication timeout (full builds may take several hours)."
         type: string
         default: "600"
 
 permissions:
   contents: read
 
+# Serialize publication of immutable tags across branches and source revisions.
 concurrency:
-  group: dante-dsx-images-${{ inputs.runner }}
+  group: dante-dsx-image-publication
   cancel-in-progress: false
 
 jobs:
-  images:
-    runs-on: ${{ inputs.runner }}
+  native-amd64:
+    if: ${{ startsWith(inputs.workflow, 'images-publish') && inputs.workflow != 'images-publish-rms-release' }}
+    runs-on: ${{ inputs.amd64_runner }}
     timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
-    env:
-      DSX_IMAGE_REPOSITORY: ${{ inputs.image_repository }}
-      DSX_IMAGE_PLATFORM: ${{ inputs.platform }}
-      DSX_IMAGE_WORKFLOW: ${{ inputs.workflow }}
-      DSX_IMAGE_BUILDER_NAME: ${{ inputs.builder_name }}
-      DSX_IMAGE_REUSE_BUILDER: ${{ inputs.reuse_builder }}
-      DSX_IMAGE_PACKAGING_BUILDER_NAME: ${{ inputs.packaging_builder_name }}
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out workflow tooling
+        uses: actions/checkout@v4
         with:
+          path: workflow-tools
+          persist-credentials: false
+      - name: Check out publisher source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+          path: publisher
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version-file: src/dante/go.mod
-          cache-dependency-path: src/dante/go.sum
+          go-version-file: publisher/src/dante/go.mod
+          cache-dependency-path: publisher/src/dante/go.sum
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # Source-specific toolchains and credentials belong on the self-hosted
-      # runner. This job does not modify its OS, Docker daemon or Git identity.
-      - name: Check publication builder
-        if: ${{ startsWith(inputs.workflow, 'images-publish') }}
+      - name: Install native build prerequisites
         run: |
-          set -euo pipefail
-          [[ "$(uname -s)" == Linux ]] || { echo 'Publication requires Linux.' >&2; exit 1; }
-          case "$(uname -m)" in
-            aarch64|arm64) native_platform=linux/arm64 ;;
-            x86_64|amd64) native_platform=linux/amd64 ;;
-            *) echo 'Unsupported builder architecture.' >&2; exit 1 ;;
-          esac
-          [[ "${native_platform}" == "${DSX_IMAGE_PLATFORM}" ]] || {
-            echo 'Select the platform matching this builder architecture.' >&2
-            exit 1
-          }
-          missing=false
-          for tool in docker skopeo git make go python3 helm strings bazel mold timeout jq rg cc sha256sum; do
-            if ! command -v "${tool}" >/dev/null; then
-              echo "Missing builder prerequisite: ${tool}" >&2
-              missing=true
-            fi
-          done
-          if [[ "${missing}" == true ]]; then
-            echo 'Prepare this runner using docs/pages/docs/Tasks/publish-dsx-images.md before publishing.' >&2
-            exit 1
-          fi
-          docker info >/dev/null
-          docker buildx version
-          if [[ "${DSX_IMAGE_REUSE_BUILDER}" == true ]]; then
-            docker buildx inspect --bootstrap "${DSX_IMAGE_BUILDER_NAME}" || {
-              echo 'Prepare the selected Buildx builder and its native workers before publishing.' >&2
-              exit 1
-            }
-          fi
-          if [[ -n "${DSX_IMAGE_PACKAGING_BUILDER_NAME}" ]]; then
-            docker buildx inspect --bootstrap "${DSX_IMAGE_PACKAGING_BUILDER_NAME}" || {
-              echo 'Prepare the packaging builder with access to staging and support for the requested platforms.' >&2
-              exit 1
-            }
-          fi
-      - name: Prepare publication workspace
-        run: |
-          set -euo pipefail
-          workspace="${RUNNER_TEMP}/dante-dsx-images-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          build_dir="${RUNNER_TEMP}/dante-dsx-image-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          mkdir -p "${workspace}"
-          cp docs/examples/dsx/images/dante.yaml "${workspace}/dante.yaml"
-          echo "DSX_IMAGE_WORKSPACE=${workspace}" >>"${GITHUB_ENV}"
-          echo "DSX_IMAGE_BUILD_DIR=${build_dir}" >>"${GITHUB_ENV}"
-          DSX_IMAGE_WORKSPACE="${workspace}" DSX_IMAGE_BUILD_DIR="${build_dir}" python3 - <<'PY'
-          import importlib.util, json, os, pathlib
-          script = pathlib.Path('src/skills/dsx/generate-nico-microk8s-workspace/scripts/generate_workspace.py')
-          spec = importlib.util.spec_from_file_location('dsx_generator', script)
-          module = importlib.util.module_from_spec(spec)
-          spec.loader.exec_module(module)
-          path = pathlib.Path(os.environ['DSX_IMAGE_WORKSPACE']) / 'dante.yaml'
-          # Relocate both the base task and every profile invocation together.
-          text = path.read_text().replace('/var/tmp/dante-dsx-images', os.environ['DSX_IMAGE_BUILD_DIR'])
-          text = module.set_scalar(text, ('global', 'image_registry', 'repository'), os.environ['DSX_IMAGE_REPOSITORY'])
-          text = module.set_scalar(text, ('tasks', 'publish-dsx-images', 'platform'), os.environ['DSX_IMAGE_PLATFORM'])
-          text = module.set_scalar(text, ('tasks', 'publish-dsx-images', 'dante_source_path'), os.environ['GITHUB_WORKSPACE'])
-          text = module.set_scalar(text, ('tasks', 'publish-dsx-images', 'work_dir'), os.environ['DSX_IMAGE_BUILD_DIR'])
-          text = module.set_scalar(text, ('tasks', 'publish-dsx-images', 'builder_name'), os.environ['DSX_IMAGE_BUILDER_NAME'])
-          text = module.set_scalar(text, ('tasks', 'publish-dsx-images', 'reuse_builder'), os.environ['DSX_IMAGE_REUSE_BUILDER'] == 'true')
-          text = module.set_scalar(text, ('tasks', 'publish-dsx-images', 'packaging_builder_name'), json.dumps(os.environ['DSX_IMAGE_PACKAGING_BUILDER_NAME']))
-          path.write_text(text)
-          PY
-      - name: Authenticate image publication
-        if: ${{ startsWith(inputs.workflow, 'images-publish') }}
+          bash workflow-tools/ci/dsx-publication/install-prerequisites.sh images
+          python3 -m pip install PyYAML==6.0.3
+      - name: Prepare native amd64 images
         env:
+          DSX_WORKFLOW: ${{ inputs.workflow }}
+          DSX_REPOSITORY: ${{ inputs.image_repository }}
           DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
-        run: |
-          set -euo pipefail
-          (cd src/dante && go run ./scripts/login_dsx_registry --registry "${DSX_IMAGE_REPOSITORY%%/*}")
-      # This batch entrypoint uses the same YAML and imagecatalog package as
-      # the Dante task. It has no frontend embed dependencies and exits with
-      # the publication result without changing the interactive YAML policy.
-      - name: Build image publication command
-        run: cd src/dante && go build -o "${RUNNER_TEMP}/dante-dsx-images" ./scripts/publish_dsx_images
+          DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
+          DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
+        run: bash workflow-tools/ci/dsx-publication/run-publication.sh native "$GITHUB_WORKSPACE/publisher"
+      - name: Share native image digests
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-native-amd64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}/reports/native-images.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload native build reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsx-native-reports-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}/reports
+          if-no-files-found: warn
+          retention-days: 14
+  images:
+    needs: native-amd64
+    if: ${{ !cancelled() && (needs.native-amd64.result == 'success' || needs.native-amd64.result == 'skipped') }}
+    runs-on: ${{ startsWith(inputs.workflow, 'images-publish') && inputs.runner || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out workflow tooling
+        uses: actions/checkout@v4
+        with:
+          path: workflow-tools
+          persist-credentials: false
+      - name: Check out publisher source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+          path: publisher
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: publisher/src/dante/go.mod
+          cache-dependency-path: publisher/src/dante/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install workspace parser
+        run: python3 -m pip install PyYAML==6.0.3
+      - name: Install publication prerequisites
+        if: ${{ startsWith(inputs.workflow, 'images-publish') }}
+        run: bash workflow-tools/ci/dsx-publication/install-prerequisites.sh images
+      - name: Retrieve native image digests
+        if: ${{ needs.native-amd64.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: dsx-native-amd64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dsx-native-images
       - name: Run image workflow
-        run: |
-          set -euo pipefail
-          unset DSX_NVCR_KEY
-          "${RUNNER_TEMP}/dante-dsx-images" \
-            --workspace "${DSX_IMAGE_WORKSPACE}" --config dante.yaml \
-            --workflow "${DSX_IMAGE_WORKFLOW}"
-      - name: Upload image inventory and publication reports
-        if: ${{ always() && env.DSX_IMAGE_WORKSPACE != '' && env.DSX_IMAGE_BUILD_DIR != '' }}
+        env:
+          DSX_WORKFLOW: ${{ inputs.workflow }}
+          DSX_REPOSITORY: ${{ inputs.image_repository }}
+          DSX_IMAGE_PLATFORM: linux/arm64
+          DSX_NATIVE_IMAGES: ${{ needs.native-amd64.result == 'success' && format('{0}/dsx-native-images/native-images.json', runner.temp) || '' }}
+          DSX_NVCR_KEY: ${{ secrets.DSX_NVCR_KEY }}
+          DSX_BUILD_SSH_KEY: ${{ secrets.DSX_BUILD_SSH_KEY }}
+          DSX_BUILD_KNOWN_HOSTS: ${{ secrets.DSX_BUILD_KNOWN_HOSTS }}
+        run: bash workflow-tools/ci/dsx-publication/run-publication.sh images "$GITHUB_WORKSPACE/publisher"
+      - name: Upload image publication reports
+        if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: dsx-images-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ env.DSX_IMAGE_WORKSPACE }}/reports
-            ${{ env.DSX_IMAGE_BUILD_DIR }}/**/publication.json
+          path: ${{ runner.temp }}/dante-publication-${{ github.run_id }}-${{ github.run_attempt }}/reports
           if-no-files-found: warn
           retention-days: 14
