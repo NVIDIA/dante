@@ -56,6 +56,22 @@ def digest(path):
     return h.hexdigest()
 
 
+def bundle_fingerprint(manifest):
+    """Identify the archive, driver, profile and optional update together."""
+    checksums = json.dumps(manifest['sha256'], sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(checksums.encode()).hexdigest()
+
+
+def validate_manifest(manifest):
+    if manifest.get('schema') != SCHEMA:
+        raise ValueError('Unsupported bundle schema')
+    required = {'demo.tar.zst', 'recovery.py', 'profile.json'}
+    if set(manifest['sha256']) not in (required, required | {'updates.tar.zst'}):
+        raise ValueError('Incomplete or unsupported bundle inventory')
+    if any(not re.fullmatch('[0-9a-f]{64}', value) for value in manifest['sha256'].values()):
+        raise ValueError('Invalid checksum')
+
+
 def relative_path(value):
     p = PurePosixPath(value)
     if not value or p.is_absolute() or '..' in p.parts or p == PurePosixPath('.'):
@@ -242,14 +258,8 @@ def capture(profile_path, output):
 def validate_bundle(bundle):
     bundle = Path(bundle).resolve()
     manifest = read_json(bundle / 'manifest.json')
-    if manifest.get('schema') != SCHEMA:
-        raise ValueError('Unsupported bundle schema')
-    expected = {'demo.tar.zst', 'recovery.py', 'profile.json'}
-    if set(manifest['sha256']) != expected:
-        raise ValueError('Incomplete bundle inventory')
+    validate_manifest(manifest)
     for name, expected_hash in manifest['sha256'].items():
-        if not re.fullmatch('[0-9a-f]{64}', expected_hash):
-            raise ValueError('Invalid checksum')
         if digest(bundle / name) != expected_hash:
             raise ValueError(f'Checksum mismatch: {name}; existing demo untouched')
     profile = read_json(bundle / 'profile.json')
@@ -258,8 +268,8 @@ def validate_bundle(bundle):
     return manifest, profile
 
 
-def unpack(bundle, destination, allowed):
-    proc = subprocess.Popen(['zstd', '-qdc', str(bundle / 'demo.tar.zst')], stdout=subprocess.PIPE)
+def unpack(bundle, destination, allowed, archive_name='demo.tar.zst'):
+    proc = subprocess.Popen(['zstd', '-qdc', str(bundle / archive_name)], stdout=subprocess.PIPE)
     try:
         with tarfile.open(fileobj=proc.stdout, mode='r|') as archive:
             for member in archive:
@@ -320,6 +330,8 @@ def restore(bundle, replace):
     with exclusive(root), tempfile.TemporaryDirectory(prefix='.demo-restore-', dir=root.parent) as tmp:
         stage = Path(tmp)
         unpack(bundle, stage, [relative_path(x) for x in profile['payload_paths']])
+        if 'updates.tar.zst' in manifest['sha256']:
+            unpack(bundle, stage, [relative_path(x) for x in profile['payload_paths']], 'updates.tar.zst')
         scan_payload(stage, profile['payload_paths'])
         for command in profile.get('host_preflight_commands', []):
             run([argument.replace('{stage}', str(stage)) for argument in command], timeout=120)
@@ -333,7 +345,8 @@ def restore(bundle, replace):
         try:
             write_json(root / 'restore-result.json', {
                 'result': 'IN_PROGRESS', 'previous_state': str(backup),
-                'bundle_sha256': manifest['sha256']['demo.tar.zst']})
+                'bundle_sha256': manifest['sha256']['demo.tar.zst'],
+                'bundle_fingerprint': bundle_fingerprint(manifest)})
             stop_demo(profile, replacement=True)
             exchange_payload(root, stage, backup, profile['payload_paths'])
             exchanged = True
@@ -342,7 +355,8 @@ def restore(bundle, replace):
         except Exception as restore_error:
             write_json(root / 'restore-result.json', {
                 'result': 'FAILED', 'error': str(restore_error),
-                'previous_state': str(backup), 'previous_demo_ready': False})
+                'previous_state': str(backup), 'previous_demo_ready': False,
+                'bundle_fingerprint': bundle_fingerprint(manifest)})
             if exchanged:
                 # Preserve failed replacement state for diagnosis and restore the
                 # previous installation only after its VMs are confirmed stopped.
@@ -366,6 +380,7 @@ def restore(bundle, replace):
             raise RuntimeError('Physical-host boot ID changed')
         record = {'restored_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                   'host_boot_id': before, 'bundle_sha256': manifest['sha256']['demo.tar.zst'],
+                  'bundle_fingerprint': bundle_fingerprint(manifest),
                   'scope': manifest['scope'], 'result': 'READY', 'previous_state': str(backup)}
         write_json(root / 'restore-result.json', record)
         print(json.dumps(record, indent=2), flush=True)
@@ -381,11 +396,10 @@ def remote_restore(bundle, target, replace, staged=False):
         if not Path(bundle).is_absolute() or '\n' in str(bundle):
             raise ValueError('A remote bundle must have an absolute path')
         manifest = json.loads(run(ssh + [shlex.join(['cat', str(Path(bundle) / 'manifest.json')])], capture=True).stdout)
-        if manifest.get('schema') != SCHEMA or not re.fullmatch('[0-9a-f]{64}', manifest.get('sha256', {}).get('demo.tar.zst', '')):
-            raise ValueError('Invalid remote bundle manifest')
+        validate_manifest(manifest)
     else:
         manifest, _ = validate_bundle(bundle)
-    identifier = manifest['sha256']['demo.tar.zst'][:20]
+    identifier = bundle_fingerprint(manifest)[:20]
     remote = '.cache/dante-demo-kits/' + identifier
     if not staged:
         run(ssh + ['umask 077; mkdir -p ' + shlex.quote(remote)])
@@ -413,6 +427,7 @@ def remote_restore(bundle, target, replace, staged=False):
     record = json.loads(run(ssh + [shlex.join(['cat', record_path])], capture=True).stdout)
     if (record.get('result') != 'READY'
             or record.get('bundle_sha256') != manifest['sha256']['demo.tar.zst']
+            or record.get('bundle_fingerprint') != bundle_fingerprint(manifest)
             or datetime.datetime.fromisoformat(record.get('restored_at', '1970-01-01T00:00:00+00:00')).timestamp() < started):
         raise RuntimeError('Remote job ended without a fresh READY record for this bundle')
     print(json.dumps(record, indent=2), flush=True)
