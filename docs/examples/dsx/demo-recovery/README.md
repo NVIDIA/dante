@@ -79,9 +79,31 @@ create VMs from a retained stack declaration.
 SSH delivery uses resumable rsync. The remote restore runs as a systemd user
 job and writes a log in the remote bundle directory. Losing the SSH connection
 does not cancel that job. The SSH command also requires a fresh `READY` record
-matching the bundle checksum; a successful systemd exit alone is insufficient.
+matching the complete bundle fingerprint; a successful systemd exit alone is insufficient.
 Inspect its printed log path before submitting a
 second restore. A lock prevents simultaneous operations on the same owned root.
+Use the recovery script shipped with the selected bundle, including for SSH
+restoration. The fingerprint covers the archive, script, profile and any update
+archive, so changing startup configuration creates a distinct remote job and
+success identity even when the VM disks stay the same.
+
+## Updating recovery helpers without repacking VM disks
+
+A trusted operator may add `updates.tar.zst` to a bundle and include its SHA256
+in the manifest's `sha256` map. Restore applies this archive after `demo.tar.zst`
+in the temporary staging directory, before preflight or stopping the current
+demo. Both archives use the same path, regular-file and directory restrictions;
+updates must stay within the profile's declared payload paths. All checksums
+are verified before either archive is applied.
+
+Include the revised installed profile and recovery script in the update when
+they are part of the saved kit, so a later capture uses the current startup
+procedure. Update the outer profile, script and their manifest checksums too.
+Set `logical_bytes` to cover the final expanded payload; adding all update-file
+sizes to the original value gives a conservative storage requirement. Keep the
+original capture evidence distinct from the revised bundle's restore proof.
+A later full capture includes the updated files directly and needs no separate
+update archive.
 
 ## Profile contract
 

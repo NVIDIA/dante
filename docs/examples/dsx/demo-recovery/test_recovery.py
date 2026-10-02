@@ -1,11 +1,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 import importlib.util
+import io
 import json
 from pathlib import Path
 import tempfile
+import tarfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location('recovery', Path(__file__).with_name('recovery.py'))
 r = importlib.util.module_from_spec(spec)
@@ -115,13 +117,67 @@ class RecoverySafetyTests(unittest.TestCase):
                 r.restore(p, True)
             stop.assert_not_called()
 
+    def test_corrupt_optional_update_is_rejected_before_teardown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory)
+            for name in ['demo.tar.zst', 'recovery.py', 'updates.tar.zst']:
+                (bundle / name).write_bytes(b'original')
+            (bundle / 'profile.json').write_text('{"root":"/home/demo/recovery"}')
+            manifest = {'schema': r.SCHEMA, 'root': '/home/demo/recovery', 'sha256': {
+                name: r.digest(bundle / name) for name in
+                ['demo.tar.zst', 'recovery.py', 'profile.json', 'updates.tar.zst']}}
+            (bundle / 'manifest.json').write_text(json.dumps(manifest))
+            self.assertEqual(r.validate_bundle(bundle)[0], manifest)
+            (bundle / 'updates.tar.zst').write_bytes(b'changed')
+            with patch.object(r, 'stop_demo') as stop, self.assertRaisesRegex(ValueError, 'updates.tar.zst'):
+                r.restore(bundle, True)
+            stop.assert_not_called()
+
+    def test_unlisted_bundle_file_inventory_is_rejected(self):
+        required = {name: 'a' * 64 for name in ['demo.tar.zst', 'recovery.py', 'profile.json']}
+        for checksums in [dict(required, extra='b' * 64), {'updates.tar.zst': 'b' * 64}]:
+            with self.subTest(checksums=checksums), self.assertRaises(ValueError):
+                r.validate_manifest({'schema': r.SCHEMA, 'sha256': checksums})
+
+    def test_update_archive_replaces_only_declared_regular_payload_files(self):
+        for member_name, succeeds in [('kit/check.py', True), ('outside/check.py', False), ('../escape', False)]:
+            with self.subTest(member=member_name), tempfile.TemporaryDirectory() as directory:
+                stage = Path(directory)
+                (stage / 'kit').mkdir()
+                (stage / 'kit/check.py').write_text('old')
+                stream = io.BytesIO()
+                with tarfile.open(fileobj=stream, mode='w') as archive:
+                    member = tarfile.TarInfo(member_name)
+                    member.size = 3
+                    archive.addfile(member, io.BytesIO(b'new'))
+                stream.seek(0)
+                process = Mock(stdout=stream)
+                process.wait.return_value = process.poll.return_value = 0
+                with patch.object(r.subprocess, 'Popen', return_value=process) as popen:
+                    if succeeds:
+                        r.unpack(Path('/bundle'), stage, [r.relative_path('kit')], 'updates.tar.zst')
+                        self.assertEqual((stage / 'kit/check.py').read_text(), 'new')
+                    else:
+                        with self.assertRaises(ValueError):
+                            r.unpack(Path('/bundle'), stage, [r.relative_path('kit')], 'updates.tar.zst')
+                        self.assertEqual((stage / 'kit/check.py').read_text(), 'old')
+                self.assertEqual(popen.call_args.args[0][-1], '/bundle/updates.tar.zst')
+
+    def test_bundle_identity_includes_profile_driver_and_update(self):
+        manifest = {'sha256': {name: 'a' * 64 for name in ['demo.tar.zst', 'recovery.py', 'profile.json']}}
+        original = r.bundle_fingerprint(manifest)
+        for name in ['recovery.py', 'profile.json', 'updates.tar.zst']:
+            changed = {'sha256': dict(manifest['sha256'], **{name: 'b' * 64})}
+            self.assertNotEqual(r.bundle_fingerprint(changed), original)
+        self.assertEqual(r.bundle_fingerprint({'sha256': dict(reversed(list(manifest['sha256'].items())))}), original)
+
     def test_ssh_upload_works_with_macos_rsync_and_a_local_path_with_spaces(self):
         manifest = {'root': '/home/demo/demo-recovery', 'sha256': {'demo.tar.zst': 'a' * 64}}
         def remote(args, **kwargs):
             output = ''
             if args[-1] == 'pwd': output = '/home/demo\n'
             elif args[-1] == 'date +%s': output = '100\n'
-            elif args[-1].startswith('cat '): output = json.dumps({'result': 'READY', 'bundle_sha256': 'a' * 64, 'restored_at': '2026-01-01T00:00:00+00:00'})
+            elif args[-1].startswith('cat '): output = json.dumps({'result': 'READY', 'bundle_sha256': 'a' * 64, 'bundle_fingerprint': r.bundle_fingerprint(manifest), 'restored_at': '2026-01-01T00:00:00+00:00'})
             return r.subprocess.CompletedProcess(args, 0, stdout=output)
         with patch.object(r, 'validate_bundle', return_value=(manifest, {})), \
              patch.object(r, 'run', side_effect=remote) as execute:
@@ -131,14 +187,18 @@ class RecoverySafetyTests(unittest.TestCase):
         self.assertNotIn('--protect-args', uploads[0])
         self.assertIn('--partial', uploads[0])
         self.assertEqual(uploads[0][-2], '/Volumes/Demo Drive/golden/')
-        self.assertEqual(uploads[0][-1], 'demo-host:.cache/dante-demo-kits/' + 'a' * 20 + '/')
+        self.assertEqual(uploads[0][-1], 'demo-host:.cache/dante-demo-kits/' + r.bundle_fingerprint(manifest)[:20] + '/')
 
     def test_remote_job_success_requires_fresh_matching_ready_record(self):
         manifest = {'root': '/home/demo/demo-recovery', 'sha256': {'demo.tar.zst': 'a' * 64}}
         for record in [
             {'result': 'FAILED'},
             {'result': 'READY', 'bundle_sha256': 'b' * 64},
-            {'result': 'READY', 'bundle_sha256': 'a' * 64, 'restored_at': '1970-01-01T00:00:00+00:00'},
+            {'result': 'READY', 'bundle_sha256': 'a' * 64, 'bundle_fingerprint': r.bundle_fingerprint(manifest),
+             'restored_at': '1970-01-01T00:00:00+00:00'},
+            {'result': 'READY', 'bundle_sha256': 'a' * 64, 'restored_at': '2026-01-01T00:00:00+00:00'},
+            {'result': 'READY', 'bundle_sha256': 'a' * 64, 'bundle_fingerprint': 'b' * 64,
+             'restored_at': '2026-01-01T00:00:00+00:00'},
         ]:
             def remote(args, **kwargs):
                 output = ''
