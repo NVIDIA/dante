@@ -15,7 +15,6 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
@@ -53,7 +52,7 @@ func pxeImageTag(key, tag string) string {
 	return tag
 }
 
-func DPFPXEImageInventory(req DPFBuildPXEImagesRequest) ([]nico_lab.ImageSpec, error) {
+func DPFPXEImageInventory(req DPFBuildPXEImagesRequest) ([]cachetypes.ImageSpec, error) {
 	arch := strings.TrimPrefix(req.Architecture, "linux/")
 	if arch == "" {
 		arch = runtime.GOARCH
@@ -66,9 +65,9 @@ func DPFPXEImageInventory(req DPFBuildPXEImagesRequest) ([]nico_lab.ImageSpec, e
 	if tag == "" {
 		tag = "0.0.1"
 	}
-	var specs []nico_lab.ImageSpec
+	var specs []cachetypes.ImageSpec
 	for _, key := range keys {
-		spec := nico_lab.ImageSpec{Key: key, Name: key, Path: pxeImageRepositoryName(key), Tag: pxeImageTag(key, tag), Platform: "linux/" + arch, InputDerived: key != "nico-dpf-pxe-builder"}
+		spec := cachetypes.ImageSpec{Key: key, Name: key, Path: pxeImageRepositoryName(key), Tag: pxeImageTag(key, tag), Platform: "linux/" + arch, InputDerived: key != "nico-dpf-pxe-builder"}
 		if req.ImageRegistry.Enabled() {
 			ref, err := req.ImageRegistry.Resolve(key, spec.Path, spec.Tag)
 			if err != nil {

@@ -9,20 +9,11 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
+	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
 )
 
-// ImageSpec describes a source-built container and its optional published cache.
-// The local registry remains the runtime destination, including on cache hits.
-type ImageSpec struct {
-	InputDerived bool   `json:"input_derived,omitempty" yaml:"input_derived,omitempty"`
-	Key          string `json:"key" yaml:"key"`
-	Name         string `json:"name" yaml:"name"`
-	Path         string `json:"path" yaml:"path"`
-	Tag          string `json:"tag" yaml:"tag"`
-	Platform     string `json:"platform" yaml:"platform"`
-	Reference    string `json:"reference" yaml:"reference"`
-	LocalTag     string `json:"local_tag,omitempty" yaml:"local_tag,omitempty"`
-}
+// ImageSpec retains the shared inventory type for existing callers.
+type ImageSpec = cachetypes.ImageSpec
 
 // imageRepositoryName preserves the image name from the source recipe rather
 // than using the cache's task-specific lookup key as a repository name.

@@ -242,9 +242,10 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
         for name in ["examples/nico-local-dpf/src/ovs-cni", "internal/diagnostic"]:
             shutil.copytree(source/name, Path(checkout)/name)
         # The unlinked entrypoint has the same internal imports and needs no
-        # network/vendor downloads. The live build checks the linked variant.
+        # network/vendor downloads. Target the Linux DPU even on a macOS test host.
+        # The live build checks the linked variant.
         result = subprocess.run(["go", "build", "-buildvcs=false", "-o", str(work/"ovs"), package],
-            env={**os.environ, "GOPATH":str(work/"gopath"), "GO111MODULE":"off", "GOWORK":"off", "GOPROXY":"off"},
+            env={**os.environ, "GOPATH":str(work/"gopath"), "GO111MODULE":"off", "GOWORK":"off", "GOPROXY":"off", "GOOS":"linux", "GOARCH":"arm64", "CGO_ENABLED":"0"},
             text=True, capture_output=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
 
