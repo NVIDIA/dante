@@ -186,6 +186,12 @@ Keep this validator enabled and retain the log evidence with the recovery
 test. A restore profile must also start background command consumers after
 their streams exist; test both a fresh deployment and its asynchronous cleanup.
 
+When checking a restarted consumer, select a Ready pod owned by the current
+Deployment revision and exclude terminating replicas. A successful rollout
+can overlap an old pod, and `kubectl logs deployment/...` may select that pod
+and return an earlier failure. Check the current pod identity with its logs
+before accepting or rejecting the application startup.
+
 ## Optional VM console trust for browser SSH
 
 A fresh guest generates a new SSH host key. `ssh_vm_console.py` can serve as
