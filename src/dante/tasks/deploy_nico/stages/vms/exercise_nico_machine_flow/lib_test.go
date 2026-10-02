@@ -195,6 +195,11 @@ func TestRunMachineFlowOwnsPollingAndSubmitsMutationsOnce(t *testing.T) {
 	if !result.Passed || len(result.ExpectedMachines) != 3 || len(result.DPUAgents) != 3 {
 		t.Fatalf("unexpected result: %#v", result)
 	}
+	for _, spec := range api.expectedSpecs {
+		if spec.HostLifecycleProfile["disableLockdown"] != true {
+			t.Fatal("VM enrollment must preserve the vendored host lifecycle profile")
+		}
+	}
 	for _, expected := range result.ExpectedMachines {
 		if expected.ReconciliationAction != string(nico.ExpectedResourceCreated) {
 			t.Fatalf("reconciliation action was not recorded: %#v", expected)
@@ -358,6 +363,9 @@ func TestDPFMachineFlowRequiresProvisioningAndHostReadiness(t *testing.T) {
 			for _, spec := range api.expectedSpecs {
 				if !spec.IsDPFEnabled {
 					t.Fatal("Expected Machine did not select DPF")
+				}
+				if spec.HostLifecycleProfile["disableLockdown"] != true {
+					t.Fatal("DPF VM enrollment must preserve the vendored host lifecycle profile")
 				}
 			}
 			if registerOnly {

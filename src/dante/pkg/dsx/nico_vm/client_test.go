@@ -197,55 +197,51 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	defer gzipReader.Close()
 
 	required := map[string]bool{
-		"examples/nico-local/run.sh":                                       false,
-		"examples/nico-local/down.sh":                                      false,
-		"examples/nico-local/stop-dpu-builds.sh":                           false,
-		"examples/nico-local/stop-power-controller.sh":                     false,
-		"examples/nico-local/verify.sh":                                    false,
-		"examples/nico-local/recreate-hosts.sh":                            false,
-		"examples/nico-local/verify-power-control.sh":                      false,
-		"examples/nico-local/vm.yaml":                                      false,
-		"examples/nico-local/arm64-services.Dockerfile":                    false,
-		"examples/nico-local/build-arm64-nico.sh":                          false,
-		"examples/nico-local/build-bmc-mock.sh":                            false,
-		"examples/nico-local/build-pxe-artifacts.sh":                       false,
-		"examples/nico-local/build-pxe-builder.sh":                         false,
-		"examples/nico-local/boot-artifacts/patch-scout-pxe-url.sh":        false,
-		"examples/nico-local/publish-site-root.sh":                         false,
-		"examples/nico-local/boot-artifacts/arm64.ipxe":                    false,
-		"examples/nico-local/boot-artifacts/dhcp.network":                  false,
-		"examples/nico-local/cmd/nico-local-tftpd/main.go":                 false,
-		"examples/nico-local/bmc/Image.pkr.hcl":                            false,
-		"examples/nico-local/bmc/first-boot.sh":                            false,
-		"examples/nico-local/bmc/run-bmc.sh":                               false,
-		"examples/nico-local/bmc/vm-nico-bmc.service":                      false,
-		"examples/nico-local/bmc-mock/configurable-dpu-firmware.patch":     false,
-		"examples/nico-local/bmc-mock/persistent-libvirt-boot-order.patch": false,
-		"examples/nico-local/bmc-mock/vm-restart-boot-order.patch":         false,
-		"examples/nico-local/bmc-mock/hpe-warm-reset.patch":                false,
-		"examples/nico-local/bmc-mock/bmc-event-log.patch":                 false,
-		"examples/nico-local/bmc-mock/vmctl-bmc-runtime.patch":             false,
-		"examples/nico-local/node/Image.pkr.hcl":                           false,
-		"examples/nico-local/node-arm64/Image.pkr.hcl":                     false,
-		"examples/nico-local/dpu/Image.pkr.hcl":                            false,
-		"examples/nico-local/dpu/machine-interface-id.sh":                  false,
-		"examples/nico-local/dpu/run-scout.sh":                             false,
-		"examples/nico-local/dpu/vm-nico-dpu-agent.service":                false,
-		"examples/nico-local/dpu/vm-nico-dpu-agent-scout.conf":             false,
-		"examples/nico-local/dpu/vm-nico-dpu-scout.service":                false,
-		"examples/nico-local/dpu/vm-nico-dhcp-server.service":              false,
-		"examples/nico-local/dpu/vm-nico-metadata.service":                 false,
-		"examples/nico-local/dpu/run-metadata-relay.py":                    false,
-		"examples/nico-local/dpu/prepare-interfaces.sh":                    false,
-		"examples/nico-local/dpu/vm-nico-agent-filesystem.conf":            false,
-		"examples/nico-local/k8s/networks.yaml":                            false,
-		"examples/nico-local/k8s/router.yaml":                              false,
-		"examples/nico-local/router/Dockerfile":                            false,
-		"examples/nico-local/build-router.sh":                              false,
-		"examples/nico-local/k8s/dhcp-relay.yaml":                          false,
-		"examples/nico-local/k8s/pxe-patch.json":                           false,
-		"examples/nico-e2e/images/dpu-agent/Dockerfile":                    false,
-		"examples/nico-e2e/images/dhcp-server/Dockerfile":                  false,
+		"examples/nico-local/run.sh":                                false,
+		"examples/nico-local/down.sh":                               false,
+		"examples/nico-local/stop-dpu-builds.sh":                    false,
+		"examples/nico-local/stop-power-controller.sh":              false,
+		"examples/nico-local/verify.sh":                             false,
+		"examples/nico-local/recreate-hosts.sh":                     false,
+		"examples/nico-local/verify-power-control.sh":               false,
+		"examples/nico-local/vm.yaml":                               false,
+		"examples/nico-local/arm64-services.Dockerfile":             false,
+		"examples/nico-local/build-arm64-nico.sh":                   false,
+		"examples/nico-local/bmc-mock/source.env":                   false,
+		"examples/nico-local/build-bmc-mock.sh":                     false,
+		"examples/nico-local/build-pxe-artifacts.sh":                false,
+		"examples/nico-local/boot-artifacts/patch-scout-pxe-url.sh": false,
+		"examples/nico-local/publish-site-root.sh":                  false,
+		"examples/nico-local/boot-artifacts/arm64.ipxe":             false,
+		"examples/nico-local/boot-artifacts/dhcp.network":           false,
+		"examples/nico-local/cmd/nico-local-tftpd/main.go":          false,
+		"examples/nico-local/bmc/Image.pkr.hcl":                     false,
+		"examples/nico-local/bmc/first-boot.sh":                     false,
+		"examples/nico-local/bmc/run-bmc.sh":                        false,
+		"examples/nico-local/bmc/vm-nico-bmc.service":               false,
+		"examples/nico-local/bmc-mock/vmctl-bmc-runtime.patch":      false,
+		"examples/nico-local/node/Image.pkr.hcl":                    false,
+		"examples/nico-local/node-arm64/Image.pkr.hcl":              false,
+		"examples/nico-local/dpu/Image.pkr.hcl":                     false,
+		"examples/nico-local/dpu/machine-interface-id.sh":           false,
+		"examples/nico-local/dpu/run-scout.sh":                      false,
+		"examples/nico-local/dpu/vm-nico-dpu-agent.service":         false,
+		"examples/nico-local/dpu/vm-nico-dpu-agent-scout.conf":      false,
+		"examples/nico-local/dpu/vm-nico-dpu-scout.service":         false,
+		"examples/nico-local/dpu/vm-nico-dhcp-server.service":       false,
+		"examples/nico-local/dpu/vm-nico-metadata.service":          false,
+		"examples/nico-local/dpu/run-metadata-relay.py":             false,
+		"examples/nico-local/dpu/prepare-interfaces.sh":             false,
+		"examples/nico-local/dpu/vm-nico-agent-filesystem.conf":     false,
+		"examples/nico-local/k8s/networks.yaml":                     false,
+		"examples/nico-local/k8s/router.yaml":                       false,
+		"examples/nico-local/router/Dockerfile":                     false,
+		"examples/nico-local/build-router.sh":                       false,
+		"examples/nico-local/k8s/dhcp-relay.yaml":                   false,
+		"examples/nico-local/k8s/pxe-patch.json":                    false,
+		"examples/nico-e2e/images/dpu-agent/Dockerfile":             false,
+		"examples/nico-e2e/images/dhcp-server/Dockerfile":           false,
+		"examples/nico-local/build-pxe-builder.sh":                  false,
 	}
 	contents := map[string]string{}
 	tarReader := tar.NewReader(gzipReader)
@@ -282,11 +278,6 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			name == "examples/nico-local/node/Image.pkr.hcl" || name == "examples/nico-local/node-arm64/Image.pkr.hcl" ||
 			name == "examples/nico-local/dpu-target/Image.pkr.hcl" ||
 			name == "examples/nico-local/bmc/run-bmc.sh" || name == "examples/nico-local/bmc/vm-nico-bmc.service" ||
-			name == "examples/nico-local/bmc-mock/configurable-dpu-firmware.patch" ||
-			name == "examples/nico-local/bmc-mock/persistent-libvirt-boot-order.patch" ||
-			name == "examples/nico-local/bmc-mock/vm-restart-boot-order.patch" ||
-			name == "examples/nico-local/bmc-mock/hpe-warm-reset.patch" ||
-			name == "examples/nico-local/bmc-mock/bmc-event-log.patch" ||
 			name == "examples/nico-local/bmc-mock/vmctl-bmc-runtime.patch" ||
 			name == "examples/nico-local/dpu/Image.pkr.hcl" || name == "examples/nico-local/dpu/machine-interface-id.sh" || name == "examples/nico-local/dpu/run-scout.sh" ||
 			name == "examples/nico-local/dpu/vm-nico-dpu-agent.service" ||
@@ -386,7 +377,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	}
 	imageMetadata := map[string][]string{
 		"bmc/Image.pkr.hcl": {
-			`vm_format     = "qcow2"`, `vm_arch       = "x86_64"`, `vm_cpus       = "1"`,
+			`vm_format     = "qcow2"`, `vm_arch       = var.nico_bmc_arch`, `vm_cpus       = "1"`,
 			`vm_memory_mib = "1024"`, `vm_ssh_user   = "vm"`, "/run/vm-nico-bmc-ready",
 		},
 		"node/Image.pkr.hcl": {
@@ -573,7 +564,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if !strings.Contains(contents["examples/nico-local/node-arm64/Image.pkr.hcl"], `vm_memory_mib = "16384"`) {
 		t.Error("ARM64 PXE host does not reserve enough memory to unpack Scout")
 	}
-	for recipe, architecture := range map[string]string{"bmc": "x86_64", "node": "x86_64", "node-arm64": "aarch64", "dpu": "aarch64", "dpu-target": "aarch64"} {
+	for recipe, architecture := range map[string]string{"node": "x86_64", "node-arm64": "aarch64", "dpu": "aarch64", "dpu-target": "aarch64"} {
 		if !strings.Contains(contents["examples/nico-local/"+recipe+"/Image.pkr.hcl"], `vm_arch       = "`+architecture+`"`) {
 			t.Errorf("%s recipe is missing vmctl architecture metadata", recipe)
 		}
@@ -637,14 +628,9 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("BMC image is missing firmware/power contract %q", requiredContract)
 		}
 	}
-	for _, requiredContract := range []string{"patch --forward --batch --fuzz=0", "configurable-dpu-firmware.patch", "persistent-libvirt-boot-order.patch", "vmctl-bmc-runtime.patch", "tar --exclude=.git", `"$patched_source"`} {
+	for _, requiredContract := range []string{"patch --forward --batch --fuzz=0", "vmctl-bmc-runtime.patch", "tar --exclude=.git", `"$patched_source"`} {
 		if !strings.Contains(contents["examples/nico-local/build-bmc-mock.sh"], requiredContract) {
 			t.Errorf("BMC builder is missing isolated patch contract %q", requiredContract)
-		}
-	}
-	for _, requiredContract := range []string{"dpu_bmc_firmware", "DpuFirmwareVersions"} {
-		if !strings.Contains(contents["examples/nico-local/bmc-mock/configurable-dpu-firmware.patch"], requiredContract) {
-			t.Errorf("bmc-mock firmware patch is missing upstream simulator fix %q", requiredContract)
 		}
 	}
 	// NICo verifies restarts through timestamped HPE manager IEL entries.
@@ -652,15 +638,6 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	for _, requiredContract := range []string{"record_backend_reset_completed", `INTEGRATED_EVENT_LOG: &str = "IEL"`, "Created%20ge%20", "Server reset.", "failed backend command is not a completed reset"} {
 		if !strings.Contains(contents["examples/nico-local/bmc-mock/vmctl-bmc-runtime.patch"], requiredContract) {
 			t.Errorf("bmc-mock runtime patch is missing contract %q", requiredContract)
-		}
-	}
-	// Upstream vmctl's boot-order patch: persistent BootOrder reaches the
-	// libvirt backend and is re-applied before every boot-capable power
-	// action, so network-first hosts network-boot on every NICo restart, not
-	// only the first (vmctl's network-boot request is one-shot).
-	for _, requiredContract := range []string{"persistent_boot_selection", "resolve_persistent_boot_selection", "reapply_effective_boot_order", "On | ForceOn | GracefulRestart | ForceRestart | PowerCycle"} {
-		if !strings.Contains(contents["examples/nico-local/bmc-mock/persistent-libvirt-boot-order.patch"], requiredContract) {
-			t.Errorf("bmc-mock boot-order patch is missing upstream simulator fix %q", requiredContract)
 		}
 	}
 	if strings.Contains(contents["examples/nico-local/run.sh"], "nico_forge_root_ca") ||
@@ -713,7 +690,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 	if !strings.Contains(contents["examples/nico-local/verify-power-control.sh"], "https://127.0.0.1:8443/redfish/v1/") {
 		t.Error("BMC power verification does not use the same Redfish port as NICo Site Explorer")
 	}
-	for _, requiredContract := range []string{"--detach --replace", "podman wait", "</dev/tcp/127.0.0.1/8443", "touch \"$ready_file\""} {
+	for _, requiredContract := range []string{"--detach --replace", "podman wait", `</dev/tcp/127.0.0.1/"$1"`, "touch \"$ready_file\""} {
 		if !strings.Contains(contents["examples/nico-local/bmc/run-bmc.sh"], requiredContract) {
 			t.Errorf("BMC runner does not enforce self-healing readiness contract %q", requiredContract)
 		}
@@ -943,7 +920,7 @@ func TestManagedHostArchiveContainsSourceInputsOnly(t *testing.T) {
 			t.Errorf("%s does not select KVM or TCG from the managed-host architecture", asset)
 		}
 		for _, imageContract := range []string{
-			"releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-amd64.img",
+			"releases/noble/release-20260814/ubuntu-24.04-server-cloudimg-",
 			`iso_checksum         = "file:https://cloud-images.ubuntu.com/releases/noble/release-20260814/SHA256SUMS"`,
 		} {
 			if !strings.Contains(contents["examples/nico-local/"+asset], imageContract) {
@@ -1771,5 +1748,55 @@ func TestDeployDryRunScalesAndPartitionsManagedHosts(t *testing.T) {
 		if host.ForceInjected != (index < 2) {
 			t.Errorf("host %d force-injected = %t", index+1, host.ForceInjected)
 		}
+	}
+}
+
+func TestNativeHostSetupPreservesCompatibilityOnFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		supported bool
+		status    int
+	}{
+		{"legacy", false, 0}, {"native", true, 0}, {"failed-native", true, 42},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			vm := filepath.Join(root, "vm")
+			help := "exit 1"
+			if tc.supported {
+				help = "echo --native-devices"
+			}
+			if err := os.WriteFile(vm, []byte("#!/bin/sh\n"+help+"\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			script := configureHostPolicyRemoteScript(vm, 1000)
+			_, native, found := strings.Cut(script, "# New runtimes own native-device installation.")
+			if !found {
+				t.Fatal("missing native setup boundary")
+			}
+			prefix := fmt.Sprintf(`set -euo pipefail
+vm_binary=%s
+runtime_uid=1000
+profile_path=/fixture/compatibility-profile
+sudo_cmd() {
+  printf '%%s\n' "$*"
+  if [ "$1" = "$vm_binary" ]; then return %d; fi
+}
+`, shellQuote(vm), tc.status)
+			output, err := exec.Command("bash", "-c", prefix+"# New runtimes own native-device installation."+native).CombinedOutput()
+			if (err != nil) != (tc.status != 0) {
+				t.Fatalf("unexpected result: %v\n%s", err, output)
+			}
+			want := ""
+			if tc.supported {
+				want = vm + " host setup --apply --development --native-devices --skip-deps --user-id 1000\n"
+				if tc.status == 0 {
+					want += "apparmor_parser -R /fixture/compatibility-profile\nrm -- /fixture/compatibility-profile\n"
+				}
+			}
+			if string(output) != want {
+				t.Fatalf("calls = %q, want %q", output, want)
+			}
+		})
 	}
 }

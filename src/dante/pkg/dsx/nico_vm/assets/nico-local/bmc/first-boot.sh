@@ -62,7 +62,9 @@ VendorClassIdentifier=NVIDIA/BF/BMC
 EOF
 fi
 netplan apply
-timedatectl ntp-servers "$interface" 192.168.50.253
+if [ -n "${BMC_NTP_SERVER-192.168.50.253}" ]; then
+  timedatectl ntp-servers "$interface" "${BMC_NTP_SERVER-192.168.50.253}"
+fi
 if [ "$BMC_MACHINE_ROLE" = host ]; then
   : "${NICO_REDFISH_HOST_MAC:?NICO_REDFISH_HOST_MAC is required for a host BMC}"
 fi

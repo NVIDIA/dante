@@ -99,13 +99,13 @@ type VMVolumeConfig struct {
 // orchestration-only, reconcile has field-specific behavior, restart preserves
 // the machine but recycles an active guest, and recreate requires stack teardown.
 type VMConfig struct {
-	MachineType   string                    `yaml:"machine_type,omitempty" stackdiff:"recreate"`
 	Image         string                    `yaml:"-" stackdiff:"recreate"`
 	ImageBuild    *VMImageBuildConfig       `yaml:"-" stackdiff:"recreate"`
 	imageObject   bool                      `yaml:"-"`
 	imageTagSet   bool                      `yaml:"-"`
 	Arch          string                    `yaml:"arch,omitempty" stackdiff:"recreate"`
 	Accelerator   string                    `yaml:"accelerator,omitempty" stackdiff:"restart"`
+	MachineType   string                    `yaml:"machine_type,omitempty" stackdiff:"recreate"`
 	CPUModel      string                    `yaml:"cpu_model,omitempty" stackdiff:"recreate"`
 	SMBIOS        *SMBIOSConfig             `yaml:"smbios,omitempty" stackdiff:"recreate"`
 	NICModel      string                    `yaml:"nic_model,omitempty" stackdiff:"recreate"`
