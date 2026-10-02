@@ -117,13 +117,17 @@ check "nico-api successfully authenticates to event-bus as carbide-event-bus" ba
 "
 
 echo "== mTLS client cert auth (MQTT listener, nats-mtls) =="
+# TLS 1.3 can deliver the client-certificate rejection after s_client has
+# verified the server certificate. Keep reading after stdin closes so neither
+# an early EOF nor a server-verification success hides that alert.
 check "server rejects connection without a client cert" bash -c "
   CIP=\$($KC -n event-bus-csc get svc nats-mtls -o jsonpath='{.spec.clusterIP}')
   CRT=\$(mktemp -d)
   $KC -n event-bus-csc get secret event-bus-mtls-certificate-generic-client -o jsonpath='{.data.ca\.crt}' | base64 -d > \$CRT/ca.crt
-  out=\$(echo | timeout 5 openssl s_client -connect \$CIP:1883 -CAfile \$CRT/ca.crt 2>&1)
+  rc=0
+  out=\$(echo | timeout 5 openssl s_client -ign_eof -verify_return_error -connect \$CIP:1883 -CAfile \$CRT/ca.crt 2>&1) || rc=\$?
   rm -rf \$CRT
-  echo \"\$out\" | grep -q 'certificate required'
+  [ \"\$rc\" -eq 1 ] && echo \"\$out\" | grep -q 'certificate required'
 "
 check "server accepts connection with a valid client cert" bash -c "
   CIP=\$($KC -n event-bus-csc get svc nats-mtls -o jsonpath='{.spec.clusterIP}')
@@ -131,9 +135,12 @@ check "server accepts connection with a valid client cert" bash -c "
   $KC -n event-bus-csc get secret event-bus-mtls-certificate-generic-client -o jsonpath='{.data.tls\.crt}' | base64 -d > \$CRT/tls.crt
   $KC -n event-bus-csc get secret event-bus-mtls-certificate-generic-client -o jsonpath='{.data.tls\.key}' | base64 -d > \$CRT/tls.key
   $KC -n event-bus-csc get secret event-bus-mtls-certificate-generic-client -o jsonpath='{.data.ca\.crt}' | base64 -d > \$CRT/ca.crt
-  out=\$(echo | timeout 5 openssl s_client -connect \$CIP:1883 -cert \$CRT/tls.crt -key \$CRT/tls.key -CAfile \$CRT/ca.crt 2>&1)
+  rc=0
+  out=\$(echo | timeout 5 openssl s_client -ign_eof -verify_return_error -connect \$CIP:1883 -cert \$CRT/tls.crt -key \$CRT/tls.key -CAfile \$CRT/ca.crt 2>&1) || rc=\$?
   rm -rf \$CRT
-  echo \"\$out\" | grep -q 'Verify return code: 0'
+  { [ \"\$rc\" -eq 0 ] || [ \"\$rc\" -eq 124 ]; } && \
+    echo \"\$out\" | grep -q 'Verify return code: 0' && \
+    ! echo \"\$out\" | grep -qi 'alert\|verify error'
 "
 
 echo

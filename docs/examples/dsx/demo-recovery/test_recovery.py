@@ -1,0 +1,202 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('recovery', Path(__file__).with_name('recovery.py'))
+r = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(r)
+
+
+class RecoverySafetyTests(unittest.TestCase):
+    def test_partial_shutdown_failure_restarts_prior_demo_without_replacing_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'demo'
+            root.mkdir()
+            (root / 'restore-result.json').write_text('{"result":"READY"}')
+            profile = {'root': str(root), 'payload_paths': ['state']}
+            manifest = {'host_contract': {}, 'logical_bytes': 1,
+                        'sha256': {'demo.tar.zst': '0' * 64}}
+            with patch.object(r, 'validate_bundle', return_value=(manifest, profile)), \
+                 patch.object(r, 'owned_root', return_value=root), \
+                 patch.object(r, 'host_contract', return_value={}), \
+                 patch.object(r, 'boot_id', return_value='same-boot'), \
+                 patch.object(r, 'unpack'), patch.object(r, 'scan_payload'), \
+                 patch.object(r, 'run'), \
+                 patch.object(r, 'vm_inventory', return_value=[{'id': 'prior'}]), \
+                 patch.object(r, 'stop_demo', side_effect=RuntimeError('shutdown failed')), \
+                 patch.object(r, 'start_demo') as restart, \
+                 patch.object(r, 'exchange_payload') as exchange, \
+                 self.assertRaises(RuntimeError):
+                r.restore(Path(directory) / 'bundle', True)
+            restart.assert_called_once_with(profile)
+            exchange.assert_not_called()
+            self.assertEqual(r.read_json(root / 'restore-result.json')['result'], 'FAILED')
+
+    def test_failed_restore_does_not_recreate_a_previously_empty_stack(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'demo'
+            root.mkdir()
+            profile = {'root': str(root), 'payload_paths': ['state'],
+                       'daemon_service': 'vm.service', 'sidecar_services': ['ui.service']}
+            manifest = {'host_contract': {}, 'logical_bytes': 1,
+                        'sha256': {'demo.tar.zst': '0' * 64}}
+            with patch.object(r, 'validate_bundle', return_value=(manifest, profile)), \
+                 patch.object(r, 'owned_root', return_value=root), \
+                 patch.object(r, 'host_contract', return_value={}), \
+                 patch.object(r, 'boot_id', return_value='same-boot'), \
+                 patch.object(r, 'unpack'), patch.object(r, 'scan_payload'), \
+                 patch.object(r, 'vm_inventory', return_value=[]), \
+                 patch.object(r, 'run') as execute, patch.object(r, 'stop_demo'), \
+                 patch.object(r, 'start_demo') as start, \
+                 patch.object(r, 'verify_commands', side_effect=RuntimeError('not ready')), \
+                 patch.object(r, 'exchange_payload') as exchange, \
+                 self.assertRaises(RuntimeError):
+                r.restore(Path(directory) / 'bundle', True)
+            start.assert_called_once_with(profile)
+            self.assertEqual(exchange.call_count, 2)
+            self.assertEqual([c.args[0] for c in execute.call_args_list][-2:],
+                             [['systemctl', '--user', 'start', 'vm.service'],
+                              ['systemctl', '--user', 'start', 'ui.service']])
+            result = r.read_json(root / 'restore-result.json')
+            self.assertEqual(result['result'], 'FAILED')
+            self.assertFalse(result['previous_demo_ready'])
+
+    def test_restore_can_replace_an_empty_vm_catalog(self):
+        profile = {'vm_client': '/demo/vm', 'stacks': ['demo'], 'stack_files': ['/demo/stack.yaml'],
+                   'daemon_service': 'demo.service', 'quiesce_commands': [['guest-shutdown']]}
+        with patch.object(r, 'vm_inventory', return_value=[]), patch.object(r, 'run') as execute:
+            r.stop_demo(profile, replacement=True)
+            self.assertEqual([c.args[0] for c in execute.call_args_list],
+                             [['systemctl', '--user', 'stop', 'demo.service']])
+
+    def test_capture_refuses_failed_application_quiesce_but_restore_can_continue(self):
+        profile = {'vm_client': '/demo/vm', 'stacks': ['demo'], 'stack_files': ['/demo/stack.yaml'],
+                   'daemon_service': 'demo.service', 'quiesce_commands': [['guest-shutdown']]}
+        vm = {'id': 'owned', 'stack': 'demo', 'state': 'stopped'}
+        def command(args, **kwargs):
+            if args == ['guest-shutdown']:
+                raise r.subprocess.CalledProcessError(1, args)
+        with patch.object(r, 'vm_inventory', return_value=[vm]), patch.object(r, 'run', side_effect=command), self.assertRaises(r.subprocess.CalledProcessError):
+            r.stop_demo(profile)
+        with patch.object(r, 'vm_inventory', return_value=[vm]), patch.object(r, 'run', side_effect=command) as execute:
+            r.stop_demo(profile, replacement=True)
+            self.assertEqual(execute.call_args_list[-1].args[0], ['systemctl', '--user', 'stop', 'demo.service'])
+
+    def test_console_stops_before_vms_and_starts_after_them(self):
+        profile = {'vm_client': '/demo/vm', 'stacks': ['demo'], 'stack_files': ['/demo/stack.yaml'],
+                   'daemon_service': 'demo.service', 'sidecar_services': ['console.service']}
+        with patch.object(r, 'vm_inventory', return_value=[]), patch.object(r, 'run') as execute:
+            r.stop_demo(profile)
+            self.assertEqual(execute.call_args_list[0].args[0], ['systemctl', '--user', 'stop', 'console.service'])
+            self.assertEqual(execute.call_args_list[-1].args[0], ['systemctl', '--user', 'stop', 'demo.service'])
+            execute.reset_mock()
+            r.start_demo(profile)
+            self.assertEqual(execute.call_args_list[0].args[0], ['systemctl', '--user', 'start', 'demo.service'])
+            self.assertEqual(execute.call_args_list[-1].args[0], ['systemctl', '--user', 'start', 'console.service'])
+
+    def test_path_escape_rejected(self):
+        for name in ['/etc/passwd', '../state', 'state/../../outside', '.', '']:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                r.relative_path(name)
+
+    def test_checksum_failure_does_not_run_teardown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p = Path(directory)
+            for name in ['demo.tar.zst', 'recovery.py', 'profile.json']:
+                (p / name).write_bytes(b'corrupted')
+            (p / 'manifest.json').write_text(json.dumps({'schema': r.SCHEMA,
+                'sha256': {name: '0' * 64 for name in ['demo.tar.zst', 'recovery.py', 'profile.json']}}))
+            with patch.object(r, 'stop_demo') as stop, self.assertRaises(ValueError):
+                r.restore(p, True)
+            stop.assert_not_called()
+
+    def test_ssh_upload_works_with_macos_rsync_and_a_local_path_with_spaces(self):
+        manifest = {'root': '/home/demo/demo-recovery', 'sha256': {'demo.tar.zst': 'a' * 64}}
+        def remote(args, **kwargs):
+            output = ''
+            if args[-1] == 'pwd': output = '/home/demo\n'
+            elif args[-1] == 'date +%s': output = '100\n'
+            elif args[-1].startswith('cat '): output = json.dumps({'result': 'READY', 'bundle_sha256': 'a' * 64, 'restored_at': '2026-01-01T00:00:00+00:00'})
+            return r.subprocess.CompletedProcess(args, 0, stdout=output)
+        with patch.object(r, 'validate_bundle', return_value=(manifest, {})), \
+             patch.object(r, 'run', side_effect=remote) as execute:
+            r.remote_restore('/Volumes/Demo Drive/golden', 'demo-host', True)
+        uploads = [c.args[0] for c in execute.call_args_list if c.args[0][0] == 'rsync']
+        self.assertEqual(len(uploads), 1)
+        self.assertNotIn('--protect-args', uploads[0])
+        self.assertIn('--partial', uploads[0])
+        self.assertEqual(uploads[0][-2], '/Volumes/Demo Drive/golden/')
+        self.assertEqual(uploads[0][-1], 'demo-host:.cache/dante-demo-kits/' + 'a' * 20 + '/')
+
+    def test_remote_job_success_requires_fresh_matching_ready_record(self):
+        manifest = {'root': '/home/demo/demo-recovery', 'sha256': {'demo.tar.zst': 'a' * 64}}
+        for record in [
+            {'result': 'FAILED'},
+            {'result': 'READY', 'bundle_sha256': 'b' * 64},
+            {'result': 'READY', 'bundle_sha256': 'a' * 64, 'restored_at': '1970-01-01T00:00:00+00:00'},
+        ]:
+            def remote(args, **kwargs):
+                output = ''
+                if args[-1] == 'pwd': output = '/home/demo\n'
+                elif args[-1] == 'date +%s': output = '100\n'
+                elif args[-1].startswith('cat '): output = json.dumps(record)
+                return r.subprocess.CompletedProcess(args, 0, stdout=output)
+            with self.subTest(record=record), \
+                 patch.object(r, 'validate_bundle', return_value=(manifest, {})), \
+                 patch.object(r, 'run', side_effect=remote), self.assertRaises(RuntimeError):
+                r.remote_restore('/bundle', 'demo-host', True)
+
+    def test_missing_replacement_flag_blocks_ssh(self):
+        with patch.object(r, 'run') as execute, self.assertRaises(ValueError):
+            r.remote_restore('/does-not-matter', 'demo-host', False)
+        execute.assert_not_called()
+
+    def test_ssh_option_and_shell_injection_rejected(self):
+        for host in ['-oProxyCommand=bad', 'host;reboot', 'host $(reboot)', 'host\nreboot']:
+            with self.subTest(host=host), patch.object(r, 'run') as execute, self.assertRaises(ValueError):
+                r.remote_restore('/does-not-matter', host, True)
+            execute.assert_not_called()
+
+    def test_missing_application_checks_cannot_report_ready(self):
+        with self.assertRaises(ValueError):
+            r.verify_commands({})
+
+    def test_overlapping_payload_and_control_files_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / 'demo'
+            root.mkdir()
+            (root / 'owner.json').write_text(json.dumps({'owner': r.OWNER}))
+            profile = {'root': str(root), 'vm_client': str(root / 'vm'),
+                       'daemon_service': 'demo.service'}
+            for paths in [['state', 'state/images'], ['state', 'state'], ['owner.json'], []]:
+                with self.subTest(paths=paths), self.assertRaises(ValueError):
+                    r.owned_root(dict(profile, payload_paths=paths))
+
+    def test_partial_replacement_failure_restores_original_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, stage, backup = [Path(directory) / x for x in ['root', 'stage', 'backup']]
+            for d in [root, stage, backup]:
+                d.mkdir()
+            for name in ['one', 'two']:
+                (root / name).write_text('original-' + name)
+                (stage / name).write_text('replacement-' + name)
+            original_rename = Path.rename
+            def fail_second(source, destination):
+                if source == stage / 'two':
+                    raise OSError('injected second file installation failure')
+                return original_rename(source, destination)
+            with patch.object(Path, 'rename', fail_second), self.assertRaises(OSError):
+                r.exchange_payload(root, stage, backup, ['one', 'two'])
+            for name in ['one', 'two']:
+                self.assertEqual((root / name).read_text(), 'original-' + name)
+                self.assertEqual((stage / name).read_text(), 'replacement-' + name)
+            self.assertEqual(list(backup.iterdir()), [])
+
+
+if __name__ == '__main__':
+    unittest.main()
