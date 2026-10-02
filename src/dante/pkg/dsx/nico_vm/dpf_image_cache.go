@@ -12,7 +12,6 @@ import (
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/imagecache"
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
-	"github.com/nvidia/dante/src/dante/pkg/dsx/nico_lab"
 	danteexec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
@@ -25,8 +24,8 @@ type DPFBuildSupportImagesRequest struct {
 	ImageRegistry    cachetypes.Config
 }
 
-func DPFSupportImageInventory(req DPFBuildSupportImagesRequest) ([]nico_lab.ImageSpec, error) {
-	specs := []nico_lab.ImageSpec{
+func DPFSupportImageInventory(req DPFBuildSupportImagesRequest) ([]cachetypes.ImageSpec, error) {
+	specs := []cachetypes.ImageSpec{
 		{Key: "nico-dpf-bmc-mock", Name: "bmc-mock", Path: "bmc-mock", Tag: "nico-local-921fe91f7826-vm"},
 		{Key: "nico-dpf-ovs-cni", Name: "nico-local-ovs-cni", Path: "nico-local-ovs-cni", Tag: "0.0.1", Platform: "linux/arm64"},
 	}
