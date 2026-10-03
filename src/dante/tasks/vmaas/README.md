@@ -606,3 +606,21 @@ tasks:
 Publish compatible images at these references before using the example.
 These settings do not change a worker's containerd sandbox image; Pod pull
 Secrets do not authenticate containerd's sandbox image pull.
+
+### Kamaji DataStore readiness schema
+
+When upgrading an existing Kamaji release, `deploy-kamaji` stages the
+selected chart once and uses that same chart for the Helm upgrade. Before
+starting the upgraded operator, it adds only missing DataStore status
+fields (`conditions`, `observedGeneration`, and `ready`) from that chart's
+individual DataStore CRD file. Helm does not upgrade existing CRDs itself.
+
+This bounded repair preserves existing spec validation and webhook
+configuration. Conflicting field definitions or storage versions fail
+before mutation; UID and resourceVersion checks reject concurrent changes.
+Original CRDs are saved with mode0600 under
+`~/.dante/vmaas/kamaji-crd-backups/`. A metadata-only update requests normal
+DataStore reconciliation after a repair. The task waits for genuine ready
+status at the current generation before completing. Older selected charts
+without this readiness contract retain their existing DataStore check.
+This does not replace or fully upgrade the chart's other CRD schemas.

@@ -16,7 +16,9 @@ import (
 // release describes one Helm release this package installs. Same small
 // self-contained pattern as pkg/dsx/launchlayer and pkg/dsx/eventbus.
 type release struct {
-	valuesFiles []string
+	// prepareChartScript runs against the same staged chart used for installation.
+	prepareChartScript string
+	valuesFiles        []string
 	// finalValues enforces the temporary first-install FRR CRD bootstrap guard.
 	finalValues []string
 	name        string
@@ -101,7 +103,7 @@ func releaseScript(r release) (string, map[string]string) {
 	}
 	chartRef := r.chartRef
 	var valuesArgs []string
-	if len(r.chartValuesFiles) > 0 {
+	if len(r.chartValuesFiles) > 0 || r.prepareChartScript != "" {
 		chartName := path.Base(strings.TrimSuffix(r.chartRef, "/"))
 		pullArgs := "helm pull " + shellQuote(r.chartRef)
 		if r.version != "" {
@@ -114,6 +116,9 @@ func releaseScript(r release) (string, map[string]string) {
 				chartRef, shellQuote(file), r.chartRef, r.version, file)
 			valuesArgs = append(valuesArgs, "-f", chartRef+"/"+file)
 		}
+	}
+	if r.prepareChartScript != "" {
+		script.WriteString(r.prepareChartScript)
 	}
 	inlineIndex := 0
 	appendInlineValues := func(values []string) {
@@ -156,7 +161,7 @@ esac
 	)
 
 	helmArgs := append(append([]string{}, kubeconfigArgs...), "upgrade", "--install", r.name, chartRef, "--namespace", r.namespace, "--create-namespace")
-	if r.version != "" && len(r.chartValuesFiles) == 0 {
+	if r.version != "" && len(r.chartValuesFiles) == 0 && r.prepareChartScript == "" {
 		helmArgs = append(helmArgs, "--version", r.version)
 	}
 	helmArgs = append(helmArgs, valuesArgs...)

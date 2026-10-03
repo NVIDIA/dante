@@ -4,6 +4,7 @@
 package vmaas
 
 import (
+	_ "embed"
 	"fmt"
 	"sort"
 	"strings"
@@ -68,17 +69,29 @@ func DeployKamaji(client nico.Client, req KamajiRequest) error {
 	if err != nil {
 		return err
 	}
-	if err := deployRelease(client, release{
+	script, environment := releaseScript(release{
 		name: "kamaji", namespace: req.Namespace,
 		chartRef: KamajiChartRef, version: req.Version,
 		values: []string{values}, valuesFiles: req.ValuesFiles,
-	}); err != nil {
+		prepareChartScript: kamajiDataStoreSchemaScript(),
+	})
+	environment["DANTE_KAMAJI_NAMESPACE"] = req.Namespace
+	environment["DANTE_KAMAJI_DATASTORE"] = req.DataStore
+	if err := client.RunScript(script+kamajiReadyScript, environment); err != nil {
 		return fmt.Errorf("vmaas.DeployKamaji: %w", err)
 	}
-	return client.RunScript(kamajiReadyScript, map[string]string{
-		"DANTE_KAMAJI_NAMESPACE": req.Namespace,
-		"DANTE_KAMAJI_DATASTORE": req.DataStore,
-	})
+	return nil
+}
+
+//go:embed assets/kamaji-datastore-schema.py
+var kamajiDataStoreSchemaHelper string
+
+func kamajiDataStoreSchemaScript() string {
+	return `DANTE_KAMAJI_DATASTORE_READY_REQUIRED="$(python3 - "$chart_dir/kamaji/crds" <<'DANTE_KAMAJI_SCHEMA_PY'
+` + kamajiDataStoreSchemaHelper + `
+DANTE_KAMAJI_SCHEMA_PY
+)" || exit 1
+`
 }
 
 const kamajiReadyScript = `
@@ -121,6 +134,17 @@ for attempt in $(seq 1 60); do
   sleep 5
 done
 microk8s kubectl get datastore "$ds"
+if [ "${DANTE_KAMAJI_DATASTORE_READY_REQUIRED:-0}" = "1" ]; then
+  echo "kamaji: waiting for DataStore validation readiness"
+  microk8s kubectl wait --for=jsonpath='{.status.ready}'=true --timeout=300s "datastore/$ds"
+  microk8s kubectl get datastore "$ds" -o json | python3 -c '
+import json,sys
+value=json.load(sys.stdin)
+status=value.get("status", {})
+if status.get("ready") is not True or status.get("observedGeneration") != value["metadata"]["generation"]:
+    raise SystemExit("POSTCONDITION FAILED: DataStore readiness is stale or false")
+'
+fi
 `
 
 // render substitutes DANTE_* placeholders and refuses to hand back a

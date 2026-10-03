@@ -54,6 +54,49 @@ Out of scope for this port: scripts 24-26 and the hostinband/zero-DPU
 segment fix, which are tracked separately and are not required for
 `deploy-launch-layer` to succeed.
 
+## CSC validation helper image
+
+`validate-launch-layer-csc.helper_pod.image` selects the Postgres image used
+by both temporary SQL validation Pods. Set `helper_pod.pull_secret_name`
+to an existing image-pull Secret in `launchlayer-csc` when that image
+requires authentication. The task verifies the Secret type before any
+validation Pod starts; it does not create credentials or change service
+accounts. Empty fields preserve `postgres:16-alpine` and the existing
+credential behavior. The validation still checks live service readiness,
+rendered Vault configuration, and real SQL connections.
+
+```yaml
+tasks:
+  validate-launch-layer-csc:
+    helper_pod:
+      image: nvcr.io/example/team/postgres:16-alpine
+      pull_secret_name: runtime-pulls
+```
+
+## DH validation helper images
+
+`validate-launch-layer-dh` supports separate images for SQL and HTTP checks.
+Both selections verify any configured pull Secret in `launchlayer-dh` before
+starting a validation Pod. Images must contain `psql` and `curl`, respectively.
+
+| Parameter | Default | Purpose |
+| --- | --- | --- |
+| `helper_pod.image` | `postgres:16-alpine` | SQL and migration checks |
+| `helper_pod.pull_secret_name` | Empty | Existing namespace-local SQL image pull Secret |
+| `http_helper_pod.image` | `curlimages/curl:8.10.1` | Live inventory HTTP check |
+| `http_helper_pod.pull_secret_name` | Empty | Existing namespace-local HTTP image pull Secret |
+
+```yaml
+tasks:
+  validate-launch-layer-dh:
+    helper_pod:
+      image: nvcr.io/example/team/postgres:16-alpine
+      pull_secret_name: runtime-pulls
+    http_helper_pod:
+      image: nvcr.io/example/team/curl:8.10.1
+      pull_secret_name: runtime-pulls
+```
+
 ## Choosing the LaunchLayer version
 
 Every release these tasks install (`csc` on the CSC tier, `inventory` on the

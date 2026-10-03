@@ -59,7 +59,7 @@ def validate_machine(machine, admin_id):
         raise ValueError("ToR is missing a native DPU uplink")
     admin = [nic for nic in machine["nics"] if nic.get("network_name") == ADMIN]
     if len(admin) != 1 or admin[0].get("mac", "").lower() != MAC or admin[0].get("network_id") != admin_id:
-        raise ValueError("ToR needs the reserved admin NIC; for an existing ARM VM, stop only the owned ToR, attach the admin network with MAC " + MAC + ", then restart it")
+        raise ValueError("ToR needs the reserved admin NIC; add the admin network with MAC " + MAC + " to the owned stack manifest and reconcile the stack, allowing only the ToR restart")
     if machine.get("state") != "running":
         raise ValueError("modeled-DPF ToR is not running")
 
