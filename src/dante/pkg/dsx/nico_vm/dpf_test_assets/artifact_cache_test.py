@@ -240,11 +240,14 @@ else:
         results = []
         for name in ("first-deployment", "second-deployment"):
             source = self.root / name
-            for helper in ("bmc-proxy", "registry-proxy"):
-                path = source / "examples/nico-local-dpf/src" / helper / "main.go"
-                path.parent.mkdir(parents=True)
-                original = ASSETS / "reference/examples/nico-local-dpf/src" / helper / "main.go.txt"
-                path.write_bytes(original.read_bytes())
+            for helper in ("bmc-proxy", "registry-proxy", "firmware-installer"):
+                for original in (ASSETS / "reference/examples/nico-local-dpf/src" / helper).glob("*.go.txt"):
+                    path = source / "examples/nico-local-dpf/src" / helper / original.stem
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(original.read_bytes())
+            dpu = source / "examples/nico-local-dpf/dpu"
+            dpu.mkdir()
+            (dpu / "Image.pkr.hcl").write_bytes((ASSETS.parents[1] / "nico_dpf/assets/dpu/Image.pkr.hcl").read_bytes())
             adapter.configure(source)
             files = sorted(source.rglob("*.go"))
             before = [path.read_bytes() for path in files]
@@ -252,7 +255,7 @@ else:
             self.assertEqual(before, [path.read_bytes() for path in files])
             results.append(before)
         self.assertEqual(results[0], results[1])
-        bmc = results[0][0].decode()
+        bmc = next(path for path in files if path.name == "main.go" and path.parent.name == "bmc-proxy").read_text()
         self.assertIn('danteRuntimePath("DANTE_DPF_MEDIA_DIRECTORY", "/var/lib/nico-local/dpf-media")', bmc)
         self.assertIn('danteRuntimePath("DANTE_DPF_INSTALLER_TEMPLATE", "/usr/share/nico-local/boot-artifacts/dpu-installer-template.img")', bmc)
         self.assertIn('if value := os.Getenv(variable); value != ""', bmc)

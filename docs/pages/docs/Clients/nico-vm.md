@@ -81,6 +81,15 @@ ARM64 hosts use their own native QEMU/device artifacts; AMD64 host artifacts
 require separate builds. ARM64 DPU helpers remain ARM64 when their managed
 hosts use AMD64, and pure Go helpers can be cross-compiled.
 
+DPF installation completion is tied to the current accepted media request.
+The BMC retains verified installed-disk boot completion across proxy restarts
+and the DPU agent's system reset, and clears it when another request is
+accepted. The installed guest waits for that durable acknowledgment before
+starting `dpu-agent`; an unavailable or mismatched acknowledgment prevents the
+agent from starting. Rebuild the affected helper, DPU/BFB and PXE artifacts and
+recreate the DPF workspace to adopt this change. Updating the source does not
+modify an already running installation.
+
 Copied Ubuntu root recipes declare their `ubuntu_image_checksum` values as
 `vm_cache_remote_inputs`. Before looking up either cache, vmctl hashes the
 current public HTTPS checksum document, so an upstream image update changes

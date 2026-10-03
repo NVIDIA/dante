@@ -536,6 +536,7 @@ It leaves Kubernetes and konnectivity versions at their task-configured values.
 | `konnectivity_server_repository` | Full proxy-server image repository without tag | Kamaji default |
 | `konnectivity_agent_repository` | Full proxy-agent image repository without tag | Kamaji default |
 | `pull_secret_name` | Existing Docker registry Secret in the host tenant namespace | No extra credentials |
+| `pull_secret_namespaces` | Additional tenant namespaces to receive that mirror Secret after the API is ready; explicitly including `launchlayer` enables UUID-only VPC reflection | Empty: copy only to `kube-system` |
 
 When a pull Secret is selected, Dante attaches it to a dedicated host-side
 control-plane ServiceAccount. For a new control plane it first starts only the
@@ -545,6 +546,40 @@ does it enable the requested addons. This bootstrap does not wait for a worker
 or addon Pod before installing its credentials. Existing control planes keep
 their running addons while credentials are refreshed. Existing readiness
 checks still run after the complete control-plane manifest is applied.
+
+To prepare mirrored tenant releases during a complete workflow, explicitly list
+their namespaces under `images.pull_secret_namespaces`. The selected host-side
+mirror Secret must already exist. It must have a different name from the
+private VMaaS pull Secret. Dante verifies that the tenant API server and cluster
+UID differ from the host before copying credentials. It preflights every
+destination, preserves identical unmanaged Secrets, and refuses conflicting
+unmanaged Secrets. Updates to its own copies preserve unrelated metadata and
+use `resourceVersion` checks. Credential data is never put in process arguments
+or logs.
+
+```yaml
+tasks:
+  create-vmaas-tenant-control-plane:
+    images:
+      pull_secret_name: dante-runtime-registry
+      pull_secret_namespaces:
+        - cdi
+        - default
+        - launchlayer
+        - reflector
+        - longhorn-system
+        - kyverno
+        - gpu-operator
+  install-vmaas-tenant-virtualization:
+    cdi_pull_secret_name: dante-runtime-registry
+```
+
+`kube-system` is always included. Only an explicitly selected `launchlayer`
+copy receives Reflector annotations, restricted to UUID namespace names. The
+tenant Reflector must then be installed before VPC importer/clone Pods rely on
+those copies. This prepares mirror credentials before the SDN and virtualization
+tasks without replacing the private KubeVirt/SDN credentials or changing image
+repositories. Existing empty-list behavior remains unchanged.
 
 `deploy-vmaas-jump-server.image` selects a full image reference and defaults
 to `ubuntu:24.04`. Its optional `pull_secret_name` names an existing Secret in

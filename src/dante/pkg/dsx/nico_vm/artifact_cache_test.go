@@ -6,6 +6,7 @@ package nico_vm
 import (
 	"os"
 	"os/exec"
+	"runtime"
 	"testing"
 
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
@@ -28,6 +29,20 @@ func TestVMArtifactCacheEnvironment(t *testing.T) {
 	env, err := VMArtifactCacheEnvironment(cachetypes.Config{})
 	if err != nil || env["DANTE_VM_ARTIFACT_REGISTRY"] != "" || env["DANTE_VM_ARTIFACT_PUBLISH"] != "false" {
 		t.Fatalf("default cache must be disabled: %v, %v", env, err)
+	}
+}
+
+func TestDPFCompletionProtocol(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the copied firmware helper uses Linux block-device interfaces")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is required for completion protocol tests")
+	}
+	command := exec.Command("python3", "dpf_test_assets/completion_test.py", "-v")
+	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("completion protocol tests: %v\n%s", err, output)
 	}
 }
 

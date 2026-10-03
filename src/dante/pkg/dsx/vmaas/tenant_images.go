@@ -4,6 +4,7 @@
 package vmaas
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -15,6 +16,9 @@ import (
 
 func tenantImageManifest(manifest string, req TenantControlPlaneRequest) (string, error) {
 	images := req.Images
+	if err := validateTenantSecretNamespaces(req); err != nil {
+		return "", err
+	}
 	if images.ControlPlaneRepository == "" && images.CoreDNSRepository == "" && images.CoreDNSTag == "" && images.KonnectivityServerRepository == "" && images.KonnectivityAgentRepository == "" && images.PullSecretName == "" {
 		return manifest, nil
 	}
@@ -98,6 +102,9 @@ func tenantBootstrapManifest(full string) (string, error) {
 // prepareTenantImageCredentials keeps bootstrap independent of CoreDNS or a
 // worker node. Credentials are supplied by an existing host namespace Secret.
 func prepareTenantImageCredentials(client nico.Client, req TenantControlPlaneRequest, full string) error {
+	if err := validateTenantSecretNamespaces(req); err != nil {
+		return err
+	}
 	if req.Images.PullSecretName == "" {
 		return nil
 	}
@@ -105,15 +112,22 @@ func prepareTenantImageCredentials(client nico.Client, req TenantControlPlaneReq
 	if err != nil {
 		return err
 	}
+	namespaces, err := json.Marshal(req.Images.PullSecretNamespaces)
+	if err != nil {
+		return err
+	}
 	return client.RunScript(tenantImageCredentialsScript, map[string]string{
 		"DANTE_TENANT_NAMESPACE": req.Namespace, "DANTE_TENANT_NAME": req.Name,
 		"DANTE_IMAGE_SECRET": req.Images.PullSecretName, "DANTE_IMAGE_SERVICE_ACCOUNT": tenantImageServiceAccount(req),
 		"DANTE_KUBECONFIG_SECRET": KubeconfigSecretName(req.Name), "DANTE_TCP_BOOTSTRAP": bootstrap,
-		"DANTE_TCP_TIMEOUT": fmt.Sprint(req.TimeoutSeconds),
+		"DANTE_TCP_TIMEOUT":                fmt.Sprint(req.TimeoutSeconds),
+		"DANTE_IMAGE_SECRET_NAMESPACES":    string(namespaces),
+		"DANTE_IMAGE_REFLECTOR_SOURCE":     ReflectorSourceNamespace,
+		"DANTE_IMAGE_REFLECTOR_NAMESPACES": ReflectorAutoNamespaces,
 	})
 }
 
-const tenantImageCredentialsScript = `
+var tenantImageCredentialsScript = `
 set -euo pipefail
 export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
 ns=${DANTE_TENANT_NAMESPACE}
@@ -147,12 +161,18 @@ PYCONF
  sleep 5
 done
 tk() { microk8s kubectl --kubeconfig "$work/tenant.conf" "$@"; }
+if [ "${DANTE_IMAGE_SECRET_NAMESPACES:-null}" != null ] && [ "${DANTE_IMAGE_SECRET_NAMESPACES:-[]}" != '[]' ]; then
+ DANTE_TENANT_KUBECONFIG="$work/tenant.conf" python3 - <<'PYNS'
+` + tenantSecretNamespacesPython + `
+PYNS
+else
 microk8s kubectl -n "$ns" get secret "$secret" -o json | python3 -c '
 import json,sys
 obj=json.load(sys.stdin)
 obj={"apiVersion":"v1","kind":"Secret","type":obj["type"],"data":obj["data"],"metadata":{"name":obj["metadata"]["name"],"namespace":"kube-system","labels":{"app.kubernetes.io/managed-by":"dante"}}}
 print(json.dumps(obj))
 ' | tk apply -f - >/dev/null
+fi
 # Both controller implementations preserve unrelated service-account fields.
 # Seed the accounts before applying addons, so their first Pods inherit auth.
 for account in coredns konnectivity-agent; do

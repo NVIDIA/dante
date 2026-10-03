@@ -23,6 +23,8 @@ class PreparationTests(unittest.TestCase):
         adapter.mkdir()
         (adapter / "helper-cache.sh").write_text("# fixture helper\n")
         (adapter / "configure-helpers.py").write_text("def configure(source): pass\n")
+        for name in ("bmc-completion.go.txt", "firmware-completion.go.txt", "nico-local-firmware-ack.service"):
+            (adapter / name).write_text("fixture completion adapter\n")
         self.original = b"module github.com/nvidia-dev/vmctl/devices/test\n"
         (self.reference / "module.txt").write_bytes(self.original)
         self.manifest = {"files": [{"path": "devices/test/go.mod", "storage": "module.txt", "sha256": hashlib.sha256(self.original).hexdigest()}]}

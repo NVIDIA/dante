@@ -56,6 +56,13 @@ DANTE adaptations retained:
   Existing boot-firmware OCI imports use request-scoped registry credentials;
   firmware files declared by image recipes contribute to those image keys.
   No automatic firmware build/publication cache is added.
+- The copied DPF BMC helper durably records an installed-disk boot only after
+  independently verifying its current accepted request ID. Task completion and
+  boot progress retain that proof across the agent's intentional shutdown and
+  proxy restarts; accepting a different request clears it. A copied-image
+  systemd dependency requires the installed guest to receive the matching BMC
+  acknowledgment before starting `dpu-agent`. The raw reference is unchanged;
+  generated helper source and image recipe inputs invalidate affected caches.
 
 The old virtio/software-RDMA HWE adaptation is removed. The native DPU base
 uses the captured vendor-driver recipe, DMA kernel helper, guest packet
