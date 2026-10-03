@@ -954,6 +954,21 @@ stops after the Core linkage barrier. With `dpf.enabled`, it registers DPF
 Expected Machines, waits for DPF provisioning, and verifies DPU and host
 readiness without power or validation mutations.
 
+Before either flow, the stage preserves per-MAC root BMC credentials already
+readable by Forge, including passwords rotated by Site Explorer. If Forge
+cannot read a credential, Dante resolves the exact MAC and IP from Forge's
+interface inventory and verifies the configured credential with a Redfish
+session before supplying it. Missing DHCP inventory is polled for at most
+30 seconds; ambiguous or invalid addresses fail immediately.
+The session is removed after verification;
+authentication, transport, ambiguous inventory, and cleanup errors stop the
+stage without writing that credential. Forge's status response does not
+distinguish absence from a credential-backend error, and its write API has no
+atomic create-if-absent operation. Dante checks the status again immediately
+before writing and preserves a credential that became readable meanwhile.
+Existing but incorrect credentials require explicit repair through NICo's
+credential administration API; this stage does not replace them automatically.
+
 Both VM stacks register `hostLifecycleProfile.disableLockdown: true`, matching
 the vendored examples' policy of not exercising physical-host lockdown.
 DPU provisioning and final NICo host readiness are still required.
@@ -989,7 +1004,7 @@ the HTTP Host header while retaining the private tunnel connection.
 | `api_insecure_skip_verify` | boolean | `false` | Allow an explicitly trusted lab endpoint with a self-signed TLS certificate |
 | `default_bmc_username` | string | `root` | Factory BMC username registered on the disposable NICo VM Expected Machines |
 | `default_bmc_password` | string | `factory_password` | Factory BMC password registered on the disposable NICo VM Expected Machines (secret) Environment alias: `NICO_VM_BMC_FACTORY_PASSWORD`. |
-| `dpu_factory_bmc_password` | string | `0penBmc` | Factory root password reconciled through Forge for DPU BMCs entering the full Site Explorer lifecycle (secret) Environment alias: `NICO_VM_DPU_FACTORY_BMC_PASSWORD`. |
+| `dpu_factory_bmc_password` | string | `0penBmc` | Initial root password verified against an inventoried DPU BMC before supplying an unreadable Forge credential; existing readable credentials are preserved (secret). Environment alias: `NICO_VM_DPU_FACTORY_BMC_PASSWORD`. |
 | `sudo_password` | string | — | Optional sudo password for host admin-fabric bridge operations during host re-arming; defaults to ssh.password (secret) Environment alias: `NICO_VM_SUDO_PASSWORD`. |
 | `bmc_image` | string | — | BMC image used when a blank DPU guest must be recreated |
 | `dpu_agent_image` | string | — | DPU agent image used when a blank DPU guest must be recreated |

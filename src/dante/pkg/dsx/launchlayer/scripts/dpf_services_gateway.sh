@@ -60,8 +60,9 @@ bridge vlan add dev dsx-vxlan vid 100 tunnel_info id 50100
 ip link add dsx-svi50100 link dsx-evpn type vlan id 100
 ip link set dsx-svi50100 alias "$owner" master dsx-services address 02:00:00:50:10:01 addrgenmode none
 ip link set dsx-vxlan mtu 1450 up
-ip link set dsx-svi50100 mtu 1450 up
+# Linux requires the VLAN's lower device to be up before the VLAN is raised.
 ip link set dsx-evpn up
+ip link set dsx-svi50100 mtu 1450 up
 touch /etc/dante-dpf-services/links-ready
 sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0
 for link in svcadmin dsx-services dsx-svi50100; do sysctl -w "net.ipv4.conf.$link.rp_filter=0"; done

@@ -65,18 +65,22 @@ def validate_machine(machine, admin_id):
 
 
 def validate_profiles(configmap):
-    profiles = []
+    profiles = {}
     for value in configmap.get("data", {}).values():
         try:
             p = tomllib.loads(value).get("fnn", {}).get("routing_profiles")
         except tomllib.TOMLDecodeError:
             continue
         if p:
-            profiles.append(p)
+            # NICo exposes the same configuration under its current and legacy
+            # filenames. Compare parsed routing data, not aliases or TOML text;
+            # distinct profiles must still fail before any network mutation.
+            profiles[json.dumps(p, sort_keys=True, separators=(",", ":"))] = p
     if len(profiles) != 1:
         raise ValueError("expected one live NICo FNN routing-profile configuration")
+    selected = next(iter(profiles.values()))
     for name, export in (("INTERNAL", 50200), ("EXTERNAL", 50500)):
-        profile = profiles[0][name]
+        profile = selected[name]
         imports = {(v["asn"], v["vni"]) for v in profile["route_target_imports"]}
         exports = {(v["asn"], v["vni"]) for v in profile["route_targets_on_exports"]}
         if (4266030000, 50100) not in imports or (4266030000, export) not in exports:
@@ -256,7 +260,9 @@ for path, content in p["files"].items():
  dest=Path(path); temp=dest.with_name(dest.name+".dante-tmp")
  if temp.exists() or temp.is_symlink(): raise SystemExit("interrupted gateway write: "+str(temp))
  with temp.open("x") as f: f.write(content)
- temp.chmod(0o700 if path.endswith("setup.sh") else 0o600); temp.replace(dest)
+ # networkd runs as systemd-network and must read this non-secret link config.
+ mode = 0o644 if dest.parent == Path("/etc/systemd/network") else 0o600
+ temp.chmod(0o700 if path.endswith("setup.sh") else mode); temp.replace(dest)
 '''
 
 

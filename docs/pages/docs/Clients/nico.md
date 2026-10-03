@@ -45,6 +45,17 @@ tokens stay on the remote host, private keys remain in memory, and API
 descriptors are discovered from the running server rather than copied from
 NICo's private generated Go module.
 
+`EnsureBMCRootCredentials` preserves every readable per-MAC credential and is
+used by VM onboarding. When Forge reports an unreadable credential, it requires
+one exact inventoried MAC/IP and a successful Redfish session using the
+configured initial credential before writing. Credentials and session tokens
+travel only in memory through HTTPS and the configured SSH transport; session
+cleanup is required. A second Forge status read preserves credentials created
+during verification. The backend does not support atomic create-if-absent,
+and its status response conflates missing entries with storage failures.
+`ReconcileBMCRootCredentials` remains the explicit overwrite operation for
+callers that intentionally repair simulator credentials.
+
 `IsRetryableForgeReadError` classifies gRPC `Unavailable` and
 `DeadlineExceeded` errors for bounded task-owned read polling. The client still
 performs one observation per call; this classification must never be used to
