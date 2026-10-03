@@ -98,6 +98,12 @@ compatible chart in `chart_path` and record its version alongside the source
 pin. Validate the selected chart and image together. DANTE checks the chart
 before starting the image build.
 
+Source-cached chart versions can include SemVer build metadata such as
+`+source.<digest>`. DANTE's Helm post-renderer converts `+` to `_` in the
+`helm.sh/chart` resource and Pod labels so those versions remain valid in
+Kubernetes. The chart package, version annotations, image digest, and selectors
+are preserved.
+
 Source checkout has a 35-minute deadline, including bounded cluster readiness
 and Git operations. The build/publish stage has a five-hour deadline, with
 individual limits of four hours for Docker build and 20 minutes for push.
