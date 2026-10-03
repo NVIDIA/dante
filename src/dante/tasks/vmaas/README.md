@@ -158,8 +158,9 @@ inside those packages and manifests unless an image override is configured.
 | --- | --- | --- |
 | `kubevirt_image_repository_prefix` | empty | Mirror registry/namespace for `virt-operator`, `virt-api`, `virt-controller`, `virt-handler`, and `virt-launcher`; retains the pinned NVIDIA DSX image version |
 | `cdi_image_repository_prefix` | empty | Mirror registry/namespace for the seven CDI operator/runtime images; retains `v1.63.0` |
-| `pull_secret_name` | `ngc-launchlayer-vmaas-dev-registry-creds` | Existing KubeVirt pull secret; mirrored CDI also uses this secret in `cdi`, the golden image namespace `default`, and reflected VPC namespaces |
-| `ngc_launchlayer_api_key` | `NGC_LAUNCHLAYER_API_KEY` environment value | Creates the NVCR secret in the required namespaces; with no key, those secrets must already exist |
+| `pull_secret_name` | `ngc-launchlayer-vmaas-dev-registry-creds` | KubeVirt pull secret; mirrored CDI inherits this name unless `cdi_pull_secret_name` selects another |
+| `cdi_pull_secret_name` | empty (inherit `pull_secret_name`) | Optional separate CDI Docker registry secret. A distinct name must already exist in tenant namespaces `cdi` and `default` and contain a nonempty `.dockerconfigjson`; it is never overwritten with the private KubeVirt key |
+| `ngc_launchlayer_api_key` | `NGC_LAUNCHLAYER_API_KEY` environment value | Creates the NVCR KubeVirt secret and, when CDI inherits that secret, the CDI secrets. With no key, the selected secrets must already exist |
 
 First copy the exact pinned images to the selected namespace, verify their
 manifest digests and required architecture, and grant the runtime key pull
@@ -180,6 +181,25 @@ CDI's operator Pod and CDI custom resource both receive the selected pull
 secret, so its controller and importer workloads can pull the mirrored images.
 For a registry other than NVCR, provision a matching pull secret in those
 namespaces; the NGC key only creates credentials for `nvcr.io`.
+
+When private KubeVirt images and mirrored CDI images require different keys,
+pre-provision `dante-runtime-registry` with the CDI mirror credential in the
+tenant cluster's `cdi` and `default` namespaces, then configure:
+
+```yaml
+tasks:
+  install-vmaas-tenant-virtualization:
+    cdi_image_repository_prefix: nvcr.io/your-org/your-team
+    cdi_pull_secret_name: dante-runtime-registry
+```
+
+The task checks both CDI secrets before changing either operator and preserves
+the KubeVirt credential. CDI also creates importer and clone Pods in VM VPC
+namespaces named by their UUID. Provision the same CDI secret name there before
+creating those workloads, or configure the tenant Reflector to mirror that
+separate secret only to the intended UUID namespaces. The existing private
+KubeVirt secret reflection and Kyverno policy do not distribute a differently
+named CDI secret. Do not replace the private KubeVirt secret with the CDI key.
 
 Kamaji's cfssl certificate job is pinned to `v1.6.5` through the bundled etcd
 chart's `kamaji-etcd.jobs.cfssl.tag` setting.

@@ -45,6 +45,7 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 		Releases:                      t.conf.Releases,
 		KubeVirtImageRepositoryPrefix: t.conf.KubeVirtImageRepositoryPrefix,
 		CDIImageRepositoryPrefix:      t.conf.CDIImageRepositoryPrefix,
+		CDIPullSecretName:             t.conf.CDIPullSecretName,
 		PullSecretName:                t.conf.PullSecretName, NGCAPIKey: t.conf.NGCLaunchlayerAPIKey,
 		UseEmulation: useEmulation, SkipGPUOperator: t.conf.SkipGPUOperator != nil && *t.conf.SkipGPUOperator,
 		LabSizing:      t.conf.LabSizing != nil && *t.conf.LabSizing,

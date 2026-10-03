@@ -238,6 +238,29 @@ def preserve_legacy_cache(runtime):
         source.rename(destination)
 
 
+def configure_pxe_startup(source):
+    attach = source / "library/nico/lab/attach-nico.sh"
+    readiness = ('sh "$DANTE_DPF_SOURCE/dante/pxe-ready.sh" '
+                 '"$ARM_PXE_BOOT_URL" "$X86_PXE_BOOT_URL"\n')
+    # The imported lab starts API while PXE is deliberately at zero replicas.
+    # NICo immediately creates its BFB, so a healthy deployment then waits for
+    # DPF's ten-minute download retry. Keep the reference snapshot pristine.
+    replace_checked(attach,
+                    '# Start API and REST only after their runtime network attachments are final.\n',
+                    '# Serve the selected boot artifacts before NICo creates its BFB.\n' +
+                    readiness +
+                    '# Start API and REST only after their runtime network attachments are final.\n')
+    replace_checked(attach,
+                    '  # A repeated activation first removes any stale stateless pod, then creates\n'
+                    '  # exactly one replacement for each discovery service.\n',
+                    '  # Preserve the prepared PXE pod: BFB downloads may already be active.\n'
+                    '  # Verify its real boot URLs before enabling the other discovery services.\n'
+                    '  ' + readiness)
+    replace_checked(attach,
+                    'for deployment in nico-pxe nico-dhcp nico-bmc-proxy nico-local-dhcp-relay; do',
+                    'for deployment in nico-dhcp nico-bmc-proxy nico-local-dhcp-relay; do', 2)
+
+
 def prepare(runtime, snapshot, config):
     ipaddress.IPv4Network(config["pod_cidr"], strict=True)
     if (runtime / "config.json").exists():
@@ -266,6 +289,7 @@ def prepare(runtime, snapshot, config):
                     "github.com/nvidia-dev/vmctl", "github.com/nvidia/dante/src/vm", 2)
     example = source / "examples/nico-local-dpf"
     lab = source / "library/nico/lab"
+    configure_pxe_startup(source)
     stack_file = example / "vm.yaml"
     spec = importlib.util.spec_from_file_location("dpf_stack_renderer", example / "render-stack.py")
     renderer = importlib.util.module_from_spec(spec)

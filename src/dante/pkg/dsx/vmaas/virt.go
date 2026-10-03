@@ -42,6 +42,9 @@ type TenantVirtualizationRequest struct {
 	// verified present); the virt-operator image lives in the vmaas-dev org.
 	PullSecretName string
 	NGCAPIKey      string
+	// CDIPullSecretName optionally selects a separately provisioned CDI secret.
+	// Empty inherits PullSecretName and its existing NGC key behavior.
+	CDIPullSecretName string
 	// UseEmulation sets KubeVirt developerConfiguration.useEmulation. Lab
 	// knob for workers without /dev/kvm; false on real hardware.
 	UseEmulation bool
@@ -77,6 +80,9 @@ func InstallTenantVirtualization(client nico.Client, req TenantVirtualizationReq
 	if strings.TrimSpace(req.PullSecretName) == "" {
 		req.PullSecretName = PullSecretName
 	}
+	if req.CDIPullSecretName != "" && !validKubernetesName(req.CDIPullSecretName) {
+		return fmt.Errorf("vmaas.InstallTenantVirtualization: invalid CDI pull secret name")
+	}
 	if req.TimeoutSeconds <= 0 {
 		req.TimeoutSeconds = 900
 	}
@@ -107,13 +113,15 @@ func InstallTenantVirtualization(client nico.Client, req TenantVirtualizationReq
 		}
 	}
 	env := map[string]string{
-		"DANTE_KUBEVIRT_NAMESPACE":      KubeVirtNamespace,
-		"DANTE_CDI_NAMESPACE":           CDINamespace,
-		"DANTE_CDI_MIRROR_ENABLED":      strconv.FormatBool(req.CDIImageRepositoryPrefix != ""),
-		"DANTE_GOLDEN_NAMESPACE":        VMImageGoldenNamespace,
-		"DANTE_PULL_SECRET_NAME":        req.PullSecretName,
-		"DANTE_NGC_LAUNCHLAYER_API_KEY": req.NGCAPIKey,
-		"DANTE_TIMEOUT_SECONDS":         strconv.Itoa(req.TimeoutSeconds),
+		"DANTE_KUBEVIRT_NAMESPACE":       KubeVirtNamespace,
+		"DANTE_CDI_NAMESPACE":            CDINamespace,
+		"DANTE_CDI_MIRROR_ENABLED":       strconv.FormatBool(req.CDIImageRepositoryPrefix != "" || req.CDIPullSecretName != ""),
+		"DANTE_CDI_PULL_SECRET_NAME":     req.cdiPullSecretName(),
+		"DANTE_CDI_EXISTING_SECRET_ONLY": strconv.FormatBool(req.cdiPullSecretName() != req.PullSecretName),
+		"DANTE_GOLDEN_NAMESPACE":         VMImageGoldenNamespace,
+		"DANTE_PULL_SECRET_NAME":         req.PullSecretName,
+		"DANTE_NGC_LAUNCHLAYER_API_KEY":  req.NGCAPIKey,
+		"DANTE_TIMEOUT_SECONDS":          strconv.Itoa(req.TimeoutSeconds),
 	}
 	if err := client.RunScript(kubevirtCDIScript, env); err != nil {
 		return fmt.Errorf("vmaas.InstallTenantVirtualization: kubevirt/cdi: %w", err)
@@ -261,6 +269,22 @@ wait_phase() { # <kind> <ns> <name>
   exit 1
 }
 
+# Check a separately provisioned CDI credential before modifying either
+# operator. Secret bytes remain in the pipe and are never printed or copied.
+cdi_secret_ready() {
+  tk -n "$1" get secret "${DANTE_CDI_PULL_SECRET_NAME}" -o json | python3 -c '
+import json,sys
+secret=json.load(sys.stdin)
+if secret.get("type")!="kubernetes.io/dockerconfigjson" or not secret.get("data",{}).get(".dockerconfigjson"):
+    sys.exit("CDI pull secret must contain a Docker registry credential")
+' || { echo "PRECONDITION FAILED: CDI requires Docker registry secret $1/${DANTE_CDI_PULL_SECRET_NAME}" >&2; return 1; }
+}
+if [ "${DANTE_CDI_MIRROR_ENABLED}" = true ] && [ "${DANTE_CDI_EXISTING_SECRET_ONLY}" = true ]; then
+  for cdi_ns in "${DANTE_CDI_NAMESPACE}" "${DANTE_GOLDEN_NAMESPACE}"; do
+    cdi_secret_ready "$cdi_ns" || exit 1
+  done
+fi
+
 # KubeVirt: namespace + pull secret first (virt-operator pulls from the
 # vmaas-dev org), then resources (namespace, RBAC, priority class), CRD,
 # operator, CR.
@@ -280,19 +304,18 @@ wait_deploy "${DANTE_KUBEVIRT_NAMESPACE}" virt-operator
 apply "kubevirt CR" kubevirt-cr.yaml
 wait_phase kubevirt "${DANTE_KUBEVIRT_NAMESPACE}" kubevirt
 
-# Mirrored CDI control-plane pods and importer pods both need the same
-# namespace-local pull secret. VPC namespaces receive the existing reflected
-# secret; the golden image is imported into default.
+# CDI control-plane and importer pods require the selected namespace-local
+# secret. A distinct CDI credential is only read, never replaced with the
+# private KubeVirt key. Provision it in future VPC namespaces as well.
 if [ "${DANTE_CDI_MIRROR_ENABLED}" = true ]; then
   for cdi_ns in "${DANTE_CDI_NAMESPACE}" "${DANTE_GOLDEN_NAMESPACE}"; do
     tk create namespace "$cdi_ns" --dry-run=client -o yaml | tk apply -f - >/dev/null
-    if [ -n "${DANTE_NGC_LAUNCHLAYER_API_KEY}" ]; then
-      tk -n "$cdi_ns" create secret docker-registry "${DANTE_PULL_SECRET_NAME}" \
+    if [ "${DANTE_CDI_EXISTING_SECRET_ONLY}" != true ] && [ -n "${DANTE_NGC_LAUNCHLAYER_API_KEY}" ]; then
+      tk -n "$cdi_ns" create secret docker-registry "${DANTE_CDI_PULL_SECRET_NAME}" \
         --docker-server=nvcr.io --docker-username='$oauthtoken' \
         --docker-password="${DANTE_NGC_LAUNCHLAYER_API_KEY}" --dry-run=client -o yaml | tk apply -f - >/dev/null
-    elif ! tk -n "$cdi_ns" get secret "${DANTE_PULL_SECRET_NAME}" >/dev/null 2>&1; then
-      echo "PRECONDITION FAILED: mirrored CDI requires $cdi_ns/${DANTE_PULL_SECRET_NAME}" >&2; exit 1
     fi
+    cdi_secret_ready "$cdi_ns" || exit 1
   done
 fi
 # CDI: the operator manifest carries its namespace and CRDs.

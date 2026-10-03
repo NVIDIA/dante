@@ -16,6 +16,13 @@ import (
 const kubevirtImageVersion = "1-7-3-dsx-kubevirt-aie-8f18b96b"
 const cdiImageVersion = "v1.63.0"
 
+func (req TenantVirtualizationRequest) cdiPullSecretName() string {
+	if req.CDIPullSecretName != "" {
+		return req.CDIPullSecretName
+	}
+	return req.PullSecretName
+}
+
 // virtualizationManifests redirects only the pinned images embedded in these
 // operators. Empty selections preserve upstream references byte for byte.
 func virtualizationManifests(req TenantVirtualizationRequest) (string, string, string, error) {
@@ -31,10 +38,10 @@ func virtualizationManifests(req TenantVirtualizationRequest) (string, string, s
 		return "", "", "", fmt.Errorf("CDI images: %w", err)
 	}
 	cr := cdiCRManifest
-	if req.CDIImageRepositoryPrefix != "" {
+	if req.CDIImageRepositoryPrefix != "" || req.CDIPullSecretName != "" {
 		cdi, err = transformManifest(cdi, func(doc *yaml.Node) error {
 			if nodeValue(doc, "kind") == "Deployment" && nodeValue(doc, "metadata", "name") == "cdi-operator" {
-				setPullSecret(mappingPath(doc, "spec", "template", "spec"), req.PullSecretName)
+				setPullSecret(mappingPath(doc, "spec", "template", "spec"), req.cdiPullSecretName())
 			}
 			return nil
 		})
@@ -42,7 +49,7 @@ func virtualizationManifests(req TenantVirtualizationRequest) (string, string, s
 			return "", "", "", err
 		}
 		cr, err = transformManifest(cr, func(doc *yaml.Node) error {
-			setPullSecret(mappingPath(doc, "spec", "config"), req.PullSecretName)
+			setPullSecret(mappingPath(doc, "spec", "config"), req.cdiPullSecretName())
 			return nil
 		})
 		if err != nil {
