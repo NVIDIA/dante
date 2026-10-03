@@ -1149,6 +1149,20 @@ exec bash "$@"
         self.assertNotEqual(second, third)
         self.assertEqual((third_runtime/"mkosi-cache/download.deb").read_text(), "package cache")
 
+    def test_completed_cni_package_cannot_hide_changed_registry_inputs(self):
+        configure = module("configure")
+        with mock.patch.dict(os.environ, {"DANTE_DPF_CNI_CACHE_IMAGE": "nvcr.io/org/team/cni:inputs-old"}):
+            _, first = configure.bind_artifact_cache(self.runtime, SNAPSHOT, self.config)
+        (first / "cni").mkdir()
+        (first / "cni/.complete").touch()
+        second_runtime = self.runtime.parent / "second-runtime"
+        second_runtime.mkdir()
+        with mock.patch.dict(os.environ, {"DANTE_DPF_CNI_CACHE_IMAGE": "nvcr.io/org/team/cni:inputs-current"}):
+            _, second = configure.bind_artifact_cache(second_runtime, SNAPSHOT, self.config)
+        self.assertNotEqual(first, second)
+        self.assertTrue((first / "cni/.complete").exists())
+        self.assertFalse((second_runtime / "cni/.complete").exists())
+
     def test_cache_rejects_unowned_directories_and_redirected_links(self):
         configure = module("configure")
         cache = self.runtime.parent/"cache"

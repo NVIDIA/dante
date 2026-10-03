@@ -4,6 +4,7 @@
 package nico_vm
 
 import (
+	"strings"
 	"testing"
 
 	cachetypes "github.com/nvidia/dante/src/dante/pkg/dsx/imagecache/types"
@@ -15,7 +16,7 @@ func TestDPFImageInventoryPreservesSourceNamesAndRoleTags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if support[0].Reference != "nvcr.io/org/team/bmc-mock:nico-local-921fe91f7826-vm" || support[1].Reference != "nvcr.io/org/team/nico-local-ovs-cni:0.0.1" {
+	if support[0].Reference != "nvcr.io/org/team/bmc-mock:nico-local-921fe91f7826-vm" || !strings.HasPrefix(support[1].Reference, "nvcr.io/org/team/nico-local-ovs-cni:0.0.1-inputs") {
 		t.Fatalf("wrong support source names: %+v", support)
 	}
 	images, err := DPFPXEImageInventory(DPFBuildPXEImagesRequest{Architecture: "arm64", Tag: "source", ImageRegistry: config})

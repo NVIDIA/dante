@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 
@@ -26,6 +27,14 @@ type DPFBuildSupportImagesRequest struct {
 }
 
 func DPFSupportImageInventory(req DPFBuildSupportImagesRequest) ([]cachetypes.ImageSpec, error) {
+	source, err := fs.Sub(referenceAssets, "assets/reference")
+	if err != nil {
+		return nil, err
+	}
+	cniDigest, err := dpfCNIInputDigest(source, adapterAssets)
+	if err != nil {
+		return nil, err
+	}
 	specs := []cachetypes.ImageSpec{
 		{Key: "nico-dpf-bmc-mock", Name: "bmc-mock", Path: "bmc-mock", Tag: "nico-local-921fe91f7826-vm"},
 		{Key: "nico-dpf-ovs-cni", Name: "nico-local-ovs-cni", Path: "nico-local-ovs-cni", Tag: "0.0.1", Platform: "linux/arm64"},
@@ -38,6 +47,9 @@ func DPFSupportImageInventory(req DPFBuildSupportImagesRequest) ([]cachetypes.Im
 			ref, err := req.ImageRegistry.Resolve(specs[i].Key, specs[i].Path, specs[i].Tag)
 			if err != nil {
 				return nil, err
+			}
+			if specs[i].Key == "nico-dpf-ovs-cni" {
+				ref = dpfCNIReference(ref, cniDigest)
 			}
 			specs[i].Reference = ref
 		}

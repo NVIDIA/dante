@@ -177,6 +177,8 @@ def bind_artifact_cache(runtime, snapshot, config):
     cache = owned_cache(runtime)
     digest = hashlib.sha256(json.dumps(config, sort_keys=True).encode())
     digest.update(platform.machine().encode())
+    # A completed local package must not hide a newer input-derived OCI CNI.
+    digest.update(b"\0linked-cni-cache\0" + os.environ.get("DANTE_DPF_CNI_CACHE_IMAGE", "").encode())
     # Keep package downloads across recipe changes. Generated artifacts and the
     # reusable CNI package belong to exact snapshot/configuration inputs.
     for name in ["dante-source-manifest.json", "dante/configure.py", "dante/build.sh",

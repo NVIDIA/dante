@@ -206,6 +206,7 @@ running the task. The filesystem containing `source_path` must meet
 | --- | --- | --- | --- |
 | `skip` | boolean | `false` | If true, skip NICo build-host validation |
 | `source_path` | string | — | Path to the unified NVIDIA infra-controller checkout |
+| `source_revision` | string | unset | Full lowercase 40-character NICo source commit for DPF service caching. Defaults to the checkout stage result, then a full commit in `tag`. |
 | `minimum_disk_gb` | integer | `150` | Minimum free disk space required on the build filesystem |
 | `require_linux` | boolean | `true` | Require a Linux build host |
 | `commands` | list of string | — | Commands that must be available; defaults to git, make, docker, helm, helmfile, and python3. Image caching additionally requires skopeo. |
@@ -255,6 +256,14 @@ BlueField BFB artifacts; `prepare-nico-dpf` builds the modeled DPU firmware
 instead. The builder must support ARM64 container execution, and Helm with OCI
 support and binutils `strings` must be installed. Transient registry failures
 during DPF builds are retried three times within `timeout_seconds`.
+
+The shared `forge-dpu-agent` and `forge-dhcp-server` cache tags include a digest
+of the full NICo source commit, ARM64 target, embedded build version, and Dante
+service Dockerfile. The agent also includes the modeled firmware-query helper.
+Changes to those inputs select new cache tags while the local runtime tag stays
+unchanged. The build requires a matching source checkout with no tracked changes.
+`source_revision` supplies the full commit explicitly; when unset, the stage uses
+the preceding checkout result, or a full commit already supplied as `tag`.
 
 The result records the source path, registry, tag, target, detected
 architecture, published images (including `machine-a-tron` unless disabled),
@@ -539,6 +548,13 @@ which `deploy-nico-prerequisites` inherits. Build artifacts are cached under
 DPF cleanup before preparation can replace the runtime. Dry-run records
 archive staging and commands without building images, creating VMs, or
 contacting Kubernetes.
+
+The shared OVS CNI cache tag appends an input digest after any configured tag.
+The digest covers the linked adapter, pinned upstream build recipe and base,
+diagnostic dependency, toolchain selection, and ARM64 platform. A changed
+recipe selects a new immutable reference and a separate local artifact directory;
+a completed package from an older reference cannot hide the new build. Existing
+plain `nico-local-ovs-cni:0.0.1` cache entries are not reused.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |

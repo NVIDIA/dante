@@ -70,19 +70,28 @@ is configured, source-backed deployment checks the `rms` image first. Its defaul
 path is `rms-api`, and its tag is the pinned source commit's first 12 characters
 (or `0.0.1` without a known version). Per-image settings under
 `image_registry.images.rms` can override `repository`, `path`, and `tag`;
-`image_registry.tag` overrides the common version. A cache hit is pulled and
-republished to the MicroK8s registry without building. Missing images are built
-and published to both registries. Registry errors stop deployment. An absent
+`image_registry.tag` overrides the common version. A cache hit is pulled, checked
+for the build host platform, and deployed directly from the selected registry
+with its immutable digest. Missing images are built and published to that
+registry, then pulled and verified before deployment. An image that appears
+during the build is retained and verified; it is not replaced by the local
+build. Registry authentication, transport, and platform errors stop deployment
+without a source-build fallback. This path does not enable or push to the local
+MicroK8s registry. Configure `image_pull_secret` (or chart values) for an existing
+Secret in the RMS namespace when the selected registry requires authentication. An absent
 default Helm chart is still fetched from the pinned source checkout; use
 `chart_path` for a separately staged chart. Explicit `image_repository` and
 `image_tag` remain authoritative prebuilt-image inputs.
 
 For a source build, set `revision` and an absolute `source_path` on the
-MicroK8s host. The SSH user needs Git, Docker, and MicroK8s access without sudo,
-plus noninteractive access to the repository. The Linux host also needs Bash,
+SSH build host. The SSH user needs Git and Docker access without sudo,
+plus noninteractive access to the repository. With no image registry configured,
+the original local-registry path also requires MicroK8s access without sudo.
+The Linux host also needs Bash,
 GNU `timeout`, and `setsid` for bounded source execution. DANTE checks the
-existing origin and clean working tree, fetches the revision, builds and publishes the image to
-the MicroK8s registry, and pins its registry digest. If `chart_path` is omitted,
+existing origin and clean working tree, fetches the revision, builds and publishes
+the image, and pins the selected registry digest. With no `image_registry`
+configuration, it retains the original `localhost:32000/rms-api` behavior. If `chart_path` is omitted,
 Helm uses `<source_path>/helm` from that checkout. This default requires a
 chart-bearing revision. For older source revisions, supply a separately staged,
 compatible chart in `chart_path` and record its version alongside the source
