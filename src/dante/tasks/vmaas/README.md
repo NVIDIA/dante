@@ -65,7 +65,7 @@ cluster *before* the worker is requested.
 | [`install-vmaas-tenant-virtualization`](./install_vmaas_tenant_virtualization) | The tenant VM stack in dsx-sbom's wave order: KubeVirt operator + CR (NVIDIA dsx build, `use_emulation` lab knob), CDI operator + CR, longhorn 1.7.2 (default StorageClass, one replica), gpu-operator v26.3.0 (ytl values: sandbox/passthrough mode, driver disabled, DCGM ConfigMap), and Kyverno 3.7.1 with the `vm-launcher-imagepullsecret` ClusterPolicy (dsx-sbom MR 554: attaches the mirrored pull secret to the `default` ServiceAccount of every VPC namespace; `skip_kyverno` leaves it out). Waits for KubeVirt and CDI `Deployed` and for the policy `Ready` |
 | [`enable-vmaas-dh-services`](./enable_vmaas_dh_services) | Upgrades the DH `inventory` release with `values/vmaas-services.yaml`: virtual-instance-controller, vm-image-controller, vm-images, sg-shard. After the virtualization install: vm-image-controller exits when the tenant has no `kubevirt.io/v1` API. Deploys the same chart version as `deploy-launch-layer-dh` (`global.defaults.launch_layer_version`, its own `launch_layer_version` / `chart`, or the DH task's result in the same run) |
 | [`deprovision-vmaas-tenant-workers`](./deprovision_vmaas_tenant_workers) | `DELETE /v1/instances` for the workers of the given instance types and waits for TERMINATED, the BareMetalInstances and tenant Nodes gone, and the hosts healthy and unreserved again in the allocator |
-| [`validate-vmaas-tenant`](./validate_vmaas_tenant) | Retrying tenant check suite: nodes Ready, cluster-node BareMetalInstances RUNNING, SDN and control-plane addons available; with `expect_virtualization` also cpu+gpu workers, KubeVirt/CDI Deployed, `kubevirt.io/schedulable` on the gpu worker, longhorn default class, gpu-operator, and shard-allocation-pool seeing healthy gpu VM capacity |
+| [`validate-vmaas-tenant`](./validate_vmaas_tenant) | Retrying tenant check suite: nodes Ready, cluster-node BareMetalInstances RUNNING, SDN and control-plane addons available; with `expect_virtualization` also cpu infra and configured `vm_node_type` workers, KubeVirt/CDI Deployed, longhorn default class, gpu-operator, and eligible live VM capacity |
 
 `deploy-launch-layer-dh` also carries `shardAllocation.nodepool.vm`,
 the `vm-lab` VM instance type and the `lab-vm:1.0.0` VM profile;
@@ -79,8 +79,9 @@ then a `vm-lab` compute-api request).
 
 ytl's tenant has two kinds of worker and the manifests depend on it: the
 KubeVirt operator and infra, CDI, and the gpu-operator/NFD control
-components pin to `nodeType=cpu`; VM workloads and gpu-operator daemonsets
-run on `nodeType=gpu`; shard-allocation's live VM source counts a tenant
+components pin to `nodeType=cpu`; the default VM instance type and gpu-operator
+daemonsets select `nodeType=gpu`. KubeVirt supports VM workloads on both roles.
+Shard-allocation's live VM source counts a tenant
 Node as capacity only when it carries a `nodeType` label, is Ready, is not
 cordoned or NoExecute-tainted, and virt-handler has stamped
 `kubevirt.io/schedulable=true` on it. dante reproduces the two roles with two
@@ -93,6 +94,95 @@ steps earlier. A site with GPU passthrough uses dsx-sbom's real gate instead
 `nvidia.com/gpu.present`, `nvidia.com/gpu.workload.config=vm-passthrough`,
 `required_allocatable: [nvidia.com/pgpu]`), which gpu-operator provides once a
 GPU is visible on the worker.
+
+### CPU-only tenant workers and VMs
+
+For a host without GPUs, provision the existing `spark-arm-node` worker type
+and select CPU placement in both VM tasks. The controller assigns the worker's
+`nodeType=cpu` label through its `nke-worker` profile. The `lab-vm:1.0.0` profile
+already requests 2 vCPUs and 4Gi memory with no GPU resources.
+
+| Task parameter | Default | CPU-only setting |
+|---|---|---|
+| `provision-vmaas-tenant-worker.instance_types` | `[spark-arm-node, spark-arm-gpu-node]` | `[spark-arm-node]` |
+| `provision-vmaas-vm.vm_node_type` | `gpu` | `cpu`; must match the instance type's allocator `node-types` |
+| `validate-vmaas-tenant.vm_node_type` | `gpu` | `cpu`; must match the provisioning task |
+
+Place this Helm override on the admin host as `/etc/dante/vmaas-cpu-values.yaml`:
+
+```yaml
+shardAllocation:
+  serviceConfig:
+    allocation:
+      instance-types:
+        vm-lab:
+          node-types: [cpu]
+```
+
+Add these task settings to the workspace. Both DH tasks must use the override
+because each upgrades the same release with the bundled allocator defaults:
+
+```yaml
+tasks:
+  deploy-launch-layer-dh:
+    chart:
+      values_files: [/etc/dante/vmaas-cpu-values.yaml]
+  enable-vmaas-dh-services:
+    chart:
+      values_files: [/etc/dante/vmaas-cpu-values.yaml]
+  provision-vmaas-tenant-worker:
+    instance_types: [spark-arm-node]
+  provision-vmaas-vm:
+    vm_node_type: cpu
+  validate-vmaas-tenant:
+    vm_node_type: cpu
+```
+
+CPU placement retains Ready, uncordoned, no `NoExecute` taint, and
+`kubevirt.io/schedulable=true` requirements. Provisioning also verifies the
+running VMI's actual worker matches `vm_node_type`. Tenant validation still
+checks the virtualization stack and CPU infrastructure worker; one CPU worker
+may provide both infrastructure and VM capacity. GPU operator installation and
+validation retain their existing defaults and independent `skip_gpu_operator`
+options. CPU selection does not assert GPU capacity or change GPU labels.
+Use `install-vmaas-tenant-virtualization.use_emulation: true` when the worker
+lacks usable nested KVM; CPU-only placement itself does not provide nested KVM.
+
+### Mirrored tenant operator images
+
+The chart registry selects Helm packages. Runtime images keep the references
+inside those packages and manifests unless an image override is configured.
+`install-vmaas-tenant-virtualization` accepts these explicit mirror settings:
+
+| Parameter | Default | Behavior |
+| --- | --- | --- |
+| `kubevirt_image_repository_prefix` | empty | Mirror registry/namespace for `virt-operator`, `virt-api`, `virt-controller`, `virt-handler`, and `virt-launcher`; retains the pinned NVIDIA DSX image version |
+| `cdi_image_repository_prefix` | empty | Mirror registry/namespace for the seven CDI operator/runtime images; retains `v1.63.0` |
+| `pull_secret_name` | `ngc-launchlayer-vmaas-dev-registry-creds` | Existing KubeVirt pull secret; mirrored CDI also uses this secret in `cdi`, the golden image namespace `default`, and reflected VPC namespaces |
+| `ngc_launchlayer_api_key` | `NGC_LAUNCHLAYER_API_KEY` environment value | Creates the NVCR secret in the required namespaces; with no key, those secrets must already exist |
+
+First copy the exact pinned images to the selected namespace, verify their
+manifest digests and required architecture, and grant the runtime key pull
+access. These settings do not publish or substitute image versions:
+
+```yaml
+tasks:
+  install-vmaas-tenant-sdn:
+    image_repository_prefix: nvcr.io/your-org/your-team
+  install-vmaas-tenant-virtualization:
+    kubevirt_image_repository_prefix: nvcr.io/your-org/your-team
+    cdi_image_repository_prefix: nvcr.io/your-org/your-team
+```
+
+Empty mirror settings preserve the embedded source references. Only the known
+pinned images are redirected; unrelated image names and tags are unchanged.
+CDI's operator Pod and CDI custom resource both receive the selected pull
+secret, so its controller and importer workloads can pull the mirrored images.
+For a registry other than NVCR, provision a matching pull secret in those
+namespaces; the NGC key only creates credentials for `nvcr.io`.
+
+Kamaji's cfssl certificate job is pinned to `v1.6.5` through the bundled etcd
+chart's `kamaji-etcd.jobs.cfssl.tag` setting.
 
 ### Nested virtualization on the nico-local lab
 
@@ -371,3 +461,93 @@ The application deployment tasks accept `build_images: false` by default,
 the DANTE runner, stream the images to the target, push from the target to the
 configured registry, and deploy with generated image values. See the
 [source image build parameters and examples](../../../../docs/pages/docs/Tasks/dsx-source-image-builds.md).
+
+## Final Helm values files
+
+VMaaS release tasks accept explicit files already present on the target host.
+Use these to select published image references and chart-supported pull-secret
+settings. Files apply in listed order after chart-shipped and bundled values.
+Chart registry caching continues to select the pristine chart package.
+
+| Task parameter | Supported release keys | Default |
+| --- | --- | --- |
+| `deploy-kamaji.values_files` | Single Kamaji release | No extra files |
+| `install-vmaas-tenant-sdn.releases.<name>.values_files` | `multus`, `frr-k8s`, `ovn-k8s`, `reflector` | No extra files |
+| `install-vmaas-tenant-virtualization.releases.<name>.values_files` | `longhorn`, `kyverno`, `gpu-operator` | No extra files |
+
+```yaml
+tasks:
+  deploy-kamaji:
+    values_files: [/opt/dante/mirrors/kamaji.yaml]
+  install-vmaas-tenant-sdn:
+    releases:
+      reflector:
+        values_files: [/opt/dante/mirrors/reflector.yaml]
+  install-vmaas-tenant-virtualization:
+    releases:
+      longhorn:
+        values_files: [/opt/dante/mirrors/longhorn.yaml]
+      kyverno:
+        values_files: [/opt/dante/mirrors/kyverno.yaml]
+```
+
+Paths must be absolute and readable. Unknown release keys fail before client
+operations. Files for skipped operators are not applied. The temporary FRR
+first-install pass still disables its default FRRConfiguration until the CRD
+exists; the normal release then receives the final user values. Existing
+operator readiness checks and release wait behavior remain in effect.
+
+Files must include chart-supported image and pull-secret values for every
+Pod namespace, including hooks and controller-created workloads. They do not
+create registry credentials or rewrite hard-coded operator manifests; use
+`kubevirt_image_repository_prefix` and `cdi_image_repository_prefix` for
+those supported pinned-image selections.
+
+## Tenant and jump-server image selections
+
+`create-vmaas-tenant-control-plane.images` selects supported Kamaji fields.
+It leaves Kubernetes and konnectivity versions at their task-configured values.
+
+| Parameter under `images` | Purpose | Default |
+| --- | --- | --- |
+| `control_plane_repository` | Registry/namespace for `kube-apiserver`, `kube-controller-manager`, and `kube-scheduler` | Kamaji default |
+| `core_dns_repository` | Registry/namespace to which kubeadm appends `coredns` | Kamaji default |
+| `core_dns_tag` | Explicit CoreDNS tag; required with `core_dns_repository` | Kamaji default |
+| `konnectivity_server_repository` | Full proxy-server image repository without tag | Kamaji default |
+| `konnectivity_agent_repository` | Full proxy-agent image repository without tag | Kamaji default |
+| `pull_secret_name` | Existing Docker registry Secret in the host tenant namespace | No extra credentials |
+
+When a pull Secret is selected, Dante attaches it to a dedicated host-side
+control-plane ServiceAccount. For a new control plane it first starts only the
+API, then waits for `/readyz`, copies the Secret to tenant `kube-system`, and
+attaches it to the CoreDNS and konnectivity-agent ServiceAccounts. Only then
+does it enable the requested addons. This bootstrap does not wait for a worker
+or addon Pod before installing its credentials. Existing control planes keep
+their running addons while credentials are refreshed. Existing readiness
+checks still run after the complete control-plane manifest is applied.
+
+`deploy-vmaas-jump-server.image` selects a full image reference and defaults
+to `ubuntu:24.04`. Its optional `pull_secret_name` names an existing Secret in
+the host tenant namespace. Other Helm release namespaces require their own
+existing registry Secrets and chart-supported pull-secret values.
+
+```yaml
+tasks:
+  create-vmaas-tenant-control-plane:
+    kubernetes_version: v1.36.0
+    konnectivity_version: v0.28.6
+    images:
+      control_plane_repository: nvcr.io/0494871591892252/devtech-core
+      core_dns_repository: nvcr.io/0494871591892252/devtech-core
+      core_dns_tag: v1.14.2
+      konnectivity_server_repository: nvcr.io/0494871591892252/devtech-core/proxy-server
+      konnectivity_agent_repository: nvcr.io/0494871591892252/devtech-core/proxy-agent
+      pull_secret_name: dante-runtime-registry
+  deploy-vmaas-jump-server:
+    image: nvcr.io/0494871591892252/devtech-core/ubuntu:24.04
+    pull_secret_name: dante-runtime-registry
+```
+
+Publish compatible images at these references before using the example.
+These settings do not change a worker's containerd sandbox image; Pod pull
+Secrets do not authenticate containerd's sandbox image pull.

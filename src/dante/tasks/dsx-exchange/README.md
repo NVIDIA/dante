@@ -70,3 +70,25 @@ The application deployment tasks accept `build_images: false` by default,
 the DANTE runner, stream the images to the target, push from the target to the
 configured registry, and deploy with generated image values. See the
 [source image build parameters and examples](../../../../docs/pages/docs/Tasks/dsx-source-image-builds.md).
+
+### Validation helper image
+
+`validate-event-bus` accepts the following options for its temporary OAuth/NATS
+validation Pod in `event-bus-csc`:
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `helper_pod.image` | Empty (`natsio/nats-box:0.14.5`) | Explicit tagged or digest-pinned NATS helper image, including a previously published mirror. |
+| `helper_pod.pull_secret_name` | Empty | Existing image pull secret in `event-bus-csc`; empty retains Kubernetes service-account/default credential behavior. |
+
+```yaml
+tasks:
+  validate-event-bus:
+    helper_pod:
+      image: nvcr.io/0494871591892252/devtech-core/mirror-docker-io-natsio-nats-box:0.14.5
+      pull_secret_name: runtime-pulls
+```
+
+Create the selected secret and publish/verify the selected image before running
+validation. The helper settings do not change the application releases, their
+service accounts, or the existing validation success criteria.

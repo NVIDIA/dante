@@ -5,11 +5,13 @@ package vmaas
 
 import (
 	"fmt"
+	imagetypes "github.com/nvidia/dante/src/dante/pkg/dsx/vmaas/types"
 	"net"
 	"strconv"
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
 // TenantResourcesRequest configures the tenant bootstrap namespace and its
@@ -64,6 +66,7 @@ echo "tenant resources: namespace $ns and pull secret $secret present"
 
 // TenantControlPlaneRequest describes the Kamaji TenantControlPlane.
 type TenantControlPlaneRequest struct {
+	Images    imagetypes.TenantImages
 	Namespace string
 	Name      string
 	DataStore string
@@ -137,7 +140,7 @@ func tenantControlPlaneManifest(r TenantControlPlaneRequest) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return out, nil
+	return tenantImageManifest(out, r)
 }
 
 // CreateTenantControlPlane applies the TenantControlPlane and waits until
@@ -150,6 +153,9 @@ func CreateTenantControlPlane(client nico.Client, req TenantControlPlaneRequest)
 	if err != nil {
 		return TenantControlPlaneResult{}, err
 	}
+	if err := prepareTenantImageCredentials(client, req, manifest); err != nil {
+		return TenantControlPlaneResult{}, err
+	}
 	output, err := client.RunScriptCapture(tenantControlPlaneScript, map[string]string{
 		"DANTE_TCP_MANIFEST":      manifest,
 		"DANTE_TENANT_NAMESPACE":  req.Namespace,
@@ -159,6 +165,11 @@ func CreateTenantControlPlane(client nico.Client, req TenantControlPlaneRequest)
 	})
 	if err != nil {
 		return TenantControlPlaneResult{}, fmt.Errorf("vmaas.CreateTenantControlPlane: %w", err)
+	}
+	if dante_exec.DefaultExecMode == "dry-run" {
+		// The secret name is planned; the dynamically assigned endpoint is
+		// unknown until the recorded readiness probe actually runs.
+		return TenantControlPlaneResult{KubeconfigSecret: KubeconfigSecretName(req.Name)}, nil
 	}
 	result := TenantControlPlaneResult{
 		Endpoint:         markerValue(output, "DANTE_TCP_ENDPOINT"),

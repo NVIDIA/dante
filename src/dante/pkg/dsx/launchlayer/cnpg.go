@@ -53,16 +53,20 @@ import "github.com/nvidia/dante/src/dante/pkg/dsx/nico"
 // a direct query to CoreDNS's own pod IP, bypassing kube-proxy/NAT
 // entirely. Idempotent: patching an already-disabled field is a no-op.
 func ApplyCNPGResources(client nico.Client) error {
-	return runScriptWithRetry(client, applyCNPGResourcesScript, map[string]string{
+	environment, err := client.HelperPodEnvironment("postgres:16-alpine", map[string]string{
 		"DANTE_CNPG_NAMESPACES_MANIFEST":            cnpgNamespacesManifest,
 		"DANTE_LAUNCHLAYER_DH_NAMESPACE_MANIFEST":   launchlayerDHNamespaceManifest,
 		"DANTE_LAUNCHLAYER_CSC_NAMESPACE_MANIFEST":  launchlayerCSCNamespaceManifest,
 		"DANTE_VAULT_AUTH_MANIFEST":                 vaultAuthManifest,
 		"DANTE_CNPG_SHARED_DB_CREDENTIALS_MANIFEST": cnpgSharedDBCredentialsManifest,
-	}, 3)
+	})
+	if err != nil {
+		return err
+	}
+	return runScriptWithRetry(client, applyCNPGResourcesScript, environment, 3)
 }
 
-const applyCNPGResourcesScript = `
+const applyCNPGResourcesScript = nico.HelperPodShell + `
 export KUBECONFIG="${KUBECONFIG:-/var/snap/microk8s/current/credentials/client.config}"
 export VAULT_SKIP_VERIFY=true
 VAULT_TOKEN=$(microk8s kubectl get secret -n vault vaultroottoken -o jsonpath='{.data.token}' | base64 -d)
@@ -137,7 +141,8 @@ echo "== waiting for the new password to actually work against Postgres =="
 # deadline.
 CHECK_POD="cnpg-password-sync-wait"
 microk8s kubectl -n launchlayer-dh delete pod "$CHECK_POD" --ignore-not-found --wait=true >/dev/null 2>&1 || true
-microk8s kubectl -n launchlayer-dh run "$CHECK_POD" --image=postgres:16-alpine --restart=Never --command -- sleep 600
+dante_check_helper_pull_secret launchlayer-dh || exit 1
+microk8s kubectl -n launchlayer-dh run "$CHECK_POD" --image="$DANTE_HELPER_IMAGE" --overrides="$DANTE_HELPER_POD_OVERRIDES" --restart=Never --command -- sleep 600
 microk8s kubectl -n launchlayer-dh wait --for=condition=Ready "pod/${CHECK_POD}" --timeout=60s
 
 cleanup_check_pod() {

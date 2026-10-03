@@ -5,6 +5,7 @@ package nico_vm
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"os"
@@ -44,7 +45,7 @@ func DPFSupportImageInventory(req DPFBuildSupportImagesRequest) ([]cachetypes.Im
 	return specs, nil
 }
 
-// DPFImageCacheEnvironment carries only references and the shared shell helper;
+// DPFImageCacheEnvironment carries references, expected BMC provenance and the shell helper;
 // authentication stays in the builder's Docker configuration.
 func DPFImageCacheEnvironment(config cachetypes.Config, tag string) (map[string]string, error) {
 	artifactEnvironment, err := VMArtifactCacheEnvironment(config)
@@ -58,10 +59,17 @@ func DPFImageCacheEnvironment(config cachetypes.Config, tag string) (map[string]
 	if err != nil {
 		return nil, err
 	}
+	patch, err := managedHostAssets.ReadFile("assets/nico-local/bmc-mock/vmctl-bmc-runtime.patch")
+	if err != nil {
+		return nil, err
+	}
 	environment := map[string]string{
-		"DANTE_DPF_IMAGE_CACHE_HELPERS": base64.StdEncoding.EncodeToString([]byte(imagecache.ShellHelpers())),
-		"DANTE_DPF_BMC_CACHE_IMAGE":     specs[0].Reference,
-		"DANTE_DPF_CNI_CACHE_IMAGE":     specs[1].Reference,
+		"DANTE_DPF_BMC_SOURCE_REPOSITORY": DefaultBMCSourceRepository,
+		"DANTE_DPF_BMC_SOURCE_REVISION":   DefaultBMCSourceRevision,
+		"DANTE_DPF_BMC_PATCH_SHA256":      fmt.Sprintf("%x", sha256.Sum256(patch)),
+		"DANTE_DPF_IMAGE_CACHE_HELPERS":   base64.StdEncoding.EncodeToString([]byte(imagecache.ShellHelpers())),
+		"DANTE_DPF_BMC_CACHE_IMAGE":       specs[0].Reference,
+		"DANTE_DPF_CNI_CACHE_IMAGE":       specs[1].Reference,
 	}
 	for key, value := range artifactEnvironment {
 		environment[key] = value

@@ -575,7 +575,8 @@ when DSX already owns these services.
 Helmfile chart downloads that return HTTP 429, 500, 502, 503, or 504 are retried
 through a temporary Helm wrapper (`chart_download_attempts`,
 `chart_download_retry_delay`); other errors fail immediately. On ARM64 hosts the
-wrapper selects the native `ghcr.io/zalando/postgres-operator` image. Supply
+wrapper defaults to the native `ghcr.io/zalando/postgres-operator` image. Explicit
+release values files take precedence over that fallback. Supply
 secrets through the process environment or pre-created Kubernetes Secrets, not
 `environment`.
 
@@ -590,8 +591,38 @@ secrets through the process environment or pre-created Kubernetes Secrets, not
 | `source_path` | string | — | Path to the unified NVIDIA infra-controller checkout; may come from configure-nico |
 | `environment` | map of string to string | — | Non-secret environment overrides passed to the upstream prerequisites installer |
 | `extra_args` | list of string | — | Additional supported arguments passed to helm-prereqs/setup.sh |
+| `releases` | map of release name to object | `{}` | Explicit operator values overrides; supported names are `metallb`, `postgres-operator`, `cert-manager`, `vault`, `external-secrets`, `argo-cd`, `kamaji`, `maintenance-operator`, `node-feature-discovery`, and `nico-prereqs` |
+| `releases.<name>.values_files` | list of string | `[]` | Unique clean absolute paths on the SSH target; checked before installation and appended in order after built-in values for that release's install/upgrade |
 | `chart_download_attempts` | integer | `3` | Maximum Helmfile chart download attempts for transient HTTP errors; 1 disables retries |
 | `chart_download_retry_delay` | duration | `5s` | Base delay between chart download attempts, multiplied by the failed attempt number |
+
+For example, select a previously published operator image through a values file
+on the target host:
+
+```yaml
+tasks:
+  deploy-nico:
+    deploy-nico-prerequisites:
+      releases:
+        postgres-operator:
+          values_files: [/srv/dante/postgres-operator-images.yaml]
+```
+
+The referenced file can contain the chart's normal image settings:
+
+```yaml
+image:
+  registry: nvcr.io
+  repository: your-org/your-team/postgres-operator
+  tag: v1.15.1
+```
+
+Use each selected chart's supported pull-secret settings and provision its
+namespace-local credentials before installing a private image. These overrides
+preserve the source charts and versions. They do not rewrite raw Kubernetes
+manifests, images embedded in generated resources, or the existing MicroK8s
+installation. A chart coming from the configured registry does not imply its
+runtime images also come from that registry.
 
 ### NICo Release Stages
 

@@ -17,13 +17,17 @@ esac
 
 # The chart's legacy registry contains only amd64 for the pinned operator.
 # Its upstream GHCR repository publishes the same tags for both architectures.
-# Keep the chart-selected version and scope the override to this prerequisite.
+# Keep the chart-selected version. A fallback values file precedes caller files,
+# so an explicit mirror can override it using ordinary Helm value precedence.
+fallback_values=
 case $(uname -m) in
   aarch64|arm64)
     if [[ ${1:-} == install || ${1:-} == upgrade || ${1:-} == template ]]; then
       for argument in "$@"; do
         if [[ $argument == postgres-operator/postgres-operator ]]; then
-          set -- "$@" --set-string image.registry=ghcr.io --set-string image.repository=zalando/postgres-operator
+          fallback_values=$(mktemp "$DANTE_NICO_HELM_RETRY_DIR/postgres-values.XXXXXXXX")
+          printf '%s\n' '{"image":{"registry":"ghcr.io","repository":"zalando/postgres-operator"}}' >"$fallback_values"
+          set -- "$@" --values "$fallback_values"
           break
         fi
       done
@@ -32,7 +36,39 @@ case $(uname -m) in
 esac
 
 errors=$(mktemp "$DANTE_NICO_HELM_RETRY_DIR/stderr.XXXXXXXX")
-trap 'rm -f -- "$errors"' EXIT
+trap 'rm -f -- "$errors"; if [[ -n $fallback_values ]]; then rm -f -- "$fallback_values"; fi' EXIT
+# Select the Helm release operand, never the chart basename or a flag value.
+# Paths stay separate argv entries; no shell evaluation or source chart edits.
+if [[ ${1:-} == install || ${1:-} == upgrade ]]; then
+  caller_values=$(python3 - "$@" <<'DANTE_PREREQUISITE_VALUES'
+import json, os, sys
+args = sys.argv[2:]
+takes_value = set('''--namespace -n --kubeconfig --kube-context --kube-apiserver --kube-token --kube-ca-file --kube-tls-server-name --kube-as-user --kube-as-group --registry-config --repository-cache --repository-config --version --values -f --set --set-string --set-file --set-json --set-literal --timeout --description --history-max --post-renderer --post-renderer-args --repo --username --password --ca-file --cert-file --key-file --keyring --output -o --labels -l --name-template'''.split())
+release = ''
+i = 0
+while i < len(args):
+    argument = args[i]
+    if argument == '--':
+        if i + 1 < len(args): release = args[i + 1]
+        break
+    if argument in takes_value:
+        i += 2
+    elif argument.startswith('-'):
+        i += 1
+    else:
+        release = argument
+        break
+config = json.loads(os.environ.get('DANTE_NICO_HELM_RELEASE_VALUES', '{}')) or {}
+for file in config.get(release, {}).get('values_files', []) or []:
+    if not os.path.isabs(file) or any(c in file for c in '\x00\r\n') or not os.path.isfile(file) or not os.access(file, os.R_OK):
+        raise SystemExit('NICo prerequisite values file is missing, unreadable, or invalid')
+    print(file)
+DANTE_PREREQUISITE_VALUES
+)
+  while IFS= read -r values_file; do
+    [[ -z $values_file ]] || set -- "$@" --values "$values_file"
+  done <<<"$caller_values"
+fi
 for ((attempt=1; attempt<=DANTE_NICO_HELM_DOWNLOAD_ATTEMPTS; attempt++)); do
   if "$DANTE_NICO_HELM_BINARY" "$@" 2>"$errors"; then
     cat "$errors" >&2

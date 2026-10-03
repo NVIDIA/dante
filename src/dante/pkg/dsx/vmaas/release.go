@@ -5,6 +5,7 @@ package vmaas
 
 import (
 	"fmt"
+	valuetypes "github.com/nvidia/dante/src/dante/pkg/dsx/vmaas/types"
 	"path"
 	"strconv"
 	"strings"
@@ -15,11 +16,14 @@ import (
 // release describes one Helm release this package installs. Same small
 // self-contained pattern as pkg/dsx/launchlayer and pkg/dsx/eventbus.
 type release struct {
-	name      string
-	namespace string
-	chartRef  string
-	version   string
-	values    []string
+	valuesFiles []string
+	// finalValues enforces the temporary first-install FRR CRD bootstrap guard.
+	finalValues []string
+	name        string
+	namespace   string
+	chartRef    string
+	version     string
+	values      []string
 	// chartValuesFiles are values files shipped inside the chart itself
 	// (e.g. ovn-kubernetes' values-vmaas-no-dpu-ovn-ic.yaml and
 	// values-images.yaml). The chart is pulled and untarred first and these
@@ -63,6 +67,9 @@ const kubectlFallback = `command -v kubectl >/dev/null 2>&1 || kubectl() { micro
 // interrupted (pending-*) release first and dumping failed pod logs on
 // error, mirroring launchlayer.deployRelease.
 func deployRelease(client nico.Client, r release) error {
+	if err := validateValuesFiles(r.valuesFiles); err != nil {
+		return err
+	}
 	script, env := releaseScript(r)
 	return client.RunScript(script, env)
 }
@@ -108,17 +115,27 @@ func releaseScript(r release) (string, map[string]string) {
 			valuesArgs = append(valuesArgs, "-f", chartRef+"/"+file)
 		}
 	}
-	for i, content := range r.values {
-		if strings.TrimSpace(content) == "" {
-			continue
+	inlineIndex := 0
+	appendInlineValues := func(values []string) {
+		for _, content := range values {
+			if strings.TrimSpace(content) == "" {
+				continue
+			}
+			key := fmt.Sprintf("DANTE_VMAAS_VALUES_%s_%d", releaseEnvKey(r.name), inlineIndex)
+			inlineIndex++
+			env[key] = content
+			file := fmt.Sprintf("${%s_file}", key)
+			fmt.Fprintf(&script, "%s_file=\"$(mktemp)\"\n", key)
+			fmt.Fprintf(&script, "printf '%%s' \"${%s}\" > %s\n", key, file)
+			valuesArgs = append(valuesArgs, "-f", file)
 		}
-		key := fmt.Sprintf("DANTE_VMAAS_VALUES_%s_%d", releaseEnvKey(r.name), i)
-		env[key] = content
-		file := fmt.Sprintf("${%s_file}", key)
-		fmt.Fprintf(&script, "%s_file=\"$(mktemp)\"\n", key)
-		fmt.Fprintf(&script, "printf '%%s' \"${%s}\" > %s\n", key, file)
+	}
+	appendInlineValues(r.values)
+	for _, file := range r.valuesFiles {
+		fmt.Fprintf(&script, "[ -f %s ] && [ -r %s ] || { echo %s >&2; exit 1; }\n", shellQuote(file), shellQuote(file), shellQuote("VMaaS values file is missing or unreadable: "+file))
 		valuesArgs = append(valuesArgs, "-f", file)
 	}
+	appendInlineValues(r.finalValues)
 
 	helmKubeconfig := strings.Join(kubeconfigArgs, " ")
 	fmt.Fprintf(&script, `release_status="$(
@@ -178,4 +195,29 @@ func releaseEnvKey(name string) string {
 
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func validateValuesFiles(files []string) error {
+	for _, file := range files {
+		if !path.IsAbs(file) || path.Clean(file) != file || strings.ContainsAny(file, "\x00\r\n") {
+			return fmt.Errorf("VMaaS values_files requires clean absolute paths on the target host: %q", file)
+		}
+	}
+	return nil
+}
+
+func validateReleaseOverrides(overrides map[string]valuetypes.ReleaseValues, names ...string) error {
+	allowed := make(map[string]bool, len(names))
+	for _, name := range names {
+		allowed[name] = true
+	}
+	for name, override := range overrides {
+		if !allowed[name] {
+			return fmt.Errorf("unknown VMaaS release override %q; expected one of %s", name, strings.Join(names, ", "))
+		}
+		if err := validateValuesFiles(override.ValuesFiles); err != nil {
+			return fmt.Errorf("release %s: %w", name, err)
+		}
+	}
+	return nil
 }

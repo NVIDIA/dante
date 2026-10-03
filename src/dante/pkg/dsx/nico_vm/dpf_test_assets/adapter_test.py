@@ -167,7 +167,12 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
         stack = yaml.safe_load((source/"examples/nico-local-dpf/vm.yaml").read_text())
         self.assertEqual(stack["version"], "0.5")
         self.assertEqual(len(stack["devices"]), 6)
-        self.assertEqual(len(stack["vms"]["nico-local-dpf-tor"]["nics"]), 6)
+        tor_nics = stack["vms"]["nico-local-dpf-tor"]["nics"]
+        self.assertEqual(tor_nics, [
+            {"network": f"nico-local-dpf-uplink-{number}{suffix}",
+             "mac": f"52:54:00:30:00:{number + offset:02x}"}
+            for suffix, offset in [("", 0), ("b", 16)] for number in range(1, 4)
+        ] + [{"network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fe"}])
         for definition in stack["devices"].values():
             build = Path(definition["build"])
             self.assertTrue(build.is_dir())

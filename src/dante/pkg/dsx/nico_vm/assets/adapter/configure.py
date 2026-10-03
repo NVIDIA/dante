@@ -272,6 +272,10 @@ def prepare(runtime, snapshot, config):
     spec.loader.exec_module(renderer)
     stack = renderer.render(3)
     configure_native_device_image(source, stack)
+    # Reserve an admin attachment for the opt-in LaunchLayer services gateway.
+    # ARM virt cannot hotplug managed NICs; keep all six native DPU wires intact.
+    stack["vms"]["nico-local-dpf-tor"]["nics"].append({
+        "network": "nico-local-dpf-admin", "mac": "52:54:00:30:00:fe"})
     # DANTE's DPF enrollment profile does not deploy nested VMaaS guests.
     # Keep ordinary host KVM and the workflow-owned firmware, rather than
     # importing the standalone example's optional EL2/VMaaS prerequisites.

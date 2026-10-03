@@ -6,8 +6,10 @@ package launchlayer
 import (
 	"encoding/json"
 	"fmt"
+	networktypes "github.com/nvidia/dante/src/dante/pkg/dsx/launchlayer/types"
 	nico_types "github.com/nvidia/dante/src/dante/pkg/dsx/nico/types"
 	"github.com/nvidia/dante/src/dante/pkg/log"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -60,11 +62,14 @@ type release struct {
 // cluster shardAllocation and the CSC-tier services
 // need. Ported from dsx-exchange's helmfile.yaml cnpg-operator release.
 // Idempotent -- `helm upgrade --install`.
-func DeployCNPGOperator(client nico.Client) error {
+func DeployCNPGOperator(client nico.Client, valuesFiles ...string) error {
+	if err := validateCNPGValuesFiles(valuesFiles); err != nil {
+		return err
+	}
 	return deployRelease(client, release{
 		name: "cnpg-operator", namespace: "cnpg-system",
 		chartRef: "cnpg/cloudnative-pg", version: "0.27.1",
-		values: []string{cnpgOperatorValues},
+		values: []string{cnpgOperatorValues}, override: nico_types.HelmReleaseOverride{ValuesFiles: valuesFiles},
 	})
 }
 
@@ -72,11 +77,14 @@ func DeployCNPGOperator(client nico.Client) error {
 // Postgres cluster (values/cnpg-shared-cluster.yaml) backing
 // ll_shard_allocation (DH tier) and the six CSC-tier service databases.
 // Requires DeployCNPGOperator to have already run. Idempotent.
-func DeployCNPGSharedCluster(client nico.Client) error {
+func DeployCNPGSharedCluster(client nico.Client, valuesFiles ...string) error {
+	if err := validateCNPGValuesFiles(valuesFiles); err != nil {
+		return err
+	}
 	return deployRelease(client, release{
 		name: "cnpg-shared-cluster", namespace: "cnpg-shared",
 		chartRef: "cnpg/cluster", version: "0.8.1",
-		values: []string{cnpgSharedClusterValues},
+		values: []string{cnpgSharedClusterValues}, override: nico_types.HelmReleaseOverride{ValuesFiles: valuesFiles},
 	})
 }
 
@@ -102,7 +110,7 @@ func DeployCNPGSharedCluster(client nico.Client) error {
 // though the password itself is correct by the time this runs. Safe to
 // retry because deployRelease now clears any leftover hook Jobs first.
 func DeployLaunchLayerDH(client nico.Client, overrides ...nico_types.HelmReleaseOverride) error {
-	return deployLaunchLayerDH(client, nil, overrides...)
+	return deployLaunchLayerDH(client, networktypes.TenantNetwork{}, nil, overrides...)
 }
 
 // DeployLaunchLayerDHWithVMaaSServices is DeployLaunchLayerDH with
@@ -115,13 +123,18 @@ func DeployLaunchLayerDH(client nico.Client, overrides ...nico_types.HelmRelease
 // DeployLaunchLayerDH provides. Requires bootstrap-event-bus-vault to have
 // bound the four service accounts to the Vault Agent role.
 func DeployLaunchLayerDHWithVMaaSServices(client nico.Client, overrides ...nico_types.HelmReleaseOverride) error {
-	return deployLaunchLayerDH(client, []string{vmaasServicesValues}, overrides...)
+	return deployLaunchLayerDH(client, networktypes.TenantNetwork{}, []string{vmaasServicesValues}, overrides...)
 }
 
-func deployLaunchLayerDH(client nico.Client, extraValues []string, overrides ...nico_types.HelmReleaseOverride) error {
+func deployLaunchLayerDH(client nico.Client, network networktypes.TenantNetwork, extraValues []string, overrides ...nico_types.HelmReleaseOverride) error {
 	var selection nico_types.HelmReleaseOverride
 	if len(overrides) > 0 {
 		selection = overrides[0]
+	}
+	var err error
+	selection, network, err = prepareTenantNetwork(client, selection, network)
+	if err != nil {
+		return err
 	}
 	values := []string{
 		launchLayerDisableAllValues,
@@ -158,6 +171,9 @@ func deployLaunchLayerDH(client nico.Client, extraValues []string, overrides ...
 	// The controller's Multus attachment (baremetal-instance-controller.yaml)
 	// is useless until the lab router advertises it and PXE can route back
 	// to tenants -- wire that up as part of the same deploy.
+	if network.Provider == "modeled-dpf" {
+		return runDPFTenantNetwork(client, network, "verify")
+	}
 	return ConfigureNICoLocalTenantNetwork(client)
 }
 
@@ -393,4 +409,13 @@ func containsValues(values []string, wanted string) bool {
 		}
 	}
 	return false
+}
+
+func validateCNPGValuesFiles(files []string) error {
+	for _, file := range files {
+		if !path.IsAbs(file) || path.Clean(file) != file || strings.ContainsAny(file, "\x00\r\n") {
+			return fmt.Errorf("CNPG values_files requires clean absolute paths on the target host: %q", file)
+		}
+	}
+	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/nvidia/dante/src/dante/pkg/dsx/nico"
+	dante_exec "github.com/nvidia/dante/src/dante/pkg/exec"
 )
 
 const (
@@ -173,6 +174,17 @@ func InstallHostQEMU(client nico.Client, req HostQEMURequest) (HostQEMUResult, e
 		return HostQEMUResult{}, fmt.Errorf("vmaas.InstallHostQEMU: host firmware: %w", err)
 	}
 	output += "\n" + firmwareOutput
+	if dante_exec.DefaultExecMode == "dry-run" {
+		// The client records all four scripts without executing them, so there
+		// are no probe markers. Report planned paths without claiming that an
+		// existing installation was found or a running daemon was restarted.
+		return HostQEMUResult{
+			Path:     HostQEMUPrefixRoot + "/qemu-" + req.Version + "/bin/qemu-system-aarch64",
+			Version:  req.Version,
+			DropIn:   "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/vm-daemon.service.d/" + HostQEMUDropInName,
+			Firmware: HostFirmwarePath,
+		}, nil
+	}
 	result := HostQEMUResult{
 		Path:            markerValue(output, "DANTE_QEMU_PATH"),
 		Version:         markerValue(output, "DANTE_QEMU_INSTALLED_VERSION"),

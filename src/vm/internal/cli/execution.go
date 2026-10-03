@@ -33,6 +33,7 @@ type actionApplication uint8
 const (
 	noApplication actionApplication = iota
 	processApplication
+	configuredProcessApplication
 	stateApplication
 )
 
@@ -50,6 +51,10 @@ func (c *CLI) localAction(action urfavecli.ActionFunc) urfavecli.ActionFunc {
 
 func (c *CLI) localProcessAction(action urfavecli.ActionFunc) urfavecli.ActionFunc {
 	return c.ownedAction(actionPolicy{application: processApplication}, action)
+}
+
+func (c *CLI) localConfiguredProcessAction(action urfavecli.ActionFunc) urfavecli.ActionFunc {
+	return c.ownedAction(actionPolicy{application: configuredProcessApplication}, action)
 }
 
 func (c *CLI) localStateAction(action urfavecli.ActionFunc) urfavecli.ActionFunc {
@@ -108,6 +113,13 @@ func (c *CLI) initializeActionApplication(ctx context.Context, application actio
 	case noApplication:
 		return nil
 	case processApplication:
+		return c.initializeProcessApplication(ctx)
+	case configuredProcessApplication:
+		// Host setup needs the selected project's artifact registry, but must
+		// remain local and must not open or create a VM state database as root.
+		if _, err := c.selectedStateDirectory(); err != nil {
+			return err
+		}
 		return c.initializeProcessApplication(ctx)
 	case stateApplication:
 		directory, err := c.selectedStateDirectory()
@@ -267,6 +279,10 @@ func (c *CLI) localActions(command *urfavecli.Command) *urfavecli.Command {
 
 func (c *CLI) localProcessActions(command *urfavecli.Command) *urfavecli.Command {
 	return c.wrapCommandActions(command, c.localProcessAction)
+}
+
+func (c *CLI) localConfiguredProcessActions(command *urfavecli.Command) *urfavecli.Command {
+	return c.wrapCommandActions(command, c.localConfiguredProcessAction)
 }
 
 func (c *CLI) localStateActions(command *urfavecli.Command) *urfavecli.Command {

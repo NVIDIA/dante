@@ -14,6 +14,7 @@ import (
 // KamajiRequest configures the Kamaji operator release. Zero values take
 // the dsx-sbom pins.
 type KamajiRequest struct {
+	ValuesFiles      []string
 	Namespace        string
 	Version          string
 	ImageRepository  string
@@ -60,6 +61,9 @@ func kamajiValues(r KamajiRequest) (string, error) {
 // Idempotent -- `helm upgrade --install`.
 func DeployKamaji(client nico.Client, req KamajiRequest) error {
 	req = req.withDefaults()
+	if err := validateValuesFiles(req.ValuesFiles); err != nil {
+		return err
+	}
 	values, err := kamajiValues(req)
 	if err != nil {
 		return err
@@ -67,7 +71,7 @@ func DeployKamaji(client nico.Client, req KamajiRequest) error {
 	if err := deployRelease(client, release{
 		name: "kamaji", namespace: req.Namespace,
 		chartRef: KamajiChartRef, version: req.Version,
-		values: []string{values},
+		values: []string{values}, valuesFiles: req.ValuesFiles,
 	}); err != nil {
 		return fmt.Errorf("vmaas.DeployKamaji: %w", err)
 	}

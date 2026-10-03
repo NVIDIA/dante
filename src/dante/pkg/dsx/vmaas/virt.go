@@ -5,6 +5,7 @@ package vmaas
 
 import (
 	"fmt"
+	valuetypes "github.com/nvidia/dante/src/dante/pkg/dsx/vmaas/types"
 	"strconv"
 	"strings"
 
@@ -33,6 +34,10 @@ const (
 
 // TenantVirtualizationRequest controls InstallTenantVirtualization.
 type TenantVirtualizationRequest struct {
+	Releases map[string]valuetypes.ReleaseValues
+	// Optional mirror namespaces retain every pinned image name and version.
+	KubeVirtImageRepositoryPrefix string
+	CDIImageRepositoryPrefix      string
 	// PullSecretName is created in the KubeVirt namespace from NGCAPIKey (or
 	// verified present); the virt-operator image lives in the vmaas-dev org.
 	PullSecretName string
@@ -66,6 +71,9 @@ type TenantVirtualizationRequest struct {
 // ytl's manifests and values. Idempotent; manifests are applied server-side
 // (the KubeVirt CRD exceeds the last-applied annotation limit).
 func InstallTenantVirtualization(client nico.Client, req TenantVirtualizationRequest) error {
+	if err := validateReleaseOverrides(req.Releases, "longhorn", "kyverno", "gpu-operator"); err != nil {
+		return err
+	}
 	if strings.TrimSpace(req.PullSecretName) == "" {
 		req.PullSecretName = PullSecretName
 	}
@@ -79,15 +87,19 @@ func InstallTenantVirtualization(client nico.Client, req TenantVirtualizationReq
 	if err != nil {
 		return fmt.Errorf("vmaas.InstallTenantVirtualization: kubevirt CR: %w", err)
 	}
+	kubevirtOperator, cdiOperator, cdiCR, err := virtualizationManifests(req)
+	if err != nil {
+		return fmt.Errorf("vmaas.InstallTenantVirtualization: %w", err)
+	}
 	// The manifests are staged as files (the KubeVirt CRD alone is ~450 KiB;
 	// see nico.Client.StageFile for why they cannot travel as script env).
 	for name, content := range map[string]string{
 		"kubevirt-resources.yaml":     kubevirtResourcesManifest,
 		"kubevirt-crd.yaml":           kubevirtCRDManifest,
-		"kubevirt-operator.yaml":      strings.ReplaceAll(kubevirtOperatorManifest, "DANTE_PULL_SECRET_NAME", req.PullSecretName),
+		"kubevirt-operator.yaml":      kubevirtOperator,
 		"kubevirt-cr.yaml":            kubevirtCR,
-		"cdi-operator.yaml":           cdiOperatorManifest,
-		"cdi-cr.yaml":                 cdiCRManifest,
+		"cdi-operator.yaml":           cdiOperator,
+		"cdi-cr.yaml":                 cdiCR,
 		"gpu-operator-resources.yaml": gpuOperatorResourcesManifest,
 	} {
 		if err := client.StageFile(tenantManifestDir+"/"+name, []byte(content)); err != nil {
@@ -97,6 +109,8 @@ func InstallTenantVirtualization(client nico.Client, req TenantVirtualizationReq
 	env := map[string]string{
 		"DANTE_KUBEVIRT_NAMESPACE":      KubeVirtNamespace,
 		"DANTE_CDI_NAMESPACE":           CDINamespace,
+		"DANTE_CDI_MIRROR_ENABLED":      strconv.FormatBool(req.CDIImageRepositoryPrefix != ""),
+		"DANTE_GOLDEN_NAMESPACE":        VMImageGoldenNamespace,
 		"DANTE_PULL_SECRET_NAME":        req.PullSecretName,
 		"DANTE_NGC_LAUNCHLAYER_API_KEY": req.NGCAPIKey,
 		"DANTE_TIMEOUT_SECONDS":         strconv.Itoa(req.TimeoutSeconds),
@@ -109,7 +123,8 @@ func InstallTenantVirtualization(client nico.Client, req TenantVirtualizationReq
 		longhorn = append(longhorn, longhornLabValues)
 	}
 	if err := deployRelease(client, release{
-		name: "longhorn", namespace: LonghornNamespace,
+		valuesFiles: req.Releases["longhorn"].ValuesFiles,
+		name:        "longhorn", namespace: LonghornNamespace,
 		repo:     helmRepo{name: LonghornChartRepoName, url: LonghornChartRepoURL},
 		chartRef: LonghornChartRepoName + "/longhorn", version: LonghornChartVersion,
 		values: longhorn, tenant: true,
@@ -146,7 +161,8 @@ func InstallTenantVirtualization(client nico.Client, req TenantVirtualizationReq
 	// yet, and on hosts without a passthrough GPU nothing schedules on them;
 	// validate-vmaas-tenant checks the operator itself.
 	if err := deployRelease(client, release{
-		name: "gpu-operator", namespace: GPUOperatorNamespace,
+		valuesFiles: req.Releases["gpu-operator"].ValuesFiles,
+		name:        "gpu-operator", namespace: GPUOperatorNamespace,
 		repo:     helmRepo{name: GPUOperatorChartRepoName, url: GPUOperatorChartRepoURL},
 		chartRef: GPUOperatorChartRepoName + "/gpu-operator", version: GPUOperatorChartVersion,
 		values: []string{gpuOperatorValues}, tenant: true, noWait: true,
@@ -164,7 +180,8 @@ func InstallTenantVirtualization(client nico.Client, req TenantVirtualizationReq
 // the oversized policies.kyverno.io CRDs; never `kubectl apply` them.
 func installKyvernoPullSecretPolicy(client nico.Client, req TenantVirtualizationRequest) error {
 	if err := deployRelease(client, release{
-		name: "kyverno", namespace: KyvernoNamespace,
+		valuesFiles: req.Releases["kyverno"].ValuesFiles,
+		name:        "kyverno", namespace: KyvernoNamespace,
 		repo:     helmRepo{name: KyvernoChartRepoName, url: KyvernoChartRepoURL},
 		chartRef: KyvernoChartRepoName + "/kyverno", version: KyvernoChartVersion,
 		tenant: true,
@@ -263,6 +280,21 @@ wait_deploy "${DANTE_KUBEVIRT_NAMESPACE}" virt-operator
 apply "kubevirt CR" kubevirt-cr.yaml
 wait_phase kubevirt "${DANTE_KUBEVIRT_NAMESPACE}" kubevirt
 
+# Mirrored CDI control-plane pods and importer pods both need the same
+# namespace-local pull secret. VPC namespaces receive the existing reflected
+# secret; the golden image is imported into default.
+if [ "${DANTE_CDI_MIRROR_ENABLED}" = true ]; then
+  for cdi_ns in "${DANTE_CDI_NAMESPACE}" "${DANTE_GOLDEN_NAMESPACE}"; do
+    tk create namespace "$cdi_ns" --dry-run=client -o yaml | tk apply -f - >/dev/null
+    if [ -n "${DANTE_NGC_LAUNCHLAYER_API_KEY}" ]; then
+      tk -n "$cdi_ns" create secret docker-registry "${DANTE_PULL_SECRET_NAME}" \
+        --docker-server=nvcr.io --docker-username='$oauthtoken' \
+        --docker-password="${DANTE_NGC_LAUNCHLAYER_API_KEY}" --dry-run=client -o yaml | tk apply -f - >/dev/null
+    elif ! tk -n "$cdi_ns" get secret "${DANTE_PULL_SECRET_NAME}" >/dev/null 2>&1; then
+      echo "PRECONDITION FAILED: mirrored CDI requires $cdi_ns/${DANTE_PULL_SECRET_NAME}" >&2; exit 1
+    fi
+  done
+fi
 # CDI: the operator manifest carries its namespace and CRDs.
 apply "cdi operator" cdi-operator.yaml
 tk wait --for=condition=Established crd/cdis.cdi.kubevirt.io --timeout=120s >/dev/null

@@ -150,3 +150,148 @@ The application deployment tasks accept `build_images: false` by default,
 the DANTE runner, stream the images to the target, push from the target to the
 configured registry, and deploy with generated image values. See the
 [source image build parameters and examples](../../../../docs/pages/docs/Tasks/dsx-source-image-builds.md).
+
+## Modeled-DPF tenant networking
+
+For a NICo deployment using the modeled-DPF VM provider, select the same
+`tenant_network` configuration on `deploy-launch-layer-dh` and
+`enable-vmaas-dh-services`. The default remains the existing `nico-local`
+router. The modeled-DPF provider installs a real services VRF on the owned
+ToR VM, retains its native ASN 65000 and six DPU links, and verifies all six
+EVPN sessions. It connects the controller and PXE to the admin network and
+adds return routes for the tenant site prefix. DPU HBN configuration remains
+owned by NICo/DPF.
+
+```yaml
+tasks:
+  deploy-launch-layer-dh:
+    tenant_network: &dpf_tenant_network
+      provider: modeled-dpf
+      working_directory: /opt/dante/nico-vms
+      controller_ip: 192.168.49.233
+      gateway_ip: 192.168.49.254
+  enable-vmaas-dh-services:
+    tenant_network: *dpf_tenant_network
+```
+
+| `tenant_network` parameter | Default | Meaning |
+| --- | --- | --- |
+| `provider` | `nico-local` | `nico-local` or `modeled-dpf`; unknown providers fail. |
+| `working_directory` | empty | Absolute NICo VM working directory on the target, required for modeled-DPF. |
+| `controller_ip` | `192.168.49.233` | Controller address on the admin segment. |
+| `gateway_ip` | `192.168.49.254` | ToR services gateway address on the admin segment. |
+| `route_image` | effective `image_registry` reference for `nico-vm-router` | Image containing `sh` and `ip` for controller/PXE route init containers. |
+
+The provider implements the reference topology's admin subnet
+`192.168.49.0/24`, PXE VIP `192.168.49.201`, tenant prefix
+`7.243.100.0/25` and FNN service route targets. It rejects a different live
+contract. Controller and gateway addresses must be distinct and in the
+reserved 233–254 range, excluding host bridge 250. Kubernetes assignments
+and live ARP responses are checked before changes.
+
+The ToR requires FRR, iproute2, nftables and Python 3. New DPF stacks reserve
+an admin NIC with MAC `52:54:00:30:00:fe`. An existing ARM ToR must be stopped
+before attaching that NIC, then restarted; ARM managed NIC hotplug is not
+supported. The task fails with this instruction instead of restarting VMs
+implicitly. Gateway setup survives ToR boots and FRR restarts. It changes
+only named guest network objects and retains the DPF PXE artifact init
+container and its original cleanup snapshot.
+
+## CloudNativePG image overrides
+
+`deploy-cnpg-operator.values_files` and
+`deploy-cnpg-shared-cluster.values_files` accept ordered lists of absolute
+values-file paths already on the target host. Both default to an empty list.
+They apply after the bundled values and retain the existing chart and
+readiness behavior. Select the chart-supported operator/database image and
+pull-secret fields in these files; a cached chart does not change runtime
+image references.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `deploy-cnpg-operator.values_files` | `[]` | Final operator Helm values files. |
+| `deploy-cnpg-shared-cluster.values_files` | `[]` | Final shared-cluster Helm values files, including the generated database Pod image. |
+
+```yaml
+tasks:
+  deploy-cnpg-operator:
+    values_files: [/opt/dante/mirrors/cnpg-operator.yaml]
+  deploy-cnpg-shared-cluster:
+    values_files: [/opt/dante/mirrors/cnpg-shared-cluster.yaml]
+```
+
+### Temporary helper image overrides
+
+`apply-cnpg-resources`, `apply-csc-resources`,
+`create-launchlayer-nats-streams`, `deploy-launch-layer-dh`,
+`deploy-launch-layer-csc`, and `enable-vmaas-dh-services` accept:
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `helper_pod.image` | Empty | Explicit image ref for credential-check or stream-creation Pods; empty retains `postgres:16-alpine` or `natsio/nats-box:latest`, respectively. |
+| `helper_pod.pull_secret_name` | Empty | Existing image pull secret in the helper Pod namespace; empty retains Kubernetes service-account/default behavior. |
+
+```yaml
+tasks:
+  apply-cnpg-resources:
+    helper_pod:
+      image: nvcr.io/0494871591892252/devtech-core/mirror-docker-io-library-postgres:16-alpine
+      pull_secret_name: runtime-pulls
+```
+
+The DH credential helper uses `launchlayer-dh`; the CSC credential helper uses
+`cnpg-shared`; NATS stream helpers use `event-bus-csc`. Mirror images must already
+be published and each selected namespace must contain the named secret. Select
+the same PostgreSQL helper options on the associated deployment tasks so retry
+preflights use them too. These settings leave service accounts unchanged.
+
+## Worker sandbox image from a verified OCI archive
+
+`apply-launch-layer-settings.sandbox_image` optionally extends one existing
+cluster-node profile. Prepare the archive from the selected registry image and
+serve it from the existing NICo PXE artifact service before running the task.
+The task verifies its checksum, OCI descriptors, exact image name, and selected
+Linux architecture before changing settings. No registry credentials are
+written into shared settings or worker cloud-init.
+
+| Parameter under `sandbox_image` | Required when enabled | Purpose |
+| --- | --- | --- |
+| `cluster_node_profile` | Yes | Existing join profile, such as `nke-worker:1.0.0` |
+| `image` | Yes | Exact full registry image with tag or digest, also named in the OCI archive |
+| `architecture` | Yes | Worker architecture, `arm64` or `amd64` |
+| `archive_url` | Yes | HTTP(S) URL without credentials, query, fragment, or redirects |
+| `archive_sha256` | Yes | Lowercase SHA-256 of the exact archive bytes |
+
+```yaml
+tasks:
+  apply-launch-layer-settings:
+    sandbox_image:
+      cluster_node_profile: nke-worker:1.0.0
+      image: nvcr.io/0494871591892252/devtech-core/pause:3.10.2
+      architecture: arm64
+      archive_url: http://192.168.49.201:8080/public/blobs/internal/sandbox-images/ARCHIVE_SHA256/pause.oci.tar
+      archive_sha256: ARCHIVE_SHA256
+```
+
+Replace `ARCHIVE_SHA256` with the prepared archive's actual checksum. The
+archive must carry `org.opencontainers.image.ref.name` equal to `image`. For
+example, an authenticated admin can export with
+`skopeo copy --override-os linux --override-arch arm64 docker://IMAGE oci-archive:/path/pause.oci.tar:IMAGE`,
+then compute `sha256sum /path/pause.oci.tar` and stage those bytes on the owned
+PXE service. Archive publication and staging are explicit preparation steps;
+the task does not fall back to pulling from another registry.
+
+After the profile's existing cloud-init readiness wait, a new worker downloads
+the same archive, verifies it again, imports it into containerd's `k8s.io`
+namespace, and checks that CRI resolves the exact image. It changes only the
+containerd sandbox setting and verifies the effective configuration before an
+atomic file replacement. A failed restart restores the prior configuration
+and fails the join preparation. A joined worker with a different sandbox
+setting is rejected. Empty configuration preserves every original profile.
+
+The admin and worker require Python 3.11 or newer. Workers also require
+`containerd`, `ctr`, `crictl`, systemd, and passwordless sudo for the join
+account unless it is already root. The existing controller SSH command timeout
+must cover both the original cloud-init wait and archive import; select a
+longer chart-supported `cluster-node.ssh_command_timeout_seconds` through the
+CSC values file when required. Each archive is limited to 128 MiB.

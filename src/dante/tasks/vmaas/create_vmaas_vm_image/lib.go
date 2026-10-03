@@ -14,7 +14,7 @@ import (
 
 const (
 	TaskName    = "create-vmaas-vm-image"
-	Description = "Imports the golden VM root image through the LaunchLayer vm-images service (VmImage -> CDI DataVolume in the tenant golden namespace) and waits until it is ready; not part of any default workflow"
+	Description = "Imports the golden VM root image through the LaunchLayer vm-images service (VmImage -> CDI DataVolume in the tenant golden namespace) and waits until it is ready; optionally restores a verified pristine OCI disk artifact through the existing PXE HTTP service"
 )
 
 type Task struct {
@@ -39,14 +39,28 @@ func (t Task) Run(r tasks.WorkflowResults) (tasks.WorkflowResults, error) {
 	}
 	defer closeSSH()
 	client := nico.NewRemoteClient(sshClient, t.workflowConf.GetKubeConfig(r))
+	source := t.conf.Source
+	artifact := vmaas.GoldenArtifactResult{}
+	if t.conf.ArtifactSource.Selected() {
+		selected := t.conf.ArtifactSource
+		if selected.Repository == "" {
+			selected.Repository = t.workflowConf.ImageRegistryDefaults().Repository
+		}
+		artifact, err = vmaas.RestoreGoldenArtifact(client, selected, t.workflowConf.NGC.APIKey)
+		if err != nil {
+			return r, err
+		}
+		source = artifact.Source
+	}
 	result, err := vmaas.CreateVMImage(client, vmaas.VMImageRequest{
-		Name: t.conf.Name, Source: t.conf.Source, Capacity: t.conf.Capacity,
+		Name: t.conf.Name, Source: source, Capacity: t.conf.Capacity,
 		StorageClass: t.conf.StorageClass, VolumeMode: t.conf.VolumeMode, TimeoutMinutes: t.conf.TimeoutMinutes,
+		RequireSourceIdentity: t.conf.ArtifactSource.Selected(),
 	})
 	if err != nil {
 		return r, err
 	}
 	log.Notice(TaskName+": golden image ready", "name", result.Name, "status", result.Status, "created", result.Created)
-	r.CreateVmaasVmImage = &types.Result{Done: true, Name: result.Name, Status: result.Status, Source: result.Source, Capacity: result.Capacity, Created: result.Created}
+	r.CreateVmaasVmImage = &types.Result{ArtifactReference: artifact.Reference, ArtifactSHA256: artifact.SHA256, Done: true, Name: result.Name, Status: result.Status, Source: result.Source, Capacity: result.Capacity, Created: result.Created}
 	return r, nil
 }
