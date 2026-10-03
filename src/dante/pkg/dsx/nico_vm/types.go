@@ -9,6 +9,7 @@ import (
 )
 
 type InstallRequest struct {
+	ImageRegistry      cachetypes.Config
 	WorkingDirectory   string
 	LocalVMBinaryPath  string
 	RemoteVMBinaryPath string

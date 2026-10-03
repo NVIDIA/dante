@@ -44,6 +44,18 @@ DANTE adaptations retained:
 - `machine_type` whitespace validation and recreation policy.
 - Explicit QEMU executable overrides, including native device launches.
 - BMC graceful-shutdown forced-stop fallback, excluding canceled operations.
+- Input-addressed OCI artifact reuse for VM images, native device packages and
+  native QEMU, with directory bundles for DANTE guest helpers.
+  The project config selects the registry namespace and explicitly enables
+  publication; ordinary consumers remain read-only. Keys include source and
+  toolchain identities, external recipe inputs, parent images and declared
+  checksum-document contents. Copied NICo recipes declare portable SSH identity
+  and replace builder authorization with each instance's key at first boot.
+  These are DANTE runtime and staging adaptations; the raw upstream manifests
+  and imported reference files remain unchanged.
+  Existing boot-firmware OCI imports use request-scoped registry credentials;
+  firmware files declared by image recipes contribute to those image keys.
+  No automatic firmware build/publication cache is added.
 
 The old virtio/software-RDMA HWE adaptation is removed. The native DPU base
 uses the captured vendor-driver recipe, DMA kernel helper, guest packet
@@ -89,6 +101,37 @@ Install the VM client with its matching daemon and native QEMU support.
 - BMC graceful shutdown retains DANTE's forced-stop fallback when shutdown
   fails and inspection confirms that the guest is still running. The adapter
   now lives in `internal/app/power.go`; canceled operations do not escalate.
+
+### Artifact directory commands
+
+`vm artifacts key` hashes explicit inputs and build arguments for reusable
+helper/runtime directories. `restore` and `push` read `artifact-registry` and
+`artifact-publish` from the selected state's `.vm.cfg`. They use the caller's
+registry credentials, including Docker configuration and credential helpers.
+
+| Option | Command | Default | Behavior |
+| --- | --- | --- | --- |
+| `--input PATH` | `key` | Required; repeatable | Hash a source file or directory. Explicit symlinks resolve to their contents; symlinks inside directory trees are rejected. |
+| `--arg NAME=VALUE` | `key` | None; repeatable | Include a build setting. Values retain literal commas. Names must be unique and cannot start with `artifact:`. |
+| `--kind FAMILY` | `restore`, `push` | `helpers` | Select the artifact family. |
+| `--key DIGEST` | `restore`, `push` | Required | SHA-256 input key, with or without the `sha256:` prefix. |
+| `--directory PATH` | `restore`, `push` | Required | Restore destination or publication source. Restore requires an absent or empty destination. |
+| `--state-dir PATH` | Global option before `artifacts` | Project-selected state | Select the state and its project configuration. |
+
+```sh
+artifact_key=$(vm artifacts key --input ./helper-source --arg 'target=linux-arm64')
+vm --state-dir ./state artifacts restore --kind helpers \
+  --key "$artifact_key" --directory ./restored-helper
+vm --state-dir ./state artifacts push --kind helpers \
+  --key "$artifact_key" --directory ./built-helper
+```
+
+`restore` exits with `0` after verified installation and `3` only when caching
+is disabled or the requested manifest is absent. Authentication, transport and
+corruption errors are failures, not misses. `push` is a successful no-op unless
+publication is enabled; enabled publication refuses different bytes at an
+existing input key. VM image builds additionally recheck all declared inputs
+after Packer completes and reject publication if they changed during the build.
 
 ## Embedded DPF reference
 

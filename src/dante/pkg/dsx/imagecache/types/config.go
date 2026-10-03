@@ -8,15 +8,70 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Config selects reusable images independently of a deployment's local registry.
 // Empty configuration preserves the task's original image behavior.
 type Config struct {
-	Repository string               `yaml:"repository" helptext:"Base registry and namespace; empty inherits the workflow image_registry.repository"`
-	Tag        string               `yaml:"tag" helptext:"Optional common image tag; empty preserves each image's existing tag, then defaults to 0.0.1"`
-	Images     map[string]Reference `yaml:"images" helptext:"Per-image repository, path and tag overrides keyed by the image catalog name"`
-	NGCAPIKey  string               `yaml:"-" json:"-" ignored:"true" secret:"true"`
+	ArtifactPublish          *bool                `yaml:"artifact_publish,omitempty" default:"" helptext:"Publish newly built vmctl artifacts; unset inherits the workflow, whose default is false"`
+	ArtifactPublishInherited *bool                `yaml:"-" json:"-" envconfig:"-" ignored:"true" default:"false"`
+	Repository               string               `yaml:"repository" helptext:"Base registry and namespace; empty inherits the workflow image_registry.repository"`
+	Tag                      string               `yaml:"tag" helptext:"Optional common image tag; empty preserves each image's existing tag, then defaults to 0.0.1"`
+	Images                   map[string]Reference `yaml:"images" helptext:"Per-image repository, path and tag overrides keyed by the image catalog name"`
+	NGCAPIKey                string               `yaml:"-" json:"-" ignored:"true" secret:"true"`
+}
+
+// InitializeDefaults preserves the distinction between an explicit false and
+// the read-only default when nested task registries inherit workflow settings.
+func (c *Config) InitializeDefaults() {
+	if c.ArtifactPublish == nil {
+		publish, inherited := false, true
+		c.ArtifactPublish, c.ArtifactPublishInherited = &publish, &inherited
+	} else if c.ArtifactPublishInherited == nil {
+		inherited := false
+		c.ArtifactPublishInherited = &inherited
+	}
+}
+
+func (c *Config) UnmarshalYAML(node *yaml.Node) error {
+	type plain Config
+	decoded := plain(*c)
+	if c.ArtifactPublish != nil {
+		value := *c.ArtifactPublish
+		decoded.ArtifactPublish = &value
+	}
+	if c.Images != nil {
+		decoded.Images = make(map[string]Reference, len(c.Images))
+		for key, value := range c.Images {
+			decoded.Images[key] = value
+		}
+	}
+	if err := node.Decode(&decoded); err != nil {
+		return err
+	}
+	var choice struct {
+		Publish *bool `yaml:"artifact_publish"`
+	}
+	if err := node.Decode(&choice); err != nil {
+		return err
+	}
+	*c = Config(decoded)
+	if choice.Publish != nil {
+		inherited := false
+		c.ArtifactPublishInherited = &inherited
+	}
+	return nil
+}
+
+func (c Config) MarshalYAML() (any, error) {
+	type plain Config
+	value := plain(c)
+	if c.ArtifactPublishInherited != nil && *c.ArtifactPublishInherited {
+		value.ArtifactPublish = nil
+	}
+	return value, nil
 }
 
 type Reference struct {
@@ -34,6 +89,14 @@ var (
 // WithDefaults returns an independent merged configuration. Explicit task and
 // per-image fields take precedence over workflow defaults.
 func (c Config) WithDefaults(global Config) Config {
+	if (c.ArtifactPublish == nil || (c.ArtifactPublishInherited != nil && *c.ArtifactPublishInherited)) && global.ArtifactPublish != nil {
+		publish := *global.ArtifactPublish
+		c.ArtifactPublish = &publish
+		if global.ArtifactPublishInherited != nil {
+			inherited := *global.ArtifactPublishInherited
+			c.ArtifactPublishInherited = &inherited
+		}
+	}
 	if c.NGCAPIKey == "" {
 		c.NGCAPIKey = global.NGCAPIKey
 	}

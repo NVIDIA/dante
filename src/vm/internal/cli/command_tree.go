@@ -466,6 +466,7 @@ func (c *CLI) rootCommands() []*urfavecli.Command {
 		c.daemonActions(c.deviceCommand()),
 		c.daemonActions(c.devicesCommand()),
 		c.daemonActions(c.firmwareCommand()),
+		c.localActions(c.artifactsCommand()),
 		c.stackCommand(),
 		c.localActions(leaf("completion", "generate a shell completion script", "<bash|zsh|fish>", c.completion)),
 		c.localProcessActions(leaf("doctor", "check host readiness", "", func(ctx context.Context, args []string) int {

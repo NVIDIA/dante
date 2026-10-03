@@ -45,10 +45,84 @@ requires neither vm nor hardware-shim source checkout.
 At runtime the client creates a gzip tar archive, computes its SHA-256 digest,
 and stages it under `<working_directory>/assets/<digest>`. A completion marker
 makes repeated staging idempotent, while incomplete content is replaced.
-Published VM images remain under `<working_directory>/state`. Deploy records
-the embedded asset digest used for stack images and reuses the current images
-when that digest and the host architecture still match. Destroy and uninstall
-preserve this directory unless `remove_vm_dir` is explicitly enabled.
+VM images remain under `<working_directory>/state`. Deploy asks vmctl to
+resolve each image's current build inputs before building. The key includes
+the recipe, declared external scripts and firmware, Packer arguments and
+binary contents, and any parent image identity. Destroy and uninstall preserve
+this directory unless `remove_vm_dir` is explicitly enabled.
+
+### Reusable VM artifacts
+
+The workflow's `image_registry.repository` also selects the namespace for
+vmctl images, native device packages, native QEMU and DPF helper
+executables. DANTE writes
+the corresponding `artifact-registry` and `artifact-publish` settings into
+`<working_directory>/state/.vm.cfg`, preserving other project settings.
+
+| Parameter | Default | Behavior |
+| --- | --- | --- |
+| `image_registry.repository` | Empty | Shared registry namespace for immutable VM artifacts; an empty base namespace keeps builds local. Per-container image overrides do not select a VM artifact namespace. |
+| `image_registry.artifact_publish` | `false` | Enables publishing missing VM artifacts after successful builds and publishing verified local entries. The global value is inherited unless a task explicitly overrides it, including `false`. Without publication, builds can consume the shared cache and build missing artifacts locally. |
+
+For example, enable publication to the selected NGC team:
+
+```yaml
+global:
+  image_registry:
+    repository: nvcr.io/0494871591892252/devtech-core
+    artifact_publish: true
+```
+
+Verified cache hits skip compilation or Packer. A confirmed missing artifact
+allows a build; authentication, transport and verification failures stop the
+operation. DPF helpers use separate content-verified local entries and remote
+packages for the selected target architecture and effective toolchain. Linux
+ARM64 hosts use their own native QEMU/device artifacts; AMD64 host artifacts
+require separate builds. ARM64 DPU helpers remain ARM64 when their managed
+hosts use AMD64, and pure Go helpers can be cross-compiled.
+
+Copied Ubuntu root recipes declare their `ubuntu_image_checksum` values as
+`vm_cache_remote_inputs`. Before looking up either cache, vmctl hashes the
+current public HTTPS checksum document, so an upstream image update changes
+the build key even when its URL stays the same. Each document is limited to
+1 MiB and a 30-second fetch; fetch failures stop the lookup. Fixed checksums
+and explicit `file:` checksum inputs also work. An HTTPS checksum recipe still
+needs access to that document on a cache hit. After Packer finishes, vmctl
+rechecks the declared inputs and rejects publication if a source file or
+checksum document changed during the build.
+
+Published tags use `vmctl-<family>:inputs-<sha256>` and refuse replacement with
+different content. No automatic registry garbage collection runs during a
+build, destroy or uninstall. Registry retention is managed separately from
+local caches. `vm image prune` removes unreferenced local image versions; it
+does not remove published artifacts. Removing the workspace clears its local
+state, while host-managed native QEMU installations have a separate lifecycle.
+
+Boot firmware continues to use its existing explicit OCI references and local
+package cache. Those imports share registry credentials, and firmware files
+declared in image recipes affect the image build key. This setting does not
+add an automatic firmware build/publication cache.
+
+Standalone DPF static PXE production (`include_dpf_pxe: true`) also needs a
+host-compatible `vm` executable with the `artifacts` commands to cache its
+helpers. The Dante container includes this executable. A source-built publisher
+launched by image Actions builds the matching host executable automatically.
+Other source-built publisher invocations can use these environment settings:
+
+| Environment setting | Default | Behavior |
+| --- | --- | --- |
+| `VM_BIN` | Bundled `vm` path | Explicit executable for helper cache operations; must run on the Linux publication host. |
+| `DANTE_NICO_VM_TOOLS_DIR` | `/dante/src/nico-vm-tools` | Bundle root used when `VM_BIN` is empty; selects `linux-<host architecture>/vm`. |
+
+The default image Actions workspace leaves `include_dpf_pxe: false`, so it
+builds only the DPF PXE builder container. The host executable is also available
+when a selected publication workspace enables full DPF static PXE production.
+
+Published VM roots remove their builder's SSH authorization before shutdown.
+Each instance installs its own `VM_SSH_AUTHORIZED_KEY` at first boot. Device
+filesystems, firmware configuration, VM identities, keys and deployment state
+remain local. Legacy DPU PXE inputs are materialized from a verified flattened
+vmctl export, so a registry hit does not depend on old Packer output paths.
 
 The runtime is intentionally single-instance per SSH user and host. The
 workspace-local executable owns `vm-daemon.service`, including the native BMC

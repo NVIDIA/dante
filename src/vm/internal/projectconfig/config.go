@@ -34,11 +34,13 @@ type OutputConfig struct {
 }
 
 type fileConfig struct {
-	StateDir        *string           `yaml:"state-dir,omitempty"`
-	LogLevel        *string           `yaml:"log-level,omitempty"`
-	DefaultRegistry *string           `yaml:"default-registry,omitempty"`
-	Output          *fileOutputConfig `yaml:"output,omitempty"`
-	Timeouts        map[string]string `yaml:"timeouts,omitempty"`
+	StateDir         *string           `yaml:"state-dir,omitempty"`
+	LogLevel         *string           `yaml:"log-level,omitempty"`
+	DefaultRegistry  *string           `yaml:"default-registry,omitempty"`
+	ArtifactRegistry *string           `yaml:"artifact-registry,omitempty"`
+	ArtifactPublish  *bool             `yaml:"artifact-publish,omitempty"`
+	Output           *fileOutputConfig `yaml:"output,omitempty"`
+	Timeouts         map[string]string `yaml:"timeouts,omitempty"`
 }
 
 type fileOutputConfig struct {
@@ -112,6 +114,12 @@ func Load(path string) (_ Config, returnErr error) {
 	}
 
 	config := Config{Path: path, VMDConfig: vmdconfig.Default()}
+	if raw.ArtifactRegistry != nil {
+		config.VMDConfig.ArtifactRegistry = *raw.ArtifactRegistry
+	}
+	if raw.ArtifactPublish != nil {
+		config.VMDConfig.ArtifactPublish = *raw.ArtifactPublish
+	}
 	if raw.LogLevel != nil {
 		level, err := logging.ParseLevel(*raw.LogLevel)
 		if err != nil {
@@ -161,7 +169,7 @@ func Load(path string) (_ Config, returnErr error) {
 		}
 	}
 	if err := config.VMDConfig.Validate(); err != nil {
-		return Config{}, invalidConfig(path, "timeout settings are inconsistent", err)
+		return Config{}, invalidConfig(path, "settings are inconsistent", err)
 	}
 	return config, nil
 }

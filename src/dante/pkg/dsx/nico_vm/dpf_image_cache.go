@@ -47,8 +47,12 @@ func DPFSupportImageInventory(req DPFBuildSupportImagesRequest) ([]cachetypes.Im
 // DPFImageCacheEnvironment carries only references and the shared shell helper;
 // authentication stays in the builder's Docker configuration.
 func DPFImageCacheEnvironment(config cachetypes.Config, tag string) (map[string]string, error) {
+	artifactEnvironment, err := VMArtifactCacheEnvironment(config)
+	if err != nil {
+		return nil, err
+	}
 	if !config.Enabled() {
-		return map[string]string{}, nil
+		return artifactEnvironment, nil
 	}
 	specs, err := DPFSupportImageInventory(DPFBuildSupportImagesRequest{ImageRegistry: config, Tag: tag})
 	if err != nil {
@@ -58,6 +62,9 @@ func DPFImageCacheEnvironment(config cachetypes.Config, tag string) (map[string]
 		"DANTE_DPF_IMAGE_CACHE_HELPERS": base64.StdEncoding.EncodeToString([]byte(imagecache.ShellHelpers())),
 		"DANTE_DPF_BMC_CACHE_IMAGE":     specs[0].Reference,
 		"DANTE_DPF_CNI_CACHE_IMAGE":     specs[1].Reference,
+	}
+	for key, value := range artifactEnvironment {
+		environment[key] = value
 	}
 	for key, variable := range map[string]string{
 		"nico-dpf-pxe-builder":   "DANTE_DPF_PXE_BUILDER_CACHE_IMAGE",

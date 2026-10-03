@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	registrytransport "github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/nvidia/dante/src/vm/internal/action"
@@ -59,10 +58,13 @@ type PushRequest struct {
 }
 
 type PullRequest struct {
-	Reference name.Reference
-	Tag       string
-	Replace   bool
-	Progress  ProgressObserver
+	ExpectedBuildInputHash string
+	ExpectedVMHash         string
+	ExpectedManifestDigest string
+	Reference              name.Reference
+	Tag                    string
+	Replace                bool
+	Progress               ProgressObserver
 }
 
 type PullResult struct {
@@ -99,11 +101,7 @@ func NewTransferService(stateDir string, images ImageTransfer, configs ...vmdcon
 }
 
 func defaultTransport() (Transport, error) {
-	store, err := DefaultCredentialStore()
-	if err != nil {
-		return nil, err
-	}
-	return Service{Keychain: StoreKeychain{Store: store, Fallback: authn.DefaultKeychain}}, nil
+	return Service{Keychain: RequestKeychain{}}, nil
 }
 
 func (s TransferService) Push(ctx context.Context, request PushRequest) (_ Metadata, returnErr error) {
@@ -182,6 +180,15 @@ func (s TransferService) Pull(ctx context.Context, request PullRequest) (_ PullR
 	})
 	if err != nil {
 		return PullResult{}, operationError("image could not be pulled", request.Reference, err)
+	}
+	if request.ExpectedBuildInputHash != "" && (metadata.BuildInput == nil || metadata.BuildInput.Hash != request.ExpectedBuildInputHash || bundle.Image.BuildInput == nil || bundle.Image.BuildInput.Hash != request.ExpectedBuildInputHash) {
+		return PullResult{}, fmt.Errorf("downloaded image build inputs do not match the inspected cache entry")
+	}
+	if request.ExpectedVMHash != "" && metadata.VMHash != request.ExpectedVMHash {
+		return PullResult{}, fmt.Errorf("downloaded image identity does not match the inspected cache entry")
+	}
+	if request.ExpectedManifestDigest != "" && metadata.ManifestDigest != request.ExpectedManifestDigest {
+		return PullResult{}, fmt.Errorf("downloaded image manifest does not match the inspected cache entry")
 	}
 	tag := request.Tag
 	if tag == "" {

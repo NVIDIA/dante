@@ -330,7 +330,7 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
         self.addCleanup(self.temporary.cleanup)
         self.runtime = Path(self.temporary.name).resolve() / "runtime"
         self.runtime.mkdir()
-        self.config = dict(working_directory="/home/test/vm", source_path=str(Path(self.temporary.name).resolve()/"nico"),
+        self.config = dict(working_directory=str(Path(self.temporary.name).resolve()/"vm"), source_path=str(Path(self.temporary.name).resolve()/"nico"),
             kubeconfig_path="/home/test/.kube/config", kubectl_path="/snap/microk8s/current/kubectl",
             registry="192.0.2.1:5000/team/nico", image_tag="example-v1", chart_version="0.2.1+build.3",
             scout_binary_path="/home/test/source with spaces/forge-scout", cni_artifacts_directory="",
@@ -966,6 +966,14 @@ elif tool=='vm':
                              "examples/nico-local-dpf/src/hbn-chart/tools/publish.sh",
                              "library/bmc/build-inputs.sh", "library/dpu/build-inputs.sh"]:
                     (source/name).write_text("#!/bin/sh\nexit 0\n")
+                # This test observes architecture routing; cache transport has a
+                # separate behavioral fixture in artifact_cache_test.py.
+                (source/"dante/helper-cache.sh").write_text("""dante_vm_build_helper() {
+  local arch=$1 output=$2 package=$3
+  GOARCH="$arch" go build -o "$output" "$package"
+  chmod 0755 "$output"
+}
+""")
                 bmc = source/"library/bmc/output/shims/vm-bmc-virsh"
                 bmc.parent.mkdir(parents=True, exist_ok=True)
                 bmc.write_text("#!/bin/sh\nexit 0\n")
