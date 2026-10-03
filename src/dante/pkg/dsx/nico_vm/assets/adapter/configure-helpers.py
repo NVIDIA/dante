@@ -31,6 +31,13 @@ def configure(source):
 
 func main() {''')
         proxy.write_text(text)
+    # Redfish clients authenticate with the token returned by session creation.
+    # Keep the imported snapshot pristine; adapt its explicit header allowlist.
+    text = proxy.read_text()
+    if '"X-Auth-Token", "WWW-Authenticate"' not in text:
+        text = replace(text, '\t"Location", "Retry-After",',
+                       '\t"Location", "Retry-After", "X-Auth-Token", "WWW-Authenticate",')
+        proxy.write_text(text)
     proxy = helpers / "registry-proxy/main.go"
     text = proxy.read_text()
     if 'if args[2] == "-" && args[3] == "-"' not in text:

@@ -59,6 +59,17 @@ reconcile these resources after deployment.
   NICo check. `wire-nico-event-bus` owns it now and `deploy-nico-core`
   preserves `nico-api.dsxExchangeEventBusConfig` / `extraEnv` from the live
   release when the credential Secret exists.
+- **Wiring must retain modeled-DPF's PXE `Recreate` strategy.** The wiring
+  upgrade preserves `spec.strategy` for existing Deployments owned by the
+  selected Helm release, using a scoped post-renderer. It checks release
+  revision, Deployment UID, Helm ownership, and the captured strategy before
+  rendering, and fails if those inputs change. Other resources, new Deployments,
+  and Pod templates remain chart-generated. This requires Python 3 with PyYAML
+  on the target, already installed by the NICo prerequisites. The two managed
+  event-bus environment entries are merged by name into the release's effective
+  `nico-api.extraEnv`; unrelated environment entries, including credential
+  `valueFrom` references, are retained. Temporary Helm values stay private and
+  are removed on exit.
 - `bootstrap-event-bus-vault` writes the shared `vault-dgxc-dsx-auth`
   Kubernetes auth role that `tasks/launch-layer`'s tasks also depend on
   -- run this workflow first.

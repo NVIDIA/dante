@@ -25,6 +25,68 @@ func (f completionTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 const firstRequest = "0123456789abcdef0123456789abcdef"
 const secondRequest = "abcdef0123456789abcdef0123456789"
 
+func TestDanteCompletionRedfishSessionRoundTrip(t *testing.T) {
+	const sessionPath = "/redfish/v1/SessionService/Sessions/owned-test"
+	const token = "test-session-token"
+	created, deleted := false, false
+	p := &proxy{resolve: func(string, string) (string, error) { return "192.0.2.1", nil }}
+	p.client = &http.Client{Transport: completionTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "192.0.2.1:443" {
+			t.Fatal("session request escaped the selected BMC")
+		}
+		header := make(http.Header)
+		status, body := http.StatusOK, `{}`
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/redfish/v1/SessionService/Sessions":
+			var credentials map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&credentials); err != nil {
+				t.Fatal(err)
+			}
+			if credentials["UserName"] != "root" || credentials["Password"] != "test-password" {
+				status = http.StatusUnauthorized
+				header.Set("WWW-Authenticate", `Basic realm="owned-test"`)
+				break
+			}
+			created = true
+			status = http.StatusCreated
+			header.Set("X-Auth-Token", token)
+			header.Set("Location", sessionPath)
+		case r.URL.Path == sessionPath && created && r.Header.Get("X-Auth-Token") == token:
+			if r.Method == http.MethodDelete {
+				deleted, status, body = true, http.StatusNoContent, ""
+			}
+		default:
+			status = http.StatusUnauthorized
+		}
+		return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	request := httptest.NewRequest(http.MethodPost, "/redfish/v1/SessionService/Sessions", strings.NewReader(`{"UserName":"root","Password":"test-password"}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	p.ServeHTTP(response, request)
+	if response.Code != http.StatusCreated || response.Header().Get("X-Auth-Token") != token || response.Header().Get("Location") != sessionPath {
+		t.Fatal("session creation lost its authentication token or resource location")
+	}
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		request = httptest.NewRequest(method, response.Header().Get("Location"), nil)
+		request.Header.Set("X-Auth-Token", response.Header().Get("X-Auth-Token"))
+		result := httptest.NewRecorder()
+		p.ServeHTTP(result, request)
+		if result.Code != http.StatusOK && result.Code != http.StatusNoContent {
+			t.Fatal("issued session could not authenticate through the proxy")
+		}
+	}
+	if !deleted {
+		t.Fatal("owned session was not deleted")
+	}
+	request = httptest.NewRequest(http.MethodPost, "/redfish/v1/SessionService/Sessions", strings.NewReader(`{"UserName":"root","Password":"wrong"}`))
+	result := httptest.NewRecorder()
+	p.ServeHTTP(result, request)
+	if result.Code != http.StatusUnauthorized || result.Header().Get("WWW-Authenticate") != `Basic realm="owned-test"` || result.Header().Get("X-Auth-Token") != "" {
+		t.Fatal("failed session authentication lost its challenge or acquired a token")
+	}
+}
+
 func completionProxy(t *testing.T, phase, id string) *proxy {
 	t.Helper()
 	p := &proxy{media: &mediaStore{root: t.TempDir()}, resolve: func(string, string) (string, error) { return "192.0.2.1", nil }}
