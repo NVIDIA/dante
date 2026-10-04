@@ -1,0 +1,187 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+--- a/tests/nicocli/test_expected_inventory_flow_sync.py
++++ b/tests/nicocli/test_expected_inventory_flow_sync.py
+@@ -27,6 +27,7 @@
+ POWER_SHELF_MODEL = "NICO-QA-POWER-SHELF"
+-# Rack profiles are deployment configuration rather than arbitrary test metadata.
+-# NVL72 is part of the standard global configuration; sites with a different
+-# available profile can override it without changing the test.
+-RACK_PROFILE_ID = os.getenv("EXPECTED_RACK_PROFILE_ID", "NVL72")
++# The deployment must configure the profile derived from this topology
++# and the NVIDIA members declared by this test.
++RACK_GROUP_TOPOLOGY = os.getenv(
++    "EXPECTED_RACK_GROUP_TOPOLOGY", "gb200_nvl72r1_c2g4"
++)
+
+@@ -98,62 +99,2 @@
+     }
+-    rack_payload = {
+-        "siteId": site_id,
+-        "rackId": rack_external_id,
+-        "rackProfileId": RACK_PROFILE_ID,
+-        "name": rack_name,
+-        "description": "Automated Core-to-Flow inventory mirror test",
+-        "labels": {
+-            "chassis.manufacturer": TEST_MANUFACTURER,
+-            "chassis.serial-number": rack_serial,
+-            "chassis.model": RACK_MODEL,
+-            **{
+-                f"location.{field}": value
+-                for field, value in rack_location.items()
+-            },
+-        },
+-    }
+-    _create(nicocli, cleanup, "expected-rack", rack_payload)
+-
+-    rack_wait = wait_for_list_condition(
+-        nicocli,
+-        "rack",
+-        lambda items: any(item.get("serialNumber") == rack_serial for item in items),
+-        timeout=240,
+-        interval=10,
+-        site_id=site_id,
+-        all=True,
+-    )
+-    assert rack_wait.reached, (
+-        f"Expected rack {rack_serial} did not appear in Flow within "
+-        f"{rack_wait.elapsed:.0f}s; last response={rack_wait.items}"
+-    )
+-    matching_racks = [
+-        item for item in rack_wait.items
+-        if item.get("serialNumber") == rack_serial
+-    ]
+-    assert len(matching_racks) == 1, (
+-        f"Expected exactly one Flow rack for {rack_serial}, got {matching_racks}"
+-    )
+-    flow_rack = matching_racks[0]
+-    assert flow_rack["name"] == rack_name
+-    assert flow_rack["manufacturer"] == TEST_MANUFACTURER
+-    rack_metadata_errors = []
+-    actual_model = flow_rack.get("model")
+-    if actual_model != RACK_MODEL:
+-        rack_metadata_errors.append(
+-            f"rack model: expected {RACK_MODEL!r}, got {actual_model!r}"
+-        )
+-
+-    flow_location = flow_rack.get("location") or {}
+-    for field, expected_value in rack_location.items():
+-        actual_value = flow_location.get(field)
+-        if actual_value == expected_value:
+-            continue
+-
+-        error = (
+-            f"rack location.{field}: expected {expected_value!r}, "
+-            f"got {actual_value!r}"
+-        )
+-        rack_metadata_errors.append(error)
+-
+     component_specs = [
+@@ -193,15 +134,2 @@
+     ]
+-
+-    for spec in component_specs:
+-        payload = {
+-            "siteId": site_id,
+-            "rackId": rack_external_id,
+-            "name": spec["name"],
+-            spec["serial_field"]: spec["serialNumber"],
+-            "bmcMacAddress": spec["bmcMacAddress"],
+-            "manufacturer": spec["manufacturer"],
+-            "model": spec["model"],
+-            **spec["position"],
+-        }
+-        _create(nicocli, cleanup, spec["resource"], payload)
+
+@@ -233,2 +161,90 @@
+
++    # Core derives the rack profile from declared group membership.
++    # Register this first so teardown removes the rack before its group.
++    _create(nicocli, cleanup, "expected-rack-group", {
++        "siteId": site_id,
++        "rackGroupId": f"{rack_external_id}-group",
++        "topology": RACK_GROUP_TOPOLOGY,
++        "racks": [{
++            "rackId": rack_external_id,
++            "members": [{
++                "type": spec["type"],
++                "manufacturer": spec["manufacturer"],
++                "id": spec["serialNumber"],
++            } for spec in component_specs + batch_specs],
++        }],
++    })
++
++    rack_payload = {
++        "siteId": site_id,
++        "rackId": rack_external_id,
++        "name": rack_name,
++        "description": "Automated Core-to-Flow inventory mirror test",
++        "labels": {
++            "chassis.manufacturer": TEST_MANUFACTURER,
++            "chassis.serial-number": rack_serial,
++            "chassis.model": RACK_MODEL,
++            **{
++                f"location.{field}": value
++                for field, value in rack_location.items()
++            },
++        },
++    }
++    _create(nicocli, cleanup, "expected-rack", rack_payload)
++
++    rack_wait = wait_for_list_condition(
++        nicocli,
++        "rack",
++        lambda items: any(item.get("serialNumber") == rack_serial for item in items),
++        timeout=240,
++        interval=10,
++        site_id=site_id,
++        all=True,
++    )
++    assert rack_wait.reached, (
++        f"Expected rack {rack_serial} did not appear in Flow within "
++        f"{rack_wait.elapsed:.0f}s; last response={rack_wait.items}"
++    )
++    matching_racks = [
++        item for item in rack_wait.items
++        if item.get("serialNumber") == rack_serial
++    ]
++    assert len(matching_racks) == 1, (
++        f"Expected exactly one Flow rack for {rack_serial}, got {matching_racks}"
++    )
++    flow_rack = matching_racks[0]
++    assert flow_rack["name"] == rack_name
++    assert flow_rack["manufacturer"] == TEST_MANUFACTURER
++    rack_metadata_errors = []
++    actual_model = flow_rack.get("model")
++    if actual_model != RACK_MODEL:
++        rack_metadata_errors.append(
++            f"rack model: expected {RACK_MODEL!r}, got {actual_model!r}"
++        )
++
++    flow_location = flow_rack.get("location") or {}
++    for field, expected_value in rack_location.items():
++        actual_value = flow_location.get(field)
++        if actual_value == expected_value:
++            continue
++
++        error = (
++            f"rack location.{field}: expected {expected_value!r}, "
++            f"got {actual_value!r}"
++        )
++        rack_metadata_errors.append(error)
++
++    for spec in component_specs:
++        payload = {
++            "siteId": site_id,
++            "rackId": rack_external_id,
++            "name": spec["name"],
++            spec["serial_field"]: spec["serialNumber"],
++            "bmcMacAddress": spec["bmcMacAddress"],
++            "manufacturer": spec["manufacturer"],
++            "model": spec["model"],
++            **spec["position"],
++        }
++        _create(nicocli, cleanup, spec["resource"], payload)
++
+     batch_response = nicocli(

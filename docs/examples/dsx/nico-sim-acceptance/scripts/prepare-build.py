@@ -70,14 +70,26 @@ def main():
         subprocess.run(["git", "-C", str(qa), "apply", str(candidate)], check=True)
         for name, digest in lock["r15_candidate"]["source_hashes"].items():
             assert hashlib.sha256((qa / name).read_bytes()).hexdigest() == digest
-    fixture = lock["machine_filter_fixture"]
-    fixture_patch = PACKAGE / fixture["patch"]
-    fixture_source = qa / fixture["source_path"]
-    assert hashlib.sha256(fixture_patch.read_bytes()).hexdigest() == fixture["patch_sha256"]
-    assert hashlib.sha256(fixture_source.read_bytes()).hexdigest() == fixture["before_sha256"]
-    subprocess.run(["git", "-C", str(qa), "apply", "--check", str(fixture_patch)], check=True)
-    subprocess.run(["git", "-C", str(qa), "apply", str(fixture_patch)], check=True)
-    assert hashlib.sha256(fixture_source.read_bytes()).hexdigest() == fixture["after_sha256"]
+    for fixture_name in ("machine_filter_fixture", "rack_group_fixture"):
+        fixture = lock[fixture_name]
+        fixture_patch = PACKAGE / fixture["patch"]
+        fixture_source = qa / fixture["source_path"]
+        assert hashlib.sha256(fixture_patch.read_bytes()).hexdigest() == fixture["patch_sha256"]
+        assert hashlib.sha256(fixture_source.read_bytes()).hexdigest() == fixture["before_sha256"]
+        subprocess.run(["git", "-C", str(qa), "apply", "--check", str(fixture_patch)], check=True)
+        subprocess.run(["git", "-C", str(qa), "apply", str(fixture_patch)], check=True)
+        assert hashlib.sha256(fixture_source.read_bytes()).hexdigest() == fixture["after_sha256"]
+    cleanup = lock["bootstrap_cleanup_budget"]
+    cleanup_patch = PACKAGE / cleanup["patch"]
+    assert hashlib.sha256(cleanup_patch.read_bytes()).hexdigest() == cleanup["patch_sha256"]
+    for name, hashes in cleanup["files"].items():
+        assert hashlib.sha256((qa / name).read_bytes()).hexdigest() == hashes["before_sha256"][args.qa_overlay]
+    subprocess.run(["git", "-C", str(qa), "apply", "--check", str(cleanup_patch)], check=True)
+    subprocess.run(["git", "-C", str(qa), "apply", str(cleanup_patch)], check=True)
+    for name, hashes in cleanup["files"].items():
+        assert hashlib.sha256((qa / name).read_bytes()).hexdigest() == hashes["after_sha256"][args.qa_overlay]
+    for name, digest in cleanup["new_files"].items():
+        assert hashlib.sha256((qa / name).read_bytes()).hexdigest() == digest
     shutil.copyfile(PACKAGE / "scripts/run-acceptance.py", qa / "run-acceptance.py")
     manifest = PACKAGE / "manifests" / (args.scope + ".txt")
     cases = manifest.read_text().splitlines()
