@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+--- a/lib/api/utils.py
++++ b/lib/api/utils.py
+@@ -1137,3 +1137,3 @@
+         # fails immediately.
+-        deadline = time.time() + timeout
++        deadline = time.monotonic() + timeout
+         interval = self.VPC_PREFIX_DELETE_RETRY_INTERVAL_S
+@@ -1152,3 +1152,3 @@
+             )
+-            if retryable and time.time() + interval < deadline:
++            if retryable and time.monotonic() + interval < deadline:
+                 time.sleep(interval)
+@@ -1160,2 +1160,5 @@
+
++        remaining = deadline - time.monotonic()
++        if remaining <= 0:
++            raise RuntimeError("VPC prefix deletion exhausted its total timeout")
+         self._assert_successful_deletion(
+@@ -1166,3 +1169,3 @@
+             vpc_prefix_id,
+-            timeout=timeout
++            timeout=remaining
+         )
+--- a/tests/nicocli/test_site_bootstrap.py
++++ b/tests/nicocli/test_site_bootstrap.py
+@@ -207,7 +207,6 @@
+         elif resource.cli_resource == "vpc-prefix":
+-            # The shared helper can spend ``timeout`` both retrying DELETE and
+-            # waiting for the accepted deletion, so split our remaining budget.
++            # The helper shares this budget between DELETE retries and polling.
+             self.api.delete_vpc_prefix_by_api(
+                 *args,
+-                timeout=max(1, timeout // 2),
++                timeout=timeout,
+             )
+--- /dev/null
++++ b/tests/unit/test_vpc_prefix_delete_budget.py
+@@ -0,0 +1,40 @@
++"""The prefix retry and polling phases share one timeout budget."""
++from types import SimpleNamespace
++
++import pytest
++
++from lib.api import utils
++
++
++@pytest.mark.parametrize(
++    "statuses,request_seconds,expected_remaining",
++    [
++        ([202], 2, 88),
++        ([412, 202], 2, 76),
++        ([400, 202], 2, 76),
++        ([202], 90, None),
++        ([403], 2, None),
++    ],
++)
++def test_prefix_delete_total_budget(monkeypatch, statuses, request_seconds, expected_remaining):
++    now = [1000.0]
++    replies = iter(statuses)
++    waits = []
++
++    def delete(_url):
++        now[0] += request_seconds
++        return SimpleNamespace(status_code=next(replies), text="being used by one or more Instances")
++
++    monkeypatch.setattr(utils.time, "monotonic", lambda: now[0])
++    monkeypatch.setattr(utils.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
++    helper = utils.TestResourceFixtures()
++    monkeypatch.setattr(helper, "_assert_successful_deletion", lambda *args, **kwargs: waits.append(kwargs["timeout"]))
++    client = SimpleNamespace(delete=delete)
++
++    if expected_remaining is None:
++        with pytest.raises(RuntimeError):
++            helper.delete_vpc_prefix_by_api(client, "http://api", "test", "prefix", timeout=90)
++        assert not waits
++    else:
++        assert helper.delete_vpc_prefix_by_api(client, "http://api", "test", "prefix", timeout=90)
++        assert waits == [expected_remaining]

@@ -31,17 +31,14 @@
   "nico_cli": {
     "repository": "https://github.com/dsx-ai-factory/infra-controller.git",
     "branch": "main",
-    "commit": "c132de88bf33318a3fdb0e9084b0fa835b71025b",
+    "commit": "f8d2ea8b6b0693fe43f4656826de5e58ebd47268",
     "package": "./cli/cmd/cli",
     "working_directory": "rest-api",
     "go_version": "go1.26.4",
     "os": "linux",
     "arch": "arm64",
     "cgo_enabled": "1",
-    "observed_sha256": "5920b06b623bc909443115a1a7c87f4f77dafb4388a472e8ac4de8115932630c",
-    "observed_version": "2.0.0",
-    "observed_vcs_modified": true,
-    "qualification": "Historical binary embeds the pinned upstream revision and dirty-tree marker. No CLI package edits were present; other NICo build/workflow changes are documented separately. Rebuilding clean source is not a claim of byte-identical output."
+    "qualification": "Aligned with the deployed REST rack-group contract. Rebuild from clean pinned source; historical CLI evidence is preserved separately."
   },
   "historical_image": {
     "name": "qa/nico-critical:acceptance20260921-r14",
@@ -90,5 +87,58 @@
     "before_sha256": "f3705216c8c24352a5abaa2e52b87d019e9523dae326f49446ad0fde2d1007fe",
     "after_sha256": "60000ae94ae9377c0b77dab3516740daf1a75329a781890a2a58048b538460e4",
     "purpose": "Associate the allowlisted Ready host only while each instance type filter test runs; preserve both original test bodies and all 165 identities."
+  },
+  "rack_group_fixture": {
+    "patch": "patches/qa-rack-group-fixture.patch",
+    "patch_sha256": "3f8c9c744fa58e282466b8ad3b2cf4a14228b1ae97c9c8a40cb5a3a8ea75273c",
+    "source_path": "tests/nicocli/test_expected_inventory_flow_sync.py",
+    "before_sha256": "849929c60923e4ca91bad4a8b5fcc04bb6d8863ce400810aef6cf0321983b994",
+    "after_sha256": "b33c5867fbe81d6181226318866a5625dff7a2da083756774f45d640629fa322",
+    "purpose": "Declare the rack group and all five component identities before rack creation. Preserve every original mirror assertion and all 165 test identities."
+  },
+  "historical_nico_cli": {
+    "repository": "https://github.com/dsx-ai-factory/infra-controller.git",
+    "branch": "main",
+    "commit": "c132de88bf33318a3fdb0e9084b0fa835b71025b",
+    "package": "./cli/cmd/cli",
+    "working_directory": "rest-api",
+    "go_version": "go1.26.4",
+    "os": "linux",
+    "arch": "arm64",
+    "cgo_enabled": "1",
+    "observed_sha256": "5920b06b623bc909443115a1a7c87f4f77dafb4388a472e8ac4de8115932630c",
+    "observed_version": "2.0.0",
+    "observed_vcs_modified": true,
+    "qualification": "Historical binary embeds the pinned upstream revision and dirty-tree marker. No CLI package edits were present; other NICo build/workflow changes are documented separately. Rebuilding clean source is not a claim of byte-identical output."
+  },
+  "bootstrap_cleanup_budget": {
+    "patch": "patches/qa-bootstrap-cleanup-budget.patch",
+    "patch_sha256": "adcb6f45e25bd1eb0a4620f889774c6fffe8010ca75e53e17b2ce0d0ffcdab1b",
+    "files": {
+      "lib/api/utils.py": {
+        "before_sha256": {
+          "r14": "f405dfd48e2be35ad827e9c58f543c2b28554bb604dee7d4d01523d7f25331a5",
+          "r15-candidate": "c538b6ac248fdf0b4e28016fe28c081de400d792684f7a0c59b222013ccc56d8"
+        },
+        "after_sha256": {
+          "r14": "edda9bda4d8a43576abbbe0e55a95917e7504b9052f8644dc00eccfe1430f0c5",
+          "r15-candidate": "3656a64c565e471c936596bf4b9318e73aecaa98e5424b56b83c21c1860a108b"
+        }
+      },
+      "tests/nicocli/test_site_bootstrap.py": {
+        "before_sha256": {
+          "r14": "66d94cb36ac47cf098b60b27cf4f9432efaabf50126e1e4c1c15bcf88a44033a",
+          "r15-candidate": "66d94cb36ac47cf098b60b27cf4f9432efaabf50126e1e4c1c15bcf88a44033a"
+        },
+        "after_sha256": {
+          "r14": "d166ad0453dc6f62bf1ad27610ddc3d972a3ce4902316cf44fa4caa187fa86f7",
+          "r15-candidate": "d166ad0453dc6f62bf1ad27610ddc3d972a3ce4902316cf44fa4caa187fa86f7"
+        }
+      }
+    },
+    "purpose": "Use one monotonic deadline for prefix DELETE retries and deletion polling; retain the existing 900-second overall bootstrap cleanup budget.",
+    "new_files": {
+      "tests/unit/test_vpc_prefix_delete_budget.py": "9ba61d903f4440272758cd62eff434797baca79b7104438bda491f579828fd0a"
+    }
   }
 }
