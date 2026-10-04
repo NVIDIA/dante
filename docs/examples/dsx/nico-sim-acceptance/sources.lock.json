@@ -82,5 +82,13 @@
     },
     "live_unpatched_nico_verification": "pending",
     "default_build_selection": false
+  },
+  "machine_filter_fixture": {
+    "patch": "patches/qa-machine-filter-fixture.patch",
+    "patch_sha256": "33972196b50baee931d8aef250163ace7230783ecafe7eb54ddb6e7b412c43e8",
+    "source_path": "tests/api/machine/test_api_machine.py",
+    "before_sha256": "f3705216c8c24352a5abaa2e52b87d019e9523dae326f49446ad0fde2d1007fe",
+    "after_sha256": "60000ae94ae9377c0b77dab3516740daf1a75329a781890a2a58048b538460e4",
+    "purpose": "Associate the allowlisted Ready host only while each instance type filter test runs; preserve both original test bodies and all 165 identities."
   }
 }
