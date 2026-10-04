@@ -2,7 +2,7 @@
 
 This directory owns Dante's selection, build integration and result contract for existing NICo QA tests. Test implementations remain in the canonical `forgeqa/forge-qa-automation` repository. It contains a reviewed patch bundle against an immutable QA revision, not a copy or fork of the QA repository. Launch Layer tests are outside this suite.
 
-Status: the final original 193-case run completed with **165 passes, 3 failures, 2 errors and 23 skips**, actual pytest exit 1, and exact JUnit membership. The supported follow-up selection is `manifests/retained-165.txt`: only the 165 unique final passes. The reduced selection has not been rerun as a separate suite. Both prior API exclusions were restored for the final run; the VPC/security-group case passed and is retained. See `provenance/original-193-result.json` and `manifests/exclusions.json` for evidence and lost coverage.
+Status: the final original 193-case run completed with **165 passes, 3 failures, 2 errors and 23 skips**, actual pytest exit 1, and exact JUnit membership. The default follow-up selection is `manifests/retained-165.txt`: only the 165 unique final passes. The reduced selection has not been rerun as a separate suite. Both prior API exclusions were restored for the final run; the VPC/security-group case passed and is retained. See `provenance/original-193-result.json` and `manifests/exclusions.json` for evidence and lost coverage.
 
 The 900-second harness limit introduced for that run interrupted the health-deletion test's cleanup. The 23 later host cases skipped because no suitable allowlisted host was Ready. These are harness/environment outcomes, not 23 demonstrated product defects. The 51-minute duration includes those skips.
 
@@ -12,7 +12,7 @@ The default package build reproduces the historical QA r14 source configuration.
 
 - `sources.lock.json` pins the canonical QA develop revision and upstream NICo main revision used to build `nicocli`. It records the historical r14 image digest, binary metadata and source hashes.
 - `manifests/original-193.txt` preserves the initial selection. `approved-191.txt` preserves the two original exclusions. `independent-154.txt` and `host-dependent-37.txt` are a scheduling partition whose exact union is 191.
-- `manifests/retained-165.txt` is the current build/runner whitelist. The original 193-case, approved 191-case and 154/37 partition manifests are historical evidence.
+- `manifests/retained-165.txt` is the default build/runner allowlist. An explicit `--scope original-193` selects all original cases for a new run, including previously nonpassing cases. The approved 191-case and 154/37 partition manifests remain historical evidence.
 - `manifests/exclusions.json` records exclusions and lost coverage. Future removals require their actual result and reason. Removing a failing test never changes its historical result into a pass.
 - `patches/qa-r14.patch.in` contains the full QA integration and fixture changes against the pinned commit. Only the site name, verified OS ID and VNI pool values are rendered for an installation.
 - `TEST-CHANGES.md` and `provenance/assertion-changes.json` distinguish setup changes from actual assertion changes.
@@ -65,7 +65,9 @@ Neither example includes SP15 credentials, tenant UUIDs, endpoint addresses or p
 
 ## Run and collect
 
-The renderer follows the existing `../launchlayer-spark/qa/` TestWave integration shape and requires an explicit `taskrun_timeout` in the private runtime configuration. The example sets 2h50m overall and 900 seconds per retained case. Choose limits before launch; timeout outcomes remain errors, and Tekton rejects changing the deadline of an active TaskRun. Render the retained selection:
+To build and run the complete original selection, pass `--scope original-193` to both `prepare-build.py` and `render-workflow.py`, and use `manifests/original-193.txt` for rendering and collection. Each new image carries the selected scope, exact count and manifest SHA256; the runner verifies these before authentication. Use the image built for that scope. Selecting the original scope does not change assertions or erase earlier failures.
+
+The renderer follows the existing `../launchlayer-spark/qa/` TestWave integration shape and requires an explicit `taskrun_timeout` in the private runtime configuration. The example sets 2h50m overall and `test_timeout_seconds: 900` per retained case. The per-case value must be a positive integer; the default remains 900. Set an appropriate larger value explicitly for the original lifecycle cases, whose setup and cleanup can each wait 1800 seconds. Choose limits before launch; timeout outcomes remain errors, and Tekton rejects changing the deadline of an active TaskRun. Render the retained selection:
 
 ```sh
 python3 scripts/render-workflow.py --config /secure/qa-runtime.json \
@@ -87,7 +89,7 @@ The runner writes actual pytest exit status and exact requested node IDs. The co
 
 The strict collector was checked against the saved completed 154-case run and 17 deliberately damaged copies covering execution failure/unknown state, missing or nonterminated steps, malformed exit data, duplicate JUnit, teardown error and malformed XML. All 18 checks passed without cluster access or another NICo test run. `provenance/collector-checks.json` records these separate checks; `scripts/check-collector.py` can repeat them against a saved passing result directory.
 
-The historical profile used 7200 seconds per case because lifecycle setup/cleanup helpers can each wait 1800 seconds. The retained runner uses 900 seconds. Restoring excluded lifecycle cases requires revisiting that budget; shortening their timeout does not make them execute successfully.
+The historical profile used 7200 seconds per case because lifecycle setup/cleanup helpers can each wait 1800 seconds. The runner defaults to 900 seconds; the rendered configuration can explicitly choose a larger positive per-case limit. Restoring excluded lifecycle cases requires revisiting that budget; shortening their timeout does not make them execute successfully.
 
 The completed independent run had no prefix or subnet cleanup timeout. Its existing helpers emitted a redundant Expected Machine deletion-404 warning, two optional explicit-VNI collision-precheck-404 warnings and a missing `networkVirtualization` response-field warning. These warnings and their evidence limits remain in the sanitized result; they were not suppressed or converted into different test outcomes.
 

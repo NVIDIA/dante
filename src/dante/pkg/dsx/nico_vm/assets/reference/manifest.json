@@ -1,6 +1,6 @@
 {
   "source": "vmctl examples/nico-local-dpf and runtime dependencies",
-  "snapshot_sha256": "1547222c8e11a3782ba09d01f84052770e51fbd971533743cac894c3015e4a07",
+  "snapshot_sha256": "b2a1cdd945d27fc6801ff7e5ca433ba1eb9499ab834909d4d307f8fae84283f5",
   "files": [
     {
       "path": "LICENSE",
@@ -965,7 +965,12 @@
     {
       "path": "examples/nico-local-dpf/src/dhcp-relay/main.go",
       "storage": "examples/nico-local-dpf/src/dhcp-relay/main.go.txt",
-      "sha256": "68bb987fe00852062c8645bc76115faa4ca8b12a792fbaad3191cbb4ab15cc6d"
+      "sha256": "85786c60a03d7551e79b4e1189fd9c95397ff16f318c375cf789213347f52c5c"
+    },
+    {
+      "path": "examples/nico-local-dpf/src/dhcp-relay/main_test.go",
+      "storage": "examples/nico-local-dpf/src/dhcp-relay/main_test.go.txt",
+      "sha256": "0ca3b603359eb2490d59925b3c24fd6888e1b3fb85d39431fd8aab5a1ceb887d"
     },
     {
       "path": "examples/nico-local-dpf/src/dpu-hardware-chart/.helmignore",

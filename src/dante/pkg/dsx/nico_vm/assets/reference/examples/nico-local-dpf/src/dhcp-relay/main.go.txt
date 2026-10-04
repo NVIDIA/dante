@@ -407,7 +407,8 @@ func localHostReply(cfg relayConfig, source string, request []byte) ([]byte, err
 	}{
 		{code: 53, value: []byte{responseType}},
 		{code: 1, value: []byte{255, 255, 255, 0}},
-		{code: 3, value: cfg.adminLink[:]},
+		// The boot network has no off-link router. Advertising one steals
+		// tenant metadata traffic from the DPU after the installed OS boots.
 		// Scout resolves its root filesystem URL after the same boot-network
 		// lease is acquired. Use the site's real recursive resolver.
 		{code: 6, value: cfg.adminDNS[:]},
