@@ -46,6 +46,50 @@ class RecoverySafetyTests(unittest.TestCase):
                     self.assertEqual(execute.call_args_list[-1].args[0],
                                      ['systemctl', '--user', 'stop', 'owned.service'])
 
+    def test_capture_can_opt_into_native_force_stop_after_successful_quiesce(self):
+        running = {'id': 'owned', 'name': 'host', 'stack': 'demo',
+                   'state': 'running', 'runtime': {'phase': 'running'}}
+        stopped = dict(running, state='stopped', runtime=None)
+        profile = {'vm_client': 'vm', 'stacks': ['demo'], 'stack_files': ['demo.yaml'],
+                   'daemon_service': 'demo.service', 'quiesce_commands': [['quiesce']],
+                   'force_stop_after_quiesce': True}
+        def command(args, **kwargs):
+            if args == ['vm', 'stack', '-f', 'demo.yaml', 'stop']:
+                raise r.subprocess.CalledProcessError(1, args)
+        with patch.object(r, 'vm_inventory', side_effect=[[running], [running], [stopped]]), \
+             patch.object(r, 'run', side_effect=command) as execute:
+            r.stop_demo(profile)
+        calls = [call.args[0] for call in execute.call_args_list]
+        self.assertLess(calls.index(['quiesce']), calls.index(['vm', 'kill', 'owned']))
+        self.assertEqual(calls[-1], ['systemctl', '--user', 'stop', 'demo.service'])
+        with patch.object(r, 'vm_inventory', return_value=[running]), \
+             patch.object(r, 'run', side_effect=r.subprocess.CalledProcessError(1, ['quiesce'])) as execute, \
+             self.assertRaises(r.subprocess.CalledProcessError):
+            r.stop_demo(profile)
+        self.assertEqual([call.args[0] for call in execute.call_args_list], [['quiesce']])
+
+    def test_profile_can_allow_time_for_application_shutdown_during_replacement(self):
+        stopped = {'id': 'owned', 'stack': 'demo', 'state': 'stopped'}
+        profile = {'vm_client': 'vm', 'stacks': ['demo'], 'stack_files': ['demo.yaml'],
+                   'daemon_service': 'demo.service', 'quiesce_commands': [['quiesce']],
+                   'quiesce_timeout_seconds': 600}
+        with patch.object(r, 'vm_inventory', return_value=[stopped]), patch.object(r, 'run') as execute:
+            r.stop_demo(profile, replacement=True)
+        self.assertEqual(execute.call_args_list[0].kwargs['timeout'], 600)
+
+    def test_invalid_shutdown_options_are_rejected_before_stopping_anything(self):
+        for profile in [{'force_stop_after_quiesce': True},
+                        {'force_stop_after_quiesce': 'false'},
+                        {'force_stop_after_quiesce': 1},
+                        {'quiesce_timeout_seconds': True},
+                        {'quiesce_timeout_seconds': 0},
+                        {'quiesce_timeout_seconds': 1801}]:
+            with self.subTest(profile=profile), patch.object(r, 'run') as execute, \
+                 patch.object(r, 'vm_inventory') as inventory, self.assertRaises(ValueError):
+                r.stop_demo(profile)
+            execute.assert_not_called()
+            inventory.assert_not_called()
+
     def test_partial_shutdown_failure_restarts_prior_demo_without_replacing_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'demo'
