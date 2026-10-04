@@ -5,6 +5,43 @@ SPDX-License-Identifier: Apache-2.0
 
 # Vendored vm source
 
+The runtime was refreshed from published vmctl `main`, revision
+`e153dd2972a6d07400038cd2943b50d03687458b`. The 665 raw runtime inputs
+are recorded in `source-manifest.sha256` before DANTE adaptations. Its SHA-256 is
+`8fdd076d6d82b69712ebd2e706beb716fdd69270e6cf5e0a6e6ffe0c93f2a24e`.
+
+This refresh includes HugeTLB-backed guest memory, native PCI enumeration
+readiness, and state schema 48. Install the matching client, daemon and native
+QEMU frontend together. Updating source does not migrate an active deployment.
+
+DANTE adaptations retained:
+
+- Module path `github.com/nvidia/dante/src/vm`, including its embedded SDK.
+- `machine_type` whitespace validation and recreation policy.
+- Explicit QEMU executable overrides, including native device launches.
+- BMC graceful-shutdown forced-stop fallback, excluding canceled operations.
+- Linux-only TAP descriptor validation is isolated from the portable device SDK;
+  non-Linux descriptor and shared-library builds remain supported, while opening
+  a native TAP there returns an explicit unsupported-platform error.
+
+The additional restart correction preserves errors when the replacement is
+still paused. Interrupted restart recovery discards that nonexecuting attempt
+and retries the reserved boot through the normal startup gates. It never
+promotes a paused process to Running or bypasses native device readiness.
+Regression tests cover both false-success paths.
+
+The embedded DPF reference remains pinned to
+`b62508e73d1c54e98939c0281204104a143f743d`, with snapshot SHA-256
+`1547222c8e11a3782ba09d01f84052770e51fbd971533743cac894c3015e4a07`.
+Its 445 inputs and the DANTE topology adapter are unchanged. The runtime and
+reference pins are intentionally recorded separately; the existing DPF topology
+continues to use its two-port native devices and virtio wire links.
+
+## Previous imports (historical)
+
+### Previous unified runtime and DPF import
+
+
 Refreshed on 2026-10-01 from fetched vmctl `origin/main`, revision
 `b62508e73d1c54e98939c0281204104a143f743d`. Both the runtime inputs and
 DPF reference were verified against a local Git archive of that exact commit,
@@ -56,7 +93,7 @@ See `src/dante/pkg/dsx/nico_dpf/README.md` for test prerequisites and the
 fresh-deployment acceptance sequence. Local source and adapter tests do not
 establish live DPF or tenant-network acceptance.
 
-## Previous imports (historical)
+
 
 Refreshed on 2026-09-30 from published vmctl `main`, revision
 `9ebda356ed6c28c3457c164f73e625460ed5715e`, cloned over SSH from

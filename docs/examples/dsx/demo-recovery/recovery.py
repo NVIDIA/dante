@@ -14,6 +14,7 @@ import contextlib
 import datetime
 import fcntl
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -29,6 +30,7 @@ import tempfile
 
 OWNER = 'dante-demo-recovery'
 SCHEMA = 'dante-demo-kit/v1'
+DEDUP_SCHEMA = 'dante-demo-kit/restic-v1'
 
 
 def run(args, *, capture=False, timeout=600):
@@ -58,11 +60,38 @@ def digest(path):
 
 def bundle_fingerprint(manifest):
     """Identify the archive, driver, profile and optional update together."""
-    checksums = json.dumps(manifest['sha256'], sort_keys=True, separators=(',', ':'))
+    identity = manifest['sha256']
+    if manifest.get('schema') == DEDUP_SCHEMA:
+        identity = {'files': identity, 'stream': manifest['stream']}
+    checksums = json.dumps(identity, sort_keys=True, separators=(',', ':'))
     return hashlib.sha256(checksums.encode()).hexdigest()
 
 
+def payload_digest(manifest):
+    if manifest.get('schema') == DEDUP_SCHEMA:
+        return manifest['stream']['sha256']
+    return manifest['sha256']['demo.tar.zst']
+
+
 def validate_manifest(manifest):
+    if manifest.get('schema') == DEDUP_SCHEMA:
+        files = manifest.get('sha256', {})
+        required = {'recovery.py', 'profile.json', 'restic', 'repo-key', 'repository/config'}
+        if not required.issubset(files):
+            raise ValueError('Incomplete deduplicated bundle')
+        for name, value in files.items():
+            path = relative_path(name)
+            if name not in required and name != 'updates.tar.zst' and path.parts[0] != 'repository':
+                raise ValueError('Unexpected deduplicated bundle member')
+            if not re.fullmatch('[0-9a-f]{64}', value):
+                raise ValueError('Invalid checksum')
+        stream = manifest.get('stream', {})
+        if (stream.get('path') != 'demo.stream'
+                or not re.fullmatch('[0-9a-f]{64}', stream.get('snapshot', ''))
+                or not re.fullmatch('[0-9a-f]{64}', stream.get('sha256', ''))
+                or not isinstance(stream.get('bytes'), int) or stream['bytes'] <= 0):
+            raise ValueError('Invalid deduplicated stream description')
+        return
     if manifest.get('schema') != SCHEMA:
         raise ValueError('Unsupported bundle schema')
     required = {'demo.tar.zst', 'recovery.py', 'profile.json'}
@@ -164,7 +193,19 @@ def stop_demo(profile, replacement=False):
                 if vm.get('stack') not in allowed:
                     raise ValueError('Unexpected VM appeared during replacement shutdown')
                 if vm.get('state') != 'stopped' or vm.get('runtime'):
-                    run([profile['vm_client'], 'kill', vm['id']], timeout=120)
+                    try:
+                        run([profile['vm_client'], 'kill', vm['id']], timeout=120)
+                    except subprocess.SubprocessError:
+                        # A guest can finish its requested shutdown between the
+                        # inventory read and kill. Accept only observed absence
+                        # or a fully stopped runtime; retain all ownership checks.
+                        refreshed = vm_inventory(profile)
+                        if any(v.get('stack') not in allowed for v in refreshed):
+                            raise ValueError('Unexpected VM appeared during replacement shutdown')
+                        current = [v for v in refreshed if v['id'] == vm['id']]
+                        if any(v.get('state') != 'stopped' or v.get('runtime') for v in current):
+                            raise
+                        print('Owned VM finished shutdown before the kill request.', flush=True)
     for vm in vm_inventory(profile):
         if vm.get('state') != 'stopped' or vm.get('runtime'):
             raise ValueError(f'VM did not stop completely: {vm.get("name")}')
@@ -194,7 +235,7 @@ def start_demo(profile):
     for manifest in profile['stack_files']:
         run([profile['vm_client'], 'stack', '-f', manifest, 'up'], timeout=3000)
     for command in profile.get('resume_commands', []):
-        run(command, timeout=600)
+        run(command, timeout=1800)
     for service in profile.get('sidecar_services', []):
         run(['systemctl', '--user', 'start', service])
 
@@ -269,6 +310,10 @@ def validate_bundle(bundle):
 
 
 def unpack(bundle, destination, allowed, archive_name='demo.tar.zst'):
+    if archive_name == 'demo.tar.zst':
+        manifest = read_json(bundle / 'manifest.json')
+        if manifest.get('schema') == DEDUP_SCHEMA:
+            return unpack_deduplicated(bundle, destination, allowed, manifest)
     proc = subprocess.Popen(['zstd', '-qdc', str(bundle / archive_name)], stdout=subprocess.PIPE)
     try:
         with tarfile.open(fileobj=proc.stdout, mode='r|') as archive:
@@ -283,6 +328,52 @@ def unpack(bundle, destination, allowed, archive_name='demo.tar.zst'):
         if proc.wait() != 0:
             raise RuntimeError('Archive decompression failed')
     finally:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait()
+
+
+class VerifiedStream(io.RawIOBase):
+    def __init__(self, source):
+        self.source = source
+        self.sha = hashlib.sha256()
+        self.count = 0
+
+    def read(self, size=-1):
+        data = self.source.read(size)
+        self.sha.update(data)
+        self.count += len(data)
+        return data
+
+
+def restic_environment(bundle):
+    return dict(os.environ, RESTIC_REPOSITORY=str(bundle / 'repository'),
+                RESTIC_PASSWORD_FILE=str(bundle / 'repo-key'), GOMAXPROCS='6')
+
+
+def unpack_deduplicated(bundle, destination, allowed, manifest):
+    stream = manifest['stream']
+    command = [str(bundle / 'restic'), '--no-cache', 'dump', stream['snapshot'], stream['path']]
+    proc = subprocess.Popen(command, env=restic_environment(bundle), stdout=subprocess.PIPE)
+    verified = VerifiedStream(proc.stdout)
+    try:
+        with tarfile.open(fileobj=verified, mode='r|') as archive:
+            for member in archive:
+                name = relative_path(member.name)
+                if not any(name == p or p in name.parents for p in allowed):
+                    raise ValueError(f'Archive member outside declared payload: {member.name}')
+                if not (member.isfile() or member.isdir()):
+                    raise ValueError(f'Unsupported archive member: {member.name}')
+                archive.extract(member, destination, filter='data')
+        # tar stops at its end marker. Hash trailing record padding too.
+        while verified.read(8 << 20):
+            pass
+        if proc.wait() != 0:
+            raise RuntimeError('Deduplicated stream read failed')
+        if verified.count != stream['bytes'] or verified.sha.hexdigest() != stream['sha256']:
+            raise ValueError('Decoded archive checksum mismatch; existing demo untouched')
+    finally:
+        proc.stdout.close()
         if proc.poll() is None:
             proc.terminate()
             proc.wait()
@@ -345,7 +436,7 @@ def restore(bundle, replace):
         try:
             write_json(root / 'restore-result.json', {
                 'result': 'IN_PROGRESS', 'previous_state': str(backup),
-                'bundle_sha256': manifest['sha256']['demo.tar.zst'],
+                'bundle_sha256': payload_digest(manifest),
                 'bundle_fingerprint': bundle_fingerprint(manifest)})
             stop_demo(profile, replacement=True)
             exchange_payload(root, stage, backup, profile['payload_paths'])
@@ -379,7 +470,7 @@ def restore(bundle, replace):
         if boot_id() != before:
             raise RuntimeError('Physical-host boot ID changed')
         record = {'restored_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                  'host_boot_id': before, 'bundle_sha256': manifest['sha256']['demo.tar.zst'],
+                  'host_boot_id': before, 'bundle_sha256': payload_digest(manifest),
                   'bundle_fingerprint': bundle_fingerprint(manifest),
                   'scope': manifest['scope'], 'result': 'READY', 'previous_state': str(backup)}
         write_json(root / 'restore-result.json', record)
@@ -426,7 +517,7 @@ def remote_restore(bundle, target, replace, staged=False):
     record_path = str(Path(manifest['root']) / 'restore-result.json')
     record = json.loads(run(ssh + [shlex.join(['cat', record_path])], capture=True).stdout)
     if (record.get('result') != 'READY'
-            or record.get('bundle_sha256') != manifest['sha256']['demo.tar.zst']
+            or record.get('bundle_sha256') != payload_digest(manifest)
             or record.get('bundle_fingerprint') != bundle_fingerprint(manifest)
             or datetime.datetime.fromisoformat(record.get('restored_at', '1970-01-01T00:00:00+00:00')).timestamp() < started):
         raise RuntimeError('Remote job ended without a fresh READY record for this bundle')

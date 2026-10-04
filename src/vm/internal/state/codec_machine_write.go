@@ -63,6 +63,14 @@ WHERE id = ?`,
 }
 
 func syncMachineChildren(ctx context.Context, r sqlRunner, machine domain.Machine) error {
+	if _, err := r.ExecContext(ctx, "DELETE FROM machine_hugetlb WHERE machine_id = ?", machine.ID); err != nil {
+		return fmt.Errorf("remove machine HugeTLB setting: %w", err)
+	}
+	if machine.HugetlbBacked {
+		if _, err := r.ExecContext(ctx, "INSERT INTO machine_hugetlb (machine_id) VALUES (?)", machine.ID); err != nil {
+			return fmt.Errorf("save machine HugeTLB setting: %w", err)
+		}
+	}
 	if _, err := r.ExecContext(ctx, "DELETE FROM machine_firmware WHERE machine_id = ?", machine.ID); err != nil {
 		return fmt.Errorf("remove machine firmware pin: %w", err)
 	}
@@ -196,8 +204,8 @@ func syncMachineNICs(ctx context.Context, r sqlRunner, machine domain.Machine) e
 	}
 	for ordinal, nic := range machine.NICs {
 		if _, err := r.ExecContext(ctx, `INSERT INTO machine_nics (
-machine_id, ordinal, attachment_id, slot, network_id, network_name, mac, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			machine.ID, ordinal, nic.AttachmentID, nic.Slot, nic.NetworkID, nic.NetworkName, nic.MAC, nic.IP); err != nil {
+machine_id, ordinal, attachment_id, slot, network_id, network_name, mac, ip, native_device) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			machine.ID, ordinal, nic.AttachmentID, nic.Slot, nic.NetworkID, nic.NetworkName, nic.MAC, nic.IP, nic.NativeDevice); err != nil {
 			return err
 		}
 	}

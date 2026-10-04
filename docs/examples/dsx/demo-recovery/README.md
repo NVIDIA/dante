@@ -105,6 +105,42 @@ original capture evidence distinct from the revised bundle's restore proof.
 A later full capture includes the updated files directly and needs no separate
 update archive.
 
+## Deduplicated recovery bundles
+
+Restore also accepts `dante-demo-kit/restic-v1` bundles. These contain an
+immutable Restic repository, its pinned executable and local repository key,
+and a manifest identifying the snapshot, `demo.stream` path, decoded byte count
+and SHA256. The decoder checks every stored file and the complete decoded tar
+stream, including trailing padding, before it stops or replaces the existing
+demo. The same path and file-type restrictions apply to both formats.
+
+The local repository key is part of the private bundle. Treat the whole bundle
+as confidential state; its local encryption does not provide a separate access
+boundary when the key travels with it. Capture currently writes the regular
+compressed format. A deduplicated producer must preserve the complete stream
+and supply all manifest fields and checksums.
+
+Deduplicated bundles may also include a checksum-listed `updates.tar.zst`.
+The update is extracted separately after the base stream, so runtime fixes can
+travel with existing immutable image data. Changing the update, profile or
+driver changes the bundle fingerprint and requires fresh restore evidence.
+
+## Nested ARM hosts
+
+A nested deployment must supply a compatible guest kernel, writable KVM and
+vsock devices, and enough host HugeTLB memory for its concurrent inner VMs.
+Pin the kernel and native QEMU identity in the profile's host preflight checks.
+Use `hugetlb_backed: true` on the inner VMs only after reserving that pool, and
+start each host after its paired DPU. Include the matching vm client and daemon
+in the payload. A runtime upgrade must be tested with its native QEMU frontend;
+a binary or source update alone is not a successful restore.
+
+Allow bounded startup time for native DPF and HBN reconciliation without
+replacing their readiness checks. Accept provisioning only after an actual
+guest login, and cleanup only after the allocation is gone and the host is
+healthy and Ready. A process listed as running is insufficient proof that its
+guest passed the startup gates.
+
 ## Profile contract
 
 The installation root must contain `owner.json` with
