@@ -66,6 +66,18 @@ then stops the VMs and their daemon. It checks the closed vmctl database and
 archives the complete declared payload. It starts and checks the demo again
 before producing `capture-verified.json`.
 
+Profiles may set `quiesce_timeout_seconds` to an integer from 1 through 1800
+when application shutdown needs a different budget. The defaults are 600 seconds
+for capture and 60 seconds for replacement. Capture requires every application
+shutdown command to succeed.
+
+A profile may explicitly set `force_stop_after_quiesce: true` to finish a failed
+graceful VM shutdown through native `vm kill`. Use this only when its shutdown
+commands leave application data safe for that stop. The driver rechecks VM
+ownership and requires every runtime to be absent before copying disks. The
+option defaults to false and never permits capture after failed application
+shutdown. Replacement retains its existing force-stop behavior.
+
 Restore verifies all bundle checksums and host prerequisites before shutdown.
 It stages the archive, checks the bundled runtime, preserves the old files under
 `replaced/`, starts the replacement and runs acceptance. It records `READY` in
