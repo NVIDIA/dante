@@ -43,6 +43,8 @@ Use the normal Dante onboarding and supported APIs to create a registered online
 
 The host partition requires a dedicated discovered host that is actually Ready in Core and REST, has no instance, and has no instance-type association. Match its host and DPU using real BMC MAC identity and their Core association, then supply only the dedicated host's NICo ID in `NICO_QA_MACHINE_IDS`. BMC DHCP addresses may change. Preserve every unrelated host, allocation and tenant VM. Do not write Core Ready state or invent BMC metadata to satisfy this gate.
 
+Preparation also applies `patches/qa-machine-filter-fixture.patch` to the two instance-type filter tests. Each uses the existing `ready_machine_with_instance_type` fixture to associate the allowlisted Ready host, then remove its own association and temporary type. This provides real data for the filters while leaving a free host for the later association test. The test bodies and retained manifest are unchanged. Historical results predate this fixture correction; a new image and live run are required to verify it.
+
 The selected `test_delete_instance_with_machine_health` also requires NICo's existing automatic repair feature. Persist the following in the QA deployment's complete site TOML, under Helm value `nico-api.siteConfig.nicoApiSiteConfig`, and use the normal API rollout before running this case:
 
 ```toml
