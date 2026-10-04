@@ -15,6 +15,37 @@ spec.loader.exec_module(r)
 
 
 class RecoverySafetyTests(unittest.TestCase):
+    def test_shutdown_race_accepts_only_a_stopped_owned_vm(self):
+        running = {'id': 'owned', 'name': 'host', 'stack': 'demo',
+                   'state': 'running', 'runtime': {'phase': 'running'}}
+        stopped = dict(running, state='stopped', runtime=None)
+        profile = {'stacks': ['demo'], 'vm_client': 'vm',
+                   'stack_files': ['demo.yaml'], 'daemon_service': 'owned.service'}
+        for observed, expected_error in [
+            ([stopped], None), ([], None), ([running], r.subprocess.CalledProcessError),
+            ([dict(stopped, stack='foreign')], ValueError),
+        ]:
+            def command(args, **kwargs):
+                if args[-1] == 'stop' or args[1:2] == ['kill']:
+                    raise r.subprocess.CalledProcessError(1, args)
+            with self.subTest(observed=observed), \
+                 patch.object(r, 'vm_inventory', side_effect=[[running], [running], observed, [stopped]]), \
+                 patch.object(r, 'run', side_effect=command) as execute:
+                # The service stop succeeds; only the native stack/VM stop fails.
+                def controlled(args, **kwargs):
+                    if args[0] == 'vm':
+                        return command(args, **kwargs)
+                execute.side_effect = controlled
+                if expected_error:
+                    with self.assertRaises(expected_error):
+                        r.stop_demo(profile, replacement=True)
+                    self.assertNotIn(['systemctl', '--user', 'stop', 'owned.service'],
+                                     [call.args[0] for call in execute.call_args_list])
+                else:
+                    r.stop_demo(profile, replacement=True)
+                    self.assertEqual(execute.call_args_list[-1].args[0],
+                                     ['systemctl', '--user', 'stop', 'owned.service'])
+
     def test_partial_shutdown_failure_restarts_prior_demo_without_replacing_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'demo'

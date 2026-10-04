@@ -618,9 +618,23 @@ func (s MachineService) recoverRestartRuntime(ctx context.Context, machine domai
 	if err != nil {
 		return domain.Machine{}, false, err
 	}
-	if alive && identity.Complete() && machine.Restart.MediaBoot != nil {
-		// The reservation is still present, so guest execution was never
-		// granted. Remove the paused replacement before retrying this intent.
+	retryStartup := machine.Restart.MediaBoot != nil
+	if alive && identity.Complete() && !retryStartup {
+		if execution, ok := s.transitions.Backend.(backend.RuntimeExecutionObserver); ok {
+			observed := machine
+			observed.Runtime = cloneRuntime(machine.Runtime)
+			observed.Runtime.PID, observed.Runtime.ProcessStartTime, observed.Runtime.HostBootID = identity.PID, identity.StartTime, identity.HostBootID
+			executing, err := execution.RuntimeExecuting(ctx, observed)
+			if err != nil {
+				return domain.Machine{}, false, err
+			}
+			retryStartup = !executing
+		}
+	}
+	if alive && identity.Complete() && retryStartup {
+		// The replacement never finished startup. Keep the reserved boot
+		// intent and retry through the normal device and boot gates instead
+		// of adopting a process that can still have its guest CPUs paused.
 		paused := machine
 		paused.Runtime = cloneRuntime(machine.Runtime)
 		paused.Runtime.PID, paused.Runtime.ProcessStartTime, paused.Runtime.HostBootID = identity.PID, identity.StartTime, identity.HostBootID

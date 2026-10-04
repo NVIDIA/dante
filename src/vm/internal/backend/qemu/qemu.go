@@ -209,7 +209,7 @@ func (b *Backend) start(ctx context.Context, machine domain.Machine, attachment 
 		}
 		if machine.PendingMediaBoot == nil && result != nil && identity.Complete() {
 			observation, observeErr := client.Observe(ctx, toolqemu.Target{ID: machine.ID, Name: machine.Name, Runtime: runtime})
-			if observeErr == nil && (observation.State == toolqemu.RuntimeRunning || observation.State == toolqemu.RuntimePaused) {
+			if observeErr == nil && observation.State == toolqemu.RuntimeRunning {
 				started = true
 				return result, nil
 			}
@@ -239,6 +239,10 @@ func runtimeResult(runtime toolqemu.Runtime, attachment domain.NetworkAttachment
 			AttachmentID: nic.AttachmentID, Slot: nic.Slot, NetworkID: nic.NetworkID, Tap: nic.Tap,
 			NamespacePID: nic.NamespacePID, DeviceID: deviceID(nic.Slot), NetdevID: netdevID(nic.Slot), Phase: domain.RuntimeNICAttached,
 		})
+		if nic.NativeDevice != "" {
+			result.NICs[len(result.NICs)-1].DeviceID = ""
+			result.NICs[len(result.NICs)-1].NetdevID = ""
+		}
 		if result.NamespacePID == 0 {
 			result.NamespacePID = nic.NamespacePID
 		}
@@ -255,7 +259,7 @@ func startRequest(machine domain.Machine, attachment domain.NetworkAttachment, o
 	request := toolqemu.StartRequest{
 		ID: machine.ID, Name: machine.Name, Architecture: machine.Arch, MachineType: machine.MachineType,
 		CPUModel: machine.CPUModel, SMBIOSManufacturer: machine.SMBIOSManufacturer, SMBIOSProduct: machine.SMBIOSProduct, SMBIOSSerial: machine.SMBIOSSerial, NICModel: machine.NICModel, Firmware: machine.Firmware,
-		CPUs: machine.CPUs, MemoryMiB: machine.MemoryMiB, MaxNICSlots: machine.MaxNICSlots, DiskPath: diskPath, ConfigDrivePath: machine.ConfigDrivePath,
+		CPUs: machine.CPUs, MemoryMiB: machine.MemoryMiB, HugetlbBacked: machine.HugetlbBacked, MaxNICSlots: machine.MaxNICSlots, DiskPath: diskPath, ConfigDrivePath: machine.ConfigDrivePath,
 		// Lifecycle selects the request for this launch, including a reserved
 		// restart. The image default was already seeded at machine creation.
 		BootOnceNetwork: machine.PendingBootOnceNetwork, VsockCID: machine.VsockCID,
@@ -277,6 +281,9 @@ func startRequest(machine domain.Machine, attachment domain.NetworkAttachment, o
 	}
 	for _, attachmentNIC := range attachment.NICs {
 		desired := desiredByNetwork[attachmentNIC.NetworkID]
+		if desired.NativeDevice != "" {
+			continue
+		}
 		nic := toolqemu.NIC{
 			AttachmentID: desired.AttachmentID, Slot: desired.Slot, DeviceID: deviceID(desired.Slot), NetdevID: netdevID(desired.Slot),
 			Model: machine.NICModel, Tap: attachmentNIC.Tap, File: attachmentNIC.TapFile, NamespacePID: attachmentNIC.NamespacePID, MAC: desired.MAC,
@@ -334,7 +341,15 @@ func startRequest(machine domain.Machine, attachment domain.NetworkAttachment, o
 			}
 		}
 		configuration.Peers = peers
-		request.Devices = append(request.Devices, toolqemu.NativeDevice{PCIAddress: attached.PCIAddress, Daemon: daemon, Filesystem: attached.Descriptor.Filesystem, FilesystemDirectory: options.DeviceFilesystems[attached.DeviceID], Library: attached.Library, Interface: attached.Descriptor.Ports[attached.Port], Configuration: configuration})
+		var uplink *os.File
+		networkRequired := false
+		for _, nic := range attachment.NICs {
+			if desiredByNetwork[nic.NetworkID].NativeDevice == attached.Name {
+				uplink = nic.TapFile
+				networkRequired = true
+			}
+		}
+		request.Devices = append(request.Devices, toolqemu.NativeDevice{NetworkFile: uplink, NetworkRequired: networkRequired, PCIAddress: attached.PCIAddress, Daemon: daemon, Filesystem: attached.Descriptor.Filesystem, FilesystemDirectory: options.DeviceFilesystems[attached.DeviceID], Library: attached.Library, Interface: attached.Descriptor.Ports[attached.Port], Configuration: configuration})
 	}
 	for _, attached := range machine.Volumes {
 		serial := domain.VolumeSerial(attached.VolumeID)
@@ -528,6 +543,18 @@ func (b *Backend) Alive(ctx context.Context, machine domain.Machine) (bool, erro
 		return false, &diagnostic.Error{Code: diagnostic.CodeUnavailable, Summary: "machine process cannot be inspected", Fields: []diagnostic.Field{{Label: "machine", Value: machine.Name}}, Cause: err}
 	}
 	return observation.State != toolqemu.RuntimeStopped, nil
+}
+
+func (b *Backend) RuntimeExecuting(ctx context.Context, machine domain.Machine) (bool, error) {
+	target, err := runtimeTarget(machine)
+	if err != nil {
+		return false, err
+	}
+	observed, err := observedRuntimeState(ctx, b.tool(), target)
+	if err != nil {
+		return false, controlDiagnostic(machine, err, ctx)
+	}
+	return observed == toolqemu.RuntimeRunning, nil
 }
 
 func (b *Backend) RuntimeIdentity(ctx context.Context, machine domain.Machine) (domain.ProcessIdentity, bool, error) {
