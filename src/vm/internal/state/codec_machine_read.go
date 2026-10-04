@@ -78,6 +78,9 @@ func scanMachine(row scanner) (domain.Machine, error) {
 }
 
 func hydrateMachine(ctx context.Context, r sqlRunner, machine *domain.Machine) error {
+	if err := r.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM machine_hugetlb WHERE machine_id = ?)", machine.ID).Scan(&machine.HugetlbBacked); err != nil {
+		return fmt.Errorf("load machine HugeTLB setting: %w", err)
+	}
 	err := r.QueryRowContext(ctx, "SELECT image,digest FROM machine_firmware WHERE machine_id = ?", machine.ID).Scan(&machine.FirmwareImage, &machine.FirmwareDigest)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("load machine firmware pin: %w", err)
@@ -127,14 +130,14 @@ FROM machine_port_publications WHERE machine_id = ? ORDER BY protocol, host_port
 	if err := publicationRows.Err(); err != nil {
 		return fmt.Errorf("read port publications for machine %q: %w", machine.Name, err)
 	}
-	nicRows, err := r.QueryContext(ctx, `SELECT attachment_id, slot, network_id, network_name, mac, ip
+	nicRows, err := r.QueryContext(ctx, `SELECT attachment_id, slot, network_id, network_name, mac, ip, native_device
 FROM machine_nics WHERE machine_id = ? ORDER BY ordinal`, machine.ID)
 	if err != nil {
 		return fmt.Errorf("load NICs for machine %q: %w", machine.Name, err)
 	}
 	for nicRows.Next() {
 		var nic domain.MachineNIC
-		if err := nicRows.Scan(&nic.AttachmentID, &nic.Slot, &nic.NetworkID, &nic.NetworkName, &nic.MAC, &nic.IP); err != nil {
+		if err := nicRows.Scan(&nic.AttachmentID, &nic.Slot, &nic.NetworkID, &nic.NetworkName, &nic.MAC, &nic.IP, &nic.NativeDevice); err != nil {
 			primary := stateDecodeError(fmt.Errorf("decode NIC for machine %q: %w", machine.Name, err))
 			return closeRows(primary, nicRows)
 		}

@@ -45,6 +45,12 @@ type RuntimeDiscoverer interface {
 	DiscoverRuntimes(context.Context, domain.Machine) ([]RuntimeDiscovery, error)
 }
 
+// RuntimeExecutionObserver distinguishes a live process from a replacement
+// whose guest CPUs have passed the startup gates and begun execution.
+type RuntimeExecutionObserver interface {
+	RuntimeExecuting(context.Context, domain.Machine) (bool, error)
+}
+
 type StartOptions struct {
 	// DeviceFilesystems contains vmd-derived private grants, never user paths.
 	DeviceFilesystems    map[string]string
