@@ -168,6 +168,14 @@ def vm_inventory(profile):
 
 
 def stop_demo(profile, replacement=False):
+    force_after_quiesce = profile.get('force_stop_after_quiesce', False)
+    if type(force_after_quiesce) is not bool:
+        raise ValueError('force_stop_after_quiesce must be a boolean')
+    if force_after_quiesce and not profile.get('quiesce_commands'):
+        raise ValueError('force_stop_after_quiesce requires application shutdown commands')
+    quiesce_timeout = profile.get('quiesce_timeout_seconds', 60 if replacement else 600)
+    if type(quiesce_timeout) is not int or not 1 <= quiesce_timeout <= 1800:
+        raise ValueError('quiesce_timeout_seconds must be an integer from 1 through 1800')
     allowed = set(profile['stacks'])
     inventory = vm_inventory(profile)
     for vm in inventory:
@@ -178,7 +186,7 @@ def stop_demo(profile, replacement=False):
     if inventory:
         for command in profile.get('quiesce_commands', []):
             try:
-                run(command, timeout=60 if replacement else 600)
+                run(command, timeout=quiesce_timeout)
             except subprocess.SubprocessError:
                 if not replacement:
                     raise
@@ -187,8 +195,9 @@ def stop_demo(profile, replacement=False):
             for manifest in reversed(profile['stack_files']):
                 run([profile['vm_client'], 'stack', '-f', manifest, 'stop'], timeout=900)
         except subprocess.SubprocessError:
-            if not replacement:
+            if not (replacement or force_after_quiesce):
                 raise
+            print('Completing owned shutdown through the native VM client.', flush=True)
             for vm in vm_inventory(profile):
                 if vm.get('stack') not in allowed:
                     raise ValueError('Unexpected VM appeared during replacement shutdown')
