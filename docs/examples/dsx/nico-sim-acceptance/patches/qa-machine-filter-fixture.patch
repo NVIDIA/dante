@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+--- a/tests/api/machine/test_api_machine.py
++++ b/tests/api/machine/test_api_machine.py
+@@ -429,2 +429,4 @@
+     @pytest.mark.T6113897
++    @pytest.mark.machine_pool
++    @pytest.mark.usefixtures("ready_machine_with_instance_type")
+     def test_filter_machines_by_instance_type_id(
+@@ -473,2 +475,4 @@
+     @pytest.mark.T6113898
++    @pytest.mark.machine_pool
++    @pytest.mark.usefixtures("ready_machine_with_instance_type")
+     def test_filter_machines_by_has_instance_type(
