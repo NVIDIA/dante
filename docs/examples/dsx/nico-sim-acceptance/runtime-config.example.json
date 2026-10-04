@@ -4,6 +4,7 @@
   "cluster": "REPLACE_WITH_TESTWAVE_CLUSTER",
   "service_account": "nico-qa",
   "taskrun_timeout": "2h50m",
+  "test_timeout_seconds": 900,
   "image": "registry.example.invalid/qa/nico-sim@sha256:REPLACE_WITH_BUILT_QA_DIGEST",
   "credentials_secret": "nico-qa-credentials",
   "mtls_secret": "nico-qa-mtls",

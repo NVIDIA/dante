@@ -41,6 +41,8 @@ def main():
     parser.add_argument("--directory", type=Path, required=True, help="New output directory; existing paths are rejected")
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--qa-overlay", choices=["r14", "r15-candidate"], default="r14")
+    parser.add_argument("--scope", choices=["retained-165", "original-193"], default="retained-165",
+                        help="Explicit acceptance allowlist; original-193 restores every original case")
     args = parser.parse_args()
     config = json.loads(args.config.read_text())
     patch = render_patch(config)
@@ -69,7 +71,13 @@ def main():
         for name, digest in lock["r15_candidate"]["source_hashes"].items():
             assert hashlib.sha256((qa / name).read_bytes()).hexdigest() == digest
     shutil.copyfile(PACKAGE / "scripts/run-acceptance.py", qa / "run-acceptance.py")
-    shutil.copyfile(PACKAGE / "manifests/retained-165.txt", qa / "nico-acceptance-tests.txt")
+    manifest = PACKAGE / "manifests" / (args.scope + ".txt")
+    cases = manifest.read_text().splitlines()
+    assert len(cases) == len(set(cases)) == int(args.scope.rsplit("-", 1)[1])
+    scope = {"name": args.scope, "count": len(cases),
+             "sha256": hashlib.sha256(manifest.read_bytes()).hexdigest()}
+    shutil.copyfile(manifest, qa / "nico-acceptance-tests.txt")
+    (qa / "nico-acceptance-scope.json").write_text(json.dumps(scope, indent=2) + "\n")
     shutil.copyfile(PACKAGE / "Dockerfile.qa", qa / "Dockerfile.qa")
     (qa / ".dockerignore").write_text(".git\n.venv\n**/__pycache__\n.pytest_cache\n.env*\n*.pem\n*.key\n")
     env = {**os.environ, "CGO_ENABLED": "1", "GOOS": "linux", "GOARCH": "arm64"}
@@ -77,7 +85,7 @@ def main():
     build_info = run(["go", "version", "-m", str(qa / "nicocli")])
     assert "vcs.revision=" + lock["nico_cli"]["commit"] in build_info
     assert "vcs.modified=false" in build_info
-    proof = {"source_lock": lock, "config": config, "qa_overlay": args.qa_overlay, "nicocli_build_info": build_info,
+    proof = {"source_lock": lock, "config": config, "qa_overlay": args.qa_overlay, "scope": scope, "nicocli_build_info": build_info,
              "nicocli_sha256": hashlib.sha256((qa / "nicocli").read_bytes()).hexdigest(),
              "rendered_patch_sha256": hashlib.sha256(patch.encode()).hexdigest(),
              "built_image": False, "acceptance_executed": False}
