@@ -125,6 +125,9 @@ func (t stage) run(prior *stages.Results) error {
 		prior.DeployNicoRest = &types.Result{Result: result}
 		return nil
 	}
+	// A prior deployment or checkpoint resume may already own these local
+	// listeners. Release that group before replacing its remote/local forwards.
+	nico.StopRetainedEndpointTunnelCleanup("nico-ui")
 	if err := client.StartRESTEndpointForwards(nico.RESTEndpointForwardRequest{
 		RESTPort: restProxy.RemotePort, RESTNamespace: t.conf.RESTServiceNamespace,
 		RESTService: t.conf.RESTServiceName, RESTServicePort: t.conf.RESTServicePort,
