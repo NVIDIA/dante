@@ -14,11 +14,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nvidia/dante/src/vm/internal/action"
-	"github.com/nvidia/dante/src/vm/internal/diagnostic"
-	"github.com/nvidia/dante/src/vm/internal/invocation"
-	runtimeprocess "github.com/nvidia/dante/src/vm/internal/reconcile/process"
-	"github.com/nvidia/dante/src/vm/internal/vmdconfig"
+	"github.com/nvidia-dev/vmctl/internal/action"
+	"github.com/nvidia-dev/vmctl/internal/diagnostic"
+	"github.com/nvidia-dev/vmctl/internal/invocation"
+	runtimeprocess "github.com/nvidia-dev/vmctl/internal/reconcile/process"
+	"github.com/nvidia-dev/vmctl/internal/vmdconfig"
 )
 
 type namespaceProcess interface {
@@ -95,8 +95,14 @@ func (c *Live) StartNamespace(ctx context.Context, owner string) (int, error) {
 		if !alive {
 			return 0, &StartError{Executable: "unshare", Policy: true, Cause: errors.New("blocked by host security policy")}
 		}
-		targetNamespace, readErr := os.Readlink(fmt.Sprintf("/proc/%d/ns/net", pid))
-		if readErr == nil && targetNamespace != hostNamespace {
+		ready, readErr := namespaceAnchorReady(pid, owner, executable, hostNamespace, os.Readlink, os.ReadFile)
+		if readErr != nil {
+			killErr := action.Do(context.WithoutCancel(ctx), "stop uninspectable network namespace anchor", func() error {
+				return syscall.Kill(pid, syscall.SIGTERM)
+			})
+			return 0, namespaceStartCancellationError("unshare", readErr, killErr)
+		}
+		if ready {
 			return pid, nil
 		}
 		select {
@@ -110,6 +116,40 @@ func (c *Live) StartNamespace(ctx context.Context, owner string) (int, error) {
 		case <-ticker.C:
 		}
 	}
+}
+
+func namespaceAnchorReady(pid int, owner, executable, hostNamespace string, readLink func(string) (string, error), readFile func(string) ([]byte, error)) (bool, error) {
+	targetNamespace, err := readLink(fmt.Sprintf("/proc/%d/ns/net", pid))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("inspect starting network namespace: %w", err)
+	}
+	if targetNamespace == hostNamespace {
+		return false, nil
+	}
+	// unshare changes namespaces before exec. Returning during that transition
+	// lets the caller inspect an empty or changing command line and reject the
+	// new anchor's ownership. Wait for the actual helper and its exact owner.
+	targetExecutable, err := readLink(fmt.Sprintf("/proc/%d/exe", pid))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("inspect starting network namespace executable: %w", err)
+	}
+	if targetExecutable != executable {
+		return false, nil
+	}
+	commandLine, err := readFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("inspect starting network namespace owner: %w", err)
+	}
+	return namespaceCommandOwned(commandLine, owner), nil
 }
 
 func namespaceStartCancellationError(executable string, contextErr, killErr error) error {
