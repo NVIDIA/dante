@@ -11,19 +11,36 @@ are not selected. Credentials stay in the Temporal admin pod's existing mounts.
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shlex
+import signal
 import subprocess
 import time
 import uuid
 
 
-def run(command):
-    result = subprocess.run(command, text=True, capture_output=True, timeout=240)
-    if result.returncode:
-        raise RuntimeError(f"Command failed ({result.returncode}): {result.stderr.strip()}")
-    return result.stdout
+def run(command, timeout=240):
+    process = subprocess.Popen(command, text=True, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, start_new_session=os.name == "posix")
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # A wrapper such as microk8s may fork Helm. Stop the complete local
+        # process group before rollback, so the old upgrade cannot write later.
+        try:
+            if os.name == "posix":
+                os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
+        except ProcessLookupError:
+            pass
+        process.communicate()
+        raise
+    if process.returncode:
+        raise RuntimeError(f"Command failed ({process.returncode}): {stderr.strip()}")
+    return stdout
 
 
 def main():
@@ -36,6 +53,7 @@ def main():
     parser.add_argument("--schedule", default="@every 15s")
     parser.add_argument("--temporal-namespace", default="temporal")
     parser.add_argument("--temporal-admin-deployment", default="temporal-admintools")
+    parser.add_argument("--temporal-address", help="Override the admin pod endpoint, keeping its verified mTLS configuration")
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
     match = re.fullmatch(r"@every ([1-9][0-9]*)(s|m)", args.schedule)
@@ -64,17 +82,22 @@ def main():
         raise RuntimeError("The site agent is paused; refusing to change or start it")
     release = json.loads(run(helm + ["status", args.release, "-n", args.namespace, "-o", "json"]))
     revision = str(release["version"])
+    values = json.loads(run(helm + ["get", "values", args.release, "-n", args.namespace,
+                                  "--all", "-o", "json"]))
+    if values.get("envConfig", {}).get("TEMPORAL_INVENTORY_SCHEDULE") != old_schedule:
+        raise RuntimeError("Live inventory cadence differs from Helm; reconcile that configuration drift first")
     admin = get("deployment", args.temporal_admin_deployment, args.temporal_namespace)
     env = {e["name"]: e.get("value") for e in admin["spec"]["template"]["spec"]["containers"][0].get("env", [])}
     required = ["TEMPORAL_CLI_ADDRESS", "TEMPORAL_CLI_TLS_CA", "TEMPORAL_CLI_TLS_CERT", "TEMPORAL_CLI_TLS_KEY", "TEMPORAL_CLI_TLS_SERVER_NAME"]
     if not all(env.get(key) for key in required):
         raise RuntimeError("The existing Temporal admin pod must provide verified mTLS configuration")
     connection = [
-        "--address", env["TEMPORAL_CLI_ADDRESS"], "--namespace", cluster,
+        "--address", args.temporal_address or env["TEMPORAL_CLI_ADDRESS"], "--namespace", cluster,
         "--tls-ca-path", env["TEMPORAL_CLI_TLS_CA"],
         "--tls-cert-path", env["TEMPORAL_CLI_TLS_CERT"],
         "--tls-key-path", env["TEMPORAL_CLI_TLS_KEY"],
         "--tls-server-name", env["TEMPORAL_CLI_TLS_SERVER_NAME"],
+        "--command-timeout", "120s",
         "--output", "json",
     ]
 
@@ -147,8 +170,10 @@ def main():
     try:
         stop_agent()
         terminate_inventory()
+        # This changes an already enrolled site's cadence. Its existing
+        # credentials must survive both migration and rollback.
         run(helm + ["upgrade", args.release, str(args.chart), "-n", args.namespace,
-                    "--reuse-values", "--set-string",
+                    "--reuse-values", "--no-hooks", "--set-string",
                     "envConfig.TEMPORAL_INVENTORY_SCHEDULE=" + args.schedule])
         wait_ready(args.schedule)
     except Exception as migration_error:
@@ -156,7 +181,7 @@ def main():
         try:
             stop_agent()
             terminate_inventory()
-            run(helm + ["rollback", args.release, revision, "-n", args.namespace])
+            run(helm + ["rollback", args.release, revision, "-n", args.namespace, "--no-hooks"])
             wait_ready(old_schedule)
         except Exception as rollback_error:
             # Even if a Helm/Temporal failure prevents rollback, do not leave the

@@ -7,8 +7,12 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -25,25 +29,32 @@ OTHER = {"provision-tenant-" + CLUSTER, "inventory-vpc-another-site"}
 
 
 class Cluster:
-    def __init__(self, fail_upgrade=False, fail_rollback=False):
+    def __init__(self, fail_upgrade=False, fail_rollback=False, helm_schedule=None):
         self.schedule = "@every 3m"
         self.replicas = 3
         self.workflows = INVENTORY | OTHER
         self.terminated = []
         self.mutations = []
+        self.helm_commands = []
         self.fail_upgrade = fail_upgrade
         self.fail_rollback = fail_rollback
+        self.helm_schedule = helm_schedule
 
     def run(self, command):
         if command[:2] == ["helm", "status"]:
             return json.dumps({"version": 7})
+        if command[:3] == ["helm", "get", "values"]:
+            return json.dumps({"envConfig": {"TEMPORAL_INVENTORY_SCHEDULE":
+                                             self.helm_schedule or self.schedule}})
         if command[:2] == ["helm", "upgrade"]:
+            self.helm_commands.append(command)
             self.mutations.append("upgrade")
             self.schedule = command[-1].split("=", 1)[1]
             if self.fail_upgrade:
                 raise RuntimeError("injected Helm upgrade failure")
             return ""
         if command[:2] == ["helm", "rollback"]:
+            self.helm_commands.append(command)
             self.mutations.append("rollback")
             if self.fail_rollback:
                 raise RuntimeError("injected Helm rollback failure")
@@ -102,9 +113,39 @@ class MigrationTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()):
                 cadence.main()
 
+    def test_endpoint_override_preserves_verified_tls(self):
+        class RecordingCluster(Cluster):
+            def __init__(self):
+                super().__init__()
+                self.temporal_commands = []
+
+            def run(self, command):
+                if "temporal" in command and "workflow" in command:
+                    self.temporal_commands.append(command)
+                return super().run(command)
+
+        cluster = RecordingCluster()
+        address = "temporal.temporal.svc.cluster.local:7233"
+        self.invoke(cluster, "--temporal-address", address)
+        self.assertTrue(cluster.temporal_commands)
+        for command in cluster.temporal_commands:
+            self.assertEqual(command[command.index("--address") + 1], address)
+            for flag in ["--tls-ca-path", "--tls-cert-path", "--tls-key-path"]:
+                self.assertIn(flag, command)
+            self.assertEqual(command[command.index("--tls-server-name") + 1], "temporal.test")
+            self.assertNotIn("--tls-disable-host-verification", command)
+        self.assertEqual(cluster.mutations, [])
+
     def test_preview_has_no_mutations(self):
         cluster = Cluster()
         self.invoke(cluster)
+        self.assertEqual(cluster.mutations, [])
+        self.assertEqual(cluster.terminated, [])
+
+    def test_owner_drift_fails_before_any_mutation(self):
+        cluster = Cluster(helm_schedule="@every 15s")
+        with self.assertRaisesRegex(RuntimeError, "differs from Helm"):
+            self.invoke(cluster, "--apply")
         self.assertEqual(cluster.mutations, [])
         self.assertEqual(cluster.terminated, [])
 
@@ -115,12 +156,14 @@ class MigrationTests(unittest.TestCase):
         self.assertTrue(OTHER <= cluster.workflows)
         self.assertEqual(cluster.schedule, "@every 15s")
         self.assertEqual(cluster.replicas, 3)
+        self.assertTrue(all("--no-hooks" in command for command in cluster.helm_commands))
 
     def test_partial_upgrade_failure_restores_old_cadence(self):
         cluster = Cluster(fail_upgrade=True)
         with self.assertRaisesRegex(RuntimeError, "injected Helm"):
             self.invoke(cluster, "--apply")
         self.assertIn("rollback", cluster.mutations)
+        self.assertTrue(all("--no-hooks" in command for command in cluster.helm_commands))
         self.assertEqual(cluster.schedule, "@every 3m")
         self.assertEqual(cluster.replicas, 3)
         self.assertTrue(OTHER <= cluster.workflows)
@@ -137,6 +180,19 @@ class MigrationTests(unittest.TestCase):
             self.invoke(cluster, "--apply")
         self.assertEqual(cluster.replicas, 3)
         self.assertTrue(OTHER <= cluster.workflows)
+
+
+class CommandTimeoutTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "POSIX process-group behavior")
+    def test_timeout_prevents_wrapper_child_from_writing_after_rollback(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            marker = Path(temporary) / "late-write"
+            child = "import pathlib,time; time.sleep(1); pathlib.Path(" + repr(str(marker)) + ").write_text('late')"
+            wrapper = "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c'," + repr(child) + "]); time.sleep(3)"
+            with self.assertRaises(subprocess.TimeoutExpired):
+                cadence.run([sys.executable, "-c", wrapper], timeout=0.3)
+            time.sleep(1.1)
+            self.assertFalse(marker.exists(), "A timed-out wrapper left a live child")
 
 
 if __name__ == "__main__":
